@@ -15,6 +15,11 @@ jest.mock('~/server/middleware', () => ({
   },
 }));
 
+const mockShareStore = {
+  recordShare: jest.fn(async (doc) => doc),
+};
+jest.mock('../services/Artifacts/shareStore', () => mockShareStore);
+
 const artifactsShare = require('./artifactsShare');
 
 const app = express();
@@ -22,6 +27,7 @@ app.use(express.json());
 app.use('/api/artifacts', artifactsShare);
 
 const { normalizeType, artifactFiles, buildPublishMeta, inlineUiImports } = artifactsShare;
+const { contentHash } = require('../services/Artifacts/publish');
 
 /** The re-sharing id the client is expected to hit for each artifact. */
 function multipartParts(body, contentType) {
@@ -221,6 +227,7 @@ describe('POST /api/artifacts/share', () => {
     process.env.ARTIFACTD_URL = fake.baseUrl;
     process.env.ARTIFACTD_TOKEN = 'test-token';
     mockGetConvo.mockReset();
+    mockShareStore.recordShare.mockClear();
   });
 
   afterEach(async () => {
@@ -290,6 +297,34 @@ describe('POST /api/artifacts/share', () => {
       'lc-revenue-page-notmine',
     ]);
     expect(fake.calls[0].meta.tags).toEqual([]);
+  });
+
+  it('records the share so later message edits can follow it', async () => {
+    mockGetConvo.mockResolvedValue({ conversationId: 'convo-1', tags: [] });
+
+    const response = await request(app)
+      .post('/api/artifacts/share')
+      .send({
+        title: 'Revenue',
+        type: 'text/html',
+        content: '<!DOCTYPE html><h1>Revenue</h1>',
+        identifier: 'revenue-page',
+        conversationId: 'convo-1',
+        messageId: 'msg-1',
+      })
+      .expect(200);
+
+    expect(mockShareStore.recordShare).toHaveBeenCalledTimes(1);
+    expect(mockShareStore.recordShare).toHaveBeenCalledWith({
+      artifactdId: response.body.id,
+      conversationId: 'convo-1',
+      identifier: 'revenue-page',
+      user: 'user-1',
+      title: 'Revenue',
+      type: 'text/html',
+      lastContentHash: contentHash('text/html', '<!DOCTYPE html><h1>Revenue</h1>'),
+      lastVersion: 1,
+    });
   });
 
   it('refuses to share without content and without artifactd configured', async () => {
