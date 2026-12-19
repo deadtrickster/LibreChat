@@ -5872,6 +5872,8 @@ export type TStartupConfig = {
     buildDate?: string | null;
   };
   fileUploadSseEnabled?: boolean;
+  /** Whether this server can publish artifacts to artifactd (its URL and token are set). */
+  artifactdShareEnabled?: boolean;
   endpointsDropParamsMap?: EndpointsDropParamsMap;
 };
 

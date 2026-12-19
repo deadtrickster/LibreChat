@@ -395,6 +395,10 @@ router.get('/', async function (req, res) {
       rum: getRumConfig(appConfig?.config?.telemetry),
       clientLimits: getClientLimits(appConfig?.config?.clientLimits),
       fileUploadSseEnabled: isEnabled(process.env.FILE_UPLOAD_SSE_ENABLED),
+      /** artifactd sharing is offered only when this server holds its token too. */
+      artifactdShareEnabled: Boolean(
+        process.env.ARTIFACTD_URL?.trim() && process.env.ARTIFACTD_TOKEN?.trim(),
+      ),
       endpointsDropParamsMap: endpointsDropParamsMap,
     };
 
