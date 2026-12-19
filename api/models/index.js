@@ -14,6 +14,7 @@ const {
   createChannelStorageConfigReader,
 } = require('@librechat/api');
 const getLogStores = require('~/cache/getLogStores');
+const { installShareUpdates } = require('~/server/services/Artifacts/shareUpdates');
 
 const messageBudget = createMessageBudgetReader();
 const channelStorageConfig = createChannelStorageConfigReader();
@@ -33,6 +34,10 @@ const methods = createMethods(mongoose, {
   getChannelStorageConfig: channelStorageConfig.getConfig,
   getMCPAppMessageBudget: messageBudget.getBudget,
 });
+
+/* A saved message may edit an artifact that was shared to artifactd; the hook
+ * republishes changed shared artifacts off the save path (R623). */
+installShareUpdates(methods, methods);
 
 const seedDatabase = async () => {
   await methods.initializeRoles();
