@@ -255,7 +255,7 @@ import { getReasoningReplayTarget } from './reasoningReplay';
 import { usesVertexAI } from '~/endpoints/anthropic/vertex';
 import { getPluginHookSource } from '~/agents/hooks/source';
 import { getOpenAIConfig } from '~/endpoints/openai/config';
-import { createMCPSignInToolTracker } from './hitl/signin';
+import { isGlmModel } from '~/endpoints/openai/glm';
 import { createStepBudgetHook } from '~/agents/stepBudget';
 import { buildHITLRunWiring } from '~/agents/hitl/runtime';
 import { isEnabled, isUserProvided } from '~/utils/common';
@@ -572,7 +572,8 @@ export function isDeepSeekReasoningProvider(
 /**
  * Whether prior assistant tool-call messages should have `reasoning_content`
  * reconstructed when reformatting persisted history (cross-turn replay): either
- * Google signed history, DeepSeek thinking-mode (#13366), or a custom
+ * Google signed history, DeepSeek thinking-mode (#13366), GLM thinking models (whose
+ * docs require `reasoning_content` replayed in multi-turn and tool loops), or a custom
  * OpenAI-compatible endpoint that opted in via `customParams.includeReasoningHistory` (e.g. Xiaomi MiMo, Kimi).
  */
 export function shouldReplayReasoningContent(
@@ -592,7 +593,8 @@ export function shouldReplayReasoningContent(
   if (agent.includeReasoningHistory === true) {
     return true;
   }
-  return isDeepSeekReasoningProvider(agent.provider, agent.model_parameters?.model ?? agent.model);
+  const model = agent.model_parameters?.model ?? agent.model;
+  return isDeepSeekReasoningProvider(agent.provider, model) || isGlmModel(model);
 }
 
 type RunAgent = Omit<Agent, 'tools'> & {

@@ -40,6 +40,7 @@ import {
 } from '~/utils/azure';
 import { providerFromBaseURL } from '~/endpoints/custom/providers';
 import { isEnabled } from '~/utils/common';
+import { installGlmStreamCompat, isGlmEndpoint } from './glm';
 
 type OpenAILLMConfig = Omit<Partial<t.OAIClientOptions>, 'verbosity'> &
   Omit<Partial<t.OpenAIParameters>, 'verbosity'> &
@@ -1546,6 +1547,17 @@ export function getOpenAILLMConfig({
     /^deepseek(?:[-/]|$)/i.test(modelOptions.model.replace(/^~/, ''));
   if (isDeepSeekModel) {
     llmConfig.includeReasoningContent = true;
+  }
+
+  /**
+   * GLM (Z.ai) 5.4: a tool call made with no preamble streams as a first delta without
+   * `role`, which @langchain/openai turns into a ChatMessageChunk whose concat drops the
+   * tool call; and its thinking history must echo `reasoning_content` on tool turns.
+   * Both normalisations are scoped to GLM doors by model/baseURL.
+   */
+  if (isGlmEndpoint({ model: modelOptions.model, baseURL })) {
+    llmConfig.includeReasoningContent = true;
+    installGlmStreamCompat();
   }
 
   /**
