@@ -1,5 +1,6 @@
 /* eslint-disable jsx-a11y/media-has-caption */
 import { useEffect } from 'react';
+import { Pause, Play, Square } from 'lucide-react';
 import { useRecoilValue } from 'recoil';
 import { VolumeIcon, VolumeMuteIcon, Spinner } from '@librechat/client';
 import type { TMessageAudio } from '~/common';
@@ -104,7 +105,17 @@ export function ExternalTTS({
   const localize = useLocalize();
   const playbackRate = useRecoilValue(store.playbackRate);
 
-  const { toggleSpeech, isSpeaking, isLoading, audioRef } = useTTSExternal({
+  const {
+    startSpeech,
+    pauseSpeech,
+    resumeSpeech,
+    stopSpeech,
+    isSpeaking,
+    isManualSpeaking,
+    isPaused,
+    isLoading,
+    audioRef,
+  } = useTTSExternal({
     isLast,
     index,
     messageId,
@@ -116,12 +127,63 @@ export function ExternalTTS({
       return <Spinner className="icon-md-heavy h-[1.125rem] w-[1.125rem]" />;
     }
 
+    if (isPaused === true) {
+      return <Play className="icon-md-heavy h-[1.125rem] w-[1.125rem]" />;
+    }
+
+    if (isManualSpeaking === true) {
+      return <Pause className="icon-md-heavy h-[1.125rem] w-[1.125rem]" />;
+    }
+
     if (isSpeaking === true) {
       return <VolumeMuteIcon className="icon-md-heavy h-[1.125rem] w-[1.125rem]" />;
     }
 
     return <VolumeIcon className="icon-md-heavy h-[1.125rem] w-[1.125rem]" />;
   };
+
+  const toggleTitle = () => {
+    if (isLoading === true) {
+      return localize('com_ui_stop');
+    }
+    if (isPaused === true) {
+      return localize('com_ui_resume');
+    }
+    if (isManualSpeaking === true) {
+      return localize('com_ui_pause');
+    }
+    if (isSpeaking === true) {
+      return localize('com_ui_stop');
+    }
+    return localize('com_ui_read_aloud');
+  };
+
+  const handleToggle = () => {
+    if (audioRef.current) {
+      audioRef.current.muted = false;
+    }
+    if (isLoading === true) {
+      stopSpeech();
+      return;
+    }
+    if (isPaused === true) {
+      resumeSpeech();
+      return;
+    }
+    if (isManualSpeaking === true) {
+      pauseSpeech();
+      return;
+    }
+    if (isSpeaking === true) {
+      stopSpeech();
+      return;
+    }
+    startSpeech();
+  };
+
+  /** Stop resets the message's playback; it shows only while this message's audio is active. */
+  const showStop = isLoading !== true && (isPaused === true || isManualSpeaking === true);
+  const stopIcon = <Square className="icon-md-heavy h-[0.95rem] w-[0.95rem]" />;
 
   useEffect(() => {
     const messageAudio = document.getElementById(`audio-${messageId}`) as HTMLAudioElement | null;
@@ -142,31 +204,39 @@ export function ExternalTTS({
   return (
     <>
       {renderButton ? (
-        renderButton({
-          onClick: () => {
-            if (audioRef.current) {
-              audioRef.current.muted = false;
-            }
-            toggleSpeech();
-          },
-          title: isSpeaking === true ? localize('com_ui_stop') : localize('com_ui_read_aloud'),
-          icon: renderIcon(),
-          isActive: isSpeaking,
-          className,
-        })
+        <>
+          {renderButton({
+            onClick: handleToggle,
+            title: toggleTitle(),
+            icon: renderIcon(),
+            isActive: isSpeaking === true || isPaused === true,
+            className,
+          })}
+          {showStop === true &&
+            renderButton({
+              onClick: stopSpeech,
+              title: localize('com_ui_stop'),
+              icon: stopIcon,
+              isActive: false,
+              className,
+              dataTestId: 'read-aloud-stop-button',
+            })}
+        </>
       ) : (
-        <button
-          onClickCapture={() => {
-            if (audioRef.current) {
-              audioRef.current.muted = false;
-            }
-            toggleSpeech();
-          }}
-          type="button"
-          title={isSpeaking === true ? localize('com_ui_stop') : localize('com_ui_read_aloud')}
-        >
-          {renderIcon()}
-        </button>
+        <>
+          <button onClickCapture={handleToggle} type="button" title={toggleTitle()}>
+            {renderIcon()}
+          </button>
+          {showStop === true && (
+            <button
+              onClickCapture={stopSpeech}
+              type="button"
+              title={localize('com_ui_stop')}
+            >
+              {stopIcon}
+            </button>
+          )}
+        </>
       )}
       <audio
         ref={audioRef}

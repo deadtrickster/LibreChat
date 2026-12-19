@@ -3,6 +3,7 @@ import { dataService } from 'librechat-data-provider';
 import { act, renderHook } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { getTTSCacheKey, getCachedTTSAudio, setCachedTTSAudio } from '~/utils';
+import { splitSpeechSegments } from '~/hooks/Audio/speechSegments';
 import useTextToSpeechExternal from '../useTextToSpeechExternal';
 
 let mockCache = false;
@@ -245,18 +246,28 @@ it('aborts a replaced request before starting its successor', async () => {
   });
 });
 
-it('clears speaking state for an empty response', async () => {
+it('clears speaking state for empty text', async () => {
+  const { result, setIsSpeaking, audio } = setup();
+  await act(async () => {
+    result.current.generateSpeechExternal('', false);
+  });
+  expect(dataService.streamTextToSpeech).not.toHaveBeenCalled();
+  expect(audio.play).not.toHaveBeenCalled();
+  expect(setIsSpeaking).toHaveBeenLastCalledWith(false);
+  expect(result.current.isLoading).toBe(false);
+});
+
+it('releases audio and clears speaking state when a response carries no bytes', async () => {
   const { result, setIsSpeaking, audio } = setup();
   jest.mocked(dataService.streamTextToSpeech).mockResolvedValueOnce({
     ok: true,
     body: { getReader: () => ({ read: async () => ({ done: true }), releaseLock: jest.fn() }) },
   } as unknown as Response);
   await act(async () => {
-    result.current.generateSpeechExternal('', false);
+    result.current.generateSpeechExternal('Long speech', false);
   });
   expect(audio.pause).toHaveBeenCalled();
   expect(setIsSpeaking).toHaveBeenLastCalledWith(false);
-  expect(result.current.isLoading).toBe(false);
 });
 
 it('clears loading and speaking state after an unsuccessful response', async () => {
@@ -288,4 +299,86 @@ it('does not abort an active stream after the initial request deadline', async (
   } finally {
     jest.useRealTimers();
   }
+});
+
+it('requests every sentence segment in order and appends their audio in order', async () => {
+  const { result, sourceBuffer } = setup();
+  const text =
+    'The opening sentence is long enough to fill the first segment on its own when it carries a few more words. ' +
+    'The second sentence follows it and lands in the next, larger segment of the queue.';
+  const expected = splitSpeechSegments(text);
+  expect(expected.length).toBeGreaterThan(1);
+
+  let request = 0;
+  jest.mocked(dataService.streamTextToSpeech).mockImplementation(async () => {
+    request += 1;
+    const byte = request;
+    const read = jest
+      .fn()
+      .mockResolvedValueOnce({ value: new Uint8Array([byte]), done: false })
+      .mockResolvedValueOnce({ done: true, value: undefined });
+    return {
+      ok: true,
+      body: { getReader: () => ({ read, releaseLock: jest.fn() }) },
+    } as unknown as Response;
+  });
+
+  await act(async () => {
+    result.current.generateSpeechExternal(text, false);
+  });
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+
+  const requested = jest
+    .mocked(dataService.streamTextToSpeech)
+    .mock.calls.map(([data]) => (data as FormData).get('input'));
+  expect(requested).toEqual(expected);
+  expect(
+    sourceBuffer.appendBuffer.mock.calls.map(([buffer]) => new Uint8Array(buffer as ArrayBuffer)[0]),
+  ).toEqual([1, 2]);
+});
+
+it('pauses, resumes and stops manual playback', async () => {
+  const { result, audio, aborted, setIsSpeaking } = setup();
+  await act(async () => {
+    result.current.generateSpeechExternal('Long speech', false);
+  });
+  expect(audio.play).toHaveBeenCalledTimes(1);
+
+  await act(async () => {
+    result.current.pauseSpeech();
+  });
+  expect(audio.pause).toHaveBeenCalledTimes(1);
+  expect(result.current.isPaused).toBe(true);
+
+  await act(async () => {
+    result.current.resumeSpeech();
+  });
+  expect(result.current.isPaused).toBe(false);
+  expect(audio.play).toHaveBeenCalledTimes(2);
+
+  await act(async () => {
+    result.current.cancelSpeech();
+  });
+  expect(aborted()).toBe(true);
+  expect(result.current.isPaused).toBe(false);
+  expect(setIsSpeaking).toHaveBeenLastCalledWith(false);
+});
+
+it('stops the message already playing when another message starts', async () => {
+  const first = setup();
+  await act(async () => {
+    first.result.current.generateSpeechExternal('First speech', false);
+  });
+  expect(first.audio.play).toHaveBeenCalled();
+
+  const second = setup();
+  await act(async () => {
+    second.result.current.generateSpeechExternal('Second speech', false);
+  });
+
+  expect(first.audio.pause).toHaveBeenCalled();
+  expect(first.setIsSpeaking).toHaveBeenLastCalledWith(false);
+  expect(second.audio.play).toHaveBeenCalled();
 });

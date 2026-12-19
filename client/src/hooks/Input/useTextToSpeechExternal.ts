@@ -10,6 +10,8 @@ import {
   getTTSCacheGeneration,
 } from '~/utils';
 import { MediaSourceAppender } from '~/hooks/Audio/MediaSourceAppender';
+import { splitSpeechSegments } from '~/hooks/Audio/speechSegments';
+import { claimActiveSpeech, releaseActiveSpeech } from '~/hooks/Audio/activeSpeech';
 import { useLocalize, useAuthContext } from '~/hooks';
 import { useVoicesQuery } from '~/data-provider';
 import store from '~/store';
@@ -21,6 +23,19 @@ type TUseTTSExternal = {
   isLast: boolean;
   index?: number;
 };
+
+/** jsdom's Blob has no `arrayBuffer()`, and older browsers either. */
+function readBlob(blob: Blob): Promise<ArrayBuffer> {
+  if (typeof blob.arrayBuffer === 'function') {
+    return blob.arrayBuffer();
+  }
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result as ArrayBuffer);
+    reader.onerror = () => reject(reader.error);
+    reader.readAsArrayBuffer(blob);
+  });
+}
 
 function useTextToSpeechExternal({
   setIsSpeaking,
@@ -38,9 +53,13 @@ function useTextToSpeechExternal({
   const playbackRateRef = useRef(playbackRate);
   playbackRateRef.current = playbackRate;
   const [isLoading, setIsLoading] = useState(false);
+  const [isPaused, setIsPaused] = useState(false);
   const controllerRef = useRef<AbortController>();
   const sourceRef = useRef<MediaSourceAppender>();
   const promiseAudioRef = useRef<HTMLAudioElement | null>(null);
+  const pausedRef = useRef(false);
+  const tokenRef = useRef<symbol>(Symbol('tts-external'));
+  const stopRef = useRef<() => void>(() => undefined);
   const globalIsFetching = useRecoilValue(store.globalAudioFetchingFamily(index));
   const globalIsPlaying = useRecoilValue(store.globalAudioPlayingFamily(index));
 
@@ -65,15 +84,23 @@ function useTextToSpeechExternal({
     releaseAudio();
     const messageAudio = document.getElementById(`audio-${messageId}`) as HTMLAudioElement | null;
     messageAudio?.pause();
+    pausedRef.current = false;
+    setIsPaused(false);
     setIsLoading(false);
     setIsSpeaking(false);
+    releaseActiveSpeech(tokenRef.current);
   }, [messageId, releaseAudio, setIsSpeaking]);
+
+  useEffect(() => {
+    stopRef.current = cancelSpeech;
+  }, [cancelSpeech]);
 
   useEffect(
     () => () => {
       controllerRef.current?.abort();
       controllerRef.current = undefined;
       releaseAudio();
+      releaseActiveSpeech(tokenRef.current);
     },
     [releaseAudio],
   );
@@ -83,6 +110,27 @@ function useTextToSpeechExternal({
       promiseAudioRef.current.playbackRate = playbackRate;
     }
   }, [playbackRate]);
+
+  const pauseSpeech = useCallback(() => {
+    if (!controllerRef.current) {
+      return;
+    }
+    pausedRef.current = true;
+    setIsPaused(true);
+    promiseAudioRef.current?.pause();
+  }, []);
+
+  const resumeSpeech = useCallback(() => {
+    if (!controllerRef.current) {
+      return;
+    }
+    pausedRef.current = false;
+    setIsPaused(false);
+    const audio = promiseAudioRef.current;
+    if (audio) {
+      void audio.play().catch(() => undefined);
+    }
+  }, []);
 
   const { mutate } = useMutation({
     mutationKey: [MutationKeys.textToSpeech],
@@ -113,12 +161,19 @@ function useTextToSpeechExternal({
           audio.playbackRate = rate;
         }
         audio.onended = () => {
-          if (isCurrent()) {
-            releaseAudio();
-            setIsSpeaking(false);
+          if (!isCurrent()) {
+            return;
           }
+          pausedRef.current = false;
+          setIsPaused(false);
+          releaseAudio();
+          releaseActiveSpeech(tokenRef.current);
+          setIsSpeaking(false);
         };
         audio.onerror = failPlayback;
+        if (pausedRef.current) {
+          return;
+        }
         void audio
           .play()
           .then(() => {
@@ -142,60 +197,127 @@ function useTextToSpeechExternal({
       };
       let timer: ReturnType<typeof setTimeout> | undefined;
       try {
-        const cacheKey = cacheTTS ? await getTTSCacheKey(text, voice ?? '', user?.id) : null;
-        if (!isCurrent()) {
-          return;
-        }
-        const cached = cacheKey ? getCachedTTSAudio(cacheKey) : undefined;
-        if (cached) {
-          deliverBlob(cached);
-          return;
-        }
         if (text.length >= 4096) {
           showToast({ message: localize('com_nav_long_audio_warning'), status: 'warning' });
         }
-        const formData = new FormData();
-        formData.append('input', text);
-        formData.append('voice', voice ?? '');
-        timer = setTimeout(() => controller.abort(), getClientLimit('ttsMs'));
-        const response = await dataService.streamTextToSpeech(formData, signal);
-        clearTimeout(timer);
-        if (!isCurrent()) {
-          return;
-        }
-        if (!response.ok || !response.body) {
-          throw new Error('Audio request failed');
+        const segments = splitSpeechSegments(text);
+        /** The first segment's cache is read before any audio exists: a cancelled lookup
+         *  must not leave a playing element behind. */
+        let firstCacheKey: string | null = null;
+        let firstCached: Blob | undefined;
+        if (cacheTTS && segments.length > 0) {
+          firstCacheKey = await getTTSCacheKey(segments[0], voice ?? '', user?.id);
+          if (!isCurrent()) {
+            return;
+          }
+          firstCached = firstCacheKey ? getCachedTTSAudio(firstCacheKey) : undefined;
+          if (!isCurrent()) {
+            return;
+          }
         }
         const streaming =
           !download &&
           typeof MediaSource !== 'undefined' &&
           MediaSource.isTypeSupported('audio/mpeg');
-        const source = streaming ? new MediaSourceAppender('audio/mpeg') : undefined;
-        sourceRef.current = source;
-        const chunks: ArrayBuffer[] = [];
+        const chunks: Blob[] = [];
+        let source: MediaSourceAppender | undefined;
         let receivedAudio = false;
-        const reader = response.body.getReader();
-        try {
-          if (source) {
-            play(source.mediaSourceUrl);
+        /** Created on the first audio that will actually play, so a failed request never
+         *  attaches a media element. */
+        const ensureSource = () => {
+          if (!streaming || source) {
+            return source;
           }
-          while (isCurrent()) {
-            const { value, done } = await reader.read();
-            if (!isCurrent() || done) {
-              break;
+          source = new MediaSourceAppender('audio/mpeg');
+          sourceRef.current = source;
+          play(source.mediaSourceUrl);
+          return source;
+        };
+        /** Segments are requested in order and appended in order, so the queue plays as written. */
+        for (let i = 0; i < segments.length; i++) {
+          if (!isCurrent()) {
+            return;
+          }
+          const segment = segments[i];
+          let cacheKey: string | null = null;
+          let cached: Blob | undefined;
+          if (i === 0) {
+            cacheKey = firstCacheKey;
+            cached = firstCached;
+          } else if (cacheTTS) {
+            cacheKey = await getTTSCacheKey(segment, voice ?? '', user?.id);
+            if (!isCurrent()) {
+              return;
             }
-            if (!value.byteLength) {
-              continue;
+            if (cacheKey) {
+              cached = getCachedTTSAudio(cacheKey);
             }
+          }
+          if (cached) {
             receivedAudio = true;
-            const chunk = new Uint8Array(value).buffer;
-            source?.addData(chunk);
-            if (cacheTTS || !source) {
-              chunks.push(chunk);
+            const target = ensureSource();
+            if (target) {
+              const data = await readBlob(cached);
+              if (!isCurrent()) {
+                return;
+              }
+              target.addData(data);
+            } else {
+              chunks.push(cached);
+            }
+            continue;
+          }
+          const formData = new FormData();
+          formData.append('input', segment);
+          formData.append('voice', voice ?? '');
+          timer = setTimeout(() => controller.abort(), getClientLimit('ttsMs'));
+          let response: Response;
+          try {
+            response = await dataService.streamTextToSpeech(formData, signal);
+          } finally {
+            clearTimeout(timer);
+            timer = undefined;
+          }
+          if (!isCurrent()) {
+            return;
+          }
+          if (!response.ok || !response.body) {
+            throw new Error('Audio request failed');
+          }
+          const target = ensureSource();
+          const segmentChunks: ArrayBuffer[] = [];
+          const reader = response.body.getReader();
+          try {
+            while (isCurrent()) {
+              const { value, done } = await reader.read();
+              if (!isCurrent() || done) {
+                break;
+              }
+              if (!value.byteLength) {
+                continue;
+              }
+              receivedAudio = true;
+              const chunk = new Uint8Array(value).buffer as ArrayBuffer;
+              target?.addData(chunk);
+              if (cacheKey || !target) {
+                segmentChunks.push(chunk);
+              }
+            }
+          } finally {
+            reader.releaseLock();
+          }
+          if (!isCurrent()) {
+            return;
+          }
+          if (segmentChunks.length) {
+            const blob = new Blob(segmentChunks as BlobPart[], { type: 'audio/mpeg' });
+            if (cacheKey) {
+              setCachedTTSAudio(cacheKey, blob, generation);
+            }
+            if (!target) {
+              chunks.push(blob);
             }
           }
-        } finally {
-          reader.releaseLock();
         }
         if (!isCurrent()) {
           return;
@@ -208,9 +330,6 @@ function useTextToSpeechExternal({
         source?.close();
         if (chunks.length) {
           const blob = new Blob(chunks, { type: 'audio/mpeg' });
-          if (cacheKey) {
-            setCachedTTSAudio(cacheKey, blob, generation);
-          }
           if (!source) {
             deliverBlob(blob);
           }
@@ -221,6 +340,8 @@ function useTextToSpeechExternal({
         if (controllerRef.current === controller) {
           controller.abort();
           releaseAudio();
+          pausedRef.current = false;
+          setIsPaused(false);
           setIsSpeaking(false);
           showToast({
             message: localize('com_nav_audio_process_error', { 0: '' }),
@@ -233,6 +354,8 @@ function useTextToSpeechExternal({
           setIsLoading(false);
           if (download || signal.aborted) {
             releaseAudio();
+            pausedRef.current = false;
+            setIsPaused(false);
             setIsSpeaking(false);
           }
         }
@@ -244,6 +367,9 @@ function useTextToSpeechExternal({
     cancelSpeech();
     const controller = new AbortController();
     controllerRef.current = controller;
+    pausedRef.current = false;
+    claimActiveSpeech(tokenRef.current, () => stopRef.current());
+    setIsPaused(false);
     setIsLoading(true);
     setIsSpeaking(!download);
     mutate({ text, download, controller });
@@ -257,6 +383,9 @@ function useTextToSpeechExternal({
   return {
     generateSpeechExternal,
     cancelSpeech,
+    pauseSpeech,
+    resumeSpeech,
+    isPaused,
     isLoading: isFetching || isLoading,
     audioRef,
     voices: voicesData,
