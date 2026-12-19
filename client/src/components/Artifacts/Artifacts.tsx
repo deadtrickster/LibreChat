@@ -3,6 +3,7 @@ import { useAtom } from 'jotai';
 import copy from 'copy-to-clipboard';
 import * as Tabs from '@radix-ui/react-tabs';
 import { CopyButton } from '@librechat/chat/components';
+import { apiBaseUrl, request } from 'librechat-data-provider';
 import { useSetRecoilState, useResetRecoilState } from 'recoil';
 import { Button, Spinner, useMediaQuery, Radio, useToastContext } from '@librechat/client';
 import {
@@ -13,6 +14,7 @@ import {
   PictureInPicture2,
   Play,
   RefreshCw,
+  Share2,
   X,
 } from 'lucide-react';
 import type { SandpackPreviewRef } from '@codesandbox/sandpack-react';
@@ -31,6 +33,7 @@ import { useArtifactsContext, useShareContext, useMutationState } from '~/Provid
 import { ARTIFACTS_SHEET_MAX_WIDTH } from '~/utils/breakpoints';
 import useArtifacts from '~/hooks/Artifacts/useArtifacts';
 import useScaledMaxWidth from '~/hooks/useScaledMaxWidth';
+import { useGetStartupConfig } from '~/data-provider';
 import { useFocusTrap, useLocalize } from '~/hooks';
 import DownloadArtifact from './DownloadArtifact';
 import ArtifactVersion from './ArtifactVersion';
@@ -48,7 +51,11 @@ export default function Artifacts() {
   const { isSharedConvo } = useShareContext();
   /* A deployment can keep the docked pane: the host resolves
    * `interface.artifactUndocking` and passes the answer in. */
-  const { canUndock } = useArtifactsContext();
+  const { canUndock, conversationId, latestMessageId } = useArtifactsContext();
+  /* Sharing to artifactd is a server capability: without ARTIFACTD_URL and its
+   * token on the server there is nothing to publish to, so no button. */
+  const { data: startupConfig } = useGetStartupConfig();
+  const canShare = !isSharedConvo && startupConfig?.artifactdShareEnabled === true;
   const [detached, setDetached] = useAtom(undockedArtifacts);
   const [paneFocusRequest, setPaneFocusRequest] = useAtom(artifactsPaneFocusRequest);
   const isUndocked = detached != null;
@@ -75,6 +82,7 @@ export default function Artifacts() {
   const [isDragging, setIsDragging] = useState(false);
   const [blurAmount, setBlurAmount] = useState(0);
   const [isCopied, setIsCopied] = useState(false);
+  const [isSharing, setIsSharing] = useState(false);
   const [mermaidExportState, setMermaidExportState] = useState<{
     artifactId: string;
     data: ProcessedMermaidSvg | null;
@@ -353,6 +361,58 @@ export default function Artifacts() {
     setTimeout(() => setIsCopied(false), 3000);
   }, [currentArtifact?.content, isUndocked, localize, showToast]);
 
+  const handleShareArtifact = useCallback(async () => {
+    const content = currentArtifact?.content ?? '';
+    if (!content) {
+      return;
+    }
+    setIsSharing(true);
+    try {
+      const response = await request.authenticatedFetch(`${apiBaseUrl()}/api/artifacts/share`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          title: currentArtifact?.title,
+          type: currentArtifact?.type,
+          content,
+          identifier: currentArtifact?.identifier ?? currentArtifact?.id,
+          conversationId,
+          messageId: latestMessageId ?? currentArtifact?.messageId,
+        }),
+      });
+      const payload = await response.json().catch(() => null);
+      if (!response.ok || typeof payload?.url !== 'string') {
+        throw new Error(payload?.error ?? `share failed (${response.status})`);
+      }
+      const url: string = payload.url;
+      const paneDocument = isUndocked ? panelRef.current?.ownerDocument : undefined;
+      let copied = false;
+      const clipboard = isUndocked
+        ? paneDocument?.defaultView?.navigator.clipboard
+        : navigator.clipboard;
+      if (clipboard != null) {
+        try {
+          await clipboard.writeText(url);
+          copied = true;
+        } catch (error) {
+          logger.error('Failed to copy the shared artifact link:', error);
+        }
+      }
+      if (!copied) {
+        copy(url);
+      }
+      showToast({ status: 'success', message: `Shared: ${url}` });
+    } catch (error) {
+      logger.error('Failed to share the artifact:', error);
+      showToast({
+        status: 'error',
+        message: error instanceof Error ? error.message : 'Failed to share the artifact',
+      });
+    } finally {
+      setIsSharing(false);
+    }
+  }, [currentArtifact, conversationId, isUndocked, latestMessageId, showToast]);
+
   const handleDragStart = (e: React.PointerEvent) => {
     setIsDragging(true);
     dragStartY.current = e.clientY;
@@ -614,6 +674,23 @@ export default function Artifacts() {
                 portalElement={overlayPortal}
                 onClick={handleCopyArtifact}
               />
+              {canShare && (
+                <Button
+                  size="icon"
+                  variant="ghost"
+                  className="h-9 w-9"
+                  onClick={handleShareArtifact}
+                  disabled={isSharing}
+                  aria-label="Share artifact"
+                  title="Share artifact"
+                >
+                  {isSharing ? (
+                    <Spinner className="m-auto size-4" />
+                  ) : (
+                    <Share2 className="size-4" aria-hidden="true" />
+                  )}
+                </Button>
+              )}
               {/* Mermaid diagrams route every download through the export
                   menu — SVG, PNG and the source — so the generic button does
                   not sit beside it offering a fourth, unlabelled option. */}

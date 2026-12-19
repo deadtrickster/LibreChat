@@ -502,6 +502,7 @@ const startServer = async () => {
   app.use('/api/permissions', routes.accessPermissions);
 
   app.use('/api/tags', routes.tags);
+  app.use('/api/artifacts', routes.artifactsShare);
   app.use('/api/mcp', routes.mcp);
   app.use('/api/rum', routes.rum);
 
