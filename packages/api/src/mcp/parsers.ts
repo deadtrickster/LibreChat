@@ -247,6 +247,11 @@ function describeResourceLink(item: t.ResourceLink): string[] {
   return lines;
 }
 
+/** Model-visible stand-in for an image item on providers that take plain-string tool output.
+ * The base64 would otherwise sit in the tool result string and be resent on every later turn;
+ * the image itself still reaches the user through `artifacts.imageAttachments`. */
+const IMAGE_PLACEHOLDER = '[image shown to the user]';
+
 function parseAsString(result: t.MCPToolCallResponse): string {
   const content = result?.content ?? [];
   if (!content.length) {
@@ -285,6 +290,7 @@ function parseAsString(result: t.MCPToolCallResponse): string {
       }
       if (isImageContent(item)) {
         assertImageDataWithinLimit(item);
+        return IMAGE_PLACEHOLDER;
       }
       return JSON.stringify(item, null, 2);
     })

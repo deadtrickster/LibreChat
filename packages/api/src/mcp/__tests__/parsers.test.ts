@@ -39,7 +39,7 @@ describe('formatToolContent', () => {
       expect(artifacts).toBeUndefined();
     });
 
-    it('should preserve the image payload in the string for unrecognized providers', () => {
+    it('should show a placeholder instead of the image payload in the string for unrecognized providers', () => {
       const result: t.MCPToolCallResponse = {
         content: [{ type: 'image', data: 'iVBORw0KGgoAAAA...', mimeType: 'image/png' }],
       };
@@ -52,9 +52,67 @@ describe('formatToolContent', () => {
           { type: 'image_url', image_url: { url: 'data:image/png;base64,iVBORw0KGgoAAAA...' } },
         ],
       });
-      expect(content).toContain('iVBORw0KGgoAAAA...');
-      expect(content).toContain('image/png');
+      expect(content).toBe('[image shown to the user]');
+      expect(content).not.toContain('iVBORw0KGgoAAAA...');
     });
+  });
+
+  describe('custom provider image placeholder', () => {
+    it('replaces a standalone image item with a placeholder while the attachment still shows it', () => {
+      const result: t.MCPToolCallResponse = {
+        content: [{ type: 'image', data: 'QUJDREVGR0g=', mimeType: 'image/png' }],
+      };
+
+      const [content, artifacts] = formatToolContent(result, 'custom' as t.Provider);
+
+      expect(content).toBe('[image shown to the user]');
+      expect(content).not.toContain('QUJDREVGR0g=');
+      expect(artifacts).toEqual({
+        content: [],
+        imageAttachments: [
+          { type: 'image_url', image_url: { url: 'data:image/png;base64,QUJDREVGR0g=' } },
+        ],
+      });
+    });
+
+    it('replaces every image item and leaves text items unchanged', () => {
+      const result: t.MCPToolCallResponse = {
+        content: [
+          { type: 'text', text: 'Generated image' },
+          { type: 'image', data: 'QUJDRA==', mimeType: 'image/png' },
+          { type: 'text', text: 'Saved to /tmp/a.png' },
+          { type: 'image', data: 'https://example.com/b.png', mimeType: 'image/png' },
+        ],
+      };
+
+      const [content, artifacts] = formatToolContent(result, 'custom' as t.Provider);
+
+      expect(content).toBe(
+        'Generated image\n\n[image shown to the user]\n\nSaved to /tmp/a.png\n\n[image shown to the user]',
+      );
+      expect(content).not.toContain('QUJDRA==');
+      expect(artifacts?.imageAttachments).toHaveLength(2);
+    });
+
+    it.each(['openai', 'anthropic'] as const)(
+      'leaves a recognized provider (%s) unchanged: no placeholder, image stays out of the string',
+      (provider) => {
+        const result: t.MCPToolCallResponse = {
+          content: [
+            { type: 'text', text: 'Before image' },
+            { type: 'image', data: 'QUJDRA==', mimeType: 'image/png' },
+          ],
+        };
+
+        const [content, artifacts] = formatToolContent(result, provider);
+
+        expect(content).toBe('Before image');
+        expect(content).not.toContain('[image shown to the user]');
+        expect(artifacts).toEqual({
+          content: [{ type: 'image_url', image_url: { url: 'data:image/png;base64,QUJDRA==' } }],
+        });
+      },
+    );
   });
 
   describe('unrecognized-provider display images', () => {
@@ -1385,7 +1443,8 @@ describe('formatToolContent', () => {
       expect(artifacts?.ui_resources).toBeUndefined();
       expect(artifacts?.content).toEqual([]);
       expect(artifacts?.imageAttachments).toHaveLength(1);
-      expect(content).toContain('base64data');
+      expect(content).toContain('[image shown to the user]');
+      expect(content).not.toContain('base64data');
     });
 
     it('keeps bounded standalone images in model output beside a legacy UI attachment', () => {
@@ -1402,7 +1461,8 @@ describe('formatToolContent', () => {
       const [content, artifacts] = formatToolContent(result, 'vertexai' as t.Provider);
 
       const resource = artifacts?.ui_resources?.data?.[0];
-      expect(content).toContain('base64data');
+      expect(content).toContain('[image shown to the user]');
+      expect(content).not.toContain('base64data');
       expect(content).toContain(`UI Resource Marker: \\ui{${resource?.resourceId}}`);
       expect(content.split(`UI Resource Marker: \\ui{${resource?.resourceId}}`)).toHaveLength(2);
       expect(artifacts?.content).toEqual([]);
