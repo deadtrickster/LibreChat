@@ -10,7 +10,6 @@ import {
   getTTSCacheGeneration,
 } from '~/utils';
 import { MediaSourceAppender } from '~/hooks/Audio/MediaSourceAppender';
-import { splitSpeechSegments } from '~/hooks/Audio/speechSegments';
 import { claimActiveSpeech, releaseActiveSpeech } from '~/hooks/Audio/activeSpeech';
 import { useLocalize, useAuthContext } from '~/hooks';
 import { useVoicesQuery } from '~/data-provider';
@@ -200,19 +199,22 @@ function useTextToSpeechExternal({
         if (text.length >= 4096) {
           showToast({ message: localize('com_nav_long_audio_warning'), status: 'warning' });
         }
-        const segments = splitSpeechSegments(text);
-        /** The first segment's cache is read before any audio exists: a cancelled lookup
-         *  must not leave a playing element behind. */
-        let firstCacheKey: string | null = null;
-        let firstCached: Blob | undefined;
-        if (cacheTTS && segments.length > 0) {
-          firstCacheKey = await getTTSCacheKey(segments[0], voice ?? '', user?.id);
+        if (!text.trim()) {
+          releaseAudio();
+          setIsSpeaking(false);
+          return;
+        }
+        /** The speech shim normalizes and chunks the whole text itself, so the request must carry
+         *  all of it: a cut after "ст." or before a list item reaches the shim as a fragment. */
+        let cacheKey: string | null = null;
+        let cached: Blob | undefined;
+        if (cacheTTS) {
+          cacheKey = await getTTSCacheKey(text, voice ?? '', user?.id);
           if (!isCurrent()) {
             return;
           }
-          firstCached = firstCacheKey ? getCachedTTSAudio(firstCacheKey) : undefined;
-          if (!isCurrent()) {
-            return;
+          if (cacheKey) {
+            cached = getCachedTTSAudio(cacheKey);
           }
         }
         const streaming =
@@ -233,42 +235,23 @@ function useTextToSpeechExternal({
           play(source.mediaSourceUrl);
           return source;
         };
-        /** Segments are requested in order and appended in order, so the queue plays as written. */
-        for (let i = 0; i < segments.length; i++) {
+        const appendChunk = (chunk: ArrayBuffer) => {
+          receivedAudio = true;
+          const target = ensureSource();
+          target?.addData(chunk);
+          return target;
+        };
+        if (cached) {
+          const data = await readBlob(cached);
           if (!isCurrent()) {
             return;
           }
-          const segment = segments[i];
-          let cacheKey: string | null = null;
-          let cached: Blob | undefined;
-          if (i === 0) {
-            cacheKey = firstCacheKey;
-            cached = firstCached;
-          } else if (cacheTTS) {
-            cacheKey = await getTTSCacheKey(segment, voice ?? '', user?.id);
-            if (!isCurrent()) {
-              return;
-            }
-            if (cacheKey) {
-              cached = getCachedTTSAudio(cacheKey);
-            }
+          if (!appendChunk(data)) {
+            chunks.push(cached);
           }
-          if (cached) {
-            receivedAudio = true;
-            const target = ensureSource();
-            if (target) {
-              const data = await readBlob(cached);
-              if (!isCurrent()) {
-                return;
-              }
-              target.addData(data);
-            } else {
-              chunks.push(cached);
-            }
-            continue;
-          }
+        } else {
           const formData = new FormData();
-          formData.append('input', segment);
+          formData.append('input', text);
           formData.append('voice', voice ?? '');
           timer = setTimeout(() => controller.abort(), getClientLimit('ttsMs'));
           let response: Response;
@@ -284,8 +267,11 @@ function useTextToSpeechExternal({
           if (!response.ok || !response.body) {
             throw new Error('Audio request failed');
           }
-          const target = ensureSource();
-          const segmentChunks: ArrayBuffer[] = [];
+          /** Chunks are appended as they arrive, so the first shim chunk plays while the
+           *  rest of the reply is still being synthesized. The element is attached before
+           *  the first read, so attaching it never delays the first append. */
+          ensureSource();
+          const responseChunks: ArrayBuffer[] = [];
           const reader = response.body.getReader();
           try {
             while (isCurrent()) {
@@ -296,11 +282,10 @@ function useTextToSpeechExternal({
               if (!value.byteLength) {
                 continue;
               }
-              receivedAudio = true;
               const chunk = new Uint8Array(value).buffer as ArrayBuffer;
-              target?.addData(chunk);
+              const target = appendChunk(chunk);
               if (cacheKey || !target) {
-                segmentChunks.push(chunk);
+                responseChunks.push(chunk);
               }
             }
           } finally {
@@ -309,12 +294,12 @@ function useTextToSpeechExternal({
           if (!isCurrent()) {
             return;
           }
-          if (segmentChunks.length) {
-            const blob = new Blob(segmentChunks as BlobPart[], { type: 'audio/mpeg' });
+          if (responseChunks.length) {
+            const blob = new Blob(responseChunks as BlobPart[], { type: 'audio/mpeg' });
             if (cacheKey) {
               setCachedTTSAudio(cacheKey, blob, generation);
             }
-            if (!target) {
+            if (!streaming) {
               chunks.push(blob);
             }
           }
