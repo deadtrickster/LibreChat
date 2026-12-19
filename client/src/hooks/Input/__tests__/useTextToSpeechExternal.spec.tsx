@@ -3,7 +3,6 @@ import { dataService } from 'librechat-data-provider';
 import { act, renderHook } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { getTTSCacheKey, getCachedTTSAudio, setCachedTTSAudio } from '~/utils';
-import { splitSpeechSegments } from '~/hooks/Audio/speechSegments';
 import useTextToSpeechExternal from '../useTextToSpeechExternal';
 
 let mockCache = false;
@@ -301,42 +300,92 @@ it('does not abort an active stream after the initial request deadline', async (
   }
 });
 
-it('requests every sentence segment in order and appends their audio in order', async () => {
-  const { result, sourceBuffer } = setup();
+it('sends the whole text in one request, keeping abbreviations and list items whole', async () => {
+  const { result, end } = setup();
   const text =
-    'The opening sentence is long enough to fill the first segment on its own when it carries a few more words. ' +
-    'The second sentence follows it and lands in the next, larger segment of the queue.';
-  const expected = splitSpeechSegments(text);
-  expect(expected.length).toBeGreaterThan(1);
-
-  let request = 0;
-  jest.mocked(dataService.streamTextToSpeech).mockImplementation(async () => {
-    request += 1;
-    const byte = request;
-    const read = jest
-      .fn()
-      .mockResolvedValueOnce({ value: new Uint8Array([byte]), done: false })
-      .mockResolvedValueOnce({ done: true, value: undefined });
-    return {
-      ok: true,
-      body: { getReader: () => ({ read, releaseLock: jest.fn() }) },
-    } as unknown as Response;
-  });
-
+    'Для соуса возьмите кастрюлю и поставьте на слабый огонь, затем добавьте ' +
+    'соль (1 ст. л. на 2 л), лавровый лист и перемешайте.\n\n' +
+    '1. Вскипятите воду (2 л) и добавьте соль (1 ст. л. на 2 л).\n' +
+    '2. Варите на слабом огне десять минут.';
   await act(async () => {
     result.current.generateSpeechExternal(text, false);
   });
   await act(async () => {
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    end();
   });
 
   const requested = jest
     .mocked(dataService.streamTextToSpeech)
     .mock.calls.map(([data]) => (data as FormData).get('input'));
-  expect(requested).toEqual(expected);
-  expect(
-    sourceBuffer.appendBuffer.mock.calls.map(([buffer]) => new Uint8Array(buffer as ArrayBuffer)[0]),
-  ).toEqual([1, 2]);
+  expect(requested).toEqual([text]);
+});
+
+it('requests the repro sentence whole, without cutting at the abbreviation dot', async () => {
+  const { result, end } = setup();
+  const text = 'соль (1 ст. л. на 2 л), лавровый лист';
+  await act(async () => {
+    result.current.generateSpeechExternal(text, false);
+  });
+  await act(async () => {
+    end();
+  });
+
+  const requested = jest
+    .mocked(dataService.streamTextToSpeech)
+    .mock.calls.map(([data]) => (data as FormData).get('input'));
+  expect(requested).toEqual([text]);
+});
+
+it('appends each chunk as it arrives while the response is still open', async () => {
+  const { result, sourceBuffer, audio } = setup();
+  let resolveRead: ((result: ReadableStreamReadResult<Uint8Array>) => void) | undefined;
+  const read = jest.fn(
+    () =>
+      new Promise<ReadableStreamReadResult<Uint8Array>>((resolve) => {
+        resolveRead = resolve;
+      }),
+  );
+  jest.mocked(dataService.streamTextToSpeech).mockResolvedValueOnce({
+    ok: true,
+    body: { getReader: () => ({ read, releaseLock: jest.fn() }) },
+  } as unknown as Response);
+  const appended = () =>
+    sourceBuffer.appendBuffer.mock.calls.map(
+      ([buffer]) => new Uint8Array(buffer as ArrayBuffer)[0],
+    );
+
+  await act(async () => {
+    result.current.generateSpeechExternal('соль (1 ст. л. на 2 л), лавровый лист', false);
+  });
+  await act(async () => {
+    resolveRead?.({ done: false, value: new Uint8Array([1]) });
+  });
+  expect(audio.play).toHaveBeenCalledTimes(1);
+  expect(appended()).toEqual([1]);
+
+  await act(async () => {
+    resolveRead?.({ done: false, value: new Uint8Array([2]) });
+  });
+  expect(appended()).toEqual([1, 2]);
+
+  await act(async () => {
+    resolveRead?.({ done: true, value: undefined });
+  });
+  expect(appended()).toEqual([1, 2]);
+});
+
+it('caches the whole text under one key', async () => {
+  mockCache = true;
+  const { result, end } = setup();
+  const text = 'соль (1 ст. л. на 2 л), лавровый лист';
+  await act(async () => {
+    result.current.generateSpeechExternal(text, false);
+  });
+  await act(async () => {
+    end();
+  });
+  expect(jest.mocked(getTTSCacheKey).mock.calls[0][0]).toBe(text);
+  expect(setCachedTTSAudio).toHaveBeenCalledWith('key', expect.any(Blob), 0);
 });
 
 it('pauses, resumes and stops manual playback', async () => {
