@@ -468,7 +468,10 @@ const Toolbar: NamedExoticComponent<MessageToolbarProps> = memo(function Toolbar
               icon={props.icon}
               isActive={props.isActive}
               isLast={isLast}
-              dataTestId={isLast && !isCreatedByUser ? 'read-aloud-button' : undefined}
+              dataTestId={
+                props.dataTestId ??
+                (isLast && !isCreatedByUser ? 'read-aloud-button' : undefined)
+              }
             />
           )}
         />

@@ -181,6 +181,8 @@ export type MessageAudioButtonProps = {
   isVisible?: boolean;
   isDisabled?: boolean;
   className?: string;
+  /** Test id for this button; the toolbar's own read-aloud id is used when absent. */
+  dataTestId?: string;
 };
 
 /** What a row hands the app's read-aloud control: the text to speak and how to draw its button. */

@@ -32,6 +32,9 @@ const useTTSExternal = (props?: TUseTextToSpeech) => {
   const {
     cancelSpeech,
     generateSpeechExternal: generateSpeech,
+    pauseSpeech,
+    resumeSpeech,
+    isPaused,
     isLoading,
     voices,
   } = useTextToSpeechExternal({
@@ -60,12 +63,7 @@ const useTTSExternal = (props?: TUseTextToSpeech) => {
     isMouseDownRef.current = true;
     timerRef.current = window.setTimeout(() => {
       if (isMouseDownRef.current) {
-        const messageContent = content ?? '';
-        const parsedMessage =
-          typeof messageContent === 'string'
-            ? messageContent
-            : parseTextParts(messageContent, true);
-        generateSpeech(parsedMessage, false);
+        startSpeech();
       }
     }, 1000);
   };
@@ -77,23 +75,39 @@ const useTTSExternal = (props?: TUseTextToSpeech) => {
     }
   };
 
+  const startSpeech = () => {
+    const messageContent = content ?? '';
+    const parsedMessage =
+      typeof messageContent === 'string' ? messageContent : parseTextParts(messageContent, true);
+    generateSpeech(parsedMessage, false);
+  };
+
+  /** Stops this message's playback and any automatic read-aloud still running. */
+  const stopSpeech = () => {
+    cancelSpeech();
+    pauseGlobalAudio();
+  };
+
   const toggleSpeech = () => {
     if (isSpeaking === true) {
-      cancelSpeech();
-      pauseGlobalAudio();
+      stopSpeech();
     } else {
-      const messageContent = content ?? '';
-      const parsedMessage =
-        typeof messageContent === 'string' ? messageContent : parseTextParts(messageContent, true);
-      generateSpeech(parsedMessage, false);
+      startSpeech();
     }
   };
 
   return {
     handleMouseDown,
     handleMouseUp,
+    startSpeech,
+    pauseSpeech,
+    resumeSpeech,
+    stopSpeech,
     toggleSpeech,
     isSpeaking,
+    /** This message's own audio is playing or paused, not the automatic read-aloud stream. */
+    isManualSpeaking: isSpeakingState,
+    isPaused,
     isLoading,
     audioRef,
     voices,
