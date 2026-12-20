@@ -2,7 +2,7 @@
  * @jest-environment jsdom
  */
 import React from 'react';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, act } from '@testing-library/react';
 import DialogImage from '../DialogImage';
 
 jest.mock('@librechat/client', () => {
@@ -11,7 +11,9 @@ jest.mock('@librechat/client', () => {
     ...actual,
     useLocalize: () => (key: string) => key,
     useRemScale: () => 1,
-    useMediaQuery: () => false,
+    useMediaQuery: (query: string) =>
+      Boolean((globalThis as { reduceMotion?: boolean }).reduceMotion) &&
+      String(query).includes('prefers-reduced-motion'),
   };
 });
 
@@ -36,10 +38,36 @@ function renderGallery(index = 0) {
   return { ...view, onIndexChange };
 }
 
+function slideImages(): HTMLImageElement[] {
+  return screen
+    .getAllByTestId('dialog-image-slide')
+    .map((slide) => slide.querySelector('img'))
+    .filter((img): img is HTMLImageElement => img != null);
+}
+
+function slideSrcs(): (string | null)[] {
+  return slideImages().map((img) => img.getAttribute('src'));
+}
+
+function currentSlide(): HTMLElement {
+  const slide = screen.getByTestId('dialog-image-surface').querySelector('[data-current="true"]');
+  if (!(slide instanceof HTMLElement)) {
+    throw new Error('no current slide');
+  }
+  return slide;
+}
+
 function currentSrc(): string | null {
-  return (
-    screen.getByTestId('dialog-image-surface').querySelector('img')?.getAttribute('src') ?? null
-  );
+  return currentSlide().querySelector('img')?.getAttribute('src') ?? null;
+}
+
+function track(): HTMLElement {
+  return screen.getByTestId('media-gallery-track');
+}
+
+/** jsdom lays nothing out, so the slide animation needs a stage width to move across. */
+function withStageWidth(px: number) {
+  return jest.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(px as never);
 }
 
 describe('DialogImage gallery', () => {
@@ -152,5 +180,117 @@ describe('DialogImage gallery', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'com_ui_download' }));
     expect(downloadImage).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('DialogImage gallery slides', () => {
+  afterEach(() => {
+    delete (globalThis as { reduceMotion?: boolean }).reduceMotion;
+    delete (HTMLImageElement.prototype as { decode?: unknown }).decode;
+  });
+
+  it('keeps three slides mounted, one per previous, current and next image', () => {
+    renderGallery(1);
+
+    expect(slideSrcs()).toEqual(['/images/one.png', '/images/two.png', '/images/three.png']);
+    expect(currentSrc()).toBe('/images/two.png');
+    expect(currentSlide()).toHaveAttribute('data-src', '/images/two.png');
+  });
+
+  it('reuses the next slide element as the current one instead of recreating it', () => {
+    renderGallery(1);
+    const nextImage = slideImages().find((img) => img.getAttribute('src') === '/images/three.png');
+    expect(nextImage).toBeDefined();
+
+    fireEvent.click(screen.getByRole('button', { name: 'com_ui_next' }));
+
+    expect(currentSrc()).toBe('/images/three.png');
+    expect(currentSlide().querySelector('img')).toBe(nextImage);
+    expect(nextImage?.getAttribute('src')).toBe('/images/three.png');
+    expect(slideSrcs()).toEqual(['/images/two.png', '/images/three.png']);
+  });
+
+  it('holds the old frame until the next image has decoded', async () => {
+    const pending: (() => void)[] = [];
+    Object.defineProperty(HTMLImageElement.prototype, 'decode', {
+      configurable: true,
+      value: jest.fn(
+        () =>
+          new Promise<void>((resolve) => {
+            pending.push(resolve);
+          }),
+      ),
+    });
+    const { onIndexChange } = renderGallery(0);
+
+    fireEvent.click(screen.getByRole('button', { name: 'com_ui_next' }));
+    expect(currentSrc()).toBe('/images/one.png');
+    expect(screen.getByTestId('media-gallery-counter')).toHaveTextContent('1 / 3');
+    expect(onIndexChange).not.toHaveBeenCalled();
+
+    await act(async () => {
+      pending.splice(0).forEach((resolve) => resolve());
+      await Promise.resolve();
+    });
+
+    expect(currentSrc()).toBe('/images/two.png');
+    expect(screen.getByTestId('media-gallery-counter')).toHaveTextContent('2 / 3');
+    expect(onIndexChange).toHaveBeenLastCalledWith(1);
+  });
+
+  it('drags the track with the finger and slides to the neighbour on release', () => {
+    const { onIndexChange } = renderGallery(1);
+    const surface = screen.getByTestId('dialog-image-surface');
+    const start = { clientX: 220, clientY: 100 };
+    const moved = { clientX: 150, clientY: 104 };
+
+    fireEvent.touchStart(surface, {
+      touches: [start],
+      targetTouches: [start],
+      changedTouches: [start],
+    });
+    fireEvent.touchMove(surface, {
+      touches: [moved],
+      targetTouches: [moved],
+      changedTouches: [moved],
+    });
+    expect(track().style.transform).toContain('-70px');
+
+    fireEvent.touchEnd(surface, {
+      touches: [],
+      targetTouches: [],
+      changedTouches: [{ clientX: 150, clientY: 104 }],
+    });
+    expect(currentSrc()).toBe('/images/three.png');
+    expect(onIndexChange).toHaveBeenLastCalledWith(2);
+  });
+
+  it('slides the track to the neighbour and re-centres it', async () => {
+    withStageWidth(600);
+    renderGallery(1);
+
+    fireEvent.click(screen.getByRole('button', { name: 'com_ui_next' }));
+    expect(track().style.transform).toContain('600px');
+    expect(currentSrc()).toBe('/images/three.png');
+
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 80));
+    });
+
+    expect(track().style.transform).toContain('0px');
+    expect(track().className).toContain('transition-transform');
+  });
+
+  it('moves without animating when the reader prefers reduced motion', () => {
+    withStageWidth(600);
+    (globalThis as { reduceMotion?: boolean }).reduceMotion = true;
+    renderGallery(1);
+
+    fireEvent.click(screen.getByRole('button', { name: 'com_ui_next' }));
+
+    expect(currentSrc()).toBe('/images/three.png');
+    expect(track().style.transform).toContain('0px');
+    expect(track().style.transform).not.toContain('600px');
+    expect(track().className).toContain('transition-none');
   });
 });
