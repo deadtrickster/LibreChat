@@ -513,16 +513,22 @@ const convoSchema: Schema<IConversation> = new Schema(
     lastSeenAt: {
       type: Date,
     },
-    /** Set on shared conversations: the owner's user id, on the owner's document and on each
-     *  member's seat (same conversationId, the member's user). Absent everywhere else. */
-    collabOwner: {
-      type: String,
+    /** User turns, characters and attachments, maintained as messages are appended. */
+    userTurnCount: {
+      type: Number,
     },
-    /** On the owner's document of a shared conversation: every member ever admitted, so their
-     *  rows stay in the history after they leave. */
-    collabAuthors: {
-      type: [String],
-      default: undefined,
+    totalCharCount: {
+      type: Number,
+    },
+    attachmentCount: {
+      type: Number,
+    },
+    /** Sidebar ranking; see `computeImportanceScore`. Absent on rows not scored yet. */
+    importanceScore: {
+      type: Number,
+    },
+    importanceScoredAt: {
+      type: Date,
     },
   },
   { timestamps: true },
@@ -552,6 +558,8 @@ convoSchema.index({ user: 1, isArchived: 1, archivedAt: -1, createdAt: -1, _id: 
 convoSchema.index({ user: 1, isArchived: 1, updatedAt: -1, _id: -1 });
 convoSchema.index({ user: 1, isArchived: 1, createdAt: -1, updatedAt: -1, _id: -1 });
 convoSchema.index({ user: 1, isArchived: 1, title: 1, updatedAt: 1, _id: 1 });
+/** The importance-ranked sidebar list: score, then activity, then the tie-breaker. */
+convoSchema.index({ user: 1, isArchived: 1, importanceScore: -1, updatedAt: -1, _id: -1 });
 
 /** The endpoint facet, on the default sort. Without `endpoint` in the key MongoDB has
  * to fetch every document in the user's list order just to discard it, so a filter that

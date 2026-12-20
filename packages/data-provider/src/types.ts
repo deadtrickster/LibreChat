@@ -333,13 +333,17 @@ export type TUser = {
   personalization?: {
     memories?: boolean;
     statefulCodeEnvironment?: StatefulCodeEnvironment;
+    /** Archive single-question chats untouched for this many days; 0 or absent never. */
+    quietChatArchiveDays?: number;
   };
   createdAt: string;
   updatedAt: string;
 };
 
 export type TUpdateUserPreferencesRequest = {
-  statefulCodeEnvironment: StatefulCodeEnvironment;
+  statefulCodeEnvironment?: StatefulCodeEnvironment;
+  /** Archive single-question chats untouched for this many days; 0 = never. */
+  quietChatArchiveDays?: number;
 };
 
 export type TUpdateUserPreferencesResponse = {

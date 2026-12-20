@@ -1580,6 +1580,12 @@ export const tConversationSchema = z.object({
   resendImages: z.boolean().optional(),
   /** @deprecated Prefer `modelLabel` over `chatGptLabel` */
   chatGptLabel: z.string().nullable().optional(),
+  /** Server-computed sidebar ranking and the counters it is built from. */
+  importanceScore: z.number().optional(),
+  importanceScoredAt: z.string().optional(),
+  userTurnCount: z.number().optional(),
+  totalCharCount: z.number().optional(),
+  attachmentCount: z.number().optional(),
 });
 
 export const tPresetSchema = tConversationSchema

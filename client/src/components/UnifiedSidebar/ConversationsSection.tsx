@@ -6,17 +6,18 @@ import type { InfiniteQueryObserverResult } from '@tanstack/react-query';
 import type { ConversationListResponse } from 'librechat-data-provider';
 import type { List } from 'react-virtualized';
 import {
+  chatFilterTagsAtom,
+  chatSortAtom,
+  chatsPageSizeAtom,
+  isArchivedChatViewAtom,
+  showProjectChatsAtom,
+} from '~/components/Conversations/chatFilters';
+import {
   useProjectsInfiniteQuery,
   useConversationsInfiniteQuery,
   usePinnedConversationsQuery,
   useTitleGeneration,
 } from '~/data-provider';
-import {
-  chatFilterTagsAtom,
-  chatSortAtom,
-  isArchivedChatViewAtom,
-  showProjectChatsAtom,
-} from '~/components/Conversations/chatFilters';
 import {
   useLocalize,
   useAuthContext,
@@ -52,6 +53,7 @@ const ConversationsSection = memo(() => {
 
   const tags = useAtomValue(chatFilterTagsAtom);
   const sort = useAtomValue(chatSortAtom);
+  const pageSize = useAtomValue(chatsPageSizeAtom);
   const isArchivedView = useAtomValue(isArchivedChatViewAtom);
   const showProjectChats = useAtomValue(showProjectChatsAtom);
   /** Date, endpoint and attachment facets, already shaped as list parameters. */
@@ -118,6 +120,7 @@ const ConversationsSection = memo(() => {
       /** Omitted rather than `false`: the parameter's absence is what the server reads
        *  as "not archived", and a stray `isArchived=false` would key a third cache. */
       isArchived: isArchivedView ? true : undefined,
+      limit: pageSize,
       sortBy: sort.field,
       sortDirection: sort.direction,
       tags: tags.length === 0 ? undefined : tags,

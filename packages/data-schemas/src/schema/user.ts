@@ -216,6 +216,17 @@ const userSchema: Schema<IUser> = new Schema<IUser>(
           enum: STATEFUL_CODE_ENVIRONMENTS,
           default: 'user',
         },
+        /** Archive single-question chats untouched for this many days; 0 (the default) never. */
+        quietChatArchiveDays: {
+          type: Number,
+          min: 0,
+          max: 365,
+          validate: {
+            validator: (value: number | undefined) =>
+              value == null || (Number.isInteger(value) && value >= 0 && value <= 365),
+            message: 'quietChatArchiveDays must be an integer between 0 and 365',
+          },
+        },
       },
       default: {},
     },

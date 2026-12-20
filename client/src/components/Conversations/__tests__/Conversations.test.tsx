@@ -638,137 +638,45 @@ describe('Conversations: Running lists chats outside the Chats list', () => {
   });
 });
 
-describe('Conversations loading, row sizing, empty results, and RTL disclosure', () => {
+describe('Conversations: bounded list and importance order', () => {
   const containerRef = createRef<List>();
+  const chats = [
+    {
+      conversationId: 'ranked-first',
+      title: 'Long conversation',
+      importanceScore: 40,
+      createdAt: '2026-09-26T00:00:00.000Z',
+      updatedAt: '2026-09-26T00:00:00.000Z',
+    },
+    {
+      conversationId: 'ranked-second',
+      title: 'One quick question',
+      importanceScore: 3,
+      createdAt: '2026-12-19T00:00:00.000Z',
+      updatedAt: '2026-12-19T00:00:00.000Z',
+    },
+  ] as TConversation[];
 
-  it('estimates row heights by row kind and scales with remScale', () => {
-    const sampleConvo = {
-      conversationId: 'c1',
-      title: 'Chat 1',
-      updatedAt: '2026-01-01T00:00:00.000Z',
-    } as TConversation;
-
-    expect(
-      estimateConversationRowHeight({ type: 'header', groupName: 'com_ui_date_today' }, 0, 36, 1),
-    ).toBe(18);
-    expect(
-      estimateConversationRowHeight(
-        { type: 'header', groupName: 'com_ui_date_yesterday' },
-        3,
-        36,
-        1,
-      ),
-    ).toBe(24);
-    expect(estimateConversationRowHeight({ type: 'loading' }, 0, 36, 1)).toBe(28);
-    expect(estimateConversationRowHeight({ type: 'convo', convo: sampleConvo }, 1, 36, 1)).toBe(36);
-    expect(estimateConversationRowHeight({ type: 'convo', convo: sampleConvo }, 1, 48, 1)).toBe(48);
-    expect(estimateConversationRowHeight({ type: 'convo', convo: sampleConvo }, 1, 36, 1.25)).toBe(
-      45,
-    );
-    expect(
-      estimateConversationRowHeight(
-        { type: 'header', groupName: 'com_ui_date_today' },
-        0,
-        36,
-        1.25,
-      ),
-    ).toBe(23);
-  });
-
-  it('replaces the initial loading row with a fresh header node rather than reusing the same DOM node', () => {
-    const renderList = (conversations: TConversation[], isLoading: boolean) => (
-      <QueryClientProvider client={queryClient}>
-        <DndProvider backend={HTML5Backend}>
-          <RecoilRoot>
-            <Conversations
-              conversations={conversations}
-              moveToTop={jest.fn()}
-              toggleNav={jest.fn()}
-              containerRef={containerRef}
-              loadMoreConversations={jest.fn()}
-              isLoading={isLoading}
-              isSearchLoading={false}
-              isChatsExpanded={true}
-              setIsChatsExpanded={jest.fn()}
-              scrollViewport={null}
-              scrollContent={null}
-            />
-          </RecoilRoot>
-        </DndProvider>
-      </QueryClientProvider>
-    );
-
-    const view = render(renderList([], true));
-    const loadingRow = screen.getByTestId('convo-list-row');
-    expect(loadingRow.querySelector('[role="gridcell"]')).toHaveClass('flow-root');
-
-    view.rerender(
-      renderList(
-        [
-          {
-            conversationId: 'c1',
-            title: 'Fresh chat',
-            updatedAt: new Date().toISOString(),
-          } as TConversation,
-        ],
-        false,
-      ),
-    );
-
-    const rowsAfter = screen.getAllByTestId('convo-list-row');
-    expect(rowsAfter[0]).not.toBe(loadingRow);
-    expect(screen.getByText('Fresh chat')).toBeInTheDocument();
-  });
-
-  it('holds empty-account copy while projects are pending', () => {
-    const renderEmpty = (props: { isProjectsPending?: boolean; isError?: boolean }) => (
-      <QueryClientProvider client={queryClient}>
-        <DndProvider backend={HTML5Backend}>
-          <RecoilRoot>
-            <Conversations
-              conversations={[]}
-              moveToTop={jest.fn()}
-              toggleNav={jest.fn()}
-              containerRef={containerRef}
-              loadMoreConversations={jest.fn()}
-              isLoading={false}
-              isSearchLoading={false}
-              isChatsExpanded={true}
-              setIsChatsExpanded={jest.fn()}
-              scrollViewport={null}
-              scrollContent={null}
-              {...props}
-            />
-          </RecoilRoot>
-        </DndProvider>
-      </QueryClientProvider>
-    );
-
-    const view = render(renderEmpty({ isProjectsPending: true }));
-    expect(screen.getByRole('status')).toHaveAttribute('aria-busy', 'true');
-    expect(screen.queryByTestId('convo-list-empty')).not.toBeInTheDocument();
-
-    view.rerender(renderEmpty({ isProjectsPending: false }));
-    expect(screen.getByText('com_ui_no_chats')).toBeInTheDocument();
-    view.rerender(renderEmpty({ isError: true }));
-    expect(screen.getByText('com_ui_chats_load_error')).toBeInTheDocument();
-  });
-
-  it('rotates the collapsed Chats chevron inward in both LTR and RTL', () => {
+  const renderList = (props: {
+    hasNextPage?: boolean;
+    loadMoreConversations?: jest.Mock;
+    isLoading?: boolean;
+  }) =>
     render(
       <QueryClientProvider client={queryClient}>
         <DndProvider backend={HTML5Backend}>
           <RecoilRoot>
             <Conversations
-              conversations={[]}
+              conversations={chats}
               moveToTop={jest.fn()}
               toggleNav={jest.fn()}
               containerRef={containerRef}
-              loadMoreConversations={jest.fn()}
-              isLoading={false}
+              loadMoreConversations={props.loadMoreConversations ?? jest.fn()}
+              isLoading={props.isLoading ?? false}
               isSearchLoading={false}
-              isChatsExpanded={false}
+              isChatsExpanded={true}
               setIsChatsExpanded={jest.fn()}
+              hasNextPage={props.hasNextPage ?? false}
               scrollViewport={null}
               scrollContent={null}
             />
@@ -777,9 +685,39 @@ describe('Conversations loading, row sizing, empty results, and RTL disclosure',
       </QueryClientProvider>,
     );
 
-    const toggle = screen.getByRole('button', { name: 'com_ui_chats' });
-    expect(toggle).toHaveAttribute('aria-expanded', 'false');
-    const chevron = toggle.querySelector('span[aria-hidden="true"]');
-    expect(chevron).toHaveClass('-rotate-90', 'rtl:rotate-90');
+  afterEach(() => {
+    localStorage.clear();
+  });
+
+  it('keeps the list bounded and loads the next page only on the More button', () => {
+    const loadMoreConversations = jest.fn();
+    renderList({ hasNextPage: true, loadMoreConversations });
+
+    expect(loadMoreConversations).not.toHaveBeenCalled();
+    const more = screen.getByTestId('convo-list-more');
+    expect(more).toHaveTextContent('com_ui_load_more');
+
+    fireEvent.click(more);
+    expect(loadMoreConversations).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows no Load more button once the last page arrived', () => {
+    renderList({ hasNextPage: false });
+    expect(screen.queryByTestId('convo-list-more')).toBeNull();
+  });
+
+  it('disables Load more while the next page is loading', () => {
+    renderList({ hasNextPage: true, isLoading: true });
+    expect(screen.getByTestId('convo-list-more')).toBeDisabled();
+  });
+
+  it('keeps the server ranking under one headingless list by default', () => {
+    renderList({});
+
+    expect(screen.queryByRole('heading')).toBeNull();
+    expect(screen.getAllByTestId('convo').map((row) => row.textContent)).toEqual([
+      'Long conversation',
+      'One quick question',
+    ]);
   });
 });

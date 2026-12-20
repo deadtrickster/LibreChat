@@ -14,10 +14,14 @@ export const isStatusGroup = (groupName: string): boolean =>
 
 const noUnlistedIds: string[] = [];
 
-/** Status groups only make sense over the newest-first list: under any other order a
- *  chat lifted to the top would read as the first by title or by creation. */
+/** Status groups only make sense on a descending activity order: under a title or ascending
+ *  order a chat lifted to the top would read as the first by title or by creation. */
 function showsStatusGroups(options: ConversationGroupOptions): boolean {
-  return !options.includePinned && options.field === 'updatedAt' && options.direction === 'desc';
+  return (
+    !options.includePinned &&
+    (options.field === 'updatedAt' || options.field === 'importance') &&
+    options.direction === 'desc'
+  );
 }
 
 /** Missing intent is legacy/unknown, not evidence of a newly finished reply. */

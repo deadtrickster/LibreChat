@@ -32,6 +32,7 @@ import {
   Plug,
   RotateCcw,
   SlidersHorizontal,
+  Sparkles,
 } from 'lucide-react';
 import type { FocusEvent, ReactNode, RefObject } from 'react';
 import type { ChatFilterStatus, ChatSortDirection, ChatSortField } from './chatFilters';
@@ -237,6 +238,7 @@ const STATUS_OPTIONS: Array<{ value: ChatFilterStatus; label: TranslationKeys; i
   ];
 
 const SORT_OPTIONS: Record<ChatSortField, { label: TranslationKeys; icon: ReactNode }> = {
+  importance: { label: 'com_ui_sort_importance', icon: <Sparkles className="size-4" /> },
   updatedAt: { label: 'com_ui_sort_updated', icon: <Clock className="size-4" /> },
   createdAt: { label: 'com_ui_sort_created', icon: <CalendarPlus className="size-4" /> },
   title: { label: 'com_ui_sort_title', icon: <ArrowDownAZ className="size-4" /> },
@@ -925,21 +927,26 @@ const ChatFilterMenu = ({
 
   const alphabetical = isAlphabeticalSort(sort.field);
 
-  /** Ascending means A first for titles and oldest first for instants, so the same
-   *  two values need two different pairs of labels. */
-  const directionOptions = useMemo<Array<{ value: ChatSortDirection; label: string }>>(
-    () =>
-      alphabetical
-        ? [
-            { value: 'asc', label: localize('com_ui_sort_a_z') },
-            { value: 'desc', label: localize('com_ui_sort_z_a') },
-          ]
-        : [
-            { value: 'desc', label: localize('com_ui_sort_newest') },
-            { value: 'asc', label: localize('com_ui_sort_oldest') },
-          ],
-    [alphabetical, localize],
-  );
+  /** Ascending means A first for titles, oldest first for instants and most important first
+   *  for the ranking, so each pair of labels names what the direction actually does. */
+  const directionOptions = useMemo<Array<{ value: ChatSortDirection; label: string }>>(() => {
+    if (alphabetical) {
+      return [
+        { value: 'asc', label: localize('com_ui_sort_a_z') },
+        { value: 'desc', label: localize('com_ui_sort_z_a') },
+      ];
+    }
+    if (sort.field === 'importance') {
+      return [
+        { value: 'desc', label: localize('com_ui_sort_most_important') },
+        { value: 'asc', label: localize('com_ui_sort_least_important') },
+      ];
+    }
+    return [
+      { value: 'desc', label: localize('com_ui_sort_newest') },
+      { value: 'asc', label: localize('com_ui_sort_oldest') },
+    ];
+  }, [alphabetical, localize, sort.field]);
 
   const selectField = useCallback(
     (field: ChatSortField) => {
