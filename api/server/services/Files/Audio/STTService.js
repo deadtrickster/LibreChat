@@ -186,8 +186,31 @@ class STTService {
    * @param {IUser} [user] - The requesting user, for resolving config header placeholders.
    * @returns {Array} An array containing the URL, data, and headers for the request.
    */
-  openAIProvider(sttSchema, audioReadStream, audioFile, language, user) {
-    return prepareOpenAISTTRequest(sttSchema, audioReadStream, language, user);
+  openAIProvider(sttSchema, audioReadStream, audioFile, language) {
+    const url = sttSchema?.url || 'https://api.openai.com/v1/audio/transcriptions';
+    const apiKey = resolveConfigSecret(sttSchema.apiKey) || '';
+
+    const data = {
+      file: audioReadStream,
+      model: sttSchema.model,
+    };
+
+    const validLanguage = getValidatedLanguageCode(language);
+    if (validLanguage) {
+      data.language = validLanguage;
+    }
+    /* Whisper's initial prompt: spells names (a persona's) the way the deployment wants. */
+    if (typeof sttSchema.prompt === 'string' && sttSchema.prompt.trim() !== '') {
+      data.prompt = sttSchema.prompt;
+    }
+
+    const headers = {
+      'Content-Type': 'multipart/form-data',
+      ...(apiKey && { Authorization: `Bearer ${apiKey}` }),
+    };
+    [headers].forEach(this.removeUndefined);
+
+    return [url, data, headers];
   }
 
   /**

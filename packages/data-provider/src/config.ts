@@ -4246,8 +4246,8 @@ const sttOpenaiSchema = z.object({
   apiKey: z.string(),
   apiKeyPreview: apiKeyPreviewSchema,
   model: z.string(),
-  language: z.string().regex(STT_LANGUAGE_LOCALE_REGEX).optional(),
-  extraParams: sttOpenaiExtraParamsSchema.optional(),
+  /** Whisper initial prompt, e.g. names the recognizer should spell a certain way. */
+  prompt: z.string().optional(),
 });
 
 /** Note: language and extraParams are only supported for the OpenAI provider. */
