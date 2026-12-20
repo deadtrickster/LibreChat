@@ -656,6 +656,7 @@ const startServer = async () => {
 
   app.use('/api/tags', routes.tags);
   app.use('/api/artifacts', routes.artifactsShare);
+  app.use('/api/social/personas', routes.personas);
   app.use('/api/social', routes.social);
   app.use('/api/mcp', routes.mcp);
   app.use('/api/rum', routes.rum);
