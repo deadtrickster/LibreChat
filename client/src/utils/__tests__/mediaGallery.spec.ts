@@ -170,4 +170,65 @@ describe('collectGalleryMedia', () => {
 
     expect(collectGalleryMedia(messages)).toEqual([{ src: '/images/a.png', alt: 'a.png' }]);
   });
+
+  it('adds a model slide for an STL upload, using its rendered thumbnail when cached', () => {
+    const messages = [
+      message({
+        messageId: 'u1',
+        files: [
+          { file_id: 'stl-1', filename: 'bracket.stl', type: 'application/octet-stream' },
+          { file_id: 'stl-2', filename: 'plate.stl', type: 'model/stl' },
+          { file_id: 'txt-1', filename: 'notes.txt', type: 'text/plain' },
+        ],
+      }),
+    ];
+
+    const items = collectGalleryMedia(messages, {
+      stlPosterFor: (file) =>
+        file.file_id === 'stl-1' ? 'data:image/png;base64,thumb' : undefined,
+    });
+
+    expect(items).toHaveLength(2);
+    expect(items[0]).toMatchObject({
+      src: 'data:image/png;base64,thumb',
+      alt: 'bracket.stl',
+      stl: { file_id: 'stl-1', filename: 'bracket.stl' },
+    });
+    // A model with no rendered thumbnail yet still gets a slide, with the cube glyph.
+    expect(items[1].alt).toBe('plate.stl');
+    expect(items[1].src.startsWith('data:image/svg+xml')).toBe(true);
+    expect(items[1].stl?.file_id).toBe('stl-2');
+  });
+
+  it('adds a model slide for an STL tool-result attachment, claimed by its call or not', () => {
+    const messages = [
+      message({
+        messageId: 'a1',
+        content: [{ type: ContentTypes.TOOL_CALL, tool_call: { id: 'tc1', name: 'cad' } }],
+        attachments: [
+          { file_id: 'stl-1', filename: 'part.stl', toolCallId: 'tc1', filepath: '/api/files/c1' },
+          { file_id: 'stl-2', filename: 'other.stl', filepath: '/api/files/c2' },
+        ],
+      }),
+    ];
+
+    expect(collectGalleryMedia(messages).map((item) => item.stl?.file_id)).toEqual([
+      'stl-1',
+      'stl-2',
+    ]);
+  });
+
+  it('keeps each model slide even though every glyph shares one source', () => {
+    const messages = [
+      message({
+        messageId: 'u1',
+        files: [
+          { file_id: 'stl-1', filename: 'a.stl' },
+          { file_id: 'stl-2', filename: 'b.stl' },
+        ],
+      }),
+    ];
+
+    expect(collectGalleryMedia(messages).map((item) => item.alt)).toEqual(['a.stl', 'b.stl']);
+  });
 });

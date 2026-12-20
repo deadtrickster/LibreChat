@@ -256,36 +256,7 @@ export type { DiffLine, ParsedDiff, TextEditPreview } from './components/parts/D
 export { default as Container } from './components/parts/Container';
 export { default as MemoryInfo } from './components/parts/MemoryInfo';
 export { default as DialogImage } from './components/parts/DialogImage';
-export { default as Image } from './components/parts/Image';
-export { default as CodeAnalyze } from './components/parts/CodeAnalyze';
-export { default as ImageGen } from './components/parts/ImageGen';
-export type { ImageGenProps } from './components/parts/ImageGen';
-export type { CodeAnalyzeProps } from './components/parts/CodeAnalyze';
-export { default as CodeBlock } from './components/parts/CodeBlock';
-export { default as CodeBar } from './components/parts/CodeBar';
-export { default as DownloadButton } from './components/parts/DownloadButton';
-export { default as useCopyCode } from './components/parts/useCopyCode';
-export { default as useDownloadCode } from './components/parts/useDownloadCode';
-export type { CodeBlockProps } from './components/parts/CodeBlock';
-export type { CodeBarProps, RunCodeProps } from './components/parts/CodeBar';
-export { markdownElements, markdownPreviewElements } from './components/markdown/elements';
-export { sandboxUrlTransform } from './components/markdown/url';
-export { default as MarkdownBlocks } from './components/markdown/Blocks';
-export { default as MarkdownLite } from './components/markdown/Lite';
-export { default as MarkdownErrorBoundary } from './components/markdown/Boundary';
-export { default as Markdown } from './components/markdown/Markdown';
-export {
-  BASE_REMARK,
-  MATH_REMARK,
-  rehypeList,
-  replyRemark,
-  remarkSupersub,
-} from './components/markdown/plugins';
-export type { MarkdownProps } from './components/markdown/Markdown';
-export type { MarkdownBlocksProps } from './components/markdown/Blocks';
-export type { MarkdownLiteProps } from './components/markdown/Lite';
-export type { MarkdownErrorBoundaryProps } from './components/markdown/Boundary';
-export type { ImageProps } from './components/parts/Image';
+export type { DialogImageEntry } from './components/parts/DialogImage';
 export { default as PendingSkillCall } from './components/parts/PendingSkillCall';
 export { default as ToolCallLimitNotice } from './components/parts/ToolCallLimitNotice';
 export {

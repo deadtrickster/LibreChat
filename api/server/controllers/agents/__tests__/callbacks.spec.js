@@ -130,6 +130,10 @@ jest.mock('~/server/services/Files/process', () => ({
   saveBase64Image: jest.fn(),
 }));
 
+jest.mock('~/server/services/Files/McpResources', () => ({
+  saveMcpResourceAttachment: jest.fn(),
+}));
+
 describe('resumable event generation fencing', () => {
   beforeEach(() => {
     jest.clearAllMocks();
@@ -777,6 +781,62 @@ describe('createToolEndCallback', () => {
       { owner: 'agent-a', link: 'https://example.com/agent-a' },
       { owner: 'agent-b', link: 'https://example.com/agent-b' },
     ]);
+  });
+
+  it.each(['createToolEndCallback', 'createResponsesToolEndCallback'])(
+    '%s saves the files an MCP tool returned as resources onto the message',
+    async (factoryName) => {
+      const { saveMcpResourceAttachment } = require('~/server/services/Files/McpResources');
+      saveMcpResourceAttachment.mockResolvedValue({
+        file_id: 'stl-file',
+        filename: 'model.stl',
+        filepath: '/uploads/u/model.stl',
+        type: 'model/stl',
+        bytes: 2048,
+      });
+      const callback = require('../callbacks')[factoryName]({ req, res, artifactPromises });
+      const resource = { filename: 'model.stl', mimeType: 'model/stl', data: 'c29saWQ=' };
+
+      await callback(
+        {
+          output: {
+            name: 'cad_openscad',
+            tool_call_id: 'cad-call',
+            artifact: { resourceFiles: [resource] },
+          },
+        },
+        { run_id: 'run-cad', thread_id: 'thread-cad' },
+      );
+      const [attachment] = await Promise.all(artifactPromises);
+
+      expect(saveMcpResourceAttachment).toHaveBeenCalledWith({ req, resource });
+      expect(attachment).toMatchObject({
+        file_id: 'stl-file',
+        filename: 'model.stl',
+        toolCallId: 'cad-call',
+      });
+    },
+  );
+
+  it('keeps a tool result usable when saving a resource file fails', async () => {
+    const { saveMcpResourceAttachment } = require('~/server/services/Files/McpResources');
+    saveMcpResourceAttachment.mockRejectedValue(new Error('storage down'));
+    const callback = require('../callbacks').createToolEndCallback({ req, res, artifactPromises });
+
+    await callback(
+      {
+        output: {
+          name: 'cad_openscad',
+          tool_call_id: 'cad-call',
+          artifact: {
+            resourceFiles: [{ filename: 'model.stl', mimeType: 'model/stl', data: 'c29saWQ=' }],
+          },
+        },
+      },
+      { run_id: 'run-cad', thread_id: 'thread-cad' },
+    );
+
+    await expect(Promise.all(artifactPromises)).resolves.toEqual([null]);
   });
 
   it.each(

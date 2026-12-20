@@ -8,10 +8,17 @@ import {
   resolveMCPAppsPolicy,
   resolveMCPUIResourceMimeType,
 } from 'librechat-data-provider';
-import type { TFile, UIResource, TMCPAppsPolicy } from 'librechat-data-provider';
-import type { MCPResourceTransferOutcome } from './fileTransfer';
+import type { UIResource, TMCPAppsPolicy } from 'librechat-data-provider';
+import type { McpResourceFile } from './resourceFiles';
 import type * as t from './types';
-import { formatMCPTransferOutcome } from './fileTransfer';
+import {
+  base64ByteLength,
+  MAX_MCP_RESOURCE_FILE_BYTES,
+  MAX_MCP_RESOURCE_FILES,
+  isPersistableMcpResource,
+  mcpResourceFilename,
+  mcpResourceMimeType,
+} from './resourceFiles';
 
 export const DEFAULT_MCP_IMAGE_DATA_MAX_BYTES: number = 10 * 1024 * 1024;
 
@@ -222,21 +229,59 @@ function readResourceBody(resource: t.ResourceContents): t.ResourceBody {
     return {};
   }
 
-  const image = readResourceImage(resource);
-  if (image) {
-    return { image };
+  const blob = resource.blob;
+  const mimeType = resource.mimeType;
+  if (mimeType != null && mimeType.toLowerCase().startsWith('image/')) {
+    return { image: { type: 'image', data: blob, mimeType }, blob };
   }
 
-  const bytes = Buffer.from(resource.blob, 'base64');
+  const bytes = Buffer.from(blob, 'base64');
   if (bytes.includes(0)) {
-    return { binaryBytes: bytes.byteLength };
+    return { binaryBytes: bytes.byteLength, blob };
   }
   try {
     const text = utf8Decoder.decode(bytes);
-    return text ? { text } : {};
+    return text ? { text, blob } : { blob };
   } catch {
-    return { binaryBytes: bytes.byteLength };
+    return { binaryBytes: bytes.byteLength, blob };
   }
+}
+
+const isFetchableResourceLink = (uri: string | undefined): uri is string =>
+  typeof uri === 'string' && /^https?:\/\//i.test(uri);
+
+/**
+ * What the model reads instead of a resource file that travels as an attachment,
+ * or null when the blob is not a file the chat keeps (the caller then handles it
+ * as ordinary text, an image or a binary summary).
+ */
+function persistedResourceNote(
+  resource: t.ResourceContents,
+  body: t.ResourceBody,
+): { filename: string; note: string; file?: McpResourceFile } | null {
+  if (!body.blob) {
+    return null;
+  }
+  const filename = mcpResourceFilename(undefined, resource.uri);
+  if (!filename || !isPersistableMcpResource(filename, resource.mimeType)) {
+    return null;
+  }
+  const bytes = base64ByteLength(body.blob);
+  if (bytes > MAX_MCP_RESOURCE_FILE_BYTES) {
+    return {
+      filename,
+      note: `[file too large to attach: ${filename} (${bytes} bytes)]`,
+    };
+  }
+  return {
+    filename,
+    note: `[file attached: ${filename}]`,
+    file: {
+      filename,
+      mimeType: mcpResourceMimeType(filename, resource.mimeType),
+      data: body.blob,
+    },
+  };
 }
 
 function hasUsableAppBody(resource: t.ResourceContents): boolean {
@@ -351,7 +396,10 @@ function parseAsString(result: t.MCPToolCallResponse): string {
         } else if (!isRenderableUiResource(item)) {
           // A ui:// HTML body is a whole document meant for the sandbox, never model context.
           const body = readResourceBody(item.resource);
-          if (body.text) {
+          const persisted = persistedResourceNote(item.resource, body);
+          if (persisted) {
+            resourceText.push(persisted.note);
+          } else if (body.text) {
             resourceText.push(body.text);
           } else if (body.image) {
             assertImageDataWithinLimit(body.image);
@@ -456,7 +504,25 @@ export function formatToolContent(
 
   const imageUrls: t.FormattedContent[] = [];
   const uiResources: UIResource[] = [];
-  const mcpFiles: TFile[] = [];
+  /** Files the result carries as resources, saved as attachments of the message. */
+  const resourceFiles: McpResourceFile[] = [];
+  const addResourceFile = (file: McpResourceFile): void => {
+    const existing = resourceFiles.find((entry) => entry.filename === file.filename);
+    if (existing) {
+      // The blob beats the link, and a declared type beats the octet-stream default.
+      if (file.data != null) {
+        existing.data = file.data;
+        existing.uri = undefined;
+      }
+      if (existing.mimeType === 'application/octet-stream' && file.mimeType) {
+        existing.mimeType = file.mimeType;
+      }
+      return;
+    }
+    if (resourceFiles.length < MAX_MCP_RESOURCE_FILES) {
+      resourceFiles.push(file);
+    }
+  };
   let placementMarkerCount = 0;
   let currentTextBlock = isRecognizedProvider
     ? ''
@@ -581,7 +647,16 @@ export function formatToolContent(
         }
       } else if (!isRenderableResource) {
         const body = readResourceBody(item.resource);
-        if (isRecognizedProvider && body.text) {
+        const persisted = persistedResourceNote(item.resource, body);
+        if (persisted?.file) {
+          addResourceFile(persisted.file);
+        }
+        if (persisted) {
+          // The file itself travels as an attachment; the string only names it.
+          if (isRecognizedProvider) {
+            resourceText.push(persisted.note);
+          }
+        } else if (isRecognizedProvider && body.text) {
           resourceText.push(`Resource Text: ${body.text}`);
         } else if (body.image) {
           collectImage(body.image);
@@ -603,6 +678,21 @@ export function formatToolContent(
     },
 
     resource_link: (item) => {
+      /* A tool that links its file instead of embedding it still gets it attached:
+         the callback fetches the URL when the blob is absent. */
+      const filename = mcpResourceFilename(item.name, item.uri);
+      if (
+        filename &&
+        isFetchableResourceLink(item.uri) &&
+        isPersistableMcpResource(filename, item.mimeType) &&
+        !resourceFiles.some((entry) => entry.filename === filename)
+      ) {
+        addResourceFile({
+          filename,
+          mimeType: mcpResourceMimeType(filename, item.mimeType),
+          uri: item.uri,
+        });
+      }
       if (!isRecognizedProvider) {
         return;
       }
@@ -724,17 +814,12 @@ UI Resource Markers Available:
     };
   }
 
-  if (mcpFiles.length > 0) {
+  if (resourceFiles.length > 0) {
     artifacts = {
       ...artifacts,
-      mcp_files: mcpFiles,
+      resourceFiles,
     };
   }
 
-  return [
-    currentTextBlock ||
-      stringifyStructuredContent(result) ||
-      (artifacts !== undefined ? '' : '(No response)'),
-    artifacts,
-  ];
+  return [currentTextBlock || (artifacts !== undefined ? '' : '(No response)'), artifacts];
 }

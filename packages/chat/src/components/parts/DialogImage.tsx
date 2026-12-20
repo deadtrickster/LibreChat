@@ -54,8 +54,11 @@ export type DialogImageEntry = {
   src: string;
   /** Names the image for assistive tech, e.g. the file name. */
   alt?: string;
-  /** Downloads this entry; falls back to the dialog's `downloadImage`. */
-  download?: () => void;
+  /** Downloads this entry; falls back to the dialog's `downloadImage`. `null` hides the button,
+   *  for a slide whose own action opens a viewer that carries its download. */
+  download?: (() => void) | null;
+  /** A labelled action for this slide, e.g. opening a 3D model in its own viewer. */
+  action?: { label: string; onClick: () => void };
   args?: {
     prompt?: string;
     quality?: string;
@@ -195,6 +198,8 @@ export default function DialogImage({
   const activeSrc = active?.src ?? src;
   const activeArgs = active?.args ?? args;
   const activeDownload = active?.download ?? downloadImage;
+  const showDownload = active?.download !== null;
+  const activeAction = active?.action;
   const isGallery = entries.length > 1;
   const touchStart = useRef<{ x: number; y: number } | null>(null);
   const dragRef = useRef<number | null>(null);
@@ -1004,7 +1009,12 @@ export default function DialogImage({
               detailsBeside && '-translate-x-80 rtl:translate-x-80',
             )}
           >
-            {zoom > MIN_ZOOM && (
+            {activeAction && (
+              <Button onClick={() => activeAction.onClick()} variant="media" size="sm">
+                {activeAction.label}
+              </Button>
+            )}
+            {zoom > 1 && (
               <TooltipAnchor
                 zIndex={TOOLTIP_Z_INDEX}
                 description={localize('com_ui_reset_zoom')}
@@ -1021,21 +1031,23 @@ export default function DialogImage({
                 }
               />
             )}
-            <TooltipAnchor
-              zIndex={TOOLTIP_Z_INDEX}
-              description={localize('com_ui_download')}
-              render={
-                <Button
-                  onClick={() => activeDownload()}
-                  variant="media"
-                  size="bare"
-                  className="h-10 w-10"
-                  aria-label={localize('com_ui_download')}
-                >
-                  <ArrowDownToLine className="size-5" aria-hidden="true" />
-                </Button>
-              }
-            />
+            {showDownload && (
+              <TooltipAnchor
+                zIndex={TOOLTIP_Z_INDEX}
+                description={localize('com_ui_download')}
+                render={
+                  <Button
+                    onClick={() => activeDownload()}
+                    variant="media"
+                    size="bare"
+                    className="h-10 w-10"
+                    aria-label={localize('com_ui_download')}
+                  >
+                    <ArrowDownToLine className="size-5" aria-hidden="true" />
+                  </Button>
+                }
+              />
+            )}
             {showDetails && (
               <TooltipAnchor
                 zIndex={TOOLTIP_Z_INDEX}
