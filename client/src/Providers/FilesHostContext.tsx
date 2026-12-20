@@ -7,6 +7,7 @@ import type {
 } from '@librechat/chat/react';
 import type { TAttachment, TFile } from 'librechat-data-provider';
 import {
+  classifyUpload,
   classifyAttachment,
   renderAttachmentArtifact,
 } from '~/components/Chat/Messages/Content/Parts/attachmentHost';
@@ -79,6 +80,7 @@ export const appFilesHost: FilesHost = {
   useAttachmentPreview,
   useKnownFiles,
   classifyAttachment,
+  classifyUpload,
   renderAttachmentArtifact,
 };
 
