@@ -2,7 +2,38 @@ import { useState, useEffect, useRef } from 'react';
 import { useRecoilState } from 'recoil';
 import { useToastContext } from '@librechat/client';
 import { useSpeechToTextMutation } from '~/data-provider';
+import useLocalize from '../useLocalize';
 import store from '~/store';
+
+/** Why the microphone could not be opened, as far as the browser says. */
+export type MicError = 'denied' | 'not_found' | 'busy' | 'insecure' | 'unavailable';
+
+export const MIC_ERROR_MESSAGES = {
+  denied: 'com_ui_mic_denied',
+  not_found: 'com_ui_mic_not_found',
+  busy: 'com_ui_mic_busy',
+  insecure: 'com_ui_mic_insecure',
+  unavailable: 'com_ui_mic_unavailable_hint',
+} as const;
+
+export function micErrorKind(error: unknown): MicError {
+  switch ((error as { name?: string } | null)?.name) {
+    case 'NotAllowedError':
+    case 'PermissionDeniedError':
+    case 'SecurityError':
+      return 'denied';
+    case 'NotFoundError':
+    case 'DevicesNotFoundError':
+    case 'OverconstrainedError':
+      return 'not_found';
+    case 'NotReadableError':
+    case 'TrackStartError':
+    case 'AbortError':
+      return 'busy';
+    default:
+      return 'unavailable';
+  }
+}
 
 export const getBestSupportedMimeType = (
   isTypeSupported: (type: string) => boolean = (type) =>
@@ -41,6 +72,7 @@ const useSpeechToTextExternal = (
   autoSendText: number,
 ) => {
   const { showToast } = useToastContext();
+  const localize = useLocalize();
   const audioStream = useRef<MediaStream | null>(null);
   const animationFrameIdRef = useRef<number | null>(null);
   const audioContextRef = useRef<AudioContext | null>(null);
@@ -62,6 +94,7 @@ const useSpeechToTextExternal = (
   const recordingTakeIdRef = useRef<number | undefined>(undefined);
   const [isListening, setIsListening] = useState(false);
   const [isRequestBeingMade, setIsRequestBeingMade] = useState(false);
+  const [micError, setMicError] = useState<MicError | null>(null);
 
   const [minDecibels] = useRecoilState(store.decibelValue);
   const [languageSTT] = useRecoilState<string>(store.languageSTT);
@@ -88,7 +121,13 @@ const useSpeechToTextExternal = (
     }
   };
 
-  const getMicrophonePermission = async () => {
+  /** Browsers hide `mediaDevices` outside a secure context, so a plain-http page never asks. */
+  const getMicrophonePermission = async (): Promise<MicError | null> => {
+    if (typeof navigator === 'undefined' || navigator.mediaDevices?.getUserMedia == null) {
+      return typeof window !== 'undefined' && window.isSecureContext === false
+        ? 'insecure'
+        : 'unavailable';
+    }
     try {
       const streamData = await navigator.mediaDevices.getUserMedia({
         audio: true,
@@ -96,11 +135,13 @@ const useSpeechToTextExternal = (
       });
       if (!isMountedRef.current) {
         streamData?.getTracks().forEach((track) => track.stop());
-        return;
+        return null;
       }
       audioStream.current = streamData ?? null;
-    } catch {
+      return null;
+    } catch (error) {
       audioStream.current = null;
+      return micErrorKind(error);
     }
   };
 
@@ -223,11 +264,13 @@ const useSpeechToTextExternal = (
       return;
     }
 
+    let permissionError: MicError | null = null;
     if (!audioStream.current) {
-      await getMicrophonePermission();
+      permissionError = await getMicrophonePermission();
     }
 
     if (audioStream.current) {
+      setMicError(null);
       try {
         audioChunksRef.current = [];
         abortedRef.current = false;
@@ -255,8 +298,10 @@ const useSpeechToTextExternal = (
         cleanup();
         showToast({ message: `Error starting recording: ${error}`, status: 'error' });
       }
-    } else {
-      showToast({ message: 'Microphone permission not granted', status: 'error' });
+    } else if (isMountedRef.current) {
+      const kind = permissionError ?? 'denied';
+      setMicError(kind);
+      showToast({ message: localize(MIC_ERROR_MESSAGES[kind]), status: 'error', duration: 8000 });
     }
   };
 
@@ -383,6 +428,7 @@ const useSpeechToTextExternal = (
     externalAbortRecording,
     externalStartRecording,
     isLoading: isProcessing,
+    micError,
   };
 };
 
