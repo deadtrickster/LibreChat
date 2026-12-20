@@ -1192,6 +1192,57 @@ export const bedrockEndpointSchema = baseEndpointSchema.merge(
   }),
 );
 
+const modelItemSchema = z.union([
+  z.string(),
+  z.object({
+    name: z.string(),
+    description: z.string().optional(),
+  }),
+]);
+
+export const assistantEndpointSchema = baseEndpointSchema.merge(
+  z.object({
+    /* assistants specific */
+    disableBuilder: z.boolean().optional(),
+    pollIntervalMs: z.number().optional(),
+    timeoutMs: z.number().optional(),
+    version: z.union([z.string(), z.number()]).default(2),
+    supportedIds: z.array(z.string()).min(1).optional(),
+    excludedIds: z.array(z.string()).min(1).optional(),
+    privateAssistants: z.boolean().optional(),
+    retrievalModels: z.array(z.string()).min(1).optional().default(defaultRetrievalModels),
+    capabilities: z
+      .array(z.nativeEnum(Capabilities))
+      .optional()
+      .default([
+        Capabilities.code_interpreter,
+        Capabilities.image_vision,
+        Capabilities.retrieval,
+        Capabilities.actions,
+        Capabilities.tools,
+      ]),
+    /* general */
+    apiKey: z.string().optional(),
+    /** Masked preview of the API key, stored at write time so admin
+     * reads can show which key is configured without returning the secret.
+     * Shared by both `endpoints.assistants` and `endpoints.azureAssistants`,
+     * which both use this schema. */
+    apiKeyPreview: z.string().optional(),
+    models: z
+      .object({
+        default: z.array(modelItemSchema).min(1),
+        fetch: z.boolean().optional(),
+        /** Fetch the list fresh: no model-query cache read or write for this endpoint. */
+        fetchNoCache: z.boolean().optional(),
+        userIdQuery: z.boolean().optional(),
+      })
+      .optional(),
+    headers: z.record(z.string(), z.string()).optional(),
+  }),
+);
+
+export type TAssistantEndpoint = z.infer<typeof assistantEndpointSchema>;
+
 export const defaultAgentCapabilities = [
   // Commented as requires latest Code Interpreter API
   // AgentCapabilities.programmatic_tools,
@@ -3848,16 +3899,11 @@ export const endpointSchema = baseEndpointSchema.merge(
       default: z.array(modelItemSchema).min(1),
       fetch: z.boolean().optional(),
       /**
-       * Timeout in milliseconds when fetching models from this endpoint.
-       * Defaults to 5000 ms (max 300000 ms).
+       * Fetch this endpoint's list fresh instead of serving the cached one: no cache read or
+       * write on the model queries, and validation reloads once when a model is missing. For
+       * lists that change while the app runs (models exposed, renamed or removed upstream).
        */
-      fetchTimeoutMs: z.number().int().positive().max(MAX_MODEL_FETCH_TIMEOUT_MS).optional(),
-      /**
-       * Serves `default ∩ fetched` instead of replacing `default` with the
-       * fetched list, so endpoints sharing one gateway can each present their
-       * own slice of its catalog. Requires `fetch`.
-       */
-      filter: z.boolean().optional(),
+      fetchNoCache: z.boolean().optional(),
       userIdQuery: z.boolean().optional(),
     }),
     vision: visionSchema,

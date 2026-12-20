@@ -96,13 +96,18 @@ export interface LoadConfigModelsDeps {
   fetchModels?: (params: FetchModelsParams) => Promise<string[]>;
 }
 
+export interface LoadConfigModelsOptions {
+  /** Reload the provider's list instead of reading or writing the model-query cache. */
+  refresh?: boolean;
+}
+
 export function createLoadConfigModels(deps: LoadConfigModelsDeps) {
   const { getAppConfig, getUserKeyValues, fetchModels = defaultFetchModels } = deps;
 
   return async function loadConfigModels(
     req: TurnCaller,
     requestedEndpoint?: string,
-    options?: CatalogDiscoveryOptions,
+    options?: LoadConfigModelsOptions,
   ): Promise<TModelsConfig> {
     if (options?.strictDiscovery && requestedEndpoint == null) {
       throw new Error('Strict model discovery requires an endpoint');
@@ -266,6 +271,8 @@ export function createLoadConfigModels(deps: LoadConfigModelsDeps) {
             headers: endpointHeaders,
             direct: endpoint.directEndpoint,
             userIdQuery: models.userIdQuery,
+            /** A list that changes upstream skips the cache, and a re-check reloads it. */
+            skipCache: options?.refresh === true || models.fetchNoCache === true,
             tokenKey,
             timeout: models.fetchTimeoutMs,
             ...options,

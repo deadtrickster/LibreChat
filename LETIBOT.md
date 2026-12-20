@@ -29,15 +29,16 @@ A stack on top of LibreChat v0.8.9. Each patch is one commit with its tests.
 - **Conversation gallery.** Opening an image shows every image of the conversation in message
   order: swipe, arrow keys or chevrons, a position counter, stops at both ends. Previous, current
   and next are kept decoded on a sliding track, so a swipe never shows a loading frame.
-- **letibot cards and tool rows.** Against a letibot session served through `letibot-mcp head-api`, a
-  card arrives as a fenced `letibot-card` JSON contract followed by readable markdown between
-  `letibot:fallback` markers. The client draws the contract as a card (title, session reason,
-  numbered option buttons, free-text reply path); a click sends the option's number as the next
-  message, which is the answer the API takes, and settles the card in the client and in the stored
-  message. A tool result arrives as a `letibot-tool` JSON fence and draws as a tool row with its
-  outcome; a status chip shows running, waiting on a card, or done. `allow_always` is shown
-  disabled - a durable rule is the operator's own at a TUI head. Plain OpenAI clients still see the
-  fallback markdown and numbered list.
+- **letibot card buttons.** Against a letibot session served through `letibot-mcp head-api`, a
+  question or permission card arrives as markdown with numbered options. The client draws those
+  options as buttons under the message; a click sends the option's number as the next message,
+  which is the answer the API takes. `allow_always` is shown disabled - a durable rule is the
+  operator's own at a TUI head. Plain OpenAI clients still see and answer the numbered list.
+- **Fresh model list for a changing endpoint.** A custom endpoint's `models.fetchNoCache: true` skips
+  the model-query cache for that endpoint, and `validateAgentModel` reloads its list once when a
+  request names a model the list lacks. The client asks for the selected endpoint's list when the
+  model selector opens and on window focus, and a conversation keeps showing its own model name
+  even when the selector's list does not offer it yet.
 - **Waiting letibot cards.** `POST /api/letibot/notify` (shared secret, `Authorization: Bearer`)
   lets head-api deliver a card raised while no LibreChat request is attached: the label maps to an
   account, the account's most recent conversation with that session (matched by endpoint and

@@ -240,6 +240,16 @@ it('makes an explicit model ready without any catalog requests', async () => {
   expect(dataService.listAgents).not.toHaveBeenCalled();
 });
 
+it('keeps a conversation model the cached endpoint list lacks ready to send', async () => {
+  const { result, client } = setup(conversation({ model: 'session-new@box-a' }));
+  client.setQueryData([QueryKeys.models, EModelEndpoint.openAI], {
+    [EModelEndpoint.openAI]: ['session-old@box-a'],
+  });
+  await waitFor(() => expect(result.current.target.ready).toBe(true));
+  expect(result.current.value?.model).toBe('session-new@box-a');
+  expect(dataService.getModels).not.toHaveBeenCalled();
+});
+
 it('only discovers the selected endpoint when a model is genuinely missing', async () => {
   const response = deferred<TModelsConfig>();
   jest.spyOn(dataService, 'getModels').mockReturnValue(response.promise);

@@ -1,8 +1,7 @@
-import React, { useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { useParams } from 'react-router-dom';
-import { useIsFetching } from '@tanstack/react-query';
-import { Skeleton, TooltipAnchor } from '@librechat/client';
-import { Constants, QueryKeys, isAgentsEndpoint } from 'librechat-data-provider';
+import React, { useEffect, useMemo, useCallback } from 'react';
+import { TooltipAnchor } from '@librechat/client';
+import { useQueryClient } from '@tanstack/react-query';
+import { isAgentsEndpoint, isAssistantsEndpoint } from 'librechat-data-provider';
 import type { ModelSelectorProps } from '~/common';
 import {
   renderModelSpecs,
@@ -17,7 +16,7 @@ import { useShortcutAriaKey, useShortcutHint } from '~/hooks/useKeyboardShortcut
 import { useGetEndpointsQuery, useGetStartupConfig } from '~/data-provider';
 import { getSelectedIcon, getDisplayValue } from './utils';
 import { activateCatalog } from '~/hooks/useCatalogWarmup';
-import { useLocale } from '~/Providers/LocaleContext';
+import { refreshEndpointModels } from '~/data-provider';
 import { CustomMenu as Menu } from './CustomMenu';
 import { isModelSelectorShown } from './shown';
 import DialogManager from './DialogManager';
@@ -52,7 +51,7 @@ export function ModelSelectorContent({
   resolving?: boolean;
 } = {}) {
   const localize = useLocalize();
-  const lang = useLocale();
+  const queryClient = useQueryClient();
   const modelSelectorHint = useShortcutHint('openModelSelector', localize('com_ui_select_model'));
   const modelSelectorAriaKey = useShortcutAriaKey('openModelSelector');
   const buttonRef = useRef<HTMLButtonElement>(null);
@@ -78,6 +77,27 @@ export function ModelSelectorContent({
     onOpenChange,
     keyDialogEndpoint,
   } = useModelSelectorContext();
+
+  const selectedEndpoint = selectedValues.endpoint;
+  /**
+   * The endpoint's model list can change while the page is open (a model exposed, renamed
+   * or removed upstream), so opening the selector or returning to the window asks again.
+   */
+  const refreshModels = useCallback(() => {
+    if (
+      !selectedEndpoint ||
+      isAgentsEndpoint(selectedEndpoint) ||
+      isAssistantsEndpoint(selectedEndpoint)
+    ) {
+      return;
+    }
+    void refreshEndpointModels(queryClient, selectedEndpoint);
+  }, [queryClient, selectedEndpoint]);
+
+  useEffect(() => {
+    window.addEventListener('focus', refreshModels);
+    return () => window.removeEventListener('focus', refreshModels);
+  }, [refreshModels]);
 
   const selectedIcon = useMemo(
     () =>
@@ -189,9 +209,12 @@ export function ModelSelectorContent({
       )}
     >
       <Menu
-        className="justify-start"
-        popoverClassName={field?.popoverClassName}
-        onOpenChange={activateSelectorCatalogs}
+        onOpenChange={(open) => {
+          activateSelectorCatalogs(open);
+          if (open) {
+            refreshModels();
+          }
+        }}
         values={selectedValues}
         onValuesChange={(values: Record<string, any>) => {
           setSelectedValues({

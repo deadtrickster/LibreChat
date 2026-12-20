@@ -9,6 +9,7 @@ import type { AppConfig } from '@librechat/data-schemas';
 import type { Response } from 'express';
 import type { CatalogDiscoveryOptions } from '~/endpoints/models';
 import type { GetAppConfigOptions } from '~/app/service';
+import type { LoadConfigModelsOptions } from './models';
 import type { EndpointsConfigDeps } from './endpoints';
 import type { CatalogCredentials } from './defaults';
 import type { ServerRequest } from '~/types';
@@ -21,7 +22,7 @@ type EndpointConfig = Awaited<ReturnType<EndpointsConfigDeps['loadDefaultEndpoin
 type ModelLoader = (
   req: ServerRequest,
   endpoint?: string,
-  options?: CatalogDiscoveryOptions,
+  options?: LoadConfigModelsOptions,
 ) => Promise<TModelsConfig>;
 
 export type RequestModelsConfigResult =
@@ -53,7 +54,7 @@ export function createModelsService(deps: ModelsServiceDeps): {
   getEndpointModelsConfig: (
     req: ServerRequest,
     endpoint: string | null | undefined,
-    options?: CatalogDiscoveryOptions,
+    options?: LoadConfigModelsOptions,
   ) => Promise<TModelsConfig>;
 } {
   /** Catalog entries loaded for a request, by the endpoint name they were requested under. */
@@ -83,9 +84,9 @@ export function createModelsService(deps: ModelsServiceDeps): {
     req: ServerRequest,
     config: AppConfig,
     endpoint: string,
-    options?: CatalogDiscoveryOptions,
+    options?: LoadConfigModelsOptions,
   ): Promise<TModelsConfig> {
-    const configured = options?.strictDiscovery
+    const configured = options
       ? await deps.loadConfigModels(req, endpoint, options)
       : await deps.loadConfigModels(req, endpoint);
     if (Object.prototype.hasOwnProperty.call(configured, endpoint)) {
@@ -106,16 +107,15 @@ export function createModelsService(deps: ModelsServiceDeps): {
   function loadRequestEntry(
     req: ServerRequest,
     endpoint: string,
-    options?: CatalogDiscoveryOptions,
+    options?: LoadConfigModelsOptions,
   ): Promise<TModelsConfig> {
-    const cache = options?.strictDiscovery ? strictRequestEntries : requestEntries;
-    let entries = cache.get(req);
+    let entries = requestEntries.get(req);
     if (entries == null) {
       entries = new Map();
       cache.set(req, entries);
     }
     const loaded = entries.get(endpoint);
-    if (loaded != null) {
+    if (loaded != null && options?.refresh !== true) {
       return loaded;
     }
     const known = entries;
@@ -183,7 +183,7 @@ export function createModelsService(deps: ModelsServiceDeps): {
   async function getEndpointModelsConfig(
     req: ServerRequest,
     endpoint: string | null | undefined,
-    options?: CatalogDiscoveryOptions,
+    options?: LoadConfigModelsOptions,
   ): Promise<TModelsConfig> {
     if (typeof endpoint !== 'string' || endpoint.length === 0) {
       return {};
