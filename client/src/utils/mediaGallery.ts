@@ -1,14 +1,23 @@
 import { ContentTypes, imageExtRegex } from 'librechat-data-provider';
 import type { TAttachment, TFile, TMessage } from 'librechat-data-provider';
+import { STL_ICON_DATA_URL } from './stlIcon';
+import { isStlFile } from './stl';
 
 /** One image the conversation shows, in the order the messages display it. */
-export type GalleryMediaItem = { src: string; alt: string };
+export type GalleryMediaItem = {
+  src: string;
+  alt: string;
+  /** The model a slide stands for, when its picture is a thumbnail or the cube glyph. */
+  stl?: Partial<TFile>;
+};
 
 export type CollectGalleryMediaOptions = {
   /** Maps a stored path to the URL the app renders it from. */
   resolve?: (src: string) => string;
   /** Local blob preview for a file id, matching what the message renders. */
   previewFor?: (fileId?: string) => string | undefined;
+  /** Rendered thumbnail for an STL file id; the cube glyph when one is not cached yet. */
+  stlPosterFor?: (file: Partial<TFile>) => string | undefined;
 };
 
 type ImageLike = Partial<TFile> & { filepath?: string | null; preview?: string; file_id?: string };
@@ -41,6 +50,7 @@ export function collectGalleryMedia(
   const resolve = options.resolve ?? ((src: string) => src);
   const items: GalleryMediaItem[] = [];
   const seen = new Set<string>();
+  const seenModels = new Set<string>();
 
   const add = (raw: string | null | undefined, alt?: string | null) => {
     if (!raw) {
@@ -54,16 +64,37 @@ export function collectGalleryMedia(
     items.push({ src, alt: alt != null && alt.length > 0 ? alt : IMAGE_FALLBACK_ALT });
   };
 
+  const addModel = (file: Partial<TFile> | null | undefined) => {
+    if (!file || !isStlFile(file)) {
+      return;
+    }
+    const key = file.file_id ?? file.filepath ?? file.filename ?? '';
+    if (!key || seenModels.has(key)) {
+      return;
+    }
+    seenModels.add(key);
+    const poster = options.stlPosterFor?.(file);
+    items.push({
+      src: poster ?? STL_ICON_DATA_URL,
+      alt: file.filename ?? 'STL',
+      stl: file,
+    });
+  };
+
   for (const message of messages ?? []) {
     if (!message) {
       continue;
     }
 
     for (const file of (message.files ?? []) as ImageLike[]) {
-      if (!file || !isImageUpload(file)) {
+      if (!file) {
         continue;
       }
-      add(options.previewFor?.(file.file_id) ?? file.preview ?? file.filepath, file.filename);
+      if (isImageUpload(file)) {
+        add(options.previewFor?.(file.file_id) ?? file.preview ?? file.filepath, file.filename);
+      } else {
+        addModel(file);
+      }
     }
 
     const attachments = message.attachments ?? [];
@@ -91,16 +122,22 @@ export function collectGalleryMedia(
           claimed.add(attachment);
           if (isImageAttachment(attachment)) {
             add((attachment as ImageLike).filepath, attachment.filename);
+          } else {
+            addModel(attachment as Partial<TFile>);
           }
         }
       }
     }
 
     for (const attachment of attachments) {
-      if (!attachment || claimed.has(attachment) || !isImageAttachment(attachment)) {
+      if (!attachment || claimed.has(attachment)) {
         continue;
       }
-      add((attachment as ImageLike).filepath, attachment.filename);
+      if (isImageAttachment(attachment)) {
+        add((attachment as ImageLike).filepath, attachment.filename);
+      } else {
+        addModel(attachment as Partial<TFile>);
+      }
     }
   }
 

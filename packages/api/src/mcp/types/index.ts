@@ -26,6 +26,7 @@ import type {
   UpstreamTokenProviderResolver,
 } from '~/mcp/oauth/obo';
 import type { AuthIdentityContext } from '~/utils/identity';
+import type { McpResourceFile } from '../resourceFiles';
 import type { GraphTokenResolver } from '~/utils/graph';
 import type { FlowStateManager } from '~/flow/manager';
 import type { RequestBody } from '~/types/http';
@@ -86,6 +87,8 @@ export type ResourceBody = {
   text?: string;
   image?: ImageContent;
   binaryBytes?: number;
+  /** The raw base64 body, when the resource carried one. */
+  blob?: string;
 };
 export type { TextContent, ImageContent, EmbeddedResource, ResourceLink, AudioContent };
 export type MCPToolCallResponse =
@@ -162,6 +165,8 @@ export type Artifacts =
       files?: Array<{ id: string; name: string }>;
       session_id?: string;
       file_ids?: string[];
+      /** Model and source files an MCP tool returned as resources, saved as attachments. */
+      resourceFiles?: McpResourceFile[];
     }
   | undefined;
 

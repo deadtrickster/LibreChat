@@ -45,6 +45,7 @@ const {
   writeGuarded,
 } = require('@librechat/api');
 const { processFileCitations } = require('~/server/services/Files/Citations');
+const { saveMcpResourceAttachment } = require('~/server/services/Files/McpResources');
 const { processCodeOutput, runPreviewFinalize } = require('~/server/services/Files/Code/process');
 const { preflightCodeOutputBatch } = require('~/server/services/Files/Code/preflight');
 const { saveBase64Image } = require('~/server/services/Files/process');
@@ -994,6 +995,32 @@ function createToolEndCallback({ req, res, artifactPromises, streamId = null, jo
       );
     }
 
+    if (output.artifact.resourceFiles?.length) {
+      for (const resource of output.artifact.resourceFiles) {
+        artifactPromises.push(
+          (async () => {
+            const file = await saveMcpResourceAttachment({ req, resource });
+            if (!file) {
+              return null;
+            }
+            const fileMetadata = Object.assign(file, {
+              messageId: metadata.run_id,
+              toolCallId: output.tool_call_id,
+              conversationId: metadata.thread_id,
+            });
+            if (!streamId && !res.headersSent) {
+              return fileMetadata;
+            }
+            writeAttachment(res, streamId, fileMetadata, jobCreatedAt);
+            return fileMetadata;
+          })().catch((error) => {
+            logger.error('Error saving MCP resource file:', error);
+            return null;
+          }),
+        );
+      }
+    }
+
     if (output.artifact.content) {
       /** @type {FormattedContent[]} */
       const content = getImageAttachmentContent(output.artifact);
@@ -1358,6 +1385,34 @@ function createResponsesToolEndCallback({ req, res, tracker, artifactPromises })
           return null;
         }),
       );
+    }
+
+    if (output.artifact.resourceFiles?.length) {
+      for (const resource of output.artifact.resourceFiles) {
+        artifactPromises.push(
+          (async () => {
+            const file = await saveMcpResourceAttachment({ req, resource });
+            if (!file) {
+              return null;
+            }
+            const fileMetadata = Object.assign(file, {
+              toolCallId: output.tool_call_id,
+            });
+            if (res.headersSent && !res.writableEnded) {
+              writeResponsesAttachment(
+                res,
+                tracker,
+                buildResponsesAttachment(fileMetadata, output.tool_call_id),
+                metadata,
+              );
+            }
+            return fileMetadata;
+          })().catch((error) => {
+            logger.error('Error saving MCP resource file:', error);
+            return null;
+          }),
+        );
+      }
     }
 
     if (output.artifact.content) {
