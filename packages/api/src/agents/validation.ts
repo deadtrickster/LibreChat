@@ -548,6 +548,13 @@ export interface ValidateAgentModelParams {
    * reloads the list from the provider instead of reading a cached one.
    */
   getEndpointModels: (endpoint: string, options?: { refresh?: boolean }) => Promise<TModelsConfig>;
+  /**
+   * The error for an endpoint whose per-user credential the requesting user cannot supply (a
+   * `user_provided` custom endpoint's key missing, unreadable or expired), or `null` when the
+   * endpoint asks for no such credential. A list fetched without it falls back to the declared
+   * defaults, so the model check would refuse the model the user can reach once they add the key.
+   */
+  getUserKeyError?: (endpoint: string) => Promise<EndpointUserKeyError | null>;
   logViolation: (
     req: LooseRequest,
     res: Response,
@@ -564,6 +571,20 @@ interface ValidateAgentModelResult {
   };
 }
 
+export interface EndpointUserKeyError {
+  type: string;
+  expiredAt?: string;
+}
+
+/** Payload for a refusal that names the user's credential, in the shape the client's error renders. */
+function userKeyErrorMessage(error: EndpointUserKeyError, endpoint: string): string {
+  const fields = [`"type": "${error.type}"`, `"info": "${endpoint}"`, `"endpoint": "${endpoint}"`];
+  if (error.expiredAt) {
+    fields.push(`"expiredAt": "${error.expiredAt}"`);
+  }
+  return `{ ${fields.join(', ')} }`;
+}
+
 /**
  * Validates an agent's model against the available models configuration.
  * This is a non-middleware version of validateModel that can be used
@@ -575,7 +596,7 @@ interface ValidateAgentModelResult {
 export async function validateAgentModel(
   params: ValidateAgentModelParams,
 ): Promise<ValidateAgentModelResult> {
-  const { req, res, agent, getEndpointModels, logViolation } = params;
+  const { req, res, agent, getEndpointModels, getUserKeyError, logViolation } = params;
   const { model, provider: endpoint } = agent;
 
   if (!model) {
@@ -584,6 +605,18 @@ export async function validateAgentModel(
       error: {
         message: `{ "type": "${ErrorTypes.MISSING_MODEL}", "info": "${endpoint}" }`,
       },
+    };
+  }
+
+  /**
+   * A credential the requesting user has not stored is refused as itself, not as a model the
+   * endpoint's list lacks: without the key the fetch answers 401 and serves `models.default`.
+   */
+  const userKeyError = await getUserKeyError?.(endpoint);
+  if (userKeyError) {
+    return {
+      isValid: false,
+      error: { message: userKeyErrorMessage(userKeyError, endpoint) },
     };
   }
 
