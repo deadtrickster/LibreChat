@@ -1,6 +1,14 @@
 /** Mongo side: which conversations of a user had messages in a period, and their messages. */
 const mongoose = require('mongoose');
 
+/** The sidebar's unbounded importance score folded into 0..1; absent stays absent. */
+function normalizeImportance(score) {
+  if (typeof score !== 'number' || !Number.isFinite(score) || score <= 0) {
+    return undefined;
+  }
+  return Math.round((score / (score + 20)) * 1000) / 1000;
+}
+
 function createMongoStore() {
   return {
     /** Conversations with a message created in [start, end); temporary chats excluded. */
@@ -19,13 +27,13 @@ function createMongoStore() {
         conversationId: { $in: [...turnsIn.keys()] },
         expiredAt: null,
       })
-        .select('conversationId title updatedAt importance')
+        .select('conversationId title updatedAt importanceScore')
         .lean();
       return convos.map((c) => ({
         conversationId: c.conversationId,
         title: c.title,
         updatedAt: c.updatedAt,
-        importance: c.importance,
+        importance: normalizeImportance(c.importanceScore),
         periodTurns: turnsIn.get(c.conversationId) ?? 0,
       }));
     },

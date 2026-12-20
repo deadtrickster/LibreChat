@@ -27,6 +27,11 @@ A stack on top of LibreChat v0.8.9. Each patch is one commit with its tests.
   the people they are about, who said them, and the message they came from. It recalls by words
   and through the graph; the owner sees and deletes facts on the persona's Memory tab.
 
+- **Quick questions and the chat list.** The sidebar no longer grows into a wall of one-question
+  chats: it shows a bounded page with a Load more button and ranks chats by importance instead of
+  plain recency. An optional Auto-archive setting can move old single-question chats into the
+  existing Archived chats view.
+
 ## Social graph
 
 Contacts, contact groups and conversation membership live in ArangoDB; Mongo keeps users and
@@ -109,6 +114,26 @@ starts a new round.
 - `PERSONA_DECIDER_ENDPOINT`, `PERSONA_DECIDER_MODEL` - default cheap model for speak decisions
 
 Per conversation: threshold (0.55), turn budget (6), cooldown (20 s), decider model, pause.
+
+## Quick questions
+
+The chat list ranks conversations by an importance score computed on the server and stored on the
+conversation (`importanceScore`), built from the message counters kept on save (`userTurnCount`,
+`totalCharCount`, `attachmentCount`), attachments, bookmarks (tags), a pin and a share, with a
+weekly half-life decay so an old long conversation stops blocking new ones. The default ordering is
+that score, shown as one list; Updated / Created / Title remain selectable from the sort menu. The
+list API (`GET /api/convos?sortBy=importance`) returns the score and the counters so other views can
+reuse them.
+
+Each page of the list holds 30 chats by default (Settings > Chat > Chats per page offers 20, 30, 50
+or 100) and asks for the next page only when **Load more** is clicked. Scores and missing counters
+are refreshed lazily when the list is requested, bounded per call; `node
+config/backfill-conversation-importance.js` fills the whole collection in one pass.
+
+Settings > Chat > Archive quick questions is off by default. Set to a number of days, the server
+files away conversations with at most one user message, no pin, bookmark, share or project, and no
+activity for that long: they keep their last-activity date and appear under Archived chats. A
+conversation with a second user message is never archived.
 
 ## Configuration
 

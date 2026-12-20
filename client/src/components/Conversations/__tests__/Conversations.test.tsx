@@ -658,3 +658,87 @@ describe('Conversations: Running lists chats outside the Chats list', () => {
     expect(screen.getAllByTestId('convo').map((row) => row.textContent)).toEqual(['Idle chat']);
   });
 });
+
+describe('Conversations: bounded list and importance order', () => {
+  const containerRef = createRef<List>();
+  const chats = [
+    {
+      conversationId: 'ranked-first',
+      title: 'Long conversation',
+      importanceScore: 40,
+      createdAt: '2026-09-26T00:00:00.000Z',
+      updatedAt: '2026-09-26T00:00:00.000Z',
+    },
+    {
+      conversationId: 'ranked-second',
+      title: 'One quick question',
+      importanceScore: 3,
+      createdAt: '2026-12-19T00:00:00.000Z',
+      updatedAt: '2026-12-19T00:00:00.000Z',
+    },
+  ] as TConversation[];
+
+  const renderList = (props: {
+    hasNextPage?: boolean;
+    loadMoreConversations?: jest.Mock;
+    isLoading?: boolean;
+  }) =>
+    render(
+      <QueryClientProvider client={queryClient}>
+        <DndProvider backend={HTML5Backend}>
+          <RecoilRoot>
+            <Conversations
+              conversations={chats}
+              moveToTop={jest.fn()}
+              toggleNav={jest.fn()}
+              containerRef={containerRef}
+              loadMoreConversations={props.loadMoreConversations ?? jest.fn()}
+              isLoading={props.isLoading ?? false}
+              isSearchLoading={false}
+              isChatsExpanded={true}
+              setIsChatsExpanded={jest.fn()}
+              hasNextPage={props.hasNextPage ?? false}
+              scrollViewport={null}
+              scrollContent={null}
+            />
+          </RecoilRoot>
+        </DndProvider>
+      </QueryClientProvider>,
+    );
+
+  afterEach(() => {
+    localStorage.clear();
+  });
+
+  it('keeps the list bounded and loads the next page only on the More button', () => {
+    const loadMoreConversations = jest.fn();
+    renderList({ hasNextPage: true, loadMoreConversations });
+
+    expect(loadMoreConversations).not.toHaveBeenCalled();
+    const more = screen.getByTestId('convo-list-more');
+    expect(more).toHaveTextContent('com_ui_load_more');
+
+    fireEvent.click(more);
+    expect(loadMoreConversations).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows no Load more button once the last page arrived', () => {
+    renderList({ hasNextPage: false });
+    expect(screen.queryByTestId('convo-list-more')).toBeNull();
+  });
+
+  it('disables Load more while the next page is loading', () => {
+    renderList({ hasNextPage: true, isLoading: true });
+    expect(screen.getByTestId('convo-list-more')).toBeDisabled();
+  });
+
+  it('keeps the server ranking under one headingless list by default', () => {
+    renderList({});
+
+    expect(screen.queryByRole('heading')).toBeNull();
+    expect(screen.getAllByTestId('convo').map((row) => row.textContent)).toEqual([
+      'Long conversation',
+      'One quick question',
+    ]);
+  });
+});
