@@ -5118,10 +5118,7 @@ export function createConversationMethods(
           } else if (finalSortBy !== 'title') {
             primaryValue = new Date(primary);
           }
-          if (
-            finalSortBy === 'importanceScore' &&
-            !Number.isFinite(primaryValue as number)
-          ) {
+          if (finalSortBy === 'importanceScore' && !Number.isFinite(primaryValue as number)) {
             throw new Error('Invalid score cursor');
           }
           clauses.push({ [finalSortBy]: { [op]: primaryValue } });
