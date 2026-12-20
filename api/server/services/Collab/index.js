@@ -184,6 +184,29 @@ async function dropSeat(conversationId, userId) {
   });
 }
 
+/** The owner added people: their seats appear in their sidebars right away. */
+async function seatAdded(conversationId, ownerId, userIds) {
+  const ownerConvo = await Conversation()
+    .findOne({ conversationId, user: ownerId }, '-messages')
+    .lean();
+  if (!ownerConvo) {
+    return;
+  }
+  for (const userId of userIds ?? []) {
+    await ensureSeat({ ownerConvo, ownerId }, String(userId));
+  }
+  if (!userIds?.length) {
+    await markShared(conversationId, ownerId);
+  }
+  publish(conversationId, { type: 'members' });
+}
+
+/** The owner removed someone: their seat goes and their live stream is closed. */
+async function seatRemoved(conversationId, userId) {
+  await dropSeat(conversationId, String(userId));
+  publish(conversationId, { type: 'member_removed', userId: String(userId) });
+}
+
 /** A member leaves: their membership and seat go, their messages stay in the history. */
 async function leave(conversationId, userId) {
   if (enabled()) {
@@ -447,6 +470,8 @@ module.exports = {
   markShared,
   dropSeat,
   leave,
+  seatAdded,
+  seatRemoved,
   leaveAll,
   dissolve,
   sharedHistoryFilter,
