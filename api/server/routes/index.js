@@ -49,6 +49,7 @@ const user = require('./user');
 const mcp = require('./mcp');
 const rum = require('./rum');
 const insights = require('./insights');
+const mindmap = require('./mindmap');
 
 module.exports = {
   artifactsShare,
@@ -57,6 +58,7 @@ module.exports = {
   personas,
   pullRequests,
   insights,
+  mindmap,
   rum,
   mcp,
   auth,

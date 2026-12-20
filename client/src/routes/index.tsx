@@ -45,6 +45,11 @@ const loadInsightsView = () =>
     Component: m.default,
   }));
 
+const loadMindMapView = () =>
+  importWithRecovery(() => import('~/components/MindMap')).then((m) => ({
+    Component: m.default,
+  }));
+
 const loadProjectsView = () =>
   importWithRecovery(() => import('~/components/Projects')).then((m) => ({
     Component: m.ProjectsView,
@@ -195,6 +200,10 @@ export const router = createBrowserRouter(
                 {
                   path: 'insights',
                   lazy: loadInsightsView,
+                },
+                {
+                  path: 'mindmap',
+                  lazy: loadMindMapView,
                 },
                 {
                   path: 'skills/new',
