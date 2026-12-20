@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 import { useRecoilValue } from 'recoil';
-import { BarChart3, MessagesSquare } from 'lucide-react';
+import { BarChart3, MessagesSquare, Network } from 'lucide-react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useUserKeyQuery } from 'librechat-data-provider/react-query';
 import { getConfigDefaults, getEndpointField } from 'librechat-data-provider';
@@ -9,6 +9,7 @@ import type { NavLink } from '~/common';
 import { useGetEndpointsQuery, useGetStartupConfig, useInsightsAccessQuery } from '~/data-provider';
 import ConversationsSection from '~/components/UnifiedSidebar/ConversationsSection';
 import useSideNavLinks from '~/hooks/Nav/useSideNavLinks';
+import { useMindMapEnabledQuery } from '~/data-provider/MindMap/queries';
 import { getRoutePanelLinks } from './routePanels';
 import { useAuthContext } from '~/hooks';
 import store from '~/store';
@@ -37,6 +38,8 @@ export default function useUnifiedSidebarLinks() {
       enabled: !!user && insightsFeatureEnabled && !isInsightsRoute,
     },
   );
+
+  const { data: mindMap } = useMindMapEnabledQuery(!!user);
 
   const endpointType = useMemo(
     () => getEndpointField(endpointsConfig, endpoint, 'type'),
@@ -68,7 +71,7 @@ export default function useUnifiedSidebarLinks() {
     [location.pathname, allSideNavLinks],
   );
 
-  const links = useMemo(() => {
+  const baseLinks = useMemo(() => {
     const conversationLink: NavLink = {
       title: 'com_ui_chat_history',
       label: '',
@@ -110,6 +113,20 @@ export default function useUnifiedSidebarLinks() {
     navigate,
     sideNavLinks,
   ]);
+
+  const links = useMemo(() => {
+    if (mindMap?.enabled !== true) {
+      return baseLinks;
+    }
+    const mindMapLink: NavLink = {
+      title: 'com_ui_mindmap',
+      label: '',
+      icon: Network,
+      id: 'mindmap',
+      onClick: () => navigate('/mindmap'),
+    };
+    return [...baseLinks, mindMapLink];
+  }, [baseLinks, mindMap?.enabled, navigate]);
 
   return links;
 }
