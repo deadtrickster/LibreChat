@@ -1,0 +1,29 @@
+# Compose snippet for the mermaid render service, to add to the LibreChat deployment's compose
+# file (or pass with -f). Build from the fork checkout so the mermaid version is client/package.json's.
+#
+#   export MERMAID_RENDER_TOKEN="$(openssl rand -hex 32)"
+#   docker compose -f docker-compose.yml -f services/mermaid-render/docker-compose.mermaid-render.yml up -d mermaid-render
+#
+# Then on the letibot side, in ~/.config/letibot/leticode.toml:
+#
+#   [render]
+#   mermaid_url = "http://127.0.0.1:3088/render"
+#   mermaid_token_file = "~/.config/letibot/mermaid.token"   # the same token, mode 0600
+#
+# Publish on loopback only: the service is bearer-token protected and near the LAN only letibot
+# talks to it. The token is required - the service exits without MERMAID_RENDER_TOKEN.
+
+services:
+  mermaid-render:
+    container_name: mermaid-render
+    build:
+      context: .
+      dockerfile: services/mermaid-render/Dockerfile
+    image: local/librechat-mermaid-render:latest
+    restart: always
+    environment:
+      - MERMAID_RENDER_TOKEN=${MERMAID_RENDER_TOKEN:?set MERMAID_RENDER_TOKEN}
+      - PORT=3088
+      - MERMAID_RENDER_TIMEOUT_MS=20000
+    ports:
+      - "127.0.0.1:3088:3088"
