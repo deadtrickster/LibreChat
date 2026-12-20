@@ -1,6 +1,6 @@
 const accessPermissions = require('./accessPermissions');
 const artifactsShare = require('./artifactsShare');
-const social = require('./social');
+const personaMemory = require('./personaMemory');
 const assistants = require('./assistants');
 const categories = require('./categories');
 const adminAuth = require('./admin/auth');
@@ -58,7 +58,7 @@ const insights = require('./insights');
 
 module.exports = {
   artifactsShare,
-  social,
+  personaMemory,
   pullRequests,
   backgroundSignIn,
   integrations,
