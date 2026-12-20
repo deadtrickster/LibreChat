@@ -7,6 +7,7 @@ const { logger } = require('@librechat/data-schemas');
 const { requireJwtAuth } = require('~/server/middleware');
 const { getConvo } = require('~/models');
 const Social = require('~/server/services/Social');
+const Collab = require('~/server/services/Collab');
 
 const router = express.Router();
 router.use(requireJwtAuth);
@@ -131,27 +132,33 @@ router.get(
 );
 router.post(
   '/conversations/:id/members',
-  handle((req, me) => {
+  handle(async (req, me) => {
     const { userId, groupId } = req.body ?? {};
+    let added;
     if (typeof groupId === 'string' && groupId) {
-      return Social.addGroup(req.params.id, me, groupId);
+      added = await Social.addGroup(req.params.id, me, groupId);
+    } else if (typeof userId === 'string' && userId) {
+      await Social.addMember(req.params.id, me, userId);
+      added = { added: [userId] };
+    } else {
+      throw badRequest('userId or groupId is required');
     }
-    if (typeof userId === 'string' && userId) {
-      return Social.addMember(req.params.id, me, userId).then(() => ({ added: [userId] }));
-    }
-    throw badRequest('userId or groupId is required');
+    await Collab.seatAdded(req.params.id, me, added?.added ?? []);
+    return added;
   }),
 );
 router.delete(
   '/conversations/:id/members/:userId',
   handle(async (req, me) => {
     await Social.removeMember(req.params.id, me, req.params.userId);
+    await Collab.seatRemoved(req.params.id, req.params.userId);
   }),
 );
 router.post(
   '/conversations/:id/leave',
   handle(async (req, me) => {
     await Social.leave(req.params.id, me);
+    await Collab.seatRemoved(req.params.id, me);
   }),
 );
 
