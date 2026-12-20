@@ -67,6 +67,8 @@ export interface DiscoverConnectedAgentsParams<TRequest extends TurnSource = Ser
   allowedProviders: Set<string>;
   /** Each referenced agent's provider is known only once it is loaded, so its models load then. */
   getEndpointModels: ValidateAgentModelParams['getEndpointModels'];
+  /** Refuses an agent whose provider asks the user for a credential they have not stored. */
+  getUserKeyError?: ValidateAgentModelParams['getUserKeyError'];
   loadTools: InitializeAgentParams['loadTools'];
   requestFiles?: InitializeAgentParams['requestFiles'];
   conversationId?: string | null;
@@ -281,7 +283,8 @@ export async function initializeLoadedAgent(
       role: params.req.user?.role,
       agent,
       getEndpointModels: params.getEndpointModels,
-      reportViolation: deps.reportViolation,
+      getUserKeyError: params.getUserKeyError,
+      logViolation: deps.logViolation,
     }),
     params.signal,
   );

@@ -39,6 +39,14 @@ A stack on top of LibreChat v0.8.9. Each patch is one commit with its tests.
   request names a model the list lacks. The client asks for the selected endpoint's list when the
   model selector opens and on window focus, and a conversation keeps showing its own model name
   even when the selector's list does not offer it yet.
+- **A custom endpoint's per-user key.** A custom endpoint with `apiKey: user_provided` is validated
+  with the requesting user's own stored key, never a server key. When that key is missing, expired
+  or unreadable the send is refused with `no_user_key`, `expired_user_key` or `invalid_user_key`
+  (naming the endpoint, and the expiry for an expired key) before the model list is consulted, so
+  the error offers the key dialog instead of reporting the model as unavailable; the model list
+  itself still falls back to `models.default` for a user with no key. `GET /api/keys?name=` answers
+  `{ expiresAt: null }` for a key that does not exist, which the client now reads as no key rather
+  than `never` - the provider-keys settings row shows Not set, and the composer asks for the key.
 - **Waiting letibot cards.** `POST /api/letibot/notify` (shared secret, `Authorization: Bearer`)
   lets head-api deliver a card raised while no LibreChat request is attached: the label maps to an
   account, the account's most recent conversation with that session (matched by endpoint and
