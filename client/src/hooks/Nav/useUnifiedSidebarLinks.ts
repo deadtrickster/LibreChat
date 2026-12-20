@@ -8,7 +8,7 @@ import type { TEndpointsConfig } from 'librechat-data-provider';
 import type { NavLink } from '~/common';
 import { useGetEndpointsQuery, useGetStartupConfig, useInsightsAccessQuery } from '~/data-provider';
 import ConversationsSection from '~/components/UnifiedSidebar/ConversationsSection';
-import PersonasPanel from '~/components/Personas/PersonasPanel';
+import PersonasSidebarPanel from '~/components/Personas/wiring';
 import useSideNavLinks from '~/hooks/Nav/useSideNavLinks';
 import { getRoutePanelLinks } from './routePanels';
 import { useAuthContext } from '~/hooks';
@@ -122,7 +122,7 @@ export default function useUnifiedSidebarLinks() {
       label: '',
       icon: Drama,
       id: 'personas',
-      Component: PersonasPanel,
+      Component: PersonasSidebarPanel,
     };
     return [links[0], personasLink, ...links.slice(1)];
   }, [links, personas?.enabled]);
