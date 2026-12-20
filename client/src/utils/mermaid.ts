@@ -3,6 +3,7 @@ import DOMPurify from 'dompurify';
 import { highContrastDarkTheme, highContrastLightTheme } from '@librechat/client';
 import type { IThemeRGB } from '@librechat/client';
 import {
+  EDGE_LABEL_PAD,
   artifactFlowchartConfig,
   inlineFlowchartConfig,
   mermaidBackground,
@@ -75,10 +76,6 @@ const getButtonStyles = (isDarkMode: boolean, highContrast = false): MermaidButt
   return isDarkMode ? darkButtonStyles : lightButtonStyles;
 };
 
-/** Breathing room added around an edge label's background, in SVG units. */
-const EDGE_LABEL_PAD_X = 8;
-const EDGE_LABEL_PAD_Y = 3;
-
 /** Mermaid sizes the rect behind an SVG edge label to the text plus 2px, which
  *  leaves the label touching the edge line. Widen it in place: the label box is
  *  measured during mermaid's render, so no config reaches it. */
@@ -95,10 +92,10 @@ export const padEdgeLabelRects = (svgElement: Element): void => {
     if (!Number.isFinite(x) || !Number.isFinite(y) || !(width > 0) || !(height > 0)) {
       continue;
     }
-    rect.setAttribute('x', String(x - EDGE_LABEL_PAD_X));
-    rect.setAttribute('y', String(y - EDGE_LABEL_PAD_Y));
-    rect.setAttribute('width', String(width + 2 * EDGE_LABEL_PAD_X));
-    rect.setAttribute('height', String(height + 2 * EDGE_LABEL_PAD_Y));
+    rect.setAttribute('x', String(x - EDGE_LABEL_PAD.x));
+    rect.setAttribute('y', String(y - EDGE_LABEL_PAD.y));
+    rect.setAttribute('width', String(width + 2 * EDGE_LABEL_PAD.x));
+    rect.setAttribute('height', String(height + 2 * EDGE_LABEL_PAD.y));
     rect.setAttribute('data-padded', 'true');
   }
 };
