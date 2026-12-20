@@ -124,6 +124,12 @@ graph; Mongo keeps one conversation document per participant. Logic in
   sender's accepted contacts (name or username, case-insensitively) and the personas; the owner
   naming a contact who is not a member brings them in, and a member naming one is not refused:
   the message posts and the composer shows that only the owner can invite.
+- A shared chat that answers only when mentioned posts a photo or a file the same way. The
+  composer uploads it first through the files API and names its `file_id` on the room post; the
+  route attaches only the sender's own file records, saves the message with them (text may be
+  empty), and publishes it live. Images show inline and the gallery picks them up; the message
+  is the participants' claim on the file, as for any other upload. Nothing there runs a model
+  turn. A message that names `@bot` or a persona still takes the turn, with its files.
 - Every participant sees and downloads every file and image attached to a message of the chat,
   whichever participant's turn made it (generated images, uploads, persona images). `/images/*`
   and `/api/files/*` admit a non-owner through the message that attaches the file, and only while

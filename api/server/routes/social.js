@@ -5,9 +5,10 @@
 const express = require('express');
 const { v4: uuidv4 } = require('uuid');
 const { logger } = require('@librechat/data-schemas');
+const { buildMessageFiles } = require('@librechat/api');
 const { addressedPersona, resolveMentions } = require('librechat-data-provider');
 const { requireJwtAuth } = require('~/server/middleware');
-const { getConvo, getMessages, saveMessage } = require('~/models');
+const { getConvo, getFiles, getMessages, saveMessage } = require('~/models');
 const Social = require('~/server/services/Social');
 
 const router = express.Router();
@@ -44,6 +45,38 @@ const badRequest = (message) => new Social.SocialError(400, message);
 const TEXT_MAX = 20000;
 const ID_PATTERN = /^[\w-]{1,64}$/;
 const NO_PARENT = '00000000-0000-4000-8000-000000000000';
+
+/** The file ids a posted message references; the client's extra fields are never trusted. */
+function requestedFileIds(body) {
+  if (!Array.isArray(body?.files)) {
+    return [];
+  }
+  return body.files
+    .map((file) => file?.file_id)
+    .filter((fileId) => typeof fileId === 'string' && fileId.length > 0 && fileId.length <= 128);
+}
+
+/**
+ * The files a post carries: uploaded first through the files API, then named here by id.
+ * Only the sender's own records are attached - another user's id is dropped, as a turn does.
+ */
+async function postedFiles(fileIds, user, userId) {
+  if (fileIds.length === 0) {
+    return [];
+  }
+  const records =
+    (await getFiles({
+      file_id: { $in: [...new Set(fileIds)] },
+      user: userId,
+      ...(user?.tenantId != null && { tenantId: user.tenantId }),
+    })) ?? [];
+  /** Ownership is checked here too: the claim on a file is its record, not its id in a body. */
+  const mine = records.filter((file) => file?.user != null && String(file.user) === String(userId));
+  return buildMessageFiles(
+    fileIds.map((file_id) => ({ file_id })),
+    mine,
+  );
+}
 
 router.get(
   '/contacts',
@@ -174,7 +207,11 @@ router.post(
   handle(async (req, me) => {
     const conversationId = req.params.id;
     const text = typeof req.body?.text === 'string' ? req.body.text.trim() : '';
-    if (!text || text.length > TEXT_MAX) {
+    const fileIds = requestedFileIds(req.body);
+    if (text.length > TEXT_MAX) {
+      throw badRequest('text is too long');
+    }
+    if (!text && fileIds.length === 0) {
       throw badRequest('text is required');
     }
     const [access, member, members] = await Promise.all([
@@ -184,6 +221,10 @@ router.post(
     ]);
     if (!member || access.role == null) {
       throw new Social.SocialError(404, 'Conversation not found');
+    }
+    const files = await postedFiles(fileIds, req.user, me);
+    if (!text && files.length === 0) {
+      throw badRequest('text is required');
     }
     const admission = await Collab.admitHumanTurn({ conversationId, user: req.user });
     if (!admission.ok) {
@@ -259,6 +300,7 @@ router.post(
       isCreatedByUser: true,
       sender: 'User',
       text,
+      ...(files.length > 0 && { files }),
       user: me,
       unfinished: false,
       error: false,

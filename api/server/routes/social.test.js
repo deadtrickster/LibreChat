@@ -7,6 +7,7 @@ jest.mock('~/models', () => {
     findUser: f.findUser,
     getUserById: f.getUserById,
     getConvo: f.getConvo,
+    getFiles: jest.fn(async () => []),
     getMessages: jest.fn(async () => []),
     saveMessage: jest.fn(async (_ctx, message) => ({ ...message, _id: 'saved-oid' })),
   };
@@ -334,6 +335,124 @@ describeArango('/api/social with the graph', () => {
       expect(busy.status).toBe(409);
       expect(busy.body.type).toBe('collab_busy');
       expect(models.saveMessage).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('a photo or a file sent to the room', () => {
+    const message = '/api/social/conversations/convo-1/messages';
+    const photo = {
+      user: A,
+      file_id: 'f-cat',
+      filename: 'cat.png',
+      filepath: `/images/${A}/f-cat__cat.png`,
+      type: 'image/png',
+      bytes: 2048,
+      width: 640,
+      height: 480,
+      object: 'file',
+    };
+
+    beforeEach(async () => {
+      jest.clearAllMocks();
+      Collab.admitHumanTurn.mockResolvedValue({ ok: true });
+      models.getMessages.mockResolvedValue([]);
+      models.getFiles.mockResolvedValue([]);
+      conversations.set('convo-1', A);
+      await befriend(A, 'bob');
+      await as(A).post('/api/social/conversations/convo-1/members', { userId: B }).expect(200);
+    });
+
+    test('a photo with no mention posts as one human message with its file, no turn', async () => {
+      models.getFiles.mockResolvedValueOnce([photo]);
+
+      const res = await as(A)
+        .post(message, {
+          text: '',
+          messageId: 'm-photo',
+          parentMessageId: 'm-0',
+          files: [
+            { file_id: 'f-cat', filepath: photo.filepath, filename: 'cat.png', type: 'image/png' },
+          ],
+        })
+        .expect(200);
+
+      expect(models.getFiles).toHaveBeenCalledWith({ file_id: { $in: ['f-cat'] }, user: A });
+      expect(res.body.message).toMatchObject({
+        messageId: 'm-photo',
+        text: '',
+        files: [
+          expect.objectContaining({
+            file_id: 'f-cat',
+            filepath: photo.filepath,
+            filename: 'cat.png',
+            type: 'image/png',
+            width: 640,
+            height: 480,
+          }),
+        ],
+      });
+      const saved = models.saveMessage.mock.calls[0][1];
+      expect(saved).toMatchObject({
+        conversationId: 'convo-1',
+        isCreatedByUser: true,
+        sender: 'User',
+        text: '',
+        user: A,
+        metadata: { humanOnly: true },
+      });
+      expect(saved.files).toEqual([
+        expect.objectContaining({ file_id: 'f-cat', filepath: photo.filepath }),
+      ]);
+      expect(Collab.publish).toHaveBeenCalledWith('convo-1', {
+        type: 'message',
+        message: expect.objectContaining({
+          messageId: 'm-photo',
+          files: [expect.objectContaining({ file_id: 'f-cat' })],
+        }),
+      });
+    });
+
+    test('a caption rides the photo, and a member’s own file is saved under the member', async () => {
+      models.getFiles.mockResolvedValueOnce([{ ...photo, user: B, file_id: 'f-kid' }]);
+      await as(B)
+        .post(message, {
+          text: 'смотри, кот',
+          messageId: 'm-kid',
+          parentMessageId: 'm-photo',
+          files: [{ file_id: 'f-kid', filepath: photo.filepath, type: 'image/png' }],
+        })
+        .expect(200);
+
+      expect(models.getFiles).toHaveBeenCalledWith({ file_id: { $in: ['f-kid'] }, user: B });
+      const saved = models.saveMessage.mock.calls[0][1];
+      expect(saved).toMatchObject({ user: B, text: 'смотри, кот' });
+      expect(saved.files).toEqual([expect.objectContaining({ file_id: 'f-kid' })]);
+    });
+
+    test('another person’s file id is dropped, and an empty post is then refused', async () => {
+      models.getFiles.mockResolvedValue([{ ...photo, user: B }]);
+
+      await as(A)
+        .post(message, { text: '', files: [{ file_id: 'f-cat' }] })
+        .expect(400);
+      expect(models.saveMessage).not.toHaveBeenCalled();
+
+      const res = await as(A)
+        .post(message, { text: 'без картинки', files: [{ file_id: 'f-cat' }] })
+        .expect(200);
+      expect(res.body.message.files).toBeUndefined();
+      expect(models.saveMessage.mock.calls[0][1].files).toBeUndefined();
+    });
+
+    test('a text-only post looks no files up and keeps its shape', async () => {
+      const res = await as(A).post(message, { text: 'привет @Bob' }).expect(200);
+
+      expect(models.getFiles).not.toHaveBeenCalled();
+      expect(res.body.message.files).toBeUndefined();
+      expect(models.saveMessage.mock.calls[0][1]).toMatchObject({
+        text: 'привет @Bob',
+        metadata: { humanOnly: true },
+      });
     });
   });
 });

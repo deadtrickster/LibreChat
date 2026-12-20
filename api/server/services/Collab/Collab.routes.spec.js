@@ -8,12 +8,26 @@ const { Constants } = require('librechat-data-provider');
 const mockMembers = new Map();
 const mockUsers = {};
 
-jest.mock('~/server/services/Social', () => ({
-  isEnabled: () => true,
-  listMembers: async (conversationId) => mockMembers.get(conversationId) ?? [],
-  leave: jest.fn(),
-  removeMember: jest.fn(),
-}));
+jest.mock('~/server/services/Social', () => {
+  class SocialError extends Error {
+    constructor(status, message) {
+      super(message);
+      this.status = status;
+    }
+  }
+  const membersOf = (conversationId) => mockMembers.get(conversationId) ?? [];
+  return {
+    SocialError,
+    isEnabled: () => true,
+    listMembers: async (conversationId) => membersOf(conversationId),
+    isMember: async (conversationId, userId) =>
+      membersOf(conversationId).some((m) => String(m.userId) === String(userId)),
+    listContacts: async () => [],
+    addMember: jest.fn(),
+    leave: jest.fn(),
+    removeMember: jest.fn(),
+  };
+});
 
 jest.mock('~/server/middleware/requireJwtAuth', () => (req, _res, next) => {
   req.user = mockUsers[req.headers['x-user']];
@@ -65,6 +79,7 @@ const app = express();
 app.use(express.json());
 app.use('/api/messages', require('~/server/routes/messages'));
 app.use('/api/convos', require('~/server/routes/convos'));
+app.use('/api/social', require('~/server/routes/social'));
 
 /* The chat route's admission chain without the agent run behind it. */
 const validateConvoAccess = require('~/server/middleware/validate/convoAccess');
@@ -800,5 +815,76 @@ describe('shared files', () => {
         filepaths: [`/images/${owner}/persona.png`],
       }),
     ).toMatchObject({ conversationId: shared, authorId: owner });
+  });
+
+  it('a photo posted to the room reaches everyone, and only them', async () => {
+    const path = `/images/${member}/f-kid__kid.png`;
+    await File.create({
+      user: member,
+      file_id: 'f-kid',
+      filename: 'kid.png',
+      filepath: path,
+      type: 'image/png',
+      bytes: 4,
+      object: 'file',
+      width: 32,
+      height: 32,
+    });
+    /** The member opens the chat first: their seat and the shared marker exist. */
+    await request(app).get(`/api/convos/${shared}`).set('x-user', 'member').expect(200);
+
+    const posted = await request(app)
+      .post(`/api/social/conversations/${shared}/messages`)
+      .set('x-user', 'member')
+      .send({
+        text: '',
+        messageId: 'm-photo',
+        parentMessageId: 'q2',
+        files: [{ file_id: 'f-kid', filepath: path, filename: 'kid.png', type: 'image/png' }],
+      });
+    expect(posted.status).toBe(200);
+    expect(posted.body.message).toMatchObject({
+      messageId: 'm-photo',
+      text: '',
+      files: [expect.objectContaining({ file_id: 'f-kid', filepath: path, type: 'image/png' })],
+    });
+    const saved = await Message.findOne({ messageId: 'm-photo' }).lean();
+    expect(saved).toMatchObject({
+      conversationId: shared,
+      user: member,
+      isCreatedByUser: true,
+      text: '',
+      metadata: { humanOnly: true },
+    });
+    expect(saved.files).toEqual([
+      expect.objectContaining({ file_id: 'f-kid', filepath: path, type: 'image/png' }),
+    ]);
+
+    /** The owner downloads the member's file and opens its image path. */
+    expect((await request(app).get('/file/f-kid').set('x-user', 'owner')).status).toBe(200);
+    expect((await request(app).get('/file/f-kid').set('x-user', 'member')).status).toBe(200);
+    expect((await request(app).get('/file/f-kid').set('x-user', 'outsider')).status).toBe(403);
+    expect(
+      await Collab.sharedFileAccess({ userId: owner, ownerId: member, filepaths: [path] }),
+    ).toMatchObject({ conversationId: shared, authorId: member });
+    expect(
+      await Collab.sharedFileAccess({ userId: outsider, ownerId: member, filepaths: [path] }),
+    ).toBeNull();
+
+    /** And the post itself reaches the other participant live, with its file. */
+    await withEvents('owner', async (read) => {
+      await request(app)
+        .post(`/api/social/conversations/${shared}/messages`)
+        .set('x-user', 'member')
+        .send({
+          text: 'look',
+          messageId: 'm-live-photo',
+          parentMessageId: 'm-photo',
+          files: [{ file_id: 'f-kid', filepath: path, type: 'image/png' }],
+        })
+        .expect(200);
+      const body = await waitFor(read, (text) => text.includes('"messageId":"m-live-photo"'));
+      expect(body).toContain(`"filepath":"${path}"`);
+    });
   });
 });

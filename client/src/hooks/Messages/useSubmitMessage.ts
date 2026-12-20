@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { v4 } from 'uuid';
 import { useQueryClient } from '@tanstack/react-query';
 import { useRecoilValue, useSetRecoilState } from 'recoil';
+import { partitionComposerFiles } from '@librechat/chat';
 import {
   Constants,
   QueryKeys,
@@ -34,7 +35,7 @@ export default function useSubmitMessage() {
   const queryClient = useQueryClient();
   const methods = useChatFormContext();
   const { conversation: addedConvo } = useAddedChatContext();
-  const { ask, index, getMessages, setMessages, conversation, files } = useChatContext();
+  const { ask, index, getMessages, setMessages, conversation, files, setFiles } = useChatContext();
   const getLatestMessage = useGetLatestMessage(index);
   const conversationId = conversation?.conversationId;
   const { data: personasEnabled } = usePersonasEnabledQuery();
@@ -82,14 +83,18 @@ export default function useSubmitMessage() {
         return console.warn('No data provided to submitMessage');
       }
       const latestMessage = getLatestMessage();
-      const plain =
+      const transportable =
         !addedConvo &&
         !data.overrideFiles?.length &&
         !data.overrideQuotes?.length &&
         data.overrideRecoverySteerId == null &&
-        data.overrideQueuedMessageOrigin == null &&
-        (files?.size ?? 0) === 0;
-      const roomPost = (text: string, post: (message: TMessage) => Promise<unknown>) => {
+        data.overrideQueuedMessageOrigin == null;
+      const plain = transportable && (files?.size ?? 0) === 0;
+      const roomPost = (
+        text: string,
+        post: (message: TMessage) => Promise<unknown>,
+        attached?: TMessage['files'],
+      ) => {
         const message = {
           messageId: v4(),
           conversationId,
@@ -99,45 +104,22 @@ export default function useSubmitMessage() {
           isCreatedByUser: true,
           user: user?.id,
           createdAt: new Date().toISOString(),
+          ...(attached?.length ? { files: attached } : {}),
         } as TMessage;
+        const composerFiles = files;
         setMessages([...(getMessages() ?? []), message]);
         methods.reset();
+        if (attached?.length) {
+          setFiles?.(new Map());
+        }
         post(message).catch(() => {
           setMessages((getMessages() ?? []).filter((m) => m.messageId !== message.messageId));
           methods.setValue('text', text);
+          /** A post that never landed keeps its pictures in the composer too. */
+          if (attached?.length) {
+            setFiles?.(composerFiles ?? new Map());
+          }
         });
-      };
-      /* Speaking to a persona is a post to the room: the persona answers, no model turn. */
-      const personaHit =
-        plain && conversationId && personas?.length
-          ? addressedPersona(data.text, personas, { conversationId })
-          : null;
-      const explicitPersona =
-        personaHit != null && (personaHit.reason === 'mention' || personaHit.reason === 'name');
-      /** Speaking only to people: saved once and published, no AI turn of any kind. */
-      const postToRoom = (text: string) => {
-        setInviteNotice([]);
-        roomPost(text, (message) =>
-          postConversationMessage(conversationId as string, {
-            text,
-            messageId: message.messageId,
-            parentMessageId: message.parentMessageId ?? undefined,
-          }).then((result) => {
-            const blocked = (result?.notices ?? [])
-              .filter((notice) => notice.code === 'only_owner_can_invite')
-              .map((notice) => notice.name || notice.userId || '')
-              .filter(Boolean);
-            if (blocked.length > 0) {
-              setInviteNotice(blocked);
-            }
-            if ((result?.invited ?? []).length > 0) {
-              queryClient.invalidateQueries([QueryKeys.socialConversationMembers, conversationId]);
-              queryClient.invalidateQueries([QueryKeys.socialSharedConversations]);
-              queryClient.invalidateQueries([QueryKeys.conversation, conversationId]);
-            }
-            return result;
-          }),
-        );
       };
       /**
        * A shared chat that answers only when mentioned: the model runs on `@bot` (or the bot's
@@ -145,23 +127,77 @@ export default function useSubmitMessage() {
        * chat's own model is shared, so its display name is the model label people see.
        */
       const mentionsMode = repliesModeOf(conversation, members) === 'mentions';
-      if (mentionsMode && plain && routed && conversationId) {
+      /* Speaking to a persona is a post to the room: the persona answers, no model turn. */
+      const personaHit =
+        (plain || mentionsMode) && conversationId && personas?.length
+          ? addressedPersona(data.text, personas, { conversationId })
+          : null;
+      const explicitPersona =
+        personaHit != null && (personaHit.reason === 'mention' || personaHit.reason === 'name');
+      /** Speaking only to people: saved once and published, no AI turn of any kind. */
+      const postToRoom = (text: string, attached?: TMessage['files']) => {
+        setInviteNotice([]);
+        roomPost(
+          text,
+          (message) =>
+            postConversationMessage(conversationId as string, {
+              text,
+              messageId: message.messageId,
+              parentMessageId: message.parentMessageId ?? undefined,
+              ...(attached?.length ? { files: attached } : {}),
+            }).then((result) => {
+              const blocked = (result?.notices ?? [])
+                .filter((notice) => notice.code === 'only_owner_can_invite')
+                .map((notice) => notice.name || notice.userId || '')
+                .filter(Boolean);
+              if (blocked.length > 0) {
+                setInviteNotice(blocked);
+              }
+              if ((result?.invited ?? []).length > 0) {
+                queryClient.invalidateQueries([
+                  QueryKeys.socialConversationMembers,
+                  conversationId,
+                ]);
+                queryClient.invalidateQueries([QueryKeys.socialSharedConversations]);
+                queryClient.invalidateQueries([QueryKeys.conversation, conversationId]);
+              }
+              return result;
+            }),
+          attached,
+        );
+      };
+      /** A photo or a file sent to the room rides the post itself, as a turn carries it. */
+      const attached =
+        mentionsMode && transportable && routed && conversationId && (files?.size ?? 0) > 0
+          ? partitionComposerFiles(data.text, files)
+          : null;
+      const attachedFiles = attached != null && !attached.hasIncompleteFiles ? attached.files : [];
+      if (mentionsMode && routed && conversationId) {
         const botHit = addressedBot(data.text, {
           modelLabel: conversation?.modelLabel ?? conversation?.model,
         });
         if (!botHit) {
-          if (explicitPersona) {
-            roomPost(data.text, (message) =>
-              postPersonaMessage(conversationId, {
-                text: data.text,
-                messageId: message.messageId,
-                parentMessageId: message.parentMessageId ?? undefined,
-              }),
-            );
+          if (attachedFiles.length > 0) {
+            /** Nobody names the AI here: the files post to the room with the caption. A named
+             *  persona keeps today's turn, which carries the file itself. */
+            if (!explicitPersona) {
+              postToRoom(attached?.text ?? data.text, attachedFiles);
+              return;
+            }
+          } else if (plain) {
+            if (explicitPersona) {
+              roomPost(data.text, (message) =>
+                postPersonaMessage(conversationId, {
+                  text: data.text,
+                  messageId: message.messageId,
+                  parentMessageId: message.parentMessageId ?? undefined,
+                }),
+              );
+              return;
+            }
+            postToRoom(data.text);
             return;
           }
-          postToRoom(data.text);
-          return;
         }
         /** `@bot` alone is a model turn; with a persona named too, the model turn saves the
          *  message and the floor answers the persona from it. */
@@ -279,6 +315,7 @@ export default function useSubmitMessage() {
       socialEnabled,
       queryClient,
       getLatestMessage,
+      setFiles,
     ],
   );
 

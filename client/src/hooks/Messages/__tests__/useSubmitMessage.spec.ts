@@ -603,4 +603,162 @@ describe('useSubmitMessage', () => {
       expect(mockPostConversationMessage).not.toHaveBeenCalled();
     });
   });
+
+  describe('a photo or a file in a shared chat that answers only when mentioned', () => {
+    const me = { userId: 'user-1', role: 'owner', name: 'Alex', username: 'alex' };
+    const sam = { userId: 'user-2', role: 'member', name: 'Sam', username: 'sam' };
+    const setValue = jest.fn();
+    const setFiles = jest.fn();
+    const photo = {
+      file_id: 'f-photo',
+      temp_file_id: 'f-photo',
+      type: 'image/png',
+      filepath: '/images/user-1/f-photo__cat.png',
+      filename: 'cat.png',
+      size: 2048,
+      width: 640,
+      height: 480,
+      progress: 1,
+    };
+    const chatWith = (files: Map<string, typeof photo>) => ({
+      ask,
+      index: 0,
+      getMessages,
+      setMessages,
+      setFiles,
+      conversation: {
+        conversationId: 'convo-1',
+        collabOwner: 'user-1',
+        model: 'gpt-4o',
+        modelLabel: 'GPT-4o',
+      },
+      files,
+    });
+
+    beforeEach(() => {
+      mockMembers = [me, sam];
+      mockPersonas = [
+        {
+          personaId: 'vega',
+          name: 'Vega',
+          handle: 'Vega',
+          aliases: ['Vega'],
+          homeConversationId: 'home',
+        },
+      ];
+      mockUseChatFormContext.mockReturnValue({ reset, setValue, getValues: jest.fn(() => '') });
+      mockUseChatContext.mockReturnValue(chatWith(new Map([['f-photo', photo]])));
+    });
+
+    it('a photo with no mention is posted to the room with its file, no model call', () => {
+      const { result } = renderHook(() => useSubmitMessage());
+      act(() => {
+        result.current.submitMessage({ text: '' });
+      });
+      expect(ask).not.toHaveBeenCalled();
+      expect(mockPostPersonaMessage).not.toHaveBeenCalled();
+      expect(mockPostConversationMessage).toHaveBeenCalledWith('convo-1', {
+        text: '',
+        messageId: expect.any(String),
+        parentMessageId: 'assistant-message',
+        files: [
+          expect.objectContaining({
+            file_id: 'f-photo',
+            filepath: '/images/user-1/f-photo__cat.png',
+            filename: 'cat.png',
+            type: 'image/png',
+            width: 640,
+            height: 480,
+            bytes: 2048,
+          }),
+        ],
+      });
+      expect(setMessages).toHaveBeenCalledWith([
+        { messageId: 'assistant-message' },
+        expect.objectContaining({
+          isCreatedByUser: true,
+          conversationId: 'convo-1',
+          text: '',
+          files: [expect.objectContaining({ file_id: 'f-photo' })],
+        }),
+      ]);
+      expect(setFiles).toHaveBeenCalledWith(new Map());
+      expect(reset).toHaveBeenCalled();
+    });
+
+    it('a caption rides the photo to the room', () => {
+      const { result } = renderHook(() => useSubmitMessage());
+      act(() => {
+        result.current.submitMessage({ text: 'look, a cat' });
+      });
+      expect(mockPostConversationMessage).toHaveBeenCalledWith(
+        'convo-1',
+        expect.objectContaining({
+          text: 'look, a cat',
+          files: [expect.objectContaining({ file_id: 'f-photo' })],
+        }),
+      );
+      expect(ask).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['@bot what is this?', 'the bot is mentioned'],
+      ['Bot, what is this?', 'the bot is named'],
+      ['@Vega, look at this', 'a persona is mentioned'],
+      ['Вега, смотри', 'a persona is named'],
+    ])('%s runs the model turn with the file (%s)', (text) => {
+      ask.mockReturnValue(true);
+      const { result } = renderHook(() => useSubmitMessage());
+      act(() => {
+        result.current.submitMessage({ text });
+      });
+      expect(ask).toHaveBeenCalledWith({ text }, expect.any(Object));
+      expect(mockPostConversationMessage).not.toHaveBeenCalled();
+      expect(mockPostPersonaMessage).not.toHaveBeenCalled();
+    });
+
+    it('always mode keeps the model turn on a photo too', () => {
+      ask.mockReturnValue(true);
+      mockUseChatContext.mockReturnValue({
+        ...chatWith(new Map([['f-photo', photo]])),
+        conversation: {
+          conversationId: 'convo-1',
+          collabOwner: 'user-1',
+          collabReplies: 'always',
+        },
+      });
+      const { result } = renderHook(() => useSubmitMessage());
+      act(() => {
+        result.current.submitMessage({ text: 'look' });
+      });
+      expect(ask).toHaveBeenCalled();
+      expect(mockPostConversationMessage).not.toHaveBeenCalled();
+    });
+
+    it('an upload still in flight posts nothing and takes the turn', () => {
+      ask.mockReturnValue(false);
+      mockUseChatContext.mockReturnValue(
+        chatWith(new Map([['f-photo', { ...photo, progress: 0.5 }]])),
+      );
+      const { result } = renderHook(() => useSubmitMessage());
+      act(() => {
+        result.current.submitMessage({ text: 'look' });
+      });
+      expect(ask).toHaveBeenCalled();
+      expect(mockPostConversationMessage).not.toHaveBeenCalled();
+      expect(setFiles).not.toHaveBeenCalled();
+    });
+
+    it('a refused post takes the photo and the text back', async () => {
+      mockPostConversationMessage.mockRejectedValueOnce(new Error('409'));
+      const { result } = renderHook(() => useSubmitMessage());
+      await act(async () => {
+        result.current.submitMessage({ text: 'look' });
+      });
+      expect(setValue).toHaveBeenCalledWith('text', 'look');
+      expect(setFiles).toHaveBeenLastCalledWith(
+        new Map([['f-photo', expect.objectContaining({ file_id: 'f-photo' })]]),
+      );
+    });
+  });
 });
