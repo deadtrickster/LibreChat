@@ -55,6 +55,7 @@ import { isWorkspaceRoute } from '~/components/Workspace/presentation';
 import { LeaveHistoryHost } from '~/components/Workspace/Page/guard';
 import AnalyticsConsent from '~/components/System/AnalyticsConsent';
 import useKeyboardShortcuts from '~/hooks/useKeyboardShortcuts';
+import { SocialProvider } from '~/components/Social/context';
 import useDrawerDismiss from '~/hooks/Nav/useDrawerDismiss';
 import useSidebarToggle from '~/hooks/Nav/useSidebarToggle';
 import EditorHost from '~/components/Workspace/Editor/Host';
@@ -336,9 +337,9 @@ export default function Root() {
           <ChatHostProvider host={appChatHost}>
             <StreamHostProvider host={appStreamHost}>
               <ComposerHostProvider host={appComposerHost}>
-                <DraftUndoContext.Provider value={capture}>
+                <SocialProvider>
                   <RootLayout />
-                </DraftUndoContext.Provider>
+                </SocialProvider>
               </ComposerHostProvider>
             </StreamHostProvider>
           </ChatHostProvider>

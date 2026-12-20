@@ -2,7 +2,8 @@ import { memo, useRef } from 'react';
 import { useSetAtom } from 'jotai';
 import { useSetRecoilState } from 'recoil';
 import * as Menu from '@ariakit/react/menu';
-import { GearIcon, Avatar, TooltipAnchor, useMenuEscape } from '@librechat/client';
+import { useNavigate } from 'react-router-dom';
+import { GearIcon, Avatar } from '@librechat/client';
 import {
   ChevronRight,
   CircleHelp,
@@ -12,11 +13,11 @@ import {
   LogOut,
   Scale,
   ShieldCheck,
+  Users,
 } from 'lucide-react';
 import { filesDialogTriggerAtom, showFilesDialogAtom } from '~/store/filesDialog';
+import { useGetStartupConfig, useSocialEnabled } from '~/data-provider';
 import useDirection, { inlineSide } from '~/hooks/Nav/useDirection';
-import SidebarIcon from '~/components/UnifiedSidebar/icons/Icon';
-import { useGetStartupConfig } from '~/data-provider';
 import { useAuthContext } from '~/hooks/AuthContext';
 import { openInNewTab, policyUrls } from '~/utils';
 import { openSettingsAtom } from './Settings';
@@ -110,6 +111,9 @@ function AccountSettings({ collapsed = false }: { collapsed?: boolean }) {
   const setShowFiles = useSetAtom(showFilesDialogAtom);
   const setFilesDialogTrigger = useSetAtom(filesDialogTriggerAtom);
   const setShowShortcutsDialog = useSetRecoilState(store.showShortcutsDialog);
+  const [showArchived, setShowArchived] = useState(false);
+  const socialEnabled = useSocialEnabled();
+  const navigate = useNavigate();
   const accountSettingsButtonRef = useRef<HTMLButtonElement>(null);
   /** The collapsed rail opens the menu beside it, toward the content. */
   const railSide = inlineSide(useDirection(), 'end');
@@ -189,34 +193,43 @@ function AccountSettings({ collapsed = false }: { collapsed?: boolean }) {
             onShowShortcuts={() => setShowShortcutsDialog(true)}
           />
 
+        <Menu.MenuItem
+          onClick={() => {
+            /** The menu is gone by the time the dialog captures focus, so the
+             *  account button has to be named here or focus returns to the
+             *  document body when the dialog closes. */
+            setFilesDialogTrigger(accountSettingsButtonRef);
+            setShowFiles(true);
+          }}
+          className="select-item text-sm"
+          data-testid="nav-files"
+        >
+          <Files className="icon-md" aria-hidden="true" />
+          {localize('com_nav_my_files')}
+        </Menu.MenuItem>
+        {socialEnabled && (
           <Menu.MenuItem
-            onClick={() => {
-              /** The menu is gone by the time the dialog captures focus, so the
-               *  account button has to be named here or focus returns to the
-               *  document body when the dialog closes. */
-              setFilesDialogTrigger(accountSettingsButtonRef);
-              setShowFiles(true);
-            }}
+            onClick={() => navigate('/contacts')}
             className="select-item text-sm"
-            data-testid="nav-files"
+            data-testid="nav-contacts"
           >
-            <Files className="icon-md" aria-hidden="true" />
-            {localize('com_nav_my_files')}
+            <Users className="icon-md" aria-hidden="true" />
+            {localize('com_social_contacts')}
           </Menu.MenuItem>
-          <Menu.MenuItem
-            onClick={() => openSettings({ trigger: accountSettingsButtonRef.current })}
-            className="select-item text-sm"
-            data-testid="nav-settings"
-          >
-            <GearIcon className="icon-md" aria-hidden="true" />
-            {localize('com_nav_settings')}
-          </Menu.MenuItem>
-          <Menu.MenuSeparator className="bg-surface-hover -mx-1 my-1 h-px border-0" />
-          <Menu.MenuItem onClick={() => logout()} className="select-item text-sm">
-            <LogOut className="icon-md" aria-hidden="true" />
-            {localize('com_nav_log_out')}
-          </Menu.MenuItem>
-        </Menu.MenuGroup>
+        )}
+        <Menu.MenuItem
+          onClick={() => setShowSettings(true)}
+          className="select-item text-sm"
+          data-testid="nav-settings"
+        >
+          <GearIcon className="icon-md" aria-hidden="true" />
+          {localize('com_nav_settings')}
+        </Menu.MenuItem>
+        <Menu.MenuSeparator className="bg-surface-hover -mx-1 my-1 h-px border-0" />
+        <Menu.MenuItem onClick={() => logout()} className="select-item text-sm">
+          <LogOut className="icon-md" aria-hidden="true" />
+          {localize('com_nav_log_out')}
+        </Menu.MenuItem>
       </Menu.Menu>
     </Menu.MenuProvider>
   );
