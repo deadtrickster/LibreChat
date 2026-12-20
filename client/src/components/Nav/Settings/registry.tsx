@@ -22,6 +22,7 @@ import {
   AutoTranscribeAudioSwitch,
   AutoSendTextSelector,
   DecibelSelector,
+  SendOnReleaseSwitch,
 } from '../SettingsTabs/Speech/STT';
 import { EngineSTTSetting, EngineTTSSetting, SpeechInputPresetSetting } from './SpeechControls';
 import EnableTwoFactorItem from '../SettingsTabs/Account/TwoFactorAuthentication';
@@ -652,22 +653,12 @@ export const registry: SettingEntry[] = [
     Component: AutoSendTextSelector,
   },
   {
-    id: 'speechInputPreset',
+    id: 'sendOnRelease',
     tab: SPEECH,
     section: 'stt',
-    labelKey: 'com_nav_speech_input_preset',
-    keywords: ['conversation', 'voice', 'speech', 'input', 'preset'],
-    Component: SpeechInputPresetSetting,
+    labelKey: 'com_nav_send_on_release',
+    Component: SendOnReleaseSwitch,
   },
-  {
-    id: 'handsFreeConversation',
-    tab: SPEECH,
-    section: 'stt',
-    labelKey: 'com_nav_hands_free',
-    keywords: ['conversation mode', 'voice', 'microphone'],
-    Component: HandsFreeSwitch,
-  },
-
   // Speech · Text-to-speech
   {
     id: 'textToSpeech',

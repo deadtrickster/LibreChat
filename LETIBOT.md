@@ -15,8 +15,12 @@ A stack on top of LibreChat v0.8.9. Each patch is one commit with its tests.
   defaults to `assistant`, and GLM reasoning is replayed in tool loops as for DeepSeek.
 - **Read-aloud controls.** The read-aloud button is play, pause, resume, with a separate Stop.
   The whole message goes to the TTS server in one request and plays as the response streams.
-- **Persona voices.** A persona has a voice per language and reads its replies aloud as they
-  arrive. See [Persona voices](#persona-voices).
+- **Push-to-talk.** The composer mic is a big hold-to-talk button: hold and release to record
+  one take, or tap to start and tap again to stop. A ring around it follows the voice level.
+  "Send on release" (Settings, Speech) sends the take as soon as it ends; it is on by default on
+  touch screens. Takes stop after 60 seconds. A blocked, missing or busy microphone gets its own
+  message and the button shows it. No language is sent unless the user picks one, so an
+  OpenAI-compatible Whisper server detects it per take. See [Voice input](#voice-input).
 - **MCP images out of model context.** On custom endpoints an MCP image result reached the model as
   base64 text and was resent every turn. The model now gets `[image shown to the user]`; the image
   still reaches the user as an attachment.
@@ -244,6 +248,28 @@ topic names.
 - `MINDMAP_TOPIC_THRESHOLD` - cosine similarity at which conversations share a topic (default
   0.55 for model embeddings, 0.2 for the local one).
 - `MINDMAP_MAX_CONVERSATIONS` - most conversations per day, busiest first (default 200).
+
+## Voice input
+
+The mic records in the browser and posts the take to `/api/files/speech/stt`, which relays it to
+the configured `speech.stt` server. A local faster-whisper server (for example speaches) with
+`large-v3-turbo` detects the language and punctuates on its own. `speech.stt.openai.prompt` is
+passed to Whisper as its initial prompt; a short one with a persona's name ("Vega.") fixes how
+the name is spelled without costing punctuation. Mixed-script prompts can change the script of
+the transcript, so keep it in one script.
+
+```yaml
+speech:
+  stt:
+    openai:
+      url: 'http://whisper:8000/v1/audio/transcriptions'
+      apiKey: 'local'
+      model: 'deepdml/faster-whisper-large-v3-turbo-ct2'
+      prompt: 'Vega.'
+  speechTab:
+    speechToText:
+      engineSTT: 'external'
+```
 
 ## Build
 

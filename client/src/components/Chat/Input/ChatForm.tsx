@@ -82,8 +82,8 @@ import { activePlayground } from '../Playground/state';
 import ProjectLandingChip from '../ProjectLandingChip';
 import useHasAccess from '~/hooks/Roles/useHasAccess';
 import useDictation from '~/hooks/Input/useDictation';
+import { useSendOnRelease } from '~/hooks/Input/pushToTalk';
 import { useGetStartupConfig } from '~/data-provider';
-import { useSocialEnabled } from '~/data-provider/Social';
 import { lazyWithRecovery } from '~/lib/assets/lazy';
 import PlaygroundChip from '../Playground/Bar';
 import TextareaHeader from './TextareaHeader';
@@ -597,8 +597,7 @@ const ChatForm = memo(function ChatForm({
     },
     [dictationAnswerModeActive, submitAnswerText, submitMessage, playground],
   );
-  /** Main chat's replies are the only ones read aloud, so only its composer has one to wait for. */
-  const converses = handsFree && routed;
+  const sendOnRelease = useSendOnRelease();
   const dictation = useDictation({
     ask: dictationAsk,
     duringRunSubmit: steering.duringRunActive ? steering.submitDuringRun : undefined,
@@ -616,6 +615,7 @@ const ChatForm = memo(function ChatForm({
     handsFree: converses,
     speechToText,
     index,
+    sendOnRelease,
   });
   const conversing = useHandsFree({
     index,
