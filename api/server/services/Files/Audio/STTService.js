@@ -221,6 +221,10 @@ class STTService {
     if (validLanguage) {
       data.language = validLanguage;
     }
+    /* Whisper's initial prompt: spells names (a persona's) the way the deployment wants. */
+    if (typeof sttSchema.prompt === 'string' && sttSchema.prompt.trim() !== '') {
+      data.prompt = sttSchema.prompt;
+    }
 
     const headers = {
       'Content-Type': 'multipart/form-data',

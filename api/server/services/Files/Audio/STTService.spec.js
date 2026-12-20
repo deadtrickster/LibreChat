@@ -506,3 +506,27 @@ describe('STT transcript content filtering', () => {
     expect(JSON.stringify(logger.error.mock.calls)).not.toContain(rawProviderDetail);
   });
 });
+
+describe('STT OpenAI-compatible request', () => {
+  it('sends the configured prompt, which biases recognition toward names it would misspell', () => {
+    const service = new STTService();
+    const [, data] = service.openAIProvider(
+      { model: 'whisper', apiKey: 'k', prompt: 'Vega.' },
+      Buffer.from('audio'),
+      {},
+      '',
+    );
+    expect(data.prompt).toBe('Vega.');
+    expect(data).not.toHaveProperty('language');
+  });
+
+  it('sends no prompt when none is configured', () => {
+    const service = new STTService();
+    const [, data] = service.openAIProvider(
+      { model: 'whisper', apiKey: 'k' },
+      Buffer.from('a'),
+      {},
+    );
+    expect(data).not.toHaveProperty('prompt');
+  });
+});
