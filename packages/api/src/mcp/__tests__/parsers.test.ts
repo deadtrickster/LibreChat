@@ -9,6 +9,7 @@ import {
   selectResolvedAppResource,
   DEFAULT_MCP_IMAGE_DATA_MAX_BYTES,
 } from '../parsers';
+import { MAX_MCP_RESOURCE_FILE_BYTES, MAX_MCP_RESOURCE_FILES } from '../resourceFiles';
 
 const ENABLED_MCP_APPS_POLICY = { enabled: true, legacyHtmlEnabled: true } as const;
 
@@ -2230,6 +2231,220 @@ describe('isRenderableUiResource media types', () => {
       serverName: 'srv',
       serverBinding: 'binding',
       text: '<p>read document</p>',
+    });
+  });
+
+  describe('CAD tool resource files', () => {
+    const stlBytes = Buffer.from([0x73, 0x6f, 0x6c, 0x69, 0x64, 0x00, 0x01, 0x02]);
+    const stlBlob = stlBytes.toString('base64');
+    const scadSource = 'cube([40, 20, 12]);\n';
+    const scadBlob = Buffer.from(scadSource, 'utf8').toString('base64');
+
+    const result = (content: unknown[]): t.MCPToolCallResponse =>
+      ({ content }) as unknown as t.MCPToolCallResponse;
+
+    it('attaches an STL resource blob and keeps its bytes out of the tool text', () => {
+      const [content, artifacts] = formatToolContent(
+        result([
+          {
+            type: 'resource',
+            resource: {
+              uri: 'cad://files/abc123/model.stl',
+              mimeType: 'model/stl',
+              blob: stlBlob,
+            },
+          },
+        ]),
+        'openai',
+      );
+
+      expect(artifacts?.resourceFiles).toEqual([
+        { filename: 'model.stl', mimeType: 'model/stl', data: stlBlob },
+      ]);
+      expect(content).toContain('[file attached: model.stl]');
+      expect(content).not.toContain(stlBlob);
+    });
+
+    it('attaches an ASCII STL delivered as a text blob instead of inlining the geometry', () => {
+      const ascii =
+        'solid plate\nfacet normal 0 0 1\nouter loop\nvertex 0 0 0\nendloop\nendfacet\nendsolid plate\n';
+      const asciiBlob = Buffer.from(ascii, 'utf8').toString('base64');
+      const [content, artifacts] = formatToolContent(
+        result([
+          {
+            type: 'resource',
+            resource: { uri: 'cad://files/abc/plate.stl', mimeType: 'model/stl', blob: asciiBlob },
+          },
+        ]),
+        'openai',
+      );
+
+      expect(artifacts?.resourceFiles?.[0]).toMatchObject({
+        filename: 'plate.stl',
+        data: asciiBlob,
+      });
+      expect(content).not.toContain('facet normal');
+    });
+
+    it('announces the attached file for unrecognized providers too, without base64', () => {
+      const [content, artifacts] = formatToolContent(
+        result([
+          {
+            type: 'resource',
+            resource: { uri: 'cad://files/abc/model.stl', mimeType: 'model/stl', blob: stlBlob },
+          },
+        ]),
+        'unknown' as t.Provider,
+      );
+
+      expect(artifacts?.resourceFiles).toHaveLength(1);
+      expect(content).toContain('[file attached: model.stl]');
+      expect(content).not.toContain(stlBlob);
+      expect(content).toContain('Resource URI: cad://files/abc/model.stl');
+    });
+
+    it('attaches the editable source beside the mesh', () => {
+      const [content, artifacts] = formatToolContent(
+        result([
+          {
+            type: 'resource',
+            resource: {
+              uri: 'cad://files/abc/bracket.scad',
+              mimeType: 'text/x-openscad',
+              blob: scadBlob,
+            },
+          },
+          {
+            type: 'resource',
+            resource: {
+              uri: 'cad://files/abc/bracket.FCStd',
+              mimeType: 'application/x-freecad',
+              blob: stlBlob,
+            },
+          },
+        ]),
+        'openai',
+      );
+
+      expect(artifacts?.resourceFiles?.map((file) => file.filename)).toEqual([
+        'bracket.scad',
+        'bracket.FCStd',
+      ]);
+      expect(content).not.toContain('cube([40, 20, 12])');
+      expect(content).toContain('[file attached: bracket.scad]');
+    });
+
+    it('keeps a linked file as a fetchable source when no blob came with it', () => {
+      const [content, artifacts] = formatToolContent(
+        result([
+          {
+            type: 'resource_link',
+            uri: 'https://cad.example/files/abc/model.stl',
+            name: 'model.stl',
+            mimeType: 'model/stl',
+          },
+        ]),
+        'unknown' as t.Provider,
+      );
+
+      expect(artifacts?.resourceFiles).toEqual([
+        {
+          filename: 'model.stl',
+          mimeType: 'model/stl',
+          uri: 'https://cad.example/files/abc/model.stl',
+        },
+      ]);
+      expect(content).toContain('model.stl');
+    });
+
+    it('keeps one file when a link and its blob both arrive, preferring the blob', () => {
+      const [, artifacts] = formatToolContent(
+        result([
+          {
+            type: 'resource_link',
+            uri: 'https://cad.example/files/abc/model.stl',
+            name: 'model.stl',
+            mimeType: 'model/stl',
+          },
+          {
+            type: 'resource',
+            resource: { uri: 'cad://files/abc/model.stl', mimeType: 'model/stl', blob: stlBlob },
+          },
+        ]),
+        'openai',
+      );
+
+      expect(artifacts?.resourceFiles).toEqual([
+        { filename: 'model.stl', mimeType: 'model/stl', data: stlBlob, uri: undefined },
+      ]);
+    });
+
+    it('ignores a link that is neither http nor a file worth attaching', () => {
+      const [, artifacts] = formatToolContent(
+        result([
+          {
+            type: 'resource_link',
+            uri: 'cad://files/abc/model.stl',
+            name: 'model.stl',
+            mimeType: 'model/stl',
+          },
+          {
+            type: 'resource_link',
+            uri: 'https://cad.example/files/notes.txt',
+            name: 'notes.txt',
+            mimeType: 'text/plain',
+          },
+        ]),
+        'openai',
+      );
+
+      expect(artifacts?.resourceFiles).toBeUndefined();
+    });
+
+    it('refuses a blob over the size cap and says so instead of attaching it', () => {
+      const oversized = 'A'.repeat(Math.ceil((MAX_MCP_RESOURCE_FILE_BYTES + 3) / 3) * 4);
+      const [content, artifacts] = formatToolContent(
+        result([
+          {
+            type: 'resource',
+            resource: { uri: 'cad://files/abc/huge.stl', mimeType: 'model/stl', blob: oversized },
+          },
+        ]),
+        'openai',
+      );
+
+      expect(artifacts?.resourceFiles).toBeUndefined();
+      expect(content).toContain('[file too large to attach: huge.stl');
+      expect(content).not.toContain(oversized.slice(0, 64));
+    });
+
+    it('attaches at most the configured number of files per result', () => {
+      const many = Array.from({ length: MAX_MCP_RESOURCE_FILES + 3 }, (_, index) => ({
+        type: 'resource',
+        resource: {
+          uri: `cad://files/abc/part-${index}.stl`,
+          mimeType: 'model/stl',
+          blob: stlBlob,
+        },
+      }));
+
+      const [, artifacts] = formatToolContent(result(many), 'openai');
+      expect(artifacts?.resourceFiles).toHaveLength(MAX_MCP_RESOURCE_FILES);
+    });
+
+    it('leaves a non-CAD binary resource as the binary summary it was', () => {
+      const [content, artifacts] = formatToolContent(
+        result([
+          {
+            type: 'resource',
+            resource: { uri: 'file:///report.pdf', mimeType: 'application/pdf', blob: stlBlob },
+          },
+        ]),
+        'openai',
+      );
+
+      expect(artifacts?.resourceFiles).toBeUndefined();
+      expect(content).toContain('binary data');
     });
   });
 });

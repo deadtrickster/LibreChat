@@ -60,7 +60,7 @@ export * from './mcp/authorizationRetry';
 export * from './mcp/session';
 export * from './mcp/optional';
 export * from './mcp/request';
-export * from './mcp/admission';
+export * from './mcp/resourceFiles';
 export * from './mcp/agent';
 export * from './mcp/arguments';
 export * from './mcp/contact';
@@ -144,6 +144,7 @@ export * from './plugins';
 export * from './endpoints';
 /* Files */
 export * from './files';
+export * from './files/mcpResources';
 /* Images */
 export * from './images';
 /* Storage */
