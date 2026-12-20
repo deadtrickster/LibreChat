@@ -106,7 +106,23 @@ function homeConversationFields(persona) {
 
 const getMongo = () => require('~/models');
 
-function createPersonasService() {
+function loadMemory() {
+  try {
+    return require('~/server/services/PersonaMemory');
+  } catch (error) {
+    if (error?.code === 'MODULE_NOT_FOUND') {
+      return null;
+    }
+    throw error;
+  }
+}
+
+function createPersonasService({ memory = loadMemory } = {}) {
+  /** A deleted persona's memory graph goes with it. */
+  const forgetMemory = async (personaId) => {
+    await memory()?.forgetPersona?.(personaId);
+  };
+
   async function db() {
     await Social.ensureSchema();
     await Social.ensureCollection(PERSONAS, {
@@ -190,6 +206,7 @@ function createPersonasService() {
       bindVars: { from: `${PERSONAS}/${personaId}` },
     });
     await database.collection(PERSONAS).remove(personaId);
+    await forgetMemory(personaId);
     return { personaId };
   }
 
