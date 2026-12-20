@@ -169,7 +169,10 @@ describe('Assistants message retention', () => {
         content: [],
       });
 
-      expect(history).not.toHaveBeenCalled();
+      /* Reading back just the appended rows for the importance counters is fine; reading
+       * the conversation's history is not. */
+      const historyReads = history.mock.calls.filter(([filter]) => filter?.conversationId != null);
+      expect(historyReads).toEqual([]);
       expect(new Set(conversation.messages.map(String))).toEqual(
         new Set([String(userMessage._id), String(message._id)]),
       );
