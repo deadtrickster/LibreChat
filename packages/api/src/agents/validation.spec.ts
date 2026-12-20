@@ -881,6 +881,48 @@ describe('validateAgentModel', () => {
     );
   });
 
+  it('reloads the endpoint catalog once on a miss and accepts a model listed upstream now', async () => {
+    const getEndpointModels = jest
+      .fn()
+      .mockResolvedValueOnce({ Custom: ['session-old@box-a'] })
+      .mockResolvedValueOnce({ Custom: ['session-new@box-a'] });
+
+    const result = await validateAgentModel({
+      req: request,
+      res: response,
+      agent: { provider: 'Custom', model: 'session-new@box-a' } as Agent,
+      getEndpointModels,
+      logViolation,
+    });
+
+    expect(result).toEqual({ isValid: true });
+    expect(getEndpointModels).toHaveBeenCalledTimes(2);
+    expect(getEndpointModels).toHaveBeenNthCalledWith(1, 'Custom');
+    expect(getEndpointModels).toHaveBeenNthCalledWith(2, 'Custom', { refresh: true });
+    expect(logViolation).not.toHaveBeenCalled();
+  });
+
+  it('refreshes only once and rejects a model the reloaded catalog still lacks', async () => {
+    const getEndpointModels = jest.fn(async () => ({ Custom: ['session-old@box-a'] }));
+
+    const result = await validateAgentModel({
+      req: request,
+      res: response,
+      agent: { provider: 'Custom', model: 'session-gone@box-a' } as Agent,
+      getEndpointModels,
+      logViolation,
+    });
+
+    expect(result).toEqual({
+      isValid: false,
+      error: {
+        message: `{ "type": "${ViolationTypes.ILLEGAL_MODEL_REQUEST}", "info": "Custom|session-gone@box-a" }`,
+      },
+    });
+    expect(getEndpointModels).toHaveBeenCalledTimes(2);
+    expect(logViolation).toHaveBeenCalledTimes(1);
+  });
+
   it('propagates a failure to load models instead of treating it as an empty catalog', async () => {
     await expect(
       validateAgentModel({

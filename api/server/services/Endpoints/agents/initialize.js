@@ -142,37 +142,15 @@ const initializeClientWithProvider = async ({
 
   const skillDbMethods = getSkillDbMethods();
   /** Each validation, including handoff and subagents, loads only its agent's provider models. */
-  const getEndpointModels = (endpoint) => getEndpointModelsConfig(req, endpoint);
-  /** The app's database methods for every agent this run initializes. */
-  const agentDeps = {
-    turnUsage,
-    getProjectFiles: db.getProjectFiles,
-    getFiles: db.getFiles,
-    getUserKey: db.getUserKey,
-    getMessages: db.getMessages,
-    getConvoFiles: db.getConvoFiles,
-    getConvoExcludedFiles: db.getConvoExcludedFiles,
-    getAccessibleMcpServerNames,
-    recordFilesUsage: db.recordFilesUsage,
-    getUserKeyValues: db.getUserKeyValues,
-    getUserCodeFiles: db.getUserCodeFiles,
-    getDeferredProvisionFiles: db.getDeferredProvisionFiles,
-    getToolFilesByIds: db.getToolFilesByIds,
-    getCodeGeneratedFiles: db.getCodeGeneratedFiles,
-    filterFilesByAgentAccess,
-    listSkillsByAccess: skillDbMethods.listSkillsByAccess,
-    listAlwaysApplySkills: skillDbMethods.listAlwaysApplySkills,
-    getSkillByName: skillDbMethods.getSkillByName,
-    provisionToCodeEnv,
-    provisionToVectorDB,
-    checkSessionsAlive,
-    adoptLegacySearchEmbeddings: db.adoptLegacySearchEmbeddings,
-    hasEntityEmbeddings,
-    loadCodeApiKey,
-    uploadRegistry: getSkillToolDeps()?.uploadRegistry,
-    updateFile: db.updateFile,
-    getRoleByName: db.getRoleByName,
-  };
+  const getEndpointModels = (endpoint, options) =>
+    options
+      ? getEndpointModelsConfig(req, endpoint, options)
+      : getEndpointModelsConfig(req, endpoint);
+  const validatedPrimaryAgentPromise = Promise.resolve(primaryAgentPromise).then(
+    async (primaryAgent) => {
+      if (!primaryAgent) {
+        throw new Error('Agent not found');
+      }
 
   const {
     sender,

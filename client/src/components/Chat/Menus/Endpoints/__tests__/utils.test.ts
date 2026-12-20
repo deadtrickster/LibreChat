@@ -1,14 +1,9 @@
 import type { Agent, TModelSpec } from 'librechat-data-provider';
 import type { useLocalize } from '~/hooks';
 import type { Endpoint } from '~/common';
-import {
-  filterItems,
-  filterModels,
-  getModelName,
-  getDisplayValue,
-  modelSearchNames,
-  filterSelectorAgents,
-} from '../utils';
+import { filterItems, getDisplayValue } from '../utils';
+
+const localize = ((key: string) => key) as ReturnType<typeof useLocalize>;
 
 const agentsEndpoint: Endpoint = {
   value: 'agents',
@@ -33,7 +28,7 @@ describe('model selector utilities', () => {
   });
 
   it('matches localized Marketplace labels', () => {
-    const localize = ((key: string) => {
+    const localizeWithMarketplace = ((key: string) => {
       if (key === 'com_agents_marketplace') {
         return 'Tienda de Agentes';
       }
@@ -43,7 +38,13 @@ describe('model selector utilities', () => {
       return key;
     }) as ReturnType<typeof useLocalize>;
 
-    const results = filterItems([agentsEndpoint], 'tienda', undefined, localize);
+    const results = filterItems(
+      [agentsEndpoint],
+      'tienda',
+      undefined,
+      undefined,
+      localizeWithMarketplace,
+    );
     expect(results).toEqual([agentsEndpoint]);
   });
 
@@ -261,5 +262,48 @@ describe('getDisplayValue', () => {
         ],
       }),
     ).toBe('Custom Spec Label');
+  });
+});
+
+describe('getDisplayValue', () => {
+  it('shows the model of a conversation whose endpoint is not in the selector list', () => {
+    expect(
+      getDisplayValue({
+        localize,
+        mappedEndpoints: [],
+        modelSpecs: [],
+        selectedValues: { endpoint: 'Custom', model: 'session-new@box-a', modelSpec: '' },
+      }),
+    ).toBe('session-new@box-a');
+  });
+
+  it('shows the model of a conversation the endpoint model list does not offer', () => {
+    const endpoint: Endpoint = {
+      value: 'Custom',
+      label: 'Custom',
+      hasModels: true,
+      models: [{ name: 'session-old@box-a' }],
+      icon: null,
+    };
+
+    expect(
+      getDisplayValue({
+        localize,
+        mappedEndpoints: [endpoint],
+        modelSpecs: [],
+        selectedValues: { endpoint: 'Custom', model: 'session-new@box-a', modelSpec: '' },
+      }),
+    ).toBe('session-new@box-a');
+  });
+
+  it('asks for a model only when the conversation has none', () => {
+    expect(
+      getDisplayValue({
+        localize,
+        mappedEndpoints: [],
+        modelSpecs: [],
+        selectedValues: { endpoint: 'Custom', model: '', modelSpec: '' },
+      }),
+    ).toBe('com_ui_select_model');
   });
 });

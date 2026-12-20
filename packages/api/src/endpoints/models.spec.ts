@@ -2022,6 +2022,87 @@ describe('fetchModels caching behavior', () => {
   });
 });
 
+describe('endpoint model-list cache bypass (models.fetchNoCache)', () => {
+  const load = (models: Record<string, unknown>) =>
+    createLoadConfigModels({
+      getAppConfig: jest.fn().mockResolvedValue({
+        endpoints: {
+          [EModelEndpoint.custom]: [
+            {
+              name: 'FreshProxy',
+              baseURL: 'https://upstream.example/v1',
+              apiKey: 'sk-server-key',
+              models,
+            },
+          ],
+        },
+      } as never),
+      getUserKeyValues: jest.fn(),
+    });
+
+  const req = () => ({ user: { id: 'user-1' } }) as unknown as ServerRequest;
+
+  beforeEach(() => {
+    mockedAxios.get.mockReset();
+    mockedAxios.get.mockResolvedValue({ data: { data: [{ id: 'fresh-model' }] } });
+  });
+
+  it('reads the provider list past a stale cached entry for a flagged endpoint', async () => {
+    mockCacheGet.mockResolvedValue(['stale-model']);
+    const loadConfigModels = load({
+      default: ['fallback-model'],
+      fetch: true,
+      fetchNoCache: true,
+    });
+
+    const result = await loadConfigModels(req(), 'FreshProxy');
+
+    expect(result).toEqual({ FreshProxy: ['fresh-model'] });
+    expect(mockCacheGet).not.toHaveBeenCalled();
+    expect(mockCacheSet).not.toHaveBeenCalled();
+    expect(mockedAxios.get).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the cached list for an endpoint that is not flagged', async () => {
+    mockCacheGet.mockResolvedValue(['stale-model']);
+    const loadConfigModels = load({ default: ['fallback-model'], fetch: true });
+
+    const result = await loadConfigModels(req(), 'FreshProxy');
+
+    expect(result).toEqual({ FreshProxy: ['stale-model'] });
+    expect(mockCacheGet).toHaveBeenCalled();
+    expect(mockedAxios.get).not.toHaveBeenCalled();
+  });
+
+  it('still uses the requesting user key when the endpoint is flagged', async () => {
+    mockCacheGet.mockResolvedValue(['stale-model']);
+    const fetchModels = jest.fn().mockResolvedValue(['fresh-model']);
+    const loadConfigModels = createLoadConfigModels({
+      getAppConfig: jest.fn().mockResolvedValue({
+        endpoints: {
+          [EModelEndpoint.custom]: [
+            {
+              name: 'FreshProxy',
+              baseURL: 'https://upstream.example/v1',
+              apiKey: AuthType.USER_PROVIDED,
+              models: { default: ['fallback-model'], fetch: true, fetchNoCache: true },
+            },
+          ],
+        },
+      } as never),
+      getUserKeyValues: jest.fn().mockResolvedValue({ apiKey: 'sk-user-key' }),
+      fetchModels,
+    });
+
+    const result = await loadConfigModels(req(), 'FreshProxy');
+
+    expect(result).toEqual({ FreshProxy: ['fresh-model'] });
+    expect(fetchModels).toHaveBeenCalledWith(
+      expect.objectContaining({ apiKey: 'sk-user-key', skipCache: true }),
+    );
+  });
+});
+
 describe('configured model lists skip provider discovery', () => {
   let originalEnv: NodeJS.ProcessEnv;
 

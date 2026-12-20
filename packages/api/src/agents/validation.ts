@@ -451,10 +451,17 @@ export interface ValidateAgentModelParams {
   role?: string;
   /**
    * Loads the model catalog entry for an endpoint. Only the agent's own provider is requested,
-   * so a request never loads the model lists of endpoints none of its agents use.
+   * so a request never loads the model lists of endpoints none of its agents use. `refresh`
+   * reloads the list from the provider instead of reading a cached one.
    */
-  getEndpointModels: (endpoint: string) => Promise<TModelsConfig>;
-  reportViolation?: ReportViolation;
+  getEndpointModels: (endpoint: string, options?: { refresh?: boolean }) => Promise<TModelsConfig>;
+  logViolation: (
+    req: LooseRequest,
+    res: Response,
+    type: string,
+    errorMessage: Record<string, unknown>,
+    score?: number | string,
+  ) => Promise<void>;
 }
 
 interface ValidateAgentModelResult {
@@ -536,23 +543,32 @@ async function checkAgentModel(
     };
   }
 
-  const validModel = !!availableModels.find((availableModel) => availableModel === model);
+  const isListed = (models: string[] | undefined): boolean =>
+    Array.isArray(models) && models.includes(model);
 
-  if (validModel) {
+  if (isListed(availableModels)) {
     return { isValid: true };
   }
 
-  /** A filter-managed endpoint serving no models is unavailable, not being asked for an illegal
-   *  model: a violation would penalize the owner of a stored agent naming an endpoint that no
-   *  longer serves it. */
-  if (isEndpointWithheld(options.config, catalogKey, availableModels)) {
-    return {
-      isValid: false,
-      error: {
-        message: `{ "type": "${ErrorTypes.ENDPOINT_MODELS_NOT_LOADED}", "info": "${endpoint}" }`,
-      },
-    };
+  /**
+   * The catalog may have been cached before the provider listed this model (a model
+   * exposed or renamed while the app runs). Ask the provider once more before refusing.
+   */
+  const refreshedConfig = await getEndpointModels(endpoint, { refresh: true });
+  if (refreshedConfig) {
+    const refreshedModels = refreshedConfig[resolveModelCatalogKey(endpoint, refreshedConfig)];
+    if (isListed(refreshedModels)) {
+      return { isValid: true };
+    }
   }
+
+  const { ILLEGAL_MODEL_REQ_SCORE: score = 1 } = process.env ?? {};
+  const type = ViolationTypes.ILLEGAL_MODEL_REQUEST;
+  const errorMessage = {
+    type,
+    model,
+    endpoint,
+  };
 
   if (await isEndpointBlocked(options.config, catalogKey)) {
     return { isValid: false, error: { message: createBlockedAddressError().message } };

@@ -369,6 +369,29 @@ describe('per-endpoint model loading', () => {
     expect(deps.loadConfigModels).toHaveBeenCalledTimes(2);
   });
 
+  it('reloads the endpoint catalog for a refresh and remembers the fresh entry', async () => {
+    const { deps, getEndpointModelsConfig } = world();
+    deps.loadConfigModels.mockImplementation(
+      async (_req: ServerRequest, endpoint?: string, options?: { refresh?: boolean }) =>
+        options?.refresh === true
+          ? { [endpoint as string]: ['fresh-model'] }
+          : { [endpoint as string]: ['stale-model'] },
+    );
+    const req = request();
+
+    const stale = await getEndpointModelsConfig(req, 'My Proxy');
+    const repeated = await getEndpointModelsConfig(req, 'My Proxy');
+    const refreshed = await getEndpointModelsConfig(req, 'My Proxy', { refresh: true });
+    const kept = await getEndpointModelsConfig(req, 'My Proxy');
+
+    expect(lookup(stale, 'My Proxy')).toEqual(['stale-model']);
+    expect(lookup(repeated, 'My Proxy')).toEqual(['stale-model']);
+    expect(lookup(refreshed, 'My Proxy')).toEqual(['fresh-model']);
+    expect(lookup(kept, 'My Proxy')).toEqual(['fresh-model']);
+    expect(deps.loadConfigModels).toHaveBeenCalledTimes(2);
+    expect(deps.loadConfigModels).toHaveBeenLastCalledWith(req, 'My Proxy', { refresh: true });
+  });
+
   it('does not remember a failed load', async () => {
     const { deps, getEndpointModelsConfig } = world();
     deps.loadConfigModels.mockRejectedValueOnce(new Error('provider down'));

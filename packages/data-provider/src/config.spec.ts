@@ -420,35 +420,12 @@ describe('tenant-scoped custom endpoints', () => {
     ).toBe(false);
   });
 
-  describe('custom endpoint model fetch timeout', () => {
-    it.each([1, DEFAULT_MODEL_FETCH_TIMEOUT_MS, 15_000, MAX_MODEL_FETCH_TIMEOUT_MS])(
-      'accepts valid models.fetchTimeoutMs value %j',
-      (fetchTimeoutMs) => {
-        const custom = {
-          ...endpoint,
-          models: { default: ['test-model'], fetch: true, fetchTimeoutMs },
-        };
-        expect(endpointSchema.parse(custom).models.fetchTimeoutMs).toBe(fetchTimeoutMs);
-        expect(
-          configSchema.parse({ version: '1.2.1', endpoints: { custom: [custom] } }).endpoints
-            ?.custom?.[0].models?.fetchTimeoutMs,
-        ).toBe(fetchTimeoutMs);
-      },
-    );
-
-    it.each([-1, 0, 1.5, MAX_MODEL_FETCH_TIMEOUT_MS + 1, Infinity, '15000'])(
-      'rejects invalid models.fetchTimeoutMs value %j',
-      (fetchTimeoutMs) => {
-        const custom = {
-          ...endpoint,
-          models: { default: ['test-model'], fetch: true, fetchTimeoutMs },
-        };
-        expect(endpointSchema.safeParse(custom).success).toBe(false);
-        expect(
-          configSchema.safeParse({ version: '1.2.1', endpoints: { custom: [custom] } }).success,
-        ).toBe(false);
-      },
-    );
+  it('keeps models.fetchNoCache on a custom endpoint', () => {
+    const parsed = endpointSchema.parse({
+      ...endpoint,
+      models: { default: ['test-model'], fetch: true, fetchNoCache: true },
+    });
+    expect(parsed.models).toMatchObject({ fetch: true, fetchNoCache: true });
   });
 });
 

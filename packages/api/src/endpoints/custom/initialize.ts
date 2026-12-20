@@ -379,7 +379,8 @@ export async function initializeCustom(
       // templates like {{LIBRECHAT_OPENID_ID_TOKEN}} would otherwise resolve
       // and leak the user's identity token to a destination the user controls.
       headers: userProvidesURL ? undefined : endpointConfig.headers,
-      timeout: endpointConfig.models.fetchTimeoutMs,
+      /** A flagged endpoint's list is never read from or written to the model cache. */
+      skipCache: endpointConfig.models?.fetchNoCache === true,
       // Note: when both `headers` and `userObject` are supplied below, the
       // MODEL_QUERIES cache inside `fetchModels` is automatically skipped,
       // which prevents a per-user filtered model list from leaking across

@@ -288,19 +288,30 @@ export const getDisplayValue = ({
 
   if (selectedValues.model && selectedValues.endpoint) {
     const endpoint = mappedEndpoints.find((e) => e.value === selectedValues.endpoint);
-    if (!endpoint) {
-      return localize('com_ui_select_model');
+
+    if (
+      endpoint != null &&
+      isAgentsEndpoint(endpoint.value) &&
+      endpoint.agentNames &&
+      endpoint.agentNames[selectedValues.model]
+    ) {
+      return endpoint.agentNames[selectedValues.model];
+    } else if (endpoint != null && isAgentsEndpoint(endpoint.value) && agentsMap) {
+      const agent = agentsMap[selectedValues.model];
+      return agent?.name || selectedValues.model;
     }
 
-    const name = getModelName(endpoint, selectedValues.model);
-    if (name != null) {
-      return name;
+    if (
+      endpoint != null &&
+      isAssistantsEndpoint(endpoint.value) &&
+      endpoint.assistantNames &&
+      endpoint.assistantNames[selectedValues.model]
+    ) {
+      return endpoint.assistantNames[selectedValues.model];
     }
 
-    if (isAgentsEndpoint(endpoint.value) && agentsMap) {
-      return agentsMap[selectedValues.model]?.name || selectedValues.model;
-    }
-
+    /** A conversation keeps its model name when the selector's list lacks it (a stale or
+     *  filtered catalog, or an endpoint no longer offered): only the server decides. */
     return selectedValues.model;
   }
 

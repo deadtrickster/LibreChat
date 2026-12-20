@@ -34,6 +34,11 @@ A stack on top of LibreChat v0.8.9. Each patch is one commit with its tests.
   options as buttons under the message; a click sends the option's number as the next message,
   which is the answer the API takes. `allow_always` is shown disabled - a durable rule is the
   operator's own at a TUI head. Plain OpenAI clients still see and answer the numbered list.
+- **Fresh model list for a changing endpoint.** A custom endpoint's `models.fetchNoCache: true` skips
+  the model-query cache for that endpoint, and `validateAgentModel` reloads its list once when a
+  request names a model the list lacks. The client asks for the selected endpoint's list when the
+  model selector opens and on window focus, and a conversation keeps showing its own model name
+  even when the selector's list does not offer it yet.
 - **Waiting letibot cards.** `POST /api/letibot/notify` (shared secret, `Authorization: Bearer`)
   lets head-api deliver a card raised while no LibreChat request is attached: the label maps to an
   account, the account's most recent conversation with that session (matched by endpoint and
