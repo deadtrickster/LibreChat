@@ -3,7 +3,7 @@ import * as Ariakit from '@ariakit/react';
 import { PermissionTypes, Permissions } from 'librechat-data-provider';
 import { DropdownPopup, TooltipAnchor, Button } from '@librechat/client';
 import { BookmarkFilledIcon, BookmarkIcon } from '@radix-ui/react-icons';
-import { Ellipsis, PlusCircle, HatGlasses, Check, ChartNoAxesGantt } from 'lucide-react';
+import { Bot, Ellipsis, PlusCircle, HatGlasses, Check, ChartNoAxesGantt } from 'lucide-react';
 import type { TStartupConfig } from 'librechat-data-provider';
 import type { TraceControl } from '~/components/Chat/Trace';
 import type * as t from '~/common';
@@ -13,6 +13,7 @@ import useBookmarkItems from '~/hooks/Sharing/useBookmarkItems';
 import useMultiConvo from '~/hooks/Conversations/useMultiConvo';
 import { BookmarkContext } from '~/Providers/BookmarkContext';
 import useChatOptions from '~/hooks/Sharing/useChatOptions';
+import useAiReplies from '~/hooks/Collab/useAiReplies';
 import { useHasAccess, useLocalize } from '~/hooks';
 import { cn } from '~/utils';
 
@@ -58,6 +59,7 @@ export default function HeaderMenu({
   });
 
   const pullRequest = usePullRequestMenu(pullRequestConversationId ?? '');
+  const aiReplies = useAiReplies();
   const multiConvo = useMultiConvo();
   const temporary = useTemporaryChat();
   const bookmarks = useBookmarkItems({ enabled: hasAccessToBookmarks === true });
@@ -122,6 +124,20 @@ export default function HeaderMenu({
 
   if (exportShare.show) {
     pushGroup(...exportShare.items);
+  }
+
+  if (aiReplies.visible) {
+    pushGroup({
+      id: 'header-ai-replies',
+      label: `${localize('com_ui_ai_replies')}: ${localize(
+        aiReplies.replies === 'mentions'
+          ? 'com_ui_ai_replies_mentions'
+          : 'com_ui_ai_replies_always',
+      )}`,
+      ariaChecked: aiReplies.replies === 'mentions',
+      icon: <Bot className="text-text-secondary size-4" />,
+      onClick: aiReplies.toggle,
+    });
   }
 
   if (showTemporary) {

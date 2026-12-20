@@ -5,6 +5,7 @@ import { useRecoilValue, useSetRecoilState } from 'recoil';
 import {
   Constants,
   QueryKeys,
+  addressedBot,
   addressedPersona,
   postConversationMessage,
   postPersonaMessage,
@@ -21,7 +22,7 @@ import {
 import type { TMessage, TReasoningOverride } from 'librechat-data-provider';
 import { useChatContext, useChatFormContext, useAddedChatContext } from '~/Providers';
 import { useGetLatestMessage } from '~/hooks/Messages/useLatestMessage';
-import { notifyDraftSubmission } from '~/utils/drafts';
+import { repliesModeOf } from '~/hooks/Collab/settings';
 import { useAuthContext } from '~/hooks/AuthContext';
 import { composerTextareaId } from '~/common';
 import store from '~/store';
@@ -113,9 +114,60 @@ export default function useSubmitMessage() {
           : null;
       const explicitPersona =
         personaHit != null && (personaHit.reason === 'mention' || personaHit.reason === 'name');
-      if (explicitPersona) {
+      /** Speaking only to people: saved once and published, no AI turn of any kind. */
+      const postToRoom = (text: string) => {
+        setInviteNotice([]);
+        roomPost(text, (message) =>
+          postConversationMessage(conversationId as string, {
+            text,
+            messageId: message.messageId,
+            parentMessageId: message.parentMessageId ?? undefined,
+          }).then((result) => {
+            const blocked = (result?.notices ?? [])
+              .filter((notice) => notice.code === 'only_owner_can_invite')
+              .map((notice) => notice.name || notice.userId || '')
+              .filter(Boolean);
+            if (blocked.length > 0) {
+              setInviteNotice(blocked);
+            }
+            if ((result?.invited ?? []).length > 0) {
+              queryClient.invalidateQueries([QueryKeys.socialConversationMembers, conversationId]);
+              queryClient.invalidateQueries([QueryKeys.socialSharedConversations]);
+              queryClient.invalidateQueries([QueryKeys.conversation, conversationId]);
+            }
+            return result;
+          }),
+        );
+      };
+      /**
+       * A shared chat that answers only when mentioned: the model runs on `@bot` (or the bot's
+       * name), a persona answers only when named, and every other message is a human post. The
+       * chat's own model is shared, so its display name is the model label people see.
+       */
+      const mentionsMode = repliesModeOf(conversation, members) === 'mentions';
+      if (mentionsMode && plain && routed && conversationId) {
+        const botHit = addressedBot(data.text, {
+          modelLabel: conversation?.modelLabel ?? conversation?.model,
+        });
+        if (!botHit) {
+          if (explicitPersona) {
+            roomPost(data.text, (message) =>
+              postPersonaMessage(conversationId, {
+                text: data.text,
+                messageId: message.messageId,
+                parentMessageId: message.parentMessageId ?? undefined,
+              }),
+            );
+            return;
+          }
+          postToRoom(data.text);
+          return;
+        }
+        /** `@bot` alone is a model turn; with a persona named too, the model turn saves the
+         *  message and the floor answers the persona from it. */
+      } else if (explicitPersona && conversationId) {
         roomPost(data.text, (message) =>
-          postPersonaMessage(conversationId as string, {
+          postPersonaMessage(conversationId, {
             text: data.text,
             messageId: message.messageId,
             parentMessageId: message.parentMessageId ?? undefined,
@@ -126,7 +178,7 @@ export default function useSubmitMessage() {
       /* Speaking only to people is a post to the room too: saved once and published, no AI turn.
        * Every `@name` must name someone here or in the sender's contacts; anything else (a
        * persona, an unknown handle, no mention at all) takes the turn it took before. */
-      if (plain && routed && socialEnabled && conversationId) {
+      if (!mentionsMode && plain && routed && socialEnabled && conversationId) {
         const people = new Map<string, { userId: string; name?: string; username?: string }>();
         for (const m of members ?? []) {
           if (m.role === 'persona' || !m.userId) {
@@ -158,37 +210,12 @@ export default function useSubmitMessage() {
           resolved.personas.length === 0 &&
           resolved.unresolved.length === 0;
         if (humanOnly) {
-          const text = data.text;
-          setInviteNotice([]);
-          roomPost(text, (message) =>
-            postConversationMessage(conversationId, {
-              text,
-              messageId: message.messageId,
-              parentMessageId: message.parentMessageId ?? undefined,
-            }).then((result) => {
-              const blocked = (result?.notices ?? [])
-                .filter((notice) => notice.code === 'only_owner_can_invite')
-                .map((notice) => notice.name || notice.userId || '')
-                .filter(Boolean);
-              if (blocked.length > 0) {
-                setInviteNotice(blocked);
-              }
-              if ((result?.invited ?? []).length > 0) {
-                queryClient.invalidateQueries([
-                  QueryKeys.socialConversationMembers,
-                  conversationId,
-                ]);
-                queryClient.invalidateQueries([QueryKeys.socialSharedConversations]);
-                queryClient.invalidateQueries([QueryKeys.conversation, conversationId]);
-              }
-              return result;
-            }),
-          );
+          postToRoom(data.text);
           return;
         }
       }
       /* Its home chat, or a question with one persona present: as before, the persona answers. */
-      if (personaHit && conversationId) {
+      if (!mentionsMode && personaHit && conversationId) {
         roomPost(data.text, (message) =>
           postPersonaMessage(conversationId, {
             text: data.text,
@@ -247,6 +274,7 @@ export default function useSubmitMessage() {
       setMessages,
       getMessages,
       conversationId,
+      conversation,
       routed,
       socialEnabled,
       queryClient,

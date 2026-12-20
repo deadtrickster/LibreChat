@@ -81,6 +81,15 @@ function defaultDeps() {
     publish: (conversationId, event) => collab()?.publish(conversationId, event),
     subscribe: (conversationId, listener) =>
       collab()?.subscribe(conversationId, listener) ?? (() => {}),
+    /* Who the AI answers in a shared chat: `mentions` silences autonomous rounds. */
+    repliesMode: async (conversationId) => {
+      try {
+        return (await collab()?.getRepliesMode?.(conversationId)) ?? 'always';
+      } catch (error) {
+        logger.warn('[Personas] replies mode unavailable', error?.message);
+        return 'always';
+      }
+    },
     acquireFloor: async (conversationId, holder, onPreempt) => {
       const c = collab();
       return c ? c.tryAcquireFloor(conversationId, holder, { onPreempt }) : 'local';
@@ -212,6 +221,10 @@ function createFloor({
       }
       return;
     }
+    /** A settings line in the chat is a human-side row no persona round reads. */
+    if (message.metadata?.collabSystem != null) {
+      return null;
+    }
     observe(conversationId, message, personas);
     if (message.metadata?.interrupted === true) {
       return null;
@@ -224,21 +237,31 @@ function createFloor({
       }
       return null;
     }
+    const mode = await d.repliesMode(conversationId);
     const s = convState(conversationId);
     let epoch = s.epoch;
     if (message.isCreatedByUser) {
       epoch = preempt(conversationId);
-      s.forced = [
-        ...new Set(
-          [
-            ...addressedPersonas(message, personas),
-            ...mentionedPersonas(messageText(message), personas),
-          ].map((p) => p.personaId),
-        ),
-      ];
+      const text = messageText(message);
+      s.forced = mentionedPersonas(text, personas).map((p) => p.personaId);
+      const hit =
+        addressedBy(message, personas) ?? addressedPersona(text, personas, { conversationId });
+      /** In `mentions` mode only an explicit address (an @mention, the name, or an answer to
+       *  its card) brings a persona in: a question to the only persona present does not. */
+      const explicit =
+        mode === 'mentions'
+          ? hit != null &&
+            (hit.reason === 'mention' || hit.reason === 'name' || hit.reason === 'reply')
+          : hit != null;
+      s.addressed = explicit
+        ? { personaId: hit.persona.personaId, reason: hit.reason, messageId: message.messageId }
+        : null;
       await service.setFloor(conversationId, { autonomousTurns: 0, lastHumanAt: now() });
     }
-    return round(conversationId, epoch, message, personas);
+    if (mode === 'mentions' && !message.isCreatedByUser) {
+      return null;
+    }
+    return round(conversationId, epoch, message, personas, mode);
   }
 
   /** Every persona present remembers what it saw, off the reply path. */
@@ -247,7 +270,9 @@ function createFloor({
       return;
     }
     const run = async () => {
-      const groupMessages = await d.getMessages({ conversationId });
+      const groupMessages = (await d.getMessages({ conversationId })).filter(
+        (m) => m?.metadata?.collabSystem == null,
+      );
       const user = payerId
         ? await payer(conversationId, { owner: payerId })
         : await payer(conversationId, {});
@@ -306,7 +331,7 @@ function createFloor({
   }
 
   /** Newer rounds supersede older ones; a human post also bumps the epoch. */
-  async function round(conversationId, epoch, trigger, personas) {
+  async function round(conversationId, epoch, trigger, personas, mode = 'always') {
     const s = convState(conversationId);
     const seq = ++s.roundSeq;
     const floor = await loadFloor(conversationId);
@@ -336,6 +361,11 @@ function createFloor({
         delay: 0,
         turn,
       };
+    }
+    /** `mentions` mode has no autonomous rounds and makes no speak decisions: only a direct
+     *  address (handled above) brings a persona in. */
+    if (mode === 'mentions') {
+      return null;
     }
     const authorPersona = personaIdOf(trigger);
     const budgetLeft = floor.autonomousTurns < settings.budget;
@@ -397,7 +427,9 @@ function createFloor({
     const controller = new AbortController();
     s.abort = controller;
     s.deciding = true;
-    const messages = await d.getMessages({ conversationId });
+    const messages = (await d.getMessages({ conversationId })).filter(
+      (m) => m?.metadata?.collabSystem == null,
+    );
     const people = participants(messages, personas);
     const user = await payer(conversationId, floor);
     const decisions = await Promise.all(
@@ -473,9 +505,12 @@ function createFloor({
     const messageId = uuidv4();
     let streamed = '';
     try {
+      const groupRead = d
+        .getMessages({ conversationId })
+        .then((rows) => rows.filter((m) => m?.metadata?.collabSystem == null));
       const [floor, groupMessages, homeMessages, personas] = await Promise.all([
         loadFloor(conversationId),
-        d.getMessages({ conversationId }),
+        groupRead,
         d.getMessages({ conversationId: persona.homeConversationId, user: persona.owner }),
         service.personasIn(conversationId),
       ]);

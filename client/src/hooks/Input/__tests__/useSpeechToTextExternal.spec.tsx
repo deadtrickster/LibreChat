@@ -148,7 +148,8 @@ let frameId = 0;
 function setup({
   autoSendText = -1,
   languageSTT = '',
-}: { autoSendText?: number; languageSTT?: string } = {}) {
+  prompt,
+}: { autoSendText?: number; languageSTT?: string; prompt?: string } = {}) {
   const setText = jest.fn();
   const onTranscriptionComplete = jest.fn();
   const onTranscriptionSettled = jest.fn();
@@ -170,6 +171,7 @@ function setup({
         onTranscriptionComplete,
         onTranscriptionSettled,
         autoSendText,
+        prompt == null ? undefined : () => prompt,
       ),
     { wrapper },
   );
@@ -862,6 +864,26 @@ describe('useSpeechToTextExternal', () => {
 
     const formData: FormData = mockProcessAudio.mock.calls[0][0];
     expect(formData.get('language')).toBe('de');
+  });
+
+  it('sends the chat’s names as Whisper’s prompt for this take only', async () => {
+    const { result } = setup({ prompt: 'Darwin, Дарвин, Vega, Вега, Bot, Бот' });
+    await start(result.current.externalStartRecording);
+    act(() => FakeMediaRecorder.instances[0].emitData(new Blob(['take'], { type: 'audio/webm' })));
+    act(() => result.current.externalStopRecording());
+
+    const formData: FormData = mockProcessAudio.mock.calls[0][0];
+    expect(formData.get('prompt')).toBe('Darwin, Дарвин, Vega, Вега, Bot, Бот');
+  });
+
+  it('sends no prompt when the chat offers no names', async () => {
+    const { result } = setup();
+    await start(result.current.externalStartRecording);
+    act(() => FakeMediaRecorder.instances[0].emitData(new Blob(['take'], { type: 'audio/webm' })));
+    act(() => result.current.externalStopRecording());
+
+    const formData: FormData = mockProcessAudio.mock.calls[0][0];
+    expect(formData.has('prompt')).toBe(false);
   });
 
   it.each([

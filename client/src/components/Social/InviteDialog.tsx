@@ -9,9 +9,6 @@ import {
   OGDialogHeader,
   OGDialogContent,
 } from '@librechat/client';
-import type { RefObject } from 'react';
-import type { TSocialMember } from 'librechat-data-provider';
-import type { TranslationKeys } from '~/hooks';
 import {
   useContactsQuery,
   useSocialGroupsQuery,
@@ -20,10 +17,14 @@ import {
   useAddConversationMemberMutation,
   useRemoveConversationMemberMutation,
 } from 'librechat-data-provider/react-query';
+import type { TSocialMember } from 'librechat-data-provider';
+import type { RefObject } from 'react';
+import type { TranslationKeys } from '~/hooks';
+import { memberKey, memberName, partyName } from './utils';
 import { useAuthContext, useLocalize } from '~/hooks';
+import AiRepliesSwitch from './AiRepliesSwitch';
 import MemberAvatar from './MemberAvatar';
 import { getInviteTabs } from './slots';
-import { memberKey, memberName, partyName } from './utils';
 
 type Props = {
   conversationId: string;
@@ -250,6 +251,7 @@ function InviteContent({ conversationId, onOpenChange }: Omit<Props, 'open' | 't
               }}
             />
           )}
+          <AiRepliesSwitch />
         </div>
       )}
     </OGDialogContent>

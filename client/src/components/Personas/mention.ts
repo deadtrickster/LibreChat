@@ -34,21 +34,30 @@ export function applyMention(
   };
 }
 
-/** Matches on the name or the username, case-insensitively, prefix matches first. */
-export function matchMentions<T extends { name: string; username?: string }>(
-  items: T[],
-  query: string,
-): T[] {
+/** Matches on name, username, handle or an alias, case-insensitively, prefix matches first. */
+export function matchMentions<
+  T extends { name: string; username?: string; handle?: string; aliases?: string[] },
+>(items: T[], query: string): T[] {
   const q = query.toLocaleLowerCase();
   const hit = (value: string | undefined) => (value ?? '').toLocaleLowerCase().includes(q);
+  const primary = (item: T) => item.handle ?? item.name;
   return items
-    .filter((item) => hit(item.name) || hit(item.username))
+    .filter(
+      (item) =>
+        hit(item.name) ||
+        hit(item.username) ||
+        hit(item.handle) ||
+        (item.aliases ?? []).some((alias) => hit(alias)),
+    )
     .sort(
       (a, b) =>
-        Number(!a.name.toLocaleLowerCase().startsWith(q)) -
-          Number(!b.name.toLocaleLowerCase().startsWith(q)) || a.name.localeCompare(b.name),
+        Number(!primary(a).toLocaleLowerCase().startsWith(q)) -
+          Number(!primary(b).toLocaleLowerCase().startsWith(q)) ||
+        primary(a).localeCompare(primary(b)),
     );
 }
 
-export const matchPersonas = <T extends { name: string }>(personas: T[], query: string): T[] =>
-  matchMentions(personas, query);
+export const matchPersonas = <T extends { name: string; handle?: string; aliases?: string[] }>(
+  personas: T[],
+  query: string,
+): T[] => matchMentions(personas, query);

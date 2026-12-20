@@ -3,8 +3,26 @@ import { createPortal } from 'react-dom';
 import { useAtom, useStore, useAtomValue } from 'jotai';
 import { Button, DialogLayer } from '@librechat/client';
 import { isInlineablePastedText } from '@librechat/chat';
-import { useNavigate, useParams } from 'react-router-dom';
-import { PastedTextDialog, composerHintId } from '@librechat/chat/components';
+import { useDirection } from '@radix-ui/react-direction';
+import { useConversationPersonasQuery } from 'librechat-data-provider/react-query';
+import {
+  submitFromComposer,
+  composerClearance,
+  ComposerField,
+  ComposerFrame,
+} from '@librechat/chat/components';
+import {
+  PastedTextDialog,
+  QuoteButton,
+  composerHintId,
+  ComposerHints as Hints,
+} from '@librechat/chat/components';
+import {
+  useSteering,
+  useComposerItems,
+  showStopButtonByIndex,
+  useComposerRestoreHost,
+} from '@librechat/chat/react';
 import {
   Constants,
   Permissions,
@@ -270,13 +288,38 @@ const ChatForm = memo(function ChatForm({
   const { conversationId: routeId } = useParams();
   const slot = useAtomValue(sessionWorkspaceSlot);
   const isNewConversation = conversationId === '' || conversationId === Constants.NEW_CONVO;
-  /** A file switched off in the session rail is left out once that is saved, and a turn sent
-   *  before then would still carry it, so sending waits for the save as it does for an upload. */
-  const savingFileChoice = useFileExclusionPending(conversationId);
-  const filesBusy = filesLoading || savingFileChoice;
-  const playgroundId = useAtomValue(activePlayground);
-  const playground = !!conversationId && conversationId === playgroundId;
-  const disableInputs = !!requiresKey || playground;
+  /** Whisper spells the names it is handed: every persona alias here, and the chat's bot. */
+  const { data: chatPersonas } = useConversationPersonasQuery(conversationId, {
+    enabled: socialEnabled && !isNewConversation,
+  });
+  const sttPrompt = useCallback(() => {
+    const names: string[] = [];
+    const add = (label: unknown) => {
+      const name = typeof label === 'string' ? label.trim() : '';
+      if (name && !names.includes(name)) {
+        names.push(name);
+      }
+    };
+    for (const persona of chatPersonas ?? []) {
+      add(persona.handle);
+      for (const alias of persona.aliases ?? []) {
+        add(alias);
+      }
+      add(persona.name);
+    }
+    add('Bot');
+    add('Бот');
+    add(conversation?.modelLabel);
+    return names.join(', ');
+  }, [chatPersonas, conversation?.modelLabel]);
+  /**
+   * The quote feature merges excerpts server-side in `BaseClient.sendMessage`,
+   * which the Assistants endpoints bypass, so hide the UI there rather than
+   * letting users queue quotes the assistant never receives.
+   */
+  const quotesEnabled = useMemo(() => !isAssistantsEndpoint(endpoint), [endpoint]);
+
+  const disableInputs = !!requiresKey;
 
   /** Skipped on touchscreens so a tap does not raise the keyboard. */
   const focusTextArea = useCallback(() => {
@@ -612,6 +655,7 @@ const ChatForm = memo(function ChatForm({
     speechToText,
     index,
     sendOnRelease,
+    sttPrompt,
   });
   const conversing = useHandsFree({
     index,

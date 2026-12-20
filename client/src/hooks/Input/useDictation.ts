@@ -1,11 +1,11 @@
 import { useRef, useMemo, useState, useEffect, useCallback } from 'react';
 import { useToastContext } from '@librechat/client';
 import { isFocusedChatPane } from '@librechat/chat';
-import type { TAskFunction } from '~/common';
 import type { MicError } from './useSpeechToTextExternal';
-import { MAX_TAKE_SECONDS } from './pushToTalk';
+import type { TAskFunction } from '~/common';
 import useGetAudioSettings from './useGetAudioSettings';
 import { useChatFormContext } from '~/Providers';
+import { MAX_TAKE_SECONDS } from './pushToTalk';
 import useSpeechToText from './useSpeechToText';
 import { globalAudioId } from '~/common';
 import useLocalize from '../useLocalize';
@@ -77,6 +77,7 @@ export default function useDictation({
   index = 0,
   sendOnRelease = false,
   maxSeconds = MAX_TAKE_SECONDS,
+  sttPrompt,
 }: {
   ask: TAskFunction;
   /** Optional host route for a take that completes while generation is active. */
@@ -106,6 +107,8 @@ export default function useDictation({
   sendOnRelease?: boolean;
   /** A take stops by itself after this many seconds. */
   maxSeconds?: number;
+  /** Names Whisper should spell for this take: the chat's personas and its bot. */
+  sttPrompt?: () => string | null | undefined;
 }): Dictation {
   const { setValue, reset, getValues } = methods;
   const localize = useLocalize();
@@ -246,7 +249,13 @@ export default function useDictation({
     }
   }, []);
   const { isListening, isLoading, startRecording, stopRecording, abortRecording, micError } =
-    useSpeechToText(setText, onTranscriptionComplete, onTranscriptionSettled, autoSendText);
+    useSpeechToText(
+      setText,
+      onTranscriptionComplete,
+      onTranscriptionSettled,
+      autoSendText,
+      sttPrompt,
+    );
 
   const active = isListening === true;
   /* With Auto-transcribe on, the browser's recognizer listens on after a sent take, and would

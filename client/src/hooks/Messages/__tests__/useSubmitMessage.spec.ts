@@ -33,6 +33,7 @@ jest.mock('librechat-data-provider', () => {
   return {
     Constants: actual.Constants,
     QueryKeys: actual.QueryKeys,
+    addressedBot: actual.addressedBot,
     addressedPersona: actual.addressedPersona,
     resolveMentions: actual.resolveMentions,
     postPersonaMessage: (...args: unknown[]) => mockPostPersonaMessage(...args),
@@ -329,7 +330,9 @@ describe('useSubmitMessage', () => {
         index: 0,
         getMessages,
         setMessages,
-        conversation: { conversationId: 'convo-1' },
+        /* `always`: this suite is the shared-chat routing written before the setting, whose
+           default for two people is `mentions`. */
+        conversation: { conversationId: 'convo-1', collabReplies: 'always' },
         files: new Map(),
       });
     });
@@ -451,6 +454,153 @@ describe('useSubmitMessage', () => {
         'convo-1',
       ]);
       expect(mockInvalidateQueries).toHaveBeenCalledWith([QueryKeys.socialSharedConversations]);
+    });
+  });
+
+  describe('a shared chat that answers only when mentioned', () => {
+    const me = { userId: 'user-1', role: 'owner', name: 'Alex', username: 'alex' };
+    const alex = { userId: 'user-2', role: 'member', name: 'Sam', username: 'sam' };
+    const setValue = jest.fn();
+
+    beforeEach(() => {
+      mockMembers = [me, alex];
+      mockPersonas = [
+        {
+          personaId: 'vega',
+          name: 'Vega',
+          handle: 'Vega',
+          aliases: ['Vega'],
+          homeConversationId: 'home',
+        },
+      ];
+      mockUseChatFormContext.mockReturnValue({ reset, setValue, getValues: jest.fn(() => '') });
+      mockUseChatContext.mockReturnValue({
+        ask,
+        index: 0,
+        getMessages,
+        setMessages,
+        conversation: {
+          conversationId: 'convo-1',
+          collabOwner: 'user-1',
+          model: 'gpt-4o',
+          modelLabel: 'GPT-4o',
+        },
+        files: new Map(),
+      });
+    });
+
+    it('defaults to mentions when a second person is in the chat', () => {
+      const { result } = renderHook(() => useSubmitMessage());
+      act(() => {
+        result.current.submitMessage({ text: 'nice weather' });
+      });
+      expect(ask).not.toHaveBeenCalled();
+      expect(mockPostConversationMessage).toHaveBeenCalledWith('convo-1', {
+        text: 'nice weather',
+        messageId: expect.any(String),
+        parentMessageId: 'assistant-message',
+      });
+    });
+
+    it.each([
+      ['@bot what is 2+2', 'typed @bot'],
+      ['@Бот, переведи это', 'typed @бот'],
+      ['@GPT-4o hi', 'the model label'],
+      ['Бот, переведи это', 'a voice transcript naming the bot'],
+      ['Bot, переведи это', 'Bot spoken in English'],
+      ['Hey bot what is 2+2', 'Hey bot'],
+    ])('%s runs the model turn (%s)', (text) => {
+      ask.mockReturnValue(true);
+      const { result } = renderHook(() => useSubmitMessage());
+      act(() => {
+        result.current.submitMessage({ text });
+      });
+      expect(ask).toHaveBeenCalledWith({ text }, expect.any(Object));
+      expect(mockPostConversationMessage).not.toHaveBeenCalled();
+      expect(mockPostPersonaMessage).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['Вега, почему банан кривой?', 'a voice transcript naming the persona'],
+      ['@Vega, hi', 'an @mention'],
+      ['Vega, why is the banana bent?', 'the persona at the start'],
+    ])('%s answers with the persona only (%s)', (text) => {
+      const { result } = renderHook(() => useSubmitMessage());
+      act(() => {
+        result.current.submitMessage({ text });
+      });
+      expect(mockPostPersonaMessage).toHaveBeenCalledWith('convo-1', {
+        text,
+        messageId: expect.any(String),
+        parentMessageId: 'assistant-message',
+      });
+      expect(ask).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['мам, смотри, что я нарисовал', 'a voice message naming nobody'],
+      ['I told Vega about it yesterday', 'a persona name mid-sentence'],
+      ['The star Vega is bright', 'a persona named mid-sentence'],
+      ['@Alex hi', 'a message to people'],
+    ])('%s is a human post with no AI (%s)', (text) => {
+      const { result } = renderHook(() => useSubmitMessage());
+      act(() => {
+        result.current.submitMessage({ text });
+      });
+      expect(ask).not.toHaveBeenCalled();
+      expect(mockPostPersonaMessage).not.toHaveBeenCalled();
+      expect(mockPostConversationMessage).toHaveBeenCalledWith('convo-1', {
+        text,
+        messageId: expect.any(String),
+        parentMessageId: 'assistant-message',
+      });
+    });
+
+    it('a message that names a persona and the bot runs the model and the persona', () => {
+      ask.mockReturnValue(true);
+      const { result } = renderHook(() => useSubmitMessage());
+      act(() => {
+        result.current.submitMessage({ text: '@Vega @bot что нового?' });
+      });
+      expect(ask).toHaveBeenCalledWith({ text: '@Vega @bot что нового?' }, expect.any(Object));
+      expect(mockPostPersonaMessage).not.toHaveBeenCalled();
+    });
+
+    it('always mode keeps answering plain messages with the model', () => {
+      mockUseChatContext.mockReturnValue({
+        ask,
+        index: 0,
+        getMessages,
+        setMessages,
+        conversation: { conversationId: 'convo-1', collabOwner: 'user-1', collabReplies: 'always' },
+        files: new Map(),
+      });
+      ask.mockReturnValue(true);
+      const { result } = renderHook(() => useSubmitMessage());
+      act(() => {
+        result.current.submitMessage({ text: 'nice weather' });
+      });
+      expect(ask).toHaveBeenCalled();
+      expect(mockPostConversationMessage).not.toHaveBeenCalled();
+    });
+
+    it('an unshared chat keeps the model turn on a plain message', () => {
+      mockMembers = [];
+      mockUseChatContext.mockReturnValue({
+        ask,
+        index: 0,
+        getMessages,
+        setMessages,
+        conversation: { conversationId: 'convo-1' },
+        files: new Map(),
+      });
+      ask.mockReturnValue(true);
+      const { result } = renderHook(() => useSubmitMessage());
+      act(() => {
+        result.current.submitMessage({ text: 'nice weather' });
+      });
+      expect(ask).toHaveBeenCalled();
+      expect(mockPostConversationMessage).not.toHaveBeenCalled();
     });
   });
 });

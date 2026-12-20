@@ -73,6 +73,8 @@ const useSpeechToTextExternal = (
   onTranscriptionComplete: (text: string, takeId?: number) => void,
   onTranscriptionSettled: (takeId?: number) => void,
   autoSendText: number,
+  /** Names to spell for this take (the chat's personas and its bot), read at stop time. */
+  getPrompt?: () => string | null | undefined,
 ) => {
   const localize = useLocalize();
   const { showToast } = useToastContext();
@@ -117,6 +119,8 @@ const useSpeechToTextExternal = (
   const [autoTranscribeAudio] = useRecoilState<boolean>(store.autoTranscribeAudio);
 
   const { mutate: processAudio, isLoading: isProcessing } = useSpeechToTextMutation();
+  const getPromptRef = useRef(getPrompt);
+  getPromptRef.current = getPrompt;
 
   const getFileExtension = (mimeType: string) => {
     if (mimeType.includes('mp4')) {
@@ -217,6 +221,17 @@ const useSpeechToTextExternal = (
     if (audioChunksRef.current.length > 0) {
       const audioBlob = new Blob(audioChunksRef.current, { type: audioMimeTypeRef.current });
       audioChunksRef.current = [];
+
+      const formData = new FormData();
+      formData.append('audio', audioBlob, `audio.${fileExtension}`);
+      if (languageSTT) {
+        formData.append('language', languageSTT);
+      }
+      /** Whisper spells the names it is given: the chat's personas and its bot. */
+      const prompt = getPromptRef.current?.();
+      if (prompt) {
+        formData.append('prompt', prompt);
+      }
       setIsRequestBeingMade(true);
       cleanup();
 

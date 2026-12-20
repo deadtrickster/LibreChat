@@ -14,11 +14,11 @@ import {
   ComposerRestoreProvider,
   pendingApprovalActionFamily,
 } from '@librechat/chat/react';
-import type { TChatProject, TSubmission } from 'librechat-data-provider';
+import type { TChatProject, TConversation, TMessage } from 'librechat-data-provider';
 import type { ChatFormValues } from '~/common';
 import { AddedChatContext, ChatFormProvider, useChatContext, useFileMapContext } from '~/Providers';
 import { AgentsMapContext, useAgentsMapContext } from '~/Providers/AgentsMapContext';
-import { ComposerPreferencesContext } from '~/Providers/ComposerPreferencesContext';
+import useSharedConversationSettings from '~/hooks/Collab/useSharedSettings';
 import Footer, { useLandingFooter, useConfiguredFooter } from './Footer';
 import { MediaGalleryProvider } from '~/Providers/MediaGalleryContext';
 import { useChatSettings } from '~/Providers/ChatSettingsContext';
@@ -28,13 +28,11 @@ import ConversationStarters from './Input/ConversationStarters';
 import ProjectBadge from '~/components/Projects/ProjectBadge';
 import { OwnerTextProvider } from './Messages/PrivateText';
 import { TargetContext } from '~/Providers/TargetContext';
-import PlaygroundHost from './Playground/Host';
-import { branchMemory } from '~/utils/branch';
+import CollabLive from './Collab/CollabLive';
 import useTarget from '~/hooks/Chat/target';
 import { useAddedResponse } from '~/hooks';
 import Presentation from './Presentation';
 import WelcomeBackdrop from './Backdrop';
-import CollabLive from './Collab/CollabLive';
 import ChatForm from './Input/ChatForm';
 import { TraceSurface } from './Trace';
 import Lia from '~/components/Lia';
@@ -252,6 +250,7 @@ function ChatViewPane({
   const fileMap = useFileMapContext();
   const chat = useChatContext();
   const target = useTarget(chat.conversation, chat.setConversation);
+  useSharedConversationSettings(chat.conversation);
   const agentsMap = useAgentsMapContext();
   const selectedAgents = useMemo(() => {
     const agent = target.agent;
@@ -337,6 +336,11 @@ function ChatViewPane({
                                     shared={!!chat.conversation?.collabOwner}
                                     endpoint={chat.conversation?.endpoint}
                                     control={methods.control}
+                                    onSettings={(fields) =>
+                                      chat.setConversation((prev) =>
+                                        prev ? ({ ...prev, ...fields } as TConversation) : prev,
+                                      )
+                                    }
                                   />
                                   <ChatForm
                                     index={index}

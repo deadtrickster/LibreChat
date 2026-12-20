@@ -1,3 +1,4 @@
+const crypto = require('crypto');
 const { EventEmitter } = require('events');
 const mongoose = require('mongoose');
 const { logger } = require('@librechat/data-schemas');
@@ -37,6 +38,7 @@ function enabled() {
 }
 
 const Conversation = () => mongoose.models.Conversation;
+const Message = () => mongoose.models.Message;
 const User = () => mongoose.models.User;
 
 /** The owner's document is the one without a seat marker, or marked with its own user. */
@@ -102,7 +104,14 @@ async function resolveAccess(conversationId, userId) {
   }
   const own = docs.find((doc) => doc.user === userId);
   if (own && isOwnerDoc(own)) {
-    return { role: 'owner', ownerId: userId, ownerConvo: own, shared: own.collabOwner === userId };
+    const shared = own.collabOwner === userId;
+    return {
+      role: 'owner',
+      ownerId: userId,
+      ownerConvo: own,
+      shared,
+      humanCount: shared ? humanMemberCount(await listMembers(conversationId)) : 1,
+    };
   }
   /* Membership comes from the graph's member list, never from Mongo: anyone can hold a
    * document with this conversationId, so the owner is the one the graph names. */
@@ -119,10 +128,76 @@ async function resolveAccess(conversationId, userId) {
   if (!member) {
     return { ...none, ownerId: ownerConvo.user, ownerConvo, seat: own };
   }
-  return { role: 'member', ownerId: ownerConvo.user, ownerConvo, seat: own, shared: true };
+  return {
+    role: 'member',
+    ownerId: ownerConvo.user,
+    ownerConvo,
+    seat: own,
+    shared: true,
+    humanCount: humanMemberCount(members),
+  };
 }
 
-const SEAT_FIELDS = ['title', 'endpoint', 'endpointType', 'model', 'agent_id', 'spec', 'iconURL'];
+/** A human participant: a persona is a member too, but it is not a person. */
+const humanMemberCount = (members = []) =>
+  members.filter((m) => m && m.role !== 'persona' && (m.role === 'owner' || m.role === 'member'))
+    .length;
+
+/** Selection fields shared by every participant of a shared conversation. */
+const SETTING_FIELDS = [
+  'endpoint',
+  'endpointType',
+  'model',
+  'modelLabel',
+  'agent_id',
+  'assistant_id',
+  'spec',
+  'iconURL',
+  'promptPrefix',
+];
+
+const REPLIES_MODES = new Set(['mentions', 'always']);
+
+/** The model selection a conversation document carries. */
+function selectionOf(doc) {
+  const selection = {};
+  for (const field of SETTING_FIELDS) {
+    if (doc?.[field] !== undefined) {
+      selection[field] = doc[field];
+    }
+  }
+  return selection;
+}
+
+/**
+ * Who the AI answers in a shared chat. Two or more people means `mentions` until someone
+ * chooses otherwise; a chat with one person keeps `always` (personas speak as before).
+ */
+function effectiveReplies(doc, humanCount = 0) {
+  if (doc?.collabReplies && REPLIES_MODES.has(doc.collabReplies)) {
+    return doc.collabReplies;
+  }
+  return humanCount >= 2 ? 'mentions' : 'always';
+}
+
+/** The settings every participant sees for a shared conversation. */
+function settingsOf(doc, humanCount = 0) {
+  return { replies: effectiveReplies(doc, humanCount), selection: selectionOf(doc) };
+}
+
+const SEAT_FIELDS = [
+  'title',
+  'endpoint',
+  'endpointType',
+  'model',
+  'modelLabel',
+  'agent_id',
+  'assistant_id',
+  'spec',
+  'iconURL',
+  'promptPrefix',
+  'collabReplies',
+];
 
 /** Creates the member's seat if missing and marks the owner's document as shared. */
 async function ensureSeat(access, userId) {
@@ -198,7 +273,224 @@ async function seatAdded(conversationId, ownerId, userIds) {
   if (!userIds?.length) {
     await markShared(conversationId, ownerId);
   }
+  await applyDefaultReplies(conversationId, ownerId);
   publish(conversationId, { type: 'members' });
+}
+
+/**
+ * A chat gains a second person: who the AI answers becomes `mentions` until somebody chooses.
+ * Written once, only while nobody has chosen, so an explicit `always` survives an invite.
+ */
+async function applyDefaultReplies(conversationId, ownerId) {
+  if (!enabled()) {
+    return;
+  }
+  const ownerConvo = await Conversation()
+    .findOne({ conversationId, user: ownerId }, 'collabReplies collabOwner')
+    .lean();
+  if (!ownerConvo || ownerConvo.collabReplies) {
+    return;
+  }
+  const members = await listMembers(conversationId);
+  if (humanMemberCount(members) < 2) {
+    return;
+  }
+  await Conversation().updateMany(
+    { conversationId },
+    { $set: { collabReplies: 'mentions' } },
+    { timestamps: false },
+  );
+  publish(conversationId, {
+    type: 'conversation_settings',
+    settings: settingsOf({ ...ownerConvo, collabReplies: 'mentions' }, 2),
+    changed: ['replies'],
+  });
+}
+
+/** Who the AI answers in this shared conversation; `always` when it is not shared or unknown. */
+async function getRepliesMode(conversationId) {
+  if (!enabled() || !conversationId) {
+    return 'always';
+  }
+  try {
+    const docs = await Conversation()
+      .find({ conversationId }, 'collabReplies collabOwner user')
+      .lean();
+    const shared = docs.some((doc) => doc.collabOwner != null);
+    if (!shared) {
+      return 'always';
+    }
+    const ownerConvo = docs.find(isOwnerDoc) ?? docs[0];
+    const humanCount = humanMemberCount(await listMembers(conversationId));
+    return effectiveReplies(ownerConvo, humanCount);
+  } catch (error) {
+    logger.warn('[Collab] replies mode read failed', error?.message);
+    return 'always';
+  }
+}
+
+/** The settings of a shared conversation as every participant sees them. */
+async function readSettings(conversationId) {
+  const docs = await Conversation()
+    .find({ conversationId }, 'collabReplies collabOwner user')
+    .lean();
+  if (!docs.length) {
+    return null;
+  }
+  const ownerConvo = docs.find(isOwnerDoc) ?? docs[0];
+  const humanCount = humanMemberCount(await listMembers(conversationId));
+  return settingsOf(ownerConvo, humanCount);
+}
+
+const SETTINGS_HEADER = {
+  mentions: 'only when mentioned',
+  always: 'every message',
+};
+
+/** The line a settings change leaves in the chat: who changed what. */
+function systemLineText(name, { repliesBefore, repliesAfter, modelAfter }) {
+  const lines = [];
+  if (repliesAfter !== repliesBefore) {
+    lines.push(`${name} set AI replies to: ${SETTINGS_HEADER[repliesAfter]}`);
+  }
+  if (modelAfter != null) {
+    lines.push(`${name} switched the model to ${modelAfter}`);
+  }
+  return lines.join('\n');
+}
+
+/**
+ * A participant changes the chat's shared model or who the AI answers: the owner's document
+ * (the source of truth) and every seat get the change, a live event reaches every open page,
+ * and one system line records it in the chat.
+ */
+async function updateSettings({
+  conversationId,
+  user,
+  patch = {},
+  context = 'Collab.updateSettings',
+}) {
+  const actorId = String(user?.id ?? user?._id ?? '');
+  const access = await resolveAccess(conversationId, actorId);
+  if (access.role == null) {
+    return { ok: false, status: 404, code: 'collab_not_found', message: 'Conversation not found' };
+  }
+  if (!access.shared) {
+    return {
+      ok: false,
+      status: 409,
+      code: 'collab_not_shared',
+      message: 'Settings are shared only in a shared conversation.',
+    };
+  }
+  const set = {};
+  for (const field of SETTING_FIELDS) {
+    if (Object.prototype.hasOwnProperty.call(patch, field)) {
+      set[field] = patch[field] ?? null;
+    }
+  }
+  if (patch.replies !== undefined) {
+    if (!REPLIES_MODES.has(patch.replies)) {
+      return { ok: false, status: 400, code: 'bad_replies', message: 'Unknown AI replies mode' };
+    }
+    set.collabReplies = patch.replies;
+  }
+  const { ownerConvo, ownerId } = access;
+  const humanCount = access.humanCount ?? humanMemberCount(await listMembers(conversationId));
+  const before = settingsOf(ownerConvo, humanCount);
+  const nextDoc = { ...ownerConvo, ...set };
+  const after = settingsOf(nextDoc, humanCount);
+
+  const repliesChanged = after.replies !== before.replies;
+  const selectionChanged = Object.keys(set).some(
+    (field) => field !== 'collabReplies' && !isSameSetting(ownerConvo?.[field], set[field]),
+  );
+  if (!repliesChanged && !selectionChanged) {
+    return { ok: true, settings: before, unchanged: true, message: null };
+  }
+
+  await Conversation().updateOne(
+    { conversationId, user: ownerId },
+    { $set: { ...set, ...(repliesChanged ? { collabReplies: after.replies } : {}) } },
+    { timestamps: false },
+  );
+  await Conversation().updateMany(
+    { conversationId, user: { $ne: ownerId }, collabOwner: ownerId },
+    { $set: { ...set, ...(repliesChanged ? { collabReplies: after.replies } : {}) } },
+    { timestamps: false },
+  );
+
+  const name = user?.name || user?.username || 'Someone';
+  const modelAfter = selectionChanged
+    ? (patch.modelName ??
+      patch.modelLabel ??
+      after.selection.modelLabel ??
+      after.selection.model ??
+      'another model')
+    : null;
+  const text = systemLineText(name, {
+    repliesBefore: before.replies,
+    repliesAfter: after.replies,
+    modelAfter,
+  });
+  const message = text
+    ? await saveSystemLine({
+        conversationId,
+        actorId,
+        name,
+        text,
+        changed: { repliesChanged, selectionChanged },
+      })
+    : null;
+  publish(conversationId, {
+    type: 'conversation_settings',
+    settings: after,
+    changed: [repliesChanged ? 'replies' : null, selectionChanged ? 'model' : null].filter(Boolean),
+    by: { id: actorId, kind: 'user', name },
+    systemLine: text || undefined,
+    message: message ?? undefined,
+  });
+  logger.debug(`[Collab] ${context}: ${text || 'unchanged'}`);
+  return { ok: true, settings: after, message };
+}
+
+const isSameSetting = (a, b) => (a ?? null) === (b ?? null);
+
+/**
+ * One small line in the chat for a settings change: a user-side row the model never reads
+ * (metadata.collabSystem), saved once and announced on the live bus.
+ */
+async function saveSystemLine({ conversationId, actorId, name, text, changed }) {
+  const latest = await Message()
+    .findOne({ conversationId }, 'messageId')
+    .sort({ createdAt: -1, _id: -1 })
+    .lean();
+  const metadata = {
+    collabSystem: {
+      kind: changed.repliesChanged ? 'replies' : 'model',
+      text,
+      by: { id: actorId, name },
+      at: Date.now(),
+    },
+    humanOnly: true,
+  };
+  const doc = {
+    messageId: crypto.randomUUID(),
+    conversationId,
+    parentMessageId: latest?.messageId ?? '00000000-0000-4000-8000-000000000000',
+    isCreatedByUser: true,
+    isUserSubmitted: false,
+    sender: 'System',
+    text,
+    user: actorId,
+    metadata,
+    unfinished: false,
+    error: false,
+  };
+  const saved = await Message().create(doc);
+  const plain = typeof saved?.toObject === 'function' ? saved.toObject() : saved;
+  const [shown] = await attachAuthors([plain]);
+  return shown ?? plain;
 }
 
 /** The owner removed someone: their seat goes and their live stream is closed. */
@@ -577,6 +869,14 @@ module.exports = {
   isSeat,
   isOwnerDoc,
   resolveAccess,
+  selectionOf,
+  SETTING_FIELDS,
+  effectiveReplies,
+  settingsOf,
+  readSettings,
+  getRepliesMode,
+  updateSettings,
+  applyDefaultReplies,
   ensureSeat,
   markShared,
   dropSeat,

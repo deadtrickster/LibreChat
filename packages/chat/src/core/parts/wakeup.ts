@@ -160,3 +160,17 @@ export function parseWakeupMessage(
   const end = text.indexOf('\n');
   return end < 0 ? null : toDisplay(kind, text.slice(end + 1));
 }
+
+/**
+ * A shared chat's settings line ("Alex switched the model to X", "Alex set AI replies to: …"):
+ * a small system row in the chat that the model never reads. Null for any other message.
+ */
+export function collabSystemLine(
+  message: Pick<TMessage, 'metadata' | 'text'> | undefined,
+): string | null {
+  const meta = message?.metadata as { collabSystem?: { text?: string } } | undefined;
+  if (!meta?.collabSystem) {
+    return null;
+  }
+  return meta.collabSystem.text || message?.text || '';
+}

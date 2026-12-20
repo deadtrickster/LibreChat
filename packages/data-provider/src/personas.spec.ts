@@ -1,4 +1,5 @@
 import {
+  addressedBot,
   addressedPersona,
   detectLanguage,
   isQuestion,
@@ -150,5 +151,68 @@ describe('isQuestion', () => {
     expect(isQuestion('сколько времени')).toBe(true);
     expect(isQuestion('wie geht es dir')).toBe(true);
     expect(isQuestion('good night')).toBe(false);
+  });
+});
+
+describe('persona handle and aliases', () => {
+  const darwin = {
+    personaId: 'darwin',
+    name: 'Mister Darwin Strix',
+    handle: 'Darwin',
+    aliases: ['Darwin', 'Дарвин', 'Strix', 'Стрикс', 'Mister Darwin', 'Мистер Дарвин'],
+  };
+  const who = (text: string) => {
+    const hit = addressedPersona(text, [darwin]);
+    return hit ? `${hit.persona.personaId}:${hit.reason}` : null;
+  };
+
+  test('a handle, an alias or the name addresses it, Russian case forms included', () => {
+    expect(who('@Darwin, what is gravity?')).toBe('darwin:mention');
+    expect(who('Дарвин, расскажи про горы')).toBe('darwin:name');
+    expect(who('Дарвину вопрос: откуда ветер?')).toBe('darwin:name');
+    expect(who('Strix, are you there?')).toBe('darwin:name');
+    expect(who('Стрикс, ты тут?')).toBe('darwin:name');
+    expect(who('Mister Darwin, hello')).toBe('darwin:name');
+    expect(who('Мистер Дарвин, доброе утро')).toBe('darwin:name');
+  });
+
+  test('talking about it in the middle is not addressing it', () => {
+    expect(who('I asked Darwin about it yesterday')).toBeNull();
+    expect(who('Darwin studied worms')).toBe('darwin:name');
+    expect(who('мы читали про Дарвина')).toBeNull();
+  });
+
+  test('a typed @handle resolves as the persona', () => {
+    const hit = resolveMentions('@Darwin and @Alex', {
+      people: [{ userId: 'u-a', name: 'Alex' }],
+      personas: [darwin],
+    });
+    expect(hit.personas).toEqual([darwin]);
+    expect(hit.unresolved).toEqual([]);
+  });
+});
+
+describe('addressedBot', () => {
+  test('@bot, @ai, @бот and the model label address the chat’s model', () => {
+    expect(addressedBot('@bot what is 2+2')).toEqual({ reason: 'mention' });
+    expect(addressedBot('@AI tell me')).toEqual({ reason: 'mention' });
+    expect(addressedBot('@бот, переведи')).toEqual({ reason: 'mention' });
+    expect(addressedBot('@ModelX hi', { modelLabel: 'ModelX' })).toEqual({ reason: 'mention' });
+  });
+
+  test('a spoken name at the start or the closing addresses it in any language', () => {
+    expect(addressedBot('Bot, переведи это')).toEqual({ reason: 'name' });
+    expect(addressedBot('Бот, переведи это')).toEqual({ reason: 'name' });
+    expect(addressedBot('Hey bot what is 2+2')).toEqual({ reason: 'name' });
+    expect(addressedBot('Hallo Bot, wie spät ist es?')).toEqual({ reason: 'name' });
+    expect(addressedBot('what is 2+2, бот?')).toEqual({ reason: 'name' });
+  });
+
+  test('a message that addresses nobody is not an address', () => {
+    expect(addressedBot('мам, смотри, что я нарисовал')).toBeNull();
+    expect(addressedBot('I told bot about it yesterday')).toBeNull();
+    expect(addressedBot('Vega is a star')).toBeNull();
+    expect(addressedBot('what is 2+2?')).toBeNull();
+    expect(addressedBot('   ')).toBeNull();
   });
 });

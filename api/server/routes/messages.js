@@ -103,6 +103,40 @@ const SHARED_MESSAGE_SELECT = CLIENT_MESSAGE_SELECT.split(' ')
   .join(' ');
 
 /**
+ * A persona message renders the persona's current name: the row keeps its author id
+ * (`metadata.personaId`), so a rename by the owner changes every message it wrote.
+ */
+async function withCurrentPersonaNames(conversationId, messages) {
+  if (!messages?.some((m) => m?.metadata?.personaId)) {
+    return messages;
+  }
+  try {
+    const Personas = require('~/server/services/Personas');
+    if (!Personas.isEnabled()) {
+      return messages;
+    }
+    const service = Personas.getService();
+    let personas = await service.personasIn(conversationId);
+    if (!personas?.length) {
+      const home = await service.personaByHome?.(conversationId);
+      personas = home ? [home] : [];
+    }
+    if (!personas.length) {
+      return messages;
+    }
+    const names = new Map(personas.map((p) => [p.personaId, p.name]));
+    return messages.map((message) => {
+      const id = message?.metadata?.personaId;
+      const name = id ? names.get(id) : undefined;
+      return name && name !== message.sender ? { ...message, sender: name } : message;
+    });
+  } catch (error) {
+    logger.warn('[messages] persona names unavailable', error?.message);
+    return messages;
+  }
+}
+
+/**
  * Every participant's rows of a shared conversation, each human message with its author.
  * Null when the conversation is not shared with the caller, so the owner-only path applies.
  */
@@ -128,6 +162,7 @@ async function readSharedMessages(req, conversationId) {
   );
   return Collab.attachAuthors(messages);
 }
+/** Both message reads answer persona messages under the persona's current name. */
 router.post(
   '/:conversationId/owner-text',
   createPrivateTextView({
@@ -461,7 +496,8 @@ router.get('/:conversationId', prepareMessageRequestValidation, async (req, res)
     if (sharedMessages != null) {
       await validation.promise.catch(() => undefined);
       await messagesPromise;
-      return res.status(200).json(await previewToolCalls(sharedMessages));
+      const named = await withCurrentPersonaNames(conversationId, sharedMessages);
+      return res.status(200).json(await previewToolCalls(named));
     }
 
     const validationResult = await validation.promise;
@@ -475,14 +511,8 @@ router.get('/:conversationId', prepareMessageRequestValidation, async (req, res)
     }
 
     const messages = messagesResult?.messages ?? [];
-    res
-      .status(200)
-      .json(
-        sanitizeAzureMessages(
-          await previewToolCalls(messages),
-          getAzureResponseEndpoint(process.env),
-        ),
-      );
+    const named = await withCurrentPersonaNames(conversationId, messages);
+    res.status(200).json(await previewToolCalls(named));
   } catch (error) {
     return sendHistoryReadError(res, error, logger);
   }

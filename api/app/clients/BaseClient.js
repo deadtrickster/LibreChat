@@ -1349,7 +1349,8 @@ class BaseClient {
       }
     }
 
-    return this.addPreviousAttachments(_messages);
+    /* A shared chat's settings line is shown in the chat, not sent to the model. */
+    return this.addPreviousAttachments(_messages.filter((m) => m?.metadata?.collabSystem == null));
   }
 
   /**

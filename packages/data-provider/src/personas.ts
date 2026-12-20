@@ -9,7 +9,12 @@ export type TPersonaVoices = Partial<Record<'ru' | 'en' | 'de' | 'all', string>>
 export type TPersona = {
   personaId: string;
   owner: string;
+  /** Display name, as people see it: may have spaces ("Mister Darwin Strix"). */
   name: string;
+  /** One token used for @mentions and the @ popup ("Darwin"); derived from `name` when absent. */
+  handle?: string;
+  /** Names it answers to in text and voice, any script; derived from `handle` when absent. */
+  aliases?: string[];
   avatar: string | null;
   homeConversationId: string;
   endpoint: string;
@@ -29,6 +34,8 @@ export type TPersonaFastModel = { endpoint: string; model: string; endpointType?
 
 export type TPersonaSpec = {
   name: string;
+  handle?: string;
+  aliases?: string[];
   avatar?: string | null;
   endpoint?: string;
   endpointType?: string | null;
@@ -130,7 +137,13 @@ export const postConversationMessage = (
 /* Direct address: who a human message speaks to. Shared by the server floor and the composer. */
 
 export type TPersonaAddressReason = 'mention' | 'name' | 'home' | 'only';
-type AddressablePersona = { personaId: string; name: string; homeConversationId?: string };
+type AddressablePersona = {
+  personaId: string;
+  name: string;
+  handle?: string;
+  aliases?: string[];
+  homeConversationId?: string;
+};
 
 const LAT_TO_CYR: Array<[string, string]> = [
   ['shch', 'щ'],
@@ -292,10 +305,29 @@ export function isQuestion(text: string): boolean {
   return t.endsWith('?') || QUESTION_WORDS.test(t);
 }
 
+/** The labels a persona answers to: its handle and aliases, or just its name without them. */
+export function personaAddressLabels(persona: {
+  name?: string | null;
+  handle?: string | null;
+  aliases?: string[] | null;
+}): string[] {
+  const name = typeof persona.name === 'string' ? persona.name.trim() : '';
+  const explicit = [
+    typeof persona.handle === 'string' ? persona.handle.trim() : '',
+    ...(Array.isArray(persona.aliases) ? persona.aliases : []).map((alias) =>
+      typeof alias === 'string' ? alias.trim() : '',
+    ),
+  ].filter(Boolean);
+  if (explicit.length === 0) {
+    return name ? [name] : [];
+  }
+  return [...new Set([...explicit, name].filter(Boolean))];
+}
+
 /**
- * The persona a human message speaks to, or null: an @mention, the name at the start or closing
- * the message (Latin or Cyrillic, Russian cases), its home chat, or a question when it is the
- * only persona present. The earliest named persona wins.
+ * The persona a human message speaks to, or null: an @mention, a handle or alias at the start or
+ * closing the message (Latin or Cyrillic, Russian cases), its home chat, or a question when it is
+ * the only persona present. The earliest named persona wins.
  */
 export function addressedPersona<P extends AddressablePersona>(
   text: string,
@@ -305,12 +337,15 @@ export function addressedPersona<P extends AddressablePersona>(
   const body = typeof text === 'string' ? text : '';
   let best: { persona: P; reason: TPersonaAddressReason; at: number } | null = null;
   for (const persona of personas) {
-    for (const [reason, at] of [
-      ['mention', mentionIndex(body, persona)],
-      ['name', nameMatchIndex(body, persona)],
-    ] as Array<[TPersonaAddressReason, number]>) {
-      if (at >= 0 && (best == null || at < best.at)) {
-        best = { persona, reason, at };
+    const labels = personaAddressLabels(persona).map((label) => ({ ...persona, name: label }));
+    for (const label of labels) {
+      for (const [reason, at] of [
+        ['mention', mentionIndex(body, label)],
+        ['name', nameMatchIndex(body, label)],
+      ] as Array<[TPersonaAddressReason, number]>) {
+        if (at >= 0 && (best == null || at < best.at)) {
+          best = { persona, reason, at };
+        }
       }
     }
   }
@@ -331,7 +366,12 @@ export function addressedPersona<P extends AddressablePersona>(
 
 /* Typed @mentions: who a message names, shared by the social route and the composer. */
 
-export type TMentionCandidate = { name?: string | null; username?: string | null };
+export type TMentionCandidate = {
+  name?: string | null;
+  username?: string | null;
+  handle?: string | null;
+  aliases?: string[] | null;
+};
 
 export type TResolvedMentions<P, S> = {
   /** People named by an `@` mention, in the order they appear */
@@ -378,7 +418,12 @@ export function resolveMentions<P extends TMentionCandidate, S extends TMentionC
     }
   });
   personas.forEach((persona, index) => {
-    for (const label of [persona.name, persona.username]) {
+    for (const label of [
+      persona.name,
+      persona.username,
+      persona.handle,
+      ...(Array.isArray(persona.aliases) ? persona.aliases : []),
+    ]) {
       if (typeof label === 'string' && label.trim() !== '') {
         labels.push({ kind: 'persona', index, label: label.trim() });
       }
@@ -426,6 +471,44 @@ export function resolveMentions<P extends TMentionCandidate, S extends TMentionC
     }
   }
   return resolved;
+}
+
+/* The chat's own model as an addressee: @bot, @ai, @бот, @<model label>, or "Bot, ..." spoken. */
+
+export type TBotAddress = { reason: 'mention' | 'name' };
+
+/** Spoken or typed names the chat's model answers to. */
+export const BOT_ADDRESS_NAMES = ['Bot', 'AI'] as const;
+
+/**
+ * Whether the message addresses the chat's own model (not a persona): an explicit @bot, @ai,
+ * @бот or @<model label> anywhere, or a spoken name at the start or closing the text.
+ */
+export function addressedBot(
+  text: string,
+  { modelLabel }: { modelLabel?: string | null } = {},
+): TBotAddress | null {
+  const body = typeof text === 'string' ? text : '';
+  if (!body.trim()) {
+    return null;
+  }
+  const label = typeof modelLabel === 'string' ? modelLabel.trim() : '';
+  for (const name of [...BOT_ADDRESS_NAMES, 'бот', label]) {
+    if (!name) {
+      continue;
+    }
+    const re = new RegExp(`(^|[^\\p{L}\\p{N}_])@${escapeRegExp(name)}(?![\\p{L}\\p{N}_])`, 'iu');
+    if (re.test(body)) {
+      return { reason: 'mention' };
+    }
+  }
+  const names = [...BOT_ADDRESS_NAMES, ...(label ? [label] : [])];
+  const hit = addressedPersona(
+    body,
+    names.map((name) => ({ personaId: 'bot', name })),
+    {},
+  );
+  return hit && (hit.reason === 'mention' || hit.reason === 'name') ? { reason: hit.reason } : null;
 }
 
 export type TPersonaLanguage = 'ru' | 'en' | 'de';

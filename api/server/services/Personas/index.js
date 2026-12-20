@@ -1,5 +1,5 @@
 const { v4: uuidv4 } = require('uuid');
-const { EModelEndpoint } = require('librechat-data-provider');
+const { EModelEndpoint, personaNameForms } = require('librechat-data-provider');
 const Social = require('~/server/services/Social');
 
 const PERSONAS = 'personas';
@@ -11,7 +11,78 @@ const NAME_MAX = 60;
 const INSTRUCTIONS_MAX = 20000;
 const VOICE_KEYS = ['ru', 'en', 'de', 'all'];
 const VOICE_PATTERN = /^[\w.-]{1,100}$/;
-const NAME_PATTERN = new RegExp(`^[\\p{L}\\p{N}_.-]{1,${NAME_MAX}}$`, 'u');
+/** Display name: may have spaces ("Mister Darwin Strix"), letters in any script. */
+const NAME_PATTERN = /^[\p{L}\p{N}_.-](?:[\p{L}\p{N}_. -]*[\p{L}\p{N}_.-])?$/u;
+/** Handle: one token for @mentions and the @ popup ("Darwin"). */
+const HANDLE_PATTERN = /^[\p{L}\p{N}_.-]{1,40}$/u;
+const ALIASES_MAX = 20;
+const ALIAS_MAX = 60;
+
+/** The handle a persona without one gets: the first word of its display name. */
+function defaultHandle(name) {
+  const first = String(name ?? '')
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean)[0];
+  return (first ?? '').replace(/[^\p{L}\p{N}_.-]/gu, '').slice(0, 40);
+}
+
+function cleanAliases(aliases) {
+  if (aliases == null) {
+    return null;
+  }
+  if (!Array.isArray(aliases)) {
+    throw new PersonaError(400, 'aliases must be a list of names');
+  }
+  const out = [];
+  const seen = new Set();
+  for (const raw of aliases) {
+    if (typeof raw !== 'string') {
+      throw new PersonaError(400, 'aliases must be a list of names');
+    }
+    const alias = raw.trim().replace(/\s+/g, ' ');
+    if (!alias) {
+      continue;
+    }
+    if (alias.length > ALIAS_MAX) {
+      throw new PersonaError(400, `an alias must be at most ${ALIAS_MAX} characters`);
+    }
+    const key = alias.toLowerCase();
+    if (!seen.has(key)) {
+      seen.add(key);
+      out.push(alias);
+    }
+  }
+  if (out.length > ALIASES_MAX) {
+    throw new PersonaError(400, `a persona has at most ${ALIASES_MAX} aliases`);
+  }
+  return out.length > 0 ? out : null;
+}
+
+/**
+ * Every alias also answers in its other script: a Latin name gets its Cyrillic form and the
+ * other way round, so "Darwin" answers to "Дарвин" without anyone typing it twice.
+ */
+function withTransliterations(aliases) {
+  const out = [];
+  const seen = new Set();
+  const add = (alias) => {
+    const key = alias.toLowerCase();
+    if (alias && !seen.has(key)) {
+      seen.add(key);
+      out.push(alias);
+    }
+  };
+  for (const alias of aliases) {
+    add(alias);
+  }
+  for (const alias of aliases) {
+    for (const form of personaNameForms(alias)) {
+      add(form);
+    }
+  }
+  return out.slice(0, ALIASES_MAX);
+}
 
 class PersonaError extends Error {
   constructor(status, message) {
@@ -44,12 +115,30 @@ const notFound = () => new PersonaError(404, 'Persona not found');
 function cleanSpec(spec = {}, { partial = false } = {}) {
   const out = {};
   if (!partial || spec.name !== undefined) {
-    const name = typeof spec.name === 'string' ? spec.name.trim() : '';
-    // One token, so an @mention of it is unambiguous.
-    if (!NAME_PATTERN.test(name)) {
+    const name = typeof spec.name === 'string' ? spec.name.trim().replace(/\s+/g, ' ') : '';
+    if (!name || name.length > NAME_MAX || !NAME_PATTERN.test(name)) {
       throw new PersonaError(400, `name must be 1-${NAME_MAX} letters, digits, _ . or -`);
     }
     out.name = name;
+  }
+  if (!partial || spec.handle !== undefined) {
+    const raw = typeof spec.handle === 'string' ? spec.handle.trim() : '';
+    const handle = raw || (partial ? undefined : defaultHandle(out.name));
+    if (handle !== undefined) {
+      if (!handle || !HANDLE_PATTERN.test(handle)) {
+        throw new PersonaError(400, 'handle must be 1-40 letters, digits, _ . or -');
+      }
+      out.handle = handle;
+    }
+  }
+  if (!partial || spec.aliases !== undefined) {
+    const aliases = cleanAliases(spec.aliases);
+    if (aliases) {
+      out.aliases = withTransliterations(aliases);
+    } else if (!partial) {
+      /* A persona without aliases answers to its handle, and to its Latin or Cyrillic form. */
+      out.aliases = withTransliterations([out.handle ?? defaultHandle(out.name)]);
+    }
   }
   if (!partial || spec.instructions !== undefined) {
     const instructions = typeof spec.instructions === 'string' ? spec.instructions : '';
@@ -99,10 +188,17 @@ function toPersona(doc) {
   if (!doc) {
     return null;
   }
+  const handle = doc.handle || defaultHandle(doc.name);
+  const aliases =
+    Array.isArray(doc.aliases) && doc.aliases.length > 0
+      ? doc.aliases
+      : withTransliterations([handle].filter(Boolean));
   return {
     personaId: doc._key,
     owner: doc.owner,
     name: doc.name,
+    handle,
+    aliases,
     avatar: doc.avatar ?? null,
     homeConversationId: doc.homeConversationId,
     endpoint: doc.endpoint,
@@ -244,7 +340,37 @@ function createPersonasService({ memory = loadMemory } = {}) {
         { context: 'Personas.updatePersona', noUpsert: true },
       )
       .catch(() => {});
+    await announceRename(personaId, persona);
     return persona;
+  }
+
+  /** Tells every chat the persona is in that its name, handle or aliases changed. */
+  async function announceRename(personaId, persona) {
+    try {
+      const database = await db();
+      const cursor = await database.query({
+        query: `FOR e IN ${MEMBER_OF}
+          FILTER e._from == @from AND e.role == 'persona'
+          RETURN PARSE_IDENTIFIER(e._to).key`,
+        bindVars: { from: `${PERSONAS}/${personaId}` },
+      });
+      const conversations = (await cursor.all()).filter(Boolean);
+      if (conversations.length === 0) {
+        return;
+      }
+      const Collab = require('~/server/services/Collab');
+      const publicView = publicPersona(persona);
+      for (const conversationId of conversations) {
+        Collab.publish(conversationId, { type: 'persona', persona: publicView });
+      }
+    } catch (error) {
+      if (error?.code !== 'MODULE_NOT_FOUND') {
+        require('@librechat/data-schemas').logger.warn(
+          '[Personas] rename announcement failed',
+          error?.message,
+        );
+      }
+    }
   }
 
   /** Removes the persona and its memberships; its home chat stays as a normal conversation. */
@@ -311,6 +437,10 @@ function createPersonasService({ memory = loadMemory } = {}) {
     }
     if (present.some((p) => p.name.toLowerCase() === persona.name.toLowerCase())) {
       throw new PersonaError(409, 'Another persona with this name is in this conversation');
+    }
+    const handle = (persona.handle ?? '').toLowerCase();
+    if (handle && present.some((p) => (p.handle ?? '').toLowerCase() === handle)) {
+      throw new PersonaError(409, 'Another persona with this handle is in this conversation');
     }
     const database = await db();
     await database.collection(MEMBER_OF).save({

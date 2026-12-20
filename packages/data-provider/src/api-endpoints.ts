@@ -434,6 +434,9 @@ export const genTitle = (conversationId: string) =>
   `${conversationsRoot}/gen_title/${encodeURIComponent(conversationId)}`;
 
 export const updateConversation = () => `${conversationsRoot}/update`;
+/** Shared chat settings: the model selection and who the AI answers. */
+export const conversationSettings = (conversationId: string) =>
+  `${conversationsRoot}/${encodeURIComponent(conversationId)}/settings`;
 
 export const archiveConversation = () => `${conversationsRoot}/archive`;
 export const archiveAllConversations = () => `${conversationsRoot}/archive/all`;

@@ -439,6 +439,12 @@ export interface IConversation extends Document {
   isMarkedUnread?: boolean;
   /** Read acknowledgement; epoch is the explicit unseen-reply watermark. */
   lastSeenAt?: Date;
+  /** Owner user id on both sides of a shared conversation. */
+  collabOwner?: string;
+  /** Shared chat setting: who the AI answers (`mentions` or `always`). */
+  collabReplies?: 'mentions' | 'always';
+  /** Members ever admitted to a shared conversation, on the owner's document. */
+  collabAuthors?: string[];
   /** Number of user messages in the conversation, kept up to date on message save. */
   userTurnCount?: number;
   /** Total characters of the conversation's message text. */

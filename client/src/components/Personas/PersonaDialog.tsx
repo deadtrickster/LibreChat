@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Button, Input, Label, OGDialog, OGDialogTemplate, Spinner } from '@librechat/client';
 import { isAgentsEndpoint, isAssistantsEndpoint } from 'librechat-data-provider';
+import { Button, Input, Label, OGDialog, OGDialogTemplate, Spinner } from '@librechat/client';
 import {
   useGetModelsQuery,
   useCreatePersonaMutation,
@@ -16,7 +16,22 @@ import { useGetEndpointsQuery, useListAgentsQuery, useVoicesQuery } from '~/data
 import { personaSpeaker, speakPersonaText } from '~/hooks/Audio/personaSpeaker';
 import { useLocalize } from '~/hooks';
 
-const NAME_PATTERN = /^[\p{L}\p{N}_.-]{1,60}$/u;
+const NAME_PATTERN = /^[\p{L}\p{N}_.-](?:[\p{L}\p{N}_. -]*[\p{L}\p{N}_.-])?$/u;
+const HANDLE_PATTERN = /^[\p{L}\p{N}_.-]{1,40}$/u;
+
+/** The handle a persona without one gets: the first word of its display name. */
+function defaultHandle(name: string): string {
+  const first = name.trim().split(/\s+/).filter(Boolean)[0] ?? '';
+  return first.replace(/[^\p{L}\p{N}_.-]/gu, '').slice(0, 40);
+}
+
+/** Aliases typed as a comma-separated list. */
+function parseAliases(text: string): string[] {
+  return text
+    .split(',')
+    .map((alias) => alias.trim().replace(/\s+/g, ' '))
+    .filter(Boolean);
+}
 const selectClass =
   'border-border-medium bg-surface-primary text-text-primary h-10 w-full rounded-lg border px-2 text-sm';
 
@@ -61,6 +76,8 @@ export default function PersonaDialog({ open, onOpenChange, persona, onSaved }: 
   const update = useUpdatePersonaMutation();
 
   const [name, setName] = useState('');
+  const [handle, setHandle] = useState('');
+  const [aliases, setAliases] = useState('');
   const [avatar, setAvatar] = useState('');
   const [mode, setMode] = useState<'model' | 'agent'>('model');
   const [endpoint, setEndpoint] = useState('');
@@ -76,6 +93,8 @@ export default function PersonaDialog({ open, onOpenChange, persona, onSaved }: 
       return;
     }
     setName(persona?.name ?? '');
+    setHandle(persona?.handle ?? '');
+    setAliases((persona?.aliases ?? []).join(', '));
     setAvatar(persona?.avatar ?? '');
     setMode(persona?.agentId ? 'agent' : 'model');
     setEndpoint(persona?.agentId ? '' : (persona?.endpoint ?? ''));
@@ -104,12 +123,16 @@ export default function PersonaDialog({ open, onOpenChange, persona, onSaved }: 
   const agentList = agents?.data ?? [];
 
   const nameValid = NAME_PATTERN.test(name.trim());
+  const effectiveHandle = handle.trim() || defaultHandle(name);
+  const handleValid = HANDLE_PATTERN.test(effectiveHandle);
+  const aliasList = parseAliases(aliases);
+  const aliasesValid = aliasList.every((alias) => alias.length <= 60);
   const targetValid = mode === 'agent' ? !!agentId : !!endpoint && !!model;
   const busy = create.isLoading || update.isLoading;
 
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
-    if (!nameValid || !targetValid) {
+    if (!nameValid || !handleValid || !aliasesValid || !targetValid) {
       return;
     }
     const chosen = Object.fromEntries(
@@ -118,6 +141,8 @@ export default function PersonaDialog({ open, onOpenChange, persona, onSaved }: 
     const hasVoices = Object.keys(chosen).length > 0;
     const spec: TPersonaSpec = {
       name: name.trim(),
+      handle: effectiveHandle,
+      aliases: aliasList.length > 0 ? aliasList : [effectiveHandle],
       avatar: avatar.trim() || null,
       instructions,
       ...(hasVoices || persona?.voices ? { voices: hasVoices ? chosen : null } : {}),
@@ -180,6 +205,35 @@ export default function PersonaDialog({ open, onOpenChange, persona, onSaved }: 
                 onChange={(e) => setName(e.target.value)}
               />
               <p className="text-text-secondary text-xs">{localize('com_ui_persona_name_hint')}</p>
+            </div>
+            <div className="grid gap-2 sm:grid-cols-2">
+              <div className="space-y-1">
+                <Label htmlFor="persona-handle">{localize('com_ui_persona_handle')}</Label>
+                <Input
+                  id="persona-handle"
+                  value={handle}
+                  maxLength={40}
+                  placeholder={defaultHandle(name)}
+                  aria-invalid={handle.length > 0 && !handleValid}
+                  onChange={(e) => setHandle(e.target.value)}
+                />
+                <p className="text-text-secondary text-xs">
+                  {localize('com_ui_persona_handle_hint')}
+                </p>
+              </div>
+              <div className="space-y-1">
+                <Label htmlFor="persona-aliases">{localize('com_ui_persona_aliases')}</Label>
+                <Input
+                  id="persona-aliases"
+                  value={aliases}
+                  placeholder="Darwin, Дарвин, Strix"
+                  aria-invalid={!aliasesValid}
+                  onChange={(e) => setAliases(e.target.value)}
+                />
+                <p className="text-text-secondary text-xs">
+                  {localize('com_ui_persona_aliases_hint')}
+                </p>
+              </div>
             </div>
             <div className="space-y-1">
               <Label htmlFor="persona-avatar">{localize('com_ui_persona_avatar')}</Label>
@@ -368,7 +422,7 @@ export default function PersonaDialog({ open, onOpenChange, persona, onSaved }: 
             type="submit"
             form="persona-form"
             variant="submit"
-            disabled={!nameValid || !targetValid || busy}
+            disabled={!nameValid || !handleValid || !aliasesValid || !targetValid || busy}
           >
             {busy ? (
               <Spinner className="size-4" />

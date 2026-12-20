@@ -385,6 +385,29 @@ router.post('/:conversationId/typing', async (req, res) => {
   res.status(204).end();
 });
 
+/**
+ * Shared conversation settings: the model selection and who the AI answers. Any participant may
+ * change them; the owner's document is the source of truth and every seat follows it.
+ */
+router.post('/:conversationId/settings', async (req, res) => {
+  const { conversationId } = req.params;
+  try {
+    const result = await Collab.updateSettings({
+      conversationId,
+      user: req.user,
+      patch: req.body ?? {},
+      context: 'POST /api/convos/:conversationId/settings',
+    });
+    if (!result.ok) {
+      return res.status(result.status).json({ type: result.code, error: result.message });
+    }
+    res.json({ settings: result.settings, message: result.message ?? null });
+  } catch (error) {
+    logger.error('Error updating shared conversation settings', error);
+    res.status(500).json({ error: 'Error updating shared conversation settings' });
+  }
+});
+
 router.get(
   '/:conversationId',
   createGetConversationHandler({ getConvo: getConvoForViewer, jobs: GenerationJobManager, logger }),

@@ -103,9 +103,10 @@ describeArango('Personas', () => {
   });
 
   test('create validates name and target', async () => {
-    await expect(service.createPersona(A, { ...neoSpec, name: 'two words' })).rejects.toMatchObject(
-      { status: 400 },
-    );
+    /* A display name may have spaces; punctuation it cannot hold is still refused. */
+    await expect(service.createPersona(A, { ...neoSpec, name: 'Bad!' })).rejects.toMatchObject({
+      status: 400,
+    });
     await expect(service.createPersona(A, { name: 'X', instructions: '' })).rejects.toMatchObject({
       status: 400,
     });
@@ -213,6 +214,61 @@ describeArango('Personas', () => {
     expect(await service.getFloor(GROUP)).toMatchObject({
       settings: { paused: true, budget: 2 },
       lastSpokeAt: { neo: 1, trinity: 2 },
+    });
+  });
+
+  test('a persona has a display name, a handle and aliases, and defaults derive them', async () => {
+    const darwin = await service.createPersona(A, {
+      ...neoSpec,
+      name: 'Mister Darwin Strix',
+      handle: 'Darwin',
+      aliases: ['Darwin', 'Дарвин', 'Strix', 'Стрикс', 'Mister Darwin', 'Мистер Дарвин'],
+    });
+    expect(darwin.persona).toMatchObject({
+      name: 'Mister Darwin Strix',
+      handle: 'Darwin',
+    });
+    expect(darwin.persona.aliases.map((alias) => alias.toLowerCase())).toEqual(
+      expect.arrayContaining([
+        'darwin',
+        'дарвин',
+        'strix',
+        'стрикс',
+        'mister darwin',
+        'мистер дарвин',
+      ]),
+    );
+    expect(await service.getPersona(darwin.personaId)).toMatchObject({ handle: 'Darwin' });
+
+    const plain = await service.createPersona(A, { ...neoSpec, name: 'Vega' });
+    expect(plain.persona).toMatchObject({ handle: 'Vega', aliases: ['Vega', 'вега'] });
+
+    const edited = await service.updatePersona(A, darwin.personaId, {
+      handle: 'Strix',
+      aliases: ['Strix', 'Стрикс'],
+    });
+    expect(edited).toMatchObject({ handle: 'Strix' });
+    expect(edited.aliases).toEqual(expect.arrayContaining(['Strix', 'Стрикс']));
+  });
+
+  test('a bad handle or alias is refused', async () => {
+    await expect(
+      service.createPersona(A, { ...neoSpec, name: 'Two Words', handle: 'two words' }),
+    ).rejects.toMatchObject({ status: 400 });
+    await expect(
+      service.createPersona(A, { ...neoSpec, name: 'Neo', aliases: 'Darwin' }),
+    ).rejects.toMatchObject({ status: 400 });
+  });
+
+  test('a persona without handle or aliases answers to the name it was stored with', async () => {
+    const { personaId } = await service.createPersona(A, { ...neoSpec, name: 'Vega' });
+    const db = await Social.getDb();
+    await db
+      .collection('personas')
+      .update(personaId, { handle: null, aliases: null }, { keepNull: false });
+    expect(await service.getPersona(personaId)).toMatchObject({
+      handle: 'Vega',
+      aliases: ['Vega', 'вега'],
     });
   });
 });

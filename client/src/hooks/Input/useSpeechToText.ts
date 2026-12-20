@@ -1,8 +1,8 @@
 import { useCallback } from 'react';
-import { stopAllSpeech } from '~/hooks/Audio/activeSpeech';
-import useSpeechToTextExternal from './useSpeechToTextExternal';
 import type { MicError } from './useSpeechToTextExternal';
+import useSpeechToTextExternal from './useSpeechToTextExternal';
 import useSpeechToTextBrowser from './useSpeechToTextBrowser';
+import { stopAllSpeech } from '~/hooks/Audio/activeSpeech';
 import useGetAudioSettings from './useGetAudioSettings';
 
 const useSpeechToText = (
@@ -11,6 +11,8 @@ const useSpeechToText = (
   onTranscriptionSettled: (takeId?: number) => void,
   /** Host-owned Auto Send Text preference. */
   autoSendText: number,
+  /** Names to spell for one take: the chat's personas and its bot. */
+  getSttPrompt?: () => string | null | undefined,
 ): {
   isLoading?: boolean;
   isListening?: boolean;
@@ -51,6 +53,7 @@ const useSpeechToText = (
     onTranscriptionComplete,
     onTranscriptionSettled,
     autoSendText,
+    getSttPrompt,
   );
 
   const isListening = externalSpeechToText ? speechIsListeningExternal : speechIsListeningBrowser;

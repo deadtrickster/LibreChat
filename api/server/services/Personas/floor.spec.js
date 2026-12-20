@@ -48,6 +48,7 @@ function setup({
   personas = [neo, trinity],
   homeMessages = [],
   cards,
+  repliesMode = 'always',
 } = {}) {
   const floorDoc = { settings, autonomousTurns: 0, lastSpokeAt: {} };
   const group = [];
@@ -102,6 +103,7 @@ function setup({
     }),
     acquireFloor: jest.fn(async () => 'token-1'),
     releaseFloor: jest.fn(),
+    repliesMode: jest.fn(async () => repliesMode),
     setTimeout: jest.fn((fn, ms) => {
       timers.push({ fn, ms });
       return timers.length;
@@ -684,5 +686,48 @@ describe('question cards on the floor', () => {
     expect(t.generator.decide).not.toHaveBeenCalled();
     expect(t.generator.reply).not.toHaveBeenCalled();
     expect(t.timers).toHaveLength(0);
+  });
+});
+
+describe('persona floor in mentions mode', () => {
+  test('a plain message starts no round and makes no decision call, but is remembered', async () => {
+    const t = setup({
+      repliesMode: 'mentions',
+      decisions: { neo: { speak: true, urgency: 0.9 }, trinity: { speak: true, urgency: 0.9 } },
+    });
+    expect(await t.post(human('nice weather'))).toBeNull();
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(t.memory.observe).toHaveBeenCalled();
+    expect(t.generator.decide).not.toHaveBeenCalled();
+    expect(t.timers).toHaveLength(0);
+  });
+
+  test('a question to the only persona does not address it in mentions mode', async () => {
+    const t = setup({ repliesMode: 'mentions', personas: [neo] });
+    expect(await t.post(human('what is a black hole?'))).toBeNull();
+    expect(t.generator.reply).not.toHaveBeenCalled();
+  });
+
+  test('an @mention or a name answers, and a card answer answers', async () => {
+    const t = setup({ repliesMode: 'mentions' });
+    const mentioned = await t.post(human('@Neo what is new?'));
+    expect(mentioned).toMatchObject({ addressed: true, persona: { personaId: 'neo' } });
+    expect(t.generator.decide).not.toHaveBeenCalled();
+    const named = await t.post(human('Trinity, hello'));
+    expect(named).toMatchObject({ addressed: true, persona: { personaId: 'trinity' } });
+    const cardAnswered = await t.post(human('→ Blue', { metadata: { addressedPersonaId: 'neo' } }));
+    expect(cardAnswered).toMatchObject({ addressed: true, reason: 'reply' });
+    expect(t.generator.decide).not.toHaveBeenCalled();
+  });
+
+  test('a settings line in the chat is ignored', async () => {
+    const t = setup({ repliesMode: 'always' });
+    await t.post(
+      human('Alex switched the model to Model B', {
+        metadata: { collabSystem: { text: 'Alex switched the model to Model B' } },
+      }),
+    );
+    expect(t.generator.decide).not.toHaveBeenCalled();
+    expect(t.memory.observe).not.toHaveBeenCalled();
   });
 });

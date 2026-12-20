@@ -1,11 +1,12 @@
 import { memo, useEffect, useRef } from 'react';
 import { useWatch } from 'react-hook-form';
-import type { Control } from 'react-hook-form';
 import { dataService } from 'librechat-data-provider';
 import { useConversationMembersQuery } from 'librechat-data-provider/react-query';
-import { useSocialEnabled } from '~/data-provider/Social';
-import useCollabEvents from '~/hooks/Collab/useCollabEvents';
+import type { TConversation } from 'librechat-data-provider';
+import type { Control } from 'react-hook-form';
 import type { ChatFormValues } from '~/common';
+import useCollabEvents from '~/hooks/Collab/useCollabEvents';
+import { useSocialEnabled } from '~/data-provider/Social';
 import { useLocalize } from '~/hooks';
 
 const TYPING_REPORT_MS = 3_000;
@@ -15,14 +16,16 @@ function LiveLayer({
   conversationId,
   control,
   shared,
+  onSettings,
 }: {
   conversationId: string;
   /** The composer's control: this band renders outside any react-hook-form provider. */
   control: Control<ChatFormValues>;
   shared: boolean;
+  onSettings?: (fields: Partial<TConversation>) => void;
 }) {
   const localize = useLocalize();
-  const typing = useCollabEvents(conversationId, true);
+  const typing = useCollabEvents(conversationId, true, { onSettings });
   const text = useWatch({ control, name: 'text' }) as string | undefined;
   const lastReportRef = useRef(0);
 
@@ -63,11 +66,13 @@ function CollabLive({
   shared,
   endpoint,
   control,
+  onSettings,
 }: {
   conversationId?: string | null;
   shared: boolean;
   endpoint?: string | null;
   control: Control<ChatFormValues>;
+  onSettings?: (fields: Partial<TConversation>) => void;
 }) {
   const socialEnabled = useSocialEnabled();
   const routed = !!conversationId && conversationId !== 'new';
@@ -84,6 +89,7 @@ function CollabLive({
       conversationId={conversationId as string}
       control={control}
       shared={shared || members.length > 1}
+      onSettings={onSettings}
     />
   );
 }

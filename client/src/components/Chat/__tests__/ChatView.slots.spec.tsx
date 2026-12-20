@@ -45,6 +45,12 @@ jest.mock('~/hooks/Chat/target', () => ({
 jest.mock('~/data-provider', () => ({
   useCachedMessages: () => ({ data: null }),
   useProjectQuery: () => ({ data: undefined }),
+  useUpdateConversationSettingsMutation: () => ({ mutate: jest.fn() }),
+}));
+
+jest.mock('~/hooks/Collab/useSharedSettings', () => ({
+  __esModule: true,
+  default: jest.fn(),
 }));
 
 jest.mock('@librechat/chat/react', () => {

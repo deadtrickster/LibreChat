@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import { SSE } from 'sse.js';
 import { useQueryClient } from '@tanstack/react-query';
-import { QueryKeys, apiBaseUrl, request } from 'librechat-data-provider';
-import type { TMessage } from 'librechat-data-provider';
+import { QueryKeys, PersonaQueryKeys, apiBaseUrl, request } from 'librechat-data-provider';
+import type { TCollabSettings, TConversation, TMessage, TPersona } from 'librechat-data-provider';
 import { useAuthContext } from '~/hooks/AuthContext';
+import { settingsFields } from './settings';
 
 export type CollabActor = { kind: 'user' | 'persona'; id: string; name?: string };
 
@@ -21,6 +22,11 @@ export type CollabEvent = {
   index?: number;
   delta?: string;
   status?: string;
+  settings?: TCollabSettings;
+  changed?: string[];
+  by?: CollabActor;
+  systemLine?: string;
+  persona?: TPersona;
 };
 
 const EVENT_TYPES = [
@@ -30,6 +36,8 @@ const EVENT_TYPES = [
   'human_turn',
   'typing',
   'message',
+  'conversation_settings',
+  'persona',
   'persona_typing',
   'persona_idle',
   'persona_message',
@@ -97,6 +105,7 @@ export function applyPersonaStream(
 export default function useCollabEvents(
   conversationId: string | undefined,
   enabled: boolean,
+  handlers: { onSettings?: (fields: Partial<TConversation>) => void } = {},
 ): CollabActor[] {
   const queryClient = useQueryClient();
   const { token, user } = useAuthContext();
@@ -104,6 +113,9 @@ export default function useCollabEvents(
   const [typing, setTyping] = useState<Record<string, CollabActor & { until: number }>>({});
   const tokenRef = useRef(token);
   tokenRef.current = token;
+  /** The page's conversation state lives in its own store; a settings event reaches it here. */
+  const onSettingsRef = useRef(handlers.onSettings);
+  onSettingsRef.current = handlers.onSettings;
 
   useEffect(() => {
     if (!enabled || !conversationId || !tokenRef.current) {
@@ -169,6 +181,52 @@ export default function useCollabEvents(
             });
           }
           return;
+        case 'conversation_settings': {
+          if (!event.settings) {
+            return;
+          }
+          const fields = settingsFields(event.settings);
+          queryClient.setQueryData<TConversation>(
+            [QueryKeys.conversation, conversationId],
+            (prev) => (prev ? ({ ...prev, ...fields } as TConversation) : prev),
+          );
+          if (event.by?.id !== userId) {
+            queryClient.invalidateQueries([QueryKeys.conversation, conversationId], {
+              refetchType: 'none',
+            });
+          }
+          onSettingsRef.current?.(fields);
+          if (event.message) {
+            if (queryClient.getQueryData<TMessage[]>(messagesKey) == null) {
+              queryClient.invalidateQueries(messagesKey);
+            } else {
+              queryClient.setQueryData<TMessage[]>(messagesKey, (messages) =>
+                upsertMessage(messages, event.message as TMessage),
+              );
+            }
+          }
+          return;
+        }
+        case 'persona': {
+          const persona = event.persona;
+          if (!persona) {
+            return;
+          }
+          /** A persona's messages keep their author id and show its current name. */
+          queryClient.setQueryData<TMessage[]>(messagesKey, (messages) =>
+            messages == null
+              ? messages
+              : messages.map((m) =>
+                  (m.metadata as { personaId?: string } | undefined)?.personaId ===
+                  persona.personaId
+                    ? { ...m, sender: persona.name }
+                    : m,
+                ),
+          );
+          queryClient.invalidateQueries([PersonaQueryKeys.conversationPersonas, conversationId]);
+          queryClient.invalidateQueries([PersonaQueryKeys.personas]);
+          return;
+        }
         case 'persona_message':
         case 'message':
           if (event.message) {

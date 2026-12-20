@@ -337,6 +337,7 @@ export const excludedKeys = new Set([
   'lastResponseIsManual',
   'isMarkedUnread',
   'lastSeenAt',
+  'collabReplies',
 ]);
 
 export enum SettingsViews {

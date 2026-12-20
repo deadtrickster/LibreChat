@@ -518,6 +518,12 @@ const convoSchema: Schema<IConversation> = new Schema(
     collabOwner: {
       type: String,
     },
+    /** Shared chat setting: who the AI answers (`mentions` or `always`). Kept on the owner's
+     *  document and on every seat, like the shared model selection. */
+    collabReplies: {
+      type: String,
+      enum: ['mentions', 'always'],
+    },
     /** The letibot session this chat follows when its model id was renamed by auto-title. Server
      *  written by the notify route only; absent on every other conversation. */
     letibotSessionId: {

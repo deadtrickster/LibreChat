@@ -1574,6 +1574,8 @@ export const tConversationSchema = z.object({
   isTemporary: z.boolean().optional(),
   /** Owner's user id when the conversation is shared; equals `user` on the owner's own copy. */
   collabOwner: z.string().nullable().optional(),
+  /** Shared chat setting: who the AI answers. Shared with the model selection. */
+  collabReplies: z.enum(['mentions', 'always']).nullable().optional(),
   /* file token limits */
   fileTokenLimit: coerceNumber.optional(),
   /** @deprecated */
