@@ -1,0 +1,134 @@
+const express = require('express');
+const { logger } = require('@librechat/data-schemas');
+const { requireJwtAuth } = require('~/server/middleware');
+const Personas = require('~/server/services/Personas');
+
+/** A conversation with a persona is shared: the live layer and author names switch on. */
+async function markShared(conversationId, ownerId) {
+  try {
+    await require('~/server/services/Collab').markShared(conversationId, ownerId);
+  } catch (error) {
+    if (error?.code !== 'MODULE_NOT_FOUND') {
+      logger.warn('[personas] could not mark the conversation shared', error?.message);
+    }
+  }
+}
+
+function createPersonasRouter({ service, floor, isEnabled = Personas.isEnabled, canRead } = {}) {
+  const router = express.Router();
+  const svc = () => service ?? Personas.getService();
+  const getFloor = () => floor ?? require('~/server/services/Personas/runtime').getFloor();
+
+  const isMember = async (conversationId, userId) => {
+    if (canRead) {
+      return canRead(conversationId, userId);
+    }
+    const { getConvo } = require('~/models');
+    if (await getConvo(userId, conversationId)) {
+      return true;
+    }
+    try {
+      return (await require('~/server/services/Social').isMember(conversationId, userId)) === true;
+    } catch (error) {
+      if (error?.code !== 'MODULE_NOT_FOUND') {
+        throw error;
+      }
+      return false;
+    }
+  };
+
+  const handle = (fn) => async (req, res) => {
+    try {
+      const result = await fn(req, res);
+      if (!res.headersSent) {
+        res.json(result);
+      }
+    } catch (error) {
+      const status = error?.status ?? 500;
+      if (status >= 500) {
+        logger.error('[personas] request failed', error);
+      }
+      res.status(status).json({ error: status >= 500 ? 'Internal error' : error.message });
+    }
+  };
+
+  const readable = async (req) => {
+    if (!(await isMember(req.params.conversationId, req.user.id))) {
+      throw new Personas.PersonaError(404, 'Conversation not found');
+    }
+  };
+
+  router.get('/enabled', (_req, res) => res.json({ enabled: isEnabled() }));
+
+  router.use((req, res, next) =>
+    isEnabled() ? next() : res.status(404).json({ error: 'Not found' }),
+  );
+  router.use(requireJwtAuth);
+
+  router.get(
+    '/conversations/:conversationId/personas',
+    handle(async (req) => {
+      await readable(req);
+      const list = await svc().personasIn(req.params.conversationId);
+      return list.map(Personas.publicPersona);
+    }),
+  );
+  router.post(
+    '/conversations/:conversationId/personas',
+    handle(async (req) => {
+      const { conversationId } = req.params;
+      const added = await svc().addPersona(conversationId, req.user.id, req.body?.personaId);
+      await markShared(conversationId, req.user.id);
+      return added;
+    }),
+  );
+  router.delete(
+    '/conversations/:conversationId/personas/:personaId',
+    handle((req) =>
+      svc().removePersona(req.params.conversationId, req.user.id, req.params.personaId),
+    ),
+  );
+  router.get(
+    '/conversations/:conversationId/floor',
+    handle(async (req) => {
+      await readable(req);
+      return getFloor().getSettings(req.params.conversationId);
+    }),
+  );
+  router.patch(
+    '/conversations/:conversationId/floor',
+    handle(async (req) => {
+      await svc().assertConversationOwner(req.params.conversationId, req.user.id);
+      return getFloor().updateSettings(req.params.conversationId, req.body ?? {});
+    }),
+  );
+
+  router.get(
+    '/',
+    handle((req) => svc().listPersonas(req.user.id)),
+  );
+  router.post(
+    '/',
+    handle(async (req, res) => {
+      const created = await svc().createPersona(req.user.id, req.body ?? {});
+      res.status(201).json(created);
+    }),
+  );
+  router.get(
+    '/:personaId',
+    handle((req) => svc().getOwnedPersona(req.user.id, req.params.personaId)),
+  );
+  router.patch(
+    '/:personaId',
+    handle((req) => svc().updatePersona(req.user.id, req.params.personaId, req.body ?? {})),
+  );
+  router.delete(
+    '/:personaId',
+    handle((req) => svc().deletePersona(req.user.id, req.params.personaId)),
+  );
+
+  return router;
+}
+
+module.exports = createPersonasRouter();
+module.exports.createPersonasRouter = createPersonasRouter;

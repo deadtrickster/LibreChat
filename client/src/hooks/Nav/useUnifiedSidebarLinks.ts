@@ -1,13 +1,14 @@
 import { useMemo } from 'react';
 import { useRecoilValue } from 'recoil';
-import { BarChart3, MessagesSquare } from 'lucide-react';
+import { BarChart3, MessagesSquare, Drama } from 'lucide-react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { useUserKeyQuery } from 'librechat-data-provider/react-query';
+import { useUserKeyQuery, usePersonasEnabledQuery } from 'librechat-data-provider/react-query';
 import { getConfigDefaults, getEndpointField } from 'librechat-data-provider';
 import type { TEndpointsConfig } from 'librechat-data-provider';
 import type { NavLink } from '~/common';
 import { useGetEndpointsQuery, useGetStartupConfig, useInsightsAccessQuery } from '~/data-provider';
 import ConversationsSection from '~/components/UnifiedSidebar/ConversationsSection';
+import PersonasPanel from '~/components/Personas/PersonasPanel';
 import useSideNavLinks from '~/hooks/Nav/useSideNavLinks';
 import { getRoutePanelLinks } from './routePanels';
 import { useAuthContext } from '~/hooks';
@@ -111,5 +112,18 @@ export default function useUnifiedSidebarLinks() {
     sideNavLinks,
   ]);
 
-  return links;
+  const { data: personas } = usePersonasEnabledQuery({ enabled: !!user });
+  return useMemo(() => {
+    if (personas?.enabled !== true) {
+      return links;
+    }
+    const personasLink: NavLink = {
+      title: 'com_ui_personas',
+      label: '',
+      icon: Drama,
+      id: 'personas',
+      Component: PersonasPanel,
+    };
+    return [links[0], personasLink, ...links.slice(1)];
+  }, [links, personas?.enabled]);
 }

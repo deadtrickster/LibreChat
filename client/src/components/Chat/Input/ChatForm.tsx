@@ -100,6 +100,9 @@ const PromptsCommand = lazyWithRecovery(() => import('./PromptsCommand'));
 const SkillsCommand = lazyWithRecovery(() => import('./SkillsCommand'));
 const ToolDialogs = lazyWithRecovery(() => import('./ToolDialogs'));
 const Mention = lazyWithRecovery(() => import('./Mention'));
+const PersonaMention = lazyWithRecovery(
+  () => import('~/components/Personas/PersonaMentionPopover'),
+);
 
 interface ChatFormProps {
   index: number;
@@ -732,6 +735,9 @@ const ChatForm = memo(function ChatForm({
           </Suspense>
           <Suspense fallback={null}>
             <PromptsCommand index={index} textAreaRef={textAreaRef} submitPrompt={submitPrompt} />
+          </Suspense>
+          <Suspense fallback={null}>
+            <PersonaMention conversationId={conversationId} textAreaRef={textAreaRef} />
           </Suspense>
           {index === 0 && (
             <Suspense fallback={null}>
