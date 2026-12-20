@@ -34,6 +34,13 @@ A stack on top of LibreChat v0.8.9. Each patch is one commit with its tests.
   options as buttons under the message; a click sends the option's number as the next message,
   which is the answer the API takes. `allow_always` is shown disabled - a durable rule is the
   operator's own at a TUI head. Plain OpenAI clients still see and answer the numbered list.
+- **Waiting letibot cards.** `POST /api/letibot/notify` (shared secret, `Authorization: Bearer`)
+  lets head-api deliver a card raised while no LibreChat request is attached: the label maps to an
+  account, the account's most recent conversation with that session (matched by endpoint and
+  model/session id, or created) gets the card markdown as an assistant message, the conversation
+  is stamped unread and the message is published live. A `resolved` notice edits that message to
+  say the card was answered elsewhere and the client disables its buttons. See
+  [Waiting letibot cards](#waiting-letibot-cards).
 - **Mermaid render service for letibot's TUI.** `services/mermaid-render/` renders a mermaid code
   fence with the exact mermaid build and `mermaid.initialize` config the in-chat diagram uses and
   hands letibot a PNG (or SVG). `POST /render` `{source, theme: dark|light, width?, format?}`
@@ -261,6 +268,73 @@ mermaid_token_file = "~/.config/letibot/mermaid.token"
 Nothing else needs configuring; the other patches use LibreChat's existing settings.
 A letibot session is an ordinary custom endpoint: its name, base URL and per-account token
 (`apiKey: user_provided`) are deployment settings and are not part of this repository.
+
+## Waiting letibot cards
+
+`letibot-mcp head-api` posts here when an exposed session raises a permission or question card and
+no LibreChat completion request is attached (`--notify-url`, `--notify-token-file` on its side).
+The route is `POST /api/letibot/notify` (`api/server/routes/letibot.js`):
+
+- Auth is the shared secret, never a session: `Authorization: Bearer $LETIBOT_NOTIFY_TOKEN`.
+  Unset token answers 503; a wrong one 401.
+- `LETIBOT_NOTIFY_USERS=label:userId,label:userId` maps the head-api token label to the LibreChat
+  account. An unmapped label answers 404.
+- The account's conversation is the most recent one whose endpoint is `LETIBOT_NOTIFY_ENDPOINT`
+  (default `letibot`) and whose model is the session's model id, session id, a previous model id
+  the sender named, or the short `…last8@box` id the picker listed before auto-title; the session
+  id is then stored on the row as `letibotSessionId`. With none it creates one titled with the
+  session's name.
+- A card is an assistant message whose text is the card markdown (the same block the completion
+  stream carries, so the buttons render) with `metadata.letibotDecisionId`. A repeated decision
+  saves one message. The conversation gets the reply read-state stamp (`lastResponseAt`, unseen
+  watermark), so the sidebar shows it unread, and the saved message is published as a live
+  `message` event; the owner of their own (unshared) conversation can subscribe to
+  `GET /api/convos/:id/events` for it.
+- A `resolved` notice edits that message to append `_(answered in a terminal head)_` (or
+  `_(this card is no longer open)_`), sets `metadata.letibotResolved`, and publishes the edit;
+  the client renders the card's buttons disabled. The next message in the chat still answers the
+  open card through head-api's ordinary path.
+
+```sh
+LETIBOT_NOTIFY_TOKEN=$(openssl rand -hex 32)   # the same value in head-api's notify token file
+LETIBOT_NOTIFY_USERS=alice:<user-id>,phone:<user-id>
+LETIBOT_NOTIFY_ENDPOINT=letibot
+```
+
+## Persona memory
+
+Server module `api/server/services/PersonaMemory`, off unless `ARANGO_URL` is set (same
+`ARANGO_*` settings as the social graph).
+
+Graph:
+
+- vertices `facts` (text, kind fact|preference|event|relation|belief, importance 1-10,
+  confidence, accessCount/lastAccessed, validFrom/validTo, createdAt/expiredAt),
+  `messages` (what a persona saw: speaker, text, time, `seenBy`), `people` (one per human
+  `user:<id>` and persona `persona:<id>`, third parties per persona with aliases)
+- edges `knows` persona->fact, `about` fact->person|fact, `said_by` fact->person,
+  `derived_from` fact->message, `supersedes` new fact->old, `knows_person` persona->person
+  carrying the persona's summary of that person
+- ArangoSearch view `memory_search` over fact and message text and people names
+
+Facts are never overwritten. A correction expires the old fact and links it with `supersedes`,
+and only the same speaker, or the person the fact is about, can supersede. Recall is one AQL
+query fusing BM25 with a graph walk from the people present and the text hits (hub people
+capped) by reciprocal rank, plus a small importance/recency/access bonus.
+
+Personas get four tools while they generate: `memory_remember`, `memory_recall`,
+`memory_forget` (outdated or delete), `memory_about`. Before each turn, what the persona knows
+about the people present goes into its context. A background extractor on a cheap model turns
+new messages into ADD/UPDATE/INVALIDATE ops, off the reply path:
+
+- `PERSONA_MEMORY_EXTRACTOR_ENDPOINT`, `PERSONA_MEMORY_EXTRACTOR_MODEL` - the model it runs on
+- `PERSONA_MEMORY_EXTRACT_EVERY` - messages per extraction pass, default 1
+
+The owner reads memory grouped by person at `GET /api/social/personas/:id/memory` and deletes
+a fact with `DELETE /api/social/personas/:id/memory/:factId`. Anyone else gets 403.
+
+TODO: a reflection job that rebuilds person summaries from valid facts, vector recall as a
+third channel, topic vertices.
 
 ## Mind map
 

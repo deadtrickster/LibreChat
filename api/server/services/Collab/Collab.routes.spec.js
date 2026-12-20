@@ -427,6 +427,40 @@ describe('live events', () => {
     const res = await request(app).get(`/api/convos/${other}/events`).set('x-user', 'member');
     expect(res.status).toBe(404);
   });
+
+  it('lets the owner of an unshared conversation follow its own live messages', async () => {
+    const server = http.createServer(app).listen(0);
+    const { port } = server.address();
+    try {
+      const text = await new Promise((resolve, reject) => {
+        let body = '';
+        const req = http.get(
+          { port, path: `/api/convos/${other}/events`, headers: { 'x-user': 'owner' } },
+          (res) => {
+            res.setEncoding('utf8');
+            res.on('data', (chunk) => {
+              body += chunk;
+              if (chunk.includes('event: ready') && !body.includes('event: message')) {
+                Collab.publish(other, {
+                  type: 'message',
+                  message: { messageId: 'm-letibot', text: 'card' },
+                });
+              }
+              if (body.includes('event: message')) {
+                req.destroy();
+                resolve(body);
+              }
+            });
+          },
+        );
+        req.on('error', (error) => (error.code === 'ECONNRESET' ? null : reject(error)));
+        setTimeout(() => reject(new Error('no event')), 5000);
+      });
+      expect(text).toContain('event: message');
+    } finally {
+      server.close();
+    }
+  });
 });
 
 /** Opens a participant's live stream, waits for `ready` and hands the text reader over. */

@@ -513,6 +513,22 @@ const convoSchema: Schema<IConversation> = new Schema(
     lastSeenAt: {
       type: Date,
     },
+    /** Set on shared conversations: the owner's user id, on the owner's document and on each
+     *  member's seat (same conversationId, the member's user). Absent everywhere else. */
+    collabOwner: {
+      type: String,
+    },
+    /** The letibot session this chat follows when its model id was renamed by auto-title. Server
+     *  written by the notify route only; absent on every other conversation. */
+    letibotSessionId: {
+      type: String,
+    },
+    /** On the owner's document of a shared conversation: every member ever admitted, so their
+     *  rows stay in the history after they leave. */
+    collabAuthors: {
+      type: [String],
+      default: undefined,
+    },
     /** User turns, characters and attachments, maintained as messages are appended. */
     userTurnCount: {
       type: Number,

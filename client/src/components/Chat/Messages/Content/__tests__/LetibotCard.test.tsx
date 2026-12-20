@@ -22,9 +22,7 @@ Reply with an option number or its label.
 `;
 
 function withChat(ui: React.ReactNode, ask: jest.Mock) {
-  return render(
-    <ChatContext.Provider value={{ ask } as never}>{ui}</ChatContext.Provider>,
-  );
+  return render(<ChatContext.Provider value={{ ask } as never}>{ui}</ChatContext.Provider>);
 }
 
 describe('letibot card buttons', () => {
@@ -63,5 +61,17 @@ describe('letibot card buttons', () => {
     expect(ask).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'Deny' }));
     expect(ask).toHaveBeenCalledWith({ text: '3' });
+  });
+
+  test('a card answered elsewhere shows its options disabled', () => {
+    const ask = jest.fn();
+    const answered = `${QUESTION_CARD}\n_(answered in a terminal head)_\n`;
+    withChat(<LetibotCard text={answered} />, ask);
+    const postgres = screen.getByRole('button', { name: 'postgres' });
+    expect(postgres).toBeDisabled();
+    fireEvent.click(postgres);
+    expect(ask).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: 'sqlite' })).toBeDisabled();
+    expect(screen.queryByRole('button', { name: /TUI head only/ })).toBeNull();
   });
 });

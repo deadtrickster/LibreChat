@@ -318,7 +318,12 @@ const COLLAB_RECHECK_MS = 60_000;
 router.get('/:conversationId/events', async (req, res) => {
   const { conversationId } = req.params;
   const userId = req.user.id;
-  if (!(await Collab.isParticipant(conversationId, userId))) {
+  /* A participant, or the owner of their own (unshared) conversation: a letibot chat is the
+   * owner's alone until it is shared, and its cards are published live without any invite. */
+  const canListen = async () =>
+    (await Collab.isParticipant(conversationId, userId)) ||
+    (await Collab.resolveAccess(conversationId, userId)).role != null;
+  if (!(await canListen())) {
     return res.status(404).end();
   }
   res.setHeader('Content-Type', 'text/event-stream');
@@ -353,7 +358,7 @@ router.get('/:conversationId/events', async (req, res) => {
   });
   const ping = setInterval(() => !closed && res.write(': ping\n\n'), COLLAB_PING_MS);
   const recheck = setInterval(async () => {
-    if (!(await Collab.isParticipant(conversationId, userId).catch(() => true))) {
+    if (!(await canListen().catch(() => true))) {
       close();
     }
   }, COLLAB_RECHECK_MS);

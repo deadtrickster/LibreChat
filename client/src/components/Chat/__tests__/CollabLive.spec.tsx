@@ -26,18 +26,20 @@ const api = jest.mocked(
  * The real app renders this in the composer band, where there is no react-hook-form provider
  * (LibreChat's ChatFormProvider is its own context); the composer's control is passed in.
  */
-function Harness({ shared = true }: { shared?: boolean }) {
+function Harness({ shared = true, endpoint }: { shared?: boolean; endpoint?: string }) {
   const methods = useForm<ChatFormValues>({ defaultValues: { text: '' } });
-  return <CollabLive conversationId="c1" shared={shared} control={methods.control} />;
+  return (
+    <CollabLive conversationId="c1" shared={shared} endpoint={endpoint} control={methods.control} />
+  );
 }
 
-const renderLive = (shared = true) => {
+const renderLive = (shared = true, endpoint?: string) => {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   });
   return render(
     <QueryClientProvider client={queryClient}>
-      <Harness shared={shared} />
+      <Harness shared={shared} endpoint={endpoint} />
     </QueryClientProvider>,
   );
 };
@@ -64,5 +66,13 @@ describe('CollabLive in the composer band', () => {
     const { container } = renderLive(false);
     await waitFor(() => expect(api.getConversationMembers).toHaveBeenCalled());
     expect(container).toBeEmptyDOMElement();
+  });
+
+  it('follows a letibot chat live even with the social graph off', async () => {
+    api.getSocialEnabled.mockResolvedValue({ enabled: false });
+    api.getConversationMembers.mockResolvedValue([MEMBERS[0]]);
+    renderLive(false, 'letibot');
+    expect(await screen.findByTestId('collab-typing')).toHaveTextContent('Anna');
+    expect(api.getConversationMembers).not.toHaveBeenCalled();
   });
 });

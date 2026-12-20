@@ -10,14 +10,16 @@ import { useLocalize } from '~/hooks';
 
 const TYPING_REPORT_MS = 3_000;
 
-/** Follows a shared conversation's events, reports typing, shows who else is typing. */
+/** Follows a conversation's events, reports typing in a shared chat, shows who else is typing. */
 function LiveLayer({
   conversationId,
   control,
+  shared,
 }: {
   conversationId: string;
   /** The composer's control: this band renders outside any react-hook-form provider. */
   control: Control<ChatFormValues>;
+  shared: boolean;
 }) {
   const localize = useLocalize();
   const typing = useCollabEvents(conversationId, true);
@@ -25,7 +27,7 @@ function LiveLayer({
   const lastReportRef = useRef(0);
 
   useEffect(() => {
-    if (!text) {
+    if (!shared || !text) {
       return;
     }
     const now = Date.now();
@@ -34,7 +36,7 @@ function LiveLayer({
     }
     lastReportRef.current = now;
     dataService.sendConversationTyping(conversationId).catch(() => undefined);
-  }, [conversationId, text]);
+  }, [conversationId, text, shared]);
 
   if (typing.length === 0) {
     return null;
@@ -53,16 +55,18 @@ function LiveLayer({
 }
 
 /**
- * Live layer of a shared conversation. Renders nothing while the social feature is off or the
- * conversation has nobody else in it.
+ * Live layer of a shared conversation, and of a letibot chat (cards posted by the session's
+ * head-api): a chat with nobody else in it still follows its own live messages.
  */
 function CollabLive({
   conversationId,
   shared,
+  endpoint,
   control,
 }: {
   conversationId?: string | null;
   shared: boolean;
+  endpoint?: string | null;
   control: Control<ChatFormValues>;
 }) {
   const socialEnabled = useSocialEnabled();
@@ -71,10 +75,17 @@ function CollabLive({
   const { data: members = [] } = useConversationMembersQuery(conversationId ?? '', {
     enabled: socialEnabled && routed,
   });
-  if (!socialEnabled || !routed || !(shared || members.length > 1)) {
+  const letibot = endpoint === 'letibot';
+  if (!routed || (!letibot && (!socialEnabled || !(shared || members.length > 1)))) {
     return null;
   }
-  return <LiveLayer conversationId={conversationId as string} control={control} />;
+  return (
+    <LiveLayer
+      conversationId={conversationId as string}
+      control={control}
+      shared={shared || members.length > 1}
+    />
+  );
 }
 
 export default memo(CollabLive);
