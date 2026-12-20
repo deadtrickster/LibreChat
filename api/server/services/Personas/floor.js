@@ -5,10 +5,12 @@ const {
   personaIdOf,
   authorOf,
   mentionedPersonas,
+  addressedPersonas,
   buildReplyPrompt,
   buildDecisionPrompt,
   parseDecision,
 } = require('./context');
+const { cardPart, cardText } = require('./cards');
 
 const DEFAULT_SETTINGS = Object.freeze({
   paused: false,
@@ -114,6 +116,7 @@ function createFloor({
   service,
   generator,
   memory,
+  cards,
   deps = {},
   now = Date.now,
   random = Math.random,
@@ -196,7 +199,14 @@ function createFloor({
     let epoch = s.epoch;
     if (message.isCreatedByUser) {
       epoch = preempt(conversationId);
-      s.forced = mentionedPersonas(messageText(message), personas).map((p) => p.personaId);
+      s.forced = [
+        ...new Set(
+          [
+            ...addressedPersonas(message, personas),
+            ...mentionedPersonas(messageText(message), personas),
+          ].map((p) => p.personaId),
+        ),
+      ];
       await service.setFloor(conversationId, { autonomousTurns: 0, lastHumanAt: now() });
     }
     return round(conversationId, epoch, message, personas);
@@ -417,8 +427,9 @@ function createFloor({
       const turn = { persona, conversationId, messageId, groupMessages, personas };
       const recall = memory ? await memory.recallFor(turn) : '';
       const prompt = buildReplyPrompt({ persona, homeMessages, groupMessages, people, recall });
-      const tools = memory ? await memory.toolsFor(turn) : [];
-      const text = await generator.reply({
+      const cardTools = cards ? await cards.toolsFor(turn) : null;
+      const tools = [...(memory ? await memory.toolsFor(turn) : []), ...(cardTools?.tools ?? [])];
+      const reply = await generator.reply({
         persona,
         user,
         prompt,
@@ -427,7 +438,9 @@ function createFloor({
         runId: uuidv4(),
         signal: controller.signal,
       });
-      if (!current(conversationId, epoch) || !text?.trim()) {
+      const text = reply?.trim() ?? '';
+      const posted = cardTools?.take() ?? [];
+      if (!current(conversationId, epoch) || (!text && posted.length === 0)) {
         return null;
       }
       const parent = groupMessages[groupMessages.length - 1];
@@ -440,7 +453,10 @@ function createFloor({
         iconURL: persona.avatar ?? undefined,
         endpoint: persona.endpoint,
         model: persona.model ?? undefined,
-        text: text.trim(),
+        text: [text, ...posted.map(cardText)].filter(Boolean).join('\n\n'),
+        ...(posted.length > 0 && {
+          content: [...(text ? [{ type: 'text', text }] : []), ...posted.map(cardPart)],
+        }),
         unfinished: false,
         error: false,
         metadata: { personaId: persona.personaId },

@@ -46,6 +46,10 @@ jest.mock('../AgentHandoff', () => ({ __esModule: true, default: mockStub('agent
 jest.mock('../CodeAnalyze', () => ({ __esModule: true, default: mockStub('code-analyze') }));
 jest.mock('../WebSearch', () => ({ __esModule: true, default: mockStub('web-search') }));
 jest.mock('../Image', () => ({ __esModule: true, default: mockStub('image') }));
+jest.mock('../QuestionCard', () => ({
+  ...jest.requireActual('../QuestionCard'),
+  QuestionCardPart: mockStub('question-card'),
+}));
 jest.mock('@librechat/chat/components', () => ({
   ...jest.requireActual('@librechat/chat/components'),
   Container: mockPassthrough,
@@ -106,6 +110,8 @@ const PART_TYPES: [string, TMessageContentParts, string | null][] = [
     asPart({ type: ContentTypes.IMAGE_FILE, [ContentTypes.IMAGE_FILE]: { filepath: '/a.png' } }),
     'image',
   ],
+  ['question card', asPart({ type: 'card', card: { id: 'card_1', choices: [] } }), 'question-card'],
+  ['malformed card', asPart({ type: 'card', card: { prompt: 'no id' } }), null],
   [
     'ask user question',
     asPart({
