@@ -6,8 +6,8 @@ const MEMORY_TOOL_NAMES = ['memory_remember', 'memory_recall', 'memory_forget', 
 
 const personRef = {
   type: 'string',
-  maxLength: 120,
-  description: 'Name of a person present in the conversation, or their id.',
+  maxLength: LIMITS.name,
+  description: 'Name of a person (present in the chat or not), or their id.',
 };
 
 /** JSON-schema tool definitions (LCTool shape: name, description, parameters). */
@@ -15,8 +15,9 @@ const memoryToolDefinitions = [
   {
     name: 'memory_remember',
     description:
-      'Remember a durable fact, preference, event or relation, linked to the people it is about. ' +
-      'Keep it to one short sentence. Repeating a known fact does not create a copy.',
+      'Remember something durable: a fact, preference, event, relation, or belief (what someone ' +
+      'thinks). One short sentence, linked to the people it is about. Repeats are merged. Use ' +
+      'supersedes when it replaces something you remembered before.',
     parameters: {
       type: 'object',
       properties: {
@@ -24,18 +25,18 @@ const memoryToolDefinitions = [
         kind: { type: 'string', enum: KINDS },
         about: { type: 'array', items: personRef, maxItems: LIMITS.about },
         said_by: personRef,
-        confidence: { type: 'number', minimum: 0, maximum: 1 },
-        supersedes: {
-          type: 'string',
-          description: 'Id of a remembered fact this one replaces; the old one stops being valid.',
-        },
+        importance: { type: 'integer', minimum: 1, maximum: 10 },
+        valid_from: { type: 'string', description: 'ISO date it became true, if not now.' },
+        supersedes: { type: 'string', description: 'Id of the remembered fact this replaces.' },
       },
       required: ['text'],
     },
   },
   {
     name: 'memory_recall',
-    description: 'Search what you remember, by words and/or by the people it is about.',
+    description:
+      'Search your memory - facts and past messages - by words and/or the people involved. ' +
+      'Results carry dates and who said what.',
     parameters: {
       type: 'object',
       properties: {
@@ -47,16 +48,21 @@ const memoryToolDefinitions = [
   },
   {
     name: 'memory_forget',
-    description: 'Forget a remembered fact that is wrong or no longer true, by its id.',
+    description:
+      'Forget a remembered fact by id. mode outdated (default): it is no longer true, kept as ' +
+      'history. mode delete: it was wrong or someone asked you to forget it.',
     parameters: {
       type: 'object',
-      properties: { fact_id: { type: 'string', maxLength: 254 } },
+      properties: {
+        fact_id: { type: 'string', maxLength: 254 },
+        mode: { type: 'string', enum: ['outdated', 'delete'] },
+      },
       required: ['fact_id'],
     },
   },
   {
     name: 'memory_about',
-    description: 'Everything you remember about one person.',
+    description: 'What you know about one person: your summary of them and the top facts.',
     parameters: {
       type: 'object',
       properties: {
@@ -68,57 +74,89 @@ const memoryToolDefinitions = [
   },
 ];
 
+function personKey(p) {
+  return { id: p.id, kind: p.kind };
+}
+
 /**
- * Resolves a model-supplied person reference against the participants
- * (`[{ id, kind: 'user'|'persona', name }]`): by id, `kind/id`, or case-insensitive name.
+ * Resolves a model-supplied person against the participants
+ * (`[{ id, kind: 'user'|'persona', name }]`) by id, `kind/id` or case-insensitive name;
+ * anyone else is a third party of this persona, created only when `create`.
  */
-function resolvePerson(ref, ctx) {
+async function resolvePerson(personaId, ref, ctx, { create = false } = {}) {
   if (typeof ref !== 'string' || !ref.trim()) {
     return null;
   }
-  const wanted = ref.trim().replace(/^@/, '');
+  const wanted = ref.trim().replace(/^@/, '').slice(0, LIMITS.name);
   const lower = wanted.toLowerCase();
   const people = ctx.participants ?? [];
   const hit =
     people.find((p) => p.id === wanted || `${p.kind}s/${p.id}` === wanted) ??
     people.find((p) => (p.name ?? '').toLowerCase() === lower);
   if (hit) {
-    return { id: hit.id, kind: hit.kind };
+    return personKey(hit);
   }
-  if (/^(users|personas)\/[^/]+$/.test(wanted)) {
+  if (/^(users|personas|people)\/[^/]+$/.test(wanted)) {
     return wanted;
   }
-  return null;
+  const third = await store.resolveThirdParty(personaId, wanted, {
+    confirm: ctx.confirmPerson,
+    create,
+  });
+  return third ? third.handle : null;
 }
 
-function resolveMany(refs, ctx) {
+async function resolveMany(personaId, refs, ctx, opts) {
   const resolved = [];
   const unresolved = [];
   for (const ref of Array.isArray(refs) ? refs.slice(0, LIMITS.about) : []) {
-    const person = resolvePerson(ref, ctx);
-    (person ? resolved : unresolved).push(person ?? String(ref).slice(0, 120));
+    const found = await resolvePerson(personaId, ref, ctx, opts);
+    (found ? resolved : unresolved).push(found ?? String(ref).slice(0, LIMITS.name));
   }
   return { resolved, unresolved };
 }
 
-function compact(fact) {
-  const out = {
-    id: fact.id,
-    text: fact.text,
-    kind: fact.kind,
-    about: fact.about.filter((p) => p.kind !== 'fact').map((p) => p.name ?? p.id),
-  };
-  if (fact.saidBy.length) {
-    out.said_by = fact.saidBy[0].name ?? fact.saidBy[0].id;
+const day = (date) => (date ? String(date).slice(0, 10) : undefined);
+const nameOf = (p) => (p ? (p.name ?? p.id) : undefined);
+
+/** Structured, compact recall entry for the model: text, dates, speaker, source snippet. */
+function compact(entry) {
+  if (entry.type === 'message') {
+    return {
+      type: 'message',
+      id: entry.id,
+      text: entry.text,
+      speaker: nameOf(entry.speaker),
+      at: day(entry.at),
+    };
   }
-  if (fact.validTo) {
-    out.valid_to = fact.validTo;
+  const out = {
+    id: entry.id,
+    text: entry.text,
+    kind: entry.kind,
+    about: entry.about.filter((p) => p.kind !== 'fact').map(nameOf),
+    since: day(entry.validFrom),
+  };
+  if (entry.saidBy.length) {
+    out.said_by = nameOf(entry.saidBy[0]);
+  }
+  if (entry.validTo) {
+    out.until = day(entry.validTo);
+  }
+  if (entry.source?.snippet) {
+    out.source = entry.source.snippet;
   }
   return out;
 }
 
 function fail(message) {
   return JSON.stringify({ error: message });
+}
+
+function present(ctx, personaId) {
+  return (ctx.participants ?? [])
+    .filter((p) => !(p.kind === 'persona' && p.id === personaId))
+    .map(personKey);
 }
 
 /** Runs one memory tool call; always resolves to a short JSON string for the model. */
@@ -130,50 +168,68 @@ async function executeMemoryTool(name, args, personaId, ctx = {}) {
         if (typeof input.text !== 'string' || !input.text.trim()) {
           return fail('text is required');
         }
-        const { resolved, unresolved } = resolveMany(input.about, ctx);
+        const { resolved, unresolved } = await resolveMany(personaId, input.about, ctx, {
+          create: true,
+        });
         const saidBy =
-          (input.said_by ? resolvePerson(input.said_by, ctx) : null) ?? ctx.speaker ?? null;
+          (input.said_by
+            ? await resolvePerson(personaId, input.said_by, ctx, { create: true })
+            : null) ??
+          ctx.speaker ??
+          null;
         const result = await store.remember(personaId, {
           text: input.text,
           kind: input.kind,
           about: resolved,
           saidBy,
-          confidence: input.confidence,
+          importance: input.importance,
+          validFrom: input.valid_from,
           supersedes: typeof input.supersedes === 'string' ? input.supersedes : undefined,
           source: { conversationId: ctx.conversationId, messageId: ctx.messageId },
         });
         return JSON.stringify({
           remembered: result.factId,
           ...(result.deduped ? { already_known: true } : {}),
+          ...(input.supersedes && !result.superseded ? { kept_both: true } : {}),
           ...(unresolved.length ? { unknown_people: unresolved } : {}),
         });
       }
       case 'memory_recall': {
-        const { resolved, unresolved } = resolveMany(input.about, ctx);
+        const { resolved, unresolved } = await resolveMany(personaId, input.about, ctx);
         if (unresolved.length && !resolved.length && !input.query) {
           return fail(`unknown people: ${unresolved.join(', ')}`);
         }
-        const facts = await store.recall(personaId, {
+        const entries = await store.recall(personaId, {
           query: typeof input.query === 'string' ? input.query : undefined,
           about: resolved,
+          present: present(ctx, personaId),
           limit: input.limit,
         });
-        return JSON.stringify({ facts: facts.map(compact) });
+        return JSON.stringify({ results: entries.map(compact) });
       }
       case 'memory_forget': {
         if (typeof input.fact_id !== 'string' || !input.fact_id) {
           return fail('fact_id is required');
         }
-        const ok = await store.forget(personaId, input.fact_id);
-        return JSON.stringify(ok ? { forgotten: input.fact_id } : { error: 'fact not found' });
+        const mode = input.mode === 'delete' ? 'delete' : 'outdated';
+        const ok = await store.forget(personaId, input.fact_id, { mode });
+        return JSON.stringify(
+          ok ? { forgotten: input.fact_id, mode } : { error: 'fact not found' },
+        );
       }
       case 'memory_about': {
-        const person = resolvePerson(input.person, ctx);
-        if (!person) {
-          return fail(`unknown person: ${String(input.person ?? '').slice(0, 120)}`);
+        const who = await resolvePerson(personaId, input.person, ctx);
+        const profile = who
+          ? await store.personProfile(personaId, who, { limit: input.limit })
+          : null;
+        if (!profile) {
+          return fail(`unknown person: ${String(input.person ?? '').slice(0, LIMITS.name)}`);
         }
-        const facts = await store.aboutPerson(personaId, person, { limit: input.limit });
-        return JSON.stringify({ facts: facts.map(compact) });
+        return JSON.stringify({
+          person: nameOf(profile.person),
+          summary: profile.summary ?? undefined,
+          facts: profile.facts.map(compact),
+        });
       }
       default:
         return fail(`unknown tool ${name}`);
@@ -188,7 +244,7 @@ async function executeMemoryTool(name, args, personaId, ctx = {}) {
 
 /**
  * LangChain tools bound to one persona and turn, the same `tool()` shape LibreChat's built-in
- * agent tools use. `ctx`: { participants, speaker, conversationId, messageId }.
+ * agent tools use. ctx: { participants, speaker, conversationId, messageId, confirmPerson? }.
  */
 function memoryTools(personaId, ctx = {}) {
   const { isEnabled } = require('./connection');
@@ -211,4 +267,5 @@ module.exports = {
   executeMemoryTool,
   memoryTools,
   resolvePerson,
+  compact,
 };
