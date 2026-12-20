@@ -55,10 +55,8 @@ A stack on top of LibreChat v0.8.9. Each patch is one commit with its tests.
 - **Persona memory.** Each persona keeps a graph of what it knows in ArangoDB: facts linked to
   the people they are about, who said them, and the message they came from. It recalls by words
   and through the graph; the owner sees and deletes facts on the persona's Memory tab.
-
 - **Question cards.** Personas post tappable question cards for quizzes and polls. See
   [Question cards](#question-cards).
-
 - **Quick questions and the chat list.** The sidebar no longer grows into a wall of one-question
   chats: it shows a bounded page with a Load more button and ranks chats by importance instead of
   plain recency. An optional Auto-archive setting can move old single-question chats into the
@@ -186,8 +184,9 @@ It is the base for quizzes, polls and games in family chats. Logic in
   `metadata.cardAnswer = {cardId, cardMessageId, prompt, choices, labels, by, correct?}` and
   `metadata.addressedPersonaId`, and sends it to everyone live. One answer per person; `for`
   cards refuse everyone else (403), a second answer gets 409.
-- The floor treats `metadata.addressedPersonaId` like an @mention: that persona replies without a
-  speak decision. It reads the answer as `Name: picked 2 (Robot battery) on "..."`.
+- A message whose `metadata.addressedPersonaId` names a persona is addressed to it: the floor's
+  addressed check takes the same direct-answer path as an @mention, with no speak decision. It
+  reads the answer as `Name: picked 2 (Robot battery) on "..."`.
 - single and poll answer on tap; multi toggles picks and sends them with one button. Answered
   cards lock. Poll cards show the votes per choice with names; other cards list who answered.
   Quiz cards with `reveal` mark the right choice and a wrong pick after answering.
