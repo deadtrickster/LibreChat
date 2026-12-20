@@ -164,7 +164,7 @@ export type MessageIconData = { endpoint?: string | null; isCreatedByUser?: bool
   TConversation,
   'modelLabel'
 > &
-  Pick<TMessage, 'model' | 'iconURL'>;
+  Pick<TMessage, 'model' | 'iconURL' | 'author'>;
 
 /** The props the app's message icon renders from. */
 export type MessageIconProps = {

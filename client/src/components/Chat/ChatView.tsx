@@ -34,6 +34,7 @@ import useTarget from '~/hooks/Chat/target';
 import { useAddedResponse } from '~/hooks';
 import Presentation from './Presentation';
 import WelcomeBackdrop from './Backdrop';
+import CollabLive from './Collab/CollabLive';
 import ChatForm from './Input/ChatForm';
 import { TraceSurface } from './Trace';
 import Lia from '~/components/Lia';
@@ -331,6 +332,10 @@ function ChatViewPane({
                               }) => (
                                 /* Typing a first message is the cue that the list is next. */
                                 <div className="contents" onFocusCapture={warmMessages}>
+                                  <CollabLive
+                                    conversationId={chat.conversation?.conversationId}
+                                    shared={!!chat.conversation?.collabOwner}
+                                  />
                                   <ChatForm
                                     index={index}
                                     routePending={routePending}
