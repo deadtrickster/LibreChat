@@ -137,7 +137,8 @@ export default function useCollabEvents(
           return;
         case 'members':
         case 'member_removed':
-          queryClient.invalidateQueries(['socialConversationMembers', conversationId]);
+          queryClient.invalidateQueries([QueryKeys.socialConversationMembers, conversationId]);
+          queryClient.invalidateQueries([QueryKeys.socialSharedConversations]);
           return;
         default:
           return;
