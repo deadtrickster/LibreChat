@@ -257,6 +257,14 @@ describe('tenant-scoped custom endpoints', () => {
       }).success,
     ).toBe(false);
   });
+
+  it('keeps models.fetchNoCache on a custom endpoint', () => {
+    const parsed = endpointSchema.parse({
+      ...endpoint,
+      models: { default: ['test-model'], fetch: true, fetchNoCache: true },
+    });
+    expect(parsed.models).toMatchObject({ fetch: true, fetchNoCache: true });
+  });
 });
 
 describe('agent model response timeouts', () => {

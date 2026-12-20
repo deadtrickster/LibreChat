@@ -796,7 +796,10 @@ const executeResponse = async (envelope, { req, res }) => {
           primaryConfig,
           endpointOption,
           allowedProviders,
-          getEndpointModels: (endpoint) => getEndpointModelsConfig(req, endpoint),
+          getEndpointModels: (endpoint, options) =>
+            options
+              ? getEndpointModelsConfig(req, endpoint, options)
+              : getEndpointModelsConfig(req, endpoint),
           loadTools,
           requestFiles: [],
           conversationId,

@@ -544,9 +544,10 @@ export interface ValidateAgentModelParams {
   agent: Agent;
   /**
    * Loads the model catalog entry for an endpoint. Only the agent's own provider is requested,
-   * so a request never loads the model lists of endpoints none of its agents use.
+   * so a request never loads the model lists of endpoints none of its agents use. `refresh`
+   * reloads the list from the provider instead of reading a cached one.
    */
-  getEndpointModels: (endpoint: string) => Promise<TModelsConfig>;
+  getEndpointModels: (endpoint: string, options?: { refresh?: boolean }) => Promise<TModelsConfig>;
   logViolation: (
     req: LooseRequest,
     res: Response,
@@ -596,7 +597,8 @@ export async function validateAgentModel(
     };
   }
 
-  const availableModels = modelsConfig[resolveModelCatalogKey(endpoint, modelsConfig)];
+  const catalogKey = resolveModelCatalogKey(endpoint, modelsConfig);
+  const availableModels = modelsConfig[catalogKey];
   if (!availableModels) {
     return {
       isValid: false,
@@ -606,10 +608,23 @@ export async function validateAgentModel(
     };
   }
 
-  const validModel = !!availableModels.find((availableModel) => availableModel === model);
+  const isListed = (models: string[] | undefined): boolean =>
+    Array.isArray(models) && models.includes(model);
 
-  if (validModel) {
+  if (isListed(availableModels)) {
     return { isValid: true };
+  }
+
+  /**
+   * The catalog may have been cached before the provider listed this model (a model
+   * exposed or renamed while the app runs). Ask the provider once more before refusing.
+   */
+  const refreshedConfig = await getEndpointModels(endpoint, { refresh: true });
+  if (refreshedConfig) {
+    const refreshedModels = refreshedConfig[resolveModelCatalogKey(endpoint, refreshedConfig)];
+    if (isListed(refreshedModels)) {
+      return { isValid: true };
+    }
   }
 
   const { ILLEGAL_MODEL_REQ_SCORE: score = 1 } = process.env ?? {};
