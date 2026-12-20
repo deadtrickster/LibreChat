@@ -25,6 +25,7 @@ import { useWorkspace } from '~/components/Workspace/presentation';
 import { leaveGuardAtom } from '~/components/Workspace/Page/guard';
 import ConversationEndpointIcon from './ConversationEndpointIcon';
 import useDrawerViewport from '~/hooks/Nav/useDrawerViewport';
+import SharedMarker from '~/components/Social/SharedMarker';
 import { focusableInRow, resolveRowBeside } from './focus';
 import { areConversationRenderPropsEqual } from './utils';
 import { withBasePath } from '~/utils/redirect';
@@ -552,12 +553,9 @@ function Conversation({
           )}
         </ConvoLink>
       )}
-      {workspace && leading}
-      {!workspace && sharedBadge}
-      {!workspace && conversation.channel && (
-        <span className="me-1 flex shrink-0 items-center">
-          <SlackMark channel={conversation.channel} labelId={slackLabelId} />
-        </span>
+      <SharedMarker conversationId={conversationId} />
+      {isSharedBadgeVisible && (
+        <Link2 className="icon-sm text-text-secondary me-1 shrink-0" aria-hidden="true" />
       )}
       {conversation.pinned === true && !workspace && (
         <UnpinButton {...unpinProps} className="me-1" />

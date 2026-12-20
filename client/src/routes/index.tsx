@@ -77,23 +77,8 @@ const loadResponseReview = () =>
     Component: m.default,
   }));
 
-/** Where a provider returns after an install; nothing of it is needed until someone connects. */
-const loadEventsConnect = () =>
-  importWithRecovery(() => import('./EventsConnect')).then((m) => ({ Component: m.default }));
-
-/** Everything that runs an agent unattended: schedules and event subscriptions together. */
-const loadAutomations = () =>
-  importWithRecovery(() => import('./Automations')).then((m) => ({ Component: m.default }));
-const loadEventsRedirect = () =>
-  importWithRecovery(() => import('./Automations')).then((m) => ({
-    Component: m.EventsRedirect,
-  }));
-
-const loadArtifact = () =>
-  importWithRecovery(() => import('./Artifact')).then((m) => ({ Component: m.default }));
-
-const loadLibrary = () =>
-  importWithRecovery(() => import('~/components/Exhibit/library/Gate')).then((m) => ({
+const loadContacts = () =>
+  importWithRecovery(() => import('~/components/Social/ContactsView')).then((m) => ({
     Component: m.default,
   }));
 
@@ -367,6 +352,10 @@ export const router = createBrowserRouter(
                 {
                   path: 'projects/:projectId',
                   element: <Moved to="/workspace/projects/:projectId" />,
+                },
+                {
+                  path: 'contacts',
+                  lazy: loadContacts,
                 },
                 {
                   path: 'agents',

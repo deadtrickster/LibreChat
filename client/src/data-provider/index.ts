@@ -13,6 +13,7 @@ export * from './Memories';
 export * from './Messages';
 export * from './Misc';
 export * from './Projects';
+export * from './Social';
 /* Scheduled chats */
 export * from './Schedules';
 export * from './Subagents';
