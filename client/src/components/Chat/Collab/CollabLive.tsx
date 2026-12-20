@@ -8,31 +8,15 @@ import { useLocalize } from '~/hooks';
 
 const TYPING_REPORT_MS = 3_000;
 
-/**
- * Live layer of a shared conversation: follows its events, reports this user's typing, and
- * shows who else is typing or about to speak. Renders nothing for an unshared conversation.
- */
-function CollabLive({
-  conversationId,
-  shared,
-}: {
-  conversationId?: string | null;
-  shared: boolean;
-}) {
+/** Follows a shared conversation's events, reports typing, shows who else is typing. */
+function LiveLayer({ conversationId }: { conversationId: string }) {
   const localize = useLocalize();
-  const socialEnabled = useSocialEnabled();
-  const routed = !!conversationId && conversationId !== 'new';
-  /* The owner's conversation becomes shared on the first invite, before it is refetched. */
-  const { data: members = [] } = useConversationMembersQuery(conversationId ?? '', {
-    enabled: socialEnabled && routed,
-  });
-  const enabled = socialEnabled && routed && (shared || members.length > 1);
-  const typing = useCollabEvents(conversationId ?? undefined, enabled);
+  const typing = useCollabEvents(conversationId, true);
   const text = useWatch({ name: 'text' }) as string | undefined;
   const lastReportRef = useRef(0);
 
   useEffect(() => {
-    if (!enabled || !conversationId || !text) {
+    if (!text) {
       return;
     }
     const now = Date.now();
@@ -41,9 +25,9 @@ function CollabLive({
     }
     lastReportRef.current = now;
     dataService.sendConversationTyping(conversationId).catch(() => undefined);
-  }, [conversationId, enabled, text]);
+  }, [conversationId, text]);
 
-  if (!enabled || typing.length === 0) {
+  if (typing.length === 0) {
     return null;
   }
   const names = typing.map((actor) => actor.name || localize('com_ui_collab_someone'));
@@ -57,6 +41,29 @@ function CollabLive({
       {localize('com_ui_collab_typing', { 0: names.join(', ') })}
     </div>
   );
+}
+
+/**
+ * Live layer of a shared conversation. Renders nothing while the social feature is off or the
+ * conversation has nobody else in it.
+ */
+function CollabLive({
+  conversationId,
+  shared,
+}: {
+  conversationId?: string | null;
+  shared: boolean;
+}) {
+  const socialEnabled = useSocialEnabled();
+  const routed = !!conversationId && conversationId !== 'new';
+  /* The owner's conversation becomes shared on the first invite, before it is refetched. */
+  const { data: members = [] } = useConversationMembersQuery(conversationId ?? '', {
+    enabled: socialEnabled && routed,
+  });
+  if (!socialEnabled || !routed || !(shared || members.length > 1)) {
+    return null;
+  }
+  return <LiveLayer conversationId={conversationId as string} />;
 }
 
 export default memo(CollabLive);
