@@ -14,9 +14,22 @@ jest.mock('recoil', () => ({
   useSetRecoilState: jest.fn(),
 }));
 
-jest.mock('librechat-data-provider', () => ({
-  ...jest.requireActual('librechat-data-provider'),
-  replaceSpecialVars: jest.fn(({ text }) => text),
+const mockPostPersonaMessage = jest.fn();
+let mockPersonas: unknown[] | undefined;
+
+jest.mock('librechat-data-provider', () => {
+  const actual = jest.requireActual('librechat-data-provider');
+  return {
+    Constants: actual.Constants,
+    addressedPersona: actual.addressedPersona,
+    postPersonaMessage: (...args: unknown[]) => mockPostPersonaMessage(...args),
+    replaceSpecialVars: jest.fn(({ text }) => text),
+  };
+});
+
+jest.mock('librechat-data-provider/react-query', () => ({
+  usePersonasEnabledQuery: () => ({ data: { enabled: true } }),
+  useConversationPersonasQuery: () => ({ data: mockPersonas }),
 }));
 
 jest.mock('~/Providers', () => ({
@@ -57,6 +70,8 @@ describe('useSubmitMessage', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+    mockPersonas = undefined;
+    mockPostPersonaMessage.mockResolvedValue({ message: {} });
     mockUseRecoilValue.mockReturnValue(false);
     mockUseSetRecoilState.mockReturnValue(mockSetActivePrompt);
     mockUseAuthContext.mockReturnValue({ user: { id: 'user-1' } });
@@ -202,5 +217,73 @@ describe('useSubmitMessage', () => {
       expect.objectContaining({ overrideReasoning: override }),
     );
     expect(reset).not.toHaveBeenCalled();
+  });
+
+  describe('in a conversation with personas', () => {
+    const setValue = jest.fn();
+    beforeEach(() => {
+      mockPersonas = [{ personaId: 'vega', name: 'Vega', homeConversationId: 'home' }];
+      mockUseChatFormContext.mockReturnValue({ reset, setValue, getValues: jest.fn(() => '') });
+      mockUseChatContext.mockReturnValue({
+        ask,
+        index: 0,
+        getMessages,
+        setMessages,
+        conversation: { conversationId: 'convo-1' },
+        files: new Map(),
+      });
+    });
+
+    it('a message to a persona is posted to it, with no model turn', () => {
+      const { result } = renderHook(() => useSubmitMessage());
+      act(() => {
+        result.current.submitMessage({ text: 'Вега, сколько лап у паука?' });
+      });
+      expect(ask).not.toHaveBeenCalled();
+      expect(mockPostPersonaMessage).toHaveBeenCalledWith('convo-1', {
+        text: 'Вега, сколько лап у паука?',
+        messageId: expect.any(String),
+        parentMessageId: 'assistant-message',
+      });
+      expect(setMessages).toHaveBeenCalledWith([
+        { messageId: 'assistant-message' },
+        expect.objectContaining({
+          isCreatedByUser: true,
+          conversationId: 'convo-1',
+          text: 'Вега, сколько лап у паука?',
+        }),
+      ]);
+      expect(reset).toHaveBeenCalled();
+    });
+
+    it('a refused post takes the message back and returns the text to the composer', async () => {
+      mockPostPersonaMessage.mockRejectedValueOnce(new Error('409'));
+      const { result } = renderHook(() => useSubmitMessage());
+      await act(async () => {
+        result.current.submitMessage({ text: 'Vega, hi' });
+      });
+      expect(setValue).toHaveBeenCalledWith('text', 'Vega, hi');
+    });
+
+    it('other messages and messages with files take the normal turn', () => {
+      const { result } = renderHook(() => useSubmitMessage());
+      act(() => {
+        result.current.submitMessage({ text: 'nice weather' });
+      });
+      mockUseChatContext.mockReturnValue({
+        ask,
+        index: 0,
+        getMessages,
+        setMessages,
+        conversation: { conversationId: 'convo-1' },
+        files: new Map([['f', {}]]),
+      });
+      const withFile = renderHook(() => useSubmitMessage());
+      act(() => {
+        withFile.result.current.submitMessage({ text: 'Vega, look at this' });
+      });
+      expect(ask).toHaveBeenCalledTimes(2);
+      expect(mockPostPersonaMessage).not.toHaveBeenCalled();
+    });
   });
 });

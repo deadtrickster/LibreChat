@@ -86,7 +86,7 @@ function setup({
     }),
     getUserById: jest.fn(async (id) => ({ _id: id, role: 'USER' })),
     isBusy: jest.fn(async () => false),
-    publish: jest.fn(),
+    publish: jest.fn((_id, event) => deps.listeners.forEach((l) => l(event))),
     listeners: [],
     subscribe: jest.fn((_id, listener) => {
       deps.listeners.push(listener);
@@ -220,13 +220,13 @@ describe('persona floor', () => {
     const t = setup({ settings: { threshold: 1 } });
     const chosen = await t.post(human('@trinity what do you see?'));
     expect(t.generator.decide).not.toHaveBeenCalled();
-    expect(chosen).toMatchObject({ forced: true, persona: { personaId: 'trinity' } });
-    expect((await t.fire()).sender).toBe('Trinity');
+    expect(chosen).toMatchObject({ forced: true, delay: 0, persona: { personaId: 'trinity' } });
+    expect((await chosen.turn).sender).toBe('Trinity');
   });
 
   test('a model reply landing after a mention neither doubles nor drops the forced turn', async () => {
     const t = setup({ settings: { threshold: 1 } });
-    await t.post(human('@neo explain'));
+    const chosen = await t.post(human('@neo explain'));
     const modelReply = {
       messageId: 'ai-1',
       conversationId: CONVO,
@@ -235,8 +235,9 @@ describe('persona floor', () => {
       text: 'model answer',
     };
     expect(await t.post(modelReply)).toBeNull();
-    expect(t.timers).toHaveLength(1);
-    expect((await t.fire()).sender).toBe('Neo');
+    expect(t.timers).toHaveLength(0);
+    expect((await chosen.turn).sender).toBe('Neo');
+    expect(t.saved).toHaveLength(1);
   });
 
   test('cooldown keeps a persona that just spoke out of the next decision', async () => {
@@ -262,8 +263,8 @@ describe('persona floor', () => {
     }));
     homeMessages[5].summary = 'Neo learned kung fu.';
     const t = setup({ homeMessages, personas: [neo] });
-    await t.post(human('@Neo how are you?'));
-    const reply = await t.fire();
+    const chosen = await t.post(human('@Neo how are you?'));
+    const reply = await chosen.turn;
 
     const call = t.generator.reply.mock.calls[0][0];
     expect(call.persona.personaId).toBe('neo');
@@ -380,6 +381,165 @@ describe('persona floor', () => {
     const chosen = await t.post(human('hi'));
     expect(t.deps.isBusy).toHaveBeenCalledTimes(3);
     expect(chosen.persona.personaId).toBe('neo');
+  });
+});
+
+describe('direct address', () => {
+  test.each([
+    ['@trinity what do you see?', 'trinity', 'mention'],
+    ['Trinity, what do you see?', 'trinity', 'name'],
+    ['Тринити, что ты видишь?', 'trinity', 'name'],
+    ['Нео, ты где?', 'neo', 'name'],
+    ['Hallo Neo, wie geht es dir?', 'neo', 'name'],
+  ])('%s takes the floor at once: no decision call, no delay', async (text, id, reason) => {
+    const t = setup({ settings: { threshold: 1 } });
+    const chosen = await t.post(human(text));
+    expect(chosen).toMatchObject({ addressed: true, reason, delay: 0, persona: { personaId: id } });
+    expect(t.generator.decide).not.toHaveBeenCalled();
+    expect(t.timers).toHaveLength(0);
+    const reply = await chosen.turn;
+    expect(reply.metadata.personaId).toBe(id);
+    expect(t.generator.reply.mock.calls[0][0]).toMatchObject({ addressed: true });
+  });
+
+  test('a message naming its persona in metadata.addressedPersonaId takes the floor at once', async () => {
+    const t = setup({ settings: { threshold: 1 } });
+    const chosen = await t.post(
+      human('the blue one', { metadata: { addressedPersonaId: 'trinity' } }),
+    );
+    expect(chosen).toMatchObject({ addressed: true, reason: 'reply', delay: 0 });
+    expect(t.generator.decide).not.toHaveBeenCalled();
+    expect((await chosen.turn).sender).toBe('Trinity');
+  });
+
+  test('a question is addressed to the only persona present', async () => {
+    const t = setup({ personas: [neo] });
+    const chosen = await t.post(human('what is the matrix?'));
+    expect(chosen).toMatchObject({ addressed: true, reason: 'only', delay: 0 });
+    expect(t.generator.decide).not.toHaveBeenCalled();
+    expect((await chosen.turn).sender).toBe('Neo');
+  });
+
+  test('an unaddressed message still decides and waits a random delay', async () => {
+    const t = setup({ decisions: { neo: { speak: true, urgency: 0.9 } } });
+    const chosen = await t.post(human('nice weather today'));
+    expect(chosen.addressed).toBeUndefined();
+    expect(t.generator.decide).toHaveBeenCalledTimes(2);
+    expect(t.timers).toHaveLength(1);
+    expect(t.timers[0].ms).toBeGreaterThanOrEqual(1500);
+    expect(t.timers[0].ms).toBeLessThanOrEqual(6000);
+    expect(t.generator.reply).not.toHaveBeenCalled();
+  });
+
+  test('a paused floor does not answer even when addressed', async () => {
+    const t = setup({ settings: { paused: true } });
+    expect(await t.post(human('Neo, hello?'))).toBeNull();
+    expect(t.generator.reply).not.toHaveBeenCalled();
+  });
+
+  test('the reply prompt carries the language of the message', async () => {
+    const t = setup();
+    const chosen = await t.post(human('Нео, сколько лап у паука?'));
+    await chosen.turn;
+    const { prompt } = t.generator.reply.mock.calls[0][0];
+    expect(prompt.instructions).toContain('The last message is in Russian. Answer in Russian.');
+    expect(prompt.messages.at(-1)).toEqual({
+      role: 'user',
+      content: '[Neo, it is your turn to speak. Answer in Russian.]',
+    });
+  });
+});
+
+describe('streaming', () => {
+  const tokens =
+    (parts, text = parts.join('')) =>
+    async ({ onToken }) => {
+      for (const part of parts) {
+        onToken(part);
+      }
+      return text;
+    };
+
+  const participant = (t) => {
+    const events = [];
+    t.deps.subscribe(CONVO, (event) => events.push(event));
+    return events;
+  };
+
+  test('deltas reach every participant in order, then the end, then the saved message once', async () => {
+    const t = setup();
+    const alice = participant(t);
+    const bob = participant(t);
+    t.generator.reply.mockImplementationOnce(tokens(['Hel', 'lo, ', 'Morpheus']));
+    const chosen = await t.post(human('@neo hi'));
+    const reply = await chosen.turn;
+
+    for (const events of [alice, bob]) {
+      const persona = events.filter((e) => e.type !== 'typing');
+      expect(persona.map((e) => [e.type, e.index, e.delta ?? e.status])).toEqual([
+        ['persona_delta', 0, 'Hel'],
+        ['persona_delta', 3, 'lo, '],
+        ['persona_delta', 7, 'Morpheus'],
+        ['persona_stream_end', undefined, 'done'],
+        ['message', undefined, undefined],
+      ]);
+      expect(persona[0]).toMatchObject({
+        personaId: 'neo',
+        messageId: reply.messageId,
+        message: { messageId: reply.messageId, sender: 'Neo', iconURL: '/images/neo.png' },
+      });
+      expect(persona[4].message.text).toBe('Hello, Morpheus');
+    }
+    expect(t.deps.saveMessage).toHaveBeenCalledTimes(1);
+    expect(t.saved[0].text).toBe('Hello, Morpheus');
+  });
+
+  test('a human post mid-stream stops it and keeps what was already said', async () => {
+    const t = setup();
+    const events = participant(t);
+    let spoke;
+    const speaking = new Promise((r) => (spoke = r));
+    t.generator.reply.mockImplementationOnce(
+      ({ onToken, signal }) =>
+        new Promise((resolve) => {
+          onToken('Once upon ');
+          onToken('a time');
+          signal.addEventListener('abort', () => resolve('Once upon a time there was'));
+          spoke();
+        }),
+    );
+    const chosen = await t.post(human('@neo tell a story'));
+    await speaking;
+    await t.post(human('wait, stop'));
+    expect(await chosen.turn).toMatchObject({
+      text: 'Once upon a time',
+      metadata: { personaId: 'neo', interrupted: true },
+    });
+    expect(t.deps.saveMessage).toHaveBeenCalledTimes(1);
+    expect(events.find((e) => e.type === 'persona_stream_end')).toMatchObject({
+      status: 'interrupted',
+    });
+
+    t.generator.decide.mockClear();
+    await t.floor.onMessage(t.saved[0]);
+    expect(t.generator.decide).not.toHaveBeenCalled();
+  });
+
+  test('a human typing does not cut a persona that is already speaking', async () => {
+    const t = setup();
+    let finish;
+    t.generator.reply.mockImplementationOnce(
+      ({ onToken }) =>
+        new Promise((resolve) => {
+          onToken('Hi');
+          finish = () => resolve('Hi there');
+        }),
+    );
+    const chosen = await t.post(human('@neo hi'));
+    await new Promise((r) => setImmediate(r));
+    t.floor.onHumanTyping(CONVO);
+    finish();
+    expect((await chosen.turn).text).toBe('Hi there');
   });
 });
 

@@ -62,12 +62,31 @@ describeArango('Personas', () => {
         endpoint: 'openAI',
         model: 'gpt-4.1',
         modelLabel: 'Neo',
-        promptPrefix: 'You doubt everything.',
+        promptPrefix: expect.stringMatching(
+          /^You doubt everything\.\n\nYou speak Russian, English and German\./,
+        ),
         iconURL: '/images/neo.png',
       }),
       expect.anything(),
     );
     expect(await service.getPersona(personaId)).toMatchObject({ homeConversationId });
+  });
+
+  test('a fast model is kept, and the home chat runs on it', async () => {
+    const fast = { endpoint: 'Local', model: 'quick-1', endpointType: 'custom' };
+    const { personaId, homeConversationId } = await service.createPersona(A, {
+      ...neoSpec,
+      fast,
+    });
+    expect(await service.getPersona(personaId)).toMatchObject({ fast, model: 'gpt-4.1' });
+    expect(mockSaveConvo.mock.calls[0][1]).toMatchObject({
+      conversationId: homeConversationId,
+      endpoint: 'Local',
+      model: 'quick-1',
+    });
+    const cleared = await service.updatePersona(A, personaId, { fast: null });
+    expect(cleared.fast).toBeNull();
+    expect(mockSaveConvo.mock.calls[1][1]).toMatchObject({ endpoint: 'openAI', model: 'gpt-4.1' });
   });
 
   test('an agent persona gets an agents home conversation', async () => {
@@ -101,7 +120,10 @@ describeArango('Personas', () => {
     expect(updated.instructions).toBe('Calmer now.');
     expect(mockSaveConvo).toHaveBeenLastCalledWith(
       { userId: A },
-      expect.objectContaining({ conversationId: homeConversationId, promptPrefix: 'Calmer now.' }),
+      expect.objectContaining({
+        conversationId: homeConversationId,
+        promptPrefix: expect.stringMatching(/^Calmer now\./),
+      }),
       expect.objectContaining({ noUpsert: true }),
     );
     expect((await service.listPersonas(A)).map((p) => p.name)).toEqual(['Neo']);

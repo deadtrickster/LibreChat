@@ -17,6 +17,10 @@ export type CollabEvent = {
   actor?: CollabActor;
   holder?: CollabActor;
   message?: TMessage;
+  messageId?: string;
+  index?: number;
+  delta?: string;
+  status?: string;
 };
 
 const EVENT_TYPES = [
@@ -29,6 +33,8 @@ const EVENT_TYPES = [
   'persona_typing',
   'persona_idle',
   'persona_message',
+  'persona_delta',
+  'persona_stream_end',
   'members',
   'floor',
   'floor_released',
@@ -51,6 +57,36 @@ export function upsertMessage(messages: TMessage[] | undefined, message: TMessag
   const next = list.slice();
   next[index] = { ...list[index], ...message };
   return next;
+}
+
+export type PersonaStreams = Map<string, string>;
+
+/**
+ * Applies a persona's streamed tokens to the cached messages: the reply grows under the
+ * persona's name and avatar, `unfinished` until the saved message replaces it. A missed delta
+ * stops the growth; a stream dropped before its first word is removed.
+ */
+export function applyPersonaStream(
+  streams: PersonaStreams,
+  messages: TMessage[] | undefined,
+  event: CollabEvent,
+): TMessage[] {
+  const list = messages ?? [];
+  const id = event.messageId;
+  if (!id) {
+    return list;
+  }
+  if (event.type === 'persona_stream_end') {
+    streams.delete(id);
+    return event.status === 'dropped' ? list.filter((m) => m.messageId !== id) : list;
+  }
+  const text = streams.get(id) ?? '';
+  if (typeof event.delta !== 'string' || event.index !== text.length || !event.message) {
+    return list;
+  }
+  const next = text + event.delta;
+  streams.set(id, next);
+  return upsertMessage(list, { ...event.message, messageId: id, text: next, unfinished: true });
 }
 
 /**
@@ -78,6 +114,7 @@ export default function useCollabEvents(
     let retryMs = RETRY_MIN_MS;
     let retryTimer: ReturnType<typeof setTimeout> | undefined;
     const messagesKey = [QueryKeys.messages, conversationId];
+    const streams: PersonaStreams = new Map();
 
     const fromOther = (event: CollabEvent) => {
       const id = event.userId ?? event.actor?.id;
@@ -114,6 +151,22 @@ export default function useCollabEvents(
           if (event.personaId) {
             const id = event.personaId;
             setTyping(({ [id]: _idle, ...rest }) => rest);
+          }
+          return;
+        case 'persona_delta':
+        case 'persona_stream_end':
+          queryClient.setQueryData<TMessage[]>(messagesKey, (messages) =>
+            applyPersonaStream(streams, messages, event),
+          );
+          if (event.personaId) {
+            const id = event.personaId;
+            setTyping((prev) => {
+              if (!(id in prev)) {
+                return prev;
+              }
+              const { [id]: _speaking, ...rest } = prev;
+              return rest;
+            });
           }
           return;
         case 'persona_message':
