@@ -522,6 +522,11 @@ export default defineConfig(({ command }) => ({
                   if (/\/(?:html-to-image|export-from-json|downloadjs)\//.test(normalizedId)) {
                     return 'export-tools';
                   }
+                  /** three.js is imported only by the lazy STL viewer; in `vendor` every page
+                   *  downloaded and evaluated it at boot. */
+                  if (normalizedId.includes('/node_modules/three/')) {
+                    return 'three';
+                  }
 
                   // Everything else falls into a generic vendor chunk.
                   return 'vendor';
