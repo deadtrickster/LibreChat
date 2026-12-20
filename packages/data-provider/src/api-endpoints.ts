@@ -1114,3 +1114,25 @@ export const sharePointDownload = (driveId: string, itemId: string) =>
   `${BASE_URL}/api/auth/sharepoint-download?${new URLSearchParams({ driveId, itemId })}`;
 
 export const resetToolApprovalGrants = (): string => `${BASE_URL}/api/agents/tools/approvals/reset`;
+
+/* Social graph */
+export const social = () => `${BASE_URL}/api/social`;
+export const socialEnabled = () => `${social()}/enabled`;
+export const socialContacts = () => `${social()}/contacts`;
+export const socialContact = (userId: string) =>
+  `${socialContacts()}/${encodeURIComponent(userId)}`;
+export const socialContactRequests = () => `${socialContacts()}/requests`;
+export const socialContactRequest = (requestId: string) =>
+  `${socialContactRequests()}/${encodeURIComponent(requestId)}`;
+export const socialGroups = () => `${social()}/groups`;
+export const socialGroup = (groupId: string) => `${socialGroups()}/${encodeURIComponent(groupId)}`;
+export const socialGroupMembers = (groupId: string) => `${socialGroup(groupId)}/members`;
+export const socialGroupMember = (groupId: string, userId: string) =>
+  `${socialGroupMembers(groupId)}/${encodeURIComponent(userId)}`;
+export const socialConversationMembers = (conversationId: string) =>
+  `${social()}/conversations/${encodeURIComponent(conversationId)}/members`;
+export const socialConversationMember = (conversationId: string, userId: string) =>
+  `${socialConversationMembers(conversationId)}/${encodeURIComponent(userId)}`;
+export const socialConversationLeave = (conversationId: string) =>
+  `${social()}/conversations/${encodeURIComponent(conversationId)}/leave`;
+export const socialSharedConversations = () => `${social()}/conversations/shared`;
