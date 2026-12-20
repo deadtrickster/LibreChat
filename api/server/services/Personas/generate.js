@@ -140,7 +140,8 @@ async function runGeneration({
       llmConfig,
       tools,
       instructions: [llm.agentInstructions, instructions].filter(Boolean).join('\n\n'),
-      toolEnd: true,
+      /* After a memory tool the model goes on to answer; ending there left half a reply. */
+      toolEnd: false,
     },
     returnContent: true,
   });

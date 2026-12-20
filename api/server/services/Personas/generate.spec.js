@@ -69,6 +69,7 @@ describe('persona generation', () => {
       type: 'standard',
       tools: [tool],
       instructions: 'Agent base.\n\nPersona part.',
+      toolEnd: false,
       llmConfig: { provider: 'openAI', model: 'gpt-4.1', streaming: false, disableStreaming: true },
     });
     const [inputs, config] = mockProcessStream.mock.calls[0];
