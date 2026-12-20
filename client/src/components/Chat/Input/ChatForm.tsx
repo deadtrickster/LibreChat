@@ -71,19 +71,19 @@ import useComposerRestore from '~/hooks/Input/useComposerRestore';
 import { useChatSettings } from '~/Providers/ChatSettingsContext';
 import usePastedTextEdit from '~/hooks/Files/usePastedTextEdit';
 import useAskAnswerMode from '~/hooks/Input/useAskAnswerMode';
+import PersonaVoice from '~/components/Personas/PersonaVoice';
 import { useTargetContext } from '~/Providers/TargetContext';
 import useAttachTarget from '~/hooks/Input/useAttachTarget';
+import { useSendOnRelease } from '~/hooks/Input/pushToTalk';
 import { chatDirectionAtom } from '~/store/chatDirection';
+import { useSocialEnabled } from '~/data-provider/Social';
 import ProjectLandingChip from '../ProjectLandingChip';
 import useHasAccess from '~/hooks/Roles/useHasAccess';
 import useDictation from '~/hooks/Input/useDictation';
-import { useSendOnRelease } from '~/hooks/Input/pushToTalk';
 import { useGetStartupConfig } from '~/data-provider';
-import { useSocialEnabled } from '~/data-provider/Social';
 import { lazyWithRecovery } from '~/lib/assets/lazy';
 import TextareaHeader from './TextareaHeader';
 import AutoPlayAudio from './AutoPlayAudio';
-import PersonaVoice from '~/components/Personas/PersonaVoice';
 import { mainTextareaId } from '~/common';
 import Actions from './Composer/Actions';
 import Queue from './Composer/Queue';
@@ -335,7 +335,7 @@ const ChatForm = memo(function ChatForm({
     [isActionPending],
   );
 
-  const { submitMessage, submitPrompt } = useSubmitMessage();
+  const { submitMessage, submitPrompt, inviteNotice } = useSubmitMessage();
   const codeWorkspace = useCodeWorkspace(conversation, addedConvo);
 
   /** Queued/steered sends carry their FULL submission context: explicit
@@ -863,6 +863,11 @@ const ChatForm = memo(function ChatForm({
       {(isPreparingFromUrl || urlSettingsError) && (
         <p role="status" className="text-text-secondary px-5 pb-2 text-sm">
           {localize(urlSettingsError ? 'com_ui_url_settings_failed' : 'com_ui_sending')}
+        </p>
+      )}
+      {inviteNotice.length > 0 && (
+        <p role="status" className="text-text-secondary px-5 pb-2 text-sm">
+          {localize('com_social_only_owner_can_invite', { 0: inviteNotice.join(', ') })}
         </p>
       )}
       {(codeWorkspace.state === 'choose' || codeWorkspace.state === 'missing') && (

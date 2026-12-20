@@ -38,7 +38,7 @@ jest.mock('~/server/middleware', () => {
 const { createModels } = require('@librechat/data-schemas');
 
 createModels(mongoose);
-require('~/models');
+const db = require('~/models');
 const { GenerationJobManager } = require('@librechat/api');
 const BaseClient = require('~/app/clients/BaseClient');
 const Collab = require('./index');
@@ -426,5 +426,337 @@ describe('live events', () => {
   it('refuses the event stream to non-participants', async () => {
     const res = await request(app).get(`/api/convos/${other}/events`).set('x-user', 'member');
     expect(res.status).toBe(404);
+  });
+});
+
+/** Opens a participant's live stream, waits for `ready` and hands the text reader over. */
+async function withEvents(userId, run) {
+  await Collab.markShared(shared, owner);
+  const server = http.createServer(app).listen(0);
+  const { port } = server.address();
+  let body = '';
+  let markReady;
+  const ready = new Promise((resolve) => (markReady = resolve));
+  const req = http.get(
+    { port, path: `/api/convos/${shared}/events`, headers: { 'x-user': userId } },
+    (res) => {
+      if (res.statusCode !== 200) {
+        res.resume();
+        markReady(new Error(`events answered ${res.statusCode}`));
+        return;
+      }
+      res.setEncoding('utf8');
+      res.on('data', (chunk) => {
+        body += chunk;
+        if (body.includes('event: ready')) {
+          markReady();
+        }
+      });
+    },
+  );
+  try {
+    const failure = await ready;
+    if (failure instanceof Error) {
+      throw failure;
+    }
+    await run(() => body);
+  } finally {
+    req.destroy();
+    server.close();
+  }
+}
+
+/** Polls the collected SSE text until `predicate` holds. */
+async function waitFor(read, predicate, ms = 3000) {
+  const until = Date.now() + ms;
+  while (Date.now() < until) {
+    if (predicate(read())) {
+      return read();
+    }
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+  throw new Error(`timed out waiting for the event: ${read().slice(-400)}`);
+}
+
+describe('live message events', () => {
+  const messageEvents = (text) =>
+    text
+      .split('\n\n')
+      .filter((frame) => frame.startsWith('event: message'))
+      .map((frame) => JSON.parse(frame.split('data: ')[1]));
+
+  it('a member’s human message, the assistant reply and a persona reply reach the owner', async () => {
+    await withEvents('owner', async (read) => {
+      await db.saveMessage(
+        { userId: member },
+        {
+          messageId: 'h-member',
+          parentMessageId: 'q2',
+          conversationId: shared,
+          user: member,
+          isCreatedByUser: true,
+          sender: 'User',
+          text: 'from Alex',
+        },
+        { context: 'test - member message' },
+      );
+      await db.saveMessage(
+        { userId: member },
+        {
+          messageId: 'a-member',
+          parentMessageId: 'h-member',
+          conversationId: shared,
+          user: member,
+          isCreatedByUser: false,
+          sender: 'AI',
+          text: 'the reply to his turn',
+        },
+        { context: 'test - member reply' },
+      );
+      await db.saveMessage(
+        { userId: owner },
+        {
+          messageId: 'p-owner',
+          parentMessageId: 'a-member',
+          conversationId: shared,
+          user: owner,
+          isCreatedByUser: false,
+          sender: 'Vega',
+          text: 'a persona answer',
+          metadata: { personaId: 'p1' },
+        },
+        { context: 'test - persona reply' },
+      );
+      const text = await waitFor(read, (body) =>
+        ['h-member', 'a-member', 'p-owner'].every((id) => body.includes(`"messageId":"${id}"`)),
+      );
+      const events = messageEvents(text);
+      const byId = Object.fromEntries(
+        events.map((event) => [event.message.messageId, event.message]),
+      );
+      expect(byId['h-member']).toMatchObject({
+        conversationId: shared,
+        isCreatedByUser: true,
+        text: 'from Alex',
+        author: { id: member, name: 'Son', kind: 'user' },
+      });
+      expect(byId['h-member'].user).toBeUndefined();
+      expect(byId['a-member']).toMatchObject({
+        isCreatedByUser: false,
+        text: 'the reply to his turn',
+      });
+      expect(byId['p-owner']).toMatchObject({ sender: 'Vega', text: 'a persona answer' });
+    });
+  });
+
+  it('the owner’s human message, the assistant reply and a persona reply reach the member', async () => {
+    await withEvents('member', async (read) => {
+      await db.saveMessage(
+        { userId: owner },
+        {
+          messageId: 'h-owner',
+          parentMessageId: 'q2',
+          conversationId: shared,
+          user: owner,
+          isCreatedByUser: true,
+          sender: 'User',
+          text: 'from Dad',
+        },
+        { context: 'test - owner message' },
+      );
+      await db.saveMessage(
+        { userId: owner },
+        {
+          messageId: 'a-owner',
+          parentMessageId: 'h-owner',
+          conversationId: shared,
+          user: owner,
+          isCreatedByUser: false,
+          sender: 'AI',
+          text: 'the reply to his turn',
+        },
+        { context: 'test - owner reply' },
+      );
+      const text = await waitFor(read, (body) =>
+        ['h-owner', 'a-owner'].every((id) => body.includes(`"messageId":"${id}"`)),
+      );
+      const events = messageEvents(text);
+      const byId = Object.fromEntries(
+        events.map((event) => [event.message.messageId, event.message]),
+      );
+      expect(byId['h-owner']).toMatchObject({
+        text: 'from Dad',
+        author: { id: owner, name: 'Dad' },
+      });
+      expect(byId['a-owner']).toMatchObject({ text: 'the reply to his turn' });
+    });
+  });
+
+  it('a message saved outside any shared conversation is not announced there', async () => {
+    await withEvents('owner', async (read) => {
+      await db.saveMessage(
+        { userId: owner },
+        {
+          messageId: 'h-other',
+          parentMessageId: 'p1',
+          conversationId: other,
+          user: owner,
+          isCreatedByUser: true,
+          sender: 'User',
+          text: 'private note',
+        },
+        { context: 'test - other conversation' },
+      );
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      expect(read()).not.toContain('h-other');
+    });
+  });
+});
+
+describe('shared files', () => {
+  const { File, Message } = mongoose.models;
+
+  it('a member reads files attached to the shared chat, and nothing outside it', async () => {
+    await File.create([
+      {
+        user: owner,
+        file_id: 'f-gen',
+        filename: 'gen.png',
+        filepath: `/images/${owner}/gen.png`,
+        type: 'image/png',
+        bytes: 1,
+        object: 'file',
+      },
+      {
+        user: owner,
+        file_id: 'f-up',
+        filename: 'up.png',
+        filepath: `/images/${owner}/f-up__up.png`,
+        type: 'image/png',
+        bytes: 1,
+        object: 'file',
+      },
+    ]);
+    await Message.create([
+      {
+        messageId: 'gen-msg',
+        parentMessageId: 'q2',
+        conversationId: shared,
+        user: owner,
+        isCreatedByUser: false,
+        sender: 'AI',
+        text: 'an image',
+        attachments: [
+          { file_id: 'f-gen', filename: 'gen.png', filepath: `/images/${owner}/gen.png` },
+        ],
+      },
+      {
+        messageId: 'up-msg',
+        parentMessageId: 'gen-msg',
+        conversationId: shared,
+        user: owner,
+        isCreatedByUser: true,
+        sender: 'User',
+        text: 'my upload',
+        files: [
+          {
+            file_id: 'f-up',
+            filename: 'up.png',
+            filepath: `/images/${owner}/f-up__up.png`,
+            type: 'image/png',
+          },
+        ],
+      },
+    ]);
+    expect((await request(app).get('/file/f-gen').set('x-user', 'member')).status).toBe(200);
+    expect((await request(app).get('/file/f-up').set('x-user', 'member')).status).toBe(200);
+    expect((await request(app).get('/file/f-gen').set('x-user', 'outsider')).status).toBe(403);
+    expect((await request(app).get('/file/f-up').set('x-user', 'outsider')).status).toBe(403);
+
+    const history = await request(app).get(`/api/messages/${shared}`).set('x-user', 'member');
+    expect(history.status).toBe(200);
+    const gen = history.body.find((m) => m.messageId === 'gen-msg');
+    expect(gen.attachments[0].filepath).toBe(`/images/${owner}/gen.png`);
+    const up = history.body.find((m) => m.messageId === 'up-msg');
+    expect(up.files[0].filepath).toBe(`/images/${owner}/f-up__up.png`);
+  });
+
+  it('an image path is readable for a shared chat only, and only under its author’s id', async () => {
+    await Message.create([
+      {
+        messageId: 'img-shared',
+        parentMessageId: 'q2',
+        conversationId: shared,
+        user: owner,
+        isCreatedByUser: false,
+        sender: 'AI',
+        text: 'shared image',
+        attachments: [{ file_id: 'f-gen', filepath: `/images/${owner}/gen.png` }],
+      },
+      {
+        messageId: 'img-other',
+        parentMessageId: 'p1',
+        conversationId: other,
+        user: owner,
+        isCreatedByUser: false,
+        sender: 'AI',
+        text: 'private image',
+        attachments: [{ file_id: 'f-priv', filepath: `/images/${owner}/private.png` }],
+      },
+    ]);
+    const path = `/images/${owner}/gen.png`;
+    expect(
+      await Collab.sharedFileAccess({ userId: member, ownerId: owner, filepaths: [path] }),
+    ).toMatchObject({ conversationId: shared, authorId: owner });
+    expect(
+      await Collab.sharedFileAccess({
+        userId: member,
+        ownerId: owner,
+        filepaths: [`/images/${owner}/private.png`],
+      }),
+    ).toBeNull();
+    expect(
+      await Collab.sharedFileAccess({ userId: outsider, ownerId: owner, filepaths: [path] }),
+    ).toBeNull();
+
+    /** A member naming the owner’s path in a message of their own does not open it. */
+    await Message.create({
+      messageId: 'img-spoof',
+      parentMessageId: 'img-shared',
+      conversationId: shared,
+      user: member,
+      isCreatedByUser: true,
+      sender: 'User',
+      text: 'look',
+      attachments: [{ file_id: 'f-spoof', filepath: `/images/${owner}/secret.png` }],
+    });
+    expect(
+      await Collab.sharedFileAccess({
+        userId: member,
+        ownerId: owner,
+        filepaths: [`/images/${owner}/secret.png`],
+      }),
+    ).toBeNull();
+  });
+
+  it('a persona’s image saved under the owner is readable by a member', async () => {
+    await Message.create({
+      messageId: 'persona-img',
+      parentMessageId: 'q2',
+      conversationId: shared,
+      user: owner,
+      isCreatedByUser: false,
+      sender: 'Vega',
+      text: 'here is a picture',
+      metadata: { personaId: 'p1' },
+      attachments: [{ file_id: 'f-persona', filepath: `/images/${owner}/persona.png` }],
+    });
+    expect(
+      await Collab.sharedFileAccess({
+        userId: member,
+        ownerId: owner,
+        filepaths: [`/images/${owner}/persona.png`],
+      }),
+    ).toMatchObject({ conversationId: shared, authorId: owner });
   });
 });

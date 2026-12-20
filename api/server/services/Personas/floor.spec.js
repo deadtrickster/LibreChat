@@ -675,4 +675,14 @@ describe('question cards on the floor', () => {
     await t.post(human('→ Blue', { metadata: { cardAnswer: { choices: [1], labels: ['Blue'] } } }));
     expect(t.generator.decide).toHaveBeenCalled();
   });
+
+  test('a message meant for people is remembered but starts no round', async () => {
+    const t = setup();
+    await t.post(human('@Alex куку', { metadata: { humanOnly: true } }));
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(t.memory.observe).toHaveBeenCalled();
+    expect(t.generator.decide).not.toHaveBeenCalled();
+    expect(t.generator.reply).not.toHaveBeenCalled();
+    expect(t.timers).toHaveLength(0);
+  });
 });

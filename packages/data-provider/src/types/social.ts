@@ -88,3 +88,23 @@ export type TSocialEnabled = {
 export type TSocialOk = {
   ok: true;
 };
+
+/** A `@name` resolved to a contact who could not be invited, or a failed invite. */
+export type TSocialInviteNotice = {
+  code: 'only_owner_can_invite' | 'invite_failed';
+  userId?: string;
+  name?: string;
+};
+
+export type TSocialConversationMessageBody = {
+  text: string;
+  messageId?: string;
+  parentMessageId?: string;
+};
+
+/** The saved human message, who a typed mention brought in, and what it could not do. */
+export type TSocialConversationMessageResponse = {
+  message: Record<string, unknown>;
+  invited: string[];
+  notices: TSocialInviteNotice[];
+};

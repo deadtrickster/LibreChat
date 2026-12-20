@@ -15,6 +15,7 @@ const {
   hasPermission,
 } = require('~/models');
 const { getAppConfig } = require('~/server/services/Config');
+const Collab = require('~/server/services/Collab');
 
 const getAssistantEndpointConfigs = (appConfig) =>
   [
@@ -57,6 +58,15 @@ function createValidateImageRequest(config = {}) {
         secureImageLinks: appConfig.secureImageLinks,
         assistantEndpoints: getAssistantEndpointConfigs(appConfig),
       };
+    },
+    /** An image a message of a shared conversation carries, for every participant of it. */
+    canReadSharedFile: async ({ viewerId, ownerId, filename, canonicalPath }) => {
+      const shared = await Collab.sharedFileAccess({
+        userId: viewerId,
+        ownerId,
+        filepaths: [...new Set([canonicalPath, `/images/${ownerId}/${filename}`])],
+      });
+      return shared != null;
     },
   };
 
