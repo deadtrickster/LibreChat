@@ -752,6 +752,36 @@ async function listMemory(personaId, { includeInvalid = false } = {}) {
   });
 }
 
+/** Drops everything a deleted persona knew: facts, their edges, summaries, third parties. */
+async function forgetPersona(personaId) {
+  checkPersona(personaId);
+  await ensureSchema();
+  const db = await getDb();
+  const ids = await rows('FOR f IN facts FILTER f.persona == @p RETURN f._id', { p: personaId });
+  for (const name of EDGES) {
+    await db.query('FOR e IN @@c FILTER e._from IN @ids OR e._to IN @ids REMOVE e IN @@c', {
+      '@c': name,
+      ids: [...ids, `personas/${personaId}`],
+    });
+  }
+  await db.query('FOR f IN facts FILTER f.persona == @p REMOVE f IN facts', { p: personaId });
+  await db.query(
+    "FOR x IN people FILTER x.persona == @p AND x.kind == 'third_party' REMOVE x IN people",
+    { p: personaId },
+  );
+  await db.query(
+    `FOR m IN messages FILTER @p IN m.seenBy
+       LET rest = REMOVE_VALUE(m.seenBy, @p)
+       FILTER LENGTH(rest) == 0 REMOVE m IN messages`,
+    { p: personaId },
+  );
+  await db.query(
+    'FOR m IN messages FILTER @p IN m.seenBy UPDATE m WITH { seenBy: REMOVE_VALUE(m.seenBy, @p) } IN messages',
+    { p: personaId },
+  );
+  return ids.length;
+}
+
 async function personaOwner(personaId) {
   await ensureSchema();
   const doc = await one("RETURN DOCUMENT('personas', @k)", {
@@ -785,5 +815,6 @@ module.exports = {
   setPersonSummary,
   personSummaries,
   listMemory,
+  forgetPersona,
   personaOwner,
 };

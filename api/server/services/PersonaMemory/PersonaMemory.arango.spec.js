@@ -377,6 +377,27 @@ describeArango('PersonaMemory on ArangoDB', () => {
     });
   });
 
+  test('forgetPersona drops a deleted persona memory and nothing else', async () => {
+    await db.collection('personas').save({ _key: 'gone', owner: 'u1', name: 'Gone' });
+    await PersonaMemory.remember('gone', {
+      text: 'Gone knew Anna sings',
+      about: ['u3'],
+      source: { conversationId: 'c8', messageId: 'm80', text: 'Anna sings' },
+    });
+    await PersonaMemory.observeMessage('p1', { messageId: 'm80', conversationId: 'c8' });
+    await PersonaMemory.resolveThirdParty('gone', 'Uncle Bob');
+    expect(await PersonaMemory.forgetPersona('gone')).toBe(1);
+    const [left] = await all(
+      `RETURN {
+         facts: LENGTH(FOR f IN facts FILTER f.persona == 'gone' RETURN 1),
+         knows: LENGTH(FOR e IN knows FILTER e._from == 'personas/gone' RETURN 1),
+         people: LENGTH(FOR x IN people FILTER x.persona == 'gone' RETURN 1),
+         seen: DOCUMENT('messages', 'm80').seenBy }`,
+    );
+    expect(left).toEqual({ facts: 0, knows: 0, people: 0, seen: ['p1'] });
+    expect((await PersonaMemory.aboutPerson('p2', 'u3', { limit: 20 })).length).toBeGreaterThan(0);
+  });
+
   describe('tools, auto-recall and extraction', () => {
     const ctx = {
       participants: [

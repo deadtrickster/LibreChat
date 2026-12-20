@@ -19,6 +19,7 @@ module.exports = {
   resolveThirdParty: store.resolveThirdParty,
   observeMessage: store.observeMessage,
   listMemory: store.listMemory,
+  forgetPersona: store.forgetPersona,
   personaOwner: store.personaOwner,
   MEMORY_TOOL_NAMES: tools.MEMORY_TOOL_NAMES,
   memoryToolDefinitions: tools.memoryToolDefinitions,
