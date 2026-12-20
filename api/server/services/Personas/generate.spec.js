@@ -18,7 +18,23 @@ jest.mock('@librechat/agents/langchain/messages', () => ({
   },
 }));
 
-const { runGeneration } = require('./generate');
+const mockGetAgent = jest.fn();
+const mockCheckPermission = jest.fn();
+const mockGetOptions = jest.fn();
+jest.mock('~/models', () => ({
+  getAgent: (...args) => mockGetAgent(...args),
+  getUserKey: jest.fn(),
+  getUserKeyValues: jest.fn(),
+}));
+jest.mock('~/server/services/PermissionService', () => ({
+  checkPermission: (...args) => mockCheckPermission(...args),
+}));
+jest.mock('~/server/services/Config', () => ({ getAppConfig: async () => ({}) }));
+jest.mock('@librechat/api', () => ({
+  getProviderConfig: () => ({ getOptions: mockGetOptions, overrideProvider: 'openAI' }),
+}));
+
+const { runGeneration, resolveLlm } = require('./generate');
 
 describe('persona generation', () => {
   beforeEach(() => {
@@ -61,5 +77,34 @@ describe('persona generation', () => {
       ['ai', 'yo'],
     ]);
     expect(config.configurable).toEqual({ user_id: 'owner-1', thread_id: 'c1' });
+  });
+
+  test('an agent persona runs only on an agent the paying user can view', async () => {
+    mockGetAgent.mockResolvedValue({
+      _id: 'oid',
+      id: 'agent_1',
+      author: 'someone-else',
+      provider: 'anthropic',
+      model: 'claude',
+      model_parameters: { temperature: 0.2 },
+      instructions: 'Agent base.',
+    });
+    mockCheckPermission.mockResolvedValue(false);
+    await expect(
+      resolveLlm({ user: { id: 'owner-1', role: 'USER' }, agentId: 'agent_1' }),
+    ).rejects.toThrow('not found');
+    expect(mockGetOptions).not.toHaveBeenCalled();
+
+    mockCheckPermission.mockResolvedValue(true);
+    mockGetOptions.mockResolvedValue({ llmConfig: { model: 'claude' }, provider: 'anthropic' });
+    const llm = await resolveLlm({ user: { id: 'owner-1', role: 'USER' }, agentId: 'agent_1' });
+    expect(llm).toEqual({
+      llmConfig: { model: 'claude', provider: 'anthropic' },
+      agentInstructions: 'Agent base.',
+    });
+    expect(mockGetOptions.mock.calls[0][0]).toMatchObject({
+      endpoint: 'anthropic',
+      model_parameters: { temperature: 0.2, model: 'claude' },
+    });
   });
 });

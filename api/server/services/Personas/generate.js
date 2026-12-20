@@ -1,6 +1,22 @@
 const { logger } = require('@librechat/data-schemas');
 const { EModelEndpoint } = require('librechat-data-provider');
 
+/** The paying user must be able to view the agent a persona runs on. */
+async function canUseAgent(user, agent) {
+  if (String(agent.author) === String(user?.id)) {
+    return true;
+  }
+  const { ResourceType, PermissionBits } = require('librechat-data-provider');
+  const { checkPermission } = require('~/server/services/PermissionService');
+  return checkPermission({
+    userId: user?.id,
+    role: user?.role,
+    resourceType: ResourceType.AGENT,
+    resourceId: agent._id,
+    requiredPermission: PermissionBits.VIEW,
+  });
+}
+
 /**
  * Resolves an endpoint/model (or a saved agent) to a provider LLM config the same way
  * LibreChat's title generation does, with the paying user's keys.
@@ -16,7 +32,7 @@ async function resolveLlm({ user, endpoint, model, agentId }) {
   let agentInstructions = '';
   if (agentId) {
     const agent = await db.getAgent({ id: agentId });
-    if (!agent) {
+    if (!agent || !(await canUseAgent(user, agent))) {
       throw new Error(`Agent ${agentId} not found`);
     }
     provider = agent.provider;
