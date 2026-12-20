@@ -1,5 +1,7 @@
 /* Social graph: contacts, contact groups and conversation membership (`/api/social`). */
 
+import type { TFile } from './files';
+
 export type TSocialRelation = 'family' | 'friend' | 'colleague' | 'other';
 
 /** Who the AI answers in a shared chat: only when mentioned, or every message. */
@@ -130,6 +132,8 @@ export type TSocialInviteNotice = {
 
 export type TSocialConversationMessageBody = {
   text: string;
+  /** Uploaded first through the files API; the server attaches only the sender's own. */
+  files?: Partial<TFile>[];
   messageId?: string;
   parentMessageId?: string;
 };
