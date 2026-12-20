@@ -6,9 +6,11 @@ import type { editor } from 'monaco-editor';
 import type { ProcessedMermaidSvg } from '~/utils/diagram/export';
 import { MermaidRenderer } from '~/components/Messages/Content/Mermaid/Mermaid';
 import { MERMAID_ARTIFACT_TYPE, type Artifact } from '~/common/artifacts';
+import DrawioCard from '~/components/Messages/Content/Drawio/DrawioCard';
 import { useArtifactCode } from '~/Providers/EditorContext';
 import { normalizeArtifactType } from '~/utils/artifacts';
 import { ArtifactCodeEditor } from './ArtifactCodeEditor';
+import { DRAWIO_ARTIFACT_TYPE } from '~/utils/drawio';
 import { lazyWithRecovery } from '~/lib/assets/lazy';
 import { useLocalize } from '~/hooks';
 
@@ -19,6 +21,44 @@ interface ArtifactTabsProps {
   previewRef: React.MutableRefObject<SandpackPreviewRef>;
   isSharedConvo?: boolean;
   onMermaidExportReady?: (data: ProcessedMermaidSvg | null) => void;
+}
+
+/**
+ * A draw.io artifact: the diagram itself on the preview tab, its XML on the
+ * code tab where the panel's own editor save writes it back into the message.
+ */
+function DrawioArtifactTabs({ artifact, isSharedConvo }: Omit<ArtifactTabsProps, 'previewRef'>) {
+  const editedCode = useArtifactCode(artifact.id);
+  const monacoRef = useRef<editor.IStandaloneCodeEditor | null>(null);
+  const content = editedCode ?? artifact.content ?? '';
+  const isReadOnly = isSharedConvo === true || artifact.index == null;
+
+  return (
+    <div className="flex h-full w-full flex-col">
+      <Tabs.Content
+        value="code"
+        id="artifacts-code"
+        className="h-full w-full grow overflow-auto"
+        tabIndex={-1}
+      >
+        <ArtifactCodeEditor artifact={artifact} monacoRef={monacoRef} readOnly={isReadOnly} />
+      </Tabs.Content>
+
+      <Tabs.Content
+        value="preview"
+        className="min-h-0 w-full flex-1 overflow-hidden p-4"
+        tabIndex={-1}
+      >
+        <DrawioCard
+          key={artifact.id}
+          xml={content}
+          title={artifact.title}
+          editable={false}
+          fillContainer
+        />
+      </Tabs.Content>
+    </div>
+  );
 }
 
 function LoadingArtifactTabs() {
@@ -94,6 +134,10 @@ export default function ArtifactTabs(props: ArtifactTabsProps) {
         onMermaidExportReady={props.onMermaidExportReady}
       />
     );
+  }
+
+  if (normalizeArtifactType(props.artifact.type ?? '') === DRAWIO_ARTIFACT_TYPE) {
+    return <DrawioArtifactTabs artifact={props.artifact} isSharedConvo={props.isSharedConvo} />;
   }
 
   return (

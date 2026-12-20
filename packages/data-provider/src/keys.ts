@@ -222,6 +222,7 @@ export enum MutationKeys {
   /** Artifact code save, keyed so the editor pane can see a save started by
    *  another instance of itself — the pane is remounted when it changes hosts. */
   editArtifact = 'editArtifact',
+  saveDrawio = 'saveDrawio',
   convoPin = 'convoPin',
   archiveAllConversations = 'archiveAllConversations',
   createSchedule = 'createSchedule',

@@ -12,8 +12,10 @@ import Mermaid, { MermaidErrorBoundary } from '~/components/Messages/Content/Mer
 import { useMessagePartsHost } from '~/Providers/MessagePartsHostContext';
 import { useCodeBlockContext, useMediaContext } from '~/Providers';
 import CodeBlock from '~/components/Messages/Content/CodeBlock';
+import DrawioCard from '~/components/Messages/Content/Drawio';
 import useHasAccess from '~/hooks/Roles/useHasAccess';
 import { useFileDownload } from '~/data-provider';
+import { isDrawioLang } from '~/utils/drawio';
 import { useLocalize } from '~/hooks';
 
 type TCodeProps = {
@@ -44,14 +46,15 @@ export const code: React.ElementType = memo(function MarkdownCode({
   const lang = match && match[1];
   const isMath = lang === 'math';
   const isMermaid = lang === 'mermaid';
+  const isDrawio = isDrawioLang(lang);
   const isSingleLine = isSingleLineCode(children);
 
   const { getNextIndex, getNextMermaidIndex, resetCounter } = useCodeBlockContext();
-  const blockIndex = useRef(getNextIndex(isMath || isMermaid || isSingleLine)).current;
-  /* Mermaid fences do not consume a code-block index, so every one of them in a
-   * message would otherwise share `blockIndex` and collapse onto a single
-   * artifact id. They carry their own sequence instead. */
-  const mermaidIndex = useRef(isMermaid ? getNextMermaidIndex() : -1).current;
+  const blockIndex = useRef(getNextIndex(isMath || isMermaid || isDrawio || isSingleLine)).current;
+  /* Mermaid and draw.io fences do not consume a code-block index, so every one
+   * of them in a message would otherwise share `blockIndex` and collapse onto a
+   * single artifact id. They carry their own sequence instead. */
+  const mermaidIndex = useRef(isMermaid || isDrawio ? getNextMermaidIndex() : -1).current;
 
   useEffect(() => {
     resetCounter();
@@ -66,6 +69,9 @@ export const code: React.ElementType = memo(function MarkdownCode({
         <Mermaid id={`mermaid-${mermaidIndex}`}>{content}</Mermaid>
       </MermaidErrorBoundary>
     );
+  } else if (isDrawio) {
+    const content = typeof children === 'string' ? children : String(children);
+    return <DrawioCard xml={content} />;
   } else if (isSingleLine) {
     return (
       <code onDoubleClick={handleDoubleClick} className={className}>
@@ -97,6 +103,9 @@ export const codeNoExecution: React.ElementType = memo(function MarkdownCodeNoEx
   } else if (lang === 'mermaid') {
     const content = typeof children === 'string' ? children : String(children);
     return <Mermaid>{content}</Mermaid>;
+  } else if (isDrawioLang(lang)) {
+    const content = typeof children === 'string' ? children : String(children);
+    return <DrawioCard xml={content} />;
   } else if (isSingleLineCode(children)) {
     return (
       <code onDoubleClick={handleDoubleClick} className={className}>

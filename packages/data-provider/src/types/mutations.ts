@@ -464,6 +464,25 @@ export type TEditArtifactRequest = {
 
 export type TEditArtifactResponse = Pick<types.TMessage, 'content' | 'text' | 'conversationId'>;
 
+export type TSaveDrawioRequest = {
+  conversationId: string;
+  messageId: string;
+  /** The XML the editor opened with, which names the diagram when a message holds several. */
+  previous: string;
+  xml: string;
+};
+
+export type TSaveDrawioResponse = Pick<types.TMessage, 'content' | 'text' | 'conversationId'> & {
+  messageId: string;
+};
+
+export type SaveDrawioOptions = MutationOptions<
+  TSaveDrawioResponse,
+  TSaveDrawioRequest,
+  unknown,
+  Error
+>;
+
 export type EditArtifactOptions = MutationOptions<
   TEditArtifactResponse,
   TEditArtifactRequest,
