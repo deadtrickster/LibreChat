@@ -11,6 +11,8 @@ jest.mock('~/models', () => {
   };
 });
 
+const mockForgetPersona = jest.fn(async () => ({}));
+
 const Social = require('~/server/services/Social');
 const { createPersonasService } = require('./index');
 
@@ -39,7 +41,7 @@ describeArango('Personas', () => {
     conversations.clear();
     conversations.set(GROUP, A);
     mockSaveConvo.mockClear();
-    service = createPersonasService();
+    service = createPersonasService({ memory: () => ({ forgetPersona: mockForgetPersona }) });
   });
 
   afterEach(async () => {
@@ -107,6 +109,7 @@ describeArango('Personas', () => {
     await expect(service.deletePersona(B, personaId)).rejects.toMatchObject({ status: 404 });
     await service.deletePersona(A, personaId);
     expect(await service.getPersona(personaId)).toBeNull();
+    expect(mockForgetPersona).toHaveBeenCalledWith(personaId);
   });
 
   test('only the owner of both the conversation and the persona adds it', async () => {

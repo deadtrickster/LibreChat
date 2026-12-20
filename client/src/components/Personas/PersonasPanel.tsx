@@ -15,8 +15,8 @@ import store from '~/store';
 
 /**
  * Personas section of the sidebar: the user's personas (opening one opens its home chat)
- * and the personas of the open conversation. `memoryTab` is where a persona Memory view
- * mounts for the selected persona.
+ * and the personas of the open conversation. With a home chat open, `memoryTab` renders
+ * that persona's memory.
  */
 export default function PersonasPanel({
   memoryTab,
@@ -31,7 +31,6 @@ export default function PersonasPanel({
   const remove = useDeletePersonaMutation();
   const [editing, setEditing] = useState<TPersona | null>(null);
   const [dialogOpen, setDialogOpen] = useState(false);
-  const [selected, setSelected] = useState<string | null>(null);
 
   const openDialog = (persona: TPersona | null) => {
     setEditing(persona);
@@ -39,7 +38,7 @@ export default function PersonasPanel({
   };
   const isHome = personas.some((p) => p.homeConversationId === conversationId);
   const inConversation = !!conversationId && conversationId !== Constants.NEW_CONVO && !isHome;
-  const selectedPersona = personas.find((p) => p.personaId === selected);
+  const homePersona = personas.find((p) => p.homeConversationId === conversationId);
 
   return (
     <div
@@ -83,10 +82,7 @@ export default function PersonasPanel({
                   type="button"
                   className="flex min-w-0 flex-1 items-center gap-2 text-left"
                   aria-current={persona.homeConversationId === conversationId ? 'page' : undefined}
-                  onClick={() => {
-                    setSelected(persona.personaId);
-                    navigate(`/c/${persona.homeConversationId}`);
-                  }}
+                  onClick={() => navigate(`/c/${persona.homeConversationId}`)}
                 >
                   <PersonaAvatar persona={persona} size="lg" />
                   <span className="min-w-0">
@@ -124,8 +120,13 @@ export default function PersonasPanel({
             ))}
           </ul>
         )}
-        {memoryTab && selectedPersona && (
-          <section data-testid="persona-memory-slot">{memoryTab(selectedPersona)}</section>
+        {memoryTab && homePersona && (
+          <section data-testid="persona-memory-slot" className="border-border-light border-t pt-3">
+            <h3 className="text-text-primary mb-2 text-sm font-semibold">
+              {localize('com_ui_memories')} - {homePersona.name}
+            </h3>
+            {memoryTab(homePersona)}
+          </section>
         )}
         {inConversation && (
           <section className="border-border-light border-t pt-3">

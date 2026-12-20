@@ -63,6 +63,9 @@ UI in the Personas sidebar section.
   home chat (and the home chat summary, if any), what its memory knows about the people present,
   and the group conversation. Replies are saved in the group conversation only, under the
   persona's name and avatar, paid by the conversation owner.
+- Every message a persona sees, in a group chat or its home chat, is queued for its memory
+  extractor, and its replies carry the memory tools (see Persona memory). Deleting a persona
+  deletes its memory; its home chat stays.
 
 The scheduler runs in the API process. Settings, the turn count and cooldowns are stored in
 the `persona_floors` collection; a restart drops only a queued turn, and the next message
