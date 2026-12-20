@@ -1,5 +1,6 @@
 const { v4: uuidv4 } = require('uuid');
 const { logger } = require('@librechat/data-schemas');
+const { addressedPersona, detectLanguage } = require('librechat-data-provider');
 const {
   messageText,
   personaIdOf,
@@ -86,6 +87,13 @@ function defaultDeps() {
   };
 }
 
+/** An answer to a persona's card names that persona in `metadata.addressedPersonaId`. */
+function addressedBy(message, personas) {
+  const id = message?.metadata?.addressedPersonaId;
+  const persona = id ? personas.find((p) => p.personaId === id) : null;
+  return persona ? { persona, reason: 'reply' } : null;
+}
+
 function extractorTarget() {
   const endpoint = process.env.PERSONA_MEMORY_EXTRACTOR_ENDPOINT;
   const model = process.env.PERSONA_MEMORY_EXTRACTOR_MODEL;
@@ -126,7 +134,16 @@ function createFloor({
   const convState = (conversationId) => {
     let s = state.get(conversationId);
     if (!s) {
-      s = { epoch: 0, roundSeq: 0, timer: null, abort: null, running: false, forced: [] };
+      s = {
+        epoch: 0,
+        roundSeq: 0,
+        timer: null,
+        abort: null,
+        running: false,
+        deciding: false,
+        forced: [],
+        addressed: null,
+      };
       state.set(conversationId, s);
     }
     return s;
@@ -155,6 +172,7 @@ function createFloor({
       s.abort = null;
     }
     s.running = false;
+    s.deciding = false;
     s.unsubscribe?.();
     s.unsubscribe = null;
     return s.epoch;
@@ -192,11 +210,20 @@ function createFloor({
       return;
     }
     observe(conversationId, message, personas);
+    if (message.metadata?.interrupted === true) {
+      return null;
+    }
     const s = convState(conversationId);
     let epoch = s.epoch;
     if (message.isCreatedByUser) {
       epoch = preempt(conversationId);
-      s.forced = mentionedPersonas(messageText(message), personas).map((p) => p.personaId);
+      const text = messageText(message);
+      s.forced = mentionedPersonas(text, personas).map((p) => p.personaId);
+      const hit =
+        addressedBy(message, personas) ?? addressedPersona(text, personas, { conversationId });
+      s.addressed = hit
+        ? { personaId: hit.persona.personaId, reason: hit.reason, messageId: message.messageId }
+        : null;
       await service.setFloor(conversationId, { autonomousTurns: 0, lastHumanAt: now() });
     }
     return round(conversationId, epoch, message, personas);
@@ -237,10 +264,13 @@ function createFloor({
     run().catch((error) => logger.warn('[Personas] memory observe failed', error?.message));
   }
 
-  /** A human typing delays the floor: the queued turn is dropped and re-decided on their post. */
+  /**
+   * A human typing delays the floor: a queued turn or a pending decision is dropped and
+   * re-decided on their post. A persona already speaking finishes; only a post stops it.
+   */
   function onHumanTyping(conversationId) {
     const s = state.get(conversationId);
-    if (s && (s.timer || s.abort)) {
+    if (s && (s.timer || s.deciding)) {
       preempt(conversationId);
     }
   }
@@ -275,6 +305,26 @@ function createFloor({
     if (!current(conversationId, epoch, seq) || s.running || s.timer) {
       return null;
     }
+    const direct = s.addressed?.messageId === trigger.messageId ? s.addressed : null;
+    const addressee = direct && personas.find((p) => p.personaId === direct.personaId);
+    if (addressee) {
+      s.addressed = null;
+      const turn = runTurn(conversationId, epoch, addressee, 0, { addressed: true }).catch(
+        (error) => {
+          logger.error('[Personas] persona turn failed', error);
+          return null;
+        },
+      );
+      return {
+        persona: addressee,
+        urgency: 1,
+        reason: direct.reason,
+        forced: true,
+        addressed: true,
+        delay: 0,
+        turn,
+      };
+    }
     const authorPersona = personaIdOf(trigger);
     const budgetLeft = floor.autonomousTurns < settings.budget;
     const humanForced = personas.filter((p) => s.forced.includes(p.personaId));
@@ -304,7 +354,7 @@ function createFloor({
   }
 
   /** Queues a turn; a human typing meanwhile drops it. */
-  function queueTurn(conversationId, epoch, persona, delay, attempt = 0) {
+  function queueTurn(conversationId, epoch, persona, delay, attempt = 0, opts = {}) {
     const s = convState(conversationId);
     if (!s.unsubscribe) {
       s.unsubscribe = d.subscribe(conversationId, (event) => {
@@ -315,7 +365,7 @@ function createFloor({
     }
     s.timer = timers.set(() => {
       s.timer = null;
-      return runTurn(conversationId, epoch, persona, attempt).catch((error) =>
+      return runTurn(conversationId, epoch, persona, attempt, opts).catch((error) =>
         logger.error('[Personas] persona turn failed', error),
       );
     }, delay);
@@ -334,6 +384,7 @@ function createFloor({
     const s = convState(conversationId);
     const controller = new AbortController();
     s.abort = controller;
+    s.deciding = true;
     const messages = await d.getMessages({ conversationId });
     const people = participants(messages, personas);
     const user = await payer(conversationId, floor);
@@ -354,6 +405,7 @@ function createFloor({
     );
     if (s.abort === controller) {
       s.abort = null;
+      s.deciding = false;
     }
     if (!current(conversationId, epoch)) {
       return null;
@@ -384,7 +436,12 @@ function createFloor({
     return { ...user, id: String(user._id ?? user.id ?? owner) };
   }
 
-  async function runTurn(conversationId, epoch, persona, attempt = 0) {
+  /**
+   * One persona turn: tokens go out live to every participant as they come, the reply is saved
+   * once. A human post mid-stream keeps what was already said, marked interrupted: listeners
+   * already show it and the next human message hangs off it.
+   */
+  async function runTurn(conversationId, epoch, persona, attempt = 0, opts = {}) {
     if (!current(conversationId, epoch)) {
       return null;
     }
@@ -393,7 +450,7 @@ function createFloor({
     const token = await d.acquireFloor(conversationId, holder, () => preempt(conversationId));
     if (!token) {
       if (attempt < 30 && current(conversationId, epoch)) {
-        queueTurn(conversationId, epoch, persona, 2000, attempt + 1);
+        queueTurn(conversationId, epoch, persona, opts.addressed ? 250 : 2000, attempt + 1, opts);
       }
       return null;
     }
@@ -401,37 +458,37 @@ function createFloor({
     const controller = new AbortController();
     s.abort = controller;
     s.running = true;
+    const messageId = uuidv4();
+    let streamed = '';
     try {
-      const floor = await loadFloor(conversationId);
+      const [floor, groupMessages, homeMessages, personas] = await Promise.all([
+        loadFloor(conversationId),
+        d.getMessages({ conversationId }),
+        d.getMessages({ conversationId: persona.homeConversationId, user: persona.owner }),
+        service.personasIn(conversationId),
+      ]);
       if (floor.settings.paused) {
         return null;
       }
-      const user = await payer(conversationId, floor);
-      const [groupMessages, homeMessages] = await Promise.all([
-        d.getMessages({ conversationId }),
-        d.getMessages({ conversationId: persona.homeConversationId, user: persona.owner }),
-      ]);
-      const personas = await service.personasIn(conversationId);
       const people = participants(groupMessages, personas);
-      const messageId = uuidv4();
       const turn = { persona, conversationId, messageId, groupMessages, personas };
-      const recall = memory ? await memory.recallFor(turn) : '';
-      const prompt = buildReplyPrompt({ persona, homeMessages, groupMessages, people, recall });
-      const tools = memory ? await memory.toolsFor(turn) : [];
-      const text = await generator.reply({
+      const [user, recall, tools] = await Promise.all([
+        payer(conversationId, floor),
+        memory ? memory.recallFor(turn) : '',
+        memory ? memory.toolsFor(turn) : [],
+      ]);
+      const lastHuman = [...groupMessages].reverse().find((m) => m.isCreatedByUser);
+      const language = lastHuman ? detectLanguage(messageText(lastHuman)) : null;
+      const prompt = buildReplyPrompt({
         persona,
-        user,
-        prompt,
-        tools,
-        conversationId,
-        runId: uuidv4(),
-        signal: controller.signal,
+        homeMessages,
+        groupMessages,
+        people,
+        recall,
+        language,
       });
-      if (!current(conversationId, epoch) || !text?.trim()) {
-        return null;
-      }
       const parent = groupMessages[groupMessages.length - 1];
-      const message = {
+      const skeleton = {
         messageId,
         conversationId,
         parentMessageId: parent?.messageId ?? '00000000-0000-0000-0000-000000000000',
@@ -440,25 +497,83 @@ function createFloor({
         iconURL: persona.avatar ?? undefined,
         endpoint: persona.endpoint,
         model: persona.model ?? undefined,
-        text: text.trim(),
-        unfinished: false,
-        error: false,
         metadata: { personaId: persona.personaId },
       };
+      const onToken = (delta) => {
+        if (typeof delta !== 'string' || !delta || !current(conversationId, epoch)) {
+          return;
+        }
+        const index = streamed.length;
+        streamed += delta;
+        d.publish(conversationId, {
+          type: 'persona_delta',
+          personaId: persona.personaId,
+          messageId,
+          index,
+          delta,
+          message: skeleton,
+        });
+      };
+
+      let text = '';
+      let failure = null;
+      try {
+        text = await generator.reply({
+          persona,
+          user,
+          prompt,
+          tools,
+          conversationId,
+          runId: uuidv4(),
+          signal: controller.signal,
+          addressed: opts.addressed === true,
+          onToken,
+        });
+      } catch (error) {
+        failure = error;
+      }
+      const live = current(conversationId, epoch);
+      const done = live && !failure && typeof text === 'string' && text.trim() !== '';
+      const said = done ? text.trim() : streamed.trim();
+      const end = (status) =>
+        streamed &&
+        d.publish(conversationId, {
+          type: 'persona_stream_end',
+          personaId: persona.personaId,
+          messageId,
+          status,
+        });
+      if (!said) {
+        end('dropped');
+        if (failure && live) {
+          throw failure;
+        }
+        return null;
+      }
+      const message = {
+        ...skeleton,
+        text: said,
+        unfinished: false,
+        error: false,
+        metadata: done ? skeleton.metadata : { personaId: persona.personaId, interrupted: true },
+      };
       s.running = false;
-      await service.setFloor(conversationId, {
-        autonomousTurns: floor.autonomousTurns + 1,
-        lastSpokeAt: { [persona.personaId]: now() },
-      });
+      if (done) {
+        await service.setFloor(conversationId, {
+          autonomousTurns: floor.autonomousTurns + 1,
+          lastSpokeAt: { [persona.personaId]: now() },
+        });
+      }
       const saved = await d.saveMessage({ userId: user.id }, message, {
         context: 'Personas.floor.runTurn',
       });
+      end(done ? 'done' : 'interrupted');
       d.publish(conversationId, { type: 'message', message: saved ?? message });
       return saved ?? message;
     } finally {
-      s.running = false;
       if (s.abort === controller) {
         s.abort = null;
+        s.running = false;
       }
       if (!s.timer) {
         s.unsubscribe?.();

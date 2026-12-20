@@ -41,6 +41,8 @@ describe('PersonaDialog', () => {
     await user.selectOptions(screen.getByLabelText('com_ui_persona_endpoint'), 'local');
     await user.selectOptions(screen.getByLabelText('com_ui_model'), 'qwen');
     await user.type(screen.getByLabelText('com_ui_persona_instructions'), 'You doubt everything.');
+    await user.selectOptions(screen.getByLabelText('com_ui_persona_fast_endpoint'), 'local');
+    await user.selectOptions(screen.getByLabelText('com_ui_persona_fast_model'), 'qwen');
     await user.click(submit);
 
     await waitFor(() =>
@@ -52,6 +54,7 @@ describe('PersonaDialog', () => {
         endpointType: 'custom',
         model: 'qwen',
         agentId: null,
+        fast: { endpoint: 'local', model: 'qwen', endpointType: 'custom' },
       }),
     );
     expect(onSaved).toHaveBeenCalledWith({ personaId: 'p1', homeConversationId: 'h1' });
@@ -63,7 +66,7 @@ describe('PersonaDialog', () => {
     render(<PersonaDialog open onOpenChange={jest.fn()} />);
     await user.type(screen.getByLabelText('com_ui_name'), 'Oracle');
     await user.click(screen.getByLabelText('com_ui_persona_agent'));
-    await user.selectOptions(screen.getByRole('combobox'), 'agent_1');
+    await user.selectOptions(screen.getAllByRole('combobox')[0], 'agent_1');
     await user.click(screen.getByRole('button', { name: 'com_ui_create' }));
     await waitFor(() =>
       expect(mockCreate).toHaveBeenCalledWith({
@@ -71,6 +74,7 @@ describe('PersonaDialog', () => {
         avatar: null,
         instructions: '',
         agentId: 'agent_1',
+        fast: null,
       }),
     );
   });

@@ -12,6 +12,8 @@ export type TPersona = {
   endpointType?: string | null;
   model: string | null;
   agentId: string | null;
+  /** Model for replies when the persona is addressed directly; null uses its own */
+  fast?: TPersonaFastModel | null;
   /** Only returned to the owner */
   instructions?: string;
   createdAt?: string;
@@ -20,6 +22,8 @@ export type TPersona = {
   addedAt?: string;
 };
 
+export type TPersonaFastModel = { endpoint: string; model: string; endpointType?: string | null };
+
 export type TPersonaSpec = {
   name: string;
   avatar?: string | null;
@@ -27,7 +31,16 @@ export type TPersonaSpec = {
   endpointType?: string | null;
   model?: string;
   agentId?: string | null;
+  fast?: TPersonaFastModel | null;
   instructions?: string;
+};
+
+export type TPersonaPost = {
+  text: string;
+  messageId?: string;
+  parentMessageId?: string;
+  /** The persona this message answers, e.g. a card it posted */
+  addressedPersonaId?: string;
 };
 
 export type TPersonaCreated = {
@@ -63,6 +76,8 @@ export const conversationPersonasUrl = (conversationId: string) =>
   `${personasUrl()}/conversations/${encodeURIComponent(conversationId)}/personas`;
 export const conversationPersonaUrl = (conversationId: string, personaId: string) =>
   `${conversationPersonasUrl(conversationId)}/${encodeURIComponent(personaId)}`;
+export const conversationPersonaMessagesUrl = (conversationId: string) =>
+  `${personasUrl()}/conversations/${encodeURIComponent(conversationId)}/messages`;
 export const personaFloorUrl = (conversationId: string) =>
   `${personasUrl()}/conversations/${encodeURIComponent(conversationId)}/floor`;
 
@@ -88,9 +103,250 @@ export const removeConversationPersona = (
   personaId: string,
 ): Promise<{ personaId: string }> =>
   request.delete(conversationPersonaUrl(conversationId, personaId));
+/** A human message for the personas of a conversation: saved, no model turn of its own. */
+export const postPersonaMessage = (
+  conversationId: string,
+  post: TPersonaPost,
+): Promise<{ message: Record<string, unknown> }> =>
+  request.post(conversationPersonaMessagesUrl(conversationId), post);
 export const getPersonaFloor = (conversationId: string): Promise<TPersonaFloorSettings> =>
   request.get(personaFloorUrl(conversationId));
 export const updatePersonaFloor = (
   conversationId: string,
   patch: Partial<TPersonaFloorSettings>,
 ): Promise<TPersonaFloorSettings> => request.patch(personaFloorUrl(conversationId), patch);
+
+/* Direct address: who a human message speaks to. Shared by the server floor and the composer. */
+
+export type TPersonaAddressReason = 'mention' | 'name' | 'home' | 'only';
+type AddressablePersona = { personaId: string; name: string; homeConversationId?: string };
+
+const LAT_TO_CYR: Array<[string, string]> = [
+  ['shch', 'щ'],
+  ['sch', 'ш'],
+  ['zh', 'ж'],
+  ['kh', 'х'],
+  ['ts', 'ц'],
+  ['ch', 'ч'],
+  ['sh', 'ш'],
+  ['ya', 'я'],
+  ['yu', 'ю'],
+  ['yo', 'ё'],
+  ['ph', 'ф'],
+  ['th', 'т'],
+  ['a', 'а'],
+  ['b', 'б'],
+  ['c', 'к'],
+  ['d', 'д'],
+  ['e', 'е'],
+  ['f', 'ф'],
+  ['g', 'г'],
+  ['h', 'х'],
+  ['i', 'и'],
+  ['j', 'дж'],
+  ['k', 'к'],
+  ['l', 'л'],
+  ['m', 'м'],
+  ['n', 'н'],
+  ['o', 'о'],
+  ['p', 'п'],
+  ['q', 'к'],
+  ['r', 'р'],
+  ['s', 'с'],
+  ['t', 'т'],
+  ['u', 'у'],
+  ['v', 'в'],
+  ['w', 'в'],
+  ['x', 'кс'],
+  ['y', 'и'],
+  ['z', 'з'],
+];
+
+const CYR_TO_LAT: Record<string, string> = {
+  а: 'a',
+  б: 'b',
+  в: 'v',
+  г: 'g',
+  д: 'd',
+  е: 'e',
+  ё: 'yo',
+  ж: 'zh',
+  з: 'z',
+  и: 'i',
+  й: 'y',
+  к: 'k',
+  л: 'l',
+  м: 'm',
+  н: 'n',
+  о: 'o',
+  п: 'p',
+  р: 'r',
+  с: 's',
+  т: 't',
+  у: 'u',
+  ф: 'f',
+  х: 'kh',
+  ц: 'ts',
+  ч: 'ch',
+  ш: 'sh',
+  щ: 'shch',
+  ъ: '',
+  ы: 'y',
+  ь: '',
+  э: 'e',
+  ю: 'yu',
+  я: 'ya',
+};
+
+const isCyrillic = (s: string) => /\p{Script=Cyrillic}/u.test(s);
+
+function latinToCyrillic(name: string): string {
+  let out = '';
+  let i = 0;
+  while (i < name.length) {
+    const hit = LAT_TO_CYR.find(([lat]) => name.startsWith(lat, i));
+    if (hit) {
+      out += hit[1];
+      i += hit[0].length;
+    } else {
+      out += name[i];
+      i += 1;
+    }
+  }
+  return out;
+}
+
+/** The persona's name as people write or dictate it: itself and its Latin or Cyrillic form. */
+export function personaNameForms(name: string): string[] {
+  const base = name.trim().toLowerCase();
+  let other = '';
+  if (isCyrillic(base)) {
+    other = [...base].map((ch) => CYR_TO_LAT[ch] ?? ch).join('');
+  } else if (/^[a-z]+$/.test(base)) {
+    other = latinToCyrillic(base);
+  }
+  return [...new Set([base, other].filter(Boolean))];
+}
+
+const escapeRegExp = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/** A Cyrillic name with its case endings and the short vocative ("Вег"). */
+function cyrillicPattern(name: string): string {
+  const e = (s: string) => escapeRegExp(s).replace(/е/g, '[её]');
+  const last = name[name.length - 1];
+  if (last === 'а' || last === 'я') {
+    return `${e(name.slice(0, -1))}(?:а|я|ы|и|е|у|ю|ой|ей|ою|ею)?`;
+  }
+  if (last === 'й' || last === 'ь') {
+    return `${e(name.slice(0, -1))}(?:${last}|я|ю|ем|е|и)`;
+  }
+  return `${e(name)}(?:а|у|ом|е|ы|и|ой)?`;
+}
+
+function namePattern(name: string): string {
+  return personaNameForms(name)
+    .map((form) => (isCyrillic(form) ? cyrillicPattern(form) : escapeRegExp(form)))
+    .join('|');
+}
+
+const GREETING =
+  '(?:hey|hi|hello|ok|okay|yo|hallo|hej|na|servus|эй|привет|слушай|скажи|ну|алло|а|ой|доброе утро|добрый день|спокойной ночи)';
+const END = '(?=[\\s,!:.?;\\-—]|$)';
+
+function nameMatchIndex(text: string, persona: AddressablePersona): number {
+  const name = namePattern(persona.name);
+  const start = new RegExp(`^\\s*(?:${GREETING}[\\s,!]+)?(?:${name})${END}`, 'iu');
+  if (start.test(text)) {
+    return text.search(new RegExp(`(?:${name})`, 'iu'));
+  }
+  const closing = new RegExp(`,\\s*(?:${name})\\s*[?!.…]*\\s*$`, 'iu');
+  const m = closing.exec(text);
+  return m ? m.index : -1;
+}
+
+function mentionIndex(text: string, persona: AddressablePersona): number {
+  const re = new RegExp(
+    `(^|[^\\p{L}\\p{N}_])@${escapeRegExp(persona.name)}(?![\\p{L}\\p{N}_])`,
+    'iu',
+  );
+  const m = re.exec(text);
+  return m ? m.index + m[1].length : -1;
+}
+
+const QUESTION_WORDS =
+  /^(?:what|how|where|when|why|who|whom|which|whose|can|could|would|will|is|are|do|does|did|should|may|tell me|что|чего|как|где|куда|откуда|когда|почему|зачем|кто|какой|какая|какое|какие|сколько|можно|расскажи|скажи|ли|was|wie|wo|wohin|woher|wann|warum|wieso|weshalb|wer|wen|wem|welche|welcher|welches|kannst|kann|ist|sind|hast|gibt|erzähl)(?![\p{L}])/iu;
+
+export function isQuestion(text: string): boolean {
+  const t = (text ?? '').trim();
+  return t.endsWith('?') || QUESTION_WORDS.test(t);
+}
+
+/**
+ * The persona a human message speaks to, or null: an @mention, the name at the start or closing
+ * the message (Latin or Cyrillic, Russian cases), its home chat, or a question when it is the
+ * only persona present. The earliest named persona wins.
+ */
+export function addressedPersona<P extends AddressablePersona>(
+  text: string,
+  personas: P[],
+  { conversationId }: { conversationId?: string | null } = {},
+): { persona: P; reason: TPersonaAddressReason } | null {
+  const body = typeof text === 'string' ? text : '';
+  let best: { persona: P; reason: TPersonaAddressReason; at: number } | null = null;
+  for (const persona of personas) {
+    for (const [reason, at] of [
+      ['mention', mentionIndex(body, persona)],
+      ['name', nameMatchIndex(body, persona)],
+    ] as Array<[TPersonaAddressReason, number]>) {
+      if (at >= 0 && (best == null || at < best.at)) {
+        best = { persona, reason, at };
+      }
+    }
+  }
+  if (best) {
+    return { persona: best.persona, reason: best.reason };
+  }
+  const home = conversationId
+    ? personas.find((p) => p.homeConversationId === conversationId)
+    : undefined;
+  if (home) {
+    return { persona: home, reason: 'home' };
+  }
+  if (personas.length === 1 && isQuestion(body)) {
+    return { persona: personas[0], reason: 'only' };
+  }
+  return null;
+}
+
+export type TPersonaLanguage = 'ru' | 'en' | 'de';
+
+const DE_WORDS = new Set(
+  'ich du er sie wir ihr nicht ist sind und oder was wie warum wieso wo wer wann bitte kannst kann mir mich dich dir ein eine einen der die das den dem des hast habe gibt heute ja nein danke hallo viele hat auch noch mit für über erzähl spät'.split(
+    ' ',
+  ),
+);
+const EN_WORDS = new Set(
+  'i you he she we they not is are and or what how why where who when please can me my a an the to of in on have has does do did yes no thanks hello many was that this it'.split(
+    ' ',
+  ),
+);
+
+/** Language of a message among the three a persona speaks; null when there is no text. */
+export function detectLanguage(text: string): TPersonaLanguage | null {
+  const t = (text ?? '').trim();
+  if (!t) {
+    return null;
+  }
+  const cyr = (t.match(/\p{Script=Cyrillic}/gu) ?? []).length;
+  const lat = (t.match(/\p{Script=Latin}/gu) ?? []).length;
+  if (cyr > lat) {
+    return 'ru';
+  }
+  if (/[äöüß]/i.test(t)) {
+    return 'de';
+  }
+  const words = t.toLowerCase().match(/\p{L}+/gu) ?? [];
+  const de = words.filter((w) => DE_WORDS.has(w)).length;
+  const en = words.filter((w) => EN_WORDS.has(w)).length;
+  return de > en ? 'de' : 'en';
+}
