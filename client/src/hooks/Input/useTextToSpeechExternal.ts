@@ -11,6 +11,7 @@ import {
 } from '~/utils';
 import { MediaSourceAppender } from '~/hooks/Audio/MediaSourceAppender';
 import { claimActiveSpeech, releaseActiveSpeech } from '~/hooks/Audio/activeSpeech';
+import { voiceForMessage } from '~/utils/personaVoice';
 import { useLocalize, useAuthContext } from '~/hooks';
 import { useVoicesQuery } from '~/data-provider';
 import store from '~/store';
@@ -206,10 +207,11 @@ function useTextToSpeechExternal({
         }
         /** The speech shim normalizes and chunks the whole text itself, so the request must carry
          *  all of it: a cut after "ст." or before a list item reaches the shim as a fragment. */
+        const speakVoice = voiceForMessage(messageId, text, voice ?? '');
         let cacheKey: string | null = null;
         let cached: Blob | undefined;
         if (cacheTTS) {
-          cacheKey = await getTTSCacheKey(text, voice ?? '', user?.id);
+          cacheKey = await getTTSCacheKey(text, speakVoice, user?.id);
           if (!isCurrent()) {
             return;
           }
@@ -252,7 +254,7 @@ function useTextToSpeechExternal({
         } else {
           const formData = new FormData();
           formData.append('input', text);
-          formData.append('voice', voice ?? '');
+          formData.append('voice', speakVoice);
           timer = setTimeout(() => controller.abort(), getClientLimit('ttsMs'));
           let response: Response;
           try {

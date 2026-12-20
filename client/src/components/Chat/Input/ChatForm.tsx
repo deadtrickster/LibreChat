@@ -89,6 +89,8 @@ import TextareaHeader from './TextareaHeader';
 import { composerTextareaId } from '~/common';
 import Selection from './Composer/Selection';
 import AutoPlayAudio from './AutoPlayAudio';
+import PersonaVoice from '~/components/Personas/PersonaVoice';
+import { mainTextareaId } from '~/common';
 import Actions from './Composer/Actions';
 import Queue from './Composer/Queue';
 import Tray from './Composer/Tray';
@@ -1044,9 +1046,12 @@ const ChatForm = memo(function ChatForm({
           <ToolDialogs />
         </Suspense>
       </BadgeRowProvider>
-      {/* Reads main chat's run and owns the page's one audio element. */}
-      {routed && textToSpeech && automaticPlayback && (
-        <AutoPlayAudio index={index} onFinished={conversing.resume} />
+      {TextToSpeech && (
+        <PersonaVoice
+          index={index}
+          conversationId={isNewConversation ? null : conversationId}
+          automaticPlayback={automaticPlayback ? <AutoPlayAudio index={index} /> : null}
+        />
       )}
     </ComposerFrame>
   );

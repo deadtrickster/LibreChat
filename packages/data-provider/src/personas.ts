@@ -2,6 +2,9 @@
 import request from './request';
 import { social } from './api-endpoints';
 
+/** Voice names per language, or one voice for every language under `all`. */
+export type TPersonaVoices = Partial<Record<'ru' | 'en' | 'de' | 'all', string>>;
+
 export type TPersona = {
   personaId: string;
   owner: string;
@@ -12,6 +15,7 @@ export type TPersona = {
   endpointType?: string | null;
   model: string | null;
   agentId: string | null;
+  voices?: TPersonaVoices | null;
   /** Only returned to the owner */
   instructions?: string;
   createdAt?: string;
@@ -28,6 +32,7 @@ export type TPersonaSpec = {
   model?: string;
   agentId?: string | null;
   instructions?: string;
+  voices?: TPersonaVoices | null;
 };
 
 export type TPersonaCreated = {

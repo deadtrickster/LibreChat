@@ -19,6 +19,14 @@ jest.mock('~/data-provider', () => ({
     data: { openAI: { order: 0 }, local: { type: 'custom', order: 1 }, agents: { order: 2 } },
   }),
   useListAgentsQuery: () => ({ data: { data: [{ id: 'agent_1', name: 'Oracle agent' }] } }),
+  useVoicesQuery: () => ({
+    data: ['ru-silero-xenia', 'ru-male', 'en-heart', 'de-female', 'de-male'],
+  }),
+}));
+const mockSpeak = jest.fn();
+jest.mock('~/hooks/Audio/personaSpeaker', () => ({
+  personaSpeaker: { stop: jest.fn() },
+  speakPersonaText: (...args: unknown[]) => mockSpeak(...args),
 }));
 
 describe('PersonaDialog', () => {
@@ -58,12 +66,44 @@ describe('PersonaDialog', () => {
     expect(onOpenChange).toHaveBeenCalledWith(false);
   });
 
+  test('a voice per language is saved with the persona and previewed in its language', async () => {
+    const user = userEvent.setup();
+    render(<PersonaDialog open onOpenChange={jest.fn()} />);
+    await user.type(screen.getByLabelText('com_ui_name'), 'Vega');
+    await user.selectOptions(screen.getByLabelText('com_ui_persona_endpoint'), 'local');
+    await user.selectOptions(screen.getByLabelText('com_ui_model'), 'qwen');
+
+    const ru = screen.getByLabelText('Русский');
+    expect([...(ru as HTMLSelectElement).options].map((o) => o.value)).toEqual([
+      '',
+      'ru-silero-xenia',
+      'ru-male',
+    ]);
+    await user.selectOptions(ru, 'ru-silero-xenia');
+    await user.selectOptions(screen.getByLabelText('Deutsch'), 'de-female');
+    await user.click(screen.getByRole('button', { name: 'com_ui_persona_voice_preview Deutsch' }));
+    expect(mockSpeak).toHaveBeenCalledWith(
+      expect.objectContaining({ text: 'Hallo! Ich heiße Vega.', voices: { all: 'de-female' } }),
+    );
+
+    await user.click(screen.getByRole('button', { name: 'com_ui_create' }));
+    await waitFor(() =>
+      expect(mockCreate).toHaveBeenCalledWith(
+        expect.objectContaining({
+          name: 'Vega',
+          voices: { ru: 'ru-silero-xenia', de: 'de-female' },
+        }),
+      ),
+    );
+  });
+
   test('an agent persona sends only the agent', async () => {
     const user = userEvent.setup();
     render(<PersonaDialog open onOpenChange={jest.fn()} />);
     await user.type(screen.getByLabelText('com_ui_name'), 'Oracle');
     await user.click(screen.getByLabelText('com_ui_persona_agent'));
-    await user.selectOptions(screen.getByRole('combobox'), 'agent_1');
+    // The first select is the agent's; the voice selects follow it.
+    await user.selectOptions(screen.getAllByRole('combobox')[0], 'agent_1');
     await user.click(screen.getByRole('button', { name: 'com_ui_create' }));
     await waitFor(() =>
       expect(mockCreate).toHaveBeenCalledWith({
