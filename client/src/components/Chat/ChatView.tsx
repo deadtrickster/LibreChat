@@ -20,10 +20,7 @@ import { AddedChatContext, ChatFormProvider, useChatContext, useFileMapContext }
 import { AgentsMapContext, useAgentsMapContext } from '~/Providers/AgentsMapContext';
 import { ComposerPreferencesContext } from '~/Providers/ComposerPreferencesContext';
 import Footer, { useLandingFooter, useConfiguredFooter } from './Footer';
-import { FIXED_RUN_PARAM } from '~/components/Automations/fixed/route';
-import { ConversationFilesProvider } from '~/Providers/MediaContext';
-import useHandsFreeSetting from '~/hooks/Input/useHandsFreeSetting';
-import FixedRunReview from '~/components/Automations/fixed/Review';
+import { MediaGalleryProvider } from '~/Providers/MediaGalleryContext';
 import { useChatSettings } from '~/Providers/ChatSettingsContext';
 import ApprovalProvider from './Messages/Content/ApprovalContext';
 import { preloadMessages, renderMessages } from './Messages/load';
@@ -292,21 +289,72 @@ function ChatViewPane({
                     <ComposerPreferencesContext.Provider value={composerPreferences}>
                       <Presentation routePending={routePending}>
                         <TraceSurface conversationId={conversationId}>
-                          <ChatViewScreen
-                            index={index}
-                            project={project}
-                            routePending={routePending}
-                            conversationId={conversationId}
-                            fileMap={fileMap}
-                            isSubmitting={chat.isSubmitting}
-                            enterToSend={enterToSend}
-                            autoSendText={autoSendText}
-                            speechSettingsInitialized={speechSettingsInitialized}
-                            centerFormOnLanding={centerFormOnLanding}
-                            landingFooter={landingFooter}
-                            configuredFooter={configuredFooter}
-                            submission={rootSubmission}
-                          />
+                          <MediaGalleryProvider messages={messages}>
+                            <ChatScreen
+                              index={index}
+                              conversationId={conversationId}
+                              messages={messages}
+                              fileMap={fileMap}
+                              isLoading={isLoading}
+                              project={project}
+                              landingFooter={landingFooter}
+                              configuredFooter={configuredFooter}
+                              renderHeader={({ parentConversationId, readOnly }) => (
+                                <Header
+                                  parentConversationId={parentConversationId}
+                                  readOnly={readOnly}
+                                />
+                              )}
+                              renderBadge={(projectId) => <ProjectBadge projectId={projectId} />}
+                              renderMessages={renderMessages}
+                              landing={<Landing centerFormOnLanding={centerFormOnLanding} />}
+                              renderColumn={(column, { isLanding }) => (
+                                <OwnerTextProvider
+                                  messages={messages}
+                                  conversationId={conversationId}
+                                  isSubmitting={chat.isSubmitting}
+                                >
+                                  {/* The welcome screen only, behind its column: a theme's
+                                backdrop covers the greeting and the composer together and
+                                goes with them on the first message. It paints nothing unless
+                                the theme asks and the build registers one. */}
+                                  {isLanding && <WelcomeBackdrop />}
+                                  {column}
+                                </OwnerTextProvider>
+                              )}
+                              starters={<ConversationStarters />}
+                              renderComposer={({
+                                isLanding,
+                                footerBelow,
+                                project,
+                                placeholder,
+                              }) => (
+                                /* Typing a first message is the cue that the list is next. */
+                                <div className="contents" onFocusCapture={warmMessages}>
+                                  <ChatForm
+                                    index={index}
+                                    routePending={routePending}
+                                    placeholder={placeholder}
+                                    project={project}
+                                    isLandingPage={isLanding}
+                                    enterToSend={enterToSend}
+                                    autoSendText={autoSendText}
+                                    speechSettingsInitialized={speechSettingsInitialized}
+                                    footerBelow={footerBelow}
+                                    centerFormOnLanding={centerFormOnLanding}
+                                  />
+                                </div>
+                              )}
+                              renderFooter={renderFooter}
+                              renderMascot={(bandRef, landing) => (
+                                <Lia
+                                  bandRef={bandRef}
+                                  landing={landing}
+                                  submission={rootSubmission}
+                                />
+                              )}
+                            />
+                          </MediaGalleryProvider>
                         </TraceSurface>
                       </Presentation>
                     </ComposerPreferencesContext.Provider>
