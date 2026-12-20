@@ -4,6 +4,7 @@ import {
   artifactFlowchartConfig,
   inlineFlowchartConfig,
   contrastMermaidVariables,
+  mermaidEdgeLabelCss,
   getMermaidFiles,
 } from '~/utils/mermaid';
 
@@ -31,6 +32,33 @@ describe('mermaid config', () => {
       expect(inlineFlowchartConfig.nodeSpacing).toBe(artifactFlowchartConfig.nodeSpacing);
       expect(inlineFlowchartConfig.rankSpacing).toBe(artifactFlowchartConfig.rankSpacing);
       expect(inlineFlowchartConfig.padding).toBe(artifactFlowchartConfig.padding);
+    });
+
+    /** Mermaid's default `subGraphTitleMargin` is 0/0, which draws the cluster
+     *  title on top of the cluster's own border. */
+    it('keeps a subgraph title clear of the cluster border', () => {
+      for (const config of [inlineFlowchartConfig, artifactFlowchartConfig]) {
+        expect(config.subGraphTitleMargin.top).toBeGreaterThan(0);
+        expect(config.subGraphTitleMargin.bottom).toBeGreaterThan(0);
+      }
+    });
+  });
+
+  describe('edge label padding', () => {
+    /** Mermaid sizes an html edge label's box to the glyphs alone, so the text
+     *  sits against the edge line it labels. */
+    it('reserves room around an edge label through themeCSS', () => {
+      expect(mermaidEdgeLabelCss).toMatch(/\.edgeLabel\s*\{[^}]*padding:/);
+      expect(mermaidEdgeLabelCss).toMatch(/padding:\s*[1-9][\d.]*px\s+[1-9][\d.]*px/);
+    });
+
+    it('carries that rule into the renderer it generates', () => {
+      const component = getMermaidFiles('graph TD\n  A-->B', true)[
+        '/components/ui/MermaidDiagram.tsx'
+      ];
+
+      expect(component).toContain('themeCSS');
+      expect(component).toContain('.edgeLabel');
     });
   });
 

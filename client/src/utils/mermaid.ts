@@ -7,12 +7,13 @@ import {
   inlineFlowchartConfig,
   mermaidBackground,
   mermaidCss,
+  mermaidEdgeLabelCss,
   mermaidThemeName,
 } from '~/utils/mermaidConfig';
 
 /** The flowchart layouts live in `mermaidConfig.ts`, the module the mermaid-render service
  *  imports too; re-exported here so every existing import of `~/utils/mermaid` keeps its door. */
-export { artifactFlowchartConfig, inlineFlowchartConfig };
+export { artifactFlowchartConfig, inlineFlowchartConfig, mermaidEdgeLabelCss };
 
 interface MermaidButtonStyles {
   bg: string;
@@ -72,6 +73,34 @@ const getButtonStyles = (isDarkMode: boolean, highContrast = false): MermaidButt
     return contrastButtonStyles(isDarkMode);
   }
   return isDarkMode ? darkButtonStyles : lightButtonStyles;
+};
+
+/** Breathing room added around an edge label's background, in SVG units. */
+const EDGE_LABEL_PAD_X = 8;
+const EDGE_LABEL_PAD_Y = 3;
+
+/** Mermaid sizes the rect behind an SVG edge label to the text plus 2px, which
+ *  leaves the label touching the edge line. Widen it in place: the label box is
+ *  measured during mermaid's render, so no config reaches it. */
+export const padEdgeLabelRects = (svgElement: Element): void => {
+  const backgrounds = svgElement.querySelectorAll('g.edgeLabel rect.background');
+  for (const rect of backgrounds) {
+    if (rect.getAttribute('data-padded') === 'true') {
+      continue;
+    }
+    const x = Number.parseFloat(rect.getAttribute('x') ?? '');
+    const y = Number.parseFloat(rect.getAttribute('y') ?? '');
+    const width = Number.parseFloat(rect.getAttribute('width') ?? '');
+    const height = Number.parseFloat(rect.getAttribute('height') ?? '');
+    if (!Number.isFinite(x) || !Number.isFinite(y) || !(width > 0) || !(height > 0)) {
+      continue;
+    }
+    rect.setAttribute('x', String(x - EDGE_LABEL_PAD_X));
+    rect.setAttribute('y', String(y - EDGE_LABEL_PAD_Y));
+    rect.setAttribute('width', String(width + 2 * EDGE_LABEL_PAD_X));
+    rect.setAttribute('height', String(height + 2 * EDGE_LABEL_PAD_Y));
+    rect.setAttribute('data-padded', 'true');
+  }
 };
 
 const tokenHex = (triplet: string | undefined, fallback: string): string => {
@@ -448,6 +477,7 @@ const MermaidDiagram: React.FC<MermaidDiagramProps> = ({ content }) => {
       startOnLoad: false,
       theme: "${mermaidTheme}",
       ${themeVariables ? `themeVariables: ${JSON.stringify(themeVariables)},` : ''}
+      themeCSS: ${JSON.stringify(mermaidEdgeLabelCss)},
       securityLevel: "strict",
       flowchart: ${JSON.stringify(artifactFlowchartConfig, null, 8)},
     });
