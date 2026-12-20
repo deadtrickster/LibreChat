@@ -600,8 +600,8 @@ describe('question cards on the floor', () => {
       });
       return 'Choose.';
     });
-    await t.post(human('@Neo quiz me'));
-    const reply = await t.fire();
+    const chosen = await t.post(human('@Neo quiz me'));
+    const reply = await chosen.turn;
     const names = t.generator.reply.mock.calls[0][0].tools.map((x) => x.name);
     expect(names).toEqual(['memory_remember', 'question_card']);
     expect(reply.content).toEqual([
@@ -629,8 +629,8 @@ describe('question cards on the floor', () => {
       await tools[1].invoke({ prompt: 'Vote', choices: ['a', 'b'], mode: 'poll' });
       return '';
     });
-    await t.post(human('@Neo poll'));
-    const reply = await t.fire();
+    const chosen = await t.post(human('@Neo poll'));
+    const reply = await chosen.turn;
     expect(reply.content.map((p) => p.type)).toEqual(['card']);
   });
 
@@ -657,7 +657,7 @@ describe('question cards on the floor', () => {
     const chosen = await t.post(answer);
     expect(t.generator.decide).not.toHaveBeenCalled();
     expect(chosen).toMatchObject({ forced: true, persona: { personaId: 'trinity' } });
-    const reply = await t.fire();
+    const reply = await chosen.turn;
     expect(reply.sender).toBe('Trinity');
     const { messages } = t.generator.reply.mock.calls[0][0].prompt;
     expect(messages).toContainEqual({
