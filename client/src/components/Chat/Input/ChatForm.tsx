@@ -107,6 +107,9 @@ const PromptsCommand = lazyWithRecovery(() => import('./PromptsCommand'));
 const SkillsCommand = lazyWithRecovery(() => import('./SkillsCommand'));
 const ToolDialogs = lazyWithRecovery(() => import('./ToolDialogs'));
 const Mention = lazyWithRecovery(() => import('./Mention'));
+const PersonaMention = lazyWithRecovery(
+  () => import('~/components/Personas/PersonaMentionPopover'),
+);
 
 /** Why the composer cannot send to the chat's model or agent, as the sentence it shows. */
 function targetFailureKey({ denied, missing }: { denied: boolean; missing: boolean }) {
@@ -861,6 +864,9 @@ const ChatForm = memo(function ChatForm({
           )}
           <Suspense fallback={null}>
             <PromptsCommand index={index} textAreaRef={textAreaRef} submitPrompt={submitPrompt} />
+          </Suspense>
+          <Suspense fallback={null}>
+            <PersonaMention conversationId={conversationId} textAreaRef={textAreaRef} />
           </Suspense>
           {index === 0 && (
             <Suspense fallback={null}>
