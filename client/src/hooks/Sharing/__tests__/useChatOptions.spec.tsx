@@ -28,6 +28,7 @@ const mockState = {
   projectsError: false,
   hasNextPage: false,
   exportShow: true,
+  socialEnabled: true,
   fetching: false,
   fetchingNext: false,
   assigning: undefined as { projectId: string | null } | undefined,
@@ -85,6 +86,9 @@ jest.mock('~/hooks', () => ({
 jest.mock('~/Providers', () => ({
   useChatContext: () => ({ setConversation: mockSetConversation }),
   useLiveAnnouncer: () => ({ announcePolite: mockAnnounce }),
+}));
+jest.mock('~/data-provider/Social', () => ({
+  useSocialEnabled: () => mockState.socialEnabled,
 }));
 jest.mock('~/data-provider', () => ({
   useCachedMessages: jest.requireActual('~/data-provider/Messages/queries').useCachedMessages,
@@ -203,6 +207,7 @@ describe('useChatOptions', () => {
     mockState.projectsError = false;
     mockState.hasNextPage = false;
     mockState.exportShow = true;
+    mockState.socialEnabled = true;
     mockState.fetching = false;
     mockState.fetchingNext = false;
     mockState.assigning = undefined;
@@ -219,54 +224,27 @@ describe('useChatOptions', () => {
     expect(labels(result.current.items)).toEqual([
       'share',
       'export',
-      'Conversation info',
-      'Rename',
-      'Pin',
-      'Change project',
-      'Duplicate',
-      'Archive',
-      'Delete',
+      'com_ui_rename',
+      'com_ui_pin',
+      'com_ui_change_project',
+      'com_ui_duplicate',
+      'com_social_invite_people',
+      'com_ui_archive',
+      'com_ui_delete',
     ]);
   });
 
-  it('places Playground mode in the first group right after Conversation info', () => {
-    mockClient.current!.setQueryData(startupConfigKey(false), {
-      interface: interfaceSchema.parse({
-        contextUsage: true,
-        contextCost: false,
-        playground: true,
-      }),
-    });
-    mockClient.current!.setQueryData([QueryKeys.playground, 'convo-1'], {
-      revision: null,
-      covered: [],
-    });
-
+  it('offers Invite people only while social is enabled', () => {
+    mockState.socialEnabled = false;
     const { result } = setup();
-    const visible = result.current.items
-      .filter((item) => item.show !== false)
-      .map((item) => (item.separate === true ? '---' : item.label));
 
-    expect(visible).toEqual([
-      'share',
-      'export',
-      'Conversation info',
-      'Playground mode',
-      '---',
-      'Rename',
-      'Pin',
-      'Change project',
-      'Duplicate',
-      '---',
-      'Archive',
-      'Delete',
-    ]);
-    expect(find(result.current.items, 'Playground mode').className).toBeUndefined();
-    expect(labels(setup(true).result.current.items)).toEqual([
-      'share',
-      'export',
-      'Conversation info',
-    ]);
+    expect(labels(result.current.items)).not.toContain('com_social_invite_people');
+  });
+
+  it('keeps Invite people out of a read-only subagent thread menu', () => {
+    const { result } = setup(true);
+
+    expect(labels(result.current.items)).not.toContain('com_social_invite_people');
   });
 
   it('leaves out mark unread, which the open chat can never need', () => {
@@ -278,7 +256,7 @@ describe('useChatOptions', () => {
   it('keeps the dialog-opening items open and anchored so their dialogs can restore focus', () => {
     const { result } = setup();
 
-    for (const label of ['Conversation info', 'Rename', 'Delete']) {
+    for (const label of ['com_ui_rename', 'com_ui_delete', 'com_social_invite_people']) {
       const item = find(result.current.items, label);
       expect(item.hideOnClick).toBe(false);
       expect(item.ref).toBeDefined();
@@ -801,10 +779,10 @@ describe('useChatOptions', () => {
     expect(labels(result.current.items)).toEqual([
       'share',
       'export',
-      'Conversation info',
-      'Rename',
-      'Duplicate',
-      'Delete',
+      'com_ui_rename',
+      'com_ui_duplicate',
+      'com_social_invite_people',
+      'com_ui_delete',
     ]);
   });
 

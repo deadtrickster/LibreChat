@@ -7,7 +7,7 @@ import type { MouseEvent } from 'react';
 import type { ConvoMenuHandlers, ConvoMenuLoading } from './Controller';
 import useDrawerViewport from '~/hooks/Nav/useDrawerViewport';
 import InviteDialog from '~/components/Social/InviteDialog';
-import { useSocial } from '~/components/Social/context';
+import { useSocialEnabled } from '~/data-provider/Social';
 import { cn, rowActionClasses } from '~/utils';
 import ConvoMenuController from './Controller';
 import DeleteButton from './DeleteButton';
@@ -74,7 +74,9 @@ function ConvoOptions({
   const inviteButtonRef = useRef<HTMLButtonElement>(null);
   const [showDeleteDialog, setShowDeleteDialog] = useState(false);
   const [showInviteDialog, setShowInviteDialog] = useState(false);
-  const { enabled: socialEnabled } = useSocial();
+  /* Read the social flag from the query every surface shares, not from a context a row
+     could be rendered outside of. */
+  const socialEnabled = useSocialEnabled();
 
   /* Every row the pointer reaches mounts this trigger and keeps it, so the trigger stays the
      same element across the row's hover. What the menu does is kept off it until the menu is

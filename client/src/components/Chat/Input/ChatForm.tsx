@@ -82,7 +82,8 @@ import { activePlayground } from '../Playground/state';
 import ProjectLandingChip from '../ProjectLandingChip';
 import useHasAccess from '~/hooks/Roles/useHasAccess';
 import useDictation from '~/hooks/Input/useDictation';
-import useHandsFree from '~/hooks/Input/useHandsFree';
+import { useGetStartupConfig } from '~/data-provider';
+import { useSocialEnabled } from '~/data-provider/Social';
 import { lazyWithRecovery } from '~/lib/assets/lazy';
 import PlaygroundChip from '../Playground/Bar';
 import TextareaHeader from './TextareaHeader';
@@ -107,6 +108,7 @@ const PromptsCommand = lazyWithRecovery(() => import('./PromptsCommand'));
 const SkillsCommand = lazyWithRecovery(() => import('./SkillsCommand'));
 const ToolDialogs = lazyWithRecovery(() => import('./ToolDialogs'));
 const Mention = lazyWithRecovery(() => import('./Mention'));
+const MentionInChat = lazyWithRecovery(() => import('~/components/Social/MentionInChat'));
 const PersonaMention = lazyWithRecovery(
   () => import('~/components/Personas/PersonaMentionPopover'),
 );
@@ -245,6 +247,7 @@ const ChatForm = memo(function ChatForm({
     setConversation: setAddedConvo,
   } = useAddedChatContext();
   const { data: startupConfig } = useGetStartupConfig();
+  const socialEnabled = useSocialEnabled();
 
   const endpoint = useMemo(
     () => conversation?.endpointType ?? conversation?.endpoint,
@@ -823,51 +826,40 @@ const ChatForm = memo(function ChatForm({
       }
       popovers={
         <>
-          {workspaceInSession &&
-            slot?.id === conversationId &&
-            (codeWorkspace.visible || !!conversation?.codeWorkspaces?.length) &&
-            createPortal(
-              <WorkspaceLayer>
-                <Suspense fallback={null}>
-                  <CodeWorkspaceMenu
-                    setConversation={setConversation}
-                    workspace={codeWorkspace}
-                    disabled={disableInputs || isSubmitting}
-                    session={conversation?.codeWorkspaces ?? []}
-                  />
-                </Suspense>
-              </WorkspaceLayer>,
-              slot.element,
-            )}
-          {routed && (
-            <Suspense fallback={null}>
-              <Mention
-                index={index}
-                popoverAtom={plusPopoverAtom}
-                newConversation={generateConversation}
-                textAreaRef={textAreaRef}
-                commandChar="+"
-                placeholder="com_ui_add_model_preset"
-              />
-            </Suspense>
-          )}
-          {(routed || retargets) && (
+          <Suspense fallback={null}>
+            <Mention
+              index={index}
+              popoverAtom={plusPopoverAtom}
+              newConversation={generateConversation}
+              textAreaRef={textAreaRef}
+              commandChar="+"
+              placeholder="com_ui_add_model_preset"
+              includeAssistants={false}
+            />
+          </Suspense>
+          {!socialEnabled && (
             <Suspense fallback={null}>
               <Mention
                 index={index}
                 popoverAtom={mentionPopoverAtom}
                 newConversation={newConversation}
                 textAreaRef={textAreaRef}
-                inPlace={!routed}
               />
+            </Suspense>
+          )}
+          {socialEnabled && (
+            <Suspense fallback={null}>
+              <MentionInChat conversationId={conversationId} textAreaRef={textAreaRef} />
             </Suspense>
           )}
           <Suspense fallback={null}>
             <PromptsCommand index={index} textAreaRef={textAreaRef} submitPrompt={submitPrompt} />
           </Suspense>
-          <Suspense fallback={null}>
-            <PersonaMention conversationId={conversationId} textAreaRef={textAreaRef} />
-          </Suspense>
+          {!socialEnabled && (
+            <Suspense fallback={null}>
+              <PersonaMention conversationId={conversationId} textAreaRef={textAreaRef} />
+            </Suspense>
+          )}
           {index === 0 && (
             <Suspense fallback={null}>
               <AskUserQuestionPopover conversationId={conversationId} textAreaRef={textAreaRef} />
