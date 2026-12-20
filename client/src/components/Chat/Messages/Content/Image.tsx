@@ -2,8 +2,12 @@ import React, { useState, useRef, useMemo, useEffect, useCallback } from 'react'
 import { Skeleton } from '@librechat/client';
 import { apiBaseUrl } from 'librechat-data-provider';
 import { DialogImage } from '@librechat/chat/components';
-import { useGalleryMedia } from '~/Providers/MediaGalleryContext';
+import type { DialogImageEntry } from '@librechat/chat/components';
+import type { TFile } from 'librechat-data-provider';
+import type { GalleryMediaItem } from '~/utils/mediaGallery';
+import { useGalleryMedia, useGalleryOpenStl } from '~/Providers/MediaGalleryContext';
 import { cn, toAbsoluteFilePath } from '~/utils';
+import useLocalize from '~/hooks/useLocalize';
 
 /** Max display height for chat images (Tailwind JIT class) */
 export const IMAGE_MAX_H = 'max-h-[45vh]' as const;
@@ -52,6 +56,8 @@ const Image = ({
   const [galleryIndex, setGalleryIndex] = useState(0);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const gallery = useGalleryMedia();
+  const openStl = useGalleryOpenStl();
+  const localize = useLocalize();
 
   /** Root-relative server paths (`/images/...` static, `/api/...` downloads and
    *  share routes) are resolved against the API base so they load under a
@@ -96,14 +102,22 @@ const Image = ({
     [gallery, absoluteImageUrl],
   );
   const dialogItems = useMemo(() => {
-    const entries = galleryPosition >= 0 ? gallery : [{ src: absoluteImageUrl, alt: altText }];
-    return entries.map((item) => ({
+    const entries: GalleryMediaItem[] =
+      galleryPosition >= 0 ? gallery : [{ src: absoluteImageUrl, alt: altText }];
+    return entries.map<DialogImageEntry>((item) => ({
       src: item.src,
       alt: item.src === absoluteImageUrl ? altText : item.alt,
-      download: () => downloadSrc(item.src, item.alt || altText),
+      /* A model slide's picture is its thumbnail: the viewer carries the real download. */
+      download: item.stl ? null : () => downloadSrc(item.src, item.alt || altText),
       args: item.src === absoluteImageUrl ? args : undefined,
+      action: item.stl
+        ? {
+            label: localize('com_ui_stl_open_viewer'),
+            onClick: () => openStl(item.stl as Partial<TFile>),
+          }
+        : undefined,
     }));
-  }, [gallery, galleryPosition, absoluteImageUrl, altText, args, downloadSrc]);
+  }, [gallery, galleryPosition, absoluteImageUrl, altText, args, downloadSrc, localize, openStl]);
 
   const openGallery = () => {
     setGalleryIndex(galleryPosition >= 0 ? galleryPosition : 0);
