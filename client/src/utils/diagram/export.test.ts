@@ -56,6 +56,24 @@ describe('Mermaid export', () => {
     expect(clusterRectangle?.hasAttribute('rx')).toBe(false);
   });
 
+  it('pads an edge label background so its text clears the edge line', () => {
+    const result = processMermaidSvg(
+      '<svg viewBox="0 0 200 100"><g class="node"><rect width="80" height="40" /></g>' +
+        '<g class="edgeLabel"><g class="label"><g>' +
+        '<rect class="background" x="10" y="20" width="60" height="16" style="stroke: none" />' +
+        '<text y="-10.1">200G</text></g></g></g></svg>',
+    );
+    const document = new DOMParser().parseFromString(result.svg, 'image/svg+xml');
+    const labelRectangle = document.querySelector('g.edgeLabel rect.background');
+    const nodeRectangle = document.querySelector('g.node rect');
+
+    expect(Number(labelRectangle?.getAttribute('x'))).toBeLessThan(10);
+    expect(Number(labelRectangle?.getAttribute('y'))).toBeLessThan(20);
+    expect(Number(labelRectangle?.getAttribute('width'))).toBeGreaterThan(60);
+    expect(Number(labelRectangle?.getAttribute('height'))).toBeGreaterThan(16);
+    expect(nodeRectangle?.hasAttribute('x')).toBe(false);
+  });
+
   it('embeds the active surface behind an exported SVG', () => {
     const svg = applyMermaidBackground(
       '<svg xmlns="http://www.w3.org/2000/svg" viewBox="-8 -8 416 216"><path /></svg>',

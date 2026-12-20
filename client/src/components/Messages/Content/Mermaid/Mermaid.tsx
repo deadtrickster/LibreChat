@@ -369,8 +369,8 @@ export const MermaidRenderer = memo(function MermaidRenderer({
           )}
           <div
             className={cn(
-              'relative w-full overflow-hidden rounded-lg border transition-colors duration-200 motion-reduce:transition-none',
-              fillContainer && 'h-full rounded-xl',
+              'relative w-full overflow-hidden rounded-lg border transition-all duration-200',
+              fillContainer && 'flex h-full flex-col rounded-xl',
               showControls ? 'border-border-light' : 'border-transparent',
             )}
             {...hoverHandlers}
@@ -410,10 +410,8 @@ export const MermaidRenderer = memo(function MermaidRenderer({
               tabIndex={0}
               aria-label={localize('com_ui_mermaid_diagram')}
               className={cn(
-                'relative overflow-hidden rounded-md p-4 transition-colors duration-200 motion-reduce:transition-none',
-                'focus-visible:ring-text-primary focus-visible:ring-2 focus-visible:outline-hidden',
-                fillContainer && 'h-full rounded-lg',
-                fillContainer || zoom > 1 ? 'touch-none' : 'touch-pan-y',
+                'relative overflow-hidden rounded-md p-4 transition-colors duration-200',
+                fillContainer && 'min-h-0 flex-1 rounded-lg',
                 'bg-surface-primary-alt',
                 isPanning ? 'cursor-grabbing' : 'cursor-grab',
               )}
@@ -446,6 +444,14 @@ export const MermaidRenderer = memo(function MermaidRenderer({
                   draggable={false}
                 />
               </div>
+            </div>
+            <div
+              hidden={showCode}
+              className={cn(
+                'bg-surface-primary-alt flex shrink-0 items-center justify-end px-3 pb-3 transition-opacity duration-200',
+                showControls ? 'opacity-100' : 'pointer-events-none opacity-0',
+              )}
+            >
               <ZoomControls
                 zoom={zoom}
                 pan={pan}
@@ -453,11 +459,6 @@ export const MermaidRenderer = memo(function MermaidRenderer({
                 onZoomIn={handleZoomIn}
                 onZoomOut={handleZoomOut}
                 onReset={handleResetZoom}
-                className={cn(
-                  'absolute inset-e-2 bottom-2 z-10 transition-opacity duration-200 motion-reduce:transition-none print:hidden',
-                  NAV_CLEARANCE.edge,
-                  showControls ? 'opacity-100' : 'pointer-events-none opacity-0',
-                )}
               />
             </div>
           </div>
@@ -560,8 +561,8 @@ export const MermaidRenderer = memo(function MermaidRenderer({
       )}
       <div
         className={cn(
-          'border-border-light relative w-full overflow-hidden rounded-lg border transition-colors duration-200 motion-reduce:transition-none print:break-inside-avoid',
-          fillContainer && 'h-full rounded-xl',
+          'border-border-light relative w-full overflow-hidden rounded-lg border transition-all duration-200',
+          fillContainer && 'flex h-full flex-col rounded-xl',
         )}
         {...hoverHandlers}
         onClick={handleContainerClick}
@@ -596,10 +597,8 @@ export const MermaidRenderer = memo(function MermaidRenderer({
           tabIndex={0}
           aria-label={localize('com_ui_mermaid_diagram')}
           className={cn(
-            'relative overflow-hidden p-4 transition-colors duration-200 motion-reduce:transition-none',
-            'focus-visible:ring-text-primary focus-visible:ring-2 focus-visible:outline-hidden',
-            fillContainer && 'h-full rounded-lg',
-            fillContainer || zoom > 1 ? 'touch-none' : 'touch-pan-y',
+            'relative overflow-hidden p-4 transition-colors duration-200',
+            fillContainer && 'min-h-0 flex-1 rounded-lg',
             'bg-surface-primary-alt',
             isPanning ? 'cursor-grabbing' : 'cursor-grab',
           )}
@@ -629,6 +628,14 @@ export const MermaidRenderer = memo(function MermaidRenderer({
               draggable={false}
             />
           </div>
+        </div>
+        <div
+          hidden={showCode}
+          className={cn(
+            'bg-surface-primary-alt flex shrink-0 items-center justify-end px-3 pb-3 transition-opacity duration-200',
+            showControls ? 'opacity-100' : 'pointer-events-none opacity-0',
+          )}
+        >
           <ZoomControls
             zoom={zoom}
             pan={pan}
@@ -636,11 +643,6 @@ export const MermaidRenderer = memo(function MermaidRenderer({
             onZoomIn={handleZoomIn}
             onZoomOut={handleZoomOut}
             onReset={handleResetZoom}
-            className={cn(
-              'absolute inset-e-2 bottom-2 z-10 transition-opacity duration-200 motion-reduce:transition-none print:hidden',
-              NAV_CLEARANCE.edge,
-              showControls ? 'opacity-100' : 'pointer-events-none opacity-0',
-            )}
           />
         </div>
       </div>

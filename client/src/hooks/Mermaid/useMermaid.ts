@@ -6,6 +6,7 @@ import type { MermaidConfig } from 'mermaid';
 import {
   contrastMermaidVariables,
   inlineFlowchartConfig,
+  mermaidEdgeLabelCss,
   sanitizeMermaidSvg,
 } from '~/utils/mermaid';
 import { importWithRecovery } from '~/lib/assets/lazy';
@@ -110,6 +111,7 @@ export const useMermaid = ({
        *  both MUST come after the `config` spread and outrank `customTheme`.
        *  Otherwise the diagram keeps a built-in palette no token can reach. */
       ...(themeVariables ? { theme: 'base' as const, themeVariables } : {}),
+      themeCSS: config?.themeCSS ?? mermaidEdgeLabelCss,
       // Security hardening: MUST come after ...config spread to prevent override
       securityLevel: 'strict',
       suppressErrorRendering: true,

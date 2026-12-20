@@ -71,6 +71,10 @@ const baseFlowchartConfig = {
   useMaxWidth: true,
   padding: 15,
   wrappingWidth: 200,
+  /** Default is 0/0 and mermaid draws the title at the cluster's own top edge,
+   *  so it sat on the border. Symmetric: the label lands `top` inside the
+   *  border and the box grows by `bottom` under the last row of nodes. */
+  subGraphTitleMargin: { top: 12, bottom: 12 },
 };
 
 /** Artifact renderer injects SVG directly into the DOM where foreignObject works */
@@ -86,6 +90,44 @@ const inlineFlowchartConfig = {
 };
 
 export { inlineFlowchartConfig, artifactFlowchartConfig };
+
+/** Mermaid measures an html edge label's box to the glyphs alone, so the text
+ *  sits against the edge line it names. The SVG label box for the same diagram
+ *  is measured in mermaid's own code and is widened by `padEdgeLabelRects`. */
+export const mermaidEdgeLabelCss = `
+.edgeLabel {
+  display: inline-block;
+  padding: 4px 10px;
+}
+`;
+
+/** Breathing room added around an edge label's background, in SVG units. */
+const EDGE_LABEL_PAD_X = 8;
+const EDGE_LABEL_PAD_Y = 3;
+
+/** Mermaid sizes the rect behind an SVG edge label to the text plus 2px, which
+ *  leaves the label touching the edge line. Widen it in place: the label box is
+ *  measured during mermaid's render, so no config reaches it. */
+export const padEdgeLabelRects = (svgElement: Element): void => {
+  const backgrounds = svgElement.querySelectorAll('g.edgeLabel rect.background');
+  for (const rect of backgrounds) {
+    if (rect.getAttribute('data-padded') === 'true') {
+      continue;
+    }
+    const x = Number.parseFloat(rect.getAttribute('x') ?? '');
+    const y = Number.parseFloat(rect.getAttribute('y') ?? '');
+    const width = Number.parseFloat(rect.getAttribute('width') ?? '');
+    const height = Number.parseFloat(rect.getAttribute('height') ?? '');
+    if (!Number.isFinite(x) || !Number.isFinite(y) || !(width > 0) || !(height > 0)) {
+      continue;
+    }
+    rect.setAttribute('x', String(x - EDGE_LABEL_PAD_X));
+    rect.setAttribute('y', String(y - EDGE_LABEL_PAD_Y));
+    rect.setAttribute('width', String(width + 2 * EDGE_LABEL_PAD_X));
+    rect.setAttribute('height', String(height + 2 * EDGE_LABEL_PAD_Y));
+    rect.setAttribute('data-padded', 'true');
+  }
+};
 
 const tokenHex = (triplet: string | undefined, fallback: string): string => {
   const channels = triplet?.trim().split(/\s+/).map(Number);
@@ -464,6 +506,7 @@ const MermaidDiagram: React.FC<MermaidDiagramProps> = ({ content }) => {
       startOnLoad: false,
       theme: "${mermaidTheme}",
       ${themeVariables ? `themeVariables: ${JSON.stringify(themeVariables)},` : ''}
+      themeCSS: ${JSON.stringify(mermaidEdgeLabelCss)},
       securityLevel: "strict",
       suppressErrorRendering: true,
       flowchart: ${JSON.stringify(artifactFlowchartConfig, null, 8)},

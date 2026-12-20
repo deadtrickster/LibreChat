@@ -193,3 +193,25 @@ describe('useMermaid cache key', () => {
     }
   });
 });
+
+describe('useMermaid diagram spacing', () => {
+  beforeEach(() => {
+    appearance = { resolvedMode: 'dark', highContrast: false };
+    mermaidMock.parse.mockResolvedValue(true);
+    mermaidMock.initialize.mockImplementation(() => undefined);
+    mermaidMock.render.mockResolvedValue({ svg: '<svg id="d"><g></g></svg>' });
+  });
+
+  /** The cluster title, the edge label boxes and the cluster box are all sized
+   *  from the config this hook hands mermaid, so the spacing has to be in it and
+   *  not patched into the SVG afterwards. */
+  it('initializes mermaid with the subgraph title margin and edge label padding', async () => {
+    renderHook(() => useMermaid({ content: CONTENT }), { wrapper });
+
+    await waitFor(() => expect(mermaidMock.initialize).toHaveBeenCalledTimes(1));
+
+    const [config] = mermaidMock.initialize.mock.calls[0];
+    expect(config.flowchart.subGraphTitleMargin).toEqual({ top: 12, bottom: 12 });
+    expect(config.themeCSS).toMatch(/\.edgeLabel\s*\{[^}]*padding:/);
+  });
+});
