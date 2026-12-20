@@ -28,6 +28,20 @@ A stack on top of LibreChat v0.8.9. Each patch is one commit with its tests.
   options as buttons under the message; a click sends the option's number as the next message,
   which is the answer the API takes. `allow_always` is shown disabled - a durable rule is the
   operator's own at a TUI head. Plain OpenAI clients still see and answer the numbered list.
+- **Mermaid render service for letibot's TUI.** `services/mermaid-render/` renders a ```mermaid
+  fence with the exact mermaid build and `mermaid.initialize` config the in-chat diagram uses and
+  hands letibot a PNG (or SVG). `POST /render` `{source, theme: dark|light, width?, format?}`
+  answers an `image/png` (or `image/svg+xml`, `Accept: image/svg+xml`), a bearer token in
+  `Authorization: Bearer …` is required, errors are JSON (`{"error":{"kind":"parse"|"render"|
+  "bad_request"|"unauthorized","message":"…"}}` with mermaid's parse error), and `GET /health`
+  reports `{ok, mermaid}`. No route was added to LibreChat's api: the renderer is a separate small
+  container (node:24-alpine + chromium) so the api image gains no browser. The one source of truth
+  for the look is `client/src/utils/mermaidConfig.ts` - theme, themeVariables hand-off, flowchart
+  config and page CSS - imported by `client/src/hooks/Mermaid/useMermaid.ts`,
+  `client/src/utils/mermaid.ts` and the service's `render.mjs`. The mermaid version is declared
+  once, in `client/package.json`, and the service image installs that range and serves the
+  installed `mermaid/dist/mermaid.min.js` to headless chromium. See
+  `services/mermaid-render/docker-compose.mermaid-render.yml` for a deploy snippet.
 - **Persona memory.** Each persona keeps a graph of what it knows in ArangoDB: facts linked to
   the people they are about, who said them, and the message they came from. It recalls by words
   and through the graph; the owner sees and deletes facts on the persona's Memory tab.
@@ -147,6 +161,21 @@ Server-side env for the Share button:
 - `ARTIFACTD_URL` - base URL of the artifactd server
 - `ARTIFACTD_TOKEN` - its publish token
 
+The mermaid render service runs as its own container (see `services/mermaid-render/`):
+
+- `MERMAID_RENDER_TOKEN` - required bearer token every `POST /render` must present
+- `PORT` - listen port (default `3088`), published on `127.0.0.1` for letibot on the same host
+- `CHROMIUM` - browser binary (defaults to `chromium-browser` in the image)
+- `MERMAID_RENDER_TIMEOUT_MS` - one render's browser timeout (default 20000)
+
+The letibot head reads it from `~/.config/letibot/leticode.toml`:
+
+```toml
+[render]
+mermaid_url = "http://127.0.0.1:3088/render"
+mermaid_token_file = "~/.config/letibot/mermaid.token"
+```
+
 Nothing else needs configuring; the other patches use LibreChat's existing settings.
 A letibot session is an ordinary custom endpoint: its name, base URL and per-account token
 (`apiKey: user_provided`) are deployment settings and are not part of this repository.
@@ -230,4 +259,5 @@ docker build -f Dockerfile \
 
 Tests run with the repo's jest setup, e.g.
 `npx jest packages/api/src/mcp/__tests__/parsers.test.ts` and the client specs next to each
-changed component.
+changed component. The mermaid render service has node:24 tests of its own:
+`node --test services/mermaid-render/test/`.
