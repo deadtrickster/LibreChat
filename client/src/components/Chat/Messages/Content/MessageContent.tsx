@@ -15,6 +15,7 @@ import { useMessagePartsHost } from '~/Providers/MessagePartsHostContext';
 import useSmoothStreaming from '~/hooks/Messages/useSmoothStreaming';
 import Error from '~/components/Messages/Content/Error';
 import { useLocalize, useOnline } from '~/hooks';
+import LetibotMessage from './LetibotMessage';
 import MarkdownLite from './MarkdownLite';
 import EditMessage from './EditMessage';
 import Markdown from './Markdown';
@@ -108,13 +109,23 @@ export const DisplayMessage = ({ text, isCreatedByUser, message, showCursor }: T
 
   const content = useMemo(() => {
     if (!isCreatedByUser) {
-      return <Markdown content={text} isLatestMessage={isLatestMessage} />;
+      return (
+        <LetibotMessage
+          text={text}
+          isLetibot={message?.endpoint === 'letibot'}
+          isSubmitting={isSubmitting}
+          isLatestMessage={isLatestMessage}
+          renderMarkdown={(segment) => (
+            <Markdown content={segment} isLatestMessage={isLatestMessage} />
+          )}
+        />
+      );
     }
     if (enableUserMsgMarkdown) {
       return <MarkdownLite content={text} />;
     }
     return <>{text}</>;
-  }, [isCreatedByUser, enableUserMsgMarkdown, text, isLatestMessage]);
+  }, [isCreatedByUser, enableUserMsgMarkdown, text, isLatestMessage, isSubmitting, message]);
 
   return (
     <Container message={message}>

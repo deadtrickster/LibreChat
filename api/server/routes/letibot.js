@@ -12,7 +12,7 @@ const crypto = require('node:crypto');
 const express = require('express');
 const mongoose = require('mongoose');
 const { v4: uuidv4 } = require('uuid');
-const { Constants } = require('librechat-data-provider');
+const { Constants, settleLetibotCardText } = require('librechat-data-provider');
 const { logger } = require('@librechat/data-schemas');
 const { getMessages, saveConvo, saveMessage, stampConvoLastResponse } = require('~/models');
 
@@ -205,11 +205,17 @@ async function handleCard(res, config, body) {
   });
 }
 
-/** The card markdown with the settled line under it, idempotently. */
+/** The card settled: its JSON fence gets `settled`/`note`, and a plain client gets the note line. */
 function resolvedText(text, note) {
-  const line = `_(${note})_`;
   const body = String(text ?? '');
-  return body.includes(line) ? body : `${body.trimEnd()}\n\n${line}\n`;
+  const line = `_(${note})_`;
+  const settled = settleLetibotCardText(body, note);
+  if (body.includes('```letibot-card') && settled.includes('<!-- letibot:fallback:end -->')) {
+    return settled.includes(line)
+      ? settled
+      : settled.replace('<!-- letibot:fallback:end -->', `${line}\n<!-- letibot:fallback:end -->`);
+  }
+  return settled.includes(line) ? settled : `${settled.trimEnd()}\n\n${line}\n`;
 }
 
 async function handleResolved(res, config, body) {
@@ -246,6 +252,19 @@ async function handleResolved(res, config, body) {
   const plain = typeof card.toObject === 'function' ? card.toObject() : card;
   const note = present(body.note) ? body.note.trim() : 'answered in a terminal head';
   const text = resolvedText(plain.text, note);
+  const content = Array.isArray(plain.content)
+    ? plain.content.map((part) => {
+        if (
+          part &&
+          typeof part === 'object' &&
+          typeof part.text === 'string' &&
+          part.text.includes('```letibot-card')
+        ) {
+          return { ...part, text: resolvedText(part.text, note) };
+        }
+        return part;
+      })
+    : plain.content;
   const metadata = {
     ...(plain.metadata ?? {}),
     letibotResolved: true,
@@ -255,7 +274,7 @@ async function handleResolved(res, config, body) {
   if (text !== plain.text || !plain.metadata?.letibotResolved) {
     await saveMessage(
       { userId },
-      { ...plain, text, metadata, unfinished: false },
+      { ...plain, text, content, metadata, unfinished: false },
       { context: 'letibot.notify.resolved' },
     );
   }

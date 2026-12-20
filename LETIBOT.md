@@ -29,11 +29,15 @@ A stack on top of LibreChat v0.8.9. Each patch is one commit with its tests.
 - **Conversation gallery.** Opening an image shows every image of the conversation in message
   order: swipe, arrow keys or chevrons, a position counter, stops at both ends. Previous, current
   and next are kept decoded on a sliding track, so a swipe never shows a loading frame.
-- **letibot card buttons.** Against a letibot session served through `letibot-mcp head-api`, a
-  question or permission card arrives as markdown with numbered options. The client draws those
-  options as buttons under the message; a click sends the option's number as the next message,
-  which is the answer the API takes. `allow_always` is shown disabled - a durable rule is the
-  operator's own at a TUI head. Plain OpenAI clients still see and answer the numbered list.
+- **letibot cards and tool rows.** Against a letibot session served through `letibot-mcp head-api`, a
+  card arrives as a fenced `letibot-card` JSON contract followed by readable markdown between
+  `letibot:fallback` markers. The client draws the contract as a card (title, session reason,
+  numbered option buttons, free-text reply path); a click sends the option's number as the next
+  message, which is the answer the API takes, and settles the card in the client and in the stored
+  message. A tool result arrives as a `letibot-tool` JSON fence and draws as a tool row with its
+  outcome; a status chip shows running, waiting on a card, or done. `allow_always` is shown
+  disabled - a durable rule is the operator's own at a TUI head. Plain OpenAI clients still see the
+  fallback markdown and numbered list.
 - **Waiting letibot cards.** `POST /api/letibot/notify` (shared secret, `Authorization: Bearer`)
   lets head-api deliver a card raised while no LibreChat request is attached: the label maps to an
   account, the account's most recent conversation with that session (matched by endpoint and
@@ -298,8 +302,10 @@ The route is `POST /api/letibot/notify` (`api/server/routes/letibot.js`):
   `GET /api/convos/:id/events` for it.
 - A `resolved` notice edits that message to append `_(answered in a terminal head)_` (or
   `_(this card is no longer open)_`), sets `metadata.letibotResolved`, and publishes the edit;
-  the client renders the card's buttons disabled. The next message in the chat still answers the
-  open card through head-api's ordinary path.
+  the client renders the card's buttons disabled. When the message text is the `letibot-card`
+  JSON contract, the notice sets its `settled` flag and `note` inside the fence, and a content
+  part that holds the fence is updated too. The next message in the chat still answers the open
+  card through head-api's ordinary path.
 
 ```sh
 LETIBOT_NOTIFY_TOKEN=$(openssl rand -hex 32)   # the same value in head-api's notify token file
