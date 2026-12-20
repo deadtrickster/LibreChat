@@ -154,7 +154,9 @@ function buildReplyPrompt({
     .filter(Boolean)
     .join('\n\n');
   const messages = transcript(persona, groupMessages, opts);
-  messages.push({ role: 'user', content: `[${persona.name}, it is your turn to speak.]` });
+  /* Repeated next to the turn: small models drift to English when it sits only in the system prompt. */
+  const lang = LANGUAGES[language] ? ` Answer in ${LANGUAGES[language]}.` : '';
+  messages.push({ role: 'user', content: `[${persona.name}, it is your turn to speak.${lang}]` });
   return { instructions, messages };
 }
 
