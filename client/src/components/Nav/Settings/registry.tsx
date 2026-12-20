@@ -12,6 +12,7 @@ import {
   VoiceDropdown,
   CacheTTSSwitch,
   AutomaticPlaybackSwitch,
+  PersonaAutoReadSwitch,
   CloudBrowserVoicesSwitch,
   PlaybackRate,
 } from '../SettingsTabs/Speech/TTS';
@@ -695,6 +696,15 @@ export const registry: SettingEntry[] = [
     section: 'tts',
     labelKey: 'com_nav_automatic_playback',
     Component: AutomaticPlaybackSwitch,
+  },
+  {
+    id: 'personaAutoRead',
+    tab: SPEECH,
+    section: 'tts',
+    labelKey: 'com_nav_persona_auto_read',
+    keywords: ['persona', 'voice', 'read aloud'],
+    show: (ctx) => ctx.engineTTS === TTSEndpoints.external,
+    Component: PersonaAutoReadSwitch,
   },
   {
     id: 'cloudBrowserVoices',

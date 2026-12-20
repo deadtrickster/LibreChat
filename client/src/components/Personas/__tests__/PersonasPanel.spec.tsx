@@ -28,6 +28,7 @@ jest.mock(
     ({ open }: { open: boolean }) =>
       open ? <div data-testid="persona-dialog" /> : null,
 );
+jest.mock('../PersonaReadAloudToggle', () => () => <div data-testid="persona-read-aloud" />);
 jest.mock('../ConversationPersonas', () => ({ conversationId }: { conversationId: string }) => (
   <div data-testid="conversation-personas">{conversationId}</div>
 ));

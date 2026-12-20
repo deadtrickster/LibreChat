@@ -1527,6 +1527,8 @@
   "com_nav_auto_send_text": "Auto send text",
   "com_nav_auto_transcribe_audio": "Auto transcribe audio",
   "com_nav_automatic_playback": "Autoplay Latest Message",
+  "com_nav_persona_auto_read": "Read persona replies aloud",
+  "com_nav_balance": "Balance",
   "com_nav_balance_auto_refill_disabled": "Auto-Refill is disabled.",
   "com_nav_balance_auto_refill_error": "Error loading auto-refill settings.",
   "com_nav_balance_auto_refill_settings": "Auto-Refill Settings",
@@ -6229,5 +6231,10 @@
   "com_ui_persona_threshold": "Urgency threshold (0-1)",
   "com_ui_persona_budget": "Turns without a human",
   "com_ui_persona_cooldown": "Cooldown (s)",
-  "com_ui_persona_decider": "Decider model"
+  "com_ui_persona_decider": "Decider model",
+  "com_ui_persona_read_aloud_here": "Read persona replies aloud in this chat",
+  "com_ui_persona_voice_all": "All languages",
+  "com_ui_persona_voice_preview": "Preview voice",
+  "com_ui_persona_voices": "Voice",
+  "com_ui_persona_voices_hint": "A voice per language. The language of each reply picks the voice; the all-languages voice fills the gaps."
 }

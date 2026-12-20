@@ -1,3 +1,5 @@
+import { useCallback } from 'react';
+import { stopAllSpeech } from '~/hooks/Audio/activeSpeech';
 import useSpeechToTextExternal from './useSpeechToTextExternal';
 import useSpeechToTextBrowser from './useSpeechToTextBrowser';
 import useGetAudioSettings from './useGetAudioSettings';
@@ -52,9 +54,17 @@ const useSpeechToText = (
   const isListening = externalSpeechToText ? speechIsListeningExternal : speechIsListeningBrowser;
   const isLoading = externalSpeechToText ? speechIsLoadingExternal : speechIsLoadingBrowser;
 
-  const startRecording = externalSpeechToText
+  const startCapture = externalSpeechToText
     ? startSpeechRecordingExternal
     : startSpeechRecordingBrowser;
+  /** A person starting to talk silences every voice, which the microphone would also hear. */
+  const startRecording = useCallback(
+    (takeId?: number) => {
+      stopAllSpeech();
+      return startCapture(takeId);
+    },
+    [startCapture],
+  );
   const stopRecording = externalSpeechToText
     ? stopSpeechRecordingExternal
     : stopSpeechRecordingBrowser;

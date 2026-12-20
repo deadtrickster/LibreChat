@@ -10,6 +10,7 @@ import { PanelContent, PanelHeader } from '~/components/ui';
 import ConversationPersonas from './ConversationPersonas';
 import PersonaAvatar from './PersonaAvatar';
 import PersonaDialog from './PersonaDialog';
+import PersonaReadAloudToggle from './PersonaReadAloudToggle';
 import { useLocalize } from '~/hooks';
 import store from '~/store';
 
@@ -126,6 +127,11 @@ export default function PersonasPanel({
               {localize('com_ui_memories')} - {homePersona.name}
             </h3>
             {memoryTab(homePersona)}
+          </section>
+        )}
+        {(inConversation || isHome) && (
+          <section className="border-border-light border-t pt-3">
+            <PersonaReadAloudToggle conversationId={conversationId as string} />
           </section>
         )}
         {inConversation && (

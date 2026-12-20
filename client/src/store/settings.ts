@@ -23,6 +23,10 @@ const normalizeSavedSpeechEngine = (
   return legacyExternalEngines.has(engine) ? STTEndpoints.external : STTEndpoints.browser;
 };
 
+function isTouchDevice(): boolean {
+  return typeof window !== 'undefined' && !!window.matchMedia?.('(pointer: coarse)').matches;
+}
+
 // Static atoms without localStorage
 const staticAtoms = {
   optionSettings: atom<TOptionSettings>({ key: 'optionSettings', default: {} }),
@@ -123,6 +127,13 @@ const localStorageAtoms = {
   automaticPlayback: atomWithLocalStorage('automaticPlayback', false),
   playbackRate: atomWithLocalStorage<number | null>('playbackRate', null),
   cacheTTS: atomWithLocalStorage('cacheTTS', true),
+  /** Persona replies read aloud as they arrive; on by default where the screen is touched. */
+  personaAutoRead: atomWithLocalStorage('personaAutoRead', isTouchDevice()),
+  /** Per-conversation override of `personaAutoRead`, by conversation id. */
+  personaAutoReadByConversation: atomWithLocalStorage<Record<string, boolean>>(
+    'personaAutoReadByConversation',
+    {},
+  ),
 
   // Account settings
   UsernameDisplay: atomWithLocalStorage('UsernameDisplay', true),
