@@ -1,6 +1,7 @@
 const store = require('./store');
 const tools = require('./tools');
 const context = require('./context');
+const extract = require('./extract');
 const connection = require('./connection');
 
 module.exports = {
@@ -13,6 +14,10 @@ module.exports = {
   forget: store.forget,
   relate: store.relate,
   aboutPerson: store.aboutPerson,
+  personProfile: store.personProfile,
+  setPersonSummary: store.setPersonSummary,
+  resolveThirdParty: store.resolveThirdParty,
+  observeMessage: store.observeMessage,
   listMemory: store.listMemory,
   personaOwner: store.personaOwner,
   MEMORY_TOOL_NAMES: tools.MEMORY_TOOL_NAMES,
@@ -20,4 +25,7 @@ module.exports = {
   executeMemoryTool: tools.executeMemoryTool,
   memoryTools: tools.memoryTools,
   buildMemoryContext: context.buildMemoryContext,
+  extractorConfig: extract.extractorConfig,
+  extractMemories: extract.extractMemories,
+  scheduleExtraction: extract.scheduleExtraction,
 };
