@@ -59,16 +59,19 @@ function setup({
       return floorDoc;
     }),
     conversationOwner: jest.fn(async () => 'owner-1'),
+    personaByHome: jest.fn(async () => null),
   };
   const generator = {
     decide: jest.fn(async ({ persona }) =>
       JSON.stringify(decisions[persona.personaId] ?? { speak: false, urgency: 0 }),
     ),
     reply: jest.fn(async ({ persona }) => `${persona.name} speaks`),
+    complete: jest.fn(async () => '{"ops":[]}'),
   };
   const memory = {
     recallFor: jest.fn(async () => '- Morpheus: likes red pills [f1]'),
     toolsFor: jest.fn(async () => [{ name: 'memory_remember' }]),
+    observe: jest.fn(async () => null),
   };
   const deps = {
     getMessages: jest.fn(async (filter) =>
@@ -84,6 +87,15 @@ function setup({
     getUserById: jest.fn(async (id) => ({ _id: id, role: 'USER' })),
     isBusy: jest.fn(async () => false),
     publish: jest.fn(),
+    listeners: [],
+    subscribe: jest.fn((_id, listener) => {
+      deps.listeners.push(listener);
+      return () => {
+        deps.listeners = deps.listeners.filter((l) => l !== listener);
+      };
+    }),
+    acquireFloor: jest.fn(async () => 'token-1'),
+    releaseFloor: jest.fn(),
     setTimeout: jest.fn((fn, ms) => {
       timers.push({ fn, ms });
       return timers.length;
@@ -281,10 +293,76 @@ describe('persona floor', () => {
     expect(t.deps.saveMessage.mock.calls.some(([, m]) => m.conversationId === HOME_NEO)).toBe(
       false,
     );
-    expect(t.deps.publish).toHaveBeenCalledWith(
+    expect(t.deps.acquireFloor).toHaveBeenCalledWith(
       CONVO,
-      expect.objectContaining({ type: 'persona_typing' }),
+      { kind: 'persona', id: 'neo', name: 'Neo' },
+      expect.any(Function),
     );
+    expect(t.deps.publish).toHaveBeenCalledWith(CONVO, { type: 'message', message: reply });
+    expect(t.deps.releaseFloor).toHaveBeenCalledWith(CONVO, 'token-1');
+  });
+
+  test('a human typing drops the queued turn', async () => {
+    const t = setup({ decisions: { neo: { speak: true, urgency: 0.9 } } });
+    await t.post(human('hello'));
+    expect(t.deps.listeners).toHaveLength(1);
+    t.deps.listeners[0]({ type: 'typing', actor: { kind: 'user', id: 'u2', name: 'Tank' } });
+    expect(t.timers[0].cleared).toBe(true);
+    expect(t.deps.listeners).toHaveLength(0);
+    expect(await t.timers[0].fn()).toBeNull();
+    expect(t.saved).toHaveLength(0);
+  });
+
+  test('a taken floor retries later; a human pre-empting the live floor stops the reply', async () => {
+    const t = setup({ decisions: { neo: { speak: true, urgency: 0.9 } } });
+    await t.post(human('hello'));
+    t.deps.acquireFloor.mockResolvedValueOnce(null);
+    expect(await t.fire()).toBeNull();
+    expect(t.timers).toHaveLength(2);
+    expect(t.timers[1].ms).toBe(2000);
+
+    let onPreempt;
+    t.deps.acquireFloor.mockImplementationOnce(async (_c, _h, cb) => {
+      onPreempt = cb;
+      return 'token-2';
+    });
+    t.generator.reply.mockImplementationOnce(async () => {
+      onPreempt();
+      return 'interrupted';
+    });
+    expect(await t.fire()).toBeNull();
+    expect(t.saved).toHaveLength(0);
+    expect(t.deps.releaseFloor).toHaveBeenCalledWith(CONVO, 'token-2');
+  });
+
+  test('every persona present observes each message for its memory', async () => {
+    const t = setup();
+    const message = human('I moved to Zion last week');
+    await t.post(message);
+    await new Promise((r) => setImmediate(r));
+    expect(t.memory.observe).toHaveBeenCalledTimes(2);
+    const call = t.memory.observe.mock.calls[0][0];
+    expect(call).toMatchObject({ conversationId: CONVO, message, personas: [neo, trinity] });
+    await call.complete('extract this');
+    expect(t.generator.complete).toHaveBeenCalledWith(
+      expect.objectContaining({
+        prompt: 'extract this',
+        user: expect.objectContaining({ id: 'owner-1' }),
+      }),
+    );
+  });
+
+  test('a home chat message feeds its persona memory without a floor round', async () => {
+    const t = setup({ personas: [] });
+    t.service.personaByHome.mockResolvedValue(neo);
+    const message = human('remember my name is Thomas', { conversationId: HOME_NEO });
+    expect(await t.floor.onMessage(message)).toBeUndefined();
+    await new Promise((r) => setImmediate(r));
+    expect(t.memory.observe).toHaveBeenCalledWith(
+      expect.objectContaining({ persona: neo, conversationId: HOME_NEO, message }),
+    );
+    expect(t.generator.decide).not.toHaveBeenCalled();
+    expect(t.timers).toHaveLength(0);
   });
 
   test('waits for a running generation before deciding', async () => {

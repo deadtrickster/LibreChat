@@ -72,18 +72,36 @@ function defaultDeps() {
     getUserById: (id) => db().getUserById(id),
     isBusy: async (conversationId) => {
       const { GenerationJobManager } = require('@librechat/api');
-      return (await GenerationJobManager.getJobStatus(conversationId)) === 'running';
+      const status = await GenerationJobManager.getJobStatus(conversationId);
+      return status === 'running' || status === 'requires_action';
     },
-    publish: (conversationId, event) => {
-      try {
-        require('~/server/services/Collab').publish(conversationId, event);
-      } catch (error) {
-        if (error?.code !== 'MODULE_NOT_FOUND') {
-          logger.warn('[Personas] publish failed', error?.message);
-        }
-      }
+    publish: (conversationId, event) => collab()?.publish(conversationId, event),
+    subscribe: (conversationId, listener) =>
+      collab()?.subscribe(conversationId, listener) ?? (() => {}),
+    acquireFloor: async (conversationId, holder, onPreempt) => {
+      const c = collab();
+      return c ? c.tryAcquireFloor(conversationId, holder, { onPreempt }) : 'local';
     },
+    releaseFloor: (conversationId, token) => collab()?.releaseFloor(conversationId, token),
   };
+}
+
+function extractorTarget() {
+  const endpoint = process.env.PERSONA_MEMORY_EXTRACTOR_ENDPOINT;
+  const model = process.env.PERSONA_MEMORY_EXTRACTOR_MODEL;
+  return endpoint && model ? { endpoint, model } : null;
+}
+
+/** The shared-conversation live layer: events, typing and the one-speaker floor. */
+function collab() {
+  try {
+    return require('~/server/services/Collab');
+  } catch (error) {
+    if (error?.code !== 'MODULE_NOT_FOUND') {
+      logger.warn('[Personas] live layer unavailable', error?.message);
+    }
+    return null;
+  }
 }
 
 /**
@@ -137,6 +155,8 @@ function createFloor({
       s.abort = null;
     }
     s.running = false;
+    s.unsubscribe?.();
+    s.unsubscribe = null;
     return s.epoch;
   }
 
@@ -165,8 +185,13 @@ function createFloor({
     }
     const personas = await service.personasIn(conversationId);
     if (personas.length === 0) {
+      const home = await service.personaByHome?.(conversationId);
+      if (home) {
+        observe(conversationId, message, [home], home.owner);
+      }
       return;
     }
+    observe(conversationId, message, personas);
     const s = convState(conversationId);
     let epoch = s.epoch;
     if (message.isCreatedByUser) {
@@ -175,6 +200,41 @@ function createFloor({
       await service.setFloor(conversationId, { autonomousTurns: 0, lastHumanAt: now() });
     }
     return round(conversationId, epoch, message, personas);
+  }
+
+  /** Every persona present remembers what it saw, off the reply path. */
+  function observe(conversationId, message, personas, payerId) {
+    if (!memory?.observe) {
+      return;
+    }
+    const run = async () => {
+      const groupMessages = await d.getMessages({ conversationId });
+      const user = payerId
+        ? await payer(conversationId, { owner: payerId })
+        : await payer(conversationId, {});
+      const target = extractorTarget();
+      await Promise.all(
+        personas.map((persona) =>
+          memory.observe({
+            persona,
+            conversationId,
+            message,
+            groupMessages,
+            personas,
+            complete: (prompt) =>
+              generator.complete({
+                persona,
+                user,
+                prompt,
+                target,
+                runId: uuidv4(),
+                conversationId,
+              }),
+          }),
+        ),
+      );
+    };
+    run().catch((error) => logger.warn('[Personas] memory observe failed', error?.message));
   }
 
   /** A human typing delays the floor: the queued turn is dropped and re-decided on their post. */
@@ -239,13 +299,26 @@ function createFloor({
       chosen.forced ? Math.min(settings.maxDelayMs, 2500) : settings.maxDelayMs,
     );
     const delay = Math.round(min + random() * (max - min));
+    queueTurn(conversationId, epoch, chosen.persona, delay);
+    return { ...chosen, delay };
+  }
+
+  /** Queues a turn; a human typing meanwhile drops it. */
+  function queueTurn(conversationId, epoch, persona, delay, attempt = 0) {
+    const s = convState(conversationId);
+    if (!s.unsubscribe) {
+      s.unsubscribe = d.subscribe(conversationId, (event) => {
+        if (event?.type === 'typing' && event.actor?.kind === 'user') {
+          onHumanTyping(conversationId);
+        }
+      });
+    }
     s.timer = timers.set(() => {
       s.timer = null;
-      return runTurn(conversationId, epoch, chosen.persona).catch((error) =>
+      return runTurn(conversationId, epoch, persona, attempt).catch((error) =>
         logger.error('[Personas] persona turn failed', error),
       );
     }, delay);
-    return { ...chosen, delay };
   }
 
   async function decide(conversationId, epoch, floor, personas, authorPersona) {
@@ -311,20 +384,23 @@ function createFloor({
     return { ...user, id: String(user._id ?? user.id ?? owner) };
   }
 
-  async function runTurn(conversationId, epoch, persona) {
+  async function runTurn(conversationId, epoch, persona, attempt = 0) {
     if (!current(conversationId, epoch)) {
       return null;
     }
     const s = convState(conversationId);
+    const holder = { kind: 'persona', id: persona.personaId, name: persona.name };
+    const token = await d.acquireFloor(conversationId, holder, () => preempt(conversationId));
+    if (!token) {
+      if (attempt < 30 && current(conversationId, epoch)) {
+        queueTurn(conversationId, epoch, persona, 2000, attempt + 1);
+      }
+      return null;
+    }
     s.forced = s.forced.filter((id) => id !== persona.personaId);
     const controller = new AbortController();
     s.abort = controller;
     s.running = true;
-    d.publish(conversationId, {
-      type: 'persona_typing',
-      personaId: persona.personaId,
-      name: persona.name,
-    });
     try {
       const floor = await loadFloor(conversationId);
       if (floor.settings.paused) {
@@ -377,14 +453,18 @@ function createFloor({
       const saved = await d.saveMessage({ userId: user.id }, message, {
         context: 'Personas.floor.runTurn',
       });
-      d.publish(conversationId, { type: 'persona_message', message: saved ?? message });
+      d.publish(conversationId, { type: 'message', message: saved ?? message });
       return saved ?? message;
     } finally {
       s.running = false;
       if (s.abort === controller) {
         s.abort = null;
       }
-      d.publish(conversationId, { type: 'persona_idle', personaId: persona.personaId });
+      if (!s.timer) {
+        s.unsubscribe?.();
+        s.unsubscribe = null;
+      }
+      d.releaseFloor(conversationId, token);
     }
   }
 
