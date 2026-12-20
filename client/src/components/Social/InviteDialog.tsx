@@ -135,9 +135,11 @@ function Members({
 function Pickers({
   conversationId,
   members,
+  isOwner,
 }: {
   conversationId: string;
   members: TSocialMember[];
+  isOwner: boolean;
 }) {
   const localize = useLocalize();
   const { data: contacts = [] } = useContactsQuery();
@@ -206,7 +208,7 @@ function Pickers({
             ))}
           </ul>
         ))}
-      {extra?.render({ conversationId })}
+      {extra?.render({ conversationId, isOwner })}
       {add.isError && (
         <p role="alert" className="text-text-destructive text-sm">
           {localize('com_social_invite_error')}
@@ -234,7 +236,9 @@ function InviteContent({ conversationId, onOpenChange }: Omit<Props, 'open' | 't
         <Spinner className="m-auto" />
       ) : (
         <div className="flex flex-col gap-4">
-          {isOwner && <Pickers conversationId={conversationId} members={members} />}
+          {isOwner && (
+            <Pickers conversationId={conversationId} members={members} isOwner={isOwner} />
+          )}
           {members.length > 0 && (
             <Members
               conversationId={conversationId}

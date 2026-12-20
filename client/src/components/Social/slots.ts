@@ -4,7 +4,7 @@ import type { ReactNode } from 'react';
 export type InviteTab = {
   id: string;
   labelKey: string;
-  render: (props: { conversationId: string }) => ReactNode;
+  render: (props: { conversationId: string; isOwner: boolean }) => ReactNode;
 };
 
 const inviteTabs: InviteTab[] = [];
