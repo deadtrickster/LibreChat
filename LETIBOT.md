@@ -15,6 +15,8 @@ A stack on top of LibreChat v0.8.9. Each patch is one commit with its tests.
   defaults to `assistant`, and GLM reasoning is replayed in tool loops as for DeepSeek.
 - **Read-aloud controls.** The read-aloud button is play, pause, resume, with a separate Stop.
   The whole message goes to the TTS server in one request and plays as the response streams.
+- **Persona voices.** A persona has a voice per language and reads its replies aloud as they
+  arrive. See [Persona voices](#persona-voices).
 - **MCP images out of model context.** On custom endpoints an MCP image result reached the model as
   base64 text and was resent every turn. The model now gets `[image shown to the user]`; the image
   still reaches the user as an attachment.
@@ -187,6 +189,32 @@ It is the base for quizzes, polls and games in family chats. Logic in
 Plain assistants (agents that are not personas) do not get the tool yet: the card renderer and
 the answer route only need a `card` part, but LibreChat's tool registry has no slot for a tool
 that writes message parts.
+## Persona voices
+
+A persona can have a voice for Russian, English and German, and one voice for every language
+that fills the gaps (PersonaDialog, stored as `voices: {ru, en, de, all}`). The language of the
+text picks the voice: Cyrillic against Latin letters, then German against English by common
+words and umlauts, ignoring code and links (`client/src/utils/speechLanguage.ts`). The message
+read-aloud button uses the persona voice too.
+
+Persona replies are read aloud as they arrive: in a group chat when the reply lands, in the home
+chat while it streams. A finished reply goes to the TTS server whole, so the server's own text
+normalization sees all of it; a streaming one starts at its first whole sentence and sends the
+next sentences as they complete (`hooks/Audio/speechSentences.ts`, which skips abbreviations,
+numbers and lowercase continuations). Pieces append to one media stream, so they play without
+gaps. Replies play one after another.
+
+The entry point is `speakPersonaText({messageId, text, done, voices, fallbackVoice})` in
+`hooks/Audio/personaSpeaker.ts`: call it with the text so far and again as it grows, last with
+`done`. `usePersonaAutoRead` calls it from the message cache; a stream of persona replies
+from elsewhere calls it the same way, or upserts messages with `unfinished: true`.
+
+One voice plays at a time across the app (`hooks/Audio/activeSpeech.ts`). Typing in the
+composer or starting the microphone stops every voice and silences the rest of that reply.
+
+Settings: Speech > "Read persona replies aloud" (on by default on touch devices, off elsewhere),
+and a per-chat switch in the Personas panel. Both need the external TTS engine. In a chat
+where a persona speaks, the app's own automatic playback stays off.
 
 ## Quick questions
 

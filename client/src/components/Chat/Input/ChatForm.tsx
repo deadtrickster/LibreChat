@@ -82,6 +82,7 @@ import { useSocialEnabled } from '~/data-provider/Social';
 import { lazyWithRecovery } from '~/lib/assets/lazy';
 import TextareaHeader from './TextareaHeader';
 import AutoPlayAudio from './AutoPlayAudio';
+import PersonaVoice from '~/components/Personas/PersonaVoice';
 import { mainTextareaId } from '~/common';
 import Actions from './Composer/Actions';
 import Queue from './Composer/Queue';
@@ -913,7 +914,13 @@ const ChatForm = memo(function ChatForm({
           <ToolDialogs />
         </Suspense>
       </BadgeRowProvider>
-      {TextToSpeech && automaticPlayback && <AutoPlayAudio index={index} />}
+      {TextToSpeech && (
+        <PersonaVoice
+          index={index}
+          conversationId={isNewConversation ? null : conversationId}
+          automaticPlayback={automaticPlayback ? <AutoPlayAudio index={index} /> : null}
+        />
+      )}
     </ComposerFrame>
   );
 });
