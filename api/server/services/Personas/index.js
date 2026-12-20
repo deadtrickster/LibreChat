@@ -9,6 +9,8 @@ const FLOORS = 'persona_floors';
 
 const NAME_MAX = 60;
 const INSTRUCTIONS_MAX = 20000;
+const VOICE_KEYS = ['ru', 'en', 'de', 'all'];
+const VOICE_PATTERN = /^[\w.-]{1,100}$/;
 const NAME_PATTERN = new RegExp(`^[\\p{L}\\p{N}_.-]{1,${NAME_MAX}}$`, 'u');
 
 class PersonaError extends Error {
@@ -16,6 +18,25 @@ class PersonaError extends Error {
     super(message);
     this.status = status;
   }
+}
+
+/** Keeps the known languages with a plausible voice name; anything else is dropped. */
+function cleanVoices(voices) {
+  if (voices == null || typeof voices !== 'object' || Array.isArray(voices)) {
+    return null;
+  }
+  const out = {};
+  for (const key of VOICE_KEYS) {
+    const voice = voices[key];
+    if (voice == null || voice === '') {
+      continue;
+    }
+    if (typeof voice !== 'string' || !VOICE_PATTERN.test(voice)) {
+      throw new PersonaError(400, `voices.${key} is not a voice name`);
+    }
+    out[key] = voice;
+  }
+  return Object.keys(out).length ? out : null;
 }
 
 const notFound = () => new PersonaError(404, 'Persona not found');
@@ -36,6 +57,9 @@ function cleanSpec(spec = {}, { partial = false } = {}) {
       throw new PersonaError(400, 'instructions are too long');
     }
     out.instructions = instructions;
+  }
+  if (spec.voices !== undefined) {
+    out.voices = cleanVoices(spec.voices);
   }
   if (spec.avatar !== undefined) {
     out.avatar = typeof spec.avatar === 'string' && spec.avatar ? spec.avatar : null;
@@ -74,6 +98,7 @@ function toPersona(doc) {
     endpointType: doc.endpointType ?? null,
     model: doc.model ?? null,
     agentId: doc.agentId ?? null,
+    voices: doc.voices ?? null,
     instructions: doc.instructions ?? '',
     createdAt: doc.createdAt,
     updatedAt: doc.updatedAt,
@@ -185,7 +210,10 @@ function createPersonasService({ memory = loadMemory } = {}) {
     const fields = cleanSpec(spec, { partial: true });
     const database = await db();
     const updatedAt = new Date().toISOString();
-    await database.collection(PERSONAS).update(personaId, { ...fields, updatedAt });
+    // A new voices object replaces the stored one instead of merging into it.
+    await database
+      .collection(PERSONAS)
+      .update(personaId, { ...fields, updatedAt }, { mergeObjects: false });
     const persona = { ...current, ...fields, updatedAt };
     await getMongo()
       .saveConvo(

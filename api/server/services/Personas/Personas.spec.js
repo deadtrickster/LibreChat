@@ -112,6 +112,24 @@ describeArango('Personas', () => {
     expect(mockForgetPersona).toHaveBeenCalledWith(personaId);
   });
 
+  test('voices are kept per language, replaced whole, and validated', async () => {
+    const { personaId } = await service.createPersona(A, {
+      ...neoSpec,
+      voices: { ru: 'ru-silero-xenia', en: 'en-heart', fr: 'fr-x' },
+    });
+    expect((await service.getPersona(personaId)).voices).toEqual({
+      ru: 'ru-silero-xenia',
+      en: 'en-heart',
+    });
+    await service.updatePersona(A, personaId, { voices: { de: 'de-female' } });
+    expect((await service.getPersona(personaId)).voices).toEqual({ de: 'de-female' });
+    await service.updatePersona(A, personaId, { voices: null });
+    expect((await service.getPersona(personaId)).voices).toBeNull();
+    await expect(
+      service.updatePersona(A, personaId, { voices: { ru: 'no spaces allowed' } }),
+    ).rejects.toMatchObject({ status: 400 });
+  });
+
   test('only the owner of both the conversation and the persona adds it', async () => {
     const { personaId } = await service.createPersona(A, neoSpec);
     const bobs = await service.createPersona(B, { ...neoSpec, name: 'Smith' });

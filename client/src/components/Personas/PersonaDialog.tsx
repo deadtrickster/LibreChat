@@ -6,13 +6,43 @@ import {
   useCreatePersonaMutation,
   useUpdatePersonaMutation,
 } from 'librechat-data-provider/react-query';
-import type { TPersona, TPersonaSpec, TPersonaCreated } from 'librechat-data-provider';
-import { useGetEndpointsQuery, useListAgentsQuery } from '~/data-provider';
+import type {
+  TPersona,
+  TPersonaSpec,
+  TPersonaVoices,
+  TPersonaCreated,
+} from 'librechat-data-provider';
+import { useGetEndpointsQuery, useListAgentsQuery, useVoicesQuery } from '~/data-provider';
+import { personaSpeaker, speakPersonaText } from '~/hooks/Audio/personaSpeaker';
 import { useLocalize } from '~/hooks';
 
 const NAME_PATTERN = /^[\p{L}\p{N}_.-]{1,60}$/u;
 const selectClass =
   'border-border-medium bg-surface-primary text-text-primary h-10 w-full rounded-lg border px-2 text-sm';
+
+const VOICE_KEYS = ['ru', 'en', 'de', 'all'] as const;
+type VoiceKey = (typeof VOICE_KEYS)[number];
+/** Each language named in itself. */
+const VOICE_LABELS: Record<Exclude<VoiceKey, 'all'>, string> = {
+  ru: 'Русский',
+  en: 'English',
+  de: 'Deutsch',
+};
+const GREETINGS: Record<VoiceKey, (name: string) => string> = {
+  ru: (name) => `Привет! Меня зовут ${name}.`,
+  en: (name) => `Hi! My name is ${name}.`,
+  de: (name) => `Hallo! Ich heiße ${name}.`,
+  all: (name) => `Hi! My name is ${name}.`,
+};
+
+/** Voices named for a language come first in its list; the rest follow. */
+function voicesFor(key: VoiceKey, voices: string[]): string[] {
+  if (key === 'all') {
+    return voices;
+  }
+  const own = voices.filter((v) => v.startsWith(`${key}-`));
+  return own.length ? own : voices;
+}
 
 type Props = {
   open: boolean;
@@ -37,7 +67,9 @@ export default function PersonaDialog({ open, onOpenChange, persona, onSaved }: 
   const [model, setModel] = useState('');
   const [agentId, setAgentId] = useState('');
   const [instructions, setInstructions] = useState('');
+  const [voices, setVoices] = useState<TPersonaVoices>({});
   const [error, setError] = useState('');
+  const { data: voiceNames = [] } = useVoicesQuery();
 
   useEffect(() => {
     if (!open) {
@@ -50,6 +82,7 @@ export default function PersonaDialog({ open, onOpenChange, persona, onSaved }: 
     setModel(persona?.model ?? '');
     setAgentId(persona?.agentId ?? '');
     setInstructions(persona?.instructions ?? '');
+    setVoices(persona?.voices ?? {});
     setError('');
   }, [open, persona]);
 
@@ -75,10 +108,15 @@ export default function PersonaDialog({ open, onOpenChange, persona, onSaved }: 
     if (!nameValid || !targetValid) {
       return;
     }
+    const chosen = Object.fromEntries(
+      Object.entries(voices).filter(([, voice]) => !!voice),
+    ) as TPersonaVoices;
+    const hasVoices = Object.keys(chosen).length > 0;
     const spec: TPersonaSpec = {
       name: name.trim(),
       avatar: avatar.trim() || null,
       instructions,
+      ...(hasVoices || persona?.voices ? { voices: hasVoices ? chosen : null } : {}),
       ...(mode === 'agent'
         ? { agentId }
         : {
@@ -98,6 +136,21 @@ export default function PersonaDialog({ open, onOpenChange, persona, onSaved }: 
       const message = (err as { response?: { data?: { error?: string } } })?.response?.data?.error;
       setError(message ?? localize('com_ui_error'));
     }
+  };
+
+  const preview = (key: VoiceKey) => {
+    const voice = voices[key];
+    if (!voice) {
+      return;
+    }
+    personaSpeaker.stop();
+    speakPersonaText({
+      messageId: `preview:${key}:${Date.now()}`,
+      text: GREETINGS[key](name.trim() || 'Vega'),
+      done: true,
+      voices: { all: voice },
+      fallbackVoice: voice,
+    });
   };
 
   return (
@@ -214,6 +267,51 @@ export default function PersonaDialog({ open, onOpenChange, persona, onSaved }: 
                 onChange={(e) => setInstructions(e.target.value)}
               />
             </div>
+            {voiceNames.length > 0 && (
+              <fieldset className="space-y-2" data-testid="persona-voices">
+                <legend className="text-text-primary text-sm font-medium">
+                  {localize('com_ui_persona_voices')}
+                </legend>
+                <p className="text-text-secondary text-xs">
+                  {localize('com_ui_persona_voices_hint')}
+                </p>
+                <div className="grid gap-2 sm:grid-cols-2">
+                  {VOICE_KEYS.map((key) => {
+                    const label =
+                      key === 'all' ? localize('com_ui_persona_voice_all') : VOICE_LABELS[key];
+                    return (
+                      <div key={key} className="space-y-1">
+                        <Label htmlFor={`persona-voice-${key}`}>{label}</Label>
+                        <div className="flex gap-1">
+                          <select
+                            id={`persona-voice-${key}`}
+                            className={selectClass}
+                            value={voices[key] ?? ''}
+                            onChange={(e) => setVoices((v) => ({ ...v, [key]: e.target.value }))}
+                          >
+                            <option value="">-</option>
+                            {voicesFor(key, voiceNames).map((v) => (
+                              <option key={v} value={v}>
+                                {v}
+                              </option>
+                            ))}
+                          </select>
+                          <Button
+                            type="button"
+                            variant="outline"
+                            disabled={!voices[key]}
+                            aria-label={`${localize('com_ui_persona_voice_preview')} ${label}`}
+                            onClick={() => preview(key)}
+                          >
+                            ▶
+                          </Button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </fieldset>
+            )}
             {error && (
               <p role="alert" className="text-status-error-strong text-sm">
                 {error}
