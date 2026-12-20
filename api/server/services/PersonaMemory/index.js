@@ -1,0 +1,23 @@
+const store = require('./store');
+const tools = require('./tools');
+const context = require('./context');
+const connection = require('./connection');
+
+module.exports = {
+  isEnabled: connection.isEnabled,
+  setDb: connection.setDb,
+  ensureSchema: store.ensureSchema,
+  MemoryError: store.MemoryError,
+  remember: store.remember,
+  recall: store.recall,
+  forget: store.forget,
+  relate: store.relate,
+  aboutPerson: store.aboutPerson,
+  listMemory: store.listMemory,
+  personaOwner: store.personaOwner,
+  MEMORY_TOOL_NAMES: tools.MEMORY_TOOL_NAMES,
+  memoryToolDefinitions: tools.memoryToolDefinitions,
+  executeMemoryTool: tools.executeMemoryTool,
+  memoryTools: tools.memoryTools,
+  buildMemoryContext: context.buildMemoryContext,
+};
