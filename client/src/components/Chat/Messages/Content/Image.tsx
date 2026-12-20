@@ -1,7 +1,8 @@
-import React, { useState, useRef, useMemo, useEffect } from 'react';
+import React, { useState, useRef, useMemo, useEffect, useCallback } from 'react';
 import { Skeleton } from '@librechat/client';
 import { apiBaseUrl } from 'librechat-data-provider';
 import { DialogImage } from '@librechat/chat/components';
+import { useGalleryMedia } from '~/Providers/MediaGalleryContext';
 import { cn, toAbsoluteFilePath } from '~/utils';
 
 /** Max display height for chat images (Tailwind JIT class) */
@@ -48,40 +49,65 @@ const Image = ({
   height?: number;
 }) => {
   const [isOpen, setIsOpen] = useState(false);
+  const [galleryIndex, setGalleryIndex] = useState(0);
   const triggerRef = useRef<HTMLButtonElement>(null);
+  const gallery = useGalleryMedia();
 
   /** Root-relative server paths (`/images/...` static, `/api/...` downloads and
    *  share routes) are resolved against the API base so they load under a
    *  subpath deployment. */
   const absoluteImageUrl = useMemo(() => toAbsoluteFilePath(imagePath, apiBaseUrl()), [imagePath]);
 
-  const downloadImage = async () => {
+  const downloadSrc = useCallback(async (url: string, filename: string) => {
     try {
-      const response = await fetch(absoluteImageUrl);
+      const response = await fetch(url);
       if (!response.ok) {
         throw new Error(`Failed to fetch image: ${response.status}`);
       }
 
       const blob = await response.blob();
-      const url = window.URL.createObjectURL(blob);
+      const objectUrl = window.URL.createObjectURL(blob);
 
       const link = document.createElement('a');
-      link.href = url;
-      link.download = altText || 'image.png';
+      link.href = objectUrl;
+      link.download = filename || 'image.png';
       document.body.appendChild(link);
       link.click();
       document.body.removeChild(link);
 
-      window.URL.revokeObjectURL(url);
+      window.URL.revokeObjectURL(objectUrl);
     } catch (error) {
       console.error('Download failed:', error);
       const link = document.createElement('a');
-      link.href = absoluteImageUrl;
-      link.download = altText || 'image.png';
+      link.href = url;
+      link.download = filename || 'image.png';
       document.body.appendChild(link);
       link.click();
       document.body.removeChild(link);
     }
+  }, []);
+
+  const downloadImage = () => downloadSrc(absoluteImageUrl, altText);
+
+  /** The clicked image opens the conversation's gallery; an image outside a
+   *  conversation (composer, preview) opens alone. */
+  const galleryPosition = useMemo(
+    () => gallery.findIndex((item) => item.src === absoluteImageUrl),
+    [gallery, absoluteImageUrl],
+  );
+  const dialogItems = useMemo(() => {
+    const entries = galleryPosition >= 0 ? gallery : [{ src: absoluteImageUrl, alt: altText }];
+    return entries.map((item) => ({
+      src: item.src,
+      alt: item.src === absoluteImageUrl ? altText : item.alt,
+      download: () => downloadSrc(item.src, item.alt || altText),
+      args: item.src === absoluteImageUrl ? args : undefined,
+    }));
+  }, [gallery, galleryPosition, absoluteImageUrl, altText, args, downloadSrc]);
+
+  const openGallery = () => {
+    setGalleryIndex(galleryPosition >= 0 ? galleryPosition : 0);
+    setIsOpen(true);
   };
 
   useEffect(() => {
@@ -102,7 +128,7 @@ const Image = ({
         type="button"
         aria-label={`View ${altText} in dialog`}
         aria-haspopup="dialog"
-        onClick={() => setIsOpen(true)}
+        onClick={openGallery}
         className={cn(
           'border-border-light text-text-secondary-alt relative mt-1 w-full max-w-lg cursor-pointer overflow-hidden rounded-lg border shadow-md transition-shadow',
           'focus-visible:ring-text-primary focus-visible:ring-offset-surface-primary focus:outline-hidden focus-visible:ring-2 focus-visible:ring-offset-2',
@@ -130,6 +156,8 @@ const Image = ({
         downloadImage={downloadImage}
         args={args}
         triggerRef={triggerRef}
+        items={dialogItems}
+        index={galleryIndex}
       />
     </div>
   );

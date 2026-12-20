@@ -25,4 +25,5 @@ export * from './PromptGroupsContext';
 export * from './MessagesViewContext';
 export * from './MCPAppsPolicyContext';
 export * from './MediaContext';
+export * from './MediaGalleryContext';
 export { default as BadgeRowProvider } from './BadgeRowContext';

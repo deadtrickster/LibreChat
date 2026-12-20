@@ -1,7 +1,7 @@
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { PanelLeftOpen, PanelLeftClose } from 'lucide';
 import * as DialogPrimitive from '@radix-ui/react-dialog';
-import { X, ArrowDownToLine, RotateCcw } from 'lucide-react';
+import { X, ChevronLeft, ChevronRight, ArrowDownToLine, RotateCcw } from 'lucide-react';
 import {
   Button,
   MorphIcon,
@@ -26,6 +26,24 @@ const getQualityStyles = (quality: string): string => {
   return 'bg-status-neutral-subtle text-status-neutral';
 };
 
+/** One image in the lightbox. Without `items` the dialog opens the single `src`. */
+export type DialogImageEntry = {
+  src: string;
+  /** Names the image for assistive tech, e.g. the file name. */
+  alt?: string;
+  /** Downloads this entry; falls back to the dialog's `downloadImage`. */
+  download?: () => void;
+  args?: {
+    prompt?: string;
+    quality?: string;
+    size?: string;
+    [key: string]: unknown;
+  };
+};
+
+/** Horizontal travel on touch that turns a swipe into a page move. */
+const SWIPE_THRESHOLD_PX = 40;
+
 export default function DialogImage({
   isOpen,
   onOpenChange,
@@ -35,6 +53,9 @@ export default function DialogImage({
   triggerRef,
   showDetails = true,
   title,
+  items,
+  index = 0,
+  onIndexChange,
 }: {
   isOpen: boolean;
   onOpenChange: (open: boolean) => void;
@@ -51,10 +72,32 @@ export default function DialogImage({
   showDetails?: boolean;
   /** Names the dialog and the image for assistive tech, e.g. the file name. */
   title?: string;
+  /** The gallery shown in the dialog, in conversation order. */
+  items?: DialogImageEntry[];
+  /** Which entry the dialog opens on. */
+  index?: number;
+  /** Called after the gallery moves. */
+  onIndexChange?: (index: number) => void;
 }): React.ReactElement | null {
   const localize = useLocalize();
   const [isPromptOpen, setIsPromptOpen] = useState(false);
   const [imageSize, setImageSize] = useState<string | null>(null);
+
+  const entries = useMemo<DialogImageEntry[]>(() => {
+    if (items != null && items.length > 0) {
+      return items;
+    }
+    return src ? [{ src, alt: title, download: downloadImage, args }] : [];
+  }, [items, src, title, downloadImage, args]);
+  const [currentIndex, setCurrentIndex] = useState(index);
+  const activeIndex =
+    entries.length === 0 ? 0 : Math.min(Math.max(currentIndex, 0), entries.length - 1);
+  const active = entries[activeIndex];
+  const activeSrc = active?.src ?? src;
+  const activeArgs = active?.args ?? args;
+  const activeDownload = active?.download ?? downloadImage;
+  const isGallery = entries.length > 1;
+  const touchStart = useRef<{ x: number; y: number } | null>(null);
 
   // Zoom and pan state
   const [zoom, setZoom] = useState(1);
@@ -109,6 +152,54 @@ export default function DialogImage({
     setPanX(0);
     setPanY(0);
   }, []);
+
+  const goTo = useCallback(
+    (next: number) => {
+      if (next < 0 || next >= entries.length) {
+        return;
+      }
+      setCurrentIndex(next);
+      onIndexChange?.(next);
+      setIsPromptOpen(false);
+      resetZoom();
+    },
+    [entries.length, onIndexChange, resetZoom],
+  );
+  const goPrev = useCallback(() => goTo(activeIndex - 1), [goTo, activeIndex]);
+  const goNext = useCallback(() => goTo(activeIndex + 1), [goTo, activeIndex]);
+
+  const handleTouchStart = useCallback(
+    (e: React.TouchEvent<HTMLDivElement>) => {
+      if (zoom > 1 || e.touches.length !== 1) {
+        touchStart.current = null;
+        return;
+      }
+      touchStart.current = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+    },
+    [zoom],
+  );
+
+  const handleTouchEnd = useCallback(
+    (e: React.TouchEvent<HTMLDivElement>) => {
+      const start = touchStart.current;
+      touchStart.current = null;
+      const touch = e.changedTouches[0];
+      if (!start || !touch || zoom > 1 || !isGallery) {
+        return;
+      }
+      const deltaX = touch.clientX - start.x;
+      const deltaY = touch.clientY - start.y;
+      if (Math.abs(deltaX) < SWIPE_THRESHOLD_PX || Math.abs(deltaX) <= Math.abs(deltaY)) {
+        return;
+      }
+      if (deltaX < 0) {
+        goNext();
+      } else {
+        goPrev();
+      }
+    },
+    [zoom, isGallery, goNext, goPrev],
+  );
 
   const getCursorClass = (): string => {
     if (zoom <= 1) return 'cursor-default';
@@ -202,6 +293,11 @@ export default function DialogImage({
     [onOpenChange, zoom],
   );
 
+  /** Every open starts on the entry that was clicked, even after a previous visit paged away. */
+  useEffect(() => {
+    setCurrentIndex(index);
+  }, [index, isOpen]);
+
   useEffect(() => {
     if (!isOpen) return;
     const onKey = (e: KeyboardEvent) => {
@@ -211,18 +307,53 @@ export default function DialogImage({
         } else {
           onOpenChange(false);
         }
+        return;
+      }
+      if (!isGallery || zoom > 1) {
+        return;
+      }
+      if (e.key === 'ArrowRight') {
+        goNext();
+      } else if (e.key === 'ArrowLeft') {
+        goPrev();
       }
     };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
-  }, [resetZoom, onOpenChange, isOpen, zoom]);
+  }, [resetZoom, onOpenChange, isOpen, zoom, isGallery, goNext, goPrev]);
 
   useEffect(() => {
-    if (isOpen && src) {
-      getImageSize(src).then(setImageSize);
-      resetZoom();
+    if (!isOpen || !activeSrc) return;
+    let cancelled = false;
+    setImageSize(null);
+    resetZoom();
+    getImageSize(activeSrc).then((size) => {
+      if (!cancelled) {
+        setImageSize(size);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen, activeSrc, getImageSize, resetZoom]);
+
+  /** The full-size source is fetched only for the image on screen and its neighbours. */
+  useEffect(() => {
+    if (!isOpen || !isGallery || typeof window === 'undefined' || typeof Image !== 'function') {
+      return;
     }
-  }, [isOpen, src, getImageSize, resetZoom]);
+    const neighbours = [entries[activeIndex + 1], entries[activeIndex - 1]]
+      .map((entry) => entry?.src)
+      .filter((source): source is string => Boolean(source));
+    const preloads = neighbours.map((source) => {
+      const preload = new window.Image();
+      preload.src = source;
+      return preload;
+    });
+    return () => {
+      preloads.forEach((preload) => preload.removeAttribute('src'));
+    };
+  }, [isOpen, isGallery, entries, activeIndex]);
 
   useEffect(() => {
     if (zoom === 1) {
@@ -285,8 +416,10 @@ export default function DialogImage({
           onPointerDownOutside={(e) => e.preventDefault()}
           onClick={handleBackgroundClick}
         >
-          {title != null && (
-            <DialogPrimitive.Title className="sr-only">{title}</DialogPrimitive.Title>
+          {(active?.alt ?? title) != null && (
+            <DialogPrimitive.Title className="sr-only">
+              {active?.alt ?? title}
+            </DialogPrimitive.Title>
           )}
           {/* Close button - top left */}
           <div className="absolute inset-s-4 top-4 z-20">
@@ -334,7 +467,7 @@ export default function DialogImage({
               description={localize('com_ui_download')}
               render={
                 <Button
-                  onClick={() => downloadImage()}
+                  onClick={() => activeDownload()}
                   variant="media"
                   size="bare"
                   className="h-10 w-10"
@@ -366,6 +499,57 @@ export default function DialogImage({
             )}
           </div>
 
+          {/* Gallery navigation - mid edges; the next arrow clears a side panel */}
+          {isGallery && (
+            <>
+              <div className="absolute inset-s-4 top-1/2 z-20 -translate-y-1/2">
+                <TooltipAnchor
+                  zIndex={TOOLTIP_Z_INDEX}
+                  description={localize('com_ui_prev')}
+                  render={
+                    <Button
+                      onClick={goPrev}
+                      disabled={activeIndex === 0}
+                      variant="media"
+                      size="bare"
+                      className="h-10 w-10"
+                      aria-label={localize('com_ui_prev')}
+                    >
+                      <ChevronLeft className="size-6" aria-hidden="true" />
+                    </Button>
+                  }
+                />
+              </div>
+              <div
+                className={`absolute top-1/2 z-20 -translate-y-1/2 transition-all duration-300 ${detailsBeside ? 'inset-e-[21rem]' : 'inset-e-4'}`}
+              >
+                <TooltipAnchor
+                  zIndex={TOOLTIP_Z_INDEX}
+                  description={localize('com_ui_next')}
+                  render={
+                    <Button
+                      onClick={goNext}
+                      disabled={activeIndex === entries.length - 1}
+                      variant="media"
+                      size="bare"
+                      className="h-10 w-10"
+                      aria-label={localize('com_ui_next')}
+                    >
+                      <ChevronRight className="size-6" aria-hidden="true" />
+                    </Button>
+                  }
+                />
+              </div>
+              <div
+                data-testid="media-gallery-counter"
+                aria-live="polite"
+                className="bg-surface-media-overlay/70 text-text-on-media absolute bottom-4 left-1/2 z-20 -translate-x-1/2 rounded-full px-3 py-1 text-sm font-medium"
+              >
+                {activeIndex + 1} / {entries.length}
+              </div>
+            </>
+          )}
+
           {/* Image container - centered */}
           <div
             className={`transition-all duration-300 ${detailsBeside ? 'me-80' : ''}`}
@@ -373,13 +557,17 @@ export default function DialogImage({
           >
             <div
               ref={containerRef}
+              data-testid="dialog-image-surface"
               className={`relative ${getCursorClass()}`}
+              style={{ touchAction: 'pan-y' }}
               onWheel={handleWheel}
               onMouseDown={handleMouseDown}
               onMouseMove={handleMouseMove}
               onMouseUp={handleMouseUp}
               onMouseLeave={handleMouseUp}
               onDoubleClick={handleDoubleClick}
+              onTouchStart={handleTouchStart}
+              onTouchEnd={handleTouchEnd}
             >
               <div
                 className="transition-transform duration-100 ease-out"
@@ -390,8 +578,8 @@ export default function DialogImage({
               >
                 <img
                   ref={imageRef}
-                  src={src}
-                  alt={title ?? 'Image'}
+                  src={activeSrc}
+                  alt={active?.alt ?? title ?? 'Image'}
                   decoding="async"
                   className="block max-h-[85vh] object-contain"
                   style={{
@@ -437,7 +625,7 @@ export default function DialogImage({
                     </h4>
                     <div className="bg-surface-tertiary rounded-md p-3">
                       <p className="text-text-primary text-sm leading-relaxed">
-                        {args?.prompt || 'No prompt available'}
+                        {activeArgs?.prompt || 'No prompt available'}
                       </p>
                     </div>
                   </div>
@@ -453,7 +641,7 @@ export default function DialogImage({
                           {localize('com_ui_size')}:
                         </span>
                         <span className="text-text-primary text-sm font-medium">
-                          {args?.size || 'Unknown'}
+                          {activeArgs?.size || 'Unknown'}
                         </span>
                       </div>
                       <div className="flex items-center justify-between">
@@ -461,9 +649,9 @@ export default function DialogImage({
                           {localize('com_ui_quality')}:
                         </span>
                         <span
-                          className={`rounded px-2 py-1 text-xs font-medium capitalize ${getQualityStyles(args?.quality || '')}`}
+                          className={`rounded px-2 py-1 text-xs font-medium capitalize ${getQualityStyles(activeArgs?.quality || '')}`}
                         >
-                          {args?.quality || 'Standard'}
+                          {activeArgs?.quality || 'Standard'}
                         </span>
                       </div>
                       <div className="flex items-center justify-between">
