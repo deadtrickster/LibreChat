@@ -441,9 +441,12 @@ describe('direct address', () => {
     const t = setup();
     const chosen = await t.post(human('Нео, сколько лап у паука?'));
     await chosen.turn;
-    expect(t.generator.reply.mock.calls[0][0].prompt.instructions).toContain(
-      'The last message is in Russian. Answer in Russian.',
-    );
+    const { prompt } = t.generator.reply.mock.calls[0][0];
+    expect(prompt.instructions).toContain('The last message is in Russian. Answer in Russian.');
+    expect(prompt.messages.at(-1)).toEqual({
+      role: 'user',
+      content: '[Neo, it is your turn to speak. Answer in Russian.]',
+    });
   });
 });
 
