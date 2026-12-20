@@ -1,6 +1,8 @@
 import { memo, useEffect, useRef } from 'react';
 import { useWatch } from 'react-hook-form';
 import { dataService } from 'librechat-data-provider';
+import { useConversationMembersQuery } from 'librechat-data-provider/react-query';
+import { useSocialEnabled } from '~/data-provider/Social';
 import useCollabEvents from '~/hooks/Collab/useCollabEvents';
 import { useLocalize } from '~/hooks';
 
@@ -18,7 +20,13 @@ function CollabLive({
   shared: boolean;
 }) {
   const localize = useLocalize();
-  const enabled = shared && !!conversationId && conversationId !== 'new';
+  const socialEnabled = useSocialEnabled();
+  const routed = !!conversationId && conversationId !== 'new';
+  /* The owner's conversation becomes shared on the first invite, before it is refetched. */
+  const { data: members = [] } = useConversationMembersQuery(conversationId ?? '', {
+    enabled: socialEnabled && routed,
+  });
+  const enabled = socialEnabled && routed && (shared || members.length > 1);
   const typing = useCollabEvents(conversationId ?? undefined, enabled);
   const text = useWatch({ name: 'text' }) as string | undefined;
   const lastReportRef = useRef(0);
