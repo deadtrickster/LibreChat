@@ -49,6 +49,7 @@ export * from './mcp/authorization';
 export * from './mcp/authorizationRetry';
 export * from './mcp/assistants';
 export * from './mcp/request';
+export * from './mcp/resourceFiles';
 export * from './mcp/agent';
 export * from './mcp/reinitialize';
 export * from './mcp/icons';
@@ -110,6 +111,7 @@ export * from './plugins';
 export * from './endpoints';
 /* Files */
 export * from './files';
+export * from './files/mcpResources';
 /* Images */
 export * from './images';
 /* Storage */
