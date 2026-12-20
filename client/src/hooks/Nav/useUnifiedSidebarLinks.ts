@@ -16,7 +16,7 @@ import {
 import { useGetEndpointsQuery, useGetStartupConfig, useInsightsAccessQuery } from '~/data-provider';
 import useLibraryAccess, { LIBRARY_PATH } from '~/components/Exhibit/library/access';
 import ConversationsSection from '~/components/UnifiedSidebar/ConversationsSection';
-import PersonasPanel from '~/components/Personas/PersonasPanel';
+import PersonasSidebarPanel from '~/components/Personas/wiring';
 import useSideNavLinks from '~/hooks/Nav/useSideNavLinks';
 import { ProjectIcon } from '~/components/Projects/icon';
 import { lazyWithRecovery } from '~/lib/assets/lazy';
@@ -173,7 +173,7 @@ export default function useUnifiedSidebarLinks() {
       label: '',
       icon: Drama,
       id: 'personas',
-      Component: PersonasPanel,
+      Component: PersonasSidebarPanel,
     };
     return [links[0], personasLink, ...links.slice(1)];
   }, [links, personas?.enabled]);
