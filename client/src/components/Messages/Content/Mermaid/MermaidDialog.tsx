@@ -160,6 +160,8 @@ const MermaidDialog: React.FC<MermaidDialogProps> = memo(
                 draggable={false}
               />
             </div>
+          </div>
+          <div className="bg-surface-primary-alt flex shrink-0 items-center justify-end px-4 pb-4">
             <ZoomControls
               zoom={zoom}
               pan={pan}
@@ -167,7 +169,6 @@ const MermaidDialog: React.FC<MermaidDialogProps> = memo(
               onZoomIn={handleZoomIn}
               onZoomOut={handleZoomOut}
               onReset={handleResetZoom}
-              className="absolute inset-e-4 bottom-4 z-10"
             />
           </div>
         </OGDialogContent>
