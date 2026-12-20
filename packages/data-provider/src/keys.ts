@@ -132,6 +132,12 @@ export enum QueryKeys {
   agentQueuedTurns = 'agentQueuedTurns',
   /* Combined Pinned-section display order (favorites + pinned chats) */
   pinnedOrder = 'pinnedOrder',
+  socialEnabled = 'socialEnabled',
+  socialContacts = 'socialContacts',
+  socialContactRequests = 'socialContactRequests',
+  socialGroups = 'socialGroups',
+  socialConversationMembers = 'socialConversationMembers',
+  socialSharedConversations = 'socialSharedConversations',
 }
 
 // Dynamic query keys that require parameters
@@ -232,4 +238,14 @@ export enum MutationKeys {
   convoUnread = 'convoUnread',
   connectPullRequestAccount = 'connectPullRequestAccount',
   disconnectPullRequestAccount = 'disconnectPullRequestAccount',
+  socialRequestContact = 'socialRequestContact',
+  socialRespondContactRequest = 'socialRespondContactRequest',
+  socialRemoveContact = 'socialRemoveContact',
+  socialCreateGroup = 'socialCreateGroup',
+  socialDeleteGroup = 'socialDeleteGroup',
+  socialAddGroupMember = 'socialAddGroupMember',
+  socialRemoveGroupMember = 'socialRemoveGroupMember',
+  socialAddConversationMember = 'socialAddConversationMember',
+  socialRemoveConversationMember = 'socialRemoveConversationMember',
+  socialLeaveConversation = 'socialLeaveConversation',
 }
