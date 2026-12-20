@@ -5,10 +5,38 @@ import { useToastContext } from '@librechat/client';
 import { isSilent, END_SILENCE_MS, START_SILENCE_MS } from './silence';
 import { claimMicrophone, releaseMicrophone } from './microphone';
 import { useSpeechToTextMutation } from '~/data-provider';
-import { decibelValueAtom } from '~/store/speech';
 import useLocalize from '../useLocalize';
-import { logger } from '~/utils';
 import store from '~/store';
+
+/** Why the microphone could not be opened, as far as the browser says. */
+export type MicError = 'denied' | 'not_found' | 'busy' | 'insecure' | 'unavailable';
+
+export const MIC_ERROR_MESSAGES = {
+  denied: 'com_ui_mic_denied',
+  not_found: 'com_ui_mic_not_found',
+  busy: 'com_ui_mic_busy',
+  insecure: 'com_ui_mic_insecure',
+  unavailable: 'com_ui_mic_unavailable_hint',
+} as const;
+
+export function micErrorKind(error: unknown): MicError {
+  switch ((error as { name?: string } | null)?.name) {
+    case 'NotAllowedError':
+    case 'PermissionDeniedError':
+    case 'SecurityError':
+      return 'denied';
+    case 'NotFoundError':
+    case 'DevicesNotFoundError':
+    case 'OverconstrainedError':
+      return 'not_found';
+    case 'NotReadableError':
+    case 'TrackStartError':
+    case 'AbortError':
+      return 'busy';
+    default:
+      return 'unavailable';
+  }
+}
 
 export const getBestSupportedMimeType = (
   isTypeSupported: (type: string) => boolean = (type) =>
@@ -48,6 +76,7 @@ const useSpeechToTextExternal = (
 ) => {
   const localize = useLocalize();
   const { showToast } = useToastContext();
+  const localize = useLocalize();
   const audioStream = useRef<MediaStream | null>(null);
   const animationFrameIdRef = useRef<number | null>(null);
   const audioContextRef = useRef<AudioContext | null>(null);
@@ -80,6 +109,7 @@ const useSpeechToTextExternal = (
   const self = useRef({}).current;
   const [isListening, setIsListening] = useState(false);
   const [isRequestBeingMade, setIsRequestBeingMade] = useState(false);
+  const [micError, setMicError] = useState<MicError | null>(null);
 
   const minDecibels = useAtomValue(decibelValueAtom);
   const [languageSTT] = useRecoilState<string>(store.languageSTT);
@@ -106,38 +136,27 @@ const useSpeechToTextExternal = (
     }
   };
 
-  /**
-   * Ends everything a take holds open apart from the recorder: the microphone, the
-   * silence monitor's frame loop and its audio graph. The one place they are let go,
-   * for a stop, an abort, a failed start and an unmount alike, so none of them can
-   * leave behind a piece the others remember. Safe to call more than once.
-   */
-  const releaseCapture = useCallback(() => {
-    releaseMicrophone(self);
-    audioStream.current?.getTracks().forEach((track) => track.stop());
-    audioStream.current = null;
-
-    if (animationFrameIdRef.current !== null) {
-      window.cancelAnimationFrame(animationFrameIdRef.current);
-      animationFrameIdRef.current = null;
+  /** Browsers hide `mediaDevices` outside a secure context, so a plain-http page never asks. */
+  const getMicrophonePermission = async (): Promise<MicError | null> => {
+    if (typeof navigator === 'undefined' || navigator.mediaDevices?.getUserMedia == null) {
+      return typeof window !== 'undefined' && window.isSecureContext === false
+        ? 'insecure'
+        : 'unavailable';
     }
-
-    const context = audioContextRef.current;
-    audioContextRef.current = null;
-    if (context != null && context.state !== 'closed') {
-      void context.close().catch(() => undefined);
-    }
-  }, [self]);
-
-  const getMicrophonePermission = async () => {
     try {
       const streamData = await navigator.mediaDevices.getUserMedia({
         audio: true,
         video: false,
       });
+      if (!isMountedRef.current) {
+        streamData?.getTracks().forEach((track) => track.stop());
+        return null;
+      }
       audioStream.current = streamData ?? null;
-    } catch {
+      return null;
+    } catch (error) {
       audioStream.current = null;
+      return micErrorKind(error);
     }
   };
 
@@ -314,19 +333,13 @@ const useSpeechToTextExternal = (
       return;
     }
 
+    let permissionError: MicError | null = null;
     if (!audioStream.current) {
-      startingRef.current = true;
-      await getMicrophonePermission();
-      startingRef.current = false;
-      /* Abandoned while the browser was asking: the composer left, or the take
-         was dropped. The capture it granted has no owner to release it. */
-      if (!isMountedRef.current || !wantedRef.current) {
-        releaseCapture();
-        return;
-      }
+      permissionError = await getMicrophonePermission();
     }
 
     if (audioStream.current) {
+      setMicError(null);
       try {
         audioChunksRef.current = [];
         abortedRef.current = false;
@@ -356,9 +369,19 @@ const useSpeechToTextExternal = (
         logger.error('Failed to start recording:', error);
         showToast({ message: localize('com_ui_speech_recording_start_error'), status: 'error' });
       }
-    } else {
-      releaseMicrophone(self);
-      showToast({ message: localize('com_ui_microphone_unavailable'), status: 'error' });
+    } else if (isMountedRef.current) {
+      const kind = permissionError ?? 'denied';
+      setMicError(kind);
+      showToast({ message: localize(MIC_ERROR_MESSAGES[kind]), status: 'error', duration: 8000 });
+    }
+  };
+
+  /** Releases the silence monitor's audio graph; safe to call more than once. */
+  const closeAudioContext = () => {
+    const context = audioContextRef.current;
+    audioContextRef.current = null;
+    if (context != null && context.state !== 'closed') {
+      void context.close().catch(() => undefined);
     }
   };
 
@@ -446,8 +469,8 @@ const useSpeechToTextExternal = (
     externalStopRecording,
     externalAbortRecording,
     externalStartRecording,
-    /* Also covers the read of a recording before it is uploaded. */
-    isLoading: isProcessing || isRequestBeingMade,
+    isLoading: isProcessing,
+    micError,
   };
 };
 

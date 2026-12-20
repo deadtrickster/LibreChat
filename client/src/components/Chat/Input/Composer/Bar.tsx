@@ -1,9 +1,9 @@
 import React, { memo, useRef, useMemo, useState, useCallback } from 'react';
 import * as Ariakit from '@ariakit/react';
-import { Mic, Check, Square, ChevronDown } from 'lucide-react';
-import { ComposerTool as Tool } from '@librechat/chat/components';
-import { useElementSize, useElementSizeSelect } from '@librechat/chat/react';
-import { IconButton, TooltipAnchor, SendIcon, useMenuEscape } from '@librechat/client';
+import { useElementSize } from '@librechat/chat/react';
+import { ComposerChip as Chip } from '@librechat/chat/components';
+import { Plus, Check, ChevronDown } from 'lucide-react';
+import { IconButton, TooltipAnchor, SendIcon } from '@librechat/client';
 import type { TConversation, EModelEndpoint, EndpointFileConfig } from 'librechat-data-provider';
 import type { PaletteEntry, PaletteMode } from '~/hooks/Input/usePaletteEntries';
 import type { Dictation } from '~/hooks/Input/useDictation';
@@ -17,6 +17,7 @@ import { useBadgeRowContext } from '~/Providers';
 import TokenUsage from '../TokenUsage';
 import { useLocalize } from '~/hooks';
 import Thinking from './Thinking';
+import MicButton from './MicButton';
 import Palette from '../Palette';
 import { cn } from '~/utils';
 
@@ -535,28 +536,7 @@ function Bar({
           <span role="status" aria-live="polite" className="sr-only">
             {dictationStatus}
           </span>
-          {showSpeech && (
-            <RoundButton
-              label={dictating ? localize('com_ui_stop') : localize('com_ui_use_micrphone')}
-              onClick={dictating ? dictation.stopToComposer : dictation.start}
-              unavailable={dictating ? null : dictation.unavailable}
-              /* Once the take is handed to the transcriber there is nothing left
-                 to stop, and pressing either of these again would only rewrite
-                 how a take that has already been committed gets spent. Cancel,
-                 on the `+`, stays live: an external transcription in flight can
-                 still be thrown away. */
-              disabled={
-                dictation.transcribing ||
-                (!dictating && (speechDisabled || dictation.startDisabled))
-              }
-            >
-              {dictating ? (
-                <Square className="size-4 fill-current" aria-hidden="true" />
-              ) : (
-                <Mic className="size-5" aria-hidden="true" />
-              )}
-            </RoundButton>
-          )}
+          {showSpeech && <MicButton dictation={dictation} disabled={speechDisabled} />}
           {dictating ? (
             <RoundButton
               primary

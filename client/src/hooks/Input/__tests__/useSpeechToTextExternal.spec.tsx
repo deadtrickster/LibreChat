@@ -30,16 +30,10 @@ jest.mock('@librechat/client', () => ({
   useToastContext: () => ({ showToast: mockShowToast }),
 }));
 
-type Toast = { message: string; status: string };
-type Key = keyof typeof translationEn;
-
-const toastsShown = (): Toast[] => mockShowToast.mock.calls.map(([toast]: [Toast]) => toast);
-
-/** What a reader sees for `key`: the German text when that catalog has it, otherwise the
- *  English text i18next falls back to, so this stays right once a translation lands. */
-const textOf = (key: Key, lang: 'en' | 'de' = 'en'): string =>
-  (lang === 'de' ? (translationDe as Partial<Record<Key, string>>)[key] : undefined) ??
-  translationEn[key];
+jest.mock('../../useLocalize', () => ({
+  __esModule: true,
+  default: () => (key: string) => key,
+}));
 
 type RecorderListener = (event: BlobEvent) => void;
 
@@ -153,9 +147,8 @@ let frameId = 0;
 
 function setup({
   autoSendText = -1,
-  decibelValue = -45,
-}: { autoSendText?: number; decibelValue?: number } = {}) {
-  localStorage.setItem('decibelValue', JSON.stringify(decibelValue));
+  languageSTT = '',
+}: { autoSendText?: number; languageSTT?: string } = {}) {
   const setText = jest.fn();
   const onTranscriptionComplete = jest.fn();
   const onTranscriptionSettled = jest.fn();
@@ -164,6 +157,7 @@ function setup({
       initializeState={({ set }) => {
         set(store.speechToText, true);
         set(store.autoTranscribeAudio, true);
+        set(store.languageSTT, languageSTT);
       }}
     >
       {children}
@@ -846,5 +840,75 @@ describe('useSpeechToTextExternal', () => {
 
     expect(setText).not.toHaveBeenCalled();
     expect(onTranscriptionComplete).not.toHaveBeenCalled();
+  });
+
+  /* Auto-detect is what lets one button take Russian, English and German. */
+  it('uploads the audio with no language lock by default', async () => {
+    const { result } = setup();
+    await start(result.current.externalStartRecording);
+    act(() => FakeMediaRecorder.instances[0].emitData(new Blob(['take'], { type: 'audio/webm' })));
+    act(() => result.current.externalStopRecording());
+
+    const formData: FormData = mockProcessAudio.mock.calls[0][0];
+    expect(formData.get('audio')).toBeInstanceOf(Blob);
+    expect(formData.has('language')).toBe(false);
+  });
+
+  it('sends a language only when the user picked one', async () => {
+    const { result } = setup({ languageSTT: 'de' });
+    await start(result.current.externalStartRecording);
+    act(() => FakeMediaRecorder.instances[0].emitData(new Blob(['take'], { type: 'audio/webm' })));
+    act(() => result.current.externalStopRecording());
+
+    const formData: FormData = mockProcessAudio.mock.calls[0][0];
+    expect(formData.get('language')).toBe('de');
+  });
+
+  it.each([
+    ['NotAllowedError', 'denied', 'com_ui_mic_denied'],
+    ['SecurityError', 'denied', 'com_ui_mic_denied'],
+    ['NotFoundError', 'not_found', 'com_ui_mic_not_found'],
+    ['NotReadableError', 'busy', 'com_ui_mic_busy'],
+    ['SomethingElse', 'unavailable', 'com_ui_mic_unavailable_hint'],
+  ])('explains a %s from the microphone', async (name, kind, message) => {
+    mockGetUserMedia.mockImplementation(() =>
+      Promise.reject(Object.assign(new Error('no'), { name })),
+    );
+    const { result } = setup();
+    await start(result.current.externalStartRecording);
+
+    expect(result.current.isListening).toBe(false);
+    expect(result.current.micError).toBe(kind);
+    expect(FakeMediaRecorder.instances).toHaveLength(0);
+    expect(mockShowToast).toHaveBeenCalledWith(
+      expect.objectContaining({ message, status: 'error' }),
+    );
+  });
+
+  it('says the page needs https when the browser hides the microphone API', async () => {
+    Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: undefined });
+    const secure = window.isSecureContext;
+    Object.defineProperty(window, 'isSecureContext', { configurable: true, value: false });
+    const { result } = setup();
+    await start(result.current.externalStartRecording);
+    Object.defineProperty(window, 'isSecureContext', { configurable: true, value: secure });
+
+    expect(result.current.micError).toBe('insecure');
+    expect(mockShowToast).toHaveBeenCalledWith(
+      expect.objectContaining({ message: 'com_ui_mic_insecure' }),
+    );
+  });
+
+  it('clears the microphone error once a take starts', async () => {
+    mockGetUserMedia.mockImplementationOnce(() =>
+      Promise.reject(Object.assign(new Error('no'), { name: 'NotAllowedError' })),
+    );
+    const { result } = setup();
+    await start(result.current.externalStartRecording);
+    expect(result.current.micError).toBe('denied');
+
+    await start(result.current.externalStartRecording);
+    expect(result.current.micError).toBeNull();
+    expect(result.current.isListening).toBe(true);
   });
 });

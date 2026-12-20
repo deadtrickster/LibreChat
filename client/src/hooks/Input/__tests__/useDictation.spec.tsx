@@ -17,6 +17,7 @@ const mockStop = jest.fn();
 const mockAbort = jest.fn();
 let mockIsListening: boolean;
 let mockIsLoading: boolean;
+let mockMicError: string | null = null;
 
 jest.mock('../useSpeechToText', () => ({
   __esModule: true,
@@ -34,6 +35,7 @@ jest.mock('../useSpeechToText', () => ({
       startRecording: mockStart,
       stopRecording: mockStop,
       abortRecording: mockAbort,
+      micError: mockMicError,
     };
   },
 }));
@@ -62,6 +64,8 @@ function setup({
   disabled = false,
   handsFree = false,
   index,
+  sendOnRelease,
+  maxSeconds,
 }: {
   autoSendText?: number;
   speechToText?: boolean;
@@ -73,6 +77,8 @@ function setup({
   disabled?: boolean;
   handsFree?: boolean;
   index?: number;
+  sendOnRelease?: boolean;
+  maxSeconds?: number;
 } = {}) {
   let text = draft;
   let uploading = filesLoading;
@@ -99,6 +105,8 @@ function setup({
       autoSendText,
       speechToText,
       index,
+      sendOnRelease,
+      maxSeconds,
     };
     return useDictation(dictationOptions);
   });
@@ -616,6 +624,61 @@ describe('useDictation', () => {
       await settle(rerender);
 
       expect(ask).toHaveBeenCalledWith({ text: 'half a thought this time it heard me' });
+    });
+  });
+
+  describe('push to talk', () => {
+    const record = (view: ReturnType<typeof setup>) => {
+      act(() => view.result.current.start());
+      mockIsListening = true;
+      act(() => view.rerender());
+    };
+
+    it('sends a released take when send on release is on', async () => {
+      const view = setup({ sendOnRelease: true });
+      record(view);
+      act(() => mockSetTextCallback('what is a black hole'));
+      act(() => view.result.current.finish());
+      await settle(view.rerender);
+
+      expect(ask).toHaveBeenCalledWith({ text: 'what is a black hole' });
+    });
+
+    it('leaves a released take in the composer when send on release is off', async () => {
+      const view = setup({ sendOnRelease: false });
+      record(view);
+      act(() => mockSetTextCallback('draft only'));
+      act(() => view.result.current.finish());
+      await settle(view.rerender);
+
+      expect(ask).not.toHaveBeenCalled();
+      expect(view.currentText()).toBe('draft only');
+    });
+
+    it('stops a take at the length limit and says so', () => {
+      const view = setup({ maxSeconds: 3 });
+      record(view);
+      act(() => {
+        jest.advanceTimersByTime(2000);
+      });
+      expect(mockStop).not.toHaveBeenCalled();
+      act(() => {
+        jest.advanceTimersByTime(1000);
+      });
+
+      expect(mockStop).toHaveBeenCalledTimes(1);
+      expect(mockShowToast).toHaveBeenCalledWith(
+        expect.objectContaining({ message: 'com_ui_speech_max_length' }),
+      );
+    });
+
+    it('passes the engine microphone error through', () => {
+      mockMicError = 'denied';
+      const view = setup();
+      expect(view.result.current.micError).toBe('denied');
+      mockMicError = null;
+      act(() => view.rerender());
+      expect(view.result.current.micError).toBeNull();
     });
   });
 });
