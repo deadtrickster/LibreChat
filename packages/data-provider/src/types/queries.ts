@@ -20,7 +20,7 @@ export type ConversationListParams = {
   limit?: number;
   isArchived?: boolean;
   pinned?: boolean;
-  sortBy?: 'title' | 'createdAt' | 'updatedAt' | 'archivedAt';
+  sortBy?: 'title' | 'createdAt' | 'updatedAt' | 'archivedAt' | 'importance';
   sortDirection?: 'asc' | 'desc';
   tags?: string[];
   search?: string;

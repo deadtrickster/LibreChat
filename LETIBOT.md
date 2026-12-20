@@ -21,6 +21,30 @@ A stack on top of LibreChat v0.8.9. Each patch is one commit with its tests.
 - **Conversation gallery.** Opening an image shows every image of the conversation in message
   order: swipe, arrow keys or chevrons, a position counter, stops at both ends. Previous, current
   and next are kept decoded on a sliding track, so a swipe never shows a loading frame.
+- **Quick questions and the chat list.** The sidebar no longer grows into a wall of one-question
+  chats: it shows a bounded page with a Load more button and ranks chats by importance instead of
+  plain recency. An optional Auto-archive setting can move old single-question chats into the
+  existing Archived chats view.
+
+## Quick questions
+
+The chat list ranks conversations by an importance score computed on the server and stored on the
+conversation (`importanceScore`), built from the message counters kept on save (`userTurnCount`,
+`totalCharCount`, `attachmentCount`), attachments, bookmarks (tags), a pin and a share, with a
+weekly half-life decay so an old long conversation stops blocking new ones. The default ordering is
+that score, shown as one list; Updated / Created / Title remain selectable from the sort menu. The
+list API (`GET /api/convos?sortBy=importance`) returns the score and the counters so other views can
+reuse them.
+
+Each page of the list holds 30 chats by default (Settings > Chat > Chats per page offers 20, 30, 50
+or 100) and asks for the next page only when **Load more** is clicked. Scores and missing counters
+are refreshed lazily when the list is requested, bounded per call; `node
+config/backfill-conversation-importance.js` fills the whole collection in one pass.
+
+Settings > Chat > Archive quick questions is off by default. Set to a number of days, the server
+files away conversations with at most one user message, no pin, bookmark, share or project, and no
+activity for that long: they keep their last-activity date and appear under Archived chats. A
+conversation with a second user message is never archived.
 
 ## Configuration
 

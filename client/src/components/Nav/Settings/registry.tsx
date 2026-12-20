@@ -54,6 +54,7 @@ import { TokenCredits, AutoRefill } from './BillingControls';
 import AdminPanel from '../SettingsTabs/General/AdminPanel';
 import SharedLinks from '../SettingsTabs/Data/SharedLinks';
 import ImageResize from '../SettingsTabs/Chat/ImageResize';
+import QuietChatArchiveDays from './QuietChatArchiveDays';
 import Workspaces from '~/components/Channels/Workspaces';
 import Passkeys from '../SettingsTabs/Account/Passkeys';
 import { showThinkingAtom } from '~/store/showThinking';
@@ -65,6 +66,7 @@ import ConnectedAccounts from './ConnectedAccounts';
 import CodeEnvironments from './CodeEnvironments';
 import About from '../SettingsTabs/About/About';
 import ApiKeys from '../SettingsTabs/ApiKeys';
+import ChatsPageSize from './ChatsPageSize';
 import MemoryToggle from './MemoryToggle';
 import { TTSEndpoints } from '~/common';
 import store from '~/store';
@@ -533,6 +535,22 @@ export const registry: SettingEntry[] = [
     labelKey: 'com_ui_fork_default',
     keywords: ['fork', 'branch', 'split'],
     Component: ForkSettings,
+  },
+  {
+    id: 'chatsPageSize',
+    tab: CHAT,
+    section: 'conversations',
+    labelKey: 'com_nav_chats_per_page',
+    keywords: ['sidebar', 'history', 'pagination', 'more', 'list'],
+    Component: ChatsPageSize,
+  },
+  {
+    id: 'quietChatArchiveDays',
+    tab: CHAT,
+    section: 'conversations',
+    labelKey: 'com_nav_quiet_chat_archive',
+    keywords: ['archive', 'quick', 'sidebar', 'history', 'old chats'],
+    Component: QuietChatArchiveDays,
   },
   // Chat · Prompts
   {
