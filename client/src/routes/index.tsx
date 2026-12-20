@@ -63,6 +63,11 @@ const loadResponseReview = () =>
     Component: m.default,
   }));
 
+const loadContacts = () =>
+  importWithRecovery(() => import('~/components/Social/ContactsView')).then((m) => ({
+    Component: m.default,
+  }));
+
 const loadSearch = () =>
   importWithRecovery(() => import('./Search')).then((m) => ({ Component: m.default }));
 
@@ -210,6 +215,10 @@ export const router = createBrowserRouter(
                 {
                   path: 'projects/:projectId',
                   lazy: loadProjectWorkspace,
+                },
+                {
+                  path: 'contacts',
+                  lazy: loadContacts,
                 },
                 {
                   path: 'agents',

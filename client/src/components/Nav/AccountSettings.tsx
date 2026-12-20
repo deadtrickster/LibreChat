@@ -2,6 +2,7 @@ import { useState, memo, useRef } from 'react';
 import { useSetAtom } from 'jotai';
 import { useSetRecoilState } from 'recoil';
 import * as Menu from '@ariakit/react/menu';
+import { useNavigate } from 'react-router-dom';
 import { GearIcon, Avatar } from '@librechat/client';
 import {
   Archive,
@@ -13,11 +14,12 @@ import {
   LogOut,
   Scale,
   ShieldCheck,
+  Users,
 } from 'lucide-react';
 import { ArchivedChatsModal } from '~/components/Nav/SettingsTabs/General/ArchivedChatsModal';
 import { filesDialogTriggerAtom, showFilesDialogAtom } from '~/store/filesDialog';
+import { useGetStartupConfig, useSocialEnabled } from '~/data-provider';
 import useDirection, { inlineSide } from '~/hooks/Nav/useDirection';
-import { useGetStartupConfig } from '~/data-provider';
 import { useAuthContext } from '~/hooks/AuthContext';
 import { openInNewTab, policyUrls } from '~/utils';
 import { settingsOpenAtom } from './Settings';
@@ -108,6 +110,8 @@ function AccountSettings({ collapsed = false }: { collapsed?: boolean }) {
   const setFilesDialogTrigger = useSetAtom(filesDialogTriggerAtom);
   const setShowShortcutsDialog = useSetRecoilState(store.showShortcutsDialog);
   const [showArchived, setShowArchived] = useState(false);
+  const socialEnabled = useSocialEnabled();
+  const navigate = useNavigate();
   const accountSettingsButtonRef = useRef<HTMLButtonElement>(null);
   /** The collapsed rail opens the menu beside it, toward the content. */
   const railSide = inlineSide(useDirection(), 'end');
@@ -174,6 +178,16 @@ function AccountSettings({ collapsed = false }: { collapsed?: boolean }) {
           <Files className="icon-md" aria-hidden="true" />
           {localize('com_nav_my_files')}
         </Menu.MenuItem>
+        {socialEnabled && (
+          <Menu.MenuItem
+            onClick={() => navigate('/contacts')}
+            className="select-item text-sm"
+            data-testid="nav-contacts"
+          >
+            <Users className="icon-md" aria-hidden="true" />
+            {localize('com_social_contacts')}
+          </Menu.MenuItem>
+        )}
         <Menu.MenuItem
           onClick={() => setShowSettings(true)}
           className="select-item text-sm"

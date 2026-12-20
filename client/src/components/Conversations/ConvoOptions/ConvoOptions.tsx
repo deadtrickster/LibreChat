@@ -1,10 +1,12 @@
 import { useState, useId, useRef, memo, useMemo, useCallback } from 'react';
 import * as Ariakit from '@ariakit/react';
 import { DropdownPopup, Spinner } from '@librechat/client';
-import { Ellipsis, Archive, ArchiveRestore, Mail, Pen, Pin, Trash } from 'lucide-react';
+import { Ellipsis, Archive, ArchiveRestore, Mail, Pen, Pin, Trash, UserPlus } from 'lucide-react';
 import type { MouseEvent } from 'react';
 import type { ConvoMenuHandlers, ConvoMenuLoading } from './Controller';
 import useDrawerViewport from '~/hooks/Nav/useDrawerViewport';
+import InviteDialog from '~/components/Social/InviteDialog';
+import { useSocial } from '~/components/Social/context';
 import { cn, rowActionClasses } from '~/utils';
 import ConvoMenuController from './Controller';
 import DeleteButton from './DeleteButton';
@@ -62,13 +64,17 @@ function ConvoOptions({
   const menuId = useId();
   const menuButtonRef = useRef<HTMLButtonElement>(null);
   const deleteButtonRef = useRef<HTMLButtonElement>(null);
+  const inviteButtonRef = useRef<HTMLButtonElement>(null);
   const [showDeleteDialog, setShowDeleteDialog] = useState(false);
+  const [showInviteDialog, setShowInviteDialog] = useState(false);
+  const { enabled: socialEnabled } = useSocial();
 
   /* Every row the pointer reaches mounts this trigger and keeps it, so the trigger stays the
      same element across the row's hover. What the menu does is kept off it until the menu is
      first used: opened, shift-held for the quick actions, or asked to delete. From then on it
      stays, because a request it started has to land in the handlers that made it. */
-  const showQuickActions = isShiftHeld && isActiveConvo && !isPopoverActive && !showDeleteDialog;
+  const showQuickActions =
+    isShiftHeld && isActiveConvo && !isPopoverActive && !showDeleteDialog && !showInviteDialog;
   const [armed, setArmed] = useState(false);
   if (!armed && (isPopoverActive || showDeleteDialog || showQuickActions)) {
     setArmed(true);
@@ -81,6 +87,7 @@ function ConvoOptions({
   const isDeleteLoading = loading.delete;
 
   const deleteHandler = useCallback(() => setShowDeleteDialog(true), []);
+  const inviteHandler = useCallback(() => setShowInviteDialog(true), []);
   const handleInstantDelete = useCallback(
     (e: MouseEvent) => handlersRef.current?.instantDelete(e),
     [],
@@ -127,6 +134,16 @@ function ConvoOptions({
         icon: <Pen className="icon-sm text-text-primary me-2" aria-hidden="true" />,
       },
       {
+        label: localize('com_social_invite_people'),
+        onClick: inviteHandler,
+        show: socialEnabled && !!conversationId,
+        icon: <UserPlus className="icon-sm text-text-primary me-2" aria-hidden="true" />,
+        ariaHasPopup: 'dialog' as const,
+        hideOnClick: false,
+        ref: inviteButtonRef,
+        render: (props) => <button {...props} />,
+      },
+      {
         label: localize(isArchived ? 'com_ui_unarchive' : 'com_ui_archive'),
         onClick: handleArchiveClick,
         hideOnClick: false,
@@ -153,6 +170,9 @@ function ConvoOptions({
       renameHandler,
       canRename,
       deleteHandler,
+      inviteHandler,
+      socialEnabled,
+      conversationId,
       isArchiveLoading,
       isArchived,
       handlePinClick,
@@ -249,6 +269,19 @@ function ConvoOptions({
         }
         items={dropdownItems}
       />
+      {showInviteDialog && conversationId && (
+        <InviteDialog
+          conversationId={conversationId}
+          open={showInviteDialog}
+          onOpenChange={(open) => {
+            setShowInviteDialog(open);
+            if (!open) {
+              setIsPopoverActive(false);
+            }
+          }}
+          triggerRef={inviteButtonRef}
+        />
+      )}
       {showDeleteDialog && (
         <DeleteButton
           title={title ?? ''}
