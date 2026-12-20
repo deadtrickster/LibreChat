@@ -1,5 +1,7 @@
-import React, { useMemo } from 'react';
+import React, { useEffect, useMemo, useCallback } from 'react';
 import { TooltipAnchor } from '@librechat/client';
+import { useQueryClient } from '@tanstack/react-query';
+import { isAgentsEndpoint, isAssistantsEndpoint } from 'librechat-data-provider';
 import type { ModelSelectorProps } from '~/common';
 import {
   renderModelSpecs,
@@ -12,6 +14,7 @@ import { useShortcutAriaKey, useShortcutHint } from '~/hooks/useKeyboardShortcut
 import { ModelSelectorChatProvider } from './ModelSelectorChatContext';
 import { getSelectedIcon, getDisplayValue } from './utils';
 import { activateCatalog } from '~/hooks/useCatalogWarmup';
+import { refreshEndpointModels } from '~/data-provider';
 import { CustomMenu as Menu } from './CustomMenu';
 import { isModelSelectorShown } from './shown';
 import DialogManager from './DialogManager';
@@ -26,6 +29,7 @@ function activateSelectorCatalogs(open: boolean) {
 
 function ModelSelectorContent() {
   const localize = useLocalize();
+  const queryClient = useQueryClient();
   const modelSelectorHint = useShortcutHint('openModelSelector', localize('com_ui_select_model'));
   const modelSelectorAriaKey = useShortcutAriaKey('openModelSelector');
 
@@ -47,6 +51,27 @@ function ModelSelectorContent() {
     onOpenChange,
     keyDialogEndpoint,
   } = useModelSelectorContext();
+
+  const selectedEndpoint = selectedValues.endpoint;
+  /**
+   * The endpoint's model list can change while the page is open (a model exposed, renamed
+   * or removed upstream), so opening the selector or returning to the window asks again.
+   */
+  const refreshModels = useCallback(() => {
+    if (
+      !selectedEndpoint ||
+      isAgentsEndpoint(selectedEndpoint) ||
+      isAssistantsEndpoint(selectedEndpoint)
+    ) {
+      return;
+    }
+    void refreshEndpointModels(queryClient, selectedEndpoint);
+  }, [queryClient, selectedEndpoint]);
+
+  useEffect(() => {
+    window.addEventListener('focus', refreshModels);
+    return () => window.removeEventListener('focus', refreshModels);
+  }, [refreshModels]);
 
   const selectedIcon = useMemo(
     () =>
@@ -96,7 +121,12 @@ function ModelSelectorContent() {
   return (
     <div className="relative flex max-w-[60vw] min-w-0 flex-col items-center gap-2 sm:max-w-xs">
       <Menu
-        onOpenChange={activateSelectorCatalogs}
+        onOpenChange={(open) => {
+          activateSelectorCatalogs(open);
+          if (open) {
+            refreshModels();
+          }
+        }}
         values={selectedValues}
         onValuesChange={(values: Record<string, any>) => {
           setSelectedValues({

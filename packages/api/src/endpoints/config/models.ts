@@ -86,12 +86,18 @@ export interface LoadConfigModelsDeps {
   fetchModels?: (params: FetchModelsParams) => Promise<string[]>;
 }
 
+export interface LoadConfigModelsOptions {
+  /** Reload the provider's list instead of reading or writing the model-query cache. */
+  refresh?: boolean;
+}
+
 export function createLoadConfigModels(deps: LoadConfigModelsDeps) {
   const { getAppConfig, getUserKeyValues, fetchModels = defaultFetchModels } = deps;
 
   return async function loadConfigModels(
     req: ServerRequest,
     requestedEndpoint?: string,
+    options?: LoadConfigModelsOptions,
   ): Promise<TModelsConfig> {
     const appConfig = req.config ?? (await getAppConfig(getAppConfigOptionsFromUser(req.user)));
     if (!appConfig) {
@@ -242,6 +248,8 @@ export function createLoadConfigModels(deps: LoadConfigModelsDeps) {
             headers: endpointHeaders,
             direct: endpoint.directEndpoint,
             userIdQuery: models.userIdQuery,
+            /** A list that changes upstream skips the cache, and a re-check reloads it. */
+            skipCache: options?.refresh === true || models.fetchNoCache === true,
             tokenKey,
           });
         }

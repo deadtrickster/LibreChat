@@ -1059,6 +1059,8 @@ export const assistantEndpointSchema = baseEndpointSchema.merge(
       .object({
         default: z.array(modelItemSchema).min(1),
         fetch: z.boolean().optional(),
+        /** Fetch the list fresh: no model-query cache read or write for this endpoint. */
+        fetchNoCache: z.boolean().optional(),
         userIdQuery: z.boolean().optional(),
       })
       .optional(),
@@ -2589,6 +2591,12 @@ export const endpointSchema = baseEndpointSchema.merge(
     models: z.object({
       default: z.array(modelItemSchema).min(1),
       fetch: z.boolean().optional(),
+      /**
+       * Fetch this endpoint's list fresh instead of serving the cached one: no cache read or
+       * write on the model queries, and validation reloads once when a model is missing. For
+       * lists that change while the app runs (models exposed, renamed or removed upstream).
+       */
+      fetchNoCache: z.boolean().optional(),
       userIdQuery: z.boolean().optional(),
     }),
     iconURL: z.string().optional(),

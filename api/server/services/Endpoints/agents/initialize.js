@@ -367,7 +367,10 @@ const initializeClientWithProvider = async ({
   );
   const primaryAgentPromise = endpointOption.agent;
   /** Each validation, including handoff and subagents, loads only its agent's provider models. */
-  const getEndpointModels = (endpoint) => getEndpointModelsConfig(req, endpoint);
+  const getEndpointModels = (endpoint, options) =>
+    options
+      ? getEndpointModelsConfig(req, endpoint, options)
+      : getEndpointModelsConfig(req, endpoint);
   const validatedPrimaryAgentPromise = Promise.resolve(primaryAgentPromise).then(
     async (primaryAgent) => {
       if (!primaryAgent) {
