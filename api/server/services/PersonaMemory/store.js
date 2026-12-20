@@ -39,7 +39,7 @@ function ensureSchema() {
 }
 
 async function createSchema() {
-  const db = getDb();
+  const db = await getDb();
   const ignoreDuplicate = (err) => {
     if (err?.errorNum !== 1207) {
       throw err;
@@ -100,7 +100,7 @@ function checkPersona(personaId) {
 }
 
 async function rows(query, bindVars = {}) {
-  return (await getDb().query(query, bindVars)).all();
+  return (await (await getDb()).query(query, bindVars)).all();
 }
 
 async function one(query, bindVars = {}) {
@@ -171,7 +171,9 @@ async function ensurePeople(refs) {
   for (const ref of refs) {
     const { handle, seed } = personRef(ref);
     if (seed) {
-      await getDb().query(
+      await (
+        await getDb()
+      ).query(
         `LET src = DOCUMENT(@source, @id)
          LET found = @name || src.name || src.username || null
          UPSERT { _key: @key }
@@ -231,15 +233,13 @@ async function resolveThirdParty(personaId, name, { confirm, create = true } = {
     );
     for (const candidate of candidates) {
       if (await confirm({ name: candidate.name, aliases: candidate.aliases ?? [] }, clean)) {
-        await getDb()
-          .collection('people')
-          .update(candidate._key, {
-            aliases: [...new Set([...(candidate.aliases ?? []), clean])].slice(0, LIMITS.aliases),
-            aliasesNorm: [...new Set([...(candidate.aliasesNorm ?? []), lower])].slice(
-              0,
-              LIMITS.aliases,
-            ),
-          });
+        await (await getDb()).collection('people').update(candidate._key, {
+          aliases: [...new Set([...(candidate.aliases ?? []), clean])].slice(0, LIMITS.aliases),
+          aliasesNorm: [...new Set([...(candidate.aliasesNorm ?? []), lower])].slice(
+            0,
+            LIMITS.aliases,
+          ),
+        });
         return { handle: candidate._id, created: false };
       }
     }
@@ -247,7 +247,7 @@ async function resolveThirdParty(personaId, name, { confirm, create = true } = {
   if (!create) {
     return null;
   }
-  const meta = await getDb().collection('people').save({
+  const meta = await (await getDb()).collection('people').save({
     kind: 'third_party',
     persona: personaId,
     name: clean,
@@ -265,7 +265,9 @@ async function observeMessage(personaId, msg = {}) {
   await ensureSchema();
   const key = checkKey(String(msg.messageId ?? ''), 'message id');
   const [speaker] = msg.speaker ? await ensurePeople([msg.speaker]) : [null];
-  await getDb().query(
+  await (
+    await getDb()
+  ).query(
     `UPSERT { _key: @key }
      INSERT { _key: @key, conversationId: @conv, speaker: @speaker, text: @text, at: @at,
               seenBy: [@p] }
@@ -293,7 +295,9 @@ async function ownedFact(personaId, factId) {
 }
 
 async function link(collection, from, to, extra = {}) {
-  await getDb().query(
+  await (
+    await getDb()
+  ).query(
     `UPSERT { _from: @from, _to: @to }
      INSERT MERGE(@extra, { _from: @from, _to: @to, createdAt: DATE_ISO8601(DATE_NOW()) })
      UPDATE {} IN @@coll`,
@@ -346,7 +350,7 @@ async function maySupersede(oldFact, saidBy) {
 async function remember(personaId, spec = {}) {
   checkPersona(personaId);
   await ensureSchema();
-  const db = getDb();
+  const db = await getDb();
   if (typeof spec.text !== 'string' || !spec.text.trim()) {
     throw new MemoryError(400, 'text is required');
   }
@@ -447,7 +451,7 @@ async function forget(personaId, factId, opts = {}) {
   if (!fact) {
     return false;
   }
-  const db = getDb();
+  const db = await getDb();
   if (mode !== 'delete') {
     const now = new Date().toISOString();
     await db.collection('facts').update(fact._key, { validTo: now, updatedAt: now });
@@ -484,7 +488,9 @@ async function setPersonSummary(personaId, ref, summary) {
   checkPersona(personaId);
   await ensureSchema();
   const [handle] = await ensurePeople([ref]);
-  await getDb().query(
+  await (
+    await getDb()
+  ).query(
     `UPSERT { _from: @from, _to: @to }
      INSERT { _from: @from, _to: @to, summary: @s, updatedAt: DATE_ISO8601(DATE_NOW()) }
      UPDATE { summary: @s, updatedAt: DATE_ISO8601(DATE_NOW()) } IN knows_person`,
@@ -663,7 +669,9 @@ async function recall(personaId, opts = {}) {
   const entries = await load(ids);
   const factKeys = entries.filter((e) => e.type === 'fact').map((e) => e.id);
   if (factKeys.length && opts.touch !== false) {
-    await getDb().query(
+    await (
+      await getDb()
+    ).query(
       `FOR k IN @keys
          LET f = DOCUMENT('facts', k)
          UPDATE f WITH { accessCount: (f.accessCount || 0) + 1,
