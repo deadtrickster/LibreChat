@@ -23,15 +23,30 @@ function limits() {
   };
 }
 
+const { cardsOf, cardText, answerText } = require('./cards');
+
+function contentText(message) {
+  return message.content
+    .filter((part) => part?.type === 'text')
+    .map((part) => (typeof part.text === 'string' ? part.text : (part.text?.value ?? '')))
+    .join('\n');
+}
+
+/** Card answers read as "picked 2 (label)"; card parts are spelled out after the text. */
 function messageText(message) {
+  const answer = message?.metadata?.cardAnswer;
+  if (answer && Array.isArray(answer.choices)) {
+    return answerText(answer);
+  }
+  const cards = cardsOf(message);
+  if (cards.length > 0) {
+    return [contentText(message).trim(), ...cards.map(cardText)].filter(Boolean).join('\n');
+  }
   if (typeof message?.text === 'string' && message.text.trim()) {
     return message.text;
   }
   if (Array.isArray(message?.content)) {
-    return message.content
-      .filter((part) => part?.type === 'text')
-      .map((part) => (typeof part.text === 'string' ? part.text : (part.text?.value ?? '')))
-      .join('\n');
+    return contentText(message);
   }
   return '';
 }
@@ -106,17 +121,10 @@ function mentionedPersonas(text, personas) {
   );
 }
 
-const LANGUAGES = { ru: 'Russian', en: 'English', de: 'German' };
-
-const LANGUAGE_RULE =
-  'You speak Russian, English and German. Answer in the language the person addressed you in.';
-
-/** The rule for the three languages, plus which one the last human message used. */
-function languageHint(language) {
-  const name = LANGUAGES[language];
-  return name
-    ? `${LANGUAGE_RULE} The last message is in ${name}. Answer in ${name}.`
-    : LANGUAGE_RULE;
+/** Personas a message is addressed to without a mention, e.g. the poster of an answered card. */
+function addressedPersonas(message, personas) {
+  const id = message?.metadata?.addressedPersonaId;
+  return id ? personas.filter((p) => p.personaId === id) : [];
 }
 
 function transcript(persona, groupMessages, opts) {
@@ -208,6 +216,7 @@ module.exports = {
   authorOf,
   formatHomeHistory,
   mentionedPersonas,
+  addressedPersonas,
   buildReplyPrompt,
   buildDecisionPrompt,
   parseDecision,

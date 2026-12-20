@@ -3,6 +3,7 @@ const { v4: uuidv4 } = require('uuid');
 const { logger } = require('@librechat/data-schemas');
 const { requireJwtAuth } = require('~/server/middleware');
 const Personas = require('~/server/services/Personas');
+const { buildAnswer } = require('~/server/services/Personas/cards');
 
 /** A conversation with a persona is shared: the live layer and author names switch on. */
 async function markShared(conversationId, ownerId) {
@@ -15,20 +16,27 @@ async function markShared(conversationId, ownerId) {
   }
 }
 
-const ID_PATTERN = /^[\w-]{1,64}$/;
-const TEXT_MAX = 20000;
+/** Card answers read the shared history, save as the answering person and go out live. */
+function defaultCardStore() {
+  const db = () => require('~/models');
+  const collab = () => require('~/server/services/Collab');
+  return {
+    getMessages: (conversationId) => db().getMessages({ conversationId }),
+    saveMessage: (userId, message) =>
+      db().saveMessage({ userId }, message, { context: 'Personas.cards.answer' }),
+    publish: (conversationId, event) => collab().publish(conversationId, event),
+  };
+}
 
 function createPersonasRouter({
   service,
   floor,
   isEnabled = Personas.isEnabled,
   canRead,
-  live,
-  messages,
+  cardStore,
 } = {}) {
   const router = express.Router();
-  const collab = () => live ?? require('~/server/services/Collab');
-  const db = () => messages ?? require('~/models');
+  const cardsStore = () => cardStore ?? defaultCardStore();
   const svc = () => service ?? Personas.getService();
   const getFloor = () => floor ?? require('~/server/services/Personas/runtime').getFloor();
 
@@ -162,6 +170,33 @@ function createPersonasRouter({
     handle(async (req) => {
       await svc().assertConversationOwner(req.params.conversationId, req.user.id);
       return getFloor().updateSettings(req.params.conversationId, req.body ?? {});
+    }),
+  );
+
+  router.post(
+    '/conversations/:conversationId/cards/:cardId/answer',
+    handle(async (req, res) => {
+      await readable(req);
+      const { conversationId, cardId } = req.params;
+      const store = cardsStore();
+      const messages = await store.getMessages(conversationId);
+      const message = buildAnswer({
+        messages,
+        cardId,
+        choices: req.body?.choices,
+        user: req.user,
+      });
+      const saved = (await store.saveMessage(String(req.user.id), message)) ?? message;
+      const {
+        user: _user,
+        _id,
+        __v,
+        ...plain
+      } = typeof saved.toObject === 'function' ? saved.toObject() : saved;
+      const by = message.metadata.cardAnswer.by;
+      const out = { ...plain, author: { id: by.id, kind: 'user', name: by.name } };
+      store.publish(conversationId, { type: 'message', message: out, userId: by.id });
+      res.status(201).json(out);
     }),
   );
 

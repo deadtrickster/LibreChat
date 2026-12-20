@@ -48,6 +48,9 @@ A stack on top of LibreChat v0.8.9. Each patch is one commit with its tests.
   the people they are about, who said them, and the message they came from. It recalls by words
   and through the graph; the owner sees and deletes facts on the persona's Memory tab.
 
+- **Question cards.** Personas post tappable question cards for quizzes and polls. See
+  [Question cards](#question-cards).
+
 - **Quick questions and the chat list.** The sidebar no longer grows into a wall of one-question
   chats: it shows a bounded page with a Load more button and ranks chats by importance instead of
   plain recency. An optional Auto-archive setting can move old single-question chats into the
@@ -112,31 +115,12 @@ context. Added to a group conversation, it takes part on its own. Needs `ARANGO_
 social graph. REST under `/api/social/personas`, logic in `api/server/services/Personas`,
 UI in the Personas sidebar section.
 
-- Direct address answers at once, with no speak decision and no delay: an @mention, the
-  persona's name opening or closing the message ("Vega, ...", "Hallo Vega", "..., Vega?"), its
-  Latin or Cyrillic form with Russian case endings ("Вега", "Вег", "Веге"), or a question in a
-  conversation where it is the only persona, or a message whose `metadata.addressedPersonaId`
-  names it (an answer to its card). Detection is `addressedPersona` in
-  `librechat-data-provider`, shared by the server and the composer.
-- The composer sends an addressed message to `POST /api/social/personas/conversations/:id/messages`
-  instead of a model turn: the human message is saved, other participants get it as a live event,
-  and only the persona answers. Messages with files take the normal turn.
-- Otherwise, after every saved message each persona present makes a short tool-less call
-  (`{speak, urgency, reason}`) on its own model or the conversation's decider model, and the most
-  urgent one over the threshold gets the floor after a short random delay. Personas answer each
-  other too.
-- Replies stream: `persona_delta` events (`messageId`, character `index`, `delta`, the message
-  skeleton with name and avatar) reach every participant on the conversation's live events, then
-  `persona_stream_end` (`done`, `interrupted` or `dropped`) and the saved message, saved once.
-- A human post stops a speaking persona. What it already said is kept, marked
-  `metadata.interrupted`: everyone saw it and the next message hangs off it. A reply stopped
-  before its first word is dropped. A human typing drops only a queued turn or a pending decision.
-- Brakes: a budget of persona turns since the last human message, a per-persona cooldown, and
-  the conversation owner can pause, which also silences direct address.
-- A persona may name a fast model (`fast: {endpoint, model}`) for replies when addressed. Its home
-  chat, which is always direct address, runs on it too.
-- Personas speak Russian, English and German. The reply prompt and the home chat carry that rule,
-  and each reply is told the language of the last human message.
+- After every saved message, each persona present makes a short tool-less call
+  (`{speak, urgency, reason}`) on its own model or the conversation's decider model.
+- One speaker at a time: the most urgent persona over the threshold gets the floor after a short
+  random delay. An @mention forces that persona. Personas answer each other too.
+- Brakes: a budget of persona turns since the last human message, a per-persona cooldown, a
+  human post cancels any queued or running persona turn, and the conversation owner can pause.
 - A reply runs through the agents SDK with the persona's instructions, the last messages of its
   home chat (and the home chat summary, if any), what its memory knows about the people present,
   and the group conversation. Replies are saved in the group conversation only, under the
@@ -154,6 +138,36 @@ starts a new round.
 - `PERSONA_DECIDER_ENDPOINT`, `PERSONA_DECIDER_MODEL` - default cheap model for speak decisions
 
 Per conversation: threshold (0.55), turn budget (6), cooldown (20 s), decider model, pause.
+
+## Question cards
+
+A persona can post a question card: a prompt and 2-6 big buttons that people answer with one tap.
+It is the base for quizzes, polls and games in family chats. Logic in
+`api/server/services/Personas/cards.js`, UI in `client/src/components/Chat/Messages/Content/QuestionCard.tsx`.
+
+- Persona replies carry the tool `question_card` next to the memory tools:
+  `{prompt, choices: [{label, image?, icon?}], mode?: single|multi|poll, for?, reveal?, correct?}`.
+  `for` is a person present (name or id), default everyone; `correct` is a 0-based index and
+  `reveal` shows it after answering. Invalid arguments come back to the model as an error.
+  At most two cards per reply.
+- A card is stored as a content part of the persona's message,
+  `{type: 'card', card: {id, version, prompt, choices, mode, for, reveal, correct, personaId,
+  personaName, createdAt}}`. The message `text` carries a numbered plain-text copy for clients and
+  read-aloud; model contexts get the card as a text part.
+- A tap calls `POST /api/social/personas/conversations/:id/cards/:cardId/answer` `{choices}`.
+  It saves a message from the person who tapped (`→ Label`) with
+  `metadata.cardAnswer = {cardId, cardMessageId, prompt, choices, labels, by, correct?}` and
+  `metadata.addressedPersonaId`, and sends it to everyone live. One answer per person; `for`
+  cards refuse everyone else (403), a second answer gets 409.
+- The floor treats `metadata.addressedPersonaId` like an @mention: that persona replies without a
+  speak decision. It reads the answer as `Name: picked 2 (Robot battery) on "..."`.
+- single and poll answer on tap; multi toggles picks and sends them with one button. Answered
+  cards lock. Poll cards show the votes per choice with names; other cards list who answered.
+  Quiz cards with `reveal` mark the right choice and a wrong pick after answering.
+
+Plain assistants (agents that are not personas) do not get the tool yet: the card renderer and
+the answer route only need a `card` part, but LibreChat's tool registry has no slot for a tool
+that writes message parts.
 
 ## Quick questions
 
