@@ -2383,13 +2383,17 @@ class AgentClient extends BaseClient {
       this.compactionSemanticIndexSnapshot = undefined;
     }
     /** Always pass mapMethod; getMessagesForConversation applies it only to messages with addedConvo flag */
-    const orderedMessages = this.constructor.getMessagesForConversation({
-      messages,
-      parentMessageId,
-      summary: this.shouldSummarize,
-      mapMethod: createMultiAgentMapper(this.options.agent, this.agentConfigs),
-      mapCondition: (message) => message.addedConvo === true,
-    });
+    const orderedMessages = this.constructor
+      .getMessagesForConversation({
+        messages,
+        parentMessageId,
+        summary: this.shouldSummarize,
+        mapMethod: createMultiAgentMapper(this.options.agent, this.agentConfigs),
+        mapCondition: (message) => message.addedConvo === true,
+      })
+      /* A shared chat's settings line ("Alex switched the model to X") is shown in the chat
+         but is neither something the model said nor something anybody asked it. */
+      .filter((message) => message?.metadata?.collabSystem == null);
     /**
      * Answers the user gave to earlier `ask_user_question` calls. Read from the
      * rows before `messages` is narrowed to `orderedMessages`; when those rows

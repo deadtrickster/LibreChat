@@ -58,8 +58,32 @@ function inspectResolvedCurrentUser(req, promptPrefixTemplate) {
   });
 }
 
+/**
+ * A shared conversation's model is shared: every turn runs with the selection on the owner's
+ * document, whatever the sender's page happens to carry. The request body is the sender's local
+ * copy, so it is replaced here before the endpoint option is built. Credentials still resolve
+ * for the sender, so a model they cannot use fails the way it always does.
+ */
+function applySharedSelection(req) {
+  const selection = req.collab?.selection;
+  if (selection == null) {
+    return;
+  }
+  const body = req.body ?? (req.body = {});
+  const fields = require('~/server/services/Collab').SETTING_FIELDS;
+  for (const field of fields) {
+    const value = selection[field];
+    if (value === undefined || value === null || value === '') {
+      delete body[field];
+    } else {
+      body[field] = value;
+    }
+  }
+}
+
 async function buildEndpointOption(req, res, next) {
   restoreAgentTriggerModelSpec(req);
+  applySharedSelection(req);
   const { endpoint, endpointType } = req.body;
   const isAgents =
     isAgentsEndpoint(endpoint) || req.baseUrl.startsWith(EndpointURLs[EModelEndpoint.agents]);

@@ -5,6 +5,7 @@ import { useAtom, useAtomValue } from 'jotai';
 import { useNavigate } from 'react-router-dom';
 import { isInlineablePastedText } from '@librechat/chat';
 import { useDirection } from '@radix-ui/react-direction';
+import { useConversationPersonasQuery } from 'librechat-data-provider/react-query';
 import {
   submitFromComposer,
   composerClearance,
@@ -226,6 +227,30 @@ const ChatForm = memo(function ChatForm({
     [conversation?.conversationId],
   );
   const isNewConversation = conversationId === '' || conversationId === Constants.NEW_CONVO;
+  /** Whisper spells the names it is handed: every persona alias here, and the chat's bot. */
+  const { data: chatPersonas } = useConversationPersonasQuery(conversationId, {
+    enabled: socialEnabled && !isNewConversation,
+  });
+  const sttPrompt = useCallback(() => {
+    const names: string[] = [];
+    const add = (label: unknown) => {
+      const name = typeof label === 'string' ? label.trim() : '';
+      if (name && !names.includes(name)) {
+        names.push(name);
+      }
+    };
+    for (const persona of chatPersonas ?? []) {
+      add(persona.handle);
+      for (const alias of persona.aliases ?? []) {
+        add(alias);
+      }
+      add(persona.name);
+    }
+    add('Bot');
+    add('Бот');
+    add(conversation?.modelLabel);
+    return names.join(', ');
+  }, [chatPersonas, conversation?.modelLabel]);
   /**
    * The quote feature merges excerpts server-side in `BaseClient.sendMessage`,
    * which the Assistants endpoints bypass, so hide the UI there rather than
@@ -533,6 +558,7 @@ const ChatForm = memo(function ChatForm({
     speechToText: SpeechToText,
     index,
     sendOnRelease,
+    sttPrompt,
   });
   /** The waveform stands in for the placeholder until words arrive, and is
    *  then the only thing drawn on that line. */

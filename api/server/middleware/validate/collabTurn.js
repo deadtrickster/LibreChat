@@ -1,10 +1,13 @@
 const mongoose = require('mongoose');
 const { logger } = require('@librechat/data-schemas');
+const { addressedBot } = require('librechat-data-provider');
 const Collab = require('~/server/services/Collab');
 
 /**
  * A turn in a shared conversation: one generation at a time, humans pre-empt personas, and a
- * participant may continue or edit only the replies of their own turns.
+ * participant may continue or edit only the replies of their own turns. When the chat answers
+ * only when mentioned, a turn that does not address the chat's model is refused here: the
+ * sender's page routes plain messages to the room post, and this keeps any other caller honest.
  */
 async function guardCollabTurn(req, res, next) {
   const collab = req.collab;
@@ -13,7 +16,21 @@ async function guardCollabTurn(req, res, next) {
   }
   const { conversationId } = collab;
   try {
-    const { isContinued, editedContent, responseMessageId } = req.body ?? {};
+    const { isContinued, editedContent, responseMessageId, isRegenerate } = req.body ?? {};
+    if (collab.replies === 'mentions' && !isContinued && !isRegenerate) {
+      const text = typeof editedContent?.text === 'string' ? editedContent.text : req.body?.text;
+      const selection = collab.selection ?? {};
+      const hit = addressedBot(typeof text === 'string' ? text : '', {
+        modelLabel: selection.modelLabel ?? selection.model,
+      });
+      if (!hit) {
+        return res.status(409).json({
+          type: 'collab_not_addressed',
+          error: 'collab_not_addressed',
+          message: 'This chat answers only when the bot is mentioned.',
+        });
+      }
+    }
     if ((isContinued || editedContent != null) && responseMessageId) {
       const foreign = await mongoose.models.Message.exists({
         conversationId,

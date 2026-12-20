@@ -63,6 +63,9 @@ const chat = (conversationId: string) =>
     endpoint: EModelEndpoint.openAI,
     model: 'gpt-4o',
     title: 'Family',
+    /* `always`: the shared "AI replies" default for two people is `mentions`, whose bot entry
+       would otherwise sit first in this popup. */
+    collabReplies: 'always',
   }) as TConversation;
 
 const persona = (personaId: string, name: string): TPersona => ({

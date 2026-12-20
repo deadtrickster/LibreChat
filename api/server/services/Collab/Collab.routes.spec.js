@@ -120,7 +120,15 @@ beforeEach(async () => {
     { _id: outsider, name: 'Eve', username: 'eve', email: 'eve@example.com' },
   ]);
   await Conversation.create([
-    { conversationId: shared, user: owner, title: 'Homework', endpoint: 'agents' },
+    /* `always`: these cases are the shared-chat behavior written before the shared "AI
+       replies" setting, whose default for two people is `mentions`. */
+    {
+      conversationId: shared,
+      user: owner,
+      title: 'Homework',
+      endpoint: 'agents',
+      collabReplies: 'always',
+    },
     { conversationId: other, user: owner, title: 'Private', endpoint: 'agents' },
   ]);
   await Message.create([

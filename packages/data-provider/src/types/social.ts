@@ -2,6 +2,38 @@
 
 export type TSocialRelation = 'family' | 'friend' | 'colleague' | 'other';
 
+/** Who the AI answers in a shared chat: only when mentioned, or every message. */
+export type TCollabReplies = 'mentions' | 'always';
+
+/** The model selection shared by every participant of a shared chat. */
+export type TCollabSelection = {
+  endpoint?: string | null;
+  endpointType?: string | null;
+  model?: string | null;
+  modelLabel?: string | null;
+  agent_id?: string | null;
+  assistant_id?: string | null;
+  spec?: string | null;
+  iconURL?: string | null;
+  promptPrefix?: string | null;
+};
+
+export type TCollabSettings = {
+  replies: TCollabReplies;
+  selection: TCollabSelection;
+};
+
+export type TCollabSettingsPatch = Partial<TCollabSelection> & {
+  replies?: TCollabReplies;
+  /** Display name of the model, for the system line (falls back to `model`). */
+  modelName?: string;
+};
+
+export type TCollabSettingsResponse = {
+  settings: TCollabSettings;
+  message?: Record<string, unknown> | null;
+};
+
 export type TSocialUser = {
   userId: string;
   name?: string;

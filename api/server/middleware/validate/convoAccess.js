@@ -114,6 +114,8 @@ async function validateSharedConvoAccess(req, res, next, conversationId, userId)
         ownerId: userId,
         conversationId,
         authorIds: Collab.getAuthorIds(access.ownerConvo),
+        selection: Collab.selectionOf(access.ownerConvo),
+        replies: Collab.effectiveReplies(access.ownerConvo, access.humanCount),
       };
     }
     return next();
@@ -126,6 +128,8 @@ async function validateSharedConvoAccess(req, res, next, conversationId, userId)
       ownerId: access.ownerId,
       conversationId,
       authorIds: [...new Set([...Collab.getAuthorIds(access.ownerConvo), userId])],
+      selection: Collab.selectionOf(access.ownerConvo),
+      replies: Collab.effectiveReplies(access.ownerConvo, access.humanCount),
     };
     return next();
   }

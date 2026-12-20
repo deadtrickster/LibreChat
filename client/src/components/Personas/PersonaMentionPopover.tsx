@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { TPersona } from 'librechat-data-provider';
 import {
   usePersonasEnabledQuery,
   useConversationPersonasQuery,
 } from 'librechat-data-provider/react-query';
+import type { TPersona } from 'librechat-data-provider';
 import { findMentionQuery, applyMention, matchPersonas } from './mention';
 import PersonaAvatar from './PersonaAvatar';
 import { useLocalize } from '~/hooks';
@@ -70,7 +70,12 @@ export default function PersonaMentionPopover({ conversationId, textAreaRef, per
         return;
       }
       const caret = textarea.selectionStart ?? textarea.value.length;
-      const next = applyMention(textarea.value, mention.start, caret, persona.name);
+      const next = applyMention(
+        textarea.value,
+        mention.start,
+        caret,
+        persona.handle ?? persona.name,
+      );
       setMention(null);
       setTextareaValue(textarea, next.text, next.caret);
     },

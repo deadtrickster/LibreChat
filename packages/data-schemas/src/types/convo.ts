@@ -376,6 +376,8 @@ export interface IConversation extends Document {
   lastSeenAt?: Date;
   /** Owner user id on both sides of a shared conversation. */
   collabOwner?: string;
+  /** Shared chat setting: who the AI answers (`mentions` or `always`). */
+  collabReplies?: 'mentions' | 'always';
   /** Members ever admitted to a shared conversation, on the owner's document. */
   collabAuthors?: string[];
   /** Number of user messages in the conversation, kept up to date on message save. */

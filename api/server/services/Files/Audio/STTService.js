@@ -80,6 +80,17 @@ function getValidatedLanguageCode(language) {
 }
 
 /**
+ * Whisper's initial prompt for one take: the deployment's configured prompt, plus the names
+ * the request sent (the chat's personas and its bot).
+ */
+function sttPrompt(sttSchema, prompt) {
+  const configured = typeof sttSchema?.prompt === 'string' ? sttSchema.prompt.trim() : '';
+  const fromRequest = typeof prompt === 'string' ? prompt.trim() : '';
+  const merged = [configured, fromRequest].filter(Boolean).join(' ');
+  return merged ? merged.slice(0, 400) : null;
+}
+
+/**
  * Gets the file extension from the MIME type.
  * @param {string} mimeType - The MIME type.
  * @returns {string} The file extension.
@@ -208,7 +219,7 @@ class STTService {
    * @param {string} language - The language code for the transcription.
    * @returns {Array} An array containing the URL, data, and headers for the request.
    */
-  openAIProvider(sttSchema, audioReadStream, audioFile, language) {
+  openAIProvider(sttSchema, audioReadStream, audioFile, language, prompt) {
     const url = sttSchema?.url || 'https://api.openai.com/v1/audio/transcriptions';
     const apiKey = resolveConfigSecret(sttSchema.apiKey) || '';
 
@@ -221,9 +232,10 @@ class STTService {
     if (validLanguage) {
       data.language = validLanguage;
     }
-    /* Whisper's initial prompt: spells names (a persona's) the way the deployment wants. */
-    if (typeof sttSchema.prompt === 'string' && sttSchema.prompt.trim() !== '') {
-      data.prompt = sttSchema.prompt;
+    /* Whisper's initial prompt: spells names (a persona's, the bot's) the way the deployment wants. */
+    const initialPrompt = sttPrompt(sttSchema, prompt);
+    if (initialPrompt) {
+      data.prompt = initialPrompt;
     }
 
     const headers = {
@@ -244,7 +256,7 @@ class STTService {
    * @returns {Array} An array containing the URL, data, and headers for the request.
    * @throws {Error} If the audio file size exceeds 25MB or the audio file format is not accepted.
    */
-  azureOpenAIProvider(sttSchema, audioBuffer, audioFile, language) {
+  azureOpenAIProvider(sttSchema, audioBuffer, audioFile, language, prompt) {
     const url = `${genAzureEndpoint({
       azureOpenAIApiInstanceName: extractEnvVariable(sttSchema?.instanceName),
       azureOpenAIApiDeploymentName: extractEnvVariable(sttSchema?.deploymentName),
@@ -279,6 +291,11 @@ class STTService {
       formData.append('language', validLanguage);
     }
 
+    const initialPrompt = sttPrompt(sttSchema, prompt);
+    if (initialPrompt) {
+      formData.append('prompt', initialPrompt);
+    }
+
     const headers = {
       ...(apiKey && { 'api-key': apiKey }),
     };
@@ -297,6 +314,7 @@ class STTService {
    * @param {Buffer} requestData.audioBuffer - The audio data to be transcribed.
    * @param {Object} requestData.audioFile - The audio file object containing originalname, mimetype, and size.
    * @param {string} requestData.language - The language code for the transcription.
+   * @param {string} [requestData.prompt] - Names to spell for this take (overrides the config).
    * @param {string[]} [allowedAddresses] - Section-level SSRF exemption list of host:port pairs.
    * @param {import('axios').AxiosRequestConfig} [requestOptions] - Timeout and abort options for the request.
    * @returns {Promise<string>} A promise that resolves to the transcribed text.
@@ -305,7 +323,7 @@ class STTService {
   async sttRequest(
     provider,
     sttSchema,
-    { audioBuffer, audioFile, language },
+    { audioBuffer, audioFile, language, prompt },
     allowedAddresses,
     requestOptions,
   ) {
@@ -325,6 +343,7 @@ class STTService {
       audioReadStream,
       audioFile,
       language,
+      prompt,
     );
 
     const options = { headers, ...requestOptions };
@@ -390,10 +409,11 @@ class STTService {
         };
         const [provider, sttSchema, allowedAddresses] = await this.getProviderSchema(req);
         const language = req.body?.language || '';
+        const prompt = req.body?.prompt;
         text = await this.sttRequest(
           provider,
           sttSchema,
-          { audioBuffer, audioFile, language },
+          { audioBuffer, audioFile, language, prompt },
           allowedAddresses,
           configuredRequestBudget(req.config, 'speechMs'),
         );

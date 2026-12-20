@@ -34,6 +34,11 @@ jest.mock('~/hooks', () => ({
     mockAccess[permissionType] ?? true,
 }));
 
+jest.mock('~/hooks/Collab/useAiReplies', () => ({
+  __esModule: true,
+  default: () => ({ visible: false, replies: 'always', toggle: jest.fn() }),
+}));
+
 jest.mock('~/components/Chat/PullRequest', () => ({
   usePullRequestMenu: (conversationId: string) => {
     mockPullRequestArgs.push(conversationId);

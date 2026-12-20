@@ -1,4 +1,5 @@
 import React, { useRef } from 'react';
+import { ChatContext } from '@librechat/chat/react';
 import userEvent from '@testing-library/user-event';
 import { render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -122,5 +123,46 @@ describe('@ mention popup with social on', () => {
     expect(screen.getByRole('option', { name: '@Anna' })).toBeInTheDocument();
     await user.keyboard('{Escape}');
     expect(screen.queryByRole('listbox', { name: 'com_social_mention_title' })).toBeNull();
+  });
+});
+
+describe('@ mention popup in a chat that answers only when mentioned', () => {
+  const renderWithConversation = () => {
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+    });
+    return render(
+      <QueryClientProvider client={queryClient}>
+        <ChatContext.Provider
+          value={
+            {
+              conversation: {
+                conversationId: 'c1',
+                endpoint: 'agents',
+                model: 'gpt-4o',
+                modelLabel: 'GPT-4o',
+                collabOwner: 'me',
+                collabReplies: 'mentions',
+              },
+            } as never
+          }
+        >
+          <Composer />
+        </ChatContext.Provider>
+      </QueryClientProvider>,
+    );
+  };
+
+  it('lists the bot first as "Bot (<model label>)" and inserts @Bot', async () => {
+    const user = userEvent.setup();
+    renderWithConversation();
+    await waitFor(() => expect(api.getConversationMembers).toHaveBeenCalledWith('c1'));
+    const box = screen.getByLabelText('composer') as HTMLTextAreaElement;
+    await user.type(box, '@');
+
+    const options = await screen.findAllByRole('option');
+    expect(options[0]).toHaveTextContent('Bot (GPT-4o)');
+    await user.click(options[0]);
+    expect(box.value).toBe('@Bot ');
   });
 });

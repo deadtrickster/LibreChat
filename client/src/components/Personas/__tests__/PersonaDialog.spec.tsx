@@ -56,6 +56,8 @@ describe('PersonaDialog', () => {
     await waitFor(() =>
       expect(mockCreate).toHaveBeenCalledWith({
         name: 'Neo',
+        handle: 'Neo',
+        aliases: ['Neo'],
         avatar: '/images/neo.png',
         instructions: 'You doubt everything.',
         endpoint: 'local',
@@ -111,6 +113,8 @@ describe('PersonaDialog', () => {
     await waitFor(() =>
       expect(mockCreate).toHaveBeenCalledWith({
         name: 'Oracle',
+        handle: 'Oracle',
+        aliases: ['Oracle'],
         avatar: null,
         instructions: '',
         agentId: 'agent_1',
@@ -119,10 +123,31 @@ describe('PersonaDialog', () => {
     );
   });
 
-  test('a name with spaces cannot be saved', async () => {
+  test('a display name with spaces is saved with a handle and aliases', async () => {
+    const user = userEvent.setup();
+    render(<PersonaDialog open onOpenChange={jest.fn()} />);
+    await user.type(screen.getByLabelText('com_ui_name'), 'Mister Darwin Strix');
+    await user.type(screen.getByLabelText('com_ui_persona_handle'), 'Darwin');
+    await user.type(screen.getByLabelText('com_ui_persona_aliases'), 'Darwin, Дарвин, Strix');
+    await user.selectOptions(screen.getByLabelText('com_ui_persona_endpoint'), 'openAI');
+    await user.selectOptions(screen.getByLabelText('com_ui_model'), 'gpt-4.1');
+    await user.click(screen.getByRole('button', { name: 'com_ui_create' }));
+    await waitFor(() =>
+      expect(mockCreate).toHaveBeenCalledWith(
+        expect.objectContaining({
+          name: 'Mister Darwin Strix',
+          handle: 'Darwin',
+          aliases: ['Darwin', 'Дарвин', 'Strix'],
+        }),
+      ),
+    );
+  });
+
+  test('a handle with a space cannot be saved', async () => {
     const user = userEvent.setup();
     render(<PersonaDialog open onOpenChange={jest.fn()} />);
     await user.type(screen.getByLabelText('com_ui_name'), 'Agent Smith');
+    await user.type(screen.getByLabelText('com_ui_persona_handle'), 'two words');
     await user.selectOptions(screen.getByLabelText('com_ui_persona_endpoint'), 'openAI');
     await user.selectOptions(screen.getByLabelText('com_ui_model'), 'gpt-4.1');
     expect(screen.getByRole('button', { name: 'com_ui_create' })).toBeDisabled();

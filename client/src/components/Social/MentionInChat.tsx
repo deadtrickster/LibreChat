@@ -1,23 +1,29 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { TPersona, TSocialContact, TSocialMember } from 'librechat-data-provider';
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { Bot } from 'lucide-react';
+import { ChatContext } from '@librechat/chat/react';
 import {
   useContactsQuery,
   useAddConversationMemberMutation,
   useConversationMembersQuery,
   useConversationPersonasQuery,
 } from 'librechat-data-provider/react-query';
+import type { TPersona, TSocialContact, TSocialMember } from 'librechat-data-provider';
 import { findMentionQuery, applyMention, matchMentions } from '~/components/Personas/mention';
 import PersonaAvatar from '~/components/Personas/PersonaAvatar';
 import { memberKey, memberName, partyName } from './utils';
-import MemberAvatar from './MemberAvatar';
+import { repliesModeOf } from '~/hooks/Collab/settings';
 import { useAuthContext, useLocalize } from '~/hooks';
+import MemberAvatar from './MemberAvatar';
 import { cn } from '~/utils';
 
 type MentionOption = {
   key: string;
   name: string;
   username?: string;
-  section: 'people' | 'personas' | 'invite';
+  aliases?: string[];
+  section: 'bot' | 'people' | 'personas' | 'invite';
+  /** What the row shows when it is not simply `@name`. */
+  label?: string;
   /** Set on an invite: the contact this mention brings into the chat. */
   userId?: string;
 };
@@ -57,6 +63,7 @@ export default function MentionInChat({
 }: Props) {
   const localize = useLocalize();
   const { user } = useAuthContext();
+  const conversation = useContext(ChatContext)?.conversation;
   const me = user?.id;
   const usable = !!conversationId && conversationId !== 'new';
   const { data: fetchedMembers } = useConversationMembersQuery(conversationId ?? '', {
@@ -85,7 +92,8 @@ export default function MentionInChat({
     if (personaList.length > 0) {
       return personaList.map((p) => ({
         key: `persona:${p.personaId}`,
-        name: p.name,
+        name: p.handle ?? p.name,
+        aliases: p.aliases,
         section: 'personas' as const,
       }));
     }
@@ -127,16 +135,43 @@ export default function MentionInChat({
   const [active, setActive] = useState(0);
   const dismissed = useRef<string | null>(null);
 
+  /** In a chat that answers only when mentioned, the bot is the first thing to pick. */
+  const botOption = useMemo<MentionOption[]>(() => {
+    if (repliesModeOf(conversation, memberList) !== 'mentions') {
+      return [];
+    }
+    const modelLabel = conversation?.modelLabel ?? conversation?.model ?? '';
+    return [
+      {
+        key: 'bot',
+        name: 'Bot',
+        label: modelLabel ? `Bot (${modelLabel})` : 'Bot',
+        section: 'bot' as const,
+      },
+    ];
+  }, [conversation, memberList]);
+
   const options = useMemo<MentionOption[]>(() => {
     if (!mention) {
       return [];
     }
+    const query = mention.query.toLocaleLowerCase();
+    const bot = botOption.filter((option) => {
+      const label = (option.label ?? '').toLocaleLowerCase();
+      return (
+        label.includes(query) ||
+        'bot'.includes(query) ||
+        'бот'.includes(query) ||
+        (query === '' && true)
+      );
+    });
     return [
+      ...bot,
       ...matchMentions(people, mention.query),
       ...matchMentions(chatPersonas, mention.query),
       ...matchMentions(inviteList, mention.query),
     ];
-  }, [mention, people, chatPersonas, inviteList]);
+  }, [mention, botOption, people, chatPersonas, inviteList]);
   const open = options.length > 0;
 
   const refresh = useCallback(() => {
@@ -232,6 +267,7 @@ export default function MentionInChat({
   const renderOption = (option: MentionOption) => {
     const index = optionIndex(option);
     const persona = option.section === 'personas';
+    const bot = option.section === 'bot';
     return (
       <button
         key={option.key}
@@ -248,17 +284,20 @@ export default function MentionInChat({
           choose(option);
         }}
       >
-        {persona ? (
+        {bot ? <Bot className="text-text-secondary size-4 shrink-0" aria-hidden="true" /> : null}
+        {!bot && persona ? (
           <PersonaAvatar persona={{ name: option.name, avatar: null }} size="sm" />
-        ) : (
-          <MemberAvatar name={option.name} />
-        )}
-        <span className="text-text-primary truncate font-medium">@{option.name}</span>
+        ) : null}
+        {!bot && !persona ? <MemberAvatar name={option.name} /> : null}
+        <span className="text-text-primary truncate font-medium">
+          {option.label ?? `@${option.name}`}
+        </span>
       </button>
     );
   };
 
   const sections = [
+    { id: 'bot', title: '' },
     { id: 'people', title: localize('com_social_people_here') },
     { id: 'personas', title: localize('com_ui_personas_here') },
     { id: 'invite', title: localize('com_social_invite_people') },
@@ -277,8 +316,12 @@ export default function MentionInChat({
       className="border-border-light bg-surface-secondary absolute bottom-full left-0 z-50 mb-2 w-full max-w-xs overflow-hidden rounded-xl border p-1 shadow-lg"
     >
       {sections.map((section) => (
-        <div key={section.id} role="group" aria-label={section.title}>
-          <div className="text-text-secondary px-2 py-1 text-xs font-semibold">{section.title}</div>
+        <div key={section.id} role="group" aria-label={section.title || undefined}>
+          {section.title ? (
+            <div className="text-text-secondary px-2 py-1 text-xs font-semibold">
+              {section.title}
+            </div>
+          ) : null}
           {section.items.map(renderOption)}
         </div>
       ))}

@@ -83,3 +83,113 @@ describe('useCollabEvents message events', () => {
     expect(mockSetQueryData).not.toHaveBeenCalled();
   });
 });
+
+describe('useCollabEvents settings and persona events', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    streams.length = 0;
+  });
+
+  it('a settings change reaches the page and the model selector without reload', () => {
+    const onSettings = jest.fn();
+    renderHook(() => useCollabEvents('c1', true, { onSettings }));
+
+    act(() => {
+      streams[streams.length - 1].emit('conversation_settings', {
+        type: 'conversation_settings',
+        conversationId: 'c1',
+        settings: {
+          replies: 'always',
+          selection: { endpoint: 'agents', model: 'shared-model', modelLabel: 'Shared model' },
+        },
+        changed: ['model'],
+        by: { id: 'user-2', kind: 'user', name: 'Sam' },
+        systemLine: 'Sam switched the model to Shared model',
+      });
+    });
+
+    expect(mockSetQueryData).toHaveBeenCalledWith(
+      [QueryKeys.conversation, 'c1'],
+      expect.any(Function),
+    );
+    const update = mockSetQueryData.mock.calls.find(
+      ([key]) => Array.isArray(key) && key[0] === QueryKeys.conversation,
+    )[1] as (convo: Record<string, unknown>) => Record<string, unknown>;
+    expect(update({ conversationId: 'c1', model: 'old' })).toMatchObject({
+      conversationId: 'c1',
+      model: 'shared-model',
+      modelLabel: 'Shared model',
+      collabReplies: 'always',
+      endpoint: 'agents',
+    });
+    expect(onSettings).toHaveBeenCalledWith({
+      collabReplies: 'always',
+      endpoint: 'agents',
+      model: 'shared-model',
+      modelLabel: 'Shared model',
+    });
+  });
+
+  it('the system line in a settings event lands in the chat once', () => {
+    const loaded = [{ messageId: 'm1' } as TMessage];
+    mockGetQueryData.mockReturnValue(loaded);
+    renderHook(() => useCollabEvents('c1', true));
+    const event = {
+      type: 'conversation_settings',
+      conversationId: 'c1',
+      settings: { replies: 'mentions', selection: { endpoint: 'agents', model: 'm' } },
+      by: { id: 'user-1', kind: 'user', name: 'Alex' },
+      message: {
+        messageId: 'sys-1',
+        conversationId: 'c1',
+        text: 'Alex switched the model to M',
+        isCreatedByUser: true,
+        metadata: { collabSystem: { text: 'Alex switched the model to M' } },
+      },
+    };
+
+    act(() => {
+      streams[streams.length - 1].emit('conversation_settings', event);
+      streams[streams.length - 1].emit('conversation_settings', event);
+    });
+
+    const messageUpdates = mockSetQueryData.mock.calls.filter(
+      ([key]) => Array.isArray(key) && key[0] === QueryKeys.messages,
+    );
+    let list: TMessage[] = loaded;
+    for (const [, updater] of messageUpdates) {
+      list = (updater as (messages: TMessage[]) => TMessage[])(list);
+    }
+    expect(list.filter((m) => m.messageId === 'sys-1')).toHaveLength(1);
+  });
+
+  it('a persona rename updates every message of that persona in the cache', () => {
+    const loaded = [
+      {
+        messageId: 'p1',
+        sender: 'Old name',
+        metadata: { personaId: 'darwin' },
+      } as unknown as TMessage,
+    ];
+    mockGetQueryData.mockReturnValue(loaded);
+    renderHook(() => useCollabEvents('c1', true));
+
+    act(() => {
+      streams[streams.length - 1].emit('persona', {
+        type: 'persona',
+        conversationId: 'c1',
+        persona: {
+          personaId: 'darwin',
+          name: 'Mister Darwin Strix',
+          handle: 'Darwin',
+          aliases: ['Darwin'],
+        },
+      });
+    });
+
+    const update = mockSetQueryData.mock.calls.find(
+      ([key]) => Array.isArray(key) && key[0] === QueryKeys.messages,
+    )[1] as (messages: TMessage[]) => TMessage[];
+    expect(update(loaded)[0]).toMatchObject({ sender: 'Mister Darwin Strix' });
+  });
+});

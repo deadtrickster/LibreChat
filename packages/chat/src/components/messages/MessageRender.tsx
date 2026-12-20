@@ -6,9 +6,9 @@ import type { TMessageProps, TMessageChatContext } from '../../react/messages/ty
 import type { MessageIconData } from '../../react/messages/host';
 import { areMessageFieldsEqual, isSameTailRelation } from '../../react/messages/equal';
 import { getHeaderPrefixForScreenReader, getMessageAriaLabel } from './labels';
+import { parseWakeupMessage, collabSystemLine } from '../../core/parts/wakeup';
 import { MessageIconSlot, useMessagesHost } from '../../react/messages/host';
 import useContentMetadata from '../../react/messages/useContentMetadata';
-import { parseWakeupMessage } from '../../core/parts/wakeup';
 import { MessageContext } from '../../react/message';
 import { getHeaderHoverLabel } from './HeaderLabel';
 import useMessageActions from './useMessageActions';
@@ -136,6 +136,8 @@ const MessageRender: NamedExoticComponent<MessageRenderProps> = memo(function Me
 
   const { hasParallelContent } = useContentMetadata(msg);
   const wakeupDisplay = useMemo(() => parseWakeupMessage(msg), [msg]);
+  /** A shared chat's settings line ("Alex switched the model to X"): a small system row. */
+  const collabSystem = useMemo(() => collabSystemLine(msg), [msg]);
   const messageId = msg?.messageId ?? '';
   const messageContextValue = useMemo(
     () => ({
@@ -158,6 +160,7 @@ const MessageRender: NamedExoticComponent<MessageRenderProps> = memo(function Me
   const Row = subagentWakeup == null ? MessageRow : WakeupRow;
   const isUserSide =
     msg.isCreatedByUser === true && (edit || wakeupDisplay == null || subagentWakeup != null);
+  const systemLine = collabSystem != null && !edit ? collabSystem : null;
 
   return (
     <Row
@@ -183,9 +186,10 @@ const MessageRender: NamedExoticComponent<MessageRenderProps> = memo(function Me
       fullWidth={maximizeChatSpace}
       isEditing={edit}
       systemLabel={
-        wakeupDisplay != null && subagentWakeup == null && !edit
+        systemLine ??
+        (wakeupDisplay != null && subagentWakeup == null && !edit
           ? localize('com_ui_system_event')
-          : undefined
+          : undefined)
       }
       footer={
         <MessageFooter
@@ -219,8 +223,9 @@ const MessageRender: NamedExoticComponent<MessageRenderProps> = memo(function Me
       }
     >
       <MessageContext.Provider value={messageContextValue}>
-        {showOwnerText && host.renderPrivateText({ message: msg })}
+        {systemLine != null ? null : showOwnerText && host.renderPrivateText({ message: msg })}
         {!showOwnerText &&
+          systemLine == null &&
           (wakeupDisplay != null && !edit
             ? host.renderWakeup({
                 display: wakeupDisplay,

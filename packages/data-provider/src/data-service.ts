@@ -38,8 +38,8 @@ import type { TInsightsAccessResponse, TInsightsParams, TInsightsResponse } from
 import type { ScheduleMCPConsentView, ConfirmScheduleMCPConsent } from './types/scheduleConsent';
 import type { CodeSetupAttempt, CodeSetupApprovalRequest } from './codeSetup';
 import type { TFileConfig } from './file-config';
-import type * as tl from './types/tools';
 import type * as so from './types/social';
+import type * as tl from './types/tools';
 import type * as t from './types';
 import {
   responseReviewDecisionReceiptSchema,
@@ -1335,6 +1335,14 @@ export function updateConversation(
   payload: t.TUpdateConversationRequest,
 ): Promise<t.TUpdateConversationResponse> {
   return request.post(endpoints.updateConversation(), { arg: payload });
+}
+
+/** Shared chat settings: the model selection and who the AI answers. */
+export function updateConversationSettings(
+  conversationId: string,
+  patch: so.TCollabSettingsPatch,
+): Promise<so.TCollabSettingsResponse> {
+  return request.post(endpoints.conversationSettings(conversationId), patch);
 }
 
 export function archiveConversation(

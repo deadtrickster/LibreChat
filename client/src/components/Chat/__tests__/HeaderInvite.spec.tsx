@@ -1,7 +1,7 @@
 import React from 'react';
+import { MemoryRouter } from 'react-router-dom';
 import userEvent from '@testing-library/user-event';
 import { render, screen, waitFor } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { dataService } from 'librechat-data-provider';
 import type { MenuItemProps } from '~/common';
@@ -40,6 +40,7 @@ jest.mock('recoil', () => ({
   useRecoilValue: () => mockConversation,
 }));
 jest.mock('~/data-provider', () => ({
+  useUpdateConversationSettingsMutation: () => ({ mutate: jest.fn(), isLoading: false }),
   useGetConvoIdQuery: () => ({ data: undefined }),
   useActiveJobs: () => ({ data: { activeJobIds: [] } }),
   usePinConversationMutation: () => ({ mutate: jest.fn() }),
