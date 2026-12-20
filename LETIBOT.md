@@ -45,6 +45,35 @@ Removing a contact keeps existing conversation membership.
 
 Tests run against a scratch ArangoDB: set `ARANGO_TEST_URL`, otherwise those specs are skipped.
 
+## Personas
+
+A persona is a named identity a user owns: a model (endpoint and model, or a saved agent),
+instructions, an avatar and a home chat. Talking to it in its home chat is how it builds
+context. Added to a group conversation, it takes part on its own. Needs `ARANGO_URL`, like the
+social graph. REST under `/api/social/personas`, logic in `api/server/services/Personas`,
+UI in the Personas sidebar section.
+
+- After every saved message, each persona present makes a short tool-less call
+  (`{speak, urgency, reason}`) on its own model or the conversation's decider model.
+- One speaker at a time: the most urgent persona over the threshold gets the floor after a short
+  random delay. An @mention forces that persona. Personas answer each other too.
+- Brakes: a budget of persona turns since the last human message, a per-persona cooldown, a
+  human post cancels any queued or running persona turn, and the conversation owner can pause.
+- A reply runs through the agents SDK with the persona's instructions, the last messages of its
+  home chat (and the home chat summary, if any), what its memory knows about the people present,
+  and the group conversation. Replies are saved in the group conversation only, under the
+  persona's name and avatar, paid by the conversation owner.
+
+The scheduler runs in the API process. Settings, the turn count and cooldowns are stored in
+the `persona_floors` collection; a restart drops only a queued turn, and the next message
+starts a new round.
+
+- `PERSONA_HOME_MESSAGES` (20), `PERSONA_HOME_CHARS` (12000) - home history in a reply
+- `PERSONA_GROUP_MESSAGES` (40), `PERSONA_GROUP_CHARS` (16000) - group history in a reply
+- `PERSONA_DECIDER_ENDPOINT`, `PERSONA_DECIDER_MODEL` - default cheap model for speak decisions
+
+Per conversation: threshold (0.55), turn budget (6), cooldown (20 s), decider model, pause.
+
 ## Configuration
 
 Server-side env for the Share button:
