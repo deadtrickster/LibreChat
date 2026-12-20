@@ -1,0 +1,210 @@
+import { useEffect, useRef, useState } from 'react';
+import { SSE } from 'sse.js';
+import { useQueryClient } from '@tanstack/react-query';
+import { QueryKeys, apiBaseUrl, request } from 'librechat-data-provider';
+import type { TMessage } from 'librechat-data-provider';
+import { useAuthContext } from '~/hooks/AuthContext';
+
+export type CollabActor = { kind: 'user' | 'persona'; id: string; name?: string };
+
+export type CollabEvent = {
+  type: string;
+  conversationId: string;
+  at?: number;
+  userId?: string;
+  actor?: CollabActor;
+  holder?: CollabActor;
+  message?: TMessage;
+};
+
+const EVENT_TYPES = [
+  'ready',
+  'generation',
+  'generation_done',
+  'human_turn',
+  'typing',
+  'message',
+  'members',
+  'floor',
+  'floor_released',
+  'member_removed',
+  'revoked',
+  'deleted',
+];
+
+const TYPING_TTL_MS = 5_000;
+const RETRY_MIN_MS = 1_000;
+const RETRY_MAX_MS = 30_000;
+
+/** Merges a message another participant produced (a persona reply, say) into the cache. */
+export function upsertMessage(messages: TMessage[] | undefined, message: TMessage): TMessage[] {
+  const list = messages ?? [];
+  const index = list.findIndex((m) => m.messageId === message.messageId);
+  if (index < 0) {
+    return [...list, message];
+  }
+  const next = list.slice();
+  next[index] = { ...list[index], ...message };
+  return next;
+}
+
+/**
+ * Follows a shared conversation's live events. Another participant's turn re-arms the
+ * active-job check, so the existing resume path attaches to their stream; finished turns
+ * and persona messages land in the message cache. Returns who is typing right now.
+ */
+export default function useCollabEvents(
+  conversationId: string | undefined,
+  enabled: boolean,
+): CollabActor[] {
+  const queryClient = useQueryClient();
+  const { token, user } = useAuthContext();
+  const userId = user?.id;
+  const [typing, setTyping] = useState<Record<string, CollabActor & { until: number }>>({});
+  const tokenRef = useRef(token);
+  tokenRef.current = token;
+
+  useEffect(() => {
+    if (!enabled || !conversationId || !tokenRef.current) {
+      return;
+    }
+    let source: SSE | null = null;
+    let stopped = false;
+    let retryMs = RETRY_MIN_MS;
+    let retryTimer: ReturnType<typeof setTimeout> | undefined;
+    const messagesKey = [QueryKeys.messages, conversationId];
+
+    const fromOther = (event: CollabEvent) => {
+      const id = event.userId ?? event.actor?.id;
+      return id == null || id !== userId;
+    };
+
+    const handle = (event: CollabEvent) => {
+      switch (event.type) {
+        case 'ready':
+          retryMs = RETRY_MIN_MS;
+          return;
+        case 'generation':
+        case 'human_turn':
+          if (fromOther(event)) {
+            queryClient.invalidateQueries([QueryKeys.activeJobs]);
+          }
+          return;
+        case 'generation_done':
+          if (fromOther(event)) {
+            queryClient.invalidateQueries(messagesKey);
+            queryClient.invalidateQueries([QueryKeys.activeJobs]);
+          }
+          return;
+        case 'message':
+          if (event.message) {
+            queryClient.setQueryData<TMessage[]>(messagesKey, (messages) =>
+              upsertMessage(messages, event.message as TMessage),
+            );
+          }
+          return;
+        case 'typing': {
+          const actor = event.actor;
+          if (actor && actor.id !== userId) {
+            setTyping((prev) => ({
+              ...prev,
+              [actor.id]: { ...actor, until: Date.now() + TYPING_TTL_MS },
+            }));
+          }
+          return;
+        }
+        case 'floor':
+          if (event.holder && event.holder.kind === 'persona') {
+            const holder = event.holder;
+            setTyping((prev) => ({
+              ...prev,
+              [holder.id]: { ...holder, until: Date.now() + TYPING_TTL_MS * 6 },
+            }));
+          }
+          return;
+        case 'floor_released':
+          if (event.holder) {
+            const id = event.holder.id;
+            setTyping(({ [id]: _released, ...rest }) => rest);
+          }
+          return;
+        case 'revoked':
+        case 'deleted':
+          stopped = true;
+          source?.close();
+          queryClient.invalidateQueries([QueryKeys.allConversations]);
+          queryClient.invalidateQueries([QueryKeys.conversation, conversationId]);
+          return;
+        case 'members':
+        case 'member_removed':
+          queryClient.invalidateQueries(['socialConversationMembers', conversationId]);
+          return;
+        default:
+          return;
+      }
+    };
+
+    const connect = () => {
+      if (stopped) {
+        return;
+      }
+      source = new SSE(`${apiBaseUrl()}/api/convos/${encodeURIComponent(conversationId)}/events`, {
+        method: 'GET',
+        headers: { Authorization: `Bearer ${tokenRef.current}` },
+      });
+      for (const type of EVENT_TYPES) {
+        source.addEventListener(type, (e: MessageEvent) => {
+          try {
+            handle(JSON.parse(e.data) as CollabEvent);
+          } catch {
+            /* a frame that is not JSON carries nothing to act on */
+          }
+        });
+      }
+      source.addEventListener('error', async (e: MessageEvent & { responseCode?: number }) => {
+        source?.close();
+        if (stopped || e.responseCode === 404) {
+          return;
+        }
+        if (e.responseCode === 401) {
+          try {
+            const refreshed = await request.refreshToken();
+            if (refreshed?.token) {
+              tokenRef.current = refreshed.token;
+            }
+          } catch {
+            /* the retry below fails the same way and backs off */
+          }
+        }
+        retryTimer = setTimeout(connect, retryMs);
+        retryMs = Math.min(retryMs * 2, RETRY_MAX_MS);
+      });
+      source.stream();
+    };
+
+    connect();
+    return () => {
+      stopped = true;
+      clearTimeout(retryTimer);
+      source?.close();
+      setTyping({});
+    };
+  }, [conversationId, enabled, queryClient, userId]);
+
+  const hasTyping = Object.keys(typing).length > 0;
+  useEffect(() => {
+    if (!hasTyping) {
+      return;
+    }
+    const timer = setInterval(() => {
+      const now = Date.now();
+      setTyping((prev) => {
+        const live = Object.entries(prev).filter(([, actor]) => actor.until > now);
+        return live.length === Object.keys(prev).length ? prev : Object.fromEntries(live);
+      });
+    }, 1_000);
+    return () => clearInterval(timer);
+  }, [hasTyping]);
+
+  return Object.values(typing).map(({ until: _until, ...actor }) => actor);
+}

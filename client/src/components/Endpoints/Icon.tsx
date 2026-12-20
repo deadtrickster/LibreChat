@@ -60,7 +60,7 @@ type UserAvatarProps = {
   className?: string;
 };
 
-const UserAvatar = memo(
+export const UserAvatar = memo(
   ({ size, avatar, avatarSrc, userId, username, className }: UserAvatarProps) => {
     const [resolved, setResolved] = React.useState(() => resolveAvatar(userId, avatar, avatarSrc));
 
