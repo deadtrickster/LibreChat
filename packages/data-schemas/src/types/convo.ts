@@ -439,6 +439,16 @@ export interface IConversation extends Document {
   isMarkedUnread?: boolean;
   /** Read acknowledgement; epoch is the explicit unseen-reply watermark. */
   lastSeenAt?: Date;
+  /** Number of user messages in the conversation, kept up to date on message save. */
+  userTurnCount?: number;
+  /** Total characters of the conversation's message text. */
+  totalCharCount?: number;
+  /** Attachments seen on the conversation and its messages. */
+  attachmentCount?: number;
+  /** Stored sidebar ranking; see `computeImportanceScore`. */
+  importanceScore?: number;
+  /** When `importanceScore` was last computed, so a stale score can be refreshed lazily. */
+  importanceScoredAt?: Date;
 }
 
 /**

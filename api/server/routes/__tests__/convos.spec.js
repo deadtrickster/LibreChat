@@ -2187,6 +2187,18 @@ describe('Convos Routes', () => {
       );
     });
 
+    it('forwards the importance ordering and refreshes before listing', async () => {
+      const { refreshConvoImportanceScores } = require('~/models');
+      const response = await request(app).get('/api/convos').query({ sortBy: 'importance' });
+
+      expect(response.status).toBe(200);
+      expect(refreshConvoImportanceScores).toHaveBeenCalledWith('test-user-123');
+      expect(getConvosByCursor).toHaveBeenCalledWith(
+        'test-user-123',
+        expect.objectContaining({ sortBy: 'importance' }),
+      );
+    });
+
     /** An unknown field reaches `getConvosByCursor`, which throws on it, so forwarding
      * a stale or hand-edited value would answer 500 instead of listing anything. */
     it('falls back to the default ordering for values it does not recognize', async () => {

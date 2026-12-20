@@ -15,12 +15,18 @@ export type ChatSort = {
   direction: ChatSortDirection;
 };
 
-export const DEFAULT_CHAT_SORT: ChatSort = { field: 'updatedAt', direction: 'desc' };
+export const DEFAULT_CHAT_SORT: ChatSort = { field: 'importance', direction: 'desc' };
 
 /** Sort fields the list offers, per view. `archivedAt` only means something once the
  *  archive is what is on screen, and the server rejects any field outside this set. */
-export const ACTIVE_SORT_FIELDS: readonly ChatSortField[] = ['updatedAt', 'createdAt', 'title'];
+export const ACTIVE_SORT_FIELDS: readonly ChatSortField[] = [
+  'importance',
+  'updatedAt',
+  'createdAt',
+  'title',
+];
 export const ARCHIVED_SORT_FIELDS: readonly ChatSortField[] = [
+  'importance',
   'archivedAt',
   'updatedAt',
   'createdAt',
@@ -72,6 +78,30 @@ export const chatSortAtom = atom(
 );
 
 const storedShowProjectChatsAtom = createStorageAtom<boolean>('chatListShowProjectChats', false);
+
+/** Page size of the sidebar list: the list stays short and a More button asks for the next page. */
+export const CHATS_PAGE_SIZES = [20, 30, 50, 100] as const;
+export const DEFAULT_CHATS_PAGE_SIZE = 30;
+
+const storedChatsPageSizeAtom = createStorageAtom<number>(
+  'chatListPageSize',
+  DEFAULT_CHATS_PAGE_SIZE,
+);
+
+export const chatsPageSizeAtom = atom(
+  (get) => {
+    const stored = get(storedChatsPageSizeAtom);
+    return (CHATS_PAGE_SIZES as readonly number[]).includes(stored)
+      ? stored
+      : DEFAULT_CHATS_PAGE_SIZE;
+  },
+  (_get, set, next: number) => {
+    set(
+      storedChatsPageSizeAtom,
+      (CHATS_PAGE_SIZES as readonly number[]).includes(next) ? next : DEFAULT_CHATS_PAGE_SIZE,
+    );
+  },
+);
 
 /** Whether chats filed in a project also list under Chats. Off by default, so a chat is
  *  shown once, under its project. A display preference, so it is kept like the sort;

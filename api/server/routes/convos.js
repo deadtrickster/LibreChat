@@ -3,11 +3,7 @@ const express = require('express');
 const {
   reportLocatorTraversalFailure,
   isEnabled,
-  normalizeLimit,
-  normalizeSortDirection,
-  normalizeSortField,
   resolveConversationListFilters,
-  CONVERSATION_SORT_FIELDS,
   openCheckpointDeletion,
   openChatFiles,
   waitForGenerationPersistence,
@@ -27,6 +23,7 @@ const {
   createBackgroundTaskCancelHandler,
   createBackgroundTaskPolicyMiddleware,
   createConversationPullRequestHandler,
+  createListConversationsHandler,
   createPullRequestSource,
   createProxyAwareFetch,
   createPullRequestLookup,
@@ -260,61 +257,15 @@ const conversationPullRequestsHandler = createConversationPullRequestsHandler({
 });
 router.use(requireJwtAuth);
 
-const isValidProjectFilter = (projectId) =>
-  !projectId || projectId === 'unassigned' || /^[a-f\d]{24}$/i.test(projectId);
-
-router.get('/', async (req, res) => {
-  const limit = normalizeLimit(req.query.limit);
-  const cursor = req.query.cursor;
-  const isArchived = isEnabled(req.query.isArchived);
-  const pinned = isEnabled(req.query.pinned);
-  const search =
-    typeof req.query.search === 'string' ? req.query.search.trim() || undefined : undefined;
-  const sortBy = normalizeSortField(req.query.sortBy, {
-    fields: CONVERSATION_SORT_FIELDS,
-    fallback: 'updatedAt',
-  });
-  const sortDirection = normalizeSortDirection(req.query.sortDirection);
-  const projectId = Array.isArray(req.query.projectId)
-    ? req.query.projectId[0]
-    : req.query.projectId;
-
-  if (!isValidProjectFilter(projectId)) {
-    return res.status(400).json({ error: 'projectId must be a valid project id or unassigned' });
-  }
-
-  let tags;
-  if (req.query.tags) {
-    tags = Array.isArray(req.query.tags) ? req.query.tags : [req.query.tags];
-  }
-
-  try {
-    const { filters, error: filterError } = await resolveConversationListFilters(
-      req.query,
-      getAppConfig,
-    );
-    if (filterError) {
-      return res.status(400).json({ error: filterError });
-    }
-
-    const result = await db.getConvosByCursor(req.user.id, {
-      cursor,
-      limit,
-      isArchived,
-      pinned,
-      tags,
-      search,
-      sortBy,
-      sortDirection,
-      projectId,
-      ...filters,
-    });
-    res.status(200).json(result);
-  } catch (error) {
-    logger.error('Error fetching conversations', error);
-    res.status(500).json({ error: 'Error fetching conversations' });
-  }
+const listConversationsHandler = createListConversationsHandler({
+  getConvosByCursor: db.getConvosByCursor,
+  refreshConvoImportanceScores: db.refreshConvoImportanceScores,
+  archiveQuietConvos: db.archiveQuietConvos,
+  resolveConversationListFilters,
+  getAppConfig,
 });
+
+router.get('/', listConversationsHandler);
 
 router.get(
   '/:parentConversationId/subagents/:threadId/tasks/:taskId/content',

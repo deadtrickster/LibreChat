@@ -9,13 +9,19 @@ export type SortDirection = 'asc' | 'desc';
 
 /** The sort fields `getConvosByCursor` accepts; anything else makes it throw. Keep this
  *  in sync with the whitelist in `packages/data-schemas/src/methods/conversation.ts`. */
-export type ConversationSortField = 'title' | 'createdAt' | 'updatedAt' | 'archivedAt';
+export type ConversationSortField =
+  | 'title'
+  | 'createdAt'
+  | 'updatedAt'
+  | 'archivedAt'
+  | 'importance';
 
 export const CONVERSATION_SORT_FIELDS: Readonly<Record<ConversationSortField, true>> = {
   title: true,
   createdAt: true,
   updatedAt: true,
   archivedAt: true,
+  importance: true,
 };
 
 /** Express parses a repeated `?limit=a&limit=b` into an array, which `parseInt` reads as its first element's digits. */

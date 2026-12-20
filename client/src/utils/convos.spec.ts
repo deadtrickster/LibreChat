@@ -1790,3 +1790,38 @@ describe('conversation snapshot read authority', () => {
     client.clear();
   });
 });
+
+describe('groupConversations ordered by importance', () => {
+  const ranked = [
+    { conversationId: 'long', title: 'Long chat', updatedAt: '2026-12-01T10:00:00.000Z' },
+    { conversationId: 'fresh', title: 'Fresh question', updatedAt: '2026-12-20T10:00:00.000Z' },
+  ] as TConversation[];
+
+  it('keeps the server ranking in one list with no date headings', () => {
+    const grouped = groupConversations(ranked, { field: 'importance', direction: 'desc' });
+    expect(grouped).toHaveLength(1);
+    expect(grouped[0][0]).toBe('');
+    expect(grouped[0][1].map((convo) => convo.conversationId)).toEqual(['long', 'fresh']);
+  });
+
+  it('keeps pinned chats out of the ranked list unless asked', () => {
+    const withPin = [
+      ranked[0],
+      { ...ranked[1], conversationId: 'pinned', pinned: true },
+    ] as TConversation[];
+    expect(
+      groupConversations(withPin, { field: 'importance' })[0][1].map((c) => c.conversationId),
+    ).toEqual(['long']);
+    expect(
+      groupConversations(withPin, { field: 'importance', includePinned: true })[0][1].map(
+        (c) => c.conversationId,
+      ),
+    ).toEqual(['long', 'pinned']);
+  });
+
+  it('still groups by date when another sort is chosen', () => {
+    const grouped = groupConversations(ranked, { field: 'updatedAt', direction: 'desc' });
+    expect(grouped.length).toBeGreaterThan(0);
+    expect(grouped.map(([, convos]) => convos.length)).toContain(1);
+  });
+});

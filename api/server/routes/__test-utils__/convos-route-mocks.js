@@ -85,8 +85,11 @@ module.exports = {
   agents: () => ({ sleep: jest.fn() }),
 
   api: (overrides = {}) => ({
-    createModelsService: jest.fn(() => ({ getEndpointModelsConfig: jest.fn() })),
-    createSavedSpecTargetResolver: jest.fn(() => jest.fn()),
+    createListConversationsHandler: jest.fn((deps) =>
+      jest
+        .requireActual('../../../../packages/api/src/conversations/list.ts')
+        .createListConversationsHandler(deps),
+    ),
     createGetConversationHandler: jest.requireActual(
       '../../../../packages/api/src/conversations/load.ts',
     ).createGetConversationHandler,
@@ -134,6 +137,7 @@ module.exports = {
       createdAt: true,
       updatedAt: true,
       archivedAt: true,
+      importance: true,
     },
     normalizeSortField: jest.fn((value, { fields, fallback }) => {
       const raw = Array.isArray(value) ? value[0] : value;
@@ -304,6 +308,8 @@ module.exports = {
 
   sharedModels: () => ({
     getConvosByCursor: jest.fn(),
+    refreshConvoImportanceScores: jest.fn().mockResolvedValue({ refreshed: 0, backfilled: 0 }),
+    archiveQuietConvos: jest.fn().mockResolvedValue({ archivedCount: 0 }),
     getConvo: jest.fn(),
     deleteConvos: jest.fn(),
     deleteMessages: jest.fn().mockResolvedValue({ deletedCount: 0 }),

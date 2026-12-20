@@ -138,7 +138,7 @@ const dateGroupsSet = new Set([
 type ConversationDateField = 'updatedAt' | 'createdAt' | 'archivedAt';
 
 export type ConversationGroupOptions = {
-  field?: ConversationDateField | 'title';
+  field?: ConversationDateField | 'title' | 'importance';
   direction?: 'asc' | 'desc';
   includePinned?: boolean;
 };
@@ -178,6 +178,22 @@ export const groupConversations = (
 
   const seenConversationIds = new Set<string | null>();
   const groups = new Map<string, TConversation[]>();
+  /* Importance arrives already ranked by the server: keep that order in one list with no
+     date headings, since the order no longer follows the dates those headings name. */
+  if (field === 'importance') {
+    const ranked: TConversation[] = [];
+    conversations.forEach((conversation) => {
+      if (!conversation || (!includePinned && conversation.pinned)) {
+        return;
+      }
+      if (seenConversationIds.has(conversation.conversationId)) {
+        return;
+      }
+      seenConversationIds.add(conversation.conversationId);
+      ranked.push(conversation);
+    });
+    return ranked.length > 0 ? [['', ranked]] : [];
+  }
   /* Title paging is a keyset over the server's own string order, so re-sorting what arrived
      can only disagree with it: a title that belongs before this page sits behind its cursor
      and arrives later. These groups therefore keep the fetched order, which means a heading
