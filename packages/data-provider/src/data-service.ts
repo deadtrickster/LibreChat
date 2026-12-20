@@ -39,6 +39,7 @@ import type { ScheduleMCPConsentView, ConfirmScheduleMCPConsent } from './types/
 import type { CodeSetupAttempt, CodeSetupApprovalRequest } from './codeSetup';
 import type { TFileConfig } from './file-config';
 import type * as tl from './types/tools';
+import type * as so from './types/social';
 import type * as t from './types';
 import {
   responseReviewDecisionReceiptSchema,
@@ -2235,3 +2236,60 @@ export function revokeScheduleMCPConsent(id: string, expectedRevision: string): 
     data: { expectedRevision },
   });
 }
+
+/* Social graph */
+export const getSocialEnabled = (): Promise<so.TSocialEnabled> =>
+  request.get(endpoints.socialEnabled());
+
+export const getContacts = (): Promise<so.TSocialContact[]> =>
+  request.get(endpoints.socialContacts());
+
+export const getContactRequests = (): Promise<so.TSocialContactRequests> =>
+  request.get(endpoints.socialContactRequests());
+
+export const requestContact = (
+  body: so.TSocialContactRequestBody,
+): Promise<so.TSocialContactRequestResponse> =>
+  request.post(endpoints.socialContactRequests(), body);
+
+export const respondContactRequest = (requestId: string, accept: boolean): Promise<so.TSocialOk> =>
+  request.post(endpoints.socialContactRequest(requestId), { accept });
+
+export const removeContact = (userId: string): Promise<so.TSocialOk> =>
+  request.delete(endpoints.socialContact(userId));
+
+export const getSocialGroups = (): Promise<so.TSocialGroup[]> =>
+  request.get(endpoints.socialGroups());
+
+export const createSocialGroup = (name: string): Promise<so.TSocialCreateGroupResponse> =>
+  request.post(endpoints.socialGroups(), { name });
+
+export const deleteSocialGroup = (groupId: string): Promise<so.TSocialOk> =>
+  request.delete(endpoints.socialGroup(groupId));
+
+export const addSocialGroupMember = (groupId: string, userId: string): Promise<so.TSocialOk> =>
+  request.post(endpoints.socialGroupMembers(groupId), { userId });
+
+export const removeSocialGroupMember = (groupId: string, userId: string): Promise<so.TSocialOk> =>
+  request.delete(endpoints.socialGroupMember(groupId, userId));
+
+export const getConversationMembers = (conversationId: string): Promise<so.TSocialMember[]> =>
+  request.get(endpoints.socialConversationMembers(conversationId));
+
+export const addConversationMember = (
+  conversationId: string,
+  body: so.TSocialAddMemberBody,
+): Promise<so.TSocialAddMemberResponse> =>
+  request.post(endpoints.socialConversationMembers(conversationId), body);
+
+export const removeConversationMember = (
+  conversationId: string,
+  userId: string,
+): Promise<so.TSocialOk> =>
+  request.delete(endpoints.socialConversationMember(conversationId, userId));
+
+export const leaveConversation = (conversationId: string): Promise<so.TSocialOk> =>
+  request.post(endpoints.socialConversationLeave(conversationId));
+
+export const getSharedConversations = (): Promise<so.TSocialSharedConversation[]> =>
+  request.get(endpoints.socialSharedConversations());

@@ -119,5 +119,6 @@ export * from './types/channelIdentity';
 export * from './channelLink';
 export * from './types/channelFeedback';
 export * from './types/channelRuns';
+export * from './types/social';
 
 export * from './codeSetup';
