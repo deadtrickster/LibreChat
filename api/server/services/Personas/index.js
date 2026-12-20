@@ -109,7 +109,9 @@ const getMongo = () => require('~/models');
 function createPersonasService() {
   async function db() {
     await Social.ensureSchema();
-    await Social.ensureCollection(PERSONAS, { indexes: [{ fields: ['owner'] }] });
+    await Social.ensureCollection(PERSONAS, {
+      indexes: [{ fields: ['owner'] }, { fields: ['homeConversationId'] }],
+    });
     await Social.ensureCollection(FLOORS);
     return Social.getDb();
   }
@@ -269,6 +271,15 @@ function createPersonasService() {
     return { personaId };
   }
 
+  async function personaByHome(conversationId) {
+    const database = await db();
+    const cursor = await database.query({
+      query: `FOR p IN ${PERSONAS} FILTER p.homeConversationId == @id LIMIT 1 RETURN p`,
+      bindVars: { id: conversationId },
+    });
+    return toPersona((await cursor.all())[0]);
+  }
+
   async function conversationOwner(conversationId) {
     const database = await db();
     const doc = await database
@@ -304,6 +315,7 @@ function createPersonasService() {
     personasIn,
     assertConversationOwner,
     conversationOwner,
+    personaByHome,
     getFloor,
     setFloor,
   };

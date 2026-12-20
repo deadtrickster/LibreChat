@@ -128,6 +128,21 @@ function createGenerator() {
       const llm = await resolveLlm({ user, ...persona });
       return runGeneration({ llm, ...prompt, tools, runId, user, conversationId, signal });
     },
+    /** Plain prompt in, text out; PersonaMemory's extractor runs on it. */
+    async complete({ persona, user, prompt, target, runId, conversationId }) {
+      const model = target?.endpoint && target?.model ? target : persona;
+      const llm = await resolveLlm({ user, ...model, agentId: model.agentId });
+      llm.agentInstructions = '';
+      return runGeneration({
+        llm,
+        instructions: '',
+        messages: [{ role: 'user', content: prompt }],
+        tools: [],
+        runId,
+        user,
+        conversationId,
+      });
+    },
     async decide({ persona, user, prompt, decider, conversationId, runId, signal }) {
       const target = decider?.endpoint && decider?.model ? decider : persona;
       const llm = await resolveLlm({ user, ...target, agentId: target.agentId });

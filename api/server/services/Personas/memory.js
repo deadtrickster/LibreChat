@@ -1,5 +1,5 @@
 const { logger } = require('@librechat/data-schemas');
-const { authorOf, personaIdOf } = require('./context');
+const { authorOf, personaIdOf, messageText } = require('./context');
 
 let memoryModule;
 function loadMemory() {
@@ -37,9 +37,11 @@ function speakerOf(groupMessages) {
   }
   const personaId = personaIdOf(last);
   if (personaId) {
-    return { id: personaId, kind: 'persona' };
+    return { id: personaId, kind: 'persona', name: last.sender };
   }
-  return last.isCreatedByUser && last.user ? { id: String(last.user), kind: 'user' } : null;
+  return last.isCreatedByUser && last.user
+    ? { id: String(last.user), kind: 'user', name: authorOf(last) }
+    : null;
 }
 
 /**
@@ -55,9 +57,11 @@ function createMemoryBridge(memory = loadMemory) {
         return '';
       }
       try {
+        const last = groupMessages[groupMessages.length - 1];
         return await m.buildMemoryContext(
           persona.personaId,
           participantsOf(groupMessages, personas),
+          { query: messageText(last).slice(0, 300) },
         );
       } catch (error) {
         logger.warn('[Personas] memory recall failed', error?.message);
@@ -75,6 +79,34 @@ function createMemoryBridge(memory = loadMemory) {
         conversationId,
         messageId,
       });
+    },
+    /** Queues a message the persona saw for background fact extraction. */
+    observe({ persona, conversationId, message, groupMessages, personas = [], complete }) {
+      const m = get();
+      if (!m?.scheduleExtraction || !message?.messageId) {
+        return Promise.resolve(null);
+      }
+      const toEntry = (msg) => ({
+        messageId: msg.messageId,
+        speaker: speakerOf([msg]),
+        text: messageText(msg),
+        at: msg.createdAt ?? new Date().toISOString(),
+      });
+      const recent = groupMessages
+        .filter((msg) => msg.messageId !== message.messageId)
+        .slice(-6)
+        .map(toEntry);
+      return m.scheduleExtraction(
+        persona.personaId,
+        {
+          conversationId,
+          personaName: persona.name,
+          newMessages: [toEntry(message)],
+          participants: participantsOf(groupMessages, personas),
+          recent,
+        },
+        { complete },
+      );
     },
   };
 }

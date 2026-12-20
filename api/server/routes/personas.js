@@ -3,6 +3,17 @@ const { logger } = require('@librechat/data-schemas');
 const { requireJwtAuth } = require('~/server/middleware');
 const Personas = require('~/server/services/Personas');
 
+/** A conversation with a persona is shared: the live layer and author names switch on. */
+async function markShared(conversationId, ownerId) {
+  try {
+    await require('~/server/services/Collab').markShared(conversationId, ownerId);
+  } catch (error) {
+    if (error?.code !== 'MODULE_NOT_FOUND') {
+      logger.warn('[personas] could not mark the conversation shared', error?.message);
+    }
+  }
+}
+
 function createPersonasRouter({ service, floor, isEnabled = Personas.isEnabled, canRead } = {}) {
   const router = express.Router();
   const svc = () => service ?? Personas.getService();
@@ -64,7 +75,12 @@ function createPersonasRouter({ service, floor, isEnabled = Personas.isEnabled, 
   );
   router.post(
     '/conversations/:conversationId/personas',
-    handle((req) => svc().addPersona(req.params.conversationId, req.user.id, req.body?.personaId)),
+    handle(async (req) => {
+      const { conversationId } = req.params;
+      const added = await svc().addPersona(conversationId, req.user.id, req.body?.personaId);
+      await markShared(conversationId, req.user.id);
+      return added;
+    }),
   );
   router.delete(
     '/conversations/:conversationId/personas/:personaId',
