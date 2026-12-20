@@ -18,6 +18,12 @@ export type LetibotCard = {
 const QUESTION = '**The session asks a question**';
 const PERMISSION = '**The session needs permission**';
 const ALWAYS_NOTE = '_(shown; only answerable from a TUI head)_';
+/** A settled card carries one of these lines: its options can no longer be answered here. */
+const SETTLED_NOTES = ['_(answered in a terminal head)_', '_(this card is no longer open)_'];
+
+export function isLetibotCardSettled(text: string): boolean {
+  return SETTLED_NOTES.some((note) => text.includes(note));
+}
 
 /**
  * A letibot card is markdown in the assistant message: a heading, its prose, numbered options
@@ -34,6 +40,7 @@ export function parseLetibotCard(text: string): LetibotCard | null {
     return null;
   }
   const kind = lines[start].trim() === QUESTION ? 'question' : 'permission';
+  const settled = isLetibotCardSettled(text);
   const options: LetibotCardOption[] = [];
   for (let i = start + 1; i < lines.length; i++) {
     const line = lines[i].trim();
@@ -45,14 +52,29 @@ export function parseLetibotCard(text: string): LetibotCard | null {
       continue;
     }
     const number = Number(m[1]);
-    const disabled = kind === 'permission' && m[2].includes(ALWAYS_NOTE);
+    const disabled = settled || (kind === 'permission' && m[2].includes(ALWAYS_NOTE));
     const label = m[2].replace(ALWAYS_NOTE, '').trim();
     options.push({ number, label, disabled });
   }
   return options.length > 0 ? { kind, options } : null;
 }
 
-function CardButtons({ card, ask }: { card: LetibotCard; ask: TAskFunction }) {
+function buttonTitle(disabled: boolean, settled: boolean): string | undefined {
+  if (settled) {
+    return 'This card is settled';
+  }
+  return disabled ? 'Answer this from a TUI head' : undefined;
+}
+
+function CardButtons({
+  card,
+  ask,
+  settled,
+}: {
+  card: LetibotCard;
+  ask: TAskFunction;
+  settled: boolean;
+}) {
   const [sent, setSent] = useState<number | null>(null);
   return (
     <div
@@ -66,13 +88,13 @@ function CardButtons({ card, ask }: { card: LetibotCard; ask: TAskFunction }) {
           size="sm"
           variant="outline"
           disabled={option.disabled || sent !== null}
-          title={option.disabled ? 'Answer this from a TUI head' : undefined}
+          title={buttonTitle(option.disabled, settled)}
           onClick={() => {
             setSent(option.number);
             ask({ text: String(option.number) });
           }}
         >
-          {option.disabled ? `${option.label} (TUI head only)` : option.label}
+          {option.disabled && !settled ? `${option.label} (TUI head only)` : option.label}
         </Button>
       ))}
     </div>
@@ -86,5 +108,5 @@ export default function LetibotCard({ text }: { text: string }) {
   if (!card || !ctx) {
     return null;
   }
-  return <CardButtons card={card} ask={ctx.ask} />;
+  return <CardButtons card={card} ask={ctx.ask} settled={isLetibotCardSettled(text)} />;
 }

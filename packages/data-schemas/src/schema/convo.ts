@@ -436,6 +436,11 @@ const convoSchema: Schema<IConversation> = new Schema(
     collabOwner: {
       type: String,
     },
+    /** The letibot session this chat follows when its model id was renamed by auto-title. Server
+     *  written by the notify route only; absent on every other conversation. */
+    letibotSessionId: {
+      type: String,
+    },
     /** On the owner's document of a shared conversation: every member ever admitted, so their
      *  rows stay in the history after they leave. */
     collabAuthors: {
