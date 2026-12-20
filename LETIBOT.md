@@ -45,6 +45,34 @@ Removing a contact keeps existing conversation membership.
 
 Tests run against a scratch ArangoDB: set `ARANGO_TEST_URL`, otherwise those specs are skipped.
 
+## Shared conversations
+
+The owner of a conversation invites contacts; members read it, post into it, regenerate and see
+its files, and everyone sees the others' turns as they stream. Membership comes from the social
+graph; Mongo keeps one conversation document per participant. Logic in
+`api/server/services/Collab`.
+
+- The owner keeps their document. Each member gets a seat: the same `conversationId`, their own
+  user, `collabOwner` set to the owner. Both sides carry `collabOwner`, which is the sidebar marker.
+- Messages stay stored under their author. Reads of a shared history (the message list, a turn's
+  model context, files uploaded into it) cover the owner and every member ever admitted, recorded
+  in `collabAuthors` on the owner's document.
+- A member's turn runs as that member: their keys, memories and agent permissions. They can use an
+  agent only if it is shared with them.
+- Human messages carry their author's name and avatar in the UI, and reach the model as
+  `Name: text`. Persona replies reach it as `Persona: text`.
+- One turn at a time: a human post while another participant's turn generates answers 409
+  `collab_busy`; a running persona turn is pre-empted. Continuing or editing another
+  participant's turn answers 403.
+- Live events: `GET /api/convos/:id/events` (server-sent) carries turns starting and ending,
+  typing, persona activity and membership changes; the stream closes when the caller is removed.
+  Participants attach to each other's generations through the resumable stream routes, read-only.
+  `POST /api/convos/:id/typing` reports typing. Events are in-process: one API instance.
+- Fork, duplicate and public share links answer 409 for shared conversations. A member deleting
+  the conversation leaves it; the owner deleting it removes everyone's rows and memberships.
+- Conversations that were never shared have no `collabOwner` and take the unchanged owner-only
+  paths. The added fields are optional, so existing documents need no migration.
+
 ## Configuration
 
 Server-side env for the Share button:

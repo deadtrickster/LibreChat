@@ -402,8 +402,33 @@ function getFloor(conversationId) {
   return floors.get(conversationId)?.holder ?? null;
 }
 
+const humanActivityListeners = new Set();
+
+/** Persona schedulers register here to hold back while a human types or posts. */
+function onHumanActivity(listener) {
+  humanActivityListeners.add(listener);
+  return () => humanActivityListeners.delete(listener);
+}
+
+function notifyHumanActivity(conversationId, actor) {
+  for (const listener of humanActivityListeners) {
+    try {
+      listener(conversationId, actor);
+    } catch (error) {
+      logger.error('[Collab] human activity listener failed', error);
+    }
+  }
+}
+
+/** A human is typing: personas hold back, the others see an indicator. */
+function humanTyping(conversationId, actor) {
+  notifyHumanActivity(conversationId, actor);
+  publish(conversationId, { type: 'typing', actor });
+}
+
 /** A human is about to speak: stop the persona holding the floor and tell the scheduler. */
 function preemptFloor(conversationId, actor) {
+  notifyHumanActivity(conversationId, actor);
   const floor = floors.get(conversationId);
   if (floor) {
     floors.delete(conversationId);
@@ -486,6 +511,8 @@ module.exports = {
   releaseFloor,
   getFloor,
   preemptFloor,
+  onHumanActivity,
+  humanTyping,
   admitHumanTurn,
   getActiveJob,
   installSettledHook,

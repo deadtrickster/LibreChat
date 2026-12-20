@@ -9,6 +9,8 @@ export type CollabActor = { kind: 'user' | 'persona'; id: string; name?: string 
 
 export type CollabEvent = {
   type: string;
+  personaId?: string;
+  name?: string;
   conversationId: string;
   at?: number;
   userId?: string;
@@ -24,6 +26,9 @@ const EVENT_TYPES = [
   'human_turn',
   'typing',
   'message',
+  'persona_typing',
+  'persona_idle',
+  'persona_message',
   'members',
   'floor',
   'floor_released',
@@ -96,6 +101,22 @@ export default function useCollabEvents(
             queryClient.invalidateQueries([QueryKeys.activeJobs]);
           }
           return;
+        case 'persona_typing':
+          if (event.personaId) {
+            const persona = { kind: 'persona' as const, id: event.personaId, name: event.name };
+            setTyping((prev) => ({
+              ...prev,
+              [persona.id]: { ...persona, until: Date.now() + TYPING_TTL_MS * 24 },
+            }));
+          }
+          return;
+        case 'persona_idle':
+          if (event.personaId) {
+            const id = event.personaId;
+            setTyping(({ [id]: _idle, ...rest }) => rest);
+          }
+          return;
+        case 'persona_message':
         case 'message':
           if (event.message) {
             queryClient.setQueryData<TMessage[]>(messagesKey, (messages) =>
