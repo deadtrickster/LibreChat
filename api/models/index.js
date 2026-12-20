@@ -18,6 +18,7 @@ const {
 const getLogStores = require('~/cache/getLogStores');
 const { installShareUpdates } = require('~/server/services/Artifacts/shareUpdates');
 const { installPersonaHooks } = require('~/server/services/Personas/runtime');
+const { installCollabHooks } = require('~/server/services/Collab');
 
 const messageBudget = createMessageBudgetReader();
 const channelStorageConfig = createChannelStorageConfigReader();
@@ -48,6 +49,8 @@ const methods = createMethods(mongoose, {
 installShareUpdates(methods, methods);
 /* Every saved message lets the personas of its conversation decide whether to speak. */
 installPersonaHooks(methods);
+/* And reaches the other participants of a shared conversation as a live event. */
+installCollabHooks(methods);
 
 const seedDatabase = async () => {
   await methods.initializeRoles();

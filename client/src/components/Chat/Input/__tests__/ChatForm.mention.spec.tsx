@@ -2,24 +2,25 @@ import React, { useMemo, useState } from 'react';
 import { RecoilRoot } from 'recoil';
 import { DndProvider } from 'react-dnd';
 import { useForm } from 'react-hook-form';
+import { getDefaultStore, useAtom } from 'jotai';
 import userEvent from '@testing-library/user-event';
 import { HTML5Backend } from 'react-dnd-html5-backend';
 import { BrowserRouter as Router } from 'react-router-dom';
-import { render, screen, waitFor, within } from '@testing-library/react';
-import { QueryClient, QueryClientProvider, useQueryClient } from '@tanstack/react-query';
-import { getDefaultStore, useAtom } from 'jotai';
 import { QueryKeys, EModelEndpoint } from 'librechat-data-provider';
 import { filesFamily, isSubmittingFamily } from '@librechat/chat/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
+import { QueryClient, QueryClientProvider, useQueryClient } from '@tanstack/react-query';
 import type { TConversation, TFile, TPersona, TSocialMember } from 'librechat-data-provider';
 import type { dataService } from 'librechat-data-provider';
 import type { ChatFormValues } from '~/common';
 import { createMessageCache } from '~/Providers/ChatHostContext';
 import { ChatContext, ChatFormProvider } from '~/Providers';
+import { TargetContext } from '~/Providers/TargetContext';
 import { AuthContextProvider } from '~/hooks/AuthContext';
 import { SteerHostTestProvider } from 'test/steerHost';
 import { startupConfigKey } from '~/data-provider';
-import store from '~/store';
 import ChatForm from '../ChatForm';
+import store from '~/store';
 
 jest.mock('../../../../../../packages/data-provider/src/data-service', () => ({
   ...jest.requireActual('../../../../../../packages/data-provider/src/data-service'),
@@ -28,6 +29,13 @@ jest.mock('../../../../../../packages/data-provider/src/data-service', () => ({
   addConversationMember: jest.fn(),
   getContacts: jest.fn(),
 }));
+jest.mock('librechat-data-provider', () => {
+  const actual = jest.requireActual('librechat-data-provider');
+  return {
+    ...actual,
+    postConversationMessage: (...args: unknown[]) => mockPostConversationMessage(...args),
+  };
+});
 jest.mock('../../../../../../packages/data-provider/src/personas', () => ({
   ...jest.requireActual('../../../../../../packages/data-provider/src/personas'),
   getConversationPersonas: jest.fn(),
@@ -35,6 +43,8 @@ jest.mock('../../../../../../packages/data-provider/src/personas', () => ({
   getPersonasEnabled: jest.fn(),
   listPersonas: jest.fn(),
 }));
+
+const mockPostConversationMessage = jest.fn();
 
 const api = jest.mocked(
   jest.requireMock<typeof dataService>('../../../../../../packages/data-provider/src/data-service'),
@@ -123,14 +133,18 @@ function Harness({ conversation, userId }: { conversation: TConversation; userId
   return (
     <ChatFormProvider {...methods}>
       <ChatContext.Provider value={chatHelpers}>
-        <ChatForm
-          key={userId}
-          index={0}
-          isLandingPage={false}
-          enterToSend={true}
-          footerBelow={false}
-          centerFormOnLanding={false}
-        />
+        <TargetContext.Provider
+          value={{ ready: true, pending: false, failed: false, retry: () => {} }}
+        >
+          <ChatForm
+            key={userId}
+            index={0}
+            isLandingPage={false}
+            enterToSend={true}
+            footerBelow={false}
+            centerFormOnLanding={false}
+          />
+        </TargetContext.Provider>
       </ChatContext.Provider>
     </ChatFormProvider>
   );
@@ -187,6 +201,7 @@ beforeEach(() => {
     { userId: 'u-anna', name: 'Anna', username: 'anna', relation: 'family', since: '' },
   ]);
   personaApi.getConversationPersonas.mockResolvedValue([persona('p1', 'Tutor')]);
+  mockPostConversationMessage.mockResolvedValue({ message: {}, invited: [], notices: [] });
 });
 
 afterEach(() => {
@@ -296,6 +311,26 @@ describe('ChatForm @ mention with social on', () => {
     const people = await within(listbox).findByRole('group', { name: 'People in this chat' });
     expect(people).toHaveTextContent('@Марк');
     expect(within(listbox).queryByRole('group', { name: 'Invite people' })).toBeNull();
+  }, 20000);
+
+  it('shows an inline note when a typed @contact could not be invited', async () => {
+    personaApi.getConversationPersonas.mockResolvedValue([]);
+    mockPostConversationMessage.mockResolvedValue({
+      message: {},
+      invited: [],
+      notices: [{ code: 'only_owner_can_invite', userId: 'u-mark', name: 'Марк' }],
+    });
+    renderComposer({ userId: 'u-anna' });
+    const box = await typeAt('@Марк hi');
+    await userEvent.type(box, '{Enter}');
+
+    await waitFor(() =>
+      expect(mockPostConversationMessage).toHaveBeenCalledWith(
+        'c1',
+        expect.objectContaining({ text: '@Марк hi' }),
+      ),
+    );
+    expect(await screen.findByText(/Only the owner can invite Марк/)).toBeInTheDocument();
   }, 20000);
 });
 

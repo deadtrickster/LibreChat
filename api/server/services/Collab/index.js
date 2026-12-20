@@ -340,6 +340,58 @@ function prependAuthor(formattedMessage, name) {
   return formattedMessage;
 }
 
+const MAX_SHARED_FILE_MESSAGES = 20;
+
+/**
+ * A file attached to a message of a shared conversation the viewer takes part in. Files live
+ * under their author's own user id (an image path, an upload path, a record), so a message
+ * that attaches one is the only claim another participant has to it. `ownerId` pins whose
+ * path or record it is, so nobody reaches a file by naming it in a message of their own.
+ * @returns {Promise<{ conversationId: string, authorId: string } | null>}
+ */
+async function sharedFileAccess({ userId, ownerId, fileId, filepaths } = {}) {
+  if (!enabled() || !userId) {
+    return null;
+  }
+  const Message = mongoose.models?.Message;
+  if (!Message) {
+    return null;
+  }
+  const paths = [...new Set((filepaths ?? []).filter((p) => typeof p === 'string' && p))];
+  const alternatives = [];
+  if (fileId) {
+    alternatives.push({ 'attachments.file_id': fileId }, { 'files.file_id': fileId });
+  }
+  for (const p of paths) {
+    alternatives.push({ 'attachments.filepath': p }, { 'files.filepath': p });
+  }
+  if (alternatives.length === 0) {
+    return null;
+  }
+  const filter = { $or: alternatives };
+  if (ownerId != null) {
+    filter.user = String(ownerId);
+  }
+  const rows = await Message.find(filter, 'conversationId user')
+    .limit(MAX_SHARED_FILE_MESSAGES)
+    .lean();
+  for (const row of rows) {
+    const access = await resolveAccess(row.conversationId, userId);
+    if (access.role == null || !access.shared) {
+      continue;
+    }
+    const authorId = String(row.user);
+    if (!getAuthorIds(access.ownerConvo).includes(authorId)) {
+      continue;
+    }
+    if (ownerId != null && authorId !== String(ownerId)) {
+      continue;
+    }
+    return { conversationId: row.conversationId, authorId };
+  }
+  return null;
+}
+
 /* Live events. In-process: every subscriber of a conversation hears every event published on
  * this server instance. Deployments with several API replicas need a shared bus here. */
 const bus = new EventEmitter();
@@ -467,6 +519,40 @@ async function admitHumanTurn({ conversationId, user }) {
 
 let settledHookInstalled = false;
 
+/** One saved row on the live bus, shaped as the history read shapes it (author, no user). */
+async function publishSavedMessage(conversationId, message) {
+  const plain = typeof message?.toObject === 'function' ? message.toObject() : message;
+  const [shown] = await attachAuthors([plain]);
+  publish(conversationId, { type: 'message', message: shown ?? plain });
+}
+
+/**
+ * Announces every saved message of a conversation somebody is listening to. Only a shared
+ * conversation has subscribers on the bus, so an owner-only chat costs one listener check.
+ * Runs off the save path: a slow read never slows or fails a chat turn.
+ */
+function installCollabHooks(methods) {
+  if (!methods || typeof methods.saveMessage !== 'function' || methods.saveMessage.__collabHook) {
+    return methods;
+  }
+  const saveMessage = methods.saveMessage;
+  const wrapped = async function (ctx, params, metadata) {
+    const saved = await saveMessage.call(this, ctx, params, metadata);
+    const conversationId = saved?.conversationId ?? params?.conversationId;
+    if (saved && conversationId && bus.listenerCount(conversationId) > 0) {
+      setImmediate(() => {
+        publishSavedMessage(conversationId, saved).catch((error) =>
+          logger.warn('[Collab] live message publish failed', error?.message),
+        );
+      });
+    }
+    return saved;
+  };
+  wrapped.__collabHook = true;
+  methods.saveMessage = wrapped;
+  return methods;
+}
+
 /** Tells participants when any generation in a conversation ends. */
 function installSettledHook() {
   if (settledHookInstalled) {
@@ -516,4 +602,6 @@ module.exports = {
   admitHumanTurn,
   getActiveJob,
   installSettledHook,
+  sharedFileAccess,
+  installCollabHooks,
 };

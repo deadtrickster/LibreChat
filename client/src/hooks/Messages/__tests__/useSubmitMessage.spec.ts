@@ -1,3 +1,4 @@
+import { QueryKeys } from 'librechat-data-provider';
 import { act, renderHook } from '@testing-library/react';
 import { useRecoilValue, useSetRecoilState } from 'recoil';
 import type { TReasoningOverride } from 'librechat-data-provider';
@@ -8,6 +9,12 @@ import { watchDraftDiscard } from '~/utils/drafts';
 import useSubmitMessage from '../useSubmitMessage';
 
 const mockSetActivePrompt = jest.fn();
+const mockInvalidateQueries = jest.fn();
+
+jest.mock('@tanstack/react-query', () => ({
+  ...jest.requireActual('@tanstack/react-query'),
+  useQueryClient: () => ({ invalidateQueries: mockInvalidateQueries }),
+}));
 
 jest.mock('recoil', () => ({
   useRecoilValue: jest.fn(),
@@ -15,14 +22,21 @@ jest.mock('recoil', () => ({
 }));
 
 const mockPostPersonaMessage = jest.fn();
+const mockPostConversationMessage = jest.fn();
 let mockPersonas: unknown[] | undefined;
+let mockMembers: unknown[] | undefined;
+let mockContacts: unknown[] | undefined;
+let mockSocialEnabled = true;
 
 jest.mock('librechat-data-provider', () => {
   const actual = jest.requireActual('librechat-data-provider');
   return {
     Constants: actual.Constants,
+    QueryKeys: actual.QueryKeys,
     addressedPersona: actual.addressedPersona,
+    resolveMentions: actual.resolveMentions,
     postPersonaMessage: (...args: unknown[]) => mockPostPersonaMessage(...args),
+    postConversationMessage: (...args: unknown[]) => mockPostConversationMessage(...args),
     replaceSpecialVars: jest.fn(({ text }) => text),
   };
 });
@@ -30,6 +44,9 @@ jest.mock('librechat-data-provider', () => {
 jest.mock('librechat-data-provider/react-query', () => ({
   usePersonasEnabledQuery: () => ({ data: { enabled: true } }),
   useConversationPersonasQuery: () => ({ data: mockPersonas }),
+  useSocialEnabledQuery: () => ({ data: { enabled: mockSocialEnabled } }),
+  useConversationMembersQuery: () => ({ data: mockMembers }),
+  useContactsQuery: () => ({ data: mockContacts }),
 }));
 
 jest.mock('~/Providers', () => ({
@@ -71,7 +88,11 @@ describe('useSubmitMessage', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockPersonas = undefined;
+    mockMembers = [];
+    mockContacts = [];
+    mockSocialEnabled = true;
     mockPostPersonaMessage.mockResolvedValue({ message: {} });
+    mockPostConversationMessage.mockResolvedValue({ message: {}, invited: [], notices: [] });
     mockUseRecoilValue.mockReturnValue(false);
     mockUseSetRecoilState.mockReturnValue(mockSetActivePrompt);
     mockUseAuthContext.mockReturnValue({ user: { id: 'user-1' } });
@@ -284,6 +305,152 @@ describe('useSubmitMessage', () => {
       });
       expect(ask).toHaveBeenCalledTimes(2);
       expect(mockPostPersonaMessage).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('typing @people in a shared chat', () => {
+    const me = { userId: 'user-1', role: 'owner', name: 'Iliia', username: 'iliia' };
+    const alex = { userId: 'user-2', role: 'member', name: 'Alex', username: 'alex' };
+    const carol = {
+      userId: 'user-3',
+      name: 'Carol',
+      username: 'carol',
+      relation: 'friend',
+      since: '2026-01-01',
+    };
+    const setValue = jest.fn();
+
+    beforeEach(() => {
+      mockMembers = [me, alex];
+      mockContacts = [carol];
+      mockUseChatFormContext.mockReturnValue({ reset, setValue, getValues: jest.fn(() => '') });
+      mockUseChatContext.mockReturnValue({
+        ask,
+        index: 0,
+        getMessages,
+        setMessages,
+        conversation: { conversationId: 'convo-1' },
+        files: new Map(),
+      });
+    });
+
+    it('a message to a person here is posted to the room, with no model turn', () => {
+      const { result } = renderHook(() => useSubmitMessage());
+      act(() => {
+        result.current.submitMessage({ text: '@Alex куку' });
+      });
+      expect(ask).not.toHaveBeenCalled();
+      expect(mockPostPersonaMessage).not.toHaveBeenCalled();
+      expect(mockPostConversationMessage).toHaveBeenCalledWith('convo-1', {
+        text: '@Alex куку',
+        messageId: expect.any(String),
+        parentMessageId: 'assistant-message',
+      });
+      expect(setMessages).toHaveBeenCalledWith([
+        { messageId: 'assistant-message' },
+        expect.objectContaining({
+          isCreatedByUser: true,
+          conversationId: 'convo-1',
+          text: '@Alex куку',
+        }),
+      ]);
+      expect(reset).toHaveBeenCalled();
+    });
+
+    it('a typed @name that is only a contact is posted to the room too', () => {
+      const { result } = renderHook(() => useSubmitMessage());
+      act(() => {
+        result.current.submitMessage({ text: '@Carol hi' });
+      });
+      expect(ask).not.toHaveBeenCalled();
+      expect(mockPostConversationMessage).toHaveBeenCalledWith('convo-1', {
+        text: '@Carol hi',
+        messageId: expect.any(String),
+        parentMessageId: 'assistant-message',
+      });
+    });
+
+    it('a persona mention still goes to the persona, not the people path', () => {
+      mockPersonas = [{ personaId: 'vega', name: 'Vega', homeConversationId: 'home' }];
+      const { result } = renderHook(() => useSubmitMessage());
+      act(() => {
+        result.current.submitMessage({ text: '@Vega, hi' });
+      });
+      expect(mockPostPersonaMessage).toHaveBeenCalled();
+      expect(mockPostConversationMessage).not.toHaveBeenCalled();
+      expect(ask).not.toHaveBeenCalled();
+    });
+
+    it('a question to a person is not taken over by the only persona present', () => {
+      mockPersonas = [{ personaId: 'vega', name: 'Vega', homeConversationId: 'home' }];
+      const { result } = renderHook(() => useSubmitMessage());
+      act(() => {
+        result.current.submitMessage({ text: '@Alex ты тут?' });
+      });
+      expect(mockPostConversationMessage).toHaveBeenCalled();
+      expect(mockPostPersonaMessage).not.toHaveBeenCalled();
+      expect(ask).not.toHaveBeenCalled();
+    });
+
+    it('a plain message and an unknown @ still take the model turn', () => {
+      const { result } = renderHook(() => useSubmitMessage());
+      act(() => {
+        result.current.submitMessage({ text: 'nice weather' });
+        result.current.submitMessage({ text: '@Nobody hi' });
+      });
+      expect(ask).toHaveBeenCalledTimes(2);
+      expect(mockPostConversationMessage).not.toHaveBeenCalled();
+    });
+
+    it('with the social feature off a typed @person takes the model turn', () => {
+      mockSocialEnabled = false;
+      const { result } = renderHook(() => useSubmitMessage());
+      act(() => {
+        result.current.submitMessage({ text: '@Alex hi' });
+      });
+      expect(ask).toHaveBeenCalledTimes(1);
+      expect(mockPostConversationMessage).not.toHaveBeenCalled();
+    });
+
+    it('a refused post takes the message back and returns the text to the composer', async () => {
+      mockPostConversationMessage.mockRejectedValueOnce(new Error('409'));
+      const { result } = renderHook(() => useSubmitMessage());
+      await act(async () => {
+        result.current.submitMessage({ text: '@Alex hi' });
+      });
+      expect(setValue).toHaveBeenCalledWith('text', '@Alex hi');
+    });
+
+    it('a member naming a contact gets an inline note: only the owner can invite', async () => {
+      mockPostConversationMessage.mockResolvedValueOnce({
+        message: {},
+        invited: [],
+        notices: [{ code: 'only_owner_can_invite', userId: 'user-3', name: 'Carol' }],
+      });
+      const { result } = renderHook(() => useSubmitMessage());
+      await act(async () => {
+        result.current.submitMessage({ text: '@Carol come' });
+        await Promise.resolve();
+      });
+      expect(result.current.inviteNotice).toEqual(['Carol']);
+    });
+
+    it('an invite through a typed mention refreshes the chat’s members', async () => {
+      mockPostConversationMessage.mockResolvedValueOnce({
+        message: {},
+        invited: ['user-3'],
+        notices: [],
+      });
+      const { result } = renderHook(() => useSubmitMessage());
+      await act(async () => {
+        result.current.submitMessage({ text: '@Carol hi' });
+        await Promise.resolve();
+      });
+      expect(mockInvalidateQueries).toHaveBeenCalledWith([
+        QueryKeys.socialConversationMembers,
+        'convo-1',
+      ]);
+      expect(mockInvalidateQueries).toHaveBeenCalledWith([QueryKeys.socialSharedConversations]);
     });
   });
 });

@@ -3,9 +3,11 @@
  * Every route needs a session; all but /enabled answer 404 while ARANGO_URL is unset.
  */
 const express = require('express');
+const { v4: uuidv4 } = require('uuid');
 const { logger } = require('@librechat/data-schemas');
+const { addressedPersona, resolveMentions } = require('librechat-data-provider');
 const { requireJwtAuth } = require('~/server/middleware');
-const { getConvo } = require('~/models');
+const { getConvo, getMessages, saveMessage } = require('~/models');
 const Social = require('~/server/services/Social');
 
 const router = express.Router();
@@ -26,7 +28,9 @@ router.use((_req, res, next) => {
 const handle = (fn) => async (req, res) => {
   try {
     const result = await fn(req, userIdOf(req));
-    res.json(result === undefined ? { ok: true } : result);
+    if (!res.headersSent) {
+      res.json(result === undefined ? { ok: true } : result);
+    }
   } catch (error) {
     if (error instanceof Social.SocialError) {
       return res.status(error.status).json({ error: error.message });
@@ -37,6 +41,9 @@ const handle = (fn) => async (req, res) => {
 };
 
 const badRequest = (message) => new Social.SocialError(400, message);
+const TEXT_MAX = 20000;
+const ID_PATTERN = /^[\w-]{1,64}$/;
+const NO_PARENT = '00000000-0000-4000-8000-000000000000';
 
 router.get(
   '/contacts',
@@ -152,6 +159,117 @@ router.post(
   '/conversations/:id/leave',
   handle(async (req, me) => {
     await Social.leave(req.params.id, me);
+  }),
+);
+
+/**
+ * A human message for the people of a conversation: saved under its author once and sent
+ * to every participant, with no model turn and no persona round. Every typed `@name` is
+ * resolved against the people here, the sender's accepted contacts and the personas; a
+ * contact who is not in the chat yet is invited by the owner, and a member who names one
+ * gets a note instead.
+ */
+router.post(
+  '/conversations/:id/messages',
+  handle(async (req, me) => {
+    const conversationId = req.params.id;
+    const text = typeof req.body?.text === 'string' ? req.body.text.trim() : '';
+    if (!text || text.length > TEXT_MAX) {
+      throw badRequest('text is required');
+    }
+    const [access, member, members] = await Promise.all([
+      Collab.resolveAccess(conversationId, me),
+      Social.isMember(conversationId, me),
+      Social.listMembers(conversationId),
+    ]);
+    if (!member || access.role == null) {
+      throw new Social.SocialError(404, 'Conversation not found');
+    }
+    const admission = await Collab.admitHumanTurn({ conversationId, user: req.user });
+    if (!admission.ok) {
+      req.res.status(admission.status).json(admission.body);
+      return;
+    }
+
+    const peopleInChat = members
+      .filter((m) => m.role !== 'persona' && m.userId)
+      .map((m) => ({ userId: String(m.userId), name: m.name, username: m.username }));
+    const personaMembers = members
+      .filter((m) => m.role === 'persona' && m.personaId)
+      .map((m) => ({ personaId: m.personaId, name: m.name ?? '' }));
+    const contacts = await Social.listContacts(me);
+    const candidates = new Map();
+    for (const person of [...peopleInChat, ...contacts]) {
+      const userId = String(person.userId ?? '');
+      if (userId && !candidates.has(userId)) {
+        candidates.set(userId, { userId, name: person.name, username: person.username });
+      }
+    }
+    const resolved = resolveMentions(text, {
+      people: [...candidates.values()],
+      personas: personaMembers,
+    });
+
+    const memberIds = new Set(peopleInChat.map((p) => p.userId));
+    const invited = [];
+    const notices = [];
+    for (const person of resolved.people) {
+      if (memberIds.has(person.userId)) {
+        continue;
+      }
+      const name = person.name || person.username || '';
+      if (access.role !== 'owner') {
+        notices.push({ code: 'only_owner_can_invite', userId: person.userId, name });
+        continue;
+      }
+      try {
+        await Social.addMember(conversationId, me, person.userId);
+        invited.push(person.userId);
+        memberIds.add(person.userId);
+      } catch (error) {
+        if (error instanceof Social.SocialError && error.status === 409) {
+          memberIds.add(person.userId);
+          continue;
+        }
+        logger.warn('[social] typed mention invite failed', error?.message);
+        notices.push({ code: 'invite_failed', userId: person.userId, name });
+      }
+    }
+    if (invited.length > 0) {
+      await Collab.seatAdded(conversationId, me, invited);
+    }
+
+    const { messageId, parentMessageId } = req.body ?? {};
+    let parent = ID_PATTERN.test(parentMessageId ?? '') ? parentMessageId : null;
+    if (!parent) {
+      const history = await getMessages({ conversationId });
+      const last = [...history].sort(
+        (a, b) => new Date(a.createdAt ?? 0) - new Date(b.createdAt ?? 0),
+      )[history.length - 1];
+      parent = last?.messageId ?? NO_PARENT;
+    }
+    /** Only an explicit `@name` or name keeps the persona floor in play: a question mark in a
+     * message to people is still a message to people. */
+    const personaHit = personaMembers.length > 0 ? addressedPersona(text, personaMembers) : null;
+    const addressed = personaHit?.reason === 'mention' || personaHit?.reason === 'name';
+    const message = {
+      messageId: ID_PATTERN.test(messageId ?? '') ? messageId : uuidv4(),
+      conversationId,
+      parentMessageId: parent,
+      isCreatedByUser: true,
+      sender: 'User',
+      text,
+      user: me,
+      unfinished: false,
+      error: false,
+      ...(!addressed && { metadata: { humanOnly: true } }),
+    };
+    const saved =
+      (await saveMessage({ userId: me }, message, { context: 'social.postMessage' })) ?? message;
+    const plain = typeof saved.toObject === 'function' ? saved.toObject() : saved;
+    const [shown] = await Collab.attachAuthors([plain]);
+    Collab.publish(conversationId, { type: 'message', message: shown ?? plain });
+    return { message: shown ?? plain, invited, notices };
   }),
 );
 

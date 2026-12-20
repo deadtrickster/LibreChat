@@ -103,9 +103,25 @@ graph; Mongo keeps one conversation document per participant. Logic in
   `collab_busy`; a running persona turn is pre-empted. Continuing or editing another
   participant's turn answers 403.
 - Live events: `GET /api/convos/:id/events` (server-sent) carries turns starting and ending,
-  typing, persona activity and membership changes; the stream closes when the caller is removed.
+  typing, persona activity, every saved message (human, assistant and persona) and membership
+  changes; the stream closes when the caller is removed. A message saved in a shared
+  conversation is published with its author, so participants see it without reloading.
   Participants attach to each other's generations through the resumable stream routes, read-only.
   `POST /api/convos/:id/typing` reports typing. Events are in-process: one API instance.
+- A message that mentions only people is a post to the room: `@Alex hi` goes to
+  `POST /api/social/conversations/:id/messages` (or the persona route when a persona is
+  addressed), is saved once under its author and reaches everyone live, with no model turn and
+  no persona round; personas still remember it. The composer decides from `resolveMentions` in
+  `librechat-data-provider`, shared with the server.
+- Typed `@name` invites too. The route resolves every `@` against the people in the chat, the
+  sender's accepted contacts (name or username, case-insensitively) and the personas; the owner
+  naming a contact who is not a member brings them in, and a member naming one is not refused:
+  the message posts and the composer shows that only the owner can invite.
+- Every participant sees and downloads every file and image attached to a message of the chat,
+  whichever participant's turn made it (generated images, uploads, persona images). `/images/*`
+  and `/api/files/*` admit a non-owner through the message that attaches the file, and only while
+  the viewer is a participant of that shared conversation; a message naming someone else's file
+  path grants nothing.
 - Fork, duplicate and public share links answer 409 for shared conversations. A member deleting
   the conversation leaves it; the owner deleting it removes everyone's rows and memberships.
 - Conversations that were never shared have no `collabOwner` and take the unchanged owner-only

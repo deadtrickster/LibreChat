@@ -216,6 +216,14 @@ function createFloor({
     if (message.metadata?.interrupted === true) {
       return null;
     }
+    /** A message meant for people only: pre-empt as a human post, but no round runs. */
+    if (message.metadata?.humanOnly === true) {
+      if (message.isCreatedByUser) {
+        preempt(conversationId);
+        await service.setFloor(conversationId, { autonomousTurns: 0, lastHumanAt: now() });
+      }
+      return null;
+    }
     const s = convState(conversationId);
     let epoch = s.epoch;
     if (message.isCreatedByUser) {

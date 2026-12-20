@@ -18,6 +18,9 @@ jest.mock('~/models', () => ({
 jest.mock('~/server/services/Config', () => ({
   getAppConfig: jest.fn(),
 }));
+jest.mock('~/server/services/Collab', () => ({
+  sharedFileAccess: jest.fn(),
+}));
 
 const { isEnabled } = require('@librechat/api');
 const {
@@ -29,6 +32,7 @@ const {
   hasPermission,
 } = require('~/models');
 const { getAppConfig } = require('~/server/services/Config');
+const Collab = require('~/server/services/Collab');
 
 describe('validateImageRequest middleware', () => {
   let req, res, next, validateImageRequest;
@@ -683,6 +687,60 @@ describe('validateImageRequest middleware', () => {
 
       await validateImageRequest(req, res, next);
       expect(next).toHaveBeenCalled();
+    });
+  });
+
+  describe('another participant of a shared chat', () => {
+    const ownerId = '65cfb246f7ecadb8b1e8036c';
+
+    beforeEach(() => {
+      validateImageRequest = createValidateImageRequest({ secureImageLinks: true });
+      const validToken = jwt.sign(
+        { id: validObjectId, exp: Math.floor(Date.now() / 1000) + 3600 },
+        process.env.JWT_REFRESH_SECRET,
+      );
+      req.headers.cookie = `refreshToken=${validToken}`;
+      req.originalUrl = `/images/${ownerId}/gen.png`;
+      getAppConfig.mockResolvedValue({ secureImageLinks: true, endpoints: {} });
+      getUserById.mockImplementation(async (id) => ({
+        role: 'USER',
+        tenantId: 'tenant-a',
+        idOnTheSource: null,
+        ...(id === ownerId ? { avatar: null } : {}),
+      }));
+      getAgent.mockResolvedValue(null);
+      getAssistant.mockResolvedValue(null);
+      Collab.sharedFileAccess.mockResolvedValue(null);
+    });
+
+    test('loads an image a message of the shared chat carries', async () => {
+      Collab.sharedFileAccess.mockResolvedValue({ conversationId: 'c1', authorId: ownerId });
+
+      await validateImageRequest(req, res, next);
+
+      expect(Collab.sharedFileAccess).toHaveBeenCalledWith({
+        userId: validObjectId,
+        ownerId,
+        filepaths: [`/images/${ownerId}/gen.png`],
+      });
+      expect(next).toHaveBeenCalled();
+    });
+
+    test('is refused when no shared chat carries the image', async () => {
+      await validateImageRequest(req, res, next);
+
+      expect(Collab.sharedFileAccess).toHaveBeenCalled();
+      expect(next).not.toHaveBeenCalled();
+      expect(res.status).toHaveBeenCalledWith(403);
+    });
+
+    test('an anonymous caller never reaches the shared-chat check', async () => {
+      req.headers.cookie = undefined;
+
+      await validateImageRequest(req, res, next);
+
+      expect(Collab.sharedFileAccess).not.toHaveBeenCalled();
+      expect(res.status).toHaveBeenCalledWith(401);
     });
   });
 });

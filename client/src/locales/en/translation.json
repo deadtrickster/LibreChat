@@ -27,6 +27,7 @@
   "com_social_no_contacts_to_invite": "Every contact is already here.",
   "com_social_no_groups": "No groups yet.",
   "com_social_no_requests": "No pending requests.",
+  "com_social_only_owner_can_invite": "Only the owner can invite {{0}} to this chat.",
   "com_social_owner": "Owner",
   "com_social_pending": "Pending",
   "com_social_people": "People",

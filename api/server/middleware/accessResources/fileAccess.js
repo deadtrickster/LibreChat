@@ -67,6 +67,22 @@ const fileAccess = async (req, res, next) => {
       }
     }
 
+    /** Generated images and chat uploads carry no conversation id: the message they are
+     * attached to in a shared conversation is the claim on them, for every participant. */
+    if (Collab.enabled()) {
+      const filepath = typeof file.filepath === 'string' ? file.filepath : undefined;
+      const shared = await Collab.sharedFileAccess({
+        userId,
+        ownerId: file.user == null ? undefined : String(file.user),
+        fileId,
+        filepaths: [...new Set([filepath, filepath?.split('?')[0]])].filter(Boolean),
+      });
+      if (shared) {
+        req.fileAccess = { file };
+        return next();
+      }
+    }
+
     /** Agent-based access (file inherits agent permissions) */
     const hasAgentAccess = await hasAgentBasedFileAccess(
       { userId, role: userRole, fileId, fileOwner: file.user },

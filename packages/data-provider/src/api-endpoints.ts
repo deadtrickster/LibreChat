@@ -1142,4 +1142,6 @@ export const socialConversationMember = (conversationId: string, userId: string)
   `${socialConversationMembers(conversationId)}/${encodeURIComponent(userId)}`;
 export const socialConversationLeave = (conversationId: string) =>
   `${social()}/conversations/${encodeURIComponent(conversationId)}/leave`;
+export const socialConversationMessages = (conversationId: string) =>
+  `${social()}/conversations/${encodeURIComponent(conversationId)}/messages`;
 export const socialSharedConversations = () => `${social()}/conversations/shared`;

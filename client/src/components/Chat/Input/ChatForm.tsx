@@ -71,18 +71,15 @@ import useComposerRestore from '~/hooks/Input/useComposerRestore';
 import { useChatSettings } from '~/Providers/ChatSettingsContext';
 import usePastedTextEdit from '~/hooks/Files/usePastedTextEdit';
 import useAskAnswerMode from '~/hooks/Input/useAskAnswerMode';
-import useProjectNotice from '~/hooks/Input/useProjectNotice';
+import PersonaVoice from '~/components/Personas/PersonaVoice';
 import { useTargetContext } from '~/Providers/TargetContext';
 import useAttachTarget from '~/hooks/Input/useAttachTarget';
-import { handedComposerFilesFamily } from '~/store/handoff';
+import { useSendOnRelease } from '~/hooks/Input/pushToTalk';
 import { chatDirectionAtom } from '~/store/chatDirection';
-import { DraftField, DraftHints } from './Composer/Draft';
-import { sessionWorkspaceSlot } from '../Session/state';
-import { activePlayground } from '../Playground/state';
+import { useSocialEnabled } from '~/data-provider/Social';
 import ProjectLandingChip from '../ProjectLandingChip';
 import useHasAccess from '~/hooks/Roles/useHasAccess';
 import useDictation from '~/hooks/Input/useDictation';
-import { useSendOnRelease } from '~/hooks/Input/pushToTalk';
 import { useGetStartupConfig } from '~/data-provider';
 import { lazyWithRecovery } from '~/lib/assets/lazy';
 import PlaygroundChip from '../Playground/Bar';
@@ -90,7 +87,6 @@ import TextareaHeader from './TextareaHeader';
 import { composerTextareaId } from '~/common';
 import Selection from './Composer/Selection';
 import AutoPlayAudio from './AutoPlayAudio';
-import PersonaVoice from '~/components/Personas/PersonaVoice';
 import { mainTextareaId } from '~/common';
 import Actions from './Composer/Actions';
 import Queue from './Composer/Queue';
@@ -405,7 +401,7 @@ const ChatForm = memo(function ChatForm({
    * same original cannot be acted on twice. */
   const isPasteActionPending = pastedTextEdit.isActionPending;
 
-  const { submitMessage, submitPrompt } = useSubmitMessage();
+  const { submitMessage, submitPrompt, inviteNotice } = useSubmitMessage();
   const codeWorkspace = useCodeWorkspace(conversation, addedConvo);
   const projectNotice = useProjectNotice(conversation, addedConvo);
   const workspaceInSession =
@@ -974,7 +970,26 @@ const ChatForm = memo(function ChatForm({
             onClick={target.retry}
           >
             {localize('com_ui_retry')}
-          </Button>
+          </button>
+        </p>
+      )}
+      {(isPreparingFromUrl || urlSettingsError) && (
+        <p role="status" className="text-text-secondary px-5 pb-2 text-sm">
+          {localize(urlSettingsError ? 'com_ui_url_settings_failed' : 'com_ui_sending')}
+        </p>
+      )}
+      {inviteNotice.length > 0 && (
+        <p role="status" className="text-text-secondary px-5 pb-2 text-sm">
+          {localize('com_social_only_owner_can_invite', { 0: inviteNotice.join(', ') })}
+        </p>
+      )}
+      {(codeWorkspace.state === 'choose' || codeWorkspace.state === 'missing') && (
+        <p
+          id={`code-workspace-hint-${index}`}
+          role="status"
+          className="text-text-secondary px-5 pb-2 text-sm"
+        >
+          {localize('com_error_code_workspace_required')}
         </p>
       )}
       {/* Mounted for the composer's lifetime: a live region that appears with its text already

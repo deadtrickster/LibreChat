@@ -1,6 +1,7 @@
 /* Personas: named identities with a home chat that take part in group conversations. */
+import type * as so from './types/social';
+import { social, socialConversationMessages } from './api-endpoints';
 import request from './request';
-import { social } from './api-endpoints';
 
 /** Voice names per language, or one voice for every language under `all`. */
 export type TPersonaVoices = Partial<Record<'ru' | 'en' | 'de' | 'all', string>>;
@@ -118,6 +119,13 @@ export const updatePersonaFloor = (
   conversationId: string,
   patch: Partial<TPersonaFloorSettings>,
 ): Promise<TPersonaFloorSettings> => request.patch(personaFloorUrl(conversationId), patch);
+
+/** A human message for the people of a shared conversation: saved and published, no AI turn. */
+export const postConversationMessage = (
+  conversationId: string,
+  post: so.TSocialConversationMessageBody,
+): Promise<so.TSocialConversationMessageResponse> =>
+  request.post(socialConversationMessages(conversationId), post);
 
 /* Direct address: who a human message speaks to. Shared by the server floor and the composer. */
 
@@ -319,6 +327,105 @@ export function addressedPersona<P extends AddressablePersona>(
     return { persona: personas[0], reason: 'only' };
   }
   return null;
+}
+
+/* Typed @mentions: who a message names, shared by the social route and the composer. */
+
+export type TMentionCandidate = { name?: string | null; username?: string | null };
+
+export type TResolvedMentions<P, S> = {
+  /** People named by an `@` mention, in the order they appear */
+  people: P[];
+  /** Personas named by an `@` mention, in the order they appear */
+  personas: S[];
+  /** `@` fragments in the text that named nobody offered */
+  unresolved: string[];
+};
+
+const MENTION_TOKEN = /@[\p{L}\p{N}][\p{L}\p{N}_.-]*/gu;
+
+/** Where `@label` appears as a whole mention, as [start, end) over the `@name` itself. */
+function mentionSpans(text: string, label: string): Array<[number, number]> {
+  const spans: Array<[number, number]> = [];
+  if (!label) {
+    return spans;
+  }
+  const re = new RegExp(`(^|[^\\p{L}\\p{N}_])@${escapeRegExp(label)}(?![\\p{L}\\p{N}_])`, 'giu');
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(text)) !== null) {
+    const start = m.index + m[1].length;
+    spans.push([start, start + label.length + 1]);
+  }
+  return spans;
+}
+
+/**
+ * Splits a message's `@name` mentions into the people and personas they name and the `@`
+ * fragments that name nobody. Names match on `name` or `username`, case-insensitively
+ * (Cyrillic included); the longest name wins, so `@Ann` inside `@Anna` resolves to nobody.
+ */
+export function resolveMentions<P extends TMentionCandidate, S extends TMentionCandidate>(
+  text: string,
+  { people = [], personas = [] }: { people?: P[]; personas?: S[] } = {},
+): TResolvedMentions<P, S> {
+  const body = typeof text === 'string' ? text : '';
+  const labels: Array<{ kind: 'person' | 'persona'; index: number; label: string }> = [];
+  people.forEach((person, index) => {
+    for (const label of [person.name, person.username]) {
+      if (typeof label === 'string' && label.trim() !== '') {
+        labels.push({ kind: 'person', index, label: label.trim() });
+      }
+    }
+  });
+  personas.forEach((persona, index) => {
+    for (const label of [persona.name, persona.username]) {
+      if (typeof label === 'string' && label.trim() !== '') {
+        labels.push({ kind: 'persona', index, label: label.trim() });
+      }
+    }
+  });
+  labels.sort(
+    (a, b) =>
+      b.label.length - a.label.length ||
+      Number(b.kind === 'persona') - Number(a.kind === 'persona'),
+  );
+  const taken: Array<[number, number]> = [];
+  const claimed: Array<{ kind: 'person' | 'persona'; index: number; at: number }> = [];
+  for (const { kind, index, label } of labels) {
+    for (const [start, end] of mentionSpans(body, label)) {
+      if (taken.some(([s, e]) => start < e && end > s)) {
+        continue;
+      }
+      taken.push([start, end]);
+      claimed.push({ kind, index, at: start });
+    }
+  }
+  claimed.sort((a, b) => a.at - b.at);
+  const resolved: TResolvedMentions<P, S> = { people: [], personas: [], unresolved: [] };
+  const seenPeople = new Set<number>();
+  const seenPersonas = new Set<number>();
+  for (const { kind, index } of claimed) {
+    if (kind === 'person' && !seenPeople.has(index)) {
+      seenPeople.add(index);
+      resolved.people.push(people[index]);
+    } else if (kind === 'persona' && !seenPersonas.has(index)) {
+      seenPersonas.add(index);
+      resolved.personas.push(personas[index]);
+    }
+  }
+  MENTION_TOKEN.lastIndex = 0;
+  let token: RegExpExecArray | null;
+  while ((token = MENTION_TOKEN.exec(body)) !== null) {
+    const at = token.index;
+    /** An `@` inside a word or an address (`x@host`) names nobody. */
+    if (at > 0 && /[\p{L}\p{N}_]/u.test(body[at - 1])) {
+      continue;
+    }
+    if (!taken.some(([s, e]) => at >= s && at < e)) {
+      resolved.unresolved.push(token[0]);
+    }
+  }
+  return resolved;
 }
 
 export type TPersonaLanguage = 'ru' | 'en' | 'de';

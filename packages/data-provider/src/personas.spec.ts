@@ -1,4 +1,10 @@
-import { addressedPersona, detectLanguage, isQuestion, personaNameForms } from './personas';
+import {
+  addressedPersona,
+  detectLanguage,
+  isQuestion,
+  personaNameForms,
+  resolveMentions,
+} from './personas';
 
 const vega = { personaId: 'vega', name: 'Vega', homeConversationId: 'home-vega' };
 const neo = { personaId: 'neo', name: 'Neo', homeConversationId: 'home-neo' };
@@ -62,6 +68,58 @@ describe('addressedPersona', () => {
 
   test('the first persona named wins', () => {
     expect(who('Neo, ask @Vega')).toBe('neo:name');
+  });
+});
+
+describe('resolveMentions', () => {
+  const alex = { userId: 'u-tim', name: 'Alex', username: 'tim' };
+  const anna = { userId: 'u-anna', name: 'Anna' };
+  const ann = { userId: 'u-ann', name: 'Ann' };
+  const people = [alex, anna, ann];
+
+  test('a typed @name resolves for a person in the chat or the contacts', () => {
+    const hit = resolveMentions('@Alex куку', { people });
+    expect(hit.people).toEqual([alex]);
+    expect(hit.personas).toEqual([]);
+    expect(hit.unresolved).toEqual([]);
+  });
+
+  test('matching is case-insensitive, on the username too, Cyrillic included', () => {
+    expect(resolveMentions('@alex hi', { people }).people).toEqual([alex]);
+    expect(resolveMentions('@TIM hello', { people }).people).toEqual([alex]);
+    const vasya = { userId: 'u-v', name: 'Вася', username: 'vasya' };
+    expect(resolveMentions('@вася привет', { people: [vasya] }).people).toEqual([vasya]);
+    expect(resolveMentions('@Вася, привет!', { people: [vasya] }).people).toEqual([vasya]);
+  });
+
+  test('a mention needs a word boundary, so @Ann is not inside @Anna', () => {
+    const hit = resolveMentions('@Anna hi', { people });
+    expect(hit.people).toEqual([anna]);
+    expect(hit.unresolved).toEqual([]);
+    expect(resolveMentions('@Ann hi', { people }).people).toEqual([ann]);
+  });
+
+  test('an @ that names nobody is unresolved', () => {
+    const hit = resolveMentions('@Nobody hi @Alex', { people });
+    expect(hit.people).toEqual([alex]);
+    expect(hit.unresolved).toEqual(['@Nobody']);
+  });
+
+  test('a persona mention is kept apart from people', () => {
+    const hit = resolveMentions('@Vega and @Alex', { people, personas: [vega] });
+    expect(hit.people).toEqual([alex]);
+    expect(hit.personas).toEqual([vega]);
+    expect(hit.unresolved).toEqual([]);
+  });
+
+  test('a name with a space matches whole; an email address is not a mention', () => {
+    const iliia = { userId: 'u-i', name: 'Iliia Khaprov', username: 'iliia' };
+    expect(resolveMentions('@Iliia Khaprov ping', { people: [iliia] }).people).toEqual([iliia]);
+    expect(resolveMentions('mail x@Alex.com', { people })).toEqual({
+      people: [],
+      personas: [],
+      unresolved: [],
+    });
   });
 });
 

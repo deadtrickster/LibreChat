@@ -172,9 +172,15 @@ export default function useCollabEvents(
         case 'persona_message':
         case 'message':
           if (event.message) {
-            queryClient.setQueryData<TMessage[]>(messagesKey, (messages) =>
-              upsertMessage(messages, event.message as TMessage),
-            );
+            /** A history this pane has not loaded is refetched whole: seeding the cache
+             * with one row would show a conversation of one message. */
+            if (queryClient.getQueryData<TMessage[]>(messagesKey) == null) {
+              queryClient.invalidateQueries(messagesKey);
+            } else {
+              queryClient.setQueryData<TMessage[]>(messagesKey, (messages) =>
+                upsertMessage(messages, event.message as TMessage),
+              );
+            }
           }
           return;
         case 'typing': {

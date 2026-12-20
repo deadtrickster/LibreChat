@@ -21,6 +21,7 @@ const {
 } = require('~/models');
 const { getResourcePermissionsMap } = require('~/server/services/PermissionService');
 const { getAppConfig } = require('~/server/services/Config');
+const Collab = require('~/server/services/Collab');
 
 /**
  * Thin Express adapter for the typed image-authorization service in `@librechat/api`.
@@ -56,6 +57,15 @@ function createValidateImageRequest(config = {}) {
       return {
         secureImageLinks: appConfig.secureImageLinks,
       };
+    },
+    /** An image a message of a shared conversation carries, for every participant of it. */
+    canReadSharedFile: async ({ viewerId, ownerId, filename, canonicalPath }) => {
+      const shared = await Collab.sharedFileAccess({
+        userId: viewerId,
+        ownerId,
+        filepaths: [...new Set([canonicalPath, `/images/${ownerId}/${filename}`])],
+      });
+      return shared != null;
     },
   };
 

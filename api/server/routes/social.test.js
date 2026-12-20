@@ -3,7 +3,13 @@ const request = require('supertest');
 
 jest.mock('~/models', () => {
   const f = jest.requireActual('~/server/services/Social/testUtils');
-  return { findUser: f.findUser, getUserById: f.getUserById, getConvo: f.getConvo };
+  return {
+    findUser: f.findUser,
+    getUserById: f.getUserById,
+    getConvo: f.getConvo,
+    getMessages: jest.fn(async () => []),
+    saveMessage: jest.fn(async (_ctx, message) => ({ ...message, _id: 'saved-oid' })),
+  };
 });
 
 jest.mock('~/server/middleware', () => ({
@@ -17,6 +23,38 @@ jest.mock('~/server/middleware', () => ({
   },
 }));
 
+jest.mock('~/server/services/Collab', () => {
+  const f = jest.requireActual('~/server/services/Social/testUtils');
+  return {
+    seatAdded: jest.fn(async () => undefined),
+    seatRemoved: jest.fn(async () => undefined),
+    admitHumanTurn: jest.fn(async () => ({ ok: true })),
+    attachAuthors: jest.fn(async (messages) =>
+      messages.map((message) => {
+        const { user, ...rest } = message;
+        return message.isCreatedByUser && user
+          ? { ...rest, author: { id: user, kind: 'user', name: 'Author' } }
+          : rest;
+      }),
+    ),
+    publish: jest.fn(),
+    resolveAccess: jest.fn(async (conversationId, userId) => {
+      const owner = f.conversations.get(conversationId);
+      if (!owner) {
+        return { role: null, shared: false };
+      }
+      return {
+        role: owner === userId ? 'owner' : 'member',
+        ownerId: owner,
+        ownerConvo: { user: owner, collabAuthors: [] },
+        shared: true,
+      };
+    }),
+  };
+});
+
+const Collab = require('~/server/services/Collab');
+const models = require('~/models');
 const fixtures = require('~/server/services/Social/testUtils');
 const Social = require('~/server/services/Social');
 const social = require('./social');
@@ -164,5 +202,138 @@ describeArango('/api/social with the graph', () => {
     conversations.set('convo-9', A);
     const { body } = await as(A).get('/api/social/conversations/convo-9/members').expect(200);
     expect(body).toEqual([{ userId: A, role: 'owner' }]);
+  });
+
+  describe('a typed @mention sent to the room', () => {
+    const message = '/api/social/conversations/convo-1/messages';
+
+    beforeEach(() => {
+      jest.clearAllMocks();
+      Collab.admitHumanTurn.mockResolvedValue({ ok: true });
+      models.getMessages.mockResolvedValue([]);
+    });
+
+    test('the owner naming a contact posts one human-only message and brings him in', async () => {
+      conversations.set('convo-1', A);
+      await befriend(A, 'bob');
+
+      const res = await as(A)
+        .post(message, { text: '@Bob hi', messageId: 'm-1', parentMessageId: 'm-0' })
+        .expect(200);
+
+      expect(res.body.invited).toEqual([B]);
+      expect(res.body.notices).toEqual([]);
+      expect(res.body.message).toMatchObject({ messageId: 'm-1', text: '@Bob hi' });
+      expect(Collab.seatAdded).toHaveBeenCalledWith('convo-1', A, [B]);
+      expect(Collab.admitHumanTurn).toHaveBeenCalledWith({
+        conversationId: 'convo-1',
+        user: expect.objectContaining({ id: A }),
+      });
+      expect(models.saveMessage).toHaveBeenCalledTimes(1);
+      expect(models.saveMessage.mock.calls[0][1]).toMatchObject({
+        messageId: 'm-1',
+        parentMessageId: 'm-0',
+        conversationId: 'convo-1',
+        isCreatedByUser: true,
+        sender: 'User',
+        text: '@Bob hi',
+        user: A,
+        metadata: { humanOnly: true },
+      });
+      expect(Collab.publish).toHaveBeenCalledWith('convo-1', {
+        type: 'message',
+        message: expect.objectContaining({ messageId: 'm-1' }),
+      });
+
+      const shared = await as(B).get('/api/social/conversations/shared').expect(200);
+      expect(shared.body.map((row) => row.conversationId)).toContain('convo-1');
+    });
+
+    test('a member naming a contact who is not in the chat gets a note, nobody is added', async () => {
+      conversations.set('convo-1', A);
+      await befriend(A, 'bob');
+      await befriend(B, 'carol');
+      await as(A).post('/api/social/conversations/convo-1/members', { userId: B }).expect(200);
+      Collab.seatAdded.mockClear();
+
+      const res = await as(B).post(message, { text: '@Carol come here' }).expect(200);
+
+      expect(res.body.invited).toEqual([]);
+      expect(res.body.notices).toEqual([
+        { code: 'only_owner_can_invite', userId: C, name: 'Carol' },
+      ]);
+      expect(Collab.seatAdded).not.toHaveBeenCalled();
+      expect(models.saveMessage.mock.calls[0][1]).toMatchObject({
+        user: B,
+        text: '@Carol come here',
+      });
+      await as(C).get('/api/social/conversations/convo-1/members').expect(403);
+    });
+
+    test('naming someone already in the chat invites nobody and notes nothing', async () => {
+      conversations.set('convo-1', A);
+      await befriend(A, 'bob');
+      await as(A).post('/api/social/conversations/convo-1/members', { userId: B }).expect(200);
+      Collab.seatAdded.mockClear();
+
+      const res = await as(A).post(message, { text: '@Bob куку' }).expect(200);
+
+      expect(res.body.invited).toEqual([]);
+      expect(res.body.notices).toEqual([]);
+      expect(Collab.seatAdded).not.toHaveBeenCalled();
+      expect(models.saveMessage).toHaveBeenCalledTimes(1);
+    });
+
+    test('a persona mention is left to the floor: the message is not marked human-only', async () => {
+      conversations.set('convo-1', A);
+      await befriend(A, 'bob');
+      await as(A).post('/api/social/conversations/convo-1/members', { userId: B }).expect(200);
+      const db = await Social.ensureSchema();
+      await Social.ensureCollection('personas');
+      await db.query(
+        `UPSERT { _key: 'p-1' } INSERT { _key: 'p-1', name: 'Vega' } UPDATE {} IN personas`,
+      );
+      await db.collection('member_of').save({
+        _from: 'personas/p-1',
+        _to: 'conversations/convo-1',
+        role: 'persona',
+        addedBy: A,
+        at: new Date().toISOString(),
+      });
+
+      const res = await as(A).post(message, { text: '@Vega how are you?' }).expect(200);
+
+      expect(res.status).toBe(200);
+      expect(models.saveMessage.mock.calls[0][1].metadata).toBeUndefined();
+
+      await as(A).post(message, { text: '@Bob ты тут?' }).expect(200);
+      expect(models.saveMessage.mock.calls[1][1]).toMatchObject({
+        text: '@Bob ты тут?',
+        metadata: { humanOnly: true },
+      });
+    });
+
+    test('the parent defaults to the last message; empty, outsider and busy are refused', async () => {
+      conversations.set('convo-1', A);
+      await befriend(A, 'bob');
+      models.getMessages.mockResolvedValueOnce([{ messageId: 'm-last', createdAt: '2026-01-01' }]);
+      await as(A).post(message, { text: 'hi @Bob' }).expect(200);
+      expect(models.saveMessage.mock.calls[0][1].parentMessageId).toBe('m-last');
+      expect(models.saveMessage.mock.calls[0][1].messageId).toMatch(/^[\w-]{8,}$/);
+
+      await as(A).post(message, { text: '   ' }).expect(400);
+      await as(C).post(message, { text: '@Alice hi' }).expect(404);
+
+      Collab.admitHumanTurn.mockResolvedValueOnce({
+        ok: false,
+        status: 409,
+        body: { type: 'collab_busy', error: 'collab_busy' },
+      });
+      models.saveMessage.mockClear();
+      const busy = await as(A).post(message, { text: 'later @Bob' });
+      expect(busy.status).toBe(409);
+      expect(busy.body.type).toBe('collab_busy');
+      expect(models.saveMessage).not.toHaveBeenCalled();
+    });
   });
 });
