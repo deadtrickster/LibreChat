@@ -2,7 +2,7 @@ import { useMemo } from 'react';
 import { useAtomValue } from 'jotai';
 import { Shapes } from 'lucide-react';
 import { useRecoilValue } from 'recoil';
-import { BarChart3, MessagesSquare, Drama } from 'lucide-react';
+import { BarChart3, MessagesSquare, Network } from 'lucide-react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useUserKeyQuery, usePersonasEnabledQuery } from 'librechat-data-provider/react-query';
 import { getConfigDefaults, getEndpointField } from 'librechat-data-provider';
@@ -18,8 +18,9 @@ import useLibraryAccess, { LIBRARY_PATH } from '~/components/Exhibit/library/acc
 import ConversationsSection from '~/components/UnifiedSidebar/ConversationsSection';
 import PersonasSidebarPanel from '~/components/Personas/wiring';
 import useSideNavLinks from '~/hooks/Nav/useSideNavLinks';
-import { ProjectIcon } from '~/components/Projects/icon';
-import { lazyWithRecovery } from '~/lib/assets/lazy';
+import { useMindMapEnabledQuery } from '~/data-provider/MindMap/queries';
+import { getRoutePanelLinks } from './routePanels';
+import { useAuthContext } from '~/hooks';
 import store from '~/store';
 
 const WorkspaceChats = lazyWithRecovery(() => import('~/components/Workspace/Chats'));
@@ -66,6 +67,8 @@ export default function useUnifiedSidebarLinks() {
     enabled: !!user && insightsFeatureEnabled,
   });
 
+  const { data: mindMap } = useMindMapEnabledQuery(!!user);
+
   const endpointType = useMemo(
     () => getEndpointField(endpointsConfig, endpoint, 'type'),
     [endpoint, endpointsConfig],
@@ -92,7 +95,12 @@ export default function useUnifiedSidebarLinks() {
     includeHidePanel: false,
     workspace: presentation === 'workspace',
   });
-  const links = useMemo(() => {
+  const sideNavLinks = useMemo(
+    () => getRoutePanelLinks(location.pathname, allSideNavLinks),
+    [location.pathname, allSideNavLinks],
+  );
+
+  const baseLinks = useMemo(() => {
     const conversationLink: NavLink = {
       title: 'com_ui_chats',
       label: '',
@@ -163,18 +171,19 @@ export default function useUnifiedSidebarLinks() {
     presentation,
   ]);
 
-  const { data: personas } = usePersonasEnabledQuery({ enabled: !!user });
-  return useMemo(() => {
-    if (personas?.enabled !== true) {
-      return links;
+  const links = useMemo(() => {
+    if (mindMap?.enabled !== true) {
+      return baseLinks;
     }
-    const personasLink: NavLink = {
-      title: 'com_ui_personas',
+    const mindMapLink: NavLink = {
+      title: 'com_ui_mindmap',
       label: '',
-      icon: Drama,
-      id: 'personas',
-      Component: PersonasSidebarPanel,
+      icon: Network,
+      id: 'mindmap',
+      onClick: () => navigate('/mindmap'),
     };
-    return [links[0], personasLink, ...links.slice(1)];
-  }, [links, personas?.enabled]);
+    return [...baseLinks, mindMapLink];
+  }, [baseLinks, mindMap?.enabled, navigate]);
+
+  return links;
 }
