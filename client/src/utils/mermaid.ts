@@ -3,6 +3,7 @@ import DOMPurify from 'dompurify';
 import { highContrastDarkTheme, highContrastLightTheme } from '@librechat/client';
 import type { IThemeRGB } from '@librechat/client';
 import {
+  EDGE_LABEL_PAD,
   artifactFlowchartConfig,
   inlineFlowchartConfig,
   mermaidBackground,
@@ -74,48 +75,6 @@ const getButtonStyles = (isDarkMode: boolean, highContrast = false): MermaidButt
   return isDarkMode ? darkButtonStyles : lightButtonStyles;
 };
 
-const baseFlowchartConfig = {
-  curve: 'basis' as const,
-  nodeSpacing: 50,
-  rankSpacing: 50,
-  diagramPadding: 8,
-  useMaxWidth: true,
-  padding: 15,
-  wrappingWidth: 200,
-  /** Default is 0/0 and mermaid draws the title at the cluster's own top edge,
-   *  so it sat on the border. Symmetric: the label lands `top` inside the
-   *  border and the box grows by `bottom` under the last row of nodes. */
-  subGraphTitleMargin: { top: 12, bottom: 12 },
-};
-
-/** Artifact renderer injects SVG directly into the DOM where foreignObject works */
-const artifactFlowchartConfig = {
-  ...baseFlowchartConfig,
-  htmlLabels: true,
-};
-
-/** Inline renderer converts SVG to a blob URL <img>; browsers block foreignObject in that context */
-const inlineFlowchartConfig = {
-  ...baseFlowchartConfig,
-  htmlLabels: false,
-};
-
-export { inlineFlowchartConfig, artifactFlowchartConfig };
-
-/** Mermaid measures an html edge label's box to the glyphs alone, so the text
- *  sits against the edge line it names. The SVG label box for the same diagram
- *  is measured in mermaid's own code and is widened by `padEdgeLabelRects`. */
-export const mermaidEdgeLabelCss = `
-.edgeLabel {
-  display: inline-block;
-  padding: 4px 10px;
-}
-`;
-
-/** Breathing room added around an edge label's background, in SVG units. */
-const EDGE_LABEL_PAD_X = 8;
-const EDGE_LABEL_PAD_Y = 3;
-
 /** Mermaid sizes the rect behind an SVG edge label to the text plus 2px, which
  *  leaves the label touching the edge line. Widen it in place: the label box is
  *  measured during mermaid's render, so no config reaches it. */
@@ -132,10 +91,10 @@ export const padEdgeLabelRects = (svgElement: Element): void => {
     if (!Number.isFinite(x) || !Number.isFinite(y) || !(width > 0) || !(height > 0)) {
       continue;
     }
-    rect.setAttribute('x', String(x - EDGE_LABEL_PAD_X));
-    rect.setAttribute('y', String(y - EDGE_LABEL_PAD_Y));
-    rect.setAttribute('width', String(width + 2 * EDGE_LABEL_PAD_X));
-    rect.setAttribute('height', String(height + 2 * EDGE_LABEL_PAD_Y));
+    rect.setAttribute('x', String(x - EDGE_LABEL_PAD.x));
+    rect.setAttribute('y', String(y - EDGE_LABEL_PAD.y));
+    rect.setAttribute('width', String(width + 2 * EDGE_LABEL_PAD.x));
+    rect.setAttribute('height', String(height + 2 * EDGE_LABEL_PAD.y));
     rect.setAttribute('data-padded', 'true');
   }
 };

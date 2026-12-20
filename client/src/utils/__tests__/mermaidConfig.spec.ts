@@ -1,6 +1,7 @@
 import fs from 'fs';
 import path from 'path';
 import {
+  EDGE_LABEL_PAD,
   artifactFlowchartConfig,
   baseFlowchartConfig,
   inlineFlowchartConfig,
@@ -101,6 +102,20 @@ describe('mermaidConfig: the one render config the client and the service share'
     expect(page).toContain(`mermaid.initialize(${JSON.stringify(config)})`);
     expect(page).toContain('#212121');
     expect(page).not.toContain('</script><script>alert');
+  });
+
+  /** The service draws the picture letibot puts in its transcript, so the edge label box
+   *  has to be widened there too - the client does it in `padEdgeLabelRects`. */
+  it('pads the edge label boxes of the rendered svg like the client does', () => {
+    const page = mermaidRenderPage({
+      source: 'graph TD;A-->B',
+      theme: 'dark',
+      width: 640,
+      bundle: '/* bundle */',
+    });
+    expect(page).toContain('g.edgeLabel rect.background');
+    expect(page).toContain(`const pad = ${JSON.stringify(EDGE_LABEL_PAD)}`);
+    expect(page).toContain('rw + 2 * pad.x');
   });
 
   it('builds the PNG image page at the requested size and canvas', () => {

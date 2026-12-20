@@ -35,7 +35,9 @@ A stack on top of LibreChat v0.8.9. Each patch is one commit with its tests.
   config and page CSS - imported by `client/src/hooks/Mermaid/useMermaid.ts`,
   `client/src/utils/mermaid.ts` and the service's `render.mjs`. The mermaid version is declared
   once, in `client/package.json`, and the service image installs that range and serves the
-  installed `mermaid/dist/mermaid.min.js` to headless chromium. See
+  installed `mermaid/dist/mermaid.min.js` to headless chromium. Its render page widens the SVG
+  edge-label boxes by the same `EDGE_LABEL_PAD` the client's `padEdgeLabelRects` uses, so the
+  picture letibot draws carries the same label padding as the in-chat diagram. See
   `services/mermaid-render/docker-compose.mermaid-render.yml` for a deploy snippet.
 
 ## Configuration

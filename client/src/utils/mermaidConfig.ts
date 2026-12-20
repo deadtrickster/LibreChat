@@ -49,6 +49,19 @@ export const inlineFlowchartConfig = {
   htmlLabels: false,
 };
 
+/** Breathing room added around an edge label's background, in SVG units. */
+export const EDGE_LABEL_PAD = { x: 8, y: 3 } as const;
+
+/** Mermaid measures an html edge label's box to the glyphs alone, so the text sits against
+ *  the edge line it names. The SVG label box is measured in mermaid's own code instead and is
+ *  widened by `EDGE_LABEL_PAD` in the client's `processMermaidSvg` and in the render page. */
+export const mermaidEdgeLabelCss = `
+.edgeLabel {
+  display: inline-block;
+  padding: 4px 10px;
+}
+`;
+
 /** The security and size bounds every renderer applies. */
 export const MERMAID_LIMITS = {
   maxTextSize: 50000,
@@ -173,7 +186,26 @@ html, body { margin: 0; padding: 0; }
     const { svg } = await mermaid.render('mermaid-render', ${inlineJson(source)});
     const host = document.getElementById('root');
     host.innerHTML = svg;
+    /** The SVG label box is measured to the glyphs plus 2px, so widen it here too: the
+     *  render service's picture has to match the in-chat diagram, and the client does the
+     *  same through padEdgeLabelRects after its own render. */
+    const pad = ${inlineJson(EDGE_LABEL_PAD)};
+    for (const rect of host.querySelectorAll('g.edgeLabel rect.background')) {
+      const rx = parseFloat(rect.getAttribute('x'));
+      const ry = parseFloat(rect.getAttribute('y'));
+      const rw = parseFloat(rect.getAttribute('width'));
+      const rh = parseFloat(rect.getAttribute('height'));
+      if (!Number.isFinite(rx) || !Number.isFinite(ry) || !(rw > 0) || !(rh > 0)) continue;
+      rect.setAttribute('x', String(rx - pad.x));
+      rect.setAttribute('y', String(ry - pad.y));
+      rect.setAttribute('width', String(rw + 2 * pad.x));
+      rect.setAttribute('height', String(rh + 2 * pad.y));
+    }
     const el = host.querySelector('svg');
+    /** The padded DOM is what the service answers: the string mermaid.render returned still
+     *  carries the label boxes measured to the glyphs. Serialize before the width and height
+     *  files are set on the element, so the svg keeps mermaid's own sizing. */
+    const rendered = el ? new XMLSerializer().serializeToString(el) : svg;
     const box = el ? el.getBoundingClientRect() : { width: ${Math.max(1, Math.floor(width))}, height: 1 };
     const view = el ? el.viewBox && el.viewBox.baseVal : null;
     const naturalW = (view && view.width) || box.width || ${Math.max(1, Math.round(width))};
@@ -188,7 +220,7 @@ html, body { margin: 0; padding: 0; }
     }
     el && el.setAttribute('width', String(w));
     el && el.setAttribute('height', String(h));
-    finish({ ok: true, svg, width: w, height: h });
+    finish({ ok: true, svg: rendered, width: w, height: h });
   } catch (error) {
     finish({ ok: false, kind: 'render', message: messageOf(error) });
   }
