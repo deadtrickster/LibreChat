@@ -4,9 +4,7 @@ import type { MessageIconProps } from '@librechat/chat/react';
 import ConvoIconURL from '~/components/Endpoints/ConvoIconURL';
 import { useShareContext } from '~/Providers/ShareContext';
 import { useGetEndpointsQuery } from '~/data-provider';
-import Icon, { UserAvatar } from '~/components/Endpoints/Icon';
-import { useRecoilValue } from 'recoil';
-import store from '~/store';
+import Icon from '~/components/Endpoints/Icon';
 import { isImageURL } from '~/utils/icons';
 import { getIconEndpoint } from '~/utils';
 
@@ -40,8 +38,6 @@ export function arePropsEqual(prev: MessageIconProps, next: MessageIconProps): b
 
 const MessageIcon = memo(({ iconData, assistant, agent }: MessageIconProps) => {
   const { isSharedConvo } = useShareContext();
-  /* The atom, not the auth context: this also renders on the unauthenticated share route. */
-  const currentUserId = useRecoilValue(store.user)?.id;
   const { data: endpointsConfig } = useGetEndpointsQuery({ enabled: isSharedConvo !== true });
 
   const agentName = agent?.name ?? '';
@@ -66,19 +62,6 @@ const MessageIcon = memo(({ iconData, assistant, agent }: MessageIconProps) => {
     [endpointsConfig, endpoint],
   );
 
-  const author = iconData?.isCreatedByUser === true ? iconData.author : undefined;
-  if (author != null && author.id !== currentUserId) {
-    return (
-      <UserAvatar
-        size={28.8}
-        avatar={author.avatar ?? ''}
-        avatarSrc=""
-        userId={author.id}
-        username={author.name}
-      />
-    );
-  }
-
   if (iconData?.isCreatedByUser !== true && isImageURL(iconURL)) {
     return (
       <ConvoIconURL
@@ -96,6 +79,7 @@ const MessageIcon = memo(({ iconData, assistant, agent }: MessageIconProps) => {
   return (
     <Icon
       isCreatedByUser={iconData?.isCreatedByUser ?? false}
+      author={iconData?.isCreatedByUser === true ? iconData.author : undefined}
       endpoint={endpoint}
       iconURL={avatarURL || endpointIconURL}
       endpointsConfig={endpointsConfig}

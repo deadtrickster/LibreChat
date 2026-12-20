@@ -60,7 +60,7 @@ type UserAvatarProps = {
   className?: string;
 };
 
-export const UserAvatar = memo(
+const UserAvatar = memo(
   ({ size, avatar, avatarSrc, userId, username, className }: UserAvatarProps) => {
     const [resolved, setResolved] = React.useState(() => resolveAvatar(userId, avatar, avatarSrc));
 
@@ -108,6 +108,19 @@ const Icon: React.FC<IconProps> = memo((props) => {
   const avatarSrc = useAvatar(user);
   const localize = useLocalize();
 
+  const { author } = props;
+  if (isCreatedByUser && author != null && author.id !== user?.id) {
+    return (
+      <UserAvatar
+        size={size}
+        avatarSrc=""
+        username={author.name}
+        userId={author.id}
+        avatar={author.avatar ?? ''}
+        className={props.className}
+      />
+    );
+  }
   if (isCreatedByUser) {
     const username = user?.name ?? user?.username ?? localize('com_nav_user');
     return (
