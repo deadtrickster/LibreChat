@@ -17,6 +17,7 @@ const {
 } = require('@librechat/api');
 const getLogStores = require('~/cache/getLogStores');
 const { installShareUpdates } = require('~/server/services/Artifacts/shareUpdates');
+const { installPersonaHooks } = require('~/server/services/Personas/runtime');
 
 const messageBudget = createMessageBudgetReader();
 const channelStorageConfig = createChannelStorageConfigReader();
@@ -45,6 +46,8 @@ const methods = createMethods(mongoose, {
 /* A saved message may edit an artifact that was shared to artifactd; the hook
  * republishes changed shared artifacts off the save path (R623). */
 installShareUpdates(methods, methods);
+/* Every saved message lets the personas of its conversation decide whether to speak. */
+installPersonaHooks(methods);
 
 const seedDatabase = async () => {
   await methods.initializeRoles();

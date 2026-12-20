@@ -459,7 +459,7 @@ async function isMember(conversationId, userId) {
   return Boolean(await models().getConvo(String(userId), String(conversationId)));
 }
 
-/** Conversations this user was added to, and the ones they own that have other members. */
+/** Conversations others added this user to, with their owners. */
 async function sharedConversations(userId) {
   if (!isEnabled()) {
     return [];
@@ -469,19 +469,15 @@ async function sharedConversations(userId) {
     db,
     aql`
     FOR e IN member_of
-      FILTER e._from == ${userRef(userId)}
+      FILTER e._from == ${userRef(userId)} AND e.role == 'member'
       LET c = DOCUMENT(e._to)
-      FILTER e.role == 'member' OR LENGTH(
-        FOR o IN member_of FILTER o._to == e._to AND o._from != e._from LIMIT 1 RETURN 1) > 0
       SORT e.at DESC
       RETURN { conversationId: c._key, owner: c.owner, addedBy: e.addedBy, at: e.at }`,
   );
 }
 
 async function sharedWithMe(userId) {
-  return (await sharedConversations(userId))
-    .filter((row) => row.owner !== String(userId))
-    .map((row) => row.conversationId);
+  return (await sharedConversations(userId)).map((row) => row.conversationId);
 }
 
 module.exports = {

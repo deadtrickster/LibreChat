@@ -2,9 +2,9 @@ import { useMemo } from 'react';
 import { useAtomValue } from 'jotai';
 import { Shapes } from 'lucide-react';
 import { useRecoilValue } from 'recoil';
-import { SectionIcons } from '@librechat/client';
+import { BarChart3, MessagesSquare, Drama } from 'lucide-react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { useUserKeyQuery } from 'librechat-data-provider/react-query';
+import { useUserKeyQuery, usePersonasEnabledQuery } from 'librechat-data-provider/react-query';
 import { getConfigDefaults, getEndpointField } from 'librechat-data-provider';
 import type { TEndpointsConfig } from 'librechat-data-provider';
 import type { NavLink } from '~/common';
@@ -16,10 +16,7 @@ import {
 import { useGetEndpointsQuery, useGetStartupConfig, useInsightsAccessQuery } from '~/data-provider';
 import useLibraryAccess, { LIBRARY_PATH } from '~/components/Exhibit/library/access';
 import ConversationsSection from '~/components/UnifiedSidebar/ConversationsSection';
-import { insightsAvailable } from '~/components/Insights/available';
-import { leaveGuardAtom } from '~/components/Workspace/Page/guard';
-import { toPanelLinks, toWorkspaceLinks } from './workspaceLinks';
-import { useAuthContext, useProjectsAccess } from '~/hooks';
+import PersonasPanel from '~/components/Personas/PersonasPanel';
 import useSideNavLinks from '~/hooks/Nav/useSideNavLinks';
 import { ProjectIcon } from '~/components/Projects/icon';
 import { lazyWithRecovery } from '~/lib/assets/lazy';
@@ -166,20 +163,18 @@ export default function useUnifiedSidebarLinks() {
     presentation,
   ]);
 
+  const { data: personas } = usePersonasEnabledQuery({ enabled: !!user });
   return useMemo(() => {
-    if (presentation !== 'workspace') {
-      return toPanelLinks(links, guard);
+    if (personas?.enabled !== true) {
+      return links;
     }
-    return toWorkspaceLinks(links, {
-      guard,
-      pathname: location.pathname,
-      search: location.search,
-      navigate,
-      section: (link) => ({
-        ...link,
-        title: workspaceTitles[link.id] ?? link.title,
-        Component: link.id === 'agents' ? WorkspaceAgents : link.Component,
-      }),
-    });
-  }, [guard, links, presentation, location.pathname, location.search, navigate]);
+    const personasLink: NavLink = {
+      title: 'com_ui_personas',
+      label: '',
+      icon: Drama,
+      id: 'personas',
+      Component: PersonasPanel,
+    };
+    return [links[0], personasLink, ...links.slice(1)];
+  }, [links, personas?.enabled]);
 }

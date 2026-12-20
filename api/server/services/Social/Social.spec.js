@@ -291,8 +291,5 @@ describeArango('Social graph', () => {
         expect.objectContaining({ conversationId: 'convo-2', owner: C }),
       ]),
     );
-    expect(await Social.sharedConversations(A)).toEqual([
-      expect.objectContaining({ conversationId: 'convo-1', owner: A }),
-    ]);
   });
 });
