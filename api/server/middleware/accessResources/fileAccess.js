@@ -2,6 +2,7 @@ const { logger } = require('@librechat/data-schemas');
 const { canReadFile } = require('@librechat/api');
 const { getResourcePermissionsMap } = require('~/server/services/PermissionService');
 const { getAgents, getFiles } = require('~/models');
+const Collab = require('~/server/services/Collab');
 
 const denyFileAccess = (res) =>
   res.status(403).json({
@@ -40,9 +41,35 @@ const fileAccess = async (req, res, next) => {
       });
     }
 
-    const canRead = await canReadFile(
-      { id: userId, role: userRole, tenantId: req.user?.tenantId },
-      file,
+    const fileTenantId = getTenantId(file.tenantId);
+    const userTenantId = getTenantId(req.user?.tenantId);
+    // Tenant-scoped files are restricted to their tenant. Legacy files without
+    // tenantId remain governed by owner/agent ACLs for non-tenant migrations.
+    if (fileTenantId && fileTenantId !== userTenantId) {
+      logger.warn(
+        `[fileAccess] User ${userId} denied cross-tenant access to file ${fileId} (route ${req.originalUrl})`,
+      );
+      return denyFileAccess(res);
+    }
+
+    if (file.user && file.user.toString() === userId) {
+      req.fileAccess = { file };
+      return next();
+    }
+
+    /** A file uploaded into a shared conversation is readable by its participants. */
+    if (file.conversationId && Collab.enabled()) {
+      const access = await Collab.resolveAccess(file.conversationId, userId);
+      const authorIds = [...Collab.getAuthorIds(access.ownerConvo), userId];
+      if (access.role != null && access.shared && authorIds.includes(String(file.user))) {
+        req.fileAccess = { file };
+        return next();
+      }
+    }
+
+    /** Agent-based access (file inherits agent permissions) */
+    const hasAgentAccess = await hasAgentBasedFileAccess(
+      { userId, role: userRole, fileId, fileOwner: file.user },
       { getAgents, getResourcePermissionsMap },
     );
     if (canRead) {

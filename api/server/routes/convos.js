@@ -84,6 +84,7 @@ const {
   pendingBackgroundToolCompletions,
 } = require('~/server/services/Endpoints/agents/backgroundCompletion');
 const getLogStores = require('~/cache/getLogStores');
+const Collab = require('~/server/services/Collab');
 const db = require('~/models');
 
 const imports = require('./imports');
@@ -260,6 +261,29 @@ const conversationPullRequestsHandler = createConversationPullRequestsHandler({
 });
 router.use(requireJwtAuth);
 
+/**
+ * The caller's document for a conversation. A member's seat is created on first open and
+ * dropped once they are no longer a member; it shows the owner's title unless renamed.
+ */
+async function getConvoForViewer(userId, conversationId) {
+  const stored = await db.getConvo(userId, conversationId);
+  if (!Collab.enabled() || (stored != null && !Collab.isSeat(stored))) {
+    return stored;
+  }
+  const access = await Collab.resolveAccess(conversationId, userId);
+  if (access.role !== 'member') {
+    if (stored != null) {
+      await Collab.dropSeat(conversationId, userId);
+    }
+    return null;
+  }
+  const seat = stored ?? (await Collab.ensureSeat(access, userId));
+  if (seat == null || seat.titleSetByUser) {
+    return seat;
+  }
+  return { ...seat, title: access.ownerConvo.title ?? seat.title };
+}
+
 const isValidProjectFilter = (projectId) =>
   !projectId || projectId === 'unassigned' || /^[a-f\d]{24}$/i.test(projectId);
 
@@ -356,18 +380,80 @@ router.get(
 );
 router.get('/:parentConversationId/subagents/:threadId', subagentThreadViewHandler);
 
+const COLLAB_PING_MS = 25_000;
+const COLLAB_RECHECK_MS = 60_000;
+
+/**
+ * Live events of a shared conversation: turns starting and ending, typing, persona activity,
+ * membership changes. Server-sent; the stream ends when the caller stops being a participant.
+ */
+router.get('/:conversationId/events', async (req, res) => {
+  const { conversationId } = req.params;
+  const userId = req.user.id;
+  if (!(await Collab.isParticipant(conversationId, userId))) {
+    return res.status(404).end();
+  }
+  res.setHeader('Content-Type', 'text/event-stream');
+  res.setHeader('Cache-Control', 'no-cache, no-transform');
+  res.setHeader('Connection', 'keep-alive');
+  res.setHeader('X-Accel-Buffering', 'no');
+  res.flushHeaders();
+
+  let closed = false;
+  const write = (event) => {
+    if (!closed) {
+      res.write(`event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`);
+    }
+  };
+  const close = () => {
+    if (closed) {
+      return;
+    }
+    write({ type: 'revoked', conversationId });
+    closed = true;
+    res.end();
+  };
+  const unsubscribe = Collab.subscribe(conversationId, (event) => {
+    if (event.type === 'member_removed' && String(event.userId) === userId) {
+      return close();
+    }
+    if (event.type === 'deleted') {
+      write(event);
+      return close();
+    }
+    write(event);
+  });
+  const ping = setInterval(() => !closed && res.write(': ping\n\n'), COLLAB_PING_MS);
+  const recheck = setInterval(async () => {
+    if (!(await Collab.isParticipant(conversationId, userId).catch(() => true))) {
+      close();
+    }
+  }, COLLAB_RECHECK_MS);
+  req.on('close', () => {
+    closed = true;
+    clearInterval(ping);
+    clearInterval(recheck);
+    unsubscribe();
+  });
+  write({ type: 'ready', conversationId });
+});
+
+/** A participant is typing; personas hold back and the others see an indicator. */
+router.post('/:conversationId/typing', async (req, res) => {
+  const { conversationId } = req.params;
+  if (!(await Collab.isParticipant(conversationId, req.user.id))) {
+    return res.status(404).end();
+  }
+  Collab.publish(conversationId, {
+    type: 'typing',
+    actor: { kind: 'user', id: req.user.id, name: req.user.name || req.user.username },
+  });
+  res.status(204).end();
+});
+
 router.get(
   '/:conversationId',
-  createGetConversationHandler({
-    getConvo: db.getConvoForDisplay,
-    jobs: GenerationJobManager,
-    logger,
-    resolveTarget: createSavedSpecTargetResolver({
-      getAppConfig,
-      getEndpointsConfig,
-      getEndpointModelsConfig,
-    }),
-  }),
+  createGetConversationHandler({ getConvo: getConvoForViewer, jobs: GenerationJobManager, logger }),
 );
 
 router.get('/:conversationId/title/stream', titleStreamHandler);
@@ -591,6 +677,20 @@ router.delete('/', configMiddleware, async (req, res) => {
     let cancellationPlan;
     let checkpointDeletion;
     let dbResponse;
+    let sharedByOwner = false;
+    if (filter.conversationId && Collab.enabled()) {
+      const stored = await db.getConvo(req.user.id, filter.conversationId);
+      if (Collab.isSeat(stored)) {
+        /* Deleting a seat is leaving: the shared history belongs to the owner. */
+        await Collab.leave(filter.conversationId, req.user.id);
+        return res.status(201).json({
+          acknowledged: true,
+          deletedCount: 1,
+          conversationIds: [filter.conversationId],
+        });
+      }
+      sharedByOwner = stored?.collabOwner === req.user.id;
+    }
     if (filter.conversationId) {
       checkpointDeletion = await openCheckpointDeletion(
         req.user.id,
@@ -684,7 +784,10 @@ router.delete('/', configMiddleware, async (req, res) => {
       );
     }
     await checkpointDeletion?.acknowledge();
-    res.status(201).json(await files.settle(dbResponse));
+    if (sharedByOwner && deletedConversationIds.includes(filter.conversationId)) {
+      await Collab.dissolve(filter.conversationId, req.user.id);
+    }
+    res.status(201).json(dbResponse);
   } catch (error) {
     logger.error('Error clearing conversations', error);
     res.status(500).send('Error clearing conversations');
@@ -698,7 +801,9 @@ router.delete('/all', configMiddleware, async (req, res) => {
         ? req.user.tenantId
         : undefined;
     const checkpointer = req.config?.endpoints?.[EModelEndpoint.agents]?.checkpointer;
-    const files = openChatFiles(req, db);
+    if (Collab.enabled()) {
+      await Collab.leaveAll(req.user.id);
+    }
     /** Fences new child admission for this owner, drains the live ones, and deletes
      * inside that fence: a child admitted on another replica mid-deletion would
      * otherwise keep running against conversations that no longer exist. */
@@ -873,6 +978,9 @@ router.post('/fork', forkIpLimiter, forkUserLimiter, configMiddleware, async (re
     /** @type {TForkConvoRequest} */
     const { conversationId, messageId, option, splitAtTarget, latestMessageId, excludeFiles } =
       req.body;
+    if (await Collab.rejectIfShared(req, res, conversationId)) {
+      return;
+    }
     const result = await forkConversation({
       requestUserId: req.user.id,
       originalConvoId: conversationId,
@@ -912,6 +1020,9 @@ router.post(
     const { conversationId, title } = req.body;
 
     try {
+      if (await Collab.rejectIfShared(req, res, conversationId)) {
+        return;
+      }
       const result = await duplicateConversation({
         userId: req.user.id,
         conversationId,

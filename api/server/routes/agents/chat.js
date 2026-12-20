@@ -32,6 +32,7 @@ const { negotiateExistingGenerationProtocol } = require('~/server/controllers/ag
 const { initializeClient } = require('~/server/services/Endpoints/agents');
 const backgroundSignIn = require('~/server/services/BackgroundSignIn');
 const guardSubagentThreadTurn = require('~/server/middleware/validate/subagentThreadTurn');
+const guardCollabTurn = require('~/server/middleware/validate/collabTurn');
 const AgentController = require('~/server/controllers/agents/request');
 const ResumeController = require('~/server/controllers/agents/resume');
 const addTitle = require('~/server/services/Endpoints/agents/title');
@@ -87,14 +88,7 @@ router.use(checkAgentAccess);
 router.use(checkAgentResourceAccess);
 router.use(validateChatConvoAccess);
 router.use(guardSubagentThreadTurn);
-router.use(
-  createQueuedSessionMiddleware({
-    getKey: () => process.env.CREDS_KEY,
-    getQueuedOpenIDSession,
-    createOpenIDSessionTokenProvider,
-  }),
-);
-router.use(backgroundSignIn.attach);
+router.use(guardCollabTurn);
 router.use(buildEndpointOption);
 router.use(
   createOpenIDTokenRefresh({

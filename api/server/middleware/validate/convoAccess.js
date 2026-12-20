@@ -4,6 +4,7 @@ const { Constants, ViolationTypes, Time } = require('librechat-data-provider');
 const denyRequest = require('~/server/middleware/denyRequest');
 const { logViolation, getLogStores } = require('~/cache');
 const { searchConversation } = require('~/models');
+const Collab = require('~/server/services/Collab');
 
 const { USE_REDIS, CONVO_ACCESS_VIOLATION_SCORE: score = 0 } = process.env ?? {};
 
@@ -68,6 +69,10 @@ const checkConvoAccess = async (req, res, next, select) => {
       return next();
     }
 
+    if (conversation.user !== userId || conversation.collabOwner) {
+      return await validateSharedConvoAccess(req, res, next, conversationId, userId);
+    }
+
     if (conversation.user !== userId) {
       const errorMessage = {
         type,
@@ -95,17 +100,57 @@ const checkConvoAccess = async (req, res, next, select) => {
   }
 };
 
-const validateConvoAccess = (req, res, next) =>
-  checkConvoAccess(req, res, next, '-messages +sessionStarted');
+/**
+ * Shared conversations: the owner proceeds with their own document, a member with their seat.
+ * Neither is cached, so removing a member cuts access on the next request.
+ */
+async function validateSharedConvoAccess(req, res, next, conversationId, userId) {
+  const access = await Collab.resolveAccess(conversationId, userId);
+  if (access.role === 'owner') {
+    req.resolvedConversation = access.ownerConvo;
+    if (access.shared) {
+      req.collab = {
+        role: 'owner',
+        ownerId: userId,
+        conversationId,
+        authorIds: Collab.getAuthorIds(access.ownerConvo),
+      };
+    }
+    return next();
+  }
+  if (access.role === 'member') {
+    const seat = access.seat ?? (await Collab.ensureSeat(access, userId));
+    req.resolvedConversation = seat;
+    req.collab = {
+      role: 'member',
+      ownerId: access.ownerId,
+      conversationId,
+      authorIds: [...new Set([...Collab.getAuthorIds(access.ownerConvo), userId])],
+    };
+    return next();
+  }
+  if (access.seat && Collab.isSeat(access.seat)) {
+    await Collab.dropSeat(conversationId, userId);
+  }
+  const errorMessage = {
+    type: ViolationTypes.CONVO_ACCESS,
+    error: 'User not authorized for this conversation',
+  };
+  if (getLogStores(ViolationTypes.CONVO_ACCESS)) {
+    await logViolation(req, res, ViolationTypes.CONVO_ACCESS, errorMessage, score);
+  }
+  return await denyRequest(req, res, errorMessage);
+}
 
-/** Chat ingress: the turn context anchor is read with the conversation, not in a read of its own. */
-const validateChatConvoAccess = (req, res, next) =>
-  checkConvoAccess(
-    req,
-    res,
-    next,
-    withContextAnchorSelect(req.config, '-messages +sessionStarted'),
-  );
+/** Drops the cached access marker so the next request sees the conversation as shared. */
+async function forgetConvoAccess(userId, conversationId) {
+  const cache = getLogStores(ViolationTypes.CONVO_ACCESS);
+  if (!cache) {
+    return;
+  }
+  const namespace = ViolationTypes.CONVO_ACCESS;
+  await cache.delete(`${isEnabled(USE_REDIS) ? namespace : ''}:${userId}:${conversationId}`);
+}
 
 module.exports = validateConvoAccess;
-module.exports.validateChatConvoAccess = validateChatConvoAccess;
+module.exports.forgetConvoAccess = forgetConvoAccess;

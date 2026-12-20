@@ -56,8 +56,8 @@ const {
   backfillSharedLinkFiles,
   getMessages,
   getRoleByName,
-} = db;
-const { slotHandlers, chatArtifacts, chatArtifactHandlers } = require('~/server/services/Exhibits');
+} = require('~/models');
+const Collab = require('~/server/services/Collab');
 const { getStrategyFunctions } = require('~/server/services/Files/strategies');
 const { cleanFileName, getContentDisposition } = require('~/server/utils/files');
 const canAccessSharedLink = require('~/server/middleware/canAccessSharedLink');
@@ -525,6 +525,9 @@ router.post(
         return res.status(400).json({ message: 'snapshotFiles must be a boolean' });
       }
 
+      if (await Collab.rejectIfShared(req, res, req.params.conversationId)) {
+        return;
+      }
       const expiredAt = await resolveSharedLinkExpiration(req, req.params.conversationId);
       if (expiredAt != null && !isActiveExpirationDate(expiredAt)) {
         return res.status(404).end();

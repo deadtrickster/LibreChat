@@ -56,6 +56,7 @@ const {
   createMessageRequestValidation,
   prepareMessageRequestValidation,
 } = require('~/server/middleware');
+const Collab = require('~/server/services/Collab');
 const db = require('~/models');
 
 const retentionStore = { stampForcedRetention: db.stampForcedRetention };
@@ -95,40 +96,38 @@ const storedMessageMutationMiddleware = [
 ];
 
 router.use(requireJwtAuth);
-const playground = {
-  resolveAuthor: createPlaygroundAuthor({
-    checkAccess,
-    getRoleByName: db.getRoleByName,
-    getEndpointsConfig,
-    getModelsConfig: (...args) =>
-      require('~/server/controllers/ModelController').getModelsConfig(...args),
-    getAgentWithVersionCount: db.getAgentWithVersionCount,
-    checkPermission: (...args) =>
-      require('~/server/services/PermissionService').checkPermission(...args),
-  }),
-  retentionStore,
-  lease: db,
-  getPlayground: db.getPlayground,
-  changePlayground: db.changePlayground,
-  jobs: GenerationJobManager,
-  logger,
-};
-router.get(
-  '/playground/:conversationId',
-  configMiddleware,
-  requirePlayground,
-  validateMessageReq,
-  playgroundHandler(false, playground),
-);
-router.post(
-  '/playground/:conversationId',
-  configMiddleware,
-  requirePlayground,
-  validateMessageReq,
-  rejectToolCallPreviewWrites,
-  filterStoredMessageContent,
-  playgroundHandler(true, playground),
-);
+
+const SHARED_ACCESS_REVOKED = Symbol('sharedAccessRevoked');
+const SHARED_MESSAGE_SELECT = CLIENT_MESSAGE_SELECT.split(' ')
+  .filter((field) => field !== '-user')
+  .join(' ');
+
+/**
+ * Every participant's rows of a shared conversation, each human message with its author.
+ * Null when the conversation is not shared with the caller, so the owner-only path applies.
+ */
+async function readSharedMessages(req, conversationId) {
+  if (!Collab.enabled() || !conversationId || conversationId === 'new') {
+    return null;
+  }
+  const access = await Collab.resolveAccess(conversationId, req.user.id);
+  if (access.role === 'member') {
+    if (!access.seat) {
+      await Collab.ensureSeat(access, req.user.id);
+    }
+  } else if (access.role == null && Collab.isSeat(access.seat)) {
+    await Collab.dropSeat(conversationId, req.user.id);
+    return SHARED_ACCESS_REVOKED;
+  } else if (!(access.role === 'owner' && access.shared)) {
+    return null;
+  }
+  const authorIds = [...new Set([...Collab.getAuthorIds(access.ownerConvo), req.user.id])];
+  const messages = await db.getMessages(
+    Collab.sharedHistoryFilter({ conversationId }, authorIds),
+    SHARED_MESSAGE_SELECT,
+  );
+  return Collab.attachAuthors(messages);
+}
 router.post(
   '/:conversationId/owner-text',
   createPrivateTextView({
@@ -454,6 +453,16 @@ router.get('/:conversationId', prepareMessageRequestValidation, async (req, res)
             (error) => ({ error }),
           )
       : null;
+
+    const sharedMessages = await readSharedMessages(req, conversationId);
+    if (sharedMessages === SHARED_ACCESS_REVOKED) {
+      return res.status(404).json({ error: 'Conversation not found' });
+    }
+    if (sharedMessages != null) {
+      await validation.promise.catch(() => undefined);
+      await messagesPromise;
+      return res.status(200).json(await previewToolCalls(sharedMessages));
+    }
 
     const validationResult = await validation.promise;
     if (!validationResult.ok) {

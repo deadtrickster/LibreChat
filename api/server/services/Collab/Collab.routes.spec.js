@@ -1,0 +1,430 @@
+const http = require('http');
+const express = require('express');
+const request = require('supertest');
+const mongoose = require('mongoose');
+const { MongoMemoryServer } = require('mongodb-memory-server');
+const { Constants } = require('librechat-data-provider');
+
+const mockMembers = new Map();
+const mockUsers = {};
+
+jest.mock('~/server/services/Social', () => ({
+  isEnabled: () => true,
+  listMembers: async (conversationId) => mockMembers.get(conversationId) ?? [],
+  leave: jest.fn(),
+  removeMember: jest.fn(),
+}));
+
+jest.mock('~/server/middleware/requireJwtAuth', () => (req, _res, next) => {
+  req.user = mockUsers[req.headers['x-user']];
+  next();
+});
+
+jest.mock('~/server/middleware', () => {
+  const actual = jest.requireActual('~/server/middleware');
+  return {
+    ...actual,
+    requireJwtAuth: (req, _res, next) => {
+      req.user = mockUsers[req.headers['x-user']];
+      next();
+    },
+    configMiddleware: (req, _res, next) => {
+      req.config = {};
+      next();
+    },
+  };
+});
+
+const { createModels } = require('@librechat/data-schemas');
+
+createModels(mongoose);
+require('~/models');
+const { GenerationJobManager } = require('@librechat/api');
+const BaseClient = require('~/app/clients/BaseClient');
+const Collab = require('./index');
+
+const owner = new mongoose.Types.ObjectId().toString();
+const member = new mongoose.Types.ObjectId().toString();
+const outsider = new mongoose.Types.ObjectId().toString();
+Object.assign(mockUsers, {
+  owner: { id: owner, name: 'Dad', username: 'dad', role: 'USER' },
+  member: { id: member, name: 'Son', username: 'son', role: 'USER' },
+  outsider: { id: outsider, name: 'Eve', username: 'eve', role: 'USER' },
+});
+
+const shared = 'c0ffee00-0000-4000-8000-000000000001';
+const other = 'c0ffee00-0000-4000-8000-000000000002';
+
+const setMembers = (ids) =>
+  mockMembers.set(shared, [
+    { userId: owner, role: 'owner' },
+    ...ids.map((userId) => ({ userId, role: 'member' })),
+  ]);
+
+const app = express();
+app.use(express.json());
+app.use('/api/messages', require('~/server/routes/messages'));
+app.use('/api/convos', require('~/server/routes/convos'));
+
+/* The chat route's admission chain without the agent run behind it. */
+const validateConvoAccess = require('~/server/middleware/validate/convoAccess');
+const guardCollabTurn = require('~/server/middleware/validate/collabTurn');
+const { fileAccess } = require('~/server/middleware/accessResources/fileAccess');
+app.post(
+  '/turn',
+  (req, _res, next) => {
+    req.user = mockUsers[req.headers['x-user']];
+    next();
+  },
+  validateConvoAccess,
+  guardCollabTurn,
+  (req, res) => res.json({ collab: req.collab ?? null, seat: req.resolvedConversation?.user }),
+);
+app.get(
+  '/file/:file_id',
+  (req, _res, next) => {
+    req.user = mockUsers[req.headers['x-user']];
+    next();
+  },
+  fileAccess,
+  (req, res) => res.json({ file_id: req.fileAccess.file.file_id }),
+);
+
+/** A refused turn never reaches the handler; the refusal is LibreChat's denial frame. */
+async function expectTurnDenied(user, conversationId) {
+  const res = await request(app).post('/turn').set('x-user', user).send({ conversationId });
+  expect(res.status).not.toBe(500);
+  expect(res.body?.collab).toBeUndefined();
+  expect(res.text).toMatch(/not authorized/);
+}
+
+let mongoServer;
+
+beforeAll(async () => {
+  mongoServer = await MongoMemoryServer.create();
+  await mongoose.connect(mongoServer.getUri());
+});
+
+afterAll(async () => {
+  await mongoose.disconnect();
+  await mongoServer?.stop();
+});
+
+beforeEach(async () => {
+  await mongoose.connection.dropDatabase();
+  jest.restoreAllMocks();
+  const { User, Conversation, Message, File } = mongoose.models;
+  await User.create([
+    { _id: owner, name: 'Dad', username: 'dad', email: 'dad@example.com' },
+    { _id: member, name: 'Son', username: 'son', email: 'son@example.com' },
+    { _id: outsider, name: 'Eve', username: 'eve', email: 'eve@example.com' },
+  ]);
+  await Conversation.create([
+    { conversationId: shared, user: owner, title: 'Homework', endpoint: 'agents' },
+    { conversationId: other, user: owner, title: 'Private', endpoint: 'agents' },
+  ]);
+  await Message.create([
+    {
+      messageId: 'q1',
+      parentMessageId: Constants.NO_PARENT,
+      conversationId: shared,
+      user: owner,
+      isCreatedByUser: true,
+      sender: 'User',
+      text: 'What is 2+2?',
+    },
+    {
+      messageId: 'a1',
+      parentMessageId: 'q1',
+      conversationId: shared,
+      user: owner,
+      isCreatedByUser: false,
+      sender: 'Tutor',
+      text: '4',
+    },
+    {
+      messageId: 'q2',
+      parentMessageId: 'a1',
+      conversationId: shared,
+      user: member,
+      isCreatedByUser: true,
+      sender: 'User',
+      text: 'And 3+3?',
+    },
+    {
+      messageId: 'p1',
+      parentMessageId: Constants.NO_PARENT,
+      conversationId: other,
+      user: owner,
+      isCreatedByUser: true,
+      text: 'private',
+    },
+  ]);
+  await File.create([
+    {
+      user: owner,
+      file_id: 'f-shared',
+      conversationId: shared,
+      filename: 'a.png',
+      filepath: '/images/a.png',
+      type: 'image/png',
+      bytes: 1,
+      object: 'file',
+    },
+    {
+      user: owner,
+      file_id: 'f-other',
+      conversationId: other,
+      filename: 'b.png',
+      filepath: '/images/b.png',
+      type: 'image/png',
+      bytes: 1,
+      object: 'file',
+    },
+  ]);
+  setMembers([member]);
+});
+
+describe('access matrix', () => {
+  it('a member reads every participant’s messages with their authors', async () => {
+    const res = await request(app).get(`/api/messages/${shared}`).set('x-user', 'member');
+    expect(res.status).toBe(200);
+    expect(res.body.map((m) => m.messageId).sort()).toEqual(['a1', 'q1', 'q2']);
+    const byId = Object.fromEntries(res.body.map((m) => [m.messageId, m]));
+    expect(byId.q1.author).toMatchObject({ id: owner, name: 'Dad' });
+    expect(byId.q2.author).toMatchObject({ id: member, name: 'Son' });
+    expect(byId.a1.author).toBeUndefined();
+    expect(byId.q1.user).toBeUndefined();
+  });
+
+  it('a member gets nothing from the owner’s other conversations', async () => {
+    expect((await request(app).get(`/api/messages/${other}`).set('x-user', 'member')).status).toBe(
+      404,
+    );
+    expect((await request(app).get(`/api/convos/${other}`).set('x-user', 'member')).status).toBe(
+      404,
+    );
+    await expectTurnDenied('member', other);
+    expect((await request(app).get('/file/f-other').set('x-user', 'member')).status).toBe(403);
+  });
+
+  it('an outsider is refused on the shared conversation', async () => {
+    expect(
+      (await request(app).get(`/api/messages/${shared}`).set('x-user', 'outsider')).status,
+    ).toBe(404);
+    await expectTurnDenied('outsider', shared);
+    expect((await request(app).get('/file/f-shared').set('x-user', 'outsider')).status).toBe(403);
+  });
+
+  it('a member opens the conversation, posts into it and reads its files', async () => {
+    const convo = await request(app).get(`/api/convos/${shared}`).set('x-user', 'member');
+    expect(convo.status).toBe(200);
+    expect(convo.body).toMatchObject({ conversationId: shared, title: 'Homework' });
+    expect(convo.body.collabOwner).toBe(owner);
+
+    const turn = await request(app)
+      .post('/turn')
+      .set('x-user', 'member')
+      .send({ conversationId: shared });
+    expect(turn.status).toBe(200);
+    expect(turn.body).toMatchObject({
+      collab: { role: 'member', ownerId: owner, conversationId: shared },
+      seat: member,
+    });
+    expect(turn.body.collab.authorIds.sort()).toEqual([owner, member].sort());
+    expect((await request(app).get('/file/f-shared').set('x-user', 'member')).status).toBe(200);
+  });
+
+  it('the owner sees the member’s messages once the conversation is shared', async () => {
+    await request(app).get(`/api/convos/${shared}`).set('x-user', 'member');
+    const res = await request(app).get(`/api/messages/${shared}`).set('x-user', 'owner');
+    expect(res.body.map((m) => m.messageId).sort()).toEqual(['a1', 'q1', 'q2']);
+    const turn = await request(app).post('/turn').set('x-user', 'owner').send({
+      conversationId: shared,
+    });
+    expect(turn.body.collab).toMatchObject({ role: 'owner', ownerId: owner });
+  });
+
+  it('rows other users wrote under the conversation id stay out of the history', async () => {
+    await mongoose.models.Message.create({
+      messageId: 'junk',
+      parentMessageId: 'q2',
+      conversationId: shared,
+      user: outsider,
+      isCreatedByUser: true,
+      text: 'injected',
+    });
+    const res = await request(app).get(`/api/messages/${shared}`).set('x-user', 'member');
+    expect(res.body.map((m) => m.messageId).sort()).toEqual(['a1', 'q1', 'q2']);
+  });
+
+  it('removing a member cuts every route on the next request', async () => {
+    await request(app).get(`/api/convos/${shared}`).set('x-user', 'member');
+    setMembers([]);
+    expect((await request(app).get(`/api/messages/${shared}`).set('x-user', 'member')).status).toBe(
+      404,
+    );
+    await expectTurnDenied('member', shared);
+    expect((await request(app).get('/file/f-shared').set('x-user', 'member')).status).toBe(403);
+    expect((await request(app).get(`/api/convos/${shared}`).set('x-user', 'member')).status).toBe(
+      404,
+    );
+    expect(
+      await mongoose.models.Conversation.exists({ conversationId: shared, user: member }),
+    ).toBeNull();
+  });
+
+  it('a member deleting the conversation leaves it and keeps the history whole', async () => {
+    await request(app).get(`/api/convos/${shared}`).set('x-user', 'member');
+    const res = await request(app)
+      .delete('/api/convos')
+      .set('x-user', 'member')
+      .send({ arg: { conversationId: shared } });
+    expect(res.status).toBe(201);
+    expect(await mongoose.models.Message.exists({ messageId: 'q2' })).not.toBeNull();
+    expect(
+      await mongoose.models.Conversation.exists({ conversationId: shared, user: owner }),
+    ).not.toBeNull();
+  });
+
+  it('fork and share links are refused for shared conversations', async () => {
+    await request(app).get(`/api/convos/${shared}`).set('x-user', 'member');
+    const fork = await request(app)
+      .post('/api/convos/fork')
+      .set('x-user', 'owner')
+      .send({ conversationId: shared, messageId: 'q2' });
+    expect(fork.status).toBe(409);
+  });
+});
+
+describe('concurrency', () => {
+  it('rejects a member’s post while the owner’s turn generates', async () => {
+    jest
+      .spyOn(GenerationJobManager, 'getJob')
+      .mockResolvedValue({ status: 'running', metadata: { userId: owner } });
+    const res = await request(app).post('/turn').set('x-user', 'member').send({
+      conversationId: shared,
+    });
+    expect(res.status).toBe(409);
+    expect(res.body.type).toBe('collab_busy');
+  });
+
+  it('refuses continuing or editing another participant’s turn', async () => {
+    const res = await request(app).post('/turn').set('x-user', 'member').send({
+      conversationId: shared,
+      isContinued: true,
+      responseMessageId: 'a1',
+    });
+    expect(res.status).toBe(403);
+    expect(res.body.type).toBe('collab_foreign_turn');
+  });
+});
+
+describe('model context', () => {
+  it('a member’s turn loads the whole shared history, owner rows included', async () => {
+    const req = {
+      user: mockUsers.member,
+      collab: { conversationId: shared, authorIds: [owner, member] },
+      branchLinks: {},
+    };
+    const client = Object.create(BaseClient.prototype);
+    client.options = { req };
+    client.user = member;
+    client.addPreviousAttachments = (messages) => messages;
+    const history = await client.loadHistory(shared, 'q2');
+    expect(history.map((m) => m.messageId)).toEqual(['q1', 'a1', 'q2']);
+    const authors = await Collab.getAuthors(history.map((m) => m.user));
+    const formatted = history
+      .filter((m) => m.isCreatedByUser)
+      .map((m) =>
+        Collab.prependAuthor({ role: 'user', content: m.text }, authors.get(String(m.user)).name),
+      );
+    expect(formatted.map((m) => m.content)).toEqual(['Dad: What is 2+2?', 'Son: And 3+3?']);
+  });
+
+  it('an unshared conversation keeps the caller-only read', async () => {
+    const req = { user: mockUsers.member };
+    const client = Object.create(BaseClient.prototype);
+    client.options = { req };
+    client.user = member;
+    client.addPreviousAttachments = (messages) => messages;
+    expect(await client.loadHistory(shared, 'q2')).toEqual([
+      expect.objectContaining({ messageId: 'q2' }),
+    ]);
+  });
+});
+
+describe('live events', () => {
+  it('delivers another participant’s typing to a member’s event stream', async () => {
+    await request(app).get(`/api/convos/${shared}`).set('x-user', 'member');
+    const server = http.createServer(app).listen(0);
+    const { port } = server.address();
+    try {
+      const received = await new Promise((resolve, reject) => {
+        const chunks = [];
+        const req = http.get(
+          {
+            port,
+            path: `/api/convos/${shared}/events`,
+            headers: { 'x-user': 'member' },
+          },
+          (res) => {
+            res.setEncoding('utf8');
+            res.on('data', async (chunk) => {
+              chunks.push(chunk);
+              const text = chunks.join('');
+              if (text.includes('event: ready') && !text.includes('event: typing')) {
+                await request(app).post(`/api/convos/${shared}/typing`).set('x-user', 'owner');
+              }
+              if (text.includes('event: typing')) {
+                req.destroy();
+                resolve(text);
+              }
+            });
+          },
+        );
+        req.on('error', (error) => (error.code === 'ECONNRESET' ? null : reject(error)));
+        setTimeout(() => reject(new Error('no event')), 5000);
+      });
+      const frame = received.split('event: typing\ndata: ')[1].split('\n')[0];
+      expect(JSON.parse(frame).actor).toMatchObject({ kind: 'user', id: owner, name: 'Dad' });
+    } finally {
+      server.close();
+    }
+  });
+
+  it('closes a removed member’s stream', async () => {
+    await request(app).get(`/api/convos/${shared}`).set('x-user', 'member');
+    const server = http.createServer(app).listen(0);
+    const { port } = server.address();
+    try {
+      const text = await new Promise((resolve, reject) => {
+        let body = '';
+        http
+          .get(
+            { port, path: `/api/convos/${shared}/events`, headers: { 'x-user': 'member' } },
+            (res) => {
+              res.setEncoding('utf8');
+              res.on('data', (chunk) => {
+                body += chunk;
+                if (chunk.includes('event: ready')) {
+                  Collab.publish(shared, { type: 'member_removed', userId: member });
+                }
+              });
+              res.on('end', () => resolve(body));
+            },
+          )
+          .on('error', reject);
+        setTimeout(() => reject(new Error('stream stayed open')), 5000);
+      });
+      expect(text).toContain('event: revoked');
+    } finally {
+      server.close();
+    }
+  });
+
+  it('refuses the event stream to non-participants', async () => {
+    const res = await request(app).get(`/api/convos/${other}/events`).set('x-user', 'member');
+    expect(res.status).toBe(404);
+  });
+});

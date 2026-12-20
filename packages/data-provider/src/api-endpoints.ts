@@ -666,6 +666,13 @@ export const liveCompaction = () => `${BASE_URL}/api/agents/chat/compact`;
 
 export const activeJobs = () => `${BASE_URL}/api/agents/chat/active`;
 
+/** Live events of a shared conversation (server-sent). */
+export const conversationEvents = (conversationId: string) =>
+  `${BASE_URL}/api/convos/${encodeURIComponent(conversationId)}/events`;
+
+export const conversationTyping = (conversationId: string) =>
+  `${BASE_URL}/api/convos/${encodeURIComponent(conversationId)}/typing`;
+
 const agentQueuedTurnsRoot = `${BASE_URL}/api/agents/chat/queued-turns`;
 export const agentQueuedTurns = (protocolVersion?: 2 | 3) =>
   protocolVersion == null ? agentQueuedTurnsRoot : `${agentQueuedTurnsRoot}/v${protocolVersion}`;

@@ -3115,7 +3115,12 @@ export const getActiveJobs = (): Promise<ActiveJobsResponse> => {
   return request.get(endpoints.activeJobs());
 };
 
-export function getScheduleMCPConsent(id: string): Promise<RunGrantView> {
+/** Tells the other participants of a shared conversation that this user is typing. */
+export const sendConversationTyping = (conversationId: string): Promise<void> => {
+  return request.post(endpoints.conversationTyping(conversationId));
+};
+
+export function getScheduleMCPConsent(id: string): Promise<ScheduleMCPConsentView> {
   return request.get(endpoints.scheduleMCPConsent(id));
 }
 export function getScheduleMCPOffer(
