@@ -297,6 +297,7 @@ const {
   DEFAULT_MEMORY_MAX_INPUT_TOKENS,
 } = require('librechat-data-provider');
 const { getAuthors, prependAuthor } = require('~/server/services/Collab');
+const { withCardText } = require('~/server/services/Personas/cards');
 const { filterFilesByAgentAccess } = require('~/server/services/Files/permissions');
 const { encodeAndFormat } = require('~/server/services/Files/images/encode');
 const { createContextHandlers } = require('~/app/clients/prompts');
@@ -2426,38 +2427,33 @@ class AgentClient extends BaseClient {
     const tokenCountMap = {};
     let promptTokenTotal = 0;
     const encoding = this.getEncoding();
-    const turnContextPromise = resolveTurnContext(
-      {
-        req: this.options.req,
-        agent: this.options.agent,
-        agents: this.agentConfigs?.values(),
-        messages: orderedMessages,
-        opts,
-        reusedUserMessage: this.reusedUserMessage,
-        memories: sharedMemoryPromise,
-        resolveMCPConfig,
-        readers: {
-          getMCPManager,
-          getMCPRegistry: getMCPServersRegistry,
-        },
-        conversationId: this.conversationId,
-        continuation: this.eventActorContinuation,
-        deferCurrent: this.contextHandlers != null,
-        maxContextTokens: this.maxContextTokens,
-        db,
-      },
-      this,
-    );
-    const history = createHistoryPrompt({
-      req: this.options.req,
-      messages: orderedMessages,
-      agents: agentsById.values(),
-      encoding,
-      countTokens: countFormattedMessageTokens,
-      userName: this.options?.name,
-      assistantName: this.options?.modelLabel,
-      isVisionModel: this.isVisionModel,
-    });
+    /**
+     * Rebuilds the memory-side copy of one source row: the same formatting and
+     * per-message merges as the prompt copy, minus the fileContext prepend.
+     * Only materialized when something actually consumes it — the canonical
+     * recount of a fileContext row, or the memory payload once any row proves
+     * to carry fileContext — instead of unconditionally formatting every row
+     * twice per turn.
+     */
+    const buildMemoryFormattedMessage = (message) => {
+      const memoryFormattedMessage = formatMessage({
+        message: withCardText(message),
+        userName: this.options?.name,
+        assistantName: this.options?.modelLabel,
+      });
+      const sourceMessageId = message.messageId ?? message.id;
+      if (typeof sourceMessageId === 'string' && sourceMessageId.length > 0) {
+        memoryFormattedMessage.messageId = sourceMessageId;
+      }
+      if (Array.isArray(message.quotes) && message.quotes.length > 0) {
+        prependQuotes(memoryFormattedMessage, message.quotes);
+      }
+      const turnFiles = this.message_file_map?.[message.messageId] ?? message.files;
+      applyAttachmentOnlyText(memoryFormattedMessage, turnFiles);
+      return memoryFormattedMessage;
+    };
+    /** Memory copies built for canonical recounts, reused by the memory payload pass. */
+    const memoryFormattedMessages = [];
 
     const turnUserId = this.user ?? this.options.req?.user?.id;
     const collabAuthors = this.options.req?.collab
@@ -2468,7 +2464,7 @@ class AgentClient extends BaseClient {
 
     const formattedMessages = orderedMessages.map((message, i) => {
       const formattedMessage = formatMessage({
-        message,
+        message: withCardText(message),
         userName: this.options?.name,
         assistantName: this.options?.modelLabel,
       });

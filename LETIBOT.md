@@ -44,6 +44,150 @@ A stack on top of LibreChat v0.8.9. Each patch is one commit with its tests.
   edge-label boxes by the same `EDGE_LABEL_PAD` the client's `padEdgeLabelRects` uses, so the
   picture letibot draws carries the same label padding as the in-chat diagram. See
   `services/mermaid-render/docker-compose.mermaid-render.yml` for a deploy snippet.
+- **Persona memory.** Each persona keeps a graph of what it knows in ArangoDB: facts linked to
+  the people they are about, who said them, and the message they came from. It recalls by words
+  and through the graph; the owner sees and deletes facts on the persona's Memory tab.
+
+- **Question cards.** Personas post tappable question cards for quizzes and polls. See
+  [Question cards](#question-cards).
+
+- **Quick questions and the chat list.** The sidebar no longer grows into a wall of one-question
+  chats: it shows a bounded page with a Load more button and ranks chats by importance instead of
+  plain recency. An optional Auto-archive setting can move old single-question chats into the
+  existing Archived chats view.
+
+## Social graph
+
+Contacts, contact groups and conversation membership live in ArangoDB; Mongo keeps users and
+conversations, and graph vertices are keyed by Mongo ids. REST API under `/api/social`
+(`api/server/routes/social.js`), logic in `api/server/services/Social`.
+
+- `ARANGO_URL` - turns the feature on; unset, `/api/social/*` answers 404 and `/enabled` false
+- `ARANGO_DB` - database name, default `librechat_social`, created on first use
+- `ARANGO_USER`, `ARANGO_PASSWORD` or `ARANGO_PASSWORD_FILE` - credentials
+
+Collections, created with their indexes on first use:
+
+- vertices `users` (name, username), `groups` (owner, name; unique per owner),
+  `conversations` (owner)
+- edges `contact` (users to users, relation, status pending|accepted, one per pair),
+  `in_group` (users to groups), `member_of` (users or personas to conversations,
+  role owner|member|persona)
+
+Only accepted contacts can be added to a group or a conversation, and only by its owner.
+Removing a contact keeps existing conversation membership.
+
+Tests run against a scratch ArangoDB: set `ARANGO_TEST_URL`, otherwise those specs are skipped.
+
+## Shared conversations
+
+The owner of a conversation invites contacts; members read it, post into it, regenerate and see
+its files, and everyone sees the others' turns as they stream. Membership comes from the social
+graph; Mongo keeps one conversation document per participant. Logic in
+`api/server/services/Collab`.
+
+- The owner keeps their document. Each member gets a seat: the same `conversationId`, their own
+  user, `collabOwner` set to the owner. Both sides carry `collabOwner`, which is the sidebar marker.
+- Messages stay stored under their author. Reads of a shared history (the message list, a turn's
+  model context, files uploaded into it) cover the owner and every member ever admitted, recorded
+  in `collabAuthors` on the owner's document.
+- A member's turn runs as that member: their keys, memories and agent permissions. They can use an
+  agent only if it is shared with them.
+- Human messages carry their author's name and avatar in the UI, and reach the model as
+  `Name: text`. Persona replies reach it as `Persona: text`.
+- One turn at a time: a human post while another participant's turn generates answers 409
+  `collab_busy`; a running persona turn is pre-empted. Continuing or editing another
+  participant's turn answers 403.
+- Live events: `GET /api/convos/:id/events` (server-sent) carries turns starting and ending,
+  typing, persona activity and membership changes; the stream closes when the caller is removed.
+  Participants attach to each other's generations through the resumable stream routes, read-only.
+  `POST /api/convos/:id/typing` reports typing. Events are in-process: one API instance.
+- Fork, duplicate and public share links answer 409 for shared conversations. A member deleting
+  the conversation leaves it; the owner deleting it removes everyone's rows and memberships.
+- Conversations that were never shared have no `collabOwner` and take the unchanged owner-only
+  paths. The added fields are optional, so existing documents need no migration.
+
+## Personas
+
+A persona is a named identity a user owns: a model (endpoint and model, or a saved agent),
+instructions, an avatar and a home chat. Talking to it in its home chat is how it builds
+context. Added to a group conversation, it takes part on its own. Needs `ARANGO_URL`, like the
+social graph. REST under `/api/social/personas`, logic in `api/server/services/Personas`,
+UI in the Personas sidebar section.
+
+- After every saved message, each persona present makes a short tool-less call
+  (`{speak, urgency, reason}`) on its own model or the conversation's decider model.
+- One speaker at a time: the most urgent persona over the threshold gets the floor after a short
+  random delay. An @mention forces that persona. Personas answer each other too.
+- Brakes: a budget of persona turns since the last human message, a per-persona cooldown, a
+  human post cancels any queued or running persona turn, and the conversation owner can pause.
+- A reply runs through the agents SDK with the persona's instructions, the last messages of its
+  home chat (and the home chat summary, if any), what its memory knows about the people present,
+  and the group conversation. Replies are saved in the group conversation only, under the
+  persona's name and avatar, paid by the conversation owner.
+- Every message a persona sees, in a group chat or its home chat, is queued for its memory
+  extractor, and its replies carry the memory tools (see Persona memory). Deleting a persona
+  deletes its memory; its home chat stays.
+
+The scheduler runs in the API process. Settings, the turn count and cooldowns are stored in
+the `persona_floors` collection; a restart drops only a queued turn, and the next message
+starts a new round.
+
+- `PERSONA_HOME_MESSAGES` (20), `PERSONA_HOME_CHARS` (12000) - home history in a reply
+- `PERSONA_GROUP_MESSAGES` (40), `PERSONA_GROUP_CHARS` (16000) - group history in a reply
+- `PERSONA_DECIDER_ENDPOINT`, `PERSONA_DECIDER_MODEL` - default cheap model for speak decisions
+
+Per conversation: threshold (0.55), turn budget (6), cooldown (20 s), decider model, pause.
+
+## Question cards
+
+A persona can post a question card: a prompt and 2-6 big buttons that people answer with one tap.
+It is the base for quizzes, polls and games in family chats. Logic in
+`api/server/services/Personas/cards.js`, UI in `client/src/components/Chat/Messages/Content/QuestionCard.tsx`.
+
+- Persona replies carry the tool `question_card` next to the memory tools:
+  `{prompt, choices: [{label, image?, icon?}], mode?: single|multi|poll, for?, reveal?, correct?}`.
+  `for` is a person present (name or id), default everyone; `correct` is a 0-based index and
+  `reveal` shows it after answering. Invalid arguments come back to the model as an error.
+  At most two cards per reply.
+- A card is stored as a content part of the persona's message,
+  `{type: 'card', card: {id, version, prompt, choices, mode, for, reveal, correct, personaId,
+  personaName, createdAt}}`. The message `text` carries a numbered plain-text copy for clients and
+  read-aloud; model contexts get the card as a text part.
+- A tap calls `POST /api/social/personas/conversations/:id/cards/:cardId/answer` `{choices}`.
+  It saves a message from the person who tapped (`→ Label`) with
+  `metadata.cardAnswer = {cardId, cardMessageId, prompt, choices, labels, by, correct?}` and
+  `metadata.addressedPersonaId`, and sends it to everyone live. One answer per person; `for`
+  cards refuse everyone else (403), a second answer gets 409.
+- The floor treats `metadata.addressedPersonaId` like an @mention: that persona replies without a
+  speak decision. It reads the answer as `Name: picked 2 (Robot battery) on "..."`.
+- single and poll answer on tap; multi toggles picks and sends them with one button. Answered
+  cards lock. Poll cards show the votes per choice with names; other cards list who answered.
+  Quiz cards with `reveal` mark the right choice and a wrong pick after answering.
+
+Plain assistants (agents that are not personas) do not get the tool yet: the card renderer and
+the answer route only need a `card` part, but LibreChat's tool registry has no slot for a tool
+that writes message parts.
+
+## Quick questions
+
+The chat list ranks conversations by an importance score computed on the server and stored on the
+conversation (`importanceScore`), built from the message counters kept on save (`userTurnCount`,
+`totalCharCount`, `attachmentCount`), attachments, bookmarks (tags), a pin and a share, with a
+weekly half-life decay so an old long conversation stops blocking new ones. The default ordering is
+that score, shown as one list; Updated / Created / Title remain selectable from the sort menu. The
+list API (`GET /api/convos?sortBy=importance`) returns the score and the counters so other views can
+reuse them.
+
+Each page of the list holds 30 chats by default (Settings > Chat > Chats per page offers 20, 30, 50
+or 100) and asks for the next page only when **Load more** is clicked. Scores and missing counters
+are refreshed lazily when the list is requested, bounded per call; `node
+config/backfill-conversation-importance.js` fills the whole collection in one pass.
+
+Settings > Chat > Archive quick questions is off by default. Set to a number of days, the server
+files away conversations with at most one user message, no pin, bookmark, share or project, and no
+activity for that long: they keep their last-activity date and appear under Archived chats. A
+conversation with a second user message is never archived.
 
 ## Configuration
 

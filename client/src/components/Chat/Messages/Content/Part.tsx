@@ -49,6 +49,7 @@ import {
   SteerPart,
 } from './Parts';
 import LetibotCard from './LetibotCard';
+import { QuestionCardPart, isCardPart } from './QuestionCard';
 import { getCachedPreview, getPartKeyIndex } from '~/utils';
 import BackgroundTaskCall from './Parts/BackgroundTaskCall';
 import { isError } from './ToolOutput/OutputRenderer';
@@ -564,6 +565,11 @@ const renderAssistantsToolCall: PartRenderers['parts'][ContentTypes.TOOL_CALL] =
 /** The app's part renderers: every visual the package `Part` routes to. */
 const renderers: PartRenderers = {
   claim: ({ part }) => {
+    /** `card` is a letibot part type outside the upstream content union. */
+    const maybeCard: unknown = part;
+    if (isCardPart(maybeCard)) {
+      return <QuestionCardPart key={maybeCard.card.id} part={maybeCard} />;
+    }
     const askUserQuestion = getAskUserQuestionPart(part);
     if (!askUserQuestion) {
       return undefined;
