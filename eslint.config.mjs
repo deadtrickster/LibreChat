@@ -364,6 +364,7 @@ export default [
             'markdown',
             'prose',
             'prose-sm',
+            'not-prose',
             'message-content',
             'submitting',
             'result-streaming',

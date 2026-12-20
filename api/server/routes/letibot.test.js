@@ -22,6 +22,31 @@ _the schema depends on it_
 Reply with an option number or its label, or reply in your own words (Reply…).
 `;
 
+const CARD_FENCE = [
+  '```letibot-card',
+  JSON.stringify({
+    version: 1,
+    kind: 'question',
+    title: 'The session asks a question',
+    body: 'which database should the migration target?',
+    because: 'the schema depends on it',
+    target: '',
+    options: [
+      { number: 1, label: 'postgres', option_id: null, kind: 'choice', disabled: false },
+      { number: 2, label: 'sqlite', option_id: null, kind: 'choice', disabled: false },
+    ],
+    options_note: '',
+    reply: true,
+    free_text: true,
+    settled: false,
+    note: '',
+  }),
+  '```',
+  '<!-- letibot:fallback:start -->',
+  CARD.trimEnd(),
+  '<!-- letibot:fallback:end -->',
+].join('\n');
+
 const cardBody = (over = {}) => ({
   type: 'card',
   label: 'alice',
@@ -256,5 +281,42 @@ describe('/api/letibot/notify live events and resolved', () => {
     } finally {
       unsubscribe();
     }
+  });
+
+  test('a resolved notice settles the JSON fence and the content part that holds it', async () => {
+    const { Conversation, Message } = mongoose.models;
+    await Conversation.create({
+      conversationId: CONVO,
+      user: USER,
+      title: 'Work',
+      endpoint: 'letibot',
+      model: 'My Session@box',
+    });
+    const card = await post(cardBody({ markdown: CARD_FENCE, decision_id: 'q-fenced' })).expect(
+      200,
+    );
+    // The message a completion saves carries the card in a TEXT content part as well as text.
+    await Message.updateOne(
+      { messageId: card.body.messageId, user: USER },
+      { $set: { content: [{ type: 'text', text: CARD_FENCE }] } },
+    );
+    const resolved = await post({
+      type: 'resolved',
+      label: 'alice',
+      session_id: 's-0123456789abcdef',
+      model_id: 'My Session@box',
+      decision_id: 'q-fenced',
+      note: 'answered in a terminal head',
+    }).expect(200);
+    expect(resolved.body.updated).toBe(true);
+    const edited = await Message.findOne({ messageId: card.body.messageId, user: USER }).lean();
+    expect(edited.text).toContain('"settled":true');
+    expect(edited.text).toContain('"note":"answered in a terminal head"');
+    expect(edited.text).toContain('_(answered in a terminal head)_');
+    expect(edited.text.indexOf('_(answered in a terminal head)_')).toBeLessThan(
+      edited.text.indexOf('<!-- letibot:fallback:end -->'),
+    );
+    expect(edited.content[0].text).toContain('"settled":true');
+    expect(edited.content[0].text).toContain('"note":"answered in a terminal head"');
   });
 });

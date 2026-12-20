@@ -48,7 +48,7 @@ import {
   SubagentCall,
   SteerPart,
 } from './Parts';
-import LetibotCard from './LetibotCard';
+import LetibotMessage from './LetibotMessage';
 import { QuestionCardPart, isCardPart } from './QuestionCard';
 import { getCachedPreview, getPartKeyIndex } from '~/utils';
 import BackgroundTaskCall from './Parts/BackgroundTaskCall';
@@ -642,8 +642,21 @@ const renderers: PartRenderers = {
       }
       return (
         <Container>
-          <Text text={text} isCreatedByUser={isCreatedByUser} showCursor={showCursor} />
-          {!isCreatedByUser && <LetibotCard text={text} />}
+          {isCreatedByUser ? (
+            <Text text={text} isCreatedByUser={isCreatedByUser} showCursor={showCursor} />
+          ) : (
+            <LetibotMessage
+              text={text}
+              isLatestMessage={isLast}
+              renderMarkdown={(segment, isLastSegment) => (
+                <Text
+                  text={segment}
+                  isCreatedByUser={isCreatedByUser}
+                  showCursor={showCursor && isLastSegment}
+                />
+              )}
+            />
+          )}
         </Container>
       );
     },
