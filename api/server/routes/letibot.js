@@ -1,20 +1,34 @@
 /**
- * letibot card notifications. `letibot-mcp head-api` posts here when an exposed session raises a
- * permission or question card and no LibreChat completion request is attached, and once more when
- * that card is answered somewhere else.
+ * letibot card notifications and device-code pairing.
  *
- * Auth is a shared secret (`Authorization: Bearer $LETIBOT_NOTIFY_TOKEN`), never a session. The
- * body's label is the head-api token label and names the LibreChat account through
- * `LETIBOT_NOTIFY_USERS=label:userId,...`; the account's conversation with that session is found
- * by its endpoint and model (or session id) and created when it has none.
+ * `/notify` is `letibot-mcp head-api` posting here when an exposed session raises a permission or
+ * question card and no LibreChat completion request is attached, and once more when that card is
+ * answered somewhere else. Auth is a shared secret (`Authorization: Bearer $LETIBOT_NOTIFY_TOKEN`),
+ * never a session. The body's label is the head-api token label and names the LibreChat account
+ * through `LETIBOT_NOTIFY_USERS=label:userId,...`; the account's conversation with that session is
+ * found by its endpoint and model (or session id) and created when it has none.
+ *
+ * `/pair/*` links a LibreChat account to a custom endpoint whose config sets `letibotPairing: true`
+ * without pasting a key: the browser asks for a device code, a letibot head approves it with
+ * `/login chat <code>`, and the token head-api hands back is stored as that user's key. The
+ * `device_secret` head-api issues never leaves this process; the browser only ever holds a pairId.
  */
 const crypto = require('node:crypto');
 const express = require('express');
 const mongoose = require('mongoose');
 const { v4: uuidv4 } = require('uuid');
-const { Constants, settleLetibotCardText } = require('librechat-data-provider');
+const { getCustomEndpointConfig } = require('@librechat/api');
+const { Constants, extractEnvVariable, settleLetibotCardText } = require('librechat-data-provider');
 const { logger } = require('@librechat/data-schemas');
-const { getMessages, saveConvo, saveMessage, stampConvoLastResponse } = require('~/models');
+const requireJwtAuth = require('~/server/middleware/requireJwtAuth');
+const configMiddleware = require('~/server/middleware/config/app');
+const {
+  updateUserKey,
+  getMessages,
+  saveConvo,
+  saveMessage,
+  stampConvoLastResponse,
+} = require('~/models');
 
 const router = express.Router();
 
@@ -308,6 +322,234 @@ router.post('/notify', async (req, res) => {
     logger.error('[letibot] notify failed', error);
     return res.status(500).json({ error: 'notification failed' });
   }
+});
+
+/** Pairings waiting on a spoken `/login chat <code>` at a letibot head. */
+const PAIR_DEFAULT_TTL_S = 300;
+/** How long a finished pairing is kept before the map drops it, so a late poll reads `expired`. */
+const PAIR_STALE_MS = 10 * 60 * 1000;
+const HEAD_TIMEOUT_MS = 15_000;
+const ACCOUNT_HINT_RE = /[^A-Za-z0-9._@-]/g;
+
+/** pairId -> { userId, endpoint, baseURL, code, deviceSecret, expiresAt, interval } */
+const pairings = new Map();
+
+/** Expired entries are dropped on every pairing request; nothing else sweeps the map. */
+function prunePairings(now = Date.now()) {
+  for (const [pairId, entry] of pairings) {
+    if (entry.expiresAt + PAIR_STALE_MS <= now) {
+      pairings.delete(pairId);
+    }
+  }
+}
+
+/** head-api accepts short `[A-Za-z0-9._@-]` hints only; pick the account name the user knows. */
+function accountHint(user) {
+  const raw = [user?.username, user?.name, user?.email].find(present);
+  return raw ? String(raw).replace(ACCOUNT_HINT_RE, '').slice(0, 64) : '';
+}
+
+/** The head-api base of a pairing endpoint, or why the endpoint cannot pair. */
+function pairingTarget(appConfig, endpoint) {
+  if (!present(endpoint)) {
+    return { error: 'endpoint is required' };
+  }
+  let endpointConfig;
+  try {
+    endpointConfig = getCustomEndpointConfig({ endpoint, appConfig });
+  } catch {
+    endpointConfig = undefined;
+  }
+  if (!endpointConfig) {
+    return { error: `no custom endpoint named ${endpoint} is configured` };
+  }
+  if (endpointConfig.letibotPairing !== true) {
+    return { error: `endpoint ${endpoint} does not set letibotPairing: true` };
+  }
+  const baseURL = String(extractEnvVariable(endpointConfig.baseURL ?? '') ?? '').replace(
+    /\/+$/,
+    '',
+  );
+  if (!/^https?:\/\//i.test(baseURL)) {
+    return { error: `endpoint ${endpoint} has no resolved http baseURL to pair with` };
+  }
+  return { baseURL };
+}
+
+/** One JSON POST to head-api; a transport failure reads as a 502 with a message of its own. */
+async function headApi(url, body) {
+  let response;
+  try {
+    response = await fetch(url, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', accept: 'application/json' },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(HEAD_TIMEOUT_MS),
+    });
+  } catch (error) {
+    logger.warn('[letibot] head-api pair request failed', error?.message);
+    return { status: 502, data: null };
+  }
+  const data = await response.json().catch(() => null);
+  return { status: response.status, data };
+}
+
+/** head-api's `{"error":{"message":"..."}}`, or our own wording. */
+function headError(data, fallback) {
+  const message = data?.error?.message;
+  return typeof message === 'string' && message.trim() ? message.trim() : fallback;
+}
+
+/** The browser's status for a head-api refusal: 400 and 429 are the client's to act on. */
+function relayStatus(status) {
+  if (status === 400) {
+    return 400;
+  }
+  if (status === 429) {
+    return 429;
+  }
+  return 502;
+}
+
+/** A pairing this authenticated user started and has not spent; `expired` when the code is stale. */
+function ownedPairing(req, pairId) {
+  prunePairings();
+  const entry = present(pairId) ? pairings.get(String(pairId)) : undefined;
+  if (!entry || entry.userId !== req.user?.id) {
+    return { error: 'unknown pairing' };
+  }
+  if (Date.now() > entry.expiresAt) {
+    pairings.delete(String(pairId));
+    return { state: 'expired' };
+  }
+  return { entry };
+}
+
+/** The key value a custom endpoint reads: `getUserKeyValues` JSON-parses every user key. */
+function pairingKeyValue(token, baseURL) {
+  return JSON.stringify({ apiKey: token, baseURL });
+}
+
+router.post('/pair/start', requireJwtAuth, configMiddleware, async (req, res) => {
+  const endpoint = typeof req.body?.endpoint === 'string' ? req.body.endpoint.trim() : '';
+  const target = pairingTarget(req.config, endpoint);
+  if (target.error) {
+    return res.status(400).json({ error: target.error });
+  }
+  prunePairings();
+  const hint = accountHint(req.user);
+  const { status, data } = await headApi(`${target.baseURL}/pair/start`, {
+    client: 'librechat',
+    ...(hint && { account_hint: hint }),
+  });
+  if (status !== 200 || !present(data?.code) || !present(data?.device_secret)) {
+    return res
+      .status(relayStatus(status))
+      .json({ error: headError(data, 'letibot head-api refused the pairing request') });
+  }
+  const expiresIn =
+    Number.isFinite(data.expires_in) && data.expires_in > 0
+      ? Math.floor(data.expires_in)
+      : PAIR_DEFAULT_TTL_S;
+  const interval =
+    Number.isFinite(data.interval) && data.interval > 0 ? Math.floor(data.interval) : 2;
+  const expiresAt = Date.now() + expiresIn * 1000;
+  const pairId = crypto.randomBytes(16).toString('hex');
+  pairings.set(pairId, {
+    userId: req.user?.id,
+    endpoint,
+    baseURL: target.baseURL,
+    code: data.code,
+    deviceSecret: data.device_secret,
+    expiresAt,
+    interval,
+  });
+  return res.json({
+    pairId,
+    code: data.code,
+    expires_in: expiresIn,
+    expires_at: new Date(expiresAt).toISOString(),
+    interval,
+  });
+});
+
+router.post('/pair/poll', requireJwtAuth, configMiddleware, async (req, res) => {
+  const owned = ownedPairing(req, req.body?.pairId);
+  if (owned.error) {
+    return res.status(404).json({ error: owned.error });
+  }
+  if (owned.state) {
+    return res.json({ state: owned.state });
+  }
+  const { entry } = owned;
+  const { status, data } = await headApi(`${entry.baseURL}/pair/poll`, {
+    device_secret: entry.deviceSecret,
+  });
+  if (status !== 200) {
+    pairings.delete(String(req.body.pairId));
+    return res
+      .status(relayStatus(status))
+      .json({ error: headError(data, 'letibot head-api could not answer the pairing') });
+  }
+  const state = data?.state;
+  if (state === 'pending') {
+    const interval =
+      Number.isFinite(data.interval) && data.interval > 0
+        ? Math.floor(data.interval)
+        : entry.interval;
+    entry.interval = interval;
+    return res.json({ state: 'pending', interval });
+  }
+  if (state === 'approved') {
+    if (!present(data.token)) {
+      pairings.delete(String(req.body.pairId));
+      return res.status(502).json({ error: 'letibot head-api approved without a token' });
+    }
+    await updateUserKey({
+      userId: req.user.id,
+      name: entry.endpoint,
+      value: pairingKeyValue(data.token, entry.baseURL),
+      expiresAt: '',
+      writeFormat: req.config?.credentials?.writeFormat,
+    });
+    pairings.delete(String(req.body.pairId));
+    return res.json({
+      state: 'approved',
+      label: present(data.label) ? data.label : null,
+    });
+  }
+  pairings.delete(String(req.body.pairId));
+  if (state === 'denied') {
+    return res.json({
+      state: 'denied',
+      ...(present(data.reason) && { reason: data.reason }),
+    });
+  }
+  if (state === 'expired') {
+    return res.json({ state: 'expired' });
+  }
+  return res.status(502).json({ error: `letibot head-api answered state ${String(state)}` });
+});
+
+router.post('/pair/cancel', requireJwtAuth, configMiddleware, async (req, res) => {
+  const owned = ownedPairing(req, req.body?.pairId);
+  if (owned.error) {
+    return res.status(404).json({ error: owned.error });
+  }
+  if (owned.state) {
+    return res.json({ state: owned.state });
+  }
+  const { entry } = owned;
+  pairings.delete(String(req.body.pairId));
+  const { status, data } = await headApi(`${entry.baseURL}/pair/cancel`, {
+    device_secret: entry.deviceSecret,
+  });
+  if (status !== 200) {
+    return res
+      .status(relayStatus(status))
+      .json({ error: headError(data, 'letibot head-api could not cancel the pairing') });
+  }
+  return res.json({ state: present(data?.state) ? data.state : 'denied' });
 });
 
 module.exports = router;

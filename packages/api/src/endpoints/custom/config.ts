@@ -158,8 +158,16 @@ export function loadCustomEndpointsConfig(
 
   if (Array.isArray(customEndpoints)) {
     for (const [name, endpoint] of resolveServedCustomEndpoints(customEndpoints)) {
-      const { baseURL, apiKey, iconURL, modelDisplayLabel, customParams, provider, dropParams } =
-        endpoint;
+      const {
+        baseURL,
+        apiKey,
+        iconURL,
+        modelDisplayLabel,
+        customParams,
+        provider,
+        dropParams,
+        letibotPairing,
+      } = endpoint;
 
       const resolvedApiKey = extractEnvVariable(apiKey);
       const resolvedBaseURL = extractEnvVariable(baseURL);
@@ -183,6 +191,7 @@ export function loadCustomEndpointsConfig(
         customParams: resolvedCustomParams,
         modelDisplayLabel,
         iconURL,
+        ...(letibotPairing === true && { letibotPairing: true }),
         providerId: resolveEndpointProviderId({
           name,
           baseURL: resolvedBaseURL,

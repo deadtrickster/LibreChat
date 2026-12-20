@@ -23,6 +23,7 @@ import { useUserKey, useLocalize, useClockFormat } from '~/hooks';
 import { NotificationSeverity } from '~/common';
 import { formatKeyExpiryLabel } from './utils';
 import CustomConfig from './CustomEndpoint';
+import LetibotPair from './LetibotPair';
 import BedrockConfig from './BedrockConfig';
 import GoogleConfig from './GoogleConfig';
 import OpenAIConfig from './OpenAIConfig';
@@ -154,6 +155,7 @@ const SetKeyDialog = ({
   endpoint,
   endpointType,
   userProvideURL,
+  letibotPairing,
   userProvideAccessKeyId,
   userProvideSecretAccessKey,
   userProvideSessionToken,
@@ -162,6 +164,8 @@ const SetKeyDialog = ({
   endpoint: EModelEndpoint | string;
   endpointType?: EModelEndpoint;
   userProvideURL?: boolean | null;
+  /** The endpoint links to a letibot head-api by device code instead of a pasted key. */
+  letibotPairing?: boolean | null;
   userProvideAccessKeyId?: boolean;
   userProvideSecretAccessKey?: boolean;
   userProvideSessionToken?: boolean;
@@ -404,6 +408,7 @@ const SetKeyDialog = ({
               userProvideBearerToken={userProvideBearerToken}
             />
           </FormProvider>
+          {letibotPairing === true && <LetibotPair endpoint={String(endpoint)} />}
           <HelpText endpoint={endpoint} />
         </div>
         <OGDialogFooter>

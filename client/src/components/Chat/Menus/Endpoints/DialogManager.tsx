@@ -24,6 +24,7 @@ const DialogManager = ({
           endpointType={getEndpointField(endpointsConfig, keyDialogEndpoint, 'type')}
           onOpenChange={onOpenChange}
           userProvideURL={getEndpointField(endpointsConfig, keyDialogEndpoint, 'userProvideURL')}
+          letibotPairing={getEndpointField(endpointsConfig, keyDialogEndpoint, 'letibotPairing')}
           userProvideAccessKeyId={getEndpointField(
             endpointsConfig,
             keyDialogEndpoint,
