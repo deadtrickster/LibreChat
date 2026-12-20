@@ -48,6 +48,7 @@ import {
   SubagentCall,
   SteerPart,
 } from './Parts';
+import LetibotCard from './LetibotCard';
 import { getCachedPreview, getPartKeyIndex } from '~/utils';
 import BackgroundTaskCall from './Parts/BackgroundTaskCall';
 import { isError } from './ToolOutput/OutputRenderer';
@@ -636,6 +637,7 @@ const renderers: PartRenderers = {
       return (
         <Container>
           <Text text={text} isCreatedByUser={isCreatedByUser} showCursor={showCursor} />
+          {!isCreatedByUser && <LetibotCard text={text} />}
         </Container>
       );
     },
