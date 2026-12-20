@@ -20,6 +20,7 @@ const mockState = {
   projectsError: false,
   hasNextPage: false,
   exportShow: true,
+  socialEnabled: true,
   fetching: false,
   fetchingNext: false,
   assigning: undefined as { projectId: string | null } | undefined,
@@ -58,6 +59,9 @@ jest.mock('~/hooks', () => ({
 jest.mock('~/Providers', () => ({
   useChatContext: () => ({ setConversation: mockSetConversation }),
   useLiveAnnouncer: () => ({ announcePolite: mockAnnounce }),
+}));
+jest.mock('~/data-provider/Social', () => ({
+  useSocialEnabled: () => mockState.socialEnabled,
 }));
 jest.mock('~/data-provider', () => ({
   useGetConvoIdQuery: () => ({ data: mockState.cached }),
@@ -159,6 +163,7 @@ describe('useChatOptions', () => {
     mockState.projectsError = false;
     mockState.hasNextPage = false;
     mockState.exportShow = true;
+    mockState.socialEnabled = true;
     mockState.fetching = false;
     mockState.fetchingNext = false;
     mockState.assigning = undefined;
@@ -175,9 +180,23 @@ describe('useChatOptions', () => {
       'com_ui_pin',
       'com_ui_change_project',
       'com_ui_duplicate',
+      'com_social_invite_people',
       'com_ui_archive',
       'com_ui_delete',
     ]);
+  });
+
+  it('offers Invite people only while social is enabled', () => {
+    mockState.socialEnabled = false;
+    const { result } = setup();
+
+    expect(labels(result.current.items)).not.toContain('com_social_invite_people');
+  });
+
+  it('keeps Invite people out of a read-only subagent thread menu', () => {
+    const { result } = setup(true);
+
+    expect(labels(result.current.items)).not.toContain('com_social_invite_people');
   });
 
   it('leaves out mark unread, which the open chat can never need', () => {
@@ -189,7 +208,7 @@ describe('useChatOptions', () => {
   it('keeps the dialog-opening items open and anchored so their dialogs can restore focus', () => {
     const { result } = setup();
 
-    for (const label of ['com_ui_rename', 'com_ui_delete']) {
+    for (const label of ['com_ui_rename', 'com_ui_delete', 'com_social_invite_people']) {
       const item = find(result.current.items, label);
       expect(item.hideOnClick).toBe(false);
       expect(item.ref).toBeDefined();
@@ -597,6 +616,7 @@ describe('useChatOptions', () => {
       'export',
       'com_ui_rename',
       'com_ui_duplicate',
+      'com_social_invite_people',
       'com_ui_delete',
     ]);
   });

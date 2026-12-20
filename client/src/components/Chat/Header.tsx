@@ -14,10 +14,12 @@ import { TemporaryChat, TemporaryChatIndicator } from './TemporaryChat';
 import useDrawerViewport from '~/hooks/Nav/useDrawerViewport';
 import MembersStrip from '~/components/Social/MembersStrip';
 import ModelSelector from './Menus/Endpoints/ModelSelector';
+import ConversationTitle from './ConversationTitle';
 import { BackgroundTasksButton } from './BackgroundTasks';
 import { isCodeConversation } from './PullRequest/code';
 import { TraceButton, useTraceControl } from './Trace';
 import { useGetStartupConfig } from '~/data-provider';
+import { useSocialEnabled } from '~/data-provider/Social';
 import ExportAndShareMenu from './ExportAndShareMenu';
 import SubagentThreadLink from './SubagentThreadLink';
 import { PullRequestChip } from './PullRequest';
@@ -76,6 +78,7 @@ function Header({
     permissionType: PermissionTypes.MULTI_CONVO,
     permission: Permissions.USE,
   });
+  const socialEnabled = useSocialEnabled();
 
   const hasAccessToTemporaryChat = useHasAccess({
     permissionType: PermissionTypes.TEMPORARY_CHAT,
@@ -116,6 +119,9 @@ function Header({
           <SubagentThreadLink threadId={parentConversationId} labelClassName="hidden lg:inline" />
         )}
         {!readOnly && <ModelSelector startupConfig={startupConfig} />}
+        {!isNewChat && parentConversationId == null && routeConversationId && (
+          <ConversationTitle conversationId={routeConversationId} />
+        )}
         {!readOnly && interfaceConfig.presets === true && interfaceConfig.modelSelect === true && (
           <PresetsMenu />
         )}
@@ -124,7 +130,7 @@ function Header({
             <BookmarkMenu />
           </div>
         )}
-        {hasAccessToMultiConvo === true && (
+        {(hasAccessToMultiConvo === true || socialEnabled) && (
           <div className={cn('items-center empty:hidden', isSmallScreen ? 'hidden' : 'flex')}>
             <AddMultiConvo />
           </div>

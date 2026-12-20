@@ -78,6 +78,7 @@ import ProjectLandingChip from '../ProjectLandingChip';
 import useHasAccess from '~/hooks/Roles/useHasAccess';
 import useDictation from '~/hooks/Input/useDictation';
 import { useGetStartupConfig } from '~/data-provider';
+import { useSocialEnabled } from '~/data-provider/Social';
 import { lazyWithRecovery } from '~/lib/assets/lazy';
 import TextareaHeader from './TextareaHeader';
 import AutoPlayAudio from './AutoPlayAudio';
@@ -100,6 +101,7 @@ const PromptsCommand = lazyWithRecovery(() => import('./PromptsCommand'));
 const SkillsCommand = lazyWithRecovery(() => import('./SkillsCommand'));
 const ToolDialogs = lazyWithRecovery(() => import('./ToolDialogs'));
 const Mention = lazyWithRecovery(() => import('./Mention'));
+const MentionInChat = lazyWithRecovery(() => import('~/components/Social/MentionInChat'));
 const PersonaMention = lazyWithRecovery(
   () => import('~/components/Personas/PersonaMentionPopover'),
 );
@@ -195,6 +197,7 @@ const ChatForm = memo(function ChatForm({
     setConversation: setAddedConvo,
   } = useAddedChatContext();
   const { data: startupConfig } = useGetStartupConfig();
+  const socialEnabled = useSocialEnabled();
 
   const endpoint = useMemo(
     () => conversation?.endpointType ?? conversation?.endpoint,
@@ -725,20 +728,29 @@ const ChatForm = memo(function ChatForm({
               includeAssistants={false}
             />
           </Suspense>
-          <Suspense fallback={null}>
-            <Mention
-              index={index}
-              popoverAtom={mentionPopoverAtom}
-              newConversation={newConversation}
-              textAreaRef={textAreaRef}
-            />
-          </Suspense>
+          {!socialEnabled && (
+            <Suspense fallback={null}>
+              <Mention
+                index={index}
+                popoverAtom={mentionPopoverAtom}
+                newConversation={newConversation}
+                textAreaRef={textAreaRef}
+              />
+            </Suspense>
+          )}
+          {socialEnabled && (
+            <Suspense fallback={null}>
+              <MentionInChat conversationId={conversationId} textAreaRef={textAreaRef} />
+            </Suspense>
+          )}
           <Suspense fallback={null}>
             <PromptsCommand index={index} textAreaRef={textAreaRef} submitPrompt={submitPrompt} />
           </Suspense>
-          <Suspense fallback={null}>
-            <PersonaMention conversationId={conversationId} textAreaRef={textAreaRef} />
-          </Suspense>
+          {!socialEnabled && (
+            <Suspense fallback={null}>
+              <PersonaMention conversationId={conversationId} textAreaRef={textAreaRef} />
+            </Suspense>
+          )}
           {index === 0 && (
             <Suspense fallback={null}>
               <AskUserQuestionPopover conversationId={conversationId} textAreaRef={textAreaRef} />

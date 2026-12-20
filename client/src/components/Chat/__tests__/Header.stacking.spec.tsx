@@ -30,7 +30,11 @@ jest.mock('librechat-data-provider', () => ({
   isForcedTemporaryRetention:
     jest.requireActual('librechat-data-provider').isForcedTemporaryRetention,
 }));
-jest.mock('~/data-provider', () => ({ useGetStartupConfig: () => ({ data: undefined }) }));
+jest.mock('~/data-provider', () => ({
+  useGetStartupConfig: () => ({ data: undefined }),
+  useGetConvoIdQuery: () => ({ data: undefined }),
+}));
+jest.mock('~/data-provider/Social', () => ({ useSocialEnabled: () => false }));
 jest.mock('~/hooks', () => ({ useHasAccess: () => false }));
 jest.mock('~/Providers', () => ({
   useChatContext: () => ({ conversation: mockConversation.current }),
