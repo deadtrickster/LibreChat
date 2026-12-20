@@ -2503,6 +2503,8 @@ class AgentClient extends BaseClient {
       if (collabAuthors != null && message.isCreatedByUser) {
         const author = collabAuthors.get(String(message.user ?? turnUserId));
         prependAuthor(formattedMessage, author?.name);
+      } else if (collabAuthors != null && message.metadata?.personaId != null) {
+        prependAuthor(formattedMessage, message.sender);
       }
 
       /**

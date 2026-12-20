@@ -17,6 +17,12 @@ jest.mock('~/server/middleware', () => ({
   },
 }));
 
+jest.mock('~/server/services/Collab', () => ({
+  seatAdded: jest.fn(async () => undefined),
+  seatRemoved: jest.fn(async () => undefined),
+}));
+
+const Collab = require('~/server/services/Collab');
 const fixtures = require('~/server/services/Social/testUtils');
 const Social = require('~/server/services/Social');
 const social = require('./social');
@@ -144,6 +150,7 @@ describeArango('/api/social with the graph', () => {
     ]);
 
     await as(B).post('/api/social/conversations/convo-1/leave').expect(200);
+    expect(Collab.seatRemoved).toHaveBeenLastCalledWith('convo-1', B);
     await as(B).get('/api/social/conversations/convo-1/members').expect(403);
   });
 
@@ -158,6 +165,7 @@ describeArango('/api/social with the graph', () => {
       .post('/api/social/conversations/convo-1/members', { groupId: body.groupId })
       .expect(200);
     expect(added.body.added.sort()).toEqual([B, C].sort());
+    expect(Collab.seatAdded).toHaveBeenLastCalledWith('convo-1', A, expect.arrayContaining([B, C]));
   });
 
   test('the owner of an unshared conversation sees only themselves', async () => {

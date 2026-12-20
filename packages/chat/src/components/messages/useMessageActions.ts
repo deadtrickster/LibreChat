@@ -123,6 +123,8 @@ export default function useMessageActions(props: TMessageActions): MessageAction
         return message.author.name;
       }
       return usernameDisplay ? (user?.name ?? '') || user?.username : localize('com_user_message');
+    } else if (message?.metadata?.personaId != null && message.sender) {
+      return message.sender;
     } else if (agent) {
       return agent.name ?? 'Assistant';
     } else {

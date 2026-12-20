@@ -444,9 +444,10 @@ router.post('/:conversationId/typing', async (req, res) => {
   if (!(await Collab.isParticipant(conversationId, req.user.id))) {
     return res.status(404).end();
   }
-  Collab.publish(conversationId, {
-    type: 'typing',
-    actor: { kind: 'user', id: req.user.id, name: req.user.name || req.user.username },
+  Collab.humanTyping(conversationId, {
+    kind: 'user',
+    id: req.user.id,
+    name: req.user.name || req.user.username,
   });
   res.status(204).end();
 });
