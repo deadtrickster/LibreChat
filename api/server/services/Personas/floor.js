@@ -10,6 +10,7 @@ const {
   buildDecisionPrompt,
   parseDecision,
 } = require('./context');
+const { cardPart, cardText } = require('./cards');
 
 const DEFAULT_SETTINGS = Object.freeze({
   paused: false,
@@ -122,6 +123,7 @@ function createFloor({
   service,
   generator,
   memory,
+  cards,
   deps = {},
   now = Date.now,
   random = Math.random,
@@ -472,10 +474,11 @@ function createFloor({
       }
       const people = participants(groupMessages, personas);
       const turn = { persona, conversationId, messageId, groupMessages, personas };
-      const [user, recall, tools] = await Promise.all([
+      const [user, recall, tools, cardTools] = await Promise.all([
         payer(conversationId, floor),
         memory ? memory.recallFor(turn) : '',
         memory ? memory.toolsFor(turn) : [],
+        cards ? cards.toolsFor(turn) : null,
       ]);
       const lastHuman = [...groupMessages].reverse().find((m) => m.isCreatedByUser);
       const language = lastHuman ? detectLanguage(messageText(lastHuman)) : null;
@@ -517,24 +520,29 @@ function createFloor({
 
       let text = '';
       let failure = null;
+      let posted = [];
       try {
         text = await generator.reply({
           persona,
           user,
           prompt,
-          tools,
+          tools: [...tools, ...(cardTools?.tools ?? [])],
           conversationId,
           runId: uuidv4(),
           signal: controller.signal,
           addressed: opts.addressed === true,
           onToken,
         });
+        posted = cardTools?.take() ?? [];
       } catch (error) {
         failure = error;
       }
       const live = current(conversationId, epoch);
-      const done = live && !failure && typeof text === 'string' && text.trim() !== '';
-      const said = done ? text.trim() : streamed.trim();
+      const hasText = typeof text === 'string' && text.trim() !== '';
+      const done = live && !failure && (hasText || posted.length > 0);
+      const cardsPosted = done ? posted : [];
+      const said = done ? (text ?? '').trim() : streamed.trim();
+      const full = [said, ...cardsPosted.map(cardText)].filter(Boolean).join('\n\n');
       const end = (status) =>
         streamed &&
         d.publish(conversationId, {
@@ -543,7 +551,7 @@ function createFloor({
           messageId,
           status,
         });
-      if (!said) {
+      if (!full) {
         end('dropped');
         if (failure && live) {
           throw failure;
@@ -552,7 +560,10 @@ function createFloor({
       }
       const message = {
         ...skeleton,
-        text: said,
+        text: full,
+        ...(cardsPosted.length > 0 && {
+          content: [...(said ? [{ type: 'text', text: said }] : []), ...cardsPosted.map(cardPart)],
+        }),
         unfinished: false,
         error: false,
         metadata: done ? skeleton.metadata : { personaId: persona.personaId, interrupted: true },

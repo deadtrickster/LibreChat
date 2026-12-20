@@ -3,6 +3,7 @@ const { isEnabled, getService } = require('./index');
 const { createFloor } = require('./floor');
 const { createGenerator } = require('./generate');
 const { createMemoryBridge } = require('./memory');
+const { createCardBridge } = require('./cards');
 
 let floor = null;
 
@@ -12,6 +13,7 @@ function getFloor() {
       service: getService(),
       generator: createGenerator(),
       memory: createMemoryBridge(),
+      cards: createCardBridge(),
     });
   }
   return floor;

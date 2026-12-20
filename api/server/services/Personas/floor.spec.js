@@ -1,5 +1,10 @@
 const { createFloor } = require('./floor');
 const { buildReplyPrompt } = require('./context');
+const { buildAnswer, buildCard, createCardTools } = require('./cards');
+
+jest.mock('@librechat/agents/langchain/tools', () => ({
+  tool: (fn, meta) => ({ ...meta, invoke: fn }),
+}));
 
 const CONVO = '11111111-1111-4111-8111-111111111111';
 const HOME_NEO = '22222222-2222-4222-8222-222222222222';
@@ -42,6 +47,7 @@ function setup({
   decisions = {},
   personas = [neo, trinity],
   homeMessages = [],
+  cards,
 } = {}) {
   const floorDoc = { settings, autonomousTurns: 0, lastSpokeAt: {} };
   const group = [];
@@ -106,7 +112,7 @@ function setup({
       }
     }),
   };
-  const floor = createFloor({ service, generator, memory, deps, random: () => 0.5 });
+  const floor = createFloor({ service, generator, memory, cards, deps, random: () => 0.5 });
   const post = async (message) => {
     group.push(message);
     return floor.onMessage(message);
@@ -571,5 +577,102 @@ describe('reply prompt', () => {
       { role: 'user', content: 'Trinity: hey' },
       { role: 'user', content: '[Neo, it is your turn to speak.]' },
     ]);
+  });
+});
+
+describe('question cards on the floor', () => {
+  const kid = { id: 'kid-1', name: 'Neo jr' };
+  const cardsBridge = () => ({
+    toolsFor: jest.fn(async ({ persona }) =>
+      createCardTools({ persona, people: [{ id: 'kid-1', kind: 'user', name: 'Neo jr' }] }),
+    ),
+  });
+
+  test('a card the persona posts is saved as a card part after its text', async () => {
+    const cards = cardsBridge();
+    const t = setup({ personas: [neo], cards });
+    t.generator.reply.mockImplementation(async ({ tools }) => {
+      const card = tools.find((x) => x.name === 'question_card');
+      await card.invoke({
+        prompt: 'Red or blue?',
+        choices: ['Red pill', 'Blue pill'],
+        for: 'Neo jr',
+      });
+      return 'Choose.';
+    });
+    await t.post(human('@Neo quiz me'));
+    const reply = await t.fire();
+    const names = t.generator.reply.mock.calls[0][0].tools.map((x) => x.name);
+    expect(names).toEqual(['memory_remember', 'question_card']);
+    expect(reply.content).toEqual([
+      { type: 'text', text: 'Choose.' },
+      {
+        type: 'card',
+        card: expect.objectContaining({
+          prompt: 'Red or blue?',
+          choices: [{ label: 'Red pill' }, { label: 'Blue pill' }],
+          mode: 'single',
+          for: { id: 'kid-1', name: 'Neo jr' },
+          personaId: 'neo',
+        }),
+      },
+    ]);
+    expect(reply.text).toBe(
+      'Choose.\n\n[card single for Neo jr] Red or blue?\n1. Red pill\n2. Blue pill',
+    );
+    expect(t.deps.publish).toHaveBeenCalledWith(CONVO, { type: 'message', message: reply });
+  });
+
+  test('a reply that is only a card is still saved', async () => {
+    const t = setup({ personas: [neo], cards: cardsBridge() });
+    t.generator.reply.mockImplementation(async ({ tools }) => {
+      await tools[1].invoke({ prompt: 'Vote', choices: ['a', 'b'], mode: 'poll' });
+      return '';
+    });
+    await t.post(human('@Neo poll'));
+    const reply = await t.fire();
+    expect(reply.content.map((p) => p.type)).toEqual(['card']);
+  });
+
+  test('a card answer goes to the persona that posted the card, without a decision call', async () => {
+    const t = setup({ settings: { threshold: 1 } });
+    const card = buildCard(
+      { prompt: 'Which pill?', choices: ['Red', 'Blue'] },
+      { persona: trinity, people: [] },
+    );
+    const cardMessage = {
+      messageId: 'm-card',
+      conversationId: CONVO,
+      isCreatedByUser: false,
+      sender: 'Trinity',
+      metadata: { personaId: 'trinity' },
+      content: [{ type: 'card', card }],
+    };
+    t.group.push(cardMessage);
+    const answer = {
+      ...buildAnswer({ messages: t.group, cardId: card.id, choices: [1], user: kid }),
+      user: 'kid-1',
+      authorName: 'Neo jr',
+    };
+    const chosen = await t.post(answer);
+    expect(t.generator.decide).not.toHaveBeenCalled();
+    expect(chosen).toMatchObject({ forced: true, persona: { personaId: 'trinity' } });
+    const reply = await t.fire();
+    expect(reply.sender).toBe('Trinity');
+    const { messages } = t.generator.reply.mock.calls[0][0].prompt;
+    expect(messages).toContainEqual({
+      role: 'assistant',
+      content: expect.stringContaining('Which pill?'),
+    });
+    expect(messages).toContainEqual({
+      role: 'user',
+      content: 'Neo jr: picked 2 (Blue) on "Which pill?"',
+    });
+  });
+
+  test('without addressing, a card answer would only reach the decision call', async () => {
+    const t = setup({ settings: { threshold: 1 } });
+    await t.post(human('→ Blue', { metadata: { cardAnswer: { choices: [1], labels: ['Blue'] } } }));
+    expect(t.generator.decide).toHaveBeenCalled();
   });
 });

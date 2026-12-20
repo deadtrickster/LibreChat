@@ -250,6 +250,7 @@ const {
   DEFAULT_MEMORY_MAX_INPUT_TOKENS,
 } = require('librechat-data-provider');
 const { getAuthors, prependAuthor } = require('~/server/services/Collab');
+const { withCardText } = require('~/server/services/Personas/cards');
 const { filterFilesByAgentAccess } = require('~/server/services/Files/permissions');
 const { encodeAndFormat } = require('~/server/services/Files/images/encode');
 const { createContextHandlers } = require('~/app/clients/prompts');
@@ -2647,7 +2648,7 @@ class AgentClient extends BaseClient {
      */
     const buildMemoryFormattedMessage = (message) => {
       const memoryFormattedMessage = formatMessage({
-        message,
+        message: withCardText(message),
         userName: this.options?.name,
         assistantName: this.options?.modelLabel,
       });
@@ -2674,7 +2675,7 @@ class AgentClient extends BaseClient {
 
     const formattedMessages = orderedMessages.map((message, i) => {
       const formattedMessage = formatMessage({
-        message,
+        message: withCardText(message),
         userName: this.options?.name,
         assistantName: this.options?.modelLabel,
       });
