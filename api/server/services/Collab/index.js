@@ -1,0 +1,467 @@
+const { EventEmitter } = require('events');
+const mongoose = require('mongoose');
+const { logger } = require('@librechat/data-schemas');
+
+/**
+ * Shared conversations. Membership lives in the Social graph; Mongo keeps one conversation
+ * document per participant: the owner's, and a "seat" per member (same conversationId,
+ * `collabOwner` = owner id). Messages stay stored under their author's user id, so every
+ * user-scoped write path works unchanged and only reads of a shared history are widened.
+ */
+
+let socialModule;
+
+function getSocial() {
+  if (socialModule === undefined) {
+    try {
+      socialModule = require('~/server/services/Social');
+    } catch (error) {
+      if (error?.code !== 'MODULE_NOT_FOUND') {
+        throw error;
+      }
+      socialModule = null;
+    }
+  }
+  return socialModule;
+}
+
+function enabled() {
+  const social = getSocial();
+  if (social == null) {
+    return false;
+  }
+  if (typeof social.isEnabled === 'function') {
+    return social.isEnabled() === true;
+  }
+  return Boolean(process.env.ARANGO_URL);
+}
+
+const Conversation = () => mongoose.models.Conversation;
+const User = () => mongoose.models.User;
+
+/** The owner's document is the one without a seat marker, or marked with its own user. */
+const MAX_SHARED_JOB_SCAN = 200;
+
+const isOwnerDoc = (doc) => doc != null && (!doc.collabOwner || doc.collabOwner === doc.user);
+const isSeat = (doc) => doc != null && !!doc.collabOwner && doc.collabOwner !== doc.user;
+
+/** The graph's member list; empty when the feature is off or the graph cannot be read. */
+async function listMembers(conversationId) {
+  if (!enabled() || !conversationId) {
+    return [];
+  }
+  try {
+    return (await getSocial().listMembers(conversationId)) ?? [];
+  } catch (error) {
+    logger.error('[Collab] member list failed', error);
+    return [];
+  }
+}
+
+/** Owner or member of a conversation that is shared. */
+async function isParticipant(conversationId, userId) {
+  if (!enabled() || !conversationId || !userId) {
+    return false;
+  }
+  const access = await resolveAccess(conversationId, userId);
+  return access.role != null && access.shared;
+}
+
+/** Running generations in conversations shared with `userId` that someone else started. */
+async function getSharedActiveJobIds(userId) {
+  if (!enabled()) {
+    return [];
+  }
+  const mine = await Conversation()
+    .find({ user: userId, collabOwner: { $exists: true, $ne: null } }, 'conversationId')
+    .limit(MAX_SHARED_JOB_SCAN)
+    .lean();
+  const ids = [];
+  for (const { conversationId } of mine) {
+    const job = await getActiveJob(conversationId);
+    if (job && job.metadata?.userId !== userId) {
+      ids.push(conversationId);
+    }
+  }
+  return ids;
+}
+
+/**
+ * Who `userId` is in this conversation.
+ * @returns {Promise<{ role: 'owner'|'member'|null, ownerId?: string, ownerConvo?: object,
+ *   seat?: object, shared: boolean }>}
+ */
+async function resolveAccess(conversationId, userId) {
+  const none = { role: null, shared: false };
+  if (!conversationId || !userId) {
+    return none;
+  }
+  const docs = await Conversation().find({ conversationId }, '-messages').lean();
+  if (!docs.length) {
+    return none;
+  }
+  const own = docs.find((doc) => doc.user === userId);
+  if (own && isOwnerDoc(own)) {
+    return { role: 'owner', ownerId: userId, ownerConvo: own, shared: own.collabOwner === userId };
+  }
+  /* Membership comes from the graph's member list, never from Mongo: anyone can hold a
+   * document with this conversationId, so the owner is the one the graph names. */
+  const members = await listMembers(conversationId);
+  const graphOwner = members.find((m) => m.role === 'owner')?.userId;
+  const ownerConvo =
+    graphOwner == null
+      ? undefined
+      : docs.find((doc) => isOwnerDoc(doc) && String(doc.user) === String(graphOwner));
+  if (!ownerConvo) {
+    return { ...none, seat: own };
+  }
+  const member = members.some((m) => m.role === 'member' && String(m.userId) === userId);
+  if (!member) {
+    return { ...none, ownerId: ownerConvo.user, ownerConvo, seat: own };
+  }
+  return { role: 'member', ownerId: ownerConvo.user, ownerConvo, seat: own, shared: true };
+}
+
+const SEAT_FIELDS = ['title', 'endpoint', 'endpointType', 'model', 'agent_id', 'spec', 'iconURL'];
+
+/** Creates the member's seat if missing and marks the owner's document as shared. */
+async function ensureSeat(access, userId) {
+  const { ownerConvo, ownerId } = access;
+  if (!ownerConvo || !ownerId) {
+    return null;
+  }
+  const { conversationId } = ownerConvo;
+  if (ownerConvo.collabOwner !== ownerId) {
+    await markShared(conversationId, ownerId);
+  }
+  if (userId === ownerId) {
+    return ownerConvo;
+  }
+  if (!(ownerConvo.collabAuthors ?? []).includes(userId)) {
+    await Conversation().updateOne(
+      { conversationId, user: ownerId },
+      { $addToSet: { collabAuthors: userId } },
+      { timestamps: false },
+    );
+  }
+  const seed = { collabOwner: ownerId };
+  for (const field of SEAT_FIELDS) {
+    if (ownerConvo[field] != null) {
+      seed[field] = ownerConvo[field];
+    }
+  }
+  if (ownerConvo.tenantId != null) {
+    seed.tenantId = ownerConvo.tenantId;
+  }
+  await Conversation().updateOne(
+    { conversationId, user: userId },
+    { $setOnInsert: { conversationId, user: userId, ...seed } },
+    { upsert: true },
+  );
+  return Conversation().findOne({ conversationId, user: userId }, '-messages').lean();
+}
+
+/** Marks a conversation shared from its owner's side, e.g. when a persona joins it. */
+async function markShared(conversationId, ownerId) {
+  await Conversation().updateOne(
+    { conversationId, user: ownerId, collabOwner: { $in: [null, ownerId] } },
+    { $set: { collabOwner: ownerId } },
+    { timestamps: false },
+  );
+  /* The owner's access marker predates sharing; the next request must see it shared. */
+  await require('~/server/middleware/validate/convoAccess').forgetConvoAccess(
+    ownerId,
+    conversationId,
+  );
+}
+
+/** Removes a member's seat. Their messages stay: they are part of the shared history. */
+async function dropSeat(conversationId, userId) {
+  await Conversation().deleteOne({
+    conversationId,
+    user: userId,
+    collabOwner: { $exists: true, $nin: [null, userId] },
+  });
+}
+
+/** A member leaves: their membership and seat go, their messages stay in the history. */
+async function leave(conversationId, userId) {
+  if (enabled()) {
+    await getSocial().leave(conversationId, String(userId));
+  }
+  await dropSeat(conversationId, userId);
+  publish(conversationId, { type: 'members' });
+}
+
+/** Leaves every conversation shared with this user, keeping their messages in each history. */
+async function leaveAll(userId) {
+  const seats = await Conversation()
+    .find({ user: userId, collabOwner: { $exists: true, $nin: [null, userId] } }, 'conversationId')
+    .lean();
+  for (const seat of seats) {
+    await leave(seat.conversationId, userId);
+  }
+}
+
+/**
+ * The owner deleted a shared conversation: the other participants' rows and seats go too,
+ * and so does the membership, so nobody keeps half a conversation.
+ */
+async function dissolve(conversationId, ownerId) {
+  const others = { conversationId, user: { $ne: ownerId } };
+  await mongoose.models.Message.deleteMany(others);
+  await Conversation().deleteMany({ ...others, collabOwner: ownerId });
+  if (enabled()) {
+    const members = await getSocial().listMembers(conversationId);
+    for (const member of members ?? []) {
+      if (member.role === 'member') {
+        await getSocial().removeMember(conversationId, String(ownerId), String(member.userId));
+      }
+    }
+  }
+  publish(conversationId, { type: 'deleted' });
+}
+
+/**
+ * Fork, duplicate and public share links copy one user's rows, which would cut a shared
+ * history apart; they answer 409 for shared conversations. True when the response was sent.
+ */
+async function rejectIfShared(req, res, conversationId) {
+  if (!enabled() || typeof conversationId !== 'string' || !conversationId) {
+    return false;
+  }
+  const own = await Conversation()
+    .findOne({ conversationId, user: req.user.id }, 'collabOwner')
+    .lean();
+  if (!own?.collabOwner) {
+    return false;
+  }
+  res.status(409).json({
+    type: 'collab_unsupported',
+    message: 'Not available for shared conversations.',
+  });
+  return true;
+}
+
+/**
+ * Everyone whose rows belong to the shared history: the owner and every member ever admitted.
+ * Rows other users wrote under this conversationId (a refused request, say) stay out.
+ */
+function getAuthorIds(ownerConvo) {
+  if (!ownerConvo) {
+    return [];
+  }
+  return [...new Set([String(ownerConvo.user), ...(ownerConvo.collabAuthors ?? []).map(String)])];
+}
+
+/** History of a shared conversation: every author's rows, not only the caller's. */
+function sharedHistoryFilter(filter, authorIds) {
+  return { ...filter, user: { $in: authorIds } };
+}
+
+/** Display identity of each author id; persona members are resolved by the Social graph. */
+async function getAuthors(userIds) {
+  const ids = [...new Set(userIds.filter(Boolean).map(String))];
+  const authors = new Map();
+  const objectIds = ids.filter((id) => mongoose.isValidObjectId(id));
+  if (objectIds.length === 0) {
+    return authors;
+  }
+  const users = await User()
+    .find({ _id: { $in: objectIds } }, 'name username avatar')
+    .lean();
+  for (const user of users) {
+    const id = String(user._id);
+    authors.set(id, {
+      id,
+      kind: 'user',
+      name: user.name || user.username || 'User',
+      ...(user.avatar ? { avatar: user.avatar } : {}),
+    });
+  }
+  return authors;
+}
+
+/** Adds `author` to each human message so every participant sees who wrote it. */
+async function attachAuthors(messages) {
+  const humanIds = messages.filter((m) => m.isCreatedByUser && m.user).map((m) => m.user);
+  const authors = await getAuthors(humanIds);
+  return messages.map((message) => {
+    const { user, ...rest } = message;
+    const author = message.isCreatedByUser ? authors.get(String(user)) : undefined;
+    return author ? { ...rest, author } : rest;
+  });
+}
+
+/** Prefixes `Name: ` so the model can tell participants apart; any provider accepts it. */
+function prependAuthor(formattedMessage, name) {
+  if (!name || formattedMessage == null) {
+    return formattedMessage;
+  }
+  const prefix = `${name}: `;
+  const { content } = formattedMessage;
+  if (typeof content === 'string') {
+    formattedMessage.content = prefix + content;
+    return formattedMessage;
+  }
+  if (Array.isArray(content)) {
+    const first = content.findIndex(
+      (part) => part?.type === 'text' && typeof part.text === 'string',
+    );
+    if (first >= 0) {
+      content[first] = { ...content[first], text: prefix + content[first].text };
+    } else {
+      content.unshift({ type: 'text', text: prefix.trim() });
+    }
+  }
+  return formattedMessage;
+}
+
+/* Live events. In-process: every subscriber of a conversation hears every event published on
+ * this server instance. Deployments with several API replicas need a shared bus here. */
+const bus = new EventEmitter();
+bus.setMaxListeners(0);
+
+function publish(conversationId, event) {
+  if (!conversationId || bus.listenerCount(conversationId) === 0) {
+    return;
+  }
+  bus.emit(conversationId, { ...event, conversationId, at: Date.now() });
+}
+
+function subscribe(conversationId, listener) {
+  installSettledHook();
+  bus.on(conversationId, listener);
+  return () => bus.off(conversationId, listener);
+}
+
+/* Floor: one generation per shared conversation. Human turns run as generation jobs (one per
+ * conversation, keyed by its id); persona turns take the floor here and yield to humans. */
+const floors = new Map();
+
+const ACTIVE_JOB_STATUSES = new Set(['running', 'requires_action']);
+
+function getJobManager() {
+  return require('@librechat/api').GenerationJobManager;
+}
+
+async function getActiveJob(conversationId) {
+  const job = await getJobManager().getJob(conversationId);
+  return job && ACTIVE_JOB_STATUSES.has(job.status) ? job : null;
+}
+
+/**
+ * Takes the floor for a non-request speaker (a persona). Null when anyone is generating.
+ * `onPreempt` is called when a human posts; the holder must stop and release.
+ */
+async function tryAcquireFloor(conversationId, holder, { onPreempt } = {}) {
+  if (floors.has(conversationId) || (await getActiveJob(conversationId))) {
+    return null;
+  }
+  if (floors.has(conversationId)) {
+    return null;
+  }
+  const token = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+  floors.set(conversationId, { token, holder, onPreempt });
+  publish(conversationId, { type: 'floor', holder });
+  return token;
+}
+
+function releaseFloor(conversationId, token) {
+  const floor = floors.get(conversationId);
+  if (floor && floor.token === token) {
+    floors.delete(conversationId);
+    publish(conversationId, { type: 'floor_released', holder: floor.holder });
+  }
+}
+
+function getFloor(conversationId) {
+  return floors.get(conversationId)?.holder ?? null;
+}
+
+/** A human is about to speak: stop the persona holding the floor and tell the scheduler. */
+function preemptFloor(conversationId, actor) {
+  const floor = floors.get(conversationId);
+  if (floor) {
+    floors.delete(conversationId);
+    try {
+      floor.onPreempt?.();
+    } catch (error) {
+      logger.error('[Collab] floor preempt handler failed', error);
+    }
+  }
+  publish(conversationId, { type: 'human_turn', actor });
+}
+
+/**
+ * Admission for a human turn in a shared conversation: another human's generation in progress
+ * is rejected with 409, a persona turn in progress is pre-empted.
+ * @returns {Promise<{ ok: true } | { ok: false, status: number, body: object }>}
+ */
+async function admitHumanTurn({ conversationId, user }) {
+  const job = await getActiveJob(conversationId);
+  if (job && job.metadata?.userId !== user.id) {
+    const authors = await getAuthors([job.metadata?.userId]);
+    const name = authors.get(String(job.metadata?.userId))?.name ?? 'Another participant';
+    return {
+      ok: false,
+      status: 409,
+      body: {
+        type: 'collab_busy',
+        error: 'collab_busy',
+        message: `${name}'s turn is still generating. Send again when it finishes.`,
+      },
+    };
+  }
+  preemptFloor(conversationId, { kind: 'user', id: user.id, name: user.name || user.username });
+  return { ok: true };
+}
+
+let settledHookInstalled = false;
+
+/** Tells participants when any generation in a conversation ends. */
+function installSettledHook() {
+  if (settledHookInstalled) {
+    return;
+  }
+  settledHookInstalled = true;
+  getJobManager().onGenerationSettled((event) => {
+    publish(event.conversationId, {
+      type: 'generation_done',
+      userId: event.userId,
+      status: event.status,
+    });
+  });
+}
+
+module.exports = {
+  enabled,
+  getSocial,
+  listMembers,
+  isParticipant,
+  getSharedActiveJobIds,
+  isSeat,
+  isOwnerDoc,
+  resolveAccess,
+  ensureSeat,
+  markShared,
+  dropSeat,
+  leave,
+  leaveAll,
+  dissolve,
+  sharedHistoryFilter,
+  getAuthorIds,
+  rejectIfShared,
+  getAuthors,
+  attachAuthors,
+  prependAuthor,
+  publish,
+  subscribe,
+  tryAcquireFloor,
+  releaseFloor,
+  getFloor,
+  preemptFloor,
+  admitHumanTurn,
+  getActiveJob,
+  installSettledHook,
+};

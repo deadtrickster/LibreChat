@@ -83,12 +83,41 @@ const skills = require('./skills');
 const openai = require('./openai');
 const { v1 } = require('./v1');
 const chat = require('./chat');
+const Collab = require('~/server/services/Collab');
 
 const { LIMIT_MESSAGE_IP, LIMIT_MESSAGE_USER } = process.env ?? {};
 
 /** Applies `limiter` unless this trusted loopback request should skip it. */
 const unless = (isExempt, limiter) => (req, res, next) =>
   isExempt(req) ? next() : limiter(req, res, next);
+
+/** The job's owner, or a participant of the shared conversation it runs in: read-only. */
+async function canObserveJob(job, user, conversationId) {
+  if (job.metadata?.userId === user.id) {
+    return true;
+  }
+  return Collab.isParticipant(job.metadata?.conversationId ?? conversationId, user.id);
+}
+
+/** Steering or queueing into another participant's running turn is refused with a reason. */
+async function rejectForeignSharedTurn(req, res, next) {
+  try {
+    const conversationId = req.body?.conversationId;
+    if (
+      typeof conversationId !== 'string' ||
+      !(await Collab.isParticipant(conversationId, req.user.id))
+    ) {
+      return next();
+    }
+    const admission = await Collab.admitHumanTurn({ conversationId, user: req.user });
+    if (!admission.ok) {
+      return res.status(admission.status).json(admission.body);
+    }
+    next();
+  } catch (error) {
+    next(error);
+  }
+}
 
 /** Untenanted jobs (pre-multi-tenancy) remain accessible if the userId check passes. */
 function hasTenantMismatch(job, user) {
@@ -261,7 +290,7 @@ router.get('/chat/stream/:streamId', async (req, res) => {
   // Every job has an owner at creation time. Treat a missing/corrupt owner as
   // unauthorized instead of turning malformed store state into a public
   // stream for anyone who knows the conversation id.
-  if (job.metadata?.userId !== req.user.id) {
+  if (!(await canObserveJob(job, req.user, streamId))) {
     return sendGenerationJson(res, 403, { error: 'Unauthorized' }, requestProtocolVersion);
   }
 
@@ -436,7 +465,7 @@ router.get('/chat/stream/:streamId', async (req, res) => {
       const currentJobAuthorized =
         currentJobReadSucceeded &&
         (!currentJob ||
-          (currentJob.metadata?.userId === req.user.id &&
+          ((await canObserveJob(currentJob, req.user, streamId)) &&
             !hasTenantMismatch(currentJob, req.user)));
       const generationReplaced =
         currentJobAuthorized &&
@@ -487,7 +516,11 @@ router.get('/chat/active', async (req, res) => {
     req.user.id,
     req.user.tenantId,
   );
-  res.json({ activeJobIds });
+  const sharedJobIds = await Collab.getSharedActiveJobIds(req.user.id).catch((error) => {
+    logger.warn('[AgentStream] Failed to list shared active jobs', error);
+    return [];
+  });
+  res.json({ activeJobIds: [...new Set([...activeJobIds, ...sharedJobIds])] });
 });
 
 /**
@@ -514,7 +547,7 @@ router.get('/chat/status/:conversationId', async (req, res) => {
    * B's content. Verify the epoch after each read and discard mismatched
    * snapshots; every replacement snapshot is re-authorized before use. */
   for (let attempt = 0; attempt < 3; attempt++) {
-    if (job.metadata?.userId !== req.user.id || hasTenantMismatch(job, req.user)) {
+    if (!(await canObserveJob(job, req.user, conversationId)) || hasTenantMismatch(job, req.user)) {
       return sendGenerationJson(res, 403, { error: 'Unauthorized' }, requestProtocolVersion);
     }
     if (!Number.isSafeInteger(job.createdAt) || job.createdAt < 0) {
@@ -529,7 +562,7 @@ router.get('/chat/status/:conversationId', async (req, res) => {
     }
     if (verifiedJob.createdAt === authorizedCreatedAt) {
       if (
-        verifiedJob.metadata?.userId !== req.user.id ||
+        !(await canObserveJob(verifiedJob, req.user, conversationId)) ||
         hasTenantMismatch(verifiedJob, req.user)
       ) {
         return sendGenerationJson(res, 403, { error: 'Unauthorized' }, requestProtocolVersion);
@@ -1159,6 +1192,7 @@ router.post(
   '/chat/steer',
   chatConfigMiddleware,
   ...steerLimiters,
+  rejectForeignSharedTurn,
   createMessageFilterPii({
     onTraversalFailure: reportLocatorTraversalFailure,
     getConfig: (req) => req.config?.messageFilter?.pii,
@@ -1220,6 +1254,7 @@ router.post(
   '/chat/queued-turns',
   chatConfigMiddleware,
   ...steerLimiters,
+  rejectForeignSharedTurn,
   createMessageFilterPii({
     onTraversalFailure: reportLocatorTraversalFailure,
     getConfig: (req) => req.config?.messageFilter?.pii,

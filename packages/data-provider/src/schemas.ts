@@ -1148,8 +1148,18 @@ export type TAttachment =
       Pick<TFile, 'conversationId'> &
       TAttachmentMetadata);
 
+/** Who wrote a human message in a shared conversation. */
+export type TMessageAuthor = {
+  id: string;
+  kind: 'user' | 'persona';
+  name: string;
+  avatar?: string;
+};
+
 export type TMessage = z.input<typeof tMessageSchema> & {
   children?: TMessage[];
+  /** Set on human messages of shared conversations. */
+  author?: TMessageAuthor;
   content?: TMessageContentParts[];
   files?: Partial<TFile>[];
   depth?: number;
@@ -1331,6 +1341,8 @@ export const tConversationSchema = z.object({
   /* temporary chat */
   expiredAt: z.string().nullable().optional(),
   isTemporary: z.boolean().optional(),
+  /** Owner's user id when the conversation is shared; equals `user` on the owner's own copy. */
+  collabOwner: z.string().nullable().optional(),
   /* file token limits */
   fileTokenLimit: coerceNumber.optional(),
   /** @deprecated */

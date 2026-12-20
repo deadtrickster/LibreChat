@@ -416,6 +416,13 @@ export const agents = ({ path = '', options }: { path?: string; options?: object
 
 export const activeJobs = () => `${BASE_URL}/api/agents/chat/active`;
 
+/** Live events of a shared conversation (server-sent). */
+export const conversationEvents = (conversationId: string) =>
+  `${BASE_URL}/api/convos/${encodeURIComponent(conversationId)}/events`;
+
+export const conversationTyping = (conversationId: string) =>
+  `${BASE_URL}/api/convos/${encodeURIComponent(conversationId)}/typing`;
+
 const agentQueuedTurnsRoot = `${BASE_URL}/api/agents/chat/queued-turns`;
 export const agentQueuedTurns = (protocolVersion?: 2) =>
   protocolVersion === 2 ? `${agentQueuedTurnsRoot}/v2` : agentQueuedTurnsRoot;

@@ -62,6 +62,7 @@ const {
   resolveUseResponsesApi,
 } = require('librechat-data-provider');
 const { getStrategyFunctions } = require('~/server/services/Files/strategies');
+const { sharedHistoryFilter } = require('~/server/services/Collab');
 const { logViolation } = require('~/cache');
 const db = require('~/models');
 
@@ -133,10 +134,16 @@ const buildOwnerFileFilter = (fileIds, user) => {
   return filter;
 };
 
-const getOwnerHistoricalFiles = async (fileIds, user) => {
+/** In a shared conversation, files any participant uploaded into it are part of its history. */
+const getOwnerHistoricalFiles = async (fileIds, user, collab) => {
   const fileFilter = buildOwnerFileFilter(fileIds, user);
   if (!fileFilter) {
     return [];
+  }
+  if (collab?.conversationId && collab.authorIds?.length) {
+    const { user: ownerId, ...rest } = fileFilter;
+    const shared = { conversationId: collab.conversationId, user: { $in: collab.authorIds } };
+    return (await db.getFiles({ ...rest, $or: [{ user: ownerId }, shared] }, {}, {})) ?? [];
   }
   return (await db.getFiles(fileFilter, {}, {})) ?? [];
 };
@@ -865,7 +872,11 @@ class BaseClient {
       const historicalFileState = collectModelBoundHistoricalFileIdState(modelBoundStoredMessages);
       this.modelBoundHistoricalFileIdsOverflowed ||= historicalFileState.overflowed;
       const files = this.resolveTurnAttachments(
-        await getOwnerHistoricalFiles(historicalFileState.fileIds, this.options.req?.user),
+        await getOwnerHistoricalFiles(
+          historicalFileState.fileIds,
+          this.options.req?.user,
+          this.options.req?.collab,
+        ),
       );
       this.authorizedHistoricalFiles = new Map(
         files
@@ -1259,12 +1270,22 @@ class BaseClient {
       return [];
     }
 
+    const req = this.options?.req;
+    /* A shared conversation's rows belong to several authors, and branch links read before
+     * this point only hold the caller's own rows, so neither may narrow the read. */
+    const shared = req?.collab?.conversationId === conversationId;
+    if (shared) {
+      delete req.branchLinks;
+    }
     const messages = await loadHistoryRows({
-      getMessages: db.getMessages,
+      getMessages: shared
+        ? (filter, select) =>
+            db.getMessages(sharedHistoryFilter(filter, req.collab.authorIds), select)
+        : db.getMessages,
       user: this.user,
       conversationId,
       parentMessageId,
-      request: this.options?.req,
+      request: req,
     });
     /** A client that reads beyond the walk below (which stops at a checkpoint
      *  summary) receives every row of the branch here, back to its root; the rest keep nothing. */
@@ -1932,7 +1953,11 @@ class BaseClient {
     this.modelBoundHistoricalFileIdsOverflowed ||= historicalFileState.overflowed;
     const authorizedFilesById = new Map();
     const files = this.resolveTurnAttachments(
-      await getOwnerHistoricalFiles(historicalFileState.fileIds, this.options.req?.user),
+      await getOwnerHistoricalFiles(
+        historicalFileState.fileIds,
+        this.options.req?.user,
+        this.options.req?.collab,
+      ),
     );
     const nonSteerReplayFileIds = collectModelBoundHistoricalFileIdState(
       _messages.map((message) => ({

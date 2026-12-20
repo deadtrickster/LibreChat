@@ -431,6 +431,17 @@ const convoSchema: Schema<IConversation> = new Schema(
     lastSeenAt: {
       type: Date,
     },
+    /** Set on shared conversations: the owner's user id, on the owner's document and on each
+     *  member's seat (same conversationId, the member's user). Absent everywhere else. */
+    collabOwner: {
+      type: String,
+    },
+    /** On the owner's document of a shared conversation: every member ever admitted, so their
+     *  rows stay in the history after they leave. */
+    collabAuthors: {
+      type: [String],
+      default: undefined,
+    },
   },
   { timestamps: true },
 );

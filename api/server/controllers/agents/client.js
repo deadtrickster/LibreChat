@@ -249,6 +249,7 @@ const {
   stripLangChainTroubleshootingUrl,
   DEFAULT_MEMORY_MAX_INPUT_TOKENS,
 } = require('librechat-data-provider');
+const { getAuthors, prependAuthor } = require('~/server/services/Collab');
 const { filterFilesByAgentAccess } = require('~/server/services/Files/permissions');
 const { encodeAndFormat } = require('~/server/services/Files/images/encode');
 const { createContextHandlers } = require('~/app/clients/prompts');
@@ -2664,6 +2665,13 @@ class AgentClient extends BaseClient {
     /** Memory copies built for canonical recounts, reused by the memory payload pass. */
     const memoryFormattedMessages = [];
 
+    const turnUserId = this.user ?? this.options.req?.user?.id;
+    const collabAuthors = this.options.req?.collab
+      ? await getAuthors(
+          orderedMessages.filter((m) => m.isCreatedByUser).map((m) => m.user ?? turnUserId),
+        )
+      : null;
+
     const formattedMessages = orderedMessages.map((message, i) => {
       const formattedMessage = formatMessage({
         message,
@@ -2697,6 +2705,10 @@ class AgentClient extends BaseClient {
        */
       if (Array.isArray(message.quotes) && message.quotes.length > 0) {
         prependQuotes(formattedMessage, message.quotes);
+      }
+      if (collabAuthors != null && message.isCreatedByUser) {
+        const author = collabAuthors.get(String(message.user ?? turnUserId));
+        prependAuthor(formattedMessage, author?.name);
       }
 
       /**
