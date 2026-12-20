@@ -34,7 +34,7 @@ jest.mock('@librechat/api', () => ({
   getProviderConfig: () => ({ getOptions: mockGetOptions, overrideProvider: 'openAI' }),
 }));
 
-const { runGeneration, resolveLlm } = require('./generate');
+const { runGeneration, resolveLlm, createGenerator } = require('./generate');
 
 describe('persona generation', () => {
   beforeEach(() => {
@@ -69,6 +69,7 @@ describe('persona generation', () => {
       type: 'standard',
       tools: [tool],
       instructions: 'Agent base.\n\nPersona part.',
+      toolEnd: false,
       llmConfig: { provider: 'openAI', model: 'gpt-4.1', streaming: false, disableStreaming: true },
     });
     const [inputs, config] = mockProcessStream.mock.calls[0];
@@ -106,5 +107,51 @@ describe('persona generation', () => {
       endpoint: 'anthropic',
       model_parameters: { temperature: 0.2, model: 'claude' },
     });
+  });
+
+  test('with onToken the model streams and each text delta is passed on', async () => {
+    const seen = [];
+    mockProcessStream.mockImplementationOnce(async () => {
+      const handler = mockCreate.mock.calls[0][0].customHandlers.on_message_delta;
+      await handler.handle('on_message_delta', {
+        delta: { content: [{ type: 'text', text: 'Hi' }] },
+      });
+      await handler.handle('on_message_delta', { delta: { content: [{ type: 'tool_call' }] } });
+      await handler.handle('on_message_delta', {
+        delta: { content: [{ type: 'text', text: '!' }] },
+      });
+      return [{ type: 'text', text: 'Hi!' }];
+    });
+    const text = await runGeneration({
+      llm: { llmConfig: { provider: 'openAI', model: 'm' } },
+      instructions: '',
+      messages: [{ role: 'user', content: 'hi' }],
+      onToken: (delta) => seen.push(delta),
+    });
+    expect(text).toBe('Hi!');
+    expect(seen).toEqual(['Hi', '!']);
+    const { graphConfig } = mockCreate.mock.calls[0][0];
+    expect(graphConfig.llmConfig.streaming).toBe(true);
+    expect(graphConfig.llmConfig.disableStreaming).toBeUndefined();
+  });
+
+  test('an addressed reply runs on the persona fast model, others on its own', async () => {
+    mockGetOptions.mockClear();
+    mockGetOptions.mockResolvedValue({ llmConfig: { model: 'x' } });
+    const persona = {
+      name: 'Vega',
+      endpoint: 'Big',
+      model: 'slow-1',
+      agentId: null,
+      fast: { endpoint: 'Local', model: 'quick-1' },
+    };
+    const prompt = { instructions: '', messages: [{ role: 'user', content: 'hi' }] };
+    const generator = createGenerator();
+    await generator.reply({ persona, user: { id: 'u' }, prompt, addressed: true });
+    await generator.reply({ persona, user: { id: 'u' }, prompt, addressed: false });
+    expect(mockGetOptions.mock.calls.map(([a]) => [a.endpoint, a.model_parameters.model])).toEqual([
+      ['Local', 'quick-1'],
+      ['Big', 'slow-1'],
+    ]);
   });
 });

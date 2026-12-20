@@ -173,18 +173,23 @@ const MessageContent = ({
   const { messageId } = message;
 
   const { thinkingContent, regularContent } = useMemo(() => parseThinkingContent(text), [text]);
-  const showRegularCursor = useMemo(() => isLast && isSubmitting, [isLast, isSubmitting]);
+  /* A persona reply streaming over the live events is unfinished until it is saved. */
+  const personaStreaming = unfinished === true && message.metadata?.personaId != null;
+  const showRegularCursor = useMemo(
+    () => (isLast && isSubmitting) || personaStreaming,
+    [isLast, isSubmitting, personaStreaming],
+  );
 
   const unfinishedMessage = useMemo(
     () =>
-      !isSubmitting && unfinished ? (
+      !isSubmitting && unfinished && !personaStreaming ? (
         <Suspense>
           <DelayedRender delay={UNFINISHED_DELAY}>
             <UnfinishedMessage message={message} />
           </DelayedRender>
         </Suspense>
       ) : null,
-    [isSubmitting, unfinished, message],
+    [isSubmitting, unfinished, personaStreaming, message],
   );
 
   if (error) {

@@ -112,12 +112,31 @@ context. Added to a group conversation, it takes part on its own. Needs `ARANGO_
 social graph. REST under `/api/social/personas`, logic in `api/server/services/Personas`,
 UI in the Personas sidebar section.
 
-- After every saved message, each persona present makes a short tool-less call
-  (`{speak, urgency, reason}`) on its own model or the conversation's decider model.
-- One speaker at a time: the most urgent persona over the threshold gets the floor after a short
-  random delay. An @mention forces that persona. Personas answer each other too.
-- Brakes: a budget of persona turns since the last human message, a per-persona cooldown, a
-  human post cancels any queued or running persona turn, and the conversation owner can pause.
+- Direct address answers at once, with no speak decision and no delay: an @mention, the
+  persona's name opening or closing the message ("Vega, ...", "Hallo Vega", "..., Vega?"), its
+  Latin or Cyrillic form with Russian case endings ("Вега", "Вег", "Веге"), or a question in a
+  conversation where it is the only persona, or a message whose `metadata.addressedPersonaId`
+  names it (an answer to its card). Detection is `addressedPersona` in
+  `librechat-data-provider`, shared by the server and the composer.
+- The composer sends an addressed message to `POST /api/social/personas/conversations/:id/messages`
+  instead of a model turn: the human message is saved, other participants get it as a live event,
+  and only the persona answers. Messages with files take the normal turn.
+- Otherwise, after every saved message each persona present makes a short tool-less call
+  (`{speak, urgency, reason}`) on its own model or the conversation's decider model, and the most
+  urgent one over the threshold gets the floor after a short random delay. Personas answer each
+  other too.
+- Replies stream: `persona_delta` events (`messageId`, character `index`, `delta`, the message
+  skeleton with name and avatar) reach every participant on the conversation's live events, then
+  `persona_stream_end` (`done`, `interrupted` or `dropped`) and the saved message, saved once.
+- A human post stops a speaking persona. What it already said is kept, marked
+  `metadata.interrupted`: everyone saw it and the next message hangs off it. A reply stopped
+  before its first word is dropped. A human typing drops only a queued turn or a pending decision.
+- Brakes: a budget of persona turns since the last human message, a per-persona cooldown, and
+  the conversation owner can pause, which also silences direct address.
+- A persona may name a fast model (`fast: {endpoint, model}`) for replies when addressed. Its home
+  chat, which is always direct address, runs on it too.
+- Personas speak Russian, English and German. The reply prompt and the home chat carry that rule,
+  and each reply is told the language of the last human message.
 - A reply runs through the agents SDK with the persona's instructions, the last messages of its
   home chat (and the home chat summary, if any), what its memory knows about the people present,
   and the group conversation. Replies are saved in the group conversation only, under the

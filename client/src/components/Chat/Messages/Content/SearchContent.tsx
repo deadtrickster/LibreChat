@@ -102,7 +102,7 @@ const SearchContent = ({
               </Fragment>
             );
           })}
-          {message.unfinished === true && (
+          {message.unfinished === true && message.metadata?.personaId == null && (
             <Suspense>
               <DelayedRender delay={250}>
                 <UnfinishedMessage message={message} key={`unfinished-${messageId}`} />

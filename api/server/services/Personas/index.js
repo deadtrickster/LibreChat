@@ -57,6 +57,17 @@ function cleanSpec(spec = {}, { partial = false } = {}) {
     }
     out.endpointType = typeof spec.endpointType === 'string' ? spec.endpointType : null;
   }
+  if (spec.fast !== undefined) {
+    const fast = spec.fast;
+    out.fast =
+      fast && typeof fast.endpoint === 'string' && fast.endpoint && fast.model
+        ? {
+            endpoint: fast.endpoint,
+            model: String(fast.model),
+            endpointType: typeof fast.endpointType === 'string' ? fast.endpointType : null,
+          }
+        : null;
+  }
   return out;
 }
 
@@ -74,6 +85,7 @@ function toPersona(doc) {
     endpointType: doc.endpointType ?? null,
     model: doc.model ?? null,
     agentId: doc.agentId ?? null,
+    fast: doc.fast ?? null,
     instructions: doc.instructions ?? '',
     createdAt: doc.createdAt,
     updatedAt: doc.updatedAt,
@@ -86,13 +98,24 @@ function publicPersona(persona) {
   return rest;
 }
 
+/** The home chat is always direct address: it runs on the fast model when there is one. */
 function homeConversationFields(persona) {
+  const { LANGUAGE_RULE } = require('./context');
   const base = {
     title: persona.name,
     iconURL: persona.avatar ?? undefined,
     modelLabel: persona.name,
-    promptPrefix: persona.instructions || undefined,
+    promptPrefix: [persona.instructions, LANGUAGE_RULE].filter(Boolean).join('\n\n'),
   };
+  const fast = persona.fast?.endpoint && persona.fast?.model ? persona.fast : null;
+  if (fast) {
+    return {
+      ...base,
+      endpoint: fast.endpoint,
+      endpointType: fast.endpointType ?? undefined,
+      model: fast.model,
+    };
+  }
   if (persona.agentId) {
     return { ...base, endpoint: EModelEndpoint.agents, agent_id: persona.agentId };
   }

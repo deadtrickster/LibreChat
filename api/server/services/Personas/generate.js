@@ -21,7 +21,7 @@ async function canUseAgent(user, agent) {
  * Resolves an endpoint/model (or a saved agent) to a provider LLM config the same way
  * LibreChat's title generation does, with the paying user's keys.
  */
-async function resolveLlm({ user, endpoint, model, agentId }) {
+async function resolveLlm({ user, endpoint, model, agentId, override }) {
   const { getProviderConfig } = require('@librechat/api');
   const { getAppConfig } = require('~/server/services/Config');
   const db = require('~/models');
@@ -38,6 +38,10 @@ async function resolveLlm({ user, endpoint, model, agentId }) {
     provider = agent.provider;
     modelParameters = { ...(agent.model_parameters ?? {}), model: agent.model };
     agentInstructions = agent.instructions ?? '';
+  }
+  if (override?.endpoint && override?.model) {
+    provider = override.endpoint;
+    modelParameters = { model: override.model };
   }
   if (!provider || provider === EModelEndpoint.agents) {
     throw new Error('Persona has no provider');
@@ -81,9 +85,22 @@ function contentText(content) {
     .trim();
 }
 
+/** Text parts of a message delta, for live streaming. */
+function deltaText(data) {
+  const parts = data?.delta?.content;
+  if (!Array.isArray(parts)) {
+    return '';
+  }
+  return parts
+    .filter((part) => part?.type === 'text' && typeof part.text === 'string')
+    .map((part) => part.text)
+    .join('');
+}
+
 /**
  * One persona generation through the agents SDK Run, as LibreChat's memory agent runs:
- * a standard graph with the given tools, non-streaming, text out.
+ * a standard graph with the given tools, text out. With `onToken` the model streams and
+ * each text delta is handed on as it arrives.
  */
 async function runGeneration({
   llm,
@@ -94,16 +111,37 @@ async function runGeneration({
   user,
   conversationId,
   signal,
+  onToken,
 }) {
   const { Run } = require('@librechat/agents');
+  const streaming = typeof onToken === 'function';
+  const llmConfig = streaming
+    ? { ...llm.llmConfig, streaming: true, maxRetries: 1 }
+    : { ...llm.llmConfig, streaming: false, disableStreaming: true, maxRetries: 1 };
+  if (streaming) {
+    delete llmConfig.disableStreaming;
+  }
   const run = await Run.create({
     runId,
+    ...(streaming && {
+      customHandlers: {
+        on_message_delta: {
+          handle: (_event, data) => {
+            const text = deltaText(data);
+            if (text) {
+              onToken(text);
+            }
+          },
+        },
+      },
+    }),
     graphConfig: {
       type: 'standard',
-      llmConfig: { ...llm.llmConfig, streaming: false, disableStreaming: true, maxRetries: 1 },
+      llmConfig,
       tools,
       instructions: [llm.agentInstructions, instructions].filter(Boolean).join('\n\n'),
-      toolEnd: true,
+      /* After a memory tool the model goes on to answer; ending there left half a reply. */
+      toolEnd: false,
     },
     returnContent: true,
   });
@@ -124,9 +162,30 @@ async function runGeneration({
 /** Default generation layer; tests replace it. */
 function createGenerator() {
   return {
-    async reply({ persona, user, prompt, tools, conversationId, runId, signal }) {
-      const llm = await resolveLlm({ user, ...persona });
-      return runGeneration({ llm, ...prompt, tools, runId, user, conversationId, signal });
+    /** Addressed directly, the persona answers on its fast model when it has one. */
+    async reply({
+      persona,
+      user,
+      prompt,
+      tools,
+      conversationId,
+      runId,
+      signal,
+      addressed,
+      onToken,
+    }) {
+      const fast = addressed && persona.fast?.endpoint && persona.fast?.model ? persona.fast : null;
+      const llm = await resolveLlm({ user, ...persona, override: fast });
+      return runGeneration({
+        llm,
+        ...prompt,
+        tools,
+        runId,
+        user,
+        conversationId,
+        signal,
+        onToken,
+      });
     },
     /** Plain prompt in, text out; PersonaMemory's extractor runs on it. */
     async complete({ persona, user, prompt, target, runId, conversationId }) {

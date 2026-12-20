@@ -37,6 +37,8 @@ export default function PersonaDialog({ open, onOpenChange, persona, onSaved }: 
   const [model, setModel] = useState('');
   const [agentId, setAgentId] = useState('');
   const [instructions, setInstructions] = useState('');
+  const [fastEndpoint, setFastEndpoint] = useState('');
+  const [fastModel, setFastModel] = useState('');
   const [error, setError] = useState('');
 
   useEffect(() => {
@@ -50,6 +52,8 @@ export default function PersonaDialog({ open, onOpenChange, persona, onSaved }: 
     setModel(persona?.model ?? '');
     setAgentId(persona?.agentId ?? '');
     setInstructions(persona?.instructions ?? '');
+    setFastEndpoint(persona?.fast?.endpoint ?? '');
+    setFastModel(persona?.fast?.model ?? '');
     setError('');
   }, [open, persona]);
 
@@ -63,6 +67,10 @@ export default function PersonaDialog({ open, onOpenChange, persona, onSaved }: 
   const models = useMemo(
     () => (endpoint ? (modelsConfig?.[endpoint] ?? []) : []),
     [endpoint, modelsConfig],
+  );
+  const fastModels = useMemo(
+    () => (fastEndpoint ? (modelsConfig?.[fastEndpoint] ?? []) : []),
+    [fastEndpoint, modelsConfig],
   );
   const agentList = agents?.data ?? [];
 
@@ -79,6 +87,14 @@ export default function PersonaDialog({ open, onOpenChange, persona, onSaved }: 
       name: name.trim(),
       avatar: avatar.trim() || null,
       instructions,
+      fast:
+        fastEndpoint && fastModel
+          ? {
+              endpoint: fastEndpoint,
+              model: fastModel,
+              endpointType: endpointsConfig?.[fastEndpoint]?.type ?? null,
+            }
+          : null,
       ...(mode === 'agent'
         ? { agentId }
         : {
@@ -203,6 +219,46 @@ export default function PersonaDialog({ open, onOpenChange, persona, onSaved }: 
                 </select>
               </div>
             )}
+            <div className="grid gap-2 sm:grid-cols-2">
+              <div className="space-y-1">
+                <Label htmlFor="persona-fast-endpoint">
+                  {localize('com_ui_persona_fast_endpoint')}
+                </Label>
+                <select
+                  id="persona-fast-endpoint"
+                  className={selectClass}
+                  value={fastEndpoint}
+                  onChange={(e) => {
+                    setFastEndpoint(e.target.value);
+                    setFastModel('');
+                  }}
+                >
+                  <option value="">{localize('com_ui_persona_fast_none')}</option>
+                  {endpoints.map((key) => (
+                    <option key={key} value={key}>
+                      {key}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="space-y-1">
+                <Label htmlFor="persona-fast-model">{localize('com_ui_persona_fast_model')}</Label>
+                <select
+                  id="persona-fast-model"
+                  className={selectClass}
+                  value={fastModel}
+                  disabled={!fastEndpoint}
+                  onChange={(e) => setFastModel(e.target.value)}
+                >
+                  <option value="">-</option>
+                  {fastModels.map((m) => (
+                    <option key={m} value={m}>
+                      {m}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
             <div className="space-y-1">
               <Label htmlFor="persona-instructions">
                 {localize('com_ui_persona_instructions')}
