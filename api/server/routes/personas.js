@@ -1,4 +1,5 @@
 const express = require('express');
+const { v4: uuidv4 } = require('uuid');
 const { logger } = require('@librechat/data-schemas');
 const { requireJwtAuth } = require('~/server/middleware');
 const Personas = require('~/server/services/Personas');
@@ -14,8 +15,20 @@ async function markShared(conversationId, ownerId) {
   }
 }
 
-function createPersonasRouter({ service, floor, isEnabled = Personas.isEnabled, canRead } = {}) {
+const ID_PATTERN = /^[\w-]{1,64}$/;
+const TEXT_MAX = 20000;
+
+function createPersonasRouter({
+  service,
+  floor,
+  isEnabled = Personas.isEnabled,
+  canRead,
+  live,
+  messages,
+} = {}) {
   const router = express.Router();
+  const collab = () => live ?? require('~/server/services/Collab');
+  const db = () => messages ?? require('~/models');
   const svc = () => service ?? Personas.getService();
   const getFloor = () => floor ?? require('~/server/services/Personas/runtime').getFloor();
 
@@ -87,6 +100,55 @@ function createPersonasRouter({ service, floor, isEnabled = Personas.isEnabled, 
     handle((req) =>
       svc().removePersona(req.params.conversationId, req.user.id, req.params.personaId),
     ),
+  );
+  /**
+   * A human message to the personas of a conversation: saved under its author with no model
+   * turn of its own; the saved-message hook hands it to the floor.
+   */
+  router.post(
+    '/conversations/:conversationId/messages',
+    handle(async (req, res) => {
+      await readable(req);
+      const { conversationId } = req.params;
+      const text = typeof req.body?.text === 'string' ? req.body.text.trim() : '';
+      if (!text || text.length > TEXT_MAX) {
+        throw new Personas.PersonaError(400, 'text is required');
+      }
+      const admission = await collab().admitHumanTurn({ conversationId, user: req.user });
+      if (!admission.ok) {
+        res.status(admission.status).json(admission.body);
+        return;
+      }
+      const { messageId, parentMessageId, addressedPersonaId } = req.body;
+      let parent = ID_PATTERN.test(parentMessageId ?? '') ? parentMessageId : null;
+      if (!parent) {
+        const history = await db().getMessages({ conversationId });
+        const last = [...history].sort(
+          (a, b) => new Date(a.createdAt ?? 0) - new Date(b.createdAt ?? 0),
+        )[history.length - 1];
+        parent = last?.messageId ?? '00000000-0000-0000-0000-000000000000';
+      }
+      const message = {
+        messageId: ID_PATTERN.test(messageId ?? '') ? messageId : uuidv4(),
+        conversationId,
+        parentMessageId: parent,
+        isCreatedByUser: true,
+        sender: 'User',
+        text,
+        user: req.user.id,
+        unfinished: false,
+        error: false,
+        ...(ID_PATTERN.test(addressedPersonaId ?? '') && { metadata: { addressedPersonaId } }),
+      };
+      const saved =
+        (await db().saveMessage({ userId: req.user.id }, message, {
+          context: 'personas.postMessage',
+        })) ?? message;
+      const plain = typeof saved.toObject === 'function' ? saved.toObject() : saved;
+      const [shown] = await collab().attachAuthors([plain]);
+      collab().publish(conversationId, { type: 'message', message: shown ?? plain });
+      return { message: shown ?? plain };
+    }),
   );
   router.get(
     '/conversations/:conversationId/floor',

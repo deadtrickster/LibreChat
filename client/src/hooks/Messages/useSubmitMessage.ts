@@ -1,6 +1,16 @@
 import { useCallback } from 'react';
+import { v4 } from 'uuid';
 import { useRecoilValue, useSetRecoilState } from 'recoil';
-import { replaceSpecialVars } from 'librechat-data-provider';
+import {
+  Constants,
+  addressedPersona,
+  postPersonaMessage,
+  replaceSpecialVars,
+} from 'librechat-data-provider';
+import {
+  usePersonasEnabledQuery,
+  useConversationPersonasQuery,
+} from 'librechat-data-provider/react-query';
 import type { TMessage, TReasoningOverride } from 'librechat-data-provider';
 import { useChatContext, useChatFormContext, useAddedChatContext } from '~/Providers';
 import { useGetLatestMessage } from '~/hooks/Messages/useLatestMessage';
@@ -13,8 +23,15 @@ export default function useSubmitMessage() {
   const { user } = useAuthContext();
   const methods = useChatFormContext();
   const { conversation: addedConvo } = useAddedChatContext();
-  const { ask, index, getMessages, setMessages } = useChatContext();
+  const { ask, index, getMessages, setMessages, conversation, files } = useChatContext();
   const getLatestMessage = useGetLatestMessage(index);
+  const conversationId = conversation?.conversationId;
+  const { data: personasEnabled } = usePersonasEnabledQuery();
+  const { data: personas } = useConversationPersonasQuery(
+    personasEnabled?.enabled === true && conversationId !== Constants.NEW_CONVO
+      ? conversationId
+      : null,
+  );
 
   const autoSendPrompts = useRecoilValue(store.autoSendPrompts);
   const setActivePrompt = useSetRecoilState(store.activePromptByIndex(index));
@@ -35,6 +52,41 @@ export default function useSubmitMessage() {
         return console.warn('No data provided to submitMessage');
       }
       const latestMessage = getLatestMessage();
+      const plain =
+        !addedConvo &&
+        !data.overrideFiles?.length &&
+        !data.overrideQuotes?.length &&
+        data.overrideRecoverySteerId == null &&
+        data.overrideQueuedMessageOrigin == null &&
+        (files?.size ?? 0) === 0;
+      /* Speaking to a persona is a post to the room: the persona answers, no model turn. */
+      if (plain && conversationId && personas?.length) {
+        const text = data.text;
+        const hit = addressedPersona(text, personas, { conversationId });
+        if (hit) {
+          const message = {
+            messageId: v4(),
+            conversationId,
+            parentMessageId: latestMessage?.messageId ?? Constants.NO_PARENT,
+            text,
+            sender: 'User',
+            isCreatedByUser: true,
+            user: user?.id,
+            createdAt: new Date().toISOString(),
+          } as TMessage;
+          setMessages([...(getMessages() ?? []), message]);
+          methods.reset();
+          postPersonaMessage(conversationId, {
+            text,
+            messageId: message.messageId,
+            parentMessageId: message.parentMessageId ?? undefined,
+          }).catch(() => {
+            setMessages((getMessages() ?? []).filter((m) => m.messageId !== message.messageId));
+            methods.setValue('text', text);
+          });
+          return;
+        }
+      }
       const rootMessages = getMessages();
       const isLatestInRootMessages = rootMessages?.some(
         (message) => message.messageId === latestMessage?.messageId,
@@ -72,7 +124,18 @@ export default function useSubmitMessage() {
       }
       methods.reset();
     },
-    [ask, methods, addedConvo, setMessages, getMessages, getLatestMessage, index],
+    [
+      ask,
+      user,
+      files,
+      methods,
+      personas,
+      addedConvo,
+      setMessages,
+      getMessages,
+      conversationId,
+      getLatestMessage,
+    ],
   );
 
   const submitPrompt = useCallback(

@@ -15,7 +15,7 @@ const { PersonaError } = require('~/server/services/Personas');
 
 const CONVO = '11111111-1111-4111-8111-111111111111';
 
-function app({ enabled = true, members = ['user-1'] } = {}) {
+function app({ enabled = true, members = ['user-1'], busy = false } = {}) {
   const service = {
     listPersonas: jest.fn(async (owner) => [{ personaId: 'p1', owner, name: 'Neo' }]),
     createPersona: jest.fn(async () => ({ personaId: 'p1', homeConversationId: 'h1' })),
@@ -37,6 +37,25 @@ function app({ enabled = true, members = ['user-1'] } = {}) {
     getSettings: jest.fn(async () => ({ paused: false, budget: 6 })),
     updateSettings: jest.fn(async (_c, patch) => ({ paused: patch.paused, budget: 6 })),
   };
+  const saved = [];
+  const live = {
+    admitHumanTurn: jest.fn(async () =>
+      busy
+        ? { ok: false, status: 409, body: { type: 'collab_busy', error: 'collab_busy' } }
+        : { ok: true },
+    ),
+    attachAuthors: jest.fn(async (messages) =>
+      messages.map((m) => ({ ...m, authorName: 'Alice' })),
+    ),
+    publish: jest.fn(),
+  };
+  const messages = {
+    saveMessage: jest.fn(async (_ctx, message) => {
+      saved.push(message);
+      return message;
+    }),
+    getMessages: jest.fn(async () => [{ messageId: 'm-last', createdAt: '2026-01-01' }]),
+  };
   const a = express();
   a.use(express.json());
   a.use(
@@ -46,9 +65,11 @@ function app({ enabled = true, members = ['user-1'] } = {}) {
       floor,
       isEnabled: () => enabled,
       canRead: async (_c, userId) => members.includes(userId),
+      live,
+      messages,
     }),
   );
-  return { a, service, floor };
+  return { a, service, floor, live, messages, saved };
 }
 
 describe('/api/social/personas', () => {
@@ -118,5 +139,63 @@ describe('/api/social/personas', () => {
       .send({ paused: true });
     expect(ok.body.paused).toBe(true);
     expect(floor.updateSettings).toHaveBeenCalledWith(CONVO, { paused: true });
+  });
+
+  test('posting to the personas saves the human message once, with no model turn', async () => {
+    const { a, live, messages, saved } = app({ members: ['user-1', 'user-2'] });
+    const res = await request(a)
+      .post(`/api/social/personas/conversations/${CONVO}/messages`)
+      .set('x-user', 'user-2')
+      .send({
+        text: 'Neo, hi',
+        messageId: 'msg-1',
+        parentMessageId: 'm-9',
+        addressedPersonaId: 'p1',
+      });
+    expect(res.status).toBe(200);
+    expect(live.admitHumanTurn).toHaveBeenCalledWith({
+      conversationId: CONVO,
+      user: expect.objectContaining({ id: 'user-2' }),
+    });
+    expect(messages.saveMessage).toHaveBeenCalledTimes(1);
+    expect(messages.saveMessage.mock.calls[0][0]).toEqual({ userId: 'user-2' });
+    expect(saved[0]).toMatchObject({
+      messageId: 'msg-1',
+      parentMessageId: 'm-9',
+      conversationId: CONVO,
+      isCreatedByUser: true,
+      text: 'Neo, hi',
+      user: 'user-2',
+      metadata: { addressedPersonaId: 'p1' },
+    });
+    expect(live.publish).toHaveBeenCalledWith(CONVO, {
+      type: 'message',
+      message: expect.objectContaining({ messageId: 'msg-1', authorName: 'Alice' }),
+    });
+    expect(res.body.message.messageId).toBe('msg-1');
+  });
+
+  test('posting: the parent defaults to the last message; busy, empty and outsiders refused', async () => {
+    const { a, saved } = app();
+    await request(a)
+      .post(`/api/social/personas/conversations/${CONVO}/messages`)
+      .send({ text: 'hi there' });
+    expect(saved[0].parentMessageId).toBe('m-last');
+    expect(saved[0].messageId).toMatch(/^[\w-]{8,}$/);
+    const empty = await request(a)
+      .post(`/api/social/personas/conversations/${CONVO}/messages`)
+      .send({ text: '  ' });
+    expect(empty.status).toBe(400);
+    const outsider = await request(a)
+      .post(`/api/social/personas/conversations/${CONVO}/messages`)
+      .set('x-user', 'user-3')
+      .send({ text: 'hi' });
+    expect(outsider.status).toBe(404);
+    const busy = app({ busy: true });
+    const refused = await request(busy.a)
+      .post(`/api/social/personas/conversations/${CONVO}/messages`)
+      .send({ text: 'hi' });
+    expect(refused.status).toBe(409);
+    expect(busy.saved).toHaveLength(0);
   });
 });

@@ -106,6 +106,19 @@ function mentionedPersonas(text, personas) {
   );
 }
 
+const LANGUAGES = { ru: 'Russian', en: 'English', de: 'German' };
+
+const LANGUAGE_RULE =
+  'You speak Russian, English and German. Answer in the language the person addressed you in.';
+
+/** The rule for the three languages, plus which one the last human message used. */
+function languageHint(language) {
+  const name = LANGUAGES[language];
+  return name
+    ? `${LANGUAGE_RULE} The last message is in ${name}. Answer in ${name}.`
+    : LANGUAGE_RULE;
+}
+
 function transcript(persona, groupMessages, opts) {
   return tail(groupMessages, opts.groupMessages, opts.groupChars).map((m) => {
     const mine = personaIdOf(m) === persona.personaId;
@@ -125,6 +138,7 @@ function buildReplyPrompt({
   groupMessages = [],
   people = [],
   recall = '',
+  language = null,
 }) {
   const opts = limits();
   const others = people.filter((name) => name !== persona.name);
@@ -135,6 +149,7 @@ function buildReplyPrompt({
       ` Speak only as ${persona.name}, in your own voice, and do not prefix your reply with your name.`,
     formatHomeHistory(persona, homeMessages, opts),
     recall ? `<known_facts>\n${recall}\n</known_facts>` : '',
+    languageHint(language),
   ]
     .filter(Boolean)
     .join('\n\n');
@@ -183,6 +198,8 @@ function parseDecision(text) {
 }
 
 module.exports = {
+  LANGUAGE_RULE,
+  languageHint,
   limits,
   messageText,
   personaIdOf,
