@@ -23,13 +23,18 @@ A stack on top of LibreChat v0.8.9. Each patch is one commit with its tests.
 - **Conversation gallery.** Opening an image shows every image of the conversation in message
   order: swipe, arrow keys or chevrons, a position counter, stops at both ends. Previous, current
   and next are kept decoded on a sliding track, so a swipe never shows a loading frame.
-- **Mermaid render service for letibot's TUI.** `services/mermaid-render/` renders a ```mermaid
+- **letibot card buttons.** Against a letibot session served through `letibot-mcp head-api`, a
+  question or permission card arrives as markdown with numbered options. The client draws those
+  options as buttons under the message; a click sends the option's number as the next message,
+  which is the answer the API takes. `allow_always` is shown disabled - a durable rule is the
+  operator's own at a TUI head. Plain OpenAI clients still see and answer the numbered list.
+- **Mermaid render service for letibot's TUI.** `services/mermaid-render/` renders a mermaid code
   fence with the exact mermaid build and `mermaid.initialize` config the in-chat diagram uses and
   hands letibot a PNG (or SVG). `POST /render` `{source, theme: dark|light, width?, format?}`
   answers an `image/png` (or `image/svg+xml`, `Accept: image/svg+xml`), a bearer token in
-  `Authorization: Bearer …` is required, errors are JSON (`{"error":{"kind":"parse"|"render"|
-  "bad_request"|"unauthorized","message":"…"}}` with mermaid's parse error), and `GET /health`
-  reports `{ok, mermaid}`. No route was added to LibreChat's api: the renderer is a separate small
+  `Authorization: Bearer …` is required, errors are JSON with an error kind (`parse`, `render`,
+  `bad_request` or `unauthorized`) and mermaid's message, and `GET /health` reports
+  `{ok, mermaid}`. No route was added to LibreChat's api: the renderer is a separate small
   container (node:24-alpine + chromium) so the api image gains no browser. The one source of truth
   for the look is `client/src/utils/mermaidConfig.ts` - theme, themeVariables hand-off, flowchart
   config and page CSS - imported by `client/src/hooks/Mermaid/useMermaid.ts`,
