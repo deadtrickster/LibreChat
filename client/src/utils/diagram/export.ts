@@ -1,4 +1,4 @@
-import { fixSubgraphTitleContrast } from '~/utils/mermaid';
+import { fixSubgraphTitleContrast, padEdgeLabelRects } from '~/utils/mermaid';
 import { triggerDownload } from '~/utils/downloadFile';
 
 const PNG_EXPORT_SCALE = 2;
@@ -98,6 +98,7 @@ export function processMermaidSvg(svg: string): ProcessedMermaidSvg {
   }
 
   fixSubgraphTitleContrast(svgElement);
+  padEdgeLabelRects(svgElement);
   roundMermaidNodeCorners(svgElement);
 
   return {

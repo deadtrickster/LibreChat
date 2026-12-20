@@ -3,8 +3,12 @@ import useSWR from 'swr';
 import { Md5 } from 'ts-md5';
 import { ThemeContext } from '@librechat/client';
 import type { MermaidConfig } from 'mermaid';
-import { mermaidInitializeConfig } from '~/utils/mermaidConfig';
-import { contrastMermaidVariables, sanitizeMermaidSvg } from '~/utils/mermaid';
+import {
+  contrastMermaidVariables,
+  inlineFlowchartConfig,
+  mermaidEdgeLabelCss,
+  sanitizeMermaidSvg,
+} from '~/utils/mermaid';
 import { importWithRecovery } from '~/lib/assets/lazy';
 
 // Constants
@@ -95,16 +99,24 @@ export const useMermaid = ({
   // Build mermaid configuration
   const mermaidConfig = useMemo((): MermaidConfig => {
     const themeVariables = contrastMermaidVariables(isDarkMode, highContrast);
-    /** The config itself is `mermaidConfig.ts`'s - the module the mermaid-render service
-     *  imports too, so the in-chat diagram and letibot's picture are one look. Contrast
-     *  variables are this client's tokens and outrank a caller's theme inside that builder. */
-    return mermaidInitializeConfig({
-      theme: isDarkMode ? 'dark' : 'light',
-      mode: 'inline',
-      customTheme,
-      themeVariables,
-      overrides: config,
-    }) as MermaidConfig;
+
+    return {
+      startOnLoad: false,
+      theme: (customTheme as MermaidConfig['theme']) || defaultTheme,
+      ...config,
+      flowchart: { ...inlineFlowchartConfig, ...config?.flowchart, htmlLabels: false },
+      /** A contrast mode is an accessibility need rather than a caller
+       *  preference, and mermaid honours `themeVariables` only under `base`, so
+       *  both MUST come after the `config` spread and outrank `customTheme`.
+       *  Otherwise the diagram keeps a built-in palette no token can reach. */
+      ...(themeVariables ? { theme: 'base' as const, themeVariables } : {}),
+      themeCSS: config?.themeCSS ?? mermaidEdgeLabelCss,
+      // Security hardening: MUST come after ...config spread to prevent override
+      securityLevel: 'strict',
+      suppressErrorRendering: true,
+      maxTextSize: config?.maxTextSize ?? 50000,
+      maxEdges: config?.maxEdges ?? 500,
+    };
   }, [customTheme, isDarkMode, highContrast, config]);
 
   // Fetch/render function
