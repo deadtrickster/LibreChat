@@ -1,6 +1,7 @@
 import { useCallback } from 'react';
 import { stopAllSpeech } from '~/hooks/Audio/activeSpeech';
 import useSpeechToTextExternal from './useSpeechToTextExternal';
+import type { MicError } from './useSpeechToTextExternal';
 import useSpeechToTextBrowser from './useSpeechToTextBrowser';
 import useGetAudioSettings from './useGetAudioSettings';
 
@@ -17,6 +18,8 @@ const useSpeechToText = (
   startRecording: (takeId?: number) => void | Promise<void>;
   /** Ends capture without producing a transcript. */
   abortRecording: () => void;
+  /** Why the last start could not open the microphone (external engine only). */
+  micError: MicError | null;
 } => {
   const { speechToTextEndpoint } = useGetAudioSettings();
   const externalSpeechToText = speechToTextEndpoint === 'external';
@@ -40,6 +43,7 @@ const useSpeechToText = (
     externalStartRecording: startSpeechRecordingExternal,
     externalStopRecording: stopSpeechRecordingExternal,
     externalAbortRecording: abortSpeechRecordingExternal,
+    micError: micErrorExternal,
   } = useSpeechToTextExternal(
     setText,
     onTranscriptionComplete,
@@ -75,6 +79,7 @@ const useSpeechToText = (
     stopRecording,
     startRecording,
     abortRecording,
+    micError: externalSpeechToText ? micErrorExternal : null,
   };
 };
 

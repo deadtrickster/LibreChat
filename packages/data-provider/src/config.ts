@@ -2911,6 +2911,8 @@ const sttOpenaiSchema = z.object({
   apiKey: z.string(),
   apiKeyPreview: apiKeyPreviewSchema,
   model: z.string(),
+  /** Whisper initial prompt, e.g. names the recognizer should spell a certain way. */
+  prompt: z.string().optional(),
 });
 
 const sttAzureOpenAISchema = z.object({

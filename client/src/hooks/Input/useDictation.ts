@@ -2,6 +2,8 @@ import { useRef, useMemo, useState, useEffect, useCallback } from 'react';
 import { useToastContext } from '@librechat/client';
 import { isFocusedChatPane } from '@librechat/chat';
 import type { TAskFunction } from '~/common';
+import type { MicError } from './useSpeechToTextExternal';
+import { MAX_TAKE_SECONDS } from './pushToTalk';
 import useGetAudioSettings from './useGetAudioSettings';
 import { useChatFormContext } from '~/Providers';
 import useSpeechToText from './useSpeechToText';
@@ -26,6 +28,10 @@ export interface Dictation {
   stopToComposer: () => void;
   /** Transcribe and send in one action. */
   stopAndSend: () => void;
+  /** End the take the way the mic button's release does: send or compose, per the setting. */
+  finish: () => void;
+  /** Why the microphone could not be opened on the last start. */
+  micError: MicError | null;
 }
 
 /**
@@ -48,6 +54,8 @@ export default function useDictation({
   autoSendText,
   speechToText,
   index = 0,
+  sendOnRelease = false,
+  maxSeconds = MAX_TAKE_SECONDS,
 }: {
   ask: TAskFunction;
   /** Optional host route for a take that completes while generation is active. */
@@ -69,6 +77,10 @@ export default function useDictation({
   speechToText: boolean;
   /** The chat pane this composer belongs to; only the focused pane answers the shortcut. */
   index?: number;
+  /** Releasing the mic button sends the take instead of leaving it in the composer. */
+  sendOnRelease?: boolean;
+  /** A take stops by itself after this many seconds. */
+  maxSeconds?: number;
 }): Dictation {
   const { setValue, reset, getValues } = methods;
   const localize = useLocalize();
@@ -204,12 +216,8 @@ export default function useDictation({
       setSettling(false);
     }
   }, []);
-  const { isListening, isLoading, startRecording, stopRecording, abortRecording } = useSpeechToText(
-    setText,
-    onTranscriptionComplete,
-    onTranscriptionSettled,
-    autoSendText,
-  );
+  const { isListening, isLoading, startRecording, stopRecording, abortRecording, micError } =
+    useSpeechToText(setText, onTranscriptionComplete, onTranscriptionSettled, autoSendText);
 
   const active = isListening === true;
 
@@ -301,6 +309,27 @@ export default function useDictation({
 
   const stopToComposer = useCallback(() => stopWith('compose'), [stopWith]);
   const stopAndSend = useCallback(() => stopWith('send'), [stopWith]);
+  const finish = useCallback(
+    () => stopWith(sendOnRelease ? 'send' : 'compose'),
+    [sendOnRelease, stopWith],
+  );
+
+  /* A held button or a forgotten toggle must not record forever. Once per take. */
+  const limitedTakeRef = useRef(-1);
+  useEffect(() => {
+    if (!active || maxSeconds <= 0 || elapsed < maxSeconds) {
+      return;
+    }
+    if (limitedTakeRef.current === takeIdRef.current) {
+      return;
+    }
+    limitedTakeRef.current = takeIdRef.current;
+    showToast({
+      message: localize('com_ui_speech_max_length', { 0: String(maxSeconds) }),
+      status: 'info',
+    });
+    finish();
+  }, [active, elapsed, maxSeconds, finish, showToast, localize]);
 
   useEffect(() => {
     const handleShortcut = (event: KeyboardEvent) => {
@@ -339,6 +368,8 @@ export default function useDictation({
       cancel,
       stopToComposer,
       stopAndSend,
+      finish,
+      micError: micError ?? null,
     }),
     [
       active,
@@ -351,6 +382,8 @@ export default function useDictation({
       cancel,
       stopToComposer,
       stopAndSend,
+      finish,
+      micError,
     ],
   );
 }

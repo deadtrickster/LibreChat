@@ -77,6 +77,7 @@ import { chatDirectionAtom } from '~/store/chatDirection';
 import ProjectLandingChip from '../ProjectLandingChip';
 import useHasAccess from '~/hooks/Roles/useHasAccess';
 import useDictation from '~/hooks/Input/useDictation';
+import { useSendOnRelease } from '~/hooks/Input/pushToTalk';
 import { useGetStartupConfig } from '~/data-provider';
 import { useSocialEnabled } from '~/data-provider/Social';
 import { lazyWithRecovery } from '~/lib/assets/lazy';
@@ -514,6 +515,7 @@ const ChatForm = memo(function ChatForm({
     },
     [dictationAnswerModeActive, submitAnswerText, submitMessage],
   );
+  const sendOnRelease = useSendOnRelease();
   const dictation = useDictation({
     ask: dictationAsk,
     duringRunSubmit: steering.duringRunActive ? steering.submitDuringRun : undefined,
@@ -530,6 +532,7 @@ const ChatForm = memo(function ChatForm({
     autoSendText,
     speechToText: SpeechToText,
     index,
+    sendOnRelease,
   });
   /** The waveform stands in for the placeholder until words arrive, and is
    *  then the only thing drawn on that line. */

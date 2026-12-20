@@ -119,6 +119,8 @@ const localStorageAtoms = {
   autoTranscribeAudio: atomWithLocalStorage('autoTranscribeAudio', false),
   decibelValue: atomWithLocalStorage('decibelValue', -45),
   autoSendText: atomWithLocalStorage('autoSendText', -1),
+  /** Null follows the device: on for touch screens, off with a mouse. */
+  sendOnRelease: atomWithLocalStorage<boolean | null>('sendOnRelease', null),
 
   textToSpeech: atomWithLocalStorage('textToSpeech', true),
   engineTTS: atomWithLocalStorage('engineTTS', 'browser', (engine) =>

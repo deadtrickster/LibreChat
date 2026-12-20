@@ -22,6 +22,7 @@ import {
   AutoTranscribeAudioSwitch,
   AutoSendTextSelector,
   DecibelSelector,
+  SendOnReleaseSwitch,
 } from '../SettingsTabs/Speech/STT';
 import DisplayUsernameMessages from '../SettingsTabs/Account/DisplayUsernameMessages';
 import ConversationModeSwitch from '../SettingsTabs/Speech/ConversationModeSwitch';
@@ -628,6 +629,13 @@ export const registry: SettingEntry[] = [
     section: 'stt',
     labelKey: 'com_nav_auto_send_text',
     Component: AutoSendTextSelector,
+  },
+  {
+    id: 'sendOnRelease',
+    tab: SPEECH,
+    section: 'stt',
+    labelKey: 'com_nav_send_on_release',
+    Component: SendOnReleaseSwitch,
   },
   // Speech · Text-to-speech
   {
