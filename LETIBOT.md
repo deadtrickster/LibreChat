@@ -22,6 +22,29 @@ A stack on top of LibreChat v0.8.9. Each patch is one commit with its tests.
   order: swipe, arrow keys or chevrons, a position counter, stops at both ends. Previous, current
   and next are kept decoded on a sliding track, so a swipe never shows a loading frame.
 
+## Social graph
+
+Contacts, contact groups and conversation membership live in ArangoDB; Mongo keeps users and
+conversations, and graph vertices are keyed by Mongo ids. REST API under `/api/social`
+(`api/server/routes/social.js`), logic in `api/server/services/Social`.
+
+- `ARANGO_URL` - turns the feature on; unset, `/api/social/*` answers 404 and `/enabled` false
+- `ARANGO_DB` - database name, default `librechat_social`, created on first use
+- `ARANGO_USER`, `ARANGO_PASSWORD` or `ARANGO_PASSWORD_FILE` - credentials
+
+Collections, created with their indexes on first use:
+
+- vertices `users` (name, username), `groups` (owner, name; unique per owner),
+  `conversations` (owner)
+- edges `contact` (users to users, relation, status pending|accepted, one per pair),
+  `in_group` (users to groups), `member_of` (users or personas to conversations,
+  role owner|member|persona)
+
+Only accepted contacts can be added to a group or a conversation, and only by its owner.
+Removing a contact keeps existing conversation membership.
+
+Tests run against a scratch ArangoDB: set `ARANGO_TEST_URL`, otherwise those specs are skipped.
+
 ## Configuration
 
 Server-side env for the Share button:

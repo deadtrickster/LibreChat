@@ -1,5 +1,6 @@
 const accessPermissions = require('./accessPermissions');
 const artifactsShare = require('./artifactsShare');
+const social = require('./social');
 const assistants = require('./assistants');
 const categories = require('./categories');
 const adminAuth = require('./admin/auth');
@@ -49,6 +50,7 @@ const insights = require('./insights');
 
 module.exports = {
   artifactsShare,
+  social,
   pullRequests,
   insights,
   rum,
