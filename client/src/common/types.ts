@@ -353,7 +353,7 @@ export type TAuthConfig = {
   optional?: boolean;
 };
 
-export type IconProps = Pick<t.TMessage, 'isCreatedByUser' | 'model'> &
+export type IconProps = Pick<t.TMessage, 'isCreatedByUser' | 'model' | 'author'> &
   Pick<t.TConversation, 'chatGptLabel' | 'modelLabel'> & {
     size?: number;
     button?: boolean;
