@@ -53,7 +53,8 @@ A stack on top of LibreChat v0.8.9. Each patch is one commit with its tests.
 - **Persona memory.** Each persona keeps a graph of what it knows in ArangoDB: facts linked to
   the people they are about, who said them, and the message they came from. It recalls by words
   and through the graph; the owner sees and deletes facts on the persona's Memory tab.
-
+- **Question cards.** Personas post tappable question cards for quizzes and polls. See
+  [Question cards](#question-cards).
 - **Quick questions and the chat list.** The sidebar no longer grows into a wall of one-question
   chats: it shows a bounded page with a Load more button and ranks chats by importance instead of
   plain recency. An optional Auto-archive setting can move old single-question chats into the
@@ -142,6 +143,36 @@ starts a new round.
 
 Per conversation: threshold (0.55), turn budget (6), cooldown (20 s), decider model, pause.
 
+## Question cards
+
+A persona can post a question card: a prompt and 2-6 big buttons that people answer with one tap.
+It is the base for quizzes, polls and games in family chats. Logic in
+`api/server/services/Personas/cards.js`, UI in `client/src/components/Chat/Messages/Content/QuestionCard.tsx`.
+
+- Persona replies carry the tool `question_card` next to the memory tools:
+  `{prompt, choices: [{label, image?, icon?}], mode?: single|multi|poll, for?, reveal?, correct?}`.
+  `for` is a person present (name or id), default everyone; `correct` is a 0-based index and
+  `reveal` shows it after answering. Invalid arguments come back to the model as an error.
+  At most two cards per reply.
+- A card is stored as a content part of the persona's message,
+  `{type: 'card', card: {id, version, prompt, choices, mode, for, reveal, correct, personaId,
+  personaName, createdAt}}`. The message `text` carries a numbered plain-text copy for clients and
+  read-aloud; model contexts get the card as a text part.
+- A tap calls `POST /api/social/personas/conversations/:id/cards/:cardId/answer` `{choices}`.
+  It saves a message from the person who tapped (`→ Label`) with
+  `metadata.cardAnswer = {cardId, cardMessageId, prompt, choices, labels, by, correct?}` and
+  `metadata.addressedPersonaId`, and sends it to everyone live. One answer per person; `for`
+  cards refuse everyone else (403), a second answer gets 409.
+- A message whose `metadata.addressedPersonaId` names a persona is addressed to it: the floor's
+  addressed check takes the same direct-answer path as an @mention, with no speak decision. It
+  reads the answer as `Name: picked 2 (Robot battery) on "..."`.
+- single and poll answer on tap; multi toggles picks and sends them with one button. Answered
+  cards lock. Poll cards show the votes per choice with names; other cards list who answered.
+  Quiz cards with `reveal` mark the right choice and a wrong pick after answering.
+
+Plain assistants (agents that are not personas) do not get the tool yet: the card renderer and
+the answer route only need a `card` part, but LibreChat's tool registry has no slot for a tool
+that writes message parts.
 ## Persona voices
 
 A persona can have a voice for Russian, English and German, and one voice for every language
