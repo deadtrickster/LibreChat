@@ -2,6 +2,17 @@ import dedent from 'dedent';
 import DOMPurify from 'dompurify';
 import { highContrastDarkTheme, highContrastLightTheme } from '@librechat/client';
 import type { IThemeRGB } from '@librechat/client';
+import {
+  artifactFlowchartConfig,
+  inlineFlowchartConfig,
+  mermaidBackground,
+  mermaidCss,
+  mermaidThemeName,
+} from '~/utils/mermaidConfig';
+
+/** The flowchart layouts live in `mermaidConfig.ts`, the module the mermaid-render service
+ *  imports too; re-exported here so every existing import of `~/utils/mermaid` keeps its door. */
+export { artifactFlowchartConfig, inlineFlowchartConfig };
 
 interface MermaidButtonStyles {
   bg: string;
@@ -62,30 +73,6 @@ const getButtonStyles = (isDarkMode: boolean, highContrast = false): MermaidButt
   }
   return isDarkMode ? darkButtonStyles : lightButtonStyles;
 };
-
-const baseFlowchartConfig = {
-  curve: 'basis' as const,
-  nodeSpacing: 50,
-  rankSpacing: 50,
-  diagramPadding: 8,
-  useMaxWidth: true,
-  padding: 15,
-  wrappingWidth: 200,
-};
-
-/** Artifact renderer injects SVG directly into the DOM where foreignObject works */
-const artifactFlowchartConfig = {
-  ...baseFlowchartConfig,
-  htmlLabels: true,
-};
-
-/** Inline renderer converts SVG to a blob URL <img>; browsers block foreignObject in that context */
-const inlineFlowchartConfig = {
-  ...baseFlowchartConfig,
-  htmlLabels: false,
-};
-
-export { inlineFlowchartConfig, artifactFlowchartConfig };
 
 const tokenHex = (triplet: string | undefined, fallback: string): string => {
   const channels = triplet?.trim().split(/\s+/).map(Number);
@@ -651,20 +638,22 @@ export default App;
 
 export const getMermaidFiles = (content: string, isDarkMode = true, highContrast = false) => {
   const themeVariables = contrastMermaidVariables(isDarkMode, highContrast);
-  const standardTheme = isDarkMode ? 'dark' : 'neutral';
+  const standardTheme = mermaidThemeName(isDarkMode ? 'dark' : 'light');
   /** `base` is the only built-in mermaid theme that honours themeVariables. */
   const mermaidTheme = themeVariables ? 'base' : standardTheme;
   const btnStyles = getButtonStyles(isDarkMode, highContrast);
-  const bgColor = themeVariables?.background ?? (isDarkMode ? '#212121' : '#FFFFFF');
+  const bgColor = themeVariables?.background ?? mermaidBackground(isDarkMode ? 'dark' : 'light');
   const errorTextColor = themeVariables?.errorTextColor ?? btnStyles.text;
-  const mermaidCSS = `
+  const mermaidCSS = themeVariables
+    ? `
 body {
   background-color: ${bgColor};
 }
 .mermaid-error {
   color: ${errorTextColor};
 }
-`;
+`
+    : mermaidCss(isDarkMode ? 'dark' : 'light');
 
   return {
     'diagram.mmd': content || '# No mermaid diagram content provided',
