@@ -1,0 +1,241 @@
+import { useEffect, useMemo, useState } from 'react';
+import { Button, Input, Label, OGDialog, OGDialogTemplate, Spinner } from '@librechat/client';
+import { isAgentsEndpoint, isAssistantsEndpoint } from 'librechat-data-provider';
+import {
+  useGetModelsQuery,
+  useCreatePersonaMutation,
+  useUpdatePersonaMutation,
+} from 'librechat-data-provider/react-query';
+import type { TPersona, TPersonaSpec, TPersonaCreated } from 'librechat-data-provider';
+import { useGetEndpointsQuery, useListAgentsQuery } from '~/data-provider';
+import { useLocalize } from '~/hooks';
+
+const NAME_PATTERN = /^[\p{L}\p{N}_.-]{1,60}$/u;
+const selectClass =
+  'border-border-medium bg-surface-primary text-text-primary h-10 w-full rounded-lg border px-2 text-sm';
+
+type Props = {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  persona?: TPersona | null;
+  onSaved?: (result: TPersona | TPersonaCreated) => void;
+};
+
+/** Create or edit a persona: name, avatar, endpoint/model or agent, instructions. */
+export default function PersonaDialog({ open, onOpenChange, persona, onSaved }: Props) {
+  const localize = useLocalize();
+  const { data: endpointsConfig = {} } = useGetEndpointsQuery();
+  const { data: modelsConfig } = useGetModelsQuery();
+  const { data: agents } = useListAgentsQuery(undefined, { enabled: open });
+  const create = useCreatePersonaMutation();
+  const update = useUpdatePersonaMutation();
+
+  const [name, setName] = useState('');
+  const [avatar, setAvatar] = useState('');
+  const [mode, setMode] = useState<'model' | 'agent'>('model');
+  const [endpoint, setEndpoint] = useState('');
+  const [model, setModel] = useState('');
+  const [agentId, setAgentId] = useState('');
+  const [instructions, setInstructions] = useState('');
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    if (!open) {
+      return;
+    }
+    setName(persona?.name ?? '');
+    setAvatar(persona?.avatar ?? '');
+    setMode(persona?.agentId ? 'agent' : 'model');
+    setEndpoint(persona?.agentId ? '' : (persona?.endpoint ?? ''));
+    setModel(persona?.model ?? '');
+    setAgentId(persona?.agentId ?? '');
+    setInstructions(persona?.instructions ?? '');
+    setError('');
+  }, [open, persona]);
+
+  const endpoints = useMemo(
+    () =>
+      Object.keys(endpointsConfig ?? {}).filter(
+        (key) => !isAgentsEndpoint(key) && !isAssistantsEndpoint(key) && endpointsConfig?.[key],
+      ),
+    [endpointsConfig],
+  );
+  const models = useMemo(
+    () => (endpoint ? (modelsConfig?.[endpoint] ?? []) : []),
+    [endpoint, modelsConfig],
+  );
+  const agentList = agents?.data ?? [];
+
+  const nameValid = NAME_PATTERN.test(name.trim());
+  const targetValid = mode === 'agent' ? !!agentId : !!endpoint && !!model;
+  const busy = create.isLoading || update.isLoading;
+
+  const submit = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!nameValid || !targetValid) {
+      return;
+    }
+    const spec: TPersonaSpec = {
+      name: name.trim(),
+      avatar: avatar.trim() || null,
+      instructions,
+      ...(mode === 'agent'
+        ? { agentId }
+        : {
+            endpoint,
+            model,
+            endpointType: endpointsConfig?.[endpoint]?.type ?? null,
+            agentId: null,
+          }),
+    };
+    try {
+      const result = persona
+        ? await update.mutateAsync({ personaId: persona.personaId, spec })
+        : await create.mutateAsync(spec);
+      onSaved?.(result);
+      onOpenChange(false);
+    } catch (err) {
+      const message = (err as { response?: { data?: { error?: string } } })?.response?.data?.error;
+      setError(message ?? localize('com_ui_error'));
+    }
+  };
+
+  return (
+    <OGDialog open={open} onOpenChange={onOpenChange}>
+      <OGDialogTemplate
+        title={localize(persona ? 'com_ui_persona_edit' : 'com_ui_persona_new')}
+        showCloseButton={false}
+        className="w-11/12 max-w-lg"
+        main={
+          <form
+            id="persona-form"
+            onSubmit={submit}
+            className="space-y-3"
+            data-testid="persona-dialog"
+          >
+            <div className="space-y-1">
+              <Label htmlFor="persona-name">{localize('com_ui_name')}</Label>
+              <Input
+                id="persona-name"
+                value={name}
+                maxLength={60}
+                aria-invalid={name.length > 0 && !nameValid}
+                onChange={(e) => setName(e.target.value)}
+              />
+              <p className="text-text-secondary text-xs">{localize('com_ui_persona_name_hint')}</p>
+            </div>
+            <div className="space-y-1">
+              <Label htmlFor="persona-avatar">{localize('com_ui_persona_avatar')}</Label>
+              <Input
+                id="persona-avatar"
+                value={avatar}
+                placeholder="https://..."
+                onChange={(e) => setAvatar(e.target.value)}
+              />
+            </div>
+            <div className="flex gap-2" role="radiogroup">
+              {(['model', 'agent'] as const).map((value) => (
+                <label key={value} className="flex items-center gap-1 text-sm">
+                  <input
+                    type="radio"
+                    name="persona-mode"
+                    checked={mode === value}
+                    onChange={() => setMode(value)}
+                  />
+                  {localize(value === 'model' ? 'com_ui_persona_model' : 'com_ui_persona_agent')}
+                </label>
+              ))}
+            </div>
+            {mode === 'model' ? (
+              <div className="grid gap-2 sm:grid-cols-2">
+                <div className="space-y-1">
+                  <Label htmlFor="persona-endpoint">{localize('com_ui_persona_endpoint')}</Label>
+                  <select
+                    id="persona-endpoint"
+                    className={selectClass}
+                    value={endpoint}
+                    onChange={(e) => {
+                      setEndpoint(e.target.value);
+                      setModel('');
+                    }}
+                  >
+                    <option value="">-</option>
+                    {endpoints.map((key) => (
+                      <option key={key} value={key}>
+                        {key}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="space-y-1">
+                  <Label htmlFor="persona-model">{localize('com_ui_model')}</Label>
+                  <select
+                    id="persona-model"
+                    className={selectClass}
+                    value={model}
+                    disabled={!endpoint}
+                    onChange={(e) => setModel(e.target.value)}
+                  >
+                    <option value="">-</option>
+                    {models.map((m) => (
+                      <option key={m} value={m}>
+                        {m}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+            ) : (
+              <div className="space-y-1">
+                <Label htmlFor="persona-agent">{localize('com_ui_persona_agent')}</Label>
+                <select
+                  id="persona-agent"
+                  className={selectClass}
+                  value={agentId}
+                  onChange={(e) => setAgentId(e.target.value)}
+                >
+                  <option value="">-</option>
+                  {agentList.map((agent) => (
+                    <option key={agent.id} value={agent.id}>
+                      {agent.name ?? agent.id}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+            <div className="space-y-1">
+              <Label htmlFor="persona-instructions">
+                {localize('com_ui_persona_instructions')}
+              </Label>
+              <textarea
+                id="persona-instructions"
+                className="border-border-medium bg-surface-primary text-text-primary min-h-28 w-full rounded-lg border p-2 text-sm"
+                value={instructions}
+                onChange={(e) => setInstructions(e.target.value)}
+              />
+            </div>
+            {error && (
+              <p role="alert" className="text-status-error-strong text-sm">
+                {error}
+              </p>
+            )}
+          </form>
+        }
+        buttons={
+          <Button
+            type="submit"
+            form="persona-form"
+            variant="submit"
+            disabled={!nameValid || !targetValid || busy}
+          >
+            {busy ? (
+              <Spinner className="size-4" />
+            ) : (
+              localize(persona ? 'com_ui_save' : 'com_ui_create')
+            )}
+          </Button>
+        }
+      />
+    </OGDialog>
+  );
+}
