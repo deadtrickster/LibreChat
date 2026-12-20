@@ -18,6 +18,8 @@ A stack on top of LibreChat v0.8.9. Each patch is one commit with its tests.
 - **MCP images out of model context.** On custom endpoints an MCP image result reached the model as
   base64 text and was resent every turn. The model now gets `[image shown to the user]`; the image
   still reaches the user as an attachment.
+- **Mind map.** Daily and weekly topic maps of your conversations, each node linked back to
+  its chat. See [Mind map](#mind-map).
 - **Conversation gallery.** Opening an image shows every image of the conversation in message
   order: swipe, arrow keys or chevrons, a position counter, stops at both ends. Previous, current
   and next are kept decoded on a sliding track, so a swipe never shows a loading frame.
@@ -30,6 +32,40 @@ Server-side env for the Share button:
 - `ARTIFACTD_TOKEN` - its publish token
 
 Nothing else needs configuring; the other patches use LibreChat's existing settings.
+
+## Mind map
+
+A daily and weekly mind map of your own conversations, under Mind map in the sidebar
+(`/mindmap`). Topics sit around the day or week, conversations hang off their topic, and dashed
+lines join related topics. Tap a conversation to open it, tap a topic for its summary. Pinch or
+wheel to zoom, drag to pan.
+
+The graph lives in the same ArangoDB as the social graph (`ARANGO_URL`, `ARANGO_DB`, ...). The
+feature is off when `ARANGO_URL` is unset, or with `MINDMAP_ENABLED=false`.
+
+- Vertices `periods` (one per user and UTC day or ISO week), `topics` (name, summary, centroid
+  embedding), `conv_summaries` (one per conversation: summary, key points, embedding, turn count,
+  importance, `conversationId`).
+- Edges `covers` (period -> topic), `mentions` (topic -> conversation summary, weight is the
+  similarity, `primary: false` for a secondary mention), `related` (topic - topic, weighted by
+  centroid similarity and shared conversations), `rolls_up` (week -> day).
+
+A period is built when it is first opened, and again when one of its conversations changed. The
+view polls while it builds. Only new or changed conversations are summarised, so a day costs one
+summary call per changed conversation, one batched embeddings call, and at most one call naming
+the multi-conversation topics whose membership is new. A week reuses its days' summaries and
+topic names.
+
+- `MINDMAP_SUMMARY_ENDPOINT`, `MINDMAP_SUMMARY_MODEL` - a LibreChat endpoint name and model for
+  summaries and topic names, run with the owner's keys like title generation. Unset: an
+  extractive summary (title and first question), no model calls.
+- `MINDMAP_EMBEDDINGS_URL`, `MINDMAP_EMBEDDINGS_MODEL`, `MINDMAP_EMBEDDINGS_API_KEY` - an
+  OpenAI-compatible `/embeddings` endpoint. Unset: the RAG API settings `RAG_OPENAI_BASEURL`,
+  `RAG_OPENAI_API_KEY`, `EMBEDDINGS_MODEL` when those are set, otherwise a local hashed
+  bag-of-words embedding.
+- `MINDMAP_TOPIC_THRESHOLD` - cosine similarity at which conversations share a topic (default
+  0.55 for model embeddings, 0.2 for the local one).
+- `MINDMAP_MAX_CONVERSATIONS` - most conversations per day, busiest first (default 200).
 
 ## Build
 
