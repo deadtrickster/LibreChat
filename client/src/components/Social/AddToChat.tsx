@@ -12,7 +12,7 @@ import {
 import ConversationPersonas from '~/components/Personas/ConversationPersonas';
 import MemberAvatar from './MemberAvatar';
 import { partyName } from './utils';
-import { useLocalize } from '~/hooks';
+import { useAuthContext, useLocalize } from '~/hooks';
 
 function Section({
   title,
@@ -99,8 +99,13 @@ function PeoplePicker({ conversationId }: { conversationId: string }) {
 /** "Add to chat": people of the social graph and the personas of this conversation. */
 export default function AddToChat({ conversationId }: { conversationId: string }) {
   const localize = useLocalize();
+  const { user } = useAuthContext();
   const popover = Ariakit.usePopoverStore({ placement: 'bottom-start' });
   const label = localize('com_ui_add_to_chat');
+  const { data: members = [] } = useConversationMembersQuery(conversationId);
+  /* A member of someone else's chat adds nobody; the persona floor is the owner's too. */
+  const owner = members.find((m) => m.role === 'owner');
+  const isOwner = owner == null || owner.userId === user?.id;
 
   return (
     <>
@@ -137,11 +142,13 @@ export default function AddToChat({ conversationId }: { conversationId: string }
           </Ariakit.PopoverDismiss>
         </div>
         <div className="flex flex-col gap-4 overflow-y-auto px-3 pb-3">
-          <Section title={localize('com_social_people')} testId="add-to-chat-people">
-            <PeoplePicker conversationId={conversationId} />
-          </Section>
+          {isOwner && (
+            <Section title={localize('com_social_people')} testId="add-to-chat-people">
+              <PeoplePicker conversationId={conversationId} />
+            </Section>
+          )}
           <Section title={localize('com_ui_personas')} testId="add-to-chat-personas">
-            <ConversationPersonas conversationId={conversationId} />
+            <ConversationPersonas conversationId={conversationId} canManage={isOwner} />
           </Section>
         </div>
       </Ariakit.Popover>

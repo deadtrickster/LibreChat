@@ -335,6 +335,7 @@ function ChatViewPane({
                                   <CollabLive
                                     conversationId={chat.conversation?.conversationId}
                                     shared={!!chat.conversation?.collabOwner}
+                                    control={methods.control}
                                   />
                                   <ChatForm
                                     index={index}

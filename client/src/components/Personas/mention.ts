@@ -34,13 +34,21 @@ export function applyMention(
   };
 }
 
-export function matchPersonas<T extends { name: string }>(personas: T[], query: string): T[] {
-  const q = query.toLowerCase();
-  return personas
-    .filter((p) => p.name.toLowerCase().includes(q))
+/** Matches on the name or the username, case-insensitively, prefix matches first. */
+export function matchMentions<T extends { name: string; username?: string }>(
+  items: T[],
+  query: string,
+): T[] {
+  const q = query.toLocaleLowerCase();
+  const hit = (value: string | undefined) => (value ?? '').toLocaleLowerCase().includes(q);
+  return items
+    .filter((item) => hit(item.name) || hit(item.username))
     .sort(
       (a, b) =>
-        Number(!a.name.toLowerCase().startsWith(q)) - Number(!b.name.toLowerCase().startsWith(q)) ||
-        a.name.localeCompare(b.name),
+        Number(!a.name.toLocaleLowerCase().startsWith(q)) -
+          Number(!b.name.toLocaleLowerCase().startsWith(q)) || a.name.localeCompare(b.name),
     );
 }
+
+export const matchPersonas = <T extends { name: string }>(personas: T[], query: string): T[] =>
+  matchMentions(personas, query);

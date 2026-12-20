@@ -1,17 +1,26 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { TPersona, TSocialMember } from 'librechat-data-provider';
+import type { TPersona, TSocialContact, TSocialMember } from 'librechat-data-provider';
 import {
+  useContactsQuery,
+  useAddConversationMemberMutation,
   useConversationMembersQuery,
   useConversationPersonasQuery,
 } from 'librechat-data-provider/react-query';
-import { findMentionQuery, applyMention, matchPersonas } from '~/components/Personas/mention';
+import { findMentionQuery, applyMention, matchMentions } from '~/components/Personas/mention';
 import PersonaAvatar from '~/components/Personas/PersonaAvatar';
+import { memberKey, memberName, partyName } from './utils';
 import MemberAvatar from './MemberAvatar';
-import { memberKey, memberName } from './utils';
-import { useLocalize } from '~/hooks';
+import { useAuthContext, useLocalize } from '~/hooks';
 import { cn } from '~/utils';
 
-type MentionOption = { key: string; name: string; section: 'people' | 'personas' };
+type MentionOption = {
+  key: string;
+  name: string;
+  username?: string;
+  section: 'people' | 'personas' | 'invite';
+  /** Set on an invite: the contact this mention brings into the chat. */
+  userId?: string;
+};
 
 type Props = {
   conversationId: string | null | undefined;
@@ -19,6 +28,7 @@ type Props = {
   /** Tests may pass the lists directly instead of mocking the queries. */
   members?: TSocialMember[];
   personas?: TPersona[];
+  contacts?: TSocialContact[];
 };
 
 function setTextareaValue(textarea: HTMLTextAreaElement, value: string, caret: number) {
@@ -29,12 +39,25 @@ function setTextareaValue(textarea: HTMLTextAreaElement, value: string, caret: n
   textarea.focus();
 }
 
-const NO_MEMBERS: TSocialMember[] = [];
-const NO_PERSONAS: TPersona[] = [];
+const NONE: never[] = [];
+const NO_MEMBERS: TSocialMember[] = NONE;
+const NO_PERSONAS: TPersona[] = NONE;
+const NO_CONTACTS: TSocialContact[] = NONE;
 
-/** The unified `@` popup: people in this chat and the personas in it, picked as `@Name`. */
-export default function MentionInChat({ conversationId, textAreaRef, members, personas }: Props) {
+/**
+ * The unified `@` popup: the people in this chat (never the caller), its personas, and - while
+ * the chat has nobody else in it - the caller's contacts under "Invite", picked as `@Name`.
+ */
+export default function MentionInChat({
+  conversationId,
+  textAreaRef,
+  members,
+  personas,
+  contacts,
+}: Props) {
   const localize = useLocalize();
+  const { user } = useAuthContext();
+  const me = user?.id;
   const usable = !!conversationId && conversationId !== 'new';
   const { data: fetchedMembers } = useConversationMembersQuery(conversationId ?? '', {
     enabled: members == null && usable,
@@ -48,18 +71,57 @@ export default function MentionInChat({ conversationId, textAreaRef, members, pe
   const people = useMemo(
     () =>
       memberList
-        .filter((m) => m.role !== 'persona')
-        .map((m) => ({ key: memberKey(m), name: memberName(m) })),
-    [memberList],
+        .filter((m) => m.role !== 'persona' && !!m.userId && m.userId !== me)
+        .map((m) => ({
+          key: memberKey(m),
+          name: memberName(m),
+          username: m.username,
+          userId: m.userId,
+          section: 'people' as const,
+        })),
+    [memberList, me],
   );
-  const chatPersonas = useMemo(() => {
+  const chatPersonas = useMemo<MentionOption[]>(() => {
     if (personaList.length > 0) {
-      return personaList.map((p) => ({ key: `persona:${p.personaId}`, name: p.name }));
+      return personaList.map((p) => ({
+        key: `persona:${p.personaId}`,
+        name: p.name,
+        section: 'personas' as const,
+      }));
     }
     return memberList
       .filter((m) => m.role === 'persona')
-      .map((m) => ({ key: memberKey(m), name: memberName(m) }));
+      .map((m) => ({
+        key: memberKey(m),
+        name: memberName(m),
+        section: 'personas' as const,
+      }));
   }, [personaList, memberList]);
+
+  /** Only the chat's owner invites; a chat nobody was invited to yet has no owner edge. */
+  const owner = memberList.find((m) => m.role === 'owner');
+  const canInvite = owner == null || owner.userId === me;
+  /* Nobody else is here once the members of this chat are known - a new chat has none yet. */
+  const membersKnown = members != null || !usable || fetchedMembers != null;
+  const invitesContacts = canInvite && membersKnown && people.length === 0;
+  const { data: fetchedContacts = NO_CONTACTS } = useContactsQuery({
+    enabled: contacts == null && invitesContacts,
+  });
+  const inviteList = useMemo<MentionOption[]>(() => {
+    if (!invitesContacts) {
+      return [];
+    }
+    const here = new Set(memberList.map((m) => m.userId).filter(Boolean));
+    return (contacts ?? fetchedContacts)
+      .filter((c) => !here.has(c.userId) && c.userId !== me)
+      .map((c) => ({
+        key: `invite:${c.userId}`,
+        name: partyName(c),
+        username: c.username,
+        userId: c.userId,
+        section: 'invite' as const,
+      }));
+  }, [invitesContacts, contacts, fetchedContacts, memberList, me]);
 
   const [mention, setMention] = useState<{ start: number; query: string } | null>(null);
   const [active, setActive] = useState(0);
@@ -69,13 +131,12 @@ export default function MentionInChat({ conversationId, textAreaRef, members, pe
     if (!mention) {
       return [];
     }
-    const matchedPeople = matchPersonas(people, mention.query);
-    const matchedPersonas = matchPersonas(chatPersonas, mention.query);
     return [
-      ...matchedPeople.map((p) => ({ ...p, section: 'people' as const })),
-      ...matchedPersonas.map((p) => ({ ...p, section: 'personas' as const })),
+      ...matchMentions(people, mention.query),
+      ...matchMentions(chatPersonas, mention.query),
+      ...matchMentions(inviteList, mention.query),
     ];
-  }, [mention, people, chatPersonas]);
+  }, [mention, people, chatPersonas, inviteList]);
   const open = options.length > 0;
 
   const refresh = useCallback(() => {
@@ -101,6 +162,11 @@ export default function MentionInChat({ conversationId, textAreaRef, members, pe
     });
   }, [textAreaRef]);
 
+  /** Adding a contact to the chat the mention lands in: the same mutation as Add to chat. */
+  const addMember = useAddConversationMemberMutation();
+  const addMemberRef = useRef(addMember.mutate);
+  addMemberRef.current = addMember.mutate;
+
   const choose = useCallback(
     (option: MentionOption | undefined) => {
       const textarea = textAreaRef.current;
@@ -111,12 +177,18 @@ export default function MentionInChat({ conversationId, textAreaRef, members, pe
       const next = applyMention(textarea.value, mention.start, caret, option.name);
       setMention(null);
       setTextareaValue(textarea, next.text, next.caret);
+      if (option.section === 'invite' && option.userId && usable && conversationId) {
+        addMemberRef.current({ conversationId, userId: option.userId });
+      }
     },
-    [textAreaRef, mention],
+    [textAreaRef, mention, usable, conversationId],
   );
 
+  /* Read each render: the composer mounts its field only once it has an endpoint, so the
+     node can appear (or be replaced) after this popup did. */
+  const textarea = textAreaRef.current;
+
   useEffect(() => {
-    const textarea = textAreaRef.current;
     if (!textarea) {
       return;
     }
@@ -142,24 +214,24 @@ export default function MentionInChat({ conversationId, textAreaRef, members, pe
     textarea.addEventListener('click', refresh);
     textarea.addEventListener('keyup', refresh);
     textarea.addEventListener('keydown', onKeyDown, true);
+    refresh();
     return () => {
       textarea.removeEventListener('input', refresh);
       textarea.removeEventListener('click', refresh);
       textarea.removeEventListener('keyup', refresh);
       textarea.removeEventListener('keydown', onKeyDown, true);
     };
-  }, [textAreaRef, refresh, open, options, active, choose, mention]);
+  }, [textarea, refresh, open, options, active, choose, mention]);
 
   if (!open) {
     return null;
   }
 
-  const peopleOptions = options.filter((o) => o.section === 'people');
-  const personaOptions = options.filter((o) => o.section === 'personas');
   const optionIndex = (option: MentionOption) => options.findIndex((o) => o.key === option.key);
 
-  const renderOption = (option: MentionOption, persona: boolean) => {
+  const renderOption = (option: MentionOption) => {
     const index = optionIndex(option);
+    const persona = option.section === 'personas';
     return (
       <button
         key={option.key}
@@ -170,7 +242,8 @@ export default function MentionInChat({ conversationId, textAreaRef, members, pe
           'flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-sm',
           index === active ? 'bg-surface-hover' : 'hover:bg-surface-hover',
         )}
-        onMouseDown={(event) => {
+        /* Pointer down covers mouse and touch; preventing it keeps the caret in the composer. */
+        onPointerDown={(event) => {
           event.preventDefault();
           choose(option);
         }}
@@ -185,6 +258,17 @@ export default function MentionInChat({ conversationId, textAreaRef, members, pe
     );
   };
 
+  const sections = [
+    { id: 'people', title: localize('com_social_people_here') },
+    { id: 'personas', title: localize('com_ui_personas_here') },
+    { id: 'invite', title: localize('com_social_invite_people') },
+  ]
+    .map((section) => ({
+      ...section,
+      items: options.filter((o) => o.section === section.id),
+    }))
+    .filter((section) => section.items.length > 0);
+
   return (
     <div
       role="listbox"
@@ -192,22 +276,12 @@ export default function MentionInChat({ conversationId, textAreaRef, members, pe
       data-testid="chat-mention-popover"
       className="border-border-light bg-surface-secondary absolute bottom-full left-0 z-50 mb-2 w-full max-w-xs overflow-hidden rounded-xl border p-1 shadow-lg"
     >
-      {peopleOptions.length > 0 && (
-        <div role="group" aria-label={localize('com_social_people_here')}>
-          <div className="text-text-secondary px-2 py-1 text-xs font-semibold">
-            {localize('com_social_people_here')}
-          </div>
-          {peopleOptions.map((option) => renderOption(option, false))}
+      {sections.map((section) => (
+        <div key={section.id} role="group" aria-label={section.title}>
+          <div className="text-text-secondary px-2 py-1 text-xs font-semibold">{section.title}</div>
+          {section.items.map(renderOption)}
         </div>
-      )}
-      {personaOptions.length > 0 && (
-        <div role="group" aria-label={localize('com_ui_personas_here')}>
-          <div className="text-text-secondary px-2 py-1 text-xs font-semibold">
-            {localize('com_ui_personas_here')}
-          </div>
-          {personaOptions.map((option) => renderOption(option, true))}
-        </div>
-      )}
+      ))}
     </div>
   );
 }

@@ -1,18 +1,27 @@
 import { memo, useEffect, useRef } from 'react';
 import { useWatch } from 'react-hook-form';
+import type { Control } from 'react-hook-form';
 import { dataService } from 'librechat-data-provider';
 import { useConversationMembersQuery } from 'librechat-data-provider/react-query';
 import { useSocialEnabled } from '~/data-provider/Social';
 import useCollabEvents from '~/hooks/Collab/useCollabEvents';
+import type { ChatFormValues } from '~/common';
 import { useLocalize } from '~/hooks';
 
 const TYPING_REPORT_MS = 3_000;
 
 /** Follows a shared conversation's events, reports typing, shows who else is typing. */
-function LiveLayer({ conversationId }: { conversationId: string }) {
+function LiveLayer({
+  conversationId,
+  control,
+}: {
+  conversationId: string;
+  /** The composer's control: this band renders outside any react-hook-form provider. */
+  control: Control<ChatFormValues>;
+}) {
   const localize = useLocalize();
   const typing = useCollabEvents(conversationId, true);
-  const text = useWatch({ name: 'text' }) as string | undefined;
+  const text = useWatch({ control, name: 'text' }) as string | undefined;
   const lastReportRef = useRef(0);
 
   useEffect(() => {
@@ -50,9 +59,11 @@ function LiveLayer({ conversationId }: { conversationId: string }) {
 function CollabLive({
   conversationId,
   shared,
+  control,
 }: {
   conversationId?: string | null;
   shared: boolean;
+  control: Control<ChatFormValues>;
 }) {
   const socialEnabled = useSocialEnabled();
   const routed = !!conversationId && conversationId !== 'new';
@@ -63,7 +74,7 @@ function CollabLive({
   if (!socialEnabled || !routed || !(shared || members.length > 1)) {
     return null;
   }
-  return <LiveLayer conversationId={conversationId as string} />;
+  return <LiveLayer conversationId={conversationId as string} control={control} />;
 }
 
 export default memo(CollabLive);

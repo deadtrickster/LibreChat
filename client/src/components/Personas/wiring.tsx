@@ -7,7 +7,9 @@ import PersonasPanel from './PersonasPanel';
 registerInviteTab({
   id: 'personas',
   labelKey: 'com_ui_personas',
-  render: ({ conversationId }) => <ConversationPersonas conversationId={conversationId} />,
+  render: ({ conversationId, isOwner }) => (
+    <ConversationPersonas conversationId={conversationId} canManage={isOwner} />
+  ),
 });
 
 /** The sidebar panel, with the memory tab of the persona whose home chat is open. */
