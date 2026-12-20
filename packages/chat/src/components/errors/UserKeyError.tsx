@@ -135,17 +135,15 @@ export default function UserKeyError({ json, message }: ErrorRendererProps): Rea
           </ErrorAction>
         </ErrorActions>
       )}
-      {canEditKey &&
-        dialogOpen &&
-        endpoint != null &&
-        renderSetKeyDialog != null &&
-        renderSetKeyDialog({
-          open: dialogOpen,
-          onOpenChange: setDialogOpen,
-          endpoint,
-          endpointType,
-          userProvideURL: getEndpointField(endpointsConfig, endpoint, 'userProvideURL'),
-          userProvideAccessKeyId: getEndpointField(
+      {canEditKey && dialogOpen && endpoint != null && (
+        <SetKeyDialog
+          open={dialogOpen}
+          onOpenChange={setDialogOpen}
+          endpoint={endpoint}
+          endpointType={endpointType}
+          userProvideURL={getEndpointField(endpointsConfig, endpoint, 'userProvideURL')}
+          letibotPairing={getEndpointField(endpointsConfig, endpoint, 'letibotPairing')}
+          userProvideAccessKeyId={getEndpointField(
             endpointsConfig,
             endpoint,
             'userProvideAccessKeyId',

@@ -26,6 +26,7 @@ import { required, getKeyStatus } from './utils';
 import { NotificationSeverity } from '~/common';
 import InputWithLabel from './InputWithLabel';
 import CustomConfig from './CustomEndpoint';
+import LetibotPair from './LetibotPair';
 import BedrockConfig from './BedrockConfig';
 import GoogleConfig from './GoogleConfig';
 import OpenAIConfig from './OpenAIConfig';
@@ -162,6 +163,7 @@ const SetKeyDialog = ({
   endpointType,
   archiveLabel,
   userProvideURL,
+  letibotPairing,
   userProvideAccessKeyId,
   userProvideSecretAccessKey,
   userProvideSessionToken,
@@ -171,6 +173,8 @@ const SetKeyDialog = ({
   endpointType?: EModelEndpoint;
   archiveLabel?: string;
   userProvideURL?: boolean | null;
+  /** The endpoint links to a letibot head-api by device code instead of a pasted key. */
+  letibotPairing?: boolean | null;
   userProvideAccessKeyId?: boolean;
   userProvideSecretAccessKey?: boolean;
   userProvideSessionToken?: boolean;
@@ -317,50 +321,19 @@ const SetKeyDialog = ({
             sizeClasses="w-[min(11.5625rem,90vw)]"
             portal={false}
           />
-          {archiveLabel ? (
-            <>
-              <Controller
-                name="apiKey"
-                control={methods.control}
-                rules={{ validate: required(requiredMessage('com_ui_api_key')) }}
-                render={({ field, fieldState }) => (
-                  <InputWithLabel
-                    {...field}
-                    id="apiKey"
-                    label={localize('com_ui_api_key')}
-                    secret
-                    error={fieldState.error?.message}
-                  />
-                )}
-              />
-              {userProvideURL && (
-                <Controller
-                  name="baseURL"
-                  control={methods.control}
-                  rules={{ validate: required(requiredMessage('com_ui_archive_base_url')) }}
-                  render={({ field, fieldState }) => (
-                    <InputWithLabel
-                      {...field}
-                      id="baseURL"
-                      label={localize('com_ui_archive_base_url')}
-                      error={fieldState.error?.message}
-                    />
-                  )}
-                />
-              )}
-            </>
-          ) : (
-            <FormProvider {...methods}>
-              <EndpointComponent
-                endpoint={endpoint}
-                userProvideURL={userProvideURL}
-                userProvideAccessKeyId={userProvideAccessKeyId}
-                userProvideSecretAccessKey={userProvideSecretAccessKey}
-                userProvideSessionToken={userProvideSessionToken}
-                userProvideBearerToken={userProvideBearerToken}
-              />
-            </FormProvider>
-          )}
+          <FormProvider {...methods}>
+            <EndpointComponent
+              userKey={userKey}
+              endpoint={endpoint}
+              setUserKey={setUserKey}
+              userProvideURL={userProvideURL}
+              userProvideAccessKeyId={userProvideAccessKeyId}
+              userProvideSecretAccessKey={userProvideSecretAccessKey}
+              userProvideSessionToken={userProvideSessionToken}
+              userProvideBearerToken={userProvideBearerToken}
+            />
+          </FormProvider>
+          {letibotPairing === true && <LetibotPair endpoint={String(endpoint)} />}
           <HelpText endpoint={endpoint} />
         </form>
         <OGDialogFooter>

@@ -3972,8 +3972,12 @@ export const endpointSchema = baseEndpointSchema.merge(
       .strict()
       .optional(),
     directEndpoint: z.boolean().optional(),
-    /** Marks all models on this custom endpoint as cost-free (zero prompt, completion, and cache rates). */
-    freeOfCharge: z.boolean().optional(),
+    /**
+     * Link this endpoint to a letibot `head-api` by device code instead of pasting a key:
+     * the API-key dialog offers `/login chat <code>`, and the spoken approval lands the key
+     * as the user's key for this endpoint. The baseURL's `/pair/*` routes are head-api's.
+     */
+    letibotPairing: z.boolean().optional(),
     titleMessageRole: z.enum(['system', 'user', 'assistant']).optional(),
     /** Static per-model token config: context window and per-million-token rates */
     tokenConfig: z

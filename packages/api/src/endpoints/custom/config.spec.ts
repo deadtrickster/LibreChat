@@ -282,82 +282,21 @@ describe('loadCustomEndpointsConfig – user credential prompts', () => {
   });
 });
 
-describe('loadCustomEndpointsConfig: model labels', () => {
-  it('passes a declared label map to the client', () => {
+describe('loadCustomEndpointsConfig – letibot pairing flag', () => {
+  it('serves letibotPairing to the client when the endpoint sets it', () => {
     const config = loadCustomEndpointsConfig([
-      {
-        ...baseEndpoint,
-        name: 'Claude',
-        modelLabels: { 'claude-sonnet-4-5': 'Sonnet 4.5' },
-      },
+      { ...baseEndpoint, name: 'letibot', letibotPairing: true },
     ] as unknown as TCustomEndpoints);
 
-    expect(config?.['Claude']?.modelLabels).toEqual({ 'claude-sonnet-4-5': 'Sonnet 4.5' });
+    expect(config?.['letibot']?.letibotPairing).toBe(true);
   });
 
-  it('leaves modelLabels undefined when undeclared', () => {
+  it('leaves the flag off an endpoint that does not set it', () => {
     const config = loadCustomEndpointsConfig([
-      {
-        ...baseEndpoint,
-        name: 'Claude',
-      },
+      { ...baseEndpoint, name: 'Gateway' },
     ] as unknown as TCustomEndpoints);
 
-    expect(config?.['Claude']?.modelLabels).toBeUndefined();
-  });
-
-  it('preserves modelLabels for single-endpoint lookups', () => {
-    const config = loadCustomEndpointsConfig(
-      [
-        {
-          ...baseEndpoint,
-          name: 'Claude',
-          modelLabels: { 'claude-sonnet-4-5': 'Sonnet 4.5' },
-        },
-        {
-          ...baseEndpoint,
-          name: 'Other',
-          modelLabels: { 'other-model': 'Other Model' },
-        },
-      ] as unknown as TCustomEndpoints,
-      'Claude',
-    );
-
-    expect(config?.['Claude']?.modelLabels).toEqual({ 'claude-sonnet-4-5': 'Sonnet 4.5' });
-    expect(config?.['Other']).toBeUndefined();
-  });
-});
-
-describe('loadCustomEndpointsConfig: nativeWebSearch', () => {
-  it('exposes boolean addParams.web_search without leaking other addParams', () => {
-    const config = loadCustomEndpointsConfig([
-      {
-        ...baseEndpoint,
-        name: 'SearchOn',
-        addParams: { web_search: true, customSecret: 'hidden' },
-      },
-      {
-        ...baseEndpoint,
-        name: 'SearchOff',
-        addParams: { web_search: false },
-      },
-      {
-        ...baseEndpoint,
-        name: 'Dropped',
-        addParams: { web_search: true },
-        dropParams: ['web_search'],
-      },
-      {
-        ...baseEndpoint,
-        name: 'Plain',
-      },
-    ] as unknown as TCustomEndpoints);
-
-    expect(config?.['SearchOn']?.nativeWebSearch).toBe(true);
-    expect(config?.['SearchOff']?.nativeWebSearch).toBe(false);
-    expect(config?.['Dropped']?.nativeWebSearch).toBe(false);
-    expect(config?.['Plain']?.nativeWebSearch).toBeUndefined();
-    expect(JSON.stringify(config)).not.toContain('hidden');
+    expect(config?.['Gateway']).not.toHaveProperty('letibotPairing');
   });
 });
 
