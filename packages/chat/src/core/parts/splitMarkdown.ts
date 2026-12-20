@@ -30,7 +30,7 @@ export type MdastNode = {
 /**
  * Mirror the `code` component's decision for whether a fenced block renders as a
  * runnable CodeBlock (and therefore consumes a block index). Every fenced code
- * block does, except `math` and `mermaid` fences, which have dedicated
+ * block does, except `math`, `mermaid` and `drawio` fences, which have dedicated
  * renderers. mdast strips a fenced block's trailing newline, but
  * react-markdown/remark-rehype re-add it, so the `code` component never treats a
  * fenced block as single-line inline code regardless of its language — only true
@@ -39,16 +39,19 @@ export type MdastNode = {
 const renderedCodeLang = (lang: string): string =>
   /language-(\w+)/.exec(`language-${lang}`)?.[1] ?? '';
 
+/** Fences that draw themselves rather than rendering a CodeBlock. */
+const DIAGRAM_LANGS = new Set(['mermaid', 'drawio']);
+
 /**
  * Normalize the fence info string the same way the `code` component does — it
  * reads the language from `className` via `/language-(\w+)/`, so only the leading
  * word characters survive (`mermaid-js` → `mermaid`, `math-tex` → `math`). A
  * fence is executable (consumes a CodeBlock index) unless it normalizes to
- * `math` or `mermaid`, which have dedicated renderers.
+ * `math` or one of the diagram languages, which have dedicated renderers.
  */
 const isExecutableCode = (lang: string): boolean => {
   const normalized = renderedCodeLang(lang);
-  return normalized !== 'math' && normalized !== 'mermaid';
+  return normalized !== 'math' && !DIAGRAM_LANGS.has(normalized);
 };
 
 const containsDefinition = (node: MdastNode): boolean => {
@@ -77,7 +80,9 @@ const countWithin = (
   if (node.type === 'code') {
     if (isExecutableCode(node.lang ?? '')) {
       counts.code += 1;
-    } else if (renderedCodeLang(node.lang ?? '') === 'mermaid') {
+    } else if (DIAGRAM_LANGS.has(renderedCodeLang(node.lang ?? ''))) {
+      /* Mermaid and draw.io share the diagram index sequence: both draw
+       * themselves and neither consumes a CodeBlock index. */
       counts.mermaid += 1;
     }
   }

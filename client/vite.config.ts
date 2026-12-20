@@ -132,6 +132,9 @@ export default defineConfig(({ command }) => ({
         ],
         globIgnores: [
           'images/**/*',
+          /** The vendored draw.io editor and viewer: 28 MB of a diagram tool, fetched
+           *  only when a diagram is opened, never part of the install precache. */
+          'drawio/**/*',
           '**/*.map',
           'index.html',
           'sw-heal.js',
@@ -766,6 +769,12 @@ export function copyPublicAssets(): Plugin {
     },
     async writeBundle() {
       await fs.promises.cp(path.join(publicDir, 'assets'), path.join(outDir, 'assets'), {
+        recursive: true,
+      });
+      /* The vendored draw.io editor and viewer (client/scripts/vendor-drawio.sh):
+       * the diagram card frames them at /drawio/, so they have to be served from
+       * the same origin as the app. */
+      await fs.promises.cp(path.join(publicDir, 'drawio'), path.join(outDir, 'drawio'), {
         recursive: true,
       });
       await fs.promises.copyFile(

@@ -71,6 +71,57 @@ A stack on top of LibreChat v0.8.9. Each patch is one commit with its tests.
   chats: it shows a bounded page with a Load more button and ranks chats by importance instead of
   plain recency. An optional Auto-archive setting can move old single-question chats into the
   existing Archived chats view.
+- **draw.io diagrams.** A ` ```drawio ` fence, a `.drawio` / `.drawio.svg` / `.drawio.png`
+  file attachment and an artifact of type `drawio` all render as a diagram with pinch, pan and
+  double-tap-to-fit on a phone; Edit opens the vendored draw.io editor and saves the new XML back
+  into the message, live for every participant of a shared chat. draw.io 31.1.8 is vendored under
+  `client/public/drawio/` (Apache-2.0) and served same-origin, so nothing calls
+  app.diagrams.net. See [draw.io diagrams](#drawio-diagrams).
+
+## draw.io diagrams
+
+A diagram is draw.io XML: an `<mxfile>` with a `<diagram>` in it, or a bare `<mxGraphModel>`.
+It reaches a chat in one of three ways, and all three draw in the same card:
+
+- a ` ```drawio ` fenced block in a message (a model's reply, or a person's),
+- a file attachment named `.drawio` (the XML), `.drawio.svg` or `.drawio.png` (an export carrying
+  the XML in its `content` attribute or its `mxfile` PNG text chunk),
+- an artifact block, `:::artifact{type="drawio"}` (or `type="application/vnd.drawio"`), shown in
+  the artifacts panel with its XML on the code tab.
+
+The card zooms and pans: pinch or ctrl-wheel to zoom, drag to pan, double-tap to fit, and the
+buttons under it do the same. A plain wheel over the card scrolls the chat, not the diagram. The
+drawing is the vendored viewer (`client/public/drawio/viewer.html` + `gestures.js`) in a
+same-origin frame; the editor is draw.io's own `index.html` in embed mode (`embed=1&proto=json&
+offline=1`), framed by the Edit dialog. Nothing is fetched from app.diagrams.net.
+
+**Editing and where a diagram lives.** A fenced diagram lives in the message part that holds the
+fence, and that is where a save writes: the card's Edit button opens the editor, Save replaces the
+fence body in the message's text (or its text content part) through
+`POST /api/messages/drawio/:conversationId/:messageId` `{xml, previous}` and saves the message, so
+the diagram redraws where it stands. `previous` is the XML the editor opened with, which is how
+the right fence is picked when a message holds several. The author of the message, or any
+participant of a shared chat, may edit a diagram; the message keeps its author. Because the save
+goes through `saveMessage`, the Collab events publish the new message to every participant of a
+shared chat (and an artifactd share of the message is republished).
+
+A `.drawio` **attachment** is a file: its bytes are the file, so its card is read-only (viewer and
+download). Its edits have nowhere native to be written; an attachment's diagram is not edited in
+place. The Edit dialog exports the diagram it holds as PNG, SVG (both with the XML embedded, so
+draw.io reopens them) and `.drawio`, all drawn in the browser.
+
+A diagram whose XML is not valid draw.io says so and offers its source; one that is still
+streaming shows its source without calling it broken.
+
+**Telling a model to draw one.** Any agent or prompt that should draw diagrams needs the fence
+language, not an API:
+
+````text
+Draw a diagram as a ```drawio fenced block containing draw.io XML: an <mxfile> with one
+<diagram> holding an <mxGraphModel><root> of <mxCell> elements (id="0", id="1" parent="0", then
+vertex="1" cells with <mxGeometry x y width height as="geometry"> and edge="1" cells with
+source/target). One diagram per fence; do not wrap it in any other fence.
+````
 
 ## Social graph
 
@@ -190,7 +241,7 @@ It is the base for quizzes, polls and games in family chats. Logic in
   At most two cards per reply.
 - A card is stored as a content part of the persona's message,
   `{type: 'card', card: {id, version, prompt, choices, mode, for, reveal, correct, personaId,
-  personaName, createdAt}}`. The message `text` carries a numbered plain-text copy for clients and
+personaName, createdAt}}`. The message `text` carries a numbered plain-text copy for clients and
   read-aloud; model contexts get the card as a text part.
 - A tap calls `POST /api/social/personas/conversations/:id/cards/:cardId/answer` `{choices}`.
   It saves a message from the person who tapped (`→ Label`) with
@@ -207,6 +258,7 @@ It is the base for quizzes, polls and games in family chats. Logic in
 Plain assistants (agents that are not personas) do not get the tool yet: the card renderer and
 the answer route only need a `card` part, but LibreChat's tool registry has no slot for a tool
 that writes message parts.
+
 ## Persona voices
 
 A persona can have a voice for Russian, English and German, and one voice for every language

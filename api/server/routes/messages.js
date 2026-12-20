@@ -43,6 +43,7 @@ const {
   sanitizeAzureMessages,
   getAzureResponseEndpoint,
   withMessageToolCallPreviews,
+  replaceDrawioInMessage,
 } = require('@librechat/api');
 const subagentThreadTaskStore = require('~/server/services/Endpoints/agents/subagentThreadStore');
 const { getAppConfig, getEndpointsConfig } = require('~/server/services/Config');
@@ -470,6 +471,110 @@ const artifactEditDeps = {
 router.post('/artifact/:messageId', configMiddleware, (req, res) =>
   handleArtifactEdit(req, res, artifactEditDeps),
 );
+
+/**
+ * The message a diagram is stored in: the caller's own, or - in a shared conversation - one of
+ * the participants' rows of that conversation.
+ */
+async function readDiagramMessage(req, conversationId, messageId) {
+  const fields =
+    'messageId conversationId user text content userSubmittedPaths isTemporary expiredAt';
+  const own = await db.getMessages({ messageId, conversationId, user: req.user.id }, fields);
+  if (own?.[0]) {
+    return own[0];
+  }
+  if (!Collab.enabled()) {
+    return null;
+  }
+  const access = await Collab.resolveAccess(conversationId, req.user.id);
+  if (access.role == null) {
+    return null;
+  }
+  const authorIds = [...new Set([...Collab.getAuthorIds(access.ownerConvo), req.user.id])];
+  const shared = await db.getMessages(
+    Collab.sharedHistoryFilter({ conversationId, messageId }, authorIds),
+    fields,
+  );
+  return shared?.[0] ?? null;
+}
+
+/**
+ * A draw.io diagram edited in the embedded editor. The XML replaces the ```drawio fence it was
+ * opened from, in the message that holds it, and is saved through `saveMessage` so a shared
+ * chat's participants get the new diagram on their live events.
+ *
+ * The author of the message, or any participant of a shared conversation, may edit a diagram:
+ * it is the drawing that changes, not anybody's words.
+ */
+router.post('/drawio/:conversationId/:messageId', messageMutationMiddleware, async (req, res) => {
+  try {
+    const { conversationId, messageId } = req.params;
+    const { xml, previous } = req.body ?? {};
+    const message = await readDiagramMessage(req, conversationId, messageId);
+    if (!message) {
+      return res.status(404).json({ error: 'Message not found' });
+    }
+    if (await rejectSubagentThreadWrite(req, res, message.conversationId)) {
+      return;
+    }
+
+    const update = replaceDrawioInMessage(message, xml, previous);
+    if (!update.ok) {
+      const status = update.code === 'invalid_xml' ? 400 : 409;
+      return res
+        .status(status)
+        .json({ type: update.code, error: update.code, message: update.message });
+    }
+
+    assertStoredMessageMutationAllowed(req.config?.filters, { text: update.text });
+    if (update.content != null && update.content !== message.content) {
+      assertStoredMessageMutationAllowed(req.config?.filters, { content: update.content });
+    }
+
+    const reqCtx = {
+      userId: req?.user?.id,
+      isTemporary: message.isTemporary,
+      expiredAt: message.expiredAt,
+      interfaceConfig: req?.config?.interfaceConfig,
+    };
+    const saved = await db.saveMessage(
+      reqCtx,
+      {
+        messageId,
+        conversationId: message.conversationId,
+        text: update.text,
+        content: update.content,
+        /* The diagram changes under its author: keeping their id keeps the message theirs. */
+        user: message.user,
+        userSubmittedPaths: mergeUserSubmittedPaths(
+          message.userSubmittedPaths,
+          update.content != null && update.content !== message.content
+            ? '/content/0/text'
+            : '/text',
+        ),
+      },
+      { context: 'POST /api/messages/drawio/:conversationId/:messageId' },
+    );
+    await applyForcedRetention(retentionStore, {
+      ctx: reqCtx,
+      conversationId: message.conversationId,
+      messageId,
+    });
+
+    res.status(200).json({
+      conversationId: saved.conversationId ?? message.conversationId,
+      messageId,
+      content: saved.content,
+      text: saved.text,
+    });
+  } catch (error) {
+    if (isContentFilterError(error)) {
+      return res.status(error.statusCode).json(error.body);
+    }
+    logger.error('Error saving a diagram:', error);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
 
 router.get('/:conversationId', prepareMessageRequestValidation, async (req, res) => {
   try {

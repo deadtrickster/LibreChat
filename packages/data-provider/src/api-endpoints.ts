@@ -218,6 +218,10 @@ export const messages = (params: q.MessagesListParams) => {
 
 export const messagesArtifacts = (messageId: string) => `${messagesRoot}/artifact/${messageId}`;
 
+/** The draw.io diagram saved back into a message's ```drawio fence. */
+export const messageDrawio = (conversationId: string, messageId: string) =>
+  `${messagesRoot}/drawio/${encodeURIComponent(conversationId)}/${encodeURIComponent(messageId)}`;
+
 /** The child calls of a stored message's subagent transcripts that the given files belong to. */
 export const messageSubagentAttachmentCalls = ({
   conversationId,
