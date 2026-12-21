@@ -9,6 +9,7 @@ import { FilesHostProvider, appFilesHost } from '~/Providers/FilesHostContext';
 import Direction, { ToastSwipeProvider } from '~/Providers/Direction';
 import { ScreenshotProvider, useApiErrorBoundary } from './hooks';
 import WakeLockManager from '~/components/System/WakeLockManager';
+import UpdateWatcher from '~/components/System/UpdateWatcher';
 import QueryDevtoolsGate from '~/components/QueryDevtoolsGate';
 import LanguageSync from '~/components/System/LanguageSync';
 import DeploymentTheme from '~/Providers/DeploymentTheme';
@@ -87,6 +88,7 @@ const App = () => {
                       <RouterProvider router={router} useTransitions={false} />
                     </FilesHostProvider>
                     <WakeLockManager />
+                    <UpdateWatcher />
                     <QueryDevtoolsGate />
                     <Toast />
                     <ToastViewport />
