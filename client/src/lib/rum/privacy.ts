@@ -40,6 +40,8 @@ const CREDENTIAL_ROUTES = [
   /\/api\/channels\/workspaces\/connect\/?$/i,
   /\/api\/channels\/links\/(?:preview|accept)\/?$/i,
   /\/api\/agents\/[^/]+\/channels\/[^/]+\/?$/i,
+  /* A push subscription carries the device's endpoint and keys: a credential, like a token. */
+  /\/api\/push(?:\/|$)/i,
 ];
 
 /** Match the request URL, not the current page, so buffered auth calls stay protected. */

@@ -20,6 +20,21 @@ chmod 700 "$STAGING_STATE"
 
 hex() { od -An -N"$1" -tx1 /dev/urandom | tr -d ' \n'; }
 
+# A VAPID key pair for web push, minted inside the image's own node (there is none on the host).
+# The scalar is padded to 32 bytes: ECDH#getPrivateKey() drops a leading zero byte about once in
+# 200 keys, and a JWK needs all 32.
+vapid() {
+	docker run --rm --entrypoint node "$LIBRECHAT_IMAGE" -e '
+		const crypto = require("node:crypto");
+		const ecdh = crypto.createECDH("prime256v1");
+		ecdh.generateKeys();
+		const scalar = ecdh.getPrivateKey();
+		const padded = Buffer.concat([Buffer.alloc(32 - scalar.length), scalar]);
+		console.log(ecdh.getPublicKey().toString("base64url") + " " + padded.toString("base64url"));
+	'
+}
+read -r VAPID_PUBLIC_KEY VAPID_PRIVATE_KEY < <(vapid)
+
 umask 077
 cat >"$STAGING_STATE/env" <<EOF
 DOMAIN_CLIENT=$(staging_url)
@@ -42,6 +57,10 @@ JWT_SECRET=$(hex 32)
 JWT_REFRESH_SECRET=$(hex 32)
 ARANGO_DB=librechat_social
 LETIBOT_NOTIFY_TOKEN=$(hex 16)
+VAPID_PUBLIC_KEY=$VAPID_PUBLIC_KEY
+VAPID_PRIVATE_KEY=$VAPID_PRIVATE_KEY
+VAPID_SUBJECT=mailto:staging@e2e.test
+WEB_PUSH_ALLOWED_ADDRESSES=mock:8000
 PERSONA_DECIDER_ENDPOINT=Mock
 PERSONA_DECIDER_MODEL=mock-chat
 PERSONA_MEMORY_EXTRACTOR_ENDPOINT=Mock

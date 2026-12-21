@@ -1,13 +1,6 @@
 import { SettingsTabValues } from 'librechat-data-provider';
 import type { SettingEntry } from './types';
 import {
-  unseenTabBadgeAtom,
-  replyNotificationsAtom,
-  replyNotificationSoundAtom,
-  unlockReplyNotificationSound,
-  requestReplyNotificationPermission,
-} from '~/hooks';
-import {
   TextToSpeechSwitch,
   VoiceDropdown,
   CacheTTSSwitch,
@@ -24,6 +17,13 @@ import {
   DecibelSelector,
   SendOnReleaseSwitch,
 } from '../SettingsTabs/Speech/STT';
+import {
+  unseenTabBadgeAtom,
+  replyNotificationsAtom,
+  replyNotificationSoundAtom,
+  unlockReplyNotificationSound,
+  requestReplyNotificationPermission,
+} from '~/hooks';
 import DisplayUsernameMessages from '../SettingsTabs/Account/DisplayUsernameMessages';
 import ConversationModeSwitch from '../SettingsTabs/Speech/ConversationModeSwitch';
 import EnableTwoFactorItem from '../SettingsTabs/Account/TwoFactorAuthentication';
@@ -32,6 +32,7 @@ import ClockFormatSelector from '../SettingsTabs/General/ClockFormatSelector';
 import ImportConversations from '../SettingsTabs/Data/ImportConversations';
 import AnalyticsConsentToggle from '../SettingsTabs/Data/AnalyticsConsent';
 import WeekStartSelector from '../SettingsTabs/General/WeekStartSelector';
+import PushNotifications from '../SettingsTabs/General/PushNotifications';
 import { ArchiveAllChats } from '../SettingsTabs/Data/ArchiveAllChats';
 import { toggleControl, ThemeSetting, LangSetting } from './controls';
 import BackupCodesItem from '../SettingsTabs/Account/BackupCodesItem';
@@ -212,6 +213,15 @@ export const registry: SettingEntry[] = [
     Component: ChatTitleInTab,
   },
   // General · Notifications
+  {
+    id: 'webPush',
+    tab: GENERAL,
+    section: 'notifications',
+    show: (ctx) => ctx.webPushEnabled,
+    labelKey: 'com_nav_push_notifications',
+    keywords: ['push', 'notifications', 'phone', 'desktop', 'mentions', 'cards'],
+    Component: PushNotifications,
+  },
   {
     id: 'unseenTabBadge',
     tab: GENERAL,

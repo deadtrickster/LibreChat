@@ -17,6 +17,7 @@ const getLogStores = require('~/cache/getLogStores');
 const { installShareUpdates } = require('~/server/services/Artifacts/shareUpdates');
 const { installPersonaHooks } = require('~/server/services/Personas/runtime');
 const { installCollabHooks } = require('~/server/services/Collab');
+const { installPushHooks } = require('~/server/services/Push');
 
 const messageBudget = createMessageBudgetReader();
 const channelStorageConfig = createChannelStorageConfigReader();
@@ -44,6 +45,8 @@ installShareUpdates(methods, methods);
 installPersonaHooks(methods);
 /* And reaches the other participants of a shared conversation as a live event. */
 installCollabHooks(methods);
+/* A mention or a message in a shared conversation reaches the reader's phone and desktop too. */
+installPushHooks(methods);
 
 const seedDatabase = async () => {
   await methods.initializeRoles();

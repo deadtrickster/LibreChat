@@ -62,6 +62,11 @@ export function useSettingsContext(): SettingsContextValue {
     replyConfigLoaded && replyNotificationsConfig?.desktop !== false;
   const replyNotificationSoundAllowed =
     replyConfigLoaded && replyNotificationsConfig?.sound !== false;
+  /* Offered only when the server holds a VAPID key pair, so a deployment without push never
+     shows a row that could not work. */
+  const webPushEnabled = Boolean(
+    startupConfig?.webPush?.enabled === true && startupConfig?.webPush?.vapidPublicKey,
+  );
   /* No toggle when the deployment granted consent for everyone: there is no choice to change. */
   const analyticsConfigured =
     hasAnalyticsGtmId(startupConfig?.analyticsGtmId) &&
@@ -101,6 +106,7 @@ export function useSettingsContext(): SettingsContextValue {
       replyTabBadgeAllowed,
       replyNotificationsAllowed,
       replyNotificationSoundAllowed,
+      webPushEnabled,
       analyticsConfigured,
     }),
     [
@@ -129,6 +135,7 @@ export function useSettingsContext(): SettingsContextValue {
       replyTabBadgeAllowed,
       replyNotificationsAllowed,
       replyNotificationSoundAllowed,
+      webPushEnabled,
       analyticsConfigured,
     ],
   );

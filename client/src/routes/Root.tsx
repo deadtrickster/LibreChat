@@ -15,6 +15,7 @@ import {
   useMessagesRetention,
   useAssistantsMap,
   useUnseenConversations,
+  usePushPresence,
 } from '~/hooks';
 import {
   PromptGroupsProvider,
@@ -67,6 +68,12 @@ function ReplyNotifications() {
   const openCards = useAtomValue(letibotOpenCardsAtom);
   useUnseenBadge((replyState?.unseen.length ?? 0) + openCards.total);
   useReplyAlerts(replyState);
+  return null;
+}
+
+/** Tells the server which chat this tab is looking at, so its notifications stay quiet. */
+function PushPresence() {
+  usePushPresence();
   return null;
 }
 
@@ -256,6 +263,7 @@ function RootLayout() {
               <KeyboardShortcutsProvider />
               <ReplyNotifications />
               <LetibotCardsLayer />
+              <PushPresence />
               <MessagesRetention />
               <AnalyticsConsent
                 gtmId={config?.analyticsGtmId}
