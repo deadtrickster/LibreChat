@@ -306,7 +306,10 @@ export default function LetibotCardDock({
         </span>
         <h3
           data-testid="letibot-card-title"
-          className="text-text-primary line-clamp-2 min-w-0 flex-1 text-sm font-semibold break-words"
+          className={cn(
+            'text-text-primary min-w-0 flex-1 text-sm font-semibold',
+            current.owner === 'board' ? 'line-clamp-2 break-words' : 'truncate',
+          )}
         >
           {title}
         </h3>

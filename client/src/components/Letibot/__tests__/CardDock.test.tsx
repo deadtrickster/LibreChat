@@ -265,7 +265,10 @@ test('an own card carries no board marker and keeps its title', async () => {
   renderDock();
   await screen.findByTestId('letibot-card-dock');
   expect(screen.queryByTestId('letibot-card-board')).toBeNull();
-  expect(screen.getByTestId('letibot-card-title')).toHaveTextContent('The session asks a question');
+  const title = screen.getByTestId('letibot-card-title');
+  expect(title).toHaveTextContent('The session asks a question');
+  expect(title).toHaveClass('truncate');
+  expect(title).not.toHaveClass('line-clamp-2');
   expect(screen.getByRole('region', { name: 'Waiting cards' })).toBeInTheDocument();
 });
 
