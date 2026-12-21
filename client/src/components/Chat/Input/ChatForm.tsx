@@ -824,6 +824,7 @@ const ChatForm = memo(function ChatForm({
             conversationId={conversationId}
             endpoint={conversation?.endpoint}
             model={conversation?.model}
+            generationActive={isSubmitting}
           />
         ) : null
       }

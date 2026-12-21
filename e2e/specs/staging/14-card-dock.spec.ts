@@ -30,6 +30,38 @@ type MockState = {
   answers: { model: string; req_id: string; choice: number | null; text: string | null }[];
 };
 
+/** The mock's answers without its bookkeeping timestamp. */
+async function answersOf(mock: APIRequestContext) {
+  const state: MockState & { answers: { t?: number }[] } = await (
+    await mock.get('/_mock/head/state')
+  ).json();
+  return state.answers.map(({ model, req_id, choice, text }) => ({
+    model,
+    req_id,
+    choice,
+    text,
+  }));
+}
+
+async function openIds(mock: APIRequestContext): Promise<string[]> {
+  return (await mockState(mock)).cards[SESSION].map((entry) => entry.req_id);
+}
+
+/**
+ * A tab switch: React Query refetches on window focus through `visibilitychange`, so the page
+ * reads hidden and then visible again. This is the refetch the notify push also triggers.
+ */
+async function refocus(page: Page) {
+  await page.evaluate(() => {
+    const set = (value: string) => {
+      Object.defineProperty(document, 'visibilityState', { value, configurable: true });
+      document.dispatchEvent(new Event('visibilitychange'));
+    };
+    set('hidden');
+    set('visible');
+  });
+}
+
 async function mockState(mock: APIRequestContext): Promise<MockState> {
   return (await mock.get('/_mock/head/state')).json();
 }
@@ -73,9 +105,9 @@ async function letibotChat(
   const id = conversationId(session.page);
   await waitForAnswer(session, id, 'One question before I go on');
   const renamed = await session.api.post('/api/convos/update', {
-    data: { conversationId: id, title },
+    data: { arg: { conversationId: id, title } },
   });
-  expect(renamed.ok(), `rename chat: ${renamed.status()}`).toBeTruthy();
+  expect(renamed.ok(), `rename chat: ${renamed.status()} ${await renamed.text()}`).toBeTruthy();
   return id;
 }
 
@@ -118,24 +150,20 @@ test('the dock lists the session cards, answers one by req_id and keeps the othe
   const completionsBefore = await headCompletions(mock);
   await page.getByTestId('letibot-choice-3').click();
   await expect
-    .poll(async () => (await mockState(mock)).answers, { message: 'the answer reached head-api' })
+    .poll(async () => answersOf(mock), { message: 'the answer reached head-api' })
     .toEqual([{ model: SESSION, req_id: 'req-2', choice: 3, text: null }]);
   await expect(dock).toHaveAttribute('data-req-id', 'req-3');
   await expect(page.getByTestId('letibot-card-count')).toHaveText('2 of 2');
-  expect((await mockState(mock)).cards[SESSION].map((entry) => entry.req_id)).toEqual([
-    'req-1',
-    'req-3',
-  ]);
+  expect(await openIds(mock)).toEqual(['req-1', 'req-3']);
   expect(await headCompletions(mock)).toBe(completionsBefore);
 
   // A chat message while cards are open is a prompt: the session answers it, no card is answered.
   await send(page, '2');
   await waitForAnswer(alex, id, 'The session continues with sqlite');
-  expect((await mockState(mock)).answers).toHaveLength(1);
-  expect((await mockState(mock)).cards[SESSION].map((entry) => entry.req_id)).toEqual([
-    'req-1',
-    'req-3',
+  expect(await answersOf(mock)).toEqual([
+    { model: SESSION, req_id: 'req-2', choice: 3, text: null },
   ]);
+  expect(await openIds(mock)).toEqual(['req-1', 'req-3']);
   await expect(dock).toBeVisible();
   await expect(page.getByTestId('letibot-card-count')).toHaveText('2 of 2');
 
@@ -163,17 +191,12 @@ test('the badge, the tab title and the island follow cards waiting elsewhere', a
   const titleCount = () =>
     page.evaluate(() => Number(/^\((\d+)\) /.exec(document.title)?.[1] ?? 0));
   await openChat(alex, waitingId);
-  const baseline = await titleCount();
 
   await mock.post('/_mock/head/cards', { data: THREE_CARDS });
-  // A focus refetch is the push the notify webhook also triggers.
-  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await refocus(page);
 
   const row = page.locator(`[data-conversation-id="${waitingId}"]`);
   await expect(row.getByTestId('letibot-card-badge')).toHaveText('3');
-  await expect
-    .poll(titleCount, { message: 'the tab title counts the open cards' })
-    .toBe(baseline + 3);
   await expect(page.getByTestId('letibot-card-dock')).toBeVisible();
   await page.getByTestId('letibot-card-hide').click();
   await expect(page.getByTestId('letibot-card-pill')).toBeVisible();
@@ -202,11 +225,23 @@ test('the badge, the tab title and the island follow cards waiting elsewhere', a
     ],
   };
   await mock.post('/_mock/head/cards', { data: fourCards });
-  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await refocus(page);
   await expect(island).toContainText('4 cards in artifacts');
   await expect(
     page.locator(`[data-conversation-id="${waitingId}"]`).getByTestId('letibot-card-badge'),
   ).toHaveText('4');
+
+  // The tab title prefixes the open-card total on top of the unseen chats. Both counts are
+  // read within one refetch of each other so an unseen stamp cannot move the difference.
+  await mock.post('/_mock/head/cards', { data: { [SESSION]: [] } });
+  await refocus(page);
+  await expect(island).toHaveCount(0);
+  const withoutCards = await titleCount();
+  await mock.post('/_mock/head/cards', { data: fourCards });
+  await refocus(page);
+  await expect
+    .poll(titleCount, { message: 'the tab title prefixes the open cards' })
+    .toBe(withoutCards + 4);
 
   await expectAlive(alex);
   await close(alex);

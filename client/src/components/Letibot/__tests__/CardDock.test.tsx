@@ -37,13 +37,23 @@ const card = (req_id: string, over: Partial<LetibotHeadCard> = {}): LetibotHeadC
 
 let cards: LetibotHeadCard[] = [];
 
-function renderDock(props: Partial<React.ComponentProps<typeof LetibotCardDock>> = {}) {
+type DockProps = React.ComponentProps<typeof LetibotCardDock>;
+
+function renderDock(props: Partial<DockProps> = {}) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  return render(
+  const view = (next: Partial<DockProps>) => (
     <QueryClientProvider client={client}>
-      <LetibotCardDock conversationId="c-1" endpoint="letibot" model="session@host" {...props} />
-    </QueryClientProvider>,
+      <LetibotCardDock
+        conversationId="c-1"
+        endpoint="letibot"
+        model="session@host"
+        {...props}
+        {...next}
+      />
+    </QueryClientProvider>
   );
+  const result = render(view({}));
+  return { ...result, update: (next: Partial<DockProps>) => result.rerender(view(next)) };
 }
 
 beforeEach(() => {
@@ -161,4 +171,17 @@ test('a conversation on another endpoint shows no dock and asks for nothing', as
   renderDock({ endpoint: 'Mock', model: 'mock-chat' });
   expect(screen.queryByTestId('letibot-card-dock')).toBeNull();
   expect(mockGet).not.toHaveBeenCalled();
+});
+
+test('a card the session raises inside a turn is listed once the turn ends', async () => {
+  cards = [];
+  const dock = renderDock({ generationActive: true });
+  await waitFor(() =>
+    expect(mockGet).toHaveBeenCalledWith(expect.stringContaining('/api/letibot/cards?')),
+  );
+  expect(screen.queryByTestId('letibot-card-dock')).toBeNull();
+
+  cards = [card('req-late')];
+  dock.update({ generationActive: false });
+  expect(await screen.findByTestId('letibot-card-dock')).toHaveAttribute('data-req-id', 'req-late');
 });

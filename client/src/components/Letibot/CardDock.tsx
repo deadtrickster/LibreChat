@@ -1,8 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { cn, disabledInkClasses } from '@librechat/client';
-import { LETIBOT_ENDPOINT } from 'librechat-data-provider';
+import { LETIBOT_ENDPOINT, QueryKeys } from 'librechat-data-provider';
 import type { LetibotAnswerPayload, LetibotHeadCard } from 'librechat-data-provider';
-import { useAnswerLetibotCardMutation, useLetibotCardsQuery } from '~/data-provider/Letibot/cards';
+import {
+  letibotCardsKey,
+  useAnswerLetibotCardMutation,
+  useLetibotCardsQuery,
+} from '~/data-provider/Letibot/cards';
 import { useLocalize } from '~/hooks';
 import { isLetibotCardsHidden, setLetibotCardsHidden } from './storage';
 
@@ -19,6 +24,8 @@ export type LetibotCardDockProps = {
   conversationId?: string | null;
   endpoint?: string | null;
   model?: string | null;
+  /** The conversation's turn is in flight; a card raised during it is listed once it ends. */
+  generationActive?: boolean;
 };
 
 /**
@@ -26,10 +33,16 @@ export type LetibotCardDockProps = {
  * between cards; a choice, a digit or the card's own reply answers exactly the card on screen by
  * its `req_id`. The composer above stays a plain prompt box.
  */
-export default function LetibotCardDock({ conversationId, endpoint, model }: LetibotCardDockProps) {
+export default function LetibotCardDock({
+  conversationId,
+  endpoint,
+  model,
+  generationActive = false,
+}: LetibotCardDockProps) {
   const isLetibot = endpoint === LETIBOT_ENDPOINT;
   const active = isLetibot && !!conversationId && !!model;
   const localize = useLocalize();
+  const queryClient = useQueryClient();
   const { data, isLoading } = useLetibotCardsQuery(endpoint ?? '', model ?? '', active);
   const answer = useAnswerLetibotCardMutation(endpoint ?? '', model ?? '');
 
@@ -39,6 +52,7 @@ export default function LetibotCardDock({ conversationId, endpoint, model }: Let
   const [error, setError] = useState('');
   const dockRef = useRef<HTMLDivElement>(null);
   const touchStart = useRef<number | null>(null);
+  const wasGenerating = useRef(false);
 
   useEffect(() => {
     setSelectedId(null);
@@ -46,6 +60,16 @@ export default function LetibotCardDock({ conversationId, endpoint, model }: Let
     setError('');
     setHidden(conversationId ? isLetibotCardsHidden(conversationId) : false);
   }, [conversationId]);
+
+  /* A card the session raises inside a turn arrives as a fence in the stream, not as a notify
+   * push: the turn ending is what tells the dock to look again. */
+  useEffect(() => {
+    if (wasGenerating.current && !generationActive && active && endpoint && model) {
+      void queryClient.invalidateQueries(letibotCardsKey(endpoint, model));
+      void queryClient.invalidateQueries([QueryKeys.letibotOpenCards]);
+    }
+    wasGenerating.current = generationActive;
+  }, [generationActive, active, endpoint, model, queryClient]);
 
   const cards = useMemo(() => (active ? (data?.cards ?? []) : []), [active, data]);
   const index = Math.max(

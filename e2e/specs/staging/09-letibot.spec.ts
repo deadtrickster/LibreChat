@@ -66,7 +66,9 @@ test('letibot endpoint: session model listed, card and tool rows render natively
     .poll(async () => (await (await mock.get('/_mock/head/state')).json()).answers, {
       message: 'the dock answered the card head-api opened',
     })
-    .toEqual([{ model: SESSION, req_id: 'req-e2e-1', choice: 1, text: null }]);
+    .toEqual([
+      expect.objectContaining({ model: SESSION, req_id: 'req-e2e-1', choice: 1, text: null }),
+    ]);
   await expect(dock).toHaveCount(0);
 
   await expectAlive(alex);
