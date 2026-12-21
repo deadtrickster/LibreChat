@@ -75,7 +75,8 @@ function legacyHeadlineIndex(text: string): number {
 
 /**
  * One assistant message from a letibot endpoint: readable markdown, tool rows and cards in the
- * order they arrived, plus the turn's status. A plain message renders exactly as before.
+ * order they arrived, plus the turn's status. A plain message renders exactly as before. A card is
+ * one line that opens the dock at that card; the dock above the composer is where it is answered.
  */
 export default function LetibotMessage({
   text,
@@ -83,12 +84,15 @@ export default function LetibotMessage({
   isSubmitting,
   isLetibot,
   isLatestMessage,
+  reqId,
 }: {
   text: string;
   renderMarkdown: (segment: string, isLast: boolean) => ReactNode;
   isSubmitting?: boolean;
   isLetibot?: boolean;
   isLatestMessage?: boolean;
+  /** head-api's id for the card the message holds, when its metadata names one. */
+  reqId?: string;
 }) {
   const chat = useContext(ChatContext);
   const message = useMessageContext();
@@ -120,7 +124,14 @@ export default function LetibotMessage({
     if (before.length > 0) {
       content.push(<div key="legacy-before">{renderMarkdown(before, false)}</div>);
     }
-    content.push(<LetibotCardView key="legacy-card" card={legacy} />);
+    content.push(
+      <LetibotCardView
+        key="legacy-card"
+        card={legacy}
+        reqId={reqId}
+        conversationId={message.conversationId}
+      />,
+    );
   } else {
     const lastText = segments.reduce(
       (last, segment, index) => (segment.type === 'text' ? index : last),
@@ -134,7 +145,15 @@ export default function LetibotMessage({
       } else if (segment.type === 'tool') {
         content.push(<LetibotToolRow key={`tool-${index}`} tool={segment.tool} />);
       } else {
-        content.push(<LetibotCardView key={`card-${index}`} card={segment.card} />);
+        content.push(
+          <LetibotCardView
+            key={`card-${index}`}
+            card={segment.card}
+            reqId={reqId}
+            conversationId={message.conversationId}
+            streaming={segment.streaming === true}
+          />,
+        );
       }
     });
   }

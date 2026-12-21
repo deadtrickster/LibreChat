@@ -21,7 +21,13 @@ const card = (req_id: string, title: string, body: string, choices: string[]) =>
 
 const threeCards = (model: string) => ({
   [model]: [
-    card('req-1', 'The session asks a question', 'Which database?', ['postgres', 'sqlite']),
+    // The first card reads as the one the opener's message holds, so that line can name it.
+    card(
+      'req-1',
+      'The session asks a question',
+      'Which database should the e2e migration target?',
+      ['postgres', 'sqlite'],
+    ),
     card('req-2', 'Second question from the session', 'Which port?', ['5432', '6432', '7432']),
     card('req-3', 'Third question from the session', 'Which host?', ['localhost']),
   ],
@@ -147,6 +153,25 @@ test('the dock lists the session cards, answers one by req_id and keeps the othe
   await shot(page, 'dock-hidden-pill');
   await pill.click();
   await expect(dock).toBeVisible();
+  await expect(page.getByTestId('letibot-card-count')).toHaveText('2 of 3');
+
+  // A message's card is one line, no card: its question and an open chip. Clicking it opens the
+  // dock at that card, even from the hidden pill.
+  const line = page.getByTestId('letibot-card').last();
+  await expect(line).toHaveAttribute('data-letibot-card', 'question');
+  await expect(line.getByTestId('letibot-card-text')).toHaveText(
+    'Which database should the e2e migration target?',
+  );
+  await expect(line.getByTestId('letibot-card-options')).toHaveCount(0);
+  await expect(line.getByTestId('letibot-card-state')).toHaveAttribute('data-state', 'open');
+  await page.getByTestId('letibot-card-hide').click();
+  await expect(page.getByTestId('letibot-card-pill')).toBeVisible();
+  await line.click();
+  await expect(dock).toBeVisible();
+  await expect(dock).toHaveAttribute('data-req-id', 'req-1');
+  await expect(page.getByTestId('letibot-card-pill')).toHaveCount(0);
+  await shot(page, 'card-line-opens-dock');
+  await page.getByTestId('letibot-card-next').click();
   await expect(page.getByTestId('letibot-card-count')).toHaveText('2 of 3');
 
   // A choice answers exactly the card on screen, through the card route. head-api's

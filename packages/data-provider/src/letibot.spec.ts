@@ -52,6 +52,34 @@ const cardBlock = [
   '<!-- letibot:fallback:end -->',
 ].join('\n');
 
+const OPEN_CARD = {
+  version: 1,
+  kind: 'question',
+  title: 'The session asks a question',
+  body: '',
+  because: '',
+  target: '',
+  options: [],
+  options_note: '',
+  reply: true,
+  free_text: true,
+  settled: false,
+  note: '',
+  answer: '',
+};
+
+function cardSegment(text: string) {
+  const segment = parseLetibotSegments(text).find((s) => s.type === 'card');
+  if (!segment || segment.type !== 'card') {
+    throw new Error('expected a card segment');
+  }
+  return segment;
+}
+
+function cardOf(text: string) {
+  return cardSegment(text).card;
+}
+
 describe('letibot message segments', () => {
   test('splits text, a tool row and a card, hiding the comment-delimited fallbacks', () => {
     const text = `checking-marker: \n${toolBlock}\ndone-marker\n${cardBlock}`;
@@ -71,18 +99,61 @@ describe('letibot message segments', () => {
     if (card.type !== 'card') {
       throw new Error('expected a card segment');
     }
+    expect(card.streaming).toBeUndefined();
     expect(card.card.kind).toBe('question');
     expect(card.card.body).toBe('which database should the migration target?');
     expect(card.card.options.map((o) => o.label)).toEqual(['postgres', 'sqlite']);
+    expect(card.card.answer).toBe('');
     // The readable fallback is not shown twice.
     expect(text).toContain('1. postgres');
   });
 
-  test('hides an incomplete fence while it is still streaming', () => {
+  test('an incomplete tool fence is hidden; a card fence is already its line, filling in as it arrives', () => {
+    expect(parseLetibotSegments('before\n```letibot-tool\n{"version":1,"name":"read"')).toEqual([
+      { type: 'text', text: 'before' },
+    ]);
+    // The bare fence tag is a line too: the dock's titles are the card's own until its text lands.
+    expect(cardSegment('```letibot-card\n{')).toEqual({
+      type: 'card',
+      streaming: true,
+      card: OPEN_CARD,
+    });
+    expect(cardSegment('before\n```letibot-card\n{"version":1,"kind":"permission"')).toEqual({
+      type: 'card',
+      streaming: true,
+      card: {
+        ...OPEN_CARD,
+        kind: 'permission',
+        title: 'The session needs permission',
+        reply: false,
+        free_text: false,
+      },
+    });
+  });
+
+  test('a card fence still streaming carries the text that has arrived so far', () => {
     const segments = parseLetibotSegments(
-      'before\n```letibot-card\n{"version":1,"kind":"question"',
+      'before\n```letibot-card\n{"version":1,"kind":"question","title":"The session asks a question","body":"which database sh',
     );
-    expect(segments).toEqual([{ type: 'text', text: 'before' }]);
+    expect(segments.map((s) => s.type)).toEqual(['text', 'card']);
+    expect(segments[0]).toEqual({ type: 'text', text: 'before' });
+    expect(segments[1]).toEqual({
+      type: 'card',
+      streaming: true,
+      card: { ...OPEN_CARD, body: 'which database sh' },
+    });
+  });
+
+  test('a question that arrives before its kind (keys in any order) still names its line', () => {
+    expect(
+      cardOf(
+        '```letibot-card\n{"body":"wants write access","because":"","free_text":false,"kind":"permi',
+      ),
+    ).toMatchObject({ body: 'wants write access', kind: 'question' });
+    // A question cut inside an escape keeps what is whole.
+    expect(cardOf('```letibot-card\n{"body":"line\\nbreak and a \\u00')).toMatchObject({
+      body: 'line\nbreak and a ',
+    });
   });
 
   test('keeps a malformed fence as text instead of losing it', () => {
@@ -91,6 +162,7 @@ describe('letibot message segments', () => {
     expect(segments).toHaveLength(1);
     expect(segments[0].type).toBe('text');
     expect(segments[0].type === 'text' && segments[0].text).toContain('not json');
+    expect(parseLetibotSegments('```letibot-card\nnot json\n```')[0].type).toBe('text');
   });
 
   test('a plain message without fences is one text segment', () => {
@@ -104,17 +176,45 @@ describe('settleLetibotCardText', () => {
   test('marks the JSON card settled and records the note', () => {
     const text = `before\n${cardBlock}\nafter`;
     const settled = settleLetibotCardText(text, 'answered in a terminal head');
-    const segments = parseLetibotSegments(settled);
-    const card = segments.find((s) => s.type === 'card');
-    if (!card || card.type !== 'card') {
-      throw new Error('expected a card segment');
-    }
-    expect(card.card.settled).toBe(true);
-    expect(card.card.note).toBe('answered in a terminal head');
+    const card = cardOf(settled);
+    expect(card.settled).toBe(true);
+    expect(card.note).toBe('answered in a terminal head');
     expect(settled).toContain('before');
     expect(settled).toContain('after');
-    // Idempotent.
+    // Idempotent, and a card settled elsewhere carries no answer at all.
     expect(settleLetibotCardText(settled, 'answered in a terminal head')).toBe(settled);
+    expect(settled).not.toContain('"answer"');
+  });
+
+  test('a settled card carries the answer given in this chat, and only then', () => {
+    const settled = settleLetibotCardText(
+      `before\n${cardBlock}\nafter`,
+      'answered in this chat',
+      'postgres',
+    );
+    expect(cardOf(settled)).toMatchObject({
+      settled: true,
+      note: 'answered in this chat',
+      answer: 'postgres',
+    });
+    expect(settled).toContain('before');
+    expect(settled).toContain('after');
+    expect(settleLetibotCardText(settled, 'answered in this chat', 'postgres')).toBe(settled);
+  });
+
+  test('settles the one card that matches when a message holds two', () => {
+    const second = cardBlock.replace('which database', 'which port').replace('migration', 'server');
+    const settled = settleLetibotCardText(
+      `${cardBlock}\n${second}`,
+      'answered in this chat',
+      '5432',
+      (card) => card.body.startsWith('which port'),
+    );
+    const cards = parseLetibotSegments(settled).filter((s) => s.type === 'card');
+    expect(cards.map((s) => s.type === 'card' && [s.card.settled, s.card.answer])).toEqual([
+      [false, ''],
+      [true, '5432'],
+    ]);
   });
 
   test('a legacy card without a fence gets the settled line', () => {
