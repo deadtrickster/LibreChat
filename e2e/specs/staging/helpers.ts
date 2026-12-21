@@ -1,0 +1,330 @@
+import zlib from 'zlib';
+import { expect, request as pwRequest, test } from '@playwright/test';
+import type { APIRequestContext, Browser, BrowserContext, Page } from '@playwright/test';
+
+export const PASSWORD = process.env.E2E_PASSWORD ?? 'staging-pass-1';
+export const BASE_URL = process.env.E2E_BASE_URL ?? 'http://localhost:3380';
+/** uaParser refuses API calls that do not look like a browser. */
+const USER_AGENT =
+  'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Safari/537.36';
+
+export type Who = 'alex' | 'sam' | 'kid';
+export const USERS: Record<Who, { email: string; name: string; username: string }> = {
+  alex: { email: 'alex@e2e.test', name: 'Alex', username: 'alex' },
+  sam: { email: 'sam@e2e.test', name: 'Sam', username: 'sam' },
+  kid: { email: 'kid@e2e.test', name: 'Kid', username: 'kid' },
+};
+
+export type Session = {
+  who: Who;
+  context: BrowserContext;
+  page: Page;
+  api: APIRequestContext;
+  userId: string;
+  /** Uncaught page errors and console errors seen so far. */
+  errors: string[];
+};
+
+/** A REST client logged in as `who`, with the bearer token LibreChat's routes expect. */
+export async function apiAs(who: Who): Promise<{ api: APIRequestContext; userId: string }> {
+  const anon = await pwRequest.newContext({ baseURL: BASE_URL, userAgent: USER_AGENT });
+  const res = await anon.post('/api/auth/login', {
+    data: { email: USERS[who].email, password: PASSWORD },
+  });
+  expect(res.ok(), `login ${who}: ${res.status()}`).toBeTruthy();
+  const { token, user } = await res.json();
+  await anon.dispose();
+  const api = await pwRequest.newContext({
+    baseURL: BASE_URL,
+    userAgent: USER_AGENT,
+    extraHTTPHeaders: { Authorization: `Bearer ${token}` },
+  });
+  return { api, userId: user._id ?? user.id };
+}
+
+/** A browser context logged in through the login form. */
+export async function open(
+  browser: Browser,
+  who: Who,
+  options: { hasTouch?: boolean } = {},
+): Promise<Session> {
+  const context = await browser.newContext(options);
+  await context.addInitScript(() => localStorage.setItem('navVisible', 'true'));
+  const page = await context.newPage();
+  const errors: string[] = [];
+  page.on('pageerror', (err) => errors.push(`pageerror: ${err.message}`));
+  await page.goto('/login');
+  await page.getByLabel('Email').fill(USERS[who].email);
+  await page.getByLabel('Password').fill(PASSWORD);
+  await page.getByTestId('login-button').click();
+  await page.waitForURL(/\/c\//, { timeout: 30_000 });
+  await expect(page.getByTestId('text-input')).toBeVisible({ timeout: 30_000 });
+  const { api, userId } = await apiAs(who);
+  return { who, context, page, api, userId, errors };
+}
+
+export async function close(...sessions: Session[]) {
+  for (const s of sessions) {
+    await s.api.dispose().catch(() => undefined);
+    await s.context.close().catch(() => undefined);
+  }
+}
+
+/** The app did not crash: no uncaught page error and the React root still has content. */
+export async function expectAlive(s: Session) {
+  expect(s.errors, `${s.who} page errors`).toEqual([]);
+  const rootChildren = await s.page.locator('#root > *').count();
+  expect(rootChildren, `${s.who} app root is blank`).toBeGreaterThan(0);
+  await expect(s.page.getByText('Something went wrong', { exact: false })).toHaveCount(0);
+}
+
+/** Make Alex and the other user accepted contacts, through the API; idempotent. */
+export async function befriend(a: Session, b: Session, relation = 'family') {
+  const contacts = await (await a.api.get('/api/social/contacts')).json();
+  if (Array.isArray(contacts) && contacts.some((c: { userId: string }) => c.userId === b.userId)) {
+    return;
+  }
+  const sent = await a.api.post('/api/social/contacts/requests', {
+    data: { to: USERS[b.who].email, relation },
+  });
+  expect([200, 201, 409]).toContain(sent.status());
+  const pending = await (await b.api.get('/api/social/contacts/requests')).json();
+  const incoming = (pending.incoming ?? []).find(
+    (r: { from: { userId: string } }) => r.from.userId === a.userId,
+  );
+  if (incoming) {
+    const ok = await b.api.post(`/api/social/contacts/requests/${incoming.requestId}`, {
+      data: { accept: true },
+    });
+    expect(ok.ok()).toBeTruthy();
+  }
+}
+
+export function conversationId(page: Page): string {
+  const m = page.url().match(/\/c\/([^/?#]+)/);
+  if (!m || m[1] === 'new') {
+    throw new Error(`no conversation in ${page.url()}`);
+  }
+  return m[1];
+}
+
+export async function newChat(page: Page) {
+  await page.goto('/c/new');
+  await expect(page.getByTestId('text-input')).toBeVisible();
+}
+
+export async function send(page: Page, text: string) {
+  const input = page.getByTestId('text-input');
+  await input.click();
+  await input.fill('');
+  await input.fill(text);
+  await page.getByTestId('send-button').click();
+}
+
+/** Poll the saved messages of a chat until an answer contains `text` (default: any answer). */
+export async function waitForAnswer(s: Session, id: string, text = '', timeout = 60_000) {
+  await expect
+    .poll(
+      async () => {
+        const res = await s.api.get(`/api/messages/${id}`);
+        const list = res.ok() ? await res.json() : [];
+        return (
+          Array.isArray(list) &&
+          list.some(
+            (m: {
+              isCreatedByUser?: boolean;
+              text?: string;
+              content?: unknown;
+              unfinished?: boolean;
+            }) =>
+              !m.isCreatedByUser &&
+              !m.unfinished &&
+              JSON.stringify([m.text ?? '', m.content ?? '']).includes(text),
+          )
+        );
+      },
+      { timeout, message: `answer containing "${text}" saved` },
+    )
+    .toBe(true);
+}
+
+/**
+ * Start a chat with one message, wait for its answer in the database, then open the chat fresh.
+ * The live rendering of a turn is checked by 00-first-turn; other specs start past it.
+ */
+export async function startChat(
+  s: Session,
+  text: string,
+  options: { url?: string; until?: string } = {},
+): Promise<string> {
+  await s.page.goto(options.url ?? '/c/new');
+  await expect(s.page.getByTestId('text-input')).toBeVisible();
+  await send(s.page, text);
+  await s.page.waitForURL(/\/c\/(?!new)[^/?#]+/, { timeout: 60_000 });
+  const id = conversationId(s.page);
+  await waitForAnswer(s, id, options.until ?? '');
+  await openChat(s, id);
+  return id;
+}
+
+export function messageBodies(page: Page) {
+  return page.locator('[data-testid="message-body"]');
+}
+
+/** Invite through the API (UI invites have their own spec). */
+export async function invite(owner: Session, convoId: string, member: Session) {
+  const res = await owner.api.post(`/api/social/conversations/${convoId}/members`, {
+    data: { userId: member.userId },
+  });
+  expect(res.ok(), `invite: ${res.status()} ${await res.text()}`).toBeTruthy();
+}
+
+/** A PNG made in the test, for uploads: a colour field with a diagonal band. */
+export function testPng(
+  width = 64,
+  height = 48,
+  rgb: [number, number, number] = [220, 60, 90],
+): Buffer {
+  const rows: Buffer[] = [];
+  for (let y = 0; y < height; y++) {
+    const row = Buffer.alloc(1 + width * 3);
+    for (let x = 0; x < width; x++) {
+      const band = Math.abs(x - Math.floor((y * width) / height)) < 6;
+      row[1 + x * 3] = band ? 255 : rgb[0];
+      row[2 + x * 3] = band ? 255 : rgb[1];
+      row[3 + x * 3] = band ? 255 : rgb[2];
+    }
+    rows.push(row);
+  }
+  const chunk = (type: string, data: Buffer) => {
+    const body = Buffer.concat([Buffer.from(type, 'ascii'), data]);
+    const len = Buffer.alloc(4);
+    len.writeUInt32BE(data.length);
+    const crc = Buffer.alloc(4);
+    crc.writeUInt32BE(zlib.crc32(body) >>> 0);
+    return Buffer.concat([len, body, crc]);
+  };
+  const header = Buffer.alloc(13);
+  header.writeUInt32BE(width, 0);
+  header.writeUInt32BE(height, 4);
+  header[8] = 8;
+  header[9] = 2;
+  return Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    chunk('IHDR', header),
+    chunk('IDAT', zlib.deflateSync(Buffer.concat(rows))),
+    chunk('IEND', Buffer.alloc(0)),
+  ]);
+}
+
+/** Wait until some message body contains `text`. */
+export async function expectMessage(page: Page, text: string | RegExp, timeout = 30_000) {
+  await expect(messageBodies(page).filter({ hasText: text }).first()).toBeVisible({ timeout });
+}
+
+/** Alex's chat with one answered turn, shared with `member` through the API. */
+export async function sharedChat(owner: Session, member: Session, opener: string): Promise<string> {
+  await befriend(owner, member);
+  const id = await startChat(owner, opener);
+  await expectMessage(owner.page, 'Mock reply:');
+  await invite(owner, id, member);
+  return id;
+}
+
+/** Open a chat; `live` waits until its live event stream is connected. */
+export async function openChat(s: Session, id: string, live = false) {
+  const events = live
+    ? s.page.waitForResponse((r) => r.url().includes(`/api/convos/${id}/events`), {
+        timeout: 20_000,
+      })
+    : null;
+  await s.page.goto(`/c/${id}`);
+  await expect(s.page.getByTestId('text-input')).toBeVisible();
+  await events;
+}
+
+/** Type like a person, so typing events and mention popovers fire. */
+export async function typeText(page: Page, text: string) {
+  const input = page.getByTestId('text-input');
+  await input.click();
+  await page.keyboard.press('ControlOrMeta+a');
+  await page.keyboard.press('Backspace');
+  await input.pressSequentially(text, { delay: 15 });
+}
+
+/** Type a message, close any popover, send. */
+export async function typeAndSend(page: Page, text: string) {
+  await typeText(page, text);
+  await page.keyboard.press('Escape');
+  await page.getByTestId('send-button').click();
+}
+
+/** Count distinct colours in an element's screenshot, decoded in the page. */
+export async function distinctColours(page: Page, png: Buffer): Promise<number> {
+  return page.evaluate(async (b64) => {
+    const img = new Image();
+    img.src = `data:image/png;base64,${b64}`;
+    await img.decode();
+    const canvas = document.createElement('canvas');
+    canvas.width = img.naturalWidth;
+    canvas.height = img.naturalHeight;
+    const ctx = canvas.getContext('2d')!;
+    ctx.drawImage(img, 0, 0);
+    const data = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+    const seen = new Set<number>();
+    for (let i = 0; i < data.length; i += 4 * 7) {
+      seen.add((data[i] << 16) | (data[i + 1] << 8) | data[i + 2]);
+    }
+    return seen.size;
+  }, png.toString('base64'));
+}
+
+export async function agentId(s: Session, name: string): Promise<string> {
+  const res = await s.api.get(`/api/agents?search=${encodeURIComponent(name)}&limit=10`);
+  expect(res.ok()).toBeTruthy();
+  const body = await res.json();
+  const list = body.data ?? body;
+  const found = list.find((a: { name: string }) => a.name === name);
+  expect(found, `agent ${name} visible to ${s.who}`).toBeTruthy();
+  return found.id;
+}
+
+/** A one-finger horizontal swipe through CDP touch events (page.touchscreen only taps). */
+export async function swipe(page: Page, selector: string, dx: number) {
+  const box = await page.locator(selector).first().boundingBox();
+  if (!box) {
+    throw new Error(`nothing to swipe at ${selector}`);
+  }
+  const cdp = await page.context().newCDPSession(page);
+  const y = box.y + box.height / 2;
+  const x0 = box.x + box.width / 2 - dx / 2;
+  const point = (x: number) => [{ x, y, id: 1 }];
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: point(x0) });
+  for (let i = 1; i <= 8; i++) {
+    await cdp.send('Input.dispatchTouchEvent', {
+      type: 'touchMove',
+      touchPoints: point(x0 + (dx * i) / 8),
+    });
+  }
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await cdp.detach();
+}
+
+/**
+ * Wait for an answer containing `until` in the database, then on screen. An answer that is saved
+ * but not shown live is a soft failure; the chat is reloaded so the spec can go on.
+ */
+export async function answerOnScreen(s: Session, id: string, until: string) {
+  await waitForAnswer(s, id, until);
+  const shown = await messageBodies(s.page)
+    .filter({ hasText: until })
+    .first()
+    .waitFor({ timeout: 8_000 })
+    .then(() => true)
+    .catch(() => false);
+  expect.soft(shown, `${s.who}: saved answer "${until}" shown without a reload`).toBe(true);
+  if (!shown) {
+    await openChat(s, id);
+    await expectMessage(s.page, until);
+  }
+}

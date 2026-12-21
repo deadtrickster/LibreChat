@@ -4,9 +4,11 @@ import { useSocialEnabledQuery } from 'librechat-data-provider/react-query';
 import type { UseMutationResult } from '@tanstack/react-query';
 import type * as so from 'librechat-data-provider';
 
-/** False while loading and on any failure (the routes answer 404 when the feature is off). */
+/** False while loading and on any failure (the routes answer 404 when the feature is off).
+ *  A fresh page's first request can leave before the auth header is set, so one retry
+ *  carries the token; every observer of this key then gets the answer. */
 export const useSocialEnabled = (): boolean =>
-  useSocialEnabledQuery({ retry: false }).data?.enabled === true;
+  useSocialEnabledQuery({ retry: 1, retryDelay: 500 }).data?.enabled === true;
 
 /** Any participant of a shared chat changes its shared settings (model, who the AI answers). */
 export const useUpdateConversationSettingsMutation = (): UseMutationResult<

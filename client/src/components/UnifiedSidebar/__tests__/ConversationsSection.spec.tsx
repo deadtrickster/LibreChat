@@ -612,3 +612,38 @@ describe('ConversationsSection shared scroll surface', () => {
     expect(surface!.scrollTop).toBe(0);
   });
 });
+
+jest.mock('~/data-provider/Social', () => ({
+  __esModule: true,
+  useSocialEnabled: () => true,
+}));
+jest.mock('../../../../../packages/data-provider/src/data-service', () => ({
+  __esModule: true,
+  getSocialEnabled: jest.fn(async () => ({ enabled: true })),
+  getSharedConversations: jest.fn(async () => [
+    { conversationId: 'c-shared', title: 'Homework', owner: 'u-son' },
+  ]),
+}));
+
+describe('ConversationsSection shared chats', () => {
+  it('lists a chat shared with me once, in Chats, and not in a second section', async () => {
+    const previousData = mockConversationsResult.data;
+    mockConversationsResult.data = {
+      pages: [
+        {
+          conversations: [{ conversationId: 'c-shared', title: 'Homework' }],
+          nextCursor: null,
+        },
+      ],
+    };
+
+    try {
+      renderSection();
+      await settleRenders();
+      expect(screen.getByTestId('conversations-stub')).toHaveTextContent('Homework');
+      expect(screen.queryByText('com_social_shared_with_me')).not.toBeInTheDocument();
+    } finally {
+      mockConversationsResult.data = previousData;
+    }
+  });
+});

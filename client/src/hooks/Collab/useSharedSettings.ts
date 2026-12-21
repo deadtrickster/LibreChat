@@ -1,6 +1,12 @@
 import { useEffect, useMemo, useRef } from 'react';
+import { useConversationMembersQuery } from 'librechat-data-provider/react-query';
 import type { TCollabSelection, TConversation } from 'librechat-data-provider';
-import { isRoutedConversation, selectionOfConversation, settingsPatchOf } from './settings';
+import {
+  isRoutedConversation,
+  humanMemberCount,
+  selectionOfConversation,
+  settingsPatchOf,
+} from './settings';
 import { useUpdateConversationSettingsMutation } from '~/data-provider/Social';
 
 /**
@@ -17,7 +23,11 @@ export default function useSharedConversationSettings(conversation?: TConversati
   const selectionKey = JSON.stringify(selection);
   const baselineRef = useRef<{ id?: string; key: string } | null>(null);
   const conversationId = conversation?.conversationId;
-  const shared = !!conversation?.collabOwner;
+  const routed = isRoutedConversation(conversationId);
+  const { data: members } = useConversationMembersQuery(conversationId ?? '', { enabled: routed });
+  /* The owner's copy is marked shared when the first person joins. Until that refetch lands, a
+   * chat with a second person in it is shared already: the server answers from the owner doc. */
+  const shared = !!conversation?.collabOwner || humanMemberCount(members) >= 2;
 
   useEffect(() => {
     if (!isRoutedConversation(conversationId) || !conversation) {

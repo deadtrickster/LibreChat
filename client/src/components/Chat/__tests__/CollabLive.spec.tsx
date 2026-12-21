@@ -13,6 +13,11 @@ jest.mock('../../../../../packages/data-provider/src/data-service', () => ({
   getConversationMembers: jest.fn(),
   sendConversationTyping: jest.fn(),
 }));
+const mockGetConversationPersonas = jest.fn();
+jest.mock('../../../../../packages/data-provider/src/personas', () => ({
+  ...jest.requireActual('../../../../../packages/data-provider/src/personas'),
+  getConversationPersonas: (...args: unknown[]) => mockGetConversationPersonas(...args),
+}));
 jest.mock('~/hooks/Collab/useCollabEvents', () => ({
   __esModule: true,
   default: () => [{ kind: 'user', id: 'u-anna', name: 'Anna' }],
@@ -50,8 +55,10 @@ const MEMBERS: TSocialMember[] = [
 ];
 
 beforeEach(() => {
+  jest.clearAllMocks();
   api.getSocialEnabled.mockResolvedValue({ enabled: true });
   api.getConversationMembers.mockResolvedValue(MEMBERS);
+  mockGetConversationPersonas.mockResolvedValue([]);
   api.sendConversationTyping.mockResolvedValue(undefined);
 });
 
@@ -66,6 +73,15 @@ describe('CollabLive in the composer band', () => {
     const { container } = renderLive(false);
     await waitFor(() => expect(api.getConversationMembers).toHaveBeenCalled());
     expect(container).toBeEmptyDOMElement();
+  });
+
+  it('follows a chat that has a persona live even with nobody else in it', async () => {
+    api.getConversationMembers.mockResolvedValue([MEMBERS[0]]);
+    mockGetConversationPersonas.mockResolvedValue([
+      { personaId: 'p-vega', name: 'Vega', owner: 'me' } as never,
+    ]);
+    renderLive(false);
+    expect(await screen.findByTestId('collab-typing')).toHaveTextContent('Anna');
   });
 
   it('follows a letibot chat live even with the social graph off', async () => {

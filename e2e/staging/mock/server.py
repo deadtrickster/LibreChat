@@ -1,0 +1,523 @@
+"""Deterministic stand-ins for everything staging LibreChat talks to.
+
+/v1/...            OpenAI-compatible chat (streaming, reasoning and tool-call deltas), speech
+/head/v1/...       a letibot head-api: one session model, letibot-card / letibot-tool fences
+/cad/mcp           MCP server with a CAD tool returning an STL, its SCAD source and a PNG
+/imagegen/mcp      MCP server with an image tool returning a PNG
+/_log              the last requests, for debugging a spec
+
+Replies are chosen by markers in the last user message; see reply_plan().
+"""
+
+import base64
+import json
+import os
+import struct
+import threading
+import time
+import uuid
+import zlib
+from collections import deque
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+PORT = int(os.environ.get("MOCK_PORT", "8000"))
+CHUNK_DELAY = float(os.environ.get("MOCK_CHUNK_DELAY", "0.03"))
+# A real model takes a moment before its first token.
+FIRST_TOKEN_DELAY = float(os.environ.get("MOCK_FIRST_TOKEN_DELAY", "0"))
+HEAD_SESSION = "e2e-session@staging"
+LOG = deque(maxlen=200)
+LOG_LOCK = threading.Lock()
+
+
+def png(width=96, height=64, rgb=(40, 120, 220)):
+    """A solid-colour PNG with a lighter diagonal band, so pixels are not uniform."""
+    rows = []
+    for y in range(height):
+        row = bytearray([0])
+        for x in range(width):
+            band = abs(x - y * width // height) < 8
+            r, g, b = rgb
+            row += bytes([min(255, r + 120), min(255, g + 120), min(255, b + 30)] if band else [r, g, b])
+        rows.append(bytes(row))
+    raw = zlib.compress(b"".join(rows))
+
+    def chunk(kind, data):
+        body = kind + data
+        return struct.pack(">I", len(data)) + body + struct.pack(">I", zlib.crc32(body) & 0xFFFFFFFF)
+
+    header = struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)
+    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header) + chunk(b"IDAT", raw) + chunk(b"IEND", b"")
+
+
+def stl_cube(size=20.0):
+    """A binary STL cube, 12 triangles."""
+    s = size
+    v = [(0, 0, 0), (s, 0, 0), (s, s, 0), (0, s, 0), (0, 0, s), (s, 0, s), (s, s, s), (0, s, s)]
+    faces = [
+        (0, 2, 1), (0, 3, 2), (4, 5, 6), (4, 6, 7), (0, 1, 5), (0, 5, 4),
+        (1, 2, 6), (1, 6, 5), (2, 3, 7), (2, 7, 6), (3, 0, 4), (3, 4, 7),
+    ]
+    out = bytearray(b"e2e mock cube".ljust(80, b" "))
+    out += struct.pack("<I", len(faces))
+    for a, b, c in faces:
+        out += struct.pack("<3f", 0, 0, 0)
+        for i in (a, b, c):
+            out += struct.pack("<3f", *v[i])
+        out += struct.pack("<H", 0)
+    return bytes(out)
+
+
+SCAD = "// e2e mock cube\ncube([20, 20, 20]);\n"
+PNG_IMAGE = png()
+PNG_PREVIEW = png(rgb=(200, 90, 40))
+STL_BYTES = stl_cube()
+
+
+def wav_silence(ms=200, rate=16000):
+    frames = rate * ms // 1000
+    data = b"\x00\x00" * frames
+    return (
+        b"RIFF" + struct.pack("<I", 36 + len(data)) + b"WAVEfmt "
+        + struct.pack("<IHHIIHH", 16, 1, 1, rate, rate * 2, 2, 16)
+        + b"data" + struct.pack("<I", len(data)) + data
+    )
+
+
+# ---------------------------------------------------------------- chat completions
+
+
+def text_of(content):
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        return " ".join(p.get("text", "") for p in content if isinstance(p, dict))
+    return ""
+
+
+def last_user_text(messages):
+    for m in reversed(messages or []):
+        if m.get("role") == "user":
+            return text_of(m.get("content"))
+    return ""
+
+
+def system_text(messages):
+    return "\n".join(text_of(m.get("content")) for m in messages or [] if m.get("role") == "system")
+
+
+def tool_names(body):
+    names = []
+    for t in body.get("tools") or []:
+        fn = t.get("function") if isinstance(t, dict) else None
+        if fn and fn.get("name"):
+            names.append(fn["name"])
+    return names
+
+
+def find_tool(body, *needles):
+    for name in tool_names(body):
+        low = name.lower()
+        if any(n in low for n in needles):
+            return name
+    return None
+
+
+def after_tool_result(messages):
+    return bool(messages) and messages[-1].get("role") == "tool"
+
+
+def mermaid_reply():
+    return "Here is the flow:\n\n```mermaid\ngraph TD\n  Start[e2e start] --> Check{ok?}\n  Check -->|yes| Done[e2e done]\n  Check -->|no| Start\n```\n"
+
+
+def user_texts(messages):
+    return [text_of(m.get("content")) for m in messages or [] if m.get("role") == "user"]
+
+
+def reply_plan(body):
+    """Return (reasoning, text, tool_call) for an OpenAI chat request."""
+    messages = body.get("messages") or []
+    users = user_texts(messages)
+    user = users[-1] if users else ""
+    system = system_text(messages)
+
+    # Persona memory extractor: no system message, JSON ops back.
+    if users and users[0].startswith("You maintain the long-term memory of"):
+        return None, json.dumps({"ops": [{"op": "NOOP"}]}), None
+
+    # Persona floor speak decision: JSON only.
+    if system.startswith("You decide whether") or "You decide whether" in system[:200]:
+        speak = "e2e-speak" in "\n".join(users).lower()
+        return None, json.dumps({"speak": speak, "urgency": 0.9 if speak else 0.0, "reason": "e2e"}), None
+
+    # Title generation.
+    if "title for the conversation" in user.lower() or "title for the conversation" in system.lower():
+        return None, "E2E chat title", None
+
+    # A persona reply ends with "[Name, it is your turn to speak. ...]"; the cue is the human line before it.
+    persona_turn = user.startswith("[") and "it is your turn to speak" in user
+    if persona_turn:
+        cue = users[-2] if len(users) > 1 else ""
+        name = user[1:].split(",")[0]
+        if after_tool_result(messages):
+            return None, f"{name} posted the quiz.", None
+        if "e2e-card" in cue.lower() and find_tool(body, "question_card"):
+            args = {
+                "prompt": "E2E quiz: which colour is the sky?",
+                "choices": [{"label": "Blue"}, {"label": "Green"}, {"label": "Red"}],
+                "mode": "single",
+            }
+            return None, None, ("question_card", args)
+        if cue.lstrip().startswith("→") or "picked" in cue:
+            return None, f"{name} saw the answer: {' '.join(cue.split())[:60]}", None
+        return None, f"{name} answers: persona reply to {' '.join(cue.split())[:60]}", None
+
+    low = user.lower()
+    if after_tool_result(messages):
+        return None, "Tool finished: e2e tool result received.", None
+
+    if "e2e-cad" in low:
+        name = find_tool(body, "render_scad", "cad")
+        if name:
+            return None, None, (name, {"source": SCAD, "name": "e2e-cube"})
+
+    if "e2e-image" in low:
+        name = find_tool(body, "generate_image", "image")
+        if name:
+            return None, None, (name, {"prompt": "e2e image"})
+
+    if "e2e-mermaid" in low:
+        return None, mermaid_reply(), None
+
+    if "e2e-reason" in low:
+        return "Thinking about the e2e request step by step.", "Reasoned answer: 42.", None
+
+    snippet = " ".join(user.split())[:80]
+    return None, f"Mock reply: {snippet}", None
+
+
+def chunk_text(text, size=12):
+    return [text[i : i + size] for i in range(0, len(text), size)] or [""]
+
+
+def completion_chunks(model, reasoning, text, tool_call):
+    cid = "chatcmpl-" + uuid.uuid4().hex[:12]
+    created = int(time.time())
+
+    def wrap(delta, finish=None):
+        return {
+            "id": cid,
+            "object": "chat.completion.chunk",
+            "created": created,
+            "model": model,
+            "choices": [{"index": 0, "delta": delta, "finish_reason": finish}],
+        }
+
+    yield wrap({"role": "assistant", "content": ""})
+    if reasoning:
+        for piece in chunk_text(reasoning):
+            yield wrap({"reasoning_content": piece})
+    if tool_call:
+        name, args = tool_call
+        call_id = "call_" + uuid.uuid4().hex[:10]
+        raw = json.dumps(args)
+        yield wrap({"tool_calls": [{"index": 0, "id": call_id, "type": "function", "function": {"name": name, "arguments": ""}}]})
+        for piece in chunk_text(raw, 24):
+            yield wrap({"tool_calls": [{"index": 0, "function": {"arguments": piece}}]})
+        yield wrap({}, "tool_calls")
+        return
+    for piece in chunk_text(text or ""):
+        yield wrap({"content": piece})
+    yield wrap({}, "stop")
+
+
+def completion_json(model, reasoning, text, tool_call):
+    message = {"role": "assistant", "content": text or ""}
+    if reasoning:
+        message["reasoning_content"] = reasoning
+    finish = "stop"
+    if tool_call:
+        name, args = tool_call
+        message["content"] = None
+        message["tool_calls"] = [
+            {"id": "call_" + uuid.uuid4().hex[:10], "type": "function", "function": {"name": name, "arguments": json.dumps(args)}}
+        ]
+        finish = "tool_calls"
+    return {
+        "id": "chatcmpl-" + uuid.uuid4().hex[:12],
+        "object": "chat.completion",
+        "created": int(time.time()),
+        "model": model,
+        "choices": [{"index": 0, "message": message, "finish_reason": finish}],
+        "usage": {"prompt_tokens": 10, "completion_tokens": 10, "total_tokens": 20},
+    }
+
+
+# ---------------------------------------------------------------- letibot head-api
+
+HEAD_CARD = {
+    "version": 1,
+    "kind": "question",
+    "title": "The session asks a question",
+    "body": "Which database should the e2e migration target?",
+    "because": "the schema depends on it",
+    "target": "",
+    "options": [
+        {"number": 1, "label": "postgres", "option_id": None, "kind": "choice", "disabled": False},
+        {"number": 2, "label": "sqlite", "option_id": None, "kind": "choice", "disabled": False},
+    ],
+    "options_note": "",
+    "reply": True,
+    "free_text": True,
+    "settled": False,
+    "note": "",
+}
+
+HEAD_TOOL = {
+    "version": 1,
+    "id": "call_read_1",
+    "name": "read",
+    "target": "notes.txt",
+    "outcome": "ok",
+    "summary": "1| 412 passed",
+    "output": "     1| 412 passed\n",
+}
+
+
+def head_reply(body):
+    user = last_user_text(body.get("messages")).strip()
+    tool = "\n".join([
+        "```letibot-tool",
+        json.dumps(HEAD_TOOL),
+        "```",
+        "<!-- letibot:fallback:start -->",
+        "> read: notes.txt - ok, 1| 412 passed",
+        "<!-- letibot:fallback:end -->",
+    ])
+    if user in ("1", "2"):
+        label = HEAD_CARD["options"][int(user) - 1]["label"]
+        return f"Checked the notes.\n{tool}\nThe session continues with {label}."
+    card = "\n".join([
+        "```letibot-card",
+        json.dumps(HEAD_CARD),
+        "```",
+        "<!-- letibot:fallback:start -->",
+        f"**{HEAD_CARD['title']}**",
+        HEAD_CARD["body"],
+        f"_{HEAD_CARD['because']}_",
+        "1. postgres",
+        "2. sqlite",
+        "",
+        "Reply with an option number or its label, or reply in your own words.",
+        "<!-- letibot:fallback:end -->",
+    ])
+    return f"Reading the notes first.\n{tool}\nOne question before I go on.\n{card}\n"
+
+
+# ---------------------------------------------------------------- MCP
+
+CAD_TOOLS = [
+    {
+        "name": "render_scad",
+        "description": "Render an OpenSCAD model to STL with a PNG preview.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {"source": {"type": "string"}, "name": {"type": "string"}},
+            "required": ["source"],
+        },
+    }
+]
+
+IMAGE_TOOLS = [
+    {
+        "name": "generate_image",
+        "description": "Generate an image from a prompt.",
+        "inputSchema": {"type": "object", "properties": {"prompt": {"type": "string"}}, "required": ["prompt"]},
+    }
+]
+
+
+def cad_result(args):
+    name = (args or {}).get("name") or "e2e-cube"
+    b64 = lambda b: base64.b64encode(b).decode()
+    return {
+        "content": [
+            {"type": "text", "text": f"Rendered {name}: 12 triangles, 20 x 20 x 20 mm."},
+            {"type": "image", "data": b64(PNG_PREVIEW), "mimeType": "image/png"},
+            {
+                "type": "resource",
+                "resource": {"uri": f"cad://models/{name}.stl", "mimeType": "model/stl", "blob": b64(STL_BYTES)},
+            },
+            {
+                "type": "resource",
+                "resource": {"uri": f"cad://models/{name}.scad", "mimeType": "text/x-openscad", "blob": b64(SCAD.encode())},
+            },
+        ]
+    }
+
+
+def image_result(args):
+    return {
+        "content": [
+            {"type": "image", "data": base64.b64encode(PNG_IMAGE).decode(), "mimeType": "image/png"},
+            {"type": "text", "text": "Generated one image."},
+        ]
+    }
+
+
+MCP_SERVERS = {
+    "/cad/mcp": ("e2e-cad", CAD_TOOLS, {"render_scad": cad_result}),
+    "/imagegen/mcp": ("e2e-imagegen", IMAGE_TOOLS, {"generate_image": image_result}),
+}
+
+
+def mcp_handle(path, msg):
+    name, tools, handlers = MCP_SERVERS[path]
+    method = msg.get("method")
+    mid = msg.get("id")
+    if mid is None:
+        return None
+    if method == "initialize":
+        version = (msg.get("params") or {}).get("protocolVersion") or "2025-03-26"
+        result = {
+            "protocolVersion": version,
+            "capabilities": {"tools": {"listChanged": False}},
+            "serverInfo": {"name": name, "version": "1.0.0"},
+        }
+    elif method == "tools/list":
+        result = {"tools": tools}
+    elif method == "tools/call":
+        params = msg.get("params") or {}
+        handler = handlers.get(params.get("name"))
+        if not handler:
+            return {"jsonrpc": "2.0", "id": mid, "error": {"code": -32602, "message": "unknown tool"}}
+        result = handler(params.get("arguments"))
+    elif method == "ping":
+        result = {}
+    elif method in ("resources/list", "prompts/list", "resources/templates/list"):
+        key = method.split("/")[0] if method != "resources/templates/list" else "resourceTemplates"
+        result = {key: []}
+    else:
+        return {"jsonrpc": "2.0", "id": mid, "error": {"code": -32601, "message": f"no method {method}"}}
+    return {"jsonrpc": "2.0", "id": mid, "result": result}
+
+
+# ---------------------------------------------------------------- HTTP
+
+
+class Handler(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+
+    def log_message(self, fmt, *args):
+        pass
+
+    def record(self, body):
+        with LOG_LOCK:
+            LOG.append({"t": time.time(), "method": self.command, "path": self.path, "body": body})
+
+    def send_json(self, obj, status=200, headers=None):
+        data = json.dumps(obj).encode()
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(data)))
+        for k, v in (headers or {}).items():
+            self.send_header(k, v)
+        self.end_headers()
+        self.wfile.write(data)
+
+    def send_bytes(self, data, ctype):
+        self.send_response(200)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def read_body(self):
+        length = int(self.headers.get("Content-Length") or 0)
+        raw = self.rfile.read(length) if length else b""
+        if "json" in (self.headers.get("Content-Type") or ""):
+            try:
+                return json.loads(raw or b"{}")
+            except ValueError:
+                return {}
+        return raw
+
+    def stream(self, chunks):
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream")
+        self.send_header("Cache-Control", "no-cache")
+        self.send_header("Connection", "close")
+        self.end_headers()
+        time.sleep(FIRST_TOKEN_DELAY)
+        for c in chunks:
+            self.wfile.write(f"data: {json.dumps(c)}\n\n".encode())
+            self.wfile.flush()
+            time.sleep(CHUNK_DELAY)
+        self.wfile.write(b"data: [DONE]\n\n")
+        self.wfile.flush()
+        self.close_connection = True
+
+    def do_GET(self):
+        path = self.path.split("?")[0]
+        self.record(None)
+        if path in ("/health", "/"):
+            return self.send_json({"ok": True})
+        if path == "/_log":
+            with LOG_LOCK:
+                return self.send_json(list(LOG))
+        if path == "/v1/models":
+            ids = ["mock-chat", "mock-chat-2", "mock-text", "mock-title"]
+            return self.send_json({"object": "list", "data": [{"id": i, "object": "model", "owned_by": "e2e"} for i in ids]})
+        if path == "/head/v1/models":
+            if not (self.headers.get("Authorization") or "").startswith("Bearer "):
+                return self.send_json({"error": {"message": "no token"}}, 401)
+            return self.send_json(
+                {"object": "list", "data": [{"id": HEAD_SESSION, "object": "model", "owned_by": "letibot"}]}
+            )
+        if path in MCP_SERVERS:
+            return self.send_json({"error": "use POST"}, 405)
+        if path == "/files/preview.png":
+            return self.send_bytes(PNG_PREVIEW, "image/png")
+        return self.send_json({"error": "not found", "path": path}, 404)
+
+    def do_DELETE(self):
+        self.record(None)
+        self.send_json({})
+
+    def do_POST(self):
+        path = self.path.split("?")[0]
+        body = self.read_body()
+        self.record(body if isinstance(body, dict) else {"bytes": len(body)})
+        if path in ("/v1/chat/completions", "/head/v1/chat/completions"):
+            model = body.get("model") or "mock-chat"
+            if path.startswith("/head"):
+                plan = (None, head_reply(body), None)
+            else:
+                plan = reply_plan(body)
+            if body.get("stream"):
+                return self.stream(completion_chunks(model, *plan))
+            return self.send_json(completion_json(model, *plan))
+        if path == "/v1/audio/speech":
+            return self.send_bytes(wav_silence(), "audio/wav")
+        if path == "/v1/audio/transcriptions":
+            return self.send_json({"text": "hello from the e2e microphone"})
+        if path in MCP_SERVERS:
+            msgs = body if isinstance(body, list) else [body]
+            out = [r for r in (mcp_handle(path, m) for m in msgs if isinstance(m, dict)) if r]
+            headers = {"Mcp-Session-Id": self.headers.get("Mcp-Session-Id") or uuid.uuid4().hex}
+            if not out:
+                self.send_response(202)
+                self.send_header("Content-Length", "0")
+                for k, v in headers.items():
+                    self.send_header(k, v)
+                self.end_headers()
+                return None
+            return self.send_json(out if isinstance(body, list) else out[0], headers=headers)
+        return self.send_json({"error": "not found", "path": path}, 404)
+
+
+if __name__ == "__main__":
+    server = ThreadingHTTPServer(("0.0.0.0", PORT), Handler)
+    server.daemon_threads = True
+    print(f"mock listening on {PORT}", flush=True)
+    server.serve_forever()

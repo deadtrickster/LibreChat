@@ -10,17 +10,30 @@ jest.mock('react-i18next', () => ({
 const mockCreate = jest.fn();
 const mockUpdate = jest.fn();
 jest.mock('librechat-data-provider/react-query', () => ({
-  useGetModelsQuery: () => ({ data: { openAI: ['gpt-4.1', 'gpt-4.1-mini'], local: ['qwen'] } }),
   useCreatePersonaMutation: () => ({ mutateAsync: mockCreate, isLoading: false }),
   useUpdatePersonaMutation: () => ({ mutateAsync: mockUpdate, isLoading: false }),
 }));
 jest.mock('~/data-provider', () => ({
   useGetEndpointsQuery: () => ({
-    data: { openAI: { order: 0 }, local: { type: 'custom', order: 1 }, agents: { order: 2 } },
+    data: {
+      openAI: { order: 0 },
+      local: { type: 'custom', order: 1 },
+      agents: { order: 2 },
+      Mock: { type: 'custom', order: 3 },
+    },
   }),
   useListAgentsQuery: () => ({ data: { data: [{ id: 'agent_1', name: 'Oracle agent' }] } }),
   useVoicesQuery: () => ({
     data: ['ru-silero-xenia', 'ru-male', 'en-heart', 'de-female', 'de-male'],
+  }),
+}));
+jest.mock('~/data-provider/Endpoints/models', () => ({
+  useModelCatalog: () => ({
+    data: {
+      openAI: ['gpt-4.1', 'gpt-4.1-mini'],
+      local: ['qwen'],
+      Mock: ['mock-chat'],
+    },
   }),
 }));
 const mockSpeak = jest.fn();
@@ -151,6 +164,14 @@ describe('PersonaDialog', () => {
     await user.selectOptions(screen.getByLabelText('com_ui_persona_endpoint'), 'openAI');
     await user.selectOptions(screen.getByLabelText('com_ui_model'), 'gpt-4.1');
     expect(screen.getByRole('button', { name: 'com_ui_create' })).toBeDisabled();
+  });
+
+  test("the model list is the chosen endpoint's, fetched when the dialog opens", async () => {
+    const user = userEvent.setup();
+    render(<PersonaDialog open onOpenChange={jest.fn()} />);
+    await user.selectOptions(screen.getByLabelText('com_ui_persona_endpoint'), 'Mock');
+    const model = screen.getByLabelText('com_ui_model') as HTMLSelectElement;
+    expect([...model.options].map((option) => option.value)).toContain('mock-chat');
   });
 
   test('editing saves through update with the persona id', async () => {
