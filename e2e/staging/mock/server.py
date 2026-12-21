@@ -519,8 +519,12 @@ class Handler(BaseHTTPRequestHandler):
         pass
 
     def record(self, body):
+        entry = {"t": time.time(), "method": self.command, "path": self.path, "body": body}
+        # A web push POST is checked by its headers (content-encoding, Authorization: vapid …).
+        if self.path.split("?")[0].startswith("/push"):
+            entry["headers"] = {k.lower(): v for k, v in self.headers.items()}
         with LOG_LOCK:
-            LOG.append({"t": time.time(), "method": self.command, "path": self.path, "body": body})
+            LOG.append(entry)
 
     def send_json(self, obj, status=200, headers=None):
         data = json.dumps(obj).encode()
@@ -604,6 +608,9 @@ class Handler(BaseHTTPRequestHandler):
             if body.get("stream"):
                 return self.stream(completion_chunks(model, *plan))
             return self.send_json(completion_json(model, *plan))
+        if path.startswith("/push"):
+            # A push service only relays: it answers 201 and keeps the encrypted body in the log.
+            return self.send_json({"ok": True}, 201)
         if path == "/v1/audio/speech":
             return self.send_bytes(wav_silence(), "audio/wav")
         if path == "/v1/audio/transcriptions":

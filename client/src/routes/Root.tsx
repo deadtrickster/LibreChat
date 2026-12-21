@@ -14,6 +14,7 @@ import {
   useCatalogWarmup,
   useMessagesRetention,
   useUnseenConversations,
+  usePushPresence,
 } from '~/hooks';
 import {
   UnifiedSidebar,
@@ -77,6 +78,12 @@ function ReplyNotifications() {
   useReplyWatcher();
   useUnseenBadge(replyState?.unseen.length ?? 0);
   useReplyAlerts(replyState);
+  return null;
+}
+
+/** Tells the server which chat this tab is looking at, so its notifications stay quiet. */
+function PushPresence() {
+  usePushPresence();
   return null;
 }
 
@@ -297,30 +304,28 @@ function RootLayout() {
                     />
                   )}
                 </div>
-              </div>
-            </PromptGroupsProvider>
-            <Settings />
-            <ImportMonitor />
-            {effectivePresentation !== 'workspace' && <EditorHost />}
-            <KeyboardShortcutsProvider />
-            <LeaveHistoryHost />
-            <ReplyNotifications />
-            <MessagesRetention />
-            <AnalyticsConsent
-              gtmId={config?.analyticsGtmId}
-              consentRequired={config?.interface?.analyticsConsent !== false}
-            />
-          </AgentsMapContext.Provider>
-          {config?.interface?.termsOfService?.modalAcceptance === true && (
-            <TermsAndConditionsModal
-              open={showTerms}
-              onOpenChange={setShowTerms}
-              onAccept={handleAcceptTerms}
-              onDecline={handleDeclineTerms}
-              title={config.interface.termsOfService.modalTitle}
-              modalContent={config.interface.termsOfService.modalContent}
-            />
-          )}
+              </PromptGroupsProvider>
+              <Settings />
+              <KeyboardShortcutsProvider />
+              <ReplyNotifications />
+              <PushPresence />
+              <MessagesRetention />
+              <AnalyticsConsent
+                gtmId={config?.analyticsGtmId}
+                consentRequired={config?.interface?.analyticsConsent !== false}
+              />
+            </AgentsMapContext.Provider>
+            {config?.interface?.termsOfService?.modalAcceptance === true && (
+              <TermsAndConditionsModal
+                open={showTerms}
+                onOpenChange={setShowTerms}
+                onAccept={handleAcceptTerms}
+                onDecline={handleDeclineTerms}
+                title={config.interface.termsOfService.modalTitle}
+                modalContent={config.interface.termsOfService.modalContent}
+              />
+            )}
+          </AssistantsMapContext.Provider>
         </FileMapContext.Provider>
       </SetConvoProvider>
     </CodeHighlightThrottleContext.Provider>

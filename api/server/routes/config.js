@@ -52,6 +52,7 @@ const { hasCapability, getHeldCapabilities } = require('~/server/middleware/role
 const { getLdapConfig } = require('~/server/services/Config/ldap');
 const { getRumConfig } = require('~/server/services/Config/rum');
 const { getAppConfig } = require('~/server/services/Config/app');
+const { clientConfig: clientPushConfig } = require('~/server/services/Push');
 
 const router = express.Router();
 const emailLoginEnabled =
@@ -401,6 +402,13 @@ router.get('/', async function (req, res) {
       ),
       endpointsDropParamsMap: endpointsDropParamsMap,
     };
+
+    /* Web push is offered only when this server holds a VAPID key pair; the browser gets the
+       public half it needs to subscribe and never anything else. */
+    const webPush = clientPushConfig();
+    if (webPush) {
+      payload.webPush = webPush;
+    }
 
     const webSearch = buildWebSearchConfig(appConfig);
     if (webSearch) {

@@ -137,6 +137,13 @@ export default defineConfig(({ command }) => ({
           fileName: 'sw-heal.js',
           source: fs.readFileSync(path.resolve(import.meta.dirname, 'sw/heal.js'), 'utf8'),
         });
+        /* Web Push lives beside the heal script, both pulled into the generated worker through
+           workbox `importScripts` — the worker itself is generated, so neither can be imported. */
+        this.emitFile({
+          type: 'asset',
+          fileName: 'sw-push.js',
+          source: fs.readFileSync(path.resolve(import.meta.dirname, 'sw/push.js'), 'utf8'),
+        });
       },
     },
     themeCacheVersion(),
@@ -179,6 +186,7 @@ export default defineConfig(({ command }) => ({
           '**/*.map',
           'index.html',
           'sw-heal.js',
+          'sw-push.js',
           'assets/rum.*.js',
           'assets/locale-*.js',
           'assets/query-devtools*.js',
@@ -198,7 +206,7 @@ export default defineConfig(({ command }) => ({
         /** Reloads window clients that cannot answer a ping after activation —
          * pages stuck on a previous build's purged precache (stale index.html)
          * have no working code of their own to recover with. */
-        importScripts: ['sw-heal.js'],
+        importScripts: ['sw-heal.js', 'sw-push.js'],
         runtimeCaching: [
           {
             urlPattern: ({ url }) => /\/assets\/locale-[^/]+\.js$/.test(url.pathname),

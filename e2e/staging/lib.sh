@@ -12,10 +12,11 @@ fi
 
 : "${STAGING_STATE:=$HOME/.local/state/librechat-staging}"
 : "${STAGING_PORT:=3380}"
+: "${STAGING_MOCK_PORT:=3381}"
 : "${STAGING_IMAGE_REPO:=local/librechat-artifactd}"
 STAGING_UID="$(id -u)"
 STAGING_GID="$(id -g)"
-export STAGING_STATE STAGING_PORT STAGING_UID STAGING_GID
+export STAGING_STATE STAGING_PORT STAGING_MOCK_PORT STAGING_UID STAGING_GID
 
 # image_ref TAG -> a full image reference; a bare tag goes under STAGING_IMAGE_REPO.
 image_ref() {

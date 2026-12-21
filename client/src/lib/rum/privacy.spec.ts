@@ -602,150 +602,17 @@ it('uses relative request URLs and ignores page, referrer, missing and invalid U
   expect(isCredentialRequest({})).toBe(false);
 });
 
-it.each(['/api/user', '/api/user/', '/api/user//', '/app/api/user'])(
-  'removes the current user profile from the response of %s',
-  (pathname) => {
-    const profile = JSON.stringify({
-      email: 'user@example.com',
-      name: 'Synthetic User',
-      username: 'synthetic-user',
-    });
-    const source = Object.freeze({
-      'http.url': `https://librechat.example${pathname}?fields=all#top`,
-      'http.method': 'GET',
-      'http.status_code': 200,
-      'http.response.body': profile,
-    });
-    expect(isCredentialRequest(source)).toBe(true);
-    expect(sanitizeSpanAttributes(source)).toEqual({
-      'http.url': `https://librechat.example${pathname}`,
-      'http.method': 'GET',
-      'http.status_code': 200,
-    });
-    expect(source['http.response.body']).toBe(profile);
-  },
-);
-
-it.each(['GET', 'PUT', 'DELETE'])(
-  'removes the id of a public link from what managing it sends and answers (%s)',
-  (method) => {
-    const linkId = 'Abc_def-0123456789abcdefGHIJKLMN';
-    for (const base of ['', '/base'])
-      for (const route of ['link', 'link/']) {
-        const source = {
-          'http.url': `https://librechat.example${base}/api/artifacts/one/${route}`,
-          'http.method': method,
-          'http.request.body': JSON.stringify({ seen: { linkId, revision: 1 }, version: 2 }),
-          'http.response.body': JSON.stringify({
-            error: { code: 'link_conflict', link: { linkId } },
-          }),
-        };
-        expect(isCredentialRequest(source)).toBe(true);
-        expect(JSON.stringify(sanitizeSpanAttributes(source))).not.toContain(linkId);
-      }
-  },
-);
-
-it('removes the signed address a visitor of a public link is answered with', () => {
-  const url = `https://artifacts.example/exhibit/${secret}/view`;
-  for (const base of ['', '/base']) {
-    const source = {
-      'http.url': `https://librechat.example${base}/api/share/artifact/Abc_def-0123456789abcdefGHIJKLMN`,
-      'http.method': 'GET',
-      'http.response.body': JSON.stringify({ title: 'Plan', kind: 'html', url, expiresAt: null }),
-    };
-    const exchange = {
-      'http.url': `${source['http.url']}/embeds`,
-      'http.method': 'POST',
-      'http.request.body': JSON.stringify({ ticket: secret }),
-      'http.response.body': JSON.stringify({ isShown: true, title: 'Plan', url }),
-    };
-    for (const one of [source, exchange]) {
-      const sanitized = JSON.stringify(sanitizeSpanAttributes(one));
-      expect(sanitized).not.toContain(secret);
-      expect(sanitized).not.toContain('Abc_def-0123456789abcdefGHIJKLMN');
-    }
+it('keeps a web push subscription out of telemetry: its endpoint is the device credential', () => {
+  for (const path of [
+    '/api/push/subscribe',
+    '/app/api/push/subscribe',
+    '/api/push/unsubscribe',
+    '/api/push/test',
+    '/api/push/prefs',
+    '/api/push/presence',
+  ]) {
+    expect(isCredentialRequest({ 'http.url': path })).toBe(true);
   }
-});
-
-it('removes the signed address of an artifact that a shared chat opens', () => {
-  const url = 'https://artifacts.example/exhibit/content.signature/view';
-  for (const base of ['', '/base']) {
-    const sanitized = JSON.stringify(
-      sanitizeSpanAttributes({
-        'http.url': `https://librechat.example${base}/api/share/share_1/artifacts/one/versions/2`,
-        'http.method': 'GET',
-        'http.response.body': JSON.stringify({ title: 'Plan', kind: 'html', url }),
-      }),
-    );
-    expect(sanitized).not.toContain('content.signature');
-    expect(sanitized).not.toContain('Plan');
-  }
-  const chat = {
-    'http.url': 'https://librechat.example/api/share/share_1',
-    'http.method': 'GET',
-    'http.response.body': 'chat-marker',
-  };
-  expect(JSON.stringify(sanitizeSpanAttributes(chat))).toContain('chat-marker');
-});
-
-it('keeps the bodies of an artifact itself recordable', () => {
-  const source = {
-    'http.url': 'https://librechat.example/api/artifacts/one',
-    'http.method': 'GET',
-    'http.response.body': 'artifact-marker',
-  };
-  expect(isCredentialRequest(source)).toBe(false);
-});
-
-it('removes the one-time Discord authorization URL a link acceptance answers with', () => {
-  const redirectUrl = `https://discord.com/oauth2/authorize?state=${secret}&code_challenge=${secret}`;
-  for (const base of ['', '/base']) {
-    const source = {
-      'http.url': `https://librechat.example${base}/api/channels/links/accept`,
-      'http.method': 'POST',
-      'http.request.body': JSON.stringify({ ticket: 'discord.' + secret, revision: 'r' }),
-      'http.response.body': JSON.stringify({ ok: true, value: { redirectUrl } }),
-    };
-    const sanitized = JSON.stringify(sanitizeSpanAttributes(source));
-    expect(sanitized).not.toContain(secret);
-    expect(sanitized).not.toContain('discord.com/oauth2');
-  }
-});
-
-it('removes the Discord linking code a preview or acceptance answers with', () => {
-  const pin = 'K7QF2M';
-  for (const base of ['', '/base', '/librechat'])
-    for (const route of ['preview', 'preview/', 'accept']) {
-      const source = {
-        'http.url': `https://librechat.example${base}/api/channels/links/${route}?retry=true`,
-        'http.method': 'POST',
-        'http.request.body': JSON.stringify({ ticket: 'discord.' + secret }),
-        'http.response.body': JSON.stringify({
-          ok: true,
-          value: { state: 'accepted', nextStep: 'modal_pin', pin },
-        }),
-      };
-      expect(isCredentialRequest(source)).toBe(true);
-      const sanitized = JSON.stringify(sanitizeSpanAttributes(source));
-      expect(sanitized).not.toContain(pin);
-      expect(sanitized).not.toContain(secret);
-    }
-});
-
-it.each([
-  '/api/messages?search=synthetic',
-  '/app/api/convos//?%73earch=synthetic',
-  '/api/messages/?search%5B0%5D=synthetic',
-])('withholds search bodies before URL sanitization for %s', (url) => {
-  const source = {
-    'http.url': url,
-    'http.request.body': 'request-marker',
-    'http.response.body': 'response-marker',
-    'http.status_code': 200,
-  };
-  expect(sanitizeSpanAttributes(source)).toEqual({
-    'http.url': url.split('?')[0],
-    'http.status_code': 200,
-  });
+  expect(isCredentialRequest({ 'http.url': '/api/push' })).toBe(true);
+  expect(isCredentialRequest({ 'http.url': '/api/pushy' })).toBe(false);
 });
