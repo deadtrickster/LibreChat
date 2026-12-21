@@ -323,6 +323,13 @@ export type LetibotHeadCard = {
   choices: { index: number; label: string }[];
   free_reply: boolean;
   created_ms: number;
+  /** Whose card it is: this session's own, or a board question relayed onto it. */
+  owner?: 'session' | 'board';
+  /** The asking seat's handle (`name@box`), or a raw seat id head-api still sends. */
+  seat?: string;
+  seat_id?: string;
+  /** The asking seat's board row title, on a board card. */
+  board_row?: string;
 };
 
 export type LetibotCardsResponse = { cards: LetibotHeadCard[] };
