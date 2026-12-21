@@ -354,9 +354,10 @@ conversation with a second user message is never archived.
 A notification leaves the server for the browser's own push service, so it arrives with no
 LibreChat tab open — on a phone that has the app added to the home screen, or on a desktop.
 
-- **Cards.** `POST /api/letibot/notify` with `type: 'card'` notifies the mapped account: the title
-  and body are the card's own words, the tag is `card:<decision_id>` so one card is one
-  notification and a burst is none, and the click opens that conversation.
+- **Cards.** A letibot card opened with no LibreChat request attached notifies the mapped account
+  once, through the server's `card-opened` event: the title is the conversation's, the tag is
+  `card:<req_id>` (`card:<decision_id>` for an older sender) so one card is one notification, and
+  the click opens that conversation. The card message itself earns no shared-chat notification.
 - **Mentions.** A message in a shared conversation that names someone (`@Sam`, `@Алекс` — the same
   `resolveMentions` the composer uses) is a mention for each person it names, a person's message
   and a persona's or assistant's reply alike. Tag `mention:<conversationId>`.
@@ -452,7 +453,8 @@ The route is `POST /api/letibot/notify` (`api/server/routes/letibot.js`):
   JSON contract, the notice sets its `settled` flag and `note` inside the fence, and a content
   part that holds the fence is updated too.
 - Both notices emit on the server event bus (`packages/api/src/letibot/events.ts`): `card-opened`
-  carries `{userId, conversationId, title, reqId}` and `card-resolved` carries
+  carries `{userId, conversationId, title, reqId}` (`reqId` is the `req_id`, or the `decision_id`
+  an older sender named) and `card-resolved` carries
   `{userId, conversationId, reqId}`, as `letibotEvents` (from `@librechat/api`) under the names
   `LETIBOT_CARD_OPENED` / `LETIBOT_CARD_RESOLVED` (`'card-opened'` / `'card-resolved'`). Push
   notifications subscribe to `card-opened` there.

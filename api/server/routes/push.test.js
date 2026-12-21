@@ -3,6 +3,9 @@
  * subscription its push service says is gone (404/410), per-kind toggles silence one kind, and a
  * reader who is looking at the conversation hears nothing.
  *
+ * A letibot card reaches its user through the server's card event bus, once per card, and earns
+ * nothing as a saved message.
+ *
  * The push service is a real local HTTP server, so the transport, the SSRF allowlist and the
  * aes128gcm body are exercised as they ship; the body is opened with the subscription's own
  * private key.
@@ -33,6 +36,7 @@ jest.mock('~/server/services/Collab', () => ({
 }));
 
 const Collab = require('~/server/services/Collab');
+const { emitLetibotCardOpened, letibotEvents, LETIBOT_CARD_OPENED } = require('@librechat/api');
 const letibot = require('./letibot');
 const push = require('./push');
 const { notifySavedMessage } = require('~/server/services/Push');
@@ -541,49 +545,125 @@ describe('a saved message in a shared conversation', () => {
       text: '```letibot-card\n{}\n```',
       metadata: { letibotDecisionId: 'q-1' },
     });
+    await notifySavedMessage({
+      conversationId: CONVO,
+      messageId: 'm-7',
+      isCreatedByUser: false,
+      sender: 'Assistant',
+      user: ALEX,
+      text: '```letibot-card\n{}\n```',
+      metadata: { letibotReqId: 'q-2' },
+    });
 
     await new Promise((resolve) => setTimeout(resolve, 200));
     expect(received).toHaveLength(0);
   });
 });
 
+/* The push half listens on the card event bus. `~/models` subscribes it with the save hook when
+ * the letibot route loads it, so this file needs no install of its own. */
 describe('a letibot card opened with no tab attached', () => {
-  test('reaches the user as a card notification named by the decision', async () => {
+  const CARD = {
+    type: 'card',
+    label: 'alex',
+    session_id: 's-0123456789abcdef',
+    model_id: 'My Session@box',
+    title: 'My Session',
+    req_id: 'q-s-1',
+    markdown: CARD_MARKDOWN,
+  };
+  const notify = (body) =>
+    request(app)
+      .post('/api/letibot/notify')
+      .set('Authorization', `Bearer ${NOTIFY_TOKEN}`)
+      .send(body);
+
+  test('reaches the user once, named by the chat, and opens it', async () => {
     const keys = clientKeys();
     await subscribe(ALEX, keys).expect(200);
 
-    const card = {
-      type: 'card',
-      label: 'alex',
-      session_id: 's-0123456789abcdef',
-      model_id: 'My Session@box',
-      title: 'My Session',
-      decision_id: 'q-s-1',
-      markdown: CARD_MARKDOWN,
-    };
-    const res = await request(app)
-      .post('/api/letibot/notify')
-      .set('Authorization', `Bearer ${NOTIFY_TOKEN}`)
-      .send(card);
+    const res = await notify(CARD);
     expect(res.status).toBe(200);
 
     await waitFor(() => received.length > 0);
     const payload = JSON.parse(decryptPushBody(received[0].body, keys));
     expect(payload).toMatchObject({
       kind: 'card',
-      title: 'The session asks a question',
-      body: 'which database should the migration target?',
+      title: 'My Session',
+      body: 'The session asks a question',
       tag: 'card:q-s-1',
+      url: `/c/${res.body.conversationId}`,
     });
-    expect(payload.url).toMatch(/^\/c\/[0-9a-f-]{36}$/);
 
-    /* A repeated decision is one card and one notification. */
-    await request(app)
-      .post('/api/letibot/notify')
-      .set('Authorization', `Bearer ${NOTIFY_TOKEN}`)
-      .send(card)
-      .expect(200);
+    /* A repeated card is one card and one notification. */
+    expect((await notify(CARD)).body.duplicate).toBe(true);
     await new Promise((resolve) => setTimeout(resolve, 200));
     expect(received).toHaveLength(1);
+  });
+
+  test('an older sender naming only a decision_id is notified under that id', async () => {
+    const keys = clientKeys();
+    await subscribe(ALEX, keys).expect(200);
+    const older = { ...CARD, decision_id: 'q-old-1' };
+    delete older.req_id;
+
+    expect((await notify(older)).status).toBe(200);
+
+    await waitFor(() => received.length > 0);
+    const payload = JSON.parse(decryptPushBody(received[0].body, keys));
+    expect(payload).toMatchObject({ kind: 'card', tag: 'card:q-old-1' });
+  });
+
+  test('one card-opened event is one notification, whoever else is listening', async () => {
+    const keys = clientKeys();
+    await subscribe(ALEX, keys).expect(200);
+    /* Another subscriber on the bus, as the browser's event stream is. */
+    const heard = [];
+    const listener = (event) => heard.push(event);
+    letibotEvents.on(LETIBOT_CARD_OPENED, listener);
+    emitLetibotCardOpened({ userId: ALEX, conversationId: CONVO, title: 'Family', reqId: 'q-s-2' });
+    letibotEvents.off(LETIBOT_CARD_OPENED, listener);
+
+    await waitFor(() => received.length > 0);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(heard).toHaveLength(1);
+    expect(received).toHaveLength(1);
+    const payload = JSON.parse(decryptPushBody(received[0].body, keys));
+    expect(payload).toMatchObject({
+      kind: 'card',
+      title: 'Family',
+      tag: 'card:q-s-2',
+      url: `/c/${CONVO}`,
+    });
+  });
+
+  test('is not also a shared-chat message for the other members of that chat', async () => {
+    const keys = clientKeys();
+    await subscribe(ALEX, keys, 'alex').expect(200);
+    await subscribe(SAM, keys, 'sam').expect(200);
+    /* The card lands in a shared letibot chat Sam is a member of. */
+    await mongoose.models.Conversation.create({
+      conversationId: CONVO,
+      user: ALEX,
+      title: 'My Session',
+      endpoint: 'letibot',
+      model: 'My Session@box',
+      letibotSessionId: CARD.session_id,
+      collabOwner: ALEX,
+    });
+    Collab.listMembers.mockResolvedValue([
+      { userId: ALEX, name: 'Alex', username: 'alex', role: 'owner' },
+      { userId: SAM, name: 'Sam', username: 'sam', role: 'member' },
+    ]);
+
+    const res = await notify(CARD);
+    expect(res.status).toBe(200);
+    expect(res.body.conversationId).toBe(CONVO);
+
+    await waitFor(() => received.length > 0);
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    expect(received.map((r) => r.path)).toEqual(['/push/alex']);
+    const payload = JSON.parse(decryptPushBody(received[0].body, keys));
+    expect(payload).toMatchObject({ kind: 'card', tag: 'card:q-s-1', url: `/c/${CONVO}` });
   });
 });

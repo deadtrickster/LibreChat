@@ -17,17 +17,22 @@ const crypto = require('node:crypto');
 const express = require('express');
 const mongoose = require('mongoose');
 const { v4: uuidv4 } = require('uuid');
-const { getCustomEndpointConfig } = require('@librechat/api');
 const {
-  Constants,
-  extractEnvVariable,
-  parseLetibotSegments,
-  settleLetibotCardText,
-} = require('librechat-data-provider');
+  getCustomEndpointConfig,
+  summarizeOpenCards,
+  fetchLetibotCards,
+  answerLetibotCard,
+  isLetibotEndpoint,
+  letibotEvents,
+  emitLetibotCardOpened,
+  emitLetibotCardResolved,
+  LETIBOT_CARD_OPENED,
+  LETIBOT_CARD_RESOLVED,
+} = require('@librechat/api');
+const { Constants, extractEnvVariable, settleLetibotCardText } = require('librechat-data-provider');
 const { logger } = require('@librechat/data-schemas');
 const requireJwtAuth = require('~/server/middleware/requireJwtAuth');
 const configMiddleware = require('~/server/middleware/config/app');
-const { notifyUser } = require('~/server/services/Push');
 const {
   updateUserKey,
   getUserKeyValues,
@@ -172,36 +177,6 @@ async function ensureConversation({ userId, endpoint, sessionId, modelId, title,
   };
 }
 
-/** The card's own words: its title, and what it asks a person to decide. */
-function cardWords(markdown) {
-  const card = parseLetibotSegments(String(markdown ?? '')).find(
-    (segment) => segment.type === 'card',
-  )?.card;
-  if (card) {
-    return { title: card.title, body: card.body || card.title };
-  }
-  const firstLine =
-    String(markdown ?? '')
-      .split('\n')
-      .map((line) => line.replace(/[*_`#]+/g, '').trim())
-      .find(Boolean) ?? '';
-  return { title: '', body: firstLine };
-}
-
-// TODO(rc-25): once card-dock lands, subscribe notifyUser to letibotEvents.on('card-opened') (@librechat/api, packages/api/src/letibot/events.ts) and drop this call.
-/** Tells the user's devices a card is waiting for them; the conversation stays the place to answer. */
-async function notifyCard(userId, { convo, decisionId, markdown }) {
-  const words = cardWords(markdown);
-  return notifyUser(userId, {
-    kind: 'card',
-    title: words.title || convo.title || DEFAULT_ENDPOINT,
-    body: words.body || 'The session asks a question',
-    url: `/c/${convo.conversationId}`,
-    tag: `card:${decisionId}`,
-    conversationId: convo.conversationId,
-  });
-}
-
 async function handleCard(res, config, body) {
   const {
     label,
@@ -282,11 +257,13 @@ async function handleCard(res, config, body) {
   // The same read-state stamp a real reply gets: the sidebar shows the chat as unread until the
   // person opens it.
   await stampConvoLastResponse(userId, convo.conversationId, plain.messageId);
-  /* A card is a mention with a question in it: it reaches the user's phone and desktop even
-     when no LibreChat tab is open. Off the response path; a push failure never fails the card. */
-  notifyCard(userId, { convo, decisionId, markdown }).catch((error) =>
-    logger.warn('[letibot] card push failed', error?.message),
-  );
+  /* An older sender names the card with `decision_id`; the event carries that id instead. */
+  emitCardOpened({
+    userId,
+    conversationId: convo.conversationId,
+    title: convo.title ?? '',
+    reqId: present(reqId) ? reqId.trim() : decisionId,
+  });
   return res.json({
     ok: true,
     conversationId: convo.conversationId,

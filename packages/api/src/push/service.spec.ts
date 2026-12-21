@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import type { PushPrefs, PushStore, PushSubscriptionRow } from './service';
 import { clientKeys, decryptPushBody } from './__tests__/decrypt.helper';
-import { createPushService } from './service';
+import { cardOpenedNotification, createPushService } from './service';
 
 type Sent = { endpoint: string; headers: Record<string, string>; body: Buffer };
 
@@ -462,5 +462,26 @@ describe('createPushService — focus suppression', () => {
     });
 
     expect(await service.test(USER)).toEqual({ sent: 1, removed: 0, failed: 0 });
+  });
+});
+
+describe('cardOpenedNotification', () => {
+  it('is one card notification, named by the chat and opening it', () => {
+    expect(
+      cardOpenedNotification({ conversationId: 'c-1', title: 'Family', reqId: 'req-1' }),
+    ).toEqual({
+      kind: 'card',
+      title: 'Family',
+      body: 'The session asks a question',
+      url: '/c/c-1',
+      tag: 'card:req-1',
+      conversationId: 'c-1',
+    });
+  });
+
+  it('names the card by its chat when the sender gave no id, and the chat when it has no title', () => {
+    const unnamed = cardOpenedNotification({ conversationId: 'c-1', title: '', reqId: null });
+
+    expect(unnamed).toMatchObject({ title: 'letibot', tag: 'card:c-1' });
   });
 });
