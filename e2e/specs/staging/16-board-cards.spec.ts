@@ -18,7 +18,8 @@ import {
  * cards, never in a message, and is answered only by an act on that card.
  */
 const MOCK = process.env.E2E_MOCK_URL ?? 'http://localhost:3381';
-const SESSION = 'e2e-session@staging';
+/** Its own session model, so no other spec's open cards raise the island over this chat. */
+const SESSION = 'boardcards@staging';
 const SHOTS_DIR = process.env.E2E_SHOTS_DIR ?? '';
 
 /** A card as the mock's control route seeds it: the board question first, the session's own next. */

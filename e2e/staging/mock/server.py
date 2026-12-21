@@ -31,7 +31,7 @@ FIRST_TOKEN_DELAY = float(os.environ.get("MOCK_FIRST_TOKEN_DELAY", "0"))
 HEAD_SESSION = "e2e-session@staging"
 # Further sessions so cards can wait in a conversation the browser is not looking at, one per
 # spec that needs its own count.
-HEAD_MODELS = [HEAD_SESSION, "artifacts@staging", "notes@staging"]
+HEAD_MODELS = [HEAD_SESSION, "artifacts@staging", "notes@staging", "boardcards@staging"]
 LOG = deque(maxlen=200)
 LOG_LOCK = threading.Lock()
 
