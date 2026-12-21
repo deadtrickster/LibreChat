@@ -39,6 +39,7 @@ module.exports = {
      *  draws: `jest.mock('@librechat/chat/dist/components/Text.cjs', …)`. */
     '^@librechat/chat/dist/(.*)$': '<rootDir>/../packages/chat/dist/$1',
     '^@librechat/chat$': '<rootDir>/../packages/chat/dist/index.cjs',
+    '^@letibot/model-viewer$': '<rootDir>/../packages/model-viewer/src/index.ts',
     '^librechat-data-provider/react-query$':
       '<rootDir>/../node_modules/librechat-data-provider/src/react-query',
   },

@@ -41,6 +41,7 @@
     "@hyperdx/otel-web-session-recorder": "3.0.0",
     "@librechat/chat": "0.1.0-next.23",
     "@librechat/client": "*",
+    "@letibot/model-viewer": "*",
     "@marsidev/react-turnstile": "^1.1.0",
     "@mcp-ui/client": "^5.7.0",
     "@modelcontextprotocol/ext-apps": "^1.7.4",
