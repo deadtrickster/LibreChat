@@ -1,0 +1,192 @@
+/**
+ * The session switcher's server half: list the letibot sessions head-api holds for an owner key
+ * and wake a stored one. Both calls carry the requesting user's own stored key for the endpoint.
+ *
+ * head-api answers `/sessions` newest activity first and `/sessions/{id}/wake` with the row it
+ * made live. Its 403/404/409 refusals pass through by code: the panel tells a key that cannot
+ * list sessions from a session held on another machine or one the store no longer has.
+ */
+import { logger } from '@librechat/data-schemas';
+import type { LetibotDeps, LetibotRequest } from './head';
+import { MAX_MODEL_LENGTH, headCall, present, resolveTarget } from './head';
+
+const SESSION_STATES = ['running', 'asking', 'idle', 'stopped'] as const;
+
+export type LetibotSessionState = (typeof SESSION_STATES)[number];
+
+/** One letibot session row as `GET {baseURL}/sessions` answers it. */
+export type LetibotSession = {
+  id: string;
+  title: string;
+  model_id: string;
+  llm: string;
+  workspace: string;
+  host: string;
+  state: LetibotSessionState;
+  live: boolean;
+  remote_control: boolean;
+  last_activity_ms: number;
+  open_cards: number;
+};
+
+/** A refusal the route answers as `{ error: { code, message } }` under `status`. */
+export type LetibotSessionsFailure = {
+  ok: false;
+  status: number;
+  error: { code: string; message: string };
+};
+
+export type LetibotSessionsResult =
+  | { ok: true; sessions: LetibotSession[] }
+  | LetibotSessionsFailure;
+export type LetibotWakeResult = { ok: true; session: LetibotSession } | LetibotSessionsFailure;
+
+export interface LetibotSessionsRequest extends LetibotRequest {
+  archived?: boolean;
+}
+
+export interface LetibotWakeRequest extends LetibotRequest {
+  sessionId: string;
+  model?: string;
+}
+
+const failure = (status: number, code: string, message: string): LetibotSessionsFailure => ({
+  ok: false,
+  status,
+  error: { code, message },
+});
+
+/** The local endpoint/key refusal, keeping `no_user_key` as its own code for the client. */
+function targetFailure(target: { status: number; error: string }): LetibotSessionsFailure {
+  const code = target.error === 'no_user_key' ? 'no_user_key' : 'bad_request';
+  return failure(target.status, code, target.error);
+}
+
+/** head-api's `{"error":{"code","message"}}`, with our own code and wording when it gives none. */
+function headFailure(
+  status: number,
+  data: unknown,
+  fallbackCode: string,
+  fallbackMessage: string,
+): LetibotSessionsFailure {
+  const error = (data as { error?: unknown } | null)?.error;
+  const code = present((error as { code?: unknown } | null)?.code)
+    ? (error as { code: string }).code.trim()
+    : fallbackCode;
+  const message = present((error as { message?: unknown } | null)?.message)
+    ? (error as { message: string }).message.trim()
+    : fallbackMessage;
+  return failure(status, code, message);
+}
+
+function parseSession(value: unknown): LetibotSession | null {
+  if (typeof value !== 'object' || value === null) {
+    return null;
+  }
+  const row = value as Record<string, unknown>;
+  if (!present(row.id)) {
+    return null;
+  }
+  const state = SESSION_STATES.includes(row.state as LetibotSessionState)
+    ? (row.state as LetibotSessionState)
+    : 'stopped';
+  return {
+    id: row.id.trim(),
+    title: present(row.title) ? row.title : '',
+    model_id: present(row.model_id) ? row.model_id : '',
+    llm: present(row.llm) ? row.llm : '',
+    workspace: present(row.workspace) ? row.workspace : '',
+    host: present(row.host) ? row.host.trim() : 'local',
+    state,
+    live: row.live === true,
+    remote_control: row.remote_control === true,
+    last_activity_ms: Number.isFinite(row.last_activity_ms) ? (row.last_activity_ms as number) : 0,
+    open_cards:
+      Number.isFinite(row.open_cards) && (row.open_cards as number) > 0
+        ? Math.floor(row.open_cards as number)
+        : 0,
+  };
+}
+
+function parseSessions(data: unknown): LetibotSession[] {
+  const list = (data as { sessions?: unknown } | null)?.sessions;
+  if (!Array.isArray(list)) {
+    return [];
+  }
+  return list.map(parseSession).filter((session): session is LetibotSession => session !== null);
+}
+
+/** The sessions head-api holds for this owner, newest activity first, exactly as it lists them. */
+export async function fetchLetibotSessions(
+  deps: LetibotDeps,
+  request: LetibotSessionsRequest,
+): Promise<LetibotSessionsResult> {
+  const target = await resolveTarget(deps, request);
+  if (!target.ok) {
+    return targetFailure(target);
+  }
+  const url = `${target.baseURL}/sessions${request.archived === true ? '?archived=1' : ''}`;
+  const answer = await headCall(deps, target.apiKey, url, { method: 'GET' });
+  if (answer === null) {
+    return failure(502, 'unreachable', 'letibot head-api is unreachable');
+  }
+  if (answer.status !== 200) {
+    const pass =
+      answer.status === 401 ||
+      answer.status === 403 ||
+      answer.status === 404 ||
+      answer.status === 409;
+    return headFailure(
+      pass ? answer.status : 502,
+      answer.data,
+      'head_error',
+      'letibot head-api could not list sessions',
+    );
+  }
+  return { ok: true, sessions: parseSessions(answer.data) };
+}
+
+/**
+ * Wake one stored session on the machine that holds its store: head-api answers the row it made
+ * live. `held_elsewhere` (409) means another machine owns it; `not_in_store` (404) means it is gone.
+ */
+export async function wakeLetibotSession(
+  deps: LetibotDeps,
+  request: LetibotWakeRequest,
+): Promise<LetibotWakeResult> {
+  const sessionId = request.sessionId.trim();
+  if (!present(sessionId)) {
+    return failure(400, 'bad_request', 'session id is required');
+  }
+  const model = present(request.model) ? request.model.trim() : '';
+  if (model.length > MAX_MODEL_LENGTH) {
+    return failure(400, 'bad_request', 'model is too long');
+  }
+  const target = await resolveTarget(deps, request);
+  if (!target.ok) {
+    return targetFailure(target);
+  }
+  const url = `${target.baseURL}/sessions/${encodeURIComponent(sessionId)}/wake`;
+  const answer = await headCall(deps, target.apiKey, url, {
+    method: 'POST',
+    body: model === '' ? {} : { model },
+  });
+  if (answer === null) {
+    return failure(502, 'unreachable', 'letibot head-api is unreachable');
+  }
+  if (answer.status !== 200) {
+    const pass = answer.status === 403 || answer.status === 404 || answer.status === 409;
+    return headFailure(
+      pass ? answer.status : 502,
+      answer.data,
+      'head_error',
+      'letibot head-api could not wake the session',
+    );
+  }
+  const session = parseSession(answer.data);
+  if (session === null) {
+    logger.warn('[letibot] head-api answered a wake without a session row');
+    return failure(502, 'head_error', 'letibot head-api answered a wake without a session');
+  }
+  return { ok: true, session };
+}

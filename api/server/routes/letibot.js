@@ -21,6 +21,8 @@ const {
   getCustomEndpointConfig,
   summarizeOpenCards,
   fetchLetibotCards,
+  fetchLetibotSessions,
+  wakeLetibotSession,
   answerLetibotCard,
   isLetibotEndpoint,
   letibotEvents,
@@ -387,10 +389,15 @@ router.post('/notify', async (req, res) => {
   }
 });
 
-/** The user's own stored key is the only key a card request carries. */
-const cardsDeps = () => ({ getUserKeyValues });
+/** The user's own stored key is the only key a letibot request carries. */
+const letibotDeps = () => ({ getUserKeyValues });
 
 function cardsFailure(res, result) {
+  return res.status(result.status).json({ error: result.error });
+}
+
+/** A sessions refusal carries head-api's stable code beside its message. */
+function sessionsFailure(res, result) {
   return res.status(result.status).json({ error: result.error });
 }
 
@@ -517,7 +524,7 @@ async function settleAnsweredCard({ userId, conversationId, reqId, card, choice,
 router.get('/cards', requireJwtAuth, configMiddleware, async (req, res) => {
   const endpoint = typeof req.query.endpoint === 'string' ? req.query.endpoint.trim() : '';
   const model = typeof req.query.model === 'string' ? req.query.model : '';
-  const result = await fetchLetibotCards(cardsDeps(), {
+  const result = await fetchLetibotCards(letibotDeps(), {
     appConfig: req.config,
     userId: req.user.id,
     endpoint,
@@ -533,7 +540,7 @@ router.get('/cards', requireJwtAuth, configMiddleware, async (req, res) => {
 router.post('/cards/answer', requireJwtAuth, configMiddleware, async (req, res) => {
   const body = req.body ?? {};
   const endpoint = typeof body.endpoint === 'string' ? body.endpoint.trim() : '';
-  const result = await answerLetibotCard(cardsDeps(), {
+  const result = await answerLetibotCard(letibotDeps(), {
     appConfig: req.config,
     userId: req.user.id,
     endpoint,
@@ -571,7 +578,7 @@ router.get('/cards/open', requireJwtAuth, configMiddleware, async (req, res) => 
     .sort({ updatedAt: -1 })
     .limit(200)
     .lean();
-  const summary = await summarizeOpenCards(cardsDeps(), {
+  const summary = await summarizeOpenCards(letibotDeps(), {
     appConfig: req.config,
     userId: req.user.id,
     conversations: rows.map((row) => ({
@@ -582,6 +589,45 @@ router.get('/cards/open', requireJwtAuth, configMiddleware, async (req, res) => 
     })),
   });
   return res.json(summary);
+});
+
+/**
+ * The letibot sessions head-api holds for this owner's key, newest activity first, grouped by host
+ * in the panel. `?archived=1` asks for the archived ones too.
+ */
+router.get('/sessions', requireJwtAuth, configMiddleware, async (req, res) => {
+  const endpoint = typeof req.query.endpoint === 'string' ? req.query.endpoint.trim() : '';
+  const archived = req.query.archived === '1' || req.query.archived === 'true';
+  const result = await fetchLetibotSessions(letibotDeps(), {
+    appConfig: req.config,
+    userId: req.user.id,
+    endpoint,
+    archived,
+  });
+  if (!result.ok) {
+    return sessionsFailure(res, result);
+  }
+  return res.json({ sessions: result.sessions });
+});
+
+/**
+ * Wake one stored session: head-api answers the row it made live. Its 403/404/409 pass through by
+ * code (`not_owner`, `not_in_store`, `held_elsewhere`) so the panel can say which one it met.
+ */
+router.post('/sessions/:id/wake', requireJwtAuth, configMiddleware, async (req, res) => {
+  const body = req.body ?? {};
+  const endpoint = typeof body.endpoint === 'string' ? body.endpoint.trim() : '';
+  const result = await wakeLetibotSession(letibotDeps(), {
+    appConfig: req.config,
+    userId: req.user.id,
+    endpoint,
+    sessionId: typeof req.params.id === 'string' ? req.params.id : '',
+    model: typeof body.model === 'string' ? body.model : '',
+  });
+  if (!result.ok) {
+    return sessionsFailure(res, result);
+  }
+  return res.json({ session: result.session });
 });
 
 const EVENTS_PING_MS = 25_000;
