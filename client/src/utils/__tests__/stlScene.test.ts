@@ -1,4 +1,11 @@
-import { fitStlCamera, stlGroundGrid, STL_CAMERA_FOV } from '../stlScene';
+import {
+  fitStlCamera,
+  stlGroundGrid,
+  STL_CAMERA_FOV,
+  STL_GRID_ROTATION_X,
+  STL_UP,
+  STL_VIEW_DIRECTION,
+} from '../stlScene';
 import type { StlBounds } from '../stlScene';
 
 const box = (min: [number, number, number], max: [number, number, number]): StlBounds => ({
@@ -20,9 +27,20 @@ describe('fitStlCamera', () => {
     // The camera sits one fit distance from the centre, on the three-quarter diagonal.
     const offset = fit.position.map((value, axis) => value - fit.center[axis]);
     expect(Math.hypot(offset[0], offset[1], offset[2])).toBeCloseTo(fit.distance, 6);
-    expect(offset[0]).toBeCloseTo(offset[2], 6);
-    expect(offset[1]).toBeGreaterThan(0);
-    expect(offset[1]).toBeLessThan(offset[0]);
+    expect(offset[0]).toBeCloseTo(-offset[1], 6);
+    expect(offset[2]).toBeLessThan(offset[0]);
+    expect(offset[2]).toBeGreaterThan(0);
+  });
+
+  it('stands a flat part up, looking down on it in Z-up terms', () => {
+    const bounds = box([0, 0, 0], [20, 10, 5]);
+    const fit = fitStlCamera(bounds);
+    expect(STL_UP).toEqual([0, 0, 1]);
+    expect(STL_VIEW_DIRECTION).toEqual([1, -1, 0.8]);
+    // Flat on the plate, the camera still comes from above the top face.
+    expect(fit.position[2]).toBeGreaterThan(bounds.max[2]);
+    expect(fit.position[0]).toBeGreaterThan(fit.center[0]);
+    expect(fit.position[1]).toBeLessThan(fit.center[1]);
   });
 
   it('keeps the near plane in front of the camera and the far plane behind the model', () => {
@@ -42,6 +60,12 @@ describe('fitStlCamera', () => {
     expect(shifted.position[0]).toBeGreaterThan(505);
   });
 
+  it('pivots on the bounding-box centre of an off-origin part', () => {
+    const fit = fitStlCamera(box([100, 50, 0], [120, 60, 5]));
+    expect(fit.center).toEqual([110, 55, 2.5]);
+    expect(fit.target).toEqual([110, 55, 2.5]);
+  });
+
   it('survives a zero-extent model without producing a non-finite camera', () => {
     const fit = fitStlCamera(box([2, 2, 2], [2, 2, 2]));
     expect(Number.isFinite(fit.distance)).toBe(true);
@@ -53,16 +77,24 @@ describe('fitStlCamera', () => {
 });
 
 describe('stlGroundGrid', () => {
-  it('spans half again the largest extent under the model', () => {
+  it('lays the plate under the part, spanning half again the XY footprint', () => {
     const grid = stlGroundGrid(box([0, 0, 0], [40, 20, 12]));
     expect(grid.size).toBe(60);
     expect(grid.divisions).toBe(20);
-    expect(grid.position).toEqual([20, 0, 6]);
+    expect(grid.rotationX).toBe(STL_GRID_ROTATION_X);
+    expect(grid.rotationX).toBeCloseTo(Math.PI / 2, 12);
+    expect(grid.position).toEqual([20, 10, 0]);
   });
 
-  it('follows a tall model so the floor is never lost under a thin part', () => {
-    const grid = stlGroundGrid(box([-1, -5, -1], [1, 95, 1]));
-    expect(grid.size).toBe(150);
-    expect(grid.position).toEqual([0, -5, 0]);
+  it('takes the footprint of a tall part, not its height', () => {
+    const grid = stlGroundGrid(box([-10, -5, 0], [10, 5, 80]));
+    expect(grid.size).toBe(30);
+    expect(grid.position).toEqual([0, 0, 0]);
+  });
+
+  it('sits under an off-origin part', () => {
+    const grid = stlGroundGrid(box([100, 50, 0], [120, 60, 5]));
+    expect(grid.size).toBe(30);
+    expect(grid.position).toEqual([110, 55, 0]);
   });
 });
