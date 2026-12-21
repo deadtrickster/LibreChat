@@ -1936,6 +1936,18 @@ export const editArtifact = async ({
   return request.post(withToolCallPreviews(endpoints.messagesArtifacts(messageId)), params);
 };
 
+export const saveDrawioDiagram = async ({
+  conversationId,
+  messageId,
+  previous,
+  xml,
+}: m.TSaveDrawioRequest): Promise<m.TSaveDrawioResponse> => {
+  return request.post(withToolCallPreviews(endpoints.messageDrawio(conversationId, messageId)), {
+    xml,
+    previous,
+  });
+};
+
 export const branchMessage = async (
   payload: m.TBranchMessageRequest,
 ): Promise<m.TBranchMessageResponse> => {

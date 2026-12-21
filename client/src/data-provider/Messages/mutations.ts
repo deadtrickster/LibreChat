@@ -115,6 +115,45 @@ type BranchMessageContext = {
   conversationId: string | null;
 };
 
+/**
+ * Saves an edited draw.io diagram back into the message that holds it. The
+ * server answers with the message's new text and content, which is put into
+ * the cache the way the artifact editor's save does, so the diagram redraws
+ * where it stands.
+ */
+export const useSaveDrawioDiagram = (
+  _options?: t.SaveDrawioOptions,
+): UseMutationResult<t.TSaveDrawioResponse, Error, t.TSaveDrawioRequest, unknown> => {
+  const queryClient = useQueryClient();
+  const { onSuccess, ...options } = _options ?? {};
+
+  return useMutation({
+    mutationKey: [MutationKeys.saveDrawio],
+    mutationFn: (variables: t.TSaveDrawioRequest) => dataService.saveDrawioDiagram(variables),
+    onSuccess: (data, vars, context) => {
+      const conversationId = data.conversationId ?? vars.conversationId;
+      queryClient.setQueryData<t.TMessage[]>([QueryKeys.messages, conversationId], (prev) => {
+        if (!prev) {
+          return prev;
+        }
+        const index = prev.findIndex((message) => message.messageId === vars.messageId);
+        if (index < 0) {
+          return prev;
+        }
+        const next = [...prev];
+        next[index] = {
+          ...next[index],
+          content: data.content ?? next[index].content,
+          text: data.text ?? next[index].text,
+        };
+        return next;
+      });
+      onSuccess?.(data, vars, context);
+    },
+    ...options,
+  });
+};
+
 export const useBranchMessageMutation = (
   conversationId: string | null,
   _options?: t.BranchMessageOptions,

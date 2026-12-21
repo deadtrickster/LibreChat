@@ -18,6 +18,7 @@ import type { PhrasingContent } from 'mdast';
 import type { TranslationKeys } from '~/hooks/useLocalize';
 import type { Artifact } from '~/common';
 import { MERMAID_ARTIFACT_TYPE } from '~/common/artifacts';
+import { DRAWIO_ARTIFACT_TYPE } from '~/utils/drawio';
 import { getCodeBlockFilename } from './downloadFile';
 
 const artifactFilename = {
@@ -488,6 +489,7 @@ export const TOOL_ARTIFACT_TYPES = {
   REACT: 'application/vnd.react',
   MARKDOWN: 'text/markdown',
   MERMAID: MERMAID_ARTIFACT_TYPE,
+  DRAWIO: DRAWIO_ARTIFACT_TYPE,
   PLAIN_TEXT: 'text/plain',
   CODE: 'application/vnd.code',
   /* Office-format rich previews. The backend renders the binary file as a
@@ -614,6 +616,8 @@ const ARTIFACT_TYPE_ALIASES: Record<string, string> = {
   markdown: TOOL_ARTIFACT_TYPES.MARKDOWN,
   md: TOOL_ARTIFACT_TYPES.MARKDOWN,
   mermaid: TOOL_ARTIFACT_TYPES.MERMAID,
+  drawio: TOOL_ARTIFACT_TYPES.DRAWIO,
+  diagram: TOOL_ARTIFACT_TYPES.DRAWIO,
   svg: 'image/svg+xml',
 };
 
@@ -648,6 +652,12 @@ const ARTIFACT_ROW_KINDS: Record<string, ArtifactRowKind> = {
     fallbackGlyph: 'text',
   },
   [TOOL_ARTIFACT_TYPES.MERMAID]: {
+    lang: '',
+    label: { key: 'com_ui_artifact_format_diagram' },
+    rendersPreview: true,
+    fallbackGlyph: 'diagram',
+  },
+  [TOOL_ARTIFACT_TYPES.DRAWIO]: {
     lang: '',
     label: { key: 'com_ui_artifact_format_diagram' },
     rendersPreview: true,
@@ -960,6 +970,7 @@ const EXTENSION_TO_TOOL_ARTIFACT_TYPE: Record<string, ToolArtifactType> = {
   mdx: TOOL_ARTIFACT_TYPES.MARKDOWN,
   mmd: TOOL_ARTIFACT_TYPES.MERMAID,
   mermaid: TOOL_ARTIFACT_TYPES.MERMAID,
+  drawio: TOOL_ARTIFACT_TYPES.DRAWIO,
   txt: TOOL_ARTIFACT_TYPES.PLAIN_TEXT,
   // ODT has no rich HTML producer — it stays on the markdown-text path.
   odt: TOOL_ARTIFACT_TYPES.PLAIN_TEXT,
@@ -1000,6 +1011,7 @@ const MIME_TO_TOOL_ARTIFACT_TYPE: Record<string, ToolArtifactType> = {
   'application/vnd.react': TOOL_ARTIFACT_TYPES.REACT,
   'application/vnd.ant.react': TOOL_ARTIFACT_TYPES.REACT,
   'application/vnd.mermaid': TOOL_ARTIFACT_TYPES.MERMAID,
+  'application/vnd.drawio': TOOL_ARTIFACT_TYPES.DRAWIO,
   // Code MIME types — codeapi serves these via Content-Type for source
   // files (`text/x-python`, `text/x-typescript`, etc.) so a file whose
   // extension was stripped or renamed upstream still routes to CODE.

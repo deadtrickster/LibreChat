@@ -39,7 +39,9 @@ export type AttachmentArtifact =
   | { kind: 'mermaid' }
   | { kind: 'panel'; artifactType: string }
   /** A 3D model (STL) the host draws in its own interactive viewer. */
-  | { kind: 'stl' };
+  | { kind: 'stl' }
+  /** A draw.io diagram (`.drawio`, `.drawio.svg`, `.drawio.png`) the host draws itself. */
+  | { kind: 'drawio' };
 
 /** App capabilities the attachment components read. */
 export interface FilesHost {
