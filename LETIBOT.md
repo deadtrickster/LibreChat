@@ -476,6 +476,10 @@ are wired in `api/server/routes/letibot.js` and all need the usual JWT:
 - `GET /api/letibot/cards?endpoint=&model=` forwards `GET {baseURL}/cards?model=` and answers
   `{"cards":[{req_id, kind, title, body, choices:[{index,label}], free_reply, created_ms}]}`, oldest
   first.
+- A card says whose it is: `owner: "session"` for one this session raised, `owner: "board"` with
+  `seat` (the asking seat's handle) and `board_row` (its row's title) for a board question relayed
+  onto the session. Both kinds are answered the same way, by `req_id`; a board card is never
+  written into a completion's text.
 - `POST /api/letibot/cards/answer` takes `{endpoint, model, req_id}` and either `choice` (head-api's
   own index, 1-based) or `text`, never both. It forwards to `{baseURL}/cards/answer` and answers
   `200 {"answered":true}`, or passes head-api's `409 {"error":"stale"}` through unchanged.
@@ -494,7 +498,9 @@ skips with the on-screen arrows, Left/Right keys (when the dock has focus) or a 
 and answers the card on screen with a click, a digit or the card's own reply box. Bullets under the
 card are labelled by position (`1. postgres`) while the `choice` sent is the card's own `index`.
 Hiding writes `letibot-cards-hidden:<conversationId>` to localStorage; the pill beside the composer
-re-opens it. Answered and stale cards leave at once and the list refetches.
+re-opens it. Answered and stale cards leave at once and the list refetches. A board card carries a
+quiet `Board question from <seat> · <row>` line above its title, truncated with the full text in its
+tooltip; a raw seat id head-api still sends reads as `a seat on <box>` and is never shown.
 
 `client/src/components/Letibot/CardBadge.tsx` (sidebar row) and `CardIsland.tsx` (a pill at the top
 of the window, carrying `N cards in <title>`, which navigates to that chat with its dock shown and
