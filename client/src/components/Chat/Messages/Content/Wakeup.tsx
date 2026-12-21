@@ -16,6 +16,7 @@ import {
 import type { WakeupDisplay, WakeupTask } from '@librechat/chat';
 import type { TranslationKeys } from '~/hooks';
 import { useMessagePartsHost } from '~/Providers/MessagePartsHostContext';
+import { useToolLabelTitles } from '~/Providers/ToolLabelTitlesContext';
 import { useMCPIconMap, useMCPServerNames } from '~/hooks/MCP';
 import BackgroundTaskCard from './BackgroundTaskCard';
 import { StackedToolIcons } from './ToolOutput';
@@ -115,6 +116,7 @@ const Wakeup = memo(function Wakeup({
   const localize = useLocalize();
   const mcpIconMap = useMCPIconMap();
   const mcpServerNames = useMCPServerNames();
+  const labelTitles = useToolLabelTitles();
   const autoExpand = useMessagePartsHost().useAutoExpandTools();
   const [isExpanded, setIsExpanded] = useState(autoExpand);
   const { style: expandStyle, ref: expandRef } = useExpandCollapse(isExpanded);
@@ -153,7 +155,7 @@ const Wakeup = memo(function Wakeup({
     const labels: string[] = [];
     for (const task of display.tasks) {
       if (task.toolName == null || task.toolName === '') continue;
-      const label = getToolDisplayLabel(task.toolName, localize, mcpServerNames);
+      const label = getToolDisplayLabel(task.toolName, localize, mcpServerNames, labelTitles);
       if (seen.has(label)) continue;
       seen.add(label);
       labels.push(label);
@@ -162,7 +164,7 @@ const Wakeup = memo(function Wakeup({
       return `${labels.slice(0, 3).join(', ')}, +${labels.length - 3}`;
     }
     return labels.join(', ');
-  }, [display.kind, display.tasks, localize, mcpServerNames]);
+  }, [display.kind, display.tasks, localize, mcpServerNames, labelTitles]);
 
   const toolIconNames = useMemo(
     () => display.tasks.map((task) => task.toolName ?? ''),

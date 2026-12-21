@@ -314,7 +314,7 @@ describe('Wakeup', () => {
     );
     fireEvent.click(screen.getByRole('button', { name: 'com_ui_wakeup_task_finished' }));
     const card = screen.getByTestId('background-task-card');
-    expect(within(card).getByText('search_repository')).toBeInTheDocument();
+    expect(within(card).getByText('Search Repository')).toBeInTheDocument();
     expect(within(card).getByText('Docs')).toBeInTheDocument();
     expect(within(card).getByTestId('task-output')).toHaveTextContent('Found 3 documents.');
   });

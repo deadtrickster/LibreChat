@@ -1,12 +1,10 @@
 import { memo, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { getToolDisplayLabel } from '@librechat/chat';
-import type {
-  SubagentDigest,
-  SubagentDigestNode,
-  SubagentDigestStatus,
-} from 'librechat-data-provider';
+import type { SubagentDigest, SubagentDigestNode, SubagentDigestStatus } from 'librechat-data-provider';
+import type { ToolLabelTitles } from '@librechat/chat';
 import type { TranslationKeys } from '~/hooks';
+import { useToolLabelTitles } from '~/Providers/ToolLabelTitlesContext';
 import { ToolIcon, getToolIconType } from './ToolOutput';
 import { cn, getRunStepDurationLabels } from '~/utils';
 import { useLocalize } from '~/hooks';
@@ -56,6 +54,7 @@ export function localizeDigestSummary(
   summary: string,
   localize: Localize,
   serverNames?: readonly string[],
+  titles?: ToolLabelTitles,
 ): string {
   const nested = NESTED_SUMMARY.exec(summary);
   if (nested != null) {
@@ -69,7 +68,7 @@ export function localizeDigestSummary(
     const label =
       name === 'text'
         ? localize('com_ui_subagent_progress_reply')
-        : getToolDisplayLabel(name, localize, serverNames);
+        : getToolDisplayLabel(name, localize, serverNames, titles);
     return counted == null ? label : `${label} ×${counted[2]}`;
   });
   if (more != null) {
@@ -90,10 +89,11 @@ function NodeRow({
 }) {
   const localize = useLocalize();
   const { i18n } = useTranslation();
+  const labelTitles = useToolLabelTitles();
   const status = node.status == null ? undefined : STATUS[node.status];
   let title: string;
   if (node.kind === 'tool') {
-    title = node.label ?? getToolDisplayLabel(node.name ?? '', localize, serverNames);
+    title = node.label ?? getToolDisplayLabel(node.name ?? '', localize, serverNames, labelTitles);
   } else if (node.kind === 'text') {
     title = localize('com_ui_subagent_progress_reply');
   } else if (node.kind === 'range') {
@@ -122,7 +122,7 @@ function NodeRow({
       </span>
       {node.summary != null && (
         <span className="text-text-tertiary min-w-0 truncate">
-          {localizeDigestSummary(node.summary, localize, serverNames)}
+          {localizeDigestSummary(node.summary, localize, serverNames, labelTitles)}
         </span>
       )}
       <span className="ms-auto flex shrink-0 items-center gap-1.5">
