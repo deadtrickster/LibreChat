@@ -30,7 +30,12 @@ const { token } = await call('/api/auth/login', {
 });
 
 // Agent creation drops MCP tools the server does not list yet, so wait for both servers.
-const wanted = ['generate_image_mcp_imagegen', 'render_scad_mcp_cad'];
+const wanted = [
+  'generate_image_mcp_imagegen',
+  'image_upload_mcp_imagegen',
+  'image_edit_mcp_imagegen',
+  'render_scad_mcp_cad',
+];
 for (let i = 0; ; i++) {
   const tools = await call('/api/mcp/tools', { token }).catch(() => ({}));
   const keys = JSON.stringify(tools);
@@ -70,6 +75,8 @@ async function agent(name, description, tools, model = 'mock-chat') {
 
 const assistant = await agent('Mock Assistant', 'Default agent with image generation', [
   'generate_image_mcp_imagegen',
+  'image_upload_mcp_imagegen',
+  'image_edit_mcp_imagegen',
 ]);
 const helper = await agent('Mock Helper', 'Second agent on another model', [], 'mock-chat-2');
 // Public but not a model spec, as in production: the menu must still offer it.

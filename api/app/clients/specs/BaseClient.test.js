@@ -3337,6 +3337,54 @@ describe('BaseClient', () => {
     });
   });
 
+  describe('addFileContextToMessage image handles', () => {
+    test('names an attached image so a tool can be handed its ref', async () => {
+      const message = { messageId: 'm1' };
+      await TestClient.addFileContextToMessage(message, [
+        {
+          file_id: 'file-photo',
+          filename: 'cat.png',
+          type: 'image/png',
+          source: 'local',
+        },
+      ]);
+
+      expect(message.fileContext).toBe(
+        [
+          'Attached image(s). A tool that takes an image URL accepts a ref below:',
+          '- "cat.png": attachment:file-photo',
+        ].join('\n'),
+      );
+    });
+
+    test('keeps the image handles beside the text context of the same turn', async () => {
+      TestClient.options.req = { body: { fileTokenLimit: 1000 }, config: { fileConfig: {} } };
+      const message = { messageId: 'm2' };
+      await TestClient.addFileContextToMessage(message, [
+        { file_id: 'file-photo', filename: 'cat.png', type: 'image/png', source: 'local' },
+        {
+          file_id: 'file-note',
+          filename: 'note.txt',
+          type: 'text/plain',
+          source: 'text',
+          text: 'a note',
+        },
+      ]);
+
+      expect(message.fileContext).toContain('- "cat.png": attachment:file-photo');
+      expect(message.fileContext).toContain('# "note.txt"');
+    });
+
+    test('adds no context when only non-image files carry no text', async () => {
+      const message = { messageId: 'm3' };
+      await TestClient.addFileContextToMessage(message, [
+        { file_id: 'file-doc', filename: 'a.pdf', type: 'application/pdf', source: 'local' },
+      ]);
+
+      expect(message.fileContext).toBeUndefined();
+    });
+  });
+
   describe('sendMessage file population', () => {
     const attachment = {
       file_id: 'file-abc',

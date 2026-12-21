@@ -24,6 +24,15 @@ A stack on top of LibreChat v0.8.9. Each patch is one commit with its tests.
 - **MCP images out of model context.** On custom endpoints an MCP image result reached the model as
   base64 text and was resent every turn. The model now gets `[image shown to the user]`; the image
   still reaches the user as an attachment.
+- **An attached image a tool can open.** A photo the user attaches reaches the model as pixels
+  only, so a tool that takes an image URL had nothing to call. Each attached image now has a handle
+  in the turn's context, `attachment:<file_id>`; an MCP tool call whose `url`, `data_url`, `image` or
+  `image_url` argument carries that handle has it replaced, before the call leaves the server, with a
+  `data:image/...;base64,...` URL read from the requesting user's own file storage (images only,
+  10 MB cap, other users' files refused). The handle is per message, so a photo attached on an
+  earlier turn is still reachable. A tool that returns an image keeps its text output in the
+  history, so an id it hands back (an `image_id`) is still in context on the next turn. See
+  [Attachment handles for tools](#attachment-handles-for-tools).
 - **Mind map.** Daily and weekly topic maps of your conversations, each node linked back to
   its chat. See [Mind map](#mind-map).
 - **Conversation gallery.** Opening an image shows every image of the conversation in message
@@ -515,6 +524,35 @@ speech:
     speechToText:
       engineSTT: 'external'
 ```
+
+## Attachment handles for tools
+
+An image the user attaches is sent to the model as pixels, with no name and no URL, so a tool such
+as an image editor had nothing to address. The turn's `fileContext` now names every attached image
+(`BaseClient.addFileContextToMessage` -> `formatImageAttachmentRefs`):
+
+```
+Attached image(s). A tool that takes an image URL accepts a ref below:
+- "cat.png": attachment:65f1c0d2e3a4b5c6d7e8f9a0
+```
+
+The handle is `attachment:<file_id>`. A photo attached on an earlier turn carries its own handle in
+that turn's message context, which is re-sent when the history is, so "edit that photo" works a turn
+later as well.
+
+Before an MCP tool call leaves the server (`api/server/services/MCP.js`, `resolveAttachmentRefArguments`
+-> `resolveAttachmentRefsInToolArguments` in `packages/api/src/files/attachmentRefs.ts`) any string
+argument named `url`, `data_url`, `image` or `image_url` (underscores and dashes ignored, top level or
+nested) whose value is a handle is replaced by `data:<mime>;base64,<bytes>` read from the requesting
+user's own file storage. The lookup is owner-scoped (`db.getFiles({ file_id, user })`) and the record
+is checked again for ownership, so another user's file is refused as not available. Non-image files,
+records over 10 MB, and storage misses are refused with a message the model can read; the MCP server
+is not called. The tool call's stored `args` keep the handle, so what the model asked for and what
+the server sent stay distinguishable.
+
+Nothing is configured for this. A tool that returns an image keeps its text output in the message,
+so an id it hands back (an `image_id` from an upload or an edit) is still in the context of later
+turns.
 
 ## Build
 

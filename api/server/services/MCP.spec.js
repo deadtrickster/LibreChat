@@ -88,6 +88,7 @@ jest.mock('~/models', () => ({
   updateToken: jest.fn(),
   deleteTokens: jest.fn(),
   getRoleByName: jest.fn(),
+  getFiles: jest.fn(),
 }));
 
 jest.mock('./Tools/mcp', () => ({
@@ -108,6 +109,10 @@ jest.mock('./OboTokenService', () => ({
 
 jest.mock('./OboPolicyService', () => ({
   createOboTrustChecker: jest.fn(() => jest.fn()),
+}));
+
+jest.mock('./Files/strategies', () => ({
+  getStrategyFunctions: jest.fn(),
 }));
 
 describe('tests for the new helper functions used by the MCP connection status endpoints', () => {
@@ -3235,6 +3240,115 @@ describe('User parameter passing tests', () => {
       expect(mockCallTool).toHaveBeenCalledWith(
         expect.objectContaining({
           user: effectiveUser,
+        }),
+      );
+    });
+  });
+
+  describe('attachment refs in tool arguments', () => {
+    const { Readable } = require('stream');
+    const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 7, 8, 9]);
+    const owner = { id: 'user-alex', role: 'USER' };
+    const photo = {
+      file_id: 'file-photo',
+      user: owner.id,
+      type: 'image/png',
+      bytes: PNG.length,
+      source: 'local',
+      filepath: '/uploads/user-alex/photo.png',
+      filename: 'photo.png',
+    };
+
+    const buildTool = async (callTool) => {
+      const { getRoleByName } = require('~/models');
+      getRoleByName.mockResolvedValue({
+        permissions: { [PermissionTypes.MCP_SERVERS]: { [Permissions.USE]: true } },
+      });
+      mockGetMCPManager.mockReturnValue({ callTool });
+      return createMCPTool({
+        res: { write: jest.fn(), flush: jest.fn() },
+        user: owner,
+        config: { url: 'https://images.example.com/mcp' },
+        toolKey: `image_upload${D}imagegen`,
+        provider: 'openai',
+        userMCPAuthMap: {},
+        availableTools: {
+          [`image_upload${D}imagegen`]: {
+            function: {
+              description: 'Upload an image',
+              parameters: { type: 'object', properties: {} },
+            },
+          },
+        },
+      });
+    };
+
+    it('sends the owner file as a data URL where the tool asked for a url', async () => {
+      const { getFiles } = require('~/models');
+      const { getStrategyFunctions } = require('./Files/strategies');
+      getFiles.mockResolvedValue([photo]);
+      getStrategyFunctions.mockReturnValue({
+        getDownloadStream: jest.fn(async () => Readable.from([PNG])),
+      });
+      const callTool = jest.fn().mockResolvedValue(['Uploaded img-e2e-1', undefined]);
+      const tool = await buildTool(callTool);
+
+      await tool._call({
+        url: 'attachment:file-photo',
+        instruction: 'make the fur pink',
+      });
+
+      expect(getFiles).toHaveBeenCalledWith(
+        { file_id: 'file-photo', user: owner.id },
+        null,
+        expect.any(Object),
+      );
+      expect(callTool).toHaveBeenCalledWith(
+        expect.objectContaining({
+          toolArguments: {
+            url: `data:image/png;base64,${PNG.toString('base64')}`,
+            instruction: 'make the fur pink',
+          },
+        }),
+      );
+    });
+
+    it('refuses a handle for a file the user does not own without calling the server', async () => {
+      const { getFiles } = require('~/models');
+      getFiles.mockResolvedValue([]);
+      const callTool = jest.fn();
+      const tool = await buildTool(callTool);
+
+      await expect(tool._call({ url: 'attachment:file-photo' })).rejects.toThrow(
+        /attachment:file-photo is not available/,
+      );
+      expect(callTool).not.toHaveBeenCalled();
+    });
+
+    it('refuses a non-image file', async () => {
+      const { getFiles } = require('~/models');
+      getFiles.mockResolvedValue([{ ...photo, type: 'application/pdf' }]);
+      const callTool = jest.fn();
+      const tool = await buildTool(callTool);
+
+      await expect(tool._call({ url: 'attachment:file-photo' })).rejects.toThrow(
+        /attachment:file-photo is not an image/,
+      );
+      expect(callTool).not.toHaveBeenCalled();
+    });
+
+    it('passes other arguments through untouched', async () => {
+      const { getFiles } = require('~/models');
+      getFiles.mockReset();
+      const callTool = jest.fn().mockResolvedValue(['ok', undefined]);
+      const tool = await buildTool(callTool);
+
+      await tool._call({ url: 'https://example.test/cat.png' });
+
+      expect(getFiles).not.toHaveBeenCalled();
+      expect(callTool).toHaveBeenCalledWith(
+        expect.objectContaining({
+          toolArguments: { url: 'https://example.test/cat.png' },
         }),
       );
     });
