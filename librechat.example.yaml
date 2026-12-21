@@ -356,10 +356,11 @@ interface:
   # spec or model; a response from another agent or model spec keeps them. The name stays
   # available to screen readers.
   # messageAuthor: always
-  # Show the endpoint, agent or assistant icon on each sidebar chat history row (default: true).
-  # Set to false when every chat uses the same agent and the icon is noise. A running or unread
-  # status still shows on the row.
-  # conversationIcons: true
+  # What the "Set API key" dialog offers first for a user-provided key (default: never).
+  # The Key collection expires rows by expiresAt, so a finite default deletes the key on its own;
+  # the dropdown stays, so a user may still pick a shorter one. One of: never, 30m, 2h, 12h, 1d,
+  # 7d, 30d.
+  # userKeyExpiry: never
   # Allow renaming a running chat or one with a placeholder title (default: true).
   # Set to false during a rolling upgrade, until ALL API replicas are upgraded and old
   # title-generation jobs have drained. While false, rename is disabled for running chats

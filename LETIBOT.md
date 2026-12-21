@@ -47,6 +47,11 @@ A stack on top of LibreChat v0.8.9. Each patch is one commit with its tests.
   itself still falls back to `models.default` for a user with no key. `GET /api/keys?name=` answers
   `{ expiresAt: null }` for a key that does not exist, which the client now reads as no key rather
   than `never` - the provider-keys settings row shows Not set, and the composer asks for the key.
+  A saved key no longer expires unless its user picks an expiry: the "Set API key" dialog offers
+  `never` first (it offered 12 hours, and the Key collection's TTL index on `expiresAt` deleted
+  the key the next day). The dropdown keeps every shorter option, and `interface.userKeyExpiry`
+  in `librechat.yaml` (`never`, `30m`, `2h`, `12h`, `1d`, `7d`, `30d`; default `never`) picks
+  what the dialog offers first.
 - **Waiting letibot cards.** `POST /api/letibot/notify` (shared secret, `Authorization: Bearer`)
   lets head-api deliver a card raised while no LibreChat request is attached: the label maps to an
   account, the account's most recent conversation with that session (matched by endpoint and

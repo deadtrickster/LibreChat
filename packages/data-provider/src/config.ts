@@ -4863,41 +4863,13 @@ export const isAllDataRetention = (mode?: RetentionMode | null): boolean =>
 export const isForcedTemporaryRetention = (mode?: RetentionMode | null): boolean =>
   mode === RetentionMode.EPHEMERAL;
 
-/** Longest agent category value; the card category of a marketplace listing has the same limit. */
-export const AGENT_CATEGORY_MAX_LENGTH = 64;
-
-/** Values an agent category cannot take, whatever their case: the marketplace's own tabs and
- * routes, and path segments a browser resolves away. */
-const RESERVED_AGENT_CATEGORIES = new Set(['all', 'promoted', 'review', 'v2', '.', '..']);
-
-export const isReservedAgentCategory = (value: string): boolean =>
-  RESERVED_AGENT_CATEGORIES.has(value.trim().toLowerCase());
-
-/** Agent categories set in the config, resolved on each request and never written to the database. */
-export const agentCategoriesSchema = z.object({
-  /** `false` hides the built-in categories, except `general` and those still in use. Default: true. */
-  enableDefaultCategories: z.boolean().optional(),
-  list: z
-    .array(
-      z.object({
-        value: z
-          .string()
-          .trim()
-          .min(1)
-          .max(AGENT_CATEGORY_MAX_LENGTH)
-          .refine((value) => !isReservedAgentCategory(value), {
-            message: 'This category value is reserved',
-          }),
-        /** Literal text, or a `com_` translation key. Default: the value as typed. */
-        label: z.string().trim().max(64).optional(),
-        description: z.string().trim().max(256).optional(),
-      }),
-    )
-    .max(100)
-    .optional(),
-});
-
-export type TAgentCategoriesConfig = z.infer<typeof agentCategoriesSchema>;
+/** Expiry choices of the "Set API key" dialog, named by `interface.userKeyExpiry`. */
+export const userKeyExpiryValues = ['never', '30m', '2h', '12h', '1d', '7d', '30d'] as const;
+export const userKeyExpirySchema = z.enum(userKeyExpiryValues);
+export type TUserKeyExpiry = z.infer<typeof userKeyExpirySchema>;
+/** A user-provided key is stored without an expiry by default: the Key collection's TTL index
+ *  on `expiresAt` deleted the old 12-hour default before the next day. */
+export const DEFAULT_USER_KEY_EXPIRY: TUserKeyExpiry = 'never';
 
 export const interfaceSchema = z
   .object({
@@ -4929,10 +4901,9 @@ export const interfaceSchema = z
      *  than the agent, model spec or model the header's model selector already shows
      *  (`whenDifferent`), which drops the avatar and name row from that author's responses. */
     messageAuthor: z.enum(['always', 'whenDifferent']).optional(),
-    /** Shows the endpoint or agent icon on each row of the sidebar chat history. Set to
-     *  false for a deployment where every chat uses the same one and the icon only adds noise. A
-     *  running or unread status still shows on the row. */
-    conversationIcons: z.boolean().optional(),
+    /** What the "Set API key" dialog offers by default: `never` (the default), or `30m`, `2h`,
+     *  `12h`, `1d`, `7d`, `30d`. The dropdown stays, so a user may still pick a shorter one. */
+    userKeyExpiry: userKeyExpirySchema.default(DEFAULT_USER_KEY_EXPIRY),
     mcpServers: mcpServersSchema.optional(),
     modelSelect: z.boolean().optional(),
     /** Set to false during a rolling upgrade, until every API replica supports title ownership and old title jobs drain. */
@@ -5369,7 +5340,7 @@ export const interfaceSchema = z
     landingHeading: 'entity',
     landingFooter: true,
     messageAuthor: 'always',
-    conversationIcons: true,
+    userKeyExpiry: DEFAULT_USER_KEY_EXPIRY,
     remoteAgents: {
       use: false,
       create: false,

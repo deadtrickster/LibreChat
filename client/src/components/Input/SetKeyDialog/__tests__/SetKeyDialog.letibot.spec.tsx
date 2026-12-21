@@ -4,6 +4,10 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { EModelEndpoint } from 'librechat-data-provider';
 import { SetKeyDialog } from '..';
 
+jest.mock('~/data-provider', () => ({
+  useGetStartupConfig: () => ({ data: undefined }),
+}));
+
 jest.mock('~/hooks', () => ({
   useUserKey: () => ({ getExpiry: () => undefined, saveUserKey: jest.fn() }),
   useLocalize: () => (key: string) => key,

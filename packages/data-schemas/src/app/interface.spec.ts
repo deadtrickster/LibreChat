@@ -97,6 +97,18 @@ describe('loadDefaultInterface', () => {
     expect(configuredInterface?.queuedTurnReconciliationTimeoutMs).toBe(180_000);
   });
 
+  it('serves the API-key dialog expiry unset by default and configured when set', async () => {
+    const configDefaults = getConfigDefaults();
+    const defaultInterface = await loadDefaultInterface({ config: {}, configDefaults });
+    expect(defaultInterface?.userKeyExpiry).toBe('never');
+
+    const configuredInterface = await loadDefaultInterface({
+      config: { interface: { userKeyExpiry: '1d' } },
+      configDefaults,
+    });
+    expect(configuredInterface?.userKeyExpiry).toBe('1d');
+  });
+
   it('allows the mascot by default and preserves an explicit opt-out', async () => {
     const configDefaults = getConfigDefaults();
     const defaultInterface = await loadDefaultInterface({ config: {}, configDefaults });
