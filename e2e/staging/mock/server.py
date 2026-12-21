@@ -31,7 +31,7 @@ FIRST_TOKEN_DELAY = float(os.environ.get("MOCK_FIRST_TOKEN_DELAY", "0"))
 HEAD_SESSION = "e2e-session@staging"
 # Further sessions so cards can wait in a conversation the browser is not looking at, one per
 # spec that needs its own count.
-HEAD_MODELS = [HEAD_SESSION, "artifacts@staging", "notes@staging"]
+HEAD_MODELS = [HEAD_SESSION, "artifacts@staging", "notes@staging", "boardcards@staging"]
 LOG = deque(maxlen=200)
 LOG_LOCK = threading.Lock()
 
@@ -336,13 +336,27 @@ HEAD_OPEN_CARD = {
     "body": HEAD_CARD["body"],
     "choices": [{"index": i + 1, "label": c["label"]} for i, c in enumerate(HEAD_CARD["options"])],
     "free_reply": True,
+    "allow_always_hidden": True,
     "created_ms": 1734567890000,
+    "owner": "session",
 }
 
 
-def head_card(req_id, title, body, labels, kind="question", free_reply=True, created_ms=None):
+def head_card(
+    req_id,
+    title,
+    body,
+    labels,
+    kind="question",
+    free_reply=True,
+    created_ms=None,
+    owner="session",
+    seat=None,
+    board_row=None,
+    allow_always_hidden=True,
+):
     """One open card in head-api's `/cards` shape."""
-    return {
+    card = {
         "req_id": req_id,
         "kind": kind,
         "title": title,
@@ -354,8 +368,16 @@ def head_card(req_id, title, body, labels, kind="question", free_reply=True, cre
             for i, c in enumerate(labels or [])
         ],
         "free_reply": bool(free_reply),
+        "allow_always_hidden": bool(allow_always_hidden),
         "created_ms": created_ms if created_ms is not None else int(time.time() * 1000),
+        "owner": owner if owner in ("session", "board") else "session",
     }
+    # Only a board question names the seat that asked and the row it belongs to.
+    if seat is not None:
+        card["seat"] = seat
+    if board_row is not None:
+        card["board_row"] = board_row
+    return card
 
 
 def open_head_card(model, card):
@@ -697,6 +719,39 @@ class Handler(BaseHTTPRequestHandler):
             if body.get("stream"):
                 return self.stream(completion_chunks(model, *plan))
             return self.send_json(completion_json(model, *plan))
+        if path == "/head/v1/cards/answer":
+            if not (self.headers.get("Authorization") or "").startswith("Bearer "):
+                return self.send_json({"error": {"message": "no token"}}, 401)
+            status, payload = answer_head_card(body)
+            return self.send_json(payload, status)
+        if path == "/_mock/head/cards":
+            # The spec seeds open cards for a session model.
+            with CARDS_LOCK:
+                for model, cards in (body or {}).items():
+                    if model.startswith("_"):
+                        continue
+                    HEAD_CARDS[model] = [
+                        head_card(
+                            c.get("req_id"),
+                            c.get("title", "The session asks a question"),
+                            c.get("body", ""),
+                            c.get("choices", []),
+                            kind=c.get("kind", "question"),
+                            free_reply=c.get("free_reply", True),
+                            created_ms=c.get("created_ms"),
+                            owner=c.get("owner", "session"),
+                            seat=c.get("seat"),
+                            board_row=c.get("board_row"),
+                            allow_always_hidden=c.get("allow_always_hidden", True),
+                        )
+                        for c in cards
+                    ]
+                return self.send_json({"cards": HEAD_CARDS})
+        if path == "/_mock/head/reset":
+            with CARDS_LOCK:
+                HEAD_CARDS.clear()
+                HEAD_ANSWERS.clear()
+            return self.send_json({"ok": True})
         if path.startswith("/push"):
             # A push service only relays: it answers 201 and keeps the encrypted body in the log.
             return self.send_json({"ok": True}, 201)

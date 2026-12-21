@@ -15,6 +15,30 @@ import { isRequestedCard, letibotCardRequestAtom } from './state';
 
 const SWIPE_MIN_PX = 40;
 
+/** A board seat as a person reads it: a handle as it is, a raw id as its box, never the id. */
+function boardSeatLabel(card: LetibotHeadCard): string {
+  const raw = (card.seat ?? card.seat_id ?? '').trim();
+  if (/^[^/@\s]+@[^/@\s]+$/.test(raw)) {
+    return raw;
+  }
+  const id = /^([^/]+)\/(?:cc-|s-)/.exec(raw);
+  return id ? `a seat on ${id[1]}` : 'a seat';
+}
+
+/** The quiet line a board question carries above its title: the board row it belongs to. */
+function boardRowMarker(card: LetibotHeadCard): string {
+  if (card.owner !== 'board') {
+    return '';
+  }
+  const row = (card.board_row ?? '').trim();
+  return row ? `On the board · ${row}` : '';
+}
+
+/** The title a card shows: a board question names the seat, never head-api's own title text. */
+function cardTitle(card: LetibotHeadCard): string {
+  return card.owner === 'board' ? `Board question from ${boardSeatLabel(card)}` : card.title;
+}
+
 function errorText(error: unknown): string {
   const message = (error as { response?: { data?: { error?: unknown } } })?.response?.data?.error;
   return typeof message === 'string' && message.trim()
@@ -185,6 +209,8 @@ export default function LetibotCardDock({
   };
 
   const pillLabel = (count: number) => `${count} card${count === 1 ? '' : 's'}`;
+  const marker = boardRowMarker(current);
+  const title = cardTitle(current);
 
   if (hidden) {
     return (
@@ -242,7 +268,7 @@ export default function LetibotCardDock({
       ref={dockRef}
       tabIndex={0}
       role="region"
-      aria-label="Waiting cards"
+      aria-label={marker.length > 0 ? `Waiting cards, ${marker}` : 'Waiting cards'}
       data-testid="letibot-card-dock"
       data-req-id={current.req_id}
       data-index={index + 1}
@@ -265,12 +291,27 @@ export default function LetibotCardDock({
       }}
       className="border-border-medium bg-surface-secondary focus-visible:ring-text-primary mx-4 mb-2 rounded-2xl border p-3 shadow-sm outline-hidden focus-visible:ring-2"
     >
+      {marker.length > 0 && (
+        <p
+          data-testid="letibot-card-board"
+          title={marker}
+          className="text-text-secondary mb-1 truncate text-xs"
+        >
+          {marker}
+        </p>
+      )}
       <div className="flex items-center gap-2">
         <span className="text-status-info text-sm" aria-hidden="true">
           {current.kind === 'permission' ? '!' : '?'}
         </span>
-        <h3 className="text-text-primary min-w-0 flex-1 truncate text-sm font-semibold">
-          {current.title}
+        <h3
+          data-testid="letibot-card-title"
+          className={cn(
+            'text-text-primary min-w-0 flex-1 text-sm font-semibold',
+            current.owner === 'board' ? 'line-clamp-2 break-words' : 'truncate',
+          )}
+        >
+          {title}
         </h3>
         <span
           data-testid="letibot-card-count"

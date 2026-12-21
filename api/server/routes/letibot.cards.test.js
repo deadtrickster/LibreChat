@@ -179,6 +179,21 @@ describe('GET /api/letibot/cards', () => {
     expect(calledInit().headers.authorization).not.toContain(SERVER_KEY);
   });
 
+  test('a board card keeps its owner, seat and board row on the way through', async () => {
+    await storeKey();
+    const board = {
+      ...CARD,
+      req_id: 'seat-ask:abc',
+      title: 'Board question from sam@box1',
+      owner: 'board',
+      seat: 'sam@box1',
+      board_row: 'Ship the card dock',
+    };
+    headAnswers(200, { cards: [board] });
+    const res = await request(app).get(cardsUrl()).expect(200);
+    expect(res.body).toEqual({ cards: [board] });
+  });
+
   test('refuses a user with no stored key and asks head-api nothing', async () => {
     const res = await request(app).get(cardsUrl()).expect(400);
     expect(res.body.error).toBe('no_user_key');
