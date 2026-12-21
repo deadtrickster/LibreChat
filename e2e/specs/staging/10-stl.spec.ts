@@ -38,6 +38,7 @@ test('a CAD tool result shows the 3D viewer and downloads for .stl and .scad', a
   await page.waitForTimeout(1_500);
   const colours = await distinctColours(page, await canvas.screenshot());
   expect(colours, 'the viewer drew a model, not a blank canvas').toBeGreaterThan(3);
+  await expect.soft(stl.getByTestId('stl-reset-view'), 'reset view button').toBeVisible();
 
   await expectAlive(alex);
   await close(alex);
