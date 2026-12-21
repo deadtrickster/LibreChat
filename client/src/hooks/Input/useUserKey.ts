@@ -17,9 +17,14 @@ const useUserKey = (endpoint: string) => {
   const updateKey = useUpdateUserKeysMutation();
   const checkUserKey = useUserKeyQuery(keyName);
 
+  /**
+   * The stored key's expiry: a date, or `'never'` for a key saved without one. The server
+   * answers `{ expiresAt: null }` when the user has no key stored, which must not read as
+   * `'never'` — the settings row, the composer and the header menu all decide from this.
+   */
   const getExpiry = useCallback(() => {
-    if (checkUserKey.data) {
-      return checkUserKey.data.expiresAt || 'never';
+    if (checkUserKey.data?.expiresAt) {
+      return checkUserKey.data.expiresAt;
     }
   }, [checkUserKey.data]);
 

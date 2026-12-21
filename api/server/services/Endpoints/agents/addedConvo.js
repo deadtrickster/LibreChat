@@ -46,6 +46,7 @@ const loadAddedAgent = (params) =>
  * @param {import('express').Response} params.res
  * @param {Object} params.endpointOption - The endpoint option containing addedConvo
  * @param {Function} params.getEndpointModels - Loads the model catalog entry for an endpoint
+ * @param {Function} [params.getUserKeyError] - Refusal for an endpoint whose per-user key the user has not stored
  * @param {Function} params.logViolation - Function to log violations
  * @param {Function} params.loadTools - Function to load agent tools
  * @param {Array} params.requestFiles - Request files
@@ -83,6 +84,7 @@ const processAddedConvo = async ({
   res,
   endpointOption,
   getEndpointModels,
+  getUserKeyError,
   logViolation,
   loadTools,
   requestFiles,
@@ -133,6 +135,7 @@ const processAddedConvo = async ({
       req,
       res,
       getEndpointModels,
+      getUserKeyError,
       logViolation,
       agent: addedAgent,
     });

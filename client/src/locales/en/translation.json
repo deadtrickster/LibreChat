@@ -779,7 +779,7 @@
   "com_endpoint_config_key_name": "Key",
   "com_endpoint_config_key_never_expires": "Current key: never expires",
   "com_endpoint_config_new_key_expiration": "New key expiration",
-  "com_endpoint_config_placeholder": "Set your Key in the Header menu to chat.",
+  "com_endpoint_config_placeholder": "Set your API key in Settings → Provider API keys to chat.",
   "com_endpoint_config_required_fields": "The following fields are required:",
   "com_endpoint_config_value": "Enter value for",
   "com_endpoint_context": "Context",

@@ -12,6 +12,7 @@ const {
   primeInvokedSkillsForProfiles,
   createWorkspaceAttachmentPrimer,
   validateAgentModel,
+  customEndpointCredentialError,
   extractManualSkills,
   GenerationJobManager,
   getCustomEndpointConfig,
@@ -371,6 +372,19 @@ const initializeClientWithProvider = async ({
     options
       ? getEndpointModelsConfig(req, endpoint, options)
       : getEndpointModelsConfig(req, endpoint);
+  /**
+   * A custom endpoint with a `user_provided` key is validated against the requesting user's own
+   * credential: without it the list fetch answers 401 and serves `models.default`, so the model
+   * would be refused as unavailable instead of asking the user for their key.
+   */
+  const getUserKeyError = (endpoint) =>
+    customEndpointCredentialError({
+      appConfig,
+      userId: req.user?.id,
+      endpoint,
+      getUserKeyValues: db.getUserKeyValues,
+      getUserKeyExpiry: db.getUserKeyExpiry,
+    });
   const validatedPrimaryAgentPromise = Promise.resolve(primaryAgentPromise).then(
     async (primaryAgent) => {
       if (!primaryAgent) {
@@ -381,6 +395,7 @@ const initializeClientWithProvider = async ({
         req,
         res,
         getEndpointModels,
+        getUserKeyError,
         logViolation,
         agent: primaryAgent,
       });
@@ -879,6 +894,7 @@ const initializeClientWithProvider = async ({
       endpointOption,
       allowedProviders,
       getEndpointModels,
+      getUserKeyError,
       loadTools,
       requestFiles,
       conversationId,
@@ -980,6 +996,7 @@ const initializeClientWithProvider = async ({
     loadTools,
     logViolation,
     getEndpointModels,
+    getUserKeyError,
     requestFiles,
     agentConfigs,
     primaryAgent,
@@ -1385,7 +1402,7 @@ const initializeClientWithProvider = async ({
       throw new Error(`You no longer have access to subagent ${agentId}.`);
     }
     const validation = await waitForAbort(
-      validateAgentModel({ req, res, agent, getEndpointModels, logViolation }),
+      validateAgentModel({ req, res, agent, getEndpointModels, getUserKeyError, logViolation }),
       context.signal,
     );
     throwIfAborted(context.signal);
