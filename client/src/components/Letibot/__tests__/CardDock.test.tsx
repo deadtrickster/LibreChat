@@ -213,7 +213,7 @@ test('a card the session raises inside a turn is listed once the turn ends', asy
   expect(await screen.findByTestId('letibot-card-dock')).toHaveAttribute('data-req-id', 'req-late');
 });
 
-test('a board card names the seat that asked above its title', async () => {
+test('a board card shows the seat in its title and the row above it', async () => {
   cards = [
     card('seat-ask:1', {
       title: 'Board question from sam@box1',
@@ -225,31 +225,47 @@ test('a board card names the seat that asked above its title', async () => {
   renderDock();
   const dock = await screen.findByTestId('letibot-card-dock');
   const marker = screen.getByTestId('letibot-card-board');
-  expect(marker).toHaveTextContent('Board question from sam@box1 · Ship the card dock');
-  expect(marker).toHaveAttribute('title', 'Board question from sam@box1 · Ship the card dock');
+  expect(marker).toHaveTextContent('On the board · Ship the card dock');
+  expect(marker).toHaveAttribute('title', 'On the board · Ship the card dock');
   expect(marker).toHaveClass('truncate');
-  expect(screen.getByRole('region', { name: /Board question from sam@box1/ })).toBe(dock);
+  const title = screen.getByTestId('letibot-card-title');
+  expect(title).toHaveTextContent('Board question from sam@box1');
+  expect(title).toHaveClass('line-clamp-2');
+  expect(title).not.toHaveClass('truncate');
+  expect(screen.getByRole('region', { name: /On the board · Ship the card dock/ })).toBe(dock);
 });
 
-test('a raw seat id is never shown: the marker names its box instead', async () => {
+test('a raw seat id is never shown: the title names its box instead', async () => {
   cards = [
     card('seat-ask:2', {
-      title: 'Board question from a seat on box1',
+      title: 'Board question from box1/cc-1b2c3d4e-0000-4000-8000-000000000001',
       owner: 'board',
       seat: 'box1/cc-1b2c3d4e-0000-4000-8000-000000000001',
       board_row: 'Ship the card dock',
     }),
   ];
   renderDock();
-  const marker = await screen.findByTestId('letibot-card-board');
-  expect(marker).toHaveTextContent('Board question from a seat on box1 · Ship the card dock');
-  expect(marker).not.toHaveTextContent('cc-1b2c3d4e');
+  const title = await screen.findByTestId('letibot-card-title');
+  expect(title).toHaveTextContent('Board question from a seat on box1');
+  expect(title).not.toHaveTextContent('cc-1b2c3d4e');
+  expect(screen.getByTestId('letibot-card-board')).toHaveTextContent(
+    'On the board · Ship the card dock',
+  );
 });
 
-test('an own card carries no board marker', async () => {
+test('a board card with no row omits the quiet line', async () => {
+  cards = [card('seat-ask:4', { owner: 'board', seat: 'sam@box1' })];
+  renderDock();
+  const title = await screen.findByTestId('letibot-card-title');
+  expect(title).toHaveTextContent('Board question from sam@box1');
+  expect(screen.queryByTestId('letibot-card-board')).toBeNull();
+});
+
+test('an own card carries no board marker and keeps its title', async () => {
   renderDock();
   await screen.findByTestId('letibot-card-dock');
   expect(screen.queryByTestId('letibot-card-board')).toBeNull();
+  expect(screen.getByTestId('letibot-card-title')).toHaveTextContent('The session asks a question');
   expect(screen.getByRole('region', { name: 'Waiting cards' })).toBeInTheDocument();
 });
 

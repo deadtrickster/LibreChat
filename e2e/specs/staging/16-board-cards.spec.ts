@@ -26,7 +26,8 @@ const SHOTS_DIR = process.env.E2E_SHOTS_DIR ?? '';
 const BOARD = {
   req_id: 'seat-ask:board-1',
   kind: 'question',
-  title: 'Board question from sam@box1',
+  // head-api's own title may carry the raw seat id; the dock must never show it.
+  title: 'Board question from box1/cc-1b2c3d4e-0000-4000-8000-000000000001',
   body: 'Pin board questions too?',
   choices: ['pin them', 'stream them'],
   owner: 'board',
@@ -38,12 +39,13 @@ const OWN = {
   req_id: 'q-own-1',
   kind: 'question',
   title: 'The session asks a question',
-  body: 'Which toolchain should the artifacts build use?',
+  body: 'Which database should the e2e migration target?',
   choices: ['postgres', 'sqlite'],
   owner: 'session',
   free_reply: true,
 };
-const MARKER = 'Board question from sam@box1 · Ship the card dock';
+const MARKER = 'On the board · Ship the card dock';
+const TITLE = 'Board question from sam@box1';
 const VIEWPORTS = [
   { width: 1440, height: 900 },
   { width: 390, height: 844 },
@@ -119,10 +121,15 @@ test('a board question waits in the dock, not in a message, and is answered by i
   const marker = page.getByTestId('letibot-card-board');
   await expect(marker).toHaveText(MARKER);
   await expect(marker).toHaveAttribute('title', MARKER);
+  const title = page.getByTestId('letibot-card-title');
+  await expect(title).toHaveText(TITLE);
+  await expect(title).not.toHaveText(/\/cc-/);
+  await expect(dock).not.toContainText('cc-1b2c3d4e');
   const bodies = messageBodies(page);
   await expect(bodies.filter({ hasText: BOARD.body })).toHaveCount(0);
   const cardLines = bodies.getByTestId('letibot-card');
   await expect(cardLines).toHaveCount(1); // only the opener's own question, from the mock's fence
+  await expect(cardLines.getByTestId('letibot-card-text')).toHaveText(OWN.body);
   await expect(cardLines.filter({ hasText: BOARD.body })).toHaveCount(0);
 
   // Both states of the dock, at both viewports, in both themes.
@@ -140,6 +147,8 @@ test('a board question waits in the dock, not in a message, and is answered by i
       await page.getByTestId('letibot-card-next').click();
       await expect(dock).toHaveAttribute('data-req-id', OWN.req_id);
       await expect(page.getByTestId('letibot-card-board')).toHaveCount(0);
+      await expect(page.getByTestId('letibot-card-title')).toHaveText(OWN.title);
+      await expect(dock).toContainText(OWN.body);
       await shot(page, testInfo, `dock-own-card-${viewport.width}x${viewport.height}-${theme}`);
     }
   }
