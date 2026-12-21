@@ -18,15 +18,17 @@ import {
   useToastContext,
   OGDialogTrigger,
 } from '@librechat/client';
+import type { TUserKeyExpiry } from 'librechat-data-provider';
 import type { TDialogProps } from '~/common';
 import { useUserKey, useLocalize, useClockFormat } from '~/hooks';
+import { useGetStartupConfig } from '~/data-provider';
 import { NotificationSeverity } from '~/common';
 import { formatKeyExpiryLabel } from './utils';
 import CustomConfig from './CustomEndpoint';
-import LetibotPair from './LetibotPair';
 import BedrockConfig from './BedrockConfig';
 import GoogleConfig from './GoogleConfig';
 import OpenAIConfig from './OpenAIConfig';
+import LetibotPair from './LetibotPair';
 import OtherConfig from './OtherConfig';
 import HelpText from './HelpText';
 import { logger } from '~/utils';
@@ -52,14 +54,18 @@ const formSet: Set<string> = new Set([
 ]);
 
 const EXPIRY = {
-  THIRTY_MINUTES: { label: 'in 30 minutes', value: 30 * 60 * 1000 },
-  TWO_HOURS: { label: 'in 2 hours', value: 2 * 60 * 60 * 1000 },
-  TWELVE_HOURS: { label: 'in 12 hours', value: 12 * 60 * 60 * 1000 },
-  ONE_DAY: { label: 'in 1 day', value: 24 * 60 * 60 * 1000 },
-  ONE_WEEK: { label: 'in 7 days', value: 7 * 24 * 60 * 60 * 1000 },
-  ONE_MONTH: { label: 'in 30 days', value: 30 * 24 * 60 * 60 * 1000 },
-  NEVER: { label: 'never', value: 0 },
-};
+  THIRTY_MINUTES: { key: '30m', label: 'in 30 minutes', value: 30 * 60 * 1000 },
+  TWO_HOURS: { key: '2h', label: 'in 2 hours', value: 2 * 60 * 60 * 1000 },
+  TWELVE_HOURS: { key: '12h', label: 'in 12 hours', value: 12 * 60 * 60 * 1000 },
+  ONE_DAY: { key: '1d', label: 'in 1 day', value: 24 * 60 * 60 * 1000 },
+  ONE_WEEK: { key: '7d', label: 'in 7 days', value: 7 * 24 * 60 * 60 * 1000 },
+  ONE_MONTH: { key: '30d', label: 'in 30 days', value: 30 * 24 * 60 * 60 * 1000 },
+  NEVER: { key: 'never', label: 'never', value: 0 },
+} as const satisfies Record<string, { key: TUserKeyExpiry; label: string; value: number }>;
+
+/** The option `interface.userKeyExpiry` names; an unset or unknown value keeps keys unexpiring. */
+const expiryLabelFor = (expiry?: string | null): string =>
+  Object.values(EXPIRY).find((option) => option.key === expiry)?.label ?? EXPIRY.NEVER.label;
 
 const RevokeKeysButton = ({
   endpoint,
@@ -191,7 +197,10 @@ const SetKeyDialog = ({
   });
 
   const [userKey, setUserKey] = useState('');
-  const [expiresAtLabel, setExpiresAtLabel] = useState(EXPIRY.TWELVE_HOURS.label);
+  const { data: startupConfig } = useGetStartupConfig();
+  /** Null until the user picks one, so the deployment default set in librechat.yaml applies. */
+  const [pickedLabel, setPickedLabel] = useState<string | null>(null);
+  const expiresAtLabel = pickedLabel ?? expiryLabelFor(startupConfig?.interface?.userKeyExpiry);
   const { getExpiry, saveUserKey } = useUserKey(endpoint);
   const { showToast } = useToastContext();
   const localize = useLocalize();
@@ -200,7 +209,7 @@ const SetKeyDialog = ({
   const configuredEndpoint = endpointType ?? endpoint;
 
   const handleExpirationChange = (label: string) => {
-    setExpiresAtLabel(label);
+    setPickedLabel(label);
   };
 
   const submit = () => {

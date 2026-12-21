@@ -3438,6 +3438,14 @@ export const isAllDataRetention = (mode?: RetentionMode | null): boolean =>
 export const isForcedTemporaryRetention = (mode?: RetentionMode | null): boolean =>
   mode === RetentionMode.EPHEMERAL;
 
+/** Expiry choices of the "Set API key" dialog, named by `interface.userKeyExpiry`. */
+export const userKeyExpiryValues = ['never', '30m', '2h', '12h', '1d', '7d', '30d'] as const;
+export const userKeyExpirySchema = z.enum(userKeyExpiryValues);
+export type TUserKeyExpiry = z.infer<typeof userKeyExpirySchema>;
+/** A user-provided key is stored without an expiry by default: the Key collection's TTL index
+ *  on `expiresAt` deleted the old 12-hour default before the next day. */
+export const DEFAULT_USER_KEY_EXPIRY: TUserKeyExpiry = 'never';
+
 export const interfaceSchema = z
   .object({
     theme: deploymentThemeSchema.optional(),
@@ -3461,6 +3469,9 @@ export const interfaceSchema = z
      *  than the one the header's model selector already shows (`whenDifferent`), which drops the
      *  avatar and name row from that agent's responses. */
     messageAuthor: z.enum(['always', 'whenDifferent']).optional(),
+    /** What the "Set API key" dialog offers by default: `never` (the default), or `30m`, `2h`,
+     *  `12h`, `1d`, `7d`, `30d`. The dropdown stays, so a user may still pick a shorter one. */
+    userKeyExpiry: userKeyExpirySchema.default(DEFAULT_USER_KEY_EXPIRY),
     mcpServers: mcpServersSchema.optional(),
     modelSelect: z.boolean().optional(),
     /** Set to false during a rolling upgrade, until every API replica supports title ownership and old title jobs drain. */
@@ -3785,6 +3796,7 @@ export const interfaceSchema = z
     landingHeading: 'entity',
     landingFooter: true,
     messageAuthor: 'always',
+    userKeyExpiry: DEFAULT_USER_KEY_EXPIRY,
     remoteAgents: {
       use: false,
       create: false,

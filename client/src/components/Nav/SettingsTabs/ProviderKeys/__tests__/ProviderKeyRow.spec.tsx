@@ -5,12 +5,13 @@ import { render, screen } from 'test/layout-test-utils';
 import ProviderKeyRow from '../ProviderKeyRow';
 
 const mockExpiry = '2026-08-11T12:00:00.000Z';
+let mockKeyGone = false;
 
 jest.mock('~/hooks', () => ({
   useClockFormat: () => true,
   useLocalize: jest.requireActual('~/hooks/useLocalize').default,
   useUserKey: () => ({
-    getExpiry: () => mockExpiry,
+    getExpiry: () => (mockKeyGone ? undefined : mockExpiry),
     checkExpiry: () => true,
   }),
 }));
@@ -23,7 +24,16 @@ describe('ProviderKeyRow', () => {
   });
 
   afterEach(async () => {
+    mockKeyGone = false;
     await changeLanguageSafely('en');
+  });
+
+  it('says no key is set once the stored key is gone', () => {
+    mockKeyGone = true;
+    render(<ProviderKeyRow endpoint="openAI" endpointsConfig={{} as TEndpointsConfig} />);
+
+    expect(screen.getByText('No key set')).toBeInTheDocument();
+    expect(screen.queryByText(/will be deleted at/)).not.toBeInTheDocument();
   });
 
   it('interpolates a finite key expiry without leaving a placeholder', () => {
