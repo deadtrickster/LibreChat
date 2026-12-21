@@ -25,13 +25,18 @@ function boardSeatLabel(card: LetibotHeadCard): string {
   return id ? `a seat on ${id[1]}` : 'a seat';
 }
 
-/** The quiet line a board question carries above its title: who asked, and on which row. */
-function boardMarker(card: LetibotHeadCard): string {
+/** The quiet line a board question carries above its title: the board row it belongs to. */
+function boardRowMarker(card: LetibotHeadCard): string {
   if (card.owner !== 'board') {
     return '';
   }
   const row = (card.board_row ?? '').trim();
-  return `Board question from ${boardSeatLabel(card)}${row ? ` · ${row}` : ''}`;
+  return row ? `On the board · ${row}` : '';
+}
+
+/** The title a card shows: a board question names the seat, never head-api's own title text. */
+function cardTitle(card: LetibotHeadCard): string {
+  return card.owner === 'board' ? `Board question from ${boardSeatLabel(card)}` : card.title;
 }
 
 function errorText(error: unknown): string {
@@ -204,7 +209,8 @@ export default function LetibotCardDock({
   };
 
   const pillLabel = (count: number) => `${count} card${count === 1 ? '' : 's'}`;
-  const marker = boardMarker(current);
+  const marker = boardRowMarker(current);
+  const title = cardTitle(current);
 
   if (hidden) {
     return (
@@ -298,8 +304,11 @@ export default function LetibotCardDock({
         <span className="text-status-info text-sm" aria-hidden="true">
           {current.kind === 'permission' ? '!' : '?'}
         </span>
-        <h3 className="text-text-primary min-w-0 flex-1 truncate text-sm font-semibold">
-          {current.title}
+        <h3
+          data-testid="letibot-card-title"
+          className="text-text-primary line-clamp-2 min-w-0 flex-1 text-sm font-semibold break-words"
+        >
+          {title}
         </h3>
         <span
           data-testid="letibot-card-count"

@@ -498,9 +498,11 @@ skips with the on-screen arrows, Left/Right keys (when the dock has focus) or a 
 and answers the card on screen with a click, a digit or the card's own reply box. Bullets under the
 card are labelled by position (`1. postgres`) while the `choice` sent is the card's own `index`.
 Hiding writes `letibot-cards-hidden:<conversationId>` to localStorage; the pill beside the composer
-re-opens it. Answered and stale cards leave at once and the list refetches. A board card carries a
-quiet `Board question from <seat> · <row>` line above its title, truncated with the full text in its
-tooltip; a raw seat id head-api still sends reads as `a seat on <box>` and is never shown.
+re-opens it. Answered and stale cards leave at once and the list refetches. A board card's title is
+`Board question from <seat>`, computed by the dock (head-api's own title text is never shown), and a
+quiet `On the board · <row>` line above it names the board row, truncated with the full text in its
+tooltip and omitted when the row is empty; a raw seat id head-api still sends reads as
+`a seat on <box>` and is never shown. A board title wraps to two lines instead of truncating.
 
 `client/src/components/Letibot/CardBadge.tsx` (sidebar row) and `CardIsland.tsx` (a pill at the top
 of the window, carrying `N cards in <title>`, which navigates to that chat with its dock shown and
