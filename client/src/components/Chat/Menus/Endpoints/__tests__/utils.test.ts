@@ -306,4 +306,18 @@ describe('getDisplayValue', () => {
       }),
     ).toBe('com_ui_select_model');
   });
+
+  it('names the agent of a URL agent_id the selector list does not carry', () => {
+    expect(
+      getDisplayValue({
+        localize,
+        mappedEndpoints: [],
+        modelSpecs: [],
+        agentsMap: {
+          agent_cad: { id: 'agent_cad', name: 'CAD designer' },
+        } as unknown as Parameters<typeof getDisplayValue>[0]['agentsMap'],
+        selectedValues: { endpoint: 'agents', model: 'agent_cad', modelSpec: '' },
+      }),
+    ).toBe('CAD designer');
+  });
 });

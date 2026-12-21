@@ -250,6 +250,61 @@ describe('seedTurnConversation', () => {
 
     expect(saveConvo).not.toHaveBeenCalled();
   });
+
+  it('leaves the fields the server maintains on the row alone, counters included', async () => {
+    const userId = new mongoose.Types.ObjectId().toString();
+    const conversationId = randomUUID();
+    const req = createRequest(userId);
+    await store.saveConvo(
+      { userId },
+      {
+        conversationId,
+        endpoint: 'agents',
+        model: 'claude-sonnet',
+        agent_id: 'agent_persisted',
+        collabOwner: userId,
+        collabAuthors: ['member-1'],
+        collabReplies: 'mentions',
+        letibotSessionId: 'session-1',
+      },
+    );
+    /* The counters are server-owned: a save never sets them, only appends to them, so the
+     * row under test has the counters an earlier turn left. */
+    await mongoose.models.Conversation.updateOne(
+      { conversationId },
+      { $set: { userTurnCount: 2, totalCharCount: 40, attachmentCount: 1 } },
+    );
+    const ctx = getConversationWriteContext(req);
+    const text = 'a user turn';
+    const saved = await store.saveMessage(ctx, {
+      messageId: randomUUID(),
+      conversationId,
+      text,
+      isCreatedByUser: true,
+      user: userId,
+    });
+
+    await expect(
+      saveTurnConversation(store, {
+        ...seedFields(req, conversationId),
+        context: 'save.spec server fields',
+        ctx,
+        savedMessageId: saved?._id,
+      }),
+    ).resolves.toBeDefined();
+
+    const row = await store.getConvo(userId, conversationId);
+    expect(row).toMatchObject({
+      collabOwner: userId,
+      collabAuthors: ['member-1'],
+      collabReplies: 'mentions',
+      letibotSessionId: 'session-1',
+      userTurnCount: 3,
+      totalCharCount: 40 + text.length,
+      attachmentCount: 1,
+    });
+    expect(row?.importanceScore).toEqual(expect.any(Number));
+  });
 });
 
 describe('code approval mode across workspace choices', () => {

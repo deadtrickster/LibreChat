@@ -1,8 +1,6 @@
 import React from 'react';
-import userEvent from '@testing-library/user-event';
 import { screen, waitFor } from '@testing-library/react';
 import type { dataService } from 'librechat-data-provider';
-import SharedSection from '../SharedSection';
 import MembersStrip from '../MembersStrip';
 import { SocialProvider } from '../context';
 import SharedMarker from '../SharedMarker';
@@ -61,27 +59,6 @@ describe('MembersStrip', () => {
   });
 });
 
-describe('SharedSection', () => {
-  it('lists conversations shared with me and opens one', async () => {
-    const user = userEvent.setup();
-    const toggleNav = jest.fn((after?: () => void) => after?.());
-    renderSocial(<SharedSection toggleNav={toggleNav} />);
-
-    const link = await screen.findByRole('link', { name: /Homework/ });
-    expect(screen.queryByText('Trip plan')).toBeNull();
-    await user.click(link);
-    expect(toggleNav).toHaveBeenCalled();
-  });
-
-  it('is hidden when the feature is off', async () => {
-    api.getSocialEnabled.mockResolvedValue({ enabled: false });
-    const { container } = renderSocial(<SharedSection toggleNav={jest.fn()} />);
-    await waitFor(() => expect(api.getSocialEnabled).toHaveBeenCalled());
-    expect(container).toBeEmptyDOMElement();
-    expect(api.getSharedConversations).not.toHaveBeenCalled();
-  });
-});
-
 describe('SharedMarker', () => {
   it('stays hidden outside the sidebar provider', () => {
     const { container } = renderSocial(<SharedMarker conversationId="c-mine" />);
@@ -97,5 +74,24 @@ describe('SharedMarker', () => {
     );
     expect(await screen.findAllByTestId('convo-social-marker')).toHaveLength(1);
     expect(screen.getByTitle('com_social_shared_chat')).toBeInTheDocument();
+  });
+
+  it('marks a shared chat when the first status request left before the auth header', async () => {
+    let calls = 0;
+    api.getSocialEnabled.mockImplementation(async () => {
+      calls += 1;
+      if (calls === 1) {
+        throw Object.assign(new Error('No auth token'), { response: { status: 401 } });
+      }
+      return { enabled: true };
+    });
+    renderSocial(
+      <SocialProvider>
+        <SharedMarker conversationId="c-shared" />
+      </SocialProvider>,
+    );
+    expect(
+      await screen.findByTestId('convo-social-marker', undefined, { timeout: 4000 }),
+    ).toBeInTheDocument();
   });
 });

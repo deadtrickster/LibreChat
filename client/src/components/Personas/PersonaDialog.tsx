@@ -2,7 +2,6 @@ import { useEffect, useMemo, useState } from 'react';
 import { isAgentsEndpoint, isAssistantsEndpoint } from 'librechat-data-provider';
 import { Button, Input, Label, OGDialog, OGDialogTemplate, Spinner } from '@librechat/client';
 import {
-  useGetModelsQuery,
   useCreatePersonaMutation,
   useUpdatePersonaMutation,
 } from 'librechat-data-provider/react-query';
@@ -13,6 +12,7 @@ import type {
   TPersonaCreated,
 } from 'librechat-data-provider';
 import { useGetEndpointsQuery, useListAgentsQuery, useVoicesQuery } from '~/data-provider';
+import { useModelCatalog } from '~/data-provider/Endpoints/models';
 import { personaSpeaker, speakPersonaText } from '~/hooks/Audio/personaSpeaker';
 import { useLocalize } from '~/hooks';
 
@@ -70,7 +70,6 @@ type Props = {
 export default function PersonaDialog({ open, onOpenChange, persona, onSaved }: Props) {
   const localize = useLocalize();
   const { data: endpointsConfig = {} } = useGetEndpointsQuery();
-  const { data: modelsConfig } = useGetModelsQuery();
   const { data: agents } = useListAgentsQuery(undefined, { enabled: open });
   const create = useCreatePersonaMutation();
   const update = useUpdatePersonaMutation();
@@ -112,6 +111,9 @@ export default function PersonaDialog({ open, onOpenChange, persona, onSaved }: 
       ),
     [endpointsConfig],
   );
+  /* The dialog is opened on purpose, so it asks each listed endpoint for its models now
+     instead of waiting for the idle catalog the chat uses. */
+  const { data: modelsConfig } = useModelCatalog({ enabled: open }, { eager: true, endpoints });
   const models = useMemo(
     () => (endpoint ? (modelsConfig?.[endpoint] ?? []) : []),
     [endpoint, modelsConfig],

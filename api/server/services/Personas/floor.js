@@ -430,11 +430,17 @@ function createFloor({
     const messages = (await d.getMessages({ conversationId })).filter(
       (m) => m?.metadata?.collabSystem == null,
     );
-    const people = participants(messages, personas);
     const user = await payer(conversationId, floor);
+    const ownerName = displayNameOf(user);
+    const people = participants(messages, personas, ownerName);
     const decisions = await Promise.all(
       candidates.map(async (persona) => {
-        const prompt = buildDecisionPrompt({ persona, groupMessages: messages, people });
+        const prompt = buildDecisionPrompt({
+          persona,
+          groupMessages: messages,
+          people,
+          ownerName,
+        });
         const text = await generator.decide({
           persona,
           user,
@@ -460,15 +466,20 @@ function createFloor({
     return best ?? null;
   }
 
-  function participants(messages, personas) {
+  function participants(messages, personas, ownerName) {
     const names = new Set();
     for (const m of messages) {
-      names.add(authorOf(m));
+      names.add(authorOf(m, ownerName));
     }
     for (const p of personas) {
       names.add(p.name);
     }
     return [...names];
+  }
+
+  /** What the prompts call the person who writes the chat; `User` is only the stored sender. */
+  function displayNameOf(user) {
+    return user?.name || user?.username || null;
   }
 
   async function payer(conversationId, floor) {
@@ -517,19 +528,25 @@ function createFloor({
       if (floor.settings.paused) {
         return null;
       }
-      const people = participants(groupMessages, personas);
       const turn = { persona, conversationId, messageId, groupMessages, personas };
-      const recall = memory ? await memory.recallFor(turn) : '';
-      const prompt = buildReplyPrompt({ persona, homeMessages, groupMessages, people, recall });
-      const cardTools = cards ? await cards.toolsFor(turn) : null;
-      const tools = [...(memory ? await memory.toolsFor(turn) : []), ...(cardTools?.tools ?? [])];
-      const reply = await generator.reply({
+      const [user, recall, tools, cardTools] = await Promise.all([
+        payer(conversationId, floor),
+        memory ? memory.recallFor(turn) : '',
+        memory ? memory.toolsFor(turn) : [],
+        cards ? cards.toolsFor(turn) : null,
+      ]);
+      const ownerName = displayNameOf(user);
+      const people = participants(groupMessages, personas, ownerName);
+      const lastHuman = [...groupMessages].reverse().find((m) => m.isCreatedByUser);
+      const language = lastHuman ? detectLanguage(messageText(lastHuman)) : null;
+      const prompt = buildReplyPrompt({
         persona,
         homeMessages,
         groupMessages,
         people,
         recall,
         language,
+        ownerName,
       });
       const text = reply?.trim() ?? '';
       const posted = cardTools?.take() ?? [];

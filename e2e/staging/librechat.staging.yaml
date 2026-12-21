@@ -1,0 +1,124 @@
+# Staging config: the production layout with every endpoint, tool and speech server on the mock.
+# seed.sh appends modelSpecs once the seeded agents have ids.
+version: 1.3.19
+cache: true
+
+registration:
+  socialLogins: []
+
+interface:
+  webSearch: false
+  artifactUndocking: true
+  defaultPinnedTools:
+    - 'artifacts'
+    - 'mcp'
+  mcpServers:
+    use: true
+
+mcpSettings:
+  allowedAddresses:
+    - 'mock:8000'
+
+mcpServers:
+  imagegen:
+    type: streamable-http
+    url: http://mock:8000/imagegen/mcp
+    headers:
+      Authorization: 'Bearer staging'
+    timeout: 60000
+    requiresOAuth: false
+  cad:
+    type: streamable-http
+    url: http://mock:8000/cad/mcp
+    headers:
+      Authorization: 'Bearer staging'
+    timeout: 60000
+    requiresOAuth: false
+
+memory:
+  personalize: true
+  messageWindowSize: 5
+  agent:
+    enabled: true
+    provider: 'Mock'
+    model: 'mock-chat'
+
+endpoints:
+  allowedAddresses:
+    - 'mock:8000'
+  agents:
+    capabilities: ["deferred_tools", "execute_code", "file_search", "web_search", "artifacts", "subagents", "actions", "context", "skills", "memory", "ask_user_question", "tools", "ocr"]
+    titleConvo: true
+    titleEndpoint: 'Titles'
+    titleModel: 'mock-title'
+  custom:
+    # A letibot head-api: models are live sessions, each account brings its own token.
+    - name: "letibot"
+      apiKey: "user_provided"
+      baseURL: "http://mock:8000/head/v1"
+      models:
+        default: ["letibot"]
+        fetch: true
+        fetchNoCache: true
+      titleConvo: false
+      summarize: false
+      modelDisplayLabel: "letibot"
+    - name: 'Titles'
+      baseURL: 'http://mock:8000/v1'
+      apiKey: 'staging'
+      models:
+        default: ['mock-title']
+        fetch: false
+      titleConvo: false
+      addParams: { maxRetries: 0 }
+      modelDisplayLabel: 'Titles'
+    - name: 'Mock'
+      apiKey: 'staging'
+      baseURL: 'http://mock:8000/v1'
+      models:
+        default: ['mock-chat', 'mock-chat-2']
+        fetch: false
+      titleConvo: true
+      titleEndpoint: 'Titles'
+      titleModel: 'mock-title'
+      addParams: { maxRetries: 0 }
+      modelDisplayLabel: 'Mock'
+    - name: 'Mock (text)'
+      apiKey: 'staging'
+      baseURL: 'http://mock:8000/v1'
+      models:
+        default: ['mock-text']
+        fetch: false
+      titleConvo: true
+      titleEndpoint: 'Titles'
+      titleModel: 'mock-title'
+      addParams: { maxRetries: 0 }
+      modelDisplayLabel: 'Mock'
+
+fileConfig:
+  endpoints:
+    'Mock (text)':
+      supportedMimeTypes:
+        - '^text/.*$'
+        - '^application/(epub\+zip|csv|json|msword|pdf|x-tar|x-sh|x-zip-compressed|typescript|sql|yaml|xml|zip)$'
+
+speech:
+  tts:
+    allowedAddresses: ["mock:8000"]
+    openai:
+      url: "http://mock:8000/v1/audio/speech"
+      apiKey: "staging"
+      model: "local"
+      voices: ["en-heart", "ru-female", "de-female"]
+  stt:
+    allowedAddresses: ["mock:8000"]
+    openai:
+      url: "http://mock:8000/v1/audio/transcriptions"
+      apiKey: "staging"
+      model: "whisper-mock"
+  speechTab:
+    speechToText:
+      engineSTT: "external"
+    textToSpeech:
+      engineTTS: "external"
+      voice: "en-heart"

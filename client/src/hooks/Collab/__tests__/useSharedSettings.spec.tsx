@@ -7,6 +7,11 @@ jest.mock('~/data-provider/Social', () => ({
   useUpdateConversationSettingsMutation: () => ({ mutate: mockMutate }),
 }));
 
+const mockMembers: { data?: Array<{ userId: string; role: string }> } = {};
+jest.mock('librechat-data-provider/react-query', () => ({
+  useConversationMembersQuery: () => ({ data: mockMembers.data }),
+}));
+
 const shared = (extra: Partial<TConversation> = {}): TConversation =>
   ({
     conversationId: 'c1',
@@ -20,6 +25,7 @@ const shared = (extra: Partial<TConversation> = {}): TConversation =>
 describe('useSharedConversationSettings', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    mockMembers.data = undefined;
   });
 
   it('sends the shared settings when a participant changes the model', () => {
@@ -77,5 +83,29 @@ describe('useSharedConversationSettings', () => {
     );
     rerender({ conversation: shared({ conversationId: 'new', model: 'model-b' }) });
     expect(mockMutate).not.toHaveBeenCalled();
+  });
+
+  it('sends the settings of a chat with a second person before the owner copy is marked shared', () => {
+    mockMembers.data = [
+      { userId: 'owner-1', role: 'owner' },
+      { userId: 'u-2', role: 'member' },
+    ];
+    const { rerender } = renderHook(
+      ({ conversation }) => useSharedConversationSettings(conversation),
+      { initialProps: { conversation: shared({ collabOwner: undefined }) } },
+    );
+    rerender({
+      conversation: shared({
+        collabOwner: undefined,
+        model: 'model-b',
+        modelLabel: 'Model B',
+      }),
+    });
+    expect(mockMutate).toHaveBeenCalledWith({
+      conversationId: 'c1',
+      model: 'model-b',
+      modelLabel: 'Model B',
+      modelName: 'Model B',
+    });
   });
 });

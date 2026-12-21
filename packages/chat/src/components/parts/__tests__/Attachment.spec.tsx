@@ -160,6 +160,29 @@ describe('AttachmentGroup', () => {
     expect(screen.queryByRole('button', { name: /files$/ })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'results.zip' })).toBeInTheDocument();
   });
+
+  it('draws a model file the host names as stl as its viewer, not a file chip', () => {
+    renderRow(
+      <AttachmentGroup
+        attachments={[
+          file({ file_id: 'stl-1', filename: 'e2e-cube.stl', filepath: '/files/e2e-cube.stl' }),
+          file({ file_id: 'scad-1', filename: 'e2e-cube.scad', filepath: '/files/e2e-cube.scad' }),
+        ]}
+      />,
+      {
+        classifyAttachment: (attachment) =>
+          attachment.filename?.endsWith('.stl') ? { kind: 'stl' } : null,
+        renderAttachmentArtifact: ({ attachment, artifact }) => (
+          <div data-testid="viewer">
+            {artifact.kind === 'stl' ? `stl:${attachment.filename}` : 'other'}
+          </div>
+        ),
+      },
+    );
+
+    expect(screen.getByTestId('viewer')).toHaveTextContent('stl:e2e-cube.stl');
+    expect(screen.getByRole('button', { name: 'e2e-cube.scad' })).toBeInTheDocument();
+  });
 });
 
 describe('AttachmentGroup identity dedup', () => {
