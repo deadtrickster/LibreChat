@@ -13,6 +13,12 @@ const {
   stripServerNamePrefix,
   stripServerNamePrefixes,
   buildServerNameAliases,
+  findShadowedServerNames,
+  getAssistantToolDefinitions: loadAssistantToolDefinitions,
+  getFileStream,
+  collectAttachmentRefs,
+  resolveAttachmentRefsInToolArguments,
+  toProviderToolDefinition,
   resolveMCPServerContext,
   normalizeJsonSchema,
   GenerationJobManager,
@@ -60,6 +66,7 @@ const {
   Time,
   CacheKeys,
   Constants,
+  FileSources,
   Permissions,
   PermissionTypes,
   resolveMCPAppsPolicy,
@@ -151,6 +158,51 @@ async function getAppConfigForUser(userId, user) {
     tenantId: getTenantId(),
     userId,
     idOnTheSource: user?.idOnTheSource,
+  });
+}
+
+/**
+ * Replaces every `attachment:<file_id>` handle in a tool's arguments with a data URL read
+ * from the requesting user's own file storage. A tool that takes an image URL cannot reach
+ * an image the user attached by any other route: the model only ever receives its pixels.
+ */
+async function resolveAttachmentRefArguments(toolArguments, { userId, user }) {
+  if (collectAttachmentRefs(toolArguments).size === 0) {
+    return toolArguments;
+  }
+  const appConfig = await getAppConfigForUser(userId, user);
+  const { getStrategyFunctions } = require('./Files/strategies');
+  return await resolveAttachmentRefsInToolArguments(toolArguments, {
+    userId,
+    getFile: async (fileId, ownerId) => {
+      const files = await db.getFiles({ file_id: fileId, user: ownerId }, null, {
+        file_id: 1,
+        user: 1,
+        type: 1,
+        bytes: 1,
+        source: 1,
+        filepath: 1,
+        storageKey: 1,
+        filename: 1,
+      });
+      return files?.find((file) => file.file_id === fileId) ?? null;
+    },
+    readFile: async (file) => {
+      try {
+        const processed = await getFileStream(
+          { config: appConfig },
+          { ...file, source: file.source ?? FileSources.local },
+          {},
+          getStrategyFunctions,
+        );
+        return processed ? Buffer.from(processed.content, 'base64') : null;
+      } catch (error) {
+        logger.warn(
+          `[MCP][attachment ref] could not read ${file.file_id}: ${error?.message ?? error}`,
+        );
+        return null;
+      }
+    },
   });
 }
 
@@ -1125,6 +1177,10 @@ function createToolInstance({
           capturedServerConfig,
         );
       }
+      const resolvedToolArguments = await resolveAttachmentRefArguments(toolArguments, {
+        userId,
+        user: effectiveUser,
+      });
       const flowsCache = getLogStores(CacheKeys.FLOWS);
       const flowManager = getFlowStateManager(flowsCache);
       const derivedSignal = config?.signal ? AbortSignal.any([config.signal]) : undefined;
@@ -1193,7 +1249,7 @@ function createToolInstance({
            *  a redundant server-name prefix calls the ORIGINAL tool. */
           toolName: serverToolName,
           provider,
-          toolArguments,
+          toolArguments: resolvedToolArguments,
           options: {
             signal: derivedSignal,
           },
