@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
+import { useAtomValue, useSetAtom } from 'jotai';
 import { cn, disabledInkClasses } from '@librechat/client';
 import { LETIBOT_ENDPOINT, QueryKeys } from 'librechat-data-provider';
 import type { LetibotAnswerPayload, LetibotHeadCard } from 'librechat-data-provider';
@@ -10,6 +11,7 @@ import {
 } from '~/data-provider/Letibot/cards';
 import { useLocalize } from '~/hooks';
 import { isLetibotCardsHidden, setLetibotCardsHidden } from './storage';
+import { isRequestedCard, letibotCardRequestAtom } from './state';
 
 const SWIPE_MIN_PX = 40;
 
@@ -31,7 +33,8 @@ export type LetibotCardDockProps = {
 /**
  * The waiting cards of a letibot session, pinned above the composer one at a time. Arrows skip
  * between cards; a choice, a digit or the card's own reply answers exactly the card on screen by
- * its `req_id`. The composer above stays a plain prompt box.
+ * its `req_id`. The composer above stays a plain prompt box. A message's card line asks for one
+ * card here: the dock shows it, and shows itself if it was hidden.
  */
 export default function LetibotCardDock({
   conversationId,
@@ -43,8 +46,14 @@ export default function LetibotCardDock({
   const active = isLetibot && !!conversationId && !!model;
   const localize = useLocalize();
   const queryClient = useQueryClient();
-  const { data, isLoading } = useLetibotCardsQuery(endpoint ?? '', model ?? '', active);
+  const { data, isLoading, dataUpdatedAt } = useLetibotCardsQuery(
+    endpoint ?? '',
+    model ?? '',
+    active,
+  );
   const answer = useAnswerLetibotCardMutation(endpoint ?? '', model ?? '');
+  const request = useAtomValue(letibotCardRequestAtom);
+  const clearRequest = useSetAtom(letibotCardRequestAtom);
 
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [hidden, setHidden] = useState(false);
@@ -72,6 +81,32 @@ export default function LetibotCardDock({
   }, [generationActive, active, endpoint, model, queryClient]);
 
   const cards = useMemo(() => (active ? (data?.cards ?? []) : []), [active, data]);
+
+  /* A card line clicked in a message: the list is read afresh from head-api, then the card is
+   * shown. A request outlives its card (answered elsewhere, or raised inside a turn the dock has
+   * not listed yet) and is dropped on the first list after the click that lacks it. */
+  const mine = request != null && request.conversationId === conversationId;
+  useEffect(() => {
+    if (request && mine && active && endpoint && model) {
+      void queryClient.invalidateQueries(letibotCardsKey(endpoint, model));
+    }
+  }, [request, mine, active, endpoint, model, queryClient]);
+
+  useEffect(() => {
+    if (!mine || !request || !active || !conversationId || dataUpdatedAt < request.at) {
+      return;
+    }
+    const card = cards.find((entry) => isRequestedCard(entry, request));
+    if (!card) {
+      clearRequest(null);
+      return;
+    }
+    setSelectedId(card.req_id);
+    setLetibotCardsHidden(conversationId, false);
+    setHidden(false);
+    clearRequest(null);
+  }, [mine, request, active, conversationId, dataUpdatedAt, cards, clearRequest]);
+
   const index = Math.max(
     0,
     cards.findIndex((card) => card.req_id === selectedId),
@@ -99,7 +134,7 @@ export default function LetibotCardDock({
   const submit = useCallback(
     (
       card: LetibotHeadCard,
-      payload: Omit<LetibotAnswerPayload, 'endpoint' | 'model' | 'req_id'>,
+      payload: Omit<LetibotAnswerPayload, 'endpoint' | 'model' | 'req_id' | 'conversation_id'>,
     ) => {
       if (!active || !endpoint || !model) {
         return;
@@ -107,17 +142,28 @@ export default function LetibotCardDock({
       const neighbour = cards.length > 1 ? cards[(index + 1) % cards.length].req_id : null;
       setError('');
       answer.mutate(
-        { endpoint, model, req_id: card.req_id, ...payload },
+        {
+          endpoint,
+          model,
+          req_id: card.req_id,
+          ...(conversationId ? { conversation_id: conversationId } : {}),
+          ...payload,
+        },
         {
           onSuccess: () => {
             setText('');
             setSelectedId(neighbour && neighbour !== card.req_id ? neighbour : null);
+            /* The server settled the message that held this card, so its line reads answered once
+             * re-read. A turn in flight keeps its streaming messages as they are. */
+            if (!generationActive && conversationId) {
+              void queryClient.invalidateQueries([QueryKeys.messages, conversationId]);
+            }
           },
           onError: (mutationError) => setError(errorText(mutationError)),
         },
       );
     },
-    [active, answer, cards, endpoint, index, model],
+    [active, answer, cards, conversationId, endpoint, generationActive, index, model, queryClient],
   );
 
   if (isLoading || !current) {
