@@ -1327,7 +1327,7 @@ describe('ContentParts integration: MCP image hoist and grouping', () => {
       </RecoilRoot>,
     );
 
-    const toggles = screen.getAllByRole('button', { name: /Everything/ });
+    const toggles = screen.getAllByRole('button', { name: /Get Tiny Image/ });
     fireEvent.click(toggles[1]);
     expect(toggles[0]).toHaveAttribute('aria-expanded', 'false');
     expect(toggles[1]).toHaveAttribute('aria-expanded', 'true');
@@ -1337,7 +1337,7 @@ describe('ContentParts integration: MCP image hoist and grouping', () => {
         <ContentParts {...baseProps} content={nextContent} />
       </RecoilRoot>,
     );
-    const shiftedToggles = screen.getAllByRole('button', { name: /Everything/ });
+    const shiftedToggles = screen.getAllByRole('button', { name: /Get Tiny Image/ });
     expect(shiftedToggles[0]).toHaveAttribute('aria-expanded', 'false');
     expect(shiftedToggles[1]).toHaveAttribute('aria-expanded', 'true');
   });
@@ -1368,7 +1368,7 @@ describe('ContentParts integration: MCP image hoist and grouping', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'First phase' }));
     fireEvent.click(screen.getByRole('button', { name: 'Second phase' }));
-    const toggles = screen.getAllByRole('button', { name: /Everything/ });
+    const toggles = screen.getAllByRole('button', { name: /Get Tiny Image/ });
     fireEvent.click(toggles[1]);
 
     rerender(
@@ -1382,7 +1382,7 @@ describe('ContentParts integration: MCP image hoist and grouping', () => {
         fireEvent.click(phaseToggle);
       }
     }
-    const shiftedToggles = screen.getAllByRole('button', { name: /Everything/ });
+    const shiftedToggles = screen.getAllByRole('button', { name: /Get Tiny Image/ });
     expect(shiftedToggles[0]).toHaveAttribute('aria-expanded', 'false');
     expect(shiftedToggles[1]).toHaveAttribute('aria-expanded', 'true');
   });

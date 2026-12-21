@@ -30,6 +30,7 @@ mcpServers:
   cad:
     type: streamable-http
     url: http://mock:8000/cad/mcp
+    title: CAD
     headers:
       Authorization: 'Bearer staging'
     timeout: 60000

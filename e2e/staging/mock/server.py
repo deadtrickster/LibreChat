@@ -453,6 +453,7 @@ def head_reply(body):
 CAD_TOOLS = [
     {
         "name": "render_scad",
+        "title": "Render CAD model",
         "description": "Render an OpenSCAD model to STL with a PNG preview.",
         "inputSchema": {
             "type": "object",

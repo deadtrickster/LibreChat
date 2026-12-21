@@ -257,6 +257,8 @@ const getMCPTools = async (req, res) => {
                *  server-name prefix — the agent editor migrates legacy
                *  persisted ids only when this proves the same tool. */
               ...(toolData.serverToolName != null && { serverToolName: toolData.serverToolName }),
+              /** The tool's own display name, for the chat's tool labels. */
+              ...(toolData.title != null && { title: toolData.title }),
             });
           }
         }

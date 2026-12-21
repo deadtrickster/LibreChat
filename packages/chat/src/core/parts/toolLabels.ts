@@ -7,6 +7,27 @@ import { Constants, splitToolCallName } from 'librechat-data-provider';
  * consistently in every surface that renders tool lifecycle.
  */
 
+/** Titles a tool label prefers over the built-in map and the humanized default. */
+export type ToolLabelTitles = {
+  /** Titles the MCP servers advertise per tool (`title`, else `annotations.title`),
+   *  keyed by the tool id a call carries (`<tool>_mcp_<server>`). */
+  tools?: Readonly<Record<string, string>>;
+  /** Display names from `mcpServers.<name>.title`, keyed by normalized server name. */
+  servers?: Readonly<Record<string, string>>;
+};
+
+/** Labels for the tools whose names are known, ahead of the humanized default. */
+const KNOWN_TOOL_LABELS: Readonly<Record<string, string>> = {
+  brave_web_search: 'Web Search',
+  brave_local_search: 'Local Search',
+  image_edit: 'Edit image',
+  image_generate: 'Create image',
+  generate_image: 'Create image',
+  cad_edit: 'Edit CAD model',
+  web_fetch: 'Read web page',
+  web_search: 'Web Search',
+};
+
 /** Translation keys for the friendly names of built-in native tools. */
 export type ToolFriendlyNameKey =
   | 'com_ui_tool_name_code'
@@ -107,22 +128,45 @@ export function parseToolName(
   };
 }
 
+/** Words of a snake, kebab or camel tool id: `cad_check` → `Cad Check`. */
+export function humanizeToolName(name: string): string {
+  const words = name
+    .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+    .replace(/([A-Z]+)([A-Z][a-z])/g, '$1 $2')
+    .split(/[_\-\s.:/]+/)
+    .filter((word) => word.length > 0);
+  return words.map((word) => word.charAt(0).toUpperCase() + word.slice(1)).join(' ');
+}
+
+/** A server's configured `title`, else its humanized name: `brave-search` → `Brave Search`. */
+export function getServerDisplayName(serverName: string, titles?: ToolLabelTitles): string {
+  return titles?.servers?.[serverName] || humanizeToolName(serverName);
+}
+
 /**
- * Resolve a tool id to a single user-facing short label. Pure string —
- * use `parseToolName` directly when you need structured parts (e.g. to
- * render a code-style badge for the tool name next to the server).
+ * Resolve a tool id to one user-facing label. Pure string — use `parseToolName`
+ * directly when you need structured parts. The first source that names the tool wins:
  *
- *   - MCP tool  → server name (keeps the header summary short)
- *   - Native   → localized friendly name from {@link getToolFriendlyNameKeys}
- *   - Unknown  → raw name
+ *   1. the title its MCP server advertises for the tool;
+ *   2. the server's own display name (`mcpServers.<name>.title`);
+ *   3. the built-in label of a known tool, else a native tool's localized name;
+ *   4. the humanized tool name, with the server half already stripped.
  */
 export function getToolDisplayLabel(
   rawName: string,
   localize: (key: ToolFriendlyNameKey) => string,
   knownServerNames?: readonly string[],
+  titles?: ToolLabelTitles,
 ): string {
   const parsed = parseToolName(rawName, knownServerNames);
-  if (parsed.mcpServer) return parsed.mcpServer;
+  const toolTitle = titles?.tools?.[rawName];
+  if (toolTitle) return toolTitle;
+  if (parsed.mcpServer) {
+    const serverTitle = titles?.servers?.[parsed.mcpServer];
+    if (serverTitle) return serverTitle;
+  }
   if (parsed.friendlyKey) return localize(parsed.friendlyKey);
-  return parsed.toolName;
+  const known = KNOWN_TOOL_LABELS[parsed.toolName];
+  if (known) return known;
+  return humanizeToolName(parsed.toolName || parsed.raw);
 }

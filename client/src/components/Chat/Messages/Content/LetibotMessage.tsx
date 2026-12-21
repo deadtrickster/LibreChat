@@ -1,9 +1,12 @@
 import { useContext, useMemo } from 'react';
 import type { ReactNode } from 'react';
+import { getToolDisplayLabel } from '@librechat/chat';
 import { ToolCall } from '@librechat/chat/components';
 import { ChatContext, useMessageContext } from '@librechat/chat/react';
 import { parseLetibotSegments } from 'librechat-data-provider';
 import type { LetibotToolContract } from 'librechat-data-provider';
+import { useLocalize } from '~/hooks';
+import { useToolLabelTitles } from '~/Providers/ToolLabelTitlesContext';
 import { LetibotCardView, isLetibotCardSettled, legacyCardContract } from './LetibotCard';
 
 type LetibotStatus = 'running' | 'waiting' | 'done';
@@ -17,14 +20,17 @@ function outcomeStatus(outcome: string): 'completed' | 'failed' {
     : 'completed';
 }
 
-function toolIntent(tool: LetibotToolContract): string {
-  const head = tool.target ? `${tool.name}: ${tool.target}` : tool.name;
+function toolIntent(tool: LetibotToolContract, label: string): string {
+  const head = tool.target ? `${label}: ${tool.target}` : label;
   return `${head} · ${tool.outcome}`;
 }
 
 /** One tool call as the native LibreChat row, labelled with its name, target and outcome. */
 export function LetibotToolRow({ tool }: { tool: LetibotToolContract }) {
-  const args = JSON.stringify({ intent: toolIntent(tool), target: tool.target });
+  const localize = useLocalize();
+  const labelTitles = useToolLabelTitles();
+  const label = getToolDisplayLabel(tool.name, localize, undefined, labelTitles);
+  const args = JSON.stringify({ intent: toolIntent(tool, label), target: tool.target });
   return (
     <div className="not-prose my-1" data-testid="letibot-tool" data-outcome={tool.outcome}>
       <ToolCall

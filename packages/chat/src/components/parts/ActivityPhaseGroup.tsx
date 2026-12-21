@@ -18,23 +18,28 @@ import {
   useRailHover,
   revealFoldHeader,
   FoldHeaderContext,
-} from './rail';
-import { DisclosureReportContext, GeneratedToolLabelContext } from '../../react/parts/disclosure';
-import { NAV_CLEARANCE, FOLD_RAIL_CLASSES, ROW_GLYPH_SLOT, TOOL_ROW_CLASSES } from './rows';
-import { scheduleMessageContentLayoutReconcile } from '../../react/messages/messageLayout';
-import { FailedRevealContext, FailedRevealPill, useFailedRevealTrigger } from './reveal';
-import { getOutcomeStatus, isSpanFailed, summarizeSpan } from '../../core/parts/outcome';
-import useExpandCollapse, { EXPAND_TRANSITION } from './useExpandCollapse';
-import useLazyCollapseBody from '../../react/parts/useLazyCollapseBody';
-import { getActivityLabelText } from '../../core/parts/activityLabels';
-import { MessageSurfaceContext } from '../../react/messages/surface';
-import useThrottledValue from '../../react/parts/useThrottledValue';
-import PhaseMarker, { PhaseGlyph } from './phase/Marker';
-import { mapAttachments } from '../../core/attachments';
-import { useMessagePartsHost } from '../../react/host';
-import useServerIcons from '../../react/parts/icons';
-import StackedToolIcons from './StackedToolIcons';
-import PackageLivePhaseHeader from './phase/Live';
+  FailedRevealContext,
+  FailedRevealPill,
+  useFailedRevealTrigger,
+  useExpandCollapse,
+  EXPAND_TRANSITION,
+} from '@librechat/chat/components';
+import type { TAttachment, TMessageContentParts } from 'librechat-data-provider';
+import type { RailHover } from '@librechat/chat/components';
+import type { CSSProperties, ReactNode } from 'react';
+import {
+  getLiveActivity,
+  getSpanIconNames,
+  LIVE_ACTIVITY_THROTTLE_MS,
+  LIVE_REASONING_HOLD_MS,
+} from './live';
+import { useLocalize, scheduleMessageContentLayoutReconcile } from '~/hooks';
+import { useMessagePartsHost } from '~/Providers/MessagePartsHostContext';
+import { useToolLabelTitles } from '~/Providers/ToolLabelTitlesContext';
+import { sandboxStartingByToolCallId } from '~/hooks/SSE/sandbox';
+import { useMCPIconMap, useMCPServerNames } from '~/hooks/MCP';
+import { MCPAppViews } from '~/components/MCPUIResource';
+import { MessageSurfaceContext } from '../ui/surface';
 import { HeaderActionSlotContext } from './slot';
 import { AttachmentGroup } from './Attachment';
 import { getSourceDomains } from './sources';
@@ -148,12 +153,13 @@ function LivePhaseHeader({
   railHover: RailHover;
 }): React.JSX.Element {
   const localize = useLocalize();
-  const host = useMessagePartsHost();
-  const { names: mcpServerNames, icons: mcpIconMap } = useServerIcons();
+  const mcpIconMap = useMCPIconMap();
+  const mcpServerNames = useMCPServerNames();
+  const labelTitles = useToolLabelTitles();
   const attachmentsById = useMemo(() => mapAttachments(attachments ?? []), [attachments]);
   const activity = useMemo(
-    () => getLiveActivity(parts, localize, mcpServerNames, attachmentsById, expanded),
-    [parts, localize, mcpServerNames, attachmentsById, expanded],
+    () => getLiveActivity(parts, localize, mcpServerNames, attachmentsById, expanded, labelTitles),
+    [parts, localize, mcpServerNames, attachmentsById, expanded, labelTitles],
   );
   /** A code card names its sandbox startup from events outside the content
    *  array. The row reads the same signal for its newest call, so the span
