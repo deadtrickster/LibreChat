@@ -1,8 +1,35 @@
 import { atom } from 'jotai';
-import type { LetibotOpenCards } from 'librechat-data-provider';
+import type { LetibotHeadCard, LetibotOpenCards } from 'librechat-data-provider';
 
 /**
  * The user's open letibot cards, kept current by `LetibotCardsLayer` (the one query, the event
  * stream, the window focus and the interval) for the sidebar badge and the tab title to read.
  */
 export const letibotOpenCardsAtom = atom<LetibotOpenCards>({ total: 0, conversations: [] });
+
+/** A card as a message's line names it, for the dock of the same conversation to show. */
+export type LetibotCardRef = {
+  conversationId: string;
+  /** When the line was clicked: the dock acts on the first card list fetched after this. */
+  at: number;
+  /** `metadata.letibotReqId` of the message; empty for a card that arrived inside a completion. */
+  reqId: string;
+  kind: string;
+  title: string;
+  body: string;
+};
+
+/**
+ * The card line a message was clicked for, waiting for its dock to show it. The dock takes one
+ * request and clears it.
+ */
+export const letibotCardRequestAtom = atom<LetibotCardRef | null>(null);
+
+/** Whether head-api's card is the one a message line named: by its id, else by its text. */
+export function isRequestedCard(card: LetibotHeadCard, ref: LetibotCardRef): boolean {
+  if (ref.reqId) {
+    return card.req_id === ref.reqId;
+  }
+  const same = (a: string, b: string) => a.trim() === b.trim();
+  return same(card.kind, ref.kind) && same(card.title, ref.title) && same(card.body, ref.body);
+}

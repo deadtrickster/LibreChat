@@ -16,6 +16,7 @@ import useSmoothStreaming from '~/hooks/Messages/useSmoothStreaming';
 import Error from '~/components/Messages/Content/Error';
 import { useLocalize, useOnline } from '~/hooks';
 import LetibotMessage from './LetibotMessage';
+import { letibotReqIdOf } from './LetibotCard';
 import MarkdownLite from './MarkdownLite';
 import EditMessage from './EditMessage';
 import Markdown from './Markdown';
@@ -115,6 +116,7 @@ export const DisplayMessage = ({ text, isCreatedByUser, message, showCursor }: T
           isLetibot={message?.endpoint === 'letibot'}
           isSubmitting={isSubmitting}
           isLatestMessage={isLatestMessage}
+          reqId={letibotReqIdOf(message)}
           renderMarkdown={(segment) => (
             <Markdown content={segment} isLatestMessage={isLatestMessage} />
           )}

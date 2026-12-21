@@ -73,11 +73,19 @@ const toolBlock = [
   '<!-- letibot:fallback:end -->',
 ].join('\n');
 
+/** The card fence as it looks mid-stream: opened, the question half arrived, never closed. */
+const streamingCard = [
+  'One question before I go on.',
+  '```letibot-card',
+  '{"version":1,"kind":"question","title":"The session asks a question","body":"which database should the migra',
+].join('\n');
+
 function renderMessage(
   text: string,
   options: {
     isSubmitting?: boolean;
     isLetibot?: boolean;
+    reqId?: string;
     message?: Record<string, unknown>;
   } = {},
 ) {
@@ -99,6 +107,7 @@ function renderMessage(
           text={text}
           isLetibot={options.isLetibot ?? true}
           isSubmitting={options.isSubmitting}
+          reqId={options.reqId}
           renderMarkdown={(segment) => <div data-testid="md">{segment}</div>}
         />
       </MessageContext.Provider>
@@ -111,19 +120,43 @@ describe('letibot message rendering', () => {
     jest.restoreAllMocks();
   });
 
-  test('a structured question card is history: options listed, no buttons, still open', () => {
+  test('a structured question card is one open line in the message, nothing more', () => {
     renderMessage(cardBlock(cardJson));
-    expect(screen.getByTestId('letibot-card')).toHaveAttribute('data-letibot-card', 'question');
-    expect(screen.getByTestId('letibot-card-options')).toBeInTheDocument();
-    expect(screen.getByTestId('letibot-card-option-1')).toHaveTextContent('1. postgres');
-    expect(screen.getByTestId('letibot-card-option-2')).toHaveTextContent('2. sqlite');
-    expect(screen.queryByRole('button')).toBeNull();
+    const line = screen.getByTestId('letibot-card');
+    expect(line).toHaveAttribute('data-letibot-card', 'question');
+    expect(screen.getByTestId('letibot-card-text')).toHaveTextContent(
+      'which database should the migration target?',
+    );
+    expect(screen.queryByTestId('letibot-card-options')).toBeNull();
+    expect(screen.queryByText('the schema depends on it')).toBeNull();
+    expect(screen.getAllByRole('button')).toEqual([line]);
     expect(screen.queryByTestId('md')).toBeNull();
     expect(screen.getByTestId('letibot-card-state')).toHaveAttribute('data-state', 'open');
     expect(screen.getByTestId('letibot-status')).toHaveAttribute('data-status', 'waiting');
   });
 
-  test('a permission card shows its target and options read-only', () => {
+  test('the req_id the message carries names the line', () => {
+    renderMessage(cardBlock(cardJson), { reqId: 'q-s-7' });
+    expect(screen.getByTestId('letibot-card')).toHaveAttribute('data-req-id', 'q-s-7');
+  });
+
+  test('a card fence still streaming shows the same line, never a box', () => {
+    renderMessage(streamingCard, { isSubmitting: true });
+    const line = screen.getByTestId('letibot-card');
+    expect(line).toHaveAttribute('data-streaming', 'true');
+    expect(screen.getByTestId('letibot-card-text')).toHaveTextContent(
+      'which database should the migra',
+    );
+    expect(screen.getByTestId('letibot-card-state')).toHaveAttribute('data-state', 'open');
+    expect(screen.queryByTestId('letibot-card-options')).toBeNull();
+    expect(screen.queryByRole('button')).toBeNull();
+    expect(screen.getAllByTestId('md').map((el) => el.textContent)).toEqual([
+      'One question before I go on.',
+    ]);
+    expect(screen.getByTestId('letibot-status')).toHaveAttribute('data-status', 'running');
+  });
+
+  test('a permission card is one line; its target is in the tooltip, not the row', () => {
     renderMessage(
       cardBlock({
         ...cardJson,
@@ -152,10 +185,13 @@ describe('letibot message rendering', () => {
         ],
       }),
     );
-    expect(screen.getByTestId('letibot-card')).toHaveAttribute('data-letibot-card', 'permission');
-    expect(screen.getByText('out.txt')).toBeInTheDocument();
-    expect(screen.getByTestId('letibot-card-option-2')).toHaveTextContent('2. Always allow');
-    expect(screen.queryByRole('button')).toBeNull();
+    const line = screen.getByTestId('letibot-card');
+    expect(line).toHaveAttribute('data-letibot-card', 'permission');
+    expect(screen.getByTestId('letibot-card-text')).toHaveTextContent('wants write access');
+    expect(line).toHaveAttribute('title', expect.stringContaining('out.txt'));
+    expect(screen.queryByText('out.txt')).toBeNull();
+    expect(screen.queryByText('Always allow')).toBeNull();
+    expect(screen.getAllByRole('button')).toEqual([line]);
   });
 
   test('a tool fence renders a native row with name, target and outcome', () => {
@@ -190,16 +226,29 @@ describe('letibot message rendering', () => {
     expect(screen.getByTestId('letibot-tool')).toHaveAttribute('data-outcome', 'failed');
   });
 
-  test('a settled card reads answered and the turn is done', () => {
+  test('a settled card reads answered and takes no action; the turn is done', () => {
     renderMessage(cardBlock({ ...cardJson, settled: true, note: 'answered in a terminal head' }));
     expect(screen.queryByRole('button')).toBeNull();
-    expect(screen.getByTestId('letibot-card-state')).toHaveTextContent(
-      'answered in a terminal head',
+    const chip = screen.getByTestId('letibot-card-state');
+    expect(chip).toHaveAttribute('data-state', 'answered');
+    expect(chip).toHaveTextContent(/^answered$/);
+    expect(screen.getByTestId('letibot-card')).toHaveAttribute(
+      'title',
+      expect.stringContaining('answered in a terminal head'),
     );
     expect(screen.getByTestId('letibot-status')).toHaveAttribute('data-status', 'done');
   });
 
-  test('a legacy card without a fence still renders as read-only history', () => {
+  test('a card answered in this chat names the choice on its line', () => {
+    renderMessage(
+      cardBlock({ ...cardJson, settled: true, note: 'answered in this chat', answer: 'postgres' }),
+    );
+    expect(screen.getByTestId('letibot-card-state')).toHaveTextContent('answered: postgres');
+    expect(screen.queryByRole('button')).toBeNull();
+    expect(screen.getByTestId('letibot-status')).toHaveAttribute('data-status', 'done');
+  });
+
+  test('a legacy card without a fence is one open line', () => {
     const legacy = [
       '**The session asks a question**',
       'which database should the migration target?',
@@ -210,9 +259,13 @@ describe('letibot message rendering', () => {
       'Reply with an option number or its label, or reply in your own words (Reply…).',
     ].join('\n');
     renderMessage(legacy);
-    expect(screen.getByTestId('letibot-card')).toBeInTheDocument();
-    expect(screen.getByTestId('letibot-card-option-1')).toHaveTextContent('1. postgres');
-    expect(screen.queryByRole('button')).toBeNull();
+    const line = screen.getByTestId('letibot-card');
+    expect(line).toHaveAttribute('data-letibot-card', 'question');
+    expect(screen.getByTestId('letibot-card-text')).toHaveTextContent(
+      'which database should the migration target?',
+    );
+    expect(screen.queryByText('1. postgres')).toBeNull();
+    expect(screen.getAllByRole('button')).toEqual([line]);
     expect(screen.getByTestId('letibot-status')).toHaveAttribute('data-status', 'waiting');
   });
 

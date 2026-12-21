@@ -29,7 +29,12 @@ const {
   LETIBOT_CARD_OPENED,
   LETIBOT_CARD_RESOLVED,
 } = require('@librechat/api');
-const { Constants, extractEnvVariable, settleLetibotCardText } = require('librechat-data-provider');
+const {
+  Constants,
+  extractEnvVariable,
+  parseLetibotSegments,
+  settleLetibotCardText,
+} = require('librechat-data-provider');
 const { logger } = require('@librechat/data-schemas');
 const requireJwtAuth = require('~/server/middleware/requireJwtAuth');
 const configMiddleware = require('~/server/middleware/config/app');
@@ -389,6 +394,122 @@ function cardsFailure(res, result) {
   return res.status(result.status).json({ error: result.error });
 }
 
+const ANSWERED_HERE = 'answered in this chat';
+
+/** The answer as the card's message line shows it: the chosen option's label, or the free reply. */
+function answerGiven(card, choice, text) {
+  if (present(text)) {
+    return text.trim();
+  }
+  const picked = card?.choices.find((entry) => entry.index === choice);
+  return picked ? picked.label.trim() : '';
+}
+
+const sameCard = (a, b) =>
+  a.kind === b.kind && a.title.trim() === b.title.trim() && a.body.trim() === b.body.trim();
+
+/** Every card fence in a message text, parsed. */
+function cardFences(text) {
+  if (typeof text !== 'string' || !text.includes('```letibot-card')) {
+    return [];
+  }
+  return parseLetibotSegments(text)
+    .filter((segment) => segment.type === 'card')
+    .map((segment) => segment.card);
+}
+
+/**
+ * Every text a message is made of: its own, and each text part's. A message saved from a
+ * completion carries its whole text in its parts and none in `text`.
+ */
+function messageTexts(message) {
+  const parts = Array.isArray(message.content) ? message.content : [];
+  return [message.text, ...parts.map((part) => part?.text)].filter(
+    (value) => typeof value === 'string' && value.length > 0,
+  );
+}
+
+/** The message with every text that holds the card's fence settled; `changed` when any was. */
+function settledCopy(plain, settle) {
+  let changed = false;
+  const next = (value) => {
+    if (typeof value !== 'string' || value.length === 0) {
+      return value;
+    }
+    const after = settle(value);
+    changed = changed || after !== value;
+    return after;
+  };
+  return {
+    changed,
+    text: next(plain.text),
+    content: Array.isArray(plain.content)
+      ? plain.content.map((part) =>
+          typeof part?.text === 'string' && part.text.length > 0
+            ? { ...part, text: next(part.text) }
+            : part,
+        )
+      : plain.content,
+  };
+}
+
+/**
+ * An answer given in this chat settles the message that holds the card, so its line reads
+ * answered with what was chosen. The notify route names that message by `metadata.letibotReqId`;
+ * a card that arrived inside a completion carries no id, so it is found by its fence: the newest
+ * message of the conversation with an open fence reading as the card head-api listed. Bookkeeping
+ * only: nothing here fails the answer.
+ */
+async function settleAnsweredCard({ userId, conversationId, reqId, card, choice, text }) {
+  const answer = answerGiven(card, choice, text);
+  const matches = card ? (fence) => sameCard(fence, card) : () => true;
+  const settle = (content) => settleLetibotCardText(content, ANSWERED_HERE, answer, matches);
+  try {
+    const Message = mongoose.models.Message;
+    let holders = await Message.find({
+      user: userId,
+      isCreatedByUser: false,
+      $or: [{ 'metadata.letibotReqId': reqId }, { 'metadata.letibotDecisionId': reqId }],
+    }).limit(10);
+    if (holders.length === 0 && card && present(conversationId)) {
+      const recent = await Message.find({
+        user: userId,
+        conversationId,
+        isCreatedByUser: false,
+        'metadata.letibotResolved': { $ne: true },
+      })
+        .sort({ createdAt: -1 })
+        .limit(40);
+      holders = recent
+        .filter((message) =>
+          messageTexts(message).some((value) =>
+            cardFences(value).some((fence) => !fence.settled && sameCard(fence, card)),
+          ),
+        )
+        .slice(0, 1);
+    }
+    for (const message of holders) {
+      const plain = typeof message.toObject === 'function' ? message.toObject() : message;
+      const { changed, ...texts } = settledCopy(plain, settle);
+      // A repeat changes nothing; the message is already marked settled.
+      if (changed || !plain.metadata?.letibotResolved) {
+        const metadata = {
+          ...(plain.metadata ?? {}),
+          letibotResolved: true,
+          letibotResolvedNote: ANSWERED_HERE,
+        };
+        await saveMessage(
+          { userId },
+          { ...plain, ...texts, metadata, unfinished: false },
+          { context: 'letibot.cards.answer' },
+        );
+      }
+    }
+  } catch (error) {
+    logger.warn('[letibot] settling an answered card failed', error?.message);
+  }
+}
+
 /**
  * The session's open cards, oldest first. The client shows one at a time and answers by `req_id`;
  * a chat message is always a prompt.
@@ -424,6 +545,15 @@ router.post('/cards/answer', requireJwtAuth, configMiddleware, async (req, res) 
   if (!result.ok) {
     return cardsFailure(res, result);
   }
+  // Settled before the answer is acknowledged: the client re-reads the conversation at once.
+  await settleAnsweredCard({
+    userId: req.user.id,
+    conversationId: typeof body.conversation_id === 'string' ? body.conversation_id.trim() : '',
+    reqId: typeof body.req_id === 'string' ? body.req_id.trim() : '',
+    card: result.card,
+    choice: body.choice,
+    text: typeof body.text === 'string' ? body.text : undefined,
+  });
   return res.json({ answered: true });
 });
 

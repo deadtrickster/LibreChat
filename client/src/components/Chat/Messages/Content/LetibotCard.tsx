@@ -1,5 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useSetAtom } from 'jotai';
 import type { LetibotCardContract } from 'librechat-data-provider';
+import { cn } from '@librechat/client';
+import { letibotCardRequestAtom } from '~/components/Letibot/state';
 
 const QUESTION = '**The session asks a question**';
 const PERMISSION = '**The session needs permission**';
@@ -96,76 +98,138 @@ export function legacyCardContract(text: string): LetibotCardContract | null {
     free_text: kind === 'question',
     settled,
     note: settledNote(text),
+    answer: '',
   };
+}
+
+/** head-api's id for the card a message holds, when the notify route stamped it; else empty. */
+export function letibotReqIdOf(
+  message: { metadata?: Record<string, unknown> } | undefined,
+): string {
+  const reqId = message?.metadata?.letibotReqId;
+  return typeof reqId === 'string' ? reqId.trim() : '';
 }
 
 function statusClass(kind: LetibotCardContract['kind']): string {
   return kind === 'permission' ? 'text-status-warning' : 'text-status-info';
 }
 
+const oneLine = (text: string) => text.replace(/\s*\n\s*/g, ' ').trim();
+
+/** The line shows the card's question; a card with no question of its own shows its title. */
+function lineText(card: LetibotCardContract): string {
+  return oneLine(card.body) || card.title;
+}
+
+/** What the line leaves out, for the tooltip: title, reason, target, and where it was answered. */
+function tooltip(card: LetibotCardContract): string {
+  const text = lineText(card);
+  return [
+    card.title !== text ? card.title : '',
+    oneLine(card.because),
+    card.target,
+    card.settled ? card.note : '',
+  ]
+    .filter(Boolean)
+    .join(' — ');
+}
+
+/** The line's state chip: `open`, `answered`, or `answered: <choice>` where the chat knows it. */
+function stateChip(card: LetibotCardContract): string {
+  if (!card.settled) {
+    return 'open';
+  }
+  return card.answer ? `answered: ${oneLine(card.answer)}` : 'answered';
+}
+
+export type LetibotCardViewProps = {
+  card: LetibotCardContract;
+  /** head-api's id for the card, when the message carries it (`metadata.letibotReqId`). */
+  reqId?: string;
+  /** The conversation the message is in: its composer's dock is the one to open the card in. */
+  conversationId?: string | null;
+  /** The fence is still streaming: the same line, not yet a card the dock holds. */
+  streaming?: boolean;
+};
+
 /**
- * One card drawn from the JSON contract as read-only history: a title, the session's reason,
- * its numbered options and whether it is still open or was settled. Answering happens in the
- * dock above the composer, which names the card by `req_id`; a message never answers a card.
+ * A card in a message is one compact line, as in a terminal head: an icon, the question cut to
+ * one line, and its state. An open card is a button that shows it in the dock above the composer,
+ * which answers it by `req_id`; a settled one is history and names what was answered. The options
+ * and the reason stay in the dock and the tooltip.
  */
-export function LetibotCardView({ card }: { card: LetibotCardContract }) {
-  const [settled, setSettled] = useState(card.settled);
-  const [note, setNote] = useState(card.note);
+export function LetibotCardView({
+  card,
+  reqId = '',
+  conversationId = null,
+  streaming = false,
+}: LetibotCardViewProps) {
+  const requestCard = useSetAtom(letibotCardRequestAtom);
+  const settled = card.settled;
+  const text = lineText(card);
+  const chip = stateChip(card);
 
-  useEffect(() => {
-    setSettled(card.settled);
-    setNote(card.note);
-  }, [card.settled, card.note]);
-
-  const isQuestion = card.kind === 'question';
-  return (
-    <div
-      className="not-prose border-border-medium bg-surface-secondary my-2 w-full max-w-xl rounded-2xl border p-3 shadow-sm"
-      data-letibot-card={card.kind}
-      data-testid="letibot-card"
-      data-settled={settled ? 'true' : 'false'}
-    >
-      <div className="flex items-center gap-2">
-        <span className={`text-sm ${statusClass(card.kind)}`} aria-hidden="true">
-          {isQuestion ? '?' : '!'}
-        </span>
-        <h3 className="text-text-primary text-sm font-semibold">{card.title}</h3>
-      </div>
-      {card.body.length > 0 && (
-        <p className="text-text-primary mt-1.5 text-sm whitespace-pre-wrap">{card.body}</p>
-      )}
-      {card.because.length > 0 && (
-        <p className="text-text-secondary mt-1 text-xs italic">{card.because}</p>
-      )}
-      {card.target.length > 0 && (
-        <p className="mt-1.5 text-xs">
-          <code className="bg-surface-tertiary text-text-primary rounded px-1.5 py-0.5 font-mono">
-            {card.target}
-          </code>
-        </p>
-      )}
-      {card.options.length > 0 && (
-        <ol
-          className="text-text-secondary mt-2 list-none space-y-0.5 text-sm"
-          data-testid="letibot-card-options"
-        >
-          {card.options.map((option, position) => (
-            <li key={option.number} data-testid={`letibot-card-option-${option.number}`}>
-              {`${position + 1}. ${option.label}`}
-            </li>
-          ))}
-        </ol>
-      )}
-      {card.options_note.length > 0 && (
-        <p className="text-text-secondary mt-2 text-xs italic">{card.options_note}</p>
-      )}
-      <p
-        className="text-text-secondary mt-2 text-xs italic"
+  const content = (
+    <>
+      <span
+        className={cn('shrink-0 text-sm font-semibold', statusClass(card.kind))}
+        aria-hidden="true"
+      >
+        {card.kind === 'question' ? '?' : '!'}
+      </span>
+      <span data-testid="letibot-card-text" className="text-text-primary min-w-0 flex-1 truncate">
+        {text}
+      </span>
+      <span
         data-testid="letibot-card-state"
         data-state={settled ? 'answered' : 'open'}
+        title={settled ? card.note : undefined}
+        className={cn(
+          'shrink-0 rounded-full px-2 py-0.5 text-xs whitespace-nowrap',
+          settled
+            ? 'bg-surface-tertiary text-text-secondary'
+            : 'bg-status-warning/15 text-status-warning',
+        )}
       >
-        {settled ? note || 'This card is no longer open' : 'Open — answer it above the prompt'}
-      </p>
-    </div>
+        {chip}
+      </span>
+    </>
+  );
+
+  const identity = {
+    'data-testid': 'letibot-card',
+    'data-letibot-card': card.kind,
+    'data-settled': settled ? 'true' : 'false',
+    'data-req-id': reqId || undefined,
+    'data-streaming': streaming ? 'true' : undefined,
+    title: tooltip(card),
+    className: 'not-prose my-1 flex w-full items-center gap-2 text-sm',
+  };
+
+  if (settled || streaming) {
+    return <div {...identity}>{content}</div>;
+  }
+  return (
+    <button
+      type="button"
+      {...identity}
+      aria-label={`Show the card: ${text}`}
+      onClick={() =>
+        requestCard({
+          conversationId: conversationId ?? '',
+          at: Date.now(),
+          reqId,
+          kind: card.kind,
+          title: card.title,
+          body: card.body,
+        })
+      }
+      className={cn(
+        identity.className,
+        'hover:bg-surface-tertiary -mx-2 rounded-lg px-2 py-0.5 text-left',
+      )}
+    >
+      {content}
+    </button>
   );
 }

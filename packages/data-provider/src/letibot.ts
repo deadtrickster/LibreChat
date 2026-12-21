@@ -26,6 +26,8 @@ export type LetibotCardContract = {
   free_text: boolean;
   settled: boolean;
   note: string;
+  /** What was answered in this chat: the chosen option's label, or the free reply. */
+  answer: string;
 };
 
 export type LetibotToolContract = {
@@ -40,7 +42,12 @@ export type LetibotToolContract = {
 
 export type LetibotSegment =
   | { type: 'text'; text: string }
-  | { type: 'card'; card: LetibotCardContract }
+  | {
+      type: 'card';
+      card: LetibotCardContract;
+      /** The fence is still streaming: the card is not whole yet and the dock does not hold it. */
+      streaming?: boolean;
+    }
   | { type: 'tool'; tool: LetibotToolContract };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -92,6 +99,7 @@ function cardContract(value: unknown): LetibotCardContract | null {
     free_text: typeof value.free_text === 'boolean' ? value.free_text : question,
     settled: value.settled === true,
     note: text(value.note),
+    answer: text(value.answer),
   };
 }
 
@@ -124,9 +132,51 @@ function fenceTag(line: string): 'card' | 'tool' | null {
   return null;
 }
 
+/** The string under `key` in JSON that is still arriving, whole or cut where the stream stopped. */
+function partialText(raw: string, pattern: RegExp): string {
+  let value = pattern.exec(raw)?.[1] ?? '';
+  // A cut inside the last escape drops that escape: what is whole is kept.
+  while (value.length > 0) {
+    try {
+      return JSON.parse(`"${value}"`);
+    } catch {
+      value = value.slice(0, -1);
+    }
+  }
+  return '';
+}
+
+/**
+ * The card of a fence that is still streaming, read from the JSON arrived so far: its kind once
+ * there, its title and question as far as they are there. The line a message draws needs nothing
+ * else, and fills in as more arrives.
+ */
+function streamingCard(raw: string): LetibotCardContract {
+  const kind = /"kind"\s*:\s*"(question|permission)"/.exec(raw)?.[1];
+  const question = kind !== 'permission';
+  return {
+    version: 1,
+    kind: question ? 'question' : 'permission',
+    title:
+      partialText(raw, /"title"\s*:\s*"((?:[^"\\]|\\.)*)"?/) ||
+      (question ? 'The session asks a question' : 'The session needs permission'),
+    body: partialText(raw, /"body"\s*:\s*"((?:[^"\\]|\\.)*)"?/),
+    because: '',
+    target: '',
+    options: [],
+    options_note: '',
+    reply: question,
+    free_text: question,
+    settled: false,
+    note: '',
+    answer: '',
+  };
+}
+
 /**
  * Split assistant content into readable text, tool rows and cards.
- * Incomplete fences are hidden while streaming; malformed ones stay text.
+ * A card fence still streaming is already its card; an incomplete tool fence is hidden until it
+ * ends; malformed ones stay text.
  */
 export function parseLetibotSegments(content: string): LetibotSegment[] {
   const lines = content.replace(/\r\n/g, '\n').split('\n');
@@ -151,8 +201,14 @@ export function parseLetibotSegments(content: string): LetibotSegment[] {
       close++;
     }
     if (close >= lines.length) {
-      // The fence has not finished streaming: hide it until it does.
       flush();
+      if (tag === 'card') {
+        segments.push({
+          type: 'card',
+          card: streamingCard(lines.slice(i + 1).join('\n')),
+          streaming: true,
+        });
+      }
       return segments;
     }
     const raw = lines.slice(i + 1, close).join('\n');
@@ -205,8 +261,17 @@ export function parseLetibotSegments(content: string): LetibotSegment[] {
   return segments;
 }
 
-/** The settled version of a card message: JSON `settled`/`note`, or the legacy note line. */
-export function settleLetibotCardText(content: string, note: string): string {
+/**
+ * The settled version of a card message: JSON `settled`/`note` and, for an answer given in this
+ * chat, `answer`; or the legacy note line. Of several cards in one message, the first `matches`
+ * accepts is the one settled.
+ */
+export function settleLetibotCardText(
+  content: string,
+  note: string,
+  answer = '',
+  matches: (card: LetibotCardContract) => boolean = () => true,
+): string {
   const lines = content.replace(/\r\n/g, '\n').split('\n');
   for (let i = 0; i < lines.length; i++) {
     if (lines[i].trim() !== '```' + LETIBOT_CARD_FENCE) {
@@ -223,10 +288,20 @@ export function settleLetibotCardText(content: string, note: string): string {
     if (!card) {
       break;
     }
-    if (card.settled && card.note === note) {
+    if (!matches(card)) {
+      continue;
+    }
+    if (card.settled && card.note === note && card.answer === answer) {
       return content;
     }
-    lines.splice(i + 1, close - i - 1, JSON.stringify({ ...card, settled: true, note }));
+    // The answer is written only where there is one; the key order is the contract's.
+    const { answer: before, ...rest } = card;
+    const kept = answer || before;
+    lines.splice(
+      i + 1,
+      close - i - 1,
+      JSON.stringify({ ...rest, settled: true, note, ...(kept ? { answer: kept } : {}) }),
+    );
     return lines.join('\n');
   }
   const legacy = `_(${note})_`;
@@ -257,6 +332,8 @@ export type LetibotAnswerPayload = {
   endpoint: string;
   model: string;
   req_id: string;
+  /** The conversation being answered in: the server settles the card's message line there. */
+  conversation_id?: string;
   choice?: number;
   text?: string;
 };

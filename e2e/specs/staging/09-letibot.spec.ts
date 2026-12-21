@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import { expect, request as pwRequest, test } from '@playwright/test';
 import {
   answerOnScreen,
@@ -6,6 +8,7 @@ import {
   expectAlive,
   messageBodies,
   open,
+  openChat,
   send,
 } from './helpers';
 
@@ -39,14 +42,21 @@ test('letibot endpoint: session model listed, card and tool rows render natively
   await expect(page.getByText(/is not available for/)).toHaveCount(0);
   await answerOnScreen(alex, id, 'One question before I go on');
 
-  // The message's card is read-only history: its options are listed, no button answers it.
+  // The message's card is one line: its question and an open chip, no options, no box. It is a
+  // button that opens the dock at that card; the dock is where the card is answered.
   const card = page.getByTestId('letibot-card').last();
   await expect(card).toBeVisible();
-  await expect(card.locator('h3')).toHaveText('The session asks a question');
-  await expect(card.getByTestId('letibot-card-option-1')).toHaveText(/postgres/);
-  await expect(card.getByTestId('letibot-card-option-2')).toHaveText(/sqlite/);
-  await expect(card.getByRole('button')).toHaveCount(0);
+  await expect(card).toHaveAttribute('data-letibot-card', 'question');
+  await expect(card).toHaveAttribute('data-settled', 'false');
+  await expect(card.getByTestId('letibot-card-text')).toHaveText(
+    'Which database should the e2e migration target?',
+  );
+  await expect(card.getByTestId('letibot-card-options')).toHaveCount(0);
+  // Scoped to the message bodies: an element outside the transcript repeats the message's raw text.
+  await expect(messageBodies(page).filter({ hasText: 'the schema depends on it' })).toHaveCount(0);
   await expect(card.getByTestId('letibot-card-state')).toHaveAttribute('data-state', 'open');
+  await expect(card.getByTestId('letibot-card-state')).toHaveText('open');
+  await expect(card).toHaveRole('button');
   await expect(page.getByTestId('letibot-tool').first()).toBeVisible();
   await expect
     .soft(page.getByTestId('letibot-status').last(), 'status chip once the turn ended')
@@ -70,6 +80,75 @@ test('letibot endpoint: session model listed, card and tool rows render natively
       expect.objectContaining({ model: SESSION, req_id: 'req-e2e-1', choice: 1, text: null }),
     ]);
   await expect(dock).toHaveCount(0);
+
+  // The line the answer settled: answered with the choice, and no longer a button. The fence the
+  // server saved says the same (in the message's parts; a saved turn keeps no `text`), so it
+  // survives a reload.
+  await expect(card).toHaveAttribute('data-settled', 'true');
+  await expect(card.getByTestId('letibot-card-state')).toHaveAttribute('data-state', 'answered');
+  await expect(card.getByTestId('letibot-card-state')).toHaveText('answered: postgres');
+  await expect(card).not.toHaveRole('button');
+  const saved: { text?: string; content?: { text?: string }[] }[] = await (
+    await alex.api.get(`/api/messages/${id}`)
+  ).json();
+  const texts = saved.flatMap((m) => [
+    m.text ?? '',
+    ...(m.content ?? []).map((part) => part.text ?? ''),
+  ]);
+  const fences = texts.filter((text) => text.includes('```letibot-card'));
+  expect(fences).toHaveLength(1);
+  expect(fences[0]).toContain('"settled":true,"note":"answered in this chat","answer":"postgres"');
+
+  // A second question is one open line again; the dock is back, and clicking the line opens the
+  // dock at that card even from its hidden pill.
+  await send(page, 'one more before going on');
+  // A saved turn keeps its text in its parts and none in `text`.
+  await expect
+    .poll(
+      async () => {
+        const list: { isCreatedByUser?: boolean; unfinished?: boolean; content?: unknown }[] =
+          await (await alex.api.get(`/api/messages/${id}`)).json();
+        return list.filter(
+          (m) =>
+            !m.isCreatedByUser &&
+            !m.unfinished &&
+            JSON.stringify(m.content ?? '').includes('One question before I go on'),
+        ).length;
+      },
+      { timeout: 60_000, message: 'the second answer saved' },
+    )
+    .toBe(2);
+  await openChat(alex, id);
+  const lines = page.getByTestId('letibot-card');
+  await expect(lines).toHaveCount(2);
+  await expect(lines.last()).toHaveAttribute('data-settled', 'false');
+  await expect(lines.last().getByTestId('letibot-card-state')).toHaveAttribute(
+    'data-state',
+    'open',
+  );
+  await expect(dock).toBeVisible();
+  await page.getByTestId('letibot-card-hide').click();
+  await expect(page.getByTestId('letibot-card-pill')).toBeVisible();
+  await lines.last().click();
+  await expect(dock).toBeVisible();
+  await expect(dock).toHaveAttribute('data-req-id', 'req-e2e-1');
+  await expect(page.getByTestId('letibot-card-pill')).toHaveCount(0);
+  // At the suite's viewport the dock the click opened covers the newest line (the composer's
+  // clearance does not grow with the dock). The shot is taken on a taller one, with the answered
+  // line and the open one above the dock.
+  await page.setViewportSize({ width: 1400, height: 1100 });
+  await expect
+    .poll(async () => {
+      const line = await lines.last().boundingBox();
+      const opened = await dock.boundingBox();
+      return !!line && !!opened && line.y + line.height <= opened.y;
+    })
+    .toBe(true);
+  const shots = process.env.E2E_REPORT_DIR ? path.join(process.env.E2E_REPORT_DIR, 'screens') : '';
+  if (shots) {
+    fs.mkdirSync(shots, { recursive: true });
+    await page.screenshot({ path: path.join(shots, 'card-lines-open-answered.png') });
+  }
 
   await expectAlive(alex);
   await close(alex);
