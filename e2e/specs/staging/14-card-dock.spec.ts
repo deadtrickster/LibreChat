@@ -6,6 +6,8 @@ import { close, conversationId, expectAlive, open, openChat, send, waitForAnswer
 
 const MOCK = process.env.E2E_MOCK_URL ?? 'http://localhost:3381';
 const SESSION = 'artifacts@staging';
+/** The badge/island test gets a session of its own: the summary counts per session model. */
+const ISLAND_SESSION = 'notes@staging';
 const SHOTS = process.env.E2E_REPORT_DIR ? path.join(process.env.E2E_REPORT_DIR, 'screens') : '';
 
 /** A card in head-api's `/cards` shape, as the mock's control route takes it. */
@@ -17,13 +19,14 @@ const card = (req_id: string, title: string, body: string, choices: string[]) =>
   free_reply: true,
 });
 
-const THREE_CARDS = {
-  [SESSION]: [
+const threeCards = (model: string) => ({
+  [model]: [
     card('req-1', 'The session asks a question', 'Which database?', ['postgres', 'sqlite']),
     card('req-2', 'Second question from the session', 'Which port?', ['5432', '6432', '7432']),
     card('req-3', 'Third question from the session', 'Which host?', ['localhost']),
   ],
-};
+});
+const THREE_CARDS = threeCards(SESSION);
 
 type MockState = {
   cards: Record<string, { req_id: string }[]>;
@@ -48,14 +51,15 @@ async function openIds(mock: APIRequestContext): Promise<string[]> {
 }
 
 /**
- * A tab switch: React Query refetches on window focus through `visibilitychange`, so the page
- * reads hidden and then visible again. This is the refetch the notify push also triggers.
+ * A tab switch: React Query refetches on window focus through `visibilitychange` (a bubbling
+ * event, as the browser fires it), so the page reads hidden and then visible again. This is the
+ * refetch the notify push also triggers.
  */
 async function refocus(page: Page) {
   await page.evaluate(() => {
     const set = (value: string) => {
       Object.defineProperty(document, 'visibilityState', { value, configurable: true });
-      document.dispatchEvent(new Event('visibilitychange'));
+      document.dispatchEvent(new Event('visibilitychange', { bubbles: true }));
     };
     set('hidden');
     set('visible');
@@ -180,7 +184,7 @@ test('the badge, the tab title and the island follow cards waiting elsewhere', a
   await mock.post('/_mock/head/reset');
   await letibotKey(alex);
 
-  const waitingId = await letibotChat(alex, SESSION, 'artifacts', 'artifacts badge e2e');
+  const waitingId = await letibotChat(alex, ISLAND_SESSION, 'notes', 'notes badge e2e');
   await page.goto('/c/new?endpoint=Mock&model=mock-chat');
   await expect(page.getByTestId('text-input')).toBeVisible();
   await send(page, 'island e2e');
@@ -192,7 +196,8 @@ test('the badge, the tab title and the island follow cards waiting elsewhere', a
     page.evaluate(() => Number(/^\((\d+)\) /.exec(document.title)?.[1] ?? 0));
   await openChat(alex, waitingId);
 
-  await mock.post('/_mock/head/cards', { data: THREE_CARDS });
+  const islandCards = threeCards(ISLAND_SESSION);
+  await mock.post('/_mock/head/cards', { data: islandCards });
   await refocus(page);
 
   const row = page.locator(`[data-conversation-id="${waitingId}"]`);
@@ -200,14 +205,16 @@ test('the badge, the tab title and the island follow cards waiting elsewhere', a
   await expect(page.getByTestId('letibot-card-dock')).toBeVisible();
   await page.getByTestId('letibot-card-hide').click();
   await expect(page.getByTestId('letibot-card-pill')).toBeVisible();
+  await shot(page, 'badge-tab-title');
 
   // Cards waiting in another chat raise the island, which re-opens that chat with its dock.
   await openChat(alex, elsewhereId);
   const island = page.getByTestId('letibot-card-island');
-  await expect(island).toContainText('3 cards in artifacts');
+  await expect(island).toContainText('3 cards in notes');
   await expect(
     page.locator(`[data-conversation-id="${waitingId}"]`).getByTestId('letibot-card-badge'),
   ).toHaveText('3');
+  await shot(page, 'island');
   await page.getByTestId('letibot-card-island-open').click();
   await page.waitForURL(new RegExp(`/c/${waitingId}`));
   await expect(page.getByTestId('letibot-card-dock')).toBeVisible();
@@ -215,25 +222,25 @@ test('the badge, the tab title and the island follow cards waiting elsewhere', a
 
   // Dismissed, the island stays away until another card arrives there.
   await openChat(alex, elsewhereId);
-  await expect(island).toContainText('3 cards in artifacts');
+  await expect(island).toContainText('3 cards in notes');
   await page.getByTestId('letibot-card-island-dismiss').click();
   await expect(island).toHaveCount(0);
   const fourCards = {
-    [SESSION]: [
-      ...THREE_CARDS[SESSION],
+    [ISLAND_SESSION]: [
+      ...islandCards[ISLAND_SESSION],
       card('req-4', 'Fourth question from the session', 'Which region?', ['eu']),
     ],
   };
   await mock.post('/_mock/head/cards', { data: fourCards });
   await refocus(page);
-  await expect(island).toContainText('4 cards in artifacts');
+  await expect(island).toContainText('4 cards in notes');
   await expect(
     page.locator(`[data-conversation-id="${waitingId}"]`).getByTestId('letibot-card-badge'),
   ).toHaveText('4');
 
   // The tab title prefixes the open-card total on top of the unseen chats. Both counts are
   // read within one refetch of each other so an unseen stamp cannot move the difference.
-  await mock.post('/_mock/head/cards', { data: { [SESSION]: [] } });
+  await mock.post('/_mock/head/cards', { data: { [ISLAND_SESSION]: [] } });
   await refocus(page);
   await expect(island).toHaveCount(0);
   const withoutCards = await titleCount();
