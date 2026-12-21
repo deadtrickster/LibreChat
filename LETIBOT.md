@@ -404,10 +404,10 @@ endpoints:
   `pairId` bound to the user, and answers `{pairId, code, expires_in, expires_at, interval}`.
   `account_hint` is the user's username, name or email cut to `[A-Za-z0-9._@-]`.
 - `pair/poll` forwards pending / expired / denied to the browser. On `approved` it stores the
-  token as that user's key for the endpoint (`JSON {apiKey, baseURL}`, no expiry, in the
-  configured credentials write format) and answers `{state:'approved', label}`; the pairing is
-  dropped, so a second poll is 404. A pairing past its own expiry reads `expired` without asking
-  head-api.
+  token as that user's key for the endpoint (`JSON {apiKey, baseURL}`, no expiry - the `expiresAt`
+  field is unset so the Key TTL index cannot delete a paired token, in the configured credentials
+  write format) and answers `{state:'approved', label}`; the pairing is dropped, so a second poll
+  is 404. A pairing past its own expiry reads `expired` without asking head-api.
 - `pair/cancel` asks head-api to cancel and drops the pairing.
 - head-api's 400 and 429 keep their status; anything else reads 502 with head-api's message.
 - The pairings live in the API process, so a restart forgets them: the browser starts again.

@@ -35,7 +35,7 @@ jest.mock('~/server/middleware/config/app', () => (req, _res, next) => {
 });
 
 const letibot = require('./letibot');
-const { getUserKey } = require('~/models');
+const { getUserKey, getUserKeyExpiry, updateUserKey } = require('~/models');
 
 const app = express();
 app.use(express.json());
@@ -235,6 +235,38 @@ describe('/api/letibot/pair/poll', () => {
     const Key = mongoose.models.Key;
     const row = await Key.findOne({ userId: USER, name: ENDPOINT }).lean();
     expect(row.value.startsWith('v3:')).toBe(false);
+    expect(JSON.parse(await getUserKey({ userId: USER, name: ENDPOINT })).apiKey).toBe(TOKEN);
+  });
+
+  test('the paired key never expires, so the TTL index cannot delete it', async () => {
+    const { pairId } = await started();
+    headAnswers(200, { state: 'approved', token: TOKEN, label: 'librechat:alex' });
+    await poll(pairId).expect(200);
+
+    const Key = mongoose.models.Key;
+    const row = await Key.findOne({ userId: USER, name: ENDPOINT }).lean();
+    expect(row.expiresAt).toBeUndefined();
+    expect(await getUserKeyExpiry({ userId: USER, name: ENDPOINT })).toEqual({
+      expiresAt: 'never',
+    });
+  });
+
+  test('re-pairing a key that had an expiry clears it', async () => {
+    await updateUserKey({
+      userId: USER,
+      name: ENDPOINT,
+      value: JSON.stringify({ apiKey: 'old-token', baseURL: HEAD }),
+      expiresAt: new Date(Date.now() + 12 * 3600 * 1000),
+    });
+    expect((await getUserKeyExpiry({ userId: USER, name: ENDPOINT })).expiresAt).toBeInstanceOf(
+      Date,
+    );
+
+    const { pairId } = await started();
+    headAnswers(200, { state: 'approved', token: TOKEN, label: 'librechat:alex' });
+    await poll(pairId).expect(200);
+
+    expect((await getUserKeyExpiry({ userId: USER, name: ENDPOINT })).expiresAt).toBe('never');
     expect(JSON.parse(await getUserKey({ userId: USER, name: ENDPOINT })).apiKey).toBe(TOKEN);
   });
 
