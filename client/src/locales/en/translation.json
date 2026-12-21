@@ -4753,6 +4753,7 @@
   "com_ui_stl_fullscreen": "Fullscreen",
   "com_ui_stl_malformed": "This STL file could not be read",
   "com_ui_stl_open_viewer": "Open 3D viewer",
+  "com_ui_stl_reset_view": "Reset view",
   "com_ui_stl_too_large": "This STL file is too large to view here (limit 50 MB)",
   "com_ui_stl_too_many_triangles": "This model has too many triangles to view here",
   "com_ui_stl_triangles": "{{0}} triangles",
