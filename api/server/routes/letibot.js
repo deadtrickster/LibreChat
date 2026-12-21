@@ -17,13 +17,25 @@ const crypto = require('node:crypto');
 const express = require('express');
 const mongoose = require('mongoose');
 const { v4: uuidv4 } = require('uuid');
-const { getCustomEndpointConfig } = require('@librechat/api');
+const {
+  getCustomEndpointConfig,
+  summarizeOpenCards,
+  fetchLetibotCards,
+  answerLetibotCard,
+  isLetibotEndpoint,
+  letibotEvents,
+  emitLetibotCardOpened,
+  emitLetibotCardResolved,
+  LETIBOT_CARD_OPENED,
+  LETIBOT_CARD_RESOLVED,
+} = require('@librechat/api');
 const { Constants, extractEnvVariable, settleLetibotCardText } = require('librechat-data-provider');
 const { logger } = require('@librechat/data-schemas');
 const requireJwtAuth = require('~/server/middleware/requireJwtAuth');
 const configMiddleware = require('~/server/middleware/config/app');
 const {
   updateUserKey,
+  getUserKeyValues,
   getMessages,
   saveConvo,
   saveMessage,
@@ -73,6 +85,35 @@ function notifyConfig() {
 }
 
 const present = (value) => typeof value === 'string' && value.trim().length > 0;
+
+/** The event bus is in-process: a listener that throws must never fail the notification. */
+function emitCardOpened(event) {
+  try {
+    emitLetibotCardOpened(event);
+  } catch (error) {
+    logger.warn('[letibot] card-opened listener failed', error?.message);
+  }
+}
+
+function emitCardResolved(event) {
+  try {
+    emitLetibotCardResolved(event);
+  } catch (error) {
+    logger.warn('[letibot] card-resolved listener failed', error?.message);
+  }
+}
+
+/** The configured custom endpoints that are letibot sessions. */
+function letibotEndpoints(appConfig) {
+  const definitions = appConfig?.endpoints?.custom;
+  if (!Array.isArray(definitions)) {
+    return [];
+  }
+  return definitions
+    .filter(isLetibotEndpoint)
+    .map((endpoint) => endpoint.name)
+    .filter(present);
+}
 
 /**
  * Every model string a conversation with this session may be stored under. A session's
@@ -141,9 +182,12 @@ async function handleCard(res, config, body) {
     label,
     session_id: sessionId,
     model_id: modelId,
-    decision_id: decisionId,
+    decision_id,
+    req_id: reqId,
     markdown,
   } = body;
+  /* head-api names the card with `req_id`; older senders name it `decision_id`. */
+  const decisionId = present(decision_id) ? decision_id : reqId;
   if (
     !present(label) ||
     !present(sessionId) ||
@@ -204,6 +248,7 @@ async function handleCard(res, config, body) {
       letibotDecisionId: decisionId,
       letibotSessionId: sessionId,
       letibotModelId: modelId,
+      ...(present(reqId) && { letibotReqId: reqId.trim() }),
     },
   };
   const saved =
@@ -212,6 +257,12 @@ async function handleCard(res, config, body) {
   // The same read-state stamp a real reply gets: the sidebar shows the chat as unread until the
   // person opens it.
   await stampConvoLastResponse(userId, convo.conversationId, plain.messageId);
+  emitCardOpened({
+    userId,
+    conversationId: convo.conversationId,
+    title: convo.title ?? '',
+    reqId: present(reqId) ? reqId.trim() : null,
+  });
   return res.json({
     ok: true,
     conversationId: convo.conversationId,
@@ -233,7 +284,8 @@ function resolvedText(text, note) {
 }
 
 async function handleResolved(res, config, body) {
-  const { label, session_id: sessionId, model_id: modelId, decision_id: decisionId } = body;
+  const { label, session_id: sessionId, model_id: modelId, decision_id, req_id: reqId } = body;
+  const decisionId = present(decision_id) ? decision_id : reqId;
   if (!present(label) || !present(sessionId) || !present(modelId) || !present(decisionId)) {
     return res
       .status(400)
@@ -292,6 +344,11 @@ async function handleResolved(res, config, body) {
       { context: 'letibot.notify.resolved' },
     );
   }
+  emitCardResolved({
+    userId,
+    conversationId: convo.conversationId,
+    reqId: present(reqId) ? reqId.trim() : decisionId,
+  });
   return res.json({
     ok: true,
     updated: true,
@@ -322,6 +379,128 @@ router.post('/notify', async (req, res) => {
     logger.error('[letibot] notify failed', error);
     return res.status(500).json({ error: 'notification failed' });
   }
+});
+
+/** The user's own stored key is the only key a card request carries. */
+const cardsDeps = () => ({ getUserKeyValues });
+
+function cardsFailure(res, result) {
+  return res.status(result.status).json({ error: result.error });
+}
+
+/**
+ * The session's open cards, oldest first. The client shows one at a time and answers by `req_id`;
+ * a chat message is always a prompt.
+ */
+router.get('/cards', requireJwtAuth, configMiddleware, async (req, res) => {
+  const endpoint = typeof req.query.endpoint === 'string' ? req.query.endpoint.trim() : '';
+  const model = typeof req.query.model === 'string' ? req.query.model : '';
+  const result = await fetchLetibotCards(cardsDeps(), {
+    appConfig: req.config,
+    userId: req.user.id,
+    endpoint,
+    model,
+  });
+  if (!result.ok) {
+    return cardsFailure(res, result);
+  }
+  return res.json({ cards: result.cards });
+});
+
+/** Answer exactly the card named by `req_id`: a choice index or free text, never both. */
+router.post('/cards/answer', requireJwtAuth, configMiddleware, async (req, res) => {
+  const body = req.body ?? {};
+  const endpoint = typeof body.endpoint === 'string' ? body.endpoint.trim() : '';
+  const result = await answerLetibotCard(cardsDeps(), {
+    appConfig: req.config,
+    userId: req.user.id,
+    endpoint,
+    model: typeof body.model === 'string' ? body.model : '',
+    reqId: typeof body.req_id === 'string' ? body.req_id : '',
+    choice: body.choice,
+    text: body.text,
+  });
+  if (!result.ok) {
+    return cardsFailure(res, result);
+  }
+  return res.json({ answered: true });
+});
+
+/** Open cards across every letibot conversation this user owns, for the sidebar badge and island. */
+router.get('/cards/open', requireJwtAuth, configMiddleware, async (req, res) => {
+  const names = letibotEndpoints(req.config);
+  if (names.length === 0) {
+    return res.json({ total: 0, conversations: [] });
+  }
+  const rows = await mongoose.models.Conversation.find({
+    user: req.user.id,
+    endpoint: { $in: names },
+  })
+    .select({ conversationId: 1, title: 1, endpoint: 1, model: 1 })
+    .sort({ updatedAt: -1 })
+    .limit(200)
+    .lean();
+  const summary = await summarizeOpenCards(cardsDeps(), {
+    appConfig: req.config,
+    userId: req.user.id,
+    conversations: rows.map((row) => ({
+      conversationId: row.conversationId,
+      title: row.title ?? '',
+      endpoint: row.endpoint ?? '',
+      model: row.model ?? '',
+    })),
+  });
+  return res.json(summary);
+});
+
+const EVENTS_PING_MS = 25_000;
+
+/**
+ * Live card events of one user: a notify push for any of their conversations wakes the browser to
+ * refetch its open cards. Server-sent, authenticated by the usual JWT.
+ */
+router.get('/events', requireJwtAuth, (req, res) => {
+  const userId = req.user?.id;
+  if (!userId) {
+    return res.status(401).end();
+  }
+  res.setHeader('Content-Type', 'text/event-stream');
+  res.setHeader('Cache-Control', 'no-cache, no-transform');
+  res.setHeader('Connection', 'keep-alive');
+  res.setHeader('X-Accel-Buffering', 'no');
+  res.flushHeaders();
+
+  let closed = false;
+  const write = (event) => {
+    if (!closed) {
+      res.write(`event: cards\ndata: ${JSON.stringify(event)}\n\n`);
+    }
+  };
+  const onOpened = (event) => {
+    if (event.userId === userId) {
+      write({
+        type: 'card-opened',
+        conversationId: event.conversationId,
+        title: event.title,
+        reqId: event.reqId,
+      });
+    }
+  };
+  const onResolved = (event) => {
+    if (event.userId === userId) {
+      write({ type: 'card-resolved', conversationId: event.conversationId, reqId: event.reqId });
+    }
+  };
+  letibotEvents.on(LETIBOT_CARD_OPENED, onOpened);
+  letibotEvents.on(LETIBOT_CARD_RESOLVED, onResolved);
+  res.write(': ready\n\n');
+  const ping = setInterval(() => !closed && res.write(': ping\n\n'), EVENTS_PING_MS);
+  req.on('close', () => {
+    closed = true;
+    clearInterval(ping);
+    letibotEvents.off(LETIBOT_CARD_OPENED, onOpened);
+    letibotEvents.off(LETIBOT_CARD_RESOLVED, onResolved);
+  });
 });
 
 /** Pairings waiting on a spoken `/login chat <code>` at a letibot head. */

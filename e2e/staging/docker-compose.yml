@@ -68,6 +68,9 @@ services:
       - MOCK_PORT=8000
       - MOCK_FIRST_TOKEN_DELAY=${MOCK_FIRST_TOKEN_DELAY:-1}
       - MOCK_CHUNK_DELAY=${MOCK_CHUNK_DELAY:-0.05}
+    ports:
+      # The specs seed letibot cards and read the mock's log from the host.
+      - "127.0.0.1:${STAGING_MOCK_PORT:-3381}:8000"
     volumes:
       - ./mock:/mock:ro
 

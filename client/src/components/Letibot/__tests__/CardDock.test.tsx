@@ -1,0 +1,187 @@
+import React from 'react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import type { LetibotHeadCard } from 'librechat-data-provider';
+
+const mockGet = jest.fn();
+const mockPost = jest.fn();
+
+jest.mock('librechat-data-provider', () => {
+  const actual = jest.requireActual('librechat-data-provider');
+  return {
+    ...actual,
+    request: {
+      ...actual.request,
+      get: (...args: unknown[]) => mockGet(...args),
+      post: (...args: unknown[]) => mockPost(...args),
+    },
+  };
+});
+
+import LetibotCardDock from '../CardDock';
+import { letibotCardsHiddenKey } from '../storage';
+
+const card = (req_id: string, over: Partial<LetibotHeadCard> = {}): LetibotHeadCard => ({
+  req_id,
+  kind: 'question',
+  title: 'The session asks a question',
+  body: 'Which database?',
+  choices: [
+    { index: 1, label: 'postgres' },
+    { index: 2, label: 'sqlite' },
+  ],
+  free_reply: true,
+  created_ms: 1734567890000,
+  ...over,
+});
+
+let cards: LetibotHeadCard[] = [];
+
+type DockProps = React.ComponentProps<typeof LetibotCardDock>;
+
+function renderDock(props: Partial<DockProps> = {}) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const view = (next: Partial<DockProps>) => (
+    <QueryClientProvider client={client}>
+      <LetibotCardDock
+        conversationId="c-1"
+        endpoint="letibot"
+        model="session@host"
+        {...props}
+        {...next}
+      />
+    </QueryClientProvider>
+  );
+  const result = render(view({}));
+  return { ...result, update: (next: Partial<DockProps>) => result.rerender(view(next)) };
+}
+
+beforeEach(() => {
+  cards = [card('req-1'), card('req-2', { title: 'Second card', body: 'Pick one' })];
+  localStorage.clear();
+  mockGet.mockImplementation((url: string) => {
+    if (url.includes('/api/letibot/cards?')) {
+      return Promise.resolve({ cards });
+    }
+    return Promise.resolve({ total: 0, conversations: [] });
+  });
+  mockPost.mockImplementation((_url: string, payload: { req_id: string }) => {
+    cards = cards.filter((entry) => entry.req_id !== payload.req_id);
+    return Promise.resolve({ answered: true });
+  });
+});
+
+test('shows one card at a time and arrows and digits address exactly that card', async () => {
+  renderDock();
+  const dock = await screen.findByTestId('letibot-card-dock');
+  expect(screen.getByTestId('letibot-card-count')).toHaveTextContent('1 of 2');
+  expect(dock).toHaveAttribute('data-req-id', 'req-1');
+
+  fireEvent.click(screen.getByTestId('letibot-card-next'));
+  expect(screen.getByTestId('letibot-card-count')).toHaveTextContent('2 of 2');
+  expect(dock).toHaveAttribute('data-req-id', 'req-2');
+  expect(dock).toHaveTextContent('Second card');
+
+  fireEvent.keyDown(dock, { key: 'ArrowLeft' });
+  expect(screen.getByTestId('letibot-card-count')).toHaveTextContent('1 of 2');
+
+  fireEvent.keyDown(dock, { key: '2' });
+  await waitFor(() =>
+    expect(mockPost).toHaveBeenCalledWith(expect.stringContaining('/api/letibot/cards/answer'), {
+      endpoint: 'letibot',
+      model: 'session@host',
+      req_id: 'req-1',
+      choice: 2,
+    }),
+  );
+  expect(mockGet).toHaveBeenCalledWith(expect.stringContaining('model=session%40host'));
+});
+
+test('answering a card posts its req_id and the other card stays', async () => {
+  renderDock();
+  await screen.findByTestId('letibot-card-dock');
+  fireEvent.click(screen.getByTestId('letibot-choice-1'));
+
+  await waitFor(() =>
+    expect(mockPost).toHaveBeenCalledWith(expect.stringContaining('/api/letibot/cards/answer'), {
+      endpoint: 'letibot',
+      model: 'session@host',
+      req_id: 'req-1',
+      choice: 1,
+    }),
+  );
+  await waitFor(() =>
+    expect(screen.getByTestId('letibot-card-dock')).toHaveAttribute('data-req-id', 'req-2'),
+  );
+  expect(screen.getByTestId('letibot-card-count')).toHaveTextContent('1 of 1');
+});
+
+test('a free reply is typed inside the card, not in the composer', async () => {
+  renderDock();
+  await screen.findByTestId('letibot-card-dock');
+  const input = screen.getByTestId('letibot-card-reply-input');
+  fireEvent.change(input, { target: { value: 'use sqlite please' } });
+  fireEvent.keyDown(input, { key: 'Enter' });
+
+  await waitFor(() =>
+    expect(mockPost).toHaveBeenCalledWith(expect.stringContaining('/api/letibot/cards/answer'), {
+      endpoint: 'letibot',
+      model: 'session@host',
+      req_id: 'req-1',
+      text: 'use sqlite please',
+    }),
+  );
+});
+
+test('a stale answer leaves the dock', async () => {
+  mockPost.mockImplementation((_url: string, payload: { req_id: string }) => {
+    cards = cards.filter((entry) => entry.req_id !== payload.req_id);
+    return Promise.reject({ response: { status: 409 } });
+  });
+  renderDock();
+  await screen.findByTestId('letibot-card-dock');
+  fireEvent.click(screen.getByTestId('letibot-choice-1'));
+
+  await waitFor(() =>
+    expect(screen.getByTestId('letibot-card-dock')).toHaveAttribute('data-req-id', 'req-2'),
+  );
+  expect(screen.getByTestId('letibot-card-count')).toHaveTextContent('1 of 1');
+  expect(screen.queryByTestId('letibot-card-error')).toBeNull();
+});
+
+test('hiding collapses the dock to a pill remembered for this conversation', async () => {
+  const first = renderDock();
+  await screen.findByTestId('letibot-card-dock');
+  fireEvent.click(screen.getByTestId('letibot-card-hide'));
+
+  expect(screen.queryByTestId('letibot-card-dock')).toBeNull();
+  expect(screen.getByTestId('letibot-card-pill')).toHaveTextContent('2 cards');
+  expect(localStorage.getItem(letibotCardsHiddenKey('c-1'))).toBe('1');
+  first.unmount();
+
+  renderDock();
+  const pill = await screen.findByTestId('letibot-card-pill');
+  expect(pill).toBeInTheDocument();
+  fireEvent.click(pill);
+  expect(await screen.findByTestId('letibot-card-dock')).toBeInTheDocument();
+  expect(localStorage.getItem(letibotCardsHiddenKey('c-1'))).toBeNull();
+});
+
+test('a conversation on another endpoint shows no dock and asks for nothing', async () => {
+  renderDock({ endpoint: 'Mock', model: 'mock-chat' });
+  expect(screen.queryByTestId('letibot-card-dock')).toBeNull();
+  expect(mockGet).not.toHaveBeenCalled();
+});
+
+test('a card the session raises inside a turn is listed once the turn ends', async () => {
+  cards = [];
+  const dock = renderDock({ generationActive: true });
+  await waitFor(() =>
+    expect(mockGet).toHaveBeenCalledWith(expect.stringContaining('/api/letibot/cards?')),
+  );
+  expect(screen.queryByTestId('letibot-card-dock')).toBeNull();
+
+  cards = [card('req-late')];
+  dock.update({ generationActive: false });
+  expect(await screen.findByTestId('letibot-card-dock')).toHaveAttribute('data-req-id', 'req-late');
+});

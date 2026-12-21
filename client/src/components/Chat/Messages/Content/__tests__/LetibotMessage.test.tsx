@@ -1,20 +1,7 @@
 import React from 'react';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { render, screen } from '@testing-library/react';
 import { ChatContext, MessageContext } from '@librechat/chat/react';
-import { dataService } from 'librechat-data-provider';
 import LetibotMessage from '../LetibotMessage';
-
-jest.mock('librechat-data-provider', () => {
-  const actual = jest.requireActual('librechat-data-provider');
-  return {
-    ...actual,
-    dataService: {
-      ...actual.dataService,
-      updateMessageContent: jest.fn().mockResolvedValue(undefined),
-      updateMessage: jest.fn().mockResolvedValue(undefined),
-    },
-  };
-});
 
 jest.mock('@librechat/chat/components', () => ({
   ToolCall: (props: {
@@ -89,15 +76,15 @@ const toolBlock = [
 function renderMessage(
   text: string,
   options: {
-    ask?: jest.Mock;
     isSubmitting?: boolean;
     isLetibot?: boolean;
     message?: Record<string, unknown>;
   } = {},
 ) {
-  const ask = options.ask ?? jest.fn();
   return render(
-    <ChatContext.Provider value={{ ask, conversation: { endpoint: 'letibot' } } as never}>
+    <ChatContext.Provider
+      value={{ ask: jest.fn(), conversation: { endpoint: 'letibot' } } as never}
+    >
       <MessageContext.Provider
         value={
           {
@@ -124,17 +111,19 @@ describe('letibot message rendering', () => {
     jest.restoreAllMocks();
   });
 
-  test('a structured question card draws buttons and hides the markdown fallback', () => {
+  test('a structured question card is history: options listed, no buttons, still open', () => {
     renderMessage(cardBlock(cardJson));
     expect(screen.getByTestId('letibot-card')).toHaveAttribute('data-letibot-card', 'question');
-    expect(screen.getByRole('button', { name: 'postgres' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'sqlite' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Reply…' })).toBeInTheDocument();
+    expect(screen.getByTestId('letibot-card-options')).toBeInTheDocument();
+    expect(screen.getByTestId('letibot-card-option-1')).toHaveTextContent('1. postgres');
+    expect(screen.getByTestId('letibot-card-option-2')).toHaveTextContent('2. sqlite');
+    expect(screen.queryByRole('button')).toBeNull();
     expect(screen.queryByTestId('md')).toBeNull();
+    expect(screen.getByTestId('letibot-card-state')).toHaveAttribute('data-state', 'open');
     expect(screen.getByTestId('letibot-status')).toHaveAttribute('data-status', 'waiting');
   });
 
-  test('a permission card shows allow_always disabled and its target', () => {
+  test('a permission card shows its target and options read-only', () => {
     renderMessage(
       cardBlock({
         ...cardJson,
@@ -145,16 +134,28 @@ describe('letibot message rendering', () => {
         free_text: false,
         reply: false,
         options: [
-          { number: 1, label: 'Allow this one', option_id: 'allow_once', kind: 'allow_once', disabled: false },
-          { number: 2, label: 'Always allow', option_id: 'allow_always', kind: 'allow_always', disabled: true },
+          {
+            number: 1,
+            label: 'Allow this one',
+            option_id: 'allow_once',
+            kind: 'allow_once',
+            disabled: false,
+          },
+          {
+            number: 2,
+            label: 'Always allow',
+            option_id: 'allow_always',
+            kind: 'allow_always',
+            disabled: true,
+          },
           { number: 3, label: 'Deny', option_id: 'deny', kind: 'reject_once', disabled: false },
         ],
       }),
     );
     expect(screen.getByTestId('letibot-card')).toHaveAttribute('data-letibot-card', 'permission');
     expect(screen.getByText('out.txt')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Always allow/ })).toBeDisabled();
-    expect(screen.queryByRole('button', { name: 'Reply…' })).toBeNull();
+    expect(screen.getByTestId('letibot-card-option-2')).toHaveTextContent('2. Always allow');
+    expect(screen.queryByRole('button')).toBeNull();
   });
 
   test('a tool fence renders a native row with name, target and outcome', () => {
@@ -176,44 +177,29 @@ describe('letibot message rendering', () => {
       output: 'boom',
     };
     renderMessage(
-      ['```letibot-tool', JSON.stringify(failed), '```', '<!-- letibot:fallback:start -->', '> read: notes.txt - failed', '<!-- letibot:fallback:end -->'].join(
-        '\n',
-      ),
+      [
+        '```letibot-tool',
+        JSON.stringify(failed),
+        '```',
+        '<!-- letibot:fallback:start -->',
+        '> read: notes.txt - failed',
+        '<!-- letibot:fallback:end -->',
+      ].join('\n'),
     );
     expect(screen.getByTestId('native-tool')).toHaveAttribute('data-status', 'failed');
     expect(screen.getByTestId('letibot-tool')).toHaveAttribute('data-outcome', 'failed');
   });
 
-  test('a settled card drops its buttons and shows the note', () => {
-    renderMessage(
-      cardBlock({ ...cardJson, settled: true, note: 'answered in a terminal head' }),
-    );
+  test('a settled card reads answered and the turn is done', () => {
+    renderMessage(cardBlock({ ...cardJson, settled: true, note: 'answered in a terminal head' }));
     expect(screen.queryByRole('button')).toBeNull();
-    expect(screen.getByTestId('letibot-card-note')).toHaveTextContent('answered in a terminal head');
-    expect(screen.getByTestId('letibot-status')).toHaveAttribute('data-status', 'done');
-  });
-
-  test('clicking an option answers with its number and settles the card in place', () => {
-    const update = dataService.updateMessageContent as jest.Mock;
-    update.mockClear();
-    const ask = jest.fn();
-    renderMessage(cardBlock(cardJson), { ask, message: { partIndex: 0 } });
-    fireEvent.click(screen.getByRole('button', { name: 'sqlite' }));
-    expect(ask).toHaveBeenCalledWith({ text: '2' });
-    expect(screen.queryByRole('button', { name: 'sqlite' })).toBeNull();
-    expect(screen.getByTestId('letibot-card-note')).toHaveTextContent('answered in this chat');
-    expect(screen.getByTestId('letibot-status')).toHaveAttribute('data-status', 'done');
-    expect(update).toHaveBeenCalledWith(
-      expect.objectContaining({
-        conversationId: 'c-1',
-        messageId: 'm-1',
-        index: 0,
-        text: expect.stringContaining('"settled":true'),
-      }),
+    expect(screen.getByTestId('letibot-card-state')).toHaveTextContent(
+      'answered in a terminal head',
     );
+    expect(screen.getByTestId('letibot-status')).toHaveAttribute('data-status', 'done');
   });
 
-  test('a legacy card without a fence still renders as a card', () => {
+  test('a legacy card without a fence still renders as read-only history', () => {
     const legacy = [
       '**The session asks a question**',
       'which database should the migration target?',
@@ -225,7 +211,8 @@ describe('letibot message rendering', () => {
     ].join('\n');
     renderMessage(legacy);
     expect(screen.getByTestId('letibot-card')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'postgres' })).toBeInTheDocument();
+    expect(screen.getByTestId('letibot-card-option-1')).toHaveTextContent('1. postgres');
+    expect(screen.queryByRole('button')).toBeNull();
     expect(screen.getByTestId('letibot-status')).toHaveAttribute('data-status', 'waiting');
   });
 
