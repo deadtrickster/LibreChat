@@ -1152,3 +1152,11 @@ export const socialConversationLeave = (conversationId: string) =>
 export const socialConversationMessages = (conversationId: string) =>
   `${social()}/conversations/${encodeURIComponent(conversationId)}/messages`;
 export const socialSharedConversations = () => `${social()}/conversations/shared`;
+
+/* Web push */
+export const push = () => `${BASE_URL}/api/push`;
+export const pushSubscribe = () => `${push()}/subscribe`;
+export const pushUnsubscribe = () => `${push()}/unsubscribe`;
+export const pushTest = () => `${push()}/test`;
+export const pushPrefs = () => `${push()}/prefs`;
+export const pushPresence = () => `${push()}/presence`;

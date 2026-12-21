@@ -595,8 +595,12 @@ class Handler(BaseHTTPRequestHandler):
         pass
 
     def record(self, body):
+        entry = {"t": time.time(), "method": self.command, "path": self.path, "body": body}
+        # A web push POST is checked by its headers (content-encoding, Authorization: vapid …).
+        if self.path.split("?")[0].startswith("/push"):
+            entry["headers"] = {k.lower(): v for k, v in self.headers.items()}
         with LOG_LOCK:
-            LOG.append({"t": time.time(), "method": self.command, "path": self.path, "body": body})
+            LOG.append(entry)
 
     def send_json(self, obj, status=200, headers=None):
         data = json.dumps(obj).encode()
@@ -693,35 +697,9 @@ class Handler(BaseHTTPRequestHandler):
             if body.get("stream"):
                 return self.stream(completion_chunks(model, *plan))
             return self.send_json(completion_json(model, *plan))
-        if path == "/head/v1/cards/answer":
-            if not (self.headers.get("Authorization") or "").startswith("Bearer "):
-                return self.send_json({"error": {"message": "no token"}}, 401)
-            status, payload = answer_head_card(body)
-            return self.send_json(payload, status)
-        if path == "/_mock/head/cards":
-            # The spec seeds open cards for a session model.
-            with CARDS_LOCK:
-                for model, cards in (body or {}).items():
-                    if model.startswith("_"):
-                        continue
-                    HEAD_CARDS[model] = [
-                        head_card(
-                            c.get("req_id"),
-                            c.get("title", "The session asks a question"),
-                            c.get("body", ""),
-                            c.get("choices", []),
-                            kind=c.get("kind", "question"),
-                            free_reply=c.get("free_reply", True),
-                            created_ms=c.get("created_ms"),
-                        )
-                        for c in cards
-                    ]
-                return self.send_json({"cards": HEAD_CARDS})
-        if path == "/_mock/head/reset":
-            with CARDS_LOCK:
-                HEAD_CARDS.clear()
-                HEAD_ANSWERS.clear()
-            return self.send_json({"ok": True})
+        if path.startswith("/push"):
+            # A push service only relays: it answers 201 and keeps the encrypted body in the log.
+            return self.send_json({"ok": True}, 201)
         if path == "/v1/audio/speech":
             return self.send_bytes(wav_silence(), "audio/wav")
         if path == "/v1/audio/transcriptions":

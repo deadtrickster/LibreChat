@@ -74,6 +74,8 @@ export interface SettingsContextValue {
   replyTabBadgeAllowed: boolean;
   replyNotificationsAllowed: boolean;
   replyNotificationSoundAllowed: boolean;
+  /** The server holds a VAPID key pair, so this deployment can send web push. */
+  webPushEnabled: boolean;
   analyticsConfigured: boolean;
 }
 

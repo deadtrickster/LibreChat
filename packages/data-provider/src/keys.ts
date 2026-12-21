@@ -220,6 +220,7 @@ export enum QueryKeys {
   socialGroups = 'socialGroups',
   socialConversationMembers = 'socialConversationMembers',
   socialSharedConversations = 'socialSharedConversations',
+  pushPrefs = 'pushPrefs',
 }
 
 // Dynamic query keys that require parameters
@@ -397,4 +398,8 @@ export enum MutationKeys {
   socialAddConversationMember = 'socialAddConversationMember',
   socialRemoveConversationMember = 'socialRemoveConversationMember',
   socialLeaveConversation = 'socialLeaveConversation',
+  subscribePush = 'subscribePush',
+  unsubscribePush = 'unsubscribePush',
+  testPush = 'testPush',
+  updatePushPrefs = 'updatePushPrefs',
 }

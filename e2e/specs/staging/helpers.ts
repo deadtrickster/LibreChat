@@ -1,5 +1,5 @@
 import zlib from 'zlib';
-import { expect, request as pwRequest, test } from '@playwright/test';
+import { expect, request as pwRequest } from '@playwright/test';
 import type { APIRequestContext, Browser, BrowserContext, Page } from '@playwright/test';
 
 export const PASSWORD = process.env.E2E_PASSWORD ?? 'staging-pass-1';
@@ -46,7 +46,7 @@ export async function apiAs(who: Who): Promise<{ api: APIRequestContext; userId:
 export async function open(
   browser: Browser,
   who: Who,
-  options: { hasTouch?: boolean } = {},
+  options: { hasTouch?: boolean; permissions?: string[] } = {},
 ): Promise<Session> {
   const context = await browser.newContext(options);
   await context.addInitScript(() => localStorage.setItem('navVisible', 'true'));

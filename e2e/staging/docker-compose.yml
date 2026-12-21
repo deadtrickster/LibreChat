@@ -73,6 +73,9 @@ services:
       - "127.0.0.1:${STAGING_MOCK_PORT:-3381}:8000"
     volumes:
       - ./mock:/mock:ro
+    # The push mock's /_log is read by the web-push spec, which runs on the host network.
+    ports:
+      - "127.0.0.1:${STAGING_MOCK_PORT:-3381}:8000"
 
 volumes:
   mongo-data:

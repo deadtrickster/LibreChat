@@ -112,6 +112,11 @@ A stack on top of LibreChat v0.8.9. Each patch is one commit with its tests.
   into the message, live for every participant of a shared chat. draw.io 31.1.8 is vendored under
   `client/public/drawio/` (Apache-2.0) and served same-origin, so nothing calls
   app.diagrams.net. See [draw.io diagrams](#drawio-diagrams).
+- **Web push notifications.** A card opened in a letibot session, an @mention of the user, and a
+  message in a shared chat they are not looking at reach their phone and desktop as a standard
+  Web Push notification (VAPID, `aes128gcm`), through the service worker. Settings > Notifications
+  holds "enable on this device", a test button and the three per-kind toggles. See
+  [Web push](#web-push).
 
 ## draw.io diagrams
 
@@ -343,6 +348,56 @@ Settings > Chat > Archive quick questions is off by default. Set to a number of 
 files away conversations with at most one user message, no pin, bookmark, share or project, and no
 activity for that long: they keep their last-activity date and appear under Archived chats. A
 conversation with a second user message is never archived.
+
+## Web push
+
+A notification leaves the server for the browser's own push service, so it arrives with no
+LibreChat tab open — on a phone that has the app added to the home screen, or on a desktop.
+
+- **Cards.** `POST /api/letibot/notify` with `type: 'card'` notifies the mapped account: the title
+  and body are the card's own words, the tag is `card:<decision_id>` so one card is one
+  notification and a burst is none, and the click opens that conversation.
+- **Mentions.** A message in a shared conversation that names someone (`@Sam`, `@Алекс` — the same
+  `resolveMentions` the composer uses) is a mention for each person it names, a person's message
+  and a persona's or assistant's reply alike. Tag `mention:<conversationId>`.
+- **Shared chat messages.** Any other message in a shared conversation the person is a member of,
+  from someone else (or from the AI), is a plain chat notification: tag is the conversation id, so
+  a burst in one chat collapses to one notification that shows the newest.
+- **Quiet while looking.** The open tab reports what it is looking at (`POST /api/push/presence`);
+  a visible, focused tab on that conversation silences its notifications, on the server and again
+  in the worker for the moment between sending and delivery. A blurred tab, another chat, or a
+  closed tab does not.
+- **Per kind.** Cards, mentions and shared-chat messages toggle separately (Settings >
+  Notifications); the preferences are per account, the subscription is per device.
+- **One device, one subscription.** A browser's subscription is stored in `push_subscriptions`
+  (`user, endpoint, keys, ua, created, last_ok`); a 404 or 410 from the push service deletes the
+  row, any other failure keeps it for the next notification. The endpoint and its keys are the
+  device's credentials: never logged, never returned by a route, and kept out of RUM telemetry
+  (`client/src/lib/rum/privacy.ts`).
+- **iOS** needs the app installed to the home screen (16.4+); Settings says so when a Safari tab
+  on iPhone or iPad asks for it.
+
+Server-side env — with the keys unset the feature is off and hides itself (`webPush` is absent from
+`/api/config`, every `/api/push/*` route answers 503, no settings row is shown):
+
+```sh
+npx web-push generate-vapid-keys --json   # into a 0600 file, never into a repo or a log
+VAPID_PUBLIC_KEY=...                      # the `publicKey` it prints
+VAPID_PRIVATE_KEY=...                     # the `privateKey` it prints
+VAPID_SUBJECT=mailto:ops@example.com      # contact for the push services
+WEB_PUSH_ALLOWED_ADDRESSES=mock:8000      # optional: host:port entries allowed a plain-http endpoint
+```
+
+`WEB_PUSH_ALLOWED_ADDRESSES` exists for a push service on a private network (the staging mock);
+every push endpoint is otherwise https and goes through the same SSRF guard as the other outbound
+calls.
+
+The routes (`api/server/routes/push.js`, all `requireJwtAuth`): `POST /api/push/subscribe`,
+`POST /api/push/unsubscribe`, `POST /api/push/test`, `GET|POST /api/push/prefs`,
+`POST /api/push/presence`. Logic is `packages/api/src/push` (VAPID signing, `aes128gcm`
+encryption, fan-out); the model, the transport and the presence map are
+`api/server/services/Push`. The worker half is `client/sw/push.js`, emitted as `sw-push.js` and
+pulled in beside `sw-heal.js` through workbox `importScripts`.
 
 ## Configuration
 
