@@ -9,6 +9,7 @@ import { QueryClient, QueryClientProvider, QueryCache, MutationCache } from '@ta
 import { FilesHostProvider, appFilesHost } from '~/Providers/FilesHostContext';
 import { ScreenshotProvider, useApiErrorBoundary } from './hooks';
 import WakeLockManager from '~/components/System/WakeLockManager';
+import UpdateWatcher from '~/components/System/UpdateWatcher';
 import QueryDevtoolsGate from '~/components/QueryDevtoolsGate';
 import LanguageSync from '~/components/System/LanguageSync';
 import DeploymentTheme from '~/Providers/DeploymentTheme';
@@ -92,6 +93,7 @@ const App = () => {
                       </FilesHostProvider>
                     </LazyImportProvider>
                     <WakeLockManager />
+                    <UpdateWatcher />
                     <QueryDevtoolsGate />
                     {/* Settings makes the app's root inert, so toasts live beside it. */}
                     <Notifications container={document.body} />

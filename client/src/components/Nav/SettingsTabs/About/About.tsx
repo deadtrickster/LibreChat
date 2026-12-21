@@ -1,10 +1,12 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { ReactNode } from 'react';
 import copy from 'copy-to-clipboard';
 import { Constants } from 'librechat-data-provider';
 import { CopyButton } from '@librechat/chat/components';
 import type { TStartupConfig } from 'librechat-data-provider';
 import { useGetStartupConfig } from '~/data-provider';
 import { useLocalize } from '~/hooks';
+import { clientBuildInfo } from '~/lib/pwa/clientBuild';
 
 const UNKNOWN_PLACEHOLDER = '—';
 
@@ -31,12 +33,13 @@ function buildDiagnosticsBlob(
     `Commit: ${buildInfo?.commit ?? UNKNOWN_PLACEHOLDER}`,
     `Branch: ${buildInfo?.branch ?? UNKNOWN_PLACEHOLDER}`,
     `Build date: ${formatBuildDate(buildInfo?.buildDate)}`,
+    `Client commit: ${clientBuildInfo.commit ?? UNKNOWN_PLACEHOLDER}`,
     `User agent: ${typeof navigator !== 'undefined' ? navigator.userAgent : UNKNOWN_PLACEHOLDER}`,
   ];
   return lines.join('\n');
 }
 
-function Row({ label, value }: { label: string; value: string }) {
+function Row({ label, value }: { label: string; value: ReactNode }) {
   return (
     <div className="flex items-center justify-between gap-4 py-2.5 first:pt-0 last:pb-0">
       <dt className="text-text-secondary">{label}</dt>
@@ -53,6 +56,10 @@ function About() {
 
   const buildInfo = startupConfig?.buildInfo;
   const version: string = Constants.VERSION;
+  /** The bundle answering for itself: a page left on an older build says so here, next to the
+   *  commit the server is serving. */
+  const clientBehindServer =
+    !!buildInfo?.commit && !!clientBuildInfo.commit && buildInfo.commit !== clientBuildInfo.commit;
 
   const diagnosticsBlob = useMemo(
     () => buildDiagnosticsBlob(version, buildInfo),
@@ -95,6 +102,17 @@ function About() {
         <Row
           label={localize('com_nav_about_build_date')}
           value={formatBuildDate(buildInfo?.buildDate)}
+        />
+        <Row
+          label={localize('com_nav_about_client_commit')}
+          value={
+            <span className="inline-flex items-center gap-2">
+              <span>{clientBuildInfo.commitShort ?? UNKNOWN_PLACEHOLDER}</span>
+              {clientBehindServer && (
+                <span className="text-text-warning">{localize('com_nav_about_client_stale')}</span>
+              )}
+            </span>
+          }
         />
       </dl>
 

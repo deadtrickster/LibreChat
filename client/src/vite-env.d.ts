@@ -10,3 +10,14 @@ interface ImportMetaEnv {
 interface ImportMeta {
   readonly env: ImportMetaEnv;
 }
+
+interface Window {
+  /** The build this page was bundled from, published by `main.jsx` for a console check and the
+   *  staging suite. */
+  __LC_BUILD__?: {
+    commit: string | null;
+    commitShort: string | null;
+    branch: string | null;
+    buildDate: string | null;
+  };
+}
