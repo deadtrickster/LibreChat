@@ -18,12 +18,14 @@ const useUserKey = (endpoint: string) => {
   const { mutateAsync, isLoading: isSaving } = useUpdateUserKeysMutation();
   const checkUserKey = useUserKeyQuery(keyName);
 
-  const status = checkUserKey.data;
-  /** The stored key's expiry, `never` included: `null` without a key, `undefined` while loading. */
-  const savedExpiry = status && (status.expiresAt || null);
+  /**
+   * The stored key's expiry: a date, or `'never'` for a key saved without one. The server
+   * answers `{ expiresAt: null }` when the user has no key stored, which must not read as
+   * `'never'` — the settings row, the composer and the header menu all decide from this.
+   */
   const getExpiry = useCallback(() => {
-    if (!status) {
-      return undefined;
+    if (checkUserKey.data?.expiresAt) {
+      return checkUserKey.data.expiresAt;
     }
     // Preserve the composer’s existing fallback; archive settings distinguish an unset key.
     return status.expiresAt || (archive ? undefined : 'never');

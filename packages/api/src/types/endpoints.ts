@@ -30,6 +30,12 @@ export type GetUserKeyValuesFunction = (params: {
   name: string;
 }) => Promise<UserKeyValues>;
 
+/** Function type for getting a stored user key's expiry: a date, `'never'`, or `null` when unset. */
+export type GetUserKeyExpiryFunction = (params: {
+  userId: string;
+  name: string;
+}) => Promise<{ expiresAt: Date | 'never' | null }>;
+
 /**
  * Database methods required for endpoint initialization
  * These are passed in at invocation time to allow for dependency injection
