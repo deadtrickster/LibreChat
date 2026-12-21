@@ -114,8 +114,8 @@ describe('resolveMentions', () => {
   });
 
   test('a name with a space matches whole; an email address is not a mention', () => {
-    const iliia = { userId: 'u-i', name: 'Iliia Khaprov', username: 'iliia' };
-    expect(resolveMentions('@Iliia Khaprov ping', { people: [iliia] }).people).toEqual([iliia]);
+    const sam = { userId: 'u-i', name: 'Sam Rivers', username: 'sam' };
+    expect(resolveMentions('@Sam Rivers ping', { people: [sam] }).people).toEqual([sam]);
     expect(resolveMentions('mail x@Alex.com', { people })).toEqual({
       people: [],
       personas: [],
