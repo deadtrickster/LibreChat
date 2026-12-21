@@ -64,7 +64,7 @@ export const useLetibotCardsQuery = (endpoint: string, model: string, enabled = 
 export const useLetibotOpenCardsQuery = (enabled = true) =>
   useQuery<LetibotOpenCards>([QueryKeys.letibotOpenCards], fetchLetibotOpenCards, {
     enabled,
-    staleTime: 5_000,
+    staleTime: 0,
     refetchOnWindowFocus: true,
     refetchInterval: LETIBOT_CARDS_POLL_MS,
     retry: false,
