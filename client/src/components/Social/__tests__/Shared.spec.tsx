@@ -75,4 +75,23 @@ describe('SharedMarker', () => {
     expect(await screen.findAllByTestId('convo-social-marker')).toHaveLength(1);
     expect(screen.getByTitle('com_social_shared_chat')).toBeInTheDocument();
   });
+
+  it('marks a shared chat when the first status request left before the auth header', async () => {
+    let calls = 0;
+    api.getSocialEnabled.mockImplementation(async () => {
+      calls += 1;
+      if (calls === 1) {
+        throw Object.assign(new Error('No auth token'), { response: { status: 401 } });
+      }
+      return { enabled: true };
+    });
+    renderSocial(
+      <SocialProvider>
+        <SharedMarker conversationId="c-shared" />
+      </SocialProvider>,
+    );
+    expect(
+      await screen.findByTestId('convo-social-marker', undefined, { timeout: 4000 }),
+    ).toBeInTheDocument();
+  });
 });
