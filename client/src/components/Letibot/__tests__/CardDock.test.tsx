@@ -1,6 +1,7 @@
 import React from 'react';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryKeys } from 'librechat-data-provider';
 import type { LetibotHeadCard } from 'librechat-data-provider';
 
 const mockGet = jest.fn();
@@ -53,7 +54,7 @@ function renderDock(props: Partial<DockProps> = {}) {
     </QueryClientProvider>
   );
   const result = render(view({}));
-  return { ...result, update: (next: Partial<DockProps>) => result.rerender(view(next)) };
+  return { ...result, client, update: (next: Partial<DockProps>) => result.rerender(view(next)) };
 }
 
 beforeEach(() => {
@@ -91,6 +92,7 @@ test('shows one card at a time and arrows and digits address exactly that card',
       endpoint: 'letibot',
       model: 'session@host',
       req_id: 'req-1',
+      conversation_id: 'c-1',
       choice: 2,
     }),
   );
@@ -107,6 +109,7 @@ test('answering a card posts its req_id and the other card stays', async () => {
       endpoint: 'letibot',
       model: 'session@host',
       req_id: 'req-1',
+      conversation_id: 'c-1',
       choice: 1,
     }),
   );
@@ -128,9 +131,33 @@ test('a free reply is typed inside the card, not in the composer', async () => {
       endpoint: 'letibot',
       model: 'session@host',
       req_id: 'req-1',
+      conversation_id: 'c-1',
       text: 'use sqlite please',
     }),
   );
+});
+
+test('an answer outside a generation refetches the messages, so the card line settles', async () => {
+  const invalidate = jest.spyOn(QueryClient.prototype, 'invalidateQueries');
+  renderDock();
+  await screen.findByTestId('letibot-card-dock');
+  invalidate.mockClear();
+  fireEvent.click(screen.getByTestId('letibot-choice-1'));
+
+  await waitFor(() => expect(invalidate).toHaveBeenCalledWith([QueryKeys.messages, 'c-1']));
+  invalidate.mockRestore();
+});
+
+test('an answer during a generation leaves the streaming messages alone', async () => {
+  const invalidate = jest.spyOn(QueryClient.prototype, 'invalidateQueries');
+  renderDock({ generationActive: true });
+  await screen.findByTestId('letibot-card-dock');
+  invalidate.mockClear();
+  fireEvent.click(screen.getByTestId('letibot-choice-1'));
+
+  await waitFor(() => expect(mockPost).toHaveBeenCalled());
+  expect(invalidate).not.toHaveBeenCalledWith([QueryKeys.messages, 'c-1']);
+  invalidate.mockRestore();
 });
 
 test('a stale answer leaves the dock', async () => {

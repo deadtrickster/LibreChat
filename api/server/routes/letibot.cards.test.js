@@ -11,6 +11,7 @@ const { MongoMemoryServer } = require('mongodb-memory-server');
 const { createModels } = require('@librechat/data-schemas');
 createModels(mongoose);
 const { letibotEvents, LETIBOT_CARD_OPENED } = require('@librechat/api');
+const { parseLetibotSegments } = require('librechat-data-provider');
 
 const USER = new mongoose.Types.ObjectId().toString();
 const ENDPOINT = 'letibot';
@@ -49,6 +50,17 @@ function headAnswers(status, body) {
   );
 }
 
+/** head-api as the answer route meets it: the card list on GET, the answer on POST. */
+function headRoutes({ cards = [], answered = { status: 200, body: { answered: true } } } = {}) {
+  fetchMock.mockImplementation((url, init = {}) => {
+    const reply = init.method === 'POST' ? answered : { status: 200, body: { cards } };
+    return Promise.resolve({ status: reply.status, json: () => Promise.resolve(reply.body) });
+  });
+}
+
+const calls = () => fetchMock.mock.calls.map(([url, init]) => `${init.method} ${url}`);
+const postCalls = () => fetchMock.mock.calls.filter(([, init]) => init.method === 'POST');
+
 const CARD = {
   req_id: 'req-1',
   kind: 'question',
@@ -61,6 +73,31 @@ const CARD = {
   free_reply: true,
   created_ms: 1734567890000,
 };
+
+const FENCE_CARD = {
+  version: 1,
+  kind: 'question',
+  title: 'The session asks a question',
+  body: 'Which database?',
+  because: '',
+  target: '',
+  options: [
+    { number: 1, label: 'postgres', option_id: null, kind: 'choice', disabled: false },
+    { number: 2, label: 'sqlite', option_id: null, kind: 'choice', disabled: false },
+  ],
+  options_note: '',
+  reply: true,
+  free_text: true,
+  settled: false,
+  note: '',
+};
+
+/** A card as a completion streams it into a message: the fence, no req_id anywhere. */
+const fence = (card = FENCE_CARD) => ['```letibot-card', JSON.stringify(card), '```'].join('\n');
+const cardsOf = (text) =>
+  parseLetibotSegments(text)
+    .filter((segment) => segment.type === 'card')
+    .map((segment) => segment.card);
 
 const cardsUrl = (query = '') =>
   `/api/letibot/cards?endpoint=${ENDPOINT}&model=${encodeURIComponent(MODEL)}${query}`;
@@ -169,20 +206,25 @@ describe('GET /api/letibot/cards', () => {
 describe('POST /api/letibot/cards/answer', () => {
   test('answers one card by req_id with the chosen index', async () => {
     await storeKey();
-    headAnswers(200, { answered: true });
+    headRoutes({ cards: [CARD] });
     const res = await answer({ req_id: 'req-1', choice: 1 }).expect(200);
     expect(res.body).toEqual({ answered: true });
-    expect(calledUrl()).toBe(`${HEAD}/cards/answer`);
-    expect(calledInit().method).toBe('POST');
-    expect(JSON.parse(calledInit().body)).toEqual({ model: MODEL, req_id: 'req-1', choice: 1 });
-    expect(calledInit().headers.authorization).toBe(`Bearer ${USER_TOKEN}`);
+    // The list is read first, while the card is still on it; the answer is the one POST.
+    expect(calls()).toEqual([
+      `GET ${HEAD}/cards?model=${encodeURIComponent(MODEL)}`,
+      `POST ${HEAD}/cards/answer`,
+    ]);
+    const [url, init] = postCalls()[0];
+    expect(url).toBe(`${HEAD}/cards/answer`);
+    expect(JSON.parse(init.body)).toEqual({ model: MODEL, req_id: 'req-1', choice: 1 });
+    expect(init.headers.authorization).toBe(`Bearer ${USER_TOKEN}`);
   });
 
   test('a free reply goes as text, and both or neither is refused', async () => {
     await storeKey();
-    headAnswers(200, { answered: true });
+    headRoutes({ cards: [CARD] });
     await answer({ req_id: 'req-2', text: 'use sqlite' }).expect(200);
-    expect(JSON.parse(calledInit().body)).toEqual({
+    expect(JSON.parse(postCalls()[0][1].body)).toEqual({
       model: MODEL,
       req_id: 'req-2',
       text: 'use sqlite',
@@ -205,6 +247,164 @@ describe('POST /api/letibot/cards/answer', () => {
     const res = await answer({ req_id: 'req-1', choice: 0 }).expect(400);
     expect(res.body.error).toBe('no_user_key');
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  test('answering settles the message that holds the card, with the choice, before it answers', async () => {
+    await storeKey();
+    headRoutes({ cards: [CARD] });
+    const { Message } = mongoose.models;
+    await Message.create({
+      messageId: 'm-streamed',
+      conversationId: CONVO,
+      user: USER,
+      isCreatedByUser: false,
+      sender: 'Assistant',
+      text: `Reading the notes first.\n${fence()}\n`,
+      endpoint: ENDPOINT,
+      model: MODEL,
+      unfinished: false,
+      error: false,
+    });
+    const res = await answer({ req_id: 'req-1', choice: 1, conversation_id: CONVO }).expect(200);
+    expect(res.body).toEqual({ answered: true });
+    // The conversation is the fork's own business: head-api gets the answer and nothing else.
+    expect(JSON.parse(postCalls()[0][1].body)).toEqual({
+      model: MODEL,
+      req_id: 'req-1',
+      choice: 1,
+    });
+    const stored = await Message.findOne({ conversationId: CONVO }).lean();
+    expect(cardsOf(stored.text)[0]).toMatchObject({
+      settled: true,
+      note: 'answered in this chat',
+      answer: 'sqlite',
+    });
+    expect(stored.text).toContain('Reading the notes first.');
+    expect(stored.metadata).toEqual({
+      letibotResolved: true,
+      letibotResolvedNote: 'answered in this chat',
+    });
+  });
+
+  test('a message saved from a completion keeps its text in its parts and none in `text`: settled there', async () => {
+    await storeKey();
+    headRoutes({ cards: [CARD] });
+    const { Message } = mongoose.models;
+    await Message.create({
+      messageId: 'm-parts',
+      conversationId: CONVO,
+      user: USER,
+      isCreatedByUser: false,
+      sender: 'Assistant',
+      text: '',
+      content: [{ type: 'text', text: `Reading the notes first.\n${fence()}\n` }],
+      endpoint: ENDPOINT,
+      model: MODEL,
+      unfinished: false,
+      error: false,
+    });
+    await answer({ req_id: 'req-1', choice: 0, conversation_id: CONVO }).expect(200);
+    const stored = await Message.findOne({ messageId: 'm-parts' }).lean();
+    expect(stored.text).toBe('');
+    expect(cardsOf(stored.content[0].text)[0]).toMatchObject({
+      settled: true,
+      note: 'answered in this chat',
+      answer: 'postgres',
+    });
+    expect(stored.content[0].text).toContain('Reading the notes first.');
+    expect(stored.metadata).toMatchObject({ letibotResolved: true });
+    expect(stored.changed).toBeUndefined();
+  });
+
+  test('a free reply is the answer; a message named by req_id settles whatever its text', async () => {
+    await storeKey();
+    headRoutes({ cards: [] });
+    const { Message } = mongoose.models;
+    await Message.create({
+      messageId: 'm-notified',
+      conversationId: CONVO,
+      user: USER,
+      isCreatedByUser: false,
+      sender: 'Assistant',
+      text: '**The session asks a question**\nwhich database?\n1. postgres\n2. sqlite\n',
+      endpoint: ENDPOINT,
+      model: MODEL,
+      unfinished: false,
+      error: false,
+      metadata: { letibotDecisionId: 'req-1', letibotReqId: 'req-1' },
+    });
+    await answer({ req_id: 'req-1', text: 'use sqlite please', conversation_id: CONVO }).expect(
+      200,
+    );
+    const stored = await Message.findOne({ messageId: 'm-notified' }).lean();
+    expect(stored.text).toContain('_(answered in this chat)_');
+    expect(stored.metadata).toMatchObject({
+      letibotReqId: 'req-1',
+      letibotDecisionId: 'req-1',
+      letibotResolved: true,
+    });
+  });
+
+  test('by text, only the conversation asked about is searched, and only the matching card', async () => {
+    await storeKey();
+    headRoutes({ cards: [CARD] });
+    const { Message } = mongoose.models;
+    const port = { ...FENCE_CARD, body: 'Which port?' };
+    const base = {
+      user: USER,
+      isCreatedByUser: false,
+      sender: 'Assistant',
+      endpoint: ENDPOINT,
+      model: MODEL,
+      unfinished: false,
+      error: false,
+    };
+    await Message.create({
+      ...base,
+      messageId: 'm-two',
+      conversationId: CONVO,
+      text: `${fence()}\n${fence(port)}\n`,
+    });
+    await Message.create({
+      ...base,
+      messageId: 'm-elsewhere',
+      conversationId: '1a2b3c4d-0000-4000-8000-000000000009',
+      text: fence(),
+    });
+    await answer({ req_id: 'req-1', choice: 0, conversation_id: CONVO }).expect(200);
+    const two = await Message.findOne({ messageId: 'm-two' }).lean();
+    expect(cardsOf(two.text).map((card) => [card.settled, card.answer])).toEqual([
+      [true, 'postgres'],
+      [false, ''],
+    ]);
+    const elsewhere = await Message.findOne({ messageId: 'm-elsewhere' }).lean();
+    expect(cardsOf(elsewhere.text)[0].settled).toBe(false);
+  });
+
+  test('nothing is settled by text without the card or the conversation to look in', async () => {
+    await storeKey();
+    const { Message } = mongoose.models;
+    const base = {
+      conversationId: CONVO,
+      user: USER,
+      isCreatedByUser: false,
+      sender: 'Assistant',
+      endpoint: ENDPOINT,
+      model: MODEL,
+      unfinished: false,
+      error: false,
+    };
+    await Message.create({ ...base, messageId: 'm-no-convo', text: fence() });
+    await Message.create({ ...base, messageId: 'm-no-card', text: fence() });
+    headRoutes({ cards: [CARD] });
+    await answer({ req_id: 'req-1', choice: 0 }).expect(200);
+    headRoutes({ cards: [] });
+    await answer({ req_id: 'req-2', choice: 0, conversation_id: CONVO }).expect(200);
+    for (const messageId of ['m-no-convo', 'm-no-card']) {
+      const stored = await Message.findOne({ messageId }).lean();
+      expect(cardsOf(stored.text)[0].settled).toBe(false);
+      expect(stored.metadata?.letibotResolved).toBeUndefined();
+    }
   });
 });
 

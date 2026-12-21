@@ -30,7 +30,8 @@ export type LetibotCard = {
 export type LetibotCardFailure = { ok: false; status: number; error: string };
 
 export type LetibotCardsResult = { ok: true; cards: LetibotCard[] } | LetibotCardFailure;
-export type LetibotAnswerResult = { ok: true } | LetibotCardFailure;
+/** On success, the card as head-api listed it just before the answer; null when it could not be read. */
+export type LetibotAnswerResult = { ok: true; card: LetibotCard | null } | LetibotCardFailure;
 
 /** One conversation's open cards, as the sidebar badge and the island read them. */
 export type LetibotOpenConversation = {
@@ -72,6 +73,8 @@ export interface LetibotAnswerRequest extends LetibotCardsRequest {
 
 const DEFAULT_ENDPOINT = 'letibot';
 const DEFAULT_TIMEOUT_MS = 15_000;
+/** How long the look at the card list may take before the answer goes on without it. */
+const ANSWER_PEEK_MS = 2_000;
 const MAX_MODEL_LENGTH = 512;
 
 const present = (value: unknown): value is string =>
@@ -206,6 +209,7 @@ async function headCall(
   apiKey: string,
   url: string,
   init: { method: string; body?: unknown },
+  timeoutMs = deps.timeoutMs ?? DEFAULT_TIMEOUT_MS,
 ): Promise<HeadAnswer | null> {
   const fetchImpl = deps.fetchImpl ?? fetch;
   try {
@@ -217,7 +221,7 @@ async function headCall(
         ...(init.body === undefined ? {} : { 'content-type': 'application/json' }),
       },
       ...(init.body === undefined ? {} : { body: JSON.stringify(init.body) }),
-      signal: AbortSignal.timeout(deps.timeoutMs ?? DEFAULT_TIMEOUT_MS),
+      signal: AbortSignal.timeout(timeoutMs),
     });
     const data = await response.json().catch(() => null);
     return { status: response.status, data };
@@ -258,7 +262,10 @@ export async function fetchLetibotCards(
 
 /**
  * Answer one card by `req_id`: a choice index or free text, never both. head-api's 409 means the
- * card is gone (answered elsewhere or expired) and the dock drops it.
+ * card is gone (answered elsewhere or expired) and the dock drops it. The card is read from the
+ * list first, while head-api still holds it: once answered it is gone, and the caller settles the
+ * message that held it with what was answered. A list that cannot be read in time never holds the
+ * answer back.
  */
 export async function answerLetibotCard(
   deps: LetibotCardsDeps,
@@ -289,6 +296,17 @@ export async function answerLetibotCard(
   if (!target.ok) {
     return target;
   }
+  const listed = await headCall(
+    deps,
+    target.apiKey,
+    `${target.baseURL}/cards?model=${encodeURIComponent(model)}`,
+    { method: 'GET' },
+    ANSWER_PEEK_MS,
+  );
+  const card =
+    listed?.status === 200
+      ? (parseCards(listed.data).find((entry) => entry.req_id === reqId) ?? null)
+      : null;
   const body = hasChoice
     ? { model, req_id: reqId, choice }
     : { model, req_id: reqId, text: (text as string).trim() };
@@ -300,7 +318,7 @@ export async function answerLetibotCard(
     return { ok: false, status: 502, error: 'letibot head-api is unreachable' };
   }
   if (answer.status === 200) {
-    return { ok: true };
+    return { ok: true, card };
   }
   if (answer.status === 409) {
     return { ok: false, status: 409, error: 'stale' };
