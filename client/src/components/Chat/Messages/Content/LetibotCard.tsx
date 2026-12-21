@@ -1,69 +1,18 @@
-import { useContext, useEffect, useMemo, useState } from 'react';
-import { Button } from '@librechat/client';
-import { ChatContext, useMessageContext } from '@librechat/chat/react';
-import type { TAskFunction } from '@librechat/chat/react';
-import { dataService, settleLetibotCardText } from 'librechat-data-provider';
+import { useEffect, useState } from 'react';
 import type { LetibotCardContract } from 'librechat-data-provider';
-
-export type LetibotCardOption = {
-  number: number;
-  label: string;
-  /** `allow_always` is shown but only answerable from a TUI head; this API refuses it. */
-  disabled: boolean;
-};
-
-export type LetibotCard = {
-  kind: 'question' | 'permission';
-  options: LetibotCardOption[];
-};
 
 const QUESTION = '**The session asks a question**';
 const PERMISSION = '**The session needs permission**';
 const ALWAYS_NOTE = '_(shown; only answerable from a TUI head)_';
-/** A settled card carries one of these lines: its options can no longer be answered here. */
+/** A settled card carries one of these lines: it is history now. */
 const SETTLED_NOTES = [
   '_(answered in a terminal head)_',
   '_(this card is no longer open)_',
   '_(answered in this chat)_',
 ];
-const CHAT_SETTLED_NOTE = 'answered in this chat';
 
 export function isLetibotCardSettled(text: string): boolean {
   return SETTLED_NOTES.some((note) => text.includes(note));
-}
-
-/**
- * A letibot card is markdown in the assistant message: a heading, its prose, numbered options
- * and a closing `Reply with …` line. The numbers stay in the text so a plain OpenAI client can
- * answer by typing one; the buttons are this client's shortcut.
- */
-export function parseLetibotCard(text: string): LetibotCard | null {
-  if (!text.includes(QUESTION) && !text.includes(PERMISSION)) {
-    return null;
-  }
-  const lines = text.split('\n');
-  const start = lines.findIndex((l) => l.trim() === QUESTION || l.trim() === PERMISSION);
-  if (start < 0) {
-    return null;
-  }
-  const kind = lines[start].trim() === QUESTION ? 'question' : 'permission';
-  const settled = isLetibotCardSettled(text);
-  const options: LetibotCardOption[] = [];
-  for (let i = start + 1; i < lines.length; i++) {
-    const line = lines[i].trim();
-    if (line.startsWith('Reply with')) {
-      break;
-    }
-    const m = /^(\d+)\.\s+(.+)$/.exec(line);
-    if (!m) {
-      continue;
-    }
-    const number = Number(m[1]);
-    const disabled = settled || (kind === 'permission' && m[2].includes(ALWAYS_NOTE));
-    const label = m[2].replace(ALWAYS_NOTE, '').trim();
-    options.push({ number, label, disabled });
-  }
-  return options.length > 0 ? { kind, options } : null;
 }
 
 function settledNote(text: string): string {
@@ -77,7 +26,7 @@ function settledNote(text: string): string {
 
 /**
  * The same card from an older message that only has the markdown fallback: no JSON fence, so
- * the buttons are rebuilt from the numbered lines and the prose is kept as the body.
+ * the options are rebuilt from the numbered lines and the prose is kept as the body.
  */
 export function legacyCardContract(text: string): LetibotCardContract | null {
   const lines = text.replace(/\r\n/g, '\n').split('\n');
@@ -150,130 +99,23 @@ export function legacyCardContract(text: string): LetibotCardContract | null {
   };
 }
 
-function buttonTitle(disabled: boolean, settled: boolean): string | undefined {
-  if (settled) {
-    return 'This card is settled';
-  }
-  return disabled ? 'Answer this from a TUI head' : undefined;
-}
-
-function CardButtons({
-  card,
-  ask,
-  settled,
-}: {
-  card: LetibotCard;
-  ask: TAskFunction;
-  settled: boolean;
-}) {
-  const [sent, setSent] = useState<number | null>(null);
-  return (
-    <div
-      className="mt-2 flex flex-wrap gap-2"
-      data-letibot-card={card.kind}
-      data-testid="letibot-card"
-    >
-      {card.options.map((option) => (
-        <Button
-          key={option.number}
-          size="sm"
-          variant="outline"
-          disabled={option.disabled || sent !== null}
-          title={buttonTitle(option.disabled, settled)}
-          onClick={() => {
-            setSent(option.number);
-            ask({ text: String(option.number) });
-          }}
-        >
-          {option.disabled && !settled ? `${option.label} (TUI head only)` : option.label}
-        </Button>
-      ))}
-    </div>
-  );
-}
-
-/** The buttons under a letibot question or permission card; nothing outside such a message. */
-export default function LetibotCard({ text }: { text: string }) {
-  const card = useMemo(() => parseLetibotCard(text), [text]);
-  const ctx = useContext(ChatContext);
-  if (!card || !ctx) {
-    return null;
-  }
-  return <CardButtons card={card} ask={ctx.ask} settled={isLetibotCardSettled(text)} />;
-}
-
-function focusComposer() {
-  const el = document.getElementById('prompt-textarea');
-  if (el instanceof HTMLElement) {
-    el.focus();
-  }
-}
-
 function statusClass(kind: LetibotCardContract['kind']): string {
   return kind === 'permission' ? 'text-status-warning' : 'text-status-info';
 }
 
 /**
- * One card drawn from the JSON contract: a title, the session's reason, the options as buttons
- * and the free-text reply path for a question. A settled card keeps its note and drops buttons.
+ * One card drawn from the JSON contract as read-only history: a title, the session's reason,
+ * its numbered options and whether it is still open or was settled. Answering happens in the
+ * dock above the composer, which names the card by `req_id`; a message never answers a card.
  */
-export function LetibotCardView({
-  card,
-  fullText,
-  onSettled,
-}: {
-  card: LetibotCardContract;
-  fullText?: string;
-  onSettled?: (note: string) => void;
-}) {
-  const ctx = useContext(ChatContext);
-  const message = useMessageContext();
+export function LetibotCardView({ card }: { card: LetibotCardContract }) {
   const [settled, setSettled] = useState(card.settled);
   const [note, setNote] = useState(card.note);
-  const [sent, setSent] = useState<number | null>(null);
 
   useEffect(() => {
     setSettled(card.settled);
     setNote(card.note);
   }, [card.settled, card.note]);
-
-  const persist = (next: string) => {
-    const conversationId = message.conversationId;
-    const messageId = message.messageId;
-    if (!conversationId || !messageId || !fullText) {
-      return;
-    }
-    const partIndex = message.partIndex;
-    const save =
-      partIndex != null
-        ? dataService.updateMessageContent({
-            conversationId,
-            messageId,
-            index: partIndex,
-            text: next,
-          })
-        : dataService.updateMessage({
-            conversationId,
-            messageId,
-            model: ctx?.conversation?.model ?? 'gpt-3.5-turbo',
-            text: next,
-          });
-    Promise.resolve(save).catch(() => undefined);
-  };
-
-  const answer = (number: number) => {
-    if (settled || sent !== null || !ctx) {
-      return;
-    }
-    setSent(number);
-    setSettled(true);
-    setNote(CHAT_SETTLED_NOTE);
-    onSettled?.(CHAT_SETTLED_NOTE);
-    ctx.ask({ text: String(number) });
-    if (fullText) {
-      persist(settleLetibotCardText(fullText, CHAT_SETTLED_NOTE));
-    }
-  };
 
   const isQuestion = card.kind === 'question';
   return (
@@ -302,41 +144,28 @@ export function LetibotCardView({
           </code>
         </p>
       )}
-      {!settled && card.options.length > 0 && (
-        <div className="mt-3 flex flex-wrap gap-2">
-          {card.options.map((option) => (
-            <Button
-              key={option.number}
-              size="sm"
-              variant="outline"
-              disabled={option.disabled || sent !== null}
-              title={buttonTitle(option.disabled, settled)}
-              data-testid={`letibot-option-${option.number}`}
-              onClick={() => answer(option.number)}
-            >
-              {option.disabled ? `${option.label} (TUI head only)` : option.label}
-            </Button>
+      {card.options.length > 0 && (
+        <ol
+          className="text-text-secondary mt-2 list-none space-y-0.5 text-sm"
+          data-testid="letibot-card-options"
+        >
+          {card.options.map((option, position) => (
+            <li key={option.number} data-testid={`letibot-card-option-${option.number}`}>
+              {`${position + 1}. ${option.label}`}
+            </li>
           ))}
-        </div>
+        </ol>
       )}
-      {!settled && card.options.length > 0 && card.options_note.length > 0 && (
+      {card.options_note.length > 0 && (
         <p className="text-text-secondary mt-2 text-xs italic">{card.options_note}</p>
       )}
-      {!settled && card.reply && (
-        <div className="mt-3">
-          <Button size="sm" variant="ghost" data-testid="letibot-reply" onClick={focusComposer}>
-            {'Reply…'}
-          </Button>
-          {card.free_text && (
-            <span className="text-text-secondary ml-2 text-xs">{'or type your answer below'}</span>
-          )}
-        </div>
-      )}
-      {settled && (
-        <p className="text-text-secondary mt-2 text-xs italic" data-testid="letibot-card-note">
-          {note.length > 0 ? note : 'This card is no longer open'}
-        </p>
-      )}
+      <p
+        className="text-text-secondary mt-2 text-xs italic"
+        data-testid="letibot-card-state"
+        data-state={settled ? 'answered' : 'open'}
+      >
+        {settled ? note || 'This card is no longer open' : 'Open — answer it above the prompt'}
+      </p>
     </div>
   );
 }
