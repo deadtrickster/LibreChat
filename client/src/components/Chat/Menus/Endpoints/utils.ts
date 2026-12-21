@@ -296,9 +296,11 @@ export const getDisplayValue = ({
       endpoint.agentNames[selectedValues.model]
     ) {
       return endpoint.agentNames[selectedValues.model];
-    } else if (endpoint != null && isAgentsEndpoint(endpoint.value) && agentsMap) {
-      const agent = agentsMap[selectedValues.model];
-      return agent?.name || selectedValues.model;
+    }
+    /* A URL's agent_id reaches the selector before the endpoint list carries the agents
+     * group (or when model specs hide it): the resolved agent still names itself. */
+    if (isAgentsEndpoint(selectedValues.endpoint) && agentsMap) {
+      return agentsMap[selectedValues.model]?.name || selectedValues.model;
     }
 
     if (

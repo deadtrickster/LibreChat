@@ -1,7 +1,10 @@
 import { memo, useEffect, useRef } from 'react';
 import { useWatch } from 'react-hook-form';
 import { dataService } from 'librechat-data-provider';
-import { useConversationMembersQuery } from 'librechat-data-provider/react-query';
+import {
+  useConversationMembersQuery,
+  useConversationPersonasQuery,
+} from 'librechat-data-provider/react-query';
 import type { TConversation } from 'librechat-data-provider';
 import type { Control } from 'react-hook-form';
 import type { ChatFormValues } from '~/common';
@@ -58,7 +61,8 @@ function LiveLayer({
 }
 
 /**
- * Live layer of a shared conversation, and of a letibot chat (cards posted by the session's
+ * Live layer of a shared conversation, of a chat with personas in it (their replies arrive on
+ * this stream, not the page's own turn), and of a letibot chat (cards posted by the session's
  * head-api): a chat with nobody else in it still follows its own live messages.
  */
 function CollabLive({
@@ -81,7 +85,12 @@ function CollabLive({
     enabled: socialEnabled && routed,
   });
   const letibot = endpoint === 'letibot';
-  if (!routed || (!letibot && (!socialEnabled || !(shared || members.length > 1)))) {
+  /* A persona added to an open chat answers on the live stream, so follow it from then on. */
+  const { data: personas = [] } = useConversationPersonasQuery(conversationId ?? '', {
+    enabled: socialEnabled && routed && !letibot,
+  });
+  const followed = shared || members.length > 1 || personas.length > 0;
+  if (!routed || (!letibot && (!socialEnabled || !followed))) {
     return null;
   }
   return (

@@ -311,6 +311,20 @@ describe('persona floor', () => {
     expect(t.deps.releaseFloor).toHaveBeenCalledWith(CONVO, 'token-1');
   });
 
+  test('the prompt names the owner by their display name, not the stored User sender', async () => {
+    const t = setup({ personas: [neo] });
+    t.deps.getUserById.mockResolvedValue({ _id: 'owner-1', role: 'USER', name: 'Morpheus' });
+    const chosen = await t.post(human('@Neo what is real?', { authorName: undefined }));
+    await chosen.turn;
+
+    const call = t.generator.reply.mock.calls[0][0];
+    expect(call.prompt.messages[0]).toEqual({
+      role: 'user',
+      content: 'Morpheus: @Neo what is real?',
+    });
+    expect(call.prompt.instructions).toContain('with Morpheus');
+  });
+
   test('a human typing drops the queued turn', async () => {
     const t = setup({ decisions: { neo: { speak: true, urgency: 0.9 } } });
     await t.post(human('hello'));

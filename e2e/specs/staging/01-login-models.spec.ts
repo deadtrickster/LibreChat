@@ -8,40 +8,37 @@ test('login lands in a new chat', async ({ browser }) => {
   await close(sam);
 });
 
-test('model menu offers the endpoints and the public CAD designer agent', async ({ browser }) => {
+/** Production serves the seeded specs plus the agents endpoint (`modelSpecs.addedEndpoints`). */
+test('model menu offers the model specs and the agents group with the CAD designer', async ({
+  browser,
+}) => {
   const sam = await open(browser, 'sam');
   const { page } = sam;
   await page.getByRole('button', { name: 'Select a model' }).first().click();
   const dialog = page.getByRole('dialog', { name: 'Select a model' });
   await expect(dialog).toBeVisible();
   await expect(dialog.getByRole('option', { name: /Mock Assistant/ })).toBeVisible();
+  await expect(dialog.getByRole('option', { name: /Mock Helper/ })).toBeVisible();
   await page.screenshot({ path: test.info().outputPath('model-menu.png') });
 
   const options = dialog.getByRole('option');
   const names = await options.allInnerTexts();
   test.info().annotations.push({ type: 'menu options', description: names.join(' | ') });
 
-  // Each is a soft check, so one run reports every missing entry.
-  expect
-    .soft(
-      names.some((n) => /CAD designer/.test(n)),
-      'CAD designer in the menu',
-    )
-    .toBe(true);
-  expect
-    .soft(
-      names.some((n) => /letibot/i.test(n)),
-      'letibot endpoint in the menu',
-    )
-    .toBe(true);
-  expect
-    .soft(
-      names.some((n) => /^Mock\b(?! (Assistant|Helper))/.test(n)),
-      'Mock endpoint',
-    )
-    .toBe(true);
+  // The agents endpoint is a submenu of the selector; the public agent sits in it.
+  const agentsGroup = dialog.getByRole('option', { name: /My Agents|Agents/ }).first();
+  await expect.soft(agentsGroup, 'agents group in the menu').toBeVisible();
+  await agentsGroup.click();
+  await expect
+    .soft(dialog.getByRole('option', { name: /CAD designer/ }).first(), 'CAD designer in the menu')
+    .toBeVisible();
+  await page.screenshot({ path: test.info().outputPath('model-menu-agents.png') });
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
 
   // Searching is the other way a user finds an agent.
+  await page.getByRole('button', { name: 'Select a model' }).first().click();
+  await expect(dialog).toBeVisible();
   await dialog.getByRole('combobox').fill('CAD');
   await expect
     .soft(dialog.getByRole('option', { name: /CAD designer/ }), 'search finds CAD designer')

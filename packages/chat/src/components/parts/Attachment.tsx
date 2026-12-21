@@ -543,6 +543,7 @@ function AttachmentGroupBody({ attachments: source }: { attachments?: TAttachmen
    * to the host's artifact card in place. */
   const panelRow: Array<{ attachment: TAttachment; artifactType: string | null }> = [];
   const mermaidArtifacts: TAttachment[] = [];
+  const stlArtifacts: TAttachment[] = [];
 
   attachments.forEach((attachment) => {
     if (attachment.type === Tools.web_search) {
@@ -562,6 +563,10 @@ function AttachmentGroupBody({ attachments: source }: { attachments?: TAttachmen
     const artifact = classifyAttachment(attachment);
     if (artifact?.kind === 'mermaid') {
       mermaidArtifacts.push(attachment);
+      return;
+    }
+    if (artifact?.kind === 'stl') {
+      stlArtifacts.push(attachment);
       return;
     }
     if (artifact?.kind === 'panel') {
@@ -586,6 +591,7 @@ function AttachmentGroupBody({ attachments: source }: { attachments?: TAttachmen
    * transition instead of jumping once the preview lands. */
   const orderedPanel = [...panelRow].sort(byEntrySalience);
   mermaidArtifacts.sort(bySalience);
+  stlArtifacts.sort(bySalience);
   imageAttachments.sort(bySalience);
 
   const downloadableFileAttachments = fileAttachments.filter((attachment) =>
@@ -638,6 +644,17 @@ function AttachmentGroupBody({ attachments: source }: { attachments?: TAttachmen
               attachment={attachment}
               artifact={{ kind: 'mermaid' }}
               key={renderAttachmentKey('mermaid', attachment, index)}
+            />
+          ))}
+        </div>
+      )}
+      {stlArtifacts.length > 0 && (
+        <div className="my-2 flex flex-col gap-3">
+          {stlArtifacts.map((attachment, index) => (
+            <HostArtifact
+              attachment={attachment}
+              artifact={{ kind: 'stl' }}
+              key={renderAttachmentKey('stl', attachment, index)}
             />
           ))}
         </div>

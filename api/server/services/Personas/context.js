@@ -55,10 +55,13 @@ function personaIdOf(message) {
   return message?.metadata?.personaId ?? null;
 }
 
-/** Display name of a message's author; B's attribution fields win over the stored sender. */
-function authorOf(message) {
+/** Display name of a message's author; B's attribution fields win over the stored sender.
+ *  LibreChat saves every human message with the placeholder sender `User`, so the owner's
+ *  display name stands in for it. */
+function authorOf(message, ownerName) {
   if (message?.isCreatedByUser) {
-    return message.authorName || message.senderName || message.sender || 'User';
+    const stored = message.authorName || message.senderName || message.sender;
+    return stored && stored !== 'User' ? stored : ownerName || 'User';
   }
   return message?.sender || 'AI';
 }
@@ -127,12 +130,12 @@ function addressedPersonas(message, personas) {
   return id ? personas.filter((p) => p.personaId === id) : [];
 }
 
-function transcript(persona, groupMessages, opts) {
+function transcript(persona, groupMessages, opts, ownerName) {
   return tail(groupMessages, opts.groupMessages, opts.groupChars).map((m) => {
     const mine = personaIdOf(m) === persona.personaId;
     return mine
       ? { role: 'assistant', content: messageText(m) }
-      : { role: 'user', content: `${authorOf(m)}: ${messageText(m)}` };
+      : { role: 'user', content: `${authorOf(m, ownerName)}: ${messageText(m)}` };
   });
 }
 
@@ -147,6 +150,7 @@ function buildReplyPrompt({
   people = [],
   recall = '',
   language = null,
+  ownerName = null,
 }) {
   const opts = limits();
   const others = people.filter((name) => name !== persona.name);
@@ -161,7 +165,7 @@ function buildReplyPrompt({
   ]
     .filter(Boolean)
     .join('\n\n');
-  const messages = transcript(persona, groupMessages, opts);
+  const messages = transcript(persona, groupMessages, opts, ownerName);
   /* Repeated next to the turn: small models drift to English when it sits only in the system prompt. */
   const lang = LANGUAGES[language] ? ` Answer in ${LANGUAGES[language]}.` : '';
   messages.push({ role: 'user', content: `[${persona.name}, it is your turn to speak.${lang}]` });
@@ -169,10 +173,10 @@ function buildReplyPrompt({
 }
 
 /** Prompt for the cheap speak-or-not call: no tools, JSON out. */
-function buildDecisionPrompt({ persona, groupMessages = [], people = [] }) {
+function buildDecisionPrompt({ persona, groupMessages = [], people = [], ownerName = null }) {
   const opts = limits();
   const recent = tail(groupMessages, opts.decisionMessages, opts.groupChars)
-    .map((m) => `${authorOf(m)}: ${messageText(m)}`)
+    .map((m) => `${authorOf(m, ownerName)}: ${messageText(m)}`)
     .join('\n');
   const character = (persona.instructions ?? '').slice(0, opts.decisionInstructionChars);
   const instructions = [
