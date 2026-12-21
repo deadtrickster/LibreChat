@@ -241,7 +241,10 @@ export default function LetibotCardDock({
           aria-label="Previous card"
           disabled={cards.length < 2}
           onClick={() => move(-1)}
-          className={cn('text-text-secondary hover:text-text-primary', disabledInkClasses)}
+          className={cn(
+            'text-text-secondary hover:text-text-primary inline-flex h-7 min-w-7 items-center justify-center rounded-md text-lg leading-none',
+            disabledInkClasses,
+          )}
         >
           ‹
         </button>
@@ -251,7 +254,10 @@ export default function LetibotCardDock({
           aria-label="Next card"
           disabled={cards.length < 2}
           onClick={() => move(1)}
-          className={cn('text-text-secondary hover:text-text-primary', disabledInkClasses)}
+          className={cn(
+            'text-text-secondary hover:text-text-primary inline-flex h-7 min-w-7 items-center justify-center rounded-md text-lg leading-none',
+            disabledInkClasses,
+          )}
         >
           ›
         </button>
