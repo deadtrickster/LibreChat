@@ -165,6 +165,45 @@ describe('letibot message segments', () => {
     expect(parseLetibotSegments('```letibot-card\nnot json\n```')[0].type).toBe('text');
   });
 
+  const notice = {
+    version: 1,
+    level: 'warn',
+    kind: 'stall',
+    text: 'The provider has not answered for 90 s.',
+    since_ms: 1734567890000,
+    model: 'e2e-session@staging',
+  };
+  const noticeFence = (body: unknown) =>
+    ['```letibot-notice', JSON.stringify(body), '```'].join('\n');
+
+  test('a notice fence is its own segment, as head-api wrote it, between the text around it', () => {
+    const text = `Working on it.\n\n${noticeFence(notice)}\n\nStill waiting.`;
+    expect(parseLetibotSegments(text)).toEqual([
+      { type: 'text', text: 'Working on it.' },
+      { type: 'notice', notice },
+      { type: 'text', text: 'Still waiting.' },
+    ]);
+  });
+
+  test('a notice fence that is malformed, of another version, or still streaming is no notice', () => {
+    const malformed = parseLetibotSegments('```letibot-notice\nnot json\n```');
+    expect(malformed[0].type).toBe('text');
+    expect(parseLetibotSegments(noticeFence({ ...notice, version: 2 }))[0].type).toBe('text');
+    expect(parseLetibotSegments(noticeFence({ ...notice, text: '' }))[0].type).toBe('text');
+    expect(parseLetibotSegments('```letibot-notice\n{"version":1,"level":"warn"')).toEqual([]);
+  });
+
+  test('a notice of a level this fork does not know reads as info; what it left out is filled in', () => {
+    expect(
+      parseLetibotSegments(noticeFence({ version: 1, level: 'critical', text: 'Oops' })),
+    ).toEqual([
+      {
+        type: 'notice',
+        notice: { version: 1, level: 'info', kind: '', text: 'Oops', since_ms: 0, model: '' },
+      },
+    ]);
+  });
+
   test('a plain message without fences is one text segment', () => {
     expect(parseLetibotSegments('hello **world**')).toEqual([
       { type: 'text', text: 'hello **world**' },

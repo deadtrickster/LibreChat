@@ -1,7 +1,8 @@
-/** The card/tool fence contract a letibot head writes into chat content. */
+/** The card, tool and notice fences a letibot head writes into chat content. */
 
 export const LETIBOT_CARD_FENCE = 'letibot-card';
 export const LETIBOT_TOOL_FENCE = 'letibot-tool';
+export const LETIBOT_NOTICE_FENCE = 'letibot-notice';
 export const LETIBOT_FALLBACK_START = '<!-- letibot:fallback:start -->';
 export const LETIBOT_FALLBACK_END = '<!-- letibot:fallback:end -->';
 
@@ -48,7 +49,8 @@ export type LetibotSegment =
       /** The fence is still streaming: the card is not whole yet and the dock does not hold it. */
       streaming?: boolean;
     }
-  | { type: 'tool'; tool: LetibotToolContract };
+  | { type: 'tool'; tool: LetibotToolContract }
+  | { type: 'notice'; notice: LetibotNotice };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -121,7 +123,7 @@ function toolContract(value: unknown): LetibotToolContract | null {
   };
 }
 
-function fenceTag(line: string): 'card' | 'tool' | null {
+function fenceTag(line: string): 'card' | 'tool' | 'notice' | null {
   const trimmed = line.trim();
   if (trimmed === '```' + LETIBOT_CARD_FENCE) {
     return 'card';
@@ -129,7 +131,31 @@ function fenceTag(line: string): 'card' | 'tool' | null {
   if (trimmed === '```' + LETIBOT_TOOL_FENCE) {
     return 'tool';
   }
+  if (trimmed === '```' + LETIBOT_NOTICE_FENCE) {
+    return 'notice';
+  }
   return null;
+}
+
+/** A notice of the version this fork reads; a level it does not know reads as info. */
+function noticeContract(value: unknown): LetibotNotice | null {
+  if (
+    !isRecord(value) ||
+    value.version !== 1 ||
+    typeof value.text !== 'string' ||
+    !value.text.trim()
+  ) {
+    return null;
+  }
+  return {
+    version: 1,
+    level: value.level === 'warn' || value.level === 'error' ? value.level : 'info',
+    kind: text(value.kind),
+    text: value.text.trim(),
+    since_ms:
+      typeof value.since_ms === 'number' && Number.isFinite(value.since_ms) ? value.since_ms : 0,
+    model: text(value.model),
+  };
 }
 
 /** The string under `key` in JSON that is still arriving, whole or cut where the stream stopped. */
@@ -174,9 +200,9 @@ function streamingCard(raw: string): LetibotCardContract {
 }
 
 /**
- * Split assistant content into readable text, tool rows and cards.
- * A card fence still streaming is already its card; an incomplete tool fence is hidden until it
- * ends; malformed ones stay text.
+ * Split assistant content into readable text, tool rows, cards and notices.
+ * A card fence still streaming is already its card; an incomplete tool or notice fence is hidden
+ * until it ends; malformed ones stay text.
  */
 export function parseLetibotSegments(content: string): LetibotSegment[] {
   const lines = content.replace(/\r\n/g, '\n').split('\n');
@@ -215,7 +241,8 @@ export function parseLetibotSegments(content: string): LetibotSegment[] {
     const parsed = parseJson(raw);
     const card = tag === 'card' ? cardContract(parsed) : null;
     const tool = tag === 'tool' ? toolContract(parsed) : null;
-    if (!card && !tool) {
+    const notice = tag === 'notice' ? noticeContract(parsed) : null;
+    if (!card && !tool && !notice) {
       for (let k = i; k <= close; k++) {
         buffer.push(lines[k]);
       }
@@ -227,6 +254,10 @@ export function parseLetibotSegments(content: string): LetibotSegment[] {
       segments.push({ type: 'card', card });
     } else if (tool) {
       segments.push({ type: 'tool', tool });
+    } else if (notice) {
+      segments.push({ type: 'notice', notice });
+      i = close;
+      continue;
     }
     i = close;
 
