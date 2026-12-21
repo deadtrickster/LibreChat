@@ -1,10 +1,11 @@
 import { useContext, useMemo } from 'react';
-import type { ReactNode } from 'react';
 import { ToolCall } from '@librechat/chat/components';
-import { ChatContext, useMessageContext } from '@librechat/chat/react';
 import { parseLetibotSegments } from 'librechat-data-provider';
+import { ChatContext, useMessageContext } from '@librechat/chat/react';
 import type { LetibotToolContract } from 'librechat-data-provider';
+import type { ReactNode } from 'react';
 import { LetibotCardView, isLetibotCardSettled, legacyCardContract } from './LetibotCard';
+import { LetibotNoticeView } from './LetibotNotice';
 
 type LetibotStatus = 'running' | 'waiting' | 'done';
 
@@ -74,9 +75,10 @@ function legacyHeadlineIndex(text: string): number {
 }
 
 /**
- * One assistant message from a letibot endpoint: readable markdown, tool rows and cards in the
- * order they arrived, plus the turn's status. A plain message renders exactly as before. A card is
- * one line that opens the dock at that card; the dock above the composer is where it is answered.
+ * One assistant message from a letibot endpoint: readable markdown, tool rows, cards and notices
+ * in the order they arrived, plus the turn's status. A plain message renders exactly as before. A
+ * card is one line that opens the dock at that card; the dock above the composer is where it is
+ * answered. A notice is one line in its level's colour.
  */
 export default function LetibotMessage({
   text,
@@ -144,6 +146,8 @@ export default function LetibotMessage({
         );
       } else if (segment.type === 'tool') {
         content.push(<LetibotToolRow key={`tool-${index}`} tool={segment.tool} />);
+      } else if (segment.type === 'notice') {
+        content.push(<LetibotNoticeView key={`notice-${index}`} notice={segment.notice} />);
       } else {
         content.push(
           <LetibotCardView
