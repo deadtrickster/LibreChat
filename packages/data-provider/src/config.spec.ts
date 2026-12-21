@@ -427,6 +427,18 @@ describe('tenant-scoped custom endpoints', () => {
     });
     expect(parsed.models).toMatchObject({ fetch: true, fetchNoCache: true });
   });
+
+  it('accepts the letibotPairing flag on a custom endpoint and leaves it unset otherwise', () => {
+    expect(endpointSchema.parse({ ...endpoint, letibotPairing: true }).letibotPairing).toBe(true);
+    expect(endpointSchema.parse(endpoint).letibotPairing).toBeUndefined();
+    expect(
+      configSchema.parse({
+        version: '1.2.1',
+        endpoints: { custom: [{ ...endpoint, letibotPairing: true }] },
+      }).endpoints?.custom?.[0].letibotPairing,
+    ).toBe(true);
+    expect(endpointSchema.safeParse({ ...endpoint, letibotPairing: 'yes' }).success).toBe(false);
+  });
 });
 
 describe('agent model response timeouts', () => {

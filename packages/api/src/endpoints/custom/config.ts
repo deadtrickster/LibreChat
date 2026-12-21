@@ -209,21 +209,16 @@ export function loadCustomEndpointsConfig(
   const customEndpointsConfig: TCustomEndpointsConfig = {};
 
   if (Array.isArray(customEndpoints)) {
-    const served =
-      name == null
-        ? resolveServedCustomEndpoints(customEndpoints)
-        : selectCustomEndpoint(customEndpoints, name);
-    for (const [name, endpoint] of served) {
+    for (const [name, endpoint] of resolveServedCustomEndpoints(customEndpoints)) {
       const {
         baseURL,
         apiKey,
         iconURL,
         modelDisplayLabel,
-        modelLabels,
         customParams,
         provider,
-        addParams,
         dropParams,
+        letibotPairing,
       } = endpoint;
 
       const resolvedApiKey = extractEnvVariable(apiKey);
@@ -262,7 +257,7 @@ export function loadCustomEndpointsConfig(
         modelDisplayLabel,
         modelLabels,
         iconURL,
-        ...(nativeWebSearch !== undefined && { nativeWebSearch }),
+        ...(letibotPairing === true && { letibotPairing: true }),
         providerId: resolveEndpointProviderId({
           name,
           baseURL: resolvedBaseURL,

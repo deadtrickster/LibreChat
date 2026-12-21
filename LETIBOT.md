@@ -54,6 +54,11 @@ A stack on top of LibreChat v0.8.9. Each patch is one commit with its tests.
   is stamped unread and the message is published live. A `resolved` notice edits that message to
   say the card was answered elsewhere and the client disables its buttons. See
   [Waiting letibot cards](#waiting-letibot-cards).
+- **letibot pairing (device code).** A custom endpoint marked `letibotPairing: true` links its
+  LibreChat account to `letibot-mcp head-api` without pasting a key: the API-key dialog asks for
+  a device code, shows `type /login chat <code> in a letibot head`, and the spoken approval lands
+  the token as that user's key for the endpoint. See
+  [letibot pairing](#letibot-pairing-device-code).
 - **Mermaid render service for letibot's TUI.** `services/mermaid-render/` renders a mermaid code
   fence with the exact mermaid build and `mermaid.initialize` config the in-chat diagram uses and
   hands letibot a PNG (or SVG). `POST /render` `{source, theme: dark|light, width?, format?}`
@@ -321,6 +326,44 @@ LETIBOT_NOTIFY_TOKEN=$(openssl rand -hex 32)   # the same value in head-api's no
 LETIBOT_NOTIFY_USERS=alice:<user-id>,phone:<user-id>
 LETIBOT_NOTIFY_ENDPOINT=letibot
 ```
+
+## letibot pairing (device code)
+
+A custom endpoint that sets `letibotPairing: true` links each LibreChat account to a letibot
+`head-api` instead of asking for a pasted key. `api/server/routes/letibot.js` owns the browser side
+(`POST /api/letibot/pair/start|poll|cancel`, all `requireJwtAuth`); the browser never sees the
+device secret or the token.
+
+```yaml
+endpoints:
+  custom:
+    - name: 'letibot'
+      apiKey: 'user_provided'   # the paired token becomes this user's key
+      baseURL: 'http://letibot-head:8792/v1'
+      letibotPairing: true      # pair routes live at ${baseURL}/pair/*
+      models:
+        default: ['letibot']
+        fetch: true
+```
+
+- `pair/start` refuses an endpoint that is not a configured custom endpoint, does not set
+  `letibotPairing: true`, or has no resolved http `baseURL` (400 with the reason). Otherwise the
+  server asks head-api for a code, keeps `device_secret` in an in-memory map under a random
+  `pairId` bound to the user, and answers `{pairId, code, expires_in, expires_at, interval}`.
+  `account_hint` is the user's username, name or email cut to `[A-Za-z0-9._@-]`.
+- `pair/poll` forwards pending / expired / denied to the browser. On `approved` it stores the
+  token as that user's key for the endpoint (`JSON {apiKey, baseURL}`, no expiry, in the
+  configured credentials write format) and answers `{state:'approved', label}`; the pairing is
+  dropped, so a second poll is 404. A pairing past its own expiry reads `expired` without asking
+  head-api.
+- `pair/cancel` asks head-api to cancel and drops the pairing.
+- head-api's 400 and 429 keep their status; anything else reads 502 with head-api's message.
+- The pairings live in the API process, so a restart forgets them: the browser starts again.
+- In the API-key dialog (`client/src/components/Input/SetKeyDialog`), `letibotPairing` adds a
+  **Link letibot** button beside the manual key field. It shows the code and the instruction line
+  `type /login chat <code> in a letibot head`, polls at the interval the server returns, offers
+  Cancel, and on approval invalidates the user key, model list and token config queries and shows
+  the linked label.
 
 ## Persona memory
 
