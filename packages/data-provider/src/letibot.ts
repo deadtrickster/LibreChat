@@ -373,3 +373,13 @@ export type LetibotSessionStatus = {
   context_tokens: number;
   context_window: number;
 };
+
+/** What stops a session's turn: the session by its endpoint and model, or by the conversation. */
+export type LetibotInterruptPayload = {
+  endpoint?: string;
+  model?: string;
+  conversationId?: string;
+};
+
+/** head-api's answer: whether it had a turn to stop, and that turn's id when it named one. */
+export type LetibotInterruptResponse = { interrupting: boolean; turn_id: string | null };
