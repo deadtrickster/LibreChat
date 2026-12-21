@@ -310,7 +310,7 @@ describe('useSubmitMessage', () => {
   });
 
   describe('typing @people in a shared chat', () => {
-    const me = { userId: 'user-1', role: 'owner', name: 'Iliia', username: 'iliia' };
+    const me = { userId: 'user-1', role: 'owner', name: 'Sam', username: 'sam' };
     const alex = { userId: 'user-2', role: 'member', name: 'Alex', username: 'alex' };
     const carol = {
       userId: 'user-3',
