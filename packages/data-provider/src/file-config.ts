@@ -401,6 +401,7 @@ export const codeTypeMapping: { [key: string]: string } = {
   parquet: 'application/x-parquet', // .parquet - Apache Parquet columnar storage
   json: 'application/json', // .json - JSON file
   xml: 'application/xml', // .xml - XML file
+  drawio: 'application/xml', // .drawio - draw.io diagram XML (browsers report no type)
   html: 'text/html', // .html - HTML file
   htm: 'text/html', // .htm - HTML file
   css: 'text/css', // .css - CSS file
