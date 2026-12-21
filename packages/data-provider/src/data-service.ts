@@ -40,6 +40,7 @@ import type { CodeSetupAttempt, CodeSetupApprovalRequest } from './codeSetup';
 import type { TFileConfig } from './file-config';
 import type * as so from './types/social';
 import type * as tl from './types/tools';
+import type * as push from './push';
 import type * as t from './types';
 import {
   responseReviewDecisionReceiptSchema,
@@ -2318,3 +2319,21 @@ export const leaveConversation = (conversationId: string): Promise<so.TSocialOk>
 
 export const getSharedConversations = (): Promise<so.TSocialSharedConversation[]> =>
   request.get(endpoints.socialSharedConversations());
+
+/* Web push */
+export const subscribePush = (subscription: push.TPushSubscriptionBody): Promise<push.TPushOk> =>
+  request.post(endpoints.pushSubscribe(), subscription);
+
+export const unsubscribePush = (endpoint: string): Promise<push.TPushOk> =>
+  request.post(endpoints.pushUnsubscribe(), { endpoint });
+
+export const testPush = (): Promise<push.TPushResult> => request.post(endpoints.pushTest());
+
+export const getPushPrefs = (): Promise<push.TPushPrefs> => request.get(endpoints.pushPrefs());
+
+export const setPushPrefs = (prefs: Partial<push.TPushPrefs>): Promise<push.TPushPrefs> =>
+  request.post(endpoints.pushPrefs(), prefs);
+
+/** What this tab is looking at, so a notification for another chat is not silenced by it. */
+export const sendPushPresence = (presence: push.TPushPresence): Promise<push.TPushOk> =>
+  request.post(endpoints.pushPresence(), presence);

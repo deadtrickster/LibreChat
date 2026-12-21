@@ -30,6 +30,7 @@ const ctx: SettingsContextValue = {
   replyTabBadgeAllowed: true,
   replyNotificationsAllowed: true,
   replyNotificationSoundAllowed: true,
+  webPushEnabled: false,
   analyticsConfigured: false,
 };
 

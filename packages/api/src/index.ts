@@ -9,6 +9,8 @@ export * from './acl/search';
 export * from './credentials';
 /* Artifacts */
 export * from './artifacts';
+/* Web push */
+export * from './push';
 /* Admin */
 export * from './admin';
 export * from './cdn';

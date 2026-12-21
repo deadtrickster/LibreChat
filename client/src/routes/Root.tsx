@@ -14,6 +14,7 @@ import {
   useMessagesRetention,
   useAssistantsMap,
   useUnseenConversations,
+  usePushPresence,
 } from '~/hooks';
 import {
   PromptGroupsProvider,
@@ -62,6 +63,12 @@ function ReplyNotifications() {
   useReplyWatcher();
   useUnseenBadge(replyState?.unseen.length ?? 0);
   useReplyAlerts(replyState);
+  return null;
+}
+
+/** Tells the server which chat this tab is looking at, so its notifications stay quiet. */
+function PushPresence() {
+  usePushPresence();
   return null;
 }
 
@@ -250,6 +257,7 @@ function RootLayout() {
               <Settings />
               <KeyboardShortcutsProvider />
               <ReplyNotifications />
+              <PushPresence />
               <MessagesRetention />
               <AnalyticsConsent
                 gtmId={config?.analyticsGtmId}

@@ -97,6 +97,7 @@ log "running specs against $(staging_url), report in $REPORT"
 status=0
 docker run --rm --network host --ipc host -u "$(id -u):$(id -g)" -e HOME=/tmp \
 	-e E2E_BASE_URL="$(staging_url)" -e E2E_REPORT_DIR=/report -e E2E_PASSWORD="$E2E_PASSWORD" \
+	-e E2E_MOCK_URL="http://localhost:${STAGING_MOCK_PORT}" \
 	-e E2E_RUN_TAG="$TAG" -e E2E_UPDATE_TAG="$E2E_UPDATE_TAG" -e E2E_LEGACY_TAG="$E2E_LEGACY_TAG" \
 	-v "$E2E_DIR:/work/e2e:ro" -v "$PW_CACHE/node_modules:/work/node_modules:ro" \
 	-v "$REPORT:/report" -w /work "$PLAYWRIGHT_IMAGE" \
