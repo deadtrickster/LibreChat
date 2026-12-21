@@ -732,6 +732,7 @@ export type TConfig = {
     reasoningKey?: ReasoningResponseKey;
     includeReasoningContent?: boolean;
     includeReasoningHistory?: boolean;
+    stableHistory?: boolean;
     paramDefinitions?: Partial<SettingDefinition>[];
     reasoningCatalogTimeoutMs?: number;
     reasoningCatalogMaxPages?: number;

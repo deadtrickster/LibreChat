@@ -17,6 +17,7 @@ const {
   GenerationJobManager,
   getCustomEndpointConfig,
   getProviderConfig,
+  resolveIncludeReasoningHistory,
   discoverConnectedAgents,
   resolveAgentTokenConfig,
   resolveAgentScopedSkillIds,
@@ -1149,8 +1150,10 @@ const initializeClientWithProvider = async ({
   const getIncludeReasoningHistory = (agent) => {
     if (!agent.provider) return undefined;
     try {
-      return getProviderConfig({ provider: agent.provider, appConfig }).customEndpointConfig
-        ?.customParams?.includeReasoningHistory;
+      return resolveIncludeReasoningHistory(
+        getProviderConfig({ provider: agent.provider, appConfig }).customEndpointConfig
+          ?.customParams,
+      );
     } catch {
       return undefined;
     }

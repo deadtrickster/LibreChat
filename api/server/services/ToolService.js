@@ -80,6 +80,8 @@ const {
   getToolErrorText,
   setMissingCodeFilesContext,
   getAssistantRun,
+  resolvePromptTime,
+  isStableHistoryProvider,
 } = require('@librechat/api');
 const {
   Time,
@@ -1494,7 +1496,13 @@ async function loadToolDefinitionsWrapper({
 
   if (hasWebSearch) {
     toolContextMap[Tools.web_search] = buildWebSearchContext();
-    dynamicToolContextMap[Tools.web_search] = buildWebSearchDynamicContext(req.turnStartedAt);
+    dynamicToolContextMap[Tools.web_search] = buildWebSearchDynamicContext(
+      resolvePromptTime({
+        stableHistory: isStableHistoryProvider(agent?.provider, appConfig),
+        turnStartedAt: req.turnStartedAt,
+        conversationCreatedAt: req.conversationCreatedAt,
+      }),
+    );
   }
 
   /**
