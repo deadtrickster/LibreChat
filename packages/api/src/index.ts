@@ -109,6 +109,8 @@ export * from './user';
 export * from './plugins';
 /* Endpoints */
 export * from './endpoints';
+/* letibot cards */
+export * from './letibot';
 /* Files */
 export * from './files';
 export * from './files/mcpResources';

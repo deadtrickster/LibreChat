@@ -38,6 +38,8 @@ export enum QueryKeys {
   startupConfig = 'startupConfig',
   insights = 'insights',
   insightsAccess = 'insightsAccess',
+  letibotCards = 'letibotCards',
+  letibotOpenCards = 'letibotOpenCards',
   assistants = 'assistants',
   assistant = 'assistant',
   agents = 'agents',

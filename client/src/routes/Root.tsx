@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef, useCallback, startTransition } from 'react';
 import { useRecoilValue } from 'recoil';
 import { Outlet } from 'react-router-dom';
+import { useAtomValue } from 'jotai';
 import { useMediaQuery } from '@librechat/client';
 import {
   useFileMap,
@@ -40,6 +41,8 @@ import { SteerHostProvider, appSteerHost } from '~/Providers/SteerHostContext';
 import { ChatHostProvider, appChatHost } from '~/Providers/ChatHostContext';
 import KeyboardDeleteDialog from '~/components/Nav/KeyboardDeleteDialog';
 import { useUserTermsQuery, useGetStartupConfig } from '~/data-provider';
+import LetibotCardsLayer from '~/components/Letibot/Layer';
+import { letibotOpenCardsAtom } from '~/components/Letibot/state';
 import { MobileDrawerScrim } from '~/components/UnifiedSidebar/mobile';
 import AnalyticsConsent from '~/components/System/AnalyticsConsent';
 import useKeyboardShortcuts from '~/hooks/useKeyboardShortcuts';
@@ -60,7 +63,9 @@ import store from '~/store';
 function ReplyNotifications() {
   const replyState = useUnseenConversations();
   useReplyWatcher();
-  useUnseenBadge(replyState?.unseen.length ?? 0);
+  /* Waiting letibot cards join the unseen chats in the tab badge: both are things to answer. */
+  const openCards = useAtomValue(letibotOpenCardsAtom);
+  useUnseenBadge((replyState?.unseen.length ?? 0) + openCards.total);
   useReplyAlerts(replyState);
   return null;
 }
@@ -250,6 +255,7 @@ function RootLayout() {
               <Settings />
               <KeyboardShortcutsProvider />
               <ReplyNotifications />
+              <LetibotCardsLayer />
               <MessagesRetention />
               <AnalyticsConsent
                 gtmId={config?.analyticsGtmId}
