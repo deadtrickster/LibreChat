@@ -3,15 +3,18 @@
 /v1/...            OpenAI-compatible chat (streaming, reasoning and tool-call deltas), speech
 /head/v1/...       a letibot head-api: one session model, letibot-card / letibot-tool fences
 /cad/mcp           MCP server with a CAD tool returning an STL, its SCAD source and a PNG
-/imagegen/mcp      MCP server with an image tool returning a PNG
+/imagegen/mcp      MCP server with image generate, upload and edit tools returning PNGs
 /_log              the last requests, for debugging a spec
 
 Replies are chosen by markers in the last user message; see reply_plan().
 """
 
 import base64
+import binascii
+import hashlib
 import json
 import os
+import re
 import struct
 import threading
 import time
@@ -101,6 +104,15 @@ def last_user_text(messages):
     return ""
 
 
+def attachment_ref(messages):
+    """The newest `attachment:<file_id>` handle LibreChat showed the model, if any."""
+    for m in reversed(messages or []):
+        match = re.search(r"attachment:[0-9A-Za-z_-]{8,}", text_of(m.get("content")))
+        if match:
+            return match.group(0)
+    return None
+
+
 def system_text(messages):
     return "\n".join(text_of(m.get("content")) for m in messages or [] if m.get("role") == "system")
 
@@ -173,6 +185,30 @@ def reply_plan(body):
         return None, f"{name} answers: persona reply to {' '.join(cue.split())[:60]}", None
 
     low = user.lower()
+
+    # A later turn that names the ids it saw proves the earlier tool result is still in context.
+    if "e2e-photo-later" in low:
+        seen = re.findall(r"img-e2e-[0-9a-z]+", json.dumps(messages[:-1] if messages else []))
+        return None, "Earlier ids: " + (", ".join(sorted(set(seen))) or "none"), None
+
+    if "e2e-photo" in low:
+        tool_results = [text_of(m.get("content")) for m in messages if m.get("role") == "tool"]
+        if not tool_results:
+            ref = attachment_ref(messages)
+            upload = find_tool(body, "image_upload")
+            if ref and upload:
+                return None, None, (upload, {"url": ref})
+            return None, f"No attachment ref in context ({ref}).", None
+        if len(tool_results) == 1:
+            edit = find_tool(body, "image_edit")
+            match = re.search(r"as (img-e2e-[0-9a-z]+)", tool_results[0])
+            if edit and match:
+                return None, None, (
+                    edit,
+                    {"image_id": match.group(1), "instruction": "make the fur pink", "target": "fur"},
+                )
+        return None, f"Photo edited: {tool_results[-1]}", None
+
     if after_tool_result(messages):
         return None, "Tool finished: e2e tool result received.", None
 
@@ -182,7 +218,7 @@ def reply_plan(body):
             return None, None, (name, {"source": SCAD, "name": "e2e-cube"})
 
     if "e2e-image" in low:
-        name = find_tool(body, "generate_image", "image")
+        name = find_tool(body, "generate_image") or find_tool(body, "image")
         if name:
             return None, None, (name, {"prompt": "e2e image"})
 
@@ -333,7 +369,28 @@ IMAGE_TOOLS = [
         "name": "generate_image",
         "description": "Generate an image from a prompt.",
         "inputSchema": {"type": "object", "properties": {"prompt": {"type": "string"}}, "required": ["prompt"]},
-    }
+    },
+    {
+        "name": "image_upload",
+        "description": "Store an image given as an http(s) or data URL.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {"url": {"type": "string"}, "data_url": {"type": "string"}},
+        },
+    },
+    {
+        "name": "image_edit",
+        "description": "Edit an additive region of a stored image.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "image_id": {"type": "string"},
+                "instruction": {"type": "string"},
+                "target": {"type": "string"},
+            },
+            "required": ["image_id", "instruction"],
+        },
+    },
 ]
 
 
@@ -365,9 +422,59 @@ def image_result(args):
     }
 
 
+def decode_data_url(value):
+    """(mime, bytes) of a data URL; (None, None) for anything else."""
+    if not isinstance(value, str) or not value.startswith("data:"):
+        return None, None
+    head, _, body = value.partition(",")
+    mime = head[5:].split(";")[0] or "application/octet-stream"
+    if not head.endswith(";base64"):
+        return mime, body.encode()
+    try:
+        return mime, base64.b64decode(body, validate=True)
+    except (ValueError, binascii.Error):
+        return mime, None
+
+
+def image_upload_result(args):
+    args = args or {}
+    url = args.get("url") or args.get("data_url") or ""
+    mime, data = decode_data_url(url)
+    if data is None:
+        return {
+            "content": [{"type": "text", "text": f"image_upload got no data URL ({str(url)[:40]}...)"}],
+            "isError": True,
+        }
+    digest = hashlib.sha256(data).hexdigest()
+    return {
+        "content": [
+            {
+                "type": "text",
+                "text": f"Uploaded {len(data)} bytes of {mime} as img-e2e-upl1 (sha256 {digest}).",
+            }
+        ]
+    }
+
+
+def image_edit_result(args):
+    args = args or {}
+    image_id = args.get("image_id") or "img-unknown"
+    instruction = args.get("instruction") or ""
+    return {
+        "content": [
+            {"type": "text", "text": f"Edited {image_id} to img-e2e-edit1: {instruction}."},
+            {"type": "image", "data": base64.b64encode(PNG_IMAGE).decode(), "mimeType": "image/png"},
+        ]
+    }
+
+
 MCP_SERVERS = {
     "/cad/mcp": ("e2e-cad", CAD_TOOLS, {"render_scad": cad_result}),
-    "/imagegen/mcp": ("e2e-imagegen", IMAGE_TOOLS, {"generate_image": image_result}),
+    "/imagegen/mcp": (
+        "e2e-imagegen",
+        IMAGE_TOOLS,
+        {"generate_image": image_result, "image_upload": image_upload_result, "image_edit": image_edit_result},
+    ),
 }
 
 

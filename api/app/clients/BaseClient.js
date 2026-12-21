@@ -8,6 +8,7 @@ const {
   buildMessageFiles,
   sanitizeFileForTransmit,
   extractFileContext,
+  formatImageAttachmentRefs,
   getReferencedQuotes,
   applyTurnDelivery,
   encodeAndFormatAudios,
@@ -1794,6 +1795,7 @@ class BaseClient {
   /**
    * Extracts text context from attachments and sets it on the message.
    * This handles text that was already extracted from files (OCR, transcriptions, document text, etc.)
+   * and the model-facing handle of every attached image.
    * @param {TMessage} message - The message to add context to
    * @param {MongoFile[]} attachments - Array of file attachments
    * @returns {Promise<void>}
@@ -1808,6 +1810,15 @@ class BaseClient {
 
     if (fileContext) {
       message.fileContext = fileContext;
+    }
+
+    /** Image pixels reach the model without a name, so the turn carries the handle a
+     *  tool call can send back to have the server read that image's bytes. */
+    const imageRefs = formatImageAttachmentRefs(attachments);
+    if (imageRefs) {
+      message.fileContext = message.fileContext
+        ? `${imageRefs}\n\n${message.fileContext}`
+        : imageRefs;
     }
   }
 
