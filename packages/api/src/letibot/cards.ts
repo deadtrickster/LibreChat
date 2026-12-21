@@ -24,6 +24,13 @@ export type LetibotCard = {
   choices: { index: number; label: string }[];
   free_reply: boolean;
   created_ms: number;
+  /** Whose card it is: the session's own, or a board question relayed onto it. */
+  owner?: 'session' | 'board';
+  /** The asking seat's handle (`name@box`), or a raw seat id head-api still sends. */
+  seat?: string;
+  seat_id?: string;
+  /** The asking seat's board row title, on a board card. */
+  board_row?: string;
 };
 
 /** A refusal the route answers as `{ error }` under `status`. */
@@ -128,6 +135,10 @@ function parseCard(value: unknown): LetibotCard | null {
     choices,
     free_reply: card.free_reply !== false,
     created_ms: Number.isFinite(card.created_ms) ? (card.created_ms as number) : 0,
+    ...(card.owner === 'board' || card.owner === 'session' ? { owner: card.owner } : {}),
+    ...(present(card.seat) ? { seat: card.seat } : {}),
+    ...(present(card.seat_id) ? { seat_id: card.seat_id } : {}),
+    ...(present(card.board_row) ? { board_row: card.board_row } : {}),
   };
 }
 
