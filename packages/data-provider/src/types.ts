@@ -696,6 +696,8 @@ export type TConfig = {
   modelDisplayLabel?: string;
   userProvide?: boolean | null;
   userProvideURL?: boolean | null;
+  /** This custom endpoint links to a letibot `head-api` by device code. */
+  letibotPairing?: boolean;
   userProvideAccessKeyId?: boolean;
   userProvideSecretAccessKey?: boolean;
   userProvideSessionToken?: boolean;
