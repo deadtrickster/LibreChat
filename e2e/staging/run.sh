@@ -17,14 +17,54 @@ shift || true
 : "${PLAYWRIGHT_VERSION:=1.62.1}"
 : "${E2E_REPORTS:=$HOME/e2e-reports}"
 : "${E2E_PASSWORD:=staging-pass-1}"
+# Images the update spec may swap the api container onto, on the same databases as $TAG:
+# E2E_UPDATE_TAG is a second build of the same code (a deploy to move to), E2E_LEGACY_TAG an older
+# image whose client cannot update itself. Unset, the update spec skips.
+: "${E2E_UPDATE_TAG:=}"
+: "${E2E_LEGACY_TAG:=}"
+E2E_SWAP_TAGS="$TAG $E2E_UPDATE_TAG $E2E_LEGACY_TAG"
 PW_CACHE="${XDG_CACHE_HOME:-$HOME/.cache}/librechat-staging/playwright-$PLAYWRIGHT_VERSION"
 E2E_DIR="$(cd "$STAGING_DIR/.." && pwd)"
 REPORT="$E2E_REPORTS/${TAG//[^A-Za-z0-9._-]/_}-$(date +%Y%m%d-%H%M%S)"
 
 # shellcheck disable=SC2329 # invoked by the EXIT trap
 teardown() {
+	stop_swapper
 	if [[ "$E2E_REUSE" != 1 && "$E2E_KEEP" != 1 ]]; then
 		"$STAGING_DIR/down.sh" || true
+	fi
+}
+
+# The update spec swaps the api container onto another image of the same databases: it writes the
+# tag to $REPORT/swap-request and waits for $REPORT/swap-done. Only tags this run was given may
+# be asked for.
+swap_watcher() {
+	local requested ref
+	while true; do
+		if [[ -f "$REPORT/swap-request" ]]; then
+			requested="$(cat "$REPORT/swap-request")"
+			if [[ " $E2E_SWAP_TAGS " != *" $requested "* ]]; then
+				log "refusing swap to $requested: not one of $E2E_SWAP_TAGS"
+				printf 'refused\n' >"$REPORT/swap-error"
+			else
+				ref="$(image_ref "$requested")"
+				log "swapping the api container onto $ref"
+				if ! LIBRECHAT_IMAGE="$ref" compose up -d --no-deps --wait --wait-timeout 300 api; then
+					printf 'failed\n' >"$REPORT/swap-error"
+				fi
+			fi
+			rm -f "$REPORT/swap-request"
+			printf '%s\n' "$requested" >"$REPORT/swap-done"
+		fi
+		sleep 0.2
+	done
+}
+
+# shellcheck disable=SC2329 # invoked by the EXIT trap
+stop_swapper() {
+	if [[ -n "${SWAPPER_PID:-}" ]]; then
+		kill "$SWAPPER_PID" 2>/dev/null || true
+		SWAPPER_PID=""
 	fi
 }
 
@@ -38,6 +78,10 @@ if [[ "$E2E_REUSE" != 1 ]]; then
 	trap teardown EXIT
 	"$STAGING_DIR/up.sh" "$TAG"
 	E2E_PASSWORD="$E2E_PASSWORD" "$STAGING_DIR/seed.sh"
+fi
+if [[ -n "$E2E_UPDATE_TAG$E2E_LEGACY_TAG" ]]; then
+	swap_watcher &
+	SWAPPER_PID=$!
 fi
 
 # The test runner package, installed once per Playwright version into a cache outside the repo.
@@ -53,10 +97,12 @@ log "running specs against $(staging_url), report in $REPORT"
 status=0
 docker run --rm --network host --ipc host -u "$(id -u):$(id -g)" -e HOME=/tmp \
 	-e E2E_BASE_URL="$(staging_url)" -e E2E_REPORT_DIR=/report -e E2E_PASSWORD="$E2E_PASSWORD" \
+	-e E2E_RUN_TAG="$TAG" -e E2E_UPDATE_TAG="$E2E_UPDATE_TAG" -e E2E_LEGACY_TAG="$E2E_LEGACY_TAG" \
 	-v "$E2E_DIR:/work/e2e:ro" -v "$PW_CACHE/node_modules:/work/node_modules:ro" \
 	-v "$REPORT:/report" -w /work "$PLAYWRIGHT_IMAGE" \
 	npx playwright test -c e2e/playwright.config.staging.ts "$@" || status=$?
 
 collect_logs
+stop_swapper
 log "report: $REPORT/html/index.html (exit $status)"
 exit "$status"

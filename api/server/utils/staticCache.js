@@ -9,6 +9,25 @@ const maxAge = process.env.STATIC_CACHE_MAX_AGE || oneDayInSeconds * 2;
 const isEnabled = (value) => value === true || String(value).toLowerCase() === 'true';
 
 /**
+ * Vite's content-hashed bundle names (`index.Bmaw_lrw.js`): the hash changes with the bytes, so
+ * the file can be cached hard. Stable names in the same directory (`favicon-32x32.png`, the
+ * icons) keep the plain max-age, since a rebrand replaces them under the same URL.
+ */
+const CONTENT_HASHED_ASSET =
+  /\.[A-Za-z0-9_-]{8,}\.(?:js|mjs|css|woff2?|png|jpe?g|gif|svg|webp|avif|wasm)$/;
+
+/** Files the browser must re-read on every load: a cached copy of any of them pins a client to a
+ *  build the server no longer serves. */
+const NEVER_CACHED = new Set([
+  'index.html',
+  'manifest.json',
+  'sw.js',
+  'sw-heal.js',
+  /** The script the shell loads to register the worker, and the one it reads its own build from. */
+  'registerSW.js',
+]);
+
+/**
  * Creates an Express static middleware with optional precompressed asset serving and configurable caching
  *
  * @param {string} staticPath - The file system path to serve static files from
@@ -39,16 +58,11 @@ function staticCache(staticPath, options = {}) {
     }
     const fileName = filePath ? path.basename(filePath) : '';
 
-    if (
-      fileName === 'index.html' ||
-      fileName.endsWith('.webmanifest') ||
-      fileName === 'manifest.json' ||
-      fileName === 'sw.js' ||
-      fileName === 'sw-heal.js'
-    ) {
+    if (NEVER_CACHED.has(fileName) || fileName.endsWith('.webmanifest')) {
       res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
     } else {
-      res.setHeader('Cache-Control', `public, max-age=${maxAge}, s-maxage=${sMaxAge}`);
+      const immutable = CONTENT_HASHED_ASSET.test(fileName) ? ', immutable' : '';
+      res.setHeader('Cache-Control', `public, max-age=${maxAge}, s-maxage=${sMaxAge}${immutable}`);
     }
   };
 

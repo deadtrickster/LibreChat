@@ -225,6 +225,63 @@ describe('staticCache', () => {
     });
   });
 
+  describe('PWA shell files and hashed assets', () => {
+    const shellDir = path.join(__dirname, 'test-static-pwa');
+
+    beforeAll(() => {
+      fs.mkdirSync(path.join(shellDir, 'assets'), { recursive: true });
+      fs.writeFileSync(path.join(shellDir, 'registerSW.js'), 'register();');
+      fs.writeFileSync(
+        path.join(shellDir, 'sw-heal.js'),
+        'self.addEventListener("activate",()=>{});',
+      );
+      fs.writeFileSync(path.join(shellDir, 'sw.js'), 'self.skipWaiting();');
+      fs.writeFileSync(path.join(shellDir, 'manifest.webmanifest'), '{"name":"t"}');
+      fs.writeFileSync(path.join(shellDir, 'index.html'), '<html></html>');
+      fs.writeFileSync(path.join(shellDir, 'assets', 'index.Bmaw_lrw.js'), 'export default 1;');
+      fs.writeFileSync(path.join(shellDir, 'assets', 'index.Bmaw_lrw.css'), 'body{}');
+      fs.writeFileSync(path.join(shellDir, 'assets', 'favicon-32x32.png'), 'png');
+    });
+
+    afterAll(() => {
+      fs.rmSync(shellDir, { recursive: true, force: true });
+    });
+
+    beforeEach(() => {
+      process.env.NODE_ENV = 'production';
+      app = express();
+      app.use(staticCache(shellDir));
+    });
+
+    it.each([
+      ['index.html', 'the shell document'],
+      ['sw.js', 'the service worker'],
+      ['sw-heal.js', "the worker's imported recovery script"],
+      ['registerSW.js', 'the registration script the shell loads'],
+      ['manifest.webmanifest', 'the manifest'],
+    ])('serves %s (%s) uncached so a deploy is seen on the next load', async (file) => {
+      const response = await request(app).get(`/${file}`).expect(200);
+
+      expect(response.headers['cache-control']).toBe('no-store, no-cache, must-revalidate');
+    });
+
+    it('marks content-hashed assets immutable', async () => {
+      const js = await request(app).get('/assets/index.Bmaw_lrw.js').expect(200);
+      const css = await request(app).get('/assets/index.Bmaw_lrw.css').expect(200);
+
+      expect(js.headers['cache-control']).toBe('public, max-age=172800, s-maxage=86400, immutable');
+      expect(css.headers['cache-control']).toBe(
+        'public, max-age=172800, s-maxage=86400, immutable',
+      );
+    });
+
+    it('does not mark an unhashed icon immutable, so a rebrand can replace it', async () => {
+      const response = await request(app).get('/assets/favicon-32x32.png').expect(200);
+
+      expect(response.headers['cache-control']).toBe('public, max-age=172800, s-maxage=86400');
+    });
+  });
+
   describe('express-static-gzip behavior', () => {
     beforeEach(() => {
       process.env.NODE_ENV = 'production';

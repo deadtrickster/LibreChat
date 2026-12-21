@@ -1,6 +1,7 @@
 import react from '@vitejs/plugin-react';
 import fs from 'fs';
 import path from 'path';
+import { execFileSync } from 'child_process';
 import { constants } from 'zlib';
 import { defineConfig } from 'vite';
 import { Features } from 'lightningcss';
@@ -53,12 +54,46 @@ const QUERY_DEVTOOLS_CHUNK_MODULES = [
   'node_modules/is-what',
 ];
 
-/** Click UI and the packages only it uses. */
-const CLICK_UI_PACKAGES =
-  /node_modules[\\/](?:@clickhouse[\\/]click-ui|@h6s[\\/]calendar|@radix-ui[\\/]react-(?:avatar|context-menu|dropdown-menu|menu|tooltip)|react-sortablejs|sortablejs|react-syntax-highlighter|refractor|react-virtualized-auto-sizer)[\\/]/;
+/**
+ * The identity of the build this bundle is, baked into it: the image's BUILD_COMMIT when the
+ * Dockerfile passes one, else the checkout's HEAD for a local build. Settings → About reads it,
+ * so a page can say which build it is running even while the server on the other end is newer.
+ */
+function appBuildInfo(): {
+  commit: string | null;
+  commitShort: string | null;
+  branch: string | null;
+  buildDate: string | null;
+} {
+  const clean = (value: string | undefined | null): string | null =>
+    typeof value === 'string' && value.trim().length > 0 ? value.trim() : null;
+  const git = (args: string[]): string | null => {
+    try {
+      return clean(
+        execFileSync('git', args, {
+          cwd: path.join(import.meta.dirname, '..'),
+          encoding: 'utf8',
+          timeout: 2000,
+          stdio: ['ignore', 'pipe', 'ignore'],
+        }),
+      );
+    } catch {
+      return null;
+    }
+  };
+  const commit = clean(process.env.BUILD_COMMIT) ?? git(['rev-parse', 'HEAD']);
+  const branch = clean(process.env.BUILD_BRANCH) ?? git(['rev-parse', '--abbrev-ref', 'HEAD']);
+  return {
+    commit,
+    commitShort: commit ? commit.slice(0, 7) : null,
+    branch: branch === 'HEAD' ? null : branch,
+    buildDate: clean(process.env.BUILD_DATE),
+  };
+}
 
 export default defineConfig(({ command }) => ({
   base: '',
+  define: { __APP_BUILD__: JSON.stringify(appBuildInfo()) },
   server: {
     allowedHosts:
       (process.env.VITE_ALLOWED_HOSTS && process.env.VITE_ALLOWED_HOSTS.split(',')) || [],
@@ -121,6 +156,12 @@ export default defineConfig(({ command }) => ({
       useCredentials: true,
       includeManifestIcons: false,
       workbox: {
+        /** The plugin only turns these on itself when `injectRegister` is `auto` or unset. This
+         *  build registers with a deferred script for paint speed, so an installed worker would
+         *  otherwise sit in `waiting` (only a SKIP_WAITING message wakes it, and the injected
+         *  script never sends one) and every open page would keep the build it loaded. */
+        skipWaiting: true,
+        clientsClaim: true,
         globPatterns: [
           '**/*.{js,css,html}',
           'assets/favicon*.png',
