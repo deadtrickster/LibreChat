@@ -336,6 +336,7 @@ HEAD_OPEN_CARD = {
     "body": HEAD_CARD["body"],
     "choices": [{"index": i + 1, "label": c["label"]} for i, c in enumerate(HEAD_CARD["options"])],
     "free_reply": True,
+    "allow_always_hidden": True,
     "created_ms": 1734567890000,
     "owner": "session",
 }
@@ -352,6 +353,7 @@ def head_card(
     owner="session",
     seat=None,
     board_row=None,
+    allow_always_hidden=True,
 ):
     """One open card in head-api's `/cards` shape."""
     card = {
@@ -366,6 +368,7 @@ def head_card(
             for i, c in enumerate(labels or [])
         ],
         "free_reply": bool(free_reply),
+        "allow_always_hidden": bool(allow_always_hidden),
         "created_ms": created_ms if created_ms is not None else int(time.time() * 1000),
         "owner": owner if owner in ("session", "board") else "session",
     }
@@ -739,6 +742,7 @@ class Handler(BaseHTTPRequestHandler):
                             owner=c.get("owner", "session"),
                             seat=c.get("seat"),
                             board_row=c.get("board_row"),
+                            allow_always_hidden=c.get("allow_always_hidden", True),
                         )
                         for c in cards
                     ]
