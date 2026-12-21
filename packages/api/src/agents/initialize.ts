@@ -171,6 +171,12 @@ import { resolveAttachedWorkspaceReadFileLines } from '~/code/workspace';
 import { workspaceLifecycleDefinitions } from '~/code/worktree-tools';
 import { isValidInstructionsPromptLink } from './instructions/linked';
 import { PARTIAL_RESOLVED_CONVERSATION } from './conversationSymbols';
+import { registerMemoryTools, memoryToolUsageGuard } from './memory';
+import {
+  resolvePromptTime,
+  isStableHistoryEnabled,
+  resolveIncludeReasoningHistory,
+} from './stableHistory';
 import { isImplicitStatefulCodeRouteAvailable } from '~/code/config';
 import { isEditableImageFile } from '~/tools/toolkits/imageContext';
 import { hasImageEditResourceTool } from '~/tools/toolkits/mapping';
@@ -2983,7 +2989,11 @@ export async function initializeAgent(
     const resolvedInstructions = replaceSpecialVars({
       text: agent.instructions,
       user: user ? (user as unknown as TUser) : null,
-      now: getPromptTime(runtime.appConfig, runtime),
+      now: resolvePromptTime({
+        stableHistory: isStableHistoryEnabled(customEndpointConfig?.customParams),
+        turnStartedAt: runtime.turnStartedAt,
+        conversationCreatedAt: runtime.conversationCreatedAt,
+      }),
       timezone: runtime.requestBody.timezone,
     });
     if (hasTemporalSpecialVars(agent.instructions)) {
@@ -3432,7 +3442,7 @@ export async function initializeAgent(
     codeSessionKey: trustedCodeExecutionContext.codeSessionKey,
     codeExecutionContext: trustedCodeExecutionContext,
     reasoningKey: customEndpointConfig?.customParams?.reasoningKey,
-    includeReasoningHistory: customEndpointConfig?.customParams?.includeReasoningHistory,
+    includeReasoningHistory: resolveIncludeReasoningHistory(customEndpointConfig?.customParams),
     skillAuthoringAvailable,
     fileAuthoringToolNames: fileAuthoringToolNames.size > 0 ? fileAuthoringToolNames : undefined,
     ...(providerWebSearch && { providerWebSearch }),
