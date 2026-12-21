@@ -3,11 +3,12 @@
  * other message is the chat's own traffic, and the reader looking at that chat hears neither.
  * Runs off the save path, like the live bus and the persona floor.
  *
- * A letibot card is announced from `/api/letibot/notify` (it knows the card's title and body),
- * and a system line or an error is not news, so both are skipped here.
+ * A letibot card earns nothing as a message: it is announced once by its own `card-opened` event.
+ * A system line or an error is not news either.
  */
 const mongoose = require('mongoose');
 const { resolveMentions } = require('librechat-data-provider');
+const { cardOpenedNotification, letibotEvents, LETIBOT_CARD_OPENED } = require('@librechat/api');
 const { logger } = require('@librechat/data-schemas');
 const { getPush } = require('./service');
 const Collab = require('~/server/services/Collab');
@@ -44,7 +45,11 @@ function ignored(message) {
   if (!message || !message.conversationId) {
     return true;
   }
-  if (message.metadata?.letibotDecisionId || message.metadata?.collabSystem) {
+  if (
+    message.metadata?.letibotDecisionId ||
+    message.metadata?.letibotReqId ||
+    message.metadata?.collabSystem
+  ) {
     return true;
   }
   if (message.sender === 'System' || message.error === true) {
@@ -138,8 +143,32 @@ async function notifySavedMessage(message, { push = getPush() } = {}) {
   return results;
 }
 
-/** Feeds every saved message to the notifier, off the save path. */
+/** An opened letibot card tells its user's devices once, wherever in this process the card landed. */
+async function notifyCardOpened(event, { push = getPush() } = {}) {
+  if (!event?.userId || !event?.conversationId || !push.isEnabled()) {
+    return null;
+  }
+  return push.notifyUser(event.userId, cardOpenedNotification(event));
+}
+
+let hearingCards = false;
+
+/** One listener per process, whoever else subscribes to the bus (the browser's event stream does). */
+function hearCards() {
+  if (hearingCards) {
+    return;
+  }
+  hearingCards = true;
+  letibotEvents.on(LETIBOT_CARD_OPENED, (event) => {
+    notifyCardOpened(event).catch((error) =>
+      logger.warn('[push] card notification failed', error?.message),
+    );
+  });
+}
+
+/** Feeds every saved message, and every opened letibot card, to the notifier. */
 function installPushHooks(methods) {
+  hearCards();
   if (!methods || typeof methods.saveMessage !== 'function' || methods.saveMessage.__pushHook) {
     return methods;
   }
@@ -164,4 +193,11 @@ function installPushHooks(methods) {
   return methods;
 }
 
-module.exports = { installPushHooks, notifySavedMessage, preview, ignored };
+module.exports = {
+  hearCards,
+  installPushHooks,
+  notifyCardOpened,
+  notifySavedMessage,
+  preview,
+  ignored,
+};

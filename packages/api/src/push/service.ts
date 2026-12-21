@@ -110,6 +110,8 @@ const MAX_ENDPOINT_LENGTH = 2048;
 const TITLE_LIMIT = 120;
 const BODY_LIMIT = 240;
 const TTL_SECONDS = '3600';
+const CARD_TITLE = 'letibot';
+const CARD_BODY = 'The session asks a question';
 
 function cleanText(value: unknown, limit: number): string {
   /* Control characters (newlines, tabs, C0/C1) become one space each: a lock screen shows one line. */
@@ -118,6 +120,27 @@ function cleanText(value: unknown, limit: number): string {
     .replace(/\s+/g, ' ')
     .trim();
   return text.length > limit ? `${text.slice(0, limit - 1)}…` : text;
+}
+
+/** A letibot card opened in one of the user's conversations, as the server's event bus carries it. */
+export interface CardOpenedEvent {
+  conversationId: string;
+  title?: string | null;
+  /** head-api's id for the card; null when the sender named none. */
+  reqId?: string | null;
+}
+
+/** What an opened card becomes on a lock screen: one card is one notification, and it opens its chat. */
+export function cardOpenedNotification(event: CardOpenedEvent): NotifyInput {
+  return {
+    kind: 'card',
+    title: cleanText(event.title, TITLE_LIMIT) || CARD_TITLE,
+    body: CARD_BODY,
+    url: `/c/${event.conversationId}`,
+    /* A card without an id is named by its chat, so its notifications replace each other there. */
+    tag: `card:${event.reqId || event.conversationId}`,
+    conversationId: event.conversationId,
+  };
 }
 
 /** A push endpoint is https, or http on a host the deployment explicitly allows. */
