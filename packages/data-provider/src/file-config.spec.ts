@@ -279,6 +279,12 @@ describe('inferMimeType', () => {
     expect(inferMimeType('email.eml', '')).toBe('message/rfc822');
   });
 
+  it('should infer a .drawio diagram as XML the browser reports no type for', () => {
+    const type = inferMimeType('flow.drawio', '');
+    expect(type).toBe('application/xml');
+    expect(baseFileConfig.checkType(type)).toBe(true);
+  });
+
   it('should pass through message/rfc822 when browser reports it', () => {
     expect(inferMimeType('email.eml', 'message/rfc822')).toBe('message/rfc822');
   });

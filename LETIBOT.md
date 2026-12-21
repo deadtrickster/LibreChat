@@ -121,7 +121,10 @@ shared chat (and an artifactd share of the message is republished).
 A `.drawio` **attachment** is a file: its bytes are the file, so its card is read-only (viewer and
 download). Its edits have nowhere native to be written; an attachment's diagram is not edited in
 place. The Edit dialog exports the diagram it holds as PNG, SVG (both with the XML embedded, so
-draw.io reopens them) and `.drawio`, all drawn in the browser.
+draw.io reopens them) and `.drawio`, all drawn in the browser. Browsers report no MIME type for
+the `.drawio` extension, so the client infers it as `application/xml`; an endpoint that narrows
+`fileConfig.endpoints.<endpoint>.supportedMimeTypes` has to allow `application/xml` for it (the
+defaults do).
 
 A diagram whose XML is not valid draw.io says so and offers its source; one that is still
 streaming shows its source without calling it broken.
