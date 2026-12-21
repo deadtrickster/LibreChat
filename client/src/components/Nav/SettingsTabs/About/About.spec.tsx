@@ -20,6 +20,18 @@ jest.mock('~/hooks', () => ({
   useLocalize: () => (key: string) => key,
 }));
 
+const mockClientBuild = {
+  commit: null as string | null,
+  commitShort: null as string | null,
+  branch: null as string | null,
+  buildDate: null as string | null,
+};
+jest.mock('~/lib/pwa/clientBuild', () => ({
+  get clientBuildInfo() {
+    return mockClientBuild;
+  },
+}));
+
 jest.mock('@librechat/client', () => ({
   ...jest.requireActual('@librechat/client'),
   useLocalize: () => (key: string) => key,
@@ -36,6 +48,10 @@ beforeEach(() => {
   mockCopy.mockReset();
   mockCopy.mockReturnValue(true);
   mockUseGetStartupConfig.mockReturnValue({ data: { buildInfo: populatedBuildInfo } });
+  mockClientBuild.commit = '1111111111111111111111111111111111111111';
+  mockClientBuild.commitShort = '1111111';
+  mockClientBuild.branch = 'main';
+  mockClientBuild.buildDate = '2026-04-01T00:00:00Z';
 });
 
 describe('About', () => {
@@ -153,6 +169,48 @@ describe('About', () => {
         clearSpy.mockRestore();
         jest.useRealTimers();
       }
+    });
+  });
+
+  describe('the client bundle answering for itself', () => {
+    it("shows the commit this page was built from, not the server's", () => {
+      render(<About />);
+
+      expect(screen.getByText('1111111')).toBeInTheDocument();
+      expect(screen.getByText('abcdef1')).toBeInTheDocument();
+    });
+
+    it('marks the page as behind the server when the two builds differ', () => {
+      render(<About />);
+
+      expect(screen.getByText(/com_nav_about_client_stale/i)).toBeInTheDocument();
+    });
+
+    it("does not mark the page stale when it runs the server's build", () => {
+      mockClientBuild.commit = populatedBuildInfo.commit ?? null;
+      mockClientBuild.commitShort = populatedBuildInfo.commitShort ?? null;
+      render(<About />);
+
+      expect(screen.queryByText(/com_nav_about_client_stale/i)).not.toBeInTheDocument();
+    });
+
+    it('puts the client build in the copied diagnostics blob', async () => {
+      const user = userEvent.setup();
+      render(<About />);
+
+      await user.click(screen.getByRole('button', { name: /com_nav_about_diagnostics_copy/i }));
+
+      const [blob] = mockCopy.mock.calls[0] as [string];
+      expect(blob).toContain('Client commit: 1111111111111111111111111111111111111111');
+      expect(blob).toContain(`Commit: ${populatedBuildInfo.commit}`);
+    });
+
+    it('reports an unknown client build when the page carries none', () => {
+      mockClientBuild.commit = null;
+      mockClientBuild.commitShort = null;
+      render(<About />);
+
+      expect(screen.queryByText(/com_nav_about_client_stale/i)).not.toBeInTheDocument();
     });
   });
 
