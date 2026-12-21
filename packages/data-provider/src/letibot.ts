@@ -235,3 +235,39 @@ export function settleLetibotCardText(content: string, note: string): string {
   }
   return `${content.replace(/\s+$/, '')}\n\n${legacy}\n`;
 }
+
+/** The custom endpoint that serves letibot sessions unless a deployment names another. */
+export const LETIBOT_ENDPOINT = 'letibot';
+
+/** One card head-api holds open for a session, as `GET /api/letibot/cards` forwards it. */
+export type LetibotHeadCard = {
+  req_id: string;
+  kind: 'question' | 'permission';
+  title: string;
+  body: string;
+  choices: { index: number; label: string }[];
+  free_reply: boolean;
+  created_ms: number;
+};
+
+export type LetibotCardsResponse = { cards: LetibotHeadCard[] };
+
+/** The answer to exactly one card: a choice index or free text, named by `req_id`. */
+export type LetibotAnswerPayload = {
+  endpoint: string;
+  model: string;
+  req_id: string;
+  choice?: number;
+  text?: string;
+};
+
+/** Open cards of one letibot conversation, as the sidebar badge and the island read them. */
+export type LetibotOpenConversation = {
+  conversationId: string;
+  title: string;
+  model: string;
+  count: number;
+  req_ids: string[];
+};
+
+export type LetibotOpenCards = { total: number; conversations: LetibotOpenConversation[] };

@@ -1,4 +1,4 @@
-import { useContext, useMemo, useState } from 'react';
+import { useContext, useMemo } from 'react';
 import type { ReactNode } from 'react';
 import { ToolCall } from '@librechat/chat/components';
 import { ChatContext, useMessageContext } from '@librechat/chat/react';
@@ -92,7 +92,6 @@ export default function LetibotMessage({
 }) {
   const chat = useContext(ChatContext);
   const message = useMessageContext();
-  const [settledHere, setSettledHere] = useState<Record<string, boolean>>({});
   const segments = useMemo(() => parseLetibotSegments(text), [text]);
   const hasFence = segments.some((segment) => segment.type !== 'text');
   const legacy = useMemo(() => (hasFence ? null : legacyCardContract(text)), [hasFence, text]);
@@ -105,11 +104,8 @@ export default function LetibotMessage({
   }
 
   const waiting =
-    segments.some(
-      (segment, index) =>
-        segment.type === 'card' && !segment.card.settled && !settledHere[`card-${index}`],
-    ) ||
-    (legacy != null && !legacy.settled && !settledHere.legacy && !isLetibotCardSettled(text));
+    segments.some((segment) => segment.type === 'card' && !segment.card.settled) ||
+    (legacy != null && !legacy.settled && !isLetibotCardSettled(text));
   let status: LetibotStatus = 'done';
   if (submitting) {
     status = 'running';
@@ -124,14 +120,7 @@ export default function LetibotMessage({
     if (before.length > 0) {
       content.push(<div key="legacy-before">{renderMarkdown(before, false)}</div>);
     }
-    content.push(
-      <LetibotCardView
-        key="legacy-card"
-        card={legacy}
-        fullText={text}
-        onSettled={() => setSettledHere((prev) => ({ ...prev, legacy: true }))}
-      />,
-    );
+    content.push(<LetibotCardView key="legacy-card" card={legacy} />);
   } else {
     const lastText = segments.reduce(
       (last, segment, index) => (segment.type === 'text' ? index : last),
@@ -145,14 +134,7 @@ export default function LetibotMessage({
       } else if (segment.type === 'tool') {
         content.push(<LetibotToolRow key={`tool-${index}`} tool={segment.tool} />);
       } else {
-        content.push(
-          <LetibotCardView
-            key={`card-${index}`}
-            card={segment.card}
-            fullText={text}
-            onSettled={() => setSettledHere((prev) => ({ ...prev, [`card-${index}`]: true }))}
-          />,
-        );
+        content.push(<LetibotCardView key={`card-${index}`} card={segment.card} />);
       }
     });
   }

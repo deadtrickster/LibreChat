@@ -38,11 +38,19 @@ A stack on top of LibreChat v0.8.9. Each patch is one commit with its tests.
 - **Conversation gallery.** Opening an image shows every image of the conversation in message
   order: swipe, arrow keys or chevrons, a position counter, stops at both ends. Previous, current
   and next are kept decoded on a sliding track, so a swipe never shows a loading frame.
-- **letibot card buttons.** Against a letibot session served through `letibot-mcp head-api`, a
-  question or permission card arrives as markdown with numbered options. The client draws those
-  options as buttons under the message; a click sends the option's number as the next message,
-  which is the answer the API takes. `allow_always` is shown disabled - a durable rule is the
-  operator's own at a TUI head. Plain OpenAI clients still see and answer the numbered list.
+- **letibot cards and tool rows.** Against a letibot session served through `letibot-mcp head-api`, a
+  card arrives as a fenced `letibot-card` JSON contract followed by readable markdown between
+  `letibot:fallback` markers. The client draws the contract as read-only history (title, session
+  reason, numbered options, and whether the card is open or was answered); its buttons are gone and
+  a chat message is always a prompt. A tool result arrives as a `letibot-tool` JSON fence and draws
+  as a tool row with its outcome; a status chip shows running, waiting on a card, or done. Plain
+  OpenAI clients still see the fallback markdown and numbered list. See
+  [The card dock](#the-card-dock) for where a card is answered now.
+- **The card dock.** Open cards of a letibot session sit pinned above the composer, one at a time
+  with `1 of 3`; arrows skip between cards, a click, a digit or the card's own reply box answers
+  exactly the card on screen by its `req_id`, and a hide button collapses the dock to a `3 cards`
+  pill remembered per conversation. The sidebar badge and the tab title count a user's open cards,
+  and a small island opens the chat cards are waiting in. See [The card dock](#the-card-dock).
 - **Fresh model list for a changing endpoint.** A custom endpoint's `models.fetchNoCache: true` skips
   the model-query cache for that endpoint, and `validateAgentModel` reloads its list once when a
   request names a model the list lacks. The client asks for the selected endpoint's list when the
@@ -66,7 +74,7 @@ A stack on top of LibreChat v0.8.9. Each patch is one commit with its tests.
   account, the account's most recent conversation with that session (matched by endpoint and
   model/session id, or created) gets the card markdown as an assistant message, the conversation
   is stamped unread and the message is published live. A `resolved` notice edits that message to
-  say the card was answered elsewhere and the client disables its buttons. See
+  say the card was answered elsewhere and the client shows it as answered history. See
   [Waiting letibot cards](#waiting-letibot-cards).
 - **letibot pairing (device code).** A custom endpoint marked `letibotPairing: true` links its
   LibreChat account to `letibot-mcp head-api` without pasting a key: the API-key dialog asks for
@@ -377,24 +385,65 @@ The route is `POST /api/letibot/notify` (`api/server/routes/letibot.js`):
   the sender named, or the short `…last8@box` id the picker listed before auto-title; the session
   id is then stored on the row as `letibotSessionId`. With none it creates one titled with the
   session's name.
-- A card is an assistant message whose text is the card markdown (the same block the completion
-  stream carries, so the buttons render) with `metadata.letibotDecisionId`. A repeated decision
-  saves one message. The conversation gets the reply read-state stamp (`lastResponseAt`, unseen
-  watermark), so the sidebar shows it unread, and the saved message is published as a live
-  `message` event; the owner of their own (unshared) conversation can subscribe to
-  `GET /api/convos/:id/events` for it.
+- A card is an assistant message whose text is the card markdown with `metadata.letibotDecisionId`
+  (head-api's `req_id`, also stored as `metadata.letibotReqId`; an older `decision_id` still works).
+  A repeated card saves one message. The conversation gets the reply read-state stamp
+  (`lastResponseAt`, unseen watermark), so the sidebar shows it unread, and the saved message is
+  published as a live `message` event; the owner of their own (unshared) conversation can subscribe
+  to `GET /api/convos/:id/events` for it.
 - A `resolved` notice edits that message to append `_(answered in a terminal head)_` (or
   `_(this card is no longer open)_`), sets `metadata.letibotResolved`, and publishes the edit;
-  the client renders the card's buttons disabled. When the message text is the `letibot-card`
+  the client renders the card as answered history. When the message text is the `letibot-card`
   JSON contract, the notice sets its `settled` flag and `note` inside the fence, and a content
-  part that holds the fence is updated too. The next message in the chat still answers the open
-  card through head-api's ordinary path.
+  part that holds the fence is updated too.
+- Both notices emit on the server event bus (`packages/api/src/letibot/events.ts`): `card-opened`
+  carries `{userId, conversationId, title, reqId}` and `card-resolved` carries
+  `{userId, conversationId, reqId}`, as `letibotEvents` (from `@librechat/api`) under the names
+  `LETIBOT_CARD_OPENED` / `LETIBOT_CARD_RESOLVED` (`'card-opened'` / `'card-resolved'`). Push
+  notifications subscribe to `card-opened` there.
 
 ```sh
 LETIBOT_NOTIFY_TOKEN=$(openssl rand -hex 32)   # the same value in head-api's notify token file
 LETIBOT_NOTIFY_USERS=alice:<user-id>,phone:<user-id>
 LETIBOT_NOTIFY_ENDPOINT=letibot
 ```
+
+## The card dock
+
+A letibot session's open cards live in head-api and are answered only through it: a chat message
+is always a prompt, even while cards wait. The fork proxies the two head-api routes with the
+requesting user's own stored key for the endpoint (never a server key; a user with no key gets
+`400 {"error":"no_user_key"}`). Server logic is `packages/api/src/letibot/cards.ts`; the routes
+are wired in `api/server/routes/letibot.js` and all need the usual JWT:
+
+- `GET /api/letibot/cards?endpoint=&model=` forwards `GET {baseURL}/cards?model=` and answers
+  `{"cards":[{req_id, kind, title, body, choices:[{index,label}], free_reply, created_ms}]}`, oldest
+  first.
+- `POST /api/letibot/cards/answer` takes `{endpoint, model, req_id}` and either `choice` (head-api's
+  own index, 1-based) or `text`, never both. It forwards to `{baseURL}/cards/answer` and answers
+  `200 {"answered":true}`, or passes head-api's `409 {"error":"stale"}` through unchanged.
+- `GET /api/letibot/cards/open` answers `{total, conversations:[{conversationId, title, model,
+  count, req_ids}]}` for the user's letibot conversations. It is asked per distinct session model
+  on every call instead of keeping a server-side map: head-api stays the one source of truth, so a
+  count is right after a restart, after an answer in a TUI head, and after a missed webhook; the
+  fan-out is bounded by the number of the user's sessions.
+- `GET /api/letibot/events` is a server-sent stream of that user's `card-opened` / `card-resolved`
+  events. The browser refetches the dock, the badge, the tab title and the island on every event;
+  window focus and a 30 s interval cover a missed push.
+
+Client: `client/src/components/Letibot/CardDock.tsx` is pinned above the composer by
+`ComposerFrame`'s `dock` slot (primary composer only). It shows one card at a time with `1 of 3`,
+skips with the on-screen arrows, Left/Right keys (when the dock has focus) or a horizontal swipe,
+and answers the card on screen with a click, a digit or the card's own reply box. Bullets under the
+card are labelled by position (`1. postgres`) while the `choice` sent is the card's own `index`.
+Hiding writes `letibot-cards-hidden:<conversationId>` to localStorage; the pill beside the composer
+re-opens it. Answered and stale cards leave at once and the list refetches.
+
+`client/src/components/Letibot/CardBadge.tsx` (sidebar row) and `CardIsland.tsx` (a pill at the top
+of the window, carrying `N cards in <title>`, which navigates to that chat with its dock shown and
+stays dismissed until a new `req_id` arrives there) read the same summary query; `Layer.tsx` runs
+the event stream and mounts the island. The tab title's `(N)` prefix adds the open-card total to the
+unseen-chat count in `Root.tsx`'s reply badge.
 
 ## letibot pairing (device code)
 

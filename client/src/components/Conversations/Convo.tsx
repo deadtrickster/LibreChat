@@ -25,6 +25,7 @@ import { useWorkspace } from '~/components/Workspace/presentation';
 import { leaveGuardAtom } from '~/components/Workspace/Page/guard';
 import ConversationEndpointIcon from './ConversationEndpointIcon';
 import useDrawerViewport from '~/hooks/Nav/useDrawerViewport';
+import LetibotCardBadge from '~/components/Letibot/CardBadge';
 import SharedMarker from '~/components/Social/SharedMarker';
 import { focusableInRow, resolveRowBeside } from './focus';
 import { areConversationRenderPropsEqual } from './utils';
@@ -553,6 +554,7 @@ function Conversation({
           )}
         </ConvoLink>
       )}
+      <LetibotCardBadge conversationId={conversationId} />
       <SharedMarker conversationId={conversationId} />
       {isSharedBadgeVisible && (
         <Link2 className="icon-sm text-text-secondary me-1 shrink-0" aria-hidden="true" />

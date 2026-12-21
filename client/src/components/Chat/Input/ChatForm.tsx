@@ -100,7 +100,7 @@ import useHasAccess from '~/hooks/Roles/useHasAccess';
 import useDictation from '~/hooks/Input/useDictation';
 import { useGetStartupConfig } from '~/data-provider';
 import { lazyWithRecovery } from '~/lib/assets/lazy';
-import PlaygroundChip from '../Playground/Bar';
+import LetibotCardDock from '~/components/Letibot/CardDock';
 import TextareaHeader from './TextareaHeader';
 import { composerTextareaId } from '~/common';
 import Selection from './Composer/Selection';
@@ -815,10 +815,23 @@ const ChatForm = memo(function ChatForm({
       isTemporary={isTemporary}
       surfaceRef={composerBoxRef}
       onFocusDraft={focusTextArea}
-      quote={
-        servesSelection && (
-          <Selection
-            index={index}
+      /* Primary composer owns the selection popup so split-view doesn't double it. */
+      quote={index === 0 && quotesEnabled && <QuoteButton conversationId={conversationId} />}
+      /* Waiting cards of a letibot session sit pinned above the prompt, one at a time. */
+      dock={
+        index === 0 ? (
+          <LetibotCardDock
+            conversationId={conversationId}
+            endpoint={conversation?.endpoint}
+            model={conversation?.model}
+            generationActive={isSubmitting}
+          />
+        ) : null
+      }
+      queue={
+        steering.enabled && (
+          <Queue
+            steering={steering}
             conversationId={conversationId}
             canSpeak={speechToText && !speechDisabled}
             canDictate={!dictation.active && !dictation.startDisabled}

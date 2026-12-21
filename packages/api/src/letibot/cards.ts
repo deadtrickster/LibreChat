@@ -1,0 +1,382 @@
+/**
+ * The card dock's server half: list the open cards of a letibot session and answer exactly one
+ * of them, always with the requesting user's own stored key for the endpoint.
+ *
+ * head-api answers `/cards` with the session's open cards (oldest first) and takes an answer as
+ * `{ model, req_id, choice }` or `{ model, req_id, text }`. A chat completion is never an answer:
+ * the client posts here instead of sending the choice as a message.
+ */
+import { extractEnvVariable, normalizeEndpointName } from 'librechat-data-provider';
+import { logger } from '@librechat/data-schemas';
+import type { TEndpoint } from 'librechat-data-provider';
+import type { AppConfig } from '@librechat/data-schemas';
+import type { GetUserKeyValuesFunction } from '~/types';
+import { validateEndpointURL } from '~/auth';
+import { getCustomEndpointConfig } from '~/app/config';
+import { isUserProvided } from '~/utils';
+
+/** One card head-api holds open for a session, as `GET {baseURL}/cards` answers it. */
+export type LetibotCard = {
+  req_id: string;
+  kind: 'question' | 'permission';
+  title: string;
+  body: string;
+  choices: { index: number; label: string }[];
+  free_reply: boolean;
+  created_ms: number;
+};
+
+/** A refusal the route answers as `{ error }` under `status`. */
+export type LetibotCardFailure = { ok: false; status: number; error: string };
+
+export type LetibotCardsResult = { ok: true; cards: LetibotCard[] } | LetibotCardFailure;
+export type LetibotAnswerResult = { ok: true } | LetibotCardFailure;
+
+/** One conversation's open cards, as the sidebar badge and the island read them. */
+export type LetibotOpenConversation = {
+  conversationId: string;
+  title: string;
+  model: string;
+  count: number;
+  req_ids: string[];
+};
+
+export type LetibotOpenCards = { total: number; conversations: LetibotOpenConversation[] };
+
+/** A conversation the summary fans out over; the caller reads these rows from its store. */
+export type LetibotConversationRow = {
+  conversationId: string;
+  title: string;
+  endpoint: string;
+  model: string;
+};
+
+export interface LetibotCardsDeps {
+  getUserKeyValues: GetUserKeyValuesFunction;
+  fetchImpl?: typeof fetch;
+  timeoutMs?: number;
+}
+
+export interface LetibotCardsRequest {
+  appConfig?: AppConfig | null;
+  userId: string;
+  endpoint: string;
+  model: string;
+}
+
+export interface LetibotAnswerRequest extends LetibotCardsRequest {
+  reqId: string;
+  choice?: number;
+  text?: string;
+}
+
+const DEFAULT_ENDPOINT = 'letibot';
+const DEFAULT_TIMEOUT_MS = 15_000;
+const MAX_MODEL_LENGTH = 512;
+
+const present = (value: unknown): value is string =>
+  typeof value === 'string' && value.trim() !== '';
+
+/** Whether a custom endpoint is a letibot session: named `letibot`, or marked for pairing. */
+export function isLetibotEndpoint(endpoint: Partial<TEndpoint>): boolean {
+  return (
+    normalizeEndpointName(endpoint.name ?? '') === DEFAULT_ENDPOINT ||
+    endpoint.letibotPairing === true
+  );
+}
+
+/** head-api's `{"error":"stale"}` or `{"error":{"message":"…"}}`, or our own wording. */
+function headError(data: unknown, fallback: string): string {
+  if (typeof data !== 'object' || data === null) {
+    return fallback;
+  }
+  const error = (data as { error?: unknown }).error;
+  if (present(error)) {
+    return error.trim();
+  }
+  const message = (error as { message?: unknown } | null)?.message;
+  return present(message) ? message.trim() : fallback;
+}
+
+function parseCard(value: unknown): LetibotCard | null {
+  if (typeof value !== 'object' || value === null) {
+    return null;
+  }
+  const card = value as Record<string, unknown>;
+  if (!present(card.req_id)) {
+    return null;
+  }
+  const choices = Array.isArray(card.choices)
+    ? card.choices
+        .filter(
+          (choice): choice is Record<string, unknown> =>
+            typeof choice === 'object' && choice !== null,
+        )
+        .map((choice, index) => ({
+          index: Number.isInteger(choice.index) ? (choice.index as number) : index,
+          label: present(choice.label) ? choice.label : '',
+        }))
+    : [];
+  return {
+    req_id: card.req_id.trim(),
+    kind: card.kind === 'permission' ? 'permission' : 'question',
+    title: present(card.title) ? card.title : '',
+    body: present(card.body) ? card.body : '',
+    choices,
+    free_reply: card.free_reply !== false,
+    created_ms: Number.isFinite(card.created_ms) ? (card.created_ms as number) : 0,
+  };
+}
+
+function parseCards(data: unknown): LetibotCard[] {
+  const list = (data as { cards?: unknown } | null)?.cards;
+  if (!Array.isArray(list)) {
+    return [];
+  }
+  return list.map(parseCard).filter((card): card is LetibotCard => card !== null);
+}
+
+type Target = { ok: true; baseURL: string; apiKey: string } | LetibotCardFailure;
+
+/**
+ * Where a letibot endpoint's head-api is and the key to send: the endpoint's configured base URL
+ * (or the user's own when the endpoint leaves it to them) and the requesting user's stored key.
+ * A configured server key is never used for a card, even when the endpoint has one.
+ */
+async function resolveTarget(
+  deps: LetibotCardsDeps,
+  {
+    appConfig,
+    userId,
+    endpoint,
+  }: { appConfig?: AppConfig | null; userId: string; endpoint: string },
+): Promise<Target> {
+  if (!present(endpoint)) {
+    return { ok: false, status: 400, error: 'endpoint is required' };
+  }
+  let endpointConfig: Partial<TEndpoint> | undefined;
+  try {
+    endpointConfig = getCustomEndpointConfig({ endpoint, appConfig: appConfig ?? undefined });
+  } catch {
+    endpointConfig = undefined;
+  }
+  if (!endpointConfig) {
+    return { ok: false, status: 400, error: `no custom endpoint named ${endpoint} is configured` };
+  }
+  if (!isLetibotEndpoint(endpointConfig)) {
+    return { ok: false, status: 400, error: `endpoint ${endpoint} is not a letibot endpoint` };
+  }
+
+  let values: Awaited<ReturnType<GetUserKeyValuesFunction>>;
+  try {
+    values = await deps.getUserKeyValues({ userId, name: endpoint });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    logger.debug(`[letibot] no readable key for ${endpoint}: ${message}`);
+    values = {};
+  }
+  const apiKey = present(values?.apiKey) ? values.apiKey : '';
+  if (!apiKey) {
+    return { ok: false, status: 400, error: 'no_user_key' };
+  }
+
+  const configuredBase = String(extractEnvVariable(endpointConfig.baseURL ?? '') ?? '');
+  const baseURLIsUserProvided = isUserProvided(configuredBase);
+  const baseURL = (baseURLIsUserProvided ? String(values?.baseURL ?? '') : configuredBase).replace(
+    /\/+$/,
+    '',
+  );
+  if (!/^https?:\/\//i.test(baseURL)) {
+    return { ok: false, status: 400, error: `endpoint ${endpoint} has no resolved http baseURL` };
+  }
+  if (baseURLIsUserProvided) {
+    try {
+      await validateEndpointURL(baseURL, endpoint, appConfig?.endpoints?.allowedAddresses);
+    } catch {
+      return { ok: false, status: 400, error: `endpoint ${endpoint} baseURL is not reachable` };
+    }
+  }
+  return { ok: true, baseURL, apiKey };
+}
+
+type HeadAnswer = { status: number; data: unknown };
+
+async function headCall(
+  deps: LetibotCardsDeps,
+  apiKey: string,
+  url: string,
+  init: { method: string; body?: unknown },
+): Promise<HeadAnswer | null> {
+  const fetchImpl = deps.fetchImpl ?? fetch;
+  try {
+    const response = await fetchImpl(url, {
+      method: init.method,
+      headers: {
+        authorization: `Bearer ${apiKey}`,
+        accept: 'application/json',
+        ...(init.body === undefined ? {} : { 'content-type': 'application/json' }),
+      },
+      ...(init.body === undefined ? {} : { body: JSON.stringify(init.body) }),
+      signal: AbortSignal.timeout(deps.timeoutMs ?? DEFAULT_TIMEOUT_MS),
+    });
+    const data = await response.json().catch(() => null);
+    return { status: response.status, data };
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    logger.warn('[letibot] head-api card request failed', message);
+    return null;
+  }
+}
+
+/** The session's open cards, oldest first, exactly as head-api lists them. */
+export async function fetchLetibotCards(
+  deps: LetibotCardsDeps,
+  request: LetibotCardsRequest,
+): Promise<LetibotCardsResult> {
+  const model = request.model;
+  if (!present(model) || model.length > MAX_MODEL_LENGTH) {
+    return { ok: false, status: 400, error: 'model is required' };
+  }
+  const target = await resolveTarget(deps, request);
+  if (!target.ok) {
+    return target;
+  }
+  const url = `${target.baseURL}/cards?model=${encodeURIComponent(model)}`;
+  const answer = await headCall(deps, target.apiKey, url, { method: 'GET' });
+  if (answer === null) {
+    return { ok: false, status: 502, error: 'letibot head-api is unreachable' };
+  }
+  if (answer.status !== 200) {
+    return {
+      ok: false,
+      status: answer.status === 401 ? 401 : 502,
+      error: headError(answer.data, 'letibot head-api could not list cards'),
+    };
+  }
+  return { ok: true, cards: parseCards(answer.data) };
+}
+
+/**
+ * Answer one card by `req_id`: a choice index or free text, never both. head-api's 409 means the
+ * card is gone (answered elsewhere or expired) and the dock drops it.
+ */
+export async function answerLetibotCard(
+  deps: LetibotCardsDeps,
+  request: LetibotAnswerRequest,
+): Promise<LetibotAnswerResult> {
+  const { model, reqId, choice, text } = request;
+  if (!present(model) || model.length > MAX_MODEL_LENGTH) {
+    return { ok: false, status: 400, error: 'model is required' };
+  }
+  if (!present(reqId)) {
+    return { ok: false, status: 400, error: 'req_id is required' };
+  }
+  const hasChoice = choice !== undefined && choice !== null;
+  const hasText = text !== undefined && text !== null;
+  if (hasChoice && hasText) {
+    return { ok: false, status: 400, error: 'send a choice or text, not both' };
+  }
+  if (!hasChoice && !hasText) {
+    return { ok: false, status: 400, error: 'choice or text is required' };
+  }
+  if (hasChoice && !Number.isInteger(choice)) {
+    return { ok: false, status: 400, error: 'choice must be an integer index' };
+  }
+  if (hasText && !present(text)) {
+    return { ok: false, status: 400, error: 'text is required' };
+  }
+  const target = await resolveTarget(deps, request);
+  if (!target.ok) {
+    return target;
+  }
+  const body = hasChoice
+    ? { model, req_id: reqId, choice }
+    : { model, req_id: reqId, text: (text as string).trim() };
+  const answer = await headCall(deps, target.apiKey, `${target.baseURL}/cards/answer`, {
+    method: 'POST',
+    body,
+  });
+  if (answer === null) {
+    return { ok: false, status: 502, error: 'letibot head-api is unreachable' };
+  }
+  if (answer.status === 200) {
+    return { ok: true };
+  }
+  if (answer.status === 409) {
+    return { ok: false, status: 409, error: 'stale' };
+  }
+  if (answer.status === 400) {
+    return {
+      ok: false,
+      status: 400,
+      error: headError(answer.data, 'letibot head-api refused the answer'),
+    };
+  }
+  return {
+    ok: false,
+    status: 502,
+    error: headError(answer.data, 'letibot head-api could not take the answer'),
+  };
+}
+
+/**
+ * Open cards across every letibot conversation of one user. head-api is the source of truth and
+ * it is asked per distinct session model, so the counts stay right after a restart, an answer in a
+ * TUI head, or a missed webhook. A model whose head-api cannot be reached counts as no cards.
+ */
+export async function summarizeOpenCards(
+  deps: LetibotCardsDeps,
+  {
+    appConfig,
+    userId,
+    conversations,
+  }: { appConfig?: AppConfig | null; userId: string; conversations: LetibotConversationRow[] },
+): Promise<LetibotOpenCards> {
+  const byModel = new Map<string, LetibotConversationRow[]>();
+  for (const conversation of conversations) {
+    if (!present(conversation.model) || !present(conversation.endpoint)) {
+      continue;
+    }
+    const key = `${conversation.endpoint}\u0000${conversation.model}`;
+    const rows = byModel.get(key);
+    if (rows) {
+      rows.push(conversation);
+    } else {
+      byModel.set(key, [conversation]);
+    }
+  }
+
+  const results = await Promise.all(
+    [...byModel.values()].map(async (rows) => {
+      const { endpoint, model } = rows[0];
+      const result = await fetchLetibotCards(deps, { appConfig, userId, endpoint, model });
+      return { rows, result };
+    }),
+  );
+
+  const open: LetibotOpenConversation[] = [];
+  for (const { rows, result } of results) {
+    if (!result.ok) {
+      logger.debug(`[letibot] open cards skipped for ${rows[0].model}: ${result.error}`);
+      continue;
+    }
+    const reqIds = result.cards.map((card) => card.req_id);
+    if (reqIds.length === 0) {
+      continue;
+    }
+    for (const row of rows) {
+      open.push({
+        conversationId: row.conversationId,
+        title: row.title || row.model,
+        model: row.model,
+        count: reqIds.length,
+        req_ids: reqIds,
+      });
+    }
+  }
+  open.sort((a, b) => a.title.localeCompare(b.title));
+  return {
+    total: open.reduce((sum, conversation) => sum + conversation.count, 0),
+    conversations: open,
+  };
+}

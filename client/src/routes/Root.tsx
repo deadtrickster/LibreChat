@@ -1,6 +1,8 @@
 import { useState, useEffect, useRef, useCallback, startTransition } from 'react';
 import { useAtomValue } from 'jotai';
 import { useRecoilValue } from 'recoil';
+import { Outlet } from 'react-router-dom';
+import { useAtomValue } from 'jotai';
 import { useMediaQuery } from '@librechat/client';
 import { Navigate, Outlet, useLocation } from 'react-router-dom';
 import {
@@ -50,6 +52,8 @@ import { ChatHostProvider, appChatHost } from '~/Providers/ChatHostContext';
 import useDraftUndo, { DraftUndoContext } from '~/hooks/Files/useDraftUndo';
 import KeyboardDeleteDialog from '~/components/Nav/KeyboardDeleteDialog';
 import { useUserTermsQuery, useGetStartupConfig } from '~/data-provider';
+import LetibotCardsLayer from '~/components/Letibot/Layer';
+import { letibotOpenCardsAtom } from '~/components/Letibot/state';
 import { MobileDrawerScrim } from '~/components/UnifiedSidebar/mobile';
 import { isWorkspaceRoute } from '~/components/Workspace/presentation';
 import { LeaveHistoryHost } from '~/components/Workspace/Page/guard';
@@ -75,7 +79,9 @@ import store from '~/store';
 function ReplyNotifications() {
   const replyState = useUnseenConversations();
   useReplyWatcher();
-  useUnseenBadge(replyState?.unseen.length ?? 0);
+  /* Waiting letibot cards join the unseen chats in the tab badge: both are things to answer. */
+  const openCards = useAtomValue(letibotOpenCardsAtom);
+  useUnseenBadge((replyState?.unseen.length ?? 0) + openCards.total);
   useReplyAlerts(replyState);
   return null;
 }
@@ -297,30 +303,28 @@ function RootLayout() {
                     />
                   )}
                 </div>
-              </div>
-            </PromptGroupsProvider>
-            <Settings />
-            <ImportMonitor />
-            {effectivePresentation !== 'workspace' && <EditorHost />}
-            <KeyboardShortcutsProvider />
-            <LeaveHistoryHost />
-            <ReplyNotifications />
-            <MessagesRetention />
-            <AnalyticsConsent
-              gtmId={config?.analyticsGtmId}
-              consentRequired={config?.interface?.analyticsConsent !== false}
-            />
-          </AgentsMapContext.Provider>
-          {config?.interface?.termsOfService?.modalAcceptance === true && (
-            <TermsAndConditionsModal
-              open={showTerms}
-              onOpenChange={setShowTerms}
-              onAccept={handleAcceptTerms}
-              onDecline={handleDeclineTerms}
-              title={config.interface.termsOfService.modalTitle}
-              modalContent={config.interface.termsOfService.modalContent}
-            />
-          )}
+              </PromptGroupsProvider>
+              <Settings />
+              <KeyboardShortcutsProvider />
+              <ReplyNotifications />
+              <LetibotCardsLayer />
+              <MessagesRetention />
+              <AnalyticsConsent
+                gtmId={config?.analyticsGtmId}
+                consentRequired={config?.interface?.analyticsConsent !== false}
+              />
+            </AgentsMapContext.Provider>
+            {config?.interface?.termsOfService?.modalAcceptance === true && (
+              <TermsAndConditionsModal
+                open={showTerms}
+                onOpenChange={setShowTerms}
+                onAccept={handleAcceptTerms}
+                onDecline={handleDeclineTerms}
+                title={config.interface.termsOfService.modalTitle}
+                modalContent={config.interface.termsOfService.modalContent}
+              />
+            )}
+          </AssistantsMapContext.Provider>
         </FileMapContext.Provider>
       </SetConvoProvider>
     </CodeHighlightThrottleContext.Provider>

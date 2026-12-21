@@ -47,6 +47,8 @@ export interface ComposerFrameProps {
   onFocusDraft: () => void;
   /** The selection quote control, beside the composer column. */
   quote?: ReactNode;
+  /** A panel pinned just above the composer surface (the letibot card dock). */
+  dock?: ReactNode;
   /** The steering queue above the composer. */
   queue?: ReactNode;
   /** Context chips on a rail tucked under the top of the surface; nothing renders without them. */
@@ -71,6 +73,7 @@ export default function ComposerFrame({
   surfaceRef,
   onFocusDraft,
   quote,
+  dock,
   queue,
   contextRail,
   popovers,
@@ -111,6 +114,7 @@ export default function ComposerFrame({
       <div className="relative flex h-full min-w-0 flex-1 items-stretch md:flex-col">
         {quote}
         <div className="relative flex w-full flex-col">
+          {dock}
           {queue}
           {contextRail != null && typeof contextRail !== 'boolean' && (
             <div

@@ -22,14 +22,23 @@ import uuid
 import zlib
 from collections import deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qs, urlparse
 
 PORT = int(os.environ.get("MOCK_PORT", "8000"))
 CHUNK_DELAY = float(os.environ.get("MOCK_CHUNK_DELAY", "0.03"))
 # A real model takes a moment before its first token.
 FIRST_TOKEN_DELAY = float(os.environ.get("MOCK_FIRST_TOKEN_DELAY", "0"))
 HEAD_SESSION = "e2e-session@staging"
+# Further sessions so cards can wait in a conversation the browser is not looking at, one per
+# spec that needs its own count.
+HEAD_MODELS = [HEAD_SESSION, "artifacts@staging", "notes@staging"]
 LOG = deque(maxlen=200)
 LOG_LOCK = threading.Lock()
+
+# head-api's open cards per session model, oldest first, and every answer it took.
+HEAD_CARDS = {}
+HEAD_ANSWERS = []
+CARDS_LOCK = threading.Lock()
 
 
 def png(width=96, height=64, rgb=(40, 120, 220)):
@@ -319,6 +328,73 @@ HEAD_TOOL = {
     "output": "     1| 412 passed\n",
 }
 
+# The card the chat completion's fence raises: head-api lists it as open until it is answered.
+HEAD_OPEN_CARD = {
+    "req_id": "req-e2e-1",
+    "kind": "question",
+    "title": HEAD_CARD["title"],
+    "body": HEAD_CARD["body"],
+    "choices": [{"index": i + 1, "label": c["label"]} for i, c in enumerate(HEAD_CARD["options"])],
+    "free_reply": True,
+    "created_ms": 1734567890000,
+}
+
+
+def head_card(req_id, title, body, labels, kind="question", free_reply=True, created_ms=None):
+    """One open card in head-api's `/cards` shape."""
+    return {
+        "req_id": req_id,
+        "kind": kind,
+        "title": title,
+        "body": body,
+        "choices": [
+            {"index": c.get("index", i + 1), "label": str(c.get("label", ""))}
+            if isinstance(c, dict)
+            else {"index": i + 1, "label": str(c)}
+            for i, c in enumerate(labels or [])
+        ],
+        "free_reply": bool(free_reply),
+        "created_ms": created_ms if created_ms is not None else int(time.time() * 1000),
+    }
+
+
+def open_head_card(model, card):
+    """Add a card to the model's open list once, by req_id."""
+    with CARDS_LOCK:
+        cards = HEAD_CARDS.setdefault(model, [])
+        if not any(c["req_id"] == card["req_id"] for c in cards):
+            cards.append(card)
+
+
+def answer_head_card(body):
+    """Take one answer exactly as head-api does: 200 answered, 409 stale, 400 malformed."""
+    req_id = body.get("req_id") if isinstance(body, dict) else None
+    if not isinstance(req_id, str) or not req_id.strip():
+        return 400, {"error": "req_id is required"}
+    has_choice = "choice" in body and body["choice"] is not None
+    has_text = isinstance(body.get("text"), str) and body["text"].strip() != ""
+    if has_choice == has_text:
+        return 400, {"error": "send a choice or text, not both"}
+    if has_choice and (not isinstance(body["choice"], int) or isinstance(body["choice"], bool)):
+        return 400, {"error": "choice must be an integer index"}
+    model = body.get("model")
+    with CARDS_LOCK:
+        cards = HEAD_CARDS.get(model, [])
+        card = next((c for c in cards if c["req_id"] == req_id), None)
+        if card is None:
+            return 409, {"error": "stale"}
+        cards.remove(card)
+        HEAD_ANSWERS.append(
+            {
+                "model": model,
+                "req_id": req_id,
+                "choice": body.get("choice"),
+                "text": body.get("text"),
+                "t": time.time(),
+            }
+        )
+    return 200, {"answered": True}
+
 
 def head_reply(body):
     user = last_user_text(body.get("messages")).strip()
@@ -566,12 +642,16 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         path = self.path.split("?")[0]
+        query = parse_qs(urlparse(self.path).query)
         self.record(None)
         if path in ("/health", "/"):
             return self.send_json({"ok": True})
         if path == "/_log":
             with LOG_LOCK:
                 return self.send_json(list(LOG))
+        if path == "/_mock/head/state":
+            with CARDS_LOCK:
+                return self.send_json({"cards": HEAD_CARDS, "answers": HEAD_ANSWERS})
         if path == "/v1/models":
             ids = ["mock-chat", "mock-chat-2", "mock-text", "mock-title"]
             return self.send_json({"object": "list", "data": [{"id": i, "object": "model", "owned_by": "e2e"} for i in ids]})
@@ -579,8 +659,14 @@ class Handler(BaseHTTPRequestHandler):
             if not (self.headers.get("Authorization") or "").startswith("Bearer "):
                 return self.send_json({"error": {"message": "no token"}}, 401)
             return self.send_json(
-                {"object": "list", "data": [{"id": HEAD_SESSION, "object": "model", "owned_by": "letibot"}]}
+                {"object": "list", "data": [{"id": i, "object": "model", "owned_by": "letibot"} for i in HEAD_MODELS]}
             )
+        if path == "/head/v1/cards":
+            if not (self.headers.get("Authorization") or "").startswith("Bearer "):
+                return self.send_json({"error": {"message": "no token"}}, 401)
+            model = (query.get("model") or [""])[0]
+            with CARDS_LOCK:
+                return self.send_json({"cards": list(HEAD_CARDS.get(model, []))})
         if path in MCP_SERVERS:
             return self.send_json({"error": "use POST"}, 405)
         if path == "/files/preview.png":
@@ -599,11 +685,43 @@ class Handler(BaseHTTPRequestHandler):
             model = body.get("model") or "mock-chat"
             if path.startswith("/head"):
                 plan = (None, head_reply(body), None)
+                if "```letibot-card" in (plan[1] or ""):
+                    # The session raised a card: head-api lists it as open until answered.
+                    open_head_card(model, HEAD_OPEN_CARD)
             else:
                 plan = reply_plan(body)
             if body.get("stream"):
                 return self.stream(completion_chunks(model, *plan))
             return self.send_json(completion_json(model, *plan))
+        if path == "/head/v1/cards/answer":
+            if not (self.headers.get("Authorization") or "").startswith("Bearer "):
+                return self.send_json({"error": {"message": "no token"}}, 401)
+            status, payload = answer_head_card(body)
+            return self.send_json(payload, status)
+        if path == "/_mock/head/cards":
+            # The spec seeds open cards for a session model.
+            with CARDS_LOCK:
+                for model, cards in (body or {}).items():
+                    if model.startswith("_"):
+                        continue
+                    HEAD_CARDS[model] = [
+                        head_card(
+                            c.get("req_id"),
+                            c.get("title", "The session asks a question"),
+                            c.get("body", ""),
+                            c.get("choices", []),
+                            kind=c.get("kind", "question"),
+                            free_reply=c.get("free_reply", True),
+                            created_ms=c.get("created_ms"),
+                        )
+                        for c in cards
+                    ]
+                return self.send_json({"cards": HEAD_CARDS})
+        if path == "/_mock/head/reset":
+            with CARDS_LOCK:
+                HEAD_CARDS.clear()
+                HEAD_ANSWERS.clear()
+            return self.send_json({"ok": True})
         if path == "/v1/audio/speech":
             return self.send_bytes(wav_silence(), "audio/wav")
         if path == "/v1/audio/transcriptions":
