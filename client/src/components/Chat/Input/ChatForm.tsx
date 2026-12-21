@@ -88,11 +88,13 @@ import { registerQueuedPrompt } from '~/hooks/Input/queuedPrompt';
 import useComposerRestore from '~/hooks/Input/useComposerRestore';
 import { useChatSettings } from '~/Providers/ChatSettingsContext';
 import usePastedTextEdit from '~/hooks/Files/usePastedTextEdit';
+import { useLetibotStop } from '~/hooks/Letibot/useLetibotStop';
 import useAskAnswerMode from '~/hooks/Input/useAskAnswerMode';
 import PersonaVoice from '~/components/Personas/PersonaVoice';
 import { useTargetContext } from '~/Providers/TargetContext';
 import useAttachTarget from '~/hooks/Input/useAttachTarget';
 import { useSendOnRelease } from '~/hooks/Input/pushToTalk';
+import LetibotCardDock from '~/components/Letibot/CardDock';
 import { chatDirectionAtom } from '~/store/chatDirection';
 import { useSocialEnabled } from '~/data-provider/Social';
 import ProjectLandingChip from '../ProjectLandingChip';
@@ -100,7 +102,6 @@ import useHasAccess from '~/hooks/Roles/useHasAccess';
 import useDictation from '~/hooks/Input/useDictation';
 import { useGetStartupConfig } from '~/data-provider';
 import { lazyWithRecovery } from '~/lib/assets/lazy';
-import LetibotCardDock from '~/components/Letibot/CardDock';
 import TextareaHeader from './TextareaHeader';
 import { composerTextareaId } from '~/common';
 import Selection from './Composer/Selection';
@@ -288,6 +289,14 @@ const ChatForm = memo(function ChatForm({
   const { conversationId: routeId } = useParams();
   const slot = useAtomValue(sessionWorkspaceSlot);
   const isNewConversation = conversationId === '' || conversationId === Constants.NEW_CONVO;
+  /** A letibot session is asked to stop before its stream is aborted; elsewhere this is the abort. */
+  const stop = useLetibotStop({
+    endpoint: conversation?.endpoint,
+    model: conversation?.model,
+    conversationId,
+    isSubmitting,
+    stop: handleStopGenerating,
+  });
   /** Whisper spells the names it is handed: every persona alias here, and the chat's bot. */
   const { data: chatPersonas } = useConversationPersonasQuery(conversationId, {
     enabled: socialEnabled && !isNewConversation,
@@ -708,7 +717,7 @@ const ChatForm = memo(function ChatForm({
         duringRunDisabled={filesBusy || isPreparingFromUrl}
         showStopButton={showStopButton}
         setShowStopButton={setShowStopButton}
-        stop={handleStopGenerating}
+        stop={stop}
         canStop={canStop}
         isPreparingFromUrl={isPreparingFromUrl}
       />
@@ -733,7 +742,7 @@ const ChatForm = memo(function ChatForm({
       codeWorkspace.canSubmit,
       showStopButton,
       setShowStopButton,
-      handleStopGenerating,
+      stop,
       canStop,
     ],
   );
