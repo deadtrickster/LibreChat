@@ -84,8 +84,9 @@ const {
   resolveMCPClientCapabilityProfile,
   getOutboundTimeoutMs,
   setMissingCodeFilesContext,
-  resolveMarkerTools,
-  MARKER_CAPABILITY_GATES,
+  getAssistantRun,
+  resolvePromptTime,
+  isStableHistoryProvider,
 } = require('@librechat/api');
 const {
   Tools,
@@ -1110,7 +1111,14 @@ async function loadToolDefinitionsWrapper({
   const hasExecuteCode = filteredTools.includes(Tools.execute_code);
 
   if (hasWebSearch) {
-    setWebSearchContext(req, toolContextMap, dynamicToolContextMap);
+    toolContextMap[Tools.web_search] = buildWebSearchContext();
+    dynamicToolContextMap[Tools.web_search] = buildWebSearchDynamicContext(
+      resolvePromptTime({
+        stableHistory: isStableHistoryProvider(agent?.provider, appConfig),
+        turnStartedAt: req.turnStartedAt,
+        conversationCreatedAt: req.conversationCreatedAt,
+      }),
+    );
   }
 
   /**
