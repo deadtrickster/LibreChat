@@ -277,6 +277,7 @@ export const excludedKeys = new Set([
   'lastResponseIsManual',
   'isMarkedUnread',
   'lastSeenAt',
+  'collabOwner',
   'collabReplies',
 ]);
 

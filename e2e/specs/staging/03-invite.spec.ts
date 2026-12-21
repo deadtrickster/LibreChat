@@ -20,12 +20,14 @@ async function inviteSamFromDialog(page: Page) {
   await expect(dialog).toBeHidden();
 }
 
-async function samSeesSharedChat(sam: Session, alexText: string) {
+/** A shared chat is one row of Sam's own Chats, marked as shared, and nowhere else. */
+async function samSeesSharedChat(sam: Session, id: string, alexText: string) {
   await sam.page.goto('/c/new');
-  const shared = sam.page.getByRole('region', { name: 'Shared with me' });
-  await expect(shared).toBeVisible({ timeout: 20_000 });
-  const link = shared.locator('a[href^="/c/"]').first();
-  await link.click();
+  const row = sam.page.locator(`[data-testid="convo-item"][data-conversation-id="${id}"]`);
+  await expect(row).toBeVisible({ timeout: 20_000 });
+  await expect(row.getByTestId('convo-social-marker')).toBeVisible();
+  await expect(sam.page.getByRole('region', { name: 'Shared with me' })).toHaveCount(0);
+  await row.locator('[data-conversation-link]').click();
   await expectMessage(sam.page, alexText);
 }
 
@@ -53,7 +55,7 @@ test('invite from the sidebar row menu', async ({ browser }) => {
   await inviteSamFromDialog(alex.page);
 
   await ownerStillWorks(alex, 'after invite e2e-inv-row-2');
-  await samSeesSharedChat(sam, 'row menu invite e2e-inv-row');
+  await samSeesSharedChat(sam, id, 'row menu invite e2e-inv-row');
   await expectAlive(sam);
   await close(alex, sam);
 });
@@ -62,7 +64,7 @@ test('invite from the chat header menu', async ({ browser }) => {
   const alex = await open(browser, 'alex');
   const sam = await open(browser, 'sam');
   await befriend(alex, sam);
-  await startChat(alex, 'header menu invite e2e-inv-head');
+  const id = await startChat(alex, 'header menu invite e2e-inv-head');
   await expectMessage(alex.page, 'Mock reply:');
 
   await alex.page
@@ -73,7 +75,7 @@ test('invite from the chat header menu', async ({ browser }) => {
   await inviteSamFromDialog(alex.page);
 
   await ownerStillWorks(alex, 'after invite e2e-inv-head-2');
-  await samSeesSharedChat(sam, 'header menu invite e2e-inv-head');
+  await samSeesSharedChat(sam, id, 'header menu invite e2e-inv-head');
   await expectAlive(sam);
   await close(alex, sam);
 });

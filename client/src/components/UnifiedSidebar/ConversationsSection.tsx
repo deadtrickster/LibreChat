@@ -29,7 +29,6 @@ import ProjectsSection from '~/components/Conversations/ProjectsSection';
 import ChatFilterMenu from '~/components/Conversations/ChatFilterMenu';
 import PinnedSection from '~/components/Conversations/PinnedSection';
 import ProjectNamesProvider from '~/Providers/ProjectNamesContext';
-import SharedSection from '~/components/Social/SharedSection';
 import useDrawerViewport from '~/hooks/Nav/useDrawerViewport';
 import useSidebarToggle from '~/hooks/Nav/useSidebarToggle';
 import { Conversations } from '~/components/Conversations';
@@ -261,7 +260,6 @@ const ConversationsSection = memo(() => {
                   membershipUpdatedAt={pinnedUpdatedAt}
                 />
               )}
-              {!search.query && <SharedSection toggleNav={toggleNav} />}
               <Conversations
                 conversations={conversations}
                 moveToTop={moveToTop}

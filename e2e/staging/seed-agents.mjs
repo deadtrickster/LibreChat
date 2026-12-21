@@ -1,5 +1,6 @@
 // Runs inside the staging api container (node, fetch). Creates the public agents as Alex (admin)
-// and prints a modelSpecs block shaped like production's: agent specs, no addedEndpoints.
+// and prints a modelSpecs block shaped like production's: agent specs plus the agents endpoint
+// group, so an agent that is not a spec still shows in the model menu.
 const base = 'http://127.0.0.1:3080';
 const password = process.env.E2E_PASSWORD;
 // uaParser refuses requests that do not look like a browser.
@@ -77,6 +78,7 @@ await agent('CAD designer', 'Designs printable parts with OpenSCAD', ['render_sc
 console.log(`modelSpecs:
   enforce: false
   prioritize: true
+  addedEndpoints: ["agents"]
   list:
     - name: "mock-assistant"
       default: true
