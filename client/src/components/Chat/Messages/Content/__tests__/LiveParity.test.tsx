@@ -559,7 +559,7 @@ describe('live fold parity with the cards it hides', () => {
 
     /** The span's verdict still counts the failure; the line does not count
      *  the tool, because "Failed lookup ×2" would blame both calls. */
-    expect(header).toHaveAccessibleName(/^Failed: lookup/);
+    expect(header).toHaveAccessibleName(/^Failed: Lookup/);
     expect(screen.queryByTestId('live-phase-combo')).toBeNull();
     expect(screen.getByTestId('live-phase-outcome')).toHaveTextContent('1/2 failed');
   });
@@ -891,9 +891,9 @@ describe('live fold parity with the cards it hides', () => {
     );
     const button = within(screen.getByTestId('activity-phase-card')).getAllByRole('button')[0];
 
-    expect(button).toHaveTextContent('Preparing lookup');
+    expect(button).toHaveTextContent('Preparing Lookup');
     expect(within(button).getByTestId('live-phase-outcome')).toHaveTextContent('1/2 failed');
-    expect(button).toHaveAccessibleName(/Preparing lookup.*1\/2 failed/);
+    expect(button).toHaveAccessibleName(/Preparing Lookup.*1\/2 failed/);
   });
 
   it('announces a failure on the SAME call at once, without waiting for another source', () => {
@@ -1688,7 +1688,7 @@ it('keeps delimiter-bearing MCP server names out of preparation labels', () => {
       false,
     );
     const card = screen.getByTestId('tool-call');
-    expect(within(card).getByRole('button')).toHaveTextContent('Preparing search');
+    expect(within(card).getByRole('button')).toHaveTextContent('Preparing Search');
     expect(within(card).getByRole('button')).not.toHaveTextContent('Preparing search_mcp_Google');
   } finally {
     names.mockRestore();

@@ -3,8 +3,9 @@ import { useTranslation } from 'react-i18next';
 import { getToolDisplayLabel } from '@librechat/chat';
 import { ArrowUpRight, ChevronDown, Square } from 'lucide-react';
 import { Shimmer, Spinner, IconButton, TooltipAnchor } from '@librechat/client';
-import type { TaskRow } from './rows';
-import { DELIVERY_CLASSES, DELIVERY_KEYS, STATUS_CLASSES, STATUS_KEYS } from './labels';
+import type { TaskRow, TaskRowDelivery, TaskRowStatus } from './rows';
+import type { TranslationKeys } from '~/hooks/useLocalize';
+import { useToolLabelTitles } from '~/Providers/ToolLabelTitlesContext';
 import { getRunStepDurationLabels, cn } from '~/utils';
 import { Collapse } from '~/components/ui';
 import { useLocalize } from '~/hooks';
@@ -28,6 +29,7 @@ function TaskCard({
 }) {
   const localize = useLocalize();
   const { i18n } = useTranslation();
+  const labelTitles = useToolLabelTitles();
   const detailId = useId();
   const [open, setOpen] = useState(false);
   const [visited, setVisited] = useState(false);
@@ -36,7 +38,7 @@ function TaskCard({
   const kindLabel =
     row.kind === 'subagent'
       ? localize('com_ui_background_tasks_subagent')
-      : getToolDisplayLabel(row.name, localize);
+      : getToolDisplayLabel(row.name, localize, undefined, labelTitles);
   const title = row.title ?? (row.kind === 'subagent' ? row.name : kindLabel);
   const end = active ? now : row.settledAt;
   const duration =

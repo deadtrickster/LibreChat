@@ -69,6 +69,11 @@ A stack on top of LibreChat v0.8.9. Each patch is one commit with its tests.
   the key the next day). The dropdown keeps every shorter option, and `interface.userKeyExpiry`
   in `librechat.yaml` (`never`, `30m`, `2h`, `12h`, `1d`, `7d`, `30d`; default `never`) picks
   what the dialog offers first.
+- **Human tool labels.** A tool row, the live line above it, a group header, a background task
+  card, a subagent progress row and a letibot tool row name the tool the way a person would
+  ("Preparing Web Search", not `brave_web_search` or `search_mcp_Google`), and the expanded panel's
+  header keeps the raw id beside the label. One resolver, `getToolDisplayLabel` in
+  `packages/chat/src/core/parts/toolLabels.ts`. See [Tool labels](#tool-labels).
 - **Waiting letibot cards.** `POST /api/letibot/notify` (shared secret, `Authorization: Bearer`)
   lets head-api deliver a card raised while no LibreChat request is attached: the label maps to an
   account, the account's most recent conversation with that session (matched by endpoint and
@@ -659,6 +664,25 @@ the server sent stay distinguishable.
 Nothing is configured for this. A tool that returns an image keeps its text output in the message,
 so an id it hands back (an `image_id` from an upload or an edit) is still in the context of later
 turns.
+
+## Tool labels
+
+`getToolDisplayLabel(rawName, localize, knownServerNames?, titles?)` in
+`packages/chat/src/core/parts/toolLabels.ts` is the one place a tool id becomes words. In order:
+
+1. the tool's own title, from the MCP server's `tools/list` (`title`, else `annotations.title`),
+   carried through `LCFunctionTool.title`, `/api/mcp/tools` and the client's `ToolLabelTitlesProvider`
+   (`client/src/Providers/ToolLabelTitlesContext.tsx`, mounted in `AuthLayout` and `ShareRoute`);
+2. the server's title, `mcpServers.<name>.title` in `librechat.yaml` — it already existed in
+   `BaseOptionsSchema.title` and already reached the client through `useMCPServersQuery`;
+3. the built-in name of a known tool (`KNOWN_TOOL_LABELS`: `brave_web_search` is Web Search,
+   `image_generate` is Create image, `cad_edit` is Edit CAD model, `web_fetch` is Read web page),
+   else the localized name of the LibreChat tool it maps to;
+4. the id in Title Case (`render_scad` is Render SCAD).
+
+The same resolver names the server where the UI says which server a call went through
+(`getServerDisplayName`). Providers receive no extra field: `toProviderToolDefinition` strips
+`title`.
 
 ## Build
 

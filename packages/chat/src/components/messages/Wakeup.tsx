@@ -1,21 +1,28 @@
 import { memo, useCallback, useMemo, useState } from 'react';
-import { ArrowUpRight } from 'lucide-react';
-import { Button, cn, useLocalize } from '@librechat/client';
-import type { CSSProperties, NamedExoticComponent, ReactElement, ReactNode } from 'react';
-import type { TranslationKeys } from '@librechat/client';
-import type { WakeupSlotProps } from '../../react/messages/host';
-import type { WakeupTask } from '../../core/parts/wakeup';
-import { subagentStatusIcon, subagentStatusLabelKey } from '../../react/subagents/status';
-import useLazyCollapseBody from '../../react/parts/useLazyCollapseBody';
-import { renderMarkdown as defaultRenderMarkdown } from '../renderers';
-import SystemEventHeader, { SystemEventIcon } from './SystemEvent';
-import { useSubagentTaskPanel } from '../../react/subagents/task';
-import { getToolDisplayLabel } from '../../core/parts/toolLabels';
-import BackgroundTaskCard from '../parts/BackgroundTaskCard';
-import useExpandCollapse from '../parts/useExpandCollapse';
-import StackedToolIcons from '../parts/StackedToolIcons';
-import { useMessagePartsHost } from '../../react/host';
-import useServerIcons from '../../react/parts/icons';
+import { Button } from '@librechat/client';
+import { getToolDisplayLabel } from '@librechat/chat';
+import {
+  SystemEventHeader,
+  SystemEventIcon,
+  systemEventHeaderClasses,
+  useExpandCollapse,
+} from '@librechat/chat/components';
+import {
+  useSubagentTaskPanel,
+  subagentStatusIcon,
+  subagentStatusLabelKey,
+  useLazyCollapseBody,
+} from '@librechat/chat/react';
+import type { WakeupDisplay, WakeupTask } from '@librechat/chat';
+import type { TranslationKeys } from '~/hooks';
+import { useMessagePartsHost } from '~/Providers/MessagePartsHostContext';
+import { useToolLabelTitles } from '~/Providers/ToolLabelTitlesContext';
+import { useMCPIconMap, useMCPServerNames } from '~/hooks/MCP';
+import BackgroundTaskCard from './BackgroundTaskCard';
+import { StackedToolIcons } from './ToolOutput';
+import MarkdownLite from './MarkdownLite';
+import { useLocalize } from '~/hooks';
+import { cn } from '~/utils';
 
 const SUBAGENT_HEADER_KEYS = {
   completed: 'com_ui_wakeup_subagent_completed',
@@ -115,7 +122,9 @@ const Wakeup: NamedExoticComponent<WakeupSlotProps> = memo(function Wakeup({
   conversationId,
 }: WakeupSlotProps): ReactElement {
   const localize = useLocalize();
-  const { names: mcpServerNames, icons: mcpIconMap } = useServerIcons();
+  const mcpIconMap = useMCPIconMap();
+  const mcpServerNames = useMCPServerNames();
+  const labelTitles = useToolLabelTitles();
   const autoExpand = useMessagePartsHost().useAutoExpandTools();
   const [isExpanded, setIsExpanded] = useState(autoExpand);
   const { style: expandStyle, ref: expandRef } = useExpandCollapse(isExpanded);
@@ -154,7 +163,7 @@ const Wakeup: NamedExoticComponent<WakeupSlotProps> = memo(function Wakeup({
     const labels: string[] = [];
     for (const task of display.tasks) {
       if (task.toolName == null || task.toolName === '') continue;
-      const label = getToolDisplayLabel(task.toolName, localize, mcpServerNames);
+      const label = getToolDisplayLabel(task.toolName, localize, mcpServerNames, labelTitles);
       if (seen.has(label)) continue;
       seen.add(label);
       labels.push(label);
@@ -163,7 +172,7 @@ const Wakeup: NamedExoticComponent<WakeupSlotProps> = memo(function Wakeup({
       return `${labels.slice(0, 3).join(', ')}, +${labels.length - 3}`;
     }
     return labels.join(', ');
-  }, [display.kind, display.tasks, localize, mcpServerNames]);
+  }, [display.kind, display.tasks, localize, mcpServerNames, labelTitles]);
 
   const toolIconNames = useMemo(
     () => display.tasks.map((task) => task.toolName ?? ''),

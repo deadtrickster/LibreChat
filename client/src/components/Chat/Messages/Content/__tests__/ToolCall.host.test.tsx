@@ -61,7 +61,7 @@ describe('app tool call host', () => {
       />,
     );
 
-    expect(screen.getAllByText('Ran testFunction').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Ran Test Function').length).toBeGreaterThan(0);
   });
 
   it('binds the MCP server through the app data service when sign-in appears', async () => {

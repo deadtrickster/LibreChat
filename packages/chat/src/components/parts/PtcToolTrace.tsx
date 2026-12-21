@@ -1,13 +1,14 @@
 import { useTranslation } from 'react-i18next';
-import { cn, useLocalize } from '@librechat/client';
+import { getServerDisplayName, getToolDisplayLabel, parseToolName } from '@librechat/chat';
+import { useFollowScroll } from '@librechat/chat/react';
 import { isReportableRunStepDuration } from 'librechat-data-provider';
-import type { TranslationKeys } from '@librechat/client';
-import type { PtcTraceEntry } from '../../core/ptc';
-import { getRunStepDurationLabels } from '../messages/duration';
-import useFollowScroll from '../../react/parts/useFollowScroll';
-import { parseToolName } from '../../core/parts/toolLabels';
-import { useMessagePartsHost } from '../../react/host';
-import useServerIcons from '../../react/parts/icons';
+import type { TranslationKeys } from '~/hooks';
+import type { PtcTraceEntry } from '~/common';
+import { useMessagePartsHost } from '~/Providers/MessagePartsHostContext';
+import { useToolLabelTitles } from '~/Providers/ToolLabelTitlesContext';
+import { cn, getRunStepDurationLabels } from '~/utils';
+import { useMCPServerNames } from '~/hooks/MCP';
+import { useLocalize } from '~/hooks';
 
 /** Terminal-style status column: one glyph wide for every state, so the
  *  tool names stay aligned as calls settle. */
@@ -36,8 +37,10 @@ const STATUS_LABEL_KEYS: Record<PtcTraceEntry['status'], TranslationKeys> = {
 function PtcTraceLine({ entry }: { entry: PtcTraceEntry }): React.JSX.Element {
   const localize = useLocalize();
   const { i18n } = useTranslation();
-  const { names: mcpServerNames } = useServerIcons();
+  const mcpServerNames = useMCPServerNames();
+  const labelTitles = useToolLabelTitles();
   const parsed = parseToolName(entry.name, mcpServerNames);
+  const label = getToolDisplayLabel(entry.name, localize, mcpServerNames, labelTitles);
   const running = entry.status === 'running';
   const failed = entry.status === 'error';
   const duration = isReportableRunStepDuration(entry.durationMs)
@@ -61,11 +64,13 @@ function PtcTraceLine({ entry }: { entry: PtcTraceEntry }): React.JSX.Element {
         <span className="text-text-primary shrink-0">
           {parsed.mcpServer && (
             <>
-              <span className="text-text-secondary">{parsed.mcpServer}</span>
+              <span className="text-text-secondary">
+                {getServerDisplayName(parsed.mcpServer, labelTitles)}
+              </span>
               <span className="text-text-tertiary">·</span>
             </>
           )}
-          {parsed.friendlyKey ? localize(parsed.friendlyKey) : parsed.toolName}
+          {label}
         </span>
         <span className="text-text-tertiary min-w-0 flex-1 truncate">{entry.args ?? ''}</span>
         {duration ? (
