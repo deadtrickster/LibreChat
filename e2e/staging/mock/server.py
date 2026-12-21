@@ -337,12 +337,24 @@ HEAD_OPEN_CARD = {
     "choices": [{"index": i + 1, "label": c["label"]} for i, c in enumerate(HEAD_CARD["options"])],
     "free_reply": True,
     "created_ms": 1734567890000,
+    "owner": "session",
 }
 
 
-def head_card(req_id, title, body, labels, kind="question", free_reply=True, created_ms=None):
+def head_card(
+    req_id,
+    title,
+    body,
+    labels,
+    kind="question",
+    free_reply=True,
+    created_ms=None,
+    owner="session",
+    seat=None,
+    board_row=None,
+):
     """One open card in head-api's `/cards` shape."""
-    return {
+    card = {
         "req_id": req_id,
         "kind": kind,
         "title": title,
@@ -355,7 +367,14 @@ def head_card(req_id, title, body, labels, kind="question", free_reply=True, cre
         ],
         "free_reply": bool(free_reply),
         "created_ms": created_ms if created_ms is not None else int(time.time() * 1000),
+        "owner": owner if owner in ("session", "board") else "session",
     }
+    # Only a board question names the seat that asked and the row it belongs to.
+    if seat is not None:
+        card["seat"] = seat
+    if board_row is not None:
+        card["board_row"] = board_row
+    return card
 
 
 def open_head_card(model, card):
@@ -717,6 +736,9 @@ class Handler(BaseHTTPRequestHandler):
                             kind=c.get("kind", "question"),
                             free_reply=c.get("free_reply", True),
                             created_ms=c.get("created_ms"),
+                            owner=c.get("owner", "session"),
+                            seat=c.get("seat"),
+                            board_row=c.get("board_row"),
                         )
                         for c in cards
                     ]
