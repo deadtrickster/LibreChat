@@ -152,7 +152,7 @@ test('a board question waits in the dock, not in a message, and is answered by i
   expect(answersBefore).toEqual([]);
   await send(page, 'hello while the cards wait');
   await expect
-    .poll(headCompletions, { message: 'the typed text reached head-api as a prompt' })
+    .poll(() => headCompletions(mock), { message: 'the typed text reached head-api as a prompt' })
     .toBe(completionsBefore + 1);
   expect(await answersOf(mock)).toEqual(answersBefore);
   await expect(dock).toBeVisible();
