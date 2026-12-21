@@ -42,6 +42,7 @@ import {
 } from './live';
 import { useLocalize, scheduleMessageContentLayoutReconcile } from '~/hooks';
 import { useMessagePartsHost } from '~/Providers/MessagePartsHostContext';
+import { useToolLabelTitles } from '~/Providers/ToolLabelTitlesContext';
 import { sandboxStartingByToolCallId } from '~/hooks/SSE/sandbox';
 import { useMCPIconMap, useMCPServerNames } from '~/hooks/MCP';
 import { MCPAppViews } from '~/components/MCPUIResource';
@@ -185,10 +186,11 @@ function LivePhaseHeader({
   const localize = useLocalize();
   const mcpIconMap = useMCPIconMap();
   const mcpServerNames = useMCPServerNames();
+  const labelTitles = useToolLabelTitles();
   const attachmentsById = useMemo(() => mapAttachments(attachments ?? []), [attachments]);
   const activity = useMemo(
-    () => getLiveActivity(parts, localize, mcpServerNames, attachmentsById, expanded),
-    [parts, localize, mcpServerNames, attachmentsById, expanded],
+    () => getLiveActivity(parts, localize, mcpServerNames, attachmentsById, expanded, labelTitles),
+    [parts, localize, mcpServerNames, attachmentsById, expanded, labelTitles],
   );
   /** A code card names its sandbox startup from events outside the content
    *  array. The row reads the same signal for its newest call, so the span

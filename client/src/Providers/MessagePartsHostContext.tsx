@@ -49,6 +49,7 @@ import useSmoothStreaming from '~/hooks/Messages/useSmoothStreaming';
 import { ptcTraceByToolCallId, ptcTraceKey } from '~/hooks/SSE/ptc';
 import { sandboxStartingByToolCallId } from '~/hooks/SSE/sandbox';
 import { useMCPIconMap, useMCPServerNames } from '~/hooks/MCP';
+import { useToolLabelTitles } from '~/Providers/ToolLabelTitlesContext';
 import { chatDirectionAtom } from '~/store/chatDirection';
 import { showThinkingAtom } from '~/store/showThinking';
 import { fontSizeAtom } from '~/store/fontSize';
@@ -149,24 +150,28 @@ const logToolCallError: ToolCallChrome['logError'] = (message, error) => {
 function useAppToolCallChrome(): ToolCallChrome {
   const localize = useLocalize();
   const mcpServerNames = useMCPServerNames();
+  const labelTitles = useToolLabelTitles();
   const mcpIconMap = useMCPIconMap();
   return useMemo(
     () => ({
       localize: (key, values) => localize(key as TranslationKeys, values as TOptions | undefined),
       mcpServerNames,
+      labelTitles,
       mcpIconUrl: (serverName: string) => mcpIconMap.get(serverName),
       bindMCPOAuth,
       bindActionOAuth,
       openUrl: openInNewTab,
       logError: logToolCallError,
       renderProgress: (props) => <ProgressText {...props} />,
-      renderInfo: (props) => <ToolCallInfo input={props.input} output={props.output} />,
+      renderInfo: (props) => (
+        <ToolCallInfo input={props.input} output={props.output} name={props.name} />
+      ),
       renderIcon: ({ name, iconUrl, isAnimating }) => (
         <ToolIcon type={getToolIconType(name)} iconUrl={iconUrl} isAnimating={isAnimating} />
       ),
       renderAttachments: (attachments) => getToolCallAttachments()(attachments),
     }),
-    [localize, mcpServerNames, mcpIconMap],
+    [localize, mcpServerNames, labelTitles, mcpIconMap],
   );
 }
 

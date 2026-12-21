@@ -2,7 +2,6 @@ import { memo } from 'react';
 import {
   Part as ChatPart,
   ToolCall,
-  ToolPreparation,
   Container,
   AskUserQuestionCall,
 } from '@librechat/chat/components';
@@ -29,8 +28,11 @@ import type {
   PartRenderers,
   ToolRenderProps,
 } from '@librechat/chat/components';
+import type { ToolPreparationInput } from '@librechat/chat';
 import type { TMessageContentParts, TAttachment, PartMetadata } from 'librechat-data-provider';
 import type { ReactNode } from 'react';
+import { ToolPreparation } from '@librechat/chat/components';
+import { useToolLabelTitles } from '~/Providers/ToolLabelTitlesContext';
 import {
   ImageGen,
   ExecuteCode,
@@ -421,6 +423,27 @@ const matchTool = ({ name, args }: AgentToolCall): ToolRenderer | undefined => {
 };
 
 /**
+ * The preparation label reads the MCP titles from the app's provider, which a renderer
+ * (a plain function, not a component) cannot call a hook from.
+ */
+function PreparedTool({
+  call,
+  isSubmitting,
+  children,
+}: {
+  call: ToolPreparationInput & { name?: string };
+  isSubmitting: boolean;
+  children: ReactNode;
+}) {
+  const titles = useToolLabelTitles();
+  return (
+    <ToolPreparation call={call} isSubmitting={isSubmitting} titles={titles}>
+      {children}
+    </ToolPreparation>
+  );
+}
+
+/**
  * Render approval controls for ANY paused agent tool, not just the generic
  * card, so a HITL policy that gates a specialized tool (bash, code, file…)
  * still surfaces approve/reject/edit/respond. Only while the call is unresolved
@@ -428,9 +451,9 @@ const matchTool = ({ name, args }: AgentToolCall): ToolRenderer | undefined => {
  */
 const wrapTool = (card: ReactNode, { toolCall, isSubmitting }: ToolRenderProps) => {
   const preparedCard = (
-    <ToolPreparation call={toolCall} isSubmitting={isSubmitting}>
+    <PreparedTool call={toolCall} isSubmitting={isSubmitting}>
       {card}
-    </ToolPreparation>
+    </PreparedTool>
   );
   if (toolCall.approval != null && (toolCall.output?.length ?? 0) === 0) {
     return (
@@ -506,7 +529,7 @@ const renderAssistantsToolCall: PartRenderers['parts'][ContentTypes.TOOL_CALL] =
       );
     }
     return (
-      <ToolPreparation
+      <PreparedTool
         call={{
           args: toolCall.function.arguments as string,
           name: toolCall.function.name,
@@ -526,7 +549,7 @@ const renderAssistantsToolCall: PartRenderers['parts'][ContentTypes.TOOL_CALL] =
           toolName={toolCall.function.name}
           output={toolCall.function.output ?? ''}
         />
-      </ToolPreparation>
+      </PreparedTool>
     );
   } else if (toolCall.type === ToolCallTypes.FUNCTION && ToolCallTypes.FUNCTION in toolCall) {
     if (isImageVisionTool(toolCall)) {

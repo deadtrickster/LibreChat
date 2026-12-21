@@ -1,10 +1,11 @@
 import { useTranslation } from 'react-i18next';
-import { parseToolName } from '@librechat/chat';
+import { getServerDisplayName, getToolDisplayLabel, parseToolName } from '@librechat/chat';
 import { useFollowScroll } from '@librechat/chat/react';
 import { isReportableRunStepDuration } from 'librechat-data-provider';
 import type { TranslationKeys } from '~/hooks';
 import type { PtcTraceEntry } from '~/common';
 import { useMessagePartsHost } from '~/Providers/MessagePartsHostContext';
+import { useToolLabelTitles } from '~/Providers/ToolLabelTitlesContext';
 import { cn, getRunStepDurationLabels } from '~/utils';
 import { useMCPServerNames } from '~/hooks/MCP';
 import { useLocalize } from '~/hooks';
@@ -37,7 +38,9 @@ function PtcTraceLine({ entry }: { entry: PtcTraceEntry }) {
   const localize = useLocalize();
   const { i18n } = useTranslation();
   const mcpServerNames = useMCPServerNames();
+  const labelTitles = useToolLabelTitles();
   const parsed = parseToolName(entry.name, mcpServerNames);
+  const label = getToolDisplayLabel(entry.name, localize, mcpServerNames, labelTitles);
   const running = entry.status === 'running';
   const failed = entry.status === 'error';
   const duration = isReportableRunStepDuration(entry.durationMs)
@@ -61,11 +64,13 @@ function PtcTraceLine({ entry }: { entry: PtcTraceEntry }) {
         <span className="text-text-primary shrink-0">
           {parsed.mcpServer && (
             <>
-              <span className="text-text-secondary">{parsed.mcpServer}</span>
+              <span className="text-text-secondary">
+                {getServerDisplayName(parsed.mcpServer, labelTitles)}
+              </span>
               <span className="text-text-tertiary">·</span>
             </>
           )}
-          {parsed.friendlyKey ? localize(parsed.friendlyKey) : parsed.toolName}
+          {label}
         </span>
         <span className="text-text-tertiary min-w-0 flex-1 truncate">{entry.args ?? ''}</span>
         {duration ? (

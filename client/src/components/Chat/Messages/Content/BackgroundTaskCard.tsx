@@ -2,10 +2,16 @@ import { useMemo } from 'react';
 import { Button } from '@librechat/client';
 import { useSubagentTaskPanel } from '@librechat/chat/react';
 import { backgroundTaskMessageKey, backgroundTaskNoteKey } from '@librechat/chat/components';
-import { formatBackgroundCodeOutput, parseToolName, getToolDisplayLabel } from '@librechat/chat';
+import {
+  formatBackgroundCodeOutput,
+  parseToolName,
+  getServerDisplayName,
+  getToolDisplayLabel,
+} from '@librechat/chat';
 import type { BackgroundTaskStatus, BackgroundTaskView } from '@librechat/chat';
 import type { TranslationKeys } from '~/hooks';
 import { useMessagePartsHost } from '~/Providers/MessagePartsHostContext';
+import { useToolLabelTitles } from '~/Providers/ToolLabelTitlesContext';
 import { ToolIcon, getToolIconType, OutputRenderer } from './ToolOutput';
 import SubagentProgress from './SubagentProgress';
 import { useLocalize } from '~/hooks';
@@ -39,6 +45,7 @@ export default function BackgroundTaskCard({
   mcpServerNames?: readonly string[];
 }) {
   const localize = useLocalize();
+  const labelTitles = useToolLabelTitles();
   const { conversationId } = useMessagePartsHost().useMessage();
   const isSubagent = task.toolName === 'subagent';
   const durableTask = useMemo(
@@ -56,13 +63,12 @@ export default function BackgroundTaskCard({
   const { selection, open: openActivity } = useSubagentTaskPanel(durableTask, conversationId);
   const parsedName = parseToolName(task.toolName, mcpServerNames);
   const serverName = parsedName.mcpServer;
-  let title = getToolDisplayLabel(task.toolName, localize, mcpServerNames);
+  let title = getToolDisplayLabel(task.toolName, localize, mcpServerNames, labelTitles);
   if (isSubagent) {
     title = localize('com_ui_background_tasks_subagent');
-  } else if (serverName) {
-    title = parsedName.toolName;
   }
-  const subtitle = task.subagentType || serverName;
+  const subtitle =
+    task.subagentType || (serverName ? getServerDisplayName(serverName, labelTitles) : undefined);
   const iconUrl = serverName ? mcpIconMap?.get(serverName) : undefined;
   const iconType = getToolIconType(task.toolName);
   const isCode = iconType === 'bash_tool' || iconType === 'execute_code';
