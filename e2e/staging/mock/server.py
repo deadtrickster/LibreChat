@@ -613,6 +613,12 @@ def answer_head_card(body):
         card = next((c for c in cards if c["req_id"] == req_id), None)
         if card is None:
             return 409, {"error": "stale"}
+        chosen = next((c for c in card["choices"] if c["index"] == body.get("choice")), None)
+        if has_choice and chosen is None:
+            return 400, {"error": "choice out of range"}
+        # head-api's rule: a pattern may ride the always-allow rung of an own card, nothing else.
+        if "pattern" in body and (chosen is None or chosen.get("kind") != "allow_always"):
+            return 400, {"error": "pattern_not_allowed"}
         cards.remove(card)
         # head-api's rule: only a session's own card carries its answer into a running turn. The
         # mock cannot see the turn, so the spec says it is running by seeding `follow: true`.
@@ -624,6 +630,7 @@ def answer_head_card(body):
                 "req_id": req_id,
                 "choice": body.get("choice"),
                 "text": body.get("text"),
+                **({"pattern": body["pattern"]} if "pattern" in body else {}),
                 "t": time.time(),
             }
         )
