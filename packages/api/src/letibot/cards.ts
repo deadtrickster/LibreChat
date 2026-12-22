@@ -43,9 +43,7 @@ export type LetibotCardsResult = { ok: true; cards: LetibotCard[] } | LetibotCar
 /** On success, the card as head-api listed it just before the answer; null when it could not be read. */
 export type LetibotAnswerResult = { ok: true; card: LetibotCard | null } | LetibotCardFailure;
 /** Whether head-api took the value or the refusal. Nothing else comes back: never what was sent. */
-export type LetibotSecretResult =
-  | { ok: true; accepted: boolean }
-  | LetibotCardFailure;
+export type LetibotSecretResult = { ok: true; accepted: boolean } | LetibotCardFailure;
 
 /** One conversation's open cards, as the sidebar badge and the island read them. */
 export type LetibotOpenConversation = {
