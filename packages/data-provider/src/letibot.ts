@@ -420,15 +420,8 @@ export type LetibotNotice = {
 
 export type LetibotSessionState = 'running' | 'asking' | 'idle';
 
-/** The session as head-api reports it: its state and the latest notice still unresolved. */
-export type LetibotSessionStatus = {
-  model: string;
-  llm: string;
-  state: LetibotSessionState;
-  notice: LetibotNotice | null;
-  context_tokens: number;
-  context_window: number;
-};
+/** The session as head-api reports it: the row the banner above the composer reads, see below. */
+export type LetibotSessionStatus = LetibotStatusResponse;
 
 /** What stops a session's turn: the session by its endpoint and model, or by the conversation. */
 export type LetibotInterruptPayload = {
@@ -439,3 +432,70 @@ export type LetibotInterruptPayload = {
 
 /** head-api's answer: whether it had a turn to stop, and that turn's id when it named one. */
 export type LetibotInterruptResponse = { interrupting: boolean; turn_id: string | null };
+/** Where a session's LLM runs: a model this deployment hosts, or one it calls out to. */
+export type LetibotModelHosting = 'self' | 'cloud';
+
+/** One LLM a letibot session can run, as `GET /api/letibot/models` forwards it. */
+export type LetibotModelOption = {
+  id: string;
+  label: string;
+  /** The context window in tokens, or null when head-api does not report one. */
+  window: number | null;
+  hosting: LetibotModelHosting;
+};
+
+export type LetibotModelsResponse = { current: string; models: LetibotModelOption[] };
+
+/** When a model switch takes effect: at once, or at the end of the turn in flight. */
+export type LetibotModelWhen = 'now' | 'turn_end';
+
+export type LetibotModelSwitchResponse = { current: string; applies: LetibotModelWhen };
+
+/** A mode change either lands (200) or raises a consent card the user must answer (202). */
+export type LetibotModeResponse = { mode: string } | { pending_card: string };
+
+export type LetibotStatusResponse = {
+  /** The session, which is the conversation's `model` in LibreChat. */
+  model: string;
+  /** The LLM the session runs — a different thing from the session, and what the chip shows. */
+  llm: string;
+  state: LetibotSessionState;
+  /** The latest notice still unresolved, as head-api wrote it, or null. */
+  notice: LetibotNotice | null;
+  context_tokens: number | null;
+  context_window: number | null;
+};
+
+/**
+ * The modes a session can be set to. head-api's `POST /mode` takes one of these ids; the list is
+ * the fork's own because no endpoint reports it, so a mode head-api adds later appears here too.
+ */
+export const LETIBOT_MODES: readonly { id: string; label: string; needsConsent: boolean }[] = [
+  { id: 'default', label: 'Default', needsConsent: false },
+  { id: 'writes-allowed', label: 'Writes allowed', needsConsent: false },
+  { id: 'allow-all', label: 'Allow all', needsConsent: true },
+];
+
+/** The label a mode chip shows; an unknown id reads as itself rather than as nothing. */
+export function letibotModeLabel(mode: string): string {
+  const found = LETIBOT_MODES.find((entry) => entry.id === mode);
+  return found != null ? found.label : mode;
+}
+
+/**
+ * A token count as the chip and the status bar write it: `262k`, `1.2M`. A thousand is 1000, so a
+ * 262144-token window reads `262k`, the way head-api names it.
+ */
+export function formatLetibotTokens(tokens: number | null | undefined): string {
+  if (tokens == null || !Number.isFinite(tokens) || tokens < 0) {
+    return '';
+  }
+  if (tokens < 1000) {
+    return String(Math.round(tokens));
+  }
+  if (tokens < 1_000_000) {
+    return `${Math.round(tokens / 1000)}k`;
+  }
+  const millions = tokens / 1_000_000;
+  return `${millions >= 10 ? Math.round(millions) : Math.round(millions * 10) / 10}M`;
+}
