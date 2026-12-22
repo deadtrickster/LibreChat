@@ -176,7 +176,8 @@ describe('POST /api/letibot/model', () => {
     const res = await postModel({ llm: 'glm-5.4', when: 'now' }).expect(200);
     expect(res.body).toEqual({ current: 'glm-5.4', applies: 'now' });
     expect(calledUrl()).toBe(`${HEAD}/sessions/${encodeURIComponent(MODEL)}/model`);
-    expect(bodyOf()).toEqual({ model: 'glm-5.4', when: 'now' });
+    // head-api reads the target as `llm`; `model` is the session, as in the path.
+    expect(bodyOf()).toEqual({ model: MODEL, llm: 'glm-5.4', when: 'now' });
     expect(calledInit().headers.authorization).toBe(`Bearer ${USER_TOKEN}`);
   });
 
@@ -184,7 +185,7 @@ describe('POST /api/letibot/model', () => {
     await storeKey();
     headAnswers(200, { current: 'glm-5.4', applies: 'turn_end' });
     await postModel({ llm: 'glm-5.4' }).expect(200);
-    expect(bodyOf()).toEqual({ model: 'glm-5.4', when: 'turn_end' });
+    expect(bodyOf()).toEqual({ model: MODEL, llm: 'glm-5.4', when: 'turn_end' });
   });
 
   test('a when that is neither now nor turn_end is refused before head-api is asked', async () => {

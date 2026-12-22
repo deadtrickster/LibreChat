@@ -200,7 +200,9 @@ export async function switchLetibotModel(
   }
   const answer = await headCall(deps, target.apiKey, sessionUrl(target, 'model'), {
     method: 'POST',
-    body: { model: llm, when },
+    /* The session in the path and in the body, the LLM it should run, and when: `model` alone
+     * would name the target where head-api reads `llm`. */
+    body: { model: session, llm, when },
   });
   if (answer === null) {
     return UNREACHABLE;
