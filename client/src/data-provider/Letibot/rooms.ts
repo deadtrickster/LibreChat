@@ -1,0 +1,221 @@
+/**
+ * The data layer for the box's rooms: the room list of the operator's seat, one room's lines, and
+ * one line said as the operator. Every call is owner-only — a key without the owner marker gets
+ * `not_owner` back and the area is hidden rather than shown empty.
+ *
+ * Reading a room moves nothing. The room counts `unread` from the operator principal's cursor, and
+ * only an ack moves that cursor — a door no part of this area sends. What the live stream does mark
+ * is the seat's *seen* set, the same marking the TUI's open room pane makes, and that is why the
+ * stream is attached while the Rooms panel is open and not always: a follower that ran all the time
+ * would mark lines the operator never looked at, everywhere else the seat shares that set.
+ */
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { apiBaseUrl, request } from 'librechat-data-provider';
+
+/** A room the operator's seat may read, with the counts a sidebar row shows. */
+export type LetibotRoom = {
+  room: string;
+  members: number;
+  last_seq: number;
+  unread: number;
+};
+
+/**
+ * One line of a room. `kind` is the AUTHOR's seat — `operator`, `session`, `external`, `harness` —
+ * not the `kind` a post names; `thread` is its root `seq` for a reply and null on a line of its own.
+ */
+export type LetibotRoomMessage = {
+  seq: number;
+  ts: number;
+  author: string;
+  kind: string;
+  to: string | null;
+  thread: number | null;
+  text: string;
+};
+
+export type LetibotRoomsResponse = { rooms: LetibotRoom[] };
+export type LetibotRoomMessagesResponse = { messages: LetibotRoomMessage[]; last_seq: number };
+export type LetibotRoomPosted = { seq: number };
+
+/** The window a room opens with, and how much wider "load older" makes it each time. */
+export const ROOM_PAGE = 50;
+/** How often the room list is asked again while no live stream is open. */
+export const ROOM_POLL_MS = 60_000;
+/** The room's own cap on one line, in bytes — the same number the room refuses with. */
+export const MAX_ROOM_TEXT_BYTES = 4000;
+/** The `kind` words a post may name, in the order the composer offers them. */
+export const ROOM_POST_KINDS = ['post', 'fyi', 'ask', 'blocker', 'decision', 'announce'] as const;
+
+export type LetibotRoomWindow = { since?: number; last?: number; thread?: number | null };
+
+export const letibotRoomsKey = (endpoint: string) => ['letibotRooms', endpoint];
+
+export const letibotRoomMessagesKey = (endpoint: string, room: string, thread: number | null) => [
+  'letibotRoomMessages',
+  endpoint,
+  room,
+  thread,
+];
+
+export const letibotRoomsUrl = (endpoint: string) =>
+  `${apiBaseUrl()}/api/letibot/rooms?endpoint=${encodeURIComponent(endpoint)}`;
+
+/** The room id goes in the path percent-encoded: `project/<key>` holds a slash of its own. */
+export const letibotRoomMessagesUrl = (
+  endpoint: string,
+  room: string,
+  window: LetibotRoomWindow,
+) => {
+  const params = new URLSearchParams({ endpoint });
+  if (window.since != null) {
+    params.set('since', String(window.since));
+  }
+  if (window.last != null) {
+    params.set('last', String(window.last));
+  }
+  if (window.thread != null) {
+    params.set('thread', String(window.thread));
+  }
+  return `${apiBaseUrl()}/api/letibot/rooms/${encodeURIComponent(room)}/messages?${params.toString()}`;
+};
+
+export const letibotRoomPostUrl = (room: string) =>
+  `${apiBaseUrl()}/api/letibot/rooms/${encodeURIComponent(room)}/messages`;
+
+/** The live stream of every line said in these rooms; the token rides in the header, never here. */
+export const letibotRoomEventsUrl = (endpoint: string) =>
+  `${apiBaseUrl()}/api/letibot/rooms/events?endpoint=${encodeURIComponent(endpoint)}`;
+
+/** A refusal as the route answers it: the room's own code and sentence, or ours under the same shape. */
+export type LetibotRoomRefusal = { code: string; message: string };
+
+/** The code and sentence of a failed rooms call, from the body the route wrote. */
+export function roomRefusal(error: unknown): LetibotRoomRefusal {
+  const body = (error as { response?: { data?: { error?: unknown } } } | null)?.response?.data
+    ?.error as LetibotRoomRefusal | string | undefined;
+  if (typeof body === 'string') {
+    // A route that answered with a bare sentence instead of the pair still said something.
+    return { code: '', message: body.trim() };
+  }
+  const code = typeof body?.code === 'string' ? body.code : '';
+  const message = typeof body?.message === 'string' ? body.message : '';
+  return { code, message };
+}
+
+/** One line's length in the unit the room counts: UTF-8 bytes, not characters. */
+export function roomTextBytes(text: string): number {
+  return new TextEncoder().encode(text).length;
+}
+
+/**
+ * The room's own sentence for a line over its cap, with the real count in it. Said here before the
+ * line is sent, in the room's words and not a localized pair of ours: the operator reads the same
+ * sentence in the TUI, and a chat that hits the cap should read the fix the room offers.
+ */
+export function roomTooLongMessage(bytes: number): string {
+  return (
+    `a message is at most ${MAX_ROOM_TEXT_BYTES} bytes and this is ${bytes} - say it shorter, ` +
+    'or file the long part as a row and send its id'
+  );
+}
+
+/** Why this line may not be said yet, or null when it may: the cap is the only thing checked here. */
+export function roomTextRefusal(text: string): string | null {
+  const bytes = roomTextBytes(text);
+  return bytes > MAX_ROOM_TEXT_BYTES ? roomTooLongMessage(bytes) : null;
+}
+
+export async function fetchLetibotRooms(endpoint: string): Promise<LetibotRoomsResponse> {
+  const response: { rooms?: LetibotRoom[] } = await request.get(letibotRoomsUrl(endpoint));
+  return { rooms: response?.rooms ?? [] };
+}
+
+export async function fetchLetibotRoomMessages(
+  endpoint: string,
+  room: string,
+  window: LetibotRoomWindow,
+): Promise<LetibotRoomMessagesResponse> {
+  const response: { messages?: LetibotRoomMessage[]; last_seq?: number } = await request.get(
+    letibotRoomMessagesUrl(endpoint, room, window),
+  );
+  return {
+    messages: response?.messages ?? [],
+    last_seq: typeof response?.last_seq === 'number' ? response.last_seq : 0,
+  };
+}
+
+export async function postLetibotRoomMessage(
+  endpoint: string,
+  room: string,
+  line: { text: string; to?: string; thread?: number | null; kind?: string },
+): Promise<LetibotRoomPosted> {
+  const body: Record<string, unknown> = { endpoint, text: line.text };
+  if (line.to) {
+    body.to = line.to;
+  }
+  if (line.thread != null) {
+    body.thread = line.thread;
+  }
+  if (line.kind && line.kind !== 'post') {
+    body.kind = line.kind;
+  }
+  const response: { seq?: number } = await request.post(letibotRoomPostUrl(room), body);
+  return { seq: typeof response?.seq === 'number' ? response.seq : 0 };
+}
+
+/** Every room the operator's seat may read, and where its seat stands in each. */
+export function useLetibotRoomsQuery(
+  endpoint: string | null | undefined,
+  options: { enabled?: boolean } = {},
+) {
+  return useQuery({
+    queryKey: letibotRoomsKey(endpoint ?? ''),
+    queryFn: () => fetchLetibotRooms(endpoint as string),
+    enabled: Boolean(endpoint) && options.enabled !== false,
+    retry: false,
+    refetchOnWindowFocus: true,
+    refetchInterval: ROOM_POLL_MS,
+  });
+}
+
+/**
+ * One room's newest lines, oldest first. `last` is the window and "load older" is that window
+ * widened: `since` reads after a `seq`, which is how the tail comes in, not how history does.
+ */
+export function useLetibotRoomMessagesQuery(
+  endpoint: string | null | undefined,
+  room: string | null,
+  window: { last: number; thread?: number | null },
+  options: { enabled?: boolean } = {},
+) {
+  const thread = window.thread ?? null;
+  return useQuery({
+    queryKey: [...letibotRoomMessagesKey(endpoint ?? '', room ?? '', thread), window.last],
+    queryFn: () =>
+      fetchLetibotRoomMessages(endpoint as string, room as string, {
+        last: window.last,
+        thread,
+      }),
+    enabled: Boolean(endpoint) && Boolean(room) && options.enabled !== false,
+    retry: false,
+  });
+}
+
+/**
+ * Say one line in a room. The author is the operator: head-api opens the operator's own seat on the
+ * coordinator, so no field of the body names anyone else. A `to` is the room's word for a DM — the
+ * line goes to that seat and not into the room's log — which is why the composer never sends one.
+ */
+export function usePostLetibotRoomMessage(endpoint: string | null | undefined, room: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (line: { text: string; to?: string; thread?: number | null; kind?: string }) =>
+      postLetibotRoomMessage(endpoint as string, room, line),
+    onSuccess: () => {
+      // The line is in every room view at once: the row here, and the count in the list.
+      queryClient.invalidateQueries({ queryKey: ['letibotRoomMessages', endpoint, room] });
+      queryClient.invalidateQueries({ queryKey: letibotRoomsKey(endpoint ?? '') });
+    },
+  });
+}
