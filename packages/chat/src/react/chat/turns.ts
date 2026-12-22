@@ -99,6 +99,7 @@ export function useTurns(
       isContinued = false,
       isEdited = false,
       compact = false,
+      isFollow = false,
       overrideMessages,
       overrideFiles,
       targetResponseMessageId,
@@ -134,12 +135,12 @@ export function useTurns(
       askInFlightRef.current ||
       !!isSubmitting ||
       store.get(revealedQueuedTurnFamily(immutableConversation?.conversationId ?? '')) != null ||
-      (!regenerateShaped && !isSubmittableMessage(text, availableFileCount))
+      (!regenerateShaped && !isFollow && !isSubmittableMessage(text, availableFileCount))
     ) {
       return false;
     }
 
-    if (!regenerateShaped && overrideFiles == null && files != null) {
+    if (!regenerateShaped && !isFollow && overrideFiles == null && files != null) {
       for (const file of files.values()) {
         if (file.progress < 1 && !isInlineablePastedText(file)) {
           return false;
@@ -211,19 +212,31 @@ export function useTurns(
 
     const convoKey = conversationId ?? Constants.NEW_CONVO;
     const endpointsConfig = services.getEndpointsConfig();
-    // Read the staged context now; only consume it once the whole send is accepted.
-    const skillsAtom = pendingManualSkillsByConvoId(convoKey);
-    const quotesAtom = pendingQuotesByConvoId(convoKey);
-    const takeSkills = !replaysTurn && overrideManualSkills == null;
-    const manualSkills = overrideManualSkills ?? (takeSkills ? store.get(skillsAtom) : []);
-    const quotes = overrideQuotes ?? (takeQuotes ? store.get(quotesAtom) : []);
-    const reasoningAtom = pendingReasoningOverrideFamily(
-      getReasoningStateKey(conversationId, index),
-    );
-    const takeReasoning = overrideReasoning === undefined && !replaysTurn;
-    const stagedReasoning = takeReasoning ? store.get(reasoningAtom) : undefined;
-    let reasoningOverride = overrideReasoning ?? stagedReasoning;
-    let keepReasoning = false;
+    /**
+     * Manual skills: an explicit `overrideManualSkills` wins (regenerate and resubmit replay the
+     * original user message's picks); a regenerate, continue or edit without one sends none and
+     * leaves the compose-time queue alone; a fresh submit drains the queue into the message.
+     */
+    const replaysTurn = regenerateShaped || isContinued || isEdited || isFollow;
+    const manualSkills =
+      overrideManualSkills ?? (replaysTurn ? [] : drain(pendingManualSkillsByConvoId, convoKey));
+    /**
+     * Quoted excerpts resolve like manual skills, but are skipped entirely for Assistants
+     * endpoints: those bypass the server's quote merge, so the quote UI is hidden there and a
+     * selection queued on another endpoint must not ride along. The queue is left untouched so
+     * it survives a switch back.
+     */
+    let quotes: string[] = [];
+    if (!isAssistantsEndpoint(endpoint)) {
+      quotes = overrideQuotes ?? (replaysTurn ? [] : drain(pendingQuotesByConvoId, convoKey));
+    }
+    let reasoningOverride = overrideReasoning ?? undefined;
+    const reasoningStateKey = getReasoningStateKey(conversationId, index);
+    const drainedReasoning = overrideReasoning === undefined && !replaysTurn;
+    if (drainedReasoning) {
+      reasoningOverride = drainPendingReasoning(reasoningStateKey);
+    }
+    const stagedReasoning = reasoningOverride;
     if (reasoningOverride != null) {
       const resolved = resolveSubmittedReasoning({
         queryClient,
@@ -249,6 +262,7 @@ export function useTurns(
         isContinued,
         isEdited,
         compact,
+        isFollow,
         overrideMessages,
         overrideFiles,
         targetResponseMessageId,
@@ -332,12 +346,16 @@ export function useTurns(
       initialResponse.messageId,
     );
 
-    setMessages(shownTurnMessages(turn));
-    if (!turn.regenerateShaped && !isContinued) {
-      store.set(sentMessageFamily(index), currentMsg.messageId);
-    }
-    if (turn.regenerateShaped && initialResponse.parentMessageId != null) {
-      store.set(siblingIdxFamily(siblingKey(initialResponse.parentMessageId)), 0);
+    if (turn.regenerateShaped) {
+      setMessages([...submissionMessages, initialResponse]);
+      if (initialResponse.parentMessageId != null) {
+        store.set(siblingIdxFamily(siblingKey(initialResponse.parentMessageId)), 0);
+      }
+    } else if (turn.isFollow) {
+      /** A follow-on turn adds only the assistant message: the answered card's turn continues. */
+      setMessages([...submissionMessages, initialResponse]);
+    } else {
+      setMessages([...submissionMessages, currentMsg, initialResponse]);
     }
 
     /** Carries the submitted choice through the first saved-chat event instead of re-deriving
