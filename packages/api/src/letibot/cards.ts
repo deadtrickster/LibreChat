@@ -18,18 +18,12 @@ export type LetibotCard = {
   kind: 'question' | 'permission' | 'sudo' | 'secret' | 'text';
   title: string;
   body: string;
-  choices: { index: number; label: string }[];
+  /** `kind: 'allow_always'` marks the rung that writes a permission rule; `rule` is what it writes. */
+  choices: { index: number; label: string; kind?: string; rule?: string }[];
   free_reply: boolean;
   created_ms: number;
-  /** Whether the answer field hides what is typed; a secret is masked unless head-api says not. */
-  masked?: boolean;
-  /** Whose card it is: the session's own, or a board question relayed onto it. */
-  owner?: 'session' | 'board';
-  /** The asking seat's handle (`name@box`), or a raw seat id head-api still sends. */
-  seat?: string;
-  seat_id?: string;
-  /** The asking seat's board row title, on a board card. */
-  board_row?: string;
+  /** A board card's answer goes back to the seat that asked, so it never offers the rung. */
+  allow_always_hidden?: boolean;
 };
 
 /** A refusal the route answers as `{ error }` under `status`. */
@@ -78,6 +72,8 @@ export interface LetibotAnswerRequest extends LetibotCardsRequest {
   reqId: string;
   choice?: number;
   text?: string;
+  /** On the `allow_always` choice, the glob to write instead of the rule head-api listed. */
+  pattern?: string;
 }
 
 /**
@@ -149,6 +145,8 @@ function parseCard(value: unknown): LetibotCard | null {
         .map((choice, index) => ({
           index: Number.isInteger(choice.index) ? (choice.index as number) : index,
           label: present(choice.label) ? choice.label : '',
+          ...(present(choice.kind) ? { kind: choice.kind } : {}),
+          ...(present(choice.rule) ? { rule: choice.rule } : {}),
         }))
     : [];
   return {
@@ -159,11 +157,7 @@ function parseCard(value: unknown): LetibotCard | null {
     choices,
     free_reply: card.free_reply !== false,
     created_ms: Number.isFinite(card.created_ms) ? (card.created_ms as number) : 0,
-    ...(typeof card.masked === 'boolean' ? { masked: card.masked } : {}),
-    ...(card.owner === 'board' || card.owner === 'session' ? { owner: card.owner } : {}),
-    ...(present(card.seat) ? { seat: card.seat } : {}),
-    ...(present(card.seat_id) ? { seat_id: card.seat_id } : {}),
-    ...(present(card.board_row) ? { board_row: card.board_row } : {}),
+    ...(card.allow_always_hidden === true ? { allow_always_hidden: true } : {}),
   };
 }
 
@@ -302,12 +296,17 @@ export async function fetchLetibotCards(
  * list first, while head-api still holds it: once answered it is gone, and the caller settles the
  * message that held it with what was answered. A list that cannot be read in time never holds the
  * answer back.
+ *
+ * The always-allow choice carries the glob to write as `pattern`: trimmed, and left out when blank
+ * so head-api writes the rule it listed. A `pattern` beside free text is refused as
+ * `pattern_not_allowed` before head-api is asked; head-api gives the same refusal for a `pattern`
+ * on any other choice.
  */
 export async function answerLetibotCard(
   deps: LetibotHeadDeps,
   request: LetibotAnswerRequest,
 ): Promise<LetibotAnswerResult> {
-  const { model, reqId, choice, text } = request;
+  const { model, reqId, choice, text, pattern } = request;
   if (!present(model) || model.length > MAX_MODEL_LENGTH) {
     return { ok: false, status: 400, error: 'model is required' };
   }
@@ -328,7 +327,11 @@ export async function answerLetibotCard(
   if (hasText && !present(text)) {
     return { ok: false, status: 400, error: 'text is required' };
   }
-  const target = await resolveHeadTarget(deps, request);
+  const hasPattern = present(pattern);
+  if (hasPattern && !hasChoice) {
+    return { ok: false, status: 400, error: 'pattern_not_allowed' };
+  }
+  const target = await resolveTarget(deps, request);
   if (!target.ok) {
     return target;
   }
@@ -349,7 +352,12 @@ export async function answerLetibotCard(
     return { ok: false, status: 400, error: 'use_secret_route' };
   }
   const body = hasChoice
-    ? { model, req_id: reqId, choice }
+    ? {
+        model,
+        req_id: reqId,
+        choice,
+        ...(hasPattern ? { pattern: (pattern as string).trim() } : {}),
+      }
     : { model, req_id: reqId, text: (text as string).trim() };
   const answer = await headCall(deps, target.apiKey, `${target.baseURL}/cards/answer`, {
     method: 'POST',

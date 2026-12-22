@@ -471,6 +471,7 @@ router.post('/cards/answer', requireJwtAuth, configMiddleware, async (req, res) 
     reqId: typeof body.req_id === 'string' ? body.req_id : '',
     choice: body.choice,
     text: body.text,
+    pattern: body.pattern,
   });
   if (!result.ok) {
     return headFailure(res, result);

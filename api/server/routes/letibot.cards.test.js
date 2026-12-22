@@ -113,19 +113,13 @@ const CARD = {
   created_ms: 1734567890000,
 };
 
-/** A card that asks for a secret: its answer goes by `/cards/secret` and is kept nowhere. */
-const SECRET_CARD = {
-  req_id: 'secret-1',
-  kind: 'secret',
-  title: 'Password requested by box1',
-  body: 'sudo systemctl restart example.service (box1)',
-  choices: [],
-  free_reply: false,
-  masked: true,
-  created_ms: 1734567890000,
+/** The always-allow rung head-api lists on a session's own permission card. */
+const RUNG = {
+  index: 2,
+  label: 'Always allow `out.txt` (written to ~/.config/letibot/permission.json)',
+  kind: 'allow_always',
+  rule: 'out.txt',
 };
-/** A stand-in for a real secret: nothing may keep it, log it, or say it back. */
-const SENTINEL = 'sentinel-only-value-7f3a9c';
 
 const FENCE_CARD = {
   version: 1,
@@ -236,36 +230,13 @@ describe('GET /api/letibot/cards', () => {
     expect(calledInit().headers.authorization).not.toContain(SERVER_KEY);
   });
 
-  test('a board card keeps its owner, seat and board row on the way through', async () => {
+  test('keeps a choice kind and rule, and a board card\'s hidden flag', async () => {
     await storeKey();
-    const board = {
-      ...CARD,
-      req_id: 'seat-ask:abc',
-      title: 'Board question from sam@box1',
-      owner: 'board',
-      seat: 'sam@box1',
-      board_row: 'Ship the card dock',
-    };
-    headAnswers(200, { cards: [board] });
+    const own = { ...CARD, kind: 'permission', choices: [CARD.choices[0], RUNG] };
+    const board = { ...CARD, req_id: 'req-b', allow_always_hidden: true };
+    headAnswers(200, { cards: [own, board] });
     const res = await request(app).get(cardsUrl()).expect(200);
-    expect(res.body).toEqual({ cards: [board] });
-  });
-
-  test('a sudo, secret or text card keeps its kind and its masked flag', async () => {
-    await storeKey();
-    const { masked: _masked, ...unmasked } = SECRET_CARD;
-    const cards = [
-      SECRET_CARD,
-      { ...SECRET_CARD, req_id: 'sudo-1', kind: 'sudo', masked: false },
-      { ...unmasked, req_id: 'text-1', kind: 'text', title: 'Name the branch' },
-    ];
-    headAnswers(200, { cards });
-    const res = await request(app).get(cardsUrl()).expect(200);
-    expect(res.body.cards.map((card) => [card.kind, card.masked])).toEqual([
-      ['secret', true],
-      ['sudo', false],
-      ['text', undefined],
-    ]);
+    expect(res.body).toEqual({ cards: [own, board] });
   });
 
   test('refuses a user with no stored key and asks head-api nothing', async () => {
@@ -307,6 +278,53 @@ describe('POST /api/letibot/cards/answer', () => {
     expect(url).toBe(`${HEAD}/cards/answer`);
     expect(JSON.parse(init.body)).toEqual({ model: MODEL, req_id: 'req-1', choice: 1 });
     expect(init.headers.authorization).toBe(`Bearer ${USER_TOKEN}`);
+  });
+
+  test('an always-allow answer carries the pattern it writes, trimmed', async () => {
+    await storeKey();
+    const own = { ...CARD, kind: 'permission', choices: [CARD.choices[0], RUNG] };
+    headRoutes({ cards: [own] });
+    await answer({ req_id: 'req-1', choice: 2, pattern: '  out*.txt  ' }).expect(200);
+    expect(JSON.parse(postCalls()[0][1].body)).toEqual({
+      model: MODEL,
+      req_id: 'req-1',
+      choice: 2,
+      pattern: 'out*.txt',
+    });
+  });
+
+  test('a blank pattern is left out, so head-api writes the rule it listed', async () => {
+    await storeKey();
+    headRoutes({ cards: [CARD] });
+    await answer({ req_id: 'req-1', choice: 1, pattern: '   ' }).expect(200);
+    expect(JSON.parse(postCalls()[0][1].body)).toEqual({
+      model: MODEL,
+      req_id: 'req-1',
+      choice: 1,
+    });
+  });
+
+  test("head-api's pattern_not_allowed passes through as 400", async () => {
+    await storeKey();
+    headRoutes({
+      cards: [CARD],
+      answered: { status: 400, body: { error: 'pattern_not_allowed' } },
+    });
+    const res = await answer({ req_id: 'req-1', choice: 1, pattern: 'out*.txt' }).expect(400);
+    expect(res.body).toEqual({ error: 'pattern_not_allowed' });
+    expect(JSON.parse(postCalls()[0][1].body)).toMatchObject({ pattern: 'out*.txt' });
+  });
+
+  test('a pattern without a choice is refused before head-api is asked', async () => {
+    await storeKey();
+    headRoutes({ cards: [CARD] });
+    const res = await answer({
+      req_id: 'req-1',
+      text: 'use sqlite',
+      pattern: 'out*.txt',
+    }).expect(400);
+    expect(res.body).toEqual({ error: 'pattern_not_allowed' });
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   test('a free reply goes as text, and both or neither is refused', async () => {

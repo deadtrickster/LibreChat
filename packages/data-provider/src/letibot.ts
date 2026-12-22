@@ -355,18 +355,12 @@ export type LetibotHeadCard = {
   kind: 'question' | 'permission' | 'sudo' | 'secret' | 'text';
   title: string;
   body: string;
-  choices: { index: number; label: string }[];
+  /** `kind: 'allow_always'` marks the rung that writes a permission rule; `rule` is what it writes. */
+  choices: { index: number; label: string; kind?: string; rule?: string }[];
   free_reply: boolean;
   created_ms: number;
-  /** Whether the answer field hides what is typed. A secret is masked unless head-api says not. */
-  masked?: boolean;
-  /** Whose card it is: this session's own, or a board question relayed onto it. */
-  owner?: 'session' | 'board';
-  /** The asking seat's handle (`name@box`), or a raw seat id head-api still sends. */
-  seat?: string;
-  seat_id?: string;
-  /** The asking seat's board row title, on a board card. */
-  board_row?: string;
+  /** A board card's answer goes back to the seat that asked, so it never offers the rung. */
+  allow_always_hidden?: boolean;
 };
 
 export type LetibotCardsResponse = { cards: LetibotHeadCard[] };
@@ -380,6 +374,8 @@ export type LetibotAnswerPayload = {
   conversation_id?: string;
   choice?: number;
   text?: string;
+  /** On the `allow_always` choice, the glob to write; empty means the rule head-api listed. */
+  pattern?: string;
 };
 
 /**
