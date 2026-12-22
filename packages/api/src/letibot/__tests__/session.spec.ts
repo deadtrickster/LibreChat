@@ -2,14 +2,14 @@
  * The session half: stopping the running turn and reading the session status, with the exact URL
  * and headers the fork sends to head-api, and what each of its refusals becomes.
  */
+import type { AppConfig } from '@librechat/data-schemas';
+import type { LetibotInterruptDeps } from '../session';
 import {
   LETIBOT_INTERRUPT_TIMEOUT_MS,
   fetchLetibotSessionStatus,
   interruptLetibotSession,
   parseLetibotNotice,
 } from '../session';
-import type { AppConfig } from '@librechat/data-schemas';
-import type { LetibotInterruptDeps } from '../session';
 
 const USER = 'user-0001';
 const ENDPOINT = 'letibot';

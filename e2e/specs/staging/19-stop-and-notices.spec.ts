@@ -205,6 +205,8 @@ test('a stall is a line in the reply and a banner above the composer, which Dism
   const statusRead = alex.page.waitForResponse((r) => r.url().includes('/api/letibot/status'));
   await refocus(alex.page);
   await statusRead;
+  // A refetched status is drawn a tick after its response: give a wrong banner time to show.
+  await alex.page.waitForTimeout(1_000);
   await expect(banner).toHaveCount(0);
 
   // A resumed session is good news: it replaces the warning for ten seconds, then leaves.

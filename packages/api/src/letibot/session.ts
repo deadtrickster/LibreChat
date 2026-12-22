@@ -3,9 +3,9 @@
  * latest notice the provider raised. Closing the completion stream does not stop a letibot
  * session's turn; `POST /sessions/{model}/interrupt` does, and the open stream then ends itself.
  */
-import { headCall, headError, present, resolveHeadTarget } from './head';
-import type { LetibotHeadDeps, LetibotHeadFailure, LetibotHeadRequest } from './head';
 import type { LetibotNotice, LetibotSessionStatus } from 'librechat-data-provider';
+import type { LetibotHeadDeps, LetibotHeadFailure, LetibotHeadRequest } from './head';
+import { headCall, headError, present, resolveHeadTarget } from './head';
 
 /** On success, whether head-api had a turn to stop; its `turn_id` when it named one. */
 export type LetibotInterruptResult =
