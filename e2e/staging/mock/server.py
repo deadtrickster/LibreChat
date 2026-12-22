@@ -1,8 +1,12 @@
 """Deterministic stand-ins for everything staging LibreChat talks to.
 
 /v1/...            OpenAI-compatible chat (streaming, reasoning and tool-call deltas), speech
-/head/v1/...       a letibot head-api: session models, letibot-card / letibot-tool fences, and the
-                   owner-only session list, host list, folder list and wake
+/broke/v1/...      a provider in trouble: each model answers with one HTTP error
+/head/v1/...       a letibot head-api: session models with letibot-card / letibot-tool /
+                    letibot-notice fences, /sessions/{model}/interrupt and /status, and the
+                    owner-only session, host and folder lists and a session wake. A prompt naming
+                    a file change (e2e-diff-edit, e2e-diff-write) is answered with head-api's own
+                    completion golden, event for event
 /cad/mcp           MCP server with a CAD tool returning an STL, its SCAD source and a PNG
 /imagegen/mcp      MCP server with image generate, upload and edit tools returning PNGs
 /_log              the last requests, for debugging a spec
@@ -53,6 +57,51 @@ HEAD_TURN_LIVE = set()
 FOLLOWS = {}
 CARDS_LOCK = threading.Lock()
 
+# The session state of each model: its latest unresolved notice, the slow stream in flight (its
+# turn id and the event an interrupt sets), and every interrupt it took.
+HEAD_NOTICES = {}
+HEAD_STREAMS = {}
+HEAD_INTERRUPTS = []
+# How long an interrupt waits before it is answered; a spec sets it to catch the Stop button busy.
+INTERRUPT_DELAY = {"ms": 0.0}
+STATUS_LOCK = threading.Lock()
+# The LLMs a session can run. Two are hosted here, one is called out to, and the cloud one reports
+# no window so the chip can be seen without a number.
+HEAD_LLMS = [
+    {
+        "id": "deepseek-v4.1-flash",
+        "label": "DeepSeek V4.1 Flash",
+        "window": 262144,
+        "hosting": "self",
+    },
+    {"id": "glm-5.4", "label": "GLM 5.4", "window": 200000, "hosting": "self"},
+    {"id": "claude-sonnet", "label": "Claude Sonnet", "window": None, "hosting": "cloud"},
+]
+HEAD_DEFAULT_LLM = HEAD_LLMS[0]["id"]
+# What head-api says about a session the spec has not shaped: a run in flight, a sixth of the way
+# into its window.
+HEAD_STATUS_DEFAULT = {"state": "running", "notice": None, "context_tokens": 41234}
+# Per session model: the LLM it runs, the mode it was set to, and its status as the mock reports it.
+SESSION_RUN = {}
+SESSION_LOCK = threading.RLock()
+# The status keys a spec set for a session, so the keys it left alone keep reading the session.
+SESSION_SHAPED = {}
+# head-api's session rows by id, and every wake it took.
+HEAD_SESSIONS = {}
+HEAD_WAKEUPS = []
+SESSIONS_LOCK = threading.Lock()
+
+# head-api's goldens: the host list, the not-owner refusal and the file-change completions are
+# replayed straight from them.
+FIXTURE_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures", "head_api")
+# A valid key the head does not mark owner, for the panel's refusal state.
+HEAD_NON_OWNER_KEY = "e2e-viewer-key"
+HEAD_WORKSPACE = "/home/alex/projects/app"
+HEAD_HOSTS = ["local", "box1", "box2"]
+HEAD_FOLDER_LIMIT = 20
+HEAD_SESSION_STATES = ("running", "asking", "idle", "stopped")
+# Seeded fields that steer the routes; they are not part of head-api's row.
+HEAD_SESSION_CONTROL = ("archived", "held")
 # Every verb line the mock ran, so a spec can tell a picked verb from a typed prompt.
 HEAD_VERBS_RUN = []
 
@@ -75,6 +124,59 @@ HEAD_VERB_REPLIES = {
 }
 # `/head/v1/sessions/<model>/verbs` lists what a chat may run; `/verb` runs one line of it.
 HEAD_VERB_PATH = re.compile(r"^/head/v1/sessions/([^/]+)/(verbs|verb)$")
+
+# The streaming completions head-api answered a turn that changed files with, replayed for a
+# prompt carrying the marker: an edit of an existing file, a new file. A spec seeds nothing.
+COMPLETION_GOLDENS = {
+    "e2e-diff-edit": "completion-edit-diff.sse",
+    "e2e-diff-write": "completion-write-new-file.sse",
+}
+# What a golden's placeholders become here. The ids are fixed: nothing a spec reads depends on them.
+GOLDEN_VALUES = {
+    "chatcmpl-<id>": "chatcmpl-e2e-diff-1",
+    "<created>": "1734567890",
+    "<session>": "e2e-session-id",
+    "<turn_id>": "turn-e2e-1",
+    "<workspace>": HEAD_WORKSPACE,
+}
+
+
+def completion_golden(user_text):
+    """The completion golden a prompt's marker asks for, or None for any other prompt."""
+    for marker, name in COMPLETION_GOLDENS.items():
+        if marker in (user_text or ""):
+            return name
+    return None
+
+
+def golden_body(name):
+    """A streaming golden, whole: its `data:` lines as head-api sent them, `[DONE]` last. It is the
+    body alone, so it has no status line to drop as a JSON golden's does."""
+    with open(os.path.join(FIXTURE_DIR, name), encoding="utf-8") as handle:
+        return handle.read()
+
+
+def golden_lines(name, model):
+    """A streaming golden's `data:` payloads in order, `[DONE]` last, its placeholders filled."""
+    values = {**GOLDEN_VALUES, "<model>": model, "<model_id>": model}
+    lines = []
+    for raw in golden_body(name).split("\n"):
+        if not raw.startswith("data: "):
+            continue
+        line = raw[6:]
+        for placeholder, value in values.items():
+            line = line.replace(placeholder, value)
+        lines.append(line)
+    return lines
+
+
+def golden_content(name, model=""):
+    """What the golden's content deltas add up to: the message a chat client saves."""
+    return "".join(
+        json.loads(line)["choices"][0]["delta"].get("content", "")
+        for line in golden_lines(name, model)
+        if line != "[DONE]"
+    )
 
 
 def head_verb_run(model, line):
@@ -1103,6 +1205,18 @@ class Handler(BaseHTTPRequestHandler):
         return raw
 
     def stream(self, chunks, delay=CHUNK_DELAY):
+        """A completion the mock built, one event per chunk, then `[DONE]`. The chunks are read as
+        they are sent, so a slow turn can still be interrupted between two of them."""
+
+        def lines():
+            for c in chunks:
+                yield json.dumps(c)
+            yield "[DONE]"
+
+        self.stream_lines(lines(), delay)
+
+    def stream_lines(self, lines, delay=CHUNK_DELAY):
+        """`data: <line>` per line: a completion the mock built, or a golden's own lines as they are."""
         self.send_response(200)
         self.send_header("Content-Type", "text/event-stream")
         self.send_header("Cache-Control", "no-cache")
@@ -1110,12 +1224,10 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         time.sleep(FIRST_TOKEN_DELAY)
         try:
-            for c in chunks:
-                self.wfile.write(f"data: {json.dumps(c)}\n\n".encode())
+            for line in lines:
+                self.wfile.write(f"data: {line}\n\n".encode())
                 self.wfile.flush()
                 time.sleep(delay)
-            self.wfile.write(b"data: [DONE]\n\n")
-            self.wfile.flush()
         except (BrokenPipeError, ConnectionResetError):
             # LibreChat aborted its request: the stream is gone from this side too.
             pass
@@ -1220,7 +1332,15 @@ class Handler(BaseHTTPRequestHandler):
                     HEAD_TURN_LIVE.discard(model)
                 return self.stream(follow_chunks(model, FOLLOW_TEXT if live else ""))
             if path.startswith("/head"):
-                plan = (None, head_reply(body), None)
+                golden = completion_golden(last_user_text(body.get("messages")).strip())
+                if golden is not None and body.get("stream"):
+                    # head-api's own answer to a turn that changed a file, event for event.
+                    return self.stream_lines(golden_lines(golden, model))
+                plan = (
+                    (None, golden_content(golden, model), None)
+                    if golden is not None
+                    else (None, head_reply(body), None)
+                )
                 if "```letibot-card" in (plan[1] or ""):
                     # The session raised a card: head-api lists it as open until answered.
                     open_head_card(model, HEAD_OPEN_CARD)

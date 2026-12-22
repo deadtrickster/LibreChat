@@ -46,6 +46,13 @@ A stack on top of LibreChat v0.8.9. Each patch is one commit with its tests.
   as a tool row with its outcome; a status chip shows running, waiting on a card, or done. Plain
   OpenAI clients still see the fallback markdown and numbered list. See
   [The card dock](#the-card-dock) for where a card is answered now.
+- **Diff cards.** A `letibot-tool` fence whose call changed a file carries `edits`, one per file:
+  the path, whether it was created, the lines added and removed, and the hunks as unified-diff
+  lines numbered on each side. The client draws each as a diff card under the tool row (the path,
+  `+N -M`, coloured lines with both gutters, folded past twelve lines behind "Show all", and what
+  the head said of the change above the lines), and the turn's `letibot-files` fence as the list
+  of files it changed, each row a jump back to its diff. A fence without `edits` is the tool row it
+  always was. See [Diff cards](#diff-cards).
 - **The card dock.** Open cards of a letibot session sit pinned above the composer, one at a time
   with `1 of 3`; arrows skip between cards, a click, a digit or the card's own reply box answers
   exactly the card on screen by its `req_id`, and a hide button collapses the dock to a `3 cards`
@@ -825,35 +832,53 @@ The same resolver names the server where the UI says which server a call went th
 (`getServerDisplayName`). Providers receive no extra field: `toProviderToolDefinition` strips
 `title`.
 
-## A provider that is out
+## Diff cards
 
-A chat turn that ends with `out_of_balance` or `invalid_key` (the class the error copy is written
-from) marks its endpoint in the api process; a rate limit, a 5xx or a refused connection leaves it
-selectable. `GET /api/endpoints` carries the mark as `availability: {unavailable, reason, since}`,
-the client polls that route once a minute while anything is marked, and the picker shows the
-endpoint greyed with its reason and refuses it for new chats, search results included. A chat
-already on the endpoint keeps working; its next answered turn lifts the mark.
+head-api puts a file change on the tool call that made it and sums up the turn at its end (the
+letibot side's `docs/remote-control.md`, "The files a turn changed"). Both are JSON fences that
+carry the same readable fallback between `letibot:fallback` markers as every other block.
 
-The mark is in-process: a restart forgets it, and the next failed turn re-learns it. The probe that
-lifts it is one token (`POST <baseURL>/chat/completions`, `max_tokens: 1`) on the model that failed;
-the model list is never consulted, because it answers 200 to a key that is out of balance. A probe
-runs every `LETIBOT_REPROBE_INTERVAL_MS` (env, default 600000), and before an administrator's
-`/api/models` response; one probe per endpoint is in flight at a time. An endpoint whose key is
-`user_provided`, or that lists no model, is never probed.
-
-Under the error, one button, `Switch to <fallback>`, calls `POST /api/convos/:id/fallback-switch`:
-it moves the owner's document and every seat of a shared chat onto the deployment's fallback model,
-records one model-switch row with reason `fallback` (`<model> is out - now on <fallback>`), and
-publishes `conversation_settings` with `changed: ['model']`. Nothing is resent: the next message
-typed is what the fallback answers. The fallback is a `librechat.yaml` key:
-
-```yaml
-letibot:
-  fallbackModelSpec: 'Workstation::gpt-4o'
-```
-
-`<endpoint>::<model>` (a custom endpoint and one of its models), or a model spec's name. Unset, the
-error says what happened and offers no button.
+- **The tool fence's `edits`.** One entry per file the call changed: `path`, `created`, `added`,
+  `removed`, `truncated`, `hunks`. A hunk is `old_start`, `old_lines`, `new_start`, `new_lines` and
+  `lines`, each line `op` (`context`, `add` or `del`), the 1-based `old` and `new` file line it sits
+  at (`null` on the side that has none), and `text`. A created file reads `-0,0 +1,N`, the way
+  `diff -u /dev/null f` prints it. `note` is present when the call did not apply and the two sides
+  are only what it proposed (a refused edit).
+- **Fence versions.** A `letibot-tool` fence is `version` 1 or 2; 2 adds the call's arguments and
+  the sizes of what was cut of them and of the output (`args`, `args_bytes`, `args_truncated`,
+  `output_bytes`, `output_truncated`, `spill`). The edits read the same in both, the client reads
+  no key beyond them yet, and a key it does not know is ignored; another version is no contract,
+  and the fence stays text.
+- **The card** (`client/src/components/Letibot/DiffCard.tsx`) sits under the tool row, one per
+  file. Its header is the path, its name kept whole and its folders cut to an ellipsis, a
+  `new file` badge for a created file, and `+N -M` in the two status colours, read by a screen
+  reader as "N added, M removed"; it folds the body. A `truncated` diff says so above its lines,
+  and a refused one says `Not applied:` with the head's note, its counts named as a proposal.
+  Under that each hunk sits under its `@@` header with both line-number gutters, the marker and
+  the text: `context`, `add` and `del` lines take the neutral, success and error tints.
+- **Twelve lines, then "Show all".** The first twelve diff lines show at once, the cut falling at a
+  line with every hunk's header kept; the rest waits behind `Show all N lines`. A summary row that
+  jumps to a card opens all of it.
+- **It scrolls in its own box.** Lines keep their columns: the table is as wide as its longest
+  line and the box under the header scrolls sideways, so the page never does. The box is a named
+  region a keyboard can scroll, and the copy button puts the whole change on the clipboard as
+  `git diff` prints it (`--- a/path`, `+++ b/path`, every hunk), folded or not.
+- **The summary** (`FilesCard.tsx`) is the turn's `letibot-files` fence: one row per file in
+  first-change order with the counts the cards showed and the `new file` badge. A file whose diff
+  is in the same message is a button that opens that card and moves focus to its header; a file
+  the head listed without hunks is a plain row.
+- **A fence without `edits` is unchanged**: the tool row keeps its raw output and no card is drawn.
+  A message is not assumed to end with a files fence (a follow-on completion streams only from
+  the moment it attaches).
+- **Phones.** Below the drawer breakpoint the header, the copy button, "Show all" and every
+  summary row are at least 40x40px.
+- **Staging.** `e2e/specs/staging/30-diff-cards.spec.ts` replays head-api's own
+  `completion-edit-diff.sse` and `completion-write-new-file.sse` through the mock (a prompt with
+  `e2e-diff-edit` or `e2e-diff-write` gets the golden event for event; the mock's own tests pin
+  that) and reads what to expect off the golden. A third chat seeds a diff too long to show at
+  once, a 400-character line, a cut by the head and a refused change. Every surface then goes
+  through the reflow gate at the eight viewports in both themes, and `90-reflow.spec.ts` has a
+  `diff-card` row of its own.
 
 ## Build
 

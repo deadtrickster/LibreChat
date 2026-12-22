@@ -39,6 +39,50 @@ export type LetibotToolContract = {
   outcome: string;
   summary: string;
   output: string;
+  /** The files an edit, write or apply_patch changed, each as a unified diff. */
+  edits: LetibotFileDiffContract[];
+};
+
+export type LetibotDiffOp = 'context' | 'add' | 'del';
+
+export type LetibotDiffLineContract = {
+  op: LetibotDiffOp;
+  /** The line's number on its side; null where that side has no line (an add has no old). */
+  old: number | null;
+  new: number | null;
+  text: string;
+};
+
+export type LetibotHunkContract = {
+  old_start: number;
+  old_lines: number;
+  new_start: number;
+  new_lines: number;
+  lines: LetibotDiffLineContract[];
+};
+
+export type LetibotFileDiffContract = {
+  path: string;
+  created: boolean;
+  added: number;
+  removed: number;
+  truncated: boolean;
+  hunks: LetibotHunkContract[];
+  /** Why the call did not apply and the two sides are only what it proposed; empty once applied. */
+  note: string;
+};
+
+/** One row of a turn's `letibot-files` fence: a path and its counts, no diff. */
+export type LetibotFileChangeContract = {
+  path: string;
+  added: number;
+  removed: number;
+  created: boolean;
+};
+
+export type LetibotFilesContract = {
+  version: number;
+  files: LetibotFileChangeContract[];
 };
 
 export type LetibotSegment =
@@ -58,6 +102,18 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 function text(value: unknown): string {
   return typeof value === 'string' ? value : '';
+}
+
+function count(value: unknown): number {
+  return typeof value === 'number' && Number.isFinite(value) ? value : 0;
+}
+
+function numOrNull(value: unknown): number | null {
+  return typeof value === 'number' && Number.isFinite(value) ? value : null;
+}
+
+function defined<T>(value: T | null): value is T {
+  return value !== null;
 }
 
 function parseJson(raw: string): unknown {
@@ -105,21 +161,93 @@ function cardContract(value: unknown): LetibotCardContract | null {
   };
 }
 
+function diffLine(value: unknown): LetibotDiffLineContract | null {
+  if (!isRecord(value)) {
+    return null;
+  }
+  // An op the reader does not know draws as it was, without a colour of its own.
+  const op: LetibotDiffOp = value.op === 'add' || value.op === 'del' ? value.op : 'context';
+  return {
+    op,
+    old: numOrNull(value.old),
+    new: numOrNull(value.new),
+    text: text(value.text),
+  };
+}
+
+/** A hunk without a lines list, or with nothing in it, has nothing to draw and is not kept. */
+function diffHunk(value: unknown): LetibotHunkContract | null {
+  if (!isRecord(value) || !Array.isArray(value.lines)) {
+    return null;
+  }
+  const lines = value.lines.map(diffLine).filter(defined);
+  if (lines.length === 0) {
+    return null;
+  }
+  return {
+    old_start: count(value.old_start),
+    old_lines: count(value.old_lines),
+    new_start: count(value.new_start),
+    new_lines: count(value.new_lines),
+    lines,
+  };
+}
+
+function fileDiff(value: unknown): LetibotFileDiffContract | null {
+  if (!isRecord(value) || typeof value.path !== 'string' || value.path.length === 0) {
+    return null;
+  }
+  return {
+    path: value.path,
+    created: value.created === true,
+    added: count(value.added),
+    removed: count(value.removed),
+    truncated: value.truncated === true,
+    hunks: Array.isArray(value.hunks) ? value.hunks.map(diffHunk).filter(defined) : [],
+    note: typeof value.note === 'string' ? value.note.trim() : '',
+  };
+}
+
+function fileChange(value: unknown): LetibotFileChangeContract | null {
+  if (!isRecord(value) || typeof value.path !== 'string' || value.path.length === 0) {
+    return null;
+  }
+  return {
+    path: value.path,
+    added: count(value.added),
+    removed: count(value.removed),
+    created: value.created === true,
+  };
+}
+
+function filesContract(value: unknown): LetibotFilesContract | null {
+  if (!isRecord(value) || value.version !== 1 || !Array.isArray(value.files)) {
+    return null;
+  }
+  const files = value.files.map(fileChange).filter(defined);
+  return files.length > 0 ? { version: 1, files } : null;
+}
+
+/** The tool fence versions this reader knows. 2 adds the call's arguments and what was cut of them
+ *  and of the output; the edits read the same in both, and a key the reader does not know is ignored. */
+const TOOL_FENCE_VERSIONS: readonly unknown[] = [1, 2];
+
 function toolContract(value: unknown): LetibotToolContract | null {
-  if (!isRecord(value) || value.version !== 1) {
+  if (!isRecord(value) || !TOOL_FENCE_VERSIONS.includes(value.version)) {
     return null;
   }
   if (typeof value.name !== 'string' || value.name.length === 0) {
     return null;
   }
   return {
-    version: 1,
+    version: value.version as 1 | 2,
     id: text(value.id),
     name: value.name,
     target: text(value.target),
     outcome: text(value.outcome) || 'ok',
     summary: text(value.summary),
     output: text(value.output),
+    edits: Array.isArray(value.edits) ? value.edits.map(fileDiff).filter(defined) : [],
   };
 }
 

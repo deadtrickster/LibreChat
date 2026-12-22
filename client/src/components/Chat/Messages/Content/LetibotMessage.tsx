@@ -6,6 +6,8 @@ import type { LetibotToolContract } from 'librechat-data-provider';
 import type { ReactNode } from 'react';
 import { LetibotCardView, isLetibotCardSettled, legacyCardContract } from './LetibotCard';
 import { LetibotNoticeView } from './LetibotNotice';
+import DiffCard, { LetibotDiffRevealProvider } from '~/components/Letibot/DiffCard';
+import FilesCard from '~/components/Letibot/FilesCard';
 
 type LetibotStatus = 'running' | 'waiting' | 'done';
 
@@ -29,6 +31,7 @@ export function LetibotToolRow({ tool }: { tool: LetibotToolContract }) {
   const labelTitles = useToolLabelTitles();
   const label = getToolDisplayLabel(tool.name, localize, undefined, labelTitles);
   const args = JSON.stringify({ intent: toolIntent(tool, label), target: tool.target });
+  const { edits } = tool;
   return (
     <div className="not-prose my-1" data-testid="letibot-tool" data-outcome={tool.outcome}>
       <ToolCall
@@ -38,9 +41,17 @@ export function LetibotToolRow({ tool }: { tool: LetibotToolContract }) {
         toolCallId={tool.id || undefined}
         name={tool.name}
         args={args}
-        output={tool.output}
+        // An edit's files are its diff cards below the row; the raw output would say it twice.
+        output={edits.length > 0 ? '' : tool.output}
         runStepStatus={outcomeStatus(tool.outcome)}
       />
+      {edits.length > 0 && (
+        <div data-testid="letibot-tool-diffs" className="flex min-w-0 flex-col gap-2">
+          {edits.map((edit, index) => (
+            <DiffCard key={`${edit.path}-${index}`} edit={edit} />
+          ))}
+        </div>
+      )}
     </div>
   );
 }
@@ -78,10 +89,11 @@ function legacyHeadlineIndex(text: string): number {
 }
 
 /**
- * One assistant message from a letibot endpoint: readable markdown, tool rows, cards and notices
- * in the order they arrived, plus the turn's status. A plain message renders exactly as before. A
- * card is one line that opens the dock at that card; the dock above the composer is where it is
- * answered. A notice is one line in its level's colour.
+ * One assistant message from a letibot endpoint: readable markdown, tool rows, file diffs, cards
+ * and notices in the order they arrived, plus the turn's status. A plain message renders exactly
+ * as before. A card is one line that opens the dock at that card; the dock above the composer is
+ * where it is answered. A notice is one line in its level's colour. An edit's diff cards and the
+ * turn's file summary share one scope, so a summary row can jump to its diff.
  */
 export default function LetibotMessage({
   text,
@@ -149,6 +161,8 @@ export default function LetibotMessage({
         );
       } else if (segment.type === 'tool') {
         content.push(<LetibotToolRow key={`tool-${index}`} tool={segment.tool} />);
+      } else if (segment.type === 'files') {
+        content.push(<FilesCard key={`files-${index}`} files={segment.files} />);
       } else if (segment.type === 'notice') {
         content.push(
           <LetibotNoticeView
@@ -183,7 +197,7 @@ export default function LetibotMessage({
       data-latest={isLatestMessage ? 'true' : undefined}
     >
       <StatusChip status={status} />
-      {content}
+      <LetibotDiffRevealProvider>{content}</LetibotDiffRevealProvider>
     </div>
   );
 }
