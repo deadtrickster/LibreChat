@@ -51,6 +51,12 @@ A stack on top of LibreChat v0.8.9. Each patch is one commit with its tests.
   exactly the card on screen by its `req_id`, and a hide button collapses the dock to a `3 cards`
   pill remembered per conversation. The sidebar badge and the tab title count a user's open cards,
   and a small island opens the chat cards are waiting in. See [The card dock](#the-card-dock).
+- **Session commands (slash verbs).** A letibot chat runs head-api's verbs only from an explicit act:
+  the `/` button by the composer's `+` (`Ctrl+/` with the caret inside) lists what
+  `GET /v1/sessions/{model}/verbs` offers, each with the arguments it takes; the chat header's
+  overflow menu carries the same list on a phone. A pick posts the whole line to
+  `POST /api/letibot/verb` and shows head's own answer beside it. Typed text stays a prompt, and a
+  key that is not the session's owner is told to pair one.
 - **Fresh model list for a changing endpoint.** A custom endpoint's `models.fetchNoCache: true` skips
   the model-query cache for that endpoint, and `validateAgentModel` reloads its list once when a
   request names a model the list lacks. The client asks for the selected endpoint's list when the
