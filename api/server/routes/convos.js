@@ -74,6 +74,7 @@ const { storage, importFileFilter } = require('~/server/routes/files/multer');
 const requireJwtAuth = require('~/server/middleware/requireJwtAuth');
 const { importConversations } = require('~/server/utils/import');
 const { getAppConfig, getEndpointsConfig } = require('~/server/services/Config');
+const { resolveFallbackModel } = require('~/server/services/Endpoints/fallback');
 const subagentThreadTaskStore = require('~/server/services/Endpoints/agents/subagentThreadStore');
 const { titleTasks, titleStreamHandler } = require('~/server/services/Endpoints/agents/titles');
 const {
@@ -410,6 +411,42 @@ router.post('/:conversationId/settings', async (req, res) => {
   } catch (error) {
     logger.error('Error updating shared conversation settings', error);
     res.status(500).json({ error: 'Error updating shared conversation settings' });
+  }
+});
+
+/**
+ * The chat moves onto the deployment's fallback model. One explicit act after a provider went
+ * out: it changes the selection and records the switch, and resends nothing — the next message
+ * the person types is what the fallback answers.
+ */
+router.post('/:conversationId/fallback-switch', configMiddleware, async (req, res) => {
+  const { conversationId } = req.params;
+  const fallback = resolveFallbackModel(req.config);
+  if (!fallback) {
+    return res.status(409).json({
+      type: 'fallback_not_configured',
+      error: 'No fallback model is configured for this deployment.',
+    });
+  }
+  try {
+    const endpointsConfig = await getEndpointsConfig(req).catch(() => undefined);
+    const result = await Collab.switchToFallback({
+      conversationId,
+      user: req.user,
+      fallback,
+      endpointsConfig,
+    });
+    if (!result.ok) {
+      return res.status(result.status).json({ type: result.code, error: result.message });
+    }
+    res.json({
+      selection: result.selection,
+      message: result.message ?? null,
+      unchanged: result.unchanged === true,
+    });
+  } catch (error) {
+    logger.error('Error switching conversation to the fallback model', error);
+    res.status(500).json({ error: 'Error switching conversation to the fallback model' });
   }
 });
 
