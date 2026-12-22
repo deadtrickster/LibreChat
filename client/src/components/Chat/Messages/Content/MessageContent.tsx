@@ -11,6 +11,7 @@ export {
 import type { TMessage } from 'librechat-data-provider';
 import type { TMessageContentProps, TDisplayProps } from '~/common';
 import AttachmentRecoveryActions from '~/components/Messages/Content/Error/recovery';
+import FallbackSwitchActions from '~/components/Messages/Content/Error/fallback';
 import { useMessagePartsHost } from '~/Providers/MessagePartsHostContext';
 import useSmoothStreaming from '~/hooks/Messages/useSmoothStreaming';
 import Error from '~/components/Messages/Content/Error';
@@ -90,6 +91,7 @@ export const ErrorMessage = ({
       <ErrorBox className={className}>
         <Error text={text} message={message} />
         <AttachmentRecoveryActions text={text} messageId={message?.messageId} />
+        <FallbackSwitchActions text={text} />
       </ErrorBox>
     </Container>
   );
