@@ -1383,6 +1383,84 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json({"error": {"message": "no token"}}, 401)
             status, payload = answer_head_card(body)
             return self.send_json(payload, status)
+        if path == "/head/v1/cards/secret":
+            if not (self.headers.get("Authorization") or "").startswith("Bearer "):
+                return self.send_json({"error": {"message": "no token"}}, 401)
+            status, payload = answer_head_secret(body)
+            return self.send_json(payload, status)
+        session, tail = session_route(path)
+        if session is not None:
+            if not (self.headers.get("Authorization") or "").startswith("Bearer "):
+                return self.send_json({"error": {"message": "no token"}}, 401)
+            if tail == "model":
+                llm = (body or {}).get("llm")
+                when = (body or {}).get("when", "now")
+                if not isinstance(llm, str) or llm not in {e["id"] for e in HEAD_LLMS}:
+                    return self.send_json({"error": {"message": "unknown_model"}}, 400)
+                if when not in ("now", "turn_end"):
+                    return self.send_json({"error": {"message": "when must be now or turn_end"}}, 400)
+                with SESSION_LOCK:
+                    # At the turn end the session keeps running the old LLM until it gets there.
+                    if when == "now":
+                        session_run(session)["llm"] = llm
+                return self.send_json({"current": llm, "applies": when})
+            if tail == "mode":
+                mode = (body or {}).get("mode")
+                if not isinstance(mode, str) or not mode.strip():
+                    return self.send_json({"error": {"message": "mode is required"}}, 400)
+                if mode == "allow-all":
+                    # The mode that needs consent is set by an answer on its own card, not here.
+                    card = head_card(
+                        "perm-mode-allow-all",
+                        "The session needs permission",
+                        "Allow all lets the session write anywhere this box allows.",
+                        ["Allow", "Keep the current mode"],
+                        kind="permission",
+                        free_reply=False,
+                    )
+                    open_head_card(session, card)
+                    return self.send_json({"pending_card": card["req_id"]}, 202)
+                with SESSION_LOCK:
+                    session_run(session)["mode"] = mode
+                return self.send_json({"mode": mode})
+        if path == "/_mock/head/status":
+            # The spec shapes what one session's status bar reads: its state, notice and context.
+            with SESSION_LOCK:
+                for model, shape in (body or {}).items():
+                    state = session_run(model)
+                    for key in ("state", "notice", "context_tokens", "context_window"):
+                        if key in shape:
+                            state["status"][key] = shape[key]
+                            SESSION_SHAPED.setdefault(model, set()).add(key)
+                return self.send_json({"sessions": SESSION_RUN})
+        if path.startswith("/head/v1/sessions/") and path.endswith("/wake"):
+            if not head_token(self):
+                return self.send_json({"error": {"message": "no token"}}, 401)
+            if not head_is_owner(self):
+                return self.send_fixture("sessions-403-not-owner.json")
+            session_id = unquote(path[len("/head/v1/sessions/") : -len("/wake")])
+            status, payload = wake_head_session(session_id, (body or {}).get("model"))
+            return self.send_json(payload, status)
+        if path == "/_mock/head/sessions":
+            # The spec seeds the store: the rows head-api holds, live ones and stored ones.
+            seed_head_sessions((body or {}).get("sessions") or [])
+            with SESSIONS_LOCK:
+                return self.send_json(
+                    {"sessions": [head_session_row(row) for row in HEAD_SESSIONS.values()]}
+                )
+        verb_path = HEAD_VERB_PATH.match(path)
+        if verb_path and verb_path.group(2) == "verb":
+            if not (self.headers.get("Authorization") or "").startswith("Bearer "):
+                return self.send_json({"error": {"message": "no token"}}, 401)
+            line = body.get("line") if isinstance(body, dict) else None
+            if not isinstance(line, str) or not line.strip():
+                return self.send_json(
+                    {"error": {"code": "line_required", "message": "a verb line is required"}},
+                    400,
+                )
+            # The route names the session percent-encoded, as a path segment; head-api reads it decoded.
+            status, payload = head_verb_run(unquote(verb_path.group(1)), line.strip())
+            return self.send_json(payload, status)
         if path == "/_mock/head/cards":
             # The spec seeds open cards for a session model.
             with CARDS_LOCK:

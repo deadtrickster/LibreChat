@@ -109,8 +109,8 @@ async function inTheme(session: Awaited<ReturnType<typeof open>>, theme: Theme) 
 
 /**
  * With cards waiting in another letibot chat: the header names this chat's model, and the island
- * covers no header control. The phone puts the island under the header bar; the desktop keeps
- * the centred floating pill of before.
+ * covers no header control. At every width the island sits under the header bar; from md its pill
+ * is centred, as wide as its text.
  */
 async function expectHeaderAndIsland(
   session: Awaited<ReturnType<typeof open>>,
@@ -132,7 +132,14 @@ async function expectHeaderAndIsland(
   await expect(label).toContainText(row.model);
   await expect(label).not.toContainText('Select a model');
   const text = label.locator('span.truncate');
-  expect(await text.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+  /* Whole where it fits; cut with an ellipsis where the header's other controls leave no room. */
+  const fit = await text.evaluate((el) => ({
+    overflow: el.scrollWidth > el.clientWidth,
+    ellipsis: getComputedStyle(el).textOverflow === 'ellipsis',
+  }));
+  expect(fit.overflow ? fit.ellipsis : true, 'the label is whole or cut with an ellipsis').toBe(
+    true,
+  );
 
   const header = await headerOf(page).boundingBox();
   const bar = await island.boundingBox();
@@ -144,15 +151,15 @@ async function expectHeaderAndIsland(
       expect(intersects(bar!, control), `${testId} under the island`).toBe(false);
     }
   }
+  // Under the header bar at every width; on a phone the width less its margins, one line.
+  expect(bar!.y).toBeGreaterThanOrEqual(header!.y + header!.height);
   if (viewport.name === 'phone') {
-    // Under the header bar, the width less its margins, one line.
-    expect(bar!.y).toBeGreaterThanOrEqual(header!.y + header!.height);
     expect(bar!.width).toBeGreaterThanOrEqual(viewport.width - 2);
     expect(pill!.width).toBeLessThanOrEqual(viewport.width - 2);
-    expect(pill!.height).toBeLessThan(48);
+    // One line: a 40px target and the pill's padding; a second line would be taller still.
+    expect(pill!.height).toBeLessThan(64);
   } else {
-    // Unchanged: the pill floats in the header's band, centred.
-    expect(pill!.y).toBeLessThan(header!.y + header!.height);
+    // From md the pill is centred, as wide as its text.
     expect(Math.abs(pill!.x + pill!.width / 2 - viewport.width / 2)).toBeLessThan(2);
   }
 
@@ -178,7 +185,11 @@ for (const viewport of [PHONE, DESKTOP]) {
     const waitingId = await letibotChat(session, WAITING_SESSION, 'notes', 'phone header notes');
     const currentId = await letibotChat(session, SESSION, 'artifacts', 'phone header artifacts');
     expect(waitingId).not.toBe(currentId);
-    await mock.post('/_mock/head/cards', { data: threeCards(WAITING_SESSION) });
+    // Each opener's reply raised a card on its own seat, and head-api lists a seat's cards against
+    // every chat on it: the current seat is emptied, or earlier specs' chats on it raise the island.
+    await mock.post('/_mock/head/cards', {
+      data: { ...threeCards(WAITING_SESSION), [SESSION]: [] },
+    });
 
     for (const theme of THEMES) {
       await inTheme(session, theme);

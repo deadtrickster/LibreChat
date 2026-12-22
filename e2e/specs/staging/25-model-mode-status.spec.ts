@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { expect, request as pwRequest, test } from '@playwright/test';
 import type { APIRequestContext, Page, TestInfo } from '@playwright/test';
-import { conversationId, open, openChat, send } from './helpers';
+import { conversationId, open, openChat, send, waitForAnswer } from './helpers';
 
 /**
  * What a letibot chat runs: the header names the LLM behind the session and the mode it works in,
@@ -80,6 +80,7 @@ test('the header chips and the status bar tell the truth about a letibot session
   await send(page, 'model and mode e2e');
   await page.waitForURL(/\/c\/(?!new)[^/?#]+/, { timeout: 60_000 });
   const id = conversationId(page);
+  await waitForAnswer(alex, id, 'One question before I go on');
 
   // (a) The chip names the LLM head-api reports, which is not the session the picker shows.
   const chip = page.getByTestId('letibot-model-chip');
@@ -97,17 +98,19 @@ test('the header chips and the status bar tell the truth about a letibot session
     'true',
   );
   /* The cloud row reports no window, so it shows its name and no number. */
-  await expect(page.getByTestId('letibot-llm-cloud-llm')).toContainText('Claude Sonnet');
+  await expect(page.getByTestId('letibot-llm-claude-sonnet')).toContainText('Claude Sonnet');
   await expect(page.getByRole('menuitemradio', { name: 'At turn end' })).toBeVisible();
   await shot(page, testInfo, 'model-menu-1440x900-light');
 
-  // (c) Picking another LLM asks head-api for it, for this session, at once.
+  // (c) Picking another LLM asks head-api for it, for this session, at once. The menu's timing
+  // defaults to the turn's end while a turn runs, so the opener's turn is waited out first.
+  await expect(page.getByTestId('stop-button')).toBeHidden();
   await glm.click();
   await expect
     .poll(() => sessionCalls(mock, 'model'), { message: 'the switch reached head-api' })
     .toHaveLength(1);
+  // head-api reads the session as `model` and the target as `llm`.
   expect((await sessionCalls(mock, 'model'))[0].body).toEqual({
-    endpoint: 'letibot',
     model: SESSION,
     llm: 'glm-5.4',
     when: 'now',

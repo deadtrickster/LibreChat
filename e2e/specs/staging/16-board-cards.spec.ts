@@ -67,10 +67,15 @@ async function answersOf(mock: APIRequestContext) {
   return state.answers.map(({ model, req_id, choice, text }) => ({ model, req_id, choice, text }));
 }
 
-async function headCompletions(mock: APIRequestContext): Promise<number> {
-  const log: { method: string; path: string }[] = await (await mock.get('/_log')).json();
-  return log.filter((row) => row.method === 'POST' && row.path === '/head/v1/chat/completions')
-    .length;
+/**
+ * Head-api completions the mock logged since `since` (epoch seconds). Its log keeps the last 200
+ * lines only, so in the full suite a plain count falls as other traffic pushes old lines out.
+ */
+async function headCompletionsSince(mock: APIRequestContext, since: number): Promise<number> {
+  const log: { method: string; path: string; t: number }[] = await (await mock.get('/_log')).json();
+  return log.filter(
+    (row) => row.t >= since && row.method === 'POST' && row.path === '/head/v1/chat/completions',
+  ).length;
 }
 
 async function letibotKey(session: Awaited<ReturnType<typeof open>>) {
@@ -161,13 +166,15 @@ test('a board question waits in the dock, not in a message, and is answered by i
   await expect(dock).toHaveAttribute('data-req-id', BOARD.req_id);
 
   // (b) A typed message while cards wait is a prompt: a new completion, no answer recorded.
-  const completionsBefore = await headCompletions(mock);
   const answersBefore = await answersOf(mock);
   expect(answersBefore).toEqual([]);
+  const sentAt = Date.now() / 1000 - 1;
   await send(page, 'hello while the cards wait');
   await expect
-    .poll(() => headCompletions(mock), { message: 'the typed text reached head-api as a prompt' })
-    .toBe(completionsBefore + 1);
+    .poll(() => headCompletionsSince(mock, sentAt), {
+      message: 'the typed text reached head-api as a prompt',
+    })
+    .toBe(1);
   expect(await answersOf(mock)).toEqual(answersBefore);
   await expect(dock).toBeVisible();
 

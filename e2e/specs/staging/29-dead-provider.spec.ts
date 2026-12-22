@@ -55,7 +55,9 @@ async function openPicker(page: Page) {
   await page.getByRole('dialog', { name: 'Select a model' }).waitFor();
 }
 
-const brokeRow = (page: Page) => page.getByRole('option', { name: listed('Broke') }).last();
+/** The greyed row's accessible name carries its reason after the endpoint's name. */
+const brokeRow = (page: Page) =>
+  page.getByRole('option', { name: /^Broke( out of balance| key refused)?(\s*selected)?$/ }).last();
 
 /** What the route the picker reads says about `endpoint`: nothing while it is selectable. */
 async function availabilityOf(api: APIRequestContext, endpoint: string) {
@@ -186,8 +188,11 @@ test('the picker greys a dead provider and takes no new chats on it', async ({
   );
   await shotsOf(sam.page, testInfo, 'picker');
 
-  // A click on the greyed row opens nothing and changes nothing.
-  await brokeRow(sam.page).click();
+  // A click on the greyed row opens nothing and changes nothing. Forced: the row is disabled to
+  // assistive technology, and a pointer press on it is exactly what is being tried. The shots
+  // resized the page, which closes the picker, so it is opened again first.
+  await openPicker(sam.page);
+  await brokeRow(sam.page).click({ force: true });
   await expect(sam.page.getByRole('option', { name: listed('broke-401') })).toHaveCount(0);
   await expect(brokeRow(sam.page)).toHaveAttribute('aria-disabled', 'true');
   await expect(selector(sam.page)).toContainText('broke-402');
