@@ -37,10 +37,7 @@ export const answerLetibotCard = async (
   payload: LetibotAnswerPayload,
 ): Promise<LetibotAnswerResult> => {
   try {
-    const reply = await request.post<{ answered: true; follow?: boolean }>(
-      letibotAnswerUrl(),
-      payload,
-    );
+    const reply: { follow?: boolean } | undefined = await request.post(letibotAnswerUrl(), payload);
     return { answered: true, ...(reply?.follow === true ? { follow: true } : {}) };
   } catch (error) {
     const status = (error as { response?: { status?: number } })?.response?.status;
