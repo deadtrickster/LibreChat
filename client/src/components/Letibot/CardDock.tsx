@@ -18,7 +18,7 @@ import {
 } from '~/data-provider/Letibot/cards';
 import { useLocalize } from '~/hooks';
 import { isLetibotCardsHidden, setLetibotCardsHidden } from './storage';
-import { isRequestedCard, letibotCardRequestAtom } from './state';
+import { isRequestedCard, letibotCardRequestAtom, letibotOpenCardsAtom } from './state';
 
 const SWIPE_MIN_PX = 40;
 
@@ -65,16 +65,21 @@ function errorText(error: unknown): string {
 const HEADER_CLEAR_PX = 56;
 /** However little is left, the title row and a line of the card stay visible. */
 const MIN_DOCK_HEIGHT_PX = 72;
+/** Between the island's pill and a dock that starts under it. */
+const ISLAND_GAP_PX = 8;
 
 /**
- * The height the dock may take: the viewport less the header and everything else in the composer
- * column (the status bar, the composer, a notice), measured rather than assumed, since a long
- * seat's placeholder or a drafted reply makes the composer taller than any constant. Read on
- * resize and whenever a sibling changes size, in a layout effect so the first paint holds the cap.
+ * The height the dock may take: the viewport less the header, the island when cards wait in
+ * another conversation (it sits under the header, over a tall dock's top on a phone), and the
+ * rest of the composer column (the status bar, the composer, a notice), measured rather than
+ * assumed, since a long seat's placeholder or a drafted reply makes the composer taller than any
+ * constant. Read on resize and whenever a sibling changes size, in a layout effect so the first
+ * paint holds the cap.
  */
 function useDockMaxHeight(
   ref: RefObject<HTMLDivElement | null>,
   shown: boolean,
+  islandShown: boolean,
 ): number | undefined {
   const [maxHeight, setMaxHeight] = useState<number | undefined>(undefined);
   useLayoutEffect(() => {
@@ -95,11 +100,15 @@ function useDockMaxHeight(
     };
     const measure = () => {
       const ownStyle = getComputedStyle(dock);
+      const island = islandShown
+        ? document.querySelector<HTMLElement>('[data-testid="letibot-card-island"]')
+        : null;
       const taken =
         parseFloat(getComputedStyle(form).marginBottom) +
         parseFloat(ownStyle.marginTop) +
         parseFloat(ownStyle.marginBottom) +
-        siblings().reduce((sum, el) => sum + outer(el), 0);
+        siblings().reduce((sum, el) => sum + outer(el), 0) +
+        (island ? island.getBoundingClientRect().height + ISLAND_GAP_PX : 0);
       setMaxHeight(
         Math.max(Math.round(window.innerHeight - HEADER_CLEAR_PX - taken), MIN_DOCK_HEIGHT_PX),
       );
@@ -108,11 +117,15 @@ function useDockMaxHeight(
     window.addEventListener('resize', measure);
     const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure);
     siblings().forEach((el) => observer?.observe(el));
+    const pill = document.querySelector('[data-testid="letibot-card-island"]');
+    if (pill) {
+      observer?.observe(pill);
+    }
     return () => {
       window.removeEventListener('resize', measure);
       observer?.disconnect();
     };
-  }, [ref, shown]);
+  }, [ref, shown, islandShown]);
   return maxHeight;
 }
 
@@ -243,7 +256,13 @@ export default function LetibotCardDock({
   const current: LetibotHeadCard | undefined = cards[index];
   const currentId = current?.req_id;
   const busy = sending || (answer.isLoading && answer.variables?.req_id === currentId);
-  const maxHeight = useDockMaxHeight(dockRef, current != null && !hidden);
+  const openCards = useAtomValue(letibotOpenCardsAtom);
+  /* Cards waiting in another conversation raise the island under the header, over a tall dock's
+   * top on a phone: its height is taken out of the dock's while it shows. */
+  const islandShown = openCards.conversations.some(
+    (entry) => entry.conversationId !== conversationId,
+  );
+  const maxHeight = useDockMaxHeight(dockRef, current != null && !hidden, islandShown);
 
   useEffect(() => {
     setText('');
