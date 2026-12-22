@@ -3,6 +3,7 @@ import { atomFamily } from 'jotai/utils';
 import { Constants } from 'librechat-data-provider';
 import type { TMessage } from 'librechat-data-provider';
 import type { PrimitiveAtom, createStore } from 'jotai';
+import type { TurnRefusal } from '../core/turns/types';
 import type { Family } from './steer/family';
 
 /** Unsaved split panes share the sentinel conversation id, so include the pane
@@ -45,6 +46,11 @@ export const pendingManualSkillsByConvoId: Family<string[]> = atomFamily(
  */
 export const pendingQuotesByConvoId: Family<string[]> = atomFamily((_conversationId: string) =>
   atom<string[]>([]),
+);
+
+/** One line under the composer per pane: the next send or a change of text clears it. */
+export const turnRefusalFamily: Family<TurnRefusal | null> = atomFamily(
+  (_index: string | number) => atom<TurnRefusal | null>(null),
 );
 
 /** Release every staged reasoning selection except the `keep` keys. A selection

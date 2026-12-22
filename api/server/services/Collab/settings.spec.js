@@ -543,13 +543,9 @@ describe('switching a chat onto the deployment fallback', () => {
       spec: 'local-fallback',
       modelLabel: 'Workstation',
     };
-    /* Nothing of the old selection survives: the ids and the endpoint type are cleared too. */
-    expect(res.body.selection).toMatchObject({
-      ...selection,
-      endpointType: null,
-      agent_id: null,
-      assistant_id: null,
-    });
+    /* Nothing of the old selection survives: the ids and the endpoint type are cleared too,
+     * and a field the chat no longer carries is absent rather than null. */
+    expect(res.body.selection).toEqual(selection);
     const fields = async (userId) => {
       const doc = await mongoose.models.Conversation.findOne({
         conversationId: shared,
@@ -651,22 +647,20 @@ describe('switching a chat onto the deployment fallback', () => {
       .send({});
 
     expect(res.status).toBe(200);
-    expect(res.body.selection).toMatchObject({
+    expect(res.body.selection).toEqual({
       endpoint: 'Broke',
       endpointType: 'custom',
       model: 'broke-401',
       modelLabel: 'broke-401',
-      agent_id: null,
-      spec: null,
     });
     const doc = await mongoose.models.Conversation.findOne({ conversationId: other, user: owner });
     expect(doc).toMatchObject({
       endpoint: 'Broke',
       endpointType: 'custom',
       model: 'broke-401',
-      agent_id: null,
-      spec: null,
     });
+    expect(doc.agent_id).toBeUndefined();
+    expect(doc.spec).toBeUndefined();
     const rows = await mongoose.models.Message.find({
       conversationId: other,
       'metadata.collabSystem.switch.reason': 'fallback',
