@@ -101,6 +101,7 @@ import useDictation from '~/hooks/Input/useDictation';
 import { useGetStartupConfig } from '~/data-provider';
 import { lazyWithRecovery } from '~/lib/assets/lazy';
 import LetibotCardDock from '~/components/Letibot/CardDock';
+import { useLetibotFollow } from '~/hooks/Letibot/useLetibotFollow';
 import TextareaHeader from './TextareaHeader';
 import { composerTextareaId } from '~/common';
 import Selection from './Composer/Selection';
@@ -256,6 +257,8 @@ const ChatForm = memo(function ChatForm({
 
   const { requiresKey } = useRequiresKey();
   const target = useTargetContext();
+  /** An answered card whose turn still runs streams the rest of it into this chat. */
+  const startLetibotFollow = useLetibotFollow();
   const methods = useChatFormContext();
   const {
     generateConversation,
@@ -825,6 +828,7 @@ const ChatForm = memo(function ChatForm({
             endpoint={conversation?.endpoint}
             model={conversation?.model}
             generationActive={isSubmitting}
+            onFollow={startLetibotFollow}
           />
         ) : null
       }
