@@ -100,7 +100,8 @@ class TheGoldens(unittest.TestCase):
                 self.assertEqual(text.count(FALLBACK), len(blocks))
                 tool = next(payload for tag, payload in blocks if tag == "tool")
                 files = next(payload for tag, payload in blocks if tag == "files")
-                self.assertEqual(tool["version"], 1)
+                # Version 2 adds the call's arguments and the sizes of what was cut; the edits are the same.
+                self.assertIn(tool["version"], (1, 2))
                 self.assertGreaterEqual(len(tool["edits"]), 1)
                 for edit in tool["edits"]:
                     self.check_edit(edit)

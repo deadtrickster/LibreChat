@@ -57,17 +57,33 @@ const edits: LetibotFileDiffContract[] = [
   },
 ];
 
-const toolFence = (withEdits: boolean, editsOf?: typeof edits, outcome = 'ok') =>
+/** A tool fence; version 2 is the one head-api writes with the call's arguments and sizes. */
+const toolFence = (
+  withEdits: boolean,
+  editsOf?: LetibotFileDiffContract[],
+  outcome = 'ok',
+  version = 1,
+) =>
   [
     '```letibot-tool',
     JSON.stringify({
-      version: 1,
+      version,
       id: 'call_edit_1',
       name: 'edit',
       target: 'src/app.ts',
       outcome,
       summary: '2 files',
       output: 'raw tool output\nline 2',
+      ...(version === 2
+        ? {
+            args: '{"path":"src/app.ts","old":"const b = 2;","new":"const b = 3;"}',
+            args_bytes: 52,
+            args_truncated: false,
+            output_bytes: 0,
+            output_truncated: false,
+            spill: null,
+          }
+        : {}),
       ...(withEdits ? { edits: editsOf ?? edits } : {}),
     }),
     '```',
@@ -132,6 +148,13 @@ test('an edit tool shows one diff card per file under its row, not the raw outpu
   expect(within(cards[1]).getByText('new file')).toBeInTheDocument();
   expect(screen.getByTestId('md')).toHaveTextContent('Changed the app.');
   expect(screen.getByTestId('letibot-status')).toHaveAttribute('data-status', 'done');
+});
+
+test('a version 2 fence draws the same cards, and the keys it adds are not shown', () => {
+  renderMessage(toolFence(true, undefined, 'ok', 2));
+  expect(screen.getAllByTestId('letibot-diff')).toHaveLength(2);
+  expect(screen.getByTestId('tool-output')).toHaveTextContent('');
+  expect(document.body.textContent).not.toContain('args_bytes');
 });
 
 test('a tool fence without edits is the row it always was: its raw output, no diff', () => {
