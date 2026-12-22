@@ -340,6 +340,21 @@ HEAD_OPEN_CARD = {
 }
 
 
+# The defaults a /_mock/head/reset puts back; the specs replace them to seed long content.
+HEAD_TOOL_DEFAULT = json.loads(json.dumps(HEAD_TOOL))
+HEAD_CARD_DEFAULT = json.loads(json.dumps(HEAD_CARD))
+HEAD_MODELS_DEFAULT = list(HEAD_MODELS)
+
+
+def rebuild_open_card():
+    """HEAD_OPEN_CARD mirrors HEAD_CARD: the chat completion's fence raises it as open."""
+    HEAD_OPEN_CARD["title"] = HEAD_CARD["title"]
+    HEAD_OPEN_CARD["body"] = HEAD_CARD["body"]
+    HEAD_OPEN_CARD["choices"] = [
+        {"index": i + 1, "label": c["label"]} for i, c in enumerate(HEAD_CARD["options"])
+    ]
+
+
 def head_card(req_id, title, body, labels, kind="question", free_reply=True, created_ms=None):
     """One open card in head-api's `/cards` shape."""
     return {
@@ -697,6 +712,58 @@ class Handler(BaseHTTPRequestHandler):
             if body.get("stream"):
                 return self.stream(completion_chunks(model, *plan))
             return self.send_json(completion_json(model, *plan))
+        if path == "/head/v1/cards/answer":
+            if not (self.headers.get("Authorization") or "").startswith("Bearer "):
+                return self.send_json({"error": {"message": "no token"}}, 401)
+            status, payload = answer_head_card(body)
+            return self.send_json(payload, status)
+        if path == "/_mock/head/cards":
+            # The spec seeds open cards for a session model.
+            with CARDS_LOCK:
+                for model, cards in (body or {}).items():
+                    if model.startswith("_"):
+                        continue
+                    HEAD_CARDS[model] = [
+                        head_card(
+                            c.get("req_id"),
+                            c.get("title", "The session asks a question"),
+                            c.get("body", ""),
+                            c.get("choices", []),
+                            kind=c.get("kind", "question"),
+                            free_reply=c.get("free_reply", True),
+                            created_ms=c.get("created_ms"),
+                        )
+                        for c in cards
+                    ]
+                return self.send_json({"cards": HEAD_CARDS})
+        if path == "/_mock/head/tool":
+            # A spec's letibot-tool fence: the row's output and target, as the fence carries them.
+            with CARDS_LOCK:
+                HEAD_TOOL.clear()
+                HEAD_TOOL.update(body or {})
+            return self.send_json({"tool": HEAD_TOOL})
+        if path == "/_mock/head/card":
+            # The card the chat completion's fence raises, until the next reset.
+            with CARDS_LOCK:
+                HEAD_CARD.clear()
+                HEAD_CARD.update(body or {})
+                rebuild_open_card()
+            return self.send_json({"card": HEAD_CARD})
+        if path == "/_mock/head/models":
+            with CARDS_LOCK:
+                HEAD_MODELS[:] = [m for m in (body or {}).get("models", []) if isinstance(m, str) and m.strip()]
+            return self.send_json({"models": HEAD_MODELS})
+        if path == "/_mock/head/reset":
+            with CARDS_LOCK:
+                HEAD_CARDS.clear()
+                HEAD_ANSWERS.clear()
+                HEAD_TOOL.clear()
+                HEAD_TOOL.update(HEAD_TOOL_DEFAULT)
+                HEAD_CARD.clear()
+                HEAD_CARD.update(HEAD_CARD_DEFAULT)
+                rebuild_open_card()
+                HEAD_MODELS[:] = HEAD_MODELS_DEFAULT
+            return self.send_json({"ok": True})
         if path.startswith("/push"):
             # A push service only relays: it answers 201 and keeps the encrypted body in the log.
             return self.send_json({"ok": True}, 201)

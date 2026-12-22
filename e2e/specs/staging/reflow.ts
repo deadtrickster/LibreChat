@@ -1,0 +1,366 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { expect } from '@playwright/test';
+import type { ElementHandle, Locator, Page, TestInfo } from '@playwright/test';
+
+export type ReflowOptions = {
+  /** The surface's name: the report's prefix and the shot directory. */
+  feature: string;
+  surface: Locator;
+  /** Fixed or sticky layers (header, card island, card dock, composer, notice banner) as present. */
+  layers?: Locator[];
+  /** Elements whose content may scroll sideways without counting as cut text. */
+  allowScroll?: Locator[];
+  /** Elements whose text may be cut without an ellipsis. */
+  allowEllipsis?: Locator[];
+};
+
+type Box = {
+  left: number;
+  right: number;
+  top: number;
+  bottom: number;
+  width: number;
+  height: number;
+};
+
+/** What the page receives: each ElementHandle passed in arrives as its element. */
+type El = HTMLElement | SVGElement;
+type Measured = {
+  surface: El;
+  layers: El[];
+  allowScroll: El[];
+  allowEllipsis: El[];
+};
+
+/**
+ * The geometry checks, all read in one pass: page scroll, containment, layer overlap, tap
+ * targets and cut text. Runs in the page, so it closes over nothing.
+ */
+function measureInPage(input: Measured): string[] {
+  // The page runs this function from its source alone: nothing from the module comes along.
+  const MAX_PER_CHECK = 8;
+  const PHONE_WIDTH = 768;
+  const TAP_TARGET = 40;
+  const failures: string[] = [];
+  const W = window.innerWidth;
+  const surface = input.surface as HTMLElement;
+  const layers = input.layers as HTMLElement[];
+  const exempt = new Set<Element>([...input.allowScroll, ...input.allowEllipsis]);
+
+  const describe = (el: Element): string => {
+    const testid = el.getAttribute('data-testid');
+    const label = el.getAttribute('aria-label')?.slice(0, 48);
+    const text = (el.textContent ?? '').replace(/\s+/g, ' ').trim().slice(0, 48);
+    return [
+      el.tagName.toLowerCase(),
+      testid ? `[${testid}]` : '',
+      label ? `"${label}"` : '',
+      !testid && !label && text ? `"${text}"` : '',
+    ]
+      .filter(Boolean)
+      .join(' ');
+  };
+
+  /** Laid out and painted: not display:none, hidden, transparent or clipped to nothing. */
+  const shown = (el: HTMLElement): boolean => {
+    const cs = getComputedStyle(el);
+    if (cs.display === 'none' || cs.visibility === 'hidden' || cs.opacity === '0') {
+      return false;
+    }
+    // The sr-only pattern: a 1px box clipped to nothing, read by screen readers only.
+    if (
+      /^rect\(0(?:px)? 0(?:px)? 0(?:px)? 0(?:px)?\)$/.test(cs.clip) ||
+      cs.clipPath === 'inset(50%)'
+    ) {
+      return false;
+    }
+    const r = el.getBoundingClientRect();
+    return r.width > 0 && r.height > 0;
+  };
+
+  /**
+   * The element's box, cut back to what the surface and the ancestors below it let show. An
+   * ancestor above the surface that hides overflow is the page clipping a surface too wide for
+   * it, which is the failure this check exists to name, so it does not count.
+   */
+  const shownBox = (el: HTMLElement): Box | null => {
+    const r = el.getBoundingClientRect();
+    let left = r.left;
+    let right = r.right;
+    for (let a = el === surface ? null : el.parentElement; a; a = a.parentElement) {
+      const ox = getComputedStyle(a).overflowX;
+      if (ox === 'hidden' || ox === 'clip' || ox === 'auto' || ox === 'scroll') {
+        const ar = a.getBoundingClientRect();
+        const edge = ar.left + a.clientLeft;
+        left = Math.max(left, edge);
+        right = Math.min(right, edge + a.clientWidth);
+      }
+      if (a === surface) {
+        break;
+      }
+    }
+    if (right - left <= 0.5) {
+      return null;
+    }
+    return { left, right, top: r.top, bottom: r.bottom, width: right - left, height: r.height };
+  };
+
+  const add = (what: string, lines: string[]) => {
+    if (lines.length > MAX_PER_CHECK) {
+      failures.push(`${what}: ${lines.length} elements, first ${MAX_PER_CHECK}:`);
+      failures.push(...lines.slice(0, MAX_PER_CHECK).map((l) => `    ${l}`));
+    } else if (lines.length > 0) {
+      failures.push(`${what}: ${lines.length} element(s):`);
+      failures.push(...lines.map((l) => `    ${l}`));
+    }
+  };
+
+  const all = [surface, ...Array.from(surface.querySelectorAll<HTMLElement>('*'))].filter(
+    (el): el is HTMLElement => el instanceof HTMLElement,
+  );
+
+  // 1. The page does not scroll sideways.
+  const se = document.scrollingElement ?? document.documentElement;
+  if (se.scrollWidth > W + 1) {
+    failures.push(
+      `page scrolls sideways: scrollWidth ${se.scrollWidth} > innerWidth ${W} (+${se.scrollWidth - W}px)`,
+    );
+  }
+
+  // 2. The surface and every shown descendant stay inside the viewport horizontally.
+  add(
+    'outside the viewport',
+    all.flatMap((el) => {
+      if (!shown(el)) {
+        return [];
+      }
+      const box = shownBox(el);
+      if (!box || (box.left >= -1 && box.right <= W + 1)) {
+        return [];
+      }
+      const beyond = Math.round(Math.max(-box.left, box.right - W));
+      return [
+        `${describe(el)} spans ${Math.round(box.left)}..${Math.round(box.right)} of ${W} (+${beyond}px beyond)`,
+      ];
+    }),
+  );
+
+  // 3. The fixed and sticky layers do not cover one another.
+  const layerBoxes = layers.flatMap((el) => {
+    if (!shown(el)) {
+      return [];
+    }
+    const r = el.getBoundingClientRect();
+    return r.width > 0 && r.height > 0 ? [{ el, r }] : [];
+  });
+  const overlaps: string[] = [];
+  for (let i = 0; i < layerBoxes.length; i++) {
+    for (let j = i + 1; j < layerBoxes.length; j++) {
+      const a = layerBoxes[i];
+      const b = layerBoxes[j];
+      const across = Math.min(a.r.right, b.r.right) - Math.max(a.r.left, b.r.left);
+      const down = Math.min(a.r.bottom, b.r.bottom) - Math.max(a.r.top, b.r.top);
+      if (across > 1 && down > 1) {
+        overlaps.push(
+          `${describe(a.el)} covers ${describe(b.el)} by ${Math.round(across)}x${Math.round(down)}px`,
+        );
+      }
+    }
+  }
+  add('layers overlap', overlaps);
+
+  // 4. Tap targets on a phone.
+  if (W < PHONE_WIDTH) {
+    add(
+      `tap targets under ${TAP_TARGET}x${TAP_TARGET}`,
+      all.flatMap((el) => {
+        if (
+          !el.matches('button, a[href], [role="button"], input:not([type="hidden"])') ||
+          !shown(el)
+        ) {
+          return [];
+        }
+        if ((el as HTMLButtonElement).disabled || el.getAttribute('aria-disabled') === 'true') {
+          return [];
+        }
+        const box = shownBox(el);
+        if (!box || (box.width >= TAP_TARGET && box.height >= TAP_TARGET)) {
+          return [];
+        }
+        const short = `${Math.round(Math.max(0, TAP_TARGET - box.width))}x${Math.round(Math.max(0, TAP_TARGET - box.height))}`;
+        return [
+          `${describe(el)} is ${Math.round(box.width)}x${Math.round(box.height)} (${short} short)`,
+        ];
+      }),
+    );
+  }
+
+  // 5. Text that does not fit is cut somewhere the reader cannot scroll to or see an ellipsis.
+  const hasText = (el: HTMLElement) =>
+    Array.from(el.childNodes).some(
+      (n) => n.nodeType === Node.TEXT_NODE && (n.textContent ?? '').trim() !== '',
+    );
+  add(
+    'text cut',
+    all.flatMap((el) => {
+      if (
+        !shown(el) ||
+        el.isContentEditable ||
+        !hasText(el) ||
+        el.scrollWidth <= el.clientWidth + 1
+      ) {
+        return [];
+      }
+      let reachable = false;
+      for (let a: HTMLElement | null = el; a; a = a.parentElement) {
+        const cs = getComputedStyle(a);
+        if (
+          cs.textOverflow === 'ellipsis' ||
+          cs.overflowX === 'auto' ||
+          cs.overflowX === 'scroll' ||
+          exempt.has(a)
+        ) {
+          reachable = true;
+          break;
+        }
+        if (a === surface) {
+          break;
+        }
+      }
+      if (reachable) {
+        return [];
+      }
+      const over = el.scrollWidth - el.clientWidth;
+      return [
+        `${describe(el)} scrollWidth ${el.scrollWidth} > clientWidth ${el.clientWidth} (+${over}px, no ellipsis, no sideways scroll)`,
+      ];
+    }),
+  );
+
+  return failures;
+}
+
+/**
+ * Tab from the top of the document until the surface takes focus, then read what marks it: an
+ * outline, or a box-shadow focus itself put there. A shadow the element wears unfocused does
+ * not tell a keyboard user where they are.
+ */
+async function focusRingFailures(page: Page, surface: ElementHandle<El>): Promise<string[]> {
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur?.());
+  let reached = false;
+  for (let press = 1; press <= 40 && !reached; press++) {
+    await page.keyboard.press('Tab');
+    reached = await page.evaluate((s: El) => {
+      const el = s as HTMLElement;
+      return (
+        document.activeElement !== null &&
+        (document.activeElement === el || el.contains(document.activeElement))
+      );
+    }, surface);
+  }
+  if (!reached) {
+    return ['focus ring: no element of the surface took focus in 40 Tabs'];
+  }
+  // The same element read focused and unfocused: a ring is a shadow focus adds.
+  const focusedEl = await page.evaluateHandle(() => document.activeElement as HTMLElement);
+  const read = () =>
+    page.evaluate((el: El) => {
+      const cs = getComputedStyle(el);
+      return {
+        testid: el.getAttribute('data-testid') ?? '',
+        outline: cs.outlineStyle,
+        outlineWidth: parseFloat(cs.outlineWidth) || 0,
+        shadow: cs.boxShadow,
+      };
+    }, focusedEl);
+  const focused = await read();
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur?.());
+  const unfocused = await read();
+  await focusedEl.dispose();
+  const name = `${focused.testid ? `[${focused.testid}]` : 'the focused element'}`;
+  if (focused.outline !== 'none' && focused.outlineWidth > 0) {
+    return [];
+  }
+  if (focused.shadow !== 'none' && focused.shadow !== unfocused.shadow) {
+    return [];
+  }
+  const shadow =
+    focused.shadow === 'none' ? 'no box-shadow' : 'a box-shadow it wears unfocused too';
+  return [`focus ring: ${name} has outline-style ${focused.outline} and ${shadow}`];
+}
+
+/**
+ * The reflow gate for one UI surface: the page stays put sideways, the surface stays inside the
+ * viewport, the layers passed in do not cover one another, taps are 40x40 on a phone, no text is
+ * cut without an ellipsis or a scroll, and the keyboard's first stop in the surface shows a focus
+ * ring. Every check runs; the failures name the element and the pixels.
+ */
+export async function checkReflow(page: Page, opts: ReflowOptions): Promise<void> {
+  const { feature, surface } = opts;
+  await expect(surface.first(), `${feature}: the surface is on screen`).toBeVisible({
+    timeout: 15_000,
+  });
+  await page.evaluate(() => document.fonts.ready);
+  // Entrance transitions move boxes for a few hundred milliseconds.
+  await page.waitForTimeout(400);
+
+  const resolve = async (locators: Locator[] = []): Promise<ElementHandle<El>[]> => {
+    const handles: ElementHandle<El>[] = [];
+    for (const locator of locators) {
+      for (const one of await locator.all()) {
+        const handle = await one.elementHandle();
+        if (handle) {
+          handles.push(handle);
+        }
+      }
+    }
+    return handles;
+  };
+  const target = await surface.first().elementHandle();
+  if (!target) {
+    throw new Error(`${feature}: the surface has no element`);
+  }
+  const layers = await resolve(opts.layers);
+  const allowScroll = await resolve(opts.allowScroll);
+  const allowEllipsis = await resolve(opts.allowEllipsis);
+
+  const failures = await page.evaluate(measureInPage, {
+    surface: target,
+    layers,
+    allowScroll,
+    allowEllipsis,
+  });
+  failures.push(...(await focusRingFailures(page, target)));
+  if (failures.length > 0) {
+    const { width, height } = page.viewportSize() ?? { width: 0, height: 0 };
+    throw new Error(
+      `${feature}: ${failures.filter((l) => !l.startsWith('    ')).length} reflow check(s) failed at ${width}x${height}:\n` +
+        failures.join('\n'),
+    );
+  }
+}
+
+/**
+ * A viewport shot of the surface, `<feature>/<state>-<width>x<height>-<theme>.png`, under the
+ * test's output path, and under E2E_SHOTS_DIR as well when a run passes one in.
+ */
+export async function shoot(
+  page: Page,
+  feature: string,
+  state: string,
+  testInfo: TestInfo,
+): Promise<string> {
+  const { width, height } = page.viewportSize() ?? { width: 0, height: 0 };
+  const theme = (await page.evaluate(() => localStorage.getItem('color-theme'))) ?? 'light';
+  const name = `${state}-${width}x${height}-${theme}.png`;
+  const file = testInfo.outputPath(path.join(feature, name));
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  await page.screenshot({ path: file });
+  if (process.env.E2E_SHOTS_DIR) {
+    const dir = path.join(process.env.E2E_SHOTS_DIR, feature);
+    fs.mkdirSync(dir, { recursive: true });
+    fs.copyFileSync(file, path.join(dir, name));
+  }
+  return file;
+}
