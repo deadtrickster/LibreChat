@@ -9,6 +9,7 @@ import type {
 import type { Dispatch, ReactNode, SetStateAction } from 'react';
 import type { TShowToast } from '@librechat/client';
 import type { ToolCallPhase } from '../core/parts/toolCallPhase';
+import type { ToolLabelTitles } from '../core/parts/toolLabels';
 
 /** The message a part renders in, as its host reports it. */
 export type MessagePartMessage = {
@@ -99,6 +100,8 @@ export type ToolCallProgressProps = {
 export type ToolCallInfoProps = {
   input: string;
   output?: string | null;
+  /** The raw tool id, named in the panel's header beside the readable label. */
+  name?: string;
 };
 
 /** What the app's tool icon draws for one tool call. `name` is the raw tool id. */
@@ -116,6 +119,8 @@ export type ToolCallChrome = {
   localize: ToolCallLocalize;
   /** Configured MCP server names in the normalized form tool keys use. */
   mcpServerNames: readonly string[];
+  /** Display titles for tool labels: per-tool from the MCP catalogs, per-server from config. */
+  labelTitles: ToolLabelTitles;
   /** Icon URL for an MCP server, when the catalog has one. */
   mcpIconUrl: (serverName: string) => string | undefined;
   bindMCPOAuth: (serverName: string) => Promise<unknown>;
@@ -132,6 +137,7 @@ export type ToolCallChrome = {
 const emptyChrome: ToolCallChrome = {
   localize: (key) => key,
   mcpServerNames: [],
+  labelTitles: {},
   mcpIconUrl: () => undefined,
   bindMCPOAuth: () => Promise.resolve(undefined),
   bindActionOAuth: () => Promise.resolve(undefined),

@@ -1,11 +1,17 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useAtomValue, useSetAtom } from 'jotai';
+import { Eye, EyeOff, KeyRound, Lock } from 'lucide-react';
 import { cn, disabledInkClasses } from '@librechat/client';
 import { LETIBOT_ENDPOINT, QueryKeys } from 'librechat-data-provider';
-import type { LetibotAnswerPayload, LetibotHeadCard } from 'librechat-data-provider';
+import type {
+  LetibotAnswerPayload,
+  LetibotCardsResponse,
+  LetibotHeadCard,
+} from 'librechat-data-provider';
 import {
   letibotCardsKey,
+  submitLetibotCardSecret,
   useAnswerLetibotCardMutation,
   useLetibotCardsQuery,
 } from '~/data-provider/Letibot/cards';
@@ -14,6 +20,38 @@ import { isLetibotCardsHidden, setLetibotCardsHidden } from './storage';
 import { isRequestedCard, letibotCardRequestAtom } from './state';
 
 const SWIPE_MIN_PX = 40;
+
+/** The kinds whose answer is a value the dock only forwards: never a choice, never a message. */
+const VALUE_KINDS: readonly LetibotHeadCard['kind'][] = ['sudo', 'secret', 'text'];
+const isValueCard = (card: LetibotHeadCard): boolean => VALUE_KINDS.includes(card.kind);
+
+/** A sudo or secret answer hides what is typed, unless head-api says the value is not sensitive. */
+const isMaskedCard = (card: LetibotHeadCard): boolean =>
+  card.kind !== 'text' && card.masked !== false;
+
+/** A board seat as a person reads it: a handle as it is, a raw id as its box, never the id. */
+function boardSeatLabel(card: LetibotHeadCard): string {
+  const raw = (card.seat ?? card.seat_id ?? '').trim();
+  if (/^[^/@\s]+@[^/@\s]+$/.test(raw)) {
+    return raw;
+  }
+  const id = /^([^/]+)\/(?:cc-|s-)/.exec(raw);
+  return id ? `a seat on ${id[1]}` : 'a seat';
+}
+
+/** The quiet line a board question carries above its title: the board row it belongs to. */
+function boardRowMarker(card: LetibotHeadCard): string {
+  if (card.owner !== 'board') {
+    return '';
+  }
+  const row = (card.board_row ?? '').trim();
+  return row ? `On the board · ${row}` : '';
+}
+
+/** The title a card shows: a board question names the seat, never head-api's own title text. */
+function cardTitle(card: LetibotHeadCard): string {
+  return card.owner === 'board' ? `Board question from ${boardSeatLabel(card)}` : card.title;
+}
 
 function errorText(error: unknown): string {
   const message = (error as { response?: { data?: { error?: unknown } } })?.response?.data?.error;
@@ -28,19 +66,23 @@ export type LetibotCardDockProps = {
   model?: string | null;
   /** The conversation's turn is in flight; a card raised during it is listed once it ends. */
   generationActive?: boolean;
+  /** The answer unblocked a turn that is still running: called so the chat streams the rest of it. */
+  onFollow?: () => void;
 };
 
 /**
  * The waiting cards of a letibot session, pinned above the composer one at a time. Arrows skip
  * between cards; a choice, a digit or the card's own reply answers exactly the card on screen by
  * its `req_id`. The composer above stays a plain prompt box. A message's card line asks for one
- * card here: the dock shows it, and shows itself if it was hidden.
+ * card here: the dock shows it, and shows itself if it was hidden. Below md every control is a
+ * 40x40 target for a finger; from md the same controls are compact.
  */
 export default function LetibotCardDock({
   conversationId,
   endpoint,
   model,
   generationActive = false,
+  onFollow,
 }: LetibotCardDockProps) {
   const isLetibot = endpoint === LETIBOT_ENDPOINT;
   const active = isLetibot && !!conversationId && !!model;
@@ -59,7 +101,35 @@ export default function LetibotCardDock({
   const [hidden, setHidden] = useState(false);
   const [text, setText] = useState('');
   const [error, setError] = useState('');
+  /* A card's value lives here and nowhere else: not in an atom, not in the query cache, not in
+   * storage. The ref is what lets the field itself be emptied when this component goes away. */
+  const [value, setValue] = useState('');
+  const [revealed, setRevealed] = useState(false);
+  const [sending, setSending] = useState(false);
+  const valueNode = useRef<HTMLInputElement | null>(null);
+  /* A callback ref is the one moment the field exists and is leaving: React hands the node back
+   * before it drops it, so the value goes with the node instead of resting in it until GC. */
+  const valueRef = useCallback((node: HTMLInputElement | null) => {
+    if (node != null) {
+      valueNode.current = node;
+      return;
+    }
+    if (valueNode.current != null) {
+      valueNode.current.value = '';
+    }
+    valueNode.current = null;
+  }, []);
   const dockRef = useRef<HTMLDivElement>(null);
+  /* A card asked for from the header has to land under the keyboard. The region only mounts on the
+   * render after the request is applied (the dock may have been a pill), so the focus waits. */
+  const focusWhenShown = useRef(false);
+  useEffect(() => {
+    if (!focusWhenShown.current || dockRef.current == null) {
+      return;
+    }
+    focusWhenShown.current = false;
+    dockRef.current.focus();
+  });
   const touchStart = useRef<number | null>(null);
   const wasGenerating = useRef(false);
 
@@ -67,6 +137,8 @@ export default function LetibotCardDock({
     setSelectedId(null);
     setText('');
     setError('');
+    setValue('');
+    setRevealed(false);
     setHidden(conversationId ? isLetibotCardsHidden(conversationId) : false);
   }, [conversationId]);
 
@@ -104,6 +176,7 @@ export default function LetibotCardDock({
     setSelectedId(card.req_id);
     setLetibotCardsHidden(conversationId, false);
     setHidden(false);
+    focusWhenShown.current = true;
     clearRequest(null);
   }, [mine, request, active, conversationId, dataUpdatedAt, cards, clearRequest]);
 
@@ -113,11 +186,13 @@ export default function LetibotCardDock({
   );
   const current: LetibotHeadCard | undefined = cards[index];
   const currentId = current?.req_id;
-  const busy = answer.isLoading && answer.variables?.req_id === currentId;
+  const busy = sending || (answer.isLoading && answer.variables?.req_id === currentId);
 
   useEffect(() => {
     setText('');
     setError('');
+    setValue('');
+    setRevealed(false);
   }, [currentId]);
 
   const move = useCallback(
@@ -150,7 +225,7 @@ export default function LetibotCardDock({
           ...payload,
         },
         {
-          onSuccess: () => {
+          onSuccess: (result) => {
             setText('');
             setSelectedId(neighbour && neighbour !== card.req_id ? neighbour : null);
             /* The server settled the message that held this card, so its line reads answered once
@@ -158,12 +233,65 @@ export default function LetibotCardDock({
             if (!generationActive && conversationId) {
               void queryClient.invalidateQueries([QueryKeys.messages, conversationId]);
             }
+            if (result.answered && result.follow === true) {
+              onFollow?.();
+            }
           },
           onError: (mutationError) => setError(errorText(mutationError)),
         },
       );
     },
-    [active, answer, cards, conversationId, endpoint, generationActive, index, model, queryClient],
+    [
+      active,
+      answer,
+      cards,
+      conversationId,
+      endpoint,
+      generationActive,
+      index,
+      model,
+      onFollow,
+      queryClient,
+    ],
+  );
+
+  /**
+   * Forward one value card's answer, or its refusal. The value is read from state at the moment of
+   * the act, sent once, and dropped from state on the way out whether head-api took it or refused
+   * it: nothing here keeps it, settles a message, or repeats it back.
+   */
+  const sendValue = useCallback(
+    async (card: LetibotHeadCard, payload: { value?: string; refuse?: true }) => {
+      if (!active || !endpoint || !model || sending) {
+        return;
+      }
+      const neighbour = cards.length > 1 ? cards[(index + 1) % cards.length].req_id : null;
+      setError('');
+      setSending(true);
+      const outcome = await submitLetibotCardSecret({
+        endpoint,
+        model,
+        req_id: card.req_id,
+        ...payload,
+      });
+      setValue('');
+      setRevealed(false);
+      setSending(false);
+      if (!outcome.ok) {
+        setError(outcome.status === 404 ? 'This request is no longer waiting' : outcome.error);
+        return;
+      }
+      queryClient.setQueryData<LetibotCardsResponse>(
+        letibotCardsKey(endpoint, model),
+        (previous) =>
+          previous == null
+            ? previous
+            : { cards: previous.cards.filter((entry) => entry.req_id !== card.req_id) },
+      );
+      void queryClient.invalidateQueries([QueryKeys.letibotOpenCards]);
+      setSelectedId(neighbour && neighbour !== card.req_id ? neighbour : null);
+    },
+    [active, cards, endpoint, index, model, queryClient, sending],
   );
 
   if (isLoading || !current) {
@@ -185,6 +313,8 @@ export default function LetibotCardDock({
   };
 
   const pillLabel = (count: number) => `${count} card${count === 1 ? '' : 's'}`;
+  const marker = boardRowMarker(current);
+  const title = cardTitle(current);
 
   if (hidden) {
     return (
@@ -193,7 +323,7 @@ export default function LetibotCardDock({
         data-testid="letibot-card-pill"
         aria-label={`Show ${pillLabel(cards.length)}`}
         onClick={show}
-        className="border-border-medium bg-surface-secondary text-text-primary hover:bg-surface-tertiary mx-4 mb-2 inline-flex items-center gap-1.5 self-start rounded-full border px-3 py-1 text-xs font-medium shadow-sm"
+        className="border-border-medium bg-surface-secondary text-text-primary hover:bg-surface-tertiary mx-4 mb-2 inline-flex min-h-10 items-center gap-1.5 self-start rounded-full border px-3 py-1 text-xs font-medium shadow-sm md:min-h-0"
       >
         <span className="bg-status-warning inline-block h-2 w-2 rounded-full" aria-hidden="true" />
         {pillLabel(cards.length)}
@@ -242,7 +372,7 @@ export default function LetibotCardDock({
       ref={dockRef}
       tabIndex={0}
       role="region"
-      aria-label="Waiting cards"
+      aria-label={marker.length > 0 ? `Waiting cards, ${marker}` : 'Waiting cards'}
       data-testid="letibot-card-dock"
       data-req-id={current.req_id}
       data-index={index + 1}
@@ -263,14 +393,43 @@ export default function LetibotCardDock({
           move(dx < 0 ? 1 : -1);
         }
       }}
-      className="border-border-medium bg-surface-secondary focus-visible:ring-text-primary mx-4 mb-2 rounded-2xl border p-3 shadow-sm outline-hidden focus-visible:ring-2"
+      className="border-border-medium bg-surface-secondary focus-visible:ring-text-primary mx-4 mb-2 flex max-h-[calc(100dvh-17rem)] flex-col overflow-hidden rounded-2xl border p-3 shadow-sm outline-hidden focus-visible:ring-2 md:max-h-[calc(100dvh-14.5rem)]"
     >
+      {marker.length > 0 && (
+        <p
+          data-testid="letibot-card-board"
+          title={marker}
+          className="text-text-secondary mb-1 truncate text-xs"
+        >
+          {marker}
+        </p>
+      )}
       <div className="flex items-center gap-2">
-        <span className="text-status-info text-sm" aria-hidden="true">
-          {current.kind === 'permission' ? '!' : '?'}
-        </span>
-        <h3 className="text-text-primary min-w-0 flex-1 truncate text-sm font-semibold">
-          {current.title}
+        {current.kind === 'sudo' || current.kind === 'secret' ? (
+          <span
+            className="text-status-warning inline-flex shrink-0"
+            aria-hidden="true"
+            data-testid="letibot-card-icon"
+          >
+            {current.kind === 'sudo' ? (
+              <KeyRound className="h-4 w-4" />
+            ) : (
+              <Lock className="h-4 w-4" />
+            )}
+          </span>
+        ) : (
+          <span className="text-status-info text-sm" aria-hidden="true">
+            {current.kind === 'permission' ? '!' : '?'}
+          </span>
+        )}
+        <h3
+          data-testid="letibot-card-title"
+          className={cn(
+            'text-text-primary min-w-0 flex-1 text-sm font-semibold',
+            current.owner === 'board' ? 'line-clamp-2 break-words' : 'truncate',
+          )}
+        >
+          {title}
         </h3>
         <span
           data-testid="letibot-card-count"
@@ -288,7 +447,7 @@ export default function LetibotCardDock({
           disabled={cards.length < 2}
           onClick={() => move(-1)}
           className={cn(
-            'text-text-secondary hover:text-text-primary inline-flex h-7 min-w-7 items-center justify-center rounded-md text-lg leading-none',
+            'text-text-secondary hover:text-text-primary inline-flex h-10 min-w-10 items-center justify-center rounded-md text-lg leading-none md:h-7 md:min-w-7',
             disabledInkClasses,
           )}
         >
@@ -301,7 +460,7 @@ export default function LetibotCardDock({
           disabled={cards.length < 2}
           onClick={() => move(1)}
           className={cn(
-            'text-text-secondary hover:text-text-primary inline-flex h-7 min-w-7 items-center justify-center rounded-md text-lg leading-none',
+            'text-text-secondary hover:text-text-primary inline-flex h-10 min-w-10 items-center justify-center rounded-md text-lg leading-none md:h-7 md:min-w-7',
             disabledInkClasses,
           )}
         >
@@ -312,70 +471,163 @@ export default function LetibotCardDock({
           data-testid="letibot-card-hide"
           aria-label="Hide cards"
           onClick={hide}
-          className="text-text-secondary hover:text-text-primary"
+          className="text-text-secondary hover:text-text-primary inline-flex min-h-10 min-w-10 items-center justify-center rounded-md md:min-h-0 md:min-w-0"
         >
           ×
         </button>
       </div>
-      {current.body.length > 0 && (
-        <p className="text-text-primary mt-1.5 text-sm whitespace-pre-wrap">{current.body}</p>
-      )}
-      {current.choices.length > 0 && (
-        <div className="mt-2 flex flex-wrap gap-2">
-          {current.choices.map((choice, position) => (
+      {/* What a long card holds scrolls under its title row; the side padding keeps a control's
+          focus ring inside the scroll box. */}
+      <div data-testid="letibot-card-dock-body" className="-mx-1 min-h-0 overflow-y-auto px-1">
+        {current.body.length > 0 && (
+          <p
+            data-testid="letibot-card-body"
+            className={cn(
+              'text-text-primary mt-1.5 text-sm whitespace-pre-wrap',
+              /* A command waiting for a password reads as a command, not as prose. */
+              isValueCard(current) && 'font-mono text-xs',
+            )}
+          >
+            {current.body}
+          </p>
+        )}
+        {isValueCard(current) && (
+          <div className="mt-2 flex flex-col gap-2">
+            <div className="flex items-center gap-2">
+              <input
+                ref={valueRef}
+                data-testid="letibot-secret-input"
+                type={isMaskedCard(current) && !revealed ? 'password' : 'text'}
+                aria-label={
+                  isMaskedCard(current) ? 'Value for this request' : 'Answer to this card'
+                }
+                placeholder={isMaskedCard(current) ? 'Password…' : 'Type your answer…'}
+                /* `new-password`, not `off`: a password manager honours the first and offers to save
+                 * with the second. Nothing typed here is a password worth keeping. */
+                autoComplete="new-password"
+                spellCheck={false}
+                autoCapitalize="off"
+                autoCorrect="off"
+                value={value}
+                disabled={busy}
+                onChange={(event) => setValue(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter') {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    if (!busy && value !== '') {
+                      void sendValue(current, { value });
+                    }
+                  }
+                }}
+                className="border-border-medium bg-surface-primary text-text-primary placeholder:text-text-secondary min-h-10 min-w-0 flex-1 rounded-lg border px-2.5 py-1 text-sm md:min-h-0"
+              />
+              {isMaskedCard(current) && (
+                <button
+                  type="button"
+                  data-testid="letibot-secret-toggle"
+                  aria-label={revealed ? 'Hide the value' : 'Show the value'}
+                  aria-pressed={revealed}
+                  disabled={busy}
+                  onClick={() => setRevealed((shown) => !shown)}
+                  className={cn(
+                    'text-text-secondary hover:text-text-primary inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg md:h-7 md:w-7',
+                    disabledInkClasses,
+                  )}
+                >
+                  {revealed ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                </button>
+              )}
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                data-testid="letibot-secret-send"
+                disabled={busy || value === ''}
+                onClick={() => void sendValue(current, { value })}
+                className={cn(
+                  'bg-surface-inverted text-text-inverted hover:bg-surface-inverted-hover min-h-10 rounded-lg px-3 py-1 text-sm font-medium md:min-h-0',
+                  disabledInkClasses,
+                )}
+              >
+                {localize('com_ui_letibot_send')}
+              </button>
+              <button
+                type="button"
+                data-testid="letibot-secret-cancel"
+                disabled={busy}
+                onClick={() => void sendValue(current, { refuse: true })}
+                className={cn(
+                  'border-border-medium bg-surface-primary text-text-primary hover:bg-surface-tertiary min-h-10 rounded-lg border px-2.5 py-1 text-sm md:min-h-0',
+                  disabledInkClasses,
+                )}
+              >
+                {localize('com_ui_cancel')}
+              </button>
+            </div>
+          </div>
+        )}
+        {!isValueCard(current) && current.choices.length > 0 && (
+          <div className="mt-2 flex flex-wrap gap-2">
+            {current.choices.map((choice, position) => (
+              <button
+                key={choice.index}
+                type="button"
+                data-testid={`letibot-choice-${choice.index}`}
+                disabled={busy}
+                onClick={() => submit(current, { choice: choice.index })}
+                className={cn(
+                  'border-border-medium bg-surface-primary text-text-primary hover:bg-surface-tertiary min-h-10 min-w-10 rounded-lg border px-2.5 py-1 text-sm md:min-h-0 md:min-w-0',
+                  disabledInkClasses,
+                )}
+              >
+                {position + 1}. {choice.label}
+              </button>
+            ))}
+          </div>
+        )}
+        {!isValueCard(current) && current.free_reply && (
+          <div className="mt-2 flex items-center gap-2">
+            <input
+              type="text"
+              data-testid="letibot-card-reply-input"
+              aria-label="Reply to this card"
+              placeholder="Reply to this card…"
+              value={text}
+              onChange={(event) => setText(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter') {
+                  event.preventDefault();
+                  event.stopPropagation();
+                  sendReply();
+                }
+              }}
+              className="border-border-medium bg-surface-primary text-text-primary placeholder:text-text-secondary min-h-10 min-w-0 flex-1 rounded-lg border px-2.5 py-1 text-sm md:min-h-0"
+            />
             <button
-              key={choice.index}
               type="button"
-              data-testid={`letibot-choice-${choice.index}`}
-              disabled={busy}
-              onClick={() => submit(current, { choice: choice.index })}
+              data-testid="letibot-card-reply-send"
+              disabled={busy || text.trim() === ''}
+              onClick={sendReply}
               className={cn(
-                'border-border-medium bg-surface-primary text-text-primary hover:bg-surface-tertiary rounded-lg border px-2.5 py-1 text-sm',
+                'border-border-medium bg-surface-primary text-text-primary hover:bg-surface-tertiary min-h-10 rounded-lg border px-2.5 py-1 text-sm md:min-h-0',
                 disabledInkClasses,
               )}
             >
-              {position + 1}. {choice.label}
+              {localize('com_ui_letibot_reply')}
             </button>
-          ))}
-        </div>
-      )}
-      {current.free_reply && (
-        <div className="mt-2 flex items-center gap-2">
-          <input
-            type="text"
-            data-testid="letibot-card-reply-input"
-            aria-label="Reply to this card"
-            placeholder="Reply to this card…"
-            value={text}
-            onChange={(event) => setText(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === 'Enter') {
-                event.preventDefault();
-                event.stopPropagation();
-                sendReply();
-              }
-            }}
-            className="border-border-medium bg-surface-primary text-text-primary placeholder:text-text-secondary min-w-0 flex-1 rounded-lg border px-2.5 py-1 text-sm"
-          />
-          <button
-            type="button"
-            data-testid="letibot-card-reply-send"
-            disabled={busy || text.trim() === ''}
-            onClick={sendReply}
-            className={cn(
-              'border-border-medium bg-surface-primary text-text-primary hover:bg-surface-tertiary rounded-lg border px-2.5 py-1 text-sm',
-              disabledInkClasses,
-            )}
+          </div>
+        )}
+        {error.length > 0 && (
+          <p
+            role="alert"
+            data-testid="letibot-card-error"
+            className="text-status-error mt-2 text-xs"
           >
-            {localize('com_ui_letibot_reply')}
-          </button>
-        </div>
-      )}
-      {error.length > 0 && (
-        <p role="alert" data-testid="letibot-card-error" className="text-status-error mt-2 text-xs">
-          {error}
-        </p>
-      )}
+            {error}
+          </p>
+        )}
+      </div>
     </div>
   );
 }

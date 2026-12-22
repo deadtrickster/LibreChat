@@ -1,0 +1,504 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { expect, request as pwRequest, test } from '@playwright/test';
+import type { APIRequestContext, APIResponse, Browser, Locator, Page } from '@playwright/test';
+import {
+  agentId,
+  apiAs,
+  close,
+  conversationId,
+  openChat,
+  PASSWORD,
+  send,
+  startChat,
+  USERS,
+  waitForAnswer,
+} from './helpers';
+import type { Session, Who } from './helpers';
+import { checkReflow, shoot } from './reflow';
+
+/**
+ * The reflow gate: every letibot UI surface at every viewport and in both themes, each pairing
+ * its own test so one failure hides none. The chats are made once; each test seeds the mock and
+ * opens one. A surface that is not on rc-26 has no row yet; later branches add theirs here.
+ *
+ * Later branches add a row for: the switcher, the new-session dialog, the model/mode chips, the
+ * notice banner, the status bar, the diff card, the secret entry.
+ */
+const MOCK = process.env.E2E_MOCK_URL ?? 'http://localhost:3381';
+const DOCK = 'artifacts@staging';
+const ISLAND = 'notes@staging';
+const REVIEW = 'review@staging';
+const TOOL = 'tooling@staging';
+const DEFAULT_SEATS = ['e2e-session@staging', DOCK, ISLAND];
+/** A seat name of 200 characters, as the header's selector shows it. */
+const LONG_SEAT = `${'seat-artifact-pipeline-review-quarterly-release-checklist-with-signoff-from-box1-'.repeat(10).slice(0, 200 - '@staging'.length)}@staging`;
+const ALL_SEATS = [...DEFAULT_SEATS, REVIEW, TOOL, LONG_SEAT];
+const CYR_TITLE = 'Вопрос о сборке артефактов для проверки';
+
+/** Whole words from `seed` up to `length` characters, so the text reads as a sentence. */
+function prose(seed: string, length = 200): string {
+  const words = seed.split(/\s+/);
+  const out: string[] = [];
+  for (let i = 0, size = 0; size < length; i = (i + 1) % words.length) {
+    if (size + words[i].length + 1 > length) {
+      break;
+    }
+    out.push(words[i]);
+    size += words[i].length + 1;
+  }
+  return out.join(' ');
+}
+const TITLE_200 = prose(
+  'Review the artifact build for the quarterly release checklist and confirm every checksum before the signoff',
+);
+const BODY_200 = prose(
+  'Which database should the e2e migration target for the artifact store, and which region holds the replicas',
+);
+/** One unbroken 300-character code line: no space to wrap at. */
+const CODE_LINE_300 =
+  `$ sha256sum ${'build/artifacts/box1/release/'.repeat(9)}manifest-${'0f3a9c1e'.repeat(10)}.json`.slice(
+    0,
+    300,
+  );
+const TWELVE = 'alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu'
+  .split(' ')
+  .map((name, i) => `Option ${i + 1} of twelve: ${name}`);
+
+type Card = { req_id: string; title: string; body: string; choices: string[] };
+const card = (req_id: string, title: string, body: string, choices: string[]): Card => ({
+  req_id,
+  title,
+  body,
+  choices,
+});
+const SHORT_CARD = card(
+  'req-1',
+  'The session asks a question',
+  'Which database should the e2e migration target?',
+  ['postgres', 'sqlite'],
+);
+const THREE_CARDS: Card[] = [
+  SHORT_CARD,
+  card('req-2', 'Second question from the session', 'Which port?', ['5432', '6432', '7432']),
+  card('req-3', 'Third question from the session', 'Which host?', ['localhost']),
+];
+const LONG_TOOL = {
+  version: 1,
+  id: 'call_read_long',
+  name: 'read',
+  target: 'build/artifacts/box1/release/manifest.json',
+  outcome: 'ok',
+  summary: '1 file, 1 line',
+  output: `${CODE_LINE_300}\n`,
+};
+const LONG_CARD = {
+  version: 1,
+  kind: 'question',
+  title: TITLE_200,
+  body: BODY_200,
+  because: 'the schema depends on it',
+  target: '',
+  options: [
+    { number: 1, label: 'postgres', option_id: null, kind: 'choice', disabled: false },
+    { number: 2, label: 'sqlite', option_id: null, kind: 'choice', disabled: false },
+  ],
+  options_note: '',
+  reply: true,
+  free_text: true,
+  settled: false,
+  note: '',
+};
+
+const VIEWPORTS: [number, number][] = [
+  [320, 640],
+  [375, 667],
+  [390, 844],
+  [768, 1024],
+  [1024, 768],
+  [1440, 900],
+  [1920, 1080],
+  [844, 390],
+];
+const THEMES = ['light', 'dark'] as const;
+type Theme = (typeof THEMES)[number];
+
+type Seats = {
+  tool: string;
+  line: string;
+  longSeat: string;
+  islandLong: string;
+  islandCyr: string;
+  elsewhere: string;
+  stl: string;
+  mermaid: string;
+};
+
+const header = (page: Page) => page.locator('[data-chat-pane-portal="0"] > div').first();
+const composer = (page: Page) => page.getByTestId('composer-surface').first();
+const dock = (page: Page) => page.getByTestId('letibot-card-dock');
+const island = (page: Page) => page.getByTestId('letibot-card-island');
+const chatLayers = (page: Page) => [header(page), island(page), dock(page), composer(page)];
+
+/** Open (or close) the one tool row's output; the row's click toggles it. */
+async function setToolExpanded(page: Page, expanded: boolean) {
+  const tool = page.getByTestId('letibot-tool').first();
+  const output = tool.locator('pre').last();
+  const isExpanded = await output.isVisible().catch(() => false);
+  if (isExpanded !== expanded) {
+    await tool.getByTestId('tool-call').click();
+  }
+  if (expanded) {
+    await expect(output).toBeVisible();
+  } else {
+    await expect(output).toBeHidden();
+  }
+}
+
+type Feature = {
+  /** The shot directory and the test's first word. */
+  id: string;
+  /** The conversation the test opens. */
+  chat: keyof Seats;
+  /** Whether that conversation is a letibot session (its event stream is awaited). */
+  live?: boolean;
+  /** The mock's state before the page opens: open cards per seat, every other seat empty. */
+  cards?: Record<string, Card[]>;
+  /** What the page does once the chat is open. */
+  arrange?: (page: Page) => Promise<void>;
+  surface: (page: Page) => Locator;
+  layers?: (page: Page) => Locator[];
+  allowScroll?: (page: Page) => Locator[];
+  allowEllipsis?: (page: Page) => Locator[];
+};
+
+const FEATURES: Feature[] = [
+  {
+    id: 'dock-1-card',
+    chat: 'line',
+    live: true,
+    cards: { [DOCK]: [SHORT_CARD] },
+    surface: dock,
+    layers: chatLayers,
+  },
+  {
+    id: 'dock-3-cards',
+    chat: 'line',
+    live: true,
+    cards: { [DOCK]: THREE_CARDS },
+    surface: dock,
+    layers: chatLayers,
+  },
+  {
+    id: 'dock-12-options',
+    chat: 'line',
+    live: true,
+    cards: {
+      [DOCK]: [
+        card(
+          'req-long',
+          TITLE_200,
+          'Pick the build target for the quarterly release checklist, then confirm the checksum before signoff.',
+          TWELVE,
+        ),
+      ],
+    },
+    surface: dock,
+    layers: chatLayers,
+  },
+  {
+    id: 'dock-cyrillic',
+    chat: 'line',
+    live: true,
+    cards: {
+      [DOCK]: [
+        card(
+          'req-cyr',
+          CYR_TITLE,
+          'Какую базу данных использовать для миграции артефактов и где хранить реплики?',
+          ['postgres', 'sqlite', 'третий вариант с очень длинным названием'],
+        ),
+      ],
+    },
+    surface: dock,
+    layers: chatLayers,
+  },
+  {
+    id: 'dock-long-seat',
+    chat: 'longSeat',
+    live: true,
+    cards: { [LONG_SEAT]: [SHORT_CARD] },
+    surface: dock,
+    layers: chatLayers,
+  },
+  {
+    id: 'dock-hidden-pill',
+    chat: 'line',
+    live: true,
+    cards: { [DOCK]: THREE_CARDS },
+    arrange: async (page) => {
+      await page.getByTestId('letibot-card-hide').click();
+    },
+    surface: (page) => page.getByTestId('letibot-card-pill'),
+    layers: chatLayers,
+  },
+  {
+    id: 'dock-0-cards',
+    chat: 'tool',
+    live: true,
+    cards: {},
+    surface: composer,
+    layers: chatLayers,
+  },
+  {
+    id: 'island-long-title',
+    chat: 'elsewhere',
+    cards: { [ISLAND]: THREE_CARDS },
+    surface: island,
+    layers: chatLayers,
+  },
+  {
+    id: 'island-cyrillic',
+    chat: 'elsewhere',
+    cards: { [REVIEW]: THREE_CARDS },
+    surface: island,
+    layers: chatLayers,
+  },
+  {
+    id: 'card-line',
+    chat: 'line',
+    live: true,
+    cards: { [DOCK]: [card('req-e2e-1', TITLE_200, BODY_200, ['postgres', 'sqlite'])] },
+    surface: (page) => page.getByTestId('letibot-card').last(),
+    layers: chatLayers,
+  },
+  {
+    id: 'tool-row-collapsed',
+    chat: 'tool',
+    live: true,
+    cards: {},
+    arrange: (page) => setToolExpanded(page, false),
+    surface: (page) => page.getByTestId('letibot-tool').first(),
+    layers: chatLayers,
+  },
+  {
+    id: 'tool-row-expanded',
+    chat: 'tool',
+    live: true,
+    cards: {},
+    arrange: (page) => setToolExpanded(page, true),
+    surface: (page) => page.getByTestId('letibot-tool').first(),
+    layers: chatLayers,
+  },
+  {
+    id: 'stl-stage',
+    chat: 'stl',
+    // The viewer mounts only once its stage is within 200px of the viewport (useInView), then
+    // draws; the stage is measured drawn, as 10-stl measures it.
+    arrange: async (page) => {
+      const card = page.getByTestId('stl-card').first();
+      await card.scrollIntoViewIfNeeded();
+      await expect(card.getByTestId('stl-viewer').locator('canvas')).toBeVisible({
+        timeout: 30_000,
+      });
+      await page.waitForTimeout(1_500);
+    },
+    surface: (page) => page.getByTestId('stl-card').first(),
+    layers: chatLayers,
+  },
+  {
+    id: 'mermaid',
+    chat: 'mermaid',
+    surface: (page) => page.getByTestId('message-body').last(),
+    layers: chatLayers,
+  },
+];
+
+/** Reset the mock, list every seat, and set the open cards; seats not named end up empty. */
+async function seed(mock: APIRequestContext, cards: Record<string, Card[]>) {
+  const reset = await mock.post('/_mock/head/reset');
+  expect(reset.ok(), `mock reset: ${reset.status()}`).toBeTruthy();
+  const models = await mock.post('/_mock/head/models', { data: { models: ALL_SEATS } });
+  expect(models.ok(), `mock models: ${models.status()}`).toBeTruthy();
+  const seeded = await mock.post('/_mock/head/cards', {
+    data: Object.fromEntries(ALL_SEATS.map((seat) => [seat, cards[seat] ?? []])),
+  });
+  expect(seeded.ok(), `mock cards: ${seeded.status()}`).toBeTruthy();
+}
+
+/** A browser context logged in through the form, in `theme`, with the sidebar as that width starts. */
+async function openAt(
+  browser: Browser,
+  who: Who,
+  viewport: { width: number; height: number },
+  theme: Theme,
+) {
+  const context = await browser.newContext({ viewport, hasTouch: viewport.width < 768 });
+  await context.addInitScript(
+    ({ nav, theme: chosen }) => {
+      localStorage.setItem('navVisible', nav);
+      localStorage.setItem('color-theme', chosen);
+    },
+    { nav: String(viewport.width >= 768), theme },
+  );
+  const page = await context.newPage();
+  const errors: string[] = [];
+  page.on('pageerror', (err) => errors.push(`pageerror: ${err.message}`));
+  await page.goto('/login');
+  await page.getByLabel('Email').fill(USERS[who].email);
+  await page.getByLabel('Password').fill(PASSWORD);
+  await page.getByTestId('login-button').click();
+  await page.waitForURL(/\/c\//, { timeout: 30_000 });
+  await expect(page.getByTestId('text-input')).toBeVisible({ timeout: 30_000 });
+  const { api, userId } = await apiAs(who);
+  return { who, context, page, api, userId, errors };
+}
+
+/** A letibot chat on `model`, renamed so the island shows a readable title. */
+async function letibotChat(
+  session: Session,
+  model: string,
+  title: string,
+  opener: string,
+  until: string,
+): Promise<string> {
+  await session.page.goto(`/c/new?endpoint=letibot&model=${encodeURIComponent(model)}`);
+  await expect(session.page.getByTestId('text-input')).toBeVisible();
+  await send(session.page, opener);
+  await session.page.waitForURL(/\/c\/(?!new)[^/?#]+/, { timeout: 60_000 });
+  const id = conversationId(session.page);
+  await waitForAnswer(session, id, until);
+  const renamed = await session.api.post('/api/convos/update', {
+    data: { arg: { conversationId: id, title } },
+  });
+  expect(renamed.ok(), `rename chat: ${renamed.status()}`).toBeTruthy();
+  return id;
+}
+
+const letibotKey = async (api: APIRequestContext) => {
+  const key = await api.put('/api/keys', {
+    data: { name: 'letibot', value: JSON.stringify({ apiKey: 'e2e-token' }), expiresAt: null },
+  });
+  expect(key.ok(), `store key: ${key.status()}`).toBeTruthy();
+};
+
+/** The chats survive worker restarts through this file: a failing test starts the next worker. */
+const SEATS_FILE = path.join(process.env.E2E_REPORT_DIR ?? os.tmpdir(), 'reflow-seats.json');
+let seats: Seats | null = null;
+
+test.beforeAll(async ({ browser }) => {
+  const mock = await pwRequest.newContext({ baseURL: MOCK });
+  const { api } = await apiAs('alex');
+  const saved = fs.existsSync(SEATS_FILE)
+    ? ((JSON.parse(fs.readFileSync(SEATS_FILE, 'utf8')) as Seats) ?? null)
+    : null;
+  const existing: APIResponse[] = saved
+    ? await Promise.all(Object.values(saved).map((id) => api.get(`/api/convos/${id}`)))
+    : [];
+  if (saved && existing.length === 8 && existing.every((res) => res.ok())) {
+    seats = saved;
+    return;
+  }
+  await letibotKey(api);
+  const made: Partial<Seats> = {};
+  const s = await openAt(browser, 'alex', { width: 1280, height: 900 }, 'light');
+
+  await seed(mock, {});
+  await mock.post('/_mock/head/tool', { data: LONG_TOOL });
+  // The opener "1" answers the mock's card in words, so this chat holds the tool row and no card.
+  // Its own seat: head-api lists a seat's cards against every conversation on it, so a second
+  // conversation on the dock's seat would raise the island there as well.
+  made.tool = await letibotChat(
+    s,
+    TOOL,
+    'tool row e2e',
+    '1',
+    'The session continues with postgres',
+  );
+
+  await seed(mock, {});
+  await mock.post('/_mock/head/card', { data: LONG_CARD });
+  made.line = await letibotChat(
+    s,
+    DOCK,
+    'card line e2e',
+    'card line e2e',
+    'One question before I go on',
+  );
+
+  await seed(mock, {});
+  made.longSeat = await letibotChat(
+    s,
+    LONG_SEAT,
+    'long seat e2e',
+    '1',
+    'The session continues with postgres',
+  );
+  made.islandLong = await letibotChat(
+    s,
+    ISLAND,
+    TITLE_200,
+    'island e2e',
+    'One question before I go on',
+  );
+  made.islandCyr = await letibotChat(
+    s,
+    REVIEW,
+    CYR_TITLE,
+    'island cyrillic e2e',
+    'One question before I go on',
+  );
+
+  made.elsewhere = await startChat(s, 'reflow elsewhere');
+  const cad = await agentId(s, 'CAD designer');
+  made.stl = await startChat(s, 'e2e-cad make a 20 mm cube', {
+    url: `/c/new?agent_id=${cad}`,
+    until: 'Tool finished',
+  });
+  made.mermaid = await startChat(s, 'draw the flow e2e-mermaid');
+
+  await seed(mock, {});
+  seats = made as Seats;
+  fs.writeFileSync(SEATS_FILE, JSON.stringify(seats));
+  await close(s);
+});
+
+for (const [width, height] of VIEWPORTS) {
+  test.describe(`${width}x${height}`, () => {
+    test.use({ viewport: { width, height } });
+
+    for (const feature of FEATURES) {
+      for (const theme of THEMES) {
+        test(`${feature.id} ${theme}`, async ({ browser }, testInfo) => {
+          const mock = await pwRequest.newContext({ baseURL: MOCK });
+          await seed(mock, feature.cards ?? {});
+          const s = await openAt(browser, 'alex', { width, height }, theme);
+          try {
+            await openChat(s, seats![feature.chat], feature.live ?? false);
+            if (feature.arrange) {
+              await feature.arrange(s.page);
+            }
+            const surface = feature.surface(s.page);
+            // A transcript that re-renders between lookup and scroll detaches the element; retry.
+            await surface
+              .first()
+              .scrollIntoViewIfNeeded()
+              .catch(() => surface.first().scrollIntoViewIfNeeded());
+            await shoot(s.page, feature.id, feature.id, testInfo);
+            await checkReflow(s.page, {
+              feature: feature.id,
+              surface,
+              layers: feature.layers?.(s.page),
+              allowScroll: feature.allowScroll?.(s.page),
+              allowEllipsis: feature.allowEllipsis?.(s.page),
+            });
+          } finally {
+            await close(s);
+            await mock.dispose();
+          }
+        });
+      }
+    }
+  });
+}

@@ -1,0 +1,82 @@
+import React from 'react';
+import { render, screen } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
+import { Provider, createStore } from 'jotai';
+import type { LetibotOpenCards } from 'librechat-data-provider';
+import LetibotCardIsland from '../CardIsland';
+import { letibotOpenCardsAtom } from '../state';
+
+/** `Chat/Header.tsx` is this tall, from the top of the viewport. */
+const HEADER_HEIGHT_REM = 3.25;
+const REM_PX = 16;
+
+const WAITING: LetibotOpenCards = {
+  total: 2,
+  conversations: [
+    {
+      conversationId: 'c-notes',
+      title: 'notes',
+      model: 'notes@host',
+      count: 2,
+      req_ids: ['r1', 'r2'],
+    },
+  ],
+};
+
+function renderIsland() {
+  const store = createStore();
+  store.set(letibotOpenCardsAtom, WAITING);
+  return render(
+    <Provider store={store}>
+      <MemoryRouter initialEntries={['/c/other']}>
+        <LetibotCardIsland />
+      </MemoryRouter>
+    </Provider>,
+  );
+}
+
+/** The first `top-*` class among `classes`, in px; the `md:` variant when `wide`.
+ *  `top-N` is N spacing steps of 0.25rem; `top-[Xrem]` is the literal. */
+function topPx(classes: string[], wide: boolean): number | undefined {
+  const prefix = wide ? 'md:top-' : 'top-';
+  const value = classes.find((name) => name.startsWith(prefix));
+  if (!value) {
+    return undefined;
+  }
+  const literal = /^\[([\d.]+)rem\]$/.exec(value.slice(prefix.length));
+  if (literal) {
+    return parseFloat(literal[1]) * REM_PX;
+  }
+  return parseFloat(value.slice(prefix.length)) * 0.25 * REM_PX;
+}
+
+test('at every width the island sits under the chat header, not over it', async () => {
+  renderIsland();
+  const classes = (await screen.findByTestId('letibot-card-island')).className.split(/\s+/);
+
+  // The header ends at 3.25rem and holds the model selector; the island starts below that line
+  // at every breakpoint, so no `md:top-` moves it back over the header.
+  expect(topPx(classes, false)).toBeGreaterThanOrEqual(HEADER_HEIGHT_REM * REM_PX);
+  expect(topPx(classes, true)).toBeUndefined();
+});
+
+test('the narrow island is one full-width line with an ellipsis, and the desktop pill is as wide as its text', async () => {
+  renderIsland();
+  const island = await screen.findByTestId('letibot-card-island');
+  const pill = island.firstElementChild as HTMLElement;
+  expect(pill).toHaveClass('w-full', 'md:w-auto');
+
+  const open = screen.getByTestId('letibot-card-island-open');
+  expect(open).toHaveClass('min-w-0');
+  const label = open.querySelector('span.truncate');
+  expect(label).toHaveTextContent('2 cards in notes');
+  // The close control keeps its size when the title takes the width it needs.
+  expect(screen.getByTestId('letibot-card-island-dismiss')).toHaveClass('shrink-0');
+});
+
+test('the wide layout keeps the centred pill of the desktop', async () => {
+  renderIsland();
+  const island = await screen.findByTestId('letibot-card-island');
+  expect(island).toHaveClass('md:justify-center', 'fixed', 'pointer-events-none');
+  expect(island.firstElementChild).toHaveClass('pointer-events-auto', 'rounded-full');
+});

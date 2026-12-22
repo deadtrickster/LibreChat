@@ -5,7 +5,7 @@ import { befriend, close, expectAlive, open, openChat, startChat } from './helpe
 
 const selector = (page: Page) => page.getByRole('button', { name: 'Select a model' }).first();
 const systemLine = (page: Page) =>
-  page.locator('[data-system-turn="true"]').filter({ hasText: 'switched the model to' });
+  page.locator('[data-system-turn="true"]').filter({ hasText: 'switched the model:' });
 
 async function inviteSamInOpenChat(alex: Session) {
   await alex.page
@@ -33,7 +33,9 @@ async function switchAndFollow(alex: Session, sam: Session) {
   });
   await expect(systemLine(sam.page)).toHaveCount(1);
   await expect(systemLine(alex.page)).toHaveCount(1);
-  await expect(systemLine(sam.page)).toContainText('Alex switched the model to');
+  await expect(systemLine(sam.page)).toContainText(
+    'Alex switched the model: Mock Assistant → Mock Helper',
+  );
   // Stored once, not once per participant.
   await sam.page.reload();
   await expect(systemLine(sam.page)).toHaveCount(1);

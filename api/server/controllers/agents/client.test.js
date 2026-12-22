@@ -3524,7 +3524,7 @@ describe('AgentClient - startup telemetry', () => {
       type: ContentTypes.ERROR,
       [ContentTypes.ERROR]:
         'The model provider could not complete this request.\n' +
-        JSON.stringify({ type: 'upstream_model_error', status: 500 }),
+        JSON.stringify({ type: 'upstream_model_error', status: 500, reason: 'provider_down' }),
     });
     errorSpy.mockRestore();
   });
@@ -5876,6 +5876,52 @@ describe('AgentClient - titleConvo', () => {
       await buildPromise;
 
       expect(client.options.attachments).toEqual([requestFile]);
+    });
+
+    /** A shared chat's model-switch row is for the people in the chat, never for the model. */
+    it('leaves a shared chat’s event row out of the model’s context', async () => {
+      const line = 'Alex switched the model: Model A → Model B';
+      const messages = [
+        {
+          messageId: 'u1',
+          parentMessageId: Constants.NO_PARENT,
+          text: 'Hello',
+          isCreatedByUser: true,
+          tokenCount: 5,
+        },
+        {
+          messageId: 'switch',
+          parentMessageId: 'u1',
+          text: line,
+          isCreatedByUser: true,
+          isUserSubmitted: false,
+          sender: 'System',
+          tokenCount: 10,
+          metadata: {
+            collabSystem: {
+              kind: 'model',
+              text: line,
+              by: { id: 'alex', name: 'Alex' },
+              at: 1,
+              switch: { reason: 'operator', from: 'Model A', to: 'Model B' },
+            },
+            humanOnly: true,
+          },
+        },
+        {
+          messageId: 'a1',
+          parentMessageId: 'switch',
+          text: 'Hi there',
+          isCreatedByUser: false,
+          tokenCount: 5,
+        },
+      ];
+
+      const built = await client.buildMessages(messages, 'a1', {}, { getReqData: jest.fn() });
+
+      expect(built.messages.map((m) => m.messageId)).toEqual(['u1', 'a1']);
+      expect(built.prompt.map((m) => m.messageId)).toEqual(['u1', 'a1']);
+      expect(JSON.stringify(built.prompt)).not.toContain('switched the model');
     });
 
     it('should await MCP instructions and not include [object Promise] in agent instructions', async () => {
@@ -11505,7 +11551,7 @@ describe('AgentClient - resumeCompletion content protection', () => {
       type: ContentTypes.ERROR,
       [ContentTypes.ERROR]:
         'The model provider could not complete this request.\n' +
-        JSON.stringify({ type: 'upstream_model_error', status: 503 }),
+        JSON.stringify({ type: 'upstream_model_error', status: 503, reason: 'provider_down' }),
     });
     errorSpy.mockRestore();
   });

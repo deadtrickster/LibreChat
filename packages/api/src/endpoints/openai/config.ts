@@ -12,6 +12,11 @@ import { constructAzureResponsesURL } from '~/utils/azure';
 import { transformToOpenAIConfig } from './transform';
 import { createFetch } from '~/utils/generators';
 import { mergeHeaders } from '~/utils/headers';
+import {
+  isStableHistoryEnabled,
+  installStableHistoryReplay,
+  STABLE_HISTORY_CONFIG_KEY,
+} from '~/agents/stableHistory';
 
 type Fetch = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
 type FetchOptions = RequestInit & { dispatcher?: Dispatcher };
@@ -234,9 +239,11 @@ export function getOpenAIConfig(
    * OpenAI client). `includeReasoningHistory` implies it, since reconstructed
    * history reasoning is only sent when the within-run flag is set.
    */
+  const stableHistory = isStableHistoryEnabled(options.customParams);
   if (
     options.customParams?.includeReasoningContent === true ||
-    options.customParams?.includeReasoningHistory === true
+    options.customParams?.includeReasoningHistory === true ||
+    stableHistory
   ) {
     llmConfig.includeReasoningContent = true;
   }
@@ -244,6 +251,9 @@ export function getOpenAIConfig(
   const configOptions: t.OpenAIConfiguration = {};
   if (baseURL) {
     configOptions.baseURL = baseURL;
+  }
+  if (stableHistory && installStableHistoryReplay()) {
+    (configOptions as Record<string, unknown>)[STABLE_HISTORY_CONFIG_KEY] = true;
   }
   if (useOpenRouter || isVercel) {
     configOptions.defaultHeaders = Object.assign(

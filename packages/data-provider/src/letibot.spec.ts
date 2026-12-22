@@ -1,4 +1,10 @@
-import { parseLetibotSegments, settleLetibotCardText } from './letibot';
+import {
+  LETIBOT_MODES,
+  formatLetibotTokens,
+  letibotModeLabel,
+  parseLetibotSegments,
+  settleLetibotCardText,
+} from './letibot';
 
 const toolJson = {
   version: 1,
@@ -163,6 +169,45 @@ describe('letibot message segments', () => {
     expect(segments[0].type).toBe('text');
     expect(segments[0].type === 'text' && segments[0].text).toContain('not json');
     expect(parseLetibotSegments('```letibot-card\nnot json\n```')[0].type).toBe('text');
+  });
+
+  const notice = {
+    version: 1,
+    level: 'warn',
+    kind: 'stall',
+    text: 'The provider has not answered for 90 s.',
+    since_ms: 1734567890000,
+    model: 'e2e-session@staging',
+  };
+  const noticeFence = (body: unknown) =>
+    ['```letibot-notice', JSON.stringify(body), '```'].join('\n');
+
+  test('a notice fence is its own segment, as head-api wrote it, between the text around it', () => {
+    const text = `Working on it.\n\n${noticeFence(notice)}\n\nStill waiting.`;
+    expect(parseLetibotSegments(text)).toEqual([
+      { type: 'text', text: 'Working on it.' },
+      { type: 'notice', notice },
+      { type: 'text', text: 'Still waiting.' },
+    ]);
+  });
+
+  test('a notice fence that is malformed, of another version, or still streaming is no notice', () => {
+    const malformed = parseLetibotSegments('```letibot-notice\nnot json\n```');
+    expect(malformed[0].type).toBe('text');
+    expect(parseLetibotSegments(noticeFence({ ...notice, version: 2 }))[0].type).toBe('text');
+    expect(parseLetibotSegments(noticeFence({ ...notice, text: '' }))[0].type).toBe('text');
+    expect(parseLetibotSegments('```letibot-notice\n{"version":1,"level":"warn"')).toEqual([]);
+  });
+
+  test('a notice of a level this fork does not know reads as info; what it left out is filled in', () => {
+    expect(
+      parseLetibotSegments(noticeFence({ version: 1, level: 'critical', text: 'Oops' })),
+    ).toEqual([
+      {
+        type: 'notice',
+        notice: { version: 1, level: 'info', kind: '', text: 'Oops', since_ms: 0, model: '' },
+      },
+    ]);
   });
 
   test('a plain message without fences is one text segment', () => {
@@ -351,5 +396,39 @@ describe('the diff contract', () => {
     expect(parseLetibotSegments('```letibot-files\n{"version":1,"files":[]}\n```')[0].type).toBe(
       'text',
     );
+  });
+});
+
+describe('formatLetibotTokens', () => {
+  test('a window reads the way head-api names it, in thousands', () => {
+    expect(formatLetibotTokens(262144)).toBe('262k');
+    expect(formatLetibotTokens(41234)).toBe('41k');
+    expect(formatLetibotTokens(999)).toBe('999');
+    expect(formatLetibotTokens(0)).toBe('0');
+  });
+
+  test('a million or more reads in millions with one decimal when it needs one', () => {
+    expect(formatLetibotTokens(1_048_576)).toBe('1M');
+    expect(formatLetibotTokens(1_250_000)).toBe('1.3M');
+    expect(formatLetibotTokens(12_345_678)).toBe('12M');
+  });
+
+  test('nothing reported reads as an empty string, never as 0k', () => {
+    expect(formatLetibotTokens(null)).toBe('');
+    expect(formatLetibotTokens(undefined)).toBe('');
+    expect(formatLetibotTokens(Number.NaN)).toBe('');
+    expect(formatLetibotTokens(-5)).toBe('');
+  });
+});
+
+describe('letibotModeLabel', () => {
+  test('a known mode reads in words, and an unknown one as its id', () => {
+    expect(LETIBOT_MODES.map((mode) => mode.id)).toEqual([
+      'default',
+      'writes-allowed',
+      'allow-all',
+    ]);
+    expect(letibotModeLabel('allow-all')).toBe('Allow all');
+    expect(letibotModeLabel('future-mode')).toBe('future-mode');
   });
 });

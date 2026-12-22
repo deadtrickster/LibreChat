@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 import { useRecoilValue } from 'recoil';
-import { BarChart3, MessagesSquare, Drama, Network } from 'lucide-react';
+import { BarChart3, MessagesSquare, Drama, Network, Server } from 'lucide-react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useUserKeyQuery, usePersonasEnabledQuery } from 'librechat-data-provider/react-query';
 import { getConfigDefaults, getEndpointField } from 'librechat-data-provider';
@@ -9,6 +9,8 @@ import type { NavLink } from '~/common';
 import { useGetEndpointsQuery, useGetStartupConfig, useInsightsAccessQuery } from '~/data-provider';
 import ConversationsSection from '~/components/UnifiedSidebar/ConversationsSection';
 import PersonasSidebarPanel from '~/components/Personas/wiring';
+import LetibotSessionsPanel from '~/components/Letibot/Sessions';
+import useLetibotEndpoint from '~/hooks/Letibot/useLetibotEndpoint';
 import useSideNavLinks from '~/hooks/Nav/useSideNavLinks';
 import { useMindMapEnabledQuery } from '~/data-provider/MindMap/queries';
 import { getRoutePanelLinks } from './routePanels';
@@ -130,10 +132,8 @@ export default function useUnifiedSidebarLinks() {
   }, [baseLinks, mindMap?.enabled, navigate]);
 
   const { data: personas } = usePersonasEnabledQuery({ enabled: !!user });
+  const letibotEndpoint = useLetibotEndpoint();
   return useMemo(() => {
-    if (personas?.enabled !== true) {
-      return links;
-    }
     const personasLink: NavLink = {
       title: 'com_ui_personas',
       label: '',
@@ -141,6 +141,19 @@ export default function useUnifiedSidebarLinks() {
       id: 'personas',
       Component: PersonasSidebarPanel,
     };
-    return [links[0], personasLink, ...links.slice(1)];
-  }, [links, personas?.enabled]);
+    const panelLinks =
+      personas?.enabled === true ? [links[0], personasLink, ...links.slice(1)] : links;
+    if (letibotEndpoint === '') {
+      return panelLinks;
+    }
+    /** One link for the user's head, not one per endpoint: the panel lists every machine it knows. */
+    const letibotSessionsLink: NavLink = {
+      title: 'com_ui_letibot_sessions',
+      label: '',
+      icon: Server,
+      id: 'letibot-sessions',
+      Component: LetibotSessionsPanel,
+    };
+    return [...panelLinks, letibotSessionsLink];
+  }, [links, personas?.enabled, letibotEndpoint]);
 }

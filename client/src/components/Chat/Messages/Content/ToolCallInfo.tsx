@@ -1,7 +1,9 @@
 import { useState, useMemo } from 'react';
 import { ChevronDown } from 'lucide-react';
-import { hasToolParams } from '@librechat/chat';
+import { getToolDisplayLabel, hasToolParams } from '@librechat/chat';
 import { useExpandCollapse } from '@librechat/chat/components';
+import { useToolLabelTitles } from '~/Providers/ToolLabelTitlesContext';
+import { useMCPServerNames } from '~/hooks/MCP';
 import OutputRenderer from './ToolOutput/OutputRenderer';
 import { useLocalize } from '~/hooks';
 import { cn } from '~/utils';
@@ -93,7 +95,40 @@ function InputRenderer({ input }: { input: string }) {
   }
 }
 
-export default function ToolCallInfo({ input, output }: { input: string; output?: string | null }) {
+/**
+ * The call's readable label heads the panel; the raw tool id stays beside it in small muted
+ * monospace, because a reader debugging a call needs the id the server was actually asked for.
+ */
+function ToolCallDetailHeader({ name }: { name: string }) {
+  const localize = useLocalize();
+  const mcpServerNames = useMCPServerNames();
+  const labelTitles = useToolLabelTitles();
+  const label = useMemo(
+    () => getToolDisplayLabel(name, localize, mcpServerNames, labelTitles),
+    [name, localize, mcpServerNames, labelTitles],
+  );
+  return (
+    <div
+      className="mb-2 flex flex-wrap items-baseline gap-x-2 gap-y-0.5"
+      data-testid="tool-call-detail-header"
+    >
+      <span className="text-text-primary text-sm font-medium">{label}</span>
+      {label !== name && (
+        <code className="text-text-tertiary font-mono text-xs break-all">{name}</code>
+      )}
+    </div>
+  );
+}
+
+export default function ToolCallInfo({
+  input,
+  output,
+  name,
+}: {
+  input: string;
+  output?: string | null;
+  name?: string;
+}) {
   const localize = useLocalize();
   const [showParams, setShowParams] = useState(false);
   const { style: paramsExpandStyle, ref: paramsExpandRef } = useExpandCollapse(showParams);
@@ -102,6 +137,7 @@ export default function ToolCallInfo({ input, output }: { input: string; output?
 
   return (
     <div className="w-full p-3">
+      {name && <ToolCallDetailHeader name={name} />}
       {output && <OutputRenderer text={output} />}
       {output && hasParams && <div className="border-border-inset my-2 border-t" />}
       {hasParams && (

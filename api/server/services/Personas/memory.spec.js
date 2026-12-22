@@ -1,6 +1,6 @@
 const { createMemoryBridge } = require('./memory');
 
-const persona = { personaId: 'neo', name: 'Neo' };
+const persona = { personaId: 'neo', name: 'Neo', homeConversationId: 'home-neo' };
 const groupMessages = [
   { messageId: 'm1', isCreatedByUser: true, user: 'u1', authorName: 'Morpheus', text: 'hi' },
   {
@@ -28,6 +28,41 @@ describe('persona memory bridge', () => {
       ],
       { query: 'I like trains' },
     );
+  });
+
+  test('recall names the conversation of the turn as its audience', async () => {
+    const memory = { buildMemoryContext: jest.fn(async () => 'facts') };
+    await createMemoryBridge(memory).recallFor({
+      persona,
+      conversationId: 'c9',
+      groupMessages,
+      personas,
+    });
+    expect(memory.buildMemoryContext).toHaveBeenCalledWith('neo', expect.any(Array), {
+      query: 'I like trains',
+      conversationId: 'c9',
+    });
+  });
+
+  test('the home chat is heard only by an audience inside its own', async () => {
+    const { withinAudience } = require('../PersonaMemory/store');
+    const audienceOf = jest.fn(async (_personaId, conversationId) => ({
+      conversationId,
+      humans: conversationId === persona.homeConversationId ? ['u1'] : ['u1', 'u2'],
+    }));
+    const bridge = createMemoryBridge({ audienceOf, withinAudience });
+    expect(await bridge.hearsHome({ persona, conversationId: 'c1' })).toBe(false);
+    expect(audienceOf).toHaveBeenCalledWith('neo', persona.homeConversationId);
+
+    audienceOf.mockResolvedValue({ conversationId: 'c1', humans: ['u1'] });
+    expect(await bridge.hearsHome({ persona, conversationId: 'c1' })).toBe(true);
+    expect(
+      await createMemoryBridge({ audienceOf }).hearsHome({ persona, conversationId: 'c1' }),
+    ).toBe(true);
+
+    audienceOf.mockRejectedValue(new Error('graph down'));
+    expect(await bridge.hearsHome({ persona, conversationId: 'c1' })).toBe(false);
+    expect(await createMemoryBridge(null).hearsHome({ persona, conversationId: 'c1' })).toBe(true);
   });
 
   test('tools are bound to the persona, the turn and the last speaker', async () => {

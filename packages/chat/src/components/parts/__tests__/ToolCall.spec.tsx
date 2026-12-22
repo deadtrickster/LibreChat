@@ -71,6 +71,7 @@ function AttachmentStub({ attachments }: { attachments?: unknown }) {
 const chrome: ToolCallChrome = {
   localize: translate,
   mcpServerNames: [],
+  labelTitles: {},
   mcpIconUrl: () => undefined,
   bindMCPOAuth,
   bindActionOAuth,
@@ -128,13 +129,13 @@ describe('ToolCall', () => {
         toolPreparationStartedAt: 1_000,
       };
       const { rerender } = renderWithRecoil(<ToolCall {...props} />);
-      expect(screen.getByText('Preparing testFunction')).toBeInTheDocument();
+      expect(screen.getByText('Preparing Test Function')).toBeInTheDocument();
       rerender(
         <Host>
           <ToolCall {...props} toolDispatchedAt={4_000} />
         </Host>,
       );
-      expect(screen.getByText('Calling testFunction')).toBeInTheDocument();
+      expect(screen.getByText('Calling Test Function')).toBeInTheDocument();
     });
   });
 
@@ -155,7 +156,7 @@ describe('ToolCall', () => {
       /** The aria-live region keeps its STABLE generic value while the intent
        *  streams. An atomic polite region would otherwise re-announce the
        *  whole growing sentence on every delta. */
-      expect(screen.getByText('Preparing testFunction')).toBeInTheDocument();
+      expect(screen.getByText('Preparing Test Function')).toBeInTheDocument();
     });
 
     it('keeps the intent as the settled label instead of the generic completion text', () => {
@@ -163,12 +164,12 @@ describe('ToolCall', () => {
         <ToolCall {...mockProps} args={'{"intent":"Looking up the customer record","q":"acme"}'} />,
       );
       expect(screen.getAllByText('Looking up the customer record').length).toBeGreaterThan(0);
-      expect(screen.queryByText('Completed testFunction')).not.toBeInTheDocument();
+      expect(screen.queryByText('Completed Test Function')).not.toBeInTheDocument();
     });
 
     it('falls back to the generic labels when args carry no intent', () => {
       renderWithRecoil(<ToolCall {...mockProps} />);
-      expect(screen.getAllByText('Completed testFunction').length).toBeGreaterThan(0);
+      expect(screen.getAllByText('Completed Test Function').length).toBeGreaterThan(0);
     });
   });
 
@@ -612,7 +613,7 @@ describe('ToolCall', () => {
         />,
       );
       const subtitle = screen.getByTestId('subtitle');
-      expect(subtitle.textContent).toBe('via my-server');
+      expect(subtitle.textContent).toBe('via My Server');
     });
 
     it('should preserve full server name when it contains the delimiter substring', () => {
@@ -626,7 +627,7 @@ describe('ToolCall', () => {
         />,
       );
       const subtitle = screen.getByTestId('subtitle');
-      expect(subtitle.textContent).toBe(`via foo${d}bar`);
+      expect(subtitle.textContent).toBe('via Foo Mcp Bar');
     });
 
     it('should display server name (not "oauth") as function_name for OAuth tool calls', () => {
@@ -641,7 +642,7 @@ describe('ToolCall', () => {
         />,
       );
       const progressText = screen.getByTestId('progress-text');
-      expect(progressText.textContent).toContain('Completed my-server');
+      expect(progressText.textContent).toContain('Completed My Server');
       expect(progressText.textContent).not.toContain('Completed oauth');
     });
 
@@ -658,7 +659,7 @@ describe('ToolCall', () => {
         />,
       );
       const progressText = screen.getByTestId('progress-text');
-      expect(progressText.textContent).toContain('Completed my-server');
+      expect(progressText.textContent).toContain('Completed My Server');
       expect(progressText.textContent).not.toContain('Completed oauth');
     });
 
@@ -676,7 +677,7 @@ describe('ToolCall', () => {
         />,
       );
       const subtitle = screen.getByTestId('subtitle');
-      expect(subtitle.textContent).toBe('via my-server');
+      expect(subtitle.textContent).toBe('via My Server');
     });
 
     it('should display server name (not raw tool-call ID) in fallback path finished text', () => {
@@ -694,7 +695,7 @@ describe('ToolCall', () => {
         />,
       );
       const progressText = screen.getByTestId('progress-text');
-      expect(progressText.textContent).toContain('Completed my-server');
+      expect(progressText.textContent).toContain('Completed My Server');
       expect(progressText.textContent).not.toContain('bare_name');
     });
 
@@ -713,7 +714,7 @@ describe('ToolCall', () => {
         />,
       );
       const subtitle = screen.getByTestId('subtitle');
-      expect(subtitle.textContent).toBe(`via oauth${d}server`);
+      expect(subtitle.textContent).toBe('via Oauth Mcp Server');
     });
 
     it('should not misidentify non-MCP action auth as MCP via fallback', () => {

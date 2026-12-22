@@ -63,7 +63,7 @@ const { forkConversation, duplicateConversation } = require('~/server/utils/impo
 const { storage, importFileFilter } = require('~/server/routes/files/multer');
 const requireJwtAuth = require('~/server/middleware/requireJwtAuth');
 const { importConversations } = require('~/server/utils/import');
-const { getAppConfig } = require('~/server/services/Config');
+const { getAppConfig, getEndpointsConfig } = require('~/server/services/Config');
 const subagentThreadTaskStore = require('~/server/services/Endpoints/agents/subagentThreadStore');
 const {
   pendingBackgroundToolCompletions,
@@ -373,11 +373,17 @@ router.post('/:conversationId/typing', async (req, res) => {
 router.post('/:conversationId/settings', async (req, res) => {
   const { conversationId } = req.params;
   try {
+    /* The endpoints' model specs, for the label a switched-to spec is named by. */
+    const endpointsConfig = await getEndpointsConfig(req).catch((error) => {
+      logger.warn('Endpoints config unreadable for a shared settings change', error?.message);
+      return undefined;
+    });
     const result = await Collab.updateSettings({
       conversationId,
       user: req.user,
       patch: req.body ?? {},
       context: 'POST /api/convos/:conversationId/settings',
+      endpointsConfig,
     });
     if (!result.ok) {
       return res.status(result.status).json({ type: result.code, error: result.message });

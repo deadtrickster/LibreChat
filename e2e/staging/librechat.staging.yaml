@@ -30,6 +30,7 @@ mcpServers:
   cad:
     type: streamable-http
     url: http://mock:8000/cad/mcp
+    title: CAD
     headers:
       Authorization: 'Bearer staging'
     timeout: 60000
@@ -46,6 +47,8 @@ memory:
 endpoints:
   allowedAddresses:
     - 'mock:8000'
+    # Nothing listens there: the Dead endpoint's connection is refused.
+    - 'mock:9'
   agents:
     capabilities: ["deferred_tools", "execute_code", "file_search", "web_search", "artifacts", "subagents", "actions", "context", "skills", "memory", "ask_user_question", "tools", "ocr"]
     titleConvo: true
@@ -94,6 +97,26 @@ endpoints:
       titleModel: 'mock-title'
       addParams: { maxRetries: 0 }
       modelDisplayLabel: 'Mock'
+    # A provider in trouble: each model answers with the HTTP error its name says.
+    - name: 'Broke'
+      apiKey: 'staging'
+      baseURL: 'http://mock:8000/broke/v1'
+      models:
+        default: ['broke-402', 'broke-401', 'broke-429', 'broke-500']
+        fetch: false
+      titleConvo: false
+      addParams: { maxRetries: 0 }
+      modelDisplayLabel: 'Broke'
+    # An endpoint whose server is down: the connection is refused.
+    - name: 'Dead'
+      apiKey: 'staging'
+      baseURL: 'http://mock:9/v1'
+      models:
+        default: ['dead-chat']
+        fetch: false
+      titleConvo: false
+      addParams: { maxRetries: 0 }
+      modelDisplayLabel: 'Dead'
 
 fileConfig:
   endpoints:

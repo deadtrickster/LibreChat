@@ -147,11 +147,17 @@ describe('shared chat settings', () => {
       settings: { selection: { model: 'model-b' } },
       changed: ['model'],
       by: { id: member, name: 'Sam' },
-      systemLine: 'Sam switched the model to Model B',
+      systemLine: 'Sam switched the model: Model A → Model B',
     });
     expect(settingsEvents[0].message).toMatchObject({
-      text: 'Sam switched the model to Model B',
-      metadata: { collabSystem: { text: 'Sam switched the model to Model B' } },
+      text: 'Sam switched the model: Model A → Model B',
+      metadata: {
+        collabSystem: {
+          kind: 'model',
+          text: 'Sam switched the model: Model A → Model B',
+          switch: { reason: 'operator', from: 'Model A', to: 'Model B' },
+        },
+      },
     });
 
     const lines = await mongoose.models.Message.find({
@@ -187,6 +193,100 @@ describe('shared chat settings', () => {
         'metadata.collabSystem': { $exists: true },
       }),
     ).toBe(1);
+  });
+
+  it('a saved turn’s bookkeeping agent id is no switch: no second line, no `model` in the event', async () => {
+    const events = [];
+    const unsubscribe = Collab.subscribe(shared, (event) => events.push(event));
+
+    await request(app).post(`/api/convos/${shared}/settings`).set('x-user', 'member').send({
+      endpoint: 'Broke',
+      endpointType: 'custom',
+      model: 'broke-402',
+      modelName: 'broke-402',
+    });
+    /* The first turn saves the sender's copy with the custom endpoint's ephemeral agent id. */
+    const echoed = await request(app)
+      .post(`/api/convos/${shared}/settings`)
+      .set('x-user', 'member')
+      .send({ agent_id: 'Broke__broke-402___Broke', modelName: 'broke-402' });
+    unsubscribe();
+
+    expect(echoed.status).toBe(200);
+    expect(echoed.body.message).toBeNull();
+    const settingsEvents = events.filter((event) => event.type === 'conversation_settings');
+    expect(settingsEvents).toHaveLength(2);
+    expect(settingsEvents[0].systemLine).toBe('Sam switched the model: Model A → broke-402');
+    expect(settingsEvents[1].changed).toEqual([]);
+    expect(settingsEvents[1].systemLine).toBeUndefined();
+    expect(
+      await mongoose.models.Message.countDocuments({
+        conversationId: shared,
+        'metadata.collabSystem': { $exists: true },
+      }),
+    ).toBe(1);
+  });
+
+  it('a switch to an agent names the agent, not “another model”', async () => {
+    await mongoose.models.Agent.create({
+      id: 'agent_broke',
+      name: 'Broke Agent',
+      provider: 'Broke',
+      model: 'broke-402',
+      author: owner,
+    });
+    const events = [];
+    const unsubscribe = Collab.subscribe(shared, (event) => events.push(event));
+
+    const res = await request(app)
+      .post(`/api/convos/${shared}/settings`)
+      .set('x-user', 'member')
+      .send({ endpoint: 'agents', model: null, modelLabel: null, agent_id: 'agent_broke' });
+    unsubscribe();
+
+    expect(res.status).toBe(200);
+    const [event] = events.filter((e) => e.type === 'conversation_settings');
+    expect(event.systemLine).toBe('Sam switched the model: Model A → Broke Agent');
+    expect(event.message.metadata.collabSystem.switch).toEqual({
+      reason: 'operator',
+      from: 'Model A',
+      to: 'Broke Agent',
+    });
+  });
+
+  it('a model spec is named by its label in the endpoint’s config', async () => {
+    const endpointsConfig = {
+      openai: {
+        models: {
+          specs: [
+            { name: 'gpt-4o-mini-fast', label: 'GPT-4o mini, fast' },
+            { name: 'gpt-4o-mini-vision' },
+          ],
+        },
+      },
+    };
+    const first = await Collab.updateSettings({
+      conversationId: shared,
+      user: mockUsers.member,
+      patch: {
+        endpoint: 'openai',
+        endpointType: 'openai',
+        model: 'gpt-4o-mini',
+        spec: 'gpt-4o-mini-fast',
+      },
+      endpointsConfig,
+    });
+    const second = await Collab.updateSettings({
+      conversationId: shared,
+      user: mockUsers.member,
+      patch: { spec: 'gpt-4o-mini-vision' },
+      endpointsConfig,
+    });
+
+    expect(first.message.text).toBe('Sam switched the model: Model A → GPT-4o mini, fast');
+    expect(second.message.text).toBe(
+      'Sam switched the model: GPT-4o mini, fast → gpt-4o-mini-vision',
+    );
   });
 
   it('a plain message gets no settings answer on an unshared chat', async () => {
@@ -294,6 +394,53 @@ describe('shared chat settings', () => {
       selection: { endpoint: 'agents', model: 'model-shared', modelLabel: 'Shared model' },
       replies: 'mentions',
     });
+  });
+});
+
+describe('a model change nobody in the chat made', () => {
+  const stored = () =>
+    mongoose.models.Message.find({
+      conversationId: shared,
+      'metadata.collabSystem.switch': { $exists: true },
+      user: { $in: [owner, member] },
+    }).sort({ createdAt: 1 });
+
+  it('a fallback and a provider out of balance each leave one event row in the shared history', async () => {
+    const fallback = await Collab.recordModelSwitch(shared, {
+      reason: 'fallback',
+      from: 'Mock Assistant',
+      to: 'Local Qwen',
+      by: { id: member, name: 'letibot' },
+    });
+    const balance = await Collab.recordModelSwitch(shared, {
+      reason: 'out_of_balance',
+      from: 'DeepSeek cloud',
+      to: 'Local Qwen',
+      by: { id: member, name: 'letibot' },
+    });
+
+    expect(fallback.text).toBe('Mock Assistant is out - now on Local Qwen');
+    expect(balance.text).toBe('DeepSeek cloud is out of balance - now on Local Qwen');
+    const rows = await stored();
+    expect(rows.map((row) => row.metadata.collabSystem.switch)).toEqual([
+      { reason: 'fallback', from: 'Mock Assistant', to: 'Local Qwen' },
+      { reason: 'out_of_balance', from: 'DeepSeek cloud', to: 'Local Qwen' },
+    ]);
+    expect(rows.every((row) => row.metadata.humanOnly === true)).toBe(true);
+  });
+
+  it('an operator switch, an unknown reason, or a row with nobody to store it under writes nothing', async () => {
+    const by = { id: member, name: 'letibot' };
+    expect(
+      await Collab.recordModelSwitch(shared, { reason: 'operator', from: 'A', to: 'B', by }),
+    ).toBeNull();
+    expect(
+      await Collab.recordModelSwitch(shared, { reason: 'mood', from: 'A', to: 'B', by }),
+    ).toBeNull();
+    expect(
+      await Collab.recordModelSwitch(shared, { reason: 'fallback', from: 'A', to: 'B' }),
+    ).toBeNull();
+    expect(await stored()).toHaveLength(0);
   });
 });
 
