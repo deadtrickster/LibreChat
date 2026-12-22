@@ -230,7 +230,39 @@ describe('GET /api/letibot/cards', () => {
     expect(calledInit().headers.authorization).not.toContain(SERVER_KEY);
   });
 
-  test('keeps a choice kind and rule, and a board card\'s hidden flag', async () => {
+  test('a board card keeps its owner, seat and board row on the way through', async () => {
+    await storeKey();
+    const board = {
+      ...CARD,
+      req_id: 'seat-ask:abc',
+      title: 'Board question from sam@box1',
+      owner: 'board',
+      seat: 'sam@box1',
+      board_row: 'Ship the card dock',
+    };
+    headAnswers(200, { cards: [board] });
+    const res = await request(app).get(cardsUrl()).expect(200);
+    expect(res.body).toEqual({ cards: [board] });
+  });
+
+  test('a sudo, secret or text card keeps its kind and its masked flag', async () => {
+    await storeKey();
+    const { masked: _masked, ...unmasked } = SECRET_CARD;
+    const cards = [
+      SECRET_CARD,
+      { ...SECRET_CARD, req_id: 'sudo-1', kind: 'sudo', masked: false },
+      { ...unmasked, req_id: 'text-1', kind: 'text', title: 'Name the branch' },
+    ];
+    headAnswers(200, { cards });
+    const res = await request(app).get(cardsUrl()).expect(200);
+    expect(res.body.cards.map((card) => [card.kind, card.masked])).toEqual([
+      ['secret', true],
+      ['sudo', false],
+      ['text', undefined],
+    ]);
+  });
+
+  test("keeps a choice kind and rule, and a board card's hidden flag", async () => {
     await storeKey();
     const own = { ...CARD, kind: 'permission', choices: [CARD.choices[0], RUNG] };
     const board = { ...CARD, req_id: 'req-b', allow_always_hidden: true };

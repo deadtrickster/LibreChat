@@ -13,11 +13,7 @@ import type {
   LetibotStatusResponse,
 } from 'librechat-data-provider';
 import type { LetibotCardsRequest } from './cards';
-import type {
-  HeadAnswer as LetibotHeadAnswer,
-  LetibotHeadDeps,
-  LetibotHeadFailure,
-} from './head';
+import type { HeadAnswer as LetibotHeadAnswer, LetibotHeadDeps, LetibotHeadFailure } from './head';
 import { headCall, headError, present, resolveHeadTarget } from './head';
 
 type Failure = LetibotHeadFailure;
