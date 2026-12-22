@@ -29,7 +29,9 @@ jest.mock('~/data-provider/Letibot/media', () => ({
     return {
       data: answer.data,
       error: answer.error,
-      isLoading: answer.loading === true,
+      // react-query v4's shape: a disabled query is `isLoading` with no data and nothing in flight.
+      isLoading: answer.data === undefined && answer.error === undefined,
+      isFetching: answer.loading === true,
       isError: answer.error !== undefined,
       refetch: mockRefetch,
     };

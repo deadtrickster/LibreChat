@@ -44,5 +44,6 @@ export function useMediaItem(
   if (query.data && url) {
     return { status: 'ready', url, blob: query.data.blob, contentType: query.data.contentType };
   }
-  return query.isLoading ? { status: 'loading' } : { status: 'idle' };
+  // react-query v4: a disabled query is `isLoading` with no data, so only a fetch in flight is loading.
+  return query.isFetching ? { status: 'loading' } : { status: 'idle' };
 }

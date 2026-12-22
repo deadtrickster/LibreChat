@@ -214,9 +214,13 @@ async function settleMedia(page: Page, which: 'first' | 'last' = 'first') {
   }
 }
 
-/** A model in the viewer: the viewer mounts only once its stage is within 200px of the viewport,
- *  then loads its chunk and draws; the card is waited for drawn, as the stl-stage row does. */
+/** A model in the viewer: the row's bytes are fetched only once it is in view, and the viewer
+ *  card mounts only once they are there, then loads its chunk and draws; the row is scrolled to
+ *  first, then the card is waited for drawn, as the stl-stage row does. */
 async function settleMediaStl(page: Page) {
+  const model = page.getByTestId('letibot-media-model').first();
+  await model.scrollIntoViewIfNeeded();
+  await expect(model).toHaveAttribute('data-status', 'ready', { timeout: 30_000 });
   const card = page.getByTestId('stl-card').first();
   await card.scrollIntoViewIfNeeded();
   await expect(card.getByTestId('stl-viewer').locator('canvas')).toBeVisible({ timeout: 30_000 });
