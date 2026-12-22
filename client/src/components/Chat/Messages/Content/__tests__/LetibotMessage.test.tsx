@@ -132,6 +132,8 @@ describe('letibot message rendering', () => {
     expect(screen.getAllByRole('button')).toEqual([line]);
     expect(screen.queryByTestId('md')).toBeNull();
     expect(screen.getByTestId('letibot-card-state')).toHaveAttribute('data-state', 'open');
+    // Bounded to its column, the message cannot grow a card line's unbroken text past the viewport.
+    expect(screen.getByTestId('letibot-message')).toHaveClass('min-w-0', 'max-w-full');
     expect(screen.getByTestId('letibot-status')).toHaveAttribute('data-status', 'waiting');
   });
 
