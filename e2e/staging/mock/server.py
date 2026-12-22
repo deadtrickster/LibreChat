@@ -1157,7 +1157,14 @@ class Handler(BaseHTTPRequestHandler):
         model = unquote(encoded)
         if model not in HEAD_MODELS:
             self.send_json(
-                {"error": {"code": "unknown_model", "message": f"unknown session model {model}"}}, 404
+                {
+                    "error": {
+                        "message": f"no exposed session `{model}`; `GET /v1/models` lists the sessions "
+                        "with `/remote-control on`",
+                        "type": "invalid_request_error",
+                    }
+                },
+                404,
             )
             return None
         return model
