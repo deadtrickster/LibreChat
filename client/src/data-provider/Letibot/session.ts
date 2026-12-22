@@ -1,0 +1,133 @@
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { QueryKeys, apiBaseUrl, request } from 'librechat-data-provider';
+import type {
+  LetibotModeResponse,
+  LetibotModelSwitchResponse,
+  LetibotModelWhen,
+  LetibotModelsResponse,
+  LetibotStatusResponse,
+} from 'librechat-data-provider';
+
+/**
+ * The fork's session routes. Every one carries the user's own stored letibot key server-side; the
+ * browser names the session by its endpoint and model, as it does for the cards.
+ */
+const query = (endpoint: string, model: string) =>
+  `endpoint=${encodeURIComponent(endpoint)}&model=${encodeURIComponent(model)}`;
+
+export const letibotModelsUrl = (endpoint: string, model: string): string =>
+  `${apiBaseUrl()}/api/letibot/models?${query(endpoint, model)}`;
+export const letibotStatusUrl = (endpoint: string, model: string): string =>
+  `${apiBaseUrl()}/api/letibot/status?${query(endpoint, model)}`;
+export const letibotModelUrl = (): string => `${apiBaseUrl()}/api/letibot/model`;
+export const letibotModeUrl = (): string => `${apiBaseUrl()}/api/letibot/mode`;
+
+export const letibotModelsKey = (endpoint: string, model: string) => [
+  QueryKeys.letibotModels,
+  endpoint,
+  model,
+];
+export const letibotStatusKey = (endpoint: string, model: string) => [
+  QueryKeys.letibotStatus,
+  endpoint,
+  model,
+];
+
+export const fetchLetibotModels = (
+  endpoint: string,
+  model: string,
+): Promise<LetibotModelsResponse> => request.get(letibotModelsUrl(endpoint, model));
+
+export const fetchLetibotStatus = (
+  endpoint: string,
+  model: string,
+): Promise<LetibotStatusResponse> => request.get(letibotStatusUrl(endpoint, model));
+
+export type LetibotModelSwitchPayload = {
+  endpoint: string;
+  model: string;
+  llm: string;
+  when: LetibotModelWhen;
+};
+
+export type LetibotModePayload = {
+  endpoint: string;
+  model: string;
+  mode: string;
+};
+
+/** A mode change either set the mode, or raised a consent card the user must answer. */
+export type LetibotModeOutcome = { set: true; mode: string } | { set: false; pendingCard: string };
+
+export const switchLetibotModel = (
+  payload: LetibotModelSwitchPayload,
+): Promise<LetibotModelSwitchResponse> => request.post(letibotModelUrl(), payload);
+
+export const setLetibotMode = async (payload: LetibotModePayload): Promise<LetibotModeOutcome> => {
+  const answer: LetibotModeResponse = await request.post(letibotModeUrl(), payload);
+  return 'pending_card' in answer
+    ? { set: false, pendingCard: answer.pending_card }
+    : { set: true, mode: answer.mode };
+};
+
+/** The status bar reads the session this often; the interval pauses while the tab is hidden. */
+export const LETIBOT_STATUS_POLL_MS = 15_000;
+
+const sessionQuery = (endpoint: string, model: string, enabled: boolean) => ({
+  enabled: enabled && endpoint !== '' && model !== '',
+  staleTime: 0,
+  retry: false,
+});
+
+/** The LLMs the session can run and the one it runs now, for the header's model chip. */
+export const useLetibotModelsQuery = (endpoint: string, model: string, enabled = true) =>
+  useQuery<LetibotModelsResponse>(
+    letibotModelsKey(endpoint, model),
+    () => fetchLetibotModels(endpoint, model),
+    { ...sessionQuery(endpoint, model, enabled), refetchOnWindowFocus: true, staleTime: 30_000 },
+  );
+
+/** What the session is doing, polled while the chat is on screen. */
+export const useLetibotStatusQuery = (endpoint: string, model: string, enabled = true) =>
+  useQuery<LetibotStatusResponse>(
+    letibotStatusKey(endpoint, model),
+    () => fetchLetibotStatus(endpoint, model),
+    {
+      ...sessionQuery(endpoint, model, enabled),
+      refetchInterval: LETIBOT_STATUS_POLL_MS,
+      refetchIntervalInBackground: false,
+      refetchOnWindowFocus: true,
+    },
+  );
+
+/** Switches the session's LLM. A switch that waits for the turn end leaves the chip on the LLM
+ *  that is still running: the session reads its own `current` back from head-api. */
+export const useSwitchLetibotModelMutation = (endpoint: string, model: string) => {
+  const queryClient = useQueryClient();
+  return useMutation(switchLetibotModel, {
+    onSuccess: (answer) => {
+      if (answer.applies !== 'now') {
+        void queryClient.invalidateQueries(letibotModelsKey(endpoint, model));
+        return;
+      }
+      queryClient.setQueryData<LetibotModelsResponse>(letibotModelsKey(endpoint, model), (prev) =>
+        prev == null ? prev : { ...prev, current: answer.current },
+      );
+    },
+  });
+};
+
+/** Sets the session's mode; what it set is the caller's to remember, see `letibotModeAtom`. */
+export const useSetLetibotModeMutation = (endpoint: string, model: string) => {
+  const queryClient = useQueryClient();
+  return useMutation(setLetibotMode, {
+    onSuccess: (outcome) => {
+      if (outcome.set) {
+        return;
+      }
+      /* A consent card is now open: the dock lists it on its next read. */
+      void queryClient.invalidateQueries([QueryKeys.letibotCards, endpoint, model]);
+      void queryClient.invalidateQueries([QueryKeys.letibotOpenCards]);
+    },
+  });
+};
