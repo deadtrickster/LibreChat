@@ -252,7 +252,7 @@ class TheMediaRoute(unittest.TestCase):
 
 
 class TheBuiltReplies(unittest.TestCase):
-    def test_the_pictures_reply_is_a_long_text_then_the_call_and_three_pictures_one_without_a_shape(self):
+    def test_the_pictures_reply_is_the_call_and_three_pictures_then_a_long_text_one_without_a_shape(self):
         status, text, _ = call("/head/v1/chat/completions", "POST", prompt("e2e-media-pictures"), stream=True)
         self.assertEqual(status, 200)
         content = "".join(
@@ -271,8 +271,10 @@ class TheBuiltReplies(unittest.TestCase):
         self.assertNotIn("width", media["items"][2])
         for item in media["items"]:
             self.assertEqual(item["bytes"], len(server.media_bytes(item)[0]))
-        # The tool fence comes after the long text, so the row starts below the fold.
-        self.assertLess(content.index("Paragraph 1 "), content.index("```letibot-tool"))
+        # The long text comes after the fences: a chat opens at its end, so the row starts above
+        # the fold and nothing is fetched until the reader scrolls back up to it.
+        self.assertLess(content.index("```letibot-media"), content.index("Paragraph 1 "))
+        self.assertTrue(content.rstrip().endswith("described."))
 
     def test_the_errors_reply_names_a_file_and_three_refused_items(self):
         content = server.head_reply(prompt("e2e-media-errors"))

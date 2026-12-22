@@ -305,9 +305,9 @@ def human_bytes(count):
     return f"{count // (1024 * 1024)} MiB"
 
 
-def media_reply(model, call_id, tool, items, lead=""):
+def media_reply(model, call_id, tool, items, lead="", tail=""):
     """The completion of a call that made media: text, the call's tool fence, then its media fence,
-    each with its fallback line - the shape the contract describes."""
+    then the turn's reply, each fence with its fallback line - the shape the contract describes."""
     named = [{**item, "id": media_id(model, call_id, slot)} for slot, item in enumerate(items)]
     tool_fence = [
         "```letibot-tool",
@@ -330,7 +330,9 @@ def media_reply(model, call_id, tool, items, lead=""):
         *lines,
         FALLBACK_END,
     ]
-    return "\n".join(part for part in (lead, "\n".join(tool_fence), "\n".join(media_fence)) if part)
+    return "\n".join(
+        part for part in (lead, "\n".join(tool_fence), "\n".join(media_fence), tail) if part
+    )
 
 
 def head_verb_run(model, line):
@@ -429,11 +431,13 @@ MEDIA_ERRORS = [
     {"id": "", "kind": "video", "mime": "video/mp4", "name": "gone-clip.mp4", "bytes": 29},
     {"id": "", "kind": "video", "mime": "video/mp4", "name": "huge-take.mp4", "bytes": MEDIA_CAP + 1},
 ]
-# Enough prose before the call that its media row starts below the fold at every viewport a spec
-# opens the chat at: nothing may be fetched until the reader reaches it.
-PICTURES_LEAD = "\n\n".join(
+# Enough prose after the call that its media row starts above the fold at every viewport a spec
+# opens the chat at: a chat opens at its end, so nothing may be fetched until the reader scrolls
+# back up to the row.
+PICTURES_TAIL = "\n\n".join(
     "Reading the screenshots page by page and describing each one before summarising them together. "
-    f"Paragraph {n} of the notes names the panels seen so far and what they carried."
+    f"Paragraph {n} of the notes names the panels seen so far, what each one carried, and which of "
+    "the three shots it answers to; the summary follows once every page has been described."
     for n in range(1, 31)
 )
 
@@ -1129,9 +1133,10 @@ def head_reply(body):
     model = body.get("model") or HEAD_SESSION
     minute = 60_000
     if "e2e-media-pictures" in user:
-        # Three pictures after a long text, so the row that shows them starts below the fold.
+        # Three pictures, then the turn's long reply: a chat opens at its end, so the row that
+        # shows them starts above the fold.
         tool = {"id": "call_screen_shots", "name": "screen", "target": "shots", "outcome": "ok", "summary": "3 screenshots", "output": "3 screenshots saved\n", "args": {"count": 3}, "args_bytes": 12, "args_truncated": False, "output_bytes": 18, "output_truncated": False, "label": "Screen"}
-        return media_reply(model, "call_screen_shots", tool, MEDIA_PICTURES, lead=PICTURES_LEAD)
+        return media_reply(model, "call_screen_shots", tool, MEDIA_PICTURES, tail=PICTURES_TAIL)
     if "e2e-media-errors" in user:
         # A PDF the row downloads, and three items the media route refuses.
         tool = {"id": "call_make_report", "name": "bash", "target": "make-report.sh", "outcome": "ok", "summary": "report.pdf written", "output": "report.pdf written\n", "args": {"command": "./make-report.sh"}, "args_bytes": 26, "args_truncated": False, "output_bytes": 19, "output_truncated": False, "label": "Bash"}

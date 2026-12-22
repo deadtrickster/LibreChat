@@ -176,9 +176,13 @@ async function settle(page: Page, which: 'first' | 'last' = 'first') {
   }
 }
 
-/** The model in its 3D viewer: the viewer mounts only once its stage is within 200px of the
- *  viewport, then draws; the stage is measured drawn, as 10-stl measures it. */
+/** The model in its 3D viewer. Its bytes are fetched only once the row is on screen, and the
+ *  viewer card mounts only once they are there: the row is scrolled to first, then the card is
+ *  waited for drawn, as 10-stl waits for an attachment's. */
 async function settleStl(page: Page) {
+  const model = page.getByTestId('letibot-media-model').first();
+  await model.scrollIntoViewIfNeeded();
+  await expect(model).toHaveAttribute('data-status', 'ready', { timeout: 30_000 });
   const card = page.getByTestId('stl-card').first();
   await card.scrollIntoViewIfNeeded();
   await expect(card.getByTestId('stl-viewer').locator('canvas')).toBeVisible({ timeout: 30_000 });
@@ -330,7 +334,7 @@ function watchMedia(page: Page): { served: Served[]; seen: string[] } {
     }
     const body = await res.body().catch(() => Buffer.alloc(0));
     served.push({
-      url,
+      url: new URL(url).pathname,
       status: res.status(),
       type: res.headers()['content-type'] ?? '',
       length: body.length,
@@ -386,9 +390,9 @@ test('the image golden: a thumbnail under the tool row, brought by the fork unde
 
     // The browser asked the fork, the fork asked head-api with the stored key, and the answer is
     // the picture: its own type, as many bytes as the fence measured, and uncached.
-    expect(
-      watch.served.map((entry) => [entry.url.split('?')[0], entry.status, entry.type]),
-    ).toEqual([[mediaRouteUrl(item.id), 200, 'image/png']]);
+    expect(watch.served.map((entry) => [entry.url, entry.status, entry.type])).toEqual([
+      [mediaRouteUrl(item.id), 200, 'image/png'],
+    ]);
     expect(watch.served[0].length).toBe(item.bytes);
     expect(watch.served[0].cache).toBe('no-store');
     const reads = await mockReads(mock, since);
@@ -474,9 +478,9 @@ test('nothing is fetched until the row is on screen, and the row keeps its shape
       await expect(thumb).toHaveAttribute('data-status', 'ready', { timeout: 30_000 });
     }
     const ids = PICTURES.items.map((_, slot) => mediaId(SESSION, PICTURES.call, slot));
-    expect(
-      watch.served.map((entry) => entry.url.split('?')[0].slice(MEDIA_ROUTE.length)).sort(),
-    ).toEqual([...ids].sort());
+    expect(watch.served.map((entry) => entry.url.slice(MEDIA_ROUTE.length)).sort()).toEqual(
+      [...ids].sort(),
+    );
     const sizes = await thumbs.evaluateAll((els) =>
       els.map((el) => {
         const img = el.querySelector('img') as HTMLImageElement;
@@ -554,11 +558,7 @@ test('the file golden: the STL in the 3D viewer, the clip in the browser player,
     // Both reads went the fork's way, under the item's own type; the fence said 29 bytes but the
     // file the route answers is the clip itself.
     expect(
-      watch.served.map((entry) => [
-        entry.url.split('?')[0].slice(MEDIA_ROUTE.length),
-        entry.status,
-        entry.type,
-      ]),
+      watch.served.map((entry) => [entry.url.slice(MEDIA_ROUTE.length), entry.status, entry.type]),
     ).toEqual([
       [stl.id, 200, 'model/stl'],
       [clip.id, 200, 'video/mp4'],
