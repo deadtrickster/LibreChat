@@ -47,8 +47,9 @@ HEAD_CARDS = {}
 HEAD_ANSWERS = []
 # The seeded cards standing for a turn that is still running: their answer says `follow: true`.
 HEAD_FOLLOW = set()
-# Follow-on completions served per session model: the first streams the rest of the turn, a later
-# one finds the session idle and streams nothing.
+# The sessions whose answered card let a running turn go on: their next follow-on streams its rest.
+HEAD_TURN_LIVE = set()
+# Follow-on completions served per session model, for a spec to count.
 FOLLOWS = {}
 CARDS_LOCK = threading.Lock()
 
@@ -374,7 +375,7 @@ def text_pieces(text, size=12):
     pieces = []
     blocks = r"(```letibot-notice\n.*?\n```|```letibot-card\n.*?```\n<!-- letibot:fallback:start -->.*?<!-- letibot:fallback:end -->)"
     for part in re.split(blocks, text or "", flags=re.S):
-        if part.startswith("```letibot-notice"):
+        if part.startswith("```"):
             pieces.append(part)
         else:
             pieces.extend(chunk_text(part, size))
@@ -637,6 +638,8 @@ def answer_head_card(body):
         # mock cannot see the turn, so the spec says it is running by seeding `follow: true`.
         follow = card.get("owner") != "board" and (model, req_id) in HEAD_FOLLOW
         HEAD_FOLLOW.discard((model, req_id))
+        if follow:
+            HEAD_TURN_LIVE.add(model)
         HEAD_ANSWERS.append(
             {
                 "model": model,
@@ -1201,7 +1204,14 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send_json({"error": "follow_needs_stream"}, 400)
                 served = FOLLOWS.get(model, 0)
                 FOLLOWS[model] = served + 1
-                return self.stream(follow_chunks(model, FOLLOW_TEXT if served == 0 else ""))
+                # The rest of the turn only while one is running; an idle follow is one empty delta,
+                # as head-api streams it.
+                with STATUS_LOCK:
+                    live = model in HEAD_STREAMS
+                with CARDS_LOCK:
+                    live = live or model in HEAD_TURN_LIVE
+                    HEAD_TURN_LIVE.discard(model)
+                return self.stream(follow_chunks(model, FOLLOW_TEXT if live else ""))
             if path.startswith("/head"):
                 plan = (None, head_reply(body), None)
                 if "```letibot-card" in (plan[1] or ""):
@@ -1274,6 +1284,9 @@ class Handler(BaseHTTPRequestHandler):
             with CARDS_LOCK:
                 HEAD_CARDS.clear()
                 HEAD_ANSWERS.clear()
+                HEAD_FOLLOW.clear()
+                HEAD_TURN_LIVE.clear()
+                FOLLOWS.clear()
                 HEAD_TOOL.clear()
                 HEAD_TOOL.update(HEAD_TOOL_DEFAULT)
                 HEAD_CARD.clear()
