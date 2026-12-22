@@ -1,0 +1,322 @@
+"""The mock's room routes answer in head-api's own shapes, with the room's own refusals.
+
+The goldens under `fixtures/head_api/` are head-api's real answers. The mock builds its list and its
+reads from the state a spec seeds, so these tests hold them to the goldens: the same keys, the same
+window semantics, the same sentence for a line over the cap, and the same silence about a cursor
+that no read moves.
+"""
+
+import json
+import pathlib
+import sys
+import threading
+import unittest
+import urllib.error
+import urllib.parse
+import urllib.request
+from http.server import ThreadingHTTPServer
+
+HERE = pathlib.Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+import server  # noqa: E402
+
+FIXTURES = HERE / "fixtures" / "head_api"
+OWNER = "Bearer e2e-token"
+# A valid key the head does not mark owner: the rooms area is not its to read.
+VIEWER = "Bearer e2e-viewer-key"
+PROJECT_ROOM = "project/a156c9c34c8e"
+
+SERVER = None
+BASE = None
+
+
+def setUpModule():
+    global SERVER, BASE
+    SERVER = ThreadingHTTPServer(("127.0.0.1", 0), server.Handler)
+    threading.Thread(target=SERVER.serve_forever, daemon=True).start()
+    BASE = f"http://127.0.0.1:{SERVER.server_address[1]}"
+
+
+def tearDownModule():
+    SERVER.shutdown()
+    SERVER.server_close()
+
+
+def call(path, method="GET", auth=OWNER, body=None):
+    """One request to the mock, as the fork's routes make it: bearer in, JSON out."""
+    request = urllib.request.Request(BASE + path, method=method)
+    if auth is not None:
+        request.add_header("Authorization", auth)
+    data = None
+    if body is not None:
+        data = json.dumps(body).encode()
+        request.add_header("Content-Type", "application/json")
+    try:
+        with urllib.request.urlopen(request, data) as response:
+            return response.status, json.loads(response.read() or b"{}")
+    except urllib.error.HTTPError as error:
+        return error.code, json.loads(error.read() or b"{}")
+
+
+def golden(name):
+    """A head-api golden as (status, body): line 1 is `HTTP/1.1 <status>`, the rest is the body.
+    The read golden's `<ts>` is the volatile clock reading, filled with one of its own."""
+    status, _, body = (FIXTURES / name).read_text(encoding="utf-8").partition("\n")
+    return int(status.split()[1]), json.loads(body.replace("<ts>", "1766412345"))
+
+
+def seed(rooms=None, foreign=None, unreachable=False):
+    status, body = call(
+        "/_mock/head/rooms",
+        method="POST",
+        auth=None,
+        body={"rooms": rooms or [], "foreign": foreign or [], "unreachable": unreachable},
+    )
+    assert status == 200, body
+    return body
+
+
+def room_lines(count, **over):
+    """`count` lines said by an outside seat, the newest last, as a spec seeds them."""
+    return [{"text": f"line {index}", **over} for index in range(1, count + 1)]
+
+
+def reset():
+    return call("/_mock/head/reset", method="POST", auth=None, body={})
+
+
+class RoomsShape(unittest.TestCase):
+    def setUp(self):
+        reset()
+
+    def tearDown(self):
+        reset()
+
+    def test_the_list_row_has_the_golden_keys(self):
+        seed([{"room": "host", "members": 1, "lines": [{"text": "a seat says hello"}]}])
+        _, expected = golden("rooms-list.json")
+        status, body = call("/head/v1/rooms")
+        self.assertEqual(status, 200)
+        self.assertEqual(list(body), list(expected))
+        self.assertEqual(list(body["rooms"][0]), list(expected["rooms"][0]))
+        self.assertEqual(
+            body["rooms"][0], {"room": "host", "members": 1, "last_seq": 1, "unread": 1}
+        )
+
+    def test_dm_is_not_listed_and_is_read_by_its_name(self):
+        seed([{"room": "dm", "members": 2, "lines": [{"text": "a word for you"}]}])
+        _, listed = call("/head/v1/rooms")
+        self.assertEqual([row["room"] for row in listed["rooms"]], ["dm"])
+        status, body = call("/head/v1/rooms/dm/messages")
+        self.assertEqual(status, 200)
+        self.assertEqual(body["messages"][0]["text"], "a word for you")
+
+    def test_a_read_has_the_golden_row_keys_oldest_first_with_last_seq(self):
+        seed([{"room": "host", "members": 1, "lines": room_lines(3, unread=False)}])
+        _, expected = golden("rooms-read.json")
+        status, body = call("/head/v1/rooms/host/messages?last=50")
+        self.assertEqual(status, 200)
+        self.assertEqual(list(body), list(expected))
+        self.assertEqual(list(body["messages"][0]), list(expected["messages"][0]))
+        self.assertEqual([row["seq"] for row in body["messages"]], [1, 2, 3])
+        self.assertEqual(body["last_seq"], 3)
+
+    def test_since_reads_after_a_seq_and_last_is_the_newest_of_the_rest(self):
+        seed([{"room": "host", "members": 1, "lines": room_lines(10, unread=False)}])
+        _, tail = call("/head/v1/rooms/host/messages?since=7")
+        self.assertEqual([row["seq"] for row in tail["messages"]], [8, 9, 10])
+        _, window = call("/head/v1/rooms/host/messages?since=2&last=3")
+        self.assertEqual([row["seq"] for row in window["messages"]], [8, 9, 10])
+        # The window is the newest of what `since` left, and `last_seq` is the room's own newest.
+        self.assertEqual(window["last_seq"], 10)
+        _, whole = call("/head/v1/rooms/host/messages?last=4")
+        self.assertEqual([row["seq"] for row in whole["messages"]], [7, 8, 9, 10])
+
+    def test_a_thread_is_the_root_and_the_replies_under_it(self):
+        seed(
+            [
+                {
+                    "room": "host",
+                    "members": 3,
+                    "lines": [
+                        {"text": "the gate is red"},
+                        {"text": "say it again", "thread": 1},
+                        {"text": "and once more", "thread": 1},
+                        {"text": "something else"},
+                    ],
+                }
+            ]
+        )
+        _, body = call("/head/v1/rooms/host/messages?thread=1")
+        self.assertEqual([row["seq"] for row in body["messages"]], [1, 2, 3])
+        self.assertEqual([row["thread"] for row in body["messages"]], [None, 1, 1])
+        self.assertEqual(body["last_seq"], 4)
+
+    def test_reading_moves_no_unread(self):
+        seed([{"room": "host", "members": 1, "lines": room_lines(4)}])
+        _, before = call("/head/v1/rooms")
+        self.assertEqual(before["rooms"][0]["unread"], 4)
+        for _ in range(3):
+            status, _read = call("/head/v1/rooms/host/messages?last=50")
+            self.assertEqual(status, 200)
+        _, after = call("/head/v1/rooms")
+        self.assertEqual(after["rooms"][0]["unread"], 4)
+
+    def test_a_said_line_is_the_operator_s_and_answers_with_its_seq(self):
+        seed([{"room": "host", "members": 1, "lines": [{"text": "first", "unread": False}]}])
+        _, expected = golden("rooms-post-201.json")
+        status, body = call(
+            "/head/v1/rooms/host/messages", method="POST", body={"text": "second", "kind": "fyi"}
+        )
+        self.assertEqual(status, 201)
+        self.assertEqual(list(body), list(expected))
+        _, read = call("/head/v1/rooms/host/messages?last=50")
+        newest = read["messages"][-1]
+        self.assertEqual(newest["seq"], 2)
+        self.assertEqual(newest["author"], "operator")
+        self.assertEqual(newest["kind"], "operator")
+        self.assertEqual(newest["text"], "second")
+        self.assertEqual(newest["seq"], body["seq"])
+        # The seat that said a line has read it: the unread count is the lines it has not.
+        _, listed = call("/head/v1/rooms")
+        self.assertEqual(listed["rooms"][0]["unread"], 0)
+
+    def test_a_line_over_the_cap_is_the_room_s_own_refusal(self):
+        seed([{"room": "host", "members": 1, "lines": []}])
+        status, body = call(
+            "/head/v1/rooms/host/messages", method="POST", body={"text": "x" * 4001}
+        )
+        self.assertEqual(status, 400)
+        self.assertEqual(body["error"]["code"], "chat_too_long")
+        self.assertEqual(
+            body["error"]["message"],
+            "a message is at most 4000 bytes and this is 4001 - say it shorter, "
+            "or file the long part as a row and send its id",
+        )
+        # Four thousand bytes is the last line the room takes, and a four-byte emoji counts as four.
+        _, ok = call("/head/v1/rooms/host/messages", method="POST", body={"text": "x" * 4000})
+        self.assertEqual(ok["seq"], 1)
+        status, over = call("/head/v1/rooms/host/messages", method="POST", body={"text": "\U0001f642" * 1001})
+        self.assertEqual(status, 400)
+        self.assertIn("this is 4004", over["error"]["message"])
+
+    def test_a_kind_that_is_not_one_of_theirs_is_refused_before_anything_is_said(self):
+        seed([{"room": "host", "members": 1, "lines": [{"text": "only line", "unread": False}]}])
+        status, body = call(
+            "/head/v1/rooms/host/messages", method="POST", body={"text": "shout", "kind": "yell"}
+        )
+        self.assertEqual(status, 400)
+        self.assertEqual(body["error"]["code"], "invalid_kind")
+        _, read = call("/head/v1/rooms/host/messages?last=50")
+        self.assertEqual([row["seq"] for row in read["messages"]], [1])
+
+    def test_a_room_that_is_not_there_is_the_room_s_own_sentence_naming_it(self):
+        seed([{"room": "host", "members": 1, "lines": []}])
+        _, expected = golden("rooms-read-404.json")
+        status, body = call("/head/v1/rooms/nowhere/messages")
+        self.assertEqual(status, 404)
+        self.assertEqual(body["error"]["code"], "unknown_chat_room")
+        self.assertEqual(body["error"]["message"], expected["error"]["message"])
+
+    def test_a_room_of_another_box_is_not_yours_to_read(self):
+        seed([{"room": "host", "members": 1, "lines": []}], foreign=["project/deadbeef"])
+        status, body = call("/head/v1/rooms/project/deadbeef/messages")
+        self.assertEqual(status, 404)
+        self.assertEqual(body["error"]["code"], "not_your_room")
+
+    def test_no_coordinator_is_answered_and_never_an_empty_list(self):
+        seed([{"room": "host", "members": 1, "lines": [{"text": "one"}]}], unreachable=True)
+        for path in ("/head/v1/rooms", "/head/v1/rooms/host/messages"):
+            status, body = call(path)
+            self.assertEqual(status, 503, path)
+            self.assertEqual(body["error"]["code"], "room_unreachable", path)
+            self.assertIn("/run/letibot/room.sock", body["error"]["message"], path)
+        status, body = call("/head/v1/rooms/host/messages", method="POST", body={"text": "hello"})
+        self.assertEqual(status, 503)
+        self.assertEqual(body["error"]["code"], "room_unreachable")
+
+    def test_a_key_that_is_not_the_owner_s_reads_nothing(self):
+        seed([{"room": "host", "members": 1, "lines": [{"text": "operator's mail"}]}])
+        for method, body in (("GET", None), ("POST", {"text": "as the operator"})):
+            status, refusal = call("/head/v1/rooms/host/messages", method=method, auth=VIEWER, body=body)
+            self.assertEqual(status, 403, method)
+            self.assertEqual(refusal["error"]["code"], "not_owner", method)
+        status, refusal = call("/head/v1/rooms", auth=VIEWER)
+        self.assertEqual(status, 403)
+        self.assertEqual(refusal["error"]["code"], "not_owner")
+        status, refusal = call("/head/v1/rooms/events", auth=VIEWER)
+        self.assertEqual(status, 403)
+        _, read = call("/head/v1/rooms/host/messages")
+        self.assertEqual([row["seq"] for row in read["messages"]], [1])
+
+    def test_a_to_is_a_dm_and_not_a_line_in_the_room_it_was_addressed_from(self):
+        seed([{"room": "host", "members": 3, "lines": [{"text": "first", "unread": False}]}])
+        status, body = call(
+            "/head/v1/rooms/host/messages",
+            method="POST",
+            body={"text": "a word for you", "to": "writer@box2"},
+        )
+        self.assertEqual(status, 201)
+        # The room answers a seq from its own counter and keeps its log to itself.
+        self.assertEqual(body["seq"], 2)
+        _, read = call("/head/v1/rooms/host/messages?last=50")
+        self.assertEqual([row["seq"] for row in read["messages"]], [1])
+        # The next line in the room takes the seq after the one the DM used.
+        _, next_line = call("/head/v1/rooms/host/messages", method="POST", body={"text": "next"})
+        self.assertEqual(next_line["seq"], 3)
+
+    def test_a_room_id_holding_a_slash_is_read_percent_encoded(self):
+        seed([{"room": PROJECT_ROOM, "members": 4, "lines": [{"text": "in the project room"}]}])
+        status, body = call(
+            f"/head/v1/rooms/{urllib.parse.quote(PROJECT_ROOM, safe='')}/messages?last=50"
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(body["messages"][0]["text"], "in the project room")
+
+    def test_a_line_said_while_a_stream_is_open_reaches_it_as_one_row(self):
+        seed([{"room": "host", "members": 2, "lines": [{"text": "before", "unread": False}]}])
+        request = urllib.request.Request(BASE + "/head/v1/rooms/events")
+        request.add_header("Authorization", OWNER)
+        stream = urllib.request.urlopen(request)
+        try:
+            status, body = call(
+                "/head/v1/rooms/host/messages",
+                method="POST",
+                body={"text": "said while you were watching", "thread": 1},
+            )
+            self.assertEqual(status, 201)
+            header = stream.readline().decode().strip()
+            data = stream.readline().decode().strip()
+            self.assertEqual(header, "event: message")
+            self.assertTrue(data.startswith("data: "))
+            row = json.loads(data[len("data: ") :])
+            # One row of the read shape: the same seven keys a read answers with, and no room key.
+            _, expected = golden("rooms-read.json")
+            self.assertEqual(list(row), list(expected["messages"][0]))
+            self.assertEqual(row["seq"], body["seq"])
+            self.assertEqual(row["text"], "said while you were watching")
+            self.assertEqual(row["thread"], 1)
+            self.assertEqual(row["kind"], "operator")
+            self.assertEqual(stream.readline().decode(), "\n")
+        finally:
+            stream.close()
+
+    def test_a_line_said_by_another_seat_is_not_the_operator_s(self):
+        seed([{"room": "host", "members": 2, "lines": []}])
+        status, body = call(
+            "/_mock/head/rooms/say",
+            method="POST",
+            auth=None,
+            body={"room": "host", "text": "from the writer", "author": "writer@box2"},
+        )
+        self.assertEqual(status, 201)
+        _, read = call("/head/v1/rooms/host/messages?last=50")
+        self.assertEqual(read["messages"][0]["author"], "writer@box2")
+        self.assertEqual(read["messages"][0]["kind"], "session")
+        # A line the seat never said is unread mail, whatever a read did after it.
+        _, listed = call("/head/v1/rooms")
+        self.assertEqual(listed["rooms"][0]["unread"], 1)
+
+
+if __name__ == "__main__":
+    unittest.main()

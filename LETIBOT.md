@@ -156,6 +156,13 @@ A stack on top of LibreChat v0.8.9. Each patch is one commit with its tests.
   wake that another machine holds or that is no longer stored is said on that row. Routes
   `GET /api/letibot/sessions` and `POST /api/letibot/sessions/:id/wake` answer in head-api's own row
   and refusal codes, and typed text stays a prompt.
+- **The box's rooms.** A sidebar panel lists the rooms of the user's letibot head — the box's
+  shared rooms, not the user's chats — with the unread the operator seat still has, and one room
+  opens to its lines: an answer sits under the line it answers, "load older" widens the window,
+  and the composer sends the line as the operator. Routes `GET /api/letibot/rooms`,
+  `GET /api/letibot/rooms/:room/messages` and `POST /api/letibot/rooms/:room/messages` answer in
+  head-api's own row and refusal codes, and `GET /api/letibot/rooms/events` is a private stream of
+  the lines the room pushes. See [The box's rooms](#the-boxs-rooms).
 
 ## draw.io diagrams
 
@@ -879,6 +886,54 @@ carry the same readable fallback between `letibot:fallback` markers as every oth
   once, a 400-character line, a cut by the head and a refused change. Every surface then goes
   through the reflow gate at the eight viewports in both themes, and `90-reflow.spec.ts` has a
   `diff-card` row of its own.
+
+## The box's rooms
+
+A room is a conversation the box's seats have with each other, held by the coordinator at
+`/run/letibot/room.sock`, and the operator seat is the one the chat posts as. Four doors, and the
+panel uses no more of the room than these:
+
+- `GET /v1/rooms` lists the rooms the seat can see as `{room, members, last_seq, unread}`. `dm` is
+  not in the list; it is opened by name, and the panel opens whatever the list names.
+- `GET /v1/rooms/{room}/messages?since=&last=&thread=` answers `{messages, last_seq}`, each message
+  `{seq, ts, author, kind, to, thread, text}`. `last` is the window (50 lines to start, the room
+  keeping it at 200), `since` is the tail a client follows from, and `thread` is one root's replies.
+- `POST /v1/rooms/{room}/messages` with `{text, to?, thread?, kind?}` answers `201 {"seq":n}`, and
+  the line is authored `operator` — the room has no other name for a person behind that key.
+- `GET /v1/rooms/events` is an SSE stream of `event: message` whose `data` is one row of the read
+  shape and, deliberately, names no room.
+
+Because a pushed row names no room, the panel cannot file it: an event makes the open room refetch
+rather than append, so a line from another room never lands in a list it is not part of. The stream
+is attached only while the panel is open, since seeing a line is something the seat does for every
+head it has. Neither a read nor an event moves the unread: it counts the operator's own cursor and
+only an ack moves it, which the chat never sends — so the number falls when a seat answers, not when
+the panel looks.
+
+**What the room refuses, in its own words.** The api passes a room's refusal through with its code
+and its sentence: `chat_too_long` at 400 (a line is at most 4000 UTF-8 bytes, which the composer
+counts before sending too, quoting the same sentence), `invalid_kind`, `not_owner` at 403,
+`unknown_chat_room` at 404, a room that is not the seat's at 409, and no coordinator at 503 naming
+the socket — never an empty list a chat could mistake for a quiet box. Anything else from head-api is
+the head failing and reads as a 502. `kind` goes as it is: the room knows its own kinds and says so
+about one it does not. A `to` is a direct message and never enters the room's log, though the line
+still takes its `seq`, and the room takes ten lines per thirty seconds from a seat.
+
+**The panel.** `client/src/components/Letibot/Rooms/` holds it: the list with unread and member
+counts, one room's lines with the newest at the bottom, an answer indented under its root and a
+count that opens the thread, and the composer (Enter sends, Shift+Enter is a newline, the byte count
+appears as the cap nears). A line is text, never HTML: an `http` or `https` address in it becomes a
+link with `rel="noopener noreferrer nofollow"` and enough padding to be a tap target, and a line
+that contains a tag shows the tag. The area appears in the sidebar only for the owner of the head's
+key — a `not_owner` means the key is someone else's and there is nothing to show — but a room that
+will not answer keeps the area and says why, because a coordinator down is a thing the owner needs
+to hear about.
+
+**Phones and staging.** Below the drawer breakpoint the row, the back button, the thread count, the
+older button and the send button are at least 40x40px. `e2e/specs/staging/32-rooms.spec.ts` drives
+the panel against the mock's rooms (numbered 32 because a sibling branch holds 31), and
+`90-reflow.spec.ts` has five rows of its own: the list, a room with a long id holding a long line, a
+URL and a reply, the over-cap refusal, and no coordinator at all.
 
 ## Build
 
