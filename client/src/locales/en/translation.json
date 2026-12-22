@@ -42,7 +42,7 @@
   "com_social_relation_colleague": "Colleague",
   "com_social_relation_family": "Family",
   "com_social_relation_friend": "Friend",
-  "com_social_relation_other": "Other",
+  "com_social_relation_other_choice": "Other",
   "com_social_remove_contact": "Remove contact {{name}}",
   "com_social_remove_from_group": "Remove {{name}} from {{group}}",
   "com_social_remove_member": "Remove {{name}} from this chat",
