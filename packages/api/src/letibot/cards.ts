@@ -6,7 +6,7 @@
  * `{ model, req_id, choice }` or `{ model, req_id, text }`. A chat completion is never an answer:
  * the client posts here instead of sending the choice as a message.
  */
-import { extractEnvVariable, normalizeEndpointName } from 'librechat-data-provider';
+import { extractEnvVariable, isLetibotEndpoint } from 'librechat-data-provider';
 import { logger } from '@librechat/data-schemas';
 import type { TEndpoint } from 'librechat-data-provider';
 import type { AppConfig } from '@librechat/data-schemas';
@@ -78,7 +78,6 @@ export interface LetibotAnswerRequest extends LetibotCardsRequest {
   text?: string;
 }
 
-const DEFAULT_ENDPOINT = 'letibot';
 const DEFAULT_TIMEOUT_MS = 15_000;
 /** How long the look at the card list may take before the answer goes on without it. */
 const ANSWER_PEEK_MS = 2_000;
@@ -88,12 +87,7 @@ const present = (value: unknown): value is string =>
   typeof value === 'string' && value.trim() !== '';
 
 /** Whether a custom endpoint is a letibot session: named `letibot`, or marked for pairing. */
-export function isLetibotEndpoint(endpoint: Partial<TEndpoint>): boolean {
-  return (
-    normalizeEndpointName(endpoint.name ?? '') === DEFAULT_ENDPOINT ||
-    endpoint.letibotPairing === true
-  );
-}
+export { isLetibotEndpoint };
 
 /** head-api's `{"error":"stale"}` or `{"error":{"message":"…"}}`, or our own wording. */
 function headError(data: unknown, fallback: string): string {
