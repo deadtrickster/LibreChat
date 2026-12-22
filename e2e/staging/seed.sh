@@ -6,8 +6,12 @@ set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
 : "${E2E_PASSWORD:=staging-pass-1}"
-API=librechat-staging-api-1
-MONGO=librechat-staging-mongodb-1
+API="$(container_id api)"
+MONGO="$(container_id mongodb)"
+if [[ -z "$API" || -z "$MONGO" ]]; then
+	log "staging is not up under project $STAGING_PROJECT; up.sh first"
+	exit 1
+fi
 
 create_user() {
 	local email=$1 name=$2 username=$3

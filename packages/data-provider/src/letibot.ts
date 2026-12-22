@@ -69,6 +69,8 @@ export type LetibotFileDiffContract = {
   removed: number;
   truncated: boolean;
   hunks: LetibotHunkContract[];
+  /** Why the call did not apply and the two sides are only what it proposed; empty once applied. */
+  note: string;
 };
 
 /** One row of a turn's `letibot-files` fence: a path and its counts, no diff. */
@@ -204,6 +206,7 @@ function fileDiff(value: unknown): LetibotFileDiffContract | null {
     removed: count(value.removed),
     truncated: value.truncated === true,
     hunks: Array.isArray(value.hunks) ? value.hunks.map(diffHunk).filter(defined) : [],
+    note: typeof value.note === 'string' ? value.note.trim() : '',
   };
 }
 

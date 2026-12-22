@@ -75,8 +75,8 @@ stop_swapper() {
 }
 
 collect_logs() {
-	docker logs librechat-staging-api-1 >"$REPORT/api.log" 2>&1 || true
-	docker logs librechat-staging-mock-1 >"$REPORT/mock.log" 2>&1 || true
+	docker logs "$(container_id api)" >"$REPORT/api.log" 2>&1 || true
+	docker logs "$(container_id mock)" >"$REPORT/mock.log" 2>&1 || true
 }
 
 mkdir -p "$REPORT"

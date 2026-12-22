@@ -312,14 +312,23 @@ describe('the diff contract', () => {
   };
 
   test('an edit tool carries its file diffs with hunks and lines', () => {
-    expect(toolOf(toolWith({ edits: [edit] })).edits).toEqual([edit]);
+    expect(toolOf(toolWith({ edits: [edit] })).edits).toEqual([{ ...edit, note: '' }]);
+  });
+
+  test("a refused edit carries the head's note, trimmed; an applied one carries none", () => {
+    const refused = toolOf(toolWith({ edits: [{ ...edit, note: '  old text not found  ' }] }))
+      .edits[0];
+    expect(refused.note).toBe('old text not found');
+    expect(toolOf(toolWith({ edits: [{ ...edit, note: 7 }] })).edits[0].note).toBe('');
   });
 
   test('a tool without edits has an empty list, and a bad one is dropped', () => {
     expect(toolOf(toolWith({})).edits).toEqual([]);
     expect(toolOf(toolWith({ edits: 'nope' })).edits).toEqual([]);
     // A record with no path is not a file diff.
-    expect(toolOf(toolWith({ edits: [{ added: 2 }, edit] })).edits).toEqual([edit]);
+    expect(toolOf(toolWith({ edits: [{ added: 2 }, edit] })).edits).toEqual([
+      { ...edit, note: '' },
+    ]);
   });
 
   test('a diff fills in what the head left out and reads an unknown op as context', () => {
@@ -341,6 +350,7 @@ describe('the diff contract', () => {
         added: 0,
         removed: 0,
         truncated: false,
+        note: '',
         hunks: [
           {
             old_start: 0,
