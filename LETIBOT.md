@@ -429,7 +429,10 @@ mermaid_token_file = "~/.config/letibot/mermaid.token"
 
 Nothing else needs configuring; the other patches use LibreChat's existing settings.
 A letibot session is an ordinary custom endpoint: its name, base URL and per-account token
-(`apiKey: user_provided`) are deployment settings and are not part of this repository.
+(`apiKey: user_provided`) are deployment settings and are not part of this repository. Its replies
+are headed by the session: `sender` is the model (`artifacts@box1`), saved with the reply and shown
+while it streams, whatever `modelLabel`, spec label or `modelDisplayLabel` the endpoint sets
+(`resolveSender` in `packages/api/src/agents/sender.ts` and in `packages/chat/src/core/turns/`).
 
 ## Waiting letibot cards
 
