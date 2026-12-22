@@ -317,12 +317,18 @@ export const LETIBOT_ENDPOINT = 'letibot';
 /** One card head-api holds open for a session, as `GET /api/letibot/cards` forwards it. */
 export type LetibotHeadCard = {
   req_id: string;
-  kind: 'question' | 'permission';
+  /**
+   * What the card asks for. `sudo` and `secret` are answered with a value that is never kept,
+   * `text` with a plain one; both go by the secret route, never as a message.
+   */
+  kind: 'question' | 'permission' | 'sudo' | 'secret' | 'text';
   title: string;
   body: string;
   choices: { index: number; label: string }[];
   free_reply: boolean;
   created_ms: number;
+  /** Whether the answer field hides what is typed. A secret is masked unless head-api says not. */
+  masked?: boolean;
   /** Whose card it is: this session's own, or a board question relayed onto it. */
   owner?: 'session' | 'board';
   /** The asking seat's handle (`name@box`), or a raw seat id head-api still sends. */
@@ -343,6 +349,18 @@ export type LetibotAnswerPayload = {
   conversation_id?: string;
   choice?: number;
   text?: string;
+};
+
+/**
+ * A value for one secret or text card, or the refusal of it. This is the only payload that ever
+ * carries a value, and the server forwards it to head-api and keeps nothing.
+ */
+export type LetibotSecretPayload = {
+  endpoint: string;
+  model: string;
+  req_id: string;
+  value?: string;
+  refuse?: true;
 };
 
 /** Open cards of one letibot conversation, as the sidebar badge and the island read them. */
