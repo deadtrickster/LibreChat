@@ -1,11 +1,17 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useAtomValue, useSetAtom } from 'jotai';
+import { Eye, EyeOff, KeyRound, Lock } from 'lucide-react';
 import { cn, disabledInkClasses } from '@librechat/client';
 import { LETIBOT_ENDPOINT, QueryKeys } from 'librechat-data-provider';
-import type { LetibotAnswerPayload, LetibotHeadCard } from 'librechat-data-provider';
+import type {
+  LetibotAnswerPayload,
+  LetibotCardsResponse,
+  LetibotHeadCard,
+} from 'librechat-data-provider';
 import {
   letibotCardsKey,
+  submitLetibotCardSecret,
   useAnswerLetibotCardMutation,
   useLetibotCardsQuery,
 } from '~/data-provider/Letibot/cards';
@@ -14,6 +20,14 @@ import { isLetibotCardsHidden, setLetibotCardsHidden } from './storage';
 import { isRequestedCard, letibotCardRequestAtom } from './state';
 
 const SWIPE_MIN_PX = 40;
+
+/** The kinds whose answer is a value the dock only forwards: never a choice, never a message. */
+const VALUE_KINDS: readonly LetibotHeadCard['kind'][] = ['sudo', 'secret', 'text'];
+const isValueCard = (card: LetibotHeadCard): boolean => VALUE_KINDS.includes(card.kind);
+
+/** A sudo or secret answer hides what is typed, unless head-api says the value is not sensitive. */
+const isMaskedCard = (card: LetibotHeadCard): boolean =>
+  card.kind !== 'text' && card.masked !== false;
 
 /** A board seat as a person reads it: a handle as it is, a raw id as its box, never the id. */
 function boardSeatLabel(card: LetibotHeadCard): string {
@@ -83,6 +97,24 @@ export default function LetibotCardDock({
   const [hidden, setHidden] = useState(false);
   const [text, setText] = useState('');
   const [error, setError] = useState('');
+  /* A card's value lives here and nowhere else: not in an atom, not in the query cache, not in
+   * storage. The ref is what lets the field itself be emptied when this component goes away. */
+  const [value, setValue] = useState('');
+  const [revealed, setRevealed] = useState(false);
+  const [sending, setSending] = useState(false);
+  const valueNode = useRef<HTMLInputElement | null>(null);
+  /* A callback ref is the one moment the field exists and is leaving: React hands the node back
+   * before it drops it, so the value goes with the node instead of resting in it until GC. */
+  const valueRef = useCallback((node: HTMLInputElement | null) => {
+    if (node != null) {
+      valueNode.current = node;
+      return;
+    }
+    if (valueNode.current != null) {
+      valueNode.current.value = '';
+    }
+    valueNode.current = null;
+  }, []);
   const dockRef = useRef<HTMLDivElement>(null);
   const touchStart = useRef<number | null>(null);
   const wasGenerating = useRef(false);
@@ -91,6 +123,8 @@ export default function LetibotCardDock({
     setSelectedId(null);
     setText('');
     setError('');
+    setValue('');
+    setRevealed(false);
     setHidden(conversationId ? isLetibotCardsHidden(conversationId) : false);
   }, [conversationId]);
 
@@ -137,11 +171,13 @@ export default function LetibotCardDock({
   );
   const current: LetibotHeadCard | undefined = cards[index];
   const currentId = current?.req_id;
-  const busy = answer.isLoading && answer.variables?.req_id === currentId;
+  const busy = sending || (answer.isLoading && answer.variables?.req_id === currentId);
 
   useEffect(() => {
     setText('');
     setError('');
+    setValue('');
+    setRevealed(false);
   }, [currentId]);
 
   const move = useCallback(
@@ -188,6 +224,45 @@ export default function LetibotCardDock({
       );
     },
     [active, answer, cards, conversationId, endpoint, generationActive, index, model, queryClient],
+  );
+
+  /**
+   * Forward one value card's answer, or its refusal. The value is read from state at the moment of
+   * the act, sent once, and dropped from state on the way out whether head-api took it or refused
+   * it: nothing here keeps it, settles a message, or repeats it back.
+   */
+  const sendValue = useCallback(
+    async (card: LetibotHeadCard, payload: { value?: string; refuse?: true }) => {
+      if (!active || !endpoint || !model || sending) {
+        return;
+      }
+      const neighbour = cards.length > 1 ? cards[(index + 1) % cards.length].req_id : null;
+      setError('');
+      setSending(true);
+      const outcome = await submitLetibotCardSecret({
+        endpoint,
+        model,
+        req_id: card.req_id,
+        ...payload,
+      });
+      setValue('');
+      setRevealed(false);
+      setSending(false);
+      if (!outcome.ok) {
+        setError(outcome.status === 404 ? 'This request is no longer waiting' : outcome.error);
+        return;
+      }
+      queryClient.setQueryData<LetibotCardsResponse>(
+        letibotCardsKey(endpoint, model),
+        (previous) =>
+          previous == null
+            ? previous
+            : { cards: previous.cards.filter((entry) => entry.req_id !== card.req_id) },
+      );
+      void queryClient.invalidateQueries([QueryKeys.letibotOpenCards]);
+      setSelectedId(neighbour && neighbour !== card.req_id ? neighbour : null);
+    },
+    [active, cards, endpoint, index, model, queryClient, sending],
   );
 
   if (isLoading || !current) {
@@ -301,9 +376,23 @@ export default function LetibotCardDock({
         </p>
       )}
       <div className="flex items-center gap-2">
-        <span className="text-status-info text-sm" aria-hidden="true">
-          {current.kind === 'permission' ? '!' : '?'}
-        </span>
+        {current.kind === 'sudo' || current.kind === 'secret' ? (
+          <span
+            className="text-status-warning inline-flex shrink-0"
+            aria-hidden="true"
+            data-testid="letibot-card-icon"
+          >
+            {current.kind === 'sudo' ? (
+              <KeyRound className="h-4 w-4" />
+            ) : (
+              <Lock className="h-4 w-4" />
+            )}
+          </span>
+        ) : (
+          <span className="text-status-info text-sm" aria-hidden="true">
+            {current.kind === 'permission' ? '!' : '?'}
+          </span>
+        )}
         <h3
           data-testid="letibot-card-title"
           className={cn(
@@ -359,9 +448,92 @@ export default function LetibotCardDock({
         </button>
       </div>
       {current.body.length > 0 && (
-        <p className="text-text-primary mt-1.5 text-sm whitespace-pre-wrap">{current.body}</p>
+        <p
+          data-testid="letibot-card-body"
+          className={cn(
+            'text-text-primary mt-1.5 text-sm whitespace-pre-wrap',
+            /* A command waiting for a password reads as a command, not as prose. */
+            isValueCard(current) && 'font-mono text-xs',
+          )}
+        >
+          {current.body}
+        </p>
       )}
-      {current.choices.length > 0 && (
+      {isValueCard(current) && (
+        <div className="mt-2 flex flex-col gap-2">
+          <div className="flex items-center gap-2">
+            <input
+              ref={valueRef}
+              data-testid="letibot-secret-input"
+              type={isMaskedCard(current) && !revealed ? 'password' : 'text'}
+              aria-label={isMaskedCard(current) ? 'Value for this request' : 'Answer to this card'}
+              placeholder={isMaskedCard(current) ? 'Password…' : 'Type your answer…'}
+              /* `new-password`, not `off`: a password manager honours the first and offers to save
+               * with the second. Nothing typed here is a password worth keeping. */
+              autoComplete="new-password"
+              spellCheck={false}
+              autoCapitalize="off"
+              autoCorrect="off"
+              value={value}
+              disabled={busy}
+              onChange={(event) => setValue(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter') {
+                  event.preventDefault();
+                  event.stopPropagation();
+                  if (!busy && value !== '') {
+                    void sendValue(current, { value });
+                  }
+                }
+              }}
+              className="border-border-medium bg-surface-primary text-text-primary placeholder:text-text-secondary min-w-0 flex-1 rounded-lg border px-2.5 py-1 text-sm"
+            />
+            {isMaskedCard(current) && (
+              <button
+                type="button"
+                data-testid="letibot-secret-toggle"
+                aria-label={revealed ? 'Hide the value' : 'Show the value'}
+                aria-pressed={revealed}
+                disabled={busy}
+                onClick={() => setRevealed((shown) => !shown)}
+                className={cn(
+                  'text-text-secondary hover:text-text-primary inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg',
+                  disabledInkClasses,
+                )}
+              >
+                {revealed ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+              </button>
+            )}
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              data-testid="letibot-secret-send"
+              disabled={busy || value === ''}
+              onClick={() => void sendValue(current, { value })}
+              className={cn(
+                'bg-surface-inverted text-text-inverted hover:bg-surface-inverted-hover rounded-lg px-3 py-1 text-sm font-medium',
+                disabledInkClasses,
+              )}
+            >
+              {localize('com_ui_letibot_send')}
+            </button>
+            <button
+              type="button"
+              data-testid="letibot-secret-cancel"
+              disabled={busy}
+              onClick={() => void sendValue(current, { refuse: true })}
+              className={cn(
+                'border-border-medium bg-surface-primary text-text-primary hover:bg-surface-tertiary rounded-lg border px-2.5 py-1 text-sm',
+                disabledInkClasses,
+              )}
+            >
+              {localize('com_ui_cancel')}
+            </button>
+          </div>
+        </div>
+      )}
+      {!isValueCard(current) && current.choices.length > 0 && (
         <div className="mt-2 flex flex-wrap gap-2">
           {current.choices.map((choice, position) => (
             <button
@@ -380,7 +552,7 @@ export default function LetibotCardDock({
           ))}
         </div>
       )}
-      {current.free_reply && (
+      {!isValueCard(current) && current.free_reply && (
         <div className="mt-2 flex items-center gap-2">
           <input
             type="text"

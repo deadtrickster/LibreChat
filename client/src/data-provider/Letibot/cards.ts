@@ -4,12 +4,14 @@ import type {
   LetibotAnswerPayload,
   LetibotCardsResponse,
   LetibotOpenCards,
+  LetibotSecretPayload,
 } from 'librechat-data-provider';
 
 /** The fork's card routes; every one carries the user's own stored letibot key server-side. */
 export const letibotCardsUrl = (endpoint: string, model: string): string =>
   `${apiBaseUrl()}/api/letibot/cards?endpoint=${encodeURIComponent(endpoint)}&model=${encodeURIComponent(model)}`;
 export const letibotAnswerUrl = (): string => `${apiBaseUrl()}/api/letibot/cards/answer`;
+export const letibotSecretUrl = (): string => `${apiBaseUrl()}/api/letibot/cards/secret`;
 export const letibotOpenCardsUrl = (): string => `${apiBaseUrl()}/api/letibot/cards/open`;
 export const letibotEventsUrl = (): string => `${apiBaseUrl()}/api/letibot/events`;
 
@@ -45,6 +47,41 @@ export const answerLetibotCard = async (
 
 /** A missed notify push still settles within this interval. */
 export const LETIBOT_CARDS_POLL_MS = 30_000;
+
+/**
+ * One card's value, or the refusal of it, on its way to the server. The outcome names what happened
+ * and never carries back what was sent.
+ */
+export type LetibotSecretOutcome =
+  | { ok: true; accepted: boolean }
+  | { ok: false; status: number; error: string };
+
+/**
+ * Send the value of one secret or text card. This is a plain call and not a mutation on purpose: a
+ * mutation keeps the variables it was called with, in the query cache, for as long as the cache
+ * lives, and a value is not something to keep.
+ */
+export const submitLetibotCardSecret = async (
+  payload: LetibotSecretPayload,
+): Promise<LetibotSecretOutcome> => {
+  try {
+    const result = (await request.post(letibotSecretUrl(), payload)) as
+      | { accepted?: boolean }
+      | undefined;
+    return { ok: true, accepted: result?.accepted === true };
+  } catch (error) {
+    const status = (error as { response?: { status?: number } })?.response?.status ?? 0;
+    const message = (error as { response?: { data?: { error?: unknown } } })?.response?.data?.error;
+    return {
+      ok: false,
+      status,
+      error:
+        typeof message === 'string' && message.trim()
+          ? message.trim()
+          : 'The value could not be sent',
+    };
+  }
+};
 
 /** The session's open cards, oldest first. */
 export const useLetibotCardsQuery = (endpoint: string, model: string, enabled = true) =>
