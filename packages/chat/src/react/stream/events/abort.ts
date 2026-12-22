@@ -8,6 +8,7 @@ import {
   resolveErrorTurn,
   createErrorMessage,
   mergeErrorMessages,
+  keepArrivedMessages,
   keepLocalCodeApprovalMode,
   resolveSettledErrorReadState,
 } from '../../../core';
@@ -95,7 +96,15 @@ export default function useAbortHandlers(
         getMessages,
         isNewConversationRoute: navigation.conversationId === Constants.NEW_CONVO,
       });
-      const finalMessages = mergeErrorMessages({ ...submission, errorMessage: errorResponse });
+      const cachedMessages = queryClient.getQueryData<TMessage[]>([
+        QueryKeys.messages,
+        conversationId,
+      ]);
+      const finalMessages = keepArrivedMessages({
+        finalMessages: mergeErrorMessages({ ...submission, errorMessage: errorResponse }),
+        cachedMessages,
+        submission,
+      });
       setMessages(finalMessages);
       queryClient.setQueryData<TMessage[]>([QueryKeys.messages, conversationId], finalMessages);
       const settled = resolveSettledErrorReadState({ data, submission, conversationId });
