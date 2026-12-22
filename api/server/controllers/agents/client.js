@@ -251,6 +251,16 @@ const {
 } = require('librechat-data-provider');
 const { getAuthors, prependAuthor } = require('~/server/services/Collab');
 const { noteTurnError, noteTurnSucceeded } = require('~/server/services/Endpoints/availability');
+/**
+ * The picker's name for a turn's endpoint: a custom endpoint is its own name, while the
+ * ephemeral agent behind it carries the provider (openAI) that the picker never lists.
+ */
+function pickerEndpointOf(client) {
+  if (client.options.endpointType === 'custom' || client.options.agent?.provider == null) {
+    return client.options.endpoint;
+  }
+  return client.options.agent.provider;
+}
 const { withCardText } = require('~/server/services/Personas/cards');
 const { filterFilesByAgentAccess } = require('~/server/services/Files/permissions');
 const { encodeAndFormat } = require('~/server/services/Files/images/encode');
@@ -5358,7 +5368,7 @@ class AgentClient extends BaseClient {
         /* The provider itself may be out: this is what greys the endpoint in the picker until a
          * probe says otherwise. A rate limit or a bad minute is not marked. */
         noteTurnError({
-          endpoint: this.options.agent?.provider ?? this.options.endpoint,
+          endpoint: pickerEndpointOf(this),
           model: this.model,
           error: err,
         });
@@ -5397,7 +5407,7 @@ class AgentClient extends BaseClient {
       await this.settleActivityLabels();
       /* A chat that stayed on a marked endpoint and got its answer proves the provider is back. */
       noteTurnSucceeded({
-        endpoint: this.options.agent?.provider ?? this.options.endpoint,
+        endpoint: pickerEndpointOf(this),
         contentParts: this.contentParts,
         aborted: abortController?.signal?.aborted === true,
       });
@@ -6096,7 +6106,7 @@ class AgentClient extends BaseClient {
         /* The provider itself may be out: this is what greys the endpoint in the picker until a
          * probe says otherwise. A rate limit or a bad minute is not marked. */
         noteTurnError({
-          endpoint: this.options.agent?.provider ?? this.options.endpoint,
+          endpoint: pickerEndpointOf(this),
           model: this.model,
           error: err,
         });
@@ -6125,7 +6135,7 @@ class AgentClient extends BaseClient {
       await this.settleActivityLabels();
       /* A chat that stayed on a marked endpoint and got its answer proves the provider is back. */
       noteTurnSucceeded({
-        endpoint: this.options.agent?.provider ?? this.options.endpoint,
+        endpoint: pickerEndpointOf(this),
         contentParts: this.contentParts,
         aborted: abortController?.signal?.aborted === true,
       });
