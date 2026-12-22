@@ -26,6 +26,8 @@ const {
   getCustomEndpointConfig,
   summarizeOpenCards,
   fetchLetibotCards,
+  fetchLetibotSessions,
+  wakeLetibotSession,
   answerLetibotCard,
   interruptLetibotSession,
   submitLetibotCardSecret,
@@ -308,8 +310,8 @@ router.post('/notify', async (req, res) => {
   }
 });
 
-/** The user's own stored key is the only key a request to head-api carries. */
-const cardsDeps = () => ({ getUserKeyValues });
+/** The user's own stored key is the only key a letibot request carries. */
+const letibotDeps = () => ({ getUserKeyValues });
 
 /** The same, and the user's conversation by id: a stop may name the chat and not the session. */
 const sessionDeps = () => ({
@@ -449,7 +451,7 @@ async function settleAnsweredCard({ userId, conversationId, reqId, card, choice,
 router.get('/cards', requireJwtAuth, configMiddleware, async (req, res) => {
   const endpoint = typeof req.query.endpoint === 'string' ? req.query.endpoint.trim() : '';
   const model = typeof req.query.model === 'string' ? req.query.model : '';
-  const result = await fetchLetibotCards(cardsDeps(), {
+  const result = await fetchLetibotCards(letibotDeps(), {
     appConfig: req.config,
     userId: req.user.id,
     endpoint,
@@ -465,7 +467,7 @@ router.get('/cards', requireJwtAuth, configMiddleware, async (req, res) => {
 router.post('/cards/answer', requireJwtAuth, configMiddleware, async (req, res) => {
   const body = req.body ?? {};
   const endpoint = typeof body.endpoint === 'string' ? body.endpoint.trim() : '';
-  const result = await answerLetibotCard(cardsDeps(), {
+  const result = await answerLetibotCard(letibotDeps(), {
     appConfig: req.config,
     userId: req.user.id,
     endpoint,
@@ -498,7 +500,7 @@ router.post('/cards/answer', requireJwtAuth, configMiddleware, async (req, res) 
 router.post('/cards/secret', requireJwtAuth, configMiddleware, async (req, res) => {
   const body = req.body ?? {};
   const endpoint = typeof body.endpoint === 'string' ? body.endpoint.trim() : '';
-  const result = await submitLetibotCardSecret(cardsDeps(), {
+  const result = await submitLetibotCardSecret(letibotDeps(), {
     appConfig: req.config,
     userId: req.user.id,
     endpoint,
@@ -527,7 +529,7 @@ router.get('/cards/open', requireJwtAuth, configMiddleware, async (req, res) => 
     .sort({ updatedAt: -1 })
     .limit(200)
     .lean();
-  const summary = await summarizeOpenCards(cardsDeps(), {
+  const summary = await summarizeOpenCards(letibotDeps(), {
     appConfig: req.config,
     userId: req.user.id,
     conversations: rows.map((row) => ({
@@ -563,13 +565,13 @@ function sessionAnswer(res, result, pick) {
  * and is what the header's chip shows. Every call goes out with the user's own stored key.
  */
 router.get('/models', requireJwtAuth, configMiddleware, async (req, res) => {
-  const result = await fetchLetibotModels(cardsDeps(), sessionRequest(req));
+  const result = await fetchLetibotModels(letibotDeps(), sessionRequest(req));
   return sessionAnswer(res, result, (ok) => ({ current: ok.current, models: ok.models }));
 });
 
 router.post('/model', requireJwtAuth, configMiddleware, async (req, res) => {
   const body = req.body ?? {};
-  const result = await switchLetibotModel(cardsDeps(), {
+  const result = await switchLetibotModel(letibotDeps(), {
     ...sessionRequest(req),
     llm: typeof body.llm === 'string' ? body.llm : '',
     when: typeof body.when === 'string' ? body.when : undefined,
@@ -580,7 +582,7 @@ router.post('/model', requireJwtAuth, configMiddleware, async (req, res) => {
 /** 200 sets the mode; 202 means head-api raised a consent card, named by `pending_card`. */
 router.post('/mode', requireJwtAuth, configMiddleware, async (req, res) => {
   const body = req.body ?? {};
-  const result = await setLetibotMode(cardsDeps(), {
+  const result = await setLetibotMode(letibotDeps(), {
     ...sessionRequest(req),
     mode: typeof body.mode === 'string' ? body.mode : '',
   });
@@ -593,7 +595,7 @@ router.post('/mode', requireJwtAuth, configMiddleware, async (req, res) => {
 });
 
 router.get('/status', requireJwtAuth, configMiddleware, async (req, res) => {
-  const result = await fetchLetibotStatus(cardsDeps(), sessionRequest(req));
+  const result = await fetchLetibotStatus(letibotDeps(), sessionRequest(req));
   return sessionAnswer(res, result, (ok) => ok.status);
 /**
  * Stop the session's running turn. Closing the completion stream does not stop it; head-api does,
@@ -616,6 +618,43 @@ router.post('/interrupt', requireJwtAuth, configMiddleware, async (req, res) => 
   return res.json({ interrupting: result.interrupting, turn_id: result.turnId });
 });
 
+/**
+ * The letibot sessions head-api holds for this owner's key, newest activity first, grouped by host
+ * in the panel. `?archived=1` asks for the archived ones too.
+ */
+router.get('/sessions', requireJwtAuth, configMiddleware, async (req, res) => {
+  const endpoint = typeof req.query.endpoint === 'string' ? req.query.endpoint.trim() : '';
+  const archived = req.query.archived === '1' || req.query.archived === 'true';
+  const result = await fetchLetibotSessions(letibotDeps(), {
+    appConfig: req.config,
+    userId: req.user.id,
+    endpoint,
+    archived,
+  });
+  if (!result.ok) {
+    return headFailure(res, result);
+  }
+  return res.json({ sessions: result.sessions });
+});
+
+/**
+ * Wake one stored session: head-api answers the row it made live. Its 403/404/409 pass through by
+ * code (`not_owner`, `not_in_store`, `held_elsewhere`) so the panel can say which one it met.
+ */
+router.post('/sessions/:id/wake', requireJwtAuth, configMiddleware, async (req, res) => {
+  const body = req.body ?? {};
+  const endpoint = typeof body.endpoint === 'string' ? body.endpoint.trim() : '';
+  const result = await wakeLetibotSession(letibotDeps(), {
+    appConfig: req.config,
+    userId: req.user.id,
+    endpoint,
+    sessionId: typeof req.params.id === 'string' ? req.params.id : '',
+    model: typeof body.model === 'string' ? body.model : '',
+  });
+  if (!result.ok) {
+    return headFailure(res, result);
+  }
+  return res.json({ session: result.session });
 });
 
 const EVENTS_PING_MS = 25_000;

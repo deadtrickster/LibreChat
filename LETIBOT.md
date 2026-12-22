@@ -162,6 +162,12 @@ A stack on top of LibreChat v0.8.9. Each patch is one commit with its tests.
   are one session menu. No endpoint reports the mode a session runs in, so the mode chip remembers
   what the user set in this tab and otherwise only says "Mode". Every call goes with the requesting
   user's own stored key, as the cards do.
+- **letibot session switcher.** A sidebar panel lists the sessions of the user's letibot head,
+  grouped by the machine each one runs on, with state, model, last activity and open cards. A row
+  opens its chat; a stopped one wakes the session first and opens it on the model it woke on, and a
+  wake that another machine holds or that is no longer stored is said on that row. Routes
+  `GET /api/letibot/sessions` and `POST /api/letibot/sessions/:id/wake` answer in head-api's own row
+  and refusal codes, and typed text stays a prompt.
 
 ## draw.io diagrams
 

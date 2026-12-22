@@ -3,7 +3,8 @@
 /v1/...            OpenAI-compatible chat (streaming, reasoning and tool-call deltas), speech
 /broke/v1/...      a provider in trouble: each model answers with one HTTP error
 /head/v1/...       a letibot head-api: session models with letibot-card / letibot-tool /
-                    letibot-notice fences, /sessions/{model}/interrupt and /status
+                    letibot-notice fences, /sessions/{model}/interrupt and /status, and the
+                    owner-only session, host and folder lists and a session wake
 /cad/mcp           MCP server with a CAD tool returning an STL, its SCAD source and a PNG
 /imagegen/mcp      MCP server with image generate, upload and edit tools returning PNGs
 /_log              the last requests, for debugging a spec
@@ -34,7 +35,9 @@ HEAD_SESSION = "e2e-session@staging"
 # Further sessions so cards can wait in a conversation the browser is not looking at, one per
 # spec that needs its own count.
 NOTICE_SESSION = "notices@staging"
-HEAD_MODELS = [HEAD_SESSION, "artifacts@staging", "notes@staging", "boardcards@staging", NOTICE_SESSION, "secrets@staging", "modelmode@staging", "follow@staging"]
+HEAD_MODELS = [HEAD_SESSION, "artifacts@staging", "notes@staging", "boardcards@staging", NOTICE_SESSION, "secrets@staging", "modelmode@staging", "follow@staging", "switcher@staging"]
+# A wake adds the session it made live to that list; the control reset puts it back to this.
+HEAD_MODELS_SEEDED = list(HEAD_MODELS)
 # `e2e-slow` streams one piece at this pace, so Stop can be pressed while it runs.
 SLOW_CHUNK_DELAY = float(os.environ.get("MOCK_SLOW_CHUNK_DELAY", "0.5"))
 LOG = deque(maxlen=200)
@@ -79,6 +82,21 @@ SESSION_RUN = {}
 SESSION_LOCK = threading.RLock()
 # The status keys a spec set for a session, so the keys it left alone keep reading the session.
 SESSION_SHAPED = {}
+# head-api's session rows by id, and every wake it took.
+HEAD_SESSIONS = {}
+HEAD_WAKEUPS = []
+SESSIONS_LOCK = threading.Lock()
+
+# head-api's goldens: the host list and the not-owner refusal are replayed straight from them.
+FIXTURE_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures", "head_api")
+# A valid key the head does not mark owner, for the panel's refusal state.
+HEAD_NON_OWNER_KEY = "e2e-viewer-key"
+HEAD_WORKSPACE = "/home/alex/projects/app"
+HEAD_HOSTS = ["local", "box1", "box2"]
+HEAD_FOLDER_LIMIT = 20
+HEAD_SESSION_STATES = ("running", "asking", "idle", "stopped")
+# Seeded fields that steer the routes; they are not part of head-api's row.
+HEAD_SESSION_CONTROL = ("archived", "held")
 
 
 def png(width=96, height=64, rgb=(40, 120, 220)):
@@ -670,6 +688,147 @@ def head_status(model):
     return row
 
 
+# ------------------------------------------------------------------ head-api sessions
+
+
+def head_fixture(name):
+    """A head-api golden as (status, body text): line 1 is `HTTP/1.1 <status>`, the rest the body."""
+    with open(os.path.join(FIXTURE_DIR, name), encoding="utf-8") as handle:
+        status, _, body = handle.read().partition("\n")
+    return int(status.strip().split()[1]), body.strip()
+
+
+def head_token(handler):
+    """The bearer token the request carries, or an empty string."""
+    auth = handler.headers.get("Authorization") or ""
+    return auth[7:].strip() if auth.startswith("Bearer ") else ""
+
+
+def head_is_owner(handler):
+    """Every key but the viewer key is an owner line: only an owner may list, start or wake."""
+    token = head_token(handler)
+    return bool(token) and token != HEAD_NON_OWNER_KEY
+
+
+def head_session(
+    session_id,
+    model_id,
+    title="",
+    llm="",
+    workspace=HEAD_WORKSPACE,
+    host="local",
+    state="stopped",
+    live=False,
+    remote_control=False,
+    last_activity_ms=None,
+    open_cards=0,
+):
+    """One session row, with head-api's keys in head-api's own order."""
+    return {
+        "id": session_id,
+        "title": title or "",
+        "model_id": model_id or "",
+        "llm": llm or "",
+        "workspace": workspace or "",
+        "host": host or "local",
+        "state": state if state in HEAD_SESSION_STATES else "stopped",
+        "live": bool(live),
+        "remote_control": bool(remote_control),
+        "last_activity_ms": (
+            int(last_activity_ms)
+            if last_activity_ms is not None
+            else int(time.time() * 1000)
+        ),
+        "open_cards": int(open_cards),
+    }
+
+
+def head_session_row(row):
+    """The row as head-api answers it: the fields a spec seeded to steer the routes stay out."""
+    return {key: value for key, value in row.items() if key not in HEAD_SESSION_CONTROL}
+
+
+def head_session_rows(archived=False):
+    """Every stored row, newest activity first, exactly as `GET /sessions` lists them."""
+    with SESSIONS_LOCK:
+        rows = [
+            head_session_row(row)
+            for row in HEAD_SESSIONS.values()
+            if archived or not row.get("archived")
+        ]
+    rows.sort(key=lambda row: row["last_activity_ms"], reverse=True)
+    return rows
+
+
+def head_hosts():
+    """head-api's machine list: its own golden, plus any host a stored session lives on."""
+    hosts = list(HEAD_HOSTS)
+    for row in head_session_rows(archived=True):
+        if row["host"] not in hosts:
+            hosts.append(row["host"])
+    return hosts
+
+
+def head_folders():
+    """Distinct workspace roots, newest activity first, at most head-api's 20."""
+    folders = []
+    for row in head_session_rows(archived=True):
+        workspace = row["workspace"]
+        if workspace and workspace not in folders:
+            folders.append(workspace)
+        if len(folders) >= HEAD_FOLDER_LIMIT:
+            break
+    return folders
+
+
+def wake_head_session(session_id, model=None):
+    """head-api's wake: the row it made live, or the code for why it could not."""
+    with SESSIONS_LOCK:
+        row = HEAD_SESSIONS.get(session_id)
+        if row is None:
+            return 404, {"error": {"code": "not_in_store", "message": "session is not in this store"}}
+        if row.get("held"):
+            return 409, {"error": {"code": "held_elsewhere", "message": "another machine holds this session"}}
+        if isinstance(model, str) and model.strip():
+            row["model_id"] = model.strip()
+        row["live"] = True
+        row["state"] = "idle"
+        row["last_activity_ms"] = int(time.time() * 1000)
+        HEAD_WAKEUPS.append({"id": session_id, "model": row["model_id"], "t": time.time()})
+        # A live session is a model the endpoint now offers.
+        if row["model_id"] not in HEAD_MODELS:
+            HEAD_MODELS.append(row["model_id"])
+        return 200, head_session_row(row)
+
+
+def seed_head_sessions(rows):
+    """Replace the store with the rows a spec seeded, keeping the fields that steer the routes."""
+    with SESSIONS_LOCK:
+        HEAD_SESSIONS.clear()
+        for given in rows:
+            session_id = given.get("id")
+            if not session_id:
+                continue
+            row = head_session(
+                session_id,
+                given.get("model_id", ""),
+                title=given.get("title", ""),
+                llm=given.get("llm", ""),
+                workspace=given.get("workspace", HEAD_WORKSPACE),
+                host=given.get("host", "local"),
+                state=given.get("state", "stopped"),
+                live=given.get("live", False),
+                remote_control=given.get("remote_control", False),
+                last_activity_ms=given.get("last_activity_ms"),
+                open_cards=given.get("open_cards", 0),
+            )
+            if given.get("archived"):
+                row["archived"] = True
+            if given.get("held"):
+                row["held"] = True
+            HEAD_SESSIONS[session_id] = row
+
+
 def head_reply(body):
     """The session's reply: its cards and tool rows, or the notice a prompt marker asks for."""
     user = last_user_text(body.get("messages")).strip()
@@ -917,6 +1076,16 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
 
+    def send_fixture(self, name):
+        """A head-api golden, byte for byte, under the status its first line names."""
+        status, body = head_fixture(name)
+        data = body.encode()
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
     def read_body(self):
         length = int(self.headers.get("Content-Length") or 0)
         raw = self.rfile.read(length) if length else b""
@@ -964,6 +1133,9 @@ class Handler(BaseHTTPRequestHandler):
                 state["running"] = sorted(HEAD_STREAMS)
             with SESSION_LOCK:
                 state["sessions"] = SESSION_RUN
+            with SESSIONS_LOCK:
+                state["session_rows"] = HEAD_SESSIONS
+                state["wakeups"] = HEAD_WAKEUPS
             return self.send_json(state)
         if path == "/v1/models":
             ids = ["mock-chat", "mock-chat-2", "mock-text", "mock-title"]
@@ -998,6 +1170,18 @@ class Handler(BaseHTTPRequestHandler):
             if tail == "status":
                 return self.send_json(head_status(model))
             return self.send_json({"error": "not found", "path": path}, 404)
+        if path in ("/head/v1/sessions", "/head/v1/hosts", "/head/v1/folders"):
+            # Owner-only, as head-api is: a valid key that is not an owner line is refused.
+            if not head_token(self):
+                return self.send_json({"error": {"message": "no token"}}, 401)
+            if not head_is_owner(self):
+                return self.send_fixture("sessions-403-not-owner.json")
+            if path == "/head/v1/sessions":
+                archived = (query.get("archived") or [""])[0] in ("1", "true")
+                return self.send_json({"sessions": head_session_rows(archived)})
+            if path == "/head/v1/hosts":
+                return self.send_json({"hosts": head_hosts()})
+            return self.send_json({"folders": head_folders()})
         if path in MCP_SERVERS:
             return self.send_json({"error": "use POST"}, 405)
         if path == "/files/preview.png":
@@ -1130,7 +1314,6 @@ class Handler(BaseHTTPRequestHandler):
                 with SESSION_LOCK:
                     session_run(session)["mode"] = mode
                 return self.send_json({"mode": mode})
-            return self.send_json({"error": "not found", "path": path}, 404)
         if path == "/_mock/head/status":
             # The spec shapes what one session's status bar reads: its state, notice and context.
             with SESSION_LOCK:
@@ -1141,6 +1324,21 @@ class Handler(BaseHTTPRequestHandler):
                             state["status"][key] = shape[key]
                             SESSION_SHAPED.setdefault(model, set()).add(key)
                 return self.send_json({"sessions": SESSION_RUN})
+        if path.startswith("/head/v1/sessions/") and path.endswith("/wake"):
+            if not head_token(self):
+                return self.send_json({"error": {"message": "no token"}}, 401)
+            if not head_is_owner(self):
+                return self.send_fixture("sessions-403-not-owner.json")
+            session_id = unquote(path[len("/head/v1/sessions/") : -len("/wake")])
+            status, payload = wake_head_session(session_id, (body or {}).get("model"))
+            return self.send_json(payload, status)
+        if path == "/_mock/head/sessions":
+            # The spec seeds the store: the rows head-api holds, live ones and stored ones.
+            seed_head_sessions((body or {}).get("sessions") or [])
+            with SESSIONS_LOCK:
+                return self.send_json(
+                    {"sessions": [head_session_row(row) for row in HEAD_SESSIONS.values()]}
+                )
         if path == "/_mock/head/cards":
             # The spec seeds open cards for a session model.
             with CARDS_LOCK:
@@ -1186,7 +1384,7 @@ class Handler(BaseHTTPRequestHandler):
             INTERRUPT_DELAY["ms"] = max(0.0, float((body or {}).get("ms") or 0)) / 1000
             return self.send_json({"ms": INTERRUPT_DELAY["ms"] * 1000})
         if path == "/_mock/head/reset":
-            with CARDS_LOCK:
+            with CARDS_LOCK, SESSIONS_LOCK:
                 HEAD_CARDS.clear()
                 HEAD_ANSWERS.clear()
                 HEAD_FOLLOW.clear()
@@ -1198,6 +1396,10 @@ class Handler(BaseHTTPRequestHandler):
             with SESSION_LOCK:
                 SESSION_RUN.clear()
                 SESSION_SHAPED.clear()
+            with SESSIONS_LOCK:
+                HEAD_SESSIONS.clear()
+                HEAD_WAKEUPS.clear()
+                HEAD_MODELS[:] = HEAD_MODELS_SEEDED
             return self.send_json({"ok": True})
         if path.startswith("/push"):
             # A push service only relays: it answers 201 and keeps the encrypted body in the log.

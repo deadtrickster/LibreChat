@@ -143,3 +143,12 @@ export async function headCall(
     return null;
   }
 }
+
+/*
+ * The names the session routes (models, sessions) were written against: the same deps, request,
+ * target and limit as above.
+ */
+export type LetibotDeps = LetibotHeadDeps;
+export type LetibotRequest = LetibotHeadRequest;
+export const MAX_MODEL_LENGTH = 512;
+export const resolveTarget: typeof resolveHeadTarget = resolveHeadTarget;
