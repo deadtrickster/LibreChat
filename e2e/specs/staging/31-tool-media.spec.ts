@@ -162,7 +162,9 @@ async function settle(page: Page, which: 'first' | 'last' = 'first') {
   const row = which === 'first' ? rows.first() : rows.last();
   await row.scrollIntoViewIfNeeded();
   await expect(row.first()).toBeVisible();
-  await expect(page.getByTestId('letibot-media').first()).toHaveAttribute('data-in-view', 'true');
+  // The row's own items, not the chat's first: the row settled last is often the second one, and
+  // the row above it stays out of view on purpose.
+  await expect(row.getByTestId('letibot-media').first()).toHaveAttribute('data-in-view', 'true');
   await expect(row.locator('[data-status="loading"]')).toHaveCount(0, { timeout: 30_000 });
   const images = row.locator('[data-testid="letibot-media-image"] img');
   for (const img of await images.all()) {
@@ -463,9 +465,10 @@ test('nothing is fetched until the row is on screen, and the row keeps its shape
         return [Math.round(r.width), Math.round(r.height)];
       }),
     );
-    // 160px tall each: the wide one 480:300, the square one square, and the one with no shape a square.
+    // 160px tall each: the wide one 480:300, the square one square, and the one with no shape a
+    // square. The 1px border is inside the box, so the wide one measures 255, not 256.
     expect(boxesBefore).toEqual([
-      [256, 160],
+      [255, 160],
       [160, 160],
       [160, 160],
     ]);
@@ -556,14 +559,13 @@ test('the file golden: the STL in the 3D viewer, the clip in the browser player,
     ).toEqual([160, 90]);
 
     // Both reads went the fork's way, under the item's own type; the fence said 29 bytes but the
-    // file the route answers is the clip itself.
-    expect(
-      watch.served.map((entry) => [entry.url.slice(MEDIA_ROUTE.length), entry.status, entry.type]),
-    ).toEqual([
-      [stl.id, 200, 'model/stl'],
-      [clip.id, 200, 'video/mp4'],
-    ]);
-    expect(watch.served[0].length).toBe(stl.bytes);
+    // file the route answers is the clip itself. The clip's row is on screen when the chat opens
+    // and the STL's is not, so which answer lands first is the reader's, not the page's.
+    const byId = new Map(watch.served.map((entry) => [entry.url.slice(MEDIA_ROUTE.length), entry]));
+    expect([...byId.keys()].sort()).toEqual([clip.id, stl.id].sort());
+    expect([byId.get(stl.id)?.status, byId.get(stl.id)?.type]).toEqual([200, 'model/stl']);
+    expect([byId.get(clip.id)?.status, byId.get(clip.id)?.type]).toEqual([200, 'video/mp4']);
+    expect(byId.get(stl.id)?.length).toBe(stl.bytes);
     const reads = await mockReads(mock, since);
     // The mock's log keeps the bearer without its scheme word.
     expect(reads.map((entry) => entry.bearer)).toEqual([USER_KEY, USER_KEY]);
