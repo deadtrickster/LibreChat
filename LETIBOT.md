@@ -56,6 +56,12 @@ A stack on top of LibreChat v0.8.9. Each patch is one commit with its tests.
   request names a model the list lacks. The client asks for the selected endpoint's list when the
   model selector opens and on window focus, and a conversation keeps showing its own model name
   even when the selector's list does not offer it yet.
+- **A provider that is out hides itself.** A turn that ends `out_of_balance` or `invalid_key`
+  greys its endpoint in the model picker, with the reason, and takes no new chats on it; the
+  failed turn's error card has one button, `Switch to <fallback>`, that moves the chat onto the
+  deployment's fallback model and leaves one row saying so. A provider that answers again is let
+  back in: every 10 minutes, on an administrator's models request, or when a chat that stayed on
+  it gets an answer. See [A provider that is out](#a-provider-that-is-out).
 - **A custom endpoint's per-user key.** A custom endpoint with `apiKey: user_provided` is validated
   with the requesting user's own stored key, never a server key. When that key is missing, expired
   or unreadable the send is refused with `no_user_key`, `expired_user_key` or `invalid_user_key`
@@ -711,6 +717,36 @@ turns.
 The same resolver names the server where the UI says which server a call went through
 (`getServerDisplayName`). Providers receive no extra field: `toProviderToolDefinition` strips
 `title`.
+
+## A provider that is out
+
+A chat turn that ends with `out_of_balance` or `invalid_key` (the class the error copy is written
+from) marks its endpoint in the api process; a rate limit, a 5xx or a refused connection leaves it
+selectable. `GET /api/endpoints` carries the mark as `availability: {unavailable, reason, since}`,
+the client polls that route once a minute while anything is marked, and the picker shows the
+endpoint greyed with its reason and refuses it for new chats, search results included. A chat
+already on the endpoint keeps working; its next answered turn lifts the mark.
+
+The mark is in-process: a restart forgets it, and the next failed turn re-learns it. The probe that
+lifts it is one token (`POST <baseURL>/chat/completions`, `max_tokens: 1`) on the model that failed;
+the model list is never consulted, because it answers 200 to a key that is out of balance. A probe
+runs every `LETIBOT_REPROBE_INTERVAL_MS` (env, default 600000), and before an administrator's
+`/api/models` response; one probe per endpoint is in flight at a time. An endpoint whose key is
+`user_provided`, or that lists no model, is never probed.
+
+Under the error, one button, `Switch to <fallback>`, calls `POST /api/convos/:id/fallback-switch`:
+it moves the owner's document and every seat of a shared chat onto the deployment's fallback model,
+records one model-switch row with reason `fallback` (`<model> is out - now on <fallback>`), and
+publishes `conversation_settings` with `changed: ['model']`. Nothing is resent: the next message
+typed is what the fallback answers. The fallback is a `librechat.yaml` key:
+
+```yaml
+letibot:
+  fallbackModelSpec: 'Workstation::gpt-4o'
+```
+
+`<endpoint>::<model>` (a custom endpoint and one of its models), or a model spec's name. Unset, the
+error says what happened and offers no button.
 
 ## Build
 
