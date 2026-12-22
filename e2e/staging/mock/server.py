@@ -22,7 +22,7 @@ import uuid
 import zlib
 from collections import deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, unquote, urlparse
 
 PORT = int(os.environ.get("MOCK_PORT", "8000"))
 CHUNK_DELAY = float(os.environ.get("MOCK_CHUNK_DELAY", "0.03"))
@@ -31,7 +31,13 @@ FIRST_TOKEN_DELAY = float(os.environ.get("MOCK_FIRST_TOKEN_DELAY", "0"))
 HEAD_SESSION = "e2e-session@staging"
 # Further sessions so cards can wait in a conversation the browser is not looking at, one per
 # spec that needs its own count.
-HEAD_MODELS = [HEAD_SESSION, "artifacts@staging", "notes@staging", "boardcards@staging"]
+HEAD_MODELS = [
+    HEAD_SESSION,
+    "artifacts@staging",
+    "notes@staging",
+    "boardcards@staging",
+    "modelmode@staging",
+]
 LOG = deque(maxlen=200)
 LOG_LOCK = threading.Lock()
 
@@ -39,6 +45,26 @@ LOG_LOCK = threading.Lock()
 HEAD_CARDS = {}
 HEAD_ANSWERS = []
 CARDS_LOCK = threading.Lock()
+
+# The LLMs a session can run. Two are hosted here, one is called out to, and the cloud one reports
+# no window so the chip can be seen without a number.
+HEAD_LLMS = [
+    {
+        "id": "deepseek-v4.1-flash",
+        "label": "DeepSeek V4.1 Flash",
+        "window": 262144,
+        "hosting": "self",
+    },
+    {"id": "glm-5.4", "label": "GLM 5.4", "window": 200000, "hosting": "self"},
+    {"id": "claude-sonnet", "label": "Claude Sonnet", "window": None, "hosting": "cloud"},
+]
+HEAD_DEFAULT_LLM = HEAD_LLMS[0]["id"]
+# What head-api says about a session the spec has not shaped: a run in flight, a sixth of the way
+# into its window.
+HEAD_STATUS_DEFAULT = {"state": "running", "notice": None, "context_tokens": 41234}
+# Per session model: the LLM it runs, the mode it was set to, and its status as the mock reports it.
+SESSION_RUN = {}
+SESSION_LOCK = threading.RLock()
 
 
 def png(width=96, height=64, rgb=(40, 120, 220)):
@@ -388,6 +414,28 @@ def open_head_card(model, card):
             cards.append(card)
 
 
+def session_run(model):
+    """What a session runs now: its LLM, the mode it was set to, and its reported status. Caller
+    holds SESSION_LOCK when it writes."""
+    state = SESSION_RUN.get(model)
+    if state is None:
+        status = dict(HEAD_STATUS_DEFAULT)
+        status["context_window"] = next(
+            (entry["window"] for entry in HEAD_LLMS if entry["id"] == HEAD_DEFAULT_LLM), None
+        )
+        state = {"llm": HEAD_DEFAULT_LLM, "mode": None, "status": status}
+        SESSION_RUN[model] = state
+    return state
+
+
+def session_route(path, prefix="/head/v1/sessions/"):
+    """`/head/v1/sessions/<model>/<tail>` as (model, tail). The model arrives percent-encoded."""
+    if not path.startswith(prefix):
+        return None, None
+    raw, _, tail = path[len(prefix) :].partition("/")
+    return (unquote(raw), tail) if raw else (None, None)
+
+
 def answer_head_card(body):
     """Take one answer exactly as head-api does: 200 answered, 409 stale, 400 malformed."""
     req_id = body.get("req_id") if isinstance(body, dict) else None
@@ -678,7 +726,10 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json(list(LOG))
         if path == "/_mock/head/state":
             with CARDS_LOCK:
-                return self.send_json({"cards": HEAD_CARDS, "answers": HEAD_ANSWERS})
+                with SESSION_LOCK:
+                    return self.send_json(
+                        {"cards": HEAD_CARDS, "answers": HEAD_ANSWERS, "sessions": SESSION_RUN}
+                    )
         if path == "/v1/models":
             ids = ["mock-chat", "mock-chat-2", "mock-text", "mock-title"]
             return self.send_json({"object": "list", "data": [{"id": i, "object": "model", "owned_by": "e2e"} for i in ids]})
@@ -694,6 +745,21 @@ class Handler(BaseHTTPRequestHandler):
             model = (query.get("model") or [""])[0]
             with CARDS_LOCK:
                 return self.send_json({"cards": list(HEAD_CARDS.get(model, []))})
+        session, tail = session_route(path)
+        if session is not None:
+            if not (self.headers.get("Authorization") or "").startswith("Bearer "):
+                return self.send_json({"error": {"message": "no token"}}, 401)
+            if tail == "models":
+                with SESSION_LOCK:
+                    current = session_run(session)["llm"]
+                return self.send_json({"current": current, "models": list(HEAD_LLMS)})
+            if tail == "status":
+                with SESSION_LOCK:
+                    state = session_run(session)
+                    return self.send_json(
+                        {"model": session, "llm": state["llm"], **state["status"]}
+                    )
+            return self.send_json({"error": "not found", "path": path}, 404)
         if path in MCP_SERVERS:
             return self.send_json({"error": "use POST"}, 405)
         if path == "/files/preview.png":
@@ -725,6 +791,51 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json({"error": {"message": "no token"}}, 401)
             status, payload = answer_head_card(body)
             return self.send_json(payload, status)
+        session, tail = session_route(path)
+        if session is not None:
+            if not (self.headers.get("Authorization") or "").startswith("Bearer "):
+                return self.send_json({"error": {"message": "no token"}}, 401)
+            if tail == "model":
+                llm = (body or {}).get("llm")
+                when = (body or {}).get("when", "now")
+                if not isinstance(llm, str) or llm not in {e["id"] for e in HEAD_LLMS}:
+                    return self.send_json({"error": {"message": "unknown_model"}}, 400)
+                if when not in ("now", "turn_end"):
+                    return self.send_json({"error": {"message": "when must be now or turn_end"}}, 400)
+                with SESSION_LOCK:
+                    # At the turn end the session keeps running the old LLM until it gets there.
+                    if when == "now":
+                        session_run(session)["llm"] = llm
+                return self.send_json({"current": llm, "applies": when})
+            if tail == "mode":
+                mode = (body or {}).get("mode")
+                if not isinstance(mode, str) or not mode.strip():
+                    return self.send_json({"error": {"message": "mode is required"}}, 400)
+                if mode == "allow-all":
+                    # The mode that needs consent is set by an answer on its own card, not here.
+                    card = head_card(
+                        "perm-mode-allow-all",
+                        "The session needs permission",
+                        "Allow all lets the session write anywhere this box allows.",
+                        ["Allow", "Keep the current mode"],
+                        kind="permission",
+                        free_reply=False,
+                    )
+                    open_head_card(session, card)
+                    return self.send_json({"pending_card": card["req_id"]}, 202)
+                with SESSION_LOCK:
+                    session_run(session)["mode"] = mode
+                return self.send_json({"mode": mode})
+            return self.send_json({"error": "not found", "path": path}, 404)
+        if path == "/_mock/head/status":
+            # The spec shapes what one session's status bar reads: its state, notice and context.
+            with SESSION_LOCK:
+                for model, shape in (body or {}).items():
+                    state = session_run(model)
+                    for key in ("state", "notice", "context_tokens", "context_window"):
+                        if key in shape:
+                            state["status"][key] = shape[key]
+                return self.send_json({"sessions": SESSION_RUN})
         if path == "/_mock/head/cards":
             # The spec seeds open cards for a session model.
             with CARDS_LOCK:
@@ -752,6 +863,8 @@ class Handler(BaseHTTPRequestHandler):
             with CARDS_LOCK:
                 HEAD_CARDS.clear()
                 HEAD_ANSWERS.clear()
+            with SESSION_LOCK:
+                SESSION_RUN.clear()
             return self.send_json({"ok": True})
         if path.startswith("/push"):
             # A push service only relays: it answers 201 and keeps the encrypted body in the log.
