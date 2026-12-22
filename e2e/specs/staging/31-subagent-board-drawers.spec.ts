@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { expect, request as pwRequest, test } from '@playwright/test';
-import type { APIRequestContext, Browser, Page, TestInfo } from '@playwright/test';
+import type { APIRequestContext, Browser, Page } from '@playwright/test';
 import {
   apiAs,
   close,
@@ -29,7 +29,6 @@ import { checkReflow, shoot } from './reflow';
 const MOCK = process.env.E2E_MOCK_URL ?? 'http://localhost:3381';
 /** Its own seat, so another spec's open cards raise no island on this chat. */
 const SESSION = 'drawers@staging';
-const SHOTS_DIR = process.env.E2E_SHOTS_DIR ?? '';
 
 const VIEWPORTS: [number, number][] = [
   [320, 640],
@@ -205,17 +204,6 @@ async function openAt(
   return { who, context, page, api, userId, errors } as Session;
 }
 
-/** A screenshot in the test's own output dir, and beside the report when E2E_SHOTS_DIR is set. */
-async function shot(page: Page, _feature: string, name: string, testInfo: TestInfo) {
-  const file = testInfo.outputPath(`${name}.png`);
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  await page.screenshot({ path: file });
-  if (SHOTS_DIR) {
-    fs.mkdirSync(SHOTS_DIR, { recursive: true });
-    fs.copyFileSync(file, path.join(SHOTS_DIR, path.basename(file)));
-  }
-}
-
 const drawer = (page: Page) => page.getByTestId('letibot-session-drawer');
 const composer = (page: Page) => page.getByTestId('composer-surface').first();
 const chatLayers = (page: Page) => [
@@ -330,7 +318,7 @@ test('the header chip opens the side panel beside the chat, with the subagents f
     await expect(chip).toContainText('Subagents');
     // The count is head-api's own list.
     await expect(chip).toContainText('Subagents (3)');
-    await shot(page, 'drawers', 'drawer-closed-1440x900-light', testInfo);
+    await shoot(page, 'drawers', 'drawer-closed', testInfo);
 
     await chip.click();
     await expect(chip).toHaveAttribute('aria-expanded', 'true');
@@ -358,7 +346,7 @@ test('the header chip opens the side panel beside the chat, with the subagents f
     // An untitled child is named by its short id.
     await expect(rows.nth(2)).toContainText('s-drawer-untitled');
     await expect(rows.nth(2)).toContainText('Stopped mid-turn');
-    await shot(page, 'drawers', 'drawer-subagents-1440x900-light', testInfo);
+    await shoot(page, 'drawers', 'drawer-subagents', testInfo);
 
     // The close control closes it; the chip's expanded state follows.
     await closeDrawer(page);
@@ -393,7 +381,7 @@ test('a child row opens its transcript, paged, with tool rows drawn as the chat 
     const reads = log.filter((entry) => entry.path.includes('/children/s-drawer-kid/transcript'));
     expect(reads.length).toBeGreaterThanOrEqual(1);
     expect(reads[0].path).toContain('limit=30');
-    await shot(page, 'drawers', 'drawer-transcript-1440x900-light', testInfo);
+    await shoot(page, 'drawers', 'drawer-transcript', testInfo);
 
     await transcript.getByTestId('letibot-child-load-older').click();
     await expect(items).toHaveCount(40);
@@ -403,7 +391,9 @@ test('a child row opens its transcript, paged, with tool rows drawn as the chat 
     const tool = transcript.getByTestId('letibot-tool');
     await expect(tool).toHaveCount(1);
     await expect(tool).toHaveAttribute('data-outcome', 'ok');
-    const older = log.filter((entry) => entry.path.includes('before=10'));
+    // The mock's log is read again: the snapshot above was taken before the cursor moved.
+    const olderLog: { path: string }[] = await (await mock.get('/_log')).json();
+    const older = olderLog.filter((entry) => entry.path.includes('before=10'));
     expect(older.length).toBeGreaterThanOrEqual(1);
     await expect(transcript.getByTestId('letibot-child-load-older')).toHaveCount(0);
 
@@ -452,7 +442,7 @@ test('the board: a model row is read-only, an operator row ticks, a new row land
     expect(after.todos[SESSION]?.find((row) => row.content === 'Write the golden')?.status).toBe(
       'completed',
     );
-    await shot(page, 'drawers', 'drawer-board-1440x900-light', testInfo);
+    await shoot(page, 'drawers', 'drawer-board', testInfo);
 
     // A new row, from the form.
     await page.getByTestId('letibot-todo-add').locator('input').fill('Pin the card dock now');
@@ -496,7 +486,7 @@ test('the board: a model row is read-only, an operator row ticks, a new row land
     await expect(error).toContainText("That row is the model's");
     await expect(added).toHaveAttribute('data-status', 'pending');
     await expect(added.getByTestId('letibot-todo-check')).toHaveAttribute('aria-checked', 'false');
-    await shot(page, 'drawers', 'drawer-board-refused-1440x900-light', testInfo);
+    await shoot(page, 'drawers', 'drawer-board-refused', testInfo);
   });
 });
 
@@ -548,7 +538,7 @@ for (const [width, height] of VIEWPORTS) {
         await withChat(browser, { width, height }, theme, async (s) => {
           const { page } = s;
           await openDrawer(page);
-          await shoot(page, 'drawers', `drawer-subagents-${width}x${height}-${theme}`, testInfo);
+          await shoot(page, 'drawers', 'drawer-subagents', testInfo);
           await checkReflow(page, {
             feature: `drawer-subagents ${width}x${height} ${theme}`,
             surface: drawer(page),
@@ -565,7 +555,7 @@ for (const [width, height] of VIEWPORTS) {
             .locator('[data-testid="letibot-child-row"][data-child-id="s-drawer-kid"]')
             .click();
           await expect(page.getByTestId('letibot-child-transcript')).toBeVisible();
-          await shoot(page, 'drawers', `drawer-transcript-${width}x${height}-${theme}`, testInfo);
+          await shoot(page, 'drawers', 'drawer-transcript', testInfo);
           await checkReflow(page, {
             feature: `drawer-transcript ${width}x${height} ${theme}`,
             surface: drawer(page),
@@ -579,7 +569,7 @@ for (const [width, height] of VIEWPORTS) {
           const { page } = s;
           await openDrawer(page, 'board');
           await expect(page.locator('[data-testid="letibot-todo-row"]')).toHaveCount(4);
-          await shoot(page, 'drawers', `drawer-board-${width}x${height}-${theme}`, testInfo);
+          await shoot(page, 'drawers', 'drawer-board', testInfo);
           await checkReflow(page, {
             feature: `drawer-board ${width}x${height} ${theme}`,
             surface: drawer(page),
