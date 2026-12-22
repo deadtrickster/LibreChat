@@ -68,14 +68,17 @@ import {
 } from '~/components/Chat/approval/Review';
 import { onGreetingSettled, canClaimWelcomeFocus, isTouchFirst } from '../welcome';
 import useDiscardPastedFiles from '~/hooks/Files/useDiscardPastedFiles';
+import LetibotNoticeBanner from '~/components/Letibot/NoticeBanner';
 import useComposerRestore from '~/hooks/Input/useComposerRestore';
 import { useChatSettings } from '~/Providers/ChatSettingsContext';
 import usePastedTextEdit from '~/hooks/Files/usePastedTextEdit';
+import { useLetibotStop } from '~/hooks/Letibot/useLetibotStop';
 import useAskAnswerMode from '~/hooks/Input/useAskAnswerMode';
 import PersonaVoice from '~/components/Personas/PersonaVoice';
 import { useTargetContext } from '~/Providers/TargetContext';
 import useAttachTarget from '~/hooks/Input/useAttachTarget';
 import { useSendOnRelease } from '~/hooks/Input/pushToTalk';
+import LetibotCardDock from '~/components/Letibot/CardDock';
 import { chatDirectionAtom } from '~/store/chatDirection';
 import { useSocialEnabled } from '~/data-provider/Social';
 import ProjectLandingChip from '../ProjectLandingChip';
@@ -83,7 +86,6 @@ import useHasAccess from '~/hooks/Roles/useHasAccess';
 import useDictation from '~/hooks/Input/useDictation';
 import { useGetStartupConfig } from '~/data-provider';
 import { lazyWithRecovery } from '~/lib/assets/lazy';
-import LetibotCardDock from '~/components/Letibot/CardDock';
 import TextareaHeader from './TextareaHeader';
 import AutoPlayAudio from './AutoPlayAudio';
 import { mainTextareaId } from '~/common';
@@ -228,6 +230,14 @@ const ChatForm = memo(function ChatForm({
     [conversation?.conversationId],
   );
   const isNewConversation = conversationId === '' || conversationId === Constants.NEW_CONVO;
+  /** A letibot session is asked to stop before its stream is aborted; elsewhere this is the abort. */
+  const stop = useLetibotStop({
+    endpoint: conversation?.endpoint,
+    model: conversation?.model,
+    conversationId,
+    isSubmitting,
+    stop: handleStopGenerating,
+  });
   /** Whisper spells the names it is handed: every persona alias here, and the chat's bot. */
   const { data: chatPersonas } = useConversationPersonasQuery(conversationId, {
     enabled: socialEnabled && !isNewConversation,
@@ -608,7 +618,7 @@ const ChatForm = memo(function ChatForm({
         duringRunDisabled={filesLoading || isPreparingFromUrl}
         showStopButton={showStopButton}
         setShowStopButton={setShowStopButton}
-        stop={handleStopGenerating}
+        stop={stop}
         canStop={canStop}
         isPreparingFromUrl={isPreparingFromUrl}
       />
@@ -634,7 +644,7 @@ const ChatForm = memo(function ChatForm({
       isNotAppendable,
       showStopButton,
       setShowStopButton,
-      handleStopGenerating,
+      stop,
       canStop,
     ],
   );
@@ -717,15 +727,22 @@ const ChatForm = memo(function ChatForm({
       onFocusDraft={focusTextArea}
       /* Primary composer owns the selection popup so split-view doesn't double it. */
       quote={index === 0 && quotesEnabled && <QuoteButton conversationId={conversationId} />}
-      /* Waiting cards of a letibot session sit pinned above the prompt, one at a time. */
+      /* A letibot session's latest notice and its waiting cards sit pinned above the prompt, stacked. */
       dock={
         index === 0 ? (
-          <LetibotCardDock
-            conversationId={conversationId}
-            endpoint={conversation?.endpoint}
-            model={conversation?.model}
-            generationActive={isSubmitting}
-          />
+          <>
+            <LetibotNoticeBanner
+              conversationId={conversationId}
+              endpoint={conversation?.endpoint}
+              model={conversation?.model}
+            />
+            <LetibotCardDock
+              conversationId={conversationId}
+              endpoint={conversation?.endpoint}
+              model={conversation?.model}
+              generationActive={isSubmitting}
+            />
+          </>
         ) : null
       }
       queue={

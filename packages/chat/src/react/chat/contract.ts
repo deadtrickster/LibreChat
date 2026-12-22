@@ -118,8 +118,10 @@ export type ChatSubmissionContract = {
 export type ChatAbortContract = {
   /** Aborts the in-flight generation for this pane's conversation. AI SDK: `stop`. */
   stopGenerating: () => Promise<void>;
-  /** Button handler around `stopGenerating`. AI SDK: `stop`. */
-  handleStopGenerating: (e: MouseEvent<HTMLButtonElement>) => void;
+  /** Button handler around `stopGenerating`. A host that must stop a remote session before
+   *  the abort returns a promise that settles once the abort is asked for; the Stop button waits
+   *  on it. */
+  handleStopGenerating: (e: MouseEvent<HTMLButtonElement>) => void | Promise<void>;
   /** Whether a stop just happened and the view should hold its scroll position. */
   abortScroll: boolean;
   /** Sets the post-stop scroll hold. */

@@ -1,5 +1,5 @@
 /**
- * letibot card notifications and device-code pairing.
+ * letibot cards and sessions: notifications, the card dock, stopping a turn, and device-code pairing.
  *
  * `/notify` is `letibot-mcp head-api` posting here when an exposed session raises a permission or
  * question card and no LibreChat completion request is attached, and once more when that card is
@@ -27,6 +27,8 @@ const {
   summarizeOpenCards,
   fetchLetibotCards,
   answerLetibotCard,
+  interruptLetibotSession,
+  fetchLetibotSessionStatus,
   isLetibotEndpoint,
   letibotEvents,
   emitLetibotCardOpened,
@@ -302,10 +304,21 @@ router.post('/notify', async (req, res) => {
   }
 });
 
-/** The user's own stored key is the only key a card request carries. */
+/** The user's own stored key is the only key a request to head-api carries. */
 const cardsDeps = () => ({ getUserKeyValues });
 
-function cardsFailure(res, result) {
+/** The same, and the user's conversation by id: a stop may name the chat and not the session. */
+const sessionDeps = () => ({
+  getUserKeyValues,
+  findConversation: async (userId, conversationId) => {
+    const row = await mongoose.models.Conversation.findOne({ user: userId, conversationId })
+      .select({ endpoint: 1, model: 1 })
+      .lean();
+    return row ? { endpoint: row.endpoint ?? '', model: row.model ?? '' } : null;
+  },
+});
+
+function headFailure(res, result) {
   return res.status(result.status).json({ error: result.error });
 }
 
@@ -439,7 +452,7 @@ router.get('/cards', requireJwtAuth, configMiddleware, async (req, res) => {
     model,
   });
   if (!result.ok) {
-    return cardsFailure(res, result);
+    return headFailure(res, result);
   }
   return res.json({ cards: result.cards });
 });
@@ -458,7 +471,7 @@ router.post('/cards/answer', requireJwtAuth, configMiddleware, async (req, res) 
     text: body.text,
   });
   if (!result.ok) {
-    return cardsFailure(res, result);
+    return headFailure(res, result);
   }
   // Settled before the answer is acknowledged: the client re-reads the conversation at once.
   await settleAnsweredCard({
@@ -497,6 +510,43 @@ router.get('/cards/open', requireJwtAuth, configMiddleware, async (req, res) => 
     })),
   });
   return res.json(summary);
+});
+
+/**
+ * Stop the session's running turn. Closing the completion stream does not stop it; head-api does,
+ * and the open stream then ends itself with `_Stopped._`. The body names the session by its model,
+ * or by the user's conversation with it.
+ */
+router.post('/interrupt', requireJwtAuth, configMiddleware, async (req, res) => {
+  const body = req.body ?? {};
+  const string = (value) => (typeof value === 'string' ? value.trim() : '');
+  const result = await interruptLetibotSession(sessionDeps(), {
+    appConfig: req.config,
+    userId: req.user.id,
+    endpoint: string(body.endpoint),
+    model: string(body.model),
+    conversationId: string(body.conversationId || body.conversation_id),
+  });
+  if (!result.ok) {
+    return headFailure(res, result);
+  }
+  return res.json({ interrupting: result.interrupting, turn_id: result.turnId });
+});
+
+/** The session's state and its latest unresolved notice, for the banner above the composer. */
+router.get('/status', requireJwtAuth, configMiddleware, async (req, res) => {
+  const endpoint = typeof req.query.endpoint === 'string' ? req.query.endpoint.trim() : '';
+  const model = typeof req.query.model === 'string' ? req.query.model : '';
+  const result = await fetchLetibotSessionStatus(cardsDeps(), {
+    appConfig: req.config,
+    userId: req.user.id,
+    endpoint,
+    model,
+  });
+  if (!result.ok) {
+    return headFailure(res, result);
+  }
+  return res.json(result.status);
 });
 
 const EVENTS_PING_MS = 25_000;
