@@ -420,6 +420,40 @@ export type LetibotOpenConversation = {
 
 export type LetibotOpenCards = { total: number; conversations: LetibotOpenConversation[] };
 
+export type LetibotNoticeLevel = 'warn' | 'error' | 'info';
+
+/** One notice the provider raised: a `letibot-notice` fence in a completion, or `/status`. */
+export type LetibotNotice = {
+  version: 1;
+  level: LetibotNoticeLevel;
+  /** What happened: `model_fallback`, `limit_park`, `limit_resumed`, `stall`, `turn_failed`, ... */
+  kind: string;
+  text: string;
+  since_ms: number;
+  model: string;
+};
+
+export type LetibotSessionState = 'running' | 'asking' | 'idle';
+
+/** The session as head-api reports it: its state and the latest notice still unresolved. */
+export type LetibotSessionStatus = {
+  model: string;
+  llm: string;
+  state: LetibotSessionState;
+  notice: LetibotNotice | null;
+  context_tokens: number;
+  context_window: number;
+};
+
+/** What stops a session's turn: the session by its endpoint and model, or by the conversation. */
+export type LetibotInterruptPayload = {
+  endpoint?: string;
+  model?: string;
+  conversationId?: string;
+};
+
+/** head-api's answer: whether it had a turn to stop, and that turn's id when it named one. */
+export type LetibotInterruptResponse = { interrupting: boolean; turn_id: string | null };
 /** Where a session's LLM runs: a model this deployment hosts, or one it calls out to. */
 export type LetibotModelHosting = 'self' | 'cloud';
 
