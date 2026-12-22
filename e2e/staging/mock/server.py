@@ -32,7 +32,13 @@ FIRST_TOKEN_DELAY = float(os.environ.get("MOCK_FIRST_TOKEN_DELAY", "0"))
 HEAD_SESSION = "e2e-session@staging"
 # Further sessions so cards can wait in a conversation the browser is not looking at, one per
 # spec that needs its own count.
-HEAD_MODELS = [HEAD_SESSION, "artifacts@staging", "notes@staging", "boardcards@staging"]
+HEAD_MODELS = [
+    HEAD_SESSION,
+    "artifacts@staging",
+    "notes@staging",
+    "boardcards@staging",
+    "switcher@staging",
+]
 # A wake adds the session it made live to that list; the control reset puts it back to this.
 HEAD_MODELS_SEEDED = list(HEAD_MODELS)
 LOG = deque(maxlen=200)
