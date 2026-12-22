@@ -1,6 +1,10 @@
 const { extractEnvVariable, ContentTypes } = require('librechat-data-provider');
 const { logger } = require('@librechat/data-schemas');
-const { getSafeErrorMetadata, getUpstreamFailureReason } = require('@librechat/api');
+const {
+  getCustomEndpointConfig,
+  getSafeErrorMetadata,
+  getUpstreamFailureReason,
+} = require('@librechat/api');
 
 /**
  * Which endpoints a failed turn proved dead, and the probe that un-greys them.
@@ -201,6 +205,26 @@ async function probeEndpoint({ endpoint, config, model, fetchImpl, timeoutMs = P
 }
 
 /**
+ * Where a probe finds an endpoint's address and key. A built-in provider's are in the served
+ * config, returned at once; a custom endpoint's are not in the config served to browsers (client
+ * fields only), so they come from the app config, resolved the way a turn resolves them.
+ */
+function probeConfigOf(endpoint, config) {
+  const served = config?.[endpoint];
+  if (served?.baseURL && served?.apiKey) {
+    return served;
+  }
+  return (async () => {
+    try {
+      const { getAppConfig } = require('~/server/services/Config/app');
+      return getCustomEndpointConfig({ endpoint, appConfig: await getAppConfig() }) ?? served;
+    } catch {
+      return served;
+    }
+  })();
+}
+
+/**
  * Probe every marked endpoint. Concurrent callers share one probe per endpoint.
  * @returns {Promise<Object.<string, string>>} the outcome per marked endpoint
  */
@@ -214,13 +238,16 @@ async function reprobe({ endpointsConfig, fetchImpl = globalThis.fetch, timeoutM
         outcomes[endpoint] = await already;
         return;
       }
-      const probe = probeEndpoint({
-        endpoint,
-        config: config?.[endpoint],
-        model: marks.get(endpoint)?.model,
-        fetchImpl,
-        timeoutMs,
-      })
+      const ask = (resolved) =>
+        probeEndpoint({
+          endpoint,
+          config: resolved,
+          model: marks.get(endpoint)?.model,
+          fetchImpl,
+          timeoutMs,
+        });
+      const resolved = probeConfigOf(endpoint, config);
+      const probe = (resolved instanceof Promise ? resolved.then(ask) : ask(resolved))
         .catch((err) => {
           logger.warn(`[endpoints] probe of ${endpoint} failed: ${err?.message ?? err}`);
           return 'unreachable';

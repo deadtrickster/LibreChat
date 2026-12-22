@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useCallback } from 'react';
 import { TooltipAnchor } from '@librechat/client';
 import { useQueryClient } from '@tanstack/react-query';
-import { isAgentsEndpoint, isAssistantsEndpoint } from 'librechat-data-provider';
+import { isAgentsEndpoint, isAssistantsEndpoint, QueryKeys } from 'librechat-data-provider';
 import type { ModelSelectorProps } from '~/common';
 import {
   renderModelSpecs,
@@ -213,6 +213,9 @@ export function ModelSelectorContent({
           activateSelectorCatalogs(open);
           if (open) {
             refreshModels();
+            /* A provider marked out can have come back since the last poll: the picker reads the
+             * endpoint config afresh when it opens, so a healed one is selectable at once. */
+            void queryClient.invalidateQueries([QueryKeys.endpoints]);
           }
         }}
         values={selectedValues}
