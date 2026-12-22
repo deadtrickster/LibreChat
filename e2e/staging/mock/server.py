@@ -495,7 +495,6 @@ HEAD_OPEN_CARD = {
     "body": HEAD_CARD["body"],
     "choices": [{"index": i + 1, "label": c["label"]} for i, c in enumerate(HEAD_CARD["options"])],
     "free_reply": True,
-    "allow_always_hidden": True,
     "created_ms": 1734567890000,
     "owner": "session",
 }
@@ -516,24 +515,46 @@ def rebuild_open_card():
     ]
 
 
-def head_card(req_id, title, body, labels, kind="question", free_reply=True, created_ms=None):
+def choice_row(choice, position):
+    """One choice as head-api lists it; the always-allow rung carries its `kind` and `rule`."""
+    if not isinstance(choice, dict):
+        return {"index": position + 1, "label": str(choice)}
+    row = {"index": choice.get("index", position + 1), "label": str(choice.get("label", ""))}
+    for key in ("kind", "rule"):
+        if isinstance(choice.get(key), str) and choice[key].strip():
+            row[key] = choice[key]
+    return row
+
+
+def head_card(
+    req_id,
+    title,
+    body,
+    labels,
+    kind="question",
+    free_reply=True,
+    created_ms=None,
+    owner="session",
+    seat=None,
+    board_row=None,
+    allow_always_hidden=None,
+    masked=None,
+):
     """One open card in head-api's `/cards` shape."""
     card = {
         "req_id": req_id,
         "kind": kind,
         "title": title,
         "body": body,
-        "choices": [
-            {"index": c.get("index", i + 1), "label": str(c.get("label", ""))}
-            if isinstance(c, dict)
-            else {"index": i + 1, "label": str(c)}
-            for i, c in enumerate(labels or [])
-        ],
+        "choices": [choice_row(c, i) for i, c in enumerate(labels or [])],
         "free_reply": bool(free_reply),
-        "allow_always_hidden": bool(allow_always_hidden),
         "created_ms": created_ms if created_ms is not None else int(time.time() * 1000),
         "owner": owner if owner in ("session", "board") else "session",
     }
+    # Only a board question hides the always-allow rung; an own card never says so, as head-api
+    # lists it.
+    if allow_always_hidden is True or (allow_always_hidden is None and card["owner"] == "board"):
+        card["allow_always_hidden"] = True
     # Only a board question names the seat that asked and the row it belongs to.
     if seat is not None:
         card["seat"] = seat
@@ -1190,6 +1211,11 @@ class Handler(BaseHTTPRequestHandler):
                             kind=c.get("kind", "question"),
                             free_reply=c.get("free_reply", True),
                             created_ms=c.get("created_ms"),
+                            owner=c.get("owner", "session"),
+                            seat=c.get("seat"),
+                            board_row=c.get("board_row"),
+                            allow_always_hidden=c.get("allow_always_hidden"),
+                            masked=c.get("masked"),
                         )
                         for c in cards
                     ]
