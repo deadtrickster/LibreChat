@@ -24,6 +24,12 @@ export type TOptions = {
   isContinued?: boolean;
   isEdited?: boolean;
   /**
+   * Follow-on turn of a letibot session whose card was just answered: no user
+   * message is created, the new response hangs off the branch's tail, and the
+   * request carries `letibot: { follow: true }` in place of a prompt.
+   */
+  isFollow?: boolean;
+  /**
    * Manual context compaction: a summarize-only turn hung off the branch's
    * leaf (`messageId`). Shaped like a regenerate on the client (no new user
    * bubble, the response placeholder parents onto the leaf) and sent with
