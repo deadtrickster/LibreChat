@@ -22,6 +22,8 @@ const {
   summarizeOpenCards,
   fetchLetibotCards,
   answerLetibotCard,
+  fetchLetibotVerbs,
+  runLetibotVerb,
   isLetibotEndpoint,
   letibotEvents,
   emitLetibotCardOpened,
@@ -585,6 +587,46 @@ router.get('/cards/open', requireJwtAuth, configMiddleware, async (req, res) => 
 });
 
 const EVENTS_PING_MS = 25_000;
+
+/** A verb refusal: head-api's code and sentence, or our own under the same shape. */
+function verbFailure(res, result) {
+  return res.status(result.status).json({ error: { code: result.code, message: result.message } });
+}
+
+/**
+ * The verbs this session's chat may run. Typed text is always a prompt, so this list and
+ * `POST /verb` below are the only way a chat acts on the session itself.
+ */
+router.get('/verbs', requireJwtAuth, configMiddleware, async (req, res) => {
+  const endpoint = typeof req.query.endpoint === 'string' ? req.query.endpoint.trim() : '';
+  const model = typeof req.query.model === 'string' ? req.query.model : '';
+  const result = await fetchLetibotVerbs(cardsDeps(), {
+    appConfig: req.config,
+    userId: req.user.id,
+    endpoint,
+    model,
+  });
+  if (!result.ok) {
+    return verbFailure(res, result);
+  }
+  return res.json({ verbs: result.verbs });
+});
+
+/** Run exactly the one line the user picked, and relay the daemon's own reply. */
+router.post('/verb', requireJwtAuth, configMiddleware, async (req, res) => {
+  const body = req.body ?? {};
+  const result = await runLetibotVerb(cardsDeps(), {
+    appConfig: req.config,
+    userId: req.user.id,
+    endpoint: typeof body.endpoint === 'string' ? body.endpoint.trim() : '',
+    model: typeof body.model === 'string' ? body.model : '',
+    line: typeof body.line === 'string' ? body.line : '',
+  });
+  if (!result.ok) {
+    return verbFailure(res, result);
+  }
+  return res.json(result.run);
+});
 
 /**
  * Live card events of one user: a notify push for any of their conversations wakes the browser to
