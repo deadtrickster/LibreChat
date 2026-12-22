@@ -428,7 +428,7 @@ test('the value is cleared when the card changes and when the dock unmounts', as
   expect(screen.getByTestId('letibot-secret-input')).toHaveValue('');
 
   fireEvent.change(screen.getByTestId('letibot-secret-input'), { target: { value: SENTINEL } });
-  const last = screen.getByTestId('letibot-secret-input');
+  const last = screen.getByTestId<HTMLInputElement>('letibot-secret-input');
   unmount();
   expect(last.value).toBe('');
 });
