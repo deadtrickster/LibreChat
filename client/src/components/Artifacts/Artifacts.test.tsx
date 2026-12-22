@@ -63,6 +63,11 @@ jest.mock('~/hooks/Artifacts/useArtifacts', () => ({
   default: () => mockUseArtifacts(),
 }));
 
+// Sharing to artifactd is a server capability the pane reads from the startup config.
+jest.mock('~/data-provider', () => ({
+  useGetStartupConfig: () => ({ data: {} }),
+}));
+
 jest.mock('./ArtifactTabs', () => ({
   __esModule: true,
   default: () => <div data-testid="artifact-content" />,
