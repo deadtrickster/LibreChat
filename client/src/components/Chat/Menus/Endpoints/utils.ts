@@ -277,17 +277,19 @@ export const getDisplayValue = ({
   modelSpecs: TModelSpec[];
   agentsMap?: TAgentsMap;
 }) => {
-  if (selectedValues.modelSpec) {
-    const spec = modelSpecs.find((s) => s.name === selectedValues.modelSpec);
-    if (!spec) {
-      return localize('com_ui_select_model');
-    }
-    const label = resolveLocalizedString(spec.label, lang, spec.name);
-    return label || spec.name || localize('com_ui_select_model');
+  const spec =
+    selectedValues.modelSpec && modelSpecs.find((s) => s.name === selectedValues.modelSpec);
+  if (spec) {
+    return spec.label || spec.name;
   }
 
-  if (selectedValues.model && selectedValues.endpoint) {
-    const endpoint = mappedEndpoints.find((e) => e.value === selectedValues.endpoint);
+  /** The label follows the conversation: a model names itself while the selector's list has
+   *  not resolved its endpoint or spec yet (a stale or filtered catalog, an endpoint no longer
+   *  offered); only the server decides. */
+  if (selectedValues.model) {
+    const endpoint = selectedValues.endpoint
+      ? mappedEndpoints.find((e) => e.value === selectedValues.endpoint)
+      : undefined;
 
     if (
       endpoint != null &&
@@ -312,8 +314,6 @@ export const getDisplayValue = ({
       return endpoint.assistantNames[selectedValues.model];
     }
 
-    /** A conversation keeps its model name when the selector's list lacks it (a stale or
-     *  filtered catalog, or an endpoint no longer offered): only the server decides. */
     return selectedValues.model;
   }
 

@@ -50,17 +50,14 @@ A stack on top of LibreChat v0.8.9. Each patch is one commit with its tests.
   with `1 of 3`; arrows skip between cards, a click, a digit or the card's own reply box answers
   exactly the card on screen by its `req_id`, and a hide button collapses the dock to a `3 cards`
   pill remembered per conversation. The sidebar badge and the tab title count a user's open cards,
-  and a small island opens the chat cards are waiting in. See [The card dock](#the-card-dock).
-- **Stop and notices.** The composer's Stop on a letibot chat asks head-api to interrupt the
-  session first (`POST /api/letibot/interrupt`), since closing the stream does not stop its turn;
-  the button spins until head-api answered and the stream is left a moment to end with `_Stopped._`.
-  A provider notice is one line in its level's colour where it arrives in a reply, and the latest
-  one (`GET /api/letibot/status`) a banner above the composer: since when, Dismiss, Retry on error.
+  and a small island opens the chat cards are waiting in; below the drawer breakpoint it is a
+  full-width line under the chat header, not a pill over it. See [The card dock](#the-card-dock).
 - **Fresh model list for a changing endpoint.** A custom endpoint's `models.fetchNoCache: true` skips
   the model-query cache for that endpoint, and `validateAgentModel` reloads its list once when a
   request names a model the list lacks. The client asks for the selected endpoint's list when the
-  model selector opens and on window focus, and a conversation keeps showing its own model name
-  even when the selector's list does not offer it yet.
+  model selector opens and on window focus, and the header's label follows the conversation: it
+  shows the conversation's own model name while the selector's list has not resolved its endpoint
+  or spec yet, and reads `Select a model` only for a conversation without a model.
 - **A custom endpoint's per-user key.** A custom endpoint with `apiKey: user_provided` is validated
   with the requesting user's own stored key, never a server key. When that key is missing, expired
   or unreadable the send is refused with `no_user_key`, `expired_user_key` or `invalid_user_key`
@@ -592,8 +589,10 @@ tooltip and omitted when the row is empty; a raw seat id head-api still sends re
 `client/src/components/Letibot/CardBadge.tsx` (sidebar row) and `CardIsland.tsx` (a pill at the top
 of the window, carrying `N cards in <title>`, which navigates to that chat with its dock shown and
 stays dismissed until a new `req_id` arrives there) read the same summary query; `Layer.tsx` runs
-the event stream and mounts the island. The tab title's `(N)` prefix adds the open-card total to the
-unseen-chat count in `Root.tsx`'s reply badge.
+the event stream and mounts the island. Below `md` (the drawer breakpoint, where the header row
+has no room to spare) the island is a full-width one-line bar 0.25rem under the `3.25rem` header,
+with an ellipsis on the title; `md:` and up keep the centred floating pill. The tab title's `(N)`
+prefix adds the open-card total to the unseen-chat count in `Root.tsx`'s reply badge.
 
 ## letibot pairing (device code)
 
