@@ -95,17 +95,23 @@ class TheGoldens(unittest.TestCase):
                 text = server.golden_content(name)
                 blocks = fences(text)
                 self.assertEqual([tag for tag, _ in blocks][-1], "files")
-                self.assertEqual([tag for tag, _ in blocks].count("tool"), 1)
+                # A turn may read before it edits: only a tool fence that carries `edits` draws a card.
+                tools = [payload for tag, payload in blocks if tag == "tool"]
+                changed = [tool for tool in tools if "edits" in tool]
+                self.assertGreaterEqual(len(tools), 1)
+                self.assertGreaterEqual(len(changed), 1)
                 # Every fence is followed by its readable fallback, for a client that parses no JSON.
                 self.assertEqual(text.count(FALLBACK), len(blocks))
-                tool = next(payload for tag, payload in blocks if tag == "tool")
                 files = next(payload for tag, payload in blocks if tag == "files")
                 # Version 2 adds the call's arguments and the sizes of what was cut; the edits are the same.
-                self.assertIn(tool["version"], (1, 2))
-                self.assertGreaterEqual(len(tool["edits"]), 1)
-                for edit in tool["edits"]:
-                    self.check_edit(edit)
-                self.check_summary(files, tool["edits"])
+                edits = []
+                for tool in changed:
+                    self.assertIn(tool["version"], (1, 2))
+                    self.assertGreaterEqual(len(tool["edits"]), 1)
+                    for edit in tool["edits"]:
+                        self.check_edit(edit)
+                    edits.extend(tool["edits"])
+                self.check_summary(files, edits)
 
     def check_edit(self, edit):
         """One file's change as head-api sends it: counts off the lines, each side numbered where it has one."""
