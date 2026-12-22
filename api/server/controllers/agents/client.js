@@ -297,6 +297,7 @@ const {
   DEFAULT_MEMORY_MAX_INPUT_TOKENS,
 } = require('librechat-data-provider');
 const { getAuthors, prependAuthor } = require('~/server/services/Collab');
+const { noteTurnError, noteTurnSucceeded } = require('~/server/services/Endpoints/availability');
 const { withCardText } = require('~/server/services/Personas/cards');
 const { filterFilesByAgentAccess } = require('~/server/services/Files/permissions');
 const { encodeAndFormat } = require('~/server/services/Files/images/encode');
@@ -4736,43 +4737,68 @@ class AgentClient extends BaseClient {
         );
         throw err;
       }
-      handleSessionRunFailure(this.contentParts, err, () => {
-        if (isAgentAttachmentLimitError(err) || isAttachmentObjectNotFoundError(err)) {
-          logger.warn(
-            '[api/server/controllers/agents/client.js #sendCompletion] Attachment rejected',
-            {
-              conversationId: this.conversationId,
-              ...getSafeErrorMetadata(err),
-            },
-          );
-          BaseClient.prototype.getModelBoundUserMessagePersistence.call(this)?.cancel();
-          this.options.attachments = [];
-          this.modelBoundCurrentFiles = [];
-          this.contentParts.push({
-            type: ContentTypes.ERROR,
-            [ContentTypes.ERROR]: assistantFailureNotice(appConfig) ?? err.message,
-          });
-        } else if (isAgentRunCancellation(err, abortController.signal)) {
-          logger.debug(
-            '[api/server/controllers/agents/client.js #sendCompletion] Operation aborted by user',
-            { conversationId: this.conversationId, ...getSafeErrorMetadata(err) },
-          );
-        } else if (isStepLimitError(err)) {
-          /**
-           * The graph ran out of supersteps. Everything already streamed is real work,
-           * so this terminates the turn as incomplete rather than failed: no ERROR part,
-           * and `request.js` persists the row `unfinished` with the tool-call-limit
-           * finish reason so the UI can offer to continue. Mirrors the abort contract:
-           * a turn that stopped early is not a turn that broke.
-           */
-          this.stepLimitReached = true;
-          logger.warn(
-            '[api/server/controllers/agents/client.js #sendCompletion] Tool call limit reached; ending the turn as incomplete',
-            {
-              conversationId: this.conversationId,
-              recursionLimit: resolveRecursionLimit(
-                this.options.req.config?.endpoints?.[EModelEndpoint.agents],
-                this.options.agent,
+      if (isAgentAttachmentLimitError(err) || isAttachmentObjectNotFoundError(err)) {
+        logger.warn(
+          '[api/server/controllers/agents/client.js #sendCompletion] Attachment rejected',
+          {
+            conversationId: this.conversationId,
+            ...getSafeErrorMetadata(err),
+          },
+        );
+        BaseClient.prototype.getModelBoundUserMessagePersistence.call(this)?.cancel();
+        this.options.attachments = [];
+        this.modelBoundCurrentFiles = [];
+        this.contentParts.push({
+          type: ContentTypes.ERROR,
+          [ContentTypes.ERROR]: err.message,
+        });
+      } else if (isAgentRunCancellation(err, abortController.signal)) {
+        logger.debug(
+          '[api/server/controllers/agents/client.js #sendCompletion] Operation aborted by user',
+          { conversationId: this.conversationId, ...getSafeErrorMetadata(err) },
+        );
+      } else if (isStepLimitError(err)) {
+        /**
+         * The graph ran out of supersteps. Everything already streamed is real work,
+         * so this terminates the turn as incomplete rather than failed: no ERROR part,
+         * and `request.js` persists the row `unfinished` with the tool-call-limit
+         * finish reason so the UI can offer to continue. Mirrors the abort contract:
+         * a turn that stopped early is not a turn that broke.
+         */
+        this.stepLimitReached = true;
+        logger.warn(
+          '[api/server/controllers/agents/client.js #sendCompletion] Tool call limit reached; ending the turn as incomplete',
+          {
+            conversationId: this.conversationId,
+            recursionLimit: resolveRecursionLimit(
+              this.options.req.config?.endpoints?.[EModelEndpoint.agents],
+              this.options.agent,
+            ),
+          },
+        );
+      } else {
+        terminalRunError.log(err, abortController.signal);
+        /* The provider itself may be out: this is what greys the endpoint in the picker until a
+         * probe says otherwise. A rate limit or a bad minute is not marked. */
+        noteTurnError({
+          endpoint: this.options.agent?.provider ?? this.options.endpoint,
+          model: this.model,
+          error: err,
+        });
+        const videoError = resolveGoogleVideoError({
+          error: err,
+          provider: this.options.agent?.provider,
+          hasYouTubeVideo: this.injectedYouTubeVideo,
+        });
+        this.contentParts.push({
+          type: ContentTypes.ERROR,
+          [ContentTypes.ERROR]:
+            videoError ??
+            terminalRunError.getUserFacingError(err, () =>
+              getUserFacingRequestError(
+                'An error occurred while processing the request',
+                err,
+                this.options.req.config,
               ),
             },
           );
@@ -4822,6 +4848,12 @@ class AgentClient extends BaseClient {
       this.finalizeSubagentContent();
       this.stampMcpServerIdentities();
       await this.settleActivityLabels();
+      /* A chat that stayed on a marked endpoint and got its answer proves the provider is back. */
+      noteTurnSucceeded({
+        endpoint: this.options.agent?.provider ?? this.options.endpoint,
+        contentParts: this.contentParts,
+        aborted: abortController?.signal?.aborted === true,
+      });
 
       /** Flush subagent usage emits the sink fired without awaiting, so their
        *  persist/publish completes before we return and the job is cleaned up
@@ -5463,6 +5495,13 @@ class AgentClient extends BaseClient {
         );
       } else {
         terminalRunError.log(err, abortController.signal);
+        /* The provider itself may be out: this is what greys the endpoint in the picker until a
+         * probe says otherwise. A rate limit or a bad minute is not marked. */
+        noteTurnError({
+          endpoint: this.options.agent?.provider ?? this.options.endpoint,
+          model: this.model,
+          error: err,
+        });
         this.contentParts.push({
           type: ContentTypes.ERROR,
           [ContentTypes.ERROR]: terminalRunError.getUserFacingError(err, () =>
@@ -5486,6 +5525,12 @@ class AgentClient extends BaseClient {
       this.finalizeSubagentContent();
       this.stampMcpServerIdentities();
       await this.settleActivityLabels();
+      /* A chat that stayed on a marked endpoint and got its answer proves the provider is back. */
+      noteTurnSucceeded({
+        endpoint: this.options.agent?.provider ?? this.options.endpoint,
+        contentParts: this.contentParts,
+        aborted: abortController?.signal?.aborted === true,
+      });
 
       if (this.pendingSubagentEmits.length > 0) {
         await Promise.allSettled(this.pendingSubagentEmits);
