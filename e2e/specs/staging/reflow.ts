@@ -241,15 +241,44 @@ function measureInPage(input: Measured): string[] {
   return failures;
 }
 
+/** Put the focus on the element the Tab key reaches just before the surface, or nowhere when the
+ *  surface holds the page's first stop. Sent to the page as source, so it closes over nothing: the
+ *  selector lives in its body. */
+function focusBefore(surface: El): 'focused' | 'start' | 'none' {
+  const el = surface as HTMLElement;
+  const focusable =
+    'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), ' +
+    'select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"]), ' +
+    '[contenteditable="true"]';
+  const shown = (node: Element): node is HTMLElement =>
+    node instanceof HTMLElement && node.getClientRects().length > 0;
+  const stops = Array.from(document.querySelectorAll(focusable)).filter(shown);
+  const first = stops.find((stop) => el.contains(stop));
+  if (!first) {
+    return 'none';
+  }
+  const before = stops[stops.indexOf(first) - 1];
+  if (before) {
+    before.focus();
+    return 'focused';
+  }
+  (document.activeElement as HTMLElement | null)?.blur?.();
+  return 'start';
+}
+
 /**
- * Tab from the top of the document until the surface takes focus, then read what marks it: an
- * outline, or a box-shadow focus itself put there. A shadow the element wears unfocused does
- * not tell a keyboard user where they are.
+ * The Tab key's first stop inside the surface, and what marks it: an outline, or a box-shadow
+ * focus itself put there. A shadow the element wears unfocused does not tell a keyboard user where
+ * they are. The walk starts one stop before the surface: with the sidebar open a transcript surface
+ * sits past a hundred stops, and counting them from the top of the document measures the sidebar.
  */
 async function focusRingFailures(page: Page, surface: ElementHandle<El>): Promise<string[]> {
-  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur?.());
+  const where = await page.evaluate(focusBefore, surface);
+  if (where === 'none') {
+    return ['focus ring: the surface holds nothing the Tab key stops at'];
+  }
   let reached = false;
-  for (let press = 1; press <= 40 && !reached; press++) {
+  for (let press = 1; press <= 3 && !reached; press++) {
     await page.keyboard.press('Tab');
     reached = await page.evaluate((s: El) => {
       const el = s as HTMLElement;
@@ -260,7 +289,7 @@ async function focusRingFailures(page: Page, surface: ElementHandle<El>): Promis
     }, surface);
   }
   if (!reached) {
-    return ['focus ring: no element of the surface took focus in 40 Tabs'];
+    return ['focus ring: the Tab key does not reach the surface from the stop before it'];
   }
   // The same element read focused and unfocused: a ring is a shadow focus adds.
   const focusedEl = await page.evaluateHandle(() => document.activeElement as HTMLElement);
