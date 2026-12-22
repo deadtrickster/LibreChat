@@ -72,13 +72,19 @@ async function chatHoldingACard(alex: Session, mock: APIRequestContext): Promise
   return id;
 }
 
-/** Completions the mock saw carrying the follow marker. */
-async function followCompletions(mock: APIRequestContext) {
-  const log: { method: string; path: string; body?: { letibot?: { follow?: boolean } } }[] = await (
-    await mock.get('/_log')
-  ).json();
+/** Completions the mock saw carrying the follow marker since `since` (epoch seconds): its log
+ * keeps the last 200 lines only, so in the full suite a plain count falls as traffic pushes old
+ * lines out. */
+async function followCompletions(mock: APIRequestContext, since: number) {
+  const log: {
+    t: number;
+    method: string;
+    path: string;
+    body?: { letibot?: { follow?: boolean } };
+  }[] = await (await mock.get('/_log')).json();
   return log.filter(
     (row) =>
+      row.t >= since &&
       row.method === 'POST' &&
       row.path === '/head/v1/chat/completions' &&
       row.body?.letibot?.follow === true,
@@ -99,7 +105,7 @@ for (const [viewport, size] of Object.entries(VIEWPORTS)) {
       const mock = await pwRequest.newContext({ baseURL: MOCK });
       try {
         const id = await chatHoldingACard(alex, mock);
-        const markedBefore = (await followCompletions(mock)).length;
+        const answeredAt = Date.now() / 1000 - 1;
 
         await alex.page.getByTestId('letibot-choice-1').click();
         await shot(alex.page, `follow-answer-${viewport}-${theme}`);
@@ -112,8 +118,9 @@ for (const [viewport, size] of Object.entries(VIEWPORTS)) {
         // A follow is not a prompt: nothing was typed, and nothing was sent as one.
         await expect(alex.page.getByTestId('text-input')).toHaveValue('');
         await waitForAnswer(alex, id, FOLLOW_TEXT);
-        // Exactly one more completion carried the follow marker: the turn the card unblocked.
-        expect(await followCompletions(mock)).toHaveLength(markedBefore + 1);
+        // Exactly one completion carried the follow marker since the answer: the turn the card
+        // unblocked.
+        expect(await followCompletions(mock, answeredAt)).toHaveLength(1);
         await expectAlive(alex);
       } finally {
         await mock.dispose();
