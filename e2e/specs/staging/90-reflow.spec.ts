@@ -24,7 +24,7 @@ import { checkReflow, shoot } from './reflow';
  * opens one. A surface that is not on rc-26 has no row yet; later branches add theirs here.
  *
  * Later branches add a row for: the switcher, the new-session dialog, the model/mode chips, the
- * notice banner, the status bar, the diff card, the secret entry.
+ * notice banner, the status bar, the secret entry.
  */
 const MOCK = process.env.E2E_MOCK_URL ?? 'http://localhost:3381';
 const DOCK = 'artifacts@staging';
@@ -93,6 +93,41 @@ const LONG_TOOL = {
   summary: '1 file, 1 line',
   output: `${CODE_LINE_300}\n`,
 };
+/** Twenty lines of one file's change: a line too long for any screen, more lines than its card
+ *  shows at once, so the diff both scrolls in its own box and folds behind its control. */
+const DIFF_LINES = Array.from({ length: 20 }, (_, i) => {
+  if (i === 3) {
+    return { op: 'del', old: 4, new: null, text: CODE_LINE_300 };
+  }
+  if (i === 4 || i === 5) {
+    return {
+      op: 'add',
+      old: null,
+      new: i,
+      text: '    sha256sum build/artifacts/box1/release/manifest.json',
+    };
+  }
+  return { op: 'context', old: i + 1, new: i + 2, text: `    entry ${i + 1}` };
+});
+const DIFF_TOOL = {
+  version: 1,
+  id: 'call_edit_long',
+  name: 'edit',
+  target: 'build/artifacts/box1/release/manifest.json',
+  outcome: 'ok',
+  summary: '1 file',
+  output: '',
+  edits: [
+    {
+      path: 'build/artifacts/box1/release/manifest.json',
+      created: false,
+      added: 2,
+      removed: 1,
+      truncated: false,
+      hunks: [{ old_start: 1, old_lines: 20, new_start: 1, new_lines: 21, lines: DIFF_LINES }],
+    },
+  ],
+};
 const LONG_CARD = {
   version: 1,
   kind: 'question',
@@ -126,6 +161,7 @@ type Theme = (typeof THEMES)[number];
 
 type Seats = {
   tool: string;
+  diff: string;
   line: string;
   longSeat: string;
   islandLong: string;
@@ -292,6 +328,16 @@ const FEATURES: Feature[] = [
     layers: chatLayers,
   },
   {
+    id: 'diff-card',
+    chat: 'diff',
+    live: true,
+    cards: {},
+    surface: (page) => page.getByTestId('letibot-tool-diffs').first(),
+    layers: chatLayers,
+    // A folder cuts to an ellipsis; the file name beside it is kept whole.
+    allowEllipsis: (page) => [page.getByTestId('letibot-diff-dir')],
+  },
+  {
     id: 'stl-stage',
     chat: 'stl',
     // The viewer mounts only once its stage is within 200px of the viewport (useInView), then
@@ -396,7 +442,7 @@ test.beforeAll(async ({ browser }) => {
   const existing: APIResponse[] = saved
     ? await Promise.all(Object.values(saved).map((id) => api.get(`/api/convos/${id}`)))
     : [];
-  if (saved && existing.length === 8 && existing.every((res) => res.ok())) {
+  if (saved && existing.length === 9 && existing.every((res) => res.ok())) {
     seats = saved;
     return;
   }
@@ -417,7 +463,14 @@ test.beforeAll(async ({ browser }) => {
     'The session continues with postgres',
   );
 
+  // The same opener on the default seat: the reply's tool fence carries the seeded diff, and no card.
+  // The chats made after this one take the tool row they had, without the diff.
   await seed(mock, {});
+  await mock.post('/_mock/head/tool', { data: DIFF_TOOL });
+  made.diff = await letibotChat(s, DEFAULT_SEATS[0], 'diff card e2e', '1', 'Checked the notes');
+
+  await seed(mock, {});
+  await mock.post('/_mock/head/tool', { data: LONG_TOOL });
   await mock.post('/_mock/head/card', { data: LONG_CARD });
   made.line = await letibotChat(
     s,
