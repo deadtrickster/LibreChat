@@ -32,10 +32,13 @@ FIRST_TOKEN_DELAY = float(os.environ.get("MOCK_FIRST_TOKEN_DELAY", "0"))
 HEAD_SESSION = "e2e-session@staging"
 # Further sessions so cards can wait in a conversation the browser is not looking at, one per
 # spec that needs its own count.
-NOTICE_SESSION = "notices@staging"
-HEAD_MODELS = [HEAD_SESSION, "artifacts@staging", "notes@staging", NOTICE_SESSION]
-# `e2e-slow` streams one piece at this pace, so Stop can be pressed while it runs.
-SLOW_CHUNK_DELAY = float(os.environ.get("MOCK_SLOW_CHUNK_DELAY", "0.5"))
+HEAD_MODELS = [
+    HEAD_SESSION,
+    "artifacts@staging",
+    "notes@staging",
+    "boardcards@staging",
+    "secrets@staging",
+]
 LOG = deque(maxlen=200)
 LOG_LOCK = threading.Lock()
 
@@ -450,6 +453,7 @@ def head_card(
     seat=None,
     board_row=None,
     allow_always_hidden=True,
+    masked=None,
 ):
     """One open card in head-api's `/cards` shape."""
     card = {
@@ -473,6 +477,9 @@ def head_card(
         card["seat"] = seat
     if board_row is not None:
         card["board_row"] = board_row
+    # Only a card whose answer is a value says whether it hides what is typed.
+    if masked is not None:
+        card["masked"] = bool(masked)
     return card
 
 
@@ -514,43 +521,37 @@ def answer_head_card(body):
     return 200, {"answered": True}
 
 
-def notice_fence(level, kind, text, model, since_ms=None):
-    """A notice as head-api streams it: one fenced block, whole in one delta."""
-    notice = {
-        "version": 1,
-        "level": level,
-        "kind": kind,
-        "text": text,
-        "since_ms": since_ms if since_ms is not None else int(time.time() * 1000),
-        "model": model,
-    }
-    return "```letibot-notice\n" + json.dumps(notice) + "\n```"
+def answer_head_secret(body):
+    """Take one card value exactly as head-api does: 200, 404 stale, 400 not a value card.
 
-
-def set_notice(model, level, kind, text, since_ms=None):
-    """The session's latest unresolved notice, until a spec or a later turn replaces it."""
-    fence = notice_fence(level, kind, text, model, since_ms)
-    with STATUS_LOCK:
-        HEAD_NOTICES[model] = json.loads(fence.split("\n")[1])
-    return fence
-
-
-def head_status(model):
-    """`GET /sessions/{model}/status`: the session's state and its latest unresolved notice."""
+    What was typed is kept nowhere, not even in the mock's own record: only that a card stopped
+    waiting, and whether the person sent a value or refused."""
+    req_id = body.get("req_id") if isinstance(body, dict) else None
+    if not isinstance(req_id, str) or not req_id.strip():
+        return 400, {"error": "req_id is required"}
+    refused = body.get("refuse") is True
+    has_value = isinstance(body.get("value"), str) and body.get("value") != ""
+    if refused == has_value:
+        return 400, {"error": "send a value or refuse, not both"}
+    model = body.get("model")
     with CARDS_LOCK:
-        asking = bool(HEAD_CARDS.get(model))
-    with STATUS_LOCK:
-        running = model in HEAD_STREAMS
-        notice = HEAD_NOTICES.get(model)
-    state = "asking" if asking else "running" if running else "idle"
-    return {
-        "model": model,
-        "llm": "mock-llm",
-        "state": state,
-        "notice": notice,
-        "context_tokens": 12000,
-        "context_window": 200000,
-    }
+        cards = HEAD_CARDS.get(model, [])
+        card = next((c for c in cards if c["req_id"] == req_id), None)
+        if card is None:
+            return 404, {"error": "stale"}
+        if card.get("kind") not in ("sudo", "secret", "text"):
+            return 400, {"error": "this card does not take a value"}
+        cards.remove(card)
+        HEAD_ANSWERS.append(
+            {
+                "model": model,
+                "req_id": req_id,
+                "accepted": not refused,
+                "refused": refused,
+                "t": time.time(),
+            }
+        )
+    return 200, {"accepted": True} if not refused else {"refused": True}
 
 
 def head_reply(body):
@@ -772,6 +773,14 @@ class Handler(BaseHTTPRequestHandler):
         # A web push POST is checked by its headers (content-encoding, Authorization: vapid …).
         if self.path.split("?")[0].startswith("/push"):
             entry["headers"] = {k.lower(): v for k, v in self.headers.items()}
+        # A card value never enters the log a spec reads: only whether one was sent.
+        if self.path.split("?")[0] == "/head/v1/cards/secret" and isinstance(body, dict):
+            entry["body"] = {
+                "model": body.get("model"),
+                "req_id": body.get("req_id"),
+                "has_value": isinstance(body.get("value"), str) and body.get("value") != "",
+                "refuse": body.get("refuse") is True,
+            }
         with LOG_LOCK:
             LOG.append(entry)
 
@@ -939,6 +948,11 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json({"error": {"message": "no token"}}, 401)
             status, payload = answer_head_card(body)
             return self.send_json(payload, status)
+        if path == "/head/v1/cards/secret":
+            if not (self.headers.get("Authorization") or "").startswith("Bearer "):
+                return self.send_json({"error": {"message": "no token"}}, 401)
+            status, payload = answer_head_secret(body)
+            return self.send_json(payload, status)
         if path == "/_mock/head/cards":
             # The spec seeds open cards for a session model.
             with CARDS_LOCK:
@@ -954,6 +968,11 @@ class Handler(BaseHTTPRequestHandler):
                             kind=c.get("kind", "question"),
                             free_reply=c.get("free_reply", True),
                             created_ms=c.get("created_ms"),
+                            owner=c.get("owner", "session"),
+                            seat=c.get("seat"),
+                            board_row=c.get("board_row"),
+                            allow_always_hidden=c.get("allow_always_hidden", True),
+                            masked=c.get("masked"),
                         )
                         for c in cards
                     ]

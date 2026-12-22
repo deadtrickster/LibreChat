@@ -3198,7 +3198,7 @@
   "com_ui_letibot_card_position": "{{current}} of {{total}}",
   "com_ui_letibot_notice_since": "since {{since}}",
   "com_ui_letibot_reply": "Reply",
-  "com_ui_letibot_stop_failed": "Could not stop the session: {{message}}",
+  "com_ui_letibot_send": "Send",
   "com_ui_lia_act_bounce_around": "Bounces in place",
   "com_ui_lia_act_come_closer": "Comes over to say hi",
   "com_ui_lia_act_dance_ballet": "Tries ballet",
