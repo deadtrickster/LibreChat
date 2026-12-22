@@ -203,18 +203,21 @@ def reply_plan(body):
         if after_tool_result(messages):
             result = text_of(messages[-1].get("content"))
             if '"remembered"' in result:
-                return None, f"{name} remembered: {result}", None
+                fact = cue.split("e2e-remember ", 1)[1].strip() if "e2e-remember " in cue.lower() else ""
+                return None, f"{name} remembered {fact}: {result}", None
             return None, f"{name} posted the quiz.", None
         # `e2e-remember <fact>`: the persona stores the fact through memory_remember.
         if "e2e-remember " in cue.lower() and find_tool(body, "memory_remember"):
             return None, None, ("memory_remember", {"text": cue.split("e2e-remember ", 1)[1].strip()})
-        # `e2e-recall <needle>`: what the persona's prompt carries for this conversation.
+        # `e2e-recall <needle>`: what the persona's prompt carries for this conversation. A `+` in the
+        # needle keeps the cue's own line (which recall carries too) from matching it.
         recall = re.search(r"e2e-recall (\S+)", cue.lower())
         if recall:
+            needle = recall.group(1).replace("+", "")
             facts = block_text(system, "known_facts")
-            heard = "YES" if facts and re.search(re.escape(recall.group(1)), facts, re.I) else "NO"
+            heard = "YES" if facts and re.search(re.escape(needle), facts, re.I) else "NO"
             home = "YES" if block_text(system, "home_memory") is not None else "NO"
-            return None, f"{name} recall: facts={heard} home={home}", None
+            return None, f"{name} recall {needle}: facts={heard} home={home}", None
         if "e2e-card" in cue.lower() and find_tool(body, "question_card"):
             args = {
                 "prompt": "E2E quiz: which colour is the sky?",

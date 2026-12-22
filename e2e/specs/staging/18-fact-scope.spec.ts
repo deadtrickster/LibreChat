@@ -88,33 +88,34 @@ test('a fact told in private stays out of chats shared with Sam or Kid', async (
   const priv = await startChat(alex, 'fact scope private chat');
   await addPersona(alex, priv);
   await typeAndSend(page, "@sage e2e-remember Sam's sailboat is called Marlin");
-  await answerOnScreen(alex, priv, 'Sage remembered:');
-  await typeAndSend(page, '@sage e2e-recall Marlin');
-  await answerOnScreen(alex, priv, 'Sage recall: facts=YES home=YES');
-  await typeAndSend(page, '@sage e2e-recall 4711');
-  await answerOnScreen(alex, priv, 'Sage recall: facts=YES home=YES');
+  await answerOnScreen(alex, priv, "Sage remembered Sam's sailboat is called Marlin:");
+  await typeAndSend(page, '@sage e2e-recall Mar+lin');
+  await answerOnScreen(alex, priv, 'Sage recall marlin: facts=YES home=YES');
+  // A `+` keeps the needle out of the cue's own line, which recall carries back too.
+  await typeAndSend(page, '@sage e2e-recall 47+11');
+  await answerOnScreen(alex, priv, 'Sage recall 4711: facts=YES home=YES');
 
   // Sam joins: neither the private fact nor the home chat is in the persona's prompt any more.
   await befriend(alex, sam);
   await invite(alex, priv, sam);
-  await typeAndSend(page, '@sage e2e-recall 4711');
-  await answerOnScreen(alex, priv, 'Sage recall: facts=NO home=NO');
-  await typeAndSend(page, '@sage e2e-recall Marlin');
-  await answerOnScreen(alex, priv, 'Sage recall: facts=NO home=NO');
+  await typeAndSend(page, '@sage e2e-recall 47+11');
+  await answerOnScreen(alex, priv, 'Sage recall 4711: facts=NO home=NO');
+  await typeAndSend(page, '@sage e2e-recall Mar+lin');
+  await answerOnScreen(alex, priv, 'Sage recall marlin: facts=NO home=NO');
 
   // A fact told with Alex and Sam is recalled in front of both of them.
   await typeAndSend(page, '@sage e2e-remember Sam takes liquorice tea');
-  await answerOnScreen(alex, priv, 'Sage remembered:');
-  await typeAndSend(page, '@sage e2e-recall liquorice');
-  await answerOnScreen(alex, priv, 'Sage recall: facts=YES home=NO');
+  await answerOnScreen(alex, priv, 'Sage remembered Sam takes liquorice tea:');
+  await typeAndSend(page, '@sage e2e-recall liqu+orice');
+  await answerOnScreen(alex, priv, 'Sage recall liquorice: facts=YES home=NO');
 
   // ... and not in a chat with Alex and Kid.
   await befriend(alex, kid);
   const withKid = await startChat(alex, 'fact scope chat with Kid');
   await addPersona(alex, withKid);
   await invite(alex, withKid, kid);
-  await typeAndSend(page, '@sage e2e-recall liquorice');
-  await answerOnScreen(alex, withKid, 'Sage recall: facts=NO home=NO');
+  await typeAndSend(page, '@sage e2e-recall liqu+orice');
+  await answerOnScreen(alex, withKid, 'Sage recall liquorice: facts=NO home=NO');
 
   // The facts all exist: the owner sees them, each with who it was said to. Sam may not read them.
   const facts = await factsOf(alex.api, personaId);
