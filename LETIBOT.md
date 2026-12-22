@@ -530,10 +530,10 @@ password for a command), `secret` (a token, a key) and `text` (any other value, 
 `GET /api/letibot/cards` lists them with their `kind` and, for one that hides what is typed,
 `masked: true`; `masked: false` says the value is not sensitive and the field is plain.
 
-- `POST /api/letibot/cards/secret` takes `{model, req_id}` and either `value` or `refuse: true`,
-  never both, and forwards it to `{baseURL}/cards/secret` with the requesting user's own stored key —
-  never a server key. It answers `200 {"accepted":true}` or `200 {"refused":true}`; a request that
-  stopped waiting is `404 {"error":"stale"}`, a card that takes no value is
+- `POST /api/letibot/cards/secret` takes `{endpoint, model, req_id}` and either `value` or
+  `refuse: true`, never both, and forwards it to `{baseURL}/cards/secret` with the requesting user's
+  own stored key — never a server key. It answers `200 {"accepted":true}` or `200 {"refused":true}`;
+  a request that stopped waiting is `404 {"error":"stale"}`, a card that takes no value is
   `400 {"error":"this card does not take a value"}`. A value is at most 4096 characters and is
   never trimmed: leading and trailing spaces are part of a password.
 - **What is never stored.** The value is read from the field, sent once and dropped: no Mongo write,
