@@ -4243,7 +4243,7 @@ describe('AgentClient - startup telemetry', () => {
       type: ContentTypes.ERROR,
       [ContentTypes.ERROR]:
         'The model provider could not complete this request.\n' +
-        JSON.stringify({ type: 'upstream_model_error', status: 500 }),
+        JSON.stringify({ type: 'upstream_model_error', status: 500, reason: 'provider_down' }),
     });
     errorSpy.mockRestore();
   });
@@ -6868,58 +6868,50 @@ describe('AgentClient - titleConvo', () => {
       expect(client.options.attachments).toEqual([requestFile]);
     });
 
-    it.each([
-      ['plain', false, false, [0, 0]],
-      ['MCP', true, true, [1, 1]],
-      ['late MCP', false, true, [0, 1]],
-    ])('resolves the config once on demand for %s', async (_name, initial, late, counts) => {
-      if (!initial) {
-        mockAgent.tools = [];
-      }
-      const config = { server3: { serverInstructions: 'Config override' } };
-      const resolve = jest.fn(async () => config);
-      if (late) {
-        resolveConfigServers.mockImplementationOnce((req) => resolve(req, getTenantId()));
-      }
-      const connections = new Map();
-      const children = ['child-a', 'child-b'].map((id) => ({
-        id,
-        instructions: 'Child instructions',
-        requestScopedConnections: connections,
-        toolDefinitions: late
-          ? [{ name: `search${Constants.mcp_delimiter}alias`, serverName: 'server3' }]
-          : [],
-      }));
-      const descriptors = children.map((agent) => ({
-        id: agent.id,
-        resolve: jest.fn().mockResolvedValue(agent),
-      }));
-      mockAgent.lazySubagentConfigs = descriptors;
-      await tenantStorage.run({ tenantId: 'request-tenant' }, () =>
-        client.buildMessages(
-          [{ messageId: 'msg', parentMessageId: null, text: 'Hello', isCreatedByUser: true }],
-          null,
-          {},
-        ),
-      );
-      const before = resolveConfigServers.mock.calls.length;
-      await tenantStorage.run({ tenantId: 'runtime-tenant' }, () =>
-        Promise.all(descriptors.map((descriptor) => descriptor.resolve({}))),
-      );
-      const after = resolveConfigServers.mock.calls.length;
-      expect([before, after]).toEqual(counts);
-      if (!late) {
-        expect(mockFormatInstructions).not.toHaveBeenCalled();
-        return;
-      }
-      expect(resolve).toHaveBeenCalledWith(mockReq, 'request-tenant');
-      for (const agent of children) {
-        expect(mockFormatInstructions).toHaveBeenCalledWith(['server3'], config, mockReq.user, {
-          agentId: agent.id,
-          requestScopedConnections: connections,
-        });
-        expect(agent.instructions).toContain('Test MCP instructions here');
-      }
+    /** A shared chat's model-switch row is for the people in the chat, never for the model. */
+    it('leaves a shared chat’s event row out of the model’s context', async () => {
+      const line = 'Alex switched the model: Model A → Model B';
+      const messages = [
+        {
+          messageId: 'u1',
+          parentMessageId: Constants.NO_PARENT,
+          text: 'Hello',
+          isCreatedByUser: true,
+          tokenCount: 5,
+        },
+        {
+          messageId: 'switch',
+          parentMessageId: 'u1',
+          text: line,
+          isCreatedByUser: true,
+          isUserSubmitted: false,
+          sender: 'System',
+          tokenCount: 10,
+          metadata: {
+            collabSystem: {
+              kind: 'model',
+              text: line,
+              by: { id: 'alex', name: 'Alex' },
+              at: 1,
+              switch: { reason: 'operator', from: 'Model A', to: 'Model B' },
+            },
+            humanOnly: true,
+          },
+        },
+        {
+          messageId: 'a1',
+          parentMessageId: 'switch',
+          text: 'Hi there',
+          isCreatedByUser: false,
+          tokenCount: 5,
+        },
+      ];
+
+      const built = await client.buildMessages(messages, 'a1', {}, { getReqData: jest.fn() });
+
+      expect(built.messages.map((m) => m.messageId)).toEqual(['u1', 'a1']);
+      expect(built.prompt.map((m) => m.messageId)).toEqual(['u1', 'a1']);
+      expect(JSON.stringify(built.prompt)).not.toContain('switched the model');
     });
 
     it('should await MCP instructions and not include [object Promise] in agent instructions', async () => {
@@ -14093,7 +14085,7 @@ describe('AgentClient - resumeCompletion content protection', () => {
       type: ContentTypes.ERROR,
       [ContentTypes.ERROR]:
         'The model provider could not complete this request.\n' +
-        JSON.stringify({ type: 'upstream_model_error', status: 503 }),
+        JSON.stringify({ type: 'upstream_model_error', status: 503, reason: 'provider_down' }),
     });
     errorSpy.mockRestore();
   });

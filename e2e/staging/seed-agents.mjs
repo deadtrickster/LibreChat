@@ -48,14 +48,14 @@ for (let i = 0; ; i++) {
   await new Promise((r) => setTimeout(r, 1000));
 }
 
-async function agent(name, description, tools, model = 'mock-chat') {
+async function agent(name, description, tools, model = 'mock-chat', provider = 'Mock') {
   const created = await call('/api/agents', {
     token,
     method: 'POST',
     body: {
       name,
       description,
-      provider: 'Mock',
+      provider,
       model,
       instructions: `You are ${name}.`,
       model_parameters: {},
@@ -81,11 +81,19 @@ const assistant = await agent('Mock Assistant', 'Default agent with image genera
 const helper = await agent('Mock Helper', 'Second agent on another model', [], 'mock-chat-2');
 // Public but not a model spec, as in production: the menu must still offer it.
 await agent('CAD designer', 'Designs printable parts with OpenSCAD', ['render_scad_mcp_cad']);
+// An agent whose provider is out of credit: its model answers 402 on every turn.
+const broke = await agent(
+  'Broke Agent',
+  'An agent whose provider is out of credit',
+  [],
+  'broke-402',
+  'Broke',
+);
 
 console.log(`modelSpecs:
   enforce: false
   prioritize: true
-  addedEndpoints: ["agents"]
+  addedEndpoints: ["agents", "Mock", "Broke", "Dead"]
   list:
     - name: "mock-assistant"
       default: true
@@ -93,4 +101,7 @@ console.log(`modelSpecs:
       preset: { endpoint: "agents", agent_id: "${assistant}" }
     - name: "mock-helper"
       label: "Mock Helper"
-      preset: { endpoint: "agents", agent_id: "${helper}" }`);
+      preset: { endpoint: "agents", agent_id: "${helper}" }
+    - name: "mock-broke"
+      label: "Broke Agent"
+      preset: { endpoint: "agents", agent_id: "${broke}" }`);

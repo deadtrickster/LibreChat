@@ -2165,7 +2165,7 @@ class AgentClient extends BaseClient {
         mapMethod: createMultiAgentMapper(this.options.agent, this.agentConfigs),
         mapCondition: (message) => message.addedConvo === true,
       })
-      /* A shared chat's settings line ("Alex switched the model to X") is shown in the chat
+      /* A shared chat's event row ("Alex switched the model: A → B") is shown in the chat
          but is neither something the model said nor something anybody asked it. */
       .filter((message) => message?.metadata?.collabSystem == null);
     /**

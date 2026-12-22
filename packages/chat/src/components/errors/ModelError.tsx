@@ -4,11 +4,65 @@ import {
   ViolationTypes,
   isCodeWorkspaceSelectionErrorReason,
 } from 'librechat-data-provider';
-import type { ReactNode } from 'react';
-import type { ErrorRendererProps } from './parts';
-import { readNumber, readString, getProviderName, codeWorkspaceErrorKeys } from '../../core/errors';
-import { useErrorEndpoint } from '../../react/errors';
-import { ErrorWithDetail } from './parts';
+import type { ErrorRendererProps, ErrorPayload } from './parts';
+import type { TranslationKeys } from '~/hooks';
+import {
+  ErrorWithDetail,
+  getProviderName,
+  readNumber,
+  readString,
+  useErrorEndpoint,
+} from './parts';
+import { codeWorkspaceErrorKeys } from '~/utils/errors';
+import { useLocalize } from '~/hooks';
+
+/**
+ * What an upstream failure means to the person who reads it: the server's own class (`reason`),
+ * else what its status says. One copy per class, each saying what to do next.
+ */
+type UpstreamCopy = { named: TranslationKeys; unnamed: TranslationKeys };
+
+const UPSTREAM_COPY: Record<string, UpstreamCopy> = {
+  out_of_balance: {
+    named: 'com_error_upstream_balance',
+    unnamed: 'com_error_upstream_balance_unknown',
+  },
+  invalid_key: {
+    named: 'com_error_upstream_key',
+    unnamed: 'com_error_upstream_key_unknown',
+  },
+  busy: {
+    named: 'com_error_upstream_busy',
+    unnamed: 'com_error_upstream_busy_unknown',
+  },
+  provider_down: {
+    named: 'com_error_upstream_down',
+    unnamed: 'com_error_upstream_down_unknown',
+  },
+  unreachable: {
+    named: 'com_error_upstream_unreachable',
+    unnamed: 'com_error_upstream_unreachable_unknown',
+  },
+};
+
+const STATUS_CODE: Record<number, string> = {
+  401: 'invalid_key',
+  402: 'out_of_balance',
+  403: 'invalid_key',
+  429: 'busy',
+};
+
+/** A payload from a server that classes the failure says so; an older one is read by status. */
+function upstreamReason(json: ErrorPayload, status?: number): string | undefined {
+  const declared = readString(json, 'reason');
+  if (declared != null && UPSTREAM_COPY[declared] != null) {
+    return declared;
+  }
+  if (status != null) {
+    return STATUS_CODE[status] ?? (status >= 500 ? 'provider_down' : undefined);
+  }
+  return undefined;
+}
 
 /**
  * Failures naming a provider, a model or a workspace selection. Each payload carries the identity
@@ -54,21 +108,29 @@ export default function ModelError({ json, message }: ErrorRendererProps): React
       : localize('com_error_code_workspace_unavailable');
   }
 
+  const status = readNumber(json, 'status');
+  const reason = upstreamReason(json, status);
+  const copy = reason != null ? UPSTREAM_COPY[reason] : undefined;
+  const detail = readString(json, 'message');
+  const providerDetail = localize('com_error_details_provider');
+  if (copy != null) {
+    const values = { 0: provider, 1: status };
+    return (
+      <ErrorWithDetail
+        headline={provider != null ? localize(copy.named, values) : localize(copy.unnamed, values)}
+        detail={detail}
+        label={providerDetail}
+      />
+    );
+  }
   /**
    * Provider-neutral headline, matching the sentence the server persists as the failure's own
    * text. The provider's own message rides along in `message` when the deployment lets provider
    * text through: a gateway or proxy rejection explains itself there, and nothing generic can.
    */
-  const status = readNumber(json, 'status');
   const headline =
     status != null
       ? localize('com_error_upstream_model_status', { 0: status })
       : localize('com_error_upstream_model');
-  return (
-    <ErrorWithDetail
-      headline={headline}
-      detail={readString(json, 'message')}
-      label={localize('com_error_details_provider')}
-    />
-  );
+  return <ErrorWithDetail headline={headline} detail={detail} label={providerDetail} />;
 }
