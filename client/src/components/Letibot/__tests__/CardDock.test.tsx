@@ -508,3 +508,28 @@ test('typing a value is never a choice: digits and Enter outside the field answe
   expect(mockPost).not.toHaveBeenCalled();
   expect(screen.getByTestId('letibot-card-dock')).toHaveAttribute('data-req-id', 'secret-1');
 });
+
+test('an answer whose turn is still running starts the follow-on stream', async () => {
+  const onFollow = jest.fn();
+  mockPost.mockImplementation((_url: string, payload: { req_id: string }) => {
+    cards = cards.filter((entry) => entry.req_id !== payload.req_id);
+    return Promise.resolve({ answered: true, follow: true });
+  });
+  renderDock({ onFollow });
+  await screen.findByTestId('letibot-card-dock');
+  fireEvent.click(screen.getByTestId('letibot-choice-1'));
+
+  await waitFor(() => expect(onFollow).toHaveBeenCalledTimes(1));
+});
+
+test('an answer the session did not unblock starts no follow-on stream', async () => {
+  const onFollow = jest.fn();
+  renderDock({ onFollow });
+  await screen.findByTestId('letibot-card-dock');
+  fireEvent.click(screen.getByTestId('letibot-choice-1'));
+
+  await waitFor(() =>
+    expect(screen.getByTestId('letibot-card-dock')).toHaveAttribute('data-req-id', 'req-2'),
+  );
+  expect(onFollow).not.toHaveBeenCalled();
+});

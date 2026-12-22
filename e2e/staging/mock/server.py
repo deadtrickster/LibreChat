@@ -34,7 +34,7 @@ HEAD_SESSION = "e2e-session@staging"
 # Further sessions so cards can wait in a conversation the browser is not looking at, one per
 # spec that needs its own count.
 NOTICE_SESSION = "notices@staging"
-HEAD_MODELS = [HEAD_SESSION, "artifacts@staging", "notes@staging", "boardcards@staging", NOTICE_SESSION, "secrets@staging", "modelmode@staging"]
+HEAD_MODELS = [HEAD_SESSION, "artifacts@staging", "notes@staging", "boardcards@staging", NOTICE_SESSION, "secrets@staging", "modelmode@staging", "follow@staging"]
 # `e2e-slow` streams one piece at this pace, so Stop can be pressed while it runs.
 SLOW_CHUNK_DELAY = float(os.environ.get("MOCK_SLOW_CHUNK_DELAY", "0.5"))
 LOG = deque(maxlen=200)
@@ -43,6 +43,11 @@ LOG_LOCK = threading.Lock()
 # head-api's open cards per session model, oldest first, and every answer it took.
 HEAD_CARDS = {}
 HEAD_ANSWERS = []
+# The seeded cards standing for a turn that is still running: their answer says `follow: true`.
+HEAD_FOLLOW = set()
+# Follow-on completions served per session model: the first streams the rest of the turn, a later
+# one finds the session idle and streams nothing.
+FOLLOWS = {}
 CARDS_LOCK = threading.Lock()
 
 # The session state of each model: its latest unresolved notice, the slow stream in flight (its
@@ -316,6 +321,30 @@ def chunk_text(text, size=12):
     return [text[i : i + size] for i in range(0, len(text), size)] or [""]
 
 
+# What the mock's follow-on completion streams: the rest of the turn the answered card held open.
+FOLLOW_TEXT = "after-the-card"
+
+
+def is_follow_request(body):
+    """Whether this completion is the follow-on a card answer asked for, not an answer to a prompt."""
+    marker = body.get("letibot") if isinstance(body, dict) else None
+    return isinstance(marker, dict) and marker.get("follow") is True
+
+
+def follow_chunks(model, text):
+    """`completion-follow-*.sse`: one content delta, then `stop`. `[DONE]` is the writer's."""
+    cid = "chatcmpl-" + uuid.uuid4().hex[:12]
+    created = int(time.time())
+    for delta, finish in (({"content": text}, None), ({}, "stop")):
+        yield {
+            "id": cid,
+            "object": "chat.completion.chunk",
+            "created": created,
+            "model": model,
+            "choices": [{"index": 0, "delta": delta, "finish_reason": finish}],
+        }
+
+
 def text_pieces(text, size=12):
     """The text in deltas, each `letibot-notice` fence whole in one: as head-api sends a notice."""
     pieces = []
@@ -550,6 +579,10 @@ def answer_head_card(body):
         if card is None:
             return 409, {"error": "stale"}
         cards.remove(card)
+        # head-api's rule: only a session's own card carries its answer into a running turn. The
+        # mock cannot see the turn, so the spec says it is running by seeding `follow: true`.
+        follow = card.get("owner") != "board" and (model, req_id) in HEAD_FOLLOW
+        HEAD_FOLLOW.discard((model, req_id))
         HEAD_ANSWERS.append(
             {
                 "model": model,
@@ -559,7 +592,7 @@ def answer_head_card(body):
                 "t": time.time(),
             }
         )
-    return 200, {"answered": True}
+    return 200, {"answered": True, "follow": follow}
 
 
 def answer_head_secret(body):
@@ -996,6 +1029,14 @@ class Handler(BaseHTTPRequestHandler):
             model = body.get("model") or "mock-chat"
             stop_event = None
             delay = CHUNK_DELAY
+            if is_follow_request(body):
+                # The follow-on of an answered card: no prompt, the rest of that turn (nothing, once
+                # the session has run out of turn). It only ever streams.
+                if not body.get("stream"):
+                    return self.send_json({"error": "follow_needs_stream"}, 400)
+                served = FOLLOWS.get(model, 0)
+                FOLLOWS[model] = served + 1
+                return self.stream(follow_chunks(model, FOLLOW_TEXT if served == 0 else ""))
             if path.startswith("/head"):
                 plan = (None, head_reply(body), None)
                 if "```letibot-card" in (plan[1] or ""):
@@ -1123,6 +1164,14 @@ class Handler(BaseHTTPRequestHandler):
                         )
                         for c in cards
                     ]
+                    # `follow` is the spec's word on whether that card's turn is still running; it
+                    # is not part of head-api's card shape, so it is kept out of the card itself.
+                    for c in cards:
+                        key = (model, c.get("req_id"))
+                        if c.get("follow") is True:
+                            HEAD_FOLLOW.add(key)
+                        else:
+                            HEAD_FOLLOW.discard(key)
                 return self.send_json({"cards": HEAD_CARDS})
         if path == "/_mock/head/notice":
             # The spec sets a session's latest notice by hand; null clears it.
@@ -1140,6 +1189,8 @@ class Handler(BaseHTTPRequestHandler):
             with CARDS_LOCK:
                 HEAD_CARDS.clear()
                 HEAD_ANSWERS.clear()
+                HEAD_FOLLOW.clear()
+                FOLLOWS.clear()
             with STATUS_LOCK:
                 HEAD_NOTICES.clear()
                 HEAD_INTERRUPTS.clear()

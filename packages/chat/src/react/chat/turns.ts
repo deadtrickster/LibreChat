@@ -123,6 +123,7 @@ export function useTurns(
       isContinued = false,
       isEdited = false,
       compact = false,
+      isFollow = false,
       overrideMessages,
       overrideFiles,
       targetResponseMessageId,
@@ -151,12 +152,12 @@ export function useTurns(
       askInFlightRef.current ||
       !!isSubmitting ||
       store.get(revealedQueuedTurnFamily(immutableConversation?.conversationId ?? '')) != null ||
-      (!regenerateShaped && !isSubmittableMessage(text, availableFileCount))
+      (!regenerateShaped && !isFollow && !isSubmittableMessage(text, availableFileCount))
     ) {
       return false;
     }
 
-    if (!regenerateShaped && overrideFiles == null && files != null) {
+    if (!regenerateShaped && !isFollow && overrideFiles == null && files != null) {
       for (const file of files.values()) {
         if (file.progress < 1 && !isInlineablePastedText(file)) {
           return false;
@@ -231,7 +232,7 @@ export function useTurns(
      * original user message's picks); a regenerate, continue or edit without one sends none and
      * leaves the compose-time queue alone; a fresh submit drains the queue into the message.
      */
-    const replaysTurn = regenerateShaped || isContinued || isEdited;
+    const replaysTurn = regenerateShaped || isContinued || isEdited || isFollow;
     const manualSkills =
       overrideManualSkills ?? (replaysTurn ? [] : drain(pendingManualSkillsByConvoId, convoKey));
     /**
@@ -279,6 +280,7 @@ export function useTurns(
         isContinued,
         isEdited,
         compact,
+        isFollow,
         overrideMessages,
         overrideFiles,
         targetResponseMessageId,
@@ -349,6 +351,9 @@ export function useTurns(
       if (initialResponse.parentMessageId != null) {
         store.set(siblingIdxFamily(siblingKey(initialResponse.parentMessageId)), 0);
       }
+    } else if (turn.isFollow) {
+      /** A follow-on turn adds only the assistant message: the answered card's turn continues. */
+      setMessages([...submissionMessages, initialResponse]);
     } else {
       setMessages([...submissionMessages, currentMsg, initialResponse]);
     }

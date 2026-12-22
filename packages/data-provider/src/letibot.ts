@@ -345,6 +345,14 @@ export function settleLetibotCardText(
 /** The custom endpoint that serves letibot sessions unless a deployment names another. */
 export const LETIBOT_ENDPOINT = 'letibot';
 
+/** What a turn asks the endpoint for beyond its text: right now, only the rest
+ *  of the turn a card answer unblocked. */
+export type LetibotTurn = { follow?: boolean };
+
+/** The turn marker a follow submission carries, so the endpoint streams the
+ *  session's running turn instead of answering a new prompt. */
+export const LETIBOT_FOLLOW_TURN: LetibotTurn = { follow: true };
+
 /** One card head-api holds open for a session, as `GET /api/letibot/cards` forwards it. */
 export type LetibotHeadCard = {
   req_id: string;

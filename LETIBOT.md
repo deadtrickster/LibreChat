@@ -66,6 +66,11 @@ A stack on top of LibreChat v0.8.9. Each patch is one commit with its tests.
   not in a server log. A failure says what went wrong here and never repeats what head-api said;
   Cancel sends `{"refuse":true}` and no value at all. See
   [A card that asks for a value](#a-card-that-asks-for-a-value).
+- **The turn goes on after the answer.** When answering a dock card unblocks a session whose turn is
+  still running, head-api's answer reply carries `follow: true`. The chat then starts a turn with no
+  prompt and no user bubble of its own — `letibot: { follow: true }` on the payload, `text` empty —
+  and the endpoint streams the rest of that turn into the chat. An answer that left nothing running
+  ends the turn as before.
 - **Fresh model list for a changing endpoint.** A custom endpoint's `models.fetchNoCache: true` skips
   the model-query cache for that endpoint, and `validateAgentModel` reloads its list once when a
   request names a model the list lacks. The client asks for the selected endpoint's list when the
