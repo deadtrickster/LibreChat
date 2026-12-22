@@ -51,6 +51,13 @@ A stack on top of LibreChat v0.8.9. Each patch is one commit with its tests.
   exactly the card on screen by its `req_id`, and a hide button collapses the dock to a `3 cards`
   pill remembered per conversation. The sidebar badge and the tab title count a user's open cards,
   and a small island opens the chat cards are waiting in. See [The card dock](#the-card-dock).
+- **A card that asks for a value.** A `sudo`, `secret` or `text` card is answered in its own field
+  above the composer — masked for a password, plain for a value — and its answer goes to
+  `POST /api/letibot/cards/secret`, forwarded to head-api with the user's own key. The value is kept
+  nowhere: not in a message, not in Mongo, not in the query cache or an atom, not in localStorage,
+  not in a server log. A failure says what went wrong here and never repeats what head-api said;
+  Cancel sends `{"refuse":true}` and no value at all. See
+  [A card that asks for a value](#a-card-that-asks-for-a-value).
 - **Fresh model list for a changing endpoint.** A custom endpoint's `models.fetchNoCache: true` skips
   the model-query cache for that endpoint, and `validateAgentModel` reloads its list once when a
   request names a model the list lacks. The client asks for the selected endpoint's list when the
@@ -473,14 +480,15 @@ LETIBOT_NOTIFY_ENDPOINT=letibot
 ## The card dock
 
 A letibot session's open cards live in head-api and are answered only through it: a chat message
-is always a prompt, even while cards wait. The fork proxies the two head-api routes with the
+is always a prompt, even while cards wait. The fork proxies the head-api card routes with the
 requesting user's own stored key for the endpoint (never a server key; a user with no key gets
 `400 {"error":"no_user_key"}`). Server logic is `packages/api/src/letibot/cards.ts`; the routes
 are wired in `api/server/routes/letibot.js` and all need the usual JWT:
 
 - `GET /api/letibot/cards?endpoint=&model=` forwards `GET {baseURL}/cards?model=` and answers
   `{"cards":[{req_id, kind, title, body, choices:[{index,label}], free_reply, created_ms}]}`, oldest
-  first.
+  first. A card whose answer is a value carries `masked` as head-api sent it; see
+  [A card that asks for a value](#a-card-that-asks-for-a-value).
 - A card says whose it is: `owner: "session"` for one this session raised, `owner: "board"` with
   `seat` (the asking seat's handle) and `board_row` (its row's title) for a board question relayed
   onto the session. Both kinds are answered the same way, by `req_id`; a board card is never
@@ -514,6 +522,41 @@ of the window, carrying `N cards in <title>`, which navigates to that chat with 
 stays dismissed until a new `req_id` arrives there) read the same summary query; `Layer.tsx` runs
 the event stream and mounts the island. The tab title's `(N)` prefix adds the open-card total to the
 unseen-chat count in `Root.tsx`'s reply badge.
+
+## A card that asks for a value
+
+head-api raises three kinds of card whose answer is a value rather than a choice: `sudo` (the
+password for a command), `secret` (a token, a key) and `text` (any other value, "name the branch").
+`GET /api/letibot/cards` lists them with their `kind` and, for one that hides what is typed,
+`masked: true`; `masked: false` says the value is not sensitive and the field is plain.
+
+- `POST /api/letibot/cards/secret` takes `{model, req_id}` and either `value` or `refuse: true`,
+  never both, and forwards it to `{baseURL}/cards/secret` with the requesting user's own stored key —
+  never a server key. It answers `200 {"accepted":true}` or `200 {"refused":true}`; a request that
+  stopped waiting is `404 {"error":"stale"}`, a card that takes no value is
+  `400 {"error":"this card does not take a value"}`. A value is at most 4096 characters and is
+  never trimmed: leading and trailing spaces are part of a password.
+- **What is never stored.** The value is read from the field, sent once and dropped: no Mongo write,
+  no message, no settlement of the message that held the card, no log line, no query cache entry, no
+  atom. The client keeps it in one component's state and clears that state when the card changes,
+  when the send fails and when the field unmounts, so nothing is left resting in the detached field
+  either. The dock's own request is the only one that carries it, and there is no look at the card
+  list on this path — one request travels with the value, and no other can.
+- **A failure repeats nothing.** What a person reads is our own wording — `stale`, `this card does
+  not take a value`, `letibot head-api could not take the value`, `letibot head-api is unreachable` —
+  because an error about a value is free to quote it. A 404 reads `This request is no longer waiting`;
+  every other refusal shows under the card.
+- **The answer route refuses a value card** with `400 {"error":"use_secret_route"}` before it
+  forwards anything, because `POST /api/letibot/cards/answer` writes its text into the message that
+  held the card.
+- The client sends the value with a plain `request.post` and not a mutation: a mutation keeps the
+  variables it was called with, in the React Query cache, for as long as the cache lives. The field
+  is `autocomplete="new-password"` rather than `off` — a password manager honours the first by not
+  offering a saved password, while `off` is widely ignored — with spellcheck, autocapitalisation and
+  autocorrect all off.
+- A value card shows no choice buttons and no free-reply box: its own field is the only answer.
+  Enter sends it, Cancel refuses it. The keystroke stops at the field, so the composer keeps its
+  draft and a value never becomes a prompt.
 
 ## letibot pairing (device code)
 
