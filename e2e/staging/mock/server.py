@@ -285,7 +285,11 @@ def media_bytes(item):
     """(bytes, content type) the media route answers for one item, by its kind and name."""
     kind, name, mime = item.get("kind", ""), item.get("name", ""), item.get("mime", "")
     if kind == "image":
-        width, height = int(item.get("width") or 96), int(item.get("height") or 64)
+        # The shape the fence names, or the file's own when the fence names none: a head that could
+        # not read the dimensions still hands back the file, and the file has a shape.
+        shape = PICTURE_SHAPES.get(name)
+        width = int(item.get("width") or (shape[0] if shape else 96))
+        height = int(item.get("height") or (shape[1] if shape else 64))
         return png_sized(width, height, colour_for(name), item.get("bytes")), mime or "image/png"
     if kind == "model" or name.endswith(".stl"):
         return (STL_TETRA if item.get("bytes") == len(STL_TETRA) else STL_BYTES), mime or "model/stl"
@@ -407,9 +411,14 @@ PNG_PREVIEW = png(rgb=(200, 90, 40))
 STL_BYTES = stl_cube()
 
 
+# The shape of each picture file the mock builds, whether or not its fence names one.
+PICTURE_SHAPES = {}
+
+
 def picture(name, width, height, dims=True):
     """One picture item with the size of its PNG, its shape in the fence unless `dims` is off."""
     data = png(width, height, colour_for(name))
+    PICTURE_SHAPES[name] = (width, height)
     item = {"id": "", "kind": "image", "mime": "image/png", "name": name, "bytes": len(data)}
     if dims:
         item.update(width=width, height=height)
