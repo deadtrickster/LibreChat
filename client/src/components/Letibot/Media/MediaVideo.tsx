@@ -46,7 +46,7 @@ export function MediaVideo({
           playsInline
           src={url}
           aria-label={item.name}
-          className="block h-full w-full object-contain"
+          className="focus-visible:ring-text-primary focus-visible:ring-offset-surface-primary block h-full w-full object-contain focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-hidden"
           onError={() => setFailed(true)}
         >
           <track kind="captions" srcLang="en" label={item.name} />
