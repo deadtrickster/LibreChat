@@ -1,4 +1,10 @@
-import { parseLetibotSegments, settleLetibotCardText } from './letibot';
+import {
+  LETIBOT_MODES,
+  formatLetibotTokens,
+  letibotModeLabel,
+  parseLetibotSegments,
+  settleLetibotCardText,
+} from './letibot';
 
 const toolJson = {
   version: 1,
@@ -261,5 +267,39 @@ describe('settleLetibotCardText', () => {
       '**The session asks a question**\nwhich?\n1. postgres\n\nReply with an option number.';
     const settled = settleLetibotCardText(legacy, 'answered in a terminal head');
     expect(settled).toContain('_(answered in a terminal head)_');
+  });
+});
+
+describe('formatLetibotTokens', () => {
+  test('a window reads the way head-api names it, in thousands', () => {
+    expect(formatLetibotTokens(262144)).toBe('262k');
+    expect(formatLetibotTokens(41234)).toBe('41k');
+    expect(formatLetibotTokens(999)).toBe('999');
+    expect(formatLetibotTokens(0)).toBe('0');
+  });
+
+  test('a million or more reads in millions with one decimal when it needs one', () => {
+    expect(formatLetibotTokens(1_048_576)).toBe('1M');
+    expect(formatLetibotTokens(1_250_000)).toBe('1.3M');
+    expect(formatLetibotTokens(12_345_678)).toBe('12M');
+  });
+
+  test('nothing reported reads as an empty string, never as 0k', () => {
+    expect(formatLetibotTokens(null)).toBe('');
+    expect(formatLetibotTokens(undefined)).toBe('');
+    expect(formatLetibotTokens(Number.NaN)).toBe('');
+    expect(formatLetibotTokens(-5)).toBe('');
+  });
+});
+
+describe('letibotModeLabel', () => {
+  test('a known mode reads in words, and an unknown one as its id', () => {
+    expect(LETIBOT_MODES.map((mode) => mode.id)).toEqual([
+      'default',
+      'writes-allowed',
+      'allow-all',
+    ]);
+    expect(letibotModeLabel('allow-all')).toBe('Allow all');
+    expect(letibotModeLabel('future-mode')).toBe('future-mode');
   });
 });

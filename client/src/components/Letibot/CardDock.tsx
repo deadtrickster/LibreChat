@@ -116,6 +116,16 @@ export default function LetibotCardDock({
     valueNode.current = null;
   }, []);
   const dockRef = useRef<HTMLDivElement>(null);
+  /* A card asked for from the header has to land under the keyboard. The region only mounts on the
+   * render after the request is applied (the dock may have been a pill), so the focus waits. */
+  const focusWhenShown = useRef(false);
+  useEffect(() => {
+    if (!focusWhenShown.current || dockRef.current == null) {
+      return;
+    }
+    focusWhenShown.current = false;
+    dockRef.current.focus();
+  });
   const touchStart = useRef<number | null>(null);
   const wasGenerating = useRef(false);
 
@@ -162,6 +172,7 @@ export default function LetibotCardDock({
     setSelectedId(card.req_id);
     setLetibotCardsHidden(conversationId, false);
     setHidden(false);
+    focusWhenShown.current = true;
     clearRequest(null);
   }, [mine, request, active, conversationId, dataUpdatedAt, cards, clearRequest]);
 

@@ -60,7 +60,17 @@ export type LetibotConversationRow = {
   model: string;
 };
 
-export interface LetibotCardsRequest extends LetibotHeadRequest {
+/** What every head-api call needs: the store the user's own key lives in, and how to reach out. */
+export interface LetibotHeadDeps {
+  getUserKeyValues: GetUserKeyValuesFunction;
+  fetchImpl?: typeof fetch;
+  timeoutMs?: number;
+}
+
+export interface LetibotCardsRequest {
+  appConfig?: AppConfig | null;
+  userId: string;
+  endpoint: string;
   model: string;
 }
 
@@ -88,7 +98,7 @@ const MAX_MODEL_LENGTH = 512;
 /** A value is a password, not a document: a longer one is a mistake or an attack. */
 const MAX_VALUE_LENGTH = 4096;
 
-const present = (value: unknown): value is string =>
+export const present = (value: unknown): value is string =>
   typeof value === 'string' && value.trim() !== '';
 
 /** Whether a custom endpoint is a letibot session: named `letibot`, or marked for pairing. */
@@ -100,7 +110,7 @@ export function isLetibotEndpoint(endpoint: Partial<TEndpoint>): boolean {
 }
 
 /** head-api's `{"error":"stale"}` or `{"error":{"message":"…"}}`, or our own wording. */
-function headError(data: unknown, fallback: string): string {
+export function headError(data: unknown, fallback: string): string {
   if (typeof data !== 'object' || data === null) {
     return fallback;
   }
@@ -165,21 +175,21 @@ function parseCards(data: unknown): LetibotCard[] {
   return list.map(parseCard).filter((card): card is LetibotCard => card !== null);
 }
 
-type Target = { ok: true; baseURL: string; apiKey: string } | LetibotCardFailure;
+export type LetibotHeadTarget = { ok: true; baseURL: string; apiKey: string } | LetibotCardFailure;
 
 /**
  * Where a letibot endpoint's head-api is and the key to send: the endpoint's configured base URL
  * (or the user's own when the endpoint leaves it to them) and the requesting user's stored key.
- * A configured server key is never used for a card, even when the endpoint has one.
+ * A configured server key is never used, even when the endpoint has one.
  */
-async function resolveTarget(
-  deps: LetibotCardsDeps,
+export async function resolveTarget(
+  deps: LetibotHeadDeps,
   {
     appConfig,
     userId,
     endpoint,
   }: { appConfig?: AppConfig | null; userId: string; endpoint: string },
-): Promise<Target> {
+): Promise<LetibotHeadTarget> {
   if (!present(endpoint)) {
     return { ok: false, status: 400, error: 'endpoint is required' };
   }
@@ -228,18 +238,15 @@ async function resolveTarget(
   return { ok: true, baseURL, apiKey };
 }
 
-type HeadAnswer = { status: number; data: unknown };
+export type LetibotHeadAnswer = { status: number; data: unknown };
 
-async function headCall(
-  deps: LetibotCardsDeps,
+export async function headCall(
+  deps: LetibotHeadDeps,
   apiKey: string,
   url: string,
   init: { method: string; body?: unknown },
-  timeoutMs = deps.timeoutMs ?? DEFAULT_TIMEOUT_MS,
-  /** What the failure line may say. A value's own request names the failure and stops there: the
-   *  error text is somebody else's words and could carry what was sent. */
-  failureNote: string | null = null,
-): Promise<HeadAnswer | null> {
+  timeoutMs: number = deps.timeoutMs ?? DEFAULT_TIMEOUT_MS,
+): Promise<LetibotHeadAnswer | null> {
   const fetchImpl = deps.fetchImpl ?? fetch;
   try {
     const response = await fetchImpl(url, {

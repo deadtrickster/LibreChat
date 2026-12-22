@@ -102,6 +102,8 @@ import useHasAccess from '~/hooks/Roles/useHasAccess';
 import useDictation from '~/hooks/Input/useDictation';
 import { useGetStartupConfig } from '~/data-provider';
 import { lazyWithRecovery } from '~/lib/assets/lazy';
+import LetibotCardDock from '~/components/Letibot/CardDock';
+import LetibotStatusBar from '~/components/Letibot/StatusBar';
 import TextareaHeader from './TextareaHeader';
 import { composerTextareaId } from '~/common';
 import Selection from './Composer/Selection';
@@ -826,21 +828,18 @@ const ChatForm = memo(function ChatForm({
       onFocusDraft={focusTextArea}
       /* Primary composer owns the selection popup so split-view doesn't double it. */
       quote={index === 0 && quotesEnabled && <QuoteButton conversationId={conversationId} />}
-      /* A letibot session's latest notice and its waiting cards sit pinned above the prompt, stacked. */
+      /* Waiting cards of a letibot session sit pinned above the prompt, one at a time, with the
+         session's own state and context directly above the composer. */
       dock={
         index === 0 ? (
           <>
-            <LetibotNoticeBanner
-              conversationId={conversationId}
-              endpoint={conversation?.endpoint}
-              model={conversation?.model}
-            />
             <LetibotCardDock
               conversationId={conversationId}
               endpoint={conversation?.endpoint}
               model={conversation?.model}
               generationActive={isSubmitting}
             />
+            <LetibotStatusBar endpoint={conversation?.endpoint} model={conversation?.model} />
           </>
         ) : null
       }
