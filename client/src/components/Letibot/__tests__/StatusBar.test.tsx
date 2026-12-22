@@ -1,7 +1,7 @@
 import React from 'react';
 import { render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import type { LetibotStatusResponse } from 'librechat-data-provider';
+import type { LetibotContext, LetibotStatusResponse } from 'librechat-data-provider';
 
 const mockGet = jest.fn();
 const mockSmallScreen = jest.fn(() => false);
@@ -21,13 +21,21 @@ jest.mock('~/hooks/Nav/useDrawerViewport', () => ({
 
 import LetibotStatusBar from '../StatusBar';
 
+const ctx = (over: Partial<LetibotContext> = {}): LetibotContext => ({
+  resident: 0,
+  window: 0,
+  cached_pct: 0,
+  ...over,
+});
+
 const status = (over: Partial<LetibotStatusResponse> = {}): LetibotStatusResponse => ({
   model: 'artifacts@box1',
   llm: 'deepseek-v4.1-flash',
   state: 'running',
   notice: null,
-  context_tokens: 41234,
-  context_window: 262144,
+  mode: '',
+  ctx: ctx({ resident: 41234, window: 262144 }),
+  turn_id: null,
   ...over,
 });
 
@@ -92,15 +100,60 @@ test('the bar turns amber as the window fills and red before it overflows', asyn
   first.unmount();
 
   /* 210000 of 262144 is 80%. */
-  mockGet.mockImplementation(() => Promise.resolve(status({ context_tokens: 210_000 })));
+  mockGet.mockImplementation(() =>
+    Promise.resolve(status({ ctx: ctx({ resident: 210_000, window: 262_144 }) })),
+  );
   const amber = renderBar();
   await waitFor(() => expect(document.querySelector('.bg-status-warning')).not.toBeNull());
   amber.unmount();
 
   /* 250000 of 262144 is 95%: the next turn may not fit. */
-  mockGet.mockImplementation(() => Promise.resolve(status({ context_tokens: 250_000 })));
+  mockGet.mockImplementation(() =>
+    Promise.resolve(status({ ctx: ctx({ resident: 250_000, window: 262_144 }) })),
+  );
   renderBar();
   await waitFor(() => expect(document.querySelector('.bg-status-error')).not.toBeNull());
+});
+
+test('a session that was never measured shows no share and no cache figure', async () => {
+  /* head-api answers zero for a session that never ran a turn; `0% cached` would be a claim, and
+   * so would `0 / 0 ctx`: an unmeasured session is not an empty conversation. */
+  mockGet.mockImplementation(() => Promise.resolve(status({ state: 'idle', llm: '', ctx: ctx() })));
+  const { container } = renderBar();
+  await screen.findByTestId('letibot-status-bar');
+  expect(screen.queryByTestId('letibot-status-progress')).toBeNull();
+  expect(screen.queryByTestId('letibot-status-cached')).toBeNull();
+  expect(screen.queryByTestId('letibot-status-context')).toBeNull();
+  expect(container.textContent).not.toContain('0 / 0');
+});
+
+test('the cache figure says what share of the window came back already known', async () => {
+  mockGet.mockImplementation(() =>
+    Promise.resolve(status({ ctx: ctx({ resident: 41234, window: 262144, cached_pct: 92 }) })),
+  );
+  renderBar();
+  await screen.findByTestId('letibot-status-bar');
+  expect(screen.getByTestId('letibot-status-cached')).toHaveTextContent('92% cached');
+});
+
+test('a phone has no room for the cache figure', async () => {
+  mockSmallScreen.mockReturnValue(true);
+  mockGet.mockImplementation(() =>
+    Promise.resolve(status({ ctx: ctx({ resident: 41234, window: 262144, cached_pct: 92 }) })),
+  );
+  renderBar();
+  await screen.findByTestId('letibot-status-bar');
+  expect(screen.queryByTestId('letibot-status-cached')).toBeNull();
+});
+
+test('a stored session with no daemon behind it is said, and its dot is a ring', async () => {
+  mockGet.mockImplementation(() =>
+    Promise.resolve(status({ state: 'stopped', llm: '', ctx: ctx() })),
+  );
+  renderBar();
+  const bar = await screen.findByTestId('letibot-status-bar');
+  expect(bar).toHaveAttribute('aria-label', ': Stopped');
+  expect(screen.getByTestId('letibot-state-dot')).toHaveClass('bg-transparent');
 });
 
 test('the dot says what the session is doing', async () => {
@@ -127,6 +180,17 @@ test('a notice is shown when head-api has one to say', async () => {
   );
 });
 
+test('a notice that arrives as a row is read from its sentence', async () => {
+  mockGet.mockImplementation(() =>
+    Promise.resolve(status({ notice: { text: 'The model asked to run a command', kind: 'card' } })),
+  );
+  renderBar();
+  await screen.findByTestId('letibot-status-bar');
+  expect(screen.getByTestId('letibot-status-notice')).toHaveTextContent(
+    'The model asked to run a command',
+  );
+});
+
 test('a notice that is not a sentence is not shown', async () => {
   mockGet.mockImplementation(() => Promise.resolve(status({ notice: { code: 'x' } })));
   renderBar();
@@ -135,9 +199,7 @@ test('a notice that is not a sentence is not shown', async () => {
 });
 
 test('a session with no reported window shows no bar of progress', async () => {
-  mockGet.mockImplementation(() =>
-    Promise.resolve(status({ context_tokens: 41234, context_window: null })),
-  );
+  mockGet.mockImplementation(() => Promise.resolve(status({ ctx: ctx({ resident: 41234 }) })));
   renderBar();
   await screen.findByTestId('letibot-status-bar');
   expect(screen.queryByTestId('letibot-status-progress')).toBeNull();
