@@ -2,6 +2,7 @@
 
 export const LETIBOT_CARD_FENCE = 'letibot-card';
 export const LETIBOT_TOOL_FENCE = 'letibot-tool';
+export const LETIBOT_FILES_FENCE = 'letibot-files';
 export const LETIBOT_FALLBACK_START = '<!-- letibot:fallback:start -->';
 export const LETIBOT_FALLBACK_END = '<!-- letibot:fallback:end -->';
 
@@ -38,6 +39,48 @@ export type LetibotToolContract = {
   outcome: string;
   summary: string;
   output: string;
+  /** The files an edit, write or apply_patch changed, each as a unified diff. */
+  edits: LetibotFileDiffContract[];
+};
+
+export type LetibotDiffOp = 'context' | 'add' | 'del';
+
+export type LetibotDiffLineContract = {
+  op: LetibotDiffOp;
+  /** The line's number on its side; null where that side has no line (an add has no old). */
+  old: number | null;
+  new: number | null;
+  text: string;
+};
+
+export type LetibotHunkContract = {
+  old_start: number;
+  old_lines: number;
+  new_start: number;
+  new_lines: number;
+  lines: LetibotDiffLineContract[];
+};
+
+export type LetibotFileDiffContract = {
+  path: string;
+  created: boolean;
+  added: number;
+  removed: number;
+  truncated: boolean;
+  hunks: LetibotHunkContract[];
+};
+
+/** One row of a turn's `letibot-files` fence: a path and its counts, no diff. */
+export type LetibotFileChangeContract = {
+  path: string;
+  added: number;
+  removed: number;
+  created: boolean;
+};
+
+export type LetibotFilesContract = {
+  version: number;
+  files: LetibotFileChangeContract[];
 };
 
 export type LetibotSegment =
@@ -48,7 +91,8 @@ export type LetibotSegment =
       /** The fence is still streaming: the card is not whole yet and the dock does not hold it. */
       streaming?: boolean;
     }
-  | { type: 'tool'; tool: LetibotToolContract };
+  | { type: 'tool'; tool: LetibotToolContract }
+  | { type: 'files'; files: LetibotFilesContract };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -56,6 +100,18 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 function text(value: unknown): string {
   return typeof value === 'string' ? value : '';
+}
+
+function count(value: unknown): number {
+  return typeof value === 'number' && Number.isFinite(value) ? value : 0;
+}
+
+function numOrNull(value: unknown): number | null {
+  return typeof value === 'number' && Number.isFinite(value) ? value : null;
+}
+
+function defined<T>(value: T | null): value is T {
+  return value !== null;
 }
 
 function parseJson(raw: string): unknown {
@@ -103,6 +159,72 @@ function cardContract(value: unknown): LetibotCardContract | null {
   };
 }
 
+function diffLine(value: unknown): LetibotDiffLineContract | null {
+  if (!isRecord(value)) {
+    return null;
+  }
+  // An op the reader does not know draws as it was, without a colour of its own.
+  const op: LetibotDiffOp = value.op === 'add' || value.op === 'del' ? value.op : 'context';
+  return {
+    op,
+    old: numOrNull(value.old),
+    new: numOrNull(value.new),
+    text: text(value.text),
+  };
+}
+
+/** A hunk without a lines list, or with nothing in it, has nothing to draw and is not kept. */
+function diffHunk(value: unknown): LetibotHunkContract | null {
+  if (!isRecord(value) || !Array.isArray(value.lines)) {
+    return null;
+  }
+  const lines = value.lines.map(diffLine).filter(defined);
+  if (lines.length === 0) {
+    return null;
+  }
+  return {
+    old_start: count(value.old_start),
+    old_lines: count(value.old_lines),
+    new_start: count(value.new_start),
+    new_lines: count(value.new_lines),
+    lines,
+  };
+}
+
+function fileDiff(value: unknown): LetibotFileDiffContract | null {
+  if (!isRecord(value) || typeof value.path !== 'string' || value.path.length === 0) {
+    return null;
+  }
+  return {
+    path: value.path,
+    created: value.created === true,
+    added: count(value.added),
+    removed: count(value.removed),
+    truncated: value.truncated === true,
+    hunks: Array.isArray(value.hunks) ? value.hunks.map(diffHunk).filter(defined) : [],
+  };
+}
+
+function fileChange(value: unknown): LetibotFileChangeContract | null {
+  if (!isRecord(value) || typeof value.path !== 'string' || value.path.length === 0) {
+    return null;
+  }
+  return {
+    path: value.path,
+    added: count(value.added),
+    removed: count(value.removed),
+    created: value.created === true,
+  };
+}
+
+function filesContract(value: unknown): LetibotFilesContract | null {
+  if (!isRecord(value) || value.version !== 1 || !Array.isArray(value.files)) {
+    return null;
+  }
+  const files = value.files.map(fileChange).filter(defined);
+  return files.length > 0 ? { version: 1, files } : null;
+}
+
 function toolContract(value: unknown): LetibotToolContract | null {
   if (!isRecord(value) || value.version !== 1) {
     return null;
@@ -118,16 +240,20 @@ function toolContract(value: unknown): LetibotToolContract | null {
     outcome: text(value.outcome) || 'ok',
     summary: text(value.summary),
     output: text(value.output),
+    edits: Array.isArray(value.edits) ? value.edits.map(fileDiff).filter(defined) : [],
   };
 }
 
-function fenceTag(line: string): 'card' | 'tool' | null {
+function fenceTag(line: string): 'card' | 'tool' | 'files' | null {
   const trimmed = line.trim();
   if (trimmed === '```' + LETIBOT_CARD_FENCE) {
     return 'card';
   }
   if (trimmed === '```' + LETIBOT_TOOL_FENCE) {
     return 'tool';
+  }
+  if (trimmed === '```' + LETIBOT_FILES_FENCE) {
+    return 'files';
   }
   return null;
 }
@@ -174,9 +300,9 @@ function streamingCard(raw: string): LetibotCardContract {
 }
 
 /**
- * Split assistant content into readable text, tool rows and cards.
- * A card fence still streaming is already its card; an incomplete tool fence is hidden until it
- * ends; malformed ones stay text.
+ * Split assistant content into readable text, tool rows, files summaries and cards.
+ * A card fence still streaming is already its card; an incomplete tool or files fence is hidden
+ * until it ends; malformed ones stay text.
  */
 export function parseLetibotSegments(content: string): LetibotSegment[] {
   const lines = content.replace(/\r\n/g, '\n').split('\n');
@@ -215,7 +341,8 @@ export function parseLetibotSegments(content: string): LetibotSegment[] {
     const parsed = parseJson(raw);
     const card = tag === 'card' ? cardContract(parsed) : null;
     const tool = tag === 'tool' ? toolContract(parsed) : null;
-    if (!card && !tool) {
+    const files = tag === 'files' ? filesContract(parsed) : null;
+    if (!card && !tool && !files) {
       for (let k = i; k <= close; k++) {
         buffer.push(lines[k]);
       }
@@ -227,6 +354,8 @@ export function parseLetibotSegments(content: string): LetibotSegment[] {
       segments.push({ type: 'card', card });
     } else if (tool) {
       segments.push({ type: 'tool', tool });
+    } else if (files) {
+      segments.push({ type: 'files', files });
     }
     i = close;
 
