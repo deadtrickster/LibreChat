@@ -25,6 +25,15 @@ export type LetibotCardRef = {
  */
 export const letibotCardRequestAtom = atom<LetibotCardRef | null>(null);
 
+/** The key of one session's mode choice. */
+export const letibotModeKey = (endpoint: string, model: string): string => `${endpoint}/${model}`;
+
+/**
+ * The mode the user last set per session. No endpoint reports the mode a session runs in, so a
+ * reload starts it empty again and the chip shows the mode without claiming one.
+ */
+export const letibotModeAtom = atom<Record<string, string>>({});
+
 /** Whether head-api's card is the one a message line named: by its id, else by its text. */
 export function isRequestedCard(card: LetibotHeadCard, ref: LetibotCardRef): boolean {
   if (ref.reqId) {
