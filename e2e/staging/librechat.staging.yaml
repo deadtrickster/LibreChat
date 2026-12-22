@@ -44,6 +44,11 @@ memory:
     provider: 'Mock'
     model: 'mock-chat'
 
+# A chat whose provider is out moves onto this model by one button: an `Endpoint::model`, or a
+# model spec's name. Unset, the error says what happened and offers nothing.
+letibot:
+  fallbackModelSpec: 'Mock::mock-chat-2'
+
 endpoints:
   allowedAddresses:
     - 'mock:8000'

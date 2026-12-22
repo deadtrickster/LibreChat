@@ -42,6 +42,35 @@ export async function apiAs(who: Who): Promise<{ api: APIRequestContext; userId:
   return { api, userId: user._id ?? user.id };
 }
 
+/** The mock on its own port: the specs seed it and read its log from the host. */
+export const MOCK_URL = process.env.E2E_MOCK_URL ?? 'http://localhost:3381';
+
+/** The mock's provider in trouble (the Broke endpoint): healed, its models answer like the healthy one's. */
+export async function setBrokeHealthy(healthy: boolean) {
+  const mock = await pwRequest.newContext({ baseURL: MOCK_URL });
+  try {
+    const res = await mock.post('/_mock/broke', { data: { healthy } });
+    expect(res.ok(), `/_mock/broke: ${res.status()}`).toBeTruthy();
+  } finally {
+    await mock.dispose();
+  }
+}
+
+/**
+ * Whatever an earlier spec or turn left behind. A turn that ends out_of_balance or invalid_key
+ * greys its endpoint in the picker until a probe says the provider is back, so a spec that means to
+ * pick Broke again heals the provider, has an administrator's models request be the probe that
+ * lifts the mark, and breaks the provider again for its own turn.
+ */
+export async function makeBrokeSelectable() {
+  await setBrokeHealthy(true);
+  const { api } = await apiAs('alex');
+  const res = await api.get('/api/models');
+  expect(res.ok(), `admin /api/models: ${res.status()}`).toBeTruthy();
+  await api.dispose();
+  await setBrokeHealthy(false);
+}
+
 /** A browser context logged in through the login form. */
 export async function open(
   browser: Browser,
