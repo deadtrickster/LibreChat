@@ -599,6 +599,8 @@ router.post('/mode', requireJwtAuth, configMiddleware, async (req, res) => {
 router.get('/status', requireJwtAuth, configMiddleware, async (req, res) => {
   const result = await fetchLetibotStatus(letibotDeps(), sessionRequest(req));
   return sessionAnswer(res, result, (ok) => ok.status);
+});
+
 /**
  * Stop the session's running turn. Closing the completion stream does not stop it; head-api does,
  * and the open stream then ends itself with `_Stopped._`. The body names the session by its model,
