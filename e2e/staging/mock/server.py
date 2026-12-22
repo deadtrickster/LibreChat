@@ -1,6 +1,7 @@
 """Deterministic stand-ins for everything staging LibreChat talks to.
 
 /v1/...            OpenAI-compatible chat (streaming, reasoning and tool-call deltas), speech
+/broke/v1/...      a provider in trouble: each model answers with one HTTP error
 /head/v1/...       a letibot head-api: one session model, letibot-card / letibot-tool fences
 /cad/mcp           MCP server with a CAD tool returning an STL, its SCAD source and a PNG
 /imagegen/mcp      MCP server with image generate, upload and edit tools returning PNGs
@@ -274,6 +275,38 @@ def completion_chunks(model, reasoning, text, tool_call):
     for piece in chunk_text(text or ""):
         yield wrap({"content": piece})
     yield wrap({}, "stop")
+
+
+# ---------------------------------------------------------------- failing models
+
+# What a provider in trouble answers, by HTTP status. `/broke/v1` serves a model named
+# `broke-<status>` with that status and body, so a spec picks the failure by the model it names.
+PROVIDER_ERRORS = {
+    401: {"message": "Incorrect API key provided.", "type": "invalid_request_error", "code": "invalid_api_key"},
+    402: {"message": "Insufficient Balance", "type": "insufficient_balance_error"},
+    403: {
+        "message": "Country, region, or territory not supported",
+        "type": "permission_error",
+        "code": "unsupported_country_region_territory",
+    },
+    404: {"message": "The model does not exist", "type": "invalid_request_error", "code": "model_not_found"},
+    429: {"message": "Rate limit reached for requests", "type": "rate_limit_error"},
+    500: {"message": "The server had an error while processing your request.", "type": "server_error"},
+    503: {"message": "The engine is currently overloaded, please try again later.", "type": "server_error"},
+}
+BROKE_MODELS = [f"broke-{status}" for status in PROVIDER_ERRORS]
+
+
+def provider_failure(model):
+    """(status, body, headers) for a `broke-<status>` model, else None."""
+    match = re.fullmatch(r"broke-(\d{3})", model or "")
+    if not match:
+        return None
+    status = int(match.group(1))
+    error = PROVIDER_ERRORS.get(status, {"message": f"HTTP {status}", "type": "server_error"})
+    # A rate limit comes with Retry-After, as real providers send it.
+    headers = {"Retry-After": "1"} if status == 429 else None
+    return status, {"error": dict(error)}, headers
 
 
 def completion_json(model, reasoning, text, tool_call):
@@ -682,6 +715,10 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/v1/models":
             ids = ["mock-chat", "mock-chat-2", "mock-text", "mock-title"]
             return self.send_json({"object": "list", "data": [{"id": i, "object": "model", "owned_by": "e2e"} for i in ids]})
+        if path == "/broke/v1/models":
+            return self.send_json(
+                {"object": "list", "data": [{"id": i, "object": "model", "owned_by": "broke"} for i in BROKE_MODELS]}
+            )
         if path == "/head/v1/models":
             if not (self.headers.get("Authorization") or "").startswith("Bearer "):
                 return self.send_json({"error": {"message": "no token"}}, 401)
@@ -720,6 +757,14 @@ class Handler(BaseHTTPRequestHandler):
             if body.get("stream"):
                 return self.stream(completion_chunks(model, *plan))
             return self.send_json(completion_json(model, *plan))
+        if path == "/broke/v1/chat/completions":
+            failure = provider_failure(body.get("model"))
+            if failure is None:
+                return self.send_json(
+                    {"error": {"message": f"no model {body.get('model')}", "type": "invalid_request_error"}},
+                    404,
+                )
+            return self.send_json(failure[1], failure[0], failure[2])
         if path == "/head/v1/cards/answer":
             if not (self.headers.get("Authorization") or "").startswith("Bearer "):
                 return self.send_json({"error": {"message": "no token"}}, 401)
