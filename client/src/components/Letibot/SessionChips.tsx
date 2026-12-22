@@ -444,7 +444,12 @@ function SessionChips({
       id: 'letibot-drawer-open',
       label: chip.value,
       icon: <Users className="text-text-secondary size-4" aria-hidden="true" />,
-      onClick: () => drawer.openDrawer('subagents'),
+      onClick: () => {
+        /* The sheet is a modal dialog: mounting it while the menu popover is still there leaves the
+           menu painted over the chat until focus settles. Let the menu close first. */
+        setOpenMenu(null);
+        requestAnimationFrame(() => drawer.openDrawer('subagents'));
+      },
     };
     return (
       <DropdownPopup
