@@ -466,6 +466,37 @@ test('nothing typed into a value field is kept by the browser', async () => {
   }
 });
 
+/** The composer sits above the dock in the same DOM branch, so a keystroke in a card field stops
+ * there: the composer keeps its draft, and a value never becomes a prompt. */
+test('Enter in a value field sends the value and reaches neither the composer nor the chat', async () => {
+  cards = [SECRET];
+  const composerKeys: string[] = [];
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(
+    <div data-testid="composer-frame" onKeyDown={() => composerKeys.push('keydown')}>
+      <QueryClientProvider client={client}>
+        <LetibotCardDock conversationId="c-1" endpoint="letibot" model="session@host" />
+      </QueryClientProvider>
+    </div>,
+  );
+  const field = await screen.findByTestId('letibot-secret-input');
+  fireEvent.change(field, { target: { value: SENTINEL } });
+  fireEvent.keyDown(field, { key: 'Enter' });
+  await waitFor(() =>
+    expect(mockPost).toHaveBeenCalledWith(expect.stringContaining('/api/letibot/cards/secret'), {
+      endpoint: 'letibot',
+      model: 'session@host',
+      req_id: 'secret-1',
+      value: SENTINEL,
+    }),
+  );
+  expect(composerKeys).toEqual([]);
+  /* The secret route is the only one a value travels: not the composer's, not the chat's. */
+  expect(mockPost.mock.calls.filter((call) => !String(call[0]).includes('/cards/secret'))).toEqual(
+    [],
+  );
+});
+
 test('typing a value is never a choice: digits and Enter outside the field answer nothing', async () => {
   cards = [SECRET];
   renderDock();
