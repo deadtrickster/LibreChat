@@ -1,5 +1,6 @@
 import {
   LETIBOT_MODES,
+  formatLetibotBytes,
   formatLetibotTokens,
   letibotModeLabel,
   parseLetibotSegments,
@@ -331,7 +332,7 @@ describe('the diff contract', () => {
     ]);
   });
 
-  test('a version 2 tool fence reads like a version 1 one, and the keys it adds are left alone', () => {
+  test('a version 2 tool fence reads its edits like a version 1 one and its preview keys beside them', () => {
     const v2 = toolOf(
       toolWith({
         version: 2,
@@ -344,9 +345,14 @@ describe('the diff contract', () => {
         spill: null,
       }),
     );
-    expect(v2).toEqual({ ...toolOf(toolWith({ edits: [edit] })), version: 2 });
-    expect(v2).not.toHaveProperty('args');
-    expect(v2).not.toHaveProperty('spill');
+    expect(v2).toEqual({
+      ...toolOf(toolWith({ edits: [edit] })),
+      version: 2,
+      args: '{"path":"src/app.ts","old":"a","new":"b"}',
+      args_bytes: 41,
+      output_bytes: 0,
+    });
+    expect(v2.spill).toBeNull();
   });
 
   test('a version the reader does not know is no contract: the fence stays text', () => {
@@ -450,6 +456,96 @@ describe('formatLetibotTokens', () => {
     expect(formatLetibotTokens(undefined)).toBe('');
     expect(formatLetibotTokens(Number.NaN)).toBe('');
     expect(formatLetibotTokens(-5)).toBe('');
+  });
+});
+
+describe('the tool fence preview (version 2)', () => {
+  const toolOf = (over: Record<string, unknown>) => {
+    const segments = parseLetibotSegments(
+      ['```letibot-tool', JSON.stringify({ ...toolJson, ...over }), '```'].join('\n'),
+    );
+    const tool = segments[0];
+    if (tool.type !== 'tool') {
+      throw new Error('expected a tool segment');
+    }
+    return tool.tool;
+  };
+
+  test('a version 1 fence carries no preview: its arguments read as nothing and nothing is cut', () => {
+    const tool = toolOf({});
+    expect(tool.version).toBe(1);
+    expect(tool.args).toBeNull();
+    expect(tool.args_bytes).toBe(0);
+    expect(tool.args_truncated).toBe(false);
+    expect(tool.output_bytes).toBe(0);
+    expect(tool.output_truncated).toBe(false);
+    expect(tool.spill).toBeNull();
+  });
+
+  test('a version 2 fence keeps the object the model sent while the whole text fits', () => {
+    const tool = toolOf({
+      version: 2,
+      args: { path: 'big.txt' },
+      args_bytes: 18,
+      args_truncated: false,
+      output_bytes: 10900,
+      output_truncated: true,
+      spill: '407e653df54b025f',
+    });
+    expect(tool.version).toBe(2);
+    expect(tool.args).toEqual({ path: 'big.txt' });
+    expect(tool.args_bytes).toBe(18);
+    expect(tool.args_truncated).toBe(false);
+    expect(tool.output_bytes).toBe(10900);
+    expect(tool.output_truncated).toBe(true);
+    expect(tool.spill).toBe('407e653df54b025f');
+  });
+
+  test('a cut call is the bounded raw text as a string, never half an object', () => {
+    const raw = '{"command":"cargo test -p x","note":"' + 'a'.repeat(40);
+    const tool = toolOf({ version: 2, args: raw, args_bytes: 2043, args_truncated: true });
+    expect(tool.args).toBe(raw);
+    expect(tool.args_truncated).toBe(true);
+    expect(tool.args_bytes).toBe(2043);
+  });
+
+  test('a call with no arguments reads as an empty object, and no spill is null', () => {
+    const tool = toolOf({ version: 2, args: {}, args_bytes: 0, spill: '' });
+    expect(tool.args).toEqual({});
+    expect(tool.spill).toBeNull();
+  });
+
+  test('every version 1 key keeps its meaning beside the new ones', () => {
+    const tool = toolOf({ version: 2, args: { path: 'notes.txt' }, summary: '412 passed' });
+    expect(tool.id).toBe('call_read_1');
+    expect(tool.name).toBe('read');
+    expect(tool.target).toBe('notes.txt');
+    expect(tool.outcome).toBe('ok');
+    expect(tool.summary).toBe('412 passed');
+    expect(tool.output).toContain('412 passed');
+  });
+});
+
+describe('formatLetibotBytes', () => {
+  test('a size reads in words, a thousand to the kilobyte', () => {
+    expect(formatLetibotBytes(18)).toBe('18 B');
+    expect(formatLetibotBytes(999)).toBe('999 B');
+    expect(formatLetibotBytes(1000)).toBe('1 KB');
+    expect(formatLetibotBytes(10900)).toBe('11 KB');
+    expect(formatLetibotBytes(12000)).toBe('12 KB');
+    expect(formatLetibotBytes(18412)).toBe('18 KB');
+  });
+
+  test('a million or more reads in megabytes with one decimal when it needs one', () => {
+    expect(formatLetibotBytes(1_250_000)).toBe('1.3 MB');
+    expect(formatLetibotBytes(12_345_678)).toBe('12 MB');
+  });
+
+  test('nothing reported reads as an empty string, never as 0 B', () => {
+    expect(formatLetibotBytes(null)).toBe('');
+    expect(formatLetibotBytes(undefined)).toBe('');
+    expect(formatLetibotBytes(Number.NaN)).toBe('');
+    expect(formatLetibotBytes(-1)).toBe('');
   });
 });
 

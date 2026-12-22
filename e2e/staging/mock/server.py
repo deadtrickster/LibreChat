@@ -3,7 +3,8 @@
 /v1/...            OpenAI-compatible chat (streaming, reasoning and tool-call deltas), speech
 /broke/v1/...      a provider in trouble: each model answers with one HTTP error
 /head/v1/...       a letibot head-api: session models with letibot-card / letibot-tool /
-                    letibot-notice fences, /sessions/{model}/interrupt and /status, and the
+                    letibot-notice fences, /sessions/{model}/interrupt and /status, the whole of
+                    one tool call at /sessions/{model}/tool/{call_id}, and the
                     owner-only session, host and folder lists and a session wake. A prompt naming
                     a file change (e2e-diff-edit, e2e-diff-write) is answered with head-api's own
                     completion golden, event for event
@@ -596,15 +597,23 @@ HEAD_CARD = {
     "note": "",
 }
 
+# The fence a letibot turn's reply carries: version 2, with the call's arguments and what was cut
+# of them and of the output. Its id is the call the payload route answers with the whole one.
 HEAD_TOOL = {
-    "version": 1,
+    "version": 2,
     "id": "call_read_1",
     "name": "read",
     "target": "notes.txt",
     "outcome": "ok",
     "summary": "1| 412 passed",
     "output": "     1| 412 passed\n",
+    "args": {"path": "notes.txt"},
+    "args_truncated": False,
+    "output_truncated": False,
 }
+# The sizes are the whole text's weight, as head-api counts them.
+HEAD_TOOL["args_bytes"] = len(json.dumps(HEAD_TOOL["args"], separators=(",", ":")))
+HEAD_TOOL["output_bytes"] = len(HEAD_TOOL["output"].encode())
 
 # The card the chat completion's fence raises: head-api lists it as open until it is answered.
 HEAD_OPEN_CARD = {
@@ -621,6 +630,9 @@ HEAD_OPEN_CARD = {
 
 # The defaults a /_mock/head/reset puts back; the specs replace them to seed long content.
 HEAD_TOOL_DEFAULT = json.loads(json.dumps(HEAD_TOOL))
+# The whole call the payload route answers for one call id: a spec seeds it so "Load full" answers
+# something other than the fence's own preview. None until a spec seeds one; reset clears it.
+HEAD_TOOL_FULL = None
 HEAD_CARD_DEFAULT = json.loads(json.dumps(HEAD_CARD))
 HEAD_MODELS_DEFAULT = list(HEAD_MODELS)
 
@@ -815,6 +827,28 @@ def head_is_owner(handler):
     """Every key but the viewer key is an owner line: only an owner may list, start or wake."""
     token = head_token(handler)
     return bool(token) and token != HEAD_NON_OWNER_KEY
+
+
+def tool_payload(tool):
+    """The whole call a version 2 fence previews, in the payload route's own answer shape."""
+    args = tool.get("args")
+    row = {
+        "version": 1,
+        "id": tool.get("id", ""),
+        "name": tool.get("name", ""),
+        "target": tool.get("target", ""),
+        "outcome": tool.get("outcome") or "ok",
+        "args": args if isinstance(args, (dict, str)) else {},
+        "args_bytes": tool.get("args_bytes") or 0,
+        "args_truncated": bool(tool.get("args_truncated")),
+        "output": tool.get("output") or "",
+        "output_bytes": tool.get("output_bytes") or 0,
+        # A fence whose output was cut only knows what it kept: that is no whole call.
+        "full": not tool.get("output_truncated"),
+    }
+    if isinstance(tool.get("spill"), str) and tool["spill"]:
+        row["spill"] = tool["spill"]
+    return row
 
 
 def head_session(
@@ -1275,6 +1309,42 @@ class Handler(BaseHTTPRequestHandler):
             model = (query.get("model") or [""])[0]
             with CARDS_LOCK:
                 return self.send_json({"cards": list(HEAD_CARDS.get(model, []))})
+        session, tail = session_route(path)
+        if session is not None:
+            if not (self.headers.get("Authorization") or "").startswith("Bearer "):
+                return self.send_json({"error": {"message": "no token"}}, 401)
+            if tail.startswith("tool/"):
+                # The whole of one tool call. Owner-only like the other session routes, and a
+                # model no exposed session answers to is `no_session` under its own code.
+                if not head_is_owner(self):
+                    return self.send_fixture("sessions-403-not-owner.json")
+                if session not in HEAD_MODELS:
+                    return self.send_json(
+                        {"error": {"code": "no_session", "message": f"no exposed session `{session}`"}},
+                        404,
+                    )
+                return self.head_tool_answer(session, unquote(tail[len("tool/") :]))
+            model = self.head_model(session)
+            if model is None:
+                return None
+            if tail == "models":
+                with SESSION_LOCK:
+                    current = session_run(model)["llm"]
+                return self.send_json({"current": current, "models": list(HEAD_LLMS)})
+            if tail == "status":
+                return self.send_json(head_status(model))
+        if path in ("/head/v1/sessions", "/head/v1/hosts", "/head/v1/folders"):
+            # Owner-only, as head-api is: a valid key that is not an owner line is refused.
+            if not head_token(self):
+                return self.send_json({"error": {"message": "no token"}}, 401)
+            if not head_is_owner(self):
+                return self.send_fixture("sessions-403-not-owner.json")
+            if path == "/head/v1/sessions":
+                archived = (query.get("archived") or [""])[0] in ("1", "true")
+                return self.send_json({"sessions": head_session_rows(archived)})
+            if path == "/head/v1/hosts":
+                return self.send_json({"hosts": head_hosts()})
+            return self.send_json({"folders": head_folders()})
         verb_path = HEAD_VERB_PATH.match(path)
         if verb_path and verb_path.group(2) == "verbs":
             if not (self.headers.get("Authorization") or "").startswith("Bearer "):
@@ -1309,6 +1379,29 @@ class Handler(BaseHTTPRequestHandler):
             )
             return None
         return model
+
+    def head_tool_answer(self, model, call_id):
+        """The whole call, the goldens first: a call another session holds is its 404 golden."""
+        if call_id == "call_read_spilled":
+            return self.send_fixture("tool-missing-spill-200.json")
+        if call_id == "call_read_elses":
+            return self.send_fixture("tool-404-no-call.json")
+        with CARDS_LOCK:
+            full = HEAD_TOOL_FULL
+            tool = dict(HEAD_TOOL)
+        if isinstance(full, dict) and full.get("id") == call_id:
+            return self.send_json(full)
+        if call_id and call_id == tool.get("id"):
+            return self.send_json(tool_payload(tool))
+        return self.send_json(
+            {
+                "error": {
+                    "code": "no_call",
+                    "message": f"session `{model}` holds no tool call `{call_id}`",
+                }
+            },
+            404,
+        )
 
     def do_POST(self):
         path = self.path.split("?")[0]
@@ -1414,6 +1507,12 @@ class Handler(BaseHTTPRequestHandler):
                 HEAD_TOOL.clear()
                 HEAD_TOOL.update(body or {})
             return self.send_json({"tool": HEAD_TOOL})
+        if path == "/_mock/head/tool-full":
+            # The whole call the payload route answers for one id; a body with no id clears it.
+            global HEAD_TOOL_FULL
+            with CARDS_LOCK:
+                HEAD_TOOL_FULL = body if isinstance(body, dict) and body.get("id") else None
+            return self.send_json({"tool_full": HEAD_TOOL_FULL})
         if path == "/_mock/head/card":
             # The card the chat completion's fence raises, until the next reset.
             with CARDS_LOCK:
@@ -1434,6 +1533,7 @@ class Handler(BaseHTTPRequestHandler):
                 FOLLOWS.clear()
                 HEAD_TOOL.clear()
                 HEAD_TOOL.update(HEAD_TOOL_DEFAULT)
+                HEAD_TOOL_FULL = None
                 HEAD_CARD.clear()
                 HEAD_CARD.update(HEAD_CARD_DEFAULT)
                 rebuild_open_card()

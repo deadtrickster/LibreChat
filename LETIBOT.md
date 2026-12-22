@@ -846,9 +846,9 @@ carry the same readable fallback between `letibot:fallback` markers as every oth
   are only what it proposed (a refused edit).
 - **Fence versions.** A `letibot-tool` fence is `version` 1 or 2; 2 adds the call's arguments and
   the sizes of what was cut of them and of the output (`args`, `args_bytes`, `args_truncated`,
-  `output_bytes`, `output_truncated`, `spill`). The edits read the same in both, the client reads
-  no key beyond them yet, and a key it does not know is ignored; another version is no contract,
-  and the fence stays text.
+  `output_bytes`, `output_truncated`, `spill`). The edits read the same in both and the payload
+  panel reads the rest ("Tool payloads" below); a key it does not know is ignored, another version
+  is no contract, and the fence stays text.
 - **The card** (`client/src/components/Letibot/DiffCard.tsx`) sits under the tool row, one per
   file. Its header is the path, its name kept whole and its folders cut to an ellipsis, a
   `new file` badge for a created file, and `+N -M` in the two status colours, read by a screen
@@ -879,6 +879,33 @@ carry the same readable fallback between `letibot:fallback` markers as every oth
   once, a 400-character line, a cut by the head and a refused change. Every surface then goes
   through the reflow gate at the eight viewports in both themes, and `90-reflow.spec.ts` has a
   `diff-card` row of its own.
+
+## Tool payloads
+
+A `letibot-tool` fence's version 2 previews the call: `args` (the object the model sent while the
+whole text fits, the bounded raw text as a string when it was cut, `{}` when there were none),
+`args_bytes`, `args_truncated`, `output_bytes`, `output_truncated` (true when the fence cut the
+output or the row is a seam) and `spill` only when the output spilled.
+
+- **The panel** (`client/src/components/Letibot/ToolPayload.tsx`) is the tool row's expanded body:
+  `Arguments` as pretty JSON, folded after eight lines behind `Show all N lines`, and `Output` in a
+  named region that scrolls in its own box, each with its size in words (`812 B`, `12 KB`,
+  `1.2 MB`, the token chip's rounding). The output copies as plain text. An edit's files are its
+  diff cards under the row, so an edit row shows no output section.
+- **Load full** (`client/src/data-provider/Letibot/tool.ts`) sits under whichever half was cut and
+  reads `GET /api/letibot/tool?endpoint=&model=&call_id=`. The api route
+  (`api/server/routes/letibot.js`) forwards with the requesting user's own stored key, so the
+  head's key never reaches the browser: `fetchLetibotToolCall` in `packages/api/src/letibot/tool.ts`
+  reads head-api's `GET /v1/sessions/<model>/tool/<call_id>` and answers `{version, id, name,
+  target, outcome, args, args_bytes, args_truncated, output, output_bytes, full, spill?}`. Errors
+  are `{error: {code, message}}`: `no_call` 404, `no_session` 404, `no_daemon` 502, `not_owner` 403.
+  The whole answer replaces both halves; `full: false` (a spilled file that is gone) keeps what the
+  row had and says so. One refusal line sits under the control that asked, and the preview stays.
+- **Staging.** `e2e/specs/staging/31-tool-payloads.spec.ts` seeds four calls: a spilled one whose
+  `Load full` answers head-api's `tool-missing-spill-200.json`, one with arguments past the fold and
+  a seeded whole call, one the session does not hold (`tool-404-no-call.json`), and an edit row. The
+  mock's `test_tool_payload.py` pins the route's shapes, and `90-reflow.spec.ts` has a
+  `tool-payload` row of its own.
 
 ## Build
 

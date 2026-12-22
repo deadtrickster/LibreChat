@@ -39,9 +39,23 @@ export type LetibotToolContract = {
   outcome: string;
   summary: string;
   output: string;
+  /** v2: the call's arguments - the object the model sent while its whole text fits, the bounded
+   *  raw text as a string when it was cut, `{}` when the call had none; null in version 1. */
+  args: LetibotToolArgs | null;
+  args_bytes: number;
+  args_truncated: boolean;
+  /** v2: what the whole output weighed, so a preview says what is missing. */
+  output_bytes: number;
+  /** v2: the fence cut the preview, or the row is itself a seam of a spilled result. */
+  output_truncated: boolean;
+  /** v2: the 16-hex locator of a spilled result; null when nothing spilled. */
+  spill: string | null;
   /** The files an edit, write or apply_patch changed, each as a unified diff. */
   edits: LetibotFileDiffContract[];
 };
+
+/** What the model sent the call: an object, or the bounded raw text of one too long to carry. */
+export type LetibotToolArgs = Record<string, unknown> | string;
 
 export type LetibotDiffOp = 'context' | 'add' | 'del';
 
@@ -232,6 +246,15 @@ function filesContract(value: unknown): LetibotFilesContract | null {
  *  and of the output; the edits read the same in both, and a key the reader does not know is ignored. */
 const TOOL_FENCE_VERSIONS: readonly unknown[] = [1, 2];
 
+/** The call's arguments as the fence carries them: the object while the whole text fits and
+ *  parses, the bounded raw text as a string when it was cut, null when the fence carries none. */
+function toolArgs(value: unknown): LetibotToolArgs | null {
+  if (isRecord(value)) {
+    return value;
+  }
+  return typeof value === 'string' ? value : null;
+}
+
 function toolContract(value: unknown): LetibotToolContract | null {
   if (!isRecord(value) || !TOOL_FENCE_VERSIONS.includes(value.version)) {
     return null;
@@ -247,6 +270,12 @@ function toolContract(value: unknown): LetibotToolContract | null {
     outcome: text(value.outcome) || 'ok',
     summary: text(value.summary),
     output: text(value.output),
+    args: toolArgs(value.args),
+    args_bytes: count(value.args_bytes),
+    args_truncated: value.args_truncated === true,
+    output_bytes: count(value.output_bytes),
+    output_truncated: value.output_truncated === true,
+    spill: typeof value.spill === 'string' && value.spill !== '' ? value.spill : null,
     edits: Array.isArray(value.edits) ? value.edits.map(fileDiff).filter(defined) : [],
   };
 }
@@ -526,6 +555,27 @@ export type LetibotSecretPayload = {
   refuse?: true;
 };
 
+/**
+ * The whole of one tool call, as `GET /api/letibot/tool` forwards head-api's answer: nothing
+ * bounded, and `full` is the honest word about `output` - false when a spilled result's file was
+ * gone and the route answered with what the row kept.
+ */
+export type LetibotToolPayload = {
+  version: number;
+  id: string;
+  name: string;
+  target: string;
+  outcome: string;
+  args: LetibotToolArgs;
+  args_bytes: number;
+  args_truncated: boolean;
+  output: string;
+  output_bytes: number;
+  full: boolean;
+  /** Present only when the output spilled. */
+  spill?: string;
+};
+
 /** One verb head-api lists as runnable from a chat, in the order it lists them: head-side first. */
 export type LetibotVerb = { verb: string; args: string; about: string };
 
@@ -651,4 +701,18 @@ export function formatLetibotTokens(tokens: number | null | undefined): string {
   }
   const millions = tokens / 1_000_000;
   return `${millions >= 10 ? Math.round(millions) : Math.round(millions * 10) / 10}M`;
+}
+
+/** A size in words, a thousand to the kilobyte like the token chip: `812 B`, `12 KB`, `1.2 MB`. */
+export function formatLetibotBytes(bytes: number | null | undefined): string {
+  if (bytes == null || !Number.isFinite(bytes) || bytes < 0) {
+    return '';
+  }
+  if (bytes < 1000) {
+    return `${Math.round(bytes)} B`;
+  }
+  const scale = bytes < 1_000_000 ? 1000 : 1_000_000;
+  const value = bytes / scale;
+  const shown = value >= 10 ? Math.round(value) : Math.round(value * 10) / 10;
+  return `${shown} ${scale === 1000 ? 'KB' : 'MB'}`;
 }

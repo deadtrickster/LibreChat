@@ -7,6 +7,7 @@ import type { ReactNode } from 'react';
 import { LetibotCardView, isLetibotCardSettled, legacyCardContract } from './LetibotCard';
 import { LetibotNoticeView } from './LetibotNotice';
 import DiffCard, { LetibotDiffRevealProvider } from '~/components/Letibot/DiffCard';
+import ToolPayload, { argsText } from '~/components/Letibot/ToolPayload';
 import FilesCard from '~/components/Letibot/FilesCard';
 
 type LetibotStatus = 'running' | 'waiting' | 'done';
@@ -26,12 +27,26 @@ function toolIntent(tool: LetibotToolContract, label: string): string {
 }
 
 /** One tool call as the native LibreChat row, labelled with its name, target and outcome. */
-export function LetibotToolRow({ tool }: { tool: LetibotToolContract }) {
+export function LetibotToolRow({
+  tool,
+  endpoint,
+  model,
+}: {
+  tool: LetibotToolContract;
+  /** The session the row belongs to: the panel reads the whole call by its endpoint and model. */
+  endpoint?: string;
+  model?: string;
+}) {
   const localize = useLocalize();
   const labelTitles = useToolLabelTitles();
   const label = getToolDisplayLabel(tool.name, localize, undefined, labelTitles);
   const args = JSON.stringify({ intent: toolIntent(tool, label), target: tool.target });
   const { edits } = tool;
+  // A version 2 fence previews the call's arguments and output; a row whose output is drawn as
+  // diff cards below has nothing of its own to show there and keeps the host's panel.
+  const previews =
+    argsText(tool.args).length > 0 ||
+    (edits.length === 0 && (tool.output.length > 0 || tool.output_truncated));
   return (
     <div className="not-prose my-1" data-testid="letibot-tool" data-outcome={tool.outcome}>
       <ToolCall
@@ -43,6 +58,9 @@ export function LetibotToolRow({ tool }: { tool: LetibotToolContract }) {
         args={args}
         // An edit's files are its diff cards below the row; the raw output would say it twice.
         output={edits.length > 0 ? '' : tool.output}
+        infoBody={
+          previews ? <ToolPayload tool={tool} endpoint={endpoint} model={model} /> : undefined
+        }
         runStepStatus={outcomeStatus(tool.outcome)}
       />
       {edits.length > 0 && (
@@ -119,6 +137,8 @@ export default function LetibotMessage({
   const endpointIsLetibot = (chat?.conversation?.endpoint as string | undefined) === 'letibot';
   const letibot = isLetibot ?? endpointIsLetibot;
   const submitting = isSubmitting ?? message.isSubmitting ?? false;
+  const endpoint = chat?.conversation?.endpoint ?? '';
+  const model = chat?.conversation?.model ?? '';
 
   if (!letibot && !hasFence && !legacy) {
     return <>{renderMarkdown(text, true)}</>;
@@ -160,7 +180,14 @@ export default function LetibotMessage({
           <div key={`text-${index}`}>{renderMarkdown(segment.text, index === lastText)}</div>,
         );
       } else if (segment.type === 'tool') {
-        content.push(<LetibotToolRow key={`tool-${index}`} tool={segment.tool} />);
+        content.push(
+          <LetibotToolRow
+            key={`tool-${index}`}
+            tool={segment.tool}
+            endpoint={endpoint}
+            model={model}
+          />,
+        );
       } else if (segment.type === 'files') {
         content.push(<FilesCard key={`files-${index}`} files={segment.files} />);
       } else if (segment.type === 'notice') {
