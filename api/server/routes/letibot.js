@@ -674,7 +674,7 @@ function verbFailure(res, result) {
 router.get('/verbs', requireJwtAuth, configMiddleware, async (req, res) => {
   const endpoint = typeof req.query.endpoint === 'string' ? req.query.endpoint.trim() : '';
   const model = typeof req.query.model === 'string' ? req.query.model : '';
-  const result = await fetchLetibotVerbs(cardsDeps(), {
+  const result = await fetchLetibotVerbs(letibotDeps(), {
     appConfig: req.config,
     userId: req.user.id,
     endpoint,
@@ -689,7 +689,7 @@ router.get('/verbs', requireJwtAuth, configMiddleware, async (req, res) => {
 /** Run exactly the one line the user picked, and relay the daemon's own reply. */
 router.post('/verb', requireJwtAuth, configMiddleware, async (req, res) => {
   const body = req.body ?? {};
-  const result = await runLetibotVerb(cardsDeps(), {
+  const result = await runLetibotVerb(letibotDeps(), {
     appConfig: req.config,
     userId: req.user.id,
     endpoint: typeof body.endpoint === 'string' ? body.endpoint.trim() : '',
