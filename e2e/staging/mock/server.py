@@ -35,7 +35,7 @@ HEAD_SESSION = "e2e-session@staging"
 # Further sessions so cards can wait in a conversation the browser is not looking at, one per
 # spec that needs its own count.
 NOTICE_SESSION = "notices@staging"
-HEAD_MODELS = [HEAD_SESSION, "artifacts@staging", "notes@staging", "boardcards@staging", NOTICE_SESSION, "secrets@staging", "modelmode@staging", "follow@staging", "switcher@staging"]
+HEAD_MODELS = [HEAD_SESSION, "artifacts@staging", "notes@staging", "boardcards@staging", NOTICE_SESSION, "secrets@staging", "modelmode@staging", "follow@staging", "switcher@staging", "verbs@staging"]
 # A wake adds the session it made live to that list; the control reset puts it back to this.
 HEAD_MODELS_SEEDED = list(HEAD_MODELS)
 # `e2e-slow` streams one piece at this pace, so Stop can be pressed while it runs.
@@ -97,6 +97,56 @@ HEAD_FOLDER_LIMIT = 20
 HEAD_SESSION_STATES = ("running", "asking", "idle", "stopped")
 # Seeded fields that steer the routes; they are not part of head-api's row.
 HEAD_SESSION_CONTROL = ("archived", "held")
+# Every verb line the mock ran, so a spec can tell a picked verb from a typed prompt.
+HEAD_VERBS_RUN = []
+
+
+def head_fixture(name):
+    """A parity fixture: line 1 is `HTTP/1.1 <status>`, the rest is the body as head-api sent it."""
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures", "head_api", name)
+    with open(path, encoding="utf-8") as handle:
+        status, _, body = handle.read().partition("\n")
+    return int(status.split()[1]), json.loads(body)
+
+
+HEAD_VERBS_STATUS, HEAD_VERBS = head_fixture("verbs-list.json")
+HEAD_ALLOWED_VERBS = {entry["verb"] for entry in HEAD_VERBS["verbs"]}
+# The daemon knows these and a chat may never run them: the operator's own commands.
+HEAD_DENIED_VERBS = {"login", "logout", "quit", "exit", "pair"}
+HEAD_VERB_REPLIES = {
+    "compact": head_fixture("verb-run-compact.json")[1],
+    "effort": head_fixture("verb-run-effort.json")[1],
+}
+# `/head/v1/sessions/<model>/verbs` lists what a chat may run; `/verb` runs one line of it.
+HEAD_VERB_PATH = re.compile(r"^/head/v1/sessions/([^/]+)/(verbs|verb)$")
+
+
+def head_verb_run(model, line):
+    """What the daemon answers one verb line with, replaying the fixture reply its verb owns."""
+    parts = line.split()
+    word = parts[0].lstrip("/") if parts else ""
+    if word not in HEAD_ALLOWED_VERBS:
+        if word in HEAD_DENIED_VERBS:
+            payload = {
+                "error": {
+                    "code": "verb_not_allowed",
+                    "message": (
+                        f"`/{word}` is the operator's own command, not one a chat may run; "
+                        "`GET /v1/sessions/<model>/verbs` lists the ones a chat may run"
+                    ),
+                }
+            }
+        else:
+            payload = {"error": {"code": "unknown_verb", "message": f"no verb /{word}"}}
+        HEAD_VERBS_RUN.append({"model": model, "line": line, "verb": word, "status": 400})
+        return 400, payload
+    reply = HEAD_VERB_REPLIES.get(word)
+    if reply is None:
+        reply = {"verb": word, "ok": True, "text": f"{word}: ok"}
+    elif word == "effort" and len(parts) > 1:
+        reply = {"verb": "effort", "ok": True, "text": f"effort: {parts[1]}"}
+    HEAD_VERBS_RUN.append({"model": model, "line": line, "verb": word, "status": 200})
+    return 200, dict(reply)
 
 
 def png(width=96, height=64, rgb=(40, 120, 220)):
@@ -1136,6 +1186,7 @@ class Handler(BaseHTTPRequestHandler):
             with SESSIONS_LOCK:
                 state["session_rows"] = HEAD_SESSIONS
                 state["wakeups"] = HEAD_WAKEUPS
+            state["verbs"] = list(HEAD_VERBS_RUN)
             return self.send_json(state)
         if path == "/v1/models":
             ids = ["mock-chat", "mock-chat-2", "mock-text", "mock-title"]
@@ -1169,7 +1220,6 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json({"current": current, "models": list(HEAD_LLMS)})
             if tail == "status":
                 return self.send_json(head_status(model))
-            return self.send_json({"error": "not found", "path": path}, 404)
         if path in ("/head/v1/sessions", "/head/v1/hosts", "/head/v1/folders"):
             # Owner-only, as head-api is: a valid key that is not an owner line is refused.
             if not head_token(self):
@@ -1182,6 +1232,11 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/head/v1/hosts":
                 return self.send_json({"hosts": head_hosts()})
             return self.send_json({"folders": head_folders()})
+        verb_path = HEAD_VERB_PATH.match(path)
+        if verb_path and verb_path.group(2) == "verbs":
+            if not (self.headers.get("Authorization") or "").startswith("Bearer "):
+                return self.send_json({"error": {"message": "no token"}}, 401)
+            return self.send_json(HEAD_VERBS, HEAD_VERBS_STATUS)
         if path in MCP_SERVERS:
             return self.send_json({"error": "use POST"}, 405)
         if path == "/files/preview.png":
@@ -1339,6 +1394,18 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json(
                     {"sessions": [head_session_row(row) for row in HEAD_SESSIONS.values()]}
                 )
+        verb_path = HEAD_VERB_PATH.match(path)
+        if verb_path and verb_path.group(2) == "verb":
+            if not (self.headers.get("Authorization") or "").startswith("Bearer "):
+                return self.send_json({"error": {"message": "no token"}}, 401)
+            line = body.get("line") if isinstance(body, dict) else None
+            if not isinstance(line, str) or not line.strip():
+                return self.send_json(
+                    {"error": {"code": "line_required", "message": "a verb line is required"}},
+                    400,
+                )
+            status, payload = head_verb_run(verb_path.group(1), line.strip())
+            return self.send_json(payload, status)
         if path == "/_mock/head/cards":
             # The spec seeds open cards for a session model.
             with CARDS_LOCK:
@@ -1400,6 +1467,7 @@ class Handler(BaseHTTPRequestHandler):
                 HEAD_SESSIONS.clear()
                 HEAD_WAKEUPS.clear()
                 HEAD_MODELS[:] = HEAD_MODELS_SEEDED
+            HEAD_VERBS_RUN.clear()
             return self.send_json({"ok": True})
         if path.startswith("/push"):
             # A push service only relays: it answers 201 and keeps the encrypted body in the log.

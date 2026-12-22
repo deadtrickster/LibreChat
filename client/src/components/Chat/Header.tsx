@@ -178,6 +178,8 @@ function Header({
             trace={trace}
             readOnly={readOnly}
             pullRequestConversationId={showPullRequest ? routeConversationId : undefined}
+            endpoint={conversation?.endpoint}
+            model={conversation?.model}
             className={isSmallScreen ? undefined : 'hidden'}
           />
         )}
