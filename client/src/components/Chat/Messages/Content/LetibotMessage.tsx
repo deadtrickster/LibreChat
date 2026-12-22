@@ -172,9 +172,13 @@ export default function LetibotMessage({
     });
   }
 
+  /* The message is a shrink-to-fit item of a flex column (items-start): unbounded, its min-content
+     is a card line's unbroken text, which widens the whole column past the viewport. Bounded to the
+     column, the line cuts to an ellipsis and its state chip stays on screen. */
   return (
     <div
       data-testid="letibot-message"
+      className="max-w-full min-w-0"
       data-status={status}
       data-latest={isLatestMessage ? 'true' : undefined}
     >
