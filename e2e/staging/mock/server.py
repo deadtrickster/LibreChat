@@ -414,9 +414,11 @@ def follow_chunks(model, text):
 
 
 def text_pieces(text, size=12):
-    """The text in deltas, each `letibot-notice` fence whole in one: as head-api sends a notice."""
+    """The text in deltas, as head-api sends it: a `letibot-notice` fence and a card with its
+    fallback whole in one, the rest in pieces."""
     pieces = []
-    for part in re.split(r"(```letibot-notice\n.*?\n```)", text or "", flags=re.S):
+    blocks = r"(```letibot-notice\n.*?\n```|```letibot-card\n.*?```\n<!-- letibot:fallback:start -->.*?<!-- letibot:fallback:end -->)"
+    for part in re.split(blocks, text or "", flags=re.S):
         if part.startswith("```letibot-notice"):
             pieces.append(part)
         else:
@@ -952,7 +954,8 @@ def head_reply(body):
         "Reply with an option number or its label, or reply in your own words.",
         "<!-- letibot:fallback:end -->",
     ])
-    return f"Reading the notes first.\n{tool}\nOne question before I go on.\n{card}\n"
+    # Nothing follows the card: head-api ends the turn on it.
+    return f"Reading the notes first.\n{tool}\nOne question before I go on.\n{card}"
 
 
 # ---------------------------------------------------------------- MCP
