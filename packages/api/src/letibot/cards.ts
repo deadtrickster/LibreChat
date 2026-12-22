@@ -37,8 +37,12 @@ export type LetibotCard = {
 export type LetibotCardFailure = { ok: false; status: number; error: string };
 
 export type LetibotCardsResult = { ok: true; cards: LetibotCard[] } | LetibotCardFailure;
-/** On success, the card as head-api listed it just before the answer; null when it could not be read. */
-export type LetibotAnswerResult = { ok: true; card: LetibotCard | null } | LetibotCardFailure;
+/** On success, the card as head-api listed it just before the answer; null when it could not be read.
+ *  `follow` is head-api's word that the answered card was the session's own and its turn is still
+ *  running, so the rest of that turn can be streamed into the chat. */
+export type LetibotAnswerResult =
+  | { ok: true; card: LetibotCard | null; follow: boolean }
+  | LetibotCardFailure;
 
 /** One conversation's open cards, as the sidebar badge and the island read them. */
 export type LetibotOpenConversation = {
@@ -329,7 +333,8 @@ export async function answerLetibotCard(
     return { ok: false, status: 502, error: 'letibot head-api is unreachable' };
   }
   if (answer.status === 200) {
-    return { ok: true, card };
+    const reply = answer.data as { follow?: unknown } | null;
+    return { ok: true, card, follow: reply?.follow === true };
   }
   if (answer.status === 409) {
     return { ok: false, status: 409, error: 'stale' };
