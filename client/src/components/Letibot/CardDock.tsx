@@ -393,7 +393,7 @@ export default function LetibotCardDock({
           move(dx < 0 ? 1 : -1);
         }
       }}
-      className="border-border-medium bg-surface-secondary focus-visible:ring-text-primary mx-4 mb-2 flex max-h-[calc(100dvh-17rem)] flex-col overflow-hidden rounded-2xl border p-3 shadow-sm outline-hidden focus-visible:ring-2"
+      className="border-border-medium bg-surface-secondary focus-visible:ring-text-primary mx-4 mb-2 flex max-h-[calc(100dvh-17rem)] flex-col overflow-hidden rounded-2xl border p-3 shadow-sm outline-hidden focus-visible:ring-2 md:max-h-[calc(100dvh-14.5rem)]"
     >
       {marker.length > 0 && (
         <p
