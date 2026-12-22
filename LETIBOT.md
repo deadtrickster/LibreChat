@@ -51,6 +51,11 @@ A stack on top of LibreChat v0.8.9. Each patch is one commit with its tests.
   exactly the card on screen by its `req_id`, and a hide button collapses the dock to a `3 cards`
   pill remembered per conversation. The sidebar badge and the tab title count a user's open cards,
   and a small island opens the chat cards are waiting in. See [The card dock](#the-card-dock).
+- **Stop and notices.** The composer's Stop on a letibot chat asks head-api to interrupt the
+  session first (`POST /api/letibot/interrupt`), since closing the stream does not stop its turn;
+  the button spins until head-api answered and the stream is left a moment to end with `_Stopped._`.
+  A provider notice is one line in its level's colour where it arrives in a reply, and the latest
+  one (`GET /api/letibot/status`) a banner above the composer: since when, Dismiss, Retry on error.
 - **Fresh model list for a changing endpoint.** A custom endpoint's `models.fetchNoCache: true` skips
   the model-query cache for that endpoint, and `validateAgentModel` reloads its list once when a
   request names a model the list lacks. The client asks for the selected endpoint's list when the
