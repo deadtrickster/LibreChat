@@ -11,7 +11,7 @@ import {
   useToastContext,
 } from '@librechat/client';
 import type { ButtonProps } from '@librechat/client';
-import { Check, ChevronDown, Ellipsis } from 'lucide-react';
+import { Check, ChevronDown, Ellipsis, Users } from 'lucide-react';
 import {
   LETIBOT_ENDPOINT,
   LETIBOT_MODES,
@@ -26,6 +26,7 @@ import {
 } from '~/data-provider/Letibot/session';
 import type { MenuItemProps } from '~/common';
 import { useLocalize } from '~/hooks';
+import { useLetibotDrawer } from './drawerState';
 import { letibotCardRequestAtom, letibotModeAtom, letibotModeKey } from './state';
 
 type Localize = ReturnType<typeof useLocalize>;
@@ -322,6 +323,29 @@ const ChipButton = React.forwardRef<
 
 ChipButton.displayName = 'ChipButton';
 
+/** The drawer's chip: the header's outline control with a people icon and its count, no chevron —
+ *  it opens a panel, not a menu, and its `aria-expanded` says whether that panel is open. */
+const DrawerButton = React.forwardRef<
+  HTMLButtonElement,
+  { label: string; value: string; open: boolean; testId: string } & ButtonProps
+>(({ label, value, open, testId, className, ...props }, ref) => (
+  <Button
+    ref={ref}
+    {...props}
+    size="sm"
+    variant="header-action"
+    aria-label={label}
+    aria-expanded={open}
+    data-testid={testId}
+    className={cn('max-w-44 min-w-0', className)}
+  >
+    <Users className="icon-sm shrink-0" aria-hidden="true" />
+    <span className="truncate">{value}</span>
+  </Button>
+));
+
+DrawerButton.displayName = 'DrawerButton';
+
 /**
  * What a letibot chat runs: the LLM behind the session, and the mode it is allowed to work in. In
  * LibreChat the conversation's model is the session itself, so these two say what the model picker
@@ -355,6 +379,21 @@ export default function LetibotSessionChips({
   );
 }
 
+/** The chip that opens the session drawer: the subagents' count while there is one, else the word. */
+export function drawerChipLabel(
+  localize: Localize,
+  count: number | null,
+): { label: string; value: string } {
+  if (count == null) {
+    return {
+      label: localize('com_ui_letibot_drawer_open'),
+      value: localize('com_ui_letibot_tab_subagents'),
+    };
+  }
+  const value = localize('com_ui_letibot_tab_subagents_count', { count });
+  return { label: `${localize('com_ui_letibot_drawer_open')}: ${value}`, value };
+}
+
 function SessionChips({
   endpoint,
   model,
@@ -370,6 +409,7 @@ function SessionChips({
 }) {
   const controls = useSessionControls({ endpoint, model, conversationId, isSubmitting });
   const { localize, state, current, labelOf, mode, when, switching, settingMode, list } = controls;
+  const drawer = useLetibotDrawer(endpoint, model);
   const modelMenuId = useId();
   const modeMenuId = useId();
   const sessionMenuId = useId();
@@ -396,9 +436,16 @@ function SessionChips({
     onRetry: controls.retry,
   });
   const modes = modeMenuItems({ current: mode, busy: settingMode, onPick: controls.pickMode });
+  const chip = drawerChipLabel(localize, drawer.count);
 
   if (isSmallScreen) {
     const sessionLabel = localize('com_ui_letibot_session_controls');
+    const drawerItem: MenuItemProps = {
+      id: 'letibot-drawer-open',
+      label: chip.value,
+      icon: <Users className="text-text-secondary size-4" aria-hidden="true" />,
+      onClick: () => drawer.openDrawer('subagents'),
+    };
     return (
       <DropdownPopup
         portal
@@ -408,7 +455,7 @@ function SessionChips({
         minWidth="15rem"
         isOpen={openMenu === 'session'}
         setIsOpen={(open) => setOpenMenu(open ? 'session' : null)}
-        items={[...models, { separate: true }, ...modes]}
+        items={[drawerItem, { separate: true }, ...models, { separate: true }, ...modes]}
         trigger={
           <TooltipAnchor
             description={sessionLabel}
@@ -430,6 +477,14 @@ function SessionChips({
 
   return (
     <>
+      {/* One entry point for the session drawer: the chip beside the model and mode chips. */}
+      <DrawerButton
+        testId="letibot-drawer-open"
+        label={chip.label}
+        value={chip.value}
+        open={drawer.open}
+        onClick={() => (drawer.open ? drawer.close() : drawer.openDrawer('subagents'))}
+      />
       <DropdownPopup
         portal
         menuId={modelMenuId}

@@ -108,6 +108,11 @@ function count(value: unknown): number {
   return typeof value === 'number' && Number.isFinite(value) ? value : 0;
 }
 
+const finite = count;
+
+const present = (value: unknown): value is string =>
+  typeof value === 'string' && value.trim() !== '';
+
 function numOrNull(value: unknown): number | null {
   return typeof value === 'number' && Number.isFinite(value) ? value : null;
 }
@@ -633,6 +638,252 @@ export const LETIBOT_MODES: readonly { id: string; label: string; needsConsent: 
 export function letibotModeLabel(mode: string): string {
   const found = LETIBOT_MODES.find((entry) => entry.id === mode);
   return found != null ? found.label : mode;
+}
+
+/** One subagent a letibot session is running or has run, as `GET …/children` lists it. */
+export type LetibotChild = {
+  id: string;
+  /** The child's title, or its short id while it has none. */
+  title: string;
+  state: LetibotChildState;
+  model: string;
+  started_ms: number;
+  /** The first line of its last answer, bounded to 200 characters; empty while it has said none. */
+  last_message_preview: string;
+};
+
+/** A child's state in head-api's own words: `running`, `done`, `stopped mid-turn`, `idle`, `stopped`. */
+export type LetibotChildState = 'running' | 'done' | 'stopped mid-turn' | 'idle' | 'stopped';
+
+export type LetibotChildrenResponse = { children: LetibotChild[] };
+
+/** One row of a child's transcript. A tool row's `block` is the version 2 fence the stream sends. */
+export type LetibotChildRow = {
+  /** The row's place in the transcript, so a kind the page does not draw is a hole, not a renumbering. */
+  i: number;
+  kind: 'user' | 'assistant' | 'tool';
+  text: string;
+  /** Who said a user row: the operator, or a seat's handle. */
+  speaker?: string;
+  ts: number;
+  truncated?: boolean;
+  /** An assistant row that carries calls: their ids and names, before their tool rows arrive. */
+  calls?: { id: string; name: string }[];
+  /** A tool row: the call's id, and its fence. */
+  call_id?: string;
+  block?: string;
+};
+
+export type LetibotChildTranscriptResponse = {
+  child: string;
+  rows: LetibotChildRow[];
+  /** Every row the read handed over, drawn or not. */
+  total: number;
+  /** The rows of the transcript the read no longer carries. */
+  dropped: number;
+  /** The ordinal to ask with for the page one row older; null when the page reaches the top. */
+  next_before: number | null;
+  /** The child's open cards, as the dock lists them, when it has any. */
+  open_cards?: LetibotHeadCard[];
+};
+
+/** A row's status in the daemon's words; nothing is added on the way through. */
+export const LETIBOT_TODO_STATUSES = [
+  'pending',
+  'in_progress',
+  'completed',
+  'postponed',
+  'cancelled',
+] as const;
+
+export type LetibotTodoStatus = (typeof LETIBOT_TODO_STATUSES)[number];
+
+/** One edge a board row waits on, as the daemon holds it. */
+export type LetibotTodoNeed = { kind: string; content: string };
+
+/** One row of the session's board. `by` is `model`, `operator`, `queue`, `Parent <id>` or `Peer <handle>`. */
+export type LetibotTodo = {
+  content: string;
+  status: LetibotTodoStatus;
+  by: string;
+  needs: LetibotTodoNeed[];
+};
+
+export type LetibotTodosResponse = { todos: LetibotTodo[] };
+
+/** What a write answers: the frame is queued, and `GET …/todos` is where the row is read back. */
+export type LetibotTodoWriteResponse = {
+  accepted: boolean;
+  content: string;
+  status: LetibotTodoStatus;
+  by: string;
+};
+
+export type LetibotTodoPayload = {
+  endpoint: string;
+  model: string;
+  content: string;
+  status?: LetibotTodoStatus;
+};
+
+/** A refusal with head-api's own code, so the board can say `not_yours` from `no_row`. */
+export type LetibotTodoRefusal = { status: number; code: string; message: string };
+
+const CHILD_STATES: readonly string[] = ['running', 'done', 'stopped mid-turn', 'idle', 'stopped'];
+
+const isChildState = (value: unknown): value is LetibotChildState =>
+  typeof value === 'string' && CHILD_STATES.includes(value);
+
+const todoStatus = (value: unknown): LetibotTodoStatus =>
+  typeof value === 'string' && (LETIBOT_TODO_STATUSES as readonly string[]).includes(value)
+    ? (value as LetibotTodoStatus)
+    : 'pending';
+
+/** The children list as the drawer reads it: a row without an id is nobody's child. */
+export function parseLetibotChildren(value: unknown): LetibotChildrenResponse {
+  const list = (value as { children?: unknown } | null)?.children;
+  const children: LetibotChild[] = [];
+  if (Array.isArray(list)) {
+    for (const entry of list) {
+      if (!isRecord(entry) || !present(entry.id)) {
+        continue;
+      }
+      children.push({
+        id: entry.id.trim(),
+        title: text(entry.title),
+        state: isChildState(entry.state) ? entry.state : 'idle',
+        model: text(entry.model),
+        started_ms: finite(entry.started_ms),
+        last_message_preview: text(entry.last_message_preview),
+      });
+    }
+  }
+  return { children };
+}
+
+const ROW_KINDS: readonly string[] = ['user', 'assistant', 'tool'];
+
+/** One transcript row, or null for a shape the drawer cannot draw. */
+function childRow(value: unknown): LetibotChildRow | null {
+  if (!isRecord(value) || !ROW_KINDS.includes(String(value.kind))) {
+    return null;
+  }
+  const calls = Array.isArray(value.calls)
+    ? value.calls.filter(isRecord).map((call) => ({ id: text(call.id), name: text(call.name) }))
+    : undefined;
+  const row: LetibotChildRow = {
+    i: finite(value.i),
+    kind: value.kind as LetibotChildRow['kind'],
+    text: text(value.text),
+    ts: finite(value.ts),
+  };
+  if (value.speaker != null) {
+    row.speaker = text(value.speaker);
+  }
+  if (value.truncated != null) {
+    row.truncated = value.truncated === true;
+  }
+  if (calls && calls.length > 0) {
+    row.calls = calls;
+  }
+  if (value.call_id != null) {
+    row.call_id = text(value.call_id);
+  }
+  if (value.block != null) {
+    row.block = text(value.block);
+  }
+  return row;
+}
+
+const CARD_KINDS: readonly string[] = ['question', 'permission', 'sudo', 'secret', 'text'];
+
+const cardKind = (value: unknown): LetibotHeadCard['kind'] =>
+  typeof value === 'string' && CARD_KINDS.includes(value)
+    ? (value as LetibotHeadCard['kind'])
+    : 'question';
+
+/**
+ * One page of a child's transcript, as `GET …/children/{child}/transcript` answers it. A row
+ * whose kind the drawer does not know is dropped here rather than drawn as nothing, because the
+ * cursor walks the ordinals it does draw.
+ */
+export function parseLetibotChildTranscript(value: unknown): LetibotChildTranscriptResponse {
+  const record = isRecord(value) ? value : {};
+  const rows = Array.isArray(record.rows)
+    ? record.rows.map(childRow).filter((row): row is LetibotChildRow => row !== null)
+    : [];
+  const next =
+    typeof record.next_before === 'number' && Number.isFinite(record.next_before)
+      ? record.next_before
+      : null;
+  const openCards = Array.isArray(record.open_cards)
+    ? record.open_cards
+        .filter(isRecord)
+        .map((card) => ({
+          req_id: text(card.req_id),
+          kind: cardKind(card.kind),
+          title: text(card.title),
+          body: text(card.body),
+          choices: Array.isArray(card.choices)
+            ? card.choices.filter(isRecord).map((choice) => ({
+                index: finite(choice.index),
+                label: text(choice.label),
+                kind: choice.kind == null ? undefined : text(choice.kind),
+                rule: choice.rule == null ? undefined : text(choice.rule),
+              }))
+            : [],
+          free_reply: card.free_reply === true,
+          created_ms: finite(card.created_ms),
+        }))
+        .filter((card) => card.req_id !== '')
+    : undefined;
+  return {
+    child: text(record.child),
+    rows,
+    total: finite(record.total),
+    dropped: finite(record.dropped),
+    next_before: next,
+    ...(openCards && openCards.length > 0 ? { open_cards: openCards } : {}),
+  };
+}
+
+/**
+ * The board as the drawer reads it. `needs` is the row's edges as the daemon holds them; a row
+ * without words is no row, so it is not kept.
+ */
+export function parseLetibotTodos(value: unknown): LetibotTodosResponse {
+  const list = (value as { todos?: unknown } | null)?.todos;
+  const todos: LetibotTodo[] = [];
+  if (Array.isArray(list)) {
+    for (const entry of list) {
+      if (!isRecord(entry) || !present(entry.content)) {
+        continue;
+      }
+      const needs: LetibotTodoNeed[] = Array.isArray(entry.needs)
+        ? entry.needs
+            .filter(isRecord)
+            .map((need) => ({ kind: text(need.kind), content: text(need.content) }))
+        : [];
+      todos.push({
+        content: entry.content.trim(),
+        status: todoStatus(entry.status),
+        by: text(entry.by),
+        needs,
+      });
+    }
+  }
+  return { todos };
+}
+
+/** The write's answer; `accepted` is only ever true when head-api said so. */
+export function parseLetibotTodoWrite(value: unknown): LetibotTodoWriteResponse {
+  const record = isRecord(value) ? value : {};
+  return {
+    accepted: record.accepted === true,
+    content: text(record.content).trim(),
+    status: todoStatus(record.status),
+    by: text(record.by),
+  };
 }
 
 /**

@@ -3,8 +3,11 @@
 /v1/...            OpenAI-compatible chat (streaming, reasoning and tool-call deltas), speech
 /broke/v1/...      a provider in trouble: each model answers with one HTTP error
 /head/v1/...       a letibot head-api: session models with letibot-card / letibot-tool /
-                    letibot-notice fences, /sessions/{model}/interrupt and /status, and the
-                    owner-only session, host and folder lists and a session wake. A prompt naming
+                    letibot-notice fences, /sessions/{model}/interrupt and /status, the
+                    owner-only session, host and folder lists, a session wake, and the drawer's
+                    routes: a session's /children, one child's /transcript page (the parity
+                    goldens' shape, the rows a spec seeded) and its /todos read, added and moved.
+                    A prompt naming
                     a file change (e2e-diff-edit, e2e-diff-write) is answered with head-api's own
                     completion golden, event for event
 /cad/mcp           MCP server with a CAD tool returning an STL, its SCAD source and a PNG
@@ -36,13 +39,12 @@ FIRST_TOKEN_DELAY = float(os.environ.get("MOCK_FIRST_TOKEN_DELAY", "0"))
 HEAD_SESSION = "e2e-session@staging"
 # Further sessions so cards can wait in a conversation the browser is not looking at, one per
 # spec that needs its own count.
-HEAD_MODELS = [
-    HEAD_SESSION,
-    "artifacts@staging",
-    "notes@staging",
-    "boardcards@staging",
-    "verbs@staging",
-]
+NOTICE_SESSION = "notices@staging"
+HEAD_MODELS = [HEAD_SESSION, "artifacts@staging", "notes@staging", "boardcards@staging", NOTICE_SESSION, "secrets@staging", "modelmode@staging", "follow@staging", "switcher@staging", "verbs@staging", "drawers@staging"]
+# A wake adds the session it made live to that list; the control reset puts it back to this.
+HEAD_MODELS_SEEDED = list(HEAD_MODELS)
+# `e2e-slow` streams one piece at this pace, so Stop can be pressed while it runs.
+SLOW_CHUNK_DELAY = float(os.environ.get("MOCK_SLOW_CHUNK_DELAY", "0.5"))
 LOG = deque(maxlen=200)
 LOG_LOCK = threading.Lock()
 
@@ -111,6 +113,17 @@ def head_fixture_json(name):
     path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures", "head_api", name)
     with open(path, encoding="utf-8") as handle:
         status, _, body = handle.read().partition("\n")
+    return int(status.split()[1]), json.loads(body)
+
+
+def head_golden_json(name, values=None):
+    """A parity fixture whose `<placeholders>` are unquoted (a bare `<ts>` where a number belongs):
+    the raw text has them filled before it is parsed, the way head-api sent the real numbers."""
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures", "head_api", name)
+    with open(path, encoding="utf-8") as handle:
+        status, _, body = handle.read().partition("\n")
+    for placeholder, value in (values or GOLDEN_VALUES).items():
+        body = body.replace(placeholder, str(value))
     return int(status.split()[1]), json.loads(body)
 
 
@@ -719,6 +732,169 @@ def session_route(path, prefix="/head/v1/sessions/"):
     return (unquote(raw), tail) if raw else (None, None)
 
 
+# ---------------------------------------------------------------- children and board
+
+# The children head-api lists per session model, and every board per session model, as a spec
+# seeded them. A session with no entry lists none and holds no rows.
+HEAD_CHILDREN = {}
+HEAD_TODOS = {}
+# Every board write the mock took, for a spec to read back.
+HEAD_TODO_WRITES = []
+DRAWERS_LOCK = threading.RLock()
+# A transcript page holds this many rows unless asked otherwise; head-api clamps at 200.
+CHILD_PAGE_DEFAULT = 50
+CHILD_PAGE_MAX = 200
+CHILD_STATES = ("running", "done", "stopped mid-turn", "idle", "stopped")
+TODO_STATUSES = ("pending", "in_progress", "completed", "postponed", "cancelled")
+HEAD_TRANSCRIPT_PATH = re.compile(r"^/head/v1/sessions/([^/]+)/children/([^/]+)/transcript$")
+
+
+def head_child(
+    child_id,
+    title="",
+    state="done",
+    model="",
+    started_ms=None,
+    last_message_preview="",
+    rows=None,
+    open_cards=None,
+):
+    """One child as head-api lists it, with the transcript rows a spec gave it."""
+    return {
+        "id": child_id,
+        "title": title or "",
+        "state": state if state in CHILD_STATES else "done",
+        "model": model or "",
+        "started_ms": int(started_ms) if started_ms is not None else int(time.time() * 1000),
+        "last_message_preview": last_message_preview or "",
+        "rows": list(rows or []),
+        "open_cards": list(open_cards or []),
+    }
+
+
+def head_child_row(child):
+    """The child as `GET …/children` answers it: the rows a spec seeded to fill its transcript stay out."""
+    return {key: value for key, value in child.items() if key not in ("rows", "open_cards")}
+
+
+def seed_head_children(children):
+    """Replace the children store with the rows a spec seeded."""
+    with DRAWERS_LOCK:
+        HEAD_CHILDREN.clear()
+        for given in children:
+            model = given.get("model_session") or given.get("parent")
+            child_id = given.get("id")
+            if not model or not child_id:
+                continue
+            HEAD_CHILDREN.setdefault(model, []).append(
+                head_child(
+                    child_id,
+                    title=given.get("title", ""),
+                    state=given.get("state", "done"),
+                    model=given.get("model", ""),
+                    started_ms=given.get("started_ms"),
+                    last_message_preview=given.get("last_message_preview", ""),
+                    rows=given.get("rows", []),
+                    open_cards=given.get("open_cards", []),
+                )
+            )
+
+
+def head_children(model):
+    """The children head-api lists for a session: its own session list folded by `is_child_of`."""
+    with DRAWERS_LOCK:
+        return [head_child_row(child) for child in HEAD_CHILDREN.get(model, [])]
+
+
+def head_child_transcript(model, child_id, limit=None, before=None):
+    """One page of a child's rows: the newest `limit` below `before`, in transcript order.
+
+    `next_before` is the ordinal one row older than the page's oldest, or None at the top; `total` is
+    every row the read handed over and `dropped` the ones its view no longer carries. A child that is
+    not this session's is head-api's own 404 golden, its sentence naming this child and session."""
+    with DRAWERS_LOCK:
+        child = next((c for c in HEAD_CHILDREN.get(model, []) if c["id"] == child_id), None)
+        if child is None:
+            status, payload = head_golden_json("child-transcript-404.json")
+            payload["error"]["message"] = (
+                f"`{child_id}` is not a child of `…{model[-8:]}`; "
+                "`GET /v1/sessions/…/children` lists the ones this session may read"
+            )
+            return status, payload
+        rows = list(child["rows"])
+        open_cards = list(child["open_cards"])
+    try:
+        limit = int(limit) if limit not in (None, "") else CHILD_PAGE_DEFAULT
+    except ValueError:
+        limit = CHILD_PAGE_DEFAULT
+    limit = max(1, min(CHILD_PAGE_MAX, limit))
+    below = [r for r in rows if before is None or r["i"] < before]
+    page = below[-limit:]
+    oldest = page[0]["i"] if page else None
+    next_before = oldest if oldest is not None and any(r["i"] < oldest for r in rows) else None
+    return 200, {
+        "child": child_id,
+        "rows": page,
+        "total": len(rows),
+        "dropped": 0,
+        "next_before": next_before,
+        **({"open_cards": open_cards} if open_cards else {}),
+    }
+
+
+def seed_head_todos(boards):
+    """Replace the boards with the rows a spec seeded, keyed by session model."""
+    with DRAWERS_LOCK:
+        HEAD_TODOS.clear()
+        for model, rows in boards.items():
+            if model.startswith("_"):
+                continue
+            HEAD_TODOS[model] = [
+                {
+                    "content": row.get("content", ""),
+                    "status": row.get("status", "pending"),
+                    "by": row.get("by", "operator"),
+                    "needs": list(row.get("needs", [])),
+                }
+                for row in rows
+            ]
+
+
+def write_head_todo(model, body, move=False):
+    """A board write as head-api takes it: 202 queued, or its own refusal by code.
+
+    A row's words are its key. The words are required and at most 4 KiB; a status is one of the
+    five; the same words twice on an add are `already_there`; a move needs a row with exactly those
+    words (`no_row`) and only moves a row `by: "operator"` (`not_yours`)."""
+    content = body.get("content") if isinstance(body, dict) else None
+    status = body.get("status") if isinstance(body, dict) else None
+    if not isinstance(content, str) or not content.strip():
+        return 400, {"error": {"code": "no_content", "message": "content is required"}}
+    content = content.strip()
+    if len(content.encode()) > 4096:
+        return 400, {"error": {"code": "no_content", "message": "content is over the board's 4 KiB"}}
+    if status is not None and status not in TODO_STATUSES:
+        return 400, {"error": {"code": "bad_status", "message": f"status must be one of {TODO_STATUSES}"}}
+    status = status or "pending"
+    with DRAWERS_LOCK:
+        rows = HEAD_TODOS.setdefault(model, [])
+        held = next((row for row in rows if row["content"] == content), None)
+        if move:
+            if held is None:
+                return 404, {"error": {"code": "no_row", "message": f"no row with the words `{content}`"}}
+            if held["by"] != "operator":
+                status_code, payload = head_fixture_json("todos-patch-403-not-yours.json")
+                payload["error"]["message"] = payload["error"]["message"].replace("`model`", f"`{held['by']}`")
+                return status_code, payload
+            held["status"] = status
+        else:
+            if held is not None:
+                return 409, {"error": {"code": "already_there", "message": f"a row with the words `{content}` is held"}}
+            rows.append({"content": content, "status": status, "by": "operator", "needs": []})
+        HEAD_TODO_WRITES.append({"model": model, "content": content, "status": status, "move": move})
+    return 202, {"accepted": True, "content": content, "status": status, "by": "operator"}
+
+
 def answer_head_card(body):
     """Take one answer exactly as head-api does: 200 answered, 409 stale, 400 malformed."""
     req_id = body.get("req_id") if isinstance(body, dict) else None
@@ -1255,6 +1431,10 @@ class Handler(BaseHTTPRequestHandler):
                 state["session_rows"] = [head_session_row(row) for row in HEAD_SESSIONS.values()]
                 state["wakeups"] = HEAD_WAKEUPS
             state["verbs"] = list(HEAD_VERBS_RUN)
+            with DRAWERS_LOCK:
+                state["children"] = {model: [head_child_row(c) for c in rows] for model, rows in HEAD_CHILDREN.items()}
+                state["todos"] = {model: list(rows) for model, rows in HEAD_TODOS.items()}
+                state["todo_writes"] = list(HEAD_TODO_WRITES)
             return self.send_json(state)
         if path == "/v1/models":
             ids = ["mock-chat", "mock-chat-2", "mock-text", "mock-title"]
@@ -1275,6 +1455,48 @@ class Handler(BaseHTTPRequestHandler):
             model = (query.get("model") or [""])[0]
             with CARDS_LOCK:
                 return self.send_json({"cards": list(HEAD_CARDS.get(model, []))})
+        session, tail = session_route(path)
+        if session is not None:
+            if not (self.headers.get("Authorization") or "").startswith("Bearer "):
+                return self.send_json({"error": {"message": "no token"}}, 401)
+            model = self.head_model(session)
+            if model is None:
+                return None
+            if tail == "models":
+                with SESSION_LOCK:
+                    current = session_run(model)["llm"]
+                return self.send_json({"current": current, "models": list(HEAD_LLMS)})
+            if tail == "status":
+                return self.send_json(head_status(model))
+            # Owner-only, like the lists: a valid key that is not an owner line is refused.
+            if tail in ("children", "todos") or tail.startswith("children/"):
+                if not head_is_owner(self):
+                    return self.send_fixture("sessions-403-not-owner.json")
+                if tail == "children":
+                    return self.send_json({"children": head_children(model)})
+                if tail == "todos":
+                    with DRAWERS_LOCK:
+                        return self.send_json({"todos": list(HEAD_TODOS.get(model, []))})
+                transcript = HEAD_TRANSCRIPT_PATH.match(f"/head/v1/sessions/{session}/{tail}")
+                if transcript:
+                    limit = (query.get("limit") or [None])[0]
+                    before = (query.get("before") or [None])[0]
+                    status, payload = head_child_transcript(
+                        model, unquote(transcript.group(2)), limit, int(before) if before and before.isdigit() else None
+                    )
+                    return self.send_json(payload, status)
+        if path in ("/head/v1/sessions", "/head/v1/hosts", "/head/v1/folders"):
+            # Owner-only, as head-api is: a valid key that is not an owner line is refused.
+            if not head_token(self):
+                return self.send_json({"error": {"message": "no token"}}, 401)
+            if not head_is_owner(self):
+                return self.send_fixture("sessions-403-not-owner.json")
+            if path == "/head/v1/sessions":
+                archived = (query.get("archived") or [""])[0] in ("1", "true")
+                return self.send_json({"sessions": head_session_rows(archived)})
+            if path == "/head/v1/hosts":
+                return self.send_json({"hosts": head_hosts()})
+            return self.send_json({"folders": head_folders()})
         verb_path = HEAD_VERB_PATH.match(path)
         if verb_path and verb_path.group(2) == "verbs":
             if not (self.headers.get("Authorization") or "").startswith("Bearer "):
@@ -1289,6 +1511,10 @@ class Handler(BaseHTTPRequestHandler):
     def do_DELETE(self):
         self.record(None)
         self.send_json({})
+
+    def do_PATCH(self):
+        # The board's move is the one PATCH head-api takes; it shares the POST routes' body reading.
+        return self.do_POST()
 
     def head_model(self, encoded):
         """The session model of a path segment, after head-api's own checks; None once it answered."""
@@ -1392,6 +1618,15 @@ class Handler(BaseHTTPRequestHandler):
         if session is not None:
             if not (self.headers.get("Authorization") or "").startswith("Bearer "):
                 return self.send_json({"error": {"message": "no token"}}, 401)
+            if tail in ("todos",):
+                # Owner-only, and the board's own two doors: an add to the operator's half, a move of
+                # a row a chat wrote. A model's row is `not_yours`.
+                if not head_is_owner(self):
+                    return self.send_fixture("sessions-403-not-owner.json")
+                status, payload = write_head_todo(
+                    unquote(session), body if isinstance(body, dict) else {}, move=self.command == "PATCH"
+                )
+                return self.send_json(payload, status)
             if tail == "model":
                 llm = (body or {}).get("llm")
                 when = (body or {}).get("when", "now")
@@ -1448,6 +1683,18 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json(
                     {"sessions": [head_session_row(row) for row in HEAD_SESSIONS.values()]}
                 )
+        if path == "/_mock/head/children":
+            # The spec seeds a session's subagents and each one's transcript rows, in transcript order.
+            seed_head_children((body or {}).get("children") or [])
+            with DRAWERS_LOCK:
+                return self.send_json(
+                    {"children": {model: [head_child_row(c) for c in rows] for model, rows in HEAD_CHILDREN.items()}}
+                )
+        if path == "/_mock/head/todos":
+            # The spec seeds each session's board: `{model: [rows]}`.
+            seed_head_todos(body or {})
+            with DRAWERS_LOCK:
+                return self.send_json({"todos": HEAD_TODOS, "writes": HEAD_TODO_WRITES})
         verb_path = HEAD_VERB_PATH.match(path)
         if verb_path and verb_path.group(2) == "verb":
             if not (self.headers.get("Authorization") or "").startswith("Bearer "):
@@ -1515,7 +1762,22 @@ class Handler(BaseHTTPRequestHandler):
                 HEAD_CARD.clear()
                 HEAD_CARD.update(HEAD_CARD_DEFAULT)
                 rebuild_open_card()
-                HEAD_MODELS[:] = HEAD_MODELS_DEFAULT
+            with STATUS_LOCK:
+                HEAD_NOTICES.clear()
+                HEAD_INTERRUPTS.clear()
+            INTERRUPT_DELAY["ms"] = 0.0
+            with SESSION_LOCK:
+                SESSION_RUN.clear()
+                SESSION_SHAPED.clear()
+            with SESSIONS_LOCK:
+                HEAD_SESSIONS.clear()
+                HEAD_WAKEUPS.clear()
+                HEAD_MODELS[:] = HEAD_MODELS_SEEDED
+            HEAD_VERBS_RUN.clear()
+            with DRAWERS_LOCK:
+                HEAD_CHILDREN.clear()
+                HEAD_TODOS.clear()
+                HEAD_TODO_WRITES.clear()
             return self.send_json({"ok": True})
         if path.startswith("/push"):
             # A push service only relays: it answers 201 and keeps the encrypted body in the log.
