@@ -21,9 +21,12 @@ export type LetibotCard = {
   kind: 'question' | 'permission';
   title: string;
   body: string;
-  choices: { index: number; label: string }[];
+  /** `kind: 'allow_always'` marks the rung that writes a permission rule; `rule` is what it writes. */
+  choices: { index: number; label: string; kind?: string; rule?: string }[];
   free_reply: boolean;
   created_ms: number;
+  /** A board card's answer goes back to the seat that asked, so it never offers the rung. */
+  allow_always_hidden?: boolean;
 };
 
 /** A refusal the route answers as `{ error }` under `status`. */
@@ -69,6 +72,8 @@ export interface LetibotAnswerRequest extends LetibotCardsRequest {
   reqId: string;
   choice?: number;
   text?: string;
+  /** On the `allow_always` choice, the glob to write instead of the rule head-api listed. */
+  pattern?: string;
 }
 
 const DEFAULT_ENDPOINT = 'letibot';
@@ -118,6 +123,8 @@ function parseCard(value: unknown): LetibotCard | null {
         .map((choice, index) => ({
           index: Number.isInteger(choice.index) ? (choice.index as number) : index,
           label: present(choice.label) ? choice.label : '',
+          ...(present(choice.kind) ? { kind: choice.kind } : {}),
+          ...(present(choice.rule) ? { rule: choice.rule } : {}),
         }))
     : [];
   return {
@@ -128,6 +135,7 @@ function parseCard(value: unknown): LetibotCard | null {
     choices,
     free_reply: card.free_reply !== false,
     created_ms: Number.isFinite(card.created_ms) ? (card.created_ms as number) : 0,
+    ...(card.allow_always_hidden === true ? { allow_always_hidden: true } : {}),
   };
 }
 
@@ -266,12 +274,17 @@ export async function fetchLetibotCards(
  * list first, while head-api still holds it: once answered it is gone, and the caller settles the
  * message that held it with what was answered. A list that cannot be read in time never holds the
  * answer back.
+ *
+ * The always-allow choice carries the glob to write as `pattern`: trimmed, and left out when blank
+ * so head-api writes the rule it listed. A `pattern` beside free text is refused as
+ * `pattern_not_allowed` before head-api is asked; head-api gives the same refusal for a `pattern`
+ * on any other choice.
  */
 export async function answerLetibotCard(
   deps: LetibotCardsDeps,
   request: LetibotAnswerRequest,
 ): Promise<LetibotAnswerResult> {
-  const { model, reqId, choice, text } = request;
+  const { model, reqId, choice, text, pattern } = request;
   if (!present(model) || model.length > MAX_MODEL_LENGTH) {
     return { ok: false, status: 400, error: 'model is required' };
   }
@@ -292,6 +305,10 @@ export async function answerLetibotCard(
   if (hasText && !present(text)) {
     return { ok: false, status: 400, error: 'text is required' };
   }
+  const hasPattern = present(pattern);
+  if (hasPattern && !hasChoice) {
+    return { ok: false, status: 400, error: 'pattern_not_allowed' };
+  }
   const target = await resolveTarget(deps, request);
   if (!target.ok) {
     return target;
@@ -308,7 +325,12 @@ export async function answerLetibotCard(
       ? (parseCards(listed.data).find((entry) => entry.req_id === reqId) ?? null)
       : null;
   const body = hasChoice
-    ? { model, req_id: reqId, choice }
+    ? {
+        model,
+        req_id: reqId,
+        choice,
+        ...(hasPattern ? { pattern: (pattern as string).trim() } : {}),
+      }
     : { model, req_id: reqId, text: (text as string).trim() };
   const answer = await headCall(deps, target.apiKey, `${target.baseURL}/cards/answer`, {
     method: 'POST',
