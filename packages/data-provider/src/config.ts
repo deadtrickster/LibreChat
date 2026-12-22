@@ -5775,7 +5775,17 @@ export type TStartupConfig = {
   /** Manual context compaction, gated by the same `summarization.enabled`
    *  switch that governs the automatic detour. */
   compactionEnabled?: boolean;
-  queuedCompactionEnabled?: boolean;
+  /** The model a chat is offered to move to when the provider it ran is out, resolved from
+   *  `letibot.fallbackModelSpec`. Absent when the deployment names none — which is what keeps the
+   *  offer out of the chat entirely. */
+  fallbackModel?: {
+    endpoint: string;
+    /** `custom` when the endpoint is a custom one, null otherwise: the conversation's own field. */
+    endpointType?: string | null;
+    model: string;
+    spec?: string;
+    label: string;
+  };
   /** Conversation-owned code-environment decision protocol supported by the API.
    * Clients must not emit selection-less decisions unless this is advertised. */
   codeEnvironmentDecisionVersion?: typeof CODE_ENVIRONMENT_DECISION_VERSION;
@@ -7575,6 +7585,15 @@ export const configSchema = z.object({
     .object({
       enabled: z.boolean().optional(),
     })
+    .optional(),
+  /** The deployment's own answer to a provider that is out. */
+  letibot: z
+    .object({
+      /** A model spec name, or `Endpoint::model`, that a chat whose provider died is offered to
+       *  switch to. Unset means the chat offers no switch. */
+      fallbackModelSpec: z.string().trim().min(1).optional(),
+    })
+    .strict()
     .optional(),
 });
 

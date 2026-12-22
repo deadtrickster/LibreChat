@@ -156,6 +156,7 @@ const tokenHooks = require('./services/Events/tokens').reconciler;
 const { initializeScheduleEngine, recordExpiredScheduleApproval } = require('./services/Schedules');
 const { jwtLogin, ldapLogin, passportLogin } = require('~/strategies');
 const { startExpiredFileSweep } = require('./services/Files/process');
+const { startAutoReprobe } = require('./services/Endpoints/availability');
 const { checkMigrations } = require('./services/start/migration');
 const optionalJwtAuth = require('./middleware/optionalJwtAuth');
 const initializeMCPs = require('./services/initializeMCPs');
@@ -404,14 +405,11 @@ const startServer = async () => {
     additionalSkills: getDeploymentPluginSkills(),
   });
   initializeGitHubSkillSync(appConfig);
-  const skillDeletionSweep = startSkillDeletionSweep(appConfig.skillDeletion);
-  registerShutdownTask('skill deletion sweep', skillDeletionSweep.stop, { phase: 'pre-drain' });
-  const artifactSweep = startArtifactSweep(appConfig);
-  registerShutdownTask('artifact sweep', artifactSweep.stop, { phase: 'pre-drain' });
-  const marketplaceJobs = startMarketplaceJobs(appConfig.config);
-  registerShutdownTask('marketplace jobs', marketplaceJobs.stop, { phase: 'pre-drain' });
-  const expiredFileSweep = startExpiredFileSweep({ appConfig, loadAppConfig: getAppConfig });
-  registerShutdownTask('file sweeps', expiredFileSweep.stop, { phase: 'pre-drain' });
+  startSkillDeletionSweep(appConfig.skillDeletion);
+  startExpiredFileSweep({ appConfig, loadAppConfig: getAppConfig });
+  /** A marked endpoint asks for itself until it answers: this is what brings it back without
+   * anyone reloading the page. */
+  startAutoReprobe();
   // Register any programmatic tool-approval policy hooks declared in
   // `endpoints.agents.toolApproval.hooks`. They load even while the file leaves approval off,
   // because an admin override can turn it on, and act only in runs where it is on. Hooks are

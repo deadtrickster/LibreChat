@@ -435,6 +435,9 @@ PROVIDER_ERRORS = {
     503: {"message": "The engine is currently overloaded, please try again later.", "type": "server_error"},
 }
 BROKE_MODELS = [f"broke-{status}" for status in PROVIDER_ERRORS]
+# A spec heals the provider in trouble (`POST /_mock/broke {"healthy": true}`): its models then
+# answer like the healthy one's until it is told otherwise, so a probe can watch it come back.
+BROKE_HEALTHY = False
 
 
 def provider_failure(model):
@@ -1238,6 +1241,23 @@ class Handler(BaseHTTPRequestHandler):
                     with STATUS_LOCK:
                         HEAD_STREAMS.pop(model, None)
             return self.send_json(completion_json(model, *plan))
+        if path == "/broke/v1/chat/completions":
+            global BROKE_HEALTHY
+            if BROKE_HEALTHY:
+                plan = reply_plan(body)
+                if body.get("stream"):
+                    return self.stream(completion_chunks(body.get("model"), *plan))
+                return self.send_json(completion_json(body.get("model"), *plan))
+            failure = provider_failure(body.get("model"))
+            if failure is None:
+                return self.send_json(
+                    {"error": {"message": f"no model {body.get('model')}", "type": "invalid_request_error"}},
+                    404,
+                )
+            return self.send_json(failure[1], failure[0], failure[2])
+        if path == "/_mock/broke":
+            BROKE_HEALTHY = bool((body or {}).get("healthy"))
+            return self.send_json({"ok": True, "healthy": BROKE_HEALTHY})
         if path == "/head/v1/cards/answer":
             if not (self.headers.get("Authorization") or "").startswith("Bearer "):
                 return self.send_json({"error": {"message": "no token"}}, 401)

@@ -27,7 +27,8 @@ jest.mock('~/server/middleware', () => {
       next();
     },
     configMiddleware: (req, _res, next) => {
-      req.config = {};
+      /* A route that reads the deployment config is driven per request here. */
+      req.config = req.headers['x-config'] ? JSON.parse(req.headers['x-config']) : {};
       next();
     },
   };
@@ -499,5 +500,187 @@ describe('mentions mode on a model turn', () => {
   it('regenerating an answer is still allowed', async () => {
     const res = await turn({ conversationId: shared, isRegenerate: true, text: 'nice weather' });
     expect(res.status).toBe(200);
+  });
+});
+
+describe('switching a chat onto the deployment fallback', () => {
+  const fallbackConfig = JSON.stringify({
+    letibot: { fallbackModelSpec: 'local-fallback' },
+    modelSpecs: {
+      list: [
+        {
+          name: 'local-fallback',
+          label: 'Workstation',
+          preset: { endpoint: 'Healthy', model: 'healthy-chat', spec: 'local-fallback' },
+        },
+      ],
+    },
+  });
+
+  const switchIn = (who, config = fallbackConfig) =>
+    request(app)
+      .post(`/api/convos/${shared}/fallback-switch`)
+      .set('x-user', who)
+      .set('x-config', config)
+      .send({});
+
+  const systemRows = async () =>
+    mongoose.models.Message.find({
+      conversationId: shared,
+      'metadata.collabSystem': { $exists: true },
+    }).sort({ createdAt: 1 });
+
+  it('a participant moves the chat: owner document and every seat follow, one fallback row', async () => {
+    const events = [];
+    const unsubscribe = Collab.subscribe(shared, (event) => events.push(event));
+    const res = await switchIn('member');
+    unsubscribe();
+
+    expect(res.status).toBe(200);
+    const selection = {
+      endpoint: 'Healthy',
+      model: 'healthy-chat',
+      spec: 'local-fallback',
+      modelLabel: 'Workstation',
+    };
+    /* Nothing of the old selection survives: the ids and the endpoint type are cleared too. */
+    expect(res.body.selection).toMatchObject({
+      ...selection,
+      endpointType: null,
+      agent_id: null,
+      assistant_id: null,
+    });
+    const fields = async (userId) => {
+      const doc = await mongoose.models.Conversation.findOne({
+        conversationId: shared,
+        user: userId,
+      });
+      return {
+        endpoint: doc.endpoint,
+        model: doc.model,
+        spec: doc.spec,
+        modelLabel: doc.modelLabel,
+      };
+    };
+    expect(await fields(owner)).toEqual(selection);
+    expect(await fields(member)).toEqual(selection);
+
+    /* One row, and it says the provider is out rather than naming the person who clicked. */
+    const rows = await systemRows();
+    expect(rows.map((row) => row.metadata.collabSystem.switch)).toEqual([
+      { reason: 'fallback', from: 'Model A', to: 'Workstation' },
+    ]);
+    expect(rows[0].text).toBe('Model A is out - now on Workstation');
+
+    const settingsEvents = events.filter((event) => event.type === 'conversation_settings');
+    expect(settingsEvents).toHaveLength(1);
+    expect(settingsEvents[0]).toMatchObject({
+      changed: ['model'],
+      by: { id: member },
+      systemLine: 'Model A is out - now on Workstation',
+    });
+  });
+
+  it('a private chat moves too, with the same single row', async () => {
+    await mongoose.models.Conversation.updateOne(
+      { conversationId: other, user: owner },
+      { $set: { modelLabel: 'Model M' } },
+    );
+    const res = await request(app)
+      .post(`/api/convos/${other}/fallback-switch`)
+      .set('x-user', 'owner')
+      .set('x-config', fallbackConfig)
+      .send({});
+
+    expect(res.status).toBe(200);
+    const doc = await mongoose.models.Conversation.findOne({ conversationId: other, user: owner });
+    expect({ endpoint: doc.endpoint, model: doc.model, spec: doc.spec }).toEqual({
+      endpoint: 'Healthy',
+      model: 'healthy-chat',
+      spec: 'local-fallback',
+    });
+    const rows = await mongoose.models.Message.find({
+      conversationId: other,
+      'metadata.collabSystem.switch.reason': 'fallback',
+    });
+    expect(rows.map((row) => row.text)).toEqual(['Model M is out - now on Workstation']);
+  });
+
+  /** No key in librechat.yaml means no button and nothing for the route to apply. */
+  it('refuses when the deployment names no fallback', async () => {
+    const res = await switchIn('member', '{}');
+    expect(res.status).toBe(409);
+    expect(res.body.type).toBe('fallback_not_configured');
+    expect(await systemRows()).toHaveLength(0);
+  });
+
+  it('writes nothing when the chat already runs the fallback', async () => {
+    await mongoose.models.Conversation.updateOne(
+      { conversationId: shared, user: owner },
+      { $set: { endpoint: 'Healthy', model: 'healthy-chat', spec: 'local-fallback' } },
+    );
+    const res = await switchIn('member');
+    expect(res.status).toBe(200);
+    expect(res.body.unchanged).toBe(true);
+    expect(await systemRows()).toHaveLength(0);
+  });
+
+  /** A plain fallback replaces the agent and the spec the chat ran: nothing of them stays beside it. */
+  it('moves a chat that ran an agent onto a plain model, and leaves the agent and spec behind', async () => {
+    await mongoose.models.Conversation.updateOne(
+      { conversationId: other, user: owner },
+      {
+        $set: {
+          endpoint: 'agents',
+          agent_id: 'agent_broke',
+          modelLabel: 'Broke Agent',
+          spec: null,
+        },
+      },
+    );
+    const res = await request(app)
+      .post(`/api/convos/${other}/fallback-switch`)
+      .set('x-user', 'owner')
+      .set(
+        'x-config',
+        JSON.stringify({
+          letibot: { fallbackModelSpec: 'Broke::broke-401' },
+          endpoints: { custom: [{ name: 'Broke' }] },
+        }),
+      )
+      .send({});
+
+    expect(res.status).toBe(200);
+    expect(res.body.selection).toMatchObject({
+      endpoint: 'Broke',
+      endpointType: 'custom',
+      model: 'broke-401',
+      modelLabel: 'broke-401',
+      agent_id: null,
+      spec: null,
+    });
+    const doc = await mongoose.models.Conversation.findOne({ conversationId: other, user: owner });
+    expect(doc).toMatchObject({
+      endpoint: 'Broke',
+      endpointType: 'custom',
+      model: 'broke-401',
+      agent_id: null,
+      spec: null,
+    });
+    const rows = await mongoose.models.Message.find({
+      conversationId: other,
+      'metadata.collabSystem.switch.reason': 'fallback',
+    });
+    expect(rows.map((row) => row.text)).toEqual(['Broke Agent is out - now on broke-401']);
+  });
+
+  it('a stranger to the chat moves nothing', async () => {
+    const res = await request(app)
+      .post(`/api/convos/${shared}/fallback-switch`)
+      .set('x-user', 'nobody')
+      .set('x-config', fallbackConfig)
+      .send({});
+    expect(res.status).toBe(404);
+    expect(await systemRows()).toHaveLength(0);
   });
 });

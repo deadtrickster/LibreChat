@@ -52,6 +52,7 @@ const { hasCapability, getHeldCapabilities } = require('~/server/middleware/role
 const { getLdapConfig } = require('~/server/services/Config/ldap');
 const { getRumConfig } = require('~/server/services/Config/rum');
 const { getAppConfig } = require('~/server/services/Config/app');
+const { resolveFallbackModel } = require('~/server/services/Endpoints/fallback');
 const { clientConfig: clientPushConfig } = require('~/server/services/Push');
 
 const router = express.Router();
@@ -301,6 +302,7 @@ router.get('/', async function (req, res) {
     const endpointsDropParamsMap = getEndpointsDropParamsMap(appConfig?.endpoints);
 
     const balanceConfig = getBalanceConfig(appConfig);
+    const fallbackModel = resolveFallbackModel(appConfig);
     const cloudFront = buildCloudFrontStartupConfig();
     const langfuseFanoutEnabled = isLangfuseFanoutEnabled();
     const langfuseSettingsAvailable = isLangfuseSettingsAvailable();
@@ -370,13 +372,9 @@ router.get('/', async function (req, res) {
       insightsEnabled: isEnabled(process.env.ENABLE_INSIGHTS),
       /** Lets the client skip the pull request lookup entirely when the feature is off. */
       ...resolvePullRequestCapabilities(appConfig, process.env),
-      /** Lets the client skip asking who may set agent events up when they are off. */
-      ...eventsCapabilities(appConfig?.endpoints?.[EModelEndpoint.agents]?.events),
-      ...exhibitCapabilities(appConfig),
-      ...publicLinkCapabilities(appConfig, process.env),
-      ...(await marketplaceStartup),
-      ...automations,
-      ...resolveCompactionCapabilities(appConfig),
+      compactionEnabled: appConfig?.summarization?.enabled !== false,
+      /** Present only where the deployment names a fallback; the chat offers no switch without it. */
+      ...(fallbackModel ? { fallbackModel } : {}),
       ...(codeEnvironmentDecisionVersion != null ? { codeEnvironmentDecisionVersion } : {}),
       mcpApps: resolveMCPAppsPolicy(
         appConfig?.mcpSettings?.apps,

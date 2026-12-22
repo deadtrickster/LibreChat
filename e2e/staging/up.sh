@@ -57,6 +57,8 @@ JWT_SECRET=$(hex 32)
 JWT_REFRESH_SECRET=$(hex 32)
 ARANGO_DB=librechat_social
 LETIBOT_NOTIFY_TOKEN=$(hex 16)
+# A dead provider is re-probed every 30 s here (10 min in production), so spec 29 can watch one.
+LETIBOT_REPROBE_INTERVAL_MS=30000
 VAPID_PUBLIC_KEY=$VAPID_PUBLIC_KEY
 VAPID_PRIVATE_KEY=$VAPID_PRIVATE_KEY
 VAPID_SUBJECT=mailto:staging@e2e.test

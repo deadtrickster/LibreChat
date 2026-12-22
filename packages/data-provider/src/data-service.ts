@@ -1755,6 +1755,13 @@ export function updateConversationSettings(
   return request.post(endpoints.conversationSettings(conversationId), patch);
 }
 
+/** Moves a chat onto the deployment's fallback model after its own provider stopped answering. */
+export function switchConversationToFallback(
+  conversationId: string,
+): Promise<so.TFallbackSwitchResponse> {
+  return request.post(endpoints.conversationFallbackSwitch(conversationId), {});
+}
+
 export function archiveConversation(
   payload: t.TArchiveConversationRequest,
 ): Promise<t.TArchiveConversationResponse> {

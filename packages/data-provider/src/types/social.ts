@@ -36,6 +36,14 @@ export type TCollabSettingsResponse = {
   message?: Record<string, unknown> | null;
 };
 
+/** The chat after it moved onto the deployment's fallback: the selection it landed on, the row it
+ *  wrote, and whether it was already there (nothing is written twice). */
+export type TFallbackSwitchResponse = {
+  selection: TCollabSelection;
+  message?: Record<string, unknown> | null;
+  unchanged: boolean;
+};
+
 export type TSocialUser = {
   userId: string;
   name?: string;
