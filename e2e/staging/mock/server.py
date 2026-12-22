@@ -56,21 +56,21 @@ CARDS_LOCK = threading.Lock()
 HEAD_VERBS_RUN = []
 
 
-def head_fixture(name):
-    """A parity fixture: line 1 is `HTTP/1.1 <status>`, the rest is the body as head-api sent it."""
+def head_fixture_json(name):
+    """A parity fixture as JSON: line 1 is `HTTP/1.1 <status>`, the rest the body head-api sent."""
     path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures", "head_api", name)
     with open(path, encoding="utf-8") as handle:
         status, _, body = handle.read().partition("\n")
     return int(status.split()[1]), json.loads(body)
 
 
-HEAD_VERBS_STATUS, HEAD_VERBS = head_fixture("verbs-list.json")
+HEAD_VERBS_STATUS, HEAD_VERBS = head_fixture_json("verbs-list.json")
 HEAD_ALLOWED_VERBS = {entry["verb"] for entry in HEAD_VERBS["verbs"]}
 # The daemon knows these and a chat may never run them: the operator's own commands.
 HEAD_DENIED_VERBS = {"login", "logout", "quit", "exit", "pair"}
 HEAD_VERB_REPLIES = {
-    "compact": head_fixture("verb-run-compact.json")[1],
-    "effort": head_fixture("verb-run-effort.json")[1],
+    "compact": head_fixture_json("verb-run-compact.json")[1],
+    "effort": head_fixture_json("verb-run-effort.json")[1],
 }
 # `/head/v1/sessions/<model>/verbs` lists what a chat may run; `/verb` runs one line of it.
 HEAD_VERB_PATH = re.compile(r"^/head/v1/sessions/([^/]+)/(verbs|verb)$")
@@ -1122,13 +1122,18 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json(list(LOG))
         if path == "/_mock/head/state":
             with CARDS_LOCK:
-                return self.send_json(
-                    {
-                        "cards": HEAD_CARDS,
-                        "answers": HEAD_ANSWERS,
-                        "verbs": list(HEAD_VERBS_RUN),
-                    }
-                )
+                state = {"cards": HEAD_CARDS, "answers": HEAD_ANSWERS}
+            with STATUS_LOCK:
+                state["notices"] = HEAD_NOTICES
+                state["interrupts"] = list(HEAD_INTERRUPTS)
+                state["running"] = sorted(HEAD_STREAMS)
+            with SESSION_LOCK:
+                state["sessions"] = SESSION_RUN
+            with SESSIONS_LOCK:
+                state["session_rows"] = [head_session_row(row) for row in HEAD_SESSIONS.values()]
+                state["wakeups"] = HEAD_WAKEUPS
+            state["verbs"] = list(HEAD_VERBS_RUN)
+            return self.send_json(state)
         if path == "/v1/models":
             ids = ["mock-chat", "mock-chat-2", "mock-text", "mock-title"]
             return self.send_json({"object": "list", "data": [{"id": i, "object": "model", "owned_by": "e2e"} for i in ids]})
