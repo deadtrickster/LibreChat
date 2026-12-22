@@ -1,5 +1,6 @@
 import {
   LETIBOT_MODES,
+  formatLetibotBytes,
   formatLetibotTokens,
   letibotModeLabel,
   parseLetibotSegments,
@@ -431,6 +432,136 @@ describe('the diff contract', () => {
   });
 });
 
+describe('the media fence', () => {
+  const picture = {
+    id: 'm-3f1a2b4c5d6e7f8091a2b3c4',
+    kind: 'image',
+    mime: 'image/png',
+    name: 'shot.png',
+    bytes: 18412,
+    width: 1024,
+    height: 768,
+  };
+  const mediaBlock = (payload: unknown) =>
+    [
+      '```letibot-media',
+      JSON.stringify(payload),
+      '```',
+      '<!-- letibot:fallback:start -->',
+      '> media: shot.png - image image/png, 1024×768, 17 KiB',
+      '<!-- letibot:fallback:end -->',
+    ].join('\n');
+
+  test('after its tool fence, a media fence is its own segment naming the items and their call', () => {
+    const text =
+      toolBlock +
+      '\n' +
+      mediaBlock({
+        version: 1,
+        call_id: 'call_read_1',
+        items: [
+          picture,
+          { id: 'm-b', kind: 'model', mime: 'model/stl', name: 'cube.stl', bytes: 128 },
+        ],
+      });
+    const segments = parseLetibotSegments(text);
+    expect(segments.map((s) => s.type)).toEqual(['tool', 'media']);
+    expect(segments[1]).toEqual({
+      type: 'media',
+      media: {
+        version: 1,
+        call_id: 'call_read_1',
+        items: [
+          picture,
+          {
+            id: 'm-b',
+            kind: 'model',
+            mime: 'model/stl',
+            name: 'cube.stl',
+            bytes: 128,
+            width: null,
+            height: null,
+          },
+        ],
+      },
+    });
+    // The readable fallback is not shown twice.
+    expect(text).toContain('> media:');
+  });
+
+  test('an absent size or dimension is null, never 0; an item without an id or a known kind is dropped', () => {
+    const payload = {
+      version: 1,
+      call_id: 'call_1',
+      items: [
+        { id: 'm-clip', kind: 'video', mime: 'video/mp4', name: 'clip.mp4' },
+        { kind: 'image', name: 'no-id.png' },
+        { id: 'm-x', kind: 'audio', name: 'sound.mp3' },
+        'not an item',
+        { id: 'm-doc', kind: 'file', mime: 'application/pdf', name: 'report.pdf', bytes: 0 },
+      ],
+    };
+    const segments = parseLetibotSegments(mediaBlock(payload));
+    const media = segments[0];
+    if (media?.type !== 'media') {
+      throw new Error('expected a media segment');
+    }
+    expect(media.media.items).toEqual([
+      {
+        id: 'm-clip',
+        kind: 'video',
+        mime: 'video/mp4',
+        name: 'clip.mp4',
+        bytes: null,
+        width: null,
+        height: null,
+      },
+      {
+        id: 'm-doc',
+        kind: 'file',
+        mime: 'application/pdf',
+        name: 'report.pdf',
+        bytes: 0,
+        width: null,
+        height: null,
+      },
+    ]);
+  });
+
+  test('a version this reader does not know, a malformed fence or one with no whole item stays text', () => {
+    expect(
+      parseLetibotSegments(mediaBlock({ version: 2, call_id: 'c', items: [picture] }))[0].type,
+    ).toBe('text');
+    expect(parseLetibotSegments('```letibot-media\nnot json\n```')[0].type).toBe('text');
+    expect(parseLetibotSegments(mediaBlock({ version: 1, call_id: 'c', items: [] }))[0].type).toBe(
+      'text',
+    );
+    expect(
+      parseLetibotSegments(mediaBlock({ version: 1, call_id: 'c', items: [{ kind: 'image' }] }))[0]
+        .type,
+    ).toBe('text');
+    // The fence that stays text keeps its fallback line too: nothing of it is hidden.
+    const kept = parseLetibotSegments(mediaBlock({ version: 2, call_id: 'c', items: [picture] }));
+    expect(kept).toHaveLength(1);
+    expect(kept[0]).toMatchObject({ type: 'text' });
+    expect((kept[0] as { text: string }).text).toContain('```letibot-media');
+    expect((kept[0] as { text: string }).text).toContain('> media: shot.png');
+  });
+
+  test('still streaming, a media fence is hidden until it ends', () => {
+    expect(
+      parseLetibotSegments(
+        'done-marker\n```letibot-media\n{"version":1,"call_id":"call_1","items":[',
+      ),
+    ).toEqual([{ type: 'text', text: 'done-marker' }]);
+  });
+
+  test('a media fence with no tool fence before it is still its segment, between the text around it', () => {
+    const text = `before-marker\n${mediaBlock({ version: 1, call_id: '', items: [picture] })}\nafter-marker`;
+    expect(parseLetibotSegments(text).map((s) => s.type)).toEqual(['text', 'media', 'text']);
+  });
+});
+
 describe('formatLetibotTokens', () => {
   test('a window reads the way head-api names it, in thousands', () => {
     expect(formatLetibotTokens(262144)).toBe('262k');
@@ -450,6 +581,24 @@ describe('formatLetibotTokens', () => {
     expect(formatLetibotTokens(undefined)).toBe('');
     expect(formatLetibotTokens(Number.NaN)).toBe('');
     expect(formatLetibotTokens(-5)).toBe('');
+  });
+});
+
+describe('formatLetibotBytes', () => {
+  test('a size reads the way the fence fallback writes it, in binary units', () => {
+    expect(formatLetibotBytes(0)).toBe('0 B');
+    expect(formatLetibotBytes(332)).toBe('332 B');
+    expect(formatLetibotBytes(18412)).toBe('17 KiB');
+    expect(formatLetibotBytes(1536)).toBe('1.5 KiB');
+    expect(formatLetibotBytes(128 * 1024)).toBe('128 KiB');
+    expect(formatLetibotBytes(3 * 1024 * 1024 + 350 * 1024)).toBe('3.3 MiB');
+    expect(formatLetibotBytes(67108864)).toBe('64 MiB');
+  });
+
+  test('a size the head could not measure reads as empty, never as 0 B', () => {
+    expect(formatLetibotBytes(null)).toBe('');
+    expect(formatLetibotBytes(undefined)).toBe('');
+    expect(formatLetibotBytes(-1)).toBe('');
   });
 });
 

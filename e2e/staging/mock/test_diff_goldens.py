@@ -22,7 +22,8 @@ import server  # noqa: E402
 
 OWNER = "Bearer e2e-token"
 MODEL = "e2e-session@staging"
-GOLDENS = dict(server.COMPLETION_GOLDENS)
+# The file-change goldens; the media goldens have their own suite.
+GOLDENS = {marker: name for marker, name in server.COMPLETION_GOLDENS.items() if marker.startswith("e2e-diff-")}
 FENCE = re.compile(r"```letibot-(tool|files)\n(.*?)\n```", re.S)
 FALLBACK = "<!-- letibot:fallback:start -->"
 

@@ -2,12 +2,14 @@ import { useContext, useMemo } from 'react';
 import { ToolCall } from '@librechat/chat/components';
 import { parseLetibotSegments } from 'librechat-data-provider';
 import { ChatContext, useMessageContext } from '@librechat/chat/react';
-import type { LetibotToolContract } from 'librechat-data-provider';
-import type { ReactNode } from 'react';
+import type { LetibotMediaContract, LetibotToolContract } from 'librechat-data-provider';
+import { useLocalize } from '~/hooks';
+import { useToolLabelTitles } from '~/Providers/ToolLabelTitlesContext';
 import { LetibotCardView, isLetibotCardSettled, legacyCardContract } from './LetibotCard';
 import { LetibotNoticeView } from './LetibotNotice';
 import DiffCard, { LetibotDiffRevealProvider } from '~/components/Letibot/DiffCard';
 import FilesCard from '~/components/Letibot/FilesCard';
+import MediaCard from '~/components/Letibot/Media/MediaCard';
 
 type LetibotStatus = 'running' | 'waiting' | 'done';
 
@@ -25,8 +27,19 @@ function toolIntent(tool: LetibotToolContract, label: string): string {
   return `${head} · ${tool.outcome}`;
 }
 
-/** One tool call as the native LibreChat row, labelled with its name, target and outcome. */
-export function LetibotToolRow({ tool }: { tool: LetibotToolContract }) {
+/** One tool call as the native LibreChat row, labelled with its name, target and outcome; the
+ *  media its call made is drawn under it, before any diff. */
+export function LetibotToolRow({
+  tool,
+  media = [],
+  endpoint = '',
+  model = '',
+}: {
+  tool: LetibotToolContract;
+  media?: LetibotMediaContract[];
+  endpoint?: string;
+  model?: string;
+}) {
   const localize = useLocalize();
   const labelTitles = useToolLabelTitles();
   const label = getToolDisplayLabel(tool.name, localize, undefined, labelTitles);
@@ -45,6 +58,18 @@ export function LetibotToolRow({ tool }: { tool: LetibotToolContract }) {
         output={edits.length > 0 ? '' : tool.output}
         runStepStatus={outcomeStatus(tool.outcome)}
       />
+      {media.length > 0 && (
+        <div data-testid="letibot-tool-media" className="flex min-w-0 flex-col gap-2">
+          {media.map((fence, index) => (
+            <MediaCard
+              key={`${fence.call_id}-${index}`}
+              media={fence}
+              endpoint={endpoint}
+              model={model}
+            />
+          ))}
+        </div>
+      )}
       {edits.length > 0 && (
         <div data-testid="letibot-tool-diffs" className="flex min-w-0 flex-col gap-2">
           {edits.map((edit, index) => (
@@ -119,6 +144,9 @@ export default function LetibotMessage({
   const endpointIsLetibot = (chat?.conversation?.endpoint as string | undefined) === 'letibot';
   const letibot = isLetibot ?? endpointIsLetibot;
   const submitting = isSubmitting ?? message.isSubmitting ?? false;
+  const endpoint =
+    typeof chat?.conversation?.endpoint === 'string' ? chat.conversation.endpoint : '';
+  const model = typeof chat?.conversation?.model === 'string' ? chat.conversation.model : '';
 
   if (!letibot && !hasFence && !legacy) {
     return <>{renderMarkdown(text, true)}</>;
@@ -154,13 +182,50 @@ export default function LetibotMessage({
       (last, segment, index) => (segment.type === 'text' ? index : last),
       -1,
     );
+    // The media fence of a call follows that call's tool fence, so it is drawn under its row.
+    let lastTool: { tool: LetibotToolContract; at: number } | null = null;
+    const mediaAt: LetibotMediaContract[][] = [];
     segments.forEach((segment, index) => {
       if (segment.type === 'text') {
         content.push(
           <div key={`text-${index}`}>{renderMarkdown(segment.text, index === lastText)}</div>,
         );
       } else if (segment.type === 'tool') {
-        content.push(<LetibotToolRow key={`tool-${index}`} tool={segment.tool} />);
+        lastTool = { tool: segment.tool, at: content.length };
+        content.push(
+          <LetibotToolRow
+            key={`tool-${index}`}
+            tool={segment.tool}
+            endpoint={endpoint}
+            model={model}
+          />,
+        );
+      } else if (segment.type === 'media') {
+        const fence = segment.media;
+        const under =
+          lastTool &&
+          (fence.call_id === '' || lastTool.tool.id === '' || fence.call_id === lastTool.tool.id)
+            ? lastTool
+            : null;
+        if (under) {
+          const fences = [...(mediaAt[under.at] ?? []), fence];
+          mediaAt[under.at] = fences;
+          content[under.at] = (
+            <LetibotToolRow
+              key={`tool-${under.at}`}
+              tool={under.tool}
+              media={fences}
+              endpoint={endpoint}
+              model={model}
+            />
+          );
+        } else {
+          content.push(
+            <div key={`media-${index}`} className="not-prose my-1 max-w-full min-w-0">
+              <MediaCard media={fence} endpoint={endpoint} model={model} />
+            </div>,
+          );
+        }
       } else if (segment.type === 'files') {
         content.push(<FilesCard key={`files-${index}`} files={segment.files} />);
       } else if (segment.type === 'notice') {
