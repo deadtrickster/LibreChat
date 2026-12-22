@@ -137,16 +137,12 @@ A stack on top of LibreChat v0.8.9. Each patch is one commit with its tests.
   Web Push notification (VAPID, `aes128gcm`), through the service worker. Settings > Notifications
   holds "enable on this device", a test button and the three per-kind toggles. See
   [Web push](#web-push).
-- **The session's LLM and mode in the header.** In a letibot chat the model picker names the session,
-  so two chips beside it name what the session actually runs: its LLM and its working mode. Picking
-  an LLM posts `{endpoint, model, llm, when}`, where `when` is `now` or `turn_end` - during a run
-  `turn_end` is the default, so a switch never cuts a turn in half. `allow-all` is not set by the
-  click: it answers 202 with a consent card, which the dock opens and only an act on that card
-  answers. The bar above the composer reads the session's state (running, asking, idle) and how much
-  of its context window is used - amber at four fifths, red near the end. On a phone the two chips
-  are one session menu. No endpoint reports the mode a session runs in, so the mode chip remembers
-  what the user set in this tab and otherwise only says "Mode". Every call goes with the requesting
-  user's own stored key, as the cards do.
+- **letibot session switcher.** A sidebar panel lists the sessions of the user's letibot head,
+  grouped by the machine each one runs on, with state, model, last activity and open cards. A row
+  opens its chat; a stopped one wakes the session first and opens it on the model it woke on, and a
+  wake that another machine holds or that is no longer stored is said on that row. Routes
+  `GET /api/letibot/sessions` and `POST /api/letibot/sessions/:id/wake` answer in head-api's own row
+  and refusal codes, and typed text stays a prompt.
 
 ## draw.io diagrams
 

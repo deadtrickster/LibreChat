@@ -8,8 +8,8 @@
  */
 import { logger } from '@librechat/data-schemas';
 import type { AppConfig } from '@librechat/data-schemas';
-import type { LetibotHeadDeps, LetibotHeadFailure, LetibotHeadRequest } from './head';
-import { headCall, headError, present, resolveHeadTarget } from './head';
+import type { LetibotDeps, LetibotRequest } from './head';
+import { MAX_MODEL_LENGTH, headCall, isLetibotEndpoint, present, resolveTarget } from './head';
 
 /** One card head-api holds open for a session, as `GET {baseURL}/cards` answers it. */
 export type LetibotCard = {
@@ -56,17 +56,9 @@ export type LetibotConversationRow = {
   model: string;
 };
 
-/** What every head-api call needs: the store the user's own key lives in, and how to reach out. */
-export interface LetibotHeadDeps {
-  getUserKeyValues: GetUserKeyValuesFunction;
-  fetchImpl?: typeof fetch;
-  timeoutMs?: number;
-}
+export type LetibotCardsDeps = LetibotDeps;
 
-export interface LetibotCardsRequest {
-  appConfig?: AppConfig | null;
-  userId: string;
-  endpoint: string;
+export interface LetibotCardsRequest extends LetibotRequest {
   model: string;
 }
 
@@ -88,24 +80,7 @@ export interface LetibotSecretRequest extends LetibotCardsRequest {
   refuse?: boolean;
 }
 
-const DEFAULT_ENDPOINT = 'letibot';
-const DEFAULT_TIMEOUT_MS = 15_000;
-/** How long the look at the card list may take before the answer goes on without it. */
 const ANSWER_PEEK_MS = 2_000;
-const MAX_MODEL_LENGTH = 512;
-/** A value is a password, not a document: a longer one is a mistake or an attack. */
-const MAX_VALUE_LENGTH = 4096;
-
-export const present = (value: unknown): value is string =>
-  typeof value === 'string' && value.trim() !== '';
-
-/** Whether a custom endpoint is a letibot session: named `letibot`, or marked for pairing. */
-export function isLetibotEndpoint(endpoint: Partial<TEndpoint>): boolean {
-  return (
-    normalizeEndpointName(endpoint.name ?? '') === DEFAULT_ENDPOINT ||
-    endpoint.letibotPairing === true
-  );
-}
 
 /** head-api's `{"error":"stale"}` or `{"error":{"message":"…"}}`, or our own wording. */
 export function headError(data: unknown, fallback: string): string {
@@ -169,99 +144,6 @@ function parseCards(data: unknown): LetibotCard[] {
     return [];
   }
   return list.map(parseCard).filter((card): card is LetibotCard => card !== null);
-}
-
-export type LetibotHeadTarget = { ok: true; baseURL: string; apiKey: string } | LetibotCardFailure;
-
-/**
- * Where a letibot endpoint's head-api is and the key to send: the endpoint's configured base URL
- * (or the user's own when the endpoint leaves it to them) and the requesting user's stored key.
- * A configured server key is never used, even when the endpoint has one.
- */
-export async function resolveTarget(
-  deps: LetibotHeadDeps,
-  {
-    appConfig,
-    userId,
-    endpoint,
-  }: { appConfig?: AppConfig | null; userId: string; endpoint: string },
-): Promise<LetibotHeadTarget> {
-  if (!present(endpoint)) {
-    return { ok: false, status: 400, error: 'endpoint is required' };
-  }
-  let endpointConfig: Partial<TEndpoint> | undefined;
-  try {
-    endpointConfig = getCustomEndpointConfig({ endpoint, appConfig: appConfig ?? undefined });
-  } catch {
-    endpointConfig = undefined;
-  }
-  if (!endpointConfig) {
-    return { ok: false, status: 400, error: `no custom endpoint named ${endpoint} is configured` };
-  }
-  if (!isLetibotEndpoint(endpointConfig)) {
-    return { ok: false, status: 400, error: `endpoint ${endpoint} is not a letibot endpoint` };
-  }
-
-  let values: Awaited<ReturnType<GetUserKeyValuesFunction>>;
-  try {
-    values = await deps.getUserKeyValues({ userId, name: endpoint });
-  } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    logger.debug(`[letibot] no readable key for ${endpoint}: ${message}`);
-    values = {};
-  }
-  const apiKey = present(values?.apiKey) ? values.apiKey : '';
-  if (!apiKey) {
-    return { ok: false, status: 400, error: 'no_user_key' };
-  }
-
-  const configuredBase = String(extractEnvVariable(endpointConfig.baseURL ?? '') ?? '');
-  const baseURLIsUserProvided = isUserProvided(configuredBase);
-  const baseURL = (baseURLIsUserProvided ? String(values?.baseURL ?? '') : configuredBase).replace(
-    /\/+$/,
-    '',
-  );
-  if (!/^https?:\/\//i.test(baseURL)) {
-    return { ok: false, status: 400, error: `endpoint ${endpoint} has no resolved http baseURL` };
-  }
-  if (baseURLIsUserProvided) {
-    try {
-      await validateEndpointURL(baseURL, endpoint, appConfig?.endpoints?.allowedAddresses);
-    } catch {
-      return { ok: false, status: 400, error: `endpoint ${endpoint} baseURL is not reachable` };
-    }
-  }
-  return { ok: true, baseURL, apiKey };
-}
-
-export type LetibotHeadAnswer = { status: number; data: unknown };
-
-export async function headCall(
-  deps: LetibotHeadDeps,
-  apiKey: string,
-  url: string,
-  init: { method: string; body?: unknown },
-  timeoutMs: number = deps.timeoutMs ?? DEFAULT_TIMEOUT_MS,
-): Promise<LetibotHeadAnswer | null> {
-  const fetchImpl = deps.fetchImpl ?? fetch;
-  try {
-    const response = await fetchImpl(url, {
-      method: init.method,
-      headers: {
-        authorization: `Bearer ${apiKey}`,
-        accept: 'application/json',
-        ...(init.body === undefined ? {} : { 'content-type': 'application/json' }),
-      },
-      ...(init.body === undefined ? {} : { body: JSON.stringify(init.body) }),
-      signal: AbortSignal.timeout(timeoutMs),
-    });
-    const data = await response.json().catch(() => null);
-    return { status: response.status, data };
-  } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    logger.warn('[letibot] head-api card request failed', failureNote ?? message);
-    return null;
-  }
 }
 
 /** The session's open cards, oldest first, exactly as head-api lists them. */
