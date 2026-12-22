@@ -235,6 +235,23 @@ describe('POST /api/letibot/cards/answer', () => {
     expect(init.headers.authorization).toBe(`Bearer ${USER_TOKEN}`);
   });
 
+  test('head-api follow:true is passed back to the client, and nothing else is', async () => {
+    await storeKey();
+    headRoutes({
+      cards: [CARD],
+      answered: { status: 200, body: { answered: true, follow: true } },
+    });
+    const res = await answer({ req_id: 'req-1', choice: 1 }).expect(200);
+    expect(res.body).toEqual({ answered: true, follow: true });
+    // A board answer's follow:false answers exactly as before.
+    headRoutes({
+      cards: [CARD],
+      answered: { status: 200, body: { answered: true, follow: false } },
+    });
+    const plain = await answer({ req_id: 'req-1', choice: 1 }).expect(200);
+    expect(plain.body).toEqual({ answered: true });
+  });
+
   test('a free reply goes as text, and both or neither is refused', async () => {
     await storeKey();
     headRoutes({ cards: [CARD] });
