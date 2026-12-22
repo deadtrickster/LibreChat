@@ -8,6 +8,11 @@
  * through `LETIBOT_NOTIFY_USERS=label:userId,...`; the account's conversation with that session is
  * found by its endpoint and model (or session id) and created when it has none.
  *
+ * A card is never a chat message, whichever seat raised it: the push only makes sure the
+ * conversation exists and announces the card on the event bus, so the dock, the sidebar badge, the
+ * island, the tab title and web push refetch. A card raised inside a completion keeps its one line
+ * in that message; one raised with no completion attached lives in the dock alone.
+ *
  * `/pair/*` links a LibreChat account to a custom endpoint whose config sets `letibotPairing: true`
  * without pasting a key: the browser asks for a device code, a letibot head approves it with
  * `/login chat <code>`, and the token head-api hands back is stored as that user's key. The
@@ -30,7 +35,6 @@ const {
   LETIBOT_CARD_RESOLVED,
 } = require('@librechat/api');
 const {
-  Constants,
   extractEnvVariable,
   parseLetibotSegments,
   settleLetibotCardText,
@@ -38,20 +42,11 @@ const {
 const { logger } = require('@librechat/data-schemas');
 const requireJwtAuth = require('~/server/middleware/requireJwtAuth');
 const configMiddleware = require('~/server/middleware/config/app');
-const {
-  updateUserKey,
-  getUserKeyValues,
-  getMessages,
-  saveConvo,
-  saveMessage,
-  stampConvoLastResponse,
-} = require('~/models');
+const { updateUserKey, getUserKeyValues, saveConvo, saveMessage } = require('~/models');
 
 const router = express.Router();
 
 const DEFAULT_ENDPOINT = 'letibot';
-const NO_PARENT = Constants.NO_PARENT;
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 function equalSecret(given, want) {
   const a = Buffer.from(String(given ?? ''));
@@ -98,6 +93,26 @@ function emitCardOpened(event) {
   } catch (error) {
     logger.warn('[letibot] card-opened listener failed', error?.message);
   }
+}
+
+/**
+ * Cards this process already announced, so a repeated push of one card is one event and one
+ * notification, as it was one message. Oldest dropped first; after a restart a repeat just goes
+ * through, and every listener refetches rather than counts.
+ */
+const ANNOUNCED_MAX = 10_000;
+const announcedCards = new Set();
+
+function firstAnnouncement(userId, conversationId, reqId) {
+  const key = `${userId}\u0000${conversationId}\u0000${reqId}`;
+  if (announcedCards.has(key)) {
+    return false;
+  }
+  announcedCards.add(key);
+  if (announcedCards.size > ANNOUNCED_MAX) {
+    announcedCards.delete(announcedCards.values().next().value);
+  }
+  return true;
 }
 
 function emitCardResolved(event) {
@@ -216,77 +231,19 @@ async function handleCard(res, config, body) {
     title: body.title,
     aliases: body.aliases,
   });
-
-  const Message = mongoose.models.Message;
-  const existing = await Message.findOne({
-    conversationId: convo.conversationId,
-    user: userId,
-    'metadata.letibotDecisionId': decisionId,
-  }).lean();
-  if (existing) {
-    return res.json({
-      ok: true,
-      duplicate: true,
-      conversationId: convo.conversationId,
-      messageId: existing.messageId,
-    });
+  // Never a message: the browser refetches its open cards on this event, and push listens too.
+  // An older sender names the card with `decision_id`; the event carries that id instead.
+  const cardId = present(reqId) ? reqId.trim() : decisionId;
+  if (!firstAnnouncement(userId, convo.conversationId, cardId)) {
+    return res.json({ ok: true, duplicate: true, conversationId: convo.conversationId });
   }
-
-  const history = await getMessages({ conversationId: convo.conversationId });
-  const last = [...history].sort((a, b) => new Date(a.createdAt ?? 0) - new Date(b.createdAt ?? 0))[
-    history.length - 1
-  ];
-  const messageId = UUID_RE.test(String(body.message_id ?? '')) ? body.message_id : uuidv4();
-  const message = {
-    messageId,
-    conversationId: convo.conversationId,
-    parentMessageId: last?.messageId ?? NO_PARENT,
-    isCreatedByUser: false,
-    sender: 'Assistant',
-    text: markdown,
-    user: userId,
-    unfinished: false,
-    error: false,
-    endpoint: config.endpoint,
-    model: modelId,
-    metadata: {
-      letibotDecisionId: decisionId,
-      letibotSessionId: sessionId,
-      letibotModelId: modelId,
-      ...(present(reqId) && { letibotReqId: reqId.trim() }),
-    },
-  };
-  const saved =
-    (await saveMessage({ userId }, message, { context: 'letibot.notify.card' })) ?? message;
-  const plain = typeof saved.toObject === 'function' ? saved.toObject() : saved;
-  // The same read-state stamp a real reply gets: the sidebar shows the chat as unread until the
-  // person opens it.
-  await stampConvoLastResponse(userId, convo.conversationId, plain.messageId);
-  /* An older sender names the card with `decision_id`; the event carries that id instead. */
   emitCardOpened({
     userId,
     conversationId: convo.conversationId,
     title: convo.title ?? '',
-    reqId: present(reqId) ? reqId.trim() : decisionId,
+    reqId: cardId,
   });
-  return res.json({
-    ok: true,
-    conversationId: convo.conversationId,
-    messageId: plain.messageId,
-  });
-}
-
-/** The card settled: its JSON fence gets `settled`/`note`, and a plain client gets the note line. */
-function resolvedText(text, note) {
-  const body = String(text ?? '');
-  const line = `_(${note})_`;
-  const settled = settleLetibotCardText(body, note);
-  if (body.includes('```letibot-card') && settled.includes('<!-- letibot:fallback:end -->')) {
-    return settled.includes(line)
-      ? settled
-      : settled.replace('<!-- letibot:fallback:end -->', `${line}\n<!-- letibot:fallback:end -->`);
-  }
-  return settled.includes(line) ? settled : `${settled.trimEnd()}\n\n${line}\n`;
+  return res.json({ ok: true, conversationId: convo.conversationId });
 }
 
 async function handleResolved(res, config, body) {
@@ -309,58 +266,16 @@ async function handleResolved(res, config, body) {
     names,
   });
   if (!convo) {
-    return res.json({ ok: true, updated: false });
+    return res.json({ ok: true });
   }
-  const Message = mongoose.models.Message;
-  const card = await Message.findOne({
-    conversationId: convo.conversationId,
-    user: userId,
-    'metadata.letibotDecisionId': decisionId,
-    isCreatedByUser: false,
-  });
-  if (!card) {
-    return res.json({ ok: true, updated: false });
-  }
-  const plain = typeof card.toObject === 'function' ? card.toObject() : card;
-  const note = present(body.note) ? body.note.trim() : 'answered in a terminal head';
-  const text = resolvedText(plain.text, note);
-  const content = Array.isArray(plain.content)
-    ? plain.content.map((part) => {
-        if (
-          part &&
-          typeof part === 'object' &&
-          typeof part.text === 'string' &&
-          part.text.includes('```letibot-card')
-        ) {
-          return { ...part, text: resolvedText(part.text, note) };
-        }
-        return part;
-      })
-    : plain.content;
-  const metadata = {
-    ...(plain.metadata ?? {}),
-    letibotResolved: true,
-    letibotResolvedNote: note,
-  };
-  // A repeat or a second notice changes nothing; the message is already marked settled.
-  if (text !== plain.text || !plain.metadata?.letibotResolved) {
-    await saveMessage(
-      { userId },
-      { ...plain, text, content, metadata, unfinished: false },
-      { context: 'letibot.notify.resolved' },
-    );
-  }
+  /* Nothing is edited: the browser drops the card from the dock on this event. An older sender
+   * names the card with `decision_id`; the event carries that id instead. */
   emitCardResolved({
     userId,
     conversationId: convo.conversationId,
     reqId: present(reqId) ? reqId.trim() : decisionId,
   });
-  return res.json({
-    ok: true,
-    updated: true,
-    conversationId: convo.conversationId,
-    messageId: plain.messageId,
-  });
+  return res.json({ ok: true, conversationId: convo.conversationId });
 }
 
 router.post('/notify', async (req, res) => {
@@ -455,10 +370,10 @@ function settledCopy(plain, settle) {
 
 /**
  * An answer given in this chat settles the message that holds the card, so its line reads
- * answered with what was chosen. The notify route names that message by `metadata.letibotReqId`;
- * a card that arrived inside a completion carries no id, so it is found by its fence: the newest
- * message of the conversation with an open fence reading as the card head-api listed. Bookkeeping
- * only: nothing here fails the answer.
+ * answered with what was chosen. A message the notify route used to save names its card by
+ * `metadata.letibotReqId`; a card that arrived inside a completion carries no id, so it is found
+ * by its fence: the newest message of the conversation with an open fence reading as the card
+ * head-api listed. Bookkeeping only: nothing here fails the answer.
  */
 async function settleAnsweredCard({ userId, conversationId, reqId, card, choice, text }) {
   const answer = answerGiven(card, choice, text);
