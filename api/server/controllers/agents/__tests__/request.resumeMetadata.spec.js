@@ -260,6 +260,8 @@ jest.mock('@librechat/data-schemas', () => ({
 }));
 
 jest.mock('@librechat/api', () => ({
+  isLetibotFollowRequest: (...args) =>
+    jest.requireActual('@librechat/api').isLetibotFollowRequest(...args),
   getTrustedNewConversationId: (...args) =>
     jest.requireActual('@librechat/api').getTrustedNewConversationId(...args),
   buildGenerationStartedResponse: (...args) =>
