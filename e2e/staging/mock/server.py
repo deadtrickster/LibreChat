@@ -36,13 +36,12 @@ FIRST_TOKEN_DELAY = float(os.environ.get("MOCK_FIRST_TOKEN_DELAY", "0"))
 HEAD_SESSION = "e2e-session@staging"
 # Further sessions so cards can wait in a conversation the browser is not looking at, one per
 # spec that needs its own count.
-HEAD_MODELS = [
-    HEAD_SESSION,
-    "artifacts@staging",
-    "notes@staging",
-    "boardcards@staging",
-    "verbs@staging",
-]
+NOTICE_SESSION = "notices@staging"
+HEAD_MODELS = [HEAD_SESSION, "artifacts@staging", "notes@staging", "boardcards@staging", NOTICE_SESSION, "secrets@staging", "modelmode@staging", "follow@staging", "switcher@staging", "verbs@staging", "chips2@staging"]
+# A wake adds the session it made live to that list; the control reset puts it back to this.
+HEAD_MODELS_SEEDED = list(HEAD_MODELS)
+# `e2e-slow` streams one piece at this pace, so Stop can be pressed while it runs.
+SLOW_CHUNK_DELAY = float(os.environ.get("MOCK_SLOW_CHUNK_DELAY", "0.5"))
 LOG = deque(maxlen=200)
 LOG_LOCK = threading.Lock()
 
@@ -80,7 +79,11 @@ HEAD_LLMS = [
 HEAD_DEFAULT_LLM = HEAD_LLMS[0]["id"]
 # What head-api says about a session the spec has not shaped: a run in flight, a sixth of the way
 # into its window.
-HEAD_STATUS_DEFAULT = {"state": "running", "notice": None, "context_tokens": 41234}
+HEAD_STATUS_DEFAULT = {
+    "state": "running",
+    "notice": None,
+    "ctx": {"resident": 41234, "window": 262144, "cached_pct": 92},
+}
 # Per session model: the LLM it runs, the mode it was set to, and its status as the mock reports it.
 SESSION_RUN = {}
 SESSION_LOCK = threading.RLock()
@@ -122,6 +125,14 @@ HEAD_VERB_REPLIES = {
     "compact": head_fixture_json("verb-run-compact.json")[1],
     "effort": head_fixture_json("verb-run-effort.json")[1],
 }
+# The permission points, replayed from head-api's own golden: each row names what it lets through
+# unasked, which is the only way a person can choose between them.
+HEAD_MODES = head_fixture_json("modes-200.json")[1]
+HEAD_MODE_DEFAULT = HEAD_MODES["current"]
+# A refused switch, as head-api answers it: the golden for `unknown_model`, a composed body for the
+# one whose counts are the point.
+HEAD_MODEL_400 = head_fixture_json("model-400.json")
+HEAD_MODEL_REFUSAL = {}
 # `/head/v1/sessions/<model>/verbs` lists what a chat may run; `/verb` runs one line of it.
 HEAD_VERB_PATH = re.compile(r"^/head/v1/sessions/([^/]+)/(verbs|verb)$")
 
@@ -703,8 +714,9 @@ def session_run(model):
     state = SESSION_RUN.get(model)
     if state is None:
         status = dict(HEAD_STATUS_DEFAULT)
-        status["context_window"] = next(
-            (entry["window"] for entry in HEAD_LLMS if entry["id"] == HEAD_DEFAULT_LLM), None
+        status["ctx"] = dict(status["ctx"])
+        status["ctx"]["window"] = next(
+            (entry["window"] for entry in HEAD_LLMS if entry["id"] == HEAD_DEFAULT_LLM), 0
         )
         state = {"llm": HEAD_DEFAULT_LLM, "mode": None, "status": status}
         SESSION_RUN[model] = state
@@ -793,6 +805,55 @@ def answer_head_secret(body):
             }
         )
     return 200, {"accepted": True} if not refused else {"refused": True}
+
+
+def notice_fence(level, kind, text, model, since_ms=None):
+    """A notice as head-api streams it: one fenced block, whole in one delta."""
+    notice = {
+        "version": 1,
+        "level": level,
+        "kind": kind,
+        "text": text,
+        "since_ms": since_ms if since_ms is not None else int(time.time() * 1000),
+        "model": model,
+    }
+    return "```letibot-notice\n" + json.dumps(notice) + "\n```"
+
+
+def set_notice(model, level, kind, text, since_ms=None):
+    """The session's latest unresolved notice, until a spec or a later turn replaces it."""
+    fence = notice_fence(level, kind, text, model, since_ms)
+    with STATUS_LOCK:
+        HEAD_NOTICES[model] = json.loads(fence.split("\n")[1])
+    return fence
+
+
+def head_status(model):
+    """`GET /sessions/{model}/status`: the six facts a chip bar draws, as the contract spells them.
+
+    What a spec shaped through `/_mock/head/status` is answered as shaped. A key it left alone reads
+    the session itself: a notice it streamed, a card it has open, a slow turn still running."""
+    with CARDS_LOCK:
+        asking = bool(HEAD_CARDS.get(model))
+    with STATUS_LOCK:
+        running = model in HEAD_STREAMS
+        notice = HEAD_NOTICES.get(model)
+    with SESSION_LOCK:
+        run = session_run(model)
+        shaped = SESSION_SHAPED.get(model, set())
+        row = {
+            "state": run["status"]["state"],
+            "llm": run["llm"],
+            "mode": run["mode"] or HEAD_MODE_DEFAULT,
+            "ctx": dict(run["status"].get("ctx", {})),
+            "turn_id": f"t-{model.split('@')[0]}" if running else None,
+            "notice": run["status"].get("notice"),
+        }
+    if "notice" not in shaped and notice is not None:
+        row["notice"] = notice
+    if asking or running:
+        row["state"] = "asking" if asking else "running"
+    return row
 
 
 # ------------------------------------------------------------------ head-api sessions
@@ -1275,6 +1336,35 @@ class Handler(BaseHTTPRequestHandler):
             model = (query.get("model") or [""])[0]
             with CARDS_LOCK:
                 return self.send_json({"cards": list(HEAD_CARDS.get(model, []))})
+        session, tail = session_route(path)
+        if session is not None:
+            if not (self.headers.get("Authorization") or "").startswith("Bearer "):
+                return self.send_json({"error": {"message": "no token"}}, 401)
+            model = self.head_model(session)
+            if model is None:
+                return None
+            if tail == "models":
+                with SESSION_LOCK:
+                    current = session_run(model)["llm"]
+                return self.send_json({"current": current, "models": list(HEAD_LLMS)})
+            if tail == "modes":
+                with SESSION_LOCK:
+                    current = session_run(model)["mode"] or HEAD_MODE_DEFAULT
+                return self.send_json({"current": current, "modes": HEAD_MODES["modes"]})
+            if tail == "status":
+                return self.send_json(head_status(model))
+        if path in ("/head/v1/sessions", "/head/v1/hosts", "/head/v1/folders"):
+            # Owner-only, as head-api is: a valid key that is not an owner line is refused.
+            if not head_token(self):
+                return self.send_json({"error": {"message": "no token"}}, 401)
+            if not head_is_owner(self):
+                return self.send_fixture("sessions-403-not-owner.json")
+            if path == "/head/v1/sessions":
+                archived = (query.get("archived") or [""])[0] in ("1", "true")
+                return self.send_json({"sessions": head_session_rows(archived)})
+            if path == "/head/v1/hosts":
+                return self.send_json({"hosts": head_hosts()})
+            return self.send_json({"folders": head_folders()})
         verb_path = HEAD_VERB_PATH.match(path)
         if verb_path and verb_path.group(2) == "verbs":
             if not (self.headers.get("Authorization") or "").startswith("Bearer "):
@@ -1395,8 +1485,29 @@ class Handler(BaseHTTPRequestHandler):
             if tail == "model":
                 llm = (body or {}).get("llm")
                 when = (body or {}).get("when", "now")
+                refusal = HEAD_MODEL_REFUSAL.get(session)
+                if refusal is not None:
+                    # A spec armed a refusal: answer it as head-api does, with its own sentence.
+                    if refusal.get("code") == "window_too_small":
+                        resident = refusal.get("resident", 526000)
+                        window = refusal.get("window", 262144)
+                        return self.send_json(
+                            {
+                                "error": {
+                                    "code": "window_too_small",
+                                    "resident": resident,
+                                    "window": window,
+                                    "message": (
+                                        f"`{llm}` takes a {window} token window and this session "
+                                        f"holds {resident}"
+                                    ),
+                                }
+                            },
+                            409,
+                        )
+                    return self.send_json(HEAD_MODEL_400[1], HEAD_MODEL_400[0])
                 if not isinstance(llm, str) or llm not in {e["id"] for e in HEAD_LLMS}:
-                    return self.send_json({"error": {"message": "unknown_model"}}, 400)
+                    return self.send_json(HEAD_MODEL_400[1], HEAD_MODEL_400[0])
                 if when not in ("now", "turn_end"):
                     return self.send_json({"error": {"message": "when must be now or turn_end"}}, 400)
                 with SESSION_LOCK:
@@ -1422,13 +1533,24 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send_json({"pending_card": card["req_id"]}, 202)
                 with SESSION_LOCK:
                     session_run(session)["mode"] = mode
-                return self.send_json({"mode": mode})
+                # The point as the daemon's `mode` row spells it: `writes-allowed` is `writes allowed`.
+                return self.send_json({"mode": mode.replace("-", " ")})
         if path == "/_mock/head/status":
-            # The spec shapes what one session's status bar reads: its state, notice and context.
+            # The spec shapes what one session's status bar reads: its state, notice and measurement.
+            # `context_tokens` and `context_window` are the same measurement under its older names.
             with SESSION_LOCK:
                 for model, shape in (body or {}).items():
                     state = session_run(model)
-                    for key in ("state", "notice", "context_tokens", "context_window"):
+                    ctx = dict(state["status"].get("ctx", {}))
+                    for key in ("resident", "window", "cached_pct"):
+                        if key in shape:
+                            ctx[key] = shape[key]
+                    if "context_tokens" in shape:
+                        ctx["resident"] = shape["context_tokens"]
+                    if "context_window" in shape:
+                        ctx["window"] = shape["context_window"]
+                    state["status"]["ctx"] = ctx
+                    for key in ("state", "notice"):
                         if key in shape:
                             state["status"][key] = shape[key]
                             SESSION_SHAPED.setdefault(model, set()).add(key)
@@ -1503,6 +1625,15 @@ class Handler(BaseHTTPRequestHandler):
             with CARDS_LOCK:
                 HEAD_MODELS[:] = [m for m in (body or {}).get("models", []) if isinstance(m, str) and m.strip()]
             return self.send_json({"models": HEAD_MODELS})
+        if path == "/_mock/head/model_refusal":
+            # The refusal one session's next model switch answers with: the golden for
+            # `unknown_model`, or the counts for `window_too_small`. `{}` puts it back.
+            for model, refusal in (body or {}).items():
+                if refusal:
+                    HEAD_MODEL_REFUSAL[model] = refusal
+                else:
+                    HEAD_MODEL_REFUSAL.pop(model, None)
+            return self.send_json({"refusals": HEAD_MODEL_REFUSAL})
         if path == "/_mock/head/reset":
             with CARDS_LOCK:
                 HEAD_CARDS.clear()
@@ -1515,7 +1646,19 @@ class Handler(BaseHTTPRequestHandler):
                 HEAD_CARD.clear()
                 HEAD_CARD.update(HEAD_CARD_DEFAULT)
                 rebuild_open_card()
-                HEAD_MODELS[:] = HEAD_MODELS_DEFAULT
+            with STATUS_LOCK:
+                HEAD_NOTICES.clear()
+                HEAD_INTERRUPTS.clear()
+            INTERRUPT_DELAY["ms"] = 0.0
+            with SESSION_LOCK:
+                SESSION_RUN.clear()
+                SESSION_SHAPED.clear()
+            HEAD_MODEL_REFUSAL.clear()
+            with SESSIONS_LOCK:
+                HEAD_SESSIONS.clear()
+                HEAD_WAKEUPS.clear()
+                HEAD_MODELS[:] = HEAD_MODELS_SEEDED
+            HEAD_VERBS_RUN.clear()
             return self.send_json({"ok": True})
         if path.startswith("/push"):
             # A push service only relays: it answers 201 and keeps the encrypted body in the log.
