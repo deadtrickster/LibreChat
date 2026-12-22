@@ -1,8 +1,8 @@
 import React from 'react';
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { createStore, Provider } from 'jotai';
 import { ChatContext } from '@librechat/chat/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { LetibotNotice, LetibotSessionStatus } from 'librechat-data-provider';
 import NoticeBanner, { LETIBOT_INFO_NOTICE_MS } from '../NoticeBanner';
 import { letibotStatusKey } from '~/data-provider/Letibot/session';

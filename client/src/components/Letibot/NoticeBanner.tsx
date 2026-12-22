@@ -1,17 +1,17 @@
 import { useEffect, useRef, useState } from 'react';
-import { useQueryClient } from '@tanstack/react-query';
 import { useAtomValue } from 'jotai';
-import { AlertTriangle, Info, X, XCircle } from 'lucide-react';
 import { Alert, Button } from '@librechat/client';
+import { useQueryClient } from '@tanstack/react-query';
 import { LETIBOT_ENDPOINT } from 'librechat-data-provider';
+import { AlertTriangle, Info, X, XCircle } from 'lucide-react';
 import type { LetibotNotice } from 'librechat-data-provider';
 import { letibotStatusKey, useLetibotStatusQuery } from '~/data-provider/Letibot/session';
-import { useChatContext } from '~/Providers';
-import { useLetibotRetry } from '~/hooks/Letibot/useLetibotRetry';
-import { useLocalize } from '~/hooks';
-import { mainTextareaId } from '~/common';
 import { noticeKey, noticeLevel, sinceLabel, useNoticeClock } from './notice';
+import { useLetibotRetry } from '~/hooks/Letibot/useLetibotRetry';
 import { letibotNoticeArrivedAtom } from './state';
+import { useChatContext } from '~/Providers';
+import { mainTextareaId } from '~/common';
+import { useLocalize } from '~/hooks';
 
 /** An info notice is good news (the session resumed): it replaces a warning, then leaves. */
 export const LETIBOT_INFO_NOTICE_MS = 10_000;

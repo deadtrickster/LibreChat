@@ -8,8 +8,8 @@
  */
 import { logger } from '@librechat/data-schemas';
 import type { AppConfig } from '@librechat/data-schemas';
-import { headCall, headError, present, resolveHeadTarget } from './head';
 import type { LetibotHeadDeps, LetibotHeadFailure, LetibotHeadRequest } from './head';
+import { headCall, headError, present, resolveHeadTarget } from './head';
 
 /** One card head-api holds open for a session, as `GET {baseURL}/cards` answers it. */
 export type LetibotCard = {
