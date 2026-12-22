@@ -182,8 +182,12 @@ export default function Presentation({
   }, [selectedSubagent, setSideChat, closeExhibit, withdrawSideChatRequest]);
 
   const { data: startupConfig, isSuccess: hasStartupConfig } = useGetStartupConfig();
-  const drawerEndpoint = conversationEndpoint as string | undefined;
-  const drawerModel = useRecoilValue(store.conversationByIndex(0))?.model;
+  /* The drawer addresses the session, so it reads the conversation's own `endpoint`, as the header
+   * chip does: a letibot chat is stored with `endpointType: custom`, and the effective endpoint
+   * would answer `custom` here and the drawer would never be for the chat. */
+  const drawerConvo = useRecoilValue(store.conversationByIndex(0));
+  const drawerEndpoint = drawerConvo?.endpoint as string | undefined;
+  const drawerModel = drawerConvo?.model;
   const drawer = useLetibotDrawer(drawerEndpoint, drawerModel);
   const closeDrawer = drawer.close;
   /* Under the side panel's sheet threshold `SidePanelGroup` would draw the drawer as a full-screen
