@@ -324,7 +324,7 @@ export default function LetibotVerbMenu({
       aria-expanded={commands.open}
       onClick={narrow ? commands.openList : undefined}
       className={cn(
-        'text-text-secondary hover:bg-surface-hover hover:text-text-primary focus-visible:ring-border-xheavy inline-flex size-8 items-center justify-center rounded-full focus-visible:ring-2 focus-visible:outline-hidden',
+        'text-text-secondary hover:bg-surface-hover hover:text-text-primary focus-visible:ring-border-xheavy inline-flex size-10 items-center justify-center rounded-full focus-visible:ring-2 focus-visible:outline-hidden md:size-8',
       )}
     >
       <Slash className="size-4" aria-hidden="true" />
