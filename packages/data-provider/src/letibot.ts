@@ -355,3 +355,74 @@ export type LetibotOpenConversation = {
 };
 
 export type LetibotOpenCards = { total: number; conversations: LetibotOpenConversation[] };
+
+/** Where a session's LLM runs: a model this deployment hosts, or one it calls out to. */
+export type LetibotModelHosting = 'self' | 'cloud';
+
+/** One LLM a letibot session can run, as `GET /api/letibot/models` forwards it. */
+export type LetibotModelOption = {
+  id: string;
+  label: string;
+  /** The context window in tokens, or null when head-api does not report one. */
+  window: number | null;
+  hosting: LetibotModelHosting;
+};
+
+export type LetibotModelsResponse = { current: string; models: LetibotModelOption[] };
+
+/** When a model switch takes effect: at once, or at the end of the turn in flight. */
+export type LetibotModelWhen = 'now' | 'turn_end';
+
+export type LetibotModelSwitchResponse = { current: string; applies: LetibotModelWhen };
+
+/** A mode change either lands (200) or raises a consent card the user must answer (202). */
+export type LetibotModeResponse = { mode: string } | { pending_card: string };
+
+/** What the session is doing right now, as the status bar's dot reads it. */
+export type LetibotSessionState = 'running' | 'asking' | 'idle';
+
+export type LetibotStatusResponse = {
+  /** The session, which is the conversation's `model` in LibreChat. */
+  model: string;
+  /** The LLM the session runs — a different thing from the session, and what the chip shows. */
+  llm: string;
+  state: LetibotSessionState;
+  /** Whatever head-api is currently saying about the session, or null. */
+  notice: unknown;
+  context_tokens: number | null;
+  context_window: number | null;
+};
+
+/**
+ * The modes a session can be set to. head-api's `POST /mode` takes one of these ids; the list is
+ * the fork's own because no endpoint reports it, so a mode head-api adds later appears here too.
+ */
+export const LETIBOT_MODES: readonly { id: string; label: string; needsConsent: boolean }[] = [
+  { id: 'default', label: 'Default', needsConsent: false },
+  { id: 'writes-allowed', label: 'Writes allowed', needsConsent: false },
+  { id: 'allow-all', label: 'Allow all', needsConsent: true },
+];
+
+/** The label a mode chip shows; an unknown id reads as itself rather than as nothing. */
+export function letibotModeLabel(mode: string): string {
+  const found = LETIBOT_MODES.find((entry) => entry.id === mode);
+  return found != null ? found.label : mode;
+}
+
+/**
+ * A token count as the chip and the status bar write it: `262k`, `1.2M`. A thousand is 1000, so a
+ * 262144-token window reads `262k`, the way head-api names it.
+ */
+export function formatLetibotTokens(tokens: number | null | undefined): string {
+  if (tokens == null || !Number.isFinite(tokens) || tokens < 0) {
+    return '';
+  }
+  if (tokens < 1000) {
+    return String(Math.round(tokens));
+  }
+  if (tokens < 1_000_000) {
+    return `${Math.round(tokens / 1000)}k`;
+  }
+  const millions = tokens / 1_000_000;
+  return `${millions >= 10 ? Math.round(millions) : Math.round(millions * 10) / 10}M`;
+}
