@@ -228,6 +228,9 @@ async function openDrawer(page: Page, tab: 'subagents' | 'board' = 'subagents') 
   ) {
     await page.getByTestId('letibot-session-menu').click();
     await page.getByRole('menuitem', { name: /^Subagents/ }).click();
+    /* The menu closes on the choice, but its popover leaves the DOM a moment later; a screenshot
+       taken in between shows a menu that is no longer there, over the drawer. */
+    await expect(page.locator('[role="menu"]').filter({ hasText: 'Subagents' })).toBeHidden();
   } else {
     await page.getByTestId('letibot-drawer-open').click();
   }
