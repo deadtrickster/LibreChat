@@ -36,8 +36,9 @@ def mock_cards(fixture):
             created_ms=card["created_ms"],
             owner=card["owner"],
             seat=card.get("seat"),
+            seat_id=card.get("seat_id"),
             board_row=card.get("board_row"),
-            allow_always_hidden=card.get("allow_always_hidden", True),
+            allow_always_hidden=card.get("allow_always_hidden"),
         )
         for card in fixture
     ]

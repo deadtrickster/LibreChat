@@ -550,6 +550,7 @@ def head_card(
     created_ms=None,
     owner="session",
     seat=None,
+    seat_id=None,
     board_row=None,
     allow_always_hidden=None,
     masked=None,
@@ -569,9 +570,12 @@ def head_card(
     # lists it.
     if allow_always_hidden is True or (allow_always_hidden is None and card["owner"] == "board"):
         card["allow_always_hidden"] = True
-    # Only a board question names the seat that asked and the row it belongs to.
+    # Only a board question names the seat that asked, by handle and by the raw id its board is
+    # keyed by, and the row it belongs to.
     if seat is not None:
         card["seat"] = seat
+    if seat_id is not None:
+        card["seat_id"] = seat_id
     if board_row is not None:
         card["board_row"] = board_row
     # Only a card whose answer is a value says whether it hides what is typed.
@@ -1256,6 +1260,7 @@ class Handler(BaseHTTPRequestHandler):
                             created_ms=c.get("created_ms"),
                             owner=c.get("owner", "session"),
                             seat=c.get("seat"),
+                            seat_id=c.get("seat_id"),
                             board_row=c.get("board_row"),
                             allow_always_hidden=c.get("allow_always_hidden"),
                             masked=c.get("masked"),
