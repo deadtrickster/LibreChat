@@ -1,6 +1,8 @@
 import {
   LETIBOT_MODES,
   formatLetibotTokens,
+  letibotCachedPct,
+  letibotCtxShare,
   letibotModeLabel,
   parseLetibotSegments,
   settleLetibotCardText,
@@ -462,5 +464,59 @@ describe('letibotModeLabel', () => {
     ]);
     expect(letibotModeLabel('allow-all')).toBe('Allow all');
     expect(letibotModeLabel('future-mode')).toBe('future-mode');
+  });
+});
+
+describe('letibotCtxShare', () => {
+  const ctx = (resident: number, window: number, cached_pct = 0) => ({
+    resident,
+    window,
+    cached_pct,
+  });
+
+  test('the resident share of the window, as a whole percent', () => {
+    expect(letibotCtxShare(ctx(41234, 262144))).toBe(16);
+    expect(letibotCtxShare(ctx(210000, 262144))).toBe(80);
+    expect(letibotCtxShare(ctx(250000, 262144))).toBe(95);
+    expect(letibotCtxShare(ctx(262144, 262144))).toBe(100);
+  });
+
+  test('nothing measured is no share, not an empty bar', () => {
+    /* head-api answers zero for a session that never ran a turn. */
+    expect(letibotCtxShare(ctx(0, 0))).toBeNull();
+    expect(letibotCtxShare(ctx(0, 262144))).toBe(0);
+    expect(letibotCtxShare(null)).toBeNull();
+    expect(letibotCtxShare(undefined)).toBeNull();
+  });
+
+  test('a reading that overflows the window is clamped, not drawn past full', () => {
+    expect(letibotCtxShare(ctx(300000, 262144))).toBe(100);
+  });
+});
+
+describe('letibotCachedPct', () => {
+  const ctx = (resident: number, cached_pct: number) => ({
+    resident,
+    window: 262144,
+    cached_pct,
+  });
+
+  test('a real reading reads as a whole percent', () => {
+    expect(letibotCachedPct(ctx(41234, 92))).toBe(92);
+    expect(letibotCachedPct(ctx(41234, 92.4))).toBe(92);
+    expect(letibotCachedPct(ctx(41234, 0))).toBe(0);
+  });
+
+  test('no measurement is no figure: `0% cached` would be a claim about a turn that never ran', () => {
+    expect(letibotCachedPct(ctx(0, 0))).toBeNull();
+    expect(letibotCachedPct(null)).toBeNull();
+    expect(letibotCachedPct(undefined)).toBeNull();
+    expect(letibotCachedPct({ resident: 41234, window: 262144 } as never)).toBeNull();
+  });
+
+  test('a reading above a hundred is head-api being wrong, so it is no reading either', () => {
+    expect(letibotCachedPct(ctx(41234, 140))).toBeNull();
+    expect(letibotCachedPct(ctx(41234, 100))).toBe(100);
+    expect(letibotCachedPct(ctx(41234, -3))).toBe(0);
   });
 });
