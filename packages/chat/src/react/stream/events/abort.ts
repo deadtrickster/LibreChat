@@ -2,8 +2,14 @@ import { useCallback } from 'react';
 import { Constants, QueryKeys } from 'librechat-data-provider';
 import type { TMessage, EventSubmission } from 'librechat-data-provider';
 import type { EventHandlerContext } from './context';
-import type { TResData } from '../../../core';
-import { resolveErrorTurn, mergeErrorMessages, resolveSettledErrorReadState } from '../../../core';
+import {
+  resolveErrorTurn,
+  createErrorMessage,
+  mergeErrorMessages,
+  keepArrivedMessages,
+  keepLocalCodeApprovalMode,
+  resolveSettledErrorReadState,
+} from '../../../core';
 
 /** The handlers for a turn that failed or was stopped. */
 export type AbortHandlers = {
@@ -34,7 +40,15 @@ export default function useAbortHandlers(ctx: EventHandlerContext): AbortHandler
         getMessages,
         isNewConversationRoute: navigation.conversationId === Constants.NEW_CONVO,
       });
-      const finalMessages = mergeErrorMessages({ ...submission, errorMessage: errorResponse });
+      const cachedMessages = queryClient.getQueryData<TMessage[]>([
+        QueryKeys.messages,
+        conversationId,
+      ]);
+      const finalMessages = keepArrivedMessages({
+        finalMessages: mergeErrorMessages({ ...submission, errorMessage: errorResponse }),
+        cachedMessages,
+        submission,
+      });
       setMessages(finalMessages);
       queryClient.setQueryData<TMessage[]>([QueryKeys.messages, conversationId], finalMessages);
       const settled = resolveSettledErrorReadState({ data, submission, conversationId });

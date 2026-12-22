@@ -260,6 +260,38 @@ export const mergeErrorMessages = ({
 };
 
 /**
+ * A row the server saved while this turn was failing (a shared chat's refusal line) arrives on
+ * the live stream, not in the submission's pre-run snapshot. The error merge must not erase it:
+ * keep every cached row that is neither optimistic nor already in the merged list.
+ */
+export const keepArrivedMessages = ({
+  finalMessages,
+  cachedMessages,
+  submission,
+}: {
+  finalMessages: TMessage[];
+  cachedMessages?: TMessage[];
+  submission: Pick<EventSubmission, 'userMessage' | 'initialResponse'>;
+}): TMessage[] => {
+  if (!cachedMessages?.length) {
+    return finalMessages;
+  }
+  const known = new Set(finalMessages.map((message) => message.messageId));
+  const optimistic = new Set([
+    submission.userMessage?.messageId,
+    submission.initialResponse?.messageId,
+  ]);
+  const arrived = cachedMessages.filter(
+    (message) =>
+      message != null &&
+      message.messageId != null &&
+      !known.has(message.messageId) &&
+      !optimistic.has(message.messageId),
+  );
+  return arrived.length > 0 ? [...finalMessages, ...arrived] : finalMessages;
+};
+
+/**
  * A code approval mode picked locally is newer than any server copy of the
  * conversation: the final and abort events return the mode the run STARTED
  * with, and error recovery rebuilds from the pre-run capture. The local mode
