@@ -50,6 +50,9 @@ ALLOW_SOCIAL_REGISTRATION=false
 ALLOW_PASSWORD_RESET=false
 ALLOW_UNVERIFIED_EMAIL_LOGIN=true
 SESSION_COOKIE_SECURE=false
+# The update spec boots an older image on this config, which rejects keys it predates (the
+# letibot section dead-provider added); staging bypasses that check, the newer image needs no bypass.
+CONFIG_BYPASS_VALIDATION=true
 SCHEDULES_SINGLE_PROCESS=true
 CREDS_KEY=$(hex 32)
 CREDS_IV=$(hex 16)
