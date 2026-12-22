@@ -4,6 +4,7 @@ import type { MenuItemProps } from '~/common';
 const mockAccess: Record<string, boolean> = {};
 const mockBookmarkArgs: { enabled?: boolean }[] = [];
 const mockPullRequestArgs: string[] = [];
+const mockVerbArgs: { endpoint?: string | null; model?: string | null }[] = [];
 const mockHookState = {
   pullRequest: {
     item: undefined as MenuItemProps | undefined,
@@ -25,6 +26,11 @@ const mockHookState = {
     items: [{ label: 'share' }, { label: 'export' }] as MenuItemProps[],
     hasSharedLink: false,
     dialogs: <div data-testid="export-dialogs" />,
+  },
+  verbs: {
+    show: false,
+    items: [] as MenuItemProps[],
+    surface: null as React.ReactNode,
   },
 };
 
@@ -63,6 +69,12 @@ jest.mock('~/hooks/Sharing/useBookmarkItems', () => ({
 jest.mock('~/hooks/Sharing/useChatOptions', () => ({
   __esModule: true,
   default: () => mockHookState.exportShare,
+}));
+jest.mock('~/components/Letibot/Verbs', () => ({
+  useLetibotVerbOverflow: (args: { endpoint?: string | null; model?: string | null }) => {
+    mockVerbArgs.push(args);
+    return mockHookState.verbs;
+  },
 }));
 
 /** The real MenuButton needs the MenuProvider that DropdownPopup supplies, which is mocked out below. */
@@ -128,6 +140,8 @@ describe('HeaderMenu', () => {
     mockHookState.exportShare.show = true;
     mockHookState.exportShare.hasSharedLink = false;
     mockHookState.temporary.isTemporary = false;
+    mockHookState.verbs = { show: false, items: [], surface: null };
+    mockVerbArgs.length = 0;
   });
 
   it('collapses every secondary action behind one trigger', () => {
@@ -291,5 +305,40 @@ describe('HeaderMenu', () => {
     const temporaryRow = rows().find((node) => node.textContent === 'com_ui_temporary');
     expect(temporaryRow).toBeDefined();
     expect(labels()).toContain('com_ui_temporary');
+  });
+
+  it("carries a letibot chat's session commands in their own group", () => {
+    mockHookState.verbs = {
+      show: true,
+      items: [
+        { id: 'header-verb-compact', label: '/compact' },
+        { id: 'header-verb-effort', label: '/effort [off|low]' },
+      ],
+      surface: <div data-testid="verb-surface" />,
+    };
+
+    render(<HeaderMenu endpoint="letibot" model="session@box1" />);
+
+    expect(labels()).toEqual([
+      'com_ui_bookmarks',
+      'com_ui_add_multi_conversation',
+      '/compact',
+      '/effort [off|low]',
+      'share',
+      'export',
+      'com_ui_temporary',
+    ]);
+    expect(mockVerbArgs[mockVerbArgs.length - 1]).toEqual({
+      endpoint: 'letibot',
+      model: 'session@box1',
+    });
+    expect(screen.getByTestId('verb-surface')).toBeInTheDocument();
+  });
+
+  it('offers no session commands for a chat that is not a letibot session', () => {
+    render(<HeaderMenu endpoint="gpt-4" model="gpt-4o" />);
+
+    expect(labels()).not.toContain('/compact');
+    expect(screen.queryByTestId('verb-surface')).not.toBeInTheDocument();
   });
 });

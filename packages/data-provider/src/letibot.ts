@@ -398,6 +398,17 @@ export type LetibotSecretPayload = {
   refuse?: true;
 };
 
+/** One verb head-api lists as runnable from a chat, in the order it lists them: head-side first. */
+export type LetibotVerb = { verb: string; args: string; about: string };
+
+export type LetibotVerbsResponse = { verbs: LetibotVerb[] };
+
+/** The one line a chat runs: `/effort low`, exactly as head-api takes it. */
+export type LetibotVerbPayload = { endpoint: string; model: string; line: string };
+
+/** What running it answered: whether the daemon took the line, and its own sentence. */
+export type LetibotVerbRunResponse = { verb: string; ok: boolean; text: string };
+
 /** Open cards of one letibot conversation, as the sidebar badge and the island read them. */
 export type LetibotOpenConversation = {
   conversationId: string;

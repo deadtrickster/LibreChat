@@ -8,8 +8,13 @@
  */
 import { logger } from '@librechat/data-schemas';
 import type { AppConfig } from '@librechat/data-schemas';
-import type { LetibotDeps, LetibotRequest } from './head';
-import { MAX_MODEL_LENGTH, headCall, isLetibotEndpoint, present, resolveTarget } from './head';
+import type { LetibotHeadDeps, LetibotRefusal } from './target';
+import {
+  isPresent as present,
+  letibotHeadCall as headCall,
+  MAX_MODEL_LENGTH,
+  resolveLetibotTarget as resolveTarget,
+} from './target';
 
 /** One card head-api holds open for a session, as `GET {baseURL}/cards` answers it. */
 export type LetibotCard = {
@@ -27,7 +32,7 @@ export type LetibotCard = {
 };
 
 /** A refusal the route answers as `{ error }` under `status`. */
-export type LetibotCardFailure = LetibotHeadFailure;
+export type LetibotCardFailure = LetibotRefusal;
 
 export type LetibotCardsResult = { ok: true; cards: LetibotCard[] } | LetibotCardFailure;
 /** On success, the card as head-api listed it just before the answer; null when it could not be read.
@@ -56,7 +61,7 @@ export type LetibotConversationRow = {
   model: string;
 };
 
-export type LetibotCardsDeps = LetibotDeps;
+export type LetibotCardsDeps = LetibotHeadDeps;
 
 export interface LetibotCardsRequest extends LetibotRequest {
   model: string;
@@ -80,6 +85,7 @@ export interface LetibotSecretRequest extends LetibotCardsRequest {
   refuse?: boolean;
 }
 
+/** How long the look at the card list may take before the answer goes on without it. */
 const ANSWER_PEEK_MS = 2_000;
 
 /** head-api's `{"error":"stale"}` or `{"error":{"message":"…"}}`, or our own wording. */
