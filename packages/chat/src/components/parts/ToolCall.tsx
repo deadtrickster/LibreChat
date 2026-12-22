@@ -43,6 +43,8 @@ export type ToolCallProps = {
   name: string;
   args: string | Record<string, unknown>;
   output?: string | null;
+  /** What the expanded panel holds, when the caller draws its own; absent uses the host's. */
+  infoBody?: ReactNode;
   attachments?: TAttachment[];
   auth?: string;
   hideAttachments?: boolean;
@@ -64,6 +66,7 @@ export default function ToolCall({
   name,
   args: _args = '',
   output,
+  infoBody,
   attachments,
   auth,
   hideAttachments = false,
@@ -509,7 +512,9 @@ export default function ToolCall({
       >
         <div className="min-h-0 overflow-hidden" ref={expandRef}>
           {hasInfo && shouldRenderBody && (
-            <div className={INFO_PANEL_CLASS}>{renderInfo({ input: args ?? '', output, name })}</div>
+            <div className={INFO_PANEL_CLASS}>
+              {infoBody ?? renderInfo({ input: args ?? '', output, name })}
+            </div>
           )}
         </div>
       </div>
