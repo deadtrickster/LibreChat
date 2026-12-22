@@ -22,4 +22,8 @@ export type LetibotHeadTarget = Extract<HeadTarget, { ok: true }>;
 /** head-api's answer, or null when the request never got one. */
 export type LetibotHeadAnswer = HeadAnswer;
 export const isPresent: typeof present = present;
-export { isLetibotEndpoint, resolveHeadTarget as resolveLetibotTarget, headCall as letibotHeadCall };
+export {
+  isLetibotEndpoint,
+  resolveHeadTarget as resolveLetibotTarget,
+  headCall as letibotHeadCall,
+};

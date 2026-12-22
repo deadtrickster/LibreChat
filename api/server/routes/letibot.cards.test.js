@@ -273,9 +273,9 @@ describe('GET /api/letibot/cards', () => {
       ['sudo', false],
       ['text', undefined],
     ]);
-});
+  });
 
-  test('keeps a choice kind and rule, and a board card\'s hidden flag', async () => {
+  test("keeps a choice kind and rule, and a board card's hidden flag", async () => {
     await storeKey();
     const own = { ...CARD, kind: 'permission', choices: [CARD.choices[0], RUNG] };
     const board = { ...CARD, req_id: 'req-b', allow_always_hidden: true };
