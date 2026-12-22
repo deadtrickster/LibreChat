@@ -25,6 +25,12 @@ export type LetibotCardRef = {
  */
 export const letibotCardRequestAtom = atom<LetibotCardRef | null>(null);
 
+/** A notice fence that arrived in a streaming message, for that conversation's banner to look again. */
+export type LetibotNoticeArrival = { conversationId: string; at: number };
+
+/** The last notice that arrived in a message, set by its line while the message streams. */
+export const letibotNoticeArrivedAtom = atom<LetibotNoticeArrival | null>(null);
+
 /** Whether head-api's card is the one a message line named: by its id, else by its text. */
 export function isRequestedCard(card: LetibotHeadCard, ref: LetibotCardRef): boolean {
   if (ref.reqId) {

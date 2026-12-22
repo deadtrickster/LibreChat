@@ -33,7 +33,8 @@ export interface ComposerActionsProps {
   duringRunDisabled: boolean;
   showStopButton: boolean;
   setShowStopButton: (value: boolean) => void;
-  stop: (e: MouseEvent<HTMLButtonElement>) => void;
+  /** The abort; a promise here keeps the Stop button spinning until it is asked for. */
+  stop: (e: MouseEvent<HTMLButtonElement>) => void | Promise<void>;
   canStop: boolean;
   /** Keeps Stop visible over the during-run send while a URL prepares the turn. */
   isPreparingFromUrl: boolean;

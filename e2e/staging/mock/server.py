@@ -1,8 +1,8 @@
 """Deterministic stand-ins for everything staging LibreChat talks to.
 
 /v1/...            OpenAI-compatible chat (streaming, reasoning and tool-call deltas), speech
-/broke/v1/...      a provider in trouble: each model answers with one HTTP error
-/head/v1/...       a letibot head-api: one session model, letibot-card / letibot-tool fences
+/head/v1/...       a letibot head-api: session models with letibot-card / letibot-tool /
+                    letibot-notice fences, /sessions/{model}/interrupt and /status
 /cad/mcp           MCP server with a CAD tool returning an STL, its SCAD source and a PNG
 /imagegen/mcp      MCP server with image generate, upload and edit tools returning PNGs
 /_log              the last requests, for debugging a spec
@@ -23,7 +23,7 @@ import uuid
 import zlib
 from collections import deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, unquote, urlparse
 
 PORT = int(os.environ.get("MOCK_PORT", "8000"))
 CHUNK_DELAY = float(os.environ.get("MOCK_CHUNK_DELAY", "0.03"))
@@ -32,7 +32,10 @@ FIRST_TOKEN_DELAY = float(os.environ.get("MOCK_FIRST_TOKEN_DELAY", "0"))
 HEAD_SESSION = "e2e-session@staging"
 # Further sessions so cards can wait in a conversation the browser is not looking at, one per
 # spec that needs its own count.
-HEAD_MODELS = [HEAD_SESSION, "artifacts@staging", "notes@staging", "boardcards@staging"]
+NOTICE_SESSION = "notices@staging"
+HEAD_MODELS = [HEAD_SESSION, "artifacts@staging", "notes@staging", NOTICE_SESSION]
+# `e2e-slow` streams one piece at this pace, so Stop can be pressed while it runs.
+SLOW_CHUNK_DELAY = float(os.environ.get("MOCK_SLOW_CHUNK_DELAY", "0.5"))
 LOG = deque(maxlen=200)
 LOG_LOCK = threading.Lock()
 
@@ -40,6 +43,15 @@ LOG_LOCK = threading.Lock()
 HEAD_CARDS = {}
 HEAD_ANSWERS = []
 CARDS_LOCK = threading.Lock()
+
+# The session state of each model: its latest unresolved notice, the slow stream in flight (its
+# turn id and the event an interrupt sets), and every interrupt it took.
+HEAD_NOTICES = {}
+HEAD_STREAMS = {}
+HEAD_INTERRUPTS = []
+# How long an interrupt waits before it is answered; a spec sets it to catch the Stop button busy.
+INTERRUPT_DELAY = {"ms": 0.0}
+STATUS_LOCK = threading.Lock()
 
 
 def png(width=96, height=64, rgb=(40, 120, 220)):
@@ -282,7 +294,18 @@ def chunk_text(text, size=12):
     return [text[i : i + size] for i in range(0, len(text), size)] or [""]
 
 
-def completion_chunks(model, reasoning, text, tool_call):
+def text_pieces(text, size=12):
+    """The text in deltas, each `letibot-notice` fence whole in one: as head-api sends a notice."""
+    pieces = []
+    for part in re.split(r"(```letibot-notice\n.*?\n```)", text or "", flags=re.S):
+        if part.startswith("```letibot-notice"):
+            pieces.append(part)
+        else:
+            pieces.extend(chunk_text(part, size))
+    return pieces or [""]
+
+
+def completion_chunks(model, reasoning, text, tool_call, stop_event=None):
     cid = "chatcmpl-" + uuid.uuid4().hex[:12]
     created = int(time.time())
 
@@ -308,7 +331,11 @@ def completion_chunks(model, reasoning, text, tool_call):
             yield wrap({"tool_calls": [{"index": 0, "function": {"arguments": piece}}]})
         yield wrap({}, "tool_calls")
         return
-    for piece in chunk_text(text or ""):
+    for piece in text_pieces(text or ""):
+        # An interrupt ends the turn: head-api closes the stream itself, saying so.
+        if stop_event is not None and stop_event.is_set():
+            yield wrap({"content": "\n\n_Stopped._"})
+            break
         yield wrap({"content": piece})
     yield wrap({}, "stop")
 
@@ -487,8 +514,62 @@ def answer_head_card(body):
     return 200, {"answered": True}
 
 
+def notice_fence(level, kind, text, model, since_ms=None):
+    """A notice as head-api streams it: one fenced block, whole in one delta."""
+    notice = {
+        "version": 1,
+        "level": level,
+        "kind": kind,
+        "text": text,
+        "since_ms": since_ms if since_ms is not None else int(time.time() * 1000),
+        "model": model,
+    }
+    return "```letibot-notice\n" + json.dumps(notice) + "\n```"
+
+
+def set_notice(model, level, kind, text, since_ms=None):
+    """The session's latest unresolved notice, until a spec or a later turn replaces it."""
+    fence = notice_fence(level, kind, text, model, since_ms)
+    with STATUS_LOCK:
+        HEAD_NOTICES[model] = json.loads(fence.split("\n")[1])
+    return fence
+
+
+def head_status(model):
+    """`GET /sessions/{model}/status`: the session's state and its latest unresolved notice."""
+    with CARDS_LOCK:
+        asking = bool(HEAD_CARDS.get(model))
+    with STATUS_LOCK:
+        running = model in HEAD_STREAMS
+        notice = HEAD_NOTICES.get(model)
+    state = "asking" if asking else "running" if running else "idle"
+    return {
+        "model": model,
+        "llm": "mock-llm",
+        "state": state,
+        "notice": notice,
+        "context_tokens": 12000,
+        "context_window": 200000,
+    }
+
+
 def head_reply(body):
+    """The session's reply: its cards and tool rows, or the notice a prompt marker asks for."""
     user = last_user_text(body.get("messages")).strip()
+    model = body.get("model") or HEAD_SESSION
+    minute = 60_000
+    if "e2e-slow" in user:
+        # Long enough that Stop is pressed while it streams; see SLOW_CHUNK_DELAY.
+        return "Reading the notes page by page and summarising each one as it comes. " * 12 + "\n"
+    if "e2e-stall" in user:
+        fence = set_notice(model, "warn", "stall", "The provider has not answered for 90 s; the turn is parked until it does.", int(time.time() * 1000) - 2 * minute)
+        return f"{fence}\n\nStill waiting on the provider. The turn stays parked until it answers.\n"
+    if "e2e-turn-failed" in user:
+        fence = set_notice(model, "error", "turn_failed", "The turn failed: the provider refused the request.", int(time.time() * 1000) - minute)
+        return f"{fence}\n\n_The turn failed before any text came back._\n"
+    if "e2e-resumed" in user:
+        fence = set_notice(model, "info", "limit_resumed", "The limit lifted; the session resumed.")
+        return f"{fence}\n\nBack under the limit. Continuing where the turn was parked.\n"
     tool = "\n".join([
         "```letibot-tool",
         json.dumps(HEAD_TOOL),
@@ -721,19 +802,23 @@ class Handler(BaseHTTPRequestHandler):
                 return {}
         return raw
 
-    def stream(self, chunks):
+    def stream(self, chunks, delay=CHUNK_DELAY):
         self.send_response(200)
         self.send_header("Content-Type", "text/event-stream")
         self.send_header("Cache-Control", "no-cache")
         self.send_header("Connection", "close")
         self.end_headers()
         time.sleep(FIRST_TOKEN_DELAY)
-        for c in chunks:
-            self.wfile.write(f"data: {json.dumps(c)}\n\n".encode())
+        try:
+            for c in chunks:
+                self.wfile.write(f"data: {json.dumps(c)}\n\n".encode())
+                self.wfile.flush()
+                time.sleep(delay)
+            self.wfile.write(b"data: [DONE]\n\n")
             self.wfile.flush()
-            time.sleep(CHUNK_DELAY)
-        self.wfile.write(b"data: [DONE]\n\n")
-        self.wfile.flush()
+        except (BrokenPipeError, ConnectionResetError):
+            # LibreChat aborted its request: the stream is gone from this side too.
+            pass
         self.close_connection = True
 
     def do_GET(self):
@@ -747,7 +832,12 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json(list(LOG))
         if path == "/_mock/head/state":
             with CARDS_LOCK:
-                return self.send_json({"cards": HEAD_CARDS, "answers": HEAD_ANSWERS})
+                state = {"cards": HEAD_CARDS, "answers": HEAD_ANSWERS}
+            with STATUS_LOCK:
+                state["notices"] = HEAD_NOTICES
+                state["interrupts"] = list(HEAD_INTERRUPTS)
+                state["running"] = sorted(HEAD_STREAMS)
+            return self.send_json(state)
         if path == "/v1/models":
             ids = ["mock-chat", "mock-chat-2", "mock-text", "mock-title"]
             return self.send_json({"object": "list", "data": [{"id": i, "object": "model", "owned_by": "e2e"} for i in ids]})
@@ -767,6 +857,12 @@ class Handler(BaseHTTPRequestHandler):
             model = (query.get("model") or [""])[0]
             with CARDS_LOCK:
                 return self.send_json({"cards": list(HEAD_CARDS.get(model, []))})
+        status = re.match(r"^/head/v1/sessions/([^/]+)/status$", path)
+        if status:
+            model = self.head_model(status.group(1))
+            if model is not None:
+                return self.send_json(head_status(model))
+            return None
         if path in MCP_SERVERS:
             return self.send_json({"error": "use POST"}, 405)
         if path == "/files/preview.png":
@@ -777,30 +873,67 @@ class Handler(BaseHTTPRequestHandler):
         self.record(None)
         self.send_json({})
 
+    def head_model(self, encoded):
+        """The session model of a path segment, after head-api's own checks; None once it answered."""
+        if not (self.headers.get("Authorization") or "").startswith("Bearer "):
+            self.send_json({"error": {"message": "no token"}}, 401)
+            return None
+        model = unquote(encoded)
+        if model not in HEAD_MODELS:
+            self.send_json(
+                {"error": {"code": "unknown_model", "message": f"unknown session model {model}"}}, 404
+            )
+            return None
+        return model
+
     def do_POST(self):
         path = self.path.split("?")[0]
         body = self.read_body()
         self.record(body if isinstance(body, dict) else {"bytes": len(body)})
         if path in ("/v1/chat/completions", "/head/v1/chat/completions"):
             model = body.get("model") or "mock-chat"
+            stop_event = None
+            delay = CHUNK_DELAY
             if path.startswith("/head"):
                 plan = (None, head_reply(body), None)
                 if "```letibot-card" in (plan[1] or ""):
                     # The session raised a card: head-api lists it as open until answered.
                     open_head_card(model, HEAD_OPEN_CARD)
+                if "e2e-slow" in last_user_text(body.get("messages")):
+                    # A long turn at a walking pace, listed as running until it ends or is stopped.
+                    stop_event = threading.Event()
+                    with STATUS_LOCK:
+                        HEAD_STREAMS[model] = {"id": "turn-" + uuid.uuid4().hex[:8], "event": stop_event}
+                    delay = SLOW_CHUNK_DELAY
             else:
                 plan = reply_plan(body)
             if body.get("stream"):
-                return self.stream(completion_chunks(model, *plan))
+                if stop_event is None:
+                    return self.stream(completion_chunks(model, *plan))
+                try:
+                    return self.stream(completion_chunks(model, *plan, stop_event), delay)
+                finally:
+                    with STATUS_LOCK:
+                        HEAD_STREAMS.pop(model, None)
             return self.send_json(completion_json(model, *plan))
-        if path == "/broke/v1/chat/completions":
-            failure = provider_failure(body.get("model"))
-            if failure is None:
-                return self.send_json(
-                    {"error": {"message": f"no model {body.get('model')}", "type": "invalid_request_error"}},
-                    404,
+        interrupt = re.match(r"^/head/v1/sessions/([^/]+)/interrupt$", path)
+        if interrupt:
+            model = self.head_model(interrupt.group(1))
+            if model is None:
+                return None
+            time.sleep(INTERRUPT_DELAY["ms"])
+            with STATUS_LOCK:
+                running = HEAD_STREAMS.get(model)
+                if running is not None and not running["event"].is_set():
+                    running["event"].set()
+                    HEAD_INTERRUPTS.append(
+                        {"model": model, "turn_id": running["id"], "interrupting": True, "t": time.time()}
+                    )
+                    return self.send_json({"interrupting": True, "turn_id": running["id"]}, 202)
+                HEAD_INTERRUPTS.append(
+                    {"model": model, "turn_id": None, "interrupting": False, "t": time.time()}
                 )
-            return self.send_json(failure[1], failure[0], failure[2])
+            return self.send_json({"interrupting": False})
         if path == "/head/v1/cards/answer":
             if not (self.headers.get("Authorization") or "").startswith("Bearer "):
                 return self.send_json({"error": {"message": "no token"}}, 401)
@@ -821,18 +954,30 @@ class Handler(BaseHTTPRequestHandler):
                             kind=c.get("kind", "question"),
                             free_reply=c.get("free_reply", True),
                             created_ms=c.get("created_ms"),
-                            owner=c.get("owner", "session"),
-                            seat=c.get("seat"),
-                            board_row=c.get("board_row"),
-                            allow_always_hidden=c.get("allow_always_hidden", True),
                         )
                         for c in cards
                     ]
                 return self.send_json({"cards": HEAD_CARDS})
+        if path == "/_mock/head/notice":
+            # The spec sets a session's latest notice by hand; null clears it.
+            with STATUS_LOCK:
+                for model, notice in (body or {}).items():
+                    if notice is None:
+                        HEAD_NOTICES.pop(model, None)
+                    else:
+                        HEAD_NOTICES[model] = notice
+                return self.send_json({"notices": HEAD_NOTICES})
+        if path == "/_mock/head/interrupt-delay":
+            INTERRUPT_DELAY["ms"] = max(0.0, float((body or {}).get("ms") or 0)) / 1000
+            return self.send_json({"ms": INTERRUPT_DELAY["ms"] * 1000})
         if path == "/_mock/head/reset":
             with CARDS_LOCK:
                 HEAD_CARDS.clear()
                 HEAD_ANSWERS.clear()
+            with STATUS_LOCK:
+                HEAD_NOTICES.clear()
+                HEAD_INTERRUPTS.clear()
+            INTERRUPT_DELAY["ms"] = 0.0
             return self.send_json({"ok": True})
         if path.startswith("/push"):
             # A push service only relays: it answers 201 and keeps the encrypted body in the log.
