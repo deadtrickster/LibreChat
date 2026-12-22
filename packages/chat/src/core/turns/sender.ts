@@ -1,4 +1,9 @@
-import { getResponseSender, getEphemeralSender, isAgentsEndpoint } from 'librechat-data-provider';
+import {
+  getResponseSender,
+  getEphemeralSender,
+  isAgentsEndpoint,
+  isLetibotEndpoint,
+} from 'librechat-data-provider';
 import type { TModelSpec, TEndpointOption, TEndpointsConfig } from 'librechat-data-provider';
 
 /**
@@ -8,15 +13,26 @@ import type { TModelSpec, TEndpointOption, TEndpointsConfig } from 'librechat-da
  *
  * Agent conversations skip the label chain: their display name is the agent's, and a model or
  * spec label would reveal the model an agent author may intend to keep private.
+ *
+ * A letibot session is its own speaker: its models are live sessions, so the header names the
+ * session (its model, `artifacts@box1`) rather than the endpoint's label or a provider heuristic.
  */
 export function resolveSender(
   endpointOption: TEndpointOption,
   endpointsConfig: TEndpointsConfig | undefined,
   modelSpecs: TModelSpec[] | undefined,
 ): string {
-  const { modelDisplayLabel } = endpointsConfig?.[endpointOption.endpoint ?? ''] ?? {};
+  const endpoint = endpointOption.endpoint ?? '';
+  const endpointConfig = endpointsConfig?.[endpoint];
+  const { modelDisplayLabel } = endpointConfig ?? {};
   if (isAgentsEndpoint(endpointOption.endpoint)) {
     return getResponseSender({ ...endpointOption, modelDisplayLabel });
+  }
+  if (isLetibotEndpoint({ name: endpoint, letibotPairing: endpointConfig?.letibotPairing })) {
+    const session = endpointOption.model?.trim();
+    if (session) {
+      return session;
+    }
   }
   const specName = endpointOption.spec;
   const modelSpec = specName ? modelSpecs?.find((spec) => spec.name === specName) : undefined;
