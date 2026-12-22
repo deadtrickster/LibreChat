@@ -501,20 +501,22 @@ HEAD_OPEN_CARD = {
 }
 
 
-def head_card(
-    req_id,
-    title,
-    body,
-    labels,
-    kind="question",
-    free_reply=True,
-    created_ms=None,
-    owner="session",
-    seat=None,
-    board_row=None,
-    allow_always_hidden=True,
-    masked=None,
-):
+# The defaults a /_mock/head/reset puts back; the specs replace them to seed long content.
+HEAD_TOOL_DEFAULT = json.loads(json.dumps(HEAD_TOOL))
+HEAD_CARD_DEFAULT = json.loads(json.dumps(HEAD_CARD))
+HEAD_MODELS_DEFAULT = list(HEAD_MODELS)
+
+
+def rebuild_open_card():
+    """HEAD_OPEN_CARD mirrors HEAD_CARD: the chat completion's fence raises it as open."""
+    HEAD_OPEN_CARD["title"] = HEAD_CARD["title"]
+    HEAD_OPEN_CARD["body"] = HEAD_CARD["body"]
+    HEAD_OPEN_CARD["choices"] = [
+        {"index": i + 1, "label": c["label"]} for i, c in enumerate(HEAD_CARD["options"])
+    ]
+
+
+def head_card(req_id, title, body, labels, kind="question", free_reply=True, created_ms=None):
     """One open card in head-api's `/cards` shape."""
     card = {
         "req_id": req_id,
@@ -1168,40 +1170,10 @@ class Handler(BaseHTTPRequestHandler):
                     with STATUS_LOCK:
                         HEAD_STREAMS.pop(model, None)
             return self.send_json(completion_json(model, *plan))
-        interrupt = re.match(r"^/head/v1/sessions/([^/]+)/interrupt$", path)
-        if interrupt:
-            model = self.head_model(interrupt.group(1))
-            if model is None:
-                return None
-            time.sleep(INTERRUPT_DELAY["ms"])
-            with STATUS_LOCK:
-                running = HEAD_STREAMS.get(model)
-                if running is not None and not running["event"].is_set():
-                    running["event"].set()
-                    HEAD_INTERRUPTS.append(
-                        {"model": model, "turn_id": running["id"], "interrupting": True, "t": time.time()}
-                    )
-                    return self.send_json({"interrupting": True, "turn_id": running["id"]}, 202)
-                HEAD_INTERRUPTS.append(
-                    {"model": model, "turn_id": None, "interrupting": False, "t": time.time()}
-                )
-            return self.send_json({"interrupting": False})
         if path == "/head/v1/cards/answer":
             if not (self.headers.get("Authorization") or "").startswith("Bearer "):
                 return self.send_json({"error": {"message": "no token"}}, 401)
             status, payload = answer_head_card(body)
-            return self.send_json(payload, status)
-        verb_path = HEAD_VERB_PATH.match(path)
-        if verb_path and verb_path.group(2) == "verb":
-            if not (self.headers.get("Authorization") or "").startswith("Bearer "):
-                return self.send_json({"error": {"message": "no token"}}, 401)
-            line = body.get("line") if isinstance(body, dict) else None
-            if not isinstance(line, str) or not line.strip():
-                return self.send_json(
-                    {"error": {"code": "line_required", "message": "a verb line is required"}},
-                    400,
-                )
-            status, payload = head_verb_run(verb_path.group(1), line.strip())
             return self.send_json(payload, status)
         if path == "/_mock/head/cards":
             # The spec seeds open cards for a session model.
@@ -1218,40 +1190,37 @@ class Handler(BaseHTTPRequestHandler):
                             kind=c.get("kind", "question"),
                             free_reply=c.get("free_reply", True),
                             created_ms=c.get("created_ms"),
-                            owner=c.get("owner", "session"),
-                            seat=c.get("seat"),
-                            board_row=c.get("board_row"),
-                            allow_always_hidden=c.get("allow_always_hidden", True),
-                            masked=c.get("masked"),
                         )
                         for c in cards
                     ]
-                    # `follow` is the spec's word on whether that card's turn is still running; it
-                    # is not part of head-api's card shape, so it is kept out of the card itself.
-                    for c in cards:
-                        key = (model, c.get("req_id"))
-                        if c.get("follow") is True:
-                            HEAD_FOLLOW.add(key)
-                        else:
-                            HEAD_FOLLOW.discard(key)
                 return self.send_json({"cards": HEAD_CARDS})
-        if path == "/_mock/head/notice":
-            # The spec sets a session's latest notice by hand; null clears it.
-            with STATUS_LOCK:
-                for model, notice in (body or {}).items():
-                    if notice is None:
-                        HEAD_NOTICES.pop(model, None)
-                    else:
-                        HEAD_NOTICES[model] = notice
-                return self.send_json({"notices": HEAD_NOTICES})
-        if path == "/_mock/head/interrupt-delay":
-            INTERRUPT_DELAY["ms"] = max(0.0, float((body or {}).get("ms") or 0)) / 1000
-            return self.send_json({"ms": INTERRUPT_DELAY["ms"] * 1000})
+        if path == "/_mock/head/tool":
+            # A spec's letibot-tool fence: the row's output and target, as the fence carries them.
+            with CARDS_LOCK:
+                HEAD_TOOL.clear()
+                HEAD_TOOL.update(body or {})
+            return self.send_json({"tool": HEAD_TOOL})
+        if path == "/_mock/head/card":
+            # The card the chat completion's fence raises, until the next reset.
+            with CARDS_LOCK:
+                HEAD_CARD.clear()
+                HEAD_CARD.update(body or {})
+                rebuild_open_card()
+            return self.send_json({"card": HEAD_CARD})
+        if path == "/_mock/head/models":
+            with CARDS_LOCK:
+                HEAD_MODELS[:] = [m for m in (body or {}).get("models", []) if isinstance(m, str) and m.strip()]
+            return self.send_json({"models": HEAD_MODELS})
         if path == "/_mock/head/reset":
-            with CARDS_LOCK, SESSIONS_LOCK:
+            with CARDS_LOCK:
                 HEAD_CARDS.clear()
                 HEAD_ANSWERS.clear()
-                HEAD_VERBS_RUN.clear()
+                HEAD_TOOL.clear()
+                HEAD_TOOL.update(HEAD_TOOL_DEFAULT)
+                HEAD_CARD.clear()
+                HEAD_CARD.update(HEAD_CARD_DEFAULT)
+                rebuild_open_card()
+                HEAD_MODELS[:] = HEAD_MODELS_DEFAULT
             return self.send_json({"ok": True})
         if path.startswith("/push"):
             # A push service only relays: it answers 201 and keeps the encrypted body in the log.
