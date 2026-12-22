@@ -66,9 +66,9 @@ beforeEach(() => {
     }
     return Promise.resolve({ total: 0, conversations: [] });
   });
-  mockPost.mockImplementation((_url: string, payload: { req_id: string }) => {
+  mockPost.mockImplementation((url: string, payload: { req_id: string }) => {
     cards = cards.filter((entry) => entry.req_id !== payload.req_id);
-    return Promise.resolve({ answered: true });
+    return Promise.resolve(url.includes('/cards/secret') ? { accepted: true } : { answered: true });
   });
 });
 
@@ -292,4 +292,188 @@ test('a board card is answered by its own option with its req_id', async () => {
   await waitFor(() =>
     expect(screen.getByTestId('letibot-card-dock')).toHaveAttribute('data-req-id', 'q-2'),
   );
+});
+
+/** A card that asks for a value: the answer is forwarded and kept nowhere. */
+const SECRET: LetibotHeadCard = {
+  req_id: 'secret-1',
+  kind: 'sudo',
+  title: 'Password requested by box1',
+  body: 'sudo systemctl restart example.service (box1)',
+  choices: [],
+  free_reply: false,
+  masked: true,
+  created_ms: 1734567890000,
+};
+/** A stand-in for a real secret: exactly one request may carry it, and nothing may keep it. */
+const SENTINEL = 'sentinel-only-value-7f3a9c';
+
+/** Everything the dock sent, one line per request: what left the browser. */
+const everyRequest = (): string[] =>
+  [...mockGet.mock.calls, ...mockPost.mock.calls].map((call) =>
+    call.map((arg) => (typeof arg === 'string' ? arg : JSON.stringify(arg))).join(' '),
+  );
+const carrying = (needle: string): string[] =>
+  everyRequest().filter((line) => line.includes(needle));
+
+test('a sudo card shows a lock, the command in monospace, and a masked field', async () => {
+  cards = [SECRET];
+  renderDock();
+  const dock = await screen.findByTestId('letibot-card-dock');
+  const field = screen.getByTestId('letibot-secret-input');
+  expect(field).toHaveAttribute('type', 'password');
+  expect(field).toHaveAttribute('autocomplete', 'new-password');
+  expect(field).toHaveAttribute('spellcheck', 'false');
+  expect(field).toHaveAttribute('autocapitalize', 'off');
+  expect(screen.getByTestId('letibot-card-body')).toHaveClass('font-mono');
+  expect(dock.querySelector('svg.lucide-lock, svg.lucide-key-round')).not.toBeNull();
+  /* Nothing is sent on its own: Send waits for a value, Cancel is always there. */
+  expect(screen.getByTestId('letibot-secret-send')).toBeDisabled();
+  expect(screen.getByTestId('letibot-secret-cancel')).toBeEnabled();
+  fireEvent.change(field, { target: { value: 'p' } });
+  expect(screen.getByTestId('letibot-secret-send')).toBeEnabled();
+  expect(screen.queryByTestId('letibot-card-reply-input')).not.toBeInTheDocument();
+});
+
+test('the eye toggle reveals the value and hides it again, and says which it did', async () => {
+  cards = [SECRET];
+  renderDock();
+  await screen.findByTestId('letibot-card-dock');
+  const field = screen.getByTestId('letibot-secret-input');
+  const toggle = screen.getByTestId('letibot-secret-toggle');
+  expect(toggle).toHaveAttribute('aria-pressed', 'false');
+  fireEvent.change(field, { target: { value: SENTINEL } });
+  fireEvent.click(toggle);
+  expect(field).toHaveAttribute('type', 'text');
+  expect(toggle).toHaveAttribute('aria-pressed', 'true');
+  expect(field).toHaveValue(SENTINEL);
+  fireEvent.click(toggle);
+  expect(field).toHaveAttribute('type', 'password');
+  expect(toggle).toHaveAttribute('aria-pressed', 'false');
+});
+
+test('Send posts the value to the secret route once, and the field empties', async () => {
+  cards = [SECRET, card('req-2')];
+  renderDock();
+  await screen.findByTestId('letibot-card-dock');
+  fireEvent.change(screen.getByTestId('letibot-secret-input'), { target: { value: SENTINEL } });
+  fireEvent.keyDown(screen.getByTestId('letibot-secret-input'), { key: 'Enter' });
+  await waitFor(() =>
+    expect(mockPost).toHaveBeenCalledWith(expect.stringContaining('/api/letibot/cards/secret'), {
+      endpoint: 'letibot',
+      model: 'session@host',
+      req_id: 'secret-1',
+      value: SENTINEL,
+    }),
+  );
+  expect(carrying(SENTINEL)).toHaveLength(1);
+  await waitFor(() =>
+    expect(screen.getByTestId('letibot-card-dock')).toHaveAttribute('data-req-id', 'req-2'),
+  );
+});
+
+test('the field is empty after a refused answer, not only after an accepted one', async () => {
+  cards = [SECRET];
+  mockPost.mockRejectedValueOnce({ response: { status: 500, data: { error: 'head is down' } } });
+  renderDock();
+  await screen.findByTestId('letibot-card-dock');
+  const field = screen.getByTestId('letibot-secret-input');
+  fireEvent.change(field, { target: { value: SENTINEL } });
+  fireEvent.click(screen.getByTestId('letibot-secret-send'));
+  await waitFor(() => expect(field).toHaveValue(''));
+  expect(screen.getByTestId('letibot-card-error')).toHaveTextContent('head is down');
+});
+
+test('a request that stopped waiting says so in words', async () => {
+  cards = [SECRET];
+  mockPost.mockRejectedValueOnce({ response: { status: 404, data: { error: 'stale' } } });
+  renderDock();
+  await screen.findByTestId('letibot-card-dock');
+  fireEvent.change(screen.getByTestId('letibot-secret-input'), { target: { value: SENTINEL } });
+  fireEvent.click(screen.getByTestId('letibot-secret-send'));
+  await waitFor(() =>
+    expect(screen.getByTestId('letibot-card-error')).toHaveTextContent(
+      'This request is no longer waiting',
+    ),
+  );
+});
+
+test('Cancel refuses, and no value is ever sent', async () => {
+  cards = [SECRET];
+  renderDock();
+  await screen.findByTestId('letibot-card-dock');
+  fireEvent.change(screen.getByTestId('letibot-secret-input'), { target: { value: SENTINEL } });
+  fireEvent.click(screen.getByTestId('letibot-secret-cancel'));
+  await waitFor(() =>
+    expect(mockPost).toHaveBeenCalledWith(expect.stringContaining('/api/letibot/cards/secret'), {
+      endpoint: 'letibot',
+      model: 'session@host',
+      req_id: 'secret-1',
+      refuse: true,
+    }),
+  );
+  expect(carrying(SENTINEL)).toEqual([]);
+});
+
+test('the value is cleared when the card changes and when the dock unmounts', async () => {
+  cards = [SECRET, { ...SECRET, req_id: 'secret-2' }];
+  const { unmount } = renderDock();
+  await screen.findByTestId('letibot-card-dock');
+  const first = screen.getByTestId('letibot-secret-input');
+  fireEvent.change(first, { target: { value: SENTINEL } });
+  expect(first).toHaveValue(SENTINEL);
+
+  fireEvent.click(screen.getByTestId('letibot-card-next'));
+  expect(screen.getByTestId('letibot-card-dock')).toHaveAttribute('data-req-id', 'secret-2');
+  expect(screen.getByTestId('letibot-secret-input')).toHaveValue('');
+
+  fireEvent.change(screen.getByTestId('letibot-secret-input'), { target: { value: SENTINEL } });
+  const last = screen.getByTestId('letibot-secret-input');
+  unmount();
+  expect(last.value).toBe('');
+});
+
+test('a text card is a plain field answered the same way, with nothing hidden', async () => {
+  cards = [{ ...SECRET, kind: 'text', title: 'Name the branch', masked: false }];
+  renderDock();
+  await screen.findByTestId('letibot-card-dock');
+  const field = screen.getByTestId('letibot-secret-input');
+  expect(field).toHaveAttribute('type', 'text');
+  expect(screen.queryByTestId('letibot-secret-toggle')).not.toBeInTheDocument();
+  fireEvent.change(field, { target: { value: 'release-3' } });
+  fireEvent.click(screen.getByTestId('letibot-secret-send'));
+  await waitFor(() =>
+    expect(mockPost).toHaveBeenCalledWith(expect.stringContaining('/api/letibot/cards/secret'), {
+      endpoint: 'letibot',
+      model: 'session@host',
+      req_id: 'secret-1',
+      value: 'release-3',
+    }),
+  );
+});
+
+test('nothing typed into a value field is kept by the browser', async () => {
+  cards = [SECRET];
+  const { unmount } = renderDock();
+  await screen.findByTestId('letibot-card-dock');
+  fireEvent.change(screen.getByTestId('letibot-secret-input'), { target: { value: SENTINEL } });
+  fireEvent.click(screen.getByTestId('letibot-secret-send'));
+  await waitFor(() => expect(mockPost).toHaveBeenCalled());
+  unmount();
+  for (const store of [localStorage, sessionStorage]) {
+    const kept = Object.keys(store).map((key) => `${key}=${String(store.getItem(key))}`);
+    expect(kept.join('\n')).not.toContain(SENTINEL);
+  }
+});
+
+test('typing a value is never a choice: digits and Enter outside the field answer nothing', async () => {
+  cards = [SECRET];
+  renderDock();
+  const dock = await screen.findByTestId('letibot-card-dock');
+  const field = screen.getByTestId('letibot-secret-input');
+  fireEvent.change(field, { target: { value: '12' } });
+  fireEvent.keyDown(field, { key: '1' });
+  fireEvent.keyDown(dock, { key: 'Enter' });
+  expect(mockPost).not.toHaveBeenCalled();
+  expect(screen.getByTestId('letibot-card-dock')).toHaveAttribute('data-req-id', 'secret-1');
 });
