@@ -159,6 +159,9 @@ function present(ctx, personaId) {
     .map(personKey);
 }
 
+/** The conversation a tool call is made from: its audience gates what the persona may know here. */
+const where = (ctx) => (ctx.conversationId != null ? { conversationId: ctx.conversationId } : {});
+
 /** Runs one memory tool call; always resolves to a short JSON string for the model. */
 async function executeMemoryTool(name, args, personaId, ctx = {}) {
   const input = args && typeof args === 'object' ? args : {};
@@ -186,6 +189,8 @@ async function executeMemoryTool(name, args, personaId, ctx = {}) {
           validFrom: input.valid_from,
           supersedes: typeof input.supersedes === 'string' ? input.supersedes : undefined,
           source: { conversationId: ctx.conversationId, messageId: ctx.messageId },
+          ...where(ctx),
+          owner: store.userId(ctx.speaker),
         });
         return JSON.stringify({
           remembered: result.factId,
@@ -204,6 +209,7 @@ async function executeMemoryTool(name, args, personaId, ctx = {}) {
           about: resolved,
           present: present(ctx, personaId),
           limit: input.limit,
+          ...where(ctx),
         });
         return JSON.stringify({ results: entries.map(compact) });
       }
@@ -212,7 +218,7 @@ async function executeMemoryTool(name, args, personaId, ctx = {}) {
           return fail('fact_id is required');
         }
         const mode = input.mode === 'delete' ? 'delete' : 'outdated';
-        const ok = await store.forget(personaId, input.fact_id, { mode });
+        const ok = await store.forget(personaId, input.fact_id, { mode, ...where(ctx) });
         return JSON.stringify(
           ok ? { forgotten: input.fact_id, mode } : { error: 'fact not found' },
         );
@@ -220,7 +226,7 @@ async function executeMemoryTool(name, args, personaId, ctx = {}) {
       case 'memory_about': {
         const who = await resolvePerson(personaId, input.person, ctx);
         const profile = who
-          ? await store.personProfile(personaId, who, { limit: input.limit })
+          ? await store.personProfile(personaId, who, { limit: input.limit, ...where(ctx) })
           : null;
         if (!profile) {
           return fail(`unknown person: ${String(input.person ?? '').slice(0, LIMITS.name)}`);
