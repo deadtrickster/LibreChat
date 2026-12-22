@@ -51,13 +51,11 @@ A stack on top of LibreChat v0.8.9. Each patch is one commit with its tests.
   exactly the card on screen by its `req_id`, and a hide button collapses the dock to a `3 cards`
   pill remembered per conversation. The sidebar badge and the tab title count a user's open cards,
   and a small island opens the chat cards are waiting in. See [The card dock](#the-card-dock).
-- **A card that asks for a value.** A `sudo`, `secret` or `text` card is answered in its own field
-  above the composer — masked for a password, plain for a value — and its answer goes to
-  `POST /api/letibot/cards/secret`, forwarded to head-api with the user's own key. The value is kept
-  nowhere: not in a message, not in Mongo, not in the query cache or an atom, not in localStorage,
-  not in a server log. A failure says what went wrong here and never repeats what head-api said;
-  Cancel sends `{"refuse":true}` and no value at all. See
-  [A card that asks for a value](#a-card-that-asks-for-a-value).
+- **The turn goes on after the answer.** When answering a dock card unblocks a session whose turn is
+  still running, head-api's answer reply carries `follow: true`. The chat then starts a turn with no
+  prompt and no user bubble of its own — `letibot: { follow: true }` on the payload, `text` empty —
+  and the endpoint streams the rest of that turn into the chat. An answer that left nothing running
+  ends the turn as before.
 - **Fresh model list for a changing endpoint.** A custom endpoint's `models.fetchNoCache: true` skips
   the model-query cache for that endpoint, and `validateAgentModel` reloads its list once when a
   request names a model the list lacks. The client asks for the selected endpoint's list when the

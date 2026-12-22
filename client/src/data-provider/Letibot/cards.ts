@@ -21,8 +21,11 @@ export const letibotCardsKey = (endpoint: string, model: string) => [
   model,
 ];
 
-/** head-api's 409 means the card is gone; every other refusal is an error to show. */
-export type LetibotAnswerResult = { answered: true } | { answered: false; stale: true };
+/** head-api's 409 means the card is gone; every other refusal is an error to show.
+ *  `follow` says the answered card was the session's own and its turn still runs. */
+export type LetibotAnswerResult =
+  | { answered: true; follow?: boolean }
+  | { answered: false; stale: true };
 
 export const fetchLetibotCards = (endpoint: string, model: string): Promise<LetibotCardsResponse> =>
   request.get(letibotCardsUrl(endpoint, model));
@@ -34,8 +37,11 @@ export const answerLetibotCard = async (
   payload: LetibotAnswerPayload,
 ): Promise<LetibotAnswerResult> => {
   try {
-    await request.post(letibotAnswerUrl(), payload);
-    return { answered: true };
+    const reply = await request.post<{ answered: true; follow?: boolean }>(
+      letibotAnswerUrl(),
+      payload,
+    );
+    return { answered: true, ...(reply?.follow === true ? { follow: true } : {}) };
   } catch (error) {
     const status = (error as { response?: { status?: number } })?.response?.status;
     if (status === 409) {

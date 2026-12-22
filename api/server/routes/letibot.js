@@ -485,7 +485,7 @@ router.post('/cards/answer', requireJwtAuth, configMiddleware, async (req, res) 
     choice: body.choice,
     text: typeof body.text === 'string' ? body.text : undefined,
   });
-  return res.json({ answered: true });
+  return res.json({ answered: true, ...(result.follow ? { follow: true } : {}) });
 });
 
 /**

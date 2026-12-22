@@ -280,51 +280,21 @@ describe('POST /api/letibot/cards/answer', () => {
     expect(init.headers.authorization).toBe(`Bearer ${USER_TOKEN}`);
   });
 
-  test('an always-allow answer carries the pattern it writes, trimmed', async () => {
-    await storeKey();
-    const own = { ...CARD, kind: 'permission', choices: [CARD.choices[0], RUNG] };
-    headRoutes({ cards: [own] });
-    await answer({ req_id: 'req-1', choice: 2, pattern: '  out*.txt  ' }).expect(200);
-    expect(JSON.parse(postCalls()[0][1].body)).toEqual({
-      model: MODEL,
-      req_id: 'req-1',
-      choice: 2,
-      pattern: 'out*.txt',
-    });
-  });
-
-  test('a blank pattern is left out, so head-api writes the rule it listed', async () => {
-    await storeKey();
-    headRoutes({ cards: [CARD] });
-    await answer({ req_id: 'req-1', choice: 1, pattern: '   ' }).expect(200);
-    expect(JSON.parse(postCalls()[0][1].body)).toEqual({
-      model: MODEL,
-      req_id: 'req-1',
-      choice: 1,
-    });
-  });
-
-  test("head-api's pattern_not_allowed passes through as 400", async () => {
+  test('head-api follow:true is passed back to the client, and nothing else is', async () => {
     await storeKey();
     headRoutes({
       cards: [CARD],
-      answered: { status: 400, body: { error: 'pattern_not_allowed' } },
+      answered: { status: 200, body: { answered: true, follow: true } },
     });
-    const res = await answer({ req_id: 'req-1', choice: 1, pattern: 'out*.txt' }).expect(400);
-    expect(res.body).toEqual({ error: 'pattern_not_allowed' });
-    expect(JSON.parse(postCalls()[0][1].body)).toMatchObject({ pattern: 'out*.txt' });
-  });
-
-  test('a pattern without a choice is refused before head-api is asked', async () => {
-    await storeKey();
-    headRoutes({ cards: [CARD] });
-    const res = await answer({
-      req_id: 'req-1',
-      text: 'use sqlite',
-      pattern: 'out*.txt',
-    }).expect(400);
-    expect(res.body).toEqual({ error: 'pattern_not_allowed' });
-    expect(fetchMock).not.toHaveBeenCalled();
+    const res = await answer({ req_id: 'req-1', choice: 1 }).expect(200);
+    expect(res.body).toEqual({ answered: true, follow: true });
+    // A board answer's follow:false answers exactly as before.
+    headRoutes({
+      cards: [CARD],
+      answered: { status: 200, body: { answered: true, follow: false } },
+    });
+    const plain = await answer({ req_id: 'req-1', choice: 1 }).expect(200);
+    expect(plain.body).toEqual({ answered: true });
   });
 
   test('a free reply goes as text, and both or neither is refused', async () => {

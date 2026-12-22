@@ -31,6 +31,8 @@ import type { SettingDefinition } from './generate';
 import type { TMinimalFeedback } from './feedback';
 import type { ContentTypes } from './types/runs';
 import type { ProviderId } from './providers';
+import type { Agent } from './types/agents';
+import type { LetibotTurn } from './letibot';
 
 export * from './schemas';
 export * from './types/subagents';
@@ -189,6 +191,9 @@ export type TPayload = Partial<TMessage> &
      * server may create only if this observed predecessor is still current or
      * the conversation is still idle after its cleanup. */
     expectedPredecessorCreatedAt?: number;
+    /** letibot turn marker, e.g. `{ follow: true }` to stream the rest of the
+     *  turn a card answer unblocked. Absent on an ordinary prompt. */
+    letibot?: LetibotTurn;
   };
 
 export type TEditedContent =
@@ -212,6 +217,9 @@ export type TSubmission = {
   /** Client-only full message context used to restore branch siblings after scoped regenerate. */
   regenerateMessages?: TMessage[];
   isRegenerate?: boolean;
+  /** Copied to the payload so the endpoint sees a follow turn; no user message
+   *  is created for it. */
+  letibot?: LetibotTurn;
   /** Manual context compaction; shaped like a regenerate on the client (no new
    *  user bubble) and sent to the server as a summarize-only turn. */
   compact?: boolean;
