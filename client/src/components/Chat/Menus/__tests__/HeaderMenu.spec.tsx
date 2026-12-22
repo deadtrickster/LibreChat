@@ -5,6 +5,12 @@ const mockAccess: Record<string, boolean> = {};
 const mockBookmarkArgs: { enabled?: boolean }[] = [];
 const mockPullRequestArgs: string[] = [];
 const mockVerbArgs: { endpoint?: string | null; model?: string | null }[] = [];
+const mockSessionArgs: {
+  endpoint?: string | null;
+  model?: string | null;
+  conversationId?: string | null;
+  isSubmitting?: boolean;
+}[] = [];
 const mockHookState = {
   pullRequest: {
     item: undefined as MenuItemProps | undefined,
@@ -32,6 +38,7 @@ const mockHookState = {
     items: [] as MenuItemProps[],
     surface: null as React.ReactNode,
   },
+  session: { show: false, items: [] as MenuItemProps[] },
 };
 
 jest.mock('~/hooks', () => ({
@@ -74,6 +81,17 @@ jest.mock('~/components/Letibot/Verbs', () => ({
   useLetibotVerbOverflow: (args: { endpoint?: string | null; model?: string | null }) => {
     mockVerbArgs.push(args);
     return mockHookState.verbs;
+  },
+}));
+jest.mock('~/components/Letibot/SessionChips', () => ({
+  useLetibotSessionMenu: (args: {
+    endpoint?: string | null;
+    model?: string | null;
+    conversationId?: string | null;
+    isSubmitting?: boolean;
+  }) => {
+    mockSessionArgs.push(args);
+    return mockHookState.session;
   },
 }));
 
@@ -142,6 +160,8 @@ describe('HeaderMenu', () => {
     mockHookState.temporary.isTemporary = false;
     mockHookState.verbs = { show: false, items: [], surface: null };
     mockVerbArgs.length = 0;
+    mockHookState.session = { show: false, items: [] };
+    mockSessionArgs.length = 0;
   });
 
   it('collapses every secondary action behind one trigger', () => {
@@ -340,5 +360,50 @@ describe('HeaderMenu', () => {
 
     expect(labels()).not.toContain('/compact');
     expect(screen.queryByTestId('verb-surface')).not.toBeInTheDocument();
+  });
+
+  it("carries a letibot chat's model and mode rows in the same single overflow", () => {
+    mockHookState.session = {
+      show: true,
+      items: [
+        { id: 'letibot-llm-glm-5.4', label: 'GLM 5.4' },
+        { separate: true },
+        { id: 'letibot-mode-writes-allowed', label: 'Writes allowed' },
+      ],
+    };
+
+    render(
+      <HeaderMenu endpoint="letibot" model="session@box1" conversationId="c-9" isSubmitting />,
+    );
+
+    expect(labels()).toEqual([
+      'com_ui_bookmarks',
+      'com_ui_add_multi_conversation',
+      'GLM 5.4',
+      'Writes allowed',
+      'share',
+      'export',
+      'com_ui_temporary',
+    ]);
+    expect(mockSessionArgs[mockSessionArgs.length - 1]).toEqual({
+      endpoint: 'letibot',
+      model: 'session@box1',
+      conversationId: 'c-9',
+      isSubmitting: true,
+    });
+    /** One corner, one button of dots: the session adds rows here, not a trigger of its own. */
+    expect(screen.getAllByTestId('header-overflow-menu')).toHaveLength(1);
+  });
+
+  it('offers no session rows for a chat that is not a letibot session', () => {
+    render(<HeaderMenu endpoint="gpt-4" model="gpt-4o" />);
+
+    expect(labels()).not.toContain('Writes allowed');
+    expect(mockSessionArgs[mockSessionArgs.length - 1]).toEqual({
+      endpoint: 'gpt-4',
+      model: 'gpt-4o',
+      conversationId: undefined,
+      isSubmitting: false,
+    });
   });
 });

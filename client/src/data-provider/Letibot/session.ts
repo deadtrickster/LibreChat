@@ -1,7 +1,8 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { QueryKeys, apiBaseUrl, request } from 'librechat-data-provider';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type {
   LetibotModeResponse,
+  LetibotModesResponse,
   LetibotModelSwitchResponse,
   LetibotModelWhen,
   LetibotModelsResponse,
@@ -17,6 +18,8 @@ const query = (endpoint: string, model: string) =>
 
 export const letibotModelsUrl = (endpoint: string, model: string): string =>
   `${apiBaseUrl()}/api/letibot/models?${query(endpoint, model)}`;
+export const letibotModesUrl = (endpoint: string, model: string): string =>
+  `${apiBaseUrl()}/api/letibot/modes?${query(endpoint, model)}`;
 export const letibotStatusUrl = (endpoint: string, model: string): string =>
   `${apiBaseUrl()}/api/letibot/status?${query(endpoint, model)}`;
 export const letibotModelUrl = (): string => `${apiBaseUrl()}/api/letibot/model`;
@@ -24,6 +27,11 @@ export const letibotModeUrl = (): string => `${apiBaseUrl()}/api/letibot/mode`;
 
 export const letibotModelsKey = (endpoint: string, model: string) => [
   QueryKeys.letibotModels,
+  endpoint,
+  model,
+];
+export const letibotModesKey = (endpoint: string, model: string) => [
+  QueryKeys.letibotModes,
   endpoint,
   model,
 ];
@@ -37,6 +45,15 @@ export const fetchLetibotModels = (
   endpoint: string,
   model: string,
 ): Promise<LetibotModelsResponse> => request.get(letibotModelsUrl(endpoint, model));
+
+/** The permission points the session can stand at, and the point it stands at now. */
+export const fetchLetibotModes = (endpoint: string, model: string): Promise<LetibotModesResponse> =>
+  request.get(letibotModesUrl(endpoint, model));
+
+/** Stops the session's turn. Closing the completion stream alone does not. */
+export const interruptLetibot = (
+  payload: LetibotInterruptPayload,
+): Promise<LetibotInterruptResponse> => request.post(letibotInterruptUrl(), payload);
 
 export const fetchLetibotStatus = (
   endpoint: string,
@@ -87,7 +104,16 @@ export const useLetibotModelsQuery = (endpoint: string, model: string, enabled =
     { ...sessionQuery(endpoint, model, enabled), refetchOnWindowFocus: true, staleTime: 30_000 },
   );
 
-/** What the session is doing, polled while the chat is on screen. */
+/** The permission points and where the session stands, for the header's mode chip. */
+export const useLetibotModesQuery = (endpoint: string, model: string, enabled = true) =>
+  useQuery<LetibotModesResponse>(
+    letibotModesKey(endpoint, model),
+    () => fetchLetibotModes(endpoint, model),
+    { ...sessionQuery(endpoint, model, enabled), refetchOnWindowFocus: true, staleTime: 30_000 },
+  );
+
+/** What the session is doing and its latest notice, polled while the chat is on screen: the status
+ *  bar and the notice banner share the one read. */
 export const useLetibotStatusQuery = (endpoint: string, model: string, enabled = true) =>
   useQuery<LetibotStatusResponse>(
     letibotStatusKey(endpoint, model),
@@ -123,6 +149,8 @@ export const useSetLetibotModeMutation = (endpoint: string, model: string) => {
   return useMutation(setLetibotMode, {
     onSuccess: (outcome) => {
       if (outcome.set) {
+        /* The daemon recorded the point: the chip reads its own word back from `GET /modes`. */
+        void queryClient.invalidateQueries(letibotModesKey(endpoint, model));
         return;
       }
       /* A consent card is now open: the dock lists it on its next read. */
@@ -130,4 +158,30 @@ export const useSetLetibotModeMutation = (endpoint: string, model: string) => {
       void queryClient.invalidateQueries([QueryKeys.letibotOpenCards]);
     },
   });
+};
+
+/**
+ * The sentence a refused session call came back with — the daemon's own words, which is what a
+ * person needs to act on — and the code when it named one. `window_too_small` is the refusal whose
+ * fix is a fold rather than a retry, so the chip says so instead of showing a generic failure.
+ */
+export type LetibotRefusalRow = {
+  sentence: string;
+  code: string;
+  resident: number;
+  window: number;
+};
+
+export const letibotRefusal = (error: unknown, fallback: string): LetibotRefusalRow => {
+  const data = (error as { response?: { data?: Record<string, unknown> } })?.response?.data;
+  const sentence = typeof data?.error === 'string' ? (data.error as string).trim() : '';
+  const code = typeof data?.code === 'string' ? (data.code as string).trim() : '';
+  const count = (value: unknown) =>
+    typeof value === 'number' && Number.isFinite(value) ? value : 0;
+  return {
+    sentence: sentence !== '' ? sentence : fallback,
+    code,
+    resident: count(data?.resident),
+    window: count(data?.window),
+  };
 };
