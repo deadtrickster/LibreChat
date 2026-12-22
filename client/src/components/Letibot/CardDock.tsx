@@ -232,7 +232,7 @@ export default function LetibotCardDock({
             if (!generationActive && conversationId) {
               void queryClient.invalidateQueries([QueryKeys.messages, conversationId]);
             }
-            if (result.follow === true) {
+            if (result.answered && result.follow === true) {
               onFollow?.();
             }
           },
