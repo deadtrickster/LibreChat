@@ -557,6 +557,22 @@ HEAD_OPEN_CARD = {
 }
 
 
+# The defaults a /_mock/head/reset puts back; the specs replace them to seed long content.
+# HEAD_MODELS_DEFAULT is the same list as HEAD_MODELS_SEEDED above, kept under the reflow tooling's name.
+HEAD_TOOL_DEFAULT = json.loads(json.dumps(HEAD_TOOL))
+HEAD_CARD_DEFAULT = json.loads(json.dumps(HEAD_CARD))
+HEAD_MODELS_DEFAULT = list(HEAD_MODELS)
+
+
+def rebuild_open_card():
+    """HEAD_OPEN_CARD mirrors HEAD_CARD: the chat completion's fence raises it as open."""
+    HEAD_OPEN_CARD["title"] = HEAD_CARD["title"]
+    HEAD_OPEN_CARD["body"] = HEAD_CARD["body"]
+    HEAD_OPEN_CARD["choices"] = [
+        {"index": i + 1, "label": c["label"]} for i, c in enumerate(HEAD_CARD["options"])
+    ]
+
+
 def head_card(
     req_id,
     title,
@@ -1450,12 +1466,34 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/_mock/head/interrupt-delay":
             INTERRUPT_DELAY["ms"] = max(0.0, float((body or {}).get("ms") or 0)) / 1000
             return self.send_json({"ms": INTERRUPT_DELAY["ms"] * 1000})
+        if path == "/_mock/head/tool":
+            # A spec's letibot-tool fence: the row's output and target, as the fence carries them.
+            with CARDS_LOCK:
+                HEAD_TOOL.clear()
+                HEAD_TOOL.update(body or {})
+            return self.send_json({"tool": HEAD_TOOL})
+        if path == "/_mock/head/card":
+            # The card the chat completion's fence raises, until the next reset.
+            with CARDS_LOCK:
+                HEAD_CARD.clear()
+                HEAD_CARD.update(body or {})
+                rebuild_open_card()
+            return self.send_json({"card": HEAD_CARD})
+        if path == "/_mock/head/models":
+            with CARDS_LOCK:
+                HEAD_MODELS[:] = [m for m in (body or {}).get("models", []) if isinstance(m, str) and m.strip()]
+            return self.send_json({"models": HEAD_MODELS})
         if path == "/_mock/head/reset":
             with CARDS_LOCK, SESSIONS_LOCK:
                 HEAD_CARDS.clear()
                 HEAD_ANSWERS.clear()
                 HEAD_FOLLOW.clear()
                 FOLLOWS.clear()
+                HEAD_TOOL.clear()
+                HEAD_TOOL.update(HEAD_TOOL_DEFAULT)
+                HEAD_CARD.clear()
+                HEAD_CARD.update(HEAD_CARD_DEFAULT)
+                rebuild_open_card()
             with STATUS_LOCK:
                 HEAD_NOTICES.clear()
                 HEAD_INTERRUPTS.clear()
