@@ -210,6 +210,20 @@ type Feature = {
   surface: (page: Page) => Locator;
 };
 
+/**
+ * Open the row's panel: the host's own disclosure, the way a reader opens any tool row. The
+ * setting that opens every row at mount is off by default, so a spec that reads the panel asks.
+ */
+async function expandPanel(page: Page): Promise<Locator> {
+  const tool = page.getByTestId('letibot-tool').first();
+  const payload = tool.getByTestId('letibot-tool-payload');
+  if (!(await payload.isVisible().catch(() => false))) {
+    await tool.getByTestId('tool-call').click();
+  }
+  await expect(payload).toBeVisible();
+  return payload;
+}
+
 /** Load the whole call from the arguments' own control, and wait for the answer to land. */
 async function loadFullFromArgs(page: Page) {
   await page.getByTestId('letibot-tool-args-load-full').click();
@@ -365,8 +379,7 @@ test('a spilled call shows its preview, and Load full answers what head-api kept
   const s = await open(browser, 'alex', { permissions: ['clipboard-read', 'clipboard-write'] });
   try {
     await openChat(s, seats!.spilled);
-    const payload = s.page.getByTestId('letibot-tool-payload').first();
-    await expect(payload).toBeVisible();
+    const payload = await expandPanel(s.page);
 
     // The fence's own preview: the arguments as the bounded raw text, and the output it kept.
     const args = payload.getByTestId('letibot-tool-args-text');
@@ -419,7 +432,7 @@ test('long arguments fold at eight lines, and Load full answers the whole call',
   const s = await open(browser, 'alex');
   try {
     await openChat(s, seats!.long);
-    const payload = s.page.getByTestId('letibot-tool-payload').first();
+    const payload = await expandPanel(s.page);
     const args = payload.getByTestId('letibot-tool-args-text');
     const lines = JSON.stringify(LONG_ARGS, null, 2).split('\n');
     expect(lines.length).toBeGreaterThan(COLLAPSED_ARG_LINES);
@@ -453,7 +466,7 @@ test('a call the session does not hold is one refusal line, and the preview stay
   const s = await open(browser, 'alex');
   try {
     await openChat(s, seats!.unknown);
-    const payload = s.page.getByTestId('letibot-tool-payload').first();
+    const payload = await expandPanel(s.page);
     const load = payload.getByTestId('letibot-tool-output-load-full');
     await expect(load).toBeVisible();
     await load.click();
@@ -482,11 +495,7 @@ test('an edit row keeps its diff cards and shows its arguments, not its output',
   try {
     await openChat(s, seats!.edit);
     const tool = s.page.getByTestId('letibot-tool').first();
-    const payload = tool.getByTestId('letibot-tool-payload');
-    if (!(await payload.isVisible().catch(() => false))) {
-      await tool.getByTestId('tool-call').click();
-    }
-    await expect(payload).toBeVisible();
+    const payload = await expandPanel(s.page);
     await expect(payload.getByTestId('letibot-tool-args-text')).toHaveText(
       JSON.stringify(EDIT_FENCE.args, null, 2),
     );
@@ -515,6 +524,7 @@ for (const [width, height] of VIEWPORTS) {
           const s = await openAt(browser, 'alex', { width, height }, theme);
           try {
             await openChat(s, seats![feature.chat]);
+            await expandPanel(s.page);
             if (feature.arrange) {
               await feature.arrange(s.page);
             }
