@@ -113,6 +113,10 @@ test('a board question waits in the dock, not in a message, and is answered by i
   await mock.post('/_mock/head/cards', { data: { [SESSION]: [BOARD, OWN] } });
   await openChat(alex, id, true);
 
+  // The reply is headed by its session, not by the endpoint's display label.
+  await expect(page.getByRole('heading', { name: SESSION })).toHaveCount(1);
+  await expect(page.getByRole('heading', { name: 'letibot' })).toHaveCount(0);
+
   // (a) The dock lists both cards; the board question lives only in the dock, not in a message.
   const dock = page.getByTestId('letibot-card-dock');
   await expect(dock).toBeVisible();
