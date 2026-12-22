@@ -320,9 +320,12 @@ export type LetibotHeadCard = {
   kind: 'question' | 'permission';
   title: string;
   body: string;
-  choices: { index: number; label: string }[];
+  /** `kind: 'allow_always'` marks the rung that writes a permission rule; `rule` is what it writes. */
+  choices: { index: number; label: string; kind?: string; rule?: string }[];
   free_reply: boolean;
   created_ms: number;
+  /** A board card's answer goes back to the seat that asked, so it never offers the rung. */
+  allow_always_hidden?: boolean;
 };
 
 export type LetibotCardsResponse = { cards: LetibotHeadCard[] };
@@ -336,6 +339,8 @@ export type LetibotAnswerPayload = {
   conversation_id?: string;
   choice?: number;
   text?: string;
+  /** On the `allow_always` choice, the glob to write; empty means the rule head-api listed. */
+  pattern?: string;
 };
 
 /** Open cards of one letibot conversation, as the sidebar badge and the island read them. */
