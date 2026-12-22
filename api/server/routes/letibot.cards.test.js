@@ -54,20 +54,16 @@ function headAnswers(status, body) {
  * head-api as the answer route meets it: the card list on GET, the answer on POST, and the secret
  * on the secret route — which is a different answer and may be refused differently.
  */
-function headRoutes(
-  {
-    cards = [],
-    answered = { status: 200, body: { answered: true } },
-    secret = { status: 200, body: { accepted: true } },
-  } = {},
-) {
+function headRoutes({
+  cards = [],
+  answered = { status: 200, body: { answered: true } },
+  secret = { status: 200, body: { accepted: true } },
+} = {}) {
   fetchMock.mockImplementation((url, init = {}) => {
-    const reply =
-      init.method === 'POST'
-        ? String(url).endsWith('/cards/secret')
-          ? secret
-          : answered
-        : { status: 200, body: { cards } };
+    let reply = { status: 200, body: { cards } };
+    if (init.method === 'POST') {
+      reply = String(url).endsWith('/cards/secret') ? secret : answered;
+    }
     return Promise.resolve({ status: reply.status, json: () => Promise.resolve(reply.body) });
   });
 }
@@ -257,7 +253,7 @@ describe('GET /api/letibot/cards', () => {
 
   test('a sudo, secret or text card keeps its kind and its masked flag', async () => {
     await storeKey();
-    const { masked, ...unmasked } = SECRET_CARD;
+    const { masked: _masked, ...unmasked } = SECRET_CARD;
     const cards = [
       SECRET_CARD,
       { ...SECRET_CARD, req_id: 'sudo-1', kind: 'sudo', masked: false },
