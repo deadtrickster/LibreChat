@@ -3,8 +3,12 @@ import { useQuery } from '@tanstack/react-query';
 import { Time, QueryKeys, dataService } from 'librechat-data-provider';
 import type { QueryObserverResult, UseQueryOptions } from '@tanstack/react-query';
 import type t from 'librechat-data-provider';
-import { normalizeStartupConfigModelSpecs } from '~/utils';
+import { normalizeStartupConfigModelSpecs, anyEndpointUnavailable } from '~/utils';
 import store from '~/store';
+
+/** How often to ask again while an endpoint is greyed: the server re-probes that provider on its
+ *  own, and this poll is what carries the answer back to a page nobody reloads. */
+const REPROBE_POLL_MS = 60_000;
 
 export const useGetEndpointsQuery = <TData = t.TEndpointsConfig>(
   config?: UseQueryOptions<t.TEndpointsConfig, unknown, TData>,
@@ -18,6 +22,8 @@ export const useGetEndpointsQuery = <TData = t.TEndpointsConfig>(
       refetchOnWindowFocus: false,
       refetchOnReconnect: false,
       refetchOnMount: false,
+      /** While a provider is marked out, ask again: it can come back without a reload. */
+      refetchInterval: (data: unknown) => (anyEndpointUnavailable(data) ? REPROBE_POLL_MS : false),
       ...config,
       enabled: (config?.enabled ?? true) === true && queriesEnabled,
     },

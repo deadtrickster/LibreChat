@@ -142,6 +142,8 @@ export const useEndpoints = ({
         query?.isLoading ??
         (ep === EModelEndpoint.agents ? agents == null : modelsQuery.data[ep] === undefined);
       const isUnavailable = query?.isError ?? false;
+      /** Only the server's own mark that a provider stopped answering, not a failed model list. */
+      const availability = endpointsConfig?.[ep]?.availability;
       const hasModels =
         isLoading ||
         isUnavailable ||
@@ -167,6 +169,7 @@ export const useEndpoints = ({
         hasModels,
         isLoading,
         isUnavailable,
+        ...(availability?.unavailable === true ? { availability } : {}),
         onRetry: query
           ? () => {
               void query.refetch();
