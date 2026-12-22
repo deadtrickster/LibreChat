@@ -393,7 +393,7 @@ export default function LetibotCardDock({
           move(dx < 0 ? 1 : -1);
         }
       }}
-      className="border-border-medium bg-surface-secondary focus-visible:ring-text-primary mx-4 mb-2 rounded-2xl border p-3 shadow-sm outline-hidden focus-visible:ring-2"
+      className="border-border-medium bg-surface-secondary focus-visible:ring-text-primary mx-4 mb-2 flex max-h-[calc(100dvh-17rem)] flex-col overflow-hidden rounded-2xl border p-3 shadow-sm outline-hidden focus-visible:ring-2"
     >
       {marker.length > 0 && (
         <p
@@ -476,148 +476,158 @@ export default function LetibotCardDock({
           ×
         </button>
       </div>
-      {current.body.length > 0 && (
-        <p
-          data-testid="letibot-card-body"
-          className={cn(
-            'text-text-primary mt-1.5 text-sm whitespace-pre-wrap',
-            /* A command waiting for a password reads as a command, not as prose. */
-            isValueCard(current) && 'font-mono text-xs',
-          )}
-        >
-          {current.body}
-        </p>
-      )}
-      {isValueCard(current) && (
-        <div className="mt-2 flex flex-col gap-2">
-          <div className="flex items-center gap-2">
+      {/* What a long card holds scrolls under its title row; the side padding keeps a control's
+          focus ring inside the scroll box. */}
+      <div data-testid="letibot-card-dock-body" className="-mx-1 min-h-0 overflow-y-auto px-1">
+        {current.body.length > 0 && (
+          <p
+            data-testid="letibot-card-body"
+            className={cn(
+              'text-text-primary mt-1.5 text-sm whitespace-pre-wrap',
+              /* A command waiting for a password reads as a command, not as prose. */
+              isValueCard(current) && 'font-mono text-xs',
+            )}
+          >
+            {current.body}
+          </p>
+        )}
+        {isValueCard(current) && (
+          <div className="mt-2 flex flex-col gap-2">
+            <div className="flex items-center gap-2">
+              <input
+                ref={valueRef}
+                data-testid="letibot-secret-input"
+                type={isMaskedCard(current) && !revealed ? 'password' : 'text'}
+                aria-label={
+                  isMaskedCard(current) ? 'Value for this request' : 'Answer to this card'
+                }
+                placeholder={isMaskedCard(current) ? 'Password…' : 'Type your answer…'}
+                /* `new-password`, not `off`: a password manager honours the first and offers to save
+                 * with the second. Nothing typed here is a password worth keeping. */
+                autoComplete="new-password"
+                spellCheck={false}
+                autoCapitalize="off"
+                autoCorrect="off"
+                value={value}
+                disabled={busy}
+                onChange={(event) => setValue(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter') {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    if (!busy && value !== '') {
+                      void sendValue(current, { value });
+                    }
+                  }
+                }}
+                className="border-border-medium bg-surface-primary text-text-primary placeholder:text-text-secondary min-h-10 min-w-0 flex-1 rounded-lg border px-2.5 py-1 text-sm md:min-h-0"
+              />
+              {isMaskedCard(current) && (
+                <button
+                  type="button"
+                  data-testid="letibot-secret-toggle"
+                  aria-label={revealed ? 'Hide the value' : 'Show the value'}
+                  aria-pressed={revealed}
+                  disabled={busy}
+                  onClick={() => setRevealed((shown) => !shown)}
+                  className={cn(
+                    'text-text-secondary hover:text-text-primary inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg md:h-7 md:w-7',
+                    disabledInkClasses,
+                  )}
+                >
+                  {revealed ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                </button>
+              )}
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                data-testid="letibot-secret-send"
+                disabled={busy || value === ''}
+                onClick={() => void sendValue(current, { value })}
+                className={cn(
+                  'bg-surface-inverted text-text-inverted hover:bg-surface-inverted-hover min-h-10 rounded-lg px-3 py-1 text-sm font-medium md:min-h-0',
+                  disabledInkClasses,
+                )}
+              >
+                {localize('com_ui_letibot_send')}
+              </button>
+              <button
+                type="button"
+                data-testid="letibot-secret-cancel"
+                disabled={busy}
+                onClick={() => void sendValue(current, { refuse: true })}
+                className={cn(
+                  'border-border-medium bg-surface-primary text-text-primary hover:bg-surface-tertiary min-h-10 rounded-lg border px-2.5 py-1 text-sm md:min-h-0',
+                  disabledInkClasses,
+                )}
+              >
+                {localize('com_ui_cancel')}
+              </button>
+            </div>
+          </div>
+        )}
+        {!isValueCard(current) && current.choices.length > 0 && (
+          <div className="mt-2 flex flex-wrap gap-2">
+            {current.choices.map((choice, position) => (
+              <button
+                key={choice.index}
+                type="button"
+                data-testid={`letibot-choice-${choice.index}`}
+                disabled={busy}
+                onClick={() => submit(current, { choice: choice.index })}
+                className={cn(
+                  'border-border-medium bg-surface-primary text-text-primary hover:bg-surface-tertiary min-h-10 min-w-10 rounded-lg border px-2.5 py-1 text-sm md:min-h-0 md:min-w-0',
+                  disabledInkClasses,
+                )}
+              >
+                {position + 1}. {choice.label}
+              </button>
+            ))}
+          </div>
+        )}
+        {!isValueCard(current) && current.free_reply && (
+          <div className="mt-2 flex items-center gap-2">
             <input
-              ref={valueRef}
-              data-testid="letibot-secret-input"
-              type={isMaskedCard(current) && !revealed ? 'password' : 'text'}
-              aria-label={isMaskedCard(current) ? 'Value for this request' : 'Answer to this card'}
-              placeholder={isMaskedCard(current) ? 'Password…' : 'Type your answer…'}
-              /* `new-password`, not `off`: a password manager honours the first and offers to save
-               * with the second. Nothing typed here is a password worth keeping. */
-              autoComplete="new-password"
-              spellCheck={false}
-              autoCapitalize="off"
-              autoCorrect="off"
-              value={value}
-              disabled={busy}
-              onChange={(event) => setValue(event.target.value)}
+              type="text"
+              data-testid="letibot-card-reply-input"
+              aria-label="Reply to this card"
+              placeholder="Reply to this card…"
+              value={text}
+              onChange={(event) => setText(event.target.value)}
               onKeyDown={(event) => {
                 if (event.key === 'Enter') {
                   event.preventDefault();
                   event.stopPropagation();
-                  if (!busy && value !== '') {
-                    void sendValue(current, { value });
-                  }
+                  sendReply();
                 }
               }}
               className="border-border-medium bg-surface-primary text-text-primary placeholder:text-text-secondary min-h-10 min-w-0 flex-1 rounded-lg border px-2.5 py-1 text-sm md:min-h-0"
             />
-            {isMaskedCard(current) && (
-              <button
-                type="button"
-                data-testid="letibot-secret-toggle"
-                aria-label={revealed ? 'Hide the value' : 'Show the value'}
-                aria-pressed={revealed}
-                disabled={busy}
-                onClick={() => setRevealed((shown) => !shown)}
-                className={cn(
-                  'text-text-secondary hover:text-text-primary inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg md:h-7 md:w-7',
-                  disabledInkClasses,
-                )}
-              >
-                {revealed ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-              </button>
-            )}
-          </div>
-          <div className="flex items-center gap-2">
             <button
               type="button"
-              data-testid="letibot-secret-send"
-              disabled={busy || value === ''}
-              onClick={() => void sendValue(current, { value })}
-              className={cn(
-                'bg-surface-inverted text-text-inverted hover:bg-surface-inverted-hover min-h-10 rounded-lg px-3 py-1 text-sm font-medium md:min-h-0',
-                disabledInkClasses,
-              )}
-            >
-              {localize('com_ui_letibot_send')}
-            </button>
-            <button
-              type="button"
-              data-testid="letibot-secret-cancel"
-              disabled={busy}
-              onClick={() => void sendValue(current, { refuse: true })}
+              data-testid="letibot-card-reply-send"
+              disabled={busy || text.trim() === ''}
+              onClick={sendReply}
               className={cn(
                 'border-border-medium bg-surface-primary text-text-primary hover:bg-surface-tertiary min-h-10 rounded-lg border px-2.5 py-1 text-sm md:min-h-0',
                 disabledInkClasses,
               )}
             >
-              {localize('com_ui_cancel')}
+              {localize('com_ui_letibot_reply')}
             </button>
           </div>
-        </div>
-      )}
-      {!isValueCard(current) && current.choices.length > 0 && (
-        <div className="mt-2 flex flex-wrap gap-2">
-          {current.choices.map((choice, position) => (
-            <button
-              key={choice.index}
-              type="button"
-              data-testid={`letibot-choice-${choice.index}`}
-              disabled={busy}
-              onClick={() => submit(current, { choice: choice.index })}
-              className={cn(
-                'border-border-medium bg-surface-primary text-text-primary hover:bg-surface-tertiary min-h-10 min-w-10 rounded-lg border px-2.5 py-1 text-sm md:min-h-0 md:min-w-0',
-                disabledInkClasses,
-              )}
-            >
-              {position + 1}. {choice.label}
-            </button>
-          ))}
-        </div>
-      )}
-      {!isValueCard(current) && current.free_reply && (
-        <div className="mt-2 flex items-center gap-2">
-          <input
-            type="text"
-            data-testid="letibot-card-reply-input"
-            aria-label="Reply to this card"
-            placeholder="Reply to this card…"
-            value={text}
-            onChange={(event) => setText(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === 'Enter') {
-                event.preventDefault();
-                event.stopPropagation();
-                sendReply();
-              }
-            }}
-            className="border-border-medium bg-surface-primary text-text-primary placeholder:text-text-secondary min-h-10 min-w-0 flex-1 rounded-lg border px-2.5 py-1 text-sm md:min-h-0"
-          />
-          <button
-            type="button"
-            data-testid="letibot-card-reply-send"
-            disabled={busy || text.trim() === ''}
-            onClick={sendReply}
-            className={cn(
-              'border-border-medium bg-surface-primary text-text-primary hover:bg-surface-tertiary min-h-10 rounded-lg border px-2.5 py-1 text-sm md:min-h-0',
-              disabledInkClasses,
-            )}
+        )}
+        {error.length > 0 && (
+          <p
+            role="alert"
+            data-testid="letibot-card-error"
+            className="text-status-error mt-2 text-xs"
           >
-            {localize('com_ui_letibot_reply')}
-          </button>
-        </div>
-      )}
-      {error.length > 0 && (
-        <p role="alert" data-testid="letibot-card-error" className="text-status-error mt-2 text-xs">
-          {error}
-        </p>
-      )}
+            {error}
+          </p>
+        )}
+      </div>
     </div>
   );
 }
