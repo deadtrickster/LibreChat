@@ -194,3 +194,38 @@ One commit each:
 
 The rc-26 baseline that opened this file (82 passed, 142 failed on `v0.8.9-26`) is in the history
 at `1b00261852`.
+
+## Re-run on `chips-2` (`v0.8.9-31-chips2`, rc-30 plus the session chips)
+
+The same gate on `ebe32b3856` with the four chips commits: a fresh stack, 240 tests in 13.9 minutes,
+209 passed and 31 failed. The thirty cells above are the same cells with the same findings — the
+chips were never in the composer column, so losing a phone header button moved no tap target there.
+
+The thirty-first is `dock-12-options` at 320x640, one check:
+
+- overlap: `div "artifacts@stagingcard line e2e" covers div [letibot-card-dock] "Waiting cards" by 288x35px`
+
+The check compares the fixed and sticky layers, and that element is the sticky chat header — its text
+is the selector's seat name and the conversation's title. On the frame the check read, the dock reached
+35px up under it; the shot of the same cell shows the dock capped and clear of the header. The cap is
+measured in a layout effect (`CardDock.tsx`), so the first frame of a twelve-option card at 320 is
+uncapped, and what the check happens to catch is what it reports.
+
+It is not this branch's finding. The cell alone, on this branch's image and on the rc-30 image, same
+box, same mock:
+
+| run | image | 320x640 light | 320x640 dark |
+|---|---|---|---|
+| full gate | `v0.8.9-31-chips2` | fail | pass |
+| cell alone | `v0.8.9-31-chips2` | fail | fail |
+| cell alone | `v0.8.9-31-chips2` | fail | pass |
+| cell alone | `v0.8.9-31-chips2` | fail | pass |
+| cell alone | `v0.8.9-31-chips2` | pass | fail |
+| cell alone | `v0.8.9-30` | pass | pass |
+| cell alone | `v0.8.9-30` | pass | pass |
+| cell alone | `v0.8.9-30` | fail | pass |
+
+Both images flap, in both themes, with the same one element. This branch reaches it more often, which
+is what one more request per chat open on a phone — the permission points, read for the overflow
+menu — does to a window that was already a race. The fix is the dock's first frame being bounded
+before it is measured, not this branch's to make here.
