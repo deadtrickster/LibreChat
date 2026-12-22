@@ -55,8 +55,9 @@ A stack on top of LibreChat v0.8.9. Each patch is one commit with its tests.
 - **Fresh model list for a changing endpoint.** A custom endpoint's `models.fetchNoCache: true` skips
   the model-query cache for that endpoint, and `validateAgentModel` reloads its list once when a
   request names a model the list lacks. The client asks for the selected endpoint's list when the
-  model selector opens and on window focus, and a conversation keeps showing its own model name
-  even when the selector's list does not offer it yet.
+  model selector opens and on window focus, and the header's label follows the conversation: it
+  shows the conversation's own model name while the selector's list has not resolved its endpoint
+  or spec yet, and reads `Select a model` only for a conversation without a model.
 - **A custom endpoint's per-user key.** A custom endpoint with `apiKey: user_provided` is validated
   with the requesting user's own stored key, never a server key. When that key is missing, expired
   or unreadable the send is refused with `no_user_key`, `expired_user_key` or `invalid_user_key`
