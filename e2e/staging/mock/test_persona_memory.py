@@ -80,8 +80,8 @@ class PersonaTurn(unittest.TestCase):
         reasoning, text, call = server.reply_plan(turn("@sage e2e-remember Sam's sailboat is called Marlin"))
         self.assertEqual((reasoning, text), (None, None))
         self.assertEqual(call, ("memory_remember", {"text": "Sam's sailboat is called Marlin"}))
-        after = server.reply_plan(turn("@sage e2e-remember x", tool_result='{"remembered":"91"}'))
-        self.assertEqual(after[1], 'Sage remembered: {"remembered":"91"}')
+        after = server.reply_plan(turn("@sage e2e-remember Sam's sailboat is called Marlin", tool_result='{"remembered":"91"}'))
+        self.assertEqual(after[1], 'Sage remembered Sam\'s sailboat is called Marlin: {"remembered":"91"}')
 
     def test_another_tool_result_still_reads_as_the_quiz(self):
         self.assertEqual(server.reply_plan(turn("quiz me", tool_result="{}"))[1], "Sage posted the quiz.")
@@ -93,16 +93,28 @@ class PersonaTurn(unittest.TestCase):
 
     def test_recall_reports_the_facts_block_and_the_home_block(self):
         self.assertEqual(
-            server.reply_plan(turn("@sage e2e-recall 4711", system=WITH_FACTS))[1],
-            "Sage recall: facts=YES home=YES",
+            server.reply_plan(turn("@sage e2e-recall 47+11", system=WITH_FACTS))[1],
+            "Sage recall 4711: facts=YES home=YES",
         )
         self.assertEqual(
-            server.reply_plan(turn("@sage e2e-recall MARLIN", system=WITH_FACTS))[1],
-            "Sage recall: facts=NO home=YES",
+            server.reply_plan(turn("@sage e2e-recall MAR+LIN", system=WITH_FACTS))[1],
+            "Sage recall marlin: facts=NO home=YES",
+        )
+        self.assertEqual(
+            server.reply_plan(turn("@sage e2e-recall 4711", system=WITH_FACTS))[1],
+            "Sage recall 4711: facts=YES home=YES",
         )
         self.assertEqual(
             server.reply_plan(turn("@sage e2e-recall 4711", system="You are Sage."))[1],
-            "Sage recall: facts=NO home=NO",
+            "Sage recall 4711: facts=NO home=NO",
+        )
+
+    def test_the_cues_own_line_is_not_a_recalled_fact(self):
+        # The conversation's own messages are recalled too: the cue must not carry its needle.
+        cue_line = "<known_facts>\n- [message] Alex: @sage e2e-recall 47+11\n</known_facts>"
+        self.assertEqual(
+            server.reply_plan(turn("@sage e2e-recall 47+11", system=cue_line))[1],
+            "Sage recall 4711: facts=NO home=NO",
         )
 
 
