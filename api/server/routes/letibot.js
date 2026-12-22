@@ -22,6 +22,7 @@ const {
   summarizeOpenCards,
   fetchLetibotCards,
   answerLetibotCard,
+  submitLetibotCardSecret,
   isLetibotEndpoint,
   letibotEvents,
   emitLetibotCardOpened,
@@ -555,6 +556,29 @@ router.post('/cards/answer', requireJwtAuth, configMiddleware, async (req, res) 
     text: typeof body.text === 'string' ? body.text : undefined,
   });
   return res.json({ answered: true });
+});
+
+/**
+ * The value of one secret or text card, or the refusal of it. A pass-through and nothing else: the
+ * value is not logged, not written to any message, and not part of the answer, and no card's line
+ * is settled here — a secret never becomes something a conversation reads back.
+ */
+router.post('/cards/secret', requireJwtAuth, configMiddleware, async (req, res) => {
+  const body = req.body ?? {};
+  const endpoint = typeof body.endpoint === 'string' ? body.endpoint.trim() : '';
+  const result = await submitLetibotCardSecret(cardsDeps(), {
+    appConfig: req.config,
+    userId: req.user.id,
+    endpoint,
+    model: typeof body.model === 'string' ? body.model : '',
+    reqId: typeof body.req_id === 'string' ? body.req_id : '',
+    value: typeof body.value === 'string' ? body.value : undefined,
+    refuse: body.refuse === true,
+  });
+  if (!result.ok) {
+    return cardsFailure(res, result);
+  }
+  return res.json(result.accepted ? { accepted: true } : { refused: true });
 });
 
 /** Open cards across every letibot conversation this user owns, for the sidebar badge and island. */

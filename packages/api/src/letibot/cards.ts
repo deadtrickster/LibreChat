@@ -18,12 +18,15 @@ import { isUserProvided } from '~/utils';
 /** One card head-api holds open for a session, as `GET {baseURL}/cards` answers it. */
 export type LetibotCard = {
   req_id: string;
-  kind: 'question' | 'permission';
+  /** `sudo` and `secret` ask for a value that is only forwarded, `text` for a plain one. */
+  kind: 'question' | 'permission' | 'sudo' | 'secret' | 'text';
   title: string;
   body: string;
   choices: { index: number; label: string }[];
   free_reply: boolean;
   created_ms: number;
+  /** Whether the answer field hides what is typed; a secret is masked unless head-api says not. */
+  masked?: boolean;
   /** Whose card it is: the session's own, or a board question relayed onto it. */
   owner?: 'session' | 'board';
   /** The asking seat's handle (`name@box`), or a raw seat id head-api still sends. */
@@ -39,6 +42,10 @@ export type LetibotCardFailure = { ok: false; status: number; error: string };
 export type LetibotCardsResult = { ok: true; cards: LetibotCard[] } | LetibotCardFailure;
 /** On success, the card as head-api listed it just before the answer; null when it could not be read. */
 export type LetibotAnswerResult = { ok: true; card: LetibotCard | null } | LetibotCardFailure;
+/** Whether head-api took the value or the refusal. Nothing else comes back: never what was sent. */
+export type LetibotSecretResult =
+  | { ok: true; accepted: boolean }
+  | LetibotCardFailure;
 
 /** One conversation's open cards, as the sidebar badge and the island read them. */
 export type LetibotOpenConversation = {
@@ -78,11 +85,23 @@ export interface LetibotAnswerRequest extends LetibotCardsRequest {
   text?: string;
 }
 
+/**
+ * The value of one secret or text card, or the refusal of it. The value is a pass-through: it is
+ * handed to head-api and kept nowhere, so no log line, message or response may repeat it.
+ */
+export interface LetibotSecretRequest extends LetibotCardsRequest {
+  reqId: string;
+  value?: string;
+  refuse?: boolean;
+}
+
 const DEFAULT_ENDPOINT = 'letibot';
 const DEFAULT_TIMEOUT_MS = 15_000;
 /** How long the look at the card list may take before the answer goes on without it. */
 const ANSWER_PEEK_MS = 2_000;
 const MAX_MODEL_LENGTH = 512;
+/** A value is a password, not a document: a longer one is a mistake or an attack. */
+const MAX_VALUE_LENGTH = 4096;
 
 const present = (value: unknown): value is string =>
   typeof value === 'string' && value.trim() !== '';
@@ -108,6 +127,16 @@ function headError(data: unknown, fallback: string): string {
   return present(message) ? message.trim() : fallback;
 }
 
+/** head-api's card kinds. Anything else reads as a question, as an older sender's did. */
+const CARD_KINDS: readonly string[] = ['question', 'permission', 'sudo', 'secret', 'text'];
+const isCardKind = (value: unknown): value is LetibotCard['kind'] =>
+  typeof value === 'string' && CARD_KINDS.includes(value);
+
+/** Kinds whose answer is a value sent by the secret route, never a choice or a message. */
+const VALUE_KINDS: readonly LetibotCard['kind'][] = ['sudo', 'secret', 'text'];
+export const isValueCard = (card: LetibotCard | null | undefined): boolean =>
+  card != null && VALUE_KINDS.includes(card.kind);
+
 function parseCard(value: unknown): LetibotCard | null {
   if (typeof value !== 'object' || value === null) {
     return null;
@@ -129,12 +158,13 @@ function parseCard(value: unknown): LetibotCard | null {
     : [];
   return {
     req_id: card.req_id.trim(),
-    kind: card.kind === 'permission' ? 'permission' : 'question',
+    kind: isCardKind(card.kind) ? card.kind : 'question',
     title: present(card.title) ? card.title : '',
     body: present(card.body) ? card.body : '',
     choices,
     free_reply: card.free_reply !== false,
     created_ms: Number.isFinite(card.created_ms) ? (card.created_ms as number) : 0,
+    ...(typeof card.masked === 'boolean' ? { masked: card.masked } : {}),
     ...(card.owner === 'board' || card.owner === 'session' ? { owner: card.owner } : {}),
     ...(present(card.seat) ? { seat: card.seat } : {}),
     ...(present(card.seat_id) ? { seat_id: card.seat_id } : {}),
@@ -221,6 +251,9 @@ async function headCall(
   url: string,
   init: { method: string; body?: unknown },
   timeoutMs = deps.timeoutMs ?? DEFAULT_TIMEOUT_MS,
+  /** What the failure line may say. A value's own request names the failure and stops there: the
+   *  error text is somebody else's words and could carry what was sent. */
+  failureNote: string | null = null,
 ): Promise<HeadAnswer | null> {
   const fetchImpl = deps.fetchImpl ?? fetch;
   try {
@@ -238,7 +271,7 @@ async function headCall(
     return { status: response.status, data };
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
-    logger.warn('[letibot] head-api card request failed', message);
+    logger.warn('[letibot] head-api card request failed', failureNote ?? message);
     return null;
   }
 }
@@ -318,6 +351,11 @@ export async function answerLetibotCard(
     listed?.status === 200
       ? (parseCards(listed.data).find((entry) => entry.req_id === reqId) ?? null)
       : null;
+  /* A value card is answered by the secret route only. Here its answer would be written into the
+   * message that held the card, which is exactly what a secret is never allowed to become. */
+  if (isValueCard(card)) {
+    return { ok: false, status: 400, error: 'use_secret_route' };
+  }
   const body = hasChoice
     ? { model, req_id: reqId, choice }
     : { model, req_id: reqId, text: (text as string).trim() };
@@ -346,6 +384,65 @@ export async function answerLetibotCard(
     status: 502,
     error: headError(answer.data, 'letibot head-api could not take the answer'),
   };
+}
+
+/**
+ * Hand head-api the value of one secret or text card, or the refusal of it. The value passes
+ * through this process and is kept nowhere: it is never logged, never written to a message, and
+ * never part of the answer. A failure says what went wrong here and does not repeat what head-api
+ * said, because an error about a value is free to quote it. There is no look at the card list
+ * either: one request carries the value, and no other request may.
+ */
+export async function submitLetibotCardSecret(
+  deps: LetibotCardsDeps,
+  request: LetibotSecretRequest,
+): Promise<LetibotSecretResult> {
+  const { model, reqId, value, refuse } = request;
+  if (!present(model) || model.length > MAX_MODEL_LENGTH) {
+    return { ok: false, status: 400, error: 'model is required' };
+  }
+  if (!present(reqId)) {
+    return { ok: false, status: 400, error: 'req_id is required' };
+  }
+  const hasValue = present(value);
+  if (hasValue && (value as string).length > MAX_VALUE_LENGTH) {
+    return { ok: false, status: 400, error: 'the value is too long' };
+  }
+  if (hasValue && refuse === true) {
+    return { ok: false, status: 400, error: 'send a value or a refusal, not both' };
+  }
+  if (!hasValue && refuse !== true) {
+    return { ok: false, status: 400, error: 'value or refuse is required' };
+  }
+  const target = await resolveTarget(deps, request);
+  if (!target.ok) {
+    return target;
+  }
+  const body = hasValue
+    ? { model, req_id: reqId, value }
+    : { model, req_id: reqId, refuse: true as const };
+  const answer = await headCall(
+    deps,
+    target.apiKey,
+    `${target.baseURL}/cards/secret`,
+    { method: 'POST', body },
+    deps.timeoutMs ?? DEFAULT_TIMEOUT_MS,
+    'the secret request could not be made',
+  );
+  if (answer === null) {
+    return { ok: false, status: 502, error: 'letibot head-api is unreachable' };
+  }
+  if (answer.status === 200) {
+    const accepted = (answer.data as { accepted?: unknown } | null)?.accepted === true;
+    return { ok: true, accepted };
+  }
+  if (answer.status === 404) {
+    return { ok: false, status: 404, error: 'stale' };
+  }
+  if (answer.status === 400) {
+    return { ok: false, status: 400, error: 'this card does not take a value' };
+  }
+  return { ok: false, status: 502, error: 'letibot head-api could not take the value' };
 }
 
 /**

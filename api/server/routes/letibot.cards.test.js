@@ -8,7 +8,7 @@ const request = require('supertest');
 const mongoose = require('mongoose');
 const { MongoMemoryServer } = require('mongodb-memory-server');
 
-const { createModels } = require('@librechat/data-schemas');
+const { createModels, logger } = require('@librechat/data-schemas');
 createModels(mongoose);
 const { letibotEvents, LETIBOT_CARD_OPENED } = require('@librechat/api');
 const { parseLetibotSegments } = require('librechat-data-provider');
@@ -50,12 +50,55 @@ function headAnswers(status, body) {
   );
 }
 
-/** head-api as the answer route meets it: the card list on GET, the answer on POST. */
-function headRoutes({ cards = [], answered = { status: 200, body: { answered: true } } } = {}) {
+/**
+ * head-api as the answer route meets it: the card list on GET, the answer on POST, and the secret
+ * on the secret route — which is a different answer and may be refused differently.
+ */
+function headRoutes(
+  {
+    cards = [],
+    answered = { status: 200, body: { answered: true } },
+    secret = { status: 200, body: { accepted: true } },
+  } = {},
+) {
   fetchMock.mockImplementation((url, init = {}) => {
-    const reply = init.method === 'POST' ? answered : { status: 200, body: { cards } };
+    const reply =
+      init.method === 'POST'
+        ? String(url).endsWith('/cards/secret')
+          ? secret
+          : answered
+        : { status: 200, body: { cards } };
     return Promise.resolve({ status: reply.status, json: () => Promise.resolve(reply.body) });
   });
+}
+
+/** Every word the logger is handed while the block runs, so a test can prove a value never was. */
+async function loggedWhile(run) {
+  const lines = [];
+  const names = ['debug', 'info', 'warn', 'error', 'verbose', 'silly', 'http', 'fatal', 'trace'];
+  const spies = names
+    .filter((method) => typeof logger[method] === 'function')
+    .map((method) =>
+      jest.spyOn(logger, method).mockImplementation((...args) => {
+        lines.push(args.map((arg) => (typeof arg === 'string' ? arg : String(arg))).join(' '));
+      }),
+    );
+  try {
+    await run();
+  } finally {
+    spies.forEach((spy) => spy.mockRestore());
+  }
+  return lines.join('\n');
+}
+
+/** Every document of every collection as text: everything this process kept. */
+async function databaseDump() {
+  const names = (await mongoose.connection.db.listCollections().toArray()).map((c) => c.name);
+  const parts = [];
+  for (const name of names) {
+    parts.push(JSON.stringify(await mongoose.connection.db.collection(name).find({}).toArray()));
+  }
+  return parts.join('\n');
 }
 
 const calls = () => fetchMock.mock.calls.map(([url, init]) => `${init.method} ${url}`);
@@ -73,6 +116,20 @@ const CARD = {
   free_reply: true,
   created_ms: 1734567890000,
 };
+
+/** A card that asks for a secret: its answer goes by `/cards/secret` and is kept nowhere. */
+const SECRET_CARD = {
+  req_id: 'secret-1',
+  kind: 'secret',
+  title: 'Password requested by box1',
+  body: 'sudo systemctl restart example.service (box1)',
+  choices: [],
+  free_reply: false,
+  masked: true,
+  created_ms: 1734567890000,
+};
+/** A stand-in for a real secret: nothing may keep it, log it, or say it back. */
+const SENTINEL = 'sentinel-only-value-7f3a9c';
 
 const FENCE_CARD = {
   version: 1,
@@ -104,6 +161,10 @@ const cardsUrl = (query = '') =>
 const answer = (body) =>
   request(app)
     .post('/api/letibot/cards/answer')
+    .send({ endpoint: ENDPOINT, model: MODEL, ...body });
+const sendSecret = (body) =>
+  request(app)
+    .post('/api/letibot/cards/secret')
     .send({ endpoint: ENDPOINT, model: MODEL, ...body });
 
 const calledUrl = (call = 0) => fetchMock.mock.calls[call][0];
@@ -192,6 +253,23 @@ describe('GET /api/letibot/cards', () => {
     headAnswers(200, { cards: [board] });
     const res = await request(app).get(cardsUrl()).expect(200);
     expect(res.body).toEqual({ cards: [board] });
+  });
+
+  test('a sudo, secret or text card keeps its kind and its masked flag', async () => {
+    await storeKey();
+    const { masked, ...unmasked } = SECRET_CARD;
+    const cards = [
+      SECRET_CARD,
+      { ...SECRET_CARD, req_id: 'sudo-1', kind: 'sudo', masked: false },
+      { ...unmasked, req_id: 'text-1', kind: 'text', title: 'Name the branch' },
+    ];
+    headAnswers(200, { cards });
+    const res = await request(app).get(cardsUrl()).expect(200);
+    expect(res.body.cards.map((card) => [card.kind, card.masked])).toEqual([
+      ['secret', true],
+      ['sudo', false],
+      ['text', undefined],
+    ]);
   });
 
   test('refuses a user with no stored key and asks head-api nothing', async () => {
@@ -420,6 +498,101 @@ describe('POST /api/letibot/cards/answer', () => {
       expect(cardsOf(stored.text)[0].settled).toBe(false);
       expect(stored.metadata?.letibotResolved).toBeUndefined();
     }
+  });
+});
+
+describe('POST /api/letibot/cards/secret', () => {
+  test('passes the value to head-api with the user key and answers accepted', async () => {
+    await storeKey();
+    headRoutes({ cards: [SECRET_CARD] });
+    const res = await sendSecret({ req_id: 'secret-1', value: SENTINEL }).expect(200);
+    expect(res.body).toEqual({ accepted: true });
+    expect(calls()).toEqual([`POST ${HEAD}/cards/secret`]);
+    const [url, init] = postCalls()[0];
+    expect(url).toBe(`${HEAD}/cards/secret`);
+    expect(JSON.parse(init.body)).toEqual({ model: MODEL, req_id: 'secret-1', value: SENTINEL });
+    expect(init.headers.authorization).toBe(`Bearer ${USER_TOKEN}`);
+  });
+
+  test('the value reaches no logger, no collection and no response', async () => {
+    await storeKey();
+    headRoutes({ cards: [SECRET_CARD] });
+    let res;
+    const logged = await loggedWhile(async () => {
+      res = await sendSecret({ req_id: 'secret-1', value: SENTINEL });
+    });
+    expect(res.status).toBe(200);
+    expect(logged).not.toContain(SENTINEL);
+    expect(JSON.stringify(res.body)).not.toContain(SENTINEL);
+    expect(await databaseDump()).not.toContain(SENTINEL);
+  });
+
+  test('a head-api failure still never says the value back', async () => {
+    await storeKey();
+    headRoutes({ cards: [SECRET_CARD], secret: { status: 502, body: { error: 'head is down' } } });
+    let res;
+    const logged = await loggedWhile(async () => {
+      res = await sendSecret({ req_id: 'secret-1', value: SENTINEL });
+    });
+    expect(res.status).toBe(502);
+    expect(logged).not.toContain(SENTINEL);
+    expect(JSON.stringify(res.body)).not.toContain(SENTINEL);
+  });
+
+  test('a refusal sends refuse and no value', async () => {
+    await storeKey();
+    headRoutes({ cards: [SECRET_CARD], secret: { status: 200, body: { refused: true } } });
+    const res = await sendSecret({ req_id: 'secret-1', refuse: true }).expect(200);
+    expect(res.body).toEqual({ refused: true });
+    expect(JSON.parse(postCalls()[0][1].body)).toEqual({
+      model: MODEL,
+      req_id: 'secret-1',
+      refuse: true,
+    });
+  });
+
+  test("head-api's 404 stale passes through as 404", async () => {
+    await storeKey();
+    headRoutes({ cards: [], secret: { status: 404, body: { error: 'stale' } } });
+    const res = await sendSecret({ req_id: 'gone', value: SENTINEL }).expect(404);
+    expect(res.body).toEqual({ error: 'stale' });
+  });
+
+  test('a card that is not a secret or text card is refused as 400, in our own words', async () => {
+    await storeKey();
+    headRoutes({
+      cards: [CARD],
+      secret: { status: 400, body: { error: `not a secret card: ${SENTINEL}` } },
+    });
+    const res = await sendSecret({ req_id: 'req-1', value: SENTINEL }).expect(400);
+    expect(res.body).toEqual({ error: 'this card does not take a value' });
+  });
+
+  test('a value or a refusal is required, never both, and head-api is asked nothing', async () => {
+    await storeKey();
+    headRoutes({ cards: [SECRET_CARD] });
+    await sendSecret({ req_id: 'secret-1' }).expect(400);
+    await sendSecret({ req_id: 'secret-1', value: '' }).expect(400);
+    await sendSecret({ req_id: 'secret-1', value: SENTINEL, refuse: true }).expect(400);
+    await sendSecret({ req_id: 'secret-1', value: 'x'.repeat(5000) }).expect(400);
+    await sendSecret({ value: SENTINEL }).expect(400);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  test('a user with no stored key is refused and head-api is asked nothing', async () => {
+    headRoutes({ cards: [SECRET_CARD] });
+    const res = await sendSecret({ req_id: 'secret-1', value: SENTINEL }).expect(400);
+    expect(res.body).toEqual({ error: 'no_user_key' });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  test('a secret card answered on /cards/answer is refused use_secret_route', async () => {
+    await storeKey();
+    headRoutes({ cards: [SECRET_CARD] });
+    const res = await answer({ req_id: 'secret-1', text: SENTINEL }).expect(400);
+    expect(res.body).toEqual({ error: 'use_secret_route' });
+    expect(calls()).toEqual([`GET ${HEAD}/cards?model=${encodeURIComponent(MODEL)}`]);
+    expect(await databaseDump()).not.toContain(SENTINEL);
   });
 });
 
