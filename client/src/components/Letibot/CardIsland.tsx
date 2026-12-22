@@ -51,7 +51,7 @@ export default function LetibotCardIsland() {
           type="button"
           data-testid="letibot-card-island-open"
           onClick={open}
-          className="flex min-w-0 flex-1 items-center gap-2 text-start md:flex-initial"
+          className="flex min-h-10 min-w-0 flex-1 items-center gap-2 text-start md:min-h-0 md:flex-initial"
         >
           <span
             className="bg-status-warning inline-block h-2 w-2 shrink-0 rounded-full"
@@ -64,7 +64,7 @@ export default function LetibotCardIsland() {
           data-testid="letibot-card-island-dismiss"
           aria-label="Dismiss"
           onClick={() => setDismissed((previous) => [...previous, signatureOf(target)])}
-          className="text-text-secondary hover:text-text-primary shrink-0 px-1"
+          className="text-text-secondary hover:text-text-primary inline-flex min-h-10 min-w-10 shrink-0 items-center justify-center md:min-h-0 md:min-w-0 md:px-1"
         >
           ×
         </button>

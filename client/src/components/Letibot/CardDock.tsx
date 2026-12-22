@@ -74,7 +74,8 @@ export type LetibotCardDockProps = {
  * The waiting cards of a letibot session, pinned above the composer one at a time. Arrows skip
  * between cards; a choice, a digit or the card's own reply answers exactly the card on screen by
  * its `req_id`. The composer above stays a plain prompt box. A message's card line asks for one
- * card here: the dock shows it, and shows itself if it was hidden.
+ * card here: the dock shows it, and shows itself if it was hidden. Below md every control is a
+ * 40x40 target for a finger; from md the same controls are compact.
  */
 export default function LetibotCardDock({
   conversationId,
@@ -322,7 +323,7 @@ export default function LetibotCardDock({
         data-testid="letibot-card-pill"
         aria-label={`Show ${pillLabel(cards.length)}`}
         onClick={show}
-        className="border-border-medium bg-surface-secondary text-text-primary hover:bg-surface-tertiary mx-4 mb-2 inline-flex items-center gap-1.5 self-start rounded-full border px-3 py-1 text-xs font-medium shadow-sm"
+        className="border-border-medium bg-surface-secondary text-text-primary hover:bg-surface-tertiary mx-4 mb-2 inline-flex min-h-10 items-center gap-1.5 self-start rounded-full border px-3 py-1 text-xs font-medium shadow-sm md:min-h-0"
       >
         <span className="bg-status-warning inline-block h-2 w-2 rounded-full" aria-hidden="true" />
         {pillLabel(cards.length)}
@@ -446,7 +447,7 @@ export default function LetibotCardDock({
           disabled={cards.length < 2}
           onClick={() => move(-1)}
           className={cn(
-            'text-text-secondary hover:text-text-primary inline-flex h-7 min-w-7 items-center justify-center rounded-md text-lg leading-none',
+            'text-text-secondary hover:text-text-primary inline-flex h-10 min-w-10 items-center justify-center rounded-md text-lg leading-none md:h-7 md:min-w-7',
             disabledInkClasses,
           )}
         >
@@ -459,7 +460,7 @@ export default function LetibotCardDock({
           disabled={cards.length < 2}
           onClick={() => move(1)}
           className={cn(
-            'text-text-secondary hover:text-text-primary inline-flex h-7 min-w-7 items-center justify-center rounded-md text-lg leading-none',
+            'text-text-secondary hover:text-text-primary inline-flex h-10 min-w-10 items-center justify-center rounded-md text-lg leading-none md:h-7 md:min-w-7',
             disabledInkClasses,
           )}
         >
@@ -470,7 +471,7 @@ export default function LetibotCardDock({
           data-testid="letibot-card-hide"
           aria-label="Hide cards"
           onClick={hide}
-          className="text-text-secondary hover:text-text-primary"
+          className="text-text-secondary hover:text-text-primary inline-flex min-h-10 min-w-10 items-center justify-center rounded-md md:min-h-0 md:min-w-0"
         >
           ×
         </button>
@@ -514,7 +515,7 @@ export default function LetibotCardDock({
                   }
                 }
               }}
-              className="border-border-medium bg-surface-primary text-text-primary placeholder:text-text-secondary min-w-0 flex-1 rounded-lg border px-2.5 py-1 text-sm"
+              className="border-border-medium bg-surface-primary text-text-primary placeholder:text-text-secondary min-h-10 min-w-0 flex-1 rounded-lg border px-2.5 py-1 text-sm md:min-h-0"
             />
             {isMaskedCard(current) && (
               <button
@@ -525,7 +526,7 @@ export default function LetibotCardDock({
                 disabled={busy}
                 onClick={() => setRevealed((shown) => !shown)}
                 className={cn(
-                  'text-text-secondary hover:text-text-primary inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg',
+                  'text-text-secondary hover:text-text-primary inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg md:h-7 md:w-7',
                   disabledInkClasses,
                 )}
               >
@@ -540,7 +541,7 @@ export default function LetibotCardDock({
               disabled={busy || value === ''}
               onClick={() => void sendValue(current, { value })}
               className={cn(
-                'bg-surface-inverted text-text-inverted hover:bg-surface-inverted-hover rounded-lg px-3 py-1 text-sm font-medium',
+                'bg-surface-inverted text-text-inverted hover:bg-surface-inverted-hover min-h-10 rounded-lg px-3 py-1 text-sm font-medium md:min-h-0',
                 disabledInkClasses,
               )}
             >
@@ -552,7 +553,7 @@ export default function LetibotCardDock({
               disabled={busy}
               onClick={() => void sendValue(current, { refuse: true })}
               className={cn(
-                'border-border-medium bg-surface-primary text-text-primary hover:bg-surface-tertiary rounded-lg border px-2.5 py-1 text-sm',
+                'border-border-medium bg-surface-primary text-text-primary hover:bg-surface-tertiary min-h-10 rounded-lg border px-2.5 py-1 text-sm md:min-h-0',
                 disabledInkClasses,
               )}
             >
@@ -571,7 +572,7 @@ export default function LetibotCardDock({
               disabled={busy}
               onClick={() => submit(current, { choice: choice.index })}
               className={cn(
-                'border-border-medium bg-surface-primary text-text-primary hover:bg-surface-tertiary rounded-lg border px-2.5 py-1 text-sm',
+                'border-border-medium bg-surface-primary text-text-primary hover:bg-surface-tertiary min-h-10 min-w-10 rounded-lg border px-2.5 py-1 text-sm md:min-h-0 md:min-w-0',
                 disabledInkClasses,
               )}
             >
@@ -596,7 +597,7 @@ export default function LetibotCardDock({
                 sendReply();
               }
             }}
-            className="border-border-medium bg-surface-primary text-text-primary placeholder:text-text-secondary min-w-0 flex-1 rounded-lg border px-2.5 py-1 text-sm"
+            className="border-border-medium bg-surface-primary text-text-primary placeholder:text-text-secondary min-h-10 min-w-0 flex-1 rounded-lg border px-2.5 py-1 text-sm md:min-h-0"
           />
           <button
             type="button"
@@ -604,7 +605,7 @@ export default function LetibotCardDock({
             disabled={busy || text.trim() === ''}
             onClick={sendReply}
             className={cn(
-              'border-border-medium bg-surface-primary text-text-primary hover:bg-surface-tertiary rounded-lg border px-2.5 py-1 text-sm',
+              'border-border-medium bg-surface-primary text-text-primary hover:bg-surface-tertiary min-h-10 rounded-lg border px-2.5 py-1 text-sm md:min-h-0',
               disabledInkClasses,
             )}
           >
