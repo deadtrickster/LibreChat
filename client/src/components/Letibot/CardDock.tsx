@@ -52,6 +52,8 @@ export type LetibotCardDockProps = {
   model?: string | null;
   /** The conversation's turn is in flight; a card raised during it is listed once it ends. */
   generationActive?: boolean;
+  /** The answer unblocked a turn that is still running: called so the chat streams the rest of it. */
+  onFollow?: () => void;
 };
 
 /**
@@ -65,6 +67,7 @@ export default function LetibotCardDock({
   endpoint,
   model,
   generationActive = false,
+  onFollow,
 }: LetibotCardDockProps) {
   const isLetibot = endpoint === LETIBOT_ENDPOINT;
   const active = isLetibot && !!conversationId && !!model;
@@ -174,7 +177,7 @@ export default function LetibotCardDock({
           ...payload,
         },
         {
-          onSuccess: () => {
+          onSuccess: (result) => {
             setText('');
             setSelectedId(neighbour && neighbour !== card.req_id ? neighbour : null);
             /* The server settled the message that held this card, so its line reads answered once
@@ -182,12 +185,26 @@ export default function LetibotCardDock({
             if (!generationActive && conversationId) {
               void queryClient.invalidateQueries([QueryKeys.messages, conversationId]);
             }
+            if (result.follow === true) {
+              onFollow?.();
+            }
           },
           onError: (mutationError) => setError(errorText(mutationError)),
         },
       );
     },
-    [active, answer, cards, conversationId, endpoint, generationActive, index, model, queryClient],
+    [
+      active,
+      answer,
+      cards,
+      conversationId,
+      endpoint,
+      generationActive,
+      index,
+      model,
+      onFollow,
+      queryClient,
+    ],
   );
 
   if (isLoading || !current) {
