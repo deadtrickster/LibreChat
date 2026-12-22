@@ -119,6 +119,9 @@ export async function headCall(
   url: string,
   init: { method: string; body?: unknown },
   timeoutMs: number = deps.timeoutMs ?? DEFAULT_TIMEOUT_MS,
+  /** What the failure line may say. A value's own request names the failure and stops there: the
+   *  error text is somebody else's words and could carry what was sent. */
+  failureNote: string | null = null,
 ): Promise<HeadAnswer | null> {
   const fetchImpl = deps.fetchImpl ?? fetch;
   try {
@@ -136,7 +139,7 @@ export async function headCall(
     return { status: response.status, data };
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
-    logger.warn('[letibot] head-api request failed', message);
+    logger.warn('[letibot] head-api request failed', failureNote ?? message);
     return null;
   }
 }
