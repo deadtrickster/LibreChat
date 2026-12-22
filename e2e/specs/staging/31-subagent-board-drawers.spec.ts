@@ -386,10 +386,6 @@ test('a child row opens its transcript, paged, with tool rows drawn as the chat 
     const items = transcript.locator('[data-testid="letibot-child-row-item"]');
     await expect(items).toHaveCount(30);
     await expect(items.first().locator('[data-row]')).toHaveAttribute('data-row', '10');
-    // A tool row is the chat's own tool row, from the version 2 fence, with the label it carries.
-    const tool = transcript.getByTestId('letibot-tool');
-    await expect(tool).toHaveCount(1);
-    await expect(tool).toHaveAttribute('data-outcome', 'ok');
     await expect(transcript).toContainText('prompt 12');
     await expect(transcript).toContainText('Step 13:');
     // The whole payload: the mock saw the page and its cursor.
@@ -402,6 +398,11 @@ test('a child row opens its transcript, paged, with tool rows drawn as the chat 
     await transcript.getByTestId('letibot-child-load-older').click();
     await expect(items).toHaveCount(40);
     await expect(items.first().locator('[data-row]')).toHaveAttribute('data-row', '0');
+    // The older page is where the child's tool call lives: a tool row is the chat's own tool row,
+    // drawn from the version 2 fence, with the outcome that fence carries.
+    const tool = transcript.getByTestId('letibot-tool');
+    await expect(tool).toHaveCount(1);
+    await expect(tool).toHaveAttribute('data-outcome', 'ok');
     const older = log.filter((entry) => entry.path.includes('before=10'));
     expect(older.length).toBeGreaterThanOrEqual(1);
     await expect(transcript.getByTestId('letibot-child-load-older')).toHaveCount(0);
@@ -444,11 +445,13 @@ test('the board: a model row is read-only, an operator row ticks, a new row land
         status: 'completed',
         move: true,
       });
-    // The board reads back the daemon's rows.
-    const after: { todos: { content: string; status: string }[] } = await (
+    // The board reads back the daemon's rows: the state names them per session.
+    const after: { todos: Record<string, { content: string; status: string }[]> } = await (
       await mock.get('/_mock/head/state')
     ).json();
-    expect(after.todos.find((row) => row.content === 'Write the golden')?.status).toBe('completed');
+    expect(after.todos[SESSION]?.find((row) => row.content === 'Write the golden')?.status).toBe(
+      'completed',
+    );
     await shot(page, 'drawers', 'drawer-board-1440x900-light', testInfo);
 
     // A new row, from the form.
@@ -509,9 +512,14 @@ for (const [width, height] of VIEWPORTS) {
       const panel = (await drawer(page).boundingBox())!;
       const composerBox = (await composer(page).boundingBox())!;
       if (narrow) {
-        // The sheet sits above the composer: its floor is the composer's top edge, give or take a
-        // pixel, and the composer is still on screen below it.
-        expect(panel.y + panel.height).toBeLessThanOrEqual(composerBox.y + 1);
+        // The sheet rests on the composer's top edge, give or take a pixel, and the composer is
+        // still on screen below it. Polled: the dialog's opening animation moves the sheet.
+        await expect
+          .poll(async () => {
+            const box = (await drawer(page).boundingBox())!;
+            return Math.round(box.y + box.height - composerBox.y);
+          })
+          .toBeLessThanOrEqual(1);
         expect(composerBox.y + composerBox.height).toBeLessThanOrEqual(height + 1);
         expect(panel.y).toBeGreaterThanOrEqual(0);
         await expect(composer(page)).toBeInViewport();
