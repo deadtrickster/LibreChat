@@ -12,6 +12,10 @@ import { MessageSurfaceContext } from '~/components/Chat/Messages/ui/surface';
 import DragDropWrapper from '~/components/Chat/Input/Files/DragDropWrapper';
 import UndockedArtifacts from '~/components/Artifacts/UndockedArtifacts';
 import { artifactsUndocked } from '~/components/Artifacts/state';
+import { SessionDrawerPanel, LetibotDrawerSheetHost } from '~/components/Letibot/SessionDrawer';
+import { useLetibotDrawer } from '~/components/Letibot/drawerState';
+import useScaledMaxWidth from '~/hooks/useScaledMaxWidth';
+import { ARTIFACTS_SHEET_MAX_WIDTH } from '~/utils/breakpoints';
 import { EditorProvider, ArtifactsProvider } from '~/Providers';
 import { SidePanelGroup } from '~/components/SidePanel';
 import AppChatSurface from '~/components/Chat/Surface';
@@ -74,6 +78,13 @@ export default function Presentation({
   }, [conversationId, setSelectedSubagent]);
 
   const { data: startupConfig, isSuccess: hasStartupConfig } = useGetStartupConfig();
+  const drawerEndpoint = conversationEndpoint as string | undefined;
+  const drawerModel = useRecoilValue(store.conversationByIndex(0))?.model;
+  const drawer = useLetibotDrawer(drawerEndpoint, drawerModel);
+  const closeDrawer = drawer.close;
+  /* Under the side panel's sheet threshold `SidePanelGroup` would draw the drawer as a full-screen
+   * overlay; there the drawer is the bottom sheet instead, which leaves the composer on screen. */
+  const sidePanelLayout = !useScaledMaxWidth(ARTIFACTS_SHEET_MAX_WIDTH);
 
   useEffect(() => migrateStoredFileDeletions(), []);
 
@@ -129,8 +140,33 @@ export default function Presentation({
   }, [conversationId, selectedSubagent]);
 
   /* Undocked, the pane renders into its own window: the side panel gives its
-   * width back to the conversation instead of holding an empty column. */
-  const panelElement = (isUndocked ? null : artifactsElement) ?? subagentElement;
+   * width back to the conversation instead of holding an empty column. The session
+   * drawer takes the same slot when nothing else holds it, so the chat keeps its column. */
+  const drawerElement = useMemo(
+    () =>
+      drawer.open &&
+      drawer.applies &&
+      sidePanelLayout &&
+      artifactsElement == null &&
+      subagentElement == null ? (
+        <SessionDrawerPanel
+          endpoint={drawerEndpoint ?? ''}
+          model={drawerModel ?? ''}
+          onClose={closeDrawer}
+        />
+      ) : null,
+    [
+      drawer.open,
+      drawer.applies,
+      sidePanelLayout,
+      artifactsElement,
+      subagentElement,
+      drawerEndpoint,
+      drawerModel,
+      closeDrawer,
+    ],
+  );
+  const panelElement = (isUndocked ? null : artifactsElement) ?? subagentElement ?? drawerElement;
 
   return (
     <DragDropWrapper className="bg-surface-canvas relative flex w-full grow overflow-hidden">
@@ -157,6 +193,8 @@ export default function Presentation({
           {isUndocked && artifactsElement != null && (
             <UndockedArtifacts hidden={routePending}>{artifactsElement}</UndockedArtifacts>
           )}
+          {/* Below md the drawer is a sheet over the chat, stopping above the composer. */}
+          <LetibotDrawerSheetHost endpoint={drawerEndpoint} model={drawerModel} />
         </EditorProvider>
       </AppChatSurface>
     </DragDropWrapper>
