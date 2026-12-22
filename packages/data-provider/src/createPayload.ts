@@ -39,6 +39,7 @@ export default function createPayload(submission: t.TSubmission) {
     clientRequestId,
     recoverySteerId,
     expectedPredecessorCreatedAt,
+    letibot,
   } = submission;
   const { conversationId } = s.tConvoUpdateSchema.parse(conversation);
   const { endpoint } = endpointOption;
@@ -58,8 +59,9 @@ export default function createPayload(submission: t.TSubmission) {
     addedConvo,
     isTemporary,
     /** A compaction borrows the regenerate shape client-side only: the server
-     *  must see it as a compaction, never as a regenerated user turn. */
-    isRegenerate: compact === true ? undefined : isRegenerate,
+     *  must see it as a compaction, never as a regenerated user turn. A letibot
+     *  follow borrows it for the same reason — neither turn has a user message. */
+    isRegenerate: compact === true || letibot?.follow === true ? undefined : isRegenerate,
     ...(compact === true && { compact: true }),
     editedContent,
     ...(isEdited && { isEdited: true }),
@@ -71,6 +73,8 @@ export default function createPayload(submission: t.TSubmission) {
     codeEnvironmentMode,
     codeWorkspaces,
     timezone: getUserTimezone(),
+    /** A letibot follow-on turn: the endpoint streams the session's running turn and takes no prompt. */
+    letibot,
     clientRequestId,
     recoverySteerId,
     expectedPredecessorCreatedAt,
