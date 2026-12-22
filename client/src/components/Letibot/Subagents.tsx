@@ -65,6 +65,7 @@ export function ChildRow({
 }) {
   const title = child.title !== '' ? child.title : child.id;
   const preview = child.last_message_preview !== '' ? child.last_message_preview : child.model;
+  const localize = useLocalize();
   return (
     <li>
       <button
@@ -86,8 +87,10 @@ export function ChildRow({
             {preview}
           </span>
         </span>
-        <span className="text-text-secondary shrink-0 text-xs">
-          {relativeActivity(child.started_ms, locale)}
+        {/* The dot alone is a colour, and a colour is not a word: the state is read as text too. */}
+        <span className="text-text-secondary flex shrink-0 flex-col items-end gap-0.5 text-xs">
+          <span>{childStateLabel(localize, child.state)}</span>
+          <span>{relativeActivity(child.started_ms, locale)}</span>
         </span>
       </button>
     </li>

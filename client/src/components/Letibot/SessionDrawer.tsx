@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useAtom, useAtomValue, useSetAtom } from 'jotai';
 import { Dialog, DialogContent, DialogTitle, useMediaQuery } from '@librechat/client';
@@ -175,20 +175,28 @@ function DrawerBody({
 }
 
 /**
- * The composer band's top edge, in viewport pixels, as it is now. A phone's sheet is capped to it,
- * so the drawer never covers the composer; on desktop it is not read.
+ * The composer's top edge, in viewport pixels, and how far that is from the viewport floor, as
+ * they are now: the phone's sheet rests on the edge and is capped above it, so the composer stays
+ * on screen under the drawer. On desktop it is not read.
  */
-function useComposerTop(enabled: boolean): number | null {
-  const [top, setTop] = useState<number | null>(null);
-  useEffect(() => {
+function useComposerBand(enabled: boolean): { top: number; floor: number } | null {
+  const [band, setBand] = useState<{ top: number; floor: number } | null>(null);
+  /* Measured in a layout effect so the sheet's first paint already rests on the composer: with a
+     passive effect it opens at the viewport floor, covering it, and moves up a frame later. */
+  useLayoutEffect(() => {
     if (!enabled) {
       return;
     }
     let frame = 0;
-    const bands = () => Array.from(document.querySelectorAll('[data-composer-band]'));
+    const bands = () => Array.from(document.querySelectorAll('[data-testid="composer-surface"]'));
     const measure = () => {
-      const band = bands()[0];
-      setTop(band ? band.getBoundingClientRect().top : null);
+      const surface = bands()[0];
+      if (!surface) {
+        setBand(null);
+        return;
+      }
+      const top = surface.getBoundingClientRect().top;
+      setBand({ top, floor: Math.max(0, window.innerHeight - top) });
     };
     const schedule = () => {
       cancelAnimationFrame(frame);
@@ -196,8 +204,8 @@ function useComposerTop(enabled: boolean): number | null {
     };
     measure();
     const observer = new ResizeObserver(schedule);
-    for (const band of bands()) {
-      observer.observe(band);
+    for (const surface of bands()) {
+      observer.observe(surface);
     }
     window.addEventListener('resize', schedule);
     return () => {
@@ -206,7 +214,7 @@ function useComposerTop(enabled: boolean): number | null {
       window.removeEventListener('resize', schedule);
     };
   }, [enabled]);
-  return top;
+  return band;
 }
 
 /**
@@ -230,20 +238,23 @@ export default function LetibotSessionDrawerSheet({
   onClose: () => void;
 }) {
   const narrow = useMediaQuery(NARROW_QUERY);
-  const composerTop = useComposerTop(open && narrow);
+  const composerBand = useComposerBand(open && narrow);
 
   if (!open || !narrow) {
     return null;
   }
 
-  /* The sheet's floor is the composer's top edge; with no band to read it keeps to 70vh. The
-     ceiling leaves the header (3.25rem) clear. The dialog owns its geometry and its scrim; the
-     surface itself is the wrapper's, so the content element carries layout only. */
+  /* The sheet's floor is the composer's top edge and its bottom rests there, not on the viewport
+     floor: with `bottom-0` a cap alone would still cover the composer. With no composer to read it
+     keeps to 70vh. The ceiling leaves the header (3.25rem) clear. The dialog owns its geometry and
+     its scrim; the surface itself is the wrapper's, so the content element carries layout only. */
   const ceiling = 56;
-  const style =
-    composerTop != null
-      ? { maxHeight: `${Math.max(160, Math.floor(composerTop) - ceiling)}px` }
-      : undefined;
+  const style = composerBand
+    ? {
+        bottom: `${Math.round(composerBand.floor)}px`,
+        maxHeight: `${Math.max(160, Math.floor(composerBand.top) - ceiling)}px`,
+      }
+    : { maxHeight: '70vh' };
   return (
     <Dialog open={open} onOpenChange={(next) => (next ? undefined : onClose())}>
       <DialogContent
