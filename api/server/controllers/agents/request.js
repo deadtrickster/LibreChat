@@ -66,6 +66,7 @@ const {
   getSteerRecoveryFailure,
   deleteAgentCheckpoint,
   createMCPRuntimeRequestBody,
+  isLetibotFollowRequest,
   resolveRunCodeWorkspaces,
   logGenerationStartFailure,
   isAgentEventRetentionActive,
@@ -135,7 +136,10 @@ const {
 } = require('~/server/services/MCPRequestContext');
 const { logViolation } = require('~/cache');
 const { recordScheduleOutcome, isScheduleLive } = require('~/server/services/Schedules');
-const settleTriggeredRun = require('~/server/services/Events/settle');
+/** The run sees only the MCP runtime's body, never the chat request: a letibot follow-on turn,
+ *  which the request marks, carries its marker on that body or the endpoint is asked for a prompt. */
+const withFollowMarker = (body, req) =>
+  isLetibotFollowRequest(req.body) ? { ...body, letibot: req.body.letibot } : body;
 const {
   saveMessage,
   getPersistedPrivateTextId,
@@ -1826,35 +1830,25 @@ async function continueRequest({
   updateChatTurnState(req, { projection: getAgentEventTriggerProjection(agentEventDelivery) });
 
   try {
-    const [context, anchor] = await Promise.all([
-      chatProjectContextPromise,
-      conversationAnchorPromise,
-    ]);
-    assertChatProjectInstructions({ context, filters: req.config?.filters });
-    ({ parent: parentMessageId, epoch: appendEpoch } = await prepareForegroundAppend({
-      req,
-      userId,
-      conversationId,
-      parent: parentMessageId,
-      isNewConvo,
-      isRecoveredSteerRequest,
-      maxTurns: req.config?.endpoints?.agents?.backgroundTasks?.completionAppendMaxTurns,
-      getMessages,
-      getEpoch: () => GenerationJobManager.getGenerationEpoch(streamId),
-      getJob: () => GenerationJobManager.getJob(streamId),
-    }));
-    const mcpRequestBody = createMCPRuntimeRequestBody({
-      messageId: preallocatedResponseMessageId,
-      conversationId: effectiveConversationId,
-      codeEnvironmentMode: req.body.codeEnvironmentMode,
-      codeWorkspaces: resolveRunCodeWorkspaces({
-        conversationId: effectiveConversationId,
-        requestedSelections: req.body.codeWorkspaces,
-        conversation: req.resolvedConversation,
-      }),
-      parentMessageId:
-        editedContent != null ? preallocatedResponseMessageId : preallocatedUserMessageId,
+    assertChatProjectInstructions({
+      context: await chatProjectContextPromise,
+      filters: req.config?.filters,
     });
+    const mcpRequestBody = withFollowMarker(
+      createMCPRuntimeRequestBody({
+        messageId: preallocatedResponseMessageId,
+        conversationId: effectiveConversationId,
+        codeEnvironmentMode: req.body.codeEnvironmentMode,
+        codeWorkspaces: resolveRunCodeWorkspaces({
+          conversationId: effectiveConversationId,
+          requestedSelections: req.body.codeWorkspaces,
+          conversation: req.resolvedConversation,
+        }),
+        parentMessageId:
+          editedContent != null ? preallocatedResponseMessageId : preallocatedUserMessageId,
+      }),
+      req,
+    );
     logger.debug(`[ResumableAgentController] Creating job`, {
       streamId,
       conversationId,
@@ -2338,23 +2332,24 @@ async function continueRequest({
     });
     startupTelemetry?.mark('client_initialized');
     client = result.client;
-    const normalizedMCPRequestBody = createMCPRuntimeRequestBody({
-      messageId: mcpRequestBody.messageId,
-      conversationId: mcpRequestBody.conversationId,
-      codeEnvironmentMode: req.body.codeEnvironmentMode,
-      codeWorkspaces: req.body.codeWorkspaces,
-      ...(Object.prototype.hasOwnProperty.call(mcpRequestBody, 'parentMessageId') && {
-        parentMessageId: mcpRequestBody.parentMessageId,
+    const normalizedMCPRequestBody = {
+      ...createMCPRuntimeRequestBody({
+        messageId: mcpRequestBody.messageId,
+        conversationId: mcpRequestBody.conversationId,
+        codeEnvironmentMode: req.body.codeEnvironmentMode,
+        codeWorkspaces: req.body.codeWorkspaces,
+        ...(Object.prototype.hasOwnProperty.call(mcpRequestBody, 'parentMessageId') && {
+          parentMessageId: mcpRequestBody.parentMessageId,
+        }),
       }),
-    });
-    const initializedMetadata = getInitializedAgentJobMetadata(
-      req,
-      mcpRequestBody,
-      normalizedMCPRequestBody,
-      [client?.options?.agent, ...(client?.agentConfigs?.values() ?? [])],
-    );
-    if (initializedMetadata) {
-      await GenerationJobManager.updateMetadata(streamId, initializedMetadata, jobCreatedAt);
+      ...(mcpRequestBody.letibot !== undefined && { letibot: mcpRequestBody.letibot }),
+    };
+    if (JSON.stringify(normalizedMCPRequestBody) !== JSON.stringify(mcpRequestBody)) {
+      await GenerationJobManager.updateMetadata(
+        streamId,
+        { mcpRequestBody: normalizedMCPRequestBody },
+        jobCreatedAt,
+      );
     }
     if (
       typeof client?.options?.agent?.id === 'string' &&
