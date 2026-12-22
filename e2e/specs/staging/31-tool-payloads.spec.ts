@@ -429,6 +429,8 @@ test('long arguments fold at eight lines, and Load full answers the whole call',
 }) => {
   const mock = await pwRequest.newContext({ baseURL: MOCK });
   await reset(mock);
+  // A reset puts the mock back to its defaults, and a seeded whole call is not one of them.
+  await mock.post('/_mock/head/tool-full', { data: LONG_WHOLE });
   const s = await open(browser, 'alex');
   try {
     await openChat(s, seats!.long);
