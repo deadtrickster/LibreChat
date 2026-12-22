@@ -86,4 +86,40 @@ describe('EndpointItem', () => {
 
     expect(mockHandleSelectEndpoint).toHaveBeenCalledWith(customEndpoint);
   });
+
+  /** The server marks a provider whose own API refused a turn; the row says so and takes nothing. */
+  const deadEndpoint = (reason: 'out_of_balance' | 'invalid_key'): Endpoint => ({
+    value: 'Broke',
+    label: 'Broke',
+    hasModels: true,
+    icon: null,
+    models: [{ name: 'broke-402' }],
+    availability: { unavailable: true, reason, since: 1 },
+  });
+
+  it.each(['out_of_balance', 'invalid_key'] as const)(
+    'greys a provider marked %s and states why',
+    (reason) => {
+      render(<EndpointItem endpoint={deadEndpoint(reason)} endpointIndex={0} />);
+
+      expect(screen.getByText('Broke')).toBeInTheDocument();
+      expect(
+        screen.getByText(
+          reason === 'out_of_balance' ? 'com_endpoint_out_of_balance' : 'com_endpoint_key_refused',
+        ),
+      ).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: /Broke/ })).toHaveAttribute(
+        'aria-disabled',
+        'true',
+      );
+    },
+  );
+
+  it('refuses a click on a provider the server marked out', () => {
+    render(<EndpointItem endpoint={deadEndpoint('out_of_balance')} endpointIndex={0} />);
+
+    fireEvent.click(screen.getByRole('button', { name: /Broke/ }));
+
+    expect(mockHandleSelectEndpoint).not.toHaveBeenCalled();
+  });
 });

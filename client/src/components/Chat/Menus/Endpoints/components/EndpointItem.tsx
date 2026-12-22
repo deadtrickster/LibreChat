@@ -12,6 +12,7 @@ import { filterModels, shouldRenderEndpointOption } from '../utils';
 import { useModelSelectorContext } from '../ModelSelectorContext';
 import VirtualizedModelList from './VirtualizedModelList';
 import { useFavorites, useLocalize } from '~/hooks';
+import type { TranslationKeys } from '~/hooks';
 import { ModelSpecItem } from './ModelSpecItem';
 import { cn } from '~/utils';
 
@@ -19,6 +20,12 @@ interface EndpointItemProps {
   endpoint: Endpoint;
   endpointIndex: number;
 }
+
+/** What the greyed row says about its provider, in the words the failure itself used. */
+const UNAVAILABLE_COPY: Record<'out_of_balance' | 'invalid_key', TranslationKeys> = {
+  out_of_balance: 'com_endpoint_out_of_balance',
+  invalid_key: 'com_endpoint_key_refused',
+};
 
 const SettingsButton = ({
   endpoint,
@@ -288,6 +295,15 @@ export function EndpointItem({ endpoint, endpointIndex }: EndpointItemProps) {
     [endpointRequiresUserKey, endpoint.value],
   );
 
+  const isAssistantsNotLoaded =
+    isAssistantsEndpoint(endpoint.value) && endpoint.models === undefined;
+
+  const isEndpointSelected = !selectedSpec && selectedEndpoint === endpoint.value;
+
+  /** A provider that refused its own API takes no new chat: the row states why and does nothing. */
+  const unavailable =
+    endpoint.availability?.unavailable === true ? endpoint.availability.reason : undefined;
+
   const renderIconLabel = () => (
     <div className="flex min-w-0 items-center gap-2">
       {endpoint.icon && (
@@ -295,38 +311,24 @@ export function EndpointItem({ endpoint, endpointIndex }: EndpointItemProps) {
           {endpoint.icon}
         </div>
       )}
-      <span dir="auto" className="min-w-0 truncate">
-        {endpoint.label}
-      </span>
+      <span className="truncate text-start">{endpoint.label}</span>
+      {unavailable != null && (
+        <span className="text-text-secondary truncate text-xs">
+          {localize(UNAVAILABLE_COPY[unavailable])}
+        </span>
+      )}
     </div>
   );
-
-  const isEndpointSelected = !selectedSpec && selectedEndpoint === endpoint.value;
 
   if (!shouldRenderEndpointOption(endpoint)) {
     return null;
   }
 
-  if (endpoint.isBlocked) {
-    return (
-      <MenuItem
-        id={`endpoint-${endpoint.value}-menu`}
-        hideOnClick={false}
-        aria-disabled
-        className="flex w-full flex-col items-start justify-center gap-0.5 py-2 text-sm aria-disabled:opacity-100"
-      >
-        {renderIconLabel()}
-        <span className="text-text-secondary text-xs">
-          {localize('com_error_endpoint_address_blocked')}
-        </span>
-      </MenuItem>
-    );
-  }
-
-  if (endpoint.hasModels) {
-    const placeholder = isAgentsEndpoint(endpoint.value)
-      ? localize('com_endpoint_search_var', { 0: endpoint.label })
-      : localize('com_endpoint_search_endpoint_models', { 0: endpoint.label });
+  if (endpoint.hasModels && unavailable == null) {
+    const placeholder =
+      isAgentsEndpoint(endpoint.value) || isAssistantsEndpoint(endpoint.value)
+        ? localize('com_endpoint_search_var', { 0: endpoint.label })
+        : localize('com_endpoint_search_endpoint_models', { 0: endpoint.label });
     return (
       <Menu
         id={`endpoint-${endpoint.value}-menu`}
@@ -361,9 +363,13 @@ export function EndpointItem({ endpoint, endpointIndex }: EndpointItemProps) {
       <MenuItem
         id={`endpoint-${endpoint.value}-menu`}
         key={`endpoint-${endpoint.value}-item`}
-        onClick={() => handleSelectEndpoint(endpoint)}
+        onClick={unavailable == null ? () => handleSelectEndpoint(endpoint) : undefined}
+        aria-disabled={unavailable != null || undefined}
         aria-selected={isEndpointSelected || undefined}
-        className="group flex w-full cursor-pointer items-center justify-between gap-1.5 py-2 text-sm"
+        className={cn(
+          'group flex w-full items-center justify-between gap-1.5 py-2 text-sm',
+          unavailable != null ? 'cursor-not-allowed' : 'cursor-pointer',
+        )}
       >
         {renderIconLabel()}
         <div className="flex shrink-0 items-center gap-2">
