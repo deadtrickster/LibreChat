@@ -22,6 +22,10 @@ const {
   summarizeOpenCards,
   fetchLetibotCards,
   answerLetibotCard,
+  fetchLetibotModels,
+  switchLetibotModel,
+  setLetibotMode,
+  fetchLetibotStatus,
   isLetibotEndpoint,
   letibotEvents,
   emitLetibotCardOpened,
@@ -582,6 +586,63 @@ router.get('/cards/open', requireJwtAuth, configMiddleware, async (req, res) => 
     })),
   });
   return res.json(summary);
+});
+
+/** The session a request names, with the requesting user: its endpoint and model, trimmed. */
+function sessionRequest(req) {
+  const source = req.method === 'GET' ? req.query : (req.body ?? {});
+  const text = (value) => (typeof value === 'string' ? value.trim() : '');
+  return {
+    appConfig: req.config,
+    userId: req.user.id,
+    endpoint: text(source.endpoint),
+    model: text(source.model),
+  };
+}
+
+/** A session call's failure, or its result narrowed to what the route answers. */
+function sessionAnswer(res, result, pick) {
+  return result.ok ? res.json(pick(result)) : cardsFailure(res, result);
+}
+
+/*
+ * The session behind a letibot conversation: the LLMs it can run, a switch, its mode and its
+ * status. In LibreChat the conversation's `model` is the session; the LLM it runs is another thing,
+ * and is what the header's chip shows. Every call goes out with the user's own stored key.
+ */
+router.get('/models', requireJwtAuth, configMiddleware, async (req, res) => {
+  const result = await fetchLetibotModels(cardsDeps(), sessionRequest(req));
+  return sessionAnswer(res, result, (ok) => ({ current: ok.current, models: ok.models }));
+});
+
+router.post('/model', requireJwtAuth, configMiddleware, async (req, res) => {
+  const body = req.body ?? {};
+  const result = await switchLetibotModel(cardsDeps(), {
+    ...sessionRequest(req),
+    llm: typeof body.llm === 'string' ? body.llm : '',
+    when: typeof body.when === 'string' ? body.when : undefined,
+  });
+  return sessionAnswer(res, result, (ok) => ({ current: ok.current, applies: ok.applies }));
+});
+
+/** 200 sets the mode; 202 means head-api raised a consent card, named by `pending_card`. */
+router.post('/mode', requireJwtAuth, configMiddleware, async (req, res) => {
+  const body = req.body ?? {};
+  const result = await setLetibotMode(cardsDeps(), {
+    ...sessionRequest(req),
+    mode: typeof body.mode === 'string' ? body.mode : '',
+  });
+  if (!result.ok) {
+    return cardsFailure(res, result);
+  }
+  return res
+    .status(result.status)
+    .json(result.status === 202 ? { pending_card: result.pendingCard } : { mode: result.mode });
+});
+
+router.get('/status', requireJwtAuth, configMiddleware, async (req, res) => {
+  const result = await fetchLetibotStatus(cardsDeps(), sessionRequest(req));
+  return sessionAnswer(res, result, (ok) => ok.status);
 });
 
 const EVENTS_PING_MS = 25_000;

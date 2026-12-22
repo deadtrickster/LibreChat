@@ -59,7 +59,8 @@ export type LetibotConversationRow = {
   model: string;
 };
 
-export interface LetibotCardsDeps {
+/** What every head-api call needs: the store the user's own key lives in, and how to reach out. */
+export interface LetibotHeadDeps {
   getUserKeyValues: GetUserKeyValuesFunction;
   fetchImpl?: typeof fetch;
   timeoutMs?: number;
@@ -84,7 +85,7 @@ const DEFAULT_TIMEOUT_MS = 15_000;
 const ANSWER_PEEK_MS = 2_000;
 const MAX_MODEL_LENGTH = 512;
 
-const present = (value: unknown): value is string =>
+export const present = (value: unknown): value is string =>
   typeof value === 'string' && value.trim() !== '';
 
 /** Whether a custom endpoint is a letibot session: named `letibot`, or marked for pairing. */
@@ -96,7 +97,7 @@ export function isLetibotEndpoint(endpoint: Partial<TEndpoint>): boolean {
 }
 
 /** head-api's `{"error":"stale"}` or `{"error":{"message":"…"}}`, or our own wording. */
-function headError(data: unknown, fallback: string): string {
+export function headError(data: unknown, fallback: string): string {
   if (typeof data !== 'object' || data === null) {
     return fallback;
   }
@@ -150,21 +151,21 @@ function parseCards(data: unknown): LetibotCard[] {
   return list.map(parseCard).filter((card): card is LetibotCard => card !== null);
 }
 
-type Target = { ok: true; baseURL: string; apiKey: string } | LetibotCardFailure;
+export type LetibotHeadTarget = { ok: true; baseURL: string; apiKey: string } | LetibotCardFailure;
 
 /**
  * Where a letibot endpoint's head-api is and the key to send: the endpoint's configured base URL
  * (or the user's own when the endpoint leaves it to them) and the requesting user's stored key.
- * A configured server key is never used for a card, even when the endpoint has one.
+ * A configured server key is never used, even when the endpoint has one.
  */
-async function resolveTarget(
-  deps: LetibotCardsDeps,
+export async function resolveTarget(
+  deps: LetibotHeadDeps,
   {
     appConfig,
     userId,
     endpoint,
   }: { appConfig?: AppConfig | null; userId: string; endpoint: string },
-): Promise<Target> {
+): Promise<LetibotHeadTarget> {
   if (!present(endpoint)) {
     return { ok: false, status: 400, error: 'endpoint is required' };
   }
@@ -213,15 +214,15 @@ async function resolveTarget(
   return { ok: true, baseURL, apiKey };
 }
 
-type HeadAnswer = { status: number; data: unknown };
+export type LetibotHeadAnswer = { status: number; data: unknown };
 
-async function headCall(
-  deps: LetibotCardsDeps,
+export async function headCall(
+  deps: LetibotHeadDeps,
   apiKey: string,
   url: string,
   init: { method: string; body?: unknown },
-  timeoutMs = deps.timeoutMs ?? DEFAULT_TIMEOUT_MS,
-): Promise<HeadAnswer | null> {
+  timeoutMs: number = deps.timeoutMs ?? DEFAULT_TIMEOUT_MS,
+): Promise<LetibotHeadAnswer | null> {
   const fetchImpl = deps.fetchImpl ?? fetch;
   try {
     const response = await fetchImpl(url, {
@@ -245,7 +246,7 @@ async function headCall(
 
 /** The session's open cards, oldest first, exactly as head-api lists them. */
 export async function fetchLetibotCards(
-  deps: LetibotCardsDeps,
+  deps: LetibotHeadDeps,
   request: LetibotCardsRequest,
 ): Promise<LetibotCardsResult> {
   const model = request.model;
@@ -279,7 +280,7 @@ export async function fetchLetibotCards(
  * answer back.
  */
 export async function answerLetibotCard(
-  deps: LetibotCardsDeps,
+  deps: LetibotHeadDeps,
   request: LetibotAnswerRequest,
 ): Promise<LetibotAnswerResult> {
   const { model, reqId, choice, text } = request;
@@ -354,7 +355,7 @@ export async function answerLetibotCard(
  * TUI head, or a missed webhook. A model whose head-api cannot be reached counts as no cards.
  */
 export async function summarizeOpenCards(
-  deps: LetibotCardsDeps,
+  deps: LetibotHeadDeps,
   {
     appConfig,
     userId,
