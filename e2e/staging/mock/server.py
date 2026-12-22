@@ -155,6 +155,26 @@ def user_texts(messages):
     return [text_of(m.get("content")) for m in messages or [] if m.get("role") == "user"]
 
 
+def extract_ops(prompt):
+    """The persona memory extractor stores one fact per NEW message marked `e2e-extract <fact>`."""
+    ops = []
+    new = prompt.split("\nNEW messages:\n", 1)[-1]
+    for line in new.splitlines():
+        if "e2e-extract " not in line:
+            continue
+        message_id = re.match(r"\[([^\]]+)\]", line)
+        fact = line.split("e2e-extract ", 1)[1].strip()
+        if message_id and fact:
+            ops.append({"op": "ADD", "text": fact, "message_id": message_id.group(1)})
+    return ops
+
+
+def block_text(system, tag):
+    """The inside of the prompt's `<tag>...</tag>` block, or None when the persona was given none."""
+    match = re.search(rf"<{tag}>(.*?)</{tag}>", system, re.S)
+    return match.group(1) if match else None
+
+
 def reply_plan(body):
     """Return (reasoning, text, tool_call) for an OpenAI chat request."""
     messages = body.get("messages") or []
@@ -164,7 +184,7 @@ def reply_plan(body):
 
     # Persona memory extractor: no system message, JSON ops back.
     if users and users[0].startswith("You maintain the long-term memory of"):
-        return None, json.dumps({"ops": [{"op": "NOOP"}]}), None
+        return None, json.dumps({"ops": extract_ops(user) or [{"op": "NOOP"}]}), None
 
     # Persona floor speak decision: JSON only.
     if system.startswith("You decide whether") or "You decide whether" in system[:200]:
@@ -181,7 +201,23 @@ def reply_plan(body):
         cue = users[-2] if len(users) > 1 else ""
         name = user[1:].split(",")[0]
         if after_tool_result(messages):
+            result = text_of(messages[-1].get("content"))
+            if '"remembered"' in result:
+                fact = cue.split("e2e-remember ", 1)[1].strip() if "e2e-remember " in cue.lower() else ""
+                return None, f"{name} remembered {fact}: {result}", None
             return None, f"{name} posted the quiz.", None
+        # `e2e-remember <fact>`: the persona stores the fact through memory_remember.
+        if "e2e-remember " in cue.lower() and find_tool(body, "memory_remember"):
+            return None, None, ("memory_remember", {"text": cue.split("e2e-remember ", 1)[1].strip()})
+        # `e2e-recall <needle>`: what the persona's prompt carries for this conversation. A `+` in the
+        # needle keeps the cue's own line (which recall carries too) from matching it.
+        recall = re.search(r"e2e-recall (\S+)", cue.lower())
+        if recall:
+            needle = recall.group(1).replace("+", "")
+            facts = block_text(system, "known_facts")
+            heard = "YES" if facts and re.search(re.escape(needle), facts, re.I) else "NO"
+            home = "YES" if block_text(system, "home_memory") is not None else "NO"
+            return None, f"{name} recall {needle}: facts={heard} home={home}", None
         if "e2e-card" in cue.lower() and find_tool(body, "question_card"):
             args = {
                 "prompt": "E2E quiz: which colour is the sky?",

@@ -529,11 +529,13 @@ function createFloor({
         return null;
       }
       const turn = { persona, conversationId, messageId, groupMessages, personas };
-      const [user, recall, tools, cardTools] = await Promise.all([
+      const [user, recall, tools, cardTools, hearsHome] = await Promise.all([
         payer(conversationId, floor),
         memory ? memory.recallFor(turn) : '',
         memory ? memory.toolsFor(turn) : [],
         cards ? cards.toolsFor(turn) : null,
+        /* The home chat is the owner's private talk: it stays out of a chat others can read. */
+        memory?.hearsHome ? memory.hearsHome({ persona, conversationId }) : true,
       ]);
       const ownerName = displayNameOf(user);
       const people = participants(groupMessages, personas, ownerName);
@@ -541,7 +543,7 @@ function createFloor({
       const language = lastHuman ? detectLanguage(messageText(lastHuman)) : null;
       const prompt = buildReplyPrompt({
         persona,
-        homeMessages,
+        homeMessages: hearsHome ? homeMessages : [],
         groupMessages,
         people,
         recall,

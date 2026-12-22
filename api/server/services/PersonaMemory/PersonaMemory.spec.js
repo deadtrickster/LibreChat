@@ -79,7 +79,10 @@ describe('memory tool definitions', () => {
     expect(tools.map((t) => t.name)).toEqual(MEMORY_TOOL_NAMES);
     const out = await tools[2].invoke({ fact_id: 'f1' });
     expect(JSON.parse(out)).toEqual({ forgotten: 'f1', mode: 'outdated' });
-    expect(store.forget).toHaveBeenCalledWith('p1', 'f1', { mode: 'outdated' });
+    expect(store.forget).toHaveBeenCalledWith('p1', 'f1', {
+      mode: 'outdated',
+      conversationId: 'c1',
+    });
   });
 
   test('feature off: no tools and no context', async () => {
@@ -120,7 +123,22 @@ describe('executeMemoryTool', () => {
       validFrom: undefined,
       supersedes: undefined,
       source: { conversationId: 'c1', messageId: 'm1' },
+      conversationId: 'c1',
+      owner: 'u1',
     });
+  });
+
+  test('a speaker who is not a user owns nothing; no conversation names no audience', async () => {
+    store.remember.mockResolvedValue({ factId: 'f1', deduped: false, superseded: false });
+    await executeMemoryTool('memory_remember', { text: 'Glitch hums in C' }, 'p1', {
+      ...ctx,
+      conversationId: undefined,
+      speaker: { id: 'p9', kind: 'persona' },
+    });
+    const [, spec] = store.remember.mock.calls[0];
+    expect(spec.owner).toBeNull();
+    expect(spec).not.toHaveProperty('conversationId');
+    expect(spec.saidBy).toEqual({ id: 'p9', kind: 'persona' });
   });
 
   test('remember reports dedupe and a refused supersede; rejects empty text', async () => {
@@ -184,6 +202,7 @@ describe('executeMemoryTool', () => {
         { id: 'p9', kind: 'persona' },
       ],
       limit: 3,
+      conversationId: 'c1',
     });
   });
 
@@ -201,6 +220,7 @@ describe('executeMemoryTool', () => {
       { id: 'p9', kind: 'persona' },
       {
         limit: undefined,
+        conversationId: 'c1',
       },
     );
     expect(
@@ -212,7 +232,10 @@ describe('executeMemoryTool', () => {
         await executeMemoryTool('memory_forget', { fact_id: 'f9', mode: 'delete' }, 'p1', ctx),
       ),
     ).toEqual({ error: 'fact not found' });
-    expect(store.forget).toHaveBeenCalledWith('p1', 'f9', { mode: 'delete' });
+    expect(store.forget).toHaveBeenCalledWith('p1', 'f9', {
+      mode: 'delete',
+      conversationId: 'c1',
+    });
   });
 
   test('module validation errors come back as tool errors', async () => {
@@ -250,6 +273,17 @@ describe('buildMemoryContext', () => {
     expect(await buildMemoryContext('p1', participants)).toBe('');
     const withQuery = await buildMemoryContext('p1', participants, { query: 'synths' });
     expect(withQuery).toContain('Anna repairs synths');
+  });
+
+  test('the conversation of the turn is the audience of the recall', async () => {
+    store.recall.mockResolvedValue([]);
+    await buildMemoryContext('p1', participants, { query: 'synths', conversationId: 'c7' });
+    expect(store.recall).toHaveBeenCalledWith(
+      'p1',
+      expect.objectContaining({ conversationId: 'c7' }),
+    );
+    await buildMemoryContext('p1', participants, { query: 'synths' });
+    expect(store.recall.mock.calls[1][1]).not.toHaveProperty('conversationId');
   });
 
   test('bounded per person, by total entries and by characters', async () => {

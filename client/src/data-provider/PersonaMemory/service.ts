@@ -18,6 +18,10 @@ export type MemoryFact = {
   validFrom: string;
   validTo: string | null;
   expiredAt: string | null;
+  /** The user whose message produced the fact; null when a persona's did. */
+  owner?: string | null;
+  /** `private:<user ids>` or `conv:<conversationId>`; null on facts written before scopes. */
+  scope?: string | null;
   about: MemoryPerson[];
   saidBy: MemoryPerson[];
   source: { messageId: string; conversationId: string | null; at: string; snippet: string } | null;

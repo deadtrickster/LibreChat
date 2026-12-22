@@ -103,8 +103,10 @@ A stack on top of LibreChat v0.8.9. Each patch is one commit with its tests.
   picture letibot draws carries the same label padding as the in-chat diagram. See
   `services/mermaid-render/docker-compose.mermaid-render.yml` for a deploy snippet.
 - **Persona memory.** Each persona keeps a graph of what it knows in ArangoDB: facts linked to
-  the people they are about, who said them, and the message they came from. It recalls by words
-  and through the graph; the owner sees and deletes facts on the persona's Memory tab.
+  the people they are about, who said them, and the message they came from. A fact is recalled
+  only into a conversation whose every human was in the audience it was said to. It recalls by
+  words and through the graph; the owner sees and deletes facts on the persona's Memory tab. See
+  [Persona memory](#persona-memory).
 - **Question cards.** Personas post tappable question cards for quizzes and polls. See
   [Question cards](#question-cards).
 - **Quick questions and the chat list.** The sidebar no longer grows into a wall of one-question
@@ -259,12 +261,13 @@ UI in the Personas sidebar section.
 - Brakes: a budget of persona turns since the last human message, a per-persona cooldown, a
   human post cancels any queued or running persona turn, and the conversation owner can pause.
 - A reply runs through the agents SDK with the persona's instructions, the last messages of its
-  home chat (and the home chat summary, if any), what its memory knows about the people present,
-  and the group conversation. Replies are saved in the group conversation only, under the
-  persona's name and avatar, paid by the conversation owner.
+  home chat (and the home chat summary, if any) when nobody outside the home chat's audience is
+  present, what its memory knows about the people present, and the group conversation. Replies are
+  saved in the group conversation only, under the persona's name and avatar, paid by the
+  conversation owner.
 - Every message a persona sees, in a group chat or its home chat, is queued for its memory
-  extractor, and its replies carry the memory tools (see Persona memory). Deleting a persona
-  deletes its memory; its home chat stays.
+  extractor, and its replies carry the memory tools (see [Persona memory](#persona-memory)).
+  Deleting a persona deletes its memory; its home chat stays.
 
 The scheduler runs in the API process. Settings, the turn count and cooldowns are stored in
 the `persona_floors` collection; a restart drops only a queued turn, and the next message
@@ -275,6 +278,35 @@ starts a new round.
 - `PERSONA_DECIDER_ENDPOINT`, `PERSONA_DECIDER_MODEL` - default cheap model for speak decisions
 
 Per conversation: threshold (0.55), turn budget (6), cooldown (20 s), decider model, pause.
+
+## Persona memory
+
+`api/server/services/PersonaMemory`, on the social graph's ArangoDB. Facts and the raw messages
+they come from are vertices; `knows`, `about`, `said_by` and `derived_from` are their edges.
+
+- Who can read a conversation is its audience: its human members (`member_of`) and its owner.
+  A conversation the graph does not know, the home chat included, is the persona owner's.
+- Every fact and message is written with `owner` (the user whose message produced it), `scope`,
+  and for facts `source` `{conversationId, messageId}`. `scope` is `private:<user ids>` for the
+  audience it was said to, or `conv:<conversationId>` when no human is known. `family` is
+  reserved for an explicit promotion and is never set automatically. The scope comes from the
+  audience: no caller sets it and the model is never asked.
+- Recall (the auto-recall before a persona turn, `memory_recall`, `memory_about`, the extractor's
+  known facts) admits a fact only when every human in the current conversation is in its scope,
+  or when a `conv:` scope is this conversation. Raw messages follow the same rule. The filter
+  is in the AQL, with the audience bound.
+- A fact without a scope (written before scopes), and one with `family` or an unknown kind, is
+  its owner's alone: the fact's `owner`, else the source conversation's owner, else the
+  persona's. With no owner, it goes to one human at most.
+- From inside a conversation `memory_forget` and `supersedes` reach only what that conversation
+  may recall. A repeat never widens a fact's scope, and its message is linked only when the
+  scope already covers the audience it was repeated to.
+- The extractor queue is per persona and conversation; each message keeps the audience of the
+  moment it was seen.
+- `node config/backfill-persona-memory-scope.js` scopes facts and messages written before
+  scopes, from the membership of the source conversation when each was stored: a dry run by
+  default (counts), `--apply` to write, `--persona <id>` for one persona. Run it in the api
+  container after the image with this code is deployed.
 
 ## Question cards
 
@@ -489,7 +521,7 @@ are wired in `api/server/routes/letibot.js` and all need the usual JWT:
   own index, 1-based) or `text`, never both. It forwards to `{baseURL}/cards/answer` and answers
   `200 {"answered":true}`, or passes head-api's `409 {"error":"stale"}` through unchanged.
 - `GET /api/letibot/cards/open` answers `{total, conversations:[{conversationId, title, model,
-  count, req_ids}]}` for the user's letibot conversations. It is asked per distinct session model
+count, req_ids}]}` for the user's letibot conversations. It is asked per distinct session model
   on every call instead of keeping a server-side map: head-api stays the one source of truth, so a
   count is right after a restart, after an answer in a TUI head, and after a missed webhook; the
   fan-out is bounded by the number of the user's sessions.
@@ -526,9 +558,9 @@ device secret or the token.
 endpoints:
   custom:
     - name: 'letibot'
-      apiKey: 'user_provided'   # the paired token becomes this user's key
+      apiKey: 'user_provided' # the paired token becomes this user's key
       baseURL: 'http://letibot-head:8792/v1'
-      letibotPairing: true      # pair routes live at ${baseURL}/pair/*
+      letibotPairing: true # pair routes live at ${baseURL}/pair/*
       models:
         default: ['letibot']
         fetch: true

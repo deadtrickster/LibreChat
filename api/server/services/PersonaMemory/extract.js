@@ -77,6 +77,18 @@ function parseOps(text) {
     .slice(0, MAX_OPS);
 }
 
+/** Whom an op was said to: the audience its message carries (null when none could be found),
+ * else a lookup for the batch's conversation. */
+async function audienceOfOp(personaId, message, conversationId) {
+  if (message?.audience !== undefined) {
+    return message.audience;
+  }
+  return store.audienceOf(personaId, conversationId).catch((err) => {
+    logger.warn(`[PersonaMemory] audience unavailable, fact stays unscoped: ${err.message}`);
+    return null;
+  });
+}
+
 /** Applies extractor ops; one bad op is skipped, not fatal. Returns counts per outcome. */
 async function applyOps(personaId, ops, ctx = {}) {
   const counts = { added: 0, updated: 0, invalidated: 0, noop: 0, skipped: 0 };
@@ -89,7 +101,11 @@ async function applyOps(personaId, ops, ctx = {}) {
         continue;
       }
       if (op.op === 'INVALIDATE') {
-        const ok = await store.forget(personaId, String(op.id ?? ''), { mode: 'outdated' });
+        const audience = await audienceOfOp(personaId, lastMessage, ctx.conversationId);
+        const ok = await store.forget(personaId, String(op.id ?? ''), {
+          mode: 'outdated',
+          audience,
+        });
         counts[ok ? 'invalidated' : 'skipped'] += 1;
         continue;
       }
@@ -98,6 +114,7 @@ async function applyOps(personaId, ops, ctx = {}) {
         continue;
       }
       const message = messages.get(String(op.message_id)) ?? lastMessage;
+      const audience = await audienceOfOp(personaId, message, ctx.conversationId);
       const about = [];
       for (const ref of Array.isArray(op.about) ? op.about : []) {
         const found = await resolvePerson(personaId, ref, ctx, { create: true });
@@ -117,6 +134,8 @@ async function applyOps(personaId, ops, ctx = {}) {
         importance: op.importance,
         validFrom: op.valid_from,
         supersedes: op.op === 'UPDATE' ? String(op.id) : undefined,
+        audience,
+        owner: store.userId(message?.speaker),
         source: message
           ? { conversationId: ctx.conversationId, messageId: message.messageId, at: message.at }
           : { conversationId: ctx.conversationId },
@@ -132,12 +151,30 @@ async function applyOps(personaId, ops, ctx = {}) {
   return counts;
 }
 
+/** Whom every message in a batch was said to: what the extractor model may be shown. */
+function commonAudience(messages, conversationId) {
+  const sets = messages.map((m) => new Set((m.audience?.humans ?? []).map(String)));
+  const humans = sets.length ? [...sets[0]].filter((id) => sets.every((set) => set.has(id))) : [];
+  return { conversationId: conversationId ?? null, humans };
+}
+
 /**
  * One pass: record the new messages, pull related known facts, ask the extractor model via
- * `complete(prompt) -> text`, apply its ops. Messages are { messageId, speaker, text, at }.
+ * `complete(prompt) -> text`, apply its ops. Messages are { messageId, speaker, text, at }, each
+ * with the `audience` it was seen with, resolved now when it was not.
  */
 async function extractMemories(personaId, input, { complete }) {
-  const newMessages = (input.newMessages ?? []).filter((m) => m?.messageId && m.text);
+  const newMessages = await Promise.all(
+    (input.newMessages ?? [])
+      .filter((m) => m?.messageId && m.text)
+      .map(async (m) => ({
+        ...m,
+        audience:
+          m.audience !== undefined
+            ? await m.audience
+            : await audienceOfOp(personaId, null, m.conversationId ?? input.conversationId),
+      })),
+  );
   if (!newMessages.length) {
     return { added: 0, updated: 0, invalidated: 0, noop: 0, skipped: 0 };
   }
@@ -148,6 +185,7 @@ async function extractMemories(personaId, input, { complete }) {
       speaker: m.speaker ? { id: m.speaker.id, kind: m.speaker.kind } : undefined,
       text: m.text,
       at: m.at,
+      audience: m.audience,
     });
   }
   const others = (input.participants ?? [])
@@ -159,6 +197,7 @@ async function extractMemories(personaId, input, { complete }) {
     messages: false,
     touch: false,
     limit: 10,
+    audience: commonAudience(newMessages, input.conversationId),
   });
   const prompt = buildExtractionPrompt({
     personaName: input.personaName,
@@ -173,23 +212,32 @@ async function extractMemories(personaId, input, { complete }) {
 const queues = new Map();
 
 /**
- * Off the reply path: buffers messages per persona and runs extraction every N of them,
- * one pass at a time per persona. Never throws; returns the pass promise for tests.
+ * Off the reply path: buffers messages per persona and conversation, runs extraction every N
+ * of them, one pass at a time per queue. Each message keeps the audience of the moment it was
+ * seen. Never throws; returns the pass promise for tests.
  */
 function scheduleExtraction(personaId, input, { complete, every } = {}) {
   if (!isEnabled() || !personaId || typeof complete !== 'function') {
     return Promise.resolve(null);
   }
-  const state = queues.get(personaId) ?? { pending: [], chain: Promise.resolve() };
-  queues.set(personaId, state);
-  state.pending.push(...(input.newMessages ?? []));
+  const conversationId = input.conversationId ?? null;
+  const state = queues.get(`${personaId}\n${conversationId ?? ''}`) ?? {
+    pending: [],
+    chain: Promise.resolve(),
+  };
+  queues.set(`${personaId}\n${conversationId ?? ''}`, state);
+  const audience =
+    input.audience !== undefined ? input.audience : audienceOfOp(personaId, null, conversationId);
+  state.pending.push(...(input.newMessages ?? []).map((m) => ({ ...m, audience })));
   const threshold = every ?? extractorConfig().every;
   if (state.pending.length < threshold) {
     return Promise.resolve(null);
   }
   const batch = state.pending.splice(0);
   state.chain = state.chain
-    .then(() => extractMemories(personaId, { ...input, newMessages: batch }, { complete }))
+    .then(() =>
+      extractMemories(personaId, { ...input, conversationId, newMessages: batch }, { complete }),
+    )
     .catch((err) => {
       logger.warn(`[PersonaMemory] extraction failed for persona ${personaId}: ${err.message}`);
       return null;
