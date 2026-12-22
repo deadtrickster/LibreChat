@@ -368,7 +368,20 @@ def follow_chunks(model, text):
         }
 
 
-def completion_chunks(model, reasoning, text, tool_call):
+def text_pieces(text, size=12):
+    """The text in deltas, as head-api sends it: a `letibot-notice` fence and a card with its
+    fallback whole in one, the rest in pieces."""
+    pieces = []
+    blocks = r"(```letibot-notice\n.*?\n```|```letibot-card\n.*?```\n<!-- letibot:fallback:start -->.*?<!-- letibot:fallback:end -->)"
+    for part in re.split(blocks, text or "", flags=re.S):
+        if part.startswith("```letibot-notice"):
+            pieces.append(part)
+        else:
+            pieces.extend(chunk_text(part, size))
+    return pieces or [""]
+
+
+def completion_chunks(model, reasoning, text, tool_call, stop_event=None):
     cid = "chatcmpl-" + uuid.uuid4().hex[:12]
     created = int(time.time())
 
@@ -853,7 +866,8 @@ def head_reply(body):
         "Reply with an option number or its label, or reply in your own words.",
         "<!-- letibot:fallback:end -->",
     ])
-    return f"Reading the notes first.\n{tool}\nOne question before I go on.\n{card}\n"
+    # Nothing follows the card: head-api ends the turn on it.
+    return f"Reading the notes first.\n{tool}\nOne question before I go on.\n{card}"
 
 
 # ---------------------------------------------------------------- MCP
