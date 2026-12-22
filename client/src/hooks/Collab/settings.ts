@@ -101,17 +101,42 @@ export function settingsPatchOf(
   if (Object.keys(patch).length === 0) {
     return null;
   }
+  /* Only a change of model is news. A saved turn rewrites `agent_id` on a custom endpoint's
+   * conversation (its ephemeral agent id); sent back, every page would echo a second switch. */
+  const switched = selectionIdentity(before) !== selectionIdentity(after);
+  if (!switched && isBookkeepingOnly(changed) && Object.keys(extra).length === 0) {
+    return null;
+  }
   const label = after.modelLabel ?? after.model;
-  if (
-    changed.model !== undefined ||
-    changed.modelLabel !== undefined ||
-    changed.agent_id !== undefined
-  ) {
-    if (typeof label === 'string' && label) {
-      patch.modelName = label;
-    }
+  if (switched && typeof label === 'string' && label) {
+    patch.modelName = label;
   }
   return patch;
+}
+
+/** Ids that name a model only where the endpoint is `agents` or `assistants`. */
+const BOOKKEEPING_FIELDS = new Set<string>(['agent_id', 'assistant_id']);
+
+const isBookkeepingOnly = (changed: TCollabSelection): boolean => {
+  const fields = Object.keys(changed);
+  return fields.length > 0 && fields.every((field) => BOOKKEEPING_FIELDS.has(field));
+};
+
+/**
+ * What model a selection names, without the ids that only bookkeep it: the server's own rule.
+ * On the agents endpoint an agent is the model; anywhere else `agent_id` is whatever the last
+ * saved turn left there, so the endpoint and the model name it, and a spec further names a variant.
+ */
+export function selectionIdentity(selection?: Partial<TCollabSelection> | null): string {
+  const s = selection ?? {};
+  if (s.endpoint === 'agents' && s.agent_id) {
+    return `agent:${s.agent_id}`;
+  }
+  if (s.assistant_id) {
+    return `assistant:${s.assistant_id}:${s.model ?? ''}`;
+  }
+  const variant = s.spec && s.spec !== s.model ? `:${s.spec}` : '';
+  return `${s.endpointType ?? s.endpoint ?? ''}:${s.endpoint ?? ''}:${s.model ?? ''}${variant}`;
 }
 
 export const isRoutedConversation = (conversationId?: string | null): boolean =>

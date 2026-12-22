@@ -19,6 +19,7 @@ import { useLocalize } from '~/hooks';
 import Thinking from './Thinking';
 import MicButton from './MicButton';
 import Palette from '../Palette';
+import LetibotVerbMenu from '~/components/Letibot/Verbs';
 import { cn } from '~/utils';
 
 /** Stable identity so the memo below is not defeated when tools are hidden. */
@@ -460,6 +461,8 @@ function Bar({
             anchorRef={anchorRef}
           />
         </span>
+        {/* Session commands, on a letibot chat only: run from here or the header, never by typing. */}
+        <LetibotVerbMenu endpoint={endpoint} model={conversation?.model} anchorRef={anchorRef} />
         {/* A box rather than `contents` so it has something to move: the split
             only puts chips here when they all fit on this line, so wrapping as
             one unit and wrapping as siblings come to the same layout. */}

@@ -1,7 +1,8 @@
 """Deterministic stand-ins for everything staging LibreChat talks to.
 
 /v1/...            OpenAI-compatible chat (streaming, reasoning and tool-call deltas), speech
-/head/v1/...       a letibot head-api: one session model, letibot-card / letibot-tool fences
+/head/v1/...       a letibot head-api: session models, letibot-card / letibot-tool fences, and the
+                   owner-only session list, host list, folder list and wake
 /cad/mcp           MCP server with a CAD tool returning an STL, its SCAD source and a PNG
 /imagegen/mcp      MCP server with image generate, upload and edit tools returning PNGs
 /_log              the last requests, for debugging a spec
@@ -22,7 +23,7 @@ import uuid
 import zlib
 from collections import deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, unquote, urlparse
 
 PORT = int(os.environ.get("MOCK_PORT", "8000"))
 CHUNK_DELAY = float(os.environ.get("MOCK_CHUNK_DELAY", "0.03"))
@@ -31,14 +32,77 @@ FIRST_TOKEN_DELAY = float(os.environ.get("MOCK_FIRST_TOKEN_DELAY", "0"))
 HEAD_SESSION = "e2e-session@staging"
 # Further sessions so cards can wait in a conversation the browser is not looking at, one per
 # spec that needs its own count.
-HEAD_MODELS = [HEAD_SESSION, "artifacts@staging", "notes@staging"]
+HEAD_MODELS = [
+    HEAD_SESSION,
+    "artifacts@staging",
+    "notes@staging",
+    "boardcards@staging",
+    "verbs@staging",
+]
 LOG = deque(maxlen=200)
 LOG_LOCK = threading.Lock()
 
 # head-api's open cards per session model, oldest first, and every answer it took.
 HEAD_CARDS = {}
 HEAD_ANSWERS = []
+# The seeded cards standing for a turn that is still running: their answer says `follow: true`.
+HEAD_FOLLOW = set()
+# The sessions whose answered card let a running turn go on: their next follow-on streams its rest.
+HEAD_TURN_LIVE = set()
+# Follow-on completions served per session model, for a spec to count.
+FOLLOWS = {}
 CARDS_LOCK = threading.Lock()
+
+# Every verb line the mock ran, so a spec can tell a picked verb from a typed prompt.
+HEAD_VERBS_RUN = []
+
+
+def head_fixture_json(name):
+    """A parity fixture as JSON: line 1 is `HTTP/1.1 <status>`, the rest the body head-api sent."""
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures", "head_api", name)
+    with open(path, encoding="utf-8") as handle:
+        status, _, body = handle.read().partition("\n")
+    return int(status.split()[1]), json.loads(body)
+
+
+HEAD_VERBS_STATUS, HEAD_VERBS = head_fixture_json("verbs-list.json")
+HEAD_ALLOWED_VERBS = {entry["verb"] for entry in HEAD_VERBS["verbs"]}
+# The daemon knows these and a chat may never run them: the operator's own commands.
+HEAD_DENIED_VERBS = {"login", "logout", "quit", "exit", "pair"}
+HEAD_VERB_REPLIES = {
+    "compact": head_fixture_json("verb-run-compact.json")[1],
+    "effort": head_fixture_json("verb-run-effort.json")[1],
+}
+# `/head/v1/sessions/<model>/verbs` lists what a chat may run; `/verb` runs one line of it.
+HEAD_VERB_PATH = re.compile(r"^/head/v1/sessions/([^/]+)/(verbs|verb)$")
+
+
+def head_verb_run(model, line):
+    """What the daemon answers one verb line with, replaying the fixture reply its verb owns."""
+    parts = line.split()
+    word = parts[0].lstrip("/") if parts else ""
+    if word not in HEAD_ALLOWED_VERBS:
+        if word in HEAD_DENIED_VERBS:
+            payload = {
+                "error": {
+                    "code": "verb_not_allowed",
+                    "message": (
+                        f"`/{word}` is the operator's own command, not one a chat may run; "
+                        "`GET /v1/sessions/<model>/verbs` lists the ones a chat may run"
+                    ),
+                }
+            }
+        else:
+            payload = {"error": {"code": "unknown_verb", "message": f"no verb /{word}"}}
+        HEAD_VERBS_RUN.append({"model": model, "line": line, "verb": word, "status": 400})
+        return 400, payload
+    reply = HEAD_VERB_REPLIES.get(word)
+    if reply is None:
+        reply = {"verb": word, "ok": True, "text": f"{word}: ok"}
+    elif word == "effort" and len(parts) > 1:
+        reply = {"verb": "effort", "ok": True, "text": f"effort: {parts[1]}"}
+    HEAD_VERBS_RUN.append({"model": model, "line": line, "verb": word, "status": 200})
+    return 200, dict(reply)
 
 
 def png(width=96, height=64, rgb=(40, 120, 220)):
@@ -155,6 +219,26 @@ def user_texts(messages):
     return [text_of(m.get("content")) for m in messages or [] if m.get("role") == "user"]
 
 
+def extract_ops(prompt):
+    """The persona memory extractor stores one fact per NEW message marked `e2e-extract <fact>`."""
+    ops = []
+    new = prompt.split("\nNEW messages:\n", 1)[-1]
+    for line in new.splitlines():
+        if "e2e-extract " not in line:
+            continue
+        message_id = re.match(r"\[([^\]]+)\]", line)
+        fact = line.split("e2e-extract ", 1)[1].strip()
+        if message_id and fact:
+            ops.append({"op": "ADD", "text": fact, "message_id": message_id.group(1)})
+    return ops
+
+
+def block_text(system, tag):
+    """The inside of the prompt's `<tag>...</tag>` block, or None when the persona was given none."""
+    match = re.search(rf"<{tag}>(.*?)</{tag}>", system, re.S)
+    return match.group(1) if match else None
+
+
 def reply_plan(body):
     """Return (reasoning, text, tool_call) for an OpenAI chat request."""
     messages = body.get("messages") or []
@@ -164,7 +248,7 @@ def reply_plan(body):
 
     # Persona memory extractor: no system message, JSON ops back.
     if users and users[0].startswith("You maintain the long-term memory of"):
-        return None, json.dumps({"ops": [{"op": "NOOP"}]}), None
+        return None, json.dumps({"ops": extract_ops(user) or [{"op": "NOOP"}]}), None
 
     # Persona floor speak decision: JSON only.
     if system.startswith("You decide whether") or "You decide whether" in system[:200]:
@@ -181,7 +265,23 @@ def reply_plan(body):
         cue = users[-2] if len(users) > 1 else ""
         name = user[1:].split(",")[0]
         if after_tool_result(messages):
+            result = text_of(messages[-1].get("content"))
+            if '"remembered"' in result:
+                fact = cue.split("e2e-remember ", 1)[1].strip() if "e2e-remember " in cue.lower() else ""
+                return None, f"{name} remembered {fact}: {result}", None
             return None, f"{name} posted the quiz.", None
+        # `e2e-remember <fact>`: the persona stores the fact through memory_remember.
+        if "e2e-remember " in cue.lower() and find_tool(body, "memory_remember"):
+            return None, None, ("memory_remember", {"text": cue.split("e2e-remember ", 1)[1].strip()})
+        # `e2e-recall <needle>`: what the persona's prompt carries for this conversation. A `+` in the
+        # needle keeps the cue's own line (which recall carries too) from matching it.
+        recall = re.search(r"e2e-recall (\S+)", cue.lower())
+        if recall:
+            needle = recall.group(1).replace("+", "")
+            facts = block_text(system, "known_facts")
+            heard = "YES" if facts and re.search(re.escape(needle), facts, re.I) else "NO"
+            home = "YES" if block_text(system, "home_memory") is not None else "NO"
+            return None, f"{name} recall {needle}: facts={heard} home={home}", None
         if "e2e-card" in cue.lower() and find_tool(body, "question_card"):
             args = {
                 "prompt": "E2E quiz: which colour is the sky?",
@@ -245,7 +345,44 @@ def chunk_text(text, size=12):
     return [text[i : i + size] for i in range(0, len(text), size)] or [""]
 
 
-def completion_chunks(model, reasoning, text, tool_call):
+# What the mock's follow-on completion streams: the rest of the turn the answered card held open.
+FOLLOW_TEXT = "after-the-card"
+
+
+def is_follow_request(body):
+    """Whether this completion is the follow-on a card answer asked for, not an answer to a prompt."""
+    marker = body.get("letibot") if isinstance(body, dict) else None
+    return isinstance(marker, dict) and marker.get("follow") is True
+
+
+def follow_chunks(model, text):
+    """`completion-follow-*.sse`: one content delta, then `stop`. `[DONE]` is the writer's."""
+    cid = "chatcmpl-" + uuid.uuid4().hex[:12]
+    created = int(time.time())
+    for delta, finish in (({"content": text}, None), ({}, "stop")):
+        yield {
+            "id": cid,
+            "object": "chat.completion.chunk",
+            "created": created,
+            "model": model,
+            "choices": [{"index": 0, "delta": delta, "finish_reason": finish}],
+        }
+
+
+def text_pieces(text, size=12):
+    """The text in deltas, as head-api sends it: a `letibot-notice` fence and a card with its
+    fallback whole in one, the rest in pieces."""
+    pieces = []
+    blocks = r"(```letibot-notice\n.*?\n```|```letibot-card\n.*?```\n<!-- letibot:fallback:start -->.*?<!-- letibot:fallback:end -->)"
+    for part in re.split(blocks, text or "", flags=re.S):
+        if part.startswith("```"):
+            pieces.append(part)
+        else:
+            pieces.extend(chunk_text(part, size))
+    return pieces or [""]
+
+
+def completion_chunks(model, reasoning, text, tool_call, stop_event=None):
     cid = "chatcmpl-" + uuid.uuid4().hex[:12]
     created = int(time.time())
 
@@ -271,9 +408,45 @@ def completion_chunks(model, reasoning, text, tool_call):
             yield wrap({"tool_calls": [{"index": 0, "function": {"arguments": piece}}]})
         yield wrap({}, "tool_calls")
         return
-    for piece in chunk_text(text or ""):
+    for piece in text_pieces(text or ""):
+        # An interrupt ends the turn: head-api closes the stream itself, saying so.
+        if stop_event is not None and stop_event.is_set():
+            yield wrap({"content": "\n\n_Stopped._"})
+            break
         yield wrap({"content": piece})
     yield wrap({}, "stop")
+
+
+# ---------------------------------------------------------------- failing models
+
+# What a provider in trouble answers, by HTTP status. `/broke/v1` serves a model named
+# `broke-<status>` with that status and body, so a spec picks the failure by the model it names.
+PROVIDER_ERRORS = {
+    401: {"message": "Incorrect API key provided.", "type": "invalid_request_error", "code": "invalid_api_key"},
+    402: {"message": "Insufficient Balance", "type": "insufficient_balance_error"},
+    403: {
+        "message": "Country, region, or territory not supported",
+        "type": "permission_error",
+        "code": "unsupported_country_region_territory",
+    },
+    404: {"message": "The model does not exist", "type": "invalid_request_error", "code": "model_not_found"},
+    429: {"message": "Rate limit reached for requests", "type": "rate_limit_error"},
+    500: {"message": "The server had an error while processing your request.", "type": "server_error"},
+    503: {"message": "The engine is currently overloaded, please try again later.", "type": "server_error"},
+}
+BROKE_MODELS = [f"broke-{status}" for status in PROVIDER_ERRORS]
+
+
+def provider_failure(model):
+    """(status, body, headers) for a `broke-<status>` model, else None."""
+    match = re.fullmatch(r"broke-(\d{3})", model or "")
+    if not match:
+        return None
+    status = int(match.group(1))
+    error = PROVIDER_ERRORS.get(status, {"message": f"HTTP {status}", "type": "server_error"})
+    # A rate limit comes with Retry-After, as real providers send it.
+    headers = {"Retry-After": "1"} if status == 429 else None
+    return status, {"error": dict(error)}, headers
 
 
 def completion_json(model, reasoning, text, tool_call):
@@ -337,25 +510,78 @@ HEAD_OPEN_CARD = {
     "choices": [{"index": i + 1, "label": c["label"]} for i, c in enumerate(HEAD_CARD["options"])],
     "free_reply": True,
     "created_ms": 1734567890000,
+    "owner": "session",
 }
 
 
-def head_card(req_id, title, body, labels, kind="question", free_reply=True, created_ms=None):
+# The defaults a /_mock/head/reset puts back; the specs replace them to seed long content.
+HEAD_TOOL_DEFAULT = json.loads(json.dumps(HEAD_TOOL))
+HEAD_CARD_DEFAULT = json.loads(json.dumps(HEAD_CARD))
+HEAD_MODELS_DEFAULT = list(HEAD_MODELS)
+
+
+def rebuild_open_card():
+    """HEAD_OPEN_CARD mirrors HEAD_CARD: the chat completion's fence raises it as open."""
+    HEAD_OPEN_CARD["title"] = HEAD_CARD["title"]
+    HEAD_OPEN_CARD["body"] = HEAD_CARD["body"]
+    HEAD_OPEN_CARD["choices"] = [
+        {"index": i + 1, "label": c["label"]} for i, c in enumerate(HEAD_CARD["options"])
+    ]
+
+
+def choice_row(choice, position):
+    """One choice as head-api lists it; the always-allow rung carries its `kind` and `rule`."""
+    if not isinstance(choice, dict):
+        return {"index": position + 1, "label": str(choice)}
+    row = {"index": choice.get("index", position + 1), "label": str(choice.get("label", ""))}
+    for key in ("kind", "rule"):
+        if isinstance(choice.get(key), str) and choice[key].strip():
+            row[key] = choice[key]
+    return row
+
+
+def head_card(
+    req_id,
+    title,
+    body,
+    labels,
+    kind="question",
+    free_reply=True,
+    created_ms=None,
+    owner="session",
+    seat=None,
+    seat_id=None,
+    board_row=None,
+    allow_always_hidden=None,
+    masked=None,
+):
     """One open card in head-api's `/cards` shape."""
-    return {
+    card = {
         "req_id": req_id,
         "kind": kind,
         "title": title,
         "body": body,
-        "choices": [
-            {"index": c.get("index", i + 1), "label": str(c.get("label", ""))}
-            if isinstance(c, dict)
-            else {"index": i + 1, "label": str(c)}
-            for i, c in enumerate(labels or [])
-        ],
+        "choices": [choice_row(c, i) for i, c in enumerate(labels or [])],
         "free_reply": bool(free_reply),
         "created_ms": created_ms if created_ms is not None else int(time.time() * 1000),
+        "owner": owner if owner in ("session", "board") else "session",
     }
+    # Only a board question hides the always-allow rung; an own card never says so, as head-api
+    # lists it.
+    if allow_always_hidden is True or (allow_always_hidden is None and card["owner"] == "board"):
+        card["allow_always_hidden"] = True
+    # Only a board question names the seat that asked, by handle and by the raw id its board is
+    # keyed by, and the row it belongs to.
+    if seat is not None:
+        card["seat"] = seat
+    if seat_id is not None:
+        card["seat_id"] = seat_id
+    if board_row is not None:
+        card["board_row"] = board_row
+    # Only a card whose answer is a value says whether it hides what is typed.
+    if masked is not None:
+        card["masked"] = bool(masked)
+    return card
 
 
 def open_head_card(model, card):
@@ -364,6 +590,28 @@ def open_head_card(model, card):
         cards = HEAD_CARDS.setdefault(model, [])
         if not any(c["req_id"] == card["req_id"] for c in cards):
             cards.append(card)
+
+
+def session_run(model):
+    """What a session runs now: its LLM, the mode it was set to, and its reported status. Caller
+    holds SESSION_LOCK when it writes."""
+    state = SESSION_RUN.get(model)
+    if state is None:
+        status = dict(HEAD_STATUS_DEFAULT)
+        status["context_window"] = next(
+            (entry["window"] for entry in HEAD_LLMS if entry["id"] == HEAD_DEFAULT_LLM), None
+        )
+        state = {"llm": HEAD_DEFAULT_LLM, "mode": None, "status": status}
+        SESSION_RUN[model] = state
+    return state
+
+
+def session_route(path, prefix="/head/v1/sessions/"):
+    """`/head/v1/sessions/<model>/<tail>` as (model, tail). The model arrives percent-encoded."""
+    if not path.startswith(prefix):
+        return None, None
+    raw, _, tail = path[len(prefix) :].partition("/")
+    return (unquote(raw), tail) if raw else (None, None)
 
 
 def answer_head_card(body):
@@ -383,21 +631,223 @@ def answer_head_card(body):
         card = next((c for c in cards if c["req_id"] == req_id), None)
         if card is None:
             return 409, {"error": "stale"}
+        chosen = next((c for c in card["choices"] if c["index"] == body.get("choice")), None)
+        if has_choice and chosen is None:
+            return 400, {"error": "choice out of range"}
+        # head-api's rule: a pattern may ride the always-allow rung of an own card, nothing else.
+        if "pattern" in body and (chosen is None or chosen.get("kind") != "allow_always"):
+            return 400, {"error": "pattern_not_allowed"}
         cards.remove(card)
+        # head-api's rule: only a session's own card carries its answer into a running turn. The
+        # mock cannot see the turn, so the spec says it is running by seeding `follow: true`.
+        follow = card.get("owner") != "board" and (model, req_id) in HEAD_FOLLOW
+        HEAD_FOLLOW.discard((model, req_id))
+        if follow:
+            HEAD_TURN_LIVE.add(model)
         HEAD_ANSWERS.append(
             {
                 "model": model,
                 "req_id": req_id,
                 "choice": body.get("choice"),
                 "text": body.get("text"),
+                **({"pattern": body["pattern"]} if "pattern" in body else {}),
                 "t": time.time(),
             }
         )
-    return 200, {"answered": True}
+    return 200, {"answered": True, "follow": follow}
+
+
+def answer_head_secret(body):
+    """Take one card value exactly as head-api does: 200, 404 stale, 400 not a value card.
+
+    What was typed is kept nowhere, not even in the mock's own record: only that a card stopped
+    waiting, and whether the person sent a value or refused."""
+    req_id = body.get("req_id") if isinstance(body, dict) else None
+    if not isinstance(req_id, str) or not req_id.strip():
+        return 400, {"error": "req_id is required"}
+    refused = body.get("refuse") is True
+    has_value = isinstance(body.get("value"), str) and body.get("value") != ""
+    if refused == has_value:
+        return 400, {"error": "send a value or refuse, not both"}
+    model = body.get("model")
+    with CARDS_LOCK:
+        cards = HEAD_CARDS.get(model, [])
+        card = next((c for c in cards if c["req_id"] == req_id), None)
+        if card is None:
+            return 404, {"error": "stale"}
+        if card.get("kind") not in ("sudo", "secret", "text"):
+            return 400, {"error": "this card does not take a value"}
+        cards.remove(card)
+        HEAD_ANSWERS.append(
+            {
+                "model": model,
+                "req_id": req_id,
+                "accepted": not refused,
+                "refused": refused,
+                "t": time.time(),
+            }
+        )
+    return 200, {"accepted": True} if not refused else {"refused": True}
+
+
+# ------------------------------------------------------------------ head-api sessions
+
+
+def head_fixture(name):
+    """A head-api golden as (status, body text): line 1 is `HTTP/1.1 <status>`, the rest the body."""
+    with open(os.path.join(FIXTURE_DIR, name), encoding="utf-8") as handle:
+        status, _, body = handle.read().partition("\n")
+    return int(status.strip().split()[1]), body.strip()
+
+
+def head_token(handler):
+    """The bearer token the request carries, or an empty string."""
+    auth = handler.headers.get("Authorization") or ""
+    return auth[7:].strip() if auth.startswith("Bearer ") else ""
+
+
+def head_is_owner(handler):
+    """Every key but the viewer key is an owner line: only an owner may list, start or wake."""
+    token = head_token(handler)
+    return bool(token) and token != HEAD_NON_OWNER_KEY
+
+
+def head_session(
+    session_id,
+    model_id,
+    title="",
+    llm="",
+    workspace=HEAD_WORKSPACE,
+    host="local",
+    state="stopped",
+    live=False,
+    remote_control=False,
+    last_activity_ms=None,
+    open_cards=0,
+):
+    """One session row, with head-api's keys in head-api's own order."""
+    return {
+        "id": session_id,
+        "title": title or "",
+        "model_id": model_id or "",
+        "llm": llm or "",
+        "workspace": workspace or "",
+        "host": host or "local",
+        "state": state if state in HEAD_SESSION_STATES else "stopped",
+        "live": bool(live),
+        "remote_control": bool(remote_control),
+        "last_activity_ms": (
+            int(last_activity_ms)
+            if last_activity_ms is not None
+            else int(time.time() * 1000)
+        ),
+        "open_cards": int(open_cards),
+    }
+
+
+def head_session_row(row):
+    """The row as head-api answers it: the fields a spec seeded to steer the routes stay out."""
+    return {key: value for key, value in row.items() if key not in HEAD_SESSION_CONTROL}
+
+
+def head_session_rows(archived=False):
+    """Every stored row, newest activity first, exactly as `GET /sessions` lists them."""
+    with SESSIONS_LOCK:
+        rows = [
+            head_session_row(row)
+            for row in HEAD_SESSIONS.values()
+            if archived or not row.get("archived")
+        ]
+    rows.sort(key=lambda row: row["last_activity_ms"], reverse=True)
+    return rows
+
+
+def head_hosts():
+    """head-api's machine list: its own golden, plus any host a stored session lives on."""
+    hosts = list(HEAD_HOSTS)
+    for row in head_session_rows(archived=True):
+        if row["host"] not in hosts:
+            hosts.append(row["host"])
+    return hosts
+
+
+def head_folders():
+    """Distinct workspace roots, newest activity first, at most head-api's 20."""
+    folders = []
+    for row in head_session_rows(archived=True):
+        workspace = row["workspace"]
+        if workspace and workspace not in folders:
+            folders.append(workspace)
+        if len(folders) >= HEAD_FOLDER_LIMIT:
+            break
+    return folders
+
+
+def wake_head_session(session_id, model=None):
+    """head-api's wake: the row it made live, or the code for why it could not."""
+    with SESSIONS_LOCK:
+        row = HEAD_SESSIONS.get(session_id)
+        if row is None:
+            return 404, {"error": {"code": "not_in_store", "message": "session is not in this store"}}
+        if row.get("held"):
+            return 409, {"error": {"code": "held_elsewhere", "message": "another machine holds this session"}}
+        if isinstance(model, str) and model.strip():
+            row["model_id"] = model.strip()
+        row["live"] = True
+        row["state"] = "idle"
+        row["last_activity_ms"] = int(time.time() * 1000)
+        HEAD_WAKEUPS.append({"id": session_id, "model": row["model_id"], "t": time.time()})
+        # A live session is a model the endpoint now offers.
+        if row["model_id"] not in HEAD_MODELS:
+            HEAD_MODELS.append(row["model_id"])
+        return 200, head_session_row(row)
+
+
+def seed_head_sessions(rows):
+    """Replace the store with the rows a spec seeded, keeping the fields that steer the routes."""
+    with SESSIONS_LOCK:
+        HEAD_SESSIONS.clear()
+        for given in rows:
+            session_id = given.get("id")
+            if not session_id:
+                continue
+            row = head_session(
+                session_id,
+                given.get("model_id", ""),
+                title=given.get("title", ""),
+                llm=given.get("llm", ""),
+                workspace=given.get("workspace", HEAD_WORKSPACE),
+                host=given.get("host", "local"),
+                state=given.get("state", "stopped"),
+                live=given.get("live", False),
+                remote_control=given.get("remote_control", False),
+                last_activity_ms=given.get("last_activity_ms"),
+                open_cards=given.get("open_cards", 0),
+            )
+            if given.get("archived"):
+                row["archived"] = True
+            if given.get("held"):
+                row["held"] = True
+            HEAD_SESSIONS[session_id] = row
 
 
 def head_reply(body):
+    """The session's reply: its cards and tool rows, or the notice a prompt marker asks for."""
     user = last_user_text(body.get("messages")).strip()
+    model = body.get("model") or HEAD_SESSION
+    minute = 60_000
+    if "e2e-slow" in user:
+        # Long enough that Stop is pressed while it streams; see SLOW_CHUNK_DELAY.
+        return "Reading the notes page by page and summarising each one as it comes. " * 12 + "\n"
+    if "e2e-stall" in user:
+        fence = set_notice(model, "warn", "stall", "The provider has not answered for 90 s; the turn is parked until it does.", int(time.time() * 1000) - 2 * minute)
+        return f"{fence}\n\nStill waiting on the provider. The turn stays parked until it answers.\n"
+    if "e2e-turn-failed" in user:
+        fence = set_notice(model, "error", "turn_failed", "The turn failed: the provider refused the request.", int(time.time() * 1000) - minute)
+        return f"{fence}\n\n_The turn failed before any text came back._\n"
+    if "e2e-resumed" in user:
+        fence = set_notice(model, "info", "limit_resumed", "The limit lifted; the session resumed.")
+        return f"{fence}\n\nBack under the limit. Continuing where the turn was parked.\n"
     tool = "\n".join([
         "```letibot-tool",
         json.dumps(HEAD_TOOL),
@@ -423,7 +873,8 @@ def head_reply(body):
         "Reply with an option number or its label, or reply in your own words.",
         "<!-- letibot:fallback:end -->",
     ])
-    return f"Reading the notes first.\n{tool}\nOne question before I go on.\n{card}\n"
+    # Nothing follows the card: head-api ends the turn on it.
+    return f"Reading the notes first.\n{tool}\nOne question before I go on.\n{card}"
 
 
 # ---------------------------------------------------------------- MCP
@@ -431,6 +882,7 @@ def head_reply(body):
 CAD_TOOLS = [
     {
         "name": "render_scad",
+        "title": "Render CAD model",
         "description": "Render an OpenSCAD model to STL with a PNG preview.",
         "inputSchema": {
             "type": "object",
@@ -599,6 +1051,14 @@ class Handler(BaseHTTPRequestHandler):
         # A web push POST is checked by its headers (content-encoding, Authorization: vapid …).
         if self.path.split("?")[0].startswith("/push"):
             entry["headers"] = {k.lower(): v for k, v in self.headers.items()}
+        # A card value never enters the log a spec reads: only whether one was sent.
+        if self.path.split("?")[0] == "/head/v1/cards/secret" and isinstance(body, dict):
+            entry["body"] = {
+                "model": body.get("model"),
+                "req_id": body.get("req_id"),
+                "has_value": isinstance(body.get("value"), str) and body.get("value") != "",
+                "refuse": body.get("refuse") is True,
+            }
         with LOG_LOCK:
             LOG.append(entry)
 
@@ -619,6 +1079,16 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
 
+    def send_fixture(self, name):
+        """A head-api golden, byte for byte, under the status its first line names."""
+        status, body = head_fixture(name)
+        data = body.encode()
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
     def read_body(self):
         length = int(self.headers.get("Content-Length") or 0)
         raw = self.rfile.read(length) if length else b""
@@ -629,19 +1099,23 @@ class Handler(BaseHTTPRequestHandler):
                 return {}
         return raw
 
-    def stream(self, chunks):
+    def stream(self, chunks, delay=CHUNK_DELAY):
         self.send_response(200)
         self.send_header("Content-Type", "text/event-stream")
         self.send_header("Cache-Control", "no-cache")
         self.send_header("Connection", "close")
         self.end_headers()
         time.sleep(FIRST_TOKEN_DELAY)
-        for c in chunks:
-            self.wfile.write(f"data: {json.dumps(c)}\n\n".encode())
+        try:
+            for c in chunks:
+                self.wfile.write(f"data: {json.dumps(c)}\n\n".encode())
+                self.wfile.flush()
+                time.sleep(delay)
+            self.wfile.write(b"data: [DONE]\n\n")
             self.wfile.flush()
-            time.sleep(CHUNK_DELAY)
-        self.wfile.write(b"data: [DONE]\n\n")
-        self.wfile.flush()
+        except (BrokenPipeError, ConnectionResetError):
+            # LibreChat aborted its request: the stream is gone from this side too.
+            pass
         self.close_connection = True
 
     def do_GET(self):
@@ -655,10 +1129,25 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json(list(LOG))
         if path == "/_mock/head/state":
             with CARDS_LOCK:
-                return self.send_json({"cards": HEAD_CARDS, "answers": HEAD_ANSWERS})
+                state = {"cards": HEAD_CARDS, "answers": HEAD_ANSWERS}
+            with STATUS_LOCK:
+                state["notices"] = HEAD_NOTICES
+                state["interrupts"] = list(HEAD_INTERRUPTS)
+                state["running"] = sorted(HEAD_STREAMS)
+            with SESSION_LOCK:
+                state["sessions"] = SESSION_RUN
+            with SESSIONS_LOCK:
+                state["session_rows"] = [head_session_row(row) for row in HEAD_SESSIONS.values()]
+                state["wakeups"] = HEAD_WAKEUPS
+            state["verbs"] = list(HEAD_VERBS_RUN)
+            return self.send_json(state)
         if path == "/v1/models":
             ids = ["mock-chat", "mock-chat-2", "mock-text", "mock-title"]
             return self.send_json({"object": "list", "data": [{"id": i, "object": "model", "owned_by": "e2e"} for i in ids]})
+        if path == "/broke/v1/models":
+            return self.send_json(
+                {"object": "list", "data": [{"id": i, "object": "model", "owned_by": "broke"} for i in BROKE_MODELS]}
+            )
         if path == "/head/v1/models":
             if not (self.headers.get("Authorization") or "").startswith("Bearer "):
                 return self.send_json({"error": {"message": "no token"}}, 401)
@@ -671,6 +1160,11 @@ class Handler(BaseHTTPRequestHandler):
             model = (query.get("model") or [""])[0]
             with CARDS_LOCK:
                 return self.send_json({"cards": list(HEAD_CARDS.get(model, []))})
+        verb_path = HEAD_VERB_PATH.match(path)
+        if verb_path and verb_path.group(2) == "verbs":
+            if not (self.headers.get("Authorization") or "").startswith("Bearer "):
+                return self.send_json({"error": {"message": "no token"}}, 401)
+            return self.send_json(HEAD_VERBS, HEAD_VERBS_STATUS)
         if path in MCP_SERVERS:
             return self.send_json({"error": "use POST"}, 405)
         if path == "/files/preview.png":
@@ -681,22 +1175,130 @@ class Handler(BaseHTTPRequestHandler):
         self.record(None)
         self.send_json({})
 
+    def head_model(self, encoded):
+        """The session model of a path segment, after head-api's own checks; None once it answered."""
+        if not (self.headers.get("Authorization") or "").startswith("Bearer "):
+            self.send_json({"error": {"message": "no token"}}, 401)
+            return None
+        model = unquote(encoded)
+        if model not in HEAD_MODELS:
+            self.send_json(
+                {
+                    "error": {
+                        "message": f"no exposed session `{model}`; `GET /v1/models` lists the sessions "
+                        "with `/remote-control on`",
+                        "type": "invalid_request_error",
+                    }
+                },
+                404,
+            )
+            return None
+        return model
+
     def do_POST(self):
         path = self.path.split("?")[0]
         body = self.read_body()
         self.record(body if isinstance(body, dict) else {"bytes": len(body)})
         if path in ("/v1/chat/completions", "/head/v1/chat/completions"):
             model = body.get("model") or "mock-chat"
+            if is_follow_request(body):
+                # The follow-on of an answered card: no prompt, the rest of that turn (nothing, once
+                # the session has run out of turn). It only ever streams.
+                if not body.get("stream"):
+                    return self.send_json({"error": "follow_needs_stream"}, 400)
+                served = FOLLOWS.get(model, 0)
+                FOLLOWS[model] = served + 1
+                # The rest of the turn only while one is running; an idle follow is one empty delta,
+                # as head-api streams it.
+                with STATUS_LOCK:
+                    live = model in HEAD_STREAMS
+                with CARDS_LOCK:
+                    live = live or model in HEAD_TURN_LIVE
+                    HEAD_TURN_LIVE.discard(model)
+                return self.stream(follow_chunks(model, FOLLOW_TEXT if live else ""))
             if path.startswith("/head"):
                 plan = (None, head_reply(body), None)
                 if "```letibot-card" in (plan[1] or ""):
                     # The session raised a card: head-api lists it as open until answered.
                     open_head_card(model, HEAD_OPEN_CARD)
+                if "e2e-slow" in last_user_text(body.get("messages")):
+                    # A long turn at a walking pace, listed as running until it ends or is stopped.
+                    stop_event = threading.Event()
+                    with STATUS_LOCK:
+                        HEAD_STREAMS[model] = {"id": "turn-" + uuid.uuid4().hex[:8], "event": stop_event}
+                    delay = SLOW_CHUNK_DELAY
             else:
                 plan = reply_plan(body)
             if body.get("stream"):
-                return self.stream(completion_chunks(model, *plan))
+                if stop_event is None:
+                    return self.stream(completion_chunks(model, *plan))
+                try:
+                    return self.stream(completion_chunks(model, *plan, stop_event), delay)
+                finally:
+                    with STATUS_LOCK:
+                        HEAD_STREAMS.pop(model, None)
             return self.send_json(completion_json(model, *plan))
+        if path == "/head/v1/cards/answer":
+            if not (self.headers.get("Authorization") or "").startswith("Bearer "):
+                return self.send_json({"error": {"message": "no token"}}, 401)
+            status, payload = answer_head_card(body)
+            return self.send_json(payload, status)
+        if path == "/_mock/head/cards":
+            # The spec seeds open cards for a session model.
+            with CARDS_LOCK:
+                for model, cards in (body or {}).items():
+                    if model.startswith("_"):
+                        continue
+                    HEAD_CARDS[model] = [
+                        head_card(
+                            c.get("req_id"),
+                            c.get("title", "The session asks a question"),
+                            c.get("body", ""),
+                            c.get("choices", []),
+                            kind=c.get("kind", "question"),
+                            free_reply=c.get("free_reply", True),
+                            created_ms=c.get("created_ms"),
+                            owner=c.get("owner", "session"),
+                            seat=c.get("seat"),
+                            seat_id=c.get("seat_id"),
+                            board_row=c.get("board_row"),
+                            allow_always_hidden=c.get("allow_always_hidden"),
+                            masked=c.get("masked"),
+                        )
+                        for c in cards
+                    ]
+                return self.send_json({"cards": HEAD_CARDS})
+        if path == "/_mock/head/tool":
+            # A spec's letibot-tool fence: the row's output and target, as the fence carries them.
+            with CARDS_LOCK:
+                HEAD_TOOL.clear()
+                HEAD_TOOL.update(body or {})
+            return self.send_json({"tool": HEAD_TOOL})
+        if path == "/_mock/head/card":
+            # The card the chat completion's fence raises, until the next reset.
+            with CARDS_LOCK:
+                HEAD_CARD.clear()
+                HEAD_CARD.update(body or {})
+                rebuild_open_card()
+            return self.send_json({"card": HEAD_CARD})
+        if path == "/_mock/head/models":
+            with CARDS_LOCK:
+                HEAD_MODELS[:] = [m for m in (body or {}).get("models", []) if isinstance(m, str) and m.strip()]
+            return self.send_json({"models": HEAD_MODELS})
+        if path == "/_mock/head/reset":
+            with CARDS_LOCK:
+                HEAD_CARDS.clear()
+                HEAD_ANSWERS.clear()
+                HEAD_FOLLOW.clear()
+                HEAD_TURN_LIVE.clear()
+                FOLLOWS.clear()
+                HEAD_TOOL.clear()
+                HEAD_TOOL.update(HEAD_TOOL_DEFAULT)
+                HEAD_CARD.clear()
+                HEAD_CARD.update(HEAD_CARD_DEFAULT)
+                rebuild_open_card()
+                HEAD_MODELS[:] = HEAD_MODELS_DEFAULT
+            return self.send_json({"ok": True})
         if path.startswith("/push"):
             # A push service only relays: it answers 201 and keeps the encrypted body in the log.
             return self.send_json({"ok": True}, 201)

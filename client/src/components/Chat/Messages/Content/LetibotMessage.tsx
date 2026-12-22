@@ -1,10 +1,11 @@
 import { useContext, useMemo } from 'react';
-import type { ReactNode } from 'react';
 import { ToolCall } from '@librechat/chat/components';
-import { ChatContext, useMessageContext } from '@librechat/chat/react';
 import { parseLetibotSegments } from 'librechat-data-provider';
+import { ChatContext, useMessageContext } from '@librechat/chat/react';
 import type { LetibotToolContract } from 'librechat-data-provider';
+import type { ReactNode } from 'react';
 import { LetibotCardView, isLetibotCardSettled, legacyCardContract } from './LetibotCard';
+import { LetibotNoticeView } from './LetibotNotice';
 
 type LetibotStatus = 'running' | 'waiting' | 'done';
 
@@ -17,14 +18,17 @@ function outcomeStatus(outcome: string): 'completed' | 'failed' {
     : 'completed';
 }
 
-function toolIntent(tool: LetibotToolContract): string {
-  const head = tool.target ? `${tool.name}: ${tool.target}` : tool.name;
+function toolIntent(tool: LetibotToolContract, label: string): string {
+  const head = tool.target ? `${label}: ${tool.target}` : label;
   return `${head} · ${tool.outcome}`;
 }
 
 /** One tool call as the native LibreChat row, labelled with its name, target and outcome. */
 export function LetibotToolRow({ tool }: { tool: LetibotToolContract }) {
-  const args = JSON.stringify({ intent: toolIntent(tool), target: tool.target });
+  const localize = useLocalize();
+  const labelTitles = useToolLabelTitles();
+  const label = getToolDisplayLabel(tool.name, localize, undefined, labelTitles);
+  const args = JSON.stringify({ intent: toolIntent(tool, label), target: tool.target });
   return (
     <div className="not-prose my-1" data-testid="letibot-tool" data-outcome={tool.outcome}>
       <ToolCall
@@ -74,9 +78,10 @@ function legacyHeadlineIndex(text: string): number {
 }
 
 /**
- * One assistant message from a letibot endpoint: readable markdown, tool rows and cards in the
- * order they arrived, plus the turn's status. A plain message renders exactly as before. A card is
- * one line that opens the dock at that card; the dock above the composer is where it is answered.
+ * One assistant message from a letibot endpoint: readable markdown, tool rows, cards and notices
+ * in the order they arrived, plus the turn's status. A plain message renders exactly as before. A
+ * card is one line that opens the dock at that card; the dock above the composer is where it is
+ * answered. A notice is one line in its level's colour.
  */
 export default function LetibotMessage({
   text,
@@ -144,6 +149,15 @@ export default function LetibotMessage({
         );
       } else if (segment.type === 'tool') {
         content.push(<LetibotToolRow key={`tool-${index}`} tool={segment.tool} />);
+      } else if (segment.type === 'notice') {
+        content.push(
+          <LetibotNoticeView
+            key={`notice-${index}`}
+            notice={segment.notice}
+            conversationId={message.conversationId}
+            arriving={submitting}
+          />,
+        );
       } else {
         content.push(
           <LetibotCardView
@@ -158,9 +172,13 @@ export default function LetibotMessage({
     });
   }
 
+  /* The message is a shrink-to-fit item of a flex column (items-start): unbounded, its min-content
+     is a card line's unbroken text, which widens the whole column past the viewport. Bounded to the
+     column, the line cuts to an ellipsis and its state chip stays on screen. */
   return (
     <div
       data-testid="letibot-message"
+      className="max-w-full min-w-0"
       data-status={status}
       data-latest={isLatestMessage ? 'true' : undefined}
     >

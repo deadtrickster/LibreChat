@@ -512,4 +512,24 @@ describe('useTurns', () => {
     expect(chat.store.get(siblingIdxFamily(siblingKey('user-1')))).toBe(0);
     expect(chat.store.get(pendingManualSkillsByConvoId(conversationId))).toEqual(['queued']);
   });
+
+  it('follows the turn a card unblocked with no prompt and no user row of its own', () => {
+    const chat = setup();
+
+    chat.turns.ask({ text: '', conversationId }, { isFollow: true });
+
+    const submission = chat.submission();
+    expect(submission).toMatchObject({
+      /** Regenerate-shaped for the stream handlers only; the payload never says so. */
+      isRegenerate: true,
+      letibot: { follow: true },
+      userMessage: { text: '' },
+      initialResponse: { parentMessageId: 'response-1' },
+    });
+    expect(chat.written[0].map((message) => message.messageId)).toEqual([
+      'user-1',
+      'response-1',
+      submission?.initialResponse?.messageId,
+    ]);
+  });
 });

@@ -495,11 +495,64 @@ describe('Error — provider and model identity', () => {
     expect(screen.getByText(catalog.com_error_upstream_model)).toBeInTheDocument();
     unmount();
 
-    renderError({ type: ErrorTypes.UPSTREAM_MODEL_ERROR, status: 529 }, providerMessage);
+    renderError({ type: ErrorTypes.UPSTREAM_MODEL_ERROR, status: 404 }, providerMessage);
     expect(
-      screen.getByText(localized('com_error_upstream_model_status', '529')),
+      screen.getByText(localized('com_error_upstream_model_status', '404')),
     ).toBeInTheDocument();
     expect(document.body.textContent).not.toContain('OpenAI');
+  });
+
+  /** One sentence per failure class: what happened, what to do; the provider's words stay a detail. */
+  it.each([
+    [402, 'out_of_balance', 'com_error_upstream_balance'],
+    [401, 'invalid_key', 'com_error_upstream_key'],
+    [429, 'busy', 'com_error_upstream_busy'],
+    [503, 'provider_down', 'com_error_upstream_down'],
+  ])('says what a %i means and what to do, naming the provider', (status, reason, key) => {
+    const providerWords = `${status} from the provider`;
+    renderError(
+      { type: ErrorTypes.UPSTREAM_MODEL_ERROR, status, reason, message: providerWords },
+      providerMessage,
+    );
+
+    expect(screen.getByText(localized(key, 'OpenAI', String(status)))).toBeInTheDocument();
+    expect(screen.getByText(providerWords)).toBeInTheDocument();
+    expectReadable();
+  });
+
+  it('reads the class from the status alone when a payload predates the reason', () => {
+    renderError({ type: ErrorTypes.UPSTREAM_MODEL_ERROR, status: 402 }, providerMessage);
+    expect(
+      screen.getByText(localized('com_error_upstream_balance', 'OpenAI', '402')),
+    ).toBeInTheDocument();
+  });
+
+  it('says an unreachable provider is down, with no status to quote', () => {
+    renderError(
+      {
+        type: ErrorTypes.UPSTREAM_MODEL_ERROR,
+        reason: 'unreachable',
+        message: 'Connection error.',
+      },
+      providerMessage,
+    );
+    expect(
+      screen.getByText(localized('com_error_upstream_unreachable', 'OpenAI')),
+    ).toBeInTheDocument();
+    expect(screen.getByText('Connection error.')).toBeInTheDocument();
+    expectReadable();
+  });
+
+  it('names nobody when the row does not say which provider answered', () => {
+    renderError({
+      type: ErrorTypes.UPSTREAM_MODEL_ERROR,
+      status: 402,
+      reason: 'out_of_balance',
+    });
+    expect(
+      screen.getByText(localized('com_error_upstream_balance_unknown', '', '402')),
+    ).toBeInTheDocument();
+    expectReadable();
   });
 
   it.each([

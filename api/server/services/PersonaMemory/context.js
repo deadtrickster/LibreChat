@@ -22,7 +22,8 @@ function messageLine(msg) {
 
 /**
  * Auto-recall before a persona turn: what it knows about the people present, plus matches for
- * `opts.query`. Bounded per person, by entries and by characters; '' when nothing is known.
+ * `opts.query`, and only what everyone in `opts.conversationId` may hear. Bounded per person, by
+ * entries and by characters; '' when nothing is known.
  */
 async function buildMemoryContext(personaId, participants = [], opts = {}) {
   if (!isEnabled() || !personaId) {
@@ -38,7 +39,13 @@ async function buildMemoryContext(personaId, participants = [], opts = {}) {
   const presentKeys = new Set(others.map((p) => `${p.kind}:${p.id}`));
   const [summaries, entries] = await Promise.all([
     store.personSummaries(personaId, others),
-    store.recall(personaId, { present: others, query, limit: 20 }),
+    store.recall(personaId, {
+      present: others,
+      query,
+      limit: 20,
+      // The conversation is whose ears this is; none named is the owner alone.
+      ...(opts.conversationId != null && { conversationId: opts.conversationId }),
+    }),
   ]);
 
   const lines = [];

@@ -17,6 +17,7 @@ import useDrawerViewport from '~/hooks/Nav/useDrawerViewport';
 import MembersStrip from '~/components/Social/MembersStrip';
 import ModelSelector from './Menus/Endpoints/ModelSelector';
 import ConversationTitle from './ConversationTitle';
+import LetibotSessionChips from '~/components/Letibot/SessionChips';
 import { BackgroundTasksButton } from './BackgroundTasks';
 import { isCodeConversation } from './PullRequest/code';
 import { TraceButton, useTraceControl } from './Trace';
@@ -177,6 +178,17 @@ function Header({
         {!isNewChat && parentConversationId == null && routeConversationId && (
           <ConversationTitle conversationId={routeConversationId} />
         )}
+        {/* What the letibot session actually runs. Its own control, because LibreChat's model
+            picker beside it names the session, not the LLM or the mode behind it. */}
+        {!readOnly && (
+          <LetibotSessionChips
+            endpoint={conversation?.endpoint}
+            model={conversation?.model}
+            conversationId={routeConversationId}
+            isSubmitting={isSubmitting}
+            isSmallScreen={isSmallScreen}
+          />
+        )}
         {!readOnly && interfaceConfig.presets === true && interfaceConfig.modelSelect === true && (
           <PresetsMenu />
         )}
@@ -234,6 +246,8 @@ function Header({
             trace={trace}
             readOnly={readOnly}
             pullRequestConversationId={showPullRequest ? routeConversationId : undefined}
+            endpoint={conversation?.endpoint}
+            model={conversation?.model}
             className={isSmallScreen ? undefined : 'hidden'}
           />
         )}

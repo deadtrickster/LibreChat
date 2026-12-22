@@ -55,13 +55,13 @@ describe('tool preparation', () => {
       </ToolPreparation>
     );
     const { rerender } = render(card());
-    expect(screen.getByRole('button')).toHaveTextContent('Preparing lookup');
+    expect(screen.getByRole('button')).toHaveTextContent('Preparing Lookup');
     rerender(card({ args: '{}' }));
-    expect(screen.getByRole('button')).toHaveTextContent('Preparing lookup');
+    expect(screen.getByRole('button')).toHaveTextContent('Preparing Lookup');
     rerender(card({ toolDispatchedAt: 100 }));
     expect(screen.getByRole('button')).toHaveTextContent('Checking the database');
     rerender(card({}, false));
-    expect(screen.queryByText('Preparing lookup')).not.toBeInTheDocument();
+    expect(screen.queryByText('Preparing Lookup')).not.toBeInTheDocument();
   });
 
   it.each(['failed', 'cancelled', 'completed'] as const)(
@@ -73,7 +73,7 @@ describe('tool preparation', () => {
         </ToolPreparation>,
       );
       expect(screen.getByRole('button')).toHaveTextContent('Settled');
-      expect(screen.queryByText('Preparing lookup')).not.toBeInTheDocument();
+      expect(screen.queryByText('Preparing Lookup')).not.toBeInTheDocument();
     },
   );
 });

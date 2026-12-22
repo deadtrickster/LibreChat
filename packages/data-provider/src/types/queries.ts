@@ -214,6 +214,8 @@ export type MCPTool = {
   /** Raw upstream tool name when the model-facing key stripped a redundant
    *  server-name prefix — gates the agent editor's legacy id migration. */
   serverToolName?: string;
+  /** Display name the MCP server advertises for the tool, shown in the chat's tool labels. */
+  title?: string;
 };
 
 export type MCPServer = {

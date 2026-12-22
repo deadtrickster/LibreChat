@@ -24,6 +24,12 @@ shift || true
 : "${E2E_LEGACY_TAG:=}"
 E2E_SWAP_TAGS="$TAG $E2E_UPDATE_TAG $E2E_LEGACY_TAG"
 PW_CACHE="${XDG_CACHE_HOME:-$HOME/.cache}/librechat-staging/playwright-$PLAYWRIGHT_VERSION"
+# E2E_SHOTS_DIR on the host is mounted at /shots, where the specs copy their screenshots.
+SHOTS_ARGS=()
+if [[ -n "${E2E_SHOTS_DIR:-}" ]]; then
+	mkdir -p "$E2E_SHOTS_DIR"
+	SHOTS_ARGS=(-e E2E_SHOTS_DIR=/shots -v "$E2E_SHOTS_DIR:/shots")
+fi
 E2E_DIR="$(cd "$STAGING_DIR/.." && pwd)"
 REPORT="$E2E_REPORTS/${TAG//[^A-Za-z0-9._-]/_}-$(date +%Y%m%d-%H%M%S)"
 
@@ -100,7 +106,7 @@ docker run --rm --network host --ipc host -u "$(id -u):$(id -g)" -e HOME=/tmp \
 	-e E2E_MOCK_URL="http://localhost:${STAGING_MOCK_PORT}" \
 	-e E2E_RUN_TAG="$TAG" -e E2E_UPDATE_TAG="$E2E_UPDATE_TAG" -e E2E_LEGACY_TAG="$E2E_LEGACY_TAG" \
 	-v "$E2E_DIR:/work/e2e:ro" -v "$PW_CACHE/node_modules:/work/node_modules:ro" \
-	-v "$REPORT:/report" -w /work "$PLAYWRIGHT_IMAGE" \
+	-v "$REPORT:/report" "${SHOTS_ARGS[@]}" -w /work "$PLAYWRIGHT_IMAGE" \
 	npx playwright test -c e2e/playwright.config.staging.ts "$@" || status=$?
 
 collect_logs

@@ -187,6 +187,13 @@ import {
   resolveRecursionLimit,
 } from '~/agents/config';
 import {
+  extractDefaultParams,
+  getOpenAILLMConfig,
+  isNativeCyberRequest,
+  resolveReasoningParams,
+} from '~/endpoints/openai/llm';
+import { isLetibotFollowRequest, withLetibotFollowKwargs } from '~/letibot/follow';
+import {
   isSteeringSupported,
   isSteerPreemptSupported,
   isSteerTerminalContinuationSupported,
@@ -4028,13 +4035,10 @@ export async function createRun({
   RunConfig,
   'tokenCounter' | 'customHandlers' | 'indexTokenCountMap' | 'initialSessions'
 >): Promise<Run<IState>> {
-  if (sessionSpend) hitlCapable = false;
-  agents = agents.map((agent) => ({
-    ...agent,
-    subagents: resolveSubagents(agent.subagents, appConfig?.endpoints?.agents?.capabilities),
-  }));
-  const stableContext = isStableContextEnabled(appConfig);
-  let runDate: string | undefined;
+  /** A follow-on turn belongs to the session, not to a prompt: the marker goes on the model
+   *  kwargs so the endpoint streams the turn the answered card unblocked. Copied agents, so a
+   *  follow never marks the stored agent. */
+  agents = isLetibotFollowRequest(requestBody) ? withLetibotFollowKwargs(agents) : agents;
   const resolvedRunId = runId ?? randomUUID();
   const registration = resolveSdkAgentBinding(
     agents,

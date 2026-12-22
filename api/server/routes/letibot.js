@@ -1,5 +1,5 @@
 /**
- * letibot card notifications and device-code pairing.
+ * letibot cards and sessions: notifications, the card dock, stopping a turn, and device-code pairing.
  *
  * `/notify` is `letibot-mcp head-api` posting here when an exposed session raises a permission or
  * question card and no LibreChat completion request is attached, and once more when that card is
@@ -7,6 +7,11 @@
  * never a session. The body's label is the head-api token label and names the LibreChat account
  * through `LETIBOT_NOTIFY_USERS=label:userId,...`; the account's conversation with that session is
  * found by its endpoint and model (or session id) and created when it has none.
+ *
+ * A card is never a chat message, whichever seat raised it: the push only makes sure the
+ * conversation exists and announces the card on the event bus, so the dock, the sidebar badge, the
+ * island, the tab title and web push refetch. A card raised inside a completion keeps its one line
+ * in that message; one raised with no completion attached lives in the dock alone.
  *
  * `/pair/*` links a LibreChat account to a custom endpoint whose config sets `letibotPairing: true`
  * without pasting a key: the browser asks for a device code, a letibot head approves it with
@@ -21,7 +26,11 @@ const {
   getCustomEndpointConfig,
   summarizeOpenCards,
   fetchLetibotCards,
+  fetchLetibotSessions,
+  wakeLetibotSession,
   answerLetibotCard,
+  fetchLetibotVerbs,
+  runLetibotVerb,
   isLetibotEndpoint,
   letibotEvents,
   emitLetibotCardOpened,
@@ -30,7 +39,6 @@ const {
   LETIBOT_CARD_RESOLVED,
 } = require('@librechat/api');
 const {
-  Constants,
   extractEnvVariable,
   parseLetibotSegments,
   settleLetibotCardText,
@@ -38,20 +46,11 @@ const {
 const { logger } = require('@librechat/data-schemas');
 const requireJwtAuth = require('~/server/middleware/requireJwtAuth');
 const configMiddleware = require('~/server/middleware/config/app');
-const {
-  updateUserKey,
-  getUserKeyValues,
-  getMessages,
-  saveConvo,
-  saveMessage,
-  stampConvoLastResponse,
-} = require('~/models');
+const { updateUserKey, getUserKeyValues, saveConvo, saveMessage } = require('~/models');
 
 const router = express.Router();
 
 const DEFAULT_ENDPOINT = 'letibot';
-const NO_PARENT = Constants.NO_PARENT;
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 function equalSecret(given, want) {
   const a = Buffer.from(String(given ?? ''));
@@ -98,6 +97,26 @@ function emitCardOpened(event) {
   } catch (error) {
     logger.warn('[letibot] card-opened listener failed', error?.message);
   }
+}
+
+/**
+ * Cards this process already announced, so a repeated push of one card is one event and one
+ * notification, as it was one message. Oldest dropped first; after a restart a repeat just goes
+ * through, and every listener refetches rather than counts.
+ */
+const ANNOUNCED_MAX = 10_000;
+const announcedCards = new Set();
+
+function firstAnnouncement(userId, conversationId, reqId) {
+  const key = `${userId}\u0000${conversationId}\u0000${reqId}`;
+  if (announcedCards.has(key)) {
+    return false;
+  }
+  announcedCards.add(key);
+  if (announcedCards.size > ANNOUNCED_MAX) {
+    announcedCards.delete(announcedCards.values().next().value);
+  }
+  return true;
 }
 
 function emitCardResolved(event) {
@@ -216,77 +235,19 @@ async function handleCard(res, config, body) {
     title: body.title,
     aliases: body.aliases,
   });
-
-  const Message = mongoose.models.Message;
-  const existing = await Message.findOne({
-    conversationId: convo.conversationId,
-    user: userId,
-    'metadata.letibotDecisionId': decisionId,
-  }).lean();
-  if (existing) {
-    return res.json({
-      ok: true,
-      duplicate: true,
-      conversationId: convo.conversationId,
-      messageId: existing.messageId,
-    });
+  // Never a message: the browser refetches its open cards on this event, and push listens too.
+  // An older sender names the card with `decision_id`; the event carries that id instead.
+  const cardId = present(reqId) ? reqId.trim() : decisionId;
+  if (!firstAnnouncement(userId, convo.conversationId, cardId)) {
+    return res.json({ ok: true, duplicate: true, conversationId: convo.conversationId });
   }
-
-  const history = await getMessages({ conversationId: convo.conversationId });
-  const last = [...history].sort((a, b) => new Date(a.createdAt ?? 0) - new Date(b.createdAt ?? 0))[
-    history.length - 1
-  ];
-  const messageId = UUID_RE.test(String(body.message_id ?? '')) ? body.message_id : uuidv4();
-  const message = {
-    messageId,
-    conversationId: convo.conversationId,
-    parentMessageId: last?.messageId ?? NO_PARENT,
-    isCreatedByUser: false,
-    sender: 'Assistant',
-    text: markdown,
-    user: userId,
-    unfinished: false,
-    error: false,
-    endpoint: config.endpoint,
-    model: modelId,
-    metadata: {
-      letibotDecisionId: decisionId,
-      letibotSessionId: sessionId,
-      letibotModelId: modelId,
-      ...(present(reqId) && { letibotReqId: reqId.trim() }),
-    },
-  };
-  const saved =
-    (await saveMessage({ userId }, message, { context: 'letibot.notify.card' })) ?? message;
-  const plain = typeof saved.toObject === 'function' ? saved.toObject() : saved;
-  // The same read-state stamp a real reply gets: the sidebar shows the chat as unread until the
-  // person opens it.
-  await stampConvoLastResponse(userId, convo.conversationId, plain.messageId);
-  /* An older sender names the card with `decision_id`; the event carries that id instead. */
   emitCardOpened({
     userId,
     conversationId: convo.conversationId,
     title: convo.title ?? '',
-    reqId: present(reqId) ? reqId.trim() : decisionId,
+    reqId: cardId,
   });
-  return res.json({
-    ok: true,
-    conversationId: convo.conversationId,
-    messageId: plain.messageId,
-  });
-}
-
-/** The card settled: its JSON fence gets `settled`/`note`, and a plain client gets the note line. */
-function resolvedText(text, note) {
-  const body = String(text ?? '');
-  const line = `_(${note})_`;
-  const settled = settleLetibotCardText(body, note);
-  if (body.includes('```letibot-card') && settled.includes('<!-- letibot:fallback:end -->')) {
-    return settled.includes(line)
-      ? settled
-      : settled.replace('<!-- letibot:fallback:end -->', `${line}\n<!-- letibot:fallback:end -->`);
-  }
-  return settled.includes(line) ? settled : `${settled.trimEnd()}\n\n${line}\n`;
+  return res.json({ ok: true, conversationId: convo.conversationId });
 }
 
 async function handleResolved(res, config, body) {
@@ -309,58 +270,16 @@ async function handleResolved(res, config, body) {
     names,
   });
   if (!convo) {
-    return res.json({ ok: true, updated: false });
+    return res.json({ ok: true });
   }
-  const Message = mongoose.models.Message;
-  const card = await Message.findOne({
-    conversationId: convo.conversationId,
-    user: userId,
-    'metadata.letibotDecisionId': decisionId,
-    isCreatedByUser: false,
-  });
-  if (!card) {
-    return res.json({ ok: true, updated: false });
-  }
-  const plain = typeof card.toObject === 'function' ? card.toObject() : card;
-  const note = present(body.note) ? body.note.trim() : 'answered in a terminal head';
-  const text = resolvedText(plain.text, note);
-  const content = Array.isArray(plain.content)
-    ? plain.content.map((part) => {
-        if (
-          part &&
-          typeof part === 'object' &&
-          typeof part.text === 'string' &&
-          part.text.includes('```letibot-card')
-        ) {
-          return { ...part, text: resolvedText(part.text, note) };
-        }
-        return part;
-      })
-    : plain.content;
-  const metadata = {
-    ...(plain.metadata ?? {}),
-    letibotResolved: true,
-    letibotResolvedNote: note,
-  };
-  // A repeat or a second notice changes nothing; the message is already marked settled.
-  if (text !== plain.text || !plain.metadata?.letibotResolved) {
-    await saveMessage(
-      { userId },
-      { ...plain, text, content, metadata, unfinished: false },
-      { context: 'letibot.notify.resolved' },
-    );
-  }
+  /* Nothing is edited: the browser drops the card from the dock on this event. An older sender
+   * names the card with `decision_id`; the event carries that id instead. */
   emitCardResolved({
     userId,
     conversationId: convo.conversationId,
     reqId: present(reqId) ? reqId.trim() : decisionId,
   });
-  return res.json({
-    ok: true,
-    updated: true,
-    conversationId: convo.conversationId,
-    messageId: plain.messageId,
-  });
+  return res.json({ ok: true, conversationId: convo.conversationId });
 }
 
 router.post('/notify', async (req, res) => {
@@ -387,10 +306,26 @@ router.post('/notify', async (req, res) => {
   }
 });
 
-/** The user's own stored key is the only key a card request carries. */
-const cardsDeps = () => ({ getUserKeyValues });
+/** The user's own stored key is the only key a letibot request carries. */
+const letibotDeps = () => ({ getUserKeyValues });
 
-function cardsFailure(res, result) {
+/** The same, and the user's conversation by id: a stop may name the chat and not the session. */
+const sessionDeps = () => ({
+  getUserKeyValues,
+  findConversation: async (userId, conversationId) => {
+    const row = await mongoose.models.Conversation.findOne({ user: userId, conversationId })
+      .select({ endpoint: 1, model: 1 })
+      .lean();
+    return row ? { endpoint: row.endpoint ?? '', model: row.model ?? '' } : null;
+  },
+});
+
+function headFailure(res, result) {
+  return res.status(result.status).json({ error: result.error });
+}
+
+/** A sessions refusal carries head-api's stable code beside its message. */
+function sessionsFailure(res, result) {
   return res.status(result.status).json({ error: result.error });
 }
 
@@ -455,10 +390,10 @@ function settledCopy(plain, settle) {
 
 /**
  * An answer given in this chat settles the message that holds the card, so its line reads
- * answered with what was chosen. The notify route names that message by `metadata.letibotReqId`;
- * a card that arrived inside a completion carries no id, so it is found by its fence: the newest
- * message of the conversation with an open fence reading as the card head-api listed. Bookkeeping
- * only: nothing here fails the answer.
+ * answered with what was chosen. A message the notify route used to save names its card by
+ * `metadata.letibotReqId`; a card that arrived inside a completion carries no id, so it is found
+ * by its fence: the newest message of the conversation with an open fence reading as the card
+ * head-api listed. Bookkeeping only: nothing here fails the answer.
  */
 async function settleAnsweredCard({ userId, conversationId, reqId, card, choice, text }) {
   const answer = answerGiven(card, choice, text);
@@ -517,14 +452,14 @@ async function settleAnsweredCard({ userId, conversationId, reqId, card, choice,
 router.get('/cards', requireJwtAuth, configMiddleware, async (req, res) => {
   const endpoint = typeof req.query.endpoint === 'string' ? req.query.endpoint.trim() : '';
   const model = typeof req.query.model === 'string' ? req.query.model : '';
-  const result = await fetchLetibotCards(cardsDeps(), {
+  const result = await fetchLetibotCards(letibotDeps(), {
     appConfig: req.config,
     userId: req.user.id,
     endpoint,
     model,
   });
   if (!result.ok) {
-    return cardsFailure(res, result);
+    return headFailure(res, result);
   }
   return res.json({ cards: result.cards });
 });
@@ -533,7 +468,7 @@ router.get('/cards', requireJwtAuth, configMiddleware, async (req, res) => {
 router.post('/cards/answer', requireJwtAuth, configMiddleware, async (req, res) => {
   const body = req.body ?? {};
   const endpoint = typeof body.endpoint === 'string' ? body.endpoint.trim() : '';
-  const result = await answerLetibotCard(cardsDeps(), {
+  const result = await answerLetibotCard(letibotDeps(), {
     appConfig: req.config,
     userId: req.user.id,
     endpoint,
@@ -541,9 +476,10 @@ router.post('/cards/answer', requireJwtAuth, configMiddleware, async (req, res) 
     reqId: typeof body.req_id === 'string' ? body.req_id : '',
     choice: body.choice,
     text: body.text,
+    pattern: body.pattern,
   });
   if (!result.ok) {
-    return cardsFailure(res, result);
+    return headFailure(res, result);
   }
   // Settled before the answer is acknowledged: the client re-reads the conversation at once.
   await settleAnsweredCard({
@@ -554,7 +490,30 @@ router.post('/cards/answer', requireJwtAuth, configMiddleware, async (req, res) 
     choice: body.choice,
     text: typeof body.text === 'string' ? body.text : undefined,
   });
-  return res.json({ answered: true });
+  return res.json({ answered: true, ...(result.follow ? { follow: true } : {}) });
+});
+
+/**
+ * The value of one secret or text card, or the refusal of it. A pass-through and nothing else: the
+ * value is not logged, not written to any message, and not part of the answer, and no card's line
+ * is settled here — a secret never becomes something a conversation reads back.
+ */
+router.post('/cards/secret', requireJwtAuth, configMiddleware, async (req, res) => {
+  const body = req.body ?? {};
+  const endpoint = typeof body.endpoint === 'string' ? body.endpoint.trim() : '';
+  const result = await submitLetibotCardSecret(cardsDeps(), {
+    appConfig: req.config,
+    userId: req.user.id,
+    endpoint,
+    model: typeof body.model === 'string' ? body.model : '',
+    reqId: typeof body.req_id === 'string' ? body.req_id : '',
+    value: typeof body.value === 'string' ? body.value : undefined,
+    refuse: body.refuse === true,
+  });
+  if (!result.ok) {
+    return cardsFailure(res, result);
+  }
+  return res.json(result.accepted ? { accepted: true } : { refused: true });
 });
 
 /** Open cards across every letibot conversation this user owns, for the sidebar badge and island. */
@@ -571,7 +530,7 @@ router.get('/cards/open', requireJwtAuth, configMiddleware, async (req, res) => 
     .sort({ updatedAt: -1 })
     .limit(200)
     .lean();
-  const summary = await summarizeOpenCards(cardsDeps(), {
+  const summary = await summarizeOpenCards(letibotDeps(), {
     appConfig: req.config,
     userId: req.user.id,
     conversations: rows.map((row) => ({
@@ -584,7 +543,164 @@ router.get('/cards/open', requireJwtAuth, configMiddleware, async (req, res) => 
   return res.json(summary);
 });
 
+/** The session a request names, with the requesting user: its endpoint and model, trimmed. */
+function sessionRequest(req) {
+  const source = req.method === 'GET' ? req.query : (req.body ?? {});
+  const text = (value) => (typeof value === 'string' ? value.trim() : '');
+  return {
+    appConfig: req.config,
+    userId: req.user.id,
+    endpoint: text(source.endpoint),
+    model: text(source.model),
+  };
+}
+
+/** A session call's failure, or its result narrowed to what the route answers. */
+function sessionAnswer(res, result, pick) {
+  return result.ok ? res.json(pick(result)) : headFailure(res, result);
+}
+
+/*
+ * The session behind a letibot conversation: the LLMs it can run, a switch, its mode and its
+ * status. In LibreChat the conversation's `model` is the session; the LLM it runs is another thing,
+ * and is what the header's chip shows. Every call goes out with the user's own stored key.
+ */
+router.get('/models', requireJwtAuth, configMiddleware, async (req, res) => {
+  const result = await fetchLetibotModels(letibotDeps(), sessionRequest(req));
+  return sessionAnswer(res, result, (ok) => ({ current: ok.current, models: ok.models }));
+});
+
+router.post('/model', requireJwtAuth, configMiddleware, async (req, res) => {
+  const body = req.body ?? {};
+  const result = await switchLetibotModel(letibotDeps(), {
+    ...sessionRequest(req),
+    llm: typeof body.llm === 'string' ? body.llm : '',
+    when: typeof body.when === 'string' ? body.when : undefined,
+  });
+  return sessionAnswer(res, result, (ok) => ({ current: ok.current, applies: ok.applies }));
+});
+
+/** 200 sets the mode; 202 means head-api raised a consent card, named by `pending_card`. */
+router.post('/mode', requireJwtAuth, configMiddleware, async (req, res) => {
+  const body = req.body ?? {};
+  const result = await setLetibotMode(letibotDeps(), {
+    ...sessionRequest(req),
+    mode: typeof body.mode === 'string' ? body.mode : '',
+  });
+  if (!result.ok) {
+    return headFailure(res, result);
+  }
+  return res
+    .status(result.status)
+    .json(result.status === 202 ? { pending_card: result.pendingCard } : { mode: result.mode });
+});
+
+router.get('/status', requireJwtAuth, configMiddleware, async (req, res) => {
+  const result = await fetchLetibotStatus(letibotDeps(), sessionRequest(req));
+  return sessionAnswer(res, result, (ok) => ok.status);
+});
+
+/**
+ * Stop the session's running turn. Closing the completion stream does not stop it; head-api does,
+ * and the open stream then ends itself with `_Stopped._`. The body names the session by its model,
+ * or by the user's conversation with it.
+ */
+router.post('/interrupt', requireJwtAuth, configMiddleware, async (req, res) => {
+  const body = req.body ?? {};
+  const string = (value) => (typeof value === 'string' ? value.trim() : '');
+  const result = await interruptLetibotSession(sessionDeps(), {
+    appConfig: req.config,
+    userId: req.user.id,
+    endpoint: string(body.endpoint),
+    model: string(body.model),
+    conversationId: string(body.conversationId || body.conversation_id),
+  });
+  if (!result.ok) {
+    return headFailure(res, result);
+  }
+  return res.json({ interrupting: result.interrupting, turn_id: result.turnId });
+});
+
+/**
+ * The letibot sessions head-api holds for this owner's key, newest activity first, grouped by host
+ * in the panel. `?archived=1` asks for the archived ones too.
+ */
+router.get('/sessions', requireJwtAuth, configMiddleware, async (req, res) => {
+  const endpoint = typeof req.query.endpoint === 'string' ? req.query.endpoint.trim() : '';
+  const archived = req.query.archived === '1' || req.query.archived === 'true';
+  const result = await fetchLetibotSessions(letibotDeps(), {
+    appConfig: req.config,
+    userId: req.user.id,
+    endpoint,
+    archived,
+  });
+  if (!result.ok) {
+    return sessionsFailure(res, result);
+  }
+  return res.json({ sessions: result.sessions });
+});
+
+/**
+ * Wake one stored session: head-api answers the row it made live. Its 403/404/409 pass through by
+ * code (`not_owner`, `not_in_store`, `held_elsewhere`) so the panel can say which one it met.
+ */
+router.post('/sessions/:id/wake', requireJwtAuth, configMiddleware, async (req, res) => {
+  const body = req.body ?? {};
+  const endpoint = typeof body.endpoint === 'string' ? body.endpoint.trim() : '';
+  const result = await wakeLetibotSession(letibotDeps(), {
+    appConfig: req.config,
+    userId: req.user.id,
+    endpoint,
+    sessionId: typeof req.params.id === 'string' ? req.params.id : '',
+    model: typeof body.model === 'string' ? body.model : '',
+  });
+  if (!result.ok) {
+    return sessionsFailure(res, result);
+  }
+  return res.json({ session: result.session });
+});
+
 const EVENTS_PING_MS = 25_000;
+
+/** A verb refusal: head-api's code and sentence, or our own under the same shape. */
+function verbFailure(res, result) {
+  return res.status(result.status).json({ error: { code: result.code, message: result.message } });
+}
+
+/**
+ * The verbs this session's chat may run. Typed text is always a prompt, so this list and
+ * `POST /verb` below are the only way a chat acts on the session itself.
+ */
+router.get('/verbs', requireJwtAuth, configMiddleware, async (req, res) => {
+  const endpoint = typeof req.query.endpoint === 'string' ? req.query.endpoint.trim() : '';
+  const model = typeof req.query.model === 'string' ? req.query.model : '';
+  const result = await fetchLetibotVerbs(letibotDeps(), {
+    appConfig: req.config,
+    userId: req.user.id,
+    endpoint,
+    model,
+  });
+  if (!result.ok) {
+    return verbFailure(res, result);
+  }
+  return res.json({ verbs: result.verbs });
+});
+
+/** Run exactly the one line the user picked, and relay the daemon's own reply. */
+router.post('/verb', requireJwtAuth, configMiddleware, async (req, res) => {
+  const body = req.body ?? {};
+  const result = await runLetibotVerb(letibotDeps(), {
+    appConfig: req.config,
+    userId: req.user.id,
+    endpoint: typeof body.endpoint === 'string' ? body.endpoint.trim() : '',
+    model: typeof body.model === 'string' ? body.model : '',
+    line: typeof body.line === 'string' ? body.line : '',
+  });
+  if (!result.ok) {
+    return verbFailure(res, result);
+  }
+  return res.json(result.run);
+});
 
 /**
  * Live card events of one user: a notify push for any of their conversations wakes the browser to

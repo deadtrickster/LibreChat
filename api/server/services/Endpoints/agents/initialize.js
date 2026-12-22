@@ -17,6 +17,8 @@ const {
   extractManualSkills,
   GenerationJobManager,
   getCustomEndpointConfig,
+  getProviderConfig,
+  resolveIncludeReasoningHistory,
   discoverConnectedAgents,
   getAgentStartupTelemetry,
   selectChatMessageAttachments,
@@ -711,8 +713,10 @@ const initializeClientWithProvider = async ({
   const getIncludeReasoningHistory = (agent) => {
     if (!agent.provider) return undefined;
     try {
-      return getProviderConfig({ provider: agent.provider, appConfig }).customEndpointConfig
-        ?.customParams?.includeReasoningHistory;
+      return resolveIncludeReasoningHistory(
+        getProviderConfig({ provider: agent.provider, appConfig }).customEndpointConfig
+          ?.customParams,
+      );
     } catch {
       return undefined;
     }
@@ -1522,6 +1526,7 @@ const initializeClientWithProvider = async ({
       modelDisplayLabel: endpointConfig?.modelDisplayLabel,
       modelLabel: endpointOption.model_parameters.modelLabel,
     },
+    letibotPairing: endpointConfig?.letibotPairing,
   });
 
   /** History priming uses the user's full ACL-accessible skill set (not

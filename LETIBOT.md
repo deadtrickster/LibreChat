@@ -51,11 +51,18 @@ A stack on top of LibreChat v0.8.9. Each patch is one commit with its tests.
   exactly the card on screen by its `req_id`, and a hide button collapses the dock to a `3 cards`
   pill remembered per conversation. The sidebar badge and the tab title count a user's open cards,
   and a small island opens the chat cards are waiting in. See [The card dock](#the-card-dock).
+- **Session commands (slash verbs).** A letibot chat runs head-api's verbs only from an explicit act:
+  the `/` button by the composer's `+` (`Ctrl+/` with the caret inside) lists what
+  `GET /v1/sessions/{model}/verbs` offers, each with the arguments it takes; the chat header's
+  overflow menu carries the same list on a phone. A pick posts the whole line to
+  `POST /api/letibot/verb` and shows head's own answer beside it. Typed text stays a prompt, and a
+  key that is not the session's owner is told to pair one.
 - **Fresh model list for a changing endpoint.** A custom endpoint's `models.fetchNoCache: true` skips
   the model-query cache for that endpoint, and `validateAgentModel` reloads its list once when a
   request names a model the list lacks. The client asks for the selected endpoint's list when the
-  model selector opens and on window focus, and a conversation keeps showing its own model name
-  even when the selector's list does not offer it yet.
+  model selector opens and on window focus, and the header's label follows the conversation: it
+  shows the conversation's own model name while the selector's list has not resolved its endpoint
+  or spec yet, and reads `Select a model` only for a conversation without a model.
 - **A custom endpoint's per-user key.** A custom endpoint with `apiKey: user_provided` is validated
   with the requesting user's own stored key, never a server key. When that key is missing, expired
   or unreadable the send is refused with `no_user_key`, `expired_user_key` or `invalid_user_key`
@@ -69,13 +76,25 @@ A stack on top of LibreChat v0.8.9. Each patch is one commit with its tests.
   the key the next day). The dropdown keeps every shorter option, and `interface.userKeyExpiry`
   in `librechat.yaml` (`never`, `30m`, `2h`, `12h`, `1d`, `7d`, `30d`; default `never`) picks
   what the dialog offers first.
+- **Human tool labels.** A tool row, the live line above it, a group header, a background task
+  card, a subagent progress row and a letibot tool row name the tool the way a person would
+  ("Preparing Web Search", not `brave_web_search` or `search_mcp_Google`), and the expanded panel's
+  header keeps the raw id beside the label. One resolver, `getToolDisplayLabel` in
+  `packages/chat/src/core/parts/toolLabels.ts`. See [Tool labels](#tool-labels).
+- **Readable provider failures, one switch row.** A provider that fails a turn (402, 401, 429,
+  5xx, a refused connection) ends it with a sentence naming the endpoint and saying what to do
+  ("Broke is out of balance (status 402): ..."), on every member's page of a shared chat; the
+  provider's own words stay under it. A model switch in a shared chat is one event row,
+  `Kid switched the model: Mock Assistant → broke-402`, with its time in sight and no actions: a
+  saved turn's bookkeeping `agent_id` no longer writes a second line, and an agents spec is named
+  by its agent, not "another model". See [Shared conversations](#shared-conversations).
 - **Waiting letibot cards.** `POST /api/letibot/notify` (shared secret, `Authorization: Bearer`)
   lets head-api deliver a card raised while no LibreChat request is attached: the label maps to an
   account, the account's most recent conversation with that session (matched by endpoint and
-  model/session id, or created) gets the card markdown as an assistant message, the conversation
-  is stamped unread and the message is published live. A `resolved` notice edits that message to
-  say the card was answered elsewhere and the client shows it as answered history. See
-  [Waiting letibot cards](#waiting-letibot-cards).
+  model/session id, or created) is found, and the card is announced on the server event bus — the
+  dock, the sidebar badge, the island, the tab title and web push all follow it. A pushed card is
+  never a chat message, whichever seat raised it; a `resolved` notice only announces that the card
+  was answered elsewhere. See [Waiting letibot cards](#waiting-letibot-cards).
 - **letibot pairing (device code).** A custom endpoint marked `letibotPairing: true` links its
   LibreChat account to `letibot-mcp head-api` without pasting a key: the API-key dialog asks for
   a device code, shows `type /login chat <code> in a letibot head`, and the spoken approval lands
@@ -98,8 +117,10 @@ A stack on top of LibreChat v0.8.9. Each patch is one commit with its tests.
   picture letibot draws carries the same label padding as the in-chat diagram. See
   `services/mermaid-render/docker-compose.mermaid-render.yml` for a deploy snippet.
 - **Persona memory.** Each persona keeps a graph of what it knows in ArangoDB: facts linked to
-  the people they are about, who said them, and the message they came from. It recalls by words
-  and through the graph; the owner sees and deletes facts on the persona's Memory tab.
+  the people they are about, who said them, and the message they came from. A fact is recalled
+  only into a conversation whose every human was in the audience it was said to. It recalls by
+  words and through the graph; the owner sees and deletes facts on the persona's Memory tab. See
+  [Persona memory](#persona-memory).
 - **Question cards.** Personas post tappable question cards for quizzes and polls. See
   [Question cards](#question-cards).
 - **Quick questions and the chat list.** The sidebar no longer grows into a wall of one-question
@@ -117,6 +138,12 @@ A stack on top of LibreChat v0.8.9. Each patch is one commit with its tests.
   Web Push notification (VAPID, `aes128gcm`), through the service worker. Settings > Notifications
   holds "enable on this device", a test button and the three per-kind toggles. See
   [Web push](#web-push).
+- **letibot session switcher.** A sidebar panel lists the sessions of the user's letibot head,
+  grouped by the machine each one runs on, with state, model, last activity and open cards. A row
+  opens its chat; a stopped one wakes the session first and opens it on the model it woke on, and a
+  wake that another machine holds or that is no longer stored is said on that row. Routes
+  `GET /api/letibot/sessions` and `POST /api/letibot/sessions/:id/wake` answer in head-api's own row
+  and refusal codes, and typed text stays a prompt.
 
 ## draw.io diagrams
 
@@ -238,6 +265,19 @@ graph; Mongo keeps one conversation document per participant. Logic in
   the conversation leaves it; the owner deleting it removes everyone's rows and memberships.
 - Conversations that were never shared have no `collabOwner` and take the unchanged owner-only
   paths. The added fields are optional, so existing documents need no migration.
+- A shared model change is one event row in the chat (`metadata.collabSystem`, `kind: model`,
+  `switch: { reason, from, to }`): `Kid switched the model: Mock Assistant → broke-402`, its time in
+  sight, no actions on it, never a user bubble and never in the model's context. Only a change of
+  the model a selection names counts (an agent by id, anything else by endpoint and model; a spec
+  is a variant of it): the `agent_id` a saved turn writes back on a custom endpoint's conversation
+  is bookkeeping, sent by no page and announced by no line. `reason` is `operator` for a person's
+  switch; `Collab.recordModelSwitch` writes the same row with `fallback` (`Mock Assistant is out -
+  now on Local Qwen`) or `out_of_balance` (`... is out of balance - now on ...`) for a change
+  nobody in the chat made, stored under the participant it names.
+- A turn a provider fails ends with a sentence a person can read, live and after a reload, on
+  every member's page. The server classes the failure on the `upstream_model_error` payload
+  (`reason`: `out_of_balance`, `invalid_key`, `busy`, `provider_down`, `unreachable`) and the
+  client names the endpoint and says what to do; the provider's own words are the detail under it.
 
 ## Personas
 
@@ -254,12 +294,13 @@ UI in the Personas sidebar section.
 - Brakes: a budget of persona turns since the last human message, a per-persona cooldown, a
   human post cancels any queued or running persona turn, and the conversation owner can pause.
 - A reply runs through the agents SDK with the persona's instructions, the last messages of its
-  home chat (and the home chat summary, if any), what its memory knows about the people present,
-  and the group conversation. Replies are saved in the group conversation only, under the
-  persona's name and avatar, paid by the conversation owner.
+  home chat (and the home chat summary, if any) when nobody outside the home chat's audience is
+  present, what its memory knows about the people present, and the group conversation. Replies are
+  saved in the group conversation only, under the persona's name and avatar, paid by the
+  conversation owner.
 - Every message a persona sees, in a group chat or its home chat, is queued for its memory
-  extractor, and its replies carry the memory tools (see Persona memory). Deleting a persona
-  deletes its memory; its home chat stays.
+  extractor, and its replies carry the memory tools (see [Persona memory](#persona-memory)).
+  Deleting a persona deletes its memory; its home chat stays.
 
 The scheduler runs in the API process. Settings, the turn count and cooldowns are stored in
 the `persona_floors` collection; a restart drops only a queued turn, and the next message
@@ -270,6 +311,35 @@ starts a new round.
 - `PERSONA_DECIDER_ENDPOINT`, `PERSONA_DECIDER_MODEL` - default cheap model for speak decisions
 
 Per conversation: threshold (0.55), turn budget (6), cooldown (20 s), decider model, pause.
+
+### Persona memory scope
+
+`api/server/services/PersonaMemory`, on the social graph's ArangoDB. Facts and the raw messages
+they come from are vertices; `knows`, `about`, `said_by` and `derived_from` are their edges.
+
+- Who can read a conversation is its audience: its human members (`member_of`) and its owner.
+  A conversation the graph does not know, the home chat included, is the persona owner's.
+- Every fact and message is written with `owner` (the user whose message produced it), `scope`,
+  and for facts `source` `{conversationId, messageId}`. `scope` is `private:<user ids>` for the
+  audience it was said to, or `conv:<conversationId>` when no human is known. `family` is
+  reserved for an explicit promotion and is never set automatically. The scope comes from the
+  audience: no caller sets it and the model is never asked.
+- Recall (the auto-recall before a persona turn, `memory_recall`, `memory_about`, the extractor's
+  known facts) admits a fact only when every human in the current conversation is in its scope,
+  or when a `conv:` scope is this conversation. Raw messages follow the same rule. The filter
+  is in the AQL, with the audience bound.
+- A fact without a scope (written before scopes), and one with `family` or an unknown kind, is
+  its owner's alone: the fact's `owner`, else the source conversation's owner, else the
+  persona's. With no owner, it goes to one human at most.
+- From inside a conversation `memory_forget` and `supersedes` reach only what that conversation
+  may recall. A repeat never widens a fact's scope, and its message is linked only when the
+  scope already covers the audience it was repeated to.
+- The extractor queue is per persona and conversation; each message keeps the audience of the
+  moment it was seen.
+- `node config/backfill-persona-memory-scope.js` scopes facts and messages written before
+  scopes, from the membership of the source conversation when each was stored: a dry run by
+  default (counts), `--apply` to write, `--persona <id>` for one persona. Run it in the api
+  container after the image with this code is deployed.
 
 ## Question cards
 
@@ -424,7 +494,10 @@ mermaid_token_file = "~/.config/letibot/mermaid.token"
 
 Nothing else needs configuring; the other patches use LibreChat's existing settings.
 A letibot session is an ordinary custom endpoint: its name, base URL and per-account token
-(`apiKey: user_provided`) are deployment settings and are not part of this repository.
+(`apiKey: user_provided`) are deployment settings and are not part of this repository. Its replies
+are headed by the session: `sender` is the model (`artifacts@box1`), saved with the reply and shown
+while it streams, whatever `modelLabel`, spec label or `modelDisplayLabel` the endpoint sets
+(`resolveSender` in `packages/api/src/agents/sender.ts` and in `packages/chat/src/core/turns/`).
 
 ## Waiting letibot cards
 
@@ -441,23 +514,43 @@ The route is `POST /api/letibot/notify` (`api/server/routes/letibot.js`):
   the sender named, or the short `…last8@box` id the picker listed before auto-title; the session
   id is then stored on the row as `letibotSessionId`. With none it creates one titled with the
   session's name.
-- A card is an assistant message whose text is the card markdown with `metadata.letibotDecisionId`
-  (head-api's `req_id`, also stored as `metadata.letibotReqId`; an older `decision_id` still works).
-  A repeated card saves one message. The conversation gets the reply read-state stamp
-  (`lastResponseAt`, unseen watermark), so the sidebar shows it unread, and the saved message is
-  published as a live `message` event; the owner of their own (unshared) conversation can subscribe
-  to `GET /api/convos/:id/events` for it.
-- A `resolved` notice edits that message to append `_(answered in a terminal head)_` (or
-  `_(this card is no longer open)_`), sets `metadata.letibotResolved`, and publishes the edit;
-  the client renders the card as answered history. When the message text is the `letibot-card`
-  JSON contract, the notice sets its `settled` flag and `note` inside the fence, and a content
-  part that holds the fence is updated too.
+- A card is never a chat message, whichever seat raised it: the route only makes sure the
+  conversation exists and emits `card-opened`. A card that arrives inside a completion keeps its
+  one line in that message; one raised with no completion attached lives in the dock alone. So the
+  conversation is not stamped unread and nothing is saved: the dock, the sidebar badge, the
+  island, the tab title and web push follow the event, and the browser refetches
+  `GET /api/letibot/cards`. A repeated push of one card (same `req_id`) is one announcement, kept
+  in process; after a restart a repeat goes through, and every listener refetches rather than
+  counts.
+- A `resolved` notice emits `card-resolved` and edits nothing — an older message the route saved
+  before this change is left as it is. The card leaves the dock on the event.
 - Both notices emit on the server event bus (`packages/api/src/letibot/events.ts`): `card-opened`
   carries `{userId, conversationId, title, reqId}` (`reqId` is the `req_id`, or the `decision_id`
   an older sender named) and `card-resolved` carries
   `{userId, conversationId, reqId}`, as `letibotEvents` (from `@librechat/api`) under the names
   `LETIBOT_CARD_OPENED` / `LETIBOT_CARD_RESOLVED` (`'card-opened'` / `'card-resolved'`). Push
   notifications subscribe to `card-opened` there.
+
+### Cleaning up the messages the old route wrote
+
+Before the route stopped writing messages, every pushed card — a board question of another seat
+included — landed as an assistant message in the conversation and stamped it as having a new
+reply. `config/letibot-cleanup-notify-messages.js` removes them, in the api container:
+
+```sh
+node config/letibot-cleanup-notify-messages.js             # dry run: prints the count per conversation
+node config/letibot-cleanup-notify-messages.js --apply     # deletes them and fixes the pointer
+```
+
+- It selects what the old route saved, by that signature alone: `isCreatedByUser: false`,
+  `sender: 'Assistant'`, `endpoint` equal to `--endpoint=<name>` (default `letibot`), and
+  `metadata.letibotDecisionId` present — the marker only the notify route wrote. A card a
+  completion saved carries no decision id and is never matched.
+- For each conversation whose `lastResponseMessageId` names a deleted row, the pointer moves to
+  the newest reply still there (with its `lastResponseAt`); with no reply left, both are unset and
+  the conversation is marked seen. A pointer naming another message is left alone.
+- Dry run is the default: without `--apply` it prints one line per conversation and deletes
+  nothing.
 
 ```sh
 LETIBOT_NOTIFY_TOKEN=$(openssl rand -hex 32)   # the same value in head-api's notify token file
@@ -468,19 +561,24 @@ LETIBOT_NOTIFY_ENDPOINT=letibot
 ## The card dock
 
 A letibot session's open cards live in head-api and are answered only through it: a chat message
-is always a prompt, even while cards wait. The fork proxies the two head-api routes with the
+is always a prompt, even while cards wait. The fork proxies the head-api card routes with the
 requesting user's own stored key for the endpoint (never a server key; a user with no key gets
 `400 {"error":"no_user_key"}`). Server logic is `packages/api/src/letibot/cards.ts`; the routes
 are wired in `api/server/routes/letibot.js` and all need the usual JWT:
 
 - `GET /api/letibot/cards?endpoint=&model=` forwards `GET {baseURL}/cards?model=` and answers
   `{"cards":[{req_id, kind, title, body, choices:[{index,label}], free_reply, created_ms}]}`, oldest
-  first.
+  first. A card whose answer is a value carries `masked` as head-api sent it; see
+  [A card that asks for a value](#a-card-that-asks-for-a-value).
+- A card says whose it is: `owner: "session"` for one this session raised, `owner: "board"` with
+  `seat` (the asking seat's handle) and `board_row` (its row's title) for a board question relayed
+  onto the session. Both kinds are answered the same way, by `req_id`; a board card is never
+  written into a completion's text.
 - `POST /api/letibot/cards/answer` takes `{endpoint, model, req_id}` and either `choice` (head-api's
   own index, 1-based) or `text`, never both. It forwards to `{baseURL}/cards/answer` and answers
   `200 {"answered":true}`, or passes head-api's `409 {"error":"stale"}` through unchanged.
 - `GET /api/letibot/cards/open` answers `{total, conversations:[{conversationId, title, model,
-  count, req_ids}]}` for the user's letibot conversations. It is asked per distinct session model
+count, req_ids}]}` for the user's letibot conversations. It is asked per distinct session model
   on every call instead of keeping a server-side map: head-api stays the one source of truth, so a
   count is right after a restart, after an answer in a TUI head, and after a missed webhook; the
   fan-out is bounded by the number of the user's sessions.
@@ -494,13 +592,54 @@ skips with the on-screen arrows, Left/Right keys (when the dock has focus) or a 
 and answers the card on screen with a click, a digit or the card's own reply box. Bullets under the
 card are labelled by position (`1. postgres`) while the `choice` sent is the card's own `index`.
 Hiding writes `letibot-cards-hidden:<conversationId>` to localStorage; the pill beside the composer
-re-opens it. Answered and stale cards leave at once and the list refetches.
+re-opens it. Answered and stale cards leave at once and the list refetches. A board card's title is
+`Board question from <seat>`, computed by the dock (head-api's own title text is never shown), and a
+quiet `On the board · <row>` line above it names the board row, truncated with the full text in its
+tooltip and omitted when the row is empty; a raw seat id head-api still sends reads as
+`a seat on <box>` and is never shown. A board title wraps to two lines instead of truncating.
 
 `client/src/components/Letibot/CardBadge.tsx` (sidebar row) and `CardIsland.tsx` (a pill at the top
 of the window, carrying `N cards in <title>`, which navigates to that chat with its dock shown and
 stays dismissed until a new `req_id` arrives there) read the same summary query; `Layer.tsx` runs
-the event stream and mounts the island. The tab title's `(N)` prefix adds the open-card total to the
-unseen-chat count in `Root.tsx`'s reply badge.
+the event stream and mounts the island. Below `md` (the drawer breakpoint, where the header row
+has no room to spare) the island is a full-width one-line bar 0.25rem under the `3.25rem` header,
+with an ellipsis on the title; `md:` and up keep the centred floating pill. The tab title's `(N)`
+prefix adds the open-card total to the unseen-chat count in `Root.tsx`'s reply badge.
+
+## A card that asks for a value
+
+head-api raises three kinds of card whose answer is a value rather than a choice: `sudo` (the
+password for a command), `secret` (a token, a key) and `text` (any other value, "name the branch").
+`GET /api/letibot/cards` lists them with their `kind` and, for one that hides what is typed,
+`masked: true`; `masked: false` says the value is not sensitive and the field is plain.
+
+- `POST /api/letibot/cards/secret` takes `{endpoint, model, req_id}` and either `value` or
+  `refuse: true`, never both, and forwards it to `{baseURL}/cards/secret` with the requesting user's
+  own stored key — never a server key. It answers `200 {"accepted":true}` or `200 {"refused":true}`;
+  a request that stopped waiting is `404 {"error":"stale"}`, a card that takes no value is
+  `400 {"error":"this card does not take a value"}`. A value is at most 4096 characters and is
+  never trimmed: leading and trailing spaces are part of a password.
+- **What is never stored.** The value is read from the field, sent once and dropped: no Mongo write,
+  no message, no settlement of the message that held the card, no log line, no query cache entry, no
+  atom. The client keeps it in one component's state and clears that state when the card changes,
+  when the send fails and when the field unmounts, so nothing is left resting in the detached field
+  either. The dock's own request is the only one that carries it, and there is no look at the card
+  list on this path — one request travels with the value, and no other can.
+- **A failure repeats nothing.** What a person reads is our own wording — `stale`, `this card does
+  not take a value`, `letibot head-api could not take the value`, `letibot head-api is unreachable` —
+  because an error about a value is free to quote it. A 404 reads `This request is no longer waiting`;
+  every other refusal shows under the card.
+- **The answer route refuses a value card** with `400 {"error":"use_secret_route"}` before it
+  forwards anything, because `POST /api/letibot/cards/answer` writes its text into the message that
+  held the card.
+- The client sends the value with a plain `request.post` and not a mutation: a mutation keeps the
+  variables it was called with, in the React Query cache, for as long as the cache lives. The field
+  is `autocomplete="new-password"` rather than `off` — a password manager honours the first by not
+  offering a saved password, while `off` is widely ignored — with spellcheck, autocapitalisation and
+  autocorrect all off.
+- A value card shows no choice buttons and no free-reply box: its own field is the only answer.
+  Enter sends it, Cancel refuses it. The keystroke stops at the field, so the composer keeps its
+  draft and a value never becomes a prompt.
 
 ## letibot pairing (device code)
 
@@ -513,9 +652,9 @@ device secret or the token.
 endpoints:
   custom:
     - name: 'letibot'
-      apiKey: 'user_provided'   # the paired token becomes this user's key
+      apiKey: 'user_provided' # the paired token becomes this user's key
       baseURL: 'http://letibot-head:8792/v1'
-      letibotPairing: true      # pair routes live at ${baseURL}/pair/*
+      letibotPairing: true # pair routes live at ${baseURL}/pair/*
       models:
         default: ['letibot']
         fetch: true
@@ -544,6 +683,8 @@ endpoints:
 
 Server module `api/server/services/PersonaMemory`, off unless `ARANGO_URL` is set (same
 `ARANGO_*` settings as the social graph).
+
+A fact or a message is recalled only inside its scope: [Persona memory scope](#persona-memory-scope).
 
 Graph:
 
@@ -659,6 +800,25 @@ the server sent stay distinguishable.
 Nothing is configured for this. A tool that returns an image keeps its text output in the message,
 so an id it hands back (an `image_id` from an upload or an edit) is still in the context of later
 turns.
+
+## Tool labels
+
+`getToolDisplayLabel(rawName, localize, knownServerNames?, titles?)` in
+`packages/chat/src/core/parts/toolLabels.ts` is the one place a tool id becomes words. In order:
+
+1. the tool's own title, from the MCP server's `tools/list` (`title`, else `annotations.title`),
+   carried through `LCFunctionTool.title`, `/api/mcp/tools` and the client's `ToolLabelTitlesProvider`
+   (`client/src/Providers/ToolLabelTitlesContext.tsx`, mounted in `AuthLayout` and `ShareRoute`);
+2. the server's title, `mcpServers.<name>.title` in `librechat.yaml` — it already existed in
+   `BaseOptionsSchema.title` and already reached the client through `useMCPServersQuery`;
+3. the built-in name of a known tool (`KNOWN_TOOL_LABELS`: `brave_web_search` is Web Search,
+   `image_generate` is Create image, `cad_edit` is Edit CAD model, `web_fetch` is Read web page),
+   else the localized name of the LibreChat tool it maps to;
+4. the id in Title Case (`render_scad` is Render SCAD).
+
+The same resolver names the server where the UI says which server a call went through
+(`getServerDisplayName`). Providers receive no extra field: `toProviderToolDefinition` strips
+`title`.
 
 ## Build
 

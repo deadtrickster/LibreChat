@@ -40,6 +40,8 @@ function enabled() {
 const Conversation = () => mongoose.models.Conversation;
 const Message = () => mongoose.models.Message;
 const User = () => mongoose.models.User;
+const Agent = () => mongoose.models.Agent;
+const Assistant = () => mongoose.models.Assistant;
 
 /** The owner's document is the one without a seat marker, or marked with its own user. */
 const MAX_SHARED_JOB_SCAN = 200;
@@ -347,14 +349,94 @@ const SETTINGS_HEADER = {
   always: 'every message',
 };
 
+/** Why a shared chat's model changed: a person switched it, a fallback took over after a provider
+ * failure, or the provider is out of balance. */
+const SWITCH_REASONS = new Set(['operator', 'fallback', 'out_of_balance']);
+
+const UNSPECIFIED_MODEL = 'another model';
+
+/**
+ * What model a selection names, without the ids that only bookkeep it. On the agents endpoint an
+ * agent is the model; anywhere else `agent_id` is whatever the last saved turn left there (an
+ * ephemeral `Endpoint__model___Endpoint`, or the id of an earlier agents selection), so the endpoint
+ * and the model name it, and a spec further names a variant.
+ */
+function selectionIdentity(selection) {
+  const s = selection ?? {};
+  if (s.endpoint === 'agents' && s.agent_id) {
+    return `agent:${s.agent_id}`;
+  }
+  if (s.assistant_id) {
+    return `assistant:${s.assistant_id}:${s.model ?? ''}`;
+  }
+  const variant = s.spec && s.spec !== s.model ? `:${s.spec}` : '';
+  return `${s.endpointType ?? s.endpoint ?? ''}:${s.endpoint ?? ''}:${s.model ?? ''}${variant}`;
+}
+
+/** The label a model spec carries in the endpoint's config, or its name when it carries none. */
+function specLabel(spec, endpoint, endpointsConfig) {
+  const specs = endpointsConfig?.[endpoint]?.models?.specs;
+  const named = Array.isArray(specs) ? specs.find((entry) => entry?.name === spec) : undefined;
+  return named?.label || named?.name || spec;
+}
+
+/**
+ * The name a selection is shown under: an agent's or an assistant's own name, a spec's label,
+ * else the model's label or id. `modelName` is what the picker showed the person who chose it.
+ */
+async function selectionName(selection, { modelName, endpointsConfig } = {}) {
+  const s = selection ?? {};
+  if (typeof modelName === 'string' && modelName) {
+    return modelName;
+  }
+  try {
+    if (s.endpoint === 'agents' && s.agent_id) {
+      const agent = await Agent().findOne({ id: s.agent_id }, 'name').lean();
+      if (agent?.name) {
+        return agent.name;
+      }
+    } else if (s.assistant_id) {
+      const assistant = await Assistant().findOne({ assistant_id: s.assistant_id }, 'name').lean();
+      if (assistant?.name) {
+        return s.model ? `${assistant.name} (${s.model})` : assistant.name;
+      }
+    }
+  } catch (error) {
+    logger.warn('[Collab] model name lookup failed', error?.message);
+  }
+  if (s.spec && s.endpoint !== 'agents') {
+    return specLabel(s.spec, s.endpoint, endpointsConfig) ?? s.model ?? UNSPECIFIED_MODEL;
+  }
+  return s.modelLabel || s.model || UNSPECIFIED_MODEL;
+}
+
+/**
+ * The line a model change leaves, in the shape letibot's own limit notice uses: from, to, why.
+ * `Alex switched the model: Model A → Model B`; a fallback reads `Model A is out - now on Model B`,
+ * a provider out of balance `Model A is out of balance - now on Model B`.
+ */
+function switchLineText({ reason, by, from, to }) {
+  const source = from ?? UNSPECIFIED_MODEL;
+  if (reason === 'out_of_balance') {
+    return `${source} is out of balance - now on ${to}`;
+  }
+  if (reason === 'fallback') {
+    return `${source} is out - now on ${to}`;
+  }
+  if (from == null) {
+    return `${by} switched the model to ${to}`;
+  }
+  return `${by} switched the model: ${source} → ${to}`;
+}
+
 /** The line a settings change leaves in the chat: who changed what. */
-function systemLineText(name, { repliesBefore, repliesAfter, modelAfter }) {
+function systemLineText(name, { repliesBefore, repliesAfter, modelSwitch }) {
   const lines = [];
   if (repliesAfter !== repliesBefore) {
     lines.push(`${name} set AI replies to: ${SETTINGS_HEADER[repliesAfter]}`);
   }
-  if (modelAfter != null) {
-    lines.push(`${name} switched the model to ${modelAfter}`);
+  if (modelSwitch) {
+    lines.push(switchLineText({ ...modelSwitch, by: name }));
   }
   return lines.join('\n');
 }
@@ -369,6 +451,7 @@ async function updateSettings({
   user,
   patch = {},
   context = 'Collab.updateSettings',
+  endpointsConfig,
 }) {
   const actorId = String(user?.id ?? user?._id ?? '');
   const access = await resolveAccess(conversationId, actorId);
@@ -402,10 +485,15 @@ async function updateSettings({
   const after = settingsOf(nextDoc, humanCount);
 
   const repliesChanged = after.replies !== before.replies;
-  const selectionChanged = Object.keys(set).some(
+  const fieldsChanged = Object.keys(set).some(
     (field) => field !== 'collabReplies' && !isSameSetting(ownerConvo?.[field], set[field]),
   );
-  if (!repliesChanged && !selectionChanged) {
+  /* Only a change of model is announced. A saved turn rewrites `agent_id` on the sender's copy
+   * (the ephemeral id of a custom endpoint), which is bookkeeping: every page would echo it back
+   * as a second "switched the model" line. */
+  const modelChanged =
+    fieldsChanged && selectionIdentity(before.selection) !== selectionIdentity(after.selection);
+  if (!repliesChanged && !fieldsChanged) {
     return { ok: true, settings: before, unchanged: true, message: null };
   }
 
@@ -421,17 +509,20 @@ async function updateSettings({
   );
 
   const name = user?.name || user?.username || 'Someone';
-  const modelAfter = selectionChanged
-    ? (patch.modelName ??
-      patch.modelLabel ??
-      after.selection.modelLabel ??
-      after.selection.model ??
-      'another model')
+  const modelSwitch = modelChanged
+    ? {
+        reason: 'operator',
+        from: await selectionName(before.selection, { endpointsConfig }),
+        to: await selectionName(after.selection, {
+          modelName: patch.modelName,
+          endpointsConfig,
+        }),
+      }
     : null;
   const text = systemLineText(name, {
     repliesBefore: before.replies,
     repliesAfter: after.replies,
-    modelAfter,
+    modelSwitch,
   });
   const message = text
     ? await saveSystemLine({
@@ -439,13 +530,13 @@ async function updateSettings({
         actorId,
         name,
         text,
-        changed: { repliesChanged, selectionChanged },
+        modelSwitch,
       })
     : null;
   publish(conversationId, {
     type: 'conversation_settings',
     settings: after,
-    changed: [repliesChanged ? 'replies' : null, selectionChanged ? 'model' : null].filter(Boolean),
+    changed: [repliesChanged ? 'replies' : null, modelChanged ? 'model' : null].filter(Boolean),
     by: { id: actorId, kind: 'user', name },
     systemLine: text || undefined,
     message: message ?? undefined,
@@ -457,20 +548,41 @@ async function updateSettings({
 const isSameSetting = (a, b) => (a ?? null) === (b ?? null);
 
 /**
+ * The same event row for a model change nobody in the chat made: a fallback after a provider
+ * failure, or a provider out of balance. `by` is who reports it, a daemon or a service.
+ */
+async function recordModelSwitch(conversationId, { reason, from, to, by } = {}) {
+  /* Stored under a participant: a shared history reads only its authors' rows. */
+  if (!SWITCH_REASONS.has(reason) || reason === 'operator' || !to || !by?.id) {
+    return null;
+  }
+  const actorId = String(by.id);
+  const text = switchLineText({ reason, from, to });
+  return saveSystemLine({
+    conversationId,
+    actorId,
+    name: by.name ?? 'System',
+    text,
+    modelSwitch: { reason, from: from ?? null, to },
+  });
+}
+
+/**
  * One small line in the chat for a settings change: a user-side row the model never reads
  * (metadata.collabSystem), saved once and announced on the live bus.
  */
-async function saveSystemLine({ conversationId, actorId, name, text, changed }) {
+async function saveSystemLine({ conversationId, actorId, name, text, modelSwitch }) {
   const latest = await Message()
     .findOne({ conversationId }, 'messageId')
     .sort({ createdAt: -1, _id: -1 })
     .lean();
   const metadata = {
     collabSystem: {
-      kind: changed.repliesChanged ? 'replies' : 'model',
+      kind: modelSwitch ? 'model' : 'replies',
       text,
       by: { id: actorId, name },
       at: Date.now(),
+      ...(modelSwitch ? { switch: modelSwitch } : {}),
     },
     humanOnly: true,
   };
@@ -870,12 +982,14 @@ module.exports = {
   isOwnerDoc,
   resolveAccess,
   selectionOf,
+  selectionIdentity,
   SETTING_FIELDS,
   effectiveReplies,
   settingsOf,
   readSettings,
   getRepliesMode,
   updateSettings,
+  recordModelSwitch,
   applyDefaultReplies,
   ensureSeat,
   markShared,

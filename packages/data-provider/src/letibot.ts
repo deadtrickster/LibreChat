@@ -1,8 +1,8 @@
-/** The card/tool fence contract a letibot head writes into chat content. */
+/** The card, tool and notice fences a letibot head writes into chat content. */
 
 export const LETIBOT_CARD_FENCE = 'letibot-card';
 export const LETIBOT_TOOL_FENCE = 'letibot-tool';
-export const LETIBOT_FILES_FENCE = 'letibot-files';
+export const LETIBOT_NOTICE_FENCE = 'letibot-notice';
 export const LETIBOT_FALLBACK_START = '<!-- letibot:fallback:start -->';
 export const LETIBOT_FALLBACK_END = '<!-- letibot:fallback:end -->';
 
@@ -92,7 +92,7 @@ export type LetibotSegment =
       streaming?: boolean;
     }
   | { type: 'tool'; tool: LetibotToolContract }
-  | { type: 'files'; files: LetibotFilesContract };
+  | { type: 'notice'; notice: LetibotNotice };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -244,7 +244,7 @@ function toolContract(value: unknown): LetibotToolContract | null {
   };
 }
 
-function fenceTag(line: string): 'card' | 'tool' | 'files' | null {
+function fenceTag(line: string): 'card' | 'tool' | 'notice' | null {
   const trimmed = line.trim();
   if (trimmed === '```' + LETIBOT_CARD_FENCE) {
     return 'card';
@@ -252,10 +252,31 @@ function fenceTag(line: string): 'card' | 'tool' | 'files' | null {
   if (trimmed === '```' + LETIBOT_TOOL_FENCE) {
     return 'tool';
   }
-  if (trimmed === '```' + LETIBOT_FILES_FENCE) {
-    return 'files';
+  if (trimmed === '```' + LETIBOT_NOTICE_FENCE) {
+    return 'notice';
   }
   return null;
+}
+
+/** A notice of the version this fork reads; a level it does not know reads as info. */
+function noticeContract(value: unknown): LetibotNotice | null {
+  if (
+    !isRecord(value) ||
+    value.version !== 1 ||
+    typeof value.text !== 'string' ||
+    !value.text.trim()
+  ) {
+    return null;
+  }
+  return {
+    version: 1,
+    level: value.level === 'warn' || value.level === 'error' ? value.level : 'info',
+    kind: text(value.kind),
+    text: value.text.trim(),
+    since_ms:
+      typeof value.since_ms === 'number' && Number.isFinite(value.since_ms) ? value.since_ms : 0,
+    model: text(value.model),
+  };
 }
 
 /** The string under `key` in JSON that is still arriving, whole or cut where the stream stopped. */
@@ -300,8 +321,8 @@ function streamingCard(raw: string): LetibotCardContract {
 }
 
 /**
- * Split assistant content into readable text, tool rows, files summaries and cards.
- * A card fence still streaming is already its card; an incomplete tool or files fence is hidden
+ * Split assistant content into readable text, tool rows, cards and notices.
+ * A card fence still streaming is already its card; an incomplete tool or notice fence is hidden
  * until it ends; malformed ones stay text.
  */
 export function parseLetibotSegments(content: string): LetibotSegment[] {
@@ -341,8 +362,8 @@ export function parseLetibotSegments(content: string): LetibotSegment[] {
     const parsed = parseJson(raw);
     const card = tag === 'card' ? cardContract(parsed) : null;
     const tool = tag === 'tool' ? toolContract(parsed) : null;
-    const files = tag === 'files' ? filesContract(parsed) : null;
-    if (!card && !tool && !files) {
+    const notice = tag === 'notice' ? noticeContract(parsed) : null;
+    if (!card && !tool && !notice) {
       for (let k = i; k <= close; k++) {
         buffer.push(lines[k]);
       }
@@ -354,8 +375,10 @@ export function parseLetibotSegments(content: string): LetibotSegment[] {
       segments.push({ type: 'card', card });
     } else if (tool) {
       segments.push({ type: 'tool', tool });
-    } else if (files) {
-      segments.push({ type: 'files', files });
+    } else if (notice) {
+      segments.push({ type: 'notice', notice });
+      i = close;
+      continue;
     }
     i = close;
 
@@ -443,15 +466,30 @@ export function settleLetibotCardText(
 /** The custom endpoint that serves letibot sessions unless a deployment names another. */
 export const LETIBOT_ENDPOINT = 'letibot';
 
+/** What a turn asks the endpoint for beyond its text: right now, only the rest
+ *  of the turn a card answer unblocked. */
+export type LetibotTurn = { follow?: boolean };
+
+/** The turn marker a follow submission carries, so the endpoint streams the
+ *  session's running turn instead of answering a new prompt. */
+export const LETIBOT_FOLLOW_TURN: LetibotTurn = { follow: true };
+
 /** One card head-api holds open for a session, as `GET /api/letibot/cards` forwards it. */
 export type LetibotHeadCard = {
   req_id: string;
-  kind: 'question' | 'permission';
+  /**
+   * What the card asks for. `sudo` and `secret` are answered with a value that is never kept,
+   * `text` with a plain one; both go by the secret route, never as a message.
+   */
+  kind: 'question' | 'permission' | 'sudo' | 'secret' | 'text';
   title: string;
   body: string;
-  choices: { index: number; label: string }[];
+  /** `kind: 'allow_always'` marks the rung that writes a permission rule; `rule` is what it writes. */
+  choices: { index: number; label: string; kind?: string; rule?: string }[];
   free_reply: boolean;
   created_ms: number;
+  /** A board card's answer goes back to the seat that asked, so it never offers the rung. */
+  allow_always_hidden?: boolean;
 };
 
 export type LetibotCardsResponse = { cards: LetibotHeadCard[] };
@@ -465,7 +503,32 @@ export type LetibotAnswerPayload = {
   conversation_id?: string;
   choice?: number;
   text?: string;
+  /** On the `allow_always` choice, the glob to write; empty means the rule head-api listed. */
+  pattern?: string;
 };
+
+/**
+ * A value for one secret or text card, or the refusal of it. This is the only payload that ever
+ * carries a value, and the server forwards it to head-api and keeps nothing.
+ */
+export type LetibotSecretPayload = {
+  endpoint: string;
+  model: string;
+  req_id: string;
+  value?: string;
+  refuse?: true;
+};
+
+/** One verb head-api lists as runnable from a chat, in the order it lists them: head-side first. */
+export type LetibotVerb = { verb: string; args: string; about: string };
+
+export type LetibotVerbsResponse = { verbs: LetibotVerb[] };
+
+/** The one line a chat runs: `/effort low`, exactly as head-api takes it. */
+export type LetibotVerbPayload = { endpoint: string; model: string; line: string };
+
+/** What running it answered: whether the daemon took the line, and its own sentence. */
+export type LetibotVerbRunResponse = { verb: string; ok: boolean; text: string };
 
 /** Open cards of one letibot conversation, as the sidebar badge and the island read them. */
 export type LetibotOpenConversation = {
@@ -477,3 +540,108 @@ export type LetibotOpenConversation = {
 };
 
 export type LetibotOpenCards = { total: number; conversations: LetibotOpenConversation[] };
+
+export type LetibotNoticeLevel = 'warn' | 'error' | 'info';
+
+/** One notice the provider raised: a `letibot-notice` fence in a completion, or `/status`. */
+export type LetibotNotice = {
+  version: 1;
+  level: LetibotNoticeLevel;
+  /** What happened: `model_fallback`, `limit_park`, `limit_resumed`, `stall`, `turn_failed`, ... */
+  kind: string;
+  text: string;
+  since_ms: number;
+  model: string;
+};
+
+export type LetibotSessionState = 'running' | 'asking' | 'idle';
+
+/** The session as head-api reports it: its state and the latest notice still unresolved. */
+export type LetibotSessionStatus = {
+  model: string;
+  llm: string;
+  state: LetibotSessionState;
+  notice: LetibotNotice | null;
+  context_tokens: number;
+  context_window: number;
+};
+
+/** What stops a session's turn: the session by its endpoint and model, or by the conversation. */
+export type LetibotInterruptPayload = {
+  endpoint?: string;
+  model?: string;
+  conversationId?: string;
+};
+
+/** head-api's answer: whether it had a turn to stop, and that turn's id when it named one. */
+export type LetibotInterruptResponse = { interrupting: boolean; turn_id: string | null };
+/** Where a session's LLM runs: a model this deployment hosts, or one it calls out to. */
+export type LetibotModelHosting = 'self' | 'cloud';
+
+/** One LLM a letibot session can run, as `GET /api/letibot/models` forwards it. */
+export type LetibotModelOption = {
+  id: string;
+  label: string;
+  /** The context window in tokens, or null when head-api does not report one. */
+  window: number | null;
+  hosting: LetibotModelHosting;
+};
+
+export type LetibotModelsResponse = { current: string; models: LetibotModelOption[] };
+
+/** When a model switch takes effect: at once, or at the end of the turn in flight. */
+export type LetibotModelWhen = 'now' | 'turn_end';
+
+export type LetibotModelSwitchResponse = { current: string; applies: LetibotModelWhen };
+
+/** A mode change either lands (200) or raises a consent card the user must answer (202). */
+export type LetibotModeResponse = { mode: string } | { pending_card: string };
+
+/** What the session is doing right now, as the status bar's dot reads it. */
+export type LetibotSessionState = 'running' | 'asking' | 'idle';
+
+export type LetibotStatusResponse = {
+  /** The session, which is the conversation's `model` in LibreChat. */
+  model: string;
+  /** The LLM the session runs — a different thing from the session, and what the chip shows. */
+  llm: string;
+  state: LetibotSessionState;
+  /** Whatever head-api is currently saying about the session, or null. */
+  notice: unknown;
+  context_tokens: number | null;
+  context_window: number | null;
+};
+
+/**
+ * The modes a session can be set to. head-api's `POST /mode` takes one of these ids; the list is
+ * the fork's own because no endpoint reports it, so a mode head-api adds later appears here too.
+ */
+export const LETIBOT_MODES: readonly { id: string; label: string; needsConsent: boolean }[] = [
+  { id: 'default', label: 'Default', needsConsent: false },
+  { id: 'writes-allowed', label: 'Writes allowed', needsConsent: false },
+  { id: 'allow-all', label: 'Allow all', needsConsent: true },
+];
+
+/** The label a mode chip shows; an unknown id reads as itself rather than as nothing. */
+export function letibotModeLabel(mode: string): string {
+  const found = LETIBOT_MODES.find((entry) => entry.id === mode);
+  return found != null ? found.label : mode;
+}
+
+/**
+ * A token count as the chip and the status bar write it: `262k`, `1.2M`. A thousand is 1000, so a
+ * 262144-token window reads `262k`, the way head-api names it.
+ */
+export function formatLetibotTokens(tokens: number | null | undefined): string {
+  if (tokens == null || !Number.isFinite(tokens) || tokens < 0) {
+    return '';
+  }
+  if (tokens < 1000) {
+    return String(Math.round(tokens));
+  }
+  if (tokens < 1_000_000) {
+    return `${Math.round(tokens / 1000)}k`;
+  }
+  const millions = tokens / 1_000_000;
+  return `${millions >= 10 ? Math.round(millions) : Math.round(millions * 10) / 10}M`;
+}

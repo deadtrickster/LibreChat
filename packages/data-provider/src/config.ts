@@ -3948,6 +3948,12 @@ export const endpointSchema = baseEndpointSchema.merge(
         includeReasoningContent: z.boolean().optional(),
         /** Also reconstructs `reasoning_content` from persisted history across turns (implies `includeReasoningContent`). */
         includeReasoningHistory: z.boolean().optional(),
+        /**
+         * Resends history byte-stable so a server's prefix cache holds across turns: every past
+         * assistant turn keeps its reasoning (implies `includeReasoningHistory`), and time prompt
+         * variables resolve to the conversation's start. For local model servers.
+         */
+        stableHistory: z.boolean().optional(),
         paramDefinitions: z.array(paramDefinitionSchema).optional(),
         /**
          * Milliseconds to wait for each request when reading an OpenRouter endpoint's

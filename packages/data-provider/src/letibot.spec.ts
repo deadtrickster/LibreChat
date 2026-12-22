@@ -1,4 +1,10 @@
-import { parseLetibotSegments, settleLetibotCardText } from './letibot';
+import {
+  LETIBOT_MODES,
+  formatLetibotTokens,
+  letibotModeLabel,
+  parseLetibotSegments,
+  settleLetibotCardText,
+} from './letibot';
 
 const toolJson = {
   version: 1,
@@ -165,6 +171,45 @@ describe('letibot message segments', () => {
     expect(parseLetibotSegments('```letibot-card\nnot json\n```')[0].type).toBe('text');
   });
 
+  const notice = {
+    version: 1,
+    level: 'warn',
+    kind: 'stall',
+    text: 'The provider has not answered for 90 s.',
+    since_ms: 1734567890000,
+    model: 'e2e-session@staging',
+  };
+  const noticeFence = (body: unknown) =>
+    ['```letibot-notice', JSON.stringify(body), '```'].join('\n');
+
+  test('a notice fence is its own segment, as head-api wrote it, between the text around it', () => {
+    const text = `Working on it.\n\n${noticeFence(notice)}\n\nStill waiting.`;
+    expect(parseLetibotSegments(text)).toEqual([
+      { type: 'text', text: 'Working on it.' },
+      { type: 'notice', notice },
+      { type: 'text', text: 'Still waiting.' },
+    ]);
+  });
+
+  test('a notice fence that is malformed, of another version, or still streaming is no notice', () => {
+    const malformed = parseLetibotSegments('```letibot-notice\nnot json\n```');
+    expect(malformed[0].type).toBe('text');
+    expect(parseLetibotSegments(noticeFence({ ...notice, version: 2 }))[0].type).toBe('text');
+    expect(parseLetibotSegments(noticeFence({ ...notice, text: '' }))[0].type).toBe('text');
+    expect(parseLetibotSegments('```letibot-notice\n{"version":1,"level":"warn"')).toEqual([]);
+  });
+
+  test('a notice of a level this fork does not know reads as info; what it left out is filled in', () => {
+    expect(
+      parseLetibotSegments(noticeFence({ version: 1, level: 'critical', text: 'Oops' })),
+    ).toEqual([
+      {
+        type: 'notice',
+        notice: { version: 1, level: 'info', kind: '', text: 'Oops', since_ms: 0, model: '' },
+      },
+    ]);
+  });
+
   test('a plain message without fences is one text segment', () => {
     expect(parseLetibotSegments('hello **world**')).toEqual([
       { type: 'text', text: 'hello **world**' },
@@ -225,131 +270,36 @@ describe('settleLetibotCardText', () => {
   });
 });
 
-describe('the diff contract', () => {
-  const hunk = {
-    old_start: 10,
-    old_lines: 3,
-    new_start: 10,
-    new_lines: 4,
-    lines: [
-      { op: 'context', old: 10, new: 10, text: 'const a = 1;' },
-      { op: 'del', old: 11, new: null, text: 'const b = 2;' },
-      { op: 'add', old: null, new: 11, text: 'const b = 3;' },
-      { op: 'context', old: 12, new: 12, text: 'const c = 4;' },
-    ],
-  };
-
-  const edit = {
-    path: 'src/app.ts',
-    created: false,
-    added: 1,
-    removed: 1,
-    truncated: false,
-    hunks: [hunk],
-  };
-
-  const toolWith = (over: Record<string, unknown>) =>
-    [
-      '```letibot-tool',
-      JSON.stringify({ ...toolJson, name: 'edit', target: 'src/app.ts', ...over }),
-      '```',
-      '<!-- letibot:fallback:start -->',
-      '> edit: src/app.ts - ok',
-      '<!-- letibot:fallback:end -->',
-    ].join('\n');
-
-  const toolOf = (text: string) => {
-    const segment = parseLetibotSegments(text).find((s) => s.type === 'tool');
-    if (!segment || segment.type !== 'tool') {
-      throw new Error('expected a tool segment');
-    }
-    return segment.tool;
-  };
-
-  test('an edit tool carries its file diffs with hunks and lines', () => {
-    expect(toolOf(toolWith({ edits: [edit] })).edits).toEqual([edit]);
+describe('formatLetibotTokens', () => {
+  test('a window reads the way head-api names it, in thousands', () => {
+    expect(formatLetibotTokens(262144)).toBe('262k');
+    expect(formatLetibotTokens(41234)).toBe('41k');
+    expect(formatLetibotTokens(999)).toBe('999');
+    expect(formatLetibotTokens(0)).toBe('0');
   });
 
-  test('a tool without edits has an empty list, and a bad one is dropped', () => {
-    expect(toolOf(toolWith({})).edits).toEqual([]);
-    expect(toolOf(toolWith({ edits: 'nope' })).edits).toEqual([]);
-    // A record with no path is not a file diff.
-    expect(toolOf(toolWith({ edits: [{ added: 2 }, edit] })).edits).toEqual([edit]);
+  test('a million or more reads in millions with one decimal when it needs one', () => {
+    expect(formatLetibotTokens(1_048_576)).toBe('1M');
+    expect(formatLetibotTokens(1_250_000)).toBe('1.3M');
+    expect(formatLetibotTokens(12_345_678)).toBe('12M');
   });
 
-  test('a diff fills in what the head left out and reads an unknown op as context', () => {
-    expect(
-      toolOf(
-        toolWith({
-          edits: [
-            {
-              path: 'a.md',
-              hunks: [{ lines: [{ text: 'x' }, { op: 'weird', text: 'y' }, 'nope'] }],
-            },
-          ],
-        }),
-      ).edits,
-    ).toEqual([
-      {
-        path: 'a.md',
-        created: false,
-        added: 0,
-        removed: 0,
-        truncated: false,
-        hunks: [
-          {
-            old_start: 0,
-            old_lines: 0,
-            new_start: 0,
-            new_lines: 0,
-            lines: [
-              { op: 'context', old: null, new: null, text: 'x' },
-              { op: 'context', old: null, new: null, text: 'y' },
-            ],
-          },
-        ],
-      },
+  test('nothing reported reads as an empty string, never as 0k', () => {
+    expect(formatLetibotTokens(null)).toBe('');
+    expect(formatLetibotTokens(undefined)).toBe('');
+    expect(formatLetibotTokens(Number.NaN)).toBe('');
+    expect(formatLetibotTokens(-5)).toBe('');
+  });
+});
+
+describe('letibotModeLabel', () => {
+  test('a known mode reads in words, and an unknown one as its id', () => {
+    expect(LETIBOT_MODES.map((mode) => mode.id)).toEqual([
+      'default',
+      'writes-allowed',
+      'allow-all',
     ]);
-    // A hunk with no lines is not drawn.
-    expect(
-      toolOf(toolWith({ edits: [{ path: 'a.md', hunks: [{}, { lines: [] }] }] })).edits[0],
-    ).toMatchObject({ hunks: [] });
-  });
-
-  test('a files fence is its own segment and its fallback is not shown twice', () => {
-    const text = [
-      'Done.',
-      '```letibot-files',
-      JSON.stringify({ version: 1, files: [{ path: 'src/app.ts', added: 1, removed: 1 }] }),
-      '```',
-      '<!-- letibot:fallback:start -->',
-      '- src/app.ts (+1 -1)',
-      '<!-- letibot:fallback:end -->',
-    ].join('\n');
-    expect(parseLetibotSegments(text)).toEqual([
-      { type: 'text', text: 'Done.' },
-      {
-        type: 'files',
-        files: {
-          version: 1,
-          files: [{ path: 'src/app.ts', added: 1, removed: 1, created: false }],
-        },
-      },
-    ]);
-  });
-
-  test('a files fence that is not whole, or not a contract, stays text or hidden', () => {
-    // Still streaming: hidden, as a tool fence is.
-    expect(parseLetibotSegments('Done.\n```letibot-files\n{"version":1,"files":[')).toEqual([
-      { type: 'text', text: 'Done.' },
-    ]);
-    expect(parseLetibotSegments('```letibot-files\nnot json\n```')[0].type).toBe('text');
-    expect(parseLetibotSegments('```letibot-files\n{"version":2,"files":[]}\n```')[0].type).toBe(
-      'text',
-    );
-    // A contract with no rows is still not drawn as an empty card.
-    expect(parseLetibotSegments('```letibot-files\n{"version":1,"files":[]}\n```')[0].type).toBe(
-      'text',
-    );
+    expect(letibotModeLabel('allow-all')).toBe('Allow all');
+    expect(letibotModeLabel('future-mode')).toBe('future-mode');
   });
 });

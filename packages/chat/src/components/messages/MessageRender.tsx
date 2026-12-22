@@ -142,8 +142,14 @@ const MessageRender: NamedExoticComponent<MessageRenderProps> = memo(function Me
 
   const { hasParallelContent } = useContentMetadata(msg);
   const wakeupDisplay = useMemo(() => parseWakeupMessage(msg), [msg]);
-  /** A shared chat's settings line ("Alex switched the model to X"): a small system row. */
-  const collabSystem = useMemo(() => collabSystemLine(msg), [msg]);
+  /** A shared chat's event row ("Alex switched the model: A → B"): a small system row with its
+   * time on it, and no actions: nothing in it is for editing, forking or reading aloud. */
+  const isCollabSystem =
+    (msg?.metadata as { collabSystem?: unknown } | undefined)?.collabSystem != null;
+  const collabSystem = useMemo(
+    () => (isCollabSystem ? collabSystemLine(msg) : null),
+    [isCollabSystem, msg],
+  );
   const messageId = msg?.messageId ?? '';
   const messageContextValue = useMemo(
     () => ({
@@ -169,7 +175,7 @@ const MessageRender: NamedExoticComponent<MessageRenderProps> = memo(function Me
   const event = !edit && wakeupDisplay == null && hasEventOrigin(msg);
   const isUserSide =
     msg.isCreatedByUser === true && (edit || wakeupDisplay == null || subagentWakeup != null);
-  const systemLine = collabSystem != null && !edit ? collabSystem : null;
+  const systemLine = isCollabSystem ? collabSystem || localize('com_ui_system_event') : null;
 
   return (
     <Row
@@ -205,6 +211,7 @@ const MessageRender: NamedExoticComponent<MessageRenderProps> = memo(function Me
       hasParallelContent={hasParallelContent}
       fullWidth={maximizeChatSpace}
       isEditing={edit}
+      systemTime={isCollabSystem}
       systemLabel={
         systemLine ??
         (wakeupDisplay != null && subagentWakeup == null && !edit
@@ -212,34 +219,36 @@ const MessageRender: NamedExoticComponent<MessageRenderProps> = memo(function Me
           : undefined)
       }
       footer={
-        <MessageFooter
-          index={index}
-          isSubmitting={isSubmitting}
-          isLatestMessage={isLatestMessage}
-          isCreatedByUser={msg.isCreatedByUser}
-          isUserSide={isUserSide}
-          siblingsLast={isUserSide}
-          siblingIdx={siblingIdx}
-          siblingCount={siblingCount}
-          setSiblingIdx={setSiblingIdx}
-          toolbar={
-            <HoverButtons
-              index={index}
-              isEditing={edit}
-              message={msg}
-              enterEdit={enterEdit}
-              conversation={conversation ?? null}
-              regenerate={handleRegenerateMessage}
-              copyToClipboard={copyToClipboard}
-              getCanCopy={getCanCopy}
-              handleContinue={handleContinue}
-              latestMessageId={latestMessageId}
-              getLatestMessageId={getLatestMessageId}
-              handleFeedback={handleFeedback}
-              isLast={isLast}
-            />
-          }
-        />
+        systemLine != null ? null : (
+          <MessageFooter
+            index={index}
+            isSubmitting={isSubmitting}
+            isLatestMessage={isLatestMessage}
+            isCreatedByUser={msg.isCreatedByUser}
+            isUserSide={isUserSide}
+            siblingsLast={isUserSide}
+            siblingIdx={siblingIdx}
+            siblingCount={siblingCount}
+            setSiblingIdx={setSiblingIdx}
+            toolbar={
+              <HoverButtons
+                index={index}
+                isEditing={edit}
+                message={msg}
+                enterEdit={enterEdit}
+                conversation={conversation ?? null}
+                regenerate={handleRegenerateMessage}
+                copyToClipboard={copyToClipboard}
+                getCanCopy={getCanCopy}
+                handleContinue={handleContinue}
+                latestMessageId={latestMessageId}
+                getLatestMessageId={getLatestMessageId}
+                handleFeedback={handleFeedback}
+                isLast={isLast}
+              />
+            }
+          />
+        )
       }
     >
       <MessageContext.Provider value={messageContextValue}>

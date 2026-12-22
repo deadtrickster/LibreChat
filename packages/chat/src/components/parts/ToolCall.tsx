@@ -21,7 +21,7 @@ import { isError, firstErrorLine, hasRenderableOutput } from '../../core/parts/o
 import useLazyCollapseBody from '../../react/parts/useLazyCollapseBody';
 import { resolveToolCallPhase } from '../../core/parts/toolCallPhase';
 import { isToolCallPreparing } from '../../core/parts/preparation';
-import { getToolDisplayLabel } from '../../core/parts/toolLabels';
+import { getServerDisplayName, getToolDisplayLabel } from '../../core/parts/toolLabels';
 import { useToolCallIntent } from '../../react/parts/intent';
 import useProgress from '../../react/parts/useProgress';
 import { hasToolParams } from '../../core/parts/params';
@@ -101,6 +101,7 @@ export default function ToolCall({
   const {
     localize,
     mcpServerNames,
+    labelTitles,
     mcpIconUrl: iconUrlForServer,
     mcpServerTitle: titleForServer,
     bindMCPOAuth,
@@ -176,17 +177,21 @@ export default function ToolCall({
     [info, matchInfo, name, function_name, domain],
   );
 
-  const displayFunctionName = useMemo(
-    () =>
-      /** `function_name` has already had the MCP delimiter and server stripped
-       *  above, so re-parsing it would classify an MCP function that happens to
-       *  share a built-in's name (`read_file`, `set_memory`) as that native
-       *  tool and show, and announce, an unrelated label. */
-      title != null || isMCPToolCall || clientToolCall
-        ? function_name
-        : getToolDisplayLabel(function_name, localize, mcpServerNames),
-    [function_name, title, isMCPToolCall, clientToolCall, localize, mcpServerNames],
-  );
+  const displayFunctionName = useMemo(() => {
+    /** `oauth_mcp_<server>` is the sign-in placeholder an OAuth-gated server's call carries:
+     *  it names the server, not a tool. */
+    if (name.startsWith(`oauth${Constants.mcp_delimiter}`)) {
+      return getServerDisplayName(mcpServerName, labelTitles);
+    }
+    /** A call whose MCP-ness came from its auth URL alone carries a placeholder id too. */
+    if (isMCPToolCall && !name.includes(Constants.mcp_delimiter)) {
+      return getServerDisplayName(mcpServerName, labelTitles);
+    }
+    /** An action id is `<tool>_action_<domain>`: the domain is the row's subtitle, so the
+     *  tool half is what the label names. An MCP id resolves whole, so its per-tool title is found. */
+    const labelSource = name.includes(actionDelimiter) ? function_name : name;
+    return getToolDisplayLabel(labelSource, localize, mcpServerNames, labelTitles);
+  }, [name, function_name, isMCPToolCall, mcpServerName, localize, mcpServerNames, labelTitles]);
   const mcpIconUrl = isMCPToolCall ? iconUrlForServer(mcpServerName) : undefined;
 
   const actionId = useMemo(() => {
@@ -421,13 +426,13 @@ export default function ToolCall({
       return errorLine;
     }
     if (isMCPToolCall && mcpServerName) {
-      return localize('com_ui_via_server', { 0: mcpServerName });
+      return localize('com_ui_via_server', { 0: getServerDisplayName(mcpServerName, labelTitles) });
     }
     if (domain && domain.length !== Constants.ENCODED_DOMAIN_LENGTH) {
       return localize('com_ui_via_server', { 0: domain });
     }
     return undefined;
-  }, [phase, output, title, ownSubtitle, isMCPToolCall, mcpServerName, domain, localize]);
+  }, [phase, output, isMCPToolCall, mcpServerName, domain, localize, labelTitles]);
 
   /** Model-authored live label, streamed as the first args key (injected by
    *  the `tool_intents` capability); persists as the settled label.
@@ -589,24 +594,7 @@ export default function ToolCall({
       >
         <div className="min-h-0 overflow-hidden" ref={expandRef}>
           {hasInfo && shouldRenderBody && (
-            <div className={INFO_PANEL_CLASS}>
-              {Info ? (
-                <Info
-                  name={name}
-                  args={args ?? ''}
-                  output={output}
-                  functionName={function_name}
-                  domain={domain || undefined}
-                />
-              ) : (
-                <ToolCallInfo
-                  input={args ?? ''}
-                  output={output}
-                  variant={title != null ? 'data' : 'default'}
-                />
-              )}
-              {note && <p className="text-text-secondary px-3 pb-3 text-xs">{note}</p>}
-            </div>
+            <div className={INFO_PANEL_CLASS}>{renderInfo({ input: args ?? '', output, name })}</div>
           )}
         </div>
       </div>

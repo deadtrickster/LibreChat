@@ -77,7 +77,8 @@ describeArango('PersonaMemory on ArangoDB', () => {
         expiredAt: null,
         validTo: null,
         validFrom: '2026-12-01T00:00:00.000Z',
-        sourceMessageId: 'm1',
+        scope: 'private:u1',
+        source: { conversationId: 'c1', messageId: 'm1' },
       });
       expect(await db.collection('people').document('user:u2')).toMatchObject({
         kind: 'human',
@@ -556,6 +557,588 @@ describeArango('PersonaMemory on ArangoDB', () => {
       );
       expect(failed).toBeNull();
       expect(failing).toHaveBeenCalled();
+    });
+  });
+
+  describe('audience scope', () => {
+    const ALEX = { id: 'alex', kind: 'user', name: 'Alex' };
+    const SAM = { id: 'sam', kind: 'user', name: 'Sam' };
+    const KID = { id: 'kid', kind: 'user', name: 'Kid' };
+    const PAX = { id: 'px', kind: 'persona', name: 'Pax' };
+    const T = {
+      alexJoins: '2026-10-01T10:00:00.000Z',
+      early: '2026-10-15T12:00:00.000Z',
+      samJoins: '2026-11-01T10:00:00.000Z',
+      late: '2026-12-01T12:00:00.000Z',
+    };
+    const factDoc = (id) => db.collection('facts').document(id);
+    const recallTexts = async (opts) =>
+      texts(await PersonaMemory.recall('px', { messages: false, limit: 20, ...opts }));
+    const recallTypes = async (opts) =>
+      (await PersonaMemory.recall('px', { limit: 20, ...opts })).map((e) => e.type);
+    const ctxIn = (conversationId, participants = [ALEX]) => ({
+      participants,
+      speaker: ALEX,
+      conversationId,
+      messageId: 'n1',
+    });
+    const FERN = 'Alex keeps a spare key under the fern';
+    const TEA = 'Sam takes liquorice tea';
+    let told;
+    let home;
+
+    /** Alex owns the persona. `home` and `cPriv` are its private chats: no conversation vertex. */
+    beforeAll(async () => {
+      await db.collection('users').saveAll([
+        { _key: 'alex', name: 'Alex' },
+        { _key: 'sam', name: 'Sam' },
+        { _key: 'kid', name: 'Kid' },
+      ]);
+      await db.collection('people').saveAll([
+        { _key: 'user:alex', kind: 'human', refId: 'alex', name: 'Alex' },
+        { _key: 'user:sam', kind: 'human', refId: 'sam', name: 'Sam' },
+      ]);
+      await db.collection('personas').saveAll([
+        { _key: 'px', owner: 'alex', name: 'Pax' },
+        { _key: 'pq', owner: 'alex', name: 'Quill' },
+      ]);
+      await db.collection('conversations').saveAll([
+        { _key: 'cShared', owner: 'alex' },
+        { _key: 'cAK', owner: 'alex' },
+        { _key: 'cLate', owner: 'alex' },
+      ]);
+      const member = (user, conversation, role, at) => ({
+        _from: `users/${user}`,
+        _to: `conversations/${conversation}`,
+        role,
+        addedBy: 'alex',
+        at,
+      });
+      await db
+        .collection('member_of')
+        .saveAll([
+          member('alex', 'cShared', 'owner', T.alexJoins),
+          member('sam', 'cShared', 'member', T.samJoins),
+          member('alex', 'cAK', 'owner', T.alexJoins),
+          member('kid', 'cAK', 'member', T.samJoins),
+          member('alex', 'cLate', 'owner', T.alexJoins),
+        ]);
+    });
+
+    test('audienceOf reads the graph; a new fact carries owner, scope and source', async () => {
+      expect(await PersonaMemory.audienceOf('px', 'cShared')).toEqual({
+        conversationId: 'cShared',
+        humans: ['alex', 'sam'],
+        owner: 'alex',
+      });
+      expect(await PersonaMemory.audienceOf('px', 'home')).toEqual({
+        conversationId: 'home',
+        humans: ['alex'],
+        owner: 'alex',
+      });
+      expect(await PersonaMemory.audienceOf('px', null)).toBeNull();
+
+      told = await PersonaMemory.remember('px', {
+        text: TEA,
+        about: ['sam'],
+        source: {
+          conversationId: 'cShared',
+          messageId: 'sa1',
+          text: 'tea',
+          at: T.late,
+          speaker: SAM,
+        },
+      });
+      expect(await factDoc(told.factId)).toMatchObject({
+        owner: 'sam',
+        scope: 'private:alex,sam',
+        source: { conversationId: 'cShared', messageId: 'sa1' },
+      });
+      expect(await db.collection('messages').document('sa1')).toMatchObject({
+        owner: 'sam',
+        scope: 'private:alex,sam',
+      });
+
+      home = await PersonaMemory.remember('px', {
+        text: FERN,
+        about: ['alex'],
+        source: { conversationId: 'home', messageId: 'h1', speaker: ALEX },
+      });
+      expect(await factDoc(home.factId)).toMatchObject({
+        owner: 'alex',
+        scope: 'private:alex',
+        source: { conversationId: 'home', messageId: 'h1' },
+      });
+
+      /* The audience decides the scope: not a caller's `scope`, not the model's. */
+      const pushed = await PersonaMemory.remember('px', {
+        text: 'Alex once sailed to lighthouse rock',
+        about: ['alex'],
+        scope: 'family',
+        source: { conversationId: 'home' },
+      });
+      expect(await factDoc(pushed.factId)).toMatchObject({ owner: null, scope: 'private:alex' });
+      const nobody = await PersonaMemory.remember('px', {
+        text: 'The lighthouse lamp turns twice a minute',
+        audience: { conversationId: 'cAK', humans: [] },
+      });
+      expect(await factDoc(nobody.factId)).toMatchObject({ owner: null, scope: 'conv:cAK' });
+      await PersonaMemory.remember('px', {
+        text: 'Alex secretly wants a trumpet',
+        about: ['alex'],
+        source: { conversationId: 'home', messageId: 'h3', speaker: ALEX },
+      });
+    });
+
+    test('scope strings: sorted ids, a conversation only when no human is known', () => {
+      expect(
+        PersonaMemory.scopeOfAudience({ conversationId: 'c', humans: ['sam', 'alex', 'alex'] }),
+      ).toBe('private:alex,sam');
+      expect(PersonaMemory.scopeOfAudience({ conversationId: 'c', humans: [] })).toBe('conv:c');
+      expect(PersonaMemory.scopeOfAudience({ humans: [] })).toBeNull();
+      expect(PersonaMemory.scopeOfAudience(null)).toBeNull();
+    });
+
+    test('a comma in a user id cannot split a scope', async () => {
+      const odd = await PersonaMemory.remember('px', {
+        text: 'The odd one keeps a compass',
+        audience: { conversationId: 'cOdd', humans: ['a,b'] },
+      });
+      expect((await factDoc(odd.factId)).scope).toBe('private:a%2Cb');
+      expect(
+        await recallTexts({
+          audience: { conversationId: 'cOdd', humans: ['a,b'] },
+          query: 'compass',
+        }),
+      ).toEqual(['The odd one keeps a compass']);
+      expect(
+        await recallTexts({
+          audience: { conversationId: 'cOdd', humans: ['a'] },
+          query: 'compass',
+        }),
+      ).toEqual([]);
+    });
+
+    test("a private fact is recalled in that chat and in the owner's other private chats, not in a shared one", async () => {
+      /* The two-hop walk brings the other facts about Alex along; all of them are private. */
+      expect(await recallTexts({ conversationId: 'home', query: 'fern' })).toContain(FERN);
+      expect(await recallTexts({ conversationId: 'cPriv', query: 'fern' })).toContain(FERN);
+      expect(await recallTexts({ conversationId: 'cShared', query: 'fern' })).toEqual([]);
+      expect(await recallTexts({ conversationId: 'cAK', query: 'fern' })).toEqual([]);
+      /* The graph walk from the people present follows the same rule. */
+      const walked = await recallTexts({ conversationId: 'cShared', present: [ALEX, SAM] });
+      expect(walked).toContain(TEA);
+      expect(walked).not.toContain(FERN);
+      /* So do the raw messages. */
+      await PersonaMemory.observeMessage('px', {
+        messageId: 'h9',
+        conversationId: 'home',
+        speaker: ALEX,
+        text: 'the spare key is under the fern',
+        at: T.late,
+      });
+      expect(await recallTypes({ conversationId: 'cPriv', query: 'under the fern' })).toContain(
+        'message',
+      );
+      expect(
+        await recallTypes({ conversationId: 'cShared', query: 'under the fern' }),
+      ).not.toContain('message');
+    });
+
+    test('a fact told with Alex and Sam is recalled for both, never for Alex and Kid', async () => {
+      expect(await recallTexts({ conversationId: 'cShared', query: 'liquorice' })).toEqual([TEA]);
+      expect(await recallTexts({ conversationId: 'cAK', query: 'liquorice' })).toEqual([]);
+      expect(await recallTexts({ conversationId: 'cPriv', query: 'liquorice' })).toEqual([TEA]);
+      expect(
+        await recallTexts({
+          audience: { conversationId: 'cSam', humans: ['sam'] },
+          query: 'liquorice',
+        }),
+      ).toEqual([TEA]);
+      expect(
+        await recallTexts({
+          audience: { conversationId: 'cKid', humans: [KID.id] },
+          query: 'liquorice',
+        }),
+      ).toEqual([]);
+    });
+
+    test('a scope bound to one conversation stays in it', async () => {
+      expect(await recallTexts({ conversationId: 'cAK', query: 'lighthouse' })).toEqual([
+        'The lighthouse lamp turns twice a minute',
+      ]);
+      const here = await recallTexts({ conversationId: 'cPriv', query: 'lighthouse' });
+      expect(here).toContain('Alex once sailed to lighthouse rock');
+      expect(here).not.toContain('lamp');
+      expect(await recallTexts({ conversationId: 'cShared', query: 'lamp' })).toEqual([]);
+    });
+
+    test("a fact without a scope is its owner's alone; with no owner, one human at most", async () => {
+      const legacy = (key, text, extra = {}) => ({
+        _key: key,
+        persona: 'px',
+        text,
+        norm: store.normalise(text),
+        kind: 'fact',
+        confidence: 0.7,
+        importance: 5,
+        accessCount: 0,
+        createdAt: T.late,
+        updatedAt: T.late,
+        expiredAt: null,
+        validFrom: T.late,
+        validTo: null,
+        sourceConversationId: null,
+        sourceMessageId: null,
+        ...extra,
+      });
+      const rows = [
+        legacy('l-early', 'Alex booked the hall for April', {
+          sourceConversationId: 'cShared',
+          createdAt: T.early,
+        }),
+        legacy('l-shared', 'Alex plans a surprise for Sam', { sourceConversationId: 'cShared' }),
+        legacy('l-home', 'Alex hides the good biscuits', { sourceConversationId: 'home' }),
+        legacy('l-none', 'Alex sings off key on purpose'),
+        legacy('l-owner', 'Alex owes Sam a board game', { owner: 'sam' }),
+        legacy('l-said', 'Sam keeps bees on the roof', {
+          sourceConversationId: 'cShared',
+          sourceMessageId: 'l-said-msg',
+        }),
+        legacy('g-storm', 'A rainstorm flooded the line', { persona: 'ghost' }),
+      ];
+      await db.collection('facts').saveAll(rows);
+      await db
+        .collection('knows')
+        .saveAll(rows.map((f) => ({ _from: `personas/${f.persona}`, _to: `facts/${f._key}` })));
+      await db.collection('messages').saveAll([
+        {
+          _key: 'l-msg',
+          conversationId: 'home',
+          speaker: 'people/user:alex',
+          text: 'the good biscuits are behind the oat flour',
+          at: T.late,
+          seenBy: ['px'],
+        },
+        {
+          _key: 'l-said-msg',
+          conversationId: 'cShared',
+          speaker: 'people/user:sam',
+          text: 'bees on the roof, all summer',
+          at: T.late,
+          seenBy: ['px'],
+        },
+      ]);
+      await db
+        .collection('derived_from')
+        .save({ _from: 'facts/l-said', _to: 'messages/l-said-msg' });
+
+      /* Alex alone: each fact goes to its owner (the speaker's conversation's owner, else the
+       * persona's), so all but Sam's own come back; with Sam in the room, none does. */
+      for (const word of ['hall', 'surprise', 'biscuits', 'sings', 'bees']) {
+        expect(await recallTexts({ conversationId: 'cPriv', query: word })).toHaveLength(1);
+        expect(await recallTexts({ conversationId: 'cShared', query: word })).toEqual([]);
+      }
+      expect(await recallTexts({ conversationId: 'cPriv', query: 'board game' })).toEqual([]);
+      expect(
+        await recallTexts({
+          audience: { conversationId: 'cSam', humans: ['sam'] },
+          query: 'board game',
+        }),
+      ).toEqual(['Alex owes Sam a board game']);
+      /* No conversation named: the persona's owner alone. */
+      expect(await recallTexts({ query: 'surprise' })).toEqual(['Alex plans a surprise for Sam']);
+      expect(await recallTexts({ query: 'board game' })).toEqual([]);
+      /* No owner can be determined: one human at most, nobody when nobody is known. */
+      const ghost = (audience) =>
+        PersonaMemory.recall('ghost', { messages: false, limit: 20, audience, query: 'rainstorm' });
+      expect(await ghost({ humans: ['alex'] })).toHaveLength(1);
+      expect(await ghost({ humans: ['alex', 'sam'] })).toEqual([]);
+      expect(await ghost({ humans: [] })).toEqual([]);
+      /* Legacy raw messages follow the same rule. */
+      expect(await recallTypes({ conversationId: 'cPriv', query: 'oat flour' })).toContain(
+        'message',
+      );
+      expect(await recallTypes({ conversationId: 'cShared', query: 'oat flour' })).not.toContain(
+        'message',
+      );
+    });
+
+    test('the memory tools read and change only what the conversation may', async () => {
+      const shared = ctxIn('cShared', [ALEX, SAM, PAX]);
+      const alone = ctxIn('cPriv', [ALEX, PAX]);
+      const run = (tool, args, ctx) =>
+        PersonaMemory.executeMemoryTool(tool, args, 'px', ctx).then(JSON.parse);
+      const stored = await run(
+        'memory_remember',
+        { text: 'Alex brings the board game on Fridays', about: ['Alex'] },
+        shared,
+      );
+      expect(await factDoc(stored.remembered)).toMatchObject({
+        owner: 'alex',
+        scope: 'private:alex,sam',
+        source: { conversationId: 'cShared', messageId: 'n1' },
+      });
+
+      const about = (ctx) => run('memory_about', { person: 'Alex' }, ctx);
+      expect((await about(shared)).facts.map((f) => f.text)).toContain(
+        'Alex brings the board game on Fridays',
+      );
+      expect((await about(shared)).facts.map((f) => f.text)).not.toContain(FERN);
+      expect((await about(alone)).facts.map((f) => f.text)).toContain(FERN);
+      const recalled = await run('memory_recall', { query: 'fern' }, shared);
+      expect(recalled.results.map((r) => r.text)).not.toContain(FERN);
+
+      expect(await run('memory_forget', { fact_id: home.factId, mode: 'delete' }, shared)).toEqual({
+        error: 'fact not found',
+      });
+      expect(
+        await run(
+          'memory_remember',
+          { text: 'The spare key moved to the shed', supersedes: home.factId },
+          shared,
+        ),
+      ).toEqual({ error: 'fact not found' });
+      expect(await db.collection('facts').documentExists(home.factId)).toBe(true);
+
+      expect(await run('memory_forget', { fact_id: home.factId }, alone)).toMatchObject({
+        forgotten: home.factId,
+      });
+    });
+
+    test('auto-recall follows the conversation', async () => {
+      const shared = await PersonaMemory.buildMemoryContext('px', [ALEX, SAM, PAX], {
+        query: 'trumpet',
+        conversationId: 'cShared',
+      });
+      /* Facts about the people present still come; the private one does not. */
+      expect(shared).not.toContain('secretly');
+      const alone = await PersonaMemory.buildMemoryContext('px', [ALEX, PAX], {
+        query: 'trumpet',
+        conversationId: 'cPriv',
+      });
+      expect(alone).toContain('Alex secretly wants a trumpet');
+    });
+
+    test('extraction scopes a fact by its message and shows the model only that audience', async () => {
+      const [rock] = await all('FOR f IN facts FILTER f.text == @t RETURN f._key', {
+        t: 'Alex once sailed to lighthouse rock',
+      });
+      const complete = jest.fn(async () =>
+        JSON.stringify({
+          ops: [
+            { op: 'ADD', text: 'Sam is learning the trumpet', about: ['Sam'], message_id: 'x2' },
+            {
+              op: 'ADD',
+              text: 'Alex once broke a wrist skating',
+              about: ['Alex'],
+              message_id: 'x1',
+            },
+            { op: 'UPDATE', id: rock, text: 'Alex sailed to lighthouse rock twice' },
+          ],
+        }),
+      );
+      const counts = await PersonaMemory.extractMemories(
+        'px',
+        {
+          conversationId: 'cShared',
+          personaName: 'Pax',
+          participants: [ALEX, SAM],
+          newMessages: [
+            { messageId: 'x1', speaker: ALEX, text: 'I broke a wrist skating once', at: T.late },
+            { messageId: 'x2', speaker: SAM, text: 'I am learning the trumpet', at: T.late },
+          ],
+        },
+        { complete },
+      );
+      expect(counts).toEqual({ added: 2, updated: 0, invalidated: 0, noop: 0, skipped: 1 });
+      expect(complete.mock.calls[0][0]).not.toContain('secretly');
+      expect(
+        await all('FOR f IN facts FILTER f.text == @t RETURN 1', {
+          t: 'Alex sailed to lighthouse rock twice',
+        }),
+      ).toEqual([]);
+      const fresh = await all(
+        'FOR f IN facts FILTER f.persona == @p AND (f.text =~ "trumpet" OR f.text =~ "wrist")' +
+          ' RETURN [f.text, f.scope, f.owner]',
+        { p: 'px' },
+      );
+      expect(fresh).toEqual(
+        expect.arrayContaining([
+          ['Sam is learning the trumpet', 'private:alex,sam', 'sam'],
+          ['Alex once broke a wrist skating', 'private:alex,sam', 'alex'],
+        ]),
+      );
+    });
+
+    test('the extractor queue is per conversation and keeps the audience a message was seen with', async () => {
+      const complete = jest.fn(async () => '{"ops":[{"op":"NOOP"}]}');
+      const msg = (id) => ({ messageId: id, speaker: ALEX, text: `note ${id}` });
+      const inPriv = {
+        conversationId: 'cPriv',
+        personaName: 'Quill',
+        participants: [ALEX],
+        newMessages: [msg('q1')],
+      };
+      expect(
+        await PersonaMemory.scheduleExtraction('pq', inPriv, { complete, every: 2 }),
+      ).toBeNull();
+      await PersonaMemory.scheduleExtraction(
+        'pq',
+        {
+          conversationId: 'cShared',
+          personaName: 'Quill',
+          participants: [ALEX, SAM],
+          newMessages: [msg('q2')],
+        },
+        { complete, every: 2 },
+      );
+      expect(complete).not.toHaveBeenCalled();
+      await PersonaMemory.scheduleExtraction(
+        'pq',
+        { ...inPriv, newMessages: [msg('q3')] },
+        { complete, every: 2 },
+      );
+      expect(complete.mock.calls[0][0]).toContain('[q1]');
+      expect(complete.mock.calls[0][0]).not.toContain('[q2]');
+
+      /* The audience a message was scheduled with is the one its facts keep, even if someone
+       * joins before the pass runs. */
+      const add = jest.fn(
+        async () =>
+          '{"ops":[{"op":"ADD","text":"Alex ordered a kite","about":["Alex"],"message_id":"l1"}]}',
+      );
+      const inLate = {
+        conversationId: 'cLate',
+        personaName: 'Quill',
+        participants: [ALEX],
+        audience: await PersonaMemory.audienceOf('pq', 'cLate'),
+        newMessages: [msg('l1')],
+      };
+      expect(inLate.audience.humans).toEqual(['alex']);
+      await PersonaMemory.scheduleExtraction('pq', inLate, { complete: add, every: 2 });
+      await db.collection('member_of').save({
+        _from: 'users/sam',
+        _to: 'conversations/cLate',
+        role: 'member',
+        addedBy: 'alex',
+        at: '2026-12-20T10:00:00.000Z',
+      });
+      await PersonaMemory.scheduleExtraction(
+        'pq',
+        { ...inLate, audience: undefined, participants: [ALEX, SAM], newMessages: [msg('l2')] },
+        { complete: add, every: 2 },
+      );
+      expect(
+        await all(
+          'FOR f IN facts FILTER f.text == "Alex ordered a kite" RETURN [f.scope, f.owner]',
+        ),
+      ).toEqual([['private:alex', 'alex']]);
+    });
+
+    test('a repeat never widens a fact; its message is linked only when the scope covers it', async () => {
+      const solo = await PersonaMemory.remember('px', {
+        text: 'Alex keeps a tent in the attic',
+        about: ['alex'],
+        source: { conversationId: 'home', messageId: 'h5', speaker: ALEX },
+      });
+      const again = await PersonaMemory.remember('px', {
+        text: 'Alex keeps a tent in the attic',
+        about: ['alex'],
+        source: {
+          conversationId: 'cShared',
+          messageId: 's9',
+          text: 'psst, the tent',
+          speaker: SAM,
+        },
+      });
+      expect(again).toMatchObject({ factId: solo.factId, deduped: true });
+      expect((await factDoc(solo.factId)).scope).toBe('private:alex');
+      expect(
+        await all('FOR e IN derived_from FILTER e._from == @f SORT e._to RETURN e._to', {
+          f: `facts/${solo.factId}`,
+        }),
+      ).toEqual(['messages/h5']);
+
+      const atHome = await PersonaMemory.remember('px', {
+        text: TEA,
+        about: ['sam'],
+        source: { conversationId: 'cPriv', messageId: 'p9', text: 'tea again', speaker: ALEX },
+      });
+      expect(atHome).toMatchObject({ factId: told.factId, deduped: true });
+      expect((await factDoc(told.factId)).scope).toBe('private:alex,sam');
+      expect(
+        await all('FOR e IN derived_from FILTER e._from == @f SORT e._to RETURN e._to', {
+          f: `facts/${told.factId}`,
+        }),
+      ).toEqual(['messages/p9', 'messages/sa1']);
+    });
+
+    test('backfill scopes legacy facts from the membership of their source conversation', async () => {
+      const dry = await PersonaMemory.backfillScope({ dryRun: true, personaId: 'px' });
+      expect(dry).toMatchObject({
+        facts: {
+          legacy: 6,
+          toScope: { privateOne: 4, privateMany: 2, conv: 0, ownerOnly: 0 },
+          updated: 0,
+        },
+        messages: {
+          legacy: 2,
+          toScope: { privateOne: 1, privateMany: 1, conv: 0, ownerOnly: 0 },
+          updated: 0,
+        },
+      });
+      expect((await factDoc('l-shared')).scope).toBeUndefined();
+
+      const applied = await PersonaMemory.backfillScope({ dryRun: false, personaId: 'px' });
+      expect(applied).toMatchObject({ facts: { updated: 6 }, messages: { updated: 2 } });
+      expect(await factDoc('l-shared')).toMatchObject({
+        owner: 'alex',
+        scope: 'private:alex,sam',
+        source: { conversationId: 'cShared', messageId: null },
+      });
+      expect(await factDoc('l-early')).toMatchObject({ owner: 'alex', scope: 'private:alex' });
+      expect(await factDoc('l-home')).toMatchObject({
+        owner: 'alex',
+        scope: 'private:alex',
+        source: { conversationId: 'home', messageId: null },
+      });
+      expect(await factDoc('l-said')).toMatchObject({
+        owner: 'sam',
+        scope: 'private:alex,sam',
+        source: { conversationId: 'cShared', messageId: 'l-said-msg' },
+      });
+      expect(await factDoc('l-none')).toMatchObject({ owner: 'alex', scope: 'private:alex' });
+      expect(await factDoc('l-owner')).toMatchObject({ owner: 'sam', scope: 'private:sam' });
+      expect(await db.collection('messages').document('l-msg')).toMatchObject({
+        owner: 'alex',
+        scope: 'private:alex',
+      });
+      expect(await db.collection('messages').document('l-said-msg')).toMatchObject({
+        owner: 'sam',
+        scope: 'private:alex,sam',
+      });
+      expect((await factDoc(told.factId)).scope).toBe('private:alex,sam');
+
+      /* Sam was in the room for the surprise and the bees, not for the hall. */
+      expect(await recallTexts({ conversationId: 'cShared', query: 'surprise' })).toEqual([
+        'Alex plans a surprise for Sam',
+      ]);
+      expect(await recallTexts({ conversationId: 'cShared', query: 'bees' })).toEqual([
+        'Sam keeps bees on the roof',
+      ]);
+      expect(await recallTexts({ conversationId: 'cShared', query: 'hall' })).toEqual([]);
+      expect(await recallTexts({ conversationId: 'cPriv', query: 'hall' })).toHaveLength(1);
+      /* A fact with no source conversation is its owner's alone, as the rule had it. */
+      expect(await recallTexts({ conversationId: 'cPriv', query: 'sings' })).toHaveLength(1);
+      expect(await recallTexts({ conversationId: 'cShared', query: 'sings' })).toEqual([]);
+      expect(await recallTexts({ conversationId: 'cPriv', query: 'board game' })).not.toContain(
+        'Alex owes Sam a board game',
+      );
+      expect(await PersonaMemory.backfillScope({ dryRun: true, personaId: 'px' })).toMatchObject({
+        facts: { legacy: 0 },
+        messages: { legacy: 0 },
+      });
     });
   });
 });

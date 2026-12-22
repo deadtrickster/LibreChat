@@ -71,8 +71,8 @@ describe('PtcToolTrace', () => {
   it('splits an MCP tool id into its server and tool name', () => {
     renderTrace([{ callId: 'a', name: 'search_code_mcp_github', status: 'running' }]);
 
-    expect(screen.getByText('github')).toBeInTheDocument();
-    expect(screen.getByText('search_code')).toBeInTheDocument();
+    expect(screen.getByText('Github')).toBeInTheDocument();
+    expect(screen.getByText('Search Code')).toBeInTheDocument();
   });
 
   it('shows a settled duration', () => {

@@ -47,6 +47,90 @@ function getOutputProtectionFailure(error: unknown): string | undefined {
   }
 }
 
+/** What an upstream failure means to the person who reads it: one reason per failure class. */
+export type UpstreamFailureReason =
+  | 'out_of_balance'
+  | 'invalid_key'
+  | 'busy'
+  | 'provider_down'
+  | 'unreachable';
+
+/** LangChain's own word for an unreachable provider, and the socket codes a refusal travels as. */
+const CONNECTION_CODES: ReadonlySet<string> = new Set([
+  'API_CONNECTION_ERROR',
+  'ECONNREFUSED',
+  'ECONNRESET',
+  'ENOTFOUND',
+  'EAI_AGAIN',
+  'EHOSTUNREACH',
+  'ENETUNREACH',
+]);
+const CONNECTION_MESSAGE = /^\s*connection error\b/i;
+const MAX_CAUSE_DEPTH = 8;
+
+/** An SDK error's accessors may throw or answer with objects, so each is read on its own. */
+function readOwn(error: object, key: string): string | undefined {
+  try {
+    const value = (error as Record<string, unknown>)[key];
+    return typeof value === 'string' ? value : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function readCause(error: object): unknown {
+  try {
+    return (error as { cause?: unknown }).cause;
+  } catch {
+    return undefined;
+  }
+}
+
+/** A request that never reached the provider: a refused, reset or unresolvable connection. */
+function isConnectionError(error: unknown): boolean {
+  let current = error;
+  for (let depth = 0; depth < MAX_CAUSE_DEPTH && current != null; depth++) {
+    if (typeof current !== 'object') {
+      return typeof current === 'string' && CONNECTION_MESSAGE.test(current);
+    }
+    for (const key of ['code', 'lc_error_code', 'name']) {
+      const value = readOwn(current, key);
+      if (value != null && CONNECTION_CODES.has(value.toUpperCase())) {
+        return true;
+      }
+    }
+    const message = readOwn(current, 'message');
+    if (message != null && CONNECTION_MESSAGE.test(message)) {
+      return true;
+    }
+    current = readCause(current);
+  }
+  return false;
+}
+
+/**
+ * The one word a reader's copy is chosen by. Undefined for a status that says nothing generic
+ * (a 400 or 404, whose provider text is the whole account of what happened).
+ */
+export function getUpstreamFailureReason(
+  error: unknown,
+  status?: number,
+): UpstreamFailureReason | undefined {
+  if (status === 402) {
+    return 'out_of_balance';
+  }
+  if (status === 401 || status === 403) {
+    return 'invalid_key';
+  }
+  if (status === 429) {
+    return 'busy';
+  }
+  if (status != null && status >= 500) {
+    return 'provider_down';
+  }
+  return status == null && isConnectionError(error) ? 'unreachable' : undefined;
+}
+
 function safelyResolveLangChainError(
   error: unknown,
   options: LangChainErrorOptions,
@@ -223,12 +307,15 @@ export function createTerminalRunErrorObserver({
           ? undefined
           : (getProviderErrorMessage(upstreamModelError, maxProviderErrorChars) ??
             getProviderErrorMessage(error, maxProviderErrorChars));
-      /** `internal` lets the client tell our own fault from a refusal it cannot explain, so it
-       *  does not suggest leaving the conversation's files out of a failure they did not cause. */
+      /* `reason`, never `code`: the client reads a top-level `code` as the error's type. */
+      const reason =
+        getUpstreamFailureReason(upstreamModelError, status) ??
+        getUpstreamFailureReason(error, status) ??
+        (providerMessage != null && isConnectionError(providerMessage) ? 'unreachable' : undefined);
       return `${UPSTREAM_MODEL_ERROR_FALLBACK}\n${JSON.stringify({
         type: ErrorTypes.UPSTREAM_MODEL_ERROR,
         ...(status != null ? { status } : {}),
-        ...(isInternalModelFault(upstreamModelError, status) ? { internal: true } : {}),
+        ...(reason != null ? { reason } : {}),
         ...(providerMessage != null ? { message: providerMessage } : {}),
       })}`;
     },

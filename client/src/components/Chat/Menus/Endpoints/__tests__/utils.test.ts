@@ -296,6 +296,28 @@ describe('getDisplayValue', () => {
     ).toBe('session-new@box-a');
   });
 
+  it('shows the model of a conversation whose endpoint the selector has not resolved yet', () => {
+    expect(
+      getDisplayValue({
+        localize,
+        mappedEndpoints: [],
+        modelSpecs: [],
+        selectedValues: { endpoint: '', model: 'session-new@box-a', modelSpec: '' },
+      }),
+    ).toBe('session-new@box-a');
+  });
+
+  it('shows the model of a conversation whose spec the selector list no longer carries', () => {
+    expect(
+      getDisplayValue({
+        localize,
+        mappedEndpoints: [],
+        modelSpecs: [],
+        selectedValues: { endpoint: 'Custom', model: 'session-new@box-a', modelSpec: 'gone' },
+      }),
+    ).toBe('session-new@box-a');
+  });
+
   it('asks for a model only when the conversation has none', () => {
     expect(
       getDisplayValue({

@@ -18,6 +18,8 @@ import { useAgentsMapContext, useLiveAnnouncer } from '~/Providers';
 import useSelectMention from '~/hooks/Input/useSelectMention';
 import { useCatalogReady } from '~/hooks/useCatalogWarmup';
 import useModelSpecs from '~/hooks/Agents/specs';
+import { conversationForSelector } from '~/hooks/Endpoint/useSelectorEffects';
+import { filterItems } from './utils';
 
 type ModelSelectorContextType = {
   // State
@@ -161,15 +163,7 @@ export function ModelSelectorProvider({ children, startupConfig }: ModelSelector
     };
   });
   useSelectorEffects({
-    agentsMap,
-    conversation: endpoint
-      ? ({
-          endpoint: endpoint ?? null,
-          model: model ?? null,
-          spec: spec ?? null,
-          agent_id: agent_id ?? null,
-        } as any)
-      : null,
+    conversation: conversationForSelector({ endpoint, model, spec, agent_id, assistant_id }),
     setSelectedValues,
   });
 

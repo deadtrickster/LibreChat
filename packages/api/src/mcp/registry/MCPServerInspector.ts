@@ -10,7 +10,7 @@ import {
   hasRuntimeUrlPlaceholders,
   toCatalogConnectionConfig,
   isUserSourced,
-  isToolAllowed,
+  mcpToolDisplayTitle,
 } from '~/mcp/utils';
 import { findMCPRefusal, getAddressRule, extractMCPServerDomain } from '~/auth/domain';
 import { normalizeJsonSchema, resolveJsonSchemaRefs } from '~/mcp/zod';
@@ -258,9 +258,11 @@ export class MCPServerInspector {
       }
       const keyToolName = keyToolNames.get(tool.name) ?? tool.name;
       const name = `${keyToolName}${Constants.mcp_delimiter}${keyServerName}`;
+      const title = mcpToolDisplayTitle(tool);
       toolFunctions[name] = {
         type: 'function',
         ...(keyToolName !== tool.name && { serverToolName: tool.name }),
+        ...(title != null && { title }),
         ['function']: {
           name,
           description: tool.description,

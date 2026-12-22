@@ -3,6 +3,7 @@ const tools = require('./tools');
 const context = require('./context');
 const extract = require('./extract');
 const connection = require('./connection');
+const { backfillScope } = require('./backfill');
 
 module.exports = {
   isEnabled: connection.isEnabled,
@@ -21,6 +22,10 @@ module.exports = {
   listMemory: store.listMemory,
   forgetPersona: store.forgetPersona,
   personaOwner: store.personaOwner,
+  audienceOf: store.audienceOf,
+  scopeOfAudience: store.scopeOfAudience,
+  withinAudience: store.withinAudience,
+  backfillScope,
   MEMORY_TOOL_NAMES: tools.MEMORY_TOOL_NAMES,
   memoryToolDefinitions: tools.memoryToolDefinitions,
   executeMemoryTool: tools.executeMemoryTool,

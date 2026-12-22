@@ -142,7 +142,7 @@ describe('message parts host', () => {
       </MessagePartsHostProvider>,
     );
     expect(usePtcTrace).toHaveBeenCalledWith('msg-1', 'call-1');
-    expect(screen.getByText(/search_code/)).toBeInTheDocument();
+    expect(screen.getByText(/Search Code/)).toBeInTheDocument();
   });
 
   it('auto-opens an artifact card mounted while its message streams', () => {

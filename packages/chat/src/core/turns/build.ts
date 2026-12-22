@@ -7,6 +7,8 @@ import {
   isAgentsEndpoint,
   parseCompactConvo,
   replaceSpecialVars,
+  isAssistantsEndpoint,
+  LETIBOT_FOLLOW_TURN,
 } from 'librechat-data-provider';
 import type {
   TUser,
@@ -100,6 +102,8 @@ export type BuiltTurn = {
   conversationId: string | null;
   regenerateShaped: boolean;
   isEditOrContinue: boolean;
+  /** A follow-on turn: no user message, the response hangs off the tail. */
+  isFollow: boolean;
   /** Set when the send starts from the new-chat route, which the caller navigates to. */
   newChatPath?: string;
   fileEffects?: TurnFileEffects;
@@ -161,6 +165,7 @@ export function buildTurn({
     isContinued = false,
     isEdited = false,
     compact = false,
+    isFollow = false,
     overrideMessages,
     overrideFiles,
     targetResponseMessageId,
@@ -318,6 +323,7 @@ export function buildTurn({
   } else if (
     !regenerateShaped &&
     !isEditOrContinue &&
+    !isFollow &&
     canClearFiles &&
     files &&
     files.size > 0 &&
@@ -355,6 +361,16 @@ export function buildTurn({
     null;
   /** Set only for edited resubmissions; see `TSubmission.editPrefixLength`. */
   let editPrefixLength: number | undefined;
+  /** A follow is the session continuing the message that holds its card, so both the response and
+   *  its queue group hang off that message rather than off the turn's own (absent) user row. */
+  let responseParentMessageId = regenerateShaped ? messageId : intermediateId;
+  let queueParentMessageId: string | undefined = regenerateShaped
+    ? (messageId ?? undefined)
+    : intermediateId;
+  if (isFollow) {
+    responseParentMessageId = parentMessageId;
+    queueParentMessageId = parentMessageId;
+  }
   /** Compaction appends a new turn; a regeneration alias can equal its saved anchor. */
   const initialResponseId =
     (compact ? `${v4()}_` : null) ??
@@ -366,7 +382,7 @@ export function buildTurn({
     sender: responseSender,
     text: '',
     endpoint: endpoint ?? '',
-    parentMessageId: regenerateShaped ? messageId : intermediateId,
+    parentMessageId: responseParentMessageId,
     messageId: initialResponseId,
     conversationId,
     unfinished: false,
@@ -374,7 +390,8 @@ export function buildTurn({
     model: convo?.model,
     error: false,
     iconURL,
-    clientQueueParentMessageId: regenerateShaped ? (messageId ?? undefined) : intermediateId,
+    /** A follow queues behind the message it continues, the only turn it belongs to. */
+    clientQueueParentMessageId: queueParentMessageId,
     /**
      * Seed the assistant placeholder with the turn's manually-invoked
      * skill names so `ContentParts` can render interim `SkillCall` cards
@@ -446,8 +463,12 @@ export function buildTurn({
     regenerateMessages,
     isEdited: isEditOrContinue,
     isContinued,
-    isRegenerate: regenerateShaped,
+    /** A follow is regenerate-shaped for the stream handlers, which is the only thing that
+     *  keeps a `created` event from appending a user bubble the turn never had. The payload
+     *  never carries it (`createPayload` drops it), so the server sees a follow, not a rerun. */
+    isRegenerate: regenerateShaped || isFollow,
     ...(compact && { compact: true }),
+    ...(isFollow ? { letibot: LETIBOT_FOLLOW_TURN } : {}),
     initialResponse,
     isTemporary,
     ephemeralAgent,
@@ -472,6 +493,7 @@ export function buildTurn({
     conversationId,
     regenerateShaped,
     isEditOrContinue,
+    isFollow,
     newChatPath,
     fileEffects,
     startsSubmitting: endpoint != null,

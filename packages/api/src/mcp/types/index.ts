@@ -68,6 +68,9 @@ export interface LCFunctionTool {
   /** Raw upstream tool name when the model-facing key stripped a redundant
    *  server-name prefix — tool calls must send THIS name to the server. */
   serverToolName?: string;
+  /** Display name the server advertises for the tool (`title`, else `annotations.title`).
+   *  Read by the chat UI only; providers reject it inside a tool definition. */
+  title?: string;
 }
 
 export type LCAvailableTools = Record<string, LCFunctionTool>;

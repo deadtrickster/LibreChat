@@ -8,6 +8,7 @@ import type { TStartupConfig } from 'librechat-data-provider';
 import type { TraceControl } from '~/components/Chat/Trace';
 import type * as t from '~/common';
 import useTemporaryChat from '~/hooks/Conversations/useTemporaryChat';
+import { useLetibotVerbOverflow } from '~/components/Letibot/Verbs';
 import { usePullRequestMenu } from '~/components/Chat/PullRequest';
 import useBookmarkItems from '~/hooks/Sharing/useBookmarkItems';
 import useMultiConvo from '~/hooks/Conversations/useMultiConvo';
@@ -29,7 +30,8 @@ export default function HeaderMenu({
   className,
   readOnly = false,
   pullRequestConversationId,
-  handoffItem,
+  endpoint,
+  model,
 }: {
   startupConfig?: TStartupConfig;
   /** A read-only subagent thread offers share and export but no edits to the chat. */
@@ -38,6 +40,9 @@ export default function HeaderMenu({
   trace?: TraceControl;
   /** The saved conversation whose pull request this menu offers; none for a new chat or a child thread. */
   pullRequestConversationId?: string;
+  /** The chat's endpoint and model, which decide whether it has session commands. */
+  endpoint?: string | null;
+  model?: string | null;
   className?: string;
   handoffItem?: t.MenuItemProps;
 }) {
@@ -59,6 +64,8 @@ export default function HeaderMenu({
   });
 
   const pullRequest = usePullRequestMenu(pullRequestConversationId ?? '');
+  /* The session's own commands, on a letibot chat: the same verbs the composer's `/` runs. */
+  const verbs = useLetibotVerbOverflow({ endpoint, model });
   const aiReplies = useAiReplies();
   const multiConvo = useMultiConvo();
   const temporary = useTemporaryChat();
@@ -120,7 +127,9 @@ export default function HeaderMenu({
     pushGroup(pullRequest.item);
   }
 
-  if (handoffItem) pushGroup(handoffItem);
+  if (verbs.show) {
+    pushGroup(...verbs.items);
+  }
 
   if (exportShare.show) {
     pushGroup(...exportShare.items);
@@ -211,6 +220,7 @@ export default function HeaderMenu({
       {showBookmarks && bookmarks.dialog}
       {exportShare.dialogs}
       {pullRequest.dialog}
+      {verbs.surface}
     </BookmarkContext.Provider>
   );
 }
