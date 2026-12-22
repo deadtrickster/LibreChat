@@ -55,6 +55,7 @@ export enum QueryKeys {
   insightsAccess = 'insightsAccess',
   letibotCards = 'letibotCards',
   letibotOpenCards = 'letibotOpenCards',
+  letibotSessionStatus = 'letibotSessionStatus',
   assistants = 'assistants',
   assistant = 'assistant',
   agents = 'agents',

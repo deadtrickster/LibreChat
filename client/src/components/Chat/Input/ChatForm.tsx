@@ -84,7 +84,7 @@ import { onGreetingSettled, canClaimWelcomeFocus, isTouchFirst } from '../welcom
 import { useComposerPreferences } from '~/Providers/ComposerPreferencesContext';
 import { useFileExclusionPending, useGetStartupConfig } from '~/data-provider';
 import useDiscardPastedFiles from '~/hooks/Files/useDiscardPastedFiles';
-import { registerQueuedPrompt } from '~/hooks/Input/queuedPrompt';
+import LetibotNoticeBanner from '~/components/Letibot/NoticeBanner';
 import useComposerRestore from '~/hooks/Input/useComposerRestore';
 import { useChatSettings } from '~/Providers/ChatSettingsContext';
 import usePastedTextEdit from '~/hooks/Files/usePastedTextEdit';
@@ -826,15 +826,22 @@ const ChatForm = memo(function ChatForm({
       onFocusDraft={focusTextArea}
       /* Primary composer owns the selection popup so split-view doesn't double it. */
       quote={index === 0 && quotesEnabled && <QuoteButton conversationId={conversationId} />}
-      /* Waiting cards of a letibot session sit pinned above the prompt, one at a time. */
+      /* A letibot session's latest notice and its waiting cards sit pinned above the prompt, stacked. */
       dock={
         index === 0 ? (
-          <LetibotCardDock
-            conversationId={conversationId}
-            endpoint={conversation?.endpoint}
-            model={conversation?.model}
-            generationActive={isSubmitting}
-          />
+          <>
+            <LetibotNoticeBanner
+              conversationId={conversationId}
+              endpoint={conversation?.endpoint}
+              model={conversation?.model}
+            />
+            <LetibotCardDock
+              conversationId={conversationId}
+              endpoint={conversation?.endpoint}
+              model={conversation?.model}
+              generationActive={isSubmitting}
+            />
+          </>
         ) : null
       }
       queue={

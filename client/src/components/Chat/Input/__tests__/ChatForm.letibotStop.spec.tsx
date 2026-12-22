@@ -34,14 +34,23 @@ const handleStop = jest.fn();
 const sent: { method: string; url: string; body: unknown }[] = [];
 let answerInterrupt: (config: unknown) => Promise<{ data: unknown }> = () =>
   Promise.resolve({ data: { interrupting: false, turn_id: null } });
+/** Other routes a test answers, by the start of their URL. */
+const replies: Record<string, () => Promise<{ data: unknown }>> = {};
 
 beforeEach(() => {
   sent.length = 0;
   handleStop.mockReset();
+  for (const prefix of Object.keys(replies)) {
+    delete replies[prefix];
+  }
   answerInterrupt = () => Promise.resolve({ data: { interrupting: false, turn_id: null } });
   axios.defaults.adapter = async (config) => {
     if (config.url === '/api/config') {
       return { data: startupConfig, status: 200, statusText: 'OK', headers: {}, config };
+    }
+    const prefix = Object.keys(replies).find((start) => config.url?.startsWith(start));
+    if (prefix) {
+      return { ...(await replies[prefix]()), status: 200, statusText: 'OK', headers: {}, config };
     }
     if (config.url === '/api/letibot/interrupt') {
       sent.push({
@@ -214,5 +223,51 @@ describe('ChatForm Stop for a letibot session', () => {
 
     expect(handleStop).toHaveBeenCalledTimes(1);
     expect(sent).toEqual([]);
+  }, 20000);
+
+  test("the session's notice sits above its waiting cards and the composer", async () => {
+    replies['/api/letibot/status'] = async () => ({
+      data: {
+        model: 'e2e-session@staging',
+        llm: 'mock-llm',
+        state: 'idle',
+        notice: {
+          version: 1,
+          level: 'warn',
+          kind: 'stall',
+          text: 'The provider has not answered for 90 s.',
+          since_ms: Date.now() - 2 * 60_000,
+          model: 'e2e-session@staging',
+        },
+        context_tokens: 1000,
+        context_window: 200000,
+      },
+    });
+    replies['/api/letibot/cards'] = async () => ({
+      data: {
+        cards: [
+          {
+            req_id: 'req-1',
+            kind: 'question',
+            title: 'The session asks a question',
+            body: 'Which database?',
+            choices: [{ index: 1, label: 'postgres' }],
+            free_reply: true,
+            created_ms: Date.now(),
+          },
+        ],
+      },
+    });
+    renderComposer();
+
+    const banner = await screen.findByTestId('letibot-notice-banner');
+    const dock = await screen.findByTestId('letibot-card-dock');
+    const surface = screen.getByTestId('composer-surface');
+    const follows = (after: Element, before: Element) =>
+      Boolean(after.compareDocumentPosition(before) & Node.DOCUMENT_POSITION_FOLLOWING);
+
+    expect(banner).toHaveAttribute('data-level', 'warn');
+    expect(follows(banner, dock)).toBe(true);
+    expect(follows(dock, surface)).toBe(true);
   }, 20000);
 });

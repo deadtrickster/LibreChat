@@ -147,7 +147,14 @@ export default function LetibotMessage({
       } else if (segment.type === 'tool') {
         content.push(<LetibotToolRow key={`tool-${index}`} tool={segment.tool} />);
       } else if (segment.type === 'notice') {
-        content.push(<LetibotNoticeView key={`notice-${index}`} notice={segment.notice} />);
+        content.push(
+          <LetibotNoticeView
+            key={`notice-${index}`}
+            notice={segment.notice}
+            conversationId={message.conversationId}
+            arriving={submitting}
+          />,
+        );
       } else {
         content.push(
           <LetibotCardView
