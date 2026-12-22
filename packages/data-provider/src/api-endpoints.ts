@@ -441,6 +441,9 @@ export const updateConversation = () => `${conversationsRoot}/update`;
 /** Shared chat settings: the model selection and who the AI answers. */
 export const conversationSettings = (conversationId: string) =>
   `${conversationsRoot}/${encodeURIComponent(conversationId)}/settings`;
+/** The chat moves onto the deployment's fallback model after its own provider stopped answering. */
+export const conversationFallbackSwitch = (conversationId: string) =>
+  `${conversationsRoot}/${encodeURIComponent(conversationId)}/fallback-switch`;
 
 export const archiveConversation = () => `${conversationsRoot}/archive`;
 export const archiveAllConversations = () => `${conversationsRoot}/archive/all`;
