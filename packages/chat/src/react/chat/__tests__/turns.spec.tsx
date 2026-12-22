@@ -16,12 +16,14 @@ import {
 import type { Agent, TMessage, TSubmission, TConversation } from 'librechat-data-provider';
 import type { ChatTurnsParams, TurnServices } from '../host';
 import type { ExtendedFile } from '../../../core';
+import type { TurnRefusalCode } from '../../../core/turns/types';
 import {
   getReasoningStateKey,
   pendingQuotesByConvoId,
   pendingRepliesByConvoId,
   pendingManualSkillsByConvoId,
   pendingReasoningOverrideFamily,
+  turnRefusalFamily,
 } from '../../composer';
 import {
   submissionStartFamily,
@@ -278,6 +280,73 @@ describe('useTurns', () => {
     expect(chat.turns.ask({ text: 'Next' })).toBe(false);
     expect(chat.submission()).toBeNull();
     expect(chat.written).toHaveLength(0);
+  });
+
+  it.each<[TurnRefusalCode, Parameters<typeof setup>[0], Parameters<typeof setup>[1]]>([
+    ['busy', { isSubmitting: true }, undefined],
+    [
+      'uploading',
+      {
+        files: new Map<string, ExtendedFile>([
+          ['temp-1', { file_id: 'file-1', temp_file_id: 'temp-1', progress: 0.5, size: 1 }],
+        ]),
+      },
+      undefined,
+    ],
+    [
+      'not_ready',
+      { services: createTurnServices({ canSubmit: () => false }) },
+      undefined,
+    ],
+    [
+      'code_workspace',
+      {
+        services: createTurnServices({
+          readCodeInputs: () => createTurnCodeInputs({ recoveryPending: true }),
+        }),
+      },
+      undefined,
+    ],
+    ['no_endpoint', { conversation: { ...agentsConversation, endpoint: null } }, undefined],
+    [
+      'search_view',
+      { conversation: { ...agentsConversation, conversationId: 'search' }, messages: [] },
+      undefined,
+    ],
+    ['history_loading', { messages: null }, undefined],
+    ['history_revalidating', { revalidating: true }, undefined],
+    ['nothing_to_continue', { latestMessage: null, messages: [] }, { isContinued: true }],
+    [
+      'pending_parent',
+      { latestMessage: { ...response, messageId: 'pending_', createdAt: undefined } },
+      undefined,
+    ],
+  ])('records why the send never left: %s', (code, options, askOptions) => {
+    const chat = setup(options);
+
+    expect(chat.turns.ask({ text: 'Next' }, askOptions)).toBe(false);
+
+    expect(chat.store.get(turnRefusalFamily(0))).toEqual({ code });
+    expect(chat.submission()).toBeNull();
+    expect(chat.written).toHaveLength(0);
+    expect(chat.store.get(isSubmittingFamily(0))).toBe(false);
+  });
+
+  it('clears the refusal line on the next send and writes none for an empty box', () => {
+    let ready = false;
+    const chat = setup({ services: createTurnServices({ canSubmit: () => ready }) });
+
+    expect(chat.turns.ask({ text: 'Next' })).toBe(false);
+    expect(chat.store.get(turnRefusalFamily(0))).toEqual({ code: 'not_ready' });
+
+    ready = true;
+    expect(chat.turns.ask({ text: 'Next' })).toBeUndefined();
+    expect(chat.store.get(turnRefusalFamily(0))).toBeNull();
+
+    expect(setup().turns.ask({ text: '   ' })).toBe(false);
+    const empty = setup();
+    expect(empty.turns.ask({ text: '   ' })).toBe(false);
+    expect(empty.store.get(turnRefusalFamily(0))).toBeNull();
   });
 
   it('refuses an empty draft but sends attached files alone', () => {

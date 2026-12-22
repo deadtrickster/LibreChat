@@ -1,8 +1,9 @@
 import { useEffect, useRef } from 'react';
 import { useStore, useSetAtom } from 'jotai';
 import { useQueryClient } from '@tanstack/react-query';
-import { Constants, EModelEndpoint, isRetiredEndpoint } from 'librechat-data-provider';
-import type { TAskFunction, TRegenerateFunction } from '../../core';
+import { Constants, EModelEndpoint, isAssistantsEndpoint } from 'librechat-data-provider';
+import type { TMessage } from 'librechat-data-provider';
+import type { TAskFunction, TRegenerateFunction, TurnRefusalCode } from '../../core';
 import type { ChatTurnsParams, TurnServices } from './host';
 import {
   buildTurn,
@@ -17,6 +18,7 @@ import {
 } from '../../core';
 import {
   getReasoningStateKey,
+  turnRefusalFamily,
   pendingQuotesByConvoId,
   pendingRepliesByConvoId,
   pendingManualSkillsByConvoId,
@@ -63,7 +65,17 @@ export function useTurns(
   const setIsSubmitting = useSetAtom(isSubmittingFamily(index));
   const setSubmissionStart = useSetAtom(submissionStartFamily(index));
   const setShowStopButton = useSetAtom(showStopButtonByIndex(index));
+  const setTurnRefusal = useSetAtom(turnRefusalFamily(index));
   const { logger } = services;
+
+  /** A send this pane did not make: the composer says why, in a person's words. */
+  const refuse = useCallback(
+    (code: TurnRefusalCode): false => {
+      setTurnRefusal({ code });
+      return false;
+    },
+    [setTurnRefusal],
+  );
 
   /**
    * `ask` refuses while `isSubmitting`, but that value only reads true from the next commit
@@ -113,17 +125,9 @@ export function useTurns(
       overrideQueuedMessageOrigin,
     } = {},
   ) => {
-    /** A compaction sends no text: it replays the branch, like a regenerate, with the response
-     *  placeholder parented onto the leaf. */
-    const regenerateShaped = isRegenerate || compact;
-    const replaysTurn = regenerateShaped || isContinued || isEdited;
-    const takeQuotes = !replaysTurn && overrideQuotes == null;
-    const repliesAtom = pendingRepliesByConvoId(
-      conversationId ?? immutableConversation?.conversationId ?? Constants.NEW_CONVO,
-    );
-    /** Only a send from the composer spends them: an edited or repeated one names its own files. */
-    const replies = takeQuotes && overrideFiles == null ? store.get(repliesAtom) : [];
-    text = mergeReplies(text.trim(), replies);
+    text = text.trim();
+    /** The next send takes the last refusal's line away; a refusal below puts a new one there. */
+    setTurnRefusal(null);
     /**
      * Attached files make an otherwise empty draft submittable, e.g. replying to an agent that
      * asked for a document upload. When a caller supplies `overrideFiles`, that array is
@@ -134,52 +138,51 @@ export function useTurns(
     if (
       askInFlightRef.current ||
       !!isSubmitting ||
-      store.get(revealedQueuedTurnFamily(immutableConversation?.conversationId ?? '')) != null ||
-      (!regenerateShaped && !isFollow && !isSubmittableMessage(text, availableFileCount))
+      store.get(revealedQueuedTurnFamily(immutableConversation?.conversationId ?? '')) != null
     ) {
+      return refuse('busy');
+    }
+    /** An empty box is no refusal of anything written: the send button is off for it already. */
+    if (!regenerateShaped && !isFollow && !isSubmittableMessage(text, availableFileCount)) {
       return false;
     }
 
     if (!regenerateShaped && !isFollow && overrideFiles == null && files != null) {
       for (const file of files.values()) {
         if (file.progress < 1 && !isInlineablePastedText(file)) {
-          return false;
+          return refuse('uploading');
         }
       }
     }
 
     /** The builder resolves `promptPrefix` on its copy; the pane's conversation stays as is. */
     const conversation = immutableConversation == null ? null : { ...immutableConversation };
-    if (
-      isRetiredEndpoint(conversation?.endpoint) ||
-      isRetiredEndpoint(conversation?.endpointType) ||
-      services.canSubmit?.(conversation) === false
-    ) {
-      return false;
+    if (services.canSubmit?.(conversation) === false) {
+      return refuse('not_ready');
     }
     const codeDecision = resolveTurnCode(services.readCodeInputs(), conversation);
     if (codeDecision == null) {
       logger.warn('[useTurns] Refusing to send without an available code workspace');
-      return false;
+      return refuse('code_workspace');
     }
 
     const endpoint = conversation?.endpoint;
     if (endpoint === null) {
       console.error('No endpoint available');
-      return false;
+      return refuse('no_endpoint');
     }
 
     conversationId = conversationId ?? conversation?.conversationId ?? null;
     if (conversationId == 'search') {
       console.error('cannot send any message under search view!');
-      return false;
+      return refuse('search_view');
     }
 
     const cachedMessages = getMessages(conversationId);
     const isExistingConversation = conversationId != null && conversationId !== Constants.NEW_CONVO;
     if (isExistingConversation && overrideMessages == null && cachedMessages == null) {
       logger.warn('[useTurns] Refusing to send before existing conversation history loads');
-      return false;
+      return refuse('history_loading');
     }
 
     /**
@@ -193,13 +196,13 @@ export function useTurns(
       isHistoryRevalidating(queryClient, conversationId)
     ) {
       logger.warn('[useTurns] Refusing to send while conversation history revalidates');
-      return false;
+      return refuse('history_revalidating');
     }
 
     const latestMessage = getLatestMessage();
     if (isContinued && !latestMessage) {
       console.error('cannot continue AI message without latestMessage!');
-      return false;
+      return refuse('nothing_to_continue');
     }
 
     if (parentMessageId == null && hasPendingAssistantParent(latestMessage)) {
@@ -207,7 +210,7 @@ export function useTurns(
         '[useTurns] Refusing to append to a preliminary assistant message',
         latestMessage,
       );
-      return false;
+      return refuse('pending_parent');
     }
 
     const convoKey = conversationId ?? Constants.NEW_CONVO;

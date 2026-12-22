@@ -8,6 +8,20 @@ const Collab = require('~/server/services/Collab');
 
 const { USE_REDIS, CONVO_ACCESS_VIOLATION_SCORE: score = 0 } = process.env ?? {};
 
+/** A member list that cannot be read is not a list without this person in it. */
+const MEMBERS_UNAVAILABLE = {
+  type: 'collab_members_unavailable',
+  error: 'collab_members_unavailable',
+  message: 'This chat’s member list could not be read. Try again in a moment.',
+};
+
+/** A request that asks for a turn rather than a change to the conversation's settings. */
+const isTurnRequest = (body) =>
+  typeof body?.text === 'string' ||
+  body?.isContinued === true ||
+  body?.isRegenerate === true ||
+  body?.editedContent != null;
+
 /**
  * Helper function to get conversationId from different request body structures.
  * @param {Object} body - The request body.
@@ -106,6 +120,9 @@ const checkConvoAccess = async (req, res, next, select) => {
  */
 async function validateSharedConvoAccess(req, res, next, conversationId, userId) {
   const access = await Collab.resolveAccess(conversationId, userId);
+  if (access.unavailable) {
+    return res.status(503).json(MEMBERS_UNAVAILABLE);
+  }
   if (access.role === 'owner') {
     req.resolvedConversation = access.ownerConvo;
     if (access.shared) {
@@ -135,6 +152,16 @@ async function validateSharedConvoAccess(req, res, next, conversationId, userId)
   }
   if (access.seat && Collab.isSeat(access.seat)) {
     await Collab.dropSeat(conversationId, userId);
+  }
+  /* A turn refused here is a send the sender's page shows as failed: leave the line in the
+   * chat and the warning, so the next such case is not blind after a reload. */
+  if (isTurnRequest(req.body)) {
+    await Collab.refuseTurn({
+      conversationId,
+      user: req.user,
+      type: ViolationTypes.CONVO_ACCESS,
+      status: 403,
+    });
   }
   const errorMessage = {
     type: ViolationTypes.CONVO_ACCESS,

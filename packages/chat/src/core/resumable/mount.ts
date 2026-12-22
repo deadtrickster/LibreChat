@@ -330,6 +330,12 @@ export function mountSubmission(
     host.pane.setIsSubmitting(false);
     host.pane.setShowStopButton(false);
     host.pane.setSubmission(null);
+    /* The turn never left this page: say so under the composer and hand the words back, so a
+     * start that failed before any request was made cannot swallow what was typed. */
+    host.pane.setTurnRefusal?.({
+      code: 'start_failed',
+      text: submission.userMessage?.text,
+    });
   });
 
   return () => {

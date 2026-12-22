@@ -18,7 +18,8 @@ import type {
   TSteerUpdatedEvent,
 } from 'librechat-data-provider';
 import type { GenerationProtocolVersion } from '../protocol';
-import type { DetachedRun, RunEnd } from '../steer/types';
+import type { TurnRefusal } from '../turns/types';
+import type { RunEnd } from '../steer/types';
 import type { StepEvent } from '../reducer';
 import type { ResumableRun } from './run';
 
@@ -275,6 +276,8 @@ export interface ResumablePane {
   /** Refreshes the token balance, when the deployment tracks one. */
   refreshBalance: () => void;
   setAbortScroll: (abort: boolean) => void;
+  /** Says under the composer why a turn did not leave, or clears that line (null). */
+  setTurnRefusal?: (refusal: TurnRefusal | null) => void;
   /** Starts a new identity for the run the pane displays (a `created` or resume `sync`). */
   renewActiveRun: () => void;
   /** Where a run's end lands: an early-aborted first turn keys under the new-chat id. */

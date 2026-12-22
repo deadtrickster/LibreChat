@@ -1,5 +1,5 @@
 import type { TCollabSelection } from 'librechat-data-provider';
-import { selectionIdentity, settingsPatchOf } from '../settings';
+import { selectionIdentity, settingsFields, settingsPatchOf } from '../settings';
 
 const selection = (fields: Partial<TCollabSelection>): TCollabSelection =>
   fields as TCollabSelection;
@@ -54,6 +54,25 @@ describe('settingsPatchOf', () => {
 
   it('nothing changed is nothing to send', () => {
     expect(settingsPatchOf(custom, { ...custom })).toBeNull();
+  });
+});
+
+describe('settingsFields', () => {
+  it('names every selection field, so a field the chat dropped is cleared on the page', () => {
+    expect(
+      settingsFields({ replies: 'mentions', selection: { endpoint: 'agents', model: 'model-a' } }),
+    ).toEqual({
+      collabReplies: 'mentions',
+      endpoint: 'agents',
+      endpointType: undefined,
+      model: 'model-a',
+      modelLabel: undefined,
+      agent_id: undefined,
+      assistant_id: undefined,
+      spec: undefined,
+      iconURL: undefined,
+      promptPrefix: undefined,
+    });
   });
 });
 

@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useState } from 'react';
 import { v4 } from 'uuid';
+import { useSetAtom } from 'jotai';
 import { useQueryClient } from '@tanstack/react-query';
 import { useRecoilValue, useSetRecoilState } from 'recoil';
 import { partitionComposerFiles } from '@librechat/chat';
+import { turnRefusalFamily } from '@librechat/chat/react';
 import {
   Constants,
   QueryKeys,
@@ -22,6 +24,7 @@ import {
 } from 'librechat-data-provider/react-query';
 import type { TMessage, TReasoningOverride } from 'librechat-data-provider';
 import { useChatContext, useChatFormContext, useAddedChatContext } from '~/Providers';
+import { refusedTurn } from '~/hooks/Messages/turnRefusal';
 import { useGetLatestMessage } from '~/hooks/Messages/useLatestMessage';
 import { repliesModeOf } from '~/hooks/Collab/settings';
 import { useAuthContext } from '~/hooks/AuthContext';
@@ -55,6 +58,8 @@ export default function useSubmitMessage() {
   });
   /** People a typed `@name` could not invite; shown under the composer. */
   const [inviteNotice, setInviteNotice] = useState<string[]>([]);
+  /** The line under the composer when a post the server refused leaves the chat. */
+  const setTurnRefusal = useSetAtom(turnRefusalFamily(index));
 
   const autoSendPrompts = useRecoilValue(store.autoSendPrompts);
   const setActivePrompt = useSetRecoilState(store.activePromptByIndex(index));
@@ -109,16 +114,19 @@ export default function useSubmitMessage() {
         const composerFiles = files;
         setMessages([...(getMessages() ?? []), message]);
         methods.reset();
+        setTurnRefusal(null);
         if (attached?.length) {
           setFiles?.(new Map());
         }
-        post(message).catch(() => {
+        post(message).catch((error: unknown) => {
           setMessages((getMessages() ?? []).filter((m) => m.messageId !== message.messageId));
           methods.setValue('text', text);
           /** A post that never landed keeps its pictures in the composer too. */
           if (attached?.length) {
             setFiles?.(composerFiles ?? new Map());
           }
+          /** The words are back: the one thing a person can act on is why they bounced. */
+          setTurnRefusal(refusedTurn(error));
         });
       };
       /**
@@ -316,6 +324,7 @@ export default function useSubmitMessage() {
       queryClient,
       getLatestMessage,
       setFiles,
+      setTurnRefusal,
     ],
   );
 

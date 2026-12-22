@@ -45,6 +45,7 @@ const badRequest = (message) => new Social.SocialError(400, message);
 const TEXT_MAX = 20000;
 const ID_PATTERN = /^[\w-]{1,64}$/;
 const NO_PARENT = '00000000-0000-4000-8000-000000000000';
+const MEMBERS_UNAVAILABLE = 'This chat’s member list could not be read. Try again in a moment.';
 
 /** The file ids a posted message references; the client's extra fields are never trusted. */
 function requestedFileIds(body) {
@@ -214,13 +215,18 @@ router.post(
     if (!text && fileIds.length === 0) {
       throw badRequest('text is required');
     }
-    const [access, member, members] = await Promise.all([
-      Collab.resolveAccess(conversationId, me),
-      Social.isMember(conversationId, me),
-      Social.listMembers(conversationId),
-    ]);
-    if (!member || access.role == null) {
+    const access = await Collab.resolveAccess(conversationId, me);
+    /* A member list that cannot be read is not a list without this person in it. */
+    if (access.unavailable) {
+      throw new Social.SocialError(503, MEMBERS_UNAVAILABLE);
+    }
+    if (access.role == null) {
+      await Collab.refuseTurn({ conversationId, user: req.user, type: 'not_member', status: 404 });
       throw new Social.SocialError(404, 'Conversation not found');
+    }
+    const members = await Collab.listMembers(conversationId);
+    if (members == null) {
+      throw new Social.SocialError(503, MEMBERS_UNAVAILABLE);
     }
     const files = await postedFiles(fileIds, req.user, me);
     if (!text && files.length === 0) {
