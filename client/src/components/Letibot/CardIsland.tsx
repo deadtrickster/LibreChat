@@ -39,11 +39,12 @@ export default function LetibotCardIsland() {
   };
 
   return (
-    /* Under the drawer breakpoint the header row is full, so the island takes a line of its own
-       beneath it (the header is h-[3.25rem]); wider screens keep the centred floating pill. */
+    /* Beneath the chat header at every width and under it in the stack: the header (h-[3.25rem],
+       z-20) opens its menus below its box and they stay on top; the transcript and the composer
+       column (z-10) stay under the island. From md the pill is centred, as wide as its text. */
     <div
       data-testid="letibot-card-island"
-      className="pointer-events-none fixed inset-x-0 top-[3.5rem] z-50 flex px-3 md:top-4 md:justify-center md:px-4"
+      className="pointer-events-none fixed inset-x-0 top-[3.5rem] z-[15] flex px-3 md:justify-center md:px-4"
     >
       <div className="border-border-medium bg-surface-secondary text-text-primary pointer-events-auto flex w-full min-w-0 items-center gap-1.5 rounded-full border py-1.5 ps-3 pe-1.5 text-sm shadow-md md:w-auto">
         <button

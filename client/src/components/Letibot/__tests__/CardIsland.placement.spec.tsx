@@ -50,15 +50,14 @@ function topPx(classes: string[], wide: boolean): number | undefined {
   return parseFloat(value.slice(prefix.length)) * 0.25 * REM_PX;
 }
 
-test('below the drawer breakpoint the island sits under the chat header, not over it', async () => {
+test('at every width the island sits under the chat header, not over it', async () => {
   renderIsland();
   const classes = (await screen.findByTestId('letibot-card-island')).className.split(/\s+/);
 
-  // The header ends at 3.25rem; the phone layout starts the island below that line.
+  // The header ends at 3.25rem and holds the model selector; the island starts below that line
+  // at every breakpoint, so no `md:top-` moves it back over the header.
   expect(topPx(classes, false)).toBeGreaterThanOrEqual(HEADER_HEIGHT_REM * REM_PX);
-  // No unconditional top: the wide layout keeps the floating pill's own offset.
-  expect(classes).not.toContain('top-4');
-  expect(topPx(classes, true)).toBe(REM_PX);
+  expect(topPx(classes, true)).toBeUndefined();
 });
 
 test('the narrow island is one full-width line with an ellipsis, and the desktop pill is as wide as its text', async () => {
