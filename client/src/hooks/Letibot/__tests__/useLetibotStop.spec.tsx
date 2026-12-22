@@ -98,6 +98,26 @@ test('a stream that does not end is aborted once the moment has passed', async (
   expect(stop.mock.calls[0][0]).toBe(click);
 });
 
+test('a composer that goes away while it waits does not leave the abort to its timer', async () => {
+  mockInterrupt.mockResolvedValue({ interrupting: true, turn_id: 'turn-1' });
+  const { stop, view, pressed } = renderStop();
+
+  let pending: void | Promise<void> | undefined;
+  act(() => {
+    pending = pressed();
+  });
+  await act(async () => {
+    await Promise.resolve();
+  });
+  expect(stop).not.toHaveBeenCalled();
+
+  await act(async () => {
+    view.unmount();
+    await pending;
+  });
+  expect(stop).toHaveBeenCalledTimes(1);
+});
+
 test('a turn head-api no longer runs is aborted at once', async () => {
   mockInterrupt.mockResolvedValue({ interrupting: false, turn_id: null });
   const { stop, pressed } = renderStop();

@@ -56,6 +56,15 @@ export function useLetibotStop({
     }
   }, [isSubmitting]);
 
+  /* A composer that goes away does not keep the abort waiting on its timer. */
+  useEffect(
+    () => () => {
+      streamEnded.current?.();
+      streamEnded.current = null;
+    },
+    [],
+  );
+
   const session = useMemo(
     () => ({ endpoint: endpoint ?? '', model: model ?? '', conversationId: conversationId ?? '' }),
     [endpoint, model, conversationId],
