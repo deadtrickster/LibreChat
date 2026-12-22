@@ -489,7 +489,7 @@ are wired in `api/server/routes/letibot.js` and all need the usual JWT:
   own index, 1-based) or `text`, never both. It forwards to `{baseURL}/cards/answer` and answers
   `200 {"answered":true}`, or passes head-api's `409 {"error":"stale"}` through unchanged.
 - `GET /api/letibot/cards/open` answers `{total, conversations:[{conversationId, title, model,
-  count, req_ids}]}` for the user's letibot conversations. It is asked per distinct session model
+count, req_ids}]}` for the user's letibot conversations. It is asked per distinct session model
   on every call instead of keeping a server-side map: head-api stays the one source of truth, so a
   count is right after a restart, after an answer in a TUI head, and after a missed webhook; the
   fan-out is bounded by the number of the user's sessions.
@@ -526,9 +526,9 @@ device secret or the token.
 endpoints:
   custom:
     - name: 'letibot'
-      apiKey: 'user_provided'   # the paired token becomes this user's key
+      apiKey: 'user_provided' # the paired token becomes this user's key
       baseURL: 'http://letibot-head:8792/v1'
-      letibotPairing: true      # pair routes live at ${baseURL}/pair/*
+      letibotPairing: true # pair routes live at ${baseURL}/pair/*
       models:
         default: ['letibot']
         fetch: true
