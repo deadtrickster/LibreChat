@@ -31,6 +31,8 @@ type MessageRowProps = {
    *  wake-ups, external events): it uses the transcript side without a bubble,
    *  under this visible heading. */
   systemLabel?: string;
+  /** An event row says when it happened in sight, not only for assistive technology. */
+  systemTime?: boolean;
   /** A user-side turn written by someone other than the reader — a parent agent
    *  briefing its subagent, a subagent reporting back. It keeps the user's
    *  position and bubble, under the same avatar-and-name header an agent turn
@@ -101,6 +103,7 @@ export default function MessageRow({
   fullWidth = false,
   isEditing = false,
   systemLabel,
+  systemTime = false,
   showAuthor = false,
   outlined = false,
 }: MessageRowProps): ReactElement {
@@ -159,12 +162,16 @@ export default function MessageRow({
         )}
       >
         {isSystem && (
-          <h2 className="text-text-secondary mb-1 flex items-center gap-1.5 pe-1.5 text-xs font-medium select-none">
-            <Zap size={12} aria-hidden="true" />
-            {systemLabel}
-            <span className="sr-only">
-              <MessageTimestamp value={timestamp} />
-            </span>
+          <h2 className="text-text-secondary mb-1 flex min-w-0 items-center gap-1.5 pe-1.5 text-xs font-medium select-none">
+            <Zap size={12} className="shrink-0" aria-hidden="true" />
+            <span className="min-w-0">{systemLabel}</span>
+            {systemTime ? (
+              <MessageTimestamp value={timestamp} className="ms-auto shrink-0" alwaysVisible />
+            ) : (
+              <span className="sr-only">
+                <MessageTimestamp value={timestamp} />
+              </span>
+            )}
           </h2>
         )}
         {!hasParallelContent && !isSystem && isCreatedByUser && !showAuthor && (
