@@ -162,7 +162,7 @@ export function parseWakeupMessage(
 }
 
 /**
- * A shared chat's settings line ("Alex switched the model to X", "Alex set AI replies to: …"):
+ * A shared chat's settings line ("Alex switched the model: A → B", "Alex set AI replies to: …"):
  * a small system row in the chat that the model never reads. Null for any other message.
  */
 export function collabSystemLine(

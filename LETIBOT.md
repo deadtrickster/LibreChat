@@ -74,6 +74,13 @@ A stack on top of LibreChat v0.8.9. Each patch is one commit with its tests.
   ("Preparing Web Search", not `brave_web_search` or `search_mcp_Google`), and the expanded panel's
   header keeps the raw id beside the label. One resolver, `getToolDisplayLabel` in
   `packages/chat/src/core/parts/toolLabels.ts`. See [Tool labels](#tool-labels).
+- **Readable provider failures, one switch row.** A provider that fails a turn (402, 401, 429,
+  5xx, a refused connection) ends it with a sentence naming the endpoint and saying what to do
+  ("Broke is out of balance (status 402): ..."), on every member's page of a shared chat; the
+  provider's own words stay under it. A model switch in a shared chat is one event row,
+  `Kid switched the model: Mock Assistant → broke-402`, with its time in sight and no actions: a
+  saved turn's bookkeeping `agent_id` no longer writes a second line, and an agents spec is named
+  by its agent, not "another model". See [Shared conversations](#shared-conversations).
 - **Waiting letibot cards.** `POST /api/letibot/notify` (shared secret, `Authorization: Bearer`)
   lets head-api deliver a card raised while no LibreChat request is attached: the label maps to an
   account, the account's most recent conversation with that session (matched by endpoint and
@@ -243,6 +250,19 @@ graph; Mongo keeps one conversation document per participant. Logic in
   the conversation leaves it; the owner deleting it removes everyone's rows and memberships.
 - Conversations that were never shared have no `collabOwner` and take the unchanged owner-only
   paths. The added fields are optional, so existing documents need no migration.
+- A shared model change is one event row in the chat (`metadata.collabSystem`, `kind: model`,
+  `switch: { reason, from, to }`): `Kid switched the model: Mock Assistant → broke-402`, its time in
+  sight, no actions on it, never a user bubble and never in the model's context. Only a change of
+  the model a selection names counts (an agent by id, anything else by endpoint and model; a spec
+  is a variant of it): the `agent_id` a saved turn writes back on a custom endpoint's conversation
+  is bookkeeping, sent by no page and announced by no line. `reason` is `operator` for a person's
+  switch; `Collab.recordModelSwitch` writes the same row with `fallback` (`Mock Assistant is out -
+  now on Local Qwen`) or `out_of_balance` (`... is out of balance - now on ...`) for a change
+  nobody in the chat made, stored under the participant it names.
+- A turn a provider fails ends with a sentence a person can read, live and after a reload, on
+  every member's page. The server classes the failure on the `upstream_model_error` payload
+  (`reason`: `out_of_balance`, `invalid_key`, `busy`, `provider_down`, `unreachable`) and the
+  client names the endpoint and says what to do; the provider's own words are the detail under it.
 
 ## Personas
 

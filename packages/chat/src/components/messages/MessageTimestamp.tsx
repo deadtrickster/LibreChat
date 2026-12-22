@@ -10,15 +10,19 @@ function TimestampText({
   timestamp,
   className,
   revealOnHover = true,
+  alwaysVisible = false,
 }: {
   timestamp: Timestamp;
   className?: string;
   revealOnHover?: boolean;
+  /** Keeps the time in sight on hover-capable pointers too, where a row's time waits for the hover. */
+  alwaysVisible?: boolean;
 }) {
   return (
     <time
       dateTime={timestamp.iso}
       title={timestamp.isRecent ? timestamp.absolute : undefined}
+      data-always-visible={alwaysVisible || undefined}
       className={cn(
         'message-timestamp text-text-secondary text-xs font-normal',
         revealOnHover &&
@@ -39,12 +43,14 @@ function RecentTimestamp({
   hour12,
   className,
   revealOnHover,
+  alwaysVisible,
 }: {
   value?: string | null;
   language: string;
   hour12: boolean | undefined;
   className?: string;
   revealOnHover?: boolean;
+  alwaysVisible?: boolean;
 }) {
   useTimeTick();
   const timestamp = getMessageTimestamp(value, language, hour12);
@@ -54,7 +60,12 @@ function RecentTimestamp({
   }
 
   return (
-    <TimestampText timestamp={timestamp} className={className} revealOnHover={revealOnHover} />
+    <TimestampText
+      timestamp={timestamp}
+      className={className}
+      revealOnHover={revealOnHover}
+      alwaysVisible={alwaysVisible}
+    />
   );
 }
 
@@ -69,10 +80,12 @@ export default function MessageTimestamp({
   value,
   className,
   revealOnHover,
+  alwaysVisible = false,
 }: {
   value?: string | null;
   className?: string;
   revealOnHover?: boolean;
+  alwaysVisible?: boolean;
 }): ReactElement | null {
   const language = useLanguage();
   const hour12 = useMessagesHost().useHour12();
@@ -90,11 +103,17 @@ export default function MessageTimestamp({
         hour12={hour12}
         className={className}
         revealOnHover={revealOnHover}
+        alwaysVisible={alwaysVisible}
       />
     );
   }
 
   return (
-    <TimestampText timestamp={timestamp} className={className} revealOnHover={revealOnHover} />
+    <TimestampText
+      timestamp={timestamp}
+      className={className}
+      revealOnHover={revealOnHover}
+      alwaysVisible={alwaysVisible}
+    />
   );
 }

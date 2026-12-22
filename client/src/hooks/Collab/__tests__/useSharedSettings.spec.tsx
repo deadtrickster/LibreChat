@@ -1,4 +1,5 @@
 import { renderHook } from '@testing-library/react';
+import { EModelEndpoint } from 'librechat-data-provider';
 import type { TConversation } from 'librechat-data-provider';
 import useSharedConversationSettings from '../useSharedSettings';
 
@@ -74,6 +75,44 @@ describe('useSharedConversationSettings', () => {
       }) as TConversation,
     });
     expect(mockMutate).not.toHaveBeenCalled();
+  });
+
+  it('does not echo a saved turn’s bookkeeping agent id as a second switch', () => {
+    const onBroke = (extra: Partial<TConversation> = {}) =>
+      shared({
+        endpoint: 'Broke' as unknown as EModelEndpoint,
+        endpointType: 'custom' as unknown as EModelEndpoint,
+        model: 'broke-402',
+        modelLabel: 'broke-402',
+        ...extra,
+      });
+    const { rerender } = renderHook(
+      ({ conversation }) => useSharedConversationSettings(conversation),
+      { initialProps: { conversation: onBroke() } },
+    );
+
+    rerender({ conversation: onBroke({ agent_id: 'Broke__broke-402___Broke' }) });
+
+    expect(mockMutate).not.toHaveBeenCalled();
+  });
+
+  it('a switch to an agent sends the agent and no model name of its own', () => {
+    const { rerender } = renderHook(
+      ({ conversation }) => useSharedConversationSettings(conversation),
+      { initialProps: { conversation: shared() } },
+    );
+
+    /* Selecting an agent resets the display fields: no model, no label of its own. */
+    rerender({
+      conversation: shared({ agent_id: 'agent_broke', model: undefined, modelLabel: undefined }),
+    });
+
+    expect(mockMutate).toHaveBeenCalledWith({
+      conversationId: 'c1',
+      model: null,
+      modelLabel: null,
+      agent_id: 'agent_broke',
+    });
   });
 
   it('sends nothing for a new chat', () => {
