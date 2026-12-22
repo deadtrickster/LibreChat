@@ -1,0 +1,101 @@
+import React from 'react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { render, screen } from '@testing-library/react';
+import ModelSelector from '../ModelSelector';
+
+jest.mock('@librechat/client', () => ({
+  TooltipAnchor: ({ render: element }: { render: React.ReactNode }) => element,
+}));
+
+jest.mock('~/hooks', () => ({
+  useLocalize: () => (key: string) => key,
+}));
+
+jest.mock('~/hooks/useKeyboardShortcuts', () => ({
+  useShortcutAriaKey: () => undefined,
+  useShortcutHint: (_name: string, hint: string) => hint,
+}));
+
+jest.mock('~/hooks/useCatalogWarmup', () => ({
+  activateCatalog: jest.fn(),
+}));
+
+jest.mock('~/data-provider', () => ({
+  refreshEndpointModels: jest.requireActual('~/data-provider/Endpoints/refreshModels')
+    .refreshEndpointModels,
+}));
+
+jest.mock('../components', () => ({
+  renderModelSpecs: () => null,
+  renderEndpoints: () => null,
+  renderSearchResults: () => null,
+  renderCustomGroups: () => null,
+}));
+
+jest.mock('../CustomMenu', () => ({
+  CustomMenu: ({ trigger }: { trigger?: React.ReactNode }) => <div>{trigger}</div>,
+}));
+
+jest.mock('../DialogManager', () => () => null);
+
+jest.mock('../shown', () => ({
+  isModelSelectorShown: () => true,
+}));
+
+jest.mock('../ModelSelectorChatContext', () => ({
+  ModelSelectorChatProvider: ({ children }: { children: React.ReactNode }) => <>{children}</>,
+}));
+
+const mockSelector = {
+  agentsMap: undefined,
+  modelSpecs: [],
+  mappedEndpoints: [] as [],
+  endpointsConfig: {},
+  searchValue: '',
+  searchResults: null,
+  setSearchValue: jest.fn(),
+  setSelectedValues: jest.fn(),
+  keyDialogOpen: false,
+  onOpenChange: jest.fn(),
+  keyDialogEndpoint: undefined,
+};
+
+jest.mock('../ModelSelectorContext', () => ({
+  ModelSelectorProvider: ({ children }: { children: React.ReactNode }) => <>{children}</>,
+  useModelSelectorContext: () => ({
+    ...mockSelector,
+    selectedValues: mockSelectedValues,
+  }),
+}));
+
+const mockSelectedValues = { endpoint: '', model: 'notes@host', modelSpec: '' };
+
+function renderSelector() {
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+    logger: { log: console.log, warn: console.warn, error: () => {} },
+  });
+  return render(
+    <QueryClientProvider client={queryClient}>
+      <ModelSelector startupConfig={undefined} />
+    </QueryClientProvider>,
+  );
+}
+
+describe('ModelSelector label', () => {
+  beforeEach(() => {
+    mockSelectedValues.endpoint = '';
+    mockSelectedValues.model = 'notes@host';
+  });
+
+  it('names the conversation model while the selector list has neither its endpoint nor its model', () => {
+    renderSelector();
+    expect(screen.getByTestId('model-selector-button')).toHaveTextContent('notes@host');
+  });
+
+  it('asks for a model only when the conversation has none', () => {
+    mockSelectedValues.model = '';
+    renderSelector();
+    expect(screen.getByTestId('model-selector-button')).toHaveTextContent('com_ui_select_model');
+  });
+});
