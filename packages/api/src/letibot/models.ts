@@ -9,7 +9,6 @@
 import type {
   LetibotModelOption,
   LetibotModelWhen,
-  LetibotNotice,
   LetibotSessionState,
   LetibotStatusResponse,
 } from 'librechat-data-provider';
@@ -152,7 +151,7 @@ export function parseLetibotStatus(data: unknown): LetibotStatusResponse {
     model: text(row.model),
     llm: text(row.llm),
     state: isState(row.state) ? row.state : 'idle',
-    notice: (row.notice as LetibotNotice | null) ?? null,
+    notice: row.notice ?? null,
     context_tokens: count(row.context_tokens),
     context_window: count(row.context_window),
   };

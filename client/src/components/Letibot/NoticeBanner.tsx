@@ -4,7 +4,7 @@ import { Alert, Button } from '@librechat/client';
 import { useQueryClient } from '@tanstack/react-query';
 import { LETIBOT_ENDPOINT } from 'librechat-data-provider';
 import { AlertTriangle, Info, X, XCircle } from 'lucide-react';
-import type { LetibotNotice } from 'librechat-data-provider';
+import type { LetibotNotice, LetibotSessionStatus } from 'librechat-data-provider';
 import { letibotStatusKey, useLetibotStatusQuery } from '~/data-provider/Letibot/session';
 import { noticeKey, noticeLevel, sinceLabel, useNoticeClock } from './notice';
 import { useLetibotRetry } from '~/hooks/Letibot/useLetibotRetry';
@@ -168,7 +168,8 @@ export default function LetibotNoticeBanner({
     setInfoHidden(null);
   }, [conversationId]);
 
-  const notice = active && data ? data.notice : null;
+  /* The row's notice is head-api's, as its fence streams it; the banner reads it as that one. */
+  const notice = active && data ? (data.notice as LetibotSessionStatus['notice']) : null;
   const key = notice ? noticeKey(notice) : '';
 
   useEffect(() => {

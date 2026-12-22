@@ -444,8 +444,15 @@ export type LetibotNotice = {
 
 export type LetibotSessionState = 'running' | 'asking' | 'idle';
 
-/** The session as head-api reports it: the row the banner above the composer reads, see below. */
-export type LetibotSessionStatus = LetibotStatusResponse;
+/** The session as head-api reports it: its state and the latest notice still unresolved. */
+export type LetibotSessionStatus = {
+  model: string;
+  llm: string;
+  state: LetibotSessionState;
+  notice: LetibotNotice | null;
+  context_tokens: number;
+  context_window: number;
+};
 
 /** What stops a session's turn: the session by its endpoint and model, or by the conversation. */
 export type LetibotInterruptPayload = {
@@ -484,8 +491,8 @@ export type LetibotStatusResponse = {
   /** The LLM the session runs — a different thing from the session, and what the chip shows. */
   llm: string;
   state: LetibotSessionState;
-  /** The latest notice still unresolved, as head-api wrote it, or null. */
-  notice: LetibotNotice | null;
+  /** Whatever head-api is currently saying about the session, or null. */
+  notice: unknown;
   context_tokens: number | null;
   context_window: number | null;
 };
