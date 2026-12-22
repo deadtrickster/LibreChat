@@ -46,7 +46,13 @@ export async function apiAs(who: Who): Promise<{ api: APIRequestContext; userId:
 export async function open(
   browser: Browser,
   who: Who,
-  options: { hasTouch?: boolean; permissions?: string[] } = {},
+  options: {
+    hasTouch?: boolean;
+    permissions?: string[];
+    /** A phone layout for the specs that measure it: the drawer breakpoint is 768px. */
+    viewport?: { width: number; height: number };
+    isMobile?: boolean;
+  } = {},
 ): Promise<Session> {
   const context = await browser.newContext(options);
   await context.addInitScript(() => localStorage.setItem('navVisible', 'true'));
