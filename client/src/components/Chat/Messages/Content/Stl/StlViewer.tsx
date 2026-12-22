@@ -95,7 +95,7 @@ export default function StlViewer({
           aria-label={localize('com_ui_stl_reset_view')}
           title={localize('com_ui_stl_reset_view')}
           onClick={() => handleRef.current?.reset()}
-          className="bg-surface-secondary/80 text-text-secondary hover:text-text-primary absolute top-2 right-2 flex items-center gap-1 rounded px-2 py-1 text-xs"
+          className="bg-surface-secondary/80 text-text-secondary hover:text-text-primary absolute top-2 right-2 flex items-center gap-1 rounded px-2 py-1 text-xs max-md:min-h-10"
         >
           <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
           {localize('com_ui_stl_reset_view')}

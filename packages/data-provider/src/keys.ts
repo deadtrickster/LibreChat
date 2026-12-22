@@ -43,6 +43,7 @@ export enum QueryKeys {
   letibotModels = 'letibotModels',
   letibotStatus = 'letibotStatus',
   letibotVerbs = 'letibotVerbs',
+  letibotMedia = 'letibotMedia',
   assistants = 'assistants',
   assistant = 'assistant',
   agents = 'agents',

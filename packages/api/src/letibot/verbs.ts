@@ -64,7 +64,7 @@ const CODE_BY_STATUS: Record<number, string> = {
 };
 
 /** head-api's `{"error":{"code":"…","message":"…"}}`, or its `{"error":"…"}`, or its status. */
-function headFailure(status: number, data: unknown): LetibotVerbFailure {
+export function headFailure(status: number, data: unknown): LetibotVerbFailure {
   const error = (data as { error?: unknown } | null)?.error;
   const code = (error as { code?: unknown } | null)?.code;
   const message = (error as { message?: unknown } | null)?.message;
@@ -73,12 +73,19 @@ function headFailure(status: number, data: unknown): LetibotVerbFailure {
     typeof code === 'string' && code.trim()
       ? code.trim()
       : (CODE_BY_STATUS[status] ?? 'head_failed'),
-    isPresent(message)
-      ? message.trim()
-      : isPresent(error)
-        ? error.trim()
-        : `head-api answered ${status}`,
+    sentenceOf(status, message, error),
   );
+}
+
+/** The refusal's sentence: head-api's message, its bare error word, or the status alone. */
+function sentenceOf(status: number, message: unknown, error: unknown): string {
+  if (isPresent(message)) {
+    return message.trim();
+  }
+  if (isPresent(error)) {
+    return error.trim();
+  }
+  return `head-api answered ${status}`;
 }
 
 function parseVerb(value: unknown): LetibotVerb | null {
