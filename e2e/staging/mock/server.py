@@ -1545,7 +1545,8 @@ class Handler(BaseHTTPRequestHandler):
                     {"error": {"code": "line_required", "message": "a verb line is required"}},
                     400,
                 )
-            status, payload = head_verb_run(verb_path.group(1), line.strip())
+            # The route names the session percent-encoded, as a path segment; head-api reads it decoded.
+            status, payload = head_verb_run(unquote(verb_path.group(1)), line.strip())
             return self.send_json(payload, status)
         if path == "/_mock/head/cards":
             # The spec seeds open cards for a session model.

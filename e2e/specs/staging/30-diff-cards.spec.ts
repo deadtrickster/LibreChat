@@ -89,7 +89,10 @@ function golden(marker: string, name: string): Golden {
   const fences = [...content.matchAll(/```letibot-(tool|files)\n([\s\S]*?)\n```/g)].map(
     (match) => [match[1], JSON.parse(match[2])] as const,
   );
-  const tool = fences.find(([tag]) => tag === 'tool')?.[1] as Tool | undefined;
+  // A turn may read before it edits: the card is the tool fence that carries the edits.
+  const tool = fences.find(
+    ([tag, payload]) => tag === 'tool' && Array.isArray(payload.edits) && payload.edits.length > 0,
+  )?.[1] as Tool | undefined;
   const files = fences.find(([tag]) => tag === 'files')?.[1] as Files | undefined;
   if (!tool?.edits?.length || !files?.files?.length) {
     throw new Error(`${name}: expected a tool fence with edits and a files fence`);
