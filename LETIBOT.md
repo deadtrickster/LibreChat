@@ -299,7 +299,7 @@ starts a new round.
 
 Per conversation: threshold (0.55), turn budget (6), cooldown (20 s), decider model, pause.
 
-## Persona memory
+### Persona memory scope
 
 `api/server/services/PersonaMemory`, on the social graph's ArangoDB. Facts and the raw messages
 they come from are vertices; `knows`, `about`, `said_by` and `derived_from` are their edges.
@@ -632,6 +632,8 @@ endpoints:
 
 Server module `api/server/services/PersonaMemory`, off unless `ARANGO_URL` is set (same
 `ARANGO_*` settings as the social graph).
+
+A fact or a message is recalled only inside its scope: [Persona memory scope](#persona-memory-scope).
 
 Graph:
 
