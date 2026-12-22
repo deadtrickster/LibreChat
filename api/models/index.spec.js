@@ -21,6 +21,8 @@ jest.mock('@librechat/api', () => ({
     initialize: jest.fn(),
   })),
   createMessageBudgetReader: jest.fn(() => ({ getBudget: jest.fn(), initialize: jest.fn() })),
+  // The card push hook subscribes to the letibot event bus as soon as the models load.
+  letibotEvents: new (require('node:events').EventEmitter)(),
 }));
 jest.mock('~/cache/getLogStores', () => jest.fn());
 
