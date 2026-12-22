@@ -17,6 +17,11 @@ const VIEW = 'memory_search';
 const KEY_RE = /^[A-Za-z0-9_\-:.@()+,=;$!*'%]{1,254}$/;
 const DOCS = ['facts', 'messages', 'people', 'users', 'personas'];
 const EDGES = ['knows', 'about', 'said_by', 'derived_from', 'supersedes', 'knows_person'];
+/** The social graph's conversation vertices and membership edges, read for audiences. */
+const SOCIAL = [
+  ['conversations', false],
+  ['member_of', true],
+];
 
 class MemoryError extends Error {
   constructor(status, message) {
@@ -53,6 +58,13 @@ async function createSchema() {
   for (const name of EDGES) {
     if (!(await db.collection(name).exists())) {
       await db.createEdgeCollection(name).catch(ignoreDuplicate);
+    }
+  }
+  for (const [name, edge] of SOCIAL) {
+    if (!(await db.collection(name).exists())) {
+      await (edge ? db.createEdgeCollection(name) : db.createCollection(name)).catch(
+        ignoreDuplicate,
+      );
     }
   }
   const facts = db.collection('facts');
@@ -106,6 +118,126 @@ async function rows(query, bindVars = {}) {
 async function one(query, bindVars = {}) {
   return (await rows(query, bindVars))[0];
 }
+
+const AUDIENCE_AQL = `
+  LET conv = DOCUMENT('conversations', @c)
+  LET persona = DOCUMENT('personas', @p)
+  LET owner = conv != null ? conv.owner : (persona || {}).owner
+  LET members = (
+    FOR e IN member_of
+      FILTER e._to == CONCAT('conversations/', @c) AND STARTS_WITH(e._from, 'users/')
+      RETURN PARSE_IDENTIFIER(e._from).key)
+  RETURN { owner, humans: UNION_DISTINCT(members, owner == null ? [] : [owner]) }`;
+
+/**
+ * Who can read a conversation: its human members and its owner. A conversation the graph does
+ * not know (a home chat, anything never shared) is its persona's owner's: only the owner puts a
+ * persona in a conversation.
+ */
+async function audienceOf(personaId, conversationId) {
+  const id = conversationId == null ? null : String(conversationId);
+  if (id == null || id === '') {
+    return null;
+  }
+  checkPersona(personaId);
+  await ensureSchema();
+  const row = (await rows(AUDIENCE_AQL, { c: id, p: personaId }))[0];
+  return {
+    conversationId: id,
+    humans: [...new Set((row?.humans ?? []).map(String))].sort(),
+    owner: row?.owner == null ? null : String(row.owner),
+  };
+}
+
+/** The audience as given (null stays null), else the one `conversationId` resolves to. */
+async function resolveAudience(personaId, { audience, conversationId } = {}) {
+  if (audience !== undefined) {
+    return audience
+      ? {
+          conversationId: audience.conversationId == null ? null : String(audience.conversationId),
+          humans: [...new Set((audience.humans ?? []).map(String))],
+        }
+      : null;
+  }
+  return conversationId == null ? null : audienceOf(personaId, conversationId);
+}
+
+/**
+ * Whose call this is. Nothing named (`undefined`) is the owner's own call, ungated; an audience
+ * that was named but could not be resolved admits nothing.
+ */
+async function callAudience(personaId, opts = {}) {
+  if (opts.audience === undefined && opts.conversationId === undefined) {
+    return undefined;
+  }
+  return (await resolveAudience(personaId, opts)) ?? { conversationId: null, humans: [] };
+}
+
+/**
+ * Whether `factIds` are invisible to this call: true from inside a conversation for facts outside
+ * its audience. The owner's own call, which names no conversation, sees everything.
+ */
+async function hiddenFrom(personaId, factIds, opts = {}) {
+  const gate = await callAudience(personaId, opts);
+  return Boolean(gate) && !(await admitted(personaId, factIds, gate)).length;
+}
+
+/** A user id as a scope key: encoded, so a comma in an id cannot split the list. */
+const scopeKey = (id) => encodeURIComponent(String(id));
+const scopeKeys = (humans) => [...new Set(humans.map(scopeKey))].sort();
+
+/** `private:<humans>`, `conv:<id>` when no human is known, null when neither is. */
+function scopeOfAudience(audience) {
+  if (!audience) {
+    return null;
+  }
+  const humans = scopeKeys(audience.humans ?? []);
+  if (humans.length) {
+    return `private:${humans.join(',')}`;
+  }
+  return audience.conversationId ? `conv:${audience.conversationId}` : null;
+}
+
+/** True when everyone in `audience` is inside `scope`: the write-side twin of the recall filter. */
+function covers(scope, audience) {
+  if (!scope || !audience) {
+    return false;
+  }
+  const humans = scopeKeys(audience.humans ?? []);
+  if (scope.startsWith('private:')) {
+    const allowed = scope.slice('private:'.length).split(',');
+    return humans.length > 0 && humans.every((id) => allowed.includes(id));
+  }
+  return (
+    scope.startsWith('conv:') &&
+    scope.slice('conv:'.length) === String(audience.conversationId ?? '')
+  );
+}
+
+/** True when nobody in `present` is outside `audience`. */
+function withinAudience(present, audience) {
+  const here = (present?.humans ?? []).map(String);
+  const there = (audience?.humans ?? []).map(String);
+  return here.length > 0 && here.every((id) => there.includes(id));
+}
+
+/** The user behind a speaker reference: a persona, a third party or nobody owns nothing. */
+function userId(ref) {
+  if (ref == null) {
+    return null;
+  }
+  if (typeof ref === 'object') {
+    return ref.kind === 'user' && ref.id != null ? String(ref.id) : null;
+  }
+  return String(ref);
+}
+
+const presentOf = (audience) =>
+  (audience?.humans ?? []).map((id) => ({ id: String(id), key: scopeKey(id) }));
+const audienceBind = (audience) => ({
+  present: presentOf(audience),
+  conversationId: audience?.conversationId ?? null,
+});
 
 function iso(value, fallback) {
   if (value == null || value === '') {
@@ -259,18 +391,22 @@ async function resolveThirdParty(personaId, name, { confirm, create = true } = {
   return { handle: meta._id, created: true };
 }
 
-/** Stores a message the persona saw: the episodic layer facts derive from. */
+/** Stores a message the persona saw: the episodic layer facts derive from, with its audience. */
 async function observeMessage(personaId, msg = {}) {
   checkPersona(personaId);
   await ensureSchema();
   const key = checkKey(String(msg.messageId ?? ''), 'message id');
+  const audience = await resolveAudience(personaId, {
+    audience: msg.audience,
+    conversationId: msg.conversationId,
+  });
   const [speaker] = msg.speaker ? await ensurePeople([msg.speaker]) : [null];
   await (
     await getDb()
   ).query(
     `UPSERT { _key: @key }
      INSERT { _key: @key, conversationId: @conv, speaker: @speaker, text: @text, at: @at,
-              seenBy: [@p] }
+              seenBy: [@p], owner: @owner, scope: @scope }
      UPDATE { seenBy: UNION_DISTINCT(OLD.seenBy || [], [@p]),
               text: @text != '' ? @text : OLD.text,
               speaker: OLD.speaker || @speaker }
@@ -282,6 +418,8 @@ async function observeMessage(personaId, msg = {}) {
       speaker,
       text: typeof msg.text === 'string' ? msg.text.slice(0, LIMITS.message) : '',
       at: iso(msg.at, new Date().toISOString()),
+      owner: userId(msg.speaker),
+      scope: scopeOfAudience(audience),
     },
   );
   return `messages/${key}`;
@@ -343,9 +481,10 @@ async function maySupersede(oldFact, saidBy) {
 }
 
 /**
- * Stores a fact the persona knows. A still-valid fact with the same normalised text is reused:
- * its people are merged and confidence/importance raised. `supersedes` expires the old fact,
- * never overwrites it, when the speaker rule allows.
+ * Stores a fact the persona knows, scoped to whoever could read the conversation it came from
+ * (`audience`, or `conversationId` / `source.conversationId`, resolves it). A still-valid fact with
+ * the same text is reused, its scope never widened; `supersedes` expires the old fact when the
+ * speaker rule allows and this audience may see it.
  */
 async function remember(personaId, spec = {}) {
   checkPersona(personaId);
@@ -356,11 +495,15 @@ async function remember(personaId, spec = {}) {
   }
   const text = spec.text.trim().slice(0, LIMITS.text);
   const kind = KINDS.includes(spec.kind) ? spec.kind : 'fact';
+  const source = spec.source ?? {};
+  const audience = await resolveAudience(personaId, {
+    audience: spec.audience,
+    conversationId: spec.conversationId ?? source.conversationId,
+  });
   const about = await aboutHandles(personaId, spec.about ?? []);
   const [saidBy] = spec.saidBy ? await ensurePeople([spec.saidBy]) : [null];
   const confidence = clamp(spec.confidence, 0, 1, 0.7);
   const importance = Math.round(clamp(spec.importance, 1, 10, 5));
-  const source = spec.source ?? {};
   const norm = normalise(text);
   const now = new Date().toISOString();
 
@@ -372,6 +515,7 @@ async function remember(personaId, spec = {}) {
       text: source.text,
       speaker: source.speaker,
       at: source.at,
+      audience,
     });
   }
 
@@ -380,6 +524,18 @@ async function remember(personaId, spec = {}) {
      LIMIT 1 RETURN f`,
     { p: personaId, n: norm },
   );
+  const old = spec.supersedes ? await ownedFact(personaId, spec.supersedes) : null;
+  /* From inside a conversation a fact outside its audience does not exist. */
+  if (
+    spec.supersedes &&
+    (!old ||
+      (await hiddenFrom(personaId, [old._id], {
+        audience: spec.audience,
+        conversationId: spec.conversationId,
+      })))
+  ) {
+    throw new MemoryError(404, 'fact not found');
+  }
 
   let factKey;
   if (existing) {
@@ -404,8 +560,12 @@ async function remember(personaId, spec = {}) {
       expiredAt: null,
       validFrom: iso(spec.validFrom, iso(source.at, now)),
       validTo: iso(spec.validTo, null),
-      sourceConversationId: source.conversationId ?? null,
-      sourceMessageId: source.messageId ?? null,
+      owner: userId(spec.owner) ?? userId(source.speaker),
+      scope: scopeOfAudience(audience),
+      source: {
+        conversationId: source.conversationId ?? null,
+        messageId: source.messageId ?? null,
+      },
     });
     factKey = meta._key;
     await link('knows', `personas/${personaId}`, meta._id);
@@ -419,25 +579,20 @@ async function remember(personaId, spec = {}) {
   if (saidBy) {
     await link('said_by', factHandle, saidBy, { at: now });
   }
-  if (messageHandle) {
+  /* A repeat said to a wider audience than the fact's scope would carry its snippet along. */
+  if (messageHandle && (!existing || covers(existing.scope, audience))) {
     await link('derived_from', factHandle, messageHandle);
   }
 
   let superseded = false;
-  if (spec.supersedes && spec.supersedes !== factKey) {
-    const old = await ownedFact(personaId, spec.supersedes);
-    if (!old) {
-      throw new MemoryError(404, 'fact not found');
-    }
-    if (await maySupersede(old, saidBy)) {
-      const fact = await db.collection('facts').document(factKey);
-      await db.collection('facts').update(old._key, {
-        expiredAt: now,
-        validTo: old.validTo ?? fact.validFrom,
-      });
-      await link('supersedes', factHandle, old._id);
-      superseded = true;
-    }
+  if (old && old._key !== factKey && (await maySupersede(old, saidBy))) {
+    const fact = await db.collection('facts').document(factKey);
+    await db.collection('facts').update(old._key, {
+      expiredAt: now,
+      validTo: old.validTo ?? fact.validFrom,
+    });
+    await link('supersedes', factHandle, old._id);
+    superseded = true;
   }
   return { factId: factKey, deduped: Boolean(existing), superseded };
 }
@@ -448,7 +603,8 @@ async function forget(personaId, factId, opts = {}) {
   await ensureSchema();
   const mode = opts.hard === true ? 'delete' : (opts.mode ?? 'outdated');
   const fact = await ownedFact(personaId, factId);
-  if (!fact) {
+  /* From inside a conversation a fact outside its audience does not exist. */
+  if (!fact || (await hiddenFrom(personaId, [fact._id], opts))) {
     return false;
   }
   const db = await getDb();
@@ -510,18 +666,66 @@ const FACT_OK = (f) => `(${f}.persona == @p AND ${VALID(f)} AND ${FACT_ABOUT(f)}
 const MESSAGE_OK = (m) =>
   `(@messages AND @p IN ${m}.seenBy AND (LENGTH(@about) == 0 OR ${m}.speaker IN @about))`;
 
+const PRELUDE = `
+LET personaOwner = (DOCUMENT('personas', @p) || {}).owner
+LET presentKeys = (FOR h IN @present RETURN h.key)`;
+const scoped = (d, kind) => `(${d}.scope != null AND STARTS_WITH(${d}.scope, '${kind}:'))`;
+const sourceOf = (d) =>
+  `(${d}.source != null ? ${d}.source.conversationId : ${d}.sourceConversationId)`;
+
+const ownerOf = (d, source) => {
+  const conversation = `DOCUMENT('conversations', ${source})`;
+  return `(${d}.owner != null ? ${d}.owner : ((${source} != null AND ${conversation} != null)
+    ? ${conversation}.owner : personaOwner))`;
+};
+
+/**
+ * Whether a fact or message may be recalled to @present inside @conversationId: `private:` needs
+ * every present human in it, `conv:` the same conversation, anything else (no scope yet, `family`,
+ * unknown) its owner alone, or one human at most when no owner can be found.
+ */
+const ADMIT = (d, source) => {
+  const owner = ownerOf(d, source);
+  return `(
+  (${scoped(d, 'private')} AND LENGTH(@present) > 0 AND LENGTH(@present) == LENGTH(
+    INTERSECTION(presentKeys, SPLIT(SUBSTRING(${d}.scope, 8), ','))))
+  OR (${scoped(d, 'conv')} AND @conversationId != null AND @conversationId == SUBSTRING(${d}.scope, 5))
+  OR (NOT ${scoped(d, 'private')} AND NOT ${scoped(d, 'conv')} AND LENGTH(@present) == 1
+    AND (${owner} == null OR ${owner} == @present[0].id)))`;
+};
+const ADMIT_FACT = (d) => ADMIT(d, sourceOf(d));
+
+/** The ids in `ids` that `audience` may be told about, by the recall filter. */
+async function admitted(personaId, ids, audience) {
+  if (!ids.length || !audience) {
+    return [];
+  }
+  return rows(
+    `${PRELUDE}
+     FOR id IN @ids
+       LET d = DOCUMENT(id)
+       FILTER d != null AND ${ADMIT('d', `(IS_SAME_COLLECTION('facts', d) ? ${sourceOf('d')} : d.conversationId)`)}
+       RETURN id`,
+    { p: personaId, ids, ...audienceBind(audience) },
+  );
+}
+
 /**
  * One query: BM25 over facts and messages, fused by reciprocal rank (k=60) with a graph walk
- * from the people present and the text hits that never passes through hubs over `hubCap`.
+ * from the people present and the text hits that never passes through hubs over `hubCap`. Every
+ * fact and message passes the audience filter on its way in.
  */
-const RECALL_AQL = `
+const RECALL_AQL = `${PRELUDE}
 LET now = DATE_ISO8601(DATE_NOW())
 LET tokens = @query == '' ? [] : TOKENS(@query, 'text_en')
 LET textHits = LENGTH(tokens) == 0 ? [] : (
   FOR d IN ${VIEW}
     SEARCH ANALYZER(d.text IN tokens, 'text_en') AND (d.persona == @p OR d.seenBy == @p)
     OPTIONS { waitForSync: true }
-    FILTER IS_SAME_COLLECTION('facts', d) ? ${FACT_OK('d')} : ${MESSAGE_OK('d')}
+    LET full = DOCUMENT(d._id)
+    FILTER IS_SAME_COLLECTION('facts', d)
+      ? (${FACT_OK('full')} AND ${ADMIT_FACT('full')})
+      : (${MESSAGE_OK('d')} AND ${ADMIT('full', 'full.conversationId')})
     SORT BM25(d) DESC
     LIMIT @fanout
     RETURN d._id)
@@ -539,7 +743,7 @@ LET hop1 = (
     FOR f IN (
       FOR e IN about FILTER e._to == s AND e.persona == @p
         LET f = DOCUMENT(e._from)
-        FILTER ${FACT_OK('f')}
+        FILTER ${FACT_OK('f')} AND ${ADMIT_FACT('f')}
         SORT f.importance DESC, f.updatedAt DESC
         LIMIT @hubCap
         RETURN f)
@@ -553,10 +757,10 @@ LET hop2 = (
       FILTER degree <= @hubCap
       FOR e2 IN about FILTER e2._to == e._to AND e2.persona == @p AND e2._from != fid
         LET f = DOCUMENT(e2._from)
-        FILTER ${FACT_OK('f')}
+        FILTER ${FACT_OK('f')} AND ${ADMIT_FACT('f')}
         RETURN f)
 LET recent = (LENGTH(tokens) == 0 AND LENGTH(seeds) == 0) ? (
-  FOR f IN facts FILTER ${FACT_OK('f')} SORT f.updatedAt DESC LIMIT @fanout RETURN f) : []
+  FOR f IN facts FILTER ${FACT_OK('f')} AND ${ADMIT_FACT('f')} SORT f.updatedAt DESC LIMIT @fanout RETURN f) : []
 LET walked = (
   FOR f IN UNION(hop1, hop2, recent, [])
     COLLECT id = f._id INTO g
@@ -611,7 +815,7 @@ async function load(ids) {
          type: 'fact', id: d._key, text: d.text, kind: d.kind, confidence: d.confidence,
          importance: d.importance, createdAt: d.createdAt,
          updatedAt: d.updatedAt, validFrom: d.validFrom, validTo: d.validTo,
-         expiredAt: d.expiredAt, accessCount: d.accessCount,
+         expiredAt: d.expiredAt, accessCount: d.accessCount, owner: d.owner, scope: d.scope,
          about: (FOR e IN about FILTER e._from == d._id
            RETURN IS_SAME_COLLECTION('facts', e._to)
              ? { handle: e._to, kind: 'fact', name: DOCUMENT(e._to).text }
@@ -642,8 +846,15 @@ async function load(ids) {
   );
 }
 
+/** With no conversation named, the persona's owner is the one reading. */
+async function ownerAudience(personaId) {
+  const owner = await personaOwner(personaId);
+  return { conversationId: null, humans: owner == null ? [] : [owner] };
+}
+
 /**
- * Facts, and unless `messages: false` raw messages, the persona remembers.
+ * Facts, and unless `messages: false` raw messages, the persona remembers. `conversationId`
+ * (or a resolved `audience`) is whose ears this is: only what everyone there may hear comes back.
  * opts: query; about [person refs, strict filter]; present [person refs, graph seeds only];
  * history (include expired/outdated facts); limit; touch (false: do not count as an access).
  */
@@ -652,8 +863,10 @@ async function recall(personaId, opts = {}) {
   await ensureSchema();
   const about = (opts.about ?? []).slice(0, LIMITS.about).map((ref) => personRef(ref).handle);
   const seeds = (opts.present ?? []).slice(0, 32).map((ref) => personRef(ref).handle);
+  const audience = (await resolveAudience(personaId, opts)) ?? (await ownerAudience(personaId));
   const ids = await rows(RECALL_AQL, {
     p: personaId,
+    ...audienceBind(audience),
     query: typeof opts.query === 'string' ? opts.query.trim().slice(0, LIMITS.query) : '',
     about,
     seeds,
@@ -787,7 +1000,7 @@ async function personaOwner(personaId) {
   const doc = await one("RETURN DOCUMENT('personas', @k)", {
     k: checkKey(String(personaId ?? ''), 'persona id'),
   });
-  return doc ? String(doc.owner) : null;
+  return doc && doc.owner != null ? String(doc.owner) : null;
 }
 
 function resetSchemaCache() {
@@ -817,4 +1030,9 @@ module.exports = {
   listMemory,
   forgetPersona,
   personaOwner,
+  audienceOf,
+  scopeOfAudience,
+  withinAudience,
+  userId,
+  rows,
 };

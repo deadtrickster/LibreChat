@@ -51,7 +51,7 @@ function speakerOf(groupMessages) {
 function createMemoryBridge(memory = loadMemory) {
   const get = typeof memory === 'function' ? memory : () => memory;
   return {
-    async recallFor({ persona, groupMessages, personas = [] }) {
+    async recallFor({ persona, conversationId, groupMessages, personas = [] }) {
       const m = get();
       if (!m?.buildMemoryContext) {
         return '';
@@ -61,11 +61,32 @@ function createMemoryBridge(memory = loadMemory) {
         return await m.buildMemoryContext(
           persona.personaId,
           participantsOf(groupMessages, personas),
-          { query: messageText(last).slice(0, 300) },
+          {
+            query: messageText(last).slice(0, 300),
+            // Whose ears this turn speaks to; none named is the owner alone.
+            ...(conversationId != null && { conversationId }),
+          },
         );
       } catch (error) {
         logger.warn('[Personas] memory recall failed', error?.message);
         return '';
+      }
+    },
+    /** False once someone outside the home chat's own audience is in the conversation. */
+    async hearsHome({ persona, conversationId }) {
+      const m = get();
+      if (!m?.audienceOf || !m?.withinAudience) {
+        return true;
+      }
+      try {
+        const [here, home] = await Promise.all([
+          m.audienceOf(persona.personaId, conversationId),
+          m.audienceOf(persona.personaId, persona.homeConversationId),
+        ]);
+        return m.withinAudience(here, home);
+      } catch (error) {
+        logger.warn('[Personas] home audience unavailable', error?.message);
+        return false;
       }
     },
     async toolsFor({ persona, conversationId, messageId, groupMessages, personas = [] }) {

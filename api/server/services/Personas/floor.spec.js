@@ -311,6 +311,28 @@ describe('persona floor', () => {
     expect(t.deps.releaseFloor).toHaveBeenCalledWith(CONVO, 'token-1');
   });
 
+  test('the home chat stays out of a reply that someone outside its audience can read', async () => {
+    const homeMessages = [
+      {
+        messageId: 'home-1',
+        conversationId: HOME_NEO,
+        isCreatedByUser: true,
+        sender: 'User',
+        text: 'home secret line',
+      },
+    ];
+    const t = setup({ homeMessages, personas: [neo] });
+    t.memory.hearsHome = jest.fn(async () => false);
+    const chosen = await t.post(human('@Neo how are you?'));
+    await chosen.turn;
+
+    expect(t.memory.hearsHome).toHaveBeenCalledWith({ persona: neo, conversationId: CONVO });
+    const { instructions } = t.generator.reply.mock.calls[0][0].prompt;
+    expect(instructions).not.toContain('home_memory');
+    expect(instructions).not.toContain('home secret line');
+    expect(instructions).toContain('likes red pills');
+  });
+
   test('the prompt names the owner by their display name, not the stored User sender', async () => {
     const t = setup({ personas: [neo] });
     t.deps.getUserById.mockResolvedValue({ _id: 'owner-1', role: 'USER', name: 'Morpheus' });
