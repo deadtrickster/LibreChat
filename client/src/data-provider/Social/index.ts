@@ -1,7 +1,7 @@
 import { useMutation } from '@tanstack/react-query';
 import { dataService } from 'librechat-data-provider';
 import { useSocialEnabledQuery } from 'librechat-data-provider/react-query';
-import type { UseMutationResult } from '@tanstack/react-query';
+import type { UseMutationOptions, UseMutationResult } from '@tanstack/react-query';
 import type * as so from 'librechat-data-provider';
 
 /** False while loading and on any failure (the routes answer 404 when the feature is off).
@@ -18,4 +18,13 @@ export const useUpdateConversationSettingsMutation = (): UseMutationResult<
 > =>
   useMutation(({ conversationId, ...patch }) =>
     dataService.updateConversationSettings(conversationId, patch),
+  );
+
+/** The chat moves onto the deployment's fallback model after its own provider stopped answering. */
+export const useSwitchToFallbackMutation = (
+  options?: UseMutationOptions<so.TFallbackSwitchResponse, unknown, { conversationId: string }>,
+): UseMutationResult<so.TFallbackSwitchResponse, unknown, { conversationId: string }> =>
+  useMutation(
+    ({ conversationId }) => dataService.switchConversationToFallback(conversationId),
+    options,
   );

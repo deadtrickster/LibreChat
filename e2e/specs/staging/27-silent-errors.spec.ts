@@ -1,7 +1,15 @@
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import type { Session } from './helpers';
-import { close, expectAlive, messageBodies, open, openChat, sharedChat } from './helpers';
+import {
+  close,
+  expectAlive,
+  makeBrokeSelectable,
+  messageBodies,
+  open,
+  openChat,
+  sharedChat,
+} from './helpers';
 
 /**
  * A provider that fails a turn in a shared chat: the turn ends with an error a person can read, on
@@ -108,6 +116,9 @@ test('every upstream failure ends the turn with a human error on every member’
 
   let from = 'Mock Assistant';
   for (const [i, failure] of FAILURES.entries()) {
+    /* A 402 or a 401 on a provider greys it in the picker until a probe says it is back: the
+     * provider is let back in before the next pick on it, or the picker would refuse the row. */
+    await makeBrokeSelectable();
     await pick(kid.page, failure);
     await expect(selector(kid.page)).toContainText(failure.model);
     await expect(selector(alex.page), "Alex's selector follows").toContainText(failure.model, {

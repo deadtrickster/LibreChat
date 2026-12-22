@@ -192,8 +192,29 @@ export function ModelSelectorProvider({ children, startupConfig }: ModelSelector
     [onSelectSpec],
   );
 
+  /**
+   * A provider the server has marked out takes no new chat: the row already states why, and a
+   * click says so out loud rather than selecting a model that would fail the same way.
+   */
+  const refuseUnavailable = useCallback(
+    (endpoint: Endpoint) => {
+      if (endpoint.availability?.unavailable !== true) {
+        return false;
+      }
+      announcePolite({
+        message: localize('com_endpoint_unavailable_pick_other', { 0: endpoint.label }),
+        isStatus: true,
+      });
+      return true;
+    },
+    [announcePolite, localize],
+  );
+
   const handleSelectEndpoint = useCallback(
     (endpoint: Endpoint) => {
+      if (refuseUnavailable(endpoint)) {
+        return;
+      }
       if (!endpoint.hasModels) {
         if (endpoint.value) {
           onSelectEndpoint?.(endpoint.value);
@@ -205,11 +226,14 @@ export function ModelSelectorProvider({ children, startupConfig }: ModelSelector
         });
       }
     },
-    [onSelectEndpoint],
+    [onSelectEndpoint, refuseUnavailable],
   );
 
   const handleSelectModel = useCallback(
     (endpoint: Endpoint, model: string) => {
+      if (refuseUnavailable(endpoint)) {
+        return;
+      }
       if (isAgentsEndpoint(endpoint.value)) {
         onSelectEndpoint?.(endpoint.value, {
           agent_id: model,
@@ -233,7 +257,15 @@ export function ModelSelectorProvider({ children, startupConfig }: ModelSelector
       const announcement = localize('com_ui_model_selected', { 0: modelDisplayName });
       announcePolite({ message: announcement, isStatus: true });
     },
-    [agentsMap, announcePolite, assistantsMap, getModelDisplayName, localize, onSelectEndpoint],
+    [
+      agentsMap,
+      announcePolite,
+      assistantsMap,
+      getModelDisplayName,
+      localize,
+      onSelectEndpoint,
+      refuseUnavailable,
+    ],
   );
 
   const value = useMemo(

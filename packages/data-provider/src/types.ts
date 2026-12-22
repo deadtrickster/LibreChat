@@ -684,8 +684,18 @@ export type ResponsesApiRoute = {
 };
 export type ResponsesApiRouting = Record<string, ResponsesApiRoute>;
 
+/** Why an endpoint is out of the picker, and since when. The server learns it from a failed turn
+ *  and forgets it when a later probe reaches the provider, so nothing here is persisted. */
+export type TEndpointAvailability = {
+  unavailable: true;
+  reason: 'out_of_balance' | 'invalid_key';
+  since: number;
+};
+
 export type TConfig = {
   responsesApiRouting?: ResponsesApiRouting;
+  /** Set only while the provider has refused its own API; see `TEndpointAvailability`. */
+  availability?: TEndpointAvailability;
   /** Azure model name -> the `reasoning_effort` values its deployment declares. */
   modelReasoningEfforts?: Record<string, string[]>;
   order: number;

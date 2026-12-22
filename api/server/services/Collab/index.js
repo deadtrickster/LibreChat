@@ -568,6 +568,81 @@ async function recordModelSwitch(conversationId, { reason, from, to, by } = {}) 
 }
 
 /**
+ * The chat moves onto the deployment's fallback model because the one it ran is out. The change
+ * lands the way an operator's switch does — the owner's document and every seat — but the line it
+ * leaves names the provider, and exactly one row is written.
+ */
+async function switchToFallback({ conversationId, user, fallback, endpointsConfig }) {
+  const actorId = String(user?.id ?? user?._id ?? '');
+  const access = await resolveAccess(conversationId, actorId);
+  if (access.role == null) {
+    return { ok: false, status: 404, code: 'collab_not_found', message: 'Conversation not found' };
+  }
+
+  const before = selectionOf(access.ownerConvo ?? access.seat);
+  /* Everything a selection names is set, so nothing of the old one survives beside the new: a
+   * chat that ran a spec leaves it, and an agent or assistant id is dropped for a plain model. */
+  const selection = {
+    endpoint: fallback?.endpoint,
+    endpointType: fallback?.endpointType ?? null,
+    model: fallback?.model,
+    spec: fallback?.spec ?? null,
+    modelLabel: fallback?.label ?? fallback?.model,
+    agent_id: null,
+    assistant_id: null,
+  };
+  if (selectionIdentity(before) === selectionIdentity({ ...before, ...selection })) {
+    return { ok: true, unchanged: true, selection: { ...before, ...selection }, message: null };
+  }
+
+  const set = {};
+  for (const field of SETTING_FIELDS) {
+    if (Object.prototype.hasOwnProperty.call(selection, field)) {
+      set[field] = selection[field] ?? null;
+    }
+  }
+  if (access.shared) {
+    const { ownerId } = access;
+    await Conversation().updateOne(
+      { conversationId, user: ownerId },
+      { $set: set },
+      { timestamps: false },
+    );
+    await Conversation().updateMany(
+      { conversationId, user: { $ne: ownerId }, collabOwner: ownerId },
+      { $set: set },
+      { timestamps: false },
+    );
+  } else {
+    await Conversation().updateOne(
+      { conversationId, user: actorId },
+      { $set: set },
+      { timestamps: false },
+    );
+  }
+
+  const name = user?.name || user?.username || 'System';
+  const message = await recordModelSwitch(conversationId, {
+    reason: 'fallback',
+    from: await selectionName(before, { endpointsConfig }),
+    to: await selectionName(selection, {
+      modelName: selection.modelLabel,
+      endpointsConfig,
+    }),
+    by: { id: actorId, name },
+  });
+  publish(conversationId, {
+    type: 'conversation_settings',
+    settings: settingsOf({ ...(access.ownerConvo ?? {}), ...set }, access.humanCount ?? 1),
+    changed: ['model'],
+    by: { id: actorId, kind: 'service', name },
+    systemLine: message?.text,
+    message: message ?? undefined,
+  });
+  return { ok: true, selection: { ...before, ...selection }, message };
+}
+
+/**
  * One small line in the chat for a settings change: a user-side row the model never reads
  * (metadata.collabSystem), saved once and announced on the live bus.
  */
@@ -989,6 +1064,7 @@ module.exports = {
   readSettings,
   getRepliesMode,
   updateSettings,
+  switchToFallback,
   recordModelSwitch,
   applyDefaultReplies,
   ensureSeat,
