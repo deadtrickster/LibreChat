@@ -1,32 +1,37 @@
 import React, { useId, useState } from 'react';
-import type { ReactNode } from 'react';
 import * as Ariakit from '@ariakit/react';
 import { useAtomValue, useSetAtom } from 'jotai';
+import { Check, ChevronDown } from 'lucide-react';
 import {
   Button,
   DropdownPopup,
-  TooltipAnchor,
   cn,
   disclosureChevronVariants,
   useToastContext,
 } from '@librechat/client';
-import type { ButtonProps } from '@librechat/client';
-import { Check, ChevronDown, Ellipsis } from 'lucide-react';
 import {
   LETIBOT_ENDPOINT,
   LETIBOT_MODES,
   formatLetibotTokens,
   letibotModeLabel,
 } from 'librechat-data-provider';
-import type { LetibotModelOption, LetibotModelWhen } from 'librechat-data-provider';
+import type {
+  LetibotModeOption,
+  LetibotModelOption,
+  LetibotModelWhen,
+} from 'librechat-data-provider';
+import type { ButtonProps } from '@librechat/client';
+import type { ReactNode } from 'react';
+import type { MenuItemProps } from '~/common';
 import {
+  letibotRefusal,
+  useLetibotModesQuery,
   useLetibotModelsQuery,
   useSetLetibotModeMutation,
   useSwitchLetibotModelMutation,
 } from '~/data-provider/Letibot/session';
-import type { MenuItemProps } from '~/common';
-import { useLocalize } from '~/hooks';
 import { letibotCardRequestAtom, letibotModeAtom, letibotModeKey } from './state';
+import { useLocalize } from '~/hooks';
 
 type Localize = ReturnType<typeof useLocalize>;
 
@@ -157,38 +162,80 @@ export function modelMenuItems(options: {
   return items;
 }
 
-/** The modes a session can be set to. A mode that needs consent is confirmed on its own card. */
+/**
+ * One mode row: its name, and under it what the daemon says that point lets through unasked. The
+ * `about` line is the whole reason the menu reads the list from head-api rather than naming three
+ * modes here: it is the daemon's own description of what a person is agreeing to.
+ */
+export function modeRow(options: {
+  entry: LetibotModeOption;
+  current: boolean;
+  disabled: boolean;
+  onPick: (mode: string) => void;
+}): MenuItemProps {
+  const { entry, current, disabled, onPick } = options;
+  const label = letibotModeLabel(entry.mode);
+  const about = entry.about.trim();
+  return {
+    id: `letibot-mode-${entry.mode}`,
+    disabled,
+    ariaChecked: current,
+    ariaRole: 'menuitemradio',
+    ariaLabel: about === '' ? label : `${label}: ${about}`,
+    onClick: () => onPick(entry.mode),
+    render: (props) => (
+      <button type="button" {...props} data-testid={`letibot-mode-${entry.mode}`}>
+        <span className="flex min-w-0 flex-1 flex-col gap-0.5 text-start">
+          <span className="truncate">{label}</span>
+          {about !== '' && (
+            <span className="text-text-secondary line-clamp-2 text-xs leading-snug">{about}</span>
+          )}
+        </span>
+        <Check
+          aria-hidden="true"
+          className={cn('size-4 shrink-0', current ? 'text-text-primary' : 'opacity-0')}
+        />
+      </button>
+    ),
+  };
+}
+
+/**
+ * The modes the session can stand at, read from head-api. Until the list arrives — or when it never
+ * does — the fork's own three points are offered, so the chip is never a dead control.
+ */
 export function modeMenuItems(options: {
+  modes: LetibotModeOption[];
   current?: string;
   busy: boolean;
   onPick: (mode: string) => void;
 }): MenuItemProps[] {
-  const { current, busy, onPick } = options;
-  return LETIBOT_MODES.map((mode) => ({
-    id: `letibot-mode-${mode.id}`,
-    label: mode.label,
-    icon: current === mode.id ? <Check className="text-text-primary size-4" /> : undefined,
-    ariaChecked: current === mode.id,
-    ariaRole: 'menuitemradio',
-    disabled: busy,
-    onClick: () => onPick(mode.id),
-  }));
+  const { modes, current, busy, onPick } = options;
+  const list =
+    modes.length > 0 ? modes : LETIBOT_MODES.map((entry) => ({ mode: entry.id, about: '' }));
+  return list.map((entry) =>
+    modeRow({ entry, current: current === entry.mode, disabled: busy, onPick }),
+  );
 }
 
-function useSessionControls({
+export function useSessionControls({
   endpoint,
   model,
   conversationId,
   isSubmitting,
+  enabled = true,
 }: {
   endpoint: string;
   model: string;
   conversationId?: string | null;
   isSubmitting: boolean;
+  /** A menu that may be asked for a chat that is not a session must not ask head-api for one. */
+  enabled?: boolean;
 }) {
   const localize = useLocalize();
   const { showToast } = useToastContext();
-  const models = useLetibotModelsQuery(endpoint, model);
+  const models = useLetibotModelsQuery(endpoint, model, enabled);
+  const modes = useLetibotModesQuery(endpoint, model, enabled);
   const switchModel = useSwitchLetibotModelMutation(endpoint, model);
   const setMode = useSetLetibotModeMutation(endpoint, model);
   const modeChoices = useAtomValue(letibotModeAtom);
@@ -203,7 +250,9 @@ function useSessionControls({
   const list = models.data?.models ?? [];
   /** head-api names a model by its id; the chip and the toast read the label it came with. */
   const labelOf = (id: string) => list.find((entry) => entry.id === id)?.label ?? id;
-  const mode = modeChoices[letibotModeKey(endpoint, model)];
+  const modeList = modes.data?.modes ?? [];
+  /** Where the session stands: what head-api recorded, and what this chat last set it to. */
+  const mode = modes.data?.current || modeChoices[letibotModeKey(endpoint, model)];
   let state: MenuState = 'ready';
   if (models.isLoading) {
     state = 'loading';
@@ -228,11 +277,18 @@ function useSessionControls({
             ),
             status: 'success',
           }),
-        onError: () =>
+        /* A refusal is shown in head-api's own sentence: it is the daemon that knows why the pick
+         * did not go through, and a person cannot act on "the switch failed". */
+        onError: (error) => {
+          const refusal = letibotRefusal(error, localize('com_ui_letibot_model_switch_failed'));
           showToast({
-            message: localize('com_ui_letibot_model_switch_failed'),
+            message:
+              refusal.code === 'window_too_small'
+                ? `${refusal.sentence}\n${localize('com_ui_letibot_model_window_too_small')}`
+                : refusal.sentence,
             status: 'error',
-          }),
+          });
+        },
       },
     );
   };
@@ -243,7 +299,8 @@ function useSessionControls({
       {
         onSuccess: (outcome) => {
           if (!outcome.set) {
-            /* The consent card is the act that sets the mode: show it, and move the pointer there. */
+            /* The consent card is the act that sets the mode: show it, and move the pointer there.
+             * Nothing here answers it: consent is given on the card, by a person, or not at all. */
             if (conversationId) {
               askForCard({
                 conversationId,
@@ -262,15 +319,18 @@ function useSessionControls({
           }
           setModeChoices((previous) => ({
             ...previous,
-            [letibotModeKey(endpoint, model)]: outcome.mode,
+            [letibotModeKey(endpoint, model)]: next,
           }));
           showToast({
-            message: localize('com_ui_letibot_mode_set', { mode: letibotModeLabel(outcome.mode) }),
+            message: localize('com_ui_letibot_mode_set', { mode: letibotModeLabel(next) }),
             status: 'success',
           });
         },
-        onError: () =>
-          showToast({ message: localize('com_ui_letibot_mode_failed'), status: 'error' }),
+        onError: (error) =>
+          showToast({
+            message: letibotRefusal(error, localize('com_ui_letibot_mode_failed')).sentence,
+            status: 'error',
+          }),
       },
     );
   };
@@ -281,6 +341,7 @@ function useSessionControls({
     current,
     labelOf,
     mode,
+    modeList,
     when,
     switching: switchModel.isLoading,
     settingMode: setMode.isLoading,
@@ -290,6 +351,63 @@ function useSessionControls({
     setWhen: setAskedWhen,
     retry: () => void models.refetch(),
   };
+}
+
+export type LetibotSessionControls = ReturnType<typeof useSessionControls>;
+
+/**
+ * The session's rows as one list: the LLMs, then the permission points. This is what the phone's
+ * single overflow menu shows, so the pair has one way in and the desktop chips hold the same rows.
+ */
+export function sessionMenuItems(controls: LetibotSessionControls): MenuItemProps[] {
+  const models = modelMenuItems({
+    models: controls.list,
+    current: controls.current,
+    when: controls.when,
+    busy: controls.switching,
+    state: controls.state,
+    localize: controls.localize,
+    onPick: controls.pickModel,
+    onWhen: controls.setWhen,
+    onRetry: controls.retry,
+  });
+  const modes = modeMenuItems({
+    modes: controls.modeList,
+    current: controls.mode,
+    busy: controls.settingMode,
+    onPick: controls.pickMode,
+  });
+  return [...models, { separate: true }, ...modes];
+}
+
+/**
+ * The same rows for a menu that already exists: the phone header's single overflow. A chat that is
+ * not a letibot session gets nothing, so the overflow keeps its own contents and no second button
+ * of dots appears beside it.
+ */
+export function useLetibotSessionMenu({
+  endpoint,
+  model,
+  conversationId,
+  isSubmitting = false,
+}: {
+  endpoint?: string | null;
+  model?: string | null;
+  conversationId?: string | null;
+  isSubmitting?: boolean;
+}): { show: boolean; items: MenuItemProps[] } {
+  const isSession = endpoint === LETIBOT_ENDPOINT && model != null && model !== '';
+  const controls = useSessionControls({
+    endpoint: endpoint ?? '',
+    model: model ?? '',
+    conversationId,
+    isSubmitting,
+    enabled: isSession,
+  });
+  if (!isSession) {
+    return { show: false, items: [] };
+  }
+  return { show: true, items: sessionMenuItems(controls) };
 }
 
 /** The chip's box: the header's outline control, a truncated value and a chevron. It forwards its
@@ -325,7 +443,8 @@ ChipButton.displayName = 'ChipButton';
 /**
  * What a letibot chat runs: the LLM behind the session, and the mode it is allowed to work in. In
  * LibreChat the conversation's model is the session itself, so these two say what the model picker
- * beside them cannot. On a phone they collapse into one session menu.
+ * beside them cannot. On a phone the header already has one overflow menu, and these rows go into
+ * it (`sessionMenuItems`) rather than standing beside it as a second button of their own.
  */
 export default function LetibotSessionChips({
   endpoint,
@@ -341,7 +460,7 @@ export default function LetibotSessionChips({
   isSubmitting?: boolean;
   isSmallScreen?: boolean;
 }) {
-  if (endpoint !== LETIBOT_ENDPOINT || model == null || model === '') {
+  if (isSmallScreen || endpoint !== LETIBOT_ENDPOINT || model == null || model === '') {
     return null;
   }
   return (
@@ -350,7 +469,6 @@ export default function LetibotSessionChips({
       model={model}
       conversationId={conversationId}
       isSubmitting={isSubmitting}
-      isSmallScreen={isSmallScreen}
     />
   );
 }
@@ -360,29 +478,29 @@ function SessionChips({
   model,
   conversationId,
   isSubmitting,
-  isSmallScreen,
 }: {
   endpoint: string;
   model: string;
   conversationId?: string | null;
   isSubmitting: boolean;
-  isSmallScreen: boolean;
 }) {
   const controls = useSessionControls({ endpoint, model, conversationId, isSubmitting });
-  const { localize, state, current, labelOf, mode, when, switching, settingMode, list } = controls;
+  const { localize, state, current, labelOf, mode, modeList, when, switching, settingMode, list } =
+    controls;
   const modelMenuId = useId();
   const modeMenuId = useId();
-  const sessionMenuId = useId();
-  const [openMenu, setOpenMenu] = useState<'model' | 'mode' | 'session' | null>(null);
+  const [openMenu, setOpenMenu] = useState<'model' | 'mode' | null>(null);
 
   let modelLabel = current === '' ? localize('com_ui_model') : labelOf(current);
   if (state === 'loading') {
     modelLabel = localize('com_ui_loading');
   }
-  /* With no mode set yet the word is the label, not a claim about what the session runs in. */
-  const modeLabel = mode == null ? localize('com_ui_mode') : letibotModeLabel(mode);
+  /* With no point read back yet the word is the label, not a claim about what the session runs in. */
+  const modeLabel = mode ? letibotModeLabel(mode) : localize('com_ui_mode');
   const modeAria =
-    mode == null ? localize('com_ui_mode') : `${localize('com_ui_mode')}: ${modeLabel}`;
+    mode == null || mode === ''
+      ? localize('com_ui_mode')
+      : `${localize('com_ui_mode')}: ${modeLabel}`;
 
   const models = modelMenuItems({
     models: list,
@@ -395,38 +513,12 @@ function SessionChips({
     onWhen: controls.setWhen,
     onRetry: controls.retry,
   });
-  const modes = modeMenuItems({ current: mode, busy: settingMode, onPick: controls.pickMode });
-
-  if (isSmallScreen) {
-    const sessionLabel = localize('com_ui_letibot_session_controls');
-    return (
-      <DropdownPopup
-        portal
-        menuId={sessionMenuId}
-        focusLoop
-        unmountOnHide
-        minWidth="15rem"
-        isOpen={openMenu === 'session'}
-        setIsOpen={(open) => setOpenMenu(open ? 'session' : null)}
-        items={[...models, { separate: true }, ...modes]}
-        trigger={
-          <TooltipAnchor
-            description={sessionLabel}
-            render={
-              <Ariakit.MenuButton
-                aria-label={sessionLabel}
-                aria-expanded={openMenu === 'session'}
-                data-testid="letibot-session-menu"
-                render={<Button size="icon" variant="header-action" className="size-9 shrink-0" />}
-              >
-                <Ellipsis className="icon-md" aria-hidden="true" />
-              </Ariakit.MenuButton>
-            }
-          />
-        }
-      />
-    );
-  }
+  const modes = modeMenuItems({
+    modes: modeList,
+    current: mode,
+    busy: settingMode,
+    onPick: controls.pickMode,
+  });
 
   return (
     <>
