@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { Suspense, useMemo } from 'react';
 import { ChevronLeft, Loader2 } from 'lucide-react';
 import { Skeleton, disabledInkClasses } from '@librechat/client';
 import { parseLetibotSegments } from 'librechat-data-provider';
@@ -10,7 +10,7 @@ import {
   useLetibotChildTranscriptQuery,
   useLetibotChildrenQuery,
 } from '~/data-provider/Letibot/children';
-import Markdown from '~/components/Chat/Messages/Content/Markdown';
+import { lazyWithRecovery } from '~/lib/assets/lazy';
 import { LetibotToolRow } from '~/components/Chat/Messages/Content/LetibotMessage';
 import { useLocalize } from '~/hooks';
 import type { TranslationKeys } from '~/hooks';
@@ -110,6 +110,21 @@ export function ChildListSkeleton({ rows = 3 }: { rows?: number }) {
   );
 }
 
+/** The chat's markdown renderer, lazy as every message surface loads it: it carries the maths and
+ *  highlighting libraries, which the boot path must not import. */
+const Markdown = lazyWithRecovery(() => import('~/components/Chat/Messages/Content/Markdown'));
+
+/** A child's text row, drawn through the chat's markdown renderer under its own Suspense. */
+export function ChildMarkdown({ text }: { text: string }) {
+  return (
+    <div className="markdown prose message-content light w-full break-words">
+      <Suspense fallback={<Skeleton className="block h-3 w-2/3 rounded" />}>
+        <Markdown content={text} isLatestMessage={false} />
+      </Suspense>
+    </div>
+  );
+}
+
 /** Who said a user row: the operator in words, a seat by its handle, nobody as a prompt. */
 function speakerWords(
   localize: (key: TranslationKeys) => string,
@@ -168,9 +183,7 @@ export function ChildTranscriptRow({ row }: { row: LetibotChildRow }) {
     }
     return (
       <div data-testid="letibot-child-assistant" data-row={row.i} className="min-w-0 px-1">
-        <div className="markdown prose message-content light w-full break-words">
-          <Markdown content={row.text} isLatestMessage={false} />
-        </div>
+        <ChildMarkdown text={row.text} />
       </div>
     );
   }
