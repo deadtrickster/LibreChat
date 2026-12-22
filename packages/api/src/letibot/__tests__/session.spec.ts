@@ -222,6 +222,34 @@ describe('fetchLetibotSessionStatus', () => {
     });
   });
 
+  test('the `ctx` row is read as the same pair the flat answer carries', async () => {
+    /* head-api measures the session in `ctx`; the interrupt path's reader keeps the flat shape. */
+    head(200, {
+      model: 'e2e-session@staging',
+      llm: 'glm-5',
+      state: 'idle',
+      ctx: { resident: 41234, window: 262144, cached_pct: 92 },
+    });
+    const result = await fetchLetibotSessionStatus(deps(), request);
+    expect(result).toEqual({
+      ok: true,
+      status: {
+        model: 'e2e-session@staging',
+        llm: 'glm-5',
+        state: 'idle',
+        notice: null,
+        context_tokens: 41234,
+        context_window: 262144,
+      },
+    });
+  });
+
+  test('a stored session with no daemon behind it reads as stopped', async () => {
+    head(200, { model: 'e2e-session@staging', state: 'stopped' });
+    const result = await fetchLetibotSessionStatus(deps(), request);
+    expect(result.ok && result.status.state).toBe('stopped');
+  });
+
   test('an unknown session is 404 with its message; unreachable is 502', async () => {
     head(404, { error: { code: 'unknown_model', message: 'no such session' } });
     const missing = await fetchLetibotSessionStatus(deps(), request);
