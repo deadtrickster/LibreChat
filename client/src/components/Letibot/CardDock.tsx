@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import type { RefObject } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useAtomValue, useSetAtom } from 'jotai';
 import { Eye, EyeOff, KeyRound, Lock } from 'lucide-react';
@@ -58,6 +59,61 @@ function errorText(error: unknown): string {
   return typeof message === 'string' && message.trim()
     ? message.trim()
     : 'The card could not be answered';
+}
+
+/** The chat header ends at 3.25rem; the dock starts no higher than a little below it. */
+const HEADER_CLEAR_PX = 56;
+/** However little is left, the title row and a line of the card stay visible. */
+const MIN_DOCK_HEIGHT_PX = 72;
+
+/**
+ * The height the dock may take: the viewport less the header and everything else in the composer
+ * column (the status bar, the composer, a notice), measured rather than assumed, since a long
+ * seat's placeholder or a drafted reply makes the composer taller than any constant. Read on
+ * resize and whenever a sibling changes size, in a layout effect so the first paint holds the cap.
+ */
+function useDockMaxHeight(
+  ref: RefObject<HTMLDivElement | null>,
+  shown: boolean,
+): number | undefined {
+  const [maxHeight, setMaxHeight] = useState<number | undefined>(undefined);
+  useLayoutEffect(() => {
+    const dock = ref.current;
+    const column = dock?.parentElement;
+    const form = column?.parentElement?.parentElement;
+    if (!shown || !dock || !column || !form) {
+      return;
+    }
+    const siblings = () => Array.from(column.children).filter((el) => el !== dock) as HTMLElement[];
+    const outer = (el: Element) => {
+      const style = getComputedStyle(el);
+      return (
+        el.getBoundingClientRect().height +
+        parseFloat(style.marginTop) +
+        parseFloat(style.marginBottom)
+      );
+    };
+    const measure = () => {
+      const ownStyle = getComputedStyle(dock);
+      const taken =
+        parseFloat(getComputedStyle(form).marginBottom) +
+        parseFloat(ownStyle.marginTop) +
+        parseFloat(ownStyle.marginBottom) +
+        siblings().reduce((sum, el) => sum + outer(el), 0);
+      setMaxHeight(
+        Math.max(Math.round(window.innerHeight - HEADER_CLEAR_PX - taken), MIN_DOCK_HEIGHT_PX),
+      );
+    };
+    measure();
+    window.addEventListener('resize', measure);
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure);
+    siblings().forEach((el) => observer?.observe(el));
+    return () => {
+      window.removeEventListener('resize', measure);
+      observer?.disconnect();
+    };
+  }, [ref, shown]);
+  return maxHeight;
 }
 
 export type LetibotCardDockProps = {
@@ -187,6 +243,7 @@ export default function LetibotCardDock({
   const current: LetibotHeadCard | undefined = cards[index];
   const currentId = current?.req_id;
   const busy = sending || (answer.isLoading && answer.variables?.req_id === currentId);
+  const maxHeight = useDockMaxHeight(dockRef, current != null && !hidden);
 
   useEffect(() => {
     setText('');
@@ -393,7 +450,8 @@ export default function LetibotCardDock({
           move(dx < 0 ? 1 : -1);
         }
       }}
-      className="border-border-medium bg-surface-secondary focus-visible:ring-text-primary mx-4 mb-2 flex max-h-[calc(100dvh-17rem)] flex-col overflow-hidden rounded-2xl border p-3 shadow-sm outline-hidden focus-visible:ring-2 md:max-h-[calc(100dvh-14.5rem)]"
+      style={maxHeight == null ? undefined : { maxHeight }}
+      className="border-border-medium bg-surface-secondary focus-visible:ring-text-primary mx-4 mb-2 flex flex-col overflow-hidden rounded-2xl border p-3 shadow-sm outline-hidden focus-visible:ring-2"
     >
       {marker.length > 0 && (
         <p
