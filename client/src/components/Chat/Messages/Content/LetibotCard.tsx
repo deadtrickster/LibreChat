@@ -203,7 +203,7 @@ export function LetibotCardView({
     'data-req-id': reqId || undefined,
     'data-streaming': streaming ? 'true' : undefined,
     title: tooltip(card),
-    className: 'not-prose my-1 flex w-full items-center gap-2 text-sm',
+    className: 'not-prose my-1 flex min-h-10 w-full items-center gap-2 text-sm md:min-h-0',
   };
 
   if (settled || streaming) {
