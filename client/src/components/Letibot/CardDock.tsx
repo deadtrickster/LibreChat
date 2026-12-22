@@ -372,6 +372,8 @@ export default function LetibotCardDock({
   const pillLabel = (count: number) => `${count} card${count === 1 ? '' : 's'}`;
   const marker = boardRowMarker(current);
   const title = cardTitle(current);
+  /* With one card the arrows have nowhere to go; on a phone their 40px boxes are the title's. */
+  const lone = cards.length < 2;
 
   if (hidden) {
     return (
@@ -506,6 +508,7 @@ export default function LetibotCardDock({
           onClick={() => move(-1)}
           className={cn(
             'text-text-secondary hover:text-text-primary inline-flex h-10 min-w-10 items-center justify-center rounded-md text-lg leading-none md:h-7 md:min-w-7',
+            lone && 'max-md:hidden',
             disabledInkClasses,
           )}
         >
@@ -519,6 +522,7 @@ export default function LetibotCardDock({
           onClick={() => move(1)}
           className={cn(
             'text-text-secondary hover:text-text-primary inline-flex h-10 min-w-10 items-center justify-center rounded-md text-lg leading-none md:h-7 md:min-w-7',
+            lone && 'max-md:hidden',
             disabledInkClasses,
           )}
         >
