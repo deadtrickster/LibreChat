@@ -20,6 +20,7 @@ import {
 } from './schemas';
 import { bedrockInputSchema } from './bedrock';
 import { ContentTypes } from './types/runs';
+import { normalizeEndpointName } from './utils';
 import { alternateName } from './config';
 
 dayjs.extend(utc);
@@ -276,6 +277,10 @@ export const getResponseSender = (endpointOption: Partial<t.TEndpointOption>): s
   }
 
   if (endpoint === EModelEndpoint.custom || endpointType === EModelEndpoint.custom) {
+    // A letibot session speaks under its own name: the session is the model.
+    if (isLetibotEndpoint({ name: endpoint }) && model) {
+      return model;
+    }
     if (modelLabel) {
       return modelLabel;
     } else if (chatGptLabel) {
@@ -648,6 +653,18 @@ export function getEphemeralSender({
 
 /** Built-in endpoints; anything else in `endpoint` is a custom endpoint's own name. */
 const builtInEndpoints = new Set<string>(Object.values(EModelEndpoint));
+
+/**
+ * Whether a custom endpoint is a letibot session: named `letibot`, or marked for head-api
+ * pairing. Its models are live sessions, so a letibot message is sent under the session's name.
+ */
+export const isLetibotEndpoint = ({
+  name,
+  letibotPairing,
+}: {
+  name?: string | null;
+  letibotPairing?: boolean | null;
+}): boolean => normalizeEndpointName(name ?? '') === 'letibot' || letibotPairing === true;
 
 /**
  * Whether a persisted `sender` is a label someone configured rather than the

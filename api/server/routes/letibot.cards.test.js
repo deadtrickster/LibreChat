@@ -497,8 +497,8 @@ describe('card events', () => {
         title: 'artifacts',
         reqId: 'req-9',
       });
-      const stored = await Message.findOne({ conversationId: CONVO }).lean();
-      expect(stored.metadata.letibotReqId).toBe('req-9');
+      // The card lives in the dock: the push leaves no message in the conversation.
+      expect(await Message.countDocuments({ conversationId: CONVO })).toBe(0);
     } finally {
       letibotEvents.off(LETIBOT_CARD_OPENED, listener);
       delete process.env.LETIBOT_NOTIFY_TOKEN;

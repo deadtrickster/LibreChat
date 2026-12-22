@@ -84,10 +84,10 @@ A stack on top of LibreChat v0.8.9. Each patch is one commit with its tests.
 - **Waiting letibot cards.** `POST /api/letibot/notify` (shared secret, `Authorization: Bearer`)
   lets head-api deliver a card raised while no LibreChat request is attached: the label maps to an
   account, the account's most recent conversation with that session (matched by endpoint and
-  model/session id, or created) gets the card markdown as an assistant message, the conversation
-  is stamped unread and the message is published live. A `resolved` notice edits that message to
-  say the card was answered elsewhere and the client shows it as answered history. See
-  [Waiting letibot cards](#waiting-letibot-cards).
+  model/session id, or created) is found, and the card is announced on the server event bus — the
+  dock, the sidebar badge, the island, the tab title and web push all follow it. A pushed card is
+  never a chat message, whichever seat raised it; a `resolved` notice only announces that the card
+  was answered elsewhere. See [Waiting letibot cards](#waiting-letibot-cards).
 - **letibot pairing (device code).** A custom endpoint marked `letibotPairing: true` links its
   LibreChat account to `letibot-mcp head-api` without pasting a key: the API-key dialog asks for
   a device code, shows `type /login chat <code> in a letibot head`, and the spoken approval lands
@@ -481,7 +481,10 @@ mermaid_token_file = "~/.config/letibot/mermaid.token"
 
 Nothing else needs configuring; the other patches use LibreChat's existing settings.
 A letibot session is an ordinary custom endpoint: its name, base URL and per-account token
-(`apiKey: user_provided`) are deployment settings and are not part of this repository.
+(`apiKey: user_provided`) are deployment settings and are not part of this repository. Its replies
+are headed by the session: `sender` is the model (`artifacts@box1`), saved with the reply and shown
+while it streams, whatever `modelLabel`, spec label or `modelDisplayLabel` the endpoint sets
+(`resolveSender` in `packages/api/src/agents/sender.ts` and in `packages/chat/src/core/turns/`).
 
 ## Waiting letibot cards
 
@@ -498,23 +501,43 @@ The route is `POST /api/letibot/notify` (`api/server/routes/letibot.js`):
   the sender named, or the short `…last8@box` id the picker listed before auto-title; the session
   id is then stored on the row as `letibotSessionId`. With none it creates one titled with the
   session's name.
-- A card is an assistant message whose text is the card markdown with `metadata.letibotDecisionId`
-  (head-api's `req_id`, also stored as `metadata.letibotReqId`; an older `decision_id` still works).
-  A repeated card saves one message. The conversation gets the reply read-state stamp
-  (`lastResponseAt`, unseen watermark), so the sidebar shows it unread, and the saved message is
-  published as a live `message` event; the owner of their own (unshared) conversation can subscribe
-  to `GET /api/convos/:id/events` for it.
-- A `resolved` notice edits that message to append `_(answered in a terminal head)_` (or
-  `_(this card is no longer open)_`), sets `metadata.letibotResolved`, and publishes the edit;
-  the client renders the card as answered history. When the message text is the `letibot-card`
-  JSON contract, the notice sets its `settled` flag and `note` inside the fence, and a content
-  part that holds the fence is updated too.
+- A card is never a chat message, whichever seat raised it: the route only makes sure the
+  conversation exists and emits `card-opened`. A card that arrives inside a completion keeps its
+  one line in that message; one raised with no completion attached lives in the dock alone. So the
+  conversation is not stamped unread and nothing is saved: the dock, the sidebar badge, the
+  island, the tab title and web push follow the event, and the browser refetches
+  `GET /api/letibot/cards`. A repeated push of one card (same `req_id`) is one announcement, kept
+  in process; after a restart a repeat goes through, and every listener refetches rather than
+  counts.
+- A `resolved` notice emits `card-resolved` and edits nothing — an older message the route saved
+  before this change is left as it is. The card leaves the dock on the event.
 - Both notices emit on the server event bus (`packages/api/src/letibot/events.ts`): `card-opened`
   carries `{userId, conversationId, title, reqId}` (`reqId` is the `req_id`, or the `decision_id`
   an older sender named) and `card-resolved` carries
   `{userId, conversationId, reqId}`, as `letibotEvents` (from `@librechat/api`) under the names
   `LETIBOT_CARD_OPENED` / `LETIBOT_CARD_RESOLVED` (`'card-opened'` / `'card-resolved'`). Push
   notifications subscribe to `card-opened` there.
+
+### Cleaning up the messages the old route wrote
+
+Before the route stopped writing messages, every pushed card — a board question of another seat
+included — landed as an assistant message in the conversation and stamped it as having a new
+reply. `config/letibot-cleanup-notify-messages.js` removes them, in the api container:
+
+```sh
+node config/letibot-cleanup-notify-messages.js             # dry run: prints the count per conversation
+node config/letibot-cleanup-notify-messages.js --apply     # deletes them and fixes the pointer
+```
+
+- It selects what the old route saved, by that signature alone: `isCreatedByUser: false`,
+  `sender: 'Assistant'`, `endpoint` equal to `--endpoint=<name>` (default `letibot`), and
+  `metadata.letibotDecisionId` present — the marker only the notify route wrote. A card a
+  completion saved carries no decision id and is never matched.
+- For each conversation whose `lastResponseMessageId` names a deleted row, the pointer moves to
+  the newest reply still there (with its `lastResponseAt`); with no reply left, both are unset and
+  the conversation is marked seen. A pointer naming another message is left alone.
+- Dry run is the default: without `--apply` it prints one line per conversation and deletes
+  nothing.
 
 ```sh
 LETIBOT_NOTIFY_TOKEN=$(openssl rand -hex 32)   # the same value in head-api's notify token file

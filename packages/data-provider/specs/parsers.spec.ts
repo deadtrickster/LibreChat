@@ -1268,6 +1268,27 @@ describe('isConfiguredSender', () => {
     expect(isConfiguredSender({ endpoint: EModelEndpoint.agents, model: 'gpt-4o' })).toBe(true);
   });
 
+  /* A letibot session speaks under its own name, so the sender is the model and the hover
+     label would repeat it. */
+  test('is false for a letibot session named by its model', () => {
+    const letibot = {
+      endpoint: 'letibot',
+      endpointType: EModelEndpoint.custom,
+      model: 'artifacts@box1',
+      modelDisplayLabel: 'letibot',
+    };
+    expect(getResponseSender(letibot)).toBe('artifacts@box1');
+    expect(
+      isConfiguredSender({
+        sender: 'artifacts@box1',
+        endpoint: 'letibot',
+        model: 'artifacts@box1',
+      }),
+    ).toBe(false);
+    /* With no session chosen there is no name to give, and the endpoint label stands. */
+    expect(getResponseSender({ ...letibot, model: '' })).toBe('letibot');
+  });
+
   /* A user turn is headed by the person who wrote it: no model to withhold, and its
      `User` sender would never match a derived name. */
   test('is false for a user turn whatever it carries', () => {

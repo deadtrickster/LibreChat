@@ -1526,6 +1526,7 @@ const initializeClientWithProvider = async ({
       modelDisplayLabel: endpointConfig?.modelDisplayLabel,
       modelLabel: endpointOption.model_parameters.modelLabel,
     },
+    letibotPairing: endpointConfig?.letibotPairing,
   });
 
   /** History priming uses the user's full ACL-accessible skill set (not

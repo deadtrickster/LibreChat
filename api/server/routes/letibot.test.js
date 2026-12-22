@@ -2,11 +2,17 @@ const express = require('express');
 const request = require('supertest');
 const mongoose = require('mongoose');
 const { MongoMemoryServer } = require('mongodb-memory-server');
-const { UNSEEN_REPLY_WATERMARK } = require('librechat-data-provider');
+
+// The route must never write a message for a card: count the real saves, not a stand-in.
+jest.mock('~/models', () => {
+  const actual = jest.requireActual('~/models');
+  return { ...actual, saveMessage: jest.fn((...args) => actual.saveMessage(...args)) };
+});
 
 const { createModels } = require('@librechat/data-schemas');
 createModels(mongoose);
-const Collab = require('~/server/services/Collab');
+const { letibotEvents, LETIBOT_CARD_OPENED, LETIBOT_CARD_RESOLVED } = require('@librechat/api');
+const { saveMessage } = require('~/models');
 const letibot = require('./letibot');
 
 const TOKEN = 'shared-notify-secret-not-a-real-one';
@@ -22,28 +28,32 @@ _the schema depends on it_
 Reply with an option number or its label, or reply in your own words (Reply…).
 `;
 
-const CARD_FENCE = [
+/** A board question relayed onto the session, as head-api pushes it (own cards carry no owner). */
+const BOARD_CARD = [
   '```letibot-card',
   JSON.stringify({
     version: 1,
     kind: 'question',
-    title: 'The session asks a question',
-    body: 'which database should the migration target?',
-    because: 'the schema depends on it',
+    title: 'Board question from sam@box1',
+    body: 'Ship the card dock: pin board questions too?',
+    because: 'the seat `sam@box1` asks you on its board; a seat has no head of its own',
     target: '',
     options: [
-      { number: 1, label: 'postgres', option_id: null, kind: 'choice', disabled: false },
-      { number: 2, label: 'sqlite', option_id: null, kind: 'choice', disabled: false },
+      { number: 1, label: 'pin them', option_id: null, kind: 'choice', disabled: false },
+      { number: 2, label: 'stream them', option_id: null, kind: 'choice', disabled: false },
     ],
     options_note: '',
     reply: true,
     free_text: true,
     settled: false,
     note: '',
+    owner: 'board',
+    seat: 'sam@box1',
+    board_row: 'Ship the card dock',
   }),
   '```',
   '<!-- letibot:fallback:start -->',
-  CARD.trimEnd(),
+  '**Board question from `sam@box1`**\nShip the card dock: pin board questions too?',
   '<!-- letibot:fallback:end -->',
 ].join('\n');
 
@@ -58,6 +68,27 @@ const cardBody = (over = {}) => ({
   ...over,
 });
 
+const boardCardBody = (over = {}) =>
+  cardBody({
+    decision_id: 'seat-ask:q-s-1',
+    req_id: 'seat-ask:q-s-1',
+    markdown: BOARD_CARD,
+    owner: 'board',
+    seat: 'sam@box1',
+    board_row: 'Ship the card dock',
+    ...over,
+  });
+
+const resolvedBody = (over = {}) => ({
+  type: 'resolved',
+  label: 'alice',
+  session_id: 's-0123456789abcdef',
+  model_id: 'My Session@box',
+  decision_id: 'q-s-1',
+  note: 'answered in a terminal head',
+  ...over,
+});
+
 const app = express();
 app.use(express.json());
 app.use('/api/letibot', letibot);
@@ -65,15 +96,29 @@ app.use('/api/letibot', letibot);
 const post = (body, token = TOKEN) =>
   request(app).post('/api/letibot/notify').set('Authorization', `Bearer ${token}`).send(body);
 
-async function waitFor(predicate, ms = 3000) {
-  const until = Date.now() + ms;
-  while (Date.now() < until) {
-    if (predicate()) {
-      return;
-    }
-    await new Promise((resolve) => setTimeout(resolve, 20));
+/** Every event of one kind the bus carries while `run` awaits. */
+async function eventsOf(name, run) {
+  const seen = [];
+  const listener = (event) => seen.push(event);
+  letibotEvents.on(name, listener);
+  try {
+    await run();
+    return seen;
+  } finally {
+    letibotEvents.off(name, listener);
   }
-  throw new Error('timed out waiting for a live event');
+}
+
+async function workConversation(over = {}) {
+  const { Conversation } = mongoose.models;
+  await Conversation.create({
+    conversationId: CONVO,
+    user: USER,
+    title: 'Work',
+    endpoint: 'letibot',
+    model: 'My Session@box',
+    ...over,
+  });
 }
 
 let mongoServer;
@@ -129,39 +174,42 @@ describe('/api/letibot/notify auth', () => {
     const res = await post(cardBody({ label: 'nobody' })).expect(404);
     expect(res.body.error).toMatch(/label/);
     await post(cardBody({ type: 'card', decision_id: '' })).expect(400);
+    await post(resolvedBody({ decision_id: '' })).expect(400);
   });
 });
 
 describe('/api/letibot/notify card', () => {
-  test('finds the conversation by model, saves the card markdown and marks it unread', async () => {
-    const { Conversation, Message } = mongoose.models;
-    await Conversation.create({
-      conversationId: CONVO,
-      user: USER,
-      title: 'Work',
-      endpoint: 'letibot',
-      model: 'My Session@box',
+  test('an own card announces card-opened for its conversation and saves no message', async () => {
+    const { Message } = mongoose.models;
+    await workConversation();
+    const seen = await eventsOf(LETIBOT_CARD_OPENED, async () => {
+      const res = await post(cardBody()).expect(200);
+      expect(res.body).toEqual({ ok: true, conversationId: CONVO });
     });
-    const res = await post(cardBody()).expect(200);
-    expect(res.body.conversationId).toBe(CONVO);
-    expect(res.body.duplicate).toBeUndefined();
+    expect(seen).toEqual([{ userId: USER, conversationId: CONVO, title: 'Work', reqId: 'q-s-1' }]);
+    expect(saveMessage).not.toHaveBeenCalled();
+    expect(await Message.countDocuments({ user: USER })).toBe(0);
+    // No reply was made, so the conversation is not stamped as having one.
+    const convo = await mongoose.models.Conversation.findOne({ conversationId: CONVO }).lean();
+    expect(convo.lastResponseAt).toBeUndefined();
+  });
 
-    const saved = await Message.findOne({ conversationId: CONVO, user: USER }).lean();
-    expect(saved.text).toBe(CARD);
-    expect(saved.isCreatedByUser).toBe(false);
-    expect(saved.metadata).toMatchObject({
-      letibotDecisionId: 'q-s-1',
-      letibotSessionId: 's-0123456789abcdef',
+  test('a board card of another seat is announced the same way and saves no message', async () => {
+    const { Message } = mongoose.models;
+    await workConversation();
+    const seen = await eventsOf(LETIBOT_CARD_OPENED, async () => {
+      const res = await post(boardCardBody()).expect(200);
+      expect(res.body).toEqual({ ok: true, conversationId: CONVO });
     });
-
-    const convo = await Conversation.findOne({ conversationId: CONVO, user: USER }).lean();
-    expect(convo.lastResponseAt).toBeInstanceOf(Date);
-    expect(convo.lastSeenAt.toISOString()).toBe(UNSEEN_REPLY_WATERMARK);
-    expect(await Conversation.countDocuments({ user: USER })).toBe(1);
+    expect(seen).toEqual([
+      { userId: USER, conversationId: CONVO, title: 'Work', reqId: 'seat-ask:q-s-1' },
+    ]);
+    expect(saveMessage).not.toHaveBeenCalled();
+    expect(await Message.countDocuments({ user: USER })).toBe(0);
   });
 
   test('finds a conversation stored under the session id or its short model id', async () => {
-    const { Conversation } = mongoose.models;
+    const { Conversation, Message } = mongoose.models;
     const byId = '1a2b3c4d-0000-4000-8000-000000000002';
     await Conversation.create({
       conversationId: byId,
@@ -191,6 +239,7 @@ describe('/api/letibot/notify card', () => {
       }),
     ).expect(200);
     expect(res2.body.conversationId).toBe(shortConvo);
+    expect(await Message.countDocuments({ user: USER })).toBe(0);
   });
 
   test('creates a conversation titled with the session name when none exists', async () => {
@@ -206,117 +255,68 @@ describe('/api/letibot/notify card', () => {
       title: 'Fresh Session',
       letibotSessionId: 's-new-one',
     });
-    expect(convo.lastResponseAt).toBeInstanceOf(Date);
   });
 
-  test('a repeated notification of one decision saves one message', async () => {
+  test('a repeated push of one card is announced once, as it was one message, and saves nothing', async () => {
     const { Message } = mongoose.models;
-    const first = await post(cardBody()).expect(200);
-    const second = await post(cardBody()).expect(200);
-    expect(second.body.duplicate).toBe(true);
-    expect(second.body.messageId).toBe(first.body.messageId);
-    expect(await Message.countDocuments({ user: USER })).toBe(1);
+    await workConversation();
+    // A card of its own: the announcements of the tests above are still remembered.
+    const body = cardBody({ decision_id: 'q-repeat' });
+    const seen = await eventsOf(LETIBOT_CARD_OPENED, async () => {
+      await post(body).expect(200);
+      const again = await post(body).expect(200);
+      expect(again.body).toEqual({ ok: true, duplicate: true, conversationId: CONVO });
+    });
+    expect(seen).toHaveLength(1);
+    expect(await Message.countDocuments({ user: USER })).toBe(0);
+    expect(await mongoose.models.Conversation.countDocuments({ user: USER })).toBe(1);
   });
 });
 
-describe('/api/letibot/notify live events and resolved', () => {
-  test('the card is published live and resolved edits that message', async () => {
-    const { Conversation, Message } = mongoose.models;
-    await Conversation.create({
+describe('/api/letibot/notify resolved', () => {
+  test('announces card-resolved and edits no message, not even one the old route saved', async () => {
+    const { Message } = mongoose.models;
+    await workConversation();
+    // The signature the old route left behind; a cleanup script removes these, the route must
+    // not touch them either way.
+    await Message.create({
+      messageId: 'm-legacy',
       conversationId: CONVO,
       user: USER,
-      title: 'Work',
+      isCreatedByUser: false,
+      sender: 'Assistant',
+      text: CARD,
       endpoint: 'letibot',
       model: 'My Session@box',
+      metadata: { letibotDecisionId: 'q-s-1', letibotReqId: 'q-s-1' },
     });
-    const events = [];
-    const unsubscribe = Collab.subscribe(CONVO, (event) => events.push(event));
-    try {
-      const card = await post(cardBody()).expect(200);
-      await waitFor(() =>
-        events.some((e) => e.type === 'message' && e.message?.messageId === card.body.messageId),
-      );
-
-      const resolved = await post({
-        type: 'resolved',
-        label: 'alice',
-        session_id: 's-0123456789abcdef',
-        model_id: 'My Session@box',
-        decision_id: 'q-s-1',
-        note: 'answered in a terminal head',
-      }).expect(200);
-      expect(resolved.body.updated).toBe(true);
-      expect(resolved.body.messageId).toBe(card.body.messageId);
-
-      const edited = await Message.findOne({ messageId: card.body.messageId, user: USER }).lean();
-      expect(edited.text).toContain('_(answered in a terminal head)_');
-      expect(edited.metadata.letibotResolved).toBe(true);
-      await waitFor(() =>
-        events.some(
-          (e) =>
-            e.type === 'message' &&
-            e.message?.messageId === card.body.messageId &&
-            e.message.text.includes('_(answered in a terminal head)_'),
-        ),
-      );
-
-      // A second resolved notice changes nothing, and an unknown decision answers ok with no edit.
-      await post({
-        type: 'resolved',
-        label: 'alice',
-        session_id: 's-0123456789abcdef',
-        model_id: 'My Session@box',
-        decision_id: 'q-s-1',
-      }).expect(200);
-      const still = await Message.findOne({ messageId: card.body.messageId, user: USER }).lean();
-      expect(still.text).toBe(edited.text);
-      const none = await post({
-        type: 'resolved',
-        label: 'alice',
-        session_id: 's-0123456789abcdef',
-        model_id: 'My Session@box',
-        decision_id: 'q-never-sent',
-      }).expect(200);
-      expect(none.body.updated).toBe(false);
-    } finally {
-      unsubscribe();
-    }
+    const seen = await eventsOf(LETIBOT_CARD_RESOLVED, async () => {
+      const res = await post(resolvedBody()).expect(200);
+      expect(res.body).toEqual({ ok: true, conversationId: CONVO });
+    });
+    expect(seen).toEqual([{ userId: USER, conversationId: CONVO, reqId: 'q-s-1' }]);
+    expect(saveMessage).not.toHaveBeenCalled();
+    const legacy = await Message.findOne({ messageId: 'm-legacy' }).lean();
+    expect(legacy.text).toBe(CARD);
+    expect(legacy.metadata.letibotResolved).toBeUndefined();
   });
 
-  test('a resolved notice settles the JSON fence and the content part that holds it', async () => {
-    const { Conversation, Message } = mongoose.models;
-    await Conversation.create({
-      conversationId: CONVO,
-      user: USER,
-      title: 'Work',
-      endpoint: 'letibot',
-      model: 'My Session@box',
+  test('an older sender naming the card with decision_id hears the same event', async () => {
+    await workConversation();
+    const seen = await eventsOf(LETIBOT_CARD_RESOLVED, async () => {
+      await post(resolvedBody({ req_id: undefined, note: undefined })).expect(200);
     });
-    const card = await post(cardBody({ markdown: CARD_FENCE, decision_id: 'q-fenced' })).expect(
-      200,
-    );
-    // The message a completion saves carries the card in a TEXT content part as well as text.
-    await Message.updateOne(
-      { messageId: card.body.messageId, user: USER },
-      { $set: { content: [{ type: 'text', text: CARD_FENCE }] } },
-    );
-    const resolved = await post({
-      type: 'resolved',
-      label: 'alice',
-      session_id: 's-0123456789abcdef',
-      model_id: 'My Session@box',
-      decision_id: 'q-fenced',
-      note: 'answered in a terminal head',
-    }).expect(200);
-    expect(resolved.body.updated).toBe(true);
-    const edited = await Message.findOne({ messageId: card.body.messageId, user: USER }).lean();
-    expect(edited.text).toContain('"settled":true');
-    expect(edited.text).toContain('"note":"answered in a terminal head"');
-    expect(edited.text).toContain('_(answered in a terminal head)_');
-    expect(edited.text.indexOf('_(answered in a terminal head)_')).toBeLessThan(
-      edited.text.indexOf('<!-- letibot:fallback:end -->'),
-    );
-    expect(edited.content[0].text).toContain('"settled":true');
-    expect(edited.content[0].text).toContain('"note":"answered in a terminal head"');
+    expect(seen).toEqual([{ userId: USER, conversationId: CONVO, reqId: 'q-s-1' }]);
+    expect(saveMessage).not.toHaveBeenCalled();
+  });
+
+  test('a session the account never chatted with answers ok and announces nothing', async () => {
+    const seen = await eventsOf(LETIBOT_CARD_RESOLVED, async () => {
+      const res = await post(resolvedBody({ session_id: 's-never-seen' })).expect(200);
+      expect(res.body).toEqual({ ok: true });
+    });
+    expect(seen).toEqual([]);
+    expect(await mongoose.models.Conversation.countDocuments({ user: USER })).toBe(0);
+    expect(saveMessage).not.toHaveBeenCalled();
   });
 });

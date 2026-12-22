@@ -87,25 +87,41 @@ describe('resolveSender', () => {
     ).toBe('Together');
   });
 
-  test('resolves a localized specLabel object to a plain string', () => {
+  test('heads a letibot session with its model, before any label its endpoint carries', () => {
+    const session = 'artifacts@box1';
+    const option: Partial<TEndpointOption> = {
+      endpoint: 'letibot' as EModelEndpoint,
+      endpointType: EModelEndpoint.custom,
+      model: session,
+      modelLabel: 'A Label',
+      modelDisplayLabel: 'letibot',
+    };
     expect(
       resolveSender({
-        agent: ephemeralAgent('Qwen/Qwen2.5-72B-Instruct', 'Smart Spec'),
-        specLabel: { en: 'Smart Spec', de: 'Schlaues Modell' },
-        endpointOption: customOption('Qwen/Qwen2.5-72B-Instruct', {
-          modelDisplayLabel: 'Together',
-        }),
+        agent: ephemeralAgent(session, 'A Label'),
+        specLabel: 'Spec Label',
+        endpointOption: option,
       }),
-    ).toBe('Smart Spec');
+    ).toBe(session);
+    /* Paired under another name: only the endpoint's `letibotPairing` says it is one. */
     expect(
       resolveSender({
-        agent: ephemeralAgent('Qwen/Qwen2.5-72B-Instruct', 'Together'),
-        specLabel: {},
-        endpointOption: customOption('Qwen/Qwen2.5-72B-Instruct', {
-          modelDisplayLabel: 'Together',
-        }),
+        agent: ephemeralAgent(session),
+        endpointOption: {
+          ...option,
+          endpoint: 'sessions' as EModelEndpoint,
+          modelLabel: undefined,
+        },
+        letibotPairing: true,
       }),
-    ).toBe('Together');
+    ).toBe(session);
+    /* With no model to name, the chain stands. */
+    expect(
+      resolveSender({
+        agent: ephemeralAgent(''),
+        endpointOption: { ...option, model: undefined },
+      }),
+    ).toBe('A Label');
   });
 
   test('keeps the family heuristic for a label-less custom endpoint', () => {
