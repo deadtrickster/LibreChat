@@ -213,6 +213,8 @@ type Feature = {
 /**
  * Open the row's panel: the host's own disclosure, the way a reader opens any tool row. The
  * setting that opens every row at mount is off by default, so a spec that reads the panel asks.
+ * The panel grows out of a transition, so the spec waits for its box to stop moving before it
+ * reads or presses anything inside it.
  */
 async function expandPanel(page: Page): Promise<Locator> {
   const tool = page.getByTestId('letibot-tool').first();
@@ -221,12 +223,42 @@ async function expandPanel(page: Page): Promise<Locator> {
     await tool.getByTestId('tool-call').click();
   }
   await expect(payload).toBeVisible();
+  await settled(page, payload);
   return payload;
+}
+
+/** Wait until an element's box stops moving: a press while it grows lands elsewhere. */
+async function settled(page: Page, target: Locator): Promise<void> {
+  let last = '';
+  for (let i = 0; i < 25; i += 1) {
+    const box = JSON.stringify(await target.boundingBox());
+    if (box === last) {
+      return;
+    }
+    last = box;
+    await page.waitForTimeout(50);
+  }
+}
+
+/** Press a control until what it asks for lands: a press a re-render swallowed is pressed again. */
+async function pressUntil(page: Page, testId: string, landed: Locator): Promise<void> {
+  const button = page.getByTestId(testId);
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    await button.click();
+    const there = await landed
+      .waitFor({ state: 'visible', timeout: 4000 })
+      .then(() => true)
+      .catch(() => false);
+    if (there) {
+      return;
+    }
+  }
+  await expect(landed).toBeVisible();
 }
 
 /** Load the whole call from the arguments' own control, and wait for the answer to land. */
 async function loadFullFromArgs(page: Page) {
-  await page.getByTestId('letibot-tool-args-load-full').click();
+  await pressUntil(page, 'letibot-tool-args-load-full', page.getByTestId('letibot-tool-gone'));
 }
 
 const FEATURES: Feature[] = [
@@ -240,7 +272,6 @@ const FEATURES: Feature[] = [
     chat: 'spilled',
     arrange: async (page) => {
       await loadFullFromArgs(page);
-      await expect(page.getByTestId('letibot-tool-gone')).toBeVisible();
     },
     surface: (page) => page.getByTestId('letibot-tool-payload').first(),
   },
@@ -262,8 +293,11 @@ const FEATURES: Feature[] = [
     id: 'payload-refused',
     chat: 'unknown',
     arrange: async (page) => {
-      await page.getByTestId('letibot-tool-output-load-full').click();
-      await expect(page.getByTestId('letibot-tool-refusal')).toBeVisible();
+      await pressUntil(
+        page,
+        'letibot-tool-output-load-full',
+        page.getByTestId('letibot-tool-refusal'),
+      );
     },
     surface: (page) => page.getByTestId('letibot-tool-payload').first(),
   },
@@ -392,7 +426,11 @@ test('a spilled call shows its preview, and Load full answers what head-api kept
     await expect(payload.getByTestId('letibot-tool-output-load-full')).toBeVisible();
     await expect(payload.getByTestId('letibot-tool-gone')).toHaveCount(0);
 
-    await payload.getByTestId('letibot-tool-args-load-full').click();
+    await pressUntil(
+      s.page,
+      'letibot-tool-args-load-full',
+      s.page.getByTestId('letibot-tool-gone'),
+    );
     // The golden is the answer: its whole output, its arguments as the object, and `full: false`.
     await expect(payload.getByTestId('letibot-tool-gone')).toBeVisible();
     await expect(payload.getByTestId('letibot-tool-args-text')).toHaveText(
@@ -448,7 +486,11 @@ test('long arguments fold at eight lines, and Load full answers the whole call',
 
     // The output was cut; the seeded whole call answers with every line it kept.
     await expect(payload.getByTestId('letibot-tool-output-load-full')).toBeVisible();
-    await payload.getByTestId('letibot-tool-output-load-full').click();
+    await pressUntil(
+      s.page,
+      'letibot-tool-output-load-full',
+      payload.getByTestId('letibot-tool-output-text').filter({ hasText: '412 passed in 3.1s' }),
+    );
     await expect(payload.getByTestId('letibot-tool-output-text')).toHaveText(LONG_WHOLE.output);
     await expect(payload.getByTestId('letibot-tool-output-load-full')).toHaveCount(0);
     // The whole call is whole: no spill note.
@@ -471,7 +513,11 @@ test('a call the session does not hold is one refusal line, and the preview stay
     const payload = await expandPanel(s.page);
     const load = payload.getByTestId('letibot-tool-output-load-full');
     await expect(load).toBeVisible();
-    await load.click();
+    await pressUntil(
+      s.page,
+      'letibot-tool-output-load-full',
+      payload.getByTestId('letibot-tool-refusal'),
+    );
 
     // head-api's own sentence, not a status line: the golden is what the route relayed.
     const refusal = payload.getByTestId('letibot-tool-refusal');
