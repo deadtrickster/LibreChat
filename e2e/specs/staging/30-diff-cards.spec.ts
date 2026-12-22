@@ -170,14 +170,22 @@ const LONG_EDITS: Edit[] = [
     ],
   }),
 ];
+// A version 2 fence, as head-api writes it since it carries the call's arguments too. The keys it
+// adds beyond the edits are opaque values here: the client reads both versions the same way.
 const LONG_TOOL = {
-  version: 1,
+  version: 2,
   id: 'call_edit_long',
   name: 'edit',
   target: DEEP_PATH,
   outcome: 'refused',
   summary: '2 files',
   output: '',
+  args: `{"path":"${DEEP_PATH}","old":"line 10 of the file","new":"line 13 of the file"}`,
+  args_bytes: 96,
+  args_truncated: false,
+  output_bytes: 0,
+  output_truncated: false,
+  spill: null,
   edits: LONG_EDITS,
 };
 
@@ -469,6 +477,7 @@ test('the long diff a spec seeds: cut at a line, cut by the head, and not applie
   const s = await open(browser, 'alex');
   try {
     await openChat(s, seats!.long);
+    // The fence is version 2: the keys it adds change nothing in the cards.
     const cards = s.page.getByTestId('letibot-diff');
     await expect(cards).toHaveCount(LONG_EDITS.length);
     const long = cards.nth(0);

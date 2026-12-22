@@ -331,6 +331,28 @@ describe('the diff contract', () => {
     ]);
   });
 
+  test('a version 2 tool fence reads like a version 1 one, and the keys it adds are left alone', () => {
+    const v2 = toolOf(
+      toolWith({
+        version: 2,
+        edits: [edit],
+        args: '{"path":"src/app.ts","old":"a","new":"b"}',
+        args_bytes: 41,
+        args_truncated: false,
+        output_bytes: 0,
+        output_truncated: false,
+        spill: null,
+      }),
+    );
+    expect(v2).toEqual({ ...toolOf(toolWith({ edits: [edit] })), version: 2 });
+    expect(v2).not.toHaveProperty('args');
+    expect(v2).not.toHaveProperty('spill');
+  });
+
+  test('a version the reader does not know is no contract: the fence stays text', () => {
+    expect(parseLetibotSegments(toolWith({ version: 3 }))[0].type).toBe('text');
+  });
+
   test('a diff fills in what the head left out and reads an unknown op as context', () => {
     expect(
       toolOf(

@@ -839,6 +839,11 @@ carry the same readable fallback between `letibot:fallback` markers as every oth
   at (`null` on the side that has none), and `text`. A created file reads `-0,0 +1,N`, the way
   `diff -u /dev/null f` prints it. `note` is present when the call did not apply and the two sides
   are only what it proposed (a refused edit).
+- **Fence versions.** A `letibot-tool` fence is `version` 1 or 2; 2 adds the call's arguments and
+  the sizes of what was cut of them and of the output (`args`, `args_bytes`, `args_truncated`,
+  `output_bytes`, `output_truncated`, `spill`). The edits read the same in both, the client reads
+  no key beyond them yet, and a key it does not know is ignored; another version is no contract,
+  and the fence stays text.
 - **The card** (`client/src/components/Letibot/DiffCard.tsx`) sits under the tool row, one per
   file. Its header is the path, its name kept whole and its folders cut to an ellipsis, a
   `new file` badge for a created file, and `+N -M` in the two status colours, read by a screen

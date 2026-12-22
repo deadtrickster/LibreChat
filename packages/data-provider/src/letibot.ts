@@ -228,15 +228,19 @@ function filesContract(value: unknown): LetibotFilesContract | null {
   return files.length > 0 ? { version: 1, files } : null;
 }
 
+/** The tool fence versions this reader knows. 2 adds the call's arguments and what was cut of them
+ *  and of the output; the edits read the same in both, and a key the reader does not know is ignored. */
+const TOOL_FENCE_VERSIONS: readonly unknown[] = [1, 2];
+
 function toolContract(value: unknown): LetibotToolContract | null {
-  if (!isRecord(value) || value.version !== 1) {
+  if (!isRecord(value) || !TOOL_FENCE_VERSIONS.includes(value.version)) {
     return null;
   }
   if (typeof value.name !== 'string' || value.name.length === 0) {
     return null;
   }
   return {
-    version: 1,
+    version: value.version as 1 | 2,
     id: text(value.id),
     name: value.name,
     target: text(value.target),
