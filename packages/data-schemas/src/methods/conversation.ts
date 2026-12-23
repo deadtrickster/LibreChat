@@ -55,16 +55,16 @@ import {
   createResponseConversationReplacement,
 } from './responseScope';
 import {
-  activeExpirationFilter,
-  buildRetentionVisibilityFilter,
-  createFallbackRetentionDate,
-} from '~/utils/retention';
-import {
   computeImportanceRank,
   computeImportanceScore,
   messageCharLength,
   QUIET_CONVERSATION_MAX_USER_TURNS,
 } from '~/utils/importance';
+import {
+  activeExpirationFilter,
+  buildRetentionVisibilityFilter,
+  createFallbackRetentionDate,
+} from '~/utils/retention';
 import {
   refreshChatProjectStatsForUser,
   updateChatProjectLastConversationForUser,

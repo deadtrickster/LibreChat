@@ -421,10 +421,20 @@ that score, shown as one list; Updated / Created / Title remain selectable from 
 list API (`GET /api/convos?sortBy=importance`) returns the score and the counters so other views can
 reuse them.
 
+A conversation is not importance-scored until its third user turn. Until then the list places it in
+the new-chat band: above every scored conversation, and inside the band ordered by last activity, so
+the chat you are typing in stays where you left it instead of dropping to wherever its first answer
+happened to score. The band is stored as a key of its own (`importanceRank`, the score once a chat
+has three turns) rather than computed in the query, which keeps the ranked list on one indexed field
+and on the same keyset cursor. When a chat's third turn ends the band it is ranked by its score from
+then on, and that is when it moves.
+
 Each page of the list holds 30 chats by default (Settings > Chat > Chats per page offers 20, 30, 50
 or 100) and asks for the next page only when **Load more** is clicked. Scores and missing counters
-are refreshed lazily when the list is requested, bounded per call; `node
-config/backfill-conversation-importance.js` fills the whole collection in one pass.
+are refreshed lazily when the list is requested, bounded per call; a row that already has a score but
+no rank takes part in the band on that same request. `node
+config/backfill-conversation-importance.js` fills the whole collection in one pass and drops the
+index the list paged by before the band existed.
 
 Settings > Chat > Archive quick questions is off by default. Set to a number of days, the server
 files away conversations with at most one user message, no pin, bookmark, share or project, and no
