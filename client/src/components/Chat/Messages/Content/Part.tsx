@@ -748,6 +748,7 @@ const renderers: PartRenderers = {
           alignRight={isCreatedByUser}
           width={imageFile.width}
           height={imageFile.height}
+          fileId={imageFile.file_id}
         />
       );
     },

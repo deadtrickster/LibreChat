@@ -1,7 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 import { SSE } from 'sse.js';
 import { useQueryClient } from '@tanstack/react-query';
-import { QueryKeys, PersonaQueryKeys, apiBaseUrl, request } from 'librechat-data-provider';
+import {
+  QueryKeys,
+  PersonaQueryKeys,
+  apiBaseUrl,
+  imageVersionsKey,
+  request,
+} from 'librechat-data-provider';
 import type { TCollabSettings, TConversation, TMessage, TPersona } from 'librechat-data-provider';
 import { useAuthContext } from '~/hooks/AuthContext';
 import { settingsFields } from './settings';
@@ -32,6 +38,7 @@ export type CollabEvent = {
 const EVENT_TYPES = [
   'ready',
   'selection',
+  'image_version',
   'generation',
   'generation_done',
   'human_turn',
@@ -142,6 +149,10 @@ export default function useCollabEvents(
         case 'selection':
           /* Another tab of this person changed their selection; the stream sends only theirs. */
           queryClient.invalidateQueries([QueryKeys.selection, conversationId]);
+          return;
+        case 'image_version':
+          /* An edit made a new version of a picture: the picture shows it. */
+          queryClient.invalidateQueries(imageVersionsKey(conversationId));
           return;
         case 'generation':
         case 'human_turn':

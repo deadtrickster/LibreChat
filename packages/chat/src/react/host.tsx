@@ -162,6 +162,8 @@ export type MessagePartsImageProps = {
   className?: string;
   width?: number;
   height?: number;
+  /** The stored file behind the picture, when it has one. */
+  fileId?: string;
 };
 
 /** What a part asks the host's file preview dialog to show for an attached file. */

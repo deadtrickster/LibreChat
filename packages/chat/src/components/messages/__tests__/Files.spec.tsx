@@ -60,6 +60,7 @@ describe('MessageFiles', () => {
       width: image.width,
       height: image.height,
       altText: image.filename,
+      fileId: image.file_id,
     });
   });
 

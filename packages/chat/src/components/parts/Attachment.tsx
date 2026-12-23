@@ -385,7 +385,12 @@ const TextAttachment = memo(
 const ImageAttachment = memo(({ attachment }: { attachment: TAttachment }) => {
   const [isLoaded, setIsLoaded] = useState(false);
   const renderImage = useMessagePartsHost().renderImage;
-  const { width, height, filepath = null } = attachment as TFile & TAttachmentMetadata;
+  const {
+    width,
+    height,
+    filepath = null,
+    file_id: fileId,
+  } = attachment as TFile & TAttachmentMetadata;
 
   useEffect(() => {
     setIsLoaded(false);
@@ -407,6 +412,7 @@ const ImageAttachment = memo(({ attachment }: { attachment: TAttachment }) => {
         width,
         height,
         className: 'mb-4',
+        ...(fileId ? { fileId } : {}),
       })}
     </div>
   );

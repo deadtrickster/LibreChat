@@ -115,7 +115,8 @@ describe('Image', () => {
   describe('common behavior', () => {
     it('aligns only explicitly marked images to the right', () => {
       const { rerender } = render(<Image {...defaultProps} />);
-      const wrapper = screen.getByRole('button').parentElement;
+      /* The button sits in a frame that also holds the picture's selection controls. */
+      const wrapper = screen.getByRole('button').parentElement?.parentElement;
       expect(wrapper).not.toHaveClass('ms-auto');
 
       rerender(<Image {...defaultProps} alignRight />);
