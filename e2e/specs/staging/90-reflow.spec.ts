@@ -224,6 +224,61 @@ async function setToolExpanded(page: Page, expanded: boolean) {
   }
 }
 
+/** The line a refused turn leaves in the history, as every member of the chat reads it. */
+const refusalRow = (page: Page) =>
+  page.locator('[data-system-turn="true"]').filter({ hasText: 'message was not sent' });
+
+/** The chat's opener and nothing else, so a row refused on every run shoots one refusal. */
+async function keepOnlyOpener(who: Who, id: string): Promise<void> {
+  const { api } = await apiAs(who);
+  const res = await api.get(`/api/messages/${id}`);
+  const list: { messageId: string; isCreatedByUser?: boolean }[] = res.ok() ? await res.json() : [];
+  const keep = list.find((m) => m.isCreatedByUser)?.messageId;
+  for (const m of list) {
+    if (m.messageId !== keep) {
+      const del = await api.delete(`/api/messages/${id}/${m.messageId}`);
+      expect(del.ok(), `clear ${m.messageId}: ${del.status()}`).toBeTruthy();
+    }
+  }
+}
+
+/** Edit the first turn of the chat and ask for it to run again. Forced: at a short landscape
+ *  viewport the message-navigation rail sits over the row's own Edit button. */
+async function editFirstTurnAndRerun(page: Page, next: string): Promise<void> {
+  const turn = page.locator('.user-turn').first();
+  await turn.hover();
+  await turn.getByRole('button', { name: 'Edit' }).click({ force: true });
+  await page.getByTestId('message-text-editor').fill(next);
+  await page.getByRole('button', { name: 'Update & rerun' }).click();
+}
+
+/** A media row on screen with its items loaded: nothing is fetched until the row is in view, so
+ *  the row is scrolled to first and every picture and clip is waited for. */
+async function settleMedia(page: Page, which: 'first' | 'last' = 'first') {
+  const rows = page.locator('[data-testid="attachment-images"], [data-testid="attachment-media"]');
+  const row = which === 'first' ? rows.first() : rows.last();
+  await row.scrollIntoViewIfNeeded();
+  await expect(row.first()).toBeVisible();
+  for (const img of await row.locator('button[aria-label^="View "] img').all()) {
+    await expect(img).toHaveJSProperty('complete', true, { timeout: 30_000 });
+  }
+  for (const video of await row.locator('[data-testid="attachment-video"] video').all()) {
+    await expect
+      .poll(() => video.evaluate((el) => (el as HTMLVideoElement).readyState))
+      .toBeGreaterThanOrEqual(1);
+  }
+}
+
+/** A model in the viewer: the card reads the item's bytes from the fork's route and loads its
+ *  chunk once the row is on screen; the row is scrolled to first, then the card is waited for
+ *  drawn, as the stl-stage row does. */
+async function settleMediaStl(page: Page) {
+  const card = page.getByTestId('stl-card').first();
+  await card.scrollIntoViewIfNeeded();
+  await expect(card.getByTestId('stl-viewer').locator('canvas')).toBeVisible({ timeout: 30_000 });
+  await page.waitForTimeout(1_500);
+}
+
 /**
  * The box's rooms, as the panel's owner reads them: a long id, a long line, a URL, a reply. These
  * sit above `FEATURES` because the feature table names them while the module is still evaluating.
@@ -526,6 +581,101 @@ const FEATURES: Feature[] = [
     chat: 'mermaid',
     surface: (page) => page.getByTestId('message-body').last(),
     layers: chatLayers,
+  },
+  {
+    id: 'refused-row',
+    chat: 'refused',
+    live: true,
+    surface: (page) => refusalRow(page).last(),
+    layers: chatLayers,
+    focus: false,
+  },
+  {
+    id: 'turn-refusal',
+    chat: 'refusalComposer',
+    live: true,
+    // The line under the composer appears only on the page that was refused, so this row is
+    // refused on every run, in a chat cleared back to its opener first.
+    arrange: async (page) => {
+      await keepOnlyOpener('kid', conversationId(page));
+      await page.reload();
+      await expect(refusalRow(page)).toHaveCount(0, { timeout: 30_000 });
+      await editFirstTurnAndRerun(page, `composer refusal e2e ${Date.now() % 100000}`);
+      await expect(page.getByTestId('turn-refusal')).toBeVisible({ timeout: 30_000 });
+    },
+    surface: (page) => page.getByTestId('turn-refusal'),
+    layers: chatLayers,
+    focus: false,
+  },
+  {
+    id: 'no-reply',
+    chat: 'noReply',
+    live: true,
+    surface: (page) => page.getByTestId('letibot-no-reply'),
+    layers: chatLayers,
+    focus: false,
+  },
+  {
+    // The turn that saved no parts at all: the line is the whole message, mounted by the row
+    // itself rather than by a part, so it is checked on its own.
+    id: 'silent-turn',
+    chat: 'silentTurn',
+    live: true,
+    surface: (page) => page.getByTestId('letibot-no-reply'),
+    layers: chatLayers,
+    focus: false,
+  },
+  // The media a tool made (tool-media): the shared attachment rows under the tool call, not the
+  // call's own toggle.
+  {
+    id: 'media-image',
+    chat: 'mediaImage',
+    live: true,
+    cards: {},
+    arrange: (page) => settleMedia(page),
+    surface: (page) => page.getByTestId('attachment-images').first(),
+    layers: chatLayers,
+  },
+  {
+    id: 'media-pictures',
+    chat: 'mediaPictures',
+    live: true,
+    cards: {},
+    arrange: (page) => settleMedia(page),
+    surface: (page) => page.getByTestId('attachment-images').first(),
+    layers: chatLayers,
+  },
+  {
+    id: 'media-stl',
+    chat: 'mediaFiles',
+    live: true,
+    cards: {},
+    arrange: settleMediaStl,
+    surface: (page) => page.getByTestId('stl-card').first(),
+    layers: chatLayers,
+  },
+  {
+    id: 'media-video',
+    chat: 'mediaFiles',
+    live: true,
+    cards: {},
+    arrange: (page) => settleMedia(page, 'last'),
+    surface: (page) => page.getByTestId('attachment-media').last(),
+    layers: chatLayers,
+  },
+  {
+    id: 'media-files',
+    chat: 'mediaErrors',
+    live: true,
+    cards: {},
+    arrange: (page) => settleMedia(page),
+    surface: (page) => page.getByTestId('letibot-tool').first(),
+    layers: chatLayers,
+    // A file name may cut to an ellipsis inside its row.
+    allowEllipsis: (page) => [
+      page.locator('button[aria-label="report.pdf"] div.truncate'),
+      page.locator('[data-testid="attachment-failed"] span.truncate'),
+    ],
   },
   {
     id: 'rooms-list',

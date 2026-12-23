@@ -20,12 +20,15 @@ import type { Session, Who } from './helpers';
 import { checkReflow, shoot } from './reflow';
 
 /**
- * Media a letibot tool made: a picture, a model, a clip and a file under the tool row, each brought
- * by the fork's media route with the user's own head-api key. Two chats replay head-api's own
- * completion goldens, so what the page shows is read off the golden; two more are the mock's own
- * fences: three pictures of three shapes behind a long text (nothing is fetched until the row is on
- * screen), and a file to download beside three refusals. Every surface then goes through the reflow
- * gate at every viewport in both themes, each pairing its own test.
+ * Media a letibot tool made: a picture, a model, a clip and a file, each brought by the fork's
+ * media route with the user's own head-api key and drawn by the shared attachment renderer a
+ * native tool's media is drawn by — the picture inline with the lightbox, the clip in the browser's
+ * player, the model in the 3D viewer, the file as a chip with its size and kind, and one quiet line
+ * where an item's bytes could not be read. Two chats replay head-api's own completion goldens, so
+ * what the page shows is read off the golden; two more are the mock's own fences: three pictures of
+ * three shapes behind a long text (nothing is fetched until the row is on screen), and a file to
+ * download beside three refusals. Every surface then goes through the reflow gate at every
+ * viewport in both themes, each pairing its own test.
  */
 const MOCK = process.env.E2E_MOCK_URL ?? 'http://localhost:3381';
 const SESSION = 'e2e-session@staging';
@@ -117,15 +120,7 @@ const PICTURES = {
 const ERRORS = {
   call: 'call_make_report',
   file: { name: 'report.pdf', bytes: 18432 },
-  refusals: [
-    {
-      name: 'outside-shot.png',
-      code: 'outside_workspace',
-      reason: "the file is outside the session's workspace",
-    },
-    { name: 'gone-clip.mp4', code: 'no_media', reason: 'it is no longer available' },
-    { name: 'huge-take.mp4', code: 'too_large', reason: 'it is larger than 64 MiB' },
-  ],
+  refusals: ['outside-shot.png', 'gone-clip.mp4', 'huge-take.mp4'],
 };
 
 const header = (page: Page) => page.locator('[data-chat-pane-portal="0"] > div').first();
@@ -135,8 +130,8 @@ const island = (page: Page) => page.getByTestId('letibot-card-island');
 const chatLayers = (page: Page) => [header(page), island(page), dock(page), composer(page)];
 /** A file name may cut to an ellipsis inside its row; the row keeps the name's end in a tooltip. */
 const cutNames = (page: Page) => [
-  page.locator('[data-testid="letibot-media-file"] span.truncate'),
-  page.locator('[data-testid="letibot-media-error"] span.truncate'),
+  page.locator('button[aria-label="report.pdf"] div.truncate'),
+  page.locator('[data-testid="attachment-failed"] span.truncate'),
 ];
 
 /** Reset the mock's seeded state: no open card on any seat, the default tool fence and seat list. */
@@ -154,23 +149,22 @@ type Feature = {
   /** What the page does once the chat is open. */
   arrange?: (page: Page) => Promise<void>;
   surface: (page: Page) => Locator;
+  /** A file name may cut to an ellipsis inside its row. */
+  allowEllipsis?: (page: Page) => Locator[];
 };
 
-/** The row's items all on screen: every picture and clip decoded, every refusal said. */
+/** The row's media on screen and loaded: nothing is asked for until the row is in view, so the
+ *  row is scrolled to first, then every picture and clip is waited for. */
 async function settle(page: Page, which: 'first' | 'last' = 'first') {
-  const rows = page.getByTestId('letibot-tool-media');
+  const rows = page.locator('[data-testid="attachment-images"], [data-testid="attachment-media"]');
   const row = which === 'first' ? rows.first() : rows.last();
   await row.scrollIntoViewIfNeeded();
   await expect(row.first()).toBeVisible();
-  // The row's own items, not the chat's first: the row settled last is often the second one, and
-  // the row above it stays out of view on purpose.
-  await expect(row.getByTestId('letibot-media').first()).toHaveAttribute('data-in-view', 'true');
-  await expect(row.locator('[data-status="loading"]')).toHaveCount(0, { timeout: 30_000 });
-  const images = row.locator('[data-testid="letibot-media-image"] img');
+  const images = row.locator('button[aria-label^="View "] img');
   for (const img of await images.all()) {
     await expect(img).toHaveJSProperty('complete', true, { timeout: 30_000 });
   }
-  const videos = row.locator('[data-testid="letibot-media-video"] video');
+  const videos = row.locator('[data-testid="attachment-video"] video');
   for (const video of await videos.all()) {
     await expect
       .poll(() => video.evaluate((el) => (el as HTMLVideoElement).readyState))
@@ -178,13 +172,9 @@ async function settle(page: Page, which: 'first' | 'last' = 'first') {
   }
 }
 
-/** The model in its 3D viewer. Its bytes are fetched only once the row is on screen, and the
- *  viewer card mounts only once they are there: the row is scrolled to first, then the card is
- *  waited for drawn, as 10-stl waits for an attachment's. */
+/** The model in its 3D viewer: the card reads the item's bytes from the fork's route and draws
+ *  them, as 10-stl waits for a native attachment's. */
 async function settleStl(page: Page) {
-  const model = page.getByTestId('letibot-media-model').first();
-  await model.scrollIntoViewIfNeeded();
-  await expect(model).toHaveAttribute('data-status', 'ready', { timeout: 30_000 });
   const card = page.getByTestId('stl-card').first();
   await card.scrollIntoViewIfNeeded();
   await expect(card.getByTestId('stl-viewer').locator('canvas')).toBeVisible({ timeout: 30_000 });
@@ -196,13 +186,13 @@ const FEATURES: Feature[] = [
     id: 'media-image',
     chat: 'image',
     arrange: (page) => settle(page),
-    surface: (page) => page.getByTestId('letibot-tool-media').first(),
+    surface: (page) => page.getByTestId('attachment-images').first(),
   },
   {
     id: 'media-pictures',
     chat: 'pictures',
     arrange: (page) => settle(page),
-    surface: (page) => page.getByTestId('letibot-tool-media').first(),
+    surface: (page) => page.getByTestId('attachment-images').first(),
   },
   {
     id: 'media-stl',
@@ -214,13 +204,14 @@ const FEATURES: Feature[] = [
     id: 'media-video',
     chat: 'files',
     arrange: (page) => settle(page, 'last'),
-    surface: (page) => page.getByTestId('letibot-tool-media').last(),
+    surface: (page) => page.getByTestId('attachment-media').last(),
   },
   {
     id: 'media-files',
     chat: 'errors',
     arrange: (page) => settle(page),
-    surface: (page) => page.getByTestId('letibot-tool-media').first(),
+    surface: (page) => page.getByTestId('letibot-tool').first(),
+    allowEllipsis: cutNames,
   },
 ];
 
@@ -361,7 +352,11 @@ const mediaRouteUrl = (id: string) =>
   new URL(`${MEDIA_ROUTE}${id}?endpoint=letibot&model=${encodeURIComponent(SESSION)}`, 'http://x')
     .pathname;
 
-test('the image golden: a thumbnail under the tool row, brought by the fork under the user own key', async ({
+/** The attachment's own URL for one item: the fork's route, with the session it is read from. */
+const mediaSrc = (id: string) =>
+  `${MEDIA_ROUTE}${id}?endpoint=letibot&model=${encodeURIComponent(SESSION)}`;
+
+test('the image golden: the picture is an attachment under the tool row, brought under the user own key', async ({
   browser,
 }) => {
   const mock = await pwRequest.newContext({ baseURL: MOCK });
@@ -373,22 +368,20 @@ test('the image golden: a thumbnail under the tool row, brought by the fork unde
     const tool = s.page.getByTestId('letibot-tool');
     await expect(tool).toHaveCount(1);
     await expect(tool).toHaveAttribute('data-outcome', 'ok');
-    const row = s.page.getByTestId('letibot-tool-media');
     const [fence] = GOLDENS.image.media;
     const [item] = fence.items;
-    await expect(row.getByTestId('letibot-media')).toHaveAttribute('data-call-id', fence.call_id);
 
-    // The thumbnail keeps the picture's shape before the bytes land, then shows them.
-    const thumb = row.getByTestId('letibot-media-image');
-    await expect(thumb).toHaveAttribute('data-media-id', item.id);
-    await expect(thumb).toHaveAttribute('data-status', 'ready', { timeout: 30_000 });
+    // The picture is the shared image attachment: the same button a native tool's picture is.
+    const thumb = tool.getByRole('button', { name: `View ${item.name} in dialog` });
+    await thumb.scrollIntoViewIfNeeded();
     const img = thumb.locator('img');
-    await expect(img).toHaveAttribute('width', String(item.width));
-    await expect(img).toHaveAttribute('height', String(item.height));
     await expect
-      .poll(() => img.evaluate((el) => (el as HTMLImageElement).naturalWidth))
+      .poll(() => img.evaluate((el) => (el as HTMLImageElement).naturalWidth), {
+        timeout: 30_000,
+      })
       .toBe(item.width);
-    expect(await img.getAttribute('src')).toMatch(/^blob:/);
+    expect(await img.getAttribute('src')).toBe(mediaSrc(item.id));
+    expect(await img.getAttribute('alt')).toBe(item.name);
 
     // The browser asked the fork, the fork asked head-api with the stored key, and the answer is
     // the picture: its own type, as many bytes as the fence measured, and uncached.
@@ -413,7 +406,7 @@ test('the image golden: a thumbnail under the tool row, brought by the fork unde
     );
     expect(stored).not.toContain(USER_KEY);
 
-    // The thumbnail opens the gallery over the picture; Escape closes it.
+    // The picture opens the gallery over it; Escape closes it.
     await thumb.click();
     const dialog = s.page.getByTestId('dialog-image-surface');
     await expect(dialog).toBeVisible();
@@ -436,7 +429,7 @@ test('the image golden: a thumbnail under the tool row, brought by the fork unde
   }
 });
 
-test('nothing is fetched until the row is on screen, and the row keeps its shape when it loads', async ({
+test('nothing is fetched until the row is on screen, and a sized picture keeps its box when it lands', async ({
   browser,
 }) => {
   const mock = await pwRequest.newContext({ baseURL: MOCK });
@@ -445,40 +438,24 @@ test('nothing is fetched until the row is on screen, and the row keeps its shape
   const since = Date.now() / 1000;
   try {
     await openChat(s, seats!.pictures);
-    const row = s.page.getByTestId('letibot-tool-media').first();
+    const row = s.page.getByTestId('attachment-images').first();
     await expect(row).toBeVisible();
-    await expect(row.getByTestId('letibot-media')).toHaveAttribute('data-in-view', 'false');
     await s.page.waitForTimeout(800);
 
-    // Off screen: asked for nothing, and every box is already the picture's own shape.
+    // Off screen: asked for nothing, and the sized pictures already hold their boxes.
     expect(watch.served).toEqual([]);
     expect(await mockReads(mock, since)).toEqual([]);
-    const thumbs = row.getByTestId('letibot-media-image');
+    const thumbs = row.getByRole('button', { name: /^View .* in dialog$/ });
     await expect(thumbs).toHaveCount(3);
-    for (const thumb of await thumbs.all()) {
-      await expect(thumb).toHaveAttribute('data-status', 'idle');
-      await expect(thumb).toHaveAttribute('aria-disabled', 'true');
-    }
     const boxesBefore = await thumbs.evaluateAll((els) =>
-      els.map((el) => {
-        const r = el.getBoundingClientRect();
-        return [Math.round(r.width), Math.round(r.height)];
-      }),
+      els.map((el) => Math.round(el.getBoundingClientRect().height)),
     );
-    // 160px tall each: the wide one 480:300, the square one square, and the one with no shape a
-    // square. The 1px border is inside the box, so the wide one measures 255, not 256.
-    expect(boxesBefore).toEqual([
-      [255, 160],
-      [160, 160],
-      [160, 160],
-    ]);
-    const rowBefore = (await row.boundingBox())!.height;
 
-    // On screen: each picture is asked for by its own id, and lands inside the box it reserved.
+    // On screen: each picture is asked for by its own id and lands in the box it reserved.
     await row.scrollIntoViewIfNeeded();
-    await expect(row.getByTestId('letibot-media')).toHaveAttribute('data-in-view', 'true');
-    for (const thumb of await thumbs.all()) {
-      await expect(thumb).toHaveAttribute('data-status', 'ready', { timeout: 30_000 });
+    for (const img of await thumbs.locator('img').all()) {
+      await expect(img).toHaveJSProperty('complete', true, { timeout: 30_000 });
+      expect(await img.evaluate((el) => (el as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);
     }
     const ids = PICTURES.items.map((_, slot) => mediaId(SESSION, PICTURES.call, slot));
     expect(watch.served.map((entry) => entry.url.slice(MEDIA_ROUTE.length)).sort()).toEqual(
@@ -496,13 +473,12 @@ test('nothing is fetched until the row is on screen, and the row keeps its shape
       [270, 480],
     ]);
     const boxesAfter = await thumbs.evaluateAll((els) =>
-      els.map((el) => {
-        const r = el.getBoundingClientRect();
-        return [Math.round(r.width), Math.round(r.height)];
-      }),
+      els.map((el) => Math.round(el.getBoundingClientRect().height)),
     );
-    expect(boxesAfter).toEqual(boxesBefore);
-    expect(Math.abs((await row.boundingBox())!.height - rowBefore)).toBeLessThanOrEqual(1);
+    // The two pictures the fence sized held their box; the one it could not measure grew to its own.
+    expect(boxesAfter[0]).toBe(boxesBefore[0]);
+    expect(boxesAfter[1]).toBe(boxesBefore[1]);
+    expect(boxesAfter[2]).toBeGreaterThan(boxesBefore[2]);
     await expectAlive(s);
   } finally {
     await mock.dispose();
@@ -521,33 +497,22 @@ test('the file golden: the STL in the 3D viewer, the clip in the browser player,
     await openChat(s, seats!.files);
     const tools = s.page.getByTestId('letibot-tool');
     await expect(tools).toHaveCount(2);
-    const rows = s.page.getByTestId('letibot-tool-media');
+    const rows = s.page.locator('[data-testid="stl-card"], [data-testid="attachment-media"]');
     await expect(rows).toHaveCount(2);
-    expect(
-      await rows.evaluateAll((els) =>
-        els.map((el) =>
-          el.querySelector('[data-testid="letibot-media"]')?.getAttribute('data-call-id'),
-        ),
-      ),
-    ).toEqual(GOLDENS.files.media.map((fence) => fence.call_id));
 
     // The model: the viewer card reads the item's bytes and draws them.
     const [stl] = GOLDENS.files.media[0].items;
-    const model = rows.nth(0).getByTestId('letibot-media-model');
-    await expect(model).toHaveAttribute('data-media-id', stl.id);
     await settleStl(s.page);
     await expect(s.page.getByTestId('stl-card')).toContainText('cube.stl');
     await expect(s.page.getByTestId('stl-triangles')).toContainText('1');
 
     // The clip: a native player with its controls, fed from the fork's route.
     const [clip] = GOLDENS.files.media[1].items;
-    const videoBox = rows.nth(1).getByTestId('letibot-media-video');
+    const videoBox = s.page.getByTestId('attachment-video');
     await videoBox.scrollIntoViewIfNeeded();
-    await expect(videoBox).toHaveAttribute('data-media-id', clip.id);
-    await expect(videoBox).toHaveAttribute('data-status', 'ready', { timeout: 30_000 });
     const player = videoBox.locator('video');
     await expect(player).toHaveAttribute('controls', '');
-    await expect(player).toHaveAttribute('src', /^blob:/);
+    await expect(player).toHaveAttribute('src', mediaSrc(clip.id));
     await expect
       .poll(() => player.evaluate((el) => (el as HTMLVideoElement).readyState))
       .toBeGreaterThanOrEqual(1);
@@ -559,8 +524,7 @@ test('the file golden: the STL in the 3D viewer, the clip in the browser player,
     ).toEqual([160, 90]);
 
     // Both reads went the fork's way, under the item's own type; the fence said 29 bytes but the
-    // file the route answers is the clip itself. The clip's row is on screen when the chat opens
-    // and the STL's is not, so which answer lands first is the reader's, not the page's.
+    // file the route answers is the clip itself.
     const byId = new Map(watch.served.map((entry) => [entry.url.slice(MEDIA_ROUTE.length), entry]));
     expect([...byId.keys()].sort()).toEqual([clip.id, stl.id].sort());
     expect([byId.get(stl.id)?.status, byId.get(stl.id)?.type]).toEqual([200, 'model/stl']);
@@ -590,7 +554,7 @@ test('the file golden: the STL in the 3D viewer, the clip in the browser player,
   }
 });
 
-test('a file is a named row with its size in words that downloads on ask; a refused item is one quiet line', async ({
+test('a file is a chip with its size and kind that downloads on ask; a refused item is one quiet line', async ({
   browser,
 }) => {
   const mock = await pwRequest.newContext({ baseURL: MOCK });
@@ -599,28 +563,24 @@ test('a file is a named row with its size in words that downloads on ask; a refu
   const since = Date.now() / 1000;
   try {
     await openChat(s, seats!.errors);
-    const row = s.page.getByTestId('letibot-tool-media').first();
+    const row = s.page.getByTestId('letibot-tool').first();
     await row.scrollIntoViewIfNeeded();
-    const fileId = mediaId(SESSION, ERRORS.call, 0);
-    const file = s.page.getByTestId('letibot-media-file');
-    await expect(file).toHaveAttribute('data-media-id', fileId);
-    await expect(file).toHaveAttribute('data-kind', 'file');
-    await expect(file.getByText('report.pdf')).toBeVisible();
-    await expect(file.getByTestId('letibot-media-size')).toHaveText('18 KiB');
+    const file = row.getByRole('button', { name: ERRORS.file.name });
+    await expect(file).toBeVisible();
+    await expect(file).toContainText('Document · 18.0 KB');
     await expect(file.locator('img, video')).toHaveCount(0);
 
-    // The three refusals: each one quiet line naming the item and the reason, by its code, and
-    // nothing broken in its place. The statuses are head-api's own, relayed.
-    const lines = s.page.getByTestId('letibot-media-error');
+    // The three refusals: each one quiet line naming the item, and nothing broken in its place.
+    const lines = s.page.getByTestId('attachment-failed');
     await expect(lines).toHaveCount(3);
-    for (const [index, refusal] of ERRORS.refusals.entries()) {
-      const line = lines.nth(index);
-      await expect(line).toHaveAttribute('data-code', refusal.code);
+    for (const line of await lines.all()) {
       await line.scrollIntoViewIfNeeded();
-      await expect(line).toContainText(`${refusal.name} · not shown: ${refusal.reason}`);
-      // The head's own sentence is in the tooltip, not on the line.
+      await expect(line).toHaveText(/.+ · not shown$/);
+      // The head's own sentence is not on the line: the browser could not read the refusal's body.
       await expect(line).not.toContainText('head-api');
     }
+    const said = await lines.allTextContents();
+    expect(said.map((text) => text.split(' · ')[0]).sort()).toEqual([...ERRORS.refusals].sort());
     await expect(row.locator('img, video')).toHaveCount(0);
     expect(watch.served.map((entry) => entry.status).sort()).toEqual([403, 404, 413]);
     // The route's refusals are uncached too.
@@ -628,19 +588,19 @@ test('a file is a named row with its size in words that downloads on ask; a refu
 
     // Nothing was read for the file until the download was asked for; then the PDF arrives under
     // its own name, whole.
-    const fileIdReads = (await mockReads(mock, since)).filter((entry) =>
-      entry.path.endsWith(fileId),
+    const fileId = mediaId(SESSION, ERRORS.call, 0);
+    const beforeDownload = await mockReads(mock, since);
+    expect(beforeDownload.map((entry) => entry.path.split('/').pop()).sort()).toEqual(
+      ERRORS.refusals.map((_, slot) => mediaId(SESSION, ERRORS.call, slot + 1)).sort(),
     );
-    expect(fileIdReads).toEqual([]);
-    const [download] = await Promise.all([
-      s.page.waitForEvent('download'),
-      file.getByRole('button', { name: 'Download report.pdf' }).click(),
-    ]);
+    expect(beforeDownload.some((entry) => entry.path.endsWith(fileId))).toBe(false);
+    const [download] = await Promise.all([s.page.waitForEvent('download'), file.click()]);
     expect(download.suggestedFilename()).toBe('report.pdf');
     const saved = fs.readFileSync((await download.path())!, 'utf8');
     expect(saved.startsWith('%PDF-')).toBe(true);
     expect(saved.length).toBe(597);
-    await expect(file.getByTestId('letibot-media-error')).toHaveCount(0);
+    const afterDownload = await mockReads(mock, since);
+    expect(afterDownload.filter((entry) => entry.path.endsWith(fileId))).toHaveLength(1);
     expect(watch.seen.join('\n')).not.toContain(USER_KEY);
     await expectAlive(s);
   } finally {
@@ -674,7 +634,7 @@ for (const [width, height] of VIEWPORTS) {
               feature: feature.id,
               surface,
               layers: chatLayers(s.page),
-              allowEllipsis: cutNames(s.page),
+              allowEllipsis: feature.allowEllipsis ? feature.allowEllipsis(s.page) : undefined,
             });
           } finally {
             await close(s);
