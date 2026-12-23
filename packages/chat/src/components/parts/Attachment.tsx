@@ -27,6 +27,7 @@ import {
 } from './attachmentTypes';
 import { ARTIFACT_ROW_NAV_SPACING, ROW_GLYPH_SLOT, TOOL_ROW_CLASSES } from './rows';
 import FileContainer from '../composer/files/FileContainer';
+import type { MessagePartsMediaSrc } from '../../react/host';
 import { useMessagePartsHost } from '../../react/host';
 import { toAbsoluteFilePath } from '../../core/media';
 import useExpandCollapse from './useExpandCollapse';
@@ -37,7 +38,7 @@ import { useInView } from './useInView';
 const PLACEHOLDER_ROW_CLASS = `${TOOL_ROW_CLASSES} ${ARTIFACT_ROW_NAV_SPACING} text-text-secondary text-sm`;
 
 /** A host that resolves no media source: the browser loads the path as it stands. */
-const identitySrc = (src: string): string => src;
+const identitySrc = (src: string): MessagePartsMediaSrc => ({ src, failed: false });
 
 const COLLAPSED_MAX_HEIGHT = 320;
 const OVERFLOW_TOLERANCE = 1;
@@ -429,8 +430,8 @@ const VideoAttachment = memo(({ attachment }: { attachment: TAttachment }) => {
   const [failed, setFailed] = useState(false);
   const file = attachment as TFile & TAttachmentMetadata;
   const path = file.filepath ? toAbsoluteFilePath(file.filepath, apiBaseUrl()) : '';
-  const src = (host.useMediaSrc ?? identitySrc)(path, inView);
-  if (!path || failed) {
+  const { src, failed: refused } = (host.useMediaSrc ?? identitySrc)(path, inView);
+  if (!path || failed || refused) {
     return <MediaFailed attachment={attachment} />;
   }
   return (
@@ -471,8 +472,8 @@ const AudioAttachment = memo(({ attachment }: { attachment: TAttachment }) => {
   const [failed, setFailed] = useState(false);
   const file = attachment as TFile & TAttachmentMetadata;
   const path = file.filepath ? toAbsoluteFilePath(file.filepath, apiBaseUrl()) : '';
-  const src = (host.useMediaSrc ?? identitySrc)(path, inView);
-  if (!path || failed) {
+  const { src, failed: refused } = (host.useMediaSrc ?? identitySrc)(path, inView);
+  if (!path || failed || refused) {
     return <MediaFailed attachment={attachment} />;
   }
   return (

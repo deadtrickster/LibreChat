@@ -21,6 +21,7 @@ export type {
   MessagePartMessage,
   MessagePartsMarkdownProps,
   MessagePartsImageProps,
+  MessagePartsMediaSrc,
   MessagePartsFilePreviewProps,
   MessagePartsUserTextPreferences,
   ToolCallChrome,

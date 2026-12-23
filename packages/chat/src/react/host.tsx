@@ -166,6 +166,9 @@ export type MessagePartsImageProps = {
   onError?: () => void;
 };
 
+/** A source the browser can load: empty while the bytes are on their way, `failed` when refused. */
+export type MessagePartsMediaSrc = { src: string; failed: boolean };
+
 /** What a part asks the host's file preview dialog to show for an attached file. */
 export type MessagePartsFilePreviewProps = {
   open: boolean;
@@ -223,9 +226,10 @@ export interface MessagePartsHost {
    * A URL the browser can load for an attachment's bytes. A path the app must read with its own
    * credentials comes back as an object URL once those bytes arrive; anything the browser may load
    * as it stands comes back unchanged. `enabled` is false until the row is on screen, so a row off
-   * screen asks for nothing. Absent, every source is taken as it stands.
+   * screen asks for nothing; a read the app's own client refused comes back `failed`, so the row
+   * can say the item was not shown. Absent, every source is taken as it stands.
    */
-  useMediaSrc?: (src: string, enabled: boolean) => string;
+  useMediaSrc?: (src: string, enabled: boolean) => MessagePartsMediaSrc;
   /** Renders the app's preview dialog for an attached file. */
   renderFilePreview: (props: MessagePartsFilePreviewProps) => ReactNode;
   /** Whether streamed text fades in word by word: the viewer's setting, unless motion is reduced. */
