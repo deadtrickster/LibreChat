@@ -77,6 +77,14 @@ class CounterApp(unittest.TestCase):
         ):
             self.assertIn(needle, html, needle)
 
+    def test_the_view_paints_in_the_theme_the_host_names(self):
+        # The host sends `theme` in `ui/initialize`'s hostContext and again on a
+        # host-context-changed. A View that reads only the style tokens paints a light box in a
+        # dark chat, which is what the dark reflow sheets of `mcp-app-view` caught.
+        html = server.COUNTER_VIEW_HTML
+        self.assertIn("context.theme === 'dark'", html)
+        self.assertIn("document.documentElement.style.colorScheme", html)
+
     def test_the_view_reaches_nothing_outside_the_bridge(self):
         # The sandbox serves the View with `connect-src 'none'`: a fetch would only fail in staging.
         html = server.COUNTER_VIEW_HTML
