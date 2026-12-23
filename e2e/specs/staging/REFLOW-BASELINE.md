@@ -483,9 +483,10 @@ the r728-p4 image, with the new `dock-collapsed` row and the neutral `card-*` te
 The new `dock-collapsed` row (the fold control: one `card-expand` button, `data-collapsed="true"`
 on the `card-dock` region) passes at every viewport in both themes, as do `card-line`, the five
 `dock-*` rows, both island rows, `refused-row`, `no-reply` and `silent-turn`. The `turn-refusal`
-and `session-picker` errors are on rows this branch does not draw and are the base's own; the rest
-of the reds are the rc-31 baseline's. Sheets: `~/parity-shots/r728-p4/<feature>/contact-<theme>.png`
-(64 sheets, 508 shots).
+errors at 844x390 passed when that row was rerun alone (`turn-refusal` light and dark, 5.2 s and
+4.9 s); the `session-picker` error at 768x1024 reproduces alone and is on a row this branch does
+not draw. The rest of the reds are the rc-31 baseline's. Sheets:
+`~/parity-shots/r728-p4/<feature>/contact-<theme>.png` (64 sheets, 508 shots).
 
 How this run was made: fresh staging state (`librechat-staging-r728p4` on 3560/3561, since
 `r728-p2` holds 3540/3541), `up.sh v0.8.9-31-r728p4`, `seed.sh`, then
