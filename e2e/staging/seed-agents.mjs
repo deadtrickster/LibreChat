@@ -35,6 +35,7 @@ const wanted = [
   'image_upload_mcp_imagegen',
   'image_edit_mcp_imagegen',
   'render_scad_mcp_cad',
+  'read_notes_mcp_cad',
 ];
 for (let i = 0; ; i++) {
   const tools = await call('/api/mcp/tools', { token }).catch(() => ({}));
@@ -80,7 +81,10 @@ const assistant = await agent('Mock Assistant', 'Default agent with image genera
 ]);
 const helper = await agent('Mock Helper', 'Second agent on another model', [], 'mock-chat-2');
 // Public but not a model spec, as in production: the menu must still offer it.
-await agent('CAD designer', 'Designs printable parts with OpenSCAD', ['render_scad_mcp_cad']);
+await agent('CAD designer', 'Designs printable parts with OpenSCAD', [
+  'render_scad_mcp_cad',
+  'read_notes_mcp_cad',
+]);
 // An agent whose provider is out of credit: its model answers 402 on every turn.
 const broke = await agent(
   'Broke Agent',
