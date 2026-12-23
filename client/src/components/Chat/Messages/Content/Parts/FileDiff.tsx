@@ -274,7 +274,20 @@ const DiffRevealContext = React.createContext<DiffReveal>(NoReveal);
 export function FileDiffRevealProvider({ children }: { children: React.ReactNode }) {
   const entries = useRef(new Map<string, DiffEntry[]>());
   const [paths, setPaths] = useState<ReadonlySet<string>>(() => new Set());
-  const sync = useCallback(() => setPaths(new Set(entries.current.keys())), []);
+  // A new Set for the same keys re-renders every card, and a re-rendered card registers again,
+  // which syncs again: when the keys have not changed the same object goes back so React stops.
+  const sync = useCallback(() => {
+    setPaths((previous) => {
+      const current = entries.current;
+      if (
+        previous.size === current.size &&
+        Array.from(previous).every((path) => current.has(path))
+      ) {
+        return previous;
+      }
+      return new Set(current.keys());
+    });
+  }, []);
   const register = useCallback(
     (path: string, entry: DiffEntry) => {
       entries.current.set(path, [...(entries.current.get(path) ?? []), entry]);
@@ -379,7 +392,9 @@ export default function FileDiff({
   defaultOpen?: boolean;
 }) {
   const localize = useLocalize();
-  const reveal = useFileDiffReveal();
+  // Only `register`, which never changes identity: the context value does, and an effect that
+  // depended on it would register, re-render and register again.
+  const { register } = useFileDiffReveal();
   const bodyId = useId();
   const rootRef = useRef<HTMLDivElement>(null);
   const headerRef = useRef<HTMLButtonElement>(null);
@@ -418,7 +433,7 @@ export default function FileDiff({
     if (lineCount === 0) {
       return;
     }
-    return reveal.register(path, {
+    return register(path, {
       element: rootRef.current,
       open: () => {
         setOpen(true);
@@ -426,7 +441,7 @@ export default function FileDiff({
       },
       focus: () => headerRef.current?.focus(),
     });
-  }, [path, lineCount, reveal]);
+  }, [path, lineCount, register]);
 
   useEffect(() => () => clearTimeout(copiedTimer.current ?? undefined), []);
 
