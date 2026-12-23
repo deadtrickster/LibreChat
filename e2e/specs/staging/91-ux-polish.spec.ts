@@ -109,7 +109,9 @@ const ROWS: Row[] = [
       }
       await page.getByTestId('nav-user').click();
       await page.getByTestId('nav-settings').click();
-      await expect(page.getByRole('dialog')).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Close Settings' })).toBeVisible();
+      // The dialog zooms in; measure it at rest.
+      await page.waitForTimeout(500);
     },
     surface: (p) => p.getByRole('button', { name: 'Close Settings' }),
   },
@@ -194,6 +196,7 @@ test.describe('fixes', () => {
       await atLeast40(page.getByTestId('nav-user'), 'account');
       await atLeast40(page.getByTestId('chat-filter-menu'), 'chat filter');
       await atLeast40(page.getByRole('button', { name: 'All projects' }).first(), 'all projects');
+      await atLeast40(page.getByTestId('convo-options-trigger').first(), 'conversation menu');
       const chats = await box(page.getByRole('button', { name: 'Chats', exact: true }));
       expect(chats.height, 'chats heading').toBeGreaterThanOrEqual(40);
     } finally {
@@ -225,7 +228,10 @@ test.describe('fixes', () => {
       await openSidebar(page);
       await page.getByTestId('nav-user').click();
       await page.getByTestId('nav-settings').click();
-      await atLeast40(page.getByRole('button', { name: 'Close Settings' }), 'close settings');
+      const closeButton = page.getByRole('button', { name: 'Close Settings' });
+      await expect(closeButton).toBeVisible();
+      await page.waitForTimeout(500);
+      await atLeast40(closeButton, 'close settings');
     } finally {
       await ctx.close();
     }
