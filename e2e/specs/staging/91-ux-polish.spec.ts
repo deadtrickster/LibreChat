@@ -20,7 +20,6 @@ const VIEWPORTS: [number, number][] = [
 ];
 const THEMES = ['light', 'dark'] as const;
 type Theme = (typeof THEMES)[number];
-const phone = (page: Page) => (page.viewportSize()?.width ?? 0) < 768;
 
 async function context(browser: Browser, width: number, height: number, theme: Theme) {
   const ctx = await browser.newContext({ viewport: { width, height }, hasTouch: width < 768 });
@@ -79,6 +78,8 @@ type Row = {
   layers?: (page: Page) => Locator[];
   /** Phone rows skip the wider viewports, wide rows the phones. */
   only?: 'phone' | 'wide';
+  /** False inside a modal: the stop before the surface is behind the dialog's focus trap. */
+  focus?: boolean;
 };
 
 let chatId = '';
@@ -104,9 +105,7 @@ const ROWS: Row[] = [
   {
     id: 'settings-close',
     arrange: async (page) => {
-      if (phone(page)) {
-        await openSidebar(page);
-      }
+      await openSidebar(page);
       await page.getByTestId('nav-user').click();
       await page.getByTestId('nav-settings').click();
       await expect(page.getByRole('button', { name: 'Close Settings' })).toBeVisible();
@@ -114,6 +113,7 @@ const ROWS: Row[] = [
       await page.waitForTimeout(500);
     },
     surface: (p) => p.getByRole('button', { name: 'Close Settings' }),
+    focus: false,
   },
   {
     id: 'message-toolbar',
@@ -161,11 +161,14 @@ for (const [width, height] of VIEWPORTS) {
           }
           try {
             await row.arrange?.(page);
+            await expect(row.surface(page).first()).toBeVisible();
+            await page.waitForLoadState('load');
             await shoot(page, row.id, row.id, testInfo);
             await checkReflow(page, {
               feature: row.id,
               surface: row.surface(page),
               layers: row.layers?.(page),
+              focus: row.focus,
             });
           } finally {
             await ctx.close();
