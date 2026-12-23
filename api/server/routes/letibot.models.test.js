@@ -204,9 +204,37 @@ describe('POST /api/letibot/model', () => {
 
   test("head-api's unknown_model passes through as 400", async () => {
     await storeKey();
-    headAnswers(400, { error: 'unknown_model' });
+    headAnswers(400, {
+      error: {
+        code: 'unknown_model',
+        message: '`nope` is not a provider this box knows; there are 13',
+      },
+    });
     const res = await postModel({ llm: 'nope', when: 'now' }).expect(400);
-    expect(res.body).toEqual({ error: 'unknown_model' });
+    /* The sentence is the daemon's, which is what a person can act on. */
+    expect(res.body).toEqual({
+      error: '`nope` is not a provider this box knows; there are 13',
+      code: 'unknown_model',
+    });
+  });
+
+  test('a window too small for the conversation keeps its code and both counts', async () => {
+    await storeKey();
+    headAnswers(409, {
+      error: {
+        code: 'window_too_small',
+        resident: 526000,
+        window: 262144,
+        message: 'the session holds more than that door takes',
+      },
+    });
+    const res = await postModel({ llm: 'glm-5.4', when: 'now' }).expect(409);
+    expect(res.body).toEqual({
+      error: 'the session holds more than that door takes',
+      code: 'window_too_small',
+      resident: 526000,
+      window: 262144,
+    });
   });
 
   test('a head-api crash reads 502 with its message', async () => {
@@ -249,26 +277,70 @@ describe('POST /api/letibot/mode', () => {
   });
 });
 
+describe('GET /api/letibot/modes', () => {
+  const modesUrl = `/api/letibot/modes?endpoint=${ENDPOINT}&model=${encodeURIComponent(MODEL)}`;
+  const MODES = {
+    modes: [
+      { mode: 'default', about: 'nothing goes through unasked' },
+      { mode: 'writes-allowed', about: 'writes into the project go through' },
+      { mode: 'allow-all', about: 'nothing asks, the always-ask list included' },
+    ],
+    current: 'default',
+  };
+
+  test('reads the permission points and where the session stands', async () => {
+    await storeKey();
+    headAnswers(200, MODES);
+    const res = await request(app).get(modesUrl).expect(200);
+    expect(res.body).toEqual({ current: 'default', modes: MODES.modes });
+    expect(calledUrl()).toBe(`${HEAD}/sessions/${encodeURIComponent(MODEL)}/modes`);
+    expect(calledInit().headers.authorization).toBe(`Bearer ${USER_TOKEN}`);
+    expect(calledInit().headers.authorization).not.toContain(SERVER_KEY);
+  });
+
+  test('a row with no name is dropped and a missing `about` reads as nothing', async () => {
+    await storeKey();
+    headAnswers(200, { modes: [{ mode: 'default' }, { about: 'no name' }], current: '' });
+    const res = await request(app).get(modesUrl).expect(200);
+    expect(res.body).toEqual({ current: '', modes: [{ mode: 'default', about: '' }] });
+  });
+
+  test('refuses a user with no stored key and asks head-api nothing', async () => {
+    const res = await request(app).get(modesUrl).expect(400);
+    expect(res.body.error).toBe('no_user_key');
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
 describe('GET /api/letibot/status', () => {
   const STATUS = {
-    model: MODEL,
+    state: 'running',
+    llm: 'deepseek-v4.1-flash',
+    mode: 'writes-allowed',
+    ctx: { resident: 41234, window: 262144, cached_pct: 92 },
+    turn_id: 't-1',
+    notice: { text: 'waiting on a card' },
+  };
+  const PARSED = {
+    model: '',
     llm: 'deepseek-v4.1-flash',
     state: 'running',
+    mode: 'writes-allowed',
     notice: { text: 'waiting on a card' },
-    context_tokens: 41234,
-    context_window: 262144,
+    ctx: { resident: 41234, window: 262144, cached_pct: 92 },
+    turn_id: 't-1',
   };
 
   test('reads the session status with the requesting user key', async () => {
     await storeKey();
-    headAnswers(200, STATUS);
+    headAnswers(200, { ...STATUS, model: MODEL });
     const res = await request(app).get(statusUrl).expect(200);
-    expect(res.body).toEqual(STATUS);
+    expect(res.body).toEqual({ ...PARSED, model: MODEL });
     expect(calledUrl()).toBe(`${HEAD}/sessions/${encodeURIComponent(MODEL)}/status`);
     expect(calledInit().headers.authorization).toBe(`Bearer ${USER_TOKEN}`);
   });
 
-  test('a status with no notice and no counts reads as idle and empty', async () => {
+  test('a status with no notice and no measurement reads as idle and unmeasured', async () => {
     await storeKey();
     headAnswers(200, { model: MODEL, llm: 'glm-5.4' });
     const res = await request(app).get(statusUrl).expect(200);
@@ -276,10 +348,31 @@ describe('GET /api/letibot/status', () => {
       model: MODEL,
       llm: 'glm-5.4',
       state: 'idle',
+      mode: '',
       notice: null,
-      context_tokens: null,
-      context_window: null,
+      ctx: { resident: 0, window: 0, cached_pct: 0 },
+      turn_id: null,
     });
+  });
+
+  test('a stored session with no daemon behind it reads as stopped', async () => {
+    await storeKey();
+    headAnswers(200, { ...STATUS, state: 'stopped', ctx: { resident: 0, window: 0 } });
+    const res = await request(app).get(statusUrl).expect(200);
+    expect(res.body.state).toBe('stopped');
+  });
+
+  test('an older head-api that answers the flat pair still fills the measurement', async () => {
+    await storeKey();
+    headAnswers(200, {
+      model: MODEL,
+      llm: 'glm-5.4',
+      state: 'idle',
+      context_tokens: 41234,
+      context_window: 262144,
+    });
+    const res = await request(app).get(statusUrl).expect(200);
+    expect(res.body.ctx).toEqual({ resident: 41234, window: 262144, cached_pct: 0 });
   });
 
   test('a state head-api does not name reads as idle', async () => {
@@ -308,6 +401,7 @@ describe('every session route', () => {
     await storeKey();
     const urls = [
       `/api/letibot/models?endpoint=${ENDPOINT}`,
+      `/api/letibot/modes?endpoint=${ENDPOINT}`,
       `/api/letibot/status?endpoint=${ENDPOINT}`,
     ];
     for (const url of urls) {

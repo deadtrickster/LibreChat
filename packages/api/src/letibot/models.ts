@@ -7,13 +7,15 @@
  * (`provider/model`) is a different thing, and is what the chip shows.
  */
 import type {
+  LetibotContext,
+  LetibotModeOption,
   LetibotModelOption,
   LetibotModelWhen,
   LetibotSessionState,
   LetibotStatusResponse,
 } from 'librechat-data-provider';
-import type { LetibotCardsRequest } from './cards';
 import type { HeadAnswer as LetibotHeadAnswer, LetibotHeadDeps, LetibotHeadFailure } from './head';
+import type { LetibotCardsRequest } from './cards';
 import { headCall, headError, present, resolveHeadTarget } from './head';
 
 type Failure = LetibotHeadFailure;
@@ -22,9 +24,19 @@ export type LetibotModelsResult =
   | { ok: true; current: string; models: LetibotModelOption[] }
   | Failure;
 
+/**
+ * A refusal the menu acts on beyond its sentence: `window_too_small` names both counts, so the
+ * chip can say the fix is a fold and not a retry (R705).
+ */
+export type LetibotRefusal = Failure & {
+  code?: string;
+  resident?: number;
+  window?: number;
+};
+
 export type LetibotModelSwitchResult =
   | { ok: true; current: string; applies: LetibotModelWhen }
-  | Failure;
+  | LetibotRefusal;
 
 /** head-api answers 200 when the mode is set and 202 when it raised a consent card instead. */
 export type LetibotModeResult =
@@ -33,6 +45,11 @@ export type LetibotModeResult =
   | Failure;
 
 export type LetibotStatusReadResult = { ok: true; status: LetibotStatusResponse } | Failure;
+
+/** The permission points a session can stand at, and where it stands now. */
+export type LetibotModesResult =
+  | { ok: true; modes: LetibotModeOption[]; current: string }
+  | Failure;
 
 export interface LetibotModelSwitchRequest extends LetibotCardsRequest {
   /** The LLM to switch the session to. */
@@ -52,7 +69,7 @@ const REFUSED_STATUSES = new Set([400, 401, 403, 404, 409]);
 const isWhen = (value: unknown): value is LetibotModelWhen =>
   value === 'now' || value === 'turn_end';
 const isState = (value: unknown): value is LetibotSessionState =>
-  value === 'running' || value === 'asking' || value === 'idle';
+  value === 'running' || value === 'asking' || value === 'idle' || value === 'stopped';
 
 const UNREACHABLE: Failure = { ok: false, status: 502, error: 'letibot head-api is unreachable' };
 
@@ -104,6 +121,25 @@ function refused(answer: LetibotHeadAnswer, fallback: string): Failure {
   };
 }
 
+/**
+ * A refusal with the code and the counts it carries, beside the sentence: head-api answers a
+ * refused switch as `409 {"error":{"code":"window_too_small","resident":…,"window":…,
+ * "message":"…"}}`, and the menu needs the code to tell a fold from a retry.
+ */
+function refusedWithCode(answer: LetibotHeadAnswer, fallback: string): LetibotRefusal {
+  const failure = refused(answer, fallback);
+  const row = rowOf(rowOf(answer.data).error);
+  const code = text(row.code);
+  const resident = count(row.resident);
+  const target = count(row.window);
+  return {
+    ...failure,
+    ...(code !== '' ? { code } : {}),
+    ...(resident != null ? { resident } : {}),
+    ...(target != null ? { window: target } : {}),
+  };
+}
+
 /** A model row without an id is not a model; a missing label, window or hosting has a default. */
 export function parseLetibotModels(data: unknown): {
   current: string;
@@ -140,16 +176,49 @@ export function parseLetibotModelSwitch(
   return { current: text(row.current), applies: row.applies === 'now' ? 'now' : asked };
 }
 
-/** A status row with its gaps filled: no state is idle, and what is missing is null. */
+/**
+ * A status row with its gaps filled: no state is idle, and a session that has measured nothing
+ * reads as zeros. `ctx` is head-api's row; an older answer with the flat `context_tokens` and
+ * `context_window` pair fills the same shape, so the bar draws either way.
+ */
 export function parseLetibotStatus(data: unknown): LetibotStatusResponse {
   const row = rowOf(data);
+  const ctx = rowOf(row.ctx);
+  const flatResident = count(row.context_tokens);
+  const flatWindow = count(row.context_window);
+  const ctxRow: LetibotContext = {
+    resident: count(ctx.resident) ?? flatResident ?? 0,
+    window: count(ctx.window) ?? flatWindow ?? 0,
+    cached_pct: count(ctx.cached_pct) ?? 0,
+  };
   return {
     model: text(row.model),
     llm: text(row.llm),
     state: isState(row.state) ? row.state : 'idle',
+    mode: text(row.mode),
     notice: row.notice ?? null,
-    context_tokens: count(row.context_tokens),
-    context_window: count(row.context_window),
+    ctx: ctxRow,
+    turn_id: present(row.turn_id) ? row.turn_id.trim() : null,
+  };
+}
+
+/** A mode row without a name is not a mode; its `about` may be missing, and reads as nothing. */
+export function parseLetibotModes(data: unknown): {
+  modes: LetibotModeOption[];
+  current: string;
+} {
+  const row = rowOf(data);
+  const list = Array.isArray(row.modes) ? row.modes : [];
+  return {
+    current: text(row.current),
+    modes: list.flatMap((value) => {
+      const entry = rowOf(value);
+      const mode = text(entry.mode);
+      if (mode === '') {
+        return [];
+      }
+      return [{ mode, about: text(entry.about) }];
+    }),
   };
 }
 
@@ -208,7 +277,7 @@ export async function switchLetibotModel(
     return UNREACHABLE;
   }
   if (answer.status !== 200) {
-    return refused(answer, 'letibot head-api could not switch the model');
+    return refusedWithCode(answer, 'letibot head-api could not switch the model');
   }
   return { ok: true, ...parseLetibotModelSwitch(answer.data, when) };
 }
@@ -247,6 +316,27 @@ export async function setLetibotMode(
     return { ok: true, status: 202, pendingCard: text(rowOf(answer.data).pending_card) };
   }
   return refused(answer, 'letibot head-api could not set the mode');
+}
+
+/** The permission points a session can stand at, narrowest first, and the point it stands at. */
+export async function fetchLetibotModes(
+  deps: LetibotHeadDeps,
+  request: LetibotCardsRequest,
+): Promise<LetibotModesResult> {
+  const target = await resolveSession(deps, request);
+  if (!target.ok) {
+    return target;
+  }
+  const answer = await headCall(deps, target.apiKey, sessionUrl(target, 'modes'), {
+    method: 'GET',
+  });
+  if (answer === null) {
+    return UNREACHABLE;
+  }
+  if (answer.status !== 200) {
+    return refused(answer, 'letibot head-api could not list modes');
+  }
+  return { ok: true, ...parseLetibotModes(answer.data) };
 }
 
 /** What the session is doing, which LLM it runs and how full its context is. */
