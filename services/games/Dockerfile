@@ -17,6 +17,8 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
     && echo '' > src/lib.rs \
     && cargo build --release --locked
 COPY src ./src
+# engine.rs embeds the curated bundle, so the build context needs it too.
+COPY libs ./libs
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/usr/local/cargo/git \
     --mount=type=cache,target=/build/target \
