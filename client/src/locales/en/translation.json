@@ -2251,6 +2251,7 @@
   "com_ui_client_id": "Client ID",
   "com_ui_client_secret": "Client Secret",
   "com_ui_close": "Close",
+  "com_ui_media_not_shown": "not shown",
   "com_ui_mindmap": "Mind map",
   "com_ui_mindmap_building": "Summarising your conversations…",
   "com_ui_mindmap_date": "Date",

@@ -27,6 +27,7 @@ jest.mock('@librechat/client', () => ({
 }));
 
 jest.mock('@librechat/chat/components', () => ({
+  ...jest.requireActual('@librechat/chat/components'),
   DialogImage: ({
     isOpen,
     src,

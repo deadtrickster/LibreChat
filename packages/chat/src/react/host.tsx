@@ -241,6 +241,8 @@ export type MessagePartsImageProps = {
   className?: string;
   width?: number;
   height?: number;
+  /** The bytes could not be read: the caller says so in the item's place instead of a broken frame. */
+  onError?: () => void;
 };
 
 /** A link to a file the run produced, which a markdown `/mnt/data/...` reference resolved to. */

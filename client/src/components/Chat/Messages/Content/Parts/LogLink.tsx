@@ -1,6 +1,6 @@
 import React from 'react';
-import { FileSources, sharedFileDownload, resolveAppUrl } from 'librechat-data-provider';
-import { getDownloadFilename, isHttpDownloadTarget, triggerDownload } from '~/utils';
+import { FileSources, apiBaseUrl, sharedFileDownload } from 'librechat-data-provider';
+import { getDownloadFilename, isHttpDownloadTarget, toAbsoluteFilePath, triggerDownload } from '~/utils';
 import { useMessagePartsHost } from '~/Providers/MessagePartsHostContext';
 import { useCodeOutputDownload, useFileDownload } from '~/data-provider';
 import useLocalize from '~/hooks/useLocalize';
@@ -57,7 +57,10 @@ export const useAttachmentLink = ({
 
   const useLocalDownload = isLocallyStoredSource(source) && !!file_id && !!user;
   const { refetch: downloadFromApi } = useFileDownload(user, file_id, { source });
-  const { refetch: downloadFromUrl } = useCodeOutputDownload(href);
+  /* A served path (`/api/…`, a head's media route) carries the API base, as a picture does; an
+   * absolute address is already the URL to read. */
+  const target = toAbsoluteFilePath(href, apiBaseUrl());
+  const { refetch: downloadFromUrl } = useCodeOutputDownload(target);
   const downloadFilename = getDownloadFilename(filename, file_id, source);
 
   /**
@@ -83,8 +86,8 @@ export const useAttachmentLink = ({
         return true;
       }
 
-      if (!useLocalDownload && isHttpDownloadTarget(href)) {
-        triggerDownload(href, downloadFilename);
+      if (!useLocalDownload && isHttpDownloadTarget(target)) {
+        triggerDownload(target, downloadFilename);
         return true;
       }
 

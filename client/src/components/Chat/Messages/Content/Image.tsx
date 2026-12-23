@@ -1,7 +1,7 @@
-import React, { useState, useRef, useMemo, useEffect, useCallback } from 'react';
+import React, { useState, useMemo, useEffect, useCallback } from 'react';
 import { Skeleton } from '@librechat/client';
 import { apiBaseUrl } from 'librechat-data-provider';
-import { DialogImage } from '@librechat/chat/components';
+import { DialogImage, useInView } from '@librechat/chat/components';
 import type { DialogImageEntry } from '@librechat/chat/components';
 import type { TFile } from 'librechat-data-provider';
 import type { GalleryMediaItem } from '~/utils/mediaGallery';
@@ -37,6 +37,7 @@ const Image = ({
   args,
   width,
   height,
+  onError,
 }: {
   imagePath: string;
   altText: string;
@@ -51,10 +52,13 @@ const Image = ({
   };
   width?: number;
   height?: number;
+  /** The bytes could not be read: the caller says so in the item's place. */
+  onError?: () => void;
 }) => {
   const [isOpen, setIsOpen] = useState(false);
   const [galleryIndex, setGalleryIndex] = useState(0);
-  const triggerRef = useRef<HTMLButtonElement>(null);
+  /** The picture is asked for once it comes near the viewport; the button keeps its box until then. */
+  const [triggerRef, inView] = useInView<HTMLButtonElement>('300px');
   const gallery = useGalleryMedia();
   const openStl = useGalleryOpenStl();
   const localize = useLocalize();
@@ -133,7 +137,7 @@ const Image = ({
   const dims = width && height ? { width, height } : dimensionCache.get(absoluteImageUrl);
   const hasDimensions = !!(dims?.width && dims?.height);
   const heightStyle = hasDimensions ? computeHeightStyle(dims.width, dims.height) : undefined;
-  const showSkeleton = hasDimensions && !paintedUrls.has(absoluteImageUrl);
+  const showSkeleton = hasDimensions && (!inView || !paintedUrls.has(absoluteImageUrl));
 
   return (
     <div className={alignRight ? 'ms-auto' : undefined}>
@@ -153,8 +157,9 @@ const Image = ({
         {showSkeleton && <Skeleton className="absolute inset-0" aria-hidden="true" />}
         <img
           alt={altText}
-          src={absoluteImageUrl}
+          src={inView ? absoluteImageUrl : undefined}
           onLoad={() => paintedUrls.add(absoluteImageUrl)}
+          onError={onError}
           className={cn(
             'relative block text-transparent',
             hasDimensions
