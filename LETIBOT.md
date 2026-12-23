@@ -10,6 +10,14 @@ A stack on top of LibreChat v0.8.9. Each patch is one commit with its tests.
   project `librechat`.
 - **Follow later edits.** A shared artifact is republished when its message is saved again, so the
   link shows the latest version. Shares are tracked in the Mongo collection `artifactd_shares`.
+- **An edit of a shared artifact reaches its chat.** artifactd posts every viewer edit to
+  `POST /api/artifacts/edited` under a bearer it holds (`ARTIFACTD_NOTIFY_TOKEN`), and LibreChat
+  sends the edit line as the operator's own prompt into the chat the artifact came from: the
+  publish meta carries the origin (`kind: librechat`, conversation, user, message, identifier), and
+  a letibot origin is woken only when its session is remote-controlled and bound to that chat —
+  anything else is skipped and named in the answer. `POST /api/artifacts/edit-check` answers the
+  viewer that same question before it offers an edit. Neither route takes a key from the browser;
+  a token that is not configured is a 503 and another bearer is a 401.
 - **GLM tool calls.** GLM streams its first tool-call delta without a `role`; LangChain then builds
   a chunk type that drops `tool_calls` and the tool never runs. For GLM endpoints a missing role
   defaults to `assistant`, and GLM reasoning is replayed in tool loops as for DeepSeek.
@@ -534,6 +542,8 @@ Server-side env for the Share button:
 
 - `ARTIFACTD_URL` - base URL of the artifactd server
 - `ARTIFACTD_TOKEN` - its publish token
+- `ARTIFACTD_NOTIFY_TOKEN` - the bearer artifactd presents on `POST /api/artifacts/edited` and
+  `POST /api/artifacts/edit-check`; unset, both answer 503
 
 The mermaid render service runs as its own container (see `services/mermaid-render/`):
 
