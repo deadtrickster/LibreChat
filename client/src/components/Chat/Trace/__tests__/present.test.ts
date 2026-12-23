@@ -305,10 +305,10 @@ describe('presentRecord', () => {
 
     expect(of('round-1')).toMatchObject({
       title: 'com_ui_trace_role_tools_count 2',
-      preview: 'com_ui_tool_name_web_search, search_code',
+      preview: 'com_ui_tool_name_web_search, Search Code',
       toolNames: ['web_search', 'search_code_mcp_github'],
     });
-    expect(of('round-1').calls?.[1]).toMatchObject({ title: 'search_code', caption: 'github' });
+    expect(of('round-1').calls?.[1]).toMatchObject({ title: 'Search Code', caption: 'github' });
     expect(of('round-2')).toMatchObject({
       title: 'com_ui_tool_name_read_file',
       preview: 'path: a.ts',
@@ -325,4 +325,31 @@ describe('presentRecord', () => {
       agent: null,
     });
   });
+
+  /** The ledger's row title is a chat surface: the id belongs in the details slot, not the title. */
+  it.each(['brave_web_search', 'brave_web_search_mcp_brave-search'])(
+    'names a %s round by its label, never by its raw id',
+    (name) => {
+      const brave = {
+        ...response,
+        content: [
+          { type: ContentTypes.TEXT, text: 'Looking.' },
+          { type: ContentTypes.TOOL_CALL, tool_call: { name, args: { query: 'letibot' } } },
+          { type: ContentTypes.TOOL_CALL, tool_call: { name: 'search_code_mcp_github', args: {} } },
+          { type: ContentTypes.TEXT, text: 'One more.' },
+          { type: ContentTypes.TOOL_CALL, tool_call: { name, args: { query: 'letibot' } } },
+          { type: ContentTypes.TEXT, text: 'Done.' },
+        ],
+      } as unknown as TMessage;
+      const { of } = present([brave]);
+      const single = of('round-2');
+      const pair = of('round-1');
+
+      expect(single).toMatchObject({ title: 'Web Search' });
+      expect(single.preview ?? '').not.toMatch(/brave_web_search/);
+      expect(single.technicalName).toBe('tool-dispatch');
+      expect(pair.calls?.[0]).toMatchObject({ title: 'Web Search' });
+      expect(pair.preview ?? '').not.toMatch(/brave_web_search/);
+    },
+  );
 });

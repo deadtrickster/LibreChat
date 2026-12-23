@@ -114,6 +114,25 @@ describe('letibot message segments', () => {
     expect(text).toContain('1. postgres');
   });
 
+  test('a tool fence names the call and, when it says so, what to call it', () => {
+    const labelled = `x\n\`\`\`letibot-tool\n${JSON.stringify({
+      ...toolJson,
+      name: 'brave_web_search',
+      label: 'Searching the web for letibot',
+    })}\n\`\`\``;
+    const segment = parseLetibotSegments(labelled).find((s) => s.type === 'tool');
+    if (!segment || segment.type !== 'tool') {
+      throw new Error('expected a tool segment');
+    }
+    expect(segment.tool.name).toBe('brave_web_search');
+    expect(segment.tool.label).toBe('Searching the web for letibot');
+    /** A fence from before the key existed reads as an unlabelled one, never as `undefined`. */
+    expect(parseLetibotSegments(toolBlock).find((s) => s.type === 'tool')).toMatchObject({
+      type: 'tool',
+      tool: { label: '' },
+    });
+  });
+
   test('an incomplete tool fence is hidden; a card fence is already its line, filling in as it arrives', () => {
     expect(parseLetibotSegments('before\n```letibot-tool\n{"version":1,"name":"read"')).toEqual([
       { type: 'text', text: 'before' },

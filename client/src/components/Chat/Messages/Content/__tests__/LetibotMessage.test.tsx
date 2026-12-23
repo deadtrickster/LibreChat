@@ -228,6 +228,36 @@ describe('letibot message rendering', () => {
     expect(screen.getByTestId('letibot-tool')).toHaveAttribute('data-outcome', 'failed');
   });
 
+  /** A row's visible text is a chat surface: the id the fence carries stays on `name`. */
+  test('a tool row is labelled, not named by its raw id', () => {
+    renderMessage(
+      ['```letibot-tool', JSON.stringify({ ...toolJson, name: 'brave_web_search' }), '```'].join(
+        '\n',
+      ),
+    );
+    const row = screen.getByTestId('native-tool');
+    expect(row).toHaveAttribute('data-name', 'brave_web_search');
+    expect(row.getAttribute('data-args')).toContain('Web Search');
+    expect(row.getAttribute('data-args')).not.toContain('brave_web_search');
+  });
+
+  test("the fence's own label is what the row says", () => {
+    renderMessage(
+      [
+        '```letibot-tool',
+        JSON.stringify({
+          ...toolJson,
+          name: 'brave_web_search',
+          label: 'Searching the web for letibot',
+        }),
+        '```',
+      ].join('\n'),
+    );
+    const args = screen.getByTestId('native-tool').getAttribute('data-args') ?? '';
+    expect(args).toContain('Searching the web for letibot');
+    expect(args).not.toContain('brave_web_search');
+  });
+
   test('a settled card reads answered and takes no action; the turn is done', () => {
     renderMessage(cardBlock({ ...cardJson, settled: true, note: 'answered in a terminal head' }));
     expect(screen.queryByRole('button')).toBeNull();
