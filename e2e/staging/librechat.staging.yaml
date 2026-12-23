@@ -35,6 +35,15 @@ mcpServers:
       Authorization: 'Bearer staging'
     timeout: 60000
     requiresOAuth: false
+  # Two tools the person approves; `approval_secret` also needs a value typed on the card.
+  probe:
+    type: streamable-http
+    url: http://mock:8000/probe/mcp
+    title: Approval probe
+    headers:
+      Authorization: 'Bearer staging'
+    timeout: 60000
+    requiresOAuth: false
 
 memory:
   personalize: true
@@ -56,6 +65,15 @@ endpoints:
     - 'mock:9'
   agents:
     capabilities: ["deferred_tools", "execute_code", "file_search", "web_search", "artifacts", "subagents", "actions", "context", "skills", "memory", "ask_user_question", "tools", "ocr"]
+    # Only the probe pauses: every other tool runs as before, so no other spec waits on a card.
+    toolApproval:
+      enabled: true
+      mode: bypass
+      allowAlways: true
+      ask:
+        - 'mcp:probe:approval_*'
+      valueEntry:
+        - 'mcp:probe:approval_secret'
     titleConvo: true
     titleEndpoint: 'Titles'
     titleModel: 'mock-title'
