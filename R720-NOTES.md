@@ -101,4 +101,31 @@ The image is `local/librechat-artifactd:v0.8.9-30-r720`, built with
 this box; `~/bin/artifactd` is the unrelated artifact host). The frontend build takes 4 min of the
 6 min total, and the lazy-chunk-guard passes.
 
+### What the run said
+
+On image `c07461be4d3f` (`BUILD_COMMIT` = the branch tip): **2 passed**. The collapsed row reads
+`Web Search: letibot harness · ok`, no text on the page — transcript, composer, dock — contains
+`brave_web_search`, and the expanded detail's `code` still shows the id.
+
+The reflow rows were re-run with the same stack (`… run.sh v0.8.9-30-r720 90-reflow -g tool-row`,
+32 cells): **unchanged from `REFLOW-BASELINE.md`**, cell for cell and reason for reason —
+`fail: taps` at 320x640, 375x667 and 390x844 for both `tool-row-collapsed` and
+`tool-row-expanded`, pass from 768 up, with the same five distinct short-tap lines. The baseline
+needs no edit, because the letibot row already rendered the label (`Read: <target>`) before this
+branch: only the fence's own `label` is new text on that surface, and the reflow fence has none.
+
+## Where the suites stand at the tip
+
+- `packages/chat`: 242 suites / 3835 tests, all pass.
+- `client` over `src/components/Chat src/components/Responses src/components/MCPUIResource
+  src/components/Share`: 196 suites, 3011 tests, 3 failed — all three are
+  `src/components/Chat/Messages/Content/__tests__/SearchContent.spec.tsx` ("No QueryClient set",
+  from `FallbackSwitchActions` calling `useGetStartupConfig`). Pre-existing: both files are
+  md5-identical to the untouched drawers worktree and the same three fail there.
+- `client` typecheck 5 errors, `packages/chat` typecheck 4 — the baseline above, unchanged by
+  this branch.
+- `prettier --check` clean on every changed file; `eslint` exit 0 on them.
+
+
+
 
