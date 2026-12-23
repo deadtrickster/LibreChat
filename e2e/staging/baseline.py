@@ -21,6 +21,7 @@ CHECKS = OrderedDict(
         ("layers overlap", "overlap"),
         ("tap targets under", "taps"),
         ("text cut", "text-cut"),
+        ("too narrow", "narrow"),
         ("focus ring:", "focus"),
     ]
 )

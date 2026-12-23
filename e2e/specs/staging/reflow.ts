@@ -13,6 +13,10 @@ export type ReflowOptions = {
   allowScroll?: Locator[];
   /** Elements whose text may be cut without an ellipsis. */
   allowEllipsis?: Locator[];
+  /** Elements inside the surface that must keep a stated share of it: a squeezed flex item keeps
+   *  its box while its text collapses to nothing, and an empty box has nothing to scroll, so no
+   *  other check here can see it. `surfaceWidth` is the surface's own width in CSS pixels. */
+  minWidth?: (page: Page, surfaceWidth: number) => { locator: Locator; px: number; what: string }[];
   /** False for a surface of plain text with no control in it: the Tab key has no reason to stop. */
   focus?: boolean;
 };
@@ -33,11 +37,12 @@ type Measured = {
   layers: El[];
   allowScroll: El[];
   allowEllipsis: El[];
+  minWidths: { el: El; px: number; what: string }[];
 };
 
 /**
  * The geometry checks, all read in one pass: page scroll, containment, layer overlap, tap
- * targets and cut text. Runs in the page, so it closes over nothing.
+ * targets, cut text and the stated minimum widths. Runs in the page, so it closes over nothing.
  */
 function measureInPage(input: Measured): string[] {
   // The page runs this function from its source alone: nothing from the module comes along.
@@ -240,20 +245,46 @@ function measureInPage(input: Measured): string[] {
     }),
   );
 
+  // 6. Elements that must keep a stated minimum width: a squeezed control keeps its box while its
+  //    text collapses, and an empty box has nothing to scroll, so no check above can see it.
+  add(
+    'too narrow',
+    input.minWidths.flatMap(({ el, px, what }) => {
+      const target = el as HTMLElement;
+      if (!shown(target)) {
+        return [];
+      }
+      const width = target.getBoundingClientRect().width;
+      if (width >= px - 0.5) {
+        return [];
+      }
+      const testid = target.getAttribute('data-testid');
+      return [
+        `${what}${testid ? ` [${testid}]` : ''} is ${Math.round(width)}px wide, under ${px}px`,
+      ];
+    }),
+  );
+
   return failures;
 }
 
-/** Put the focus on the element the Tab key reaches just before the surface, or nowhere when the
- *  surface holds the page's first stop. Sent to the page as source, so it closes over nothing: the
- *  selector lives in its body. */
+/** Put the focus on the element the Tab key reaches just before the surface, or put the Tab key's
+ *  starting point back at the top when the surface holds the page's first stop. Sent to the page as
+ *  source, so it closes over nothing: the selector lives in its body. */
 function focusBefore(surface: El): 'focused' | 'start' | 'none' {
   const el = surface as HTMLElement;
   const focusable =
     'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), ' +
     'select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"]), ' +
     '[contenteditable="true"]';
-  const shown = (node: Element): node is HTMLElement =>
-    node instanceof HTMLElement && node.getClientRects().length > 0;
+  const shown = (node: Element): node is HTMLElement => {
+    if (!(node instanceof HTMLElement) || node.getClientRects().length === 0) {
+      return false;
+    }
+    /** A closed drawer keeps its boxes (visibility: hidden, inert) and the Tab key never stops in
+     *  it, so counting them put the walk's start on a stop that cannot take focus at all. */
+    return getComputedStyle(node).visibility !== 'hidden' && node.closest('[inert]') == null;
+  };
   const stops = Array.from(document.querySelectorAll(focusable)).filter(shown);
   const first = stops.find((stop) => el.contains(stop));
   if (!first) {
@@ -264,7 +295,19 @@ function focusBefore(surface: El): 'focused' | 'start' | 'none' {
     before.focus();
     return 'focused';
   }
-  (document.activeElement as HTMLElement | null)?.blur?.();
+  /** The app puts focus in its composer when a chat opens, and Chromium keeps continuing Tab from
+   *  wherever focus last was, blurred or not: from a bare blur the next Tab ran past the surface to
+   *  the composer. Focusing the document element puts the starting point back at the top, so the
+   *  surface's own first stop is the next one Tab reaches. */
+  const root = document.documentElement;
+  const previous = root.getAttribute('tabindex');
+  root.setAttribute('tabindex', '-1');
+  root.focus();
+  if (previous == null) {
+    root.removeAttribute('tabindex');
+  } else {
+    root.setAttribute('tabindex', previous);
+  }
   return 'start';
 }
 
@@ -324,8 +367,9 @@ async function focusRingFailures(page: Page, surface: ElementHandle<El>): Promis
 /**
  * The reflow gate for one UI surface: the page stays put sideways, the surface stays inside the
  * viewport, the layers passed in do not cover one another, taps are 40x40 on a phone, no text is
- * cut without an ellipsis or a scroll, and the keyboard's first stop in the surface shows a focus
- * ring. Every check runs; the failures name the element and the pixels.
+ * cut without an ellipsis or a scroll, every element a caller named keeps its stated width, and
+ * the keyboard's first stop in the surface shows a focus ring. Every check runs; the failures
+ * name the element and the pixels.
  */
 export async function checkReflow(page: Page, opts: ReflowOptions): Promise<void> {
   const { feature, surface } = opts;
@@ -355,12 +399,20 @@ export async function checkReflow(page: Page, opts: ReflowOptions): Promise<void
   const layers = await resolve(opts.layers);
   const allowScroll = await resolve(opts.allowScroll);
   const allowEllipsis = await resolve(opts.allowEllipsis);
+  const surfaceWidth = (await target.boundingBox())?.width ?? 0;
+  const minWidths: { el: ElementHandle<El>; px: number; what: string }[] = [];
+  for (const want of opts.minWidth?.(page, surfaceWidth) ?? []) {
+    for (const el of await resolve([want.locator])) {
+      minWidths.push({ el, px: want.px, what: want.what });
+    }
+  }
 
   const failures = await page.evaluate(measureInPage, {
     surface: target,
     layers,
     allowScroll,
     allowEllipsis,
+    minWidths,
   });
   if (opts.focus !== false) {
     failures.push(...(await focusRingFailures(page, target)));
