@@ -43,12 +43,19 @@ const chrome: ToolCallChrome = {
   renderAttachments: () => null,
 };
 
-function Host({ children }: { children: React.ReactNode }): React.ReactElement {
+function Host({
+  children,
+  labelTitles = {},
+}: {
+  children: React.ReactNode;
+  labelTitles?: ToolCallChrome['labelTitles'];
+}): React.ReactElement {
+  const hostChrome = labelTitles === chrome.labelTitles ? chrome : { ...chrome, labelTitles };
   return (
     <MessagePartsHostProvider
       host={createMessagePartsHost({
         useAutoExpandTools: () => false,
-        useToolCallChrome: () => chrome,
+        useToolCallChrome: () => hostChrome,
       })}
     >
       {children}
@@ -90,6 +97,46 @@ describe('a callee’s own tool part on the native row', () => {
       </Host>,
     );
     expect(screen.getByTestId('progress-text')).toHaveTextContent('com_ui_tool_name_code');
+  });
+
+  it('keeps a title from the part’s own rawName when the bridged name says nothing', () => {
+    render(
+      <Host>
+        <ToolCall
+          name=""
+          rawName="mcp__cad__render_scad"
+          args="{}"
+          output=""
+          initialProgress={1}
+          isSubmitting={false}
+          runStepStatus="completed"
+        />
+      </Host>,
+    );
+    const title = screen.getByTestId('progress-text');
+    expect((title.textContent ?? '').replace(/\s+/g, ' ').trim()).not.toBe('');
+    expect(title).toHaveTextContent('mcp__cad__render_scad');
+  });
+
+  it('names the call before the catalog loads and refines it when the title arrives', () => {
+    const row = (labelTitles: ToolCallChrome['labelTitles']) => (
+      <Host labelTitles={labelTitles}>
+        <ToolCall
+          name="render_scad_mcp_cad"
+          args='{"name":"cube"}'
+          output="rendered"
+          initialProgress={1}
+          isSubmitting={false}
+          runStepStatus="completed"
+        />
+      </Host>
+    );
+    const { unmount } = render(row({}));
+    expect(screen.getByTestId('progress-text')).toHaveTextContent('Render Scad');
+    unmount();
+
+    render(row({ tools: { render_scad_mcp_cad: 'Render CAD model' }, servers: { cad: 'CAD' } }));
+    expect(screen.getByTestId('progress-text')).toHaveTextContent('Render CAD model');
   });
 
   it('draws the caller’s panel body in place of the host’s, when the call has no own output', () => {

@@ -8,6 +8,7 @@ import path from 'path';
 import { ContentTypes, ToolCallTypes, letibotMediaPath } from 'librechat-data-provider';
 import type { TMessageContentParts } from 'librechat-data-provider';
 import {
+  bridgeMCPToolName,
   bridgeToolName,
   createLetibotStreamMapper,
   foldLetibotEvents,
@@ -356,6 +357,38 @@ describe('the tool-name bridge', () => {
     expect(bridgeToolName('read_file')).toBe('read_file');
     expect(bridgeToolName('web_search')).toBe('web_search');
     expect(bridgeToolName('mcp_thing')).toBe('mcp_thing');
+  });
+
+  it('reads a mounted MCP id as the registry’s own key, server and all', () => {
+    expect(bridgeMCPToolName('mcp__cad__render_scad')).toBe('render_scad_mcp_cad');
+    expect(bridgeMCPToolName('mcp__oracle__ask_code')).toBe('ask_code_mcp_oracle');
+    /** A server name tool keys escape is normalized the way the registry's keys are. */
+    expect(bridgeMCPToolName('mcp__my server__do_it')).toBe('do_it_mcp_my_server');
+    expect(bridgeMCPToolName('mcp__cad')).toBeNull();
+    expect(bridgeMCPToolName('mcp__cad__')).toBeNull();
+    expect(bridgeMCPToolName('read')).toBeNull();
+    expect(bridgeToolName('mcp__cad__render_scad')).toBe('render_scad_mcp_cad');
+  });
+
+  it('keeps the head’s own id beside the bridged name on the part', () => {
+    const contract = {
+      version: 2,
+      id: 'call_cube_1',
+      name: 'mcp__cad__render_scad',
+      target: 'cube',
+      outcome: 'ok',
+      output: 'rendered cube\n',
+      args: { name: 'cube' },
+      args_bytes: 15,
+      args_truncated: false,
+      output_bytes: 14,
+      output_truncated: false,
+    };
+    const [part] = mapLetibotContent(`${fence('tool', contract)}\n`, OPTIONS).parts;
+    const toolCall = part.type === ContentTypes.TOOL_CALL ? part.tool_call : undefined;
+    expect(toolCall?.name).toBe('render_scad_mcp_cad');
+    expect(toolCall?.rawName).toBe('mcp__cad__render_scad');
+    expect(toolCall?.target).toBe('cube');
   });
 
   it('draws apply_patch as create_file only when it creates files and removes nothing', () => {
