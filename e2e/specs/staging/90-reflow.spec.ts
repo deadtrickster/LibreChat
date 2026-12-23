@@ -228,6 +228,7 @@ type Seats = {
   mermaid: string;
   mcpApp: string;
   games: string;
+  proposal: string;
   refused: string;
   refusalComposer: string;
   noReply: string;
@@ -758,6 +759,30 @@ const FEATURES: Feature[] = [
     focus: false,
   },
   {
+    id: 'proposal-view',
+    chat: 'proposal',
+    surface: (page) => page.getByTestId('proposal-card').last(),
+    layers: chatLayers,
+  },
+  {
+    id: 'proposal-edit',
+    chat: 'proposal',
+    // The editor open on a longer draft: prose wraps in the monospace commit editor and the
+    // buttons stay on screen.
+    arrange: async (page) => {
+      const card = page.getByTestId('proposal-card').last();
+      await card.getByTestId('proposal-edit').click();
+      await card
+        .getByTestId('proposal-editor')
+        .fill(
+          `Keep the return path through login\n\n${BODY_200}\n\nRefs: #12, signed-off-by the release checklist owner`,
+        );
+      await expect(card.getByTestId('proposal-done')).toBeVisible();
+    },
+    surface: (page) => page.getByTestId('proposal-card').last(),
+    layers: chatLayers,
+  },
+  {
     id: 'refused-row',
     chat: 'refused',
     live: true,
@@ -1053,7 +1078,7 @@ const SEATS_FILE = path.join(process.env.E2E_REPORT_DIR ?? os.tmpdir(), 'reflow-
 let seats: Seats | null = null;
 
 test.beforeAll(async ({ browser }) => {
-  /* Nineteen chats, one turn each on a cold stack: the hook's own timeout, not a test's, since the
+  /* Twenty chats, one turn each on a cold stack: the hook's own timeout, not a test's, since the
      default 120 s ran out on the last of them. */
   test.setTimeout(300_000);
   const mock = await pwRequest.newContext({ baseURL: MOCK });
@@ -1064,7 +1089,7 @@ test.beforeAll(async ({ browser }) => {
   const existing: APIResponse[] = saved
     ? await Promise.all(Object.values(saved).map((id) => api.get(`/api/convos/${id}`)))
     : [];
-  if (saved && existing.length === 24 && existing.every((res) => res.ok())) {
+  if (saved && existing.length === 25 && existing.every((res) => res.ok())) {
     seats = saved;
     return;
   }
@@ -1192,6 +1217,9 @@ test.beforeAll(async ({ browser }) => {
   made.games = await startChat(s, 'e2e-game a 10x10 sea battle with five ships', {
     url: `/c/new?agent_id=${gameMaker}`,
     until: 'Game on screen',
+  });
+  made.proposal = await startChat(s, 'write the commit message e2e-proposal', {
+    until: 'Edit it, or press Done',
   });
 
   // The line a refused turn leaves: a shared chat answers only when the bot is mentioned, so a

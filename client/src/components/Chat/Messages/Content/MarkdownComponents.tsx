@@ -13,6 +13,7 @@ import { useMessagePartsHost } from '~/Providers/MessagePartsHostContext';
 import { useCodeBlockContext, useMediaContext } from '~/Providers';
 import CodeBlock from '~/components/Messages/Content/CodeBlock';
 import DrawioCard from '~/components/Messages/Content/Drawio';
+import ProposalCard from '~/components/Messages/Content/Proposal/ProposalCard';
 import useHasAccess from '~/hooks/Roles/useHasAccess';
 import { useFileDownload } from '~/data-provider';
 import { isDrawioLang } from '~/utils/drawio';
@@ -22,7 +23,16 @@ type TCodeProps = {
   inline?: boolean;
   className?: string;
   children: React.ReactNode;
+  /** The hast element; a fence's info string after the language is `node.data.meta`. */
+  node?: { data?: { meta?: string | null } };
 };
+
+const fenceMeta = (node: TCodeProps['node']): string | null => node?.data?.meta ?? null;
+
+const fenceText = (children: React.ReactNode): string =>
+  Array.isArray(children)
+    ? children.map((child) => String(child ?? '')).join('')
+    : String(children ?? '');
 
 const isSingleLineCode = (children: React.ReactNode): boolean => {
   if (typeof children === 'string') {
@@ -37,6 +47,7 @@ const isSingleLineCode = (children: React.ReactNode): boolean => {
 export const code: React.ElementType = memo(function MarkdownCode({
   className,
   children,
+  node,
 }: TCodeProps) {
   const canRunCode = useHasAccess({
     permissionType: PermissionTypes.RUN_CODE,
@@ -47,10 +58,13 @@ export const code: React.ElementType = memo(function MarkdownCode({
   const isMath = lang === 'math';
   const isMermaid = lang === 'mermaid';
   const isDrawio = isDrawioLang(lang);
+  const isProposal = lang === 'proposal';
   const isSingleLine = isSingleLineCode(children);
 
   const { getNextIndex, getNextMermaidIndex, resetCounter } = useCodeBlockContext();
-  const blockIndex = useRef(getNextIndex(isMath || isMermaid || isDrawio || isSingleLine)).current;
+  const blockIndex = useRef(
+    getNextIndex(isMath || isMermaid || isDrawio || isProposal || isSingleLine),
+  ).current;
   /* Mermaid and draw.io fences do not consume a code-block index, so every one
    * of them in a message would otherwise share `blockIndex` and collapse onto a
    * single artifact id. They carry their own sequence instead. */
@@ -72,6 +86,8 @@ export const code: React.ElementType = memo(function MarkdownCode({
   } else if (isDrawio) {
     const content = typeof children === 'string' ? children : String(children);
     return <DrawioCard xml={content} />;
+  } else if (isProposal) {
+    return <ProposalCard text={fenceText(children)} meta={fenceMeta(node)} />;
   } else if (isSingleLine) {
     return (
       <code onDoubleClick={handleDoubleClick} className={className}>
@@ -94,6 +110,7 @@ code.displayName = 'MarkdownCode';
 export const codeNoExecution: React.ElementType = memo(function MarkdownCodeNoExecution({
   className,
   children,
+  node,
 }: TCodeProps) {
   const match = /language-(\w+)/.exec(className ?? '');
   const lang = match && match[1];
@@ -106,6 +123,8 @@ export const codeNoExecution: React.ElementType = memo(function MarkdownCodeNoEx
   } else if (isDrawioLang(lang)) {
     const content = typeof children === 'string' ? children : String(children);
     return <DrawioCard xml={content} />;
+  } else if (lang === 'proposal') {
+    return <ProposalCard text={fenceText(children)} meta={fenceMeta(node)} />;
   } else if (isSingleLineCode(children)) {
     return (
       <code onDoubleClick={handleDoubleClick} className={className}>

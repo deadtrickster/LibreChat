@@ -128,3 +128,5 @@ export * from './letibot';
 export * from './cards';
 
 export * from './codeSetup';
+export * from './operatorEdit';
+export * from './proposalSelectable';

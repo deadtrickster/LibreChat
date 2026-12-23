@@ -1,8 +1,12 @@
 import { useMemo, useCallback } from 'react';
 import { useAtom } from 'jotai';
-import { pendingManualSkillsByConvoId, pendingQuotesByConvoId } from './composer';
+import {
+  pendingManualSkillsByConvoId,
+  pendingProposalEditsByConvoId,
+  pendingQuotesByConvoId,
+} from './composer';
 
-export type ComposerItemKind = 'quote' | 'skill';
+export type ComposerItemKind = 'quote' | 'skill' | 'proposal';
 
 /**
  * One piece of context staged for the next submission.
@@ -34,10 +38,15 @@ export default function useComposerItems(
 ): ComposerItem[] {
   const [quotes, setQuotes] = useAtom(pendingQuotesByConvoId(conversationId));
   const [skills, setSkills] = useAtom(pendingManualSkillsByConvoId(conversationId));
+  const [proposals, setProposals] = useAtom(pendingProposalEditsByConvoId(conversationId));
 
   const removeQuoteAt = useCallback(
     (index: number) => setQuotes((prev) => prev.filter((_, i) => i !== index)),
     [setQuotes],
+  );
+  const removeProposal = useCallback(
+    (key: string) => setProposals((prev) => prev.filter((edit) => edit.key !== key)),
+    [setProposals],
   );
   const removeSkill = useCallback(
     (name: string) => setSkills((prev) => prev.filter((skill) => skill !== name)),
@@ -74,6 +83,16 @@ export default function useComposerItems(
       });
     }
 
+    for (const edit of proposals) {
+      items.push({
+        id: `proposal:${edit.key}`,
+        kind: 'proposal',
+        label: edit.label,
+        title: edit.text,
+        remove: () => removeProposal(edit.key),
+      });
+    }
+
     return items;
-  }, [quotes, skills, includeQuotes, removeQuoteAt, removeSkill]);
+  }, [quotes, skills, proposals, includeQuotes, removeQuoteAt, removeSkill, removeProposal]);
 }
