@@ -80,7 +80,7 @@ async function resetMock() {
 
 test.afterAll(resetMock);
 
-test('a letibot tool row names a brave search in words and keeps the id in the detail', async ({
+test('a letibot tool row names a brave search in words and opens its output, not the raw id', async ({
   browser,
 }) => {
   const alex: Session = await letibotTurn(browser, toolFence());
@@ -122,10 +122,17 @@ test('a letibot tool row names a brave search in words and keeps the id in the d
       await shot(page, `letibot-tool-collapsed-${viewport.name}-${theme}`);
 
       await button.click();
-      const header = page.getByTestId('tool-call-detail-header').first();
-      await expect(header, 'the expanded detail heads itself with the label').toContainText(LABEL);
-      await expect(header.locator('code'), 'the raw id stays as the detail').toHaveText(RAW_ID);
-      await header.scrollIntoViewIfNeeded();
+      /* A letibot tool row's expanded body is its payload panel — what the call returned, in its
+         own named region — not the host's detail header, and no raw id comes on screen. */
+      const payload = page.getByTestId('letibot-tool-payload').first();
+      await expect(payload, 'the row opens its payload panel').toBeVisible();
+      await expect(
+        payload.getByTestId('letibot-tool-output-text'),
+        'the payload is what the call returned',
+      ).toContainText('three results');
+      const expanded = await page.locator('body').innerText();
+      expect(expanded, 'the raw id stays off the screen').not.toContain(RAW_ID);
+      await payload.scrollIntoViewIfNeeded();
       await shot(page, `letibot-tool-expanded-${viewport.name}-${theme}`);
       await button.click();
     }
