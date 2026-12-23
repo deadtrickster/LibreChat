@@ -219,6 +219,11 @@ test('a remote tool call draws the same row as a native one', async ({ browser }
     const row = page.getByTestId('tool-call').first();
     await expect(row, 'the remote call draws a row').toBeVisible();
     expect(await skeleton(row), 'the row is the same set of elements').toEqual(nativeShape);
+    // The mapped row draws its name-derived title first, then takes the advertised title from the
+    // same catalog the native row took it from.
+    await expect
+      .poll(() => words(row), { message: 'the row refines to the name the native row shows' })
+      .toBe(nativeWords);
     expect(await words(row), 'the row says the same words').toBe(nativeWords);
     await expectNoFence(page);
 
@@ -238,6 +243,7 @@ test('a remote tool call draws the same row as a native one', async ({ browser }
     // The stored message is parts: one tool_call carrying the fence's own arguments.
     const res = await alex.api.get(`/api/messages/${id}`);
     const saved = (await res.json()) as Array<{
+      isCreatedByUser?: boolean;
       text?: string;
       content?: Array<{ type: string; text?: string; tool_call?: Record<string, unknown> }>;
     }>;
@@ -246,7 +252,8 @@ test('a remote tool call draws the same row as a native one', async ({ browser }
       .join('\n');
     expect(texts, 'the saved text carries no fence').not.toContain('letibot-tool');
     expect(texts, 'the saved text carries no fence marker').not.toContain('```');
-    const tool = saved[0]?.content?.find((part) => part.type === 'tool_call');
+    const assistant = saved.find((m) => m.isCreatedByUser === false);
+    const tool = assistant?.content?.find((part) => part.type === 'tool_call');
     expect(tool?.tool_call?.name, 'the stored part names the same tool').toBe(CAD_TOOL);
     expect(tool?.tool_call?.args, 'the stored part carries the fence args').toEqual(CAD_FENCE.args);
     expect(tool?.tool_call, 'no intent is invented').not.toHaveProperty('intent');
@@ -342,10 +349,14 @@ test('a letibot turn runs and ends on the native indicators, and none of its own
  * A run of consecutive tool calls is one folded group row, not one row per call: the native chat
  * folds its own run of three calls, and a letibot turn's three fences in a row must draw the same
  * group row — the same elements and the same words — with no row stacked under it until opened.
+ * The group's header is compared, not its whole root: a native CAD result carries file attachments
+ * (the run's files fold under the group) and a remote fence attaches none.
  */
 test('a letibot run of calls folds into the same one group row as a native run', async ({
   browser,
 }) => {
+  const headerOf = (group: Locator) => group.locator('div').first();
+
   // The native run: three calls to the CAD agent's own tool in the one response.
   const native = await open(browser, 'alex');
   const cad = await agentId(native, 'CAD designer');
@@ -355,13 +366,18 @@ test('a letibot run of calls folds into the same one group row as a native run',
   });
   const nativeGroups = native.page.locator('[data-fold-root]');
   await expect(nativeGroups, 'the native run is one group row').toHaveCount(1);
-  const nativeHeader = nativeGroups.first();
-  const nativeButton = nativeHeader.locator('button').first();
+  const nativeGroup = nativeGroups.first();
+  const nativeButton = nativeGroup.locator('button').first();
   await expect(nativeButton, 'the native group names its count').toContainText('Ran 3 actions');
   await expect(nativeButton, 'a finished run folds').toHaveAttribute('aria-expanded', 'false');
   await expect(native.page.getByTestId('tool-call'), 'a folded run mounts no row').toHaveCount(0);
-  const nativeShape = await skeleton(nativeHeader);
-  const nativeWords = await words(nativeHeader);
+  await expect
+    .poll(async () => words(headerOf(nativeGroup)), {
+      message: 'the native group takes the advertised title from the catalog',
+    })
+    .toContain(CAD_LABEL);
+  const nativeShape = await skeleton(headerOf(nativeGroup));
+  const nativeWords = await words(headerOf(nativeGroup));
   await close(native);
 
   const { s: alex } = await letibotReply(browser, 'e2e-run-3 render three parts', 'Three parts');
@@ -369,12 +385,21 @@ test('a letibot run of calls folds into the same one group row as a native run',
   try {
     const groups = page.locator('[data-fold-root]');
     await expect(groups, 'the letibot run is one group row too').toHaveCount(1);
-    const header = groups.first();
-    const button = header.locator('button').first();
+    const group = groups.first();
+    const button = group.locator('button').first();
     await expect(button, 'the group names its count').toContainText('Ran 3 actions');
     await expect(button, 'the run folds').toHaveAttribute('aria-expanded', 'false');
-    expect(await skeleton(header), 'the group row is the native group row').toEqual(nativeShape);
-    expect(await words(header), 'the group row says what the native one says').toBe(nativeWords);
+    await expect
+      .poll(() => words(headerOf(group)), {
+        message: 'the mapped group names the tool as the native group does',
+      })
+      .toBe(nativeWords);
+    expect(await skeleton(headerOf(group)), 'the group row is the native group row').toEqual(
+      nativeShape,
+    );
+    expect(await words(headerOf(group)), 'the group row says what the native one says').toBe(
+      nativeWords,
+    );
     await expect(page.getByTestId('tool-call'), 'no row is stacked under the fold').toHaveCount(0);
 
     // Opened, the one group holds the run's three rows.
