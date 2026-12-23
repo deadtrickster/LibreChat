@@ -101,6 +101,18 @@ const ROWS: Row[] = [
     anonymous: '/forgot-password',
     surface: (p) => p.getByRole('link', { name: 'Back to Login' }).first(),
   },
+  {
+    id: 'settings-close',
+    arrange: async (page) => {
+      if (phone(page)) {
+        await openSidebar(page);
+      }
+      await page.getByTestId('nav-user').click();
+      await page.getByTestId('nav-settings').click();
+      await expect(page.getByRole('dialog')).toBeVisible();
+    },
+    surface: (p) => p.getByRole('button', { name: 'Close Settings' }),
+  },
 ];
 
 test.beforeAll(async ({ browser }) => {
@@ -185,6 +197,18 @@ test.describe('fixes', () => {
         const link = await box(page.getByRole('link', { name }).first());
         expect(link.height, `${name} on ${path}`).toBeGreaterThanOrEqual(40);
       }
+    } finally {
+      await ctx.close();
+    }
+  });
+
+  test('the settings close button is 40px on a phone', async ({ browser }) => {
+    const { ctx, page } = await loggedIn(browser, 390, 844, 'light');
+    try {
+      await openSidebar(page);
+      await page.getByTestId('nav-user').click();
+      await page.getByTestId('nav-settings').click();
+      await atLeast40(page.getByRole('button', { name: 'Close Settings' }), 'close settings');
     } finally {
       await ctx.close();
     }
