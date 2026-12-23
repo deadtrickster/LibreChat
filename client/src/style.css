@@ -1381,6 +1381,13 @@ html[data-input-modality='keyboard']
   outline: none !important;
 }
 
+/* A finger needs 40px; a mouse keeps the compact row. */
+@media (any-pointer: coarse) {
+  .select-item {
+    min-height: 2.5rem;
+  }
+}
+
 .select-item[aria-disabled='true'] {
   opacity: 0.5;
 }
