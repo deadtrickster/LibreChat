@@ -1,0 +1,189 @@
+import { AlertTriangle, Info, X, XCircle } from 'lucide-react';
+import { Alert, Button, cn, useLocalize } from '@librechat/client';
+import type { NoticeLevel, NoticePayload } from 'librechat-data-provider';
+import type { ReactElement, ReactNode } from 'react';
+import { noticeLevel, noticeTitle, sinceLabel } from './notice';
+
+/**
+ * One notice, drawn once. A notice is what a run says about itself instead of replying: a session
+ * parked on a provider limit, a turn that failed, a native run that warns without failing. It has
+ * two placements and nothing else differs between them — the same icon set, the same ink, the same
+ * sentence, the same controls — so a failure in either kind of chat reads the same way.
+ *
+ * - `inline` is where it arrived, in the turn. `error` is its top level, so an inline error wears
+ *   the same box a native failed turn wears; info and warn stay one line, because neither is a
+ *   failure.
+ * - `pinned` is above the composer, for the notice that still stands: the one line says how long
+ *   it has been standing and offers what can be done about it now.
+ */
+
+/** Where the notice stands. */
+export type NoticePlacement = 'inline' | 'pinned';
+
+/** A control a notice offers: Retry for a failure, Dismiss for a notice that keeps standing. */
+export type NoticeAction = {
+  id: string;
+  label: string;
+  onClick: () => void;
+  disabled?: boolean;
+};
+
+export type NoticeProps = {
+  level: NoticeLevel;
+  /** The sentence the writer chose. */
+  text: string;
+  /** What it is about: `stall`, `turn_failed`, `stopped`, ... */
+  kind?: string;
+  /** When it first stood, epoch ms. */
+  sinceMs?: number;
+  /** The model or session it is about, when it names one. */
+  model?: string;
+  /** What "now" is, so a host with a clock can keep a relative time true without remounting. */
+  now?: number;
+  placement: NoticePlacement;
+  /** Controls the host offers. The inline placement usually has none: it is history. */
+  actions?: NoticeAction[];
+  /**
+   * A notice that can be put away. The pinned one takes it: Escape closes it, and the host moves
+   * focus wherever it wants it — the key only reaches here from inside the notice.
+   */
+  onDismiss?: () => void;
+  /** The notice's own body, when the host has one: a classified provider failure, not its prose. */
+  children?: ReactNode;
+  className?: string;
+};
+
+const LEVEL = {
+  info: { icon: Info, ink: 'text-status-info', alert: 'info' },
+  warn: { icon: AlertTriangle, ink: 'text-status-warning', alert: 'warning' },
+  error: { icon: XCircle, ink: 'text-status-error', alert: 'error' },
+} as const;
+
+/** The box a failed turn is drawn in — the same one every other failure in the transcript uses. */
+const ERROR_BOX =
+  'border-status-error-border bg-status-error-subtle text-text-secondary rounded-xl border p-3 text-sm';
+
+export function Notice({
+  level,
+  text,
+  kind,
+  sinceMs,
+  model,
+  now = Date.now(),
+  placement,
+  actions = [],
+  onDismiss,
+  children,
+  className = '',
+}: NoticeProps): ReactElement {
+  const localize = useLocalize();
+  const known = noticeLevel(level);
+  const { icon: Icon, ink } = LEVEL[known];
+  const notice: NoticePayload = { level: known, text, kind, sinceMs, model };
+  const pinned = placement === 'pinned';
+  const dismissible = onDismiss != null;
+
+  const content = (
+    <>
+      <Icon className={cn('size-4 shrink-0', ink)} aria-hidden="true" data-testid="notice-icon" />
+      <div className="min-w-0 flex-1" data-testid="notice-body">
+        {children ?? (
+          <span className={cn(pinned && 'truncate', 'text-text-primary')} title={text}>
+            {text}
+          </span>
+        )}
+      </div>
+      {sinceMs != null && (
+        <span
+          className="text-text-secondary shrink-0 text-xs whitespace-nowrap"
+          data-testid="notice-since"
+        >
+          {localize('com_ui_notice_since', { since: sinceLabel(sinceMs, now) })}
+        </span>
+      )}
+      {actions.map((action) => (
+        <Button
+          key={action.id}
+          type="button"
+          variant="outline"
+          size="xs"
+          data-testid={`notice-action-${action.id}`}
+          disabled={action.disabled}
+          onClick={action.onClick}
+        >
+          {action.label}
+        </Button>
+      ))}
+      {dismissible && (
+        <Button
+          type="button"
+          variant="quiet"
+          size="icon-xs"
+          data-testid="notice-action-dismiss"
+          aria-label={localize('com_ui_dismiss')}
+          onClick={onDismiss}
+        >
+          <X className="size-4" aria-hidden="true" />
+        </Button>
+      )}
+    </>
+  );
+
+  const dataAttrs = {
+    'data-testid': 'notice',
+    'data-level': known,
+    'data-placement': placement,
+    'data-kind': kind || undefined,
+  };
+
+  if (pinned) {
+    return (
+      <Alert
+        variant={LEVEL[known].alert}
+        role="status"
+        aria-live="polite"
+        aria-atomic="true"
+        icon={false}
+        title={noticeTitle(notice, now)}
+        onKeyDown={(event) => {
+          if (event.key === 'Escape' && onDismiss) {
+            event.preventDefault();
+            onDismiss();
+          }
+        }}
+        className={cn('mx-4 mb-2', className)}
+        {...dataAttrs}
+      >
+        <div className="flex min-w-0 items-center gap-2">{content}</div>
+      </Alert>
+    );
+  }
+
+  if (known === 'error') {
+    return (
+      <div
+        role="alert"
+        aria-live="assertive"
+        title={noticeTitle(notice, now)}
+        className={cn(ERROR_BOX, 'flex w-full items-start gap-2', className)}
+        {...dataAttrs}
+      >
+        {content}
+      </div>
+    );
+  }
+
+  return (
+    <div
+      role="status"
+      aria-live="polite"
+      title={noticeTitle(notice, now)}
+      className={cn('not-prose my-1 flex w-full items-center gap-2 text-sm', className)}
+      {...dataAttrs}
+    >
+      {content}
+    </div>
+  );
+}
+
+export default Notice;

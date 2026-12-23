@@ -206,6 +206,16 @@ export function messageBodies(page: Page) {
   return page.locator('[data-testid="message-body"]');
 }
 
+/** The one notice component says where it stands, so a spec asks for the placement it means. */
+export function pinnedNotice(page: Page) {
+  return page.locator('[data-testid="notice"][data-placement="pinned"]');
+}
+
+/** The notices in the turn, oldest first — the history, as the reader meets it. */
+export function inlineNotices(page: Page) {
+  return messageBodies(page).locator('[data-testid="notice"][data-placement="inline"]');
+}
+
 /** Invite through the API (UI invites have their own spec). */
 export async function invite(owner: Session, convoId: string, member: Session) {
   const res = await owner.api.post(`/api/social/conversations/${convoId}/members`, {

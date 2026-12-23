@@ -1,0 +1,183 @@
+/**
+ * @jest-environment jsdom
+ */
+import { fireEvent, render, screen } from '@testing-library/react';
+import type { NoticeLevel } from 'librechat-data-provider';
+import { noticeKey, noticeLevel, noticeTitle, sinceLabel } from '../notice';
+import { initEnglish } from '../../../__fixtures__/i18n';
+import { Notice } from '../Notice';
+
+beforeAll(initEnglish);
+
+const STALL = {
+  level: 'warn' as const,
+  text: 'The provider has not answered for 90 s.',
+  kind: 'stall',
+  sinceMs: 1_000_000,
+  model: 'e2e-session@staging',
+};
+
+describe('noticeLevel', () => {
+  it('keeps the levels a writer named and reads anything else as info', () => {
+    expect(noticeLevel('warn')).toBe('warn');
+    expect(noticeLevel('error')).toBe('error');
+    expect(noticeLevel('critical')).toBe('info');
+    expect(noticeLevel(undefined)).toBe('info');
+  });
+});
+
+describe('sinceLabel', () => {
+  it('says how long a notice has stood, in the coarsest unit that still counts', () => {
+    expect(sinceLabel(0, 45_000)).toBe('0m');
+    expect(sinceLabel(0, 2 * 60_000)).toBe('2m');
+    expect(sinceLabel(0, 3 * 60 * 60_000)).toBe('3h');
+    expect(sinceLabel(0, 26 * 60 * 60_000)).toBe('1d');
+    /** A clock that ran backwards is not a notice standing for negative time. */
+    expect(sinceLabel(10_000, 0)).toBe('0m');
+  });
+});
+
+describe('noticeTitle and noticeKey', () => {
+  it('names what the notice is about, how long it has stood and which model it names', () => {
+    expect(noticeTitle(STALL, 1_000_000 + 5 * 60_000)).toBe(
+      'stall · since 5m · e2e-session@staging',
+    );
+    expect(noticeTitle({ level: 'info', text: 'x' })).toBe('');
+  });
+
+  it('keys the same notice across polls, so a dismissed one stays hidden', () => {
+    const a = noticeKey(STALL);
+    expect(noticeKey({ ...STALL })).toBe(a);
+    expect(noticeKey({ ...STALL, sinceMs: STALL.sinceMs + 1 })).not.toBe(a);
+    expect(noticeKey({ ...STALL, text: 'Something else.' })).not.toBe(a);
+  });
+});
+
+describe('Notice, inline', () => {
+  it('is one line with the level icon and the sentence, never the payload', () => {
+    const { container } = render(
+      <Notice {...STALL} now={STALL.sinceMs + 3 * 60_000} placement="inline" />,
+    );
+
+    const line = screen.getByTestId('notice');
+    expect(line).toHaveAttribute('data-level', 'warn');
+    expect(line).toHaveAttribute('data-placement', 'inline');
+    expect(line).toHaveAttribute('data-kind', 'stall');
+    expect(line).toHaveAttribute('role', 'status');
+    expect(screen.getByTestId('notice-icon')).toHaveClass('text-status-warning');
+    expect(screen.getByTestId('notice-body')).toHaveTextContent(
+      'The provider has not answered for 90 s.',
+    );
+    expect(line).toHaveAttribute('title', 'stall · since 3m · e2e-session@staging');
+    expect(container.textContent).not.toContain('sinceMs');
+  });
+
+  it.each([
+    ['error', 'text-status-error'],
+    ['info', 'text-status-info'],
+  ])('a %s notice wears its own icon', (level, ink) => {
+    render(
+      <Notice
+        level={level as NoticeLevel}
+        text="Switched to the backup model."
+        placement="inline"
+      />,
+    );
+
+    expect(screen.getByTestId('notice')).toHaveAttribute('data-level', level);
+    expect(screen.getByTestId('notice-icon')).toHaveClass(ink);
+  });
+
+  /** The darkest level is the transcript's failure box: the same one a native failed turn wears. */
+  it('wears the failure box, and says so to a screen reader', () => {
+    render(<Notice level="error" text="The turn failed." kind="turn_failed" placement="inline" />);
+
+    const box = screen.getByTestId('notice');
+    expect(box).toHaveAttribute('role', 'alert');
+    expect(box).toHaveAttribute('aria-live', 'assertive');
+    expect(box).toHaveClass(
+      'border-status-error-border',
+      'bg-status-error-subtle',
+      'text-text-secondary',
+    );
+  });
+
+  it('carries no controls: the turn is history', () => {
+    render(<Notice level="error" text="The turn failed." placement="inline" />);
+
+    expect(screen.queryByRole('button')).not.toBeInTheDocument();
+  });
+});
+
+describe('Notice, pinned', () => {
+  it('stands above the composer with how long it has stood and a way to put it away', () => {
+    const onDismiss = jest.fn();
+    render(
+      <Notice
+        {...STALL}
+        now={STALL.sinceMs + 2 * 60_000}
+        placement="pinned"
+        onDismiss={onDismiss}
+      />,
+    );
+
+    const banner = screen.getByTestId('notice');
+    expect(banner).toHaveAttribute('data-placement', 'pinned');
+    expect(banner).toHaveAttribute('role', 'status');
+    expect(banner).toHaveAttribute('aria-live', 'polite');
+    expect(banner).toHaveClass('border-status-warning-border', 'mx-4', 'mb-2');
+    expect(screen.getByTestId('notice-since')).toHaveTextContent('since 2m');
+    expect(banner).toHaveAttribute('title', 'stall · since 2m · e2e-session@staging');
+
+    fireEvent.click(screen.getByTestId('notice-action-dismiss'));
+    expect(onDismiss).toHaveBeenCalledTimes(1);
+  });
+
+  it('closes on Escape while the key is inside it', () => {
+    const onDismiss = jest.fn();
+    render(<Notice {...STALL} placement="pinned" onDismiss={onDismiss} />);
+
+    const banner = screen.getByTestId('notice');
+    fireEvent.keyDown(banner, { key: 'Escape' });
+    expect(onDismiss).toHaveBeenCalledTimes(1);
+
+    fireEvent.keyDown(banner, { key: 'Enter' });
+    expect(onDismiss).toHaveBeenCalledTimes(1);
+  });
+
+  it('offers the controls the host names, disabled while a turn runs', () => {
+    const onRetry = jest.fn();
+    render(
+      <Notice
+        level="error"
+        text="The turn failed."
+        kind="turn_failed"
+        placement="pinned"
+        actions={[{ id: 'retry', label: 'Retry', onClick: onRetry, disabled: true }]}
+      />,
+    );
+
+    const retry = screen.getByTestId('notice-action-retry');
+    expect(retry).toBeDisabled();
+    fireEvent.click(retry);
+    expect(onRetry).not.toHaveBeenCalled();
+  });
+});
+
+describe('Notice with a body of its own', () => {
+  it('keeps the skin and lets the host say what it knows', () => {
+    render(
+      <Notice level="error" text="Rate limited" placement="inline">
+        <p>Balance is out on the provider.</p>
+      </Notice>,
+    );
+
+    const box = screen.getByTestId('notice');
+    expect(box).toHaveAttribute('role', 'alert');
+    expect(screen.getByTestId('notice-icon')).toHaveClass('text-status-error');
+    expect(screen.getByTestId('notice-body')).toHaveTextContent('Balance is out on the provider.');
+    /** The sentence is the tooltip, not a second line the body already explains. */
+    expect(box).toHaveAttribute('title', '');
+    expect(screen.getByTestId('notice-body')).not.toHaveTextContent('Rate limited');
+  });
+});
