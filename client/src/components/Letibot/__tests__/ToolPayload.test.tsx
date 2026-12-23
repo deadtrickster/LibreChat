@@ -23,6 +23,7 @@ function toolOf(over: Partial<LetibotToolContract> = {}): LetibotToolContract {
     version: 2,
     id: 'call_read_1',
     name: 'read',
+    label: '',
     target: 'notes.txt',
     outcome: 'ok',
     summary: '412 passed',

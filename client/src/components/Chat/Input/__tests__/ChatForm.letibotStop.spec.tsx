@@ -239,8 +239,7 @@ describe('ChatForm Stop for a letibot session', () => {
           since_ms: Date.now() - 2 * 60_000,
           model: 'e2e-session@staging',
         },
-        context_tokens: 1000,
-        context_window: 200000,
+        ctx: { resident: 1000, window: 200000, cached_pct: 92 },
       },
     });
     replies['/api/letibot/cards'] = async () => ({
