@@ -34,6 +34,10 @@ not reach its checks (a surface that did not appear, a timeout).
 | stl-stage dark | fail: taps | fail: taps | fail: taps | pass | pass | pass | pass | pass |
 | mermaid light | fail: taps | fail: taps | fail: taps | pass | pass | pass | pass | pass |
 | mermaid dark | fail: taps | fail: taps | fail: taps | pass | pass | pass | pass | pass |
+| mcp-app-card light | pass | pass | pass | pass | pass | pass | pass | pass |
+| mcp-app-card dark | pass | pass | pass | pass | pass | pass | pass | pass |
+| mcp-app-view light | pass | pass | pass | pass | pass | pass | pass | pass |
+| mcp-app-view dark | pass | pass | pass | pass | pass | pass | pass | pass |
 
 ## The failures, by feature
 
@@ -78,6 +82,25 @@ not reach its checks (a surface that did not appear, a timeout).
   - `button "Show Code" is 28x28 (12x12 short)` (phones)
   - `button "Copy" is 30x30 (10x10 short)` (phones)
   - `button is 28x28 (12x12 short)` (phones)
+
+## mcp-app-card and mcp-app-view
+
+Both rows pass as they stand. They were added against `v0.8.9-30` and each one caught something on
+the first run, which is what they are here for:
+
+- taps, on the unfixed card: `button "Open app: open_counter (1)" is 87x36 (0x4 short)` (phones).
+  The View card's only control was a `size="sm"` button. Both it and the Close button beside a live
+  View now carry `max-md:min-h-10`, the minimum the diff card's buttons use
+  (`client/src/components/MCPUIResource/MCPAppViews.tsx:80` and `:190`), with a unit test beside
+  the component. `v0.8.9-30-r724` is the image with that in it; the table above is read off it.
+- the dark `mcp-app-view` sheets showed the View as a white box in a dark chat. The host names its
+  theme in `ui/initialize`'s `hostContext` and again on `ui/notifications/host-context-changed`
+  (`client/src/hooks/MCP/useAppBridge.ts:137`); the staging View read only the style tokens, so it
+  never set `color-scheme` and painted `Canvas` light. That is the fixture's gap, not the host's -
+  an App document decides how much of the host's look it takes.
+- `mcp-app-view` carries `focus: false`: a frame is not a Tab stop of its own, and the app's
+  controls live in a document the check cannot walk. The keyboard reaches the View through the
+  Close button beside it.
 
 ## What the shots show
 

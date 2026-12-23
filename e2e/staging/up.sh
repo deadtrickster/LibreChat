@@ -65,6 +65,9 @@ LETIBOT_REPROBE_INTERVAL_MS=30000
 VAPID_PUBLIC_KEY=$VAPID_PUBLIC_KEY
 VAPID_PRIVATE_KEY=$VAPID_PRIVATE_KEY
 VAPID_SUBJECT=mailto:staging@e2e.test
+# The App View's proxy document is served on a second origin (the loopback IP), and only an
+# ancestor named here may frame it.
+MCP_SANDBOX_FRAME_ANCESTORS=$(staging_url)
 WEB_PUSH_ALLOWED_ADDRESSES=mock:8000
 PERSONA_DECIDER_ENDPOINT=Mock
 PERSONA_DECIDER_MODEL=mock-chat
@@ -82,6 +85,8 @@ EOF
 umask 022
 
 cp "$STAGING_DIR/librechat.staging.yaml" "$STAGING_STATE/librechat.yaml"
+# The sandbox URL carries the port this stack is on.
+sed -i "s/__STAGING_PORT__/$STAGING_PORT/g" "$STAGING_STATE/librechat.yaml"
 
 log "starting $LIBRECHAT_IMAGE on $(staging_url)"
 compose up -d --wait --wait-timeout 300
