@@ -85,11 +85,10 @@ business moving it while a person is deciding.
   "inputSchema": {
     "type": "object",
     "properties": {
-      "title": {"type": "string", "minLength": 1, "maxLength": 120},
-      "template": {"enum": ["grid-turns", "hidden-grid", "chess", "grid-push", "realtime-maze"]},
-      "rules_js": {"type": "string", "maxLength": 262144},
-      "view_js": {"type": "string", "maxLength": 262144},
-      "note": {"type": "string", "maxLength": 500}
+      "title": {"type": "string", "description": "the game's short name, shown to the player"},
+      "template": {"type": "string", "enum": ["grid-turns", "hidden-grid", "chess", "grid-push", "realtime-maze"]},
+      "rules_js": {"type": "string", "description": "the whole rules file; required when template is not given"},
+      "view_js": {"type": "string", "description": "the gamekit view for a browser frame"}
     },
     "required": ["title"],
     "additionalProperties": false
@@ -97,16 +96,22 @@ business moving it while a person is deciding.
 }
 ```
 
-and `tools/call` with `{"name": "game_create", "arguments": {"title": "Sea battle"}}`
+There is no `_meta` on this one: a tool that opens no view and hides nothing
+says nothing there.
+
+and `tools/call` with `{"name": "game_create", "arguments": {"title": "Sea battle", "template": "hidden-grid"}}`
 answers:
 
 ```json
 {
-  "content": [{"type": "text", "text": "Created \"Sea battle\" as game 0f0d... version 1. :::game{0f0d... 1}"}],
+  "content": [{"type": "text", "text": "created Sea battle version 1 as game_id 0f0d... from template hidden-grid: 2 to 2 seats, moves place, fire. Check it with game_test before you play it, then game_play puts the board on screen. :::game{0f0d... 1}"}],
   "structuredContent": {
-    "game_id": "0f0d...", "version": 1, "view_kind": "hidden-grid",
-    "moves": ["fire", "place"], "players": {"min": 2, "max": 2},
-    "has_bot": true, "checks": []
+    "game_id": "0f0d...", "version": 1, "title": "Sea battle",
+    "template": "hidden-grid", "view_kind": "hidden-grid",
+    "checks": ["parses", "meta ok", "move schemas compile", "setup returns a state with public"],
+    "game_name": "Sea battle", "players": {"min": 2, "max": 2},
+    "moves": ["place", "fire"], "options_schema": {}, "has_bot": true,
+    "marker": ":::game{0f0d... 1}"
   },
   "isError": false
 }
