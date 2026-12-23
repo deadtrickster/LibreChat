@@ -32,10 +32,14 @@ test('letibot endpoint: session model listed, card and tool rows render natively
   expect(models.letibot, 'models for letibot').toContain(SESSION);
 
   await page.goto(`/c/new?endpoint=letibot&model=${encodeURIComponent(SESSION)}`);
-  /* On a letibot chat the selector picks the session and says so: "Session", not "Select a model". */
-  await expect(page.getByRole('button', { name: 'Session' }).first()).toContainText(
-    /letibot|e2e-session/,
+  /* On a letibot chat the selector picks the session and says so: "Session", not "Select a model".
+     The role query is not used: "Session" also names the sidebar's "letibot sessions" button. */
+  const selector = page.getByTestId('model-selector-button');
+  await expect(selector, 'the selector is the session picker').toHaveAttribute(
+    'aria-label',
+    'Session',
   );
+  await expect(selector, 'it shows the session it runs').toContainText(/letibot|e2e-session/);
 
   await send(page, 'hello session e2e-letibot');
   await page.waitForURL(/\/c\/(?!new)[^/?#]+/, { timeout: 60_000 });
