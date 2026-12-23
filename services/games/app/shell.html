@@ -361,15 +361,19 @@
           return 'the server refused the move';
         }
 
-        // One result replaces the state the frame draws. A result that names no
-        // `view_kind` does not get to change which board is drawn: the game on
-        // screen stays the game on screen.
+        // A result updates the game on screen rather than replacing it: a move's answer
+        // names no renderer, and a refusal's body is only the sentence and the live seq —
+        // either one read as the whole game would drop the renderer or the match to refresh.
         function setGame(next) {
-          var kind = game && game.view_kind;
-          game = next;
-          if (game && !game.view_kind && kind) {
-            game.view_kind = kind;
+          var merged = {};
+          var k;
+          for (k in game || {}) {
+            merged[k] = game[k];
           }
+          for (k in next) {
+            merged[k] = next[k];
+          }
+          game = merged;
         }
 
         function applyResult(result, quiet) {
@@ -400,7 +404,7 @@
             return;
           }
           api.status('asking the host to run ' + move);
-          ask('tools/call', {
+          return ask('tools/call', {
             name: 'game_move',
             arguments: {
               match_id: game.match_id,
