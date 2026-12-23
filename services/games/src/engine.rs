@@ -6,9 +6,10 @@
 //! 512 KB stack cap and a wall-clock deadline enforced by the interrupt
 //! handler. There is no console, no loader, no host bindings: `fetch`,
 //! `require`, `process` and timers simply do not exist, and nothing a call
-//! defines outlives it. `Math.random` is replaced with a seeded generator
-//! (seeded per call from the match seed, the seq and a tag), so replaying
-//! the move log reproduces every draw.
+//! defines outlives it. A rules file that names `lib` also gets the curated
+//! bundle (`LIB_BUNDLE`) evaluated in front of it. `Math.random` is
+//! replaced with a seeded generator (seeded per call from the match seed,
+//! the seq and a tag), so replaying the move log reproduces every draw.
 
 use std::time::{Duration, Instant};
 
@@ -189,6 +190,18 @@ globalThis.invalid = function (message) {
 globalThis.lib = {};
 "#;
 
+/// The curated libraries, evaluated between the prelude and the rules file.
+/// Generated from `libs/SOURCES` by `libs/build.sh` and committed, so a
+/// build needs no JS toolchain; see `libs/README.md`.
+pub const LIB_BUNDLE: &str = include_str!("../libs/games-lib.bundle.js");
+
+/// Rules files that never name `lib` do not pay for parsing the bundle.
+/// The bundle assigns `globalThis.lib`, so a game that does not mention it
+/// cannot reach it either way.
+fn uses_lib(rules_js: &str) -> bool {
+    rules_js.contains("lib.")
+}
+
 /// JS evaluated after the rules file. Bridges one JSON in, one JSON out.
 const HARNESS: &str = r#"
 globalThis.__invoke = function (kind, payloadJson) {
@@ -263,6 +276,7 @@ fn run_isolated(
     kind: &'static str,
     payload: String,
 ) -> Result<Value, EngineError> {
+    let skip_lib = !uses_lib(src);
     let rt = Runtime::new().map_err(|e| EngineError::Crash(format!("sandbox: {e}")))?;
     rt.set_memory_limit(MEMORY_LIMIT);
     rt.set_max_stack_size(STACK_LIMIT);
@@ -275,6 +289,12 @@ fn run_isolated(
             ctx.with(|ctx| {
                 ctx.eval::<JsValue, _>(format!("globalThis.__seed = {seed};\n{PRELUDE}"))
                     .map_err(|e| classify(&ctx, &e, true, deadline))?;
+                if !skip_lib {
+                    let mut lib_opts = EvalOptions::default();
+                    lib_opts.filename = Some("games-lib.js".to_owned());
+                    ctx.eval_with_options::<JsValue, _>(LIB_BUNDLE, lib_opts)
+                        .map_err(|e| classify(&ctx, &e, true, deadline))?;
+                }
                 let mut rules_opts = EvalOptions::default();
                 rules_opts.filename = Some("rules.js".to_owned());
                 ctx.eval_with_options::<JsValue, _>(src, rules_opts)
