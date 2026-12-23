@@ -144,17 +144,24 @@ function editPromptText(body) {
   return lines.join('\n');
 }
 
+/** The endpoint type the edit notice goes out under: the chat's own unless it is `custom` or
+ *  absent, and then the agents endpoint is `agents` and every other one is `custom`. */
+function endpointTypeOf(declared, endpoint) {
+  if (present(declared) && declared !== 'custom') {
+    return declared;
+  }
+  if (endpoint === 'agents') {
+    return 'agents';
+  }
+  return 'custom';
+}
+
 async function sendChatPrompt({ userId, convo, text, deps = {} }) {
   const fetchImpl = deps.fetchImpl || fetch;
   const readMessages = deps.getMessages || getMessages;
   const sign = deps.generateShortLivedToken || generateShortLivedToken;
   const endpoint = present(convo?.endpoint) ? convo.endpoint : 'agents';
-  const endpointType =
-    present(convo?.endpointType) && convo.endpointType !== 'custom'
-      ? convo.endpointType
-      : endpoint === 'agents'
-        ? 'agents'
-        : 'custom';
+  const endpointType = endpointTypeOf(convo?.endpointType, endpoint);
   const last = await readMessages(
     { conversationId: convo.conversationId, user: userId },
     'messageId',
@@ -334,7 +341,8 @@ async function handleArtifactEdited(body, opts = {}) {
 }
 
 async function handleArtifactEditCheck(body, opts = {}) {
-  const origin = body?.origin || (present(body?.seat) ? { kind: 'letibot', seat: body.seat } : null);
+  const origin =
+    body?.origin || (present(body?.seat) ? { kind: 'letibot', seat: body.seat } : null);
   if (!origin || origin.kind !== 'letibot') {
     return { bound: true, remote_control: true, session: '' };
   }
