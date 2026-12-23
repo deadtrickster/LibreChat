@@ -153,18 +153,19 @@ type Feature = {
   allowEllipsis?: (page: Page) => Locator[];
 };
 
-/** The row's media on screen and loaded: nothing is asked for until the row is in view, so the
- *  row is scrolled to first, then every picture and clip is waited for. */
-async function settle(page: Page, which: 'first' | 'last' = 'first') {
+/** The row's media on screen and loaded: nothing is asked for until the row is in view, so every
+ *  bucket is scrolled to first, then every picture and clip is waited for. */
+async function settle(page: Page) {
   const rows = page.locator('[data-testid="attachment-images"], [data-testid="attachment-media"]');
-  const row = which === 'first' ? rows.first() : rows.last();
-  await row.scrollIntoViewIfNeeded();
-  await expect(row.first()).toBeVisible();
-  const images = row.locator('button[aria-label^="View "] img');
+  for (let i = 0; i < (await rows.count()); i++) {
+    await rows.nth(i).scrollIntoViewIfNeeded();
+  }
+  await expect(rows.first()).toBeVisible();
+  const images = page.locator('[data-testid="attachment-images"] button[aria-label^="View "] img');
   for (const img of await images.all()) {
     await expect(img).toHaveJSProperty('complete', true, { timeout: 30_000 });
   }
-  const videos = row.locator('[data-testid="attachment-video"] video');
+  const videos = page.locator('[data-testid="attachment-media"] video');
   for (const video of await videos.all()) {
     await expect
       .poll(() => video.evaluate((el) => (el as HTMLVideoElement).readyState))
@@ -203,7 +204,7 @@ const FEATURES: Feature[] = [
   {
     id: 'media-video',
     chat: 'files',
-    arrange: (page) => settle(page, 'last'),
+    arrange: (page) => settle(page),
     surface: (page) => page.getByTestId('attachment-media').last(),
   },
   {
