@@ -2159,7 +2159,9 @@ const ResumableAgentController = async (req, res, next, initializeClient, addTit
     ].filter(Boolean);
     const eventActorMayPause =
       isHITLEnabled(agentsConfig?.toolApproval) ||
-      (!isAskUserQuestionAdminDisabled(req.config) && eventActorAgents.length > 0);
+      (scheduleId == null &&
+        !isAskUserQuestionAdminDisabled(req.config) &&
+        eventActorAgents.length > 0);
     const turnExecutionPlan = resolveAgentTurnExecutionPlan({
       conversationId,
       parentMessageId,

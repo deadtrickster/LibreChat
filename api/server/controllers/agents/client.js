@@ -4691,7 +4691,7 @@ class AgentClient extends BaseClient {
         resolvedProgrammaticHooks: admissionToolApprovalHooks,
         pluginHookSource: getPluginHookSource(),
         askUserQuestionAdminDisabled,
-        askUserQuestionDefaultOn: true,
+        askUserQuestionDefaultOn: this.options.req?._isScheduledFire !== true,
         toolApprovalAllows: resolveRunToolApprovalAllows(
           agentsEConfig?.toolApproval,
           this.options.req?.resolvedConversation,
@@ -4702,7 +4702,7 @@ class AgentClient extends BaseClient {
         policy: effectiveToolApprovalPolicy,
         agents: topLevelAgents,
         askUserQuestionAdminDisabled,
-        askUserQuestionDefaultOn: true,
+        askUserQuestionDefaultOn: this.options.req?._isScheduledFire !== true,
       });
       if (this.options.req?._isScheduledFire === true && runCanPause) {
         if (!GenerationJobManager.isRedis) {
@@ -5138,6 +5138,7 @@ class AgentClient extends BaseClient {
           // opts into the tool-approval wiring. Non-resumable callers (OpenAI-compat, Responses)
           // leave this off so an approval-gated tool can't pause where there's no resume path.
           hitlCapable: true,
+          askUserQuestionDefaultOn: this.options.req?._isScheduledFire !== true,
           toolApprovalStorage: db,
           resolvedToolApprovalHooks,
           toolApprovalAllows: resolveRunToolApprovalAllows(
@@ -5965,6 +5966,7 @@ class AgentClient extends BaseClient {
         // The resumed run can pause AGAIN (another tool, a follow-up question), and this
         // controller owns that lifecycle, so it must keep the HITL wiring on the rebuilt run.
         hitlCapable: true,
+        askUserQuestionDefaultOn: this.options.req?._isScheduledFire !== true,
         toolApprovalStorage: db,
         reviewedToolApprovals,
         resolvedToolApprovalHooks,
