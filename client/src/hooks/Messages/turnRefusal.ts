@@ -59,3 +59,16 @@ export function refusedTurn(error: unknown): TurnRefusal {
   );
   return { code: 'refused', ...(detail != null ? { detail } : {}) };
 }
+
+/**
+ * The refusal for a turn the server rejected before it started: only the codes this chat names,
+ * so any other start failure keeps its error card, and the words that never left ride along for
+ * the composer to hand back.
+ */
+export function startFailureRefusal(errorData: unknown, text?: string): TurnRefusal | null {
+  const refusal = refusedTurn({ response: { data: errorData } });
+  if (refusal.code === 'refused') {
+    return null;
+  }
+  return { ...refusal, ...(text != null ? { text } : {}) };
+}

@@ -1,6 +1,6 @@
 import type { TurnRefusal } from '@librechat/chat/react';
 import type { TranslationKeys } from '~/hooks';
-import { refusedTurn, turnRefusalSentence } from '../turnRefusal';
+import { refusedTurn, startFailureRefusal, turnRefusalSentence } from '../turnRefusal';
 
 const localize = (key: TranslationKeys) => `t:${key}`;
 
@@ -38,5 +38,16 @@ describe('refusedTurn', () => {
       detail: 'Not authorized',
     });
     expect(refusedTurn(new Error('network down'))).toEqual({ code: 'refused' });
+  });
+});
+
+describe('startFailureRefusal', () => {
+  it('keeps only the codes this chat names, and carries the words that never left', () => {
+    expect(startFailureRefusal({ type: 'collab_not_addressed' }, 'my draft')).toEqual({
+      code: 'collab_not_addressed',
+      text: 'my draft',
+    });
+    expect(startFailureRefusal({ message: 'Not authorized' }, 'my draft')).toBeNull();
+    expect(startFailureRefusal({ type: 'collab_busy' })).toEqual({ code: 'collab_busy' });
   });
 });
