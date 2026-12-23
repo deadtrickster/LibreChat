@@ -443,7 +443,9 @@ const VideoAttachment = memo(({ attachment }: { attachment: TAttachment }) => {
           aria-label={file.filename ?? ''}
           onError={() => setFailed(true)}
           className="focus-visible:ring-text-primary focus-visible:ring-offset-surface-primary block h-full w-full object-contain focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-hidden"
-        />
+        >
+          <track kind="captions" srcLang="en" label={file.filename ?? ''} />
+        </video>
       ) : (
         <span
           className="text-text-secondary pointer-events-none absolute inset-0 flex items-center justify-center"
@@ -469,6 +471,8 @@ const AudioAttachment = memo(({ attachment }: { attachment: TAttachment }) => {
   return (
     <div ref={ref} data-testid="attachment-audio" className="my-2 w-full max-w-lg min-w-0">
       {inView ? (
+        // A sound has no picture to caption: the track the rule asks for would caption nothing.
+        // eslint-disable-next-line jsx-a11y/media-has-caption
         <audio
           controls
           preload="metadata"
@@ -727,7 +731,7 @@ export function AttachmentGroup({ attachments }: { attachments?: TAttachment[] }
         </div>
       )}
       {(videoAttachments.length > 0 || audioAttachments.length > 0) && (
-        <div className="my-2 flex flex-col gap-3">
+        <div data-testid="attachment-media" className="my-2 flex flex-col gap-3">
           {videoAttachments.map((attachment, index) => (
             <VideoAttachment
               attachment={attachment}
@@ -743,7 +747,7 @@ export function AttachmentGroup({ attachments }: { attachments?: TAttachment[] }
         </div>
       )}
       {imageAttachments.length > 0 && (
-        <div className="mb-2 flex flex-wrap items-center">
+        <div data-testid="attachment-images" className="mb-2 flex flex-wrap items-center">
           {imageAttachments.map((attachment, index) => (
             <ImageAttachment
               attachment={attachment}

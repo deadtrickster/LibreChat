@@ -5,7 +5,7 @@
  * those drift apart is how a source the author addressed exactly gets reduced to its basename and
  * resolved to a different attachment that shares the leaf.
  */
-export const SERVED_PATH_PATTERN = /^\/(?:images|api)\//i;
+export const SERVED_PATH_PATTERN: RegExp = /^\/(?:images|api)\//i;
 
 /**
  * Absolute URL for a stored file path.
