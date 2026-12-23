@@ -153,7 +153,21 @@ jest.mock('@librechat/chat', () => ({
   ASK_USER_QUESTION: 'ask_user_question',
   getSubmittedAskAnswer: (toolCallId?: string) =>
     toolCallId != null ? mockSubmittedAskAnswers.get(toolCallId) : undefined,
-  getToolDisplayLabel: (name: string, _localize: unknown, knownServerNames?: readonly string[]) => {
+  getToolDisplayLabel: (
+    name: string,
+    _localize: unknown,
+    knownServerNames?: readonly string[],
+    titles?: { tools?: Record<string, string> },
+    ownLabel?: string,
+  ) => {
+    const title = titles?.tools?.[name];
+    if (title) {
+      return title;
+    }
+    const own = ownLabel?.trim() ?? '';
+    if (own !== '') {
+      return own;
+    }
     const configuredServer = knownServerNames?.find((server) => name.endsWith(`_mcp_${server}`));
     if (configuredServer) {
       return configuredServer;
@@ -1544,6 +1558,27 @@ describe('ToolCallGroup image hoisting', () => {
       screen.getByRole('button', { name: 'Ran 2 actions, Background tasks, Code' }),
     ).toBeInTheDocument();
     expect(screen.getByTestId('stacked-icons')).toBeInTheDocument();
+  });
+
+  it('names the group’s actions by the words each call sent, not by its id', () => {
+    const named = (id: string, name: string, label: string) =>
+      ({
+        type: ContentTypes.TOOL_CALL,
+        [ContentTypes.TOOL_CALL]: { id, name, label, args: '{}', output: 'done' },
+      }) as unknown as TMessageContentParts;
+    renderGroup({
+      ...baseProps,
+      parts: [
+        { part: named('a', 'bash_tool', 'Delete the cache'), idx: 0 },
+        { part: named('b', 'read_file', 'Read notes.txt'), idx: 1 },
+      ],
+      lastContentIdx: 1,
+    });
+
+    expect(
+      screen.getByRole('button', { name: 'Ran 2 actions, Delete the cache, Read notes.txt' }),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/bash_tool|read_file/)).not.toBeInTheDocument();
   });
 
   it.each([
