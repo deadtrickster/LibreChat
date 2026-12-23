@@ -3192,6 +3192,7 @@
   "com_ui_letibot_models_failed": "The model list could not be read",
   "com_ui_letibot_new_file": "new file",
   "com_ui_letibot_no_changes": "No line changes to show",
+  "com_ui_letibot_no_reply": "The session ended its turn without a reply.",
   "com_ui_letibot_notice_since": "since {{since}}",
   "com_ui_letibot_reply": "Reply",
   "com_ui_letibot_session_asking": "Waiting for an answer",
