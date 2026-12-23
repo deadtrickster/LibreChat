@@ -60,4 +60,63 @@ describe('createMCPPolicyResolver', () => {
 
     await expect(resolve({ userId: 'u1' })).rejects.toBe(failure);
   });
+
+  describe('servers with roles', () => {
+    const mcpConfig = {
+      home: { url: 'http://home.example.com/mcp', roles: ['ADMIN', 'ADULT'] },
+      cad: { url: 'http://cad.example.com/mcp' },
+    };
+    const withRoles = () => jest.fn().mockResolvedValue({ mcpConfig } as unknown as AppConfig);
+
+    it('keeps a role-gated server only for the roles it names', async () => {
+      const resolve = createMCPPolicyResolver(withRoles());
+
+      await expect(resolve({ userId: 'u1', role: 'ADULT' })).resolves.toEqual(
+        expect.objectContaining({ serverNames: ['home', 'cad'] }),
+      );
+      await expect(resolve({ userId: 'u2', role: 'USER' })).resolves.toEqual(
+        expect.objectContaining({ serverNames: ['cad'] }),
+      );
+    });
+
+    it("reads the user's role when the caller has none", async () => {
+      const findUserRole = jest.fn().mockResolvedValue('ADULT');
+      const resolve = createMCPPolicyResolver(withRoles(), findUserRole);
+
+      await expect(resolve({ userId: 'u1' })).resolves.toEqual(
+        expect.objectContaining({ serverNames: ['home', 'cad'] }),
+      );
+      expect(findUserRole).toHaveBeenCalledWith('u1');
+    });
+
+    it('withholds role-gated servers when the role stays unknown', async () => {
+      const resolve = createMCPPolicyResolver(withRoles(), jest.fn().mockResolvedValue(null));
+
+      await expect(resolve({ userId: 'u1' })).resolves.toEqual(
+        expect.objectContaining({ serverNames: ['cad'] }),
+      );
+      await expect(createMCPPolicyResolver(withRoles())({})).resolves.toEqual(
+        expect.objectContaining({ serverNames: ['cad'] }),
+      );
+    });
+
+    it('looks no role up when no server is role-gated', async () => {
+      const findUserRole = jest.fn();
+      const resolve = createMCPPolicyResolver(
+        jest.fn().mockResolvedValue({ mcpConfig: { cad: {} } } as unknown as AppConfig),
+        findUserRole,
+      );
+
+      await resolve({ userId: 'u1' });
+
+      expect(findUserRole).not.toHaveBeenCalled();
+    });
+
+    it('propagates a failed role lookup so the registry can fail closed', async () => {
+      const failure = new Error('users unavailable');
+      const resolve = createMCPPolicyResolver(withRoles(), jest.fn().mockRejectedValue(failure));
+
+      await expect(resolve({ userId: 'u1' })).rejects.toBe(failure);
+    });
+  });
 });

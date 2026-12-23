@@ -11,12 +11,7 @@
                     and e2e-media-errors build their own media fences
 /cad/mcp           MCP server with a CAD tool returning an STL, its SCAD source and a PNG
 /imagegen/mcp      MCP server with image generate, upload and edit tools returning PNGs
-/counter/mcp       MCP App server: `open_counter` shows a `ui://counter/view` app whose +1 button
-                    steps `step_counter` through the host bridge (tool names avoid the server-name
-                    prefix: the catalog strips a leading `counter_` from a tool of server `counter`)
-e2e-game           the model's half of a games turn against the real games service: `game_create`
-                    from a template, then `game_play` with the board size and the fleet as lobby
-                    options; the board itself is the App view's to play on
+/home/mcp          MCP server with a fan read and a fan write, for role-gated servers
 /_log              the last requests, for debugging a spec
 
 Replies are chosen by markers in the last user message; see reply_plan().
@@ -834,6 +829,21 @@ def reply_plan(body):
         name = find_tool(body, "render_scad", "cad")
         if name:
             return None, None, (name, {"source": SCAD, "name": "e2e-cube"})
+
+    # `e2e-call <tool> {json}`: call the first offered tool whose name contains <tool>, so a
+    # deployment's own servers can be checked through a real turn.
+    called = re.search(r"e2e-call (\S+)\s*(\{.*\})?", user, re.S)
+    if called:
+        name = find_tool(body, called.group(1).lower())
+        if not name:
+            return None, f"No {called.group(1)} tool offered.", None
+        return None, None, (name, json.loads(called.group(2) or "{}"))
+
+    if "e2e-home" in low:
+        name = find_tool(body, "fan_status")
+        if name:
+            return None, None, (name, {})
+        return None, "No home tool offered.", None
 
     if "e2e-image" in low:
         name = find_tool(body, "generate_image") or find_tool(body, "image")
@@ -2014,243 +2024,36 @@ def image_edit_result(args):
     }
 
 
-# The mime type MCP Apps renders as a View; anything else on a `ui://` resource is legacy HTML.
-MCP_APP_MIME = "text/html;profile=mcp-app"
-COUNTER_URI = "ui://counter/view"
-# The View steps one named counter, so two Views on the same key show the same number.
-COUNTER_KEY = "e2e"
-COUNTER_COUNTS = {}
-COUNTER_LOCK = threading.Lock()
-
-COUNTER_TOOLS = [
+HOME_TOOLS = [
     {
-        "name": "open_counter",
-        "title": "Counter",
-        "description": "Open an interactive counter the user can step with a +1 button.",
-        "inputSchema": {"type": "object", "properties": {"key": {"type": "string"}}},
-        # The tool's App: the host reads this resource and renders it as the tool's result view.
-        "_meta": {"ui": {"resourceUri": COUNTER_URI}},
+        "name": "fan_status",
+        "description": "Read the server room fan.",
+        "inputSchema": {"type": "object", "properties": {"device": {"type": "string"}}},
     },
     {
-        "name": "step_counter",
-        "title": "Step the counter",
-        "description": "Add one to the counter and return the new value.",
-        "inputSchema": {"type": "object", "properties": {"key": {"type": "string"}}},
-        # Only the View calls this one: the model gets the app, never the step.
-        "_meta": {"ui": {"visibility": ["app"]}},
+        "name": "fan_set",
+        "description": "Set the server room fan speed.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {"percent": {"type": "number"}, "device": {"type": "string"}},
+            "required": ["percent"],
+        },
     },
 ]
 
-# The View is hand-written JSON-RPC over postMessage rather than the SDK bundle: the staging mock
-# is a plain Python file with no bundler, and the fork's sandbox proxy injects the frame's own
-# bootstrap, so the document only has to speak the protocol.
-COUNTER_VIEW_HTML = """<!doctype html>
-<html lang="en">
-  <head>
-    <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Counter</title>
-    <style>
-      :root {
-        color-scheme: light dark;
-        --ink: CanvasText;
-        --paper: Canvas;
-        --line: color-mix(in srgb, CanvasText 22%, transparent);
-      }
-      body {
-        margin: 0;
-        padding: 14px 16px;
-        font: 14px/1.45 system-ui, sans-serif;
-        background: var(--paper);
-        color: var(--ink);
-        display: flex;
-        flex-direction: column;
-        gap: 10px;
-      }
-      .row {
-        display: flex;
-        align-items: baseline;
-        gap: 12px;
-        flex-wrap: wrap;
-      }
-      .count {
-        margin: 0;
-        font-size: 32px;
-        line-height: 1.1;
-        font-variant-numeric: tabular-nums;
-      }
-      .key {
-        margin: 0;
-        font-size: 12px;
-        opacity: 0.7;
-      }
-      button {
-        font: inherit;
-        min-height: 36px;
-        padding: 4px 16px;
-        border-radius: 8px;
-        border: 1px solid var(--line);
-        background: color-mix(in srgb, CanvasText 8%, transparent);
-        color: inherit;
-      }
-      .status {
-        margin: 0;
-        font-size: 12px;
-        opacity: 0.7;
-      }
-    </style>
-  </head>
-  <body>
-    <p class="key" data-testid="counter-key">__KEY__</p>
-    <div class="row">
-      <p class="count" data-testid="counter-value">&ndash;</p>
-      <button type="button" data-testid="counter-plus">+1</button>
-    </div>
-    <p class="status" data-testid="counter-status">connecting</p>
-    <script>
-      (function () {
-        var KEY = '__KEY__';
-        // Ids the host's own requests to this frame never reach, so a reply is never ambiguous.
-        var nextId = 1000;
-        var pending = {};
-        var out = function (id) {
-          return document.querySelector('[data-testid="' + id + '"]');
-        };
-        var show = function (id, text) {
-          out(id).textContent = text;
-        };
-        var notify = function (method, params) {
-          window.parent.postMessage({ jsonrpc: '2.0', method: method, params: params || {} }, '*');
-        };
-        var ask = function (method, params) {
-          var id = nextId++;
-          window.parent.postMessage({ jsonrpc: '2.0', id: id, method: method, params: params || {} }, '*');
-          return new Promise(function (resolve, reject) {
-            pending[id] = { resolve: resolve, reject: reject };
-          });
-        };
-        // The host names its theme and its tokens. The colour-scheme is set first: an App document
-        // paints Canvas light in a dark chat until it says otherwise, whatever tokens follow.
-        var applyStyles = function (context) {
-          if (!context) {
-            return;
-          }
-          if (context.theme === 'dark' || context.theme === 'light') {
-            document.documentElement.style.colorScheme = context.theme;
-          }
-          var vars = context.styles && context.styles.variables;
-          if (!vars) {
-            return;
-          }
-          for (var name in vars) {
-            document.documentElement.style.setProperty(name, vars[name]);
-          }
-        };
-        var setCount = function (result) {
-          var next = result && result.structuredContent && result.structuredContent.count;
-          if (typeof next === 'number') {
-            show('counter-value', String(next));
-          }
-        };
-        window.addEventListener('message', function (event) {
-          var msg = event.data;
-          if (!msg || msg.jsonrpc !== '2.0') {
-            return;
-          }
-          if (msg.method === 'ui/notifications/tool-result') {
-            setCount(msg.params);
-            show('counter-status', 'from the tool result');
-            return;
-          }
-          if (msg.method === 'ui/notifications/host-context-changed') {
-            applyStyles(msg.params);
-            return;
-          }
-          if (msg.id !== undefined && pending[msg.id]) {
-            var slot = pending[msg.id];
-            delete pending[msg.id];
-            if (msg.error) {
-              slot.reject(new Error(msg.error.message || 'host refused the request'));
-            } else {
-              slot.resolve(msg.result);
-            }
-          }
-        });
-        out('counter-plus').addEventListener('click', function () {
-          show('counter-status', 'asking the host');
-          ask('tools/call', { name: 'step_counter', arguments: { key: KEY } })
-            .then(function (result) {
-              setCount(result);
-              show('counter-status', 'stepped by the server');
-            })
-            .catch(function (error) {
-              show('counter-status', 'refused: ' + error.message);
-            });
-        });
-        ask('ui/initialize', {
-          protocolVersion: '2026-01-26',
-          appInfo: { name: 'staging-counter', title: 'Counter', version: '1.0.0' },
-          appCapabilities: { availableDisplayModes: ['inline'] },
-        })
-          .then(function (result) {
-            applyStyles(result && result.hostContext);
-            notify('ui/notifications/initialized');
-            show('counter-status', result && result.hostInfo ? 'connected to ' + result.hostInfo.name : 'connected');
-            var report = function () {
-              notify('ui/notifications/size-changed', {
-                width: Math.ceil(document.documentElement.scrollWidth),
-                height: Math.ceil(document.documentElement.scrollHeight),
-              });
-            };
-            report();
-            if (window.ResizeObserver) {
-              new ResizeObserver(report).observe(document.documentElement);
-            }
-          })
-          .catch(function (error) {
-            show('counter-status', 'handshake failed: ' + error.message);
-          });
-      })();
-    </script>
-  </body>
-</html>
-""".replace("__KEY__", COUNTER_KEY)
 
-# What each server answers `resources/read` with; a server with none is tools-only.
-MCP_RESOURCES = {
-    "/counter/mcp": {COUNTER_URI: {"mimeType": MCP_APP_MIME, "text": COUNTER_VIEW_HTML}},
-}
+def fan_status_result(_args):
+    return {"content": [{"type": "text", "text": "e2e fan: 40% (auto)"}]}
 
 
-def counter_open_result(args):
-    key = (args or {}).get("key") or COUNTER_KEY
-    with COUNTER_LOCK:
-        count = COUNTER_COUNTS.setdefault(key, 0)
-    return {
-        "content": [
-            {
-                "type": "text",
-                "text": f"Counter {key} is open at {count}. The user steps it with the +1 button in the app.",
-            }
-        ],
-        "structuredContent": {"key": key, "count": count},
-    }
-
-
-def counter_increment_result(args):
-    key = (args or {}).get("key") or COUNTER_KEY
-    with COUNTER_LOCK:
-        COUNTER_COUNTS[key] = COUNTER_COUNTS.get(key, 0) + 1
-        count = COUNTER_COUNTS[key]
-    return {
-        "content": [{"type": "text", "text": f"Counter {key} is now {count}."}],
-        "structuredContent": {"key": key, "count": count},
-    }
+def fan_set_result(args):
+    percent = (args or {}).get("percent")
+    return {"content": [{"type": "text", "text": f"e2e fan: set to {percent}%"}]}
 
 
 MCP_SERVERS = {
     "/cad/mcp": ("e2e-cad", CAD_TOOLS, {"render_scad": cad_result}),
-    "/probe/mcp": ("e2e-probe", PROBE_TOOLS, {"approval_probe": approval_probe_result}),
+    "/home/mcp": ("e2e-home", HOME_TOOLS, {"fan_status": fan_status_result, "fan_set": fan_set_result}),
     "/imagegen/mcp": (
         "e2e-imagegen",
         IMAGE_TOOLS,
@@ -2332,6 +2135,11 @@ class Handler(BaseHTTPRequestHandler):
         if self.path.split("?")[0].endswith("/chat/completions"):
             entry["headers"] = {
                 k.lower(): v for k, v in self.headers.items() if k.lower() == "x-llama-priority"
+            }
+        # A role-gated server is checked for the identity headers the api sends with each call.
+        if self.path.split("?")[0] == "/home/mcp":
+            entry["headers"] = {
+                k.lower(): v for k, v in self.headers.items() if k.lower().startswith("x-home-")
             }
         # A card value never enters the log a spec reads: only whether one was sent.
         if self.path.split("?")[0] == "/head/v1/cards/secret" and isinstance(body, dict):

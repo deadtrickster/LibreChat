@@ -336,7 +336,10 @@ describe('initializeMCPs', () => {
 
       await initializeMCPs();
 
-      expect(mockCreateMCPPolicyResolver).toHaveBeenCalledWith(mockGetAppConfig);
+      expect(mockCreateMCPPolicyResolver).toHaveBeenCalledWith(
+        mockGetAppConfig,
+        expect.any(Function),
+      );
       expect(mockCreateMCPServersRegistry.mock.calls[0][3]).toBe(mockPolicyResolver);
     });
 

@@ -150,11 +150,14 @@ export interface MCPToolCacheService {
   ) => Promise<LCAvailableTools | null>;
 }
 
-/** Converts an MCP tools/list response into LibreChat's server-qualified catalog format. */
+/**
+ * Converts an MCP tools/list response into LibreChat's server-qualified catalog format.
+ * `toolTitles` is the server entry's own, and names a tool over the title the server sent.
+ */
 export function formatMCPServerTools(
   serverName: string,
   tools: MCPToolInput[],
-  toolFilter?: ToolFilter,
+  toolTitles?: Readonly<Record<string, string>>,
 ): LCAvailableTools {
   const serverTools: LCAvailableTools = {};
   const allowedTools = toolFilter
@@ -184,7 +187,7 @@ export function formatMCPServerTools(
     if (keyToolName !== tool.name) {
       entry.serverToolName = tool.name;
     }
-    const title = mcpToolDisplayTitle(tool);
+    const title = toolTitles?.[tool.name]?.trim() || mcpToolDisplayTitle(tool);
     if (title) {
       entry.title = title;
     }
@@ -340,7 +343,8 @@ export function createMCPToolCacheService(deps: MCPToolCacheDeps): MCPToolCacheS
       }
       const resolvedConfig = await resolveCacheConfig(userId, serverName, serverConfig);
       /** Cache keys are model-facing and must match runtime tool instance names. */
-      const serverTools = formatMCPServerTools(serverName, tools, resolvedConfig?.toolFilter);
+      const serverTools = formatMCPServerTools(serverName, tools, resolvedConfig?.toolTitles);
+
       const configGeneration = resolvedConfig
         ? getMCPToolCatalogGeneration(resolvedConfig, capabilityProfile)
         : undefined;
