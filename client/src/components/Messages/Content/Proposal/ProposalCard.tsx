@@ -30,7 +30,7 @@ import { useLocalize } from '~/hooks';
 import cn from '~/utils/cn';
 
 const iconButton =
-  'inline-flex min-h-8 items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-text-secondary transition-colors hover:bg-surface-hover hover:text-text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus-subtle';
+  'inline-flex min-h-10 min-w-10 items-center justify-center gap-1 sm:min-h-8 sm:min-w-0 rounded-md px-2 py-1 text-xs font-medium text-text-secondary transition-colors hover:bg-surface-hover hover:text-text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus-subtle';
 
 const KIND_KEY: Record<ProposalKind, TranslationKeys> = {
   commit: 'com_ui_proposal_commit',
@@ -320,7 +320,7 @@ export default function ProposalCard({ text, meta }: ProposalCardProps) {
             </button>
             <button
               type="button"
-              className="bg-surface-submit hover:bg-surface-submit-hover focus-visible:outline-focus-subtle inline-flex min-h-8 items-center gap-1 rounded-md px-3 py-1 text-xs font-medium text-white transition-colors focus-visible:outline focus-visible:outline-2"
+              className="bg-surface-submit hover:bg-surface-submit-hover focus-visible:outline-focus-subtle inline-flex min-h-10 min-w-10 items-center justify-center gap-1 rounded-md px-3 py-1 text-xs font-medium text-white transition-colors focus-visible:outline focus-visible:outline-2 sm:min-h-8 sm:min-w-0"
               onClick={done}
               data-testid="proposal-done"
             >
