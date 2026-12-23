@@ -188,6 +188,7 @@ type Theme = (typeof THEMES)[number];
 type Seats = {
   tool: string;
   payload: string;
+  named: string;
   diff: string;
   line: string;
   longSeat: string;
@@ -298,22 +299,31 @@ async function openRoomsPanel(page: Page) {
 /**
  * The session's own controls, read the way a person reads them: the native selector is the SESSION
  * picker (it says "Session" and names the seat), and the two chips show the LLM the session runs
- * and the mode it stands in, never the bare words. Below 768 the header is in drawer mode: the
- * chips are gone and the same rows live in the header's one overflow menu.
+ * and the mode it stands in, never the bare words. A header with room for the chips shows them; a
+ * phone has them gone, and the same rows live in the header's one overflow menu. The name is said
+ * once: this renamed chat keeps its title, while a chat named after its seat leaves the slot empty.
  */
-async function readSessionControls(page: Page) {
-  const width = page.viewportSize()?.width ?? 0;
+async function readSessionControls(page: Page, named: string) {
   const selector = page.getByTestId('model-selector-button');
+  const title = page.getByTestId('header-conversation-title');
   await expect(selector, 'the native selector is the session picker').toHaveAttribute(
     'aria-label',
     'Session',
   );
   await expect(selector, 'it shows the session handle').toContainText(TOOL);
+  await expect(title, 'a renamed chat keeps its own title').toHaveText('tool payload e2e');
 
   const modelChip = page.getByTestId('letibot-model-chip');
   const modeChip = page.getByTestId('letibot-mode-chip');
-  if (width < 768) {
-    await expect(modelChip, 'a phone has no model chip of its own').toHaveCount(0);
+  /** Which way the header holds the chips is read off the header, not the viewport: a phone folds
+   *  them, and a header that has to fold on its own width folds them the same way. */
+  const folded = await modelChip
+    .first()
+    .waitFor({ state: 'attached', timeout: 2_000 })
+    .then(() => false)
+    .catch(() => true);
+  if (folded) {
+    await expect(modelChip, 'a folded header has no model chip of its own').toHaveCount(0);
     await expect(modeChip, 'nor a mode chip').toHaveCount(0);
     await page.getByTestId('header-overflow-menu').click();
     await expect(page.getByTestId('letibot-llm-deepseek-v4.1-flash')).toHaveAttribute(
@@ -323,18 +333,24 @@ async function readSessionControls(page: Page) {
     await expect(page.getByTestId('letibot-mode-default')).toHaveAttribute('aria-checked', 'true');
     await page.keyboard.press('Escape');
     await expect(page.locator('[role="menu"]').filter({ hasText: 'Subagents' })).toBeHidden();
-    return;
+  } else {
+    await expect(modelChip, 'the model chip names the LLM the session runs').toHaveAttribute(
+      'aria-label',
+      'Model: DeepSeek V4.1 Flash',
+    );
+    await expect(modelChip, 'never the bare word').toHaveText('DeepSeek V4.1 Flash');
+    await expect(modeChip, 'the mode chip names the point the session stands at').toHaveAttribute(
+      'aria-label',
+      'Mode: Default',
+    );
+    await expect(modeChip, 'never the bare word').toHaveText('Default');
   }
-  await expect(modelChip, 'the model chip names the LLM the session runs').toHaveAttribute(
-    'aria-label',
-    'Model: DeepSeek V4.1 Flash',
-  );
-  await expect(modelChip, 'never the bare word').toHaveText('DeepSeek V4.1 Flash');
-  await expect(modeChip, 'the mode chip names the point the session stands at').toHaveAttribute(
-    'aria-label',
-    'Mode: Default',
-  );
-  await expect(modeChip, 'never the bare word').toHaveText('Default');
+
+  // The chat named after its seat: the picker beside the title slot carries that name already.
+  await page.goto(`/c/${named}`);
+  await expect(page.getByTestId('text-input'), 'the chat is open').toBeVisible();
+  await expect(selector, 'the picker still names the session').toContainText(TOOL);
+  await expect(title, 'the seat name is not said a second time').toHaveCount(0);
 }
 
 type Feature = {
@@ -584,12 +600,13 @@ const FEATURES: Feature[] = [
   },
   {
     /* The session's picker and its two chips: one picker in the header that owns the session, one
-     * model chip and one mode chip that name what the session runs and where it stands. */
+     * model chip and one mode chip that name what the session runs and where it stands, and no
+     * title beside the picker when the chat is named after the session it runs. */
     id: 'session-picker',
     chat: 'payload',
     live: true,
     cards: {},
-    arrange: readSessionControls,
+    arrange: (page) => readSessionControls(page, seats!.named),
     surface: (page) => page.getByTestId('model-selector-button'),
     layers: chatLayers,
   },
@@ -676,7 +693,7 @@ test.beforeAll(async ({ browser }) => {
   const existing: APIResponse[] = saved
     ? await Promise.all(Object.values(saved).map((id) => api.get(`/api/convos/${id}`)))
     : [];
-  if (saved && existing.length === 13 && existing.every((res) => res.ok())) {
+  if (saved && existing.length === 19 && existing.every((res) => res.ok())) {
     seats = saved;
     return;
   }
@@ -705,6 +722,17 @@ test.beforeAll(async ({ browser }) => {
     s,
     TOOL,
     'tool payload e2e',
+    '1',
+    'The session continues with postgres',
+  );
+
+  // A chat named after its seat: 'tooling' beside a picker that says 'tooling@staging'. The header
+  // must not say that name twice, so the title slot stays empty on this one.
+  await seed(mock, {});
+  made.named = await letibotChat(
+    s,
+    TOOL,
+    TOOL.split('@')[0],
     '1',
     'The session continues with postgres',
   );
