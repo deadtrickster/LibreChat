@@ -303,6 +303,44 @@ async function openRoomsPanel(page: Page) {
  * phone has them gone, and the same rows live in the header's one overflow menu. The name is said
  * once: this renamed chat keeps its title, while a chat named after its seat leaves the slot empty.
  */
+/** The session's model and mode reads answered 502, as a head that cannot reach the daemon does. */
+async function readFailedChips(page: Page) {
+  const failed = (error: string) => ({ status: 502, json: { error } });
+  await page.route('**/api/letibot/models?*', (route) =>
+    route.fulfill(failed('the daemon answered no `model` row')),
+  );
+  await page.route('**/api/letibot/modes?*', (route) =>
+    route.fulfill(failed('the daemon answered no `model` row')),
+  );
+  await page.reload();
+  await expect(page.getByTestId('text-input')).toBeVisible();
+  const modelChip = page.getByTestId('letibot-model-chip');
+  const modeChip = page.getByTestId('letibot-mode-chip');
+  const folded = await modelChip
+    .first()
+    .waitFor({ state: 'attached', timeout: 5_000 })
+    .then(() => false)
+    .catch(() => true);
+  if (folded) {
+    await page.getByTestId('header-overflow-menu').click();
+    await expect(
+      page.getByRole('menuitem', { name: 'The model list could not be read' }),
+    ).toBeVisible();
+    await expect(page.getByRole('menuitem', { name: 'The mode could not be read' })).toBeVisible();
+    await page.keyboard.press('Escape');
+    return;
+  }
+  for (const [chip, word, sentence] of [
+    [modelChip, 'Model', 'The model list could not be read'],
+    [modeChip, 'Mode', 'The mode could not be read'],
+  ] as const) {
+    await expect(chip).toHaveAttribute('data-state', 'error', { timeout: 15_000 });
+    await expect(chip, 'the chip says its own word, not the failure').toHaveText(word);
+    await expect(chip).toHaveAttribute('title', sentence);
+    await expect(chip).toHaveAttribute('aria-label', `${word}: ${sentence}`);
+  }
+}
+
 async function readSessionControls(page: Page, named: string) {
   const selector = page.getByTestId('model-selector-button');
   const title = page.getByTestId('header-conversation-title');
@@ -608,6 +646,20 @@ const FEATURES: Feature[] = [
     cards: {},
     arrange: (page) => readSessionControls(page, seats!.named),
     surface: (page) => page.getByTestId('model-selector-button'),
+    layers: chatLayers,
+  },
+  {
+    /* Both session reads fail: each chip is a warning with its own word, the sentence in its
+     * tooltip and menu, never as the chip's text. A folded header says it in the overflow. */
+    id: 'session-chips-failed',
+    chat: 'payload',
+    live: true,
+    cards: {},
+    arrange: readFailedChips,
+    surface: (page) =>
+      page
+        .locator('[data-testid="letibot-model-chip"], [data-testid="header-overflow-menu"]')
+        .first(),
     layers: chatLayers,
   },
 ];
