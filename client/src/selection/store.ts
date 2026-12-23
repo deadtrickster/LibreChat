@@ -10,11 +10,13 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   EMPTY_SELECTION,
   QueryKeys,
-  containerKey,
+  contentKey,
   dataService,
   refKey,
 } from 'librechat-data-provider';
 import type { SelectionEntry, TSelection } from 'librechat-data-provider';
+import { docKey } from './contract';
+import type { SelectableDoc } from './contract';
 
 /** "Add selection to prompt": the live selection rides with the next message. */
 export const selectionAttachedFamily = atomFamily((_conversationId: string) => atom(false));
@@ -79,11 +81,9 @@ export function useSelection(conversationId?: string | null) {
 
   /** Replaces one piece of content's entries, keeping every other piece's. */
   const replaceIn = useCallback(
-    (type: string, container: SelectionEntry['ref']['container'], next: SelectionEntry[]) => {
-      const group = containerKey(type, container);
-      const others = current().filter(
-        (entry) => containerKey(entry.ref.type, entry.ref.container) !== group,
-      );
+    (doc: SelectableDoc, next: SelectionEntry[]) => {
+      const group = docKey(doc);
+      const others = current().filter((entry) => contentKey(entry.ref) !== group);
       write([...others, ...next]);
     },
     [current, write],
@@ -99,16 +99,10 @@ export function useSelection(conversationId?: string | null) {
     [current, write],
   );
 
-  const clearIn = useCallback(
-    (type: string, container: SelectionEntry['ref']['container']) => replaceIn(type, container, []),
-    [replaceIn],
-  );
+  const clearIn = useCallback((doc: SelectableDoc) => replaceIn(doc, []), [replaceIn]);
 
   const clearGroup = useCallback(
-    (group: string) =>
-      write(
-        current().filter((entry) => containerKey(entry.ref.type, entry.ref.container) !== group),
-      ),
+    (group: string) => write(current().filter((entry) => contentKey(entry.ref) !== group)),
     [current, write],
   );
 
