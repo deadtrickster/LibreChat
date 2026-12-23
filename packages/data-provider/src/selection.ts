@@ -43,6 +43,8 @@ export interface ElementRef {
   version: number;
   path: string;
   selector?: Selector;
+  /** A second W3C selector for the same span: where the quote stood, as source offsets. */
+  position?: TextPositionSelector;
 }
 
 export interface ElementProps {
@@ -140,6 +142,7 @@ export const elementRefSchema = z.object({
     .max(SELECTION_LIMITS.path)
     .refine((path) => parseElementPath(path) != null, 'path is not [<local>/]<kind>/<id>'),
   selector: selectorSchema.optional(),
+  position: textPosition.optional(),
 });
 
 export const selectionEntrySchema = z.object({

@@ -39,9 +39,10 @@ function SelectionBar({ conversationId }: { conversationId?: string | null }) {
     >
       {groups.map((group) => {
         const live = group.kinds.length > 0;
-        const text = live
-          ? chipText(group.kinds, group.name)
-          : localize('com_ui_selection_changed', { 0: group.name });
+        let text = localize('com_ui_selection_changed', { 0: group.name });
+        if (live) {
+          text = group.label ? `${group.label} - ${group.name}` : chipText(group.kinds, group.name);
+        }
         return (
           <div
             key={group.key}

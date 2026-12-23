@@ -18,6 +18,8 @@ export interface EntryGroup {
   entries: SelectionEntry[];
   kinds: SelectionKind[];
   stale: boolean;
+  /** The type's own words for the live entries, when it has them (`lines 12-18`). */
+  label?: string;
 }
 
 /** Entries grouped by the content they belong to, in first-selected order. */
@@ -39,6 +41,14 @@ export function groupEntries(entries: SelectionEntry[], messages?: TMessage[]): 
       group.stale = true;
     } else {
       group.kinds.push(entry.kind);
+    }
+  }
+  for (const group of groups.values()) {
+    const type = getSelectable(group.entries[0].ref.type);
+    const live = group.entries.filter((entry) => !entry.stale);
+    const label = live.length > 0 ? type?.chip?.(live) : null;
+    if (label) {
+      group.label = label;
     }
   }
   return [...groups.values()];
