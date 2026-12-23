@@ -7,12 +7,17 @@ import { cardFromPendingAction } from 'librechat-data-provider';
 import type { Agents, CardPayload } from 'librechat-data-provider';
 import type { LetibotOpenCards, LetibotOpenConversation } from './cards';
 
-/** The part of a generation job the open-card summary reads. */
+/** The part of a generation job the open-card summary reads. A job facade nests both under
+ * `metadata`; plain store rows keep them at the top level, so both are accepted. */
 export type NativePendingJob = {
   streamId: string;
   conversationId?: string;
   status?: string;
   pendingAction?: Agents.PendingAction | null;
+  metadata?: {
+    conversationId?: string;
+    pendingAction?: Agents.PendingAction | null;
+  };
 };
 
 /** One paused native conversation, as the summary lists it. */
@@ -39,12 +44,17 @@ export function pendingCardOfAction(
   return cardFromPendingAction(pendingAction);
 }
 
+/** The pause a job waiting on a person holds, wherever the store or its facade keeps it. */
+function jobPendingAction(job: NativePendingJob): Agents.PendingAction | null {
+  return job.metadata?.pendingAction ?? job.pendingAction ?? null;
+}
+
 /** The card a paused job waits on, or null when its pause is not a card the dock can show. */
 export function pendingCardOfJob(job: NativePendingJob | null | undefined): CardPayload | null {
   if (job == null || job.status !== 'requires_action') {
     return null;
   }
-  return pendingCardOfAction(job.pendingAction);
+  return pendingCardOfAction(jobPendingAction(job));
 }
 
 /** The words a native card notification and summary show when the card has no title. */
@@ -84,8 +94,10 @@ export async function listNativeOpenCards(
     if (job == null || card == null) {
       continue;
     }
-    const actionId = String(job.pendingAction?.actionId ?? '').trim();
-    const conversationId = String(job.conversationId ?? streamId ?? '').trim();
+    const actionId = String(jobPendingAction(job)?.actionId ?? '').trim();
+    const conversationId = String(
+      job.metadata?.conversationId ?? job.conversationId ?? streamId ?? '',
+    ).trim();
     if (actionId === '' || conversationId === '' || seen.has(conversationId)) {
       continue;
     }
