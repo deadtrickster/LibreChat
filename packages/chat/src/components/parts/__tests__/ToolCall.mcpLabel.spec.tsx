@@ -3,7 +3,7 @@
  */
 import React from 'react';
 import { Constants } from 'librechat-data-provider';
-import { render, screen } from '@testing-library/react';
+import { render } from '@testing-library/react';
 import type { ToolCallChrome } from '../../../react/host';
 import { createMessagePartsHost } from '../../../__fixtures__/partsHost';
 import { translate } from '../../../__fixtures__/toolCallLocale';
@@ -58,7 +58,7 @@ describe('tool row label for a brave web search', () => {
         <ToolCall
           name={MCP_BRAVE}
           args='{"query":"letibot"}'
-          output='3 results'
+          output="3 results"
           initialProgress={1}
           isSubmitting={false}
           runStepStatus="completed"
@@ -76,7 +76,7 @@ describe('tool row label for a brave web search', () => {
         <ToolCall
           name="brave_web_search"
           args='{"query":"letibot"}'
-          output='3 results'
+          output="3 results"
           initialProgress={1}
           isSubmitting={false}
           runStepStatus="completed"

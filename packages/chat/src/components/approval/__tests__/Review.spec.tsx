@@ -172,9 +172,7 @@ describe('PendingToolApproval', () => {
         actionId: 'action-brave',
         payload: {
           type: 'tool_approval',
-          action_requests: [
-            { name, source: 'mcp', tool_call_id: 'call-b', arguments: { query: 'letibot' } },
-          ],
+          action_requests: [{ name, tool_call_id: 'call-b', arguments: { query: 'letibot' } }],
           review_configs: [
             {
               action_name: name,

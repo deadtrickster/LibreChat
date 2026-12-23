@@ -151,6 +151,8 @@ const MCPAppView = React.memo(function MCPAppView({
     setAtCapacity(false);
     setOpened(true);
   };
+  /** The card says what the App is; the tool id it came from stays the tooltip. */
+  const label = app.toolName ? getToolDisplayLabel(app.toolName, localize) : '';
   if (unavailable) {
     return (
       <div
@@ -174,9 +176,8 @@ const MCPAppView = React.memo(function MCPAppView({
         />
       ) : (
         <div className="border-border-light bg-surface-secondary text-text-secondary flex min-h-16 items-center gap-3 rounded-lg border px-4 py-3 text-sm">
-          {/* The card says what the App is; the tool id it came from is the tooltip. */}
           <span className="min-w-0 flex-1 truncate" title={app.toolName}>
-            {getToolDisplayLabel(app.toolName, localize)}
+            {label}
           </span>
           <Button
             type="button"
