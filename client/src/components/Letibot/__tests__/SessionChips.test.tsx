@@ -115,8 +115,8 @@ beforeEach(() => {
     if (url.includes('/api/letibot/models')) {
       return Promise.resolve(models());
     }
-    if (url.includes('/api/letibot/modes')) {
-      return Promise.resolve({ current: modesCurrent, modes: MODE_ROWS });
+    if (url.includes('/api/letibot/children')) {
+      return Promise.resolve({ children: [] });
     }
     return Promise.reject(new Error(`unexpected GET ${url}`));
   });
@@ -160,17 +160,15 @@ test('the model chip names the LLM the session runs, not the session', async () 
 });
 
 test('the chip says it is loading until the list arrives', async () => {
-  /* Only the model list is held back; the modes answer arrives, so the pair has one reason to wait. */
-  const pending: ((value: LetibotModelsResponse) => void)[] = [];
-  mockGet.mockImplementation((url: string) => {
-    if (url.includes('/api/letibot/modes')) {
-      return Promise.resolve({ current: modesCurrent, modes: MODE_ROWS });
-    }
-    return new Promise<LetibotModelsResponse>((resolve) => pending.push(resolve));
-  });
+  // Two reads leave the header at once, the models and the children: each settles by its URL.
+  const settle: Record<string, (value: unknown) => void> = {};
+  mockGet.mockImplementation(
+    (url: string) =>
+      new Promise((resolve) => (settle[url.includes('/models') ? 'models' : 'children'] = resolve)),
+  );
   renderChips();
   expect(screen.getByTestId('letibot-model-chip')).toHaveTextContent('Loading...');
-  pending.forEach((resolve) => resolve(models()));
+  settle.models(models());
   await waitFor(() =>
     expect(screen.getByTestId('letibot-model-chip')).toHaveTextContent('DeepSeek V4.1 Flash'),
   );

@@ -167,6 +167,20 @@ A stack on top of LibreChat v0.8.9. Each patch is one commit with its tests.
   wake that another machine holds or that is no longer stored is said on that row. Routes
   `GET /api/letibot/sessions` and `POST /api/letibot/sessions/:id/wake` answer in head-api's own row
   and refusal codes, and typed text stays a prompt.
+- **The session drawer: subagents and board.** One entry point opens what a letibot session is
+  running and its board: the header's session chip from `md`, the first item of the phone's session
+  menu below it. The subagents tab lists the session's children as head-api lists them and opens one
+  child's transcript read-only, paged towards the top with the `before` cursor, each tool row the
+  stream's own version 2 fence drawn by the chat's tool row. The board tab gives every row a status
+  checkbox: an operator's row ticks and a new one is added, a model's row is read-only with the rows
+  it waits on, and a write is drawn at once and rolled back when head-api refuses it, said by its
+  code (`not_yours`, `no_row`, `already_there`). From `md` the drawer is the side panel
+  `Presentation` lays out beside the chat, so the transcript and the composer keep their column;
+  under the side panel's own sheet threshold (868 px) it is a bottom sheet whose floor is the
+  composer band's top edge, so it never covers it. Routes `GET /api/letibot/children`,
+  `GET /api/letibot/children/:child/transcript` and `GET|POST|PATCH /api/letibot/todos` forward to
+  head-api with the requesting user's own stored key, and the drawer addresses the chat by its own
+  `endpoint` and `model` - not the effective endpoint, which is `custom` for a letibot chat.
 
 ## draw.io diagrams
 

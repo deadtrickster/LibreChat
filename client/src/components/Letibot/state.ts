@@ -42,3 +42,15 @@ export function isRequestedCard(card: LetibotHeadCard, ref: LetibotCardRef): boo
   const same = (a: string, b: string) => a.trim() === b.trim();
   return same(card.kind, ref.kind) && same(card.title, ref.title) && same(card.body, ref.body);
 }
+
+/** The two things the session drawer shows: what the session is running, and its board. */
+export type LetibotDrawerTab = 'subagents' | 'board';
+
+/** Which drawer tab is open, by the key of the chat it is open beside; absent means closed. */
+export const letibotDrawerAtom = atom<Record<string, LetibotDrawerTab | null>>({});
+
+/** The child a subagent row opened, by the same key; null is the list. */
+export const letibotDrawerChildAtom = atom<Record<string, string | null>>({});
+
+/** The key of one chat's drawer: its endpoint and model, as every letibot query keys itself. */
+export const letibotDrawerKey = (endpoint: string, model: string): string => `${endpoint}/${model}`;

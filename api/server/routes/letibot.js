@@ -38,7 +38,11 @@ const {
   fetchLetibotStatus,
   fetchLetibotVerbs,
   runLetibotVerb,
-  fetchLetibotToolCall,
+  fetchLetibotChildren,
+  fetchLetibotChildTranscript,
+  fetchLetibotTodos,
+  addLetibotTodo,
+  moveLetibotTodo,
   isLetibotEndpoint,
   letibotEvents,
   emitLetibotCardOpened,
@@ -729,23 +733,66 @@ router.post('/verb', requireJwtAuth, configMiddleware, async (req, res) => {
 });
 
 /**
- * The whole of one tool call behind a letibot tool row: the fence carries a preview, this route
- * carries the rest with the user's own key server-side. A call id the session does not hold is
- * `no_call`, one no exposed session answers to `no_session`.
+ * The session's subagents, for the drawer beside a letibot chat. Owner-only at head-api, like
+ * every route under `/sessions/`, and answered here by the same code so the drawer can say why.
  */
-router.get('/tool', requireJwtAuth, configMiddleware, async (req, res) => {
-  const query = req.query ?? {};
-  const result = await fetchLetibotToolCall(letibotDeps(), {
-    appConfig: req.config,
-    userId: req.user.id,
-    endpoint: typeof query.endpoint === 'string' ? query.endpoint.trim() : '',
-    model: typeof query.model === 'string' ? query.model : '',
-    callId: typeof query.call_id === 'string' ? query.call_id.trim() : '',
+router.get('/children', requireJwtAuth, configMiddleware, async (req, res) => {
+  const result = await fetchLetibotChildren(letibotDeps(), sessionRequest(req));
+  if (!result.ok) {
+    return verbFailure(res, result);
+  }
+  return res.json({ children: result.children });
+});
+
+/** One page of a child's transcript: the newest `limit` rows below `before`, in transcript order. */
+router.get('/children/:child/transcript', requireJwtAuth, configMiddleware, async (req, res) => {
+  const number = (value) => {
+    const parsed = Number(value);
+    return Number.isFinite(parsed) ? parsed : undefined;
+  };
+  const result = await fetchLetibotChildTranscript(letibotDeps(), {
+    ...sessionRequest(req),
+    child: typeof req.params.child === 'string' ? req.params.child : '',
+    limit: number(req.query.limit),
+    before: number(req.query.before),
   });
   if (!result.ok) {
-    return codedFailure(res, result);
+    return verbFailure(res, result);
   }
-  return res.json(result.tool);
+  return res.json(result.page);
+});
+
+/** The session's board, read: every row with its status, its author and the edges it waits on. */
+router.get('/todos', requireJwtAuth, configMiddleware, async (req, res) => {
+  const result = await fetchLetibotTodos(letibotDeps(), sessionRequest(req));
+  if (!result.ok) {
+    return verbFailure(res, result);
+  }
+  return res.json({ todos: result.todos });
+});
+
+const todoRequest = (req) => ({
+  ...sessionRequest(req),
+  content: typeof req.body?.content === 'string' ? req.body.content : '',
+  status: typeof req.body?.status === 'string' ? req.body.status.trim() : undefined,
+});
+
+/** Add a row to the operator's half of the board. 202: the frame is queued, `GET /todos` reads it back. */
+router.post('/todos', requireJwtAuth, configMiddleware, async (req, res) => {
+  const result = await addLetibotTodo(letibotDeps(), todoRequest(req));
+  if (!result.ok) {
+    return verbFailure(res, result);
+  }
+  return res.status(202).json(result.written);
+});
+
+/** Move the state of the one operator row with exactly these words; a model's row is 403 not_yours. */
+router.patch('/todos', requireJwtAuth, configMiddleware, async (req, res) => {
+  const result = await moveLetibotTodo(letibotDeps(), todoRequest(req));
+  if (!result.ok) {
+    return verbFailure(res, result);
+  }
+  return res.status(202).json(result.written);
 });
 
 /**
