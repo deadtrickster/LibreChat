@@ -35,6 +35,7 @@ const wanted = [
   'image_upload_mcp_imagegen',
   'image_edit_mcp_imagegen',
   'render_scad_mcp_cad',
+  'approval_probe_mcp_probe',
   'open_counter_mcp_counter',
   // The games service's model-facing four. `game_move` and `game_state` are marked app-only,
   // so they are callable from the board's frame and never appear here.
@@ -88,6 +89,8 @@ const assistant = await agent('Mock Assistant', 'Default agent with image genera
 const helper = await agent('Mock Helper', 'Second agent on another model', [], 'mock-chat-2');
 // Public but not a model spec, as in production: the menu must still offer it.
 await agent('CAD designer', 'Designs printable parts with OpenSCAD', ['render_scad_mcp_cad']);
+// Public, not a model spec: its probe tool pauses for the person's approval.
+await agent('Approval Probe', 'Runs commands once the person approves them', ['approval_probe_mcp_probe']);
 // The MCP App proof: one tool, and the View it declares does the stepping.
 await agent('Counter demo', 'Opens the counter app', ['open_counter_mcp_counter']);
 // The games proof: the model authors and opens a match, the App view plays it.
