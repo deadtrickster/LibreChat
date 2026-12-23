@@ -549,10 +549,10 @@ test('an edit row keeps its diff cards and shows its arguments, not its output',
     );
     // An edit's files are the cards under the row; the raw output would say it twice.
     await expect(payload.getByTestId('letibot-tool-output')).toHaveCount(0);
-    const cards = tool.getByTestId('letibot-diff');
+    const cards = tool.getByTestId('file-diff');
     await expect(cards).toHaveCount(1);
     await expect(cards.first()).toHaveAttribute('data-file-path', DEEP_PATH);
-    await expect(cards.first().getByTestId('letibot-diff-hunk')).toHaveText('@@ -10,2 +10,2 @@');
+    await expect(cards.first().getByTestId('file-diff-hunk')).toHaveText('@@ -10,2 +10,2 @@');
     await expectAlive(s);
   } finally {
     await mock.dispose();

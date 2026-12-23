@@ -52,6 +52,7 @@ import {
   SubagentCall,
   SteerPart,
 } from './Parts';
+import { fileEditsFromPart } from './Parts/FileDiff';
 import LetibotMessage from './LetibotMessage';
 import { QuestionCardPart, isCardPart } from './QuestionCard';
 import { getCachedPreview, getPartKeyIndex } from '~/utils';
@@ -168,6 +169,8 @@ const renderFileAuthoring =
       attachments={attachments}
       hideAttachments={hideAttachments}
       onExpand={onToolExpand}
+      /** A call that says which lines it changed draws them; so does a remote session's edit. */
+      edits={fileEditsFromPart(toolCall)}
     />
   );
 

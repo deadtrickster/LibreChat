@@ -16,6 +16,8 @@ import {
 } from '@librechat/chat/components';
 import type { TAttachment, PartMetadata } from 'librechat-data-provider';
 import type { TextEditPreview } from '@librechat/chat/components';
+import FileDiff, { fileEditsFromParsed } from './FileDiff';
+import type { FileDiffEdit } from './FileDiff';
 import ProgressText from '~/components/Chat/Messages/Content/ProgressText';
 import useToolCallState from './useToolCallState';
 import useLazyHighlight from './useLazyHighlight';
@@ -117,6 +119,7 @@ export default function FileAuthoringCall({
   attachments,
   hideAttachments = false,
   onExpand,
+  edits,
 }: {
   toolName: FileAuthoringToolName;
   initialProgress: number;
@@ -127,6 +130,9 @@ export default function FileAuthoringCall({
   attachments?: TAttachment[];
   hideAttachments?: boolean;
   onExpand?: () => void;
+  /** The call's structured per-file diff, when its part carries one. A remote edit and a native
+   *  one arrive here the same way, which is the point: the card below is the same card. */
+  edits?: FileDiffEdit[];
 }) {
   const localize = useLocalize();
   const isCreate = toolName === 'create_file';
@@ -170,6 +176,18 @@ export default function FileAuthoringCall({
     return parsedDiff ? diffPreviewText(parsedDiff) : output;
   }, [isCreate, authoredContent, outputIsDiff, output, parsedDiff]);
   const hasOutputSection = !!output && preview !== output;
+  /** The diff to draw: the part's own structured edits first, then a diff the call returned, then
+   *  the args preview. All three become one shape, so one card draws all of them. */
+  const diffEdits = useMemo<FileDiffEdit[]>(() => {
+    if (edits && edits.length > 0) {
+      return edits;
+    }
+    if (parsedDiff) {
+      return [fileEditsFromParsed(filePath || localize('com_ui_file'), parsedDiff)];
+    }
+    return [];
+  }, [edits, parsedDiff, filePath, localize]);
+  const diffFromOutput = outputIsDiff && !edits?.length;
   let previewLang = 'plaintext';
   if (isCreate && authoredContent && preview === authoredContent) {
     previewLang = fileLang;
@@ -179,10 +197,10 @@ export default function FileAuthoringCall({
     initialProgress,
     isSubmitting,
     output,
-    hasInput: !!filePath || !!preview,
+    hasInput: !!filePath || !!preview || diffEdits.length > 0,
     /** An overwrite reads "Updated" on the row while the group header keeps the
      *  `create_file` name, so the row stays the only place that says it. */
-    panelReady: !!preview && !overwrote,
+    panelReady: (!!preview && !overwrote) || diffEdits.length > 0,
     keepLabelRow: intent != null,
     onExpand,
     runStepStatus,
@@ -244,7 +262,30 @@ export default function FileAuthoringCall({
       )}
       <div style={expandStyle}>
         <div className="min-h-0 overflow-hidden" ref={expandRef}>
-          {!!preview && (
+          {diffEdits.length > 0 && (
+            <div className={cn(toolPanelSpacingClassName, 'flex min-w-0 flex-col gap-2')}>
+              {diffEdits.map((edit, index) => (
+                <FileDiff
+                  key={`${edit.path}-${index}`}
+                  edit={edit}
+                  /** A diff the call returned is copied as it came; a preview is rebuilt as git prints it. */
+                  copyText={diffFromOutput ? output : undefined}
+                />
+              ))}
+              {showOutputSection && (
+                <pre
+                  dir="ltr"
+                  className={cn(
+                    'border-border-inset bg-surface-secondary max-h-[18.75rem] overflow-auto rounded-lg border px-3 py-2 font-mono text-xs break-words whitespace-pre-wrap',
+                    phase === 'failed' ? 'text-status-error' : 'text-text-secondary',
+                  )}
+                >
+                  {output}
+                </pre>
+              )}
+            </div>
+          )}
+          {diffEdits.length === 0 && !!preview && (
             <div
               className={cn(
                 toolPanelSpacingClassName,

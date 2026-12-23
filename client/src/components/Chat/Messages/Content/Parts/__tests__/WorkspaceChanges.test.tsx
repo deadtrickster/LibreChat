@@ -102,8 +102,14 @@ describe('WorkspaceChanges', () => {
     fireEvent.click(toggle);
     expect(toggle).toHaveAttribute('aria-expanded', 'true');
     expect(panel).not.toHaveAttribute('inert');
+    // The shared files row: the name whole, the folders truncatable, the path in its title.
     expect(screen.getByText('summary.csv')).toBeInTheDocument();
-    expect(screen.getByText('reports/summary.csv')).toBeInTheDocument();
+    // Two files changed, so the rows are a list; the fixture's first is the one with folders.
+    expect(screen.getAllByTestId('file-change-row')[0]).toHaveAttribute(
+      'title',
+      'reports/summary.csv',
+    );
+    expect(screen.getByText('reports/')).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Download summary.csv' }));
     expect(mockHandleDownload).toHaveBeenCalledTimes(1);
