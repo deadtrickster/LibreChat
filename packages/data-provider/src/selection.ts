@@ -207,8 +207,7 @@ const plural = (count: number, one: string): string => {
   if (count === 1) {
     return `1 ${one}`;
   }
-  const many = one === 'span' ? 'spans' : one.endsWith('s') ? `${one}es` : `${one}s`;
-  return `${count} ${many}`;
+  return `${count} ${one}s`;
 };
 
 /** `2 nodes, 1 edge` from a list of kinds, in first-seen order. */

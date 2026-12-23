@@ -51,6 +51,7 @@ import {
   SteerPart,
 } from './Parts';
 import LetibotMessage from './LetibotMessage';
+import SentSelection from '~/selection/SentSelection';
 import { QuestionCardPart, isCardPart } from './QuestionCard';
 import { getCachedPreview, getPartKeyIndex } from '~/utils';
 import BackgroundTaskCall from './Parts/BackgroundTaskCall';
@@ -666,7 +667,12 @@ const renderers: PartRenderers = {
       return (
         <Container>
           {isCreatedByUser ? (
-            <Text text={text} isCreatedByUser={isCreatedByUser} showCursor={showCursor} />
+            <SentSelection
+              text={text}
+              render={(words) => (
+                <Text text={words} isCreatedByUser={isCreatedByUser} showCursor={showCursor} />
+              )}
+            />
           ) : (
             <LetibotMessage
               text={text}

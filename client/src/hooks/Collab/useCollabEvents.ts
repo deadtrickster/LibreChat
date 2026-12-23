@@ -31,6 +31,7 @@ export type CollabEvent = {
 
 const EVENT_TYPES = [
   'ready',
+  'selection',
   'generation',
   'generation_done',
   'human_turn',
@@ -137,6 +138,10 @@ export default function useCollabEvents(
       switch (event.type) {
         case 'ready':
           retryMs = RETRY_MIN_MS;
+          return;
+        case 'selection':
+          /* Another tab of this person changed their selection; the stream sends only theirs. */
+          queryClient.invalidateQueries([QueryKeys.selection, conversationId]);
           return;
         case 'generation':
         case 'human_turn':

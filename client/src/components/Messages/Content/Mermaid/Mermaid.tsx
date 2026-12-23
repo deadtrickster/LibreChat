@@ -3,7 +3,23 @@ import { RefreshCw } from 'lucide-react';
 import { useLocation } from 'react-router-dom';
 import { Button, Spinner } from '@librechat/client';
 import { useRecoilValue, useSetRecoilState } from 'recoil';
+import type { SelectionContainer } from 'librechat-data-provider';
 import type { ProcessedMermaidSvg } from '~/utils/diagram/export';
+import {
+  annotateMermaidSvg,
+  makeMermaidDoc,
+  mermaidSelectable,
+  SEL_PATH_ATTR,
+} from '~/selection/adapters/mermaid';
+import type { MermaidDoc } from '~/selection/adapters/mermaid';
+import ElementList from '~/selection/ElementList';
+import {
+  isRouted,
+  SelectionMenu,
+  useReanchor,
+  useSelectableSurface,
+  useSelection,
+} from '~/selection';
 import ArtifactRow from '~/components/Chat/Messages/Content/Parts/ArtifactRow';
 import { MERMAID_ARTIFACT_TYPE, type Artifact } from '~/common/artifacts';
 import { artifactRowKind } from '~/utils/artifacts';
@@ -50,7 +66,23 @@ interface MermaidRendererProps
   exportFilename: string;
   showExpandButton?: boolean;
   showHeader?: boolean;
+  /** Where this diagram sits in its message; set, the diagram can be selected. */
+  selectContainer?: SelectionContainer;
 }
+
+/** The attribute a selected element of the inline drawing carries. */
+export const SEL_ON_ATTR = 'data-sel-on';
+
+const parseSvg = (svg: string): Element | null => {
+  const parsed = new DOMParser().parseFromString(svg, 'image/svg+xml');
+  return parsed.querySelector('parsererror') ? null : parsed.documentElement;
+};
+
+/** `mermaid-2` -> 2: the diagram's place among the part's mermaid fences. */
+const blockIndex = (id?: string): number => {
+  const match = /(\d+)$/.exec(id ?? '');
+  return match ? Number(match[1]) : 0;
+};
 
 const Mermaid: React.FC<MermaidProps> = memo((props) => {
   const {
@@ -101,6 +133,11 @@ const Mermaid: React.FC<MermaidProps> = memo((props) => {
     };
   }, [artifactId, artifactProp, children, defaultTitle, messageId]);
   const isSelected = currentArtifactId === artifact.id;
+  const selectContainer = useMemo<SelectionContainer | undefined>(
+    () =>
+      messageId ? { message: messageId, part: partIndex ?? 0, block: blockIndex(id) } : undefined,
+    [messageId, partIndex, id],
+  );
   const [isArtifactCard, setIsArtifactCard] = useState(() => canOpenArtifact && isSelected);
 
   const registerArtifact = useCallback(() => {
@@ -189,6 +226,7 @@ const Mermaid: React.FC<MermaidProps> = memo((props) => {
       theme={theme}
       exportFilename={artifact.title ?? defaultTitle}
       onExpand={canOpenArtifact ? handleExpand : undefined}
+      selectContainer={selectContainer}
     >
       {children}
     </MermaidRenderer>
@@ -205,6 +243,7 @@ export const MermaidRenderer = memo(function MermaidRenderer({
   fillContainer = false,
   showExpandButton = true,
   showHeader = true,
+  selectContainer,
 }: MermaidRendererProps) {
   const localize = useLocalize();
   const [showCode, setShowCode] = useState(false);
@@ -232,6 +271,47 @@ export const MermaidRenderer = memo(function MermaidRenderer({
     initialScale,
     calculatedHeight,
   } = useSvgProcessing({ content: children, id, theme, retryCount, containerRef });
+
+  const { conversationId } = useMessageContext();
+  const selectable = selectContainer != null && isRouted(conversationId);
+  const selection = useSelection(selectable ? conversationId : null);
+  const [selectMode, setSelectMode] = useState(false);
+  const svgHostRef = useRef<HTMLDivElement>(null);
+  const selectDoc = useMemo<MermaidDoc | null>(() => {
+    if (!selectable || !processedSvg || isLoading) {
+      return null;
+    }
+    return makeMermaidDoc(selectContainer, children, parseSvg(processedSvg));
+  }, [selectable, processedSvg, isLoading, selectContainer, children]);
+  useReanchor(mermaidSelectable, selectDoc, selection);
+  const surface = useSelectableSurface({
+    type: mermaidSelectable,
+    doc: selectDoc,
+    selection,
+    enabled: selectMode,
+  });
+  const selectElements = useMemo(
+    () => (selectMode && selectDoc ? mermaidSelectable.elements(selectDoc) : []),
+    [selectMode, selectDoc],
+  );
+  /* The drawing is inline (clickable, styleable) while selecting or while it holds a selection. */
+  const inlineSvg = selectDoc != null && (selectMode || surface.selectedPaths.size > 0);
+  const handleToggleSelect = useCallback(() => setSelectMode((on) => !on), []);
+
+  useEffect(() => {
+    const root = svgHostRef.current?.querySelector('svg');
+    if (!inlineSvg || !root) {
+      return;
+    }
+    annotateMermaidSvg(root);
+    for (const el of Array.from(root.querySelectorAll(`[${SEL_PATH_ATTR}]`))) {
+      if (surface.selectedPaths.has(el.getAttribute(SEL_PATH_ATTR) ?? '')) {
+        el.setAttribute(SEL_ON_ATTR, '');
+      } else {
+        el.removeAttribute(SEL_ON_ATTR);
+      }
+    }
+  }, [inlineSvg, processedSvg, surface.selectedPaths]);
 
   const exportReadyRef = useRef(onExportReady);
 
@@ -517,6 +597,8 @@ export const MermaidRenderer = memo(function MermaidRenderer({
             exportFilename={exportFilename}
             onExpand={handleExpand}
             onToggleCode={handleToggleCode}
+            selectMode={selectMode}
+            onToggleSelect={selectable ? handleToggleSelect : undefined}
           />
         )}
         {showCode && (
@@ -533,7 +615,8 @@ export const MermaidRenderer = memo(function MermaidRenderer({
             'relative overflow-hidden p-4 transition-colors duration-200',
             fillContainer && 'min-h-0 flex-1 rounded-lg',
             'bg-surface-primary-alt',
-            isPanning ? 'cursor-grabbing' : 'cursor-grab',
+            selectMode && 'cursor-default',
+            !selectMode && (isPanning ? 'cursor-grabbing' : 'cursor-grab'),
           )}
           style={fillContainer ? undefined : { height: `${calculatedHeight}px` }}
           data-testid={fillContainer ? 'mermaid-artifact-canvas' : undefined}
@@ -546,13 +629,28 @@ export const MermaidRenderer = memo(function MermaidRenderer({
               transition: isPanning ? 'none' : 'transform 0.1s ease-out',
             }}
           >
-            <img
-              src={blobUrl}
-              alt={localize('com_ui_mermaid_diagram')}
-              className="select-none"
-              style={diagramStyle}
-              draggable={false}
-            />
+            {inlineSvg ? (
+              <div
+                ref={svgHostRef}
+                role="group"
+                tabIndex={selectMode ? 0 : -1}
+                aria-label={localize('com_ui_mermaid_diagram')}
+                data-testid="mermaid-inline-svg"
+                data-select-mode={selectMode ? 'true' : undefined}
+                className="mermaid-selectable select-none"
+                style={diagramStyle}
+                dangerouslySetInnerHTML={{ __html: processedSvg ?? '' }}
+                {...surface.handlers}
+              />
+            ) : (
+              <img
+                src={blobUrl}
+                alt={localize('com_ui_mermaid_diagram')}
+                className="select-none"
+                style={diagramStyle}
+                draggable={false}
+              />
+            )}
           </div>
         </div>
         <div
@@ -571,7 +669,21 @@ export const MermaidRenderer = memo(function MermaidRenderer({
             onReset={handleResetZoom}
           />
         </div>
+        {selectMode && !showCode && (
+          <ElementList
+            elements={selectElements}
+            selected={surface.selectedPaths}
+            onToggle={surface.toggle}
+            collapsed={selectElements[0]?.kind !== 'span'}
+          />
+        )}
       </div>
+      <SelectionMenu
+        menu={surface.menu}
+        onAdd={surface.attach}
+        onClear={surface.clearHere}
+        onClose={surface.closeMenu}
+      />
     </>
   );
 });
