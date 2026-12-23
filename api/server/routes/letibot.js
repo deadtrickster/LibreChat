@@ -746,6 +746,26 @@ router.post('/sessions/:id/wake', requireJwtAuth, configMiddleware, async (req, 
   return res.json({ session: result.session });
 });
 
+/**
+ * The user's own chat with one session, newest first, or null when there is none yet. A read only:
+ * the panel opens this chat, and starts a new one when there is none.
+ */
+router.get('/sessions/:id/conversation', requireJwtAuth, async (req, res) => {
+  const endpoint = typeof req.query.endpoint === 'string' ? req.query.endpoint.trim() : '';
+  const model = typeof req.query.model === 'string' ? req.query.model.trim() : '';
+  const sessionId = typeof req.params.id === 'string' ? req.params.id.trim() : '';
+  if (!present(endpoint) || !present(sessionId)) {
+    return res.status(400).json({ error: 'endpoint and session id are required' });
+  }
+  const names = modelAliases({ modelId: model, sessionId });
+  const found = await findConversation({ userId: req.user.id, endpoint, sessionId, names });
+  if (!found) {
+    return res.json({ conversation: null });
+  }
+  const { _id: _rowId, __v: _version, user: _owner, messages: _ids, ...conversation } = found;
+  return res.json({ conversation });
+});
+
 const EVENTS_PING_MS = 25_000;
 
 /** A refusal the route answers as `{ error: { code, message } }`: head-api's own, or ours under the same shape. */

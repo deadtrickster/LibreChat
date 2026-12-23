@@ -282,3 +282,65 @@ describe('POST /api/letibot/sessions/:id/wake', () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 });
+
+describe('GET /api/letibot/sessions/:id/conversation', () => {
+  const convoOf = (id, endpoint = ENDPOINT) =>
+    request(app).get(
+      `/api/letibot/sessions/${id}/conversation?endpoint=${endpoint}&model=${encodeURIComponent('live-one@staging')}`,
+    );
+
+  test("answers the user's newest chat with the session, found by its model", async () => {
+    const { Conversation } = mongoose.models;
+    await Conversation.create({
+      conversationId: 'c-old',
+      user: USER,
+      title: 'older',
+      endpoint: ENDPOINT,
+      model: 'live-one@staging',
+      updatedAt: new Date(1000),
+    });
+    await Conversation.create({
+      conversationId: 'c-new',
+      user: USER,
+      title: 'newer',
+      endpoint: ENDPOINT,
+      model: 'live-one@staging',
+    });
+    const res = await convoOf('s-head-live').expect(200);
+    expect(res.body.conversation.conversationId).toBe('c-new');
+    expect(res.body.conversation.user).toBeUndefined();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  test('finds a chat stamped with the session id after the session was renamed', async () => {
+    const { Conversation } = mongoose.models;
+    await Conversation.create({
+      conversationId: 'c-stamped',
+      user: USER,
+      title: 'renamed',
+      endpoint: ENDPOINT,
+      model: 'old-name@staging',
+      letibotSessionId: 's-head-live',
+    });
+    const res = await convoOf('s-head-live').expect(200);
+    expect(res.body.conversation.conversationId).toBe('c-stamped');
+  });
+
+  test("answers null for a session with no chat, and never another user's", async () => {
+    const { Conversation } = mongoose.models;
+    await Conversation.create({
+      conversationId: 'c-theirs',
+      user: new mongoose.Types.ObjectId().toString(),
+      title: 'theirs',
+      endpoint: ENDPOINT,
+      model: 'live-one@staging',
+    });
+    const res = await convoOf('s-head-live').expect(200);
+    expect(res.body).toEqual({ conversation: null });
+  });
+
+  test('refuses a request without an endpoint', async () => {
+    const res = await request(app).get('/api/letibot/sessions/s-head-live/conversation');
+    expect(res.status).toBe(400);
+  });
+});

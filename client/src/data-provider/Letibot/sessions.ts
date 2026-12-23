@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiBaseUrl, request } from 'librechat-data-provider';
+import type { TConversation } from 'librechat-data-provider';
 import { refreshEndpointModels } from '~/data-provider/Endpoints/refreshModels';
 
 /** One letibot session, exactly as head-api's `GET /v1/sessions` serves it. */
@@ -51,6 +52,21 @@ export const wakeLetibotSession = async (
     ...(model != null && model !== '' ? { model } : {}),
   });
   return response.session;
+};
+
+export const letibotSessionConversationUrl = (endpoint: string, session: LetibotSession): string =>
+  `${apiBaseUrl()}/api/letibot/sessions/${encodeURIComponent(session.id)}/conversation` +
+  `?endpoint=${encodeURIComponent(endpoint)}&model=${encodeURIComponent(session.model_id)}`;
+
+/** The user's newest chat with this session, or null when there is none yet. */
+export const fetchLetibotSessionConversation = async (
+  endpoint: string,
+  session: LetibotSession,
+): Promise<TConversation | null> => {
+  const response: { conversation: TConversation | null } = await request.get(
+    letibotSessionConversationUrl(endpoint, session),
+  );
+  return response?.conversation ?? null;
 };
 
 /** The user's sessions on one head, newest activity first. */
