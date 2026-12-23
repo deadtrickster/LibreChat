@@ -35,6 +35,17 @@ mcpServers:
       Authorization: 'Bearer staging'
     timeout: 60000
     requiresOAuth: false
+  # Adults only: spec 40 checks a USER never sees it and cannot call it.
+  home:
+    type: streamable-http
+    url: http://mock:8000/home/mcp
+    title: Home
+    roles: ['ADMIN', 'ADULT']
+    headers:
+      X-Home-Role: '{{LIBRECHAT_USER_ROLE}}'
+      X-Home-User: '{{LIBRECHAT_USER_ID}}'
+    timeout: 60000
+    requiresOAuth: false
 
 memory:
   personalize: true

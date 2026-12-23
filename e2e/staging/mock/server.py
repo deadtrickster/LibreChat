@@ -11,6 +11,7 @@
                     and e2e-media-errors build their own media fences
 /cad/mcp           MCP server with a CAD tool returning an STL, its SCAD source and a PNG
 /imagegen/mcp      MCP server with image generate, upload and edit tools returning PNGs
+/home/mcp          MCP server with a fan read and a fan write, for role-gated servers
 /_log              the last requests, for debugging a spec
 
 Replies are chosen by markers in the last user message; see reply_plan().
@@ -650,6 +651,12 @@ def reply_plan(body):
         name = find_tool(body, "render_scad", "cad")
         if name:
             return None, None, (name, {"source": SCAD, "name": "e2e-cube"})
+
+    if "e2e-home" in low:
+        name = find_tool(body, "fan_status")
+        if name:
+            return None, None, (name, {})
+        return None, "No home tool offered.", None
 
     if "e2e-image" in low:
         name = find_tool(body, "generate_image") or find_tool(body, "image")
@@ -1806,8 +1813,36 @@ def image_edit_result(args):
     }
 
 
+HOME_TOOLS = [
+    {
+        "name": "fan_status",
+        "description": "Read the server room fan.",
+        "inputSchema": {"type": "object", "properties": {"device": {"type": "string"}}},
+    },
+    {
+        "name": "fan_set",
+        "description": "Set the server room fan speed.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {"percent": {"type": "number"}, "device": {"type": "string"}},
+            "required": ["percent"],
+        },
+    },
+]
+
+
+def fan_status_result(_args):
+    return {"content": [{"type": "text", "text": "e2e fan: 40% (auto)"}]}
+
+
+def fan_set_result(args):
+    percent = (args or {}).get("percent")
+    return {"content": [{"type": "text", "text": f"e2e fan: set to {percent}%"}]}
+
+
 MCP_SERVERS = {
     "/cad/mcp": ("e2e-cad", CAD_TOOLS, {"render_scad": cad_result}),
+    "/home/mcp": ("e2e-home", HOME_TOOLS, {"fan_status": fan_status_result, "fan_set": fan_set_result}),
     "/imagegen/mcp": (
         "e2e-imagegen",
         IMAGE_TOOLS,
@@ -1866,6 +1901,11 @@ class Handler(BaseHTTPRequestHandler):
         if self.path.split("?")[0].endswith("/chat/completions"):
             entry["headers"] = {
                 k.lower(): v for k, v in self.headers.items() if k.lower() == "x-llama-priority"
+            }
+        # A role-gated server is checked for the identity headers the api sends with each call.
+        if self.path.split("?")[0] == "/home/mcp":
+            entry["headers"] = {
+                k.lower(): v for k, v in self.headers.items() if k.lower().startswith("x-home-")
             }
         # A card value never enters the log a spec reads: only whether one was sent.
         if self.path.split("?")[0] == "/head/v1/cards/secret" and isinstance(body, dict):
