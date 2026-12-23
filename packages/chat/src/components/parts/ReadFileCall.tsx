@@ -76,6 +76,7 @@ export default function ReadFileCall({
   attachments,
   hideAttachments = false,
   onExpand,
+  infoBody,
 }: {
   toolCallId?: string;
   stepId?: string;
@@ -87,7 +88,9 @@ export default function ReadFileCall({
   attachments?: TAttachment[];
   hideAttachments?: boolean;
   onExpand?: () => void;
-}): React.JSX.Element {
+  /** What the expanded panel holds, when the caller draws its own; absent uses the file's code. */
+  infoBody?: React.ReactNode;
+}) {
   const localize = useLocalize();
   const filePath = useMemo(
     () => parseJsonField(args, 'path') || parseJsonField(args, 'file_path'),
@@ -103,7 +106,7 @@ export default function ReadFileCall({
       isSubmitting,
       output,
       hasInput: !!filePath,
-      panelReady: output.length > 0,
+      panelReady: output.length > 0 || infoBody != null,
       keepLabelRow: intent != null,
       onExpand,
       runStepStatus,
@@ -123,6 +126,7 @@ export default function ReadFileCall({
         <div
           className={TOOL_ROW_CLASSES}
           ref={rowRef}
+          data-testid="tool-call"
           data-task-tool-call={toolCallId}
           data-task-step={stepId}
         >
@@ -156,22 +160,30 @@ export default function ReadFileCall({
         }
       >
         <div className="min-h-0 overflow-hidden" ref={expandRef}>
-          {hasOutput && (
+          {(hasOutput || infoBody != null) && (
             <div
               className={cn(
                 toolPanelSpacingClassName,
                 'border-border-light bg-surface-secondary overflow-hidden rounded-lg border',
               )}
             >
-              <CodeWindowHeader language={fileName} label={filePath || undefined} code={output} />
-              <pre
-                dir="ltr"
-                className="bg-surface-code-body max-h-[18.75rem] overflow-auto p-4 font-mono text-xs"
-              >
-                <code className={`hljs language-${lang} !whitespace-pre`}>
-                  {highlighted ?? output}
-                </code>
-              </pre>
+              {infoBody ?? (
+                <>
+                  <CodeWindowHeader
+                    language={fileName}
+                    label={filePath || undefined}
+                    code={output}
+                  />
+                  <pre
+                    dir="ltr"
+                    className="bg-surface-code-body max-h-[18.75rem] overflow-auto p-4 font-mono text-xs"
+                  >
+                    <code className={`hljs language-${lang} !whitespace-pre`}>
+                      {highlighted ?? output}
+                    </code>
+                  </pre>
+                </>
+              )}
             </div>
           )}
         </div>

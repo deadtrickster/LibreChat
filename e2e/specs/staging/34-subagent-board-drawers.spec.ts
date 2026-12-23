@@ -389,10 +389,9 @@ test('a child row opens its transcript, paged, with tool rows drawn as the chat 
     await expect(items).toHaveCount(40);
     await expect(items.first().locator('[data-row]')).toHaveAttribute('data-row', '0');
     // The older page is where the child's tool call lives: a tool row is the chat's own tool row,
-    // drawn from the version 2 fence, with the outcome that fence carries.
-    const tool = transcript.getByTestId('letibot-tool');
+    // drawn from the mapped `tool_call` part the page answers with.
+    const tool = transcript.getByTestId('tool-call');
     await expect(tool).toHaveCount(1);
-    await expect(tool).toHaveAttribute('data-outcome', 'ok');
     // The mock's log is read again: the snapshot above was taken before the cursor moved.
     const olderLog: { path: string }[] = await (await mock.get('/_log')).json();
     const older = olderLog.filter((entry) => entry.path.includes('before=10'));

@@ -62,7 +62,7 @@ test('letibot endpoint: session model listed, card and tool rows render natively
   await expect(card.getByTestId('card-state')).toHaveAttribute('data-state', 'open');
   await expect(card.getByTestId('card-state')).toHaveText('open');
   await expect(card).toHaveRole('button');
-  await expect(page.getByTestId('letibot-tool').first()).toBeVisible();
+  await expect(page.getByTestId('tool-call').first()).toBeVisible();
   await expect
     .soft(page.getByTestId('letibot-status').last(), 'status chip once the turn ended')
     .toHaveAttribute('data-status', 'waiting');

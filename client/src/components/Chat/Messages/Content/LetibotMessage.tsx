@@ -1,14 +1,7 @@
 import { useContext, useEffect, useMemo } from 'react';
 import { useSetAtom } from 'jotai';
-import { getToolDisplayLabel, toolOutputFormat } from '@librechat/chat';
 import { ChatContext, useMessageContext } from '@librechat/chat/react';
-import {
-  AttachmentGroup,
-  LetibotNoReply,
-  Notice,
-  ToolCall,
-  noticeKey,
-} from '@librechat/chat/components';
+import { AttachmentGroup, LetibotNoReply, Notice, noticeKey } from '@librechat/chat/components';
 import {
   cardFromLetibotContract,
   letibotMediaAttachment,
@@ -16,94 +9,18 @@ import {
   parseLetibotSegments,
 } from 'librechat-data-provider';
 import type { ReactNode } from 'react';
-import type { LetibotToolContract, TAttachment } from 'librechat-data-provider';
-import { useLocalize } from '~/hooks';
-import { useToolLabelTitles } from '~/Providers/ToolLabelTitlesContext';
+import type { TAttachment } from 'librechat-data-provider';
 import { CardView } from './Card/CardView';
 import { cardRequestAtom } from './Card/state';
 import { isLetibotCardSettled, legacyCardContract } from '~/components/Letibot/legacyCard';
-import FileDiff, { FileDiffRevealProvider, fileDiffFromContract } from './Parts/FileDiff';
-import ToolPayload, { argsText } from '~/components/Letibot/ToolPayload';
-import FilesCard from '~/components/Letibot/FilesCard';
+import FileChangesSummary from './Parts/FileChangesSummary';
+import type { FileChangeRow } from './Parts/FileChangesSummary';
+import { letibotNoticeArrivedAtom } from '~/components/Letibot/state';
 
 type LetibotStatus = 'running' | 'waiting' | 'done';
 
 const QUESTION = '**The session asks a question**';
 const PERMISSION = '**The session needs permission**';
-
-function outcomeStatus(outcome: string): 'completed' | 'failed' {
-  return outcome === 'failed' || outcome === 'denied' || outcome === 'timeout'
-    ? 'failed'
-    : 'completed';
-}
-
-function toolIntent(tool: LetibotToolContract, label: string): string {
-  const head = tool.target ? `${label}: ${tool.target}` : label;
-  return `${head} · ${tool.outcome}`;
-}
-
-/** One tool call as the native LibreChat row, labelled with its name, target and outcome; the
- *  media its call made is handed to the row as attachments, as a native call hands its own. */
-export function LetibotToolRow({
-  tool,
-  attachments = [],
-  endpoint = '',
-  model = '',
-}: {
-  tool: LetibotToolContract;
-  /** The media the call made, drawn by the shared attachment renderer under the row. */
-  attachments?: TAttachment[];
-  /** The session the row belongs to: the panel reads the whole call by its endpoint and model. */
-  endpoint?: string;
-  model?: string;
-}) {
-  const localize = useLocalize();
-  const labelTitles = useToolLabelTitles();
-  /** The tool's own advertised title first, the fence's wording next, the humanized name last: a
-   *  person reads a title, never the raw id. */
-  const own = tool.label.trim();
-  const label = own
-    ? (labelTitles?.tools?.[tool.name] ?? own)
-    : getToolDisplayLabel(tool.name, localize, undefined, labelTitles);
-  const args = JSON.stringify({ intent: toolIntent(tool, label), target: tool.target });
-  const { edits } = tool;
-  // A version 2 fence previews the call's arguments and output; a row whose output is drawn as
-  // diff cards below has nothing of its own to show there and keeps the host's panel. So does a
-  // whole document: the host's panel draws it rendered, the payload panel only as source.
-  const isDocument = toolOutputFormat({ name: tool.name, input: args }) === 'markdown';
-  const previews =
-    argsText(tool.args).length > 0 ||
-    (edits.length === 0 && (tool.output_truncated || (!isDocument && tool.output.length > 0)));
-  return (
-    <div className="not-prose my-1" data-testid="letibot-tool" data-outcome={tool.outcome}>
-      <ToolCall
-        initialProgress={1}
-        isLast={false}
-        isSubmitting={false}
-        toolCallId={tool.id || undefined}
-        name={tool.name}
-        args={args}
-        /** The fence names the call, so the row says it outright. `args` still carries the intent
-         *  for the panel, but the collapsed header no longer reads its label out of that string. */
-        headerLabel={toolIntent(tool, label)}
-        // An edit's files are its diff cards below the row; the raw output would say it twice.
-        output={edits.length > 0 ? '' : tool.output}
-        infoBody={
-          previews ? <ToolPayload tool={tool} endpoint={endpoint} model={model} /> : undefined
-        }
-        attachments={attachments.length > 0 ? attachments : undefined}
-        runStepStatus={outcomeStatus(tool.outcome)}
-      />
-      {edits.length > 0 && (
-        <div data-testid="letibot-tool-diffs" className="flex min-w-0 flex-col gap-2">
-          {edits.map((edit, index) => (
-            <FileDiff key={`${edit.path}-${index}`} edit={fileDiffFromContract(edit)} />
-          ))}
-        </div>
-      )}
-    </div>
-  );
-}
 
 const STATUS: Record<LetibotStatus, { label: string; dot: string }> = {
   running: { label: 'Running', dot: 'bg-status-info animate-pulse' },
@@ -138,11 +55,10 @@ function legacyHeadlineIndex(text: string): number {
 }
 
 /**
- * One assistant message from a letibot endpoint: readable markdown, tool rows, file diffs, cards
+ * One assistant message from a letibot endpoint: readable markdown, media, file summaries, cards
  * and notices in the order they arrived, plus the turn's status. A plain message renders exactly
- * as before. A card is one line that opens the dock at that card; the dock above the composer is
- * where it is answered. A notice is one line in its level's colour. An edit's diff cards and the
- * turn's file summary share one scope, so a summary row can jump to its diff.
+ * as before. A card is one line that opens the dock at that card. A tool call is not drawn here:
+ * the API maps each tool fence into a `tool_call` part, drawn by the shared native row.
  */
 export default function LetibotMessage({
   text,
@@ -247,51 +163,31 @@ export default function LetibotMessage({
       (last, segment, index) => (segment.type === 'text' ? index : last),
       -1,
     );
-    // The media fence of a call follows that call's tool fence, so its attachments join that row.
-    let lastTool: { tool: LetibotToolContract; at: number } | null = null;
-    const mediaAt: TAttachment[][] = [];
+    // Consecutive media fences read as one group of attachments.
+    let mediaRun: { at: number; attachments: TAttachment[] } | null = null;
     segments.forEach((segment, index) => {
+      if (segment.type !== 'media') {
+        mediaRun = null;
+      }
       if (segment.type === 'text') {
         content.push(
           <div key={`text-${index}`}>{renderMarkdown(segment.text, index === lastText)}</div>,
         );
       } else if (segment.type === 'tool') {
-        lastTool = { tool: segment.tool, at: content.length };
-        content.push(
-          <LetibotToolRow
-            key={`tool-${index}`}
-            tool={segment.tool}
-            endpoint={endpoint}
-            model={model}
-          />,
-        );
+        // The API lifted this fence into a `tool_call` part; the text never draws it.
       } else if (segment.type === 'media') {
-        const fence = segment.media;
-        const attachments = attachmentsAt[index] ?? [];
-        const under =
-          lastTool &&
-          (fence.call_id === '' || lastTool.tool.id === '' || fence.call_id === lastTool.tool.id)
-            ? lastTool
-            : null;
-        if (under) {
-          const joined = [...(mediaAt[under.at] ?? []), ...attachments];
-          mediaAt[under.at] = joined;
-          content[under.at] = (
-            <LetibotToolRow
-              key={`tool-${under.at}`}
-              tool={under.tool}
-              attachments={joined}
-              endpoint={endpoint}
-              model={model}
-            />
-          );
-        } else {
-          content.push(
-            <div key={`media-${index}`} className="not-prose my-1 max-w-full min-w-0">
-              <AttachmentGroup attachments={attachments} />
-            </div>,
-          );
-        }
+        const attachments = [...(mediaRun?.attachments ?? []), ...(attachmentsAt[index] ?? [])];
+        const at = mediaRun?.at ?? content.length;
+        mediaRun = { at, attachments };
+        content[at] = (
+          <div
+            key={`media-${at}`}
+            data-testid="letibot-tool-media"
+            className="not-prose my-1 max-w-full min-w-0"
+          >
+            <AttachmentGroup attachments={attachments} />
+          </div>
+        );
       } else if (segment.type === 'files') {
         content.push(
           <FileChangesSummary
@@ -338,7 +234,6 @@ export default function LetibotMessage({
       (segment) =>
         (segment.type === 'text' && segment.text.trim().length > 0) ||
         segment.type === 'card' ||
-        segment.type === 'tool' ||
         segment.type === 'files',
     );
   if (!submitting && !hasBody) {
@@ -356,7 +251,7 @@ export default function LetibotMessage({
       data-latest={isLatestMessage ? 'true' : undefined}
     >
       <StatusChip status={status} />
-      <FileDiffRevealProvider>{content}</FileDiffRevealProvider>
+      {content}
     </div>
   );
 }

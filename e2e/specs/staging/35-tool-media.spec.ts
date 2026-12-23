@@ -347,7 +347,7 @@ const mediaRouteUrl = (id: string) =>
 const mediaSrc = (id: string) =>
   `${MEDIA_ROUTE}${id}?endpoint=letibot&model=${encodeURIComponent(SESSION)}`;
 
-test('the image golden: the picture is an attachment under the tool row, brought under the user own key', async ({
+test('the image golden: the picture is an attachment after its tool row, brought under the user own key', async ({
   browser,
 }) => {
   const mock = await pwRequest.newContext({ baseURL: MOCK });
@@ -356,14 +356,14 @@ test('the image golden: the picture is an attachment under the tool row, brought
   const since = Date.now() / 1000;
   try {
     await openChat(s, seats!.image);
-    const tool = s.page.getByTestId('letibot-tool');
+    const tool = s.page.getByTestId('tool-call');
     await expect(tool).toHaveCount(1);
-    await expect(tool).toHaveAttribute('data-outcome', 'ok');
+    const row = s.page.getByTestId('letibot-tool-media');
     const [fence] = GOLDENS.image.media;
     const [item] = fence.items;
 
     // The picture is the shared image attachment: the same button a native tool's picture is.
-    const thumb = tool.getByRole('button', { name: `View ${item.name} in dialog` });
+    const thumb = row.getByRole('button', { name: `View ${item.name} in dialog` });
     await thumb.scrollIntoViewIfNeeded();
     const img = thumb.locator('img');
     await expect
@@ -497,7 +497,7 @@ test('the file golden: the STL in the 3D viewer, the clip in the browser player,
   const since = Date.now() / 1000;
   try {
     await openChat(s, seats!.files);
-    const tools = s.page.getByTestId('letibot-tool');
+    const tools = s.page.getByTestId('tool-call');
     await expect(tools).toHaveCount(2);
     const rows = s.page.locator('[data-testid="stl-card"], [data-testid="attachment-media"]');
     await expect(rows).toHaveCount(2);
@@ -565,7 +565,7 @@ test('a file is a chip with its size and kind that downloads on ask; a refused i
   const since = Date.now() / 1000;
   try {
     await openChat(s, seats!.errors);
-    const row = s.page.getByTestId('letibot-tool').first();
+    const row = s.page.getByTestId('letibot-tool-media').first();
     await row.scrollIntoViewIfNeeded();
     const file = row.getByRole('button', { name: ERRORS.file.name });
     await expect(file).toBeVisible();

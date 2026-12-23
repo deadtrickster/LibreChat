@@ -42,6 +42,7 @@ export default function BashCall({
   onExpand,
   toolCallId,
   stepId,
+  infoBody,
 }: {
   initialProgress: number;
   isSubmitting: boolean;
@@ -58,7 +59,9 @@ export default function BashCall({
   onExpand?: () => void;
   toolCallId?: string;
   stepId?: string;
-}): React.JSX.Element {
+  /** What the expanded panel holds, when the caller draws its own; absent uses command and output. */
+  infoBody?: React.ReactNode;
+}) {
   const localize = useLocalize();
   const [showTimeoutDetails, setShowTimeoutDetails] = useState(false);
   const command = useMemo(() => parseJsonField(args, commandField), [args, commandField]);
@@ -135,7 +138,7 @@ export default function BashCall({
       initialProgress,
       isSubmitting,
       output,
-      hasInput: !!command,
+      hasInput: !!command || infoBody != null,
       onExpand,
       runStepStatus,
       extraError: backgroundFailed || result?.failed === true,
@@ -199,6 +202,7 @@ export default function BashCall({
         <div
           className={TOOL_ROW_CLASSES}
           ref={rowRef}
+          data-testid="tool-call"
           data-task-tool-call={toolCallId}
           data-task-step={stepId}
         >
@@ -250,94 +254,97 @@ export default function BashCall({
               'border-border-light overflow-hidden rounded-lg border',
             )}
           >
-            {command && (
-              // The command is a code surface, so it takes the role every other one takes
-              // (`DiffView`, the user-turn code bars) instead of a palette shade a theme
-              // cannot reach: the previous dark-only gray-950 fill was Tailwind's blue-black,
-              // outside this palette entirely.
-              <div className="bg-surface-code group/copy relative">
-                {/* With no row of its own, the time rides the command's line,
+            {infoBody ?? (
+              <>
+                {command && (
+                  // The command is a code surface, so it takes the role every other one takes
+                  // (`DiffView`, the user-turn code bars) instead of a palette shade a theme
+                  // cannot reach: the previous dark-only gray-950 fill was Tailwind's blue-black,
+                  // outside this palette entirely.
+                  <div className="bg-surface-code group/copy relative">
+                    {/* With no row of its own, the time rides the command's line,
                     just inside the copy control. */}
-                {showPaneTime && (
-                  <span className={cn('absolute end-9 top-2 z-[1]', NAV_CLEARANCE.edge)}>
-                    <CommandTime phase={phase} ms={commandMs} />
-                  </span>
-                )}
-                <CopyButton
-                  iconOnly
-                  compact
-                  isCopied={isCopied}
-                  onClick={handleCopy}
-                  disabled={contentPending}
-                  className={cn(
-                    'bg-surface-code absolute inset-e-2 top-2 z-[1]',
-                    PANE_COPY_REVEAL,
-                    NAV_CLEARANCE.edge,
-                  )}
-                  label={localize('com_ui_copy_code')}
-                />
-                <div
-                  ref={commandPaneRef}
-                  onScroll={onCommandPaneScroll}
-                  className={cn('max-h-[18.75rem] overflow-auto', NAV_CLEARANCE.edge)}
-                >
-                  <pre
-                    dir="ltr"
-                    className={cn(
-                      'py-2.5 ps-3 font-mono text-xs break-words whitespace-pre-wrap',
-                      showPaneTime ? 'pe-20' : 'pe-8',
+                    {showPaneTime && (
+                      <span className="absolute end-9 top-2 z-[1]">
+                        <CommandTime phase={phase} ms={commandMs} />
+                      </span>
                     )}
-                  >
-                    <span className="text-text-tertiary select-none" aria-hidden="true">
-                      {'$ '}
-                    </span>
-                    {/* `code.hljs` in style.css sets `white-space: pre`, `word-wrap: normal`
+                    <CopyButton
+                      iconOnly
+                      compact
+                      isCopied={isCopied}
+                      onClick={handleCopy}
+                      disabled={contentPending}
+                      className={cn(
+                        'bg-surface-code absolute inset-e-2 top-2 z-[1]',
+                        PANE_COPY_REVEAL,
+                      )}
+                      label={localize('com_ui_copy_code')}
+                    />
+                    <div
+                      ref={commandPaneRef}
+                      onScroll={onCommandPaneScroll}
+                      className="max-h-[18.75rem] overflow-auto"
+                    >
+                      <pre
+                        dir="ltr"
+                        className={cn(
+                          'py-2.5 ps-3 font-mono text-xs break-words whitespace-pre-wrap',
+                          showPaneTime ? 'pe-20' : 'pe-8',
+                        )}
+                      >
+                        <span className="text-text-tertiary select-none" aria-hidden="true">
+                          {'$ '}
+                        </span>
+                        {/* `code.hljs` in style.css sets `white-space: pre`, `word-wrap: normal`
                         and 0.85rem, which would stop long commands wrapping and size the
                         command larger than the `$` prompt. */}
-                    <code className="hljs language-bash !text-xs !break-words !whitespace-pre-wrap">
-                      {highlighted ?? command}
-                    </code>
-                  </pre>
-                </div>
-              </div>
-            )}
-            <PtcToolTrace
-              toolCallId={toolCallId}
-              expanded={showCode}
-              className={cn(command && 'border-border-inset border-t')}
-            />
-            {hasOutput && backgroundHandle == null && (
-              <div className={cn('p-3', command && 'border-border-inset border-t')}>
-                {outputIsEmpty ? (
-                  <p className="text-text-secondary text-xs italic">
-                    {localize('com_ui_no_output')}
-                  </p>
-                ) : (
-                  <OutputRenderer
-                    text={output}
-                    copyText={output}
-                    error={result == null && outputHasError}
-                    segments={outputSegments}
-                    variant="terminal"
-                  />
-                )}
-                {result?.timedOut === true && (
-                  <div className="mt-2 flex items-center justify-between gap-2 text-xs">
-                    <span className="text-text-secondary">
-                      {localize('com_ui_command_timeout_note')}
-                    </span>
-                    <Button
-                      type="button"
-                      variant="inline-link"
-                      size="bare"
-                      aria-expanded={showTimeoutDetails}
-                      onClick={() => setShowTimeoutDetails((previous) => !previous)}
-                    >
-                      {localize(showTimeoutDetails ? 'com_ui_hide' : 'com_ui_details')}
-                    </Button>
+                        <code className="hljs language-bash !text-xs !break-words !whitespace-pre-wrap">
+                          {highlighted ?? command}
+                        </code>
+                      </pre>
+                    </div>
                   </div>
                 )}
-              </div>
+                <PtcToolTrace
+                  toolCallId={toolCallId}
+                  expanded={showCode}
+                  className={cn(command && 'border-border-inset border-t')}
+                />
+                {hasOutput && backgroundHandle == null && (
+                  <div className={cn('p-3', command && 'border-border-inset border-t')}>
+                    {outputIsEmpty ? (
+                      <p className="text-text-secondary text-xs italic">
+                        {localize('com_ui_no_output')}
+                      </p>
+                    ) : (
+                      <OutputRenderer
+                        text={output}
+                        copyText={output}
+                        error={result == null && outputHasError}
+                        segments={outputSegments}
+                        variant="terminal"
+                      />
+                    )}
+                    {result?.timedOut === true && (
+                      <div className="mt-2 flex items-center justify-between gap-2 text-xs">
+                        <span className="text-text-secondary">
+                          {localize('com_ui_command_timeout_note')}
+                        </span>
+                        <Button
+                          type="button"
+                          variant="inline-link"
+                          size="bare"
+                          aria-expanded={showTimeoutDetails}
+                          onClick={() => setShowTimeoutDetails((previous) => !previous)}
+                        >
+                          {localize(showTimeoutDetails ? 'com_ui_hide' : 'com_ui_details')}
+                        </Button>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </>
             )}
           </div>
         </div>

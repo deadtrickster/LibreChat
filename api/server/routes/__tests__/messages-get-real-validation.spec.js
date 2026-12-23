@@ -50,6 +50,10 @@ jest.mock('@librechat/api', () => ({
   isPendingActionStale: jest.fn(() => false),
   createConversationWriteGuard: () => jest.fn().mockResolvedValue(false),
   requireFeedbackEnabled: (req, res, next) => next(),
+  normaliseLetibotMessage: jest.requireActual('../../../../packages/api/src/letibot/read.ts')
+    .normaliseLetibotMessage,
+  normaliseLetibotMessages: jest.requireActual('../../../../packages/api/src/letibot/read.ts')
+    .normaliseLetibotMessages,
 }));
 
 jest.mock('~/server/services/Config', () => ({ getAppConfig: jest.fn() }));

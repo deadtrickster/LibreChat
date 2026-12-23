@@ -1,0 +1,127 @@
+/**
+ * Old letibot messages read as parts: a stored reply that still carries the head's fences in its
+ * text is normalised at the API boundary, with the same mapper the live stream uses. Nothing is
+ * rewritten in the database; the browser is never handed a tool fence.
+ */
+import { ContentTypes } from 'librechat-data-provider';
+import type { TMessageContentParts } from 'librechat-data-provider';
+import { mapLetibotContent } from './parts';
+import type { LetibotMapperOptions } from './parts';
+
+/** The one substring that says a stored message predates the parts mapping. */
+export const LETIBOT_FENCE_MARKER = '```letibot-';
+
+type ContentLike = {
+  type?: string;
+  text?: string | { value?: string };
+  [key: string]: unknown;
+};
+
+type MessageLike = {
+  messageId?: string;
+  text?: string;
+  content?: ContentLike[] | null;
+  [key: string]: unknown;
+};
+
+/** The plain text a content part carries, whatever shape the row stores it in. */
+function textOf(part: ContentLike): string {
+  const raw = part.text;
+  if (typeof raw === 'string') {
+    return raw;
+  }
+  return typeof raw?.value === 'string' ? raw.value : '';
+}
+
+/** Keys under which a message or part can carry a fence: its text or its prose parts. */
+function hasFence(message: MessageLike): boolean {
+  if (typeof message.text === 'string' && message.text.includes(LETIBOT_FENCE_MARKER)) {
+    return true;
+  }
+  return Array.isArray(message.content)
+    ? message.content.some(
+        (part) => part?.type === ContentTypes.TEXT && textOf(part).includes(LETIBOT_FENCE_MARKER),
+      )
+    : false;
+}
+
+/** The prose a part list reads aloud: every text part's own text, joined. */
+export function proseOf(parts: readonly ContentLike[]): string {
+  return parts
+    .filter((part) => part?.type === ContentTypes.TEXT)
+    .map((part) => textOf(part).trim())
+    .filter((text) => text.length > 0)
+    .join('\n\n');
+}
+
+/** The parts one text part becomes: a fence-bearing part is mapped, in place, and the rest kept. */
+function mapPart(
+  part: ContentLike,
+  options: LetibotMapperOptions,
+): { parts: TMessageContentParts[]; changed: boolean } {
+  const text = textOf(part);
+  if (part?.type !== ContentTypes.TEXT || !text.includes(LETIBOT_FENCE_MARKER)) {
+    return { parts: [part as TMessageContentParts], changed: false };
+  }
+  const mapped = mapLetibotContent(text, { ...options, backend: 'letibot' });
+  return { parts: mapped.parts as TMessageContentParts[], changed: true };
+}
+
+/**
+ * One stored message, normalised: its fence-bearing text parts become tool_call parts (and the
+ * prose around them) by the same mapping the live stream runs, and `message.text` is left as the
+ * prose a person would read aloud. A message with no fence comes back as it went in.
+ */
+export function normaliseLetibotMessage<T extends MessageLike>(
+  message: T,
+  options: LetibotMapperOptions,
+): T {
+  if (!message || typeof message !== 'object' || !hasFence(message)) {
+    return message;
+  }
+  const mapOptions: LetibotMapperOptions = {
+    ...options,
+    backend: 'letibot',
+    messageId:
+      options.messageId ?? (typeof message.messageId === 'string' ? message.messageId : undefined),
+  };
+  const parts: TMessageContentParts[] = [];
+  let changed = false;
+  if (Array.isArray(message.content)) {
+    for (const part of message.content) {
+      const mapped = mapPart(part ?? {}, mapOptions);
+      if (mapped.changed) {
+        changed = true;
+      }
+      parts.push(...mapped.parts);
+    }
+  } else if (typeof message.text === 'string') {
+    // The contract lives in the message text alone (a row written before parts were saved).
+    const mapped = mapLetibotContent(message.text, mapOptions);
+    parts.push(...(mapped.parts as TMessageContentParts[]));
+    changed = parts.length > 0;
+  }
+  if (!changed) {
+    return message;
+  }
+  const next: T = { ...message, content: parts };
+  if (typeof message.text === 'string' && message.text.includes(LETIBOT_FENCE_MARKER)) {
+    next.text = proseOf(parts as unknown as ContentLike[]);
+  }
+  return next;
+}
+
+/** Every stored message of a read, normalised: the one call the conversation read makes. */
+export function normaliseLetibotMessages<T extends MessageLike>(
+  messages: T[] | null | undefined,
+  options: Omit<LetibotMapperOptions, 'backend'> & {
+    backend?: LetibotMapperOptions['backend'];
+  } = {},
+): T[] {
+  if (!Array.isArray(messages)) {
+    return [];
+  }
+  return messages.map((message) =>
+    normaliseLetibotMessage(message, { ...options, backend: 'letibot' }),
+  );
+}

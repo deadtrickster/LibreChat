@@ -45,6 +45,13 @@ const {
   fetchLetibotVerbs,
   fetchLetibotMedia,
   runLetibotVerb,
+  fetchLetibotToolCall,
+  fetchLetibotChildren,
+  fetchLetibotChildTranscript,
+  mapLetibotContent,
+  fetchLetibotTodos,
+  addLetibotTodo,
+  moveLetibotTodo,
   fetchLetibotRooms,
   fetchLetibotRoomWho,
   readLetibotRoomMessages,
@@ -1088,6 +1095,16 @@ router.get('/children', requireJwtAuth, configMiddleware, async (req, res) => {
   return res.json({ children: result.children });
 });
 
+/** A tool row's fence mapped to the content part the chat's own tool row draws. */
+function transcriptRow(row) {
+  if (!row || row.kind !== 'tool' || typeof row.block !== 'string' || row.block === '') {
+    return row;
+  }
+  const mapped = mapLetibotContent(row.block, { backend: 'letibot', fences: 'tools' });
+  const part = mapped.parts.find((item) => item && item.type === 'tool_call');
+  return part == null ? row : { ...row, part };
+}
+
 /** One page of a child's transcript: the newest `limit` rows below `before`, in transcript order. */
 router.get('/children/:child/transcript', requireJwtAuth, configMiddleware, async (req, res) => {
   const number = (value) => {
@@ -1103,7 +1120,10 @@ router.get('/children/:child/transcript', requireJwtAuth, configMiddleware, asyn
   if (!result.ok) {
     return verbFailure(res, result);
   }
-  return res.json(result.page);
+  const rows = Array.isArray(result.page.rows)
+    ? result.page.rows.map(transcriptRow)
+    : result.page.rows;
+  return res.json({ ...result.page, rows });
 });
 
 /** The session's board, read: every row with its status, its author and the edges it waits on. */

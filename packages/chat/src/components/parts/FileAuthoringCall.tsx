@@ -123,6 +123,7 @@ export default function FileAuthoringCall({
   skillLearning,
   onExpand,
   edits,
+  infoBody,
 }: {
   toolName: FileAuthoringToolName;
   initialProgress: number;
@@ -138,6 +139,8 @@ export default function FileAuthoringCall({
   /** The call's structured per-file diff, when its part carries one. A remote edit and a native
    *  one arrive here the same way, which is the point: the card below is the same card. */
   edits?: FileDiffEdit[];
+  /** What the expanded panel holds when the call has no structured diff to draw. */
+  infoBody?: React.ReactNode;
 }) {
   const localize = useLocalize();
   const isCreate = toolName === 'create_file';
@@ -205,7 +208,7 @@ export default function FileAuthoringCall({
     hasInput: !!filePath || !!preview || diffEdits.length > 0,
     /** An overwrite reads "Updated" on the row while the group header keeps the
      *  `create_file` name, so the row stays the only place that says it. */
-    panelReady: (!!preview && !overwrote) || diffEdits.length > 0,
+    panelReady: (!!preview && !overwrote) || diffEdits.length > 0 || infoBody != null,
     keepLabelRow: intent != null,
     onExpand,
     runStepStatus,
@@ -250,7 +253,7 @@ export default function FileAuthoringCall({
     <>
       <BareStatus phase={phase} active={bare} text={finishedText} />
       {!bare && (
-        <div className={TOOL_ROW_CLASSES} ref={rowRef}>
+        <div className={TOOL_ROW_CLASSES} ref={rowRef} data-testid="tool-call">
           <ProgressText
             phase={phase}
             onClick={toggleCode}
@@ -312,47 +315,51 @@ export default function FileAuthoringCall({
               )}
             </div>
           )}
-          {diffEdits.length === 0 && !!preview && (
+          {diffEdits.length === 0 && (!!preview || infoBody != null) && (
             <div
               className={cn(
                 toolPanelSpacingClassName,
                 'border-border-light bg-surface-secondary overflow-hidden rounded-lg border',
               )}
             >
-              <CodeWindowHeader
-                language={fileName}
-                label={filePath || undefined}
-                code={preview}
-                diffStats={
-                  parsedDiff
-                    ? { additions: parsedDiff.additions, deletions: parsedDiff.deletions }
-                    : undefined
-                }
-              />
-              {parsedDiff ? (
-                <DiffView parsed={parsedDiff} />
-              ) : (
-                <pre
-                  dir="ltr"
-                  ref={previewPaneRef}
-                  onScroll={onPreviewPaneScroll}
-                  className="bg-surface-code-body max-h-[18.75rem] overflow-auto p-4 font-mono text-xs"
-                >
-                  <code className={`hljs language-${previewLang} !whitespace-pre`}>
-                    {highlighted ?? preview}
-                  </code>
-                </pre>
-              )}
-              {showOutputSection && (
-                <pre
-                  dir="ltr"
-                  className={cn(
-                    'border-border-inset max-h-[18.75rem] overflow-auto border-t px-3 py-2 font-mono text-xs break-words whitespace-pre-wrap',
-                    phase === 'failed' ? 'text-status-error' : 'text-text-secondary',
+              {infoBody ?? (
+                <>
+                  <CodeWindowHeader
+                    language={fileName}
+                    label={filePath || undefined}
+                    code={preview}
+                    diffStats={
+                      parsedDiff
+                        ? { additions: parsedDiff.additions, deletions: parsedDiff.deletions }
+                        : undefined
+                    }
+                  />
+                  {parsedDiff ? (
+                    <DiffView parsed={parsedDiff} />
+                  ) : (
+                    <pre
+                      dir="ltr"
+                      ref={previewPaneRef}
+                      onScroll={onPreviewPaneScroll}
+                      className="bg-surface-code-body max-h-[18.75rem] overflow-auto p-4 font-mono text-xs"
+                    >
+                      <code className={`hljs language-${previewLang} !whitespace-pre`}>
+                        {highlighted ?? preview}
+                      </code>
+                    </pre>
                   )}
-                >
-                  {output}
-                </pre>
+                  {showOutputSection && (
+                    <pre
+                      dir="ltr"
+                      className={cn(
+                        'border-border-inset max-h-[18.75rem] overflow-auto border-t px-3 py-2 font-mono text-xs break-words whitespace-pre-wrap',
+                        phase === 'failed' ? 'text-status-error' : 'text-text-secondary',
+                      )}
+                    >
+                      {output}
+                    </pre>
+                  )}
+                </>
               )}
             </div>
           )}

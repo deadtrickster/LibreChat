@@ -23,27 +23,10 @@ jest.mock('@librechat/chat/components', () => {
     </div>
   );
   return {
-    /** Only the native tool row is stood in for; the no-reply line is the shared one, so this spec
-     *  reads the copy a reader reads. */
+    /** Only the attachment renderer is stood in for; the no-reply line is the shared one, so this
+     *  spec reads the copy a reader reads. */
     ...jest.requireActual('@librechat/chat/components'),
     AttachmentGroup,
-    ToolCall: (props: {
-      name: string;
-      args: string;
-      output?: string | null;
-      runStepStatus?: string;
-      attachments?: TAttachment[];
-    }) => (
-      <div
-        data-testid="native-tool"
-        data-name={props.name}
-        data-args={props.args}
-        data-status={props.runStepStatus}
-      >
-        {props.output}
-        {props.attachments != null && <AttachmentGroup attachments={props.attachments} />}
-      </div>
-    ),
     DialogImage: () => null,
   };
 });
@@ -247,66 +230,16 @@ describe('letibot message rendering', () => {
     expect(screen.getAllByRole('button')).toEqual([line]);
   });
 
-  test('a tool fence renders a native row with name, target and outcome', () => {
+  /** A tool fence is a `tool_call` part by the time the client reads it: the text draws no row. */
+  test('a tool fence left in the text draws nothing here, and its prose keeps its place', () => {
     renderMessage(`checking-marker:\n${toolBlock}\ndone-marker`);
-    const row = screen.getByTestId('native-tool');
-    expect(row).toHaveAttribute('data-name', 'read');
-    expect(row).toHaveAttribute('data-status', 'completed');
-    expect(row.getAttribute('data-args')).toContain('Read: notes.txt · ok');
-    expect(row).toHaveTextContent('412 passed');
-    const text = screen.getAllByTestId('md').map((el) => el.textContent);
-    expect(text).toEqual(['checking-marker:', 'done-marker']);
-    expect(screen.queryByText(/read: notes.txt - ok/)).toBeNull();
-  });
-
-  test('a failed tool call is a failed row', () => {
-    const failed = {
-      ...toolJson,
-      outcome: 'failed',
-      output: 'boom',
-    };
-    renderMessage(
-      [
-        '```letibot-tool',
-        JSON.stringify(failed),
-        '```',
-        '<!-- letibot:fallback:start -->',
-        '> read: notes.txt - failed',
-        '<!-- letibot:fallback:end -->',
-      ].join('\n'),
-    );
-    expect(screen.getByTestId('native-tool')).toHaveAttribute('data-status', 'failed');
-    expect(screen.getByTestId('letibot-tool')).toHaveAttribute('data-outcome', 'failed');
-  });
-
-  /** A row's visible text is a chat surface: the id the fence carries stays on `name`. */
-  test('a tool row is labelled, not named by its raw id', () => {
-    renderMessage(
-      ['```letibot-tool', JSON.stringify({ ...toolJson, name: 'brave_web_search' }), '```'].join(
-        '\n',
-      ),
-    );
-    const row = screen.getByTestId('native-tool');
-    expect(row).toHaveAttribute('data-name', 'brave_web_search');
-    expect(row.getAttribute('data-args')).toContain('Web Search');
-    expect(row.getAttribute('data-args')).not.toContain('brave_web_search');
-  });
-
-  test("the fence's own label is what the row says", () => {
-    renderMessage(
-      [
-        '```letibot-tool',
-        JSON.stringify({
-          ...toolJson,
-          name: 'brave_web_search',
-          label: 'Searching the web for letibot',
-        }),
-        '```',
-      ].join('\n'),
-    );
-    const args = screen.getByTestId('native-tool').getAttribute('data-args') ?? '';
-    expect(args).toContain('Searching the web for letibot');
-    expect(args).not.toContain('brave_web_search');
+    expect(screen.queryByTestId('tool-call')).toBeNull();
+    expect(screen.queryByTestId('letibot-tool')).toBeNull();
+    expect(screen.queryByTestId('letibot-no-reply')).toBeNull();
+    expect(screen.getAllByTestId('md').map((el) => el.textContent)).toEqual([
+      'checking-marker:',
+      'done-marker',
+    ]);
   });
 
   test('a settled card reads answered and takes no action; the turn is done', () => {
@@ -404,10 +337,10 @@ describe('letibot message rendering', () => {
     );
   });
 
-  test('a media fence after its tool fence is handed to that row as attachments, for its session', () => {
+  test('a media fence is one attachment group where it stands, for the conversation session', () => {
     renderMessage(`checking-marker:\n${toolBlock}\n${mediaBlock('call_read_1')}\ndone-marker`);
-    const tool = screen.getByTestId('letibot-tool');
-    const card = within(tool).getByTestId('attachment');
+    expect(screen.queryByTestId('letibot-tool')).toBeNull();
+    const card = within(screen.getByTestId('attachment-group')).getByTestId('attachment');
     expect(card).toHaveAttribute('data-file-id', 'm-3f1a2b4c5d6e7f8091a2b3c4');
     expect(card).toHaveAttribute(
       'data-filepath',
@@ -421,6 +354,18 @@ describe('letibot message rendering', () => {
     ]);
   });
 
+  test('consecutive media fences read as one group; prose between them splits it', () => {
+    const together = renderMessage(`${mediaBlock('call_a')}\n${mediaBlock('call_b')}`);
+    expect(screen.getAllByTestId('attachment-group')).toHaveLength(1);
+    expect(screen.getAllByTestId('attachment').map((el) => el.getAttribute('data-call-id'))).toEqual(
+      ['call_a', 'call_b'],
+    );
+    together.unmount();
+
+    renderMessage(`${mediaBlock('call_c')}\nbetween\n${mediaBlock('call_d')}`);
+    expect(screen.getAllByTestId('attachment-group')).toHaveLength(2);
+  });
+
   test('a media fence of a version this reader does not know stays text, fallback included', () => {
     renderMessage(`before-marker\n${mediaBlock('call_read_1', 2)}\nafter-marker`);
     expect(screen.queryByTestId('attachment')).toBeNull();
@@ -432,17 +377,6 @@ describe('letibot message rendering', () => {
     expect(text).toContain('> media: shot.png');
     expect(text).toContain('before-marker');
     expect(text).toContain('after-marker');
-  });
-
-  test('a media fence with no tool row of its own before it stands alone', () => {
-    renderMessage(
-      `before-marker\n${mediaBlock('call_other')}\n${toolBlock}\n${mediaBlock('call_x')}`,
-    );
-    const tools = screen.getAllByTestId('letibot-tool');
-    expect(tools).toHaveLength(1);
-    expect(within(tools[0]).queryByTestId('attachment')).toBeNull();
-    const alone = screen.getAllByTestId('attachment');
-    expect(alone.map((el) => el.getAttribute('data-call-id'))).toEqual(['call_other', 'call_x']);
   });
 
   test('a media fence still streaming is hidden until it ends', () => {

@@ -351,9 +351,8 @@ test.beforeAll(async ({ browser }) => {
 /** What one golden says the page shows: every edit a card, the summary the files fence lists. */
 async function expectGoldenCards(page: Page, entry: Golden) {
   const { tool, files } = entry;
-  const tools = page.getByTestId('letibot-tool');
+  const tools = page.getByTestId('tool-call');
   await expect(tools.first()).toBeVisible();
-  await expect(tools.first()).toHaveAttribute('data-outcome', tool.outcome);
   const cards = page.getByTestId('file-diff');
   await expect(cards).toHaveCount(tool.edits.length);
 

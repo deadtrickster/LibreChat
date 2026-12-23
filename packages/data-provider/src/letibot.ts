@@ -1,5 +1,5 @@
 /** The card, tool, files and notice fences a letibot head writes into chat content. */
-import type { NoticePayload } from './types/content';
+import type { NoticePayload, TMessageContentParts } from './types/content';
 
 export const LETIBOT_CARD_FENCE = 'letibot-card';
 export const LETIBOT_TOOL_FENCE = 'letibot-tool';
@@ -903,6 +903,8 @@ export type LetibotChildRow = {
   /** A tool row: the call's id, and its fence. */
   call_id?: string;
   block?: string;
+  /** The fence mapped to a content part, so the drawer draws the same native row as the chat. */
+  part?: TMessageContentParts;
 };
 
 export type LetibotChildTranscriptResponse = {
@@ -1022,6 +1024,9 @@ function childRow(value: unknown): LetibotChildRow | null {
   }
   if (value.block != null) {
     row.block = text(value.block);
+  }
+  if (isRecord(value.part)) {
+    row.part = value.part as unknown as TMessageContentParts;
   }
   return row;
 }

@@ -25,6 +25,8 @@ const {
   writeAttachmentEvent,
   createToolExecuteHandler,
   createOwnedToolEndHandler,
+  createLetibotTurn,
+  stampLetibotToolPart,
   createBackgroundCodeResultHandler: createCodeHarvestHandler,
   HOST_FILE_AUTHORING_ARTIFACT_KEY,
   isCodeSessionToolName,
@@ -299,6 +301,8 @@ async function maybeEmitSandboxStarting(emitForJob, data, metadata) {
  * @param {import('@librechat/api').OutputTruncationSink} [options.truncationSink] - Whether the
  *   latest answer call hit its output limit, settled into the response by the client.
  * @param {(toolName: string, agentId?: string) => string | undefined} [options.resolveMcpServerName]
+ * @param {boolean} [options.letibot] - The run is a remote session whose reply is fences in text:
+ *   the turn maps its tool fences into native tool_call parts and a native tool's run steps.
  * @returns {Record<string, t.EventHandler>} The default handlers.
  * @throws {Error} If the request is not found.
  */
@@ -323,6 +327,7 @@ function getDefaultHandlers({
   eventChildActivity = null,
   resolveMcpServerName = null,
   toolTimingReplayEvents = [],
+  letibot = false,
 }) {
   if (!res || !aggregateContent) {
     throw new Error(
@@ -427,14 +432,60 @@ function getDefaultHandlers({
     replayEvents: toolTimingReplayEvents,
     emit: emitForJob,
   });
+  /**
+   * A letibot session's reply is a fence language inside the text: `letibotTurn` maps one model
+   * call's text deltas into the parts and run steps a native agent turn would have produced.
+   * Built on the first delta (the graph's own index counter reserves a synthetic step's slot) and
+   * flushed when the model ends.
+   */
+  let letibotTurn = null;
+  const letibotVisible = (metadata) =>
+    checkIfLastAgent(metadata?.last_agent_id, metadata?.langgraph_node) ||
+    !metadata?.hide_sequential_outputs;
+  const letibotIndexAllocator = (graph) =>
+    graph != null && Number.isFinite(graph.nextContentIndex)
+      ? () => {
+          const index = graph.nextContentIndex;
+          graph.nextContentIndex = index + 1;
+          return index;
+        }
+      : undefined;
+  /**
+   * One mapped event goes out as the native stream event it is: aggregated into the message's
+   * content parts and emitted to the client. The aggregator rebuilds a tool call from the run
+   * step and its completion, so the letibot metadata is stamped onto the part afterwards.
+   */
+  const flushLetibotEvents = async (events, visible) => {
+    for (const eventData of events) {
+      aggregateContent({ event: eventData.event, data: eventData.data });
+      if (eventData.event === StepEvents.ON_RUN_STEP_COMPLETED) {
+        stampLetibotToolPart(contentParts, eventData.data?.result?.tool_call);
+      }
+      if (visible) {
+        await emitForJob(eventData);
+      }
+    }
+  };
+  const letibotModelEnd = new ModelEndHandler(
+    collectedUsage,
+    collectedThoughtSignatures,
+    emitTokenUsage,
+  );
   const handlers = {
     [StepEvents.ON_TOOL_CALLS_DISPATCHED]: toolTiming.dispatch,
-    [GraphEvents.CHAT_MODEL_END]: new ModelEndHandler(
-      collectedUsage,
-      collectedThoughtSignatures,
-      emitTokenUsage,
-      truncationSink,
-    ),
+    [GraphEvents.CHAT_MODEL_END]: letibot
+      ? {
+          /** The model call ended: the last line or open fence the mapper still held. */
+          handle: async (event, data, metadata, graph) => {
+            if (letibotTurn != null) {
+              const events = letibotTurn.finish();
+              letibotTurn = null;
+              await flushLetibotEvents(events, letibotVisible(metadata));
+            }
+            return letibotModelEnd.handle(event, data, metadata, graph);
+          },
+        }
+      : letibotModelEnd,
     [GraphEvents.TOOL_END]: createOwnedToolEndHandler(toolEndCallback, logger),
     [GraphEvents.ON_RUN_STEP]: {
       /**
@@ -614,8 +665,38 @@ function getDefaultHandlers({
        * @param {string} event - The event name.
        * @param {StreamEventData} data - The event data.
        * @param {GraphRunnableConfig['configurable']} [metadata] The runnable metadata.
+       * @param {Graph} [graph] The run's graph, whose index counter the letibot turn reserves from.
        */
-      handle: async (event, data, metadata) => {
+      handle: async (event, data, metadata, graph) => {
+        if (letibot) {
+          const content = data?.delta?.content;
+          let parts = [];
+          if (Array.isArray(content)) {
+            parts = content;
+          } else if (content != null) {
+            parts = [content];
+          }
+          const text = parts
+            .map((part) =>
+              part?.type === 'text' && typeof part.text === 'string' ? part.text : '',
+            )
+            .join('');
+          if (text.length > 0) {
+            const step = stepMap?.get?.(data?.id);
+            if (letibotTurn == null) {
+              letibotTurn = createLetibotTurn({
+                runId: metadata?.run_id ?? step?.runId ?? '',
+                messageId: metadata?.run_id,
+                userId: metadata?.user_id,
+                takeIndex: letibotIndexAllocator(graph),
+              });
+            }
+            const index = typeof step?.index === 'number' ? step.index : 0;
+            const events = letibotTurn.onDelta(data.id, index, text);
+            await flushLetibotEvents(events, letibotVisible(metadata));
+          }
+          return;
+        }
         aggregateContent({ event, data });
         if (checkIfLastAgent(metadata?.last_agent_id, metadata?.langgraph_node)) {
           await emitForJob({ event, data });

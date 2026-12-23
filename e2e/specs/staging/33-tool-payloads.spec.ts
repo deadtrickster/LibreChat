@@ -217,10 +217,9 @@ type Feature = {
  * reads or presses anything inside it.
  */
 async function expandPanel(page: Page): Promise<Locator> {
-  const tool = page.getByTestId('letibot-tool').first();
-  const payload = tool.getByTestId('tool-payload');
+  const payload = page.getByTestId('tool-payload').first();
   if (!(await payload.isVisible().catch(() => false))) {
-    await tool.getByTestId('tool-call').click();
+    await page.getByTestId('tool-call').first().click();
   }
   await expect(payload).toBeVisible();
   await settled(page, payload);
@@ -528,14 +527,13 @@ test('an edit row keeps its diff cards and shows its arguments, not its output',
   const s = await open(browser, 'alex');
   try {
     await openChat(s, seats!.edit);
-    const tool = s.page.getByTestId('letibot-tool').first();
     const payload = await expandPanel(s.page);
     await expect(payload.getByTestId('tool-payload-args-text')).toHaveText(
       JSON.stringify(EDIT_FENCE.args, null, 2),
     );
     // An edit's files are the cards under the row; the raw output would say it twice.
     await expect(payload.getByTestId('tool-payload-output')).toHaveCount(0);
-    const cards = tool.getByTestId('letibot-diff');
+    const cards = s.page.getByTestId('file-diff');
     await expect(cards).toHaveCount(1);
     await expect(cards.first()).toHaveAttribute('data-file-path', DEEP_PATH);
     await expect(cards.first().getByTestId('file-diff-hunk')).toHaveText('@@ -10,2 +10,2 @@');
