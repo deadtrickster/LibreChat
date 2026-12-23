@@ -371,9 +371,10 @@ async function openBoardsPanel(page: Page) {
     await page.getByTestId('panel-switcher-button').click();
     const item = page.locator('[role^="menuitem"]', { hasText: 'Boards' });
     await expect(item).toBeVisible();
-    if (!(await panel.isVisible().catch(() => false))) {
-      await item.click();
-    }
+    await item.click();
+    /* The popover fades out rather than leaving at once, and Playwright ignores opacity: wait
+     * for it to leave the DOM, or the shot carries the menu painted over the panel. */
+    await expect(page.locator('[role="menu"]').filter({ hasText: 'Boards' })).toBeHidden();
   }
   await expect(panel).toBeVisible();
 }
