@@ -22,6 +22,10 @@
 
 /// The shell: the handshake, the bridge, the board builder, the CSS.
 const SHELL: &str = include_str!("../app/shell.html");
+/// three.js, the subset the 3D boards use, built by `app/vendor/build.sh`. The
+/// frame has no origin to load a script from, so the engine travels inline.
+const THREE_JS: &str = include_str!("../app/vendor/three.bundle.js");
+const THREE_SLOT: &str = "/* __THREE__ */";
 /// One renderer per template, concatenated in this order into the shell.
 const RENDERERS: &[(&str, &str)] = &[
     ("hidden-grid", include_str!("../app/view-hidden-grid.js")),
@@ -45,7 +49,9 @@ pub fn board_document() -> String {
         all.push_str(src.trim());
         all.push('\n');
     }
-    SHELL.replace(SLOT, &all)
+    SHELL
+        .replace(THREE_SLOT, THREE_JS.trim())
+        .replace(SLOT, &all)
 }
 
 /// Every renderer key the document can draw, so a test can hold it to the
@@ -69,6 +75,11 @@ mod tests {
     fn the_document_is_the_shell_plus_every_renderer() {
         let doc = board_document();
         assert!(!doc.contains(SLOT), "the renderer slot was not filled");
+        assert!(!doc.contains(THREE_SLOT), "the engine slot was not filled");
+        assert!(
+            doc.contains("REVISION:\"187\""),
+            "three.js is inlined, at the version SOURCES pins"
+        );
         for kind in renderer_kinds() {
             assert!(
                 doc.contains(&format!("renderers['{kind}']")),
