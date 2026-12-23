@@ -23,7 +23,11 @@ const policy: TToolApprovalPolicy = {
 const payload = (): Agents.ToolApprovalInterruptPayload => ({
   type: 'tool_approval',
   action_requests: [
-    { name: 'approval_secret_mcp_probe', arguments: { command: 'sudo true' }, tool_call_id: 'tc-1' },
+    {
+      name: 'approval_secret_mcp_probe',
+      arguments: { command: 'sudo true' },
+      tool_call_id: 'tc-1',
+    },
     { name: 'approval_probe_mcp_probe', arguments: {}, tool_call_id: 'tc-2' },
   ],
   review_configs: [

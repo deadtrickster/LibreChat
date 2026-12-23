@@ -6,9 +6,9 @@
  * and digits address exactly the card on screen; hiding puts the dock away as a pill, folding keeps
  * it as one line with the count of what waits; a clicked transcript line opens the dock on its card.
  */
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { RefObject } from 'react';
-import { useAtom, useAtomValue } from 'jotai';
+import { useAtom } from 'jotai';
 import { ChevronDown, ChevronUp } from 'lucide-react';
 import { cn, disabledInkClasses } from '@librechat/client';
 import { useLocalize } from '~/hooks';
@@ -19,13 +19,7 @@ import {
   setLetibotCardsHidden,
 } from '~/components/Letibot/storage';
 import { CardView } from './CardView';
-import {
-  cardKeyOf,
-  cardTitleOf,
-  isRequestedCard,
-  isSteppedCalls,
-  optionOpensField,
-} from './model';
+import { cardKeyOf, cardTitleOf, isRequestedCard, isSteppedCalls, optionOpensField } from './model';
 import type { CardAnswerResult, CardResolution, DockCard } from './model';
 import { cardRequestAtom } from './state';
 
