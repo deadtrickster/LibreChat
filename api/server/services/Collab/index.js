@@ -108,12 +108,13 @@ async function resolveAccess(conversationId, userId) {
   if (own && isOwnerDoc(own)) {
     const shared = own.collabOwner === userId;
     const members = shared ? await listMembers(conversationId) : [];
+    const humanCount = shared && members != null ? humanMemberCount(members) : 1;
     return {
       role: 'owner',
       ownerId: userId,
       ownerConvo: own,
       shared,
-      humanCount: shared ? (members == null ? 1 : humanMemberCount(members)) : 1,
+      humanCount,
     };
   }
   /* Membership comes from the graph's member list, never from Mongo: anyone can hold a
