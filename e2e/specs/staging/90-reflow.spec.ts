@@ -253,16 +253,19 @@ async function editFirstTurnAndRerun(page: Page, next: string): Promise<void> {
 }
 
 /** A media row on screen with its items loaded: nothing is fetched until the row is in view, so
- *  the row is scrolled to first and every picture and clip is waited for. */
-async function settleMedia(page: Page, which: 'first' | 'last' = 'first') {
+ *  every bucket is scrolled to first and every picture and clip is waited for. */
+async function settleMedia(page: Page) {
   const rows = page.locator('[data-testid="attachment-images"], [data-testid="attachment-media"]');
-  const row = which === 'first' ? rows.first() : rows.last();
-  await row.scrollIntoViewIfNeeded();
-  await expect(row.first()).toBeVisible();
-  for (const img of await row.locator('button[aria-label^="View "] img').all()) {
+  for (let i = 0; i < (await rows.count()); i++) {
+    await rows.nth(i).scrollIntoViewIfNeeded();
+  }
+  await expect(rows.first()).toBeVisible();
+  const images = page.locator('[data-testid="attachment-images"] button[aria-label^="View "] img');
+  for (const img of await images.all()) {
     await expect(img).toHaveJSProperty('complete', true, { timeout: 30_000 });
   }
-  for (const video of await row.locator('[data-testid="attachment-video"] video').all()) {
+  const videos = page.locator('[data-testid="attachment-media"] video');
+  for (const video of await videos.all()) {
     await expect
       .poll(() => video.evaluate((el) => (el as HTMLVideoElement).readyState))
       .toBeGreaterThanOrEqual(1);
@@ -659,7 +662,7 @@ const FEATURES: Feature[] = [
     chat: 'mediaFiles',
     live: true,
     cards: {},
-    arrange: (page) => settleMedia(page, 'last'),
+    arrange: (page) => settleMedia(page),
     surface: (page) => page.getByTestId('attachment-media').last(),
     layers: chatLayers,
   },
