@@ -155,7 +155,7 @@ const game = {
         .expect("the bot answers");
     let from = answer["hint"]["from"].as_str().unwrap().to_lowercase();
     let to = answer["hint"]["to"].as_str().unwrap().to_lowercase();
-    let c = js_chess_legal(&state["public"]["fen"].as_str().unwrap(), &from, &to);
+    let c = js_chess_legal(state["public"]["fen"].as_str().unwrap(), &from, &to);
     assert!(c, "the AI's {from}{to} is not legal in chess.js");
 }
 
