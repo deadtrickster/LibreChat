@@ -61,7 +61,7 @@ impl AppState {
         }
     }
 
-    fn queue(&self, match_id: &str) -> Arc<std::sync::Mutex<()>> {
+    pub(crate) fn queue(&self, match_id: &str) -> Arc<std::sync::Mutex<()>> {
         let mut q = self.queues.lock().unwrap_or_else(|p| p.into_inner());
         Arc::clone(
             q.entry(match_id.to_owned())
@@ -189,7 +189,11 @@ pub fn compile_game(engine: &Engine, rules_js: &str) -> Result<Arc<CompiledGame>
 
 impl AppState {
     /// Compiled game for a match's pinned version, from cache or fresh.
-    fn compiled(&self, game_id: &str, version: i64) -> Result<Arc<CompiledGame>, ApiError> {
+    pub(crate) fn compiled(
+        &self,
+        game_id: &str,
+        version: i64,
+    ) -> Result<Arc<CompiledGame>, ApiError> {
         let key = (game_id.to_owned(), version);
         if let Some(cg) = self
             .compiled
@@ -604,13 +608,16 @@ fn try_start(st: &AppState, match_id: &str) -> Result<Option<String>, ApiError> 
     check_state_shape(&state, "game.setup").map_err(ApiError::bad)?;
     st.store.start_match(match_id, &state)?;
     st.hub.publish(match_id, 0);
-    // The game may open on a cpu seat: let bots move before anyone answers.
+    // The game may open on a cpu seat: let bots move before anyone answers,
+    // and if they filled a whole batch, the rest of the match plays itself.
     let mut prog = Progress {
         state,
         seq: 0,
         status: "playing".to_string(),
     };
-    bots::advance(st, match_id, &cg, &seats, &mut prog);
+    if bots::advance(st, match_id, &cg, &seats, &mut prog) {
+        bots::spawn_continuation(st, match_id);
+    }
     Ok(Some(prog.status))
 }
 
@@ -876,7 +883,11 @@ fn apply_move(st: &AppState, user: &str, match_id: &str, req: &MoveReq) -> Resul
         seq: next_seq,
         status: status.to_string(),
     };
-    bots::advance(st, match_id, &cg, &seats, &mut prog);
+    if bots::advance(st, match_id, &cg, &seats, &mut prog) {
+        // The batch filled up with a cpu seat still to move: nobody human is
+        // waiting on this match, so it plays on without another request.
+        bots::spawn_continuation(st, match_id);
+    }
     Ok(prog.seq)
 }
 
