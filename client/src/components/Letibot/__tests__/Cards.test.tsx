@@ -132,9 +132,7 @@ test('dismissing the island lasts until another card arrives there', async () =>
     ],
   };
   renderRoute('/c/other', <LetibotCardIsland />, more);
-  expect(await screen.findByTestId('card-island')).toHaveTextContent(
-    '3 cards in artifacts',
-  );
+  expect(await screen.findByTestId('card-island')).toHaveTextContent('3 cards in artifacts');
 });
 
 test('the layer reads the open-card summary once and publishes it to the badge', async () => {
@@ -143,8 +141,6 @@ test('the layer reads the open-card summary once and publishes it to the badge',
   await waitFor(() =>
     expect(mockGet).toHaveBeenCalledWith(expect.stringContaining('/api/letibot/cards/open')),
   );
-  expect(await screen.findByTestId('card-island')).toHaveTextContent(
-    '2 cards in artifacts',
-  );
+  expect(await screen.findByTestId('card-island')).toHaveTextContent('2 cards in artifacts');
   expect(mockEvents).toHaveBeenCalledWith(true);
 });

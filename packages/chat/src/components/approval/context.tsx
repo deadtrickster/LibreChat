@@ -473,10 +473,7 @@ export function useResumeSubmit(host: ApprovalResumeHost | null = null): {
   const { setAskStatus } = useAskSubmitStatus();
 
   const submitToolApproval = useCallback(
-    (
-      actionId: string,
-      opts?: { onSuccess?: () => void; onError?: (error: unknown) => void },
-    ) => {
+    (actionId: string, opts?: { onSuccess?: () => void; onError?: (error: unknown) => void }) => {
       const fields = transport ? null : (resumeHost?.readFields() ?? null);
       const decisions = getDecisions(actionId);
       if ((!transport && !fields) || decisions.length === 0 || !isReady(actionId)) return false;

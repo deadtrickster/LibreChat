@@ -109,7 +109,9 @@ describe('a letibot card fence contract', () => {
         reply: false,
         free_text: false,
         options_note: '2 adds a rule',
-        options: [{ number: 2, label: 'always', option_id: null, kind: 'allow_always', disabled: true }],
+        options: [
+          { number: 2, label: 'always', option_id: null, kind: 'allow_always', disabled: true },
+        ],
       }),
     );
     expect(card.kind).toBe('permission');
@@ -203,7 +205,13 @@ describe('a native ask_user_question pause', () => {
         because: 'The deploy target.',
         options: [
           { number: 1, label: 'Staging', optionId: 'staging', kind: 'choice', disabled: false },
-          { number: 2, label: 'Production', optionId: 'production', kind: 'choice', disabled: false },
+          {
+            number: 2,
+            label: 'Production',
+            optionId: 'production',
+            kind: 'choice',
+            disabled: false,
+          },
         ],
         multiSelect: false,
       },
@@ -214,7 +222,13 @@ describe('a native ask_user_question pause', () => {
         because: 'UTC.',
         options: [
           { number: 1, label: 'Staging', optionId: 'staging', kind: 'choice', disabled: false },
-          { number: 2, label: 'Production', optionId: 'production', kind: 'choice', disabled: false },
+          {
+            number: 2,
+            label: 'Production',
+            optionId: 'production',
+            kind: 'choice',
+            disabled: false,
+          },
         ],
         multiSelect: true,
       },
@@ -236,7 +250,13 @@ describe('a native ask_user_question pause', () => {
         because: 'The deploy target.',
         options: [
           { number: 1, label: 'Staging', optionId: 'staging', kind: 'choice', disabled: false },
-          { number: 2, label: 'Production', optionId: 'production', kind: 'choice', disabled: false },
+          {
+            number: 2,
+            label: 'Production',
+            optionId: 'production',
+            kind: 'choice',
+            disabled: false,
+          },
         ],
         multiSelect: false,
       },
@@ -259,7 +279,11 @@ describe('a native ask_user_question pause', () => {
 
   it('tells a batched pause from a legacy single-prompt pause', () => {
     const payload = (over: Partial<Agents.AskUserQuestionInterruptPayload>) =>
-      ({ type: 'ask_user_question', question: ask(), ...over }) as Agents.AskUserQuestionInterruptPayload;
+      ({
+        type: 'ask_user_question',
+        question: ask(),
+        ...over,
+      }) as Agents.AskUserQuestionInterruptPayload;
     expect(isBatchedAsk(payload({ questions: [batchItem('a', 'A?')] }))).toBe(true);
     expect(isBatchedAsk(payload({ questions: [] }))).toBe(false);
     expect(isBatchedAsk(payload({}))).toBe(false);
@@ -273,9 +297,7 @@ describe('a native tool-approval pause', () => {
     tool_call_id: 'tc-1',
     ...over,
   });
-  const config = (
-    over: Partial<Agents.ToolReviewConfig> = {},
-  ): Agents.ToolReviewConfig => ({
+  const config = (over: Partial<Agents.ToolReviewConfig> = {}): Agents.ToolReviewConfig => ({
     action_name: 'bash_tool',
     tool_call_id: 'tc-1',
     allowed_decisions: ['approve', 'reject', 'respond', 'edit'],
@@ -353,9 +375,7 @@ describe('a pending action as a card', () => {
       cardFromPendingAction(
         action({
           type: 'tool_approval',
-          action_requests: [
-            { name: 'read_file', arguments: {}, tool_call_id: 'tc-1' },
-          ],
+          action_requests: [{ name: 'read_file', arguments: {}, tool_call_id: 'tc-1' }],
           review_configs: [
             { action_name: 'read_file', tool_call_id: 'tc-1', allowed_decisions: ['approve'] },
           ],

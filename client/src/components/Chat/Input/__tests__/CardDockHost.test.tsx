@@ -102,9 +102,7 @@ beforeEach(() => {
   });
   mockPost.mockImplementation((url: string, payload: { req_id: string }) => {
     cards = cards.filter((entry) => entry.req_id !== payload.req_id);
-    return Promise.resolve(
-      url.includes('/cards/secret') ? { accepted: true } : { answered: true },
-    );
+    return Promise.resolve(url.includes('/cards/secret') ? { accepted: true } : { answered: true });
   });
   mockSubmitAskAnswer.mockImplementation(
     (_actionId: string, _resolution: unknown, opts?: { onSuccess?: () => void }) => {
@@ -457,9 +455,7 @@ test('a request that stopped waiting says so in words', async () => {
   fireEvent.change(screen.getByTestId('card-value-input'), { target: { value: SENTINEL } });
   fireEvent.click(screen.getByTestId('card-value-send'));
   await waitFor(() =>
-    expect(screen.getByTestId('card-error')).toHaveTextContent(
-      'This request is no longer waiting',
-    ),
+    expect(screen.getByTestId('card-error')).toHaveTextContent('This request is no longer waiting'),
   );
 });
 
@@ -559,9 +555,9 @@ test('Enter in a value field sends the value and reaches neither the composer no
   );
   expect(composerKeys).toEqual([]);
   /* The secret route is the only one a value travels: not the composer's, not the chat's. */
-  expect(
-    mockPost.mock.calls.filter((call) => !String(call[0]).includes('/cards/secret')),
-  ).toEqual([]);
+  expect(mockPost.mock.calls.filter((call) => !String(call[0]).includes('/cards/secret'))).toEqual(
+    [],
+  );
 });
 
 test('typing a value is never a choice: digits and Enter outside the field answer nothing', async () => {
@@ -623,7 +619,10 @@ describe('a native pause is a card in the same dock', () => {
   });
 
   test('a native ask raises the pinned card and answering it resumes the run', async () => {
-    renderDock({ endpoint: 'agents', model: 'gpt-4o' }, { conversationId: 'c-1', action: askPending() });
+    renderDock(
+      { endpoint: 'agents', model: 'gpt-4o' },
+      { conversationId: 'c-1', action: askPending() },
+    );
     const dock = await screen.findByTestId('card-dock');
     expect(dock).toHaveAttribute('data-req-id', 'ask-1');
     expect(screen.getByTestId('card-title')).toHaveTextContent('Asks a question');
@@ -687,8 +686,16 @@ describe('a native pause is a card in the same dock', () => {
           { name: 'write_file', arguments: {}, tool_call_id: 'call-2' },
         ],
         review_configs: [
-          { action_name: 'write_file', tool_call_id: 'call-1', allowed_decisions: ['approve', 'reject'] },
-          { action_name: 'write_file', tool_call_id: 'call-2', allowed_decisions: ['approve', 'reject'] },
+          {
+            action_name: 'write_file',
+            tool_call_id: 'call-1',
+            allowed_decisions: ['approve', 'reject'],
+          },
+          {
+            action_name: 'write_file',
+            tool_call_id: 'call-2',
+            allowed_decisions: ['approve', 'reject'],
+          },
         ],
       },
     };
@@ -736,10 +743,13 @@ describe('a native pause is a card in the same dock', () => {
   });
 
   test('a native card belongs to its own conversation only', async () => {
-    renderDock({ conversationId: 'c-2', endpoint: 'agents', model: 'gpt-4o' }, {
-      conversationId: 'c-1',
-      action: askPending(),
-    });
+    renderDock(
+      { conversationId: 'c-2', endpoint: 'agents', model: 'gpt-4o' },
+      {
+        conversationId: 'c-1',
+        action: askPending(),
+      },
+    );
     expect(screen.queryByTestId('card-dock')).toBeNull();
   });
 });

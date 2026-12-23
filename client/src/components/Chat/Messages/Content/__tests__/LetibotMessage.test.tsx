@@ -198,9 +198,7 @@ describe('letibot message rendering', () => {
     renderMessage(streamingCard, { isSubmitting: true });
     const line = screen.getByTestId('card');
     expect(line).toHaveAttribute('data-streaming', 'true');
-    expect(screen.getByTestId('card-text')).toHaveTextContent(
-      'which database should the migra',
-    );
+    expect(screen.getByTestId('card-text')).toHaveTextContent('which database should the migra');
     expect(screen.getByTestId('card-state')).toHaveAttribute('data-state', 'open');
     expect(screen.queryByTestId('card-options')).toBeNull();
     expect(screen.queryByRole('button')).toBeNull();

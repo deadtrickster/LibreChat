@@ -28,9 +28,7 @@ const askAction = (over: Partial<Agents.AskUserQuestionInterruptPayload> = {}) =
     },
   }) as Agents.PendingAction;
 
-const approvalAction = (
-  allowed: Agents.ToolApprovalDecisionType[] = ['approve', 'reject'],
-) =>
+const approvalAction = (allowed: Agents.ToolApprovalDecisionType[] = ['approve', 'reject']) =>
   ({
     actionId: 'appr-1',
     streamId: 'c-2',
@@ -165,9 +163,7 @@ describe('listNativeOpenCards', () => {
         pendingAction: approvalAction(['edit']),
       },
     });
-    await expect(
-      listNativeOpenCards(jobs, { userId: 'u-1', tenantId: 't-1' }),
-    ).resolves.toEqual([
+    await expect(listNativeOpenCards(jobs, { userId: 'u-1', tenantId: 't-1' })).resolves.toEqual([
       { conversationId: 'c-1', actionId: 'ask-1' },
       { conversationId: 'c-2', actionId: 'appr-1' },
     ]);
@@ -252,13 +248,10 @@ describe('mergeNativeOpenCards', () => {
   });
 
   test('a native row with no title names its model, else its conversation, and sorts by title', () => {
-    const merged = mergeNativeOpenCards(
-      { total: 0, conversations: [] },
-      [
-        { conversationId: 'c-b', actionId: 'a-1', title: '', model: 'gpt-4o' },
-        { conversationId: 'c-a', actionId: 'a-2', title: '', model: '' },
-      ],
-    );
+    const merged = mergeNativeOpenCards({ total: 0, conversations: [] }, [
+      { conversationId: 'c-b', actionId: 'a-1', title: '', model: 'gpt-4o' },
+      { conversationId: 'c-a', actionId: 'a-2', title: '', model: '' },
+    ]);
     expect(merged.conversations.map((row) => row.title)).toEqual(['c-a', 'gpt-4o']);
     expect(merged.total).toBe(2);
   });

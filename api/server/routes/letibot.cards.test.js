@@ -768,38 +768,34 @@ describe('GET /api/letibot/cards/open', () => {
     const active = jest
       .spyOn(GenerationJobManager, 'getActiveJobIdsForUser')
       .mockResolvedValue(['run-1', 'edit-only']);
-    const job = jest
-      .spyOn(GenerationJobManager, 'getJob')
-      .mockImplementation((streamId) =>
-        Promise.resolve(
-          streamId === 'run-1'
-            ? { streamId, status: 'running' }
-            : {
+    const job = jest.spyOn(GenerationJobManager, 'getJob').mockImplementation((streamId) =>
+      Promise.resolve(
+        streamId === 'run-1'
+          ? { streamId, status: 'running' }
+          : {
+              streamId,
+              conversationId: streamId,
+              status: 'requires_action',
+              pendingAction: {
+                actionId: 'appr-2',
                 streamId,
                 conversationId: streamId,
-                status: 'requires_action',
-                pendingAction: {
-                  actionId: 'appr-2',
-                  streamId,
-                  conversationId: streamId,
-                  createdAt: 1,
-                  payload: {
-                    type: 'tool_approval',
-                    action_requests: [
-                      { name: 'edit_file', arguments: {}, tool_call_id: 'call-1' },
-                    ],
-                    review_configs: [
-                      {
-                        action_name: 'edit_file',
-                        tool_call_id: 'call-1',
-                        allowed_decisions: ['edit'],
-                      },
-                    ],
-                  },
+                createdAt: 1,
+                payload: {
+                  type: 'tool_approval',
+                  action_requests: [{ name: 'edit_file', arguments: {}, tool_call_id: 'call-1' }],
+                  review_configs: [
+                    {
+                      action_name: 'edit_file',
+                      tool_call_id: 'call-1',
+                      allowed_decisions: ['edit'],
+                    },
+                  ],
                 },
               },
-        ),
-      );
+            },
+      ),
+    );
     try {
       const res = await request(app).get('/api/letibot/cards/open').expect(200);
       expect(res.body).toEqual({ total: 0, conversations: [] });

@@ -49,9 +49,7 @@ export type CardResolution =
   | { kind: 'answers'; answers: Record<string, string> };
 
 /** What sending an answer came back as: settled, settled with a running turn, or a failure. */
-export type CardAnswerResult =
-  | { ok: true; follow?: boolean }
-  | { ok: false; error: string };
+export type CardAnswerResult = { ok: true; follow?: boolean } | { ok: false; error: string };
 
 /** The stable key of one dock card: its decision id when it has one, else its content. */
 export function cardKeyOf(entry: DockCard): string {
@@ -132,7 +130,7 @@ export function lineTooltipOf(card: CardPayload): string {
     card.title !== text ? card.title : '',
     oneLine(card.because),
     card.target,
-    card.decision.status === 'answered' ? card.decision.note ?? '' : '',
+    card.decision.status === 'answered' ? (card.decision.note ?? '') : '',
   ]
     .filter(Boolean)
     .join(' — ');

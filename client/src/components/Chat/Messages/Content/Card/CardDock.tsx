@@ -197,7 +197,11 @@ export default function CardDock({
   const currentKey = current != null ? cardKeyOf(current) : '';
   const busy = sending;
 
-  const maxHeight = useDockMaxHeight(dockRef, current != null && !hidden && !collapsed, islandShown);
+  const maxHeight = useDockMaxHeight(
+    dockRef,
+    current != null && !hidden && !collapsed,
+    islandShown,
+  );
 
   useEffect(() => {
     setError('');
@@ -219,8 +223,7 @@ export default function CardDock({
       if (!usable || sendingRef.current) {
         return { ok: false, error: '' };
       }
-      const neighbourKey =
-        cards.length > 1 ? cardKeyOf(cards[(index + 1) % cards.length]) : null;
+      const neighbourKey = cards.length > 1 ? cardKeyOf(cards[(index + 1) % cards.length]) : null;
       setError('');
       sendingRef.current = true;
       setSending(true);

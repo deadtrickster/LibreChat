@@ -327,7 +327,10 @@ function agentHasTool(agent: ToolApprovalAdmissionAgent, toolName: string): bool
 }
 
 /** Whether a root agent's run offers the ask tool: declared, or default-on for every top-level agent. */
-function rootCanAsk(agent: ToolApprovalAdmissionAgent | null | undefined, defaultOn: boolean): boolean {
+function rootCanAsk(
+  agent: ToolApprovalAdmissionAgent | null | undefined,
+  defaultOn: boolean,
+): boolean {
   return agent != null && (defaultOn || agentHasTool(agent, ASK_USER_QUESTION_TOOL_NAME));
 }
 
