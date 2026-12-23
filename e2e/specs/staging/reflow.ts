@@ -294,7 +294,9 @@ async function focusRingFailures(page: Page, surface: ElementHandle<El>): Promis
   if (!reached) {
     return ['focus ring: the Tab key does not reach the surface from the stop before it'];
   }
-  // The same element read focused and unfocused: a ring is a shadow focus adds.
+  // The same element read focused and unfocused: a ring is a shadow focus adds. A control that
+  // transitions its shadow (the image viewer's button does) wears the unfocused one until the
+  // transition settles, so each state is read after a beat.
   const focusedEl = await page.evaluateHandle(() => document.activeElement as HTMLElement);
   const read = () =>
     page.evaluate((el: El) => {
@@ -306,8 +308,10 @@ async function focusRingFailures(page: Page, surface: ElementHandle<El>): Promis
         shadow: cs.boxShadow,
       };
     }, focusedEl);
+  await page.waitForTimeout(300);
   const focused = await read();
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur?.());
+  await page.waitForTimeout(300);
   const unfocused = await read();
   await focusedEl.dispose();
   const name = `${focused.testid ? `[${focused.testid}]` : 'the focused element'}`;

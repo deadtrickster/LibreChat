@@ -163,7 +163,9 @@ async function settle(page: Page) {
   await expect(rows.first()).toBeVisible();
   const images = page.locator('[data-testid="attachment-images"] button[aria-label^="View "] img');
   for (const img of await images.all()) {
-    await expect(img).toHaveJSProperty('complete', true, { timeout: 30_000 });
+    await expect
+      .poll(() => img.evaluate((el) => (el as HTMLImageElement).naturalWidth), { timeout: 30_000 })
+      .toBeGreaterThan(0);
   }
   const videos = page.locator('[data-testid="attachment-media"] video');
   for (const video of await videos.all()) {
@@ -457,8 +459,11 @@ test('nothing is fetched until the row is on screen, and a sized picture keeps i
     // On screen: each picture is asked for by its own id and lands in the box it reserved.
     await row.scrollIntoViewIfNeeded();
     for (const img of await thumbs.locator('img').all()) {
-      await expect(img).toHaveJSProperty('complete', true, { timeout: 30_000 });
-      expect(await img.evaluate((el) => (el as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);
+      await expect
+        .poll(() => img.evaluate((el) => (el as HTMLImageElement).naturalWidth), {
+          timeout: 30_000,
+        })
+        .toBeGreaterThan(0);
     }
     const ids = PICTURES.items.map((_, slot) => mediaId(SESSION, PICTURES.call, slot));
     expect(watch.served.map((entry) => entry.url.slice(MEDIA_ROUTE.length)).sort()).toEqual(
