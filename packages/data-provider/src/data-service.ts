@@ -3263,3 +3263,17 @@ export const putSelection = (
 
 export const clearSelection = (conversationId: string): Promise<TSelection> =>
   request.delete(endpoints.selection(conversationId));
+
+/** The versions a message keeps of its diagrams and proposals, after an edit landed. */
+export const getSelectionContent = (
+  conversationId: string,
+  messageId: string,
+): Promise<{ messageId: string; metadata: Record<string, unknown> }> =>
+  request.get(endpoints.selectionContent(conversationId, messageId));
+
+/** Restore (or Undo): an older version copied forward as the newest. */
+export const restoreSelectionVersion = (
+  conversationId: string,
+  body: { target: string; version: number },
+): Promise<{ target: string; version: number; restoredFrom: number }> =>
+  request.post(endpoints.selectionRestore(conversationId), body);
