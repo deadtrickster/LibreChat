@@ -298,7 +298,11 @@ function PinnedCard({
   const activeIndex = questions != null ? Math.min(step, Math.max(questions.length - 1, 0)) : 0;
   const activeQuestion = stepped && questions != null ? questions[activeIndex] : null;
 
-  const title = activeCall?.title || cardTitleOf(card, localize);
+  /* A call with no description of its own says what it needs, not the first call's words. */
+  const title =
+    activeCall != null
+      ? activeCall.title || cardTitleOf({ ...card, title: '' }, localize)
+      : cardTitleOf(card, localize);
   const body = activeCall?.body ?? activeQuestion?.body ?? card.body;
   const because = activeQuestion?.because ?? card.because;
   const target = activeCall?.target ?? card.target;

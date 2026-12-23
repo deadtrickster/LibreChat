@@ -2,11 +2,8 @@ import type { Agents, TToolApprovalPolicy } from 'librechat-data-provider';
 import { isHITLEnabled, matchesToolApprovalPatterns } from './policy';
 
 /**
- * A value typed into an approval card (a password, a token) for one paused call.
- *
- * It arrives once, in the resume request, and is taken out of the body before any middleware,
- * log or store reads it. Until the approved call runs it is held here in process memory under its
- * user and tool call; the call takes it once, and an untaken value expires.
+ * A value typed into an approval card leaves the resume body before anything reads it, waits here
+ * in process memory under its user and tool call, and is taken once by that call or expires.
  */
 export const MAX_APPROVAL_VALUE_LENGTH = 4096;
 export const APPROVAL_VALUE_TTL_MS: number = 10 * 60 * 1000;
