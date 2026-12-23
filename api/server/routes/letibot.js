@@ -1,5 +1,6 @@
 /**
- * letibot cards and sessions: notifications, the card dock, stopping a turn, and device-code pairing.
+ * letibot cards and sessions: notifications, the card dock, stopping a turn, the media a tool row
+ * shows, and device-code pairing.
  *
  * `/notify` is `letibot-mcp head-api` posting here when an exposed session raises a permission or
  * question card and no LibreChat completion request is attached, and once more when that card is
@@ -19,6 +20,8 @@
  * `device_secret` head-api issues never leaves this process; the browser only ever holds a pairId.
  */
 const crypto = require('node:crypto');
+const { Readable } = require('node:stream');
+const { pipeline } = require('node:stream/promises');
 const express = require('express');
 const mongoose = require('mongoose');
 const { v4: uuidv4 } = require('uuid');
@@ -37,6 +40,7 @@ const {
   setLetibotMode,
   fetchLetibotStatus,
   fetchLetibotVerbs,
+  fetchLetibotMedia,
   runLetibotVerb,
   fetchLetibotChildren,
   fetchLetibotChildTranscript,
@@ -628,6 +632,58 @@ router.post('/mode', requireJwtAuth, configMiddleware, async (req, res) => {
 router.get('/status', requireJwtAuth, configMiddleware, async (req, res) => {
   const result = await fetchLetibotStatus(letibotDeps(), sessionRequest(req));
   return sessionAnswer(res, result, (ok) => ok.status);
+});
+
+/**
+ * A signal that fires when the browser goes away before the bytes are done, so head-api's read
+ * ends with the request it served.
+ */
+function abortedWhen(res) {
+  const controller = new AbortController();
+  res.on('close', () => {
+    if (!res.writableFinished) {
+      controller.abort();
+    }
+  });
+  return controller.signal;
+}
+
+/**
+ * The bytes of one media item: the picture, model, video or file a tool row shows. The browser
+ * never holds head-api's key, so it asks here, and head-api's answer streams through under the
+ * item's own content type and uncached. A refusal stays head-api's own: its status, its code and
+ * its sentence.
+ */
+router.get('/media/:id', requireJwtAuth, configMiddleware, async (req, res) => {
+  const result = await fetchLetibotMedia(letibotDeps(), {
+    ...sessionRequest(req),
+    mediaId: typeof req.params.id === 'string' ? req.params.id : '',
+    signal: abortedWhen(res),
+  });
+  if (!result.ok) {
+    if (res.destroyed || res.writableEnded) {
+      return undefined;
+    }
+    // A refusal is as uncached as the bytes: the item may arrive or leave at any time.
+    res.setHeader('Cache-Control', 'no-store');
+    return res
+      .status(result.status)
+      .json({ error: { code: result.code, message: result.message } });
+  }
+  if (res.destroyed || res.writableEnded) {
+    return undefined;
+  }
+  res.status(200);
+  res.setHeader('Content-Type', result.contentType);
+  if (result.contentLength !== null) {
+    res.setHeader('Content-Length', String(result.contentLength));
+  }
+  res.setHeader('Cache-Control', 'no-store');
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Content-Disposition', 'inline');
+  // A browser that leaves mid-stream closes this end too; that is not a failure to log.
+  await pipeline(Readable.fromWeb(result.body), res).catch(() => undefined);
+  return undefined;
 });
 
 /**

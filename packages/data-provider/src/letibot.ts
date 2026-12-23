@@ -3,6 +3,7 @@
 export const LETIBOT_CARD_FENCE = 'letibot-card';
 export const LETIBOT_TOOL_FENCE = 'letibot-tool';
 export const LETIBOT_NOTICE_FENCE = 'letibot-notice';
+export const LETIBOT_MEDIA_FENCE = 'letibot-media';
 export const LETIBOT_FALLBACK_START = '<!-- letibot:fallback:start -->';
 export const LETIBOT_FALLBACK_END = '<!-- letibot:fallback:end -->';
 
@@ -99,6 +100,32 @@ export type LetibotFilesContract = {
   files: LetibotFileChangeContract[];
 };
 
+export type LetibotMediaKind = 'image' | 'model' | 'video' | 'file';
+
+/**
+ * One item a media fence names. The fence carries no byte: `GET /sessions/{model}/media/{id}`
+ * brings them, owner-only. `bytes` is absent (null) when the head could not measure the file - absent
+ * is not 0 - and `width`/`height` are a picture's pixels and only a picture's.
+ */
+export type LetibotMediaItem = {
+  id: string;
+  kind: LetibotMediaKind;
+  mime: string;
+  /** The file's own name, never its path. */
+  name: string;
+  bytes: number | null;
+  width: number | null;
+  height: number | null;
+};
+
+/** The `letibot-media` fence after a call's tool fence: what the call made that a person can look at. */
+export type LetibotMediaContract = {
+  version: 1;
+  /** The call whose tool fence precedes this fence. */
+  call_id: string;
+  items: LetibotMediaItem[];
+};
+
 export type LetibotSegment =
   | { type: 'text'; text: string }
   | {
@@ -108,6 +135,8 @@ export type LetibotSegment =
       streaming?: boolean;
     }
   | { type: 'tool'; tool: LetibotToolContract }
+  | { type: 'files'; files: LetibotFilesContract }
+  | { type: 'media'; media: LetibotMediaContract }
   | { type: 'notice'; notice: LetibotNotice };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -247,6 +276,38 @@ function filesContract(value: unknown): LetibotFilesContract | null {
   return files.length > 0 ? { version: 1, files } : null;
 }
 
+const MEDIA_KINDS: readonly LetibotMediaKind[] = ['image', 'model', 'video', 'file'];
+
+/** An item needs its id and one of the four kinds; a key it does not carry is null, never 0. */
+function mediaItem(value: unknown): LetibotMediaItem | null {
+  if (!isRecord(value) || typeof value.id !== 'string' || value.id.length === 0) {
+    return null;
+  }
+  const kind = MEDIA_KINDS.find((candidate) => candidate === value.kind);
+  if (kind === undefined) {
+    return null;
+  }
+  return {
+    id: value.id,
+    kind,
+    mime: text(value.mime),
+    name: text(value.name),
+    bytes: numOrNull(value.bytes),
+    width: numOrNull(value.width),
+    height: numOrNull(value.height),
+  };
+}
+
+/** A media fence of the version this fork reads, with at least one whole item; anything else is no
+ *  contract, and the fence stays text. */
+function mediaContract(value: unknown): LetibotMediaContract | null {
+  if (!isRecord(value) || value.version !== 1 || !Array.isArray(value.items)) {
+    return null;
+  }
+  const items = value.items.map(mediaItem).filter(defined);
+  return items.length > 0 ? { version: 1, call_id: text(value.call_id), items } : null;
+}
+
 /** The tool fence versions this reader knows. 2 adds the call's arguments and what was cut of them
  *  and of the output; the edits read the same in both, and a key the reader does not know is ignored. */
 const TOOL_FENCE_VERSIONS: readonly unknown[] = [1, 2];
@@ -285,13 +346,19 @@ function toolContract(value: unknown): LetibotToolContract | null {
   };
 }
 
-function fenceTag(line: string): 'card' | 'tool' | 'notice' | null {
+function fenceTag(line: string): 'card' | 'tool' | 'files' | 'media' | 'notice' | null {
   const trimmed = line.trim();
   if (trimmed === '```' + LETIBOT_CARD_FENCE) {
     return 'card';
   }
   if (trimmed === '```' + LETIBOT_TOOL_FENCE) {
     return 'tool';
+  }
+  if (trimmed === '```' + LETIBOT_FILES_FENCE) {
+    return 'files';
+  }
+  if (trimmed === '```' + LETIBOT_MEDIA_FENCE) {
+    return 'media';
   }
   if (trimmed === '```' + LETIBOT_NOTICE_FENCE) {
     return 'notice';
@@ -362,9 +429,9 @@ function streamingCard(raw: string): LetibotCardContract {
 }
 
 /**
- * Split assistant content into readable text, tool rows, cards and notices.
- * A card fence still streaming is already its card; an incomplete tool or notice fence is hidden
- * until it ends; malformed ones stay text.
+ * Split assistant content into readable text, tool rows, files summaries, media, cards and notices.
+ * A card fence still streaming is already its card; an incomplete tool, files, media or notice
+ * fence is hidden until it ends; malformed ones stay text.
  */
 export function parseLetibotSegments(content: string): LetibotSegment[] {
   const lines = content.replace(/\r\n/g, '\n').split('\n');
@@ -403,8 +470,10 @@ export function parseLetibotSegments(content: string): LetibotSegment[] {
     const parsed = parseJson(raw);
     const card = tag === 'card' ? cardContract(parsed) : null;
     const tool = tag === 'tool' ? toolContract(parsed) : null;
+    const files = tag === 'files' ? filesContract(parsed) : null;
+    const media = tag === 'media' ? mediaContract(parsed) : null;
     const notice = tag === 'notice' ? noticeContract(parsed) : null;
-    if (!card && !tool && !notice) {
+    if (!card && !tool && !files && !media && !notice) {
       for (let k = i; k <= close; k++) {
         buffer.push(lines[k]);
       }
@@ -416,6 +485,10 @@ export function parseLetibotSegments(content: string): LetibotSegment[] {
       segments.push({ type: 'card', card });
     } else if (tool) {
       segments.push({ type: 'tool', tool });
+    } else if (files) {
+      segments.push({ type: 'files', files });
+    } else if (media) {
+      segments.push({ type: 'media', media });
     } else if (notice) {
       segments.push({ type: 'notice', notice });
       i = close;
@@ -1005,16 +1078,22 @@ export function formatLetibotTokens(tokens: number | null | undefined): string {
   return `${millions >= 10 ? Math.round(millions) : Math.round(millions * 10) / 10}M`;
 }
 
-/** A size in words, a thousand to the kilobyte like the token chip: `812 B`, `12 KB`, `1.2 MB`. */
+/**
+ * A media item's size as a download row writes it: `332 B`, `17 KiB`, `1.5 MiB` - the words of the
+ * fence's own fallback line, which counts a size down (18412 bytes is `17 KiB`). A size the head
+ * could not measure reads as empty, never as 0.
+ */
 export function formatLetibotBytes(bytes: number | null | undefined): string {
   if (bytes == null || !Number.isFinite(bytes) || bytes < 0) {
     return '';
   }
-  if (bytes < 1000) {
+  if (bytes < 1024) {
     return `${Math.round(bytes)} B`;
   }
-  const scale = bytes < 1_000_000 ? 1000 : 1_000_000;
-  const value = bytes / scale;
-  const shown = value >= 10 ? Math.round(value) : Math.round(value * 10) / 10;
-  return `${shown} ${scale === 1000 ? 'KB' : 'MB'}`;
+  const kib = bytes / 1024;
+  if (kib < 1024) {
+    return `${kib < 10 ? Math.floor(kib * 10) / 10 : Math.floor(kib)} KiB`;
+  }
+  const mib = kib / 1024;
+  return `${mib < 10 ? Math.floor(mib * 10) / 10 : Math.floor(mib)} MiB`;
 }

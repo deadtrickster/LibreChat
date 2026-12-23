@@ -3,13 +3,12 @@
 /v1/...            OpenAI-compatible chat (streaming, reasoning and tool-call deltas), speech
 /broke/v1/...      a provider in trouble: each model answers with one HTTP error
 /head/v1/...       a letibot head-api: session models with letibot-card / letibot-tool /
-                    letibot-notice fences, /sessions/{model}/interrupt and /status, the
-                    owner-only session, host and folder lists, a session wake, and the drawer's
-                    routes: a session's /children, one child's /transcript page (the parity
-                    goldens' shape, the rows a spec seeded) and its /todos read, added and moved.
-                    A prompt naming
-                    a file change (e2e-diff-edit, e2e-diff-write) is answered with head-api's own
-                    completion golden, event for event
+                    letibot-notice fences, /sessions/{model}/interrupt and /status, the media a
+                    call made at /sessions/{model}/media/{id}, the owner-only session, host and
+                    folder lists and a session wake. A prompt naming a file change (e2e-diff-edit,
+                    e2e-diff-write) or a call that made media (e2e-media-image, e2e-media-files) is
+                    answered with head-api's own completion golden, event for event; e2e-media-pictures
+                    and e2e-media-errors build their own media fences
 /cad/mcp           MCP server with a CAD tool returning an STL, its SCAD source and a PNG
 /imagegen/mcp      MCP server with image generate, upload and edit tools returning PNGs
 /_log              the last requests, for debugging a spec
@@ -150,11 +149,14 @@ HEAD_MODEL_REFUSAL = {}
 # `/head/v1/sessions/<model>/verbs` lists what a chat may run; `/verb` runs one line of it.
 HEAD_VERB_PATH = re.compile(r"^/head/v1/sessions/([^/]+)/(verbs|verb)$")
 
-# The streaming completions head-api answered a turn that changed files with, replayed for a
-# prompt carrying the marker: an edit of an existing file, a new file. A spec seeds nothing.
+# The streaming completions head-api answered a turn that changed files with, or a call that made
+# media, replayed for a prompt carrying the marker: an edit of an existing file, a new file, a
+# picture a `read` returned, a written .stl and .mp4. A spec seeds nothing.
 COMPLETION_GOLDENS = {
     "e2e-diff-edit": "completion-edit-diff.sse",
     "e2e-diff-write": "completion-write-new-file.sse",
+    "e2e-media-image": "completion-tool-media-image.sse",
+    "e2e-media-files": "completion-tool-media-file.sse",
 }
 # What a golden's placeholders become here. The ids are fixed: nothing a spec reads depends on them.
 GOLDEN_VALUES = {
@@ -182,7 +184,8 @@ def golden_body(name):
 
 
 def golden_lines(name, model):
-    """A streaming golden's `data:` payloads in order, `[DONE]` last, its placeholders filled."""
+    """A streaming golden's `data:` payloads in order, `[DONE]` last, its placeholders filled. A
+    media item's `m-<media_id>` is derived per fence: the call before it, and the slot it has."""
     values = {**GOLDEN_VALUES, "<model>": model, "<model_id>": model}
     lines = []
     for raw in golden_body(name).split("\n"):
@@ -191,7 +194,7 @@ def golden_lines(name, model):
         line = raw[6:]
         for placeholder, value in values.items():
             line = line.replace(placeholder, value)
-        lines.append(line)
+        lines.append(fill_media_ids(line, model))
     return lines
 
 
@@ -201,6 +204,160 @@ def golden_content(name, model=""):
         json.loads(line)["choices"][0]["delta"].get("content", "")
         for line in golden_lines(name, model)
         if line != "[DONE]"
+    )
+
+
+# ---------------------------------------------------------------------- media
+
+MEDIA_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures", "media")
+MEDIA_FENCE = re.compile(r"```letibot-media\n(.*?)\n```", re.S)
+MEDIA_ROUTE = re.compile(r"^/head/v1/sessions/([^/]+)/media/(m-[0-9a-f]+)$")
+MEDIA_PLACEHOLDER = "m-<media_id>"
+FALLBACK_START = "<!-- letibot:fallback:start -->"
+FALLBACK_END = "<!-- letibot:fallback:end -->"
+# Every item the media fences of a session's completions named, by id: the media route answers for
+# these and re-derives nothing. Not seedable state, so the control reset keeps it: a chat's media
+# must keep answering while other specs reset the cards and notices around it.
+HEAD_MEDIA = {}
+MEDIA_LOCK = threading.Lock()
+# The cap of the real route, which one item's name asks the mock to enforce.
+MEDIA_CAP = 64 * 1024 * 1024
+
+
+def media_id(model, call_id, slot):
+    """`m-` and the front of a SHA-256 over the session, the call and the item's slot: another session
+    holds another id for the same call, as head-api derives it."""
+    digest = hashlib.sha256(f"{model}:{call_id}:{slot}".encode()).hexdigest()
+    return "m-" + digest[:24]
+
+
+def fill_media_ids(line, model):
+    """A golden line's `m-<media_id>` placeholders become their items' ids: the call id written
+    before each in the fence, and the slot among that call's items."""
+    out, at, slots = [], 0, {}
+    while True:
+        found = line.find(MEDIA_PLACEHOLDER, at)
+        if found < 0:
+            out.append(line[at:])
+            break
+        # The fence JSON is escaped inside an SSE line (`\"call_id\"`), plain in a message.
+        calls = re.findall(r'call_id\\*"?\s*:\s*\\*"([^"\\]*)', line[:found])
+        call_id = calls[-1] if calls else ""
+        slot = slots.get(call_id, 0)
+        slots[call_id] = slot + 1
+        out.append(line[at:found])
+        out.append(media_id(model, call_id, slot))
+        at = found + len(MEDIA_PLACEHOLDER)
+    return "".join(out)
+
+
+def media_fences(content):
+    """Every media fence of a completion text, parsed; one that is not JSON is skipped."""
+    for raw in MEDIA_FENCE.findall(content or ""):
+        try:
+            yield json.loads(raw)
+        except ValueError:
+            continue
+
+
+def record_media(model, content):
+    """Keep every item a completion's media fences name, so the media route can answer for it."""
+    found = {}
+    for fence in media_fences(content):
+        for slot, item in enumerate(fence.get("items") or []):
+            if isinstance(item, dict) and item.get("id"):
+                found[item["id"]] = {**item, "call_id": fence.get("call_id", ""), "slot": slot}
+    if found:
+        with MEDIA_LOCK:
+            HEAD_MEDIA.setdefault(model, {}).update(found)
+
+
+def media_fixture(name):
+    with open(os.path.join(MEDIA_DIR, name), "rb") as handle:
+        return handle.read()
+
+
+def png_sized(width, height, rgb, size=None):
+    """A PNG, padded with a text chunk to `size` bytes when the fence named a larger file: the
+    fence measured the file it names, and the route answers that many bytes."""
+    data = png(width, height, rgb)
+    if size is None or size < len(data) + 12:
+        return data
+    text = size - len(data) - 12 - len(b"Comment\x00")
+    body = b"tEXt" + b"Comment\x00" + b"." * text
+    chunk = struct.pack(">I", len(body) - 4) + body + struct.pack(">I", zlib.crc32(body) & 0xFFFFFFFF)
+    # Before IEND, the last twelve bytes.
+    return data[:-12] + chunk + data[-12:]
+
+
+# The file the file golden's `write` call made: its ASCII tetra face, 128 bytes as the fence says.
+STL_TETRA = (
+    "solid tetra\n facet normal 0 0 1\n  outer loop\n   vertex 0 0 1\n   vertex 0 1 0\n"
+    "   vertex 1 0 0\n  endloop\n endfacet\nendsolid tetra\n"
+).encode()
+
+
+def colour_for(name):
+    """A picture's colour from its name, so the fence's size and the served bytes agree."""
+    digest = hashlib.sha256(name.encode()).digest()
+    return tuple(30 + channel % 190 for channel in digest[:3])
+
+
+def media_bytes(item):
+    """(bytes, content type) the media route answers for one item, by its kind and name."""
+    kind, name, mime = item.get("kind", ""), item.get("name", ""), item.get("mime", "")
+    if kind == "image":
+        # The shape the fence names, or the file's own when the fence names none: a head that could
+        # not read the dimensions still hands back the file, and the file has a shape.
+        shape = PICTURE_SHAPES.get(name)
+        width = int(item.get("width") or (shape[0] if shape else 96))
+        height = int(item.get("height") or (shape[1] if shape else 64))
+        return png_sized(width, height, colour_for(name), item.get("bytes")), mime or "image/png"
+    if kind == "model" or name.endswith(".stl"):
+        return (STL_TETRA if item.get("bytes") == len(STL_TETRA) else STL_BYTES), mime or "model/stl"
+    if kind == "video":
+        return media_fixture("clip.mp4"), mime or "video/mp4"
+    if name.endswith(".pdf"):
+        return media_fixture("report.pdf"), mime or "application/pdf"
+    return f"e2e mock file {name}\n".encode(), mime or "application/octet-stream"
+
+
+def human_bytes(count):
+    """A size as the fence's fallback line writes it."""
+    if count < 1024:
+        return f"{count} B"
+    if count < 1024 * 1024:
+        return f"{count // 1024} KiB"
+    return f"{count // (1024 * 1024)} MiB"
+
+
+def media_reply(model, call_id, tool, items, lead="", tail=""):
+    """The completion of a call that made media: text, the call's tool fence, then its media fence,
+    then the turn's reply, each fence with its fallback line - the shape the contract describes."""
+    named = [{**item, "id": media_id(model, call_id, slot)} for slot, item in enumerate(items)]
+    tool_fence = [
+        "```letibot-tool",
+        json.dumps({"version": 2, **tool}),
+        "```",
+        FALLBACK_START,
+        f"> {tool['name']}: {tool['target']} - {tool['outcome']}",
+        FALLBACK_END,
+    ]
+    lines = []
+    for item in named:
+        dims = f", {item['width']}×{item['height']}" if item.get("width") and item.get("height") else ""
+        size = f", {human_bytes(item['bytes'])}" if isinstance(item.get("bytes"), int) else ""
+        lines.append(f"> media: {item['name']} - {item['kind']} {item['mime']}{dims}{size}")
+    media_fence = [
+        "```letibot-media",
+        json.dumps({"version": 1, "call_id": call_id, "items": named}),
+        "```",
+        FALLBACK_START,
+        *lines,
+        FALLBACK_END,
+    ]
+    return "\n".join(
+        part for part in (lead, "\n".join(tool_fence), "\n".join(media_fence), tail) if part
     )
 
 
@@ -274,6 +431,46 @@ SCAD = "// e2e mock cube\ncube([20, 20, 20]);\n"
 PNG_IMAGE = png()
 PNG_PREVIEW = png(rgb=(200, 90, 40))
 STL_BYTES = stl_cube()
+
+
+# The shape of each picture file the mock builds, whether or not its fence names one.
+PICTURE_SHAPES = {}
+
+
+def picture(name, width, height, dims=True):
+    """One picture item with the size of its PNG, its shape in the fence unless `dims` is off."""
+    data = png(width, height, colour_for(name))
+    PICTURE_SHAPES[name] = (width, height)
+    item = {"id": "", "kind": "image", "mime": "image/png", "name": name, "bytes": len(data)}
+    if dims:
+        item.update(width=width, height=height)
+    return item
+
+
+# Three pictures of three shapes, the third with no shape in the fence, as a head that could not
+# read the dimensions leaves it.
+MEDIA_PICTURES = [
+    picture("wide-shot.png", 480, 300),
+    picture("square-shot.png", 240, 240),
+    picture("tall-shot.png", 270, 480, dims=False),
+]
+# A file the row cannot draw, and three the route refuses: outside the workspace, gone, too large.
+# The names carry the markers the route reads.
+MEDIA_ERRORS = [
+    {"id": "", "kind": "file", "mime": "application/pdf", "name": "report.pdf", "bytes": 18432},
+    {"id": "", "kind": "image", "mime": "image/png", "name": "outside-shot.png", "bytes": 332, "width": 8, "height": 8},
+    {"id": "", "kind": "video", "mime": "video/mp4", "name": "gone-clip.mp4", "bytes": 29},
+    {"id": "", "kind": "video", "mime": "video/mp4", "name": "huge-take.mp4", "bytes": MEDIA_CAP + 1},
+]
+# Enough prose after the call that its media row starts above the fold at every viewport a spec
+# opens the chat at: a chat opens at its end, so nothing may be fetched until the reader scrolls
+# back up to the row.
+PICTURES_TAIL = "\n\n".join(
+    "Reading the screenshots page by page and describing each one before summarising them together. "
+    f"Paragraph {n} of the notes names the panels seen so far, what each one carried, and which of "
+    "the three shots it answers to; the summary follows once every page has been described."
+    for n in range(1, 31)
+)
 
 
 def wav_silence(ms=200, rate=16000):
@@ -1212,6 +1409,15 @@ def head_reply(body):
     user = last_user_text(body.get("messages")).strip()
     model = body.get("model") or HEAD_SESSION
     minute = 60_000
+    if "e2e-media-pictures" in user:
+        # Three pictures, then the turn's long reply: a chat opens at its end, so the row that
+        # shows them starts above the fold.
+        tool = {"id": "call_screen_shots", "name": "screen", "target": "shots", "outcome": "ok", "summary": "3 screenshots", "output": "3 screenshots saved\n", "args": {"count": 3}, "args_bytes": 12, "args_truncated": False, "output_bytes": 18, "output_truncated": False, "label": "Screen"}
+        return media_reply(model, "call_screen_shots", tool, MEDIA_PICTURES, tail=PICTURES_TAIL)
+    if "e2e-media-errors" in user:
+        # A PDF the row downloads, and three items the media route refuses.
+        tool = {"id": "call_make_report", "name": "bash", "target": "make-report.sh", "outcome": "ok", "summary": "report.pdf written", "output": "report.pdf written\n", "args": {"command": "./make-report.sh"}, "args_bytes": 26, "args_truncated": False, "output_bytes": 19, "output_truncated": False, "label": "Bash"}
+        return media_reply(model, "call_make_report", tool, MEDIA_ERRORS, lead="The report is written; the shots and takes it refers to follow.")
     if "e2e-slow" in user:
         # Long enough that Stop is pressed while it streams; see SLOW_CHUNK_DELAY.
         return "Reading the notes page by page and summarising each one as it comes. " * 12 + "\n"
@@ -1447,6 +1653,10 @@ class Handler(BaseHTTPRequestHandler):
                 "has_value": isinstance(body.get("value"), str) and body.get("value") != "",
                 "refuse": body.get("refuse") is True,
             }
+        # A media read is checked by whose key it came: the spec's key is no secret, and a real
+        # token never reaches this log because staging only ever sends the spec's.
+        if MEDIA_ROUTE.match(self.path.split("?")[0]):
+            entry["bearer"] = head_token(self)
         with LOG_LOCK:
             LOG.append(entry)
 
@@ -1569,29 +1779,15 @@ class Handler(BaseHTTPRequestHandler):
             model = self.head_model(session)
             if model is None:
                 return None
+            media = MEDIA_ROUTE.match(path)
+            if media:
+                return self.head_media(model, media.group(2))
             if tail == "models":
                 with SESSION_LOCK:
                     current = session_run(model)["llm"]
                 return self.send_json({"current": current, "models": list(HEAD_LLMS)})
             if tail == "status":
                 return self.send_json(head_status(model))
-            # Owner-only, like the lists: a valid key that is not an owner line is refused.
-            if tail in ("children", "todos") or tail.startswith("children/"):
-                if not head_is_owner(self):
-                    return self.send_fixture("sessions-403-not-owner.json")
-                if tail == "children":
-                    return self.send_json({"children": head_children(model)})
-                if tail == "todos":
-                    with DRAWERS_LOCK:
-                        return self.send_json({"todos": list(HEAD_TODOS.get(model, []))})
-                transcript = HEAD_TRANSCRIPT_PATH.match(f"/head/v1/sessions/{session}/{tail}")
-                if transcript:
-                    limit = (query.get("limit") or [None])[0]
-                    before = (query.get("before") or [None])[0]
-                    status, payload = head_child_transcript(
-                        model, unquote(transcript.group(2)), limit, int(before) if before and before.isdigit() else None
-                    )
-                    return self.send_json(payload, status)
         if path in ("/head/v1/sessions", "/head/v1/hosts", "/head/v1/folders"):
             # Owner-only, as head-api is: a valid key that is not an owner line is refused.
             if not head_token(self):
@@ -1643,28 +1839,31 @@ class Handler(BaseHTTPRequestHandler):
             return None
         return model
 
-    def head_tool_answer(self, model, call_id):
-        """The whole call, the goldens first: a call another session holds is its 404 golden."""
-        if call_id == "call_read_spilled":
-            return self.send_fixture("tool-missing-spill-200.json")
-        if call_id == "call_read_elses":
-            return self.send_fixture("tool-404-no-call.json")
-        with CARDS_LOCK:
-            full = HEAD_TOOL_FULL
-            tool = dict(HEAD_TOOL)
-        if isinstance(full, dict) and full.get("id") == call_id:
-            return self.send_json(full)
-        if call_id and call_id == tool.get("id"):
-            return self.send_json(tool_payload(tool))
-        return self.send_json(
-            {
-                "error": {
-                    "code": "no_call",
-                    "message": f"session `{model}` holds no tool call `{call_id}`",
-                }
-            },
-            404,
-        )
+    def head_media(self, model, media_id):
+        """The bytes one media fence names, as head-api answers them: the file as it is, under its own
+        type and uncached; or one of its refusals, from the goldens."""
+        with MEDIA_LOCK:
+            item = HEAD_MEDIA.get(model, {}).get(media_id)
+        if item is None:
+            return self.send_fixture("media-404-no-media.json")
+        name = item.get("name", "")
+        # The markers a spec seeds in a name: a file outside the workspace, one that is gone, one
+        # over the cap. Each refusal is head-api's own golden.
+        if name.startswith("outside-"):
+            return self.send_fixture("media-403-outside.json")
+        if name.startswith("gone-"):
+            return self.send_fixture("media-404-no-media.json")
+        if name.startswith("huge-"):
+            return self.send_fixture("media-413-too-large.json")
+        data, ctype = media_bytes(item)
+        self.send_response(200)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Content-Disposition", f'inline; filename="{name}"')
+        self.end_headers()
+        self.wfile.write(data)
+        return None
 
     def do_POST(self):
         path = self.path.split("?")[0]
@@ -1690,13 +1889,15 @@ class Handler(BaseHTTPRequestHandler):
             if path.startswith("/head"):
                 golden = completion_golden(last_user_text(body.get("messages")).strip())
                 if golden is not None and body.get("stream"):
-                    # head-api's own answer to a turn that changed a file, event for event.
+                    # head-api's own answer to a turn that changed a file or made media, event for event.
+                    record_media(model, golden_content(golden, model))
                     return self.stream_lines(golden_lines(golden, model))
                 plan = (
                     (None, golden_content(golden, model), None)
                     if golden is not None
                     else (None, head_reply(body), None)
                 )
+                record_media(model, plan[1])
                 if "```letibot-card" in (plan[1] or ""):
                     # The session raised a card: head-api lists it as open until answered.
                     open_head_card(model, HEAD_OPEN_CARD)

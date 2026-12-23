@@ -18,11 +18,12 @@ export type StlLoadState =
 export type StlFileLike = Partial<TFile>;
 
 /**
- * Fetches one file's bytes through the authorized download route and parses
- * them. A record that carries its own byte count is refused before the fetch;
- * the blob's count is the fallback for records that do not.
+ * Fetches one file's bytes and parses them: through the authorized download route, or through
+ * `readBytes` when the bytes come from elsewhere (a letibot media item). A record that carries its
+ * own byte count is refused before the fetch; the blob's count is the fallback for records that do
+ * not.
  */
-export function useStlModel(file: StlFileLike) {
+export function useStlModel(file: StlFileLike, readBytes?: () => Promise<Blob>) {
   const auth = useContext(AuthContext);
   /* An upload staged this turn carries no owner, and the route authorizes the reader. */
   const ownerId = file.user ?? auth?.user?.id ?? '';
@@ -43,13 +44,13 @@ export function useStlModel(file: StlFileLike) {
       setState({ status: 'error', code: 'too_large' });
       return;
     }
-    if (!file.file_id) {
+    if (!readBytes && !file.file_id) {
       setState({ status: 'error', code: 'malformed' });
       return;
     }
     const load = async () => {
       try {
-        const { data: blob } = await fetchBlob();
+        const blob = readBytes ? await readBytes() : (await fetchBlob()).data;
         if (cancelled) {
           return;
         }
@@ -75,9 +76,9 @@ export function useStlModel(file: StlFileLike) {
     return () => {
       cancelled = true;
     };
-    // `file.bytes` and the hook identity are the only inputs the fetch depends on.
+    // `file.bytes` and the hook identity are the only inputs the fetch depends on, plus the reader.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [fileKey, file.bytes, ownerId, shareId, fetchBlob]);
+  }, [fileKey, file.bytes, ownerId, shareId, fetchBlob, readBytes]);
 
   const model = state.status === 'ready' ? state.model : null;
   const bounds = useMemo<StlBounds | null>(

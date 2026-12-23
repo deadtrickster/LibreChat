@@ -53,6 +53,12 @@ A stack on top of LibreChat v0.8.9. Each patch is one commit with its tests.
   the head said of the change above the lines), and the turn's `letibot-files` fence as the list
   of files it changed, each row a jump back to its diff. A fence without `edits` is the tool row it
   always was. See [Diff cards](#diff-cards).
+- **Media a tool made.** Right after a call's tool fence, head-api may put a `letibot-media` fence
+  naming the picture, STL, clip or file the call made, with no byte in it. Under the tool row the
+  client draws the pictures as thumbnails that open the gallery, an STL in the 3D viewer, a clip
+  in the browser's own player and a file as a named row with its size; the bytes come through the
+  fork's `GET /api/letibot/media/{id}`, read from head-api with the user's own key, and nothing is
+  fetched until the row is on screen. See [Media a tool made](#media-a-tool-made).
 - **The card dock.** Open cards of a letibot session sit pinned above the composer, one at a time
   with `1 of 3`; arrows skip between cards, a click, a digit or the card's own reply box answers
   exactly the card on screen by its `req_id`, and a hide button collapses the dock to a `3 cards`
@@ -917,32 +923,50 @@ carry the same readable fallback between `letibot:fallback` markers as every oth
   through the reflow gate at the eight viewports in both themes, and `90-reflow.spec.ts` has a
   `diff-card` row of its own.
 
-## Tool payloads
+## Media a tool made
 
-A `letibot-tool` fence's version 2 previews the call: `args` (the object the model sent while the
-whole text fits, the bounded raw text as a string when it was cut, `{}` when there were none),
-`args_bytes`, `args_truncated`, `output_bytes`, `output_truncated` (true when the fence cut the
-output or the row is a seam) and `spill` only when the output spilled.
+head-api names what a call made that a person can look at in a `letibot-media` fence right after the
+call's own tool fence (the letibot side's `docs/remote-control.md`, "The media fence"): `version`,
+`call_id`, and `items`, each with `id`, `kind` (`image`, `model`, `video` or `file`), `mime`, `name`,
+and `bytes`, `width` and `height` where it has them. The fence carries no byte and no path; the
+bytes are owner-only at `GET /v1/sessions/{model}/media/{id}`.
 
-- **The panel** (`client/src/components/Letibot/ToolPayload.tsx`) is the tool row's expanded body:
-  `Arguments` as pretty JSON, folded after eight lines behind `Show all N lines`, and `Output` in a
-  named region that scrolls in its own box, each with its size in words (`812 B`, `12 KB`,
-  `1.2 MB`, the token chip's rounding). The output copies as plain text. An edit's files are its
-  diff cards under the row, so an edit row shows no output section.
-- **Load full** (`client/src/data-provider/Letibot/tool.ts`) sits under whichever half was cut and
-  reads `GET /api/letibot/tool?endpoint=&model=&call_id=`. The api route
-  (`api/server/routes/letibot.js`) forwards with the requesting user's own stored key, so the
-  head's key never reaches the browser: `fetchLetibotToolCall` in `packages/api/src/letibot/tool.ts`
-  reads head-api's `GET /v1/sessions/<model>/tool/<call_id>` and answers `{version, id, name,
-  target, outcome, args, args_bytes, args_truncated, output, output_bytes, full, spill?}`. Errors
-  are `{error: {code, message}}`: `no_call` 404, `no_session` 404, `no_daemon` 502, `not_owner` 403.
-  The whole answer replaces both halves; `full: false` (a spilled file that is gone) keeps what the
-  row had and says so. One refusal line sits under the control that asked, and the preview stays.
-- **Staging.** `e2e/specs/staging/31-tool-payloads.spec.ts` seeds four calls: a spilled one whose
-  `Load full` answers head-api's `tool-missing-spill-200.json`, one with arguments past the fold and
-  a seeded whole call, one the session does not hold (`tool-404-no-call.json`), and an edit row. The
-  mock's `test_tool_payload.py` pins the route's shapes, and `90-reflow.spec.ts` has a
-  `tool-payload` row of its own.
+- **The fence** is read in `packages/data-provider/src/letibot.ts` beside the others: a `media`
+  segment with its items, `bytes`, `width` and `height` `null` where the head left them out (absent
+  is not 0), an item without an `id` or a known `kind` dropped, and a fence of another version, or
+  with no whole item, left as text with its fallback line. A fence still streaming is hidden until it
+  ends. `formatLetibotBytes` writes a size as the fallback line does (`332 B`, `17 KiB`).
+- **The route** (`GET /api/letibot/media/:id?endpoint=&model=`, `api/server/routes/letibot.js` and
+  `packages/api/src/letibot/media.ts`) resolves the user's own stored key as every session route
+  does, asks head-api for the item and streams the answer through under the item's own
+  `Content-Type`, with `Cache-Control: no-store` and `nosniff`; a browser that leaves mid-stream ends
+  head-api's read. The id must be `m-` and hex, so nothing else is ever put on the wire. A refusal
+  stays head-api's own: its status, its code (`no_media`, `outside_workspace`, `too_large`, ...) and
+  its sentence, as `{ error: { code, message } }`. The key is in none of what the browser reads: it
+  is only ever on the server's own request to head-api.
+- **The card** (`client/src/components/Letibot/Media/`) sits under the tool row of its call (a media
+  fence with no tool row of its own before it stands alone). A picture is a thumbnail whose box is
+  the picture's shape before any byte arrives - the width and height the fence named are the
+  `<img>`'s attributes - so the row never moves when it lands; a picture with no shape keeps a
+  square, and one that will not decode becomes one quiet line. A click opens the gallery over the
+  row's pictures. A model (`model/stl`, or a `.stl` by name) goes to the existing 3D viewer card with
+  the item's bytes; a model that viewer cannot draw is a file row. A video is the browser's own
+  `<video controls>` in a fixed 16:9 box. A file is a named row with its size in words; its bytes are
+  fetched when the download is asked for and saved under the fence's own name.
+- **Nothing is fetched until the row scrolls into view**, and what was read once stays read for the
+  conversation. A refusal (403, 404, 413, an unreachable head) is one quiet line in the item's place
+  - the name, `not shown`, and the reason in this fork's words, with the head's sentence in the
+  tooltip - never a broken image.
+- **Phones.** The thumbnail, the download button and the viewer card's controls are at least
+  40x40px below the drawer breakpoint.
+- **Staging.** `e2e/specs/staging/31-tool-media.spec.ts` replays head-api's own
+  `completion-tool-media-image.sse` and `completion-tool-media-file.sse` through the mock (a prompt
+  with `e2e-media-image` or `e2e-media-files` gets the golden event for event, the mock deriving each
+  `m-<media_id>` as head-api does: the session, the call and the slot) and reads what to expect off
+  the golden. Two more chats are the mock's own fences: three pictures behind a long text, which
+  proves nothing is fetched until the row is on screen and that the boxes keep their shape, and a
+  PDF beside three refusals. Every surface goes through the reflow gate at the eight viewports in
+  both themes, and `90-reflow.spec.ts` has five `media-*` rows of its own.
 
 ## Build
 

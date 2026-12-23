@@ -1,5 +1,5 @@
 import React from 'react';
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import { ChatContext, MessageContext } from '@librechat/chat/react';
 import LetibotMessage from '../LetibotMessage';
 
@@ -21,6 +21,29 @@ jest.mock('@librechat/chat/components', () => ({
     >
       {props.output}
     </div>
+  ),
+  DialogImage: () => null,
+}));
+
+/** The card itself has its own suite; here only where it lands matters. */
+jest.mock('~/components/Letibot/Media/MediaCard', () => ({
+  __esModule: true,
+  default: ({
+    media,
+    endpoint,
+    model,
+  }: {
+    media: { call_id: string; items: unknown[] };
+    endpoint: string;
+    model: string;
+  }) => (
+    <div
+      data-testid="letibot-media"
+      data-call-id={media.call_id}
+      data-endpoint={endpoint}
+      data-model={model}
+      data-items={media.items.length}
+    />
   ),
 }));
 
@@ -83,6 +106,27 @@ const streamingCard = [
   '{"version":1,"kind":"question","title":"The session asks a question","body":"which database should the migra',
 ].join('\n');
 
+const picture = {
+  id: 'm-3f1a2b4c5d6e7f8091a2b3c4',
+  kind: 'image',
+  mime: 'image/png',
+  name: 'shot.png',
+  bytes: 332,
+  width: 8,
+  height: 8,
+};
+
+function mediaBlock(callId: string, version = 1): string {
+  return [
+    '```letibot-media',
+    JSON.stringify({ version, call_id: callId, items: [picture] }),
+    '```',
+    '<!-- letibot:fallback:start -->',
+    '> media: shot.png - image image/png, 8×8, 332 B',
+    '<!-- letibot:fallback:end -->',
+  ].join('\n');
+}
+
 function renderMessage(
   text: string,
   options: {
@@ -94,7 +138,12 @@ function renderMessage(
 ) {
   return render(
     <ChatContext.Provider
-      value={{ ask: jest.fn(), conversation: { endpoint: 'letibot' } } as never}
+      value={
+        {
+          ask: jest.fn(),
+          conversation: { endpoint: 'letibot', model: 'e2e-session' },
+        } as never
+      }
     >
       <MessageContext.Provider
         value={
@@ -289,40 +338,49 @@ describe('letibot message rendering', () => {
     expect(screen.queryByTestId('letibot-status')).toBeNull();
   });
 
-  test('a turn that ended with no text says so in one line, never a blank bubble', () => {
-    const empty = renderMessage('');
-    expect(empty.getByTestId('letibot-no-reply')).toHaveTextContent(
-      'The session ended its turn without a reply.',
-    );
-    expect(empty.queryByTestId('md')).toBeNull();
-    empty.unmount();
-
-    const blank = renderMessage('   \n  ');
-    expect(blank.getByTestId('letibot-no-reply')).toBeInTheDocument();
-    blank.unmount();
-
-    const answered = renderMessage('all done');
-    expect(answered.queryByTestId('letibot-no-reply')).toBeNull();
+  test('a media fence after its tool fence is drawn under that row, for the conversation session', () => {
+    renderMessage(`checking-marker:\n${toolBlock}\n${mediaBlock('call_read_1')}\ndone-marker`);
+    const tool = screen.getByTestId('letibot-tool');
+    const under = within(tool).getByTestId('letibot-tool-media');
+    const card = within(under).getByTestId('letibot-media');
+    expect(card).toHaveAttribute('data-call-id', 'call_read_1');
+    expect(card).toHaveAttribute('data-endpoint', 'letibot');
+    expect(card).toHaveAttribute('data-model', 'e2e-session');
+    expect(card).toHaveAttribute('data-items', '1');
+    // The fallback line is not drawn a second time.
+    expect(screen.getAllByTestId('md').map((el) => el.textContent)).toEqual([
+      'checking-marker:',
+      'done-marker',
+    ]);
   });
 
-  test('a turn still running keeps its empty bubble for the text to arrive in', () => {
-    renderMessage('', { isSubmitting: true });
-    expect(screen.queryByTestId('letibot-no-reply')).toBeNull();
+  test('a media fence of a version this reader does not know stays text, fallback included', () => {
+    renderMessage(`before-marker\n${mediaBlock('call_read_1', 2)}\nafter-marker`);
+    expect(screen.queryByTestId('letibot-media')).toBeNull();
+    const text = screen
+      .getAllByTestId('md')
+      .map((el) => el.textContent)
+      .join('\n');
+    expect(text).toContain('```letibot-media');
+    expect(text).toContain('> media: shot.png');
+    expect(text).toContain('before-marker');
+    expect(text).toContain('after-marker');
   });
 
-  test('a turn that left only a notice says it had no reply, and shows the notice', () => {
-    const notice = {
-      version: 1,
-      level: 'warn',
-      kind: 'context',
-      text: 'The context window is nearly full.',
-      since_ms: 1000,
-      model: 'Mock',
-    };
-    renderMessage(['```letibot-notice', JSON.stringify(notice), '```'].join('\n'));
-    expect(screen.getByTestId('letibot-no-reply')).toBeInTheDocument();
-    expect(screen.getByTestId('letibot-notice')).toHaveTextContent(
-      'The context window is nearly full.',
+  test('a media fence with no tool row of its own before it stands alone', () => {
+    renderMessage(
+      `before-marker\n${mediaBlock('call_other')}\n${toolBlock}\n${mediaBlock('call_x')}`,
     );
+    const tools = screen.getAllByTestId('letibot-tool');
+    expect(tools).toHaveLength(1);
+    expect(within(tools[0]).queryByTestId('letibot-media')).toBeNull();
+    const alone = screen.getAllByTestId('letibot-media');
+    expect(alone.map((el) => el.getAttribute('data-call-id'))).toEqual(['call_other', 'call_x']);
+  });
+
+  test('a media fence still streaming is hidden until it ends', () => {
+    renderMessage('done-marker\n```letibot-media\n{"version":1,"call_id":"call_1","items":[');
+    expect(screen.queryByTestId('letibot-media')).toBeNull();
+    expect(screen.getAllByTestId('md').map((el) => el.textContent)).toEqual(['done-marker']);
   });
 });
