@@ -25,6 +25,10 @@ import type {
   LetibotModelWhen,
   LetibotPrioritySet,
 } from 'librechat-data-provider';
+import type { ButtonProps } from '@librechat/client';
+import type { ReactNode } from 'react';
+import type { MenuItemProps } from '~/common';
+import type { TranslationKeys } from '~/hooks';
 import {
   letibotStatusKey,
   useLetibotModelsQuery,
@@ -231,7 +235,7 @@ export function modeMenuItems(options: {
 }
 
 /** The label for one of the three words `/priority` takes. */
-const PRIORITY_LABEL_KEY: Record<LetibotPrioritySet, string> = {
+const PRIORITY_LABEL_KEY: Record<LetibotPrioritySet, TranslationKeys> = {
   auto: 'com_ui_letibot_priority_auto',
   interactive: 'com_ui_letibot_priority_interactive',
   background: 'com_ui_letibot_priority_background',
