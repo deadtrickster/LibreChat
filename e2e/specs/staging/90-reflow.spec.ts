@@ -154,6 +154,20 @@ const PAYLOAD_TOOL = {
   output_truncated: true,
   spill: '0123456789abcdef',
 };
+/** The whole call the payload route answers for that fence: what `Load full` puts on screen. */
+const PAYLOAD_WHOLE = {
+  version: 1,
+  id: PAYLOAD_TOOL.id,
+  name: PAYLOAD_TOOL.name,
+  target: PAYLOAD_TOOL.target,
+  outcome: 'ok',
+  args: PAYLOAD_ARGS,
+  args_bytes: PAYLOAD_TOOL.args_bytes,
+  args_truncated: false,
+  output: Array.from({ length: 30 }, (_, i) => `   ${i + 1}| a whole line of the call`).join('\n'),
+  output_bytes: PAYLOAD_TOOL.output_bytes,
+  full: true,
+};
 const LONG_CARD = {
   version: 1,
   kind: 'question',
@@ -201,6 +215,7 @@ type Seats = {
   mediaFiles: string;
   mediaPictures: string;
   mediaErrors: string;
+  nativeLong: string;
 };
 
 const header = (page: Page) => page.locator('[data-chat-pane-portal="0"] > div').first();
@@ -222,6 +237,95 @@ async function setToolExpanded(page: Page, expanded: boolean) {
   } else {
     await expect(output).toBeHidden();
   }
+}
+
+/** A native agent's row, opened to the shared payload panel its cut output drew. */
+async function openNativePanel(page: Page) {
+  const row = page.getByTestId('tool-call').filter({ hasText: 'Read workspace notes' }).first();
+  await expect(row, 'the native row is there').toBeVisible();
+  const toggle = row.getByRole('button').first();
+  if ((await toggle.getAttribute('aria-expanded')) !== 'true') {
+    await toggle.click();
+  }
+  await expect(row.getByTestId('tool-payload'), 'the row opens the shared panel').toBeVisible();
+}
+
+/** Press the panel's Load full until the whole call replaces the preview. */
+async function loadPayload(page: Page) {
+  const whole = page
+    .getByTestId('tool-payload-output-text')
+    .filter({ hasText: '30| a whole line of the call' });
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    await page.getByTestId('tool-payload-load-full').click();
+    const landed = await whole
+      .first()
+      .waitFor({ state: 'visible', timeout: 4000 })
+      .then(() => true)
+      .catch(() => false);
+    if (landed) {
+      return;
+    }
+  }
+  await expect(whole.first()).toBeVisible();
+}
+
+/** The line a refused turn leaves in the history, as every member of the chat reads it. */
+const refusalRow = (page: Page) =>
+  page.locator('[data-system-turn="true"]').filter({ hasText: 'message was not sent' });
+
+/** The chat's opener and nothing else, so a row refused on every run shoots one refusal. */
+async function keepOnlyOpener(who: Who, id: string): Promise<void> {
+  const { api } = await apiAs(who);
+  const res = await api.get(`/api/messages/${id}`);
+  const list: { messageId: string; isCreatedByUser?: boolean }[] = res.ok() ? await res.json() : [];
+  const keep = list.find((m) => m.isCreatedByUser)?.messageId;
+  for (const m of list) {
+    if (m.messageId !== keep) {
+      const del = await api.delete(`/api/messages/${id}/${m.messageId}`);
+      expect(del.ok(), `clear ${m.messageId}: ${del.status()}`).toBeTruthy();
+    }
+  }
+}
+
+/** Edit the first turn of the chat and ask for it to run again. Forced: at a short landscape
+ *  viewport the message-navigation rail sits over the row's own Edit button. */
+async function editFirstTurnAndRerun(page: Page, next: string): Promise<void> {
+  const turn = page.locator('.user-turn').first();
+  await turn.hover();
+  await turn.getByRole('button', { name: 'Edit' }).click({ force: true });
+  await page.getByTestId('message-text-editor').fill(next);
+  await page.getByRole('button', { name: 'Update & rerun' }).click();
+}
+
+/** A media row on screen with its items loaded: nothing is fetched until the row is in view, so
+ *  the row is scrolled to first and every picture and clip is waited for. */
+async function settleMedia(page: Page, which: 'first' | 'last' = 'first') {
+  const rows = page.getByTestId('letibot-tool-media');
+  const row = which === 'first' ? rows.first() : rows.last();
+  await row.scrollIntoViewIfNeeded();
+  await expect(row.first()).toBeVisible();
+  await expect(row.locator('[data-status="loading"]')).toHaveCount(0, { timeout: 30_000 });
+  for (const img of await row.locator('[data-testid="letibot-media-image"] img').all()) {
+    await expect(img).toHaveJSProperty('complete', true, { timeout: 30_000 });
+  }
+  for (const video of await row.locator('[data-testid="letibot-media-video"] video').all()) {
+    await expect
+      .poll(() => video.evaluate((el) => (el as HTMLVideoElement).readyState))
+      .toBeGreaterThanOrEqual(1);
+  }
+}
+
+/** A model in the viewer: the row's bytes are fetched only once it is in view, and the viewer
+ *  card mounts only once they are there, then loads its chunk and draws; the row is scrolled to
+ *  first, then the card is waited for drawn, as the stl-stage row does. */
+async function settleMediaStl(page: Page) {
+  const model = page.getByTestId('letibot-media-model').first();
+  await model.scrollIntoViewIfNeeded();
+  await expect(model).toHaveAttribute('data-status', 'ready', { timeout: 30_000 });
+  const card = page.getByTestId('stl-card').first();
+  await card.scrollIntoViewIfNeeded();
+  await expect(card.getByTestId('stl-viewer').locator('canvas')).toBeVisible({ timeout: 30_000 });
+  await page.waitForTimeout(1_500);
 }
 
 /**
@@ -512,6 +616,28 @@ const FEATURES: Feature[] = [
     layers: chatLayers,
   },
   {
+    id: 'tool-payload-loaded',
+    chat: 'payload',
+    live: true,
+    cards: {},
+    before: async (mock) => {
+      await mock.post('/_mock/head/tool-full', { data: PAYLOAD_WHOLE });
+    },
+    arrange: async (page) => {
+      await setToolExpanded(page, true);
+      await loadPayload(page);
+    },
+    surface: (page) => page.getByTestId('tool-payload').first(),
+    layers: chatLayers,
+  },
+  {
+    id: 'tool-payload-native',
+    chat: 'nativeLong',
+    arrange: (page) => openNativePanel(page),
+    surface: (page) => page.getByTestId('tool-payload').first(),
+    layers: chatLayers,
+  },
+  {
     id: 'stl-stage',
     chat: 'stl',
     // The viewer mounts only once its stage is within 200px of the viewport (useInView), then
@@ -685,7 +811,7 @@ const SEATS_FILE = path.join(process.env.E2E_REPORT_DIR ?? os.tmpdir(), 'reflow-
 let seats: Seats | null = null;
 
 test.beforeAll(async ({ browser }) => {
-  /* Nineteen chats, one turn each on a cold stack: the hook's own timeout, not a test's, since the
+  /* Twenty chats, one turn each on a cold stack: the hook's own timeout, not a test's, since the
      default 120 s ran out on the last of them. */
   test.setTimeout(300_000);
   const mock = await pwRequest.newContext({ baseURL: MOCK });
@@ -696,7 +822,7 @@ test.beforeAll(async ({ browser }) => {
   const existing: APIResponse[] = saved
     ? await Promise.all(Object.values(saved).map((id) => api.get(`/api/convos/${id}`)))
     : [];
-  if (saved && existing.length === 19 && existing.every((res) => res.ok())) {
+  if (saved && existing.length === 20 && existing.every((res) => res.ok())) {
     seats = saved;
     return;
   }
@@ -783,6 +909,12 @@ test.beforeAll(async ({ browser }) => {
   made.elsewhere = await startChat(s, 'reflow elsewhere');
   const cad = await agentId(s, 'CAD designer');
   made.stl = await startChat(s, 'e2e-cad make a 20 mm cube', {
+    url: `/c/new?agent_id=${cad}`,
+    until: 'Tool finished',
+  });
+  // A native call whose output the server cut into a preview: the shared payload panel, with the
+  // one Load full control a remote fence has.
+  made.nativeLong = await startChat(s, 'e2e-long-output read the release notes', {
     url: `/c/new?agent_id=${cad}`,
     until: 'Tool finished',
   });
