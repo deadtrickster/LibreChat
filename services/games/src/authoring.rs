@@ -602,11 +602,22 @@ fn play_test(st: &AppState, user: &str, args: &Value) -> Result<Outcome, ApiErro
             one_sentence(why)
         ),
         None => {
-            let mut line = format!(
-                "game_test on {} version {version}: {} step(s) ran clean.",
-                game.title,
-                moves.len()
-            );
+            let mut line = if moves.is_empty() {
+                // A test with no moves proves the setup runs and nothing else.
+                // Saying so is what stops a model spending another call on it.
+                format!(
+                    "game_test on {} version {version} ran the setup only: {} seat(s) opened clean \
+                     and no moves were given, so nothing was played. Pass moves to test a line.",
+                    game.title,
+                    players.len()
+                )
+            } else {
+                format!(
+                    "game_test on {} version {version}: {} step(s) ran clean.",
+                    game.title,
+                    moves.len()
+                )
+            };
             if let Some(active) = last.get("active").and_then(|v| v.as_array()) {
                 if !active.is_empty() {
                     line.push_str(&format!(" {} is still to move.", active[0]));
