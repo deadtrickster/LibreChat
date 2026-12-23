@@ -79,10 +79,6 @@ import {
   useAddedChatContext,
   BadgeRowProvider,
 } from '~/Providers';
-import {
-  PendingToolApprovalButton,
-  PendingToolApprovalPanel,
-} from '~/components/Chat/approval/Review';
 import { onGreetingSettled, canClaimWelcomeFocus, isTouchFirst } from '../welcome';
 import { useComposerPreferences } from '~/Providers/ComposerPreferencesContext';
 import { useFileExclusionPending, useGetStartupConfig } from '~/data-provider';
@@ -237,7 +233,6 @@ const ChatForm = memo(function ChatForm({
 }: ChatFormProps) {
   const submitButtonRef = useRef<HTMLButtonElement>(null);
   const textAreaRef = useRef<HTMLTextAreaElement>(null);
-  const approvalTriggerRef = useRef<HTMLButtonElement>(null);
   /** The palette anchors to the whole composer, not to its own button, so it
    *  spans the composer width and sits flush above it. */
   const composerBoxRef = useRef<HTMLDivElement>(null);
@@ -783,12 +778,6 @@ const ChatForm = memo(function ChatForm({
             disabled={disableInputs}
           />
         </Suspense>
-        {index === 0 && conversationId != null && (
-          <PendingToolApprovalButton
-            conversationId={conversationId}
-            triggerRef={approvalTriggerRef}
-          />
-        )}
       </div>
     ),
     [
@@ -797,8 +786,6 @@ const ChatForm = memo(function ChatForm({
       codeWorkspace.mode,
       setConversation,
       disableInputs,
-      index,
-      conversationId,
     ],
   );
 
@@ -961,12 +948,6 @@ const ChatForm = memo(function ChatForm({
             <Suspense fallback={null}>
               <AskUserQuestionPopover conversationId={conversationId} textAreaRef={textAreaRef} />
             </Suspense>
-          )}
-          {index === 0 && conversationId != null && (
-            <PendingToolApprovalPanel
-              conversationId={conversationId}
-              triggerRef={approvalTriggerRef}
-            />
           )}
           <Suspense fallback={null}>
             <SkillsCommand

@@ -438,6 +438,16 @@ function submitHost(
   }
 }
 
+export type ToolApprovalSubmitOptions = {
+  onSuccess?: () => void;
+  onError?: (error: unknown) => void;
+  /**
+   * The decisions to send, instead of the ones recorded in this provider. The card passes them
+   * so a value typed for a call is held by no state between the field and the request.
+   */
+  decisions?: Agents.ToolApprovalWireResolution[];
+};
+
 /**
  * Submit hook for the approval cards. The host supplies the resume body's agent fields and
  * fires the resume request. This hook keeps the selected payload, the synchronous lock, and
@@ -452,10 +462,7 @@ function submitHost(
  */
 export function useResumeSubmit(host: ApprovalResumeHost | null = null): {
   /** Whether the submission started; false when there is nothing to send or no live run. */
-  submitToolApproval: (
-    actionId: string,
-    opts?: { onSuccess?: () => void; onError?: (error: unknown) => void },
-  ) => boolean;
+  submitToolApproval: (actionId: string, opts?: ToolApprovalSubmitOptions) => boolean;
   submitAskAnswer: (
     actionId: string,
     resolution: string | Record<string, string>,
@@ -473,10 +480,15 @@ export function useResumeSubmit(host: ApprovalResumeHost | null = null): {
   const { setAskStatus } = useAskSubmitStatus();
 
   const submitToolApproval = useCallback(
-    (actionId: string, opts?: { onSuccess?: () => void; onError?: (error: unknown) => void }) => {
+    (actionId: string, opts?: ToolApprovalSubmitOptions) => {
       const fields = transport ? null : (resumeHost?.readFields() ?? null);
-      const decisions = getDecisions(actionId);
-      if ((!transport && !fields) || decisions.length === 0 || !isReady(actionId)) return false;
+      const explicit = opts?.decisions;
+      const decisions = explicit ?? getDecisions(actionId);
+      if ((!transport && !fields) || decisions.length === 0) return false;
+      if (explicit == null && !isReady(actionId)) return false;
+      /* A value goes only by the ordinary resume host, whose route takes it out of the body. */
+      const carriesValue = decisions.some((decision) => decision.decision === 'value');
+      if (transport && carriesValue) return false;
       if (!beginToolSubmission(actionId)) return false;
       setStatus(actionId, 'submitting');
       const callbacks = {
@@ -498,7 +510,11 @@ export function useResumeSubmit(host: ApprovalResumeHost | null = null): {
         },
       };
       if (transport) {
-        submitHost(() => transport.submitToolApproval(actionId, decisions), callbacks);
+        submitHost(
+          () =>
+            transport.submitToolApproval(actionId, decisions as Agents.ToolApprovalResolution[]),
+          callbacks,
+        );
       } else if (fields && resumeHost) {
         resumeHost.submitToolApproval({ ...fields, actionId, decisions }, callbacks);
       }

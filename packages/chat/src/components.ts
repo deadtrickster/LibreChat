@@ -469,18 +469,8 @@ export {
 export type {
   ResumeSubmitTransport,
   ToolApprovalDecisionDraft,
+  ToolApprovalSubmitOptions,
 } from './components/approval/context';
-export { default as ToolApproval } from './components/approval/ToolApproval';
-export { default as ApprovalCard } from './components/approval/Card';
-export { default as DiffBand } from './components/parts/DiffBand';
-export type { ApprovalCardProps } from './components/approval/Card';
-export { PendingToolApprovalButton, PendingToolApprovalPanel } from './components/approval/Review';
-export type {
-  ApprovalRequestRenderProps,
-  ApprovalReviewCopy,
-  PendingToolApprovalButtonProps,
-  PendingToolApprovalPanelProps,
-} from './components/approval/Review';
 
 /** Reasoning, thinking and web search parts, with the source and viewport helpers they share. */
 export {
