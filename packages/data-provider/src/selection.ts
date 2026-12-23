@@ -69,6 +69,8 @@ export interface SelectionEntry {
   label: string;
   /** The content moved on and the element is gone: shown struck out, never sent as current. */
   stale?: boolean;
+  /** An edit changed what the element covers; it is still current (an image region). */
+  edited?: boolean;
 }
 
 /** A person's selection in one conversation. `rev` grows on every write. */
@@ -147,6 +149,7 @@ export const selectionEntrySchema = z.object({
   kind: z.enum(SELECTION_KINDS),
   label: z.string().max(SELECTION_LIMITS.label),
   stale: z.boolean().optional(),
+  edited: z.boolean().optional(),
 });
 
 export const selectionWriteSchema = z.object({
@@ -217,6 +220,8 @@ export interface DescribedElement {
   detail?: string;
   /** Source lines that define it, `[lineNumber, text]`. */
   excerpt?: [number, string][];
+  /** A small picture of it, for a type the model is shown as pixels (an image region). */
+  crop?: { w: number; h: number; rgba: Uint8ClampedArray };
 }
 
 /** One piece of content's share of the block: its heading and its described elements. */
