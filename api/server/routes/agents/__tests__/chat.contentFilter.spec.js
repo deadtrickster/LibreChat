@@ -138,7 +138,9 @@ describe('a value typed on an approval card', () => {
       .expect(204);
     expect(seen).toHaveLength(2);
     expect(seen.join('')).not.toContain(sentinel);
-    expect(JSON.parse(seen[1]).decisions).toEqual([{ tool_call_id: 'call-1', decision: 'approve' }]);
+    expect(JSON.parse(seen[1]).decisions).toEqual([
+      { tool_call_id: 'call-1', decision: 'approve' },
+    ]);
     mockCreateMessageFilterPii.mockImplementation(() => (_req, _res, next) => next());
   });
 });
