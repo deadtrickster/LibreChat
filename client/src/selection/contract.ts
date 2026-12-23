@@ -3,6 +3,7 @@
  * prompt", the pushed block and re-anchoring are written once against it; a type only says what
  * its elements are, which one a click hit, how one is described and whether one survives an edit.
  */
+import { contentKey } from 'librechat-data-provider';
 import type {
   DescribedElement,
   ElementRef,
@@ -26,7 +27,17 @@ export interface SelectableDoc {
   type: string;
   container: SelectionContainer;
   version: number;
+  /** Which piece of content in its container, when one holds several (a proposal id). */
+  local?: string;
 }
+
+/** The key a doc and the refs into it share: `contentKey` of any of its refs. */
+export const docKey = (doc: SelectableDoc): string =>
+  contentKey({
+    type: doc.type,
+    container: doc.container,
+    path: doc.local ? `${doc.local}/x` : 'x',
+  });
 
 /** A click or tap: the element under it and where it landed. */
 export interface HitPoint {

@@ -13,8 +13,11 @@ export interface ConformanceCase<D extends SelectableDoc> {
   doc: () => D;
   /** The drawn node for an element, when the type is hit-tested; null for list-only content. */
   drawnNode?: (doc: D, element: SelectionElement) => Element | null;
-  /** The same content with one element removed, and that element's path. */
-  without: () => { doc: D; path: string };
+  /** The same content with one element removed, and that element's path. Content whose only
+   *  element is the whole of it (a proposal's span) has nothing to remove. */
+  without?: () => { doc: D; path: string };
+  /** A click anywhere lands on the whole content, so empty space hits too. */
+  hitsAnywhere?: boolean;
 }
 
 export function runSelectableConformance<D extends SelectableDoc>(
@@ -46,7 +49,8 @@ export function runSelectableConformance<D extends SelectableDoc>(
         const hits = drawn.map(([, target]) => type.hitTest(doc, { target })?.path);
         expect(hits).toEqual(drawn.map(([path]) => path));
         expect(c.drawnNode == null || drawn.length > 0).toBe(true);
-        expect(type.hitTest(doc, { target: null })).toBeNull();
+        const empty = type.hitTest(doc, { target: null });
+        expect(empty == null ? 'none' : 'whole').toBe(c.hitsAnywhere ? 'whole' : 'none');
       });
 
       it('describes each element as elements() names it', () => {
@@ -64,20 +68,16 @@ export function runSelectableConformance<D extends SelectableDoc>(
 
       it('reanchors survivors onto a new version and marks a removed element stale', () => {
         const doc = c.doc();
-        const { doc: next, path } = c.without();
+        const { doc: next, path } = c.without?.() ?? { doc, path: null };
         const bumped = { ...next, version: doc.version + 1 };
         const moved = type.elements(doc).map((element) => ({
           path: element.ref.path,
           to: type.reanchor(element.ref, doc, bumped),
         }));
-        expect(moved.find((one) => one.path === path)?.to).toBe('stale');
+        expect(path == null ? 'stale' : moved.find((one) => one.path === path)?.to).toBe('stale');
         const kept = moved.flatMap((one) => (one.to === 'stale' ? [] : [one.to.version]));
+        expect(kept.length).toBeGreaterThan(0);
         expect(kept.every((version) => version === doc.version + 1)).toBe(true);
-        const same = type.elements(doc).filter((element) => element.ref.path !== path);
-        const survived = same.filter(
-          (element) => type.reanchor(element.ref, doc, bumped) !== 'stale',
-        );
-        expect(survived.length).toBeGreaterThan(0);
       });
     });
   });

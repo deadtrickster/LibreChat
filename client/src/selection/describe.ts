@@ -2,7 +2,7 @@
  * Builds what a selection is shown and sent as, from each type's `describe`. Stale entries are
  * left out: the model is never handed an element that is gone.
  */
-import { buildSelectionBlock, containerKey } from 'librechat-data-provider';
+import { buildSelectionBlock, contentKey, parseElementPath } from 'librechat-data-provider';
 import type {
   DescribedGroup,
   SelectionEntry,
@@ -24,10 +24,11 @@ export interface EntryGroup {
 export function groupEntries(entries: SelectionEntry[], messages?: TMessage[]): EntryGroup[] {
   const groups = new Map<string, EntryGroup>();
   for (const entry of entries) {
-    const key = containerKey(entry.ref.type, entry.ref.container);
+    const key = contentKey(entry.ref);
     let group = groups.get(key);
     if (!group) {
-      const doc = getDoc(entry.ref.type, entry.ref.container, messages);
+      const local = parseElementPath(entry.ref.path)?.local;
+      const doc = getDoc(entry.ref.type, entry.ref.container, messages, local);
       const type = getSelectable(entry.ref.type);
       const name = doc && type ? type.heading(doc).name : entry.ref.type;
       group = { key, name, entries: [], kinds: [], stale: false };
@@ -55,9 +56,9 @@ export function describeEntries(
       continue;
     }
     const { ref } = entry;
-    const key = containerKey(ref.type, ref.container);
+    const key = contentKey(ref);
     const type = getSelectable(ref.type);
-    const doc = getDoc(ref.type, ref.container, messages);
+    const doc = getDoc(ref.type, ref.container, messages, parseElementPath(ref.path)?.local);
     let group = groups.get(key);
     if (!group) {
       const heading = doc && type ? type.heading(doc) : { name: ref.type, title: ref.type };

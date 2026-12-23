@@ -3,7 +3,10 @@ import {
   buildSelectionBlock,
   chipText,
   containerKey,
+  contentKey,
   countKinds,
+  elementPath,
+  parseElementPath,
   refKey,
   selectionWriteSchema,
   splitSelectionBlocks,
@@ -92,6 +95,33 @@ describe('selection shape (S10, S11)', () => {
           },
         ],
       }).success,
+    ).toBe(false);
+  });
+});
+
+describe('element paths (S7, S10)', () => {
+  it('reads [<local>/]<kind>/<id>, the id keeping its slashes', () => {
+    expect(parseElementPath('node/B')).toEqual({ word: 'node', id: 'B' });
+    expect(parseElementPath('line/4')).toEqual({ word: 'line', id: '4' });
+    expect(parseElementPath('p1/span/L1-L3')).toEqual({ local: 'p1', word: 'span', id: 'L1-L3' });
+    expect(parseElementPath('cell/a/b')).toEqual({ word: 'cell', id: 'a/b' });
+    expect(parseElementPath('blob/x')).toBeNull();
+    expect(parseElementPath('node')).toBeNull();
+    expect(elementPath('span', 'all', 'p2')).toBe('p2/span/all');
+  });
+
+  it('keys content by container and local prefix', () => {
+    const container = { message: 'm', part: 0 };
+    expect(contentKey({ type: 'proposal', container, path: 'p1/span/all' })).toBe(
+      'proposal:m:m:0:0/p1',
+    );
+    expect(contentKey({ type: 'mermaid', container, path: 'node/A' })).toBe('mermaid:m:m:0:0');
+  });
+
+  it('refuses a stored path of another form', () => {
+    expect(
+      selectionWriteSchema.safeParse({ entries: [{ ref: ref('blob/x'), kind: 'node', label: '' }] })
+        .success,
     ).toBe(false);
   });
 });

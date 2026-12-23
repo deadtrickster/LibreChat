@@ -4,12 +4,13 @@
  * (a diagram scrolled away) from the messages it came in.
  */
 import { containerKey } from 'librechat-data-provider';
+import { docKey } from './contract';
 import type { SelectionContainer, TMessage } from 'librechat-data-provider';
 import type { Selectable, SelectableDoc } from './contract';
 
 export interface DocLoader<D extends SelectableDoc = SelectableDoc> {
   /** The doc for a container from the conversation's messages, when the surface is not mounted. */
-  fromMessages?(container: SelectionContainer, messages: TMessage[]): D | null;
+  fromMessages?(container: SelectionContainer, messages: TMessage[], local?: string): D | null;
 }
 
 type Registered = Selectable & DocLoader;
@@ -28,7 +29,7 @@ export function getSelectable(type: string): Registered | undefined {
 
 /** Records the version a surface is showing. Returns the version it replaced, if any. */
 export function putDoc(doc: SelectableDoc): SelectableDoc | null {
-  const key = containerKey(doc.type, doc.container);
+  const key = docKey(doc);
   const previous = docs.get(key) ?? null;
   docs.set(key, doc);
   if (previous !== doc) {
@@ -41,15 +42,17 @@ export function getDoc(
   type: string,
   container: SelectionContainer,
   messages?: TMessage[],
+  local?: string,
 ): SelectableDoc | null {
-  const loaded = docs.get(containerKey(type, container));
+  const key = containerKey(type, container);
+  const loaded = docs.get(local ? `${key}/${local}` : key);
   if (loaded) {
     return loaded;
   }
   if (!messages) {
     return null;
   }
-  return getSelectable(type)?.fromMessages?.(container, messages) ?? null;
+  return getSelectable(type)?.fromMessages?.(container, messages, local) ?? null;
 }
 
 export function onDocs(listener: () => void): () => void {

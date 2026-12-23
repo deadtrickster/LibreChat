@@ -4,8 +4,9 @@
  * Esc to clear. A type supplies only `hitTest` and `describe`.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { containerKey, refKey } from 'librechat-data-provider';
+import { contentKey, refKey } from 'librechat-data-provider';
 import type { ElementRef, SelectionEntry } from 'librechat-data-provider';
+import { docKey } from './contract';
 import type { Selectable, SelectableDoc } from './contract';
 import type { SelectionApi } from './store';
 
@@ -38,12 +39,9 @@ export function useSelectableSurface<D extends SelectableDoc>({
   const pressTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pressed = useRef(false);
 
-  const group = doc ? containerKey(doc.type, doc.container) : '';
+  const group = doc ? docKey(doc) : '';
   const mine = useMemo(
-    () =>
-      selection.entries.filter(
-        (entry) => containerKey(entry.ref.type, entry.ref.container) === group,
-      ),
+    () => selection.entries.filter((entry) => contentKey(entry.ref) === group),
     [selection.entries, group],
   );
   const selectedPaths = useMemo(
@@ -71,7 +69,7 @@ export function useSelectableSurface<D extends SelectableDoc>({
   );
 
   const selectOnly = useCallback(
-    (ref: ElementRef) => doc && selection.replaceIn(doc.type, doc.container, [entryOf(ref)]),
+    (ref: ElementRef) => doc && selection.replaceIn(doc, [entryOf(ref)]),
     [doc, selection, entryOf],
   );
 
@@ -82,7 +80,7 @@ export function useSelectableSurface<D extends SelectableDoc>({
 
   const clearHere = useCallback(() => {
     if (doc) {
-      selection.clearIn(doc.type, doc.container);
+      selection.clearIn(doc);
     }
     setMenu(null);
   }, [doc, selection]);

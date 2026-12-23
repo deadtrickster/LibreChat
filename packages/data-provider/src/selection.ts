@@ -134,7 +134,11 @@ export const elementRefSchema = z.object({
   type: z.string().min(1).max(40),
   container: containerSchema,
   version: z.number().int().min(0),
-  path: z.string().min(1).max(SELECTION_LIMITS.path),
+  path: z
+    .string()
+    .min(1)
+    .max(SELECTION_LIMITS.path)
+    .refine((path) => parseElementPath(path) != null, 'path is not [<local>/]<kind>/<id>'),
   selector: selectorSchema.optional(),
 });
 
@@ -148,6 +152,45 @@ export const selectionEntrySchema = z.object({
 export const selectionWriteSchema = z.object({
   entries: z.array(selectionEntrySchema).max(SELECTION_LIMITS.entries),
 });
+
+/** The words a path's kind segment may be. A segment before it is a container-local prefix. */
+export const PATH_KIND_WORDS = ['node', 'edge', 'label', 'region', 'span', 'cell', 'line'] as const;
+export type PathKindWord = (typeof PATH_KIND_WORDS)[number];
+
+export interface ParsedElementPath {
+  /** Which of several pieces of content in one container: a proposal id (`p1/span/all`). */
+  local?: string;
+  word: PathKindWord;
+  id: string;
+}
+
+/**
+ * Element paths are `[<local>/]<word>/<id>`: `node/B`, `edge/L_A_B_0`, `line/4`, `cell/7`,
+ * `p1/span/L1-L3`. The id may hold further slashes. Null for a path of any other form.
+ */
+export function parseElementPath(path: string): ParsedElementPath | null {
+  const parts = path.split('/');
+  const isWord = (word?: string): word is PathKindWord =>
+    (PATH_KIND_WORDS as readonly string[]).includes(word ?? '');
+  if (parts.length >= 2 && isWord(parts[0])) {
+    return { word: parts[0], id: parts.slice(1).join('/') };
+  }
+  if (parts.length >= 3 && parts[0] !== '' && isWord(parts[1])) {
+    return { local: parts[0], word: parts[1], id: parts.slice(2).join('/') };
+  }
+  return null;
+}
+
+export function elementPath(word: PathKindWord, id: string, local?: string): string {
+  return local ? `${local}/${word}/${id}` : `${word}/${id}`;
+}
+
+/** The key of one piece of content: its container, plus the local prefix when it has one. */
+export function contentKey(ref: Pick<ElementRef, 'type' | 'container' | 'path'>): string {
+  const local = parseElementPath(ref.path)?.local;
+  const key = containerKey(ref.type, ref.container);
+  return local ? `${key}/${local}` : key;
+}
 
 /** The key two refs share when they name the same content (any version). */
 export function containerKey(type: string, container: SelectionContainer): string {
@@ -230,7 +273,7 @@ export function chipText(kinds: SelectionKind[], name: string): string {
  */
 export function buildSelectionBlock(
   groups: DescribedGroup[],
-  limits: Partial<typeof SELECTION_BLOCK_LIMITS> = {},
+  limits: Partial<Record<keyof typeof SELECTION_BLOCK_LIMITS, number>> = {},
 ): string {
   const max = { ...SELECTION_BLOCK_LIMITS, ...limits };
   const live = groups.filter((group) => group.elements.length > 0);

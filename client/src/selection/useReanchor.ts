@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
-import { containerKey, refKey } from 'librechat-data-provider';
+import { contentKey, refKey } from 'librechat-data-provider';
 import type { SelectionEntry } from 'librechat-data-provider';
+import { docKey } from './contract';
 import type { Selectable, SelectableDoc } from './contract';
 import { putDoc } from './registry';
 import type { SelectionApi } from './store';
@@ -19,11 +20,11 @@ export default function useReanchor<D extends SelectableDoc>(
       return;
     }
     const previous = putDoc(doc) as D | null;
-    const group = containerKey(doc.type, doc.container);
+    const group = docKey(doc);
     const entries = selection.current();
     let changed = false;
     const next = entries.map((entry): SelectionEntry => {
-      if (entry.stale || containerKey(entry.ref.type, entry.ref.container) !== group) {
+      if (entry.stale || contentKey(entry.ref) !== group) {
         return entry;
       }
       const moved = type.reanchor(entry.ref, previous, doc);
