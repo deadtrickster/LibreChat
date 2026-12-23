@@ -5,6 +5,12 @@ export const IMPORTANCE_HALF_LIFE_DAYS = 7;
 /** Conversations with at most this many user turns are "quiet": they may be auto-archived. */
 export const QUIET_CONVERSATION_MAX_USER_TURNS = 1;
 
+/* The new-chat band lives in `librechat-data-provider` because the client places rows by the same
+   stored key; it is re-exported here so the ranking reads as one rule set. */
+import { NEW_CHAT_BAND_RANK, NEW_CHAT_USER_TURNS } from 'librechat-data-provider';
+
+export { NEW_CHAT_BAND_RANK, NEW_CHAT_USER_TURNS };
+
 const DAY_MS = 86_400_000;
 
 export type ImportanceInputs = {
@@ -40,6 +46,27 @@ export function computeImportanceScore(inputs: ImportanceInputs, now: Date = new
   const decay = Math.pow(0.5, ageMs / DAY_MS / IMPORTANCE_HALF_LIFE_DAYS);
 
   return Math.round(raw * decay * 10000) / 10000;
+}
+
+/**
+ * The key the ranked sidebar list pages by: the score, except for a chat that has not reached
+ * `NEW_CHAT_USER_TURNS` user turns yet, which carries `NEW_CHAT_BAND_RANK` and so pages above
+ * every scored chat. Every row in that band holds the same key, so within it the list falls
+ * through to `updatedAt` and the `_id` tie-break — a first turn, or a second, cannot move the
+ * chat down. Storing the band rather than computing it in the query keeps the sort on one
+ * indexed field, which is what lets the existing keyset cursor page it without an in-memory sort.
+ */
+export function computeImportanceRank(inputs: {
+  userTurnCount?: number | null;
+  importanceScore?: number | null;
+}): number {
+  if (count(inputs.userTurnCount) < NEW_CHAT_USER_TURNS) {
+    return NEW_CHAT_BAND_RANK;
+  }
+  /* Clamped below the band so no score can reach it. The score gains three points a user turn,
+     so a chat would need a third of a billion questions in one thread to get near, and one that
+     somehow did still pages after every new chat, which is what the band promises. */
+  return Math.min(count(inputs.importanceScore), NEW_CHAT_BAND_RANK - 1);
 }
 
 /** Characters a saved message contributes to `totalCharCount`; text is the canonical field. */
