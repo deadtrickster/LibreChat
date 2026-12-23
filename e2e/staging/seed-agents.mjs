@@ -36,6 +36,12 @@ const wanted = [
   'image_edit_mcp_imagegen',
   'render_scad_mcp_cad',
   'open_counter_mcp_counter',
+  // The games service's model-facing four. `game_move` and `game_state` are marked app-only,
+  // so they are callable from the board's frame and never appear here.
+  'game_create_mcp_games',
+  'game_get_mcp_games',
+  'game_test_mcp_games',
+  'game_play_mcp_games',
 ];
 for (let i = 0; ; i++) {
   const tools = await call('/api/mcp/tools', { token }).catch(() => ({}));
@@ -84,6 +90,13 @@ const helper = await agent('Mock Helper', 'Second agent on another model', [], '
 await agent('CAD designer', 'Designs printable parts with OpenSCAD', ['render_scad_mcp_cad']);
 // The MCP App proof: one tool, and the View it declares does the stepping.
 await agent('Counter demo', 'Opens the counter app', ['open_counter_mcp_counter']);
+// The games proof: the model authors and opens a match, the App view plays it.
+await agent('Game maker', 'Makes games and puts them on screen', [
+  'game_create_mcp_games',
+  'game_get_mcp_games',
+  'game_test_mcp_games',
+  'game_play_mcp_games',
+]);
 // An agent whose provider is out of credit: its model answers 402 on every turn.
 const broke = await agent(
   'Broke Agent',

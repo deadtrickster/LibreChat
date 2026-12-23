@@ -7,6 +7,10 @@ source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
 LIBRECHAT_IMAGE="$(image_ref "${1:-v0.8.9-19}")"
 export LIBRECHAT_IMAGE
+# The games service image. `compose up` builds it when it is missing; GAMES_BUILD=1 forces a
+# fresh one after the service changed, and GAMES_IMAGE points the stack at a prebuilt reference.
+: "${GAMES_IMAGE:=librechat-games:staging}"
+export GAMES_IMAGE
 
 docker image inspect "$LIBRECHAT_IMAGE" >/dev/null
 
@@ -19,6 +23,15 @@ mkdir -p "$STAGING_STATE"/{images,uploads,logs,data}
 chmod 700 "$STAGING_STATE"
 
 hex() { od -An -N"$1" -tx1 /dev/urandom | tr -d ' \n'; }
+
+# The games service is closed until it holds a token, and the api presents the same one.
+# The file is world-readable because the service runs as its own uid; the directory above it
+# is 700, so on this host only the owner and root can reach it. Never commit a token: this
+# file lives in $STAGING_STATE, outside the repository.
+GAMES_MCP_TOKEN=$(hex 24)
+umask 022
+printf '%s\n' "$GAMES_MCP_TOKEN" >"$STAGING_STATE/games-token"
+umask 077
 
 # A VAPID key pair for web push, minted inside the image's own node (there is none on the host).
 # The scalar is padded to 32 bytes: ECDH#getPrivateKey() drops a leading zero byte about once in
@@ -59,6 +72,8 @@ CREDS_IV=$(hex 16)
 JWT_SECRET=$(hex 32)
 JWT_REFRESH_SECRET=$(hex 32)
 ARANGO_DB=librechat_social
+# The games MCP server presents this to gamesd, which reads its half from the file above.
+GAMES_MCP_TOKEN=$GAMES_MCP_TOKEN
 LETIBOT_NOTIFY_TOKEN=$(hex 16)
 # A dead provider is re-probed every 30 s here (10 min in production), so spec 29 can watch one.
 LETIBOT_REPROBE_INTERVAL_MS=30000
@@ -89,5 +104,9 @@ cp "$STAGING_DIR/librechat.staging.yaml" "$STAGING_STATE/librechat.yaml"
 sed -i "s/__STAGING_PORT__/$STAGING_PORT/g" "$STAGING_STATE/librechat.yaml"
 
 log "starting $LIBRECHAT_IMAGE on $(staging_url)"
+if [[ "${GAMES_BUILD:-0}" == 1 ]] || ! docker image inspect "$GAMES_IMAGE" >/dev/null 2>&1; then
+	log "building $GAMES_IMAGE from services/games"
+	compose build games
+fi
 compose up -d --wait --wait-timeout 300
 log "up"
