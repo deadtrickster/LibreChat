@@ -1381,6 +1381,25 @@ html[data-input-modality='keyboard']
   outline: none !important;
 }
 
+/* A dense form opts in: on a coarse pointer every control in it takes 40px. Switches,
+ * checkboxes and sliders keep their own touch area. */
+@media (any-pointer: coarse) {
+  .touch-floor
+    :is(
+      button,
+      a[href],
+      select,
+      [role='button'],
+      input:not([type='checkbox'], [type='radio'], [type='hidden'], [type='range'], [type='file'])
+    ):not([role='switch'], [role='checkbox'], [role='slider']) {
+    min-height: 2.5rem;
+  }
+  .touch-floor
+    :is(button, [role='button']):not([role='switch'], [role='checkbox'], [role='slider']) {
+    min-width: 2.5rem;
+  }
+}
+
 /* A finger needs 40px; a mouse keeps the compact row. */
 @media (any-pointer: coarse) {
   .select-item {
