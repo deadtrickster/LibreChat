@@ -1456,6 +1456,31 @@ def head_reply(body):
         "> read: notes.txt - ok, 1| 412 passed",
         "<!-- letibot:fallback:end -->",
     ])
+    if "e2e-two-tools" in user:
+        # A run of two calls: two fences back to back, so a chat folds them into one group line.
+        second = {
+            "version": 1,
+            "id": "call_edit_2",
+            "name": "edit",
+            "target": "notes.txt",
+            "outcome": "ok",
+            "summary": "1 file",
+            "output": "",
+            "args": {"path": "notes.txt"},
+            "args_bytes": 18,
+            "args_truncated": False,
+            "output_bytes": 0,
+            "output_truncated": False,
+        }
+        second_fence = "\n".join([
+            "```letibot-tool",
+            json.dumps(second),
+            "```",
+            "<!-- letibot:fallback:start -->",
+            "> edit: notes.txt - ok, 1 file",
+            "<!-- letibot:fallback:end -->",
+        ])
+        return f"Checked the notes.\n{tool}\n{second_fence}\nBoth calls are done.\n"
     if user in ("1", "2"):
         label = HEAD_CARD["options"][int(user) - 1]["label"]
         return f"Checked the notes.\n{tool}\nThe session continues with {label}."

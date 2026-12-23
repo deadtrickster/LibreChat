@@ -2,11 +2,18 @@ import { useContext, useMemo } from 'react';
 import type { ReactNode } from 'react';
 import { getToolDisplayLabel } from '@librechat/chat';
 import { ToolCall, LetibotNoReply } from '@librechat/chat/components';
-import { parseLetibotSegments } from 'librechat-data-provider';
+import { ContentTypes, parseLetibotSegments } from 'librechat-data-provider';
 import { ChatContext, useMessageContext } from '@librechat/chat/react';
-import type { LetibotMediaContract, LetibotToolContract } from 'librechat-data-provider';
+import type {
+  LetibotMediaContract,
+  LetibotToolContract,
+  TMessageContentParts,
+} from 'librechat-data-provider';
 import { useLocalize } from '~/hooks';
 import { useToolLabelTitles } from '~/Providers/ToolLabelTitlesContext';
+import { groupSequentialToolCalls } from '~/utils/groupToolCalls';
+import ToolCallGroup from './ToolCallGroup';
+import type { PartWithIndex } from './ParallelContent';
 import { LetibotCardView, isLetibotCardSettled, legacyCardContract } from './LetibotCard';
 import { LetibotNoticeView } from './LetibotNotice';
 import DiffCard, { LetibotDiffRevealProvider } from '~/components/Letibot/DiffCard';
@@ -23,6 +30,25 @@ function outcomeStatus(outcome: string): 'completed' | 'failed' {
   return outcome === 'failed' || outcome === 'denied' || outcome === 'timeout'
     ? 'failed'
     : 'completed';
+}
+
+/**
+ * A fence as the tool-call part native grouping reads: the group header counts these and names
+ * each by its own title, and the row inside is still drawn from the fence, media and all. `idx`
+ * stays the run's own order; the group's rule (two calls, or one beside reasoning) is native's.
+ */
+function fencePart(tool: LetibotToolContract, index: number): TMessageContentParts {
+  return {
+    type: ContentTypes.TOOL_CALL,
+    tool_call: {
+      id: tool.id || `letibot-call-${index}`,
+      name: tool.name,
+      args: tool.args,
+      output: tool.output,
+      progress: 1,
+      runStepStatus: outcomeStatus(tool.outcome),
+    },
+  } as unknown as TMessageContentParts;
 }
 
 function toolIntent(tool: LetibotToolContract, label: string): string {
@@ -45,10 +71,12 @@ export function LetibotToolRow({
 }) {
   const localize = useLocalize();
   const labelTitles = useToolLabelTitles();
-  /** The fence's own wording wins: the session knows what the call was doing. Its id stays on
-   *  `name`, which is where the row's tooltip and icon read it. */
-  const label =
-    tool.label.trim() || getToolDisplayLabel(tool.name, localize, undefined, labelTitles);
+  /** The tool's own advertised title first, the fence's wording next, the humanized name last: a
+   *  person reads a title, never the raw id. */
+  const own = tool.label.trim();
+  const label = own
+    ? (labelTitles?.tools?.[tool.name] ?? own)
+    : getToolDisplayLabel(tool.name, localize, undefined, labelTitles);
   const args = JSON.stringify({ intent: toolIntent(tool, label), target: tool.target });
   const { edits } = tool;
   // A version 2 fence previews the call's arguments and output; a row whose output is drawn as
@@ -196,24 +224,68 @@ export default function LetibotMessage({
       (last, segment, index) => (segment.type === 'text' ? index : last),
       -1,
     );
-    // The media fence of a call follows that call's tool fence, so it is drawn under its row.
-    let lastTool: { tool: LetibotToolContract; at: number } | null = null;
-    const mediaAt: LetibotMediaContract[][] = [];
+    /* A run of consecutive tool fences is one native tool group: its header says how many calls
+       ran and names them by their titles, its body is the per-call rows, and the media a call made
+       stays under the row it belongs to. The rule for what folds is native's, not a copy of it. */
+    let run: { tool: LetibotToolContract; media: LetibotMediaContract[] }[] = [];
+    let lastTool: { tool: LetibotToolContract; media: LetibotMediaContract[] } | null = null;
+    const flushRun = () => {
+      const items = run;
+      lastTool = null;
+      run = [];
+      if (items.length === 0) {
+        return;
+      }
+      const parts: PartWithIndex[] = items.map((item, at) => ({
+        part: fencePart(item.tool, at),
+        idx: at,
+      }));
+      const byPart = new Map(parts.map((entry, at) => [entry.part, items[at]] as const));
+      const row = (
+        item: { tool: LetibotToolContract; media: LetibotMediaContract[] },
+        key: string,
+      ) => (
+        <LetibotToolRow
+          key={key}
+          tool={item.tool}
+          media={item.media}
+          endpoint={endpoint}
+          model={model}
+        />
+      );
+      for (const [at, group] of groupSequentialToolCalls(parts).entries()) {
+        if (group.type === 'tool-group') {
+          content.push(
+            <ToolCallGroup
+              key={`tool-group-${at}`}
+              parts={group.parts}
+              isSubmitting={submitting}
+              isLast={false}
+              showThinking={false}
+              lastContentIdx={group.parts.length - 1}
+              renderPart={(part) => {
+                const item = byPart.get(part);
+                return item ? row(item, `tool-${part.idx}`) : null;
+              }}
+            />,
+          );
+          continue;
+        }
+        const item = byPart.get(group.part.part);
+        if (item) {
+          content.push(row(item, `tool-${group.part.idx}`));
+        }
+      }
+    };
     segments.forEach((segment, index) => {
       if (segment.type === 'text') {
+        flushRun();
         content.push(
           <div key={`text-${index}`}>{renderMarkdown(segment.text, index === lastText)}</div>,
         );
       } else if (segment.type === 'tool') {
-        lastTool = { tool: segment.tool, at: content.length };
-        content.push(
-          <LetibotToolRow
-            key={`tool-${index}`}
-            tool={segment.tool}
-            endpoint={endpoint}
-            model={model}
-          />,
-        );
+        lastTool = { tool: segment.tool, media: [] };
+        run.push(lastTool);
       } else if (segment.type === 'media') {
         const fence = segment.media;
         const under =
@@ -222,18 +294,9 @@ export default function LetibotMessage({
             ? lastTool
             : null;
         if (under) {
-          const fences = [...(mediaAt[under.at] ?? []), fence];
-          mediaAt[under.at] = fences;
-          content[under.at] = (
-            <LetibotToolRow
-              key={`tool-${under.at}`}
-              tool={under.tool}
-              media={fences}
-              endpoint={endpoint}
-              model={model}
-            />
-          );
+          under.media = [...under.media, fence];
         } else {
+          flushRun();
           content.push(
             <div key={`media-${index}`} className="not-prose my-1 max-w-full min-w-0">
               <MediaCard media={fence} endpoint={endpoint} model={model} />
@@ -241,8 +304,10 @@ export default function LetibotMessage({
           );
         }
       } else if (segment.type === 'files') {
+        flushRun();
         content.push(<FilesCard key={`files-${index}`} files={segment.files} />);
       } else if (segment.type === 'notice') {
+        flushRun();
         content.push(
           <LetibotNoticeView
             key={`notice-${index}`}
@@ -252,6 +317,7 @@ export default function LetibotMessage({
           />,
         );
       } else {
+        flushRun();
         content.push(
           <LetibotCardView
             key={`card-${index}`}
@@ -263,6 +329,7 @@ export default function LetibotMessage({
         );
       }
     });
+    flushRun();
   }
 
   /* A turn that ended with nothing to read is never a blank bubble: one faint line says the

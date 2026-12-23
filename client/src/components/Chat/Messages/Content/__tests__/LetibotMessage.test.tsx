@@ -25,6 +25,31 @@ jest.mock('@librechat/chat/components', () => ({
   DialogImage: () => null,
 }));
 
+/** The native group is stood in for by what it was handed: how many calls it folds and which
+ *  names they carry. Its header and strings are native's own and are read in the staging spec. */
+jest.mock('../ToolCallGroup', () => {
+  const react = jest.requireActual('react');
+  return {
+    __esModule: true,
+    default: ({
+      parts,
+      renderPart,
+    }: {
+      parts: { part: { tool_call: { name: string } }; idx: number }[];
+      renderPart: (part: unknown, idx: number, isLast: boolean) => unknown;
+    }) =>
+      react.createElement(
+        'div',
+        {
+          'data-testid': 'tool-group',
+          'data-count': parts.length,
+          'data-names': parts.map((entry) => entry.part.tool_call.name).join(','),
+        },
+        parts.map((entry) => renderPart(entry.part, entry.idx, false)),
+      ),
+  };
+});
+
 /** The card itself has its own suite; here only where it lands matters. */
 jest.mock('~/components/Letibot/Media/MediaCard', () => ({
   __esModule: true,
@@ -98,6 +123,18 @@ const toolBlock = [
   '> read: notes.txt - ok, 1| 412 passed',
   '<!-- letibot:fallback:end -->',
 ].join('\n');
+
+/** A second call's fence: the same shape with its own id, name and output. */
+function toolBlockFor(over: Record<string, unknown>): string {
+  return [
+    '```letibot-tool',
+    JSON.stringify({ ...toolJson, ...over }),
+    '```',
+    '<!-- letibot:fallback:start -->',
+    '> edit: notes.txt - ok, 1 file',
+    '<!-- letibot:fallback:end -->',
+  ].join('\n');
+}
 
 /** The card fence as it looks mid-stream: opened, the question half arrived, never closed. */
 const streamingCard = [
@@ -412,5 +449,43 @@ describe('letibot message rendering', () => {
     renderMessage('done-marker\n```letibot-media\n{"version":1,"call_id":"call_1","items":[');
     expect(screen.queryByTestId('letibot-media')).toBeNull();
     expect(screen.getAllByTestId('md').map((el) => el.textContent)).toEqual(['done-marker']);
+  });
+
+  test('two tool fences in a row are one native group, and its body is the per-call rows', () => {
+    renderMessage(
+      [
+        'Checked the notes.',
+        toolBlock,
+        toolBlockFor({ id: 'call_edit_2', name: 'edit', target: 'notes.txt', output: '1 file' }),
+        'Both calls are done.',
+      ].join('\n'),
+    );
+    const group = screen.getByTestId('tool-group');
+    expect(group).toHaveAttribute('data-count', '2');
+    // The group carries the calls it folds by their names, and its body is our per-call rows.
+    expect(group).toHaveAttribute('data-names', 'read,edit');
+    expect(
+      within(group)
+        .getAllByTestId('native-tool')
+        .map((el) => el.getAttribute('data-name')),
+    ).toEqual(['read', 'edit']);
+  });
+
+  test('a lone fence stays its own row', () => {
+    renderMessage(toolBlock);
+    expect(screen.queryByTestId('tool-group')).toBeNull();
+    expect(screen.getAllByTestId('native-tool')).toHaveLength(1);
+  });
+
+  test('prose between two fences keeps them two rows, not one group', () => {
+    renderMessage(
+      [
+        toolBlock,
+        'One line about the next call.',
+        toolBlockFor({ id: 'call_edit_2', name: 'edit' }),
+      ].join('\n'),
+    );
+    expect(screen.queryByTestId('tool-group')).toBeNull();
+    expect(screen.getAllByTestId('native-tool')).toHaveLength(2);
   });
 });
