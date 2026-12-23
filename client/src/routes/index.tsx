@@ -22,10 +22,6 @@ import LoginLayout from './Layouts/Login';
 import dashboardRoutes from './Dashboard';
 import WithRum from '~/lib/rum/WithRum';
 import ShareEntry from './ShareEntry';
-import ChatRoute from './ChatRoute';
-import Moved from './Moved';
-import Home from './Home';
-import Root from './Root';
 
 const AuthLayout = () => (
   <AuthContextProvider>
@@ -93,8 +89,14 @@ const loadContacts = () =>
 const loadSearch = () =>
   importWithRecovery(() => import('./Search')).then((m) => ({ Component: m.default }));
 
-/** Chooses between Marketplace v2 and the v1 page by the startup flag, so every
- *  `/workspace/marketplace` address has one owner. */
+/** The signed-in shell and the chat page load on first visit, so the sign-in pages download
+ *  only what they render. */
+const loadRoot = () =>
+  importWithRecovery(() => import('./Root')).then((m) => ({ Component: m.default }));
+
+const loadChatRoute = () =>
+  importWithRecovery(() => import('./ChatRoute')).then((m) => ({ Component: m.default }));
+
 const loadMarketplace = () =>
   importWithRecovery(() => import('./MarketplaceV2')).then((m) => ({ Component: m.default }));
 
@@ -247,7 +249,7 @@ export const router = createBrowserRouter(
             },
             {
               path: '/',
-              element: <Root />,
+              lazy: loadRoot,
               children: [
                 {
                   index: true,
@@ -255,7 +257,7 @@ export const router = createBrowserRouter(
                 },
                 {
                   path: 'c/:conversationId?',
-                  element: <ChatRoute />,
+                  lazy: loadChatRoute,
                 },
                 {
                   path: 'search',
