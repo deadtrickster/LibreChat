@@ -140,10 +140,23 @@ test('the text is cut to one line and keeps the whole sentence for a phone', asy
   });
 
   const body = await screen.findByTestId('notice-body');
-  expect(body).toHaveClass('min-w-0', 'flex-1');
+  expect(body).toHaveClass('min-w-0', 'grow', 'basis-48');
   const line = body.querySelector('span');
   expect(line).toHaveClass('truncate');
   expect(line).toHaveAttribute('title', 'A sentence long enough to be cut on a phone.');
+});
+
+test('a pinned control is a phone tap target, not the 28px chip an inline notice wears', async () => {
+  renderBanner({
+    status: status({
+      notice: notice({ level: 'error', kind: 'turn_failed', text: 'The turn failed.' }),
+    }),
+  });
+
+  // jsdom has no layout, so what a unit test can hold is the role: the theme's button height, which
+  // is 40px and what the reflow gate measures, and the 40px square for the cross.
+  expect(await screen.findByTestId('notice-action-retry')).toHaveClass('h-theme-button');
+  expect(screen.getByTestId('notice-action-dismiss')).toHaveClass('size-theme-button');
 });
 
 test('an error offers Retry, which sends the last user message again once no turn runs', async () => {

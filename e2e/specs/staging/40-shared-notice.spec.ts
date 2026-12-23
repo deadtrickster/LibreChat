@@ -254,16 +254,37 @@ test('a pinned sentence longer than the banner is cut, and the cut leaves its co
   ).toBeGreaterThan(measured.shown);
   expect(measured.shown).toBeGreaterThan(40);
 
-  // And the cut leaves room: the controls sit beside the sentence, inside the banner.
+  // And the cut leaves room. Nothing sits under the sentence — beside it or on the line the banner
+  // wraps it to — every control stays inside the banner, and each is a tap target a thumb can hit.
   const sentenceBox = await sentence.boundingBox();
-  const retryBox = await retry.boundingBox();
-  const dismissBox = await dismiss.boundingBox();
   const bannerBox = await banner.boundingBox();
-  if (!sentenceBox || !retryBox || !dismissBox || !bannerBox) {
-    throw new Error('the banner or one of its parts has no box to measure');
+  if (!sentenceBox || !bannerBox) {
+    throw new Error('the banner or its sentence has no box to measure');
   }
-  expect(sentenceBox.x + sentenceBox.width).toBeLessThanOrEqual(retryBox.x + 1);
-  expect(dismissBox.x + dismissBox.width).toBeLessThanOrEqual(bannerBox.x + bannerBox.width + 1);
+  for (const [name, control] of [
+    ['Retry', retry],
+    ['Dismiss', dismiss],
+  ] as const) {
+    const controlBox = await control.boundingBox();
+    if (!controlBox) {
+      throw new Error(`${name} has no box to measure`);
+    }
+    const overlaps =
+      controlBox.x < sentenceBox.x + sentenceBox.width &&
+      controlBox.x + controlBox.width > sentenceBox.x &&
+      controlBox.y < sentenceBox.y + sentenceBox.height &&
+      controlBox.y + controlBox.height > sentenceBox.y;
+    expect(
+      overlaps,
+      `${name} sits under the sentence: ${JSON.stringify({ sentenceBox, controlBox })}`,
+    ).toBe(false);
+    expect(controlBox.width).toBeGreaterThanOrEqual(40);
+    expect(controlBox.height).toBeGreaterThanOrEqual(40);
+    expect(controlBox.x + controlBox.width).toBeLessThanOrEqual(bannerBox.x + bannerBox.width + 1);
+    expect(controlBox.y + controlBox.height).toBeLessThanOrEqual(
+      bannerBox.y + bannerBox.height + 1,
+    );
+  }
 
   await expectAlive(sam);
   await close(sam);
