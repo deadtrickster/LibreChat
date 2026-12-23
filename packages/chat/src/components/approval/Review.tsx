@@ -163,22 +163,13 @@ export const PendingToolApprovalPanel: MemoExoticComponent<
       aria-labelledby="pending-tool-approval-title"
       aria-live="polite"
     >
-      {/* A tray that holds one card per paused call: the tray carries the panel's own header and
-          footer, and each card is one decision drawn on the tray's fill. The tray shares the
-          composer's large-surface corner. */}
-      <div className="popover border-border-light bg-surface-secondary rounded-theme-surface-lg animate-in fade-in-0 slide-in-from-bottom-1 pointer-events-auto flex max-h-[70vh] flex-col gap-2 border p-2 shadow-lg duration-150 ease-out motion-reduce:animate-none">
-        <div className="flex shrink-0 items-center justify-between gap-2 ps-3.25 pe-2.25">
-          <div className="flex min-w-0 items-center gap-2">
-            <ShieldQuestion className="text-text-secondary size-3.5 shrink-0" aria-hidden="true" />
-            <p
-              id="pending-tool-approval-title"
-              className="text-text-secondary text-xs font-medium wrap-anywhere"
-            >
-              {localize(batch ? 'com_ui_review_actions' : 'com_ui_review_action', {
-                0: reviews.length,
-              })}
-            </p>
-          </div>
+      <div className="popover border-border-light bg-surface-primary-alt rounded-theme-popover pointer-events-auto flex max-h-[min(70vh,calc(100dvh-12rem))] flex-col border shadow-lg">
+        <div className="border-border-light flex shrink-0 items-center justify-between gap-2 border-b px-3 py-2">
+          <p id="pending-tool-approval-title" className="text-text-primary text-sm font-medium">
+            {localize(reviews.length === 1 ? 'com_ui_review_action' : 'com_ui_review_actions', {
+              0: reviews.length,
+            })}
+          </p>
           <TooltipAnchor
             description={localize('com_ui_collapse')}
             side="top"
