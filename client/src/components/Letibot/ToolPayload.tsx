@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 
 import copy from 'copy-to-clipboard';
 import { Check, Copy } from 'lucide-react';
 import { Button, IconButton } from '@librechat/client';
-import { formatLetibotBytes } from 'librechat-data-provider';
+import { formatLetibotChipBytes } from 'librechat-data-provider';
 import type { LetibotToolArgs, LetibotToolContract } from 'librechat-data-provider';
 import { toolRefusal, useLetibotToolQuery } from '~/data-provider/Letibot/tool';
 import { useLocalize } from '~/hooks';
@@ -134,8 +134,8 @@ export default function ToolPayload({
   const argsLoads = argsTruncated && canLoad;
   const outputLoads = showOutput && outputTruncated && canLoad;
   const copyLabel = copied ? localize('com_ui_copied') : localize('com_ui_letibot_copy_output');
-  const argsSize = formatLetibotBytes(argsBytes);
-  const outputSize = formatLetibotBytes(outputBytes);
+  const argsSize = formatLetibotChipBytes(argsBytes);
+  const outputSize = formatLetibotChipBytes(outputBytes);
 
   return (
     <div data-testid="letibot-tool-payload" className="w-full min-w-0 text-xs">

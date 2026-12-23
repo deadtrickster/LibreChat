@@ -200,6 +200,10 @@ type Seats = {
   refusalComposer: string;
   noReply: string;
   silentTurn: string;
+  mediaImage: string;
+  mediaFiles: string;
+  mediaPictures: string;
+  mediaErrors: string;
 };
 
 const header = (page: Page) => page.locator('[data-chat-pane-portal="0"] > div').first();
@@ -249,6 +253,37 @@ async function editFirstTurnAndRerun(page: Page, next: string): Promise<void> {
   await turn.getByRole('button', { name: 'Edit' }).click({ force: true });
   await page.getByTestId('message-text-editor').fill(next);
   await page.getByRole('button', { name: 'Update & rerun' }).click();
+}
+
+/** A media row on screen with its items loaded: nothing is fetched until the row is in view, so
+ *  the row is scrolled to first and every picture and clip is waited for. */
+async function settleMedia(page: Page, which: 'first' | 'last' = 'first') {
+  const rows = page.getByTestId('letibot-tool-media');
+  const row = which === 'first' ? rows.first() : rows.last();
+  await row.scrollIntoViewIfNeeded();
+  await expect(row.first()).toBeVisible();
+  await expect(row.locator('[data-status="loading"]')).toHaveCount(0, { timeout: 30_000 });
+  for (const img of await row.locator('[data-testid="letibot-media-image"] img').all()) {
+    await expect(img).toHaveJSProperty('complete', true, { timeout: 30_000 });
+  }
+  for (const video of await row.locator('[data-testid="letibot-media-video"] video').all()) {
+    await expect
+      .poll(() => video.evaluate((el) => (el as HTMLVideoElement).readyState))
+      .toBeGreaterThanOrEqual(1);
+  }
+}
+
+/** A model in the viewer: the row's bytes are fetched only once it is in view, and the viewer
+ *  card mounts only once they are there, then loads its chunk and draws; the row is scrolled to
+ *  first, then the card is waited for drawn, as the stl-stage row does. */
+async function settleMediaStl(page: Page) {
+  const model = page.getByTestId('letibot-media-model').first();
+  await model.scrollIntoViewIfNeeded();
+  await expect(model).toHaveAttribute('data-status', 'ready', { timeout: 30_000 });
+  const card = page.getByTestId('stl-card').first();
+  await card.scrollIntoViewIfNeeded();
+  await expect(card.getByTestId('stl-viewer').locator('canvas')).toBeVisible({ timeout: 30_000 });
+  await page.waitForTimeout(1_500);
 }
 
 type Feature = {
@@ -472,6 +507,54 @@ const FEATURES: Feature[] = [
     layers: chatLayers,
     focus: false,
   },
+  // The media a tool made (tool-media): the row under the tool call, not the call's own toggle.
+  {
+    id: 'media-image',
+    chat: 'mediaImage',
+    live: true,
+    cards: {},
+    arrange: (page) => settleMedia(page),
+    surface: (page) => page.getByTestId('letibot-tool-media').first(),
+    layers: chatLayers,
+  },
+  {
+    id: 'media-pictures',
+    chat: 'mediaPictures',
+    live: true,
+    cards: {},
+    arrange: (page) => settleMedia(page),
+    surface: (page) => page.getByTestId('letibot-tool-media').first(),
+    layers: chatLayers,
+  },
+  {
+    id: 'media-stl',
+    chat: 'mediaFiles',
+    live: true,
+    cards: {},
+    arrange: settleMediaStl,
+    surface: (page) => page.getByTestId('stl-card').first(),
+    layers: chatLayers,
+  },
+  {
+    id: 'media-video',
+    chat: 'mediaFiles',
+    live: true,
+    cards: {},
+    arrange: (page) => settleMedia(page, 'last'),
+    surface: (page) => page.getByTestId('letibot-tool-media').last(),
+    layers: chatLayers,
+  },
+  {
+    id: 'media-files',
+    chat: 'mediaErrors',
+    live: true,
+    cards: {},
+    arrange: (page) => settleMedia(page),
+    surface: (page) => page.getByTestId('letibot-tool-media').first(),
+    layers: chatLayers,
+    // A file name may cut to an ellipsis inside its row.
+    allowEllipsis: (page) => [page.locator('[data-testid="letibot-media-file"] span.truncate')],
+  },
 ];
 
 /** Reset the mock, list every seat, and set the open cards; seats not named end up empty. */
@@ -555,7 +638,7 @@ test.beforeAll(async ({ browser }) => {
   const existing: APIResponse[] = saved
     ? await Promise.all(Object.values(saved).map((id) => api.get(`/api/convos/${id}`)))
     : [];
-  if (saved && existing.length === 14 && existing.every((res) => res.ok())) {
+  if (saved && existing.length === 18 && existing.every((res) => res.ok())) {
     seats = saved;
     return;
   }
@@ -672,6 +755,37 @@ test.beforeAll(async ({ browser }) => {
     'silent turn e2e',
     'say nothing e2e-no-reply',
     '',
+  );
+
+  // The media a tool made: two chats replay head-api's own goldens, two are the mock's fences. The
+  // default seat: no card is raised here, so nothing waits on it.
+  made.mediaImage = await letibotChat(
+    s,
+    DEFAULT_SEATS[0],
+    'media image e2e',
+    'e2e-media-image',
+    'done-marker',
+  );
+  made.mediaFiles = await letibotChat(
+    s,
+    DEFAULT_SEATS[0],
+    'media files e2e',
+    'e2e-media-files',
+    'Files changed',
+  );
+  made.mediaPictures = await letibotChat(
+    s,
+    DEFAULT_SEATS[0],
+    'media pictures e2e',
+    'e2e-media-pictures',
+    'Paragraph 30 of the notes',
+  );
+  made.mediaErrors = await letibotChat(
+    s,
+    DEFAULT_SEATS[0],
+    'media errors e2e',
+    'e2e-media-errors',
+    'report.pdf written',
   );
 
   await seed(mock, {});

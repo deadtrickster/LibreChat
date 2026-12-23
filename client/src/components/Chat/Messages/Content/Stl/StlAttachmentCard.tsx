@@ -10,10 +10,11 @@ import { useStlModel } from './useStlModel';
 import { useInView } from './useInView';
 import { useLocalize } from '~/hooks';
 
+// A phone finger needs 40px where a pointer needs 28.
 export const ICON_BUTTON_CLASS =
-  'text-text-secondary hover:bg-surface-hover hover:text-text-primary focus-visible:ring-focus-subtle flex size-7 shrink-0 items-center justify-center rounded-md transition-colors focus-visible:ring-2 focus-visible:outline-hidden';
+  'text-text-secondary hover:bg-surface-hover hover:text-text-primary focus-visible:ring-focus-subtle flex size-7 shrink-0 items-center justify-center rounded-md transition-colors focus-visible:ring-2 focus-visible:outline-hidden max-md:size-10';
 const PRESSED_ICON_BUTTON_CLASS =
-  'bg-surface-tertiary text-text-primary hover:bg-surface-hover focus-visible:ring-focus-subtle flex size-7 shrink-0 items-center justify-center rounded-md transition-colors focus-visible:ring-2 focus-visible:outline-hidden';
+  'bg-surface-tertiary text-text-primary hover:bg-surface-hover focus-visible:ring-focus-subtle flex size-7 shrink-0 items-center justify-center rounded-md transition-colors focus-visible:ring-2 focus-visible:outline-hidden max-md:size-10';
 
 /**
  * An STL in a message: bounding box in millimetres, triangles, wireframe,
@@ -23,19 +24,24 @@ const PRESSED_ICON_BUTTON_CLASS =
  */
 export default function StlAttachmentCard({
   attachment,
+  bytes,
 }: {
   attachment: TAttachment | Partial<TFile>;
+  /** The card's bytes from somewhere other than the file route - a letibot media item - with that
+   *  route's own download; the file route is then never asked. */
+  bytes?: { load: () => Promise<Blob>; download: () => void };
 }) {
   const localize = useLocalize();
   const file = attachment as Partial<TFile>;
-  const { handleDownload } = useAttachmentLink({
+  const link = useAttachmentLink({
     href: file.filepath ?? '',
     filename: file.filename ?? '',
     file_id: file.file_id,
     user: file.user,
     source: file.source,
   });
-  const { state, model, bounds, thumbnail, handleThumbnail } = useStlModel(file);
+  const handleDownload = bytes ? () => bytes.download() : link.handleDownload;
+  const { state, model, bounds, thumbnail, handleThumbnail } = useStlModel(file, bytes?.load);
   const [wireframe, setWireframe] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [stageRef, inView] = useInView<HTMLDivElement>();
@@ -76,7 +82,10 @@ export default function StlAttachmentCard({
       data-testid="stl-card"
       className="border-border-light bg-surface-secondary my-2 flex w-full max-w-2xl flex-col overflow-hidden rounded-lg border"
     >
-      <div className="flex items-center gap-2 px-3 py-2">
+      {/* The row wraps rather than clips: a phone's card is narrower than the name, the
+          millimetres and the three 40px controls together. The readout and the controls move as
+          one group, so the name keeps its own line and nothing is cut off. */}
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 px-3 py-2">
         {thumbnail ? (
           <img
             data-testid="stl-thumbnail"
@@ -89,38 +98,40 @@ export default function StlAttachmentCard({
             <Cuboid className="text-text-secondary size-5" />
           </span>
         )}
-        <span className="min-w-0 flex-1 truncate text-sm font-medium" title={visibleFilename}>
+        <span className="min-w-32 flex-1 truncate text-sm font-medium" title={visibleFilename}>
           {visibleFilename}
         </span>
-        {dimensions != null && (
-          <span
-            data-testid="stl-dimensions"
-            title={localize('com_ui_stl_dimensions')}
-            className="text-text-secondary shrink-0 text-xs tabular-nums"
+        <span className="flex shrink-0 items-center gap-x-2">
+          {dimensions != null && (
+            <span
+              data-testid="stl-dimensions"
+              title={localize('com_ui_stl_dimensions')}
+              className="text-text-secondary text-xs tabular-nums"
+            >
+              {dimensions}
+            </span>
+          )}
+          {triangleLabel != null && (
+            <span
+              data-testid="stl-triangles"
+              className="text-text-secondary hidden shrink-0 text-xs tabular-nums sm:inline"
+            >
+              {triangleLabel}
+            </span>
+          )}
+          {wireframeButton}
+          <button
+            type="button"
+            aria-label={localize('com_ui_stl_fullscreen')}
+            title={localize('com_ui_stl_fullscreen')}
+            onClick={() => setIsFullscreen(true)}
+            disabled={state.status !== 'ready'}
+            className={ICON_BUTTON_CLASS}
           >
-            {dimensions}
-          </span>
-        )}
-        {triangleLabel != null && (
-          <span
-            data-testid="stl-triangles"
-            className="text-text-secondary hidden shrink-0 text-xs tabular-nums sm:inline"
-          >
-            {triangleLabel}
-          </span>
-        )}
-        {wireframeButton}
-        <button
-          type="button"
-          aria-label={localize('com_ui_stl_fullscreen')}
-          title={localize('com_ui_stl_fullscreen')}
-          onClick={() => setIsFullscreen(true)}
-          disabled={state.status !== 'ready'}
-          className={ICON_BUTTON_CLASS}
-        >
-          <Maximize2 className="size-4" aria-hidden="true" />
-        </button>
-        {downloadButton}
+            <Maximize2 className="size-4" aria-hidden="true" />
+          </button>
+          {downloadButton}
+        </span>
       </div>
       <div ref={stageRef} className="relative h-64 w-full sm:h-96">
         {/* One WebGL context at a time: the fullscreen dialog owns the viewer while it is open. */}
