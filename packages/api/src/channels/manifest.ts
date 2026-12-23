@@ -52,8 +52,14 @@ export function buildSlackChannelManifest(input: {
     gateway = url.toString().replace(/\/+$/, '');
   }
   const binding = `${encodeURIComponent(input.tenantId)}/${encodeURIComponent(input.channelId)}`;
-  const title = input.name.trim() || 'LibreChat';
-  const { name, description } = titlePrefix(title);
+  const title = input.name.trim() || 'letichat';
+  const name = [...title].slice(0, 35).join('');
+  const botName =
+    title
+      .toLowerCase()
+      .replace(/[^a-z0-9._-]+/g, '_')
+      .replace(/^_+|_+$/g, '')
+      .slice(0, 80) || 'librechat_agent';
   return {
     display_information: { name },
     features: {

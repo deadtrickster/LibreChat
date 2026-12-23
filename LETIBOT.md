@@ -1,6 +1,7 @@
-# LibreChat with letibot patches
+# letichat
 
-A stack on top of LibreChat v0.8.9. Each patch is one commit with its tests.
+Letichat is LibreChat with letibot patches: a stack on top of LibreChat v0.8.9, MIT licensed like
+upstream. Each patch is one commit with its tests.
 
 ## Patches
 
@@ -197,6 +198,21 @@ A stack on top of LibreChat v0.8.9. Each patch is one commit with its tests.
   `GET /api/letibot/rooms/:room/messages` and `POST /api/letibot/rooms/:room/messages` answer in
   head-api's own row and refusal codes, and `GET /api/letibot/rooms/events` is a private stream of
   the lines the room pushes. See [The box's rooms](#the-boxs-rooms).
+
+## Branding
+
+The product shows as letichat ("Letichat" at the start of a sentence). Internal names stay
+upstream's: package names, env vars, API paths, the Mongo database and the `librechat.yaml` file.
+
+- `APP_TITLE` still renames everything a user sees (tab title, login page, sidebar mark, emails,
+  the TOTP issuer, the passkey name); unset, it is `letichat`.
+- The generic footer reads "letichat, based on LibreChat <version>"; `CUSTOM_FOOTER` replaces it.
+  Settings, About keeps the "based on LibreChat (MIT)" line whatever the footer says.
+- The PWA manifest name and the page `<title>` are build-time values in `client/vite.config.ts`
+  and `client/index.html`.
+- The icon sources are `client/brand/icon.svg` (the mark, also served as `assets/logo.svg`) and
+  `client/brand/icon-maskable.svg` (full bleed, for the maskable PWA icon and the iOS touch icon).
+  `scripts/brand-icons.sh` renders every PNG in `client/public/assets` from them in a container.
 
 ## draw.io diagrams
 
