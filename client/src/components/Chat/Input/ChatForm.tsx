@@ -24,9 +24,11 @@ import {
   showStopButtonByIndex,
   turnRefusalFamily,
   useComposerRestoreHost,
+  pendingProposalEditsByConvoId,
 } from '@librechat/chat/react';
 import {
   Constants,
+  foldOperatorEdits,
   Permissions,
   PermissionTypes,
   isAgentsEndpoint,
@@ -621,8 +623,11 @@ const ChatForm = memo(function ChatForm({
     return false;
   }, [composerReserved, filesLoading, files]);
 
+  /** Proposal edits finished with Done: they ride with the next send, or send alone. */
+  const [proposalEdits, setProposalEdits] = useAtom(pendingProposalEditsByConvoId(conversationId));
+
   const { ref, ...registerProps } = methods.register('text', {
-    required: submittableFileCount === 0 && !hasReplies,
+    required: submittableFileCount === 0 && (composerReserved || proposalEdits.length === 0),
     onChange: useCallback(
       (e: React.ChangeEvent<HTMLTextAreaElement>) => {
         setTurnRefusal(null);
@@ -812,26 +817,76 @@ const ChatForm = memo(function ChatForm({
    *  queued follow-up about to start), then an ordinary send: the same route
    *  for typed, dictated, and shortcut-bound submissions. */
   const submitComposerText = useCallback(
-    (data: { text: string }): false | void =>
-      playground || !target.ready || routePending
-        ? false
-        : submitFromComposer(
-            {
-              answerMode,
-              steering,
-              submitMessage: (message) => {
-                const result = submitMessage(message);
-                if (result !== false) {
-                  clearAllDrafts(getPendingDraftId(index));
-                }
-                return result;
-              },
-              reset: () => methods.reset(),
-            },
-            data,
-          ),
-    [answerMode, steering, submitMessage, methods, index, target.ready, routePending, playground],
+    (data: { text: string }): false | void => {
+      if (!target.ready || routePending) {
+        return false;
+      }
+      /* A paused question owns the box: its answer goes alone and the edits wait. */
+      const edits = composerReserved ? [] : proposalEdits;
+      const text = foldOperatorEdits(
+        data.text ?? '',
+        edits.map((edit) => edit.text),
+      );
+      const result = submitFromComposer(
+        {
+          answerMode,
+          steering,
+          submitMessage: (message) => {
+            const sent = submitMessage(message);
+            if (sent !== false) {
+              clearAllDrafts(getPendingDraftId(index));
+            }
+            return sent;
+          },
+          reset: () => methods.reset(),
+        },
+        { ...data, text },
+      );
+      if (result !== false && edits.length > 0) {
+        const sent = new Set(edits.map((edit) => edit.key));
+        setProposalEdits((prev) => prev.filter((edit) => !sent.has(edit.key)));
+      }
+      return result;
+    },
+    [
+      answerMode,
+      steering,
+      submitMessage,
+      methods,
+      index,
+      target.ready,
+      routePending,
+      composerReserved,
+      proposalEdits,
+      setProposalEdits,
+    ],
   );
+
+  /** Done on a proposal sends it at once when nothing is typed or staged; otherwise the edit stays
+   *  a chip and goes with the person's next send, as one message. */
+  useEffect(() => {
+    if (!proposalEdits.some((edit) => edit.send)) {
+      return;
+    }
+    const typed = (methods.getValues('text') ?? '').trim() !== '';
+    const staged = files.size > 0 || composerItems.some((item) => item.kind !== 'proposal');
+    const sent =
+      !typed && !staged && !composerReserved && !isPreparingFromUrl
+        ? submitComposerText({ text: '' })
+        : false;
+    if (sent === false) {
+      setProposalEdits((prev) => prev.map((edit) => (edit.send ? { ...edit, send: false } : edit)));
+    }
+  }, [
+    proposalEdits,
+    methods,
+    files,
+    composerItems,
+    composerReserved,
+    isPreparingFromUrl,
+    submitComposerText,
+    setProposalEdits,
+  ]);
 
   return (
     <ComposerFrame

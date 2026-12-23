@@ -224,8 +224,7 @@ type Seats = {
   elsewhere: string;
   stl: string;
   mermaid: string;
-  mcpApp: string;
-  games: string;
+  proposal: string;
   refused: string;
   refusalComposer: string;
   noReply: string;
@@ -623,72 +622,123 @@ const FEATURES: Feature[] = [
     layers: chatLayers,
   },
   {
-    id: 'mcp-app-card',
-    chat: 'mcpApp',
-    // The card a tool result leaves behind: its label and one Open button, no frame yet.
-    surface: (page) => page.locator('[data-mcp-app-view]').first(),
+    id: 'proposal-view',
+    chat: 'proposal',
+    surface: (page) => page.getByTestId('proposal-card').last(),
     layers: chatLayers,
   },
   {
-    id: 'mcp-app-view',
-    chat: 'mcpApp',
-    // The mounted View: a frame on the sandbox origin that sizes itself once its handshake lands.
+    id: 'proposal-edit',
+    chat: 'proposal',
+    // The editor open on a longer draft: prose wraps in the monospace commit editor and the
+    // buttons stay on screen.
     arrange: async (page) => {
-      await page
-        .getByRole('button', { name: /^Open app/ })
-        .first()
-        .click();
-      await expect(page.locator('iframe[data-sandbox-url]').first()).toBeVisible({
-        timeout: 30_000,
-      });
-      await expect(
-        page
-          .frameLocator('iframe[data-sandbox-url]')
-          .frameLocator('iframe')
-          .getByTestId('counter-value'),
-      ).toHaveText('0', { timeout: 30_000 });
+      const card = page.getByTestId('proposal-card').last();
+      await card.getByTestId('proposal-edit').click();
+      await card
+        .getByTestId('proposal-editor')
+        .fill(
+          `Keep the return path through login\n\n${BODY_200}\n\nRefs: #12, signed-off-by the release checklist owner`,
+        );
+      await expect(card.getByTestId('proposal-done')).toBeVisible();
     },
-    surface: (page) => page.locator('iframe[data-sandbox-url]').first(),
+    surface: (page) => page.getByTestId('proposal-card').last(),
     layers: chatLayers,
-    // A frame is not a Tab stop of its own: the keyboard reaches the View through the Close button
-    // beside it, and the app's controls live in a document the check cannot walk.
-    focus: false,
-  },
-  {
-    id: 'game-app-card',
-    chat: 'games',
-    // The card a `game_play` result leaves beside the turn: its label and one Open button.
-    surface: (page) => page.locator('[data-mcp-app-view]').first(),
-    layers: chatLayers,
-  },
-  {
-    id: 'game-app-view',
-    chat: 'games',
-    // The mounted board: a 10x10 sea battle in a frame on the sandbox origin. What this row walks
-    // is the card and the chat around it — the cells inside the opaque frame are measured by
-    // 43-games-app, which is also where a phone's 40px tap targets are proved.
-    arrange: async (page) => {
-      await page
-        .getByRole('button', { name: /^Open app/ })
-        .first()
-        .click();
-      await expect(page.locator('iframe[data-sandbox-url]').first()).toBeVisible({
-        timeout: 30_000,
-      });
-      await expect(
-        page
-          .frameLocator('iframe[data-sandbox-url]')
-          .frameLocator('iframe')
-          .getByTestId('game-title'),
-      ).toHaveText('Sea battle', { timeout: 30_000 });
-    },
-    surface: (page) => page.locator('iframe[data-sandbox-url]').first(),
-    layers: chatLayers,
-    focus: false,
   },
   {
     id: 'refused-row',
     chat: 'refused',
+    live: true,
+    surface: (page) => refusalRow(page).last(),
+    layers: chatLayers,
+    focus: false,
+  },
+  {
+    id: 'turn-refusal',
+    chat: 'refusalComposer',
+    live: true,
+    // The line under the composer appears only on the page that was refused, so this row is
+    // refused on every run, in a chat cleared back to its opener first.
+    arrange: async (page) => {
+      await keepOnlyOpener('kid', conversationId(page));
+      await page.reload();
+      await expect(refusalRow(page)).toHaveCount(0, { timeout: 30_000 });
+      await editFirstTurnAndRerun(page, `composer refusal e2e ${Date.now() % 100000}`);
+      await expect(page.getByTestId('turn-refusal')).toBeVisible({ timeout: 30_000 });
+    },
+    surface: (page) => page.getByTestId('turn-refusal'),
+    layers: chatLayers,
+    focus: false,
+  },
+  {
+    id: 'no-reply',
+    chat: 'noReply',
+    live: true,
+    surface: (page) => page.getByTestId('letibot-no-reply'),
+    layers: chatLayers,
+    focus: false,
+  },
+  {
+    // The turn that saved no parts at all: the line is the whole message, mounted by the row
+    // itself rather than by a part, so it is checked on its own.
+    id: 'silent-turn',
+    chat: 'silentTurn',
+    live: true,
+    surface: (page) => page.getByTestId('letibot-no-reply'),
+    layers: chatLayers,
+    focus: false,
+  },
+  // The media a tool made (tool-media): the row under the tool call, not the call's own toggle.
+  {
+    id: 'media-image',
+    chat: 'mediaImage',
+    live: true,
+    cards: {},
+    arrange: (page) => settleMedia(page),
+    surface: (page) => page.getByTestId('letibot-tool-media').first(),
+    layers: chatLayers,
+  },
+  {
+    id: 'media-pictures',
+    chat: 'mediaPictures',
+    live: true,
+    cards: {},
+    arrange: (page) => settleMedia(page),
+    surface: (page) => page.getByTestId('letibot-tool-media').first(),
+    layers: chatLayers,
+  },
+  {
+    id: 'media-stl',
+    chat: 'mediaFiles',
+    live: true,
+    cards: {},
+    arrange: settleMediaStl,
+    surface: (page) => page.getByTestId('stl-card').first(),
+    layers: chatLayers,
+  },
+  {
+    id: 'media-video',
+    chat: 'mediaFiles',
+    live: true,
+    cards: {},
+    arrange: (page) => settleMedia(page, 'last'),
+    surface: (page) => page.getByTestId('letibot-tool-media').last(),
+    layers: chatLayers,
+  },
+  {
+    id: 'media-files',
+    chat: 'mediaErrors',
+    live: true,
+    cards: {},
+    arrange: (page) => settleMedia(page),
+    surface: (page) => page.getByTestId('letibot-tool-media').first(),
+    layers: chatLayers,
+    // A file name may cut to an ellipsis inside its row.
+    allowEllipsis: (page) => [page.locator('[data-testid="letibot-media-file"] span.truncate')],
+  },
+  {
+    id: 'rooms-list',
+    chat: 'tool',
     live: true,
     cards: {},
     before: seedRooms,
@@ -885,7 +935,7 @@ const SEATS_FILE = path.join(process.env.E2E_REPORT_DIR ?? os.tmpdir(), 'reflow-
 let seats: Seats | null = null;
 
 test.beforeAll(async ({ browser }) => {
-  /* Nineteen chats, one turn each on a cold stack: the hook's own timeout, not a test's, since the
+  /* Twenty chats, one turn each on a cold stack: the hook's own timeout, not a test's, since the
      default 120 s ran out on the last of them. */
   test.setTimeout(300_000);
   const mock = await pwRequest.newContext({ baseURL: MOCK });
@@ -896,7 +946,7 @@ test.beforeAll(async ({ browser }) => {
   const existing: APIResponse[] = saved
     ? await Promise.all(Object.values(saved).map((id) => api.get(`/api/convos/${id}`)))
     : [];
-  if (saved && existing.length === 24 && existing.every((res) => res.ok())) {
+  if (saved && existing.length === 20 && existing.every((res) => res.ok())) {
     seats = saved;
     return;
   }
@@ -996,22 +1046,8 @@ test.beforeAll(async ({ browser }) => {
     until: 'Tool finished',
   });
   made.mermaid = await startChat(s, 'draw the flow e2e-mermaid');
-  // The MCP App: one tool whose result carries a View, opened by the two rows that read this chat.
-  // The server keeps the count, and the View renders the number the tool result carried, so the
-  // count is cleared first: the row's `0` is then the number this chat was born with.
-  await mock.post('/_mock/counter');
-  const counter = await agentId(s, 'Counter demo');
-  made.mcpApp = await startChat(s, 'e2e-counter open the counter', {
-    url: `/c/new?agent_id=${counter}`,
-    until: 'Tool finished',
-  });
-  // The games App: the agent authors a 10x10 sea battle over MCP and opens the match, and the two
-  // rows above read this chat. The games service holds the state, and the cpu seat has placed its
-  // own fleet by now, so the board those rows shoot is this chat's match, in the placing phase.
-  const gameMaker = await agentId(s, 'Game maker');
-  made.games = await startChat(s, 'e2e-game a 10x10 sea battle with five ships', {
-    url: `/c/new?agent_id=${gameMaker}`,
-    until: 'Game on screen',
+  made.proposal = await startChat(s, 'write the commit message e2e-proposal', {
+    until: 'Edit it, or press Done',
   });
 
   // The media a tool made: two chats replay head-api's own goldens, two are the mock's fences. The

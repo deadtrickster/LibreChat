@@ -9,6 +9,7 @@
 const crypto = require('node:crypto');
 const mongoose = require('mongoose');
 const { v4: uuidv4 } = require('uuid');
+const { buildOperatorEdit } = require('librechat-data-provider');
 const { logger } = require('@librechat/data-schemas');
 const {
   fetchLetibotSessions,
@@ -127,21 +128,17 @@ function findSession(sessions, sessionId, seat) {
 }
 
 function editPromptText(body) {
-  const title = present(body?.title) ? body.title.trim() : body?.file || 'artifact';
-  const lines = [
-    `edited artifact ${body?.artifact_id ?? ''}: ${title} v${body?.base_version ?? '?'} -> v${body?.version ?? '?'}`,
-  ];
-  if (present(body?.file)) {
-    lines.push(`file: ${body.file}`);
-  }
-  if (present(body?.url)) {
-    lines.push(`url: ${body.url}`);
-  }
-  lines.push('', String(body?.diff ?? ''));
-  if (body?.diff_truncated) {
-    lines.push('(diff truncated)');
-  }
-  return lines.join('\n');
+  return buildOperatorEdit({
+    kind: 'artifact',
+    id: body?.artifact_id ?? '',
+    title: body?.title,
+    file: body?.file,
+    url: body?.url,
+    from: body?.base_version,
+    to: body?.version,
+    diff: body?.diff,
+    diffTruncated: !!body?.diff_truncated,
+  });
 }
 
 /** The endpoint type the edit notice goes out under: the chat's own unless it is `custom` or

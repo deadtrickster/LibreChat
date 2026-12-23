@@ -429,6 +429,23 @@ export type SaveDrawioOptions = MutationOptions<
   Error
 >;
 
+/** The next version of one proposal on a message; a restore sends the old text again. */
+export type TSaveProposalRequest = {
+  conversationId: string;
+  messageId: string;
+  id: string;
+  kind: string;
+  text: string;
+  version: number;
+};
+
+export type TSaveProposalResponse = {
+  conversationId: string;
+  messageId: string;
+  metadata?: Record<string, unknown>;
+  proposal: { kind?: string; versions: string[] };
+};
+
 export type EditArtifactOptions = MutationOptions<
   TEditArtifactResponse,
   TEditArtifactRequest,

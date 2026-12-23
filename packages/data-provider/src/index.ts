@@ -160,15 +160,5 @@ export * from './letibot';
 export * from './cards';
 
 export * from './codeSetup';
-
-export * from './agents/references';
-export * from './agents/callers';
-
-export * from './compactionHistory';
-export * from './playground';
-export * from './memory';
-export * from './types/discord';
-
-export * from './protectionPolicy';
-
-export { discordKeyManifest, discordSignedManifest } from './discordEdge';
+export * from './operatorEdit';
+export * from './proposalSelectable';

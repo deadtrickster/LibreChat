@@ -478,7 +478,7 @@ router.post('/artifact/:messageId', configMiddleware, (req, res) =>
  */
 async function readDiagramMessage(req, conversationId, messageId) {
   const fields =
-    'messageId conversationId user text content userSubmittedPaths isTemporary expiredAt';
+    'messageId conversationId user text content userSubmittedPaths isTemporary expiredAt metadata';
   const own = await db.getMessages({ messageId, conversationId, user: req.user.id }, fields);
   if (own?.[0]) {
     return own[0];
@@ -572,6 +572,108 @@ router.post('/drawio/:conversationId/:messageId', messageMutationMiddleware, asy
       return res.status(error.statusCode).json(error.body);
     }
     logger.error('Error saving a diagram:', error);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+const PROPOSAL_ID = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,39}$/;
+const PROPOSAL_TEXT_MAX = 64 * 1024;
+const PROPOSAL_VERSIONS_MAX = 50;
+
+/** Whether the message's own text carries a ```proposal fence with this id. */
+function messageHasProposal(message, id) {
+  const escaped = id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const fence = new RegExp(
+    '^ {0,3}(`{3,}|~{3,})proposal\\b[^\\n]*\\bid=["\']?' + escaped + '(?![\\w.-])',
+    'm',
+  );
+  const texts = [message.text ?? ''];
+  for (const part of Array.isArray(message.content) ? message.content : []) {
+    if (part && typeof part.text === 'string') {
+      texts.push(part.text);
+    } else if (part?.text && typeof part.text.value === 'string') {
+      texts.push(part.text.value);
+    }
+  }
+  return texts.some((text) => fence.test(text));
+}
+
+/**
+ * The person's versions of a ```proposal block, kept on the message under
+ * `metadata.proposals[id]` as `{ kind, versions: [v2, v3, ...] }`. The fence keeps the model's
+ * text as v1 and the newest version is current, so a restore is appended as a copy. Anyone who may
+ * edit the message's diagrams may edit its proposals.
+ */
+router.post('/proposal/:conversationId/:messageId', messageMutationMiddleware, async (req, res) => {
+  try {
+    const { conversationId, messageId } = req.params;
+    const { id, kind, text, version } = req.body ?? {};
+    if (typeof id !== 'string' || !PROPOSAL_ID.test(id)) {
+      return res.status(400).json({ error: 'invalid_id' });
+    }
+    if (typeof text !== 'string' || text.length > PROPOSAL_TEXT_MAX) {
+      return res.status(400).json({ error: 'invalid_text' });
+    }
+    const message = await readDiagramMessage(req, conversationId, messageId);
+    if (!message) {
+      return res.status(404).json({ error: 'Message not found' });
+    }
+    if (await rejectSubagentThreadWrite(req, res, message.conversationId)) {
+      return;
+    }
+    if (!messageHasProposal(message, id)) {
+      return res.status(409).json({ error: 'no_proposal' });
+    }
+
+    const metadata =
+      message.metadata && typeof message.metadata === 'object' ? message.metadata : {};
+    const proposals =
+      metadata.proposals && typeof metadata.proposals === 'object' ? metadata.proposals : {};
+    const stored = proposals[id] ?? {};
+    const versions = Array.isArray(stored.versions)
+      ? stored.versions.filter((v) => typeof v === 'string')
+      : [];
+    if (version !== versions.length + 2) {
+      return res.status(409).json({ error: 'version_conflict', latest: versions.length + 1 });
+    }
+    if (versions.length + 1 >= PROPOSAL_VERSIONS_MAX) {
+      return res.status(409).json({ error: 'too_many_versions' });
+    }
+    assertStoredMessageMutationAllowed(req.config?.filters, { text });
+    const entry = {
+      kind: typeof kind === 'string' ? kind.slice(0, 20) : stored.kind,
+      versions: [...versions, text],
+    };
+    const nextMetadata = { ...metadata, proposals: { ...proposals, [id]: entry } };
+
+    const reqCtx = {
+      userId: req?.user?.id,
+      isTemporary: message.isTemporary,
+      expiredAt: message.expiredAt,
+      interfaceConfig: req?.config?.interfaceConfig,
+    };
+    const saved = await db.saveMessage(
+      reqCtx,
+      {
+        messageId,
+        conversationId: message.conversationId,
+        metadata: nextMetadata,
+        /* The versions belong to the message: keeping its author keeps the message theirs. */
+        user: message.user,
+      },
+      { context: 'POST /api/messages/proposal/:conversationId/:messageId' },
+    );
+    res.status(200).json({
+      conversationId: saved?.conversationId ?? message.conversationId,
+      messageId,
+      metadata: saved?.metadata ?? nextMetadata,
+      proposal: entry,
+    });
+  } catch (error) {
+    if (isContentFilterError(error)) {
+      return res.status(error.statusCode).json(error.body);
+    }
+    logger.error('Error saving a proposal version:', error);
     res.status(500).json({ error: 'Internal server error' });
   }
 });

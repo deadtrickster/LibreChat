@@ -207,7 +207,7 @@ import { shouldGuideSkill } from '~/skills/learning';
 import { applyTurnDelivery } from './files/delivery';
 import { markProjectFile } from '~/files/rag/owner';
 import { generateArtifactsPrompt } from '~/prompts';
-import { resolveVision } from '~/endpoints/vision';
+import { proposalGuidance } from './proposals';
 import { getAgentInferencePolicy } from './input';
 import { resolveA2ATools } from './a2a/context';
 import { getProviderConfig } from '~/endpoints';
@@ -3058,6 +3058,7 @@ export async function initializeAgent(
       contributeContext(agent, ContextPartKeys.artifacts, artifactsPromptResult);
     }
   }
+  appendAdditionalInstructions(agent, proposalGuidance(isInitialAgent));
 
   let skillCount = 0;
   /**

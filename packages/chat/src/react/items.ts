@@ -1,13 +1,12 @@
 import { useMemo, useCallback } from 'react';
-import { useAtom, useSetAtom } from 'jotai';
+import { useAtom } from 'jotai';
 import {
-  pendingQuotesByConvoId,
-  pendingRepliesByConvoId,
   pendingManualSkillsByConvoId,
+  pendingProposalEditsByConvoId,
+  pendingQuotesByConvoId,
 } from './composer';
-import { replyTargetByConvoId } from './replies';
 
-export type ComposerItemKind = 'quote' | 'skill';
+export type ComposerItemKind = 'quote' | 'skill' | 'proposal';
 
 /**
  * One piece of context staged for the next submission.
@@ -47,25 +46,15 @@ export default function useComposerItems(
   const [replies, setReplies] = useAtom(pendingRepliesByConvoId(conversationId));
   const setTarget = useSetAtom(replyTargetByConvoId(conversationId));
   const [skills, setSkills] = useAtom(pendingManualSkillsByConvoId(conversationId));
+  const [proposals, setProposals] = useAtom(pendingProposalEditsByConvoId(conversationId));
 
   const removeQuoteAt = useCallback(
     (index: number) => setQuotes((prev) => prev.filter((_, i) => i !== index)),
     [setQuotes],
   );
-  const removeReply = useCallback(
-    (quote: string) => setReplies((prev) => prev.filter((entry) => entry.quote !== quote)),
-    [setReplies],
-  );
-  const editReply = useCallback(
-    (quote: string, chip: HTMLElement) =>
-      setTarget({
-        quote,
-        dictate: false,
-        touch: false,
-        origin: chip,
-        measure: () => (chip.isConnected ? chip.getBoundingClientRect() : null),
-      }),
-    [setTarget],
+  const removeProposal = useCallback(
+    (key: string) => setProposals((prev) => prev.filter((edit) => edit.key !== key)),
+    [setProposals],
   );
   const removeSkill = useCallback(
     (name: string) => setSkills((prev) => prev.filter((skill) => skill !== name)),
@@ -116,16 +105,16 @@ export default function useComposerItems(
       });
     }
 
+    for (const edit of proposals) {
+      items.push({
+        id: `proposal:${edit.key}`,
+        kind: 'proposal',
+        label: edit.label,
+        title: edit.text,
+        remove: () => removeProposal(edit.key),
+      });
+    }
+
     return items;
-  }, [
-    quotes,
-    replies,
-    skills,
-    canReply,
-    includeQuotes,
-    editReply,
-    removeQuoteAt,
-    removeReply,
-    removeSkill,
-  ]);
+  }, [quotes, skills, proposals, includeQuotes, removeQuoteAt, removeSkill, removeProposal]);
 }

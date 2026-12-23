@@ -49,9 +49,12 @@ const DIAGRAM_LANGS = new Set(['mermaid', 'drawio']);
  * fence is executable (consumes a CodeBlock index) unless it normalizes to
  * `math` or one of the diagram languages, which have dedicated renderers.
  */
+/** Fences drawn as their own block that take no index of either sequence. */
+const BLOCK_LANGS = new Set(['proposal']);
+
 const isExecutableCode = (lang: string): boolean => {
   const normalized = renderedCodeLang(lang);
-  return normalized !== 'math' && !DIAGRAM_LANGS.has(normalized);
+  return normalized !== 'math' && !DIAGRAM_LANGS.has(normalized) && !BLOCK_LANGS.has(normalized);
 };
 
 const containsDefinition = (node: MdastNode): boolean => {

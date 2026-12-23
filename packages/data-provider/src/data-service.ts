@@ -1956,6 +1956,14 @@ export const saveDrawioDiagram = async ({
   });
 };
 
+export const saveProposal = async ({
+  conversationId,
+  messageId,
+  ...body
+}: m.TSaveProposalRequest): Promise<m.TSaveProposalResponse> => {
+  return request.post(endpoints.messageProposal(conversationId, messageId), body);
+};
+
 export const branchMessage = async (
   payload: m.TBranchMessageRequest,
 ): Promise<m.TBranchMessageResponse> => {
