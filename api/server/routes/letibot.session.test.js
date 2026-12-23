@@ -63,13 +63,15 @@ const STALL = {
   model: MODEL,
 };
 
+/** head-api's own status row: the measurement is the `ctx` pair, and the route passes it through. */
 const STATUS = {
   model: MODEL,
   llm: 'mock-llm',
   state: 'running',
+  mode: 'default',
+  turn_id: 'turn-e2e-1',
   notice: STALL,
-  context_tokens: 12000,
-  context_window: 200000,
+  ctx: { resident: 12000, window: 200000, cached_pct: 42 },
 };
 
 const interrupt = (body) => request(app).post('/api/letibot/interrupt').send(body);
