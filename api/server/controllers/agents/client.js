@@ -88,6 +88,7 @@ const {
   getCodeApprovalModeSince,
   markNativeCodeToolApprovalRequests,
   markToolApprovalAllowAlways,
+  markToolApprovalValueEntry,
   resolveRunToolApprovalAllows,
   getRunMCPToolAliases,
   collectAllowAlwaysAliases,
@@ -3859,10 +3860,12 @@ class AgentClient extends BaseClient {
       this.options.agent,
       ...(this.agentConfigs?.values() ?? []),
     ]);
+    const toolApprovalPolicy = appConfig?.endpoints?.[EModelEndpoint.agents]?.toolApproval;
     const interruptPayload =
       interrupt.payload?.type === 'tool_approval'
-        ? markToolApprovalAllowAlways(
-            markNativeCodeToolApprovalRequests(interrupt.payload, reachableAgents),
+        ? markToolApprovalValueEntry(
+            markToolApprovalAllowAlways(
+              markNativeCodeToolApprovalRequests(interrupt.payload, reachableAgents),
             {
               policy: resolveAgentBuilderAllowAlwaysPolicy(
                 appConfig?.endpoints?.[EModelEndpoint.agents],
@@ -3880,9 +3883,10 @@ class AgentClient extends BaseClient {
                 tenantId: resolveRequestTenantId(this.options.req ?? {}),
                 appConfig,
               },
-              pluginHookSource: getPluginHookSource(),
-              asksEveryUse: asksEveryUse(this.options.req),
-            },
+                pluginHookSource: getPluginHookSource(),
+              },
+            ),
+            toolApprovalPolicy,
           )
         : interrupt.payload;
     const codeExecutionBinding =

@@ -3,7 +3,7 @@ const { logger, getTenantId } = require('@librechat/data-schemas');
 const { Providers, Constants: AgentConstants } = require('@librechat/agents');
 const {
   sendEvent,
-  resolveMCPConnectionStatus,
+  takeApprovalValue,
   createMCPToolApprovalMetadata,
   PENDING_STALE_MS,
   MCPOAuthHandler,
@@ -1222,6 +1222,8 @@ function createToolInstance({
 
       const customUserVars =
         config?.configurable?.userMCPAuthMap?.[`${Constants.mcp_prefix}${serverName}`];
+      /** A value the person typed on this call's approval card: taken once, never in its args. */
+      const approvalValue = takeApprovalValue(userId, toolCall.id);
 
       /**
        * The upstream-token closure is built at the request boundary (where
@@ -1250,6 +1252,7 @@ function createToolInstance({
           toolName: serverToolName,
           provider,
           toolArguments: resolvedToolArguments,
+          ...(approvalValue != null ? { approvalValue } : {}),
           options: {
             signal: derivedSignal,
           },
