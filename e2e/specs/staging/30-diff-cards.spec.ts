@@ -428,7 +428,9 @@ async function expectGoldenCards(page: Page, entry: Golden) {
   await expect(bodies.filter({ hasText: '"edits"' })).toHaveCount(0);
   await expect(bodies.filter({ hasText: 'letibot:fallback' })).toHaveCount(0);
   await expect(bodies.filter({ hasText: '```letibot' })).toHaveCount(0);
-  await expect(page.getByTestId('letibot-status').last()).toHaveAttribute('data-status', 'done');
+  // The turn ended the native way and draws no status line of its own.
+  await expect(page.getByTestId('stop-generation-button')).toHaveCount(0);
+  await expect(page.getByTestId('letibot-status')).toHaveCount(0);
 }
 
 test('a diff card shows what the golden says, and its summary jumps back to it', async ({

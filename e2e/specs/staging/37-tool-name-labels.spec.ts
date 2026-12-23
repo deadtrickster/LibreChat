@@ -80,13 +80,13 @@ async function resetMock() {
 
 test.afterAll(resetMock);
 
-test('a letibot tool row names a brave search in words and opens its output, not the raw id', async ({
+test('a letibot tool row names a brave search in words and shows the call in its panel', async ({
   browser,
 }) => {
   const alex: Session = await letibotTurn(browser, toolFence());
   const { page } = alex;
 
-  const row = page.getByTestId('letibot-tool').first();
+  const row = page.getByTestId('tool-call').first();
   await expect(row, 'the row is there').toBeVisible();
   const collapsed = (await row.innerText()).replace(/\s+/g, ' ').trim();
   expect(collapsed, 'the row names the tool by its label').toContain(LABEL);
@@ -132,6 +132,7 @@ test('a letibot tool row names a brave search in words and opens its output, not
       ).toContainText('three results');
       const expanded = await page.locator('body').innerText();
       expect(expanded, 'the raw id stays off the screen').not.toContain(RAW_ID);
+      expect(expanded, 'no fence is drawn').not.toContain('```letibot');
       await payload.scrollIntoViewIfNeeded();
       await shot(page, `letibot-tool-expanded-${viewport.name}-${theme}`);
       await button.click();
@@ -147,7 +148,7 @@ test('a fence that says what the call was doing shows that wording', async ({ br
   const alex = await letibotTurn(browser, toolFence(ownWords));
   const { page } = alex;
 
-  const row = page.getByTestId('letibot-tool').first();
+  const row = page.getByTestId('tool-call').first();
   await expect(row, 'the row is there').toBeVisible();
   const collapsed = (await row.innerText()).replace(/\s+/g, ' ').trim();
   expect(collapsed, 'the fence wording is the row label').toContain(ownWords);

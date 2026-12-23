@@ -217,10 +217,12 @@ type Feature = {
  * reads or presses anything inside it.
  */
 async function expandPanel(page: Page): Promise<Locator> {
-  const payload = page.getByTestId('tool-payload').first();
-  if (!(await payload.isVisible().catch(() => false))) {
-    await page.getByTestId('tool-call').first().click();
+  const button = page.getByTestId('tool-call').first().getByRole('button').first();
+  if ((await button.getAttribute('aria-expanded')) !== 'true') {
+    await button.click();
   }
+  await expect(button).toHaveAttribute('aria-expanded', 'true');
+  const payload = page.getByTestId('tool-payload').first();
   await expect(payload).toBeVisible();
   await settled(page, payload);
   return payload;

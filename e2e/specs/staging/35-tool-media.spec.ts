@@ -411,10 +411,9 @@ test('the image golden: the picture is an attachment after its tool row, brought
     const bodies = s.page.locator('[data-testid="message-body"]');
     await expect(bodies.filter({ hasText: '```letibot-media' })).toHaveCount(0);
     await expect(bodies.filter({ hasText: '> media:' })).toHaveCount(0);
-    await expect(s.page.getByTestId('letibot-status').last()).toHaveAttribute(
-      'data-status',
-      'done',
-    );
+    // The turn ended the native way and draws no status line of its own.
+    await expect(s.page.getByTestId('stop-generation-button')).toHaveCount(0);
+    await expect(s.page.getByTestId('letibot-status')).toHaveCount(0);
     await expectAlive(s);
   } finally {
     await mock.dispose();
@@ -545,10 +544,7 @@ test('the file golden: the STL in the 3D viewer, the clip in the browser player,
     await expect(s.page.getByTestId('file-changes')).toContainText('Files changed this turn');
     const bodies = s.page.locator('[data-testid="message-body"]');
     await expect(bodies.filter({ hasText: '```letibot-media' })).toHaveCount(0);
-    await expect(s.page.getByTestId('letibot-status').last()).toHaveAttribute(
-      'data-status',
-      'done',
-    );
+    await expect(s.page.getByTestId('letibot-status')).toHaveCount(0);
     await expectAlive(s);
   } finally {
     await mock.dispose();

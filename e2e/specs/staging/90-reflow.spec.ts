@@ -323,28 +323,29 @@ async function selectTwoNodes(page: Page, attach: boolean) {
   await page.mouse.move(0, 0);
 }
 
-/** Open (or close) the one tool row's output; the row's click toggles it. */
+/** Open (or close) the one tool row's panel; the shared row's button toggles it. */
 async function setToolExpanded(page: Page, expanded: boolean) {
-  const tool = page.getByTestId('letibot-tool').first();
-  const output = tool.locator('pre').last();
-  const isExpanded = await output.isVisible().catch(() => false);
+  const row = page.getByTestId('tool-call').first();
+  const button = row.getByRole('button').first();
+  const isExpanded = (await button.getAttribute('aria-expanded')) === 'true';
   if (isExpanded !== expanded) {
-    await tool.getByTestId('tool-call').click();
+    await button.click();
   }
+  const payload = page.getByTestId('tool-payload').first();
   if (expanded) {
-    await expect(output).toBeVisible();
+    await expect(button).toHaveAttribute('aria-expanded', 'true');
+    await expect(payload).toBeVisible();
   } else {
-    await expect(output).toBeHidden();
+    await expect(button).toHaveAttribute('aria-expanded', 'false');
   }
 }
 
 /** Show the one tool row's markdown pane: a document draws through the renderer, with no `<pre>`
  *  for the folded-row check to look for. */
 async function showMarkdownOutput(page: Page) {
-  const tool = page.getByTestId('letibot-tool').first();
-  const pane = tool.getByTestId('tool-output-markdown');
+  const pane = page.getByTestId('tool-output-markdown').first();
   if (!(await pane.isVisible().catch(() => false))) {
-    await tool.getByTestId('tool-call').click();
+    await page.getByTestId('tool-call').first().getByRole('button').first().click();
   }
   await expect(pane).toBeVisible();
 }
@@ -1032,7 +1033,7 @@ const FEATURES: Feature[] = [
     live: true,
     cards: {},
     arrange: (page) => setToolExpanded(page, false),
-    surface: (page) => page.getByTestId('letibot-tool').first(),
+    surface: (page) => page.getByTestId('tool-call').first(),
     layers: chatLayers,
   },
   {
@@ -1041,7 +1042,7 @@ const FEATURES: Feature[] = [
     live: true,
     cards: {},
     arrange: (page) => setToolExpanded(page, true),
-    surface: (page) => page.getByTestId('letibot-tool').first(),
+    surface: (page) => page.getByTestId('tool-payload').first(),
     layers: chatLayers,
   },
   {
@@ -1052,7 +1053,7 @@ const FEATURES: Feature[] = [
     live: true,
     cards: {},
     arrange: showMarkdownOutput,
-    surface: (page) => page.getByTestId('letibot-tool').first(),
+    surface: (page) => page.getByTestId('tool-output-markdown').first(),
     layers: chatLayers,
   },
   {

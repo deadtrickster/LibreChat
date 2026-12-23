@@ -144,7 +144,7 @@ test('an edit tool shows one diff card per file under its row, not the raw outpu
   // The cards hang off the row inside one group, in the order of the edits.
   expect(screen.getByTestId('letibot-tool-diffs')).toContainElement(cards[0]);
   expect(screen.getByTestId('md')).toHaveTextContent('Done.');
-  expect(screen.getByTestId('letibot-status')).toHaveAttribute('data-status', 'done');
+  expect(screen.queryByTestId('letibot-status')).toBeNull();
 });
 
 test('a file row draws its own edits, so nothing hangs under it a second time', () => {
