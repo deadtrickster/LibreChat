@@ -1,7 +1,6 @@
 import { test, expect, request as pwRequest } from '@playwright/test';
 import type { APIRequestContext, Page } from '@playwright/test';
 import { MOCK_URL, apiAs, close, open, startChat } from './helpers';
-import type { Session } from './helpers';
 
 /**
  * A server whose `roles` leaves a role out (`home`: ADMIN and ADULT) is absent for that role from
@@ -15,9 +14,15 @@ async function adminApi(): Promise<APIRequestContext> {
   return (await apiAs('alex')).api;
 }
 
-async function setRole(admin: APIRequestContext, role: string, userId: string) {
+async function joinRole(admin: APIRequestContext, role: string, userId: string) {
   const res = await admin.post(`/api/admin/roles/${role}/members`, { data: { userId } });
   expect(res.ok(), `add ${userId} to ${role}: ${res.status()} ${await res.text()}`).toBeTruthy();
+}
+
+/** Leaving a custom role puts the user back in USER. */
+async function leaveRole(admin: APIRequestContext, role: string, userId: string) {
+  const res = await admin.delete(`/api/admin/roles/${role}/members/${userId}`);
+  expect(res.ok(), `remove ${userId} from ${role}: ${res.status()}`).toBeTruthy();
 }
 
 /** ADULT with USER's permissions, so the role differs from USER only by the servers it sees. */
@@ -47,18 +52,17 @@ async function listed(api: APIRequestContext): Promise<{ servers: string; tools:
   };
 }
 
-/** The server buttons the composer's tools dialog offers. */
-async function pickerServers(page: Page): Promise<string[]> {
-  await page.goto('/c/new');
-  await page.getByRole('button', { name: 'Attach and tools' }).click();
-  const dialog = page.getByRole('dialog', { name: 'Attach and tools' });
-  await expect(dialog.getByRole('button', { name: /^CAD\b/ })).toBeVisible({ timeout: 20_000 });
-  const names = await dialog.getByRole('button').allTextContents();
-  await page.keyboard.press('Escape');
-  return names.map((n) => n.trim());
+/** The servers the MCP panel lists, each row's text starting with the server's title. */
+async function panelServers(page: Page): Promise<string[]> {
+  await page.getByRole('button', { name: 'MCP Settings' }).click();
+  const list = page.getByRole('list', { name: 'MCP Servers' });
+  await expect(list.getByRole('listitem').filter({ hasText: /^CAD/ })).toBeVisible({
+    timeout: 20_000,
+  });
+  return (await list.getByRole('listitem').allTextContents()).map((n) => n.trim());
 }
 
-async function agentWith(s: Session, tools: string[]) {
+async function agentWith(s: { api: APIRequestContext; who: string }, tools: string[]) {
   return s.api.post('/api/agents', {
     data: {
       name: `Home (${s.who})`,
@@ -100,11 +104,11 @@ test.describe('a role-gated MCP server', () => {
     const sam = await apiAs('sam');
     samId = sam.userId;
     await sam.api.dispose();
-    await setRole(admin, 'ADULT', samId);
+    await joinRole(admin, 'ADULT', samId);
   });
 
   test.afterAll(async () => {
-    await setRole(admin, 'USER', samId);
+    await leaveRole(admin, 'ADULT', samId);
     await admin.dispose();
   });
 
@@ -121,13 +125,15 @@ test.describe('a role-gated MCP server', () => {
       expect(child.servers).not.toContain('"home"');
       expect(child.tools).not.toMatch(/_mcp_home/);
 
-      expect(await pickerServers(sam.page)).toEqual(
-        expect.arrayContaining([expect.stringMatching(/^Home\b/)]),
-      );
-      const kidPicker = await pickerServers(kid.page);
+      const adultPanel = await panelServers(sam.page);
       expect(
-        kidPicker.some((n) => /^Home\b/.test(n)),
-        kidPicker.join(' | '),
+        adultPanel.some((n) => n.startsWith('Home')),
+        adultPanel.join(' | '),
+      ).toBe(true);
+      const kidPanel = await panelServers(kid.page);
+      expect(
+        kidPanel.some((n) => n.startsWith('Home')),
+        kidPanel.join(' | '),
       ).toBe(false);
     } finally {
       await close(sam, kid);
@@ -170,10 +176,25 @@ test.describe('a role-gated MCP server', () => {
       const since = Date.now() / 1000;
       const res = await agentWith(kid, ['fan_status_mcp_home']);
       if (res.ok()) {
-        const agent = (await res.json()) as { id: string };
-        await startChat(kid, 'e2e-home how is the fan', { url: `/c/new?agent_id=${agent.id}` });
-        await expect(kid.page.getByText('No home tool offered.').first()).toBeVisible();
+        const own = (await res.json()) as { id: string; tools?: string[] };
+        expect(own.tools ?? [], 'the hidden tool is not saved on her agent').not.toContain(
+          'fan_status_mcp_home',
+        );
       }
+      // An administrator's agent that holds the tool, shared with everyone.
+      const made = await agentWith({ api: admin, who: 'alex' }, ['fan_status_mcp_home']);
+      expect(made.ok(), `admin agent: ${made.status()}`).toBeTruthy();
+      const shared = (await made.json()) as { id: string; _id: string; tools?: string[] };
+      expect(shared.tools).toContain('fan_status_mcp_home');
+      const acl = await admin.put(`/api/permissions/agent/${shared._id}`, {
+        data: { updated: [], removed: [], public: true, publicAccessRoleId: 'agent_viewer' },
+      });
+      expect(acl.ok(), `share the agent: ${acl.status()} ${await acl.text()}`).toBeTruthy();
+      await startChat(kid, 'e2e-home how is the fan', {
+        url: `/c/new?agent_id=${shared.id}`,
+        // The turn stops before the model: the agent's only tool is one she may not use.
+        until: 'AGENT_EXPECTED_MCP_TOOLS_UNAVAILABLE',
+      });
       expect(await homeCalls(since), 'no call reached the home server').toEqual([]);
     } finally {
       await close(kid);
