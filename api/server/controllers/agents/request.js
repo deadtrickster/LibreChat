@@ -2421,7 +2421,9 @@ async function continueRequest({
     ].filter(Boolean);
     const eventActorMayPause =
       isHITLEnabled(agentsConfig?.toolApproval) ||
-      (!isAskUserQuestionAdminDisabled(req.config) && eventActorAgents.length > 0);
+      (scheduleId == null &&
+        !isAskUserQuestionAdminDisabled(req.config) &&
+        eventActorAgents.length > 0);
     const turnExecutionPlan = resolveAgentTurnExecutionPlan({
       conversationId,
       parentMessageId,

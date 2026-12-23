@@ -4103,7 +4103,7 @@ class AgentClient extends BaseClient {
         resolvedProgrammaticHooks: admissionToolApprovalHooks,
         pluginHookSource: getPluginHookSource(),
         askUserQuestionAdminDisabled,
-        askUserQuestionDefaultOn: true,
+        askUserQuestionDefaultOn: this.options.req?._isScheduledFire !== true,
         toolApprovalAllows: resolveRunToolApprovalAllows(
           agentsEConfig?.toolApproval,
           this.options.req?.resolvedConversation,
@@ -4114,7 +4114,7 @@ class AgentClient extends BaseClient {
         policy: effectiveToolApprovalPolicy,
         agents: topLevelAgents,
         askUserQuestionAdminDisabled,
-        askUserQuestionDefaultOn: true,
+        askUserQuestionDefaultOn: this.options.req?._isScheduledFire !== true,
       });
       const pause = await resolveRunPause({
         req: this.options.req,
@@ -4524,10 +4524,8 @@ class AgentClient extends BaseClient {
           // persists the pending action; the /resume route rebuilds + continues the run), so it
           // opts into the tool-approval wiring. Non-resumable callers (OpenAI-compat, Responses)
           // leave this off so an approval-gated tool can't pause where there's no resume path.
-          // So does a scheduled run on a deployment that could not hold its pause.
-          hitlCapable: pause.capable,
-          approvalCard: showsApprovalCard(this.options.req),
-          pauseGap: pause.missing,
+          hitlCapable: true,
+          askUserQuestionDefaultOn: this.options.req?._isScheduledFire !== true,
           toolApprovalStorage: db,
           resolvedToolApprovalHooks,
           skillLearning,
@@ -5324,7 +5322,7 @@ class AgentClient extends BaseClient {
         // The resumed run can pause AGAIN (another tool, a follow-up question), and this
         // controller owns that lifecycle, so it must keep the HITL wiring on the rebuilt run.
         hitlCapable: true,
-        approvalCard: showsApprovalCard(this.options.req),
+        askUserQuestionDefaultOn: this.options.req?._isScheduledFire !== true,
         toolApprovalStorage: db,
         reviewedToolApprovals,
         skillLearning: resolveChatSkillLearning({
