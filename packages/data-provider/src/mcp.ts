@@ -356,6 +356,8 @@ const BaseOptionsSchema = z.object({
    * server in tool lists, the picker or agents, and its calls to the server are refused.
    */
   roles: z.array(z.string().min(1)).optional(),
+  /** Display titles by tool name, for servers that send none; they win over the server's. */
+  toolTitles: z.record(z.string(), z.string().min(1)).optional(),
   /**
    * Controls server instruction behavior:
    * - undefined/not set: No instructions included (default)
@@ -688,6 +690,7 @@ const omitServerManagedFields = <T extends z.ZodObject<z.ZodRawShape>>(schema: T
     oauthPersistenceWaitTimeout: true,
     chatMenu: true,
     roles: true,
+    toolTitles: true,
     serverInstructions: true,
     requiresOAuth: true,
     oauthPrompt: true,
