@@ -1,5 +1,27 @@
+import { LETIBOT_ENDPOINT } from 'librechat-data-provider';
 import { useGetConvoIdQuery } from '~/data-provider';
 import { useChatContext } from '~/Providers';
+
+/**
+ * A letibot chat is named after its session until someone renames it, and the header's picker
+ * already says that handle: a title that is only the handle, or the handle without its box, is not
+ * said twice.
+ */
+export function titleRepeatsSession(
+  title: string,
+  endpoint?: string | null,
+  model?: string | null,
+): boolean {
+  if (endpoint !== LETIBOT_ENDPOINT || typeof model !== 'string') {
+    return false;
+  }
+  const handle = model.trim();
+  if (handle === '') {
+    return false;
+  }
+  const said = title.trim();
+  return said === handle || said === handle.split('@')[0];
+}
 
 /**
  * The open chat's title in the header. The point query re-renders on rename, while the
@@ -8,12 +30,18 @@ import { useChatContext } from '~/Providers';
 export default function ConversationTitle({ conversationId }: { conversationId: string }) {
   const { conversation } = useChatContext();
   const { data: cached } = useGetConvoIdQuery(conversationId, { enabled: false });
-  const contextTitle =
-    conversation?.conversationId === conversationId ? conversation.title : undefined;
-  const cachedTitle = cached?.conversationId === conversationId ? cached.title : undefined;
-  const title = (cachedTitle || contextTitle || '').trim();
+  const open = conversation?.conversationId === conversationId ? conversation : undefined;
+  const point = cached?.conversationId === conversationId ? cached : undefined;
+  const title = (point?.title || open?.title || '').trim();
 
   if (!title) {
+    return null;
+  }
+
+  // The name is said once: the session picker beside this slot carries it.
+  const endpoint = point?.endpoint ?? open?.endpoint;
+  const model = point?.model ?? open?.model;
+  if (titleRepeatsSession(title, endpoint, model)) {
     return null;
   }
 
