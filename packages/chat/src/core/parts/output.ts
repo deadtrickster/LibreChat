@@ -1,4 +1,8 @@
-import { hasToolCallErrorPrefix, stripToolCallErrorPrefix } from 'librechat-data-provider';
+import {
+  splitToolCallName,
+  hasToolCallErrorPrefix,
+  stripToolCallErrorPrefix,
+} from 'librechat-data-provider';
 
 /** The feedback a call gets when its input fails schema validation: the SDK
  *  returns it to the model as a plain `Error:` block closed by this sentence,
@@ -127,4 +131,102 @@ export function firstErrorLine(output: string | null | undefined): string {
     .trim();
   const newline = cleaned.indexOf('\n');
   return newline === -1 ? cleaned : cleaned.slice(0, newline).trim();
+}
+
+/** How a tool's output reads in the panel: as a markdown document, or as the text it came as. */
+export type ToolOutputFormat = 'markdown' | 'plain';
+
+/** Tools that hand back the contents of the file they were aimed at: the only ones whose output
+ *  can be a document, so an edit, a shell or a search result stays verbatim. */
+const FILE_READ_TOOLS: ReadonlySet<string> = new Set([
+  'read',
+  'read_file',
+  'readfile',
+  'read_text',
+  'file_read',
+  'view_file',
+  'cat',
+]);
+
+/** Tools whose own output is a markdown document whatever the call names: a note is markdown. */
+const DOCUMENT_TOOLS: ReadonlySet<string> = new Set(['notes', 'note', 'read_note', 'notes_read']);
+
+/** Argument keys a call names the file it read by. */
+const PATH_KEYS = ['target', 'path', 'file_path', 'filepath', 'file', 'filename', 'file_name'];
+
+/** Argument keys a call declares the type of the text it returns by. */
+const CONTENT_TYPE_KEYS = [
+  'content_type',
+  'contentType',
+  'mime_type',
+  'mimeType',
+  'mime',
+  'media_type',
+];
+
+const MARKDOWN_FILE = /\.(md|markdown|mdx)$/i;
+const MARKDOWN_TYPE = /^\s*text\/(x-)?markdown\s*(;|$)/i;
+
+function objectArgs(input: string | null | undefined): Record<string, unknown> | null {
+  if (!input) {
+    return null;
+  }
+  try {
+    const parsed: unknown = JSON.parse(input);
+    return typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed)
+      ? (parsed as Record<string, unknown>)
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+function stringArg(args: Record<string, unknown> | null, keys: readonly string[]): string {
+  if (args == null) {
+    return '';
+  }
+  for (const key of keys) {
+    const value = args[key];
+    if (typeof value === 'string' && value.trim() !== '') {
+      return value.trim();
+    }
+  }
+  return '';
+}
+
+/** A read's target leads with the action (`read shared-model.md`) and may name a line range, so
+ *  the file is the last word, without its quotes, range or trailing punctuation. */
+function namesMarkdownFile(target: string): boolean {
+  const path = target
+    .trim()
+    .replace(/:\d+(?:-\d+)?$/, '')
+    .replace(/["'`)\]]+$/, '');
+  return MARKDOWN_FILE.test(path);
+}
+
+/**
+ * Whether a call's output is a document or plain text, read from what the call says it did: its
+ * tool name, the file its target names, and any content type it declares. Never from a guess at
+ * the output's own bytes: half a shell transcript can look like a heading and still be verbatim.
+ */
+export function toolOutputFormat(call: {
+  /** The raw tool id the call carries, MCP-delimited or native. */
+  name?: string | null;
+  /** The call's arguments as the row holds them: JSON text (`target` names a letibot row's file). */
+  input?: string | null;
+}): ToolOutputFormat {
+  const args = objectArgs(call.input);
+  if (MARKDOWN_TYPE.test(stringArg(args, CONTENT_TYPE_KEYS))) {
+    return 'markdown';
+  }
+  const raw = (call.name ?? '').trim().toLowerCase();
+  const [toolName] = splitToolCallName(raw);
+  const name = toolName.toLowerCase();
+  if (DOCUMENT_TOOLS.has(name)) {
+    return 'markdown';
+  }
+  if (FILE_READ_TOOLS.has(name) && namesMarkdownFile(stringArg(args, PATH_KEYS))) {
+    return 'markdown';
+  }
+  return 'plain';
 }

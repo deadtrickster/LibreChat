@@ -1,6 +1,6 @@
 import { useState, useMemo } from 'react';
 import { ChevronDown } from 'lucide-react';
-import { getToolDisplayLabel, hasToolParams } from '@librechat/chat';
+import { getToolDisplayLabel, hasToolParams, toolOutputFormat } from '@librechat/chat';
 import { useExpandCollapse } from '@librechat/chat/components';
 import { useToolLabelTitles } from '~/Providers/ToolLabelTitlesContext';
 import { useMCPServerNames } from '~/hooks/MCP';
@@ -134,11 +134,13 @@ export default function ToolCallInfo({
   const { style: paramsExpandStyle, ref: paramsExpandRef } = useExpandCollapse(showParams);
 
   const hasParams = useMemo(() => hasToolParams(input), [input]);
+  /** What the call read decides how its output reads; the bytes are never guessed at. */
+  const format = useMemo(() => toolOutputFormat({ name, input }), [name, input]);
 
   return (
     <div className="w-full p-3">
       {name && <ToolCallDetailHeader name={name} />}
-      {output && <OutputRenderer text={output} />}
+      {output && <OutputRenderer text={output} format={format} />}
       {output && hasParams && <div className="border-border-inset my-2 border-t" />}
       {hasParams && (
         <>
