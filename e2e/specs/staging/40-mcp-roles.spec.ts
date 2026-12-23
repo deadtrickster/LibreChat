@@ -160,7 +160,11 @@ test.describe('a role-gated MCP server', () => {
       const calls = await homeCalls(since);
       expect(calls.map((c) => c.body?.params?.name)).toContain('fan_status');
       expect(calls[0].headers).toEqual({ 'x-home-role': 'ADULT', 'x-home-user': samId });
-      await expect(sam.page.getByTestId('tool-call').first()).toBeVisible();
+      const row = sam.page.getByTestId('tool-call').first();
+      await expect(row, 'the row names the tool by its configured title').toContainText(
+        'Read the fan',
+      );
+      await expect(row).not.toContainText('fan_status');
     } finally {
       await close(sam);
     }

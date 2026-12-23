@@ -41,6 +41,10 @@ mcpServers:
     url: http://mock:8000/home/mcp
     title: Home
     roles: ['ADMIN', 'ADULT']
+    # The mock sends no tool titles; spec 40 checks the chat shows these instead of the ids.
+    toolTitles:
+      fan_status: 'Read the fan'
+      fan_set: 'Set the fan speed'
     headers:
       X-Home-Role: '{{LIBRECHAT_USER_ROLE}}'
       X-Home-User: '{{LIBRECHAT_USER_ID}}'
