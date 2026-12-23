@@ -96,12 +96,56 @@ const sessionQuery = (endpoint: string, model: string, enabled: boolean) => ({
   retry: false,
 });
 
+/** A head that briefly cannot reach the daemon answers 502: worth two more tries, a refusal is not. */
+const retryUnreachable = (count: number, error: unknown) => {
+  const status = (error as { response?: { status?: number } })?.response?.status;
+  return count < 2 && (status == null || status >= 500);
+};
+
+/** The header's reads come back at most this often when the tab is shown again. */
+const HEADER_STALE_MS = 60_000;
+
+const LAST_KNOWN = 'letibot:last-known:';
+
+/** What the chip last read for this session, so a reload draws it at once and updates in place. */
+export function lastKnown<T>(kind: string, endpoint: string, model: string): T | undefined {
+  try {
+    const raw = localStorage.getItem(`${LAST_KNOWN}${kind}:${endpoint}:${model}`);
+    return raw == null ? undefined : (JSON.parse(raw) as T);
+  } catch {
+    return undefined;
+  }
+}
+
+function remember(kind: string, endpoint: string, model: string, data: unknown) {
+  try {
+    localStorage.setItem(`${LAST_KNOWN}${kind}:${endpoint}:${model}`, JSON.stringify(data));
+  } catch {
+    /* A full or blocked storage only costs the instant first draw. */
+  }
+}
+
+/**
+ * The header's reads: the last-known answer stands in until the first one arrives, a refetch keeps
+ * what is on screen until it answers, and showing the tab again refetches only once stale.
+ */
+const headerRead = <T>(kind: string, endpoint: string, model: string, enabled: boolean) => ({
+  ...sessionQuery(endpoint, model, enabled),
+  staleTime: HEADER_STALE_MS,
+  refetchOnWindowFocus: true,
+  keepPreviousData: true,
+  retry: retryUnreachable,
+  retryDelay: (attempt: number) => 500 * 2 ** attempt,
+  placeholderData: () => lastKnown<T>(kind, endpoint, model),
+  onSuccess: (data: T) => remember(kind, endpoint, model, data),
+});
+
 /** The LLMs the session can run and the one it runs now, for the header's model chip. */
 export const useLetibotModelsQuery = (endpoint: string, model: string, enabled = true) =>
   useQuery<LetibotModelsResponse>(
     letibotModelsKey(endpoint, model),
     () => fetchLetibotModels(endpoint, model),
-    { ...sessionQuery(endpoint, model, enabled), refetchOnWindowFocus: true, staleTime: 30_000 },
+    headerRead<LetibotModelsResponse>('models', endpoint, model, enabled),
   );
 
 /** The permission points and where the session stands, for the header's mode chip. */
@@ -109,7 +153,7 @@ export const useLetibotModesQuery = (endpoint: string, model: string, enabled = 
   useQuery<LetibotModesResponse>(
     letibotModesKey(endpoint, model),
     () => fetchLetibotModes(endpoint, model),
-    { ...sessionQuery(endpoint, model, enabled), refetchOnWindowFocus: true, staleTime: 30_000 },
+    headerRead<LetibotModesResponse>('modes', endpoint, model, enabled),
   );
 
 /** What the session is doing and its latest notice, polled while the chat is on screen: the status
@@ -120,6 +164,7 @@ export const useLetibotStatusQuery = (endpoint: string, model: string, enabled =
     () => fetchLetibotStatus(endpoint, model),
     {
       ...sessionQuery(endpoint, model, enabled),
+      keepPreviousData: true,
       refetchInterval: LETIBOT_STATUS_POLL_MS,
       refetchIntervalInBackground: false,
       refetchOnWindowFocus: true,

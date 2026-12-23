@@ -410,7 +410,9 @@ test('a modes list that never arrives still leaves the three points to pick', as
   const chip = await screen.findByTestId('letibot-mode-chip');
   /* Nothing was read back: a warning on the chip, the sentence in its tooltip and name, never as
      its text. */
-  await waitFor(() => expect(chip).toHaveAttribute('data-state', 'error'));
+  await waitFor(() => expect(chip).toHaveAttribute('data-state', 'error'), {
+    timeout: 5_000,
+  });
   expect(chip.textContent).toBe('Mode');
   expect(chip).toHaveAttribute('title', 'The mode could not be read');
   expect(chip).toHaveAttribute('aria-label', 'Mode: The mode could not be read');
@@ -436,7 +438,9 @@ test('a model list that could not be read says so and retries', async () => {
   renderChips();
   /* The chip shows a warning and its own name; the sentence is its tooltip, name and menu row. */
   const chip = await screen.findByTestId('letibot-model-chip');
-  await waitFor(() => expect(chip).toHaveAttribute('data-state', 'error'));
+  await waitFor(() => expect(chip).toHaveAttribute('data-state', 'error'), {
+    timeout: 5_000,
+  });
   expect(chip.textContent).toBe('Model');
   expect(chip).not.toHaveTextContent('could not be read');
   expect(chip).toHaveAttribute('title', 'The model list could not be read');
@@ -520,8 +524,33 @@ test('the chips in their loading state show no unfilled placeholder', async () =
 test('the chips after a failed read show no unfilled placeholder', async () => {
   mockGet.mockImplementation(() => Promise.reject({ response: { status: 502 } }));
   const { container } = renderChips();
-  await waitFor(() =>
-    expect(screen.getByTestId('letibot-mode-chip')).toHaveAttribute('data-state', 'error'),
+  await waitFor(
+    () => expect(screen.getByTestId('letibot-mode-chip')).toHaveAttribute('data-state', 'error'),
+    { timeout: 5_000 },
   );
   expect(placeholdersIn(container)).toEqual([]);
+});
+
+test('a reload draws the last-known value at once, and the answer updates it in place', async () => {
+  localStorage.setItem(
+    'letibot:last-known:models:letibot:artifacts@box1',
+    JSON.stringify({ ...models(), current: 'glm-5.4' }),
+  );
+  const settle: { models?: (value: LetibotModelsResponse) => void } = {};
+  const getRest = mockGet.getMockImplementation() as (url: string) => Promise<unknown>;
+  mockGet.mockImplementation((url: string) =>
+    url.includes('/api/letibot/models')
+      ? new Promise<LetibotModelsResponse>((resolve) => (settle.models = resolve))
+      : getRest(url),
+  );
+  renderChips();
+  const chip = screen.getByTestId('letibot-model-chip');
+  expect(chip).toHaveAttribute('data-state', 'value');
+  expect(chip).toHaveTextContent('GLM 5.4');
+  settle.models?.(models());
+  await waitFor(() => expect(chip).toHaveTextContent('DeepSeek V4.1 Flash'));
+  expect(
+    JSON.parse(localStorage.getItem('letibot:last-known:models:letibot:artifacts@box1') ?? '{}')
+      .current,
+  ).toBe('deepseek-v4.1-flash');
 });
