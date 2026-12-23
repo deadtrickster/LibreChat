@@ -65,23 +65,31 @@ describe('isImageAttachment', () => {
 
 describe('isVideoAttachment', () => {
   it('takes a clip by its type or its file name, once it has a path to read', () => {
-    expect(isVideoAttachment(baseAttachment({ type: 'video/mp4' }))).toBe(true);
+    expect(isVideoAttachment(baseAttachment({ type: 'video/mp4' } as Partial<TAttachment>))).toBe(
+      true,
+    );
     expect(isVideoAttachment(baseAttachment({ filename: 'clip.mp4' }))).toBe(true);
     expect(isVideoAttachment(baseAttachment({ filename: 'clip.mp4', filepath: '' }))).toBe(false);
-    expect(isVideoAttachment(baseAttachment({ filename: 'shot.png', type: 'image/png' }))).toBe(
-      false,
-    );
+    expect(
+      isVideoAttachment(
+        baseAttachment({ filename: 'shot.png', type: 'image/png' } as Partial<TAttachment>),
+      ),
+    ).toBe(false);
   });
 });
 
 describe('isAudioAttachment', () => {
   it('takes a sound by its type or its file name, once it has a path to read', () => {
-    expect(isAudioAttachment(baseAttachment({ type: 'audio/mpeg' }))).toBe(true);
+    expect(
+      isAudioAttachment(baseAttachment({ type: 'audio/mpeg' } as Partial<TAttachment>)),
+    ).toBe(true);
     expect(isAudioAttachment(baseAttachment({ filename: 'take.wav' }))).toBe(true);
     expect(isAudioAttachment(baseAttachment({ filename: 'take.wav', filepath: '' }))).toBe(false);
-    expect(isAudioAttachment(baseAttachment({ filename: 'clip.mp4', type: 'video/mp4' }))).toBe(
-      false,
-    );
+    expect(
+      isAudioAttachment(
+        baseAttachment({ filename: 'clip.mp4', type: 'video/mp4' } as Partial<TAttachment>),
+      ),
+    ).toBe(false);
   });
 });
 
