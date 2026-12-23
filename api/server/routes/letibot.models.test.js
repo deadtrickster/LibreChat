@@ -257,6 +257,7 @@ describe('GET /api/letibot/status', () => {
     notice: { text: 'waiting on a card' },
     context_tokens: 41234,
     context_window: 262144,
+    priority: { set: 'auto', effective: null },
   };
 
   test('reads the session status with the requesting user key', async () => {
@@ -279,6 +280,7 @@ describe('GET /api/letibot/status', () => {
       notice: null,
       context_tokens: null,
       context_window: null,
+      priority: { set: 'auto', effective: null },
     });
   });
 
