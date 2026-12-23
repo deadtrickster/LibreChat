@@ -772,6 +772,18 @@ def reply_plan(body):
     if after_tool_result(messages):
         return None, "Tool finished: e2e tool result received.", None
 
+    if "e2e-counter" in low:
+        name = find_tool(body, "open_counter")
+        if name:
+            return None, None, (name, {"key": COUNTER_KEY})
+
+    # `e2e-approve`: a native call the staging config makes the person approve.
+    if "e2e-approve" in low:
+        name = find_tool(body, "approval_probe")
+        if name:
+            return None, None, (name, {"command": "git push origin main"})
+        return None, "The approval probe is not offered to this agent.", None
+
     # `e2e-ask`: a native chat's ask tool pauses the run; the card the dock shows is the same
     # shape a letibot session's question card is. The app offers ask to every agent by default.
     if "e2e-ask" in low:
@@ -1879,6 +1891,20 @@ IMAGE_TOOLS = [
 ]
 
 
+# The approval probe: one tool the staging config makes the person approve before it runs.
+PROBE_TOOLS = [
+    {
+        "name": "approval_probe",
+        "description": "Run a command once the person approves it.",
+        "inputSchema": {"type": "object", "properties": {"command": {"type": "string"}}, "required": ["command"]},
+    },
+]
+
+
+def approval_probe_result(args):
+    return {"content": [{"type": "text", "text": f"Probe ran: {(args or {}).get('command', '')}"}]}
+
+
 def cad_result(args):
     name = (args or {}).get("name") or "e2e-cube"
     b64 = lambda b: base64.b64encode(b).decode()
@@ -2189,6 +2215,7 @@ def counter_increment_result(args):
 
 MCP_SERVERS = {
     "/cad/mcp": ("e2e-cad", CAD_TOOLS, {"render_scad": cad_result}),
+    "/probe/mcp": ("e2e-probe", PROBE_TOOLS, {"approval_probe": approval_probe_result}),
     "/imagegen/mcp": (
         "e2e-imagegen",
         IMAGE_TOOLS,

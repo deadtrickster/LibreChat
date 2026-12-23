@@ -230,6 +230,11 @@ type Seats = {
   refusalComposer: string;
   noReply: string;
   silentTurn: string;
+  mediaImage: string;
+  mediaFiles: string;
+  mediaPictures: string;
+  mediaErrors: string;
+  nativeApproval: string;
 };
 
 const header = (page: Page) => page.locator('[data-chat-pane-portal="0"] > div').first();
@@ -237,6 +242,10 @@ const composer = (page: Page) => page.getByTestId('composer-surface').first();
 const dock = (page: Page) => page.getByTestId('card-dock');
 const island = (page: Page) => page.getByTestId('card-island');
 const chatLayers = (page: Page) => [header(page), island(page), dock(page), composer(page)];
+/** A native call waiting on the person: its card in the transcript and its review above the composer. */
+const approvalCard = (page: Page) => page.getByTestId('tool-approval').last();
+const approvalReview = (page: Page) =>
+  page.locator('[role="region"][aria-labelledby="pending-tool-approval-title"]');
 /** Open (or close) the one tool row's output; the row's click toggles it. */
 async function setToolExpanded(page: Page, expanded: boolean) {
   const tool = page.getByTestId('letibot-tool').first();
@@ -769,6 +778,20 @@ const FEATURES: Feature[] = [
       page.locator('[role="menu"]').filter({ has: page.locator('#letibot-priority-background') }),
     layers: chatLayers,
   },
+  {
+    // A native MCP call held for approval: the card in the transcript, with its decision buttons.
+    id: 'approval-card',
+    chat: 'nativeApproval',
+    surface: approvalCard,
+    layers: chatLayers,
+  },
+  {
+    // The same call's review above the composer, which must stay under the header at 844x390.
+    id: 'approval-review',
+    chat: 'nativeApproval',
+    surface: approvalReview,
+    layers: chatLayers,
+  },
 ];
 
 /** Reset the mock, list every seat, and set the open cards; seats not named end up empty. */
@@ -845,6 +868,18 @@ const letibotKey = async (api: APIRequestContext) => {
   expect(key.ok(), `store key: ${key.status()}`).toBeTruthy();
 };
 
+/** A native chat with the probe agent, left paused on its call until someone answers it. */
+async function nativePause(s: Session, agent: string, prompt: string): Promise<string> {
+  await s.page.goto(`/c/new?agent_id=${agent}`);
+  await expect(s.page.getByTestId('text-input')).toBeVisible();
+  await send(s.page, prompt);
+  await s.page.waitForURL(/\/c\/(?!new)[^/?#]+/, { timeout: 60_000 });
+  await expect(approvalCard(s.page).or(approvalReview(s.page)).first()).toBeVisible({
+    timeout: 60_000,
+  });
+  return conversationId(s.page);
+}
+
 /** The chats survive worker restarts through this file: a failing test starts the next worker. */
 const SEATS_FILE = path.join(process.env.E2E_REPORT_DIR ?? os.tmpdir(), 'reflow-seats.json');
 let seats: Seats | null = null;
@@ -861,7 +896,7 @@ test.beforeAll(async ({ browser }) => {
   const existing: APIResponse[] = saved
     ? await Promise.all(Object.values(saved).map((id) => api.get(`/api/convos/${id}`)))
     : [];
-  if (saved && existing.length === 23 && existing.every((res) => res.ok())) {
+  if (saved && existing.length === 24 && existing.every((res) => res.ok())) {
     seats = saved;
     return;
   }
@@ -1008,6 +1043,14 @@ test.beforeAll(async ({ browser }) => {
     'media errors e2e',
     'e2e-media-errors',
     'report.pdf written',
+  );
+
+  // A native chat paused on the probe's call. A pause stays open until answered, so every row
+  // reloads the same waiting card.
+  made.nativeApproval = await nativePause(
+    s,
+    await agentId(s, 'Approval Probe'),
+    'e2e-approve reflow row',
   );
 
   await seed(mock, {});
