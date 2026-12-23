@@ -298,3 +298,35 @@ async fn a_level_solved_through_the_frame_records_moves_and_time() {
         "the record carries the service's time: {rec}"
     );
 }
+
+#[tokio::test]
+async fn the_grid_push_board_is_three_dimensional_and_carries_its_engine() {
+    let srv = start_mcp("app-3d");
+    let c = client();
+    let html = document(&c, &srv.base).await;
+    // three.js travels inside the document: the frame has no origin to load
+    // a script from, so an engine that is not inlined is no engine.
+    assert!(
+        html.contains("<script data-engine=\"three\">"),
+        "three.js is inlined in its own script"
+    );
+    assert!(html.contains("WebGLRenderer"), "the inlined engine renders");
+    assert!(
+        html.contains("REVISION"),
+        "the inlined engine is three.js itself"
+    );
+    let body = renderer_body(&html, "grid-push");
+    for needle in [
+        "THREE.WebGLRenderer",
+        "orbit",
+        "chase",
+        "touch-action",
+        "'undo'",
+        "'restart'",
+    ] {
+        assert!(
+            body.contains(needle),
+            "the grid-push renderer is missing {needle}"
+        );
+    }
+}
