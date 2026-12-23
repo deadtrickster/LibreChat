@@ -82,8 +82,10 @@ So the baseline for a client/chat typecheck on this box is 5 + 4, not zero.
 
 `e2e/specs/staging/37-tool-name-labels.spec.ts`: the mock's `/_mock/head/tool` fence carries
 `brave_web_search`, message `1` answers with the fence and no card, and the spec asserts the row
-says `Web Search`, that no `body` text says `brave_web_search`, and that the expanded detail's
-`code` still carries the id. A second row seeds `label:` and asserts the fence's own wording wins.
+says `Web Search`, that no `body` text says `brave_web_search`, and — since the tool-payloads merge
+gave the letibot row a payload panel as its expanded body — that the panel carries the call's
+output and still no raw id on screen. A second row seeds `label:` and asserts the fence's own
+wording wins.
 
 Run on its own stack (3430/3431, project `librechat-staging-r720`, state
 `~/.local/state/librechat-staging-r720`, shots in `~/parity-shots/r720/raw`):
@@ -105,7 +107,9 @@ this box; `~/bin/artifactd` is the unrelated artifact host). The frontend build 
 
 On image `c07461be4d3f` (`BUILD_COMMIT` = the branch tip): **2 passed**. The collapsed row reads
 `Web Search: letibot harness · ok`, no text on the page — transcript, composer, dock — contains
-`brave_web_search`, and the expanded detail's `code` still shows the id.
+`brave_web_search`, and the expanded detail's `code` still shows the id. (On rc-31 the expanded
+body of a letibot row is `ToolPayload`, not the host's detail header, so the raw id is on screen
+nowhere at all — R720 allows the id in a technical slot, it does not require one.)
 
 The reflow rows were re-run with the same stack (`… run.sh v0.8.9-30-r720 90-reflow -g tool-row`,
 32 cells): **unchanged from `REFLOW-BASELINE.md`**, cell for cell and reason for reason —

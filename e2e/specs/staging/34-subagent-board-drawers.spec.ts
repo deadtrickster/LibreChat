@@ -216,23 +216,22 @@ const sheetAt = (width: number) => width < 868;
 
 /**
  * Open the drawer through its one entry point: the chip in the header's session controls from md,
- * the same chip as the first item of the phone's session menu below it. `tab` is the tab it opens
- * on; the chip opens the subagents, the board is a click away.
+ * and below it — where the header is in drawer mode (768 and under) and the chips are gone — the
+ * same item as the first row of the header's one overflow menu. `tab` is the tab it opens on; the
+ * chip opens the subagents, the board is a click away.
  */
 async function openDrawer(page: Page, tab: 'subagents' | 'board' = 'subagents') {
-  if (
-    await page
-      .getByTestId('letibot-session-menu')
-      .isVisible()
-      .catch(() => false)
-  ) {
-    await page.getByTestId('letibot-session-menu').click();
-    await page.getByRole('menuitem', { name: /^Subagents/ }).click();
+  const chip = page.getByTestId('letibot-drawer-open');
+  if (await chip.isVisible().catch(() => false)) {
+    await chip.click();
+  } else {
+    await page.getByTestId('header-overflow-menu').click();
+    const item = page.locator('[role="menuitem"]#letibot-drawer-open');
+    await expect(item, 'the overflow menu carries the session drawer row').toBeVisible();
+    await item.click();
     /* The menu closes on the choice, but its popover leaves the DOM a moment later; a screenshot
        taken in between shows a menu that is no longer there, over the drawer. */
     await expect(page.locator('[role="menu"]').filter({ hasText: 'Subagents' })).toBeHidden();
-  } else {
-    await page.getByTestId('letibot-drawer-open').click();
   }
   await expect(drawer(page)).toBeVisible();
   if (tab !== 'subagents') {
