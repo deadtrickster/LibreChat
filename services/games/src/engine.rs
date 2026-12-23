@@ -12,7 +12,9 @@
 
 use std::time::{Duration, Instant};
 
-use rquickjs::{Context, EvalOptions, Function, Runtime, Value as JsValue};
+use rquickjs::context::EvalOptions;
+use rquickjs::{Context, Function, Runtime, Value as JsValue};
+use serde::Deserialize;
 use serde_json::Value;
 
 use crate::error::EngineError;
@@ -32,6 +34,30 @@ pub const STATE_LIMIT_BYTES: usize = 256 * 1024;
 /// The Rust-thread stack the sandbox runs on. QuickJS enforces its own
 /// 512 KB limit inside this; the extra room is for QuickJS' own C frames.
 const HOST_THREAD_STACK: usize = 4 * 1024 * 1024;
+
+/// The shape of a game, as the `Meta` call reports it. The server keeps
+/// this per (game, version) and uses it to route and check moves without
+/// entering the sandbox again.
+#[derive(Debug, Clone, Deserialize)]
+pub struct GameMeta {
+    pub name: String,
+    pub players: PlayersMeta,
+    pub moves: std::collections::HashMap<String, MoveMeta>,
+    pub options: Option<Value>,
+    #[serde(default)]
+    pub has_bot: bool,
+}
+
+#[derive(Debug, Clone, Copy, Deserialize)]
+pub struct PlayersMeta {
+    pub min: i64,
+    pub max: i64,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct MoveMeta {
+    pub args: Value,
+}
 
 /// One sandbox invocation.
 #[derive(Debug, Clone, Copy)]
@@ -81,7 +107,8 @@ impl Engine {
         // guard only catches a QuickJS binding bug, reported as a crash.
         let joined = std::thread::Builder::new()
             .stack_size(HOST_THREAD_STACK)
-            .spawn(move || run_isolated(&src, seed, deadline, kind, payload));
+            .spawn(move || run_isolated(&src, seed, deadline, kind, payload))
+            .map(|handle| handle.join());
         match joined {
             Ok(Ok(inner)) => inner,
             Ok(Err(_panic)) => Err(EngineError::Crash(
@@ -242,10 +269,8 @@ fn run_isolated(
         ctx.with(|ctx| {
             ctx.eval::<JsValue, _>(format!("globalThis.__seed = {seed};\n{PRELUDE}"))
                 .map_err(|e| classify(&ctx, &e, true, deadline))?;
-            let rules_opts = EvalOptions {
-                filename: Some("rules.js".to_owned()),
-                ..Default::default()
-            };
+            let mut rules_opts = EvalOptions::default();
+            rules_opts.filename = Some("rules.js".to_owned());
             ctx.eval_with_options::<JsValue, _>(src, rules_opts)
                 .map_err(|e| classify(&ctx, &e, true, deadline))?;
             ctx.eval::<JsValue, _>(HARNESS)
@@ -324,9 +349,9 @@ fn exception_text(thrown: &JsValue) -> String {
         obj.get::<_, Option<String>>("message")
             .ok()
             .flatten()
-            .unwrap_or_else(|| thrown.display().to_string())
+            .unwrap_or_else(|| value_text(thrown))
     } else {
-        thrown.display().to_string()
+        value_text(thrown)
     };
     // QuickJS puts the throw site in `.stack`; the first frame from the
     // author's own file is the line they need.
@@ -338,6 +363,17 @@ fn exception_text(thrown: &JsValue) -> String {
         }
     }
     text
+}
+
+/// A thrown value with no `message` property: a JS string reads as itself,
+/// anything else as QuickJS' own debug rendering (`42`, `[object Object]`).
+fn value_text(thrown: &JsValue) -> String {
+    if let Some(s) = thrown.as_string() {
+        if let Ok(s) = s.to_string() {
+            return s;
+        }
+    }
+    format!("{thrown:?}")
 }
 
 fn truncate(s: &str, max: usize) -> String {
