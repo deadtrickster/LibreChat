@@ -46,7 +46,10 @@ test('an MCP App opens, steps its counter through the host, and keeps the user o
 
   // The tool's App arrives as a View card beside the tool call, not yet mounted.
   await expect(card(page), 'the App card the tool result carries').toBeVisible();
-  await page.getByRole('button', { name: /^Open app/ }).first().click();
+  await page
+    .getByRole('button', { name: /^Open app/ })
+    .first()
+    .click();
 
   // The proxy document sits on the loopback IP while the page is on `localhost`: same container,
   // different origin, which is what the MCP Apps spec requires of a web host.
