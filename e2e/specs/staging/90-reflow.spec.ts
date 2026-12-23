@@ -171,6 +171,7 @@ type Seats = {
   stl: string;
   mermaid: string;
   mcpApp: string;
+  games: string;
   refused: string;
   refusalComposer: string;
   noReply: string;
@@ -428,6 +429,38 @@ const FEATURES: Feature[] = [
     focus: false,
   },
   {
+    id: 'game-app-card',
+    chat: 'games',
+    // The card a `game_play` result leaves beside the turn: its label and one Open button.
+    surface: (page) => page.locator('[data-mcp-app-view]').first(),
+    layers: chatLayers,
+  },
+  {
+    id: 'game-app-view',
+    chat: 'games',
+    // The mounted board: a 10x10 sea battle in a frame on the sandbox origin. What this row walks
+    // is the card and the chat around it — the cells inside the opaque frame are measured by
+    // 41-games-app, which is also where a phone's 40px tap targets are proved.
+    arrange: async (page) => {
+      await page
+        .getByRole('button', { name: /^Open app/ })
+        .first()
+        .click();
+      await expect(page.locator('iframe[data-sandbox-url]').first()).toBeVisible({
+        timeout: 30_000,
+      });
+      await expect(
+        page
+          .frameLocator('iframe[data-sandbox-url]')
+          .frameLocator('iframe')
+          .getByTestId('game-title'),
+      ).toHaveText('Sea battle', { timeout: 30_000 });
+    },
+    surface: (page) => page.locator('iframe[data-sandbox-url]').first(),
+    layers: chatLayers,
+    focus: false,
+  },
+  {
     id: 'refused-row',
     chat: 'refused',
     live: true,
@@ -635,6 +668,14 @@ test.beforeAll(async ({ browser }) => {
   made.mcpApp = await startChat(s, 'e2e-counter open the counter', {
     url: `/c/new?agent_id=${counter}`,
     until: 'Tool finished',
+  });
+  // The games App: the agent authors a 10x10 sea battle over MCP and opens the match, and the two
+  // rows above read this chat. The games service holds the state, and the cpu seat has placed its
+  // own fleet by now, so the board those rows shoot is this chat's match, in the placing phase.
+  const gameMaker = await agentId(s, 'Game maker');
+  made.games = await startChat(s, 'e2e-game a 10x10 sea battle with five ships', {
+    url: `/c/new?agent_id=${gameMaker}`,
+    until: 'Game on screen',
   });
 
   // The line a refused turn leaves: a shared chat answers only when the bot is mentioned, so a
