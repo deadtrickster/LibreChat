@@ -125,7 +125,7 @@ const CollapsibleText: NamedExoticComponent<CollapsibleTextProps> = memo(functio
           }}
           aria-expanded={expanded}
           aria-controls={contentId}
-          className="mt-1"
+          className="touch:min-h-10 mt-1"
         >
           {expanded ? (
             <ChevronUp className="h-3.5 w-3.5" aria-hidden="true" />
