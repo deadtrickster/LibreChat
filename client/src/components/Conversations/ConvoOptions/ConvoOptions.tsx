@@ -64,7 +64,6 @@ function ConvoOptions({
   const menuId = useId();
   const menuButtonRef = useRef<HTMLButtonElement>(null);
   const deleteButtonRef = useRef<HTMLButtonElement>(null);
-  const inviteButtonRef = useRef<HTMLButtonElement>(null);
   const [showDeleteDialog, setShowDeleteDialog] = useState(false);
   const [showInviteDialog, setShowInviteDialog] = useState(false);
   /* Read the social flag from the query every surface shares, not from a context a row
@@ -142,7 +141,6 @@ function ConvoOptions({
         icon: <UserPlus className="icon-sm text-text-primary me-2" aria-hidden="true" />,
         ariaHasPopup: 'dialog' as const,
         hideOnClick: false,
-        ref: inviteButtonRef,
         render: (props) => <button {...props} />,
       },
       {
@@ -241,7 +239,9 @@ function ConvoOptions({
         autoFocusOnShow={true}
         className="z-[125]"
         unmountOnHide={true}
-        isOpen={isPopoverActive}
+        /* The menu steps aside for the invite dialog; the row keeps its open state, so the
+           trigger stays visible for the dialog to return focus to. */
+        isOpen={isPopoverActive && !showInviteDialog}
         setIsOpen={setIsPopoverActive}
         trigger={
           <Ariakit.MenuButton
@@ -281,7 +281,7 @@ function ConvoOptions({
               setIsPopoverActive(false);
             }
           }}
-          triggerRef={inviteButtonRef}
+          triggerRef={menuButtonRef}
         />
       )}
       {showDeleteDialog && (
