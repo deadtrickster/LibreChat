@@ -402,7 +402,8 @@ html {
 .dark {
   --brand-purple: 171 104 255;
   --avatar-fill: 121 137 255;
-  --avatar-text: 255 255 255;
+  /* Initials are text: white on this fill is 3.07:1. */
+  --avatar-text: var(--gray-900);
   --avatar-placeholder: var(--surface-tertiary);
   --avatar-edge: 240 246 252;
   --illustration-subtle: 175 193 255;
