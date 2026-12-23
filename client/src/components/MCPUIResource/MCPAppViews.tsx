@@ -9,7 +9,7 @@ import React, {
   useState,
 } from 'react';
 import { Button } from '@librechat/client';
-import { AppSuppressionContext } from '@librechat/chat/react';
+import { getToolDisplayLabel } from '@librechat/chat';
 import type { TAttachment, UIResource } from 'librechat-data-provider';
 import type { MCPAppResourceOccurrence } from '~/utils/mcpApps';
 import { useMCPAppsHost, useMCPAppViewAtCapacity } from '~/Providers/MCPAppsPolicyContext';
@@ -151,6 +151,8 @@ const MCPAppView = React.memo(function MCPAppView({
     setAtCapacity(false);
     setOpened(true);
   };
+  /** The card says what the App is; the tool id it came from stays the tooltip. */
+  const label = app.toolName ? getToolDisplayLabel(app.toolName, localize) : '';
   if (unavailable) {
     return (
       <div
@@ -174,7 +176,9 @@ const MCPAppView = React.memo(function MCPAppView({
         />
       ) : (
         <div className="border-border-light bg-surface-secondary text-text-secondary flex min-h-16 items-center gap-3 rounded-lg border px-4 py-3 text-sm">
-          <span className="min-w-0 flex-1 truncate">{app.toolName}</span>
+          <span className="min-w-0 flex-1 truncate" title={app.toolName}>
+            {label}
+          </span>
           <Button
             type="button"
             variant="outline"

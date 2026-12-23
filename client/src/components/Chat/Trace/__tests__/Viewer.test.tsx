@@ -454,7 +454,8 @@ describe('Trace Viewer', () => {
     });
     renderViewer();
 
-    const row = await recordRow('broken_tool');
+    /** The row is named by the tool's label; the recorded id stays in the details. */
+    const row = await recordRow('Broken Tool');
 
     expect(row).not.toHaveAccessibleName(/com_ui_trace_status_running/);
     expect(row).toHaveAccessibleName(/com_ui_trace_status_error/);
@@ -550,7 +551,7 @@ describe('Trace Viewer', () => {
     ];
     jest.spyOn(dataService, 'getConversationTraceRecords').mockResolvedValue({ records: many });
     renderViewer();
-    await recordRow('call-0,');
+    await recordRow('Call 0,');
     const tree = screen.getByRole('tree');
 
     fireEvent.focus(tree);
@@ -562,7 +563,7 @@ describe('Trace Viewer', () => {
     tree.scrollTop = 140 * 32;
     fireEvent.scroll(tree);
 
-    expect(await recordRow('call-140')).toBeInTheDocument();
+    expect(await recordRow('Call 140')).toBeInTheDocument();
     expect(tree.getAttribute('aria-activedescendant')).toBe(activeId);
     expect(document.getElementById(activeId)).toHaveAttribute('role', 'treeitem');
   });

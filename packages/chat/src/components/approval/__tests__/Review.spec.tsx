@@ -162,6 +162,46 @@ describe('PendingToolApproval', () => {
     );
   });
 
+  /** The panel heading is a chat surface: the id the call carried is its tooltip. */
+  test.each(['brave_web_search', 'brave_web_search_mcp_brave-search'])(
+    'titles a pending %s by its label, never by its raw id',
+    async (name) => {
+      const jotaiStore = createStore();
+      const action = {
+        ...pendingAction,
+        actionId: 'action-brave',
+        payload: {
+          type: 'tool_approval',
+          action_requests: [{ name, tool_call_id: 'call-b', arguments: { query: 'letibot' } }],
+          review_configs: [
+            {
+              action_name: name,
+              tool_call_id: 'call-b',
+              allowed_decisions: ['approve', 'reject'],
+            },
+          ],
+        },
+      } as typeof pendingAction;
+      jotaiStore.set(pendingApprovalActionFamily('conversation-1'), action);
+      render(
+        <JotaiProvider store={jotaiStore}>
+          <ApprovalProvider pendingAction={action}>
+            <PendingToolApprovalPanel
+              conversationId="conversation-1"
+              localize={localize}
+              renderRequest={renderRequest}
+            />
+          </ApprovalProvider>
+        </JotaiProvider>,
+      );
+
+      const heading = await screen.findByRole('heading', { level: 3 });
+      expect(heading).toHaveTextContent('Web Search');
+      expect(heading).toHaveAttribute('title', name);
+      expect(screen.queryByText(/brave_web_search/)).not.toBeInTheDocument();
+    },
+  );
+
   describe('resuming through the host', () => {
     const createHost = (fields: ReturnType<ApprovalResumeHost['readFields']>) => {
       const submitToolApproval = jest.fn();

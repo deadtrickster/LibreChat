@@ -224,6 +224,25 @@ describe('MCPAppViews', () => {
     expect(view.getByRole('button', { name: /com_ui_mcp_app_close_named/ })).toBeInTheDocument();
   });
 
+  /** The collapsed card's text is a chat surface: the tool id it came from is its tooltip. */
+  it('names a collapsed App view by its label, not by its raw tool id', () => {
+    const attachments = [
+      attachment({ toolCallId: 'brave', agentId: 'agent', stepId: 'step' }, [
+        app({ resourceId: 'brave-view', toolName: 'brave_web_search' }),
+      ]),
+    ];
+    const { container } = render(
+      <MCPAppsPolicyProvider startupConfig={enabledConfig} ready userId="user-1">
+        <MCPAppViews attachments={attachments} />
+      </MCPAppsPolicyProvider>,
+    );
+    const card = container.querySelector('[data-mcp-app-view="brave_web_search"]');
+
+    expect(card?.textContent).toContain('Web Search');
+    expect(card?.textContent).not.toContain('brave_web_search');
+    expect(card?.querySelector('span[title="brave_web_search"]')).not.toBeNull();
+  });
+
   it('applies the published limit to all Views and clears failed capacity notices on release', async () => {
     const config = {
       mcpApps: { enabled: true, legacyHtmlEnabled: true, maxActiveViews: 1 },

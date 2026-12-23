@@ -7,7 +7,8 @@ import type { RefObject, ReactNode, ReactElement, MemoExoticComponent } from 're
 import type { Agents } from 'librechat-data-provider';
 import type { ApprovalReviewCopy } from './Card';
 import { approvalPanelOpenFamily, pendingApprovalActionFamily } from '../../react/approval';
-import { buildApprovalPreviews } from '../../core/parts/approval';
+import { getToolDisplayLabel } from '../../core/parts/toolLabels';
+import { buildApprovalPreview, buildApprovalPreviews } from '../../core/parts/approval';
 import { useApprovalContext, useResumeSubmit } from './context';
 import { useComposerOverlay } from '../../react/overlay';
 import { getSubmitFailure } from '../../react/parts/ask';
@@ -33,7 +34,32 @@ function usePendingToolApproval(conversationId: string) {
     : null;
 }
 
-const MAX_PROGRESS_DOTS = 10;
+const KIND_LABELS: Record<ReturnType<typeof buildApprovalPreview>['kind'], string> = {
+  command: 'com_ui_proposed_command',
+  create: 'com_ui_proposed_contents',
+  edit: 'com_ui_proposed_replacements',
+  generic: 'com_ui_proposed_arguments',
+};
+
+function previewTitle(
+  preview: ReturnType<typeof buildApprovalPreview>,
+  localize: ApprovalReviewCopy,
+): string {
+  if (preview.kind === 'command') return localize('com_ui_review_run_command');
+  if (preview.kind === 'create') {
+    return preview.target
+      ? localize('com_ui_review_create_file', { 0: preview.target })
+      : localize('com_ui_review_create_file_generic');
+  }
+  if (preview.kind === 'edit') {
+    return preview.target
+      ? localize('com_ui_review_edit_file', { 0: preview.target })
+      : localize('com_ui_review_edit_file_generic');
+  }
+  /** A tool the review has no shape for still reads as the chat names it; the id the call came
+   *  in under is the heading's tooltip, not its text. */
+  return getToolDisplayLabel(preview.toolName, localize);
+}
 
 export type PendingToolApprovalPanelProps = {
   conversationId: string;
@@ -187,6 +213,26 @@ export const PendingToolApprovalPanel: MemoExoticComponent<
               localize={localize}
               index={batch ? index : undefined}
             >
+              <div className="mb-2">
+                <h3
+                  id={`approval-${request.tool_call_id}`}
+                  title={preview.toolName}
+                  className="text-text-primary text-sm font-medium [overflow-wrap:anywhere]"
+                >
+                  {reviews.length > 1
+                    ? `${index + 1}. ${previewTitle(preview, localize)}`
+                    : previewTitle(preview, localize)}
+                </h3>
+                <p className="text-text-secondary text-xs">{localize(KIND_LABELS[preview.kind])}</p>
+              </div>
+              <pre className="border-border-light bg-surface-tertiary text-text-primary max-h-52 overflow-auto rounded-lg border p-3 font-mono text-xs break-words whitespace-pre-wrap">
+                {preview.body || localize('com_ui_no_arguments')}
+              </pre>
+              {preview.truncated && (
+                <p className="text-text-secondary mt-1 text-xs">
+                  {localize('com_ui_preview_truncated')}
+                </p>
+              )}
               {config != null ? (
                 renderRequest({
                   approval: {

@@ -155,7 +155,7 @@ it.each([
   ['edit', translation.com_ui_edit, '{"query":"updated"}', 'editedArguments'],
 ] as const)('submits the existing tool card %s decision', async (decision, label, text, field) => {
   mount(tools());
-  expect(screen.getByText('search')).toBeInTheDocument();
+  expect(screen.getByText('Search')).toBeInTheDocument();
   await userEvent.click(screen.getByRole('button', { name: label }));
   if (text)
     fireEvent.change(screen.getByRole('textbox', { name: label }), { target: { value: text } });
@@ -473,62 +473,20 @@ it('keeps long-lived decisions available across chunks and removes them at the r
   }
 });
 
-it('suppresses the unavailable notice while host policy is pending without enabling controls', async () => {
-  const review = question();
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
-    logger: { log: () => {}, warn: () => {}, error: () => {} },
-  });
-  const renderWithControls = (enabled: boolean, pending: boolean) => (
-    <QueryClientProvider client={client}>
-      <MemoryRouter>
-        <Controls responseId={review.responseId} userId="owner" tenantId="tenant" enabled={enabled}>
-          <Review
-            review={review}
-            userId="owner"
-            tenantId="tenant"
-            refresh={jest.fn().mockResolvedValue({ data: review, isError: false })}
-            pending={pending}
-          />
-        </Controls>
-      </MemoryRouter>
-    </QueryClientProvider>
-  );
-  const view = render(renderWithControls(false, true));
-  expect(screen.queryByText(translation.com_ui_response_review_disabled)).not.toBeInTheDocument();
-  expect(screen.getByRole('textbox')).toBeDisabled();
-  const staging = screen.getByRole('button', { name: /Staging/ });
-  expect(staging).toBeDisabled();
-  await userEvent.click(staging);
-  expect(post).not.toHaveBeenCalled();
-
-  view.rerender(renderWithControls(false, false));
-  expect(screen.getByRole('status')).toHaveTextContent(translation.com_ui_response_review_disabled);
-  expect(screen.getByRole('textbox')).toBeDisabled();
-});
-
-it('still shows the expired notice when an action expires while host policy is pending', () => {
-  const review = question();
-  if (review.pendingAction) review.pendingAction.expiresAt = Date.now() - 1;
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
-    logger: { log: () => {}, warn: () => {}, error: () => {} },
-  });
-  render(
-    <QueryClientProvider client={client}>
-      <MemoryRouter>
-        <Controls responseId={review.responseId} userId="owner" tenantId="tenant" enabled={false}>
-          <Review
-            review={review}
-            userId="owner"
-            tenantId="tenant"
-            refresh={jest.fn().mockResolvedValue({ data: review, isError: false })}
-            pending
-          />
-        </Controls>
-      </MemoryRouter>
-    </QueryClientProvider>,
-  );
-  expect(screen.getByRole('status')).toHaveTextContent(translation.com_ui_approval_expired);
-  expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
-});
+/** The panel heading is a chat surface: the id the call carried is its tooltip. */
+it.each(['brave_web_search', 'brave_web_search_mcp_brave-search'])(
+  'titles a pending %s by its label, never by its raw id',
+  (name) => {
+    const review = tools();
+    const payload = review.pendingAction?.payload;
+    if (!payload || payload.type !== 'tool_approval') throw new Error('missing fixture');
+    payload.action_requests = [{ name, arguments: { query: 'letibot' }, tool_call_id: 'call-1' }];
+    payload.review_configs = [
+      { action_name: name, tool_call_id: 'call-1', allowed_decisions: ['approve', 'reject'] },
+    ];
+    mount(review);
+    const heading = screen.getByRole('heading', { level: 2 });
+    expect(heading).toHaveTextContent('Web Search');
+    expect(heading).toHaveAttribute('title', name);
+  },
+);

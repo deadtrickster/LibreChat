@@ -45,7 +45,10 @@ export function LetibotToolRow({
 }) {
   const localize = useLocalize();
   const labelTitles = useToolLabelTitles();
-  const label = getToolDisplayLabel(tool.name, localize, undefined, labelTitles);
+  /** The fence's own wording wins: the session knows what the call was doing. Its id stays on
+   *  `name`, which is where the row's tooltip and icon read it. */
+  const label =
+    tool.label.trim() || getToolDisplayLabel(tool.name, localize, undefined, labelTitles);
   const args = JSON.stringify({ intent: toolIntent(tool, label), target: tool.target });
   const { edits } = tool;
   // A version 2 fence previews the call's arguments and output; a row whose output is drawn as
