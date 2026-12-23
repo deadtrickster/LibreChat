@@ -35,13 +35,14 @@ FROM docker.io/library/debian:bookworm-slim AS runtime
 RUN apt-get update \
     && apt-get install -y --no-install-recommends curl \
     && rm -rf /var/lib/apt/lists/* \
-    && useradd --system --no-create-home --uid 10001 games \
+    && useradd --system --no-create-home --uid 10001 gamesd \
     && mkdir -p /var/lib/games \
-    && chown games:games /var/lib/games
+    && chown gamesd:gamesd /var/lib/games
 COPY --from=build /usr/local/bin/gamesd /usr/local/bin/gamesd
 ENV GAMES_DB=/var/lib/games/games.db \
     GAMES_ADDR=0.0.0.0:9077
-USER games
+# `games` is a Debian system account already (uid 5), so this one is named for the service.
+USER gamesd
 VOLUME /var/lib/games
 EXPOSE 9077
 HEALTHCHECK --interval=30s --timeout=3s --start-period=5s \
