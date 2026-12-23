@@ -360,9 +360,15 @@ export interface MessagePartsHost {
    * Absent, the part shows the text as it is.
    */
   renderStreamingText?: (text: string) => ReactNode;
-  /** Renders an attached image, for a host with a viewer of its own. Without it a part draws the
-   *  package's `Image`. */
-  renderImage?: (props: MessagePartsImageProps) => ReactNode;
+  /** Renders an attached image with the app's image viewer. */
+  renderImage: (props: MessagePartsImageProps) => ReactNode;
+  /**
+   * A URL the browser can load for an attachment's bytes. A path the app must read with its own
+   * credentials comes back as an object URL once those bytes arrive; anything the browser may load
+   * as it stands comes back unchanged. `enabled` is false until the row is on screen, so a row off
+   * screen asks for nothing. Absent, every source is taken as it stands.
+   */
+  useMediaSrc?: (src: string, enabled: boolean) => string;
   /** Renders the app's preview dialog for an attached file. */
   renderFilePreview: (props: MessagePartsFilePreviewProps) => ReactNode;
   /** Whether streamed text fades in word by word: the viewer's setting, unless motion is reduced. */

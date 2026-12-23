@@ -31,6 +31,9 @@ jest.mock('~/utils', () => ({
       : resolvedFilename;
   },
   isHttpDownloadTarget: (target?: string | null) => /^https?:\/\//i.test(target ?? ''),
+  /* Real implementation: the API base a served path carries is what the cases below assert. */
+  toAbsoluteFilePath:
+    jest.requireActual<typeof import('~/utils/media')>('~/utils/media').toAbsoluteFilePath,
   triggerDownload: (...args: Parameters<typeof mockTriggerDownload>) =>
     mockTriggerDownload(...args),
 }));

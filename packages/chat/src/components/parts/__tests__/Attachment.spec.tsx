@@ -252,6 +252,50 @@ describe('media attachments', () => {
     expect(screen.getByTestId('attachment-video')).toBeInTheDocument();
   });
 
+  it('plays a clip from the source the host resolves, and keeps its box until that source lands', () => {
+    const asked: [string, boolean][] = [];
+    const host = (src: string) => {
+      asked.push([src, true]);
+      return src.startsWith('/api/letibot/media/') ? '' : src;
+    };
+    const { container, rerender } = renderRow(
+      <Attachment
+        attachment={file({
+          filename: 'clip.mp4',
+          type: 'video/mp4',
+          filepath: '/api/letibot/media/m-1?endpoint=letibot&model=session',
+        })}
+      />,
+      undefined,
+      { useMediaSrc: (src, enabled) => (enabled ? host(src) : src) },
+    );
+
+    // The bytes are on their way: the player waits in its own box rather than asking for the route.
+    expect(container.querySelector('video')).toBeNull();
+    expect(screen.getByTestId('attachment-video')).toBeInTheDocument();
+    expect(asked[asked.length - 1][0]).toBe(
+      '/api/letibot/media/m-1?endpoint=letibot&model=session',
+    );
+
+    rerender(
+      <MessagePartsHostProvider
+        host={createMessagePartsHost({
+          useMediaSrc: (src) => (src.startsWith('/api/letibot/media/') ? 'blob:clip' : src),
+        })}
+      >
+        <Attachment
+          attachment={file({
+            filename: 'clip.mp4',
+            type: 'video/mp4',
+            filepath: '/api/letibot/media/m-1?endpoint=letibot&model=session',
+          })}
+        />
+      </MessagePartsHostProvider>,
+    );
+
+    expect(container.querySelector('video')).toHaveAttribute('src', 'blob:clip');
+  });
+
   it('draws a sound as the browser’s player, and a picture with no pixels as a picture', () => {
     const { container } = renderRow(
       <AttachmentGroup

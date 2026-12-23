@@ -53,10 +53,9 @@ import {
   useAppAgentBuilderAccess,
 } from '~/components/Messages/Content/Error/host';
 import { getToolCallAttachments } from '~/components/Chat/Messages/Content/toolCallAttachment';
-import { useMCPIconMap, useMCPServerNames, useMCPTitleMap } from '~/hooks/MCP';
-import useOffer, { useIsPanelFree } from '~/components/Exhibit/useOffer';
-import { useToolCallPartQuery } from '~/data-provider/Messages/queries';
-import { useAppToolArtifactClaim } from '~/components/Artifacts/state';
+import { useMediaSrc } from '~/hooks/useMediaSrc';
+import ProgressText from '~/components/Chat/Messages/Content/ProgressText';
+import ToolCallInfo from '~/components/Chat/Messages/Content/ToolCallInfo';
 import useSmoothStreaming from '~/hooks/Messages/useSmoothStreaming';
 import { ptcTraceByToolCallId, ptcTraceKey } from '~/hooks/SSE/ptc';
 import useTranscriptAgent from '~/hooks/Agents/useTranscriptAgent';
@@ -238,6 +237,7 @@ export const appMessagePartsHost: MessagePartsHost = {
   renderMarkdown: (props) => getAppPartRenderers().renderMarkdown(props),
   renderStreamingText: (text) => <AnimatedText text={text} />,
   renderImage: (props) => getAppPartRenderers().renderImage(props),
+  useMediaSrc,
   renderFilePreview: (props) => getAppPartRenderers().renderFilePreview(props),
   useSmoothStreaming,
   useAgent: useTranscriptAgent,

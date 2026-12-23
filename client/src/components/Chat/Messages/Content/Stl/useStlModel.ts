@@ -6,6 +6,7 @@ import type { StlBounds } from '~/utils/stlScene';
 import type { StlErrorCode, StlModel } from '~/utils/stl';
 import { STL_MAX_BYTES, StlParseError, assertStlSize, parseStl, readStlBytes } from '~/utils/stl';
 import { AuthContext } from '~/hooks/AuthContext';
+import { useMediaSrc } from '~/hooks/useMediaSrc';
 import { useFilePreviewBlob } from '~/data-provider';
 import { useShareContext } from '~/Providers/ShareContext';
 import { logger } from '~/utils';
@@ -48,6 +49,9 @@ export function useStlModel(file: StlFileLike, readBytes?: () => Promise<Blob>) 
   const { refetch: fetchBlob } = useFilePreviewBlob(ownerId, file.file_id, shareId);
   const [state, setState] = useState<StlLoadState>({ status: 'loading' });
   const [thumbnail, setThumbnail] = useState<string | null>(() => getStlThumbnail(fileKey));
+  const path = readPath(file);
+  /** A head-hosted item's bytes are read through the app's own credentials, as an object URL. */
+  const resolved = useMediaSrc(toAbsoluteFilePath(path, apiBaseUrl()), path !== '');
 
   useEffect(() => {
     setThumbnail(getStlThumbnail(fileKey));
@@ -60,12 +64,15 @@ export function useStlModel(file: StlFileLike, readBytes?: () => Promise<Blob>) 
       setState({ status: 'error', code: 'too_large' });
       return;
     }
-    const path = readPath(file);
+    /* A path the app reads itself is on its way until its object URL arrives. */
+    if (!readBytes && path && !resolved) {
+      return;
+    }
     const read =
       readBytes ??
-      (path
+      (resolved
         ? async (): Promise<Blob> => {
-            const response = await fetch(toAbsoluteFilePath(path, apiBaseUrl()));
+            const response = await fetch(resolved);
             if (!response.ok) {
               throw new StlParseError('malformed');
             }
@@ -106,7 +113,7 @@ export function useStlModel(file: StlFileLike, readBytes?: () => Promise<Blob>) 
     };
     // `file.bytes` and the hook identity are the only inputs the fetch depends on, plus the reader.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [fileKey, file.bytes, ownerId, shareId, fetchBlob, readBytes]);
+  }, [fileKey, file.bytes, ownerId, shareId, fetchBlob, readBytes, path, resolved]);
 
   const model = state.status === 'ready' ? state.model : null;
   const bounds = useMemo<StlBounds | null>(

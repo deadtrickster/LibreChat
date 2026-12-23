@@ -38,6 +38,9 @@ import { useInView } from './useInView';
 
 const PLACEHOLDER_ROW_CLASS = `${TOOL_ROW_CLASSES} ${ARTIFACT_ROW_NAV_SPACING} text-text-secondary text-sm`;
 
+/** A host that resolves no media source: the browser loads the path as it stands. */
+const identitySrc = (src: string): string => src;
+
 const COLLAPSED_MAX_HEIGHT = 320;
 const OVERFLOW_TOLERANCE = 1;
 /** Bounded fallback when CSS `transitionend` cannot fire (collapsed group, background tab, jsdom). */
@@ -496,11 +499,13 @@ const MediaFailed = memo(({ attachment }: { attachment: TAttachment }) => {
 /** A clip as the browser's own player: the bytes are asked for once the row is on screen, and the
  *  16:9 box waits for them so the row never moves when they land. */
 const VideoAttachment = memo(({ attachment }: { attachment: TAttachment }) => {
+  const host = useMessagePartsHost();
   const [ref, inView] = useInView<HTMLDivElement>('300px');
   const [failed, setFailed] = useState(false);
   const file = attachment as TFile & TAttachmentMetadata;
-  const url = file.filepath ? toAbsoluteFilePath(file.filepath, apiBaseUrl()) : '';
-  if (!url || failed) {
+  const path = file.filepath ? toAbsoluteFilePath(file.filepath, apiBaseUrl()) : '';
+  const src = (host.useMediaSrc ?? identitySrc)(path, inView);
+  if (!path || failed) {
     return <MediaFailed attachment={attachment} />;
   }
   return (
@@ -509,12 +514,12 @@ const VideoAttachment = memo(({ attachment }: { attachment: TAttachment }) => {
       data-testid="attachment-video"
       className="border-border-light bg-surface-secondary relative aspect-video w-full max-w-lg min-w-0 overflow-hidden rounded-lg border"
     >
-      {inView ? (
+      {inView && src ? (
         <video
           controls
           preload="metadata"
           playsInline
-          src={url}
+          src={src}
           aria-label={file.filename ?? ''}
           onError={() => setFailed(true)}
           className="focus-visible:ring-text-primary focus-visible:ring-offset-surface-primary block h-full w-full object-contain focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-hidden"
@@ -536,22 +541,24 @@ const VideoAttachment = memo(({ attachment }: { attachment: TAttachment }) => {
 /** A sound as the browser's own player, with the name on its bar until the bytes are asked for. */
 const AudioAttachment = memo(({ attachment }: { attachment: TAttachment }) => {
   const localize = useLocalize();
+  const host = useMessagePartsHost();
   const [ref, inView] = useInView<HTMLDivElement>('300px');
   const [failed, setFailed] = useState(false);
   const file = attachment as TFile & TAttachmentMetadata;
-  const url = file.filepath ? toAbsoluteFilePath(file.filepath, apiBaseUrl()) : '';
-  if (!url || failed) {
+  const path = file.filepath ? toAbsoluteFilePath(file.filepath, apiBaseUrl()) : '';
+  const src = (host.useMediaSrc ?? identitySrc)(path, inView);
+  if (!path || failed) {
     return <MediaFailed attachment={attachment} />;
   }
   return (
     <div ref={ref} data-testid="attachment-audio" className="my-2 w-full max-w-lg min-w-0">
-      {inView ? (
+      {inView && src ? (
         // A sound has no picture to caption: the track the rule asks for would caption nothing.
         // eslint-disable-next-line jsx-a11y/media-has-caption
         <audio
           controls
           preload="metadata"
-          src={url}
+          src={src}
           aria-label={file.filename ?? ''}
           onError={() => setFailed(true)}
           className="w-full"
@@ -586,7 +593,15 @@ const ImageAttachment = memo(({ attachment }: { attachment: TAttachment }) => {
   }
 
   return (
-    <div>
+    /* A picture takes the column's width up to the viewer's cap, as a picture in a message does;
+     *  left to its own content a small one collapses to a sliver inside the bucket's flex row. */
+    <div
+      className={
+        isLoaded
+          ? 'attachment-settle w-full max-w-lg min-w-0 scale-100 subpixel-antialiased opacity-100 transition-all duration-500 ease-out'
+          : 'attachment-settle w-full max-w-lg min-w-0 scale-[0.98] subpixel-antialiased opacity-0 transition-all duration-500 ease-out'
+      }
+    >
       {renderImage({
         altText: attachment.filename ?? '',
         imagePath: filepath ?? '',
