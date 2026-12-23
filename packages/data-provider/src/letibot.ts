@@ -35,6 +35,9 @@ export type LetibotToolContract = {
   version: number;
   id: string;
   name: string;
+  /** What the session calls this tool in its own words. Present, the row says this ahead of
+   *  the label the client maps from `name`; `name` stays the id the tooltip carries. */
+  label: string;
   target: string;
   outcome: string;
   summary: string;
@@ -243,6 +246,7 @@ function toolContract(value: unknown): LetibotToolContract | null {
     version: value.version as 1 | 2,
     id: text(value.id),
     name: value.name,
+    label: text(value.label),
     target: text(value.target),
     outcome: text(value.outcome) || 'ok',
     summary: text(value.summary),
