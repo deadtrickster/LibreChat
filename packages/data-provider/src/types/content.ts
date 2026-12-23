@@ -325,6 +325,8 @@ export type CardPayload = {
   freeText: boolean;
   /** A value card hides what is typed unless the source said not to. */
   masked: boolean;
+  /** The source's own flavour word (e.g. `sudo`, `secret`, `text`, `tool_approval`); display only. */
+  variant?: string;
   decision: CardDecision;
   /**
    * A native ask batch carries every question; a card with one question (or a remote card)
