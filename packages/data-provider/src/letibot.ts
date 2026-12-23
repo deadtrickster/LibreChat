@@ -279,41 +279,20 @@ function filesContract(value: unknown): LetibotFilesContract | null {
   return files.length > 0 ? { version: 1, files } : null;
 }
 
-const MEDIA_KINDS: readonly LetibotMediaKind[] = ['image', 'model', 'video', 'file'];
-
-/** An item needs its id and one of the four kinds; a key it does not carry is null, never 0. */
-function mediaItem(value: unknown): LetibotMediaItem | null {
-  if (!isRecord(value) || typeof value.id !== 'string' || value.id.length === 0) {
-    return null;
+/**
+ * The fence's version, or 0 when the JSON carries none a fence reader can use. Version 1 is the
+ * row's name, target, outcome and output; 2 adds the call's arguments and what was cut of them and
+ * of the output, and the keys a reader does not know are ignored. A newer version that still names
+ * its tool reads as a row rather than as nothing: a row the reader dropped takes its label with it,
+ * and head-api moves ahead of the client.
+ */
+function fenceVersion(value: unknown): number {
+  if (!isRecord(value)) {
+    return 0;
   }
-  const kind = MEDIA_KINDS.find((candidate) => candidate === value.kind);
-  if (kind === undefined) {
-    return null;
-  }
-  return {
-    id: value.id,
-    kind,
-    mime: text(value.mime),
-    name: text(value.name),
-    bytes: numOrNull(value.bytes),
-    width: numOrNull(value.width),
-    height: numOrNull(value.height),
-  };
+  const { version } = value;
+  return typeof version === 'number' && Number.isInteger(version) && version >= 1 ? version : 0;
 }
-
-/** A media fence of the version this fork reads, with at least one whole item; anything else is no
- *  contract, and the fence stays text. */
-function mediaContract(value: unknown): LetibotMediaContract | null {
-  if (!isRecord(value) || value.version !== 1 || !Array.isArray(value.items)) {
-    return null;
-  }
-  const items = value.items.map(mediaItem).filter(defined);
-  return items.length > 0 ? { version: 1, call_id: text(value.call_id), items } : null;
-}
-
-/** The tool fence versions this reader knows. 2 adds the call's arguments and what was cut of them
- *  and of the output; the edits read the same in both, and a key the reader does not know is ignored. */
-const TOOL_FENCE_VERSIONS: readonly unknown[] = [1, 2];
 
 /** The call's arguments as the fence carries them: the object while the whole text fits and
  *  parses, the bounded raw text as a string when it was cut, null when the fence carries none. */
@@ -325,14 +304,15 @@ function toolArgs(value: unknown): LetibotToolArgs | null {
 }
 
 function toolContract(value: unknown): LetibotToolContract | null {
-  if (!isRecord(value) || !TOOL_FENCE_VERSIONS.includes(value.version)) {
+  const version = fenceVersion(value);
+  if (version === 0 || !isRecord(value)) {
     return null;
   }
   if (typeof value.name !== 'string' || value.name.length === 0) {
     return null;
   }
   return {
-    version: value.version as 1 | 2,
+    version,
     id: text(value.id),
     name: value.name,
     label: text(value.label),

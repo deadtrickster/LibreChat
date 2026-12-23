@@ -55,6 +55,13 @@ export type ToolCallProps = {
   /** A line of ours below the parameters and output. */
   note?: string;
   args: string | Record<string, unknown>;
+  /**
+   * The row's own words for the call — its name, what it was aimed at and how it ended — set by a
+   * host that read them from a contract instead of a model-authored argument. The collapsed header
+   * shows this ahead of the `intent` parsed out of `args`, so a row cannot lose its label to the
+   * shape of an argument string it does not author.
+   */
+  headerLabel?: string;
   output?: string | null;
   /** What the expanded panel holds, when the caller draws its own; absent uses the host's. */
   infoBody?: ReactNode;
@@ -86,6 +93,7 @@ export default function ToolCall({
   subtitle: ownSubtitle,
   note,
   args: _args = '',
+  headerLabel,
   output,
   infoBody,
   attachments,
@@ -313,7 +321,10 @@ export default function ToolCall({
   );
   /** A generated title can replace even a named MCP or action row. */
   const generatedLabel = useContext(GeneratedToolLabelContext);
-  const intent = useToolCallIntent(title == null ? _args : undefined);
+  const streamedIntent = useToolCallIntent(_args);
+  /** The host's label wins outright: `intent` is a regex over the argument buffer, and a row whose
+   *  host already named the call has no reason to depend on that parse to keep its label. */
+  const intent = headerLabel?.trim() ? headerLabel.trim() : streamedIntent;
   const isActionCall = domain != null && domain !== '';
   const loneGroup = useContext(LoneGroupContext);
   /** The cheap, identity and phase checks run first: a streaming call re-renders
@@ -598,7 +609,7 @@ export default function ToolCall({
         <div className="min-h-0 overflow-hidden" ref={expandRef}>
           {hasInfo && shouldRenderBody && (
             <div className={INFO_PANEL_CLASS}>
-              {infoBody ?? renderInfo({ input: args ?? '', output, name })}
+              {renderInfo({ input: args ?? '', output, name })}
             </div>
           )}
         </div>
