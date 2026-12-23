@@ -2813,7 +2813,10 @@ export async function createRun({
      */
     let tools = agent.tools;
     let graphTools: GenericTool[] | undefined;
-    if (agentRequestsAskUserQuestion(agent)) {
+    /** Every interactive top-level agent can ask the person by default; the admin kill switch
+     * (`filteredTools`/`includedTools`) still turns it off for the whole deployment. */
+    const offersAsk = hitlCapable && !isSubagent && !askToolAdminDisabled;
+    if (offersAsk || agentRequestsAskUserQuestion(agent)) {
       tools = tools?.filter(
         (tool) => (tool as { name?: string } | undefined)?.name !== ASK_USER_QUESTION_TOOL_NAME,
       );
@@ -2822,7 +2825,7 @@ export async function createRun({
         toolRegistry = new Map(toolRegistry);
         toolRegistry.delete(ASK_USER_QUESTION_TOOL_NAME);
       }
-      if (hitlCapable && !isSubagent && !askToolAdminDisabled) {
+      if (offersAsk) {
         graphTools = [
           createAskUserQuestionTool(toolInputValidationErrors) as unknown as GenericTool,
         ];
@@ -3153,7 +3156,7 @@ export async function createRun({
    * persists when a run actually pauses, so attaching it is near-zero overhead.
    */
   const asksUserQuestions =
-    hitlCapable && !askToolAdminDisabled && agents.some(agentRequestsAskUserQuestion);
+    hitlCapable && !askToolAdminDisabled && agents.some((agent) => agent != null);
   if (hitl || asksUserQuestions || eventActorCheckpointing) {
     const checkpointer = await getAgentCheckpointer(
       agentsEndpointConfig?.checkpointer,

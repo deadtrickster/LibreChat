@@ -51,7 +51,7 @@ const {
   findAgentEventAppliedAction,
   createAgentEventActionRecorder,
   isHITLEnabled,
-  agentRequestsAskUserQuestion,
+  isAskUserQuestionAdminDisabled,
   resolveAgentTurnExecutionPlan,
   logAgentMemorySnapshot,
   getCodeWorkspaceSelectionErrorDetails,
@@ -2159,7 +2159,7 @@ const ResumableAgentController = async (req, res, next, initializeClient, addTit
     ].filter(Boolean);
     const eventActorMayPause =
       isHITLEnabled(agentsConfig?.toolApproval) ||
-      eventActorAgents.some(agentRequestsAskUserQuestion);
+      (!isAskUserQuestionAdminDisabled(req.config) && eventActorAgents.length > 0);
     const turnExecutionPlan = resolveAgentTurnExecutionPlan({
       conversationId,
       parentMessageId,
