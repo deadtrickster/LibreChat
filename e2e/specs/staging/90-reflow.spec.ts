@@ -219,9 +219,13 @@ const chatLayers = (page: Page) => [header(page), island(page), dock(page), comp
  * (the chat is shared by every viewport's test); `attach` adds them to the prompt as well.
  */
 async function selectTwoNodes(page: Page, attach: boolean) {
-  await expect(page.getByRole('img', { name: 'Mermaid diagram' }).first()).toBeVisible({
-    timeout: 30_000,
-  });
+  /* A diagram that holds a selection is drawn inline, not as a picture. */
+  await expect(
+    page
+      .getByRole('img', { name: 'Mermaid diagram' })
+      .or(page.getByTestId('mermaid-inline-svg'))
+      .first(),
+  ).toBeVisible({ timeout: 30_000 });
   const clear = page.getByTestId('selection-chip-clear');
   while ((await clear.count()) > 0) {
     await clear.first().click();

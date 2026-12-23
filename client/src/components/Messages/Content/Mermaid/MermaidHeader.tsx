@@ -94,7 +94,11 @@ const MermaidHeader: React.FC<MermaidHeaderProps> = memo(
                   aria-label={localize('com_ui_selection_mode')}
                   aria-pressed={selectMode}
                   data-testid="mermaid-select-toggle"
-                  className={cn(iconBtnClass, selectMode && 'bg-surface-active text-text-primary')}
+                  className={cn(
+                    iconBtnClass,
+                    'max-md:min-h-10 max-md:min-w-10',
+                    selectMode && 'bg-surface-active text-text-primary',
+                  )}
                   onClick={onToggleSelect}
                 >
                   <MousePointerClick className="h-4 w-4" aria-hidden="true" />
