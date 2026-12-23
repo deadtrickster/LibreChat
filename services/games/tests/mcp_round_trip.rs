@@ -233,6 +233,10 @@ async fn a_model_authors_from_a_template_and_puts_the_board_on_screen() {
     .await;
     assert_eq!(moved["isError"], false, "the tap places a ship: {moved}");
     assert_eq!(moved["structuredContent"]["seq"].as_i64(), Some(live + 1));
+    assert_eq!(
+        moved["structuredContent"]["view_kind"], "hidden-grid",
+        "the frame redraws from this answer alone, so it names the board"
+    );
 
     let state = call_tool(
         &c,

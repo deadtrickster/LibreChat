@@ -806,6 +806,15 @@ fn game_move(st: &AppState, user: &str, args: &Value) -> Result<Outcome, ApiErro
     let seq = http::move_under_queue(st, user, match_id, &req)?;
     let summary = http::match_summary(st, user, match_id)?;
     let view = summary.get("view").cloned().unwrap_or(Value::Null);
+    // The renderer travels with every answer the frame draws from, not only with the
+    // one that opened the board: a frame that redraws after a tap has nothing else
+    // to pick its renderer with.
+    let view_kind = st
+        .store
+        .get_match(match_id)?
+        .map(|m| st.store.version_kind(&m.game_id, m.version))
+        .transpose()?
+        .unwrap_or_else(|| "plain".to_string());
     let over = view
         .get("public")
         .and_then(|p| p.get("over"))
@@ -832,6 +841,7 @@ fn game_move(st: &AppState, user: &str, args: &Value) -> Result<Outcome, ApiErro
             "ok": true,
             "seq": seq,
             "match_id": match_id,
+            "view_kind": view_kind,
             "status": summary.get("status").cloned().unwrap_or(json!("playing")),
             "seats": summary.get("seats").cloned().unwrap_or(json!([])),
             "view": view,
