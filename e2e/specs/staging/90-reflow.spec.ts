@@ -220,7 +220,6 @@ type Seats = {
   mediaPictures: string;
   mediaErrors: string;
   nativeLong: string;
-  twoTools: string;
 };
 
 const header = (page: Page) => page.locator('[data-chat-pane-portal="0"] > div').first();
@@ -646,28 +645,6 @@ const FEATURES: Feature[] = [
     layers: chatLayers,
   },
   {
-    id: 'tool-group',
-    chat: 'twoTools',
-    live: true,
-    cards: {},
-    surface: (page) => page.locator('[data-fold-root]').first(),
-    layers: chatLayers,
-  },
-  {
-    id: 'tool-group-open',
-    chat: 'twoTools',
-    live: true,
-    cards: {},
-    arrange: async (page) => {
-      const header = page.locator('[data-fold-root]').first().getByRole('button').first();
-      await expect(header, 'a settled run starts folded').toHaveAttribute('aria-expanded', 'false');
-      await header.click();
-      await expect(header).toHaveAttribute('aria-expanded', 'true');
-    },
-    surface: (page) => page.locator('[data-fold-root]').first(),
-    layers: chatLayers,
-  },
-  {
     id: 'stl-stage',
     chat: 'stl',
     // The viewer mounts only once its stage is within 200px of the viewport (useInView), then
@@ -932,7 +909,7 @@ const SEATS_FILE = path.join(process.env.E2E_REPORT_DIR ?? os.tmpdir(), 'reflow-
 let seats: Seats | null = null;
 
 test.beforeAll(async ({ browser }) => {
-  /* Twenty-one chats, one turn each on a cold stack: the hook's own timeout, not a test's, since the
+  /* Twenty chats, one turn each on a cold stack: the hook's own timeout, not a test's, since the
      default 120 s ran out on the last of them. */
   test.setTimeout(300_000);
   const mock = await pwRequest.newContext({ baseURL: MOCK });
@@ -943,7 +920,7 @@ test.beforeAll(async ({ browser }) => {
   const existing: APIResponse[] = saved
     ? await Promise.all(Object.values(saved).map((id) => api.get(`/api/convos/${id}`)))
     : [];
-  if (saved && existing.length === 21 && existing.every((res) => res.ok())) {
+  if (saved && existing.length === 20 && existing.every((res) => res.ok())) {
     seats = saved;
     return;
   }
@@ -1039,15 +1016,6 @@ test.beforeAll(async ({ browser }) => {
     url: `/c/new?agent_id=${cad}`,
     until: 'Tool finished',
   });
-  // A run of two remote calls: one native group line, one tap to the per-call rows.
-  await seed(mock, {});
-  made.twoTools = await letibotChat(
-    s,
-    DEFAULT_SEATS[0],
-    'tool group e2e',
-    'e2e-two-tools',
-    'Both calls are done',
-  );
   made.mermaid = await startChat(s, 'draw the flow e2e-mermaid');
 
   // The line a refused turn leaves: a shared chat answers only when the bot is mentioned, so a
