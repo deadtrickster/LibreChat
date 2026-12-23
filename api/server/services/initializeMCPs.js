@@ -98,7 +98,10 @@ async function initializeMCPs() {
       mongoose,
       appConfig?.mcpSettings?.allowedDomains,
       appConfig?.mcpSettings?.allowedAddresses,
-      createMCPPolicyResolver(getAppConfig),
+      createMCPPolicyResolver(
+        getAppConfig,
+        async (userId) => (await db.getUserById(userId, 'role'))?.role,
+      ),
       resolveMCPAppsPolicy(
         appConfig?.mcpSettings?.apps,
         undefined,
