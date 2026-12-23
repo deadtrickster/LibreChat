@@ -169,3 +169,242 @@ should be. Where native already does it right, the union takes native's shape.
   nothing-to-say line.
 - **7** differ by design and stay additions: shared reasoning, user attachments, regenerate and
   fork, stop, commands, pairing, shared chats.
+
+## 3. Proposal: one model, one mapping, one renderer
+
+Move the contract out of the message text and into content parts, **on the server**, and let the
+components that already draw a native agent chat draw a remote turn. Neither side keeps a variant of
+a tool row, a diff or a card: the components are the union of what the two do today, and each of
+them is used by both kinds of chat.
+
+Three rules hold the whole plan together:
+
+1. **A part, or nothing.** Everything a person sees in the transcript is a content part. A remote
+   turn's tool calls, cards, notices and media become parts of the same types a native turn uses.
+2. **`message.text` is prose.** The readable projection of a message — what copy, export,
+   read-aloud, search and any future consumer reads — holds only what a person would read aloud. The
+   contract never enters it.
+3. **One reader of the head's format.** The fence format is read in exactly one file, in the api,
+   both for a live stream and for an old stored message. The browser never parses it.
+
+### 3.1 The union part model
+
+The base is native's: `ContentTypes` in `packages/data-provider/src/types/runs.ts` and the
+`tool_call` part with its `PartMetadata`. Two types are added to the enum, and the metadata grows
+optional fields the remote side carries and native does not.
+
+| Addition | Shape | Who needs it | Who gains it |
+|---|---|---|---|
+| `ContentTypes.CARD` | Promote the `card` part that already exists outside the union (`Content/QuestionCard.tsx:14`, routed at `Part.tsx:591`): `{ kind: 'question' \| 'permission' \| 'value', title, body, because, options[], optionsNote, freeText, masked, decision: { id, status, answer } }`. | The remote ask and permission cards, which today are a fence line plus a dock. | Native: `ask_user_question` and `ToolApproval` stop being two implementations of one thing, and a native approval gains the `value` decision (a masked answer stored nowhere). |
+| `ContentTypes.NOTICE` | `{ level: 'info' \| 'warn' \| 'error', text, kind?, sinceMs?, model? }`. `error` is its top level, so `ErrorMessage` is its darkest skin and keeps its recovery actions. | The remote provider notice. | Native: a run that warns without failing has no shape to say it in today. |
+| `PartMetadata.label`, `.target`, `.outcome` | The callee's own wording of a call, and how it ended. | The remote fence's `label`, `target`, `summary`, `outcome`. | Native: a label chain that already reads `getToolDisplayLabel` takes one more source instead of a parallel one. |
+| `PartMetadata.edits[]` | The structured per-file diff: `path`, `created`, `added`, `removed`, `truncated`, `hunks[]`, `note`. | The remote fence's `edits`. | Native: `buildEditPreviewDiff` already takes structured edits, so the renderer half exists; the fold, the copy-as-`git diff` and the not-applied note move into `DiffView` and both sides have them. |
+| `PartMetadata.truncated`, `.bytes`, `.payloadRef` | "The full call exists and is readable here." | The fence's `args_truncated`, `output_bytes`, `spill`, and rc-31's `Load full`. | Native: any tool whose output the run truncated gets the control, with no head involved. |
+| Message metadata `changedFiles[]` | The turn's file list: `path`, `added`, `removed`, `created`. | The remote `letibot-files` fence. | Native: the turn summary stops depending on where a fence happened to land. |
+
+Deliberately **not** new part types:
+
+- **Media.** A media item is a `TAttachment` on the tool_call part, with a resolver for a head-hosted
+  id (the bytes come from a fork route that streams from the head with the requesting user's key).
+  Native's gallery, preview dialog, download row and artifact card all hang off attachments; a
+  second media component would just be the next gap.
+- **Files, subagents, status.** These are metadata on a part or on the message, rendered by the
+  native components for them (`WorkspaceChanges`, `SubagentCall`, `BareStatus`).
+
+A card's answer stays behind one call — `answerDecision(ref, decision)` — where a native card submits
+through the resumable transport and a remote one through `POST /api/letibot/cards/answer`. The card
+component does not know which it is on; that is what makes one component enough for both.
+
+### 3.2 The wire mapping
+
+head-api writes into `chat.completions` deltas. This is what each of its events becomes.
+
+| head-api event | Today | Part it becomes | Notes |
+|---|---|---|---|
+| `delta.reasoning_content` | reasoning deltas already | `THINK` | Already shared. Unchanged, with a test that it stays shared. |
+| `delta.content`, prose | one text part holding the fences too | `TEXT` | The only thing a remote `text` part holds. |
+| ` ```letibot-tool ` v1/v2 | `LetibotToolRow` | `TOOL_CALL` | `id`→`toolCallId`, `name`→`name` (through the bridge below), `args`→ the call's **real** arguments, `output`→`output`, `outcome`→`runStepStatus`, `label`/`summary`→`label`, `target`→`target`. |
+| the fence's `edits[]` | a diff card below the row | the same part's `edits` metadata | Rendered inside the row's panel by `FileAuthoringCall`, as a native `edit_file` is. |
+| `args_truncated`, `output_bytes`, `spill` | rc-31's `Load full` via `/api/letibot/tool` | `truncated`, `bytes`, `payloadRef` | `ToolCall` offers `Load full` for any part that carries a `payloadRef`. |
+| ` ```letibot-media ` | `MediaCard` under the row | `attachments[]` on the tool_call part, matched by the item's call id; items naming no call attach to the message | Bytes streamed by a fork route through the user's own key, as rc-31 does today. |
+| ` ```letibot-files ` | `FilesCard` | message metadata `changedFiles[]` | One summary per turn, drawn by `WorkspaceChanges`, each row a jump to its call. |
+| ` ```letibot-card ` (question, permission) | a truncated line plus the dock | `CARD` | The dock is a **placement** of the same part, not another component. `settled`/`note`/`answer` become `decision.status` and `decision.answer`. |
+| a value card (`sudo`, `secret`, `text`) | the dock's masked field | `CARD` with `kind: 'value'`, `masked` | Answered through `/api/letibot/cards/secret`; the value is sent once and never lands in a part, in history or in a log. |
+| a card still streaming | `streaming: true` on the parsed segment | `CARD` with `decision.status: 'streaming'` | The half-card rule moves server-side with the parser and keeps its test. |
+| ` ```letibot-notice ` | a coloured line | `NOTICE` | |
+| `POST /api/letibot/notify` (a card raised with no request attached) | creates the conversation, rewrites message text | a `CARD` part on a message of its own | The transcript and the dock then read one shape. The head stays the source of truth for whether it is open. |
+| `_Stopped._` | italic text at the end of a turn | `NOTICE`, level `info` | So a stopped turn says so in the same voice as a notice. |
+| `GET /api/letibot/status` | the banner above the composer | **not a part** | An addition on the composer (S3). It is not something the session said in this turn. |
+| `GET /api/letibot/tool` (rc-31) | the whole call for the panel | what `payloadRef` resolves to | |
+| `GET /api/letibot/cards/open` | dock, badge, island | unchanged as a query | It answers *which* cards are open; the parts say how to draw one. |
+
+**The name bridge.** The head's tool names are `read`, `edit`, `write`, `apply_patch`, `bash`; the
+registry in `Part.tsx:216` keys on `read_file`, `create_file`, `edit_file`,
+`execute_code`/programmatic bash. The mapper carries a table:
+
+```text
+read        -> read_file
+edit        -> edit_file
+write       -> create_file
+apply_patch -> edit_file      (create_file when the patch only adds)
+bash        -> execute_code   (programmatic bash, so BashCall draws it)
+set_memory / delete_memory -> same names
+anything else -> unchanged    (the default row, which is already native ToolCall)
+```
+
+The bridge is **display routing only**. The head's raw name stays in the part so the label chain, the
+tooltip and the icon still read it, and nothing mapped is ever sent back to the head.
+
+### 3.3 Where the mapping lives
+
+`packages/api/src/letibot/parts.ts` — one module, one pure transform: text deltas in, part events
+out, and the same function reads a stored message's text. It is the repository's only reader of the
+fence format.
+
+It is wired into the run at the place the remote endpoint is already special-cased: where
+`isLetibotFollowRequest` guards `withLetibotFollowKwargs` in `packages/api/src/agents/run.ts:2495`.
+When the endpoint is a remote session, the delta handler goes through the transform.
+
+Streaming shape: a text delta passes through untouched until a line equal to a fence opener appears.
+From there the transform buffers instead of emitting, and on the closing fence emits the structured
+part. A card fence that is still open at the end of the stream becomes a `CARD` with
+`decision.status: 'streaming'`, which is today's rule with the parser in a different building. The
+readable fallback between `letibot:fallback` markers is dropped for LibreChat and kept for plain
+OpenAI clients, exactly as now — it is a projection of the contract, not content.
+
+Persistence: the parts are what `saveMessage` writes, and `message.text` is the join of the `TEXT`
+parts. That single decision is what fixes copy, export, read-aloud and search at once, and it is why
+no consumer of `message.text` needs to learn about the endpoint.
+
+**Two ways to get the parts, and which to take.**
+
+- **A — map the fences in the fork** (recommended). head-api is unchanged. The whole risk sits in one
+  pure module with unit tests, and the degradation rule below is enforced in the one place that
+  reads the format.
+- **B — ask head-api for a typed stream** (`event: tool_call` with the JSON, no fences in
+  `delta.content`). Cleaner, and what the head should send eventually. It needs a cross-repo change
+  and both sides versioned while old heads are still writing fences.
+
+Take A. The mapping table in 3.2 is the same in both, so B is a transport swap under a mapper that
+already exists, not a rewrite: the transform keeps its output shape and loses its parser.
+
+### 3.4 What gets deleted
+
+| Today | Lines | Replaced by |
+|---|---|---|
+| `client/src/components/Chat/Messages/Content/LetibotMessage.tsx` | 221 | Nothing. The part renderers are the message. |
+| `.../LetibotCard.tsx` | 235 | The shared `CARD` renderer (inline) and the dock (pinned). |
+| `.../LetibotNotice.tsx` | 55 | The shared `NOTICE` renderer. |
+| `client/src/components/Letibot/DiffCard.tsx` | 395 | `parts/DiffView` + `Parts/FileAuthoringCall`, having absorbed the fold, the copy and the not-applied note. |
+| `client/src/components/Letibot/FilesCard.tsx` | 73 | `Parts/WorkspaceChanges`. |
+| `client/src/components/Letibot/Media/*` | ~600 (rc-31) | The attachment renderers, plus a small resolver that streams a head id. |
+| `parseLetibotSegments`, `LetibotSegment`, the fence constants, `TOOL_FENCE_VERSIONS`, `streamingCard`, `partialText`, `settleLetibotCardText` in `packages/data-provider/src/letibot.ts` | ~450 of 668 | `packages/api/src/letibot/parts.ts`. The data-provider file keeps the head's *api* contract (cards, sessions, models, verbs) and stops carrying a render contract. |
+| the `TEXT` special case at `Part.tsx:671` and the one at `MessageContent.tsx:116` | ~30 | Nothing. |
+| `cardFences(text)` and the text rewrite that settles an answered card, `api/server/routes/letibot.js:348,408` | ~90 | A `$set` on the `CARD` part's `decision` by `req_id`. |
+
+About **1,700 lines of client render code and one duplicate contract** go, and with them the class of
+bug where a head change needs a client release.
+
+What stays, and why native cannot do it today: the card dock, island and badge (a decision that is
+waiting in another chat has no native presence at all), the value card's "kept nowhere", the provider
+notice banner, the session chips, the verbs, the session list and drawer, device pairing, the
+interrupt-before-abort stop, the follow turn, the payload read behind `Load full`, and the
+nothing-to-say line (which this plan hands to native too).
+
+### 3.5 Saved messages, old fences, and how a future head degrades
+
+Nothing is rewritten in the database, and no conversation is migrated by a script.
+
+1. **New messages** are saved as parts, with `text` the prose projection. A message written after
+   P2 carries no fence anywhere.
+2. **Old messages are normalised on read, in the api.** The same module that maps the live stream
+   maps a stored message's text to parts at the API boundary — the conversation read, the search
+   hits, the shared-chat read, the export. One substring test (```` ```letibot- ````) decides whether
+   a message needs it, and the result is cacheable with the message. This is why the browser stops
+   needing a parser: it is never handed a fence, old or new.
+3. **A fence the reader does not know degrades to its readable fallback, not to JSON.** head-api
+   already writes the readable block between the `letibot:fallback` markers beside every contract.
+   When the mapper cannot read a contract — an unknown `version`, a shape it does not recognise — it
+   emits a `TEXT` part with the fallback prose and drops the JSON. That inverts the failure that
+   broke production: today an unknown fence version leaves the raw JSON in the transcript and the fix
+   needs a client release; after this plan a newer head is readable on an older fork, because the
+   fallback is what the head was already writing for plain OpenAI clients.
+4. **Answered cards.** Today answering rewrites the stored fence text (`settleLetibotCardText`,
+   `api/server/routes/letibot.js:408`). After P4 an answer patches the `CARD` part's `decision`
+   fields (`status`, `answer`) by `req_id`. Old messages keep working through the normaliser, which
+   reads the settled flag and the legacy note line exactly as the client does now.
+5. **Backfill later, if at all.** Measure the read cost of the normaliser on the largest real
+   conversation before writing a migration; the transform is a pure function, so a backfill is a
+   loop over messages whenever it becomes worth running, and it can run after everything else.
+
+### 3.6 The proof: one spec, two chats, the same DOM
+
+The check that keeps the union a union, so that nobody re-adds a variant later and passes CI.
+
+`e2e/specs/staging/32-shared-ui.spec.ts`:
+
+- Two chats side by side in one staging stack. The **native** one runs an agent whose tool call the
+  staging mock answers; the **remote** one gets the same call from the head-api fixtures, same `name`
+  (after the bridge), same `args`, same `output`, same `edits`, same media.
+- For each of a list of calls — `read`/`read_file`, an edit with a diff, `bash` with long output, a
+  media call, a question card, a permission card, a value card, a notice, a silent turn — the spec
+  collects the rendered structure under each message body: the ordered list of `data-testid` values
+  with their tag path, plus the panel's field labels. It asserts the two lists are **equal**. Not
+  pixels, not a screenshot: structure, so a colour or a spacing change never flakes it and a
+  different component always trips it.
+- Plus the negative assertions that name today's gaps: a remote message body contains no
+  `intent`-shaped argument object, no `letibot-` substring anywhere in its rendered text, and copying
+  it puts no fence on the clipboard.
+- **The fast half of the same check is a unit spec**: `ContentParts` rendered twice from two part
+  arrays — one built by the native agent path, one by `packages/api/src/letibot/parts.ts` from the
+  head's fixtures — with the markup compared in jsdom. That one runs in the ordinary jest gate and
+  catches drift without booting the stack; the Playwright spec is the end-to-end confirmation and
+  feeds the reflow gate.
+- **Reflow**: every surface the plan touches is a feature row in `90-reflow.spec.ts` (eight viewports,
+  both themes, `REFLOW-BASELINE.md` regenerated per package with a note on any row that moved). The
+  shared tool row, the shared card and the shared notice each get their own feature id, and the
+  letibot-only ids that die with a package die in the same commit.
+
+Existing staging specs move with their package, not before it: `09-letibot`, `14-card-dock`,
+`19-stop-and-notices`, `20-secret-cards`, `30-diff-cards`, `31-refused-turn` / rc-31's
+`31-tool-payloads`, `17-tool-labels`, `27-silent-errors`. Each keeps its assertions and stops naming
+letibot test ids once the shared component owns them.
+
+### 3.7 Work packages
+
+Ten packages, each one session, each green on its own, each with its own reflow run. Ordered so the
+user-visible breakage stops early and the biggest deletions come last, once nothing needs the old
+path.
+
+| # | Package | Changes | Tests | Risk |
+|---|---|---|---|---|
+| P1 | **The mapper, unused.** `packages/api/src/letibot/parts.ts`: the fence reader as a pure function (deltas in, part events out), the name bridge, the degradation rule. Nothing consumes it. | Unit tests over the head's golden fixtures (`completion-edit-diff.sse`, `completion-write-new-file.sse`) and the mock's fence shapes: every fence type, a half-open fence, an unknown version, a card mid-stream, the fallback-only degradation. | None to the product. Everything after P1 depends on it. |
+| P2 | **Tool rows become native rows.** Wire the mapper into the run for a remote endpoint; `letibot-tool` becomes a `tool_call` part with real `args`, `output`, `outcome` and metadata; `text` stops carrying fences. Delete `LetibotToolRow`; the `TEXT` special case at `Part.tsx:671` narrows to cards and notices and goes entirely in P5. | The DOM spec's tool rows go green (read, edit, bash). `09-letibot` and `17-tool-labels` updated. A new assertion: a copied remote reply has no fence. Reflow: the shared row's id replaces the letibot one. | The streaming boundary: a fence that opens and never closes must not eat the reply. Mitigated by P1's tests plus a staging run against the mock's cut-stream case. |
+| P3 | **Old messages read as parts.** The normaliser at the read boundary; delete `parseLetibotSegments` and its helpers from `packages/data-provider/src/letibot.ts`, and the client's fence tests with them. | Unit tests on stored messages: a fence message, a settled card, the legacy pre-fence headline form, a mid-stream cut. A staging run over a seeded old conversation. | Read path of every remote conversation. Keep the normaliser behind one call so it can be switched off if it mis-reads in the field. |
+| P4 | **One actionable card.** Promote `card` into `ContentTypes`; one card component with two placements (inline, pinned above the composer); the answer behind `answerDecision`; the settle becomes a part patch. Delete `LetibotCard.tsx`; the dock reads parts. | The DOM spec's card rows; `14-card-dock`, `20-secret-cards`; the value card still keeps the value out of every store (its existing assertion). Reflow: the dock rows. | The dock is the most-used remote surface. Land with the dock's behaviour tests unchanged and expect a follow-up fix commit, not a big-bang. |
+| P5 | **One notice.** `NOTICE` part; `ErrorMessage` becomes its error skin; `_Stopped._` becomes a notice. Delete `LetibotNotice.tsx`. | `19-stop-and-notices`, `27-silent-errors`; the DOM spec's notice row. | Low. |
+| P6 | **Media becomes attachments.** A media item is a `TAttachment` with a head-hosted id resolved by a fork route; delete `Letibot/Media/*`, keep the resolver. The gallery, the preview dialog and the download row come with it. | `07-images` gains a remote case; the DOM spec's media row; the resolver's auth tests (a user may not read another's head bytes). Reflow: the media rows. | The resolver is the only new privileged path in the plan; it needs the same key discipline as every other head call. |
+| P7 | **One diff, one file summary.** `DiffView` absorbs the fold at twelve lines, copy-as-`git diff` and the not-applied note; `FileAuthoringCall` renders `PartMetadata.edits`; `WorkspaceChanges` renders `changedFiles`. Delete `DiffCard.tsx` and `FilesCard.tsx`. | `30-diff-cards`, `31-refused-turn`; the DOM spec's diff rows; `DiffView`'s own unit tests extended to the fold and the copy. Reflow: the diff rows move to the shared id. | The diff card has the most careful a11y and phone work in it; that work moves with it, and the reflow baseline is the check that it did. |
+| P8 | **Verbosity becomes part metadata.** `payloadRef`, `truncated`, `bytes` on the part; `ToolPayload` becomes the panel's own `Load full` inside `packages/chat`, so a native truncated output gets it too. | The DOM spec's payload row for both kinds; rc-31's `31-tool-payloads` assertions kept, retargeted at the shared component. | Low, but it touches `ToolCall`'s panel, which every tool row in the product uses. |
+| P9 | **The approval union.** One component for native `ToolApproval` and a permission card: `approve`, `reject`, `edit`, `respond`, and the new masked `value` decision; "always" when the callee can grant. Native gains the value entry; the remote card gains argument editing where the head can take it. | `14-card-dock`, `20-secret-cards`, the native approval specs; the DOM spec's approval row for both kinds. | The deepest behavioural package: it changes what a person can answer, not only how it looks. Needs the operator's call on Q3 and Q6 first. |
+| P10 | **The leftovers.** The waiting-state row shared by both kinds instead of a remote-only status chip; the nothing-to-say line as a native behaviour; the card presence (island, badge, tab title) reading parts; the nine `endpoint === 'letibot'` checks replaced by `isLetibotEndpoint`, which is the one that also honours a paired endpoint under another name. | `21-phone-header`, `25-model-mode-status`, the badge and island specs; a regression test that a paired endpoint under another name behaves the same. | Low, and it is the package that removes the class of bug where a paired remote chat silently loses a feature. |
+
+P1 to P3 stop the user-visible damage (copy, export, read-aloud, raw JSON in a transcript) and are
+worth landing as a set. P4 to P8 are mechanical and independent of each other once P2 is in. P9 is
+the one that needs a decision first.
+
+### 3.8 Interaction with the in-flight branches
+
+| Branch | What it does | How it meets this plan |
+|---|---|---|
+| rc-31 = `chips-2` + `tool-payloads` + `drawers` (+ the media and rooms surfaces already merged in it) | Session chips that really switch and report a refusal in the head's words; tool rows that expand to the call's arguments and output with `Load full`; a session drawer with subagents and the board; media under tool rows; rooms as a panel in the chat. | **Land rc-31 first.** It is user-visible value and it is the last branch that grows the code this plan deletes. `tool-payloads` is then re-expressed by P8 (its `infoBody` prop on `ToolCall` is exactly the seam P8 widens), and `Media/*` by P6. `chips-2` and the drawer are additions the plan keeps, so they only conflict with P10's endpoint-check cleanup, which is mechanical. The `letibot.ts` data-provider file grows in every one of them, which is the merge pain P1 shrinks. |
+| `tool-media` | Media under a tool row, read by id from the head. | Already merged into rc-31's tree; P6 replaces its components and keeps its route. Do not extend it further — new media kinds should be added as attachments after P6. |
+| `r720-tool-names` | Every surface names a tool by its label, including the letibot fence row and the approval panel. | **Land before P2.** It is the label chain this plan unifies; once both sides read `getToolDisplayLabel`, the fence-row site it touched disappears rather than being re-done. |
+| `rooms` | The box's rooms as a panel in the chat; the operator speaks into them as themselves. | No conflict: it is an addition. It edits `packages/chat/src/components/messages/ContentRender.tsx`, which is also where P10's waiting-state row lives; whichever lands second rebases a three-line hunk. |
+| `r721-new-chat-floor` | Sidebar ranking for a new chat. | No overlap. |
+| `r727-parity` | No commits yet off this tip. | The natural home for the **DOM-comparison spec written first, against today's code, `fixme`d where it fails** — it records the gap and becomes P2's acceptance test. If it is not re-titled, P1 opens with the same spec. |
+| `r726-background-priority` | No commits yet off this tip. | Orthogonal to rendering. |
+| `reflow-gate` | The reflow baseline machinery and its recorded rows. | Every package here re-runs it. Its rows change names in P2, P4, P7 and P8: each of those commits says in its message which rows moved and why, which is what the baseline file exists for. |
+
+The order to land, in one line: **rc-31 and `r720-tool-names` first, then P1, P2, P3 as a set, then
+P4 to P8 in any order, P9 after the operator's call, P10 last.**
