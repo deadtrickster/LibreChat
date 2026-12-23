@@ -8,11 +8,13 @@ export const BASE_URL = process.env.E2E_BASE_URL ?? 'http://localhost:3380';
 const USER_AGENT =
   'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Safari/537.36';
 
-export type Who = 'alex' | 'sam' | 'kid';
+export type Who = 'alex' | 'sam' | 'kid' | 'pip';
 export const USERS: Record<Who, { email: string; name: string; username: string }> = {
   alex: { email: 'alex@e2e.test', name: 'Alex', username: 'alex' },
   sam: { email: 'sam@e2e.test', name: 'Sam', username: 'sam' },
   kid: { email: 'kid@e2e.test', name: 'Kid', username: 'kid' },
+  /** A child's account: role KID, where one tap on a picture selects it (S8). */
+  pip: { email: 'pip@e2e.test', name: 'Pip', username: 'pip' },
 };
 
 export type Session = {
