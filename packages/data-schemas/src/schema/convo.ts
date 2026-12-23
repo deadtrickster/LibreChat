@@ -549,6 +549,11 @@ const convoSchema: Schema<IConversation> = new Schema(
     importanceScore: {
       type: Number,
     },
+    /** The key the ranked list pages by: the score, or the new-chat band above every score.
+     *  Stored rather than computed in the query so the sort stays on one indexed field. */
+    importanceRank: {
+      type: Number,
+    },
     importanceScoredAt: {
       type: Date,
     },
@@ -580,8 +585,10 @@ convoSchema.index({ user: 1, isArchived: 1, archivedAt: -1, createdAt: -1, _id: 
 convoSchema.index({ user: 1, isArchived: 1, updatedAt: -1, _id: -1 });
 convoSchema.index({ user: 1, isArchived: 1, createdAt: -1, updatedAt: -1, _id: -1 });
 convoSchema.index({ user: 1, isArchived: 1, title: 1, updatedAt: 1, _id: 1 });
-/** The importance-ranked sidebar list: score, then activity, then the tie-breaker. */
-convoSchema.index({ user: 1, isArchived: 1, importanceScore: -1, updatedAt: -1, _id: -1 });
+/** The importance-ranked sidebar list: the stored rank, then activity, then the tie-breaker.
+ *  The rank is the score for a chat with three or more user turns and the new-chat band above
+ *  every score for one with fewer, so a first turn cannot drop a chat down the list. */
+convoSchema.index({ user: 1, isArchived: 1, importanceRank: -1, updatedAt: -1, _id: -1 });
 
 /** The endpoint facet, on the default sort. Without `endpoint` in the key MongoDB has
  * to fetch every document in the user's list order just to discard it, so a filter that

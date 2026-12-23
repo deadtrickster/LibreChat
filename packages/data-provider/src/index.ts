@@ -4,6 +4,8 @@ export * from './bedrock';
 export * from './balance';
 export * from './config';
 export * from './clientLimits';
+/** The sidebar ranking's shared numbers: the new-chat band and its stored key. */
+export * from './importance';
 export * from './footer';
 export * from './theme';
 export * from './themes';

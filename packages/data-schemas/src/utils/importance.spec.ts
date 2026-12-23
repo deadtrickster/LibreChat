@@ -1,6 +1,9 @@
 import {
   IMPORTANCE_HALF_LIFE_DAYS,
+  NEW_CHAT_BAND_RANK,
+  NEW_CHAT_USER_TURNS,
   QUIET_CONVERSATION_MAX_USER_TURNS,
+  computeImportanceRank,
   computeImportanceScore,
   messageCharLength,
 } from './importance';
@@ -93,6 +96,51 @@ describe('computeImportanceScore', () => {
 
   it('keeps quiet chats at one user turn', () => {
     expect(QUIET_CONVERSATION_MAX_USER_TURNS).toBe(1);
+  });
+});
+
+describe('computeImportanceRank', () => {
+  const scoreOf = (userTurnCount: number, totalCharCount: number) =>
+    computeImportanceScore({ userTurnCount, totalCharCount, updatedAt: NOW }, NOW);
+
+  it('holds the new band at three user turns', () => {
+    expect(NEW_CHAT_USER_TURNS).toBe(3);
+  });
+
+  it('keeps a chat in the new band until its third user turn', () => {
+    for (const userTurnCount of [0, 1, 2]) {
+      const importanceScore = scoreOf(userTurnCount, 80);
+      expect(computeImportanceRank({ userTurnCount, importanceScore })).toBe(NEW_CHAT_BAND_RANK);
+    }
+    const importanceScore = scoreOf(3, 120);
+    expect(computeImportanceRank({ userTurnCount: 3, importanceScore })).toBe(importanceScore);
+  });
+
+  it('reads a chat whose counters are not written yet as new', () => {
+    expect(computeImportanceRank({})).toBe(NEW_CHAT_BAND_RANK);
+    expect(computeImportanceRank({ userTurnCount: null, importanceScore: null })).toBe(
+      NEW_CHAT_BAND_RANK,
+    );
+  });
+
+  it('pages the new band above every score the ranking can produce', () => {
+    const longest = scoreOf(5000, 25_000_000);
+    expect(longest).toBeGreaterThan(15_000);
+    expect(computeImportanceRank({ userTurnCount: 3, importanceScore: longest })).toBeLessThan(
+      NEW_CHAT_BAND_RANK,
+    );
+  });
+
+  it('gives every chat in the band the same key, so activity alone orders it', () => {
+    const oneTurn = computeImportanceRank({ userTurnCount: 1, importanceScore: 12 });
+    const twoTurns = computeImportanceRank({ userTurnCount: 2, importanceScore: 20 });
+    expect(oneTurn).toBe(twoTurns);
+  });
+
+  it('clamps a score that would reach the band', () => {
+    expect(computeImportanceRank({ userTurnCount: 10, importanceScore: NEW_CHAT_BAND_RANK })).toBe(
+      NEW_CHAT_BAND_RANK - 1,
+    );
   });
 });
 

@@ -55,15 +55,16 @@ import {
   createResponseConversationReplacement,
 } from './responseScope';
 import {
-  activeExpirationFilter,
-  buildRetentionVisibilityFilter,
-  createFallbackRetentionDate,
-} from '~/utils/retention';
-import {
+  computeImportanceRank,
   computeImportanceScore,
   messageCharLength,
   QUIET_CONVERSATION_MAX_USER_TURNS,
 } from '~/utils/importance';
+import {
+  activeExpirationFilter,
+  buildRetentionVisibilityFilter,
+  createFallbackRetentionDate,
+} from '~/utils/retention';
 import {
   refreshChatProjectStatsForUser,
   updateChatProjectLastConversationForUser,
@@ -2888,6 +2889,7 @@ export function createConversationMethods(
       delete update.totalCharCount;
       delete update.attachmentCount;
       delete update.importanceScore;
+      delete update.importanceRank;
       delete update.importanceScoredAt;
       if (metadata?.titleSource === 'manual') {
         update.titleSetByUser = true;
@@ -2928,7 +2930,7 @@ export function createConversationMethods(
         const attachmentCount =
           (stored?.attachmentCount ?? stored?.files?.length ?? 0) +
           importanceIncrements.attachmentCount;
-        update.importanceScore = computeImportanceScore(
+        const importanceScore = computeImportanceScore(
           {
             userTurnCount,
             totalCharCount,
@@ -2939,6 +2941,10 @@ export function createConversationMethods(
           },
           now,
         );
+        /* The list pages by the rank, not the score: below three user turns the chat is still
+         * in the new-chat band, so its first turn cannot move it down. */
+        update.importanceScore = importanceScore;
+        update.importanceRank = computeImportanceRank({ userTurnCount, importanceScore });
         update.importanceScoredAt = now;
       }
       if (appendMessageIds == null) {
@@ -4713,6 +4719,9 @@ export function createConversationMethods(
         {
           $or: [
             { importanceScore: { $exists: false } },
+            /* Rows written before the rank existed join this pass once, which is how an
+               existing chat with fewer than three turns moves into the new-chat band. */
+            { importanceRank: { $exists: false } },
             { importanceScoredAt: { $exists: false } },
             { importanceScoredAt: { $lt: staleBefore } },
           ],
@@ -4807,6 +4816,7 @@ export function createConversationMethods(
               totalCharCount,
               attachmentCount,
               importanceScore,
+              importanceRank: computeImportanceRank({ userTurnCount, importanceScore }),
               importanceScoredAt: now,
             },
           },
@@ -5045,14 +5055,17 @@ export function createConversationMethods(
         `Invalid sortBy field: ${sortBy}. Must be one of ${validSortFields.join(', ')}`,
       );
     }
-    /** `importance` is the API's name for the stored score field. */
-    const finalSortBy = sortBy === 'importance' ? 'importanceScore' : sortBy;
+    /** `importance` is the API's name for the stored ranking key. It is the score for a chat
+     *  with three or more user turns and the new-chat band above every score for one with
+     *  fewer, so the band needs a field of its own: a score cannot say "not scored yet". */
+    const finalSortBy = sortBy === 'importance' ? 'importanceRank' : sortBy;
     const finalSortDirection = sortDirection === 'asc' ? 'asc' : 'desc';
-    /* `title`, `archivedAt` and the score are absent on plenty of rows, and BSON orders a
+    const sortsByRank = finalSortBy === 'importanceRank';
+    /* `title`, `archivedAt` and the rank are absent on plenty of rows, and BSON orders a
        missing field before every string, number and date alike. The paging clauses below
        therefore treat them the same way; `createdAt`/`updatedAt` are always present. */
     const sortFieldIsNullable =
-      finalSortBy === 'title' || finalSortBy === 'archivedAt' || finalSortBy === 'importanceScore';
+      finalSortBy === 'title' || finalSortBy === 'archivedAt' || sortsByRank;
     /* The archive view renders `archivedAt ?? createdAt`, so the legacy group, which
        shares a missing `archivedAt`, has to be ordered by the same `createdAt` the cell
        shows rather than by last activity, or its dates read out of order. */
@@ -5113,13 +5126,13 @@ export function createConversationMethods(
           }
         } else {
           let primaryValue: string | number | Date = primary;
-          if (finalSortBy === 'importanceScore') {
+          if (sortsByRank) {
             primaryValue = Number(primary);
           } else if (finalSortBy !== 'title') {
             primaryValue = new Date(primary);
           }
-          if (finalSortBy === 'importanceScore' && !Number.isFinite(primaryValue as number)) {
-            throw new Error('Invalid score cursor');
+          if (sortsByRank && !Number.isFinite(primaryValue as number)) {
+            throw new Error('Invalid rank cursor');
           }
           clauses.push({ [finalSortBy]: { [op]: primaryValue } });
           if (!sortsBySecondary) {
@@ -5183,7 +5196,7 @@ export function createConversationMethods(
            the sidebar lists archived and unarchived chats in the same session, and the
            active list also carries the unarchived pins beside them. */
         .select(
-          'conversationId endpoint title titleSetByUser titleRevision createdAt updatedAt archivedAt isArchived user model agent_id assistant_id spec iconURL chatProjectId pinned lastResponseAt lastResponseMessageId lastResponseIsManual isMarkedUnread lastSeenAt codeEnvironmentMode codeWorkspaces userTurnCount totalCharCount attachmentCount importanceScore importanceScoredAt',
+          'conversationId endpoint title titleSetByUser titleRevision createdAt updatedAt archivedAt isArchived user model agent_id assistant_id spec iconURL chatProjectId pinned lastResponseAt lastResponseMessageId lastResponseIsManual isMarkedUnread lastSeenAt codeEnvironmentMode codeWorkspaces collabOwner userTurnCount totalCharCount attachmentCount importanceScore importanceRank importanceScoredAt',
         )
         .sort(sortObj)
         .limit(pageSize + 1)
@@ -5198,7 +5211,7 @@ export function createConversationMethods(
           createdAt: lastReturned.createdAt,
           updatedAt: lastReturned.updatedAt,
           archivedAt: lastReturned.archivedAt,
-          importanceScore: lastReturned.importanceScore,
+          importanceRank: lastReturned.importanceRank,
         };
         const primaryValue = sortValues[finalSortBy];
 
@@ -5208,7 +5221,7 @@ export function createConversationMethods(
         let primaryStr: string | number | null = null;
         if (finalSortBy === 'title') {
           primaryStr = typeof primaryValue === 'string' ? primaryValue : null;
-        } else if (finalSortBy === 'importanceScore') {
+        } else if (sortsByRank) {
           primaryStr =
             typeof primaryValue === 'number' && Number.isFinite(primaryValue) ? primaryValue : null;
         } else if (primaryValue != null) {
