@@ -11,6 +11,9 @@
                     and e2e-media-errors build their own media fences
 /cad/mcp           MCP server with a CAD tool returning an STL, its SCAD source and a PNG
 /imagegen/mcp      MCP server with image generate, upload and edit tools returning PNGs
+/counter/mcp       MCP App server: `open_counter` shows a `ui://counter/view` app whose +1 button
+                    steps `step_counter` through the host bridge (tool names avoid the server-name
+                    prefix: the catalog strips a leading `counter_` from a tool of server `counter`)
 /_log              the last requests, for debugging a spec
 
 Replies are chosen by markers in the last user message; see reply_plan().
@@ -682,6 +685,11 @@ def reply_plan(body):
 
     if after_tool_result(messages):
         return None, "Tool finished: e2e tool result received.", None
+
+    if "e2e-counter" in low:
+        name = find_tool(body, "open_counter")
+        if name:
+            return None, None, (name, {"key": COUNTER_KEY})
 
     if "e2e-cad" in low:
         name = find_tool(body, "render_scad", "cad")
@@ -1841,6 +1849,240 @@ def image_edit_result(args):
     }
 
 
+# The mime type MCP Apps renders as a View; anything else on a `ui://` resource is legacy HTML.
+MCP_APP_MIME = "text/html;profile=mcp-app"
+COUNTER_URI = "ui://counter/view"
+# The View steps one named counter, so two Views on the same key show the same number.
+COUNTER_KEY = "e2e"
+COUNTER_COUNTS = {}
+COUNTER_LOCK = threading.Lock()
+
+COUNTER_TOOLS = [
+    {
+        "name": "open_counter",
+        "title": "Counter",
+        "description": "Open an interactive counter the user can step with a +1 button.",
+        "inputSchema": {"type": "object", "properties": {"key": {"type": "string"}}},
+        # The tool's App: the host reads this resource and renders it as the tool's result view.
+        "_meta": {"ui": {"resourceUri": COUNTER_URI}},
+    },
+    {
+        "name": "step_counter",
+        "title": "Step the counter",
+        "description": "Add one to the counter and return the new value.",
+        "inputSchema": {"type": "object", "properties": {"key": {"type": "string"}}},
+        # Only the View calls this one: the model gets the app, never the step.
+        "_meta": {"ui": {"visibility": ["app"]}},
+    },
+]
+
+# The View is hand-written JSON-RPC over postMessage rather than the SDK bundle: the staging mock
+# is a plain Python file with no bundler, and the fork's sandbox proxy injects the frame's own
+# bootstrap, so the document only has to speak the protocol.
+COUNTER_VIEW_HTML = """<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Counter</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+        --ink: CanvasText;
+        --paper: Canvas;
+        --line: color-mix(in srgb, CanvasText 22%, transparent);
+      }
+      body {
+        margin: 0;
+        padding: 14px 16px;
+        font: 14px/1.45 system-ui, sans-serif;
+        background: var(--paper);
+        color: var(--ink);
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+      }
+      .row {
+        display: flex;
+        align-items: baseline;
+        gap: 12px;
+        flex-wrap: wrap;
+      }
+      .count {
+        margin: 0;
+        font-size: 32px;
+        line-height: 1.1;
+        font-variant-numeric: tabular-nums;
+      }
+      .key {
+        margin: 0;
+        font-size: 12px;
+        opacity: 0.7;
+      }
+      button {
+        font: inherit;
+        min-height: 36px;
+        padding: 4px 16px;
+        border-radius: 8px;
+        border: 1px solid var(--line);
+        background: color-mix(in srgb, CanvasText 8%, transparent);
+        color: inherit;
+      }
+      .status {
+        margin: 0;
+        font-size: 12px;
+        opacity: 0.7;
+      }
+    </style>
+  </head>
+  <body>
+    <p class="key" data-testid="counter-key">__KEY__</p>
+    <div class="row">
+      <p class="count" data-testid="counter-value">&ndash;</p>
+      <button type="button" data-testid="counter-plus">+1</button>
+    </div>
+    <p class="status" data-testid="counter-status">connecting</p>
+    <script>
+      (function () {
+        var KEY = '__KEY__';
+        // Ids the host's own requests to this frame never reach, so a reply is never ambiguous.
+        var nextId = 1000;
+        var pending = {};
+        var out = function (id) {
+          return document.querySelector('[data-testid="' + id + '"]');
+        };
+        var show = function (id, text) {
+          out(id).textContent = text;
+        };
+        var notify = function (method, params) {
+          window.parent.postMessage({ jsonrpc: '2.0', method: method, params: params || {} }, '*');
+        };
+        var ask = function (method, params) {
+          var id = nextId++;
+          window.parent.postMessage({ jsonrpc: '2.0', id: id, method: method, params: params || {} }, '*');
+          return new Promise(function (resolve, reject) {
+            pending[id] = { resolve: resolve, reject: reject };
+          });
+        };
+        // The host names its theme and its tokens. The colour-scheme is set first: an App document
+        // paints Canvas light in a dark chat until it says otherwise, whatever tokens follow.
+        var applyStyles = function (context) {
+          if (!context) {
+            return;
+          }
+          if (context.theme === 'dark' || context.theme === 'light') {
+            document.documentElement.style.colorScheme = context.theme;
+          }
+          var vars = context.styles && context.styles.variables;
+          if (!vars) {
+            return;
+          }
+          for (var name in vars) {
+            document.documentElement.style.setProperty(name, vars[name]);
+          }
+        };
+        var setCount = function (result) {
+          var next = result && result.structuredContent && result.structuredContent.count;
+          if (typeof next === 'number') {
+            show('counter-value', String(next));
+          }
+        };
+        window.addEventListener('message', function (event) {
+          var msg = event.data;
+          if (!msg || msg.jsonrpc !== '2.0') {
+            return;
+          }
+          if (msg.method === 'ui/notifications/tool-result') {
+            setCount(msg.params);
+            show('counter-status', 'from the tool result');
+            return;
+          }
+          if (msg.method === 'ui/notifications/host-context-changed') {
+            applyStyles(msg.params);
+            return;
+          }
+          if (msg.id !== undefined && pending[msg.id]) {
+            var slot = pending[msg.id];
+            delete pending[msg.id];
+            if (msg.error) {
+              slot.reject(new Error(msg.error.message || 'host refused the request'));
+            } else {
+              slot.resolve(msg.result);
+            }
+          }
+        });
+        out('counter-plus').addEventListener('click', function () {
+          show('counter-status', 'asking the host');
+          ask('tools/call', { name: 'step_counter', arguments: { key: KEY } })
+            .then(function (result) {
+              setCount(result);
+              show('counter-status', 'stepped by the server');
+            })
+            .catch(function (error) {
+              show('counter-status', 'refused: ' + error.message);
+            });
+        });
+        ask('ui/initialize', {
+          protocolVersion: '2026-01-26',
+          appInfo: { name: 'staging-counter', title: 'Counter', version: '1.0.0' },
+          appCapabilities: { availableDisplayModes: ['inline'] },
+        })
+          .then(function (result) {
+            applyStyles(result && result.hostContext);
+            notify('ui/notifications/initialized');
+            show('counter-status', result && result.hostInfo ? 'connected to ' + result.hostInfo.name : 'connected');
+            var report = function () {
+              notify('ui/notifications/size-changed', {
+                width: Math.ceil(document.documentElement.scrollWidth),
+                height: Math.ceil(document.documentElement.scrollHeight),
+              });
+            };
+            report();
+            if (window.ResizeObserver) {
+              new ResizeObserver(report).observe(document.documentElement);
+            }
+          })
+          .catch(function (error) {
+            show('counter-status', 'handshake failed: ' + error.message);
+          });
+      })();
+    </script>
+  </body>
+</html>
+""".replace("__KEY__", COUNTER_KEY)
+
+# What each server answers `resources/read` with; a server with none is tools-only.
+MCP_RESOURCES = {
+    "/counter/mcp": {COUNTER_URI: {"mimeType": MCP_APP_MIME, "text": COUNTER_VIEW_HTML}},
+}
+
+
+def counter_open_result(args):
+    key = (args or {}).get("key") or COUNTER_KEY
+    with COUNTER_LOCK:
+        count = COUNTER_COUNTS.setdefault(key, 0)
+    return {
+        "content": [
+            {
+                "type": "text",
+                "text": f"Counter {key} is open at {count}. The user steps it with the +1 button in the app.",
+            }
+        ],
+        "structuredContent": {"key": key, "count": count},
+    }
+
+
+def counter_increment_result(args):
+    key = (args or {}).get("key") or COUNTER_KEY
+    with COUNTER_LOCK:
+        COUNTER_COUNTS[key] = COUNTER_COUNTS.get(key, 0) + 1
+        count = COUNTER_COUNTS[key]
+    return {
+        "content": [{"type": "text", "text": f"Counter {key} is now {count}."}],
+        "structuredContent": {"key": key, "count": count},
+    }
+
+
 MCP_SERVERS = {
     "/cad/mcp": ("e2e-cad", CAD_TOOLS, {"render_scad": cad_result}),
     "/imagegen/mcp": (
@@ -1848,20 +2090,30 @@ MCP_SERVERS = {
         IMAGE_TOOLS,
         {"generate_image": image_result, "image_upload": image_upload_result, "image_edit": image_edit_result},
     ),
+    "/counter/mcp": (
+        "e2e-counter",
+        COUNTER_TOOLS,
+        {"open_counter": counter_open_result, "step_counter": counter_increment_result},
+    ),
 }
 
 
 def mcp_handle(path, msg):
     name, tools, handlers = MCP_SERVERS[path]
+    served = MCP_RESOURCES.get(path, {})
     method = msg.get("method")
     mid = msg.get("id")
     if mid is None:
         return None
     if method == "initialize":
         version = (msg.get("params") or {}).get("protocolVersion") or "2025-03-26"
+        capabilities = {"tools": {"listChanged": False}}
+        # A client refuses resources/read against a server that did not declare the capability.
+        if served:
+            capabilities["resources"] = {"listChanged": False}
         result = {
             "protocolVersion": version,
-            "capabilities": {"tools": {"listChanged": False}},
+            "capabilities": capabilities,
             "serverInfo": {"name": name, "version": "1.0.0"},
         }
     elif method == "tools/list":
@@ -1874,8 +2126,21 @@ def mcp_handle(path, msg):
         result = handler(params.get("arguments"))
     elif method == "ping":
         result = {}
-    elif method in ("resources/list", "prompts/list", "resources/templates/list"):
-        key = method.split("/")[0] if method != "resources/templates/list" else "resourceTemplates"
+    elif method == "resources/list":
+        result = {
+            "resources": [
+                {"uri": uri, "name": uri.rsplit("/", 1)[-1], "mimeType": item["mimeType"]}
+                for uri, item in served.items()
+            ]
+        }
+    elif method == "resources/read":
+        uri = (msg.get("params") or {}).get("uri")
+        item = served.get(uri)
+        if not item:
+            return {"jsonrpc": "2.0", "id": mid, "error": {"code": -32002, "message": f"no resource {uri}"}}
+        result = {"contents": [{"uri": uri, "mimeType": item["mimeType"], "text": item["text"]}]}
+    elif method in ("prompts/list", "resources/templates/list"):
+        key = "prompts" if method == "prompts/list" else "resourceTemplates"
         result = {key: []}
     else:
         return {"jsonrpc": "2.0", "id": mid, "error": {"code": -32601, "message": f"no method {method}"}}
@@ -2249,6 +2514,29 @@ class Handler(BaseHTTPRequestHandler):
                     404,
                 )
             return self.send_json(failure[1], failure[0], failure[2])
+        interrupt = re.match(r"^/head/v1/sessions/([^/]+)/interrupt$", path)
+        if interrupt:
+            model = self.head_model(interrupt.group(1))
+            if model is None:
+                return None
+            time.sleep(INTERRUPT_DELAY["ms"])
+            with STATUS_LOCK:
+                running = HEAD_STREAMS.get(model)
+                if running is not None and not running["event"].is_set():
+                    running["event"].set()
+                    HEAD_INTERRUPTS.append(
+                        {"model": model, "turn_id": running["id"], "interrupting": True, "t": time.time()}
+                    )
+                    return self.send_json({"interrupting": True, "turn_id": running["id"]}, 202)
+                HEAD_INTERRUPTS.append(
+                    {"model": model, "turn_id": None, "interrupting": False, "t": time.time()}
+                )
+            return self.send_json({"interrupting": False})
+        if path == "/_mock/counter":
+            # A fresh number for the MCP App spec, so its two presses are 1 and 2 on a reused stack.
+            with COUNTER_LOCK:
+                COUNTER_COUNTS.clear()
+            return self.send_json({"ok": True})
         if path == "/_mock/broke":
             BROKE_HEALTHY = bool((body or {}).get("healthy"))
             return self.send_json({"ok": True, "healthy": BROKE_HEALTHY})

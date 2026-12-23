@@ -190,13 +190,11 @@ A stack on top of LibreChat v0.8.9. Each patch is one commit with its tests.
   wake that another machine holds or that is no longer stored is said on that row. Routes
   `GET /api/letibot/sessions` and `POST /api/letibot/sessions/:id/wake` answer in head-api's own row
   and refusal codes, and typed text stays a prompt.
-- **The box's rooms.** A sidebar panel lists the rooms of the user's letibot head — the box's
-  shared rooms, not the user's chats — with the unread the operator seat still has, and one room
-  opens to its lines: an answer sits under the line it answers, "load older" widens the window,
-  and the composer sends the line as the operator. Routes `GET /api/letibot/rooms`,
-  `GET /api/letibot/rooms/:room/messages` and `POST /api/letibot/rooms/:room/messages` answer in
-  head-api's own row and refusal codes, and `GET /api/letibot/rooms/events` is a private stream of
-  the lines the room pushes. See [The box's rooms](#the-boxs-rooms).
+- **MCP Apps.** A tool of an MCP server can carry an interactive view: its result points at a
+  `ui://` resource the host renders in a frame the view cannot step out of, and every call the view
+  makes goes through the host and asks the user first. Upstream ships the renderer with it turned
+  off, so the work here is the settings that turn it on and a staging server that proves the whole
+  path. See [MCP Apps](#mcp-apps).
 
 ## draw.io diagrams
 
@@ -568,6 +566,10 @@ The letibot head reads it from `~/.config/letibot/leticode.toml`:
 mermaid_url = "http://127.0.0.1:3088/render"
 mermaid_token_file = "~/.config/letibot/mermaid.token"
 ```
+
+MCP Apps need a sandbox on an origin of their own; see [MCP Apps](#mcp-apps):
+
+- `MCP_SANDBOX_FRAME_ANCESTORS` - the origins allowed to frame the sandbox document
 
 Nothing else needs configuring; the other patches use LibreChat's existing settings.
 A letibot session is an ordinary custom endpoint: its name, base URL and per-account token
@@ -945,125 +947,50 @@ carry the same readable fallback between `letibot:fallback` markers as every oth
   through the reflow gate at the eight viewports in both themes, and `90-reflow.spec.ts` has a
   `diff-card` row of its own.
 
-## Tool payloads
+## MCP Apps
 
-A `letibot-tool` fence's version 2 previews the call: `args` (the object the model sent while the
-whole text fits, the bounded raw text as a string when it was cut, `{}` when there were none),
-`args_bytes`, `args_truncated`, `output_bytes`, `output_truncated` (true when the fence cut the
-output or the row is a seam) and `spill` only when the output spilled.
+An MCP App is a tool result with a view of its own. The server declares `_meta.ui.resourceUri` on
+the tool, the host reads that `ui://` resource — which must answer `resources/read` under
+`text/html;profile=mcp-app`, against a server that declared the `resources` capability — and renders
+it in a frame. The view talks back over `postMessage` JSON-RPC (`ui/initialize`, `tools/call`,
+`ui/notifications/*`) and never over the network: it has no origin to make a request from.
 
-- **The panel** (`client/src/components/Letibot/ToolPayload.tsx`) is the tool row's expanded body:
-  `Arguments` as pretty JSON, folded after eight lines behind `Show all N lines`, and `Output` in a
-  named region that scrolls in its own box, each with its size in words (`812 B`, `12 KB`,
-  `1.2 MB`, the token chip's rounding). The output copies as plain text. An edit's files are its
-  diff cards under the row, so an edit row shows no output section.
-- **Load full** (`client/src/data-provider/Letibot/tool.ts`) sits under whichever half was cut and
-  reads `GET /api/letibot/tool?endpoint=&model=&call_id=`. The api route
-  (`api/server/routes/letibot.js`) forwards with the requesting user's own stored key, so the
-  head's key never reaches the browser: `fetchLetibotToolCall` in `packages/api/src/letibot/tool.ts`
-  reads head-api's `GET /v1/sessions/<model>/tool/<call_id>` and answers `{version, id, name,
-  target, outcome, args, args_bytes, args_truncated, output, output_bytes, full, spill?}`. Errors
-  are `{error: {code, message}}`: `no_call` 404, `no_session` 404, `no_daemon` 502, `not_owner` 403.
-  The whole answer replaces both halves; `full: false` (a spilled file that is gone) keeps what the
-  row had and says so. One refusal line sits under the control that asked, and the preview stays.
-- **Staging.** `e2e/specs/staging/33-tool-payloads.spec.ts` seeds four calls: a spilled one whose
-  `Load full` answers head-api's `tool-missing-spill-200.json`, one with arguments past the fold and
-  a seeded whole call, one the session does not hold (`tool-404-no-call.json`), and an edit row. The
-  mock's `test_tool_payload.py` pins the route's shapes, and `90-reflow.spec.ts` has a
-  `tool-payload` row of its own.
+The renderer is upstream's and needed no fix to get here
+(`client/src/components/MCPUIResource/`, `client/src/hooks/MCP/useAppBridge.ts`, the app routes in
+`packages/api/src/mcp/apps/` and `packages/api/src/mcp/sandbox.ts`). What a deployment has to set,
+and what staging proves, is this:
 
-## Media a tool made
-
-head-api names what a call made that a person can look at in a `letibot-media` fence right after the
-call's own tool fence (the letibot side's `docs/remote-control.md`, "The media fence"): `version`,
-`call_id`, and `items`, each with `id`, `kind` (`image`, `model`, `video` or `file`), `mime`, `name`,
-and `bytes`, `width` and `height` where it has them. The fence carries no byte and no path; the
-bytes are owner-only at `GET /v1/sessions/{model}/media/{id}`.
-
-- **The fence** is read in `packages/data-provider/src/letibot.ts` beside the others: a `media`
-  segment with its items, `bytes`, `width` and `height` `null` where the head left them out (absent
-  is not 0), an item without an `id` or a known `kind` dropped, and a fence of another version, or
-  with no whole item, left as text with its fallback line. A fence still streaming is hidden until it
-  ends. `formatLetibotBytes` writes a size as the fallback line does (`332 B`, `17 KiB`).
-- **The route** (`GET /api/letibot/media/:id?endpoint=&model=`, `api/server/routes/letibot.js` and
-  `packages/api/src/letibot/media.ts`) resolves the user's own stored key as every session route
-  does, asks head-api for the item and streams the answer through under the item's own
-  `Content-Type`, with `Cache-Control: no-store` and `nosniff`; a browser that leaves mid-stream ends
-  head-api's read. The id must be `m-` and hex, so nothing else is ever put on the wire. A refusal
-  stays head-api's own: its status, its code (`no_media`, `outside_workspace`, `too_large`, ...) and
-  its sentence, as `{ error: { code, message } }`. The key is in none of what the browser reads: it
-  is only ever on the server's own request to head-api.
-- **The card** (`client/src/components/Letibot/Media/`) sits under the tool row of its call (a media
-  fence with no tool row of its own before it stands alone). A picture is a thumbnail whose box is
-  the picture's shape before any byte arrives - the width and height the fence named are the
-  `<img>`'s attributes - so the row never moves when it lands; a picture with no shape keeps a
-  square, and one that will not decode becomes one quiet line. A click opens the gallery over the
-  row's pictures. A model (`model/stl`, or a `.stl` by name) goes to the existing 3D viewer card with
-  the item's bytes; a model that viewer cannot draw is a file row. A video is the browser's own
-  `<video controls>` in a fixed 16:9 box. A file is a named row with its size in words; its bytes are
-  fetched when the download is asked for and saved under the fence's own name.
-- **Nothing is fetched until the row scrolls into view**, and what was read once stays read for the
-  conversation. A refusal (403, 404, 413, an unreachable head) is one quiet line in the item's place
-  - the name, `not shown`, and the reason in this fork's words, with the head's sentence in the
-  tooltip - never a broken image.
-- **Phones.** The thumbnail, the download button and the viewer card's controls are at least
-  40x40px below the drawer breakpoint.
-- **Staging.** `e2e/specs/staging/35-tool-media.spec.ts` replays head-api's own
-  `completion-tool-media-image.sse` and `completion-tool-media-file.sse` through the mock (a prompt
-  with `e2e-media-image` or `e2e-media-files` gets the golden event for event, the mock deriving each
-  `m-<media_id>` as head-api does: the session, the call and the slot) and reads what to expect off
-  the golden. Two more chats are the mock's own fences: three pictures behind a long text, which
-  proves nothing is fetched until the row is on screen and that the boxes keep their shape, and a
-  PDF beside three refusals. Every surface goes through the reflow gate at the eight viewports in
-  both themes, and `90-reflow.spec.ts` has five `media-*` rows of its own.
-
-## The box's rooms
-
-A room is a conversation the box's seats have with each other, held by the coordinator at
-`/run/letibot/room.sock`, and the operator seat is the one the chat posts as. Four doors, and the
-panel uses no more of the room than these:
-
-- `GET /v1/rooms` lists the rooms the seat can see as `{room, members, last_seq, unread}`. `dm` is
-  not in the list; it is opened by name, and the panel opens whatever the list names.
-- `GET /v1/rooms/{room}/messages?since=&last=&thread=` answers `{messages, last_seq}`, each message
-  `{seq, ts, author, kind, to, thread, text}`. `last` is the window (50 lines to start, the room
-  keeping it at 200), `since` is the tail a client follows from, and `thread` is one root's replies.
-- `POST /v1/rooms/{room}/messages` with `{text, to?, thread?, kind?}` answers `201 {"seq":n}`, and
-  the line is authored `operator` — the room has no other name for a person behind that key.
-- `GET /v1/rooms/events` is an SSE stream of `event: message` whose `data` is one row of the read
-  shape and, deliberately, names no room.
-
-Because a pushed row names no room, the panel cannot file it: an event makes the open room refetch
-rather than append, so a line from another room never lands in a list it is not part of. The stream
-is attached only while the panel is open, since seeing a line is something the seat does for every
-head it has. Neither a read nor an event moves the unread: it counts the operator's own cursor and
-only an ack moves it, which the chat never sends — so the number falls when a seat answers, not when
-the panel looks.
-
-**What the room refuses, in its own words.** The api passes a room's refusal through with its code
-and its sentence: `chat_too_long` at 400 (a line is at most 4000 UTF-8 bytes, which the composer
-counts before sending too, quoting the same sentence), `invalid_kind`, `not_owner` at 403,
-`unknown_chat_room` at 404, a room that is not the seat's at 409, and no coordinator at 503 naming
-the socket — never an empty list a chat could mistake for a quiet box. Anything else from head-api is
-the head failing and reads as a 502. `kind` goes as it is: the room knows its own kinds and says so
-about one it does not. A `to` is a direct message and never enters the room's log, though the line
-still takes its `seq`, and the room takes ten lines per thirty seconds from a seat.
-
-**The panel.** `client/src/components/Letibot/Rooms/` holds it: the list with unread and member
-counts, one room's lines with the newest at the bottom, an answer indented under its root and a
-count that opens the thread, and the composer (Enter sends, Shift+Enter is a newline, the byte count
-appears as the cap nears). A line is text, never HTML: an `http` or `https` address in it becomes a
-link with `rel="noopener noreferrer nofollow"` and enough padding to be a tap target, and a line
-that contains a tag shows the tag. The area appears in the sidebar only for the owner of the head's
-key — a `not_owner` means the key is someone else's and there is nothing to show — but a room that
-will not answer keeps the area and says why, because a coordinator down is a thing the owner needs
-to hear about.
-
-**Phones and staging.** Below the drawer breakpoint the row, the back button, the thread count, the
-older button and the send button are at least 40x40px. `e2e/specs/staging/36-rooms.spec.ts` drives
-the panel against the mock's rooms, and `90-reflow.spec.ts` has five rows of its own: the list, a
-room with a long id holding a long line, a URL and a reply, the over-cap refusal, and no coordinator
-at all.
+- **Turning it on.** `mcpSettings.apps: true` and `mcpAppSandbox.url` on an origin **other** than
+  the chat's own — the same container reached as `localhost` and as `127.0.0.1` is two origins, and
+  that is how staging does it. `GET /api/mcp/sandbox` serves the proxy document and frames only for
+  the ancestors named in `MCP_SANDBOX_FRAME_ANCESTORS` (space- or comma-separated
+  `scheme://host[:port]`; unset means `X-Frame-Options: DENY` and no `frame-ancestors`). The proxy
+  refuses to build a view frame unless that route substituted both of its markers, so the static
+  `client/public/mcp-sandbox.html` served on its own renders nothing.
+- **Two frames, the inner one opaque.** The outer frame holds the fork's proxy document on the
+  sandbox origin (`allow-scripts allow-same-origin allow-forms`). The view sits inside it with
+  `allow-scripts allow-forms` and **no** `allow-same-origin`: its `location.origin` is the null
+  origin, it has no storage, and it reads nothing of the page that hosts it. The proxy takes sandbox
+  tokens only from its own allowlist, so a server cannot ask for more.
+- **A tool call is the user's, not the app's.** A view's `tools/call` reaches the host, which shows
+  "Run tool from app?" with the server, the tool and the arguments, and calls the server under the
+  signed-in user only after they approve. A tool whose `_meta.ui.visibility` is `["app"]` is
+  callable from the view and never offered to the model.
+- **Names.** The model-facing key of an MCP tool is `<tool>_mcp_<server>` with a leading
+  `<server>_` stripped (`stripServerNamePrefix`), so a tool called `counter_demo` on a server called
+  `counter` is advertised to the model as `demo_mcp_counter`. The view's `tools/call` carries the
+  **raw** upstream name, which is what the server's `knownToolNamesCache` validates.
+- **Staging.** `e2e/staging/mock/server.py` serves `/counter/mcp`: `open_counter` carries the
+  `ui://counter/view` app, `step_counter` (`visibility: ["app"]`) belongs to the view alone, and the
+  count lives on the server, so a number that steps is the round trip and not the frame's arithmetic.
+  The view is a hand-written MCP Apps client — the mock is one Python file with no bundler — and
+  `e2e/staging/mock/test_counter_app.py` pins its shape. `up.sh` writes the stack's port into the
+  sandbox URL and publishes the page origin as the allowed ancestor.
+- **The spec.** `e2e/specs/staging/33-mcp-app.spec.ts` runs a turn that opens the app, presses +1
+  twice through the approval dialog, and then checks the frame: its URL is on the sandbox origin, the
+  inner frame's `sandbox` attribute is `allow-scripts allow-forms`, its `location.origin` is `null`,
+  and none of the signed-in page's stored values or cookies appears inside it. `90-reflow.spec.ts`
+  carries `mcp-app-card` and `mcp-app-view` rows across the eight viewports in both themes.
 
 ## Build
 
