@@ -244,6 +244,24 @@ test('a seat opens its board and DM thread, and a DM is sent as the operator', a
   await mock.dispose();
 });
 
+/** Wait until the head has a seats stream open: an event posted before that reaches nobody. */
+async function waitForSeatStream(mock: APIRequestContext, since: number) {
+  await expect
+    .poll(
+      async () => {
+        const log: LogRow[] = await (await mock.get('/_log')).json();
+        return log.some(
+          (row) =>
+            row.t >= since &&
+            row.method === 'GET' &&
+            row.path.split('?')[0] === '/head/v1/seats/events',
+        );
+      },
+      { timeout: 20_000, message: 'the seats stream is open' },
+    )
+    .toBe(true);
+}
+
 test('a board that moved and a DM the seat says arrive without a reload', async ({
   browser,
 }, testInfo) => {
@@ -252,10 +270,12 @@ test('a board that moved and a DM the seat says arrive without a reload', async 
   await mock.post('/_mock/head/reset');
   await letibotKey(alex);
   await seedSeats(mock, DEFAULT_SEATS);
+  const watching = Date.now() / 1000 - 1;
 
   const panel = await openBoards(alex.page, { width: 1440, height: 900 }, 'light');
   const messages = await openSeat(panel, SEAT_CC);
   await expect(panel.locator('[data-testid="letibot-seat-todo-row"]')).toHaveCount(1);
+  await waitForSeatStream(mock, watching);
 
   // The board moves on the box: the panel reads the stream and draws the new row, open rows only.
   await mock.post('/_mock/head/seat-board', {
