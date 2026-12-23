@@ -23,9 +23,7 @@ import Credits from '~/components/Balance/Credits';
 import { withBasePath } from '~/utils/redirect';
 import Logo from '~/components/Brand/Logo';
 import { useLocalize } from '~/hooks';
-import './navigation.css';
-import { INSIGHTS_PATH, MARKETPLACE_PATH, isPagePath } from '~/components/Workspace/paths';
-import { workspacePanel } from '~/components/Workspace/presentation';
+import BrandMark from './BrandMark';
 
 const AccountSettings = lazyWithRecovery(() => import('~/components/Nav/AccountSettings'));
 
@@ -293,32 +291,48 @@ function ExpandedPanel({
   );
 
   return (
-    <div
-      data-icon-motion-scope="sidebar"
-      data-sidebar-labels={showLabels}
-      data-sidebar-transition={animateLayout ? undefined : 'none'}
-      className="border-border-light bg-surface-sidebar flex h-full shrink-0 flex-col gap-2 border-e px-2 pb-2"
-      style={
-        {
-          width: pxToRem(showLabels ? LABELED_WIDTH : COLLAPSED_WIDTH),
-          '--sidebar-labeled-width': pxToRem(LABELED_WIDTH),
-          '--sidebar-navigation-duration': `${TRANSITION_MS}ms`,
-          '--sidebar-navigation-easing': EASING,
-        } as CSSProperties
-      }
-    >
-      <div className="border-border-light relative -mx-2 flex h-[calc(var(--chrome-bar-h)+1px)] shrink-0 items-center border-b px-2">
-        <div
-          data-sidebar-brand=""
-          aria-hidden={!showLabels}
-          className="pointer-events-none absolute inset-y-0 start-2 end-12 flex items-center gap-2"
-        >
-          <Logo alt="" className="size-9 shrink-0 p-1" />
-          <span className="text-text-primary min-w-0 flex-1 truncate text-base font-semibold">
-            {config?.appTitle || DEFAULT_APP_TITLE}
-          </span>
-        </div>
-        <div className="ms-auto">{toggle}</div>
+    <div className="border-border-light bg-surface-sidebar flex h-full shrink-0 flex-col gap-2 border-e px-2 py-2">
+      <BrandMark className="h-9 w-9 p-1" />
+      <TooltipAnchor
+        side={tooltipSide}
+        description={toggleSidebarHint}
+        render={
+          <Button
+            id={expanded ? CLOSE_SIDEBAR_ID : undefined}
+            data-testid={expanded ? 'close-sidebar-button' : 'open-sidebar-button'}
+            size="icon"
+            variant="nav"
+            aria-label={localize(toggleLabel)}
+            aria-expanded={expanded}
+            aria-keyshortcuts={toggleSidebarAriaKey}
+            className="h-9 w-9"
+            onClick={() => toggleClick?.()}
+          >
+            <Sidebar aria-hidden="true" className="text-text-primary h-5 w-5 rtl:-scale-x-100" />
+          </Button>
+        }
+      />
+      <NewChatButton setActive={setActive} switchToHistory={switchToHistory} />
+      <AgentMarketplaceButton />
+      <div className="border-border-inset mx-2 border-b" />
+      <div className="flex flex-col gap-1 overflow-y-auto">
+        {links.map((link) => (
+          <NavIconButton
+            key={link.id}
+            link={link}
+            isActive={
+              link.id === 'insights'
+                ? isInsightsRoute
+                : !isInsightsRoute && link.id === effectiveActive
+            }
+            expanded={expanded ?? true}
+            setActive={setActive}
+            onExpand={onExpand}
+            onCollapse={onCollapse}
+            onNavigate={onNavigate}
+            onLeaveInsights={isInsightsRoute ? onLeaveInsights : undefined}
+          />
+        ))}
       </div>
       <NewChatButton
         setActive={setActive}

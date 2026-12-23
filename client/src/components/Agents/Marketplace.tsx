@@ -15,6 +15,7 @@ import OpenSidebar from '~/components/Chat/Menus/OpenSidebar';
 import useDrawerViewport from '~/hooks/Nav/useDrawerViewport';
 import { DEFAULT_APP_TITLE } from '~/utils/documentTitle';
 import { SidePanelGroup } from '~/components/SidePanel';
+import { getAppTitle } from '~/utils/documentTitle';
 import MineFilterToggle from './MineFilterToggle';
 import CategoryTabs from './CategoryTabs';
 import SearchBar from './SearchBar';
@@ -40,10 +41,7 @@ const AgentMarketplace: React.FC<AgentMarketplaceProps> = ({ className = '' }) =
   }, [searchParams]);
   const mine: 0 | 1 = searchParams.get('mine') === '1' ? 1 : 0;
 
-  const { data: config } = useGetStartupConfig();
-  useDocumentTitle(
-    `${localize('com_agents_marketplace')} | ${config?.appTitle || DEFAULT_APP_TITLE}`,
-  );
+  useDocumentTitle(`${localize('com_agents_marketplace')} | ${getAppTitle()}`);
   useGetEndpointsQuery();
   const categoriesQuery = useGetAgentCategoriesQuery({
     staleTime: 1000 * 60 * 15,

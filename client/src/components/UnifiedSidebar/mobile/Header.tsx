@@ -7,6 +7,7 @@ import SidebarIcon from '~/components/UnifiedSidebar/icons/Icon';
 import { lazyWithRecovery } from '~/lib/assets/lazy';
 import Credits from '~/components/Balance/Credits';
 import { useLocalize } from '~/hooks';
+import BrandMark from '../BrandMark';
 import Switcher from './Switcher';
 import NewChat from './NewChat';
 
@@ -79,6 +80,7 @@ function Header({
       >
         <SidebarIcon icon={Sidebar} className="icon-md rtl:-scale-x-100" />
       </Button>
+      <BrandMark className="size-7" />
       <Switcher
         links={links}
         onLeaveInsights={onLeaveInsights}
