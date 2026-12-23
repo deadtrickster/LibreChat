@@ -359,3 +359,104 @@ async fn an_unknown_method_and_an_unknown_resource_say_what_exists() {
         .unwrap()
         .contains("ui://games/board"));
 }
+
+/// The variant a family member asks for is a lobby, not a rewrite, and the
+/// seat table must not double-count the caller whoever spelled it. A model
+/// that gets either wrong spends its calls on a refusal, so this is pinned
+/// here where it runs every time and not only behind a model door.
+#[tokio::test]
+async fn a_bigger_board_is_a_lobby_option_and_the_caller_is_one_seat() {
+    let srv = start_mcp("lobby");
+    let c = client();
+    let created = call_tool(
+        &c,
+        &srv.base,
+        ALEX,
+        "game_create",
+        json!({ "title": "Sea battle 10x10", "template": "hidden-grid" }),
+    )
+    .await;
+    let game_id = created["structuredContent"]["game_id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let created_text = created["content"][0]["text"].as_str().unwrap().to_owned();
+    assert!(
+        created_text.contains("lobby options are"),
+        "the answer says where the knobs are: {created_text}"
+    );
+    assert!(
+        created_text.contains("size") && created_text.contains("ships"),
+        "and names them: {created_text}"
+    );
+    assert!(
+        created_text.contains("game_play's options"),
+        "and where to set them: {created_text}"
+    );
+
+    // "me, then the computer": two seats, and a 10x10 board with five ships.
+    let spelled = call_tool(
+        &c,
+        &srv.base,
+        ALEX,
+        "game_play",
+        json!({
+            "game_id": game_id,
+            "seats": [{ "kind": "human", "name": "Me" }, { "kind": "cpu", "level": 2 }],
+            "options": { "size": 10, "ships": [5, 4, 3, 3, 2] },
+        }),
+    )
+    .await;
+    assert_eq!(
+        spelled["isError"], false,
+        "two listed seats are two: {spelled}"
+    );
+    let opened = &spelled["structuredContent"];
+    assert_eq!(
+        opened["view"]["public"]["size"], 10,
+        "the lobby set the board"
+    );
+    assert_eq!(
+        opened["view"]["public"]["ships"].as_array().unwrap().len(),
+        5,
+        "and the fleet"
+    );
+    assert_eq!(opened["seats"].as_array().unwrap().len(), 2);
+    assert_eq!(opened["seat"], "p0", "and the caller is in the first one");
+
+    // The short way to say the same table.
+    let short = call_tool(
+        &c,
+        &srv.base,
+        ALEX,
+        "game_play",
+        json!({
+            "game_id": game_id,
+            "seats": [{ "kind": "cpu", "level": 2 }],
+            "options": { "size": 10 },
+        }),
+    )
+    .await;
+    assert_eq!(
+        short["isError"], false,
+        "a cpu-only list is the caller plus one: {short}"
+    );
+    assert_eq!(short["structuredContent"]["view"]["public"]["size"], 10);
+
+    // A ship longer than the board is refused with the rules' own sentence.
+    let sentence = tool_refuses(
+        &c,
+        &srv.base,
+        ALEX,
+        "game_play",
+        json!({
+            "game_id": game_id,
+            "options": { "size": 6, "ships": [7, 4, 3, 3, 2] },
+        }),
+    )
+    .await;
+    assert!(
+        sentence.contains("longer than the board"),
+        "it says what will not fit: {sentence}"
+    );
+}

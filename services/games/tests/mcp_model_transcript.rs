@@ -12,6 +12,7 @@ mod common;
 
 use common::*;
 use serde_json::{json, Value};
+use std::time::Duration;
 
 /// The task, in the words a family member would use. Nothing in it names a
 /// tool, a template or a schema: the tool descriptions are the only guidance.
@@ -41,7 +42,14 @@ fn door() -> Option<Door> {
 impl Door {
     /// One turn of the conversation. `X-Llama-Priority: batch` is how this
     /// box keeps a test transcript off a person's interactive queue.
-    async fn turn(&self, c: &reqwest::Client, messages: &Value, tools: &Value) -> Value {
+    async fn turn(&self, messages: &Value, tools: &Value) -> Value {
+        // The harness client's 60s is a REST timeout. A local reasoning model
+        // thinking over the whole instructions block needs minutes, so this one
+        // call gets a client of its own.
+        let c = reqwest::Client::builder()
+            .timeout(Duration::from_secs(600))
+            .build()
+            .expect("a slow http client");
         let resp = c
             .post(format!("{}/chat/completions", self.base))
             .header("X-Llama-Priority", "batch")
@@ -50,13 +58,25 @@ impl Door {
                 "messages": messages,
                 "tools": tools,
                 "tool_choice": "auto",
-                "max_tokens": 1200,
+                // A reasoning model spends this budget on its thinking before it
+                // writes a call, and a whole rules file is 9 KB: below this the
+                // arguments are cut off mid-string, which reads as a broken
+                // server and is not one.
+                "max_tokens": 8000,
                 "temperature": 0,
             }))
             .send()
             .await
             .expect("the model door answers");
-        assert_eq!(resp.status(), 200, "the model door answers");
+        let status = resp.status();
+        if status != reqwest::StatusCode::OK {
+            // The door's own sentence is the only clue when it refuses a request.
+            let body = resp.text().await.unwrap_or_default();
+            panic!(
+                "the model door answers {status}: {}",
+                body.chars().take(600).collect::<String>()
+            );
+        }
         resp.json().await.expect("a completion")
     }
 }
@@ -71,7 +91,8 @@ async fn a_model_builds_a_sea_battle_variant_in_three_calls() {
     let c = client();
 
     // What the host hands the model: the server's instructions, and the tool
-    // list minus the pair the frame alone may call.
+    // list minus the pair the frame alone may call, in the shape a
+    // chat-completions door reads — `inputSchema` becomes `parameters`.
     let init = rpc_ok(
         &c,
         &srv.base,
@@ -92,7 +113,16 @@ async fn a_model_builds_a_sea_battle_variant_in_three_calls() {
                 .map(|v| !v.contains(&json!("app")))
                 .unwrap_or(true)
         })
-        .cloned()
+        .map(|t| {
+            json!({
+                "type": "function",
+                "function": {
+                    "name": t["name"],
+                    "description": t["description"],
+                    "parameters": t["inputSchema"],
+                },
+            })
+        })
         .collect();
     assert_eq!(
         tools.len(),
@@ -107,10 +137,19 @@ async fn a_model_builds_a_sea_battle_variant_in_three_calls() {
 
     let mut calls: Vec<(String, Value)> = Vec::new();
     let mut results: Vec<Value> = Vec::new();
-    'turns: for _ in 0..6 {
-        let completion = d.turn(&c, &json!(messages), &json!(tools)).await;
+    'turns: for turn in 0..6 {
+        eprintln!("--- model turn {} ---", turn + 1);
+        let completion = d.turn(&json!(messages), &json!(tools)).await;
         let msg = &completion["choices"][0]["message"];
         let Some(requested) = msg["tool_calls"].as_array() else {
+            // Out of tokens is not the model finishing: its thought was cut off,
+            // so the run would be a lie either way.
+            assert_ne!(
+                completion["choices"][0]["finish_reason"].as_str(),
+                Some("length"),
+                "the model ran out of tokens mid-thought instead of answering: {}",
+                msg["content"]
+            );
             // The model thinks it is done. Whatever it said is the last thing
             // the user reads, so it goes into the transcript.
             messages.push(json!({"role": "assistant", "content": msg["content"].clone()}));
@@ -122,10 +161,23 @@ async fn a_model_builds_a_sea_battle_variant_in_three_calls() {
                 .as_str()
                 .expect("a tool name")
                 .to_owned();
-            let args: Value =
-                serde_json::from_str(call["function"]["arguments"].as_str().unwrap_or("{}"))
-                    .unwrap_or_else(|e| panic!("the model sent arguments that are not JSON: {e}"));
+            let raw = call["function"]["arguments"].as_str().unwrap_or("{}");
+            let args: Value = serde_json::from_str(raw).unwrap_or_else(|e| {
+                let tail: String = raw
+                    .chars()
+                    .rev()
+                    .take(120)
+                    .collect::<Vec<_>>()
+                    .into_iter()
+                    .rev()
+                    .collect();
+                panic!(
+                    "the model sent arguments that are not JSON ({e}); {} bytes, ending …{tail}",
+                    raw.len()
+                )
+            });
             let result = call_tool(&c, &srv.base, KID, &name, args.clone()).await;
+            eprintln!("    call {name} {}", args);
             calls.push((name.clone(), args.clone()));
             results.push(json!({"call": name, "args": args, "result": result}));
             messages.push(json!({

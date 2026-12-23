@@ -214,11 +214,12 @@ fn create(st: &AppState, user: &str, args: &Value) -> Result<Outcome, ApiError> 
     let marker = format!(":::game{{{game_id} {version}}}");
     Ok(Outcome {
         text: format!(
-            "created {title} version {version} as game_id {game_id} from {from}: {} to {} seats, moves {}. \
+            "created {title} version {version} as game_id {game_id} from {from}: {} to {} seats, moves {}.{} \
              Check it with game_test before you play it, then game_play puts the board on screen. {marker}",
             cg.meta.players.min,
             cg.meta.players.max,
-            cg.move_names.join(", ")
+            cg.move_names.join(", "),
+            option_hint(&cg)
         ),
         data: json!({
             "game_id": game_id,
@@ -235,6 +236,27 @@ fn create(st: &AppState, user: &str, args: &Value) -> Result<Outcome, ApiError> 
             "marker": marker,
         }),
     })
+}
+
+/// Where a game's knobs are, in the words the model reads. A game made from a
+/// template already takes a board size and a fleet; a model that is not told
+/// that opens the rules file to change a number.
+fn option_hint(cg: &crate::http::CompiledGame) -> String {
+    let keys: Vec<&str> = cg
+        .meta
+        .options
+        .as_ref()
+        .and_then(|o| o.get("properties"))
+        .and_then(|p| p.as_object())
+        .map(|p| p.keys().map(String::as_str).collect())
+        .unwrap_or_default();
+    if keys.is_empty() {
+        return String::new();
+    }
+    format!(
+        " Its lobby options are {} — set them in game_play's options, which is how a variant is made without rewriting the rules.",
+        keys.join(", ")
+    )
 }
 
 // ------------------------------------------------------------- game_update
@@ -315,13 +337,14 @@ fn get(st: &AppState, user: &str, args: &Value) -> Result<Outcome, ApiError> {
     let versions = st.store.list_versions(game_id)?;
     Ok(Outcome {
         text: format!(
-            "{} version {version}: {} to {} seats, moves {}, {} version(s) in all — the rules file is {} bytes",
+            "{} version {version}: {} to {} seats, moves {}, {} version(s) in all — the rules file is {} bytes.{}",
             game.title,
             cg.meta.players.min,
             cg.meta.players.max,
             cg.move_names.join(", "),
             versions.len(),
-            rules_js.len()
+            rules_js.len(),
+            option_hint(&cg)
         ),
         data: json!({
             "game_id": game_id,
@@ -622,16 +645,36 @@ fn play(st: &AppState, user: &str, args: &Value) -> Result<Outcome, ApiError> {
         .ok_or_else(|| ApiError::not_found(format!("no game {game_id}")))?;
     let (version, cg) = version_of(st, game_id, args)?;
     let wanted = args.get("seats").and_then(|v| v.as_array()).cloned();
-    // The first seat is always the caller's: the tool opens a match the user
-    // in the chat can play, so it cannot be opened against them.
-    let mut specs: Vec<Value> = vec![json!({"kind": "human"})];
-    match wanted {
-        Some(list) if !list.is_empty() => specs.extend(list),
-        // A game that takes one seat — Sokoban, a puzzle — has no opponent to
-        // add, and the default must not invent one the rules refuse.
-        Some(_) | None if cg.meta.players.max > 1 => specs.push(json!({"kind": "cpu", "level": 2})),
-        Some(_) | None => {}
-    }
+    // Seat 0 is the caller's whoever wrote it: a model that spells out
+    // "me, then a cpu" means two seats, and one that says only "a cpu" means
+    // itself plus a cpu. Both readings have to land on the same table, or the
+    // honest answer is a seat count the game never asked for.
+    let mut specs: Vec<Value> = match wanted {
+        Some(list) if !list.is_empty() => {
+            let leads_with_caller = list[0]
+                .get("kind")
+                .and_then(|v| v.as_str())
+                .unwrap_or("human")
+                == "human";
+            if leads_with_caller {
+                list
+            } else {
+                let mut with_caller = vec![json!({ "kind": "human" })];
+                with_caller.extend(list);
+                with_caller
+            }
+        }
+        // Nothing listed: the user against the computer, except in a game that
+        // takes one seat — Sokoban, a puzzle — where there is no opponent to add.
+        _ if cg.meta.players.max > 1 => {
+            vec![
+                json!({ "kind": "human" }),
+                json!({ "kind": "cpu", "level": 2 }),
+            ]
+        }
+        _ => vec![json!({ "kind": "human" })],
+    };
+    specs[0] = json!({ "kind": "human" });
     if (specs.len() as i64) < cg.meta.players.min || (specs.len() as i64) > cg.meta.players.max {
         return Err(ApiError::bad(format!(
             "this game takes {} to {} seats, you asked for {}",
