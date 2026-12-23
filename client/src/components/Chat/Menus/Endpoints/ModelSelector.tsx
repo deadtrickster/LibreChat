@@ -1,7 +1,12 @@
 import React, { useEffect, useMemo, useCallback } from 'react';
 import { TooltipAnchor } from '@librechat/client';
 import { useQueryClient } from '@tanstack/react-query';
-import { isAgentsEndpoint, isAssistantsEndpoint, QueryKeys } from 'librechat-data-provider';
+import {
+  LETIBOT_ENDPOINT,
+  QueryKeys,
+  isAgentsEndpoint,
+  isAssistantsEndpoint,
+} from 'librechat-data-provider';
 import type { ModelSelectorProps } from '~/common';
 import {
   renderModelSpecs,
@@ -30,7 +35,6 @@ function activateSelectorCatalogs(open: boolean) {
 function ModelSelectorContent() {
   const localize = useLocalize();
   const queryClient = useQueryClient();
-  const modelSelectorHint = useShortcutHint('openModelSelector', localize('com_ui_select_model'));
   const modelSelectorAriaKey = useShortcutAriaKey('openModelSelector');
 
   const {
@@ -53,6 +57,15 @@ function ModelSelectorContent() {
   } = useModelSelectorContext();
 
   const selectedEndpoint = selectedValues.endpoint;
+  /**
+   * A letibot chat's model IS the session, so this control picks the session and says so: the
+   * chips beside it are the only things in the header that name a model and a mode.
+   */
+  const selectorLabel =
+    selectedEndpoint === LETIBOT_ENDPOINT
+      ? localize('com_ui_letibot_session')
+      : localize('com_ui_select_model');
+  const modelSelectorHint = useShortcutHint('openModelSelector', selectorLabel);
   /**
    * The endpoint's model list can change while the page is open (a model exposed, renamed
    * or removed upstream), so opening the selector or returning to the window asks again.
@@ -96,23 +109,27 @@ function ModelSelectorContent() {
     [localize, agentsMap, modelSpecs, selectedValues, mappedEndpoints],
   );
 
+  /** The placeholder is the session's own word on a letibot chat: "Session", not "Select a model". */
+  const displayValue =
+    selectedDisplayValue === localize('com_ui_select_model') ? selectorLabel : selectedDisplayValue;
+
   const trigger = (
     <TooltipAnchor
-      aria-label={localize('com_ui_select_model')}
+      aria-label={selectorLabel}
       description={modelSelectorHint}
       render={
         <button
           data-testid="model-selector-button"
           aria-keyshortcuts={modelSelectorAriaKey}
-          className="border-border-light bg-presentation text-text-primary hover:bg-surface-active-alt rounded-theme-control flex h-9 max-w-full items-center gap-2 border px-3 py-2 text-sm"
-          aria-label={localize('com_ui_select_model')}
+          className="border-border-light bg-presentation text-text-primary hover:bg-surface-active-alt rounded-theme-control flex h-9 max-w-full items-center gap-2 border px-3 py-2 text-sm max-md:h-10"
+          aria-label={selectorLabel}
         >
           {selectedIcon && React.isValidElement(selectedIcon) && (
             <div className="flex shrink-0 items-center justify-center overflow-hidden">
               {selectedIcon}
             </div>
           )}
-          <span className="truncate text-start">{selectedDisplayValue}</span>
+          <span className="truncate text-start">{displayValue}</span>
         </button>
       }
     />
