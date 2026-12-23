@@ -74,6 +74,15 @@ describe('settingsFields', () => {
       promptPrefix: undefined,
     });
   });
+
+  it('an answer with no selection names no model, so the page keeps its own', () => {
+    /* The invite's default-reply answer is built this way. Spreading an empty selection would
+     * clear the endpoint, and the composer renders its text box only when there is one.
+     */
+    expect(settingsFields({ replies: 'mentions', selection: {} })).toEqual({
+      collabReplies: 'mentions',
+    });
+  });
 });
 
 describe('selectionIdentity', () => {

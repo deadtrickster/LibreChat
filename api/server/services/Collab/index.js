@@ -329,8 +329,14 @@ async function applyDefaultReplies(conversationId, ownerId) {
   if (!enabled()) {
     return;
   }
+  /* The answer written below names the chat's selection as well, so the fields it names are read
+   * here: an answer built from two fields would tell every page the chat has no model.
+   */
   const ownerConvo = await Conversation()
-    .findOne({ conversationId, user: ownerId }, 'collabReplies collabOwner')
+    .findOne(
+      { conversationId, user: ownerId },
+      `collabReplies collabOwner ${SETTING_FIELDS.join(' ')}`,
+    )
     .lean();
   if (!ownerConvo || ownerConvo.collabReplies) {
     return;
@@ -543,11 +549,7 @@ async function updateSettings({
   if (repliesChanged) {
     update.$set = { ...update.$set, collabReplies: after.replies };
   }
-  await Conversation().updateOne(
-    { conversationId, user: ownerId },
-    update,
-    { timestamps: false },
-  );
+  await Conversation().updateOne({ conversationId, user: ownerId }, update, { timestamps: false });
   await Conversation().updateMany(
     { conversationId, user: { $ne: ownerId }, collabOwner: ownerId },
     update,
@@ -649,22 +651,18 @@ async function switchToFallback({ conversationId, user, fallback, endpointsConfi
   }
   if (access.shared) {
     const { ownerId } = access;
-    await Conversation().updateOne(
-      { conversationId, user: ownerId },
-      selectionUpdate(set),
-      { timestamps: false },
-    );
+    await Conversation().updateOne({ conversationId, user: ownerId }, selectionUpdate(set), {
+      timestamps: false,
+    });
     await Conversation().updateMany(
       { conversationId, user: { $ne: ownerId }, collabOwner: ownerId },
       selectionUpdate(set),
       { timestamps: false },
     );
   } else {
-    await Conversation().updateOne(
-      { conversationId, user: actorId },
-      selectionUpdate(set),
-      { timestamps: false },
-    );
+    await Conversation().updateOne({ conversationId, user: actorId }, selectionUpdate(set), {
+      timestamps: false,
+    });
   }
 
   const name = user?.name || user?.username || 'System';
@@ -765,9 +763,7 @@ async function refuseTurn({ conversationId, user, type, status }) {
     }
     /* A shared history reads only its participants' rows: a participant writes their own,
      * anyone else is stored under the owner so the chat they wrote to still shows it. */
-    const actorId = getAuthorIds(ownerConvo).includes(userId)
-      ? userId
-      : String(ownerConvo.user);
+    const actorId = getAuthorIds(ownerConvo).includes(userId) ? userId : String(ownerConvo.user);
     const message = await saveSystemLine({
       conversationId,
       actorId,

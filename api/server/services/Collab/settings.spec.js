@@ -324,6 +324,15 @@ describe('shared chat settings', () => {
     expect(ownerDoc.collabReplies).toBe('mentions');
     expect(seatDoc.collabReplies).toBe('mentions');
     expect(events.some((event) => event.type === 'conversation_settings')).toBe(true);
+    /* The answer that flips replies also names the chat's selection: a page applies it onto its
+     * own conversation, and a selection with nothing in it would leave the composer no model.
+     */
+    expect(
+      events.filter((event) => event.type === 'conversation_settings')[0].settings,
+    ).toMatchObject({
+      replies: 'mentions',
+      selection: { endpoint: 'agents', model: 'model-a', modelLabel: 'Model A' },
+    });
   });
 
   it('an AI replies change goes to every seat and leaves one line', async () => {

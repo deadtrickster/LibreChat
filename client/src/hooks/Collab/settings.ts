@@ -81,10 +81,19 @@ export function repliesModeOf(
 /** The conversation fields a shared settings answer writes back. */
 export function settingsFields(settings: TCollabSettings): Partial<TConversation> {
   const fields: Record<string, unknown> = { collabReplies: settings.replies };
+  const selection = settings.selection;
+  /* An answer with no selection says nothing about the model: it was built from a document read
+   * without those fields. Naming them anyway would clear the page's own endpoint, which is the
+   * only reason the composer renders a text box at all.
+   */
+  if (selection == null || Object.keys(selection).length === 0) {
+    return fields as Partial<TConversation>;
+  }
   for (const field of SETTING_FIELDS) {
-    const value = settings.selection?.[field as keyof TCollabSelection];
+    const value = selection[field as keyof TCollabSelection];
     /* A field the chat no longer carries is cleared here too: the answer names what the
-     * selection is, not only what it added. */
+     * selection is, not only what it added.
+     */
     fields[field] = value ?? undefined;
   }
   return fields as Partial<TConversation>;
