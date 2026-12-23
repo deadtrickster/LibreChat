@@ -561,7 +561,19 @@ export type LetibotNotice = {
   model: string;
 };
 
-export type LetibotSessionState = 'running' | 'asking' | 'idle';
+/** `stopped` is the store's answer: the session is exposed, but no daemon stands behind it. */
+export type LetibotSessionState = 'running' | 'asking' | 'idle' | 'stopped';
+
+/**
+ * The session's last measurement, as head-api's `ctx` row spells it: the prompt tokens of its last
+ * turn, the window it plans compaction against, and the share of that prompt the provider served
+ * from cache. All three read zero when nothing has been measured yet, which is not a full window.
+ */
+export type LetibotContext = {
+  resident: number;
+  window: number;
+  cached_pct: number;
+};
 
 /** The session as head-api reports it: its state and the latest notice still unresolved. */
 export type LetibotSessionStatus = {
@@ -604,8 +616,11 @@ export type LetibotModelSwitchResponse = { current: string; applies: LetibotMode
 /** A mode change either lands (200) or raises a consent card the user must answer (202). */
 export type LetibotModeResponse = { mode: string } | { pending_card: string };
 
-/** What the session is doing right now, as the status bar's dot reads it. */
-export type LetibotSessionState = 'running' | 'asking' | 'idle';
+/** One permission point, with what it lets through unasked — head-api's `modes` row. */
+export type LetibotModeOption = { mode: string; about: string };
+
+/** The points a session can stand at, narrowest first, and the point it stands at now. */
+export type LetibotModesResponse = { modes: LetibotModeOption[]; current: string };
 
 export type LetibotStatusResponse = {
   /** The session, which is the conversation's `model` in LibreChat. */
@@ -615,13 +630,17 @@ export type LetibotStatusResponse = {
   state: LetibotSessionState;
   /** Whatever head-api is currently saying about the session, or null. */
   notice: unknown;
-  context_tokens: number | null;
-  context_window: number | null;
+  /** The session's last measurement: what is resident, the window, and what came from cache. */
+  ctx: LetibotContext;
+  /** The point the session stands at, in the daemon's own words; '' when head-api said nothing. */
+  mode: string;
+  /** The running turn's id, null while the session is idle. */
+  turn_id: string | null;
 };
 
 /**
- * The modes a session can be set to. head-api's `POST /mode` takes one of these ids; the list is
- * the fork's own because no endpoint reports it, so a mode head-api adds later appears here too.
+ * The modes a session can be set to. head-api's `POST /mode` takes one of these ids; this list is
+ * the chip's own words and the consent hint, for the moment before `GET /modes` has answered.
  */
 export const LETIBOT_MODES: readonly { id: string; label: string; needsConsent: boolean }[] = [
   { id: 'default', label: 'Default', needsConsent: false },
@@ -633,6 +652,38 @@ export const LETIBOT_MODES: readonly { id: string; label: string; needsConsent: 
 export function letibotModeLabel(mode: string): string {
   const found = LETIBOT_MODES.find((entry) => entry.id === mode);
   return found != null ? found.label : mode;
+}
+
+/**
+ * How full the window is, as a whole percent: the resident share of it. Null when nothing has been
+ * measured — a session that has not run a turn yet has no share to colour, and drawing `0%` of a
+ * zero window would read as an empty conversation rather than an unmeasured one.
+ */
+export function letibotCtxShare(ctx: LetibotContext | null | undefined): number | null {
+  if (ctx == null || !Number.isFinite(ctx.window) || ctx.window <= 0) {
+    return null;
+  }
+  const resident = Number.isFinite(ctx.resident) && ctx.resident > 0 ? ctx.resident : 0;
+  return Math.min(100, Math.round((resident / ctx.window) * 100));
+}
+
+/**
+ * What share of the last prompt the provider served from cache, or null when there is no reading:
+ * head-api answers zeros for a session that has not measured one, and `0% cached` would be a claim
+ * about a turn that never ran. A value above a hundred is head-api being wrong, so it is no reading
+ * either; a real one is clamped so the chip cannot say `140%`.
+ */
+export function letibotCachedPct(ctx: LetibotContext | null | undefined): number | null {
+  if (ctx == null || !Number.isFinite(ctx.cached_pct) || !Number.isFinite(ctx.resident)) {
+    return null;
+  }
+  if (ctx.resident <= 0) {
+    return null;
+  }
+  if (ctx.cached_pct < 0) {
+    return 0;
+  }
+  return ctx.cached_pct > 100 ? null : Math.round(ctx.cached_pct);
 }
 
 /**

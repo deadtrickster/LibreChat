@@ -128,7 +128,8 @@ test('the header chips and the status bar tell the truth about a letibot session
   // (e) `allow-all` is not set by the click: it raises its own consent card, and the dock shows it.
   await mock.post('/_mock/head/cards', { data: { [SESSION]: [] } });
   await page.getByTestId('letibot-mode-chip').click();
-  await page.getByRole('menuitemradio', { name: 'Allow all' }).click();
+  /* The row's accessible name carries the daemon's `about` sentence, so the row is read by id. */
+  await page.getByTestId('letibot-mode-allow-all').click();
   await expect
     .poll(() => sessionCalls(mock, 'mode'), { message: 'the mode change reached head-api' })
     .toHaveLength(1);
@@ -138,8 +139,8 @@ test('the header chips and the status bar tell the truth about a letibot session
   await shot(page, testInfo, 'mode-consent-1440x900-light');
   expect(await answersOf(mock)).toEqual([]);
 
-  /* Both chips and both surfaces, at both viewports, in both themes. The session menu is the
-     phone's single button for the pair, and carries the same rows. */
+  /* Both chips and both surfaces, at both viewports, in both themes. On a phone the rows live in
+     the header's one overflow menu, which carries the same rows the desktop chips hold. */
   for (const viewport of VIEWPORTS) {
     for (const theme of THEMES) {
       const name = `${viewport.width}x${viewport.height}-${theme}`;
@@ -150,17 +151,20 @@ test('the header chips and the status bar tell the truth about a letibot session
         .addInitScript((value) => localStorage.setItem('color-theme', value), theme);
       await openChat(alex, id, true);
 
-      const trigger =
-        viewport.width < 700
-          ? page.getByTestId('letibot-session-menu')
-          : page.getByTestId('letibot-model-chip');
+      const phone = viewport.width < 700;
+      const trigger = phone
+        ? page.getByTestId('header-overflow-menu')
+        : page.getByTestId('letibot-model-chip');
       await expect(trigger).toBeVisible();
-      if (viewport.width >= 700) {
+      if (phone) {
+        /* One button of dots in the corner: the chips and their own menu are gone. */
+        await expect(page.getByTestId('letibot-model-chip')).toHaveCount(0);
+        await expect(page.getByTestId('letibot-mode-chip')).toHaveCount(0);
+        await expect(page.getByTestId('letibot-session-menu')).toHaveCount(0);
+      } else {
         /* The chips read the session back from head-api, so the switch survives a reload. */
         await expect(trigger).toHaveText('GLM 5.4');
         await expect(page.getByTestId('letibot-mode-chip')).toBeVisible();
-      } else {
-        await expect(page.getByTestId('letibot-model-chip')).toHaveCount(0);
       }
       await shot(page, testInfo, `chips-${name}`);
 

@@ -29,6 +29,13 @@ const {
   fetchLetibotSessions,
   wakeLetibotSession,
   answerLetibotCard,
+  interruptLetibotSession,
+  submitLetibotCardSecret,
+  fetchLetibotModels,
+  fetchLetibotModes,
+  switchLetibotModel,
+  setLetibotMode,
+  fetchLetibotStatus,
   fetchLetibotVerbs,
   runLetibotVerb,
   isLetibotEndpoint,
@@ -321,7 +328,19 @@ const sessionDeps = () => ({
 });
 
 function headFailure(res, result) {
-  return res.status(result.status).json({ error: result.error });
+  const body = { error: result.error };
+  /* head-api's own code and counts ride along when it named them: `window_too_small` is a fold, not
+   * a retry, and the chip cannot tell that from the sentence alone. */
+  if (typeof result.code === 'string' && result.code !== '') {
+    body.code = result.code;
+  }
+  if (Number.isFinite(result.resident)) {
+    body.resident = result.resident;
+  }
+  if (Number.isFinite(result.window)) {
+    body.window = result.window;
+  }
+  return res.status(result.status).json(body);
 }
 
 /** A sessions refusal carries head-api's stable code beside its message. */
@@ -568,6 +587,12 @@ function sessionAnswer(res, result, pick) {
 router.get('/models', requireJwtAuth, configMiddleware, async (req, res) => {
   const result = await fetchLetibotModels(letibotDeps(), sessionRequest(req));
   return sessionAnswer(res, result, (ok) => ({ current: ok.current, models: ok.models }));
+});
+
+/** The permission points the session can stand at, each with what it lets through unasked. */
+router.get('/modes', requireJwtAuth, configMiddleware, async (req, res) => {
+  const result = await fetchLetibotModes(letibotDeps(), sessionRequest(req));
+  return sessionAnswer(res, result, (ok) => ({ current: ok.current, modes: ok.modes }));
 });
 
 router.post('/model', requireJwtAuth, configMiddleware, async (req, res) => {

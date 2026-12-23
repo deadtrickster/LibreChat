@@ -1,9 +1,9 @@
 import React from 'react';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Provider, useAtomValue } from 'jotai';
 import { ToastContext } from '@librechat/client';
-import type { LetibotModelsResponse } from 'librechat-data-provider';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import type { LetibotModesResponse, LetibotModelsResponse } from 'librechat-data-provider';
 
 const mockGet = jest.fn();
 const mockPost = jest.fn();
@@ -21,7 +21,7 @@ jest.mock('librechat-data-provider', () => {
   };
 });
 
-import LetibotSessionChips from '../SessionChips';
+import LetibotSessionChips, { useLetibotSessionMenu } from '../SessionChips';
 import { letibotCardRequestAtom } from '../state';
 
 /** The session is the conversation's model here; the LLMs are what the chip is about. */
@@ -34,26 +34,52 @@ const models = (): LetibotModelsResponse => ({
   ],
 });
 
+/** head-api's rows, in its own words: each point says what it lets through unasked. */
+const MODE_ROWS: LetibotModesResponse['modes'] = [
+  { mode: 'default', about: 'nothing goes through unasked' },
+  { mode: 'writes-allowed', about: 'writes into the project go through; a command still asks' },
+  { mode: 'allow-all', about: 'nothing asks, the always-ask list included' },
+];
+
+/** Where the session stands. The POST moves it, the way the daemon's `mode` row does. */
+let modesCurrent = 'default';
+/** A model switch this test wants refused, as head-api answers it, or null. */
+let modelRefusal: { error: string; code: string; resident?: number; window?: number } | null = null;
+
 /** Stands next to the chips to show what the consent path asked the dock to open. */
 function CardRequestProbe() {
   const request = useAtomValue(letibotCardRequestAtom);
   return <div data-testid="card-request">{request?.reqId ?? 'none'}</div>;
 }
 
+/**
+ * The phone has no chips of its own: the header's single overflow asks this hook for the rows. The
+ * probe prints the row ids so the composition is checked without a second menu implementation.
+ */
+function SessionMenuProbe(props: Parameters<typeof useLetibotSessionMenu>[0]) {
+  const menu = useLetibotSessionMenu(props);
+  return (
+    <div data-testid="session-menu">
+      {menu.show
+        ? menu.items.map((item, index) => (
+            <span key={index} data-testid="session-menu-row">
+              {item.id ?? (item.separate === true ? 'separate' : 'heading')}
+            </span>
+          ))
+        : 'nothing'}
+    </div>
+  );
+}
+
 type ChipsProps = React.ComponentProps<typeof LetibotSessionChips>;
 
-function renderChips(props: Partial<ChipsProps> = {}) {
+function renderIn(ui: React.ReactNode) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <Provider>
       <QueryClientProvider client={client}>
         <ToastContext.Provider value={{ showToast }}>
-          <LetibotSessionChips
-            endpoint="letibot"
-            model="artifacts@box1"
-            conversationId="c-1"
-            {...props}
-          />
+          {ui}
           <CardRequestProbe />
         </ToastContext.Provider>
       </QueryClientProvider>
@@ -61,23 +87,55 @@ function renderChips(props: Partial<ChipsProps> = {}) {
   );
 }
 
+function renderChips(props: Partial<ChipsProps> = {}) {
+  return renderIn(
+    <LetibotSessionChips
+      endpoint="letibot"
+      model="artifacts@box1"
+      conversationId="c-1"
+      {...props}
+    />,
+  );
+}
+
+function renderSessionMenu(props: Partial<Parameters<typeof useLetibotSessionMenu>[0]> = {}) {
+  return renderIn(
+    <SessionMenuProbe endpoint="letibot" model="artifacts@box1" conversationId="c-1" {...props} />,
+  );
+}
+
+const menuRows = () =>
+  screen.getAllByTestId('session-menu-row').map((row) => row.textContent ?? '');
+
 beforeEach(() => {
   localStorage.clear();
+  modesCurrent = 'default';
+  modelRefusal = null;
   mockGet.mockImplementation((url: string) => {
     if (url.includes('/api/letibot/models')) {
       return Promise.resolve(models());
+    }
+    if (url.includes('/api/letibot/modes')) {
+      return Promise.resolve({ current: modesCurrent, modes: MODE_ROWS });
     }
     return Promise.reject(new Error(`unexpected GET ${url}`));
   });
   mockPost.mockImplementation(
     (url: string, payload: { llm?: string; mode?: string; when?: string }) => {
       if (url.includes('/api/letibot/model')) {
+        if (modelRefusal != null) {
+          return Promise.reject({ response: { status: 400, data: modelRefusal } });
+        }
         return Promise.resolve({ current: payload.llm, applies: payload.when });
       }
       if (url.includes('/api/letibot/mode')) {
-        return payload.mode === 'allow-all'
-          ? Promise.resolve({ pending_card: 'perm-77' })
-          : Promise.resolve({ mode: payload.mode });
+        if (payload.mode === 'allow-all') {
+          /* Consent is given on the card, so the session does not move yet. */
+          return Promise.resolve({ pending_card: 'perm-77' });
+        }
+        modesCurrent = payload.mode ?? modesCurrent;
+        /* The daemon's row spells the point with a space, not a hyphen. */
+        return Promise.resolve({ mode: (payload.mode ?? '').replace('-', ' ') });
       }
       return Promise.reject(new Error(`unexpected POST ${url}`));
     },
@@ -102,11 +160,17 @@ test('the model chip names the LLM the session runs, not the session', async () 
 });
 
 test('the chip says it is loading until the list arrives', async () => {
-  let settle: (value: LetibotModelsResponse) => void = () => {};
-  mockGet.mockImplementation(() => new Promise((resolve) => (settle = resolve)));
+  /* Only the model list is held back; the modes answer arrives, so the pair has one reason to wait. */
+  const pending: ((value: LetibotModelsResponse) => void)[] = [];
+  mockGet.mockImplementation((url: string) => {
+    if (url.includes('/api/letibot/modes')) {
+      return Promise.resolve({ current: modesCurrent, modes: MODE_ROWS });
+    }
+    return new Promise<LetibotModelsResponse>((resolve) => pending.push(resolve));
+  });
   renderChips();
   expect(screen.getByTestId('letibot-model-chip')).toHaveTextContent('Loading...');
-  settle(models());
+  pending.forEach((resolve) => resolve(models()));
   await waitFor(() =>
     expect(screen.getByTestId('letibot-model-chip')).toHaveTextContent('DeepSeek V4.1 Flash'),
   );
@@ -190,13 +254,86 @@ test('a switch during a turn waits for the turn end unless the user says otherwi
   );
 });
 
-test('the mode chip takes the mode the session accepted', async () => {
+test('a refusal is said in head-api\'s own sentence, not as "the switch failed"', async () => {
+  modelRefusal = {
+    error: '`nope` is not a provider this box knows; there are 13',
+    code: 'unknown_model',
+  };
   renderChips();
-  expect(await screen.findByTestId('letibot-mode-chip')).toHaveTextContent('Mode');
-  /* Nothing is claimed about the session until the user sets one. */
-  expect(screen.getByTestId('letibot-mode-chip')).toHaveAttribute('aria-label', 'Mode');
-  fireEvent.click(screen.getByTestId('letibot-mode-chip'));
-  fireEvent.click(await screen.findByText('Writes allowed'));
+  fireEvent.click(await screen.findByTestId('letibot-model-chip'));
+  fireEvent.click(await screen.findByTestId('letibot-llm-glm-5.4'));
+
+  await waitFor(() =>
+    expect(showToast).toHaveBeenCalledWith({
+      message: '`nope` is not a provider this box knows; there are 13',
+      status: 'error',
+    }),
+  );
+});
+
+test('a window too small for the conversation adds what a person can do about it', async () => {
+  modelRefusal = {
+    error: '`glm-5.4` takes a 128000 token window and this session holds 526000',
+    code: 'window_too_small',
+    resident: 526000,
+    window: 128000,
+  };
+  renderChips();
+  fireEvent.click(await screen.findByTestId('letibot-model-chip'));
+  fireEvent.click(await screen.findByTestId('letibot-llm-glm-5.4'));
+
+  await waitFor(() =>
+    expect(showToast).toHaveBeenCalledWith({
+      message:
+        '`glm-5.4` takes a 128000 token window and this session holds 526000\n' +
+        'That window cannot hold this conversation - fold it first, then switch',
+      status: 'error',
+    }),
+  );
+});
+
+test("a refusal with no sentence from head-api falls back to the fork's own words", async () => {
+  mockPost.mockImplementation(() => Promise.reject({ response: { status: 502 } }));
+  renderChips();
+  fireEvent.click(await screen.findByTestId('letibot-model-chip'));
+  fireEvent.click(await screen.findByTestId('letibot-llm-glm-5.4'));
+  await waitFor(() =>
+    expect(showToast).toHaveBeenCalledWith({
+      message: 'The model could not be switched',
+      status: 'error',
+    }),
+  );
+});
+
+test('the mode chip reads the point head-api recorded for the session', async () => {
+  renderChips();
+  const chip = await screen.findByTestId('letibot-mode-chip');
+  expect(chip).toHaveTextContent('Default');
+  expect(chip).toHaveAttribute('aria-label', 'Mode: Default');
+  expect(mockGet).toHaveBeenCalledWith(
+    expect.stringContaining('/api/letibot/modes?endpoint=letibot&model=artifacts%40box1'),
+  );
+});
+
+test("every mode row says in the daemon's words what it lets through unasked", async () => {
+  renderChips();
+  fireEvent.click(await screen.findByTestId('letibot-mode-chip'));
+
+  const writes = await screen.findByTestId('letibot-mode-writes-allowed');
+  expect(writes).toHaveTextContent('Writes allowed');
+  expect(writes).toHaveTextContent('writes into the project go through; a command still asks');
+  expect(writes).toHaveAttribute(
+    'aria-label',
+    'Writes allowed: writes into the project go through; a command still asks',
+  );
+  expect(screen.getByTestId('letibot-mode-default')).toHaveAttribute('aria-checked', 'true');
+  expect(screen.getByTestId('letibot-mode-allow-all')).toHaveAttribute('aria-checked', 'false');
+});
+
+test('picking a mode posts it, and the chip follows where the session came to stand', async () => {
+  renderChips();
+  fireEvent.click(await screen.findByTestId('letibot-mode-chip'));
+  fireEvent.click(await screen.findByTestId('letibot-mode-writes-allowed'));
 
   await waitFor(() =>
     expect(mockPost).toHaveBeenCalledWith(expect.stringContaining('/api/letibot/mode'), {
@@ -221,7 +358,7 @@ test('the mode chip takes the mode the session accepted', async () => {
 test('allow-all raises its consent card instead of setting the mode', async () => {
   renderChips();
   fireEvent.click(await screen.findByTestId('letibot-mode-chip'));
-  fireEvent.click(await screen.findByText('Allow all'));
+  fireEvent.click(await screen.findByTestId('letibot-mode-allow-all'));
 
   await waitFor(() =>
     expect(mockPost).toHaveBeenCalledWith(expect.stringContaining('/api/letibot/mode'), {
@@ -236,7 +373,43 @@ test('allow-all raises its consent card instead of setting the mode', async () =
     message: 'Confirm in the card below',
     status: 'warning',
   });
-  expect(screen.getByTestId('letibot-mode-chip')).toHaveTextContent('Mode');
+  expect(screen.getByTestId('letibot-mode-chip')).toHaveTextContent('Default');
+});
+
+test("a mode refusal is said in head-api's words too", async () => {
+  mockPost.mockImplementation((url: string) =>
+    url.includes('/api/letibot/mode')
+      ? Promise.reject({
+          response: { status: 403, data: { error: 'this box is held read-only by its operator' } },
+        })
+      : Promise.resolve({ current: 'deepseek-v4.1-flash', models: [] }),
+  );
+  renderChips();
+  fireEvent.click(await screen.findByTestId('letibot-mode-chip'));
+  fireEvent.click(await screen.findByTestId('letibot-mode-writes-allowed'));
+
+  await waitFor(() =>
+    expect(showToast).toHaveBeenCalledWith({
+      message: 'this box is held read-only by its operator',
+      status: 'error',
+    }),
+  );
+});
+
+test('a modes list that never arrives still leaves the three points to pick', async () => {
+  const getModel = mockGet.getMockImplementation() as (url: string) => Promise<unknown>;
+  mockGet.mockImplementation((url: string) =>
+    url.includes('/api/letibot/modes')
+      ? Promise.reject({ response: { status: 502 } })
+      : getModel(url),
+  );
+  renderChips();
+  const chip = await screen.findByTestId('letibot-mode-chip');
+  /* Nothing was read back, so the chip makes no claim about the session. */
+  expect(chip).toHaveTextContent('Mode');
+  fireEvent.click(chip);
+  expect(await screen.findByTestId('letibot-mode-allow-all')).toBeInTheDocument();
+  expect(screen.getByTestId('letibot-mode-writes-allowed')).toBeInTheDocument();
 });
 
 test('a model list that could not be read says so and retries', async () => {
@@ -250,13 +423,28 @@ test('a model list that could not be read says so and retries', async () => {
   await waitFor(() => expect(mockGet.mock.calls.length).toBeGreaterThan(before));
 });
 
-test('a phone collapses the two chips into one session menu', async () => {
+test('a phone draws no chips of its own', async () => {
   renderChips({ isSmallScreen: true });
-  const trigger = await screen.findByTestId('letibot-session-menu');
-  expect(screen.queryByTestId('letibot-model-chip')).toBeNull();
+  await waitFor(() => expect(screen.queryByTestId('letibot-model-chip')).toBeNull());
   expect(screen.queryByTestId('letibot-mode-chip')).toBeNull();
+});
 
-  fireEvent.click(trigger);
-  expect(await screen.findByTestId('letibot-llm-glm-5.4')).toBeInTheDocument();
-  expect(screen.getByText('Allow all')).toBeInTheDocument();
+test('the header overflow gets the session rows: the LLMs, then the permission points', async () => {
+  renderSessionMenu();
+  await waitFor(() => expect(screen.getByTestId('session-menu')).not.toHaveTextContent('nothing'));
+  const rows = menuRows();
+  expect(rows).toContain('letibot-llm-glm-5.4');
+  expect(rows).toContain('letibot-llm-cloud-llm');
+  expect(rows).toContain('letibot-mode-writes-allowed');
+  expect(rows).toContain('letibot-mode-allow-all');
+  /* One divider between the two groups, so the overflow reads as two groups and not one long list. */
+  const lastModel = rows.lastIndexOf('letibot-llm-cloud-llm');
+  const firstMode = rows.indexOf('letibot-mode-default');
+  expect(rows.slice(lastModel, firstMode)).toContain('separate');
+});
+
+test('a chat that is not a letibot session gives the overflow nothing to add', async () => {
+  renderSessionMenu({ endpoint: 'Mock', model: 'mock-chat' });
+  await waitFor(() => expect(screen.getByTestId('session-menu')).toHaveTextContent('nothing'));
+  expect(mockGet).not.toHaveBeenCalled();
 });

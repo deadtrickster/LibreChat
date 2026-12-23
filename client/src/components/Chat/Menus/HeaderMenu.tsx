@@ -7,6 +7,7 @@ import { Bot, Ellipsis, PlusCircle, HatGlasses, Check, ChartNoAxesGantt } from '
 import type { TStartupConfig } from 'librechat-data-provider';
 import type { TraceControl } from '~/components/Chat/Trace';
 import type * as t from '~/common';
+import { useLetibotSessionMenu } from '~/components/Letibot/SessionChips';
 import useTemporaryChat from '~/hooks/Conversations/useTemporaryChat';
 import { useLetibotVerbOverflow } from '~/components/Letibot/Verbs';
 import { usePullRequestMenu } from '~/components/Chat/PullRequest';
@@ -32,6 +33,8 @@ export default function HeaderMenu({
   pullRequestConversationId,
   endpoint,
   model,
+  conversationId,
+  isSubmitting = false,
 }: {
   startupConfig?: TStartupConfig;
   /** A read-only subagent thread offers share and export but no edits to the chat. */
@@ -43,6 +46,10 @@ export default function HeaderMenu({
   /** The chat's endpoint and model, which decide whether it has session commands. */
   endpoint?: string | null;
   model?: string | null;
+  /** The saved conversation a mode change's consent card belongs to. */
+  conversationId?: string | null;
+  /** A turn in flight makes a model switch wait for the turn end unless the user says otherwise. */
+  isSubmitting?: boolean;
   className?: string;
   handoffItem?: t.MenuItemProps;
 }) {
@@ -66,6 +73,9 @@ export default function HeaderMenu({
   const pullRequest = usePullRequestMenu(pullRequestConversationId ?? '');
   /* The session's own commands, on a letibot chat: the same verbs the composer's `/` runs. */
   const verbs = useLetibotVerbOverflow({ endpoint, model });
+  /* What the session runs and what it may do unasked. On a phone these live here rather than in a
+   * chip of their own: one overflow button, not two buttons of dots in the same corner. */
+  const session = useLetibotSessionMenu({ endpoint, model, conversationId, isSubmitting });
   const aiReplies = useAiReplies();
   const multiConvo = useMultiConvo();
   const temporary = useTemporaryChat();
@@ -125,6 +135,10 @@ export default function HeaderMenu({
 
   if (pullRequest.item != null) {
     pushGroup(pullRequest.item);
+  }
+
+  if (session.show) {
+    pushGroup(...session.items);
   }
 
   if (verbs.show) {

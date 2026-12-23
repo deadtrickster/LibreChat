@@ -68,8 +68,23 @@ function count(value: unknown): number | null {
   return typeof value === 'number' && Number.isFinite(value) ? value : null;
 }
 
-function text(value: unknown): string {
-  return present(value) ? value.trim() : '';
+function parseStatus(data: unknown): LetibotSessionStatus {
+  const record = isRecord(data) ? data : {};
+  /* head-api's measurement is the `ctx` row; the flat pair is what an older answer carries. */
+  const ctx = isRecord(record.ctx) ? record.ctx : {};
+  const resident = ctx.resident ?? record.context_tokens;
+  const window = ctx.window ?? record.context_window;
+  return {
+    model: text(record.model),
+    llm: text(record.llm),
+    state:
+      record.state === 'running' || record.state === 'asking' || record.state === 'stopped'
+        ? record.state
+        : 'idle',
+    notice: parseLetibotNotice(record.notice),
+    context_tokens: finite(resident),
+    context_window: finite(window),
+  };
 }
 
 /** The session model, trimmed, or '' when head-api could not be asked for one. */

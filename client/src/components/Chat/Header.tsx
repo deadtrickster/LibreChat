@@ -13,21 +13,18 @@ import {
 } from 'librechat-data-provider';
 import { OpenSidebar, PresetsMenu, NewChat, HeaderMenu } from './Menus';
 import { TemporaryChat, TemporaryChatIndicator } from './TemporaryChat';
+import LetibotSessionChips from '~/components/Letibot/SessionChips';
 import useDrawerViewport from '~/hooks/Nav/useDrawerViewport';
 import MembersStrip from '~/components/Social/MembersStrip';
 import ModelSelector from './Menus/Endpoints/ModelSelector';
-import ConversationTitle from './ConversationTitle';
-import LetibotSessionChips from '~/components/Letibot/SessionChips';
 import { BackgroundTasksButton } from './BackgroundTasks';
+import { useSocialEnabled } from '~/data-provider/Social';
 import { isCodeConversation } from './PullRequest/code';
 import { TraceButton, useTraceControl } from './Trace';
 import { useGetStartupConfig } from '~/data-provider';
-import { useSocialEnabled } from '~/data-provider/Social';
 import ExportAndShareMenu from './ExportAndShareMenu';
 import SubagentThreadLink from './SubagentThreadLink';
-import { useAuthContext } from '~/hooks/AuthContext';
-import { useHandoffAction } from './Handoff/action';
-import { OpenInSlack, SlackChip } from './Slack';
+import ConversationTitle from './ConversationTitle';
 import { PullRequestChip } from './PullRequest';
 import BookmarkMenu from './Menus/BookmarkMenu';
 import { useChatContext } from '~/Providers';
@@ -248,6 +245,8 @@ function Header({
             pullRequestConversationId={showPullRequest ? routeConversationId : undefined}
             endpoint={conversation?.endpoint}
             model={conversation?.model}
+            conversationId={routeConversationId}
+            isSubmitting={isSubmitting}
             className={isSmallScreen ? undefined : 'hidden'}
           />
         )}
