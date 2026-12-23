@@ -1167,3 +1167,7 @@ export const pushUnsubscribe = () => `${push()}/unsubscribe`;
 export const pushTest = () => `${push()}/test`;
 export const pushPrefs = () => `${push()}/prefs`;
 export const pushPresence = () => `${push()}/presence`;
+
+/* Selection as context: one stored selection per (user, conversation) */
+export const selection = (conversationId: string) =>
+  `${BASE_URL}/api/selection/${encodeURIComponent(conversationId)}`;

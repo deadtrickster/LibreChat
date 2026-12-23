@@ -226,6 +226,7 @@ export enum QueryKeys {
   socialConversationMembers = 'socialConversationMembers',
   socialSharedConversations = 'socialSharedConversations',
   pushPrefs = 'pushPrefs',
+  selection = 'selection',
 }
 
 // Dynamic query keys that require parameters

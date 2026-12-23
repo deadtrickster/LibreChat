@@ -1,0 +1,150 @@
+/**
+ * The selection store over its route: one list per (user, conversation), a rev that grows on
+ * each write, malformed lists refused, a stranger's conversation hidden, and each write
+ * announced on the live stream without its entries (S10, S11).
+ */
+const express = require('express');
+const request = require('supertest');
+const mongoose = require('mongoose');
+const { MongoMemoryServer } = require('mongodb-memory-server');
+
+const { createModels } = require('@librechat/data-schemas');
+createModels(mongoose);
+
+jest.mock('~/server/middleware/requireJwtAuth', () => (req, res, next) => {
+  const id = req.headers['x-test-user'];
+  if (!id) {
+    return res.status(401).json({ message: 'Unauthorized' });
+  }
+  req.user = { id, _id: id };
+  next();
+});
+
+jest.mock('~/server/services/Collab', () => ({
+  ...jest.requireActual('~/server/services/Collab'),
+  enabled: jest.fn(() => true),
+  listMembers: jest.fn(async () => []),
+}));
+
+const Collab = require('~/server/services/Collab');
+const Selection = require('~/server/services/Selection');
+const selection = require('./selection');
+
+const ALEX = new mongoose.Types.ObjectId().toString();
+const SAM = new mongoose.Types.ObjectId().toString();
+const CONVO = '1a2b3c4d-0000-4000-8000-000000000020';
+
+const node = (path, label) => ({
+  ref: {
+    type: 'mermaid',
+    container: { message: 'msg-1', part: 0, block: 0 },
+    version: 1,
+    path,
+  },
+  kind: 'node',
+  label,
+});
+
+let mongo;
+let app;
+
+beforeAll(async () => {
+  mongo = await MongoMemoryServer.create();
+  await mongoose.connect(mongo.getUri());
+  app = express();
+  app.use(express.json());
+  app.use('/api/selection', selection);
+});
+
+afterAll(async () => {
+  await mongoose.disconnect();
+  await mongo.stop();
+});
+
+beforeEach(async () => {
+  await mongoose.connection.db.collection('selections').deleteMany({});
+  await mongoose.models.Conversation.deleteMany({});
+  await mongoose.models.Conversation.create({
+    conversationId: CONVO,
+    user: ALEX,
+    endpoint: 'openAI',
+    title: 'flow',
+  });
+});
+
+const as = (user) => ({
+  get: () => request(app).get(`/api/selection/${CONVO}`).set('x-test-user', user),
+  put: (body) => request(app).put(`/api/selection/${CONVO}`).set('x-test-user', user).send(body),
+  del: () => request(app).delete(`/api/selection/${CONVO}`).set('x-test-user', user),
+});
+
+test('an empty selection reads as rev 0', async () => {
+  const res = await as(ALEX).get();
+  expect(res.status).toBe(200);
+  expect(res.body).toEqual({ v: 1, rev: 0, entries: [] });
+});
+
+test('a write replaces the list and bumps the rev; a clear keeps the rev growing', async () => {
+  const one = await as(ALEX).put({ entries: [node('node/B', 'Check password')] });
+  expect(one.status).toBe(200);
+  expect(one.body.rev).toBe(1);
+  expect(one.body.entries[0].ref.path).toBe('node/B');
+
+  const two = await as(ALEX).put({
+    entries: [node('node/A', 'Login'), node('node/C', 'Home')],
+  });
+  expect(two.body.rev).toBe(2);
+  expect((await as(ALEX).get()).body.entries.map((e) => e.ref.path)).toEqual(['node/A', 'node/C']);
+
+  const cleared = await as(ALEX).del();
+  expect(cleared.body).toEqual({ v: 1, rev: 3, entries: [] });
+});
+
+test('a stale entry is kept as stale', async () => {
+  await as(ALEX).put({ entries: [{ ...node('node/Gone', 'Old step'), stale: true }] });
+  const read = await Selection.getSelection(ALEX, CONVO);
+  expect(read.entries[0].stale).toBe(true);
+});
+
+test('a malformed list is refused and the stored one is unchanged', async () => {
+  await as(ALEX).put({ entries: [node('node/B', 'Check password')] });
+  const bad = await as(ALEX).put({ entries: [{ ...node('node/X', 'x'), kind: 'blob' }] });
+  expect(bad.status).toBe(400);
+  const noList = await as(ALEX).put({ items: [] });
+  expect(noList.status).toBe(400);
+  expect((await as(ALEX).get()).body.rev).toBe(1);
+});
+
+test('a list over the byte cap is refused', async () => {
+  const big = Array.from({ length: 200 }, (_, i) => ({
+    ...node(`node/N${i}`, 'x'.repeat(200)),
+    ref: {
+      ...node(`node/N${i}`, '').ref,
+      selector: { type: 'SvgSelector', value: 'p'.repeat(3000) },
+    },
+  }));
+  const res = await as(ALEX).put({ entries: big });
+  expect(res.status).toBe(413);
+});
+
+test('someone who cannot open the conversation sees nothing', async () => {
+  await as(ALEX).put({ entries: [node('node/B', 'Check password')] });
+  expect((await as(SAM).get()).status).toBe(404);
+  expect((await as(SAM).put({ entries: [] })).status).toBe(404);
+});
+
+test('a write is announced with the writer and rev, not the entries', async () => {
+  const heard = [];
+  const off = Collab.subscribe(CONVO, (event) => heard.push(event));
+  try {
+    await as(ALEX).put({ entries: [node('node/B', 'Check password')] });
+    await as(ALEX).del();
+  } finally {
+    off();
+  }
+  expect(heard.map((e) => [e.type, e.userId, e.rev])).toEqual([
+    ['selection', ALEX, 1],
+    ['selection', ALEX, 2],
+  ]);
+  expect(heard[0].entries).toBeUndefined();
+});
