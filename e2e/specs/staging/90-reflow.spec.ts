@@ -248,7 +248,10 @@ async function openNativePanel(page: Page) {
   if ((await toggle.getAttribute('aria-expanded')) !== 'true') {
     await toggle.click();
   }
-  await expect(row.getByTestId('tool-payload'), 'the row opens the shared panel').toBeVisible();
+  await expect(
+    page.getByTestId('tool-payload').first(),
+    'the row opens the shared panel',
+  ).toBeVisible();
 }
 
 /** Press the panel's Load full until the whole call replaces the preview. */
