@@ -67,7 +67,7 @@ fn opt_text<'a>(args: &'a Value, field: &str) -> Option<&'a str> {
         .filter(|s| !s.is_empty())
 }
 
-fn object<'a>(args: &'a Value, field: &str) -> Value {
+fn object(args: &Value, field: &str) -> Value {
     match args.get(field) {
         Some(v) if v.is_object() => v.clone(),
         _ => json!({}),
@@ -75,7 +75,7 @@ fn object<'a>(args: &'a Value, field: &str) -> Value {
 }
 
 /// The game, or the sentence that says it is not there or not yours.
-fn own_game<'a>(
+fn own_game(
     st: &AppState,
     user: &str,
     game_id: &str,

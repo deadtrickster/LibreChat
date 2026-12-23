@@ -28,8 +28,13 @@ struct Door {
 
 /// The door, or `None` when this box has no local model to ask.
 fn door() -> Option<Door> {
-    let base = std::env::var("GAMES_MODEL_BASE_URL").ok()?.trim_end_matches('/').to_owned();
-    let model = std::env::var("GAMES_MODEL").ok().filter(|m| !m.is_empty())?;
+    let base = std::env::var("GAMES_MODEL_BASE_URL")
+        .ok()?
+        .trim_end_matches('/')
+        .to_owned();
+    let model = std::env::var("GAMES_MODEL")
+        .ok()
+        .filter(|m| !m.is_empty())?;
     Some(Door { base, model })
 }
 
@@ -89,7 +94,11 @@ async fn a_model_builds_a_sea_battle_variant_in_three_calls() {
         })
         .cloned()
         .collect();
-    assert_eq!(tools.len(), 5, "the model is offered the five authoring tools");
+    assert_eq!(
+        tools.len(),
+        5,
+        "the model is offered the five authoring tools"
+    );
 
     let mut messages = vec![
         json!({"role": "system", "content": instructions}),
@@ -109,11 +118,13 @@ async fn a_model_builds_a_sea_battle_variant_in_three_calls() {
         };
         messages.push(json!({"role": "assistant", "content": msg["content"].clone(), "tool_calls": requested}));
         for call in requested {
-            let name = call["function"]["name"].as_str().expect("a tool name").to_owned();
-            let args: Value = serde_json::from_str(
-                call["function"]["arguments"].as_str().unwrap_or("{}"),
-            )
-            .unwrap_or_else(|e| panic!("the model sent arguments that are not JSON: {e}"));
+            let name = call["function"]["name"]
+                .as_str()
+                .expect("a tool name")
+                .to_owned();
+            let args: Value =
+                serde_json::from_str(call["function"]["arguments"].as_str().unwrap_or("{}"))
+                    .unwrap_or_else(|e| panic!("the model sent arguments that are not JSON: {e}"));
             let result = call_tool(&c, &srv.base, KID, &name, args.clone()).await;
             calls.push((name.clone(), args.clone()));
             results.push(json!({"call": name, "args": args, "result": result}));
@@ -191,7 +202,10 @@ async fn a_model_builds_a_sea_battle_variant_in_three_calls() {
         2,
         "the user and one opponent"
     );
-    assert_eq!(opened["view_kind"], "hidden-grid", "the board is the sea battle one");
+    assert_eq!(
+        opened["view_kind"], "hidden-grid",
+        "the board is the sea battle one"
+    );
 
     // And it still plays after the transcript: the model's own play-test is
     // not needed for this, but a shot that lands proves the variant is live.

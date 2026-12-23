@@ -50,7 +50,10 @@ async fn a_missing_or_wrong_token_is_refused_without_saying_what_was_expected() 
     assert_eq!(status, 401, "no token: {body}");
     let sentence = body["error"].as_str().unwrap();
     assert_one_sentence(sentence);
-    assert!(!sentence.contains(MCP_TOKEN), "a refusal never repeats the token");
+    assert!(
+        !sentence.contains(MCP_TOKEN),
+        "a refusal never repeats the token"
+    );
 
     let (status, body) = rpc(
         &c,
@@ -114,7 +117,10 @@ async fn a_body_that_is_not_json_or_not_a_request_is_named() {
             .json(&json!({"jsonrpc": "2.0", "id": 7})),
     )
     .await;
-    assert_eq!(body["error"]["code"], -32600, "a message with no method: {body}");
+    assert_eq!(
+        body["error"]["code"], -32600,
+        "a message with no method: {body}"
+    );
     assert_eq!(body["id"], 7, "the error answers the message it answers");
     assert_one_sentence(body["error"]["message"].as_str().unwrap());
 }
@@ -135,7 +141,10 @@ async fn an_unknown_tool_lists_the_tools() {
     assert_eq!(body["error"]["code"], -32602, "{body}");
     let sentence = body["error"]["message"].as_str().unwrap();
     assert_one_sentence(sentence);
-    assert!(sentence.contains("game_create"), "it names the tools: {sentence}");
+    assert!(
+        sentence.contains("game_create"),
+        "it names the tools: {sentence}"
+    );
 }
 
 #[tokio::test]
@@ -152,7 +161,10 @@ async fn arguments_are_checked_against_the_schema_the_model_was_handed() {
         "game_get",
     )
     .await;
-    assert!(sentence.contains("colour"), "it names the field: {sentence}");
+    assert!(
+        sentence.contains("colour"),
+        "it names the field: {sentence}"
+    );
     // The wrong shape for a field that is.
     let sentence = refuses(
         &c,
@@ -234,7 +246,13 @@ async fn creating_a_game_says_what_is_missing() {
         .iter()
         .map(|v| v.as_str().unwrap())
         .collect::<Vec<_>>();
-    for slug in ["grid-turns", "hidden-grid", "chess", "grid-push", "realtime-maze"] {
+    for slug in [
+        "grid-turns",
+        "hidden-grid",
+        "chess",
+        "grid-push",
+        "realtime-maze",
+    ] {
         assert!(enumed.contains(&slug), "{slug} is not offered: {enumed:?}");
     }
 }
@@ -284,7 +302,10 @@ async fn a_game_that_is_not_there_or_not_yours() {
             "no-such-game",
         )
         .await;
-        assert!(sentence.contains("game_get"), "it says where to look: {sentence}");
+        assert!(
+            sentence.contains("game_get"),
+            "it says where to look: {sentence}"
+        );
     }
     refuses(
         &c,
@@ -359,14 +380,21 @@ async fn a_play_test_stops_at_the_first_refusal_and_keeps_the_steps_that_ran() {
         }),
     )
     .await;
-    assert_eq!(result["isError"], false, "the play-test itself ran: {result}");
+    assert_eq!(
+        result["isError"], false,
+        "the play-test itself ran: {result}"
+    );
     let data = &result["structuredContent"];
     let stopped = data["error"].as_str().expect("where it stopped");
     assert_one_sentence(stopped);
     assert!(stopped.contains("launch"), "it names the move: {stopped}");
     let text = result["content"][0]["text"].as_str().unwrap();
     assert!(text.contains("stopped at step 2"), "{text}");
-    assert_eq!(data["steps"].as_array().unwrap().len(), 3, "the step that ran is kept");
+    assert_eq!(
+        data["steps"].as_array().unwrap().len(),
+        3,
+        "the step that ran is kept"
+    );
     assert_eq!(data["steps"][2]["ok"], false);
     assert!(
         data["steps"][0]["views"]["p0"].is_object(),
@@ -427,10 +455,18 @@ async fn a_play_test_stops_at_the_first_refusal_and_keeps_the_steps_that_ran() {
         }),
     )
     .await;
-    let stopped = result["structuredContent"]["error"].as_str().expect("where it stopped");
+    let stopped = result["structuredContent"]["error"]
+        .as_str()
+        .expect("where it stopped");
     assert_one_sentence(stopped);
-    assert!(stopped.contains("p1"), "it names whose turn it was not: {stopped}");
-    assert!(stopped.contains("p0"), "it names whose turn it was: {stopped}");
+    assert!(
+        stopped.contains("p1"),
+        "it names whose turn it was not: {stopped}"
+    );
+    assert!(
+        stopped.contains("p0"),
+        "it names whose turn it was: {stopped}"
+    );
 }
 
 #[tokio::test]
@@ -513,7 +549,10 @@ async fn a_match_refuses_the_way_the_api_does() {
         "no seat",
     )
     .await;
-    assert!(sentence.contains("game_play"), "it says how to get one: {sentence}");
+    assert!(
+        sentence.contains("game_play"),
+        "it says how to get one: {sentence}"
+    );
     refuses(
         &c,
         &srv.base,

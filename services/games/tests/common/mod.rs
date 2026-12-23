@@ -185,7 +185,14 @@ pub async fn call_tool(
     name: &str,
     args: Value,
 ) -> Value {
-    rpc_ok(c, base, user, "tools/call", json!({ "name": name, "arguments": args })).await
+    rpc_ok(
+        c,
+        base,
+        user,
+        "tools/call",
+        json!({ "name": name, "arguments": args }),
+    )
+    .await
 }
 
 /// The sentence a refused tool call answers with, asserting it is a refusal.
@@ -218,7 +225,10 @@ pub fn assert_one_sentence(sentence: &str) {
         "an error is a clause that says what to do, not {sentence:?}"
     );
     for leak in ["panicked", "stack backtrace", "at src/", "Error: "] {
-        assert!(!sentence.contains(leak), "an error leaks {leak:?}: {sentence}");
+        assert!(
+            !sentence.contains(leak),
+            "an error leaks {leak:?}: {sentence}"
+        );
     }
 }
 

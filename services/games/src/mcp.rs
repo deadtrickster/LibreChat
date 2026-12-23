@@ -137,7 +137,11 @@ impl std::fmt::Debug for McpConfig {
         write!(
             f,
             "McpConfig({})",
-            if self.token.is_some() { "open" } else { "closed" }
+            if self.token.is_some() {
+                "open"
+            } else {
+                "closed"
+            }
         )
     }
 }
@@ -363,7 +367,7 @@ fn tools_call(st: &AppState, user: Option<&str>, id: Value, params: &Value) -> V
              games server in librechat.yaml so the service knows who is playing",
         );
     };
-    match authoring::call(st, &user, name, &args) {
+    match authoring::call(st, user, name, &args) {
         Ok(out) => {
             let mut result = json!({
                 "content": [{ "type": "text", "text": out.text }],
@@ -647,12 +651,15 @@ fn validators() -> &'static std::collections::HashMap<&'static str, jsonschema::
 /// The wire form of one tool: `name`, `title`, `description`, `inputSchema`,
 /// and `_meta.ui` only when there is something to say.
 fn wire(tool: &Tool) -> Value {
-    let mut meta = serde_json::Map::new();
+    // The host reads this at `_meta.ui`, one level below `_meta`. A
+    // `resourceUri` sitting at `_meta` is a tool card with no board, and
+    // nothing complains about it anywhere.
+    let mut ui = serde_json::Map::new();
     if let Some(uri) = tool.app_uri {
-        meta.insert("resourceUri".into(), json!(uri));
+        ui.insert("resourceUri".into(), json!(uri));
     }
     if let Some(v) = tool.visibility {
-        meta.insert("visibility".into(), json!(v));
+        ui.insert("visibility".into(), json!(v));
     }
     let mut out = json!({
         "name": tool.name,
@@ -660,8 +667,8 @@ fn wire(tool: &Tool) -> Value {
         "description": tool.description,
         "inputSchema": tool.schema,
     });
-    if !meta.is_empty() {
-        out["_meta"] = Value::Object(meta);
+    if !ui.is_empty() {
+        out["_meta"] = json!({ "ui": Value::Object(ui) });
     }
     out
 }
@@ -720,7 +727,11 @@ mod tests {
                 "{} would reach the model under another name",
                 tool.name
             );
-            assert!(!tool.description.is_empty(), "{} has no description", tool.name);
+            assert!(
+                !tool.description.is_empty(),
+                "{} has no description",
+                tool.name
+            );
             assert_eq!(tool.schema["type"], "object", "{} schema", tool.name);
             assert_eq!(
                 tool.schema["additionalProperties"], false,
@@ -742,7 +753,11 @@ mod tests {
         // The pair the frame calls must never be offered to the model.
         for name in [authoring::TOOL_MOVE, authoring::TOOL_STATE] {
             let tool = find_tool(name).expect("the app pair exists");
-            assert_eq!(tool.visibility, Some(APP_ONLY), "{name} is offered to the model");
+            assert_eq!(
+                tool.visibility,
+                Some(APP_ONLY),
+                "{name} is offered to the model"
+            );
         }
     }
 
@@ -758,13 +773,17 @@ mod tests {
         assert!(McpConfig::from_token_file("/no/such/token/file").is_err());
         let good = dir.join("good");
         std::fs::write(&good, "secret\n").unwrap();
-        assert!(McpConfig::from_token_file(good.to_str().unwrap()).unwrap().enabled());
+        assert!(McpConfig::from_token_file(good.to_str().unwrap())
+            .unwrap()
+            .enabled());
         let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
     fn a_token_is_accepted_with_or_without_the_scheme_and_never_else() {
-        let cfg = McpConfig { token: Some(b"abcdef".to_vec()) };
+        let cfg = McpConfig {
+            token: Some(b"abcdef".to_vec()),
+        };
         let header = |v: &str| {
             let mut m = HeaderMap::new();
             m.insert(axum::http::header::AUTHORIZATION, v.parse().unwrap());

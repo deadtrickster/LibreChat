@@ -722,16 +722,13 @@ async fn get_match(
 /// for the seat they hold. `get_match` and the MCP tools both answer from
 /// here, so there is one place that decides who sees what.
 pub(crate) fn match_summary(st: &AppState, user: &str, match_id: &str) -> Result<Value, ApiError> {
-    let m = st
-        .store
-        .get_match(match_id)?
-        .ok_or_else(|| {
-            // The same sentence a move answers with: whoever lost the id gets
-            // the same way back, whichever door they came in.
-            ApiError::not_found(format!(
-                "no match {match_id}: open one with game_play, or check the id it answered with"
-            ))
-        })?;
+    let m = st.store.get_match(match_id)?.ok_or_else(|| {
+        // The same sentence a move answers with: whoever lost the id gets
+        // the same way back, whichever door they came in.
+        ApiError::not_found(format!(
+            "no match {match_id}: open one with game_play, or check the id it answered with"
+        ))
+    })?;
     let game = st
         .store
         .get_game(&m.game_id)?
@@ -788,14 +785,11 @@ pub(crate) fn move_under_queue(
 /// The enforcement order itself. The whole pipeline runs under the
 /// match's queue, so one move lands at a time.
 fn apply_move(st: &AppState, user: &str, match_id: &str, req: &MoveReq) -> Result<i64, ApiError> {
-    let m = st
-        .store
-        .get_match(match_id)?
-        .ok_or_else(|| {
-            ApiError::not_found(format!(
-                "no match {match_id}: open one with game_play, or check the id it answered with"
-            ))
-        })?;
+    let m = st.store.get_match(match_id)?.ok_or_else(|| {
+        ApiError::not_found(format!(
+            "no match {match_id}: open one with game_play, or check the id it answered with"
+        ))
+    })?;
     // 1. seat belongs to the caller
     let seat = st.store.seat_for_user(match_id, user)?.ok_or_else(|| {
         // Both ways in, because a phone and a chat model hit this gate with
