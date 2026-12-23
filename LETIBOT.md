@@ -167,6 +167,11 @@ A stack on top of LibreChat v0.8.9. Each patch is one commit with its tests.
   wake that another machine holds or that is no longer stored is said on that row. Routes
   `GET /api/letibot/sessions` and `POST /api/letibot/sessions/:id/wake` answer in head-api's own row
   and refusal codes, and typed text stays a prompt.
+- **MCP Apps.** A tool of an MCP server can carry an interactive view: its result points at a
+  `ui://` resource the host renders in a frame the view cannot step out of, and every call the view
+  makes goes through the host and asks the user first. Upstream ships the renderer with it turned
+  off, so the work here is the settings that turn it on and a staging server that proves the whole
+  path. See [MCP Apps](#mcp-apps).
 
 ## draw.io diagrams
 
@@ -526,6 +531,10 @@ The letibot head reads it from `~/.config/letibot/leticode.toml`:
 mermaid_url = "http://127.0.0.1:3088/render"
 mermaid_token_file = "~/.config/letibot/mermaid.token"
 ```
+
+MCP Apps need a sandbox on an origin of their own; see [MCP Apps](#mcp-apps):
+
+- `MCP_SANDBOX_FRAME_ANCESTORS` - the origins allowed to frame the sandbox document
 
 Nothing else needs configuring; the other patches use LibreChat's existing settings.
 A letibot session is an ordinary custom endpoint: its name, base URL and per-account token
@@ -902,6 +911,51 @@ carry the same readable fallback between `letibot:fallback` markers as every oth
   once, a 400-character line, a cut by the head and a refused change. Every surface then goes
   through the reflow gate at the eight viewports in both themes, and `90-reflow.spec.ts` has a
   `diff-card` row of its own.
+
+## MCP Apps
+
+An MCP App is a tool result with a view of its own. The server declares `_meta.ui.resourceUri` on
+the tool, the host reads that `ui://` resource — which must answer `resources/read` under
+`text/html;profile=mcp-app`, against a server that declared the `resources` capability — and renders
+it in a frame. The view talks back over `postMessage` JSON-RPC (`ui/initialize`, `tools/call`,
+`ui/notifications/*`) and never over the network: it has no origin to make a request from.
+
+The renderer is upstream's and needed no fix to get here
+(`client/src/components/MCPUIResource/`, `client/src/hooks/MCP/useAppBridge.ts`, the app routes in
+`packages/api/src/mcp/apps/` and `packages/api/src/mcp/sandbox.ts`). What a deployment has to set,
+and what staging proves, is this:
+
+- **Turning it on.** `mcpSettings.apps: true` and `mcpAppSandbox.url` on an origin **other** than
+  the chat's own — the same container reached as `localhost` and as `127.0.0.1` is two origins, and
+  that is how staging does it. `GET /api/mcp/sandbox` serves the proxy document and frames only for
+  the ancestors named in `MCP_SANDBOX_FRAME_ANCESTORS` (space- or comma-separated
+  `scheme://host[:port]`; unset means `X-Frame-Options: DENY` and no `frame-ancestors`). The proxy
+  refuses to build a view frame unless that route substituted both of its markers, so the static
+  `client/public/mcp-sandbox.html` served on its own renders nothing.
+- **Two frames, the inner one opaque.** The outer frame holds the fork's proxy document on the
+  sandbox origin (`allow-scripts allow-same-origin allow-forms`). The view sits inside it with
+  `allow-scripts allow-forms` and **no** `allow-same-origin`: its `location.origin` is the null
+  origin, it has no storage, and it reads nothing of the page that hosts it. The proxy takes sandbox
+  tokens only from its own allowlist, so a server cannot ask for more.
+- **A tool call is the user's, not the app's.** A view's `tools/call` reaches the host, which shows
+  "Run tool from app?" with the server, the tool and the arguments, and calls the server under the
+  signed-in user only after they approve. A tool whose `_meta.ui.visibility` is `["app"]` is
+  callable from the view and never offered to the model.
+- **Names.** The model-facing key of an MCP tool is `<tool>_mcp_<server>` with a leading
+  `<server>_` stripped (`stripServerNamePrefix`), so a tool called `counter_demo` on a server called
+  `counter` is advertised to the model as `demo_mcp_counter`. The view's `tools/call` carries the
+  **raw** upstream name, which is what the server's `knownToolNamesCache` validates.
+- **Staging.** `e2e/staging/mock/server.py` serves `/counter/mcp`: `open_counter` carries the
+  `ui://counter/view` app, `step_counter` (`visibility: ["app"]`) belongs to the view alone, and the
+  count lives on the server, so a number that steps is the round trip and not the frame's arithmetic.
+  The view is a hand-written MCP Apps client — the mock is one Python file with no bundler — and
+  `e2e/staging/mock/test_counter_app.py` pins its shape. `up.sh` writes the stack's port into the
+  sandbox URL and publishes the page origin as the allowed ancestor.
+- **The spec.** `e2e/specs/staging/33-mcp-app.spec.ts` runs a turn that opens the app, presses +1
+  twice through the approval dialog, and then checks the frame: its URL is on the sandbox origin, the
+  inner frame's `sandbox` attribute is `allow-scripts allow-forms`, its `location.origin` is `null`,
+  and none of the signed-in page's stored values or cookies appears inside it. `90-reflow.spec.ts`
+  carries `mcp-app-card` and `mcp-app-view` rows across the eight viewports in both themes.
 
 ## Build
 
