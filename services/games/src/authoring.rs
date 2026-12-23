@@ -552,6 +552,7 @@ fn play_test(st: &AppState, user: &str, args: &Value) -> Result<Outcome, ApiErro
                 player,
                 move_name,
                 args: &move_args,
+                at: crate::store::now_ms(),
             },
         );
         let next = match next {

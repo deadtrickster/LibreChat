@@ -124,6 +124,7 @@ pub fn attempt(
                 player,
                 move_name: mv,
                 args,
+                at: 0,
             },
         )
         .map_err(|e| e.action_message())

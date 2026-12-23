@@ -241,6 +241,8 @@ const game = {
 ```
 
 `run` returns the whole state, or `invalid('one sentence the player reads')`.
+`ctx` is `{ player, args, random, at }`: `at` is the service's clock for
+the move in ms, since the sandbox has no clock of its own.
 A state is `{ public, secret?, hidden? }`: `public` reaches everyone,
 `secret[player]` reaches that player only, `hidden` reaches nobody. State
 over 256 KB serialized is refused.
@@ -347,7 +349,7 @@ cargo test            # unit + engine + HTTP + MCP, all against the real binary
 | `tests/checkers_e2e.rs` | a whole checkers game ply by ply over HTTP: the forced-capture and jump-chain refusals at the plies where they arise, the promotion, the win sentence, the log, and two searching cpu seats playing themselves to the end. |
 | `tests/templates_self_test.rs` | every template: shape, setup, one move, and every move's args schema against the same validators the service compiles. |
 | `tests/template_views.rs` | every `view.js` in the sandbox: loads, draws the opening and a real delta, survives every tap and button, and never asks for a move the rules do not declare. |
-| `tests/grid_push_solves.rs` | all five Sokoban levels solved through the rules, the pushes that are not allowed, and undo, restart and next. |
+| `tests/grid_push_solves.rs` | all five Sokoban levels solved through the rules, the pushes that are not allowed, undo, restart and next, and the solve time taken from the service clock. |
 | `tests/chess_bot_latency.rs` | the level table above, measured, and the cap that follows from it. |
 | `tests/chess_bot_vs_bot_e2e.rs` | two cpu seats to checkmate over HTTP, with every logged move replayed through the rules to the position the match ended on. |
 | `tests/restart_resume.rs` | a killed process comes back on the same file at the same `seq`, and the match is still playable. |

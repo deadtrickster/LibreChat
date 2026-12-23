@@ -29,6 +29,7 @@ fn run(rules: &str, seed: u32, deadline: Duration) -> Result<Value, EngineError>
             player: "p0",
             move_name: "go",
             args: &json!({}),
+            at: 0,
         },
     )
 }
@@ -157,6 +158,7 @@ fn a_seeded_run_replays_every_draw() {
                 player: "p0",
                 move_name: "go",
                 args: &json!({}),
+                at: 0,
             },
         )
         .unwrap();
