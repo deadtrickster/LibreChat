@@ -149,10 +149,13 @@ const game = {
 
 var DEFAULT_FEN = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
 
-// Measured in tests/chess_bot_latency.rs: the highest level whose p95 stays
-// inside the sandbox's 2 s bot deadline, and the transposition table that
-// fits the 32 MB heap alongside the bundle.
-var BOT_LEVEL_MAX = 3;
+// Measured in tests/chess_bot_latency.rs on twenty midgame positions, debug
+// profile, one sandbox call each: level 4 is 660 ms at p95 and 878 ms at the
+// worst, inside the 2 s bot deadline. Level 5 missed it in seventeen of the
+// twenty. The transposition table is pinned small because the library's own
+// size for level 4 is 8 MB and for level 5 is 20 MB, which does not fit the
+// 32 MB heap that already holds the bundle.
+var BOT_LEVEL_MAX = 4;
 var TT_MB = 0.5;
 
 function open(fen) {
