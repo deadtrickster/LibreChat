@@ -129,6 +129,31 @@ const DIFF_TOOL = {
     },
   ],
 };
+/** The tool row's payload panel: arguments past the fold, and an output too long to show whole. */
+const PAYLOAD_ARGS = Object.fromEntries([
+  ['path', 'build/artifacts/box1/release/manifest.json'],
+  ['from', 1],
+  ['to', 4000],
+  ...Array.from({ length: 9 }, (_, i) => [
+    `note_${i + 1}`,
+    `line ${i + 1} of the call's arguments`,
+  ]),
+]);
+const PAYLOAD_TOOL = {
+  version: 2,
+  id: 'call_read_payload',
+  name: 'read',
+  target: 'build/artifacts/box1/release/manifest.json',
+  outcome: 'ok',
+  summary: '1 file, 1 line',
+  output: `${CODE_LINE_300}\n`,
+  args: PAYLOAD_ARGS,
+  args_bytes: 512,
+  args_truncated: false,
+  output_bytes: 10900,
+  output_truncated: true,
+  spill: '0123456789abcdef',
+};
 const LONG_CARD = {
   version: 1,
   kind: 'question',
@@ -162,6 +187,7 @@ type Theme = (typeof THEMES)[number];
 
 type Seats = {
   tool: string;
+  payload: string;
   diff: string;
   line: string;
   longSeat: string;
@@ -373,6 +399,15 @@ const FEATURES: Feature[] = [
     allowEllipsis: (page) => [page.getByTestId('letibot-diff-dir')],
   },
   {
+    id: 'tool-payload',
+    chat: 'payload',
+    live: true,
+    cards: {},
+    arrange: (page) => setToolExpanded(page, true),
+    surface: (page) => page.getByTestId('letibot-tool-payload').first(),
+    layers: chatLayers,
+  },
+  {
     id: 'stl-stage',
     chat: 'stl',
     // The viewer mounts only once its stage is within 200px of the viewport (useInView), then
@@ -520,7 +555,7 @@ test.beforeAll(async ({ browser }) => {
   const existing: APIResponse[] = saved
     ? await Promise.all(Object.values(saved).map((id) => api.get(`/api/convos/${id}`)))
     : [];
-  if (saved && existing.length === 13 && existing.every((res) => res.ok())) {
+  if (saved && existing.length === 10 && existing.every((res) => res.ok())) {
     seats = saved;
     return;
   }
@@ -537,6 +572,18 @@ test.beforeAll(async ({ browser }) => {
     s,
     TOOL,
     'tool row e2e',
+    '1',
+    'The session continues with postgres',
+  );
+
+  // The payload panel: a version 2 fence whose arguments fold past eight lines and whose output
+  // was cut. The chats made after this one take the tool row they had, without the payload.
+  await seed(mock, {});
+  await mock.post('/_mock/head/tool', { data: PAYLOAD_TOOL });
+  made.payload = await letibotChat(
+    s,
+    TOOL,
+    'tool payload e2e',
     '1',
     'The session continues with postgres',
   );
