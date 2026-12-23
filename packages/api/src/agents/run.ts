@@ -128,6 +128,7 @@ import { resolveConfigHeaders, resolveModelHeaders, mergeHeaders } from '~/utils
 import { createSdkAgentRun, resolveSdkAgentBinding, SdkAgentRuntimeError } from './sdk';
 import { interruptToolHandler, supportsRunInterruption } from '~/agents/steering/tools';
 import { getLLMConfig as getAnthropicLLMConfig } from '~/endpoints/anthropic/llm';
+import { backgroundPriorityHeaders, backgroundPriorityConfiguration } from '~/endpoints/priority';
 import { hasModelBoundContentProtection } from '../middleware/modelBoundContent';
 import { reportSubagentResolutionFailure } from '~/agents/failures/subagent';
 import { createScheduledMCPRunPolicy } from '~/schedules/authorization/run';
@@ -1002,6 +1003,7 @@ function resolveOpenAISummarization(
         agent: headerContext.agent,
       }),
       transportTimeouts: resolveModelTransportTimeouts(appConfig?.endpoints?.agents),
+      background: true,
     },
     EModelEndpoint.openAI,
   );
@@ -1180,6 +1182,7 @@ function resolveAzureSummarization(
         (key) => key !== 'useResponsesApi' || typeof parameters?.useResponsesApi !== 'boolean',
       ),
       transportTimeouts: resolveModelTransportTimeouts(appConfig?.endpoints?.agents),
+      background: true,
     },
     EModelEndpoint.azureOpenAI,
   );
@@ -1323,7 +1326,7 @@ function resolveSummarizationProvider(
         modelOptions: {},
         proxy: process.env.PROXY ?? undefined,
         reverseProxyUrl: baseURL,
-        headers: resolvedHeaders,
+        headers: mergeHeaders(resolvedHeaders, backgroundPriorityHeaders(baseURL)),
         addParams: customEndpointConfig.addParams,
         dropParams: customEndpointConfig.dropParams,
         defaultParams: extractDefaultParams(customEndpointConfig.customParams?.paramDefinitions),
@@ -1368,6 +1371,7 @@ function resolveSummarizationProvider(
         customParams: customEndpointConfig.customParams,
         directEndpoint: customEndpointConfig.directEndpoint,
         transportTimeouts: resolveModelTransportTimeouts(appConfig?.endpoints?.agents),
+        background: true,
       },
       rawProvider,
     );
@@ -1644,6 +1648,52 @@ function shapeSummarizationConfig(
       ...kwargs
     } = effectiveKwargs;
     parameters = { ...parameters, modelKwargs: kwargs };
+  }
+
+  /**
+   * A summary is background work. When the summarizer runs on the agent's own provider and
+   * nothing resolved an endpoint for it (`clientOverrides` is absent) — the self-summarize
+   * default and `isSameEndpointAsAgent` — the SDK reuses `agentContext.clientOptions`, so the
+   * mark rides on a COPY of the agent's resolved configuration. The agent's object stays
+   * untouched: its requests are the person's turn, and they keep their interactive priority.
+   * A resolved target was marked by its own `getOpenAIConfig` from the URL it reaches.
+   */
+  if (provider === fallbackProvider && clientOverrides == null) {
+    const inherited = agent?.model_parameters as
+      | { configuration?: Record<string, unknown>; baseURL?: string }
+      | undefined;
+    const userConfiguration = isPlainObject(parameters?.configuration)
+      ? (parameters.configuration as Record<string, unknown>)
+      : undefined;
+    /** A user-supplied `configuration.baseURL` replaces the agent's: it is the URL reached. */
+    const userBaseURL =
+      typeof userConfiguration?.baseURL === 'string'
+        ? (userConfiguration.baseURL as string)
+        : undefined;
+    const agentBaseURL =
+      typeof inherited?.configuration?.baseURL === 'string'
+        ? (inherited.configuration.baseURL as string)
+        : inherited?.baseURL;
+    const marked = backgroundPriorityConfiguration(
+      inherited?.configuration,
+      userBaseURL ?? agentBaseURL,
+    );
+    if (marked != null) {
+      parameters = {
+        ...parameters,
+        configuration:
+          userConfiguration != null
+            ? {
+                ...marked,
+                ...userConfiguration,
+                defaultHeaders: mergeHeaders(
+                  marked.defaultHeaders as Record<string, string> | undefined,
+                  userConfiguration.defaultHeaders as Record<string, string> | undefined,
+                ),
+              }
+            : marked,
+      };
+    }
   }
 
   return {

@@ -12,6 +12,7 @@ import { constructAzureResponsesURL } from '~/utils/azure';
 import { transformToOpenAIConfig } from './transform';
 import { createFetch } from '~/utils/generators';
 import { mergeHeaders } from '~/utils/headers';
+import { backgroundPriorityHeaders } from '~/endpoints/priority';
 import {
   isStableHistoryEnabled,
   installStableHistoryReplay,
@@ -138,6 +139,10 @@ export function getOpenAIConfig(
 
   let azure = options.azure;
   let headers = options.headers;
+  /** A background call on a self-hosted server asks it to schedule behind interactive work. */
+  if (options.background === true) {
+    headers = mergeHeaders(headers, backgroundPriorityHeaders(baseURL));
+  }
   if (isAnthropic) {
     const anthropicResult = getAnthropicLLMConfig(apiKey, {
       modelOptions,

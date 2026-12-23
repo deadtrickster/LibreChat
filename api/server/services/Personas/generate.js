@@ -19,9 +19,10 @@ async function canUseAgent(user, agent) {
 
 /**
  * Resolves an endpoint/model (or a saved agent) to a provider LLM config the same way
- * LibreChat's title generation does, with the paying user's keys.
+ * LibreChat's title generation does, with the paying user's keys. `background` marks a
+ * call no person is waiting on (the memory extractor, the speak decision).
  */
-async function resolveLlm({ user, endpoint, model, agentId, override }) {
+async function resolveLlm({ user, endpoint, model, agentId, override, background = false }) {
   const { getProviderConfig } = require('@librechat/api');
   const { getAppConfig } = require('~/server/services/Config');
   const db = require('~/models');
@@ -53,6 +54,7 @@ async function resolveLlm({ user, endpoint, model, agentId, override }) {
     endpoint: provider,
     model_parameters: modelParameters,
     db: { getUserKey: db.getUserKey, getUserKeyValues: db.getUserKeyValues },
+    background,
   });
   const llmConfig = {
     ...options.llmConfig,
@@ -190,7 +192,7 @@ function createGenerator() {
     /** Plain prompt in, text out; PersonaMemory's extractor runs on it. */
     async complete({ persona, user, prompt, target, runId, conversationId }) {
       const model = target?.endpoint && target?.model ? target : persona;
-      const llm = await resolveLlm({ user, ...model, agentId: model.agentId });
+      const llm = await resolveLlm({ user, ...model, agentId: model.agentId, background: true });
       llm.agentInstructions = '';
       return runGeneration({
         llm,
@@ -204,7 +206,7 @@ function createGenerator() {
     },
     async decide({ persona, user, prompt, decider, conversationId, runId, signal }) {
       const target = decider?.endpoint && decider?.model ? decider : persona;
-      const llm = await resolveLlm({ user, ...target, agentId: target.agentId });
+      const llm = await resolveLlm({ user, ...target, agentId: target.agentId, background: true });
       llm.agentInstructions = '';
       try {
         return await runGeneration({
