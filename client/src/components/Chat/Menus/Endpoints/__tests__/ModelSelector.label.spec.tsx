@@ -98,4 +98,23 @@ describe('ModelSelector label', () => {
     renderSelector();
     expect(screen.getByTestId('model-selector-button')).toHaveTextContent('com_ui_select_model');
   });
+
+  it("names a letibot chat's picker Session, and the seat it picks", () => {
+    mockSelectedValues.endpoint = 'letibot';
+    mockSelectedValues.model = 'artifacts@box1';
+    renderSelector();
+    const button = screen.getByTestId('model-selector-button');
+    expect(button).toHaveTextContent('artifacts@box1');
+    expect(button).toHaveAttribute('aria-label', 'com_ui_letibot_session');
+  });
+
+  it('says Session, not Select a model, while a letibot chat has no seat yet', () => {
+    mockSelectedValues.endpoint = 'letibot';
+    mockSelectedValues.model = '';
+    renderSelector();
+    expect(screen.getByTestId('model-selector-button')).toHaveTextContent('com_ui_letibot_session');
+    expect(screen.getByTestId('model-selector-button')).not.toHaveTextContent(
+      'com_ui_select_model',
+    );
+  });
 });

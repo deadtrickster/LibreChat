@@ -264,6 +264,13 @@ export function useSessionControls({
   } else if (models.isError) {
     state = 'error';
   }
+  /** What the mode chip can say about the point the session stands at. */
+  let modeState: MenuState = 'ready';
+  if (modes.isLoading) {
+    modeState = 'loading';
+  } else if (modes.isError) {
+    modeState = 'error';
+  }
 
   const pickModel = (llm: string) => {
     if (llm === current) {
@@ -343,6 +350,7 @@ export function useSessionControls({
   return {
     localize,
     state,
+    modeState,
     current,
     labelOf,
     mode,
@@ -528,22 +536,40 @@ function SessionChips({
   isSubmitting: boolean;
 }) {
   const controls = useSessionControls({ endpoint, model, conversationId, isSubmitting });
-  const { localize, state, current, labelOf, mode, when, switching, settingMode, list } = controls;
+  const {
+    localize,
+    state,
+    modeState,
+    current,
+    labelOf,
+    mode,
+    modeList,
+    when,
+    switching,
+    settingMode,
+    list,
+  } = controls;
   const drawer = useLetibotDrawer(endpoint, model);
   const modelMenuId = useId();
   const modeMenuId = useId();
   const [openMenu, setOpenMenu] = useState<'model' | 'mode' | null>(null);
 
-  let modelLabel = current === '' ? localize('com_ui_model') : labelOf(current);
-  if (state === 'loading') {
-    modelLabel = localize('com_ui_loading');
+  /* A chip names the value the session stands at, never a bare word: a reading still in flight
+     says so, and a reading that failed says that instead of claiming a value. */
+  let modelLabel = labelOf(current);
+  if (modelLabel === '') {
+    modelLabel =
+      state === 'loading' ? localize('com_ui_loading') : localize('com_ui_letibot_models_failed');
   }
-  /* With no point read back yet the word is the label, not a claim about what the session runs in. */
-  const modeLabel = mode ? letibotModeLabel(mode) : localize('com_ui_mode');
-  const modeAria =
-    mode == null || mode === ''
-      ? localize('com_ui_mode')
-      : `${localize('com_ui_mode')}: ${modeLabel}`;
+  let modeLabel = mode ? letibotModeLabel(mode) : '';
+  if (modeLabel === '') {
+    modeLabel =
+      modeState === 'loading'
+        ? localize('com_ui_loading')
+        : localize('com_ui_letibot_modes_failed');
+  }
+  const modelAria = `${localize('com_ui_model')}: ${modelLabel}`;
+  const modeAria = `${localize('com_ui_mode')}: ${modeLabel}`;
 
   const models = modelMenuItems({
     models: list,
@@ -625,7 +651,7 @@ function SessionChips({
             render={
               <ChipButton
                 testId="letibot-model-chip"
-                label={`${localize('com_ui_letibot_llm')}: ${modelLabel}`}
+                label={modelAria}
                 value={modelLabel}
                 open={openMenu === 'model'}
                 busy={state === 'loading' || switching}

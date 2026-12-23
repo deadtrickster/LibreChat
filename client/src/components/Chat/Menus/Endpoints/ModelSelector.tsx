@@ -1,7 +1,12 @@
 import React, { useEffect, useMemo, useCallback } from 'react';
 import { TooltipAnchor } from '@librechat/client';
 import { useQueryClient } from '@tanstack/react-query';
-import { isAgentsEndpoint, isAssistantsEndpoint, QueryKeys } from 'librechat-data-provider';
+import {
+  LETIBOT_ENDPOINT,
+  QueryKeys,
+  isAgentsEndpoint,
+  isAssistantsEndpoint,
+} from 'librechat-data-provider';
 import type { ModelSelectorProps } from '~/common';
 import {
   renderModelSpecs,
@@ -52,7 +57,6 @@ export function ModelSelectorContent({
 } = {}) {
   const localize = useLocalize();
   const queryClient = useQueryClient();
-  const modelSelectorHint = useShortcutHint('openModelSelector', localize('com_ui_select_model'));
   const modelSelectorAriaKey = useShortcutAriaKey('openModelSelector');
   const buttonRef = useRef<HTMLButtonElement>(null);
   const [cachedWidth, setCachedWidth] = useState<number | null>(() =>
@@ -79,6 +83,15 @@ export function ModelSelectorContent({
   } = useModelSelectorContext();
 
   const selectedEndpoint = selectedValues.endpoint;
+  /**
+   * A letibot chat's model IS the session, so this control picks the session and says so: the
+   * chips beside it are the only things in the header that name a model and a mode.
+   */
+  const selectorLabel =
+    selectedEndpoint === LETIBOT_ENDPOINT
+      ? localize('com_ui_letibot_session')
+      : localize('com_ui_select_model');
+  const modelSelectorHint = useShortcutHint('openModelSelector', selectorLabel);
   /**
    * The endpoint's model list can change while the page is open (a model exposed, renamed
    * or removed upstream), so opening the selector or returning to the window asks again.
@@ -123,59 +136,21 @@ export function ModelSelectorContent({
     [localize, lang, agentsMap, modelSpecs, selectedValues, mappedEndpoints],
   );
 
-  const showSkeleton = !field && resolving;
-  const hasSelection = Boolean(selectedValues.endpoint || selectedValues.modelSpec);
+  /** The placeholder is the session's own word on a letibot chat: "Session", not "Select a model". */
+  const displayValue =
+    selectedDisplayValue === localize('com_ui_select_model') ? selectorLabel : selectedDisplayValue;
 
-  useLayoutEffect(() => {
-    if (field || resolving || !hasSelection) {
-      return;
-    }
-    const width = buttonRef.current?.getBoundingClientRect().width;
-    if (width != null && width > 0) {
-      writeTriggerWidth(width);
-      setCachedWidth(readTriggerWidth());
-    }
-  }, [field, resolving, hasSelection, selectedDisplayValue, selectedIcon]);
-
-  /** The open popover takes its name from the trigger, which it finds by id. */
-  const triggerId = useId();
-  /** Label first, then the value shown in the trigger, so it reads "Model, gpt-4o". */
-  const valueId = field ? `${field.id}-value` : undefined;
-  const labelledBy = field?.labelledBy ? `${field.labelledBy} ${valueId}` : undefined;
-  /** Starts with the text on the button, so it can be found by voice and says what is active. */
-  const selectLabel = localize('com_ui_select_model');
-  const label =
-    showSkeleton || !selectedDisplayValue || selectedDisplayValue === selectLabel
-      ? selectLabel
-      : `${selectedDisplayValue}, ${selectLabel}`;
-  const button = (
-    <button
-      ref={buttonRef}
-      id={field?.id ?? triggerId}
-      type={field ? 'button' : undefined}
-      data-testid={field ? 'model-field-button' : 'model-selector-button'}
-      aria-busy={showSkeleton || undefined}
-      aria-keyshortcuts={field ? undefined : modelSelectorAriaKey}
-      aria-describedby={field?.describedBy}
-      className={cn(
-        'border-border-light bg-presentation text-text-primary hover:bg-surface-active-alt rounded-theme-control flex h-9 w-full max-w-full items-center gap-2 border px-3 py-2 text-sm',
-        !field && 'justify-start',
-      )}
-      aria-labelledby={labelledBy}
-      aria-label={labelledBy ? undefined : label}
-    >
-      {showSkeleton ? (
-        <>
-          <Skeleton
-            aria-hidden="true"
-            data-testid="model-selector-skeleton"
-            className="size-5 shrink-0 rounded-full"
-          />
-          <Skeleton aria-hidden="true" className="h-4 w-11 min-w-0 flex-1 rounded-sm" />
-          <span className="sr-only">{localize('com_ui_select_model')}</span>
-        </>
-      ) : (
-        <>
+  const trigger = (
+    <TooltipAnchor
+      aria-label={selectorLabel}
+      description={modelSelectorHint}
+      render={
+        <button
+          data-testid="model-selector-button"
+          aria-keyshortcuts={modelSelectorAriaKey}
+          className="border-border-light bg-presentation text-text-primary hover:bg-surface-active-alt rounded-theme-control flex h-9 max-w-full items-center gap-2 border px-3 py-2 text-sm max-md:h-10"
+          aria-label={selectorLabel}
+        >
           {selectedIcon && React.isValidElement(selectedIcon) && (
             <div
               aria-hidden="true"
@@ -184,19 +159,10 @@ export function ModelSelectorContent({
               {selectedIcon}
             </div>
           )}
-          <span id={valueId} dir="auto" className="min-w-0 truncate text-start">
-            {selectedDisplayValue}
-          </span>
-        </>
-      )}
-    </button>
-  );
-  /** A form field is named by the label beside it, so a hint over it would only repeat
-   *  that label; the chat header has no label and keeps the hint and its shortcut. */
-  const trigger = field ? (
-    button
-  ) : (
-    <TooltipAnchor aria-label={label} description={modelSelectorHint} render={button} />
+          <span className="truncate text-start">{displayValue}</span>
+        </button>
+      }
+    />
   );
 
   return (

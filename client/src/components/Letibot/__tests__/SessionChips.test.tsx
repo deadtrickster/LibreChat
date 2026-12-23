@@ -153,7 +153,7 @@ test('the model chip names the LLM the session runs, not the session', async () 
   renderChips();
   const chip = await screen.findByTestId('letibot-model-chip');
   expect(chip).toHaveTextContent('DeepSeek V4.1 Flash');
-  expect(chip).toHaveAttribute('aria-label', 'LLM: DeepSeek V4.1 Flash');
+  expect(chip).toHaveAttribute('aria-label', 'Model: DeepSeek V4.1 Flash');
   expect(mockGet).toHaveBeenCalledWith(
     expect.stringContaining('/api/letibot/models?endpoint=letibot&model=artifacts%40box1'),
   );
@@ -403,8 +403,10 @@ test('a modes list that never arrives still leaves the three points to pick', as
   );
   renderChips();
   const chip = await screen.findByTestId('letibot-mode-chip');
-  /* Nothing was read back, so the chip makes no claim about the session. */
-  expect(chip).toHaveTextContent('Mode');
+  /* Nothing was read back, so the chip claims no point: it says the read failed, not the bare
+     word "Mode". */
+  expect(chip).toHaveTextContent('The mode could not be read');
+  expect(chip).toHaveAttribute('aria-label', 'Mode: The mode could not be read');
   fireEvent.click(chip);
   expect(await screen.findByTestId('letibot-mode-allow-all')).toBeInTheDocument();
   expect(screen.getByTestId('letibot-mode-writes-allowed')).toBeInTheDocument();
@@ -413,8 +415,14 @@ test('a modes list that never arrives still leaves the three points to pick', as
 test('a model list that could not be read says so and retries', async () => {
   mockGet.mockImplementation(() => Promise.reject({ response: { status: 502 } }));
   renderChips();
-  fireEvent.click(await screen.findByTestId('letibot-model-chip'));
-  expect(await screen.findByText('The model list could not be read')).toBeInTheDocument();
+  /* The chip says the read failed rather than claiming a model, and never the bare word. */
+  const chip = await screen.findByTestId('letibot-model-chip');
+  await waitFor(() => expect(chip).toHaveTextContent('The model list could not be read'));
+  expect(chip).toHaveAttribute('aria-label', 'Model: The model list could not be read');
+  fireEvent.click(chip);
+  expect(
+    await screen.findByRole('menuitem', { name: 'The model list could not be read' }),
+  ).toBeInTheDocument();
 
   const before = mockGet.mock.calls.length;
   fireEvent.click(screen.getByText('Retry'));

@@ -295,6 +295,48 @@ async function openRoomsPanel(page: Page) {
   await expect(panel).toBeVisible();
 }
 
+/**
+ * The session's own controls, read the way a person reads them: the native selector is the SESSION
+ * picker (it says "Session" and names the seat), and the two chips show the LLM the session runs
+ * and the mode it stands in, never the bare words. Below 768 the header is in drawer mode: the
+ * chips are gone and the same rows live in the header's one overflow menu.
+ */
+async function readSessionControls(page: Page) {
+  const width = page.viewportSize()?.width ?? 0;
+  const selector = page.getByTestId('model-selector-button');
+  await expect(selector, 'the native selector is the session picker').toHaveAttribute(
+    'aria-label',
+    'Session',
+  );
+  await expect(selector, 'it shows the session handle').toContainText(TOOL);
+
+  const modelChip = page.getByTestId('letibot-model-chip');
+  const modeChip = page.getByTestId('letibot-mode-chip');
+  if (width < 768) {
+    await expect(modelChip, 'a phone has no model chip of its own').toHaveCount(0);
+    await expect(modeChip, 'nor a mode chip').toHaveCount(0);
+    await page.getByTestId('header-overflow-menu').click();
+    await expect(page.getByTestId('letibot-llm-deepseek-v4.1-flash')).toHaveAttribute(
+      'aria-checked',
+      'true',
+    );
+    await expect(page.getByTestId('letibot-mode-default')).toHaveAttribute('aria-checked', 'true');
+    await page.keyboard.press('Escape');
+    await expect(page.locator('[role="menu"]').filter({ hasText: 'Subagents' })).toBeHidden();
+    return;
+  }
+  await expect(modelChip, 'the model chip names the LLM the session runs').toHaveAttribute(
+    'aria-label',
+    'Model: DeepSeek V4.1 Flash',
+  );
+  await expect(modelChip, 'never the bare word').toHaveText('DeepSeek V4.1 Flash');
+  await expect(modeChip, 'the mode chip names the point the session stands at').toHaveAttribute(
+    'aria-label',
+    'Mode: Default',
+  );
+  await expect(modeChip, 'never the bare word').toHaveText('Default');
+}
+
 type Feature = {
   /** The shot directory and the test's first word. */
   id: string;
@@ -538,6 +580,17 @@ const FEATURES: Feature[] = [
     before: (mock) => seedRoomsState(mock, [], { unreachable: true }),
     arrange: openRoomsPanel,
     surface: roomsPanel,
+    layers: chatLayers,
+  },
+  {
+    /* The session's picker and its two chips: one picker in the header that owns the session, one
+     * model chip and one mode chip that name what the session runs and where it stands. */
+    id: 'session-picker',
+    chat: 'payload',
+    live: true,
+    cards: {},
+    arrange: readSessionControls,
+    surface: (page) => page.getByTestId('model-selector-button'),
     layers: chatLayers,
   },
 ];
