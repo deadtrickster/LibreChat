@@ -63,11 +63,27 @@ function useDockMaxHeight(
       const style = getComputedStyle(el);
       return el.getBoundingClientRect().height + px(style.marginTop) + px(style.marginBottom);
     };
+    const observer =
+      typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => measure());
+    /* The island mounts in another tree and can land a frame after the dock: until it is there,
+     * look again each frame, and watch it once found. */
+    let frame = 0;
+    let tries = 0;
+    let watchedIsland: Element | null = null;
     const measure = () => {
       const ownStyle = getComputedStyle(dock);
       const island = islandShown
         ? document.querySelector<HTMLElement>('[data-testid="card-island"]')
         : null;
+      if (islandShown && island == null && tries < 60) {
+        tries += 1;
+        cancelAnimationFrame(frame);
+        frame = requestAnimationFrame(measure);
+      }
+      if (island != null && island !== watchedIsland) {
+        observer?.observe(island);
+        watchedIsland = island;
+      }
       const taken =
         px(getComputedStyle(form).marginBottom) +
         px(ownStyle.marginTop) +
@@ -80,13 +96,9 @@ function useDockMaxHeight(
     };
     measure();
     window.addEventListener('resize', measure);
-    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure);
     siblings().forEach((el) => observer?.observe(el));
-    const pill = document.querySelector('[data-testid="card-island"]');
-    if (pill) {
-      observer?.observe(pill);
-    }
     return () => {
+      cancelAnimationFrame(frame);
       window.removeEventListener('resize', measure);
       observer?.disconnect();
     };

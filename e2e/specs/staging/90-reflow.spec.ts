@@ -777,6 +777,8 @@ const SEATS_FILE = path.join(process.env.E2E_REPORT_DIR ?? os.tmpdir(), 'reflow-
 let seats: Seats | null = null;
 
 test.beforeAll(async ({ browser }) => {
+  // Twenty-one chats, each a full turn: more than one test's budget.
+  test.setTimeout(600_000);
   const mock = await pwRequest.newContext({ baseURL: MOCK });
   const { api } = await apiAs('alex');
   const saved = fs.existsSync(SEATS_FILE)
