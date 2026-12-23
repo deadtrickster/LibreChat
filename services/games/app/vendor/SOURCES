@@ -1,0 +1,10 @@
+# Pinned sources for the three.js subset the 3D boards draw with. One per
+# line, tab separated:
+#
+#   kind	name	version	url	sha256
+#
+# `lib` is bundled into three.bundle.js; `tool` only builds it. build.sh
+# refuses a download whose sha256 is not this one. three.js matches the
+# major the client already ships.
+lib	three	0.187.0	https://registry.npmjs.org/three/-/three-0.187.0.tgz	ff540832ded0cfe919764d24a3d88f3e2a05f23303f876423e4f893841e90728
+tool	esbuild	0.28.2	https://registry.npmjs.org/@esbuild/linux-x64/-/linux-x64-0.28.2.tgz	9573bb2233aab0f9ea7647d5cca9726113cc1768de61d66b17267f4db84488f6

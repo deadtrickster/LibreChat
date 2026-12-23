@@ -21,6 +21,11 @@ services:
         condition: service_healthy
       mock:
         condition: service_started
+      games:
+        condition: service_healthy
+    networks:
+      - default
+      - games-internal
     volumes:
       - type: bind
         source: ${STAGING_STATE}/librechat.yaml
@@ -60,6 +65,24 @@ services:
       timeout: 5s
       retries: 60
 
+  # The games service: the rules sandbox, the matches and the MCP board. It sits on an internal
+  # network with no published port on purpose — the api reaches it by name and a browser cannot,
+  # so the X-User-Id header that says whose game this is cannot be forged from outside.
+  # up.sh mints the token it reads; the image builds from services/games.
+  games:
+    build:
+      context: ../../services/games
+    image: ${GAMES_IMAGE:-librechat-games:staging}
+    environment:
+      - GAMES_DB=/var/lib/games/games.db
+      - GAMES_ADDR=0.0.0.0:9077
+      - GAMES_MCP_TOKEN_FILE=/run/secrets/games-token
+    volumes:
+      - games-data:/var/lib/games
+      - ${STAGING_STATE}/games-token:/run/secrets/games-token:ro
+    networks:
+      - games-internal
+
   # OpenAI-compatible model, letibot head-api, speech and MCP servers, all deterministic.
   mock:
     image: docker.io/library/python:3.12-alpine
@@ -80,3 +103,9 @@ services:
 volumes:
   mongo-data:
   arango-data:
+  games-data:
+
+networks:
+  # `internal: true` means no route to the host or the internet, for either direction.
+  games-internal:
+    internal: true

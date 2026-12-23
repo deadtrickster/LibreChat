@@ -14,6 +14,9 @@
 /counter/mcp       MCP App server: `open_counter` shows a `ui://counter/view` app whose +1 button
                     steps `step_counter` through the host bridge (tool names avoid the server-name
                     prefix: the catalog strips a leading `counter_` from a tool of server `counter`)
+e2e-game           the model's half of a games turn against the real games service: `game_create`
+                    from a template, then `game_play` with the board size and the fleet as lobby
+                    options; the board itself is the App view's to play on
 /_log              the last requests, for debugging a spec
 
 Replies are chosen by markers in the last user message; see reply_plan().
@@ -604,6 +607,84 @@ def block_text(system, tag):
     return match.group(1) if match else None
 
 
+# The games service is the real one (`services/games`), so what is scripted here is only the
+# model's half of the turn: `game_create` from a template, then `game_play`. The board belongs to
+# the App view — a model that could move a piece has no business moving it while a person decides.
+GAME_SHIP_WORDS = {
+    "one": 1,
+    "two": 2,
+    "three": 3,
+    "four": 4,
+    "five": 5,
+    "six": 6,
+    "seven": 7,
+    "eight": 8,
+    "nine": 9,
+    "ten": 10,
+}
+# The classic five, and a three-ship fleet for a smaller ask; anything else is pairs.
+GAME_FLEETS = {3: [4, 3, 2], 5: [4, 3, 3, 2, 2]}
+
+
+def game_fleet(count):
+    return GAME_FLEETS.get(count) or [2] * count
+
+
+def game_id_of(messages):
+    """The id the create call answered with, whether the tool result reached the model as JSON
+    (`"game_id": "…"`) or as the service's own sentence (`as game_id …`)."""
+    for message in messages:
+        if message.get("role") != "tool":
+            continue
+        text = text_of(message.get("content"))
+        found = re.search(r'"game_id"\s*:\s*"([0-9a-f-]{8,64})"', text) or re.search(
+            r"game_id\s+([0-9a-f-]{8,64})", text
+        )
+        if found:
+            return found.group(1)
+    return None
+
+
+def game_plan(body, messages, user):
+    """`e2e-game`: author the game from a template, then open the match it asks for.
+
+    Two calls in one turn, so the plan reads the tool results already in context the way
+    `e2e-photo` does: none yet means create, one means play, more means say what is on screen.
+    A board size and a fleet are lobby options, which is what the service tells a model to use
+    for a variant instead of rewriting the rules.
+    """
+    low = user.lower()
+    template = "chess" if "chess" in low else "hidden-grid"
+    results = [m for m in messages if m.get("role") == "tool"]
+    create = find_tool(body, "game_create")
+    play = find_tool(body, "game_play")
+    if not results:
+        if not create:
+            return None, "No game_create tool on this agent.", None
+        title = "Chess" if template == "chess" else "Sea battle"
+        return None, None, (create, {"title": title, "template": template})
+    game_id = game_id_of(results)
+    if not game_id:
+        return None, "No game_id in the create result.", None
+    if len(results) == 1:
+        if not play:
+            return None, "No game_play tool on this agent.", None
+        options = {}
+        board = re.search(r"(\d+)\s*[x\u00d7]\s*\d+", low)
+        if board:
+            options["size"] = int(board.group(1))
+        fleet = re.search(r"(\d+|one|two|three|four|five|six|seven|eight|nine|ten)\s+ships", low)
+        if fleet:
+            word = fleet.group(1)
+            count = int(word) if word.isdigit() else GAME_SHIP_WORDS[word]
+            options["ships"] = game_fleet(count)
+        args = {"game_id": game_id}
+        if options:
+            args["options"] = options
+        return None, None, (play, args)
+    return None, "Game on screen: the board is the player's to move on.", None
+
+
 def reply_plan(body):
     """Return (reasoning, text, tool_call) for an OpenAI chat request."""
     messages = body.get("messages") or []
@@ -682,6 +763,11 @@ def reply_plan(body):
                     {"image_id": match.group(1), "instruction": "make the fur pink", "target": "fur"},
                 )
         return None, f"Photo edited: {tool_results[-1]}", None
+
+    # The games turn spans two tool calls, so it reads the results in context instead of
+    # stopping at the first one; it is checked before the generic tool-result reply below.
+    if "e2e-game" in " ".join(users).lower():
+        return game_plan(body, messages, user)
 
     if after_tool_result(messages):
         return None, "Tool finished: e2e tool result received.", None
