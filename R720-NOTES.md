@@ -24,6 +24,7 @@ directly bypasses `KNOWN_TOOL_LABELS`.
 | subagent ticker badge | `packages/chat/src/components/parts/SubagentCall.tsx` (`ToolIdentifier` → `ToolNameBadge`) | FIXED — badge shows the label, id in `title` |
 | trace ledger title | `client/src/components/Chat/Trace/present.ts` (`presentTool`) | FIXED — `title` is the label, `technicalName` keeps the recorded name |
 | pending tool approval title | `packages/chat/src/components/approval/Review.tsx` (`previewTitle`) | FIXED — heading is the label, `h3 title` the id |
+| Responses review heading | `client/src/components/Responses/Review.tsx:209` (`<h2>{request.name}</h2>`) | FIXED — heading is the label, `title` the id |
 | context-usage breakdown rows | `packages/chat/src/components/composer/usage/Breakdown.tsx:534` (`label={tool.name}`) | left raw — a diagnostics disclosure, and labelling it breaks 8 name assertions in `Breakdown.spec.tsx` |
 | MCP app view header | `client/src/components/MCPUIResource/MCPAppViews.tsx:183` | FIXED — label shown, id in `title` |
 | letibot fence row | `client/src/components/Chat/Messages/Content/LetibotMessage.tsx:37` | FIXED — the fence's own `label` (new field in `packages/data-provider/src/letibot.ts`) wins, else the label from the id |
@@ -83,4 +84,21 @@ So the baseline for a client/chat typecheck on this box is 5 + 4, not zero.
 `brave_web_search`, message `1` answers with the fence and no card, and the spec asserts the row
 says `Web Search`, that no `body` text says `brave_web_search`, and that the expanded detail's
 `code` still carries the id. A second row seeds `label:` and asserts the fence's own wording wins.
+
+Run on its own stack (3430/3431, project `librechat-staging-r720`, state
+`~/.local/state/librechat-staging-r720`, shots in `~/parity-shots/r720/raw`):
+
+```
+STAGING_PROJECT=librechat-staging-r720 STAGING_PORT=3430 STAGING_MOCK_PORT=3431 \
+STAGING_STATE=$HOME/.local/state/librechat-staging-r720 \
+E2E_SHOTS_DIR=$HOME/parity-shots/r720/raw \
+e2e/staging/run.sh v0.8.9-30-r720 32-tool-name-labels
+```
+
+Ports 3410/3411 and 3420/3421 were taken by the `r717` and `rooms` stacks on this box.
+The image is `local/librechat-artifactd:v0.8.9-30-r720`, built with
+`docker build -f Dockerfile --build-arg BUILD_COMMIT/BUILD_BRANCH/BUILD_DATE` (no wrapper script on
+this box; `~/bin/artifactd` is the unrelated artifact host). The frontend build takes 4 min of the
+6 min total, and the lazy-chunk-guard passes.
+
 
