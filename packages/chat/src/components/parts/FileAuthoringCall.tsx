@@ -124,6 +124,8 @@ export default function FileAuthoringCall({
   onExpand,
   edits,
   infoBody,
+  label,
+  target,
 }: {
   toolName: FileAuthoringToolName;
   initialProgress: number;
@@ -141,6 +143,10 @@ export default function FileAuthoringCall({
   edits?: FileDiffEdit[];
   /** What the expanded panel holds when the call has no structured diff to draw. */
   infoBody?: React.ReactNode;
+  /** The callee's own wording (`PartMetadata.label`), the row's fallback title. */
+  label?: string;
+  /** The file the call wrote (`PartMetadata.target`), when the arguments do not name it. */
+  target?: string;
 }) {
   const localize = useLocalize();
   const isCreate = toolName === 'create_file';
@@ -149,10 +155,12 @@ export default function FileAuthoringCall({
    *  `Created`/`Updated`, so key the finished label off it for truthfulness. */
   const overwrote = isCreate && output.startsWith('Updated ');
   const filePath = useMemo(
-    () => parseJsonField(args, 'path') || parseJsonField(args, 'file_path'),
-    [args],
+    () => parseJsonField(args, 'path') || parseJsonField(args, 'file_path') || target?.trim() || '',
+    [args, target],
   );
   const intent = useToolCallIntent(args);
+  /** The part's own words, so a collapsed row has a title before any lookup answers. */
+  const own = label?.trim() ?? '';
   const authoredContent = useMemo(() => parseJsonField(args, 'content'), [args]);
   const editArgs = useMemo(() => buildEditArgsPreview(args), [args]);
   const fileName = filePath.split('/').pop() || filePath || localize('com_ui_file').toLowerCase();
@@ -209,7 +217,7 @@ export default function FileAuthoringCall({
     /** An overwrite reads "Updated" on the row while the group header keeps the
      *  `create_file` name, so the row stays the only place that says it. */
     panelReady: (!!preview && !overwrote) || diffEdits.length > 0 || infoBody != null,
-    keepLabelRow: intent != null,
+    keepLabelRow: intent != null || own !== '',
     onExpand,
     runStepStatus,
   });
@@ -247,7 +255,7 @@ export default function FileAuthoringCall({
   const finishedText =
     phase === 'cancelled'
       ? localize('com_ui_cancelled')
-      : (label ?? localize(finishedKey, { 0: fileName }));
+      : (intent ?? (filePath || own === '' ? localize(finishedKey, { 0: fileName }) : own));
 
   return (
     <>
@@ -259,9 +267,11 @@ export default function FileAuthoringCall({
             onClick={toggleCode}
             inProgressText={
               intent ??
-              localize(isCreate ? 'com_ui_creating_file' : 'com_ui_editing_file', {
-                0: fileName,
-              })
+              (filePath || own === ''
+                ? localize(isCreate ? 'com_ui_creating_file' : 'com_ui_editing_file', {
+                    0: fileName,
+                  })
+                : own)
             }
             finishedText={finishedText}
             icon={

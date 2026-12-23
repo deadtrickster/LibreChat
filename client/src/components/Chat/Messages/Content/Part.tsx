@@ -174,6 +174,8 @@ const renderFileAuthoring =
       onExpand={onToolExpand}
       /** A call that says which lines it changed draws them; so does a remote session's edit. */
       edits={fileEditsFromPart(toolCall)}
+      label={toolCall.label}
+      target={toolCall.target}
       infoBody={hasLetibotPanel(toolCall) ? <LetibotToolPayload toolCall={toolCall} /> : undefined}
     />
   );
@@ -214,6 +216,8 @@ const renderBashProgrammatic: ToolRenderer = ({
     hideAttachments={hideAttachments}
     onExpand={onToolExpand}
     toolCallId={toolCallId}
+    label={toolCall.label}
+    target={toolCall.target}
     infoBody={hasLetibotPanel(toolCall) ? <LetibotToolPayload toolCall={toolCall} /> : undefined}
   />
 );
@@ -335,6 +339,8 @@ const tools: Record<string, ToolRenderer> = {
       attachments={attachments}
       hideAttachments={hideAttachments}
       onExpand={onToolExpand}
+      label={toolCall.label}
+      target={toolCall.target}
       infoBody={hasLetibotPanel(toolCall) ? <LetibotToolPayload toolCall={toolCall} /> : undefined}
     />
   ),
@@ -363,6 +369,8 @@ const tools: Record<string, ToolRenderer> = {
       hideAttachments={hideAttachments}
       onExpand={onToolExpand}
       toolCallId={toolCallId}
+      label={toolCall.label}
+      target={toolCall.target}
       infoBody={hasLetibotPanel(toolCall) ? <LetibotToolPayload toolCall={toolCall} /> : undefined}
     />
   ),
@@ -404,6 +412,8 @@ const renderDefaultTool: ToolRenderer = ({
     args={toolCall.args ?? ''}
     name={toolCall.name || ''}
     label={toolCall.label}
+    rawName={toolCall.rawName}
+    target={toolCall.target}
     toolCallId={toolCallId}
     output={toolCall.output ?? ''}
     truncated={toolCall.truncated === true}

@@ -77,6 +77,8 @@ export default function ReadFileCall({
   hideAttachments = false,
   onExpand,
   infoBody,
+  label,
+  target,
 }: {
   toolCallId?: string;
   stepId?: string;
@@ -90,13 +92,19 @@ export default function ReadFileCall({
   onExpand?: () => void;
   /** What the expanded panel holds, when the caller draws its own; absent uses the file's code. */
   infoBody?: React.ReactNode;
+  /** The callee's own wording (`PartMetadata.label`), the row's fallback title. */
+  label?: string;
+  /** The file the call read (`PartMetadata.target`), when the arguments do not name it. */
+  target?: string;
 }) {
   const localize = useLocalize();
   const filePath = useMemo(
-    () => parseJsonField(args, 'path') || parseJsonField(args, 'file_path'),
-    [args],
+    () => parseJsonField(args, 'path') || parseJsonField(args, 'file_path') || target?.trim() || '',
+    [args, target],
   );
   const intent = useToolCallIntent(args);
+  /** The part's own words, so a collapsed row has a title before any lookup answers. */
+  const own = label?.trim() ?? '';
   const fileName = filePath.split('/').pop() || filePath;
   const lang = useMemo(() => langFromPath(filePath), [filePath]);
 
@@ -107,7 +115,7 @@ export default function ReadFileCall({
       output,
       hasInput: !!filePath,
       panelReady: output.length > 0 || infoBody != null,
-      keepLabelRow: intent != null,
+      keepLabelRow: intent != null || own !== '',
       onExpand,
       runStepStatus,
     });
@@ -117,7 +125,10 @@ export default function ReadFileCall({
   const finishedText =
     phase === 'cancelled'
       ? localize('com_ui_cancelled')
-      : (intent ?? localize('com_ui_read_file', { 0: fileName }));
+      : (intent ??
+        (filePath
+          ? localize('com_ui_read_file', { 0: fileName })
+          : own || localize('com_ui_tool_name_read_file')));
 
   return (
     <>
@@ -133,7 +144,12 @@ export default function ReadFileCall({
           <ProgressText
             phase={phase}
             onClick={toggleCode}
-            inProgressText={intent ?? localize('com_ui_reading_file', { 0: fileName })}
+            inProgressText={
+              intent ??
+              (filePath
+                ? localize('com_ui_reading_file', { 0: fileName })
+                : own || localize('com_ui_tool_name_read_file'))
+            }
             finishedText={finishedText}
             icon={
               <FileText

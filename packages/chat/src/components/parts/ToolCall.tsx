@@ -74,6 +74,10 @@ export type ToolCallProps = {
   payloadRef?: string;
   /** The callee's own wording for the call (`PartMetadata.label`): it outranks the name's label. */
   label?: string;
+  /** The head's own tool id (`PartMetadata.rawName`), kept beside the bridge for the label. */
+  rawName?: string;
+  /** What the call was aimed at (`PartMetadata.target`), the row's last resort for a title. */
+  target?: string;
   attachments?: TAttachment[];
   auth?: string;
   hideAttachments?: boolean;
@@ -109,6 +113,8 @@ export default function ToolCall({
   bytes,
   payloadRef,
   label,
+  rawName,
+  target,
   attachments,
   auth,
   hideAttachments = false,
@@ -219,13 +225,22 @@ export default function ToolCall({
     /** An action id is `<tool>_action_<domain>`: the domain is the row's subtitle, so the
      *  tool half is what the label names. An MCP id resolves whole, so its per-tool title is found. */
     const labelSource = name.includes(actionDelimiter) ? function_name : name;
-    return getToolDisplayLabel(labelSource, localize, mcpServerNames, labelTitles);
+    const derived = getToolDisplayLabel(labelSource, localize, mcpServerNames, labelTitles);
+    if (derived.trim() !== '') {
+      return derived;
+    }
+    /** The catalogs are a refinement, never the title itself: the part carries its own words and
+     *  the row falls back to them, so a collapsed row has a title before any query answers. */
+    const own = [rawName, target, name].map((word) => word?.trim() ?? '').find((w) => w !== '');
+    return own ?? localize('com_ui_tool_call_time');
   }, [
     label,
     name,
     function_name,
     isMCPToolCall,
     mcpServerName,
+    rawName,
+    target,
     localize,
     mcpServerNames,
     labelTitles,
@@ -556,12 +571,9 @@ export default function ToolCall({
     return localize('com_ui_completed_function', { 0: displayFunctionName });
   };
 
-  /** A failed row says so once, in its own suffix: the label only names the work.
-   *  The live region has no suffix, so it keeps the sentence that says it failed. */
-  const finishedText =
-    phase === 'failed' ? subject || localize('com_ui_tool_call') : getFinishedText();
-
-  if (!isLast && (!function_name || function_name.length === 0) && !output) {
+  /* A call the stream has barely named yet is not drawn; a part that carries its own rawName or
+     target already names it, so the row is drawn from those alone. */
+  if (!isLast && (!function_name || function_name.length === 0) && !rawName && !target && !output) {
     return null;
   }
 

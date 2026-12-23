@@ -43,6 +43,8 @@ export default function BashCall({
   toolCallId,
   stepId,
   infoBody,
+  label,
+  target,
 }: {
   initialProgress: number;
   isSubmitting: boolean;
@@ -61,10 +63,19 @@ export default function BashCall({
   stepId?: string;
   /** What the expanded panel holds, when the caller draws its own; absent uses command and output. */
   infoBody?: React.ReactNode;
+  /** The callee's own wording (`PartMetadata.label`), the row's fallback title. */
+  label?: string;
+  /** The command the head reported (`PartMetadata.target`), when the arguments carry none. */
+  target?: string;
 }) {
   const localize = useLocalize();
   const [showTimeoutDetails, setShowTimeoutDetails] = useState(false);
-  const command = useMemo(() => parseJsonField(args, commandField), [args, commandField]);
+  const command = useMemo(
+    () => parseJsonField(args, commandField) || target?.trim() || '',
+    [args, commandField, target],
+  );
+  /** The part's own words, so a collapsed row has a title before any lookup answers. */
+  const own = label?.trim() ?? '';
   const isWritingCommand = !command || !areToolCallArgsComplete(args);
   const { useSandboxStarting } = useMessagePartsHost();
   const sandboxStarting = useSandboxStarting(toolCallId ?? '');
@@ -144,7 +155,7 @@ export default function BashCall({
       extraError: backgroundFailed || result?.failed === true,
       extraCancelled: cancelledInBackground,
       keepRow: backgroundHandle != null,
-      keepLabelRow: intent != null,
+      keepLabelRow: intent != null || own !== '',
     });
   /** Measured once per card, so the time survives moving from the row into the panel. */
   const commandMs = useCommandClock(phase, runStepDurationMs);
@@ -185,13 +196,13 @@ export default function BashCall({
     if (sandboxStarting) {
       return localize('com_ui_sandbox_starting');
     }
-    return localize('com_ui_running_command');
+    return own || localize('com_ui_running_command');
   })();
 
   const finishedText =
     phase === 'cancelled'
       ? localize('com_ui_cancelled')
-      : (backgroundFinishedText ?? intent ?? localize('com_ui_command_finished'));
+      : (backgroundFinishedText ?? intent ?? (own || localize('com_ui_command_finished')));
 
   const showPaneTime = bare && backgroundHandle == null && backgrounded !== true;
 

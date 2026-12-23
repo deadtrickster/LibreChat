@@ -7,7 +7,13 @@
  * TODO(P4): promote `card` into `ContentTypes`, and move the tool part's metadata
  * fields onto `PartMetadata`, once the client's exhaustive enum maps are updated with them.
  */
-import { ContentTypes, ToolCallTypes, letibotMediaAttachment } from 'librechat-data-provider';
+import {
+  Constants,
+  ContentTypes,
+  ToolCallTypes,
+  letibotMediaAttachment,
+  normalizeServerName,
+} from 'librechat-data-provider';
 import type {
   CardChoice,
   CardContentPart,
@@ -467,10 +473,35 @@ const TOOL_NAME_BRIDGE: Readonly<Record<string, string>> = {
 };
 
 /**
+ * The head's own MCP id (`mcp__<server>__<tool>`) read as the native registry's key
+ * (`<tool>_mcp_<normalized server>`), the name every MCP title and server lookup is keyed on.
+ * A name that is not that shape - a server with no tool, an empty half - stays null.
+ */
+export function bridgeMCPToolName(name: string): string | null {
+  const prefix = 'mcp__';
+  if (!name.startsWith(prefix)) {
+    return null;
+  }
+  const rest = name.slice(prefix.length);
+  const at = rest.indexOf('__');
+  if (at <= 0 || at + 2 >= rest.length) {
+    return null;
+  }
+  const server = rest.slice(0, at);
+  const tool = rest.slice(at + 2);
+  return `${tool}${Constants.mcp_delimiter}${normalizeServerName(server)}`;
+}
+
+/**
  * The native name a head tool name draws as. `apply_patch` is a `create_file` only when it
- * creates files and removes nothing, and an `edit_file` otherwise.
+ * creates files and removes nothing, and an `edit_file` otherwise; a mounted MCP tool takes the
+ * registry's own key so its server and advertised title resolve.
  */
 export function bridgeToolName(name: string, edits: readonly LetibotPartEdit[] = []): string {
+  const mcp = bridgeMCPToolName(name);
+  if (mcp !== null) {
+    return mcp;
+  }
   if (name === 'apply_patch') {
     const createsOnly =
       edits.length > 0 && edits.every((edit) => edit.created && edit.removed === 0);
