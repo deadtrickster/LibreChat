@@ -58,6 +58,9 @@ const Image = ({
 }) => {
   const [isOpen, setIsOpen] = useState(false);
   const [galleryIndex, setGalleryIndex] = useState(0);
+  /** Bumped when this instance's picture lands: the painted set is a cache, so the box has to hear
+   *  it or the skeleton would sit over the picture until the next render. */
+  const [, setPainted] = useState(0);
   /** The picture is asked for once it comes near the viewport; the button keeps its box until then. */
   const [triggerRef, inView] = useInView<HTMLButtonElement>('300px');
   const gallery = useGalleryMedia();
@@ -183,7 +186,10 @@ const Image = ({
         <img
           alt={altText}
           src={inView && src ? src : undefined}
-          onLoad={() => paintedUrls.add(absoluteImageUrl)}
+          onLoad={() => {
+            paintedUrls.add(absoluteImageUrl);
+            setPainted((count) => count + 1);
+          }}
           onError={onError}
           className={cn(
             'relative block text-transparent',
