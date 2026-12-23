@@ -348,6 +348,12 @@ cargo test            # unit + engine + HTTP + MCP, all against the real binary
 app/check/run-sokoban-3d.sh <shots dir>   # the 3D board in headless Chromium
 ```
 
+The same document played by a person is `e2e/specs/staging/41-games-app.spec.ts`: a real
+LibreChat staging stack whose compose file carries this service, the seeded `Game maker`
+agent asked for a game, and the match played inside the App frame, where every tap is a
+`tools/call` the user approves and this service answers. `e2e/staging/up.sh` brings that
+stack up; `GAMES_BUILD=1` rebuilds this image with it.
+
 The browser check reads the board document from a real `gamesd`, frames
 it the way the fork does (`allow-scripts allow-forms`, no same-origin)
 behind a fake host whose server is the template's own `rules.js`, and at
