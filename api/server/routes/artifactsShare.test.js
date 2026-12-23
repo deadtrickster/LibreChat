@@ -269,6 +269,13 @@ describe('POST /api/artifacts/share', () => {
       project: 'librechat',
       private: true,
       tags: ['quarterly', 'ops'],
+      origin: {
+        kind: 'librechat',
+        conversation_id: 'convo-1',
+        user: 'user-1',
+        message_id: 'msg-1',
+        identifier: 'revenue-page',
+      },
       files: [{ name: 'index.html', field: 'f0' }],
     });
     const filePart = call.parts.find((part) => part.name === 'f0');
