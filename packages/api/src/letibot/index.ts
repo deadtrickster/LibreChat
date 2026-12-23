@@ -10,3 +10,5 @@ export * from './tool';
 export * from './media';
 export * from './drawers';
 export * from './rooms';
+export * from './completion';
+export * from './seats';

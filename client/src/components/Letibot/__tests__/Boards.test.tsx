@@ -1,0 +1,274 @@
+import React from 'react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { getDefaultStore } from 'jotai';
+import type {
+  LetibotSeat,
+  LetibotSeatMessage,
+  LetibotSeatTodo,
+} from '~/data-provider/Letibot/seats';
+
+const mockGet = jest.fn();
+const mockPost = jest.fn();
+const mockEndpoint = jest.fn(() => 'letibot');
+const mockSeatEvents = jest.fn();
+
+jest.mock('librechat-data-provider', () => {
+  const actual = jest.requireActual('librechat-data-provider');
+  return {
+    ...actual,
+    request: {
+      ...actual.request,
+      get: (...args: unknown[]) => mockGet(...args),
+      post: (...args: unknown[]) => mockPost(...args),
+    },
+  };
+});
+
+jest.mock('~/hooks/Letibot/useLetibotEndpoint', () => () => mockEndpoint());
+/** The live stream is the SSE hook's business; a test fires its callback instead. */
+jest.mock(
+  '~/hooks/Letibot/useLetibotSeatEvents',
+  () =>
+    (...args: unknown[]) =>
+      mockSeatEvents(...args),
+);
+
+/** The English copy the panel is specified in, so a test reads as the user does. */
+jest.mock('react-i18next', () => ({
+  useTranslation: () => ({
+    i18n: { language: 'en' },
+    t: (key: string, options?: Record<string, unknown>) => {
+      const english = jest.requireActual('~/locales/en/translation.json') as Record<string, string>;
+      const plural =
+        typeof options?.count === 'number'
+          ? english[`${key}_${options.count === 1 ? 'one' : 'other'}`]
+          : undefined;
+      const template = plural ?? english[key] ?? key;
+      return template.replace(/\{\{(\w+)\}\}/g, (_all, name: string) =>
+        String(name === 'count' ? options?.count : (options?.[name] ?? '')),
+      );
+    },
+  }),
+}));
+
+import LetibotBoardsPanel from '../Boards/Panel';
+import { letibotOpenSeatAtom } from '../Boards/state';
+import {
+  letibotSeatMessagesUrl,
+  letibotSeatPostUrl,
+  letibotSeatTodosUrl,
+  letibotSeatsUrl,
+} from '~/data-provider/Letibot/seats';
+
+const CC_SEAT = 'box2/cc-2e4a9c1b-8f3d-4a11-9b2c-0123456789ab';
+const SESSION_SEAT = 'box2/s-head-seats';
+
+function todo(over: Partial<LetibotSeatTodo> = {}): LetibotSeatTodo {
+  return {
+    content: 'review the routes',
+    status: 'in_progress',
+    by: 'model',
+    when: null,
+    needs: [],
+    ...over,
+  };
+}
+
+function seat(over: Partial<LetibotSeat> = {}): LetibotSeat {
+  return {
+    id: CC_SEAT,
+    name: 'cc@box2',
+    kind: 'cc-seat',
+    box: 'box2',
+    live: true,
+    who: 'cc@box2 · reviewing the routes',
+    open_rows: [todo()],
+    last_activity_ms: null,
+    ...over,
+  };
+}
+
+function message(over: Partial<LetibotSeatMessage> = {}): LetibotSeatMessage {
+  return {
+    seq: 1,
+    ts: 1766412345,
+    author: 'operator',
+    kind: 'operator',
+    to: 'cc@box2',
+    thread: null,
+    text: 'the gate is green',
+    ...over,
+  };
+}
+
+/** One mock for every read: the roster, a seat's board, or a seat's thread. */
+function answer(seats: LetibotSeat[], board: LetibotSeatTodo[], messages: LetibotSeatMessage[]) {
+  mockGet.mockImplementation((url: string) => {
+    if (url.includes('/todos')) {
+      return Promise.resolve({ seat: CC_SEAT, rows: board });
+    }
+    if (url.includes('/messages')) {
+      return Promise.resolve({ messages, last_seq: messages[messages.length - 1]?.seq ?? 0 });
+    }
+    return Promise.resolve({ seats });
+  });
+}
+
+function renderPanel() {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return render(
+    <QueryClientProvider client={client}>
+      <LetibotBoardsPanel />
+    </QueryClientProvider>,
+  );
+}
+
+beforeEach(() => {
+  mockGet.mockReset();
+  mockPost.mockReset();
+  mockSeatEvents.mockReset();
+  mockEndpoint.mockReturnValue('letibot');
+  getDefaultStore().set(letibotOpenSeatAtom, null);
+});
+
+test('the roster names every seat with its live state and open rows', async () => {
+  answer(
+    [
+      seat({ open_rows: [todo(), todo({ content: 'write the golden', status: 'pending' })] }),
+      seat({
+        id: SESSION_SEAT,
+        name: 'sess@box2',
+        kind: 'session',
+        live: false,
+        open_rows: null,
+      }),
+    ],
+    [],
+    [],
+  );
+  renderPanel();
+
+  const rows = await screen.findAllByTestId('letibot-seat-row');
+  expect(rows).toHaveLength(2);
+  expect(rows[0]).toHaveTextContent('cc@box2');
+  expect(rows[0]).toHaveAttribute('data-live', 'true');
+  expect(within(rows[0]).getByTestId('letibot-seat-live')).toHaveTextContent('live');
+  expect(within(rows[0]).getByTestId('letibot-seat-row-count')).toHaveTextContent('2 open rows');
+  expect(within(rows[0]).getAllByTestId('letibot-seat-open-row')).toHaveLength(2);
+  expect(rows[1]).toHaveTextContent('sess@box2');
+  expect(rows[1]).toHaveAttribute('data-live', 'false');
+  expect(within(rows[1]).getByTestId('letibot-seat-live')).toHaveTextContent('offline');
+  expect(within(rows[1]).getByTestId('letibot-seat-elsewhere')).toHaveTextContent(
+    'Board is on box2',
+  );
+  expect(mockGet).toHaveBeenCalledWith(letibotSeatsUrl('letibot'));
+});
+
+test('a seat opens its board and DM thread, and a DM is sent as the operator', async () => {
+  answer([seat()], [todo({ needs: [{ kind: 'row', content: 'write the golden' }] })], [message()]);
+  mockPost.mockResolvedValue({ seq: 2 });
+  renderPanel();
+
+  const row = await screen.findByTestId('letibot-seat-row');
+  fireEvent.click(within(row).getByRole('button'));
+
+  const todos = await screen.findAllByTestId('letibot-seat-todo-row');
+  expect(todos).toHaveLength(1);
+  expect(todos[0]).toHaveTextContent('review the routes');
+  expect(within(todos[0]).getByTestId('letibot-seat-todo-status')).toHaveTextContent('In progress');
+  expect(within(todos[0]).getByTestId('letibot-seat-todo-by')).toHaveTextContent('by the model');
+  expect(within(todos[0]).getByTestId('letibot-seat-todo-needs')).toHaveTextContent(
+    'waiting on: write the golden',
+  );
+  expect(mockGet).toHaveBeenCalledWith(letibotSeatTodosUrl('letibot', CC_SEAT));
+
+  const thread = await screen.findAllByTestId('letibot-seat-message');
+  expect(thread[0]).toHaveTextContent('the gate is green');
+  expect(mockGet).toHaveBeenCalledWith(letibotSeatMessagesUrl('letibot', CC_SEAT, { last: 100 }));
+
+  const input = screen.getByTestId('letibot-seat-input');
+  fireEvent.change(input, { target: { value: 'the board is clear' } });
+  fireEvent.click(screen.getByTestId('letibot-seat-send'));
+  await waitFor(() => expect(mockPost).toHaveBeenCalledTimes(1));
+  expect(mockPost).toHaveBeenCalledWith(letibotSeatPostUrl(CC_SEAT), {
+    endpoint: 'letibot',
+    text: 'the board is clear',
+  });
+  await waitFor(() => expect(input).toHaveValue(''));
+});
+
+test('a DM refusal is head-api’s own sentence, not ours', async () => {
+  answer([seat()], [todo()], []);
+  mockPost.mockRejectedValue({
+    response: { data: { error: { code: 'no_seat', message: 'no seat `cc@box2`' } } },
+  });
+  renderPanel();
+
+  fireEvent.click(within(await screen.findByTestId('letibot-seat-row')).getByRole('button'));
+  fireEvent.change(await screen.findByTestId('letibot-seat-input'), {
+    target: { value: 'hello' },
+  });
+  fireEvent.click(screen.getByTestId('letibot-seat-send'));
+  expect(await screen.findByTestId('letibot-seat-post-error')).toHaveTextContent(
+    'no seat `cc@box2`',
+  );
+});
+
+test('the live stream refetches the board it names and the thread a DM arrived in', async () => {
+  answer([seat()], [todo()], [message()]);
+  renderPanel();
+  await screen.findByTestId('letibot-seat-row');
+  expect(mockSeatEvents).toHaveBeenCalled();
+  const onEvent = mockSeatEvents.mock.calls[0][2] as (event: unknown) => void;
+
+  const before = mockGet.mock.calls.length;
+  onEvent({ type: 'board', seat: CC_SEAT, rows: [] });
+  await waitFor(() => expect(mockGet.mock.calls.length).toBeGreaterThan(before));
+
+  const afterBoard = mockGet.mock.calls.length;
+  onEvent({ type: 'message', row: message({ seq: 2, text: 'the board is clear' }) });
+  await waitFor(() => expect(mockGet.mock.calls.length).toBeGreaterThan(afterBoard));
+});
+
+test('a key that is not the owner’s gets a sentence, not an empty roster', async () => {
+  mockGet.mockRejectedValue({
+    response: { data: { error: { code: 'not_owner', message: 'only the owner reads the seats' } } },
+  });
+  renderPanel();
+
+  expect(await screen.findByTestId('letibot-boards-empty')).toHaveTextContent(
+    "Only the owner's key reads the box's seats",
+  );
+  expect(screen.getByTestId('letibot-boards-refusal')).toHaveTextContent(
+    'only the owner reads the seats',
+  );
+});
+
+test('a seat whose board is on another box says so, in head-api’s sentence', async () => {
+  answer([seat()], [], []);
+  mockGet.mockImplementation((url: string) => {
+    if (url.includes('/todos')) {
+      return Promise.reject({
+        response: {
+          data: {
+            error: {
+              code: 'no_board',
+              message: 'the board of `cc@box2` is on `lab9`; this store holds none for it',
+            },
+          },
+        },
+      });
+    }
+    if (url.includes('/messages')) {
+      return Promise.resolve({ messages: [], last_seq: 0 });
+    }
+    return Promise.resolve({ seats: [seat()] });
+  });
+  renderPanel();
+
+  fireEvent.click(within(await screen.findByTestId('letibot-seat-row')).getByRole('button'));
+  expect(await screen.findByTestId('letibot-seat-board-failed')).toHaveTextContent(
+    'the board of `cc@box2` is on `lab9`; this store holds none for it',
+  );
+});
