@@ -44,6 +44,8 @@ export enum QueryKeys {
   letibotModes = 'letibotModes',
   letibotStatus = 'letibotStatus',
   letibotVerbs = 'letibotVerbs',
+  /* The whole of one letibot tool call, read when a reader asks for it */
+  letibotTool = 'letibotTool',
   assistants = 'assistants',
   assistant = 'assistant',
   agents = 'agents',

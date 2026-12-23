@@ -38,6 +38,7 @@ const {
   fetchLetibotStatus,
   fetchLetibotVerbs,
   runLetibotVerb,
+  fetchLetibotToolCall,
   isLetibotEndpoint,
   letibotEvents,
   emitLetibotCardOpened,
@@ -682,8 +683,8 @@ router.post('/sessions/:id/wake', requireJwtAuth, configMiddleware, async (req, 
 
 const EVENTS_PING_MS = 25_000;
 
-/** A verb refusal: head-api's code and sentence, or our own under the same shape. */
-function verbFailure(res, result) {
+/** A coded refusal: head-api's code and sentence, or our own under the same shape. */
+function codedFailure(res, result) {
   return res.status(result.status).json({ error: { code: result.code, message: result.message } });
 }
 
@@ -701,7 +702,7 @@ router.get('/verbs', requireJwtAuth, configMiddleware, async (req, res) => {
     model,
   });
   if (!result.ok) {
-    return verbFailure(res, result);
+    return codedFailure(res, result);
   }
   return res.json({ verbs: result.verbs });
 });
@@ -717,9 +718,29 @@ router.post('/verb', requireJwtAuth, configMiddleware, async (req, res) => {
     line: typeof body.line === 'string' ? body.line : '',
   });
   if (!result.ok) {
-    return verbFailure(res, result);
+    return codedFailure(res, result);
   }
   return res.json(result.run);
+});
+
+/**
+ * The whole of one tool call behind a letibot tool row: the fence carries a preview, this route
+ * carries the rest with the user's own key server-side. A call id the session does not hold is
+ * `no_call`, one no exposed session answers to `no_session`.
+ */
+router.get('/tool', requireJwtAuth, configMiddleware, async (req, res) => {
+  const query = req.query ?? {};
+  const result = await fetchLetibotToolCall(letibotDeps(), {
+    appConfig: req.config,
+    userId: req.user.id,
+    endpoint: typeof query.endpoint === 'string' ? query.endpoint.trim() : '',
+    model: typeof query.model === 'string' ? query.model : '',
+    callId: typeof query.call_id === 'string' ? query.call_id.trim() : '',
+  });
+  if (!result.ok) {
+    return codedFailure(res, result);
+  }
+  return res.json(result.tool);
 });
 
 /**
