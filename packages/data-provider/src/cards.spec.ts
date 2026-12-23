@@ -1,4 +1,6 @@
 import {
+  approvalArgsText,
+  approvalBody,
   approvalToolCallIds,
   boardRowMarker,
   boardSeatLabel,
@@ -9,7 +11,6 @@ import {
   cardFromToolApproval,
   cardKindOfLetibot,
   cardLineText,
-  commonApprovalDecisions,
   isBatchedAsk,
   isLetibotMaskedCard,
   isLetibotValueCard,
@@ -130,11 +131,23 @@ describe('a letibot open card from head-api', () => {
     expect(card.variant).toBe('question');
     expect(card.options).toEqual([
       { number: 1, label: '5432', optionId: null, kind: 'choice', disabled: false },
-      { number: 3, label: '7432', optionId: 'port:*', kind: 'allow_always', disabled: false },
+      {
+        number: 3,
+        label: '7432',
+        optionId: 'port:*',
+        kind: 'allow_always',
+        disabled: false,
+        rule: 'port:*',
+      },
     ]);
     expect(card.decision).toEqual({ id: 'req-1', status: 'open', answer: '' });
     expect(card.reply).toBe(true);
     expect(card.masked).toBe(false);
+  });
+
+  it('drops the always-allow rung a board card hides', () => {
+    const card = cardFromLetibotHeadCard(headCard({ allow_always_hidden: true }));
+    expect(card.options.map((option) => option.kind)).toEqual(['choice']);
   });
 
   it('reads sudo, secret and text as one value kind, masked unless the head says not to', () => {
@@ -312,50 +325,96 @@ describe('a native tool-approval pause', () => {
     review_configs: configs,
   });
 
-  it('offers only the decisions every paused call allows, in a stable order', () => {
+  it('lists every paused call with the decisions it allows', () => {
     const value = payload(
-      [request(), request({ tool_call_id: 'tc-2' })],
+      [request(), request({ tool_call_id: 'tc-2', name: 'read_file', arguments: '{"path":"a"}' })],
       [
         config({ allowed_decisions: ['respond', 'approve', 'reject'] }),
         config({ tool_call_id: 'tc-2', allowed_decisions: ['reject', 'approve'] }),
       ],
     );
-    expect(commonApprovalDecisions(value)).toEqual(['approve', 'reject']);
+    const card = cardFromToolApproval(value, 'act-1');
     expect(approvalToolCallIds(value)).toEqual(['tc-1', 'tc-2']);
-    expect(commonApprovalDecisions(payload([request()], []))).toEqual([]);
+    expect(card?.calls?.map((call) => [call.id, call.body, call.reply])).toEqual([
+      ['tc-1', 'ls', true],
+      ['tc-2', 'a', false],
+    ]);
+    expect(card?.calls?.[1].options.map((option) => option.optionId)).toEqual([
+      'approve',
+      'reject',
+    ]);
+    expect(card?.target).toBe('bash_tool, read_file');
   });
 
-  it('reads as one permission card naming the tool, answered by the action id', () => {
+  it('reads one call as a permission card: what it runs, the four decisions and a reply', () => {
     const card = cardFromToolApproval(
-      payload([request({ description: 'Run ls in the workspace.' })], [config()]),
+      payload(
+        [request({ description: 'Run ls in the workspace.' })],
+        [config({ allow_always: true })],
+      ),
       'act-9',
     );
     expect(card).toEqual({
       kind: 'permission',
       variant: 'tool_approval',
-      title: '',
-      body: 'Run ls in the workspace.',
+      title: 'Run ls in the workspace.',
+      body: 'ls',
       because: '',
       target: 'bash_tool',
       options: [
         { number: 1, label: '', optionId: 'approve', kind: 'decision', disabled: false },
-        { number: 2, label: '', optionId: 'reject', kind: 'decision', disabled: false },
+        { number: 2, label: '', optionId: 'approve_always', kind: 'allow_always', disabled: false },
+        { number: 3, label: '', optionId: 'reject', kind: 'decision', disabled: false },
+        { number: 4, label: '', optionId: 'edit', kind: 'decision', disabled: false },
       ],
       optionsNote: '',
-      reply: false,
+      reply: true,
       freeText: false,
       masked: false,
       decision: { id: 'act-9', status: 'open', answer: '' },
+      calls: [
+        {
+          id: 'tc-1',
+          title: 'Run ls in the workspace.',
+          body: 'ls',
+          target: 'bash_tool',
+          args: '{\n  "command": "ls"\n}',
+          options: card?.options,
+          reply: true,
+        },
+      ],
     });
   });
 
-  it('pins no card when no paused call takes approve or reject', () => {
-    expect(
-      cardFromToolApproval(
-        payload([request()], [config({ allowed_decisions: ['respond', 'edit'] })]),
-        'act-10',
+  it('reads a call that needs a value as a masked value card, never offering always', () => {
+    const card = cardFromToolApproval(
+      payload(
+        [request({ arguments: { command: 'sudo systemctl restart example' } })],
+        [config({ allow_always: true, value_entry: { masked: true } })],
       ),
+      'act-v',
+    );
+    expect(card?.kind).toBe('value');
+    expect(card?.masked).toBe(true);
+    expect(card?.options).toEqual([]);
+    expect(card?.body).toBe('sudo systemctl restart example');
+    expect(card?.calls?.[0].options.map((option) => option.optionId)).not.toContain(
+      'approve_always',
+    );
+  });
+
+  it('shows arguments with no headline field as JSON, and an empty call as nothing', () => {
+    expect(approvalBody({ a: 1 })).toBe('{\n  "a": 1\n}');
+    expect(approvalBody({})).toBe('');
+    expect(approvalBody('not json')).toBe('not json');
+    expect(approvalArgsText('{"x":2}')).toBe('{\n  "x": 2\n}');
+  });
+
+  it('pins no card when no paused call can be decided', () => {
+    expect(
+      cardFromToolApproval(payload([request()], [config({ allowed_decisions: [] })]), 'act-10'),
     ).toBeNull();
+    expect(cardFromToolApproval(payload([request()], []), 'act-11')).toBeNull();
   });
 });
 

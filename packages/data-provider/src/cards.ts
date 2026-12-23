@@ -7,7 +7,13 @@
  * the dock, the sidebar summary and the tests all call them.
  */
 import { ContentTypes } from './types/runs';
-import type { CardChoice, CardContentPart, CardPayload, CardQuestion } from './types/content';
+import type {
+  CardCall,
+  CardChoice,
+  CardContentPart,
+  CardPayload,
+  CardQuestion,
+} from './types/content';
 import type { LetibotCardContract, LetibotHeadCard } from './letibot';
 import type { Agents } from './types/agents';
 
@@ -113,13 +119,16 @@ export function cardFromLetibotHeadCard(card: LetibotHeadCard): CardPayload {
     body: card.body,
     because: '',
     target: '',
-    options: card.choices.map((choice, index) => ({
-      number: Number.isFinite(choice.index) && choice.index > 0 ? choice.index : index + 1,
-      label: choice.label,
-      optionId: choice.rule ?? null,
-      kind: choice.kind ?? 'choice',
-      disabled: false,
-    })),
+    options: card.choices
+      .filter((choice) => !(card.allow_always_hidden === true && choice.kind === 'allow_always'))
+      .map((choice, index) => ({
+        number: Number.isFinite(choice.index) && choice.index > 0 ? choice.index : index + 1,
+        label: choice.label,
+        optionId: choice.rule ?? null,
+        kind: choice.kind ?? 'choice',
+        disabled: false,
+        ...(choice.kind === 'allow_always' ? { rule: (choice.rule ?? '').trim() } : {}),
+      })),
     optionsNote: '',
     reply: card.free_reply !== false,
     freeText: card.free_reply !== false,
@@ -211,79 +220,146 @@ export function isBatchedAsk(payload: Agents.AskUserQuestionInterruptPayload): b
   return Array.isArray(payload.questions) && payload.questions.length > 0;
 }
 
-const DECISION_ORDER: readonly Agents.ToolApprovalDecisionType[] = [
-  'approve',
-  'reject',
-  'respond',
-  'edit',
-];
+/** Argument keys whose value reads as the whole call (a command, a query, a path). */
+const HEADLINE_ARGS = ['command', 'cmd', 'code', 'query', 'path', 'url', 'file_path'];
 
-/** The decisions every call of an approval batch allows: one choice has to fit all of them. */
-export function commonApprovalDecisions(
-  payload: Agents.ToolApprovalInterruptPayload,
-): Agents.ToolApprovalDecisionType[] {
-  const configs = payload.review_configs ?? [];
-  if (configs.length === 0) {
-    return [];
+function parsedArgs(args: Agents.ToolApprovalRequest['arguments']): unknown {
+  if (typeof args !== 'string') {
+    return args ?? {};
   }
-  const common = new Set<Agents.ToolApprovalDecisionType>(configs[0].allowed_decisions ?? []);
-  for (const config of configs.slice(1)) {
-    const allowed = new Set(config.allowed_decisions ?? []);
-    for (const decision of [...common]) {
-      if (!allowed.has(decision)) {
-        common.delete(decision);
+  try {
+    return JSON.parse(args) as unknown;
+  } catch {
+    return args;
+  }
+}
+
+/** The arguments as pretty JSON: what the card's argument editor starts from. */
+export function approvalArgsText(args: Agents.ToolApprovalRequest['arguments']): string {
+  const parsed = parsedArgs(args);
+  if (typeof parsed === 'string') {
+    return parsed;
+  }
+  try {
+    return JSON.stringify(parsed, null, 2) ?? '{}';
+  } catch {
+    return '{}';
+  }
+}
+
+/** What a paused call would do, as the card's body: the command or query alone when the call has
+ *  one, else its arguments. A remote permission card's body is the same thing in the head's words. */
+export function approvalBody(args: Agents.ToolApprovalRequest['arguments']): string {
+  const parsed = parsedArgs(args);
+  if (parsed != null && typeof parsed === 'object' && !Array.isArray(parsed)) {
+    const record = parsed as Record<string, unknown>;
+    for (const key of HEADLINE_ARGS) {
+      const value = record[key];
+      if (typeof value === 'string' && value.trim() !== '') {
+        return value;
       }
     }
+    return Object.keys(record).length === 0 ? '' : approvalArgsText(args);
   }
-  return DECISION_ORDER.filter((decision) => common.has(decision));
+  return typeof parsed === 'string' ? parsed : approvalArgsText(args);
 }
 
-function toolSummary(request: Agents.ToolApprovalRequest): string {
-  return (request.description ?? '').trim() || request.name;
-}
+/** A native decision as a card option. `approve_always` is approve with `scope: 'session'`. */
+export type CardApprovalOption = Agents.ToolApprovalDecisionType | 'approve_always';
 
-/** The decisions the plain card can send on its own: the argument editor and a typed response
- *  need the approval panel's fields, and arrive with the approval union (P9). */
-const CARD_APPROVAL_DECISIONS: readonly Agents.ToolApprovalDecisionType[] = ['approve', 'reject'];
+const decisionChoice = (optionId: CardApprovalOption, number: number): CardChoice => ({
+  number,
+  label: '',
+  optionId,
+  kind: optionId === 'approve_always' ? 'allow_always' : 'decision',
+  disabled: false,
+});
+
+/** The options one paused call offers, in the order every card shows them: approve, always,
+ *  reject, edit. `respond` is the card's reply field, not an option. */
+function callOptions(
+  allowed: readonly Agents.ToolApprovalDecisionType[],
+  allowAlways: boolean,
+): CardChoice[] {
+  const ids: CardApprovalOption[] = [];
+  if (allowed.includes('approve')) {
+    ids.push('approve');
+    if (allowAlways) {
+      ids.push('approve_always');
+    }
+  }
+  if (allowed.includes('reject')) {
+    ids.push('reject');
+  }
+  if (allowed.includes('edit')) {
+    ids.push('edit');
+  }
+  return ids.map((id, index) => decisionChoice(id, index + 1));
+}
 
 /**
- * A native tool-approval pause as the shared permission card: one card for the batch, offering the
- * decisions every paused call allows and naming what would run. Answering with one decision
- * resumes the run. Null when no paused call takes approve or reject: the approval panel is then
- * the only place it can be answered, so the card does not pin a dead question.
+ * A native tool-approval pause as the shared permission card: every paused call with the
+ * decisions it allows. One call fills the card's own fields; a batch is decided call by call. A
+ * call the server marked for a value makes the card a value card: the masked field approves it with
+ * the value, cancel rejects it. Null when no call can be decided at all.
  */
 export function cardFromToolApproval(
   payload: Agents.ToolApprovalInterruptPayload,
   actionId: string,
 ): CardPayload | null {
   const requests = payload.action_requests ?? [];
-  const decisions = commonApprovalDecisions(payload).filter((decision) =>
-    CARD_APPROVAL_DECISIONS.includes(decision),
+  const configById = new Map(
+    (payload.review_configs ?? []).map((config) => [config.tool_call_id, config]),
   );
-  if (decisions.length === 0) {
+  const calls: CardCall[] = [];
+  let valueEntry: { masked: boolean } | undefined;
+  for (const request of requests) {
+    const config = configById.get(request.tool_call_id);
+    if (config == null) {
+      continue;
+    }
+    const allowed = config.allowed_decisions ?? [];
+    const options = callOptions(allowed, config.allow_always === true && !config.value_entry);
+    const reply = allowed.includes('respond');
+    if (options.length === 0 && !reply) {
+      continue;
+    }
+    const needsValue = config.value_entry != null && allowed.includes('approve');
+    if (needsValue) {
+      valueEntry = { masked: config.value_entry?.masked !== false };
+    }
+    calls.push({
+      id: request.tool_call_id,
+      title: (request.description ?? '').trim(),
+      body: approvalBody(request.arguments),
+      target: request.name,
+      args: approvalArgsText(request.arguments),
+      options,
+      reply,
+      ...(needsValue ? { value: { masked: config.value_entry?.masked !== false } } : {}),
+    });
+  }
+  if (calls.length === 0) {
     return null;
   }
-  const names = requests.map((request) => request.name).filter((name) => name.trim() !== '');
-  const body = requests[0] ? toolSummary(requests[0]) : '';
+  const first = calls[0];
+  /* A value is typed for one call: a batch holding such a call is still decided call by call, and
+   * the value call's own step asks for it. */
+  const isValue = valueEntry != null && calls.length === 1;
   return {
-    kind: 'permission',
+    kind: isValue ? 'value' : 'permission',
     variant: 'tool_approval',
-    title: '',
-    body,
+    title: first.title,
+    body: first.body,
     because: '',
-    target: names.join(', '),
-    options: decisions.map((decision, index) => ({
-      number: index + 1,
-      label: '',
-      optionId: decision,
-      kind: 'decision',
-      disabled: false,
-    })),
+    target: calls.map((call) => call.target).join(', '),
+    options: isValue ? [] : first.options,
     optionsNote: '',
-    reply: false,
+    reply: !isValue && first.reply,
     freeText: false,
-    masked: false,
+    masked: isValue ? valueEntry?.masked !== false : false,
     decision: { id: actionId, status: 'open', answer: '' },
+    calls,
   };
 }
 
