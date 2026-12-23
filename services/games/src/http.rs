@@ -48,6 +48,8 @@ pub struct AppState {
     queues: Arc<Mutex<HashMap<String, Arc<std::sync::Mutex<()>>>>>,
     /// Compiled meta + schema validators, keyed by (game, version).
     compiled: Arc<Mutex<CompiledCache>>,
+    /// The MCP surface's service token. Closed until one is configured.
+    pub mcp: crate::mcp::McpConfig,
 }
 
 impl AppState {
@@ -58,7 +60,13 @@ impl AppState {
             engine,
             queues: Arc::new(Mutex::new(HashMap::new())),
             compiled: Arc::new(Mutex::new(HashMap::new())),
+            mcp: crate::mcp::McpConfig::off(),
         }
+    }
+
+    pub fn with_mcp(mut self, mcp: crate::mcp::McpConfig) -> Self {
+        self.mcp = mcp;
+        self
     }
 
     pub(crate) fn queue(&self, match_id: &str) -> Arc<std::sync::Mutex<()>> {
@@ -67,6 +75,15 @@ impl AppState {
             q.entry(match_id.to_owned())
                 .or_insert_with(|| Arc::new(std::sync::Mutex::new(()))),
         )
+    }
+
+    /// Remember what a fresh version compiles to. Versions are immutable, so
+    /// the entry written here is the whole story for that (game, version).
+    pub(crate) fn cache_compiled(&self, game_id: &str, version: i64, cg: Arc<CompiledGame>) {
+        self.compiled
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .insert((game_id.to_owned(), version), cg);
     }
 }
 
@@ -84,19 +101,21 @@ impl ApiError {
             body: json!({ "error": message.into() }),
         }
     }
-    fn bad(message: impl Into<String>) -> Self {
+    // The MCP tools answer with these same sentences, so the constructors are
+    // visible in the crate: one place decides how a refusal reads.
+    pub(crate) fn bad(message: impl Into<String>) -> Self {
         Self::new(StatusCode::BAD_REQUEST, message)
     }
     fn unauthorized(message: impl Into<String>) -> Self {
         Self::new(StatusCode::UNAUTHORIZED, message)
     }
-    fn forbidden(message: impl Into<String>) -> Self {
+    pub(crate) fn forbidden(message: impl Into<String>) -> Self {
         Self::new(StatusCode::FORBIDDEN, message)
     }
-    fn not_found(message: impl Into<String>) -> Self {
+    pub(crate) fn not_found(message: impl Into<String>) -> Self {
         Self::new(StatusCode::NOT_FOUND, message)
     }
-    fn conflict(message: impl Into<String>) -> Self {
+    pub(crate) fn conflict(message: impl Into<String>) -> Self {
         Self::new(StatusCode::CONFLICT, message)
     }
     fn conflict_seq(message: impl Into<String>, seq: i64) -> Self {
@@ -105,10 +124,10 @@ impl ApiError {
             body: json!({ "error": message.into(), "seq": seq }),
         }
     }
-    fn internal(message: impl Into<String>) -> Self {
+    pub(crate) fn internal(message: impl Into<String>) -> Self {
         Self::new(StatusCode::INTERNAL_SERVER_ERROR, message)
     }
-    fn engine(e: EngineError) -> Self {
+    pub(crate) fn engine(e: EngineError) -> Self {
         Self::bad(e.action_message())
     }
 }
@@ -222,8 +241,9 @@ impl AppState {
     }
 
     /// Everything a created/updated game file must pass before it is
-    /// accepted, in order, each failure one sentence.
-    fn validate_for_create(
+    /// accepted, in order, each failure one sentence. The HTTP route and the
+    /// `game_create` tool run the same list.
+    pub(crate) fn validate_for_create(
         &self,
         rules_js: &str,
     ) -> Result<(Arc<CompiledGame>, Vec<String>), ApiError> {
@@ -257,7 +277,7 @@ impl AppState {
 
 /// The two shape rules every state the sandbox returns must pass:
 /// a `public` object, and a serialized size under the cap.
-fn check_state_shape(state: &Value, who: &str) -> Result<(), String> {
+pub(crate) fn check_state_shape(state: &Value, who: &str) -> Result<(), String> {
     if state.get("public").map(|p| p.is_object()) != Some(true) {
         return Err(format!(
             "{who} must return the whole state with a public object; it returned {}",
@@ -347,13 +367,13 @@ struct JoinReq {
 }
 
 #[derive(Deserialize)]
-struct MoveReq {
+pub(crate) struct MoveReq {
     #[serde(rename = "move")]
-    move_name: String,
+    pub(crate) move_name: String,
     #[serde(default)]
-    args: Value,
+    pub(crate) args: Value,
     #[serde(default)]
-    expect_seq: Option<i64>,
+    pub(crate) expect_seq: Option<i64>,
 }
 
 // ---------------------------------------------------------------- routing
@@ -371,6 +391,9 @@ pub fn router(state: AppState) -> Router {
         .route("/matches/{match_id}/resign", post(resign))
         .route("/matches/{match_id}/log", get(move_log))
         .route("/matches/{match_id}/events", get(events))
+        // The authoring tools and the App view, on the same state and the
+        // same body limit: a rules file travels in a tool call too.
+        .merge(crate::mcp::router())
         .with_state(state)
         // rules.js + view.js travel in the body; 4 MB is generous for a game.
         .layer(DefaultBodyLimit::max(4 * 1024 * 1024))
@@ -575,7 +598,7 @@ async fn create_match(
 /// Start a fully-claimed lobby match: run `setup`, store the seq-0
 /// snapshot, publish. Returns the new status, or None if still lobby.
 /// Runs inside `spawn_blocking` contexts only.
-fn try_start(st: &AppState, match_id: &str) -> Result<Option<String>, ApiError> {
+pub(crate) fn try_start(st: &AppState, match_id: &str) -> Result<Option<String>, ApiError> {
     let m = st
         .store
         .get_match(match_id)?
@@ -692,30 +715,42 @@ async fn get_match(
     headers: HeaderMap,
 ) -> Result<Response, ApiError> {
     let user = user_id(&headers)?;
+    Ok(Json(match_summary(&st, &user, &match_id)?).into_response())
+}
+
+/// What a caller may see of one match: its status, the seats, and the view
+/// for the seat they hold. `get_match` and the MCP tools both answer from
+/// here, so there is one place that decides who sees what.
+pub(crate) fn match_summary(st: &AppState, user: &str, match_id: &str) -> Result<Value, ApiError> {
     let m = st
         .store
-        .get_match(&match_id)?
-        .ok_or_else(|| ApiError::not_found(format!("no match {match_id}")))?;
+        .get_match(match_id)?
+        .ok_or_else(|| {
+            // The same sentence a move answers with: whoever lost the id gets
+            // the same way back, whichever door they came in.
+            ApiError::not_found(format!(
+                "no match {match_id}: open one with game_play, or check the id it answered with"
+            ))
+        })?;
     let game = st
         .store
         .get_game(&m.game_id)?
         .ok_or_else(|| ApiError::internal("match points at a missing game"))?;
-    let seat = st.store.seat_for_user(&match_id, &user)?;
+    let seat = st.store.seat_for_user(match_id, user)?;
     if seat.is_none() && game.owner != user {
         return Err(ApiError::forbidden("you hold no seat in this match and are not the game's author: there is no view for you"));
     }
-    let seats = st.store.list_seats(&match_id)?;
+    let seats = st.store.list_seats(match_id)?;
     let you = seat.as_ref().map(|s| s.player.as_str());
     let view = if m.status == "lobby" {
         Value::Null
     } else {
         views::view_for(&m.snapshot, you, m.seq)
     };
-    Ok(Json(json!({
+    Ok(json!({
         "match_id": m.id, "game_id": m.game_id, "version": m.version,
         "status": m.status, "seq": m.seq, "seats": views::seats_frame(&seats), "view": view,
     }))
-    .into_response())
 }
 
 async fn post_move(
@@ -727,13 +762,27 @@ async fn post_move(
     let user = user_id(&headers)?;
     let queue = st.queue(&match_id);
     let st2 = st.clone();
-    let out = tokio::task::spawn_blocking(move || -> Result<i64, ApiError> {
+    let seq = tokio::task::spawn_blocking(move || -> Result<i64, ApiError> {
         let _g = queue.lock().unwrap_or_else(|p| p.into_inner());
         apply_move(&st2, &user, &match_id, &req)
     })
     .await
     .map_err(|_| ApiError::internal("match worker died"))??;
-    Ok(Json(json!({ "ok": true, "seq": out })).into_response())
+    Ok(Json(json!({ "ok": true, "seq": seq })).into_response())
+}
+
+/// The move pipeline under the match's queue, for a caller that is already on
+/// a blocking thread: the MCP dispatch runs on one, and `apply_move` may hand
+/// a match of cpu seats to the continuation driver from right here.
+pub(crate) fn move_under_queue(
+    st: &AppState,
+    user: &str,
+    match_id: &str,
+    req: &MoveReq,
+) -> Result<i64, ApiError> {
+    let queue = st.queue(match_id);
+    let _g = queue.lock().unwrap_or_else(|p| p.into_inner());
+    apply_move(st, user, match_id, req)
 }
 
 /// The enforcement order itself. The whole pipeline runs under the
@@ -742,11 +791,17 @@ fn apply_move(st: &AppState, user: &str, match_id: &str, req: &MoveReq) -> Resul
     let m = st
         .store
         .get_match(match_id)?
-        .ok_or_else(|| ApiError::not_found(format!("no match {match_id}")))?;
+        .ok_or_else(|| {
+            ApiError::not_found(format!(
+                "no match {match_id}: open one with game_play, or check the id it answered with"
+            ))
+        })?;
     // 1. seat belongs to the caller
     let seat = st.store.seat_for_user(match_id, user)?.ok_or_else(|| {
+        // Both ways in, because a phone and a chat model hit this gate with
+        // the same request and can each act on only one of them.
         ApiError::forbidden(format!(
-            "you hold no seat in this match: join it first with POST /matches/{match_id}/join {{\"seat\": \"p0\"}}"
+            "you hold no seat in this match: join it with POST /matches/{match_id}/join {{\"seat\": \"p0\"}}, or open your own with game_play"
         ))
     })?;
     match m.status.as_str() {
@@ -1059,8 +1114,9 @@ async fn events(
         .into_response())
 }
 
-/// First schema error with its instance path, one line.
-fn summarize(e: jsonschema::ValidationError<'_>) -> String {
+/// First schema error with its instance path, one line. The MCP tools word
+/// their argument refusals with this too.
+pub(crate) fn summarize(e: jsonschema::ValidationError<'_>) -> String {
     let path = e.instance_path().to_string();
     if path.is_empty() || path == "/" {
         e.to_string()

@@ -48,12 +48,19 @@ impl Server {
     }
 
     pub fn spawn_in(dir: PathBuf) -> Server {
+        Server::spawn_with(&dir, &[])
+    }
+
+    /// `gamesd` with extra arguments, so an MCP test can hand it a token file.
+    pub fn spawn_with(dir: &std::path::Path, extra: &[&str]) -> Server {
+        let dir = dir.to_path_buf();
         let db = dir.join("games.db");
         let mut child = Command::new(env!("CARGO_BIN_EXE_gamesd"))
             .arg("--db")
             .arg(&db)
             .arg("--addr")
             .arg("127.0.0.1:0")
+            .args(extra)
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .spawn()
@@ -112,7 +119,127 @@ pub fn client() -> reqwest::Client {
         .expect("http client")
 }
 
-async fn send(req: reqwest::RequestBuilder) -> (u16, Value) {
+// -------------------------------------------------------------------- MCP
+
+/// The service token an MCP test writes to a file and hands the daemon.
+pub const MCP_TOKEN: &str = "test-service-token-42";
+
+/// A `gamesd` whose MCP surface is open: the token is in a file next to the
+/// database, which is how it arrives in a real container.
+pub fn start_mcp(tag: &str) -> Server {
+    let dir = tmp_dir(tag);
+    let token_file = dir.join("mcp.token");
+    std::fs::write(&token_file, format!("{MCP_TOKEN}\n")).expect("token file");
+    let path = token_file.to_str().expect("a utf-8 temp path").to_owned();
+    Server::spawn_with(&dir, &["--mcp-token-file", &path])
+}
+
+/// One JSON-RPC call to `POST /mcp`. `user` is the `X-User-Id` the LibreChat
+/// api would set; `token` is what the server is configured to expect.
+pub async fn rpc(
+    c: &reqwest::Client,
+    base: &str,
+    token: Option<&str>,
+    user: Option<&str>,
+    method: &str,
+    params: Value,
+) -> (u16, Value) {
+    let mut req = c.post(format!("{base}/mcp")).json(&json!({
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": method,
+        "params": params,
+    }));
+    if let Some(t) = token {
+        req = req.header("Authorization", format!("Bearer {t}"));
+    }
+    if let Some(u) = user {
+        req = req.header("X-User-Id", u);
+    }
+    send(req).await
+}
+
+/// A call that must be accepted at both layers, returning the `result`.
+pub async fn rpc_ok(
+    c: &reqwest::Client,
+    base: &str,
+    user: &str,
+    method: &str,
+    params: Value,
+) -> Value {
+    let (status, body) = rpc(c, base, Some(MCP_TOKEN), Some(user), method, params).await;
+    assert_eq!(status, 200, "{method} was accepted: {body}");
+    assert!(
+        body.get("error").is_none(),
+        "{method} answered a protocol error: {body}"
+    );
+    body.get("result").cloned().expect("a result")
+}
+
+/// `tools/call`, returning the tool result. A refusal is a result too —
+/// `isError` says which — because a model has to be able to read the sentence.
+pub async fn call_tool(
+    c: &reqwest::Client,
+    base: &str,
+    user: &str,
+    name: &str,
+    args: Value,
+) -> Value {
+    rpc_ok(c, base, user, "tools/call", json!({ "name": name, "arguments": args })).await
+}
+
+/// The sentence a refused tool call answers with, asserting it is a refusal.
+pub fn refusal(result: &Value) -> String {
+    assert_eq!(
+        result["isError"].as_bool(),
+        Some(true),
+        "the call was expected to refuse: {result}"
+    );
+    result["content"][0]["text"]
+        .as_str()
+        .expect("a refusal carries its sentence as text")
+        .to_owned()
+}
+
+/// What the plan holds every error to: one actionable sentence. One line, so
+/// it survives a chat transcript; long enough to be a clause and not a word;
+/// and no backtrace in it. The sentences themselves follow the service's
+/// house style — a clause that names the field, the id or the setting to fix,
+/// with no trailing full stop.
+pub fn assert_one_sentence(sentence: &str) {
+    let flat = sentence.trim();
+    assert!(!flat.is_empty(), "an error must say something");
+    assert!(
+        !sentence.contains('\n'),
+        "an error is one line, not {sentence:?}"
+    );
+    assert!(
+        flat.split_whitespace().count() >= 4,
+        "an error is a clause that says what to do, not {sentence:?}"
+    );
+    for leak in ["panicked", "stack backtrace", "at src/", "Error: "] {
+        assert!(!sentence.contains(leak), "an error leaks {leak:?}: {sentence}");
+    }
+}
+
+/// A tool call that must refuse, with its sentence checked the way every
+/// error in this service is checked.
+pub async fn tool_refuses(
+    c: &reqwest::Client,
+    base: &str,
+    user: &str,
+    name: &str,
+    args: Value,
+) -> String {
+    let result = call_tool(c, base, user, name, args).await;
+    let sentence = refusal(&result);
+    assert_one_sentence(&sentence);
+    sentence
+}
+
+/// A request already built, so a test can send something the helpers do not
+/// cover — a batch, or a body with no `id`.
+pub async fn send(req: reqwest::RequestBuilder) -> (u16, Value) {
     let resp = req.send().await.expect("the service answers");
     let status = resp.status().as_u16();
     let body = resp.text().await.unwrap_or_default();
