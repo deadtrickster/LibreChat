@@ -1,22 +1,23 @@
 import { useMemo, useState, useCallback } from 'react';
 import { useSetAtom } from 'jotai';
 import { useQueryClient } from '@tanstack/react-query';
-import { ErrorTypes, QueryKeys } from 'librechat-data-provider';
-import { classifyErrorText, getStreamStartFailureText } from '@librechat/chat';
+import { getStreamStartFailureText } from '@librechat/chat';
 import {
   useUsageHandler,
-  toResumableUsage,
   useEventHandlers,
   showStopButtonByIndex,
+  turnRefusalFamily,
 } from '@librechat/chat/react';
 import type { ResumableRun, ResumableEvents, ResumableUsage } from '@librechat/chat';
 import type { EventSubmission, TSubmission } from 'librechat-data-provider';
 import type { EventHandlerParams } from '@librechat/chat/react';
-import type { QueryClient } from '@tanstack/react-query';
+import { QueryKeys } from 'librechat-data-provider';
+import type { EventSubmission } from 'librechat-data-provider';
 import type { TResData, TFinalResData } from '~/common';
 import { markStreamStartFailedMetadata } from '~/utils';
 import { staleEventRuns } from '~/data-provider/Events';
 import { reopenTermsOnRefusal } from '~/utils/terms';
+import { startFailureRefusal } from '~/hooks/Messages/turnRefusal';
 import useLocalize from '~/hooks/useLocalize';
 
 /** The codes a send fails with when its agent is refused or no longer exists. */
@@ -76,6 +77,7 @@ export default function useResumableEvents({
   const queryClient = useQueryClient();
   const [_completed, setCompleted] = useState(new Set());
   const setShowStopButton = useSetAtom(showStopButtonByIndex(runIndex));
+  const setTurnRefusal = useSetAtom(turnRefusalFamily(runIndex));
   const { setMessages, getMessages, setConversation, setIsSubmitting, newConversation } =
     chatHelpers;
 
@@ -146,6 +148,14 @@ export default function useResumableEvents({
           data: getStreamStartFailureData(errorData, text),
           submission: failedSubmission as EventSubmission,
         });
+        /** A turn refused at admission saved nothing: the words ride back to the composer, and the
+         *  line the chat now carries is the server's own, read from history like everyone else's. */
+        const refusal = startFailureRefusal(errorData, failedSubmission.userMessage?.text);
+        const refusedConversationId = failedSubmission.conversation?.conversationId;
+        if (refusal && refusedConversationId) {
+          setTurnRefusal(refusal);
+          queryClient.invalidateQueries([QueryKeys.messages, refusedConversationId]);
+        }
       },
       finalHandler: (data, finalSubmission) => {
         finalHandler(data as TFinalResData, finalSubmission);
@@ -172,6 +182,7 @@ export default function useResumableEvents({
     [
       localize,
       queryClient,
+      setTurnRefusal,
       stepHandler,
       finalHandler,
       errorHandler,

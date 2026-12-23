@@ -40,12 +40,13 @@ test('a second member’s turn this chat refuses leaves one line both members re
     await expect(refusalRows(page).last()).toContainText('Kid');
     await expect(refusalRows(page).last()).toContainText(NOT_ADDRESSED);
   }
-  // The sender's own page says why the turn failed, next to the line in the history.
-  await expect(
-    kid.page
-      .locator('[data-testid="message-body"]')
-      .filter({ hasText: /answers only when the bot is mentioned/ }),
-  ).toHaveCount(1);
+  // The sender's own page says why under the composer, and the words that never left are back in
+  // the box: nothing was saved, so the page keeps no message of theirs but the chat's own line.
+  await expect(kid.page.getByTestId('turn-refusal')).toContainText(
+    'This chat answers only when the bot is mentioned.',
+  );
+  await expect(kid.page.getByTestId('text-input')).toHaveValue('refusal trace e2e, edited by kid');
+  await expect(kid.page.locator('.user-turn').filter({ hasText: 'edited by kid' })).toHaveCount(0);
 
   // Stored once: a reload shows the same line on both pages and no error card of its own.
   for (const s of [alex, kid] as Session[]) {
