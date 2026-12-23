@@ -10,6 +10,8 @@ const {
 } = require('librechat-data-provider');
 const {
   checkAccess,
+  holdApprovalValues,
+  unexpectedApprovalValues,
   GenerationJobManager,
   GENERATION_RECOVERY_FAILED_ERROR,
   isPendingActionStale,
@@ -1010,6 +1012,18 @@ const ResumeAgentController = async (req, res, next, initializeClient, addTitle)
         ...(mapped.disallowed && { disallowed: mapped.disallowed }),
         ...(mapped.incomplete && { incomplete: mapped.incomplete }),
       },
+      generationProtocolVersion,
+    );
+  }
+  const strayValues = unexpectedApprovalValues(
+    req,
+    pendingAction.payload.type === 'tool_approval' ? pendingAction.payload : undefined,
+  );
+  if (strayValues.length > 0) {
+    return sendGenerationJson(
+      res,
+      400,
+      { error: 'A value was sent for a call that does not ask for one', disallowed: strayValues },
       generationProtocolVersion,
     );
   }
@@ -2055,6 +2069,8 @@ const ResumeAgentController = async (req, res, next, initializeClient, addTitle)
         request: req,
         addConvoToolApprovalAllows,
       });
+      /* The approved calls take their typed values once, out of their arguments. */
+      holdApprovalValues(userId, req);
       if (eventActorResumePromise == null) {
         await resumeClient();
       } else {

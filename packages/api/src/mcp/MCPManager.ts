@@ -118,6 +118,8 @@ type OAuthReconnectResult =
       source?: t.OAuthHandledSource;
     };
 
+/** Where a tools/call carries the value typed on its approval card, apart from its arguments. */
+export const MCP_APPROVAL_VALUE_META_KEY = 'librechat/approvalValue';
 const OAUTH_RECOVERY_RECONNECT_ATTEMPTS = 3;
 const OAUTH_RECOVERY_RECONNECT_DELAY_MS = 2000;
 
@@ -1547,9 +1549,15 @@ Please follow these instructions when using tools from the respective MCP server
     mcpApps,
     scheduledMCPInvocation,
     unattended,
+    approvalValue,
   }: {
     /** See {@link t.UserConnectionContext.unattended}. */
     unattended?: boolean;
+    /**
+     * A value the person typed on this call's approval card (a password, a token). It goes to the
+     * server in the request's `_meta`, never in the arguments the run records.
+     */
+    approvalValue?: string;
     scheduledBearerInvocation?: ScheduledMCPBearerInvocation;
     scheduledMCPInvocation?: ScheduledMCPInvocation;
     user?: IUser;
@@ -2037,6 +2045,9 @@ Please follow these instructions when using tools from the respective MCP server
                   params: {
                     name: toolName,
                     arguments: toolArguments,
+                    ...(approvalValue != null
+                      ? { _meta: { [MCP_APPROVAL_VALUE_META_KEY]: approvalValue } }
+                      : {}),
                   },
                 },
                 CallToolResultSchema,

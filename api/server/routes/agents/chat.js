@@ -10,6 +10,7 @@ const {
   GenerationJobManager,
   getSafeErrorMetadata,
   validateChatMessageIds,
+  approvalValueGuard,
 } = require('@librechat/api');
 const { PermissionTypes, Permissions, PermissionBits } = require('librechat-data-provider');
 const {
@@ -45,6 +46,8 @@ const restoreResumeContext = createChatResumeContext({
     logger.warn('[agents/chat] Failed to restore resume context', getSafeErrorMetadata(error)),
 });
 
+/* A value typed into an approval card leaves the body before any middleware reads it. */
+router.use(approvalValueGuard);
 router.use(validateChatMessageIds);
 router.use(restoreResumeContext);
 router.use(
