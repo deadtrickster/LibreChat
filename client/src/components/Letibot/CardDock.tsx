@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import type { RefObject } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useAtomValue, useSetAtom } from 'jotai';
-import { Eye, EyeOff, KeyRound, Lock } from 'lucide-react';
+import { ChevronDown, ChevronUp, Eye, EyeOff, KeyRound, Lock } from 'lucide-react';
 import { cn, disabledInkClasses } from '@librechat/client';
 import { LETIBOT_ENDPOINT, QueryKeys } from 'librechat-data-provider';
 import type {
@@ -17,7 +17,12 @@ import {
   useLetibotCardsQuery,
 } from '~/data-provider/Letibot/cards';
 import { useLocalize } from '~/hooks';
-import { isLetibotCardsHidden, setLetibotCardsHidden } from './storage';
+import {
+  isLetibotCardsCollapsed,
+  isLetibotCardsHidden,
+  setLetibotCardsCollapsed,
+  setLetibotCardsHidden,
+} from './storage';
 import { isRequestedCard, letibotCardRequestAtom, letibotOpenCardsAtom } from './state';
 
 const SWIPE_MIN_PX = 40;
@@ -168,6 +173,8 @@ export default function LetibotCardDock({
 
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [hidden, setHidden] = useState(false);
+  /* Folded to one line rather than put away: the cards still wait, and the line says so. */
+  const [collapsed, setCollapsed] = useState(false);
   const [text, setText] = useState('');
   const [error, setError] = useState('');
   /* A card's value lives here and nowhere else: not in an atom, not in the query cache, not in
@@ -209,6 +216,7 @@ export default function LetibotCardDock({
     setValue('');
     setRevealed(false);
     setHidden(conversationId ? isLetibotCardsHidden(conversationId) : false);
+    setCollapsed(conversationId ? isLetibotCardsCollapsed(conversationId) : false);
   }, [conversationId]);
 
   /* A card the session raises inside a turn arrives as a fence in the stream, not as a notify
@@ -245,6 +253,9 @@ export default function LetibotCardDock({
     setSelectedId(card.req_id);
     setLetibotCardsHidden(conversationId, false);
     setHidden(false);
+    /* A clicked card line is a request to read that card, so a folded dock opens for it. */
+    setLetibotCardsCollapsed(conversationId, false);
+    setCollapsed(false);
     focusWhenShown.current = true;
     clearRequest(null);
   }, [mine, request, active, conversationId, dataUpdatedAt, cards, clearRequest]);
@@ -262,7 +273,11 @@ export default function LetibotCardDock({
   const islandShown = openCards.conversations.some(
     (entry) => entry.conversationId !== conversationId,
   );
-  const maxHeight = useDockMaxHeight(dockRef, current != null && !hidden, islandShown);
+  const maxHeight = useDockMaxHeight(
+    dockRef,
+    current != null && !hidden && !collapsed,
+    islandShown,
+  );
 
   useEffect(() => {
     setText('');
@@ -377,15 +392,20 @@ export default function LetibotCardDock({
   const hide = () => {
     if (conversationId) {
       setLetibotCardsHidden(conversationId, true);
+      setLetibotCardsCollapsed(conversationId, false);
     }
     setHidden(true);
+    setCollapsed(false);
   };
 
   const show = () => {
     if (conversationId) {
       setLetibotCardsHidden(conversationId, false);
+      /* The pill was pressed to read the cards, so the dock opens rather than folds. */
+      setLetibotCardsCollapsed(conversationId, false);
     }
     setHidden(false);
+    setCollapsed(false);
   };
 
   const pillLabel = (count: number) => `${count} card${count === 1 ? '' : 's'}`;
@@ -393,6 +413,57 @@ export default function LetibotCardDock({
   const title = cardTitle(current);
   /* With one card the arrows have nowhere to go; on a phone their 40px boxes are the title's. */
   const lone = cards.length < 2;
+
+  /* Folding is a view change only: nothing here answers, forwards or settles a card. */
+  const collapse = () => {
+    if (conversationId) {
+      setLetibotCardsCollapsed(conversationId, true);
+    }
+    setCollapsed(true);
+  };
+
+  const expand = () => {
+    if (conversationId) {
+      setLetibotCardsCollapsed(conversationId, false);
+    }
+    setCollapsed(false);
+    focusWhenShown.current = true;
+  };
+
+  /* A hidden dock is a pill and has no fold to open, so hidden answers first. */
+  if (collapsed && !hidden) {
+    return (
+      <div
+        ref={dockRef}
+        role="region"
+        aria-label={marker.length > 0 ? `Waiting cards, ${marker}` : 'Waiting cards'}
+        data-testid="letibot-card-dock"
+        data-collapsed="true"
+        data-count={cards.length}
+        className="mx-4 mb-2"
+      >
+        <button
+          type="button"
+          data-testid="letibot-card-expand"
+          aria-label={`Expand ${pillLabel(cards.length)}`}
+          onClick={expand}
+          className="border-border-medium bg-surface-secondary hover:bg-surface-tertiary text-text-primary flex min-h-10 w-full min-w-0 items-center gap-2 rounded-2xl border px-3 py-1.5 text-xs shadow-sm md:min-h-0"
+        >
+          <span
+            className="bg-status-warning inline-block h-2 w-2 shrink-0 rounded-full"
+            aria-hidden="true"
+          />
+          <span className="font-medium whitespace-nowrap">{pillLabel(cards.length)}</span>
+          <span className="text-text-secondary min-w-0 flex-1 truncate" title={title}>
+            {title}
+          </span>
+          <span className="text-text-secondary shrink-0" aria-hidden="true">
+            <ChevronUp className="h-4 w-4" />
+          </span>
+        </button>
+      </div>
+    );
+  }
 
   if (hidden) {
     return (
@@ -546,6 +617,15 @@ export default function LetibotCardDock({
           )}
         >
           ›
+        </button>
+        <button
+          type="button"
+          data-testid="letibot-card-collapse"
+          aria-label="Collapse cards"
+          onClick={collapse}
+          className="text-text-secondary hover:text-text-primary inline-flex min-h-10 min-w-10 items-center justify-center rounded-md md:min-h-0 md:min-w-0"
+        >
+          <ChevronDown className="h-4 w-4" />
         </button>
         <button
           type="button"

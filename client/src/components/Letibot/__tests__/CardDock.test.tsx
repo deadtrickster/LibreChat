@@ -20,7 +20,7 @@ jest.mock('librechat-data-provider', () => {
 });
 
 import LetibotCardDock from '../CardDock';
-import { letibotCardsHiddenKey } from '../storage';
+import { letibotCardsCollapsedKey, letibotCardsHiddenKey } from '../storage';
 
 const card = (req_id: string, over: Partial<LetibotHeadCard> = {}): LetibotHeadCard => ({
   req_id,
@@ -70,6 +70,67 @@ beforeEach(() => {
     cards = cards.filter((entry) => entry.req_id !== payload.req_id);
     return Promise.resolve(url.includes('/cards/secret') ? { accepted: true } : { answered: true });
   });
+});
+
+test('collapsing folds the dock to one line, names what waits, and answers nothing', async () => {
+  const dock = renderDock();
+  await screen.findByTestId('letibot-card-dock');
+
+  fireEvent.click(screen.getByTestId('letibot-card-collapse'));
+
+  const folded = await screen.findByTestId('letibot-card-dock');
+  expect(folded).toHaveAttribute('data-collapsed', 'true');
+  expect(folded).toHaveAttribute('data-count', '2');
+  expect(screen.getByTestId('letibot-card-expand')).toHaveTextContent('2 cards');
+  expect(screen.getByTestId('letibot-card-expand')).toHaveTextContent(
+    'The session asks a question',
+  );
+  /* The card is out of the way: folded, nothing on screen can answer it. */
+  expect(screen.queryByTestId('letibot-choice-1')).toBeNull();
+  expect(screen.queryByTestId('letibot-card-reply-send')).toBeNull();
+  expect(localStorage.getItem(letibotCardsCollapsedKey('c-1'))).toBe('1');
+  expect(mockPost).not.toHaveBeenCalled();
+
+  fireEvent.click(screen.getByTestId('letibot-card-expand'));
+  await waitFor(() => expect(screen.getByTestId('letibot-choice-1')).toBeInTheDocument());
+  expect(screen.queryByTestId('letibot-card-expand')).toBeNull();
+  expect(localStorage.getItem(letibotCardsCollapsedKey('c-1'))).toBeNull();
+  expect(mockPost).not.toHaveBeenCalled();
+  dock.unmount();
+});
+
+test('a fold is remembered across a remount, for that conversation only', async () => {
+  const first = renderDock();
+  await screen.findByTestId('letibot-card-dock');
+  fireEvent.click(screen.getByTestId('letibot-card-collapse'));
+  first.unmount();
+
+  /* The same conversation is still one line, with the card behind it off screen. */
+  renderDock();
+  await waitFor(() => expect(screen.getByTestId('letibot-card-expand')).toBeInTheDocument());
+  expect(screen.getByTestId('letibot-card-dock')).toHaveAttribute('data-collapsed', 'true');
+  expect(screen.queryByTestId('letibot-choice-1')).toBeNull();
+
+  /* Another conversation is not folded by it. */
+  renderDock({ conversationId: 'c-2' });
+  await waitFor(() => expect(screen.getByTestId('letibot-choice-1')).toBeInTheDocument());
+});
+
+test('hiding the dock gives the pill, and the pill opens the cards instead of folding', async () => {
+  renderDock();
+  await screen.findByTestId('letibot-card-dock');
+  fireEvent.click(screen.getByTestId('letibot-card-collapse'));
+  fireEvent.click(screen.getByTestId('letibot-card-expand'));
+  await waitFor(() => expect(screen.getByTestId('letibot-choice-1')).toBeInTheDocument());
+  fireEvent.click(screen.getByTestId('letibot-card-hide'));
+
+  const pill = await screen.findByTestId('letibot-card-pill');
+  expect(pill).toHaveTextContent('2 cards');
+  expect(localStorage.getItem(letibotCardsHiddenKey('c-1'))).toBe('1');
+  expect(localStorage.getItem(letibotCardsCollapsedKey('c-1'))).toBeNull();
+
+  fireEvent.click(pill);
+  await waitFor(() => expect(screen.getByTestId('letibot-choice-1')).toBeInTheDocument());
 });
 
 test('shows one card at a time and arrows and digits address exactly that card', async () => {
