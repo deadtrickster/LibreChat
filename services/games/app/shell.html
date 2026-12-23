@@ -356,12 +356,27 @@
           return 'the server refused the move';
         }
 
-        function applyResult(result) {
+        // A result updates the game on screen rather than replacing it: a
+        // move's answer names no renderer, and a refusal's body is only the
+        // sentence and the live seq, with no match to refresh from.
+        function setGame(next) {
+          var merged = {};
+          var k;
+          for (k in game || {}) {
+            merged[k] = game[k];
+          }
+          for (k in next) {
+            merged[k] = next[k];
+          }
+          game = merged;
+        }
+
+        function applyResult(result, quiet) {
           if (!result) {
             return;
           }
           if (result.structuredContent) {
-            game = result.structuredContent;
+            setGame(result.structuredContent);
           }
           if (result.isError) {
             api.error(resultText(result));
@@ -370,7 +385,11 @@
             refresh(true);
             return;
           }
-          api.error('');
+          // A quiet refresh catches the state up. It does not wipe the sentence the
+          // refusal was about: the player is meant to still be reading it.
+          if (!quiet) {
+            api.error('');
+          }
           draw();
         }
 
@@ -380,7 +399,7 @@
             return;
           }
           api.status('asking the host to run ' + move);
-          ask('tools/call', {
+          return ask('tools/call', {
             name: 'game_move',
             arguments: {
               match_id: game.match_id,
@@ -407,7 +426,7 @@
           }
           ask('tools/call', { name: 'game_state', arguments: { match_id: game.match_id } })
             .then(function (result) {
-              applyResult(result);
+              applyResult(result, quiet);
               if (!quiet) {
                 api.status('up to date');
               }
@@ -431,7 +450,7 @@
           }
           if (msg.method === 'ui/notifications/tool-result') {
             if (msg.params && msg.params.structuredContent) {
-              game = msg.params.structuredContent;
+              setGame(msg.params.structuredContent);
             }
             draw();
             return;
