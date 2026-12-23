@@ -202,7 +202,7 @@ test('a native tool approval and a letibot permission card draw one card, inline
     .toMatchObject({ choice: 2, pattern: 'bash:git push origin *' });
 
   // --- native: the probe agent's call paused by the approval policy
-  await nativePause(alex, 'e2e-approve the push');
+  const nativeId = await nativePause(alex, 'e2e-approve the push');
   const nativeDock = page.getByTestId('card-dock');
   const nativePanel = nativeDock.getByTestId('card-panel');
   await expect(nativePanel).toHaveAttribute('data-card-kind', 'permission');
@@ -217,10 +217,12 @@ test('a native tool approval and a letibot permission card draw one card, inline
   expect(await cardShape(nativePanel), 'pinned card').toEqual(remotePanelShape);
   await shot(page, 'approval-union-native');
 
-  // Typed composer text stays a prompt: the card is answered only on the card.
+  // Answered on the card: approve resumes the run.
   await resumeOnClick(page, nativeDock.getByTestId('card-choice-1'));
   await expect(page.getByTestId('card-dock')).toHaveCount(0, { timeout: 30_000 });
-  await expect(page.getByTestId('card').last()).toHaveAttribute('data-settled', 'true');
+  // The call ran: its row holds the output, and no open line is left to pin.
+  await expect(page.locator('[data-testid="card"][data-settled="false"]')).toHaveCount(0);
+  await waitForAnswer(alex, nativeId, 'Tool finished: e2e tool result received.');
   await expect
     .poll(async () => (await probeCalls(mock)).map((call) => [call.name, call.has_value]))
     .toEqual([['approval_probe', false]]);
