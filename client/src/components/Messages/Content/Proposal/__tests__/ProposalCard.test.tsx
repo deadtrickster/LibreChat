@@ -9,7 +9,8 @@ import ProposalCard from '../ProposalCard';
 const mockMutate = jest.fn();
 
 jest.mock('~/hooks', () => ({
-  useLocalize: () => (key: string) => key,
+  useLocalize: () => (key: string, values?: Record<string, unknown>) =>
+    key === 'com_ui_proposal_version' ? `v${values?.[0]}` : key,
 }));
 
 jest.mock('~/data-provider/Messages/mutations', () => ({

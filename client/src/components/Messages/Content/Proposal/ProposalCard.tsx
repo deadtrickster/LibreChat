@@ -4,6 +4,7 @@ import { atom, useAtom, useSetAtom } from 'jotai';
 import { atomFamily } from 'jotai/utils';
 import { useQueryClient } from '@tanstack/react-query';
 import { Check, ChevronLeft, ChevronRight, Copy, Pencil, RotateCcw } from 'lucide-react';
+import { disabledInkClasses } from '@librechat/client';
 import { pendingProposalEditsByConvoId } from '@librechat/chat/react';
 import {
   QueryKeys,
@@ -29,7 +30,7 @@ import { useLocalize } from '~/hooks';
 import cn from '~/utils/cn';
 
 const iconButton =
-  'inline-flex min-h-8 items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-text-secondary transition-colors hover:bg-surface-hover hover:text-text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus-subtle disabled:opacity-40 disabled:hover:bg-transparent';
+  'inline-flex min-h-8 items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-text-secondary transition-colors hover:bg-surface-hover hover:text-text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus-subtle';
 
 const KIND_KEY: Record<ProposalKind, TranslationKeys> = {
   commit: 'com_ui_proposal_commit',
@@ -192,7 +193,7 @@ export default function ProposalCard({ text, meta }: ProposalCardProps) {
 
   const bodyClass = cn(
     'm-0 max-h-[60vh] overflow-auto px-3 py-2 text-sm leading-relaxed text-text-primary',
-    code ? 'font-mono text-[0.8125rem]' : 'font-sans',
+    code ? 'font-mono text-1xs' : 'font-sans',
     kind === 'config' ? 'whitespace-pre' : 'whitespace-pre-wrap break-words',
   );
 
@@ -214,7 +215,7 @@ export default function ProposalCard({ text, meta }: ProposalCardProps) {
           <span className="inline-flex items-center" data-testid="proposal-versions">
             <button
               type="button"
-              className={iconButton}
+              className={cn(iconButton, disabledInkClasses)}
               onClick={() => setViewing(Math.max(1, shown - 1))}
               disabled={shown <= 1}
               aria-label={localize('com_ui_proposal_older')}
@@ -227,11 +228,11 @@ export default function ProposalCard({ text, meta }: ProposalCardProps) {
               aria-live="polite"
               data-testid="proposal-version"
             >
-              v{shown}
+              {localize('com_ui_proposal_version', { 0: shown })}
             </span>
             <button
               type="button"
-              className={iconButton}
+              className={cn(iconButton, disabledInkClasses)}
               onClick={() =>
                 setViewing(
                   shown + 1 >= current.version ? null : Math.min(current.version, shown + 1),
@@ -250,7 +251,7 @@ export default function ProposalCard({ text, meta }: ProposalCardProps) {
             className="text-text-secondary px-1 text-xs tabular-nums"
             data-testid="proposal-version"
           >
-            v{current.version}
+            {localize('com_ui_proposal_version', { 0: current.version })}
           </span>
         )}
         {!editing && canEdit && shown < current.version && (
