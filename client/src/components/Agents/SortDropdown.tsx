@@ -50,7 +50,7 @@ const SortDropdown: React.FC<SortDropdownProps> = ({ value, onChange }) => {
         icon={<ArrowDownWideNarrow className="size-3.5 shrink-0" aria-hidden="true" />}
         shape="default"
         variant="compact"
-        triggerClassName="w-40 max-w-full"
+        triggerClassName="touch:h-10 w-40"
         testId="agent-sort-dropdown"
         aria-labelledby={labelId}
       />
