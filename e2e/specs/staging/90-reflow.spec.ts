@@ -223,35 +223,76 @@ async function setToolExpanded(page: Page, expanded: boolean) {
   }
 }
 
-/** A media row on screen with its items loaded: nothing is fetched until the row is in view, so
- *  the row is scrolled to first and every picture and clip is waited for. */
-async function settleMedia(page: Page, which: 'first' | 'last' = 'first') {
-  const rows = page.getByTestId('letibot-tool-media');
-  const row = which === 'first' ? rows.first() : rows.last();
-  await row.scrollIntoViewIfNeeded();
-  await expect(row.first()).toBeVisible();
-  await expect(row.locator('[data-status="loading"]')).toHaveCount(0, { timeout: 30_000 });
-  for (const img of await row.locator('[data-testid="letibot-media-image"] img').all()) {
-    await expect(img).toHaveJSProperty('complete', true, { timeout: 30_000 });
-  }
-  for (const video of await row.locator('[data-testid="letibot-media-video"] video').all()) {
-    await expect
-      .poll(() => video.evaluate((el) => (el as HTMLVideoElement).readyState))
-      .toBeGreaterThanOrEqual(1);
-  }
+/**
+ * The box's rooms, as the panel's owner reads them: a long id, a long line, a URL, a reply. These
+ * sit above `FEATURES` because the feature table names them while the module is still evaluating.
+ */
+const ROOM_LONG_ID = `project/${'artifact-pipeline-review'.repeat(6).slice(0, 96)}`;
+const ROOM_LINE_LONG = prose(BODY_200, 320);
+const ROOM_LINE_URL = `the build log is at https://example.test/build/${'artifact/'.repeat(6)}manifest.json and the image is pushed`;
+const ROOM_LINES = [
+  { text: 'the gate is green', unread: false },
+  { text: ROOM_LINE_LONG, unread: false },
+  { text: ROOM_LINE_URL, unread: false },
+  {
+    text: 'Какую базу данных использовать для миграции артефактов?',
+    author: LONG_SEAT,
+    unread: false,
+  },
+  {
+    text: 'say it again, with an answer long enough to wrap at any width',
+    thread: 2,
+    unread: false,
+  },
+];
+const ROOMS_SEED = [
+  { room: 'host', members: 3, lines: ROOM_LINES },
+  { room: ROOM_LONG_ID, members: 5, lines: [{ text: 'the rooms are in the chat now' }] },
+];
+
+/** The rooms the panel shows, seeded after the reset that `seed` just did. */
+async function seedRoomsState(
+  mock: APIRequestContext,
+  rooms: Record<string, unknown>[],
+  over: Record<string, unknown> = {},
+) {
+  const seeded = await mock.post('/_mock/head/rooms', { data: { rooms, ...over } });
+  expect(seeded.ok(), `seed rooms: ${seeded.status()}`).toBeTruthy();
 }
 
-/** A model in the viewer: the row's bytes are fetched only once it is in view, and the viewer
- *  card mounts only once they are there, then loads its chunk and draws; the row is scrolled to
- *  first, then the card is waited for drawn, as the stl-stage row does. */
-async function settleMediaStl(page: Page) {
-  const model = page.getByTestId('letibot-media-model').first();
-  await model.scrollIntoViewIfNeeded();
-  await expect(model).toHaveAttribute('data-status', 'ready', { timeout: 30_000 });
-  const card = page.getByTestId('stl-card').first();
-  await card.scrollIntoViewIfNeeded();
-  await expect(card.getByTestId('stl-viewer').locator('canvas')).toBeVisible({ timeout: 30_000 });
-  await page.waitForTimeout(1_500);
+const seedRooms = (mock: APIRequestContext) => seedRoomsState(mock, ROOMS_SEED);
+
+const roomsPanel = (page: Page) => page.getByTestId('letibot-rooms-panel');
+
+/**
+ * Open the rooms panel. Which affordance is on screen decides the path, not a width: from `md` the
+ * rail's own button is drawn, below it the sidebar is a drawer reached through the header button and
+ * the panel switcher, and at some widths in between the rail is mounted but hidden. The sidebar also
+ * remembers the last open panel and both affordances are toggles, so an area already showing is left
+ * showing rather than clicked shut.
+ */
+async function openRoomsPanel(page: Page) {
+  const panel = roomsPanel(page);
+  const rail = page.getByTestId('nav-panel-letibot-rooms');
+  // The button only exists once the head has answered who this key is, so wait for it before deciding.
+  const mounted = await rail
+    .waitFor({ state: 'attached', timeout: 15_000 })
+    .then(() => true)
+    .catch(() => false);
+  if (mounted && (await rail.isVisible().catch(() => false))) {
+    if (!(await panel.isVisible().catch(() => false))) {
+      await rail.click();
+    }
+  } else {
+    await page.getByTestId('header-open-sidebar-button').click();
+    await page.getByTestId('panel-switcher-button').click();
+    const item = page.locator('[role^="menuitem"]', { hasText: 'letibot rooms' });
+    await expect(item).toBeVisible();
+    if (!(await panel.isVisible().catch(() => false))) {
+      await item.click();
+    }
+  }
+  await expect(panel).toBeVisible();
 }
 
 type Feature = {
@@ -263,6 +304,8 @@ type Feature = {
   live?: boolean;
   /** The mock's state before the page opens: open cards per seat, every other seat empty. */
   cards?: Record<string, Card[]>;
+  /** Anything the mock needs after that reset and before the page opens — the box's rooms, say. */
+  before?: (mock: APIRequestContext) => Promise<void>;
   /** What the page does once the chat is open. */
   arrange?: (page: Page) => Promise<void>;
   surface: (page: Page) => Locator;
@@ -432,53 +475,70 @@ const FEATURES: Feature[] = [
     surface: (page) => page.getByTestId('message-body').last(),
     layers: chatLayers,
   },
-  // The media a tool made (tool-media): the row under the tool call, not the call's own toggle.
   {
-    id: 'media-image',
-    chat: 'mediaImage',
+    id: 'rooms-list',
+    chat: 'tool',
     live: true,
     cards: {},
-    arrange: (page) => settleMedia(page),
-    surface: (page) => page.getByTestId('letibot-tool-media').first(),
+    before: seedRooms,
+    arrange: openRoomsPanel,
+    surface: roomsPanel,
     layers: chatLayers,
   },
   {
-    id: 'media-pictures',
-    chat: 'mediaPictures',
+    id: 'rooms-room',
+    chat: 'tool',
     live: true,
     cards: {},
-    arrange: (page) => settleMedia(page),
-    surface: (page) => page.getByTestId('letibot-tool-media').first(),
+    before: seedRooms,
+    arrange: async (page) => {
+      await openRoomsPanel(page);
+      await page.getByTestId('letibot-room-row').first().click();
+      await expect(page.getByTestId('letibot-room-messages')).toBeVisible();
+    },
+    surface: roomsPanel,
     layers: chatLayers,
   },
   {
-    id: 'media-stl',
-    chat: 'mediaFiles',
+    id: 'rooms-thread',
+    chat: 'tool',
     live: true,
     cards: {},
-    arrange: settleMediaStl,
-    surface: (page) => page.getByTestId('stl-card').first(),
+    before: seedRooms,
+    arrange: async (page) => {
+      await openRoomsPanel(page);
+      await page.getByTestId('letibot-room-row').first().click();
+      await page.getByTestId('letibot-room-thread').first().click();
+      await expect(page.getByTestId('letibot-room-messages')).toBeVisible();
+    },
+    surface: roomsPanel,
     layers: chatLayers,
   },
   {
-    id: 'media-video',
-    chat: 'mediaFiles',
+    id: 'rooms-over-cap',
+    chat: 'tool',
     live: true,
     cards: {},
-    arrange: (page) => settleMedia(page, 'last'),
-    surface: (page) => page.getByTestId('letibot-tool-media').last(),
+    before: seedRooms,
+    arrange: async (page) => {
+      await openRoomsPanel(page);
+      await page.getByTestId('letibot-room-row').first().click();
+      await page.getByTestId('letibot-room-input').fill('x'.repeat(4001));
+      await expect(page.getByTestId('letibot-room-refusal')).toBeVisible();
+    },
+    surface: roomsPanel,
     layers: chatLayers,
   },
   {
-    id: 'media-files',
-    chat: 'mediaErrors',
+    id: 'rooms-no-coordinator',
+    chat: 'tool',
     live: true,
     cards: {},
-    arrange: (page) => settleMedia(page),
-    surface: (page) => page.getByTestId('letibot-tool-media').first(),
+    // The room is not answering: the area stays and says the room's own sentence, naming its socket.
+    before: (mock) => seedRoomsState(mock, [], { unreachable: true }),
+    arrange: openRoomsPanel,
+    surface: roomsPanel,
     layers: chatLayers,
-    // A file name may cut to an ellipsis inside its row.
-    allowEllipsis: (page) => [page.locator('[data-testid="letibot-media-file"] span.truncate')],
   },
 ];
 
@@ -690,6 +750,9 @@ for (const [width, height] of VIEWPORTS) {
         test(`${feature.id} ${theme}`, async ({ browser }, testInfo) => {
           const mock = await pwRequest.newContext({ baseURL: MOCK });
           await seed(mock, feature.cards ?? {});
+          if (feature.before) {
+            await feature.before(mock);
+          }
           const s = await openAt(browser, 'alex', { width, height }, theme);
           try {
             await openChat(s, seats![feature.chat], feature.live ?? false);

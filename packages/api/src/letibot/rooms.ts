@@ -1,0 +1,483 @@
+/**
+ * The box's rooms: the room list of the operator's seat, one room's lines, one line said as the
+ * operator, and the live stream of every line said in those rooms.
+ *
+ * These routes answer for the BOX and not for one session, and they are owner-only like the
+ * session lists: head-api opens the same operator seat on the room coordinator that the TUI's room
+ * pane speaks through, so a chat that writes one says the line **as the operator** and no body
+ * field can name another author. A key without the owner marker meets head-api's `403 not_owner`,
+ * which is passed through untouched so the client can hide the area for that account.
+ *
+ * The room's own rules are the route's rules. A line over the room's cap, a room no derivation
+ * would have written, a word `kind` does not name and a coordinator nobody can reach all come back
+ * as head-api's own answer — its status, its code and its sentence — because that sentence is what
+ * the operator reads in the TUI and nothing here may rewrite it. Only the wire-shape refusals
+ * (no text, a room id that is not one, a query value that is not a number) are ours.
+ *
+ * Reading moves nothing: `GET …/messages` is the room's own read and the operator's inbox cursor
+ * stands where the TUI left it. The live stream is the one thing that does move it, which is why
+ * the client attaches it only while the panel is open.
+ */
+import { logger } from '@librechat/data-schemas';
+import type { AppConfig } from '@librechat/data-schemas';
+import type { LetibotHeadAnswer, LetibotHeadDeps, LetibotRefusal } from './target';
+import {
+  isPresent,
+  letibotHeadCall as headCall,
+  resolveLetibotTarget as resolveTarget,
+} from './target';
+
+/** A room as `GET {baseURL}/rooms` lists it: who is in it and where its seat stands. */
+export type LetibotRoom = {
+  room: string;
+  members: number;
+  last_seq: number;
+  unread: number;
+};
+
+/**
+ * One line of a room, exactly the seven keys a chat draws a row from. `kind` is the AUTHOR's seat
+ * (`operator`, `session`, `external`, `harness`), not the `kind` a post may name: a `fyi` line a
+ * session said reads back with `kind: "session"`.
+ */
+export type LetibotRoomMessage = {
+  seq: number;
+  ts: number;
+  author: string;
+  kind: string;
+  to: string | null;
+  thread: number | null;
+  text: string;
+};
+
+/** A refusal with the code the client may name and the sentence it shows. */
+export type LetibotRoomsFailure = { ok: false; status: number; code: string; message: string };
+
+export type LetibotRoomsResult = { ok: true; rooms: LetibotRoom[] } | LetibotRoomsFailure;
+
+export type LetibotRoomReadResult =
+  | { ok: true; messages: LetibotRoomMessage[]; lastSeq: number }
+  | LetibotRoomsFailure;
+
+export type LetibotRoomPostResult = { ok: true; seq: number } | LetibotRoomsFailure;
+
+/** The opened live stream: head-api's own SSE response, still streaming. */
+export type LetibotRoomStreamResult = { ok: true; response: Response } | LetibotRoomsFailure;
+
+export interface LetibotRoomsRequest {
+  appConfig?: AppConfig | null;
+  userId: string;
+  endpoint: string;
+}
+
+export interface LetibotRoomReadRequest extends LetibotRoomsRequest {
+  room: string;
+  /** Read the lines said after this `seq` (head-api's default is 0). A query value arrives as text. */
+  since?: number | string;
+  /** The newest N lines of what `since` leaves. */
+  last?: number | string;
+  /** One thread, by its root `seq`. */
+  thread?: number | string;
+}
+
+export interface LetibotRoomPostRequest extends LetibotRoomReadRequest {
+  text: string;
+  /** The seat the line is addressed to, as the room prints it (`name@box`). */
+  to?: string;
+  kind?: string;
+}
+
+export interface LetibotRoomEventsRequest extends LetibotRoomsRequest {
+  /** Abandoned when the browser leaves: it is the only thing that ends the upstream read. */
+  signal?: AbortSignal;
+}
+
+/** A room id is `host`, `dm` or `project/<key>`; nothing with whitespace or a control byte is one. */
+export const MAX_ROOM_LENGTH = 200;
+/** A page of a room's lines, and the most head-api is ever asked for at once. */
+export const MAX_ROOM_PAGE = 200;
+/** The room's own cap on one line, as the refusal counts it. Kept here so client and server agree. */
+export const ROOM_TEXT_CAP = 4000;
+/** The `kind` words a post may name. head-api is the authority; this is what the client offers. */
+export const ROOM_POST_KINDS = ['post', 'fyi', 'ask', 'blocker', 'decision', 'announce'] as const;
+
+function failure(status: number, code: string, message: string): LetibotRoomsFailure {
+  return { ok: false, status, code, message };
+}
+
+/** Our own refusal to reach the head: `no_user_key` is a code, anything else is a sentence. */
+function targetFailure(refusal: LetibotRefusal): LetibotRoomsFailure {
+  const code = /^[a-z][a-z_]*$/.test(refusal.error) ? refusal.error : 'bad_request';
+  return failure(refusal.status, code, refusal.error);
+}
+
+/** The code head-api's status carries when its body spells none out. */
+const CODE_BY_STATUS: Record<number, string> = {
+  400: 'bad_request',
+  401: 'unauthorized',
+  403: 'not_owner',
+  404: 'unknown_chat_room',
+  409: 'conflict',
+  503: 'room_unreachable',
+};
+
+/**
+ * The statuses the room's own answer keeps: its cap and its `kind` word (400), a key that is not
+ * the owner's (401, 403), a room that is not there or not yours (404), a room that will not take
+ * the line (409), and no coordinator at the socket (503) — that one naming the socket, never an
+ * empty list a chat could mistake for a quiet box.
+ */
+const PASSTHROUGH_STATUS = new Set([400, 401, 403, 404, 409, 503]);
+
+/**
+ * head-api's refusal, its own words: `{"error":{"code","message"}}`, or its `{"error":"…"}`, or
+ * its status alone. Anything the room did not refuse itself is the head failing, which is a 502.
+ */
+/** The room's sentence, falling back through the shapes head-api answers in. */
+function failureSentence(status: number, error: unknown, message: unknown): string {
+  if (isPresent(message)) {
+    return (message as string).trim();
+  }
+  if (isPresent(error)) {
+    return (error as string).trim();
+  }
+  return `head-api answered ${status}`;
+}
+
+function headFailure(status: number, data: unknown): LetibotRoomsFailure {
+  const error = (data as { error?: unknown } | null)?.error;
+  const code = (error as { code?: unknown } | null)?.code;
+  const message = (error as { message?: unknown } | null)?.message;
+  const named = isPresent(code) ? (code as string).trim() : CODE_BY_STATUS[status];
+  return failure(
+    PASSTHROUGH_STATUS.has(status) ? status : 502,
+    named ?? 'head_failed',
+    failureSentence(status, error, message),
+  );
+}
+
+const wholeNumber = (value: unknown): number | null => {
+  if (typeof value === 'number' && Number.isInteger(value) && value >= 0) {
+    return value;
+  }
+  if (typeof value === 'string' && /^\d+$/.test(value.trim())) {
+    return Number(value.trim());
+  }
+  return null;
+};
+
+const count = (value: unknown): number => {
+  const parsed = wholeNumber(value);
+  return parsed ?? 0;
+};
+
+function parseRoom(value: unknown): LetibotRoom | null {
+  if (typeof value !== 'object' || value === null) {
+    return null;
+  }
+  const row = value as Record<string, unknown>;
+  if (!isPresent(row.room)) {
+    return null;
+  }
+  return {
+    room: (row.room as string).trim(),
+    members: count(row.members),
+    last_seq: count(row.last_seq),
+    unread: count(row.unread),
+  };
+}
+
+function parseRooms(data: unknown): LetibotRoom[] {
+  const list = (data as { rooms?: unknown } | null)?.rooms;
+  if (!Array.isArray(list)) {
+    return [];
+  }
+  return list.map(parseRoom).filter((room): room is LetibotRoom => room !== null);
+}
+
+function parseRoomMessage(value: unknown): LetibotRoomMessage | null {
+  if (typeof value !== 'object' || value === null) {
+    return null;
+  }
+  const row = value as Record<string, unknown>;
+  const seq = wholeNumber(row.seq);
+  if (seq === null) {
+    return null;
+  }
+  const thread = wholeNumber(row.thread);
+  return {
+    seq,
+    ts: count(row.ts),
+    author: isPresent(row.author) ? (row.author as string) : '',
+    kind: isPresent(row.kind) ? (row.kind as string) : '',
+    to: isPresent(row.to) ? (row.to as string) : null,
+    thread,
+    text: isPresent(row.text) ? (row.text as string) : '',
+  };
+}
+
+/** The lines head-api answered, oldest first as it sends them; a row without a `seq` is not a row. */
+function parseRoomMessages(data: unknown): { messages: LetibotRoomMessage[]; lastSeq: number } {
+  const list = (data as { messages?: unknown } | null)?.messages;
+  const rows = Array.isArray(list)
+    ? list.map(parseRoomMessage).filter((m): m is LetibotRoomMessage => m !== null)
+    : [];
+  if (Array.isArray(list) && rows.length !== list.length) {
+    logger.warn('[letibot] head-api answered a room without one of its lines', {
+      kept: rows.length,
+      given: list.length,
+    });
+  }
+  const lastSeq = wholeNumber((data as { last_seq?: unknown } | null)?.last_seq);
+  const newest = rows.reduce((max, row) => (row.seq > max ? row.seq : max), 0);
+  return { messages: rows, lastSeq: lastSeq ?? newest };
+}
+
+/** A room id the route will put in a path: present, short, and one line with no spaces. */
+export function roomPathRefusal(room: unknown): LetibotRoomsFailure | null {
+  if (!isPresent(room)) {
+    return failure(400, 'room_required', 'a room is required');
+  }
+  const trimmed = (room as string).trim();
+  // Checked by code point, not by regex literal: a control character written inside a regex is its
+  // own lint error, and this is a range test rather than a pattern.
+  const dirty = Array.from(trimmed).some((char) => {
+    const point = char.codePointAt(0) ?? 0;
+    return char === ' ' || point <= 0x1f || point === 0x7f;
+  });
+  if (trimmed.length > MAX_ROOM_LENGTH || dirty) {
+    return failure(400, 'room_invalid', 'a room is one short word, optionally project/<key>');
+  }
+  return null;
+}
+
+/** The room as the path names it, trimmed; `roomPathRefusal` has already said no when it is not. */
+const roomPath = (room: string): string => room.trim();
+
+/** The query's `since`, `last` and `thread`, or the refusal naming the one that is not a number. */
+export function readQueryRefusal(query: {
+  since?: unknown;
+  last?: unknown;
+  thread?: unknown;
+}): LetibotRoomsFailure | null {
+  for (const key of ['since', 'last', 'thread'] as const) {
+    const value = query[key];
+    if (value === undefined || value === '') {
+      continue;
+    }
+    if (wholeNumber(value) === null) {
+      return failure(400, 'bad_request', `${key} must be a whole number`);
+    }
+  }
+  const last = wholeNumber(query.last);
+  if (last !== null && (last === 0 || last > MAX_ROOM_PAGE)) {
+    return failure(400, 'bad_request', `last is between 1 and ${MAX_ROOM_PAGE}`);
+  }
+  return null;
+}
+
+function messagesUrl(
+  baseURL: string,
+  room: string,
+  query: { since?: number; last?: number; thread?: number },
+): string {
+  const params = new URLSearchParams();
+  if (query.since != null) {
+    params.set('since', String(query.since));
+  }
+  if (query.last != null) {
+    params.set('last', String(query.last));
+  }
+  if (query.thread != null) {
+    params.set('thread', String(query.thread));
+  }
+  const tail = params.toString();
+  return `${baseURL}/rooms/${encodeURIComponent(room)}/messages${tail === '' ? '' : `?${tail}`}`;
+}
+
+/** The read window as numbers, once `readQueryRefusal` has said the query is one. */
+function readWindow(query: {
+  since?: number | string;
+  last?: number | string;
+  thread?: number | string;
+}): { since?: number; last?: number; thread?: number } {
+  const window: { since?: number; last?: number; thread?: number } = {};
+  for (const key of ['since', 'last', 'thread'] as const) {
+    const value = query[key];
+    if (value !== undefined && value !== '') {
+      window[key] = wholeNumber(value) ?? undefined;
+    }
+  }
+  return window;
+}
+
+/** Every room the operator's seat may read: the host room, every project room, and any it was invited into. */
+export async function fetchLetibotRooms(
+  deps: LetibotHeadDeps,
+  request: LetibotRoomsRequest,
+): Promise<LetibotRoomsResult> {
+  const target = await resolveTarget(deps, request);
+  if (!target.ok) {
+    return targetFailure(target);
+  }
+  const answer: LetibotHeadAnswer | null = await headCall(
+    deps,
+    target.apiKey,
+    `${target.baseURL}/rooms`,
+    {
+      method: 'GET',
+    },
+  );
+  if (answer === null) {
+    return failure(502, 'head_unreachable', 'letibot head-api is unreachable');
+  }
+  if (answer.status !== 200) {
+    return headFailure(answer.status, answer.data);
+  }
+  return { ok: true, rooms: parseRooms(answer.data) };
+}
+
+/**
+ * One room's lines, oldest first. `since` reads after a `seq` (the tail), `last` keeps the newest N
+ * (the window a chat opens with, and the one it widens to read older), `thread` one thread by its
+ * root `seq`. Reading moves no cursor: the room's `unread` does not fall because a chat looked.
+ */
+export async function readLetibotRoomMessages(
+  deps: LetibotHeadDeps,
+  request: LetibotRoomReadRequest,
+): Promise<LetibotRoomReadResult> {
+  const room = roomPathRefusal(request.room);
+  if (room !== null) {
+    return room;
+  }
+  const query = readQueryRefusal({
+    since: request.since,
+    last: request.last,
+    thread: request.thread,
+  });
+  if (query !== null) {
+    return query;
+  }
+  const target = await resolveTarget(deps, request);
+  if (!target.ok) {
+    return targetFailure(target);
+  }
+  const answer: LetibotHeadAnswer | null = await headCall(
+    deps,
+    target.apiKey,
+    messagesUrl(target.baseURL, roomPath(request.room), readWindow(request)),
+    { method: 'GET' },
+  );
+  if (answer === null) {
+    return failure(502, 'head_unreachable', 'letibot head-api is unreachable');
+  }
+  if (answer.status !== 200) {
+    return headFailure(answer.status, answer.data);
+  }
+  const { messages, lastSeq } = parseRoomMessages(answer.data);
+  return { ok: true, messages, lastSeq };
+}
+
+/**
+ * Say one line in a room, as the operator: head-api opens the operator seat on the coordinator, so
+ * the author is `operator` whatever the body says, and the answer is the `seq` the room gave it.
+ * A refusal is the room's — its code, its sentence — and nothing was said.
+ */
+export async function postLetibotRoomMessage(
+  deps: LetibotHeadDeps,
+  request: LetibotRoomPostRequest,
+): Promise<LetibotRoomPostResult> {
+  const room = roomPathRefusal(request.room);
+  if (room !== null) {
+    return room;
+  }
+  const text = typeof request.text === 'string' ? request.text : '';
+  if (text === '') {
+    return failure(400, 'text_required', 'text is required');
+  }
+  const body: Record<string, unknown> = { text };
+  if (isPresent(request.to)) {
+    body.to = request.to;
+  }
+  if (request.thread != null) {
+    body.thread = request.thread;
+  }
+  if (isPresent(request.kind)) {
+    body.kind = request.kind;
+  }
+  const target = await resolveTarget(deps, request);
+  if (!target.ok) {
+    return targetFailure(target);
+  }
+  const answer: LetibotHeadAnswer | null = await headCall(
+    deps,
+    target.apiKey,
+    `${target.baseURL}/rooms/${encodeURIComponent(roomPath(request.room))}/messages`,
+    { method: 'POST', body },
+  );
+  if (answer === null) {
+    return failure(502, 'head_unreachable', 'letibot head-api is unreachable');
+  }
+  if (answer.status !== 201 && answer.status !== 200) {
+    return headFailure(answer.status, answer.data);
+  }
+  const seq = wholeNumber((answer.data as { seq?: unknown } | null)?.seq);
+  if (seq === null) {
+    logger.warn('[letibot] head-api accepted a room line without a seq');
+    return failure(502, 'head_error', 'letibot head-api accepted the line without a seq');
+  }
+  return { ok: true, seq };
+}
+
+/**
+ * Open the room stream: one `message` event per line said in the operator's rooms and a keepalive
+ * comment every 15 s. The key goes out in the header and never comes back: what the caller gets is
+ * the upstream response to read from, and the refusal is head-api's own, before any frame is sent.
+ */
+export async function openLetibotRoomEvents(
+  deps: LetibotHeadDeps,
+  request: LetibotRoomEventsRequest,
+): Promise<LetibotRoomStreamResult> {
+  const target = await resolveTarget(deps, request);
+  if (!target.ok) {
+    return targetFailure(target);
+  }
+  const fetchImpl = deps.fetchImpl ?? fetch;
+  let response: Response;
+  try {
+    response = await fetchImpl(`${target.baseURL}/rooms/events`, {
+      method: 'GET',
+      headers: {
+        authorization: `Bearer ${target.apiKey}`,
+        accept: 'text/event-stream',
+      },
+      ...(request.signal === undefined ? {} : { signal: request.signal }),
+    });
+  } catch (error) {
+    if (request.signal?.aborted === true) {
+      return failure(499, 'aborted', 'the browser left before the stream opened');
+    }
+    const message = error instanceof Error ? error.message : String(error);
+    logger.warn('[letibot] room stream request failed', message);
+    return failure(502, 'head_unreachable', 'letibot head-api is unreachable');
+  }
+  if (response.status !== 200) {
+    const data = await response.json().catch(() => null);
+    return headFailure(response.status, data);
+  }
+  return { ok: true, response };
+}
+
+/**
+ * The complete frames in a buffer, and what is still being written. A frame is only forwarded when
+ * its blank line has arrived, so a keepalive comment can never be interleaved into half an event.
+ * Carriage returns are line endings here, never part of a value: JSON escapes what is inside a
+ * `data:` payload, so anything left is the stream's own break.
+ */
+export function splitSseFrames(buffer: string): { frames: string[]; rest: string } {
+  const text = buffer.replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+  const parts = text.split('\n\n');
+  const rest = parts.pop() ?? '';
+  const frames = parts.filter((frame) => frame.trim() !== '');
+  return { frames, rest };
+}

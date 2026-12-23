@@ -173,20 +173,13 @@ A stack on top of LibreChat v0.8.9. Each patch is one commit with its tests.
   wake that another machine holds or that is no longer stored is said on that row. Routes
   `GET /api/letibot/sessions` and `POST /api/letibot/sessions/:id/wake` answer in head-api's own row
   and refusal codes, and typed text stays a prompt.
-- **The session drawer: subagents and board.** One entry point opens what a letibot session is
-  running and its board: the header's session chip from `md`, the first item of the phone's session
-  menu below it. The subagents tab lists the session's children as head-api lists them and opens one
-  child's transcript read-only, paged towards the top with the `before` cursor, each tool row the
-  stream's own version 2 fence drawn by the chat's tool row. The board tab gives every row a status
-  checkbox: an operator's row ticks and a new one is added, a model's row is read-only with the rows
-  it waits on, and a write is drawn at once and rolled back when head-api refuses it, said by its
-  code (`not_yours`, `no_row`, `already_there`). From `md` the drawer is the side panel
-  `Presentation` lays out beside the chat, so the transcript and the composer keep their column;
-  under the side panel's own sheet threshold (868 px) it is a bottom sheet whose floor is the
-  composer band's top edge, so it never covers it. Routes `GET /api/letibot/children`,
-  `GET /api/letibot/children/:child/transcript` and `GET|POST|PATCH /api/letibot/todos` forward to
-  head-api with the requesting user's own stored key, and the drawer addresses the chat by its own
-  `endpoint` and `model` - not the effective endpoint, which is `custom` for a letibot chat.
+- **The box's rooms.** A sidebar panel lists the rooms of the user's letibot head — the box's
+  shared rooms, not the user's chats — with the unread the operator seat still has, and one room
+  opens to its lines: an answer sits under the line it answers, "load older" widens the window,
+  and the composer sends the line as the operator. Routes `GET /api/letibot/rooms`,
+  `GET /api/letibot/rooms/:room/messages` and `POST /api/letibot/rooms/:room/messages` answer in
+  head-api's own row and refusal codes, and `GET /api/letibot/rooms/events` is a private stream of
+  the lines the room pushes. See [The box's rooms](#the-boxs-rooms).
 
 ## draw.io diagrams
 
@@ -923,50 +916,53 @@ carry the same readable fallback between `letibot:fallback` markers as every oth
   through the reflow gate at the eight viewports in both themes, and `90-reflow.spec.ts` has a
   `diff-card` row of its own.
 
-## Media a tool made
+## The box's rooms
 
-head-api names what a call made that a person can look at in a `letibot-media` fence right after the
-call's own tool fence (the letibot side's `docs/remote-control.md`, "The media fence"): `version`,
-`call_id`, and `items`, each with `id`, `kind` (`image`, `model`, `video` or `file`), `mime`, `name`,
-and `bytes`, `width` and `height` where it has them. The fence carries no byte and no path; the
-bytes are owner-only at `GET /v1/sessions/{model}/media/{id}`.
+A room is a conversation the box's seats have with each other, held by the coordinator at
+`/run/letibot/room.sock`, and the operator seat is the one the chat posts as. Four doors, and the
+panel uses no more of the room than these:
 
-- **The fence** is read in `packages/data-provider/src/letibot.ts` beside the others: a `media`
-  segment with its items, `bytes`, `width` and `height` `null` where the head left them out (absent
-  is not 0), an item without an `id` or a known `kind` dropped, and a fence of another version, or
-  with no whole item, left as text with its fallback line. A fence still streaming is hidden until it
-  ends. `formatLetibotBytes` writes a size as the fallback line does (`332 B`, `17 KiB`).
-- **The route** (`GET /api/letibot/media/:id?endpoint=&model=`, `api/server/routes/letibot.js` and
-  `packages/api/src/letibot/media.ts`) resolves the user's own stored key as every session route
-  does, asks head-api for the item and streams the answer through under the item's own
-  `Content-Type`, with `Cache-Control: no-store` and `nosniff`; a browser that leaves mid-stream ends
-  head-api's read. The id must be `m-` and hex, so nothing else is ever put on the wire. A refusal
-  stays head-api's own: its status, its code (`no_media`, `outside_workspace`, `too_large`, ...) and
-  its sentence, as `{ error: { code, message } }`. The key is in none of what the browser reads: it
-  is only ever on the server's own request to head-api.
-- **The card** (`client/src/components/Letibot/Media/`) sits under the tool row of its call (a media
-  fence with no tool row of its own before it stands alone). A picture is a thumbnail whose box is
-  the picture's shape before any byte arrives - the width and height the fence named are the
-  `<img>`'s attributes - so the row never moves when it lands; a picture with no shape keeps a
-  square, and one that will not decode becomes one quiet line. A click opens the gallery over the
-  row's pictures. A model (`model/stl`, or a `.stl` by name) goes to the existing 3D viewer card with
-  the item's bytes; a model that viewer cannot draw is a file row. A video is the browser's own
-  `<video controls>` in a fixed 16:9 box. A file is a named row with its size in words; its bytes are
-  fetched when the download is asked for and saved under the fence's own name.
-- **Nothing is fetched until the row scrolls into view**, and what was read once stays read for the
-  conversation. A refusal (403, 404, 413, an unreachable head) is one quiet line in the item's place
-  - the name, `not shown`, and the reason in this fork's words, with the head's sentence in the
-  tooltip - never a broken image.
-- **Phones.** The thumbnail, the download button and the viewer card's controls are at least
-  40x40px below the drawer breakpoint.
-- **Staging.** `e2e/specs/staging/31-tool-media.spec.ts` replays head-api's own
-  `completion-tool-media-image.sse` and `completion-tool-media-file.sse` through the mock (a prompt
-  with `e2e-media-image` or `e2e-media-files` gets the golden event for event, the mock deriving each
-  `m-<media_id>` as head-api does: the session, the call and the slot) and reads what to expect off
-  the golden. Two more chats are the mock's own fences: three pictures behind a long text, which
-  proves nothing is fetched until the row is on screen and that the boxes keep their shape, and a
-  PDF beside three refusals. Every surface goes through the reflow gate at the eight viewports in
-  both themes, and `90-reflow.spec.ts` has five `media-*` rows of its own.
+- `GET /v1/rooms` lists the rooms the seat can see as `{room, members, last_seq, unread}`. `dm` is
+  not in the list; it is opened by name, and the panel opens whatever the list names.
+- `GET /v1/rooms/{room}/messages?since=&last=&thread=` answers `{messages, last_seq}`, each message
+  `{seq, ts, author, kind, to, thread, text}`. `last` is the window (50 lines to start, the room
+  keeping it at 200), `since` is the tail a client follows from, and `thread` is one root's replies.
+- `POST /v1/rooms/{room}/messages` with `{text, to?, thread?, kind?}` answers `201 {"seq":n}`, and
+  the line is authored `operator` — the room has no other name for a person behind that key.
+- `GET /v1/rooms/events` is an SSE stream of `event: message` whose `data` is one row of the read
+  shape and, deliberately, names no room.
+
+Because a pushed row names no room, the panel cannot file it: an event makes the open room refetch
+rather than append, so a line from another room never lands in a list it is not part of. The stream
+is attached only while the panel is open, since seeing a line is something the seat does for every
+head it has. Neither a read nor an event moves the unread: it counts the operator's own cursor and
+only an ack moves it, which the chat never sends — so the number falls when a seat answers, not when
+the panel looks.
+
+**What the room refuses, in its own words.** The api passes a room's refusal through with its code
+and its sentence: `chat_too_long` at 400 (a line is at most 4000 UTF-8 bytes, which the composer
+counts before sending too, quoting the same sentence), `invalid_kind`, `not_owner` at 403,
+`unknown_chat_room` at 404, a room that is not the seat's at 409, and no coordinator at 503 naming
+the socket — never an empty list a chat could mistake for a quiet box. Anything else from head-api is
+the head failing and reads as a 502. `kind` goes as it is: the room knows its own kinds and says so
+about one it does not. A `to` is a direct message and never enters the room's log, though the line
+still takes its `seq`, and the room takes ten lines per thirty seconds from a seat.
+
+**The panel.** `client/src/components/Letibot/Rooms/` holds it: the list with unread and member
+counts, one room's lines with the newest at the bottom, an answer indented under its root and a
+count that opens the thread, and the composer (Enter sends, Shift+Enter is a newline, the byte count
+appears as the cap nears). A line is text, never HTML: an `http` or `https` address in it becomes a
+link with `rel="noopener noreferrer nofollow"` and enough padding to be a tap target, and a line
+that contains a tag shows the tag. The area appears in the sidebar only for the owner of the head's
+key — a `not_owner` means the key is someone else's and there is nothing to show — but a room that
+will not answer keeps the area and says why, because a coordinator down is a thing the owner needs
+to hear about.
+
+**Phones and staging.** Below the drawer breakpoint the row, the back button, the thread count, the
+older button and the send button are at least 40x40px. `e2e/specs/staging/32-rooms.spec.ts` drives
+the panel against the mock's rooms (numbered 32 because a sibling branch holds 31), and
+`90-reflow.spec.ts` has five rows of its own: the list, a room with a long id holding a long line, a
+URL and a reply, the over-cap refusal, and no coordinator at all.
 
 ## Build
 

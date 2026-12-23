@@ -1,8 +1,6 @@
-import { useMemo } from 'react';
-import { useAtomValue } from 'jotai';
-import { Shapes } from 'lucide-react';
+import { useMemo, useRef } from 'react';
 import { useRecoilValue } from 'recoil';
-import { BarChart3, MessagesSquare, Drama, Network, Server } from 'lucide-react';
+import { BarChart3, Inbox, MessagesSquare, Drama, Network, Server } from 'lucide-react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useUserKeyQuery, usePersonasEnabledQuery } from 'librechat-data-provider/react-query';
 import { getConfigDefaults, getEndpointField } from 'librechat-data-provider';
@@ -18,6 +16,8 @@ import useLibraryAccess, { LIBRARY_PATH } from '~/components/Exhibit/library/acc
 import ConversationsSection from '~/components/UnifiedSidebar/ConversationsSection';
 import PersonasSidebarPanel from '~/components/Personas/wiring';
 import LetibotSessionsPanel from '~/components/Letibot/Sessions';
+import LetibotRoomsPanel from '~/components/Letibot/Rooms/Panel';
+import { useLetibotRoomsQuery, roomRefusal } from '~/data-provider/Letibot/rooms';
 import useLetibotEndpoint from '~/hooks/Letibot/useLetibotEndpoint';
 import useSideNavLinks from '~/hooks/Nav/useSideNavLinks';
 import { useMindMapEnabledQuery } from '~/data-provider/MindMap/queries';
@@ -189,6 +189,35 @@ export default function useUnifiedSidebarLinks() {
 
   const { data: personas } = usePersonasEnabledQuery({ enabled: !!user });
   const letibotEndpoint = useLetibotEndpoint();
+  /**
+   * The box's rooms belong to its owner and to nobody else, and the only thing that says which one
+   * the caller is, is head-api. So the area is added once that read has answered — the same read
+   * carries the unread counts — and a key answered `403 not_owner` gets no area at all, rather than
+   * an empty one. Any other refusal is the box's own fault: a coordinator that is not answering
+   * leaves the area in place, saying so, instead of vanishing because the box was briefly down.
+   */
+  const letibotRooms = useLetibotRoomsQuery(letibotEndpoint, {
+    enabled: letibotEndpoint !== '',
+  });
+  /**
+   * Whose key this is, as the head last answered it, latched. Read off the flags of a single fetch it
+   * cannot be: a failed read has no data to fall back on, so between a refetch starting and answering
+   * neither `isSuccess` nor `isError` holds, the area is taken out of the rail, the panel under it
+   * unmounts, and the remount refetches - which is a request storm against a room that is already not
+   * answering (measured: one list read and one stream every 60ms, with the panel blinking). Any other
+   * refusal, including no coordinator at the socket, leaves the area where it was, saying so. A new
+   * head is a new answer: the latch starts over with the endpoint rather than carrying the last one.
+   */
+  const letibotRoomsAnswer = useRef({ endpoint: '', offered: false });
+  if (letibotRoomsAnswer.current.endpoint !== letibotEndpoint) {
+    letibotRoomsAnswer.current = { endpoint: letibotEndpoint, offered: false };
+  }
+  if (letibotRooms.isSuccess === true) {
+    letibotRoomsAnswer.current.offered = true;
+  } else if (letibotRooms.isError === true) {
+    letibotRoomsAnswer.current.offered = roomRefusal(letibotRooms.error).code !== 'not_owner';
+  }
+  const letibotRoomsOffered = letibotEndpoint !== '' && letibotRoomsAnswer.current.offered;
   return useMemo(() => {
     const personasLink: NavLink = {
       title: 'com_ui_personas',
@@ -210,6 +239,17 @@ export default function useUnifiedSidebarLinks() {
       id: 'letibot-sessions',
       Component: LetibotSessionsPanel,
     };
-    return [...panelLinks, letibotSessionsLink];
-  }, [links, personas?.enabled, letibotEndpoint]);
+    const withSessions = [...panelLinks, letibotSessionsLink];
+    if (!letibotRoomsOffered) {
+      return withSessions;
+    }
+    const letibotRoomsLink: NavLink = {
+      title: 'com_ui_letibot_rooms',
+      label: '',
+      icon: Inbox,
+      id: 'letibot-rooms',
+      Component: LetibotRoomsPanel,
+    };
+    return [...withSessions, letibotRoomsLink];
+  }, [links, personas?.enabled, letibotEndpoint, letibotRoomsOffered]);
 }

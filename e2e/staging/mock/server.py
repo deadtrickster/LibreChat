@@ -21,6 +21,7 @@ import binascii
 import hashlib
 import json
 import os
+import queue
 import re
 import struct
 import threading
@@ -1471,6 +1472,221 @@ def head_reply(body):
     return f"Reading the notes first.\n{tool}\nOne question before I go on.\n{card}"
 
 
+# ------------------------------------------------------------------ head-api rooms
+
+# The box's rooms, as the operator's seat sees them: every line said in each one, and which of them
+# that seat has not read yet. `GET …/messages` moves no cursor; the live stream is the only thing
+# that marks a line seen, which is what the coordinator does to the TUI's seat too.
+ROOMS_LOCK = threading.Lock()
+HEAD_ROOMS = {}
+# Rooms of another box: they are not this seat's to read, and the room says so with its own code.
+HEAD_ROOM_FOREIGN = set()
+# Every line said through any door, in order, so a spec can read what the stream carried.
+HEAD_ROOM_SPOKEN = []
+# One queue per open `/rooms/events` connection. What a stream carries is marked *seen* for the
+# seat, as the coordinator marks it; `unread` is the cursor's business and nothing here moves it.
+ROOM_SUBSCRIBERS = []
+# The seat a seeded line is said from: an outside seat, so the operator's own lines stand out.
+HEAD_ROOM_SEAT = "writer@box2"
+# No coordinator at this socket: every room route then answers the room's 503, naming it.
+HEAD_ROOM_SOCKET = "/run/letibot/room.sock"
+HEAD_ROOM_UNREACHABLE = False
+ROOM_KEEPALIVE_S = 15.0
+ROOM_TEXT_CAP = 4000
+# The `kind` words a post may name; any other word is refused before a frame is sent.
+ROOM_POST_KINDS = ("post", "fyi", "ask", "blocker", "decision", "announce")
+# A room is `host`, `dm` or `project/<key>`; the id may hold a slash, so it is the whole segment.
+HEAD_ROOM_PATH = re.compile(r"^/head/v1/rooms/(.+)/messages$")
+# The room's own refusals, so the sentences here are the room's words and not the mock's. The list,
+# read and 201 goldens are shape references for the python suite: the answers below are built from
+# the state, and `rooms-read.json` carries a `<ts>` placeholder that is not JSON.
+ROOM_POST_STATUS, ROOM_POSTED = head_fixture_json("rooms-post-201.json")
+ROOM_TOO_LONG_STATUS, ROOM_TOO_LONG = head_fixture_json("rooms-post-400-too-long.json")
+ROOM_UNKNOWN_STATUS, ROOM_UNKNOWN = head_fixture_json("rooms-read-404.json")
+ROOM_NOT_YOUR_ROOM = {
+    "error": {"code": "not_your_room", "message": "that room belongs to another box"}
+}
+ROOM_UNREACHABLE = {
+    "error": {"code": "room_unreachable", "message": f"no room coordinator at {HEAD_ROOM_SOCKET}"}
+}
+
+
+def room_too_long_message(byte_count):
+    """The room's sentence for a line over its cap, with the count it would name."""
+    return ROOM_TOO_LONG["error"]["message"].replace("4001", str(byte_count))
+
+
+def room_unknown_message(room):
+    """The room's sentence for a room this seat cannot see, naming the room it was asked for."""
+    return ROOM_UNKNOWN["error"]["message"].replace("`nowhere`", f"`{room}`")
+
+
+def head_room_row(room):
+    """One room as `GET /rooms` lists it: who is in it, and where its seat stands."""
+    state = HEAD_ROOMS[room]
+    return {
+        "room": room,
+        "members": state["members"],
+        "last_seq": state["next"] - 1,
+        "unread": len(state["unread"]),
+    }
+
+
+def head_room_rows():
+    with ROOMS_LOCK:
+        return [head_room_row(room) for room in sorted(HEAD_ROOMS)]
+
+
+def head_room_read(room, since=0, last=None, thread=None):
+    """A room's lines, oldest first: those said after `since`, the newest `last` of them, and one
+    `thread` by its root `seq` when named. Reading marks nothing seen."""
+    with ROOMS_LOCK:
+        state = HEAD_ROOMS.get(room)
+        if state is None:
+            return None
+        rows = [line for line in state["lines"] if line["seq"] > since]
+        if thread is not None:
+            rows = [line for line in rows if line["seq"] == thread or line["thread"] == thread]
+        if last is not None:
+            rows = rows[-last:]
+        return {
+            "messages": [dict(line) for line in rows],
+            # The room's counter, not its last row: a DM said from here took a seq and left no row.
+            "last_seq": state["next"] - 1,
+        }
+
+
+def head_room_say(room, text, author=HEAD_ROOM_SEAT, kind="session", to=None, thread=None, unread=True):
+    """Say one line in a room and carry it to every open stream. The room's own seat is the author's,
+    so a line posted through the API is authored `operator` and a seeded one is not."""
+    with ROOMS_LOCK:
+        state = HEAD_ROOMS.setdefault(room, {"members": 3, "lines": [], "unread": set(), "next": 1})
+        # The room's own counter: monotonic, so a seq a DM took is never handed to another line.
+        seq = state["next"]
+        state["next"] = seq + 1
+        row = {
+            "seq": seq,
+            "ts": int(time.time()),
+            "author": author,
+            "kind": kind,
+            "to": to,
+            "thread": thread,
+            "text": text,
+        }
+        state["lines"].append(row)
+        if unread:
+            state["unread"].add(seq)
+        HEAD_ROOM_SPOKEN.append(dict(row, room=room))
+        subscribers = list(ROOM_SUBSCRIBERS)
+    for item in subscribers:
+        # The room never hands an author their own words back, so a line said through the API is
+        # fanned to every open stream by hand - the seat that said it included.
+        item.put(dict(row))
+    return row
+
+
+def seed_head_rooms(payload):
+    """The spec seeds the rooms it wants to read: the rooms, their members and their lines."""
+    global HEAD_ROOM_UNREACHABLE
+    with ROOMS_LOCK:
+        HEAD_ROOMS.clear()
+        HEAD_ROOM_FOREIGN.clear()
+        HEAD_ROOM_SPOKEN.clear()
+        HEAD_ROOM_UNREACHABLE = bool((payload or {}).get("unreachable"))
+        for room in (payload or {}).get("foreign") or []:
+            HEAD_ROOM_FOREIGN.add(room)
+        for entry in (payload or {}).get("rooms") or []:
+            name = entry.get("room")
+            if not isinstance(name, str) or not name:
+                continue
+            state = {"members": int(entry.get("members", 3)), "lines": [], "unread": set(), "next": 1}
+            HEAD_ROOMS[name] = state
+            for line in entry.get("lines") or []:
+                seq = state["next"]
+                state["next"] = seq + 1
+                row = {
+                    "seq": seq,
+                    "ts": int(line.get("ts") or time.time()),
+                    "author": line.get("author") or HEAD_ROOM_SEAT,
+                    "kind": line.get("kind") or "session",
+                    "to": line.get("to"),
+                    "thread": line.get("thread"),
+                    "text": line.get("text") or "",
+                }
+                state["lines"].append(row)
+                if line.get("unread", True):
+                    state["unread"].add(seq)
+                HEAD_ROOM_SPOKEN.append(dict(row, room=name))
+        return {"rooms": [head_room_row(room) for room in sorted(HEAD_ROOMS)]}
+
+
+def head_room_refusal(room):
+    """What the room answers a read of a room this seat may not see: its own code and sentence."""
+    with ROOMS_LOCK:
+        known = room in HEAD_ROOMS
+        foreign = room in HEAD_ROOM_FOREIGN
+    if HEAD_ROOM_UNREACHABLE:
+        return 503, ROOM_UNREACHABLE
+    if foreign:
+        return 404, ROOM_NOT_YOUR_ROOM
+    if not known:
+        return ROOM_UNKNOWN_STATUS, {"error": {"code": "unknown_chat_room", "message": room_unknown_message(room)}}
+    return None
+
+
+def head_room_post(room, body):
+    """Say the line, or answer the room's own refusal for it. The author is `operator`: head-api's
+    seat is the operator's own, so no body field names another."""
+    refusal = head_room_refusal(room)
+    if refusal is not None:
+        return refusal
+    text = (body or {}).get("text")
+    text = text if isinstance(text, str) else ""
+    byte_count = len(text.encode("utf-8"))
+    if byte_count > ROOM_TEXT_CAP:
+        return (
+            ROOM_TOO_LONG_STATUS,
+            {"error": {"code": "chat_too_long", "message": room_too_long_message(byte_count)}},
+        )
+    kind = (body or {}).get("kind") or "post"
+    if kind not in ROOM_POST_KINDS:
+        return (
+            400,
+            {
+                "error": {
+                    "code": "invalid_kind",
+                    "message": f"`{kind}` is not a kind: {', '.join(ROOM_POST_KINDS)}",
+                }
+            },
+        )
+    thread = (body or {}).get("thread")
+    to = (body or {}).get("to")
+    to = to if isinstance(to, str) and to else None
+    row = head_room_say(
+        room,
+        text,
+        author="operator",
+        kind="operator",
+        to=to,
+        thread=thread if isinstance(thread, int) else None,
+        # The seat that said a line has seen it, whatever else it has not read.
+        unread=False,
+    )
+    if to is not None:
+        # A `to` is a DM, not a line in the room it was addressed from: the room answers the seq and
+        # leaves its own log alone. The line is taken back out, and the seq stands.
+        with ROOMS_LOCK:
+            HEAD_ROOMS[room]["lines"].remove(row)
+            HEAD_ROOM_SPOKEN.remove(dict(row, room=room))
+    return ROOM_POST_STATUS, {"seq": row["seq"]}
+
+
+def room_int(query, name):
+    """One whole number of a query, or None when the query names none."""
+    raw = (query.get(name) or [""])[0]
+    return int(raw) if raw.isdigit() else None
+
+
 # ---------------------------------------------------------------- MCP
 
 CAD_TOOLS = [
@@ -1726,6 +1942,69 @@ class Handler(BaseHTTPRequestHandler):
             pass
         self.close_connection = True
 
+    def rooms_route(self, path, query):
+        """The box's rooms as its operator's seat reads them. `dm` is not listed and is read by name,
+        and a room this box cannot reach is answered with the room's own 503, never left out of a
+        list as though it had nothing in it."""
+        if not head_token(self):
+            return self.send_json({"error": {"message": "no token"}}, 401)
+        if not head_is_owner(self):
+            return self.send_fixture("sessions-403-not-owner.json")
+        if HEAD_ROOM_UNREACHABLE:
+            return self.send_json(ROOM_UNREACHABLE, 503)
+        if path == "/head/v1/rooms":
+            return self.send_json({"rooms": head_room_rows()})
+        if path == "/head/v1/rooms/events":
+            return self.room_events_stream()
+        match = HEAD_ROOM_PATH.match(path)
+        if match is None:
+            return self.send_json(
+                {"error": {"code": "unknown_room_path", "message": f"no room route {path}"}}, 404
+            )
+        room = unquote(match.group(1))
+        refusal = head_room_refusal(room)
+        if refusal is not None:
+            return self.send_json(refusal[1], refusal[0])
+        return self.send_json(
+            head_room_read(
+                room,
+                room_int(query, "since") or 0,
+                room_int(query, "last"),
+                room_int(query, "thread"),
+            )
+        )
+
+    def room_events_stream(self):
+        """One `message` event per line said in these rooms, its `data` one row of the read shape, and
+        a comment every 15 s so an idle stream does not read as dead to anything in the way. Every
+        stream here is the operator's own seat, so a line the seat said arrives here too."""
+        inbox = queue.Queue()
+        with ROOMS_LOCK:
+            ROOM_SUBSCRIBERS.append(inbox)
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream")
+        self.send_header("Cache-Control", "no-cache")
+        self.send_header("Connection", "close")
+        self.end_headers()
+        try:
+            while True:
+                try:
+                    row = inbox.get(timeout=ROOM_KEEPALIVE_S)
+                except queue.Empty:
+                    self.wfile.write(b": keepalive\n\n")
+                else:
+                    if row is None:
+                        break
+                    self.wfile.write(f"event: message\ndata: {json.dumps(row)}\n\n".encode())
+                self.wfile.flush()
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+        finally:
+            with ROOMS_LOCK:
+                if inbox in ROOM_SUBSCRIBERS:
+                    ROOM_SUBSCRIBERS.remove(inbox)
+        self.close_connection = True
+
     def do_GET(self):
         path = self.path.split("?")[0]
         query = parse_qs(urlparse(self.path).query)
@@ -1772,6 +2051,8 @@ class Handler(BaseHTTPRequestHandler):
             model = (query.get("model") or [""])[0]
             with CARDS_LOCK:
                 return self.send_json({"cards": list(HEAD_CARDS.get(model, []))})
+        if path == "/head/v1/rooms" or path.startswith("/head/v1/rooms/"):
+            return self.rooms_route(path, query)
         session, tail = session_route(path)
         if session is not None:
             if not (self.headers.get("Authorization") or "").startswith("Bearer "):
@@ -1779,9 +2060,6 @@ class Handler(BaseHTTPRequestHandler):
             model = self.head_model(session)
             if model is None:
                 return None
-            media = MEDIA_ROUTE.match(path)
-            if media:
-                return self.head_media(model, media.group(2))
             if tail == "models":
                 with SESSION_LOCK:
                     current = session_run(model)["llm"]
@@ -2039,6 +2317,29 @@ class Handler(BaseHTTPRequestHandler):
             session_id = unquote(path[len("/head/v1/sessions/") : -len("/wake")])
             status, payload = wake_head_session(session_id, (body or {}).get("model"))
             return self.send_json(payload, status)
+        room_path = HEAD_ROOM_PATH.match(path)
+        if room_path is not None:
+            if not head_token(self):
+                return self.send_json({"error": {"message": "no token"}}, 401)
+            if not head_is_owner(self):
+                return self.send_fixture("sessions-403-not-owner.json")
+            # The author is whoever the key belongs to: head-api's seat is the operator's own, so no
+            # field of the body names anyone else, and the room says so if a body tries.
+            status, payload = head_room_post(unquote(room_path.group(1)), body)
+            return self.send_json(payload, status)
+        if path == "/_mock/head/rooms":
+            # The spec seeds the rooms: which exist, who is in them, and what was said where.
+            return self.send_json(seed_head_rooms(body))
+        if path == "/_mock/head/rooms/say":
+            # A line said by another seat while the spec watches: into the room, and to every stream.
+            said = head_room_say(
+                (body or {}).get("room") or "host",
+                (body or {}).get("text") or "",
+                author=(body or {}).get("author") or HEAD_ROOM_SEAT,
+                kind=(body or {}).get("kind") or "session",
+                thread=(body or {}).get("thread"),
+            )
+            return self.send_json({"seq": said["seq"]}, 201)
         if path == "/_mock/head/sessions":
             # The spec seeds the store: the rows head-api holds, live ones and stored ones.
             seed_head_sessions((body or {}).get("sessions") or [])
@@ -2153,10 +2454,14 @@ class Handler(BaseHTTPRequestHandler):
                 HEAD_WAKEUPS.clear()
                 HEAD_MODELS[:] = HEAD_MODELS_SEEDED
             HEAD_VERBS_RUN.clear()
-            with DRAWERS_LOCK:
-                HEAD_CHILDREN.clear()
-                HEAD_TODOS.clear()
-                HEAD_TODO_WRITES.clear()
+            with ROOMS_LOCK:
+                HEAD_ROOMS.clear()
+                HEAD_ROOM_FOREIGN.clear()
+                HEAD_ROOM_SPOKEN.clear()
+                for inbox in ROOM_SUBSCRIBERS:
+                    inbox.put(None)
+                global HEAD_ROOM_UNREACHABLE
+                HEAD_ROOM_UNREACHABLE = False
             return self.send_json({"ok": True})
         if path.startswith("/push"):
             # A push service only relays: it answers 201 and keeps the encrypted body in the log.

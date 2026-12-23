@@ -1,6 +1,6 @@
 /**
- * letibot cards and sessions: notifications, the card dock, stopping a turn, the media a tool row
- * shows, and device-code pairing.
+ * letibot cards, sessions and rooms: notifications, the card dock, stopping a turn, the owner's
+ * room list and the box's room stream, and device-code pairing.
  *
  * `/notify` is `letibot-mcp head-api` posting here when an exposed session raises a permission or
  * question card and no LibreChat completion request is attached, and once more when that card is
@@ -42,11 +42,11 @@ const {
   fetchLetibotVerbs,
   fetchLetibotMedia,
   runLetibotVerb,
-  fetchLetibotChildren,
-  fetchLetibotChildTranscript,
-  fetchLetibotTodos,
-  addLetibotTodo,
-  moveLetibotTodo,
+  fetchLetibotRooms,
+  readLetibotRoomMessages,
+  postLetibotRoomMessage,
+  openLetibotRoomEvents,
+  splitSseFrames,
   isLetibotEndpoint,
   letibotEvents,
   emitLetibotCardOpened,
@@ -748,7 +748,7 @@ router.post('/sessions/:id/wake', requireJwtAuth, configMiddleware, async (req, 
 
 const EVENTS_PING_MS = 25_000;
 
-/** A coded refusal: head-api's code and sentence, or our own under the same shape. */
+/** A refusal the route answers as `{ error: { code, message } }`: head-api's own, or ours under the same shape. */
 function codedFailure(res, result) {
   return res.status(result.status).json({ error: { code: result.code, message: result.message } });
 }
@@ -786,6 +786,149 @@ router.post('/verb', requireJwtAuth, configMiddleware, async (req, res) => {
     return codedFailure(res, result);
   }
   return res.json(result.run);
+});
+
+/*
+ * The box's rooms, for an owner's chat only: what the operator's seat reads, and a line said as the
+ * operator. These answer for the BOX and not for one session, and the room's own rules are the
+ * route's rules — a line over the room's cap, an unknown room, a kind the room does not name and a
+ * coordinator nobody can reach all keep the room's own code and sentence, because that sentence is
+ * what the operator reads in the TUI. A key without the owner marker meets `403 not_owner`, which
+ * is what the client hides the whole area on.
+ *
+ * `{room}` is `host`, `dm` or `project/<key>`: a project room's id holds a `/` of its own, so the
+ * client percent-encodes it and Express hands it back decoded.
+ */
+
+/** The head a room request is made against, and the requesting user: their own stored key is the only one. */
+function roomRequest(req) {
+  const source = req.method === 'GET' ? req.query : (req.body ?? {});
+  return {
+    appConfig: req.config,
+    userId: req.user.id,
+    endpoint: typeof source.endpoint === 'string' ? source.endpoint.trim() : '',
+  };
+}
+
+/** The whole number a body field names, or undefined when it names none. */
+function wholeField(value) {
+  return Number.isInteger(value) && value >= 0 ? value : undefined;
+}
+
+router.get('/rooms', requireJwtAuth, configMiddleware, async (req, res) => {
+  const result = await fetchLetibotRooms(letibotDeps(), roomRequest(req));
+  return result.ok ? res.json({ rooms: result.rooms }) : codedFailure(res, result);
+});
+
+/**
+ * One room's lines, oldest first. Reading moves nothing: the operator's inbox cursor stands where
+ * the TUI left it and the `unread` counts do not fall because a chat looked.
+ */
+router.get('/rooms/:room/messages', requireJwtAuth, configMiddleware, async (req, res) => {
+  const result = await readLetibotRoomMessages(letibotDeps(), {
+    ...roomRequest(req),
+    room: req.params.room,
+    since: req.query.since,
+    last: req.query.last,
+    thread: req.query.thread,
+  });
+  return result.ok
+    ? res.json({ messages: result.messages, last_seq: result.lastSeq })
+    : codedFailure(res, result);
+});
+
+/** Say one line in a room. The author is `operator` — head-api's seat is the operator's own. */
+router.post('/rooms/:room/messages', requireJwtAuth, configMiddleware, async (req, res) => {
+  const body = req.body ?? {};
+  const result = await postLetibotRoomMessage(letibotDeps(), {
+    ...roomRequest(req),
+    room: req.params.room,
+    text: typeof body.text === 'string' ? body.text : '',
+    to: typeof body.to === 'string' ? body.to.trim() : '',
+    thread: wholeField(body.thread),
+    kind: typeof body.kind === 'string' ? body.kind.trim() : '',
+  });
+  return result.ok ? res.status(201).json({ seq: result.seq }) : codedFailure(res, result);
+});
+
+/**
+ * The live rooms: one `message` event per line said in the operator's rooms, forwarded from head-api
+ * with that user's own head-api key, which never reaches the browser. A frame is forwarded whole, so
+ * the keepalive can never land inside an event, and a refusal is head-api's own, before any frame.
+ */
+router.get('/rooms/events', requireJwtAuth, configMiddleware, async (req, res) => {
+  const userId = req.user?.id;
+  if (!userId) {
+    return res.status(401).end();
+  }
+  const abort = new AbortController();
+  const opened = await openLetibotRoomEvents(letibotDeps(), {
+    appConfig: req.config,
+    userId,
+    endpoint: typeof req.query.endpoint === 'string' ? req.query.endpoint.trim() : '',
+    signal: abort.signal,
+  });
+  if (!opened.ok) {
+    return codedFailure(res, opened);
+  }
+  res.setHeader('Content-Type', 'text/event-stream');
+  res.setHeader('Cache-Control', 'no-cache, no-transform');
+  res.setHeader('Connection', 'keep-alive');
+  res.setHeader('X-Accel-Buffering', 'no');
+  res.flushHeaders();
+
+  let closed = false;
+  let lastWrite = 0;
+  const write = (frame) => {
+    if (closed) {
+      return;
+    }
+    res.write(`${frame}\n\n`);
+    lastWrite = Date.now();
+  };
+  write(': ready');
+  const ping = setInterval(() => {
+    if (Date.now() - lastWrite >= EVENTS_PING_MS) {
+      write(': ping');
+    }
+  }, EVENTS_PING_MS);
+  // The browser leaving is the only thing that ends the upstream read: the coordinator stops
+  // marking the operator's lines as seen the moment this seat is gone.
+  req.on('close', () => {
+    closed = true;
+    clearInterval(ping);
+    abort.abort();
+  });
+
+  const reader = opened.response.body?.getReader?.();
+  if (reader) {
+    const decoder = new TextDecoder();
+    let buffer = '';
+    try {
+      for (;;) {
+        const next = await reader.read();
+        if (next.done) {
+          break;
+        }
+        buffer += decoder.decode(next.value, { stream: true });
+        const split = splitSseFrames(buffer);
+        buffer = split.rest;
+        for (const frame of split.frames) {
+          write(frame);
+        }
+      }
+    } catch (error) {
+      if (!abort.signal.aborted) {
+        logger.debug(
+          '[letibot] room stream ended early',
+          error instanceof Error ? error.message : String(error),
+        );
+      }
+    }
+  }
+  closed = true;
+  clearInterval(ping);
+  return res.end();
 });
 
 /**
