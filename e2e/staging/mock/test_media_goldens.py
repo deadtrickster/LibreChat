@@ -148,7 +148,12 @@ class TheReplay(unittest.TestCase):
         for marker in ("e2e-media-image", "e2e-media-files"):
             name = GOLDENS[marker]
             server.HEAD_MEDIA.clear()
-            status, text, _ = call("/head/v1/chat/completions", "POST", prompt(marker), stream=True)
+            status, text, _ = call(
+                "/head/v1/chat/completions",
+                "POST",
+                prompt(marker, letibot={"fences": ["letibot-media"]}),
+                stream=True,
+            )
             self.assertEqual(status, 200)
             mine = [line[6:] for line in text.split("\n") if line.startswith("data: ")]
             self.assertEqual(mine, server.golden_lines(name, MODEL), marker)
@@ -163,6 +168,19 @@ class TheReplay(unittest.TestCase):
                 for item in body["items"]
             ]
             self.assertEqual(sorted(kept), sorted(item["id"] for item in items))
+
+    def test_a_turn_that_did_not_list_the_media_fence_gets_the_plain_line(self):
+        for marker in ("e2e-media-image", "e2e-media-files"):
+            server.HEAD_MEDIA.clear()
+            status, text, _ = call("/head/v1/chat/completions", "POST", prompt(marker), stream=True)
+            self.assertEqual(status, 200)
+            self.assertNotIn("```letibot-media", text, marker)
+            self.assertNotIn("<!-- letibot:fallback:start -->\n> media:", text, marker)
+            self.assertIn("> media:", text, marker)
+            # The item is still kept: the fence is a way of sending it, not a way of making it.
+            with server.MEDIA_LOCK:
+                kept = server.HEAD_MEDIA.get(MODEL, {})
+            self.assertTrue(kept, marker)
 
     def test_a_media_id_is_derived_from_the_call_before_it_and_its_slot(self):
         # Escaped as an SSE line carries it, and plain as a saved message does.
@@ -253,7 +271,12 @@ class TheMediaRoute(unittest.TestCase):
 
 class TheBuiltReplies(unittest.TestCase):
     def test_the_pictures_reply_is_the_call_and_three_pictures_then_a_long_text_one_without_a_shape(self):
-        status, text, _ = call("/head/v1/chat/completions", "POST", prompt("e2e-media-pictures"), stream=True)
+        status, text, _ = call(
+            "/head/v1/chat/completions",
+            "POST",
+            prompt("e2e-media-pictures", letibot={"fences": ["letibot-media"]}),
+            stream=True,
+        )
         self.assertEqual(status, 200)
         content = "".join(
             json.loads(line[6:])["choices"][0]["delta"].get("content", "")
