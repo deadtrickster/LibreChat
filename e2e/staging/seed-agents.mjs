@@ -29,12 +29,13 @@ const { token } = await call('/api/auth/login', {
   body: { email: 'alex@e2e.test', password },
 });
 
-// Agent creation drops MCP tools the server does not list yet, so wait for both servers.
+// Agent creation drops MCP tools the server does not list yet, so wait for every server.
 const wanted = [
   'generate_image_mcp_imagegen',
   'image_upload_mcp_imagegen',
   'image_edit_mcp_imagegen',
   'render_scad_mcp_cad',
+  'open_counter_mcp_counter',
 ];
 for (let i = 0; ; i++) {
   const tools = await call('/api/mcp/tools', { token }).catch(() => ({}));
@@ -81,6 +82,8 @@ const assistant = await agent('Mock Assistant', 'Default agent with image genera
 const helper = await agent('Mock Helper', 'Second agent on another model', [], 'mock-chat-2');
 // Public but not a model spec, as in production: the menu must still offer it.
 await agent('CAD designer', 'Designs printable parts with OpenSCAD', ['render_scad_mcp_cad']);
+// The MCP App proof: one tool, and the View it declares does the stepping.
+await agent('Counter demo', 'Opens the counter app', ['open_counter_mcp_counter']);
 // An agent whose provider is out of credit: its model answers 402 on every turn.
 const broke = await agent(
   'Broke Agent',
