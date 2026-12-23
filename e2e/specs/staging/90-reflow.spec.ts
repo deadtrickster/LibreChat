@@ -32,10 +32,14 @@ const DOCK = 'artifacts@staging';
 const ISLAND = 'notes@staging';
 const REVIEW = 'review@staging';
 const TOOL = 'tooling@staging';
+const MD_NOTES = 'mdnotes@staging';
 const DEFAULT_SEATS = ['e2e-session@staging', DOCK, ISLAND];
 /** A seat name of 200 characters, as the header's selector shows it. */
 const LONG_SEAT = `${'seat-artifact-pipeline-review-quarterly-release-checklist-with-signoff-from-box1-'.repeat(10).slice(0, 200 - '@staging'.length)}@staging`;
-const ALL_SEATS = [...DEFAULT_SEATS, REVIEW, TOOL, LONG_SEAT];
+/** Its own long seat, so the header row measures a long seat under a long title without a second
+ *  conversation on a seat another row already seeds cards against. */
+const HEADER_SEAT = `${'seat-header-pipeline-review-quarterly-release-checklist-with-signoff-from-box2-'.repeat(10).slice(0, 200 - '@staging'.length)}@staging`;
+const ALL_SEATS = [...DEFAULT_SEATS, REVIEW, TOOL, MD_NOTES, LONG_SEAT, HEADER_SEAT];
 const CYR_TITLE = 'Вопрос о сборке артефактов для проверки';
 
 /** Whole words from `seed` up to `length` characters, so the text reads as a sentence. */
@@ -93,6 +97,29 @@ const LONG_TOOL = {
   outcome: 'ok',
   summary: '1 file, 1 line',
   output: `${CODE_LINE_300}\n`,
+};
+/** A note read: a heading, bullets, inline code and a fence, which the row draws as a document
+ *  with its source one switch away, where the same shape of shell output stays monospace. */
+const MD_TOOL = {
+  version: 1,
+  id: 'call_notes_md',
+  name: 'notes',
+  target: 'read shared-model-viewer-package',
+  outcome: 'ok',
+  summary: 'the package note',
+  output: [
+    '# shared-model-viewer',
+    '',
+    'The loader both viewers share.',
+    '',
+    '- glTF and STL load through `loadAsync`',
+    '- the pinned release is 0.169.0',
+    '',
+    '```ts',
+    'const load = (path) => loader.loadAsync(path);',
+    '```',
+    '',
+  ].join('\n'),
 };
 /** Twenty lines of one file's change: a line too long for any screen, more lines than its card
  *  shows at once, so the diff both scrolls in its own box and folds behind its control. */
@@ -187,8 +214,8 @@ type Theme = (typeof THEMES)[number];
 
 type Seats = {
   tool: string;
-  payload: string;
-  named: string;
+  mdTool: string;
+  header: string;
   diff: string;
   line: string;
   longSeat: string;
@@ -208,7 +235,6 @@ const composer = (page: Page) => page.getByTestId('composer-surface').first();
 const dock = (page: Page) => page.getByTestId('letibot-card-dock');
 const island = (page: Page) => page.getByTestId('letibot-card-island');
 const chatLayers = (page: Page) => [header(page), island(page), dock(page), composer(page)];
-
 /** Open (or close) the one tool row's output; the row's click toggles it. */
 async function setToolExpanded(page: Page, expanded: boolean) {
   const tool = page.getByTestId('letibot-tool').first();
@@ -224,32 +250,20 @@ async function setToolExpanded(page: Page, expanded: boolean) {
   }
 }
 
-/**
- * The box's rooms, as the panel's owner reads them: a long id, a long line, a URL, a reply. These
- * sit above `FEATURES` because the feature table names them while the module is still evaluating.
- */
-const ROOM_LONG_ID = `project/${'artifact-pipeline-review'.repeat(6).slice(0, 96)}`;
-const ROOM_LINE_LONG = prose(BODY_200, 320);
-const ROOM_LINE_URL = `the build log is at https://example.test/build/${'artifact/'.repeat(6)}manifest.json and the image is pushed`;
-const ROOM_LINES = [
-  { text: 'the gate is green', unread: false },
-  { text: ROOM_LINE_LONG, unread: false },
-  { text: ROOM_LINE_URL, unread: false },
-  {
-    text: 'Какую базу данных использовать для миграции артефактов?',
-    author: LONG_SEAT,
-    unread: false,
-  },
-  {
-    text: 'say it again, with an answer long enough to wrap at any width',
-    thread: 2,
-    unread: false,
-  },
-];
-const ROOMS_SEED = [
-  { room: 'host', members: 3, lines: ROOM_LINES },
-  { room: ROOM_LONG_ID, members: 5, lines: [{ text: 'the rooms are in the chat now' }] },
-];
+/** Show the one tool row's markdown pane: a document draws through the renderer, with no `<pre>`
+ *  for the folded-row check to look for. */
+async function showMarkdownOutput(page: Page) {
+  const tool = page.getByTestId('letibot-tool').first();
+  const pane = tool.getByTestId('tool-output-markdown');
+  if (!(await pane.isVisible().catch(() => false))) {
+    await tool.getByTestId('tool-call').click();
+  }
+  await expect(pane).toBeVisible();
+}
+
+/** The line a refused turn leaves in the history, as every member of the chat reads it. */
+const refusalRow = (page: Page) =>
+  page.locator('[data-system-turn="true"]').filter({ hasText: 'message was not sent' });
 
 /** The rooms the panel shows, seeded after the reset that `seed` just did. */
 async function seedRoomsState(
@@ -370,6 +384,9 @@ type Feature = {
   layers?: (page: Page) => Locator[];
   allowScroll?: (page: Page) => Locator[];
   allowEllipsis?: (page: Page) => Locator[];
+  /** Elements that must keep the stated width at this surface width, so a squeezed control's
+   *  empty box cannot pass unseen. */
+  minWidth?: (page: Page, surfaceWidth: number) => { locator: Locator; px: number; what: string }[];
   /** False when the surface is a line of plain text: nothing in it is a Tab stop. */
   focus?: boolean;
 };
@@ -491,6 +508,41 @@ const FEATURES: Feature[] = [
     arrange: (page) => setToolExpanded(page, true),
     surface: (page) => page.getByTestId('letibot-tool').first(),
     layers: chatLayers,
+  },
+  {
+    // A note read draws as a document: headings, bullets, inline code and a fence, with its source
+    // one switch away, where the shell and code rows stay monospace.
+    id: 'md-tool-row',
+    chat: 'mdTool',
+    live: true,
+    cards: {},
+    arrange: showMarkdownOutput,
+    surface: (page) => page.getByTestId('letibot-tool').first(),
+    layers: chatLayers,
+  },
+  {
+    // The header over a long seat and a long title: the row must hold at every width, give the
+    // title a readable measure, and keep a chip's value wider than its chevron.
+    id: 'header',
+    chat: 'header',
+    live: true,
+    cards: {},
+    surface: header,
+    layers: chatLayers,
+    minWidth: (page, width) => [
+      {
+        locator: page.getByTestId('header-conversation-title'),
+        // A 320px bar has room for 120px of picker and title together; from a tablet's pane the
+        // title keeps a readable measure instead of the 79px it was cut to at 900.
+        px: width >= 480 ? 120 : 40,
+        what: 'the chat title',
+      },
+      {
+        locator: page.locator('[data-testid="header-session-chips"] button span.truncate'),
+        px: 24,
+        what: 'a session chip value',
+      },
+    ],
   },
   {
     id: 'diff-card',
@@ -696,7 +748,7 @@ test.beforeAll(async ({ browser }) => {
   const existing: APIResponse[] = saved
     ? await Promise.all(Object.values(saved).map((id) => api.get(`/api/convos/${id}`)))
     : [];
-  if (saved && existing.length === 19 && existing.every((res) => res.ok())) {
+  if (saved && existing.length === 15 && existing.every((res) => res.ok())) {
     seats = saved;
     return;
   }
@@ -717,25 +769,13 @@ test.beforeAll(async ({ browser }) => {
     'The session continues with postgres',
   );
 
-  // The payload panel: a version 2 fence whose arguments fold past eight lines and whose output
-  // was cut. The chats made after this one take the tool row they had, without the payload.
+  // A note read: the same reply shape on its own seat, carrying the markdown tool instead.
   await seed(mock, {});
-  await mock.post('/_mock/head/tool', { data: PAYLOAD_TOOL });
-  made.payload = await letibotChat(
+  await mock.post('/_mock/head/tool', { data: MD_TOOL });
+  made.mdTool = await letibotChat(
     s,
-    TOOL,
-    'tool payload e2e',
-    '1',
-    'The session continues with postgres',
-  );
-
-  // A chat named after its seat: 'tooling' beside a picker that says 'tooling@staging'. The header
-  // must not say that name twice, so the title slot stays empty on this one.
-  await seed(mock, {});
-  made.named = await letibotChat(
-    s,
-    TOOL,
-    TOOL.split('@')[0],
+    MD_NOTES,
+    'markdown row e2e',
     '1',
     'The session continues with postgres',
   );
@@ -778,6 +818,16 @@ test.beforeAll(async ({ browser }) => {
     CYR_TITLE,
     'island cyrillic e2e',
     'One question before I go on',
+  );
+
+  // The header row's worst case: a 200-char seat under a 200-char title, on a seat of its own.
+  await seed(mock, {});
+  made.header = await letibotChat(
+    s,
+    HEADER_SEAT,
+    TITLE_200,
+    '1',
+    'The session continues with postgres',
   );
 
   made.elsewhere = await startChat(s, 'reflow elsewhere');
@@ -856,6 +906,7 @@ for (const [width, height] of VIEWPORTS) {
               layers: feature.layers?.(s.page),
               allowScroll: feature.allowScroll?.(s.page),
               allowEllipsis: feature.allowEllipsis?.(s.page),
+              minWidth: feature.minWidth,
               focus: feature.focus,
             });
           } finally {

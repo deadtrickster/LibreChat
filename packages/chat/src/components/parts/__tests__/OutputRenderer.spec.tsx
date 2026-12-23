@@ -34,6 +34,11 @@ jest.mock('copy-to-clipboard', () => jest.fn());
 
 beforeAll(initEnglish);
 
+jest.mock('../../Markdown', () => ({
+  __esModule: true,
+  default: ({ content }: { content: string }) => <div data-testid="native-markdown">{content}</div>,
+}));
+
 describe('OutputRenderer', () => {
   beforeEach(() => {
     (copy as jest.Mock).mockClear();
@@ -158,6 +163,71 @@ describe('OutputRenderer', () => {
 
   it('does not treat text between bracketed prefixes as a tool-call error', () => {
     expect(isError('Error: [agent] unexpected [search] tool call failed: unavailable')).toBe(false);
+  });
+
+  describe('markdown output', () => {
+    const note = '# shared-model-viewer\n\n- gltf\n- stl\n';
+
+    it('draws a document with the native renderer and keeps its source one switch away', async () => {
+      render(<OutputRenderer text={note} format="markdown" />);
+
+      expect((await screen.findByTestId('native-markdown')).textContent).toBe(note.trim());
+      expect(screen.getByTestId('tool-output-markdown')).toHaveClass(
+        'markdown',
+        'markdown-pane',
+        'prose',
+        'message-content',
+      );
+      const toggle = screen.getByTestId('tool-output-raw-toggle');
+      expect(toggle).toHaveAttribute('aria-pressed', 'false');
+      expect(toggle).toHaveTextContent('com_ui_view_raw');
+
+      fireEvent.click(toggle);
+      expect(screen.queryByTestId('native-markdown')).not.toBeInTheDocument();
+      expect(screen.getByTestId('tool-output-raw-toggle')).toHaveAttribute('aria-pressed', 'true');
+      expect(screen.getByTestId('tool-output-raw-toggle')).toHaveTextContent('com_ui_preview');
+      expect(screen.getByText(/shared-model-viewer/).closest('pre')).toHaveClass('font-mono');
+
+      fireEvent.click(screen.getByTestId('tool-output-raw-toggle'));
+      expect((await screen.findByTestId('native-markdown')).textContent).toBe(note.trim());
+    });
+
+    it('copies the original bytes from either view', async () => {
+      const raw = '# shared-model-viewer\n\n- gltf\n';
+      render(
+        <OutputRenderer
+          text={'# shared-model-viewer\n\n- gltf'}
+          copyText={raw}
+          format="markdown"
+        />,
+      );
+      await screen.findByTestId('native-markdown');
+      fireEvent.click(screen.getByTestId('copy-output'));
+      fireEvent.click(screen.getByTestId('tool-output-raw-toggle'));
+      fireEvent.click(screen.getByTestId('copy-output'));
+      expect(copy).toHaveBeenNthCalledWith(1, raw, { format: 'text/plain' });
+      expect(copy).toHaveBeenNthCalledWith(2, raw, { format: 'text/plain' });
+    });
+
+    it('leaves plain output verbatim with no document switch', () => {
+      render(<OutputRenderer text={'# not a document\n$ ls -la'} format="plain" />);
+      expect(screen.queryByTestId('native-markdown')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('tool-output-raw-toggle')).not.toBeInTheDocument();
+      expect(screen.getByText(/not a document/).closest('pre')).toBeInTheDocument();
+    });
+
+    it('keeps a failed call and raw JSON out of the rendered view', () => {
+      const failed = render(
+        <OutputRenderer text={'Error processing tool: the read failed'} format="markdown" />,
+      );
+      expect(screen.queryByTestId('native-markdown')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('tool-output-raw-toggle')).not.toBeInTheDocument();
+      failed.unmount();
+
+      render(<OutputRenderer text={'{"a":1}'} format="markdown" />);
+      expect(screen.queryByTestId('native-markdown')).not.toBeInTheDocument();
+      expect(screen.getByText('{', { exact: false }).closest('code')).toHaveClass('language-json');
+    });
   });
 
   /** The server's `completedToolExecutionStatus` counts this shape as a
