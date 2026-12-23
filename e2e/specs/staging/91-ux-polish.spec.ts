@@ -113,6 +113,14 @@ const ROWS: Row[] = [
     },
     surface: (p) => p.getByRole('button', { name: 'Close Settings' }),
   },
+  {
+    id: 'message-toolbar',
+    arrange: async (page) => {
+      await page.goto(`/c/${chatId}`);
+      await expect(page.getByTestId('copy-response-button').last()).toBeVisible();
+    },
+    surface: toolbar,
+  },
 ];
 
 test.beforeAll(async ({ browser }) => {
@@ -211,6 +219,27 @@ test.describe('fixes', () => {
       await atLeast40(page.getByRole('button', { name: 'Close Settings' }), 'close settings');
     } finally {
       await ctx.close();
+    }
+  });
+
+  test('the message toolbar is 40px on a phone and compact on a desktop', async ({ browser }) => {
+    for (const [width, height, wide] of [
+      [390, 844, false],
+      [1440, 900, true],
+    ] as const) {
+      const { ctx, page } = await loggedIn(browser, width, height, 'light');
+      try {
+        await page.goto(`/c/${chatId}`);
+        const copy = page.getByTestId('copy-response-button').last();
+        if (wide) {
+          expect((await box(copy)).height, 'desktop copy').toBeLessThan(36);
+        } else {
+          await atLeast40(copy, 'copy');
+          await atLeast40(page.getByTestId('regenerate-generation-button').last(), 'regenerate');
+        }
+      } finally {
+        await ctx.close();
+      }
     }
   });
 });

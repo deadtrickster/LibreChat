@@ -453,7 +453,7 @@ const Toolbar: NamedExoticComponent<MessageToolbarProps> = memo(function Toolbar
   const revealOnHover = !isLast && !playground;
 
   return (
-    <div className="group visible flex justify-center gap-0.5 self-end focus-within:outline-hidden lg:justify-start">
+    <div className="group visible flex justify-center gap-0.5 self-end focus-within:outline-hidden max-md:flex-wrap lg:justify-start">
       {/* Text to Speech */}
       {!renderPlaygroundGap && !error && !isActiveStreamingMessage && speechText.length > 0 && (
         <MessageAudioSlot
@@ -469,8 +469,7 @@ const Toolbar: NamedExoticComponent<MessageToolbarProps> = memo(function Toolbar
               isActive={props.isActive}
               isLast={isLast}
               dataTestId={
-                props.dataTestId ??
-                (isLast && !isCreatedByUser ? 'read-aloud-button' : undefined)
+                props.dataTestId ?? (isLast && !isCreatedByUser ? 'read-aloud-button' : undefined)
               }
             />
           )}
