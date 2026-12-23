@@ -20,7 +20,7 @@ mcpSettings:
     - 'mock:8000'
     # The games service, on the internal network the api is also attached to.
     - 'games:9077'
-  # MCP Apps are off unless the deployment turns them on; spec 33 needs the View renderer.
+  # MCP Apps are off unless the deployment turns them on; spec 42 needs the View renderer.
   apps: true
 
 # The App View is rendered through a proxy document that must sit on its own origin. Staging runs
