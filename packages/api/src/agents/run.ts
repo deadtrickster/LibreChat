@@ -3166,8 +3166,7 @@ export async function createRun({
     !askToolAdminDisabled &&
     agents.some(
       (agent) =>
-        agent != null &&
-        (askUserQuestionDefaultOn ? true : agentRequestsAskUserQuestion(agent)),
+        agent != null && (askUserQuestionDefaultOn ? true : agentRequestsAskUserQuestion(agent)),
     );
   if (hitl || asksUserQuestions || eventActorCheckpointing) {
     const checkpointer = await getAgentCheckpointer(

@@ -123,10 +123,7 @@ test('letibot endpoint: session model listed, card and tool rows render natively
   const lines = page.getByTestId('card');
   await expect(lines).toHaveCount(2);
   await expect(lines.last()).toHaveAttribute('data-settled', 'false');
-  await expect(lines.last().getByTestId('card-state')).toHaveAttribute(
-    'data-state',
-    'open',
-  );
+  await expect(lines.last().getByTestId('card-state')).toHaveAttribute('data-state', 'open');
   await expect(dock).toBeVisible();
   await page.getByTestId('card-hide').click();
   await expect(page.getByTestId('card-pill')).toBeVisible();

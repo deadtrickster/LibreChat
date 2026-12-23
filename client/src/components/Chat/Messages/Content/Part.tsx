@@ -610,7 +610,8 @@ const renderers: PartRenderers = {
     );
   },
   parts: {
-    [ContentTypes.CARD]: ({ part }) => (isCardContentPart(part) ? <CardPartLine part={part} /> : null),
+    [ContentTypes.CARD]: ({ part }) =>
+      isCardContentPart(part) ? <CardPartLine part={part} /> : null,
     [ContentTypes.STEER]: ({ part, isSubmitting }) => (
       <SteerPart
         steer={part[ContentTypes.STEER]}

@@ -326,9 +326,7 @@ test('a request that stopped waiting says so, and the value typed for it is not 
 
   await field.fill(SENTINEL);
   await page.getByTestId('card-value-send').click();
-  await expect(page.getByTestId('card-error')).toHaveText(
-    'This request is no longer waiting',
-  );
+  await expect(page.getByTestId('card-error')).toHaveText('This request is no longer waiting');
   await expect(field).toHaveValue('');
   // It went out exactly once, and neither head-api's log nor the browser kept it.
   expect(requests.carrying(SENTINEL)).toEqual(['/api/letibot/cards/secret']);

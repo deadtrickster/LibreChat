@@ -19,9 +19,7 @@ export function useNativeCards(
   conversationId: string | null | undefined,
   active: boolean,
 ): DockCard[] {
-  const pending = useAtomValue(
-    pendingApprovalActionFamily(conversationId ?? Constants.NEW_CONVO),
-  );
+  const pending = useAtomValue(pendingApprovalActionFamily(conversationId ?? Constants.NEW_CONVO));
   return useMemo<DockCard[]>(() => {
     if (!active || !conversationId || pending == null) {
       return [];

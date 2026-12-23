@@ -50,7 +50,12 @@ const headCard = (over: Partial<LetibotHeadCard> = {}): LetibotHeadCard => ({
 
 const remote = (over: Partial<LetibotHeadCard> = {}): DockCard => ({
   card: cardFromLetibotHeadCard(headCard(over)),
-  ref: { source: 'letibot', reqId: over.req_id ?? 'req-1', endpoint: 'letibot', model: 'session@host' },
+  ref: {
+    source: 'letibot',
+    reqId: over.req_id ?? 'req-1',
+    endpoint: 'letibot',
+    model: 'session@host',
+  },
 });
 
 const askCard = (): DockCard => ({

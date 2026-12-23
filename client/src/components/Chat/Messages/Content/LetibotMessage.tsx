@@ -207,9 +207,7 @@ export default function LetibotMessage({
         key="legacy-card"
         placement="inline"
         card={legacyCard}
-        onOpen={
-          legacyCard.decision.status === 'open' ? () => openCard(legacyCard) : undefined
-        }
+        onOpen={legacyCard.decision.status === 'open' ? () => openCard(legacyCard) : undefined}
       />,
     );
   } else {

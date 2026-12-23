@@ -101,9 +101,7 @@ const samples: Record<ContentTypes, MappableContentPart> = {
       body: 'Which database?',
       because: 'the schema depends on it',
       target: '',
-      options: [
-        { number: 1, label: 'postgres', optionId: null, kind: 'choice', disabled: false },
-      ],
+      options: [{ number: 1, label: 'postgres', optionId: null, kind: 'choice', disabled: false }],
       optionsNote: '',
       reply: true,
       freeText: true,

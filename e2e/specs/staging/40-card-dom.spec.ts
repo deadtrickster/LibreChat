@@ -92,7 +92,9 @@ test('a native ask and a letibot question draw one card, inline and pinned, and 
     (await remoteDock.getByTestId('card-choice-1').textContent()) ?? '',
     (await remoteDock.getByTestId('card-choice-2').textContent()) ?? '',
   ];
-  const remotePlaceholder = await remoteDock.getByTestId('card-reply-input').getAttribute('placeholder');
+  const remotePlaceholder = await remoteDock
+    .getByTestId('card-reply-input')
+    .getAttribute('placeholder');
   await shot(page, 'card-dom-remote');
 
   // --- the native side: the same question asked by an agent's ask tool, paused
@@ -112,10 +114,9 @@ test('a native ask and a letibot question draw one card, inline and pinned, and 
   // One question: the inline line, the pinned panel, the options and the reply field are the
   // same DOM as the remote card's, element for element.
   expect(await domShape(nativeLine), 'inline card line').toEqual(remoteLineShape);
-  expect(
-    await domShape(nativeDock.getByTestId('card-panel')),
-    'pinned card panel',
-  ).toEqual(remotePanelShape);
+  expect(await domShape(nativeDock.getByTestId('card-panel')), 'pinned card panel').toEqual(
+    remotePanelShape,
+  );
 
   // And the same words: the question, the two choices, the reply field.
   expect((await nativeLine.getByTestId('card-text').textContent()) ?? '').toBe(remoteLineText);

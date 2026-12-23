@@ -208,9 +208,7 @@ export type CardViewProps = {
  */
 export function CardView(props: CardViewProps) {
   if (props.placement === 'inline') {
-    return (
-      <CardLine card={props.card} streaming={props.streaming} onOpen={props.onOpen} />
-    );
+    return <CardLine card={props.card} streaming={props.streaming} onOpen={props.onOpen} />;
   }
   return <PinnedCard {...props} />;
 }
@@ -260,8 +258,7 @@ function PinnedCard({
   const masked = isValue && card.masked;
   const settled = card.decision.status !== 'open';
   const questions = card.questions;
-  const stepped =
-    questions != null && (questions.length > 1 || questions[0].multiSelect === true);
+  const stepped = questions != null && (questions.length > 1 || questions[0].multiSelect === true);
   const activeIndex = questions != null ? Math.min(step, Math.max(questions.length - 1, 0)) : 0;
   const activeQuestion = stepped && questions != null ? questions[activeIndex] : null;
 
@@ -511,7 +508,10 @@ function PinnedCard({
           </p>
         )}
         {activeQuestion != null && activeQuestion.header.length > 0 && (
-          <p data-testid="card-question-header" className="text-text-secondary mt-1 text-xs font-medium">
+          <p
+            data-testid="card-question-header"
+            className="text-text-secondary mt-1 text-xs font-medium"
+          >
             {activeQuestion.header}
           </p>
         )}
@@ -641,11 +641,7 @@ function PinnedCard({
           </div>
         )}
         {error.length > 0 && (
-          <p
-            role="alert"
-            data-testid="card-error"
-            className="text-status-error mt-2 text-xs"
-          >
+          <p role="alert" data-testid="card-error" className="text-status-error mt-2 text-xs">
             {error}
           </p>
         )}

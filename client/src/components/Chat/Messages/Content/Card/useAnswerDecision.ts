@@ -37,7 +37,7 @@ function answerOf(card: DockCard['card'], resolution: CardResolution): string | 
   }
   if (resolution.kind === 'choice') {
     const option = card.options.find((entry) => entry.number === resolution.number);
-    return option != null ? option.optionId ?? option.label : null;
+    return option != null ? (option.optionId ?? option.label) : null;
   }
   return null;
 }
@@ -83,8 +83,7 @@ export function useAnswerDecision({
           if (!outcome.ok) {
             return {
               ok: false,
-              error:
-                outcome.status === 404 ? 'This request is no longer waiting' : outcome.error,
+              error: outcome.status === 404 ? 'This request is no longer waiting' : outcome.error,
             };
           }
           /* The value left once and the card is gone: drop it from the dock list and let the
@@ -143,17 +142,19 @@ export function useAnswerDecision({
           }
         }
         const started = await new Promise<boolean>((settle) => {
-          const accepted = submitAskAnswer(ref.actionId, submission as string | Record<string, string>, {
-            onSuccess: () => settle(true),
-            onError: () => settle(false),
-          });
+          const accepted = submitAskAnswer(
+            ref.actionId,
+            submission as string | Record<string, string>,
+            {
+              onSuccess: () => settle(true),
+              onError: () => settle(false),
+            },
+          );
           if (!accepted) {
             settle(false);
           }
         });
-        return started
-          ? { ok: true }
-          : { ok: false, error: localize('com_ui_ask_answer_error') };
+        return started ? { ok: true } : { ok: false, error: localize('com_ui_ask_answer_error') };
       }
 
       // A native tool approval: one decision, applied to every paused call of the batch.

@@ -105,7 +105,9 @@ export function legacyCardContract(text: string): LetibotCardContract | null {
 }
 
 /** head-api's id for the card a message holds, when the notify route stamped it; else empty. */
-export function letibotReqIdOf(message: { metadata?: Record<string, unknown> } | undefined): string {
+export function letibotReqIdOf(
+  message: { metadata?: Record<string, unknown> } | undefined,
+): string {
   const reqId = message?.metadata?.letibotReqId;
   return typeof reqId === 'string' ? reqId.trim() : '';
 }

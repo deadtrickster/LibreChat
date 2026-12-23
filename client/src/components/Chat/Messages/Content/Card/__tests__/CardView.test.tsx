@@ -179,7 +179,10 @@ describe('the pinned card', () => {
     const onResolve = jest.fn();
     const card = cardFromAskUserQuestion({
       actionId: 'a-1',
-      question: { question: 'Which database?', options: [{ label: 'postgres', value: 'postgres' }] },
+      question: {
+        question: 'Which database?',
+        options: [{ label: 'postgres', value: 'postgres' }],
+      },
       questions: [
         {
           id: 'q-1',
@@ -297,9 +300,7 @@ describe('the pinned card', () => {
     );
     expect(screen.getByTestId('card-choice-1')).toBeDisabled();
     unmount();
-    render(
-      <CardView placement="pinned" card={questionCard()} busy onResolve={onResolve} />,
-    );
+    render(<CardView placement="pinned" card={questionCard()} busy onResolve={onResolve} />);
     expect(screen.getByTestId('card-choice-1')).toBeDisabled();
     fireEvent.click(screen.getByTestId('card-choice-1'));
     expect(onResolve).not.toHaveBeenCalled();
@@ -314,8 +315,6 @@ describe('the pinned card', () => {
         onResolve={jest.fn()}
       />,
     );
-    expect(screen.getByTestId('card-error')).toHaveTextContent(
-      'This request is no longer waiting',
-    );
+    expect(screen.getByTestId('card-error')).toHaveTextContent('This request is no longer waiting');
   });
 });

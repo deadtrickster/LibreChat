@@ -7,12 +7,7 @@
  * the dock, the sidebar summary and the tests all call them.
  */
 import { ContentTypes } from './types/runs';
-import type {
-  CardChoice,
-  CardContentPart,
-  CardPayload,
-  CardQuestion,
-} from './types/content';
+import type { CardChoice, CardContentPart, CardPayload, CardQuestion } from './types/content';
 import type { LetibotCardContract, LetibotHeadCard } from './letibot';
 import type { Agents } from './types/agents';
 
@@ -231,9 +226,7 @@ export function commonApprovalDecisions(
   if (configs.length === 0) {
     return [];
   }
-  const common = new Set<Agents.ToolApprovalDecisionType>(
-    configs[0].allowed_decisions ?? [],
-  );
+  const common = new Set<Agents.ToolApprovalDecisionType>(configs[0].allowed_decisions ?? []);
   for (const config of configs.slice(1)) {
     const allowed = new Set(config.allowed_decisions ?? []);
     for (const decision of [...common]) {
@@ -319,9 +312,7 @@ export function cardFromPendingAction(
 }
 
 /** The question ids a native ask pause asks for: one synthetic key for a single-prompt pause. */
-export function askQuestionIds(
-  payload: Agents.AskUserQuestionInterruptPayload,
-): string[] {
+export function askQuestionIds(payload: Agents.AskUserQuestionInterruptPayload): string[] {
   if (isBatchedAsk(payload)) {
     return (payload.questions ?? []).map((question) => question.id);
   }
