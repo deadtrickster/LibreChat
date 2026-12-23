@@ -107,3 +107,65 @@ expressed as parts or as additions on the shared path:
 - the whole-call payload read behind `Load full` (T11).
 
 Everything else in 1.1 is the same job done twice.
+
+## 2. Gaps
+
+`n` means the feature is absent there; the union column says what one component and one behaviour
+should be. Where native already does it right, the union takes native's shape.
+
+### 2.1 The transcript
+
+| Feature | Native | Remote today | Union |
+|---|---|---|---|
+| Tool row, collapsed | `ToolCall` row: icon, label from the tool-name registry and the MCP titles, one intent line, status dot, duration. | The same `ToolCall`, but the label is the fence's own wording (rc-31), the intent line is synthesised from `name`/`target`/`outcome`, `initialProgress` is pinned to 1 and there is no duration. | One row, one label chain: the head's `label` becomes another input to `getToolDisplayLabel`, and `outcome` plus any duration the head reports land in `runStepStatus` and `runStepDurationMs`. |
+| Tool row, expanded | The panel shows the call's real `args` (pretty JSON) and its `output`; `read_file`, `create_file`/`edit_file`, `execute_code` and programmatic bash each have their own renderer with a code window, lazy highlighting and a header. | The panel shows `{"intent": ..., "target": ...}`; the output only when the call has no diff cards; rc-31 replaces the panel with `ToolPayload` (preview, `Load full`). No per-name renderer, no highlighting. | **The main fix.** A remote tool call becomes a `tool_call` part carrying `name`, real `args` and `output`, so the registry at `Part.tsx:216` routes it to `ReadFileCall`, `FileAuthoringCall`, `BashCall` or `ExecuteCode` exactly as a native call is routed. `ToolPayload` then extends that panel instead of replacing it. |
+| Tool output formatting | `renderMarkdown` in the panel, lazy highlighting, copy. | Raw text in the row's output slot. | The native panel's renderer, one path. |
+| Tool media and attachments | `TAttachment[]` on the tool_call part → `attachmentHost` → `AttachmentGroup` + `ToolArtifactCard`; images join the conversation gallery, files get previews and downloads. | rc-31's `letibot-media` fence → `Letibot/Media/*`, its own status and download rows, bytes read by id from the head. | Attachments: a media item becomes a `TAttachment` whose `file_id` is the head's media id, served by a fork route that streams from head-api. The gallery, the preview dialog and the download row come free with it. |
+| File edits (diff) | `FileAuthoringCall` + `parts/DiffView` inside the row's panel; `parseUnifiedDiff` on real diff text, `buildEditPreviewDiff` from structured edits. | `Letibot/DiffCard.tsx` below the row: twelve lines then `Show all`, copy as `git diff`, `Not applied:` for a refused change, a jump target for the file summary. | One diff component. `DiffView` gains what only the card has today (fold at N lines, copy as `git diff`, the not-applied note), and the fence's structured `edits[]` goes into `buildEditPreviewDiff`, which already takes structured edits. |
+| Turn's changed files | `Parts/WorkspaceChanges.tsx`. | `Letibot/FilesCard.tsx`. | One component; the list becomes part metadata of the turn instead of a fence. |
+| Reasoning | `ContentTypes.THINK` → `Reasoning`, with a marker for opaque or unavailable reasoning. | **Already shared**: the head's `delta.reasoning_content` becomes reasoning deltas on the same path. | Keep, and add a test that it stays shared. |
+| Markdown text | `Text` → `Markdown` / `MarkdownLite`, cursor on the last part, code blocks with copy and apply, artifact fences. | The text part is re-parsed into segments and each segment is markdown-rendered on its own, so the cursor belongs to the last segment and a contract block is cut out of the markdown stream mid-reply. | Text arrives as its own `text` part and `Text` renders it. The fence never reaches the browser, so segment splitting, the fallback-marker skipping and the half-fence cases disappear with it. |
+| Citations and sources | `parts/sources.ts`, the source provider, the citation footer in the copy payload. | Lost: `LetibotMessage` is handed `text`, never the part's other fields. | A part again, so citations survive. |
+| Artifacts | Detected from the message's markdown; the panel opens, streams and follows. | By accident only: detection reads the message text, so a ` ```html ` fence in a remote reply does open an artifact while the same text still carries the `letibot-*` fences. | Detection walks the union's text parts: the artifact works and the contract never appears. |
+| Attachments on a user turn | Composer chips, `image_url`/`image_file` parts, gallery. | Same composer, and the head is given an `attachment:<file_id>` handle a tool can ask for. | Unchanged; the union must not lose it. |
+| Ask a question | `ask_user_question` → `AskUserQuestionCall`, and the `card` part → `QuestionCard`: options in the transcript, answered there. | A card fence → one truncated line, answered in the dock above the composer, the stored text rewritten when it settles. | One actionable card with two placements: inline in the transcript, and pinned above the composer while it is unanswered. Same options, same keyboard, same settled state. |
+| Approve, deny, allow-always | `ToolApproval` + `approval/Review.tsx`: approve, reject, edit the arguments, respond, on a run that is paused and resumed through the transport. | A permission card in the dock: numbered options, greyed ones, `because`, a note. No argument editing; "always" is whatever option the head chose to offer. | One approval component. Native's four decisions and the head's option list are one union: an action list on a paused call, where editing appears when the callee can take edited arguments and "always" when it can grant. |
+| Answer with a value (secret) | `respond`/`edit` free text, persisted into the run. | `POST /api/letibot/cards/secret`: masked, kept nowhere. | A decision kind of the approval component: `value`, masked, never written into the part or into history. **Native gains it** — a native approval that needs a password has nowhere to type one today. |
+| Verbosity levels | None: a tool's output is whatever the run returned. | Three levels — the one-line intent, the argument/output preview (`COLLAPSED_ARG_LINES = 8`), and the whole call behind `Load full` read from head-api by id. | Part metadata: `truncated`, `bytes`, and a `payloadRef` when the full call can be read back. `ToolCall` offers `Load full` for any part carrying a `payloadRef`, whichever chat produced it. **Native gains it.** |
+| Notices | None; a failure is `ContentTypes.ERROR` → `ErrorMessage`. | `letibot-notice` → one line in its level's colour, with Retry. | One `notice` part with a level, drawn by one component, `error` being its highest level, and the same recovery action `ErrorMessage` offers. |
+| Subagents | `parts/SubagentCall.tsx`, `SubagentProgress.tsx`, the activity dialog. | rc-31's drawer (`Subagents.tsx`) reads the head's child rows. | One subagent surface, fed by part metadata and by the head's child rows. |
+| Memory | `set_memory`/`delete_memory` → `MemoryCall`, plus `MemoryInfo`, `MemoryArtifacts`. | n. | The head's memory calls are `tool_call` parts with those names and the native renderer draws them. |
+| Web search, retrieval | `retrieval`/`file_search` → `RetrievalCall`, `WebSearch`, sources footer. | n. | Same: the name routes to the renderer. |
+| Nothing to say | n: a blank bubble. | `LetibotNoReply`, one faint line. | Keep, as a native behaviour too — a finished turn with only tool calls has the same problem. |
+| Turn status | Per part: progress, `BareStatus`. | `Running / Waiting on you / Done` chip above the whole turn. | The waiting state is real and belongs in the union (a paused run), but as one small row the approval surface drives — not a message-level chip only remote chats have. |
+
+### 2.2 The message's other consumers, and the composer
+
+| Feature | Native | Remote today | Union |
+|---|---|---|---|
+| Copy a message | `useCopyToClipboard` walks the parts' text, cleans citations, appends the citation footer, and puts HTML on the clipboard. | **Broken by the format**: a remote text part's text *is* the fence JSON plus the readable fallback, so copying a remote reply copies ` ```letibot-tool {...} ``` ` and `<!-- letibot:fallback:start -->`. Nothing in the hook knows about the endpoint. | With the contract in parts the text part holds only prose and copy needs no special case. Until then this is the most user-visible gap in the whole audit. |
+| Read aloud | The speak path cuts sentences out of the message's own text. | The same source, so it reads fences aloud. | Same fix. In neither kind is a tool row or a card spoken. |
+| Export a conversation | Markdown/JSON export from the stored text. | Exports the fences. | Same fix: export walks the parts. |
+| Search hits | `SearchContent` renders the parts; its no-parts fallback renders `message.text`. | The parts, so a hit goes through `LetibotMessage`; the fallback path would print raw fences. | Same fix. |
+| Edit and resend | `EditMessage` with its file chips. | Nothing gates it on the endpoint, so an edit of an assistant turn re-prompts the session with text the session never received. | Editing a user turn stays; editing an assistant turn is a new prompt and should read that way, not as a silent re-run. |
+| Regenerate, continue, fork | Regenerate re-runs the model; fork branches the tree. | Regenerate re-prompts the head; a card answer that unblocked a session starts a follow turn with no prompt. | Keep both; label a remote regenerate as a fresh prompt. |
+| Stop | Aborts the stream, which stops a native run. | Interrupts at the head first, spins, then lets the stream end with `_Stopped._`. | One button, two transports. The `_Stopped._` marker becomes a `notice` part instead of italic text. |
+| Open cards across chats | n. | Island in the sidebar, badge, tab title, per-conversation hide. | Keep as an addition, reading union card parts rather than a fence. |
+| Session state in the header | The model selector. | Chips for the session's real model, mode, context measurement, stopped state. | Keep as an addition, built as a shared chip row the native header can also use. |
+| Commands | Slash commands. | head-api verbs, run from the bar or the header. | Keep as an addition on the slash-command surface. |
+| Pairing | The API-key dialog. | The device-code flow inside that dialog. | Already an addition on the native surface. |
+| Shared chats | Participants follow each other's generations. | Excluded from the live stream (S9), though the transcript renders. | Decide once (Q5). |
+
+**Gap count: 33 rows.**
+
+- **13** are the same job done twice inside the transcript: the two tool rows, the output panel,
+  media, diffs, the file summary, markdown text, the question card, the approval card, subagents,
+  memory, search/retrieval, and turn status.
+- **7** are native behaviour a remote chat gets wrong or only by accident: citations, artifacts,
+  copy, read-aloud, export, search hits and edit semantics. Four of them (copy, read-aloud, export,
+  search) are one cause — the message text holds the contract.
+- **6** are remote-only richness the union should hand to native: verbosity levels with `Load full`,
+  the masked value answer, cross-chat card presence, the provider notice, the session chips, and the
+  nothing-to-say line.
+- **7** differ by design and stay additions: shared reasoning, user attachments, regenerate and
+  fork, stop, commands, pairing, shared chats.
