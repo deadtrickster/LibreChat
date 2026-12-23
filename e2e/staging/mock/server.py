@@ -60,6 +60,16 @@ HEAD_TURN_LIVE = set()
 FOLLOWS = {}
 CARDS_LOCK = threading.Lock()
 
+# R734 long turns: a prompt marker starts a turn that outlives the stream deadline. Every step but
+# the last ends on a turn_continues notice, and the follow-on (`letibot.follow`) picks the next
+# step up. Keyed by session model; the marker names how many steps the turn has.
+LONG_TURN_PARTS = {
+    "e2e-turn-continues": ["before-the-deadline", "after-the-deadline"],
+    "e2e-turn-continues-twice": ["part-one", "part-two", "part-three"],
+}
+HEAD_LONG_TURN = {}
+LONG_TURN_LOCK = threading.Lock()
+
 # The session state of each model: its latest unresolved notice, the slow stream in flight (its
 # turn id and the event an interrupt sets), and every interrupt it took.
 HEAD_NOTICES = {}
@@ -895,6 +905,33 @@ def follow_chunks(model, text):
             "model": model,
             "choices": [{"index": 0, "delta": delta, "finish_reason": finish}],
         }
+
+
+def turn_continues_fence(since_ms=1800000):
+    """head-api's R734 notice: one fence, the follow route in it, `info` and never an error."""
+    notice = {
+        "version": 1,
+        "level": "info",
+        "code": "turn_continues",
+        "text": "the session is still working; the rest of this turn arrives in the chat",
+        "model": "",
+        "since_ms": since_ms,
+        "follow": {
+            "method": "POST",
+            "path": "/v1/chat/completions",
+            "body": {"stream": True, "letibot": {"follow": True}},
+        },
+    }
+    return "```letibot-notice\n" + json.dumps(notice, separators=(",", ":")) + "\n```"
+
+
+def long_turn_text(marker, step):
+    """The text one step of a long turn streams: its part, then the notice when more follows."""
+    parts = LONG_TURN_PARTS[marker]
+    text = parts[step]
+    if step < len(parts) - 1:
+        text += "\n\n" + turn_continues_fence() + "\n"
+    return text
 
 
 def text_pieces(text, size=12):
@@ -1957,6 +1994,251 @@ def room_int(query, name):
     return int(raw) if raw.isdigit() else None
 
 
+# ---------------------------------------------------------------- head-api seats (R734)
+
+# The coordinator's roster across boxes, each local seat's board and the operator's DM thread with
+# it, as a spec seeds them. A board on another box is absent from the map: its `open_rows` is null
+# rather than an empty board this store did not read.
+SEATS_LOCK = threading.Lock()
+HEAD_SEATS = []
+HEAD_SEAT_BOARDS = {}
+HEAD_SEAT_MESSAGES = {}
+HEAD_SEAT_NEXT_SEQ = {}
+SEAT_SUBSCRIBERS = []
+HEAD_SEAT_UNREACHABLE = False
+SEAT_KEEPALIVE_S = 15.0
+SEAT_CC = "box2/cc-2e4a9c1b-8f3d-4a11-9b2c-0123456789ab"
+SEAT_SESSION = "box2/s-head-seats"
+HEAD_SEAT_PATH = re.compile(r"^/head/v1/seats/(.+)/(todos|messages)$")
+
+
+def seat_todo(content, status="pending", by="model", needs=None):
+    return {"content": content, "status": status, "by": by, "when": None, "needs": needs or []}
+
+
+def head_seat_default():
+    return [
+        {
+            "id": SEAT_CC,
+            "name": "cc@box2",
+            "kind": "cc-seat",
+            "box": "box2",
+            "live": True,
+            "who": "cc@box2 \u00b7 reviewing the routes",
+            "last_activity_ms": None,
+        },
+        {
+            "id": SEAT_SESSION,
+            "name": "sess@box2",
+            "kind": "session",
+            "box": "box2",
+            "live": True,
+            "who": "sess@box2 \u00b7 shipping the seats",
+            "last_activity_ms": 1766412345000,
+        },
+    ]
+
+
+def reset_head_seats():
+    with SEATS_LOCK:
+        HEAD_SEATS[:] = head_seat_default()
+        HEAD_SEAT_BOARDS.clear()
+        HEAD_SEAT_BOARDS[SEAT_CC] = [seat_todo("review the routes", "pending", "operator")]
+        HEAD_SEAT_BOARDS[SEAT_SESSION] = [seat_todo("ship the seats list", "in_progress", "model")]
+        HEAD_SEAT_MESSAGES.clear()
+        HEAD_SEAT_MESSAGES[SEAT_CC] = []
+        HEAD_SEAT_MESSAGES[SEAT_SESSION] = []
+        HEAD_SEAT_NEXT_SEQ.clear()
+        HEAD_SEAT_NEXT_SEQ[SEAT_CC] = 1
+        HEAD_SEAT_NEXT_SEQ[SEAT_SESSION] = 1
+
+
+reset_head_seats()
+
+
+def seat_is_open(row):
+    return row.get("status") not in ("completed", "cancelled")
+
+
+def seat_find(seat_id):
+    """The seat a path names: by its id or by its printed handle."""
+    with SEATS_LOCK:
+        for seat in HEAD_SEATS:
+            if seat["id"] == seat_id or seat["name"] == seat_id:
+                return dict(seat)
+    return None
+
+
+def seat_row_view(seat):
+    """One seat as `GET /v1/seats` spells it: the open rows only, or `None` when elsewhere."""
+    with SEATS_LOCK:
+        rows = HEAD_SEAT_BOARDS.get(seat["id"])
+    if rows is None:
+        open_rows = None
+    else:
+        open_rows = [dict(r) for r in rows if seat_is_open(r)]
+    row = {
+        "id": seat["id"],
+        "name": seat["name"],
+        "kind": seat["kind"],
+        "box": seat["box"],
+        "live": seat["live"],
+        "who": seat["who"],
+        "open_rows": open_rows,
+        "last_activity_ms": seat.get("last_activity_ms"),
+    }
+    if seat.get("subagent"):
+        row["subagent"] = True
+    return row
+
+
+def head_seat_rows(all_seats=False):
+    with SEATS_LOCK:
+        seats = [s for s in HEAD_SEATS if all_seats or not s.get("subagent")]
+    return [seat_row_view(seat) for seat in sorted(seats, key=lambda s: (s["box"], s["name"]))]
+
+
+def seat_error(status, code, message):
+    return status, {"error": {"code": code, "message": message}}
+
+
+def seat_no_seat(seat_id):
+    return seat_error(
+        404,
+        "no_seat",
+        f"no seat `{seat_id}`; `GET /v1/seats` lists the seats the coordinator knows",
+    )
+
+
+def head_seat_todos(seat_id, all_rows=False):
+    seat = seat_find(seat_id)
+    if seat is None:
+        return seat_no_seat(seat_id)
+    with SEATS_LOCK:
+        rows = HEAD_SEAT_BOARDS.get(seat["id"])
+    if rows is None:
+        return seat_error(
+            404,
+            "no_board",
+            f"the board of `{seat_id}` is on `{seat['box']}`; this store holds none for it",
+        )
+    chosen = rows if all_rows else [r for r in rows if seat_is_open(r)]
+    return 200, {"seat": seat["id"], "rows": [dict(r) for r in chosen]}
+
+
+def head_seat_read(seat_id, since=0, last=None):
+    seat = seat_find(seat_id)
+    if seat is None:
+        return seat_no_seat(seat_id)
+    with SEATS_LOCK:
+        rows = [dict(m) for m in HEAD_SEAT_MESSAGES.get(seat["id"], []) if m["seq"] > since]
+        if last is not None:
+            rows = rows[-last:]
+        next_seq = HEAD_SEAT_NEXT_SEQ.get(seat["id"], 1)
+    return 200, {"messages": rows, "last_seq": next_seq - 1}
+
+
+def seat_fan(event_type, row):
+    with SEATS_LOCK:
+        subscribers = list(SEAT_SUBSCRIBERS)
+    for item in subscribers:
+        item.put((event_type, dict(row)))
+
+
+def head_seat_say(seat_id, text, author="operator", kind="operator", fan=True):
+    """One DM in the thread; a line said through the route is the operator's own voice."""
+    seat = seat_find(seat_id)
+    if seat is None:
+        return seat_no_seat(seat_id)
+    with SEATS_LOCK:
+        state = HEAD_SEAT_MESSAGES.setdefault(seat["id"], [])
+        seq = HEAD_SEAT_NEXT_SEQ.get(seat["id"], 1)
+        HEAD_SEAT_NEXT_SEQ[seat["id"]] = seq + 1
+        to = "operator" if author != "operator" else seat["name"]
+        row = {
+            "seq": seq,
+            "ts": int(time.time()),
+            "room": "dm",
+            "author": author,
+            "kind": kind,
+            "to": to,
+            "thread": None,
+            "text": text,
+        }
+        state.append({k: v for k, v in row.items() if k != "room"})
+    if fan:
+        seat_fan("message", row)
+    return 201, {"seq": seq}
+
+
+def head_seat_board_set(seat_id, rows, fan=True):
+    seat = seat_find(seat_id)
+    if seat is None:
+        return seat_no_seat(seat_id)
+    with SEATS_LOCK:
+        HEAD_SEAT_BOARDS[seat["id"]] = [dict(r) for r in rows]
+    if fan:
+        open_rows = [dict(r) for r in rows if seat_is_open(r)]
+        seat_fan("board", {"seat": seat["id"], "rows": open_rows})
+    return 200, {"seat": seat["id"], "rows": [dict(r) for r in rows]}
+
+
+def seed_head_seats(payload):
+    """The spec seeds the roster, each local board and each DM thread, as head-api holds them."""
+    global HEAD_SEAT_UNREACHABLE
+    payload = payload or {}
+    with SEATS_LOCK:
+        HEAD_SEATS.clear()
+        HEAD_SEAT_BOARDS.clear()
+        HEAD_SEAT_MESSAGES.clear()
+        HEAD_SEAT_NEXT_SEQ.clear()
+        HEAD_SEAT_UNREACHABLE = bool(payload.get("unreachable"))
+        for entry in payload.get("seats") or []:
+            seat_id = entry.get("id")
+            if not isinstance(seat_id, str) or not seat_id:
+                continue
+            seat = {
+                "id": seat_id,
+                "name": entry.get("name") or seat_id,
+                "kind": entry.get("kind") or "session",
+                "box": entry.get("box") or seat_id.split("/")[0],
+                "live": bool(entry.get("live", True)),
+                "who": entry.get("who") or entry.get("name") or seat_id,
+                "last_activity_ms": entry.get("last_activity_ms"),
+            }
+            if entry.get("subagent"):
+                seat["subagent"] = True
+            HEAD_SEATS.append(seat)
+            HEAD_SEAT_MESSAGES[seat_id] = []
+            HEAD_SEAT_NEXT_SEQ[seat_id] = 1
+        for seat_id, rows in (payload.get("boards") or {}).items():
+            HEAD_SEAT_BOARDS[seat_id] = [dict(r) for r in rows]
+        for seat_id, rows in (payload.get("messages") or {}).items():
+            for row in rows:
+                seq = HEAD_SEAT_NEXT_SEQ.get(seat_id, 1)
+                HEAD_SEAT_NEXT_SEQ[seat_id] = seq + 1
+                HEAD_SEAT_MESSAGES.setdefault(seat_id, []).append(
+                    {
+                        "seq": row.get("seq", seq),
+                        "ts": row.get("ts", int(time.time())),
+                        "author": row.get("author") or "operator",
+                        "kind": row.get("kind") or "operator",
+                        "to": row.get("to"),
+                        "thread": row.get("thread"),
+                        "text": row.get("text") or "",
+                    }
+                )
+    return {"seats": head_seat_rows(True)}
+
+
+def seat_query_int(query, name):
+    """(number, bad): a query's whole number, or that it was present and not one."""
+    raw = (query.get(name) or [""])[0]
+    if raw == "":
+        return None, False
+    return (int(raw), False) if raw.isdigit() else (None, True)
+
+
 # ---------------------------------------------------------------- MCP
 
 CAD_TOOLS = [
@@ -2391,6 +2673,72 @@ class Handler(BaseHTTPRequestHandler):
                     ROOM_SUBSCRIBERS.remove(inbox)
         self.close_connection = True
 
+    def seats_route(self, path, query):
+        """The coordinator's seats as a chat reads them: the roster, one seat's board and DM thread."""
+        if not head_token(self):
+            return self.send_json({"error": {"message": "no token"}}, 401)
+        if not head_is_owner(self):
+            return self.send_fixture("sessions-403-not-owner.json")
+        if HEAD_SEAT_UNREACHABLE:
+            return self.send_json(ROOM_UNREACHABLE, 503)
+        if path == "/head/v1/seats":
+            all_seats = (query.get("all") or [""])[0] in ("1", "true")
+            return self.send_json({"seats": head_seat_rows(all_seats)})
+        if path == "/head/v1/seats/events":
+            return self.seat_events_stream()
+        match = HEAD_SEAT_PATH.match(path)
+        if match is None:
+            return self.send_json(
+                {"error": {"code": "no_seat", "message": f"no seat route {path}"}}, 404
+            )
+        seat_id = unquote(match.group(1))
+        if match.group(2) == "todos":
+            all_rows = (query.get("all") or [""])[0] in ("1", "true")
+            status, payload = head_seat_todos(seat_id, all_rows)
+            return self.send_json(payload, status)
+        since, bad_since = seat_query_int(query, "since")
+        last, bad_last = seat_query_int(query, "last")
+        if bad_since or bad_last:
+            return self.send_json(
+                {"error": {"code": "invalid_query", "message": "the query value must be a whole number"}},
+                400,
+            )
+        status, payload = head_seat_read(seat_id, since or 0, last)
+        return self.send_json(payload, status)
+
+    def seat_events_stream(self):
+        """DMs as `event: message` and a board that moved as `event: board`, with a keepalive comment
+        every 15 s. A line said through the route is fanned to every open stream here."""
+        inbox = queue.Queue()
+        with SEATS_LOCK:
+            SEAT_SUBSCRIBERS.append(inbox)
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream")
+        self.send_header("Cache-Control", "no-cache")
+        self.send_header("Connection", "close")
+        self.end_headers()
+        try:
+            while True:
+                try:
+                    item = inbox.get(timeout=SEAT_KEEPALIVE_S)
+                except queue.Empty:
+                    self.wfile.write(b": keepalive\n\n")
+                else:
+                    if item is None:
+                        break
+                    event_type, row = item
+                    self.wfile.write(
+                        f"event: {event_type}\ndata: {json.dumps(row)}\n\n".encode()
+                    )
+                self.wfile.flush()
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+        finally:
+            with SEATS_LOCK:
+                if inbox in SEAT_SUBSCRIBERS:
+                    SEAT_SUBSCRIBERS.remove(inbox)
+        self.close_connection = True
+
     def do_GET(self):
         path = self.path.split("?")[0]
         query = parse_qs(urlparse(self.path).query)
@@ -2440,6 +2788,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json({"cards": list(HEAD_CARDS.get(model, []))})
         if path == "/head/v1/rooms" or path.startswith("/head/v1/rooms/"):
             return self.rooms_route(path, query)
+        if path == "/head/v1/seats" or path.startswith("/head/v1/seats/"):
+            return self.seats_route(path, query)
         session, tail = session_route(path)
         if session is not None:
             if not (self.headers.get("Authorization") or "").startswith("Bearer "):
@@ -2531,16 +2881,31 @@ class Handler(BaseHTTPRequestHandler):
         return None
 
     def do_POST(self):
+        global HEAD_SEAT_UNREACHABLE
         path = self.path.split("?")[0]
         body = self.read_body()
         self.record(body if isinstance(body, dict) else {"bytes": len(body)})
         if path in ("/v1/chat/completions", "/head/v1/chat/completions"):
             model = body.get("model") or "mock-chat"
             if is_follow_request(body):
-                # The follow-on of an answered card: no prompt, the rest of that turn (nothing, once
-                # the session has run out of turn). It only ever streams.
+                # The follow-on of an answered card or a long turn: no prompt, the rest of that turn
+                # (nothing, once the session has run out of turn). It only ever streams.
                 if not body.get("stream"):
                     return self.send_json({"error": "follow_needs_stream"}, 400)
+                with LONG_TURN_LOCK:
+                    long = HEAD_LONG_TURN.get(model)
+                    if long is not None:
+                        step = long["step"] + 1
+                        marker = long["marker"]
+                        if step >= len(LONG_TURN_PARTS[marker]) - 1:
+                            HEAD_LONG_TURN.pop(model, None)
+                        else:
+                            HEAD_LONG_TURN[model] = {"marker": marker, "step": step}
+                        long_text = long_turn_text(marker, step)
+                    else:
+                        long_text = None
+                if long_text is not None:
+                    return self.stream(completion_chunks(model, None, long_text, None))
                 served = FOLLOWS.get(model, 0)
                 FOLLOWS[model] = served + 1
                 # The rest of the turn only while one is running; an idle follow is one empty delta,
@@ -2552,7 +2917,20 @@ class Handler(BaseHTTPRequestHandler):
                     HEAD_TURN_LIVE.discard(model)
                 return self.stream(follow_chunks(model, FOLLOW_TEXT if live else ""))
             if path.startswith("/head"):
-                golden = completion_golden(last_user_text(body.get("messages")).strip())
+                prompt_text = last_user_text(body.get("messages"))
+                long_marker = next(
+                    (m for m in sorted(LONG_TURN_PARTS, key=len, reverse=True) if m in prompt_text),
+                    None,
+                )
+                if long_marker is not None:
+                    # A turn that outlives the stream deadline: its first step, then the notice.
+                    with LONG_TURN_LOCK:
+                        HEAD_LONG_TURN[model] = {"marker": long_marker, "step": 0}
+                    long_text = long_turn_text(long_marker, 0)
+                    if body.get("stream"):
+                        return self.stream(completion_chunks(model, None, long_text, None))
+                    return self.send_json(completion_json(model, None, long_text, None))
+                golden = completion_golden(prompt_text.strip())
                 if golden is not None and body.get("stream"):
                     # head-api's own answer to a turn that changed a file or made media, event for event.
                     record_media(model, golden_content(golden, model))
@@ -2763,6 +3141,47 @@ class Handler(BaseHTTPRequestHandler):
                 thread=(body or {}).get("thread"),
             )
             return self.send_json({"seq": said["seq"]}, 201)
+        seat_path = HEAD_SEAT_PATH.match(path)
+        if seat_path is not None and seat_path.group(2) == "messages":
+            if not head_token(self):
+                return self.send_json({"error": {"message": "no token"}}, 401)
+            if not head_is_owner(self):
+                return self.send_fixture("sessions-403-not-owner.json")
+            if HEAD_SEAT_UNREACHABLE:
+                return self.send_json(ROOM_UNREACHABLE, 503)
+            text = (body or {}).get("text") if isinstance(body, dict) else None
+            if not isinstance(text, str) or not text.strip():
+                return self.send_json(
+                    {
+                        "error": {
+                            "code": "invalid_request",
+                            "message": "`text` is required: the line to say to the seat",
+                        }
+                    },
+                    400,
+                )
+            status, payload = head_seat_say(unquote(seat_path.group(1)), text.strip())
+            return self.send_json(payload, status)
+        if path == "/_mock/head/seats":
+            # The spec seeds the roster, each local board and each DM thread.
+            return self.send_json(seed_head_seats(body))
+        if path == "/_mock/head/seat-board":
+            # A board that moved while the spec watches: stored, and said as `event: board`.
+            status, payload = head_seat_board_set(
+                (body or {}).get("seat") or "", (body or {}).get("rows") or []
+            )
+            return self.send_json(payload, status)
+        if path == "/_mock/head/seat-message":
+            # A DM the seat says back while the spec watches: stored, and said as `event: message`.
+            seat_id = (body or {}).get("seat") or ""
+            seat = seat_find(seat_id)
+            status, payload = head_seat_say(
+                seat_id,
+                (body or {}).get("text") or "",
+                author=(body or {}).get("author") or (seat["name"] if seat else seat_id),
+                kind=(body or {}).get("kind") or ("session" if seat and seat["kind"] == "session" else "external"),
+            )
+            return self.send_json(payload, status)
         if path == "/_mock/head/sessions":
             # The spec seeds the store: the rows head-api holds, live ones and stored ones.
             seed_head_sessions((body or {}).get("sessions") or [])
@@ -2861,6 +3280,8 @@ class Handler(BaseHTTPRequestHandler):
                 HEAD_FOLLOW.clear()
                 HEAD_TURN_LIVE.clear()
                 FOLLOWS.clear()
+                with LONG_TURN_LOCK:
+                    HEAD_LONG_TURN.clear()
                 HEAD_TOOL.clear()
                 HEAD_TOOL.update(HEAD_TOOL_DEFAULT)
                 HEAD_TOOL_FULL = None
@@ -2889,7 +3310,11 @@ class Handler(BaseHTTPRequestHandler):
                     inbox.put(None)
                 global HEAD_ROOM_UNREACHABLE, HEAD_ROOM_WHO
                 HEAD_ROOM_UNREACHABLE = False
-                HEAD_ROOM_WHO = True
+            with SEATS_LOCK:
+                for inbox in SEAT_SUBSCRIBERS:
+                    inbox.put(None)
+                HEAD_SEAT_UNREACHABLE = False
+            reset_head_seats()
             return self.send_json({"ok": True})
         if path.startswith("/push"):
             # A push service only relays: it answers 201 and keeps the encrypted body in the log.

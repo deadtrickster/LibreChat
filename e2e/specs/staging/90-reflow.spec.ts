@@ -410,6 +410,89 @@ async function openRoomsPanel(page: Page) {
   await expect(panel).toBeVisible();
 }
 
+/** The coordinator's seats as the Boards panel shows them: two seats, a long row and a long DM. */
+const BOARD_SEAT = 'box2/cc-2e4a9c1b-8f3d-4a11-9b2c-0123456789ab';
+const BOARD_SESSION = 'box2/s-head-seats';
+const BOARDS_SEED = {
+  seats: [
+    {
+      id: BOARD_SEAT,
+      name: 'cc@box2',
+      kind: 'cc-seat',
+      box: 'box2',
+      live: true,
+      who: `cc@box2 · ${prose(BODY_200, 120)}`,
+    },
+    {
+      id: BOARD_SESSION,
+      name: 'sess@box2',
+      kind: 'session',
+      box: 'box2',
+      live: false,
+      who: 'sess@box2 · shipping the seats',
+    },
+  ],
+  boards: {
+    [BOARD_SEAT]: [
+      {
+        content: prose(BODY_200, 160),
+        status: 'in_progress',
+        by: 'model',
+        when: null,
+        needs: [{ kind: 'row', content: 'write the golden' }],
+      },
+      { content: 'review the routes', status: 'pending', by: 'operator', when: null, needs: [] },
+    ],
+    [BOARD_SESSION]: [
+      { content: 'ship the seats list', status: 'pending', by: 'model', when: null, needs: [] },
+    ],
+  },
+  messages: {
+    [BOARD_SEAT]: [
+      { author: 'operator', kind: 'operator', to: 'cc@box2', text: ROOM_LINE_URL },
+      {
+        author: 'cc@box2',
+        kind: 'external',
+        to: 'operator',
+        text: 'Какую базу данных использовать для миграции артефактов?',
+      },
+    ],
+  },
+};
+
+/** The seats the panel shows, seeded after the reset that `seed` just did. */
+async function seedBoards(mock: APIRequestContext) {
+  const seeded = await mock.post('/_mock/head/seats', { data: BOARDS_SEED });
+  expect(seeded.ok(), `seed seats: ${seeded.status()}`).toBeTruthy();
+}
+
+const boardsPanel = (page: Page) => page.getByTestId('letibot-boards-panel');
+
+/** Open the boards panel: the rail's button where it is drawn, the drawer's switcher below it. */
+async function openBoardsPanel(page: Page) {
+  const panel = boardsPanel(page);
+  const rail = page.getByTestId('nav-panel-letibot-boards');
+  const mounted = await rail
+    .waitFor({ state: 'attached', timeout: 15_000 })
+    .then(() => true)
+    .catch(() => false);
+  if (mounted && (await rail.isVisible().catch(() => false))) {
+    if (!(await panel.isVisible().catch(() => false))) {
+      await rail.click();
+    }
+  } else {
+    await page.getByTestId('header-open-sidebar-button').click();
+    await page.getByTestId('panel-switcher-button').click();
+    const item = page.locator('[role^="menuitem"]', { hasText: 'Boards' });
+    await expect(item).toBeVisible();
+    await item.click();
+    /* The popover fades out rather than leaving at once, and Playwright ignores opacity: wait
+     * for it to leave the DOM, or the shot carries the menu painted over the panel. */
+    await expect(page.locator('[role="menu"]').filter({ hasText: 'Boards' })).toBeHidden();
+  }
+  await expect(panel).toBeVisible();
+}
+
 /**
  * The session's own controls, read the way a person reads them: the native selector is the SESSION
  * picker (it says "Session" and names the seat), and the two chips show the LLM the session runs
@@ -1011,6 +1094,30 @@ const FEATURES: Feature[] = [
     before: (mock) => seedRoomsState(mock, [], { unreachable: true }),
     arrange: openRoomsPanel,
     surface: roomsPanel,
+    layers: chatLayers,
+  },
+  {
+    id: 'boards-list',
+    chat: 'tool',
+    live: true,
+    cards: {},
+    before: seedBoards,
+    arrange: openBoardsPanel,
+    surface: boardsPanel,
+    layers: chatLayers,
+  },
+  {
+    id: 'boards-seat',
+    chat: 'tool',
+    live: true,
+    cards: {},
+    before: seedBoards,
+    arrange: async (page) => {
+      await openBoardsPanel(page);
+      await page.getByTestId('letibot-seat-row').first().click();
+      await expect(page.getByTestId('letibot-seat-messages')).toBeVisible();
+    },
+    surface: boardsPanel,
     layers: chatLayers,
   },
   {
