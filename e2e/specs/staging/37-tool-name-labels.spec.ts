@@ -124,10 +124,10 @@ test('a letibot tool row names a brave search in words and opens its output, not
       await button.click();
       /* A letibot tool row's expanded body is its payload panel — what the call returned, in its
          own named region — not the host's detail header, and no raw id comes on screen. */
-      const payload = page.getByTestId('letibot-tool-payload').first();
+      const payload = page.getByTestId('tool-payload').first();
       await expect(payload, 'the row opens its payload panel').toBeVisible();
       await expect(
-        payload.getByTestId('letibot-tool-output-text'),
+        payload.getByTestId('tool-payload-output-text'),
         'the payload is what the call returned',
       ).toContainText('three results');
       const expanded = await page.locator('body').innerText();

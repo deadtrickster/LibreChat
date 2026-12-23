@@ -218,7 +218,7 @@ type Feature = {
  */
 async function expandPanel(page: Page): Promise<Locator> {
   const tool = page.getByTestId('letibot-tool').first();
-  const payload = tool.getByTestId('letibot-tool-payload');
+  const payload = tool.getByTestId('tool-payload');
   if (!(await payload.isVisible().catch(() => false))) {
     await tool.getByTestId('tool-call').click();
   }
@@ -256,50 +256,46 @@ async function pressUntil(page: Page, testId: string, landed: Locator): Promise<
   await expect(landed).toBeVisible();
 }
 
-/** Load the whole call from the arguments' own control, and wait for the answer to land. */
-async function loadFullFromArgs(page: Page) {
-  await pressUntil(page, 'letibot-tool-args-load-full', page.getByTestId('letibot-tool-gone'));
+/** Load the whole call from the panel's own control, and wait for the answer to land. */
+async function loadFull(page: Page) {
+  await pressUntil(page, 'tool-payload-load-full', page.getByTestId('tool-payload-gone'));
 }
 
 const FEATURES: Feature[] = [
   {
     id: 'payload-spilled',
     chat: 'spilled',
-    surface: (page) => page.getByTestId('letibot-tool-payload').first(),
+    surface: (page) => page.getByTestId('tool-payload').first(),
   },
   {
     id: 'payload-loaded',
     chat: 'spilled',
     arrange: async (page) => {
-      await loadFullFromArgs(page);
+      await loadFull(page);
     },
-    surface: (page) => page.getByTestId('letibot-tool-payload').first(),
+    surface: (page) => page.getByTestId('tool-payload').first(),
   },
   {
     id: 'payload-args-folded',
     chat: 'long',
-    surface: (page) => page.getByTestId('letibot-tool-payload').first(),
+    surface: (page) => page.getByTestId('tool-payload').first(),
   },
   {
     id: 'payload-args-all',
     chat: 'long',
     arrange: async (page) => {
-      await page.getByTestId('letibot-tool-args-show-all').click();
-      await expect(page.getByTestId('letibot-tool-args-show-all')).toHaveCount(0);
+      await page.getByTestId('tool-payload-args-show-all').click();
+      await expect(page.getByTestId('tool-payload-args-show-all')).toHaveCount(0);
     },
-    surface: (page) => page.getByTestId('letibot-tool-payload').first(),
+    surface: (page) => page.getByTestId('tool-payload').first(),
   },
   {
     id: 'payload-refused',
     chat: 'unknown',
     arrange: async (page) => {
-      await pressUntil(
-        page,
-        'letibot-tool-output-load-full',
-        page.getByTestId('letibot-tool-refusal'),
-      );
+      await pressUntil(page, 'tool-payload-load-full', page.getByTestId('tool-payload-refusal'));
     },
-    surface: (page) => page.getByTestId('letibot-tool-payload').first(),
+    surface: (page) => page.getByTestId('tool-payload').first(),
   },
 ];
 
@@ -416,42 +412,36 @@ test('a spilled call shows its preview, and Load full answers what head-api kept
     const payload = await expandPanel(s.page);
 
     // The fence's own preview: the arguments as the bounded raw text, and the output it kept.
-    const args = payload.getByTestId('letibot-tool-args-text');
+    const args = payload.getByTestId('tool-payload-args-text');
     await expect(args).toHaveText(SPILLED_FENCE.args);
-    await expect(payload.getByTestId('letibot-tool-args-size')).toHaveText('2 KB');
-    await expect(payload.getByTestId('letibot-tool-output-text')).toHaveText(SPILLED_FENCE.output);
-    await expect(payload.getByTestId('letibot-tool-output-size')).toHaveText('11 KB');
-    // Both halves were cut, so both offer the read; nothing is loaded yet.
-    await expect(payload.getByTestId('letibot-tool-args-load-full')).toBeVisible();
-    await expect(payload.getByTestId('letibot-tool-output-load-full')).toBeVisible();
-    await expect(payload.getByTestId('letibot-tool-gone')).toHaveCount(0);
+    await expect(payload.getByTestId('tool-payload-output-text')).toHaveText(SPILLED_FENCE.output);
+    await expect(payload.getByTestId('tool-payload-output-size')).toHaveText('11 KB');
+    // Both halves were cut, so the one control offers the read and names the whole's size.
+    const load = payload.getByTestId('tool-payload-load-full');
+    await expect(load).toBeVisible();
+    await expect(load).toHaveText('Load full (11 KB)');
+    await expect(payload.getByTestId('tool-payload-gone')).toHaveCount(0);
 
-    await pressUntil(
-      s.page,
-      'letibot-tool-args-load-full',
-      s.page.getByTestId('letibot-tool-gone'),
-    );
+    await pressUntil(s.page, 'tool-payload-load-full', s.page.getByTestId('tool-payload-gone'));
     // The golden is the answer: its whole output, its arguments as the object, and `full: false`.
-    await expect(payload.getByTestId('letibot-tool-gone')).toBeVisible();
-    await expect(payload.getByTestId('letibot-tool-args-text')).toHaveText(
+    await expect(payload.getByTestId('tool-payload-gone')).toBeVisible();
+    await expect(payload.getByTestId('tool-payload-args-text')).toHaveText(
       JSON.stringify(SPILL_GOLDEN.body.args, null, 2),
     );
-    await expect(payload.getByTestId('letibot-tool-args-size')).toHaveText('18 B');
-    await expect(payload.getByTestId('letibot-tool-output-text')).toHaveText(
+    await expect(payload.getByTestId('tool-payload-output-text')).toHaveText(
       (SPILL_GOLDEN.body as Payload).output,
     );
-    await expect(payload.getByTestId('letibot-tool-output-size')).toHaveText('11 KB');
-    await expect(payload.getByTestId('letibot-tool-gone')).toHaveText(
+    await expect(payload.getByTestId('tool-payload-output-size')).toHaveText('11 KB');
+    await expect(payload.getByTestId('tool-payload-gone')).toHaveText(
       'The spilled output is gone; this is what the row kept',
     );
-    await expect(payload.getByTestId('letibot-tool-args-load-full')).toHaveCount(0);
-    await expect(payload.getByTestId('letibot-tool-output-load-full')).toHaveCount(0);
+    await expect(payload.getByTestId('tool-payload-load-full')).toHaveCount(0);
 
     // The whole output copies as plain text.
-    await payload.getByTestId('letibot-tool-output-copy').click();
+    await payload.getByTestId('tool-payload-output-copy').click();
     const copied = await s.page.evaluate(() => navigator.clipboard.readText());
     expect(copied).toBe((SPILL_GOLDEN.body as Payload).output);
-    await expect(payload.getByTestId('letibot-tool-output-copy')).toHaveAttribute(
+    await expect(payload.getByTestId('tool-payload-output-copy')).toHaveAttribute(
       'aria-label',
       'Copied',
     );
@@ -473,28 +463,28 @@ test('long arguments fold at eight lines, and Load full answers the whole call',
   try {
     await openChat(s, seats!.long);
     const payload = await expandPanel(s.page);
-    const args = payload.getByTestId('letibot-tool-args-text');
+    const args = payload.getByTestId('tool-payload-args-text');
     const lines = JSON.stringify(LONG_ARGS, null, 2).split('\n');
     expect(lines.length).toBeGreaterThan(COLLAPSED_ARG_LINES);
 
     await expect(args).toHaveText(lines.slice(0, COLLAPSED_ARG_LINES).join('\n'));
-    const showAll = payload.getByTestId('letibot-tool-args-show-all');
+    const showAll = payload.getByTestId('tool-payload-args-show-all');
     await expect(showAll).toHaveText(`Show all ${lines.length} lines`);
     await showAll.click();
     await expect(args).toHaveText(lines.join('\n'));
     await expect(showAll).toHaveCount(0);
 
     // The output was cut; the seeded whole call answers with every line it kept.
-    await expect(payload.getByTestId('letibot-tool-output-load-full')).toBeVisible();
+    await expect(payload.getByTestId('tool-payload-load-full')).toBeVisible();
     await pressUntil(
       s.page,
-      'letibot-tool-output-load-full',
-      payload.getByTestId('letibot-tool-output-text').filter({ hasText: '412 passed in 3.1s' }),
+      'tool-payload-load-full',
+      payload.getByTestId('tool-payload-output-text').filter({ hasText: '412 passed in 3.1s' }),
     );
-    await expect(payload.getByTestId('letibot-tool-output-text')).toHaveText(LONG_WHOLE.output);
-    await expect(payload.getByTestId('letibot-tool-output-load-full')).toHaveCount(0);
+    await expect(payload.getByTestId('tool-payload-output-text')).toHaveText(LONG_WHOLE.output);
+    await expect(payload.getByTestId('tool-payload-load-full')).toHaveCount(0);
     // The whole call is whole: no spill note.
-    await expect(payload.getByTestId('letibot-tool-gone')).toHaveCount(0);
+    await expect(payload.getByTestId('tool-payload-gone')).toHaveCount(0);
     await expectAlive(s);
   } finally {
     await mock.dispose();
@@ -511,21 +501,17 @@ test('a call the session does not hold is one refusal line, and the preview stay
   try {
     await openChat(s, seats!.unknown);
     const payload = await expandPanel(s.page);
-    const load = payload.getByTestId('letibot-tool-output-load-full');
+    const load = payload.getByTestId('tool-payload-load-full');
     await expect(load).toBeVisible();
-    await pressUntil(
-      s.page,
-      'letibot-tool-output-load-full',
-      payload.getByTestId('letibot-tool-refusal'),
-    );
+    await pressUntil(s.page, 'tool-payload-load-full', payload.getByTestId('tool-payload-refusal'));
 
     // head-api's own sentence, not a status line: the golden is what the route relayed.
-    const refusal = payload.getByTestId('letibot-tool-refusal');
+    const refusal = payload.getByTestId('tool-payload-refusal');
     await expect(refusal).toHaveText(NO_CALL_GOLDEN.body.error.message);
     await expect(refusal).toContainText('holds no tool call `call_read_elses`');
     await expect(refusal).toHaveAttribute('role', 'alert');
     // What the fence kept is still on screen, and the control can be pressed again.
-    await expect(payload.getByTestId('letibot-tool-output-text')).toHaveText(UNKNOWN_FENCE.output);
+    await expect(payload.getByTestId('tool-payload-output-text')).toHaveText(UNKNOWN_FENCE.output);
     await expect(load).toBeEnabled();
     await expectAlive(s);
   } finally {
@@ -544,11 +530,11 @@ test('an edit row keeps its diff cards and shows its arguments, not its output',
     await openChat(s, seats!.edit);
     const tool = s.page.getByTestId('letibot-tool').first();
     const payload = await expandPanel(s.page);
-    await expect(payload.getByTestId('letibot-tool-args-text')).toHaveText(
+    await expect(payload.getByTestId('tool-payload-args-text')).toHaveText(
       JSON.stringify(EDIT_FENCE.args, null, 2),
     );
     // An edit's files are the cards under the row; the raw output would say it twice.
-    await expect(payload.getByTestId('letibot-tool-output')).toHaveCount(0);
+    await expect(payload.getByTestId('tool-payload-output')).toHaveCount(0);
     const cards = tool.getByTestId('letibot-diff');
     await expect(cards).toHaveCount(1);
     await expect(cards.first()).toHaveAttribute('data-file-path', DEEP_PATH);
