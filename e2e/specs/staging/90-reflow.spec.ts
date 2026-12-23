@@ -536,7 +536,7 @@ const FEATURES: Feature[] = [
     live: true,
     cards: {},
     arrange: (page) => setToolExpanded(page, false),
-    surface: (page) => page.getByTestId('letibot-tool').first(),
+    surface: (page) => page.getByTestId('attachment-group').first(),
     layers: chatLayers,
   },
   {
@@ -545,7 +545,7 @@ const FEATURES: Feature[] = [
     live: true,
     cards: {},
     arrange: (page) => setToolExpanded(page, true),
-    surface: (page) => page.getByTestId('letibot-tool').first(),
+    surface: (page) => page.getByTestId('attachment-group').first(),
     layers: chatLayers,
   },
   {
@@ -676,7 +676,7 @@ const FEATURES: Feature[] = [
     live: true,
     cards: {},
     arrange: (page) => settleMedia(page),
-    surface: (page) => page.getByTestId('letibot-tool').first(),
+    surface: (page) => page.getByTestId('attachment-group').first(),
     layers: chatLayers,
     // A file name may cut to an ellipsis inside its row.
     allowEllipsis: (page) => [
