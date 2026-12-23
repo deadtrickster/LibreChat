@@ -1,12 +1,13 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { ReactNode } from 'react';
 import copy from 'copy-to-clipboard';
 import { Constants } from 'librechat-data-provider';
 import { CopyButton } from '@librechat/chat/components';
 import type { TStartupConfig } from 'librechat-data-provider';
-import { useGetStartupConfig } from '~/data-provider';
-import { useLocalize } from '~/hooks';
+import type { ReactNode } from 'react';
 import { clientBuildInfo } from '~/lib/pwa/clientBuild';
+import { useGetStartupConfig } from '~/data-provider';
+import { getAppTitle } from '~/utils/documentTitle';
+import { useLocalize } from '~/hooks';
 
 const UNKNOWN_PLACEHOLDER = '—';
 
@@ -130,6 +131,16 @@ function About() {
           {isCopied ? localize('com_ui_copied') : ''}
         </span>
       </div>
+
+      <a
+        className="text-text-secondary mt-4 text-xs underline"
+        href="https://librechat.ai"
+        target="_blank"
+        rel="noreferrer"
+        data-testid="about-based-on"
+      >
+        {localize('com_nav_about_based_on', { 0: getAppTitle(), 1: 'LibreChat' })}
+      </a>
     </div>
   );
 }

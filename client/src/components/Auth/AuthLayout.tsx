@@ -5,10 +5,10 @@ import { hasPublishedPolicies } from '~/utils/policies';
 import { TranslationKeys, useLocalize } from '~/hooks';
 import SocialLoginRender from './SocialLoginRender';
 import { BlinkAnimation } from './BlinkAnimation';
+import { cn, DEFAULT_APP_TITLE } from '~/utils';
 import LegalConsent from './LegalConsent';
 import { Banner } from '../Banners';
 import Footer from './Footer';
-import { cn } from '~/utils';
 
 function AuthLayout({
   children,
@@ -91,12 +91,15 @@ function AuthLayout({
     <div className="bg-surface-primary relative flex min-h-screen flex-col">
       <Banner />
       <BlinkAnimation active={isFetching}>
-        <div className="mt-6 h-10 w-full bg-cover">
+        <div className="mt-6 flex h-10 w-full items-center justify-center gap-2.5">
           <img
             src="assets/logo.svg"
-            className="h-full w-full object-contain"
-            alt={localize('com_ui_logo', { 0: startupConfig?.appTitle ?? 'LibreChat' })}
+            className="h-10 w-10 object-contain"
+            alt={localize('com_ui_logo', { 0: startupConfig?.appTitle ?? DEFAULT_APP_TITLE })}
           />
+          <span aria-hidden="true" className="text-text-primary text-2xl font-semibold">
+            {startupConfig?.appTitle ?? DEFAULT_APP_TITLE}
+          </span>
         </div>
       </BlinkAnimation>
       <DisplayError />
