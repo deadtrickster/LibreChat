@@ -28,6 +28,7 @@ const status = (over: Partial<LetibotStatusResponse> = {}): LetibotStatusRespons
   notice: null,
   context_tokens: 41234,
   context_window: 262144,
+  priority: { set: 'auto', effective: null },
   ...over,
 });
 

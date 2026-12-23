@@ -563,6 +563,45 @@ export type LetibotNotice = {
 
 export type LetibotSessionState = 'running' | 'asking' | 'idle';
 
+/**
+ * What a session's place in the queue is set to. `auto` is the daemon's own rule — the session runs
+ * interactive only while a head reports a person looking at it — and the other two words are a
+ * person overriding that rule for this one session.
+ */
+export type LetibotPrioritySet = 'auto' | 'interactive' | 'background';
+
+/**
+ * What the session's model calls are scheduled as. `batch` is the wire word for a session nobody is
+ * looking at, where `background` is the word the setting takes.
+ */
+export type LetibotPriorityEffective = 'interactive' | 'batch';
+
+/** The words `/priority` takes, in the order a menu lists them. */
+export const LETIBOT_PRIORITY_WORDS: readonly LetibotPrioritySet[] = [
+  'auto',
+  'interactive',
+  'background',
+];
+
+/**
+ * head-api's `priority` row: the word the session was set to, and what its calls are scheduled as
+ * right now. `effective` is null under `auto`, where the answer is a reading of who is looking and
+ * moves between one request and the next.
+ */
+export type LetibotPriority = {
+  set: LetibotPrioritySet;
+  effective: LetibotPriorityEffective | null;
+};
+
+/** What a session no person has touched runs as. */
+export const LETIBOT_PRIORITY_AUTO: LetibotPriority = { set: 'auto', effective: null };
+
+/** What a chat reports about its own page: whether a person has it open and in sight. */
+export type LetibotVisibilityPayload = { endpoint: string; model: string; visible: boolean };
+
+/** head-api's answer: the same word back. */
+export type LetibotVisibilityResponse = { visible: boolean };
+
 /** The session as head-api reports it: its state and the latest notice still unresolved. */
 export type LetibotSessionStatus = {
   model: string;
@@ -571,6 +610,8 @@ export type LetibotSessionStatus = {
   notice: LetibotNotice | null;
   context_tokens: number;
   context_window: number;
+  /** Absent from a head-api older than the priority route: nothing shown, nothing assumed. */
+  priority?: LetibotPriority | null;
 };
 
 /** What stops a session's turn: the session by its endpoint and model, or by the conversation. */
@@ -617,6 +658,8 @@ export type LetibotStatusResponse = {
   notice: unknown;
   context_tokens: number | null;
   context_window: number | null;
+  /** What the session is set to and scheduled as, or null when its head-api does not report it. */
+  priority: LetibotPriority | null;
 };
 
 /**
