@@ -151,7 +151,7 @@ export default function MCPBuilderPanel() {
                       ref={addButtonRef}
                       variant="ghost"
                       size="icon"
-                      className="size-8 shrink-0"
+                      className="touch:size-10 size-8 shrink-0"
                       onClick={() => setShowDialog(true)}
                       aria-label={localize('com_ui_add_mcp')}
                     >
