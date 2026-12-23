@@ -151,7 +151,7 @@ it.each([
   ['edit', translation.com_ui_edit, '{"query":"updated"}', 'editedArguments'],
 ] as const)('submits the existing tool card %s decision', async (decision, label, text, field) => {
   mount(tools());
-  expect(screen.getByText('search')).toBeInTheDocument();
+  expect(screen.getByText('Search')).toBeInTheDocument();
   await userEvent.click(screen.getByRole('button', { name: label }));
   if (text)
     fireEvent.change(screen.getByRole('textbox', { name: label }), { target: { value: text } });
@@ -439,3 +439,21 @@ it('keeps long-lived decisions available across chunks and removes them at the r
     jest.useRealTimers();
   }
 });
+
+/** The panel heading is a chat surface: the id the call carried is its tooltip. */
+it.each(['brave_web_search', 'brave_web_search_mcp_brave-search'])(
+  'titles a pending %s by its label, never by its raw id',
+  (name) => {
+    const review = tools();
+    const payload = review.pendingAction?.payload;
+    if (!payload || payload.type !== 'tool_approval') throw new Error('missing fixture');
+    payload.action_requests = [{ name, arguments: { query: 'letibot' }, tool_call_id: 'call-1' }];
+    payload.review_configs = [
+      { action_name: name, tool_call_id: 'call-1', allowed_decisions: ['approve', 'reject'] },
+    ];
+    mount(review);
+    const heading = screen.getByRole('heading', { level: 2 });
+    expect(heading).toHaveTextContent('Web Search');
+    expect(heading).toHaveAttribute('title', name);
+  },
+);
