@@ -114,6 +114,9 @@ function fixture({
       config: {
         balance: { enabled: true },
         memory: { disabled: true },
+        /* Every interactive agent is offered ask by default; its definition alone would fill
+           this fixture's 512-token window, so the deployment kill switch turns it off. */
+        filteredTools: ['ask_user_question'],
         endpoints: {
           agents: { askUserQuestion: { enabled: false }, toolApproval: { enabled: false } },
         },
