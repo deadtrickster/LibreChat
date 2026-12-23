@@ -74,16 +74,39 @@ export type ApprovalResumeResponse = {
   streamId?: string;
 };
 
-export const approvalCards = (page: Page) => messagesView(page).getByTestId('tool-approval');
-export const approvalCard = (page: Page, toolCallId: string) =>
-  messagesView(page).locator(`[data-testid="tool-approval"][data-tool-call-id="${toolCallId}"]`);
-export const composerApprovalPanel = (page: Page) => page.locator('#pending-tool-approval-panel');
+/** The pinned card above the composer: a paused run's calls are decided here. */
+export const cardDock = (page: Page) => page.getByTestId('card-dock');
+export const approvalPanel = (page: Page) => cardDock(page).getByTestId('card-panel');
+/** One transcript line per paused call; an open line is still waiting on a decision. */
+export const approvalLines = (page: Page) => messagesView(page).locator('[data-testid="card"]');
+export const openApprovalLines = (page: Page) =>
+  messagesView(page).locator('[data-testid="card"][data-settled="false"]');
+/** An option button by its label: the card numbers them, `1. Approve`. */
+export const cardChoice = (scope: Locator, label: string) =>
+  scope
+    .locator('[data-testid^="card-choice-"]')
+    .filter({ hasText: new RegExp(`^\\d+\\. ${label}$`) });
 
-export async function collapseComposerApproval(page: Page) {
-  const panel = composerApprovalPanel(page);
+export async function expectNoOpenApproval(page: Page) {
+  await expect(cardDock(page)).toHaveCount(0, { timeout: 30000 });
+  await expect(openApprovalLines(page)).toHaveCount(0);
+}
+
+/** Approves every paused call on the pinned card: one call resolves on Approve, a batch steps. */
+export async function approveEveryCall(page: Page) {
+  const panel = approvalPanel(page);
   await expect(panel).toBeVisible({ timeout: 30000 });
-  await panel.getByRole('button', { name: 'Collapse', exact: true }).click();
-  await expect(panel).toHaveCount(0);
+  const position = panel.getByTestId('card-call-position');
+  if ((await position.count()) === 0) {
+    await cardChoice(panel, 'Approve').click();
+    return;
+  }
+  const total = Number(/of (\d+)/.exec((await position.textContent()) ?? '')?.[1] ?? 0);
+  for (let call = 1; call <= total; call++) {
+    await expect(position).toHaveText(`Call ${call} of ${total}`);
+    await cardChoice(panel, 'Approve').click();
+  }
+  await panel.getByTestId('card-call-submit').click();
 }
 
 export function isResumeRequest(request: Request) {
@@ -141,6 +164,7 @@ export async function createAndSelectApprovalAgent(page: Page): Promise<string> 
   return agent.id;
 }
 
+/** Sends the marker prompt and returns the pinned card it pauses on. */
 export async function startApproval(
   page: Page,
   label: string,
@@ -150,17 +174,11 @@ export async function startApproval(
   const response = await sendMessage(page, `${marker}${label}`);
   expect(response.ok()).toBeTruthy();
   await expect(page).toHaveURL(/\/c\/(?!new)/, { timeout: 15000 });
-  const card = approvalCards(page).first();
-  await expect(card).toBeVisible({ timeout: 30000 });
-  await expect(card).toContainText(expectedReason);
-  /**
-   * The primary composer review opens automatically above the historical
-   * timeline card. Verify that entry point, then collapse it so these tests
-   * can keep exercising the timeline fallback without an overlay intercepting
-   * its controls. The native BYOM acceptance spec submits through the composer.
-   */
-  await collapseComposerApproval(page);
-  return card;
+  const panel = approvalPanel(page);
+  await expect(panel).toBeVisible({ timeout: 30000 });
+  await expect(panel.getByTestId('card-title')).toHaveText(expectedReason);
+  await expect(openApprovalLines(page).first()).toBeAttached();
+  return panel;
 }
 
 export async function submitAndCapture(page: Page, submit: Locator) {
@@ -197,7 +215,7 @@ export async function expectCompletedApprovalToolOutput(
   // every card in the turn and closing whatever this helper had opened.
   await expect(view.getByText(/^E2E approval outcomes:/).last()).toBeVisible({ timeout: 30000 });
 
-  const toggle = toolCall.getByRole('button', { name: /Ran approval_probe/ });
+  const toggle = toolCall.getByRole('button', { name: /^Ran / });
   // Scope exact output to its stable call id. This catches both a dropped
   // completion and an output accidentally attached to a sibling tool card.
   const toolOutput = view

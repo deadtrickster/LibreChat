@@ -144,14 +144,6 @@ async function selectAgent(page: Page, agentName: string) {
   await expect(page.getByRole('textbox', { name: 'Message input' })).toBeVisible();
 }
 
-/**
- * The composer-hosted Review panel/chip is intentionally not asserted here.
- * On the first turn, the pending-approval atom is keyed by the run's durable
- * conversation id while the composer remains bound to the new-chat sentinel
- * through the pause, in code identical to origin/dev. Mirroring the write onto
- * the sentinel did not surface that panel either, so the timeline approval
- * card is the reliable approval surface for this scenario.
- */
 test('resumes a pending tool approval with the composer usable @scenario:pending-tool-approval-resumes-the-run-with-the-composer-usable', async ({
   page,
 }) => {
@@ -174,11 +166,12 @@ test('resumes a pending tool approval with the composer usable @scenario:pending
     await expect(page).toHaveURL(/\/c\/(?!new)/, { timeout: 15000 });
 
     const messages = page.getByTestId('messages-view');
-    const approval = messages.getByTestId('tool-approval').first();
-    await expect(approval).toBeVisible({ timeout: 30000 });
-    await expect(approval).toContainText(
+    const panel = page.getByTestId('card-dock').getByTestId('card-panel');
+    await expect(panel).toBeVisible({ timeout: 30000 });
+    await expect(panel.getByTestId('card-title')).toHaveText(
       `E2E approval required before running ${APPROVAL_TOOL_ID}.`,
     );
+    await expect(messages.locator('[data-testid="card"][data-settled="false"]')).toHaveCount(1);
 
     /* The paused run must not disable the composer's searchable palette. */
     const paletteButton = page.getByRole('button', { name: 'Attach and tools', exact: true });
@@ -199,17 +192,9 @@ test('resumes a pending tool approval with the composer usable @scenario:pending
     await expect(page.getByRole('dialog', { name: /^Thinking: / })).toHaveCount(0);
     await expect(page.getByTestId('stop-generation-button')).toBeVisible();
 
-    /* The composer's review panel owns the batch submit and floats over the
-       tail of the thread, so the thread's own copy of the card sits behind it
-       and cannot be clicked. Drive the surface the user is actually looking
-       at; the timeline card is asserted above as the record of the request. */
-    const reviewPanel = page.locator('#pending-tool-approval-panel');
-    await expect(reviewPanel).toBeVisible();
-    const submit = reviewPanel.getByRole('button', { name: 'Continue', exact: true });
-    await expect(submit).toBeDisabled();
-    await reviewPanel.getByRole('button', { name: 'Approve', exact: true }).click();
-    await expect(submit).toBeEnabled();
-
+    const approve = panel
+      .locator('[data-testid^="card-choice-"]')
+      .filter({ hasText: /^\d+\. Approve$/ });
     const [resumeRequest, resumeResponse] = await Promise.all([
       page.waitForRequest(
         (request) =>
@@ -222,7 +207,7 @@ test('resumes a pending tool approval with the composer usable @scenario:pending
           new URL(candidate.url()).pathname === '/api/agents/chat/resume' &&
           candidate.status() === 200,
       ),
-      submit.click(),
+      approve.click(),
     ]);
     expect(resumeResponse.ok()).toBeTruthy();
     expect(resumeRequest.postDataJSON()).toMatchObject({

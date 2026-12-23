@@ -7,8 +7,9 @@ import {
   APPROVAL_TOOL_ID,
   APPROVAL_PROMPT_MARKER,
   uniqueLabel,
+  cardChoice,
+  approvalPanel,
   isResumeRequest,
-  composerApprovalPanel,
   clearApprovalInvocations,
   createAndSelectApprovalAgent,
   expectApprovalInvocationCount,
@@ -182,17 +183,16 @@ test.describe('remembered tool approvals', () => {
       await sendMessage(page, `${APPROVAL_PROMPT_MARKER}${label}`);
       await expect(page).toHaveURL(/\/c\/(?!new)/, { timeout: 15000 });
 
-      const panel = composerApprovalPanel(page);
+      const panel = approvalPanel(page);
       await expect(panel).toBeVisible({ timeout: 30000 });
-      await expect(panel).toContainText(APPROVAL_REASON);
-      await expect(panel.getByRole('button', { name: 'Approve' })).toBeVisible();
-      await expect(panel.getByRole('button', { name: 'Always allow' })).toHaveCount(0);
-      await expect(page.getByRole('button', { name: 'Always allow' })).toHaveCount(0);
+      await expect(panel.getByTestId('card-title')).toHaveText(APPROVAL_REASON);
+      await expect(cardChoice(panel, 'Approve')).toBeVisible();
+      await expect(cardChoice(panel, 'Always allow')).toHaveCount(0);
+      await expect(page.getByRole('button', { name: /Always allow/ })).toHaveCount(0);
 
-      await panel.getByRole('button', { name: 'Approve' }).click();
       const [response] = await Promise.all([
         page.waitForResponse((candidate) => isResumeRequest(candidate.request())),
-        panel.getByRole('button', { name: 'Continue', exact: true }).click(),
+        cardChoice(panel, 'Approve').click(),
       ]);
       expect(response.status()).toBe(200);
       const body = response.request().postDataJSON() as {
