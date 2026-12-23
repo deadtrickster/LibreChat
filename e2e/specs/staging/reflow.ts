@@ -417,7 +417,11 @@ export async function settleMediaRows(page: Page): Promise<void> {
       '[data-testid="attachment-media"] [data-testid="attachment-video"]',
   );
   for (let i = 0; i < (await items.count()); i++) {
-    await items.nth(i).scrollIntoViewIfNeeded();
+    /* An item the route refused is replaced by its own line while the row is scrolled. */
+    await items
+      .nth(i)
+      .scrollIntoViewIfNeeded()
+      .catch(() => undefined);
   }
   await expect
     .poll(
