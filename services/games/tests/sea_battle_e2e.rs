@@ -258,12 +258,13 @@ async fn the_placing_rules_come_back_as_sentences() {
         body["error"]
             .as_str()
             .unwrap()
-            .contains("place your five ships first"),
+            .contains("place your 5 ships first"),
         "{body}"
     );
 
-    // A ship index the schema bounds refuses before the game is asked.
-    let (status, body) = place(&c, &s.base, ALEX, &m, 9, (0, 0, "h")).await;
+    // A ship index the schema bounds refuses before the game is asked. The
+    // template admits ten ships, so index 10 is the first one out of range.
+    let (status, body) = place(&c, &s.base, ALEX, &m, 10, (0, 0, "h")).await;
     assert_eq!(status, 400, "{body}");
     assert!(body["error"].as_str().unwrap().contains("/ship"), "{body}");
 
