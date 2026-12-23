@@ -353,12 +353,23 @@
           return 'the server refused the move';
         }
 
+        // One result replaces the state the frame draws. A result that names no
+        // `view_kind` does not get to change which board is drawn: the game on
+        // screen stays the game on screen.
+        function setGame(next) {
+          var kind = game && game.view_kind;
+          game = next;
+          if (game && !game.view_kind && kind) {
+            game.view_kind = kind;
+          }
+        }
+
         function applyResult(result) {
           if (!result) {
             return;
           }
           if (result.structuredContent) {
-            game = result.structuredContent;
+            setGame(result.structuredContent);
           }
           if (result.isError) {
             api.error(resultText(result));
@@ -428,7 +439,7 @@
           }
           if (msg.method === 'ui/notifications/tool-result') {
             if (msg.params && msg.params.structuredContent) {
-              game = msg.params.structuredContent;
+              setGame(msg.params.structuredContent);
             }
             draw();
             return;
