@@ -18,6 +18,8 @@ export interface ConformanceCase<D extends SelectableDoc> {
   without?: () => { doc: D; path: string };
   /** A click anywhere lands on the whole content, so empty space hits too. */
   hitsAnywhere?: boolean;
+  /** What `describe(..., 'source')` adds: source lines, or a picture (an image region's crop). */
+  source?: 'excerpt' | 'crop';
 }
 
 export function runSelectableConformance<D extends SelectableDoc>(
@@ -60,9 +62,16 @@ export function runSelectableConformance<D extends SelectableDoc>(
           expect(described.kind).toBe(element.kind);
           expect(described.label).toBe(element.label);
           expect(described.excerpt).toBeUndefined();
+          expect(described.crop).toBeUndefined();
         }
         const first = type.elements(doc)[0];
-        expect(type.describe(doc, first.ref, 'source').excerpt?.length ?? 0).toBeGreaterThan(0);
+        const source = type.describe(doc, first.ref, 'source');
+        const crop = source.crop;
+        const shown =
+          c.source === 'crop'
+            ? !!crop && crop.w > 0 && crop.rgba.length === crop.w * crop.h * 4
+            : (source.excerpt?.length ?? 0) > 0;
+        expect(shown).toBe(true);
         expect(type.heading(doc).name.length).toBeGreaterThan(0);
       });
 

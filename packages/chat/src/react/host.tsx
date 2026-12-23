@@ -241,6 +241,8 @@ export type MessagePartsImageProps = {
   className?: string;
   width?: number;
   height?: number;
+  /** The stored file behind the picture, when it has one. */
+  fileId?: string;
 };
 
 /** A link to a file the run produced, which a markdown `/mnt/data/...` reference resolved to. */

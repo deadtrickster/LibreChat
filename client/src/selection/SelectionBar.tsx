@@ -39,9 +39,18 @@ function SelectionBar({ conversationId }: { conversationId?: string | null }) {
     >
       {groups.map((group) => {
         const live = group.kinds.length > 0;
-        const text = live
-          ? chipText(group.kinds, group.name)
-          : localize('com_ui_selection_changed', { 0: group.name });
+        /* One region reads by its share of the picture: `region 8% - street`. */
+        const region =
+          live && group.entries.length === 1 && group.entries[0].kind === 'region'
+            ? group.entries[0]
+            : null;
+        let text = localize('com_ui_selection_changed', { 0: group.name });
+        if (region) {
+          text = `${region.label} - ${group.name}`;
+        } else if (live) {
+          text = chipText(group.kinds, group.name);
+        }
+        const edited = live && group.entries.some((entry) => entry.edited && !entry.stale);
         return (
           <div
             key={group.key}
@@ -58,6 +67,14 @@ function SelectionBar({ conversationId }: { conversationId?: string | null }) {
             >
               {text}
             </span>
+            {edited && (
+              <span
+                className="text-text-secondary shrink-0 ps-1"
+                data-testid="selection-chip-edited"
+              >
+                {localize('com_ui_selection_edited')}
+              </span>
+            )}
             {live && (
               <button
                 type="button"
