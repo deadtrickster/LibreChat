@@ -4624,11 +4624,10 @@ export async function createRun({
      */
     let tools = agent.tools;
     let graphTools: GenericTool[] | undefined;
-    if (agentRequestsAskUserQuestion(agent)) {
-      /** The turn context's plan: a tool it switched off stays bound and refuses calls. */
-      const planned = (toolDefinitions as PlanToolDefinition[]).find(
-        (def) => def.name === ASK_USER_QUESTION_TOOL_NAME,
-      );
+    /** Every interactive top-level agent can ask the person by default; the admin kill switch
+     * (`filteredTools`/`includedTools`) still turns it off for the whole deployment. */
+    const offersAsk = hitlCapable && !isSubagent && !askToolAdminDisabled;
+    if (offersAsk || agentRequestsAskUserQuestion(agent)) {
       tools = tools?.filter(
         (tool) => (tool as { name?: string } | undefined)?.name !== ASK_USER_QUESTION_TOOL_NAME,
       );
@@ -4637,7 +4636,7 @@ export async function createRun({
         toolRegistry = new Map(toolRegistry);
         toolRegistry.delete(ASK_USER_QUESTION_TOOL_NAME);
       }
-      if (hitlCapable && !isSubagent && !askToolAdminDisabled && planned?.defer_loading !== true) {
+      if (offersAsk) {
         graphTools = [
           createAskUserQuestionTool(toolInputValidationErrors) as unknown as GenericTool,
         ];
@@ -5109,7 +5108,14 @@ export async function createRun({
    * persists when a run actually pauses, so attaching it is near-zero overhead.
    */
   const asksUserQuestions =
-    hitlCapable && !askToolAdminDisabled && agents.some(agentRequestsAskUserQuestion);
+    hitlCapable && !askToolAdminDisabled && agents.some((agent) => agent != null);
+  if (hitl || asksUserQuestions || eventActorCheckpointing) {
+    const checkpointer = await getAgentCheckpointer(
+      agentsEndpointConfig?.checkpointer,
+      conversationId ?? requestBody?.conversationId,
+    );
+    graphConfig.compileOptions = { ...graphConfig.compileOptions, checkpointer };
+  }
 
   /**
    * The run's hook registry: tool policy hooks (when approval is enabled)

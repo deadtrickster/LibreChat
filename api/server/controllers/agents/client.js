@@ -263,15 +263,9 @@ const {
   hasEntityEmbeddings,
   restoreGoogleThoughtSignatures,
   getGoogleHistoryFormatOptions,
-  excludeAssistantPrefix,
-  settleAssistantPrefix,
-  assistantFailureNotice,
-  createRunLoop,
-  processAssistantStream,
-  isTriggered,
-  readEventBinding,
-  readChatTurnState,
-  isConcurrencyExempt,
+  emitLetibotCardOpened,
+  nativeCardTitle,
+  pendingCardOfAction,
 } = require('@librechat/api');
 const {
   Run,
@@ -3740,6 +3734,23 @@ class AgentClient extends BaseClient {
       { expectedCreatedAt: this.jobCreatedAt },
     );
     this.exposedApprovalActionId = staged.pendingAction.actionId;
+    /* A paused native run raises the same card a remote fence does: the sidebar badge, the island,
+     * the tab title and web push all hear it, and the dock below the composer draws the payload
+     * the stream just sent. A pause the dock cannot draw (no approve/reject) announces nothing. */
+    const card = pendingCardOfAction(staged.pendingAction);
+    const userId = this.options.req?.user?.id;
+    if (card != null && userId && this.conversationId) {
+      try {
+        emitLetibotCardOpened({
+          userId,
+          conversationId: this.conversationId,
+          title: nativeCardTitle(card),
+          reqId: staged.pendingAction.actionId,
+        });
+      } catch (error) {
+        logger.warn('[AgentClient] card-opened listener failed', error?.message);
+      }
+    }
     logger.debug(
       `[AgentClient] Paused ${staged.streamId} for ${staged.interruptType} (action ${staged.pendingAction.actionId})`,
     );
@@ -4092,6 +4103,7 @@ class AgentClient extends BaseClient {
         resolvedProgrammaticHooks: admissionToolApprovalHooks,
         pluginHookSource: getPluginHookSource(),
         askUserQuestionAdminDisabled,
+        askUserQuestionDefaultOn: true,
         toolApprovalAllows: resolveRunToolApprovalAllows(
           agentsEConfig?.toolApproval,
           this.options.req?.resolvedConversation,
@@ -4102,6 +4114,7 @@ class AgentClient extends BaseClient {
         policy: effectiveToolApprovalPolicy,
         agents: topLevelAgents,
         askUserQuestionAdminDisabled,
+        askUserQuestionDefaultOn: true,
       });
       const pause = await resolveRunPause({
         req: this.options.req,
