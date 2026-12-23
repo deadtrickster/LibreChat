@@ -46,7 +46,7 @@ export type LetibotRoom = {
 };
 
 /** A live seat as `GET {baseURL}/rooms/who` lists it: the handle a dm is addressed to and what it is doing. */
-export type LetibotSeat = {
+export type LetibotRoomSeat = {
   name: string;
   id: string;
   seat_id: string;
@@ -79,7 +79,7 @@ export type LetibotRoomsFailure = { ok: false; status: number; code: string; mes
 export type LetibotRoomsResult = { ok: true; rooms: LetibotRoom[] } | LetibotRoomsFailure;
 
 export type LetibotRoomWhoResult =
-  | { ok: true; you: string; seats: LetibotSeat[] }
+  | { ok: true; you: string; seats: LetibotRoomSeat[] }
   | LetibotRoomsFailure;
 
 export type LetibotRoomReadResult =
@@ -231,7 +231,7 @@ function parseRoom(value: unknown): LetibotRoom | null {
   return room;
 }
 
-function parseSeat(value: unknown): LetibotSeat | null {
+function parseSeat(value: unknown): LetibotRoomSeat | null {
   if (typeof value !== 'object' || value === null) {
     return null;
   }
@@ -441,7 +441,7 @@ export async function fetchLetibotRoomWho(
   }
   const data = answer.data as { you?: unknown; seats?: unknown } | null;
   const seats = Array.isArray(data?.seats)
-    ? data.seats.map(parseSeat).filter((seat): seat is LetibotSeat => seat !== null)
+    ? data.seats.map(parseSeat).filter((seat): seat is LetibotRoomSeat => seat !== null)
     : [];
   return { ok: true, you: isPresent(data?.you) ? (data?.you as string) : '', seats };
 }
