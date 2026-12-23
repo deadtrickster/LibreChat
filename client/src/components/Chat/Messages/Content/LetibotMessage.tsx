@@ -151,6 +151,19 @@ export default function LetibotMessage({
   const endpoint =
     typeof chat?.conversation?.endpoint === 'string' ? chat.conversation.endpoint : '';
   const model = typeof chat?.conversation?.model === 'string' ? chat.conversation.model : '';
+  /** The media each fence names, built once per message: an attachment keeps its identity across
+   *  renders, so a row whose bytes failed does not ask for them again on every re-render. */
+  const attachmentsAt = useMemo(
+    () =>
+      segments.map((segment) =>
+        segment.type === 'media'
+          ? segment.media.items.map((item) =>
+              letibotMediaAttachment(item, { callId: segment.media.call_id, endpoint, model }),
+            )
+          : null,
+      ),
+    [segments, endpoint, model],
+  );
 
   if (!letibot && !hasFence && !legacy) {
     return <>{renderMarkdown(text, true)}</>;
@@ -206,9 +219,7 @@ export default function LetibotMessage({
         );
       } else if (segment.type === 'media') {
         const fence = segment.media;
-        const attachments = fence.items.map((item) =>
-          letibotMediaAttachment(item, { callId: fence.call_id, endpoint, model }),
-        );
+        const attachments = attachmentsAt[index] ?? [];
         const under =
           lastTool &&
           (fence.call_id === '' || lastTool.tool.id === '' || fence.call_id === lastTool.tool.id)
