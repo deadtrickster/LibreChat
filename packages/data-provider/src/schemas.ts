@@ -1584,6 +1584,8 @@ export const tConversationSchema = z.object({
   chatGptLabel: z.string().nullable().optional(),
   /** Server-computed sidebar ranking and the counters it is built from. */
   importanceScore: z.number().optional(),
+  /** The key the ranked list pages by: the score, or the new-chat band above every score. */
+  importanceRank: z.number().optional(),
   importanceScoredAt: z.string().optional(),
   userTurnCount: z.number().optional(),
   totalCharCount: z.number().optional(),
