@@ -5,7 +5,7 @@
 mod common;
 
 use common::*;
-use serde_json::json;
+use serde_json::{json, Value};
 
 const BOARD_URI: &str = "ui://games/board";
 
@@ -240,4 +240,61 @@ async fn the_frame_moves_through_the_host_with_the_raw_tool_names() {
     for named in ["game_move", "game_state"] {
         assert!(names.contains(&named), "{named} is not a tool");
     }
+}
+
+#[tokio::test]
+async fn a_level_solved_through_the_frame_records_moves_and_time() {
+    let srv = start_mcp("app-solve");
+    let c = client();
+    let created = call_tool(
+        &c,
+        &srv.base,
+        ALEX,
+        "game_create",
+        json!({"title": "Eggs to nests", "template": "grid-push"}),
+    )
+    .await;
+    let game_id = created["structuredContent"]["game_id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let played = call_tool(
+        &c,
+        &srv.base,
+        ALEX,
+        "game_play",
+        json!({"game_id": game_id}),
+    )
+    .await;
+    let match_id = played["structuredContent"]["match_id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let mut seq = played["structuredContent"]["seq"].as_i64().unwrap();
+    let mut last = Value::Null;
+    for dir in ["up", "right"] {
+        last = call_tool(
+            &c,
+            &srv.base,
+            ALEX,
+            "game_move",
+            json!({
+                "match_id": match_id,
+                "move": "step",
+                "args": {"dir": dir},
+                "expect_seq": seq,
+            }),
+        )
+        .await;
+        assert_eq!(last["isError"], false, "step {dir}: {last}");
+        seq = last["structuredContent"]["seq"].as_i64().unwrap();
+    }
+    let public = &last["structuredContent"]["view"]["public"];
+    assert_eq!(public["solved"], true, "the first level is two steps");
+    let rec = &public["records"][0];
+    assert_eq!(rec["steps"], 2, "the record counts the moves: {rec}");
+    assert!(
+        rec["ms"].as_i64().is_some_and(|ms| ms >= 0),
+        "the record carries the service's time: {rec}"
+    );
 }

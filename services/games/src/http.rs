@@ -903,6 +903,7 @@ fn apply_move(st: &AppState, user: &str, match_id: &str, req: &MoveReq) -> Resul
                 player: &seat.player,
                 move_name: &req.move_name,
                 args: &req.args,
+                at: crate::store::now_ms(),
             },
         )
         .map_err(ApiError::engine)?;

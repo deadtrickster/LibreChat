@@ -12,6 +12,9 @@
 use serde_json::{json, Value};
 
 mod templates_self_test;
+use games::engine::{Call, Engine};
+use games::rng::derive;
+use std::time::Duration;
 use templates_self_test::{active, attempt, run, setup, GRID_PUSH};
 
 /// (level, name, the shortest trail that solves it).
@@ -233,6 +236,51 @@ fn undo_and_restart_are_moves_and_their_counts_are_kept() {
         1,
         "the finished level keeps its record"
     );
+}
+
+#[test]
+fn a_solved_level_records_its_time_from_the_service_clock() {
+    // The clock starts at the level's first step, keeps running through an
+    // undo and a restart, and stops at the solving step.
+    let mut state = open(0);
+    assert_eq!(p(&state)["started_at"], Value::Null, "no step, no clock");
+    state = step_at(&state, "up", 10_000);
+    assert_eq!(p(&state)["started_at"], 10_000, "the first step starts it");
+    state = step_at(&state, "right", 11_000);
+    state = move_ok(&state, "undo", &json!({}));
+    state = move_ok(&state, "restart", &json!({}));
+    assert_eq!(p(&state)["started_at"], 10_000, "a restart keeps the clock");
+    state = step_at(&state, "up", 12_000);
+    state = step_at(&state, "right", 13_500);
+    assert_eq!(p(&state)["solved"], true);
+    let records = p(&state)["records"].as_array().unwrap();
+    assert_eq!(records.len(), 1);
+    assert_eq!(records[0]["ms"], 3_500, "first step to the solving step");
+    assert_eq!(records[0]["steps"], 2);
+
+    state = move_ok(&state, "next", &json!({}));
+    assert_eq!(
+        p(&state)["started_at"],
+        Value::Null,
+        "a new level, a new clock"
+    );
+}
+
+fn step_at(state: &Value, dir: &str, at: i64) -> Value {
+    Engine::new()
+        .call(
+            GRID_PUSH,
+            derive(1, 1, "run"),
+            Duration::from_millis(200),
+            Call::Run {
+                state,
+                player: "p0",
+                move_name: "step",
+                args: &json!({ "dir": dir }),
+                at,
+            },
+        )
+        .unwrap_or_else(|e| panic!("step {dir} at {at}: {}", e.action_message()))
 }
 
 fn open(level: usize) -> Value {

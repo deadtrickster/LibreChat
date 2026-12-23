@@ -77,6 +77,9 @@ pub enum Call<'a> {
         player: &'a str,
         move_name: &'a str,
         args: &'a Value,
+        /// The service's clock for this move, in ms since the epoch. The
+        /// rules have no clock of their own, so a duration is the service's.
+        at: i64,
     },
     Bot {
         state: &'a Value,
@@ -144,6 +147,7 @@ fn build_payload(call: Call<'_>) -> (&'static str, String) {
             player,
             move_name,
             args,
+            at,
         } => (
             "run",
             serde_json::json!({
@@ -151,6 +155,7 @@ fn build_payload(call: Call<'_>) -> (&'static str, String) {
                 "player": player,
                 "move": move_name,
                 "args": args,
+                "at": at,
             })
             .to_string(),
         ),
@@ -258,7 +263,7 @@ globalThis.__invoke = function (kind, payloadJson) {
     if (!mv || typeof mv.run !== 'function')
       throw new Error('unknown move "' + payload.move + '"');
     return out(mv.run(state(), {
-      player: payload.player, args: payload.args, random: Math.random
+      player: payload.player, args: payload.args, random: Math.random, at: payload.at
     }));
   }
   if (kind === 'bot') {

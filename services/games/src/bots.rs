@@ -221,6 +221,7 @@ fn advance_batch(
                 player: &cpu.player,
                 move_name,
                 args: &args,
+                at: crate::store::now_ms(),
             },
         ) {
             Ok(v) => v,
