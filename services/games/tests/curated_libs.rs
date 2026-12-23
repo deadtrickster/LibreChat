@@ -50,7 +50,10 @@ const game = {{
 fn lib_holds_the_chess_bundle_and_the_grid_helpers() {
     let state = setup(&lib_probe(""), json!({}));
     let found = &state["public"]["found"];
-    assert_eq!(found["chess"], "function", "lib.Chess is the chess.js class");
+    assert_eq!(
+        found["chess"], "function",
+        "lib.Chess is the chess.js class"
+    );
     assert_eq!(found["ai"], "object", "lib.chessAI is the AI namespace");
     assert_eq!(found["aiMove"], "function", "lib.chessAI.ai is callable");
     assert_eq!(found["grid"], "object", "lib.grid is the helper set");

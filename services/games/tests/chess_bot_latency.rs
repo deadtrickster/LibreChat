@@ -167,7 +167,11 @@ const game = {{
                 is_square(from) && is_square(to),
                 "level {level} on {fen} returned {from}->{to}, which is not a pair of squares"
             );
-            Ok((elapsed.as_secs_f64() * 1000.0, from.to_owned(), to.to_owned()))
+            Ok((
+                elapsed.as_secs_f64() * 1000.0,
+                from.to_owned(),
+                to.to_owned(),
+            ))
         }
         Err(e) => Err(e.action_message()),
     }

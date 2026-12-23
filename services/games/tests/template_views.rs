@@ -93,12 +93,7 @@ fn meta_move_names(rules: &str) -> Vec<String> {
     let m = Engine::new()
         .call(rules, derive(1, -1, "meta"), SLOW_DEADLINE, Call::Meta)
         .expect("meta");
-    m["moves"]
-        .as_object()
-        .unwrap()
-        .keys()
-        .cloned()
-        .collect()
+    m["moves"].as_object().unwrap().keys().cloned().collect()
 }
 
 /// One state further on, so the change handlers see a real delta.

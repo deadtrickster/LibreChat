@@ -47,10 +47,7 @@ async fn two_cpu_seats_play_a_whole_game_to_the_end() {
     assert_eq!(body["status"], "over", "the match closed by itself");
     assert_eq!(public["over"], true, "the state says the game is over");
     let result = public["result"].as_str().unwrap_or("");
-    assert!(
-        !result.is_empty(),
-        "the game ended with a reason: {public}"
-    );
+    assert!(!result.is_empty(), "the game ended with a reason: {public}");
     assert!(
         !result.contains("resign"),
         "nobody resigned: the bots played it out ({result})"
@@ -93,7 +90,10 @@ async fn two_cpu_seats_play_a_whole_game_to_the_end() {
         state["public"]["fen"], public["fen"],
         "the log replays to the position the match ended on"
     );
-    assert_eq!(state["public"]["san"].as_array().unwrap().len(), moves.len());
+    assert_eq!(
+        state["public"]["san"].as_array().unwrap().len(),
+        moves.len()
+    );
     assert_eq!(state["public"]["over"], true, "and the replay ends too");
     assert_eq!(state["public"]["result"], public["result"]);
 

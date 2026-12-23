@@ -36,7 +36,8 @@ fn every_level_solves_in_its_trail() {
 
         assert_eq!(p(&state)["solved"], true, "{name} solved by {trail}");
         assert_eq!(
-            p(&state)["steps"], trail,
+            p(&state)["steps"],
+            trail,
             "{name}: the trail is kept so undo can replay it"
         );
         assert_eq!(
@@ -113,7 +114,12 @@ fn the_set_runs_from_the_first_level_to_the_last() {
         Vec::<String>::new(),
         "nothing left to do"
     );
-    refused(&state, "step", &json!({ "dir": "up" }), "every level is solved");
+    refused(
+        &state,
+        "step",
+        &json!({ "dir": "up" }),
+        "every level is solved",
+    );
     refused(&state, "undo", &json!({}), "the set is finished");
     refused(&state, "restart", &json!({}), "the set is finished");
     refused(&state, "next", &json!({}), "was the last one");
