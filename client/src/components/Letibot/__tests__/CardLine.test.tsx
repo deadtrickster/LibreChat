@@ -5,8 +5,8 @@ import { createStore, Provider } from 'jotai';
 import { ChatContext, MessageContext } from '@librechat/chat/react';
 import type { LetibotHeadCard } from 'librechat-data-provider';
 import LetibotMessage from '~/components/Chat/Messages/Content/LetibotMessage';
-import LetibotCardDock from '../CardDock';
-import { letibotCardRequestAtom } from '../state';
+import CardDockHost from '~/components/Chat/Input/CardDockHost';
+import { cardRequestAtom } from '~/components/Chat/Messages/Content/Card/state';
 import { letibotCardsHiddenKey } from '../storage';
 
 const mockGet = jest.fn();
@@ -24,7 +24,10 @@ jest.mock('librechat-data-provider', () => {
   };
 });
 
-jest.mock('@librechat/chat/components', () => ({ ToolCall: () => null }));
+jest.mock('@librechat/chat/components', () => ({
+  ...jest.requireActual('@librechat/chat/components'),
+  ToolCall: () => null,
+}));
 
 const card = (req_id: string, over: Partial<LetibotHeadCard> = {}): LetibotHeadCard => ({
   req_id,
@@ -87,7 +90,7 @@ function renderChat(text = fence('Which database?')) {
               renderMarkdown={(segment) => <div data-testid="md">{segment}</div>}
             />
           </MessageContext.Provider>
-          <LetibotCardDock conversationId="c-1" endpoint="letibot" model="session@host" />
+          <CardDockHost conversationId="c-1" endpoint="letibot" model="session@host" />
         </ChatContext.Provider>
       </QueryClientProvider>
     </Provider>,
@@ -108,45 +111,45 @@ beforeEach(() => {
 
 test('clicking an open line opens the dock at the card it names, wherever the dock was', async () => {
   renderChat();
-  const dock = await screen.findByTestId('letibot-card-dock');
+  const dock = await screen.findByTestId('card-dock');
   expect(dock).toHaveAttribute('data-req-id', 'req-1');
 
-  fireEvent.click(screen.getByTestId('letibot-card-next'));
+  fireEvent.click(screen.getByTestId('card-next'));
   expect(dock).toHaveAttribute('data-req-id', 'req-2');
 
-  fireEvent.click(screen.getByTestId('letibot-card'));
+  fireEvent.click(screen.getByTestId('card'));
   await waitFor(() => expect(dock).toHaveAttribute('data-req-id', 'req-1'));
-  expect(screen.getByTestId('letibot-card-count')).toHaveTextContent('1 of 2');
+  expect(screen.getByTestId('card-count')).toHaveTextContent('1 of 2');
 });
 
 test('a line whose card the dock does not hold leaves the dock where it is', async () => {
   const store = renderChat(fence('Which host?'));
-  const dock = await screen.findByTestId('letibot-card-dock');
+  const dock = await screen.findByTestId('card-dock');
   expect(dock).toHaveAttribute('data-req-id', 'req-1');
 
-  fireEvent.click(screen.getByTestId('letibot-card'));
-  await waitFor(() => expect(store.get(letibotCardRequestAtom)).toBeNull());
+  fireEvent.click(screen.getByTestId('card'));
+  await waitFor(() => expect(store.get(cardRequestAtom)).toBeNull());
   expect(dock).toHaveAttribute('data-req-id', 'req-1');
 });
 
 test('a hidden dock is unhidden for the card the line names', async () => {
   renderChat();
-  await screen.findByTestId('letibot-card-dock');
-  fireEvent.click(screen.getByTestId('letibot-card-hide'));
-  expect(screen.queryByTestId('letibot-card-dock')).toBeNull();
-  expect(screen.getByTestId('letibot-card-pill')).toHaveTextContent('2 cards');
+  await screen.findByTestId('card-dock');
+  fireEvent.click(screen.getByTestId('card-hide'));
+  expect(screen.queryByTestId('card-dock')).toBeNull();
+  expect(screen.getByTestId('card-pill')).toHaveTextContent('2 cards');
   expect(localStorage.getItem(letibotCardsHiddenKey('c-1'))).toBe('1');
 
-  fireEvent.click(screen.getByTestId('letibot-card'));
-  expect(await screen.findByTestId('letibot-card-dock')).toHaveAttribute('data-req-id', 'req-1');
-  expect(screen.queryByTestId('letibot-card-pill')).toBeNull();
+  fireEvent.click(screen.getByTestId('card'));
+  expect(await screen.findByTestId('card-dock')).toHaveAttribute('data-req-id', 'req-1');
+  expect(screen.queryByTestId('card-pill')).toBeNull();
   expect(localStorage.getItem(letibotCardsHiddenKey('c-1'))).toBeNull();
 });
 
 test('a settled line asks nothing of the dock', async () => {
   const store = renderChat(fence('Which database?').replace('"settled":false', '"settled":true'));
-  await screen.findByTestId('letibot-card-dock');
-  expect(screen.getByTestId('letibot-card-state')).toHaveAttribute('data-state', 'answered');
+  await screen.findByTestId('card-dock');
+  expect(screen.getByTestId('card-state')).toHaveAttribute('data-state', 'answered');
   expect(screen.queryByRole('button', { name: /The session asks/ })).toBeNull();
-  expect(store.get(letibotCardRequestAtom)).toBeNull();
+  expect(store.get(cardRequestAtom)).toBeNull();
 });

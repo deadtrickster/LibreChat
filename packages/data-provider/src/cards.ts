@@ -6,13 +6,30 @@
  * the pinned dock's body and one answer function sends the decision back. Pure functions only:
  * the dock, the sidebar summary and the tests all call them.
  */
+import { ContentTypes } from './types/runs';
 import type {
   CardChoice,
+  CardContentPart,
   CardPayload,
   CardQuestion,
 } from './types/content';
 import type { LetibotCardContract, LetibotHeadCard } from './letibot';
 import type { Agents } from './types/agents';
+
+/**
+ * Whether a part is the shared card part. The persona `card` part has the same `type` and its own
+ * payload, with no decision; only the shared payload names a kind and a decision status.
+ */
+export function isCardContentPart(part: unknown): part is CardContentPart {
+  const candidate = part as { type?: unknown; card?: Partial<CardPayload> } | null | undefined;
+  const card = candidate?.card;
+  return (
+    candidate?.type === ContentTypes.CARD &&
+    card != null &&
+    typeof card.kind === 'string' &&
+    typeof card.decision?.status === 'string'
+  );
+}
 
 /** The head's value-asking kinds: their answer is a value the card only forwards. */
 export const LETIBOT_VALUE_KINDS: readonly LetibotHeadCard['kind'][] = ['sudo', 'secret', 'text'];
@@ -116,14 +133,28 @@ export function cardFromLetibotHeadCard(card: LetibotHeadCard): CardPayload {
   };
 }
 
-const askChoices = (options?: Agents.AskUserQuestionOption[]): CardChoice[] =>
-  (options ?? []).map((option, index) => ({
-    number: index + 1,
-    label: option.label,
-    optionId: option.value,
-    kind: 'choice',
-    disabled: false,
-  }));
+/** A model-supplied catch-all option (`Other`, `Something else`) becomes the reply placeholder. */
+const isOtherOption = (option: Agents.AskUserQuestionOption): boolean =>
+  option.value.trim().toLowerCase() === 'other' ||
+  /^other\b|something else|type (my|your) own|free[- ]?form/i.test(option.label);
+
+const askChoices = (
+  options?: Agents.AskUserQuestionOption[],
+): { options: CardChoice[]; otherLabel?: string } => {
+  const list = options ?? [];
+  const other = [...list].reverse().find(isOtherOption);
+  const choices = other == null ? list : list.filter((option) => option !== other);
+  return {
+    options: choices.map((option, index) => ({
+      number: index + 1,
+      label: option.label,
+      optionId: option.value,
+      kind: 'choice',
+      disabled: false,
+    })),
+    ...(other != null ? { otherLabel: other.label } : {}),
+  };
+};
 
 /** A batch item's header or prompt, as the card's title and body. */
 function askTitle(item: { header?: string; question: string }): string {
@@ -146,16 +177,21 @@ export function cardFromAskUserQuestion(data: {
   const batch =
     Array.isArray(data.questions) && data.questions.length > 0 ? data.questions : undefined;
   const first = batch != null ? batch[0] : data.question;
+  const top = askChoices(first.options);
   const questions: CardQuestion[] | undefined =
-    batch != null && batch.length > 1
-      ? batch.map((item) => ({
-          id: item.id,
-          header: (item.header ?? '').trim(),
-          body: askBody(item),
-          because: (item.description ?? '').trim(),
-          options: askChoices(item.options),
-          multiSelect: item.multiSelect === true,
-        }))
+    batch != null
+      ? batch.map((item) => {
+          const split = askChoices(item.options);
+          return {
+            id: item.id,
+            header: (item.header ?? '').trim(),
+            body: askBody(item),
+            because: (item.description ?? '').trim(),
+            options: split.options,
+            multiSelect: item.multiSelect === true,
+            ...(split.otherLabel != null ? { otherLabel: split.otherLabel } : {}),
+          };
+        })
       : undefined;
   return {
     kind: 'question',
@@ -164,8 +200,9 @@ export function cardFromAskUserQuestion(data: {
     body: askBody(first),
     because: ((first as { description?: string }).description ?? '').trim(),
     target: '',
-    options: askChoices(first.options),
+    options: top.options,
     optionsNote: '',
+    ...(top.otherLabel != null ? { otherLabel: top.otherLabel } : {}),
     reply: true,
     freeText: true,
     masked: false,
@@ -212,17 +249,27 @@ function toolSummary(request: Agents.ToolApprovalRequest): string {
   return (request.description ?? '').trim() || request.name;
 }
 
+/** The decisions the plain card can send on its own: the argument editor and a typed response
+ *  need the approval panel's fields, and arrive with the approval union (P9). */
+const CARD_APPROVAL_DECISIONS: readonly Agents.ToolApprovalDecisionType[] = ['approve', 'reject'];
+
 /**
  * A native tool-approval pause as the shared permission card: one card for the batch, offering the
  * decisions every paused call allows and naming what would run. Answering with one decision
- * resumes the run; the argument editor stays the approval panel's until the approval union (P9).
+ * resumes the run. Null when no paused call takes approve or reject: the approval panel is then
+ * the only place it can be answered, so the card does not pin a dead question.
  */
 export function cardFromToolApproval(
   payload: Agents.ToolApprovalInterruptPayload,
   actionId: string,
-): CardPayload {
+): CardPayload | null {
   const requests = payload.action_requests ?? [];
-  const decisions = commonApprovalDecisions(payload);
+  const decisions = commonApprovalDecisions(payload).filter((decision) =>
+    CARD_APPROVAL_DECISIONS.includes(decision),
+  );
+  if (decisions.length === 0) {
+    return null;
+  }
   const names = requests.map((request) => request.name).filter((name) => name.trim() !== '');
   const body = requests[0] ? toolSummary(requests[0]) : '';
   return {
@@ -240,8 +287,8 @@ export function cardFromToolApproval(
       disabled: false,
     })),
     optionsNote: '',
-    reply: decisions.includes('respond'),
-    freeText: decisions.includes('respond'),
+    reply: false,
+    freeText: false,
     masked: false,
     decision: { id: actionId, status: 'open', answer: '' },
   };

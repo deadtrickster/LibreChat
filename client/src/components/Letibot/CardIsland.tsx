@@ -43,13 +43,13 @@ export default function LetibotCardIsland() {
        z-20) opens its menus below its box and they stay on top; the transcript and the composer
        column (z-10) stay under the island. From md the pill is centred, as wide as its text. */
     <div
-      data-testid="letibot-card-island"
+      data-testid="card-island"
       className="pointer-events-none fixed inset-x-0 top-[3.5rem] z-[15] flex px-3 md:justify-center md:px-4"
     >
       <div className="border-border-medium bg-surface-secondary text-text-primary pointer-events-auto flex w-full min-w-0 items-center gap-1.5 rounded-full border py-1.5 ps-3 pe-1.5 text-sm shadow-md md:w-auto">
         <button
           type="button"
-          data-testid="letibot-card-island-open"
+          data-testid="card-island-open"
           onClick={open}
           className="flex min-h-10 min-w-0 flex-1 items-center gap-2 text-start md:min-h-0 md:flex-initial"
         >
@@ -61,7 +61,7 @@ export default function LetibotCardIsland() {
         </button>
         <button
           type="button"
-          data-testid="letibot-card-island-dismiss"
+          data-testid="card-island-dismiss"
           aria-label="Dismiss"
           onClick={() => setDismissed((previous) => [...previous, signatureOf(target)])}
           className="text-text-secondary hover:text-text-primary inline-flex min-h-10 min-w-10 shrink-0 items-center justify-center md:min-h-0 md:min-w-0 md:px-1"

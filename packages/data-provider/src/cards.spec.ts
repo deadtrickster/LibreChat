@@ -221,13 +221,40 @@ describe('a native ask_user_question pause', () => {
     ]);
   });
 
-  it('does not add a question list for a single-item batch', () => {
+  it('carries a one-item batch as its one question, keeping the answer key', () => {
     const card = cardFromAskUserQuestion({
       actionId: 'act-3',
       question: ask(),
       questions: [batchItem('env', 'Which environment?')],
     });
-    expect(card.questions).toBeUndefined();
+    expect(card.body).toBe('Which environment?');
+    expect(card.questions).toEqual([
+      {
+        id: 'env',
+        header: '',
+        body: 'Which environment?',
+        because: 'The deploy target.',
+        options: [
+          { number: 1, label: 'Staging', optionId: 'staging', kind: 'choice', disabled: false },
+          { number: 2, label: 'Production', optionId: 'production', kind: 'choice', disabled: false },
+        ],
+        multiSelect: false,
+      },
+    ]);
+  });
+
+  it('moves a model-supplied catch-all option into the reply placeholder', () => {
+    const card = cardFromAskUserQuestion({
+      actionId: 'act-4',
+      question: ask({
+        options: [
+          { label: 'Staging', value: 'staging' },
+          { label: 'Something else', value: 'other' },
+        ],
+      }),
+    });
+    expect(card.options.map((option) => option.label)).toEqual(['Staging']);
+    expect(card.otherLabel).toBe('Something else');
   });
 
   it('tells a batched pause from a legacy single-prompt pause', () => {
@@ -291,25 +318,22 @@ describe('a native tool-approval pause', () => {
       options: [
         { number: 1, label: '', optionId: 'approve', kind: 'decision', disabled: false },
         { number: 2, label: '', optionId: 'reject', kind: 'decision', disabled: false },
-        { number: 3, label: '', optionId: 'respond', kind: 'decision', disabled: false },
-        { number: 4, label: '', optionId: 'edit', kind: 'decision', disabled: false },
       ],
       optionsNote: '',
-      reply: true,
-      freeText: true,
+      reply: false,
+      freeText: false,
       masked: false,
       decision: { id: 'act-9', status: 'open', answer: '' },
     });
   });
 
-  it('has no reply field when no paused call may be answered in words', () => {
-    const card = cardFromToolApproval(
-      payload([request()], [config({ allowed_decisions: ['approve'] })]),
-      'act-10',
-    );
-    expect(card.reply).toBe(false);
-    expect(card.freeText).toBe(false);
-    expect(card.options.map((option) => option.optionId)).toEqual(['approve']);
+  it('pins no card when no paused call takes approve or reject', () => {
+    expect(
+      cardFromToolApproval(
+        payload([request()], [config({ allowed_decisions: ['respond', 'edit'] })]),
+        'act-10',
+      ),
+    ).toBeNull();
   });
 });
 
