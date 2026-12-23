@@ -135,7 +135,7 @@ export const ThinkingButton: NamedExoticComponent<ThinkingButtonProps> = memo(
            *  row in the same list as tool calls, grouped thoughts and phase
            *  summaries, all set at that scale. Sized to the body it read as a
            *  second, larger kind of row beside them. */
-          className="group/button tool-status-text flex flex-1 items-center justify-start rounded-lg pe-10"
+          className="group/button tool-status-text touch:min-h-10 flex flex-1 items-center justify-start rounded-lg pe-10"
         >
           <span className={classes(ROW_GLYPH_SLOT, 'relative me-2')}>
             <Lightbulb
