@@ -157,6 +157,7 @@ const serverMaintainedKeys = new Set([
   'totalCharCount',
   'attachmentCount',
   'importanceScore',
+  'importanceRank',
   'importanceScoredAt',
 ]);
 

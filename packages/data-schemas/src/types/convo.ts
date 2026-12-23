@@ -453,6 +453,8 @@ export interface IConversation extends Document {
   attachmentCount?: number;
   /** Stored sidebar ranking; see `computeImportanceScore`. */
   importanceScore?: number;
+  /** The key the ranked list pages by: the score, or the new-chat band above every score. */
+  importanceRank?: number;
   /** When `importanceScore` was last computed, so a stale score can be refreshed lazily. */
   importanceScoredAt?: Date;
 }
