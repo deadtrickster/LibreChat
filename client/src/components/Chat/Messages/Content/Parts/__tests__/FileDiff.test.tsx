@@ -4,6 +4,8 @@ import FileDiff, {
   COLLAPSED_LINES,
   editCounts,
   fileDiffFromContract,
+  fileEditsFromParsed,
+  fileEditsFromPart,
   gitDiffText,
   splitPath,
 } from '../FileDiff';
@@ -96,23 +98,28 @@ describe('FileDiff', () => {
     expect(gitDiffText(edit()).split('\n')[0]).toBe(`--- a/${PATH}`);
   });
 
-  it('is collapsed: the header alone, and the body only on request', () => {
+  it('is open by default and closes on its header', () => {
     render(<FileDiff edit={edit()} />);
-    expect(screen.getByTestId('file-diff')).toHaveAttribute('data-open', 'false');
-    expect(screen.queryByTestId('file-diff-rows')).toBeNull();
-    expect(screen.getByTestId('file-diff-header')).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.getByTestId('file-diff')).toHaveAttribute('data-open', 'true');
+    expect(rows()).toHaveLength(4);
+    expect(screen.getByTestId('file-diff-header')).toHaveAttribute('aria-expanded', 'true');
 
     fireEvent.click(screen.getByTestId('file-diff-header'));
-    expect(screen.getByTestId('file-diff-header')).toHaveAttribute('aria-expanded', 'true');
-    expect(screen.getByTestId('file-diff-rows')).toHaveAttribute(
-      'id',
-      screen.getByTestId('file-diff-header').getAttribute('aria-controls') ?? '',
-    );
-    expect(rows()).toHaveLength(4);
+    expect(screen.getByTestId('file-diff')).toHaveAttribute('data-open', 'false');
+    expect(screen.queryByTestId('file-diff-body')).toBeNull();
+    expect(screen.getByTestId('file-diff-header')).toHaveAttribute('aria-expanded', 'false');
+  });
+
+  it('keeps the counts on a closed card, where the header is the only claim left', () => {
+    const long = edit({ hunks: [contextHunk(1, COLLAPSED_LINES + 5)] });
+    render(<FileDiff edit={long} />);
+    fireEvent.click(screen.getByTestId('file-diff-header'));
+    expect(screen.getByTestId('file-diff-added')).toHaveTextContent('+2');
+    expect(screen.queryByTestId('file-diff-show-all')).toBeNull();
   });
 
   it('draws the unified diff with both gutters and its markers', () => {
-    render(<FileDiff edit={edit()} defaultOpen />);
+    render(<FileDiff edit={edit()} />);
     expect(screen.getByTestId('file-diff-hunk')).toHaveTextContent('@@ -10,2 +10,3 @@');
     expect(rows().map((row) => row.getAttribute('data-op'))).toEqual([
       'context',
@@ -132,12 +139,7 @@ describe('FileDiff', () => {
 
   it('keeps a long diff behind its control and opens it on demand', () => {
     const long = contextHunk(1, COLLAPSED_LINES + 5);
-    render(
-      <FileDiff
-        edit={edit({ added: 0, removed: 0, hunks: [long, contextHunk(100, 3)] })}
-        defaultOpen
-      />,
-    );
+    render(<FileDiff edit={edit({ added: 0, removed: 0, hunks: [long, contextHunk(100, 3)] })} />);
     expect(rows()).toHaveLength(COLLAPSED_LINES);
     const showAll = screen.getByTestId('file-diff-show-all');
     expect(showAll).toHaveTextContent(`Show all ${COLLAPSED_LINES + 8} lines`);
@@ -149,7 +151,7 @@ describe('FileDiff', () => {
 
   it('puts the diff on the clipboard as git prints it', () => {
     const change = edit();
-    render(<FileDiff edit={change} defaultOpen />);
+    render(<FileDiff edit={change} />);
     fireEvent.click(screen.getByTestId('file-diff-copy'));
     expect(mockCopy).toHaveBeenCalledWith(gitDiffText(change), { format: 'text/plain' });
     expect(mockCopy.mock.calls[0][0]).toBe(
@@ -178,12 +180,12 @@ describe('FileDiff', () => {
   });
 
   it('says when the diff itself is a cut', () => {
-    render(<FileDiff edit={edit({ truncated: true })} defaultOpen />);
+    render(<FileDiff edit={edit({ truncated: true })} />);
     expect(screen.getByTestId('file-diff-truncated')).toHaveTextContent(/Diff truncated/);
   });
 
   it('says so when a call changed no lines', () => {
-    render(<FileDiff edit={edit({ added: 0, removed: 0, hunks: [] })} defaultOpen />);
+    render(<FileDiff edit={edit({ added: 0, removed: 0, hunks: [] })} />);
     expect(screen.getByTestId('file-diff-empty')).toHaveTextContent('No line changes to show');
     expect(screen.queryByTestId('file-diff-counts')).toBeNull();
     expect(screen.queryByTestId('file-diff-copy')).toBeNull();
@@ -209,7 +211,7 @@ describe('FileDiff', () => {
     };
     const bridged = fileDiffFromContract(wire);
     expect(bridged.hunks[0]).toMatchObject({ oldStart: 0, oldLines: 0, newStart: 1, newLines: 1 });
-    render(<FileDiff edit={bridged} defaultOpen />);
+    render(<FileDiff edit={bridged} />);
     expect(screen.getByTestId('file-diff-hunk')).toHaveTextContent('@@ -0,0 +1,1 @@');
     expect(rows()[0]).toHaveTextContent('# Notes');
   });
@@ -217,5 +219,52 @@ describe('FileDiff', () => {
   it('splits a path where a narrow row gives up', () => {
     expect(splitPath('a/b/c.ts')).toEqual({ dir: 'a/b/', name: 'c.ts' });
     expect(splitPath('c.ts')).toEqual({ dir: '', name: 'c.ts' });
+  });
+
+  it('reads the edits a tool_call part carries, in either spelling, and nothing otherwise', () => {
+    expect(fileEditsFromPart({ type: 'tool_call', edits: [edit()] })[0].path).toBe(PATH);
+    expect(
+      fileEditsFromPart({
+        edits: [
+          {
+            path: 'notes.txt',
+            created: true,
+            added: 1,
+            removed: 0,
+            hunks: [
+              {
+                old_start: 0,
+                old_lines: 0,
+                new_start: 1,
+                new_lines: 1,
+                lines: [{ op: 'add', old: null, new: 1, text: '# Notes' }],
+              },
+            ],
+          },
+        ],
+      })[0].hunks[0],
+    ).toMatchObject({ oldStart: 0, newStart: 1, newLines: 1 });
+    expect(fileEditsFromPart(undefined)).toEqual([]);
+    expect(fileEditsFromPart({})).toEqual([]);
+    expect(fileEditsFromPart({ edits: 'not json' })).toEqual([]);
+    expect(fileEditsFromPart({ edits: [{ hunks: [] }] })).toEqual([]);
+  });
+
+  it('turns a parsed native preview into the same shape, counts and all', () => {
+    const built = fileEditsFromParsed('src/a.ts', {
+      lines: [
+        { type: 'hunk', text: '@@ -3,2 +3,3 @@' },
+        { type: 'context', text: 'a', oldLine: 3, newLine: 3 },
+        { type: 'del', text: 'b', oldLine: 4 },
+        { type: 'add', text: 'c', newLine: 4 },
+      ],
+    });
+    expect(built.hunks[0]).toMatchObject({ oldStart: 3, oldLines: 2, newStart: 3, newLines: 3 });
+    expect(built.hunks[0].lines).toEqual([
+      { op: 'context', old: 3, new: 3, text: 'a' },
+      { op: 'del', old: 4, new: null, text: 'b' },
+      { op: 'add', old: null, new: 4, text: 'c' },
+    ]);
+    expect(editCounts(built)).toEqual({ added: 1, removed: 1 });
   });
 });

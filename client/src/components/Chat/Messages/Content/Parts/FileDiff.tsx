@@ -11,8 +11,12 @@ import { cn } from '~/utils';
  * same part data, so neither chat has a diff of its own. Nothing in this file knows which it is in.
  */
 
-/** Diff lines a card shows before the rest waits behind its control. */
-export const COLLAPSED_LINES = 40;
+/**
+ * Diff lines a card shows before the rest waits behind its control. Twelve is what the fork's diff
+ * card folded at before this file existed, so the staging goldens and the reflow baseline read the
+ * same fold in both chats.
+ */
+export const COLLAPSED_LINES = 12;
 
 /** One line of a hunk. `old`/`new` are the file positions; null on the side the line is absent from. */
 export type FileDiffLine = {
@@ -67,6 +71,141 @@ export function fileDiffFromContract(edit: LetibotFileDiffContract): FileDiffEdi
 
 export function hunkHeader(hunk: FileDiffHunk): string {
   return `@@ -${hunk.oldStart ?? 0},${hunk.oldLines ?? 0} +${hunk.newStart ?? 0},${hunk.newLines ?? 0} @@`;
+}
+
+const num = (value: unknown): number | null =>
+  typeof value === 'number' && Number.isFinite(value) ? value : null;
+const str = (value: unknown): string => (typeof value === 'string' ? value : '');
+const OPS: FileDiffLine['op'][] = ['context', 'add', 'del'];
+const opOf = (value: unknown): FileDiffLine['op'] | null => OPS.find((op) => op === value) ?? null;
+const asRecord = (value: unknown): Record<string, unknown> | null =>
+  typeof value === 'object' && value !== null && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null;
+
+/** One hunk, whichever spelling it arrived in: part metadata is camelCase, the fence wire snake_case. */
+export function fileDiffHunkFrom(value: unknown): FileDiffHunk | null {
+  const hunk = asRecord(value);
+  if (!hunk) {
+    return null;
+  }
+  const lines = Array.isArray(hunk.lines)
+    ? hunk.lines
+        .map((raw): FileDiffLine | null => {
+          const line = asRecord(raw);
+          const op = line ? opOf(line.op) : null;
+          if (!line || op == null) {
+            return null;
+          }
+          return { op, old: num(line.old), new: num(line.new), text: str(line.text) };
+        })
+        .filter((line): line is FileDiffLine => line != null)
+    : [];
+  return {
+    oldStart: num(hunk.oldStart ?? hunk.old_start),
+    oldLines: num(hunk.oldLines ?? hunk.old_lines) ?? 0,
+    newStart: num(hunk.newStart ?? hunk.new_start),
+    newLines: num(hunk.newLines ?? hunk.new_lines) ?? lines.length,
+    lines,
+  };
+}
+
+/** What one call did to one file, from part metadata or from the fence, in either spelling. */
+export function fileEditFrom(value: unknown): FileDiffEdit | null {
+  const edit = asRecord(value);
+  if (!edit || typeof edit.path !== 'string' || !edit.path) {
+    return null;
+  }
+  const hunks = Array.isArray(edit.hunks)
+    ? edit.hunks.map(fileDiffHunkFrom).filter((hunk): hunk is FileDiffHunk => hunk != null)
+    : [];
+  return {
+    path: edit.path,
+    created: edit.created === true,
+    added: num(edit.added) ?? undefined,
+    removed: num(edit.removed) ?? undefined,
+    truncated: edit.truncated === true,
+    note: str(edit.note) || undefined,
+    hunks,
+  };
+}
+
+/** The structured edits a `tool_call` part carries. A part without them is the ordinary case. */
+export function fileEditsFromPart(part: unknown): FileDiffEdit[] {
+  const source = asRecord(part);
+  const edits = source ? coerceEdits(source.edits) : [];
+  return edits;
+}
+
+/** The edits may arrive as a JSON string while the call is still streaming its arguments. */
+function coerceEdits(value: unknown): FileDiffEdit[] {
+  const list =
+    typeof value === 'string'
+      ? (() => {
+          try {
+            return JSON.parse(value) as unknown;
+          } catch {
+            return null;
+          }
+        })()
+      : value;
+  if (!Array.isArray(list)) {
+    return [];
+  }
+  return list.map(fileEditFrom).filter((edit): edit is FileDiffEdit => edit != null);
+}
+
+const HUNK_OFFSETS = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/;
+
+/** A parsed native diff becomes this shape too, so the one card draws a preview and a fence. */
+export function fileEditsFromParsed(
+  path: string,
+  parsed: { lines: { type: string; text: string; oldLine?: number; newLine?: number }[] },
+): FileDiffEdit {
+  const hunks: FileDiffHunk[] = [];
+  let current: FileDiffHunk = {
+    oldStart: null,
+    oldLines: 0,
+    newStart: null,
+    newLines: 0,
+    lines: [],
+  };
+  const push = () => {
+    if (current.lines.length > 0 || hunks.length === 0) {
+      hunks.push(current);
+    }
+    current = { oldStart: null, oldLines: 0, newStart: null, newLines: 0, lines: [] };
+  };
+  for (const line of parsed.lines) {
+    if (line.type === 'hunk') {
+      push();
+      const offsets = HUNK_OFFSETS.exec(line.text);
+      if (offsets) {
+        current.oldStart = Number(offsets[1]);
+        current.oldLines = Number(offsets[2] ?? 1);
+        current.newStart = Number(offsets[3]);
+        current.newLines = Number(offsets[4] ?? 1);
+      }
+      continue;
+    }
+    const op = line.type === 'add' ? 'add' : line.type === 'del' ? 'del' : 'context';
+    current.lines.push({
+      op,
+      old: op === 'add' ? null : (line.oldLine ?? null),
+      new: op === 'del' ? null : (line.newLine ?? null),
+      text: line.text,
+    });
+  }
+  push();
+  const kept = hunks.filter((hunk) => hunk.lines.length > 0);
+  return {
+    path,
+    created: false,
+    added: undefined,
+    removed: undefined,
+    truncated: false,
+    hunks: kept.length > 0 ? kept : hunks.slice(0, 1),
+  };
 }
 
 /** What a line's marker column shows; a context line keeps the space `git diff` prints. */
@@ -226,14 +365,17 @@ export default function FileDiff({
   edit,
   applied,
   copyText,
-  defaultOpen = false,
+  defaultOpen = true,
 }: {
   edit: FileDiffEdit;
   /** A call that only proposed the change passes false; a `note` on the edit says so by itself. */
   applied?: boolean;
   /** Copy target: the reconstructed `git diff` when the caller has no text of its own. */
   copyText?: string;
-  /** Open while the call is still running, so the reader watches the diff grow. */
+  /** Whether the lines start drawn: open, as the fork's diff card was, since the fold — not the
+   *  card — is what hides a long diff. A host that folds the card inside its own disclosure passes
+   *  `false` so one click does two jobs.
+   */
   defaultOpen?: boolean;
 }) {
   const localize = useLocalize();
@@ -358,112 +500,119 @@ export default function FileDiff({
           </IconButton>
         )}
       </div>
-      {!isApplied && (
-        <div
-          data-testid="file-diff-note"
-          className="border-border-light flex items-start gap-1.5 border-t px-3 py-1.5"
-        >
-          <TriangleAlert
-            className="text-status-warning mt-0.5 size-3.5 shrink-0"
-            aria-hidden="true"
-          />
-          <span className="text-text-secondary">
-            <span className="text-status-warning font-medium">
-              {localize('com_ui_diff_not_applied')}
-            </span>{' '}
-            {note}
-          </span>
-        </div>
-      )}
-      {open && lineCount === 0 && (
+      {open && (
         <div
           id={bodyId}
-          data-testid="file-diff-empty"
-          className="text-text-tertiary border-border-light border-t px-3 py-2"
-        >
-          {localize('com_ui_diff_no_changes')}
-        </div>
-      )}
-      {open && lineCount > 0 && (
-        <div
-          id={bodyId}
-          data-testid="file-diff-rows"
+          data-testid="file-diff-body"
           dir="ltr"
-          className="border-border-light bg-surface-code-body overflow-x-auto border-t font-mono leading-5"
+          className="border-border-inset bg-surface-code-body border-t"
         >
-          <table className="w-full border-collapse">
-            <tbody>
-              {shown.map((hunk, hunkIndex) => (
-                <React.Fragment key={hunkIndex}>
-                  <tr data-testid="file-diff-hunk" className="text-text-tertiary h-5">
-                    <td colSpan={4} className="px-2 whitespace-pre">
-                      {hunkHeader(hunk)}
-                    </td>
-                  </tr>
-                  {hunk.lines.map((line, index) => (
-                    <tr
-                      key={index}
-                      data-testid="file-diff-line"
-                      data-op={line.op}
-                      className={cn(
-                        'h-5',
-                        line.op === 'add' && 'bg-status-success-subtle',
-                        line.op === 'del' && 'bg-status-error-subtle',
-                      )}
-                    >
-                      <td
-                        data-testid="file-diff-gutter"
-                        data-side="old"
-                        className={GUTTER}
-                        aria-hidden="true"
-                      >
-                        {line.old ?? ''}
-                      </td>
-                      <td
-                        data-testid="file-diff-gutter"
-                        data-side="new"
-                        className={GUTTER}
-                        aria-hidden="true"
-                      >
-                        {line.new ?? ''}
-                      </td>
-                      <td
-                        className={cn(
-                          'w-5 shrink-0 px-1 text-center font-semibold select-none',
-                          line.op === 'add' && 'text-status-success',
-                          line.op === 'del' && 'text-status-error',
-                        )}
-                        aria-hidden="true"
-                      >
-                        {MARKER[line.op]}
-                      </td>
-                      <td className="text-text-primary px-2 break-words whitespace-pre-wrap">
-                        {line.text || ' '}
-                      </td>
-                    </tr>
-                  ))}
-                </React.Fragment>
-              ))}
-            </tbody>
-          </table>
-          {!allLines && lineCount > COLLAPSED_LINES && (
-            <div className="border-border-light border-t px-2 py-1.5">
-              <button
-                type="button"
-                data-testid="file-diff-show-all"
-                onClick={() => setAllLines(true)}
-                className="text-text-secondary hover:text-text-primary font-sans underline"
-              >
-                {localize('com_ui_show_all_lines', { 0: lineCount })}
-              </button>
-            </div>
+          {!isApplied && (
+            <p
+              role="note"
+              data-testid="file-diff-note"
+              className="text-status-warning border-border-inset flex gap-1.5 border-b px-2 py-1.5 font-sans"
+            >
+              <TriangleAlert className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+              <span>
+                <span className="font-medium">{localize('com_ui_diff_not_applied')}</span> {note}
+              </span>
+            </p>
           )}
           {truncated === true && (
-            <div
+            <p
+              role="note"
               data-testid="file-diff-truncated"
-              className="text-text-tertiary border-border-light border-t px-3 py-1.5 font-sans"
+              className="text-text-secondary border-border-inset flex gap-1.5 border-b px-2 py-1.5 font-sans"
             >
               {localize('com_ui_diff_truncated')}
+            </p>
+          )}
+          {lineCount > 0 ? (
+            <div
+              role="region"
+              aria-label={localize('com_ui_diff_of', { 0: path })}
+              tabIndex={0}
+              data-testid="file-diff-scroll"
+              className="focus-visible:ring-focus-subtle overflow-x-auto focus-visible:ring-2 focus-visible:outline-hidden focus-visible:ring-inset"
+            >
+              <table className="w-max min-w-full border-collapse font-mono leading-5">
+                <tbody>
+                  {shown.map((hunk, hunkIndex) => (
+                    <React.Fragment key={hunkIndex}>
+                      <tr data-testid="file-diff-hunk" className="text-text-tertiary h-5">
+                        <td colSpan={4} className="px-2 whitespace-pre">
+                          {hunkHeader(hunk)}
+                        </td>
+                      </tr>
+                      {hunk.lines.map((line, index) => (
+                        <tr
+                          key={index}
+                          data-testid="file-diff-line"
+                          data-op={line.op}
+                          className={cn(
+                            'h-5',
+                            line.op === 'add' && 'bg-status-success-subtle',
+                            line.op === 'del' && 'bg-status-error-subtle',
+                          )}
+                        >
+                          <td
+                            data-testid="file-diff-gutter"
+                            data-side="old"
+                            className={GUTTER}
+                            aria-hidden="true"
+                          >
+                            {line.old ?? ''}
+                          </td>
+                          <td
+                            data-testid="file-diff-gutter"
+                            data-side="new"
+                            className={GUTTER}
+                            aria-hidden="true"
+                          >
+                            {line.new ?? ''}
+                          </td>
+                          <td
+                            className={cn(
+                              'w-5 shrink-0 px-1 text-center font-semibold select-none',
+                              line.op === 'add' && 'text-status-success',
+                              line.op === 'del' && 'text-status-error',
+                            )}
+                            aria-hidden="true"
+                          >
+                            {MARKER[line.op]}
+                          </td>
+                          <td
+                            data-testid="file-diff-text"
+                            className="text-text-primary px-2 break-words whitespace-pre-wrap"
+                          >
+                            {line.text || ' '}
+                          </td>
+                        </tr>
+                      ))}
+                    </React.Fragment>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            <p data-testid="file-diff-empty" className="text-text-tertiary px-2 py-1.5">
+              {localize('com_ui_diff_no_changes')}
+            </p>
+          )}
+          {open && !allLines && lineCount > COLLAPSED_LINES && (
+            <div className="border-border-inset border-t">
+              <Button
+                type="button"
+                variant="disclosure"
+                data-testid="file-diff-show-all"
+                onClick={() => setAllLines(true)}
+                className="max-md:min-h-10"
+              >
+                <span className="text-text-secondary py-1 pr-2 pl-6 font-sans text-xs font-normal">
+                  {localize('com_ui_show_all_lines', { 0: lineCount })}
+                </span>
+              </Button>
             </div>
           )}
         </div>
