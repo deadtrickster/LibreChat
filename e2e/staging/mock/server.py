@@ -544,6 +544,72 @@ PROPOSAL_COMMIT = "Fix the login redirect\n\nThe callback dropped the return pat
 PROPOSAL_FINAL = re.compile(r"final text:\n(`{3,})text\n(.*?)\n\1", re.S)
 
 
+# A draw.io page for `e2e-drawio`: four shapes, three edges, one edge label.
+DRAWIO_ARCHITECTURE = """<mxfile host="app">
+  <diagram id="arch" name="architecture">
+    <mxGraphModel dx="800" dy="600" grid="1" gridSize="10" page="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="web" value="Web" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;" vertex="1" parent="1">
+          <mxGeometry x="40" y="40" width="120" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="api" value="API" style="rounded=1;whiteSpace=wrap;html=1;" vertex="1" parent="1">
+          <mxGeometry x="240" y="40" width="120" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="pg" value="Postgres" style="shape=cylinder3;whiteSpace=wrap;html=1;" vertex="1" parent="1">
+          <mxGeometry x="160" y="180" width="100" height="80" as="geometry" />
+        </mxCell>
+        <mxCell id="redis" value="Redis" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#f8cecc;" vertex="1" parent="1">
+          <mxGeometry x="320" y="180" width="100" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="e1" value="REST" style="edgeStyle=orthogonalEdgeStyle;html=1;" edge="1" parent="1" source="web" target="api">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e2" style="edgeStyle=orthogonalEdgeStyle;html=1;" edge="1" parent="1" source="api" target="pg">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e3" style="edgeStyle=orthogonalEdgeStyle;html=1;" edge="1" parent="1" source="api" target="redis">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>"""
+
+
+def drawio_reply():
+    return (
+        "Here is the architecture. The API talks to both stores.\n\n```drawio\n"
+        + DRAWIO_ARCHITECTURE
+        + "\n```\n"
+    )
+
+
+# A README for `e2e-readme`, as a markdown artifact, and a reply paragraph to select from.
+README_MD = """# Atlas
+
+Atlas is a chat app that runs on your own machines.
+It talks to local models and to hosted ones.
+
+## Install
+
+1. Clone the repository.
+2. Run `docker compose up`.
+
+The **fastest** way to start is the quickstart page.
+
+> Every reply stays on your server."""
+
+
+def readme_reply():
+    return (
+        "The draft keeps the install steps short, and the second paragraph says what it is for.\n\n"
+        ':::artifact{identifier="readme" type="text/markdown" title="README"}\n'
+        "````markdown\n" + README_MD + "\n````\n:::\n"
+    )
+
+
 def proposal_reply():
     """A commit message offered as an editable proposal."""
     return (
@@ -689,6 +755,12 @@ def reply_plan(body):
 
     if "e2e-mermaid" in low:
         return None, mermaid_reply(), None
+
+    if "e2e-drawio" in low:
+        return None, drawio_reply(), None
+
+    if "e2e-readme" in low:
+        return None, readme_reply(), None
 
     if "e2e-reason" in low:
         return "Thinking about the e2e request step by step.", "Reasoned answer: 42.", None

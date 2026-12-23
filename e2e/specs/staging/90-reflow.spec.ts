@@ -197,6 +197,8 @@ type Seats = {
   elsewhere: string;
   stl: string;
   mermaid: string;
+  drawio: string;
+  readme: string;
   proposal: string;
   refused: string;
   refusalComposer: string;
@@ -242,6 +244,78 @@ async function selectTwoNodes(page: Page, attach: boolean) {
     await expect(page.getByTestId('selection-attached')).toBeVisible();
   }
   await page.mouse.move(0, 0);
+}
+
+/** Clears whatever an earlier viewport's test left selected in the shared chat. */
+async function clearSelection(page: Page) {
+  const clear = page.getByTestId('selection-chip-clear');
+  while ((await clear.count()) > 0) {
+    await clear.first().click();
+    await page.waitForTimeout(200);
+  }
+}
+
+/** Postgres and Redis selected in the draw.io chat's diagram, in select mode. */
+async function selectTwoShapes(page: Page) {
+  const frame = page.frameLocator('[data-testid="drawio-frame"]').first();
+  const shape = (id: string) => frame.locator(`[data-cell-id="${id}"]`).first();
+  await expect(shape('pg')).toBeVisible({ timeout: 45_000 });
+  await clearSelection(page);
+  await page.getByTestId('drawio-select-toggle').first().click();
+  await shape('pg').click({ force: true });
+  await shape('redis').click({ force: true, modifiers: ['Shift'] });
+  await expect(page.getByTestId('selection-chip')).toContainText('2 shapes');
+  await expect(frame.locator('[data-sel-outline]')).toHaveCount(2);
+  await page.mouse.move(0, 0);
+}
+
+/** Words of the reply selected the way a person's selection leaves them, "Add to prompt" up. */
+async function selectReplyWords(page: Page) {
+  await clearSelection(page);
+  const surface = page
+    .getByTestId('text-select-surface')
+    .filter({ hasText: 'The draft keeps the install steps short' })
+    .last();
+  await surface.evaluate((root) => {
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      const at = node.textContent?.indexOf('install steps short') ?? -1;
+      if (at >= 0) {
+        (node.parentElement as Element).scrollIntoView({ block: 'center' });
+        const range = document.createRange();
+        range.setStart(node, at);
+        range.setEnd(node, at + 'install steps short'.length);
+        document.getSelection()?.removeAllRanges();
+        document.getSelection()?.addRange(range);
+        return;
+      }
+    }
+  });
+  await expect(page.getByTestId('text-selection-add')).toBeVisible();
+}
+
+/** The README artifact open in the panel with its second paragraph added to the prompt. */
+async function selectArtifactParagraph(page: Page) {
+  await clearSelection(page);
+  await page
+    .getByRole('button', { name: /README/ })
+    .first()
+    .click();
+  const preview = page.getByTestId('artifact-text-preview');
+  await expect(preview).toContainText('Atlas is a chat app', { timeout: 30_000 });
+  await preview.evaluate((root) => {
+    const p = Array.from(root.querySelectorAll('p')).find((el) =>
+      el.textContent?.startsWith('Atlas is a chat app'),
+    );
+    if (p) {
+      const range = document.createRange();
+      range.selectNodeContents(p);
+      document.getSelection()?.removeAllRanges();
+      document.getSelection()?.addRange(range);
+    }
+  });
+  await page.getByTestId('text-selection-add').click();
+  await expect(page.getByTestId('selection-chip')).toContainText('lines 3-4 - README');
 }
 
 /** Open (or close) the one tool row's output; the row's click toggles it. */
@@ -607,6 +681,27 @@ const FEATURES: Feature[] = [
     layers: (page) => [header(page), island(page), composer(page)],
   },
   {
+    id: 'drawio-selected',
+    chat: 'drawio',
+    arrange: selectTwoShapes,
+    surface: (page) => page.getByTestId('drawio-card').last(),
+    layers: chatLayers,
+  },
+  {
+    id: 'text-add',
+    chat: 'readme',
+    arrange: selectReplyWords,
+    surface: (page) => page.getByTestId('text-selection-add'),
+    layers: (page) => [header(page), island(page), composer(page)],
+  },
+  {
+    id: 'artifact-text-selected',
+    chat: 'readme',
+    arrange: selectArtifactParagraph,
+    surface: (page) => page.getByTestId('artifact-text-preview'),
+    layers: (page) => [header(page), composer(page)],
+  },
+  {
     id: 'refused-row',
     chat: 'refused',
     live: true,
@@ -951,6 +1046,12 @@ test.beforeAll(async ({ browser }) => {
     until: 'Tool finished',
   });
   made.mermaid = await startChat(s, 'draw the flow e2e-mermaid');
+  made.drawio = await startChat(s, 'draw the architecture e2e-drawio', {
+    until: 'The API talks to both stores',
+  });
+  made.readme = await startChat(s, 'write the readme e2e-readme', {
+    until: 'The draft keeps the install steps short',
+  });
   made.proposal = await startChat(s, 'write the commit message e2e-proposal', {
     until: 'Edit it, or press Done',
   });
