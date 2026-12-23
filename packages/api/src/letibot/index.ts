@@ -12,3 +12,5 @@ export * from './media';
 export * from './drawers';
 export * from './rooms';
 export * from './parts';
+export * from './completion';
+export * from './seats';
