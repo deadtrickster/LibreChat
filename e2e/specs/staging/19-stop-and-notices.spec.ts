@@ -8,6 +8,7 @@ import {
   expectAlive,
   messageBodies,
   open,
+  pinnedNotice,
   send,
   waitForAnswer,
 } from './helpers';
@@ -183,24 +184,24 @@ test('a stall is a line in the reply and a banner above the composer, which Dism
   await waitForAnswer(alex, id, 'Still waiting on the provider');
 
   // In the reply: one line in the warning colour, never the fence's JSON.
-  const line = messageBodies(alex.page).getByTestId('letibot-notice').last();
+  const line = messageBodies(alex.page).getByTestId('notice').last();
   await expect(line).toHaveAttribute('data-level', 'warn');
   await expect(line).toHaveAttribute('data-kind', 'stall');
   await expect(line).toHaveText(/The provider has not answered for 90 s/);
   await expect(messageBodies(alex.page).filter({ hasText: '"version"' })).toHaveCount(0);
 
-  // Above the composer: the same notice, with how long it has stood.
-  const banner = alex.page.getByTestId('letibot-notice-banner');
+  // Above the composer: the same component in its pinned placement, with how long it has stood.
+  const banner = pinnedNotice(alex.page);
   await expect(banner).toBeVisible();
   await expect(banner).toHaveAttribute('data-level', 'warn');
   await expect(banner).toHaveAttribute('aria-live', 'polite');
   await expect(banner).toContainText('The provider has not answered for 90 s');
   await expect(banner).toContainText(/since \d+m/);
-  await expect(banner.getByTestId('letibot-notice-retry')).toHaveCount(0);
+  await expect(banner.getByTestId('notice-action-retry')).toHaveCount(0);
   await shotEverywhere(alex, testInfo, 'notice-banner-warn', banner);
 
   // Dismissed: gone, and still gone once the status was read again.
-  await banner.getByTestId('letibot-notice-dismiss').click();
+  await banner.getByTestId('notice-action-dismiss').click();
   await expect(banner).toHaveCount(0);
   const statusRead = alex.page.waitForResponse((r) => r.url().includes('/api/letibot/status'));
   await refocus(alex.page);
@@ -232,10 +233,10 @@ test('a failed turn is an error banner whose Retry sends the last message again'
   const id = await noticeChat(alex, 'e2e-turn-failed: try the provider');
   await waitForAnswer(alex, id, 'The turn failed before any text came back');
 
-  const banner = alex.page.getByTestId('letibot-notice-banner');
+  const banner = pinnedNotice(alex.page);
   await expect(banner).toBeVisible();
   await expect(banner).toHaveAttribute('data-level', 'error');
-  await expect(messageBodies(alex.page).getByTestId('letibot-notice').last()).toHaveAttribute(
+  await expect(messageBodies(alex.page).getByTestId('notice').last()).toHaveAttribute(
     'data-level',
     'error',
   );
@@ -247,7 +248,7 @@ test('a failed turn is an error banner whose Retry sends the last message again'
       .length;
   };
   const before = await completions();
-  await banner.getByTestId('letibot-notice-retry').click();
+  await banner.getByTestId('notice-action-retry').click();
   // The same prompt went to head-api once more, and its reply joined the branch.
   await expect.poll(completions).toBe(before + 1);
   await expect.poll(() => repliesWith(alex, id, 'The turn failed'), { timeout: 30_000 }).toBe(2);

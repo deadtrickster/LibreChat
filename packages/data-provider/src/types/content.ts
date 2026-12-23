@@ -262,6 +262,26 @@ export type SteerContentPart = {
   quotes?: string[];
 };
 
+/** How a notice states itself. `error` is the top level and the darkest skin. */
+export type NoticeLevel = 'info' | 'warn' | 'error';
+
+/**
+ * One notice: something a run says about itself instead of replying. Both chat kinds carry it - a
+ * remote session's provider notice and a native run that warns without failing - and one component
+ * draws it, inline in the turn and pinned above the composer while it is the current one.
+ */
+export type NoticePayload = {
+  level: NoticeLevel;
+  /** The sentence, in the reader's language where the writer has one. */
+  text: string;
+  /** What it is about: `stall`, `limit_park`, `turn_failed`, `stopped`, ... */
+  kind?: string;
+  /** When it first stood, epoch ms. The pinned placement says how long that is. */
+  sinceMs?: number;
+  /** The model or session it is about, when it names one. */
+  model?: string;
+};
+
 export type TMessageContentParts =
   | ({
       type: ContentTypes.ERROR;
@@ -272,6 +292,7 @@ export type TMessageContentParts =
        *  controls read it the same way they read a summary's marker. */
       initiatedBy?: 'user';
     } & ContentMetadata)
+  | ({ type: ContentTypes.NOTICE; notice: NoticePayload } & ContentMetadata)
   | ({
       type: ContentTypes.THINK;
       think?: string | TextData;

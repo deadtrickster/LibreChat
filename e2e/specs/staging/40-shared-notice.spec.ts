@@ -1,0 +1,197 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { expect, request as pwRequest, test } from '@playwright/test';
+import type { Locator, Page, TestInfo } from '@playwright/test';
+import {
+  close,
+  conversationId,
+  expectAlive,
+  inlineNotices,
+  makeBrokeSelectable,
+  messageBodies,
+  newChat,
+  open,
+  pinnedNotice,
+  send,
+  startChat,
+} from './helpers';
+import type { Session } from './helpers';
+
+/**
+ * The notice one component draws, measured on the two kinds of chat. A native provider failure and a
+ * remote session's `turn_failed` notice are read by the same eyes, so they are compared as the
+ * browser resolves them — the box's attributes and its computed ink — rather than as JSX.
+ */
+
+const MOCK = process.env.E2E_MOCK_URL ?? 'http://localhost:3381';
+const SESSION = 'notices@staging';
+
+/**
+ * What makes a notice a notice: the box's own attributes and its ink. Spacing is left out because
+ * that belongs to whoever hosts the line, not to the notice.
+ */
+type Box = {
+  tag: string;
+  class: string[];
+  role: string | null;
+  live: string | null;
+  level: string | null;
+  placement: string | null;
+  icon: string;
+  radius: string;
+  border: string;
+  background: string;
+  ink: string;
+  size: string;
+};
+
+const box = (notice: Locator): Promise<Box> =>
+  notice.evaluate((node) => {
+    const el = node as HTMLElement;
+    const style = getComputedStyle(el);
+    const icon = el.querySelector('[data-testid="notice-icon"]');
+    return {
+      tag: el.tagName,
+      class: el.className.split(/\s+/).filter((one) => !/^(m|my|mx|mt|mb)-/.test(one)),
+      role: el.getAttribute('role'),
+      live: el.getAttribute('aria-live'),
+      level: el.getAttribute('data-level'),
+      placement: el.getAttribute('data-placement'),
+      icon: icon ? getComputedStyle(icon).color : 'none',
+      radius: style.borderTopLeftRadius,
+      border: style.borderTopColor,
+      background: style.backgroundColor,
+      ink: style.color,
+      size: style.fontSize,
+    };
+  });
+
+/** A letibot chat needs head-api's token stored for the user. */
+async function letibotKey(session: Session) {
+  const key = await session.api.put('/api/keys', {
+    data: { name: 'letibot', value: JSON.stringify({ apiKey: 'e2e-token' }), expiresAt: null },
+  });
+  expect(key.ok(), `store key: ${key.status()}`).toBeTruthy();
+}
+
+const letibotUrl = `/c/new?endpoint=letibot&model=${encodeURIComponent(SESSION)}`;
+
+/** The shot the run keeps, and in E2E_SHOTS_DIR too when a staging run set it. */
+async function shoot(page: Page, testInfo: TestInfo, name: string) {
+  const file = `${name}.png`;
+  await page.screenshot({ path: testInfo.outputPath(file) });
+  const dir = process.env.E2E_SHOTS_DIR;
+  if (dir) {
+    fs.mkdirSync(dir, { recursive: true });
+    await page.screenshot({ path: path.join(dir, file) });
+  }
+}
+
+/** A native chat on an endpoint that cannot answer: the turn ends with the client's own error. */
+async function failedNativeChat(s: Session): Promise<string> {
+  await newChat(s.page);
+  // A provider a previous failure greyed out is let back in, or the pick would be refused.
+  await makeBrokeSelectable();
+  await s.page.getByRole('button', { name: 'Select a model' }).first().click();
+  await s.page.getByRole('dialog', { name: 'Select a model' }).waitFor();
+  await s.page
+    .getByRole('option', { name: /^Dead(\s*selected)?$/ })
+    .last()
+    .click();
+  const model = s.page.getByRole('option', { name: /^dead-chat(\s*selected)?$/ }).last();
+  await expect(model).toBeVisible({ timeout: 10_000 });
+  await model.click();
+  await send(s.page, 'summarise the notes');
+  await s.page.waitForURL(/\/c\/(?!new)[^/?#]+/, { timeout: 60_000 });
+  const id = conversationId(s.page);
+  await expect(
+    messageBodies(s.page)
+      .filter({ hasText: /Dead could not be reached/ })
+      .first(),
+  ).toBeVisible({ timeout: 30_000 });
+  return id;
+}
+
+test('a native failure and a remote failed turn are the same box', async ({
+  browser,
+}, testInfo) => {
+  test.setTimeout(180_000);
+  const mock = await pwRequest.newContext({ baseURL: MOCK });
+  await mock.post('/_mock/head/reset');
+
+  const alex = await open(browser, 'alex');
+  await failedNativeChat(alex);
+  const native = inlineNotices(alex.page).last();
+  await expect(native).toHaveAttribute('data-level', 'error');
+  await expect(native).toContainText('Dead could not be reached');
+  await shoot(alex.page, testInfo, 'shared-notice-native');
+
+  const sam = await open(browser, 'sam');
+  await letibotKey(sam);
+  await startChat(sam, 'e2e-turn-failed: try the provider', {
+    url: letibotUrl,
+    until: 'The turn failed before any text came back',
+  });
+  const remote = inlineNotices(sam.page).last();
+  await expect(remote).toHaveAttribute('data-level', 'error');
+  await expect(remote).toHaveAttribute('data-kind', 'turn_failed');
+  await expect(remote).toContainText('The turn failed: the provider refused the request');
+  await shoot(sam.page, testInfo, 'shared-notice-remote');
+
+  // Two writers, one box: the same element, the same roles, the same ink.
+  expect(await box(remote)).toEqual(await box(native));
+
+  // Neither page carries the fork's own notice ids.
+  for (const s of [alex, sam]) {
+    await expect(s.page.locator('[data-testid^="letibot-notice"]')).toHaveCount(0);
+  }
+
+  await expectAlive(alex);
+  await expectAlive(sam);
+  await close(alex, sam);
+  await mock.dispose();
+});
+
+test('the notice is drawn in both placements on one page, and its fence never shows', async ({
+  browser,
+}, testInfo) => {
+  test.setTimeout(180_000);
+  const mock = await pwRequest.newContext({ baseURL: MOCK });
+  await mock.post('/_mock/head/reset');
+
+  const sam = await open(browser, 'sam');
+  await letibotKey(sam);
+  await startChat(sam, 'only a notice e2e-notice-only', { url: letibotUrl, until: '' });
+
+  // Where it arrived: one line in the turn. Where it still stands: the banner over the composer.
+  const inline = inlineNotices(sam.page).last();
+  const pinned = pinnedNotice(sam.page);
+  await expect(inline).toHaveAttribute('data-kind', 'context');
+  await expect(pinned).toHaveCount(1);
+  await expect(pinned).toHaveAttribute('data-level', 'warn');
+  await expect(pinned).toHaveAttribute('role', 'status');
+  await expect(pinned).toHaveAttribute('aria-live', 'polite');
+  await expect(sam.page.locator('[data-testid="notice"]')).toHaveCount(2);
+  await shoot(sam.page, testInfo, 'shared-notice-placements');
+
+  // The two placements differ in what they say about themselves and agree on the sentence.
+  const inlineBox = await box(inline);
+  const pinnedBox = await box(pinned);
+  expect(inlineBox.placement).toBe('inline');
+  expect(pinnedBox.placement).toBe('pinned');
+  expect(pinnedBox.level).toBe(inlineBox.level);
+  for (const one of await inlineNotices(sam.page).all()) {
+    await expect(one).toContainText('The context window is nearly full.');
+  }
+  await expect(pinned).toContainText('The context window is nearly full.');
+
+  // The fence is the wire format, not prose: nothing of it reaches the reader.
+  for (const forbidden of ['letibot-notice', '"version"', '"since_ms"']) {
+    await expect(messageBodies(sam.page).filter({ hasText: forbidden })).toHaveCount(0);
+  }
+  await expect(sam.page.locator('[data-testid^="letibot-notice"]')).toHaveCount(0);
+
+  await expectAlive(sam);
+  await close(sam);
+  await mock.dispose();
+});

@@ -1,12 +1,13 @@
-/** Registers the key dialog and recovery actions an error draws through the host. */
-import '~/components/Messages/Content/Error/register';
-
-/** The body of a message with no content parts is the chat package's; these are its pieces. */
-export {
-  MessageBody as default,
-  ErrorMessage,
-  DisplayMessage,
-  UnfinishedMessage,
+import { memo, Suspense, useMemo } from 'react';
+import { Notice } from '@librechat/chat/components';
+import { Thinking } from '@librechat/chat/components';
+import { Alert, DelayedRender } from '@librechat/client';
+import { Constants, parseThinkingContent } from 'librechat-data-provider';
+import {
+  EmptyText,
+  CollapsibleText,
+  ToolCallLimitNotice,
+  Container,
 } from '@librechat/chat/components';
 import type { TMessage } from 'librechat-data-provider';
 import type { TMessageContentProps, TDisplayProps } from '~/common';
@@ -16,8 +17,8 @@ import { useMessagePartsHost } from '~/Providers/MessagePartsHostContext';
 import useSmoothStreaming from '~/hooks/Messages/useSmoothStreaming';
 import Error from '~/components/Messages/Content/Error';
 import { useLocalize, useOnline } from '~/hooks';
-import LetibotMessage from './LetibotMessage';
 import { letibotReqIdOf } from './LetibotCard';
+import LetibotMessage from './LetibotMessage';
 import MarkdownLite from './MarkdownLite';
 import EditMessage from './EditMessage';
 import Markdown from './Markdown';
@@ -33,50 +34,12 @@ const LoadingFallback = () => (
   </div>
 );
 
-const ErrorBox = ({
-  children,
-  className = '',
-}: {
-  children: React.ReactNode;
-  className?: string;
-}) => (
-  <div
-    role="alert"
-    aria-live="assertive"
-    className={cn(
-      'border-status-error-border bg-status-error-subtle text-text-secondary rounded-xl border p-3 text-sm',
-      className,
-    )}
-  >
-    {children}
-  </div>
-);
-
-const ConnectionError = ({ message }: { message?: TMessage }) => {
-  const localize = useLocalize();
-  const online = useOnline();
-
-  return (
-    <Suspense fallback={<LoadingFallback />}>
-      <DelayedRender delay={DELAYED_ERROR_TIMEOUT}>
-        <Container message={message}>
-          {/* `text-text-secondary` overrides the variant's `text-status-error`: this card sits in
-              the transcript beside `ErrorBox`, and every other failure there states itself in the
-              ordinary copy color. The red border and fill still mark it as an error. */}
-          <Alert
-            variant="error"
-            icon={false}
-            elevation="raised"
-            className="text-text-secondary mt-2 transition-all"
-          >
-            {localize(online ? 'com_ui_error_connection' : 'com_ui_error_offline')}
-          </Alert>
-        </Container>
-      </DelayedRender>
-    </Suspense>
-  );
-};
-
+/**
+ * A failed turn is the darkest level of the one notice component: the same box, the same icon, the
+ * same role, and below the sentence the host puts what it knows - the classified provider failure
+ * and whatever can be done about it. A remote session's `turn_failed` notice and a native failure
+ * are therefore the same structure, which is what the shared-UI spec asserts.
+ */
 export const ErrorMessage = ({
   text,
   message,
@@ -88,12 +51,37 @@ export const ErrorMessage = ({
 
   return (
     <Container message={message}>
-      <ErrorBox className={className}>
+      <Notice level="error" placement="inline" text={text} className={className}>
         <Error text={text} message={message} />
         <AttachmentRecoveryActions text={text} messageId={message?.messageId} />
         <FallbackSwitchActions text={text} />
-      </ErrorBox>
+      </Notice>
     </Container>
+  );
+};
+
+const ConnectionError = ({ message }: { message?: TMessage }) => {
+  const localize = useLocalize();
+  const online = useOnline();
+
+  return (
+    <Suspense fallback={<LoadingFallback />}>
+      <DelayedRender delay={DELAYED_ERROR_TIMEOUT}>
+        <Container message={message}>
+          {/* `text-text-secondary` overrides the variant's `text-status-error`: this card sits in
+              the transcript beside the error notice, and every other failure there states itself in
+              the ordinary copy color. The red border and fill still mark it as an error. */}
+          <Alert
+            variant="error"
+            icon={false}
+            elevation="raised"
+            className="text-text-secondary mt-2 transition-all"
+          >
+            {localize(online ? 'com_ui_error_connection' : 'com_ui_error_offline')}
+          </Alert>
+        </Container>
+      </DelayedRender>
+    </Suspense>
   );
 };
 
@@ -164,13 +152,12 @@ export const UnfinishedMessage = ({ message }: { message: TMessage }) => {
   }
 
   /**
-   * Copy this app authored, not a persisted failure: it goes straight into the error box. Routing
-   * it through `Error` would have the unclassified-text path treat the sentence as provider prose
-   * and headline it with "<provider> could not complete this request".
+   * Copy this app authored, not a persisted failure. It is still a notice - the run saying what
+   * happened to the turn - so it wears the same box a failure wears.
    */
   return (
     <Container message={message}>
-      <ErrorBox>{localize('com_ui_response_incomplete')}</ErrorBox>
+      <Notice level="error" placement="inline" text={localize('com_ui_response_incomplete')} />
     </Container>
   );
 };

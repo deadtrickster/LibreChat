@@ -104,6 +104,10 @@ const contentByType: Record<ContentTypes, ExportableContentPart> = {
     type: ContentTypes.ERROR,
     error: 'Something failed',
   },
+  [ContentTypes.NOTICE]: {
+    type: ContentTypes.NOTICE,
+    notice: { level: 'warn', text: 'The provider has not answered for 90 s', kind: 'stall' },
+  },
 };
 
 const expectedMarkdownByType: Record<ContentTypes, MessageContentExport> = {
@@ -123,6 +127,7 @@ const expectedMarkdownByType: Record<ContentTypes, MessageContentExport> = {
   [ContentTypes.STEER]: ['You (steered)', 'Focus on the tests'],
   [ContentTypes.ACTIVITY_LABEL]: ['Activity', 'Searched runtime release notes'],
   [ContentTypes.ERROR]: ['Assistant', 'Something failed'],
+  [ContentTypes.NOTICE]: ['Assistant', 'The provider has not answered for 90 s'],
 };
 
 describe('handledExportContentTypes', () => {

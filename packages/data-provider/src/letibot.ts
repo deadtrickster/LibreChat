@@ -1,4 +1,5 @@
-/** The card, tool and notice fences a letibot head writes into chat content. */
+/** The card, tool, files and notice fences a letibot head writes into chat content. */
+import type { NoticePayload } from './types/content';
 
 export const LETIBOT_CARD_FENCE = 'letibot-card';
 export const LETIBOT_TOOL_FENCE = 'letibot-tool';
@@ -432,6 +433,18 @@ function streamingCard(raw: string): LetibotCardContract {
   };
 }
 
+/** A stopped turn's marker, read as the notice the mapper makes of the same line. */
+function stoppedNotice(): LetibotNotice {
+  return {
+    version: 1,
+    level: 'info',
+    kind: 'stopped',
+    text: LETIBOT_STOPPED_TEXT,
+    since_ms: 0,
+    model: '',
+  };
+}
+
 /**
  * Split assistant content into readable text, tool rows, files summaries, media, cards and notices.
  * A card fence still streaming is already its card; an incomplete tool, files, media or notice
@@ -450,6 +463,14 @@ export function parseLetibotSegments(content: string): LetibotSegment[] {
   };
 
   for (let i = 0; i < lines.length; i++) {
+    /* The marker a stopped turn ends with is a notice, not a sentence in the reply - the same rule
+       the mapper applies to a message read as parts, so both readers leave a stopped turn in the
+       same voice. P3 retires this reader, and with it the duplicate. */
+    if (lines[i].trim() === LETIBOT_STOPPED_MARKER) {
+      flush();
+      segments.push({ type: 'notice', notice: stoppedNotice() });
+      continue;
+    }
     const tag = fenceTag(lines[i]);
     if (!tag) {
       buffer.push(lines[i]);
@@ -692,6 +713,25 @@ export type LetibotNotice = {
   since_ms: number;
   model: string;
 };
+
+/** The line a stopped turn ends with. It is a notice, not prose: see `stoppedNotice`. */
+export const LETIBOT_STOPPED_MARKER = '_Stopped._';
+export const LETIBOT_STOPPED_TEXT = 'Stopped.';
+
+/**
+ * The head's notice as the shared part carries it. `/status` answers in the head's own field names
+ * and always fills both strings in, so this is where the two shapes meet: the component that draws
+ * a notice reads one type, whichever way the notice arrived.
+ */
+export function noticePayload(notice: LetibotNotice): NoticePayload {
+  return {
+    level: notice.level,
+    text: notice.text,
+    ...(notice.kind ? { kind: notice.kind } : {}),
+    ...(notice.since_ms > 0 ? { sinceMs: notice.since_ms } : {}),
+    ...(notice.model ? { model: notice.model } : {}),
+  };
+}
 
 /** `stopped` is the store's answer: the session is exposed, but no daemon stands behind it. */
 export type LetibotSessionState = 'running' | 'asking' | 'idle' | 'stopped';

@@ -16,6 +16,8 @@ export enum ContentTypes {
   ACTIVITY_LABEL = 'activity_label',
   STEER = 'steer',
   ERROR = 'error',
+  /** What a run says about itself that is not a reply: see `NoticePayload` in `types/content`. */
+  NOTICE = 'notice',
 }
 
 export enum StepTypes {

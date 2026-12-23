@@ -37,6 +37,7 @@ export const handledExportContentTypes = [
   ContentTypes.STEER,
   ContentTypes.ACTIVITY_LABEL,
   ContentTypes.ERROR,
+  ContentTypes.NOTICE,
 ] satisfies readonly ContentTypes[];
 
 const getTextValue = (value: TextValue): string => {
@@ -124,6 +125,16 @@ export function formatMessageContent({
 
   if (content.type === ContentTypes.ERROR) {
     return [sender, content.error ?? getTextValue(content.text)];
+  }
+
+  /* A notice is a sentence the run said about itself, and the reader wants it whole - the level is
+   * how it looked on screen, not something a plain export has a shape for. */
+  if (content.type === ContentTypes.NOTICE) {
+    const text = content.notice?.text ?? '';
+    if (text.trim().length === 0) {
+      return [];
+    }
+    return [sender, text];
   }
 
   if (content.type === ContentTypes.TEXT) {
