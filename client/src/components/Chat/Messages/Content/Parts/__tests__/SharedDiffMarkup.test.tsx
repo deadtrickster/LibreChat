@@ -75,15 +75,18 @@ const cardFor = (edit: Parameters<typeof FileDiff>[0]['edit']) => {
 describe('one diff, whichever chat it arrived in', () => {
   const fence = fileDiffFromContract(WIRE);
   const part = fileEditsFromPart({ type: 'tool_call', edits: [WIRE] })[0];
-  const native = fileEditsFromParsed(PATH, parseUnifiedDiff(PREVIEW_DIFF))[0];
+  // The native preview is one edit for one path, not a list of them.
+  const native = fileEditsFromParsed(PATH, parseUnifiedDiff(PREVIEW_DIFF));
 
   it('draws the same card for the fence contract, the part metadata and the native preview', () => {
     const fromFence = structure(cardFor(fence));
     expect(structure(cardFor(part))).toEqual(fromFence);
     expect(structure(cardFor(native))).toEqual(fromFence);
-    // A real structure, not two empty lists agreeing.
-    expect(fromFence.slice(0, 4)).toEqual([
+    // A real structure, not two empty lists agreeing: the header, the path split into its
+    // truncatable folders and its name, then the counts.
+    expect(fromFence.slice(0, 5)).toEqual([
       'file-diff-header',
+      'file-diff-path',
       'file-diff-dir',
       'file-diff-name',
       'file-diff-counts',
