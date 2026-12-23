@@ -1041,7 +1041,7 @@ output or the row is a seam) and `spill` only when the output spilled.
   are `{error: {code, message}}`: `no_call` 404, `no_session` 404, `no_daemon` 502, `not_owner` 403.
   The whole answer replaces both halves; `full: false` (a spilled file that is gone) keeps what the
   row had and says so. One refusal line sits under the control that asked, and the preview stays.
-- **Staging.** `e2e/specs/staging/31-tool-payloads.spec.ts` seeds four calls: a spilled one whose
+- **Staging.** `e2e/specs/staging/33-tool-payloads.spec.ts` seeds four calls: a spilled one whose
   `Load full` answers head-api's `tool-missing-spill-200.json`, one with arguments past the fold and
   a seeded whole call, one the session does not hold (`tool-404-no-call.json`), and an edit row. The
   mock's `test_tool_payload.py` pins the route's shapes, and `90-reflow.spec.ts` has a
@@ -1083,7 +1083,7 @@ bytes are owner-only at `GET /v1/sessions/{model}/media/{id}`.
   tooltip - never a broken image.
 - **Phones.** The thumbnail, the download button and the viewer card's controls are at least
   40x40px below the drawer breakpoint.
-- **Staging.** `e2e/specs/staging/31-tool-media.spec.ts` replays head-api's own
+- **Staging.** `e2e/specs/staging/35-tool-media.spec.ts` replays head-api's own
   `completion-tool-media-image.sse` and `completion-tool-media-file.sse` through the mock (a prompt
   with `e2e-media-image` or `e2e-media-files` gets the golden event for event, the mock deriving each
   `m-<media_id>` as head-api does: the session, the call and the slot) and reads what to expect off
@@ -1135,10 +1135,10 @@ will not answer keeps the area and says why, because a coordinator down is a thi
 to hear about.
 
 **Phones and staging.** Below the drawer breakpoint the row, the back button, the thread count, the
-older button and the send button are at least 40x40px. `e2e/specs/staging/32-rooms.spec.ts` drives
-the panel against the mock's rooms (numbered 32 because a sibling branch holds 31), and
-`90-reflow.spec.ts` has five rows of its own: the list, a room with a long id holding a long line, a
-URL and a reply, the over-cap refusal, and no coordinator at all.
+older button and the send button are at least 40x40px. `e2e/specs/staging/36-rooms.spec.ts` drives
+the panel against the mock's rooms, and `90-reflow.spec.ts` has five rows of its own: the list, a
+room with a long id holding a long line, a URL and a reply, the over-cap refusal, and no coordinator
+at all.
 
 ## Build
 
