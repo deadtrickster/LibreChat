@@ -25,7 +25,9 @@ async function shot(page: Page, name: string) {
   await page.screenshot({ path: path.join(SHOTS, `${name}.png`) });
 }
 
-test('a tool row names the tool in words and keeps the raw id in the detail', async ({ browser }) => {
+test('a tool row names the tool in words and keeps the raw id in the detail', async ({
+  browser,
+}) => {
   const alex = await open(browser, 'alex');
   const { page } = alex;
   const cad = await agentId(alex, 'CAD designer');
@@ -38,7 +40,9 @@ test('a tool row names the tool in words and keeps the raw id in the detail', as
   await expect(row, 'the collapsed row shows the title the server gave the tool').toBeVisible();
   const collapsed = (await row.innerText()).replace(/\s+/g, ' ').trim();
   expect(collapsed, 'collapsed row names the tool').toContain(`Ran ${LABEL}`);
-  expect(collapsed, 'collapsed row names the server by its configured title').toContain('in CAD');
+  expect(collapsed, 'the row says what happened, not which server it went through').not.toContain(
+    'in CAD',
+  );
   expect(collapsed, 'collapsed row shows no raw tool or server id').not.toMatch(
     /render_scad|_mcp_|\bcad\b/,
   );

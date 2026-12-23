@@ -476,24 +476,15 @@ export default function ToolCall({
   }, [mountBody, onExpand, setShowInfo, showInfo]);
 
   /** A failed row spends its subtitle on the error's first line: what went
-   *  wrong is the fact the reader needs from that slot, ahead of which server
-   *  the call went through. */
+   *  wrong is the fact the reader needs from that slot. Which server a call went
+   *  through is plumbing: the row says what happened, not where it happened. */
   const subtitle = useMemo(() => {
     if (title != null) {
       return ownSubtitle;
     }
     const errorLine = phase === 'failed' ? firstErrorLine(output) : '';
-    if (errorLine.length > 0) {
-      return errorLine;
-    }
-    if (isMCPToolCall && mcpServerName) {
-      return localize('com_ui_via_server', { 0: getServerDisplayName(mcpServerName, labelTitles) });
-    }
-    if (domain && domain.length !== Constants.ENCODED_DOMAIN_LENGTH) {
-      return localize('com_ui_via_server', { 0: domain });
-    }
-    return undefined;
-  }, [phase, output, isMCPToolCall, mcpServerName, domain, localize, labelTitles]);
+    return errorLine.length > 0 ? errorLine : undefined;
+  }, [phase, output]);
 
   /** Model-authored live label, streamed as the first args key (injected by
    *  the `tool_intents` capability); persists as the settled label.

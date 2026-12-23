@@ -649,8 +649,10 @@ describe('ToolCall', () => {
           auth="https://auth.example.com"
         />,
       );
-      const subtitle = screen.getByTestId('subtitle');
-      expect(subtitle.textContent).toBe('via My Server');
+      const progressText = screen.getByTestId('progress-text');
+      expect(progressText.textContent).toContain('My Server');
+      expect(progressText.textContent).not.toContain('oauth');
+      expect(screen.queryByTestId('subtitle')).not.toBeInTheDocument();
     });
 
     it('should preserve full server name when it contains the delimiter substring', () => {
@@ -663,8 +665,9 @@ describe('ToolCall', () => {
           auth="https://auth.example.com"
         />,
       );
-      const subtitle = screen.getByTestId('subtitle');
-      expect(subtitle.textContent).toBe('via Foo Mcp Bar');
+      const progressText = screen.getByTestId('progress-text');
+      expect(progressText.textContent).toContain('Foo Mcp Bar');
+      expect(screen.queryByTestId('subtitle')).not.toBeInTheDocument();
     });
 
     it('should display server name (not "oauth") as function_name for OAuth tool calls', () => {
@@ -713,8 +716,10 @@ describe('ToolCall', () => {
           auth={authUrl}
         />,
       );
-      const subtitle = screen.getByTestId('subtitle');
-      expect(subtitle.textContent).toBe('via My Server');
+      const progressText = screen.getByTestId('progress-text');
+      expect(progressText.textContent).toContain('My Server');
+      expect(progressText.textContent).not.toContain('bare_name');
+      expect(screen.queryByTestId('subtitle')).not.toBeInTheDocument();
     });
 
     it('should display server name (not raw tool-call ID) in fallback path finished text', () => {
@@ -750,8 +755,9 @@ describe('ToolCall', () => {
           auth="https://auth.example.com"
         />,
       );
-      const subtitle = screen.getByTestId('subtitle');
-      expect(subtitle.textContent).toBe('via Oauth Mcp Server');
+      const progressText = screen.getByTestId('progress-text');
+      expect(progressText.textContent).toContain('Oauth Mcp Server');
+      expect(screen.queryByTestId('subtitle')).not.toBeInTheDocument();
     });
 
     it('should not misidentify non-MCP action auth as MCP via fallback', () => {
