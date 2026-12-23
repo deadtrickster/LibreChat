@@ -114,6 +114,15 @@ A stack on top of LibreChat v0.8.9. Each patch is one commit with its tests.
   `Kid switched the model: Mock Assistant → broke-402`, with its time in sight and no actions: a
   saved turn's bookkeeping `agent_id` no longer writes a second line, and an agents spec is named
   by its agent, not "another model". See [Shared conversations](#shared-conversations).
+- **A background model call queues behind the turn.** A self-hosted llama server schedules by
+  `X-Llama-Priority`: `batch` queues behind live turns, and every call LibreChat made counted as
+  interactive, so a title or the memory pass took the chair in front of the person's own turn. The
+  mark is per call — `background` on the provider's initialize params — and `getOpenAIConfig` turns
+  it into the header only when the base URL is a private address or a bare compose name (ip's
+  `isPrivateIP`, so no host is written down); a cloud endpoint is never marked. Marked: conversation
+  titles, the memory agent, summarisation (and the copy a self-summarizing agent hands the SDK,
+  never the agent's own), activity labels, mind-map summaries, the persona memory extractor and the
+  speak decision. The person's own turn and persona replies stay interactive.
 - **A turn after a model switch, and a refused turn's trace.** A shared chat's settings answer
   carried `null` for fields it no longer held, which the client schema refused, so after a
   fallback switch every later turn from that page never left: an empty selection field is now
