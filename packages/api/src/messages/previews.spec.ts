@@ -33,6 +33,9 @@ type TestToolCall = {
   subagent_content?: unknown[];
   outputTruncated?: true;
   argsTruncated?: true;
+  truncated?: boolean;
+  bytes?: number;
+  payloadRef?: string;
   subagentContentOmitted?: true;
   subagentAttachmentCalls?: Array<{ id: string; agentId?: string; stepId?: string }>;
   agentId?: string;
@@ -170,6 +173,32 @@ describe('previewToolCall', () => {
     expect(preview.output).toMatch(/^Error: failed/);
     expect(preview.output).toMatch(/\n Please fix your mistakes\.$/);
     expect(toolCall.output).toBe(output);
+  });
+
+  it('names the whole a preview stands for in the union metadata', () => {
+    const output = longOutput('stdout:\n', '\n[exit code: 0]');
+    const preview = previewToolCall(toolPart({ output, progress: 1 }).tool_call, limits);
+    expect(preview).toMatchObject({
+      truncated: true,
+      bytes: Buffer.byteLength(output, 'utf-8'),
+      payloadRef: 'call_1',
+    });
+
+    // Cut arguments with the output whole still say the whole is readable; no output size to show.
+    const args = JSON.stringify({ command: 'run', content: 'a'.repeat(5_000) });
+    const argsOnly = previewToolCall(
+      toolPart({ args, output: 'ok', progress: 1 }).tool_call,
+      limits,
+    );
+    expect(argsOnly).toMatchObject({ truncated: true, payloadRef: 'call_1' });
+    expect(argsOnly.bytes).toBeUndefined();
+
+    // A part that already names its ref keeps it: the fence's own locator survives the preview.
+    const named = previewToolCall(
+      toolPart({ output, payloadRef: 'spill_0123456789', progress: 1 }).tool_call,
+      limits,
+    );
+    expect(named.payloadRef).toBe('spill_0123456789');
   });
 
   it('keeps JSON output parseable, so result cards still read their fields', () => {
