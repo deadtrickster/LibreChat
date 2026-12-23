@@ -55,6 +55,7 @@ function createParams(overrides: {
   userApiKey?: string;
   expiresAt?: string;
   headers?: Record<string, string>;
+  endpointConfig?: Record<string, unknown>;
 }): BaseInitializeParams {
   const { apiKey = 'sk-test-key', baseURL = 'https://api.example.com/v1' } = overrides;
 
@@ -63,6 +64,7 @@ function createParams(overrides: {
     baseURL,
     models: {},
     headers: overrides.headers,
+    ...overrides.endpointConfig,
   });
 
   const db = {
@@ -1295,5 +1297,48 @@ describe('initializeCustom – background priority flag', () => {
     await initializeCustom(params);
 
     expect(mockGetOpenAIConfig.mock.calls[0][1].background).toBe(false);
+  });
+});
+
+describe('initializeCustom – the fences a letibot completion asks for', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+  });
+
+  it('asks for the fences this fork reads on an endpoint named letibot', async () => {
+    const params = createParams({
+      baseURL: 'http://mock:8000/head/v1',
+      endpointConfig: { name: 'letibot', addParams: { temperature: 0.2 } },
+    });
+
+    await initializeCustom(params);
+
+    expect(mockGetOpenAIConfig.mock.calls[0][1].addParams).toEqual({
+      temperature: 0.2,
+      letibot: { fences: ['letibot-media'] },
+    });
+  });
+
+  it('asks for them on a paired endpoint too, whatever it is named', async () => {
+    const params = createParams({
+      baseURL: 'http://mock:8000/head/v1',
+      endpointConfig: { name: 'head', letibotPairing: true },
+    });
+
+    await initializeCustom(params);
+
+    expect(mockGetOpenAIConfig.mock.calls[0][1].addParams).toEqual({
+      letibot: { fences: ['letibot-media'] },
+    });
+  });
+
+  it('leaves any other custom endpoint’s params alone', async () => {
+    const params = createParams({
+      endpointConfig: { name: 'other', addParams: { temperature: 0.2 } },
+    });
+
+    await initializeCustom(params);
+
+    expect(mockGetOpenAIConfig.mock.calls[0][1].addParams).toEqual({ temperature: 0.2 });
   });
 });
