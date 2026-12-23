@@ -195,3 +195,77 @@ test('the notice is drawn in both placements on one page, and its fence never sh
   await close(sam);
   await mock.dispose();
 });
+
+/** Longer than any banner holds: the cut, not the sentence, is what fits. */
+const LONG_SENTENCE =
+  'The provider has not answered and the turn stays parked until it does, so nothing more is coming. '
+    .repeat(3)
+    .trim();
+
+test('a pinned sentence longer than the banner is cut, and the cut leaves its controls free', async ({
+  browser,
+}, testInfo) => {
+  test.setTimeout(180_000);
+  const mock = await pwRequest.newContext({ baseURL: MOCK });
+  await mock.post('/_mock/head/reset');
+
+  const sam = await open(browser, 'sam');
+  await letibotKey(sam);
+  await startChat(sam, 'a notice too long e2e-resumed', {
+    url: letibotUrl,
+    until: 'Back under the limit',
+  });
+
+  // The standing notice, by hand: the mock's own markers all say short things, and it is the long
+  // sentence that tests whether the banner keeps its controls.
+  await mock.post('/_mock/head/notice', {
+    data: {
+      [SESSION]: {
+        version: 1,
+        level: 'error',
+        kind: 'turn_failed',
+        text: LONG_SENTENCE,
+        since_ms: Date.now() - 60_000,
+        model: SESSION,
+      },
+    },
+  });
+  await sam.page.setViewportSize({ width: 390, height: 844 });
+  await sam.page.reload();
+
+  const banner = pinnedNotice(sam.page);
+  await expect(banner).toBeVisible();
+  await expect(banner).toHaveAttribute('data-level', 'error');
+  const sentence = banner.getByTestId('notice-body').locator('span').first();
+  const retry = banner.getByTestId('notice-action-retry');
+  const dismiss = banner.getByTestId('notice-action-dismiss');
+  await expect(retry).toBeVisible();
+  await expect(dismiss).toBeVisible();
+  await shoot(sam.page, testInfo, 'shared-notice-pinned-cut-390');
+
+  // The sentence is cut by its own box rather than running past it, and it keeps a real width.
+  const measured = await sentence.evaluate((node) => {
+    const el = node as HTMLElement;
+    return { shown: el.clientWidth, whole: el.scrollWidth };
+  });
+  expect(
+    measured.whole,
+    `the sentence is longer than the box: ${JSON.stringify(measured)}`,
+  ).toBeGreaterThan(measured.shown);
+  expect(measured.shown).toBeGreaterThan(40);
+
+  // And the cut leaves room: the controls sit beside the sentence, inside the banner.
+  const sentenceBox = await sentence.boundingBox();
+  const retryBox = await retry.boundingBox();
+  const dismissBox = await dismiss.boundingBox();
+  const bannerBox = await banner.boundingBox();
+  if (!sentenceBox || !retryBox || !dismissBox || !bannerBox) {
+    throw new Error('the banner or one of its parts has no box to measure');
+  }
+  expect(sentenceBox.x + sentenceBox.width).toBeLessThanOrEqual(retryBox.x + 1);
+  expect(dismissBox.x + dismissBox.width).toBeLessThanOrEqual(bannerBox.x + bannerBox.width + 1);
+
+  await expectAlive(sam);
+  await close(sam);
+  await mock.dispose();
+});

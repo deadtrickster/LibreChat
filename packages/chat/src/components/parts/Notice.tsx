@@ -88,7 +88,9 @@ export function Notice({
       <Icon className={cn('size-4 shrink-0', ink)} aria-hidden="true" data-testid="notice-icon" />
       <div className="min-w-0 flex-1" data-testid="notice-body">
         {children ?? (
-          <span className={cn(pinned && 'truncate', 'text-text-primary')} title={text}>
+          /* `block` is what makes `truncate` a cut: an inline box is never clipped, and a pinned
+             sentence that runs past its box runs under the controls beside it. */
+          <span className={cn('text-text-primary block', pinned && 'truncate')} title={text}>
             {text}
           </span>
         )}
