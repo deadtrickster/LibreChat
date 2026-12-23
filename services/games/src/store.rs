@@ -112,6 +112,7 @@ impl Store {
                rules_js TEXT NOT NULL,
                view_js TEXT NOT NULL DEFAULT '',
                note TEXT NOT NULL DEFAULT '',
+               view_kind TEXT NOT NULL DEFAULT 'plain',
                created_at INTEGER NOT NULL,
                PRIMARY KEY(game_id, n)
              );
@@ -147,6 +148,25 @@ impl Store {
              );",
         )
         .map_err(|e| format!("init store schema: {e}"))?;
+        // `view_kind` says which MCP App renderer draws a version. It arrived
+        // with the authoring tools, so a database from before it gets the
+        // column added and every version in it reads as `plain`.
+        let has_view_kind: bool = conn
+            .prepare("PRAGMA table_info(versions)")
+            .map_err(|e| format!("read the versions schema: {e}"))?
+            .query_map([], |r| r.get::<_, String>("name"))
+            .map_err(|e| format!("read the versions schema: {e}"))?
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|e| format!("read the versions schema: {e}"))?
+            .iter()
+            .any(|c| c == "view_kind");
+        if !has_view_kind {
+            conn.execute(
+                "ALTER TABLE versions ADD COLUMN view_kind TEXT NOT NULL DEFAULT 'plain'",
+                [],
+            )
+            .map_err(|e| format!("add versions.view_kind: {e}"))?;
+        }
         Ok(Store {
             conn: Mutex::new(conn),
         })
@@ -191,6 +211,19 @@ impl Store {
         view_js: &str,
         note: &str,
     ) -> Result<i64, String> {
+        self.add_version_kind(game_id, rules_js, view_js, note, "plain")
+    }
+
+    /// `view_kind` is the MCP App renderer this version is drawn with: a
+    /// template slug, or `plain` for a game written from scratch.
+    pub fn add_version_kind(
+        &self,
+        game_id: &str,
+        rules_js: &str,
+        view_js: &str,
+        note: &str,
+        view_kind: &str,
+    ) -> Result<i64, String> {
         let conn = self.lock();
         let n: i64 = conn
             .query_row(
@@ -200,11 +233,28 @@ impl Store {
             )
             .map_err(|e| format!("next version: {e}"))?;
         conn.execute(
-            "INSERT INTO versions(game_id, n, rules_js, view_js, note, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-            params![game_id, n, rules_js, view_js, note, now_ms()],
+            "INSERT INTO versions(game_id, n, rules_js, view_js, note, view_kind, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            params![game_id, n, rules_js, view_js, note, view_kind, now_ms()],
         )
         .map_err(|e| format!("add version: {e}"))?;
         Ok(n)
+    }
+
+    /// Which renderer draws this version: the template slug it was created
+    /// from, or `plain` when nothing was said.
+    pub fn version_kind(&self, game_id: &str, n: i64) -> Result<String, String> {
+        let kind: Option<Option<String>> = self
+            .lock()
+            .query_row(
+                "SELECT view_kind FROM versions WHERE game_id = ?1 AND n = ?2",
+                params![game_id, n],
+                |r| r.get::<_, Option<String>>(0),
+            )
+            .optional()
+            .map_err(|e| format!("version kind: {e}"))?;
+        // A row written before the column existed, or one that stored NULL,
+        // draws with the fallback rather than failing the read.
+        Ok(kind.flatten().unwrap_or_else(|| "plain".to_string()))
     }
 
     pub fn get_version(&self, game_id: &str, n: i64) -> Result<Option<(String, String)>, String> {
