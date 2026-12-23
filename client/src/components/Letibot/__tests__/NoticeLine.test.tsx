@@ -3,7 +3,10 @@ import { render, screen } from '@testing-library/react';
 import { ChatContext, MessageContext } from '@librechat/chat/react';
 import LetibotMessage from '~/components/Chat/Messages/Content/LetibotMessage';
 
-jest.mock('@librechat/chat/components', () => ({ ToolCall: () => null }));
+jest.mock('@librechat/chat/components', () => ({
+  ...jest.requireActual('@librechat/chat/components'),
+  ToolCall: () => null,
+}));
 
 /** A notice as a completion streams it: one content delta holding exactly one fenced block. */
 const fence = (notice: Record<string, unknown>) =>
