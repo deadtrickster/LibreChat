@@ -46,10 +46,12 @@ export default function ConversationTitle({ conversationId }: { conversationId: 
   }
 
   return (
+    /* The one item that gives way: the picks around it keep their floors, so the leftover width is
+       the title's and it cuts with an ellipsis where that runs out. */
     <span
       data-testid="header-conversation-title"
       title={title}
-      className="text-text-primary min-w-0 truncate pe-2 text-sm font-medium"
+      className="text-text-primary min-w-0 flex-1 truncate pe-2 text-sm font-medium"
     >
       {title}
     </span>
