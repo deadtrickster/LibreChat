@@ -1,5 +1,11 @@
 # One render path for native chats and remote-controlled chats
 
+**Headline: stop sending the contract inside the message text.** Map the head's fences onto
+LibreChat's content parts in the api, add two part types and five fields of metadata to the native
+union, and let the components that already draw a native agent chat draw a remote turn. 33 gaps; ten
+work packages of one session each; about 1,700 lines of duplicate render code deleted; and one spec
+that fails the moment the two kinds of chat stop sharing a component.
+
 A remote-controlled chat (a coding-agent session reached through `letibot-mcp head-api`) is a
 LibreChat conversation whose assistant turn is written by another program. Today that turn arrives
 as text with JSON fences inside it, and the client has a second set of components to read them. The
@@ -154,7 +160,7 @@ should be. Where native already does it right, the union takes native's shape.
 | Session state in the header | The model selector. | Chips for the session's real model, mode, context measurement, stopped state. | Keep as an addition, built as a shared chip row the native header can also use. |
 | Commands | Slash commands. | head-api verbs, run from the bar or the header. | Keep as an addition on the slash-command surface. |
 | Pairing | The API-key dialog. | The device-code flow inside that dialog. | Already an addition on the native surface. |
-| Shared chats | Participants follow each other's generations. | Excluded from the live stream (S9), though the transcript renders. | Decide once (Q5). |
+| Shared chats | Participants follow each other's generations. | Excluded from the live stream (S9), though the transcript renders. | Decide once (Q6). |
 
 **Gap count: 33 rows.**
 
@@ -386,7 +392,7 @@ path.
 | P6 | **Media becomes attachments.** A media item is a `TAttachment` with a head-hosted id resolved by a fork route; delete `Letibot/Media/*`, keep the resolver. The gallery, the preview dialog and the download row come with it. | `07-images` gains a remote case; the DOM spec's media row; the resolver's auth tests (a user may not read another's head bytes). Reflow: the media rows. | The resolver is the only new privileged path in the plan; it needs the same key discipline as every other head call. |
 | P7 | **One diff, one file summary.** `DiffView` absorbs the fold at twelve lines, copy-as-`git diff` and the not-applied note; `FileAuthoringCall` renders `PartMetadata.edits`; `WorkspaceChanges` renders `changedFiles`. Delete `DiffCard.tsx` and `FilesCard.tsx`. | `30-diff-cards`, `31-refused-turn`; the DOM spec's diff rows; `DiffView`'s own unit tests extended to the fold and the copy. Reflow: the diff rows move to the shared id. | The diff card has the most careful a11y and phone work in it; that work moves with it, and the reflow baseline is the check that it did. |
 | P8 | **Verbosity becomes part metadata.** `payloadRef`, `truncated`, `bytes` on the part; `ToolPayload` becomes the panel's own `Load full` inside `packages/chat`, so a native truncated output gets it too. | The DOM spec's payload row for both kinds; rc-31's `31-tool-payloads` assertions kept, retargeted at the shared component. | Low, but it touches `ToolCall`'s panel, which every tool row in the product uses. |
-| P9 | **The approval union.** One component for native `ToolApproval` and a permission card: `approve`, `reject`, `edit`, `respond`, and the new masked `value` decision; "always" when the callee can grant. Native gains the value entry; the remote card gains argument editing where the head can take it. | `14-card-dock`, `20-secret-cards`, the native approval specs; the DOM spec's approval row for both kinds. | The deepest behavioural package: it changes what a person can answer, not only how it looks. Needs the operator's call on Q3 and Q6 first. |
+| P9 | **The approval union.** One component for native `ToolApproval` and a permission card: `approve`, `reject`, `edit`, `respond`, and the new masked `value` decision; "always" when the callee can grant. Native gains the value entry; the remote card gains argument editing where the head can take it. | `14-card-dock`, `20-secret-cards`, the native approval specs; the DOM spec's approval row for both kinds. | The deepest behavioural package: it changes what a person can answer, not only how it looks. Needs the operator's call on Q3 and Q4 first. |
 | P10 | **The leftovers.** The waiting-state row shared by both kinds instead of a remote-only status chip; the nothing-to-say line as a native behaviour; the card presence (island, badge, tab title) reading parts; the nine `endpoint === 'letibot'` checks replaced by `isLetibotEndpoint`, which is the one that also honours a paired endpoint under another name. | `21-phone-header`, `25-model-mode-status`, the badge and island specs; a regression test that a paired endpoint under another name behaves the same. | Low, and it is the package that removes the class of bug where a paired remote chat silently loses a feature. |
 
 P1 to P3 stop the user-visible damage (copy, export, read-aloud, raw JSON in a transcript) and are
@@ -408,3 +414,86 @@ the one that needs a decision first.
 
 The order to land, in one line: **rc-31 and `r720-tool-names` first, then P1, P2, P3 as a set, then
 P4 to P8 in any order, P9 after the operator's call, P10 last.**
+
+## 4. Open questions
+
+Each has the default this plan assumes if nobody answers. Blocking ones say which package they stop.
+
+**Q1. Map the fences in the fork, or ask head-api for a typed stream?** *(blocks P1)*
+A typed stream is the cleaner contract and eventually the right one, but it is a cross-repo change
+with both sides versioned while old heads still write fences.
+**Default: map in the fork** (3.3, option A). The mapping table is identical either way, so a later
+head change is a transport swap under a mapper that already exists.
+
+**Q2. Is `message.text` prose-only for a remote message?** *(blocks P2)*
+This is what fixes copy, export, read-aloud and search at once, and it means anything reading a
+remote message's text outside the transcript stops receiving the contract. Nothing in the fork is
+known to want the contract there, but the head's own history is rebuilt from stored messages, so this
+must be confirmed before it is true.
+**Default: prose only**, with the parts as the contract. If something does need the old shape, it
+gets a projection function rather than the raw text.
+
+**Q3. Does native get the pinned card placement, or does the remote chat lose the dock?**
+*(blocks P4 and P9, and it is the biggest single decision in the plan)*
+The dock is the remote side's best-loved feature and native has nothing like it: a decision that is
+waiting, in a chat you are not looking at, with a count on the sidebar. The alternative is that a
+remote card moves into the transcript and native keeps its inline approval panel — one component, and
+the remote side loses something.
+**Default: native gains the pinned placement.** A decision that is unanswered and scrolled out of
+view pins above the composer in either kind of chat; the dock stops being a remote-only surface and
+becomes a placement of the shared card. The sidebar badge, the island and the tab title then count
+native decisions too.
+
+**Q4. The masked value answer, in a native approval: kept nowhere?** *(blocks P9)*
+The remote value card sends a password or a `sudo` phrase once and writes it to no store at all.
+Native's `respond` and `edit` decisions persist their text into the run, where it lands in history and
+in any export.
+**Default: keep the rule, and give native the masked decision with it** — a `value` decision is never
+written into a part, into history, into the query cache or into a log. If native should persist
+instead, then the remote rule weakens, and that is a decision to say out loud rather than drift into.
+
+**Q5. One waiting row for both kinds of chat, or nothing above the turn?**
+Today only a remote chat carries a `Running / Waiting on you / Done` line. A paused native run says
+nothing at the message level.
+**Default: one small shared row**, drawn by both kinds when a run is paused or a decision is open, and
+nothing otherwise. It is the remote habit worth keeping, in native's shape.
+
+**Q6. Shared remote chats: back into the live follow stream?**
+A remote chat is excluded from it (S9). The exclusion was safe when a remote turn was opaque text with
+fences; once both kinds are parts, following is the same problem in both.
+**Default: stay out until P4 lands, then include.** The parts are what make following worth trusting.
+
+**Q7. Editing an assistant turn on a remote chat.**
+Nothing gates it today, so an edit re-prompts the session with text the session never received, and
+the person has no way to know that.
+**Default: keep editing a user turn; make an assistant edit a new prompt, labelled as one.** A remote
+session cannot be rewound, and the UI should not imply it can.
+
+**Q8. Do the shared components really change native agent chats in this cycle?**
+`DiffView` gaining a fold, `ToolCall` gaining `Load full`, the approval panel gaining a value field and
+a pinned placement — all of these are visible to every user of a native chat, not only to remote
+chats. The alternative is to stage the native-facing half and ship only the remote half first.
+**Default: land them as real native changes.** A union that never reaches native is a second UI with a
+shared file name, which is the thing this plan exists to end. The reflow gate and the DOM spec are what
+make the native half safe.
+
+**Q9. How upstream-shaped does the union have to stay?**
+Nothing letibot-named would live in `packages/chat`, `packages/data-provider`'s part types, or the
+native tool registry; the word stays in `api/server/routes/letibot.js`, `packages/api/src/letibot/`,
+and the addition components. That constraint also settles the name bridge: the mapper translates at
+the boundary rather than the native registry learning the head's names.
+**Default: keep it upstream-shaped**, with the one exception that the `NOTICE` level vocabulary and the
+`payloadRef` shape have to be agreed as generic words, not as a head dialect.
+
+**Q10. Does rc-31 land before this starts?**
+It is the last branch that grows the code this plan deletes, and every one of its branches edits
+`packages/data-provider/src/letibot.ts`, which P1 shrinks.
+**Default: rc-31 and `r720-tool-names` land first; P1 is written in parallel** because nothing consumes
+the mapper until P2.
+
+## What this plan does not cover
+
+- Anything the head itself should change, beyond the optional typed stream in Q1.
+- The head-api routes' contract: they stay as they are, and the additions keep calling them.
+- Sessions, personas, rooms, pairing, sharing and the sidebar: additions, not render paths.
+- A migration script for old conversations, which Q3 defers until the read cost is measured.
