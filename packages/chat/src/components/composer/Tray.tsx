@@ -1,6 +1,6 @@
 import { memo, useCallback, useEffect, useRef } from 'react';
 import { useLocalize } from '@librechat/client';
-import { TextQuote, WandSparkles } from 'lucide-react';
+import { PencilLine, TextQuote, WandSparkles } from 'lucide-react';
 import type { Dispatch, MemoExoticComponent, SetStateAction } from 'react';
 import type { FileMapSetter } from '../../react/files';
 import type { ComposerItem } from '../../react/items';
@@ -11,11 +11,13 @@ import Chip from './bar/Chip';
 const KIND_ICON = {
   quote: TextQuote,
   skill: WandSparkles,
+  proposal: PencilLine,
 } as const;
 
 const KIND_REMOVE_KEY = {
   quote: 'com_ui_remove_quote',
   skill: 'com_ui_remove_skill',
+  proposal: 'com_ui_proposal_remove_edit',
 } as const;
 
 interface ItemChipProps {

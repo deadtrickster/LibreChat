@@ -62,7 +62,6 @@ jest.mock('~/server/services/Collab', () => ({
 }));
 const Collab = require('~/server/services/Collab');
 
-
 const FENCE = '```proposal kind=commit id=p1\nFix the login redirect\n```';
 
 describe('POST /proposal/:conversationId/:messageId', () => {
@@ -109,19 +108,15 @@ describe('POST /proposal/:conversationId/:messageId', () => {
     expect(params.user).toBe('author-1');
     expect(params.metadata).toEqual({
       other: 1,
-      proposals: { p1: { kind: 'commit', versions: ['Keep the return path'], current: 2 } },
+      proposals: { p1: { kind: 'commit', versions: ['Keep the return path'] } },
     });
     expect(options.context).toContain('proposal');
-    expect(response.body.proposal).toEqual({
-      kind: 'commit',
-      versions: ['Keep the return path'],
-      current: 2,
-    });
+    expect(response.body.proposal).toEqual({ kind: 'commit', versions: ['Keep the return path'] });
   });
 
   it('answers 409 for a version that is not the next one', async () => {
     getMessages.mockResolvedValue([
-      message({ metadata: { proposals: { p1: { versions: ['v2'], current: 2 } } } }),
+      message({ metadata: { proposals: { p1: { versions: ['v2'] } } } }),
     ]);
     const response = await request(app)
       .post('/api/messages/proposal/conversation-1/message-1')
@@ -131,26 +126,25 @@ describe('POST /proposal/:conversationId/:messageId', () => {
     expect(saveMessage).not.toHaveBeenCalled();
   });
 
-  it('sets current for a revert without adding a version', async () => {
+  it('appends a restore as a copy at the next version (S12)', async () => {
     getMessages.mockResolvedValue([
-      message({ metadata: { proposals: { p1: { kind: 'commit', versions: ['v2'], current: 2 } } } }),
+      message({ metadata: { proposals: { p1: { kind: 'commit', versions: ['v2'] } } } }),
     ]);
     const response = await request(app)
       .post('/api/messages/proposal/conversation-1/message-1')
-      .send({ id: 'p1', current: 1 });
+      .send({ id: 'p1', kind: 'commit', version: 3, text: 'Fix the login redirect' });
     expect(response.status).toBe(200);
     expect(saveMessage.mock.calls[0][1].metadata.proposals.p1).toEqual({
       kind: 'commit',
-      versions: ['v2'],
-      current: 1,
+      versions: ['v2', 'Fix the login redirect'],
     });
   });
 
-  it('refuses a revert past the last version', async () => {
+  it('refuses a body without text', async () => {
     getMessages.mockResolvedValue([message()]);
     const response = await request(app)
       .post('/api/messages/proposal/conversation-1/message-1')
-      .send({ id: 'p1', current: 3 });
+      .send({ id: 'p1', version: 2 });
     expect(response.status).toBe(400);
   });
 
@@ -179,7 +173,7 @@ describe('POST /proposal/:conversationId/:messageId', () => {
     getMessages.mockResolvedValue([]);
     const response = await request(app)
       .post('/api/messages/proposal/conversation-1/message-1')
-      .send({ id: 'p1', current: 1 });
+      .send({ id: 'p1', version: 2, text: 'x' });
     expect(response.status).toBe(404);
   });
 });
