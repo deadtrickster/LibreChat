@@ -1,0 +1,283 @@
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { ArrowLeft, Loader2 } from 'lucide-react';
+import { cn, Skeleton } from '@librechat/client';
+import { PanelContent, PanelHeader } from '~/components/ui';
+import { useLocalize } from '~/hooks';
+import type { TranslationKeys } from '~/hooks';
+import { ROOM_PAGE, roomRefusal, useLetibotRoomMessagesQuery } from '~/data-provider/Letibot/rooms';
+import type { LetibotRoomMessage } from '~/data-provider/Letibot/rooms';
+import RoomComposer from './Composer';
+import RoomText from './Text';
+import type { LetibotOpenRoom } from './state';
+
+/** The author's seat, as the row's `kind`. A word the room grows later reads as the neutral one. */
+const KIND_LABEL: Record<string, TranslationKeys> = {
+  operator: 'com_ui_letibot_rooms_kind_operator',
+  session: 'com_ui_letibot_rooms_kind_session',
+  external: 'com_ui_letibot_rooms_kind_external',
+  harness: 'com_ui_letibot_rooms_kind_harness',
+};
+
+/**
+ * The room's epoch, in either unit. The room prints seconds; a seat that printed milliseconds is
+ * still read as the minute it meant rather than as 1970.
+ */
+function lineDate(ts: number): Date | null {
+  if (!Number.isFinite(ts) || ts <= 0) {
+    return null;
+  }
+  return new Date(ts < 1e11 ? ts * 1000 : ts);
+}
+
+/** When the line was said: the clock time today, the date on any older one. */
+function lineTime(ts: number, locale: string): string {
+  const date = lineDate(ts);
+  if (date === null) {
+    return '';
+  }
+  const sameDay = new Date().toDateString() === date.toDateString();
+  return new Intl.DateTimeFormat(
+    locale,
+    sameDay
+      ? { hour: '2-digit', minute: '2-digit' }
+      : {
+          month: 'short',
+          day: 'numeric',
+          hour: '2-digit',
+          minute: '2-digit',
+        },
+  ).format(date);
+}
+
+function MessageSkeleton() {
+  return (
+    <li aria-hidden="true" className="px-2 py-2">
+      <Skeleton className="h-3 w-1/3 rounded" />
+      <Skeleton className="mt-1.5 h-3 w-3/4 rounded" />
+    </li>
+  );
+}
+
+function MessageRow({
+  message,
+  replies,
+  onOpenThread,
+}: {
+  message: LetibotRoomMessage;
+  replies: number;
+  onOpenThread: (seq: number) => void;
+}) {
+  const localize = useLocalize();
+  const { i18n } = useTranslation();
+  const reply = message.thread != null;
+  const kindKey = KIND_LABEL[message.kind] ?? 'com_ui_letibot_rooms_kind_external';
+  return (
+    <li
+      data-testid="letibot-room-message"
+      data-seq={message.seq}
+      data-kind={message.kind}
+      data-thread={message.thread ?? ''}
+      className={cn('border-border-light border-b py-2 last:border-b-0', reply && 'ps-4')}
+    >
+      <div className="flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5">
+        <span
+          className="text-text-primary min-w-0 truncate text-xs font-medium"
+          title={message.author}
+        >
+          {message.author}
+        </span>
+        <span className="bg-surface-tertiary text-text-secondary shrink-0 rounded px-1 text-xs">
+          {localize(kindKey)}
+        </span>
+        <time className="text-text-secondary shrink-0 text-xs tabular-nums">
+          {lineTime(message.ts, i18n.language)}
+        </time>
+        {message.to != null && (
+          <span
+            data-testid="letibot-room-to"
+            className="text-text-secondary min-w-0 truncate text-xs"
+            title={message.to}
+          >
+            {localize('com_ui_letibot_rooms_addressed_to', { seat: message.to })}
+          </span>
+        )}
+      </div>
+      <div className="text-text-primary mt-0.5 text-sm break-words whitespace-pre-wrap">
+        <RoomText text={message.text} />
+      </div>
+      {replies > 0 && (
+        <button
+          type="button"
+          data-testid="letibot-room-thread"
+          onClick={() => onOpenThread(message.thread ?? message.seq)}
+          className="text-text-secondary hover:text-text-primary focus-visible:ring-text-primary mt-0.5 inline-flex min-h-10 min-w-10 items-center justify-center rounded-md px-2 text-xs font-medium underline outline-hidden focus-visible:ring-2"
+        >
+          {localize('com_ui_letibot_rooms_replies', { count: replies })}
+        </button>
+      )}
+    </li>
+  );
+}
+
+/**
+ * One room's lines, oldest first with the newest at the bottom, and the composer under them.
+ *
+ * `last` is the window: the read asks for the newest N lines, and "load older" is that window
+ * widened, because `since` reads *after* a `seq` — it is how the tail arrives, not how history
+ * does. A thread is the same list read with `thread=<root seq>`, replies indented under their root.
+ */
+export default function RoomView({
+  endpoint,
+  open,
+  onBack,
+  onOpenThread,
+  headingId,
+}: {
+  endpoint: string;
+  open: LetibotOpenRoom;
+  onBack: () => void;
+  onOpenThread: (root: number) => void;
+  headingId: string;
+}) {
+  const localize = useLocalize();
+  const [last, setLast] = useState(ROOM_PAGE);
+  const { data, isLoading, isFetching, isError, error, refetch } = useLetibotRoomMessagesQuery(
+    endpoint,
+    open.room,
+    { last, thread: open.thread },
+  );
+  // Its own memo: a fresh `?? []` each render would make every memo below it recompute each render.
+  const rows = useMemo(() => data?.messages ?? [], [data]);
+  const scroller = useRef<HTMLDivElement | null>(null);
+  /** How tall the list was before a widened window landed, so reading older does not jump. */
+  const heightBefore = useRef<number | null>(null);
+
+  /** How many replies each root has in what is loaded here — the room's own count, not the box's. */
+  const repliesByRoot = useMemo(() => {
+    const counts = new Map<number, number>();
+    for (const row of rows) {
+      if (row.thread != null) {
+        counts.set(row.thread, (counts.get(row.thread) ?? 0) + 1);
+      }
+    }
+    return counts;
+  }, [rows]);
+
+  const newest = rows.length > 0 ? rows[rows.length - 1].seq : 0;
+
+  /** The newest line is at the bottom: follow it when already near it, stay put when reading up. */
+  useEffect(() => {
+    const el = scroller.current;
+    if (el == null) {
+      return;
+    }
+    const nearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+    if (nearBottom) {
+      el.scrollTop = el.scrollHeight;
+    }
+  }, [newest]);
+
+  /** Older lines went on top: put the line the reader was on back where it was. */
+  useLayoutEffect(() => {
+    const el = scroller.current;
+    if (el == null || heightBefore.current == null) {
+      return;
+    }
+    el.scrollTop = el.scrollHeight - heightBefore.current;
+    heightBefore.current = null;
+  }, [rows.length]);
+
+  const loadOlder = () => {
+    heightBefore.current = scroller.current?.scrollHeight ?? null;
+    setLast((size) => size + ROOM_PAGE);
+  };
+
+  const refusal = isError ? roomRefusal(error) : null;
+  const backLabel =
+    open.thread == null ? 'com_ui_letibot_rooms_back' : 'com_ui_letibot_rooms_back_room';
+  /** A full window says the room had more lines than it could hand over. */
+  const olderPossible = !isError && rows.length >= last;
+
+  return (
+    <>
+      <PanelHeader
+        title={open.thread == null ? open.room : `#${open.thread}`}
+        titleId={headingId}
+        action={
+          <button
+            type="button"
+            data-testid="letibot-room-back"
+            onClick={onBack}
+            aria-label={localize(backLabel)}
+            className="text-text-secondary hover:bg-surface-hover hover:text-text-primary focus-visible:ring-text-primary inline-flex min-h-10 min-w-10 items-center justify-center rounded-lg outline-hidden focus-visible:ring-2"
+          >
+            <ArrowLeft className="size-4" aria-hidden="true" />
+          </button>
+        }
+      />
+      <PanelContent
+        ref={scroller}
+        isLoading={isLoading}
+        isEmpty={rows.length === 0}
+        skeleton={
+          <ul aria-hidden="true">
+            {Array.from({ length: 4 }, (_, index) => (
+              <MessageSkeleton key={index} />
+            ))}
+          </ul>
+        }
+        empty={
+          <p data-testid="letibot-room-empty" className="text-text-secondary px-3 py-2 text-xs">
+            {localize('com_ui_letibot_rooms_no_lines')}
+          </p>
+        }
+      >
+        <ul data-testid="letibot-room-messages" data-room={open.room} className="px-2">
+          {olderPossible && (
+            <li>
+              <button
+                type="button"
+                data-testid="letibot-room-older"
+                onClick={loadOlder}
+                disabled={isFetching}
+                className="text-text-secondary hover:text-text-primary inline-flex min-h-10 items-center gap-1 rounded-md text-xs font-medium underline"
+              >
+                {isFetching && <Loader2 className="size-3 animate-spin" aria-hidden="true" />}
+                {localize('com_ui_letibot_rooms_load_older')}
+              </button>
+            </li>
+          )}
+          {rows.map((message) => (
+            <MessageRow
+              key={message.seq}
+              message={message}
+              replies={repliesByRoot.get(message.seq) ?? 0}
+              onOpenThread={onOpenThread}
+            />
+          ))}
+        </ul>
+        {isError && (
+          <div
+            data-testid="letibot-room-failed"
+            role="status"
+            className="text-status-error flex items-center justify-between gap-2 px-3 py-2 text-xs"
+          >
+            <span className="break-words">
+              {refusal?.message !== '' ? refusal?.message : localize('com_ui_letibot_rooms_failed')}
+            </span>
+            <button
+              type="button"
+              data-testid="letibot-room-retry"
+              onClick={() => void refetch()}
+              className="text-text-primary inline-flex min-h-10 min-w-10 shrink-0 items-center justify-center rounded-md px-2 text-xs underline"
+            >
+              {localize('com_ui_letibot_rooms_retry')}
+            </button>
+          </div>
+        )}
+      </PanelContent>
+      <RoomComposer endpoint={endpoint} room={open.room} thread={open.thread} />
+    </>
+  );
+}

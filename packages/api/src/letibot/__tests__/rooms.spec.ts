@@ -1,0 +1,444 @@
+/**
+ * The rooms half: the operator's room list, one room's lines, one line said as the operator and the
+ * live stream — with the exact URL, headers and body the fork sends to head-api, and which refusal
+ * keeps head-api's own code and sentence. The head-api token never appears in anything the caller
+ * gets back: the only place it goes is the `authorization` header of the request to the head.
+ */
+import type { AppConfig } from '@librechat/data-schemas';
+import type { LetibotHeadDeps } from '../head';
+import {
+  MAX_ROOM_PAGE,
+  fetchLetibotRooms,
+  openLetibotRoomEvents,
+  postLetibotRoomMessage,
+  readLetibotRoomMessages,
+  readQueryRefusal,
+  roomPathRefusal,
+  splitSseFrames,
+} from '../rooms';
+
+const USER = 'user-0001';
+const ENDPOINT = 'letibot';
+const HEAD = 'http://head.example.test:8792/v1';
+const USER_TOKEN = 'lc-user-token-0001';
+const SERVER_KEY = 'server-key-must-never-be-sent';
+
+const appConfig = {
+  endpoints: {
+    custom: [
+      { name: ENDPOINT, apiKey: SERVER_KEY, baseURL: HEAD, models: { default: ['letibot'] } },
+    ],
+  },
+} as unknown as AppConfig;
+
+const fetchImpl = jest.fn();
+const getUserKeyValues = jest.fn();
+
+const deps = (over: Partial<LetibotHeadDeps> = {}): LetibotHeadDeps => ({
+  getUserKeyValues,
+  fetchImpl: fetchImpl as unknown as typeof fetch,
+  ...over,
+});
+
+/** The three requests share their head and user; each call adds the fields it is about. */
+const request = <T extends Record<string, unknown> = Record<string, never>>(over = {} as T) => ({
+  appConfig,
+  userId: USER,
+  endpoint: ENDPOINT,
+  ...over,
+});
+
+function head(status: number, body: unknown) {
+  fetchImpl.mockImplementation(() =>
+    Promise.resolve({ status, json: () => Promise.resolve(body) }),
+  );
+}
+
+const calledUrl = (call = 0) => fetchImpl.mock.calls[call][0] as string;
+const calledInit = (call = 0) => fetchImpl.mock.calls[call][1] as RequestInit;
+const sentHeaders = (call = 0) => calledInit(call).headers as Record<string, string>;
+
+/** The room's own refusal, exactly as the golden records it. */
+const TOO_LONG = {
+  error: {
+    code: 'chat_too_long',
+    message:
+      'a message is at most 4000 bytes and this is 4001 - say it shorter, or file the long part as a row and send its id',
+  },
+};
+
+beforeEach(() => {
+  fetchImpl.mockReset();
+  getUserKeyValues.mockReset();
+  getUserKeyValues.mockResolvedValue({ apiKey: USER_TOKEN });
+});
+
+describe('GET /v1/rooms', () => {
+  it('lists the rooms with the requesting user key, never the configured one', async () => {
+    head(200, { rooms: [{ room: 'host', members: 1, last_seq: 1, unread: 0 }] });
+    const result = await fetchLetibotRooms(deps(), request());
+    expect(result).toEqual({
+      ok: true,
+      rooms: [{ room: 'host', members: 1, last_seq: 1, unread: 0 }],
+    });
+    expect(calledUrl()).toBe(`${HEAD}/rooms`);
+    expect(sentHeaders().authorization).toBe(`Bearer ${USER_TOKEN}`);
+    expect(JSON.stringify(result)).not.toContain(USER_TOKEN);
+    expect(JSON.stringify(result)).not.toContain(SERVER_KEY);
+  });
+
+  it('drops a row that names no room and keeps its neighbours', async () => {
+    head(200, {
+      rooms: [{ room: 'host', members: 3, last_seq: 412, unread: 2 }, { members: 1 }, null],
+    });
+    const result = await fetchLetibotRooms(deps(), request());
+    expect(result).toEqual({
+      ok: true,
+      rooms: [{ room: 'host', members: 3, last_seq: 412, unread: 2 }],
+    });
+  });
+
+  it('answers an empty list only when the head did: a refusal is never a quiet box', async () => {
+    head(200, { rooms: [] });
+    await expect(fetchLetibotRooms(deps(), request())).resolves.toEqual({ ok: true, rooms: [] });
+  });
+
+  it("refuses a key that is not the owner's with head-api's own code and sentence", async () => {
+    head(403, {
+      error: {
+        code: 'not_owner',
+        message: 'this token is not marked owner: only an owner line may read the box rooms',
+      },
+    });
+    const result = await fetchLetibotRooms(deps(), request());
+    expect(result).toEqual({
+      ok: false,
+      status: 403,
+      code: 'not_owner',
+      message: 'this token is not marked owner: only an owner line may read the box rooms',
+    });
+  });
+
+  it('passes no coordinator at the socket through as 503, naming the socket', async () => {
+    head(503, {
+      error: { code: 'room_unreachable', message: 'no room coordinator at /run/room.sock' },
+    });
+    const result = await fetchLetibotRooms(deps(), request());
+    expect(result).toEqual({
+      ok: false,
+      status: 503,
+      code: 'room_unreachable',
+      message: 'no room coordinator at /run/room.sock',
+    });
+  });
+
+  it('turns a head failure into a 502 of ours, keeping its sentence', async () => {
+    head(500, { error: { code: 'boom', message: 'the coordinator is gone' } });
+    const result = await fetchLetibotRooms(deps(), request());
+    expect(result).toMatchObject({ ok: false, status: 502, code: 'boom' });
+  });
+
+  it('refuses a user with no stored key and asks head-api nothing', async () => {
+    getUserKeyValues.mockRejectedValue(new Error('no key'));
+    const result = await fetchLetibotRooms(deps(), request());
+    expect(result).toMatchObject({ ok: false, status: 400, code: 'no_user_key' });
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
+  it('says unreachable when the head never answers', async () => {
+    fetchImpl.mockRejectedValue(new Error('ECONNREFUSED'));
+    const result = await fetchLetibotRooms(deps(), request());
+    expect(result).toMatchObject({ ok: false, status: 502, code: 'head_unreachable' });
+  });
+});
+
+describe('GET /v1/rooms/{room}/messages', () => {
+  const LINE = {
+    seq: 1,
+    ts: 1766412345,
+    author: 's-writer',
+    kind: 'session',
+    to: null,
+    thread: null,
+    text: 'a seat says hello',
+  };
+
+  it('reads the host room with the seven keys a chat draws a row from', async () => {
+    head(200, { messages: [LINE], last_seq: 1 });
+    const result = await readLetibotRoomMessages(deps(), request({ room: 'host', last: 50 }));
+    expect(result).toEqual({ ok: true, messages: [LINE], lastSeq: 1 });
+    expect(calledUrl()).toBe(`${HEAD}/rooms/host/messages?last=50`);
+    expect(sentHeaders().authorization).toBe(`Bearer ${USER_TOKEN}`);
+    expect(JSON.stringify(result)).not.toContain(USER_TOKEN);
+  });
+
+  it('percent-encodes a project room id, which holds a slash of its own', async () => {
+    head(200, { messages: [], last_seq: 0 });
+    await readLetibotRoomMessages(deps(), request({ room: 'project/a156c9c34c8e' }));
+    expect(calledUrl()).toBe(`${HEAD}/rooms/project%2Fa156c9c34c8e/messages`);
+  });
+
+  it('passes since, last and thread through as the query they are', async () => {
+    head(200, { messages: [], last_seq: 9 });
+    await readLetibotRoomMessages(
+      deps(),
+      request({ room: 'host', since: '410', last: '20', thread: '380' }),
+    );
+    expect(calledUrl()).toBe(`${HEAD}/rooms/host/messages?since=410&last=20&thread=380`);
+  });
+
+  it('reads a reply row with its thread root and the seat it was addressed to', async () => {
+    head(200, {
+      messages: [
+        { ...LINE, seq: 9, thread: null },
+        { ...LINE, seq: 10, thread: 9, to: 'alex@box1', kind: 'operator' },
+      ],
+      last_seq: 10,
+    });
+    const result = await readLetibotRoomMessages(deps(), request({ room: 'host', thread: 9 }));
+    expect(result).toMatchObject({ ok: true, lastSeq: 10 });
+    if (result.ok) {
+      expect(result.messages[1]).toMatchObject({ seq: 10, thread: 9, to: 'alex@box1' });
+      expect(result.messages[0]).toMatchObject({ thread: null, to: null });
+    }
+  });
+
+  it('falls back to the newest row when the answer names no last_seq', async () => {
+    head(200, {
+      messages: [
+        { ...LINE, seq: 7 },
+        { ...LINE, seq: 12 },
+      ],
+    });
+    const result = await readLetibotRoomMessages(deps(), request({ room: 'host' }));
+    expect(result).toMatchObject({ ok: true, lastSeq: 12 });
+  });
+
+  it('drops a row with no seq rather than drawing a line nobody can order', async () => {
+    head(200, { messages: [{ ts: 1, text: 'no seq' }, LINE], last_seq: 1 });
+    const result = await readLetibotRoomMessages(deps(), request({ room: 'host' }));
+    expect(result).toMatchObject({ ok: true, messages: [LINE] });
+  });
+
+  it('refuses a query value that is not a number and asks head-api nothing', async () => {
+    await expect(
+      readLetibotRoomMessages(deps(), request({ room: 'host', since: 'x' })),
+    ).resolves.toMatchObject({ ok: false, status: 400, code: 'bad_request' });
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
+  it('refuses a window wider than the page cap', async () => {
+    const result = await readLetibotRoomMessages(
+      deps(),
+      request({ room: 'host', last: MAX_ROOM_PAGE + 1 }),
+    );
+    expect(result).toMatchObject({ ok: false, status: 400, code: 'bad_request' });
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
+  it('refuses a room id that is not one before the path is built', async () => {
+    await expect(
+      readLetibotRoomMessages(deps(), request({ room: 'two words' })),
+    ).resolves.toMatchObject({ ok: false, status: 400, code: 'room_invalid' });
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
+  it("passes the room's own 404 through, with its sentence", async () => {
+    head(404, {
+      error: {
+        code: 'unknown_chat_room',
+        message: '`nowhere` is not a room you can see - list the rooms for the ones you can',
+      },
+    });
+    const result = await readLetibotRoomMessages(deps(), request({ room: 'nowhere' }));
+    expect(result).toEqual({
+      ok: false,
+      status: 404,
+      code: 'unknown_chat_room',
+      message: '`nowhere` is not a room you can see - list the rooms for the ones you can',
+    });
+  });
+
+  it('a room of another box stays a 404 with the room’s own code', async () => {
+    head(404, { error: { code: 'not_your_room', message: 'that room belongs to another box' } });
+    await expect(
+      readLetibotRoomMessages(deps(), request({ room: 'project/deadbeef' })),
+    ).resolves.toEqual({
+      ok: false,
+      status: 404,
+      code: 'not_your_room',
+      message: 'that room belongs to another box',
+    });
+  });
+});
+
+describe('POST /v1/rooms/{room}/messages', () => {
+  it('says the line as the operator and answers the seq the room gave it', async () => {
+    head(201, { seq: 2 });
+    const result = await postLetibotRoomMessage(
+      deps(),
+      request({ room: 'host', text: 'the gate is green' }),
+    );
+    expect(result).toEqual({ ok: true, seq: 2 });
+    expect(calledUrl()).toBe(`${HEAD}/rooms/host/messages`);
+    expect(calledInit().method).toBe('POST');
+    expect(JSON.parse(String(calledInit().body))).toEqual({ text: 'the gate is green' });
+    expect(sentHeaders().authorization).toBe(`Bearer ${USER_TOKEN}`);
+    expect(sentHeaders()['content-type']).toBe('application/json');
+  });
+
+  it('sends the seat, thread and kind a post names, and only those', async () => {
+    head(201, { seq: 3 });
+    await postLetibotRoomMessage(
+      deps(),
+      request({ room: 'host', text: 'look', to: 'alex@box1', thread: 12, kind: 'fyi' }),
+    );
+    expect(JSON.parse(String(calledInit().body))).toEqual({
+      text: 'look',
+      to: 'alex@box1',
+      thread: 12,
+      kind: 'fyi',
+    });
+  });
+
+  it("a line over the room's cap comes back as the room's own refusal and sentence", async () => {
+    head(400, TOO_LONG);
+    const result = await postLetibotRoomMessage(deps(), request({ room: 'host', text: 'x' }));
+    expect(result).toEqual({ ok: false, status: 400, ...TOO_LONG.error });
+  });
+
+  it('a word kind does not name is refused by the room, before anything is said', async () => {
+    head(400, {
+      error: { code: 'invalid_kind', message: '`shout` is not a kind: post, fyi, ask' },
+    });
+    const result = await postLetibotRoomMessage(
+      deps(),
+      request({ room: 'host', text: 'x', kind: 'shout' }),
+    );
+    expect(result).toMatchObject({ ok: false, status: 400, code: 'invalid_kind' });
+  });
+
+  it('refuses an empty line and asks head-api nothing', async () => {
+    await expect(
+      postLetibotRoomMessage(deps(), request({ room: 'host', text: '' })),
+    ).resolves.toMatchObject({ ok: false, status: 400, code: 'text_required' });
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
+  it('a 201 that names no seq is not an accepted line', async () => {
+    head(201, {});
+    await expect(
+      postLetibotRoomMessage(deps(), request({ room: 'host', text: 'x' })),
+    ).resolves.toMatchObject({ ok: false, status: 502, code: 'head_error' });
+  });
+});
+
+describe('GET /v1/rooms/events', () => {
+  const stream = { status: 200, body: { getReader: () => ({}) } };
+
+  it('opens the stream with the user key in the header alone', async () => {
+    fetchImpl.mockResolvedValue(stream);
+    const result = await openLetibotRoomEvents(deps(), request());
+    expect(result).toEqual({ ok: true, response: stream });
+    expect(calledUrl()).toBe(`${HEAD}/rooms/events`);
+    expect(sentHeaders().accept).toBe('text/event-stream');
+    expect(sentHeaders().authorization).toBe(`Bearer ${USER_TOKEN}`);
+    expect(JSON.stringify(Object.keys(result))).not.toContain(USER_TOKEN);
+  });
+
+  it('carries the caller signal so the browser leaving ends the upstream read', async () => {
+    fetchImpl.mockResolvedValue(stream);
+    const signal = new AbortController().signal;
+    await openLetibotRoomEvents(deps(), request({ signal }));
+    expect(calledInit().signal).toBe(signal);
+  });
+
+  it("a refusal before the first frame keeps the room's status, code and sentence", async () => {
+    head(403, { error: { code: 'not_owner', message: 'only the owner may follow the rooms' } });
+    const result = await openLetibotRoomEvents(deps(), request());
+    expect(result).toEqual({
+      ok: false,
+      status: 403,
+      code: 'not_owner',
+      message: 'only the owner may follow the rooms',
+    });
+  });
+
+  it('says unreachable when the head never answers, and names nothing of the key', async () => {
+    fetchImpl.mockRejectedValue(new Error(`connect to ${USER_TOKEN} failed`));
+    const result = await openLetibotRoomEvents(deps(), request());
+    expect(result).toMatchObject({ ok: false, status: 502, code: 'head_unreachable' });
+    expect(JSON.stringify(result)).not.toContain(USER_TOKEN);
+  });
+
+  it('reports the abandoned stream without a body to relay', async () => {
+    const controller = new AbortController();
+    fetchImpl.mockImplementation(() => {
+      controller.abort();
+      return Promise.reject(new Error('aborted'));
+    });
+    await expect(
+      openLetibotRoomEvents(deps(), request({ signal: controller.signal })),
+    ).resolves.toMatchObject({ ok: false, code: 'aborted' });
+  });
+});
+
+describe('the room id and the read window', () => {
+  it('names the room refusals of its own', () => {
+    expect(roomPathRefusal('host')).toBeNull();
+    expect(roomPathRefusal('project/a156c9c34c8e')).toBeNull();
+    expect(roomPathRefusal('dm')).toBeNull();
+    expect(roomPathRefusal('')).toMatchObject({ code: 'room_required' });
+    expect(roomPathRefusal(undefined)).toMatchObject({ code: 'room_required' });
+    expect(roomPathRefusal('two words')).toMatchObject({ code: 'room_invalid' });
+    expect(roomPathRefusal(`host\ninjected`)).toMatchObject({ code: 'room_invalid' });
+    expect(roomPathRefusal('x'.repeat(201))).toMatchObject({ code: 'room_invalid' });
+  });
+
+  it('names which window value is not a number', () => {
+    expect(readQueryRefusal({})).toBeNull();
+    expect(readQueryRefusal({ since: 0, last: 50, thread: 12 })).toBeNull();
+    expect(readQueryRefusal({ since: '', last: undefined })).toBeNull();
+    expect(readQueryRefusal({ since: '-1' })).toMatchObject({
+      status: 400,
+      message: 'since must be a whole number',
+    });
+    expect(readQueryRefusal({ thread: 'root' })).toMatchObject({
+      status: 400,
+      message: 'thread must be a whole number',
+    });
+    expect(readQueryRefusal({ last: 0 })).toMatchObject({ status: 400 });
+    expect(readQueryRefusal({ last: MAX_ROOM_PAGE })).toBeNull();
+  });
+});
+
+describe('the live stream frames', () => {
+  it('forwards a frame only once its blank line has arrived', () => {
+    const first = 'event: message\ndata: {"seq":1}';
+    const { frames, rest } = splitSseFrames(`${first}\n\n`);
+    expect(frames).toEqual([first]);
+    expect(rest).toBe('');
+  });
+
+  it('keeps the half a chunk ended in for the next one', () => {
+    const whole = 'event: message\ndata: {"seq":2,"text":"hello"}\n\n';
+    const half = whole.slice(0, 24);
+    const torn = splitSseFrames(half);
+    expect(torn.frames).toEqual([]);
+    expect(torn.rest).toBe(half);
+    const joined = splitSseFrames(`${torn.rest}${whole.slice(24)}`);
+    expect(joined.frames).toEqual(['event: message\ndata: {"seq":2,"text":"hello"}']);
+    expect(joined.rest).toBe('');
+  });
+
+  it('reads a keepalive comment as a frame of its own', () => {
+    const { frames } = splitSseFrames(': ping\n\nevent: message\ndata: {"seq":3}\n\n');
+    expect(frames).toEqual([': ping', 'event: message\ndata: {"seq":3}']);
+  });
+
+  it('accepts the carriage-return endings and drops an empty frame', () => {
+    const { frames, rest } = splitSseFrames('data: {"seq":4}\r\n\r\n\r\n\r\ndata: {"seq":5');
+    expect(frames).toEqual(['data: {"seq":4}']);
+    expect(rest).toBe('data: {"seq":5');
+  });
+});

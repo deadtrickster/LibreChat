@@ -9,3 +9,4 @@ export * from './verbs';
 export * from './tool';
 export * from './media';
 export * from './drawers';
+export * from './rooms';

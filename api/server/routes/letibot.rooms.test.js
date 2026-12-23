@@ -1,0 +1,338 @@
+/**
+ * The rooms routes: the owner's room list, one room's lines, one line said as the operator and the
+ * live stream. head-api is mocked so the test sees the exact URL, headers and body the fork sends,
+ * and what it relays back: the room's own code and sentence for every refusal the room made, the
+ * user's own stored key in the header alone, and — for the stream — whole frames with no key in
+ * them. The user key is stored for real in an in-memory Mongo.
+ */
+const express = require('express');
+const request = require('supertest');
+const mongoose = require('mongoose');
+const { MongoMemoryServer } = require('mongodb-memory-server');
+
+const { createModels } = require('@librechat/data-schemas');
+createModels(mongoose);
+
+const USER = new mongoose.Types.ObjectId().toString();
+const ENDPOINT = 'letibot';
+const HEAD = 'http://head.example.test:8792/v1';
+const USER_TOKEN = 'lc-user-token-0001';
+const SERVER_KEY = 'server-key-must-never-be-sent';
+
+let mockUser;
+let mockAppConfig;
+
+jest.mock('~/server/middleware/requireJwtAuth', () => (req, _res, next) => {
+  req.user = mockUser;
+  next();
+});
+
+jest.mock('~/server/middleware/config/app', () => (req, _res, next) => {
+  req.config = mockAppConfig;
+  next();
+});
+
+const letibot = require('./letibot');
+const { updateUserKey } = require('~/models');
+
+const app = express();
+app.use(express.json());
+app.use('/api/letibot', letibot);
+
+const fetchMock = jest.fn();
+const realFetch = global.fetch;
+
+function headAnswers(status, body) {
+  fetchMock.mockImplementation(() =>
+    Promise.resolve({ status, json: () => Promise.resolve(body) }),
+  );
+}
+
+/** head-api's stream: these bytes, in these chunks, then the end. */
+function headStream(...chunks) {
+  const encoded = chunks.map((chunk) => new TextEncoder().encode(chunk));
+  let next = 0;
+  fetchMock.mockImplementation(() =>
+    Promise.resolve({
+      status: 200,
+      body: {
+        getReader: () => ({
+          read: () =>
+            Promise.resolve(
+              next < encoded.length
+                ? { done: false, value: encoded[next++] }
+                : { done: true, value: undefined },
+            ),
+        }),
+      },
+    }),
+  );
+}
+
+const calledUrl = (call = 0) => fetchMock.mock.calls[call][0];
+const calledInit = (call = 0) => fetchMock.mock.calls[call][1];
+
+const LINE = {
+  seq: 1,
+  ts: 1766412345,
+  author: 's-writer',
+  kind: 'session',
+  to: null,
+  thread: null,
+  text: 'a seat says hello',
+};
+
+/** The room's own refusal for a line over its cap, as head-api answers it. */
+const TOO_LONG = {
+  code: 'chat_too_long',
+  message:
+    'a message is at most 4000 bytes and this is 4001 - say it shorter, or file the long part as a row and send its id',
+};
+
+async function storeKey(value = { apiKey: USER_TOKEN }) {
+  await updateUserKey({
+    userId: USER,
+    name: ENDPOINT,
+    value: JSON.stringify(value),
+    expiresAt: '',
+  });
+}
+
+let mongoServer;
+
+beforeAll(async () => {
+  mongoServer = await MongoMemoryServer.create();
+  await mongoose.connect(mongoServer.getUri());
+});
+
+afterAll(async () => {
+  await mongoose.disconnect();
+  await mongoServer?.stop();
+});
+
+beforeEach(async () => {
+  await mongoose.connection.dropDatabase();
+  fetchMock.mockReset();
+  global.fetch = fetchMock;
+  mockUser = {
+    id: USER,
+    username: 'alex_q',
+    name: 'Alex',
+    email: 'alex@example.com',
+    role: 'USER',
+  };
+  mockAppConfig = {
+    endpoints: {
+      custom: [
+        {
+          name: ENDPOINT,
+          apiKey: SERVER_KEY,
+          baseURL: HEAD,
+          models: { default: ['letibot'] },
+        },
+      ],
+    },
+  };
+  const { User } = mongoose.models;
+  await User.create({ _id: USER, name: 'Alex', username: 'alex_q', email: 'alex@example.com' });
+});
+
+afterEach(() => {
+  global.fetch = realFetch;
+});
+
+const roomsUrl = () => `/api/letibot/rooms?endpoint=${ENDPOINT}`;
+const readUrl = (room = 'host', query = '') =>
+  `/api/letibot/rooms/${room}/messages?endpoint=${ENDPOINT}${query}`;
+const postUrl = (room = 'host') => `/api/letibot/rooms/${room}/messages`;
+
+describe('GET /api/letibot/rooms', () => {
+  test('lists the rooms with the requesting user key, never the configured one', async () => {
+    await storeKey();
+    headAnswers(200, { rooms: [{ room: 'host', members: 1, last_seq: 1, unread: 0 }] });
+    const res = await request(app).get(roomsUrl()).expect(200);
+    expect(res.body).toEqual({ rooms: [{ room: 'host', members: 1, last_seq: 1, unread: 0 }] });
+    expect(calledUrl()).toBe(`${HEAD}/rooms`);
+    expect(calledInit().headers.authorization).toBe(`Bearer ${USER_TOKEN}`);
+    expect(calledInit().headers.authorization).not.toContain(SERVER_KEY);
+    expect(JSON.stringify(res.body)).not.toContain(USER_TOKEN);
+  });
+
+  test("a key without the owner marker meets head-api's 403, which is what hides the area", async () => {
+    await storeKey();
+    headAnswers(403, {
+      error: {
+        code: 'not_owner',
+        message: 'this token is not marked owner: only an owner line may read the box rooms',
+      },
+    });
+    const res = await request(app).get(roomsUrl()).expect(403);
+    expect(res.body).toEqual({
+      error: {
+        code: 'not_owner',
+        message: 'this token is not marked owner: only an owner line may read the box rooms',
+      },
+    });
+  });
+
+  test('refuses a user with no stored key and asks head-api nothing', async () => {
+    const res = await request(app).get(roomsUrl()).expect(400);
+    expect(res.body.error.code).toBe('no_user_key');
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
+describe('GET /api/letibot/rooms/{room}/messages', () => {
+  test('reads the lines oldest first, with the window it was given', async () => {
+    await storeKey();
+    headAnswers(200, { messages: [LINE], last_seq: 1 });
+    const res = await request(app).get(readUrl('host', '&last=50')).expect(200);
+    expect(res.body).toEqual({ messages: [LINE], last_seq: 1 });
+    expect(calledUrl()).toBe(`${HEAD}/rooms/host/messages?last=50`);
+    expect(calledInit().headers.authorization).toBe(`Bearer ${USER_TOKEN}`);
+    expect(JSON.stringify(res.body)).not.toContain(USER_TOKEN);
+  });
+
+  test('a project room id with a slash of its own reaches head-api percent-encoded', async () => {
+    await storeKey();
+    headAnswers(200, { messages: [], last_seq: 0 });
+    await request(app).get(readUrl('project%2Fa156c9c34c8e')).expect(200);
+    expect(calledUrl()).toBe(`${HEAD}/rooms/project%2Fa156c9c34c8e/messages`);
+  });
+
+  test('passes since and thread through, so a tail read and a thread read are the room’s own', async () => {
+    await storeKey();
+    headAnswers(200, { messages: [], last_seq: 9 });
+    await request(app).get(readUrl('host', '&since=8&thread=4')).expect(200);
+    expect(calledUrl()).toBe(`${HEAD}/rooms/host/messages?since=8&thread=4`);
+  });
+
+  test('refuses a window value that is not a number and asks head-api nothing', async () => {
+    await storeKey();
+    const res = await request(app).get(readUrl('host', '&last=many')).expect(400);
+    expect(res.body.error.code).toBe('bad_request');
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  test("the room's own 404 keeps the room's own sentence", async () => {
+    await storeKey();
+    headAnswers(404, {
+      error: {
+        code: 'unknown_chat_room',
+        message: '`nowhere` is not a room you can see - list the rooms for the ones you can',
+      },
+    });
+    const res = await request(app).get(readUrl('nowhere')).expect(404);
+    expect(res.body).toEqual({
+      error: {
+        code: 'unknown_chat_room',
+        message: '`nowhere` is not a room you can see - list the rooms for the ones you can',
+      },
+    });
+  });
+
+  test('no coordinator is 503 room_unreachable, never an empty list', async () => {
+    await storeKey();
+    headAnswers(503, {
+      error: { code: 'room_unreachable', message: 'no room coordinator at /run/room.sock' },
+    });
+    const res = await request(app).get(roomsUrl()).expect(503);
+    expect(res.body).toEqual({
+      error: { code: 'room_unreachable', message: 'no room coordinator at /run/room.sock' },
+    });
+  });
+});
+
+describe('POST /api/letibot/rooms/{room}/messages', () => {
+  test('says the line as the operator and answers 201 with the seq the room gave it', async () => {
+    await storeKey();
+    headAnswers(201, { seq: 2 });
+    const res = await request(app)
+      .post(postUrl())
+      .send({ endpoint: ENDPOINT, text: 'a seat says hello' })
+      .expect(201);
+    expect(res.body).toEqual({ seq: 2 });
+    expect(calledUrl()).toBe(`${HEAD}/rooms/host/messages`);
+    expect(calledInit().method).toBe('POST');
+    expect(JSON.parse(calledInit().body)).toEqual({ text: 'a seat says hello' });
+    expect(calledInit().headers.authorization).toBe(`Bearer ${USER_TOKEN}`);
+  });
+
+  test('carries the seat, thread and kind the body names', async () => {
+    await storeKey();
+    headAnswers(201, { seq: 3 });
+    await request(app)
+      .post(postUrl('project%2Fa156c9c34c8e'))
+      .send({ endpoint: ENDPOINT, text: 'look', to: 'alex@box1', thread: 12, kind: 'fyi' })
+      .expect(201);
+    expect(calledUrl()).toBe(`${HEAD}/rooms/project%2Fa156c9c34c8e/messages`);
+    expect(JSON.parse(calledInit().body)).toEqual({
+      text: 'look',
+      to: 'alex@box1',
+      thread: 12,
+      kind: 'fyi',
+    });
+  });
+
+  test("a line over the room's cap is the room's refusal, its own code and sentence", async () => {
+    await storeKey();
+    headAnswers(400, { error: TOO_LONG });
+    const res = await request(app)
+      .post(postUrl())
+      .send({ endpoint: ENDPOINT, text: 'x'.repeat(4001) })
+      .expect(400);
+    expect(res.body).toEqual({ error: TOO_LONG });
+  });
+
+  test('refuses an empty line before head-api is asked', async () => {
+    await storeKey();
+    const res = await request(app).post(postUrl()).send({ endpoint: ENDPOINT }).expect(400);
+    expect(res.body.error.code).toBe('text_required');
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
+describe('GET /api/letibot/rooms/events', () => {
+  test('streams the room frames whole, with the user key in the header alone', async () => {
+    await storeKey();
+    headStream(
+      'event: message\ndata: {"seq":1,"text":"he',
+      'llo"}\n\n: keepalive\n\nevent: message\ndata: {"seq":2}\n\n',
+    );
+    const res = await request(app)
+      .get(`/api/letibot/rooms/events?endpoint=${ENDPOINT}`)
+      .expect(200);
+    expect(res.headers['content-type']).toContain('text/event-stream');
+    expect(calledUrl()).toBe(`${HEAD}/rooms/events`);
+    expect(calledInit().headers.accept).toBe('text/event-stream');
+    expect(calledInit().headers.authorization).toBe(`Bearer ${USER_TOKEN}`);
+    // The torn frame arrives as one event: a keepalive never lands inside a half-written one.
+    expect(res.text).toBe(
+      ': ready\n\nevent: message\ndata: {"seq":1,"text":"hello"}\n\n: keepalive\n\nevent: message\ndata: {"seq":2}\n\n',
+    );
+    expect(res.text).not.toContain(USER_TOKEN);
+    expect(res.text).not.toContain(SERVER_KEY);
+  });
+
+  test("a refusal before the first frame is head-api's own, and no stream is opened", async () => {
+    await storeKey();
+    headAnswers(403, {
+      error: { code: 'not_owner', message: 'only the owner may follow the rooms' },
+    });
+    const res = await request(app)
+      .get(`/api/letibot/rooms/events?endpoint=${ENDPOINT}`)
+      .expect(403);
+    expect(res.headers['content-type']).toContain('application/json');
+    expect(res.body).toEqual({
+      error: { code: 'not_owner', message: 'only the owner may follow the rooms' },
+    });
+  });
+
+  test('refuses a user with no stored key and asks head-api nothing', async () => {
+    const res = await request(app)
+      .get(`/api/letibot/rooms/events?endpoint=${ENDPOINT}`)
+      .expect(400);
+    expect(res.body.error.code).toBe('no_user_key');
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
