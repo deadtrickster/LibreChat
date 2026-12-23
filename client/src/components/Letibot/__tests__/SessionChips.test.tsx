@@ -21,7 +21,7 @@ jest.mock('librechat-data-provider', () => {
   };
 });
 
-import LetibotSessionChips, { useLetibotSessionMenu } from '../SessionChips';
+import LetibotSessionChips, { chipDisplay, useLetibotSessionMenu } from '../SessionChips';
 import { letibotCardRequestAtom } from '../state';
 
 /** The session is the conversation's model here; the LLMs are what the chip is about. */
@@ -167,8 +167,13 @@ test('the chip says it is loading until the list arrives', async () => {
       new Promise((resolve) => (settle[url.includes('/models') ? 'models' : 'children'] = resolve)),
   );
   renderChips();
-  expect(screen.getByTestId('letibot-model-chip')).toHaveTextContent('Loading...');
-  settle.models(models());
+  /* A quiet placeholder, not a word that is replaced a moment later. */
+  const loading = screen.getByTestId('letibot-model-chip');
+  expect(loading).toHaveAttribute('data-state', 'loading');
+  expect(loading).toHaveAttribute('aria-busy', 'true');
+  expect(loading).toHaveAttribute('aria-label', 'Model: Loading...');
+  expect(loading.textContent).toBe('');
+  settle.models?.(models());
   await waitFor(() =>
     expect(screen.getByTestId('letibot-model-chip')).toHaveTextContent('DeepSeek V4.1 Flash'),
   );
@@ -403,22 +408,40 @@ test('a modes list that never arrives still leaves the three points to pick', as
   );
   renderChips();
   const chip = await screen.findByTestId('letibot-mode-chip');
-  /* Nothing was read back, so the chip claims no point: it says the read failed, not the bare
-     word "Mode". */
-  expect(chip).toHaveTextContent('The mode could not be read');
+  /* Nothing was read back: a warning on the chip, the sentence in its tooltip and name, never as
+     its text. */
+  await waitFor(() => expect(chip).toHaveAttribute('data-state', 'error'));
+  expect(chip.textContent).toBe('Mode');
+  expect(chip).toHaveAttribute('title', 'The mode could not be read');
   expect(chip).toHaveAttribute('aria-label', 'Mode: The mode could not be read');
+  expect(screen.getByTestId('letibot-mode-chip-warning')).toBeInTheDocument();
   fireEvent.click(chip);
+  expect(
+    await screen.findByRole('menuitem', { name: 'The mode could not be read' }),
+  ).toBeInTheDocument();
   expect(await screen.findByTestId('letibot-mode-allow-all')).toBeInTheDocument();
   expect(screen.getByTestId('letibot-mode-writes-allowed')).toBeInTheDocument();
+
+  const before = mockGet.mock.calls.filter(([url]) => String(url).includes('/modes')).length;
+  fireEvent.click(screen.getByText('Retry'));
+  await waitFor(() =>
+    expect(
+      mockGet.mock.calls.filter(([url]) => String(url).includes('/modes')).length,
+    ).toBeGreaterThan(before),
+  );
 });
 
 test('a model list that could not be read says so and retries', async () => {
   mockGet.mockImplementation(() => Promise.reject({ response: { status: 502 } }));
   renderChips();
-  /* The chip says the read failed rather than claiming a model, and never the bare word. */
+  /* The chip shows a warning and its own name; the sentence is its tooltip, name and menu row. */
   const chip = await screen.findByTestId('letibot-model-chip');
-  await waitFor(() => expect(chip).toHaveTextContent('The model list could not be read'));
+  await waitFor(() => expect(chip).toHaveAttribute('data-state', 'error'));
+  expect(chip.textContent).toBe('Model');
+  expect(chip).not.toHaveTextContent('could not be read');
+  expect(chip).toHaveAttribute('title', 'The model list could not be read');
   expect(chip).toHaveAttribute('aria-label', 'Model: The model list could not be read');
+  expect(screen.getByTestId('letibot-model-chip-warning')).toBeInTheDocument();
   fireEvent.click(chip);
   expect(
     await screen.findByRole('menuitem', { name: 'The model list could not be read' }),
@@ -453,4 +476,52 @@ test('a chat that is not a letibot session gives the overflow nothing to add', a
   renderSessionMenu({ endpoint: 'Mock', model: 'mock-chat' });
   await waitFor(() => expect(screen.getByTestId('session-menu')).toHaveTextContent('nothing'));
   expect(mockGet).not.toHaveBeenCalled();
+});
+
+test('chipDisplay: a value wins, a failure is a warning with the word, anything else is loading', () => {
+  const base = { word: 'Model', failedSentence: 'The model list could not be read' };
+  expect(chipDisplay({ ...base, value: 'GLM', state: 'error' })).toEqual({
+    kind: 'value',
+    text: 'GLM',
+  });
+  expect(chipDisplay({ ...base, value: '', state: 'error' })).toEqual({
+    kind: 'error',
+    word: 'Model',
+    sentence: 'The model list could not be read',
+  });
+  expect(chipDisplay({ ...base, value: '', state: 'loading' })).toEqual({ kind: 'loading' });
+});
+
+/** Every text and attribute under the header's chips, for a placeholder left unfilled. */
+function placeholdersIn(root: HTMLElement): string[] {
+  const found: string[] = [];
+  const all = [root, ...Array.from(root.querySelectorAll('*'))];
+  for (const element of all) {
+    for (const attribute of Array.from(element.attributes)) {
+      if (/\{\{?\w*\}?\}/.test(attribute.value)) {
+        found.push(`${attribute.name}=${attribute.value}`);
+      }
+    }
+  }
+  if (/\{\{?\w*\}?\}/.test(root.textContent ?? '')) {
+    found.push(root.textContent ?? '');
+  }
+  return found;
+}
+
+test('the chips in their loading state show no unfilled placeholder', async () => {
+  mockGet.mockImplementation(() => new Promise(() => undefined));
+  const { container } = renderChips();
+  expect(screen.getByTestId('letibot-model-chip')).toHaveAttribute('data-state', 'loading');
+  expect(screen.getByTestId('letibot-mode-chip')).toHaveAttribute('data-state', 'loading');
+  expect(placeholdersIn(container)).toEqual([]);
+});
+
+test('the chips after a failed read show no unfilled placeholder', async () => {
+  mockGet.mockImplementation(() => Promise.reject({ response: { status: 502 } }));
+  const { container } = renderChips();
+  await waitFor(() =>
+    expect(screen.getByTestId('letibot-mode-chip')).toHaveAttribute('data-state', 'error'),
+  );
+  expect(placeholdersIn(container)).toEqual([]);
 });
