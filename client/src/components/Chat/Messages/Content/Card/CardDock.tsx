@@ -19,7 +19,13 @@ import {
   setLetibotCardsHidden,
 } from '~/components/Letibot/storage';
 import { CardView } from './CardView';
-import { cardKeyOf, cardTitleOf, isRequestedCard } from './model';
+import {
+  cardKeyOf,
+  cardTitleOf,
+  isRequestedCard,
+  isSteppedCalls,
+  optionOpensField,
+} from './model';
 import type { CardAnswerResult, CardResolution, DockCard } from './model';
 import { cardRequestAtom } from './state';
 
@@ -366,10 +372,15 @@ export default function CardDock({
     ) {
       return;
     }
+    /* A batch of calls is decided call by call through its own submit. */
+    if (isSteppedCalls(current.card)) {
+      return;
+    }
     const digit = Number(event.key);
     if (Number.isInteger(digit) && digit >= 1 && digit <= 9) {
       const option = current.card.options.find((entry) => entry.number === digit);
-      if (option && !option.disabled) {
+      /* An option that opens a field (the argument editor, a rule) is a click, not a send. */
+      if (option && !option.disabled && !optionOpensField(option)) {
         event.preventDefault();
         void submit(current, { kind: 'choice', number: option.number });
       }

@@ -201,7 +201,7 @@ test('a native ask sends its single answer and reports a refused submission', as
   });
 });
 
-test('a native approval records one decision and reports an expired request', async () => {
+test('a native approval sends its decisions in the request alone and reports an expired one', async () => {
   mockSubmitToolApproval.mockImplementationOnce(
     (_actionId: string, opts: { onError: (error: unknown) => void }) => {
       opts.onError({ response: { status: 409 } });
@@ -213,12 +213,14 @@ test('a native approval records one decision and reports an expired request', as
     ok: false,
     error: 'This request expired or was already handled.',
   });
-  expect(mockSetDecision).toHaveBeenCalledWith('appr-1', 'call-1', {
-    tool_call_id: 'call-1',
-    decision: 'reject',
-  });
   expect(mockSubmitToolApproval).toHaveBeenCalledWith(
     'appr-1',
-    expect.objectContaining({ onSuccess: expect.any(Function), onError: expect.any(Function) }),
+    expect.objectContaining({
+      decisions: [{ tool_call_id: 'call-1', decision: 'reject' }],
+      onSuccess: expect.any(Function),
+      onError: expect.any(Function),
+    }),
   );
+  /* Nothing is recorded in the approval context: the card's answer exists only in the request. */
+  expect(mockSetDecision).not.toHaveBeenCalled();
 });

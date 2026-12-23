@@ -39,14 +39,27 @@ export type DockCard = {
   marker?: string;
 };
 
+/** What one paused call of a native approval was decided as. */
+export type CardCallDecision =
+  | { decision: 'approve' | 'approve_always' | 'reject' }
+  | { decision: 'edit'; args: Record<string, unknown> }
+  | { decision: 'respond'; text: string }
+  /** Held by the card only until it is sent: a value is never written anywhere else. */
+  | { decision: 'value'; value: string };
+
 /** What the person did on the card. */
 export type CardResolution =
-  | { kind: 'choice'; number: number }
+  /** A choice; on an always-allow rung, `pattern` is the rule as the person edited it. */
+  | { kind: 'choice'; number: number; pattern?: string }
   | { kind: 'reply'; text: string }
   | { kind: 'value'; value: string }
   | { kind: 'refuse' }
+  /** The call's arguments as the person edited them. */
+  | { kind: 'edit'; args: Record<string, unknown> }
   /** A batch's collected answers, keyed by question id. */
-  | { kind: 'answers'; answers: Record<string, string> };
+  | { kind: 'answers'; answers: Record<string, string> }
+  /** A native approval batch's decisions, keyed by tool call id. */
+  | { kind: 'decisions'; decisions: Record<string, CardCallDecision> };
 
 /** What sending an answer came back as: settled, settled with a running turn, or a failure. */
 export type CardAnswerResult = { ok: true; follow?: boolean } | { ok: false; error: string };
@@ -139,6 +152,7 @@ export function lineTooltipOf(card: CardPayload): string {
 /** A decision word as the card labels its option. */
 export const DECISION_LABEL: Record<string, TranslationKeys> = {
   approve: 'com_ui_approve',
+  approve_always: 'com_ui_approve_always',
   reject: 'com_ui_reject',
   edit: 'com_ui_edit',
   respond: 'com_ui_respond',
@@ -149,9 +163,20 @@ export function choiceLabelOf(
   option: CardChoice,
   localize: (key: TranslationKeys) => string,
 ): string {
-  if (option.kind === 'decision') {
-    const key = DECISION_LABEL[option.optionId ?? ''];
+  const key = DECISION_LABEL[option.optionId ?? ''];
+  if (option.kind === 'decision' || (option.label === '' && key != null)) {
     return key != null ? localize(key) : (option.optionId ?? '');
   }
   return option.label;
 }
+
+/** An option that opens a field before it is sent: the argument editor, or a rule to edit. */
+export function optionOpensField(option: CardChoice): boolean {
+  if (option.kind === 'decision' && option.optionId === 'edit') {
+    return true;
+  }
+  return option.kind === 'allow_always' && (option.rule ?? '') !== '';
+}
+
+/** A card decided call by call: a native approval batch of more than one call. */
+export const isSteppedCalls = (card: CardPayload): boolean => (card.calls?.length ?? 0) > 1;

@@ -14,12 +14,41 @@ import { useLocalize } from '~/hooks';
 import {
   cardTitleOf,
   choiceLabelOf,
+  isSteppedCalls,
   lineTextOf,
   lineTooltipOf,
   oneLine,
+  optionOpensField,
   stateChipOf,
 } from './model';
-import type { CardResolution } from './model';
+import type { CardCallDecision, CardResolution } from './model';
+
+/** The edited arguments when they parse as a plain object, the only shape the resume route takes. */
+function parseArgs(text: string): Record<string, unknown> | null {
+  try {
+    const parsed = JSON.parse(text) as unknown;
+    return parsed != null && typeof parsed === 'object' && !Array.isArray(parsed)
+      ? (parsed as Record<string, unknown>)
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The option a call's decision was made with, for its pressed state. */
+function decisionOptionId(decision: CardCallDecision | undefined): string | null {
+  if (decision == null || decision.decision === 'respond' || decision.decision === 'value') {
+    return null;
+  }
+  return decision.decision;
+}
+
+const fieldButton =
+  'border-border-medium bg-surface-primary text-text-primary hover:bg-surface-tertiary min-h-10 rounded-lg border px-2.5 py-1 text-sm md:min-h-0';
+const primaryButton =
+  'bg-surface-inverted text-text-inverted hover:bg-surface-inverted-hover min-h-10 rounded-lg px-3 py-1 text-sm font-medium md:min-h-0';
+const fieldInput =
+  'border-border-medium bg-surface-primary text-text-primary placeholder:text-text-secondary min-h-10 min-w-0 flex-1 rounded-lg border px-2.5 py-1 text-sm md:min-h-0';
 
 const kindInk = (kind: CardPayload['kind']): string =>
   kind === 'question' ? 'text-status-info' : 'text-status-warning';
@@ -229,6 +258,14 @@ function PinnedCard({
   const [step, setStep] = useState(0);
   const [selected, setSelected] = useState<Record<string, number[]>>({});
   const [drafts, setDrafts] = useState<Record<string, string>>({});
+  /** The argument editor's text while it is open. */
+  const [editing, setEditing] = useState<string | null>(null);
+  /** The always-allow rung being confirmed, with its rule as the person edits it. */
+  const [ruleFor, setRuleFor] = useState<{ number: number; rule: string; text: string } | null>(
+    null,
+  );
+  const [callStep, setCallStep] = useState(0);
+  const [callDecisions, setCallDecisions] = useState<Record<string, CardCallDecision>>({});
 
   const cardKey = `${card.decision.id}\u0000${card.kind}\u0000${card.title}\u0000${card.body}`;
   useEffect(() => {
@@ -238,6 +275,10 @@ function PinnedCard({
     setStep(0);
     setSelected({});
     setDrafts({});
+    setEditing(null);
+    setRuleFor(null);
+    setCallStep(0);
+    setCallDecisions({});
   }, [cardKey]);
 
   /* A value lives here and nowhere else. The callback ref is the one moment the node is leaving:
@@ -254,19 +295,31 @@ function PinnedCard({
     valueNode.current = null;
   }, []);
 
-  const isValue = card.kind === 'value';
-  const masked = isValue && card.masked;
   const settled = card.decision.status !== 'open';
+  const calls = card.calls ?? [];
+  const steppedCalls = isSteppedCalls(card);
+  const callIndex = Math.min(callStep, Math.max(calls.length - 1, 0));
+  const activeCall = steppedCalls ? calls[callIndex] : null;
+  /* A stepped batch asks a value only on the call that needs one; that step's field holds it. */
+  const callNeedsValue = activeCall != null && activeCall.value != null;
+  const isValue = activeCall != null ? callNeedsValue : card.kind === 'value';
+  const masked =
+    activeCall != null ? activeCall.value?.masked !== false : isValue && card.masked;
   const questions = card.questions;
   const stepped = questions != null && (questions.length > 1 || questions[0].multiSelect === true);
   const activeIndex = questions != null ? Math.min(step, Math.max(questions.length - 1, 0)) : 0;
   const activeQuestion = stepped && questions != null ? questions[activeIndex] : null;
 
-  const title = cardTitleOf(card, localize);
-  const body = activeQuestion?.body ?? card.body;
+  const title = activeCall?.title || cardTitleOf(card, localize);
+  const body = activeCall?.body ?? activeQuestion?.body ?? card.body;
   const because = activeQuestion?.because ?? card.because;
-  const options = activeQuestion?.options ?? card.options;
+  const target = activeCall?.target ?? card.target;
+  const options = (activeCall?.options ?? activeQuestion?.options ?? card.options).filter(
+    (option) => !(callNeedsValue && option.optionId === 'approve'),
+  );
   const otherLabel = activeQuestion?.otherLabel ?? card.otherLabel;
+  const offersReply = activeCall != null ? activeCall.reply : card.reply;
+  const editArgs = editing != null ? parseArgs(editing) : null;
 
   const canResolve = !busy && !settled && onResolve != null;
 
@@ -276,8 +329,13 @@ function PinnedCard({
         return;
       }
       void Promise.resolve(onResolve(resolution)).finally(() => {
-        if (resolution.kind === 'value' || resolution.kind === 'refuse') {
+        if (
+          resolution.kind === 'value' ||
+          resolution.kind === 'refuse' ||
+          resolution.kind === 'decisions'
+        ) {
           setValue('');
+          setCallDecisions({});
           return;
         }
         if (resolution.kind === 'reply') {
@@ -288,16 +346,101 @@ function PinnedCard({
     [canResolve, onResolve],
   );
 
+  /** A batch call's decision; a plain pick moves on to the next call. */
+  const decideCall = (decision: CardCallDecision | null) => {
+    if (activeCall == null) {
+      return;
+    }
+    setCallDecisions((previous) => {
+      const next = { ...previous };
+      if (decision == null) {
+        delete next[activeCall.id];
+      } else {
+        next[activeCall.id] = decision;
+      }
+      return next;
+    });
+  };
+
   const sendChoice = (option: CardChoice) => {
-    if (option.disabled) {
+    if (option.disabled || !canResolve) {
+      return;
+    }
+    if (option.kind === 'decision' && option.optionId === 'edit') {
+      setRuleFor(null);
+      setEditing(activeCall?.args ?? calls[0]?.args ?? '{}');
+      return;
+    }
+    if (optionOpensField(option)) {
+      setEditing(null);
+      setRuleFor({ number: option.number, rule: option.rule ?? '', text: option.rule ?? '' });
+      return;
+    }
+    if (activeCall != null) {
+      const id = option.optionId;
+      if (id === 'approve' || id === 'approve_always' || id === 'reject') {
+        decideCall({ decision: id });
+        setEditing(null);
+        if (callIndex < calls.length - 1) {
+          setCallStep(callIndex + 1);
+        }
+      }
       return;
     }
     resolve({ kind: 'choice', number: option.number });
   };
 
+  const sendEdit = () => {
+    if (editArgs == null || !canResolve) {
+      return;
+    }
+    if (activeCall != null) {
+      decideCall({ decision: 'edit', args: editArgs });
+      setEditing(null);
+      if (callIndex < calls.length - 1) {
+        setCallStep(callIndex + 1);
+      }
+      return;
+    }
+    resolve({ kind: 'edit', args: editArgs });
+    setEditing(null);
+  };
+
+  const sendRule = () => {
+    if (ruleFor == null || !canResolve) {
+      return;
+    }
+    const pattern = ruleFor.text.trim();
+    if (pattern === '') {
+      return;
+    }
+    resolve({
+      kind: 'choice',
+      number: ruleFor.number,
+      ...(pattern !== ruleFor.rule ? { pattern } : {}),
+    });
+    setRuleFor(null);
+  };
+
+  const callsReady = steppedCalls && calls.every((call) => callDecisions[call.id] != null);
+  const submitCalls = () => {
+    if (!callsReady || !canResolve) {
+      return;
+    }
+    resolve({ kind: 'decisions', decisions: callDecisions });
+  };
+
   const sendReply = () => {
     const trimmed = text.trim();
     if (!trimmed || !canResolve) {
+      return;
+    }
+    if (activeCall != null) {
+      decideCall({ decision: 'respond', text: trimmed });
+      setText('');
+      if (callIndex < calls.length - 1) {
+        setCallStep(callIndex + 1);
+      }
       return;
     }
     resolve({ kind: 'reply', text: trimmed });
@@ -387,11 +530,24 @@ function PinnedCard({
           autoCorrect="off"
           value={value}
           disabled={busy || settled}
-          onChange={(event) => setValue(event.target.value)}
+          onChange={(event) => {
+            setValue(event.target.value);
+            if (activeCall != null) {
+              decideCall(
+                event.target.value !== '' ? { decision: 'value', value: event.target.value } : null,
+              );
+            }
+          }}
           onKeyDown={(event) => {
             if (event.key === 'Enter') {
               event.preventDefault();
               event.stopPropagation();
+              if (activeCall != null) {
+                if (value !== '' && callIndex < calls.length - 1) {
+                  setCallStep(callIndex + 1);
+                }
+                return;
+              }
               if (!busy && !settled && value !== '') {
                 resolve({ kind: 'value', value });
               }
@@ -416,7 +572,7 @@ function PinnedCard({
           </button>
         )}
       </div>
-      <div className="flex items-center gap-2">
+      <div className={cn('flex items-center gap-2', activeCall != null && 'hidden')}>
         <button
           type="button"
           data-testid="card-value-send"
@@ -485,13 +641,24 @@ function PinnedCard({
       {/* What a long card holds scrolls under its title row; the side padding keeps a control's
           focus ring inside the scroll box. */}
       <div data-testid="card-dock-body" className="-mx-1 min-h-0 overflow-y-auto px-1">
+        {activeCall != null && (
+          <p
+            data-testid="card-call-position"
+            className="text-text-secondary mt-1 text-xs font-medium"
+          >
+            {localize('com_ui_card_call_position', {
+              current: callIndex + 1,
+              total: calls.length,
+            })}
+          </p>
+        )}
         {body.length > 0 && (
           <p
             data-testid="card-body"
             className={cn(
               'text-text-primary mt-1.5 text-sm whitespace-pre-wrap',
-              /* A command waiting for a password reads as a command, not as prose. */
-              isValue && 'font-mono text-xs',
+              /* A command waiting for a password or a permission reads as a command, not prose. */
+              (isValue || card.kind === 'permission') && 'font-mono text-xs',
             )}
           >
             {body}
@@ -502,9 +669,9 @@ function PinnedCard({
             {because}
           </p>
         )}
-        {activeQuestion == null && card.target.length > 0 && (
+        {activeQuestion == null && target.length > 0 && (
           <p data-testid="card-target" className="text-text-secondary mt-1 font-mono text-xs">
-            {card.target}
+            {target}
           </p>
         )}
         {activeQuestion != null && activeQuestion.header.length > 0 && (
@@ -516,13 +683,18 @@ function PinnedCard({
           </p>
         )}
         {isValue && valueInput}
-        {!isValue && activeQuestion == null && options.length > 0 && (
+        {(!isValue || activeCall != null) && activeQuestion == null && options.length > 0 && (
           <div data-testid="card-options" className="mt-2 flex flex-wrap gap-2">
             {options.map((option, position) => (
               <button
                 key={option.number}
                 type="button"
                 data-testid={`card-choice-${option.number}`}
+                aria-pressed={
+                  activeCall != null
+                    ? decisionOptionId(callDecisions[activeCall.id]) === option.optionId
+                    : undefined
+                }
                 disabled={busy || settled || option.disabled}
                 onClick={() => sendChoice(option)}
                 className={cn(
@@ -545,18 +717,115 @@ function PinnedCard({
             onToggle={(number) => toggleQuestionOption(activeQuestion, number)}
           />
         )}
+        {editing != null && !settled && (
+          <div data-testid="card-edit" className="mt-2 flex flex-col gap-2">
+            <textarea
+              data-testid="card-edit-input"
+              aria-label={localize('com_ui_card_edit_arguments')}
+              aria-invalid={editArgs == null}
+              value={editing}
+              rows={Math.min(Math.max(editing.split('\n').length, 3), 12)}
+              spellCheck={false}
+              disabled={busy}
+              onChange={(event) => setEditing(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
+                  event.preventDefault();
+                  event.stopPropagation();
+                  sendEdit();
+                }
+              }}
+              className={cn(fieldInput, 'w-full resize-y font-mono text-xs')}
+            />
+            {editArgs == null && (
+              <p data-testid="card-edit-invalid" className="text-status-warning text-xs">
+                {localize('com_ui_invalid_json')}
+              </p>
+            )}
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                data-testid="card-edit-send"
+                disabled={busy || editArgs == null}
+                onClick={sendEdit}
+                className={cn(primaryButton, disabledInkClasses)}
+              >
+                {localize('com_ui_card_run_edited')}
+              </button>
+              <button
+                type="button"
+                data-testid="card-edit-cancel"
+                disabled={busy}
+                onClick={() => setEditing(null)}
+                className={cn(fieldButton, disabledInkClasses)}
+              >
+                {localize('com_ui_cancel')}
+              </button>
+            </div>
+          </div>
+        )}
+        {ruleFor != null && !settled && (
+          <div data-testid="card-rule" className="mt-2 flex flex-col gap-2">
+            <label className="text-text-secondary flex flex-col gap-1 text-xs">
+              {localize('com_ui_card_rule_label')}
+              <input
+                type="text"
+                data-testid="card-rule-input"
+                value={ruleFor.text}
+                spellCheck={false}
+                autoCapitalize="off"
+                autoCorrect="off"
+                disabled={busy}
+                onChange={(event) => setRuleFor({ ...ruleFor, text: event.target.value })}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter') {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    sendRule();
+                  }
+                }}
+                className={cn(fieldInput, 'font-mono text-xs')}
+              />
+            </label>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                data-testid="card-rule-send"
+                disabled={busy || ruleFor.text.trim() === ''}
+                onClick={sendRule}
+                className={cn(primaryButton, disabledInkClasses)}
+              >
+                {localize('com_ui_card_allow_rule')}
+              </button>
+              <button
+                type="button"
+                data-testid="card-rule-cancel"
+                disabled={busy}
+                onClick={() => setRuleFor(null)}
+                className={cn(fieldButton, disabledInkClasses)}
+              >
+                {localize('com_ui_cancel')}
+              </button>
+            </div>
+          </div>
+        )}
         {card.optionsNote.length > 0 && (
           <p data-testid="card-options-note" className="text-text-secondary mt-1 text-xs italic">
             {card.optionsNote}
           </p>
         )}
-        {!isValue && !settled && (activeQuestion != null || card.reply) && (
+        {!isValue && !settled && (activeQuestion != null || offersReply) && (
           <div className="mt-2 flex items-center gap-2">
             <input
               type="text"
               data-testid="card-reply-input"
               aria-label="Reply to this card"
-              placeholder={otherLabel ?? 'Reply to this card…'}
+              placeholder={
+                otherLabel ??
+                (card.variant === 'tool_approval'
+                  ? localize('com_ui_tool_response_placeholder')
+                  : 'Reply to this card…')
+              }
               value={activeQuestion != null ? (drafts[activeQuestion.id] ?? '') : text}
               disabled={busy}
               onChange={(event) =>
@@ -634,6 +903,48 @@ function PinnedCard({
                   'bg-surface-inverted text-text-inverted hover:bg-surface-inverted-hover min-h-10 rounded-lg px-3 py-1 text-sm font-medium md:min-h-0',
                   disabledInkClasses,
                 )}
+              >
+                {localize('com_ui_submit')}
+              </button>
+            )}
+          </div>
+        )}
+        {activeCall != null && (
+          <div className="mt-2 flex flex-wrap items-center gap-2">
+            {callIndex > 0 && (
+              <button
+                type="button"
+                data-testid="card-call-back"
+                disabled={busy}
+                onClick={() => {
+                  setEditing(null);
+                  setCallStep(callIndex - 1);
+                }}
+                className={cn(fieldButton, disabledInkClasses)}
+              >
+                {localize('com_ui_back')}
+              </button>
+            )}
+            {callIndex < calls.length - 1 ? (
+              <button
+                type="button"
+                data-testid="card-call-next"
+                disabled={busy || callDecisions[activeCall.id] == null}
+                onClick={() => {
+                  setEditing(null);
+                  setCallStep(callIndex + 1);
+                }}
+                className={cn(fieldButton, disabledInkClasses)}
+              >
+                {localize('com_ui_next')}
+              </button>
+            ) : (
+              <button
+                type="button"
+                data-testid="card-call-submit"
+                disabled={busy || !callsReady}
+                onClick={submitCalls}
+                className={cn(primaryButton, disabledInkClasses)}
               >
                 {localize('com_ui_submit')}
               </button>

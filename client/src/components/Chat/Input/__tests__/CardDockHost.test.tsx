@@ -668,7 +668,7 @@ describe('a native pause is a card in the same dock', () => {
     );
   });
 
-  test('a native approval raises a permission card that records a decision for every call', async () => {
+  test('a native approval batch is decided call by call and sent once from the dock', async () => {
     const action: Agents.PendingAction = {
       actionId: 'appr-1',
       streamId: 's-1',
@@ -679,11 +679,11 @@ describe('a native pause is a card in the same dock', () => {
         action_requests: [
           {
             name: 'write_file',
-            arguments: {},
+            arguments: { path: 'out.txt' },
             tool_call_id: 'call-1',
             description: 'wants to write out.txt',
           },
-          { name: 'write_file', arguments: {}, tool_call_id: 'call-2' },
+          { name: 'write_file', arguments: { path: 'b.txt' }, tool_call_id: 'call-2' },
         ],
         review_configs: [
           {
@@ -701,29 +701,32 @@ describe('a native pause is a card in the same dock', () => {
     };
     renderDock({ endpoint: 'agents', model: 'gpt-4o' }, { conversationId: 'c-1', action });
     await screen.findByTestId('card-dock');
-    expect(screen.getByTestId('card-title')).toHaveTextContent('Needs permission');
-    expect(screen.getByTestId('card-body')).toHaveTextContent('wants to write out.txt');
+    expect(screen.getByTestId('card-title')).toHaveTextContent('wants to write out.txt');
+    expect(screen.getByTestId('card-body')).toHaveTextContent('out.txt');
     expect(screen.getByTestId('card-choice-1')).toHaveTextContent('Approve');
     expect(screen.getByTestId('card-choice-2')).toHaveTextContent('Reject');
 
     fireEvent.click(screen.getByTestId('card-choice-2'));
+    expect(screen.getByTestId('card-body')).toHaveTextContent('b.txt');
+    expect(screen.getByTestId('card-title')).toHaveTextContent('Needs permission');
+    fireEvent.click(screen.getByTestId('card-choice-1'));
+    fireEvent.click(screen.getByTestId('card-call-submit'));
     await waitFor(() =>
       expect(mockSubmitToolApproval).toHaveBeenCalledWith(
         'appr-1',
-        expect.objectContaining({ onSuccess: expect.any(Function) }),
+        expect.objectContaining({
+          decisions: [
+            { tool_call_id: 'call-1', decision: 'reject' },
+            { tool_call_id: 'call-2', decision: 'approve' },
+          ],
+          onSuccess: expect.any(Function),
+        }),
       ),
     );
-    expect(mockSetDecision).toHaveBeenCalledWith('appr-1', 'call-1', {
-      tool_call_id: 'call-1',
-      decision: 'reject',
-    });
-    expect(mockSetDecision).toHaveBeenCalledWith('appr-1', 'call-2', {
-      tool_call_id: 'call-2',
-      decision: 'reject',
-    });
+    expect(mockSetDecision).not.toHaveBeenCalled();
   });
 
-  test('an approval that offers neither approve nor reject pins no dead card', async () => {
+  test('an approval that allows no decision at all pins no dead card', async () => {
     const action: Agents.PendingAction = {
       actionId: 'appr-2',
       streamId: 's-1',
@@ -733,7 +736,7 @@ describe('a native pause is a card in the same dock', () => {
         type: 'tool_approval',
         action_requests: [{ name: 'edit_file', arguments: {}, tool_call_id: 'call-1' }],
         review_configs: [
-          { action_name: 'edit_file', tool_call_id: 'call-1', allowed_decisions: ['edit'] },
+          { action_name: 'edit_file', tool_call_id: 'call-1', allowed_decisions: [] },
         ],
       },
     };

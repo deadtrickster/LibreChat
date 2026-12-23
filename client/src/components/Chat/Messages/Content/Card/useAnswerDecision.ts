@@ -3,21 +3,22 @@
  *
  * A remote card posts to the letibot card routes (a value to the secret route, kept nowhere); a
  * native ask submits through the resumable transport and patches the timeline's ask part; a native
- * approval records one decision per paused tool call and submits the batch. A failure comes back as
- * `{ ok: false, error }` so the card can show it; nothing here throws at the caller.
+ * approval sends one decision per paused call straight in the resume request, so a value typed for
+ * a call sits in no state on the way. A failure comes back as `{ ok: false, error }` so the card can
+ * show it; nothing here throws at the caller.
  */
 import { useCallback } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { QueryKeys } from 'librechat-data-provider';
-import type { LetibotCardsResponse } from 'librechat-data-provider';
+import type { Agents, LetibotCardsResponse } from 'librechat-data-provider';
 import {
   letibotCardsKey,
   submitLetibotCardSecret,
   useAnswerLetibotCardMutation,
 } from '~/data-provider/Letibot/cards';
-import { useApprovalContext, useResumeSubmit } from '../ApprovalContext';
+import { useResumeSubmit } from '../ApprovalContext';
 import { useLocalize } from '~/hooks';
-import type { CardAnswerResult, CardResolution, DockCard } from './model';
+import type { CardAnswerResult, CardCallDecision, CardResolution, DockCard } from './model';
 
 function remoteError(error: unknown): string {
   const message = (error as { response?: { data?: { error?: unknown } } })?.response?.data?.error;
@@ -42,6 +43,68 @@ function answerOf(card: DockCard['card'], resolution: CardResolution): string | 
   return null;
 }
 
+/** One call's decision as the resume route takes it. */
+function wireDecision(
+  toolCallId: string,
+  decision: CardCallDecision,
+): Agents.ToolApprovalWireResolution {
+  switch (decision.decision) {
+    case 'approve_always':
+      return { tool_call_id: toolCallId, decision: 'approve', scope: 'session' };
+    case 'edit':
+      return { tool_call_id: toolCallId, decision: 'edit', editedArguments: decision.args };
+    case 'respond':
+      return { tool_call_id: toolCallId, decision: 'respond', responseText: decision.text };
+    case 'value':
+      return { tool_call_id: toolCallId, decision: 'value', value: decision.value };
+    default:
+      return { tool_call_id: toolCallId, decision: decision.decision };
+  }
+}
+
+/** What a native approval card's answer decides for each paused call; null when it decides
+ *  nothing the calls allow. One answer on a one-decision card applies to every call. */
+export function approvalDecisions(
+  card: DockCard['card'],
+  toolCallIds: string[],
+  resolution: CardResolution,
+): Agents.ToolApprovalWireResolution[] | null {
+  if (toolCallIds.length === 0) {
+    return null;
+  }
+  if (resolution.kind === 'decisions') {
+    const out: Agents.ToolApprovalWireResolution[] = [];
+    for (const id of toolCallIds) {
+      const decision = resolution.decisions[id];
+      if (decision == null) {
+        return null;
+      }
+      out.push(wireDecision(id, decision));
+    }
+    return out;
+  }
+  let decision: CardCallDecision | null = null;
+  if (resolution.kind === 'choice') {
+    const id = card.options.find((option) => option.number === resolution.number)?.optionId;
+    if (id === 'approve' || id === 'approve_always' || id === 'reject') {
+      decision = { decision: id };
+    }
+  } else if (resolution.kind === 'reply' && resolution.text.trim() !== '') {
+    decision = { decision: 'respond', text: resolution.text.trim() };
+  } else if (resolution.kind === 'refuse') {
+    decision = { decision: 'reject' };
+  } else if (resolution.kind === 'edit' && toolCallIds.length === 1) {
+    decision = { decision: 'edit', args: resolution.args };
+  } else if (resolution.kind === 'value' && toolCallIds.length === 1 && resolution.value !== '') {
+    decision = { decision: 'value', value: resolution.value };
+  }
+  if (decision == null) {
+    return null;
+  }
+  const chosen = decision;
+  return toolCallIds.map((id) => wireDecision(id, chosen));
+}
+
 export type AnswerDecisionOptions = {
   endpoint?: string | null;
   model?: string | null;
@@ -63,7 +126,6 @@ export function useAnswerDecision({
   const localize = useLocalize();
   const answerMutation = useAnswerLetibotCardMutation(endpoint ?? '', model ?? '');
   const { submitAskAnswer, submitToolApproval } = useResumeSubmit();
-  const { setDecision } = useApprovalContext();
 
   return useCallback(
     async (entry: DockCard, resolution: CardResolution): Promise<CardAnswerResult> => {
@@ -108,7 +170,10 @@ export function useAnswerDecision({
             req_id: reqId,
             ...(conversationId ? { conversation_id: conversationId } : {}),
             ...(resolution.kind === 'choice'
-              ? { choice: resolution.number }
+              ? {
+                  choice: resolution.number,
+                  ...(resolution.pattern ? { pattern: resolution.pattern } : {}),
+                }
               : { text: resolution.text }),
           });
           /* The server settled the message that held this card, so its line reads answered once
@@ -157,20 +222,14 @@ export function useAnswerDecision({
         return started ? { ok: true } : { ok: false, error: localize('com_ui_ask_answer_error') };
       }
 
-      // A native tool approval: one decision, applied to every paused call of the batch.
-      if (resolution.kind !== 'choice') {
+      // A native tool approval: the card's decisions, one for each paused call, sent as they are.
+      const decisions = approvalDecisions(card, ref.toolCallIds, resolution);
+      if (decisions == null) {
         return { ok: false, error: localize('com_ui_approval_error') };
-      }
-      const option = card.options.find((entryOption) => entryOption.number === resolution.number);
-      const decision = option?.optionId;
-      if (decision !== 'approve' && decision !== 'reject') {
-        return { ok: false, error: localize('com_ui_approval_error') };
-      }
-      for (const toolCallId of ref.toolCallIds) {
-        setDecision(ref.actionId, toolCallId, { tool_call_id: toolCallId, decision });
       }
       const outcome = await new Promise<true | { expired: boolean }>((settle) => {
         const accepted = submitToolApproval(ref.actionId, {
+          decisions,
           onSuccess: () => settle(true),
           onError: (error) => settle({ expired: isExpired(error) }),
         });
@@ -192,7 +251,6 @@ export function useAnswerDecision({
       generationActive,
       localize,
       queryClient,
-      setDecision,
       submitAskAnswer,
       submitToolApproval,
     ],

@@ -28,7 +28,10 @@ const askAction = (over: Partial<Agents.AskUserQuestionInterruptPayload> = {}) =
     },
   }) as Agents.PendingAction;
 
-const approvalAction = (allowed: Agents.ToolApprovalDecisionType[] = ['approve', 'reject']) =>
+const approvalAction = (
+  allowed: Agents.ToolApprovalDecisionType[] = ['approve', 'reject'],
+  description = 'wants to write out.txt',
+) =>
   ({
     actionId: 'appr-1',
     streamId: 'c-2',
@@ -39,9 +42,9 @@ const approvalAction = (allowed: Agents.ToolApprovalDecisionType[] = ['approve',
       action_requests: [
         {
           name: 'write_file',
-          arguments: {},
+          arguments: { path: 'out.txt' },
           tool_call_id: 'call-1',
-          description: 'wants to write out.txt',
+          description,
         },
       ],
       review_configs: [
@@ -82,20 +85,22 @@ describe('pendingCardOfAction', () => {
     expect(card?.title).toBe('Database');
   });
 
-  test('an approval offering approve or reject reads as a permission card', () => {
+  test('an approval reads as a permission card: what it runs, and the decisions it allows', () => {
     const card = pendingCardOfAction(approvalAction());
     expect(card).toMatchObject({
       kind: 'permission',
       variant: 'tool_approval',
-      body: 'wants to write out.txt',
+      title: 'wants to write out.txt',
+      body: 'out.txt',
       target: 'write_file',
       decision: { id: 'appr-1', status: 'open' },
     });
     expect(card?.options.map((option) => option.optionId)).toEqual(['approve', 'reject']);
   });
 
-  test('an approval offering no approve or reject is no card the dock can draw', () => {
-    expect(pendingCardOfAction(approvalAction(['edit', 'respond']))).toBeNull();
+  test('an approval that allows no decision at all is no card the dock can draw', () => {
+    expect(pendingCardOfAction(approvalAction([]))).toBeNull();
+    expect(pendingCardOfAction(approvalAction(['edit', 'respond']))?.options).toHaveLength(1);
     expect(pendingCardOfAction(null)).toBeNull();
   });
 });
@@ -123,7 +128,7 @@ describe('pendingCardOfJob', () => {
       pendingCardOfJob({
         streamId: 'c-2',
         status: 'requires_action',
-        pendingAction: approvalAction(['edit']),
+        pendingAction: approvalAction([]),
       }),
     ).toBeNull();
     expect(pendingCardOfJob(undefined)).toBeNull();
@@ -132,7 +137,7 @@ describe('pendingCardOfJob', () => {
 
 test('a card with no title names its kind in words', () => {
   const ask = pendingCardOfAction(askAction({ question: { question: 'Which database?' } }));
-  const approval = pendingCardOfAction(approvalAction());
+  const approval = pendingCardOfAction(approvalAction(['approve'], ''));
   expect(nativeCardTitle(ask as NonNullable<typeof ask>)).toBe('Asks a question');
   expect(nativeCardTitle(approval as NonNullable<typeof approval>)).toBe('Needs permission');
   expect(
@@ -160,7 +165,7 @@ describe('listNativeOpenCards', () => {
         streamId: 'c-4',
         conversationId: 'c-4',
         status: 'requires_action',
-        pendingAction: approvalAction(['edit']),
+        pendingAction: approvalAction([]),
       },
     });
     await expect(listNativeOpenCards(jobs, { userId: 'u-1', tenantId: 't-1' })).resolves.toEqual([
