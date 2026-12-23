@@ -1,0 +1,159 @@
+import { expect, test } from '@playwright/test';
+import type { Browser, Locator, Page } from '@playwright/test';
+import { apiAs, close, PASSWORD, startChat, USERS } from './helpers';
+import type { Session } from './helpers';
+import { checkReflow, shoot } from './reflow';
+
+/**
+ * The app's own surfaces outside letibot rendering, through the reflow gate at every viewport and
+ * theme, then the boxes each fix sets, read directly.
+ */
+const VIEWPORTS: [number, number][] = [
+  [320, 640],
+  [375, 667],
+  [390, 844],
+  [768, 1024],
+  [1024, 768],
+  [1440, 900],
+  [1920, 1080],
+  [844, 390],
+];
+const THEMES = ['light', 'dark'] as const;
+type Theme = (typeof THEMES)[number];
+const phone = (page: Page) => (page.viewportSize()?.width ?? 0) < 768;
+
+async function context(browser: Browser, width: number, height: number, theme: Theme) {
+  const ctx = await browser.newContext({ viewport: { width, height }, hasTouch: width < 768 });
+  await ctx.addInitScript(
+    ({ nav, chosen }) => {
+      localStorage.setItem('navVisible', nav);
+      localStorage.setItem('color-theme', chosen);
+    },
+    { nav: String(width >= 768), chosen: theme },
+  );
+  return ctx;
+}
+
+async function loggedIn(browser: Browser, width: number, height: number, theme: Theme) {
+  const ctx = await context(browser, width, height, theme);
+  const page = await ctx.newPage();
+  await page.goto('/login');
+  await page.getByLabel('Email').fill(USERS.alex.email);
+  await page.getByLabel('Password').fill(PASSWORD);
+  await page.getByTestId('login-button').click();
+  await page.waitForURL(/\/c\//, { timeout: 30_000 });
+  await expect(page.getByTestId('text-input')).toBeVisible({ timeout: 30_000 });
+  return { ctx, page };
+}
+
+async function openSidebar(page: Page) {
+  const open = page.getByTestId('header-open-sidebar-button');
+  if (await open.isVisible().catch(() => false)) {
+    await open.click();
+  }
+  await expect(page.getByTestId('chat-filter-menu')).toBeVisible();
+}
+
+const sidebarHeader = (page: Page) =>
+  page
+    .locator('div')
+    .filter({ has: page.getByTestId('panel-switcher-button') })
+    .filter({ has: page.getByTestId('nav-user') })
+    .last();
+const sidebarList = (page: Page) =>
+  page.locator('nav').filter({ has: page.getByTestId('chat-filter-menu') });
+const toolbar = (page: Page) =>
+  page
+    .locator('div.group')
+    .filter({ has: page.getByTestId('copy-response-button') })
+    .last();
+const header = (page: Page) => page.locator('[data-chat-pane-portal="0"] > div').first();
+const composer = (page: Page) => page.getByTestId('composer-surface').first();
+
+type Row = {
+  id: string;
+  /** A page a logged-out visitor opens; without it the row logs in first. */
+  anonymous?: string;
+  arrange?: (page: Page) => Promise<void>;
+  surface: (page: Page) => Locator;
+  layers?: (page: Page) => Locator[];
+  /** Phone rows skip the wider viewports, wide rows the phones. */
+  only?: 'phone' | 'wide';
+};
+
+let chatId = '';
+
+const ROWS: Row[] = [
+  { id: 'sidebar-header', only: 'phone', arrange: openSidebar, surface: sidebarHeader },
+  { id: 'sidebar-sections', arrange: openSidebar, surface: sidebarList },
+];
+
+test.beforeAll(async ({ browser }) => {
+  const { ctx, page } = await loggedIn(browser, 1400, 900, 'light');
+  const { api, userId } = await apiAs('alex');
+  const s: Session = { who: 'alex', context: ctx, page, api, userId, errors: [] };
+  chatId = await startChat(s, 'A question for the toolbar row');
+  await close(s);
+});
+
+for (const [width, height] of VIEWPORTS) {
+  test.describe(`${width}x${height}`, () => {
+    for (const row of ROWS) {
+      if ((row.only === 'phone' && width >= 768) || (row.only === 'wide' && width < 768)) {
+        continue;
+      }
+      for (const theme of THEMES) {
+        test(`${row.id} ${theme}`, async ({ browser }, testInfo) => {
+          let ctx;
+          let page: Page;
+          if (row.anonymous) {
+            ctx = await context(browser, width, height, theme);
+            page = await ctx.newPage();
+            await page.goto(row.anonymous);
+          } else {
+            ({ ctx, page } = await loggedIn(browser, width, height, theme));
+          }
+          try {
+            await row.arrange?.(page);
+            await shoot(page, row.id, row.id, testInfo);
+            await checkReflow(page, {
+              feature: row.id,
+              surface: row.surface(page),
+              layers: row.layers?.(page),
+            });
+          } finally {
+            await ctx.close();
+          }
+        });
+      }
+    }
+  });
+}
+
+test.describe('fixes', () => {
+  const box = async (l: Locator) => {
+    const b = await l.boundingBox();
+    expect(b, 'the control is laid out').not.toBeNull();
+    return b!;
+  };
+  const atLeast40 = async (l: Locator, name: string) => {
+    const b = await box(l);
+    expect(b.width, `${name} width`).toBeGreaterThanOrEqual(40);
+    expect(b.height, `${name} height`).toBeGreaterThanOrEqual(40);
+  };
+
+  test('the phone sidebar controls are 40px', async ({ browser }) => {
+    const { ctx, page } = await loggedIn(browser, 390, 844, 'light');
+    try {
+      await openSidebar(page);
+      await atLeast40(page.getByTestId('nav-new-chat-fab'), 'new chat');
+      await atLeast40(page.getByTestId('nav-user'), 'account');
+      await atLeast40(page.getByTestId('chat-filter-menu'), 'chat filter');
+      await atLeast40(page.getByRole('button', { name: 'All projects' }).first(), 'all projects');
+      const chats = await box(page.getByRole('button', { name: 'Chats', exact: true }));
+      expect(chats.height, 'chats heading').toBeGreaterThanOrEqual(40);
+    } finally {
+      await ctx.close();
+    }
+  });
+});
