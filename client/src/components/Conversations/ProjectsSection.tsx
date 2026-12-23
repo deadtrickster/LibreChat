@@ -127,7 +127,7 @@ const ProjectRowSkeleton = () => (
 /** `cn` is what resolves the base utilities this variant overrides. */
 const iconButtonClassName = cn(
   buttonVariants({ variant: 'section-action', size: 'icon-xs' }),
-  'shrink-0 no-touch:opacity-0 no-touch:group-hover/section:opacity-100 no-touch:group-focus-within/section:opacity-100',
+  'shrink-0 max-md:size-10',
 );
 
 const noop = () => {};
@@ -763,7 +763,21 @@ const ProjectsSection = ({ toggleNav, isAuthenticated }: ProjectsSectionProps) =
     }
 
     if (projects.length === 0) {
-      return <EmptyState icon={ProjectIcon} title={localize('com_ui_no_projects')} />;
+      return (
+        /* `section-action` owns the quiet-secondary-until-hovered treatment these
+         *  entries share with the section's other controls; only the row shape is
+         *  the caller's. */
+        <Button
+          type="button"
+          variant="section-action"
+          size="sm"
+          onClick={() => setIsCreateOpen(true)}
+          className="flex w-full justify-start max-md:min-h-10"
+        >
+          <FolderPlus className="h-4 w-4 shrink-0" aria-hidden="true" />
+          <span className="truncate">{localize('com_ui_new_project')}</span>
+        </Button>
+      );
     }
 
     return (
@@ -801,13 +815,16 @@ const ProjectsSection = ({ toggleNav, isAuthenticated }: ProjectsSectionProps) =
   }
 
   return (
-    <div className="group/section flex flex-col px-3 pt-3 text-sm">
-      <div className="flex h-8 w-full items-center pe-1">
+    <div className="flex flex-col px-3 pt-3 text-sm">
+      <div className="flex h-8 w-full items-center pe-1 max-md:h-10">
         <button
           ref={sectionToggleRef}
           type="button"
           onClick={() => setIsExpanded(!isExpanded)}
-          className={cn(buttonVariants({ variant: 'section-header' }), 'group min-w-0 flex-1')}
+          className={cn(
+            buttonVariants({ variant: 'section-header' }),
+            'group min-w-0 flex-1 max-md:min-h-10',
+          )}
           aria-expanded={isExpanded}
         >
           <span className="truncate select-none">{localize('com_ui_projects')}</span>

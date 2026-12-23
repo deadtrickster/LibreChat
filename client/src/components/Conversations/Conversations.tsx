@@ -131,13 +131,16 @@ const ChatsHeader: FC<ChatsHeaderProps> = memo(({ isExpanded, onToggle, trailing
   return (
     <div
       className={cn(
-        'flex h-8 w-full items-center pe-1',
+        'flex h-8 w-full items-center pr-1 max-md:h-10',
         highlight && 'bg-surface-nav-selected rounded-lg',
       )}
     >
       <button
         onClick={onToggle}
-        className={cn(buttonVariants({ variant: 'section-header' }), 'group min-w-0 flex-1')}
+        className={cn(
+          buttonVariants({ variant: 'section-header' }),
+          'group min-w-0 flex-1 max-md:min-h-10',
+        )}
         type="button"
         aria-expanded={isExpanded}
       >

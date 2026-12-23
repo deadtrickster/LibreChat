@@ -240,7 +240,10 @@ function Login() {
       {startupConfig?.registrationEnabled === true && (
         <p className="text-text-secondary mt-3 text-center text-sm">
           {localize('com_auth_no_account')}{' '}
-          <a href={registerPage()} className={linkClassName}>
+          <a
+            href={registerPage()}
+            className="text-accent-primary hover:text-accent-primary-hover hover:decoration-accent-primary-hover focus:text-accent-primary-hover focus:decoration-accent-primary-hover inline-flex p-1 text-sm font-medium underline decoration-transparent transition-all duration-200 max-md:min-h-10 max-md:items-center"
+          >
             {localize('com_auth_sign_up')}
           </a>
         </p>

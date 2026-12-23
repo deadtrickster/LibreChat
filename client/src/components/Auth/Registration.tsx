@@ -241,11 +241,19 @@ const Registration: React.FC = () => {
       </form>
       <SocialLoginRender startupConfig={startupConfig} hasForm />
 
-      <p className="text-text-secondary mt-3 text-center text-sm">
-        {localize('com_auth_already_have_account')}{' '}
-        <AuthLink href={loginPage()}>{localize('com_auth_sign_in')}</AuthLink>
-      </p>
-    </div>
+          <p className="text-text-secondary my-4 text-center text-sm font-light">
+            {localize('com_auth_already_have_account')}{' '}
+            <a
+              href={loginPage()}
+              aria-label="Login"
+              className="text-accent-primary hover:text-accent-primary-hover inline-flex p-1 text-sm font-medium transition-colors max-md:min-h-10 max-md:items-center"
+            >
+              {localize('com_auth_login')}
+            </a>
+          </p>
+        </>
+      )}
+    </>
   );
 };
 

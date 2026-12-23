@@ -484,4 +484,13 @@ describe('Button', () => {
     expect(cn(buttonVariants({ variant: 'section-header' }))).not.toContain('popup-open:');
     expect(cn(buttonVariants({ variant: 'disclosure' }))).not.toContain('popup-open:');
   });
+
+  it('gives the message toolbar a 40px target below the md breakpoint only', () => {
+    for (const variant of ['message-hover', 'message-hover-reveal'] as const) {
+      const classes = cn(buttonVariants({ variant }));
+      expect(classes).toContain('max-md:min-h-10');
+      expect(classes).toContain('max-md:min-w-10');
+      expect(classes).toContain('p-1.5');
+    }
+  });
 });

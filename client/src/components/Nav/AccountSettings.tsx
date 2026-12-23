@@ -126,36 +126,15 @@ function AccountSettings({ collapsed = false }: { collapsed?: boolean }) {
   const handleEscape = useMenuEscape(menu);
 
   return (
-    <Menu.MenuProvider store={menu}>
-      <TooltipAnchor
-        description={localize('com_nav_account_settings')}
-        side="right"
-        /* Expanded, the button draws the account name itself. */
-        enabled={collapsed}
-        render={
-          <Menu.MenuButton
-            ref={accountSettingsButtonRef}
-            aria-label={localize('com_nav_account_settings')}
-            data-testid="nav-user"
-            data-icon-motion="avatar"
-            className="hover:bg-surface-nav-hover aria-[expanded=true]:bg-surface-nav-selected duration-theme-fast relative flex h-9 w-9 items-center rounded-lg ps-1 transition-colors ease-out motion-reduce:transition-none"
-          >
-            <div className="size-7 shrink-0">
-              <div className="relative flex">
-                <Avatar user={user} size={28} />
-              </div>
-            </div>
-            {/* Always mounted: the rail fades and slides the name with its other labels. */}
-            <span
-              data-sidebar-navigation-label=""
-              data-sidebar-label-fill=""
-              aria-hidden={collapsed}
-              dir="auto"
-              className="text-text-primary text-sm ltr:text-left rtl:text-right"
-            >
-              <span className="block truncate">{accountName}</span>
-            </span>
-          </Menu.MenuButton>
+    <Menu.MenuProvider placement={collapsed ? `${railSide}-end` : undefined}>
+      <Menu.MenuButton
+        ref={accountSettingsButtonRef}
+        aria-label={localize('com_nav_account_settings')}
+        data-testid="nav-user"
+        className={
+          collapsed
+            ? 'hover:bg-surface-nav-hover aria-[expanded=true]:bg-surface-nav-selected flex h-9 w-9 items-center justify-center rounded-lg transition-colors max-md:size-10'
+            : 'hover:bg-surface-nav-hover aria-[expanded=true]:bg-surface-nav-selected flex h-auto w-full items-center gap-2 rounded-xl p-2 text-sm transition-all duration-200 ease-in-out'
         }
       />
       <Menu.Menu
