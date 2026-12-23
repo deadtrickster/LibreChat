@@ -1,11 +1,12 @@
 import { memo } from 'react';
 import { Crosshair } from 'lucide-react';
-import { splitSelectionBlocks } from 'librechat-data-provider';
+import { splitSelectionBlocks, splitSelectionHint } from 'librechat-data-provider';
 import { useLocalize } from '~/hooks';
 
 /**
- * A sent message's words with the selection blocks that rode with it shown as chips under them.
- * The block stays in the record (it is what the model was sent); here it folds away.
+ * A sent message's words with the selection blocks that rode with it shown as chips under them,
+ * and the hint line (a selection offered, not attached) as a quiet note. Both stay in the record
+ * (they are what the model was sent); here they fold away.
  */
 function SentSelection({
   text,
@@ -15,13 +16,26 @@ function SentSelection({
   render: (text: string) => React.ReactNode;
 }) {
   const localize = useLocalize();
-  const { text: words, blocks } = splitSelectionBlocks(text);
-  if (blocks.length === 0) {
+  const { text: unhinted, hint } = splitSelectionHint(text);
+  const { text: words, blocks } = splitSelectionBlocks(unhinted);
+  if (blocks.length === 0 && hint == null) {
     return <>{render(text)}</>;
   }
   return (
     <>
       {words ? render(words) : null}
+      {hint != null && (
+        <div
+          className="not-prose text-text-secondary mt-1 inline-flex max-w-full items-center gap-1.5 text-xs"
+          title={localize('com_ui_selection_hinted_title')}
+          data-testid="sent-selection-hint"
+        >
+          <Crosshair className="size-3.5 shrink-0" aria-hidden="true" />
+          <span className="min-w-0 truncate">
+            {localize('com_ui_selection_hinted', { 0: hint })}
+          </span>
+        </div>
+      )}
       {blocks.map((block, i) => (
         <details
           key={i}
