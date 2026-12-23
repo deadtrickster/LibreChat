@@ -1,4 +1,5 @@
 import { memo } from 'react';
+import { Check } from 'lucide-react';
 import type { ElementRef, SelectionElement } from 'librechat-data-provider';
 import { useLocalize } from '~/hooks';
 
@@ -33,12 +34,19 @@ function ElementList({
           key={element.ref.path}
           className="hover:bg-surface-hover flex min-h-10 cursor-pointer items-center gap-2 rounded px-2 text-sm"
         >
+          {/* The whole 40 px row is the tap target; the box only shows the state. */}
           <input
             type="checkbox"
-            className="size-4 shrink-0"
+            className="peer sr-only"
             checked={selected.has(element.ref.path)}
             onChange={() => onToggle(element.ref)}
           />
+          <span
+            aria-hidden="true"
+            className="border-border-heavy peer-checked:border-link peer-checked:bg-link peer-focus-visible:outline-link flex size-4 shrink-0 items-center justify-center rounded border peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 [&>svg]:opacity-0 peer-checked:[&>svg]:opacity-100"
+          >
+            <Check className="text-surface-primary size-3" />
+          </span>
           <span className="text-text-secondary shrink-0 font-mono text-xs">{element.kind}</span>
           <span className="min-w-0 truncate" title={element.label}>
             {element.label}

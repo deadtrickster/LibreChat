@@ -18,6 +18,7 @@ import SelectionAttached from '../SelectionAttached';
 import SelectionBar from '../SelectionBar';
 import SelectionMenu from '../SelectionMenu';
 import SentSelection from '../SentSelection';
+import ElementList from '../ElementList';
 import useReanchor from '../useReanchor';
 import '..';
 import { fixture } from '../testkit/fixtures';
@@ -283,5 +284,19 @@ describe('what is sent (S10, S11)', () => {
     expect(screen.getByTestId('sent-selection')).toHaveTextContent(
       'com_ui_selection_sent:1 node in mermaid "flowchart" (flowchart) v1',
     );
+  });
+});
+
+describe('the element list (S2, S10)', () => {
+  it('toggles an element from anywhere on its row', () => {
+    const onToggle = jest.fn();
+    const doc = flowDoc();
+    const elements = mermaidSelectable.elements(doc);
+    render(<ElementList elements={elements} selected={new Set(['node/A'])} onToggle={onToggle} />);
+    const boxes = screen.getAllByRole('checkbox');
+    expect(boxes).toHaveLength(elements.length);
+    expect(boxes[0]).toBeChecked();
+    fireEvent.click(screen.getByText('Check'));
+    expect(onToggle).toHaveBeenCalledWith(expect.objectContaining({ path: 'node/B' }));
   });
 });
