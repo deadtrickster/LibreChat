@@ -229,3 +229,133 @@ Both images flap, in both themes, with the same one element. This branch reaches
 is what one more request per chat open on a phone — the permission points, read for the overflow
 menu — does to a window that was already a race. The fix is the dock's first frame being bounded
 before it is measured, not this branch's to make here.
+
+## rc-31 gate (`v0.8.9-31`, rc-30 plus the eight branches)
+
+The same gate on the integration tip `df334ae6d4`, a fresh stack and database: 30 seats x 2 themes x
+8 viewports, **480 tests in 27.6 minutes: 454 passed, 26 failed, none flaky, none skipped**. Report
+`~/e2e-reports/v0.8.9-31-20261223-115717/results.json`; every shot and a contact sheet per seat and
+theme under `~/parity-shots/rc31`, the seats' conversations in `reflow-seats.json` beside the
+report.
+
+| feature | 320x640 | 375x667 | 390x844 | 768x1024 | 1024x768 | 1440x900 | 1920x1080 | 844x390 |
+|---|---|---|---|---|---|---|---|---|
+| dock-1-card light | pass | pass | pass | pass | pass | pass | pass | pass |
+| dock-1-card dark | pass | pass | pass | pass | pass | pass | pass | pass |
+| dock-3-cards light | pass | pass | pass | pass | pass | pass | pass | pass |
+| dock-3-cards dark | pass | pass | pass | pass | pass | pass | pass | pass |
+| dock-12-options light | pass | pass | pass | pass | pass | pass | pass | pass |
+| dock-12-options dark | pass | pass | pass | pass | pass | pass | pass | pass |
+| dock-cyrillic light | pass | pass | pass | pass | pass | pass | pass | pass |
+| dock-cyrillic dark | pass | pass | pass | pass | pass | pass | pass | pass |
+| dock-long-seat light | pass | pass | pass | pass | pass | pass | pass | pass |
+| dock-long-seat dark | pass | pass | pass | pass | pass | pass | pass | pass |
+| dock-hidden-pill light | pass | pass | pass | pass | pass | pass | pass | pass |
+| dock-hidden-pill dark | pass | pass | pass | pass | pass | pass | pass | pass |
+| dock-0-cards light | fail: taps | fail: taps | fail: taps | pass | pass | pass | pass | pass |
+| dock-0-cards dark | fail: taps | fail: taps | fail: taps | pass | pass | pass | pass | pass |
+| island-long-title light | pass | pass | pass | pass | pass | pass | pass | pass |
+| island-long-title dark | pass | pass | pass | pass | pass | pass | pass | pass |
+| island-cyrillic light | pass | pass | pass | pass | pass | pass | pass | pass |
+| island-cyrillic dark | pass | pass | pass | pass | pass | pass | pass | pass |
+| card-line light | pass | pass | pass | pass | pass | pass | pass | pass |
+| card-line dark | pass | pass | pass | pass | pass | pass | pass | pass |
+| tool-row-collapsed light | fail: taps | fail: taps | fail: taps | pass | pass | pass | pass | pass |
+| tool-row-collapsed dark | fail: taps | fail: taps | fail: taps | pass | pass | pass | pass | pass |
+| tool-row-expanded light | fail: taps | fail: taps | fail: taps | pass | pass | pass | pass | pass |
+| tool-row-expanded dark | fail: taps | fail: taps | fail: taps | pass | pass | pass | pass | pass |
+| diff-card light | pass | pass | pass | pass | pass | pass | pass | pass |
+| diff-card dark | pass | pass | pass | pass | pass | pass | pass | pass |
+| tool-payload light | pass | pass | pass | pass | pass | pass | pass | pass |
+| tool-payload dark | pass | pass | pass | pass | pass | pass | pass | pass |
+| stl-stage light | fail: taps | pass | pass | pass | pass | pass | pass | pass |
+| stl-stage dark | fail: taps | pass | pass | pass | pass | pass | pass | pass |
+| mermaid light | fail: taps | fail: taps | fail: taps | pass | pass | pass | pass | pass |
+| mermaid dark | fail: taps | fail: taps | fail: taps | pass | pass | pass | pass | pass |
+| refused-row light | pass | pass | pass | pass | pass | pass | pass | pass |
+| refused-row dark | pass | pass | pass | pass | pass | pass | pass | pass |
+| turn-refusal light | pass | pass | pass | pass | pass | pass | pass | pass |
+| turn-refusal dark | pass | pass | pass | pass | pass | pass | pass | pass |
+| no-reply light | pass | pass | pass | pass | pass | pass | pass | pass |
+| no-reply dark | pass | pass | pass | pass | pass | pass | pass | pass |
+| silent-turn light | pass | pass | pass | pass | pass | pass | pass | pass |
+| silent-turn dark | pass | pass | pass | pass | pass | pass | pass | pass |
+| media-image light | pass | pass | pass | pass | pass | pass | pass | pass |
+| media-image dark | pass | pass | pass | pass | pass | pass | pass | pass |
+| media-pictures light | pass | pass | pass | pass | pass | pass | pass | pass |
+| media-pictures dark | pass | pass | pass | pass | pass | pass | pass | pass |
+| media-stl light | pass | pass | pass | pass | pass | pass | pass | pass |
+| media-stl dark | pass | pass | pass | pass | pass | pass | pass | pass |
+| media-video light | pass | pass | pass | pass | pass | pass | pass | pass |
+| media-video dark | pass | pass | pass | pass | pass | pass | pass | pass |
+| media-files light | pass | pass | pass | pass | pass | pass | pass | pass |
+| media-files dark | pass | pass | pass | pass | pass | pass | pass | pass |
+| rooms-list light | pass | pass | pass | pass | pass | pass | pass | pass |
+| rooms-list dark | pass | pass | pass | pass | pass | pass | pass | pass |
+| rooms-room light | pass | pass | pass | pass | pass | pass | pass | pass |
+| rooms-room dark | pass | pass | pass | pass | pass | pass | pass | pass |
+| rooms-thread light | pass | pass | pass | pass | pass | pass | pass | pass |
+| rooms-thread dark | pass | pass | pass | pass | pass | pass | pass | pass |
+| rooms-over-cap light | pass | pass | pass | pass | pass | pass | pass | pass |
+| rooms-over-cap dark | pass | pass | pass | pass | pass | pass | pass | pass |
+| rooms-no-coordinator light | pass | pass | pass | pass | pass | pass | pass | pass |
+| rooms-no-coordinator dark | pass | pass | pass | pass | pass | pass | pass | pass |
+
+Every red cell is one the rc-30 gate above leaves, and the checks that failed are the same ones:
+
+- `dock-0-cards` and `mermaid`: the same elements, the same sizes (the four composer-column
+  controls; the mermaid viewer's five). No seat is `overlap`, `viewport`, `text-cut` or `focus`.
+- `tool-row-collapsed`: `button "Read: build/artifacts/box1/release/manifest.json" is 260x20`, at
+  all three phones.
+- `tool-row-expanded`: the same row at 280x20, 335x20 and 350x20, and nothing else: the `Copy` and
+  `Parameters` buttons the rc-30 gate named belong to the upstream tool row, and a letibot tool
+  fence is `ToolPayload` now, which draws its Arguments and Output panes with no button under 40.
+- `stl-stage` passes at 375x667 and 390x844 now: `7be68d06fa` wraps the card's header on a phone,
+  where rc-30 measured the download button at 28x28 and 9x28. At 320x640 it is 33x40, 7 short of
+  40 wide.
+
+The eleven seats this branch adds — `tool-payload`, `media-image`, `media-pictures`, `media-stl`,
+`media-video`, `media-files`, `rooms-list`, `rooms-room`, `rooms-thread`, `rooms-over-cap`,
+`rooms-no-coordinator` — pass at every viewport in both themes, as do `refused-row`,
+`turn-refusal`, `no-reply` and `silent-turn`.
+
+### What the new seats' shots show
+
+The sheets are `~/parity-shots/rc31/<seat>/contact-<theme>.png`; a full-size shot is beside each.
+Dark lays out as light, with the contrast the rc-30 section describes.
+
+- **tool-payload**: the Arguments pane draws the call's JSON under the tool row at every width, the
+  "Show all 14 lines" overflow under it, and the Output in its own block; the status chip and the
+  result line read whole at 320.
+- **media-image**: one attachment, held inside the column at every width.
+- **media-pictures**: three attachment images across from 1024 up, stacked below it, each scaled to
+  the column with no sideways scroll and the reply text wrapping under them.
+- **media-stl**: the viewer keeps its card at every width with the model header and `Reset view`
+  inside it; on a phone the header wraps under the tool row instead of cutting the download control
+  away.
+- **media-video**: the player keeps its scrubber and its 0:00 / 0:02 readout at 320; the changes
+  list under it wraps without pushing the card wider.
+- **media-files**: the file card holds the name, the size and the download arrow; the three "not
+  shown" reasons the mock sends — outside the session's workspace, no longer available, larger than
+  64 MB — each read whole at 320.
+- **rooms-list**: the panel lists the rooms with their member counts; a long room id is cut by the
+  row, not by the viewport. Below md the panel is reached through the drawer the spec opens.
+- **rooms-room**: the room's lines read at every width; the long id and the URL wrap, the "Say it"
+  button stays 40 tall, and the composer keeps its room name.
+- **rooms-thread**: the thread opens on its one reply with the room's lines above it; the `1 reply`
+  chip and the reply wrap at every width.
+- **rooms-over-cap**: a 4001-character message is refused by the compose box with its own line
+  above the send button and the 4001 / 4000 counter beside it, at every width.
+- **rooms-no-coordinator**: the panel says no coordinator is answering and names the socket, with
+  `Retry` under it, wrapped to two lines on a phone.
+
+### How this run was made
+
+`~/r-rc31/final-chain.sh`: the stack down, both images rebuilt from `git archive HEAD` at the tip
+(cheap from the cache), the staging state wiped, `up.sh v0.8.9-31`, `seed.sh`, then this spec alone
+with `E2E_SHOTS_DIR=~/parity-shots/rc31`. 30 seats x 8 viewports x 2 themes is 480 shots and 60
+contact sheets.
+
+The staging suite (`run.sh` with no spec filter) runs this spec with every other one; these 26 are
+its rc-31 reds, and the rc-30 full suite's own three (`18-fact-scope`, `29-dead-provider`,
+`14-card-dock`, each a timeout or a count that passes alone) are not this branch's.
