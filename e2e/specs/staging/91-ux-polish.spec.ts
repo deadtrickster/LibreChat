@@ -121,6 +121,12 @@ const ROWS: Row[] = [
     },
     surface: toolbar,
   },
+  {
+    id: 'landing-greeting',
+    only: 'wide',
+    surface: composer,
+    layers: (p) => [header(p), p.getByText('Default agent with image generation'), composer(p)],
+  },
 ];
 
 test.beforeAll(async ({ browser }) => {
@@ -240,6 +246,19 @@ test.describe('fixes', () => {
       } finally {
         await ctx.close();
       }
+    }
+  });
+
+  test('a phone on its side keeps the greeting out from under the header', async ({ browser }) => {
+    const { ctx, page } = await loggedIn(browser, 844, 390, 'light');
+    try {
+      await page.goto('/c/new');
+      await expect(page.getByTestId('text-input')).toBeVisible();
+      await expect(page.getByText('Default agent with image generation')).toBeHidden();
+      const bottom = await box(composer(page));
+      expect(bottom.y + bottom.height).toBeLessThanOrEqual(390);
+    } finally {
+      await ctx.close();
     }
   });
 });

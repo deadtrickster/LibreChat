@@ -177,8 +177,12 @@ export default function Landing({ centerFormOnLanding }: { centerFormOnLanding: 
    *  composer sit centred. Over the centred composer the greeting overhangs its box by half its
    *  height, which the space above has to hold too. */
   return (
-    <>
-      {centerFormOnLanding && (
+    <div
+      /* A phone on its side has no room above the centered composer: the header already names
+         the agent, so the greeting steps aside rather than slide under it. */
+      className={`flex h-full transform-gpu flex-col items-center justify-center pb-16 transition-all duration-200 [@media(max-height:500px)]:hidden ${centerFormOnLanding ? 'max-h-full sm:max-h-0' : 'max-h-full'} ${getDynamicMargin}`}
+    >
+      <div ref={contentRef} className="flex flex-col items-center gap-0 p-2">
         <div
           aria-hidden="true"
           className="hidden shrink-0 grow basis-0 sm:block"
