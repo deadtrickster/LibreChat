@@ -234,7 +234,12 @@ describe('FileAuthoringCall', () => {
     );
 
     expect(screen.getByTestId('progress-text')).toHaveTextContent('Editing SKILL.md');
-    expect(screen.getByTestId('code-window-header')).toHaveAttribute('data-language', 'SKILL.md');
+    // An edit's preview is the shared card, not a code window of its own.
+    expect(screen.getByTestId('file-diff')).toHaveAttribute(
+      'data-file-path',
+      'skills/demo/SKILL.md',
+    );
+    expect(screen.queryByTestId('code-window-header')).toBeNull();
     expect(screen.queryByText(/--- old_text/)).not.toBeInTheDocument();
     expect(screen.getByText('description: Old behavior')).toBeInTheDocument();
     expect(screen.getByText('description: New behavior')).toBeInTheDocument();
@@ -288,7 +293,8 @@ describe('FileAuthoringCall', () => {
       />,
     );
 
-    const diff = screen.getByTestId('diff-view');
+    // The same card the remote fence draws, not a preview of its own.
+    const diff = screen.getByTestId('file-diff');
     expect(screen.getByText('first old')).toBeInTheDocument();
     expect(screen.getByText('first new')).toBeInTheDocument();
     expect(screen.getByText('second old')).toBeInTheDocument();

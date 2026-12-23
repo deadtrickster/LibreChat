@@ -138,13 +138,13 @@ test('an edit tool shows one diff card per file under its row, not the raw outpu
   renderMessage(`Changed the app.\n${toolFence(true)}`);
   expect(screen.getAllByTestId('tool-call')).toHaveLength(1);
   expect(screen.getByTestId('tool-output')).toHaveTextContent('');
-  const cards = screen.getAllByTestId('letibot-diff');
+  const cards = screen.getAllByTestId('file-diff');
   expect(cards.map((card) => card.getAttribute('data-file-path'))).toEqual([
     'src/app.ts',
     'notes.md',
   ]);
   // A created file reads -0,0 +1,N, the way diff -u prints a new file.
-  expect(within(cards[1]).getByTestId('letibot-diff-hunk')).toHaveTextContent('@@ -0,0 +1,2 @@');
+  expect(within(cards[1]).getByTestId('file-diff-hunk')).toHaveTextContent('@@ -0,0 +1,2 @@');
   expect(within(cards[1]).getByText('new file')).toBeInTheDocument();
   expect(screen.getByTestId('md')).toHaveTextContent('Changed the app.');
   expect(screen.getByTestId('letibot-status')).toHaveAttribute('data-status', 'done');
@@ -152,7 +152,7 @@ test('an edit tool shows one diff card per file under its row, not the raw outpu
 
 test('a version 2 fence draws the same cards, and the keys it adds are not shown', () => {
   renderMessage(toolFence(true, undefined, 'ok', 2));
-  expect(screen.getAllByTestId('letibot-diff')).toHaveLength(2);
+  expect(screen.getAllByTestId('file-diff')).toHaveLength(2);
   expect(screen.getByTestId('tool-output')).toHaveTextContent('');
   expect(document.body.textContent).not.toContain('args_bytes');
 });
@@ -161,31 +161,31 @@ test('a tool fence without edits is the row it always was: its raw output, no di
   renderMessage(toolFence(false));
   expect(screen.getByTestId('tool-output')).toHaveTextContent('raw tool output');
   expect(screen.queryByTestId('letibot-tool-diffs')).toBeNull();
-  expect(screen.queryByTestId('letibot-diff')).toBeNull();
+  expect(screen.queryByTestId('file-diff')).toBeNull();
 });
 
 test("the files fence is the summary card; a row opens and focuses that file's diff", () => {
   renderMessage(`Done.\n${toolFence(true)}\n${filesFence()}`);
-  const summary = screen.getByTestId('letibot-files');
+  const summary = screen.getByTestId('file-changes');
   expect(summary).toHaveTextContent('Files changed this turn');
-  const rows = screen.getAllByTestId('letibot-file-row');
+  const rows = screen.getAllByTestId('file-change-row');
   expect(rows.map((row) => row.tagName)).toEqual(['BUTTON', 'BUTTON']);
   // The fence's readable fallback is not shown twice.
   expect(screen.getAllByTestId('md').map((md) => md.textContent)).toEqual(['Done.']);
 
-  const cards = screen.getAllByTestId('letibot-diff');
+  const cards = screen.getAllByTestId('file-diff');
   const diff = cards[1];
-  fireEvent.click(within(diff).getByTestId('letibot-diff-header'));
+  fireEvent.click(within(diff).getByTestId('file-diff-header'));
   expect(diff).toHaveAttribute('data-open', 'false');
   fireEvent.click(rows[1]);
   expect(diff).toHaveAttribute('data-open', 'true');
-  expect(within(diff).getByTestId('letibot-diff-header')).toHaveFocus();
-  expect(within(diff).getByTestId('letibot-diff-hunk')).toHaveTextContent('@@ -0,0 +1,2 @@');
+  expect(within(diff).getByTestId('file-diff-header')).toHaveFocus();
+  expect(within(diff).getByTestId('file-diff-hunk')).toHaveTextContent('@@ -0,0 +1,2 @@');
 });
 
 test('a file the summary lists with no diff in the message is a plain row', () => {
   renderMessage(`${toolFence(true)}\n${filesFence(['src/app.ts', 'docs/guide.md'])}`);
-  const [drawn, listed] = screen.getAllByTestId('letibot-file-row');
+  const [drawn, listed] = screen.getAllByTestId('file-change-row');
   expect(drawn.tagName).toBe('BUTTON');
   expect(listed.tagName).toBe('DIV');
   expect(listed).toHaveTextContent('guide.md');
@@ -197,9 +197,9 @@ test('a refused edit keeps its failed row and its card says the change was not a
     toolFence(true, [{ ...edits[0], note: 'old text not found in the file' }], 'refused'),
   );
   expect(screen.getByTestId('letibot-tool')).toHaveAttribute('data-outcome', 'refused');
-  const card = screen.getByTestId('letibot-diff');
+  const card = screen.getByTestId('file-diff');
   expect(card).toHaveAttribute('data-applied', 'false');
-  expect(within(card).getByTestId('letibot-diff-note')).toHaveTextContent(
+  expect(within(card).getByTestId('file-diff-note')).toHaveTextContent(
     'Not applied: old text not found in the file',
   );
 });

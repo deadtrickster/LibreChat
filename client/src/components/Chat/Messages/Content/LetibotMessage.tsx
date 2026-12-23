@@ -9,9 +9,10 @@ import { useLocalize } from '~/hooks';
 import { useToolLabelTitles } from '~/Providers/ToolLabelTitlesContext';
 import { LetibotCardView, isLetibotCardSettled, legacyCardContract } from './LetibotCard';
 import { LetibotNoticeView } from './LetibotNotice';
-import DiffCard, { LetibotDiffRevealProvider } from '~/components/Letibot/DiffCard';
+import FileDiff, { FileDiffRevealProvider, fileDiffFromContract } from './Parts/FileDiff';
 import ToolPayload, { argsText } from '~/components/Letibot/ToolPayload';
-import FilesCard from '~/components/Letibot/FilesCard';
+import FileChangesSummary from './Parts/FileChangesSummary';
+import type { FileChangeRow } from './Parts/FileChangesSummary';
 import MediaCard from '~/components/Letibot/Media/MediaCard';
 
 type LetibotStatus = 'running' | 'waiting' | 'done';
@@ -87,7 +88,7 @@ export function LetibotToolRow({
       {edits.length > 0 && (
         <div data-testid="letibot-tool-diffs" className="flex min-w-0 flex-col gap-2">
           {edits.map((edit, index) => (
-            <DiffCard key={`${edit.path}-${index}`} edit={edit} />
+            <FileDiff key={`${edit.path}-${index}`} edit={fileDiffFromContract(edit)} />
           ))}
         </div>
       )}
@@ -241,7 +242,19 @@ export default function LetibotMessage({
           );
         }
       } else if (segment.type === 'files') {
-        content.push(<FilesCard key={`files-${index}`} files={segment.files} />);
+        content.push(
+          <FileChangesSummary
+            key={`files-${index}`}
+            rows={segment.files.files.map(
+              (file): FileChangeRow => ({
+                path: file.path,
+                added: file.added,
+                removed: file.removed,
+                created: file.created,
+              }),
+            )}
+          />,
+        );
       } else if (segment.type === 'notice') {
         content.push(
           <LetibotNoticeView
@@ -291,7 +304,7 @@ export default function LetibotMessage({
       data-latest={isLatestMessage ? 'true' : undefined}
     >
       <StatusChip status={status} />
-      <LetibotDiffRevealProvider>{content}</LetibotDiffRevealProvider>
+      <FileDiffRevealProvider>{content}</FileDiffRevealProvider>
     </div>
   );
 }

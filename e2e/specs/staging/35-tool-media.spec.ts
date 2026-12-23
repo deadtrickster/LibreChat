@@ -572,11 +572,11 @@ test('the file golden: the STL in the 3D viewer, the clip in the browser player,
     expect(watch.seen.join('\n')).not.toContain(USER_KEY);
 
     // The turn's changes are still the diff cards and the files summary they always were.
-    await expect(s.page.getByTestId('letibot-diff')).toHaveCount(2);
-    const summary = s.page.getByTestId('letibot-file-row');
+    await expect(s.page.getByTestId('file-diff')).toHaveCount(2);
+    const summary = s.page.getByTestId('file-change-row');
     await summary.last().scrollIntoViewIfNeeded();
     await expect(summary).toHaveText([/cube\.stl/, /clip\.mp4/]);
-    await expect(s.page.getByTestId('letibot-files')).toContainText('Files changed this turn');
+    await expect(s.page.getByTestId('file-changes')).toContainText('Files changed this turn');
     const bodies = s.page.locator('[data-testid="message-body"]');
     await expect(bodies.filter({ hasText: '```letibot-media' })).toHaveCount(0);
     await expect(s.page.getByTestId('letibot-status').last()).toHaveAttribute(
