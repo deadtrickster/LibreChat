@@ -228,19 +228,31 @@ function filesContract(value: unknown): LetibotFilesContract | null {
   return files.length > 0 ? { version: 1, files } : null;
 }
 
-/** The tool fence versions this reader knows. 2 adds the call's arguments and what was cut of them
- *  and of the output; the edits read the same in both, and a key the reader does not know is ignored. */
-const TOOL_FENCE_VERSIONS: readonly unknown[] = [1, 2];
+/**
+ * The fence's version, or 0 when the JSON carries none a fence reader can use. Version 1 is the
+ * row's name, target, outcome and output; 2 adds the call's arguments and what was cut of them and
+ * of the output, and the keys a reader does not know are ignored. A newer version that still names
+ * its tool reads as a row rather than as nothing: a row the reader dropped takes its label with it,
+ * and head-api moves ahead of the client.
+ */
+function fenceVersion(value: unknown): number {
+  if (!isRecord(value)) {
+    return 0;
+  }
+  const { version } = value;
+  return typeof version === 'number' && Number.isInteger(version) && version >= 1 ? version : 0;
+}
 
 function toolContract(value: unknown): LetibotToolContract | null {
-  if (!isRecord(value) || !TOOL_FENCE_VERSIONS.includes(value.version)) {
+  const version = fenceVersion(value);
+  if (version === 0 || !isRecord(value)) {
     return null;
   }
   if (typeof value.name !== 'string' || value.name.length === 0) {
     return null;
   }
   return {
-    version: value.version as 1 | 2,
+    version,
     id: text(value.id),
     name: value.name,
     target: text(value.target),

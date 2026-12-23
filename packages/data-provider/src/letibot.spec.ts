@@ -349,8 +349,22 @@ describe('the diff contract', () => {
     expect(v2).not.toHaveProperty('spill');
   });
 
-  test('a version the reader does not know is no contract: the fence stays text', () => {
-    expect(parseLetibotSegments(toolWith({ version: 3 }))[0].type).toBe('text');
+  test('a newer tool fence than this build knows is still a row, not raw JSON', () => {
+    // The bridge ships with the TUI and the image lags it, so a bumped version is the normal
+    // case for an un-updated chat. Dropping the fence loses the call's label and result.
+    const v3 = toolOf(toolWith({ version: 3 }));
+    expect(v3.version).toBe(3);
+    expect(v3.name).toBe('edit');
+    expect(v3.target).toBe('src/app.ts');
+    expect(v3.outcome).toBe('ok');
+  });
+
+  test('a version that is not a whole number of at least 1 is no tool fence', () => {
+    // A tool fence always names its version as an integer; anything else is some other JSON that
+    // happens to carry a name, and it stays readable as the text the head sent.
+    for (const version of [undefined, 0, -1, 1.5, 'two']) {
+      expect(parseLetibotSegments(toolWith({ version }))[0].type).toBe('text');
+    }
   });
 
   test('a diff fills in what the head left out and reads an unknown op as context', () => {

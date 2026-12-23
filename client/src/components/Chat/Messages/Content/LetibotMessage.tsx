@@ -43,6 +43,9 @@ export function LetibotToolRow({ tool }: { tool: LetibotToolContract }) {
         toolCallId={tool.id || undefined}
         name={tool.name}
         args={args}
+        /** The fence names the call, so the row says it outright. `args` still carries the intent
+         *  for the panel, but the collapsed header no longer reads its label out of that string. */
+        headerLabel={toolIntent(tool, label)}
         // An edit's files are its diff cards below the row; the raw output would say it twice.
         output={edits.length > 0 ? '' : tool.output}
         runStepStatus={outcomeStatus(tool.outcome)}
