@@ -33,7 +33,10 @@ async fn initialize_declares_tools_and_the_app_resource() {
         }),
     )
     .await;
-    assert_eq!(out["protocolVersion"], "2025-06-18", "the version is echoed");
+    assert_eq!(
+        out["protocolVersion"], "2025-06-18",
+        "the version is echoed"
+    );
     assert_eq!(out["serverInfo"]["name"], "games");
     assert!(
         out["capabilities"]["tools"].is_object(),
@@ -107,7 +110,14 @@ async fn a_model_authors_from_a_template_and_puts_the_board_on_screen() {
     let srv = start_mcp("roundtrip");
     let c = client();
 
-    let created = call_tool(&c, &srv.base, ALEX, "game_create", json!({ "title": "Sea battle" })).await;
+    let created = call_tool(
+        &c,
+        &srv.base,
+        ALEX,
+        "game_create",
+        json!({ "title": "Sea battle", "template": "hidden-grid" }),
+    )
+    .await;
     assert_eq!(created["isError"], false, "the template creates: {created}");
     let made = &created["structuredContent"];
     assert_eq!(made["version"], 1);
@@ -138,7 +148,13 @@ async fn a_model_authors_from_a_template_and_puts_the_board_on_screen() {
     .await;
     assert_eq!(tested["isError"], false, "the play-test ran: {tested}");
     assert_eq!(tested["structuredContent"]["error"], Value::Null);
-    assert_eq!(tested["structuredContent"]["steps"].as_array().unwrap().len(), 3);
+    assert_eq!(
+        tested["structuredContent"]["steps"]
+            .as_array()
+            .unwrap()
+            .len(),
+        3
+    );
 
     let played = call_tool(
         &c,
@@ -150,14 +166,16 @@ async fn a_model_authors_from_a_template_and_puts_the_board_on_screen() {
     .await;
     assert_eq!(played["isError"], false, "the match opens: {played}");
     let opened = &played["structuredContent"];
-    assert_eq!(opened["view_kind"], "hidden-grid", "the renderer travels with it");
+    assert_eq!(
+        opened["view_kind"], "hidden-grid",
+        "the renderer travels with it"
+    );
     assert_eq!(opened["ui"]["resourceUri"], "ui://games/board");
     assert_eq!(opened["seat"], "p0", "the caller takes the first seat");
     assert_eq!(opened["status"], "playing");
     let match_id = opened["match_id"].as_str().unwrap().to_owned();
     assert_eq!(
-        played["_meta"]["ui"]["resourceUri"],
-        "ui://games/board",
+        played["_meta"]["ui"]["resourceUri"], "ui://games/board",
         "a host that reads the result finds the view there too"
     );
 
@@ -173,8 +191,32 @@ async fn a_model_authors_from_a_template_and_puts_the_board_on_screen() {
     let content = &doc["contents"][0];
     assert_eq!(content["mimeType"], "text/html;profile=mcp-app");
     let html = content["text"].as_str().unwrap();
-    assert!(html.contains("renderers['hidden-grid']"), "the sea battle renderer");
-    assert!(html.contains("game_move"), "the frame moves through the host");
+    assert!(
+        html.contains("renderers['hidden-grid']"),
+        "the sea battle renderer"
+    );
+    assert!(
+        html.contains("game_move"),
+        "the frame moves through the host"
+    );
+
+    // The frame's own first act: read the state, then move with the `seq` it
+    // just saw. The cpu seat has been placing its fleet since the match
+    // opened, so the live seq is whatever the service says it is.
+    let state = call_tool(
+        &c,
+        &srv.base,
+        ALEX,
+        "game_state",
+        json!({ "match_id": match_id }),
+    )
+    .await;
+    assert_eq!(state["isError"], false, "the frame catches up: {state}");
+    let live = state["structuredContent"]["seq"].as_i64().unwrap();
+    assert!(
+        live > 0,
+        "the cpu seat played its placement while the human was reading the card: {state}"
+    );
 
     let moved = call_tool(
         &c,
@@ -185,22 +227,44 @@ async fn a_model_authors_from_a_template_and_puts_the_board_on_screen() {
             "match_id": match_id,
             "move": "place",
             "args": {"ship": 0, "row": 0, "col": 0, "dir": "h"},
-            "expect_seq": 0,
+            "expect_seq": live,
         }),
     )
     .await;
     assert_eq!(moved["isError"], false, "the tap places a ship: {moved}");
-    assert_eq!(moved["structuredContent"]["seq"], 1);
+    assert_eq!(moved["structuredContent"]["seq"].as_i64(), Some(live + 1));
 
-    let state = call_tool(&c, &srv.base, ALEX, "game_state", json!({ "match_id": match_id })).await;
+    let state = call_tool(
+        &c,
+        &srv.base,
+        ALEX,
+        "game_state",
+        json!({ "match_id": match_id }),
+    )
+    .await;
     assert_eq!(state["isError"], false, "the frame catches up: {state}");
-    assert_eq!(state["structuredContent"]["seq"].as_i64().unwrap(), 1);
     assert_eq!(
-        state["structuredContent"]["view"]["secret"]["fleet"][0]
-            .as_array()
-            .map(|c| c.len()),
-        Some(2),
-        "the seat's own fleet is where the renderer reads it"
+        state["structuredContent"]["seq"].as_i64().unwrap(),
+        live + 1,
+        "the seq the move answered with is the one the next read carries"
+    );
+    // The seat's own fleet, where the renderer reads it: the ship that was
+    // placed has its cells, the ones that were not are still null, and none of
+    // the opponent's fleet is in this view at all.
+    let fleet = state["structuredContent"]["view"]["secret"]["fleet"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default();
+    assert_eq!(fleet.len(), 5, "five ships, as the template ships them");
+    assert_eq!(
+        fleet[0].as_array().map(|c| c.len()),
+        Some(4),
+        "the placed ship carries its four cells"
+    );
+    assert_eq!(
+        fleet[1..].iter().filter(|s| s.is_null()).count(),
+        4,
+        "the four ships nobody placed are still null"
     );
 }
 

@@ -11,18 +11,10 @@ const BOARD_URI: &str = "ui://games/board";
 
 /// Read the document off the wire the way the host does.
 async fn document(c: &reqwest::Client, base: &str) -> String {
-    let out = rpc_ok(
-        c,
-        base,
-        ALEX,
-        "resources/read",
-        json!({"uri": BOARD_URI}),
-    )
-    .await;
+    let out = rpc_ok(c, base, ALEX, "resources/read", json!({"uri": BOARD_URI})).await;
     let content = &out["contents"][0];
     assert_eq!(
-        content["mimeType"],
-        "text/html;profile=mcp-app",
+        content["mimeType"], "text/html;profile=mcp-app",
         "the host only renders a frame for this mime type"
     );
     content["text"].as_str().expect("a document").to_owned()
@@ -44,7 +36,13 @@ async fn one_document_draws_every_template_and_falls_back_for_a_written_game() {
     let srv = start_mcp("app-kinds");
     let c = client();
     let html = document(&c, &srv.base).await;
-    for slug in ["grid-turns", "hidden-grid", "chess", "grid-push", "realtime-maze"] {
+    for slug in [
+        "grid-turns",
+        "hidden-grid",
+        "chess",
+        "grid-push",
+        "realtime-maze",
+    ] {
         assert!(
             html.contains(&format!("renderers['{slug}']")),
             "no renderer for the {slug} template"
@@ -79,8 +77,18 @@ async fn one_document_draws_every_template_and_falls_back_for_a_written_game() {
     .await;
     assert_eq!(created["isError"], false, "the fixture creates: {created}");
     assert_eq!(created["structuredContent"]["view_kind"], "plain");
-    let game_id = created["structuredContent"]["game_id"].as_str().unwrap().to_owned();
-    let played = call_tool(&c, &srv.base, ALEX, "game_play", json!({"game_id": game_id})).await;
+    let game_id = created["structuredContent"]["game_id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let played = call_tool(
+        &c,
+        &srv.base,
+        ALEX,
+        "game_play",
+        json!({"game_id": game_id}),
+    )
+    .await;
     assert_eq!(played["isError"], false, "it plays: {played}");
     assert_eq!(played["structuredContent"]["view_kind"], "plain");
 }
@@ -89,7 +97,13 @@ async fn one_document_draws_every_template_and_falls_back_for_a_written_game() {
 async fn every_template_opens_with_its_own_renderer_named() {
     let srv = start_mcp("app-templates");
     let c = client();
-    for slug in ["grid-turns", "hidden-grid", "chess", "grid-push", "realtime-maze"] {
+    for slug in [
+        "grid-turns",
+        "hidden-grid",
+        "chess",
+        "grid-push",
+        "realtime-maze",
+    ] {
         let created = call_tool(
             &c,
             &srv.base,
@@ -99,7 +113,10 @@ async fn every_template_opens_with_its_own_renderer_named() {
         )
         .await;
         assert_eq!(created["isError"], false, "{slug} creates: {created}");
-        let game_id = created["structuredContent"]["game_id"].as_str().unwrap().to_owned();
+        let game_id = created["structuredContent"]["game_id"]
+            .as_str()
+            .unwrap()
+            .to_owned();
         let played = call_tool(
             &c,
             &srv.base,
@@ -110,8 +127,7 @@ async fn every_template_opens_with_its_own_renderer_named() {
         .await;
         assert_eq!(played["isError"], false, "{slug} opens a match: {played}");
         assert_eq!(
-            played["structuredContent"]["view_kind"],
-            slug,
+            played["structuredContent"]["view_kind"], slug,
             "{slug} names its renderer"
         );
         assert_eq!(played["structuredContent"]["ui"]["resourceUri"], BOARD_URI);
@@ -124,7 +140,13 @@ async fn each_renderer_offers_only_moves_its_template_declares() {
     let c = client();
     let html = document(&c, &srv.base).await;
 
-    for slug in ["grid-turns", "hidden-grid", "chess", "grid-push", "realtime-maze"] {
+    for slug in [
+        "grid-turns",
+        "hidden-grid",
+        "chess",
+        "grid-push",
+        "realtime-maze",
+    ] {
         let created = call_tool(
             &c,
             &srv.base,
@@ -139,10 +161,7 @@ async fn each_renderer_offers_only_moves_its_template_declares() {
             .iter()
             .map(|v| v.as_str().unwrap())
             .collect();
-        assert!(
-            !declared.is_empty(),
-            "{slug} declares no moves at all"
-        );
+        assert!(!declared.is_empty(), "{slug} declares no moves at all");
 
         // The renderer for this template must offer each declared move by name,
         // and must not offer a move the rules never declared: a button the
@@ -154,7 +173,9 @@ async fn each_renderer_offers_only_moves_its_template_declares() {
                 "the {slug} renderer never offers {mv}, which the rules declare"
             );
         }
-        for other in ["place", "fire", "resign", "step", "undo", "restart", "next", "quit"] {
+        for other in [
+            "place", "fire", "resign", "step", "undo", "restart", "next", "quit",
+        ] {
             if declared.contains(&other) {
                 continue;
             }
