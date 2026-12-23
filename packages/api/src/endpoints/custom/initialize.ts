@@ -5,6 +5,7 @@ import {
   EModelEndpoint,
   FetchTokenConfig,
   extractEnvVariable,
+  isLetibotEndpoint,
 } from 'librechat-data-provider';
 import type { TEndpoint } from 'librechat-data-provider';
 import type { AppConfig } from '@librechat/data-schemas';
@@ -22,6 +23,7 @@ import { extractDefaultParams } from '~/endpoints/openai/llm';
 import { isUserProvided, checkUserKeyExpiry } from '~/utils';
 import { withSupportedEffort } from '~/endpoints/reasoning';
 import { getOpenAIConfig } from '~/endpoints/openai/config';
+import { withLetibotTurnContinues } from '~/letibot/completion';
 import { getScopedTokenConfigKey } from '~/endpoints/keys';
 import { resolveCustomEndpointParameters } from './config';
 import { getCustomEndpointConfig } from '~/app/config';
@@ -451,6 +453,15 @@ export async function initializeCustom(
     if (options != null) {
       options.useLegacyContent = true;
       options.endpointTokenConfig = endpointTokenConfig;
+      /** A letibot completion that outlives its stream deadline re-attaches to the same turn. */
+      if (
+        isLetibotEndpoint({ name: endpoint, letibotPairing: endpointConfig.letibotPairing }) &&
+        options.configOptions != null
+      ) {
+        const inner = (options.configOptions.fetch ??
+          ((...args: Parameters<typeof fetch>) => fetch(...args))) as typeof fetch;
+        options.configOptions.fetch = withLetibotTurnContinues(inner) as never;
+      }
     }
   }
 

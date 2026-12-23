@@ -64,8 +64,32 @@ function rowOf(data: unknown): Record<string, unknown> {
   return typeof data === 'object' && data !== null ? (data as Record<string, unknown>) : {};
 }
 
-function count(value: unknown): number | null {
-  return typeof value === 'number' && Number.isFinite(value) ? value : null;
+/** A notice of the version this fork reads; anything else is no notice rather than a wrong one. */
+export function parseLetibotNotice(value: unknown): LetibotNotice | null {
+  if (!isRecord(value) || value.version !== 1 || !present(value.text)) {
+    return null;
+  }
+  return {
+    version: 1,
+    level: value.level === 'warn' || value.level === 'error' ? value.level : 'info',
+    kind: text(value.code) || text(value.kind),
+    text: value.text.trim(),
+    since_ms: finite(value.since_ms),
+    model: text(value.model),
+    follow: parseNoticeFollow(value.follow),
+  };
+}
+
+/** The route head-api names on a `turn_continues` notice, or null when the notice names none. */
+function parseNoticeFollow(value: unknown): LetibotNotice['follow'] {
+  if (!isRecord(value) || !present(value.method) || !present(value.path)) {
+    return null;
+  }
+  return {
+    method: value.method.trim(),
+    path: value.path.trim(),
+    body: isRecord(value.body) ? value.body : {},
+  };
 }
 
 function parseStatus(data: unknown): LetibotSessionStatus {

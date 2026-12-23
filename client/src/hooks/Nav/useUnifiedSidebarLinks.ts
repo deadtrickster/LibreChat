@@ -1,6 +1,14 @@
 import { useMemo, useRef } from 'react';
 import { useRecoilValue } from 'recoil';
-import { BarChart3, Inbox, MessagesSquare, Drama, Network, Server } from 'lucide-react';
+import {
+  BarChart3,
+  ClipboardList,
+  Inbox,
+  MessagesSquare,
+  Drama,
+  Network,
+  Server,
+} from 'lucide-react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useUserKeyQuery, usePersonasEnabledQuery } from 'librechat-data-provider/react-query';
 import { getConfigDefaults, getEndpointField } from 'librechat-data-provider';
@@ -17,7 +25,9 @@ import ConversationsSection from '~/components/UnifiedSidebar/ConversationsSecti
 import PersonasSidebarPanel from '~/components/Personas/wiring';
 import LetibotSessionsPanel from '~/components/Letibot/Sessions';
 import LetibotRoomsPanel from '~/components/Letibot/Rooms/Panel';
+import LetibotBoardsPanel from '~/components/Letibot/Boards/Panel';
 import { useLetibotRoomsQuery, roomRefusal } from '~/data-provider/Letibot/rooms';
+import { useLetibotSeatsQuery, seatRefusal } from '~/data-provider/Letibot/seats';
 import useLetibotEndpoint from '~/hooks/Letibot/useLetibotEndpoint';
 import useSideNavLinks from '~/hooks/Nav/useSideNavLinks';
 import { useMindMapEnabledQuery } from '~/data-provider/MindMap/queries';
@@ -218,6 +228,24 @@ export default function useUnifiedSidebarLinks() {
     letibotRoomsAnswer.current.offered = roomRefusal(letibotRooms.error).code !== 'not_owner';
   }
   const letibotRoomsOffered = letibotEndpoint !== '' && letibotRoomsAnswer.current.offered;
+  /**
+   * The seats belong to the owner too, and the latch is the same one the rooms area uses: a key
+   * answered `not_owner` gets no area, any other refusal leaves it in place saying so, and a new
+   * head starts the answer over rather than carrying the last one.
+   */
+  const letibotSeats = useLetibotSeatsQuery(letibotEndpoint, {
+    enabled: letibotEndpoint !== '',
+  });
+  const letibotSeatsAnswer = useRef({ endpoint: '', offered: false });
+  if (letibotSeatsAnswer.current.endpoint !== letibotEndpoint) {
+    letibotSeatsAnswer.current = { endpoint: letibotEndpoint, offered: false };
+  }
+  if (letibotSeats.isSuccess === true) {
+    letibotSeatsAnswer.current.offered = true;
+  } else if (letibotSeats.isError === true) {
+    letibotSeatsAnswer.current.offered = seatRefusal(letibotSeats.error).code !== 'not_owner';
+  }
+  const letibotBoardsOffered = letibotEndpoint !== '' && letibotSeatsAnswer.current.offered;
   return useMemo(() => {
     const personasLink: NavLink = {
       title: 'com_ui_personas',
@@ -240,16 +268,31 @@ export default function useUnifiedSidebarLinks() {
       Component: LetibotSessionsPanel,
     };
     const withSessions = [...panelLinks, letibotSessionsLink];
-    if (!letibotRoomsOffered) {
+    if (!letibotRoomsOffered && !letibotBoardsOffered) {
       return withSessions;
     }
-    const letibotRoomsLink: NavLink = {
-      title: 'com_ui_letibot_rooms',
+    const withRooms = letibotRoomsOffered
+      ? [
+          ...withSessions,
+          {
+            title: 'com_ui_letibot_rooms',
+            label: '',
+            icon: Inbox,
+            id: 'letibot-rooms',
+            Component: LetibotRoomsPanel,
+          } as NavLink,
+        ]
+      : withSessions;
+    if (!letibotBoardsOffered) {
+      return withRooms;
+    }
+    const letibotBoardsLink: NavLink = {
+      title: 'com_ui_letibot_boards',
       label: '',
-      icon: Inbox,
-      id: 'letibot-rooms',
-      Component: LetibotRoomsPanel,
+      icon: ClipboardList,
+      id: 'letibot-boards',
+      Component: LetibotBoardsPanel,
     };
-    return [...withSessions, letibotRoomsLink];
-  }, [links, personas?.enabled, letibotEndpoint, letibotRoomsOffered]);
+    return [...withRooms, letibotBoardsLink];
+  }, [links, personas?.enabled, letibotEndpoint, letibotRoomsOffered, letibotBoardsOffered]);
 }

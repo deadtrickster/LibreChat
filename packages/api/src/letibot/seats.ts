@@ -1,0 +1,505 @@
+/**
+ * The coordinator's seats as a chat reads them (R734): who the box knows across boxes, each seat's
+ * board, and the operator's direct-message thread with it. These answer for the BOX and not for one
+ * session, and they are owner-only like the rooms routes: a key without the owner marker meets
+ * head-api's `403 not_owner`, which is passed through untouched so the client hides the area.
+ *
+ * The list and the DM thread come from the coordinator's operator seat; a board is this box's store,
+ * so a seat on another box has `open_rows: null` rather than an empty board it did not read. The
+ * live stream (`GET /seats/events`) carries DMs as `message` and a board that moved as `board`.
+ * Reading moves no cursor; only the stream marks what the operator's seat has seen.
+ */
+import { logger } from '@librechat/data-schemas';
+import type { AppConfig } from '@librechat/data-schemas';
+import type { LetibotHeadAnswer, LetibotHeadDeps, LetibotRefusal } from './target';
+import {
+  isPresent,
+  letibotHeadCall as headCall,
+  resolveLetibotTarget as resolveTarget,
+} from './target';
+
+/** One row of a seat's board, as head-api's `todos` tool shows it. */
+export type LetibotSeatTodo = {
+  content: string;
+  status: string;
+  by: string;
+  /** The condition that makes the row due, or null for an ordinary row. */
+  when: unknown;
+  /** What the row waits for: another row, a child, a job, a monitor, the operator, ... */
+  needs: { kind: string; content: string }[];
+};
+
+/** One seat the coordinator knows, across every box: a Claude Code seat or a session. */
+export type LetibotSeat = {
+  id: string;
+  /** The printed `name@box` handle. */
+  name: string;
+  kind: string;
+  box: string;
+  live: boolean;
+  who: string;
+  /** The open board rows; null for a seat whose board is on another box. */
+  open_rows: LetibotSeatTodo[] | null;
+  last_activity_ms: number | null;
+  /** True on a subagent session, which `?all=1` adds. */
+  subagent?: boolean;
+};
+
+/** One line of the operator's DM thread with a seat: the same seven keys a room line carries. */
+export type LetibotSeatMessage = {
+  seq: number;
+  ts: number;
+  author: string;
+  kind: string;
+  to: string | null;
+  thread: number | null;
+  text: string;
+};
+
+/** A refusal with the code the client may name and the sentence it shows. */
+export type LetibotSeatsFailure = { ok: false; status: number; code: string; message: string };
+
+export type LetibotSeatsResult = { ok: true; seats: LetibotSeat[] } | LetibotSeatsFailure;
+
+export type LetibotSeatTodosResult =
+  | { ok: true; seat: string; rows: LetibotSeatTodo[] }
+  | LetibotSeatsFailure;
+
+export type LetibotSeatMessagesResult =
+  | { ok: true; messages: LetibotSeatMessage[]; lastSeq: number }
+  | LetibotSeatsFailure;
+
+export type LetibotSeatPostResult = { ok: true; seq: number } | LetibotSeatsFailure;
+
+/** The opened live stream: head-api's own SSE response, still streaming. */
+export type LetibotSeatStreamResult = { ok: true; response: Response } | LetibotSeatsFailure;
+
+export interface LetibotSeatsRequest {
+  appConfig?: AppConfig | null;
+  userId: string;
+  endpoint: string;
+}
+
+export interface LetibotSeatListRequest extends LetibotSeatsRequest {
+  /** Include the local store's subagent sessions. */
+  all?: boolean | string;
+}
+
+export interface LetibotSeatTodosRequest extends LetibotSeatListRequest {
+  seatId: string;
+}
+
+export interface LetibotSeatMessagesRequest extends LetibotSeatsRequest {
+  seatId: string;
+  since?: number | string;
+  last?: number | string;
+}
+
+export interface LetibotSeatPostRequest extends LetibotSeatsRequest {
+  seatId: string;
+  text: string;
+}
+
+export interface LetibotSeatEventsRequest extends LetibotSeatsRequest {
+  signal?: AbortSignal;
+}
+
+/** A seat id is `box/local-id`; nothing with whitespace or a control byte is one. */
+export const MAX_SEAT_ID_LENGTH = 300;
+/** The most lines one read asks for, as the room read does. */
+export const MAX_SEAT_PAGE = 200;
+
+function failure(status: number, code: string, message: string): LetibotSeatsFailure {
+  return { ok: false, status, code, message };
+}
+
+/** Our own refusal to reach the head: `no_user_key` is a code, anything else is a sentence. */
+function targetFailure(refusal: LetibotRefusal): LetibotSeatsFailure {
+  const code = /^[a-z][a-z_]*$/.test(refusal.error) ? refusal.error : 'bad_request';
+  return failure(refusal.status, code, refusal.error);
+}
+
+/** The code head-api's status carries when its body spells none out. */
+const CODE_BY_STATUS: Record<number, string> = {
+  400: 'bad_request',
+  401: 'unauthorized',
+  403: 'not_owner',
+  404: 'no_seat',
+  409: 'conflict',
+  503: 'room_unreachable',
+};
+
+/** The statuses the seats routes keep: head-api's own refusals, never a generic 500. */
+const PASSTHROUGH_STATUS = new Set([400, 401, 403, 404, 409, 503]);
+
+function failureSentence(status: number, error: unknown, message: unknown): string {
+  if (isPresent(message)) {
+    return (message as string).trim();
+  }
+  if (isPresent(error)) {
+    return (error as string).trim();
+  }
+  return `head-api answered ${status}`;
+}
+
+function headFailure(status: number, data: unknown): LetibotSeatsFailure {
+  const error = (data as { error?: unknown } | null)?.error;
+  const code = (error as { code?: unknown } | null)?.code;
+  const message = (error as { message?: unknown } | null)?.message;
+  const named = isPresent(code) ? (code as string).trim() : CODE_BY_STATUS[status];
+  return failure(
+    PASSTHROUGH_STATUS.has(status) ? status : 502,
+    named ?? 'head_failed',
+    failureSentence(status, error, message),
+  );
+}
+
+const wholeNumber = (value: unknown): number | null => {
+  if (typeof value === 'number' && Number.isInteger(value) && value >= 0) {
+    return value;
+  }
+  if (typeof value === 'string' && /^\d+$/.test(value.trim())) {
+    return Number(value.trim());
+  }
+  return null;
+};
+
+const count = (value: unknown): number => wholeNumber(value) ?? 0;
+
+/** A flag a query carries: `all=1`, `all=true`, or a boolean from our own route. */
+export function seatFlag(value: unknown): boolean {
+  if (typeof value === 'boolean') {
+    return value;
+  }
+  if (typeof value === 'string') {
+    return value === '1' || value.toLowerCase() === 'true';
+  }
+  return false;
+}
+
+/** A seat id the route will put in a path: present, short, and one line with no spaces. */
+export function seatPathRefusal(seatId: unknown): LetibotSeatsFailure | null {
+  if (!isPresent(seatId)) {
+    return failure(400, 'seat_required', 'a seat id is required');
+  }
+  const trimmed = (seatId as string).trim();
+  const dirty = Array.from(trimmed).some((char) => {
+    const point = char.codePointAt(0) ?? 0;
+    return char === ' ' || point <= 0x1f || point === 0x7f;
+  });
+  if (trimmed.length > MAX_SEAT_ID_LENGTH || dirty) {
+    return failure(400, 'seat_invalid', 'a seat id is one short path, e.g. box/name');
+  }
+  return null;
+}
+
+/** The query's `since` and `last`, or the refusal naming the one that is not a number. */
+export function seatReadQueryRefusal(query: {
+  since?: unknown;
+  last?: unknown;
+}): LetibotSeatsFailure | null {
+  for (const key of ['since', 'last'] as const) {
+    const value = query[key];
+    if (value === undefined || value === '') {
+      continue;
+    }
+    if (wholeNumber(value) === null) {
+      return failure(400, 'bad_request', `${key} must be a whole number`);
+    }
+  }
+  const last = wholeNumber(query.last);
+  if (last !== null && (last === 0 || last > MAX_SEAT_PAGE)) {
+    return failure(400, 'bad_request', `last is between 1 and ${MAX_SEAT_PAGE}`);
+  }
+  return null;
+}
+
+/** The display words of one wait: the row it names, the child, the job, the question, ... */
+function needText(need: Record<string, unknown>): string {
+  for (const key of ['content', 'question', 'name', 'handle', 'id', 'seat', 'what']) {
+    if (isPresent(need[key])) {
+      return (need[key] as string).trim();
+    }
+  }
+  return '';
+}
+
+function parseTodo(value: unknown): LetibotSeatTodo | null {
+  if (typeof value !== 'object' || value === null) {
+    return null;
+  }
+  const row = value as Record<string, unknown>;
+  if (!isPresent(row.content)) {
+    return null;
+  }
+  const needs = Array.isArray(row.needs)
+    ? row.needs
+        .filter(
+          (need): need is Record<string, unknown> => typeof need === 'object' && need !== null,
+        )
+        .map((need) => ({
+          kind: isPresent(need.kind) ? (need.kind as string).trim() : '',
+          content: needText(need),
+        }))
+    : [];
+  return {
+    content: (row.content as string).trim(),
+    status: isPresent(row.status) ? (row.status as string).trim() : '',
+    by: isPresent(row.by) ? (row.by as string).trim() : '',
+    when: typeof row.when === 'object' && row.when !== null ? row.when : null,
+    needs,
+  };
+}
+
+function parseTodos(value: unknown): LetibotSeatTodo[] {
+  if (!Array.isArray(value)) {
+    return [];
+  }
+  return value.map(parseTodo).filter((row): row is LetibotSeatTodo => row !== null);
+}
+
+function parseSeat(value: unknown): LetibotSeat | null {
+  if (typeof value !== 'object' || value === null) {
+    return null;
+  }
+  const row = value as Record<string, unknown>;
+  if (!isPresent(row.id)) {
+    return null;
+  }
+  const last = wholeNumber(row.last_activity_ms);
+  return {
+    id: (row.id as string).trim(),
+    name: isPresent(row.name) ? (row.name as string).trim() : '',
+    kind: isPresent(row.kind) ? (row.kind as string).trim() : '',
+    box: isPresent(row.box) ? (row.box as string).trim() : '',
+    live: row.live === true,
+    who: isPresent(row.who) ? (row.who as string).trim() : '',
+    open_rows: Array.isArray(row.open_rows) ? parseTodos(row.open_rows) : null,
+    last_activity_ms: last,
+    ...(row.subagent === true ? { subagent: true } : {}),
+  };
+}
+
+function parseSeats(data: unknown): LetibotSeat[] {
+  const list = (data as { seats?: unknown } | null)?.seats;
+  if (!Array.isArray(list)) {
+    return [];
+  }
+  return list.map(parseSeat).filter((seat): seat is LetibotSeat => seat !== null);
+}
+
+function parseMessage(value: unknown): LetibotSeatMessage | null {
+  if (typeof value !== 'object' || value === null) {
+    return null;
+  }
+  const row = value as Record<string, unknown>;
+  const seq = wholeNumber(row.seq);
+  if (seq === null) {
+    return null;
+  }
+  return {
+    seq,
+    ts: count(row.ts),
+    author: isPresent(row.author) ? (row.author as string) : '',
+    kind: isPresent(row.kind) ? (row.kind as string) : '',
+    to: isPresent(row.to) ? (row.to as string) : null,
+    thread: wholeNumber(row.thread),
+    text: isPresent(row.text) ? (row.text as string) : '',
+  };
+}
+
+function parseMessages(data: unknown): { messages: LetibotSeatMessage[]; lastSeq: number } {
+  const list = (data as { messages?: unknown } | null)?.messages;
+  const rows = Array.isArray(list)
+    ? list.map(parseMessage).filter((row): row is LetibotSeatMessage => row !== null)
+    : [];
+  if (Array.isArray(list) && rows.length !== list.length) {
+    logger.warn('[letibot] head-api answered a seat thread without one of its lines', {
+      kept: rows.length,
+      given: list.length,
+    });
+  }
+  const lastSeq = wholeNumber((data as { last_seq?: unknown } | null)?.last_seq);
+  const newest = rows.reduce((max, row) => (row.seq > max ? row.seq : max), 0);
+  return { messages: rows, lastSeq: lastSeq ?? newest };
+}
+
+/** `{baseURL}/seats/{id}/...`: the seat id percent-encoded, as the rooms routes name a room. */
+const seatStem = (baseURL: string, seatId: string): string =>
+  `${baseURL}/seats/${encodeURIComponent(seatId.trim())}`;
+
+/** Every seat the coordinator knows across boxes, with its open board rows and last activity. */
+export async function fetchLetibotSeats(
+  deps: LetibotHeadDeps,
+  request: LetibotSeatListRequest,
+): Promise<LetibotSeatsResult> {
+  const target = await resolveTarget(deps, request);
+  if (!target.ok) {
+    return targetFailure(target);
+  }
+  const query = seatFlag(request.all) ? '?all=1' : '';
+  const answer: LetibotHeadAnswer | null = await headCall(
+    deps,
+    target.apiKey,
+    `${target.baseURL}/seats${query}`,
+    { method: 'GET' },
+  );
+  if (answer === null) {
+    return failure(502, 'head_unreachable', 'letibot head-api is unreachable');
+  }
+  if (answer.status !== 200) {
+    return headFailure(answer.status, answer.data);
+  }
+  return { ok: true, seats: parseSeats(answer.data) };
+}
+
+/** One seat's board as the `todos` tool shows it; finished rows only with `?all=1`. */
+export async function fetchLetibotSeatTodos(
+  deps: LetibotHeadDeps,
+  request: LetibotSeatTodosRequest,
+): Promise<LetibotSeatTodosResult> {
+  const refusal = seatPathRefusal(request.seatId);
+  if (refusal !== null) {
+    return refusal;
+  }
+  const target = await resolveTarget(deps, request);
+  if (!target.ok) {
+    return targetFailure(target);
+  }
+  const query = seatFlag(request.all) ? '?all=1' : '';
+  const answer: LetibotHeadAnswer | null = await headCall(
+    deps,
+    target.apiKey,
+    `${seatStem(target.baseURL, request.seatId)}/todos${query}`,
+    { method: 'GET' },
+  );
+  if (answer === null) {
+    return failure(502, 'head_unreachable', 'letibot head-api is unreachable');
+  }
+  if (answer.status !== 200) {
+    return headFailure(answer.status, answer.data);
+  }
+  const data = (answer.data ?? {}) as { seat?: unknown; rows?: unknown };
+  return {
+    ok: true,
+    seat: isPresent(data.seat) ? (data.seat as string).trim() : request.seatId.trim(),
+    rows: parseTodos(data.rows),
+  };
+}
+
+/** The operator's DM thread with one seat, oldest first. Reading moves no cursor. */
+export async function readLetibotSeatMessages(
+  deps: LetibotHeadDeps,
+  request: LetibotSeatMessagesRequest,
+): Promise<LetibotSeatMessagesResult> {
+  const refusal = seatPathRefusal(request.seatId);
+  if (refusal !== null) {
+    return refusal;
+  }
+  const query = seatReadQueryRefusal({ since: request.since, last: request.last });
+  if (query !== null) {
+    return query;
+  }
+  const target = await resolveTarget(deps, request);
+  if (!target.ok) {
+    return targetFailure(target);
+  }
+  const params = new URLSearchParams();
+  if (wholeNumber(request.since) !== null) {
+    params.set('since', String(wholeNumber(request.since)));
+  }
+  if (wholeNumber(request.last) !== null) {
+    params.set('last', String(wholeNumber(request.last)));
+  }
+  const tail = params.toString();
+  const answer: LetibotHeadAnswer | null = await headCall(
+    deps,
+    target.apiKey,
+    `${seatStem(target.baseURL, request.seatId)}/messages${tail === '' ? '' : `?${tail}`}`,
+    { method: 'GET' },
+  );
+  if (answer === null) {
+    return failure(502, 'head_unreachable', 'letibot head-api is unreachable');
+  }
+  if (answer.status !== 200) {
+    return headFailure(answer.status, answer.data);
+  }
+  const { messages, lastSeq } = parseMessages(answer.data);
+  return { ok: true, messages, lastSeq };
+}
+
+/** Say one DM to a seat as the operator; head-api answers the `seq` the room gave it. */
+export async function postLetibotSeatMessage(
+  deps: LetibotHeadDeps,
+  request: LetibotSeatPostRequest,
+): Promise<LetibotSeatPostResult> {
+  const refusal = seatPathRefusal(request.seatId);
+  if (refusal !== null) {
+    return refusal;
+  }
+  const text = typeof request.text === 'string' ? request.text : '';
+  if (text.trim() === '') {
+    return failure(400, 'text_required', 'text is required');
+  }
+  const target = await resolveTarget(deps, request);
+  if (!target.ok) {
+    return targetFailure(target);
+  }
+  const answer: LetibotHeadAnswer | null = await headCall(
+    deps,
+    target.apiKey,
+    `${seatStem(target.baseURL, request.seatId)}/messages`,
+    { method: 'POST', body: { text } },
+  );
+  if (answer === null) {
+    return failure(502, 'head_unreachable', 'letibot head-api is unreachable');
+  }
+  if (answer.status !== 201 && answer.status !== 200) {
+    return headFailure(answer.status, answer.data);
+  }
+  const seq = wholeNumber((answer.data as { seq?: unknown } | null)?.seq);
+  if (seq === null) {
+    logger.warn('[letibot] head-api accepted a seat DM without a seq');
+    return failure(502, 'head_error', 'letibot head-api accepted the line without a seq');
+  }
+  return { ok: true, seq };
+}
+
+/**
+ * Open the seats stream: `message` events for the operator's DMs and `board` events for a board
+ * that moved. The key goes out in the header and never comes back: the caller gets the upstream
+ * response to read from, and the refusal is head-api's own, before any frame is sent.
+ */
+export async function openLetibotSeatEvents(
+  deps: LetibotHeadDeps,
+  request: LetibotSeatEventsRequest,
+): Promise<LetibotSeatStreamResult> {
+  const target = await resolveTarget(deps, request);
+  if (!target.ok) {
+    return targetFailure(target);
+  }
+  const fetchImpl = deps.fetchImpl ?? fetch;
+  let response: Response;
+  try {
+    response = await fetchImpl(`${target.baseURL}/seats/events`, {
+      method: 'GET',
+      headers: {
+        authorization: `Bearer ${target.apiKey}`,
+        accept: 'text/event-stream',
+      },
+      ...(request.signal === undefined ? {} : { signal: request.signal }),
+    });
+  } catch (error) {
+    if (request.signal?.aborted === true) {
+      return failure(499, 'aborted', 'the browser left before the stream opened');
+    }
+    const message = error instanceof Error ? error.message : String(error);
+    logger.warn('[letibot] seats stream request failed', message);
+    return failure(502, 'head_unreachable', 'letibot head-api is unreachable');
+  }
+  if (response.status !== 200) {
+    const data = await response.json().catch(() => null);
+    return headFailure(response.status, data);
+  }
+  return { ok: true, response };
+}

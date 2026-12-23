@@ -46,6 +46,11 @@ const {
   readLetibotRoomMessages,
   postLetibotRoomMessage,
   openLetibotRoomEvents,
+  fetchLetibotSeats,
+  fetchLetibotSeatTodos,
+  readLetibotSeatMessages,
+  postLetibotSeatMessage,
+  openLetibotSeatEvents,
   splitSseFrames,
   isLetibotEndpoint,
   letibotEvents,
@@ -815,6 +820,68 @@ function wholeField(value) {
   return Number.isInteger(value) && value >= 0 ? value : undefined;
 }
 
+/**
+ * Forward head-api's own SSE stream to the browser: whole frames only, a keepalive comment when the
+ * upstream has been quiet, and the upstream read aborted the moment the browser leaves. The key
+ * never comes back: the response handed in was authenticated with the requesting user's own key.
+ */
+async function forwardHeadEvents(req, res, opened, abort, label) {
+  res.setHeader('Content-Type', 'text/event-stream');
+  res.setHeader('Cache-Control', 'no-cache, no-transform');
+  res.setHeader('Connection', 'keep-alive');
+  res.setHeader('X-Accel-Buffering', 'no');
+  res.flushHeaders();
+
+  let closed = false;
+  let lastWrite = 0;
+  const write = (frame) => {
+    if (closed) {
+      return;
+    }
+    res.write(`${frame}\n\n`);
+    lastWrite = Date.now();
+  };
+  write(': ready');
+  const ping = setInterval(() => {
+    if (Date.now() - lastWrite >= EVENTS_PING_MS) {
+      write(': ping');
+    }
+  }, EVENTS_PING_MS);
+  // The browser leaving is the only thing that ends the upstream read.
+  req.on('close', () => {
+    closed = true;
+    clearInterval(ping);
+    abort.abort();
+  });
+
+  const reader = opened.body?.getReader?.();
+  if (reader) {
+    const decoder = new TextDecoder();
+    let buffer = '';
+    try {
+      for (;;) {
+        const next = await reader.read();
+        if (next.done) {
+          break;
+        }
+        buffer += decoder.decode(next.value, { stream: true });
+        const split = splitSseFrames(buffer);
+        buffer = split.rest;
+        for (const frame of split.frames) {
+          write(frame);
+        }
+      }
+    } catch (error) {
+      if (!abort.signal.aborted) {
+        logger.debug(`[letibot] ${label}`, error instanceof Error ? error.message : String(error));
+      }
+    }
+  }
+  closed = true;
+  clearInterval(ping);
+  return res.end();
+}
+
 router.get('/rooms', requireJwtAuth, configMiddleware, async (req, res) => {
   const result = await fetchLetibotRooms(letibotDeps(), roomRequest(req));
   return result.ok ? res.json({ rooms: result.rooms }) : codedFailure(res, result);
@@ -871,64 +938,71 @@ router.get('/rooms/events', requireJwtAuth, configMiddleware, async (req, res) =
   if (!opened.ok) {
     return codedFailure(res, opened);
   }
-  res.setHeader('Content-Type', 'text/event-stream');
-  res.setHeader('Cache-Control', 'no-cache, no-transform');
-  res.setHeader('Connection', 'keep-alive');
-  res.setHeader('X-Accel-Buffering', 'no');
-  res.flushHeaders();
+  return forwardHeadEvents(req, res, opened.response, abort, 'room stream ended early');
+});
 
-  let closed = false;
-  let lastWrite = 0;
-  const write = (frame) => {
-    if (closed) {
-      return;
-    }
-    res.write(`${frame}\n\n`);
-    lastWrite = Date.now();
-  };
-  write(': ready');
-  const ping = setInterval(() => {
-    if (Date.now() - lastWrite >= EVENTS_PING_MS) {
-      write(': ping');
-    }
-  }, EVENTS_PING_MS);
-  // The browser leaving is the only thing that ends the upstream read: the coordinator stops
-  // marking the operator's lines as seen the moment this seat is gone.
-  req.on('close', () => {
-    closed = true;
-    clearInterval(ping);
-    abort.abort();
+/*
+ * The coordinator's seats, for an owner's chat only: the roster across boxes with each seat's open
+ * board rows, one seat's board, and the operator's DM thread with it. These answer for the BOX and
+ * not for one session; head-api's own refusals keep their code and sentence (`no_seat`, `no_board`,
+ * `room_unreachable`, `not_owner`). `{id}` is a seat id with a `/` of its own, so the client
+ * percent-encodes it and Express hands it back decoded.
+ */
+router.get('/seats', requireJwtAuth, configMiddleware, async (req, res) => {
+  const result = await fetchLetibotSeats(letibotDeps(), {
+    ...roomRequest(req),
+    all: req.query.all,
   });
+  return result.ok ? res.json({ seats: result.seats }) : codedFailure(res, result);
+});
 
-  const reader = opened.response.body?.getReader?.();
-  if (reader) {
-    const decoder = new TextDecoder();
-    let buffer = '';
-    try {
-      for (;;) {
-        const next = await reader.read();
-        if (next.done) {
-          break;
-        }
-        buffer += decoder.decode(next.value, { stream: true });
-        const split = splitSseFrames(buffer);
-        buffer = split.rest;
-        for (const frame of split.frames) {
-          write(frame);
-        }
-      }
-    } catch (error) {
-      if (!abort.signal.aborted) {
-        logger.debug(
-          '[letibot] room stream ended early',
-          error instanceof Error ? error.message : String(error),
-        );
-      }
-    }
+router.get('/seats/events', requireJwtAuth, configMiddleware, async (req, res) => {
+  const userId = req.user?.id;
+  if (!userId) {
+    return res.status(401).end();
   }
-  closed = true;
-  clearInterval(ping);
-  return res.end();
+  const abort = new AbortController();
+  const opened = await openLetibotSeatEvents(letibotDeps(), {
+    appConfig: req.config,
+    userId,
+    endpoint: typeof req.query.endpoint === 'string' ? req.query.endpoint.trim() : '',
+    signal: abort.signal,
+  });
+  if (!opened.ok) {
+    return codedFailure(res, opened);
+  }
+  return forwardHeadEvents(req, res, opened.response, abort, 'seats stream ended early');
+});
+
+router.get('/seats/:id/todos', requireJwtAuth, configMiddleware, async (req, res) => {
+  const result = await fetchLetibotSeatTodos(letibotDeps(), {
+    ...roomRequest(req),
+    seatId: req.params.id,
+    all: req.query.all,
+  });
+  return result.ok ? res.json({ seat: result.seat, rows: result.rows }) : codedFailure(res, result);
+});
+
+router.get('/seats/:id/messages', requireJwtAuth, configMiddleware, async (req, res) => {
+  const result = await readLetibotSeatMessages(letibotDeps(), {
+    ...roomRequest(req),
+    seatId: req.params.id,
+    since: req.query.since,
+    last: req.query.last,
+  });
+  return result.ok
+    ? res.json({ messages: result.messages, last_seq: result.lastSeq })
+    : codedFailure(res, result);
+});
+
+router.post('/seats/:id/messages', requireJwtAuth, configMiddleware, async (req, res) => {
+  const body = req.body ?? {};
+  const result = await postLetibotSeatMessage(letibotDeps(), {
+    ...roomRequest(req),
+    seatId: req.params.id,
+    text: typeof body.text === 'string' ? body.text : '',
+  });
+  return result.ok ? res.status(201).json({ seq: result.seq }) : codedFailure(res, result);
 });
 
 /**
