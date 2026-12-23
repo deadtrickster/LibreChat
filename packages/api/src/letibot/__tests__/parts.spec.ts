@@ -1022,3 +1022,89 @@ describe('the union shapes', () => {
     });
   });
 });
+
+describe('the tools fence mode', () => {
+  const toolsOnly: LetibotMapperOptions = { ...OPTIONS, fences: 'tools' };
+  const card = fence('card', {
+    version: 1,
+    kind: 'question',
+    title: 'The session asks a question',
+    body: 'which database should the migration target?',
+    because: 'the schema depends on it',
+    target: '',
+    options: [{ number: 1, label: 'postgres', option_id: null, kind: 'choice', disabled: false }],
+    options_note: '',
+    reply: true,
+    free_text: true,
+    settled: false,
+    note: '',
+    owner: 'session',
+  });
+  const tool = {
+    version: 2,
+    id: 'call_read_1',
+    name: 'read',
+    target: 'notes.txt',
+    outcome: 'ok',
+    summary: '1| one',
+    output: '     1| one\n',
+    output_bytes: 12,
+    output_truncated: false,
+    args: { path: 'notes.txt' },
+    args_bytes: 20,
+    args_truncated: false,
+    label: 'Read',
+  };
+  const notice = fence('notice', {
+    version: 1,
+    level: 'warn',
+    kind: 'stall',
+    text: 'The provider has not answered for 90 s; the turn is parked until it does.',
+    since_ms: 1_734_567_890_000,
+    model: 'e2e-session@staging/box',
+  });
+  const media = fence('media', {
+    version: 1,
+    call_id: 'call_read_1',
+    items: [{ id: 'm-1', kind: 'image', mime: 'image/png', name: 'shot.png', bytes: 332 }],
+  });
+  const files = fence('files', {
+    version: 1,
+    files: [{ path: 'notes.txt', added: 1, removed: 0, created: false }],
+  });
+
+  it('maps the tool fence and leaves every other fence in the text, verbatim', () => {
+    const content = `Before.\n${card}\nBetween.\n${fence('tool', tool)}\nAfter.\n${notice}\n${files}\n${media}\n_Stopped._\n`;
+    const mapped = mapLetibotContent(content, toolsOnly);
+
+    expect(mapped.parts.map((part) => part.type)).toEqual([
+      ContentTypes.TEXT,
+      ContentTypes.TOOL_CALL,
+      ContentTypes.TEXT,
+    ]);
+    const [before, toolPart, after] = mapped.parts;
+    expect(before).toEqual({ type: ContentTypes.TEXT, text: `Before.\n${card}\nBetween.` });
+    expect(toolPart).toMatchObject({
+      type: ContentTypes.TOOL_CALL,
+      tool_call: { id: 'call_read_1', name: 'read_file', rawName: 'read', label: 'Read' },
+    });
+    expect(after).toEqual({
+      type: ContentTypes.TEXT,
+      text: `After.\n${notice}\n${files}\n${media}\n_Stopped._`,
+    });
+    expect(mapped.changedFiles).toEqual([]);
+    expect(mapped.attachments).toEqual([]);
+  });
+
+  it('matches a whole mapping when the same reply arrives in arbitrary chunks', () => {
+    const content = `Checking.\n${fence('tool', tool)}\n${card}\nDone.\n`;
+    expect(streamParts(chunks(content, 7), toolsOnly)).toEqual(
+      mapLetibotContent(content, toolsOnly),
+    );
+  });
+
+  it('still maps every fence kind when the mode is left at the default', () => {
+    const mapped = mapLetibotContent(`${fence('tool', tool)}\n${notice}\n`, OPTIONS);
+    expect(mapped.parts.map((part) => part.type)).toEqual([ContentTypes.TOOL_CALL, 'notice']);
+  });
+});

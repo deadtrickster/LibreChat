@@ -127,9 +127,50 @@ export enum MessageContentTypes {
   IMAGE_FILE = 'image_file',
 }
 
+/** One line of a structured per-file diff, as a callee reports it: `old`/`new` are its line
+ *  numbers on their own side and null where that side has none (an add has no old line). */
+export type ToolDiffLine = {
+  op: 'context' | 'add' | 'del';
+  old: number | null;
+  new: number | null;
+  text: string;
+};
+
+export type ToolDiffHunk = {
+  oldStart: number;
+  oldLines: number;
+  newStart: number;
+  newLines: number;
+  lines: ToolDiffLine[];
+};
+
+/** The structured per-file diff of one call; `note` says why an unapplied change stayed a proposal. */
+export type ToolEditDiff = {
+  path: string;
+  created: boolean;
+  added: number;
+  removed: number;
+  truncated: boolean;
+  hunks: ToolDiffHunk[];
+  note: string;
+};
+
 export type PartMetadata = {
   /** Host-resolved execution identity for a saved subagent invocation. */
   subagentIdentity?: SubagentIdentity;
+  /** The callee's own wording for the call, when it names one (e.g. a remote session's fence);
+   *  the row's label chain prefers it over the name-derived label. */
+  label?: string;
+  /** The callee's own one-line result summary. */
+  summary?: string;
+  /** The object the call worked on (a path, a host), when the callee names one. */
+  target?: string;
+  /** The callee's own outcome word (`ok`, `failed`, `denied`, `timeout`, …). */
+  outcome?: string;
+  /** The tool name as the callee sent it, before any display-routing bridge renamed it. */
+  rawName?: string;
+  /** The structured per-file diff a call made, for a row's own diff renderer. */
+  edits?: ToolEditDiff[];
   /** The call's args or output were bounded for display; the whole value loads on demand. */
   truncated?: boolean;
   /** Size in bytes of the call's full output, when the callee reports it. */

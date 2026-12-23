@@ -55,6 +55,11 @@ import { fileEditsFromPart } from './Parts/FileDiff';
 import LetibotMessage from './LetibotMessage';
 import SentSelection from '~/selection/SentSelection';
 import { useToolLabelTitles } from '~/Providers/ToolLabelTitlesContext';
+import {
+  hasLetibotPanel,
+  LetibotToolPayload,
+  WithLetibotExtras,
+} from '~/components/Letibot/ToolExtras';
 import { QuestionCardPart, isCardPart } from './QuestionCard';
 import { getCachedPreview, getPartKeyIndex } from '~/utils';
 import BackgroundTaskCall from './Parts/BackgroundTaskCall';
@@ -171,6 +176,7 @@ const renderFileAuthoring =
       onExpand={onToolExpand}
       /** A call that says which lines it changed draws them; so does a remote session's edit. */
       edits={fileEditsFromPart(toolCall)}
+      infoBody={hasLetibotPanel(toolCall) ? <LetibotToolPayload toolCall={toolCall} /> : undefined}
     />
   );
 
@@ -210,6 +216,7 @@ const renderBashProgrammatic: ToolRenderer = ({
     hideAttachments={hideAttachments}
     onExpand={onToolExpand}
     toolCallId={toolCallId}
+    infoBody={hasLetibotPanel(toolCall) ? <LetibotToolPayload toolCall={toolCall} /> : undefined}
   />
 );
 
@@ -330,6 +337,7 @@ const tools: Record<string, ToolRenderer> = {
       attachments={attachments}
       hideAttachments={hideAttachments}
       onExpand={onToolExpand}
+      infoBody={hasLetibotPanel(toolCall) ? <LetibotToolPayload toolCall={toolCall} /> : undefined}
     />
   ),
   create_file: renderFileAuthoring('create_file'),
@@ -357,6 +365,7 @@ const tools: Record<string, ToolRenderer> = {
       hideAttachments={hideAttachments}
       onExpand={onToolExpand}
       toolCallId={toolCallId}
+      infoBody={hasLetibotPanel(toolCall) ? <LetibotToolPayload toolCall={toolCall} /> : undefined}
     />
   ),
   [Tools.web_search]: ({
@@ -396,6 +405,7 @@ const renderDefaultTool: ToolRenderer = ({
     stepId={toolCall.stepId}
     args={toolCall.args ?? ''}
     name={toolCall.name || ''}
+    label={toolCall.label}
     toolCallId={toolCallId}
     output={toolCall.output ?? ''}
     truncated={toolCall.truncated === true}
@@ -416,6 +426,7 @@ const renderDefaultTool: ToolRenderer = ({
     toolDispatchedAt={toolCall.toolDispatchedAt}
     toolPreparationDurationMs={toolCall.toolPreparationDurationMs}
     toolExecutionDurationMs={toolCall.toolExecutionDurationMs}
+    infoBody={hasLetibotPanel(toolCall) ? <LetibotToolPayload toolCall={toolCall} /> : undefined}
   />
 );
 
@@ -459,7 +470,7 @@ function PreparedTool({
 const wrapTool = (card: ReactNode, { toolCall, isSubmitting }: ToolRenderProps) => {
   const preparedCard = (
     <PreparedTool call={toolCall} isSubmitting={isSubmitting}>
-      {card}
+      <WithLetibotExtras toolCall={toolCall}>{card}</WithLetibotExtras>
     </PreparedTool>
   );
   if (toolCall.approval != null && (toolCall.output?.length ?? 0) === 0) {

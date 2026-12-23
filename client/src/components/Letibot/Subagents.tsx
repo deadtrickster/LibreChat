@@ -1,7 +1,6 @@
 import { Suspense, useMemo } from 'react';
 import { ChevronLeft, Loader2 } from 'lucide-react';
 import { Skeleton, disabledInkClasses } from '@librechat/client';
-import { parseLetibotSegments } from 'librechat-data-provider';
 import type { LetibotChild, LetibotChildRow, LetibotChildState } from 'librechat-data-provider';
 import {
   CHILD_TRANSCRIPT_PAGE,
@@ -11,7 +10,7 @@ import {
   useLetibotChildrenQuery,
 } from '~/data-provider/Letibot/children';
 import { lazyWithRecovery } from '~/lib/assets/lazy';
-import { LetibotToolRow } from '~/components/Chat/Messages/Content/LetibotMessage';
+import Part from '~/components/Chat/Messages/Content/Part';
 import { useLocalize } from '~/hooks';
 import type { TranslationKeys } from '~/hooks';
 import { cn } from '~/utils';
@@ -159,13 +158,10 @@ function Speaker({ row }: { row: LetibotChildRow }) {
  */
 export function ChildTranscriptRow({ row }: { row: LetibotChildRow }) {
   if (row.kind === 'tool') {
-    const segment = row.block
-      ? parseLetibotSegments(row.block).find((s) => s.type === 'tool')
-      : null;
-    if (segment && segment.type === 'tool') {
+    if (row.part != null) {
       return (
         <div data-testid="letibot-child-tool" data-row={row.i} className="not-prose my-1">
-          <LetibotToolRow tool={segment.tool} />
+          <Part part={row.part} isSubmitting={false} showCursor={false} isCreatedByUser={false} />
         </div>
       );
     }

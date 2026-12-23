@@ -59,6 +59,8 @@ export type ToolCallProps = {
   bytes?: number;
   /** What reads the whole call back; the panel offers `Load full` for it. */
   payloadRef?: string;
+  /** The callee's own wording for the call (`PartMetadata.label`): it outranks the name's label. */
+  label?: string;
   attachments?: TAttachment[];
   auth?: string;
   hideAttachments?: boolean;
@@ -85,6 +87,7 @@ export default function ToolCall({
   truncated = false,
   bytes,
   payloadRef,
+  label,
   attachments,
   auth,
   hideAttachments = false,
@@ -164,6 +167,11 @@ export default function ToolCall({
   }, [name, parsedAuthUrl, mcpServerNames]);
 
   const displayFunctionName = useMemo(() => {
+    /** The callee's own wording wins: it knows what the call was doing, where the name alone
+     *  only says what tool it was. */
+    if (label != null && label.trim() !== '') {
+      return label.trim();
+    }
     /** `oauth_mcp_<server>` is the sign-in placeholder an OAuth-gated server's call carries:
      *  it names the server, not a tool. */
     if (name.startsWith(`oauth${Constants.mcp_delimiter}`)) {
@@ -177,7 +185,16 @@ export default function ToolCall({
      *  tool half is what the label names. An MCP id resolves whole, so its per-tool title is found. */
     const labelSource = name.includes(actionDelimiter) ? function_name : name;
     return getToolDisplayLabel(labelSource, localize, mcpServerNames, labelTitles);
-  }, [name, function_name, isMCPToolCall, mcpServerName, localize, mcpServerNames, labelTitles]);
+  }, [
+    label,
+    name,
+    function_name,
+    isMCPToolCall,
+    mcpServerName,
+    localize,
+    mcpServerNames,
+    labelTitles,
+  ]);
   const mcpIconUrl = isMCPToolCall ? iconUrlForServer(mcpServerName) : undefined;
 
   const actionId = useMemo(() => {
@@ -238,8 +255,8 @@ export default function ToolCall({
   }, [_args, logError]) as string | undefined;
 
   const hasInfo = useMemo(
-    () => (args?.length ?? 0) > 0 || (output?.length ?? 0) > 0,
-    [args, output],
+    () => infoBody != null || (args?.length ?? 0) > 0 || (output?.length ?? 0) > 0,
+    [infoBody, args, output],
   );
   /** The preference opens a card once it has output; a sole call opens on
    *  its arguments too, so a call that returned nothing still shows them. */
@@ -290,7 +307,7 @@ export default function ToolCall({
     (generatedLabel ||
       ((soleTool || loneGroup) && !isMCPToolCall && !isActionCall && intent == null)) &&
     hasInfo &&
-    (hasToolParams(args) || hasRenderableOutput(output));
+    (infoBody != null || hasToolParams(args) || hasRenderableOutput(output));
   const showInfo = bare || expandedInfo;
   /** A bare panel is open without the reader expanding it, so it asks for the stored part too. */
   useToolContentRequest(bare && !(infoBody == null && truncated));

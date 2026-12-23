@@ -57,6 +57,7 @@ import { EmptyText, AgentUpdate } from './Parts';
 import ApprovalProvider from './ApprovalContext';
 import Sources from '~/components/Web/Sources';
 import ToolCallGroup from './ToolCallGroup';
+import { FileDiffRevealProvider } from './Parts/FileDiff';
 import { blocksLiveFold } from './live';
 import Part from './Part';
 
@@ -1635,10 +1636,12 @@ const ContentParts = memo(function ContentParts(props: ContentPartsProps) {
               {appContent ?? (
                 <MCPAppSuppressionContext.Provider value={suppressedAppAttachments}>
                   <SoleToolContext.Provider value={undefined}>
-                    <ContentPartsBody
-                      {...props}
-                      resumeAuthors={props.resumeAuthors ?? messageContent.resumeAuthors}
-                    />
+                    <FileDiffRevealProvider>
+                      <ContentPartsBody
+                        {...props}
+                        resumeAuthors={props.resumeAuthors ?? messageContent.resumeAuthors}
+                      />
+                    </FileDiffRevealProvider>
                   </SoleToolContext.Provider>
                 </MCPAppSuppressionContext.Provider>
               )}

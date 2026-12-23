@@ -17,13 +17,22 @@ jest.mock('librechat-data-provider', () => {
   };
 });
 
-/** The native tool row, mocked as the chat's own test mocks it: the drawer must hand it the fence. */
-const toolRows: { name: string; args: string; output?: string }[] = [];
-jest.mock('@librechat/chat/components', () => ({
-  ...jest.requireActual('@librechat/chat/components'),
-  ToolCall: (props: { name: string; args: string; output?: string }) => {
-    toolRows.push(props);
-    return <div data-testid="native-tool" data-name={props.name} data-args={props.args} />;
+/** The chat's own part renderer, stood in for: the drawer must hand it the row's mapped part. */
+const mappedParts: {
+  type?: string;
+  tool_call?: { name?: string; rawName?: string; label?: string };
+}[] = [];
+jest.mock('~/components/Chat/Messages/Content/Part', () => ({
+  __esModule: true,
+  default: (props: { part: { type?: string; tool_call?: { name?: string } } }) => {
+    mappedParts.push(props.part);
+    return (
+      <div
+        data-testid="native-part"
+        data-part-type={props.part.type}
+        data-part-name={props.part.tool_call?.name}
+      />
+    );
   },
 }));
 
@@ -112,6 +121,25 @@ const TOOL_BLOCK = [
   '<!-- letibot:fallback:end -->',
 ].join('\n');
 
+/** The fence mapped as the API hands it over: the same `tool_call` part a chat message carries. */
+const TOOL_PART = {
+  type: 'tool_call',
+  tool_call: {
+    type: 'tool_call',
+    id: 'call_kid_read',
+    name: 'read_file',
+    args: { path: 'README.md' },
+    output: 'the readme, whole',
+    progress: 1,
+    runStepStatus: 'completed',
+    rawName: 'read',
+    outcome: 'ok',
+    label: 'Read',
+    summary: 'the readme, whole',
+    bytes: 17,
+  },
+};
+
 const PAGE: LetibotChildTranscriptResponse = {
   child: 's-kid',
   rows: [
@@ -124,7 +152,15 @@ const PAGE: LetibotChildTranscriptResponse = {
       calls: [{ id: 'call_kid_read', name: 'read' }],
       ts: 2,
     },
-    { i: 2, kind: 'tool', call_id: 'call_kid_read', text: '', block: TOOL_BLOCK, ts: 3 },
+    {
+      i: 2,
+      kind: 'tool',
+      call_id: 'call_kid_read',
+      text: '',
+      block: TOOL_BLOCK,
+      part: TOOL_PART as never,
+      ts: 3,
+    },
     { i: 3, kind: 'assistant', text: 'it says: run the gate.', truncated: false, ts: 4 },
   ],
   total: 4,
@@ -154,7 +190,7 @@ function renderTab(opened: string | null = null) {
 
 beforeEach(() => {
   mockGet.mockReset();
-  toolRows.length = 0;
+  mappedParts.length = 0;
   markdown.length = 0;
 });
 
@@ -225,12 +261,16 @@ test('the transcript is read for the child, its rows drawn in transcript order w
   expect(screen.getByTestId('letibot-child-user')).toHaveTextContent('agent');
   expect(screen.getByTestId('letibot-child-user')).toHaveTextContent('read the readme');
   expect(markdown).toContain('it says: run the gate.');
-  // The tool row is the fence, handed to the chat's own tool row: the same call, drawn once.
-  expect(toolRows).toHaveLength(1);
-  expect(toolRows[0].name).toBe('read');
-  expect(JSON.parse(toolRows[0].args)).toMatchObject({ target: '' });
-  expect(JSON.parse(toolRows[0].args).intent).toContain('Read');
-  expect(JSON.parse(toolRows[0].args).intent).toContain('ok');
+  // The tool row's fence was mapped by the API into the same `tool_call` part a chat message
+  // carries, and the drawer hands that part to the chat's own renderer: the same call, drawn once.
+  expect(mappedParts).toHaveLength(1);
+  expect(mappedParts[0]).toMatchObject({
+    type: 'tool_call',
+    tool_call: { id: 'call_kid_read', name: 'read_file', rawName: 'read', label: 'Read' },
+  });
+  const native = screen.getByTestId('native-part');
+  expect(native).toHaveAttribute('data-part-type', 'tool_call');
+  expect(native).toHaveAttribute('data-part-name', 'read_file');
   // A row that carries only calls is their tool rows' preamble, and draws nothing by itself.
   expect(screen.queryAllByTestId('letibot-child-assistant')).toHaveLength(1);
   expect(mockGet).toHaveBeenCalledWith(
