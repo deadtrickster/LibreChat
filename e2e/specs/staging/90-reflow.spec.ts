@@ -197,6 +197,11 @@ type Seats = {
   elsewhere: string;
   stl: string;
   mermaid: string;
+  proposal: string;
+  refused: string;
+  refusalComposer: string;
+  noReply: string;
+  silentTurn: string;
   mediaImage: string;
   mediaFiles: string;
   mediaPictures: string;
@@ -534,6 +539,121 @@ const FEATURES: Feature[] = [
     layers: chatLayers,
   },
   {
+    id: 'proposal-view',
+    chat: 'proposal',
+    surface: (page) => page.getByTestId('proposal-card').last(),
+    layers: chatLayers,
+  },
+  {
+    id: 'proposal-edit',
+    chat: 'proposal',
+    // The editor open on a longer draft: prose wraps in the monospace commit editor and the
+    // buttons stay on screen.
+    arrange: async (page) => {
+      const card = page.getByTestId('proposal-card').last();
+      await card.getByTestId('proposal-edit').click();
+      await card
+        .getByTestId('proposal-editor')
+        .fill(
+          `Keep the return path through login\n\n${BODY_200}\n\nRefs: #12, signed-off-by the release checklist owner`,
+        );
+      await expect(card.getByTestId('proposal-done')).toBeVisible();
+    },
+    surface: (page) => page.getByTestId('proposal-card').last(),
+    layers: chatLayers,
+  },
+  {
+    id: 'refused-row',
+    chat: 'refused',
+    live: true,
+    surface: (page) => refusalRow(page).last(),
+    layers: chatLayers,
+    focus: false,
+  },
+  {
+    id: 'turn-refusal',
+    chat: 'refusalComposer',
+    live: true,
+    // The line under the composer appears only on the page that was refused, so this row is
+    // refused on every run, in a chat cleared back to its opener first.
+    arrange: async (page) => {
+      await keepOnlyOpener('kid', conversationId(page));
+      await page.reload();
+      await expect(refusalRow(page)).toHaveCount(0, { timeout: 30_000 });
+      await editFirstTurnAndRerun(page, `composer refusal e2e ${Date.now() % 100000}`);
+      await expect(page.getByTestId('turn-refusal')).toBeVisible({ timeout: 30_000 });
+    },
+    surface: (page) => page.getByTestId('turn-refusal'),
+    layers: chatLayers,
+    focus: false,
+  },
+  {
+    id: 'no-reply',
+    chat: 'noReply',
+    live: true,
+    surface: (page) => page.getByTestId('letibot-no-reply'),
+    layers: chatLayers,
+    focus: false,
+  },
+  {
+    // The turn that saved no parts at all: the line is the whole message, mounted by the row
+    // itself rather than by a part, so it is checked on its own.
+    id: 'silent-turn',
+    chat: 'silentTurn',
+    live: true,
+    surface: (page) => page.getByTestId('letibot-no-reply'),
+    layers: chatLayers,
+    focus: false,
+  },
+  // The media a tool made (tool-media): the row under the tool call, not the call's own toggle.
+  {
+    id: 'media-image',
+    chat: 'mediaImage',
+    live: true,
+    cards: {},
+    arrange: (page) => settleMedia(page),
+    surface: (page) => page.getByTestId('letibot-tool-media').first(),
+    layers: chatLayers,
+  },
+  {
+    id: 'media-pictures',
+    chat: 'mediaPictures',
+    live: true,
+    cards: {},
+    arrange: (page) => settleMedia(page),
+    surface: (page) => page.getByTestId('letibot-tool-media').first(),
+    layers: chatLayers,
+  },
+  {
+    id: 'media-stl',
+    chat: 'mediaFiles',
+    live: true,
+    cards: {},
+    arrange: settleMediaStl,
+    surface: (page) => page.getByTestId('stl-card').first(),
+    layers: chatLayers,
+  },
+  {
+    id: 'media-video',
+    chat: 'mediaFiles',
+    live: true,
+    cards: {},
+    arrange: (page) => settleMedia(page, 'last'),
+    surface: (page) => page.getByTestId('letibot-tool-media').last(),
+    layers: chatLayers,
+  },
+  {
+    id: 'media-files',
+    chat: 'mediaErrors',
+    live: true,
+    cards: {},
+    arrange: (page) => settleMedia(page),
+    surface: (page) => page.getByTestId('letibot-tool-media').first(),
+    layers: chatLayers,
+    // A file name may cut to an ellipsis inside its row.
+    allowEllipsis: (page) => [page.locator('[data-testid="letibot-media-file"] span.truncate')],
+  },
+  {
     id: 'rooms-list',
     chat: 'tool',
     live: true,
@@ -685,7 +805,7 @@ const SEATS_FILE = path.join(process.env.E2E_REPORT_DIR ?? os.tmpdir(), 'reflow-
 let seats: Seats | null = null;
 
 test.beforeAll(async ({ browser }) => {
-  /* Nineteen chats, one turn each on a cold stack: the hook's own timeout, not a test's, since the
+  /* Twenty chats, one turn each on a cold stack: the hook's own timeout, not a test's, since the
      default 120 s ran out on the last of them. */
   test.setTimeout(300_000);
   const mock = await pwRequest.newContext({ baseURL: MOCK });
@@ -696,7 +816,7 @@ test.beforeAll(async ({ browser }) => {
   const existing: APIResponse[] = saved
     ? await Promise.all(Object.values(saved).map((id) => api.get(`/api/convos/${id}`)))
     : [];
-  if (saved && existing.length === 19 && existing.every((res) => res.ok())) {
+  if (saved && existing.length === 20 && existing.every((res) => res.ok())) {
     seats = saved;
     return;
   }
@@ -787,6 +907,9 @@ test.beforeAll(async ({ browser }) => {
     until: 'Tool finished',
   });
   made.mermaid = await startChat(s, 'draw the flow e2e-mermaid');
+  made.proposal = await startChat(s, 'write the commit message e2e-proposal', {
+    until: 'Edit it, or press Done',
+  });
 
   // The media a tool made: two chats replay head-api's own goldens, two are the mock's fences. The
   // default seat: no card is raised here, so nothing waits on it.

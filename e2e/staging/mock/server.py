@@ -540,6 +540,29 @@ def mermaid_reply():
     return "Here is the flow:\n\n```mermaid\ngraph TD\n  Start[e2e start] --> Check{ok?}\n  Check -->|yes| Done[e2e done]\n  Check -->|no| Start\n```\n"
 
 
+PROPOSAL_COMMIT = "Fix the login redirect\n\nThe callback dropped the return path."
+PROPOSAL_FINAL = re.compile(r"final text:\n(`{3,})text\n(.*?)\n\1", re.S)
+
+
+def proposal_reply():
+    """A commit message offered as an editable proposal."""
+    return (
+        "Here is a commit message:\n\n```proposal kind=commit id=p1\n"
+        + PROPOSAL_COMMIT
+        + "\n```\n\nEdit it, or press Done to accept it.\n"
+    )
+
+
+def proposal_answer(user):
+    """The model's answer to the person's proposal line: it uses the text they sent back."""
+    if "accepted proposal p1" in user:
+        return "Committing my draft as it is."
+    final = PROPOSAL_FINAL.search(user)
+    if final:
+        return f"Using your version: {final.group(2).splitlines()[0]}"
+    return None
+
+
 def user_texts(messages):
     return [text_of(m.get("content")) for m in messages or [] if m.get("role") == "user"]
 
@@ -655,6 +678,14 @@ def reply_plan(body):
         name = find_tool(body, "generate_image") or find_tool(body, "image")
         if name:
             return None, None, (name, {"prompt": "e2e image"})
+
+    if "proposal p1" in low:
+        answer = proposal_answer(user)
+        if answer:
+            return None, answer, None
+
+    if "e2e-proposal" in low:
+        return None, proposal_reply(), None
 
     if "e2e-mermaid" in low:
         return None, mermaid_reply(), None
@@ -1419,6 +1450,10 @@ def head_reply(body):
         # A PDF the row downloads, and three items the media route refuses.
         tool = {"id": "call_make_report", "name": "bash", "target": "make-report.sh", "outcome": "ok", "summary": "report.pdf written", "output": "report.pdf written\n", "args": {"command": "./make-report.sh"}, "args_bytes": 26, "args_truncated": False, "output_bytes": 19, "output_truncated": False, "label": "Bash"}
         return media_reply(model, "call_make_report", tool, MEDIA_ERRORS, lead="The report is written; the shots and takes it refers to follow.")
+    if "proposal p1" in user and proposal_answer(user):
+        return proposal_answer(user) + "\n"
+    if "e2e-proposal" in user:
+        return proposal_reply()
     if "e2e-slow" in user:
         # Long enough that Stop is pressed while it streams; see SLOW_CHUNK_DELAY.
         return "Reading the notes page by page and summarising each one as it comes. " * 12 + "\n"
