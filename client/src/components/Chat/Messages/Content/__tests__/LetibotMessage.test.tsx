@@ -170,7 +170,7 @@ describe('letibot message rendering', () => {
     expect(screen.getByTestId('card-state')).toHaveAttribute('data-state', 'open');
     // Bounded to its column, the message cannot grow a card line's unbroken text past the viewport.
     expect(screen.getByTestId('letibot-message')).toHaveClass('min-w-0', 'max-w-full');
-    expect(screen.getByTestId('letibot-status')).toHaveAttribute('data-status', 'waiting');
+    expect(screen.queryByTestId('letibot-status')).toBeNull();
   });
 
   test('the req_id the message carries names the line', () => {
@@ -189,7 +189,7 @@ describe('letibot message rendering', () => {
     expect(screen.getAllByTestId('md').map((el) => el.textContent)).toEqual([
       'One question before I go on.',
     ]);
-    expect(screen.getByTestId('letibot-status')).toHaveAttribute('data-status', 'running');
+    expect(screen.queryByTestId('letibot-status')).toBeNull();
   });
 
   test('a permission card is one line; its target is in the tooltip, not the row', () => {
@@ -252,7 +252,7 @@ describe('letibot message rendering', () => {
       'title',
       expect.stringContaining('answered in a terminal head'),
     );
-    expect(screen.getByTestId('letibot-status')).toHaveAttribute('data-status', 'done');
+    expect(screen.queryByTestId('letibot-status')).toBeNull();
   });
 
   test('a card answered in this chat names the choice on its line', () => {
@@ -261,7 +261,7 @@ describe('letibot message rendering', () => {
     );
     expect(screen.getByTestId('card-state')).toHaveTextContent('answered: postgres');
     expect(screen.queryByRole('button')).toBeNull();
-    expect(screen.getByTestId('letibot-status')).toHaveAttribute('data-status', 'done');
+    expect(screen.queryByTestId('letibot-status')).toBeNull();
   });
 
   test('a legacy card without a fence is one open line', () => {
@@ -282,22 +282,23 @@ describe('letibot message rendering', () => {
     );
     expect(screen.queryByText('1. postgres')).toBeNull();
     expect(screen.getAllByRole('button')).toEqual([line]);
-    expect(screen.getByTestId('letibot-status')).toHaveAttribute('data-status', 'waiting');
+    expect(screen.queryByTestId('letibot-status')).toBeNull();
   });
 
-  test('a running turn shows running; a plain reply is done', () => {
+  test('a running turn draws no status line of our own; neither does a plain reply', () => {
     const { unmount } = renderMessage(cardBlock(cardJson), { isSubmitting: true });
-    expect(screen.getByTestId('letibot-status')).toHaveAttribute('data-status', 'running');
+    expect(screen.getByTestId('card')).toHaveAttribute('data-settled', 'false');
+    expect(screen.queryByTestId('letibot-status')).toBeNull();
     unmount();
     renderMessage('all done', { isLetibot: true });
-    expect(screen.getByTestId('letibot-status')).toHaveAttribute('data-status', 'done');
+    expect(screen.queryByTestId('letibot-status')).toBeNull();
     expect(screen.getByTestId('md')).toHaveTextContent('all done');
   });
 
-  test('a non-letibot plain message renders as markdown with no status chip', () => {
+  test('a non-letibot plain message renders as markdown, with no letibot message wrapper', () => {
     renderMessage('hello **world**', { isLetibot: false });
     expect(screen.getByTestId('md')).toHaveTextContent('hello **world**');
-    expect(screen.queryByTestId('letibot-status')).toBeNull();
+    expect(screen.queryByTestId('letibot-message')).toBeNull();
   });
 
   test('a turn that ended with no text says so in one line, never a blank bubble', () => {
@@ -357,9 +358,9 @@ describe('letibot message rendering', () => {
   test('consecutive media fences read as one group; prose between them splits it', () => {
     const together = renderMessage(`${mediaBlock('call_a')}\n${mediaBlock('call_b')}`);
     expect(screen.getAllByTestId('attachment-group')).toHaveLength(1);
-    expect(screen.getAllByTestId('attachment').map((el) => el.getAttribute('data-call-id'))).toEqual(
-      ['call_a', 'call_b'],
-    );
+    expect(
+      screen.getAllByTestId('attachment').map((el) => el.getAttribute('data-call-id')),
+    ).toEqual(['call_a', 'call_b']);
     together.unmount();
 
     renderMessage(`${mediaBlock('call_c')}\nbetween\n${mediaBlock('call_d')}`);

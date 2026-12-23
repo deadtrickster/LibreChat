@@ -12,35 +12,13 @@ import type { ReactNode } from 'react';
 import type { TAttachment } from 'librechat-data-provider';
 import { CardView } from './Card/CardView';
 import { cardRequestAtom } from './Card/state';
-import { isLetibotCardSettled, legacyCardContract } from '~/components/Letibot/legacyCard';
+import { legacyCardContract } from '~/components/Letibot/legacyCard';
 import FileChangesSummary from './Parts/FileChangesSummary';
 import type { FileChangeRow } from './Parts/FileChangesSummary';
 import { letibotNoticeArrivedAtom } from '~/components/Letibot/state';
 
-type LetibotStatus = 'running' | 'waiting' | 'done';
-
 const QUESTION = '**The session asks a question**';
 const PERMISSION = '**The session needs permission**';
-
-const STATUS: Record<LetibotStatus, { label: string; dot: string }> = {
-  running: { label: 'Running', dot: 'bg-status-info animate-pulse' },
-  waiting: { label: 'Waiting on you', dot: 'bg-status-warning' },
-  done: { label: 'Done', dot: 'bg-status-success' },
-};
-
-function StatusChip({ status }: { status: LetibotStatus }) {
-  const { label, dot } = STATUS[status];
-  return (
-    <div
-      className="not-prose text-text-secondary mb-1 flex items-center gap-1.5 text-xs"
-      data-testid="letibot-status"
-      data-status={status}
-    >
-      <span className={`inline-block h-2 w-2 rounded-full ${dot}`} aria-hidden="true" />
-      <span>{label}</span>
-    </div>
-  );
-}
 
 function legacyHeadlineIndex(text: string): number {
   const question = text.indexOf(QUESTION);
@@ -56,8 +34,8 @@ function legacyHeadlineIndex(text: string): number {
 
 /**
  * One assistant message from a letibot endpoint: readable markdown, media, file summaries, cards
- * and notices in the order they arrived, plus the turn's status. A plain message renders exactly
- * as before. A card is one line that opens the dock at that card. A tool call is not drawn here:
+ * and notices in the order they arrived. Running and done are the native turn's own indicators,
+ * never a letibot line. A plain message renders exactly as before. A card is one line that opens the dock at that card. A tool call is not drawn here:
  * the API maps each tool fence into a `tool_call` part, drawn by the shared native row.
  */
 export default function LetibotMessage({
@@ -130,16 +108,6 @@ export default function LetibotMessage({
 
   if (!letibot && !hasFence && !legacy) {
     return <>{renderMarkdown(text, true)}</>;
-  }
-
-  const waiting =
-    segments.some((segment) => segment.type === 'card' && !segment.card.settled) ||
-    (legacy != null && !legacy.settled && !isLetibotCardSettled(text));
-  let status: LetibotStatus = 'done';
-  if (submitting) {
-    status = 'running';
-  } else if (waiting) {
-    status = 'waiting';
   }
 
   const content: ReactNode[] = [];
@@ -242,15 +210,13 @@ export default function LetibotMessage({
 
   /* The message is a shrink-to-fit item of a flex column (items-start): unbounded, its min-content
      is a card line's unbroken text, which widens the whole column past the viewport. Bounded to the
-     column, the line cuts to an ellipsis and its state chip stays on screen. */
+     column, the line cuts to an ellipsis and stays on screen. */
   return (
     <div
       data-testid="letibot-message"
       className="max-w-full min-w-0"
-      data-status={status}
       data-latest={isLatestMessage ? 'true' : undefined}
     >
-      <StatusChip status={status} />
       {content}
     </div>
   );
