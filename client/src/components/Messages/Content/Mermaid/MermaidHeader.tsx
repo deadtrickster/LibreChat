@@ -1,7 +1,8 @@
 import React, { memo, useState, useCallback, useRef, useEffect } from 'react';
 import { Eye, Code2 } from 'lucide';
 import copy from 'copy-to-clipboard';
-import { Expand } from 'lucide-react';
+import { Expand, MousePointerClick } from 'lucide-react';
+import { CopyButton } from '@librechat/chat/components';
 import { MorphIcon, TooltipAnchor } from '@librechat/client';
 import { CopyButton, NAV_CLEARANCE } from '@librechat/chat/components';
 import type { MermaidDimensions } from '~/utils/diagram/export';
@@ -22,6 +23,9 @@ interface MermaidHeaderProps {
   exportFilename?: string;
   onExpand?: () => void;
   onToggleCode: () => void;
+  /** Select mode: shown only where the diagram belongs to a chat message. */
+  selectMode?: boolean;
+  onToggleSelect?: () => void;
 }
 
 const iconBtnClass =
@@ -41,6 +45,8 @@ const MermaidHeader: React.FC<MermaidHeaderProps> = memo(
     exportFilename,
     onExpand,
     onToggleCode,
+    selectMode = false,
+    onToggleSelect,
   }) => {
     const localize = useLocalize();
     const toggleLabel = showCode ? localize('com_ui_preview') : localize('com_ui_show_code');
@@ -79,6 +85,23 @@ const MermaidHeader: React.FC<MermaidHeaderProps> = memo(
           {localize('com_ui_mermaid')}
         </span>
         <div className={cn('flex items-center gap-1', actionsClassName)}>
+          {onToggleSelect && !showCode && (
+            <TooltipAnchor
+              description={localize('com_ui_selection_mode')}
+              render={
+                <button
+                  type="button"
+                  aria-label={localize('com_ui_selection_mode')}
+                  aria-pressed={selectMode}
+                  data-testid="mermaid-select-toggle"
+                  className={cn(iconBtnClass, selectMode && 'bg-surface-active text-text-primary')}
+                  onClick={onToggleSelect}
+                >
+                  <MousePointerClick className="h-4 w-4" aria-hidden="true" />
+                </button>
+              }
+            />
+          )}
           {showExpandButton && onExpand && (
             <TooltipAnchor
               description={expandLabel ?? localize('com_ui_expand')}
