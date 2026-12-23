@@ -336,7 +336,8 @@ export const MermaidRenderer = memo(function MermaidRenderer({
         el.removeAttribute(SEL_ON_ATTR);
       }
     }
-  }, [inlineSvg, processedSvg, surface.selectedPaths]);
+    /* `blobUrl` too: the canvas mounts only once it is set, after the drawing is ready. */
+  }, [inlineSvg, processedSvg, blobUrl, surface.selectedPaths]);
 
   const exportReadyRef = useRef(onExportReady);
 
