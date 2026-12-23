@@ -652,6 +652,15 @@ def reply_plan(body):
         if name:
             return None, None, (name, {"source": SCAD, "name": "e2e-cube"})
 
+    # `e2e-call <tool> {json}`: call the first offered tool whose name contains <tool>, so a
+    # deployment's own servers can be checked through a real turn.
+    called = re.search(r"e2e-call (\S+)\s*(\{.*\})?", user, re.S)
+    if called:
+        name = find_tool(body, called.group(1).lower())
+        if not name:
+            return None, f"No {called.group(1)} tool offered.", None
+        return None, None, (name, json.loads(called.group(2) or "{}"))
+
     if "e2e-home" in low:
         name = find_tool(body, "fan_status")
         if name:
