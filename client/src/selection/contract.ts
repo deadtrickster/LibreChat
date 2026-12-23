@@ -9,6 +9,7 @@ import type {
   ElementRef,
   SelectionContainer,
   SelectionElement,
+  SelectionEntry,
 } from 'librechat-data-provider';
 
 /** The edits a type accepts. Declared here; applying them is the edit tool's work. */
@@ -48,6 +49,31 @@ export interface HitPoint {
 
 export type DescribeDetail = 'ids' | 'source';
 
+/** A rubber band or lasso drawn over content, in the content's own coordinates. */
+export type SelectionShape =
+  | { kind: 'rect'; x: number; y: number; width: number; height: number }
+  | { kind: 'polygon'; points: [number, number][] };
+
+/** One edit of one element. `args` are the op's own; a type documents the ones it reads. */
+export interface SelectionEdit {
+  op: SelectionOp;
+  path: string;
+  args?: Record<string, unknown>;
+}
+
+/** An edit the type refuses: an undeclared op, a missing element, bad arguments. */
+export type SelectionEditErrorCode = 'op' | 'missing' | 'args' | 'stale' | 'invalid';
+
+export class SelectionEditError extends Error {
+  code: SelectionEditErrorCode;
+
+  constructor(message: string, code: SelectionEditErrorCode = 'invalid') {
+    super(message);
+    this.name = 'SelectionEditError';
+    this.code = code;
+  }
+}
+
 export interface Selectable<D extends SelectableDoc = SelectableDoc> {
   type: string;
   ops: SelectionOp[];
@@ -61,4 +87,11 @@ export interface Selectable<D extends SelectableDoc = SelectableDoc> {
   heading(doc: D): { name: string; title: string };
   /** The same element in a newer version, or `stale` when it is gone or ambiguous. */
   reanchor(ref: ElementRef, oldDoc: D | null, newDoc: D): ElementRef | 'stale';
+  /** The elements a rubber band or lasso encloses. */
+  inShape?(doc: D, shape: SelectionShape): ElementRef[];
+  /** The next version with `edits` made, and the paths they changed. Throws SelectionEditError. */
+  apply?(doc: D, edits: SelectionEdit[]): { doc: D; changed: string[] };
+  /** The chip's words for one piece of content's live entries, when the count of kinds says
+   *  less than the type can (`lines 12-18`). */
+  chip?(entries: SelectionEntry[]): string | null;
 }
