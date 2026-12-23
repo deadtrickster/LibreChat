@@ -488,4 +488,13 @@ describe('Button', () => {
     expect(cn(buttonVariants({ variant: 'link-accent' }))).toContain('text-accent-primary');
     expect(cn(buttonVariants({ variant: 'hyperlink' }))).toContain('text-link');
   });
+
+  it('gives the message toolbar a 40px target below the md breakpoint only', () => {
+    for (const variant of ['message-hover', 'message-hover-reveal'] as const) {
+      const classes = cn(buttonVariants({ variant }));
+      expect(classes).toContain('max-md:min-h-10');
+      expect(classes).toContain('max-md:min-w-10');
+      expect(classes).toContain('p-1.5');
+    }
+  });
 });
