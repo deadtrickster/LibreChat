@@ -20,7 +20,9 @@ pub const SAM: &str = "sam";
 pub const KID: &str = "kid";
 
 pub const TIC_TAC_TOE: &str = include_str!("../fixtures/tic_tac_toe.rules.js");
-pub const SEA_BATTLE: &str = include_str!("../fixtures/sea_battle.rules.js");
+/// The shipped template, not a copy of it: what the e2e proves is that the
+/// file a lobby hands out plays.
+pub const SEA_BATTLE: &str = include_str!("../../templates/hidden-grid/rules.js");
 
 static COUNTER: AtomicU64 = AtomicU64::new(0);
 
