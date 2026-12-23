@@ -1,5 +1,5 @@
 import { expect, request as pwRequest, test } from '@playwright/test';
-import type { Browser, Locator, Page } from '@playwright/test';
+import type { Browser, Locator } from '@playwright/test';
 import {
   agentId,
   close,
@@ -234,5 +234,53 @@ test('a native cut output and a remote fence draw the same payload panel', async
     }
   } finally {
     await close(native);
+  }
+});
+
+test('two calls in a row are one native group line, and its body is the per-call rows', async ({
+  browser,
+}) => {
+  const mock = await pwRequest.newContext({ baseURL: MOCK });
+  await mock.post('/_mock/head/reset');
+  const s = await open(browser, 'alex');
+  try {
+    const key = await s.api.put('/api/keys', {
+      data: { name: 'letibot', value: JSON.stringify({ apiKey: 'e2e-token' }), expiresAt: null },
+    });
+    expect(key.ok(), `store key: ${key.status()}`).toBeTruthy();
+    await s.page.goto(`/c/new?endpoint=letibot&model=${encodeURIComponent(SESSION)}`);
+    await expect(s.page.getByTestId('text-input')).toBeVisible();
+    await send(s.page, 'e2e-two-tools');
+    await s.page.waitForURL(/\/c\/(?!new)[^/?#]+/, { timeout: 60_000 });
+    const id = conversationId(s.page);
+    await waitForAnswer(s, id, 'Both calls are done');
+    await openChat(s, id);
+
+    // The run is native's group: one line, folded, naming the calls by their titles.
+    const group = s.page.locator('[data-fold-root]').first();
+    await expect(group, 'the run is one group').toBeVisible();
+    const header = group.getByRole('button').first();
+    await expect(header, 'a settled run starts folded, as native does').toHaveAttribute(
+      'aria-expanded',
+      'false',
+    );
+    const line = (await group.innerText()).replace(/\s+/g, ' ').trim();
+    expect(line, 'the header says how many actions ran').toContain('Ran 2 actions');
+    expect(line, 'and names them by their titles').toContain('Read, Edit');
+    expect(line, 'never a raw id').not.toMatch(/call_|_mcp_|letibot-call/);
+    await expect(group.getByTestId('tool-payload'), 'nothing is open unasked').toHaveCount(0);
+
+    // One tap opens the run, and its body is our per-call rows, each still its own disclosure.
+    await header.click();
+    await expect(header).toHaveAttribute('aria-expanded', 'true');
+    const rows = group.getByTestId('letibot-tool');
+    await expect(rows).toHaveCount(2);
+    for (const row of await rows.all()) {
+      await expect(row.getByTestId('tool-call').first()).toBeVisible();
+    }
+    await expectAlive(s);
+  } finally {
+    await mock.dispose();
+    await close(s);
   }
 });
