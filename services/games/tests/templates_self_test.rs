@@ -203,9 +203,12 @@ fn the_templates_that_use_lib_reach_it() {
 
     let state = setup(CHESS, 2, &json!({}));
     assert_eq!(state["public"]["turn"], "w");
-    assert_eq!(state["public"]["bot_levels"].as_i64().unwrap(), 3);
+    // Which level the cap is, tests/chess_bot_latency.rs decides by
+    // measuring; what matters here is that the highest offered one answers.
+    let cap = state["public"]["bot_levels"].as_u64().unwrap() as u32;
+    assert!((1..=5).contains(&cap), "the library has five levels");
 
-    let (mv, args) = bot(CHESS, 1, &state, "p0", 2).expect("the chess bot answers");
+    let (mv, args) = bot(CHESS, 1, &state, "p0", cap).expect("the chess bot answers");
     assert_eq!(mv, "move");
     let after = run(CHESS, 1, &state, "p0", "move", &args);
     assert_eq!(after["public"]["turn"], "b");
