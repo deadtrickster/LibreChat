@@ -113,7 +113,7 @@ Both rows pass as they stand, read off `v0.8.9-games`: 32 cells in 3.4 minutes, 
 themes. Three things worth writing down, because the sheet cannot say them:
 
 - The check cannot walk into the frame, so **the 40px tap targets are not proved here.** They
-  are proved by `41-games-app`, which measures inside the document: at 390x844 every cell is
+  are proved by `43-games-app`, which measures inside the document: at 390x844 every cell is
   exactly 40x40, each `.grid` is 320px of client width around 409px of content with
   `overflow-x: auto`, and the chat's own `scrollWidth` stays 390. A ten-wide board therefore
   scrolls inside its own frame instead of shrinking its cells or widening the page, which is

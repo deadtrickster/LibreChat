@@ -657,7 +657,7 @@ const FEATURES: Feature[] = [
     chat: 'games',
     // The mounted board: a 10x10 sea battle in a frame on the sandbox origin. What this row walks
     // is the card and the chat around it — the cells inside the opaque frame are measured by
-    // 41-games-app, which is also where a phone's 40px tap targets are proved.
+    // 43-games-app, which is also where a phone's 40px tap targets are proved.
     arrange: async (page) => {
       await page
         .getByRole('button', { name: /^Open app/ })
@@ -861,7 +861,7 @@ test.beforeAll(async ({ browser }) => {
   const existing: APIResponse[] = saved
     ? await Promise.all(Object.values(saved).map((id) => api.get(`/api/convos/${id}`)))
     : [];
-  if (saved && existing.length === 19 && existing.every((res) => res.ok())) {
+  if (saved && existing.length === 23 && existing.every((res) => res.ok())) {
     seats = saved;
     return;
   }
