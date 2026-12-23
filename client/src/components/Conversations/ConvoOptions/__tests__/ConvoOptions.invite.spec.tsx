@@ -99,6 +99,18 @@ describe('sidebar row Invite people', () => {
     expect(await screen.findByText('Anna')).toBeInTheDocument();
   });
 
+  it('closes the row menu behind the invite dialog', async () => {
+    const user = userEvent.setup();
+    renderRow();
+    await waitFor(() => expect(api.getSocialEnabled).toHaveBeenCalled());
+    await openRowMenu(user);
+    await user.click(await screen.findByRole('menuitem', { name: 'com_social_invite_people' }));
+    expect(await screen.findByText('com_social_invite_title')).toBeInTheDocument();
+    await waitFor(() =>
+      expect(screen.queryByRole('menuitem', { name: 'com_ui_rename' })).toBeNull(),
+    );
+  });
+
   it('hides Invite people when the feature is off', async () => {
     api.getSocialEnabled.mockResolvedValue({ enabled: false });
     const user = userEvent.setup();
