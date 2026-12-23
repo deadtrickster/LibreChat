@@ -551,3 +551,14 @@ test('a word the daemon did not take comes back as its own sentence, and the chi
   );
   expect(screen.getByTestId('letibot-priority-chip')).toHaveTextContent('Priority');
 });
+
+test('the header overflow carries the three priority words after the permission points', async () => {
+  renderSessionMenu();
+  await waitFor(() => expect(menuRows()).toContain('letibot-priority-background'));
+  const rows = menuRows();
+  expect(rows).toContain('letibot-priority-auto');
+  expect(rows).toContain('letibot-priority-interactive');
+  expect(rows.indexOf('letibot-priority-auto')).toBeGreaterThan(
+    rows.indexOf('letibot-mode-default'),
+  );
+});
