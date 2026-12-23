@@ -50,6 +50,16 @@ describe('the header conversation title', () => {
     expect(title).toHaveAttribute('title', 'Nightly artifact review');
   });
 
+  it('hides the stored default title, so a refetch that brings it back changes nothing', () => {
+    mockOpen.current = letibot('');
+    const { rerender } = render(<ConversationTitle conversationId="convo-1" />);
+    expect(screen.queryByTestId('header-conversation-title')).toBeNull();
+
+    mockPoint.current = letibot('New Chat');
+    rerender(<ConversationTitle conversationId="convo-1" />);
+    expect(screen.queryByTestId('header-conversation-title')).toBeNull();
+  });
+
   it('hides a letibot title that only repeats the session handle', () => {
     mockOpen.current = letibot(handle);
     render(<ConversationTitle conversationId="convo-1" />);
