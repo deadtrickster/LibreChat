@@ -99,6 +99,20 @@ pub fn active(rules: &str, seq: i64, state: &Value) -> Vec<String> {
 }
 
 pub fn run(rules: &str, seq: i64, state: &Value, player: &str, mv: &str, args: &Value) -> Value {
+    attempt(rules, seq, state, player, mv, args)
+        .unwrap_or_else(|sentence| panic!("{mv} at seq {seq}: {sentence}"))
+}
+
+/// The same call with the refusal sentence instead of a panic: the rules
+/// saying no is a result a test has to read.
+pub fn attempt(
+    rules: &str,
+    seq: i64,
+    state: &Value,
+    player: &str,
+    mv: &str,
+    args: &Value,
+) -> Result<Value, String> {
     Engine::new()
         .call(
             rules,
@@ -111,7 +125,7 @@ pub fn run(rules: &str, seq: i64, state: &Value, player: &str, mv: &str, args: &
                 args,
             },
         )
-        .unwrap_or_else(|e| panic!("{mv} at seq {seq}: {}", e.action_message()))
+        .map_err(|e| e.action_message())
 }
 
 pub fn bot(rules: &str, seq: i64, state: &Value, player: &str, level: u32) -> Option<(String, Value)> {
