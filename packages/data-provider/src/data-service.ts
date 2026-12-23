@@ -137,6 +137,7 @@ import type { TFileConfig } from './file-config';
 import type * as so from './types/social';
 import type * as tl from './types/tools';
 import type * as push from './push';
+import type { SelectionEntry, TSelection } from './selection';
 import type * as t from './types';
 import {
   responseReviewDecisionReceiptSchema,
@@ -3250,3 +3251,15 @@ export const setPushPrefs = (prefs: Partial<push.TPushPrefs>): Promise<push.TPus
 /** What this tab is looking at, so a notification for another chat is not silenced by it. */
 export const sendPushPresence = (presence: push.TPushPresence): Promise<push.TPushOk> =>
   request.post(endpoints.pushPresence(), presence);
+
+/* Selection as context */
+export const getSelection = (conversationId: string): Promise<TSelection> =>
+  request.get(endpoints.selection(conversationId));
+
+export const putSelection = (
+  conversationId: string,
+  entries: SelectionEntry[],
+): Promise<TSelection> => request.put(endpoints.selection(conversationId), { entries });
+
+export const clearSelection = (conversationId: string): Promise<TSelection> =>
+  request.delete(endpoints.selection(conversationId));

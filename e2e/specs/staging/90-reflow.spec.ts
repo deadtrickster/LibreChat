@@ -267,10 +267,37 @@ const composer = (page: Page) => page.getByTestId('composer-surface').first();
 const dock = (page: Page) => page.getByTestId('card-dock');
 const island = (page: Page) => page.getByTestId('card-island');
 const chatLayers = (page: Page) => [header(page), island(page), dock(page), composer(page)];
-/** A native call waiting on the person: its card in the transcript and its review above the composer. */
-const approvalCard = (page: Page) => page.getByTestId('tool-approval').last();
-const approvalReview = (page: Page) =>
-  page.locator('[role="region"][aria-labelledby="pending-tool-approval-title"]');
+
+/**
+ * Two nodes of the mermaid chat's diagram selected in select mode, from a clean selection
+ * (the chat is shared by every viewport's test); `attach` adds them to the prompt as well.
+ */
+async function selectTwoNodes(page: Page, attach: boolean) {
+  /* A diagram that holds a selection is drawn inline, not as a picture. */
+  await expect(
+    page
+      .getByRole('img', { name: 'Mermaid diagram' })
+      .or(page.getByTestId('mermaid-inline-svg'))
+      .first(),
+  ).toBeVisible({ timeout: 30_000 });
+  const clear = page.getByTestId('selection-chip-clear');
+  while ((await clear.count()) > 0) {
+    await clear.first().click();
+    await page.waitForTimeout(200);
+  }
+  await page.getByTestId('mermaid-select-toggle').first().click();
+  const node = (id: string) => page.locator(`[data-sel-path="node/${id}"]`).first();
+  await node('Start').click();
+  await node('Check').click({ modifiers: ['Shift'] });
+  await expect(page.getByTestId('selection-chip')).toContainText('2 nodes');
+  if (attach) {
+    await node('Check').click({ button: 'right' });
+    await page.getByRole('menuitem', { name: 'Add selection to prompt' }).click();
+    await expect(page.getByTestId('selection-attached')).toBeVisible();
+  }
+  await page.mouse.move(0, 0);
+}
+
 /** Open (or close) the one tool row's output; the row's click toggles it. */
 async function setToolExpanded(page: Page, expanded: boolean) {
   const tool = page.getByTestId('letibot-tool').first();
@@ -720,6 +747,20 @@ const FEATURES: Feature[] = [
     },
     surface: (page) => page.getByTestId('proposal-card').last(),
     layers: chatLayers,
+  },
+  {
+    id: 'mermaid-selected',
+    chat: 'mermaid',
+    arrange: (page) => selectTwoNodes(page, false),
+    surface: (page) => page.getByTestId('message-body').last(),
+    layers: chatLayers,
+  },
+  {
+    id: 'selection-chips',
+    chat: 'mermaid',
+    arrange: (page) => selectTwoNodes(page, true),
+    surface: (page) => page.getByTestId('selection-bar'),
+    layers: (page) => [header(page), island(page), composer(page)],
   },
   {
     id: 'refused-row',

@@ -22,6 +22,7 @@ import MarkdownLite from './MarkdownLite';
 import EditMessage from './EditMessage';
 import Markdown from './Markdown';
 import { cn } from '~/utils';
+import SentSelection from '~/selection/SentSelection';
 
 const ERROR_CONNECTION_TEXT = 'Error connecting to server, try refreshing the page.';
 const DELAYED_ERROR_TIMEOUT = 5500;
@@ -125,10 +126,14 @@ export const DisplayMessage = ({ text, isCreatedByUser, message, showCursor }: T
         />
       );
     }
-    if (enableUserMsgMarkdown) {
-      return <MarkdownLite content={text} />;
-    }
-    return <>{text}</>;
+    return (
+      <SentSelection
+        text={text}
+        render={(words) =>
+          enableUserMsgMarkdown ? <MarkdownLite content={words} /> : <>{words}</>
+        }
+      />
+    );
   }, [isCreatedByUser, enableUserMsgMarkdown, text, isLatestMessage, isSubmitting, message]);
 
   return (

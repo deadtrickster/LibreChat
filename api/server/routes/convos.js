@@ -354,6 +354,10 @@ router.get('/:conversationId/events', async (req, res) => {
       write(event);
       return close();
     }
+    /* A selection is one person's: only their own tabs hear that it changed. */
+    if (event.type === 'selection' && String(event.userId) !== String(userId)) {
+      return;
+    }
     write(event);
   });
   const ping = setInterval(() => !closed && res.write(': ping\n\n'), COLLAB_PING_MS);
