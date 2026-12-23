@@ -150,12 +150,17 @@ function toolCallLine(
   titles?: ToolLabelTitles,
 ): ToolLine {
   const intent = getToolCallIntent(toolCall.args);
-  const label = getToolDisplayLabel(toolCall.name ?? '', localize, serverNames, titles);
   /** The verdict comes from the resolver the group header uses, so a collapsed
    *  row can never read as a success while the card it hides shows a failure
    *  or a stop — whichever channel reported it. */
   const meta = span.metaOf(part);
-  const label = meta?.label ?? getToolDisplayLabel(toolCall.name ?? '', localize, serverNames);
+  const label = getToolDisplayLabel(
+    toolCall.name ?? '',
+    localize,
+    serverNames,
+    titles,
+    meta?.label,
+  );
   if (meta?.cancelled === true) {
     return { text: localize('com_ui_cancelled'), generic: false };
   }
@@ -552,10 +557,10 @@ export function getFailedLines(
     }
     /** Named as the ROW names itself, since the peek stands in for the row:
      *  the model's intent, else the tool's display label — the same resolver
-     *  `ToolCall` and the live ticker use, titles included. */
+     *  `ToolCall` and the live ticker use, the call's own words included. */
     const subject =
       getToolCallIntent(toolCall.args) ??
-      getToolDisplayLabel(toolCall.name ?? '', localize, serverNames, titles);
+      getToolDisplayLabel(toolCall.name ?? '', localize, serverNames, titles, meta.label);
     const failedAt =
       toolCall.backgroundTask?.settledAt ??
       (meta.background != null || toolCall.backgrounded ? undefined : toolCall.runStepClosedAt);

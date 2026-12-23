@@ -243,7 +243,13 @@ export default function ToolCallGroup({
       if (!tool.name) {
         continue;
       }
-      const label = getToolDisplayLabel(tool.name, localize, mcpServerNames, labelTitles);
+      const label = getToolDisplayLabel(
+        tool.name,
+        localize,
+        mcpServerNames,
+        labelTitles,
+        tool.label,
+      );
       toolLabels.add(label);
     }
 

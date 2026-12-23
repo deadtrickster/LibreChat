@@ -139,6 +139,28 @@ describe('a callee’s own tool part on the native row', () => {
     expect(screen.getByTestId('progress-text')).toHaveTextContent('Render CAD model');
   });
 
+  it('lets the catalog’s title for the tool outrank the callee’s own words', () => {
+    const row = (labelTitles: ToolCallChrome['labelTitles']) => (
+      <Host labelTitles={labelTitles}>
+        <ToolCall
+          name="render_scad_mcp_cad"
+          label="Rendering the cube"
+          args='{"name":"cube"}'
+          output="rendered"
+          initialProgress={1}
+          isSubmitting={false}
+          runStepStatus="completed"
+        />
+      </Host>
+    );
+    const { unmount } = render(row({}));
+    expect(screen.getByTestId('progress-text')).toHaveTextContent('Rendering the cube');
+    unmount();
+
+    render(row({ tools: { render_scad_mcp_cad: 'Render CAD model' }, servers: { cad: 'CAD' } }));
+    expect(screen.getByTestId('progress-text')).toHaveTextContent('Render CAD model');
+  });
+
   it('draws the caller’s panel body in place of the host’s, when the call has no own output', () => {
     const { rerender } = render(
       <Host>
