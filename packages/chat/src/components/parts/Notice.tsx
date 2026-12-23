@@ -105,32 +105,38 @@ export function Notice({
           {localize('com_ui_notice_since', { since: sinceLabel(sinceMs, now) })}
         </span>
       )}
-      {actions.map((action) => (
-        <Button
-          key={action.id}
-          type="button"
-          variant="outline"
-          /* A pinned action is tapped on a phone, and the theme's button height is the target the
-             reflow gate measures; a 28px chip is 12 short of it. */
-          size={pinned ? 'default' : 'xs'}
-          data-testid={`notice-action-${action.id}`}
-          disabled={action.disabled}
-          onClick={action.onClick}
-        >
-          {action.label}
-        </Button>
-      ))}
-      {dismissible && (
-        <Button
-          type="button"
-          variant="quiet"
-          size={pinned ? 'icon' : 'icon-xs'}
-          data-testid="notice-action-dismiss"
-          aria-label={localize('com_ui_dismiss')}
-          onClick={onDismiss}
-        >
-          <X className="size-4" aria-hidden="true" />
-        </Button>
+      {(actions.length > 0 || dismissible) && (
+        /* One group, so the controls move to the line below together instead of leaving a lone
+           cross behind the sentence when only the cross no longer fits. */
+        <div className="flex shrink-0 items-center gap-2">
+          {actions.map((action) => (
+            <Button
+              key={action.id}
+              type="button"
+              variant="outline"
+              /* A pinned action is tapped on a phone, and the theme's button height is the target
+                 the reflow gate measures; a 28px chip is 12 short of it. */
+              size={pinned ? 'default' : 'xs'}
+              data-testid={`notice-action-${action.id}`}
+              disabled={action.disabled}
+              onClick={action.onClick}
+            >
+              {action.label}
+            </Button>
+          ))}
+          {dismissible && (
+            <Button
+              type="button"
+              variant="quiet"
+              size={pinned ? 'icon' : 'icon-xs'}
+              data-testid="notice-action-dismiss"
+              aria-label={localize('com_ui_dismiss')}
+              onClick={onDismiss}
+            >
+              <X className="size-4" aria-hidden="true" />
+            </Button>
+          )}
+        </div>
       )}
     </>
   );
