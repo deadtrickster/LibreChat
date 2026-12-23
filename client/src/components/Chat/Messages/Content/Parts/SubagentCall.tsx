@@ -7,6 +7,7 @@ import type { TranslationKeys } from '~/hooks';
 import { useAgentsMapContext } from '~/Providers/AgentsMapContext';
 import { useMessageContext } from '~/Providers/MessageContext';
 import { useShareContext } from '~/Providers/ShareContext';
+import { useToolLabelTitles } from '~/Providers/ToolLabelTitlesContext';
 import MessageIcon from '~/components/Share/MessageIcon';
 import { MCPAppViews } from '~/components/MCPUIResource';
 import { useMCPServerNames } from '~/hooks/MCP';
@@ -29,6 +30,7 @@ export default function SubagentCall(props: SubagentCallProps) {
   const share = useShareContext();
   const agentsMap = useAgentsMapContext();
   const mcpServerNames = useMCPServerNames();
+  const labelTitles = useToolLabelTitles();
   const translate = useLocalize();
   const localize = useCallback<SubagentCallContext['localize']>(
     (key, values) => translate(key as TranslationKeys, values),
@@ -41,6 +43,7 @@ export default function SubagentCall(props: SubagentCallProps) {
       message={message}
       agentsMap={agentsMap}
       mcpServerNames={mcpServerNames}
+      labelTitles={labelTitles}
       localize={localize}
       renderAgentIcon={renderAgentIcon}
       renderAttachments={renderAttachments}

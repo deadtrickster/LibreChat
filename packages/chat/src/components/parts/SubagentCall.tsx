@@ -23,7 +23,8 @@ import { useOpenSubagentPanel } from '../../react/subagents/surface';
 import { useParentSubagents } from '../../react/subagents/parents';
 import { getSubagentPrompt } from '../../react/subagents/prompt';
 import { useToolCallIntent } from '../../react/parts/intent';
-import { parseToolName } from '../../core/parts/toolLabels';
+import { getToolDisplayLabel, parseToolName } from '../../core/parts/toolLabels';
+import type { ToolLabelTitles } from '../../core/parts/toolLabels';
 import { useToolPreparation } from './preparation';
 import { isError } from '../../core/parts/output';
 import { useFailedReveal } from './reveal';
@@ -64,6 +65,8 @@ export type SubagentCallContext = Pick<
     isSharedConvo?: boolean;
     shareId?: string;
     agentsMap?: Record<string, Agent | undefined>;
+    /** Advertised MCP titles. Absent, a tool still gets the built-in label map. */
+    labelTitles?: ToolLabelTitles;
   };
 
 const TICKER_MAX_LINES = 3;
@@ -189,6 +192,7 @@ export default function SubagentCall({
   shareId,
   localize,
   mcpServerNames,
+  labelTitles,
   agentsMap,
   renderAgentIcon,
   renderAttachments,
@@ -509,6 +513,7 @@ export default function SubagentCall({
               line={line}
               localize={localize}
               mcpServerNames={mcpServerNames}
+              labelTitles={labelTitles}
             />
           ))}
         </ul>
@@ -578,40 +583,53 @@ function tickerLineKey(line: SubagentTickerLine): string {
 
 /** Inline code-style tool-name badge. Matches the monospace styling of
  *  the ticker itself but with a subtle background so the tool identifier
- *  reads as a "code" token rather than plain prose. */
-function ToolNameBadge({ name }: { name: string }): ReactNode {
+ *  reads as a "code" token rather than plain prose. The id the call came in
+ *  under is the tooltip, never the visible text. */
+function ToolNameBadge({ name, id }: { name: string; id?: string }): ReactNode {
   return (
-    <code className="bg-surface-tertiary text-text-primary shrink-0 rounded px-1">{name}</code>
+    <code
+      title={id ?? name}
+      className="bg-surface-tertiary text-text-primary shrink-0 rounded px-1"
+    >
+      {name}
+    </code>
   );
 }
 
-/** Render a single tool id as a compact JSX fragment: MCP tools split
- *  into `<server> · <code>toolName</code>`, native tools resolve their
- *  friendly name via `FRIENDLY_NAME_KEYS`, unknown ids fall back to a
- *  bare code badge of the raw name. */
+/** Render a single tool id as a compact JSX fragment: MCP tools split into
+ *  `<server> · <label>`, and every tool carries the label the chat's tool row
+ *  gives it rather than the id the model called it by. */
 function ToolIdentifier({
   rawName,
   localize,
   mcpServerNames,
+  labelTitles,
 }: {
   rawName: string;
   localize: (key: string) => string;
   mcpServerNames?: readonly string[];
+  labelTitles?: ToolLabelTitles;
 }): ReactNode {
   const parsed = parseToolName(rawName, mcpServerNames);
+  const label = getToolDisplayLabel(
+    rawName,
+    localize as Parameters<typeof getToolDisplayLabel>[1],
+    mcpServerNames,
+    labelTitles,
+  );
   if (parsed.mcpServer) {
     return (
       <span className="inline-flex min-w-0 shrink items-baseline gap-1">
         <span className="truncate">{parsed.mcpServer}</span>
         <span className="text-text-tertiary shrink-0">{'\u00b7'}</span>
-        <ToolNameBadge name={parsed.toolName} />
+        <ToolNameBadge name={label} id={rawName} />
       </span>
     );
   }
   if (parsed.friendlyKey) {
-    return <span className="truncate">{localize(parsed.friendlyKey)}</span>;
+    return <span title={rawName}>{label}</span>;
   }
-  return <ToolNameBadge name={parsed.toolName} />;
+  return <ToolNameBadge name={label} id={rawName} />;
 }
 
 /**
@@ -644,9 +662,10 @@ function TickerLineView({
   line,
   localize,
   mcpServerNames,
+  labelTitles,
 }: { line: SubagentTickerLine } & Pick<
   SubagentCallContext,
-  'localize' | 'mcpServerNames'
+  'localize' | 'mcpServerNames' | 'labelTitles'
 >): ReactNode {
   if (line.kind === 'writing') {
     return (
@@ -672,7 +691,12 @@ function TickerLineView({
           {line.toolNames.map((name, i) => (
             <span key={`${i}-${name}`} className="flex min-w-0 items-baseline gap-1">
               {i > 0 && <span className="text-text-tertiary shrink-0">{','}</span>}
-              <ToolIdentifier rawName={name} localize={localize} mcpServerNames={mcpServerNames} />
+              <ToolIdentifier
+                rawName={name}
+                localize={localize}
+                mcpServerNames={mcpServerNames}
+                labelTitles={labelTitles}
+              />
             </span>
           ))}
           {line.argsSnippet && (
@@ -689,6 +713,7 @@ function TickerLineView({
           rawName={line.toolName}
           localize={localize}
           mcpServerNames={mcpServerNames}
+          labelTitles={labelTitles}
         />
         <span className="text-text-tertiary shrink-0">{'\u2192'}</span>
         <TailText text={line.outputSnippet ?? localize('com_ui_subagent_ticker_tool_done')} />

@@ -552,6 +552,38 @@ describe('SubagentCall', () => {
     expect(screen.getByText('Google_mcp_Workspace')).toBeInTheDocument();
   });
 
+  /** The ticker is a chat surface: the raw id belongs in the badge's tooltip, not its text. */
+  const tickerToolLine = (name: string) =>
+    renderWithState({
+      toolCallId: `call_ticker_${name}`,
+      initialProgress: 0.3,
+      isSubmitting: true,
+      progress: progressFromEvents({
+        subagentRunId: 'child-run',
+        subagentType: 'self',
+        status: 'run_step',
+        events: [
+          event('run_step', {
+            stepDetails: {
+              type: 'tool_calls',
+              tool_calls: [{ id: 'ticker-1', name }],
+            },
+          }),
+        ],
+      }),
+    });
+
+  it.each(['brave_web_search', 'brave_web_search_mcp_brave-search'])(
+    'names a %s ticker line by its label, never by its raw id',
+    (name) => {
+      mockMCPServerNames.push('brave-search');
+      tickerToolLine(name);
+      expect(screen.getByText('Using')).toBeInTheDocument();
+      expect(screen.getByText('Web Search')).toBeInTheDocument();
+      expect(screen.queryByText(/brave_web_search/)).not.toBeInTheDocument();
+    },
+  );
+
   it('refreshes a long ticker preview only after the throttle window', () => {
     jest.useFakeTimers();
     const progressFor = (text: string) =>
