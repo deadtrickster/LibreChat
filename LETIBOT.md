@@ -986,7 +986,7 @@ and what staging proves, is this:
   The view is a hand-written MCP Apps client — the mock is one Python file with no bundler — and
   `e2e/staging/mock/test_counter_app.py` pins its shape. `up.sh` writes the stack's port into the
   sandbox URL and publishes the page origin as the allowed ancestor.
-- **The spec.** `e2e/specs/staging/33-mcp-app.spec.ts` runs a turn that opens the app, presses +1
+- **The spec.** `e2e/specs/staging/42-mcp-app.spec.ts` runs a turn that opens the app, presses +1
   twice through the approval dialog, and then checks the frame: its URL is on the sandbox origin, the
   inner frame's `sandbox` attribute is `allow-scripts allow-forms`, its `location.origin` is `null`,
   and none of the signed-in page's stored values or cookies appears inside it. `90-reflow.spec.ts`
