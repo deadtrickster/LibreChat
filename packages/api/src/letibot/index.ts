@@ -7,3 +7,4 @@ export * from './follow';
 export * from './session';
 export * from './verbs';
 export * from './tool';
+export * from './drawers';

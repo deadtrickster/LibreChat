@@ -14,6 +14,7 @@ import {
 import type { LetibotSession, LetibotSessionState } from '~/data-provider/Letibot/sessions';
 import useLetibotEndpoint from '~/hooks/Letibot/useLetibotEndpoint';
 import useOpenLetibotSession from '~/hooks/Letibot/useOpenLetibotSession';
+import { relativeActivity } from './activity';
 
 /** A session that is not alive has no colour: it is a row waiting to be woken. */
 const STATE_DOT: Record<LetibotSessionState, string> = {
@@ -36,27 +37,6 @@ const WAKE_FAILURE: Record<string, TranslationKeys> = {
   not_in_store: 'com_ui_letibot_sessions_gone',
   not_owner: 'com_ui_letibot_sessions_not_owner',
 };
-
-const ACTIVITY_UNITS: Array<[Intl.RelativeTimeFormatUnit, number]> = [
-  ['year', 31536e6],
-  ['month', 2592e6],
-  ['week', 6048e5],
-  ['day', 864e5],
-  ['hour', 36e5],
-  ['minute', 6e4],
-];
-
-/** head-api reports an epoch, the row says when: "5m ago" reads, a timestamp does not. */
-function relativeActivity(lastActivityMs: number, locale: string): string {
-  const delta = lastActivityMs - Date.now();
-  const format = new Intl.RelativeTimeFormat(locale, { numeric: 'auto', style: 'narrow' });
-  for (const [unit, unitMs] of ACTIVITY_UNITS) {
-    if (Math.abs(delta) >= unitMs) {
-      return format.format(Math.round(delta / unitMs), unit);
-    }
-  }
-  return format.format(Math.round(delta / 1000), 'second');
-}
 
 /** Stands in for the rows that are on their way: a dot, a title, a line of detail. */
 function SessionRowSkeleton() {
