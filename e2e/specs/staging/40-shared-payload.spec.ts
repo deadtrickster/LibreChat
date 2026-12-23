@@ -50,13 +50,13 @@ const skeleton = (root: Locator) =>
 const words = (root: Locator) =>
   root.evaluate((node) => (node.textContent ?? '').replace(/\s+/g, ' ').trim());
 
-/** A collapsed row's own toggle, opened if it is shut. */
+/** A row's own toggle, pressed open. The panel is the row's sibling, not its child, so each
+ *  caller looks the panel up in its own scope. */
 async function openRow(row: Locator): Promise<void> {
   const toggle = row.getByRole('button').first();
   if ((await toggle.getAttribute('aria-expanded')) !== 'true') {
     await toggle.click();
   }
-  await expect(row.getByTestId('tool-payload')).toBeVisible();
 }
 
 async function resetMock() {
@@ -80,9 +80,14 @@ async function nativeCall(browser: Browser) {
   const row = native.page.getByTestId('tool-call').filter({ hasText: TITLE }).first();
   await expect(row, 'the collapsed row names the tool by the catalogue title').toBeVisible();
   expect(await row.innerText(), 'the raw id stays out of the row').not.toContain(RAW_ID);
+  expect(
+    await row.getByRole('button').first().getAttribute('aria-expanded'),
+    'a fresh native row starts collapsed',
+  ).toBe('false');
 
   await openRow(row);
-  const panel = row.getByTestId('tool-payload');
+  const panel = native.page.getByTestId('tool-payload').first();
+  await expect(panel, 'the cut output draws the shared panel').toBeVisible();
   const args = panel.getByTestId('tool-payload-args-text');
   const out = panel.getByTestId('tool-payload-output-text');
   await expect(args).toContainText('notes/release-notes.md');
@@ -103,19 +108,18 @@ async function nativeCall(browser: Browser) {
   );
 
   await panel.getByTestId('tool-payload-load-full').click();
-  await expect(row, 'the whole call replaces the preview').toContainText(MIDDLE, {
-    timeout: 15_000,
-  });
-  const wholePre = row.locator('pre').filter({ hasText: MIDDLE }).first();
+  const wholePre = native.page.locator('pre').filter({ hasText: MIDDLE }).first();
+  await expect(wholePre, 'the whole call replaces the preview').toBeVisible({ timeout: 15_000 });
   const whole = await wholePre.evaluate((el) => el.textContent ?? '');
   expect(whole).toContain(FIRST);
   expect(whole).toContain(LAST);
+  await expect(panel, 'the preview panel gave way to the stored call').toHaveCount(0);
 
   // The whole output copies as plain text on the native side too.
-  await row.getByRole('button', { name: 'Copy' }).first().click();
+  await native.page.getByRole('button', { name: 'Copy', exact: true }).first().click();
   expect(await native.page.evaluate(() => navigator.clipboard.readText())).toBe(whole);
 
-  return { native, preview, whole, row };
+  return { native, preview, whole };
 }
 
 /** A letibot chat whose fence previews the same call, with the whole behind the same id. */
@@ -177,7 +181,7 @@ async function letibotCall(
 
 test('a native cut output and a remote fence draw the same payload panel', async ({ browser }) => {
   await resetMock();
-  const { native, preview, whole, row } = await nativeCall(browser);
+  const { native, preview, whole } = await nativeCall(browser);
   try {
     const s = await letibotCall(browser, {
       args: preview.args,
@@ -195,7 +199,7 @@ test('a native cut output and a remote fence draw the same payload panel', async
           .getAttribute('aria-expanded'),
         'a fresh remote row starts collapsed, as the native one did',
       ).toBe('false');
-      await expect(remote, 'the remote row names no raw id').not.toContain(RAW_ID);
+      await expect(remote, 'the remote row names no raw id').not.toContainText(RAW_ID);
 
       await openRow(remote);
       const panel = remote.getByTestId('tool-payload');
@@ -208,9 +212,8 @@ test('a native cut output and a remote fence draw the same payload panel', async
       expect(await skeleton(panel), 'the panel is the same elements').toEqual(preview.skeleton);
       expect(await words(panel), 'the panel says the same words').toBe(preview.words);
 
-      // Copy hands out the preview only while the whole is unread: it is what the row kept.
-      await panel.getByTestId('tool-payload-output-copy').click();
-      expect(await s.page.evaluate(() => navigator.clipboard.readText())).toBe(preview.output);
+      // Nothing hands out a preview as if it were the whole: copy waits for the read.
+      await expect(panel.getByTestId('tool-payload-output-copy')).toBeDisabled();
 
       await panel.getByTestId('tool-payload-load-full').click();
       const out = panel.getByTestId('tool-payload-output-text');
@@ -218,15 +221,18 @@ test('a native cut output and a remote fence draw the same payload panel', async
         timeout: 15_000,
       });
       await expect(panel.getByTestId('tool-payload-load-full')).toHaveCount(0);
-      expect(await skeleton(panel), 'the loaded panel keeps its shape').toEqual(preview.skeleton);
-      expect(await words(panel), 'the loaded panel says the same words').toBe(preview.words);
+      // The one thing the loaded panel is missing is the control that read it: its own wrapper
+      // div, the button and its span are the last three lines of the preview's shape.
+      expect(await skeleton(panel), 'the loaded panel keeps its shape').toEqual(
+        preview.skeleton.slice(0, -3),
+      );
 
       // The whole copies as plain text once it is on screen.
       await panel.getByTestId('tool-payload-output-copy').click();
       expect(await s.page.evaluate(() => navigator.clipboard.readText())).toBe(whole);
 
       // And the native row's panel was replaced by the stored call it read, not left as a preview.
-      await expect(row.getByTestId('tool-payload')).toHaveCount(0);
+      await expect(native.page.getByTestId('tool-payload')).toHaveCount(0);
       await expectAlive(s);
       await expectAlive(native);
     } finally {
