@@ -170,6 +170,7 @@ type Seats = {
   elsewhere: string;
   stl: string;
   mermaid: string;
+  mcpApp: string;
   refused: string;
   refusalComposer: string;
   noReply: string;
@@ -395,6 +396,35 @@ const FEATURES: Feature[] = [
     layers: chatLayers,
   },
   {
+    id: 'mcp-app-card',
+    chat: 'mcpApp',
+    // The card a tool result leaves behind: its label and one Open button, no frame yet.
+    surface: (page) => page.locator('[data-mcp-app-view]').first(),
+    layers: chatLayers,
+  },
+  {
+    id: 'mcp-app-view',
+    chat: 'mcpApp',
+    // The mounted View: a frame on the sandbox origin that sizes itself once its handshake lands.
+    arrange: async (page) => {
+      await page.getByRole('button', { name: /^Open app/ }).first().click();
+      await expect(page.locator('iframe[data-sandbox-url]').first()).toBeVisible({
+        timeout: 30_000,
+      });
+      await expect(
+        page
+          .frameLocator('iframe[data-sandbox-url]')
+          .frameLocator('iframe')
+          .getByTestId('counter-value'),
+      ).toHaveText('0', { timeout: 30_000 });
+    },
+    surface: (page) => page.locator('iframe[data-sandbox-url]').first(),
+    layers: chatLayers,
+    // A frame is not a Tab stop of its own: the keyboard reaches the View through the Close button
+    // beside it, and the app's controls live in a document the check cannot walk.
+    focus: false,
+  },
+  {
     id: 'refused-row',
     chat: 'refused',
     live: true,
@@ -461,8 +491,14 @@ async function openAt(
   const context = await browser.newContext({ viewport, hasTouch: viewport.width < 768 });
   await context.addInitScript(
     ({ nav, theme: chosen }) => {
-      localStorage.setItem('navVisible', nav);
-      localStorage.setItem('color-theme', chosen);
+      // Every frame of the context runs this, and an MCP App View is an opaque-origin frame with
+      // no storage; the refused write is that View doing its job.
+      try {
+        localStorage.setItem('navVisible', nav);
+        localStorage.setItem('color-theme', chosen);
+      } catch {
+        /* a sandboxed frame */
+      }
     },
     { nav: String(viewport.width >= 768), theme },
   );
@@ -520,7 +556,7 @@ test.beforeAll(async ({ browser }) => {
   const existing: APIResponse[] = saved
     ? await Promise.all(Object.values(saved).map((id) => api.get(`/api/convos/${id}`)))
     : [];
-  if (saved && existing.length === 13 && existing.every((res) => res.ok())) {
+  if (saved && existing.length === 14 && existing.every((res) => res.ok())) {
     seats = saved;
     return;
   }
@@ -588,6 +624,15 @@ test.beforeAll(async ({ browser }) => {
     until: 'Tool finished',
   });
   made.mermaid = await startChat(s, 'draw the flow e2e-mermaid');
+  // The MCP App: one tool whose result carries a View, opened by the two rows that read this chat.
+  // The server keeps the count, and the View renders the number the tool result carried, so the
+  // count is cleared first: the row's `0` is then the number this chat was born with.
+  await mock.post('/_mock/counter');
+  const counter = await agentId(s, 'Counter demo');
+  made.mcpApp = await startChat(s, 'e2e-counter open the counter', {
+    url: `/c/new?agent_id=${counter}`,
+    until: 'Tool finished',
+  });
 
   // The line a refused turn leaves: a shared chat answers only when the bot is mentioned, so a
   // member's edit that does not name it is refused and the chat carries the server's sentence.
