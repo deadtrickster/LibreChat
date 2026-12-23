@@ -253,7 +253,14 @@ const FEATURES: Feature[] = [
     arrange: showAll,
     surface: (page) => page.getByTestId('letibot-tool-diffs').first(),
   },
-  { id: 'diff-files', chat: 'edit', surface: (page) => page.getByTestId('file-changes').first() },
+  {
+    id: 'diff-files',
+    chat: 'edit',
+    // A summary row jumps to its diff card, so the run's folded group must be open for the card to
+    // be there and for the row to be the button that reaches it.
+    arrange: (page) => openToolGroups(page),
+    surface: (page) => page.getByTestId('file-changes').first(),
+  },
 ];
 
 /** A browser context logged in through the form, in `theme`, with the sidebar as that width starts. */
