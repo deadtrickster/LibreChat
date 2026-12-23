@@ -381,7 +381,9 @@ test('the image golden: the picture is an attachment under the tool row, brought
         timeout: 30_000,
       })
       .toBe(item.width);
-    expect(await img.getAttribute('src')).toBe(mediaSrc(item.id));
+    // The browser holds no head key, so the picture is drawn from the object URL the app read the
+    // route into: the route's own address never reaches the img.
+    expect(await img.getAttribute('src')).toMatch(/^blob:/);
     expect(await img.getAttribute('alt')).toBe(item.name);
 
     // The browser asked the fork, the fork asked head-api with the stored key, and the answer is
@@ -513,7 +515,7 @@ test('the file golden: the STL in the 3D viewer, the clip in the browser player,
     await videoBox.scrollIntoViewIfNeeded();
     const player = videoBox.locator('video');
     await expect(player).toHaveAttribute('controls', '');
-    await expect(player).toHaveAttribute('src', mediaSrc(clip.id));
+    await expect(player).toHaveAttribute('src', /^blob:/);
     await expect
       .poll(() => player.evaluate((el) => (el as HTMLVideoElement).readyState))
       .toBeGreaterThanOrEqual(1);

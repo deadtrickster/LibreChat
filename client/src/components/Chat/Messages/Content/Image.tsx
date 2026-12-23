@@ -7,6 +7,7 @@ import type { TFile } from 'librechat-data-provider';
 import type { GalleryMediaItem } from '~/utils/mediaGallery';
 import { useGalleryMedia, useGalleryOpenStl } from '~/Providers/MediaGalleryContext';
 import { cn, toAbsoluteFilePath } from '~/utils';
+import { useMediaSrc } from '~/hooks/useMediaSrc';
 import useLocalize from '~/hooks/useLocalize';
 
 /** Max display height for chat images (Tailwind JIT class) */
@@ -67,6 +68,9 @@ const Image = ({
    *  share routes) are resolved against the API base so they load under a
    *  subpath deployment. */
   const absoluteImageUrl = useMemo(() => toAbsoluteFilePath(imagePath, apiBaseUrl()), [imagePath]);
+  /** The URL the browser loads: a picture the app must read with its own credentials arrives as an
+   *  object URL once it is on screen, anything the browser may read as it stands is its own URL. */
+  const src = useMediaSrc(absoluteImageUrl, inView);
 
   const downloadSrc = useCallback(async (url: string, filename: string) => {
     try {
@@ -97,7 +101,7 @@ const Image = ({
     }
   }, []);
 
-  const downloadImage = () => downloadSrc(absoluteImageUrl, altText);
+  const downloadImage = () => downloadSrc(src || absoluteImageUrl, altText);
 
   /** The clicked image opens the conversation's gallery; an image outside a
    *  conversation (composer, preview) opens alone. */
@@ -108,20 +112,35 @@ const Image = ({
   const dialogItems = useMemo(() => {
     const entries: GalleryMediaItem[] =
       galleryPosition >= 0 ? gallery : [{ src: absoluteImageUrl, alt: altText }];
-    return entries.map<DialogImageEntry>((item) => ({
-      src: item.src,
-      alt: item.src === absoluteImageUrl ? altText : item.alt,
-      /* A model slide's picture is its thumbnail: the viewer carries the real download. */
-      download: item.stl ? null : () => downloadSrc(item.src, item.alt || altText),
-      args: item.src === absoluteImageUrl ? args : undefined,
-      action: item.stl
-        ? {
-            label: localize('com_ui_stl_open_viewer'),
-            onClick: () => openStl(item.stl as Partial<TFile>),
-          }
-        : undefined,
-    }));
-  }, [gallery, galleryPosition, absoluteImageUrl, altText, args, downloadSrc, localize, openStl]);
+    return entries.map<DialogImageEntry>((item) => {
+      const own = item.src === absoluteImageUrl;
+      return {
+        src: own && src ? src : item.src,
+        alt: own ? altText : item.alt,
+        /* A model slide's picture is its thumbnail: the viewer carries the real download. */
+        download: item.stl
+          ? null
+          : () => downloadSrc(own && src ? src : item.src, item.alt || altText),
+        args: own ? args : undefined,
+        action: item.stl
+          ? {
+              label: localize('com_ui_stl_open_viewer'),
+              onClick: () => openStl(item.stl as Partial<TFile>),
+            }
+          : undefined,
+      };
+    });
+  }, [
+    gallery,
+    galleryPosition,
+    absoluteImageUrl,
+    altText,
+    args,
+    downloadSrc,
+    localize,
+    openStl,
+    src,
+  ]);
 
   const openGallery = () => {
     setGalleryIndex(galleryPosition >= 0 ? galleryPosition : 0);
@@ -157,7 +176,7 @@ const Image = ({
         {showSkeleton && <Skeleton className="absolute inset-0" aria-hidden="true" />}
         <img
           alt={altText}
-          src={inView ? absoluteImageUrl : undefined}
+          src={inView && src ? src : undefined}
           onLoad={() => paintedUrls.add(absoluteImageUrl)}
           onError={onError}
           className={cn(

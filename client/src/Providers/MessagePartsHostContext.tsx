@@ -43,6 +43,7 @@ import {
 } from '~/components/Chat/Messages/Content/Parts/slots';
 import ToolIcon, { getToolIconType } from '~/components/Chat/Messages/Content/ToolOutput/ToolIcon';
 import { getToolCallAttachments } from '~/components/Chat/Messages/Content/toolCallAttachment';
+import { useMediaSrc } from '~/hooks/useMediaSrc';
 import ProgressText from '~/components/Chat/Messages/Content/ProgressText';
 import ToolCallInfo from '~/components/Chat/Messages/Content/ToolCallInfo';
 import useSmoothStreaming from '~/hooks/Messages/useSmoothStreaming';
@@ -184,6 +185,7 @@ export const appMessagePartsHost: MessagePartsHost = {
   renderMarkdown: (props) => getAppPartRenderers().renderMarkdown(props),
   renderStreamingText: (text) => <AnimatedText text={text} />,
   renderImage: (props) => getAppPartRenderers().renderImage(props),
+  useMediaSrc,
   renderFilePreview: (props) => getAppPartRenderers().renderFilePreview(props),
   useSmoothStreaming,
   useAgent: useAppAgent,
