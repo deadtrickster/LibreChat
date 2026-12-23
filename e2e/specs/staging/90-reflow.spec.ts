@@ -579,7 +579,7 @@ const FEATURES: Feature[] = [
     surface: (page) => page.getByTestId('letibot-tool-diffs').first(),
     layers: chatLayers,
     // A folder cuts to an ellipsis; the file name beside it is kept whole.
-    allowEllipsis: (page) => [page.getByTestId('letibot-diff-dir')],
+    allowEllipsis: (page) => [page.getByTestId('file-diff-dir')],
   },
   {
     id: 'tool-payload',

@@ -201,8 +201,8 @@ const island = (page: Page) => page.getByTestId('card-island');
 const chatLayers = (page: Page) => [header(page), island(page), dock(page), composer(page)];
 /** Folder parts that may cut to an ellipsis; the file name beside each is kept whole. */
 const cutFolders = (page: Page) => [
-  page.getByTestId('letibot-diff-dir'),
-  page.locator('[data-testid="letibot-file-row"] span.truncate'),
+  page.getByTestId('file-diff-dir'),
+  page.locator('[data-testid="file-change-row"] span.truncate'),
 ];
 
 /** Reset the mock: no open card on any seat, the default tool fence, the default seat list. */
@@ -222,10 +222,10 @@ type Feature = {
 
 /** Open the long diff's first card whole, behind its control. */
 async function showAll(page: Page) {
-  const card = page.locator(`[data-testid="letibot-diff"][data-file-path="${DEEP_PATH}"]`);
+  const card = page.locator(`[data-testid="file-diff"][data-file-path="${DEEP_PATH}"]`);
   await card.scrollIntoViewIfNeeded();
-  await card.getByTestId('letibot-diff-show-all').click();
-  await expect(card.getByTestId('letibot-diff-line')).toHaveCount(linesOf(LONG_EDITS[0]).length);
+  await card.getByTestId('file-diff-show-all').click();
+  await expect(card.getByTestId('file-diff-line')).toHaveCount(linesOf(LONG_EDITS[0]).length);
 }
 
 const FEATURES: Feature[] = [
@@ -250,7 +250,7 @@ const FEATURES: Feature[] = [
     arrange: showAll,
     surface: (page) => page.getByTestId('letibot-tool-diffs').first(),
   },
-  { id: 'diff-files', chat: 'edit', surface: (page) => page.getByTestId('letibot-files').first() },
+  { id: 'diff-files', chat: 'edit', surface: (page) => page.getByTestId('file-changes').first() },
 ];
 
 /** A browser context logged in through the form, in `theme`, with the sidebar as that width starts. */
@@ -354,7 +354,7 @@ async function expectGoldenCards(page: Page, entry: Golden) {
   const tools = page.getByTestId('letibot-tool');
   await expect(tools.first()).toBeVisible();
   await expect(tools.first()).toHaveAttribute('data-outcome', tool.outcome);
-  const cards = page.getByTestId('letibot-diff');
+  const cards = page.getByTestId('file-diff');
   await expect(cards).toHaveCount(tool.edits.length);
 
   for (const [index, edit] of tool.edits.entries()) {
@@ -365,63 +365,61 @@ async function expectGoldenCards(page: Page, entry: Golden) {
     await expect(card).toHaveAttribute('data-file-path', edit.path);
     await expect(card).toHaveAttribute('data-created', String(edit.created));
     await expect(card).toHaveAttribute('data-applied', edit.note ? 'false' : 'true');
-    const head = card.getByTestId('letibot-diff-header');
+    const head = card.getByTestId('file-diff-header');
     await expect(head).toHaveAttribute('title', edit.path);
-    await expect(head.getByTestId('letibot-diff-name')).toHaveText(
+    await expect(head.getByTestId('file-diff-name')).toHaveText(
       edit.path.slice(edit.path.lastIndexOf('/') + 1),
     );
-    await expect(card.getByTestId('letibot-diff-counts-added')).toHaveText(`+${edit.added}`);
-    await expect(card.getByTestId('letibot-diff-counts-removed')).toHaveText(`-${edit.removed}`);
+    await expect(card.getByTestId('file-diff-added')).toHaveText(`+${edit.added}`);
+    await expect(card.getByTestId('file-diff-removed')).toHaveText(`-${edit.removed}`);
     await expect(card.getByText('new file')).toHaveCount(edit.created ? 1 : 0);
 
     // The first lines, each under its hunk's header, with the line the text sits at on each side.
-    const rows = card.getByTestId('letibot-diff-line');
+    const rows = card.getByTestId('file-diff-line');
     await expect(rows).toHaveCount(shown);
-    await expect(card.locator('[data-testid="letibot-diff-text"]')).toHaveText(
+    await expect(card.locator('[data-testid="file-diff-text"]')).toHaveText(
       lines.slice(0, shown).map((line) => line.text),
     );
     expect(await rows.evaluateAll((els) => els.map((el) => el.getAttribute('data-op')))).toEqual(
       lines.slice(0, shown).map((line) => line.op),
     );
-    await expect(card.getByTestId('letibot-diff-hunk').first()).toHaveText(
-      hunkHeader(edit.hunks[0]),
-    );
-    const gutters = rows.first().locator('[data-testid="letibot-diff-gutter"]');
+    await expect(card.getByTestId('file-diff-hunk').first()).toHaveText(hunkHeader(edit.hunks[0]));
+    const gutters = rows.first().locator('[data-testid="file-diff-gutter"]');
     await expect(gutters.nth(0)).toHaveText(lines[0].old === null ? '' : String(lines[0].old));
     await expect(gutters.nth(1)).toHaveText(lines[0].new === null ? '' : String(lines[0].new));
 
     // A cut diff says so above its lines; one the head did not apply says that too.
-    await expect(card.getByTestId('letibot-diff-truncated')).toHaveCount(edit.truncated ? 1 : 0);
-    await expect(card.getByTestId('letibot-diff-note')).toHaveCount(edit.note ? 1 : 0);
+    await expect(card.getByTestId('file-diff-truncated')).toHaveCount(edit.truncated ? 1 : 0);
+    await expect(card.getByTestId('file-diff-note')).toHaveCount(edit.note ? 1 : 0);
 
     // Past the first lines the rest waits behind "Show all"; within them there is no control.
-    const showAll = card.getByTestId('letibot-diff-show-all');
+    const showAll = card.getByTestId('file-diff-show-all');
     if (lines.length > COLLAPSED_LINES) {
       await expect(showAll).toHaveText(`Show all ${lines.length} lines`);
       await showAll.click();
       await expect(rows).toHaveCount(lines.length);
-      await expect(card.locator('[data-testid="letibot-diff-text"]')).toHaveText(
+      await expect(card.locator('[data-testid="file-diff-text"]')).toHaveText(
         lines.map((line) => line.text),
       );
       await expect(showAll).toHaveCount(0);
     } else {
       await expect(showAll).toHaveCount(0);
     }
-    await expect(card.getByTestId('letibot-diff-hunk')).toHaveText(edit.hunks.map(hunkHeader));
+    await expect(card.getByTestId('file-diff-hunk')).toHaveText(edit.hunks.map(hunkHeader));
   }
 
   // The turn's summary: each file once, in first-change order, with the counts the cards showed.
-  const summary = page.getByTestId('letibot-files');
+  const summary = page.getByTestId('file-changes');
   await expect(summary).toContainText('Files changed this turn');
-  const summaryRows = summary.getByTestId('letibot-file-row');
+  const summaryRows = summary.getByTestId('file-change-row');
   await expect(summaryRows).toHaveCount(files.files.length);
   expect(
     await summaryRows.evaluateAll((els) => els.map((el) => el.getAttribute('data-file-path'))),
   ).toEqual(files.files.map((file) => file.path));
   for (const [index, file] of files.files.entries()) {
     const row = summaryRows.nth(index);
-    await expect(row.getByTestId('letibot-file-counts-added')).toHaveText(`+${file.added}`);
-    await expect(row.getByTestId('letibot-file-counts-removed')).toHaveText(`-${file.removed}`);
+    await expect(row.getByTestId('file-change-counts-added')).toHaveText(`+${file.added}`);
+    await expect(row.getByTestId('file-change-counts-removed')).toHaveText(`-${file.removed}`);
     // A file whose diff is on the page is a button that opens it; here every one is.
     await expect(row).toHaveRole('button');
   }
@@ -448,23 +446,23 @@ test('a diff card shows what the golden says, and its summary jumps back to it',
 
     // The last card's whole diff is what the copy button puts on the clipboard, folded or not.
     const { tool } = GOLDENS.write;
-    const card = s.page.getByTestId('letibot-diff').last();
-    await card.getByTestId('letibot-diff-copy').click();
+    const card = s.page.getByTestId('file-diff').last();
+    await card.getByTestId('file-diff-copy').click();
     const copied = await s.page.evaluate(() => navigator.clipboard.readText());
     const edit = tool.edits[tool.edits.length - 1];
     expect(copied.split('\n')[0]).toBe(edit.created ? '--- /dev/null' : `--- a/${edit.path}`);
     expect(copied.split('\n')[1]).toBe(`+++ b/${edit.path}`);
     expect(copied).toContain(hunkHeader(edit.hunks[0]));
-    await expect(card.getByTestId('letibot-diff-copy')).toHaveAttribute('aria-label', 'Copied');
+    await expect(card.getByTestId('file-diff-copy')).toHaveAttribute('aria-label', 'Copied');
 
     // A summary row opens its file's diff, all of it, and moves focus to the card's header.
     const first = GOLDENS.write.tool.edits[0];
-    const target = s.page.locator(`[data-testid="letibot-diff"][data-file-path="${first.path}"]`);
-    await target.getByTestId('letibot-diff-header').click();
+    const target = s.page.locator(`[data-testid="file-diff"][data-file-path="${first.path}"]`);
+    await target.getByTestId('file-diff-header').click();
     await expect(target).toHaveAttribute('data-open', 'false');
-    await s.page.getByTestId('letibot-file-row').first().click();
+    await s.page.getByTestId('file-change-row').first().click();
     await expect(target).toHaveAttribute('data-open', 'true');
-    await expect(target.getByTestId('letibot-diff-header')).toBeFocused();
+    await expect(target.getByTestId('file-diff-header')).toBeFocused();
     await expectAlive(s);
   } finally {
     await mock.dispose();
@@ -481,7 +479,7 @@ test('the long diff a spec seeds: cut at a line, cut by the head, and not applie
   try {
     await openChat(s, seats!.long);
     // The fence is version 2: the keys it adds change nothing in the cards.
-    const cards = s.page.getByTestId('letibot-diff');
+    const cards = s.page.getByTestId('file-diff');
     await expect(cards).toHaveCount(LONG_EDITS.length);
     const long = cards.nth(0);
     const created = cards.nth(1);
@@ -489,30 +487,28 @@ test('the long diff a spec seeds: cut at a line, cut by the head, and not applie
 
     await expect(long).toHaveAttribute('data-file-path', DEEP_PATH);
     await expect(long).toHaveAttribute('data-applied', 'false');
-    await expect(long.getByTestId('letibot-diff-note')).toHaveText(
+    await expect(long.getByTestId('file-diff-note')).toHaveText(
       'Not applied: old text not found in the file; nothing was written',
     );
-    await expect(long.getByTestId('letibot-diff-truncated')).toHaveText(
+    await expect(long.getByTestId('file-diff-truncated')).toHaveText(
       'Diff truncated - open the file to see all',
     );
     // Both notes sit above the lines; the lines come under them, cut at the twelfth.
-    const body = long.getByTestId('letibot-diff-body');
+    const body = long.getByTestId('file-diff-body');
     await expect(body.locator(':scope > [role="note"]')).toHaveCount(2);
     await expect(body.locator('[role="note"]').nth(0)).toHaveAttribute(
       'data-testid',
-      'letibot-diff-note',
+      'file-diff-note',
     );
-    await expect(long.getByTestId('letibot-diff-line')).toHaveCount(COLLAPSED_LINES);
-    await expect(long.getByTestId('letibot-diff-show-all')).toHaveText(
+    await expect(long.getByTestId('file-diff-line')).toHaveCount(COLLAPSED_LINES);
+    await expect(long.getByTestId('file-diff-show-all')).toHaveText(
       `Show all ${linesOf(LONG_EDITS[0]).length} lines`,
     );
     // The one hunk header shown is the first hunk's; the second hunk waits behind the control.
-    await expect(long.getByTestId('letibot-diff-hunk')).toHaveText(
-      hunkHeader(LONG_EDITS[0].hunks[0]),
-    );
+    await expect(long.getByTestId('file-diff-hunk')).toHaveText(hunkHeader(LONG_EDITS[0].hunks[0]));
 
     // The long line scrolls inside the diff's own box, and the page does not scroll sideways.
-    const box = long.getByTestId('letibot-diff-scroll');
+    const box = long.getByTestId('file-diff-scroll');
     const geometry = await box.evaluate((el) => ({
       scrollWidth: el.scrollWidth,
       clientWidth: el.clientWidth,
@@ -524,22 +520,26 @@ test('the long diff a spec seeds: cut at a line, cut by the head, and not applie
     );
     expect(geometry.page, 'the page itself stays put').toBeLessThanOrEqual(geometry.viewport);
 
-    await long.getByTestId('letibot-diff-show-all').click();
-    await expect(long.getByTestId('letibot-diff-line')).toHaveCount(linesOf(LONG_EDITS[0]).length);
-    await expect(long.getByTestId('letibot-diff-hunk')).toHaveText(
+    await long.getByTestId('file-diff-show-all').click();
+    await expect(long.getByTestId('file-diff-line')).toHaveCount(linesOf(LONG_EDITS[0]).length);
+    await expect(long.getByTestId('file-diff-hunk')).toHaveText(
       LONG_EDITS[0].hunks.map(hunkHeader),
     );
 
     // The second file is a new one: every line an addition, no line on the old side.
     await expect(created).toHaveAttribute('data-created', 'true');
     await expect(created.getByText('new file')).toBeVisible();
-    await expect(created.getByTestId('letibot-diff-hunk')).toHaveText('@@ -0,0 +1,3 @@');
-    await expect(
-      created.locator('[data-testid="letibot-diff-gutter"][data-side="old"]'),
-    ).toHaveText(['', '', '']);
-    await expect(
-      created.locator('[data-testid="letibot-diff-gutter"][data-side="new"]'),
-    ).toHaveText(['1', '2', '3']);
+    await expect(created.getByTestId('file-diff-hunk')).toHaveText('@@ -0,0 +1,3 @@');
+    await expect(created.locator('[data-testid="file-diff-gutter"][data-side="old"]')).toHaveText([
+      '',
+      '',
+      '',
+    ]);
+    await expect(created.locator('[data-testid="file-diff-gutter"][data-side="new"]')).toHaveText([
+      '1',
+      '2',
+      '3',
+    ]);
     await expectAlive(s);
   } finally {
     await mock.dispose();
