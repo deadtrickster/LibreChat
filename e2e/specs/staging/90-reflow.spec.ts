@@ -571,7 +571,7 @@ const FEATURES: Feature[] = [
     live: true,
     cards: {},
     arrange: (page) => setToolExpanded(page, true),
-    surface: (page) => page.getByTestId('letibot-tool-payload').first(),
+    surface: (page) => page.getByTestId('tool-payload').first(),
     layers: chatLayers,
   },
   {

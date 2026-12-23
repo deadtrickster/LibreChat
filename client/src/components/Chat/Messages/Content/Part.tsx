@@ -393,6 +393,9 @@ const renderDefaultTool: ToolRenderer = ({
     name={toolCall.name || ''}
     toolCallId={toolCallId}
     output={toolCall.output ?? ''}
+    truncated={toolCall.truncated === true}
+    bytes={toolCall.bytes}
+    payloadRef={toolCall.payloadRef}
     initialProgress={toolCall.progress ?? 0.1}
     isSubmitting={isSubmitting}
     attachments={attachments}

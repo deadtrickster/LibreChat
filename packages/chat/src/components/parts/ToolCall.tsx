@@ -31,6 +31,7 @@ import { useToolPreparation } from './preparation';
 import { useFailedReveal } from './reveal';
 import { TOOL_ROW_CLASSES } from './rows';
 import { ToolAuthWarning } from './auth';
+import ToolPayload from './ToolPayload';
 
 const INFO_PANEL_CLASS = `${toolPanelSpacingClassName} border-border-light bg-surface-secondary overflow-hidden rounded-lg border`;
 
@@ -45,6 +46,12 @@ export type ToolCallProps = {
   output?: string | null;
   /** What the expanded panel holds, when the caller draws its own; absent uses the host's. */
   infoBody?: ReactNode;
+  /** The part is a preview of a longer call (see `PartMetadata.truncated`). */
+  truncated?: boolean;
+  /** Bytes of the whole output the preview stands for. */
+  bytes?: number;
+  /** What reads the whole call back; the panel offers `Load full` for it. */
+  payloadRef?: string;
   attachments?: TAttachment[];
   auth?: string;
   hideAttachments?: boolean;
@@ -67,6 +74,9 @@ export default function ToolCall({
   args: _args = '',
   output,
   infoBody,
+  truncated = false,
+  bytes,
+  payloadRef,
   attachments,
   auth,
   hideAttachments = false,
@@ -253,6 +263,9 @@ export default function ToolCall({
 
   const [expandedInfo, setShowInfo] = useToolExpansion(
     soleTool ? hasInfo : (output?.length ?? 0) > 0,
+    /* A previewed call draws the payload panel's own control: the whole is read when the reader
+       asks, not when the card opens. */
+    !(infoBody == null && truncated),
   );
   /** A generated title can replace even a named MCP or action row. */
   const generatedLabel = useContext(GeneratedToolLabelContext);
@@ -269,7 +282,7 @@ export default function ToolCall({
     (hasToolParams(args) || hasRenderableOutput(output));
   const showInfo = bare || expandedInfo;
   /** A bare panel is open without the reader expanding it, so it asks for the stored part too. */
-  useToolContentRequest(bare);
+  useToolContentRequest(bare && !(infoBody == null && truncated));
   const { style: expandStyle, ref: expandRef } = useExpandCollapse(showInfo);
   const rowRef = useRowHandoff(bare);
   const revealBareFailure = useCallback(
@@ -513,7 +526,18 @@ export default function ToolCall({
         <div className="min-h-0 overflow-hidden" ref={expandRef}>
           {hasInfo && shouldRenderBody && (
             <div className={INFO_PANEL_CLASS}>
-              {infoBody ?? renderInfo({ input: args ?? '', output, name })}
+              {infoBody ??
+                (truncated ? (
+                  <ToolPayload
+                    args={_args}
+                    output={output}
+                    truncated={truncated}
+                    bytes={bytes}
+                    payloadRef={payloadRef}
+                  />
+                ) : (
+                  renderInfo({ input: args ?? '', output, name })
+                ))}
             </div>
           )}
         </div>
