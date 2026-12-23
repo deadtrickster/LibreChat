@@ -1168,6 +1168,12 @@ class Handler(BaseHTTPRequestHandler):
         # A web push POST is checked by its headers (content-encoding, Authorization: vapid …).
         if self.path.split("?")[0].startswith("/push"):
             entry["headers"] = {k.lower(): v for k, v in self.headers.items()}
+        # A model call is checked for its one scheduling header: the mark a background call
+        # (title, memory, summary) carries and a chat turn does not. Nothing else is kept.
+        if self.path.split("?")[0].endswith("/chat/completions"):
+            entry["headers"] = {
+                k.lower(): v for k, v in self.headers.items() if k.lower() == "x-llama-priority"
+            }
         # A card value never enters the log a spec reads: only whether one was sent.
         if self.path.split("?")[0] == "/head/v1/cards/secret" and isinstance(body, dict):
             entry["body"] = {
