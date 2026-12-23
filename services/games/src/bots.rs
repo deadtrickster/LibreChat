@@ -7,6 +7,13 @@
 //! times out or answers illegally does not fail the human move that
 //! triggered it: the error is logged and the bot passes, leaving the
 //! match waiting (a person can always resign).
+//!
+//! A batch of bot moves is bounded. When it fills up while a cpu seat still
+//! holds the move, no person is waiting behind it, so the match is handed to
+//! `spawn_continuation` and plays itself out off the request, under the same
+//! per-match queue.
+
+use std::sync::Arc;
 
 use serde_json::Value;
 
@@ -21,6 +28,10 @@ use crate::views;
 /// another bot turn cannot spin the loop.
 const MAX_BOT_MOVES_PER_TRIGGER: usize = 16;
 
+/// How many batches a self-driving match may take before the service stops
+/// pushing it. Thirty-two is 512 plies: longer than any chess game played.
+const MAX_CONTINUATION_BATCHES: usize = 32;
+
 /// The edge of a match while one request works on it: the state at `seq`
 /// and the status that goes with it. Bots move it forward one commit at a
 /// time and the caller reads it back.
@@ -32,8 +43,68 @@ pub struct Progress {
 }
 
 /// Advance the match past cpu turns and settle the end. Never fails the
-/// move that triggered it.
+/// move that triggered it. The answer says whether the batch filled up: a
+/// cpu seat that moved sixteen times in a row still has the move, and the
+/// caller should hand the match to `spawn_continuation` rather than make a
+/// person wait out a whole game inside one request.
 pub fn advance(
+    st: &AppState,
+    match_id: &str,
+    cg: &CompiledGame,
+    seats: &[Seat],
+    prog: &mut Progress,
+) -> bool {
+    let before = prog.seq;
+    advance_batch(st, match_id, cg, seats, prog);
+    prog.seq - before >= MAX_BOT_MOVES_PER_TRIGGER as i64
+}
+
+/// Read a match back as the edge a batch works from. None when there is
+/// nothing to advance: gone, or not playing.
+fn position(st: &AppState, match_id: &str) -> Option<(Arc<CompiledGame>, Vec<Seat>, Progress)> {
+    let m = st.store.get_match(match_id).ok()??;
+    if m.status != "playing" {
+        return None;
+    }
+    let cg = st.compiled(&m.game_id, m.version).ok()?;
+    let seats = st.store.list_seats(match_id).ok()?;
+    Some((
+        cg,
+        seats,
+        Progress {
+            state: m.snapshot,
+            seq: m.seq,
+            status: m.status,
+        },
+    ))
+}
+
+/// A match whose cpu seats played a whole batch and still hold the move has
+/// no person waiting behind them, so it plays itself: the same bounded
+/// batches, off the request that started it, under the match's own queue.
+/// It stops the moment a person is owed a turn, the match ends, or a bot
+/// fails to answer - the same rules that end a batch inside a request.
+pub fn spawn_continuation(st: &AppState, match_id: &str) {
+    let st = st.clone();
+    let match_id = match_id.to_owned();
+    tokio::task::spawn_blocking(move || {
+        for _ in 0..MAX_CONTINUATION_BATCHES {
+            let queue = st.queue(&match_id);
+            let _g = queue.lock().unwrap_or_else(|p| p.into_inner());
+            let Some((cg, seats, mut prog)) = position(&st, &match_id) else {
+                return;
+            };
+            if !advance(&st, &match_id, &cg, &seats, &mut prog) {
+                return;
+            }
+        }
+        eprintln!(
+            "bots: match {match_id} was still playing after {MAX_CONTINUATION_BATCHES} batches; it waits for a person"
+        );
+    });
+}
+
+fn advance_batch(
     st: &AppState,
     match_id: &str,
     cg: &CompiledGame,
