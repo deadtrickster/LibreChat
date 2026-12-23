@@ -1,12 +1,13 @@
 import { useCallback, useMemo, memo } from 'react';
 import { Constants } from 'librechat-data-provider';
 import type { TMessage } from 'librechat-data-provider';
-import type { NamedExoticComponent } from 'react';
+import type { NamedExoticComponent, ReactNode } from 'react';
 import type { TMessageProps, TMessageChatContext } from '../../react/messages/types';
 import type { MessageIconData } from '../../react/messages/host';
 import { areMessageFieldsEqual, isSameTailRelation } from '../../react/messages/equal';
 import useContentMetadata from '../../react/messages/useContentMetadata';
 import ToolCallLimitNotice from '../parts/ToolCallLimitNotice';
+import LetibotNoReply, { isSilentLetibotTurn } from '../parts/LetibotNoReply';
 import ResumeAuthorHeader from '../parts/ResumeAuthorHeader';
 import { useMessagesHost } from '../../react/messages/host';
 import useMessageActions from './useMessageActions';
@@ -144,6 +145,20 @@ const ContentRender: NamedExoticComponent<ContentRenderProps> = memo(function Co
     return null;
   }
 
+  /** Two message-level outcomes ride the row's notice slot rather than `ContentParts`, which also
+   *  serves surfaces that have no message row behind them: a turn that ran out of agent steps, and
+   *  a letibot turn saved with no parts at all, where nothing a part could render exists. */
+  let notice: ReactNode;
+  if (
+    msg.unfinished === true &&
+    !isSubmitting &&
+    msg.finish_reason === Constants.TOOL_CALL_LIMIT_FINISH_REASON
+  ) {
+    notice = <ToolCallLimitNotice message={msg} />;
+  } else if (isSilentLetibotTurn(msg, isSubmitting, conversation?.endpoint)) {
+    notice = <LetibotNoReply />;
+  }
+
   return (
     <ContentRow
       message={msg}
@@ -191,17 +206,7 @@ const ContentRender: NamedExoticComponent<ContentRenderProps> = memo(function Co
           ? host.renderPrivateText({ message: msg })
           : undefined
       }
-      notice={
-        /** A turn that ran out of agent steps is incomplete, not broken. Rendered
-         *  here rather than inside `ContentParts` because it is a message-level
-         *  outcome, and `ContentParts` also serves surfaces (subagent panels,
-         *  search) that have no message row behind them. */
-        msg.unfinished === true &&
-        !isSubmitting &&
-        msg.finish_reason === Constants.TOOL_CALL_LIMIT_FINISH_REASON ? (
-          <ToolCallLimitNotice message={msg} />
-        ) : undefined
-      }
+      notice={notice}
     />
   );
 }, areContentRenderPropsEqual);

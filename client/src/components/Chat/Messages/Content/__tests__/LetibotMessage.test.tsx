@@ -4,6 +4,9 @@ import { ChatContext, MessageContext } from '@librechat/chat/react';
 import LetibotMessage from '../LetibotMessage';
 
 jest.mock('@librechat/chat/components', () => ({
+  /** Only the native tool row is stood in for; the no-reply line is the shared one, so this spec
+   *  reads the copy a reader reads. */
+  ...jest.requireActual('@librechat/chat/components'),
   ToolCall: (props: {
     name: string;
     args: string;

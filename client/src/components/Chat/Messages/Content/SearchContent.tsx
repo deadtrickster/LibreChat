@@ -2,6 +2,7 @@ import { Suspense, useMemo, Fragment } from 'react';
 import { DelayedRender } from '@librechat/client';
 import { ContentTypes } from 'librechat-data-provider';
 import { MessagePartIndex } from '@librechat/chat/react';
+import { LetibotNoReply, isSilentLetibotTurn } from '@librechat/chat/components';
 import type {
   Agents,
   TMessage,
@@ -117,6 +118,12 @@ const SearchContent = ({
   /** A failed row persists its failure as text, which only the error dispatcher can read. */
   if (message.error === true) {
     return <ErrorMessage message={message} text={message.text ?? ''} />;
+  }
+
+  /** A letibot turn saved with no parts has nothing for the markdown fallback to say, and the
+   *  reader is owed one line that the session ended without a reply. */
+  if (isSilentLetibotTurn(message, false)) {
+    return <LetibotNoReply />;
   }
 
   return (
