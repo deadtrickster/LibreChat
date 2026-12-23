@@ -82,7 +82,7 @@ fn the_bot_search_fits_the_deadline_up_to_the_cap_it_ships() {
         ms.sort_by(|a, b| a.partial_cmp(b).unwrap());
         let p50 = ms[ms.len() / 2];
         // The 95th percentile of twenty samples is the second worst of them.
-        let p95 = ms[(ms.len() * 95 + 99) / 100 - 1];
+        let p95 = ms[(ms.len() * 95).div_ceil(100) - 1];
         let max = ms[ms.len() - 1];
         if misses == 0 && p95 < SLOW_DEADLINE.as_secs_f64() * 1000.0 {
             fits.push(level);

@@ -170,7 +170,7 @@ fn every_template_has_a_shape_and_a_setup() {
             t.slug
         );
         assert!(
-            m["moves"].as_object().unwrap().len() > 0,
+            !m["moves"].as_object().unwrap().is_empty(),
             "{}: declares its moves",
             t.slug
         );
