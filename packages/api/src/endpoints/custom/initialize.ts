@@ -16,6 +16,7 @@ import type {
 } from '~/types';
 import { getLLMConfig as getAnthropicLLMConfig } from '~/endpoints/anthropic/llm';
 import { resolveModelTransportTimeouts } from '~/agents/config';
+import { withBackgroundPriority } from '~/endpoints/priority';
 import { extractDefaultParams } from '~/endpoints/openai/llm';
 import { isUserProvided, checkUserKeyExpiry } from '~/utils';
 import { withSupportedEffort } from '~/endpoints/reasoning';
@@ -145,6 +146,7 @@ function buildAnthropicCustomConfig({
   endpointConfig,
   userProvidesURL,
   allowedAddresses,
+  background,
 }: {
   apiKey: string;
   baseURL: string;
@@ -153,6 +155,7 @@ function buildAnthropicCustomConfig({
   endpointConfig: Partial<TEndpoint>;
   userProvidesURL: boolean;
   allowedAddresses?: string[] | null;
+  background?: boolean;
 }): InitializeResultBase {
   const result = getAnthropicLLMConfig(apiKey, {
     modelOptions,
@@ -161,7 +164,11 @@ function buildAnthropicCustomConfig({
     reverseProxyUrl: baseURL,
     baseURLIsUserProvided: userProvidesURL,
     allowedAddresses,
-    headers: userProvidesURL ? undefined : endpointConfig.headers,
+    headers: withBackgroundPriority({
+      baseURL,
+      headers: userProvidesURL ? undefined : endpointConfig.headers,
+      background,
+    }),
     addParams: endpointConfig.addParams,
     dropParams: endpointConfig.dropParams,
     /** Apply admin `customParams.paramDefinitions` defaults (e.g. promptCache,
@@ -344,6 +351,7 @@ export async function initializeCustom(
     allowedAddresses: appConfig?.endpoints?.allowedAddresses,
     transportTimeouts: resolveModelTransportTimeouts(appConfig?.endpoints?.agents),
     proxy: PROXY ?? null,
+    background: params.background === true,
     ...customOptions,
   };
 
@@ -362,6 +370,7 @@ export async function initializeCustom(
       endpointConfig,
       userProvidesURL,
       allowedAddresses: appConfig?.endpoints?.allowedAddresses,
+      background: params.background === true,
     });
     options.endpointTokenConfig = endpointTokenConfig;
   } else {

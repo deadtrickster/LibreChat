@@ -3458,6 +3458,8 @@ class AgentClient extends BaseClient {
         codeEnvAvailable: memoryCodeEnabled && memoryToolGrants?.runCode === true,
         statefulSessionsAvailable: memoryCapabilities.has(AgentCapabilities.stateful_code_sessions),
         useChatProjectContext: false,
+        /** Extraction is background work: its calls queue behind the person's turn. */
+        background: true,
         /** A saved memory agent may itself link its instructions to a native
          *  prompt group; without a resolver `initializeAgent` falls back to
          *  empty instructions for it. This path never counts a generation —
@@ -6283,6 +6285,8 @@ class AgentClient extends BaseClient {
         getUserKey: db.getUserKey,
         getUserKeyValues: db.getUserKeyValues,
       },
+      /** Nobody waits on a title: a self-hosted title model takes this call last. */
+      background: true,
     });
 
     let provider = options.provider ?? titleProviderConfig.overrideProvider ?? agent.provider;

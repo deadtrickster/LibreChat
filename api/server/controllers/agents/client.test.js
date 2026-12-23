@@ -9530,6 +9530,26 @@ describe('AgentClient - titleConvo', () => {
       );
     });
 
+    it('initializes the memory agent as background work', async () => {
+      mockCheckAccess.mockResolvedValue(true);
+      mockInitializeAgent.mockResolvedValue({
+        ...mockAgent,
+        provider: EModelEndpoint.openAI,
+      });
+      mockCreateMemoryProcessor.mockResolvedValue([undefined, jest.fn()]);
+
+      client = new AgentClient(mockOptions);
+      client.conversationId = 'convo-123';
+      client.responseMessageId = 'response-123';
+
+      await client.useMemory();
+
+      expect(mockInitializeAgent).toHaveBeenCalledWith(
+        expect.objectContaining({ background: true }),
+        expect.any(Object),
+      );
+    });
+
     it('passes the shared linked-instructions resolver, without recording usage, so a linked memory agent still resolves its instructions', async () => {
       mockCheckAccess.mockResolvedValue(true);
       mockInitializeAgent.mockResolvedValue({
@@ -11749,5 +11769,68 @@ describe('seedContextMeta', () => {
 
     client.seedContextMeta(undefined);
     expect(client.contextMeta).toBeUndefined();
+  });
+});
+
+describe('background priority marking', () => {
+  function makeTitleClient(config) {
+    const client = new AgentClient({
+      req: { user: { id: 'user-123' }, body: { model: 'gpt-4' }, config },
+      res: {},
+      agent: {
+        id: 'agent-123',
+        endpoint: EModelEndpoint.openAI,
+        provider: EModelEndpoint.openAI,
+        model_parameters: { model: 'gpt-4' },
+      },
+      endpointTokenConfig: {},
+    });
+    client.run = { generateTitle: jest.fn().mockResolvedValue({ title: 'A title' }) };
+    client.responseMessageId = 'response-123';
+    client.conversationId = 'convo-123';
+    client.contentParts = [{ type: 'text', text: 'hello' }];
+    client.recordCollectedUsage = jest.fn().mockResolvedValue();
+    return client;
+  }
+
+  function titleConfig(customEndpoint) {
+    return {
+      endpoints: {
+        all: { titleConvo: true, titleEndpoint: customEndpoint.name, titleModel: 'qwen-title' },
+        custom: [customEndpoint],
+      },
+    };
+  }
+
+  it('marks a title model call to a self-hosted endpoint as background', async () => {
+    const client = makeTitleClient(
+      titleConfig({
+        name: 'Titles',
+        apiKey: 'local-key',
+        baseURL: 'http://10.0.0.7:8080/v1',
+        models: { fetch: false, default: ['qwen-title'] },
+      }),
+    );
+
+    await client.titleConvo({ text: 'hello', abortController: new AbortController() });
+
+    const { clientOptions } = client.run.generateTitle.mock.calls[0][0];
+    expect(clientOptions.configuration.defaultHeaders['X-Llama-Priority']).toBe('batch');
+  });
+
+  it('never marks a title model call to a cloud endpoint', async () => {
+    const client = makeTitleClient(
+      titleConfig({
+        name: 'Titles',
+        apiKey: 'cloud-key',
+        baseURL: 'https://api.deepseek.com/v1',
+        models: { fetch: false, default: ['qwen-title'] },
+      }),
+    );
+
+    await client.titleConvo({ text: 'hello', abortController: new AbortController() });
+
+    const { clientOptions } = client.run.generateTitle.mock.calls[0][0];
+    expect(clientOptions.configuration?.defaultHeaders?.['X-Llama-Priority']).toBeUndefined();
   });
 });

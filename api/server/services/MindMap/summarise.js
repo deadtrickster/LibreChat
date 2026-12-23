@@ -97,6 +97,8 @@ async function resolveLlm(user, endpoint, model) {
     endpoint,
     model_parameters: { model },
     db: { getUserKey: db.getUserKey, getUserKeyValues: db.getUserKeyValues },
+    /** A mind-map summary is built while nobody is reading it. */
+    background: true,
   });
   const llmConfig = {
     ...options.llmConfig,

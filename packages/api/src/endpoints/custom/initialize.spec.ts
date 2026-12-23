@@ -876,3 +876,25 @@ describe('initializeCustom: stored reasoning effort', () => {
     );
   });
 });
+
+describe('initializeCustom – background priority flag', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+  });
+
+  it('passes background: true to the OpenAI client config for a background call', async () => {
+    const params = { ...createParams({ baseURL: 'http://10.0.0.7:8090/v1' }), background: true };
+
+    await initializeCustom(params);
+
+    expect(mockGetOpenAIConfig.mock.calls[0][1].background).toBe(true);
+  });
+
+  it('leaves an interactive call unmarked', async () => {
+    const params = createParams({ baseURL: 'http://10.0.0.7:8090/v1' });
+
+    await initializeCustom(params);
+
+    expect(mockGetOpenAIConfig.mock.calls[0][1].background).toBe(false);
+  });
+});
