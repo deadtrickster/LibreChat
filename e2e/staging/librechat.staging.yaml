@@ -75,13 +75,13 @@ mcpServers:
     timeout: 60000
     initTimeout: 15000
     requiresOAuth: false
-  # Adults only: spec 40 checks a USER never sees it and cannot call it.
+  # Adults only: spec 45 checks a USER never sees it and cannot call it.
   home:
     type: streamable-http
     url: http://mock:8000/home/mcp
     title: Home
     roles: ['ADMIN', 'ADULT']
-    # The mock sends no tool titles; spec 40 checks the chat shows these instead of the ids.
+    # The mock sends no tool titles; spec 45 checks the chat shows these instead of the ids.
     toolTitles:
       fan_status: 'Read the fan'
       fan_set: 'Set the fan speed'
