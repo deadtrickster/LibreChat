@@ -262,7 +262,9 @@ async function settleMedia(page: Page) {
   await expect(rows.first()).toBeVisible();
   const images = page.locator('[data-testid="attachment-images"] button[aria-label^="View "] img');
   for (const img of await images.all()) {
-    await expect(img).toHaveJSProperty('complete', true, { timeout: 30_000 });
+    await expect
+      .poll(() => img.evaluate((el) => (el as HTMLImageElement).naturalWidth), { timeout: 30_000 })
+      .toBeGreaterThan(0);
   }
   const videos = page.locator('[data-testid="attachment-media"] video');
   for (const video of await videos.all()) {
