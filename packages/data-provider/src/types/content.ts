@@ -262,7 +262,84 @@ export type SteerContentPart = {
   quotes?: string[];
 };
 
+/** What a card asks for: a clarification, permission for a tool, or a value kept nowhere. */
+export type CardKind = 'question' | 'permission' | 'value';
+
+/** One selectable answer on a card: numbered, labelled, and either enabled or spent. */
+export type CardChoice = {
+  /** The 1-based number the card shows and accepts as a digit key. */
+  number: number;
+  label: string;
+  /** The opaque value sent back for this choice (native option value; remote option id when the
+   *  head named one). Null when the choice is answered by its number alone. */
+  optionId: string | null;
+  /** Remote option kind (e.g. `allow_always`), or `choice`. */
+  kind: string;
+  disabled: boolean;
+};
+
+/** How a card stands: still arriving, waiting for an answer, or settled history. */
+export type CardDecisionStatus = 'streaming' | 'open' | 'answered';
+
+export type CardDecision = {
+  /** The id an answer names the card by: a remote `req_id` or a native `actionId`; '' unknown. */
+  id: string;
+  status: CardDecisionStatus;
+  /** What settled it: the chosen label or the free reply. Never a value card's value. */
+  answer: string;
+  /** How/where it settled, when the source said (e.g. answered in a terminal head). */
+  note?: string;
+};
+
+/** One question of a native ask batch: the answer key, its prompt, and its own options. */
+export type CardQuestion = {
+  /** The answer key the resume route names this question by. */
+  id: string;
+  header: string;
+  body: string;
+  because: string;
+  options: CardChoice[];
+  multiSelect: boolean;
+  /** The free-form answer's own placeholder, when the model gave one (e.g. `Other`). */
+  otherLabel?: string;
+};
+
+/**
+ * One actionable card, whatever raised it. A remote card fence and a native `ask_user_question`
+ * or tool approval all normalize into this, so one component draws the transcript's line and the
+ * pinned dock's body, one keyboard drives it, and one function sends its answer.
+ */
+export type CardPayload = {
+  kind: CardKind;
+  title: string;
+  body: string;
+  /** Why the card asks (a reason line), when the source has one. */
+  because: string;
+  /** What the card is about (a target path or tool), shown apart from the body. */
+  target: string;
+  options: CardChoice[];
+  optionsNote: string;
+  /** The card offers a free-text reply field. */
+  reply: boolean;
+  /** The reply is the card's own answer rather than an addition (remote free_text). */
+  freeText: boolean;
+  /** A value card hides what is typed unless the source said not to. */
+  masked: boolean;
+  decision: CardDecision;
+  /**
+   * A native ask batch carries every question; a card with one question (or a remote card)
+   * leaves it out and the top-level fields are the question.
+   */
+  questions?: CardQuestion[];
+};
+
+export type CardContentPart = {
+  type: ContentTypes.CARD;
+  card: CardPayload;
+} & ContentMetadata;
+
 export type TMessageContentParts =
+  | CardContentPart
   | ({
       type: ContentTypes.ERROR;
       text?: string | TextData;

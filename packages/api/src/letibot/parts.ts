@@ -4,11 +4,18 @@
  * This module is the repository's one reader of the fence format, for a live stream and for a
  * stored message alike. Nothing consumes it yet: P2 wires it into the run, P3 into the read path.
  *
- * TODO(P4/P5): promote `card` and `notice` into `ContentTypes`, and move the tool part's metadata
- * fields onto `PartMetadata`, once the client's exhaustive enum maps are updated with them.
+ * `card` is `ContentTypes.CARD` (promoted in P4); `notice` is still a mapper-local literal until
+ * P5 promotes it, and the tool part's metadata fields move onto `PartMetadata` in P2.
  */
 import { ContentTypes, ToolCallTypes } from 'librechat-data-provider';
-import type { TAttachment } from 'librechat-data-provider';
+import type {
+  CardChoice,
+  CardContentPart,
+  CardDecision,
+  CardKind,
+  CardPayload,
+  TAttachment,
+} from 'librechat-data-provider';
 
 /** Which chat this content belongs to: only a `letibot` chat carries fences. */
 export type LetibotBackend = 'native-agent' | 'letibot';
@@ -51,8 +58,9 @@ export type LetibotPartEdit = {
   note: string;
 };
 
-/** What the model sent the call: an object, or the bounded raw text of one too long to carry. */
-export type LetibotToolArgs = Record<string, unknown> | string;
+/** What the model sent the call: an object, or the bounded raw text of one too long to carry.
+ *  The same alias `tool.ts` exports: not re-exported here so the package index stays unambiguous. */
+type LetibotToolArgs = Record<string, unknown> | string;
 
 /**
  * A tool call part. `name` is the native tool name the renderer registry routes on, while
@@ -87,48 +95,19 @@ export type LetibotTextPart = {
   text: string;
 };
 
-export type LetibotCardKind = 'question' | 'permission' | 'value';
+export type LetibotCardKind = CardKind;
 
-export type LetibotCardChoice = {
-  number: number;
-  label: string;
-  optionId: string | null;
-  kind: string;
-  disabled: boolean;
-};
+export type LetibotCardChoice = CardChoice;
 
 /** How the card stands: a card still streaming is not whole and the dock does not hold it. */
-export type LetibotCardStatus = 'streaming' | 'open' | 'answered';
+export type LetibotCardStatus = CardDecision['status'];
 
-export type LetibotCardDecision = {
-  /** head-api's req id, or '' when neither the fence nor the message's metadata names one. */
-  id: string;
-  status: LetibotCardStatus;
-  answer: string;
-  /** What the head said about how it was answered (e.g. in a terminal head), when it said it. */
-  note?: string;
-};
+export type LetibotCardDecision = CardDecision;
 
-export type LetibotCardPayload = {
-  kind: LetibotCardKind;
-  title: string;
-  body: string;
-  because: string;
-  target: string;
-  options: LetibotCardChoice[];
-  optionsNote: string;
-  reply: boolean;
-  freeText: boolean;
-  /** A value card (`sudo`, `secret`) hides what is typed; a `text` card does not. */
-  masked: boolean;
-  decision: LetibotCardDecision;
-};
+export type LetibotCardPayload = CardPayload;
 
-/** A card part outside the shared `ContentTypes` enum until P4 promotes it. */
-export type LetibotCardPart = {
-  type: 'card';
-  card: LetibotCardPayload;
-};
+/** The shared card part: a question, a permission request, or a value request. */
+export type LetibotCardPart = CardContentPart;
 
 export type LetibotNoticeLevel = 'info' | 'warn' | 'error';
 
@@ -603,7 +582,7 @@ function cardPart(
 ): LetibotCardPart {
   const status = cardStatus(streaming, contract.settled);
   return {
-    type: 'card',
+    type: ContentTypes.CARD,
     card: {
       kind: contract.kind,
       title: contract.title,

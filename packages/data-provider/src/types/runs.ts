@@ -16,6 +16,10 @@ export enum ContentTypes {
   ACTIVITY_LABEL = 'activity_label',
   STEER = 'steer',
   ERROR = 'error',
+  /** An actionable card: a question, a permission request, or a value request. One shape for a
+   *  native ask/approval and a remote session's card, and for its placements (transcript line,
+   *  pinned dock). */
+  CARD = 'card',
 }
 
 export enum StepTypes {
