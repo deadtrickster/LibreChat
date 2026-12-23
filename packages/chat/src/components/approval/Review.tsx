@@ -5,6 +5,7 @@ import { ChevronDown, ChevronUp, ShieldQuestion, TriangleAlert } from 'lucide-re
 import type { MemoExoticComponent, ReactElement, ReactNode, RefObject } from 'react';
 import type { Agents } from 'librechat-data-provider';
 import { approvalPanelOpenFamily, pendingApprovalActionFamily } from '../../react/approval';
+import { getToolDisplayLabel } from '../../core/parts/toolLabels';
 import { buildApprovalPreview, buildApprovalPreviews } from '../../core/parts/approval';
 import { useApprovalContext, useResumeSubmit } from './context';
 import { useComposerOverlay } from '../../react/overlay';
@@ -54,7 +55,9 @@ function previewTitle(
       ? localize('com_ui_review_edit_file', { 0: preview.target })
       : localize('com_ui_review_edit_file_generic');
   }
-  return preview.toolName;
+  /** A tool the review has no shape for still reads as the chat names it; the id the call came
+   *  in under is the heading's tooltip, not its text. */
+  return getToolDisplayLabel(preview.toolName, localize);
 }
 
 export type PendingToolApprovalPanelProps = {
@@ -192,6 +195,7 @@ export const PendingToolApprovalPanel: MemoExoticComponent<
               <div className="mb-2">
                 <h3
                   id={`approval-${request.tool_call_id}`}
+                  title={preview.toolName}
                   className="text-text-primary text-sm font-medium [overflow-wrap:anywhere]"
                 >
                   {reviews.length > 1

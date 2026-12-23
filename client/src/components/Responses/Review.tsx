@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Provider } from 'jotai';
 import { isAxiosError } from 'axios';
 import { Button } from '@librechat/client';
+import { getToolDisplayLabel } from '@librechat/chat';
 import type { ResponseReviewDecision, ResponseReviewView } from 'librechat-data-provider';
 import type { ResumeSubmitTransport } from '~/components/Chat/Messages/Content/ApprovalContext';
 import ApprovalProvider, {
@@ -204,7 +205,10 @@ function Requests({ action }: { action: NonNullable<ResponseReviewView['pendingA
         if (!config) return null;
         return (
           <div key={request.tool_call_id} className="space-y-2">
-            <h2 className="font-semibold">{request.name}</h2>
+            {/* The heading says what the call is; the id it carried is the tooltip. */}
+            <h2 className="font-semibold" title={request.name}>
+              {getToolDisplayLabel(request.name, localize)}
+            </h2>
             <pre className="bg-surface-secondary overflow-auto rounded-lg p-3 text-sm break-words whitespace-pre-wrap">
               {typeof request.arguments === 'string'
                 ? request.arguments

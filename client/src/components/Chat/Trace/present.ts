@@ -1,4 +1,4 @@
-import { parseToolName } from '@librechat/chat';
+import { getToolDisplayLabel, parseToolName } from '@librechat/chat';
 import type { Agent, TTraceRecord, TTraceRecordRole } from 'librechat-data-provider';
 import type { ActivityIndex, ToolCallPreview } from './preview';
 import type { TranslationKeys } from '~/hooks';
@@ -52,10 +52,11 @@ export function presentTool(
   { localize, mcpServerNames }: Pick<PresentationSources, 'localize' | 'mcpServerNames'>,
 ): Pick<RecordPresentation, 'title' | 'caption'> {
   const parsed = parseToolName(name, mcpServerNames);
-  if (parsed.friendlyKey != null) {
-    return { title: localize(parsed.friendlyKey) };
-  }
-  return { title: parsed.toolName, caption: parsed.mcpServer || undefined };
+  /** The label, not the id: `technicalName` already carries the recorded name for the details. */
+  return {
+    title: getToolDisplayLabel(name, localize, mcpServerNames),
+    caption: parsed.mcpServer || undefined,
+  };
 }
 
 function presentToolRound(record: TTraceRecord, sources: PresentationSources): RecordPresentation {
