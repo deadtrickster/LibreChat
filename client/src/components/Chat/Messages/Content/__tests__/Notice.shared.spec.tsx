@@ -38,6 +38,7 @@ const turnFailedNotice: LetibotNotice = {
   text: FAILED,
   since_ms: 0,
   model: '',
+  follow: null,
 };
 
 /** What a notice is to the DOM: its identity, how it is announced, the classes and the slots. */

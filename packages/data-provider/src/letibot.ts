@@ -442,6 +442,7 @@ function stoppedNotice(): LetibotNotice {
     text: LETIBOT_STOPPED_TEXT,
     since_ms: 0,
     model: '',
+    follow: null,
   };
 }
 
