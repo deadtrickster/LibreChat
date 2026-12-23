@@ -439,6 +439,16 @@ def reply_plan(body):
     if "e2e-reason" in low:
         return "Thinking about the e2e request step by step.", "Reasoned answer: 42.", None
 
+    # A turn that ends with nothing to read: the client shows its own line rather than a blank bubble.
+    if "e2e-no-reply" in low:
+        return None, "", None
+
+    if "e2e-notice-only" in low:
+        note = notice_fence(
+            "warn", "context", "The context window is nearly full.", body.get("model") or ""
+        )
+        return None, note, None
+
     snippet = " ".join(user.split())[:80]
     return None, f"Mock reply: {snippet}", None
 
