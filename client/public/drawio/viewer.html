@@ -37,6 +37,9 @@
 		display: block;
 		max-width: none;
 	}
+	#stage.select-mode [data-cell-id] {
+		cursor: pointer;
+	}
 	#error {
 		position: absolute;
 		inset: 0;
@@ -74,6 +77,7 @@
 </script>
 <script src="js/viewer-static.min.js"></script>
 <script src="gestures.js"></script>
+<script src="selection.js"></script>
 <script>
 (function () {
 	var canvas = document.getElementById('canvas');
@@ -84,6 +88,7 @@
 	// The diagram is drawn at its own size and moved by one transform, so zoom and
 	// pan never touch what drawio rendered and never re-render it.
 	var view = { scale: 1, x: 0, y: 0, width: 0, height: 0, fit: 1, loaded: false };
+	var graphRef = null;
 
 	function post(msg) {
 		msg.source = 'drawio-viewer';
@@ -137,9 +142,20 @@
 		return view.width > 0 && view.height > 0;
 	}
 
-	function render(xml, dark) {
+	/** The model drawio read, plain, so the host can list cells of a compressed page too. */
+	function modelXml() {
+		try {
+			return mxUtils.getXml(new mxCodec(mxUtils.createXmlDocument()).encode(graphRef.getModel()));
+		} catch (e) {
+			return null;
+		}
+	}
+
+	function render(xml, dark, keep) {
+		var kept = keep && view.loaded ? { scale: view.scale, x: view.x, y: view.y } : null;
 		errorBox.style.display = 'none';
 		graph.innerHTML = '';
+		graphRef = null;
 		view.loaded = false;
 		var el = document.createElement('div');
 		el.className = 'mxgraph';
@@ -162,8 +178,20 @@
 			tries += 1;
 			if (measure(el)) {
 				view.loaded = true;
-				fit();
-				post({ type: 'rendered', width: view.width, height: view.height });
+				if (kept) {
+					view.scale = kept.scale;
+					view.x = kept.x;
+					view.y = kept.y;
+					apply();
+					post({ type: 'scale', scale: view.scale });
+				} else {
+					fit();
+				}
+				var cells = selection.rendered();
+				post({ type: 'rendered', width: view.width, height: view.height, cells: cells });
+				if (graphRef != null) {
+					post({ type: 'model', xml: modelXml() });
+				}
 				return;
 			}
 			if (tries > 240) {
@@ -174,7 +202,8 @@
 		}
 
 		try {
-			GraphViewer.createViewerForElement(el, function () {
+			GraphViewer.createViewerForElement(el, function (viewer) {
+				graphRef = viewer && viewer.graph ? viewer.graph : null;
 				window.requestAnimationFrame(poll);
 			});
 		} catch (e) {
@@ -197,7 +226,19 @@
 			return;
 		}
 		if (msg.type === 'load') {
-			render(msg.xml, msg.dark === true);
+			render(msg.xml, msg.dark === true, msg.keep === true);
+			return;
+		}
+		if (msg.type === 'select') {
+			selection.setMode(msg.on === true);
+			return;
+		}
+		if (msg.type === 'highlight') {
+			selection.setSelected(msg.ids);
+			return;
+		}
+		if (msg.type === 'resetDrag') {
+			selection.resetDrag();
 			return;
 		}
 		if (!view.loaded) {
@@ -213,6 +254,22 @@
 				fit();
 			}
 		}
+	});
+
+	// Select mode: taps, long-presses, right-clicks and drags of selected shapes go to the host.
+	// Its capture listeners run before the gestures below, so a drag can keep the page still.
+	var selection = DrawioSelection.attach({
+		stage: stage,
+		getGraph: function () {
+			return graphRef;
+		},
+		getScale: function () {
+			return view.scale;
+		},
+		isLoaded: function () {
+			return view.loaded;
+		},
+		post: post
 	});
 
 	// One finger pans, two fingers pinch and pan, double-tap fits, ctrl/command +

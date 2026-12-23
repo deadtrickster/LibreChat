@@ -24,6 +24,17 @@ jest.mock('../DrawioEditorDialog', () => {
   };
 });
 
+/* A diagram in a message is drawn by the selectable view, which needs the store; its own
+ * tests are in selection/__tests__/surfaces.test.tsx. Here it is the plain viewer. */
+jest.mock('../DrawioSelectView', () => {
+  const ReactActual = jest.requireActual<typeof import('react')>('react');
+  const Viewer = jest.requireActual('../DrawioViewer').default;
+  return {
+    __esModule: true,
+    default: ({ xml }: { xml: string }) => ReactActual.createElement(Viewer, { xml }),
+  };
+});
+
 function inMessage(ui: React.ReactElement, over: Record<string, unknown> = {}) {
   return (
     <MessageContext.Provider

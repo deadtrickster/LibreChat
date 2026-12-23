@@ -1,9 +1,12 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Code2, Download, Eye, Pencil, RefreshCw } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Code2, Download, Eye, MousePointerClick, Pencil, RefreshCw } from 'lucide-react';
 import { Spinner } from '@librechat/client';
 import { looksLikeDrawioStream, validateDrawioXml } from '~/utils/drawio';
 import DrawioEditorDialog from './DrawioEditorDialog';
 import DrawioViewer from './DrawioViewer';
+import DrawioSelectView from './DrawioSelectView';
+import type { DrawioSavedReport } from './DrawioSelectView';
+import { isRouted } from '~/selection/store';
 import { useMessageContext } from '~/Providers';
 import { useLocalize } from '~/hooks';
 import cn from '~/utils/cn';
@@ -64,10 +67,18 @@ export default function DrawioCard({
   const streaming = !check.ok && looksLikeDrawioStream(current);
   const displayTitle = title || localize('com_ui_drawio_diagram');
   const canEdit = editable && check.ok && Boolean(resolvedMessageId && resolvedConversationId);
+  /* A diagram in a message can have its cells selected and dragged (S3). */
+  const selectable = canEdit && isRouted(resolvedConversationId);
+  const [selectMode, setSelectMode] = useState(false);
+  const reportRef = useRef<DrawioSavedReport | null>(null);
 
-  const handleSaved = useCallback((next: string) => {
-    setSavedXml(next);
-  }, []);
+  const handleSaved = useCallback(
+    (next: string) => {
+      reportRef.current?.(current, next);
+      setSavedXml(next);
+    },
+    [current],
+  );
 
   const handleDownloadXml = useCallback(() => {
     const url = URL.createObjectURL(new Blob([current], { type: 'application/xml' }));
@@ -90,6 +101,22 @@ export default function DrawioCard({
       >
         {displayTitle}
       </span>
+      {selectable && !streaming && withSourceToggle && !showSource && (
+        <button
+          type="button"
+          className={cn(
+            iconButton,
+            'max-md:min-h-10',
+            selectMode && 'bg-surface-active text-text-primary',
+          )}
+          onClick={() => setSelectMode((on) => !on)}
+          aria-pressed={selectMode}
+          data-testid="drawio-select-toggle"
+        >
+          <MousePointerClick className="size-3.5" aria-hidden="true" />
+          {localize('com_ui_selection_mode')}
+        </button>
+      )}
       {canEdit && (
         <button
           type="button"
@@ -197,9 +224,21 @@ export default function DrawioCard({
       data-testid="drawio-card"
     >
       {renderHeader(true)}
-      {showSource ? (
-        source
-      ) : (
+      {showSource && source}
+      {!showSource && selectable && resolvedConversationId && resolvedMessageId && (
+        <DrawioSelectView
+          xml={current}
+          conversationId={resolvedConversationId}
+          messageId={resolvedMessageId}
+          partIndex={context.partIndex ?? 0}
+          selectMode={selectMode}
+          height={height}
+          fillContainer={fillContainer}
+          reportRef={reportRef}
+          onXml={setSavedXml}
+        />
+      )}
+      {!showSource && !selectable && (
         <DrawioViewer xml={current} fillContainer={fillContainer} height={height} />
       )}
       {editing && (
