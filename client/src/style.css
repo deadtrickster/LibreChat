@@ -1228,6 +1228,20 @@ html:not(.high-contrast) .markdown :is(th, td):last-child {
   text-underline-offset: 2px;
 }
 
+/* A markdown document can sit in a `.not-prose` scope (a tool panel's document output), where the
+ * typography rules below stop. The `.markdown` rules above still size its headings, lists and
+ * tables; an inline code chip was a `.prose` rule alone, so the pane asks for it by its own class. */
+.markdown-pane :where(code):not(pre code) {
+  color: var(--tw-prose-code);
+  font-size: 0.875em;
+  font-weight: var(--theme-inline-code-weight, 600);
+  background-color: rgb(var(--surface-code-inline));
+  padding: 0.125rem 0.25rem;
+  border-radius: 0.35rem;
+  direction: ltr;
+  unicode-bidi: isolate;
+}
+
 .group:hover .group-hover\:visible {
   visibility: visible;
 }
