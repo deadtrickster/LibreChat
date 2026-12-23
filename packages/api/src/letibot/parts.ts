@@ -9,6 +9,9 @@
  */
 import { ContentTypes, ToolCallTypes } from 'librechat-data-provider';
 import type { TAttachment } from 'librechat-data-provider';
+// `tool.ts` is the one declaration of the arguments shape; declaring it twice makes the barrel's
+// `export *` ambiguous.
+import type { LetibotToolArgs } from './tool';
 
 /** Which chat this content belongs to: only a `letibot` chat carries fences. */
 export type LetibotBackend = 'native-agent' | 'letibot';
@@ -50,9 +53,6 @@ export type LetibotPartEdit = {
   hunks: LetibotPartDiffHunk[];
   note: string;
 };
-
-/** What the model sent the call: an object, or the bounded raw text of one too long to carry. */
-export type LetibotToolArgs = Record<string, unknown> | string;
 
 /**
  * A tool call part. `name` is the native tool name the renderer registry routes on, while

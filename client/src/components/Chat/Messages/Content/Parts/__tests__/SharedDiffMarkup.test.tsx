@@ -1,5 +1,6 @@
 import React from 'react';
 import { cleanup, render } from '@testing-library/react';
+import type { LetibotFileDiffContract } from 'librechat-data-provider';
 import FileDiff, {
   fileDiffFromContract,
   fileEditsFromParsed,
@@ -19,7 +20,7 @@ afterEach(cleanup);
 const PATH = 'src/store/index.ts';
 
 /** One replacement, stated the way the head's `letibot-tool` fence states it: snake_case wire. */
-const WIRE = {
+const WIRE: LetibotFileDiffContract = {
   path: PATH,
   created: false,
   added: 1,
