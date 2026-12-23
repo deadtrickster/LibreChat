@@ -127,3 +127,4 @@ export * from './personas';
 export * from './letibot';
 
 export * from './codeSetup';
+export * from './operatorEdit';

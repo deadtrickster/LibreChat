@@ -1,0 +1,220 @@
+import {
+  foldOperatorEdits,
+  buildOperatorEdit,
+  parseProposalMeta,
+  proposalDone,
+  proposalRevert,
+  proposalVersionsFrom,
+  storedProposal,
+  unifiedDiff,
+} from './operatorEdit';
+
+const COMMIT_V1 = 'Fix the login redirect\n\nThe callback dropped the return path.\n';
+const COMMIT_V2 = 'Keep the return path through login\n\nThe callback dropped the return path.\n';
+
+describe('parseProposalMeta', () => {
+  it('reads kind and id in any order', () => {
+    expect(parseProposalMeta('kind=commit id=p1')).toEqual({ kind: 'commit', id: 'p1' });
+    expect(parseProposalMeta('id=p2 kind=pr')).toEqual({ kind: 'pr', id: 'p2' });
+  });
+
+  it('reads a quoted title', () => {
+    expect(parseProposalMeta('kind=reply id=r1 title="Reply to \\"Bob\\""')).toEqual({
+      kind: 'reply',
+      id: 'r1',
+      title: 'Reply to "Bob"',
+    });
+  });
+
+  it('maps aliases and falls back to text for unknown kinds', () => {
+    expect(parseProposalMeta('kind=commit-message id=p1').kind).toBe('commit');
+    expect(parseProposalMeta('kind=pull-request id=p1').kind).toBe('pr');
+    expect(parseProposalMeta('kind=poem id=p1').kind).toBe('text');
+    expect(parseProposalMeta(undefined)).toEqual({ kind: 'text', id: null });
+  });
+
+  it('refuses an id that is not a plain token', () => {
+    expect(parseProposalMeta('kind=text id=<script>').id).toBeNull();
+    expect(parseProposalMeta('kind=text id=' + 'a'.repeat(41)).id).toBeNull();
+  });
+});
+
+describe('unifiedDiff', () => {
+  it('is empty for equal texts', () => {
+    expect(unifiedDiff('a\n', 'a\n', { from: 'a', to: 'b' })).toBe('');
+  });
+
+  it('writes one hunk around a changed line', () => {
+    expect(unifiedDiff(COMMIT_V1, COMMIT_V2, { from: 'p1 v1', to: 'p1 v2' })).toBe(
+      [
+        '--- p1 v1',
+        '+++ p1 v2',
+        '@@ -1,3 +1,3 @@',
+        '-Fix the login redirect',
+        '+Keep the return path through login',
+        ' ',
+        ' The callback dropped the return path.',
+      ].join('\n'),
+    );
+  });
+
+  it('splits far apart changes into hunks with three lines of context', () => {
+    const before = Array.from({ length: 20 }, (_, i) => `line ${i + 1}`).join('\n');
+    const after = before.replace('line 2\n', 'line two\n').replace('line 19', 'line nineteen');
+    const diff = unifiedDiff(before, after, { from: 'a', to: 'b' });
+    expect(diff.match(/^@@ /gm)).toHaveLength(2);
+    expect(diff).toContain('@@ -1,5 +1,5 @@');
+    expect(diff).toContain('@@ -16,5 +16,5 @@');
+  });
+
+  it('handles insertions into and deletions from empty text', () => {
+    expect(unifiedDiff('', 'a\nb\n', { from: 'x', to: 'y' })).toBe(
+      '--- x\n+++ y\n@@ -0,0 +1,2 @@\n+a\n+b',
+    );
+    expect(unifiedDiff('a\n', '', { from: 'x', to: 'y' })).toBe('--- x\n+++ y\n@@ -1 +0,0 @@\n-a');
+  });
+});
+
+describe('buildOperatorEdit', () => {
+  it('builds the artifact edit line artifactd callbacks send', () => {
+    expect(
+      buildOperatorEdit({
+        kind: 'artifact',
+        id: 'note',
+        title: 'Note',
+        file: 'note.md',
+        url: 'https://chat.example/a/note',
+        from: 1,
+        to: 2,
+        diff: '-old\n+new',
+        diffTruncated: true,
+      }),
+    ).toBe(
+      'edited artifact note: Note v1 -> v2\nfile: note.md\nurl: https://chat.example/a/note\n\n-old\n+new\n(diff truncated)',
+    );
+  });
+
+  it('builds the proposal edit line with its diff and final text', () => {
+    const text = buildOperatorEdit({
+      kind: 'proposal',
+      id: 'p1',
+      proposalKind: 'commit',
+      action: 'edited',
+      from: 1,
+      to: 2,
+      before: COMMIT_V1,
+      text: COMMIT_V2,
+    });
+    expect(text).toBe(
+      [
+        'edited proposal p1 (commit) v1 -> v2',
+        '',
+        '```diff',
+        '--- p1 v1',
+        '+++ p1 v2',
+        '@@ -1,3 +1,3 @@',
+        '-Fix the login redirect',
+        '+Keep the return path through login',
+        ' ',
+        ' The callback dropped the return path.',
+        '```',
+        '',
+        'final text:',
+        '```text',
+        'Keep the return path through login',
+        '',
+        'The callback dropped the return path.',
+        '```',
+      ].join('\n'),
+    );
+  });
+
+  it('fences final text longer than any backtick run inside it', () => {
+    const text = buildOperatorEdit({
+      kind: 'proposal',
+      id: 'c1',
+      proposalKind: 'text',
+      action: 'reverted',
+      from: 3,
+      to: 1,
+      text: 'run ```make```\n',
+    });
+    expect(text).toBe(
+      'reverted proposal c1 (text) v3 -> v1\n\nfinal text:\n````text\nrun ```make```\n````',
+    );
+  });
+
+  it('says accepted when Done changed nothing', () => {
+    expect(
+      buildOperatorEdit({
+        kind: 'proposal',
+        id: 'p1',
+        proposalKind: 'commit',
+        action: 'accepted',
+        from: 1,
+        to: 1,
+        text: COMMIT_V1,
+      }),
+    ).toBe('accepted proposal p1 (commit) v1 unchanged');
+  });
+});
+
+describe('proposal versions', () => {
+  const info = { id: 'p1', kind: 'commit' as const };
+
+  it('starts at the model text and restores what the message stored', () => {
+    expect(proposalVersionsFrom(COMMIT_V1)).toEqual({ versions: [COMMIT_V1], current: 1 });
+    expect(proposalVersionsFrom(COMMIT_V1, { versions: [COMMIT_V2], current: 2 })).toEqual({
+      versions: [COMMIT_V1, COMMIT_V2],
+      current: 2,
+    });
+    expect(proposalVersionsFrom(COMMIT_V1, { versions: [COMMIT_V2], current: 9 }).current).toBe(1);
+  });
+
+  it('makes v2, then v3 from v2, then reverts to v1 and edits into v4', () => {
+    let state = proposalVersionsFrom(COMMIT_V1);
+    const first = proposalDone(state, COMMIT_V2, info);
+    expect(first.edit).toMatchObject({ action: 'edited', from: 1, to: 2 });
+    state = first.state;
+
+    const second = proposalDone(state, `${COMMIT_V2}Refs: #12\n`, info);
+    expect(second.edit).toMatchObject({ action: 'edited', from: 2, to: 3 });
+    expect(buildOperatorEdit(second.edit)).toContain('+Refs: #12');
+    state = second.state;
+
+    const back = proposalRevert(state, 1, info);
+    expect(back?.edit).toMatchObject({ action: 'reverted', from: 3, to: 1, text: COMMIT_V1 });
+    state = back!.state;
+    expect(state.current).toBe(1);
+    expect(storedProposal(state, 'commit')).toEqual({
+      kind: 'commit',
+      versions: [COMMIT_V2, `${COMMIT_V2}Refs: #12\n`],
+      current: 1,
+    });
+
+    const fourth = proposalDone(state, 'Short subject\n', info);
+    expect(fourth.edit).toMatchObject({ action: 'edited', from: 1, to: 4, before: COMMIT_V1 });
+  });
+
+  it('accepts unchanged without a new version', () => {
+    const state = proposalVersionsFrom(COMMIT_V1);
+    const done = proposalDone(state, COMMIT_V1, info);
+    expect(done.state).toBe(state);
+    expect(done.edit.action).toBe('accepted');
+  });
+
+  it('refuses a revert to the current or a missing version', () => {
+    const state = proposalVersionsFrom(COMMIT_V1, { versions: [COMMIT_V2], current: 2 });
+    expect(proposalRevert(state, 2, info)).toBeNull();
+    expect(proposalRevert(state, 5, info)).toBeNull();
+  });
+});
+
+describe('foldOperatorEdits', () => {
+  it('puts the typed text first and drops empty typed text', () => {
+    expect(foldOperatorEdits('ship it', ['accepted proposal p1 (commit) v1 unchanged'])).toBe(
+      'ship it\n\naccepted proposal p1 (commit) v1 unchanged',
+    );
+    expect(foldOperatorEdits('  ', ['a', 'b'])).toBe('a\n\nb');
+  });
+});
