@@ -19,6 +19,10 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
 COPY src ./src
 # engine.rs embeds the curated bundle, so the build context needs it too.
 COPY libs ./libs
+# templates.rs and app_view.rs embed these at compile time: a missing
+# directory is a build failure, not a runtime one, which is the good kind.
+COPY templates ./templates
+COPY app ./app
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/usr/local/cargo/git \
     --mount=type=cache,target=/build/target \

@@ -9,6 +9,190 @@ of it; a browser never talks to this service.
 workspace (`[workspace]` in `Cargo.toml`) so the JS build never touches
 it. The binary is `gamesd`.
 
+## Two doors, one set of checks
+
+| door | who uses it | what it can do |
+|---|---|---|
+| REST (`/games`, `/matches`) | the LibreChat api, and a phone through it | the whole surface, including SSE |
+| MCP (`POST /mcp`) | a model in a chat, and the App frame beside its reply | author, test, and open a match to play |
+
+Both run the same pipeline, in the same order, with the same sentences:
+the MCP tools call the functions behind the endpoints
+(`validate_for_create`, `try_start`, `move_under_queue`, `match_summary`)
+rather than a second copy of the rules. A refusal cannot mean one thing
+to a phone and another to a model.
+
+## MCP
+
+The surface is a streamable-HTTP MCP server: one endpoint, JSON-RPC 2.0,
+one request or an array of them per `POST`, `202` for a notification.
+`GET /mcp` answers `405` with one sentence - the fork's client treats a
+missing SSE stream as "this server replies in JSON", which is what
+happens.
+
+The protocol layer is hand-written (`src/mcp.rs`) rather than pulled in
+as `rmcp`: the current release drags 58 crates (cap-std, oauth2,
+jsonwebtoken, jiff, hyper) into a service whose whole dependency list is
+eight, and the protocol surface actually needed is `initialize`, `ping`,
+`tools/list`, `tools/call`, `resources/list`, `resources/read` and the
+two `list` calls that answer empty. Every method a client may send is
+answered, including the ones that answer "that method does not exist
+here, here is what does", because a wrong method name is a model asking
+a question and the answer is what makes the next call right.
+
+### Identity
+
+The MCP surface is **closed until a token file is configured**
+(`--mcp-token-file`, or `GAMES_MCP_TOKEN_FILE` pointing at one). An
+empty or missing file is a startup failure rather than a silent default,
+and with no file at all `POST /mcp` answers `404` with the name of the
+setting that opens it.
+
+A request then carries:
+
+| header | what it is |
+|---|---|
+| `Authorization` | the service token, with or without the `Bearer ` prefix; compared in constant time, never logged, never repeated in an error |
+| `X-User-Id` | who the game belongs to. The LibreChat api fills it from the session; a tool call without it is refused with the macro that fills it |
+
+The token is not a user. It says "this is the LibreChat api";
+`X-User-Id` says whose game this is, and every ownership check downstream
+runs on that.
+
+### Tools
+
+| tool | who may call it | what it does |
+|---|---|---|
+| `game_create` | the model | start from a template, or write `rules_js`; returns the id, the version and the `:::game{id version}` marker for the chat |
+| `game_update` | the model | a new version of your own game; rules, view or both |
+| `game_test` | the model | setup plus a list of moves, in a scratch state, never a match; every seat's view after every step, stopping at the first refusal and keeping the steps that ran |
+| `game_get` | the model | your game, its rules and view, its versions and the moves its rules declare |
+| `game_play` | the model | open a match as the user and start it; the first seat is always the caller's |
+| `game_move` | the App frame only | one tap: a move with the `seq` the frame drew |
+| `game_state` | the App frame only | this seat's own view, for a frame that opened after the call |
+
+`game_move` and `game_state` carry `_meta.ui.visibility: ["app"]`, so the
+host never offers them to the model: a model that can move a piece has no
+business moving it while a person is deciding.
+
+`tools/list` for `game_create` answers, abbreviated:
+
+```json
+{
+  "name": "game_create",
+  "title": "Create a game",
+  "description": "Create a game and return its id and version. Start from a template: ... \n\n<the rules.js reference>",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "title": {"type": "string", "minLength": 1, "maxLength": 120},
+      "template": {"enum": ["grid-turns", "hidden-grid", "chess", "grid-push", "realtime-maze"]},
+      "rules_js": {"type": "string", "maxLength": 262144},
+      "view_js": {"type": "string", "maxLength": 262144},
+      "note": {"type": "string", "maxLength": 500}
+    },
+    "required": ["title"],
+    "additionalProperties": false
+  }
+}
+```
+
+and `tools/call` with `{"name": "game_create", "arguments": {"title": "Sea battle"}}`
+answers:
+
+```json
+{
+  "content": [{"type": "text", "text": "Created \"Sea battle\" as game 0f0d... version 1. :::game{0f0d... 1}"}],
+  "structuredContent": {
+    "game_id": "0f0d...", "version": 1, "view_kind": "hidden-grid",
+    "moves": ["fire", "place"], "players": {"min": 2, "max": 2},
+    "has_bot": true, "checks": []
+  },
+  "isError": false
+}
+```
+
+A tool's own answer is a result, not a protocol error, including when it
+refuses: `isError: true`, the sentence in `content[0].text`, and the
+rest of the body in `structuredContent` - which is how a stale move's
+`seq` reaches the frame that sent it. Protocol errors are reserved for
+protocol faults: `-32700`, `-32600`, `-32601`, `-32602`, `-32002`, each
+one sentence.
+
+### The App view
+
+The host binds a view to a **tool declaration** (`_meta.ui.resourceUri`
+on the tool from `tools/list`), caches it, and reads that resource once.
+It cannot be told, per result, "draw this one differently".
+
+So there is one document, `ui://games/board`, served by `resources/read`
+as `text/html;profile=mcp-app`, and it picks its renderer from the
+`view_kind` the tool result carries. `view_kind` is a column on the
+version row: a game built from a template gets the template's renderer, a
+game written from scratch gets `plain`, and a match carries the kind of
+the version it started on. The per-template renderers stay separate files
+under `app/`:
+
+| `view_kind` | file | what it draws |
+|---|---|---|
+| `hidden-grid` | `app/view-hidden-grid.js` | sea battle: your own fleet on one board, your shots on the other |
+| `grid-turns` | `app/view-grid-turns.js` | checkers, including the forced-capture chain |
+| `chess` | `app/view-chess.js` | the board from the FEN, tap-tap moves, a promotion choice |
+| `grid-push` | `app/view-grid-push.js` | Sokoban in 2D, with arrows, undo, restart, next |
+| `realtime-maze` | `app/view-maze-and-plain.js` | the maze, a neighbour tap, an arrow pad |
+| `plain` | `app/view-maze-and-plain.js` | the fallback for a game written from scratch: the seat's own state, and a refresh |
+
+The `grid-push` renderer is the 2D placeholder: the 3D dino board is the
+next package, and it lands as one more renderer under one more
+`view_kind`, not as a second resource.
+
+What the document guarantees, and what `tests/mcp_app_view.rs` pins:
+
+- the handshake the bridge waits for (`ui/initialize`, then `initialized`
+  and `size-changed`), and the theme the host names in `hostContext`:
+  `context.theme === 'dark'` sets `color-scheme`, so the frame is dark in
+  a dark chat;
+- moves go out as `tools/call` with the **raw** tool name
+  (`game_move`, `game_state`) - that is what the host validates against
+  the server's own tool list, and why no tool here is named `games_*`;
+- no network of any kind: the frame is served with `connect-src 'none'`,
+  so a `fetch` would only fail in staging, and the seat's state arrives
+  in the tool result anyway;
+- every button is a move the rules declare. The test reads the moves out
+  of `game_create` for each template and fails a renderer that offers a
+  move the rules never declared - a dead control on someone's screen.
+
+### librechat.yaml
+
+```yaml
+mcpServers:
+  games:
+    type: streamable-http
+    url: http://games:9077/mcp
+    timeout: 15000
+    initTimeout: 8000
+    # The service is closed until this token exists; the same value goes
+    # into the container as the file GAMES_MCP_TOKEN_FILE points at.
+    headers:
+      Authorization: 'Bearer ${GAMES_MCP_TOKEN}'
+      X-User-Id: '{{LIBRECHAT_USER_ID}}'
+    # The tool list is long and the instructions matter: keep the whole
+    # list rather than a server-side pick.
+    serverFilter: []
+
+mcpSettings:
+  apps: true
+
+# The sandbox document the frames load. Without it the tool card renders
+# and the board does not.
+mcpAppSandbox:
+  url: 'http://librechat:3080/mcp-app-sandbox/index.html'
+```
+
+`{{LIBRECHAT_USER_ID}}` is the macro that makes an authored game belong
+to the person who asked for it. Without it every game in the deployment
+belongs to one user id and the ownership checks refuse their own work.
+
 ## Modules
 
 | file | what it guarantees |
@@ -17,9 +201,13 @@ it. The binary is `gamesd`.
 | `rng.rs` | `derive(match_seed, seq, tag)`. Setup uses `seq = -1`, a committed move uses its own `seq`, a bot adds `bot:<player>`. The move log plus the match seed replays every draw. |
 | `store.rs` | rusqlite (bundled), WAL, one mutex'd connection. A move commit is one transaction: `seq` bump + snapshot + log row, guarded by `WHERE seq = next-1`, so a stale commit is refused rather than applied twice. |
 | `views.rs` | The only serializer a client ever sees: `public` plus the reader's own `secret`. `hidden` never leaves the process; a spectator gets `public` alone. |
-| `stream.rs` | Per-match `broadcast<u64>`. It carries sequence numbers, never state — each SSE connection recomputes its own seat's view, so no broadcast can hand one seat another's secret. |
+| `stream.rs` | Per-match `broadcast<u64>`. It carries sequence numbers, never state - each SSE connection recomputes its own seat's view, so no broadcast can hand one seat another's secret. |
 | `http.rs` | axum router, identity, the enforcement order, SSE frames, the meta/schema cache keyed by (game, version). |
 | `bots.rs` | The cpu seats. Each bot answer goes through the same gates as a human move; a broken bot logs and passes, it never fails the move that woke it. 16 bot moves per trigger (`MAX_BOT_MOVES_PER_TRIGGER`), and a match whose remaining seats are all cpu keeps going in batches of its own until it ends. |
+| `templates.rs` | The five shipped templates, embedded: slug, name, blurb, `rules_js`, `view_js`, and the `view_kind` their renderer answers to. This is what `game_create {template}` hands out. |
+| `mcp.rs` | The protocol layer: the token gate, JSON-RPC dispatch, the tool table with the schemas the model is held to, and the App binding. |
+| `authoring.rs` | The seven tools, each one calling the same functions the endpoints call. |
+| `app_view.rs` | The App document: the shell plus the renderers, composed at read time. |
 
 ## rules.js
 
@@ -49,7 +237,9 @@ it. See `libs/README.md`.
 
 Five games ship in `templates/` and are what a lobby hands out: see
 `templates/README.md` for their slugs, the habits that bite a template's
-author, and which test drives which half.
+author, and which test drives which half. `game_create {template}` hands
+the same five to a model, and `game_create` with no template is the way
+to write a sixth.
 
 ## The chess bot, and why the cap is level 4
 
@@ -89,12 +279,13 @@ POST /matches/{id}/moves             {move, args, expect_seq?} -> {ok, seq}
 POST /matches/{id}/resign
 GET  /matches/{id}/log               args stay hidden until the match is over
 GET  /matches/{id}/events            SSE: seats, view per seq, over once
+POST /mcp                            JSON-RPC: initialize, ping, tools/*, resources/*
 ```
 
 Every move runs one pipeline, under the match's own queue, in this order;
 each refusal is one sentence that names what to do next:
 
-1. the caller holds a seat (`403`, names `/join`)
+1. the caller holds a seat (`403`, names `/join` and `game_play`)
 2. `expect_seq` is current (`409` with the live `seq`)
 3. the move exists (`400`, lists the game's moves)
 4. the args match the move's JSON Schema (`400`, with the instance path)
@@ -115,18 +306,20 @@ waits for a person).
 cargo run --release --bin gamesd -- --db /var/lib/games/games.db --addr 127.0.0.1:9077
 ```
 
-`--db` / `GAMES_DB`, `--addr` / `GAMES_ADDR`. The address may ask for port
+`--db` / `GAMES_DB`, `--addr` / `GAMES_ADDR`,
+`--mcp-token-file` / `GAMES_MCP_TOKEN_FILE`. The address may ask for port
 `0`; the bound address is printed as `listening on <addr>` and that is
-what the tests read. SIGTERM and SIGINT both shut it down cleanly.
+what the tests read. The token file's contents are never printed. SIGTERM
+and SIGINT both shut it down cleanly.
 
 In compose it is a service on an internal network with no published
-ports — see `compose.snippet.yml`. The image builds from this directory:
+ports - see `compose.snippet.yml`. The image builds from this directory:
 `docker build -t librechat-games:local services/games`.
 
 ## Tests
 
 ```
-cargo test            # unit + engine + HTTP, all against the real binary
+cargo test            # unit + engine + HTTP + MCP, all against the real binary
 ```
 
 | file | what it proves |
@@ -143,6 +336,10 @@ cargo test            # unit + engine + HTTP, all against the real binary
 | `tests/chess_bot_latency.rs` | the level table above, measured, and the cap that follows from it. |
 | `tests/chess_bot_vs_bot_e2e.rs` | two cpu seats to checkmate over HTTP, with every logged move replayed through the rules to the position the match ended on. |
 | `tests/restart_resume.rs` | a killed process comes back on the same file at the same `seq`, and the match is still playable. |
+| `tests/mcp_round_trip.rs` | `initialize`, `tools/list` with its App binding, then a model's whole session over one socket: create from a template, play-test it, open a match, read the board document, move from it, read the state. Also a notification's `202`, a batch, and `GET /mcp` answering `405`. |
+| `tests/mcp_errors.rs` | every way this door says no, each one one actionable sentence: closed surface, missing and wrong token, missing user, unparsable body, unknown method, unknown tool, arguments that do not match the schema the model was handed, a template that does not exist, rules that do not compile, someone else's game, a play-test that stops mid-way with the steps that ran kept, a stranger in a match, a stale `expect_seq`, a move after the match is over. |
+| `tests/mcp_app_view.rs` | the App document over the wire: one resource, a renderer for every template and the `plain` fallback, the bridge's handshake and theme, the raw tool names, `expect_seq`, no network call, and no renderer offering a move its template's rules do not declare. |
+| `tests/mcp_model_transcript.rs` | the acceptance transcript: a real model, given only these tools, builds a 10x10 five-ship sea battle variant and opens a match in at most three calls. Model-backed: it skips with a printed reason when `GAMES_MODEL_BASE_URL` and `GAMES_MODEL` are not set, and a skip is not a pass. |
 
 ## Where this differs from the plan
 
@@ -154,6 +351,15 @@ cargo test            # unit + engine + HTTP, all against the real binary
 - `lib` is the curated bundle in `libs/`, committed as built: the sandbox
   is still closed - a game imports nothing, and one file is the whole
   surface.
-- The plan's `game_create({template})` is not built yet. The templates
-  exist as files and every one of them is played by a test; the tool that
-  hands them out arrives with the MCP work.
+- The MCP layer is hand-written JSON-RPC rather than `rmcp`, for the
+  dependency weight and because every answer here has to be one
+  sentence. The protocol surface it implements is the one the fork's
+  client exercises.
+- One App resource for every board (`ui://games/board`), where the plan
+  pictures one view per game. The host binds a view to a tool
+  declaration and caches it, so a per-game URI is not something the
+  protocol offers; the renderer is chosen from the `view_kind` in the
+  result instead, which keeps the per-template views as separate files.
+- The `grid-push` view is 2D. The 3D dino board is its own package, and
+  it lands as another renderer under another `view_kind`.
+
