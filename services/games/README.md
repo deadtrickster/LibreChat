@@ -104,18 +104,28 @@ answers:
 
 ```json
 {
-  "content": [{"type": "text", "text": "created Sea battle version 1 as game_id 0f0d... from template hidden-grid: 2 to 2 seats, moves place, fire. Check it with game_test before you play it, then game_play puts the board on screen. :::game{0f0d... 1}"}],
+  "content": [{"type": "text", "text": "created Sea battle version 1 as game_id 0f0d... from template hidden-grid: 2 to 2 seats, moves fire, place. Check it with game_test before you play it, then game_play puts the board on screen. :::game{0f0d... 1}"}],
   "structuredContent": {
     "game_id": "0f0d...", "version": 1, "title": "Sea battle",
     "template": "hidden-grid", "view_kind": "hidden-grid",
     "checks": ["parses", "meta ok", "move schemas compile", "setup returns a state with public"],
     "game_name": "Sea battle", "players": {"min": 2, "max": 2},
-    "moves": ["place", "fire"], "options_schema": {}, "has_bot": true,
+    "moves": ["fire", "place"],
+    "options_schema": {"type": "object", "properties": {"size": {"type": "integer", "minimum": 6, "maximum": 12}, "ships": {"type": "array", "items": {"type": "integer"}}}},
+    "has_bot": true,
     "marker": ":::game{0f0d... 1}"
   },
   "isError": false
 }
 ```
+
+A variant is a lobby, not a rewrite. A template's board size, fleet and
+speed are match options: `game_create` and `game_get` answer with the
+`options_schema`, and `game_play` takes them - so "a 10x10 sea battle" is
+`{"game_id": "...", "options": {"size": 10}}`, and the same game still
+opens at its own default for the next person. The instructions the server
+sends at `initialize` say this, because a model that does not know it
+rewrites the rules file to change a board.
 
 A tool's own answer is a result, not a protocol error, including when it
 refuses: `isError: true`, the sentence in `content[0].text`, and the

@@ -77,8 +77,13 @@ runs off the 8x8 board: keep it inside rows and columns 0-7'.";
 /// for the hosts that do read it.
 const INSTRUCTIONS: &str = "You author and play games on this server. Start from a template rather \
 than from nothing: game_create with a template slug returns a game that already plays, and \
-game_update then changes it. Check your own rules with game_test before you tell anyone they work: \
-it plays a move list and answers what each seat would see at every step. game_play opens a match and \
+game_update then changes it. A template ships with lobby options — the board size, the fleet, the \
+speed — and those are set when the match opens, in game_play's options: you do not rewrite a \
+template to make the board bigger, and game_create and game_get tell you which options a game \
+accepts. Check your own rules with game_test before you tell anyone they work: \
+it plays a move list and answers what each seat would see at every step. A template you took \
+unchanged needs no test: game_create already compiled it and ran its setup, and the template \
+ships with its own tests, so spend a test on rules you wrote. game_play opens a match and \
 puts the board on screen for the user. Every error this server returns is one sentence: read it, fix \
 that, call again.\n\n";
 
@@ -473,7 +478,7 @@ pub fn tool_list() -> Vec<Tool> {
             description: "Change one half of a game you authored and get a new version. A match keeps \
                           the version it started on, so an update never moves a game that is being \
                           played. Leave a field out to keep what it says today. The same checks run as \
-                          on game_create, and a rule that does not pass is refused with its sentence."
+                          on game_create, and a rule that does not pass is refused with its sentence. rules_js is the whole file, so it is the expensive way to change a number: if the number is one of the game's lobby options, set it in game_play instead of rewriting it."
                 .to_string(),
             schema: obj(
                 json!({
@@ -573,7 +578,7 @@ pub fn tool_list() -> Vec<Tool> {
                             "additionalProperties": false,
                         },
                     },
-                    "options": { "type": "object", "description": "match options the game's options schema allows" },
+                    "options": { "type": "object", "description": "the lobby for this match: the keys the game's options_schema (answered by game_create and game_get) lists — a bigger board or a different fleet goes here, not into a rewritten template" },
                 }),
                 &["game_id"],
             ),
