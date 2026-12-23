@@ -170,6 +170,19 @@ describe('listNativeOpenCards', () => {
     expect(jobs.getActiveJobIdsForUser).toHaveBeenCalledWith('u-1', 't-1');
   });
 
+  test('reads the pause and conversation from a GenerationJob facade metadata', async () => {
+    const jobs = reader({
+      'stream-1': {
+        streamId: 'stream-1',
+        status: 'requires_action',
+        metadata: { conversationId: 'c-1', pendingAction: askAction() },
+      },
+    });
+    await expect(listNativeOpenCards(jobs, { userId: 'u-1' })).resolves.toEqual([
+      { conversationId: 'c-1', actionId: 'ask-1' },
+    ]);
+  });
+
   test('a conversation paused once is listed once, and a job with no conversation uses its stream id', async () => {
     const jobs = reader({
       'c-1': {
