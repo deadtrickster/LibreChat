@@ -5,10 +5,7 @@ import React from 'react';
 import { RecoilRoot } from 'recoil';
 import { Provider, createStore } from 'jotai';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
-import {
-  ChatSurfaceProvider,
-  activeGenerationCreatedAtByConvoId,
-} from '@librechat/chat/react';
+import { ChatSurfaceProvider, activeGenerationCreatedAtByConvoId } from '@librechat/chat/react';
 import type { ShortcutBinding } from '@librechat/chat';
 import type { Agents } from 'librechat-data-provider';
 import ApprovalProvider, { ResumeSubmitContext, useApprovalContext } from '../ApprovalContext';

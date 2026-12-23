@@ -1,18 +1,7 @@
 import { useId, useEffect, useMemo } from 'react';
 import { Button, TextareaAutosize } from '@librechat/client';
 import { useOptionalChatSurface } from '@librechat/chat/react';
-import {
-  X,
-  Check,
-  Pencil,
-  CheckCheck,
-  MessageSquare,
-  TriangleAlert,
-} from 'lucide-react';
-import type { ComponentType, KeyboardEvent, ReactNode } from 'react';
-import type { TranslationKeys } from '@librechat/client';
-import type { Agents } from 'librechat-data-provider';
-import type { ApprovalResumeHost } from '../../react/approval';
+import { X, Check, Pencil, CheckCheck, MessageSquare, TriangleAlert } from 'lucide-react';
 import {
   bindingHash,
   bindingsMatch,

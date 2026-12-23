@@ -149,7 +149,11 @@ describe('the approval card, native', () => {
       [request(), request({ tool_call_id: 'call-2', arguments: { command: 'git tag v1' } })],
       [
         config(),
-        config({ tool_call_id: 'call-2', allowed_decisions: ['approve', 'reject'], allow_always: false }),
+        config({
+          tool_call_id: 'call-2',
+          allowed_decisions: ['approve', 'reject'],
+          allow_always: false,
+        }),
       ],
     );
     const onResolve = pinned(card);
@@ -220,12 +224,18 @@ describe('what each answer decides for a native approval', () => {
   const card = nativeCard();
   const ids = ['call-1'];
   const cases: [CardResolution, Agents.ToolApprovalWireResolution][] = [
-    [{ kind: 'choice', number: 1 }, { tool_call_id: 'call-1', decision: 'approve' }],
+    [
+      { kind: 'choice', number: 1 },
+      { tool_call_id: 'call-1', decision: 'approve' },
+    ],
     [
       { kind: 'choice', number: 2 },
       { tool_call_id: 'call-1', decision: 'approve', scope: 'session' },
     ],
-    [{ kind: 'choice', number: 3 }, { tool_call_id: 'call-1', decision: 'reject' }],
+    [
+      { kind: 'choice', number: 3 },
+      { tool_call_id: 'call-1', decision: 'reject' },
+    ],
     [{ kind: 'refuse' }, { tool_call_id: 'call-1', decision: 'reject' }],
     [
       { kind: 'reply', text: ' use the fork ' },
@@ -299,8 +309,14 @@ describe('sending an answer', () => {
     expect(sent).toEqual([{ tool_call_id: 'call-1', decision: 'value', value: SENTINEL }]);
     expect(mockSetDecision).not.toHaveBeenCalled();
     const cached = JSON.stringify([
-      client.getQueryCache().getAll().map((query) => query.state),
-      client.getMutationCache().getAll().map((mutation) => mutation.state),
+      client
+        .getQueryCache()
+        .getAll()
+        .map((query) => query.state),
+      client
+        .getMutationCache()
+        .getAll()
+        .map((mutation) => mutation.state),
     ]);
     expect(cached).not.toContain(SENTINEL);
   });

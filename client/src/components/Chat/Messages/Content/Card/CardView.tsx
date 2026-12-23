@@ -17,7 +17,6 @@ import {
   isSteppedCalls,
   lineTextOf,
   lineTooltipOf,
-  oneLine,
   optionOpensField,
   stateChipOf,
 } from './model';
@@ -160,16 +159,6 @@ function answersOf(
   return answers;
 }
 
-type QuestionFormProps = {
-  question: CardQuestion;
-  selected: number[];
-  text: string;
-  busy: boolean;
-  onToggle: (number: number) => void;
-  onText: (value: string) => void;
-  onEnter: () => void;
-};
-
 function QuestionOptions({
   question,
   options,
@@ -303,8 +292,7 @@ function PinnedCard({
   /* A stepped batch asks a value only on the call that needs one; that step's field holds it. */
   const callNeedsValue = activeCall != null && activeCall.value != null;
   const isValue = activeCall != null ? callNeedsValue : card.kind === 'value';
-  const masked =
-    activeCall != null ? activeCall.value?.masked !== false : isValue && card.masked;
+  const masked = activeCall != null ? activeCall.value?.masked !== false : isValue && card.masked;
   const questions = card.questions;
   const stepped = questions != null && (questions.length > 1 || questions[0].multiSelect === true);
   const activeIndex = questions != null ? Math.min(step, Math.max(questions.length - 1, 0)) : 0;

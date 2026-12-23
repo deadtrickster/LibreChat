@@ -780,13 +780,7 @@ const ChatForm = memo(function ChatForm({
         </Suspense>
       </div>
     ),
-    [
-      conversation,
-      addedConvo,
-      codeWorkspace.mode,
-      setConversation,
-      disableInputs,
-    ],
+    [conversation, addedConvo, codeWorkspace.mode, setConversation, disableInputs],
   );
 
   const bottomClearance = composerClearance({

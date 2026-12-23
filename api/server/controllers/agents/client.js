@@ -3866,23 +3866,21 @@ class AgentClient extends BaseClient {
         ? markToolApprovalValueEntry(
             markToolApprovalAllowAlways(
               markNativeCodeToolApprovalRequests(interrupt.payload, reachableAgents),
-            {
-              policy: resolveAgentBuilderAllowAlwaysPolicy(
-                appConfig?.endpoints?.[EModelEndpoint.agents],
-              ),
-              agents: reachableAgents,
-              aliases: getRunMCPToolAliases(run),
-              storedTools: resolveRunToolApprovalAllows(
-                appConfig?.endpoints?.[EModelEndpoint.agents]?.toolApproval,
-                this.options.req?.resolvedConversation,
-                this.conversationId,
-              ),
-              hookContext: {
-                userId: this.options.req?.user?.id,
-                conversationId: this.conversationId,
-                tenantId: resolveRequestTenantId(this.options.req ?? {}),
-                appConfig,
-              },
+              {
+                policy: appConfig?.endpoints?.[EModelEndpoint.agents]?.toolApproval,
+                agents: reachableAgents,
+                aliases: getRunMCPToolAliases(run),
+                storedTools: resolveRunToolApprovalAllows(
+                  appConfig?.endpoints?.[EModelEndpoint.agents]?.toolApproval,
+                  this.options.req?.resolvedConversation,
+                  this.conversationId,
+                ),
+                hookContext: {
+                  userId: this.options.req?.user?.id,
+                  conversationId: this.conversationId,
+                  tenantId: resolveRequestTenantId(this.options.req ?? {}),
+                  appConfig,
+                },
                 pluginHookSource: getPluginHookSource(),
               },
             ),

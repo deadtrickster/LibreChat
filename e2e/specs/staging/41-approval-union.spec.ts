@@ -35,7 +35,13 @@ const PERMISSION_FENCE = {
   target: '',
   options: [
     { number: 1, label: 'Yes', option_id: null, kind: 'choice', disabled: false },
-    { number: 2, label: 'Yes, and always allow', option_id: RULE, kind: 'allow_always', disabled: false },
+    {
+      number: 2,
+      label: 'Yes, and always allow',
+      option_id: RULE,
+      kind: 'allow_always',
+      disabled: false,
+    },
     { number: 3, label: 'No', option_id: null, kind: 'choice', disabled: false },
   ],
   options_note: '',
@@ -87,7 +93,9 @@ function cardShape(locator: Locator): Promise<string[]> {
       const attrs = names
         .map((name) => {
           const value = node.getAttribute(name);
-          return value == null ? '' : `${name}=${value.replace(/^card-choice-\d+$/, 'card-choice')}`;
+          return value == null
+            ? ''
+            : `${name}=${value.replace(/^card-choice-\d+$/, 'card-choice')}`;
         })
         .filter(Boolean)
         .join(' ');
@@ -111,7 +119,12 @@ async function letibotKey(session: Awaited<ReturnType<typeof open>>) {
   expect(key.ok(), `store key: ${key.status()}`).toBeTruthy();
 }
 
-type ProbeCall = { name: string; args: Record<string, unknown>; has_value: boolean; value_length: number };
+type ProbeCall = {
+  name: string;
+  args: Record<string, unknown>;
+  has_value: boolean;
+  value_length: number;
+};
 
 async function probeCalls(mock: APIRequestContext): Promise<ProbeCall[]> {
   return ((await (await mock.get('/_mock/probe')).json()) as { calls: ProbeCall[] }).calls;
@@ -161,7 +174,10 @@ test('a native tool approval and a letibot permission card draw one card, inline
 
   const remoteDock = page.getByTestId('card-dock');
   await expect(remoteDock).toBeVisible();
-  await expect(remoteDock.getByTestId('card-panel')).toHaveAttribute('data-card-kind', 'permission');
+  await expect(remoteDock.getByTestId('card-panel')).toHaveAttribute(
+    'data-card-kind',
+    'permission',
+  );
   const remoteLine = page.getByTestId('card').last();
   await expect(remoteLine).toHaveAttribute('data-card-kind', 'permission');
   const remoteLineShape = await cardShape(remoteLine);
