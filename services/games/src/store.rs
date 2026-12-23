@@ -212,8 +212,8 @@ impl Store {
     }
 
     pub fn list_versions(&self, game_id: &str) -> Result<Vec<VersionInfo>, String> {
-        let mut stmt = self
-            .lock()
+        let conn = self.lock();
+        let mut stmt = conn
             .prepare("SELECT n, note, created_at FROM versions WHERE game_id = ?1 ORDER BY n")
             .map_err(|e| format!("list versions: {e}"))?;
         let rows = stmt
@@ -338,9 +338,23 @@ impl Store {
         Ok(())
     }
 
+    /// Mark a match over without a move row: the server ends a match when
+    /// `active` says nobody may move, and the game may not have set
+    /// `public.over` itself. Guarded by `seq` so it can never race a commit.
+    pub fn finish_match(&self, id: &str, seq: i64, snapshot: &Value) -> Result<(), String> {
+        self.lock()
+            .execute(
+                "UPDATE matches SET status = 'over', snapshot_json = ?3, updated_at = ?4
+                 WHERE id = ?1 AND seq = ?2",
+                params![id, seq, snapshot.to_string(), now_ms()],
+            )
+            .map_err(|e| format!("finish match: {e}"))?;
+        Ok(())
+    }
+
     pub fn list_seats(&self, match_id: &str) -> Result<Vec<Seat>, String> {
-        let mut stmt = self
-            .lock()
+        let conn = self.lock();
+        let mut stmt = conn
             .prepare(
                 "SELECT player, kind, user_id, level, name FROM seats WHERE match_id = ?1 ORDER BY player",
             )
@@ -404,8 +418,8 @@ impl Store {
     }
 
     pub fn move_log(&self, match_id: &str) -> Result<Vec<(i64, String, String, Value)>, String> {
-        let mut stmt = self
-            .lock()
+        let conn = self.lock();
+        let mut stmt = conn
             .prepare(
                 "SELECT seq, player, move_name, args_json FROM moves WHERE match_id = ?1 ORDER BY seq",
             )

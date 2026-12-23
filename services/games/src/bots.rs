@@ -1,0 +1,147 @@
+//! Bots: the cpu seats move through the same content checks a human does.
+//!
+//! After every committed move (and at match start, in case the game opens
+//! on a cpu seat), while `active` names a cpu seat the game's `bot()` is
+//! asked for a move; the answer is schema-checked, run and shape-checked
+//! like any other and committed with its own `seq`. A bot that crashes,
+//! times out or answers illegally does not fail the human move that
+//! triggered it: the error is logged and the bot passes, leaving the
+//! match waiting (a person can always resign).
+
+use serde_json::Value;
+
+use crate::engine::{Call, MOVE_DEADLINE, SLOW_DEADLINE, STATE_LIMIT_BYTES};
+use crate::error::EngineError;
+use crate::http::{AppState, CompiledGame};
+use crate::rng;
+use crate::store::Seat;
+use crate::views;
+
+/// Bot moves one trigger may cause, hard cap: a bot that keeps opening
+/// another bot turn cannot spin the loop.
+const MAX_BOT_MOVES_PER_TRIGGER: usize = 16;
+
+/// Advance the match past cpu turns and settle the end. Mutates the
+/// caller's running (state, seq, status) as it commits. Never fails the
+/// move that triggered it.
+pub fn advance(
+    st: &AppState,
+    match_id: &str,
+    match_seed: i64,
+    cg: &CompiledGame,
+    seats: &[Seat],
+    state: &mut Value,
+    seq: &mut i64,
+    status: &mut String,
+) {
+    // The match pins its version; load that exact rules source.
+    let (game_id, version) = match st.store.get_match(match_id) {
+        Ok(Some(m)) => (m.game_id, m.version),
+        Ok(None) => return,
+        Err(e) => {
+            eprintln!("bots: cannot read match {match_id}: {e}");
+            return;
+        }
+    };
+    let rules_js = match st.store.get_version(&game_id, version) {
+        Ok(Some((rules, _))) => rules,
+        Ok(None) => return,
+        Err(e) => {
+            eprintln!("bots: cannot load rules for match {match_id}: {e}");
+            return;
+        }
+    };
+
+    for _ in 0..MAX_BOT_MOVES_PER_TRIGGER {
+        if status.as_str() != "playing" {
+            return;
+        }
+        // Who may move? `active` is the single source of the turn.
+        let active_seed = rng::derive(match_seed, *seq, "active");
+        let active: Vec<String> = match st.engine.call(&rules_js, active_seed, MOVE_DEADLINE, Call::Active { state }) {
+            Ok(v) => v.as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default(),
+            Err(e) => {
+                log_engine("game.active", match_id, &e);
+                return;
+            }
+        };
+        if active.is_empty() {
+            // The server ends the match when the game says nobody moves.
+            let mut settled = state.clone();
+            if let Some(public) = settled.get_mut("public").and_then(|p| p.as_object_mut()) {
+                public.entry("over".to_string()).or_insert(Value::Bool(true));
+            }
+            if let Err(e) = st.store.finish_match(match_id, *seq, &settled) {
+                eprintln!("bots: could not settle match {match_id}: {e}");
+                return;
+            }
+            *state = settled;
+            *status = "over".to_string();
+            st.hub.publish(match_id, *seq as u64);
+            return;
+        }
+        let Some(cpu) = seats.iter().find(|s| s.kind == "cpu" && active.contains(&s.player)) else {
+            return;
+        };
+        let level = cpu.level.unwrap_or(1).clamp(1, 4) as u32;
+        let bot_seed = rng::derive(match_seed, *seq + 1, &format!("bot:{}", cpu.player));
+        let answer = match st.engine.call(&rules_js, bot_seed, SLOW_DEADLINE, Call::Bot { state, player: &cpu.player, level }) {
+            Ok(v) => v,
+            Err(e) => {
+                log_engine(&format!("game.bot ({})", cpu.player), match_id, &e);
+                return;
+            }
+        };
+        let Some(move_name) = answer.get("move").and_then(|m| m.as_str()) else {
+            // A null answer: the bot has no move; the match waits for a person.
+            return;
+        };
+        let args = answer.get("args").cloned().unwrap_or(Value::Null);
+        // The same content gates as a human move: schema, run, shape.
+        let Some(validator) = cg.validators.get(move_name) else {
+            eprintln!("bots: game.bot answered with unknown move \"{move_name}\" in match {match_id}; the bot passes");
+            return;
+        };
+        if let Err(e) = validator.validate(&args) {
+            eprintln!("bots: game.bot args for \"{move_name}\" broke the schema in match {match_id}: {e}; the bot passes");
+            return;
+        }
+        let move_seed = rng::derive(match_seed, *seq + 1, &format!("bot-run:{}", cpu.player));
+        let next = match st.engine.call(
+            &rules_js,
+            move_seed,
+            MOVE_DEADLINE,
+            Call::Run { state, player: &cpu.player, move_name, args: &args },
+        ) {
+            Ok(v) => v,
+            Err(e) => {
+                eprintln!("bots: bot move \"{move_name}\" refused in match {match_id}: {}; the bot passes", e.action_message());
+                return;
+            }
+        };
+        if next.get("public").map(|p| p.is_object()) != Some(true) {
+            eprintln!("bots: bot move \"{move_name}\" returned no public object in match {match_id}; the bot passes");
+            return;
+        }
+        if next.to_string().len() > STATE_LIMIT_BYTES {
+            eprintln!("bots: bot move \"{move_name}\" blew the 256 KB state cap in match {match_id}; the bot passes");
+            return;
+        }
+        let next_seq = *seq + 1;
+        let over = views::is_over(&next);
+        let new_status = if over { "over" } else { "playing" };
+        if let Err(e) = st.store.commit_move(match_id, next_seq, &next, new_status, &cpu.player, move_name, &args) {
+            eprintln!("bots: could not commit bot move in match {match_id}: {e}");
+            return;
+        }
+        *state = next;
+        *seq = next_seq;
+        *status = new_status.to_string();
+        st.hub.publish(match_id, next_seq as u64);
+    }
+    eprintln!("bots: match {match_id} hit the {MAX_BOT_MOVES_PER_TRIGGER} bot-move cap; the match waits");
+}
+
+fn log_engine(what: &str, match_id: &str, e: &EngineError) {
+    eprintln!("bots: {what} failed in match {match_id}: {}", e.action_message());
+}
