@@ -17,6 +17,8 @@ import type { Index, ListRowProps } from 'react-virtualized';
 import type { TMessage } from 'librechat-data-provider';
 import { useElementSize, useLocalize, useAuthContext, usePageTitle } from '~/hooks';
 import SearchMessage from '~/components/Chat/Messages/SearchMessage';
+import useDrawerViewport from '~/hooks/Nav/useDrawerViewport';
+import SearchBar from '~/components/Nav/SearchBar';
 import { useMessagesInfiniteQuery } from '~/data-provider';
 import { useFileMapContext } from '~/Providers';
 import { fontSizeAtom } from '~/store/fontSize';
@@ -89,7 +91,28 @@ const MeasuredRow: FC<{
 
 MeasuredRow.displayName = 'SearchMeasuredRow';
 
+/** The sidebar holds the search field; with the sidebar closed, or folded into the phone
+ *  drawer, the page carries its own so the query stays in view and can be changed. */
 export default function Search() {
+  const search = useRecoilValue(store.search);
+  const isSmallScreen = useDrawerViewport();
+  const sidebarExpanded = useRecoilValue(store.sidebarExpanded);
+  if (search.enabled !== true || (!isSmallScreen && sidebarExpanded)) {
+    return <SearchResults />;
+  }
+  return (
+    <div className="bg-surface-canvas flex h-full w-full flex-col">
+      <div className={cn('mx-auto w-full px-4 pt-3', getMessageRowWidthClass())}>
+        <SearchBar isSmallScreen={isSmallScreen} />
+      </div>
+      <div className="relative min-h-0 flex-1">
+        <SearchResults />
+      </div>
+    </div>
+  );
+}
+
+function SearchResults() {
   const localize = useLocalize();
   usePageTitle(localize('com_nav_search_placeholder'));
   const fileMap = useFileMapContext();
