@@ -40,6 +40,16 @@ jest.mock('~/components/Messages/Content/Error', () => {
   };
 });
 
+/**
+ * The failed row carries its own way out — a fallback switch, which reads the startup config
+ * through react-query. This spec is about which row a payload routes to, and the search view
+ * mounts no query client under it.
+ */
+jest.mock('~/components/Messages/Content/Error/fallback', () => ({
+  __esModule: true,
+  default: () => null,
+}));
+
 jest.mock('../MarkdownLite', () => ({
   __esModule: true,
   default: ({ content }: { content: string }) => <div data-testid="markdown-lite">{content}</div>,
