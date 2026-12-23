@@ -122,7 +122,7 @@ async function expectHeaderAndIsland(
   const { page } = session;
   const size = `${viewport.name}-${theme}-${viewport.width}x${viewport.height}`;
   await openChat(session, currentId);
-  const island = page.getByTestId('letibot-card-island');
+  const island = page.getByTestId('card-island');
   await expect(island).toContainText('3 cards in notes');
 
   // The header's label is the conversation's model as the server stores it, whole.

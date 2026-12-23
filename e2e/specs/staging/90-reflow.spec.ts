@@ -205,8 +205,8 @@ type Seats = {
 
 const header = (page: Page) => page.locator('[data-chat-pane-portal="0"] > div').first();
 const composer = (page: Page) => page.getByTestId('composer-surface').first();
-const dock = (page: Page) => page.getByTestId('letibot-card-dock');
-const island = (page: Page) => page.getByTestId('letibot-card-island');
+const dock = (page: Page) => page.getByTestId('card-dock');
+const island = (page: Page) => page.getByTestId('card-island');
 const chatLayers = (page: Page) => [header(page), island(page), dock(page), composer(page)];
 
 /** Open (or close) the one tool row's output; the row's click toggles it. */
@@ -432,9 +432,21 @@ const FEATURES: Feature[] = [
     live: true,
     cards: { [DOCK]: THREE_CARDS },
     arrange: async (page) => {
-      await page.getByTestId('letibot-card-hide').click();
+      await page.getByTestId('card-hide').click();
     },
-    surface: (page) => page.getByTestId('letibot-card-pill'),
+    surface: (page) => page.getByTestId('card-pill'),
+    layers: chatLayers,
+  },
+  {
+    id: 'dock-collapsed',
+    chat: 'line',
+    live: true,
+    cards: { [DOCK]: THREE_CARDS },
+    arrange: async (page) => {
+      await page.getByTestId('card-collapse').click();
+      await expect(page.getByTestId('card-dock')).toHaveAttribute('data-collapsed', 'true');
+    },
+    surface: dock,
     layers: chatLayers,
   },
   {
@@ -464,7 +476,7 @@ const FEATURES: Feature[] = [
     chat: 'line',
     live: true,
     cards: { [DOCK]: [card('req-e2e-1', TITLE_200, BODY_200, ['postgres', 'sqlite'])] },
-    surface: (page) => page.getByTestId('letibot-card').last(),
+    surface: (page) => page.getByTestId('card').last(),
     layers: chatLayers,
   },
   {

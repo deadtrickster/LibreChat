@@ -71,9 +71,9 @@ async function openSession(alex: Awaited<ReturnType<typeof open>>, text: string)
   await page.waitForURL(/\/c\/(?!new)[^/?#]+/, { timeout: 60_000 });
   const id = conversationId(page);
   await waitForAnswer(alex, id, 'One question before I go on');
-  const dock = page.getByTestId('letibot-card-dock');
+  const dock = page.getByTestId('card-dock');
   if (await dock.isVisible().catch(() => false)) {
-    await page.getByTestId('letibot-choice-1').click();
+    await page.getByTestId('card-choice-1').click();
   }
   return id;
 }
