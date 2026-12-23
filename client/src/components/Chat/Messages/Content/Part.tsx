@@ -1,4 +1,5 @@
 import { memo } from 'react';
+import { ToolPreparation, Notice } from '@librechat/chat/components';
 import {
   Part as ChatPart,
   ToolCall,
@@ -30,11 +31,9 @@ import type {
   PartRenderers,
   ToolRenderProps,
 } from '@librechat/chat/components';
-import type { ToolPreparationInput } from '@librechat/chat';
 import type { TMessageContentParts, TAttachment, PartMetadata } from 'librechat-data-provider';
+import type { ToolPreparationInput } from '@librechat/chat';
 import type { ReactNode } from 'react';
-import { ToolPreparation } from '@librechat/chat/components';
-import { useToolLabelTitles } from '~/Providers/ToolLabelTitlesContext';
 import {
   ImageGen,
   ExecuteCode,
@@ -52,15 +51,14 @@ import {
   SubagentCall,
   SteerPart,
 } from './Parts';
-import { fileEditsFromPart } from './Parts/FileDiff';
-import LetibotMessage from './LetibotMessage';
-import SentSelection from '~/selection/SentSelection';
+import { useToolLabelTitles } from '~/Providers/ToolLabelTitlesContext';
 import { QuestionCardPart, isCardPart } from './QuestionCard';
 import { getCachedPreview, getPartKeyIndex } from '~/utils';
 import BackgroundTaskCall from './Parts/BackgroundTaskCall';
 import { isError } from './ToolOutput/OutputRenderer';
 import { ErrorMessage } from './MessageContent';
-import { ApprovalCardLine, CardPartLine, NativeAskCardLine } from './Card/CardPart';
+import AskUserQuestion from './AskUserQuestion';
+import LetibotMessage from './LetibotMessage';
 import RetrievalCall from './RetrievalCall';
 import AgentHandoff from './AgentHandoff';
 import CodeAnalyze from './CodeAnalyze';
@@ -624,6 +622,15 @@ const renderers: PartRenderers = {
         isSubmitting={isSubmitting}
       />
     ),
+    /** The run saying what happened to the turn, in the same line a remote session's notice
+     *  wears; a failure of the turn itself is the error level of the same component. */
+    [ContentTypes.NOTICE]: ({ part }) => {
+      const notice = part[ContentTypes.NOTICE];
+      if (!notice?.text) {
+        return null;
+      }
+      return <Notice {...notice} placement="inline" className="my-2" />;
+    },
     [ContentTypes.ERROR]: ({ part }) => (
       <ErrorMessage
         text={

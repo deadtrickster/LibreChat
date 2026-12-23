@@ -8,8 +8,10 @@ import {
   apiAs,
   close,
   conversationId,
+  inlineNotices,
   openChat,
   PASSWORD,
+  pinnedNotice,
   send,
   sharedChat,
   startChat,
@@ -25,7 +27,7 @@ import { checkReflow, shoot } from './reflow';
  * opens one. A surface that is not on rc-26 has no row yet; later branches add theirs here.
  *
  * Later branches add a row for: the switcher, the new-session dialog, the model/mode chips, the
- * notice banner, the status bar, the secret entry.
+ * status bar, the secret entry.
  */
 const MOCK = process.env.E2E_MOCK_URL ?? 'http://localhost:3381';
 const DOCK = 'artifacts@staging';
@@ -258,8 +260,8 @@ type Seats = {
   mediaFiles: string;
   mediaPictures: string;
   mediaErrors: string;
-  nativeApproval: string;
-  nativeValue: string;
+  noticeError: string;
+  noticeInfo: string;
 };
 
 const header = (page: Page) => page.locator('[data-chat-pane-portal="0"] > div').first();
@@ -725,44 +727,6 @@ const FEATURES: Feature[] = [
     layers: chatLayers,
   },
   {
-    id: 'proposal-view',
-    chat: 'proposal',
-    surface: (page) => page.getByTestId('proposal-card').last(),
-    layers: chatLayers,
-  },
-  {
-    id: 'proposal-edit',
-    chat: 'proposal',
-    // The editor open on a longer draft: prose wraps in the monospace commit editor and the
-    // buttons stay on screen.
-    arrange: async (page) => {
-      const card = page.getByTestId('proposal-card').last();
-      await card.getByTestId('proposal-edit').click();
-      await card
-        .getByTestId('proposal-editor')
-        .fill(
-          `Keep the return path through login\n\n${BODY_200}\n\nRefs: #12, signed-off-by the release checklist owner`,
-        );
-      await expect(card.getByTestId('proposal-done')).toBeVisible();
-    },
-    surface: (page) => page.getByTestId('proposal-card').last(),
-    layers: chatLayers,
-  },
-  {
-    id: 'mermaid-selected',
-    chat: 'mermaid',
-    arrange: (page) => selectTwoNodes(page, false),
-    surface: (page) => page.getByTestId('message-body').last(),
-    layers: chatLayers,
-  },
-  {
-    id: 'selection-chips',
-    chat: 'mermaid',
-    arrange: (page) => selectTwoNodes(page, true),
-    surface: (page) => page.getByTestId('selection-bar'),
-    layers: (page) => [header(page), island(page), composer(page)],
-  },
-  {
     id: 'refused-row',
     chat: 'refused',
     live: true,
@@ -804,6 +768,63 @@ const FEATURES: Feature[] = [
     surface: (page) => page.getByTestId('letibot-no-reply'),
     layers: chatLayers,
     focus: false,
+  },
+  // The shared notice: one component, two placements. The inline rows are the turn's own history,
+  // where nothing in the line is a Tab stop; the pinned rows stand over the composer, where the
+  // sentence is cut with an ellipsis and its controls are the surface's stops.
+  {
+    id: 'notice-inline-warn',
+    chat: 'noReply',
+    live: true,
+    surface: inlineNotices,
+    layers: chatLayers,
+    focus: false,
+  },
+  {
+    id: 'notice-inline-error',
+    chat: 'noticeError',
+    live: true,
+    surface: inlineNotices,
+    layers: chatLayers,
+    focus: false,
+  },
+  {
+    id: 'notice-inline-info',
+    chat: 'noticeInfo',
+    live: true,
+    surface: inlineNotices,
+    layers: chatLayers,
+    focus: false,
+  },
+  {
+    // A sentence longer than the banner: the cut is the design, so it must be an ellipsis and the
+    // composer must still sit below it untouched.
+    id: 'notice-pinned-warn',
+    chat: 'silentTurn',
+    live: true,
+    before: (mock) =>
+      seedNotice(mock, {
+        level: 'warn',
+        kind: 'stall',
+        text: prose('The provider has not answered and the turn stays parked until it does', 200),
+        sinceMs: 120_000,
+      }),
+    surface: pinnedNotice,
+    layers: (page) => [...chatLayers(page), pinnedNotice(page)],
+  },
+  {
+    id: 'notice-pinned-error',
+    chat: 'silentTurn',
+    live: true,
+    before: (mock) =>
+      seedNotice(mock, {
+        level: 'error',
+        kind: 'turn_failed',
+        text: 'The turn failed: the provider refused the request.',
+        sinceMs: 60_000,
+      }),
+    surface: pinnedNotice,
+    layers: (page) => [...chatLayers(page), pinnedNotice(page)],
   },
   // The media a tool made (tool-media): the row under the tool call, not the call's own toggle.
   {
@@ -973,6 +994,29 @@ async function seed(mock: APIRequestContext, cards: Record<string, Card[]>) {
   expect(seeded.ok(), `mock cards: ${seeded.status()}`).toBeTruthy();
 }
 
+/**
+ * Stand one notice on the default seat, as head-api's status answers it. `seed` clears the notices,
+ * so a pinned row sets its own after that reset.
+ */
+async function seedNotice(
+  mock: APIRequestContext,
+  notice: { level: string; kind: string; text: string; sinceMs: number },
+) {
+  const seeded = await mock.post('/_mock/head/notice', {
+    data: {
+      [DEFAULT_SEATS[0]]: {
+        version: 1,
+        level: notice.level,
+        kind: notice.kind,
+        text: notice.text,
+        since_ms: Date.now() - notice.sinceMs,
+        model: DEFAULT_SEATS[0],
+      },
+    },
+  });
+  expect(seeded.ok(), `mock notice: ${seeded.status()}`).toBeTruthy();
+}
+
 /** A browser context logged in through the form, in `theme`, with the sidebar as that width starts. */
 async function openAt(
   browser: Browser,
@@ -1050,8 +1094,9 @@ const SEATS_FILE = path.join(process.env.E2E_REPORT_DIR ?? os.tmpdir(), 'reflow-
 let seats: Seats | null = null;
 
 test.beforeAll(async ({ browser }) => {
-  // Twenty-one chats, each a full turn: more than one test's budget.
-  test.setTimeout(600_000);
+  // Twenty chats, each with a turn answered and a rename: this hook needs more than the file's
+  // 120s, and a hook that times out here leaves every row of the gate unwritten.
+  test.slow();
   const mock = await pwRequest.newContext({ baseURL: MOCK });
   const { api } = await apiAs('alex');
   const saved = fs.existsSync(SEATS_FILE)
@@ -1060,7 +1105,7 @@ test.beforeAll(async ({ browser }) => {
   const existing: APIResponse[] = saved
     ? await Promise.all(Object.values(saved).map((id) => api.get(`/api/convos/${id}`)))
     : [];
-  if (saved && existing.length === 21 && existing.every((res) => res.ok())) {
+  if (saved && existing.length === 20 && existing.every((res) => res.ok())) {
     seats = saved;
     return;
   }
@@ -1163,6 +1208,63 @@ test.beforeAll(async ({ browser }) => {
   made.proposal = await startChat(s, 'write the commit message e2e-proposal', {
     until: 'Edit it, or press Done',
   });
+
+  // The line a refused turn leaves: a shared chat answers only when the bot is mentioned, so a
+  // member's edit that does not name it is refused and the chat carries the server's sentence.
+  await seed(mock, {});
+  const kid = await openAt(browser, 'kid', { width: 1280, height: 900 }, 'light');
+  made.refused = await sharedChat(s, kid, 'refused turn e2e');
+  await openChat(kid, made.refused, true);
+  await editFirstTurnAndRerun(kid.page, 'refused turn e2e, edited by kid');
+  await expect(refusalRow(kid.page)).toHaveCount(1, { timeout: 30_000 });
+  await close(kid);
+
+  // The composer's own refusal line shows only on the page that was refused, so that row is
+  // refused on every run; this chat starts clean and holds no refusal of its own.
+  await seed(mock, {});
+  const composerOwner = await openAt(browser, 'kid', { width: 1280, height: 900 }, 'light');
+  made.refusalComposer = await sharedChat(composerOwner, s, 'composer refusal e2e');
+  await close(composerOwner);
+
+  // A turn whose only output is a notice: the notice is not a reply, so the faint line says the
+  // session ended without one and the notice stays under it.
+  await seed(mock, {});
+  made.noReply = await letibotChat(
+    s,
+    DEFAULT_SEATS[0],
+    'no reply e2e',
+    'only a notice e2e-notice-only',
+    '',
+  );
+
+  // A turn that saved nothing at all: no parts, so the row itself carries the line.
+  await seed(mock, {});
+  made.silentTurn = await letibotChat(
+    s,
+    DEFAULT_SEATS[0],
+    'silent turn e2e',
+    'say nothing e2e-no-reply',
+    '',
+  );
+
+  // A failed turn and a lifted limit: the notice each leaves in the reply is the inline skin at its
+  // two other levels. The banner over the composer is seeded, not saved, so it needs no chat.
+  await seed(mock, {});
+  made.noticeError = await letibotChat(
+    s,
+    DEFAULT_SEATS[0],
+    'notice error e2e',
+    'e2e-turn-failed: try the provider',
+    'The turn failed before any text came back',
+  );
+  await seed(mock, {});
+  made.noticeInfo = await letibotChat(
+    s,
+    DEFAULT_SEATS[0],
+    'notice info e2e',
+    'e2e-resumed: the limit lifted',
+    'Back under the limit',
+  );
 
   // The media a tool made: two chats replay head-api's own goldens, two are the mock's fences. The
   // default seat: no card is raised here, so nothing waits on it.

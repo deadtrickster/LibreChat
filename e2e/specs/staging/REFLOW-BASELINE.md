@@ -360,184 +360,74 @@ The staging suite (`run.sh` with no spec filter) runs this spec with every other
 its rc-31 reds, and the rc-30 full suite's own three (`18-fact-scope`, `29-dead-provider`,
 `14-card-dock`, each a timeout or a count that passes alone) are not this branch's.
 
-# Reflow gate: r728-p4 (`v0.8.9-31-r728p4`)
+## R728-P5 gate (`v0.8.9-31-r728p5d`, rc-31 plus the shared notice)
 
-The one shared card (native `ask_user_question` and approval pinned beside a remote question) on
-the r728-p4 image, with the new `dock-collapsed` row and the neutral `card-*` test ids.
+The same gate on `9824e4e3d4`, the tip that makes the notice one component with two placements:
+35 seats x 2 themes x 8 viewports, **560 tests in 43.5 minutes: 533 passed, 27 failed, none of them
+the notice**. Report `~/e2e-reports/v0.8.9-31-r728p5d-20261223-221832/results.json`; every shot and a
+contact sheet per seat and theme under `~/parity-shots/r728-p5`, the seats' conversations in
+`reflow-seats.json` beside the report. The stack is project `librechat-staging-r728p5` on 3520/3521
+(`~/r-r728p5/r728p5-staging.env`) and the image is `local/librechat-artifactd:v0.8.9-31-r728p5d`
+(`f4eab33e7dca`).
 
-| feature | 320x640 | 375x667 | 390x844 | 768x1024 | 1024x768 | 1440x900 | 1920x1080 | 844x390 |
-|---|---|---|---|---|---|---|---|---|
-| dock-1-card light | pass | pass | pass | pass | pass | pass | pass | pass |
-| dock-1-card dark | pass | pass | pass | pass | pass | pass | pass | pass |
-| dock-3-cards light | pass | pass | pass | pass | pass | pass | pass | pass |
-| dock-3-cards dark | pass | pass | pass | pass | pass | pass | pass | pass |
-| dock-12-options light | pass | pass | pass | pass | pass | pass | pass | pass |
-| dock-12-options dark | pass | pass | pass | pass | pass | pass | pass | pass |
-| dock-cyrillic light | pass | pass | pass | pass | pass | pass | pass | pass |
-| dock-cyrillic dark | pass | pass | pass | pass | pass | pass | pass | pass |
-| dock-long-seat light | pass | pass | pass | pass | pass | pass | pass | pass |
-| dock-long-seat dark | pass | pass | pass | pass | pass | pass | pass | pass |
-| dock-hidden-pill light | pass | pass | pass | pass | pass | pass | pass | pass |
-| dock-hidden-pill dark | pass | pass | pass | pass | pass | pass | pass | pass |
-| dock-collapsed light | pass | pass | pass | pass | pass | pass | pass | pass |
-| dock-collapsed dark | pass | pass | pass | pass | pass | pass | pass | pass |
-| dock-0-cards light | fail: taps | fail: taps | fail: taps | pass | pass | pass | pass | pass |
-| dock-0-cards dark | fail: taps | fail: taps | fail: taps | pass | pass | pass | pass | pass |
-| island-long-title light | pass | pass | pass | pass | pass | pass | pass | pass |
-| island-long-title dark | pass | pass | pass | pass | pass | pass | pass | pass |
-| island-cyrillic light | pass | pass | pass | pass | pass | pass | pass | pass |
-| island-cyrillic dark | pass | pass | pass | pass | pass | pass | pass | pass |
-| card-line light | pass | pass | pass | pass | pass | pass | pass | pass |
-| card-line dark | pass | pass | pass | pass | pass | pass | pass | pass |
-| tool-row-collapsed light | fail: taps | fail: taps | fail: taps | pass | pass | pass | pass | pass |
-| tool-row-collapsed dark | fail: taps | fail: taps | fail: taps | pass | pass | pass | pass | pass |
-| tool-row-expanded light | fail: taps | fail: taps | fail: taps | pass | pass | pass | pass | pass |
-| tool-row-expanded dark | fail: taps | fail: taps | fail: taps | pass | pass | pass | pass | pass |
-| diff-card light | pass | pass | pass | pass | pass | pass | pass | pass |
-| diff-card dark | pass | pass | pass | pass | pass | pass | pass | pass |
-| tool-payload light | pass | pass | pass | pass | pass | pass | pass | pass |
-| tool-payload dark | pass | pass | pass | pass | pass | pass | pass | pass |
-| stl-stage light | fail: taps | pass | pass | pass | pass | pass | pass | pass |
-| stl-stage dark | fail: taps | pass | pass | pass | pass | pass | pass | pass |
-| mermaid light | fail: taps | fail: taps | fail: taps | pass | pass | pass | pass | pass |
-| mermaid dark | fail: taps | fail: taps | fail: taps | pass | pass | pass | pass | pass |
-| refused-row light | pass | pass | pass | pass | pass | pass | pass | pass |
-| refused-row dark | pass | pass | pass | pass | pass | pass | pass | pass |
-| turn-refusal light | pass | pass | pass | pass | pass | pass | pass | error: TimeoutError: locator.fill: Timeout 15000ms exce |
-| turn-refusal dark | pass | pass | pass | pass | pass | pass | pass | error: TimeoutError: locator.fill: Timeout 15000ms exce |
-| no-reply light | pass | pass | pass | pass | pass | pass | pass | pass |
-| no-reply dark | pass | pass | pass | pass | pass | pass | pass | pass |
-| silent-turn light | pass | pass | pass | pass | pass | pass | pass | pass |
-| silent-turn dark | pass | pass | pass | pass | pass | pass | pass | pass |
-| media-image light | pass | pass | pass | pass | pass | pass | pass | pass |
-| media-image dark | pass | pass | pass | pass | pass | pass | pass | pass |
-| media-pictures light | pass | pass | pass | pass | pass | pass | pass | pass |
-| media-pictures dark | pass | pass | pass | pass | pass | pass | pass | pass |
-| media-stl light | pass | pass | pass | pass | pass | pass | pass | pass |
-| media-stl dark | pass | pass | pass | pass | pass | pass | pass | pass |
-| media-video light | pass | pass | pass | pass | pass | pass | pass | pass |
-| media-video dark | pass | pass | pass | pass | pass | pass | pass | pass |
-| media-files light | pass | pass | pass | pass | pass | pass | pass | pass |
-| media-files dark | pass | pass | pass | pass | pass | pass | pass | pass |
-| rooms-list light | pass | pass | pass | pass | pass | pass | pass | pass |
-| rooms-list dark | pass | pass | pass | pass | pass | pass | pass | pass |
-| rooms-room light | pass | pass | pass | pass | pass | pass | pass | pass |
-| rooms-room dark | pass | pass | pass | pass | pass | pass | pass | pass |
-| rooms-thread light | pass | pass | pass | pass | pass | pass | pass | pass |
-| rooms-thread dark | pass | pass | pass | pass | pass | pass | pass | pass |
-| rooms-over-cap light | pass | pass | pass | pass | pass | pass | pass | pass |
-| rooms-over-cap dark | pass | pass | pass | pass | pass | pass | pass | pass |
-| rooms-no-coordinator light | pass | pass | pass | pass | pass | pass | pass | pass |
-| rooms-no-coordinator dark | pass | pass | pass | pass | pass | pass | pass | pass |
-| session-picker light | pass | pass | pass | error: Error: the model chip names the LLM the session | pass | pass | pass | pass |
-| session-picker dark | pass | pass | pass | error: Error: the model chip names the LLM the session | pass | pass | pass | pass |
-
-## The failures, by feature
-
-`phones` is every viewport under 768 wide; the element is named as the check found it.
-
-### dock-0-cards
-
-- taps:
-  - `button "Select Artifacts" is 24x24 (16x16 short)` (phones)
-  - `button "Unpin" is 24x24 (16x16 short)` (phones)
-  - `button [composer-palette-button] "Attach and tools" is 36x36 (4x4 short)` (phones)
-  - `button [token-usage] "Context window: 224 of 30.4K tokens used (1%)" is 36x36 (4x4 short)` (phones)
-
-### tool-row-collapsed
-
-- taps:
-  - `button "Read: build/artifacts/box1/release/manifest.json" is 260x20 (0x20 short)` (phones)
-
-### tool-row-expanded
-
-- taps:
-  - `button "Read: build/artifacts/box1/release/manifest.json" is 280x20 (0x20 short)` (320x640)
-  - `button "Read: build/artifacts/box1/release/manifest.json" is 335x20 (0x20 short)` (375x667)
-  - `button "Read: build/artifacts/box1/release/manifest.json" is 350x20 (0x20 short)` (390x844)
-
-### stl-stage
-
-- taps:
-  - `button "Download e2e-cube.stl" is 33x40 (7x0 short)` (320x640)
-
-### mermaid
-
-- taps:
-  - `button "Open as artifact" is 28x28 (12x12 short)` (phones)
-  - `button "Export diagram" is 28x28 (12x12 short)` (phones)
-  - `button "Show Code" is 28x28 (12x12 short)` (phones)
-  - `button "Copy" is 30x30 (10x10 short)` (phones)
-  - `button is 28x28 (12x12 short)` (phones)
-
-### turn-refusal
-
-- error: `- waiting for getByTestId('message-text-editor')`
-- error: `Call log:`
-- error: `TimeoutError: locator.fill: Timeout 15000ms exceeded.`
-
-### session-picker
-
-- error: `Error: the model chip names the LLM the session runs`
-
-The new `dock-collapsed` row (the fold control: one `card-expand` button, `data-collapsed="true"`
-on the `card-dock` region) passes at every viewport in both themes, as do `card-line`, the five
-`dock-*` rows, both island rows, `refused-row`, `no-reply` and `silent-turn`. The `turn-refusal`
-errors at 844x390 passed when that row was rerun alone (`turn-refusal` light and dark, 5.2 s and
-4.9 s); the `session-picker` error at 768x1024 reproduces alone and is on a row this branch does
-not draw. The rest of the reds are the rc-31 baseline's. Sheets:
-`~/parity-shots/r728-p4/<feature>/contact-<theme>.png` (64 sheets, 508 shots).
-
-How this run was made: fresh staging state (`librechat-staging-r728p4` on 3560/3561, since
-`r728-p2` holds 3540/3541), `up.sh v0.8.9-31-r728p4`, `seed.sh`, then
-`~/r-r728p4/reflow.sh` (`90-reflow.spec.ts` alone with `E2E_REUSE=1`, shots into
-`~/parity-shots/r728-p4`).
-
-# Reflow gate: r728-p9 (`v0.8.9-31-r728p9b`)
-
-The approval union on the r728-p9 image: a native paused tool call and a letibot permission card
-are one card. New rows: `approval-pinned` (the native card in the dock), `approval-edit-open` (its
-argument editor open), `approval-collapsed` (the dock folded), `approval-line` (the card line under
-the paused call), `approval-value` (a call that needs a masked value) and `approval-remote-rule`
-(a remote permission card with its always-allow rule open for editing). Four dock rows were rerun
-beside them.
+The ten rows this branch adds — the inline notice at each of its three levels, and the pinned banner
+at its two — pass at every viewport in both themes:
 
 | feature | 320x640 | 375x667 | 390x844 | 768x1024 | 1024x768 | 1440x900 | 1920x1080 | 844x390 |
 |---|---|---|---|---|---|---|---|---|
-| dock-1-card light | pass | pass | pass | pass | pass | pass | pass | pass |
-| dock-1-card dark | pass | pass | pass | pass | pass | pass | pass | pass |
-| dock-12-options light | fail: overlap | pass | pass | pass | pass | pass | pass | pass |
-| dock-12-options dark | pass | pass | pass | pass | pass | pass | pass | pass |
-| dock-collapsed light | pass | pass | pass | pass | pass | pass | pass | pass |
-| dock-collapsed dark | pass | pass | pass | pass | pass | pass | pass | pass |
-| approval-pinned light | pass | pass | pass | pass | pass | pass | pass | pass |
-| approval-pinned dark | pass | pass | pass | pass | pass | pass | pass | pass |
-| approval-edit-open light | pass | pass | pass | pass | pass | pass | pass | pass |
-| approval-edit-open dark | pass | pass | pass | pass | pass | pass | pass | pass |
-| approval-collapsed light | pass | pass | pass | pass | pass | pass | pass | pass |
-| approval-collapsed dark | pass | pass | pass | pass | pass | pass | pass | pass |
-| approval-line light | pass | pass | pass | pass | pass | pass | pass | pass |
-| approval-line dark | pass | pass | pass | pass | pass | pass | pass | pass |
-| approval-value light | pass | pass | pass | pass | pass | pass | pass | pass |
-| approval-value dark | pass | pass | pass | pass | pass | pass | pass | pass |
-| approval-remote-rule light | pass | pass | pass | pass | pass | pass | pass | pass |
-| approval-remote-rule dark | pass | pass | pass | pass | pass | pass | pass | pass |
-| card-line light | pass | pass | pass | pass | pass | pass | pass | pass |
-| card-line dark | pass | pass | pass | pass | pass | pass | pass | pass |
+| notice-inline-warn light | pass | pass | pass | pass | pass | pass | pass | pass |
+| notice-inline-warn dark | pass | pass | pass | pass | pass | pass | pass | pass |
+| notice-inline-error light | pass | pass | pass | pass | pass | pass | pass | pass |
+| notice-inline-error dark | pass | pass | pass | pass | pass | pass | pass | pass |
+| notice-inline-info light | pass | pass | pass | pass | pass | pass | pass | pass |
+| notice-inline-info dark | pass | pass | pass | pass | pass | pass | pass | pass |
+| notice-pinned-warn light | pass | pass | pass | pass | pass | pass | pass | pass |
+| notice-pinned-warn dark | pass | pass | pass | pass | pass | pass | pass | pass |
+| notice-pinned-error light | pass | pass | pass | pass | pass | pass | pass | pass |
+| notice-pinned-error dark | pass | pass | pass | pass | pass | pass | pass | pass |
 
-## The failures, by feature
+Every red cell is one the rc-31 gate above leaves, with the same elements at the same sizes: the four
+composer-column controls under `dock-0-cards` (two at 24x24, `Attach and tools` and the token meter at
+36x36), the tool row's read button at `260x20` collapsed and `280x20`/`335x20`/`350x20` expanded,
+`stl-stage`'s download at `33x40` at 320x640, and mermaid's viewer controls at 28x28 and 30x30. The
+twenty-seventh failure is `turn-refusal light` at 844x390, which never reached its checks: the
+composer's edit did not open within 15s (`waiting for getByTestId('message-text-editor')`). It failed
+at that same cell on both earlier runs of this branch, its dark twin passed each time, and nothing
+here touches the edit path.
 
-The one red is the island over a tall dock at 320x640 light: `div [card-island] covers div
-[card-dock] by 288x31px`. It comes and goes. The first run on the earlier image failed
-`approval-remote-rule` light there and passed `dock-12-options`; this run failed
-`dock-12-options` light and passed `approval-remote-rule`; a rerun of both at 320x640 passed
-`dock-12-options` and failed `approval-remote-rule` light. Dark passes every time. The island is up
-in these rows because the approval and card specs ran on the same stack first and left cards waiting
-on the dock seat in other chats; the r728-p4 baseline ran on fresh state with no island. A
-re-measure of the dock when the island mounts late did not remove it and was taken out again. It is
-the dock height measure of r728-p4, not the approval card. Sheets:
-`~/parity-shots/r728-p9/<feature>/contact-<theme>.png` (20 sheets, 160 shots).
+### What the notice shots show
 
-How this run was made: staging state `librechat-staging-r728p9` on 3600/3601, `up.sh
-v0.8.9-31-r728p9b`, `seed.sh`, the approval and card specs, then `~/r-p9/reflow.sh` with
-`-g approval-|dock-1-card|dock-12-options|dock-collapsed|card-line` and `E2E_REUSE=1`.
+The sheets are `~/parity-shots/r728-p5/<seat>/contact-<theme>.png`; a full-size shot sits beside each.
+
+- **notice-inline-warn, -error, -info**: the line sits under the reply at its level's ink, and `error`
+  wears the transcript's own error box — the border, radius, tint and XCircle the native
+  `ContentTypes.ERROR` renderer draws, which `40-shared-notice.spec.ts` compares element for element.
+  The sentence wraps at every width. Nothing in the line is a Tab stop, so these rows run
+  `focus: false`.
+- **notice-pinned-warn**: one line over the composer from 768 up — sentence, `since 2m`, cross — the
+  sentence cut with an ellipsis instead of run past the banner, and the controls taking a line of
+  their own below 768.
+- **notice-pinned-error**: the same with `Retry` beside the cross. At 844x390 the sidebar is open, so
+  the banner is narrower than the viewport: the sentence is cut, `since 1m` keeps its place, and the
+  two controls move to the second line together — `9824e4e3d4` groups them after the run before it
+  left the cross there alone.
+
+Two of the three fixes on this branch came out of the gate rather than out of the unit suites, and
+both are things jsdom cannot see: `truncate` cuts nothing on an inline box, so the pinned sentence ran
+under its own controls (`9d1b891444` gives it a block), and the pinned `Retry` and cross were `xs` —
+`53x28` and `28x28` at every phone, 12 short of the theme's 40px button height (`61c7582227`, which
+pins the pinned placement to `h-theme-button` and the 40px square).
+
+### How this run was made
+
+`~/r-r728p5/gate.sh v0.8.9-31-r728p5d` then `~/r-r728p5/reflow.sh e2e/specs/staging/90-reflow.spec.ts
+r728-p5 v0.8.9-31-r728p5d`: the stack down, the state directory wiped, `up.sh` on an image built from
+`git archive HEAD` at the tip, `seed.sh`, then `40-shared-notice.spec.ts` with
+`19-stop-and-notices.spec.ts` — **6 passed (2.1m)** — then this spec alone with
+`E2E_SHOTS_DIR=~/parity-shots/r728-p5`. 35 seats x 8 viewports x 2 themes is 559 shots and 70 contact
+sheets; the one missing shot is the `turn-refusal` row that timed out.
+
+The `beforeAll` that builds the twenty chats now calls `test.slow()`. The staging config sets
+`timeout: 120_000` and no `hookTimeout`, so the hook had 120s for twenty send-and-wait-and-rename
+rounds and ran out at the eighteenth — `"beforeAll" hook timeout of 120000ms exceeded`, `1 failed,
+559 did not run`, because the seats file that hook writes never existed for any row to read.

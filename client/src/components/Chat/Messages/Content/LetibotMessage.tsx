@@ -1,22 +1,19 @@
-import { useContext, useMemo } from 'react';
-import type { ReactNode } from 'react';
-import { getToolDisplayLabel } from '@librechat/chat';
-import { ToolCall, LetibotNoReply } from '@librechat/chat/components';
+import { useContext, useEffect, useMemo } from 'react';
 import { useSetAtom } from 'jotai';
-import { cardFromLetibotContract, parseLetibotSegments } from 'librechat-data-provider';
+import { getToolDisplayLabel } from '@librechat/chat';
 import { ChatContext, useMessageContext } from '@librechat/chat/react';
+import { noticePayload, parseLetibotSegments } from 'librechat-data-provider';
+import { Notice, ToolCall, LetibotNoReply, noticeKey } from '@librechat/chat/components';
 import type { LetibotMediaContract, LetibotToolContract } from 'librechat-data-provider';
-import { useLocalize } from '~/hooks';
-import { useToolLabelTitles } from '~/Providers/ToolLabelTitlesContext';
-import { CardView } from './Card/CardView';
-import { cardRequestAtom } from './Card/state';
-import { isLetibotCardSettled, legacyCardContract } from '~/components/Letibot/legacyCard';
-import { LetibotNoticeView } from './LetibotNotice';
-import FileDiff, { FileDiffRevealProvider, fileDiffFromContract } from './Parts/FileDiff';
+import type { ReactNode } from 'react';
+import { LetibotCardView, isLetibotCardSettled, legacyCardContract } from './LetibotCard';
+import DiffCard, { LetibotDiffRevealProvider } from '~/components/Letibot/DiffCard';
 import ToolPayload, { argsText } from '~/components/Letibot/ToolPayload';
-import FileChangesSummary from './Parts/FileChangesSummary';
-import type { FileChangeRow } from './Parts/FileChangesSummary';
+import { useToolLabelTitles } from '~/Providers/ToolLabelTitlesContext';
+import { letibotNoticeArrivedAtom } from '~/components/Letibot/state';
 import MediaCard from '~/components/Letibot/Media/MediaCard';
+import FilesCard from '~/components/Letibot/FilesCard';
+import { useLocalize } from '~/hooks';
 
 type LetibotStatus = 'running' | 'waiting' | 'done';
 
@@ -183,6 +180,19 @@ export default function LetibotMessage({
     typeof chat?.conversation?.endpoint === 'string' ? chat.conversation.endpoint : '';
   const model = typeof chat?.conversation?.model === 'string' ? chat.conversation.model : '';
 
+  /* A notice arriving mid-turn is news the banner above the composer has not read yet. One
+     announcement per notice, not one per re-render of the streaming text. */
+  const announce = useSetAtom(letibotNoticeArrivedAtom);
+  const arrivedKey = segments
+    .filter((segment) => segment.type === 'notice')
+    .map((segment) => noticeKey(noticePayload(segment.notice)))
+    .join('|');
+  useEffect(() => {
+    if (submitting && arrivedKey && message.conversationId) {
+      announce({ conversationId: message.conversationId, at: Date.now() });
+    }
+  }, [submitting, arrivedKey, message.conversationId, announce]);
+
   if (!letibot && !hasFence && !legacy) {
     return <>{renderMarkdown(text, true)}</>;
   }
@@ -278,12 +288,7 @@ export default function LetibotMessage({
         );
       } else if (segment.type === 'notice') {
         content.push(
-          <LetibotNoticeView
-            key={`notice-${index}`}
-            notice={segment.notice}
-            conversationId={message.conversationId}
-            arriving={submitting}
-          />,
+          <Notice key={`notice-${index}`} {...noticePayload(segment.notice)} placement="inline" />,
         );
       } else {
         const card = cardFromLetibotContract(segment.card, { reqId });

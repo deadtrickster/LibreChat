@@ -366,6 +366,41 @@ describe('letibot message rendering', () => {
     expect(screen.queryByTestId('letibot-status')).toBeNull();
   });
 
+  test('a turn that ended with no text says so in one line, never a blank bubble', () => {
+    const empty = renderMessage('');
+    expect(empty.getByTestId('letibot-no-reply')).toHaveTextContent(
+      'The session ended its turn without a reply.',
+    );
+    expect(empty.queryByTestId('md')).toBeNull();
+    empty.unmount();
+
+    const blank = renderMessage('   \n  ');
+    expect(blank.getByTestId('letibot-no-reply')).toBeInTheDocument();
+    blank.unmount();
+
+    const answered = renderMessage('all done');
+    expect(answered.queryByTestId('letibot-no-reply')).toBeNull();
+  });
+
+  test('a turn still running keeps its empty bubble for the text to arrive in', () => {
+    renderMessage('', { isSubmitting: true });
+    expect(screen.queryByTestId('letibot-no-reply')).toBeNull();
+  });
+
+  test('a turn that left only a notice says it had no reply, and shows the notice', () => {
+    const notice = {
+      version: 1,
+      level: 'warn',
+      kind: 'context',
+      text: 'The context window is nearly full.',
+      since_ms: 1000,
+      model: 'Mock',
+    };
+    renderMessage(['```letibot-notice', JSON.stringify(notice), '```'].join('\n'));
+    expect(screen.getByTestId('letibot-no-reply')).toBeInTheDocument();
+    expect(screen.getByTestId('notice')).toHaveTextContent('The context window is nearly full.');
+  });
+
   test('a media fence after its tool fence is drawn under that row, for the conversation session', () => {
     renderMessage(`checking-marker:\n${toolBlock}\n${mediaBlock('call_read_1')}\ndone-marker`);
     const tool = screen.getByTestId('letibot-tool');

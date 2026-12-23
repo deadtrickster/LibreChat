@@ -4,13 +4,16 @@
  * This module is the repository's one reader of the fence format, for a live stream and for a
  * stored message alike. Nothing consumes it yet: P2 wires it into the run, P3 into the read path.
  *
- * `card` is `ContentTypes.CARD` (promoted in P4); `notice` is still a mapper-local literal until
- * P5 promotes it, and the tool part's metadata fields move onto `PartMetadata` in P2.
+ * TODO(P4): promote `card` into `ContentTypes`, and move the tool part's metadata
+ * fields onto `PartMetadata`, once the client's exhaustive enum maps are updated with them.
  */
 import { ContentTypes, ToolCallTypes } from 'librechat-data-provider';
-import type { TAttachment } from 'librechat-data-provider';
-// `tool.ts` is the one declaration of the arguments shape; declaring it twice makes the barrel's
-// `export *` ambiguous.
+import type {
+  NoticeLevel,
+  NoticePayload,
+  TAttachment,
+  TMessageContentParts,
+} from 'librechat-data-provider';
 import type { LetibotToolArgs } from './tool';
 
 /** Which chat this content belongs to: only a `letibot` chat carries fences. */
@@ -101,21 +104,13 @@ export type LetibotCardPayload = CardPayload;
 /** The shared card part: a question, a permission request, or a value request. */
 export type LetibotCardPart = CardContentPart;
 
-export type LetibotNoticeLevel = 'info' | 'warn' | 'error';
+/** The shared notice vocabulary: one level set for both chat kinds. */
+export type LetibotNoticeLevel = NoticeLevel;
 
-export type LetibotNoticePayload = {
-  level: LetibotNoticeLevel;
-  text: string;
-  kind?: string;
-  sinceMs?: number;
-  model?: string;
-};
+export type LetibotNoticePayload = NoticePayload;
 
-/** A notice part outside the shared `ContentTypes` enum until P5 promotes it. */
-export type LetibotNoticePart = {
-  type: 'notice';
-  notice: LetibotNoticePayload;
-};
+/** A notice part of the shared union, drawn by the one notice component in both kinds of chat. */
+export type LetibotNoticePart = Extract<TMessageContentParts, { type: ContentTypes.NOTICE }>;
 
 export type LetibotPart = LetibotTextPart | LetibotToolPart | LetibotCardPart | LetibotNoticePart;
 
@@ -598,7 +593,7 @@ function cardPart(
 
 function noticePart(notice: NoticeContract): LetibotNoticePart {
   return {
-    type: 'notice',
+    type: ContentTypes.NOTICE,
     notice: {
       level: notice.level,
       text: notice.text,
@@ -610,7 +605,10 @@ function noticePart(notice: NoticeContract): LetibotNoticePart {
 }
 
 function stoppedNotice(): LetibotNoticePart {
-  return { type: 'notice', notice: { level: 'info', text: STOPPED_TEXT, kind: 'stopped' } };
+  return {
+    type: ContentTypes.NOTICE,
+    notice: { level: 'info', text: STOPPED_TEXT, kind: 'stopped' },
+  };
 }
 
 /**
