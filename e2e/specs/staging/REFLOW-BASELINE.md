@@ -194,3 +194,99 @@ One commit each:
 
 The rc-26 baseline that opened this file (82 passed, 142 failed on `v0.8.9-26`) is in the history
 at `1b00261852`.
+
+## Re-run on r730 (`v0.8.9-30-r730`, rc-30 plus the markdown tool row and the header)
+
+The same gate on `6d031224db` — two commits on rc-30: a tool row that read a markdown document
+draws it through the app's own renderer, and the chat header measures the room it has instead of
+the viewport's. Two rows are new (`md-tool-row`, `header`), so the table is 21 features × 2 themes
+× 8 viewports = 336 cells. 336 tests in 19.7 minutes: 291 passed, 45 cells with a finding — the
+thirty phone cells rc-30 already had, twelve in the two new rows, and three overlaps explained
+below. Report `~/e2e-reports/v0.8.9-30-r730-20261223-161858`, shots and contact sheets
+`~/parity-shots/r730/<feature>/`.
+
+| feature | 320x640 | 375x667 | 390x844 | 768x1024 | 1024x768 | 1440x900 | 1920x1080 | 844x390 |
+|---|---|---|---|---|---|---|---|---|
+| dock-1-card light | pass | pass | pass | pass | pass | pass | pass | pass |
+| dock-1-card dark | pass | pass | pass | pass | pass | pass | pass | pass |
+| dock-3-cards light | pass | pass | pass | pass | pass | pass | pass | pass |
+| dock-3-cards dark | pass | pass | pass | pass | pass | pass | pass | pass |
+| dock-12-options light | fail: overlap | pass | pass | pass | pass | pass | pass | pass |
+| dock-12-options dark | pass | pass | pass | pass | pass | pass | pass | pass |
+| dock-cyrillic light | pass | pass | pass | pass | pass | pass | pass | pass |
+| dock-cyrillic dark | pass | pass | pass | pass | pass | pass | pass | pass |
+| dock-long-seat light | pass | pass | pass | pass | pass | pass | pass | fail: overlap |
+| dock-long-seat dark | pass | pass | pass | pass | pass | pass | pass | fail: overlap |
+| dock-hidden-pill light | pass | pass | pass | pass | pass | pass | pass | pass |
+| dock-hidden-pill dark | pass | pass | pass | pass | pass | pass | pass | pass |
+| dock-0-cards light | fail: taps | fail: taps | fail: taps | pass | pass | pass | pass | pass |
+| dock-0-cards dark | fail: taps | fail: taps | fail: taps | pass | pass | pass | pass | pass |
+| island-long-title light | pass | pass | pass | pass | pass | pass | pass | pass |
+| island-long-title dark | pass | pass | pass | pass | pass | pass | pass | pass |
+| island-cyrillic light | pass | pass | pass | pass | pass | pass | pass | pass |
+| island-cyrillic dark | pass | pass | pass | pass | pass | pass | pass | pass |
+| card-line light | pass | pass | pass | pass | pass | pass | pass | pass |
+| card-line dark | pass | pass | pass | pass | pass | pass | pass | pass |
+| tool-row-collapsed light | fail: taps | fail: taps | fail: taps | pass | pass | pass | pass | pass |
+| tool-row-collapsed dark | fail: taps | fail: taps | fail: taps | pass | pass | pass | pass | pass |
+| tool-row-expanded light | fail: taps | fail: taps | fail: taps | pass | pass | pass | pass | pass |
+| tool-row-expanded dark | fail: taps | fail: taps | fail: taps | pass | pass | pass | pass | pass |
+| md-tool-row light | fail: taps | fail: taps | fail: taps | pass | pass | pass | pass | pass |
+| md-tool-row dark | fail: taps | fail: taps | fail: taps | pass | pass | pass | pass | pass |
+| header light | fail: taps | fail: taps | fail: taps | pass | pass | pass | pass | pass |
+| header dark | fail: taps | fail: taps | fail: taps | pass | pass | pass | pass | pass |
+| diff-card light | pass | pass | pass | pass | pass | pass | pass | pass |
+| diff-card dark | pass | pass | pass | pass | pass | pass | pass | pass |
+| stl-stage light | fail: taps | fail: taps | fail: taps | pass | pass | pass | pass | pass |
+| stl-stage dark | fail: taps | fail: taps | fail: taps | pass | pass | pass | pass | pass |
+| mermaid light | fail: taps | fail: taps | fail: taps | pass | pass | pass | pass | pass |
+| mermaid dark | fail: taps | fail: taps | fail: taps | pass | pass | pass | pass | pass |
+| refused-row light | pass | pass | pass | pass | pass | pass | pass | pass |
+| refused-row dark | pass | pass | pass | pass | pass | pass | pass | pass |
+| turn-refusal light | pass | pass | pass | pass | pass | pass | pass | pass |
+| turn-refusal dark | pass | pass | pass | pass | pass | pass | pass | pass |
+| no-reply light | pass | pass | pass | pass | pass | pass | pass | pass |
+| no-reply dark | pass | pass | pass | pass | pass | pass | pass | pass |
+| silent-turn light | pass | pass | pass | pass | pass | pass | pass | pass |
+| silent-turn dark | pass | pass | pass | pass | pass | pass | pass | pass |
+
+### The two new rows
+
+- **`header`** passes every layout check at every width in both themes: nothing overlaps, nothing
+  is laid out past the pane, no text is cut where the reader cannot reach an ellipsis, and the
+  floors the row states hold — the chat title keeps at least 120px in a bar 480px wide or more and
+  40px in a narrower one, and a session chip's value keeps 24px, so no chip folds to a bare
+  chevron. What it reports on a phone is four controls under 40x40: `model-selector-button` at
+  72x36 (96x36 at 390x844), `letibot-session-menu` 36x36, `header-new-chat-button` 36x36,
+  `header-overflow-menu` 36x36. Those are LibreChat's 36px controls, the sizes the composer's own
+  controls are already recorded at; the gate never measured the header before, and nothing in
+  this round resizes them.
+- **`md-tool-row`** passes every layout check at every width: the note draws as a document inside
+  the row's own box from 320 to 1920 and in landscape. On a phone it reports ten controls under
+  40x40 — the row's own 20px-tall button, the code block's 30x30 Run Code / Download / Copy and
+  the message's 22x22 Copy — the sizes the tool row and the mermaid fence already report.
+
+### Three overlap cells are the stack's, not the layout's
+
+`dock-12-options` at 320x640 in light and `dock-long-seat` at 844x390 in both themes report
+`div [letibot-card-island] covers div [letibot-card-dock]` (288x31px and 426x21px). The island
+exists only for a seat holding a card in *another* conversation, and this sweep ran on a stack
+earlier partial runs of the same gate had already used, so seats carried a second conversation.
+On a wiped stack the same two rows — 32 cells, `-g 'dock-12-options|dock-long-seat'` — all pass
+(`~/e2e-reports/v0.8.9-30-r730-20261223-164613`), which is how rc-30's own baseline has them.
+The same flapper is recorded on `chips-2` in the history.
+
+### What the new shots show
+
+- **header**: a solid `bg-surface-canvas` bar at every width — the gradient and the `2xl:`
+  transparency are gone — so the transcript scrolls under it instead of through the chips and the
+  ⋯ button. It folds on the bar's own width, not only the viewport's: at 320/375/390 and 768 the
+  drawer is the phone's and the bar shows the phone arrangement; in landscape at 844x390 (a 484px
+  bar beside the 360px sidebar) and at 1024x768 (664px) the bar folds by its own width — drawer
+  button, picker, title, session menu, new chat, overflow — where it used to squeeze the chips to
+  bare chevrons and the title to 79px; from 1440 the wide arrangement holds: picker, title, both
+  chips with their values, bookmark, add-to-chat, overflow. Dark is the same on the dark canvas.
+- **md-tool-row**: the document draws as one at every width — the heading, the paragraph, the
+  bullets with the inline-code chip (`loadAsync`), a `ts` fence with Run Code / Download / Copy,
+  the View raw switch under it and the row's Parameters below. Dark matches, with the inverted
+  prose colours.
