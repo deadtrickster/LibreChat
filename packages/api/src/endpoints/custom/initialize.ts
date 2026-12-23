@@ -17,6 +17,7 @@ import type {
 import { assertStoredAddress, getEndpointURLs, isStoredEndpoint } from '~/endpoints/address';
 import { getLLMConfig as getAnthropicLLMConfig } from '~/endpoints/anthropic/llm';
 import { resolveModelTransportTimeouts } from '~/agents/config';
+import { withBackgroundPriority } from '~/endpoints/priority';
 import { extractDefaultParams } from '~/endpoints/openai/llm';
 import { isUserProvided, checkUserKeyExpiry } from '~/utils';
 import { withSupportedEffort } from '~/endpoints/reasoning';
@@ -189,6 +190,7 @@ function buildAnthropicCustomConfig({
   userProvidesURL,
   storedEndpoint,
   allowedAddresses,
+  background,
 }: {
   apiKey: string;
   baseURL: string;
@@ -198,6 +200,7 @@ function buildAnthropicCustomConfig({
   userProvidesURL: boolean;
   storedEndpoint?: string;
   allowedAddresses?: string[] | null;
+  background?: boolean;
 }): InitializeResultBase {
   const result = getAnthropicLLMConfig(apiKey, {
     modelOptions,
@@ -207,7 +210,11 @@ function buildAnthropicCustomConfig({
     baseURLIsUserProvided: userProvidesURL,
     storedEndpoint,
     allowedAddresses,
-    headers: userProvidesURL ? undefined : endpointConfig.headers,
+    headers: withBackgroundPriority({
+      baseURL,
+      headers: userProvidesURL ? undefined : endpointConfig.headers,
+      background,
+    }),
     addParams: endpointConfig.addParams,
     dropParams: endpointConfig.dropParams,
     bearerAuth: endpointConfig.bearerAuth === true,
@@ -411,6 +418,7 @@ export async function initializeCustom(
     allowedAddresses,
     transportTimeouts: resolveModelTransportTimeouts(appConfig?.endpoints?.agents),
     proxy: PROXY ?? null,
+    background: params.background === true,
     ...customOptions,
   };
 
@@ -428,8 +436,8 @@ export async function initializeCustom(
       inferenceParameters,
       endpointConfig,
       userProvidesURL,
-      storedEndpoint,
-      allowedAddresses,
+      allowedAddresses: appConfig?.endpoints?.allowedAddresses,
+      background: params.background === true,
     });
     options.endpointTokenConfig = endpointTokenConfig;
   } else {

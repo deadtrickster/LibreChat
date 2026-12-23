@@ -56,6 +56,8 @@ export interface OpenAIConfigOptions {
   allowedAddresses?: string[] | null;
   defaultQuery?: Record<string, string | undefined>;
   headers?: Record<string, string>;
+  /** A call no person is waiting on; a self-hosted endpoint is asked to schedule it last. */
+  background?: boolean;
   proxy?: string | null;
   azure?: false | AzureOptions;
   streaming?: boolean;

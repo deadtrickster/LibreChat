@@ -67,6 +67,12 @@ interface InitializeParamsBase {
   /** Database methods for user key operations */
   db: EndpointDbMethods;
   /**
+   * A call no person is waiting on (title, memory, compaction, labels). A self-hosted
+   * model server is asked to schedule it behind interactive turns; a cloud endpoint is
+   * never marked.
+   */
+  background?: boolean;
+  /**
    * Catalog client and cache for checking a stored reasoning effort against the selected
    * OpenRouter model. Omitted, no check is made and the stored effort is sent as saved.
    */

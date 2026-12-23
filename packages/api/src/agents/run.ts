@@ -241,7 +241,7 @@ import { interruptToolHandler, supportsRunInterruption } from '~/agents/steering
 import { ARTIFACT_WRITE_TOOL_NAMES, INSPECT_ARTIFACT } from '~/exhibit/tools/names';
 import { formatRunDateContext, hasConversationDateContext } from './contextUpdates';
 import { getLLMConfig as getAnthropicLLMConfig } from '~/endpoints/anthropic/llm';
-import { assembleSystemPrompt, sdkCachesConversationBlock } from './systemParts';
+import { backgroundPriorityHeaders, backgroundPriorityConfiguration } from '~/endpoints/priority';
 import { hasModelBoundContentProtection } from '../middleware/modelBoundContent';
 import { reportSubagentResolutionFailure } from '~/agents/failures/subagent';
 import { CREATE_FILE_TOOL_NAME, EDIT_FILE_TOOL_NAME } from '~/agents/tools';
@@ -1327,7 +1327,7 @@ function resolveOpenAISummarization(
         agent: headerContext.agent,
       }),
       transportTimeouts: resolveModelTransportTimeouts(appConfig?.endpoints?.agents),
-      promptCacheRetention: getPromptCacheRetention(appConfig, EModelEndpoint.openAI),
+      background: true,
     },
     EModelEndpoint.openAI,
   );
@@ -1726,10 +1726,7 @@ function resolveAzureSummarization(
         source?.model ?? model,
       ).reasoningEfforts,
       transportTimeouts: resolveModelTransportTimeouts(appConfig?.endpoints?.agents),
-      /** A self-summary keeps the value already resolved on the agent's options. */
-      promptCacheRetention: source
-        ? undefined
-        : getPromptCacheRetention(appConfig, EModelEndpoint.azureOpenAI),
+      background: true,
     },
     EModelEndpoint.azureOpenAI,
   );
@@ -2124,9 +2121,7 @@ function resolveSummarizationProvider(
         modelOptions: {},
         proxy: process.env.PROXY ?? undefined,
         reverseProxyUrl: baseURL,
-        storedEndpoint,
-        allowedAddresses,
-        headers: resolvedHeaders,
+        headers: mergeHeaders(resolvedHeaders, backgroundPriorityHeaders(baseURL)),
         addParams: customEndpointConfig.addParams,
         dropParams: customEndpointConfig.dropParams,
         bearerAuth: customEndpointConfig.bearerAuth === true,
@@ -2177,6 +2172,7 @@ function resolveSummarizationProvider(
         customParams: customEndpointConfig.customParams,
         directEndpoint: customEndpointConfig.directEndpoint,
         transportTimeouts: resolveModelTransportTimeouts(appConfig?.endpoints?.agents),
+        background: true,
       },
       rawProvider,
     );
@@ -2734,101 +2730,51 @@ function shapeSummarizationConfig(
     parameters = { ...parameters, modelKwargs: kwargs };
   }
 
-  // Same-provider summaries can inherit the agent's kwargs while changing model or transport.
-  if (
-    effectiveKwargs?.prompt_cache_options != null &&
-    (agentEndpoint !== EModelEndpoint.openAI ||
-      targetsAzure ||
-      clientOverrides != null ||
-      (parameters?.useResponsesApi ?? inheritedParameters?.useResponsesApi) !== true ||
-      !supportsCacheLifetime(
-        model,
-        transportOverrides.baseURL ?? summarizationTransportOverrides(inheritedParameters).baseURL,
-      ))
-  ) {
-    const kwargs = isPlainObject(parameters?.modelKwargs)
-      ? parameters.modelKwargs
-      : effectiveKwargs;
-    parameters = { ...parameters, modelKwargs: { ...kwargs, prompt_cache_options: undefined } };
-  }
-
   /**
-   * A summarization request on a different model inherits the agent's `prompt_cache_key`,
-   * which names a prefix that model never sees. The agent's own model keeps it: the SDK's
-   * cache-hit compaction resends the agent's system prompt and tools, so the key still routes
-   * to the machine holding that prefix.
+   * A summary is background work. When the summarizer runs on the agent's own provider and
+   * nothing resolved an endpoint for it (`clientOverrides` is absent) — the self-summarize
+   * default and `isSameEndpointAsAgent` — the SDK reuses `agentContext.clientOptions`, so the
+   * mark rides on a COPY of the agent's resolved configuration. The agent's object stays
+   * untouched: its requests are the person's turn, and they keep their interactive priority.
+   * A resolved target was marked by its own `getOpenAIConfig` from the URL it reaches.
    */
-  const agentParameters = agent?.model_parameters as
-    | {
-        promptCacheKeyEnabled?: boolean;
-        promptCacheKey?: string;
-        modelKwargs?: Record<string, unknown>;
-      }
-    | undefined;
-  /**
-   * The target's own request kwargs, from both layers that can carry one.
-   */
-  const targetKwargs = isPlainObject(clientOverrides?.modelKwargs)
-    ? clientOverrides.modelKwargs
-    : undefined;
-  const ownKwargs =
-    targetKwargs != null || isPlainObject(userParameters?.modelKwargs)
-      ? { ...targetKwargs, ...(userParameters?.modelKwargs as Record<string, unknown> | undefined) }
+  if (provider === fallbackProvider && clientOverrides == null) {
+    const inherited = agent?.model_parameters as
+      | { configuration?: Record<string, unknown>; baseURL?: string }
+      | undefined;
+    const userConfiguration = isPlainObject(parameters?.configuration)
+      ? (parameters.configuration as Record<string, unknown>)
       : undefined;
-  if (
-    provider === fallbackProvider &&
-    model !== fallbackModel &&
-    parameters?.promptCacheKey == null
-  ) {
-    /**
-     * Whether `createRun` is going to synthesize one or an administrator
-     * already pinned it: either way the value names the agent's stable prefix,
-     * which this request does not send.
-     */
-    if (
-      agentParameters?.promptCacheKeyEnabled === true ||
-      agentParameters?.promptCacheKey != null
-    ) {
-      parameters = { ...parameters, promptCacheKey: undefined };
-    }
-    /**
-     * And the wire spelling of it, which an administrator can pin through `addParams`: the
-     * agent's request kwargs are inherited whole, so that key arrives on a request that does not
-     * send the prefix it names.
-     */
-    if (inheritedKwargs?.prompt_cache_key != null && ownKwargs?.prompt_cache_key == null) {
+    /** A user-supplied `configuration.baseURL` replaces the agent's: it is the URL reached. */
+    const userBaseURL =
+      typeof userConfiguration?.baseURL === 'string'
+        ? (userConfiguration.baseURL as string)
+        : undefined;
+    const agentBaseURL =
+      typeof inherited?.configuration?.baseURL === 'string'
+        ? (inherited.configuration.baseURL as string)
+        : inherited?.baseURL;
+    const marked = backgroundPriorityConfiguration(
+      inherited?.configuration,
+      userBaseURL ?? agentBaseURL,
+    );
+    if (marked != null) {
       parameters = {
         ...parameters,
-        modelKwargs: {
-          ...(isPlainObject(parameters?.modelKwargs) ? parameters.modelKwargs : {}),
-          prompt_cache_key: undefined,
-        },
+        configuration:
+          userConfiguration != null
+            ? {
+                ...marked,
+                ...userConfiguration,
+                defaultHeaders: mergeHeaders(
+                  marked.defaultHeaders as Record<string, string> | undefined,
+                  userConfiguration.defaultHeaders as Record<string, string> | undefined,
+                ),
+              }
+            : marked,
       };
     }
   }
-
-  /** The SDK inherits the agent's limit, which only a summary on another client replaces. */
-  const summaryEndpoint = ownTarget != null ? rawProvider : (source ?? rawProvider);
-  if (isNonEmptyString(summaryEndpoint)) {
-    const limit = resolveToolNameMaxLength({ appConfig, endpoint: summaryEndpoint });
-    const inherited = resolveToolNameMaxLength({
-      appConfig,
-      endpoint: agentEndpoint ?? fallbackProvider,
-    });
-    if (limit !== inherited) {
-      parameters = { toolNameMaxLength: limit, ...parameters };
-    }
-  }
-
-  const guardedParameters = storedTransport
-    ? guardSummarizationOptions({
-        provider,
-        options: parameters,
-        parameters: userParameters,
-        inherited: inheritedParameters,
-        allowedAddresses: appConfig?.endpoints?.allowedAddresses,
-      })
-    : parameters;
 
   return {
     enabled:

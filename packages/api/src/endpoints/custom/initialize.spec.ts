@@ -1276,34 +1276,24 @@ describe('initializeCustom: stored reasoning effort', () => {
   });
 });
 
-describe('initializeCustom – prompt cache key opt-in', () => {
+describe('initializeCustom – background priority flag', () => {
   beforeEach(() => {
     jest.clearAllMocks();
   });
 
-  it('forwards the endpoint promptCacheKey and promptCacheScope settings', async () => {
-    const params = createParams({ baseURL: 'https://api.x.ai/v1' });
-    mockGetCustomEndpointConfig.mockReturnValue({
-      apiKey: 'sk-test-key',
-      baseURL: 'https://api.x.ai/v1',
-      models: {},
-      promptCacheKey: true,
-      promptCacheScope: 'shared',
-    });
+  it('passes background: true to the OpenAI client config for a background call', async () => {
+    const params = { ...createParams({ baseURL: 'http://10.0.0.7:8090/v1' }), background: true };
 
     await initializeCustom(params);
 
-    expect(mockGetOpenAIConfig.mock.calls[0][1]).toMatchObject({
-      promptCacheKeyEnabled: true,
-      promptCacheScope: 'shared',
-    });
+    expect(mockGetOpenAIConfig.mock.calls[0][1].background).toBe(true);
   });
 
-  it('sends no opt-in by default', async () => {
-    await initializeCustom(createParams({ baseURL: 'https://api.x.ai/v1' }));
+  it('leaves an interactive call unmarked', async () => {
+    const params = createParams({ baseURL: 'http://10.0.0.7:8090/v1' });
 
-    expect(mockGetOpenAIConfig.mock.calls[0][1]).toMatchObject({
-      promptCacheKeyEnabled: undefined,
-    });
+    await initializeCustom(params);
+
+    expect(mockGetOpenAIConfig.mock.calls[0][1].background).toBe(false);
   });
 });
