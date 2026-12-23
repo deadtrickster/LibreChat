@@ -66,7 +66,9 @@ export {
   clearPendingComposerContext,
   pendingReasoningOverrideFamily,
   clearPendingReasoningOverrides,
+  turnRefusalFamily,
 } from './react/composer';
+export type { TurnRefusal, TurnRefusalCode } from './core/turns/types';
 export {
   submissionByIndex,
   clearSubmissions,

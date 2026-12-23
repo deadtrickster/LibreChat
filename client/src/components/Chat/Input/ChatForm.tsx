@@ -1,7 +1,7 @@
 import { memo, useRef, useMemo, useEffect, useState, Suspense, useCallback } from 'react';
 import { useRecoilValue } from 'recoil';
 import { useWatch } from 'react-hook-form';
-import { useAtom, useAtomValue } from 'jotai';
+import { useAtom, useAtomValue, useSetAtom } from 'jotai';
 import { useNavigate } from 'react-router-dom';
 import { isInlineablePastedText } from '@librechat/chat';
 import { useDirection } from '@radix-ui/react-direction';
@@ -22,6 +22,7 @@ import {
   useSteering,
   useComposerItems,
   showStopButtonByIndex,
+  turnRefusalFamily,
   useComposerRestoreHost,
 } from '@librechat/chat/react';
 import {
@@ -35,6 +36,7 @@ import type { TChatProject, TMessage, TConversation } from 'librechat-data-provi
 import type { QueuedMessageContext } from '@librechat/chat';
 import type { SetterOrUpdater } from 'recoil';
 import type { ExtendedFile, FileSetter, ConvoGenerator, TAskFunction } from '~/common';
+import { turnRefusalSentence } from '~/hooks/Messages/turnRefusal';
 import {
   useTextarea,
   useAutoSave,
@@ -376,7 +378,21 @@ const ChatForm = memo(function ChatForm({
   );
 
   const { submitMessage, submitPrompt, inviteNotice } = useSubmitMessage();
+  /** Why the last send did not leave: one line under the composer, gone on the next edit. */
+  const turnRefusal = useAtomValue(turnRefusalFamily(index));
+  const setTurnRefusal = useSetAtom(turnRefusalFamily(index));
   const codeWorkspace = useCodeWorkspace(conversation, addedConvo);
+
+  /** A turn whose start failed was never sent: its words go back into the box they came from. */
+  useEffect(() => {
+    if (turnRefusal?.text == null || turnRefusal.text.length === 0) {
+      return;
+    }
+    if ((methods.getValues('text') ?? '').length > 0) {
+      return;
+    }
+    methods.setValue('text', turnRefusal.text, { shouldDirty: true });
+  }, [turnRefusal, methods]);
 
   /** Queued/steered sends carry their FULL submission context: explicit
    *  (possibly empty) overrides stop `ask` from vacuuming quotes or skill
@@ -507,9 +523,11 @@ const ChatForm = memo(function ChatForm({
   const { ref, ...registerProps } = methods.register('text', {
     required: submittableFileCount === 0,
     onChange: useCallback(
-      (e: React.ChangeEvent<HTMLTextAreaElement>) =>
-        methods.setValue('text', e.target.value, { shouldValidate: true }),
-      [methods],
+      (e: React.ChangeEvent<HTMLTextAreaElement>) => {
+        setTurnRefusal(null);
+        methods.setValue('text', e.target.value, { shouldValidate: true });
+      },
+      [methods, setTurnRefusal],
     ),
   });
 
@@ -930,6 +948,15 @@ const ChatForm = memo(function ChatForm({
       {inviteNotice.length > 0 && (
         <p role="status" className="text-text-secondary px-5 pb-2 text-sm">
           {localize('com_social_only_owner_can_invite', { 0: inviteNotice.join(', ') })}
+        </p>
+      )}
+      {turnRefusal != null && (
+        <p
+          role="status"
+          data-testid="turn-refusal"
+          className="text-text-secondary px-5 pb-2 text-sm"
+        >
+          {turnRefusalSentence(turnRefusal, localize)}
         </p>
       )}
       {(codeWorkspace.state === 'choose' || codeWorkspace.state === 'missing') && (

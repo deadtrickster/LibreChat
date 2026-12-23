@@ -8,6 +8,7 @@ import {
   showStopButtonByIndex,
   submissionByIndex,
   runEndByIndex,
+  turnRefusalFamily,
   isDetachedRunManual,
   detachedRunByConvoId,
   drainAfterAbortByIndex,
@@ -126,6 +127,7 @@ export default function useResumablePane({
       setGenerationEpoch,
       setPendingAction: (conversationId, action) =>
         jotaiStore.set(pendingApprovalActionFamily(conversationId), action),
+      setTurnRefusal: (refusal) => jotaiStore.set(turnRefusalFamily(runIndex), refusal),
       clearComposerDrafts: (conversationId, options) =>
         clearComposerDrafts(runIndex, conversationId, options),
       publishRunEnd: setRunEnd,

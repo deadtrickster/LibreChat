@@ -49,16 +49,16 @@ const MAX_SHARED_JOB_SCAN = 200;
 const isOwnerDoc = (doc) => doc != null && (!doc.collabOwner || doc.collabOwner === doc.user);
 const isSeat = (doc) => doc != null && !!doc.collabOwner && doc.collabOwner !== doc.user;
 
-/** The graph's member list; empty when the feature is off or the graph cannot be read. */
+/** The graph's member list; null when the feature is off or the graph cannot be read. */
 async function listMembers(conversationId) {
   if (!enabled() || !conversationId) {
-    return [];
+    return null;
   }
   try {
     return (await getSocial().listMembers(conversationId)) ?? [];
   } catch (error) {
     logger.error('[Collab] member list failed', error);
-    return [];
+    return null;
   }
 }
 
@@ -107,17 +107,24 @@ async function resolveAccess(conversationId, userId) {
   const own = docs.find((doc) => doc.user === userId);
   if (own && isOwnerDoc(own)) {
     const shared = own.collabOwner === userId;
+    const members = shared ? await listMembers(conversationId) : [];
     return {
       role: 'owner',
       ownerId: userId,
       ownerConvo: own,
       shared,
-      humanCount: shared ? humanMemberCount(await listMembers(conversationId)) : 1,
+      humanCount: shared ? (members == null ? 1 : humanMemberCount(members)) : 1,
     };
   }
   /* Membership comes from the graph's member list, never from Mongo: anyone can hold a
    * document with this conversationId, so the owner is the one the graph names. */
   const members = await listMembers(conversationId);
+  /* A member list that cannot be read is not a list without this person in it — but a chat
+   * that was never shared has no members to look for, and nobody else is in it. */
+  if (members == null) {
+    const shared = docs.some((doc) => doc.collabOwner != null);
+    return shared ? { ...none, seat: own, unavailable: true } : { ...none, seat: own };
+  }
   const graphOwner = members.find((m) => m.role === 'owner')?.userId;
   const ownerConvo =
     graphOwner == null
@@ -142,8 +149,9 @@ async function resolveAccess(conversationId, userId) {
 
 /** A human participant: a persona is a member too, but it is not a person. */
 const humanMemberCount = (members = []) =>
-  members.filter((m) => m && m.role !== 'persona' && (m.role === 'owner' || m.role === 'member'))
-    .length;
+  (members ?? []).filter(
+    (m) => m && m.role !== 'persona' && (m.role === 'owner' || m.role === 'member'),
+  ).length;
 
 /** Selection fields shared by every participant of a shared conversation. */
 const SETTING_FIELDS = [
@@ -160,11 +168,45 @@ const SETTING_FIELDS = [
 
 const REPLIES_MODES = new Set(['mentions', 'always']);
 
-/** The model selection a conversation document carries. */
+/**
+ * The update a selection change makes: a field with no value is unset, never stored as null.
+ * A null there is a value the client's schema refuses, so the next turn from that page never
+ * leaves it.
+ */
+function selectionUpdate(set) {
+  const update = {};
+  for (const field of SETTING_FIELDS) {
+    if (!Object.prototype.hasOwnProperty.call(set, field)) {
+      continue;
+    }
+    const value = set[field];
+    if (value == null) {
+      update.$unset = { ...update.$unset, [field]: '' };
+    } else {
+      update.$set = { ...update.$set, [field]: value };
+    }
+  }
+  return update;
+}
+
+/** The same change on a document in memory, so what is published carries no nulls either. */
+function applySelection(doc, set) {
+  const next = { ...doc };
+  for (const [field, value] of Object.entries(set)) {
+    if (value == null) {
+      delete next[field];
+    } else {
+      next[field] = value;
+    }
+  }
+  return next;
+}
+
+/** The model selection a conversation document carries; a field with no value is no field. */
 function selectionOf(doc) {
   const selection = {};
   for (const field of SETTING_FIELDS) {
-    if (doc?.[field] !== undefined) {
+    if (doc?.[field] != null) {
       selection[field] = doc[field];
     }
   }
@@ -481,7 +523,7 @@ async function updateSettings({
   const { ownerConvo, ownerId } = access;
   const humanCount = access.humanCount ?? humanMemberCount(await listMembers(conversationId));
   const before = settingsOf(ownerConvo, humanCount);
-  const nextDoc = { ...ownerConvo, ...set };
+  const nextDoc = applySelection(ownerConvo, set);
   const after = settingsOf(nextDoc, humanCount);
 
   const repliesChanged = after.replies !== before.replies;
@@ -497,14 +539,18 @@ async function updateSettings({
     return { ok: true, settings: before, unchanged: true, message: null };
   }
 
+  const update = selectionUpdate(set);
+  if (repliesChanged) {
+    update.$set = { ...update.$set, collabReplies: after.replies };
+  }
   await Conversation().updateOne(
     { conversationId, user: ownerId },
-    { $set: { ...set, ...(repliesChanged ? { collabReplies: after.replies } : {}) } },
+    update,
     { timestamps: false },
   );
   await Conversation().updateMany(
     { conversationId, user: { $ne: ownerId }, collabOwner: ownerId },
-    { $set: { ...set, ...(repliesChanged ? { collabReplies: after.replies } : {}) } },
+    update,
     { timestamps: false },
   );
 
@@ -592,7 +638,7 @@ async function switchToFallback({ conversationId, user, fallback, endpointsConfi
     assistant_id: null,
   };
   if (selectionIdentity(before) === selectionIdentity({ ...before, ...selection })) {
-    return { ok: true, unchanged: true, selection: { ...before, ...selection }, message: null };
+    return { ok: true, unchanged: true, selection: before, message: null };
   }
 
   const set = {};
@@ -605,18 +651,18 @@ async function switchToFallback({ conversationId, user, fallback, endpointsConfi
     const { ownerId } = access;
     await Conversation().updateOne(
       { conversationId, user: ownerId },
-      { $set: set },
+      selectionUpdate(set),
       { timestamps: false },
     );
     await Conversation().updateMany(
       { conversationId, user: { $ne: ownerId }, collabOwner: ownerId },
-      { $set: set },
+      selectionUpdate(set),
       { timestamps: false },
     );
   } else {
     await Conversation().updateOne(
       { conversationId, user: actorId },
-      { $set: set },
+      selectionUpdate(set),
       { timestamps: false },
     );
   }
@@ -631,31 +677,34 @@ async function switchToFallback({ conversationId, user, fallback, endpointsConfi
     }),
     by: { id: actorId, name },
   });
+  const settings = settingsOf(applySelection(access.ownerConvo ?? {}, set), access.humanCount ?? 1);
   publish(conversationId, {
     type: 'conversation_settings',
-    settings: settingsOf({ ...(access.ownerConvo ?? {}), ...set }, access.humanCount ?? 1),
+    settings,
     changed: ['model'],
     by: { id: actorId, kind: 'service', name },
     systemLine: message?.text,
     message: message ?? undefined,
   });
-  return { ok: true, selection: { ...before, ...selection }, message };
+  /* The selection the chat now has: a field it no longer carries is absent, never null, so a
+   * page that spreads it onto its own conversation stays a conversation the client can send. */
+  return { ok: true, selection: settings.selection, message };
 }
 
 /**
- * One small line in the chat for a settings change: a user-side row the model never reads
- * (metadata.collabSystem), saved once and announced on the live bus.
+ * One small line in the chat for a settings change or a refused turn: a user-side row the model
+ * never reads (metadata.collabSystem), saved once and announced on the live bus.
  */
-async function saveSystemLine({ conversationId, actorId, name, text, modelSwitch }) {
+async function saveSystemLine({ conversationId, actorId, by, name, text, modelSwitch, kind }) {
   const latest = await Message()
     .findOne({ conversationId }, 'messageId')
     .sort({ createdAt: -1, _id: -1 })
     .lean();
   const metadata = {
     collabSystem: {
-      kind: modelSwitch ? 'model' : 'replies',
+      kind: kind ?? (modelSwitch ? 'model' : 'replies'),
       text,
-      by: { id: actorId, name },
+      by: by ?? { id: actorId, name },
       at: Date.now(),
       ...(modelSwitch ? { switch: modelSwitch } : {}),
     },
@@ -678,6 +727,61 @@ async function saveSystemLine({ conversationId, actorId, name, text, modelSwitch
   const plain = typeof saved?.toObject === 'function' ? saved.toObject() : saved;
   const [shown] = await attachAuthors([plain]);
   return shown ?? plain;
+}
+
+/** What the history says about a turn this chat refused: one line both sides can read. */
+const REFUSAL_TEXTS = {
+  collab_busy: (name) => `${name}’s message was not sent: another turn was still generating.`,
+  collab_not_addressed: (name) =>
+    `${name}’s message was not sent: this chat answers only when the bot is mentioned.`,
+  collab_foreign_turn: (name) =>
+    `${name} tried to change a turn someone else started; nothing was changed.`,
+  convo_access: (name) => `${name}’s message was not sent: they are not part of this chat.`,
+  not_member: (name) => `${name} is not part of this chat; their message was not sent.`,
+};
+
+/**
+ * A turn this chat refused: one warning an operator can find, and one small line in the history
+ * every participant reads. A refusal nobody can see afterwards is the same as no refusal at all.
+ */
+async function refuseTurn({ conversationId, user, type, status }) {
+  const userId = String(user?.id ?? user?._id ?? '');
+  const name = user?.name || user?.username || 'A participant';
+  logger.warn(`[Collab] refused a turn: ${type}`, {
+    conversationId,
+    userId,
+    type,
+    status,
+  });
+  const text = REFUSAL_TEXTS[type]?.(name);
+  if (!text || !conversationId) {
+    return null;
+  }
+  try {
+    const access = await resolveAccess(conversationId, userId);
+    const ownerConvo = access.ownerConvo;
+    if (!ownerConvo) {
+      return null;
+    }
+    /* A shared history reads only its participants' rows: a participant writes their own,
+     * anyone else is stored under the owner so the chat they wrote to still shows it. */
+    const actorId = getAuthorIds(ownerConvo).includes(userId)
+      ? userId
+      : String(ownerConvo.user);
+    const message = await saveSystemLine({
+      conversationId,
+      actorId,
+      by: { id: userId, name },
+      name,
+      text,
+      kind: 'refused',
+    });
+    publish(conversationId, { type: 'message', message });
+    return message;
+  } catch (error) {
+    logger.error('[Collab] could not record a refused turn', error);
+    return null;
+  }
 }
 
 /** The owner removed someone: their seat goes and their live stream is closed. */
@@ -982,6 +1086,7 @@ async function admitHumanTurn({ conversationId, user }) {
   if (job && job.metadata?.userId !== user.id) {
     const authors = await getAuthors([job.metadata?.userId]);
     const name = authors.get(String(job.metadata?.userId))?.name ?? 'Another participant';
+    await refuseTurn({ conversationId, user, type: 'collab_busy', status: 409 });
     return {
       ok: false,
       status: 409,
@@ -1066,6 +1171,7 @@ module.exports = {
   updateSettings,
   switchToFallback,
   recordModelSwitch,
+  refuseTurn,
   applyDefaultReplies,
   ensureSeat,
   markShared,

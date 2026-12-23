@@ -13,6 +13,8 @@ export type ReflowOptions = {
   allowScroll?: Locator[];
   /** Elements whose text may be cut without an ellipsis. */
   allowEllipsis?: Locator[];
+  /** False for a surface of plain text with no control in it: the Tab key has no reason to stop. */
+  focus?: boolean;
 };
 
 type Box = {
@@ -360,7 +362,9 @@ export async function checkReflow(page: Page, opts: ReflowOptions): Promise<void
     allowScroll,
     allowEllipsis,
   });
-  failures.push(...(await focusRingFailures(page, target)));
+  if (opts.focus !== false) {
+    failures.push(...(await focusRingFailures(page, target)));
+  }
   if (failures.length > 0) {
     const { width, height } = page.viewportSize() ?? { width: 0, height: 0 };
     throw new Error(

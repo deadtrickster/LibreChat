@@ -11,6 +11,7 @@ import {
   openChat,
   PASSWORD,
   send,
+  sharedChat,
   startChat,
   USERS,
   waitForAnswer,
@@ -169,6 +170,9 @@ type Seats = {
   elsewhere: string;
   stl: string;
   mermaid: string;
+  refused: string;
+  refusalComposer: string;
+  noReply: string;
 };
 
 const header = (page: Page) => page.locator('[data-chat-pane-portal="0"] > div').first();
@@ -192,6 +196,34 @@ async function setToolExpanded(page: Page, expanded: boolean) {
   }
 }
 
+/** The line a refused turn leaves in the history, as every member of the chat reads it. */
+const refusalRow = (page: Page) =>
+  page.locator('[data-system-turn="true"]').filter({ hasText: 'message was not sent' });
+
+/** The chat's opener and nothing else, so a row refused on every run shoots one refusal. */
+async function keepOnlyOpener(who: Who, id: string): Promise<void> {
+  const { api } = await apiAs(who);
+  const res = await api.get(`/api/messages/${id}`);
+  const list: { messageId: string; isCreatedByUser?: boolean }[] = res.ok() ? await res.json() : [];
+  const keep = list.find((m) => m.isCreatedByUser)?.messageId;
+  for (const m of list) {
+    if (m.messageId !== keep) {
+      const del = await api.delete(`/api/messages/${id}/${m.messageId}`);
+      expect(del.ok(), `clear ${m.messageId}: ${del.status()}`).toBeTruthy();
+    }
+  }
+}
+
+/** Edit the first turn of the chat and ask for it to run again. Forced: at a short landscape
+ *  viewport the message-navigation rail sits over the row's own Edit button. */
+async function editFirstTurnAndRerun(page: Page, next: string): Promise<void> {
+  const turn = page.locator('.user-turn').first();
+  await turn.hover();
+  await turn.getByRole('button', { name: 'Edit' }).click({ force: true });
+  await page.getByTestId('message-text-editor').fill(next);
+  await page.getByRole('button', { name: 'Update & rerun' }).click();
+}
+
 type Feature = {
   /** The shot directory and the test's first word. */
   id: string;
@@ -207,6 +239,8 @@ type Feature = {
   layers?: (page: Page) => Locator[];
   allowScroll?: (page: Page) => Locator[];
   allowEllipsis?: (page: Page) => Locator[];
+  /** False when the surface is a line of plain text: nothing in it is a Tab stop. */
+  focus?: boolean;
 };
 
 const FEATURES: Feature[] = [
@@ -359,6 +393,39 @@ const FEATURES: Feature[] = [
     surface: (page) => page.getByTestId('message-body').last(),
     layers: chatLayers,
   },
+  {
+    id: 'refused-row',
+    chat: 'refused',
+    live: true,
+    surface: (page) => refusalRow(page).last(),
+    layers: chatLayers,
+    focus: false,
+  },
+  {
+    id: 'turn-refusal',
+    chat: 'refusalComposer',
+    live: true,
+    // The line under the composer appears only on the page that was refused, so this row is
+    // refused on every run, in a chat cleared back to its opener first.
+    arrange: async (page) => {
+      await keepOnlyOpener('kid', conversationId(page));
+      await page.reload();
+      await expect(refusalRow(page)).toHaveCount(0, { timeout: 30_000 });
+      await editFirstTurnAndRerun(page, `composer refusal e2e ${Date.now() % 100000}`);
+      await expect(page.getByTestId('turn-refusal')).toBeVisible({ timeout: 30_000 });
+    },
+    surface: (page) => page.getByTestId('turn-refusal'),
+    layers: chatLayers,
+    focus: false,
+  },
+  {
+    id: 'no-reply',
+    chat: 'noReply',
+    live: true,
+    surface: (page) => page.getByTestId('letibot-no-reply'),
+    layers: chatLayers,
+    focus: false,
+  },
 ];
 
 /** Reset the mock, list every seat, and set the open cards; seats not named end up empty. */
@@ -442,7 +509,7 @@ test.beforeAll(async ({ browser }) => {
   const existing: APIResponse[] = saved
     ? await Promise.all(Object.values(saved).map((id) => api.get(`/api/convos/${id}`)))
     : [];
-  if (saved && existing.length === 9 && existing.every((res) => res.ok())) {
+  if (saved && existing.length === 12 && existing.every((res) => res.ok())) {
     seats = saved;
     return;
   }
@@ -511,6 +578,34 @@ test.beforeAll(async ({ browser }) => {
   });
   made.mermaid = await startChat(s, 'draw the flow e2e-mermaid');
 
+  // The line a refused turn leaves: a shared chat answers only when the bot is mentioned, so a
+  // member's edit that does not name it is refused and the chat carries the server's sentence.
+  await seed(mock, {});
+  const kid = await openAt(browser, 'kid', { width: 1280, height: 900 }, 'light');
+  made.refused = await sharedChat(s, kid, 'refused turn e2e');
+  await openChat(kid, made.refused, true);
+  await editFirstTurnAndRerun(kid.page, 'refused turn e2e, edited by kid');
+  await expect(refusalRow(kid.page)).toHaveCount(1, { timeout: 30_000 });
+  await close(kid);
+
+  // The composer's own refusal line shows only on the page that was refused, so that row is
+  // refused on every run; this chat starts clean and holds no refusal of its own.
+  await seed(mock, {});
+  const composerOwner = await openAt(browser, 'kid', { width: 1280, height: 900 }, 'light');
+  made.refusalComposer = await sharedChat(composerOwner, s, 'composer refusal e2e');
+  await close(composerOwner);
+
+  // A turn whose only output is a notice: the notice is not a reply, so the faint line says the
+  // session ended without one and the notice stays under it.
+  await seed(mock, {});
+  made.noReply = await letibotChat(
+    s,
+    DEFAULT_SEATS[0],
+    'no reply e2e',
+    'only a notice e2e-notice-only',
+    '',
+  );
+
   await seed(mock, {});
   seats = made as Seats;
   fs.writeFileSync(SEATS_FILE, JSON.stringify(seats));
@@ -545,6 +640,7 @@ for (const [width, height] of VIEWPORTS) {
               layers: feature.layers?.(s.page),
               allowScroll: feature.allowScroll?.(s.page),
               allowEllipsis: feature.allowEllipsis?.(s.page),
+              focus: feature.focus,
             });
           } finally {
             await close(s);

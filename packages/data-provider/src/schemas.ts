@@ -1318,9 +1318,9 @@ export const tConversationSchema = z.object({
   /* disable streaming */
   disableStreaming: z.boolean().optional(),
   /* assistant */
-  assistant_id: z.string().optional(),
+  assistant_id: z.string().nullable().optional(),
   /* agents */
-  agent_id: z.string().optional(),
+  agent_id: z.string().nullable().optional(),
   /** Durable parent/child navigation for a subagent thread. */
   subagentThread: subagentThreadLineageSchema.optional(),
   /* AWS Bedrock */
