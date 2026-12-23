@@ -8,7 +8,7 @@ import { HTML5Backend } from 'react-dnd-html5-backend';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { CellMeasurerCache, List } from 'react-virtualized';
 import type { TConversation } from 'librechat-data-provider';
-import Conversations, { estimateConversationRowHeight } from '../Conversations';
+import { NEW_CHAT_BAND_RANK } from 'librechat-data-provider';
 import { hasAttachmentsAtom, resetFacetsAtom } from '../facets';
 import { chatSortAtom } from '../chatFilters';
 import store from '~/store';
@@ -645,6 +645,7 @@ describe('Conversations: bounded list and importance order', () => {
       conversationId: 'ranked-first',
       title: 'Long conversation',
       importanceScore: 40,
+      importanceRank: 40,
       createdAt: '2026-09-26T00:00:00.000Z',
       updatedAt: '2026-09-26T00:00:00.000Z',
     },
@@ -652,8 +653,17 @@ describe('Conversations: bounded list and importance order', () => {
       conversationId: 'ranked-second',
       title: 'One quick question',
       importanceScore: 3,
+      importanceRank: 3,
       createdAt: '2026-12-19T00:00:00.000Z',
       updatedAt: '2026-12-19T00:00:00.000Z',
+    },
+    {
+      conversationId: 'ranked-new',
+      title: 'Asked once, minutes ago',
+      importanceScore: 1,
+      importanceRank: NEW_CHAT_BAND_RANK,
+      createdAt: '2026-12-20T00:00:00.000Z',
+      updatedAt: '2026-12-20T00:00:00.000Z',
     },
   ] as TConversation[];
 
@@ -715,7 +725,10 @@ describe('Conversations: bounded list and importance order', () => {
     renderList({});
 
     expect(screen.queryByRole('heading')).toBeNull();
+    /* The row with the smallest score is first because it is still in the new-chat band: the
+       list shows the key the server ranked it by, not the number under it. */
     expect(screen.getAllByTestId('convo').map((row) => row.textContent)).toEqual([
+      'Asked once, minutes ago',
       'Long conversation',
       'One quick question',
     ]);
