@@ -230,6 +230,19 @@ export const CustomMenuItem = React.forwardRef<HTMLDivElement, CustomMenuItemPro
       );
     }
 
+    /** A row that is disabled, or opens something of its own, leaves the list open: the
+     *  listbox's own hide runs after this and would close the menu under a click that chose nothing. */
+    const hideOnClick = (event: React.MouseEvent<HTMLElement>) => {
+      if (event.currentTarget.getAttribute('aria-disabled') === 'true') {
+        return false;
+      }
+      if (event.currentTarget.hasAttribute('aria-expanded')) {
+        return false;
+      }
+      menu?.hideAll();
+      return true;
+    };
+
     // If the item is not rendered in a search menu (listbox), we can render it
     // as a MenuItem/MenuItemRadio.
     if (!searchable) {
@@ -237,7 +250,7 @@ export const CustomMenuItem = React.forwardRef<HTMLDivElement, CustomMenuItemPro
         const radioProps = { ...defaultProps, name, value, hideOnClick: true };
         return <Ariakit.MenuItemRadio {...radioProps} />;
       }
-      return <Ariakit.MenuItem {...defaultProps} />;
+      return <Ariakit.MenuItem {...defaultProps} hideOnClick={hideOnClick} />;
     }
 
     return (
@@ -256,19 +269,7 @@ export const CustomMenuItem = React.forwardRef<HTMLDivElement, CustomMenuItemPro
           menu?.setValue(name, value);
           return true;
         }}
-        hideOnClick={(event) => {
-          // Make sure that clicking on a combobox item that opens a nested
-          // menu/dialog does not close the menu.
-          const expandable = event.currentTarget.hasAttribute('aria-expanded');
-          if (expandable) {
-            return false;
-          }
-          // By default, clicking on a ComboboxItem only closes its own popover.
-          // However, since we're in a menu context, we also close all parent
-          // menus.
-          menu?.hideAll();
-          return true;
-        }}
+        hideOnClick={hideOnClick}
       />
     );
   },

@@ -953,6 +953,18 @@ def head_reply(body):
     if "e2e-resumed" in user:
         fence = set_notice(model, "info", "limit_resumed", "The limit lifted; the session resumed.")
         return f"{fence}\n\nBack under the limit. Continuing where the turn was parked.\n"
+    # A turn with nothing readable in it: no tool fence and no card, or the message would have a
+    # body to read and the client would have no reason to say the session had no reply.
+    if "e2e-no-reply" in user:
+        return ""
+
+    # The same turn, except the notice it leaves is all the session had to say.
+    if "e2e-notice-only" in user:
+        fence = set_notice(
+            model, "warn", "context", "The context window is nearly full.", int(time.time() * 1000)
+        )
+        return f"{fence}\n"
+
     tool = "\n".join([
         "```letibot-tool",
         json.dumps(HEAD_TOOL),

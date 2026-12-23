@@ -83,9 +83,9 @@ export function settingsFields(settings: TCollabSettings): Partial<TConversation
   const fields: Record<string, unknown> = { collabReplies: settings.replies };
   for (const field of SETTING_FIELDS) {
     const value = settings.selection?.[field as keyof TCollabSelection];
-    if (value !== undefined) {
-      fields[field] = value;
-    }
+    /* A field the chat no longer carries is cleared here too: the answer names what the
+     * selection is, not only what it added. */
+    fields[field] = value ?? undefined;
   }
   return fields as Partial<TConversation>;
 }

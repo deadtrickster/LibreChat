@@ -112,6 +112,7 @@ export default function LetibotMessage({
   reqId?: string;
 }) {
   const chat = useContext(ChatContext);
+  const localize = useLocalize();
   const message = useMessageContext();
   const segments = useMemo(() => parseLetibotSegments(text), [text]);
   const hasFence = segments.some((segment) => segment.type !== 'text');
@@ -184,6 +185,29 @@ export default function LetibotMessage({
         );
       }
     });
+  }
+
+  /* A turn that ended with nothing to read is never a blank bubble: one faint line says the
+     session had no reply. A notice is not a reply either, so it stays under the line. */
+  const hasBody =
+    legacy != null ||
+    segments.some(
+      (segment) =>
+        (segment.type === 'text' && segment.text.trim().length > 0) ||
+        segment.type === 'card' ||
+        segment.type === 'tool' ||
+        segment.type === 'files',
+    );
+  if (!submitting && !hasBody) {
+    content.unshift(
+      <div
+        key="no-reply"
+        data-testid="letibot-no-reply"
+        className="text-token-text-tertiary text-sm"
+      >
+        {localize('com_ui_letibot_no_reply')}
+      </div>,
+    );
   }
 
   /* The message is a shrink-to-fit item of a flex column (items-start): unbounded, its min-content

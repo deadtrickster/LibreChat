@@ -81,6 +81,34 @@ export type TOptions = {
 
 export type TAskFunction = (props: TAskProps, options?: TOptions) => false | void;
 
+/** Why a send the pane did not make never left: the composer says so in a person's words,
+ *  and the words of a turn whose start failed come back to the box they were typed in. */
+export type TurnRefusalCode =
+  | 'busy'
+  | 'uploading'
+  | 'not_ready'
+  | 'no_endpoint'
+  | 'search_view'
+  | 'history_loading'
+  | 'history_revalidating'
+  | 'nothing_to_continue'
+  | 'pending_parent'
+  | 'code_workspace'
+  | 'start_failed'
+  | 'collab_busy'
+  | 'collab_not_addressed'
+  | 'collab_foreign_turn'
+  | 'convo_access'
+  | 'refused';
+
+export interface TurnRefusal {
+  code: TurnRefusalCode;
+  /** The words the page never sent, for the composer to take back. */
+  text?: string;
+  /** The server's own sentence, when it answered the request with one. */
+  detail?: string;
+}
+
 /** Target of a regenerate: a response to redo, or the user message whose response to redo. */
 export type RegenerateTarget = Partial<
   Pick<TMessage, 'messageId' | 'parentMessageId' | 'isCreatedByUser'>

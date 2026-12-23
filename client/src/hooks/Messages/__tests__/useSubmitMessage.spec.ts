@@ -1,3 +1,5 @@
+import { getDefaultStore } from 'jotai';
+import { turnRefusalFamily } from '@librechat/chat/react';
 import { QueryKeys } from 'librechat-data-provider';
 import { act, renderHook } from '@testing-library/react';
 import { useRecoilValue, useSetRecoilState } from 'recoil';
@@ -416,12 +418,26 @@ describe('useSubmitMessage', () => {
     });
 
     it('a refused post takes the message back and returns the text to the composer', async () => {
+      const store = getDefaultStore();
+      store.set(turnRefusalFamily(0), { code: 'busy' });
       mockPostConversationMessage.mockRejectedValueOnce(new Error('409'));
       const { result } = renderHook(() => useSubmitMessage());
       await act(async () => {
         result.current.submitMessage({ text: '@Alex hi' });
       });
       expect(setValue).toHaveBeenCalledWith('text', '@Alex hi');
+      expect(store.get(turnRefusalFamily(0))).toEqual({ code: 'refused' });
+      store.set(turnRefusalFamily(0), null);
+    });
+
+    it('a post that landed clears an older refusal line', async () => {
+      const store = getDefaultStore();
+      store.set(turnRefusalFamily(0), { code: 'busy' });
+      const { result } = renderHook(() => useSubmitMessage());
+      await act(async () => {
+        result.current.submitMessage({ text: '@Alex hi' });
+      });
+      expect(store.get(turnRefusalFamily(0))).toBeNull();
     });
 
     it('a member naming a contact gets an inline note: only the owner can invite', async () => {

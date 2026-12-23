@@ -7,6 +7,8 @@ const { Constants } = require('librechat-data-provider');
 
 const mockMembers = new Map();
 const mockUsers = {};
+/** A graph that cannot be read: the member list throws instead of answering. */
+const mockGraph = { broken: false };
 
 jest.mock('~/server/services/Social', () => {
   class SocialError extends Error {
@@ -19,7 +21,12 @@ jest.mock('~/server/services/Social', () => {
   return {
     SocialError,
     isEnabled: () => true,
-    listMembers: async (conversationId) => membersOf(conversationId),
+    listMembers: async (conversationId) => {
+      if (mockGraph.broken) {
+        throw new Error('graph down');
+      }
+      return membersOf(conversationId);
+    },
     isMember: async (conversationId, userId) =>
       membersOf(conversationId).some((m) => String(m.userId) === String(userId)),
     listContacts: async () => [],
@@ -206,6 +213,7 @@ beforeEach(async () => {
     },
   ]);
   setMembers([member]);
+  mockGraph.broken = false;
 });
 
 describe('access matrix', () => {
@@ -340,6 +348,129 @@ describe('concurrency', () => {
     });
     expect(res.status).toBe(403);
     expect(res.body.type).toBe('collab_foreign_turn');
+  });
+});
+
+describe('a refused turn leaves a line', () => {
+  /** The refusal rows a participant reads, oldest first. */
+  const refusedRows = async (user) => {
+    const res = await request(app).get(`/api/messages/${shared}`).set('x-user', user);
+    expect(res.status).toBe(200);
+    return res.body.filter((m) => m.metadata?.collabSystem?.kind === 'refused');
+  };
+
+  it('a message the chat does not answer is refused, and both sides read why', async () => {
+    await mongoose.models.Conversation.updateOne(
+      { conversationId: shared, user: owner },
+      { $set: { collabReplies: 'mentions' } },
+    );
+    await request(app).get(`/api/convos/${shared}`).set('x-user', 'member');
+    const res = await request(app)
+      .post('/turn')
+      .set('x-user', 'member')
+      .send({ conversationId: shared, text: 'what is the answer?' });
+    expect(res.status).toBe(409);
+    expect(res.body.type).toBe('collab_not_addressed');
+
+    const saved = await mongoose.models.Message.findOne({
+      'metadata.collabSystem.kind': 'refused',
+    }).lean();
+    /* The model never reads a refusal line: it is there for the people. */
+    expect(saved.metadata.humanOnly).toBe(true);
+
+    for (const who of ['owner', 'member']) {
+      const [row] = await refusedRows(who);
+      expect(row.metadata.collabSystem).toMatchObject({
+        kind: 'refused',
+        text: 'Son’s message was not sent: this chat answers only when the bot is mentioned.',
+        by: { id: member, name: 'Son' },
+      });
+      expect(row.author).toMatchObject({ id: member, name: 'Son' });
+    }
+  });
+
+  it('a turn refused while another generates leaves its line', async () => {
+    jest
+      .spyOn(GenerationJobManager, 'getJob')
+      .mockResolvedValue({ status: 'running', metadata: { userId: owner } });
+    const res = await request(app)
+      .post('/turn')
+      .set('x-user', 'member')
+      .send({ conversationId: shared, text: 'are you there?' });
+    expect(res.status).toBe(409);
+    expect(res.body.type).toBe('collab_busy');
+    const [row] = await refusedRows('owner');
+    expect(row.metadata.collabSystem.text).toBe(
+      'Son’s message was not sent: another turn was still generating.',
+    );
+  });
+
+  it('continuing someone else’s reply leaves its line', async () => {
+    const res = await request(app).post('/turn').set('x-user', 'member').send({
+      conversationId: shared,
+      isContinued: true,
+      responseMessageId: 'a1',
+    });
+    expect(res.status).toBe(403);
+    expect(res.body.type).toBe('collab_foreign_turn');
+    const [row] = await refusedRows('owner');
+    expect(row.metadata.collabSystem.text).toBe(
+      'Son tried to change a turn someone else started; nothing was changed.',
+    );
+  });
+
+  it('a turn from someone outside the chat is stored under the owner, who reads it', async () => {
+    const res = await request(app)
+      .post('/turn')
+      .set('x-user', 'outsider')
+      .send({ conversationId: shared, text: 'let me in' });
+    expect(res.body?.collab).toBeUndefined();
+    expect(res.text).toMatch(/not authorized/);
+    const [row] = await refusedRows('owner');
+    expect(row.metadata.collabSystem).toMatchObject({
+      kind: 'refused',
+      text: 'Eve’s message was not sent: they are not part of this chat.',
+      by: { id: outsider, name: 'Eve' },
+    });
+    /* Stored under the owner: a shared history reads only its participants' rows. */
+    const saved = await mongoose.models.Message.findOne({
+      'metadata.collabSystem.kind': 'refused',
+    }).lean();
+    expect(String(saved.user)).toBe(owner);
+  });
+
+  it('a room post from someone outside the chat answers 404 and leaves its line', async () => {
+    const res = await request(app)
+      .post(`/api/social/conversations/${shared}/messages`)
+      .set('x-user', 'outsider')
+      .send({ text: 'hello everyone' });
+    expect(res.status).toBe(404);
+    const [row] = await refusedRows('owner');
+    expect(row.metadata.collabSystem.text).toBe(
+      'Eve is not part of this chat; their message was not sent.',
+    );
+  });
+
+  it('a member list that cannot be read answers 503, not a refusal', async () => {
+    /* Shared first: the seat is what makes this a shared chat the graph is asked about. */
+    await request(app).get(`/api/convos/${shared}`).set('x-user', 'member');
+    mockGraph.broken = true;
+    const turn = await request(app)
+      .post('/turn')
+      .set('x-user', 'member')
+      .send({ conversationId: shared, text: 'hello' });
+    expect(turn.status).toBe(503);
+    expect(turn.body.type).toBe('collab_members_unavailable');
+    const post = await request(app)
+      .post(`/api/social/conversations/${shared}/messages`)
+      .set('x-user', 'member')
+      .send({ text: 'hello' });
+    expect(post.status).toBe(503);
+    expect(post.body.error).toBe(
+      'This chat’s member list could not be read. Try again in a moment.',
+    );
+    mockGraph.broken = false;
+    expect(await refusedRows('owner')).toEqual([]);
   });
 });
 

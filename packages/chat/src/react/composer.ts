@@ -3,7 +3,7 @@ import { atomFamily } from 'jotai/utils';
 import { Constants } from 'librechat-data-provider';
 import type { TMessage } from 'librechat-data-provider';
 import type { PrimitiveAtom, createStore } from 'jotai';
-import type { QuoteReply } from '../core/turns/replies';
+import type { TurnRefusal } from '../core/turns/types';
 import type { Family } from './steer/family';
 
 /** Unsaved split panes share the sentinel conversation id, so include the pane
@@ -48,15 +48,9 @@ export const pendingQuotesByConvoId: Family<string[]> = atomFamily((_conversatio
   atom<string[]>([]),
 );
 
-/** Quoted passages the person wrote a reply to. They become part of the next message's text, so
- * each reply stays with its passage; passages without one stay in `pendingQuotesByConvoId`. */
-export const pendingRepliesByConvoId: Family<QuoteReply[]> = atomFamily((_conversationId: string) =>
-  atom<QuoteReply[]>([]),
-);
-
-/** Replies that were closed before they were added, by the passage they are to. */
-export const replyDraftsByConvoId: Family<ReadonlyMap<string, string>> = atomFamily(
-  (_conversationId: string) => atom<ReadonlyMap<string, string>>(new Map()),
+/** One line under the composer per pane: the next send or a change of text clears it. */
+export const turnRefusalFamily: Family<TurnRefusal | null> = atomFamily(
+  (_index: string | number) => atom<TurnRefusal | null>(null),
 );
 
 /** Release every staged reasoning selection except the `keep` keys. A selection

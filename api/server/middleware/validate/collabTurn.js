@@ -24,6 +24,12 @@ async function guardCollabTurn(req, res, next) {
         modelLabel: selection.modelLabel ?? selection.model,
       });
       if (!hit) {
+        await Collab.refuseTurn({
+          conversationId,
+          user: req.user,
+          type: 'collab_not_addressed',
+          status: 409,
+        });
         return res.status(409).json({
           type: 'collab_not_addressed',
           error: 'collab_not_addressed',
@@ -38,6 +44,12 @@ async function guardCollabTurn(req, res, next) {
         user: { $ne: req.user.id },
       });
       if (foreign) {
+        await Collab.refuseTurn({
+          conversationId,
+          user: req.user,
+          type: 'collab_foreign_turn',
+          status: 403,
+        });
         return res.status(403).json({
           type: 'collab_foreign_turn',
           message: 'Only the participant who started this turn can continue or edit it.',

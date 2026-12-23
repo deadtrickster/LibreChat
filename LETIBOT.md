@@ -100,6 +100,17 @@ A stack on top of LibreChat v0.8.9. Each patch is one commit with its tests.
   `Kid switched the model: Mock Assistant → broke-402`, with its time in sight and no actions: a
   saved turn's bookkeeping `agent_id` no longer writes a second line, and an agents spec is named
   by its agent, not "another model". See [Shared conversations](#shared-conversations).
+- **A turn after a model switch, and a refused turn's trace.** A shared chat's settings answer
+  carried `null` for fields it no longer held, which the client schema refused, so after a
+  fallback switch every later turn from that page never left: an empty selection field is now
+  unset, never stored as `null`, and the answer names every field so the page clears what the
+  chat dropped. A send that never leaves says why in one line under the composer, gone on the
+  next edit, and a failed start hands the typed words back to the box; a turn the server refuses
+  writes one small line the chat reads, live and after a reload. In the model picker a greyed
+  row no longer closes the list under the click. A letibot turn that ends with nothing readable
+  in it — empty text, or only a notice — shows one faint line ("The session ended its turn
+  without a reply.") instead of a blank bubble. See
+  [Shared conversations](#shared-conversations).
 - **Waiting letibot cards.** `POST /api/letibot/notify` (shared secret, `Authorization: Bearer`)
   lets head-api deliver a card raised while no LibreChat request is attached: the label maps to an
   account, the account's most recent conversation with that session (matched by endpoint and
@@ -247,6 +258,18 @@ graph; Mongo keeps one conversation document per participant. Logic in
 - One turn at a time: a human post while another participant's turn generates answers 409
   `collab_busy`; a running persona turn is pre-empted. Continuing or editing another
   participant's turn answers 403.
+- A turn this chat refuses leaves one line every participant reads, live and after a reload:
+  `metadata.collabSystem.kind: 'refused'` (`Kid’s message was not sent: this chat answers only
+  when the bot is mentioned.`, `... another turn was still generating.`, `... tried to change a
+  turn someone else started; nothing was changed.`, `... they are not part of this chat.`), saved
+  under the sender when they are an author of the shared history and under the owner otherwise,
+  with one warning an operator can find. A member list that cannot be read answers 503 rather
+  than treating the chat as unshared.
+- A selection change never stores `null`: a field with no value is unset in the document and
+  absent from the settings answer, and the page clears every field the answer does not name, so
+  a conversation that spread the answer stays one the client can send on. A send the pane or the
+  server refuses says why in one line under the composer (`data-testid="turn-refusal"`, gone on
+  the next edit); a turn whose start failed hands its words back to an empty box.
 - Live events: `GET /api/convos/:id/events` (server-sent) carries turns starting and ending,
   typing, persona activity, every saved message (human, assistant and persona) and membership
   changes; the stream closes when the caller is removed. A message saved in a shared
