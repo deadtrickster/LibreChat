@@ -37,7 +37,7 @@ HEAD_SESSION = "e2e-session@staging"
 # Further sessions so cards can wait in a conversation the browser is not looking at, one per
 # spec that needs its own count.
 NOTICE_SESSION = "notices@staging"
-HEAD_MODELS = [HEAD_SESSION, "artifacts@staging", "notes@staging", "boardcards@staging", NOTICE_SESSION, "secrets@staging", "modelmode@staging", "follow@staging", "switcher@staging", "verbs@staging"]
+HEAD_MODELS = [HEAD_SESSION, "artifacts@staging", "notes@staging", "boardcards@staging", NOTICE_SESSION, "secrets@staging", "modelmode@staging", "follow@staging", "switcher@staging", "verbs@staging", "visibility@staging"]
 # A wake adds the session it made live to that list; the control reset puts it back to this.
 HEAD_MODELS_SEEDED = list(HEAD_MODELS)
 # `e2e-slow` streams one piece at this pace, so Stop can be pressed while it runs.
