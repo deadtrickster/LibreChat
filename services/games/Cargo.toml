@@ -1,0 +1,30 @@
+[package]
+name = "games"
+version = "0.1.0"
+edition = "2021"
+description = "Authoritative games service: QuickJS rules sandbox, SQLite store, HTTP + SSE change stream"
+license = "MIT"
+
+# Own workspace: this crate lives in the LibreChat fork but builds with the
+# Rust toolchain alone, never with the JS build.
+[workspace]
+
+[[bin]]
+name = "gamesd"
+path = "src/main.rs"
+
+[dependencies]
+axum = "0.8"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time", "signal"] }
+rusqlite = { version = "0.37", features = ["bundled"] }
+rquickjs = { version = "0.15", features = ["std"] }
+jsonschema = "0.67"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+uuid = { version = "1", features = ["v4"] }
+async-stream = "0.3"
+futures = "0.3"
+
+[dev-dependencies]
+reqwest = { version = "0.12", default-features = false, features = ["json", "stream"] }
+tokio = { version = "1", features = ["full"] }
