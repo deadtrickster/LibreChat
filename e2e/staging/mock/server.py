@@ -1236,9 +1236,16 @@ COUNTER_VIEW_HTML = """<!doctype html>
             pending[id] = { resolve: resolve, reject: reject };
           });
         };
-        // The host sends its theme tokens; without them the document falls back to Canvas/CanvasText.
+        // The host names its theme and its tokens. The colour-scheme is set first: an App document
+        // paints Canvas light in a dark chat until it says otherwise, whatever tokens follow.
         var applyStyles = function (context) {
-          var vars = context && context.styles && context.styles.variables;
+          if (!context) {
+            return;
+          }
+          if (context.theme === 'dark' || context.theme === 'light') {
+            document.documentElement.style.colorScheme = context.theme;
+          }
+          var vars = context.styles && context.styles.variables;
           if (!vars) {
             return;
           }
