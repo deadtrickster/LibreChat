@@ -155,8 +155,13 @@ test('a pinned control is a phone tap target, not the 28px chip an inline notice
 
   // jsdom has no layout, so what a unit test can hold is the role: the theme's button height, which
   // is 40px and what the reflow gate measures, and the 40px square for the cross.
-  expect(await screen.findByTestId('notice-action-retry')).toHaveClass('h-theme-button');
-  expect(screen.getByTestId('notice-action-dismiss')).toHaveClass('size-theme-button');
+  const retry = await screen.findByTestId('notice-action-retry');
+  const dismiss = screen.getByTestId('notice-action-dismiss');
+  expect(retry).toHaveClass('h-theme-button');
+  expect(dismiss).toHaveClass('size-theme-button');
+
+  // And they are one group: a line too tight for both moves both, never the cross alone.
+  expect(retry.parentElement).toBe(dismiss.parentElement);
 });
 
 test('an error offers Retry, which sends the last user message again once no turn runs', async () => {
