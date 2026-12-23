@@ -11,7 +11,7 @@ import {
   uploadViaUnifiedButton,
 } from './helpers';
 import { cleanupAgent, openAgentBuilder, uniqueAgentName } from './agents.helpers';
-import { approvalCards, collapseComposerApproval } from './approvals.helpers';
+import { approvalPanel, approveEveryCall, expectNoOpenApproval } from './approvals.helpers';
 
 let worker: ChildProcess;
 let workerOutput = '';
@@ -85,25 +85,22 @@ test('a separate custom SDK graph uses native approval, reload, events, and save
     await builder.getByRole('button', { name: 'Select Agent' }).click();
     const startedAt = performance.now();
     await sendMessage(page, 'Inspect the runtime bridge fixture and review the findings.');
-    await expect(approvalCards(page).first(), workerOutput).toBeVisible({ timeout: 30_000 });
+    await expect(approvalPanel(page), workerOutput).toBeVisible({ timeout: 30_000 });
     const approvalVisibleMs = performance.now() - startedAt;
     const conversationUrl = page.url();
     await stopWorker();
     await startWorker();
     await page.reload();
-    const card = approvalCards(page).first();
-    await expect(card).toBeVisible({ timeout: 30_000 });
-    await collapseComposerApproval(page);
-    await card.getByRole('button', { name: 'Approve', exact: true }).click();
+    await expect(approvalPanel(page)).toBeVisible({ timeout: 30_000 });
     const resumedAt = performance.now();
-    await card.getByRole('button', { name: 'Submit', exact: true }).click();
+    await approveEveryCall(page);
     await expect(
       messagesView(page)
         .getByText(/Custom graph complete:/)
         .last(),
       workerOutput,
     ).toBeVisible({ timeout: 30_000 });
-    await expect(approvalCards(page)).toHaveCount(0, { timeout: 30_000 });
+    await expectNoOpenApproval(page);
     const resumeToVisibleMs = performance.now() - resumedAt;
     await page.reload();
     await expect(
@@ -153,7 +150,7 @@ test('reconnects the native running-job stream and stops the separate graph', as
     await page.getByTestId('stop-generation-button').click();
     await expect(page.getByTestId('stop-generation-button')).toBeHidden();
     await expect.poll(() => workerOutput).toContain('Example node cancelled');
-    await expect(approvalCards(page)).toHaveCount(0);
+    await expectNoOpenApproval(page);
     await page.reload();
     await expect(
       messagesView(page).getByText('Start the inspection so I can cancel it.'),

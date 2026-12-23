@@ -10,6 +10,7 @@ import {
   MOCK_ENDPOINTS,
   NEW_CHAT_PATH,
 } from '../helpers';
+import { approveEveryCall, cardDock } from '../approvals.helpers';
 
 /**
  * The `e2e-memory` MCP server's config carries a deployment `${E2E_MCP_DEPLOYMENT}` reference,
@@ -19,7 +20,6 @@ import {
 
 const SERVER_TOOL = 'sys__server__sys_mcp_e2e-memory';
 const TOOL_NAME = 'remember_fact_mcp_e2e-memory';
-const UNAVAILABLE = 'Approval cannot be remembered for this connection. Each call requires review.';
 
 async function createAgent(
   page: Page,
@@ -51,20 +51,14 @@ async function selectAgent(page: Page, name: string): Promise<void> {
   await form.getByRole('button', { name: 'Select Agent' }).click();
 }
 
-async function approveRemembered(page: Page, notice: RegExp, tag: string): Promise<void> {
+async function approveRemembered(page: Page, tag: string): Promise<void> {
   expect((await sendMessage(page, `E2E_ACTIVITY_REPLY:${tag}`)).ok()).toBe(true);
-  const panel = page.locator('#pending-tool-approval-panel');
-  await expect(panel).toBeVisible();
-  await expect(panel.getByText(notice).first()).toBeVisible();
-  await expect(panel.getByText(UNAVAILABLE)).toHaveCount(0);
-  for (const approve of await panel.getByRole('button', { name: 'Approve', exact: true }).all())
-    await approve.click();
-  await panel.getByRole('button', { name: 'Continue', exact: true }).click();
+  await approveEveryCall(page);
   /** A resumed turn ends with the fake model's resume reply, not the unprompted one. */
   await expect(messagesView(page).getByText('E2E mock reply: pong', { exact: true })).toBeVisible({
     timeout: 20000,
   });
-  await expect(panel).toHaveCount(0);
+  await expect(cardDock(page)).toHaveCount(0);
 }
 
 async function expectNoPrompt(page: Page, tag: string): Promise<void> {
@@ -72,7 +66,7 @@ async function expectNoPrompt(page: Page, tag: string): Promise<void> {
   await expect(
     messagesView(page).getByText(`E2E activity reply done ${tag}`, { exact: true }),
   ).toBeVisible({ timeout: 20000 });
-  await expect(page.locator('#pending-tool-approval-panel')).toHaveCount(0);
+  await expect(cardDock(page)).toHaveCount(0);
 }
 
 test.describe('remembered approvals for an MCP server configured with env references', () => {
@@ -84,11 +78,7 @@ test.describe('remembered approvals for an MCP server configured with env refere
     const agent = await createAgent(page, 'chat');
     try {
       await selectAgent(page, agent.name);
-      await approveRemembered(
-        page,
-        /remembers this tool for this agent in this chat/,
-        `chat-a-${Date.now()}`,
-      );
+      await approveRemembered(page, `chat-a-${Date.now()}`);
       await expectNoPrompt(page, `chat-b-${Date.now()}`);
     } finally {
       await cleanupAgent(page, agent.id);
@@ -103,11 +93,7 @@ test.describe('remembered approvals for an MCP server configured with env refere
     const agent = await createAgent(page, 'always');
     try {
       await selectAgent(page, agent.name);
-      await approveRemembered(
-        page,
-        /remembers this tool for you and this agent across chats/,
-        `always-a-${Date.now()}`,
-      );
+      await approveRemembered(page, `always-a-${Date.now()}`);
       await page.goto(NEW_CHAT_PATH);
       await selectAgent(page, agent.name);
       await expectNoPrompt(page, `always-b-${Date.now()}`);

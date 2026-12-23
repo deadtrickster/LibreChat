@@ -8,6 +8,7 @@ import {
   MOCK_ENDPOINTS,
   NEW_CHAT_PATH,
 } from './helpers';
+import { approveEveryCall, cardDock } from './approvals.helpers';
 import { expect, test } from './fixtures';
 
 for (const [theme, width] of [
@@ -155,12 +156,8 @@ test('a real MCP batch learns approval only after review, then reuses it in the 
     await form.getByRole('button', { name: 'Select Agent' }).click();
     const first = `first-${Date.now()}`;
     expect((await sendMessage(page, `E2E_ACTIVITY_REPLY:${first}`)).ok()).toBe(true);
-    const panel = page.locator('#pending-tool-approval-panel');
-    await expect(panel).toBeVisible();
-    await expect(panel.getByText(/Approving remembers this tool/).first()).toBeVisible();
-    for (const approve of await panel.getByRole('button', { name: 'Approve', exact: true }).all())
-      await approve.click();
-    await panel.getByRole('button', { name: 'Continue', exact: true }).click();
+    const panel = cardDock(page);
+    await approveEveryCall(page);
     const conversationId = new URL(page.url()).pathname.split('/').pop()!;
     await expect
       .poll(

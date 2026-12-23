@@ -236,16 +236,16 @@ test('native BYOM saves, persists, isolates workers, and fails closed', async ({
     expect(request.postDataJSON()).toMatchObject({ codeApprovalMode: selectedApprovalMode });
     const { conversationId } = (await admitted.json()) as { conversationId: string };
     if (decision) {
-      const reviewPanel = page.locator('#pending-tool-approval-panel');
-      if (operation.startsWith('secondary')) {
-        await expect(reviewPanel.getByText('librechat', { exact: true })).toBeVisible();
-      }
-      await expect(reviewPanel).toBeVisible({ timeout: 30_000 });
+      const card = page.getByTestId('card-dock').getByTestId('card-panel');
+      await expect(card).toBeVisible({ timeout: 30_000 });
       /** The side effect must not occur before the user has decided. */
       if (operation === 'create')
         expect(await readdir(selectedWorker.root)).not.toContain('proof.txt');
-      await reviewPanel.getByRole('button', { name: decision, exact: true }).click();
-      await reviewPanel.getByRole('button', { name: 'Continue', exact: true }).click();
+      /** A single paused call resolves on its decision; there is no separate submit. */
+      await card
+        .locator('[data-testid^="card-choice-"]')
+        .filter({ hasText: new RegExp(`^\\d+\\. ${decision}$`) })
+        .click();
     }
     let result: Message | undefined;
     await expect
