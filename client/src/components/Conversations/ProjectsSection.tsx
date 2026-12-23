@@ -53,7 +53,7 @@ const INLINE_CHAT_LIMIT = 8;
 /** `cn` is what resolves the base utilities this variant overrides. */
 const iconButtonClassName = cn(
   buttonVariants({ variant: 'section-action', size: 'icon-xs' }),
-  'shrink-0',
+  'shrink-0 max-md:size-10',
 );
 
 const noop = () => {};
@@ -458,7 +458,7 @@ const ProjectsSection = ({ toggleNav, isAuthenticated }: ProjectsSectionProps) =
           variant="section-action"
           size="sm"
           onClick={() => setIsCreateOpen(true)}
-          className="flex w-full justify-start"
+          className="flex w-full justify-start max-md:min-h-10"
         >
           <FolderPlus className="h-4 w-4 shrink-0" aria-hidden="true" />
           <span className="truncate">{localize('com_ui_new_project')}</span>
@@ -500,11 +500,14 @@ const ProjectsSection = ({ toggleNav, isAuthenticated }: ProjectsSectionProps) =
 
   return (
     <div className="flex flex-col px-3 pt-3 text-sm">
-      <div className="flex h-8 w-full items-center pe-1">
+      <div className="flex h-8 w-full items-center pe-1 max-md:h-10">
         <button
           type="button"
           onClick={() => setIsExpanded(!isExpanded)}
-          className={cn(buttonVariants({ variant: 'section-header' }), 'group min-w-0 flex-1')}
+          className={cn(
+            buttonVariants({ variant: 'section-header' }),
+            'group min-w-0 flex-1 max-md:min-h-10',
+          )}
           aria-expanded={isExpanded}
         >
           <span className="truncate select-none">{localize('com_ui_projects')}</span>

@@ -163,7 +163,9 @@ export default function Landing({ centerFormOnLanding }: { centerFormOnLanding: 
 
   return (
     <div
-      className={`flex h-full transform-gpu flex-col items-center justify-center pb-16 transition-all duration-200 ${centerFormOnLanding ? 'max-h-full sm:max-h-0' : 'max-h-full'} ${getDynamicMargin}`}
+      /* A phone on its side has no room above the centered composer: the header already names
+         the agent, so the greeting steps aside rather than slide under it. */
+      className={`flex h-full transform-gpu flex-col items-center justify-center pb-16 transition-all duration-200 [@media(max-height:500px)]:hidden ${centerFormOnLanding ? 'max-h-full sm:max-h-0' : 'max-h-full'} ${getDynamicMargin}`}
     >
       <div ref={contentRef} className="flex flex-col items-center gap-0 p-2">
         <div

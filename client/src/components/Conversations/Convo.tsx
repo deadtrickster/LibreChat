@@ -327,11 +327,11 @@ function Conversation({
   let actionVisibilityClassName =
     'pointer-events-none w-0 scale-x-0 opacity-0 group-focus-within:pointer-events-auto group-focus-within:scale-x-100 group-focus-within:opacity-100 group-hover:pointer-events-auto group-hover:scale-x-100 group-hover:opacity-100';
   let actionWidthClassName = isSmallScreen
-    ? 'group-focus-within:w-9 group-hover:w-9'
+    ? 'group-focus-within:w-10 group-hover:w-10'
     : 'group-focus-within:w-7 group-hover:w-7';
   if (isGenerating) {
     actionVisibilityClassName = 'pointer-events-auto scale-x-100 opacity-100';
-    actionWidthClassName = isSmallScreen ? 'w-9' : 'w-7';
+    actionWidthClassName = isSmallScreen ? 'w-10' : 'w-7';
   } else if (isPopoverActive || isActiveConvo || isSmallScreen) {
     /** Touch has no hover, so a reveal-on-hover menu is unreachable there. */
     actionVisibilityClassName = 'pointer-events-auto scale-x-100 opacity-100';
@@ -339,7 +339,7 @@ function Conversation({
     if (!isPopoverActive && isActiveConvo && isShiftHeld) {
       actionWidthClassName = 'w-[3.75rem]';
     } else {
-      actionWidthClassName = isSmallScreen ? 'w-9' : 'w-7';
+      actionWidthClassName = isSmallScreen ? 'w-10' : 'w-7';
     }
   }
 
