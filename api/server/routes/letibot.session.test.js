@@ -50,7 +50,33 @@ function headAnswers(status, body) {
 const calls = () => fetchMock.mock.calls.map(([url, init]) => `${init.method} ${url}`);
 const calledUrl = (call = 0) => fetchMock.mock.calls[call][0];
 const calledInit = (call = 0) => fetchMock.mock.calls[call][1];
-const bodyOf = (call = 0) => JSON.parse(fetchMock.mock.calls[call][1].body);
+const sessionUrl = (verb) => `${HEAD}/sessions/${encodeURIComponent(MODEL)}/${verb}`;
+
+const STALL = {
+  version: 1,
+  level: 'warn',
+  kind: 'stall',
+  text: 'The provider has not answered for 90 s.',
+  since_ms: 1734567890000,
+  model: MODEL,
+};
+
+/** head-api's own status row: the measurement is the `ctx` pair, and the route passes it through. */
+const STATUS = {
+  model: MODEL,
+  llm: 'mock-llm',
+  state: 'running',
+  mode: 'default',
+  turn_id: 'turn-e2e-1',
+  notice: STALL,
+  ctx: { resident: 12000, window: 200000, cached_pct: 42 },
+};
+
+const interrupt = (body) => request(app).post('/api/letibot/interrupt').send(body);
+const status = (query = '') =>
+  request(app).get(
+    `/api/letibot/status?endpoint=${ENDPOINT}&model=${encodeURIComponent(MODEL)}${query}`,
+  );
 
 async function storeKey(value = { apiKey: USER_TOKEN }) {
   await updateUserKey({
