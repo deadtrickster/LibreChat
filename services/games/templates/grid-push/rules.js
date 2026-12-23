@@ -6,10 +6,9 @@
 // like anything else, and the level is replayed from its start on an undo
 // instead of carrying a stack of snapshots.
 //
-// A solved level records its counts. Time is not one of them: the sandbox
-// has no clock, and the honest duration is the service's (the match's own
-// created_at against the solving move's timestamp), not a number the client
-// was asked to supply.
+// A solved level records its counts and its time. The sandbox has no clock:
+// `ctx.at` is the service's own time for the move, so the duration runs from
+// the level's first step to the solving one and no client supplies it.
 //
 // The theme lives in the view. Here a box is a box and a goal is a goal.
 
@@ -130,10 +129,11 @@ const game = {
         }
         p.player = to;
         p.steps = p.steps + ctx.args.dir[0];
+        if (p.started_at === null && typeof ctx.at === 'number') p.started_at = ctx.at;
         p.on_goal = count_on_goal(p.boxes, p.goals);
         if (p.on_goal === p.goals.length) {
           p.solved = true;
-          p.records.push(record(p));
+          p.records.push(record(p, ctx.at));
           if (p.level === LEVELS.length - 1) {
             p.finished = true;
             p.over = true;
@@ -175,8 +175,10 @@ const game = {
           return invalid('level ' + (p.level + 1) + ' is already at its start');
         }
         var restarts = p.restarts + 1;
+        var started = p.started_at;
         open_level(p, p.level);
         p.restarts = restarts;
+        p.started_at = started;
         return state;
       }
     },
@@ -236,6 +238,7 @@ function open_level(p, at) {
   p.undos = 0;
   p.restarts = p.restarts || 0;
   p.on_goal = 0;
+  p.started_at = null;
   p.solved = false;
   p.finished = false;
   p.winner = null;
@@ -265,7 +268,9 @@ function replay(p, trail) {
   var records = p.records;
   var undos = p.undos;
   var restarts = p.restarts;
+  var started = p.started_at;
   copy_state(p, fresh);
+  p.started_at = started;
   p.records = records;
   p.undos = undos;
   p.restarts = restarts;
@@ -279,14 +284,16 @@ function copy_state(into, from) {
   for (var k2 in from) into[k2] = from[k2];
 }
 
-function record(p) {
+// `ms` is null only when the move came without the service's clock.
+function record(p, at) {
   return {
     level: p.level,
     name: p.level_name,
     steps: p.steps.length,
     pushes: p.pushes,
     undos: p.undos,
-    restarts: p.restarts
+    restarts: p.restarts,
+    ms: typeof at === 'number' && p.started_at !== null ? at - p.started_at : null
   };
 }
 

@@ -153,13 +153,21 @@ under `app/`:
 | `hidden-grid` | `app/view-hidden-grid.js` | sea battle: your own fleet on one board, your shots on the other |
 | `grid-turns` | `app/view-grid-turns.js` | checkers, including the forced-capture chain |
 | `chess` | `app/view-chess.js` | the board from the FEN, tap-tap moves, a promotion choice |
-| `grid-push` | `app/view-grid-push.js` | Sokoban in 2D, with arrows, undo, restart, next |
+| `grid-push` | `app/view-grid-push.js` | Sokoban in 3D: a dinosaur pushes eggs into nests; flat when the frame has no WebGL |
 | `realtime-maze` | `app/view-maze-and-plain.js` | the maze, a neighbour tap, an arrow pad |
 | `plain` | `app/view-maze-and-plain.js` | the fallback for a game written from scratch: the seat's own state, and a refresh |
 
-The `grid-push` renderer is the 2D placeholder: the 3D dino board is the
-next package, and it lands as one more renderer under one more
-`view_kind`, not as a second resource.
+The `grid-push` board is three.js, inlined into the document as the
+subset `app/vendor/build.sh` bundles from the pinned tarball in
+`app/vendor/SOURCES` (the frame has no origin to load a script from).
+It keeps its scene and WebGL context across redraws and animates only
+what moved. Orbit and chase cameras; arrows, a swipe or the keyboard
+walk the dino relative to where the camera looks. An empty nest pulses
+amber, a covered one turns its tile green with twinkles over the egg.
+Two tiers: a phone (coarse pointer, short screen) gets pixel ratio
+capped at 2, no shadows, fewer segments and 30 fps; anything else gets
+shadows, full pixel ratio and 60 fps. A tap still asks the host to run
+the move, and the board changes when the answer arrives.
 
 What the document guarantees, and what `tests/mcp_app_view.rs` pins:
 
@@ -222,7 +230,7 @@ belongs to one user id and the ownership checks refuse their own work.
 | `templates.rs` | The five shipped templates, embedded: slug, name, blurb, `rules_js`, `view_js`, and the `view_kind` their renderer answers to. This is what `game_create {template}` hands out. |
 | `mcp.rs` | The protocol layer: the token gate, JSON-RPC dispatch, the tool table with the schemas the model is held to, and the App binding. |
 | `authoring.rs` | The seven tools, each one calling the same functions the endpoints call. |
-| `app_view.rs` | The App document: the shell plus the renderers, composed at read time. |
+| `app_view.rs` | The App document: the shell, three.js and the renderers, composed at read time. |
 
 ## rules.js
 
@@ -241,6 +249,8 @@ const game = {
 ```
 
 `run` returns the whole state, or `invalid('one sentence the player reads')`.
+`ctx` is `{ player, args, random, at }`: `at` is the service's clock for
+the move in ms, since the sandbox has no clock of its own.
 A state is `{ public, secret?, hidden? }`: `public` reaches everyone,
 `secret[player]` reaches that player only, `hidden` reaches nobody. State
 over 256 KB serialized is refused.
@@ -335,7 +345,15 @@ ports - see `compose.snippet.yml`. The image builds from this directory:
 
 ```
 cargo test            # unit + engine + HTTP + MCP, all against the real binary
+app/check/run-sokoban-3d.sh <shots dir>   # the 3D board in headless Chromium
 ```
+
+The browser check reads the board document from a real `gamesd`, frames
+it the way the fork does (`allow-scripts allow-forms`, no same-origin)
+behind a fake host whose server is the template's own `rules.js`, and at
+a phone and a tablet size, light and dark: bumps a rock, pushes an egg
+into its nest, undoes it, swipes it back in, switches to the chase
+camera, and writes screenshots. It needs docker and a built `gamesd`.
 
 | file | what it proves |
 |---|---|
@@ -347,13 +365,13 @@ cargo test            # unit + engine + HTTP + MCP, all against the real binary
 | `tests/checkers_e2e.rs` | a whole checkers game ply by ply over HTTP: the forced-capture and jump-chain refusals at the plies where they arise, the promotion, the win sentence, the log, and two searching cpu seats playing themselves to the end. |
 | `tests/templates_self_test.rs` | every template: shape, setup, one move, and every move's args schema against the same validators the service compiles. |
 | `tests/template_views.rs` | every `view.js` in the sandbox: loads, draws the opening and a real delta, survives every tap and button, and never asks for a move the rules do not declare. |
-| `tests/grid_push_solves.rs` | all five Sokoban levels solved through the rules, the pushes that are not allowed, and undo, restart and next. |
+| `tests/grid_push_solves.rs` | all five Sokoban levels solved through the rules, the pushes that are not allowed, undo, restart and next, and the solve time taken from the service clock. |
 | `tests/chess_bot_latency.rs` | the level table above, measured, and the cap that follows from it. |
 | `tests/chess_bot_vs_bot_e2e.rs` | two cpu seats to checkmate over HTTP, with every logged move replayed through the rules to the position the match ended on. |
 | `tests/restart_resume.rs` | a killed process comes back on the same file at the same `seq`, and the match is still playable. |
 | `tests/mcp_round_trip.rs` | `initialize`, `tools/list` with its App binding, then a model's whole session over one socket: create from a template, play-test it, open a match, read the board document, move from it, read the state. Also a notification's `202`, a batch, and `GET /mcp` answering `405`. |
 | `tests/mcp_errors.rs` | every way this door says no, each one one actionable sentence: closed surface, missing and wrong token, missing user, unparsable body, unknown method, unknown tool, arguments that do not match the schema the model was handed, a template that does not exist, rules that do not compile, someone else's game, a play-test that stops mid-way with the steps that ran kept, a stranger in a match, a stale `expect_seq`, a move after the match is over. |
-| `tests/mcp_app_view.rs` | the App document over the wire: one resource, a renderer for every template and the `plain` fallback, the bridge's handshake and theme, the raw tool names, `expect_seq`, no network call, and no renderer offering a move its template's rules do not declare. |
+| `tests/mcp_app_view.rs` | the App document over the wire: one resource, a renderer for every template and the `plain` fallback, the bridge's handshake and theme, the raw tool names, `expect_seq`, no network call, no renderer offering a move its template's rules do not declare, three.js inlined for the 3D board, and a level solved through `game_move` recording moves and time. |
 | `tests/mcp_model_transcript.rs` | the acceptance transcript: a real model, given only these tools, builds a 10x10 five-ship sea battle variant and opens a match in at most three calls. Model-backed: it skips with a printed reason when `GAMES_MODEL_BASE_URL` and `GAMES_MODEL` are not set, and a skip is not a pass. |
 
 ## Where this differs from the plan
@@ -375,6 +393,7 @@ cargo test            # unit + engine + HTTP + MCP, all against the real binary
   declaration and caches it, so a per-game URI is not something the
   protocol offers; the renderer is chosen from the `view_kind` in the
   result instead, which keeps the per-template views as separate files.
-- The `grid-push` view is 2D. The 3D dino board is its own package, and
-  it lands as another renderer under another `view_kind`.
+- The 3D board replaced the 2D `grid-push` renderer under the same
+  `view_kind` rather than adding one, so games already made from the
+  template get it too.
 

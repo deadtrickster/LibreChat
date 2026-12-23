@@ -115,6 +115,7 @@ const game = {
                 player: "p0",
                 move_name: "e4",
                 args: &json!({}),
+                at: 0,
             },
         )
         .expect("the move runs");
