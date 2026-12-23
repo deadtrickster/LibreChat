@@ -2,7 +2,7 @@ import React from 'react';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { getDefaultStore } from 'jotai';
-import type { LetibotRoom, LetibotRoomMessage } from '~/data-provider/Letibot/rooms';
+import type { LetibotRoom, LetibotRoomMessage, LetibotSeat } from '~/data-provider/Letibot/rooms';
 
 const mockGet = jest.fn();
 const mockPost = jest.fn();
@@ -81,15 +81,46 @@ function line(over: Partial<LetibotRoomMessage> = {}): LetibotRoomMessage {
   };
 }
 
-/** One mock for both reads: the list answers the list, every path with `messages` answers a room. */
-function answer(rooms: LetibotRoom[], messages: LetibotRoomMessage[]) {
-  mockGet.mockImplementation((url: string) =>
-    Promise.resolve(
+function seat(over: Partial<LetibotSeat> = {}): LetibotSeat {
+  return {
+    name: 'letibot@box1',
+    id: 'box1/cc-1',
+    seat_id: 'box1/cc-1',
+    kind: 'external',
+    connected: true,
+    project: '',
+    label: '',
+    doing: '',
+    box: 'box1',
+    ...over,
+  };
+}
+
+const NO_WHO = { response: { status: 404, data: { error: { code: 'unknown_room_path' } } } };
+
+/**
+ * One mock for every read: the list, a room's lines, the dm room's lines and the seats. `who` null
+ * answers the 404 of an older head that has no such route.
+ */
+function answer(
+  rooms: LetibotRoom[],
+  messages: LetibotRoomMessage[],
+  extra: { dms?: LetibotRoomMessage[]; who?: { you: string; seats: LetibotSeat[] } | null } = {},
+) {
+  mockGet.mockImplementation((url: string) => {
+    if (url.includes('/rooms/who')) {
+      return extra.who == null ? Promise.reject(NO_WHO) : Promise.resolve(extra.who);
+    }
+    if (url.includes('/rooms/dm/messages')) {
+      const dms = extra.dms ?? [];
+      return Promise.resolve({ messages: dms, last_seq: dms[dms.length - 1]?.seq ?? 0 });
+    }
+    return Promise.resolve(
       url.includes('/messages')
         ? { messages, last_seq: messages[messages.length - 1]?.seq ?? 0 }
         : { rooms },
-    ),
-  );
+    );
+  });
 }
 
 function renderPanel() {
@@ -107,6 +138,7 @@ beforeEach(() => {
   mockRoomEvents.mockReset();
   mockEndpoint.mockReturnValue('letibot');
   getDefaultStore().set(letibotOpenRoomAtom, null);
+  localStorage.clear();
 });
 
 test('the list names every room the operator seat reads, with what arrived in each', async () => {
@@ -292,4 +324,137 @@ test('with no letibot endpoint there is nothing to read and nothing is asked', a
   await waitFor(() => expect(mockRoomEvents).toHaveBeenCalledWith('', true, expect.any(Function)));
   expect(mockGet).not.toHaveBeenCalled();
   expect(screen.getByTestId('letibot-rooms-panel')).toBeInTheDocument();
+});
+
+test('a newer head names rooms by project, newest first, with the hash as a detail and quiet ones folded', async () => {
+  const now = Math.floor(Date.now() / 1000);
+  answer(
+    [
+      room({ room: 'host', last_seq: 90, last_ts: now - 60, unread: 500 }),
+      room({
+        room: PROJECT_ROOM,
+        project: 'a156c9c34c8e',
+        label: 'tasmota-mcp',
+        last_seq: 95,
+        last_ts: now - 30,
+        unread: 61,
+      }),
+      room({
+        room: 'project/238970961014',
+        label: 'wt-rag',
+        last_seq: 3,
+        last_ts: now - 30 * 86400,
+      }),
+      room({ room: 'project/24477c615163', last_seq: 0, last_ts: 0 }),
+    ],
+    [],
+  );
+  renderPanel();
+
+  const names = await screen.findAllByTestId('letibot-room-name');
+  expect(names.map((n) => n.textContent)).toEqual(['tasmota-mcp', 'host']);
+  const rows = screen.getAllByTestId('letibot-room-row');
+  expect(rows[0]).toHaveTextContent('a156c9c34c8e');
+  /* The head's own count is the operator principal's, not this person's: never shown. */
+  expect(screen.queryByTestId('letibot-room-unread')).toBeNull();
+  const quiet = screen.getByTestId('letibot-rooms-quiet');
+  expect(quiet).toHaveTextContent('2 quiet rooms');
+  fireEvent.click(within(quiet).getByRole('button', { name: /2 quiet rooms/ }));
+  expect(screen.getAllByTestId('letibot-room-name').map((n) => n.textContent)).toEqual([
+    'tasmota-mcp',
+    'host',
+    'wt-rag',
+    'project/24477c615163',
+  ]);
+});
+
+test('unread counts since this browser read the room, and a count past 99 reads 99+', async () => {
+  const now = Math.floor(Date.now() / 1000);
+  localStorage.setItem('letibot-rooms-read:letibot', JSON.stringify({ host: 40 }));
+  answer(
+    [room({ last_seq: 300, last_ts: now, unread: 500, unread_since_read: 100 })],
+    [line({ seq: 300 })],
+  );
+  renderPanel();
+
+  const row = await screen.findByTestId('letibot-room-row');
+  expect(within(row).getByTestId('letibot-room-unread')).toHaveTextContent('99+');
+  expect(screen.getByTestId('letibot-rooms-unread')).toHaveTextContent('99+');
+  expect(mockGet).toHaveBeenCalledWith(letibotRoomsUrl('letibot', 'host:40'));
+
+  /* Reading the room moves its mark to the room's newest line, and the next list asks from there. */
+  fireEvent.click(within(row).getByRole('button'));
+  await screen.findAllByTestId('letibot-room-message');
+  fireEvent.click(screen.getByTestId('letibot-room-back'));
+  await waitFor(() => expect(mockGet).toHaveBeenCalledWith(letibotRoomsUrl('letibot', 'host:300')));
+});
+
+test('the people a dm reaches are listed by box, and one tap opens a dm that says to that seat', async () => {
+  answer([room()], [], {
+    who: {
+      you: 'operator',
+      seats: [
+        seat({ name: 's-a1@box1', id: 'box1/s-a1', kind: 'session', label: 'rooms fix' }),
+        seat({ name: 'letibot@box1', doing: 'coordinating' }),
+        seat({ name: 'dead@box1', id: 'box1/cc-2' }),
+        seat({ name: 'cc@box2', id: 'box2/cc-3', box: 'box2' }),
+        seat({ name: 'operator', id: 'operator', kind: 'operator', box: 'box1' }),
+      ],
+    },
+  });
+  mockPost.mockResolvedValue({ seq: 7 });
+  renderPanel();
+
+  const seats = await screen.findAllByTestId('letibot-seat-row');
+  expect(seats.map((row) => row.getAttribute('data-seat'))).toEqual([
+    'dead@box1',
+    'letibot@box1',
+    's-a1@box1',
+  ]);
+  expect(seats[1]).toHaveTextContent('coordinating');
+  expect(seats[2]).toHaveTextContent('rooms fix');
+  expect(screen.getByTestId('letibot-people-box')).toHaveTextContent('box2 - 1 seat');
+
+  fireEvent.click(within(seats[1]).getByTestId('letibot-seat-message'));
+  expect(await screen.findByTestId('letibot-room-empty')).toHaveTextContent('letibot@box1');
+  fireEvent.change(screen.getByTestId('letibot-room-input'), { target: { value: 'status?' } });
+  fireEvent.click(screen.getByTestId('letibot-room-send'));
+  await waitFor(() =>
+    expect(mockPost).toHaveBeenCalledWith(letibotRoomPostUrl('dm'), {
+      endpoint: 'letibot',
+      text: 'status?',
+      to: 'letibot@box1',
+    }),
+  );
+});
+
+test('dms are their own section, one row per seat, with what arrived since it was read', async () => {
+  localStorage.setItem('letibot-rooms-read:letibot', JSON.stringify({ 'dm:': 5 }));
+  answer([room()], [], {
+    who: { you: 'operator', seats: [] },
+    dms: [
+      line({ seq: 4, author: 'letibot@box1', to: 'operator', text: 'old news' }),
+      line({ seq: 6, author: 'operator', to: 'letibot@box1', kind: 'operator', text: 'and?' }),
+      line({ seq: 7, author: 'letibot@box1', to: 'operator', text: 'green' }),
+      line({ seq: 8, author: 's-b@box2', to: 'operator', text: 'need a hand' }),
+    ],
+  });
+  renderPanel();
+
+  const dms = await screen.findAllByTestId('letibot-dm-row');
+  expect(dms.map((row) => row.getAttribute('data-peer'))).toEqual(['s-b@box2', 'letibot@box1']);
+  expect(dms[1]).toHaveTextContent('green');
+  expect(within(dms[1]).getByTestId('letibot-dm-unread')).toHaveTextContent('1');
+
+  fireEvent.click(within(dms[1]).getByRole('button'));
+  const lines = await screen.findAllByTestId('letibot-room-message');
+  expect(lines.map((row) => row.getAttribute('data-seq'))).toEqual(['4', '6', '7']);
+});
+
+test('an older head without a seat list keeps the rooms and drops the people', async () => {
+  answer([room()], [], { who: null });
+  renderPanel();
+  await screen.findByTestId('letibot-room-row');
+  await waitFor(() => expect(mockGet).toHaveBeenCalledWith(expect.stringContaining('/rooms/who')));
+  expect(screen.queryByTestId('letibot-people')).toBeNull();
 });

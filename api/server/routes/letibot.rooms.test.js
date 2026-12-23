@@ -182,6 +182,66 @@ describe('GET /api/letibot/rooms', () => {
   });
 });
 
+describe('GET /api/letibot/rooms with read marks and names', () => {
+  test('passes the read marks on and keeps the names a newer head sends', async () => {
+    await storeKey();
+    const row = {
+      room: 'project/a156c9c34c8e',
+      members: 2,
+      last_seq: 40,
+      unread: 500,
+      kind: 'project',
+      project: 'a156c9c34c8e',
+      label: 'letibot',
+      last_ts: 1766412345,
+      unread_since_read: 3,
+    };
+    headAnswers(200, { rooms: [row] });
+    const marks = encodeURIComponent('host:12,project%2Fa156c9c34c8e:37');
+    const res = await request(app).get(`${roomsUrl()}&read=${marks}`).expect(200);
+    expect(res.body).toEqual({ rooms: [row] });
+    expect(calledUrl()).toBe(`${HEAD}/rooms?read=${marks}`);
+  });
+
+  test('drops marks that are not marks instead of sending them', async () => {
+    await storeKey();
+    headAnswers(200, { rooms: [] });
+    await request(app)
+      .get(`${roomsUrl()}&read=${encodeURIComponent('host:1 OR 1')}`)
+      .expect(200);
+    expect(calledUrl()).toBe(`${HEAD}/rooms`);
+  });
+});
+
+describe('GET /api/letibot/rooms/who', () => {
+  test('lists the live seats with the handle a dm is addressed to', async () => {
+    await storeKey();
+    const seat = {
+      name: 'letibot@box1',
+      id: 'box1/cc-1',
+      seat_id: 'box1/cc-1',
+      kind: 'external',
+      connected: true,
+      project: 'a156c9c34c8e',
+      label: '',
+      doing: 'coordinating',
+      box: 'box1',
+    };
+    headAnswers(200, { you: 'operator', seats: [seat, { kind: 'session' }] });
+    const res = await request(app).get(`/api/letibot/rooms/who?endpoint=${ENDPOINT}`).expect(200);
+    expect(res.body).toEqual({ you: 'operator', seats: [seat] });
+    expect(calledUrl()).toBe(`${HEAD}/rooms/who`);
+    expect(calledInit().headers.authorization).toBe(`Bearer ${USER_TOKEN}`);
+  });
+
+  test('an older head without the route is a 404 the client reads as no people list', async () => {
+    await storeKey();
+    headAnswers(404, { error: { code: 'unknown_chat_room', message: 'no route' } });
+    const res = await request(app).get(`/api/letibot/rooms/who?endpoint=${ENDPOINT}`).expect(404);
+    expect(res.body.error.code).toBe('unknown_chat_room');
+  });
+});
+
 describe('GET /api/letibot/rooms/{room}/messages', () => {
   test('reads the lines oldest first, with the window it was given', async () => {
     await storeKey();

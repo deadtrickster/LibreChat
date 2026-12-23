@@ -33,6 +33,29 @@ export type LetibotRoom = {
   members: number;
   last_seq: number;
   unread: number;
+  /** Added by newer heads; an older head leaves them out and the client falls back to the id. */
+  kind?: string;
+  project?: string;
+  /** What a person calls the room: the project's folder name, empty for the host room. */
+  label?: string;
+  /** The newest line's `ts`, 0 for an empty room. */
+  last_ts?: number;
+  archived_ms?: number;
+  /** Lines from others after the mark the chat sent in `read`, capped by the head at 100. */
+  unread_since_read?: number;
+};
+
+/** A live seat as `GET {baseURL}/rooms/who` lists it: the handle a dm is addressed to and what it is doing. */
+export type LetibotSeat = {
+  name: string;
+  id: string;
+  seat_id: string;
+  kind: string;
+  connected: boolean;
+  project: string;
+  label: string;
+  doing: string;
+  box: string;
 };
 
 /**
@@ -55,6 +78,10 @@ export type LetibotRoomsFailure = { ok: false; status: number; code: string; mes
 
 export type LetibotRoomsResult = { ok: true; rooms: LetibotRoom[] } | LetibotRoomsFailure;
 
+export type LetibotRoomWhoResult =
+  | { ok: true; you: string; seats: LetibotSeat[] }
+  | LetibotRoomsFailure;
+
 export type LetibotRoomReadResult =
   | { ok: true; messages: LetibotRoomMessage[]; lastSeq: number }
   | LetibotRoomsFailure;
@@ -68,6 +95,11 @@ export interface LetibotRoomsRequest {
   appConfig?: AppConfig | null;
   userId: string;
   endpoint: string;
+}
+
+export interface LetibotRoomListRequest extends LetibotRoomsRequest {
+  /** The chat's read marks, `<room>:<seq>` pairs joined by commas, passed to head-api as is. */
+  read?: unknown;
 }
 
 export interface LetibotRoomReadRequest extends LetibotRoomsRequest {
@@ -179,11 +211,45 @@ function parseRoom(value: unknown): LetibotRoom | null {
   if (!isPresent(row.room)) {
     return null;
   }
-  return {
+  const room: LetibotRoom = {
     room: (row.room as string).trim(),
     members: count(row.members),
     last_seq: count(row.last_seq),
     unread: count(row.unread),
+  };
+  for (const key of ['kind', 'project', 'label'] as const) {
+    if (typeof row[key] === 'string') {
+      room[key] = row[key] as string;
+    }
+  }
+  for (const key of ['last_ts', 'archived_ms', 'unread_since_read'] as const) {
+    const value = wholeNumber(row[key]);
+    if (value !== null) {
+      room[key] = value;
+    }
+  }
+  return room;
+}
+
+function parseSeat(value: unknown): LetibotSeat | null {
+  if (typeof value !== 'object' || value === null) {
+    return null;
+  }
+  const row = value as Record<string, unknown>;
+  if (!isPresent(row.name)) {
+    return null;
+  }
+  const text = (key: string): string => (typeof row[key] === 'string' ? (row[key] as string) : '');
+  return {
+    name: (row.name as string).trim(),
+    id: text('id'),
+    seat_id: text('seat_id'),
+    kind: text('kind'),
+    connected: row.connected === true,
+    project: text('project'),
+    label: text('label'),
+    doing: text('doing'),
+    box: text('box'),
   };
 }
 
@@ -311,19 +377,31 @@ function readWindow(query: {
   return window;
 }
 
+/** The longest `read` passed on: a few hundred rooms' marks, never an unbounded query. */
+export const MAX_READ_MARKS_LENGTH = 16_000;
+
+/** The read marks as a query value, or null when there are none or they are not marks. */
+export function readMarksQuery(read: unknown): string | null {
+  if (typeof read !== 'string' || read === '' || read.length > MAX_READ_MARKS_LENGTH) {
+    return null;
+  }
+  return /^[A-Za-z0-9%._/:,-]+$/.test(read) ? read : null;
+}
+
 /** Every room the operator's seat may read: the host room, every project room, and any it was invited into. */
 export async function fetchLetibotRooms(
   deps: LetibotHeadDeps,
-  request: LetibotRoomsRequest,
+  request: LetibotRoomListRequest,
 ): Promise<LetibotRoomsResult> {
   const target = await resolveTarget(deps, request);
   if (!target.ok) {
     return targetFailure(target);
   }
+  const read = readMarksQuery(request.read);
   const answer: LetibotHeadAnswer | null = await headCall(
     deps,
     target.apiKey,
-    `${target.baseURL}/rooms`,
+    `${target.baseURL}/rooms${read === null ? '' : `?read=${encodeURIComponent(read)}`}`,
     {
       method: 'GET',
     },
@@ -335,6 +413,37 @@ export async function fetchLetibotRooms(
     return headFailure(answer.status, answer.data);
   }
   return { ok: true, rooms: parseRooms(answer.data) };
+}
+
+/**
+ * The live seats the operator can dm, on every linked box. An older head answers 404, which the
+ * client reads as "no people list" rather than as a broken rooms area.
+ */
+export async function fetchLetibotRoomWho(
+  deps: LetibotHeadDeps,
+  request: LetibotRoomsRequest,
+): Promise<LetibotRoomWhoResult> {
+  const target = await resolveTarget(deps, request);
+  if (!target.ok) {
+    return targetFailure(target);
+  }
+  const answer: LetibotHeadAnswer | null = await headCall(
+    deps,
+    target.apiKey,
+    `${target.baseURL}/rooms/who`,
+    { method: 'GET' },
+  );
+  if (answer === null) {
+    return failure(502, 'head_unreachable', 'letibot head-api is unreachable');
+  }
+  if (answer.status !== 200) {
+    return headFailure(answer.status, answer.data);
+  }
+  const data = answer.data as { you?: unknown; seats?: unknown } | null;
+  const seats = Array.isArray(data?.seats)
+    ? data.seats.map(parseSeat).filter((seat): seat is LetibotSeat => seat !== null)
+    : [];
+  return { ok: true, you: isPresent(data?.you) ? (data?.you as string) : '', seats };
 }
 
 /**

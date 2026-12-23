@@ -28,15 +28,22 @@ export default function RoomComposer({
   endpoint,
   room,
   thread,
+  to = null,
 }: {
   endpoint: string;
   room: string;
   thread: number | null;
+  /** The seat a dm goes to; a room's composer has none. */
+  to?: string | null;
 }) {
   const localize = useLocalize();
   const [text, setText] = useState('');
   const post = usePostLetibotRoomMessage(endpoint, room);
 
+  const placeholder =
+    to != null
+      ? localize('com_ui_letibot_rooms_dm_placeholder', { seat: to })
+      : localize('com_ui_letibot_rooms_placeholder');
   const bytes = roomTextBytes(text);
   const tooLong = roomTextRefusal(text);
   const failure = post.isError ? roomRefusal(post.error) : null;
@@ -47,12 +54,9 @@ export default function RoomComposer({
     if (!sendable) {
       return;
     }
-    post.mutate(
-      { text, thread },
-      {
-        onSuccess: () => setText(''),
-      },
-    );
+    post.mutate(to != null ? { text, thread, to } : { text, thread }, {
+      onSuccess: () => setText(''),
+    });
   };
 
   /** Enter says it, Shift+Enter makes a new line — the same keys the TUI's room pane uses. */
@@ -71,14 +75,14 @@ export default function RoomComposer({
       className="border-border-light shrink-0 space-y-1 border-t p-2"
     >
       <label className="sr-only" htmlFor={`letibot-room-input-${room}`}>
-        {localize('com_ui_letibot_rooms_placeholder')}
+        {placeholder}
       </label>
       <textarea
         id={`letibot-room-input-${room}`}
         data-testid="letibot-room-input"
         rows={2}
         value={text}
-        placeholder={localize('com_ui_letibot_rooms_placeholder')}
+        placeholder={placeholder}
         onChange={(event) => setText(event.target.value)}
         onKeyDown={onKeyDown}
         className="border-border-medium bg-surface-primary text-text-primary focus:border-border-medium placeholder:text-text-secondary w-full resize-none rounded-lg border px-2 py-1.5 text-sm outline-none"
