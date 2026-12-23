@@ -1688,6 +1688,14 @@ HEAD_ROOMS = {}
 HEAD_ROOM_FOREIGN = set()
 # Every line said through any door, in order, so a spec can read what the stream carried.
 HEAD_ROOM_SPOKEN = []
+# The live seats `GET /rooms/who` lists, as the spec seeded them; None answers the 404 an older
+# head-api gives for a route it does not have.
+HEAD_ROOM_SEATS = []
+HEAD_ROOM_WHO = True
+# Where every dm lives, whichever room it was addressed from: the room reads it back by name.
+DM_ROOM = "dm"
+# The most `unread_since_read` counts: a badge past 99 reads the same.
+UNREAD_SINCE_CAP = 100
 # One queue per open `/rooms/events` connection. What a stream carries is marked *seen* for the
 # seat, as the coordinator marks it; `unread` is the cursor's business and nothing here moves it.
 ROOM_SUBSCRIBERS = []
@@ -1726,20 +1734,44 @@ def room_unknown_message(room):
     return ROOM_UNKNOWN["error"]["message"].replace("`nowhere`", f"`{room}`")
 
 
-def head_room_row(room):
-    """One room as `GET /rooms` lists it: who is in it, and where its seat stands."""
+def head_room_row(room, marks=None):
+    """One room as `GET /rooms` lists it: who is in it, where its seat stands, what a person calls
+    it and when it last spoke. A room the chat sent a read mark for gets its count since the mark."""
     state = HEAD_ROOMS[room]
-    return {
+    lines = state["lines"]
+    project = room.split("/", 1)[1] if room.startswith("project/") else ""
+    row = {
         "room": room,
         "members": state["members"],
         "last_seq": state["next"] - 1,
         "unread": len(state["unread"]),
+        "kind": "host" if room == "host" else "project",
+        "project": project,
+        "label": state.get("label", ""),
+        "last_ts": lines[-1]["ts"] if lines else 0,
     }
+    if state.get("archived_ms") is not None:
+        row["archived_ms"] = state["archived_ms"]
+    if marks is not None and room in marks:
+        since = [line for line in lines if line["seq"] > marks[room] and line["author"] != "operator"]
+        row["unread_since_read"] = min(len(since), UNREAD_SINCE_CAP)
+    return row
 
 
-def head_room_rows():
+def head_room_rows(marks=None):
     with ROOMS_LOCK:
-        return [head_room_row(room) for room in sorted(HEAD_ROOMS)]
+        return [head_room_row(room, marks) for room in sorted(HEAD_ROOMS) if room != DM_ROOM]
+
+
+def read_marks(query):
+    """`read=<room>:<seq>,...` as head-api takes it: the room percent-encoded, split on the last colon.
+    A pair that is not one is left out."""
+    marks = {}
+    for pair in ((query.get("read") or [""])[0]).split(","):
+        room, sep, seq = pair.rpartition(":")
+        if sep and room and seq.isdigit():
+            marks[unquote(room)] = int(seq)
+    return marks
 
 
 def head_room_read(room, since=0, last=None, thread=None):
@@ -1765,7 +1797,7 @@ def head_room_say(room, text, author=HEAD_ROOM_SEAT, kind="session", to=None, th
     """Say one line in a room and carry it to every open stream. The room's own seat is the author's,
     so a line posted through the API is authored `operator` and a seeded one is not."""
     with ROOMS_LOCK:
-        state = HEAD_ROOMS.setdefault(room, {"members": 3, "lines": [], "unread": set(), "next": 1})
+        state = HEAD_ROOMS.setdefault(room, new_room_state())
         # The room's own counter: monotonic, so a seq a DM took is never handed to another line.
         seq = state["next"]
         state["next"] = seq + 1
@@ -1790,21 +1822,36 @@ def head_room_say(room, text, author=HEAD_ROOM_SEAT, kind="session", to=None, th
     return row
 
 
+def new_room_state(members=3):
+    return {"members": members, "lines": [], "unread": set(), "next": 1}
+
+
 def seed_head_rooms(payload):
-    """The spec seeds the rooms it wants to read: the rooms, their members and their lines."""
-    global HEAD_ROOM_UNREACHABLE
+    """The spec seeds the rooms it wants to read: the rooms, their members and their lines, the
+    live seats `who` lists, and whether this head has `who` at all."""
+    global HEAD_ROOM_UNREACHABLE, HEAD_ROOM_WHO
     with ROOMS_LOCK:
         HEAD_ROOMS.clear()
         HEAD_ROOM_FOREIGN.clear()
         HEAD_ROOM_SPOKEN.clear()
+        HEAD_ROOM_SEATS.clear()
+        HEAD_ROOMS[DM_ROOM] = new_room_state()
         HEAD_ROOM_UNREACHABLE = bool((payload or {}).get("unreachable"))
+        HEAD_ROOM_WHO = not (payload or {}).get("no_who")
+        for seat in (payload or {}).get("seats") or []:
+            if isinstance(seat, dict) and seat.get("name"):
+                HEAD_ROOM_SEATS.append(head_seat_row(seat))
         for room in (payload or {}).get("foreign") or []:
             HEAD_ROOM_FOREIGN.add(room)
         for entry in (payload or {}).get("rooms") or []:
             name = entry.get("room")
             if not isinstance(name, str) or not name:
                 continue
-            state = {"members": int(entry.get("members", 3)), "lines": [], "unread": set(), "next": 1}
+            state = new_room_state(int(entry.get("members", 3)))
+            if isinstance(entry.get("label"), str):
+                state["label"] = entry["label"]
+            if isinstance(entry.get("archived_ms"), int):
+                state["archived_ms"] = entry["archived_ms"]
             HEAD_ROOMS[name] = state
             for line in entry.get("lines") or []:
                 seq = state["next"]
@@ -1822,7 +1869,24 @@ def seed_head_rooms(payload):
                 if line.get("unread", True):
                     state["unread"].add(seq)
                 HEAD_ROOM_SPOKEN.append(dict(row, room=name))
-        return {"rooms": [head_room_row(room) for room in sorted(HEAD_ROOMS)]}
+        return {"rooms": [head_room_row(room) for room in sorted(HEAD_ROOMS) if room != DM_ROOM]}
+
+
+def head_seat_row(seat):
+    """One live seat as `who` lists it; `name` is the handle a dm's `to` takes."""
+    name = seat["name"]
+    box = seat.get("box") or (name.rsplit("@", 1)[1] if "@" in name else "")
+    return {
+        "name": name,
+        "id": seat.get("id") or f"{box}/{name.split('@')[0]}",
+        "seat_id": seat.get("seat_id") or f"{box}/{name.split('@')[0]}",
+        "kind": seat.get("kind") or "session",
+        "connected": seat.get("connected", True),
+        "project": seat.get("project") or "",
+        "label": seat.get("label") or "",
+        "doing": seat.get("doing") or "",
+        "box": box,
+    }
 
 
 def head_room_refusal(room):
@@ -1877,12 +1941,13 @@ def head_room_post(room, body):
         # The seat that said a line has seen it, whatever else it has not read.
         unread=False,
     )
-    if to is not None:
-        # A `to` is a DM, not a line in the room it was addressed from: the room answers the seq and
-        # leaves its own log alone. The line is taken back out, and the seq stands.
+    if to is not None and room != DM_ROOM:
+        # A `to` is a DM, not a line in the room it was addressed from: it moves to the dm room, and
+        # the seq it took in this room stands.
         with ROOMS_LOCK:
             HEAD_ROOMS[room]["lines"].remove(row)
             HEAD_ROOM_SPOKEN.remove(dict(row, room=room))
+        head_room_say(DM_ROOM, text, author="operator", kind="operator", to=to, unread=False)
     return ROOM_POST_STATUS, {"seq": row["seq"]}
 
 
@@ -2266,7 +2331,15 @@ class Handler(BaseHTTPRequestHandler):
         if HEAD_ROOM_UNREACHABLE:
             return self.send_json(ROOM_UNREACHABLE, 503)
         if path == "/head/v1/rooms":
-            return self.send_json({"rooms": head_room_rows()})
+            marks = read_marks(query) if "read" in query else None
+            return self.send_json({"rooms": head_room_rows(marks)})
+        if path == "/head/v1/rooms/who":
+            if not HEAD_ROOM_WHO:
+                return self.send_json(
+                    {"error": {"code": "unknown_room_path", "message": f"no room route {path}"}}, 404
+                )
+            with ROOMS_LOCK:
+                return self.send_json({"you": "operator", "seats": list(HEAD_ROOM_SEATS)})
         if path == "/head/v1/rooms/events":
             return self.room_events_stream()
         match = HEAD_ROOM_PATH.match(path)
@@ -2686,6 +2759,7 @@ class Handler(BaseHTTPRequestHandler):
                 (body or {}).get("text") or "",
                 author=(body or {}).get("author") or HEAD_ROOM_SEAT,
                 kind=(body or {}).get("kind") or "session",
+                to=(body or {}).get("to"),
                 thread=(body or {}).get("thread"),
             )
             return self.send_json({"seq": said["seq"]}, 201)
@@ -2805,8 +2879,17 @@ class Handler(BaseHTTPRequestHandler):
                 HEAD_WAKEUPS.clear()
                 HEAD_MODELS[:] = HEAD_MODELS_SEEDED
             HEAD_VERBS_RUN.clear()
-            with VISIBILITY_LOCK:
-                HEAD_VISIBILITY.clear()
+            with ROOMS_LOCK:
+                HEAD_ROOMS.clear()
+                HEAD_ROOM_FOREIGN.clear()
+                HEAD_ROOM_SPOKEN.clear()
+                HEAD_ROOM_SEATS.clear()
+                HEAD_ROOMS[DM_ROOM] = new_room_state()
+                for inbox in ROOM_SUBSCRIBERS:
+                    inbox.put(None)
+                global HEAD_ROOM_UNREACHABLE, HEAD_ROOM_WHO
+                HEAD_ROOM_UNREACHABLE = False
+                HEAD_ROOM_WHO = True
             return self.send_json({"ok": True})
         if path.startswith("/push"):
             # A push service only relays: it answers 201 and keeps the encrypted body in the log.

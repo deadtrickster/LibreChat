@@ -1,0 +1,306 @@
+import type { LetibotRoom, LetibotRoomMessage, LetibotSeat } from '~/data-provider/Letibot/rooms';
+
+/** A room with no line for this long is quiet: folded away under the active ones, never hidden. */
+export const QUIET_AFTER_S = 7 * 24 * 60 * 60;
+/** Past this a badge stops counting: a hundred unread lines read the same as five hundred. */
+export const BADGE_CAP = 99;
+/** The author head-api writes for a line the chat said. */
+export const OPERATOR = 'operator';
+
+/** The badge text for a count: nothing at 0, the number up to the cap, `99+` above it. */
+export function unreadBadge(count: number): string {
+  if (!Number.isFinite(count) || count <= 0) {
+    return '';
+  }
+  return count > BADGE_CAP ? `${BADGE_CAP}+` : String(Math.floor(count));
+}
+
+/** The short hash of a project room, for the detail line under its name. */
+export function roomKey(room: LetibotRoom): string {
+  if (room.project) {
+    return room.project;
+  }
+  const slash = room.room.indexOf('/');
+  return slash >= 0 ? room.room.slice(slash + 1) : '';
+}
+
+/** What a person calls the room: the project's folder, `host` for the box's own, else the id. */
+export function roomName(room: LetibotRoom): string {
+  const label = room.label?.trim();
+  if (label) {
+    return label;
+  }
+  return room.room;
+}
+
+/** Whether the head sent the names and times this panel sorts by. An older head sends neither. */
+export function headKnowsActivity(rooms: LetibotRoom[]): boolean {
+  return rooms.some((room) => room.last_ts !== undefined);
+}
+
+/**
+ * Unread lines since this person last read the room. A newer head counts them from the chat's own
+ * mark; an older one only has the operator principal's count, which is shown capped.
+ */
+export function roomUnread(room: LetibotRoom, newHead: boolean): number {
+  if (newHead) {
+    return room.unread_since_read ?? 0;
+  }
+  return room.unread;
+}
+
+/** Quiet: archived, empty, or no line for a week. Unread mail is never quiet. */
+export function isQuiet(room: LetibotRoom, newHead: boolean, nowS: number): boolean {
+  if (roomUnread(room, newHead) > 0) {
+    return false;
+  }
+  if (room.archived_ms != null || room.last_seq === 0) {
+    return true;
+  }
+  if (room.last_ts == null || room.last_ts <= 0) {
+    return false;
+  }
+  const ts = room.last_ts > 1e11 ? room.last_ts / 1000 : room.last_ts;
+  return nowS - ts > QUIET_AFTER_S;
+}
+
+/** Newest activity first: the newest line's time, then its seq, then the name. */
+export function byActivity(a: LetibotRoom, b: LetibotRoom): number {
+  const time = (b.last_ts ?? 0) - (a.last_ts ?? 0);
+  if (time !== 0) {
+    return time;
+  }
+  if (b.last_seq !== a.last_seq) {
+    return b.last_seq - a.last_seq;
+  }
+  return roomName(a).localeCompare(roomName(b));
+}
+
+/** The rooms split into the ones in use, newest first, and the quiet ones folded under them. */
+export function arrangeRooms(
+  rooms: LetibotRoom[],
+  nowS: number,
+): { active: LetibotRoom[]; quiet: LetibotRoom[]; newHead: boolean } {
+  const newHead = headKnowsActivity(rooms);
+  const listed = rooms.filter((room) => room.room !== 'dm');
+  const sorted = [...listed].sort(byActivity);
+  return {
+    active: sorted.filter((room) => !isQuiet(room, newHead, nowS)),
+    quiet: sorted.filter((room) => isQuiet(room, newHead, nowS)),
+    newHead,
+  };
+}
+
+/** `name@box` without the box, for matching a line's author against a seat's handle. */
+function local(handle: string): string {
+  const at = handle.lastIndexOf('@');
+  return at > 0 ? handle.slice(0, at) : handle;
+}
+
+/** Whether two spellings name one seat: the same handle, or one of them written without its box. */
+export function samePeer(a: string, b: string): boolean {
+  if (a === b) {
+    return true;
+  }
+  const aBoxed = a.includes('@');
+  const bBoxed = b.includes('@');
+  if (aBoxed === bBoxed) {
+    return false;
+  }
+  return local(a) === local(b);
+}
+
+/** The other end of a dm line: its addressee when the chat said it, else its author. */
+export function dmPeer(message: LetibotRoomMessage, you: string): string {
+  const mine = message.author === OPERATOR || (you !== '' && message.author === you);
+  return (mine ? message.to : message.author) ?? '';
+}
+
+export type DmThread = {
+  peer: string;
+  last: LetibotRoomMessage;
+  unread: number;
+};
+
+/** The dm lines grouped by the seat on the other end, the newest conversation first. */
+export function dmThreads(
+  messages: LetibotRoomMessage[],
+  you: string,
+  marks: Record<string, number>,
+): DmThread[] {
+  const threads: DmThread[] = [];
+  for (const message of messages) {
+    const peer = dmPeer(message, you);
+    if (peer === '') {
+      continue;
+    }
+    let thread = threads.find((t) => samePeer(t.peer, peer));
+    if (thread == null) {
+      thread = { peer, last: message, unread: 0 };
+      threads.push(thread);
+    }
+    /* Keep the boxed spelling: it is the one a reply is addressed to. */
+    if (!thread.peer.includes('@') && peer.includes('@')) {
+      thread.peer = peer;
+    }
+    if (message.seq >= thread.last.seq) {
+      thread.last = message;
+    }
+  }
+  /* `dm:` is where the dm list stood on the first visit: older lines are not new mail. */
+  const floor = marks[DM_FLOOR] ?? 0;
+  for (const thread of threads) {
+    const own = marks[dmMarkKey(thread.peer)] ?? marks[dmMarkKey(local(thread.peer))] ?? 0;
+    const mark = Math.max(own, floor);
+    thread.unread = messages.filter(
+      (m) => m.seq > mark && m.author !== OPERATOR && samePeer(dmPeer(m, you), thread.peer),
+    ).length;
+  }
+  return threads.sort((a, b) => b.last.seq - a.last.seq);
+}
+
+/** The lines of one dm conversation, oldest first. */
+export function dmLines(
+  messages: LetibotRoomMessage[],
+  peer: string,
+  you: string,
+): LetibotRoomMessage[] {
+  return messages.filter((message) => samePeer(dmPeer(message, you), peer));
+}
+
+export const dmMarkKey = (peer: string) => `dm:${peer}`;
+export const DM_FLOOR = 'dm:';
+
+/** The first visit's floor for dm unread counts: the newest dm line then, set once. */
+export function baselineDmFloor(endpoint: string, lastSeq: number): void {
+  const marks = loadMarks(endpoint);
+  if (marks[DM_FLOOR] == null) {
+    marks[DM_FLOOR] = lastSeq;
+    saveMarks(endpoint, marks);
+  }
+}
+
+/** A seat's kind of thing, for ordering: Claude Code seats, then sessions, then the rest. */
+function seatRank(seat: LetibotSeat): number {
+  const local = seat.id.includes('/') ? seat.id.slice(seat.id.indexOf('/') + 1) : seat.id;
+  if (local.startsWith('cc-') || seat.id.startsWith('cc@') || seat.kind === 'external') {
+    return 0;
+  }
+  if (seat.kind === 'session') {
+    return 1;
+  }
+  return 2;
+}
+
+export type SeatGroup = { box: string; seats: LetibotSeat[]; home: boolean };
+
+/**
+ * The seats a person can message, by box: the head's own box first and open, others after it. The
+ * operator's own row is not a seat to message.
+ */
+export function seatGroups(seats: LetibotSeat[], you: string): SeatGroup[] {
+  const others = seats.filter(
+    (seat) => seat.kind !== OPERATOR && seat.id !== you && seat.name !== you,
+  );
+  const self = seats.find((seat) => seat.id === you || seat.name === you);
+  const counts = new Map<string, number>();
+  for (const seat of others) {
+    counts.set(seat.box, (counts.get(seat.box) ?? 0) + 1);
+  }
+  let home = self?.box ?? '';
+  if (home === '') {
+    let most = -1;
+    for (const [box, n] of counts) {
+      if (n > most) {
+        home = box;
+        most = n;
+      }
+    }
+  }
+  const groups = new Map<string, LetibotSeat[]>();
+  for (const seat of others) {
+    const list = groups.get(seat.box) ?? [];
+    list.push(seat);
+    groups.set(seat.box, list);
+  }
+  return [...groups.entries()]
+    .map(([box, list]) => ({
+      box,
+      home: box === home,
+      seats: list.sort((a, b) => seatRank(a) - seatRank(b) || a.name.localeCompare(b.name)),
+    }))
+    .sort((a, b) => Number(b.home) - Number(a.home) || a.box.localeCompare(b.box));
+}
+
+/** The line under a seat's handle: what it is doing, else its session title. */
+export function seatDetail(seat: LetibotSeat): string {
+  return seat.doing.trim() || seat.label.trim();
+}
+
+/** Read marks: the newest `seq` this person has seen, by room id or `dm:<peer>`. */
+export type ReadMarks = Record<string, number>;
+
+const marksKey = (endpoint: string) => `letibot-rooms-read:${endpoint}`;
+
+export function loadMarks(endpoint: string): ReadMarks {
+  try {
+    const raw = localStorage.getItem(marksKey(endpoint));
+    const parsed: unknown = raw == null ? {} : JSON.parse(raw);
+    if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+      return {};
+    }
+    const marks: ReadMarks = {};
+    for (const [key, value] of Object.entries(parsed as Record<string, unknown>)) {
+      if (typeof value === 'number' && Number.isInteger(value) && value >= 0) {
+        marks[key] = value;
+      }
+    }
+    return marks;
+  } catch {
+    return {};
+  }
+}
+
+export function saveMarks(endpoint: string, marks: ReadMarks): void {
+  try {
+    localStorage.setItem(marksKey(endpoint), JSON.stringify(marks));
+  } catch {
+    /* A browser that keeps nothing counts from the head's own number next time. */
+  }
+}
+
+/** Move one mark forward; a mark never moves back, so a late read cannot resurrect old mail. */
+export function markRead(endpoint: string, key: string, seq: number): ReadMarks {
+  const marks = loadMarks(endpoint);
+  if ((marks[key] ?? -1) < seq) {
+    marks[key] = seq;
+    saveMarks(endpoint, marks);
+  }
+  return marks;
+}
+
+/** The room marks as head-api's `read` query: `<room>:<seq>` pairs, the room percent-encoded. */
+export function marksQuery(marks: ReadMarks): string {
+  return Object.entries(marks)
+    .filter(([key]) => !key.startsWith('dm:'))
+    .map(([room, seq]) => `${encodeURIComponent(room)}:${seq}`)
+    .join(',');
+}
+
+/**
+ * Rooms seen for the first time count from now: their mark is their newest line. Without this a
+ * box's whole history would arrive as unread on the first visit.
+ */
+export function baselineMarks(endpoint: string, rooms: LetibotRoom[]): void {
+  const marks = loadMarks(endpoint);
+  let changed = false;
+  for (const room of rooms) {
+    if (marks[room.room] == null) {
+      marks[room.room] = room.last_seq;
+      changed = true;
+    }
+  }
+  if (changed) {
+    saveMarks(endpoint, marks);
+  }
+}

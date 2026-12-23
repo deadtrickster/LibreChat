@@ -18,7 +18,30 @@ export type LetibotRoom = {
   members: number;
   last_seq: number;
   unread: number;
+  /** A newer head names the room and dates its newest line; an older one sends only the four above. */
+  kind?: string;
+  project?: string;
+  label?: string;
+  last_ts?: number;
+  archived_ms?: number;
+  /** Lines from others after this browser's read mark, counted by the head (capped at 100). */
+  unread_since_read?: number;
 };
+
+/** A live seat the operator can dm: `name` is its `name@box` handle, which a dm's `to` takes. */
+export type LetibotSeat = {
+  name: string;
+  id: string;
+  seat_id: string;
+  kind: string;
+  connected: boolean;
+  project: string;
+  label: string;
+  doing: string;
+  box: string;
+};
+
+export type LetibotRoomWhoResponse = { you: string; seats: LetibotSeat[] };
 
 /**
  * One line of a room. `kind` is the AUTHOR's seat — `operator`, `session`, `external`, `harness` —
@@ -58,8 +81,19 @@ export const letibotRoomMessagesKey = (endpoint: string, room: string, thread: n
   thread,
 ];
 
-export const letibotRoomsUrl = (endpoint: string) =>
-  `${apiBaseUrl()}/api/letibot/rooms?endpoint=${encodeURIComponent(endpoint)}`;
+export const letibotRoomsUrl = (endpoint: string, read = '') =>
+  `${apiBaseUrl()}/api/letibot/rooms?endpoint=${encodeURIComponent(endpoint)}${
+    read === '' ? '' : `&read=${encodeURIComponent(read)}`
+  }`;
+
+export const letibotRoomWhoKey = (endpoint: string) => ['letibotRoomWho', endpoint];
+
+export const letibotRoomWhoUrl = (endpoint: string) =>
+  `${apiBaseUrl()}/api/letibot/rooms/who?endpoint=${encodeURIComponent(endpoint)}`;
+
+/** The dm room's window: every conversation the operator has, newest lines. */
+export const DM_ROOM = 'dm';
+export const DM_PAGE = 200;
 
 /** The room id goes in the path percent-encoded: `project/<key>` holds a slash of its own. */
 export const letibotRoomMessagesUrl = (
@@ -126,9 +160,19 @@ export function roomTextRefusal(text: string): string | null {
   return bytes > MAX_ROOM_TEXT_BYTES ? roomTooLongMessage(bytes) : null;
 }
 
-export async function fetchLetibotRooms(endpoint: string): Promise<LetibotRoomsResponse> {
-  const response: { rooms?: LetibotRoom[] } = await request.get(letibotRoomsUrl(endpoint));
+export async function fetchLetibotRooms(
+  endpoint: string,
+  read = '',
+): Promise<LetibotRoomsResponse> {
+  const response: { rooms?: LetibotRoom[] } = await request.get(letibotRoomsUrl(endpoint, read));
   return { rooms: response?.rooms ?? [] };
+}
+
+export async function fetchLetibotRoomWho(endpoint: string): Promise<LetibotRoomWhoResponse> {
+  const response: { you?: string; seats?: LetibotSeat[] } = await request.get(
+    letibotRoomWhoUrl(endpoint),
+  );
+  return { you: response?.you ?? '', seats: response?.seats ?? [] };
 }
 
 export async function fetchLetibotRoomMessages(
@@ -164,14 +208,32 @@ export async function postLetibotRoomMessage(
   return { seq: typeof response?.seq === 'number' ? response.seq : 0 };
 }
 
-/** Every room the operator's seat may read, and where its seat stands in each. */
+/**
+ * Every room the operator's seat may read. `read` is this browser's marks, asked for at fetch time
+ * so a room just read counts from where it was left.
+ */
 export function useLetibotRoomsQuery(
+  endpoint: string | null | undefined,
+  options: { enabled?: boolean; read?: () => string } = {},
+) {
+  return useQuery({
+    queryKey: letibotRoomsKey(endpoint ?? ''),
+    queryFn: () => fetchLetibotRooms(endpoint as string, options.read?.() ?? ''),
+    enabled: Boolean(endpoint) && options.enabled !== false,
+    retry: false,
+    refetchOnWindowFocus: true,
+    refetchInterval: ROOM_POLL_MS,
+  });
+}
+
+/** The live seats on every linked box. An older head has no such route: the error says 404. */
+export function useLetibotRoomWhoQuery(
   endpoint: string | null | undefined,
   options: { enabled?: boolean } = {},
 ) {
   return useQuery({
-    queryKey: letibotRoomsKey(endpoint ?? ''),
-    queryFn: () => fetchLetibotRooms(endpoint as string),
+    queryKey: letibotRoomWhoKey(endpoint ?? ''),
+    queryFn: () => fetchLetibotRoomWho(endpoint as string),
     enabled: Boolean(endpoint) && options.enabled !== false,
     retry: false,
     refetchOnWindowFocus: true,
@@ -204,8 +266,8 @@ export function useLetibotRoomMessagesQuery(
 
 /**
  * Say one line in a room. The author is the operator: head-api opens the operator's own seat on the
- * coordinator, so no field of the body names anyone else. A `to` is the room's word for a DM — the
- * line goes to that seat and not into the room's log — which is why the composer never sends one.
+ * coordinator, so no field of the body names anyone else. A dm is a line in the `dm` room with a
+ * `to`; a room's composer never sends one.
  */
 export function usePostLetibotRoomMessage(endpoint: string | null | undefined, room: string) {
   const queryClient = useQueryClient();

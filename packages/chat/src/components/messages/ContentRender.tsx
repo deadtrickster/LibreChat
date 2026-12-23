@@ -159,6 +159,8 @@ const ContentRender: NamedExoticComponent<ContentRenderProps> = memo(function Co
     notice = <ToolCallLimitNotice message={msg} />;
   } else if (isSilentLetibotTurn(msg, isSubmitting, conversation?.endpoint)) {
     notice = <LetibotNoReply />;
+  } else if (msg.isCreatedByUser === true && !edit) {
+    notice = host.renderUnanswered?.({ message: msg });
   }
 
   return (
