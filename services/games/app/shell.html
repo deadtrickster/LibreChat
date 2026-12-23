@@ -372,7 +372,7 @@
           }
         }
 
-        function applyResult(result) {
+        function applyResult(result, quiet) {
           if (!result) {
             return;
           }
@@ -386,7 +386,11 @@
             refresh(true);
             return;
           }
-          api.error('');
+          // A quiet refresh catches the state up. It does not wipe the sentence the
+          // refusal was about: the player is meant to still be reading it.
+          if (!quiet) {
+            api.error('');
+          }
           draw();
         }
 
@@ -423,7 +427,7 @@
           }
           ask('tools/call', { name: 'game_state', arguments: { match_id: game.match_id } })
             .then(function (result) {
-              applyResult(result);
+              applyResult(result, quiet);
               if (!quiet) {
                 api.status('up to date');
               }
