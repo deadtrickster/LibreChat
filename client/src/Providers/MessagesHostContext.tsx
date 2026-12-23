@@ -39,7 +39,10 @@ import { PrivateText } from '~/components/Chat/Messages/PrivateText';
 import { FLAT_THREAD } from '~/components/Chat/Messages/Thread/flag';
 import DeleteDialog from '~/components/Chat/Messages/DeleteDialog';
 import MessageAudio from '~/components/Chat/Messages/MessageAudio';
-import MessageUsage from '~/components/Chat/Input/TokenUsage/Turn';
+import { useAssistantsMapContext } from './AssistantsMapContext';
+import MessageIcon from '~/components/Chat/Messages/MessageIcon';
+import Wakeup from '~/components/Chat/Messages/Content/Wakeup';
+import Unanswered from '~/components/Chat/Messages/Unanswered';
 import { useFileMapContext } from '~/Providers/FileMapContext';
 import { useScreenshot } from '~/hooks/ScreenshotContext';
 import { useAgentsMapContext } from './AgentsMapContext';
@@ -200,6 +203,7 @@ export const appMessagesHost: MessagesHost = {
   renderPrivateText: (props) => <PrivateText {...props} />,
   renderEventSubscription: (props) => <EventSubscription {...props} />,
   renderActivity: (props) => <EventSubagentActivityGroup {...props} />,
+  renderUnanswered: (props) => <Unanswered {...props} />,
   useFileMap: useFileMapContext,
 };
 

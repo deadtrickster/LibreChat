@@ -274,6 +274,11 @@ const MessageRender: NamedExoticComponent<MessageRenderProps> = memo(function Me
                 siblingIdx: siblingIdx ?? 0,
                 setSiblingIdx: setSiblingIdx ?? (() => ({})),
               }))}
+        {systemLine == null &&
+          wakeupDisplay == null &&
+          !edit &&
+          msg.isCreatedByUser === true &&
+          host.renderUnanswered?.({ message: msg })}
       </MessageContext.Provider>
     </Row>
   );
