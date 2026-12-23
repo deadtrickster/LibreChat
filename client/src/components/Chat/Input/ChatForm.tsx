@@ -97,7 +97,7 @@ import PersonaVoice from '~/components/Personas/PersonaVoice';
 import { useTargetContext } from '~/Providers/TargetContext';
 import useAttachTarget from '~/hooks/Input/useAttachTarget';
 import { useSendOnRelease } from '~/hooks/Input/pushToTalk';
-import LetibotCardDock from '~/components/Letibot/CardDock';
+import CardDockHost from '~/components/Chat/Input/CardDockHost';
 import { chatDirectionAtom } from '~/store/chatDirection';
 import { useSocialEnabled } from '~/data-provider/Social';
 import ProjectLandingChip from '../ProjectLandingChip';
@@ -853,13 +853,21 @@ const ChatForm = memo(function ChatForm({
          session's own state and context directly above the composer. */
       dock={
         index === 0 ? (
-          <LetibotCardDock
-            conversationId={conversationId}
-            endpoint={conversation?.endpoint}
-            model={conversation?.model}
-            generationActive={isSubmitting}
-            onFollow={startLetibotFollow}
-          />
+          <>
+            <LetibotNoticeBanner
+              conversationId={conversationId}
+              endpoint={conversation?.endpoint}
+              model={conversation?.model}
+            />
+            <CardDockHost
+              conversationId={conversationId}
+              endpoint={conversation?.endpoint}
+              model={conversation?.model}
+              generationActive={isSubmitting}
+              onFollow={startLetibotFollow}
+            />
+            <LetibotStatusBar endpoint={conversation?.endpoint} model={conversation?.model} />
+          </>
         ) : null
       }
       queue={

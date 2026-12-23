@@ -1,4 +1,4 @@
-/** A conversation's dock collapsed to its pill is remembered on this browser only. */
+/** A conversation's dock put away as a pill is remembered on this browser only. */
 const HIDDEN_PREFIX = 'letibot-cards-hidden:';
 /** A conversation's dock folded to one line is remembered the same way. */
 const COLLAPSED_PREFIX = 'letibot-cards-collapsed:';

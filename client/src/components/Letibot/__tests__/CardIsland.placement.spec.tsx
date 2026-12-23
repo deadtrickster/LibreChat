@@ -52,7 +52,7 @@ function topPx(classes: string[], wide: boolean): number | undefined {
 
 test('at every width the island sits under the chat header, not over it', async () => {
   renderIsland();
-  const classes = (await screen.findByTestId('letibot-card-island')).className.split(/\s+/);
+  const classes = (await screen.findByTestId('card-island')).className.split(/\s+/);
 
   // The header ends at 3.25rem and holds the model selector; the island starts below that line
   // at every breakpoint, so no `md:top-` moves it back over the header.
@@ -62,21 +62,21 @@ test('at every width the island sits under the chat header, not over it', async 
 
 test('the narrow island is one full-width line with an ellipsis, and the desktop pill is as wide as its text', async () => {
   renderIsland();
-  const island = await screen.findByTestId('letibot-card-island');
+  const island = await screen.findByTestId('card-island');
   const pill = island.firstElementChild as HTMLElement;
   expect(pill).toHaveClass('w-full', 'md:w-auto');
 
-  const open = screen.getByTestId('letibot-card-island-open');
+  const open = screen.getByTestId('card-island-open');
   expect(open).toHaveClass('min-w-0');
   const label = open.querySelector('span.truncate');
   expect(label).toHaveTextContent('2 cards in notes');
   // The close control keeps its size when the title takes the width it needs.
-  expect(screen.getByTestId('letibot-card-island-dismiss')).toHaveClass('shrink-0');
+  expect(screen.getByTestId('card-island-dismiss')).toHaveClass('shrink-0');
 });
 
 test('the wide layout keeps the centred pill of the desktop', async () => {
   renderIsland();
-  const island = await screen.findByTestId('letibot-card-island');
+  const island = await screen.findByTestId('card-island');
   expect(island).toHaveClass('md:justify-center', 'fixed', 'pointer-events-none');
   expect(island.firstElementChild).toHaveClass('pointer-events-auto', 'rounded-full');
 });

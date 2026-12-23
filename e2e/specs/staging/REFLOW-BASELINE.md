@@ -301,15 +301,171 @@ The same flapper is recorded on `chips-2` in the history.
 
 ### What the new shots show
 
-- **header**: a solid `bg-surface-canvas` bar at every width — the gradient and the `2xl:`
-  transparency are gone — so the transcript scrolls under it instead of through the chips and the
-  ⋯ button. It folds on the bar's own width, not only the viewport's: at 320/375/390 and 768 the
-  drawer is the phone's and the bar shows the phone arrangement; in landscape at 844x390 (a 484px
-  bar beside the 360px sidebar) and at 1024x768 (664px) the bar folds by its own width — drawer
-  button, picker, title, session menu, new chat, overflow — where it used to squeeze the chips to
-  bare chevrons and the title to 79px; from 1440 the wide arrangement holds: picker, title, both
-  chips with their values, bookmark, add-to-chat, overflow. Dark is the same on the dark canvas.
-- **md-tool-row**: the document draws as one at every width — the heading, the paragraph, the
-  bullets with the inline-code chip (`loadAsync`), a `ts` fence with Run Code / Download / Copy,
-  the View raw switch under it and the row's Parameters below. Dark matches, with the inverted
-  prose colours.
+- **tool-payload**: the Arguments pane draws the call's JSON under the tool row at every width, the
+  "Show all 14 lines" overflow under it, and the Output in its own block; the status chip and the
+  result line read whole at 320.
+- **media-image**: one attachment, held inside the column at every width.
+- **media-pictures**: three attachment images across from 1024 up, stacked below it, each scaled to
+  the column with no sideways scroll and the reply text wrapping under them.
+- **media-stl**: the viewer keeps its card at every width with the model header and `Reset view`
+  inside it; on a phone the header wraps under the tool row instead of cutting the download control
+  away.
+- **media-video**: the player keeps its scrubber and its 0:00 / 0:02 readout at 320; the changes
+  list under it wraps without pushing the card wider.
+- **media-files**: the file card holds the name, the size and the download arrow; the three "not
+  shown" reasons the mock sends — outside the session's workspace, no longer available, larger than
+  64 MB — each read whole at 320.
+- **rooms-list**: the panel lists the rooms with their member counts; a long room id is cut by the
+  row, not by the viewport. Below md the panel is reached through the drawer the spec opens.
+- **rooms-room**: the room's lines read at every width; the long id and the URL wrap, the "Say it"
+  button stays 40 tall, and the composer keeps its room name.
+- **rooms-thread**: the thread opens on its one reply with the room's lines above it; the `1 reply`
+  chip and the reply wrap at every width.
+- **rooms-over-cap**: a 4001-character message is refused by the compose box with its own line
+  above the send button and the 4001 / 4000 counter beside it, at every width.
+- **rooms-no-coordinator**: the panel says no coordinator is answering and names the socket, with
+  `Retry` under it, wrapped to two lines on a phone.
+
+### How this run was made
+
+`~/r-rc31/final-chain.sh`: the stack down, both images rebuilt from `git archive HEAD` at the tip
+(cheap from the cache), the staging state wiped, `up.sh v0.8.9-31`, `seed.sh`, then this spec alone
+with `E2E_SHOTS_DIR=~/parity-shots/rc31`. 30 seats x 8 viewports x 2 themes is 480 shots and 60
+contact sheets.
+
+The staging suite (`run.sh` with no spec filter) runs this spec with every other one; these 26 are
+its rc-31 reds, and the rc-30 full suite's own three (`18-fact-scope`, `29-dead-provider`,
+`14-card-dock`, each a timeout or a count that passes alone) are not this branch's.
+
+# Reflow gate: r728-p4 (`v0.8.9-31-r728p4`)
+
+The one shared card (native `ask_user_question` and approval pinned beside a remote question) on
+the r728-p4 image, with the new `dock-collapsed` row and the neutral `card-*` test ids.
+
+| feature | 320x640 | 375x667 | 390x844 | 768x1024 | 1024x768 | 1440x900 | 1920x1080 | 844x390 |
+|---|---|---|---|---|---|---|---|---|
+| dock-1-card light | pass | pass | pass | pass | pass | pass | pass | pass |
+| dock-1-card dark | pass | pass | pass | pass | pass | pass | pass | pass |
+| dock-3-cards light | pass | pass | pass | pass | pass | pass | pass | pass |
+| dock-3-cards dark | pass | pass | pass | pass | pass | pass | pass | pass |
+| dock-12-options light | pass | pass | pass | pass | pass | pass | pass | pass |
+| dock-12-options dark | pass | pass | pass | pass | pass | pass | pass | pass |
+| dock-cyrillic light | pass | pass | pass | pass | pass | pass | pass | pass |
+| dock-cyrillic dark | pass | pass | pass | pass | pass | pass | pass | pass |
+| dock-long-seat light | pass | pass | pass | pass | pass | pass | pass | pass |
+| dock-long-seat dark | pass | pass | pass | pass | pass | pass | pass | pass |
+| dock-hidden-pill light | pass | pass | pass | pass | pass | pass | pass | pass |
+| dock-hidden-pill dark | pass | pass | pass | pass | pass | pass | pass | pass |
+| dock-collapsed light | pass | pass | pass | pass | pass | pass | pass | pass |
+| dock-collapsed dark | pass | pass | pass | pass | pass | pass | pass | pass |
+| dock-0-cards light | fail: taps | fail: taps | fail: taps | pass | pass | pass | pass | pass |
+| dock-0-cards dark | fail: taps | fail: taps | fail: taps | pass | pass | pass | pass | pass |
+| island-long-title light | pass | pass | pass | pass | pass | pass | pass | pass |
+| island-long-title dark | pass | pass | pass | pass | pass | pass | pass | pass |
+| island-cyrillic light | pass | pass | pass | pass | pass | pass | pass | pass |
+| island-cyrillic dark | pass | pass | pass | pass | pass | pass | pass | pass |
+| card-line light | pass | pass | pass | pass | pass | pass | pass | pass |
+| card-line dark | pass | pass | pass | pass | pass | pass | pass | pass |
+| tool-row-collapsed light | fail: taps | fail: taps | fail: taps | pass | pass | pass | pass | pass |
+| tool-row-collapsed dark | fail: taps | fail: taps | fail: taps | pass | pass | pass | pass | pass |
+| tool-row-expanded light | fail: taps | fail: taps | fail: taps | pass | pass | pass | pass | pass |
+| tool-row-expanded dark | fail: taps | fail: taps | fail: taps | pass | pass | pass | pass | pass |
+| diff-card light | pass | pass | pass | pass | pass | pass | pass | pass |
+| diff-card dark | pass | pass | pass | pass | pass | pass | pass | pass |
+| tool-payload light | pass | pass | pass | pass | pass | pass | pass | pass |
+| tool-payload dark | pass | pass | pass | pass | pass | pass | pass | pass |
+| stl-stage light | fail: taps | pass | pass | pass | pass | pass | pass | pass |
+| stl-stage dark | fail: taps | pass | pass | pass | pass | pass | pass | pass |
+| mermaid light | fail: taps | fail: taps | fail: taps | pass | pass | pass | pass | pass |
+| mermaid dark | fail: taps | fail: taps | fail: taps | pass | pass | pass | pass | pass |
+| refused-row light | pass | pass | pass | pass | pass | pass | pass | pass |
+| refused-row dark | pass | pass | pass | pass | pass | pass | pass | pass |
+| turn-refusal light | pass | pass | pass | pass | pass | pass | pass | error: TimeoutError: locator.fill: Timeout 15000ms exce |
+| turn-refusal dark | pass | pass | pass | pass | pass | pass | pass | error: TimeoutError: locator.fill: Timeout 15000ms exce |
+| no-reply light | pass | pass | pass | pass | pass | pass | pass | pass |
+| no-reply dark | pass | pass | pass | pass | pass | pass | pass | pass |
+| silent-turn light | pass | pass | pass | pass | pass | pass | pass | pass |
+| silent-turn dark | pass | pass | pass | pass | pass | pass | pass | pass |
+| media-image light | pass | pass | pass | pass | pass | pass | pass | pass |
+| media-image dark | pass | pass | pass | pass | pass | pass | pass | pass |
+| media-pictures light | pass | pass | pass | pass | pass | pass | pass | pass |
+| media-pictures dark | pass | pass | pass | pass | pass | pass | pass | pass |
+| media-stl light | pass | pass | pass | pass | pass | pass | pass | pass |
+| media-stl dark | pass | pass | pass | pass | pass | pass | pass | pass |
+| media-video light | pass | pass | pass | pass | pass | pass | pass | pass |
+| media-video dark | pass | pass | pass | pass | pass | pass | pass | pass |
+| media-files light | pass | pass | pass | pass | pass | pass | pass | pass |
+| media-files dark | pass | pass | pass | pass | pass | pass | pass | pass |
+| rooms-list light | pass | pass | pass | pass | pass | pass | pass | pass |
+| rooms-list dark | pass | pass | pass | pass | pass | pass | pass | pass |
+| rooms-room light | pass | pass | pass | pass | pass | pass | pass | pass |
+| rooms-room dark | pass | pass | pass | pass | pass | pass | pass | pass |
+| rooms-thread light | pass | pass | pass | pass | pass | pass | pass | pass |
+| rooms-thread dark | pass | pass | pass | pass | pass | pass | pass | pass |
+| rooms-over-cap light | pass | pass | pass | pass | pass | pass | pass | pass |
+| rooms-over-cap dark | pass | pass | pass | pass | pass | pass | pass | pass |
+| rooms-no-coordinator light | pass | pass | pass | pass | pass | pass | pass | pass |
+| rooms-no-coordinator dark | pass | pass | pass | pass | pass | pass | pass | pass |
+| session-picker light | pass | pass | pass | error: Error: the model chip names the LLM the session | pass | pass | pass | pass |
+| session-picker dark | pass | pass | pass | error: Error: the model chip names the LLM the session | pass | pass | pass | pass |
+
+## The failures, by feature
+
+`phones` is every viewport under 768 wide; the element is named as the check found it.
+
+### dock-0-cards
+
+- taps:
+  - `button "Select Artifacts" is 24x24 (16x16 short)` (phones)
+  - `button "Unpin" is 24x24 (16x16 short)` (phones)
+  - `button [composer-palette-button] "Attach and tools" is 36x36 (4x4 short)` (phones)
+  - `button [token-usage] "Context window: 224 of 30.4K tokens used (1%)" is 36x36 (4x4 short)` (phones)
+
+### tool-row-collapsed
+
+- taps:
+  - `button "Read: build/artifacts/box1/release/manifest.json" is 260x20 (0x20 short)` (phones)
+
+### tool-row-expanded
+
+- taps:
+  - `button "Read: build/artifacts/box1/release/manifest.json" is 280x20 (0x20 short)` (320x640)
+  - `button "Read: build/artifacts/box1/release/manifest.json" is 335x20 (0x20 short)` (375x667)
+  - `button "Read: build/artifacts/box1/release/manifest.json" is 350x20 (0x20 short)` (390x844)
+
+### stl-stage
+
+- taps:
+  - `button "Download e2e-cube.stl" is 33x40 (7x0 short)` (320x640)
+
+### mermaid
+
+- taps:
+  - `button "Open as artifact" is 28x28 (12x12 short)` (phones)
+  - `button "Export diagram" is 28x28 (12x12 short)` (phones)
+  - `button "Show Code" is 28x28 (12x12 short)` (phones)
+  - `button "Copy" is 30x30 (10x10 short)` (phones)
+  - `button is 28x28 (12x12 short)` (phones)
+
+### turn-refusal
+
+- error: `- waiting for getByTestId('message-text-editor')`
+- error: `Call log:`
+- error: `TimeoutError: locator.fill: Timeout 15000ms exceeded.`
+
+### session-picker
+
+- error: `Error: the model chip names the LLM the session runs`
+
+The new `dock-collapsed` row (the fold control: one `card-expand` button, `data-collapsed="true"`
+on the `card-dock` region) passes at every viewport in both themes, as do `card-line`, the five
+`dock-*` rows, both island rows, `refused-row`, `no-reply` and `silent-turn`. The `turn-refusal`
+errors at 844x390 passed when that row was rerun alone (`turn-refusal` light and dark, 5.2 s and
+4.9 s); the `session-picker` error at 768x1024 reproduces alone and is on a row this branch does
+not draw. The rest of the reds are the rc-31 baseline's. Sheets:
+`~/parity-shots/r728-p4/<feature>/contact-<theme>.png` (64 sheets, 508 shots).
+
+How this run was made: fresh staging state (`librechat-staging-r728p4` on 3560/3561, since
+`r728-p2` holds 3540/3541), `up.sh v0.8.9-31-r728p4`, `seed.sh`, then
+`~/r-r728p4/reflow.sh` (`90-reflow.spec.ts` alone with `E2E_REUSE=1`, shots into
+`~/parity-shots/r728-p4`).

@@ -686,10 +686,28 @@ def reply_plan(body):
     if after_tool_result(messages):
         return None, "Tool finished: e2e tool result received.", None
 
-    if "e2e-counter" in low:
-        name = find_tool(body, "open_counter")
-        if name:
-            return None, None, (name, {"key": COUNTER_KEY})
+    # `e2e-ask`: a native chat's ask tool pauses the run; the card the dock shows is the same
+    # shape a letibot session's question card is. The app offers ask to every agent by default.
+    if "e2e-ask" in low:
+        ask = find_tool(body, "ask_user_question")
+        if ask:
+            return None, None, (
+                ask,
+                {
+                    "questions": [
+                        {
+                            "id": "db",
+                            "header": "Database",
+                            "question": "Which database should the e2e migration target?",
+                            "options": [
+                                {"label": "postgres", "value": "postgres"},
+                                {"label": "sqlite", "value": "sqlite"},
+                            ],
+                        }
+                    ]
+                },
+            )
+        return None, "The ask tool is not offered to this agent.", None
 
     if "e2e-cad" in low:
         name = find_tool(body, "render_scad", "cad")

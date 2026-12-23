@@ -28,6 +28,9 @@ const { v4: uuidv4 } = require('uuid');
 const {
   getCustomEndpointConfig,
   summarizeOpenCards,
+  listNativeOpenCards,
+  mergeNativeOpenCards,
+  GenerationJobManager,
   fetchLetibotCards,
   fetchLetibotSessions,
   wakeLetibotSession,
@@ -56,6 +59,8 @@ const {
 } = require('@librechat/api');
 const {
   extractEnvVariable,
+  cardFromLetibotHeadCard,
+  isCardContentPart,
   parseLetibotSegments,
   settleLetibotCardText,
 } = require('librechat-data-provider');
@@ -392,8 +397,27 @@ function messageTexts(message) {
   );
 }
 
-/** The message with every text that holds the card's fence settled; `changed` when any was. */
-function settledCopy(plain, settle) {
+/** One shared card part with its decision settled, when it is this card and still open. */
+function settledCardPart(part, { reqId, payload, answer }) {
+  if (!isCardContentPart(part) || part.card.decision?.status !== 'open') {
+    return part;
+  }
+  const named = reqId !== '' && part.card.decision.id === reqId;
+  const same = payload != null && sameCard(part.card, payload);
+  if (!named && !same) {
+    return part;
+  }
+  return {
+    ...part,
+    card: {
+      ...part.card,
+      decision: { ...part.card.decision, status: 'answered', answer, note: ANSWERED_HERE },
+    },
+  };
+}
+
+/** The message with every text that holds the card's fence settled, and its card part, if any. */
+function settledCopy(plain, settle, card) {
   let changed = false;
   const next = (value) => {
     if (typeof value !== 'string' || value.length === 0) {
@@ -407,13 +431,29 @@ function settledCopy(plain, settle) {
     changed,
     text: next(plain.text),
     content: Array.isArray(plain.content)
-      ? plain.content.map((part) =>
-          typeof part?.text === 'string' && part.text.length > 0
-            ? { ...part, text: next(part.text) }
-            : part,
-        )
+      ? plain.content.map((part) => {
+          const texted =
+            typeof part?.text === 'string' && part.text.length > 0
+              ? { ...part, text: next(part.text) }
+              : part;
+          const settled = settledCardPart(texted, card);
+          changed = changed || settled !== texted;
+          return settled;
+        })
       : plain.content,
   };
+}
+
+/** Whether a message holds a shared card part for this card that is still open. */
+function holdsOpenCardPart(message, payload) {
+  const parts = Array.isArray(message.content) ? message.content : [];
+  return parts.some(
+    (part) =>
+      isCardContentPart(part) &&
+      part.card.decision?.status === 'open' &&
+      ((payload != null && sameCard(part.card, payload)) ||
+        (payload != null && part.card.decision.id === payload.decision.id)),
+  );
 }
 
 /**
@@ -425,6 +465,7 @@ function settledCopy(plain, settle) {
  */
 async function settleAnsweredCard({ userId, conversationId, reqId, card, choice, text }) {
   const answer = answerGiven(card, choice, text);
+  const payload = card ? cardFromLetibotHeadCard(card) : null;
   const matches = card ? (fence) => sameCard(fence, card) : () => true;
   const settle = (content) => settleLetibotCardText(content, ANSWERED_HERE, answer, matches);
   try {
@@ -444,16 +485,18 @@ async function settleAnsweredCard({ userId, conversationId, reqId, card, choice,
         .sort({ createdAt: -1 })
         .limit(40);
       holders = recent
-        .filter((message) =>
-          messageTexts(message).some((value) =>
-            cardFences(value).some((fence) => !fence.settled && sameCard(fence, card)),
-          ),
+        .filter(
+          (message) =>
+            holdsOpenCardPart(message, payload) ||
+            messageTexts(message).some((value) =>
+              cardFences(value).some((fence) => !fence.settled && sameCard(fence, card)),
+            ),
         )
         .slice(0, 1);
     }
     for (const message of holders) {
       const plain = typeof message.toObject === 'function' ? message.toObject() : message;
-      const { changed, ...texts } = settledCopy(plain, settle);
+      const { changed, ...texts } = settledCopy(plain, settle, { reqId, payload, answer });
       // A repeat changes nothing; the message is already marked settled.
       if (changed || !plain.metadata?.letibotResolved) {
         const metadata = {
@@ -544,31 +587,63 @@ router.post('/cards/secret', requireJwtAuth, configMiddleware, async (req, res) 
   return res.json(result.accepted ? { accepted: true } : { refused: true });
 });
 
-/** Open cards across every letibot conversation this user owns, for the sidebar badge and island. */
+/**
+ * Open cards across every conversation this user owns, for the sidebar badge and island: a
+ * letibot session's open cards from head-api, and a native chat's paused ask or approval.
+ */
 router.get('/cards/open', requireJwtAuth, configMiddleware, async (req, res) => {
   const names = letibotEndpoints(req.config);
-  if (names.length === 0) {
-    return res.json({ total: 0, conversations: [] });
+  const summary =
+    names.length === 0
+      ? { total: 0, conversations: [] }
+      : await summarizeOpenCards(letibotDeps(), {
+          appConfig: req.config,
+          userId: req.user.id,
+          conversations: (
+            await mongoose.models.Conversation.find({
+              user: req.user.id,
+              endpoint: { $in: names },
+            })
+              .select({ conversationId: 1, title: 1, endpoint: 1, model: 1 })
+              .sort({ updatedAt: -1 })
+              .limit(200)
+              .lean()
+          ).map((row) => ({
+            conversationId: row.conversationId,
+            title: row.title ?? '',
+            endpoint: row.endpoint ?? '',
+            model: row.model ?? '',
+          })),
+        });
+  let native = [];
+  try {
+    native = await listNativeOpenCards(GenerationJobManager, {
+      userId: req.user.id,
+      tenantId: req.user.tenantId,
+    });
+  } catch (error) {
+    logger.warn('[letibot] listing native open cards failed', error?.message);
+  }
+  if (native.length === 0) {
+    return res.json(summary);
   }
   const rows = await mongoose.models.Conversation.find({
     user: req.user.id,
-    endpoint: { $in: names },
+    conversationId: { $in: native.map((row) => row.conversationId) },
   })
-    .select({ conversationId: 1, title: 1, endpoint: 1, model: 1 })
-    .sort({ updatedAt: -1 })
-    .limit(200)
+    .select({ conversationId: 1, title: 1, model: 1 })
     .lean();
-  const summary = await summarizeOpenCards(letibotDeps(), {
-    appConfig: req.config,
-    userId: req.user.id,
-    conversations: rows.map((row) => ({
-      conversationId: row.conversationId,
-      title: row.title ?? '',
-      endpoint: row.endpoint ?? '',
-      model: row.model ?? '',
-    })),
-  });
-  return res.json(summary);
+  const byId = new Map(rows.map((row) => [row.conversationId, row]));
+  return res.json(
+    mergeNativeOpenCards(
+      summary,
+      native.map((row) => ({
+        ...row,
+        title: byId.get(row.conversationId)?.title ?? '',
+        model: byId.get(row.conversationId)?.model ?? '',
+      })),
+    ),
+  );
 });
 
 /** The session a request names, with the requesting user: its endpoint and model, trimmed. */

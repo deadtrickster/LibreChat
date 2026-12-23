@@ -8479,14 +8479,24 @@ describe('ask_user_question run wiring', () => {
     expect((childInputs.toolRegistry as Map<string, unknown>).has(ASK)).toBe(false);
   });
 
-  it('a subagent-only ask tool attaches no checkpointer (top-level agents decide)', async () => {
+  it('offers ask to a top-level agent that never declared it, while the child copy is stripped', async () => {
     const child = makeAgent({ id: 'agent_child', name: 'Child', tools: [askToolInstance] });
     const parent = makeAgent({
       subagents: { enabled: true, allowSelf: false },
       subagentAgentConfigs: [child],
     });
     const config = await runAndGetConfig(parent, { hitlCapable: true });
-    expect(getCheckpointer(config)).toBeUndefined();
+    expect(getCheckpointer(config)).toBeDefined();
+    expect((firstAgent(config).graphTools as Array<{ name: string }>).map((t) => t.name)).toEqual([
+      ASK,
+    ]);
+    const subagentConfigs = firstAgent(config).subagentConfigs as Array<{
+      agentInputs: Record<string, unknown>;
+    }>;
+    expect(subagentConfigs[0].agentInputs.graphTools).toBeUndefined();
+    expect(
+      (subagentConfigs[0].agentInputs.tools as Array<{ name: string }>).map((t) => t.name),
+    ).not.toContain(ASK);
   });
 
   it('excludes ask_user_question from eager event tool execution', async () => {

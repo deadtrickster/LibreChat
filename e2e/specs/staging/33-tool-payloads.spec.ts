@@ -191,8 +191,8 @@ type Seats = { spilled: string; long: string; unknown: string; edit: string };
 
 const header = (page: Page) => page.locator('[data-chat-pane-portal="0"] > div').first();
 const composer = (page: Page) => page.getByTestId('composer-surface').first();
-const dock = (page: Page) => page.getByTestId('letibot-card-dock');
-const island = (page: Page) => page.getByTestId('letibot-card-island');
+const dock = (page: Page) => page.getByTestId('card-dock');
+const island = (page: Page) => page.getByTestId('card-island');
 const chatLayers = (page: Page) => [header(page), island(page), dock(page), composer(page)];
 
 /** Reset the mock: no open card on any seat, the default tool fence, the default seat list. */

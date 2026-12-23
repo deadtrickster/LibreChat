@@ -75,7 +75,8 @@ const {
   applyTurnMemoryPolicy,
   readMemoryReader,
   applyForcedTemporaryRequest,
-  applyResumeRetention,
+  persistForcedTemporaryMetadata,
+  emitLetibotCardResolved,
   announceReply,
   createScheduleResume,
   sendScheduleResumeRejection,
@@ -1739,6 +1740,17 @@ const ResumeAgentController = async (req, res, next, initializeClient, addTitle)
         { error: 'This action was already resolved or has expired' },
         generationProtocolVersion,
       );
+    }
+    /* The pause is consumed: the card is no longer waiting, so the summary, island, tab title and
+     * push hear it resolved before the resumed run streams. A later pause raises a fresh action. */
+    try {
+      emitLetibotCardResolved({
+        userId,
+        conversationId,
+        reqId: pendingAction.actionId,
+      });
+    } catch (error) {
+      logger.warn('[ResumeAgentController] card-resolved listener failed', error?.message);
     }
     let client = null;
     /** Re-pause progress failures use the action/epoch-scoped terminal CAS. The

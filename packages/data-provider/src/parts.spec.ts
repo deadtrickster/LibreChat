@@ -93,6 +93,22 @@ const samples: Record<ContentTypes, MappableContentPart> = {
   },
   [ContentTypes.STEER]: { type: ContentTypes.STEER, steer: 'Focus on cats', steerId: 's-1' },
   [ContentTypes.ERROR]: { type: ContentTypes.ERROR, error: 'Rate limited' },
+  [ContentTypes.CARD]: {
+    type: ContentTypes.CARD,
+    card: {
+      kind: 'question',
+      title: 'The session asks a question',
+      body: 'Which database?',
+      because: 'the schema depends on it',
+      target: '',
+      options: [{ number: 1, label: 'postgres', optionId: null, kind: 'choice', disabled: false }],
+      optionsNote: '',
+      reply: true,
+      freeText: true,
+      masked: false,
+      decision: { id: 'req-1', status: 'open', answer: '' },
+    },
+  },
 };
 
 const expectedUITypes: Record<ContentTypes, string> = {
@@ -109,6 +125,7 @@ const expectedUITypes: Record<ContentTypes, string> = {
   [ContentTypes.ACTIVITY_LABEL]: 'data-activity-label',
   [ContentTypes.STEER]: 'data-steer',
   [ContentTypes.ERROR]: 'data-error',
+  [ContentTypes.CARD]: 'data-card',
 };
 
 const lossless = Object.values(ContentTypes).filter((type) => type !== ContentTypes.TEXT_DELTA);

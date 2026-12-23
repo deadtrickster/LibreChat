@@ -1,30 +1,18 @@
 import { atom } from 'jotai';
-import type { LetibotHeadCard, LetibotOpenCards } from 'librechat-data-provider';
+import type { LetibotOpenCards } from 'librechat-data-provider';
 
 /**
- * The user's open letibot cards, kept current by `LetibotCardsLayer` (the one query, the event
- * stream, the window focus and the interval) for the sidebar badge and the tab title to read.
+ * The user's open cards, kept current by `LetibotCardsLayer` (the one query, the event stream, the
+ * window focus and the interval) for the sidebar badge and the tab title to read. A native chat's
+ * paused ask or approval is a card too, so the summary counts both kinds.
  */
 export const letibotOpenCardsAtom = atom<LetibotOpenCards>({ total: 0, conversations: [] });
 
-/** A card as a message's line names it, for the dock of the same conversation to show. */
-export type LetibotCardRef = {
-  conversationId: string;
-  /** When the line was clicked: the dock acts on the first card list fetched after this. */
-  at: number;
-  /** `metadata.letibotReqId` of the message; empty for a card that arrived inside a completion. */
-  reqId: string;
-  kind: string;
-  title: string;
-  body: string;
-};
+/** A notice fence that arrived in a streaming message, for that conversation's banner to look again. */
+export type LetibotNoticeArrival = { conversationId: string; at: number };
 
-/**
- * The card line a message was clicked for, waiting for its dock to show it. The dock takes one
- * request and clears it.
- */
-export const letibotCardRequestAtom = atom<LetibotCardRef | null>(null);
-
+/** The last notice that arrived in a message, set by its line while the message streams. */
+export const letibotNoticeArrivedAtom = atom<LetibotNoticeArrival | null>(null);
 /** The key of one session's mode choice. */
 export const letibotModeKey = (endpoint: string, model: string): string => `${endpoint}/${model}`;
 
@@ -33,15 +21,6 @@ export const letibotModeKey = (endpoint: string, model: string): string => `${en
  * reload starts it empty again and the chip shows the mode without claiming one.
  */
 export const letibotModeAtom = atom<Record<string, string>>({});
-
-/** Whether head-api's card is the one a message line named: by its id, else by its text. */
-export function isRequestedCard(card: LetibotHeadCard, ref: LetibotCardRef): boolean {
-  if (ref.reqId) {
-    return card.req_id === ref.reqId;
-  }
-  const same = (a: string, b: string) => a.trim() === b.trim();
-  return same(card.kind, ref.kind) && same(card.title, ref.title) && same(card.body, ref.body);
-}
 
 /** The two things the session drawer shows: what the session is running, and its board. */
 export type LetibotDrawerTab = 'subagents' | 'board';

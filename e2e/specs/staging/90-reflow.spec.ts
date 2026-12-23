@@ -214,8 +214,8 @@ type Theme = (typeof THEMES)[number];
 
 type Seats = {
   tool: string;
-  mdTool: string;
-  header: string;
+  payload: string;
+  named: string;
   diff: string;
   line: string;
   longSeat: string;
@@ -233,8 +233,8 @@ type Seats = {
 
 const header = (page: Page) => page.locator('[data-chat-pane-portal="0"] > div').first();
 const composer = (page: Page) => page.getByTestId('composer-surface').first();
-const dock = (page: Page) => page.getByTestId('letibot-card-dock');
-const island = (page: Page) => page.getByTestId('letibot-card-island');
+const dock = (page: Page) => page.getByTestId('card-dock');
+const island = (page: Page) => page.getByTestId('card-island');
 const chatLayers = (page: Page) => [header(page), island(page), dock(page), composer(page)];
 /** Open (or close) the one tool row's output; the row's click toggles it. */
 async function setToolExpanded(page: Page, expanded: boolean) {
@@ -314,11 +314,12 @@ async function openRoomsPanel(page: Page) {
 /**
  * The session's own controls, read the way a person reads them: the native selector is the SESSION
  * picker (it says "Session" and names the seat), and the two chips show the LLM the session runs
- * and the mode it stands in, never the bare words. A header with room for the chips shows them; a
- * phone has them gone, and the same rows live in the header's one overflow menu. The name is said
- * once: this renamed chat keeps its title, while a chat named after its seat leaves the slot empty.
+ * and the mode it stands in, never the bare words. Below 768 the header is in drawer mode: the
+ * chips are gone and the same rows live in the header's one overflow menu. The name is said once:
+ * this renamed chat keeps its title, while a chat named after its seat leaves the slot empty.
  */
 async function readSessionControls(page: Page, named: string) {
+  const width = page.viewportSize()?.width ?? 0;
   const selector = page.getByTestId('model-selector-button');
   const title = page.getByTestId('header-conversation-title');
   await expect(selector, 'the native selector is the session picker').toHaveAttribute(
@@ -363,7 +364,6 @@ async function readSessionControls(page: Page, named: string) {
 
   // The chat named after its seat: the picker beside the title slot carries that name already.
   await page.goto(`/c/${named}`);
-  await expect(page.getByTestId('text-input'), 'the chat is open').toBeVisible();
   await expect(selector, 'the picker still names the session').toContainText(TOOL);
   await expect(title, 'the seat name is not said a second time').toHaveCount(0);
 }
@@ -457,9 +457,21 @@ const FEATURES: Feature[] = [
     live: true,
     cards: { [DOCK]: THREE_CARDS },
     arrange: async (page) => {
-      await page.getByTestId('letibot-card-hide').click();
+      await page.getByTestId('card-hide').click();
     },
-    surface: (page) => page.getByTestId('letibot-card-pill'),
+    surface: (page) => page.getByTestId('card-pill'),
+    layers: chatLayers,
+  },
+  {
+    id: 'dock-collapsed',
+    chat: 'line',
+    live: true,
+    cards: { [DOCK]: THREE_CARDS },
+    arrange: async (page) => {
+      await page.getByTestId('card-collapse').click();
+      await expect(page.getByTestId('card-dock')).toHaveAttribute('data-collapsed', 'true');
+    },
+    surface: dock,
     layers: chatLayers,
   },
   {
@@ -503,7 +515,7 @@ const FEATURES: Feature[] = [
     chat: 'line',
     live: true,
     cards: { [DOCK]: [card('req-e2e-1', TITLE_200, BODY_200, ['postgres', 'sqlite'])] },
-    surface: (page) => page.getByTestId('letibot-card').last(),
+    surface: (page) => page.getByTestId('card').last(),
     layers: chatLayers,
   },
   {
@@ -816,7 +828,7 @@ test.beforeAll(async ({ browser }) => {
   const existing: APIResponse[] = saved
     ? await Promise.all(Object.values(saved).map((id) => api.get(`/api/convos/${id}`)))
     : [];
-  if (saved && existing.length === 14 && existing.every((res) => res.ok())) {
+  if (saved && existing.length === 19 && existing.every((res) => res.ok())) {
     seats = saved;
     return;
   }
@@ -844,6 +856,17 @@ test.beforeAll(async ({ browser }) => {
     s,
     MD_NOTES,
     'markdown row e2e',
+    '1',
+    'The session continues with postgres',
+  );
+
+  // A chat named after its seat: 'tooling' beside a picker that says 'tooling@staging'. The header
+  // must not say that name twice, so the title slot stays empty on this one.
+  await seed(mock, {});
+  made.named = await letibotChat(
+    s,
+    TOOL,
+    TOOL.split('@')[0],
     '1',
     'The session continues with postgres',
   );

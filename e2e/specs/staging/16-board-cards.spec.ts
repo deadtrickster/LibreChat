@@ -123,22 +123,22 @@ test('a board question waits in the dock, not in a message, and is answered by i
   await expect(page.getByRole('heading', { name: 'letibot' })).toHaveCount(0);
 
   // (a) The dock lists both cards; the board question lives only in the dock, not in a message.
-  const dock = page.getByTestId('letibot-card-dock');
+  const dock = page.getByTestId('card-dock');
   await expect(dock).toBeVisible();
-  await expect(page.getByTestId('letibot-card-count')).toHaveText('1 of 2');
+  await expect(page.getByTestId('card-count')).toHaveText('1 of 2');
   await expect(dock).toHaveAttribute('data-req-id', BOARD.req_id);
-  const marker = page.getByTestId('letibot-card-board');
+  const marker = page.getByTestId('card-board');
   await expect(marker).toHaveText(MARKER);
   await expect(marker).toHaveAttribute('title', MARKER);
-  const title = page.getByTestId('letibot-card-title');
+  const title = page.getByTestId('card-title');
   await expect(title).toHaveText(TITLE);
   await expect(title).not.toHaveText(/\/cc-/);
   await expect(dock).not.toContainText('cc-1b2c3d4e');
   const bodies = messageBodies(page);
   await expect(bodies.filter({ hasText: BOARD.body })).toHaveCount(0);
-  const cardLines = bodies.getByTestId('letibot-card');
+  const cardLines = bodies.getByTestId('card');
   await expect(cardLines).toHaveCount(1); // only the opener's own question, from the mock's fence
-  await expect(cardLines.getByTestId('letibot-card-text')).toHaveText(OWN.body);
+  await expect(cardLines.getByTestId('card-text')).toHaveText(OWN.body);
   await expect(cardLines.filter({ hasText: BOARD.body })).toHaveCount(0);
 
   // Both states of the dock, at both viewports, in both themes.
@@ -153,10 +153,10 @@ test('a board question waits in the dock, not in a message, and is answered by i
       await expect(dock).toBeVisible();
       await expect(dock).toHaveAttribute('data-req-id', BOARD.req_id);
       await shot(page, testInfo, `dock-board-card-${viewport.width}x${viewport.height}-${theme}`);
-      await page.getByTestId('letibot-card-next').click();
+      await page.getByTestId('card-next').click();
       await expect(dock).toHaveAttribute('data-req-id', OWN.req_id);
-      await expect(page.getByTestId('letibot-card-board')).toHaveCount(0);
-      await expect(page.getByTestId('letibot-card-title')).toHaveText(OWN.title);
+      await expect(page.getByTestId('card-board')).toHaveCount(0);
+      await expect(page.getByTestId('card-title')).toHaveText(OWN.title);
       await expect(dock).toContainText(OWN.body);
       await shot(page, testInfo, `dock-own-card-${viewport.width}x${viewport.height}-${theme}`);
     }
@@ -179,12 +179,12 @@ test('a board question waits in the dock, not in a message, and is answered by i
   await expect(dock).toBeVisible();
 
   // (c) The board card is answered by its own first option, with its req_id, and leaves the dock.
-  await page.getByTestId('letibot-choice-1').click();
+  await page.getByTestId('card-choice-1').click();
   await expect
     .poll(async () => answersOf(mock), { message: 'the board answer reached head-api' })
     .toEqual([...answersBefore, { model: SESSION, req_id: BOARD.req_id, choice: 1, text: null }]);
   await expect(dock).not.toHaveAttribute('data-req-id', BOARD.req_id);
-  await expect(page.getByTestId('letibot-card-board')).toHaveCount(0);
+  await expect(page.getByTestId('card-board')).toHaveCount(0);
   expect((await mockState(mock)).cards[SESSION].map((entry) => entry.req_id)).not.toContain(
     BOARD.req_id,
   );

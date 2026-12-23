@@ -20,7 +20,7 @@ jest.mock('librechat-data-provider', () => {
 });
 
 import LetibotSessionChips, { useLetibotSessionMenu } from '../SessionChips';
-import { letibotCardRequestAtom } from '../state';
+import { cardRequestAtom } from '~/components/Chat/Messages/Content/Card/state';
 
 /** The session is the conversation's model here; the LLMs are what the chip is about. */
 const models = (): LetibotModelsResponse => ({
@@ -46,7 +46,7 @@ let modelRefusal: { error: string; code: string; resident?: number; window?: num
 
 /** Stands next to the chips to show what the consent path asked the dock to open. */
 function CardRequestProbe() {
-  const request = useAtomValue(letibotCardRequestAtom);
+  const request = useAtomValue(cardRequestAtom);
   return <div data-testid="card-request">{request?.reqId ?? 'none'}</div>;
 }
 
