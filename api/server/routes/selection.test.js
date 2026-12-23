@@ -148,3 +148,69 @@ test('a write is announced with the writer and rev, not the entries', async () =
   ]);
   expect(heard[0].entries).toBeUndefined();
 });
+
+describe('the versions of an edited diagram over the route (S12)', () => {
+  const MESSAGE = 'msg-diagram';
+  beforeEach(async () => {
+    await mongoose.models.Message.deleteMany({});
+    await mongoose.models.Message.create({
+      messageId: MESSAGE,
+      conversationId: CONVO,
+      user: ALEX,
+      isCreatedByUser: false,
+      text: '```mermaid\ngraph TD\n  A --> B\n```',
+      metadata: {
+        mermaidVersions: {
+          '0:0': {
+            versions: [
+              {
+                text: 'graph TD\n  A --> B\n  style B fill:red',
+                by: 'model',
+                from: 1,
+                changed: ['node/B'],
+              },
+            ],
+          },
+        },
+      },
+    });
+  });
+
+  test('reads the versions back, and a stranger cannot', async () => {
+    const res = await request(app)
+      .get(`/api/selection/${CONVO}/content/${MESSAGE}`)
+      .set('x-test-user', ALEX);
+    expect(res.status).toBe(200);
+    expect(res.body.metadata.mermaidVersions['0:0'].versions).toHaveLength(1);
+    const missing = await request(app)
+      .get(`/api/selection/${CONVO}/content/nope`)
+      .set('x-test-user', ALEX);
+    expect(missing.status).toBe(404);
+    const stranger = await request(app)
+      .get(`/api/selection/${CONVO}/content/${MESSAGE}`)
+      .set('x-test-user', SAM);
+    expect(stranger.status).toBe(404);
+  });
+
+  test('Restore copies v1 forward as v3, and refuses a version that is not older', async () => {
+    const target = `mermaid:m:${MESSAGE}:0:0`;
+    const res = await request(app)
+      .post(`/api/selection/${CONVO}/restore`)
+      .set('x-test-user', ALEX)
+      .send({ target, version: 1 });
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ target, version: 3, restoredFrom: 1 });
+    const stored = await mongoose.models.Message.findOne({ messageId: MESSAGE }).lean();
+    const versions = stored.metadata.mermaidVersions['0:0'].versions;
+    expect(versions[1]).toMatchObject({
+      text: 'graph TD\n  A --> B',
+      by: 'person',
+      restoredFrom: 1,
+    });
+    const again = await request(app)
+      .post(`/api/selection/${CONVO}/restore`)
+      .set('x-test-user', ALEX)
+      .send({ target, version: 3 });
+    expect(again.status).toBe(400);
+  });
+});
