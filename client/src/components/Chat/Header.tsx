@@ -1,7 +1,7 @@
-import { memo, useMemo, useState, useEffect } from 'react';
+import { memo, useMemo, useRef, useState, useEffect } from 'react';
 import { useRecoilValue } from 'recoil';
 import { useParams } from 'react-router-dom';
-import { handoffId } from 'librechat-data-provider';
+import { useRemScale } from '@librechat/client';
 import { useIsSubmitting } from '@librechat/chat/react';
 import { hasConcreteConversationId } from '@librechat/chat';
 import {
@@ -14,6 +14,7 @@ import {
 import { OpenSidebar, PresetsMenu, NewChat, HeaderMenu } from './Menus';
 import { TemporaryChat, TemporaryChatIndicator } from './TemporaryChat';
 import useDrawerViewport from '~/hooks/Nav/useDrawerViewport';
+import useElementWidth from '~/hooks/Generic/useElementWidth';
 import MembersStrip from '~/components/Social/MembersStrip';
 import ModelSelector from './Menus/Endpoints/ModelSelector';
 import ConversationTitle from './ConversationTitle';
@@ -39,6 +40,33 @@ import store from '~/store';
 
 const defaultInterface = getConfigDefaults().interface;
 
+/** The pane width under which the header folds into the phone's arrangement. */
+export const COMPACT_HEADER_WIDTH = 768;
+
+/**
+ * Whether the header has less room than the wide arrangement gives it. The pane decides, not the
+ * viewport: a 900px window with the sidebar open leaves the header 540px, where the model picker,
+ * the title, both session chips, the bookmark and the add-to-chat controls cannot all be read.
+ * A header that has not been measured yet (width 0) reads as unknown, not as narrow.
+ */
+export function isCompactHeader(width: number, remScale = 1): boolean {
+  return width > 0 && width < COMPACT_HEADER_WIDTH * remScale;
+}
+
+/**
+ * The pane width under which the model picker is capped (a container query on the pane, so a
+ * sidebar or an artifacts panel narrows it with the header). In the compact arrangement it folds
+ * with the title; in the wide one the chips and the two action buttons share the width with it.
+ */
+const SELECTOR_WIDTH = {
+  compact: 'max-w-[4.5rem] @sm:max-w-[6rem] @md:max-w-[8rem] @lg:max-w-[10rem] @xl:max-w-[12rem]',
+  wide: 'max-w-[11rem] @4xl:max-w-[13rem] @5xl:max-w-[16rem] @7xl:max-w-xs',
+} as const;
+
+/** The two session chips share this much of the pane; neither may shrink to a bare chevron. */
+const CHIPS_WIDTH =
+  'max-w-[13rem] @4xl:max-w-[15rem] @5xl:max-w-[18rem] @7xl:max-w-[22rem] [&>button]:min-w-[4rem]';
+
 /** Keep one DOM order while sharing the sidebar's scaled drawer breakpoint. */
 function Header({
   parentConversationId,
@@ -50,11 +78,18 @@ function Header({
   const { data: startupConfig } = useGetStartupConfig();
   const navVisible = useRecoilValue(store.sidebarExpanded);
   const isSubmitting = useIsSubmitting(0);
+  /** Navigation is the drawer at this width; the header's own arrangement is separate. */
   const isSmallScreen = useDrawerViewport();
-  const [hasShownMobileMenu, setHasShownMobileMenu] = useState(false);
+  const headerRef = useRef<HTMLDivElement>(null);
+  const headerWidth = useElementWidth(headerRef);
+  const remScale = useRemScale();
+  /** The bar folds the controls a phone folds whenever the pane it sits in is too narrow to hold
+   *  them — a tablet with the sidebar open is narrower than a phone's full-width header. */
+  const compact = isSmallScreen || isCompactHeader(headerWidth, remScale);
+  const [hasShownCompactMenu, setHasShownCompactMenu] = useState(false);
   useEffect(() => {
-    if (isSmallScreen) setHasShownMobileMenu(true);
-  }, [isSmallScreen]);
+    if (compact) setHasShownCompactMenu(true);
+  }, [compact]);
 
   /** The mobile row only offers a new chat when there is one to leave. Read
    *  from the route rather than the context conversation, which still holds the
@@ -157,9 +192,15 @@ function Header({
   const hiddenBehindNav = navVisible === true && isSmallScreen && 'hidden';
 
   return (
-    /* The composer review is in a z-10 stacking context. Keep header controls
-       above it when a tall review reaches the top of a short viewport. */
-    <div className="from-surface-canvas via-surface-canvas/70 text-text-primary md:from-surface-canvas/80 md:via-surface-canvas/50 2xl:from-surface-canvas/0 theme-chrome-quiet:bg-surface-canvas theme-chrome-quiet:bg-none absolute top-0 z-20 flex h-[3.25rem] w-full items-center gap-2 bg-gradient-to-b to-transparent p-2 font-semibold 2xl:via-transparent">
+    /* Opacity matters more than the fade it replaces: the transcript scrolls under this bar, and
+       at tablet widths the message column runs right under the controls on the end side, so a
+       translucent bar let a message's own text and time show through the ⋯ button and the chips.
+       The composer review is in a z-10 stacking context: keep header controls above it when a tall
+       review reaches the top of a short viewport. */
+    <div
+      ref={headerRef}
+      className="bg-surface-canvas text-text-primary absolute top-0 z-20 flex h-[3.25rem] w-full items-center gap-2 p-2 font-semibold"
+    >
       <div className={cn('flex-shrink-0 items-center', isSmallScreen ? 'flex' : 'hidden')}>
         <OpenSidebar testId="header-open-sidebar-button" />
       </div>
@@ -174,37 +215,49 @@ function Header({
         {parentConversationId != null && (
           <SubagentThreadLink threadId={parentConversationId} labelClassName="hidden lg:inline" />
         )}
-        {!readOnly && <ModelSelector startupConfig={startupConfig} />}
+        {!readOnly && (
+          <div
+            data-testid="header-model-selector"
+            className={cn('min-w-0', compact ? SELECTOR_WIDTH.compact : SELECTOR_WIDTH.wide)}
+          >
+            <ModelSelector startupConfig={startupConfig} />
+          </div>
+        )}
         {!isNewChat && parentConversationId == null && routeConversationId && (
           <ConversationTitle conversationId={routeConversationId} />
         )}
         {/* What the letibot session actually runs. Its own control, because LibreChat's model
             picker beside it names the session, not the LLM or the mode behind it. */}
         {!readOnly && (
-          <LetibotSessionChips
-            endpoint={conversation?.endpoint}
-            model={conversation?.model}
-            conversationId={routeConversationId}
-            isSubmitting={isSubmitting}
-            isSmallScreen={isSmallScreen}
-          />
+          <div
+            data-testid="header-session-chips"
+            className={cn('flex min-w-0 shrink-0 items-center gap-2', !compact && CHIPS_WIDTH)}
+          >
+            <LetibotSessionChips
+              endpoint={conversation?.endpoint}
+              model={conversation?.model}
+              conversationId={routeConversationId}
+              isSubmitting={isSubmitting}
+              isSmallScreen={compact}
+            />
+          </div>
         )}
         {!readOnly && interfaceConfig.presets === true && interfaceConfig.modelSelect === true && (
           <PresetsMenu />
         )}
         {hasAccessToBookmarks === true && (
-          <div className={cn('items-center empty:hidden', isSmallScreen ? 'hidden' : 'flex')}>
+          <div className={cn('items-center empty:hidden', compact ? 'hidden' : 'flex')}>
             <BookmarkMenu />
           </div>
         )}
         {(hasAccessToMultiConvo === true || socialEnabled) && (
-          <div className={cn('items-center empty:hidden', isSmallScreen ? 'hidden' : 'flex')}>
+          <div className={cn('items-center empty:hidden', compact ? 'hidden' : 'flex')}>
             <AddMultiConvo />
           </div>
         )}
         {/* Desktop only: its details open to the right, into the room this cluster leaves free.
-            Small screens reach the same card from the overflow menu. */}
-        {!isSmallScreen && showPullRequest && (
+            A narrow pane and a small screen reach the same card from the overflow menu. */}
+        {!compact && showPullRequest && (
           <PullRequestChip key={`pr-${routeConversationId}`} conversationId={routeConversationId} />
         )}
         {!isSmallScreen && slack && <SlackChip channel={slack} />}
@@ -218,19 +271,8 @@ function Header({
           />
         )}
         {showTemporaryChat && <TemporaryChatIndicator />}
-        {!isNewChat && <NewChat className={isSmallScreen ? undefined : 'hidden'} />}
-        {sessionRail && sessionConversationId != null && parentConversationId == null && (
-          <Session
-            key={sessionConversationId}
-            conversationId={sessionConversationId}
-            latestMessageId={latestMessageId}
-            agentId={conversation?.agent_id}
-            isSubmitting={isSubmitting}
-            autoOpen={interfaceConfig.sessionRailAutoOpen !== false}
-            files={!readOnly}
-          />
-        )}
-        {startupConfig != null && !sessionRail && !isNewChat && parentConversationId == null && (
+        {!isNewChat && <NewChat className={compact ? undefined : 'hidden'} />}
+        {!isNewChat && parentConversationId == null && (
           <BackgroundTasksButton
             key={routeConversationId}
             conversationId={routeConversationId}
@@ -238,8 +280,8 @@ function Header({
           />
         )}
         {/* Avoid mounting a second action tree on desktop startup. Once visited, retain it
-            so resizing does not discard dialogs opened from the mobile menu. */}
-        {(isSmallScreen || hasShownMobileMenu) && (
+            so resizing does not discard dialogs opened from the overflow menu. */}
+        {(compact || hasShownCompactMenu) && (
           <HeaderMenu
             handoffItem={isSmallScreen ? handoff?.item : undefined}
             startupConfig={startupConfig}
@@ -248,10 +290,10 @@ function Header({
             pullRequestConversationId={showPullRequest ? routeConversationId : undefined}
             endpoint={conversation?.endpoint}
             model={conversation?.model}
-            className={isSmallScreen ? undefined : 'hidden'}
+            className={compact ? undefined : 'hidden'}
           />
         )}
-        <div className={cn('items-center gap-2', isSmallScreen ? 'hidden' : 'flex')}>
+        <div className={cn('items-center gap-2', compact ? 'hidden' : 'flex')}>
           {trace.show && <TraceButton onClick={trace.open} />}
           <ExportAndShareMenu
             handoffItem={!isSmallScreen ? handoff?.item : undefined}

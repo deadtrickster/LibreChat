@@ -32,13 +32,13 @@ jest.mock('recoil', () => ({
     selector === 'effectiveEndpoint' ? mockEndpoint.current : false,
 }));
 jest.mock('librechat-data-provider', () => ({
+  /** The client package's icons read ProviderId off the real module, so keep it whole. */
+  ...jest.requireActual('librechat-data-provider'),
   getConfigDefaults: () => ({ interface: {} }),
   Constants: { NEW_CONVO: 'new' },
   EModelEndpoint: { agents: 'agents' },
   PermissionTypes: { BOOKMARKS: 'bookmarks', MULTI_CONVO: 'multi_convo', TEMPORARY_CHAT: 'temp' },
   Permissions: { USE: 'use' },
-  isForcedTemporaryRetention:
-    jest.requireActual('librechat-data-provider').isForcedTemporaryRetention,
 }));
 jest.mock('~/data-provider', () => ({
   useGetStartupConfig: () => ({ data: undefined }),
