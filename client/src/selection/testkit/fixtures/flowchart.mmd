@@ -1,0 +1,7 @@
+flowchart TD
+  A[Login] -->|ok| B{Check}
+  B -->|yes| C[Home]
+  B -.->|no| A
+  subgraph S1 [Auth]
+    C
+  end

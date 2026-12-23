@@ -4,15 +4,9 @@
  * proposals. The only op is the person's replace, which Done performs.
  */
 import type { ProposalKind } from './operatorEdit';
+import type { SelectionKind, TextQuoteSelector } from './selection';
 
-export type SelectableKind = 'node' | 'edge' | 'label' | 'region' | 'span' | 'cell';
-
-export type TextQuoteSelector = {
-  type: 'TextQuoteSelector';
-  exact: string;
-  prefix?: string;
-  suffix?: string;
-};
+export type SelectableKind = SelectionKind;
 
 export type ProposalElementRef = {
   type: 'proposal';

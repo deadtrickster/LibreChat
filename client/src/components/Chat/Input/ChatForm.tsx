@@ -95,6 +95,10 @@ import Actions from './Composer/Actions';
 import Queue from './Composer/Queue';
 import Tray from './Composer/Tray';
 import Bar from './Composer/Bar';
+import { useQueryClient } from '@tanstack/react-query';
+import { QueryKeys, appendSelectionBlock } from 'librechat-data-provider';
+import type { TMessage as TSelectionMessage } from 'librechat-data-provider';
+import { SelectionAttached, SelectionBar, selectionBlock, useSelection } from '~/selection';
 import store from '~/store';
 
 /**
@@ -697,6 +701,24 @@ const ChatForm = memo(function ChatForm({
   /** Answer mode, then during-run steering or queueing (a run in flight, or a
    *  queued follow-up about to start), then an ordinary send: the same route
    *  for typed, dictated, and shortcut-bound submissions. */
+  const selection = useSelection(index === 0 ? conversationId : null);
+  const selectionQueryClient = useQueryClient();
+  const setSelectionAttached = selection.setAttached;
+  /** "Add selection to prompt": the block rides after the words, in the message itself. */
+  const withSelection = useCallback(
+    (text: string): string => {
+      if (!selection.attached) {
+        return text;
+      }
+      const messages = selectionQueryClient.getQueryData<TSelectionMessage[]>([
+        QueryKeys.messages,
+        conversationId,
+      ]);
+      return appendSelectionBlock(text, selectionBlock(selection.live, messages));
+    },
+    [selection.attached, selection.live, selectionQueryClient, conversationId],
+  );
+
   const submitComposerText = useCallback(
     (data: { text: string }): false | void => {
       if (!target.ready || routePending) {
@@ -713,9 +735,10 @@ const ChatForm = memo(function ChatForm({
           answerMode,
           steering,
           submitMessage: (message) => {
-            const sent = submitMessage(message);
+            const sent = submitMessage({ ...message, text: withSelection(message.text) });
             if (sent !== false) {
               clearAllDrafts(getPendingDraftId(index));
+              setSelectionAttached(false);
             }
             return sent;
           },
@@ -740,6 +763,8 @@ const ChatForm = memo(function ChatForm({
       composerReserved,
       proposalEdits,
       setProposalEdits,
+      withSelection,
+      setSelectionAttached,
     ],
   );
 
@@ -803,6 +828,7 @@ const ChatForm = memo(function ChatForm({
               onFollow={startLetibotFollow}
             />
             <LetibotStatusBar endpoint={conversation?.endpoint} model={conversation?.model} />
+            <SelectionBar conversationId={conversationId} />
           </>
         ) : null
       }
@@ -918,6 +944,7 @@ const ChatForm = memo(function ChatForm({
         onEditPastedText={pastedTextEdit.openEditor}
         onMovePastedTextInline={pastedTextEdit.moveInline}
       />
+      {index === 0 && <SelectionAttached conversationId={conversationId} />}
       <PastedTextDialog
         edit={pastedTextEdit.editing}
         onClose={pastedTextEdit.closeEditor}

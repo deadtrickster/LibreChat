@@ -1,11 +1,22 @@
 import React from 'react';
 import { MemoryRouter } from 'react-router-dom';
 import { RecoilRoot, useRecoilValue, useResetRecoilState } from 'recoil';
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render as rtlRender, screen, waitFor } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { Artifact } from '~/common';
 import Mermaid, { MermaidRenderer } from './Mermaid';
 import { MessageContext } from '~/Providers';
 import store from '~/store';
+
+/** The renderer reads the selection store, which lives in the query cache. */
+const render = (ui: React.ReactElement) => {
+  const client = new QueryClient();
+  return rtlRender(ui, {
+    wrapper: ({ children }: { children: React.ReactNode }) => (
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    ),
+  });
+};
 
 const mockOpenAsArtifactLabel = 'com_ui_open_as_artifact';
 const mockExpandLabel = 'com_ui_expand';
