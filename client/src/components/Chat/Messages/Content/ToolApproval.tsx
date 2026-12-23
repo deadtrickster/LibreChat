@@ -400,7 +400,7 @@ export default function ToolApproval({
               onClick={() =>
                 updateDecisionDraft({ active: pressed ? null : decision, allowAlways: false })
               }
-              className="inline-flex items-center gap-1.5"
+              className="inline-flex items-center gap-1.5 max-md:min-h-10"
             >
               <Icon className="h-4 w-4" aria-hidden="true" />
               {localize(DECISION_LABEL[decision])}
@@ -411,6 +411,7 @@ export default function ToolApproval({
           <Button
             size="sm"
             variant={allowAlways ? 'default' : 'outline'}
+            className="max-md:min-h-10"
             disabled={locked}
             aria-pressed={allowAlways}
             aria-describedby={allowAlwaysHintId}
@@ -490,6 +491,7 @@ export default function ToolApproval({
           <Button
             size="sm"
             variant="submit"
+            className="max-md:min-h-10"
             disabled={!ready || locked}
             onClick={() => submitToolApproval(actionId)}
           >

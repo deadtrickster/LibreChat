@@ -38,7 +38,7 @@ export const PendingToolApprovalPanel = memo(function PendingToolApprovalPanel({
         variant="quiet"
         size="icon"
         aria-label={label}
-        className="size-auto rounded-md p-1"
+        className="size-auto rounded-md p-1 max-md:size-10"
         onClick={onClick}
       >
         <ChevronDown className="size-4" aria-hidden="true" />

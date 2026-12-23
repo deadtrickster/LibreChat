@@ -177,6 +177,7 @@ export const PendingToolApprovalPanel: MemoExoticComponent<
                   type="button"
                   variant="quiet"
                   size="icon"
+                  className="max-md:size-10"
                   aria-label={localize('com_ui_collapse')}
                   onClick={collapse}
                 >
@@ -254,6 +255,7 @@ export const PendingToolApprovalPanel: MemoExoticComponent<
               type="button"
               size="sm"
               variant="submit"
+              className="max-md:min-h-10"
               disabled={!isReady(pendingAction.actionId) || locked}
               onClick={() => submitToolApproval(pendingAction.actionId)}
             >
