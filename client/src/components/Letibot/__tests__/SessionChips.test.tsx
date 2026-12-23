@@ -100,10 +100,11 @@ const PRIORITY_EFFECTIVE: Record<string, string | null> = {
   interactive: 'interactive',
   background: 'batch',
 };
-const priorityRowOf = (word: string) => ({
-  set: word,
-  effective: PRIORITY_EFFECTIVE[word] ?? null,
-});
+const priorityRowOf = (word: string) =>
+  ({
+    set: word,
+    effective: PRIORITY_EFFECTIVE[word] ?? null,
+  }) as LetibotStatusResponse['priority'];
 
 /** What running a verb answers: the daemon's own sentence, and whether it took the line. */
 let verbAnswer = { verb: 'priority', ok: true, text: 'priority: background' };
@@ -166,7 +167,7 @@ beforeEach(() => {
       if (reportsPriority) {
         row.priority = priorityRowOf(priorityWord);
       } else {
-        delete row.priority;
+        row.priority = null;
       }
       return Promise.resolve(row);
     }
