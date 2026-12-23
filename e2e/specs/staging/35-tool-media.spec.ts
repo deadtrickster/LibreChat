@@ -211,7 +211,7 @@ const FEATURES: Feature[] = [
     id: 'media-files',
     chat: 'errors',
     arrange: (page) => settle(page),
-    surface: (page) => page.getByTestId('letibot-tool').first(),
+    surface: (page) => page.getByTestId('attachment-group').first(),
     allowEllipsis: cutNames,
   },
 ];
