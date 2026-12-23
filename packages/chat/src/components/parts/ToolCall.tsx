@@ -42,6 +42,13 @@ export type ToolCallProps = {
   stepId?: string;
   name: string;
   args: string | Record<string, unknown>;
+  /**
+   * The row's own words for the call — its name, what it was aimed at and how it ended — set by a
+   * host that read them from a contract instead of a model-authored argument. The collapsed header
+   * shows this ahead of the `intent` parsed out of `args`, so a row cannot lose its label to the
+   * shape of an argument string it does not author.
+   */
+  headerLabel?: string;
   output?: string | null;
   /** What the expanded panel holds, when the caller draws its own; absent uses the host's. */
   infoBody?: ReactNode;
@@ -65,6 +72,7 @@ export default function ToolCall({
   stepId,
   name,
   args: _args = '',
+  headerLabel,
   output,
   infoBody,
   attachments,
@@ -256,7 +264,10 @@ export default function ToolCall({
   );
   /** A generated title can replace even a named MCP or action row. */
   const generatedLabel = useContext(GeneratedToolLabelContext);
-  const intent = useToolCallIntent(_args);
+  const streamedIntent = useToolCallIntent(_args);
+  /** The host's label wins outright: `intent` is a regex over the argument buffer, and a row whose
+   *  host already named the call has no reason to depend on that parse to keep its label. */
+  const intent = headerLabel?.trim() ? headerLabel.trim() : streamedIntent;
   const isActionCall = domain != null && domain !== '';
   const loneGroup = useContext(LoneGroupContext);
   /** The cheap, identity and phase checks run first: a streaming call re-renders
