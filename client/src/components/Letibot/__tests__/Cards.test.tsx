@@ -23,7 +23,7 @@ jest.mock('librechat-data-provider', () => {
 });
 
 import LetibotCardsLayer from '../Layer';
-import LetibotCardIsland from '../CardIsland';
+import LetibotCardIsland, { islandTargetOf } from '../CardIsland';
 import LetibotCardBadge from '../CardBadge';
 import { letibotCardsHiddenKey } from '../storage';
 import { letibotOpenCardsAtom } from '../state';
@@ -133,6 +133,16 @@ test('dismissing the island lasts until another card arrives there', async () =>
   };
   renderRoute('/c/other', <LetibotCardIsland />, more);
   expect(await screen.findByTestId('card-island')).toHaveTextContent('3 cards in artifacts');
+});
+
+test('the dock and the island agree on the target: not the chat on screen, not a dismissed one', () => {
+  const [artifacts] = WAITING.conversations;
+  const notes = { ...artifacts, conversationId: 'c-notes', title: 'notes', req_ids: ['r9'] };
+  const both = [artifacts, notes];
+  expect(islandTargetOf(both, 'c-artifacts', [])).toBe(notes);
+  expect(islandTargetOf(both, 'other', ['c-artifacts:r1,r2'])).toBe(notes);
+  expect(islandTargetOf(both, 'c-notes', ['c-artifacts:r1,r2'])).toBeUndefined();
+  expect(islandTargetOf([], 'other', [])).toBeUndefined();
 });
 
 test('the layer reads the open-card summary once and publishes it to the badge', async () => {
