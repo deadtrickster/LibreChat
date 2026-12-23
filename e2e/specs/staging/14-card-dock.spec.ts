@@ -134,55 +134,55 @@ test('the dock lists the session cards, answers one by req_id and keeps the othe
   await mock.post('/_mock/head/cards', { data: THREE_CARDS });
   await openChat(alex, id, true);
 
-  const dock = page.getByTestId('letibot-card-dock');
+  const dock = page.getByTestId('card-dock');
   await expect(dock).toBeVisible();
-  await expect(page.getByTestId('letibot-card-count')).toHaveText('1 of 3');
+  await expect(page.getByTestId('card-count')).toHaveText('1 of 3');
   await shot(page, 'dock-1-of-3');
 
   // Arrows skip between cards; nothing is answered by looking.
-  await page.getByTestId('letibot-card-next').click();
-  await expect(page.getByTestId('letibot-card-count')).toHaveText('2 of 3');
+  await page.getByTestId('card-next').click();
+  await expect(page.getByTestId('card-count')).toHaveText('2 of 3');
   await expect(dock).toHaveAttribute('data-req-id', 'req-2');
   await shot(page, 'dock-2-of-3');
 
   // Hiding collapses the dock to a pill that re-opens it.
-  await page.getByTestId('letibot-card-hide').click();
-  await expect(page.getByTestId('letibot-card-dock')).toHaveCount(0);
-  const pill = page.getByTestId('letibot-card-pill');
+  await page.getByTestId('card-hide').click();
+  await expect(page.getByTestId('card-dock')).toHaveCount(0);
+  const pill = page.getByTestId('card-pill');
   await expect(pill).toHaveText('3 cards');
   await shot(page, 'dock-hidden-pill');
   await pill.click();
   await expect(dock).toBeVisible();
-  await expect(page.getByTestId('letibot-card-count')).toHaveText('2 of 3');
+  await expect(page.getByTestId('card-count')).toHaveText('2 of 3');
 
   // A message's card is one line, no card: its question and an open chip. Clicking it opens the
   // dock at that card, even from the hidden pill.
-  const line = page.getByTestId('letibot-card').last();
-  await expect(line).toHaveAttribute('data-letibot-card', 'question');
-  await expect(line.getByTestId('letibot-card-text')).toHaveText(
+  const line = page.getByTestId('card').last();
+  await expect(line).toHaveAttribute('data-card-kind', 'question');
+  await expect(line.getByTestId('card-text')).toHaveText(
     'Which database should the e2e migration target?',
   );
-  await expect(line.getByTestId('letibot-card-options')).toHaveCount(0);
-  await expect(line.getByTestId('letibot-card-state')).toHaveAttribute('data-state', 'open');
-  await page.getByTestId('letibot-card-hide').click();
-  await expect(page.getByTestId('letibot-card-pill')).toBeVisible();
+  await expect(line.getByTestId('card-options')).toHaveCount(0);
+  await expect(line.getByTestId('card-state')).toHaveAttribute('data-state', 'open');
+  await page.getByTestId('card-hide').click();
+  await expect(page.getByTestId('card-pill')).toBeVisible();
   await line.click();
   await expect(dock).toBeVisible();
   await expect(dock).toHaveAttribute('data-req-id', 'req-1');
-  await expect(page.getByTestId('letibot-card-pill')).toHaveCount(0);
+  await expect(page.getByTestId('card-pill')).toHaveCount(0);
   await shot(page, 'card-line-opens-dock');
-  await page.getByTestId('letibot-card-next').click();
-  await expect(page.getByTestId('letibot-card-count')).toHaveText('2 of 3');
+  await page.getByTestId('card-next').click();
+  await expect(page.getByTestId('card-count')).toHaveText('2 of 3');
 
   // A choice answers exactly the card on screen, through the card route. head-api's
   // `choice` is the card's own 1-based index, not the option's position in the list.
   const completionsBefore = await headCompletions(mock);
-  await page.getByTestId('letibot-choice-3').click();
+  await page.getByTestId('card-choice-3').click();
   await expect
     .poll(async () => answersOf(mock), { message: 'the answer reached head-api' })
     .toEqual([{ model: SESSION, req_id: 'req-2', choice: 3, text: null }]);
   await expect(dock).toHaveAttribute('data-req-id', 'req-3');
-  await expect(page.getByTestId('letibot-card-count')).toHaveText('2 of 2');
+  await expect(page.getByTestId('card-count')).toHaveText('2 of 2');
   expect(await openIds(mock)).toEqual(['req-1', 'req-3']);
   expect(await headCompletions(mock)).toBe(completionsBefore);
 
@@ -194,7 +194,7 @@ test('the dock lists the session cards, answers one by req_id and keeps the othe
   ]);
   expect(await openIds(mock)).toEqual(['req-1', 'req-3']);
   await expect(dock).toBeVisible();
-  await expect(page.getByTestId('letibot-card-count')).toHaveText('2 of 2');
+  await expect(page.getByTestId('card-count')).toHaveText('2 of 2');
 
   await expectAlive(alex);
   await close(alex);
@@ -226,29 +226,29 @@ test('the badge, the tab title and the island follow cards waiting elsewhere', a
   await refocus(page);
 
   const row = page.locator(`[data-conversation-id="${waitingId}"]`);
-  await expect(row.getByTestId('letibot-card-badge')).toHaveText('3');
-  await expect(page.getByTestId('letibot-card-dock')).toBeVisible();
-  await page.getByTestId('letibot-card-hide').click();
-  await expect(page.getByTestId('letibot-card-pill')).toBeVisible();
+  await expect(row.getByTestId('card-badge')).toHaveText('3');
+  await expect(page.getByTestId('card-dock')).toBeVisible();
+  await page.getByTestId('card-hide').click();
+  await expect(page.getByTestId('card-pill')).toBeVisible();
   await shot(page, 'badge-tab-title');
 
   // Cards waiting in another chat raise the island, which re-opens that chat with its dock.
   await openChat(alex, elsewhereId);
-  const island = page.getByTestId('letibot-card-island');
+  const island = page.getByTestId('card-island');
   await expect(island).toContainText('3 cards in notes');
   await expect(
-    page.locator(`[data-conversation-id="${waitingId}"]`).getByTestId('letibot-card-badge'),
+    page.locator(`[data-conversation-id="${waitingId}"]`).getByTestId('card-badge'),
   ).toHaveText('3');
   await shot(page, 'island');
-  await page.getByTestId('letibot-card-island-open').click();
+  await page.getByTestId('card-island-open').click();
   await page.waitForURL(new RegExp(`/c/${waitingId}`));
-  await expect(page.getByTestId('letibot-card-dock')).toBeVisible();
-  await expect(page.getByTestId('letibot-card-count')).toHaveText('1 of 3');
+  await expect(page.getByTestId('card-dock')).toBeVisible();
+  await expect(page.getByTestId('card-count')).toHaveText('1 of 3');
 
   // Dismissed, the island stays away until another card arrives there.
   await openChat(alex, elsewhereId);
   await expect(island).toContainText('3 cards in notes');
-  await page.getByTestId('letibot-card-island-dismiss').click();
+  await page.getByTestId('card-island-dismiss').click();
   await expect(island).toHaveCount(0);
   const fourCards = {
     [ISLAND_SESSION]: [
@@ -260,7 +260,7 @@ test('the badge, the tab title and the island follow cards waiting elsewhere', a
   await refocus(page);
   await expect(island).toContainText('4 cards in notes');
   await expect(
-    page.locator(`[data-conversation-id="${waitingId}"]`).getByTestId('letibot-card-badge'),
+    page.locator(`[data-conversation-id="${waitingId}"]`).getByTestId('card-badge'),
   ).toHaveText('4');
 
   // The tab title prefixes the open-card total on top of the unseen chats. Both counts are

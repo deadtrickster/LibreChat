@@ -1,0 +1,1023 @@
+/**
+ * The mapper: head-api's fenced stream (and a stored message's text) into LibreChat content parts.
+ *
+ * This module is the repository's one reader of the fence format, for a live stream and for a
+ * stored message alike. Nothing consumes it yet: P2 wires it into the run, P3 into the read path.
+ *
+ * `card` is `ContentTypes.CARD` (promoted in P4); `notice` is still a mapper-local literal until
+ * P5 promotes it, and the tool part's metadata fields move onto `PartMetadata` in P2.
+ */
+import { ContentTypes, ToolCallTypes } from 'librechat-data-provider';
+import type {
+  CardChoice,
+  CardContentPart,
+  CardDecision,
+  CardKind,
+  CardPayload,
+  TAttachment,
+} from 'librechat-data-provider';
+
+/** Which chat this content belongs to: only a `letibot` chat carries fences. */
+export type LetibotBackend = 'native-agent' | 'letibot';
+
+export type LetibotMapperOptions = {
+  backend: LetibotBackend;
+  /** The message the parts are saved on: a media attachment names it. */
+  messageId?: string;
+  /** head-api's id for the card the message asks (`metadata.letibotReqId`), when one is known. */
+  reqId?: string;
+  /** The user the message belongs to: a media attachment names it. */
+  userId?: string;
+};
+
+/** One line of a structured per-file diff, as the fence carries it. */
+export type LetibotPartDiffLine = {
+  op: 'context' | 'add' | 'del';
+  /** The line's number on its side; null where that side has no line (an add has no old). */
+  old: number | null;
+  new: number | null;
+  text: string;
+};
+
+export type LetibotPartDiffHunk = {
+  oldStart: number;
+  oldLines: number;
+  newStart: number;
+  newLines: number;
+  lines: LetibotPartDiffLine[];
+};
+
+/** The structured per-file diff of one call; `note` says why an unapplied change stayed a proposal. */
+export type LetibotPartEdit = {
+  path: string;
+  created: boolean;
+  added: number;
+  removed: number;
+  truncated: boolean;
+  hunks: LetibotPartDiffHunk[];
+  note: string;
+};
+
+/** What the model sent the call: an object, or the bounded raw text of one too long to carry.
+ *  The same alias `tool.ts` exports: not re-exported here so the package index stays unambiguous. */
+type LetibotToolArgs = Record<string, unknown> | string;
+
+/**
+ * A tool call part. `name` is the native tool name the renderer registry routes on, while
+ * `rawName` keeps the head's own name for the label chain and the tooltip: the bridge is display
+ * routing only and nothing mapped is ever sent back to the head.
+ */
+export type LetibotToolPart = {
+  type: ContentTypes.TOOL_CALL;
+  tool_call: {
+    type: ToolCallTypes.TOOL_CALL;
+    id: string;
+    name: string;
+    args: LetibotToolArgs;
+    output: string;
+    /** 1: the call arrived in a fence that closed, so it has already run. */
+    progress: number;
+    runStepStatus: 'completed' | 'failed';
+    rawName: string;
+    outcome: string;
+    label?: string;
+    summary?: string;
+    target?: string;
+    edits?: LetibotPartEdit[];
+    truncated?: boolean;
+    bytes?: number;
+    payloadRef?: string;
+  };
+};
+
+export type LetibotTextPart = {
+  type: ContentTypes.TEXT;
+  text: string;
+};
+
+export type LetibotCardKind = CardKind;
+
+export type LetibotCardChoice = CardChoice;
+
+/** How the card stands: a card still streaming is not whole and the dock does not hold it. */
+export type LetibotCardStatus = CardDecision['status'];
+
+export type LetibotCardDecision = CardDecision;
+
+export type LetibotCardPayload = CardPayload;
+
+/** The shared card part: a question, a permission request, or a value request. */
+export type LetibotCardPart = CardContentPart;
+
+export type LetibotNoticeLevel = 'info' | 'warn' | 'error';
+
+export type LetibotNoticePayload = {
+  level: LetibotNoticeLevel;
+  text: string;
+  kind?: string;
+  sinceMs?: number;
+  model?: string;
+};
+
+/** A notice part outside the shared `ContentTypes` enum until P5 promotes it. */
+export type LetibotNoticePart = {
+  type: 'notice';
+  notice: LetibotNoticePayload;
+};
+
+export type LetibotPart = LetibotTextPart | LetibotToolPart | LetibotCardPart | LetibotNoticePart;
+
+/** One row of a turn's file list: a path and its counts, no diff. */
+export type LetibotChangedFile = {
+  path: string;
+  added: number;
+  removed: number;
+  created: boolean;
+};
+
+export type LetibotMapperEvent =
+  | { type: 'text'; text: string }
+  | { type: 'part'; part: LetibotPart }
+  | { type: 'changed_files'; files: LetibotChangedFile[] }
+  | { type: 'attachments'; attachments: TAttachment[] };
+
+/** The mapped message: its parts, the turn's changed files and the media a tool produced. */
+export type LetibotMapperResult = {
+  parts: LetibotPart[];
+  changedFiles: LetibotChangedFile[];
+  attachments: TAttachment[];
+};
+
+export type LetibotStreamMapper = {
+  /** One delta of `delta.content`: the events it settles, in order. */
+  push(delta: string): LetibotMapperEvent[];
+  /** The stream ended: whatever the last fence or line still held. */
+  finish(): LetibotMapperEvent[];
+};
+
+const CARD_TAG = 'card';
+const TOOL_TAG = 'tool';
+const FILES_TAG = 'files';
+const MEDIA_TAG = 'media';
+const NOTICE_TAG = 'notice';
+const FENCE_PREFIX = '```letibot-';
+const FENCE_CLOSE = '```';
+const FALLBACK_START = '<!-- letibot:fallback:start -->';
+const FALLBACK_END = '<!-- letibot:fallback:end -->';
+const STOPPED_MARKER = '_Stopped._';
+const STOPPED_TEXT = 'Stopped.';
+const LEGACY_CARD_REPLY = 'Reply with';
+
+const TOOL_FENCE_VERSIONS: readonly unknown[] = [1, 2];
+const CARD_FENCE_VERSIONS: readonly unknown[] = [1];
+const CARD_KINDS = ['question', 'permission', 'sudo', 'secret', 'text'];
+const MEDIA_KINDS = ['image', 'model', 'video', 'file'] as const;
+
+type FenceTag = 'card' | 'tool' | 'files' | 'media' | 'notice' | 'unknown';
+
+type ToolContract = {
+  version: number;
+  id: string;
+  name: string;
+  label: string;
+  target: string;
+  outcome: string;
+  summary: string;
+  output: string;
+  args: LetibotToolArgs | null;
+  args_bytes: number;
+  args_truncated: boolean;
+  output_bytes: number;
+  output_truncated: boolean;
+  spill: string | null;
+  edits: LetibotPartEdit[];
+};
+
+type CardContract = {
+  version: number;
+  kind: LetibotCardKind;
+  title: string;
+  body: string;
+  because: string;
+  target: string;
+  options: LetibotCardChoice[];
+  options_note: string;
+  reply: boolean;
+  free_text: boolean;
+  settled: boolean;
+  masked: boolean;
+  note: string;
+  answer: string;
+  req_id: string;
+};
+
+type FilesContract = { version: number; files: LetibotChangedFile[] };
+type NoticeContract = {
+  version: number;
+  level: LetibotNoticeLevel;
+  kind: string;
+  text: string;
+  since_ms: number;
+  model: string;
+};
+type MediaItemContract = {
+  id: string;
+  kind: (typeof MEDIA_KINDS)[number];
+  mime: string;
+  name: string;
+  bytes: number | null;
+  width: number | null;
+  height: number | null;
+};
+type MediaContract = { version: number; call_id: string; items: MediaItemContract[] };
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function text(value: unknown): string {
+  return typeof value === 'string' ? value : '';
+}
+
+function count(value: unknown): number {
+  return typeof value === 'number' && Number.isFinite(value) ? value : 0;
+}
+
+function numOrNull(value: unknown): number | null {
+  return typeof value === 'number' && Number.isFinite(value) ? value : null;
+}
+
+function defined<T>(value: T | null): value is T {
+  return value !== null;
+}
+
+function parseJson(raw: string): unknown {
+  try {
+    return JSON.parse(raw);
+  } catch {
+    return null;
+  }
+}
+
+function diffLine(value: unknown): LetibotPartDiffLine | null {
+  if (!isRecord(value)) {
+    return null;
+  }
+  // An op the reader does not know draws as it was, without a colour of its own.
+  const op: LetibotPartDiffLine['op'] =
+    value.op === 'add' || value.op === 'del' ? value.op : 'context';
+  return { op, old: numOrNull(value.old), new: numOrNull(value.new), text: text(value.text) };
+}
+
+/** A hunk without a lines list, or with nothing in it, has nothing to draw and is not kept. */
+function diffHunk(value: unknown): LetibotPartDiffHunk | null {
+  if (!isRecord(value) || !Array.isArray(value.lines)) {
+    return null;
+  }
+  const lines = value.lines.map(diffLine).filter(defined);
+  if (lines.length === 0) {
+    return null;
+  }
+  return {
+    oldStart: count(value.old_start),
+    oldLines: count(value.old_lines),
+    newStart: count(value.new_start),
+    newLines: count(value.new_lines),
+    lines,
+  };
+}
+
+function fileDiff(value: unknown): LetibotPartEdit | null {
+  if (!isRecord(value) || typeof value.path !== 'string' || value.path.length === 0) {
+    return null;
+  }
+  return {
+    path: value.path,
+    created: value.created === true,
+    added: count(value.added),
+    removed: count(value.removed),
+    truncated: value.truncated === true,
+    hunks: Array.isArray(value.hunks) ? value.hunks.map(diffHunk).filter(defined) : [],
+    note: typeof value.note === 'string' ? value.note.trim() : '',
+  };
+}
+
+function fileChange(value: unknown): LetibotChangedFile | null {
+  if (!isRecord(value) || typeof value.path !== 'string' || value.path.length === 0) {
+    return null;
+  }
+  return {
+    path: value.path,
+    added: count(value.added),
+    removed: count(value.removed),
+    created: value.created === true,
+  };
+}
+
+function cardChoice(value: unknown, index: number): LetibotCardChoice {
+  const option = isRecord(value) ? value : {};
+  return {
+    number: typeof option.number === 'number' ? option.number : index + 1,
+    label: text(option.label),
+    optionId: typeof option.option_id === 'string' ? option.option_id : null,
+    kind: text(option.kind) || 'choice',
+    disabled: option.disabled === true,
+  };
+}
+
+/** `question` and `permission` are their own kinds; `sudo`, `secret` and `text` all ask for a value. */
+function cardKind(value: unknown): LetibotCardKind | null {
+  if (value === 'question' || value === 'permission') {
+    return value;
+  }
+  if (value === 'sudo' || value === 'secret' || value === 'text') {
+    return 'value';
+  }
+  return null;
+}
+
+function cardContract(value: unknown): CardContract | null {
+  if (!isRecord(value) || !CARD_FENCE_VERSIONS.includes(value.version)) {
+    return null;
+  }
+  if (!CARD_KINDS.includes(value.kind as string)) {
+    return null;
+  }
+  if (value.options !== undefined && !Array.isArray(value.options)) {
+    return null;
+  }
+  const kind = cardKind(value.kind);
+  if (kind === null) {
+    return null;
+  }
+  const question = value.kind === 'question';
+  const options = (Array.isArray(value.options) ? value.options : []).map(cardChoice);
+  return {
+    version: 1,
+    kind,
+    title: text(value.title),
+    body: text(value.body),
+    because: text(value.because),
+    target: text(value.target),
+    options,
+    options_note: text(value.options_note),
+    reply: typeof value.reply === 'boolean' ? value.reply : question,
+    free_text: typeof value.free_text === 'boolean' ? value.free_text : question,
+    settled: value.settled === true,
+    masked:
+      typeof value.masked === 'boolean'
+        ? value.masked
+        : value.kind === 'sudo' || value.kind === 'secret',
+    note: text(value.note),
+    answer: text(value.answer),
+    req_id: text(value.req_id),
+  };
+}
+
+function filesContract(value: unknown): FilesContract | null {
+  if (!isRecord(value) || value.version !== 1 || !Array.isArray(value.files)) {
+    return null;
+  }
+  const files = value.files.map(fileChange).filter(defined);
+  return files.length > 0 ? { version: 1, files } : null;
+}
+
+/** An item needs its id and one of the four kinds; a key it does not carry is null, never 0. */
+function mediaItem(value: unknown): MediaItemContract | null {
+  if (!isRecord(value) || typeof value.id !== 'string' || value.id.length === 0) {
+    return null;
+  }
+  const kind = MEDIA_KINDS.find((candidate) => candidate === value.kind);
+  if (kind === undefined) {
+    return null;
+  }
+  return {
+    id: value.id,
+    kind,
+    mime: text(value.mime),
+    name: text(value.name),
+    bytes: numOrNull(value.bytes),
+    width: numOrNull(value.width),
+    height: numOrNull(value.height),
+  };
+}
+
+function mediaContract(value: unknown): MediaContract | null {
+  if (!isRecord(value) || value.version !== 1 || !Array.isArray(value.items)) {
+    return null;
+  }
+  const items = value.items.map(mediaItem).filter(defined);
+  return items.length > 0 ? { version: 1, call_id: text(value.call_id), items } : null;
+}
+
+function toolArgs(value: unknown): LetibotToolArgs | null {
+  if (isRecord(value)) {
+    return value;
+  }
+  return typeof value === 'string' ? value : null;
+}
+
+function toolContract(value: unknown): ToolContract | null {
+  if (!isRecord(value) || !TOOL_FENCE_VERSIONS.includes(value.version)) {
+    return null;
+  }
+  if (typeof value.name !== 'string' || value.name.length === 0) {
+    return null;
+  }
+  return {
+    version: value.version as number,
+    id: text(value.id),
+    name: value.name,
+    label: text(value.label),
+    target: text(value.target),
+    outcome: text(value.outcome) || 'ok',
+    summary: text(value.summary),
+    output: text(value.output),
+    args: toolArgs(value.args),
+    args_bytes: count(value.args_bytes),
+    args_truncated: value.args_truncated === true,
+    output_bytes: count(value.output_bytes),
+    output_truncated: value.output_truncated === true,
+    spill: typeof value.spill === 'string' && value.spill !== '' ? value.spill : null,
+    edits: Array.isArray(value.edits) ? value.edits.map(fileDiff).filter(defined) : [],
+  };
+}
+
+/** A notice of the version this reader knows; a level it does not know reads as info. */
+function noticeContract(value: unknown): NoticeContract | null {
+  if (
+    !isRecord(value) ||
+    value.version !== 1 ||
+    typeof value.text !== 'string' ||
+    !value.text.trim()
+  ) {
+    return null;
+  }
+  return {
+    version: 1,
+    level: value.level === 'warn' || value.level === 'error' ? value.level : 'info',
+    kind: text(value.kind),
+    text: value.text.trim(),
+    since_ms: count(value.since_ms),
+    model: text(value.model),
+  };
+}
+
+/**
+ * The head's tool names → the native registry's names (`Part.tsx`'s `tools` map). Display routing
+ * only: `read_file`, `create_file`/`edit_file`, `bash_tool` and the memory calls each have their
+ * own renderer, and any other name draws the generic native row unchanged.
+ */
+const TOOL_NAME_BRIDGE: Readonly<Record<string, string>> = {
+  read: 'read_file',
+  edit: 'edit_file',
+  write: 'create_file',
+  bash: 'bash_tool',
+  set_memory: 'set_memory',
+  delete_memory: 'delete_memory',
+};
+
+/**
+ * The native name a head tool name draws as. `apply_patch` is a `create_file` only when it
+ * creates files and removes nothing, and an `edit_file` otherwise.
+ */
+export function bridgeToolName(name: string, edits: readonly LetibotPartEdit[] = []): string {
+  if (name === 'apply_patch') {
+    const createsOnly =
+      edits.length > 0 && edits.every((edit) => edit.created && edit.removed === 0);
+    return createsOnly ? 'create_file' : 'edit_file';
+  }
+  return TOOL_NAME_BRIDGE[name] ?? name;
+}
+
+/** The client's own outcome rule (`LetibotMessage.outcomeStatus`), so both sides agree on a row. */
+function outcomeStatus(outcome: string): 'completed' | 'failed' {
+  return outcome === 'failed' || outcome === 'denied' || outcome === 'timeout'
+    ? 'failed'
+    : 'completed';
+}
+
+/** The string under a key in JSON that is still arriving, whole or cut where the stream stopped. */
+function partialText(raw: string, pattern: RegExp): string {
+  let value = pattern.exec(raw)?.[1] ?? '';
+  // A cut inside the last escape drops that escape: what is whole is kept.
+  while (value.length > 0) {
+    try {
+      return JSON.parse(`"${value}"`);
+    } catch {
+      value = value.slice(0, -1);
+    }
+  }
+  return '';
+}
+
+/**
+ * A card fence that never closed, read from the JSON arrived so far: its kind once there, its
+ * title and question as far as they are there. It fills in as more arrives.
+ */
+function streamingCard(raw: string): CardContract {
+  const kind = /"kind"\s*:\s*"(question|permission|sudo|secret|text)"/.exec(raw)?.[1];
+  const question = kind === undefined || kind === 'question';
+  const mapped = kind === undefined ? 'question' : cardKind(kind);
+  return {
+    version: 1,
+    kind: mapped ?? 'question',
+    title:
+      partialText(raw, /"title"\s*:\s*"((?:[^"\\]|\\.)*)"?/) ||
+      (question ? 'The session asks a question' : 'The session needs permission'),
+    body: partialText(raw, /"body"\s*:\s*"((?:[^"\\]|\\.)*)"?/),
+    because: '',
+    target: '',
+    options: [],
+    options_note: '',
+    reply: question,
+    free_text: question,
+    settled: false,
+    masked: kind === 'sudo' || kind === 'secret',
+    note: '',
+    answer: '',
+    req_id: '',
+  };
+}
+
+function toolPart(contract: ToolContract): LetibotToolPart {
+  const truncated = contract.args_truncated || contract.output_truncated;
+  // P8 resolves `payloadRef`, and today's `/api/letibot/tool` reads the call id, so a cut call
+  // names its id while a spilled one names the head's own locator.
+  const payloadRef = contract.spill ?? (truncated && contract.id ? contract.id : undefined);
+  return {
+    type: ContentTypes.TOOL_CALL,
+    tool_call: {
+      type: ToolCallTypes.TOOL_CALL,
+      id: contract.id,
+      name: bridgeToolName(contract.name, contract.edits),
+      args: contract.args ?? {},
+      output: contract.output,
+      progress: 1,
+      runStepStatus: outcomeStatus(contract.outcome),
+      rawName: contract.name,
+      outcome: contract.outcome,
+      ...(contract.label ? { label: contract.label } : {}),
+      ...(contract.summary ? { summary: contract.summary } : {}),
+      ...(contract.target ? { target: contract.target } : {}),
+      ...(contract.edits.length > 0 ? { edits: contract.edits } : {}),
+      ...(truncated ? { truncated: true } : {}),
+      ...(contract.output_bytes > 0 ? { bytes: contract.output_bytes } : {}),
+      ...(payloadRef !== undefined ? { payloadRef } : {}),
+    },
+  };
+}
+
+function cardStatus(streaming: boolean, settled: boolean): LetibotCardStatus {
+  if (streaming) {
+    return 'streaming';
+  }
+  return settled ? 'answered' : 'open';
+}
+
+function cardPart(
+  contract: CardContract,
+  options: LetibotMapperOptions,
+  streaming = false,
+): LetibotCardPart {
+  const status = cardStatus(streaming, contract.settled);
+  return {
+    type: ContentTypes.CARD,
+    card: {
+      kind: contract.kind,
+      title: contract.title,
+      body: contract.body,
+      because: contract.because,
+      target: contract.target,
+      options: contract.options,
+      optionsNote: contract.options_note,
+      reply: contract.reply,
+      freeText: contract.free_text,
+      masked: contract.masked,
+      decision: {
+        id: contract.req_id || options.reqId || '',
+        status,
+        answer: contract.answer,
+        ...(contract.note ? { note: contract.note } : {}),
+      },
+    },
+  };
+}
+
+function noticePart(notice: NoticeContract): LetibotNoticePart {
+  return {
+    type: 'notice',
+    notice: {
+      level: notice.level,
+      text: notice.text,
+      ...(notice.kind ? { kind: notice.kind } : {}),
+      ...(notice.since_ms > 0 ? { sinceMs: notice.since_ms } : {}),
+      ...(notice.model ? { model: notice.model } : {}),
+    },
+  };
+}
+
+function stoppedNotice(): LetibotNoticePart {
+  return { type: 'notice', notice: { level: 'info', text: STOPPED_TEXT, kind: 'stopped' } };
+}
+
+/**
+ * A media item as a native attachment: its id is the head's media id, streamed by a fork route
+ * (P6). A fence item that names no call attaches to the message, which is an empty `toolCallId`.
+ */
+function mediaAttachment(
+  item: MediaItemContract,
+  callId: string,
+  options: LetibotMapperOptions,
+): TAttachment {
+  const attachment = {
+    file_id: item.id,
+    filename: item.name || item.id,
+    filepath: '',
+    type: item.mime,
+    bytes: item.bytes ?? 0,
+    object: 'file',
+    embedded: false,
+    usage: 0,
+    user: options.userId ?? '',
+    messageId: options.messageId ?? '',
+    toolCallId: callId,
+    ...(item.width !== null ? { width: item.width } : {}),
+    ...(item.height !== null ? { height: item.height } : {}),
+  };
+  return attachment as TAttachment;
+}
+
+/** The fence a complete line opens; an unknown `letibot-*` tag degrades like a shape we cannot read. */
+function fenceOpener(trimmed: string): FenceTag | null {
+  if (!trimmed.startsWith(FENCE_PREFIX)) {
+    return null;
+  }
+  const tag = trimmed.slice(FENCE_PREFIX.length);
+  if (tag.length === 0 || /\s/.test(tag)) {
+    return null;
+  }
+  if (tag === CARD_TAG) {
+    return 'card';
+  }
+  if (tag === TOOL_TAG) {
+    return 'tool';
+  }
+  if (tag === FILES_TAG) {
+    return 'files';
+  }
+  if (tag === MEDIA_TAG) {
+    return 'media';
+  }
+  if (tag === NOTICE_TAG) {
+    return 'notice';
+  }
+  return 'unknown';
+}
+
+type Phase = 'prose' | 'fence' | 'post' | 'fallback' | 'legacy_card';
+
+/** What may follow a fence: its readable fallback, or the marker-less one an old message carries. */
+type PostContext = {
+  readable: boolean;
+  legacy: { exact: boolean; head: string } | null;
+};
+
+/**
+ * The one transform: bytes in, events out. A text delta passes through untouched until a line
+ * that may be a fence opener (or the stop marker) begins; from there lines are buffered until the
+ * fence closes, and the readable fallback after it is dropped rather than drawn.
+ */
+function createTransform(options: LetibotMapperOptions) {
+  let pending = '';
+  let phase: Phase = 'prose';
+  let fence: { tag: FenceTag; lines: string[] } | null = null;
+  let post: PostContext | null = null;
+  let postLines: string[] = [];
+  let fallback: { readable: boolean; lines: string[] } | null = null;
+
+  const emitText = (events: LetibotMapperEvent[], value: string) => {
+    if (value.length > 0) {
+      events.push({ type: 'text', text: value });
+    }
+  };
+
+  const enterPost = (context: PostContext) => {
+    post = context;
+    postLines = [];
+    phase = 'post';
+  };
+
+  const closeFence = (events: LetibotMapperEvent[]) => {
+    const open = fence;
+    fence = null;
+    if (!open) {
+      phase = 'prose';
+      return;
+    }
+    const parsed = parseJson(open.lines.join('\n'));
+    if (open.tag === 'tool') {
+      const tool = toolContract(parsed);
+      if (tool) {
+        events.push({ type: 'part', part: toolPart(tool) });
+        enterPost({ readable: true, legacy: { exact: false, head: `> ${tool.name}` } });
+      } else {
+        enterPost({ readable: false, legacy: null });
+      }
+      return;
+    }
+    if (open.tag === 'card') {
+      const card = cardContract(parsed);
+      if (card) {
+        events.push({ type: 'part', part: cardPart(card, options) });
+        enterPost({ readable: true, legacy: { exact: true, head: `**${card.title}**` } });
+      } else {
+        enterPost({ readable: false, legacy: null });
+      }
+      return;
+    }
+    if (open.tag === 'files') {
+      const files = filesContract(parsed);
+      if (files) {
+        events.push({ type: 'changed_files', files: files.files });
+        enterPost({ readable: true, legacy: null });
+      } else {
+        enterPost({ readable: false, legacy: null });
+      }
+      return;
+    }
+    if (open.tag === 'media') {
+      const media = mediaContract(parsed);
+      if (media) {
+        events.push({
+          type: 'attachments',
+          attachments: media.items.map((item) => mediaAttachment(item, media.call_id, options)),
+        });
+        enterPost({ readable: true, legacy: null });
+      } else {
+        enterPost({ readable: false, legacy: null });
+      }
+      return;
+    }
+    if (open.tag === 'notice') {
+      const notice = noticeContract(parsed);
+      if (notice) {
+        events.push({ type: 'part', part: noticePart(notice) });
+      }
+      // A notice carries no readable fallback of its own, so the stream is prose again at once.
+      enterPost({ readable: notice !== null, legacy: null });
+      return;
+    }
+    enterPost({ readable: false, legacy: null });
+  };
+
+  const proseLine = (line: string, events: LetibotMapperEvent[]) => {
+    const trimmed = line.trim();
+    if (trimmed === STOPPED_MARKER) {
+      events.push({ type: 'part', part: stoppedNotice() });
+      return;
+    }
+    const tag = fenceOpener(trimmed);
+    if (tag !== null) {
+      fence = { tag, lines: [] };
+      phase = 'fence';
+      return;
+    }
+    emitText(events, `${line}\n`);
+  };
+
+  const postLine = (line: string, events: LetibotMapperEvent[]) => {
+    if (line.trim() === '') {
+      postLines.push(line);
+      return;
+    }
+    const context = post;
+    const held = postLines;
+    const trimmed = line.trim();
+    post = null;
+    postLines = [];
+    if (context && trimmed === FALLBACK_START) {
+      fallback = { readable: context.readable, lines: [] };
+      phase = 'fallback';
+      return;
+    }
+    if (
+      context?.legacy &&
+      context.readable &&
+      context.legacy.exact &&
+      trimmed === context.legacy.head
+    ) {
+      phase = 'legacy_card';
+      return;
+    }
+    if (
+      context?.legacy &&
+      context.readable &&
+      !context.legacy.exact &&
+      trimmed.startsWith(context.legacy.head)
+    ) {
+      phase = 'prose';
+      return;
+    }
+    // Nothing that belongs to the fence follows: the blanks are prose again, and so is this line.
+    phase = 'prose';
+    for (const blank of held) {
+      emitText(events, `${blank}\n`);
+    }
+    proseLine(line, events);
+  };
+
+  const fallbackLine = (line: string, events: LetibotMapperEvent[]) => {
+    if (line.trim() !== FALLBACK_END) {
+      fallback?.lines.push(line);
+      return;
+    }
+    const current = fallback;
+    fallback = null;
+    phase = 'prose';
+    // A known contract drops its fallback; an unreadable one is what a person reads instead of JSON.
+    if (current && !current.readable) {
+      emitText(events, current.lines.join('\n').trim());
+    }
+  };
+
+  const lineReady = (line: string, events: LetibotMapperEvent[]) => {
+    if (phase === 'prose') {
+      proseLine(line, events);
+      return;
+    }
+    if (phase === 'fence') {
+      if (line.trim() === FENCE_CLOSE) {
+        closeFence(events);
+      } else {
+        fence?.lines.push(line);
+      }
+      return;
+    }
+    if (phase === 'post') {
+      postLine(line, events);
+      return;
+    }
+    if (phase === 'fallback') {
+      fallbackLine(line, events);
+      return;
+    }
+    if (line.trim().startsWith(LEGACY_CARD_REPLY)) {
+      phase = 'prose';
+    }
+  };
+
+  const holdPartial = (events: LetibotMapperEvent[]) => {
+    if (phase !== 'prose' || pending.length === 0) {
+      return;
+    }
+    // A trailing CR may be the first half of a CRLF the next delta completes.
+    if (pending.endsWith('\r')) {
+      return;
+    }
+    const trimmed = pending.trim();
+    if (trimmed.length === 0) {
+      return;
+    }
+    if (FENCE_PREFIX.startsWith(trimmed) || trimmed.startsWith(FENCE_PREFIX)) {
+      return;
+    }
+    if (STOPPED_MARKER.startsWith(trimmed)) {
+      return;
+    }
+    emitText(events, pending);
+    pending = '';
+  };
+
+  const push = (delta: string, events: LetibotMapperEvent[]) => {
+    if (options.backend !== 'letibot') {
+      emitText(events, delta);
+      return;
+    }
+    pending += delta;
+    let index = pending.indexOf('\n');
+    while (index >= 0) {
+      let line = pending.slice(0, index);
+      pending = pending.slice(index + 1);
+      if (line.endsWith('\r')) {
+        line = line.slice(0, -1);
+      }
+      lineReady(line, events);
+      index = pending.indexOf('\n');
+    }
+    holdPartial(events);
+  };
+
+  const finish = (events: LetibotMapperEvent[]) => {
+    if (options.backend !== 'letibot') {
+      return;
+    }
+    const rest = pending.endsWith('\r') ? pending.slice(0, -1) : pending;
+    pending = '';
+    if (phase === 'prose') {
+      if (rest.length === 0) {
+        return;
+      }
+      if (rest.trim() === STOPPED_MARKER) {
+        events.push({ type: 'part', part: stoppedNotice() });
+        return;
+      }
+      emitText(events, rest);
+      return;
+    }
+    if (phase === 'fence') {
+      const open = fence;
+      fence = null;
+      if (open?.tag === 'card') {
+        // The half-card rule: the card so far is drawn as streaming, the dock does not hold it.
+        const raw = rest.length > 0 ? [...open.lines, rest].join('\n') : open.lines.join('\n');
+        events.push({ type: 'part', part: cardPart(streamingCard(raw), options, true) });
+      }
+      // Any other fence cut mid-JSON is hidden: the prose before it was already emitted.
+      return;
+    }
+    if (phase === 'post') {
+      for (const blank of postLines) {
+        emitText(events, `${blank}\n`);
+      }
+      postLines = [];
+      post = null;
+      return;
+    }
+    if (phase === 'fallback') {
+      const current = fallback;
+      fallback = null;
+      if (current && !current.readable) {
+        emitText(events, current.lines.join('\n').trim());
+      }
+    }
+  };
+
+  return { push, finish };
+}
+
+/**
+ * Fold a stream's events into the message's shape, the way a stored message is mapped: every
+ * prose run becomes one trimmed TEXT part, and the structured parts keep their order.
+ */
+export function foldLetibotEvents(events: LetibotMapperEvent[]): LetibotMapperResult {
+  const parts: LetibotPart[] = [];
+  const changedFiles: LetibotChangedFile[] = [];
+  const attachments: TAttachment[] = [];
+  let prose = '';
+  const flush = () => {
+    const trimmed = prose.trim();
+    if (trimmed.length > 0) {
+      parts.push({ type: ContentTypes.TEXT, text: trimmed });
+    }
+    prose = '';
+  };
+  for (const event of events) {
+    if (event.type === 'text') {
+      prose += event.text;
+    } else if (event.type === 'part') {
+      flush();
+      parts.push(event.part);
+    } else if (event.type === 'changed_files') {
+      changedFiles.push(...event.files);
+    } else {
+      attachments.push(...event.attachments);
+    }
+  }
+  flush();
+  return { parts, changedFiles, attachments };
+}
+
+/** A live stream of `delta.content` mapped to part events, one delta at a time. */
+export function createLetibotStreamMapper(options: LetibotMapperOptions): LetibotStreamMapper {
+  const transform = createTransform(options);
+  return {
+    push(delta: string): LetibotMapperEvent[] {
+      const events: LetibotMapperEvent[] = [];
+      transform.push(delta, events);
+      return events;
+    },
+    finish(): LetibotMapperEvent[] {
+      const events: LetibotMapperEvent[] = [];
+      transform.finish(events);
+      return events;
+    },
+  };
+}
+
+/** A stored message's text mapped to its parts. A native chat's prose passes through untouched. */
+export function mapLetibotContent(
+  content: string,
+  options: LetibotMapperOptions,
+): LetibotMapperResult {
+  if (options.backend !== 'letibot') {
+    const parts: LetibotPart[] =
+      content.length > 0 ? [{ type: ContentTypes.TEXT, text: content }] : [];
+    return { parts, changedFiles: [], attachments: [] };
+  }
+  const events: LetibotMapperEvent[] = [];
+  const transform = createTransform(options);
+  transform.push(content, events);
+  transform.finish(events);
+  return foldLetibotEvents(events);
+}

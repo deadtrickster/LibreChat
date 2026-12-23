@@ -49,18 +49,18 @@ test('letibot endpoint: session model listed, card and tool rows render natively
 
   // The message's card is one line: its question and an open chip, no options, no box. It is a
   // button that opens the dock at that card; the dock is where the card is answered.
-  const card = page.getByTestId('letibot-card').last();
+  const card = page.getByTestId('card').last();
   await expect(card).toBeVisible();
-  await expect(card).toHaveAttribute('data-letibot-card', 'question');
+  await expect(card).toHaveAttribute('data-card-kind', 'question');
   await expect(card).toHaveAttribute('data-settled', 'false');
-  await expect(card.getByTestId('letibot-card-text')).toHaveText(
+  await expect(card.getByTestId('card-text')).toHaveText(
     'Which database should the e2e migration target?',
   );
-  await expect(card.getByTestId('letibot-card-options')).toHaveCount(0);
+  await expect(card.getByTestId('card-options')).toHaveCount(0);
   // Scoped to the message bodies: an element outside the transcript repeats the message's raw text.
   await expect(messageBodies(page).filter({ hasText: 'the schema depends on it' })).toHaveCount(0);
-  await expect(card.getByTestId('letibot-card-state')).toHaveAttribute('data-state', 'open');
-  await expect(card.getByTestId('letibot-card-state')).toHaveText('open');
+  await expect(card.getByTestId('card-state')).toHaveAttribute('data-state', 'open');
+  await expect(card.getByTestId('card-state')).toHaveText('open');
   await expect(card).toHaveRole('button');
   await expect(page.getByTestId('letibot-tool').first()).toBeVisible();
   await expect
@@ -73,10 +73,10 @@ test('letibot endpoint: session model listed, card and tool rows render natively
   );
 
   // The open card the session raised waits in the dock, and the dock answers it by req_id.
-  const dock = page.getByTestId('letibot-card-dock');
+  const dock = page.getByTestId('card-dock');
   await expect(dock).toBeVisible();
-  await expect(page.getByTestId('letibot-card-count')).toHaveText('1 of 1');
-  await page.getByTestId('letibot-choice-1').click();
+  await expect(page.getByTestId('card-count')).toHaveText('1 of 1');
+  await page.getByTestId('card-choice-1').click();
   await expect
     .poll(async () => (await (await mock.get('/_mock/head/state')).json()).answers, {
       message: 'the dock answered the card head-api opened',
@@ -90,8 +90,8 @@ test('letibot endpoint: session model listed, card and tool rows render natively
   // server saved says the same (in the message's parts; a saved turn keeps no `text`), so it
   // survives a reload.
   await expect(card).toHaveAttribute('data-settled', 'true');
-  await expect(card.getByTestId('letibot-card-state')).toHaveAttribute('data-state', 'answered');
-  await expect(card.getByTestId('letibot-card-state')).toHaveText('answered: postgres');
+  await expect(card.getByTestId('card-state')).toHaveAttribute('data-state', 'answered');
+  await expect(card.getByTestId('card-state')).toHaveText('answered: postgres');
   await expect(card).not.toHaveRole('button');
   const saved: { text?: string; content?: { text?: string }[] }[] = await (
     await alex.api.get(`/api/messages/${id}`)
@@ -124,20 +124,17 @@ test('letibot endpoint: session model listed, card and tool rows render natively
     )
     .toBe(2);
   await openChat(alex, id);
-  const lines = page.getByTestId('letibot-card');
+  const lines = page.getByTestId('card');
   await expect(lines).toHaveCount(2);
   await expect(lines.last()).toHaveAttribute('data-settled', 'false');
-  await expect(lines.last().getByTestId('letibot-card-state')).toHaveAttribute(
-    'data-state',
-    'open',
-  );
+  await expect(lines.last().getByTestId('card-state')).toHaveAttribute('data-state', 'open');
   await expect(dock).toBeVisible();
-  await page.getByTestId('letibot-card-hide').click();
-  await expect(page.getByTestId('letibot-card-pill')).toBeVisible();
+  await page.getByTestId('card-hide').click();
+  await expect(page.getByTestId('card-pill')).toBeVisible();
   await lines.last().click();
   await expect(dock).toBeVisible();
   await expect(dock).toHaveAttribute('data-req-id', 'req-e2e-1');
-  await expect(page.getByTestId('letibot-card-pill')).toHaveCount(0);
+  await expect(page.getByTestId('card-pill')).toHaveCount(0);
   // At the suite's viewport the dock the click opened covers the newest line (the composer's
   // clearance does not grow with the dock). The shot is taken on a taller one, with the answered
   // line and the open one above the dock.

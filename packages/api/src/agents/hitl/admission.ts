@@ -157,6 +157,8 @@ export interface ToolApprovalAdmissionInput {
   readonly resolvedProgrammaticHooks?: readonly ResolvedToolApprovalHook[];
   readonly pluginHookSource?: PluginHookSource;
   readonly askUserQuestionAdminDisabled?: boolean;
+  /** `createRun` offers `ask_user_question` to every top-level agent, not only one whose tools name it. */
+  readonly askUserQuestionDefaultOn?: boolean;
   /** Tools the conversation remembers; folded in exactly as `createRun` folds them. */
   readonly toolApprovalAllows?: readonly string[];
 }
@@ -322,6 +324,14 @@ function agentHasTool(agent: ToolApprovalAdmissionAgent, toolName: string): bool
   );
 }
 
+/** Whether a root agent's run offers the ask tool: declared, or default-on for every top-level agent. */
+function rootCanAsk(
+  agent: ToolApprovalAdmissionAgent | null | undefined,
+  defaultOn: boolean,
+): boolean {
+  return agent != null && (defaultOn || agentHasTool(agent, ASK_USER_QUESTION_TOOL_NAME));
+}
+
 function collectApprovalAgents(roots: readonly (ToolApprovalAdmissionAgent | null | undefined)[]): {
   agents: ToolApprovalAdmissionAgent[];
   lazyAgentIds: Set<string | undefined>;
@@ -374,12 +384,13 @@ export function canAgentGraphPause({
   resolvedProgrammaticHooks = [],
   pluginHookSource,
   askUserQuestionAdminDisabled = false,
+  askUserQuestionDefaultOn = false,
   toolApprovalAllows,
 }: ToolApprovalAdmissionInput): boolean {
   const asksUserQuestion =
     !askUserQuestionAdminDisabled &&
     !isToolDeniedByApprovalPolicy(policy, ASK_USER_QUESTION_TOOL_NAME) &&
-    agents.some((agent) => agent != null && agentHasTool(agent, ASK_USER_QUESTION_TOOL_NAME));
+    agents.some((agent) => rootCanAsk(agent, askUserQuestionDefaultOn));
   if (!isHITLEnabled(policy)) {
     return asksUserQuestion;
   }
@@ -593,13 +604,14 @@ export function agentRunUsesCheckpointer({
   policy,
   agents,
   askUserQuestionAdminDisabled = false,
+  askUserQuestionDefaultOn = false,
 }: Pick<
   ToolApprovalAdmissionInput,
-  'policy' | 'agents' | 'askUserQuestionAdminDisabled'
+  'policy' | 'agents' | 'askUserQuestionAdminDisabled' | 'askUserQuestionDefaultOn'
 >): boolean {
   return (
     isHITLEnabled(policy) ||
     (!askUserQuestionAdminDisabled &&
-      agents.some((agent) => agent != null && agentHasTool(agent, ASK_USER_QUESTION_TOOL_NAME)))
+      agents.some((agent) => rootCanAsk(agent, askUserQuestionDefaultOn)))
   );
 }

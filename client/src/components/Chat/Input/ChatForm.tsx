@@ -80,7 +80,7 @@ import PersonaVoice from '~/components/Personas/PersonaVoice';
 import { useTargetContext } from '~/Providers/TargetContext';
 import useAttachTarget from '~/hooks/Input/useAttachTarget';
 import { useSendOnRelease } from '~/hooks/Input/pushToTalk';
-import LetibotCardDock from '~/components/Letibot/CardDock';
+import CardDockHost from '~/components/Chat/Input/CardDockHost';
 import { chatDirectionAtom } from '~/store/chatDirection';
 import { useSocialEnabled } from '~/data-provider/Social';
 import ProjectLandingChip from '../ProjectLandingChip';
@@ -759,7 +759,7 @@ const ChatForm = memo(function ChatForm({
               endpoint={conversation?.endpoint}
               model={conversation?.model}
             />
-            <LetibotCardDock
+            <CardDockHost
               conversationId={conversationId}
               endpoint={conversation?.endpoint}
               model={conversation?.model}
