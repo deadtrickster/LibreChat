@@ -700,7 +700,13 @@ renderers['grid-push'] = (function () {
 
   function resize(g) {
     var w = Math.max(200, g.root.clientWidth || 320);
-    var h = Math.round(Math.max(300, Math.min(620, w * (w < 600 ? 0.95 : 0.6))));
+    // A phone screen is tall and this frame grows to whatever it asks for, so a
+    // stage square in the column left the lower half of the screen empty under
+    // the d-pad. On a phone the stage takes half the device height instead.
+    var h =
+      g.tier === 'phone'
+        ? Math.round(Math.max(400, Math.min(620, (screen.height || 800) * 0.5)))
+        : Math.round(Math.max(300, Math.min(620, w * (w < 600 ? 0.95 : 0.6))));
     g.stage.style.height = h + 'px';
     g.renderer.setSize(w, h, false);
     g.camera.aspect = w / h;
