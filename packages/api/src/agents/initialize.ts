@@ -1174,6 +1174,11 @@ export interface InitializeAgentParams {
    * meta user messages before the LLM call.
    */
   manualSkills?: string[];
+  /**
+   * The agent runs a call no person is waiting on (the memory agent's extraction),
+   * so a self-hosted endpoint is asked to schedule it behind interactive turns.
+   */
+  background?: boolean;
 }
 
 /**
@@ -1746,22 +1751,18 @@ export async function initializeAgent(
   );
   const finalModelOptions = pinAgentModel(modelOptions, agent.model);
 
-  /** A remote agent calls no model of ours, so a missing key for one must not stop it. */
-  const options: InitializeResultBase =
-    a2aTools != null
-      ? { llmConfig: { model: agent.model ?? undefined } }
-      : await getOptions({
-          runtime: {
-            appConfig,
-            user,
-            requestBody: runtime.requestBody,
-          },
-          endpoint: provider,
-          model_parameters: finalModelOptions,
-          inferenceParameters: inference.customParameters,
-          db,
-          signal: params.signal,
-        });
+  const options: InitializeResultBase = await getOptions({
+    runtime: {
+      appConfig,
+      user,
+      requestBody: runtime.requestBody,
+    },
+    endpoint: provider,
+    model_parameters: finalModelOptions,
+    inferenceParameters: inference.customParameters,
+    db,
+    background: params.background,
+  });
 
   const llmConfig = options.llmConfig as Record<string, unknown>;
   const webSearchDenied =

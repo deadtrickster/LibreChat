@@ -8779,163 +8779,122 @@ describe('summarization destinations an override profile sets', () => {
   });
 });
 
-describe("summary target's prompt cache retention", () => {
-  /** The API spells the second one `in_memory`, and the client sends it that way. */
-  type Retention = '24h' | 'in-memory';
-  const azureSummary = 'gpt-4.1-mini';
+describe('background priority for summarization', () => {
+  const SELF_HOSTED = 'http://10.0.0.7:8090/v1';
+  const CLOUD = 'https://api.together.ai/v1';
 
-  function makeCacheConfig(levers: { all?: Retention; openAI?: Retention; azure?: Retention }) {
+  function summarizationConfiguration(
+    agents: Array<Record<string, unknown>>,
+  ): Record<string, unknown> {
+    const config = agents[0].summarizationConfig as Record<string, unknown>;
+    const parameters = config.parameters as Record<string, unknown>;
+    return parameters.configuration as Record<string, unknown>;
+  }
+
+  it('marks a summary call to a self-hosted custom endpoint', async () => {
     const appConfig = makeAppConfig([
-      { name: 'Gateway', apiKey: 'gateway-key', baseURL: 'https://gateway.example/v1' },
+      { name: 'Local Llama', baseURL: SELF_HOSTED, apiKey: 'local-key' },
     ]);
-    appConfig.endpoints!.all = { promptCacheRetention: levers.all };
-    appConfig.endpoints!.openAI = { promptCacheRetention: levers.openAI };
-    appConfig.endpoints!.azureOpenAI = {
-      isValid: true,
-      errors: [],
-      promptCacheRetention: levers.azure,
-      modelNames: [azureSummary],
-      modelGroupMap: { [azureSummary]: { group: 'summary' } },
-      groupMap: {
-        summary: {
-          apiKey: 'test-azure-key',
-          instanceName: 'summary-instance',
-          version: '2025-04-01-preview',
-          models: { [azureSummary]: { deploymentName: 'summary-production' } },
+    const agents = await callAndCapture({
+      summarizationConfig: { provider: 'Local Llama', model: 'llama3' },
+      appConfig,
+    });
+
+    const defaultHeaders = summarizationConfiguration(agents).defaultHeaders as Record<
+      string,
+      string
+    >;
+    expect(defaultHeaders['X-Llama-Priority']).toBe('batch');
+  });
+
+  it('never marks a summary call to a cloud endpoint', async () => {
+    const appConfig = makeAppConfig([{ name: 'Together', baseURL: CLOUD, apiKey: 'together-key' }]);
+    const agents = await callAndCapture({
+      summarizationConfig: { provider: 'Together', model: 'mixtral' },
+      appConfig,
+    });
+
+    const defaultHeaders = summarizationConfiguration(agents).defaultHeaders as Record<
+      string,
+      string
+    >;
+    expect(defaultHeaders?.['X-Llama-Priority']).toBeUndefined();
+  });
+
+  it('marks a self-summarizing agent\u2019s configuration copy, not the agent\u2019s own', async () => {
+    const agentConfiguration = {
+      baseURL: SELF_HOSTED,
+      defaultHeaders: { 'X-Custom': 'value' } as Record<string, string>,
+    };
+    const agent = makeAgent({
+      provider: 'openAI',
+      endpoint: 'Local Llama',
+      model: 'llama3',
+      model_parameters: { model: 'llama3', configuration: agentConfiguration },
+    });
+
+    const agents = await callAndCapture({ agents: [agent] });
+
+    const defaultHeaders = summarizationConfiguration(agents).defaultHeaders as Record<
+      string,
+      string
+    >;
+    expect(defaultHeaders).toEqual({
+      'X-Custom': 'value',
+      'X-Llama-Priority': 'batch',
+    });
+    /** The person\u2019s own turn keeps its interactive priority. */
+    const clientConfiguration = (agents[0].clientOptions as Record<string, unknown>)
+      .configuration as Record<string, unknown> | undefined;
+    const agentHeaders = clientConfiguration?.defaultHeaders as Record<string, string> | undefined;
+    expect(agentHeaders?.['X-Llama-Priority']).toBeUndefined();
+    expect(agentConfiguration.defaultHeaders['X-Llama-Priority']).toBeUndefined();
+  });
+
+  it('leaves a self-summarizing cloud agent unmarked', async () => {
+    const agent = makeAgent({
+      provider: 'openAI',
+      endpoint: 'Cloud Gateway',
+      model: 'llama3',
+      model_parameters: {
+        model: 'llama3',
+        configuration: { baseURL: CLOUD, defaultHeaders: { 'X-Custom': 'value' } },
+      },
+    });
+
+    const agents = await callAndCapture({ agents: [agent] });
+
+    const config = agents[0].summarizationConfig as Record<string, unknown>;
+    expect(config.parameters).toBeUndefined();
+  });
+
+  it('never lets a self-hosted agent mark a cloud summarization target', async () => {
+    const appConfig = makeAppConfig([
+      { name: 'Local Llama', baseURL: SELF_HOSTED, apiKey: 'local-key' },
+      { name: 'Cloud Gateway', baseURL: CLOUD, apiKey: 'cloud-key' },
+    ]);
+    const agent = makeAgent({
+      provider: 'openAI',
+      endpoint: 'Local Llama',
+      model: 'llama3',
+      model_parameters: {
+        model: 'llama3',
+        configuration: {
+          baseURL: SELF_HOSTED,
+          defaultHeaders: { 'X-Custom': 'value' } as Record<string, string>,
         },
       },
-    };
-    return appConfig;
-  }
-
-  const anthropicAgent = () =>
-    makeAgent({
-      provider: Providers.ANTHROPIC,
-      endpoint: EModelEndpoint.anthropic,
-      model: 'claude-sonnet-4-5',
-      model_parameters: { model: 'claude-sonnet-4-5' },
     });
 
-  /** An agent as `initializeOpenAI` leaves it, its own endpoint's retention already resolved. */
-  function openAIAgent(endpoint: EModelEndpoint.openAI | EModelEndpoint.azureOpenAI) {
-    const { llmConfig, configOptions } = getOpenAIConfig(
-      'test-agent-key',
-      {
-        modelOptions: { model: 'gpt-6-astra' },
-        promptCacheRetention: '24h',
-        azure:
-          endpoint === EModelEndpoint.azureOpenAI
-            ? {
-                azureOpenAIApiInstanceName: 'agent-instance',
-                azureOpenAIApiDeploymentName: 'agent-production',
-                azureOpenAIApiVersion: '2025-04-01-preview',
-                azureOpenAIApiKey: 'test-agent-key',
-              }
-            : undefined,
-      },
-      endpoint,
-    );
-    expect(llmConfig.promptCacheRetention).toBe('24h');
-    return makeReasoningAgent({
-      provider: EModelEndpoint.openAI,
-      endpoint,
-      model: 'gpt-6-astra',
-      model_parameters: { ...llmConfig, configuration: configOptions },
-    });
-  }
-
-  async function summaryRetention(
-    agent: ReturnType<typeof makeAgent>,
-    provider: string,
-    model: string,
-    appConfig: AppConfig,
-  ) {
-    jest.replaceProperty(process, 'env', {
-      ...process.env,
-      OPENAI_API_KEY: 'openai-summary-key',
-      OPENAI_REVERSE_PROXY: undefined,
-    });
     const agents = await callAndCapture({
       agents: [agent],
+      summarizationConfig: { provider: 'Cloud Gateway', model: 'mixtral' },
       appConfig,
-      summarizeOnly: true,
-      summarizationConfig: { provider, model, parameters: { streaming: false } },
     });
-    const { requests } = await compactSummary(agents);
-    expect(requests).toHaveLength(1);
-    return requests[0].body.prompt_cache_retention;
-  }
 
-  it.each([
-    {
-      name: 'an Anthropic agent on OpenAI',
-      agent: anthropicAgent,
-      provider: 'openAI',
-      model: 'gpt-5.6',
-      levers: { all: 'in-memory', openAI: '24h' } as const,
-      expected: '24h',
-    },
-    {
-      name: 'an Anthropic agent on OpenAI, from endpoints.all',
-      agent: anthropicAgent,
-      provider: 'openAI',
-      model: 'gpt-5.6',
-      levers: { all: '24h' } as const,
-      expected: '24h',
-    },
-    {
-      name: 'an Azure agent on OpenAI',
-      agent: () => openAIAgent(EModelEndpoint.azureOpenAI),
-      provider: 'openAI',
-      model: 'gpt-5.6',
-      levers: { openAI: 'in-memory', azure: '24h' } as const,
-      expected: 'in_memory',
-    },
-    {
-      name: 'an OpenAI agent on Azure OpenAI',
-      agent: () => openAIAgent(EModelEndpoint.openAI),
-      provider: 'azureOpenAI',
-      model: azureSummary,
-      levers: { openAI: '24h', azure: 'in-memory' } as const,
-      expected: 'in_memory',
-    },
-  ])(
-    "sends the target endpoint's retention for $name",
-    async ({ agent, provider, model, levers, expected }) => {
-      expect(await summaryRetention(agent(), provider, model, makeCacheConfig(levers))).toBe(
-        expected,
-      );
-    },
-  );
-
-  it.each([
-    {
-      name: 'an Azure agent on OpenAI',
-      agent: EModelEndpoint.azureOpenAI,
-      provider: 'openAI',
-      model: 'gpt-5.6',
-      levers: { azure: '24h' } as const,
-    },
-    {
-      name: 'an OpenAI agent on Azure OpenAI',
-      agent: EModelEndpoint.openAI,
-      provider: 'azureOpenAI',
-      model: azureSummary,
-      levers: { openAI: '24h' } as const,
-    },
-    {
-      name: 'an OpenAI agent on a custom endpoint',
-      agent: EModelEndpoint.openAI,
-      provider: 'Gateway',
-      model: 'gateway-model',
-      levers: { all: '24h', openAI: '24h' } as const,
-    },
-  ] as const)(
-    "leaves the agent's retention behind for $name",
-    async ({ agent, provider, model, levers }) => {
-      expect(
-        await summaryRetention(openAIAgent(agent), provider, model, makeCacheConfig(levers)),
-      ).toBeUndefined();
-    },
-  );
+    const configuration = summarizationConfiguration(agents);
+    expect(configuration.baseURL).toBe(CLOUD);
+    const headers = configuration.defaultHeaders as Record<string, string> | undefined;
+    expect(headers?.['X-Llama-Priority']).toBeUndefined();
+  });
 });

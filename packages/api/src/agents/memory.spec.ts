@@ -272,6 +272,41 @@ describe('Memory Agent Header Resolution', () => {
     });
   });
 
+  it('keeps the background priority mark on a self-hosted memory call', async () => {
+    /** `initializeAgent({ background: true })` hands the mark down in `configuration`; the memory
+     *  Run must carry it to the self-hosted server, with the base URL intact. */
+    const llmConfig = {
+      provider: 'openAI' as RuntimeProviderName,
+      model: 'deepseek-v4.1-flash',
+      configuration: {
+        baseURL: 'http://10.0.0.7:8090/v1',
+        defaultHeaders: { 'X-Llama-Priority': 'batch' },
+      },
+    };
+
+    await processMemory({
+      res: mockRes,
+      userId: 'user-123',
+      setMemory: mockMemoryMethods.setMemory,
+      deleteMemory: mockMemoryMethods.deleteMemory,
+      messages: [],
+      memory: 'test memory',
+      messageId: 'msg-123',
+      conversationId: 'conv-123',
+      validKeys: ['preferences'],
+      instructions: 'test instructions',
+      llmConfig,
+      user: testUser,
+    });
+
+    expect(Run.create as jest.Mock).toHaveBeenCalled();
+    const runConfig = (Run.create as jest.Mock).mock.calls[0][0];
+    expect(runConfig.graphConfig.llmConfig.configuration).toEqual({
+      baseURL: 'http://10.0.0.7:8090/v1',
+      defaultHeaders: { 'X-Llama-Priority': 'batch' },
+    });
+  });
+
   it('should resolve user placeholders in custom endpoint headers', async () => {
     const llmConfig = {
       provider: 'custom' as RuntimeProviderName,
