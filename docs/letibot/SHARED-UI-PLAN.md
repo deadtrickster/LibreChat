@@ -443,6 +443,12 @@ the remote side loses something.
 view pins above the composer in either kind of chat; the dock stops being a remote-only surface and
 becomes a placement of the shared card. The sidebar badge, the island and the tab title then count
 native decisions too.
+**Decided (operator, 2026-12-23): yes - native gains the pinned cards, and the tooling with them:
+a native chat must be able to ask the person too.** So P4 also covers: a native agent's
+`ask_user_question` call and a native tool approval each raise the same card, pinned while
+unanswered, counted by the sidebar badge, the island and the tab title, and pushed as a
+notification like a remote card; the ask tool is on for every agent by default; answering resumes
+the run. The other questions go ahead on their defaults unless the operator says otherwise.
 
 **Q4. The masked value answer, in a native approval: kept nowhere?** *(blocks P9)*
 The remote value card sends a password or a `sudo` phrase once and writes it to no store at all.
