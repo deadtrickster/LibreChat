@@ -189,6 +189,7 @@ type ContentDataPart =
   | { type: 'data-activity-label'; data: DataOf<ContentTypes.ACTIVITY_LABEL> }
   | { type: 'data-steer'; data: DataOf<ContentTypes.STEER> }
   | { type: 'data-error'; data: DataOf<ContentTypes.ERROR> }
+  | { type: 'data-card'; data: DataOf<ContentTypes.CARD> }
   | { type: 'data-notice'; data: DataOf<ContentTypes.NOTICE> };
 
 /** A pending `ask_user_question` pause, carried whole. */
