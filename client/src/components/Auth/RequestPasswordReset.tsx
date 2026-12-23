@@ -38,7 +38,7 @@ const ResetPasswordBodyText = ({ unavailable = false }: { unavailable?: boolean 
         )}
       </p>
       <a
-        className="text-accent-primary hover:text-accent-primary-hover inline-flex text-sm font-medium transition-colors"
+        className="text-accent-primary hover:text-accent-primary-hover inline-flex text-sm font-medium transition-colors max-md:min-h-10 max-md:items-center"
         href={loginPage()}
       >
         {localize('com_auth_back_to_login')}
@@ -150,7 +150,7 @@ function RequestPasswordReset() {
         </Button>
         <a
           href={loginPage()}
-          className="text-accent-primary hover:text-accent-primary-hover block text-center text-sm font-medium transition-colors"
+          className="text-accent-primary hover:text-accent-primary-hover block text-center text-sm font-medium transition-colors max-md:py-2.5"
         >
           {localize('com_auth_back_to_login')}
         </a>
