@@ -12,6 +12,7 @@ import {
   openLetibotRoomEvents,
   postLetibotRoomMessage,
   readLetibotRoomMessages,
+  readMarksQuery,
   readQueryRefusal,
   roomPathRefusal,
   splitSseFrames,
@@ -440,5 +441,21 @@ describe('the live stream frames', () => {
     const { frames, rest } = splitSseFrames('data: {"seq":4}\r\n\r\n\r\n\r\ndata: {"seq":5');
     expect(frames).toEqual(['data: {"seq":4}']);
     expect(rest).toBe('data: {"seq":5');
+  });
+});
+
+describe('readMarksQuery', () => {
+  test('keeps room:seq pairs with percent-encoded ids', () => {
+    expect(readMarksQuery('host:12,project%2Fa156c9c34c8e:37')).toBe(
+      'host:12,project%2Fa156c9c34c8e:37',
+    );
+  });
+
+  test('drops anything that is not a list of marks', () => {
+    expect(readMarksQuery(undefined)).toBeNull();
+    expect(readMarksQuery('')).toBeNull();
+    expect(readMarksQuery(['host:1'])).toBeNull();
+    expect(readMarksQuery('host:1&last=9')).toBeNull();
+    expect(readMarksQuery('x'.repeat(16_001))).toBeNull();
   });
 });

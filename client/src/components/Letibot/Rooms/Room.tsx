@@ -5,10 +5,16 @@ import { cn, Skeleton } from '@librechat/client';
 import { PanelContent, PanelHeader } from '~/components/ui';
 import { useLocalize } from '~/hooks';
 import type { TranslationKeys } from '~/hooks';
-import { ROOM_PAGE, roomRefusal, useLetibotRoomMessagesQuery } from '~/data-provider/Letibot/rooms';
+import {
+  DM_PAGE,
+  ROOM_PAGE,
+  roomRefusal,
+  useLetibotRoomMessagesQuery,
+} from '~/data-provider/Letibot/rooms';
 import type { LetibotRoomMessage } from '~/data-provider/Letibot/rooms';
 import RoomComposer from './Composer';
 import RoomText from './Text';
+import { dmLines, dmMarkKey, markRead } from './model';
 import type { LetibotOpenRoom } from './state';
 
 /** The author's seat, as the row's `kind`. A word the room grows later reads as the neutral one. */
@@ -121,7 +127,8 @@ function MessageRow({
 }
 
 /**
- * One room's lines, oldest first with the newest at the bottom, and the composer under them.
+ * One room's lines, oldest first with the newest at the bottom, and the composer under them. With
+ * `open.peer` it is one dm conversation: the `dm` room's lines with that seat, said back to it.
  *
  * `last` is the window: the read asks for the newest N lines, and "load older" is that window
  * widened, because `since` reads *after* a `seq` — it is how the tail arrives, not how history
@@ -130,25 +137,46 @@ function MessageRow({
 export default function RoomView({
   endpoint,
   open,
+  title,
+  you = '',
   onBack,
   onOpenThread,
   headingId,
 }: {
   endpoint: string;
   open: LetibotOpenRoom;
+  title?: string;
+  you?: string;
   onBack: () => void;
   onOpenThread: (root: number) => void;
   headingId: string;
 }) {
   const localize = useLocalize();
-  const [last, setLast] = useState(ROOM_PAGE);
+  const peer = open.peer ?? null;
+  const [last, setLast] = useState(peer != null ? DM_PAGE : ROOM_PAGE);
   const { data, isLoading, isFetching, isError, error, refetch } = useLetibotRoomMessagesQuery(
     endpoint,
     open.room,
     { last, thread: open.thread },
   );
   // Its own memo: a fresh `?? []` each render would make every memo below it recompute each render.
-  const rows = useMemo(() => data?.messages ?? [], [data]);
+  const rows = useMemo(() => {
+    const all = data?.messages ?? [];
+    return peer != null ? dmLines(all, peer, you) : all;
+  }, [data, peer, you]);
+
+  /* What is on screen is read: the mark moves to the newest line this view was handed. */
+  useEffect(() => {
+    if (data == null || endpoint === '') {
+      return;
+    }
+    if (peer != null) {
+      const newestHere = rows.length > 0 ? rows[rows.length - 1].seq : 0;
+      markRead(endpoint, dmMarkKey(peer), newestHere);
+    } else if (open.thread == null) {
+      markRead(endpoint, open.room, data.last_seq);
+    }
+  }, [data, rows, peer, endpoint, open.room, open.thread]);
   const scroller = useRef<HTMLDivElement | null>(null);
   /** How tall the list was before a widened window landed, so reading older does not jump. */
   const heightBefore = useRef<number | null>(null);
@@ -197,12 +225,12 @@ export default function RoomView({
   const backLabel =
     open.thread == null ? 'com_ui_letibot_rooms_back' : 'com_ui_letibot_rooms_back_room';
   /** A full window says the room had more lines than it could hand over. */
-  const olderPossible = !isError && rows.length >= last;
+  const olderPossible = !isError && (data?.messages.length ?? 0) >= last;
 
   return (
     <>
       <PanelHeader
-        title={open.thread == null ? open.room : `#${open.thread}`}
+        title={open.thread == null ? (title ?? open.room) : `#${open.thread}`}
         titleId={headingId}
         action={
           <button
@@ -229,11 +257,18 @@ export default function RoomView({
         }
         empty={
           <p data-testid="letibot-room-empty" className="text-text-secondary px-3 py-2 text-xs">
-            {localize('com_ui_letibot_rooms_no_lines')}
+            {peer != null
+              ? localize('com_ui_letibot_rooms_dm_empty', { seat: peer })
+              : localize('com_ui_letibot_rooms_no_lines')}
           </p>
         }
       >
-        <ul data-testid="letibot-room-messages" data-room={open.room} className="px-2">
+        <ul
+          data-testid="letibot-room-messages"
+          data-room={open.room}
+          data-peer={peer ?? ''}
+          className="px-2"
+        >
           {olderPossible && (
             <li>
               <button
@@ -277,7 +312,7 @@ export default function RoomView({
           </div>
         )}
       </PanelContent>
-      <RoomComposer endpoint={endpoint} room={open.room} thread={open.thread} />
+      <RoomComposer endpoint={endpoint} room={open.room} thread={open.thread} to={peer} />
     </>
   );
 }

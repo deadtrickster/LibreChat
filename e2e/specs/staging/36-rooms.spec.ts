@@ -155,11 +155,16 @@ test('the owner reads the box’s rooms and a key that is not the owner’s is n
       lines: [
         { text: 'the gate is green', unread: false },
         { text: 'the image is built', unread: false },
-        { text: 'and it is live on box1' },
       ],
     },
-    { room: PROJECT_ROOM, members: 5, lines: [{ text: 'the rooms are in the chat now' }] },
+    { room: PROJECT_ROOM, members: 5, lines: [] },
   ]);
+  /* Unread is this person's: a first visit counts from here, and what is said after it is mail. */
+  const first = await openRooms(alex.page);
+  await expect(roomRow(first, HOST_ROOM)).toContainText('3 members');
+  await expect(first.getByTestId('letibot-rooms-unread')).toHaveCount(0);
+  await sayLine(mock, HOST_ROOM, 'and it is live on box1');
+  await sayLine(mock, PROJECT_ROOM, 'the rooms are in the chat now');
 
   for (const viewport of VIEWPORTS) {
     for (const theme of THEMES) {
@@ -357,9 +362,10 @@ test('a line said while the panel is open arrives without a reload', async ({
   await expect(arrived).toContainText('writer@box2');
   await shot(alex.page, testInfo, 'rooms-live-1440x900-light');
 
-  /* Back out, and the line another seat said is unread mail in the list: a read moved nothing. */
+  /* Back out: the line arrived while this room was on screen, so it was read here. */
   await panel.getByTestId('letibot-room-back').click();
-  await expect(roomRow(panel, HOST_ROOM).getByTestId('letibot-room-unread')).toHaveText('1');
+  await expect(roomRow(panel, HOST_ROOM)).toHaveAttribute('data-unread', '0');
+  await expect(roomRow(panel, HOST_ROOM).getByTestId('letibot-room-unread')).toHaveCount(0);
 
   await close(alex);
   await mock.dispose();

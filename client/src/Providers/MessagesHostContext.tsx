@@ -37,6 +37,7 @@ import MessageAudio from '~/components/Chat/Messages/MessageAudio';
 import { useAssistantsMapContext } from './AssistantsMapContext';
 import MessageIcon from '~/components/Chat/Messages/MessageIcon';
 import Wakeup from '~/components/Chat/Messages/Content/Wakeup';
+import Unanswered from '~/components/Chat/Messages/Unanswered';
 import { useFileMapContext } from '~/Providers/FileMapContext';
 import Files from '~/components/Chat/Messages/Content/Files';
 import { useScreenshot } from '~/hooks/ScreenshotContext';
@@ -164,6 +165,7 @@ export const appMessagesHost: MessagesHost = {
   renderWakeup: (props) => <Wakeup {...props} />,
   renderPrivateText: (props) => <PrivateText {...props} />,
   renderActivity: (props) => <EventSubagentActivityGroup {...props} />,
+  renderUnanswered: (props) => <Unanswered {...props} />,
   useFileMap: useFileMapContext,
 };
 

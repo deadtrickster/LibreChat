@@ -53,6 +53,7 @@ const {
   addLetibotTodo,
   moveLetibotTodo,
   fetchLetibotRooms,
+  fetchLetibotRoomWho,
   readLetibotRoomMessages,
   postLetibotRoomMessage,
   openLetibotRoomEvents,
@@ -912,8 +913,17 @@ function wholeField(value) {
 }
 
 router.get('/rooms', requireJwtAuth, configMiddleware, async (req, res) => {
-  const result = await fetchLetibotRooms(letibotDeps(), roomRequest(req));
+  const result = await fetchLetibotRooms(letibotDeps(), {
+    ...roomRequest(req),
+    read: req.query.read,
+  });
   return result.ok ? res.json({ rooms: result.rooms }) : codedFailure(res, result);
+});
+
+/** The live seats the operator can dm. An older head-api answers 404 and the client hides the list. */
+router.get('/rooms/who', requireJwtAuth, configMiddleware, async (req, res) => {
+  const result = await fetchLetibotRoomWho(letibotDeps(), roomRequest(req));
+  return result.ok ? res.json({ you: result.you, seats: result.seats }) : codedFailure(res, result);
 });
 
 /**

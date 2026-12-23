@@ -250,6 +250,8 @@ export interface MessagesHost {
   renderPrivateText: (props: MessageSlotProps) => ReactNode;
   /** Renders the background activity (subagent runs) launched from a row. */
   renderActivity: (props: ActivitySlotProps) => ReactNode;
+  /** Renders what a person can do about a prompt of theirs that got no answer. */
+  renderUnanswered?: (props: MessageSlotProps) => ReactNode;
   /** The conversation's files by id, which hydrate the files of a thread row. */
   useFileMap: () => Record<string, TFile> | undefined;
 }

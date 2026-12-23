@@ -1,4 +1,5 @@
 import zlib from 'zlib';
+import { randomUUID } from 'crypto';
 import { expect, request as pwRequest } from '@playwright/test';
 import type { APIRequestContext, Browser, BrowserContext, Page } from '@playwright/test';
 
@@ -380,4 +381,30 @@ export async function answerOnScreen(s: Session, id: string, until: string) {
     await openChat(s, id);
     await expectMessage(s.page, until);
   }
+}
+
+/**
+ * A prompt saved with nothing after it: what a turn lost between its save and its answer leaves
+ * behind. Stored through the messages route, under the chat's newest message.
+ */
+export async function strandPrompt(s: Session, id: string, text: string): Promise<string> {
+  const res = await s.api.get(`/api/messages/${id}`);
+  const list: { messageId: string; createdAt?: string; endpoint?: string; model?: string }[] =
+    res.ok() ? await res.json() : [];
+  const newest = [...list].sort((a, b) =>
+    String(a.createdAt ?? '').localeCompare(String(b.createdAt ?? '')),
+  )[list.length - 1];
+  const messageId = randomUUID();
+  const saved = await s.api.post(`/api/messages/${id}`, {
+    data: {
+      messageId,
+      parentMessageId: newest?.messageId ?? '00000000-0000-0000-0000-000000000000',
+      conversationId: id,
+      isCreatedByUser: true,
+      sender: 'User',
+      text,
+    },
+  });
+  expect(saved.ok(), `strand a prompt: ${saved.status()} ${await saved.text()}`).toBeTruthy();
+  return messageId;
 }
