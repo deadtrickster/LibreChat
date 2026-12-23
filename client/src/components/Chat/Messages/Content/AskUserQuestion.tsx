@@ -1,17 +1,21 @@
-import { useContext } from 'react';
-import { PausedQuestion } from '@librechat/chat/components';
-import type { PausedQuestionProps } from '@librechat/chat/components';
-import useAskAnswerMode from '~/hooks/Input/useAskAnswerMode';
-import { useChatApprovalHost } from './ApprovalContext';
-import { ChatContext } from '~/Providers/ChatContext';
+import { AskUserQuestion as Question } from '@librechat/chat/components';
+import type { ComponentProps } from 'react';
+import { useApprovalContext, useResumeSubmit } from './ApprovalContext';
 
-/** The ask card for views outside a message, such as a response review: the chat package's card
- *  with this app's composer answer mode and resume host. */
+type QuestionProps = ComponentProps<typeof Question>;
+
+/** The app's ask card: answered on the card itself, with the draft the approval host keeps. */
 export default function AskUserQuestion(
   props: Omit<PausedQuestionProps, 'answerMode' | 'resumeHost'>,
 ) {
-  const conversationId = useContext(ChatContext)?.conversation?.conversationId;
-  const answerMode = useAskAnswerMode(conversationId);
-  const resumeHost = useChatApprovalHost();
-  return <PausedQuestion {...props} answerMode={answerMode} resumeHost={resumeHost} />;
+  const { getAskAnswerDraft, setAskAnswerDraft } = useApprovalContext();
+  const { submitAskAnswer } = useResumeSubmit();
+  return (
+    <Question
+      {...props}
+      submitAskAnswer={submitAskAnswer}
+      getAskAnswerDraft={getAskAnswerDraft}
+      setAskAnswerDraft={setAskAnswerDraft}
+    />
+  );
 }

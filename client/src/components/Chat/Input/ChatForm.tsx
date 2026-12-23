@@ -88,7 +88,6 @@ import useComposerRestore from '~/hooks/Input/useComposerRestore';
 import { useChatSettings } from '~/Providers/ChatSettingsContext';
 import usePastedTextEdit from '~/hooks/Files/usePastedTextEdit';
 import { useLetibotStop } from '~/hooks/Letibot/useLetibotStop';
-import useAskAnswerMode from '~/hooks/Input/useAskAnswerMode';
 import PersonaVoice from '~/components/Personas/PersonaVoice';
 import { useTargetContext } from '~/Providers/TargetContext';
 import useAttachTarget from '~/hooks/Input/useAttachTarget';
@@ -116,10 +115,9 @@ import store from '~/store';
 
 /**
  * The composer's popovers, dialogs and code-workspace controls render nothing until a trigger
- * (`/`, `@`, `+`, an ask, an approval, a workspace), so they load after the chat has painted
+ * (`/`, `@`, `+`, an approval, a workspace), so they load after the chat has painted
  * instead of with it. Each sits under a null Suspense fallback: it shows nothing either way.
  */
-const AskUserQuestionPopover = lazyWithRecovery(() => import('./AskUserQuestionPopover'));
 const CodeWorkspaceMenu = lazyWithRecovery(() => import('./CodeWorkspaceMenu'));
 const CodeApprovalMenu = lazyWithRecovery(() => import('./CodeApprovalMenu'));
 const PromptsCommand = lazyWithRecovery(() => import('./PromptsCommand'));
@@ -383,14 +381,7 @@ const ChatForm = memo(function ChatForm({
     setIsTextAreaFocused(false);
   }, []);
 
-  const answerMode = useAskAnswerMode(conversationId);
-  const answerPlaceholder = answerMode.batchMode
-    ? localize('com_ui_answer_questions_above')
-    : (answerMode.otherLabel ?? localize('com_ui_something_else'));
-  /** The composer is not a plain chat composer: it either IS this pause's
-   *  answer box, or is locked behind the batch card that owns the answer. A
-   *  collapsed batch is neither, it hands the composer back to the thread. */
-  const composerReserved = answerMode.composerAnswers || answerMode.composerLocked;
+  const textValue = useWatch({ control: methods.control, name: 'text' });
 
   const { consumeDraft, preserveText, settleText } = useAutoSave({
     index,
@@ -399,11 +390,6 @@ const ChatForm = memo(function ChatForm({
     textAreaRef,
     conversationId,
     isSubmitting,
-    // While a question pause is live the composer is the answer box: drafts
-    // swap to the answer's own key, and the conversation draft is restored
-    // when the question resolves.
-    draftId: answerMode.draftId,
-    hasField: !!endpoint,
   });
 
   const {
@@ -517,7 +503,8 @@ const ChatForm = memo(function ChatForm({
     files,
     setFiles,
     textAreaRef,
-    answerModeActive: composerReserved,
+    /* Composer text is always a prompt: a waiting card is answered only on the card. */
+    answerModeActive: false,
   });
   /* Surfaces outside the composer (a steer cancelled from the thread) re-home
      their words through the same guarded restore the queue rail gets as a
@@ -538,7 +525,7 @@ const ChatForm = memo(function ChatForm({
     conversation,
     codeEnvironmentMode: codeWorkspace.mode,
     isSubmitting,
-    answerModeActive: composerReserved,
+    answerModeActive: false,
     composerDisabled: isPreparingFromUrl,
     files,
     setFiles,
@@ -589,32 +576,20 @@ const ChatForm = memo(function ChatForm({
     submitButtonRef,
     setIsScrollable,
     /* Only picks the missing-key placeholder; preparation and answer holds live on the textarea. */
-    disabled: !!requiresKey,
-    playground,
-    // The composer IS the free-form answer box while a question pause is live.
-    placeholder: composerReserved ? answerPlaceholder : placeholder,
+    disabled: disableInputs,
+    placeholder,
     // Enter stays live during a run when it can steer/queue instead of send.
-    allowSubmitWhileGenerating: steering.duringRunActive || answerMode.composerAnswers,
+    allowSubmitWhileGenerating: steering.duringRunActive,
     onDuringRunModifier: steering.duringRunActive ? handleDuringRunModifier : undefined,
-    answerModeActive: answerMode.composerAnswers,
     enterToSend,
   });
 
-  /** Attachments stand in for text only on the normal send path. Answer mode
-   *  hands the composer text straight to the paused run, which answers with
-   *  values and cannot consume files, so an empty draft must stay unsubmittable
-   *  there rather than enabling a button whose submit is silently dropped. */
-  const submittableFileCount = composerReserved ? 0 : files.size;
-  /** Replies to quoted passages are text of the message, so they can go out with nothing else. */
-  const replies = useAtomValue(pendingRepliesByConvoId(conversationId));
-  const hasReplies = !composerReserved && replies.length > 0;
-  /** One menu for the main chat, so split-view doesn't double it, and one for the side chat. */
-  const servesSelection = routed || index === SIDE_CHAT_PANE;
+  const submittableFileCount = files.size;
   const hasInlinePaste = useMemo(() => {
-    if (composerReserved || filesLoading) return false;
+    if (filesLoading) return false;
     for (const file of files.values()) if (isInlineablePastedText(file)) return true;
     return false;
-  }, [composerReserved, filesLoading, files]);
+  }, [filesLoading, files]);
 
   const { ref, ...registerProps } = methods.register('text', {
     required: submittableFileCount === 0 && !hasReplies,
@@ -642,40 +617,20 @@ const ChatForm = memo(function ChatForm({
     }),
     [routed, retargets, hasPromptsAccess, atCommand, slashCommand, attachTarget.canAttach],
   );
-  const { submitText: submitAnswerText } = answerMode;
-  const dictationAnswerModeActive = answerMode.composerAnswers;
-  /** The draft cannot be edited: no key, a non-appendable conversation, a question card holding
-   *  the answer, or a URL prompt still being prepared. Typing, dictation and sending all stop here;
-   *  sending has further gates of its own. */
-  const draftBlocked =
-    disableInputs || isNotAppendable || answerMode.composerLocked || isPreparingFromUrl;
-  const speechDisabled = !speechSettingsInitialized || draftBlocked;
-  /** The same gate `onSubmit` applies: while a question pause is live the
-   * composer IS the answer box, so a dictated turn has to answer it rather
-   * than start a turn the paused run would drop. */
+  const speechDisabled =
+    !speechSettingsInitialized || disableInputs || isNotAppendable || isPreparingFromUrl;
+  /** Dictated text is a prompt like typed text: a waiting card is answered only on the card. */
   const dictationAsk = useCallback<TAskFunction>(
-    (props) => {
-      if (playground) return;
-      if (dictationAnswerModeActive && submitAnswerText(props.text)) {
-        return;
-      }
-      return submitMessage({ text: props.text });
-    },
-    [dictationAnswerModeActive, submitAnswerText, submitMessage, playground],
+    (props) => submitMessage({ text: props.text }),
+    [submitMessage],
   );
   const sendOnRelease = useSendOnRelease();
   const dictation = useDictation({
     ask: dictationAsk,
     duringRunSubmit: steering.duringRunActive ? steering.submitDuringRun : undefined,
     methods,
-    /* Answer mode leaves the run submitting while handing the composer over,
-       which is exactly when speech must still reach it: the send button is
-       enabled on the same terms. */
-    isSubmitting: (isSubmitting && !dictationAnswerModeActive) || answerMode.composerLocked,
-    filesLoading: filesBusy,
-    /* A dictated question answer is cleared by answer mode only after the
-       resume succeeds. A transient failure must leave the transcript intact. */
-    deferComposerReset: dictationAnswerModeActive,
+    isSubmitting,
+    filesLoading,
     disabled: speechDisabled,
     autoSendText,
     handsFree: converses,
@@ -719,7 +674,7 @@ const ChatForm = memo(function ChatForm({
       <Actions
         submitButtonRef={submitButtonRef}
         isSubmitting={isSubmitting}
-        answersAsk={answerMode.composerAnswers}
+        answersAsk={false}
         hasEndpoint={!!endpoint}
         steering={steering}
         isNewConversation={isNewConversation}
@@ -730,7 +685,13 @@ const ChatForm = memo(function ChatForm({
         hasInlinePaste={hasInlinePaste}
         hasReplies={hasReplies}
         sendDisabled={
-          draftBlocked || filesBusy || !target.ready || routePending || !codeWorkspace.canSubmit
+          filesLoading ||
+          isPreparingFromUrl ||
+          disableInputs ||
+          !target.ready ||
+          routePending ||
+          !codeWorkspace.canSubmit ||
+          isNotAppendable
         }
         duringRunDisabled={filesBusy || isPreparingFromUrl}
         showStopButton={showStopButton}
@@ -742,7 +703,6 @@ const ChatForm = memo(function ChatForm({
     ),
     [
       isSubmitting,
-      answerMode.composerAnswers,
       endpoint,
       steering,
       isNewConversation,
@@ -789,7 +749,7 @@ const ChatForm = memo(function ChatForm({
     floating: centerFormOnLanding && !isSubmitting,
   });
 
-  /** Answer mode, then during-run steering or queueing (a run in flight, or a
+  /** During-run steering or queueing (a run in flight or paused on a card, or a
    *  queued follow-up about to start), then an ordinary send: the same route
    *  for typed, dictated, and shortcut-bound submissions. */
   const submitComposerText = useCallback(
@@ -798,7 +758,6 @@ const ChatForm = memo(function ChatForm({
         ? false
         : submitFromComposer(
             {
-              answerMode,
               steering,
               submitMessage: (message) => {
                 const result = submitMessage(message);
@@ -811,7 +770,7 @@ const ChatForm = memo(function ChatForm({
             },
             data,
           ),
-    [answerMode, steering, submitMessage, methods, index, target.ready, routePending, playground],
+    [steering, submitMessage, methods, index, target.ready, routePending],
   );
 
   return (
@@ -938,11 +897,6 @@ const ChatForm = memo(function ChatForm({
               <PersonaMention conversationId={conversationId} textAreaRef={textAreaRef} />
             </Suspense>
           )}
-          {index === 0 && (
-            <Suspense fallback={null}>
-              <AskUserQuestionPopover conversationId={conversationId} textAreaRef={textAreaRef} />
-            </Suspense>
-          )}
           <Suspense fallback={null}>
             <SkillsCommand
               index={index}
@@ -966,7 +920,7 @@ const ChatForm = memo(function ChatForm({
           /* A staged reasoning choice forces the message to queue, and the
            send-now chord then queues too; do not advertise it. */
           canSteer={steering.canSteer && steering.pendingReasoningOverride == null}
-          answerModeActive={answerMode.active}
+          answerModeActive={false}
           uploadingCount={uploadingCount}
           idleActions={idleActions}
         />
@@ -1000,21 +954,14 @@ const ChatForm = memo(function ChatForm({
           textAreaRef={textAreaRef as React.MutableRefObject<HTMLTextAreaElement | null>}
           inputRef={ref}
           dictationActive={dictation.active}
-          locked={answerMode.composerLocked}
+          locked={false}
           ariaLabel={localize('com_ui_message_input')}
           textareaProps={{
             ...registerProps,
-            disabled: draftBlocked,
+            dir: textDirection,
+            disabled: disableInputs || isNotAppendable || isPreparingFromUrl,
             onPaste: handlePaste,
-            onKeyDown: (e) => {
-              // Answer mode consumes option-navigation keys from the
-              // empty composer; everything else follows the normal path.
-              if (answerMode.handleComposerKeyDown(e)) {
-                return;
-              }
-              handleKeyDown(e);
-            },
-            onInput: conversing.end,
+            onKeyDown: handleKeyDown,
             onKeyUp: handleKeyUp,
             onCompositionStart: handleCompositionStart,
             onCompositionEnd: handleCompositionEnd,
