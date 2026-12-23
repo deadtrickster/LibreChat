@@ -390,6 +390,8 @@ jest.mock('@librechat/api', () => ({
   createAgentEventActionRecorder: (...args) => mockCreateAgentEventActionRecorder(...args),
   resolveAgentTurnExecutionPlan: (...args) => mockResolveAgentTurnExecutionPlan(...args),
   isHITLEnabled: (policy) => policy?.enabled === true,
+  isAskUserQuestionAdminDisabled: (config) =>
+    config?.filteredTools?.includes('ask_user_question') === true,
   agentRequestsAskUserQuestion: (agent) =>
     agent?.toolDefinitions?.some((tool) => tool?.name === 'ask_user_question') === true,
   isAgentEventRetentionActive: (expiredAt) =>
