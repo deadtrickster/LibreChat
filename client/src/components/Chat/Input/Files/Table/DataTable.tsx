@@ -321,11 +321,7 @@ const FilesGrid = memo(function FilesGrid({
       )}
       <div
         ref={scrollRef}
-        id="my-files-list"
-        tabIndex={-1}
-        role="region"
-        aria-label={localize('com_nav_my_files')}
-        className="border-border-light relative flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto rounded-md border"
+        className="[container-type:inline-size] relative grid h-full max-h-[calc(100vh-20rem)] min-h-[calc(100vh-20rem)] w-full flex-1 overflow-hidden overflow-x-auto overflow-y-auto rounded-md"
       >
         {!showTableContent ? (
           <Loading />
@@ -436,15 +432,57 @@ const FilesGrid = memo(function FilesGrid({
                     </TableCell>
                   </TableRow>
                 )}
-              </TableBody>
-            </Table>
-            <span role="status" aria-live="polite" className="sr-only">
-              {pagesLoaded > 1 && localize('com_files_loaded', { count: rows.length })}
-            </span>
-            {isError && rows.length > 0 && (
-              <div className="p-2">
-                <Alert variant="error">{localize('com_files_load_error')}</Alert>
-              </div>
+                {virtualRows.map((virtualRow) => {
+                  const row = rows[virtualRow.index];
+                  if (!row) {
+                    return null;
+                  }
+                  return (
+                    <TableRow
+                      key={virtualRow.key}
+                      ref={rowVirtualizer.measureElement}
+                      data-index={virtualRow.index}
+                      aria-rowindex={virtualRow.index + 2}
+                      data-state={row.getIsSelected() && 'selected'}
+                    >
+                      {row.getVisibleCells().map((cell) => {
+                        const size = cell.column.getSize();
+                        const style: Style = {
+                          width: size === Number.MAX_SAFE_INTEGER ? 'auto' : size,
+                        };
+
+                        return (
+                          <TableCell
+                            key={cell.id}
+                            size="compact"
+                            className={cn(
+                              'px-2 text-xs sm:px-4 sm:text-sm [tr[data-disabled=true]_&]:opacity-50',
+                              cell.column.id === 'select' ? 'overflow-visible' : 'overflow-x-auto',
+                            )}
+                            style={style}
+                          >
+                            {flexRender(cell.column.columnDef.cell, cell.getContext())}
+                          </TableCell>
+                        );
+                      })}
+                    </TableRow>
+                  );
+                })}
+                {paddingBottom > 0 && (
+                  <tr aria-hidden="true">
+                    <td colSpan={visibleColumnCount} style={{ height: paddingBottom }} />
+                  </tr>
+                )}
+              </>
+            ) : (
+              <TableRow>
+                <TableCell colSpan={columns.length} className="h-24">
+                  {/* The table can be wider than the scroller; the message stays in view. */}
+                  <div className="sticky start-0 -mx-4 w-[100cqw] text-center">
+                    {localize('com_files_no_results')}
+                  </div>
+                </TableCell>
+              </TableRow>
             )}
             {(hasNextPage || (isError && rows.length > 0)) && (
               <div className="flex justify-center py-2">
