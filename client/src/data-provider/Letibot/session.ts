@@ -6,6 +6,8 @@ import type {
   LetibotModelWhen,
   LetibotModelsResponse,
   LetibotStatusResponse,
+  LetibotVisibilityPayload,
+  LetibotVisibilityResponse,
 } from 'librechat-data-provider';
 
 /**
@@ -21,6 +23,8 @@ export const letibotStatusUrl = (endpoint: string, model: string): string =>
   `${apiBaseUrl()}/api/letibot/status?${query(endpoint, model)}`;
 export const letibotModelUrl = (): string => `${apiBaseUrl()}/api/letibot/model`;
 export const letibotModeUrl = (): string => `${apiBaseUrl()}/api/letibot/mode`;
+export const letibotInterruptUrl = (): string => `${apiBaseUrl()}/api/letibot/interrupt`;
+export const letibotVisibilityUrl = (): string => `${apiBaseUrl()}/api/letibot/visibility`;
 
 export const letibotModelsKey = (endpoint: string, model: string) => [
   QueryKeys.letibotModels,
@@ -72,6 +76,19 @@ export const setLetibotMode = async (payload: LetibotModePayload): Promise<Letib
 
 /** The status bar reads the session this often; the interval pauses while the tab is hidden. */
 export const LETIBOT_STATUS_POLL_MS = 15_000;
+
+/** How often a chat that is in sight says so again, so the daemon's grace never lapses on a person
+ *  who is watching and simply has not typed. */
+export const LETIBOT_VISIBILITY_PING_MS = 60_000;
+
+/**
+ * Report whether this chat's page is in front of a person. A ping owns no cache and no retry: the
+ * next visibility event, the next focus, or the 60 s refresh sends it again, so a failed one is
+ * dropped here rather than queued.
+ */
+export const setLetibotVisibility = (
+  payload: LetibotVisibilityPayload,
+): Promise<LetibotVisibilityResponse> => request.post(letibotVisibilityUrl(), payload);
 
 const sessionQuery = (endpoint: string, model: string, enabled: boolean) => ({
   enabled: enabled && endpoint !== '' && model !== '',
