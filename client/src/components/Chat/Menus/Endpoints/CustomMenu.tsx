@@ -177,10 +177,18 @@ export const CustomMenuItem = React.forwardRef<HTMLDivElement, CustomMenuItemPro
   function CustomMenuItem({ name, value, ...props }, ref) {
     const menu = Ariakit.useMenuContext();
     const searchable = React.useContext(SearchableContext);
+    /* Ariakit reads aria-disabled as disabled and takes the row out of the pointer's reach, so a
+     * press falls through to the list behind it, blurs the combobox and closes the whole picker.
+     * A greyed row that still takes the press does nothing instead, which is what it promises. */
+    const greyedOut =
+      props.disabled === true ||
+      props['aria-disabled'] === true ||
+      props['aria-disabled'] === 'true';
     const defaultProps: CustomMenuItemProps = {
       ref,
       focusOnHover: true,
       blurOnHoverEnd: false,
+      accessibleWhenDisabled: greyedOut,
       ...props,
       className: cn(
         /** Keyboard focus uses the hover surface: the menu sits on
