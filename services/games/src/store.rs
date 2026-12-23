@@ -62,12 +62,27 @@ pub struct MoveRow {
     pub at: i64,
 }
 
+/// One move as the write path sees it: everything a commit needs besides
+/// the match it belongs to.
+#[derive(Debug)]
+pub struct MoveCommit<'a> {
+    pub next_seq: i64,
+    pub snapshot: &'a Value,
+    pub status: &'a str,
+    pub player: &'a str,
+    pub move_name: &'a str,
+    pub args: &'a Value,
+}
+
 pub struct Store {
     conn: Mutex<Connection>,
 }
 
 fn now_ms() -> i64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0)
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or(0)
 }
 
 fn new_id() -> String {
@@ -132,7 +147,9 @@ impl Store {
              );",
         )
         .map_err(|e| format!("init store schema: {e}"))?;
-        Ok(Store { conn: Mutex::new(conn) })
+        Ok(Store {
+            conn: Mutex::new(conn),
+        })
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, Connection> {
@@ -156,7 +173,11 @@ impl Store {
                 "SELECT id, owner, title FROM games WHERE id = ?1",
                 params![id],
                 |r| {
-                    Ok(Game { id: r.get(0)?, owner: r.get(1)?, title: r.get(2)? })
+                    Ok(Game {
+                        id: r.get(0)?,
+                        owner: r.get(1)?,
+                        title: r.get(2)?,
+                    })
                 },
             )
             .optional()
@@ -186,11 +207,7 @@ impl Store {
         Ok(n)
     }
 
-    pub fn get_version(
-        &self,
-        game_id: &str,
-        n: i64,
-    ) -> Result<Option<(String, String)>, String> {
+    pub fn get_version(&self, game_id: &str, n: i64) -> Result<Option<(String, String)>, String> {
         self.lock()
             .query_row(
                 "SELECT rules_js, view_js FROM versions WHERE game_id = ?1 AND n = ?2",
@@ -218,10 +235,15 @@ impl Store {
             .map_err(|e| format!("list versions: {e}"))?;
         let rows = stmt
             .query_map(params![game_id], |r| {
-                Ok(VersionInfo { n: r.get(0)?, note: r.get(1)?, created_at: r.get(2)? })
+                Ok(VersionInfo {
+                    n: r.get(0)?,
+                    note: r.get(1)?,
+                    created_at: r.get(2)?,
+                })
             })
             .map_err(|e| format!("list versions: {e}"))?;
-        rows.collect::<Result<_, _>>().map_err(|e| format!("list versions: {e}"))
+        rows.collect::<Result<_, _>>()
+            .map_err(|e| format!("list versions: {e}"))
     }
 
     pub fn create_match(
@@ -234,7 +256,9 @@ impl Store {
     ) -> Result<String, String> {
         let id = new_id();
         let mut conn = self.lock();
-        let tx = conn.transaction().map_err(|e| format!("create match: {e}"))?;
+        let tx = conn
+            .transaction()
+            .map_err(|e| format!("create match: {e}"))?;
         tx.execute(
             "INSERT INTO matches(id, game_id, version, status, options, seed, seq, snapshot_json, created_at, updated_at)
              VALUES (?1, ?2, ?3, 'lobby', ?4, ?5, 0, NULL, ?6, ?6)",
@@ -297,23 +321,23 @@ impl Store {
 
     /// The one write path a move takes: bump `seq`, store the snapshot,
     /// append the move row, in a single transaction.
-    pub fn commit_move(
-        &self,
-        id: &str,
-        next_seq: i64,
-        snapshot: &Value,
-        status: &str,
-        player: &str,
-        move_name: &str,
-        args: &Value,
-    ) -> Result<(), String> {
+    pub fn commit_move(&self, id: &str, move_row: &MoveCommit<'_>) -> Result<(), String> {
         let mut conn = self.lock();
-        let tx = conn.transaction().map_err(|e| format!("commit move: {e}"))?;
+        let tx = conn
+            .transaction()
+            .map_err(|e| format!("commit move: {e}"))?;
         let n = tx
             .execute(
                 "UPDATE matches SET seq = ?2, snapshot_json = ?3, status = ?4, updated_at = ?5
                  WHERE id = ?1 AND seq = ?6",
-                params![id, next_seq, snapshot.to_string(), status, now_ms(), next_seq - 1],
+                params![
+                    id,
+                    move_row.next_seq,
+                    move_row.snapshot.to_string(),
+                    move_row.status,
+                    now_ms(),
+                    move_row.next_seq - 1
+                ],
             )
             .map_err(|e| format!("commit move: {e}"))?;
         if n != 1 {
@@ -321,7 +345,7 @@ impl Store {
         }
         tx.execute(
             "INSERT INTO moves(match_id, seq, player, move_name, args_json, at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-            params![id, next_seq, player, move_name, args.to_string(), now_ms()],
+            params![id, move_row.next_seq, move_row.player, move_row.move_name, move_row.args.to_string(), now_ms()],
         )
         .map_err(|e| format!("append move: {e}"))?;
         tx.commit().map_err(|e| format!("commit move: {e}"))?;
@@ -370,12 +394,15 @@ impl Store {
                 })
             })
             .map_err(|e| format!("list seats: {e}"))?;
-        rows.collect::<Result<_, _>>().map_err(|e| format!("list seats: {e}"))
+        rows.collect::<Result<_, _>>()
+            .map_err(|e| format!("list seats: {e}"))
     }
 
     pub fn seat_for_user(&self, match_id: &str, user_id: &str) -> Result<Option<Seat>, String> {
         let seats = self.list_seats(match_id)?;
-        Ok(seats.into_iter().find(|s| s.user_id.as_deref() == Some(user_id)))
+        Ok(seats
+            .into_iter()
+            .find(|s| s.user_id.as_deref() == Some(user_id)))
     }
 
     /// Claim an empty human seat. Refuses a seat that is taken or is a cpu
@@ -427,10 +454,16 @@ impl Store {
         let rows = stmt
             .query_map(params![match_id], |r| {
                 let args: String = r.get(3)?;
-                Ok((r.get(0)?, r.get(1)?, r.get(2)?, serde_json::from_str(&args).unwrap_or(Value::Null)))
+                Ok((
+                    r.get(0)?,
+                    r.get(1)?,
+                    r.get(2)?,
+                    serde_json::from_str(&args).unwrap_or(Value::Null),
+                ))
             })
             .map_err(|e| format!("move log: {e}"))?;
-        rows.collect::<Result<_, _>>().map_err(|e| format!("move log: {e}"))
+        rows.collect::<Result<_, _>>()
+            .map_err(|e| format!("move log: {e}"))
     }
 }
 
@@ -471,8 +504,18 @@ mod tests {
     fn version_numbers_increment() {
         let (store, dir) = temp_store();
         let g = store.create_game("alex", "Tic tac toe").unwrap();
-        assert_eq!(store.add_version(&g, "const game = 1;", "", "first").unwrap(), 1);
-        assert_eq!(store.add_version(&g, "const game = 2;", "", "second").unwrap(), 2);
+        assert_eq!(
+            store
+                .add_version(&g, "const game = 1;", "", "first")
+                .unwrap(),
+            1
+        );
+        assert_eq!(
+            store
+                .add_version(&g, "const game = 2;", "", "second")
+                .unwrap(),
+            2
+        );
         assert_eq!(store.latest_version(&g).unwrap(), Some(2));
         let (rules, _) = store.get_version(&g, 1).unwrap().unwrap();
         assert_eq!(rules, "const game = 1;");
@@ -484,18 +527,48 @@ mod tests {
         let (store, dir) = temp_store();
         let g = store.create_game("alex", "Tic tac toe").unwrap();
         store.add_version(&g, "const game = 1;", "", "").unwrap();
-        let seats = vec![Seat { player: "p0".into(), kind: "human".into(), user_id: Some("alex".into()), level: None, name: "Alex".into() }];
-        let m = store.create_match(&g, 1, &serde_json::json!({}), new_seed(), &seats).unwrap();
-        store.start_match(&m, &serde_json::json!({"public": {}})).unwrap();
+        let seats = vec![Seat {
+            player: "p0".into(),
+            kind: "human".into(),
+            user_id: Some("alex".into()),
+            level: None,
+            name: "Alex".into(),
+        }];
+        let m = store
+            .create_match(&g, 1, &serde_json::json!({}), new_seed(), &seats)
+            .unwrap();
         store
-            .commit_move(&m, 1, &serde_json::json!({"public": {"board": [1]}}), "playing", "p0", "play", &serde_json::json!({"cell": 0}))
+            .start_match(&m, &serde_json::json!({"public": {}}))
+            .unwrap();
+        store
+            .commit_move(
+                &m,
+                &MoveCommit {
+                    next_seq: 1,
+                    snapshot: &serde_json::json!({"public": {"board": [1]}}),
+                    status: "playing",
+                    player: "p0",
+                    move_name: "play",
+                    args: &serde_json::json!({"cell": 0}),
+                },
+            )
             .unwrap();
         let match_row = store.get_match(&m).unwrap().unwrap();
         assert_eq!(match_row.seq, 1);
         assert_eq!(match_row.status, "playing");
         // A stale commit at the same seq is refused, not applied twice.
         assert!(store
-            .commit_move(&m, 1, &serde_json::json!({"public": {}}), "playing", "p0", "play", &serde_json::json!({}))
+            .commit_move(
+                &m,
+                &MoveCommit {
+                    next_seq: 1,
+                    snapshot: &serde_json::json!({"public": {}}),
+                    status: "playing",
+                    player: "p0",
+                    move_name: "play",
+                    args: &serde_json::json!({}),
+                },
+            )
             .is_err());
         let log = store.move_log(&m).unwrap();
         assert_eq!(log.len(), 1);

@@ -153,7 +153,11 @@ fn build_payload(call: Call<'_>) -> (&'static str, String) {
             })
             .to_string(),
         ),
-        Call::Bot { state, player, level } => (
+        Call::Bot {
+            state,
+            player,
+            level,
+        } => (
             "bot",
             serde_json::json!({
                 "state_json": state.to_string(),
@@ -265,38 +269,43 @@ fn run_isolated(
     let started = Instant::now();
     rt.set_interrupt_handler(Some(Box::new(move || started.elapsed() > deadline)));
 
-    let result = Context::full(&rt).map_err(|e| EngineError::Crash(format!("sandbox: {e}"))).and_then(|ctx| {
-        ctx.with(|ctx| {
-            ctx.eval::<JsValue, _>(format!("globalThis.__seed = {seed};\n{PRELUDE}"))
-                .map_err(|e| classify(&ctx, &e, true, deadline))?;
-            let mut rules_opts = EvalOptions::default();
-            rules_opts.filename = Some("rules.js".to_owned());
-            ctx.eval_with_options::<JsValue, _>(src, rules_opts)
-                .map_err(|e| classify(&ctx, &e, true, deadline))?;
-            ctx.eval::<JsValue, _>(HARNESS)
-                .map_err(|e| classify(&ctx, &e, true, deadline))?;
+    let result = Context::full(&rt)
+        .map_err(|e| EngineError::Crash(format!("sandbox: {e}")))
+        .and_then(|ctx| {
+            ctx.with(|ctx| {
+                ctx.eval::<JsValue, _>(format!("globalThis.__seed = {seed};\n{PRELUDE}"))
+                    .map_err(|e| classify(&ctx, &e, true, deadline))?;
+                let mut rules_opts = EvalOptions::default();
+                rules_opts.filename = Some("rules.js".to_owned());
+                ctx.eval_with_options::<JsValue, _>(src, rules_opts)
+                    .map_err(|e| classify(&ctx, &e, true, deadline))?;
+                ctx.eval::<JsValue, _>(HARNESS)
+                    .map_err(|e| classify(&ctx, &e, true, deadline))?;
 
-            let invoke: Function = ctx
-                .globals()
-                .get("__invoke")
-                .map_err(|e| EngineError::BadRules(format!("sandbox harness: {e}")))?;
-            let out: String = match invoke.call((kind, payload)) {
-                Ok(s) => s,
-                Err(e) => return Err(classify(&ctx, &e, false, deadline)),
-            };
-            // A rules crash after the deadline reads as a crash string;
-            // classify on the wire value.
-            let value: Value = serde_json::from_str(&out)
-                .map_err(|e| EngineError::Crash(format!("rules returned something JSON cannot carry: {e}")))?;
-            if let Some(msg) = invalid_tag(&value) {
-                return Err(EngineError::Invalid(msg));
-            }
-            if started.elapsed() > deadline {
-                return Err(EngineError::Timeout { limit_ms: deadline.as_millis() as u64 });
-            }
-            Ok(value)
-        })
-    });
+                let invoke: Function = ctx
+                    .globals()
+                    .get("__invoke")
+                    .map_err(|e| EngineError::BadRules(format!("sandbox harness: {e}")))?;
+                let out: String = match invoke.call((kind, payload)) {
+                    Ok(s) => s,
+                    Err(e) => return Err(classify(&ctx, &e, false, deadline)),
+                };
+                // A rules crash after the deadline reads as a crash string;
+                // classify on the wire value.
+                let value: Value = serde_json::from_str(&out).map_err(|e| {
+                    EngineError::Crash(format!("rules returned something JSON cannot carry: {e}"))
+                })?;
+                if let Some(msg) = invalid_tag(&value) {
+                    return Err(EngineError::Invalid(msg));
+                }
+                if started.elapsed() > deadline {
+                    return Err(EngineError::Timeout {
+                        limit_ms: deadline.as_millis() as u64,
+                    });
+                }
+                Ok(value)
+            })
+        });
 
     rt.set_interrupt_handler(None);
     result
@@ -327,12 +336,15 @@ fn classify(
     // QuickJS' interrupt throws "interrupted"; the post-call clock check in
     // the caller catches a rules file that throws that word itself.
     if lower.contains("interrupted") {
-        return EngineError::Timeout { limit_ms: deadline.as_millis() as u64 };
+        return EngineError::Timeout {
+            limit_ms: deadline.as_millis() as u64,
+        };
     }
     if lower.contains("out of memory") || matches!(err, rquickjs::Error::Allocation) {
         return EngineError::Memory;
     }
-    if lower.contains("stack overflow") {
+    // QuickJS has used both wordings for the same throw across versions.
+    if lower.contains("stack overflow") || lower.contains("call stack") {
         return EngineError::Stack;
     }
     if is_eval {
@@ -358,7 +370,10 @@ fn exception_text(thrown: &JsValue) -> String {
     if let Some(obj) = thrown.as_object() {
         if let Some(stack) = obj.get::<_, Option<String>>("stack").ok().flatten() {
             if let Some(frame) = stack.lines().find(|l| l.contains("rules.js")) {
-                text.push_str(&format!(" (at line {})", frame.rsplit(':').nth(1).unwrap_or("?")));
+                text.push_str(&format!(
+                    " (at line {})",
+                    frame.rsplit(':').nth(1).unwrap_or("?")
+                ));
             }
         }
     }

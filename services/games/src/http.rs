@@ -26,13 +26,17 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use tokio::sync::broadcast;
 
-use crate::bots;
-use crate::error::EngineError;
+use crate::bots::{self, Progress};
 use crate::engine::{Call, Engine, GameMeta, MOVE_DEADLINE, SLOW_DEADLINE, STATE_LIMIT_BYTES};
+use crate::error::EngineError;
 use crate::rng;
-use crate::store::{JoinOutcome, Match, Seat, Store};
+use crate::store::{JoinOutcome, Match, MoveCommit, Seat, Store};
 use crate::stream::Hub;
 use crate::views;
+
+/// Compiled games keyed by (game, version). Versions are immutable, so an
+/// entry never goes stale and one compile serves every later move.
+type CompiledCache = HashMap<(String, i64), Arc<CompiledGame>>;
 
 /// Shared state: everything is cheap to clone (Arcs).
 #[derive(Clone)]
@@ -43,18 +47,26 @@ pub struct AppState {
     /// One queue per match: moves apply one at a time, in order.
     queues: Arc<Mutex<HashMap<String, Arc<std::sync::Mutex<()>>>>>,
     /// Compiled meta + schema validators, keyed by (game, version).
-    /// Versions are immutable, so a cache entry never goes stale.
-    compiled: Arc<Mutex<HashMap<(String, i64), Arc<CompiledGame>>>>,
+    compiled: Arc<Mutex<CompiledCache>>,
 }
 
 impl AppState {
     pub fn new(store: Arc<Store>, hub: Arc<Hub>, engine: Arc<Engine>) -> Self {
-        AppState { store, hub, engine, queues: Arc::new(Mutex::new(HashMap::new())), compiled: Arc::new(Mutex::new(HashMap::new())) }
+        AppState {
+            store,
+            hub,
+            engine,
+            queues: Arc::new(Mutex::new(HashMap::new())),
+            compiled: Arc::new(Mutex::new(HashMap::new())),
+        }
     }
 
     fn queue(&self, match_id: &str) -> Arc<std::sync::Mutex<()>> {
         let mut q = self.queues.lock().unwrap_or_else(|p| p.into_inner());
-        Arc::clone(q.entry(match_id.to_owned()).or_insert_with(|| Arc::new(std::sync::Mutex::new(()))))
+        Arc::clone(
+            q.entry(match_id.to_owned())
+                .or_insert_with(|| Arc::new(std::sync::Mutex::new(()))),
+        )
     }
 }
 
@@ -67,7 +79,10 @@ pub struct ApiError {
 
 impl ApiError {
     fn new(status: StatusCode, message: impl Into<String>) -> Self {
-        ApiError { status, body: json!({ "error": message.into() }) }
+        ApiError {
+            status,
+            body: json!({ "error": message.into() }),
+        }
     }
     fn bad(message: impl Into<String>) -> Self {
         Self::new(StatusCode::BAD_REQUEST, message)
@@ -85,7 +100,10 @@ impl ApiError {
         Self::new(StatusCode::CONFLICT, message)
     }
     fn conflict_seq(message: impl Into<String>, seq: i64) -> Self {
-        ApiError { status: StatusCode::CONFLICT, body: json!({ "error": message.into(), "seq": seq }) }
+        ApiError {
+            status: StatusCode::CONFLICT,
+            body: json!({ "error": message.into(), "seq": seq }),
+        }
     }
     fn internal(message: impl Into<String>) -> Self {
         Self::new(StatusCode::INTERNAL_SERVER_ERROR, message)
@@ -117,25 +135,43 @@ pub struct CompiledGame {
 
 /// Compile a rules file's shape into routing + validation data.
 pub fn compile_game(engine: &Engine, rules_js: &str) -> Result<Arc<CompiledGame>, EngineError> {
-    let meta_val = engine.call(rules_js, rng::derive(0, -1, "meta"), SLOW_DEADLINE, Call::Meta)?;
-    let meta: GameMeta = serde_json::from_value(meta_val)
-        .map_err(|e| EngineError::BadRules(format!("the engine reported a broken game shape: {e}")))?;
-    if !(1..=4).contains(&meta.players.min) || !(1..=4).contains(&meta.players.max) || meta.players.min > meta.players.max {
+    let meta_val = engine
+        .call(
+            rules_js,
+            rng::derive(0, -1, "meta"),
+            SLOW_DEADLINE,
+            Call::Meta,
+        )
+        // A throw while reading the shape is not a crash in play: the file
+        // is not a game, and the author needs to hear it that way.
+        .map_err(|e| match e {
+            EngineError::Crash(m) => EngineError::BadRules(m),
+            other => other,
+        })?;
+    let meta: GameMeta = serde_json::from_value(meta_val).map_err(|e| {
+        EngineError::BadRules(format!("the engine reported a broken game shape: {e}"))
+    })?;
+    if !(1..=4).contains(&meta.players.min)
+        || !(1..=4).contains(&meta.players.max)
+        || meta.players.min > meta.players.max
+    {
         return Err(EngineError::BadRules(
             "game.players must satisfy 1 <= min <= max <= 4".into(),
         ));
     }
     let mut validators = HashMap::new();
     for (name, mv) in &meta.moves {
-        let v = jsonschema::validator_for(&mv.args)
-            .map_err(|e| EngineError::BadRules(format!("game.moves.{name}.args is not a valid JSON Schema: {e}")))?;
+        let v = jsonschema::validator_for(&mv.args).map_err(|e| {
+            EngineError::BadRules(format!(
+                "game.moves.{name}.args is not a valid JSON Schema: {e}"
+            ))
+        })?;
         validators.insert(name.clone(), v);
     }
     let options_validator = match &meta.options {
-        Some(schema) => Some(
-            jsonschema::validator_for(schema)
-                .map_err(|e| EngineError::BadRules(format!("game.options is not a valid JSON Schema: {e}")))?,
-        ),
+        Some(schema) => Some(jsonschema::validator_for(schema).map_err(|e| {
+            EngineError::BadRules(format!("game.options is not a valid JSON Schema: {e}"))
+        })?),
         None => None,
     };
     let move_names: Vec<String> = {
@@ -143,38 +179,71 @@ pub fn compile_game(engine: &Engine, rules_js: &str) -> Result<Arc<CompiledGame>
         v.sort();
         v
     };
-    Ok(Arc::new(CompiledGame { meta, validators, options_validator, move_names }))
+    Ok(Arc::new(CompiledGame {
+        meta,
+        validators,
+        options_validator,
+        move_names,
+    }))
 }
 
 impl AppState {
     /// Compiled game for a match's pinned version, from cache or fresh.
     fn compiled(&self, game_id: &str, version: i64) -> Result<Arc<CompiledGame>, ApiError> {
         let key = (game_id.to_owned(), version);
-        if let Some(cg) = self.compiled.lock().unwrap_or_else(|p| p.into_inner()).get(&key) {
+        if let Some(cg) = self
+            .compiled
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .get(&key)
+        {
             return Ok(Arc::clone(cg));
         }
-        let (rules_js, _) = self
-            .store
-            .get_version(game_id, version)?
-            .ok_or_else(|| ApiError::internal(format!("match points at version {version} of game {game_id}, which is gone")))?;
-        let cg = compile_game(&self.engine, &rules_js)
-            .map_err(|e| ApiError::internal(format!("version {version} of game {game_id} no longer compiles: {}", e.action_message())))?;
-        self.compiled.lock().unwrap_or_else(|p| p.into_inner()).insert(key, Arc::clone(&cg));
+        let (rules_js, _) = self.store.get_version(game_id, version)?.ok_or_else(|| {
+            ApiError::internal(format!(
+                "match points at version {version} of game {game_id}, which is gone"
+            ))
+        })?;
+        let cg = compile_game(&self.engine, &rules_js).map_err(|e| {
+            ApiError::internal(format!(
+                "version {version} of game {game_id} no longer compiles: {}",
+                e.action_message()
+            ))
+        })?;
+        self.compiled
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .insert(key, Arc::clone(&cg));
         Ok(cg)
     }
 
     /// Everything a created/updated game file must pass before it is
     /// accepted, in order, each failure one sentence.
-    fn validate_for_create(&self, rules_js: &str) -> Result<(Arc<CompiledGame>, Vec<String>), ApiError> {
+    fn validate_for_create(
+        &self,
+        rules_js: &str,
+    ) -> Result<(Arc<CompiledGame>, Vec<String>), ApiError> {
         let cg = compile_game(&self.engine, rules_js).map_err(ApiError::engine)?;
-        let mut checks = vec!["parses".to_string(), "meta ok".to_string(), "move schemas compile".to_string()];
+        let mut checks = vec![
+            "parses".to_string(),
+            "meta ok".to_string(),
+            "move schemas compile".to_string(),
+        ];
         // Setup smoke test with the smallest legal seat count and no options.
         let players: Vec<String> = (0..cg.meta.players.min).map(|i| format!("p{i}")).collect();
         let options = json!({});
         let seed = rng::derive(0, -1, "setup");
         let state = self
             .engine
-            .call(rules_js, seed, SLOW_DEADLINE, Call::Setup { players: &players, options: &options })
+            .call(
+                rules_js,
+                seed,
+                SLOW_DEADLINE,
+                Call::Setup {
+                    players: &players,
+                    options: &options,
+                },
+            )
             .map_err(ApiError::engine)?;
         check_state_shape(&state, "game.setup").map_err(ApiError::bad)?;
         checks.push("setup returns a state with public".to_string());
@@ -305,26 +374,53 @@ pub fn router(state: AppState) -> Router {
 
 // ------------------------------------------------------------ games: CRUD
 
-async fn create_game(State(st): State<AppState>, headers: HeaderMap, Json(req): Json<CreateGameReq>) -> Result<Response, ApiError> {
+async fn create_game(
+    State(st): State<AppState>,
+    headers: HeaderMap,
+    Json(req): Json<CreateGameReq>,
+) -> Result<Response, ApiError> {
     let user = user_id(&headers)?;
     if req.title.trim().is_empty() {
-        return Err(ApiError::bad("title is required: give the game a short name"));
+        return Err(ApiError::bad(
+            "title is required: give the game a short name",
+        ));
     }
     if req.rules_js.trim().is_empty() {
-        return Err(ApiError::bad("rules_js is required: the game needs its rules file"));
+        return Err(ApiError::bad(
+            "rules_js is required: the game needs its rules file",
+        ));
     }
     let (cg, checks) = st.validate_for_create(&req.rules_js)?;
     let game_id = st.store.create_game(&user, req.title.trim())?;
-    let version = st.store.add_version(&game_id, &req.rules_js, &req.view_js, "initial")?;
-    st.compiled.lock().unwrap_or_else(|p| p.into_inner()).insert((game_id.clone(), version), cg);
-    Ok((StatusCode::CREATED, Json(json!({ "game_id": game_id, "version": version, "checks": checks }))).into_response())
+    let version = st
+        .store
+        .add_version(&game_id, &req.rules_js, &req.view_js, "initial")?;
+    st.compiled
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .insert((game_id.clone(), version), cg);
+    Ok((
+        StatusCode::CREATED,
+        Json(json!({ "game_id": game_id, "version": version, "checks": checks })),
+    )
+        .into_response())
 }
 
-async fn add_version(State(st): State<AppState>, Path(game_id): Path<String>, headers: HeaderMap, Json(req): Json<AddVersionReq>) -> Result<Response, ApiError> {
+async fn add_version(
+    State(st): State<AppState>,
+    Path(game_id): Path<String>,
+    headers: HeaderMap,
+    Json(req): Json<AddVersionReq>,
+) -> Result<Response, ApiError> {
     let user = user_id(&headers)?;
-    let game = st.store.get_game(&game_id)?.ok_or_else(|| ApiError::not_found(format!("no game {game_id}")))?;
+    let game = st
+        .store
+        .get_game(&game_id)?
+        .ok_or_else(|| ApiError::not_found(format!("no game {game_id}")))?;
     if game.owner != user {
-        return Err(ApiError::forbidden(format!("only the author can change game {game_id}; it belongs to another user")));
+        return Err(ApiError::forbidden(format!(
+            "only the author can change game {game_id}; it belongs to another user"
+        )));
     }
     let latest = st
         .store
@@ -337,16 +433,31 @@ async fn add_version(State(st): State<AppState>, Path(game_id): Path<String>, he
     let rules_js = req.rules_js.unwrap_or(prev_rules);
     let view_js = req.view_js.unwrap_or(prev_view);
     let (cg, checks) = st.validate_for_create(&rules_js)?;
-    let version = st.store.add_version(&game_id, &rules_js, &view_js, &req.note)?;
-    st.compiled.lock().unwrap_or_else(|p| p.into_inner()).insert((game_id.clone(), version), cg);
+    let version = st
+        .store
+        .add_version(&game_id, &rules_js, &view_js, &req.note)?;
+    st.compiled
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .insert((game_id.clone(), version), cg);
     Ok(Json(json!({ "game_id": game_id, "version": version, "checks": checks })).into_response())
 }
 
-async fn get_game(State(st): State<AppState>, Path(game_id): Path<String>, headers: HeaderMap, Query(q): Query<GameQuery>) -> Result<Response, ApiError> {
+async fn get_game(
+    State(st): State<AppState>,
+    Path(game_id): Path<String>,
+    headers: HeaderMap,
+    Query(q): Query<GameQuery>,
+) -> Result<Response, ApiError> {
     let user = user_id(&headers)?;
-    let game = st.store.get_game(&game_id)?.ok_or_else(|| ApiError::not_found(format!("no game {game_id}")))?;
+    let game = st
+        .store
+        .get_game(&game_id)?
+        .ok_or_else(|| ApiError::not_found(format!("no game {game_id}")))?;
     if game.owner != user {
-        return Err(ApiError::forbidden(format!("game {game_id} is not yours and not shared with you")));
+        return Err(ApiError::forbidden(format!(
+            "game {game_id} is not yours and not shared with you"
+        )));
     }
     let version = match q.version {
         Some(v) => v,
@@ -366,12 +477,22 @@ async fn get_game(State(st): State<AppState>, Path(game_id): Path<String>, heade
 
 // ------------------------------------------------------------- matches
 
-async fn create_match(State(st): State<AppState>, Path(game_id): Path<String>, headers: HeaderMap, Json(req): Json<CreateMatchReq>) -> Result<Response, ApiError> {
+async fn create_match(
+    State(st): State<AppState>,
+    Path(game_id): Path<String>,
+    headers: HeaderMap,
+    Json(req): Json<CreateMatchReq>,
+) -> Result<Response, ApiError> {
     let _user = user_id(&headers)?;
-    st.store.get_game(&game_id)?.ok_or_else(|| ApiError::not_found(format!("no game {game_id}")))?;
+    st.store
+        .get_game(&game_id)?
+        .ok_or_else(|| ApiError::not_found(format!("no game {game_id}")))?;
     let version = match req.version {
         Some(v) => v,
-        None => st.store.latest_version(&game_id)?.ok_or_else(|| ApiError::bad("game has no versions to play: create one first"))?,
+        None => st
+            .store
+            .latest_version(&game_id)?
+            .ok_or_else(|| ApiError::bad("game has no versions to play: create one first"))?,
     };
     let cg = st.compiled(&game_id, version)?;
     if req.seats.is_empty() {
@@ -380,16 +501,23 @@ async fn create_match(State(st): State<AppState>, Path(game_id): Path<String>, h
             cg.meta.players.min, cg.meta.players.max
         )));
     }
-    if (req.seats.len() as i64) < cg.meta.players.min || (req.seats.len() as i64) > cg.meta.players.max {
+    if (req.seats.len() as i64) < cg.meta.players.min
+        || (req.seats.len() as i64) > cg.meta.players.max
+    {
         return Err(ApiError::bad(format!(
             "this game takes {} to {} seats, you asked for {}",
-            cg.meta.players.min, cg.meta.players.max, req.seats.len()
+            cg.meta.players.min,
+            cg.meta.players.max,
+            req.seats.len()
         )));
     }
     let options = req.options.clone().unwrap_or_else(|| json!({}));
     if let Some(v) = &cg.options_validator {
         if let Err(e) = v.validate(&options) {
-            return Err(ApiError::bad(format!("match options do not match the game's options schema: {}", summarize(e))));
+            return Err(ApiError::bad(format!(
+                "match options do not match the game's options schema: {}",
+                summarize(e)
+            )));
         }
     }
     let mut seats = Vec::new();
@@ -402,7 +530,9 @@ async fn create_match(State(st): State<AppState>, Path(game_id): Path<String>, h
         }
         if let Some(level) = s.level {
             if !(1..=4).contains(&level) {
-                return Err(ApiError::bad(format!("cpu level must be 1 to 4, got {level}")));
+                return Err(ApiError::bad(format!(
+                    "cpu level must be 1 to 4, got {level}"
+                )));
             }
         }
         let name = s.name.clone().unwrap_or_else(|| match s.kind.as_str() {
@@ -417,13 +547,25 @@ async fn create_match(State(st): State<AppState>, Path(game_id): Path<String>, h
             name,
         });
     }
-    let match_id = st.store.create_match(&game_id, version, &options, crate::store::new_seed(), &seats)?;
-    let all_claimed = seats.iter().all(|s| s.kind != "human" || s.user_id.is_some());
+    let match_id = st.store.create_match(
+        &game_id,
+        version,
+        &options,
+        crate::store::new_seed(),
+        &seats,
+    )?;
+    let all_claimed = seats
+        .iter()
+        .all(|s| s.kind != "human" || s.user_id.is_some());
     let mut status = "lobby".to_string();
     if all_claimed {
         status = try_start(&st, &match_id)?.unwrap_or_else(|| "lobby".to_string());
     }
-    Ok((StatusCode::CREATED, Json(json!({ "match_id": match_id, "status": status }))).into_response())
+    Ok((
+        StatusCode::CREATED,
+        Json(json!({ "match_id": match_id, "status": status })),
+    )
+        .into_response())
 }
 
 /// Start a fully-claimed lobby match: run `setup`, store the seq-0
@@ -438,7 +580,10 @@ fn try_start(st: &AppState, match_id: &str) -> Result<Option<String>, ApiError> 
         return Ok(Some(m.status));
     }
     let seats = st.store.list_seats(match_id)?;
-    if seats.iter().any(|s| s.kind == "human" && s.user_id.is_none()) {
+    if seats
+        .iter()
+        .any(|s| s.kind == "human" && s.user_id.is_none())
+    {
         return Ok(None);
     }
     let cg = st.compiled(&m.game_id, m.version)?;
@@ -446,27 +591,47 @@ fn try_start(st: &AppState, match_id: &str) -> Result<Option<String>, ApiError> 
     let seed = rng::derive(m.seed, -1, "setup");
     let state = st
         .engine
-        .call(&current_rules(st, &m)?, seed, SLOW_DEADLINE, Call::Setup { players: &players, options: &m.options })
+        .call(
+            &current_rules(st, &m)?,
+            seed,
+            SLOW_DEADLINE,
+            Call::Setup {
+                players: &players,
+                options: &m.options,
+            },
+        )
         .map_err(ApiError::engine)?;
     check_state_shape(&state, "game.setup").map_err(ApiError::bad)?;
     st.store.start_match(match_id, &state)?;
     st.hub.publish(match_id, 0);
     // The game may open on a cpu seat: let bots move before anyone answers.
-    let mut seq = 0i64;
-    let mut status = "playing".to_string();
-    let mut state = state;
-    bots::advance(st, match_id, m.seed, &cg, &seats, &mut state, &mut seq, &mut status);
-    Ok(Some(status))
+    let mut prog = Progress {
+        state,
+        seq: 0,
+        status: "playing".to_string(),
+    };
+    bots::advance(st, match_id, &cg, &seats, &mut prog);
+    Ok(Some(prog.status))
 }
 
 fn current_rules(st: &AppState, m: &Match) -> Result<String, ApiError> {
     st.store
         .get_version(&m.game_id, m.version)?
         .map(|(rules, _)| rules)
-        .ok_or_else(|| ApiError::internal(format!("version {} of game {} is gone", m.version, m.game_id)))
+        .ok_or_else(|| {
+            ApiError::internal(format!(
+                "version {} of game {} is gone",
+                m.version, m.game_id
+            ))
+        })
 }
 
-async fn join(State(st): State<AppState>, Path(match_id): Path<String>, headers: HeaderMap, Json(req): Json<JoinReq>) -> Result<Response, ApiError> {
+async fn join(
+    State(st): State<AppState>,
+    Path(match_id): Path<String>,
+    headers: HeaderMap,
+    Json(req): Json<JoinReq>,
+) -> Result<Response, ApiError> {
     let user = user_id(&headers)?;
     // The pipeline for a match is its queue; joining starts the match, so
     // it takes the same lock a move would.
@@ -474,9 +639,14 @@ async fn join(State(st): State<AppState>, Path(match_id): Path<String>, headers:
     let st2 = st.clone();
     let out = tokio::task::spawn_blocking(move || -> Result<Value, ApiError> {
         let _g = queue.lock().unwrap_or_else(|p| p.into_inner());
-        let m = st2.store.get_match(&match_id)?.ok_or_else(|| ApiError::not_found(format!("no match {match_id}")))?;
+        let m = st2
+            .store
+            .get_match(&match_id)?
+            .ok_or_else(|| ApiError::not_found(format!("no match {match_id}")))?;
         if m.status != "lobby" {
-            return Err(ApiError::conflict("the match has already started: no seat is open; ask for a new match"));
+            return Err(ApiError::conflict(
+                "the match has already started: no seat is open; ask for a new match",
+            ));
         }
         let name = req.name.unwrap_or_else(|| user.clone());
         let outcome = st2.store.join_seat(&match_id, &req.seat, &user, &name)?;
@@ -484,10 +654,20 @@ async fn join(State(st): State<AppState>, Path(match_id): Path<String>, headers:
             JoinOutcome::NoSuchSeat => {
                 let seats = st2.store.list_seats(&match_id)?;
                 let ids: Vec<&str> = seats.iter().map(|s| s.player.as_str()).collect();
-                Err(ApiError::not_found(format!("no seat \"{}\" in this match: seats are {}", req.seat, ids.join(", "))))
+                Err(ApiError::not_found(format!(
+                    "no seat \"{}\" in this match: seats are {}",
+                    req.seat,
+                    ids.join(", ")
+                )))
             }
-            JoinOutcome::NotHuman => Err(ApiError::bad(format!("seat {} is a computer seat: the game's bot plays it", req.seat))),
-            JoinOutcome::Taken => Err(ApiError::conflict(format!("seat {} is taken by another user", req.seat))),
+            JoinOutcome::NotHuman => Err(ApiError::bad(format!(
+                "seat {} is a computer seat: the game's bot plays it",
+                req.seat
+            ))),
+            JoinOutcome::Taken => Err(ApiError::conflict(format!(
+                "seat {} is taken by another user",
+                req.seat
+            ))),
             JoinOutcome::AlreadyYou | JoinOutcome::Joined => {
                 let status = try_start(&st2, &match_id)?.unwrap_or_else(|| "lobby".to_string());
                 Ok(json!({ "match_id": match_id, "seat": req.seat, "status": status }))
@@ -499,17 +679,31 @@ async fn join(State(st): State<AppState>, Path(match_id): Path<String>, headers:
     Ok(Json(out).into_response())
 }
 
-async fn get_match(State(st): State<AppState>, Path(match_id): Path<String>, headers: HeaderMap) -> Result<Response, ApiError> {
+async fn get_match(
+    State(st): State<AppState>,
+    Path(match_id): Path<String>,
+    headers: HeaderMap,
+) -> Result<Response, ApiError> {
     let user = user_id(&headers)?;
-    let m = st.store.get_match(&match_id)?.ok_or_else(|| ApiError::not_found(format!("no match {match_id}")))?;
-    let game = st.store.get_game(&m.game_id)?.ok_or_else(|| ApiError::internal("match points at a missing game"))?;
+    let m = st
+        .store
+        .get_match(&match_id)?
+        .ok_or_else(|| ApiError::not_found(format!("no match {match_id}")))?;
+    let game = st
+        .store
+        .get_game(&m.game_id)?
+        .ok_or_else(|| ApiError::internal("match points at a missing game"))?;
     let seat = st.store.seat_for_user(&match_id, &user)?;
     if seat.is_none() && game.owner != user {
         return Err(ApiError::forbidden("you hold no seat in this match and are not the game's author: there is no view for you"));
     }
     let seats = st.store.list_seats(&match_id)?;
     let you = seat.as_ref().map(|s| s.player.as_str());
-    let view = if m.status == "lobby" { Value::Null } else { views::view_for(&m.snapshot, you, m.seq) };
+    let view = if m.status == "lobby" {
+        Value::Null
+    } else {
+        views::view_for(&m.snapshot, you, m.seq)
+    };
     Ok(Json(json!({
         "match_id": m.id, "game_id": m.game_id, "version": m.version,
         "status": m.status, "seq": m.seq, "seats": views::seats_frame(&seats), "view": view,
@@ -517,7 +711,12 @@ async fn get_match(State(st): State<AppState>, Path(match_id): Path<String>, hea
     .into_response())
 }
 
-async fn post_move(State(st): State<AppState>, Path(match_id): Path<String>, headers: HeaderMap, Json(req): Json<MoveReq>) -> Result<Response, ApiError> {
+async fn post_move(
+    State(st): State<AppState>,
+    Path(match_id): Path<String>,
+    headers: HeaderMap,
+    Json(req): Json<MoveReq>,
+) -> Result<Response, ApiError> {
     let user = user_id(&headers)?;
     let queue = st.queue(&match_id);
     let st2 = st.clone();
@@ -533,7 +732,10 @@ async fn post_move(State(st): State<AppState>, Path(match_id): Path<String>, hea
 /// The enforcement order itself. The whole pipeline runs under the
 /// match's queue, so one move lands at a time.
 fn apply_move(st: &AppState, user: &str, match_id: &str, req: &MoveReq) -> Result<i64, ApiError> {
-    let m = st.store.get_match(match_id)?.ok_or_else(|| ApiError::not_found(format!("no match {match_id}")))?;
+    let m = st
+        .store
+        .get_match(match_id)?
+        .ok_or_else(|| ApiError::not_found(format!("no match {match_id}")))?;
     // 1. seat belongs to the caller
     let seat = st.store.seat_for_user(match_id, user)?.ok_or_else(|| {
         ApiError::forbidden(format!(
@@ -542,13 +744,27 @@ fn apply_move(st: &AppState, user: &str, match_id: &str, req: &MoveReq) -> Resul
     })?;
     match m.status.as_str() {
         "playing" => {}
-        "lobby" => return Err(ApiError::conflict("the match has not started: seats are still open; join a seat to start it")),
-        _ => return Err(ApiError::conflict("the match is over: moves are no longer accepted")),
+        "lobby" => {
+            return Err(ApiError::conflict(
+                "the match has not started: seats are still open; join a seat to start it",
+            ))
+        }
+        _ => {
+            return Err(ApiError::conflict(
+                "the match is over: moves are no longer accepted",
+            ))
+        }
     }
     // expect_seq: a stale screen answers 409, not a double apply
     if let Some(expect) = req.expect_seq {
         if expect != m.seq {
-            return Err(ApiError::conflict_seq(format!("stale move: the match is at seq {}, you expected {expect}", m.seq), m.seq));
+            return Err(ApiError::conflict_seq(
+                format!(
+                    "stale move: the match is at seq {}, you expected {expect}",
+                    m.seq
+                ),
+                m.seq,
+            ));
         }
     }
     let cg = st.compiled(&m.game_id, m.version)?;
@@ -573,11 +789,20 @@ fn apply_move(st: &AppState, user: &str, match_id: &str, req: &MoveReq) -> Resul
     let active_seed = rng::derive(m.seed, m.seq, "active");
     let active_val = st
         .engine
-        .call(&rules_js, active_seed, MOVE_DEADLINE, Call::Active { state: &m.snapshot })
+        .call(
+            &rules_js,
+            active_seed,
+            MOVE_DEADLINE,
+            Call::Active { state: &m.snapshot },
+        )
         .map_err(ApiError::engine)?;
     let active: Vec<String> = active_val
         .as_array()
-        .map(|a| a.iter().filter_map(|v| v.as_str().map(String::from)).collect())
+        .map(|a| {
+            a.iter()
+                .filter_map(|v| v.as_str().map(String::from))
+                .collect()
+        })
         .unwrap_or_default();
     if active.is_empty() {
         // The game says nobody may move; end the match and say so.
@@ -587,7 +812,9 @@ fn apply_move(st: &AppState, user: &str, match_id: &str, req: &MoveReq) -> Resul
         }
         st.store.finish_match(match_id, m.seq, &state)?;
         st.hub.publish(match_id, m.seq as u64);
-        return Err(ApiError::conflict("the match is over: no player has a legal turn"));
+        return Err(ApiError::conflict(
+            "the match is over: no player has a legal turn",
+        ));
     }
     if !active.contains(&seat.player) {
         let seats = st.store.list_seats(match_id)?;
@@ -601,7 +828,10 @@ fn apply_move(st: &AppState, user: &str, match_id: &str, req: &MoveReq) -> Resul
                     .unwrap_or_else(|| p.clone())
             })
             .collect();
-        return Err(ApiError::forbidden(format!("not your turn: {} to move", who.join(" or "))));
+        return Err(ApiError::forbidden(format!(
+            "not your turn: {} to move",
+            who.join(" or ")
+        )));
     }
     // 5. run: the game returns state or invalid(message)
     let next_seq = m.seq + 1;
@@ -612,44 +842,76 @@ fn apply_move(st: &AppState, user: &str, match_id: &str, req: &MoveReq) -> Resul
             &rules_js,
             move_seed,
             MOVE_DEADLINE,
-            Call::Run { state: &m.snapshot, player: &seat.player, move_name: &req.move_name, args: &req.args },
+            Call::Run {
+                state: &m.snapshot,
+                player: &seat.player,
+                move_name: &req.move_name,
+                args: &req.args,
+            },
         )
         .map_err(ApiError::engine)?;
     // 6. public present, 7. state size
-    check_state_shape(&state, &format!("game.moves.{}.run", req.move_name)).map_err(ApiError::bad)?;
+    check_state_shape(&state, &format!("game.moves.{}.run", req.move_name))
+        .map_err(ApiError::bad)?;
     // 8. commit, bump seq, publish
     let over = views::is_over(&state);
     let status = if over { "over" } else { "playing" };
-    st.store.commit_move(match_id, next_seq, &state, status, &seat.player, &req.move_name, &req.args)?;
+    let commit = MoveCommit {
+        next_seq,
+        snapshot: &state,
+        status,
+        player: &seat.player,
+        move_name: &req.move_name,
+        args: &req.args,
+    };
+    st.store.commit_move(match_id, &commit)?;
     st.hub.publish(match_id, next_seq as u64);
-    let mut seq = next_seq;
-    let mut status = status.to_string();
-    let mut state = state;
-    if !over {
-        let seats = st.store.list_seats(match_id)?;
-        bots::advance(st, match_id, m.seed, &cg, &seats, &mut state, &mut seq, &mut status);
+    if over {
+        return Ok(next_seq);
     }
-    Ok(seq)
+    // A cpu seat next to move answers now, under the same queue.
+    let seats = st.store.list_seats(match_id)?;
+    let mut prog = Progress {
+        state,
+        seq: next_seq,
+        status: status.to_string(),
+    };
+    bots::advance(st, match_id, &cg, &seats, &mut prog);
+    Ok(prog.seq)
 }
 
-async fn resign(State(st): State<AppState>, Path(match_id): Path<String>, headers: HeaderMap) -> Result<Response, ApiError> {
+async fn resign(
+    State(st): State<AppState>,
+    Path(match_id): Path<String>,
+    headers: HeaderMap,
+) -> Result<Response, ApiError> {
     let user = user_id(&headers)?;
     let queue = st.queue(&match_id);
     let st2 = st.clone();
     let out = tokio::task::spawn_blocking(move || -> Result<i64, ApiError> {
         let _g = queue.lock().unwrap_or_else(|p| p.into_inner());
-        let m = st2.store.get_match(&match_id)?.ok_or_else(|| ApiError::not_found(format!("no match {match_id}")))?;
+        let m = st2
+            .store
+            .get_match(&match_id)?
+            .ok_or_else(|| ApiError::not_found(format!("no match {match_id}")))?;
         let seat = st2.store.seat_for_user(&match_id, &user)?.ok_or_else(|| {
             ApiError::forbidden("you hold no seat in this match: only players can resign")
         })?;
         if m.status != "playing" {
-            return Err(ApiError::conflict(format!("the match is {} resigning makes no sense", m.status)));
+            return Err(ApiError::conflict(format!(
+                "the match is {} resigning makes no sense",
+                m.status
+            )));
         }
         let seats = st2.store.list_seats(&match_id)?;
         // Two-seat games hand the win to the other seat; larger games let
         // the rules say who won, which they have not.
         let winner = if seats.len() == 2 {
-            seats.iter().find(|s| s.player != seat.player).map(|s| json!(s.player)).unwrap_or(Value::Null)
+            seats
+                .iter()
+                .find(|s| s.player != seat.player)
+                .map(|s| json!(s.player))
+                .unwrap_or(Value::Null)
         } else {
             Value::Null
         };
@@ -661,7 +923,15 @@ async fn resign(State(st): State<AppState>, Path(match_id): Path<String>, header
             }
         }
         let next_seq = m.seq + 1;
-        st2.store.commit_move(&match_id, next_seq, &state, "over", &seat.player, "resign", &json!({}))?;
+        let commit = MoveCommit {
+            next_seq,
+            snapshot: &state,
+            status: "over",
+            player: &seat.player,
+            move_name: "resign",
+            args: &json!({}),
+        };
+        st2.store.commit_move(&match_id, &commit)?;
         st2.hub.publish(&match_id, next_seq as u64);
         Ok(next_seq)
     })
@@ -670,13 +940,25 @@ async fn resign(State(st): State<AppState>, Path(match_id): Path<String>, header
     Ok(Json(json!({ "ok": true, "seq": out })).into_response())
 }
 
-async fn move_log(State(st): State<AppState>, Path(match_id): Path<String>, headers: HeaderMap) -> Result<Response, ApiError> {
+async fn move_log(
+    State(st): State<AppState>,
+    Path(match_id): Path<String>,
+    headers: HeaderMap,
+) -> Result<Response, ApiError> {
     let user = user_id(&headers)?;
-    let m = st.store.get_match(&match_id)?.ok_or_else(|| ApiError::not_found(format!("no match {match_id}")))?;
-    let game = st.store.get_game(&m.game_id)?.ok_or_else(|| ApiError::internal("match points at a missing game"))?;
+    let m = st
+        .store
+        .get_match(&match_id)?
+        .ok_or_else(|| ApiError::not_found(format!("no match {match_id}")))?;
+    let game = st
+        .store
+        .get_game(&m.game_id)?
+        .ok_or_else(|| ApiError::internal("match points at a missing game"))?;
     let seat = st.store.seat_for_user(&match_id, &user)?;
     if seat.is_none() && game.owner != user {
-        return Err(ApiError::forbidden("the move log is for the players and the game's author"));
+        return Err(ApiError::forbidden(
+            "the move log is for the players and the game's author",
+        ));
     }
     let reveal = m.status == "over";
     let rows = st.store.move_log(&match_id)?;
@@ -686,19 +968,34 @@ async fn move_log(State(st): State<AppState>, Path(match_id): Path<String>, head
             json!({ "seq": seq, "player": player, "move": move_name, "args": if reveal { args } else { Value::Null } })
         })
         .collect();
-    Ok(Json(json!({ "match_id": m.id, "status": m.status, "seq": m.seq, "moves": moves })).into_response())
+    Ok(
+        Json(json!({ "match_id": m.id, "status": m.status, "seq": m.seq, "moves": moves }))
+            .into_response(),
+    )
 }
 
 // ------------------------------------------------------------------- SSE
 
-async fn events(State(st): State<AppState>, Path(match_id): Path<String>, headers: HeaderMap) -> Result<Response, ApiError> {
+async fn events(
+    State(st): State<AppState>,
+    Path(match_id): Path<String>,
+    headers: HeaderMap,
+) -> Result<Response, ApiError> {
     let user = user_id(&headers)?;
-    let m = st.store.get_match(&match_id)?.ok_or_else(|| ApiError::not_found(format!("no match {match_id}")))?;
-    let game = st.store.get_game(&m.game_id)?.ok_or_else(|| ApiError::internal("match points at a missing game"))?;
+    let m = st
+        .store
+        .get_match(&match_id)?
+        .ok_or_else(|| ApiError::not_found(format!("no match {match_id}")))?;
+    let game = st
+        .store
+        .get_game(&m.game_id)?
+        .ok_or_else(|| ApiError::internal("match points at a missing game"))?;
     let seat = st.store.seat_for_user(&match_id, &user)?;
     let you = seat.map(|s| s.player);
     if you.is_none() && game.owner != user {
-        return Err(ApiError::forbidden("you hold no seat in this match and are not the game's author: no stream for you"));
+        return Err(ApiError::forbidden(
+            "you hold no seat in this match and are not the game's author: no stream for you",
+        ));
     }
     // Subscribe before the first read: a commit between the two is caught
     // by the pending bump, and every frame is a whole view anyway.
@@ -746,7 +1043,9 @@ async fn events(State(st): State<AppState>, Path(match_id): Path<String>, header
             }
         }
     };
-    Ok(Sse::new(stream).keep_alive(KeepAlive::default()).into_response())
+    Ok(Sse::new(stream)
+        .keep_alive(KeepAlive::default())
+        .into_response())
 }
 
 /// First schema error with its instance path, one line.
