@@ -2,16 +2,25 @@
  * @jest-environment jsdom
  */
 import React from 'react';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { act, render, screen, fireEvent } from '@testing-library/react';
 import type { TAttachment } from 'librechat-data-provider';
 import type { ReactElement } from 'react';
 import type { FilesHost, AttachmentDownloadTarget } from '../../../react/files';
+import type { MessagePartsImageProps } from '../../../react/host';
 import { createMessagePartsHost } from '../../../__fixtures__/partsHost';
 import { MessagePartsHostProvider } from '../../../react/host';
 import Attachment, { AttachmentGroup } from '../Attachment';
 import { FilesHostProvider } from '../../../react/files';
 
+/** jsdom ships an inert observer: the row is on screen or off it as each test says. */
+const mockVisibility = { current: true };
+jest.mock('../useInView', () => ({
+  useInView: () => [{ current: null }, mockVisibility.current],
+}));
+
 const TRANSLATIONS: Record<string, string> = {
+  com_ui_media_not_shown: 'not shown',
+  com_ui_file: 'File',
   com_ui_download: 'Download',
   com_ui_n_files: '{{0}} files',
   com_ui_show_n_files: 'Show {{0}} files',
@@ -48,9 +57,13 @@ function file(overrides: Record<string, unknown> = {}): TAttachment {
   } as TAttachment;
 }
 
-function renderRow(ui: ReactElement, host?: Partial<FilesHost>) {
+function renderRow(
+  ui: ReactElement,
+  host?: Partial<FilesHost>,
+  parts?: Partial<Parameters<typeof createMessagePartsHost>[0]>,
+) {
   const tree = (
-    <MessagePartsHostProvider host={createMessagePartsHost()}>{ui}</MessagePartsHostProvider>
+    <MessagePartsHostProvider host={createMessagePartsHost(parts)}>{ui}</MessagePartsHostProvider>
   );
   if (host == null) {
     return render(tree);
@@ -194,5 +207,143 @@ describe('AttachmentGroup', () => {
 
     expect(screen.getByTestId('viewer')).toHaveTextContent('stl:e2e-cube.stl');
     expect(screen.getByRole('button', { name: 'e2e-cube.scad' })).toBeInTheDocument();
+  });
+});
+
+describe('media attachments', () => {
+  beforeEach(() => {
+    mockVisibility.current = true;
+  });
+
+  it('asks for nothing until the row is on screen, and keeps the clip’s box meanwhile', () => {
+    mockVisibility.current = false;
+    const { container } = renderRow(
+      <Attachment
+        attachment={file({
+          filename: 'clip.mp4',
+          type: 'video/mp4',
+          filepath: '/api/letibot/media/m-1?endpoint=letibot&model=session',
+        })}
+      />,
+    );
+
+    expect(container.querySelector('video')).toBeNull();
+    expect(screen.getByTestId('attachment-video')).toBeInTheDocument();
+  });
+
+  it('draws a clip as the browser’s player, fed from the path the attachment carries', () => {
+    const { container } = renderRow(
+      <Attachment
+        attachment={file({
+          filename: 'clip.mp4',
+          type: 'video/mp4',
+          filepath: '/api/letibot/media/m-1?endpoint=letibot&model=session',
+        })}
+      />,
+    );
+
+    const player = container.querySelector('video');
+    expect(player).not.toBeNull();
+    expect(player).toHaveAttribute('controls');
+    expect(player).toHaveAttribute('preload', 'metadata');
+    expect(player).toHaveAttribute('src', '/api/letibot/media/m-1?endpoint=letibot&model=session');
+    expect(screen.getByTestId('attachment-video')).toBeInTheDocument();
+  });
+
+  it('draws a sound as the browser’s player, and a picture with no pixels as a picture', () => {
+    const { container } = renderRow(
+      <AttachmentGroup
+        attachments={[
+          file({
+            file_id: 'sound-1',
+            filename: 'take.wav',
+            type: 'audio/wav',
+            filepath: '/api/letibot/media/m-2',
+          }),
+          file({
+            file_id: 'shot-1',
+            filename: 'shot.png',
+            type: 'image/png',
+            filepath: '/api/letibot/media/m-3',
+          }),
+        ]}
+      />,
+      undefined,
+      { renderImage: () => <div data-testid="host-image" /> },
+    );
+
+    expect(container.querySelector('audio')).toHaveAttribute('controls');
+    expect(screen.getByTestId('attachment-audio')).toBeInTheDocument();
+    expect(screen.getByTestId('host-image')).toBeInTheDocument();
+  });
+
+  it('writes the file’s size on its chip beside its kind', () => {
+    renderRow(
+      <Attachment
+        attachment={file({
+          filename: 'report.pdf',
+          type: 'application/pdf',
+          filepath: '/api/letibot/media/m-4',
+          bytes: 18432,
+        })}
+      />,
+    );
+
+    expect(screen.getByRole('button', { name: 'report.pdf' })).toHaveTextContent(
+      'Document · 18.0 KB',
+    );
+  });
+
+  it('says in one quiet line that a clip’s bytes could not be read', () => {
+    const { container } = renderRow(
+      <Attachment
+        attachment={file({
+          filename: 'gone.mp4',
+          type: 'video/mp4',
+          filepath: '/api/letibot/media/m-5',
+        })}
+      />,
+    );
+
+    fireEvent.error(container.querySelector('video') as HTMLVideoElement);
+
+    expect(screen.getByTestId('attachment-failed')).toHaveTextContent('gone.mp4 · not shown');
+    expect(container.querySelector('video')).toBeNull();
+  });
+
+  it('hands a picture to the host renderer with its path and pixels, and takes an error back', () => {
+    const calls: MessagePartsImageProps[] = [];
+    render(
+      <MessagePartsHostProvider
+        host={createMessagePartsHost({
+          renderImage: (props) => {
+            calls.push(props);
+            return <div data-testid="host-image" />;
+          },
+        })}
+      >
+        <Attachment
+          attachment={file({
+            file_id: 'shot-1',
+            filename: 'shot.png',
+            type: 'image/png',
+            filepath: '/api/letibot/media/m-6',
+            width: 480,
+            height: 300,
+          })}
+        />
+      </MessagePartsHostProvider>,
+    );
+
+    expect(calls[calls.length - 1]).toMatchObject({
+      altText: 'shot.png',
+      imagePath: '/api/letibot/media/m-6',
+      width: 480,
+      height: 300,
+    });
+    // The bytes failing turns the picture into the quiet line, not a broken frame.
+    act(() => calls[calls.length - 1].onError?.());
+    expect(screen.getByTestId('attachment-failed')).toHaveTextContent('shot.png · not shown');
+    expect(screen.queryByTestId('host-image')).toBeNull();
   });
 });

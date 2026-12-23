@@ -162,6 +162,8 @@ export type MessagePartsImageProps = {
   className?: string;
   width?: number;
   height?: number;
+  /** The bytes could not be read: the caller says so in the item's place instead of a broken frame. */
+  onError?: () => void;
 };
 
 /** What a part asks the host's file preview dialog to show for an attached file. */

@@ -1,4 +1,6 @@
 import { useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import { apiBaseUrl } from 'librechat-data-provider';
+import { SERVED_PATH_PATTERN, toAbsoluteFilePath } from '@librechat/chat';
 import type { TFile } from 'librechat-data-provider';
 import type { StlBounds } from '~/utils/stlScene';
 import type { StlErrorCode, StlModel } from '~/utils/stl';
@@ -18,10 +20,24 @@ export type StlLoadState =
 export type StlFileLike = Partial<TFile>;
 
 /**
- * Fetches one file's bytes and parses them: through the authorized download route, or through
- * `readBytes` when the bytes come from elsewhere (a letibot media item). A record that carries its
- * own byte count is refused before the fetch; the blob's count is the fallback for records that do
- * not.
+ * The URL a record that was never stored behind the file route carries: a served path or an
+ * absolute address the browser can read as it is. A stored record's `source` sends it to the file
+ * route by its id instead, which authorizes a private path the browser cannot ask for.
+ */
+function readPath(file: StlFileLike): string {
+  if (file.source != null) {
+    return '';
+  }
+  const path = file.filepath ?? '';
+  const addressable = SERVED_PATH_PATTERN.test(path) || /^(?:https?:|data:)/i.test(path);
+  return addressable ? path : '';
+}
+
+/**
+ * Fetches one file's bytes and parses them: through the authorized download route, through the URL
+ * a record that carries one names (a head-hosted media item, a code output's own route), or through
+ * `readBytes` when the caller holds the bytes. A record that carries its own byte count is refused
+ * before the fetch; the blob's count is the fallback for records that do not.
  */
 export function useStlModel(file: StlFileLike, readBytes?: () => Promise<Blob>) {
   const auth = useContext(AuthContext);
@@ -44,13 +60,25 @@ export function useStlModel(file: StlFileLike, readBytes?: () => Promise<Blob>) 
       setState({ status: 'error', code: 'too_large' });
       return;
     }
-    if (!readBytes && !file.file_id) {
+    const path = readPath(file);
+    const read =
+      readBytes ??
+      (path
+        ? async (): Promise<Blob> => {
+            const response = await fetch(toAbsoluteFilePath(path, apiBaseUrl()));
+            if (!response.ok) {
+              throw new StlParseError('malformed');
+            }
+            return response.blob();
+          }
+        : undefined);
+    if (!read && !file.file_id) {
       setState({ status: 'error', code: 'malformed' });
       return;
     }
     const load = async () => {
       try {
-        const blob = readBytes ? await readBytes() : (await fetchBlob()).data;
+        const blob = read ? await read() : (await fetchBlob()).data;
         if (cancelled) {
           return;
         }
