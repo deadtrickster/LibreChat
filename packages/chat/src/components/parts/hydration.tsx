@@ -46,7 +46,8 @@ export function isPreviewedToolCallPart(part: StoredContentPart): part is ToolCa
  * The part with its stored content in place of the preview. Only the fields the server shortened
  * come from the fetched copy, and the preview markers go: everything else (progress, status,
  * fields the preview already carried in full, client-only state) stays as the conversation cache
- * has it, so a fetched copy can never roll back a newer cached value.
+ * has it, so a fetched copy can never roll back a newer cached value. A part whose own stored call
+ * is marked cut keeps those marks: they describe the call, not the preview.
  */
 export function withFullToolCall(part: ToolCallPart, full: FullToolCall): ToolCallPart {
   const {
@@ -57,12 +58,25 @@ export function withFullToolCall(part: ToolCallPart, full: FullToolCall): ToolCa
     subagentContentOmitted,
     subagentContentParts: _subagentContentParts,
     previewRevision: _previewRevision,
+    truncated: _truncated,
+    bytes: _bytes,
+    payloadRef: _payloadRef,
     ...toolCall
   } = part.tool_call as FullToolCall;
+  const storedCut = {
+    ...(full.argsTruncated === true ? { argsTruncated: true } : {}),
+    ...(full.argsLength != null ? { argsLength: full.argsLength } : {}),
+    ...(full.outputTruncated === true ? { outputTruncated: true } : {}),
+    ...(full.outputLength != null ? { outputLength: full.outputLength } : {}),
+    ...(full.truncated === true ? { truncated: true } : {}),
+    ...(full.bytes != null ? { bytes: full.bytes } : {}),
+    ...(full.payloadRef != null ? { payloadRef: full.payloadRef } : {}),
+  };
   return {
     ...part,
     tool_call: {
       ...toolCall,
+      ...storedCut,
       ...(argsTruncated === true && full.args != null ? { args: full.args } : {}),
       ...(outputTruncated === true && full.output != null ? { output: full.output } : {}),
       ...(subagentContentOmitted === true && full.subagent_content != null
