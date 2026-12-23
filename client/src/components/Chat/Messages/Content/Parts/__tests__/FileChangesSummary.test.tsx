@@ -95,7 +95,7 @@ describe('FileChangesSummary', () => {
   it('keeps whatever the host puts on the row, download included', () => {
     render(
       <FileChangesSummary
-        rows={[{ path: 'out/report.pdf', trailing: <a href="/f">Download</a> }]}
+        rows={[{ path: 'out/report.pdf', trailing: <a href="/f">{'Download'}</a> }]}
       />,
     );
     expect(screen.getByTestId('file-change-row')).toHaveTextContent('Download');

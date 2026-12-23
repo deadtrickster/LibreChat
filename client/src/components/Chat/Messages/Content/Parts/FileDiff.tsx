@@ -188,7 +188,10 @@ export function fileEditsFromParsed(
       }
       continue;
     }
-    const op = line.type === 'add' ? 'add' : line.type === 'del' ? 'del' : 'context';
+    let op: 'add' | 'del' | 'context' = 'context';
+    if (line.type === 'add' || line.type === 'del') {
+      op = line.type;
+    }
     current.lines.push({
       op,
       old: op === 'add' ? null : (line.oldLine ?? null),
