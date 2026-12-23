@@ -10,7 +10,44 @@ import type { TLoginLayoutContext } from '~/common';
 import { AUTH_EMAIL_MAX_LENGTH } from '~/utils/email';
 import AuthStatus, { AuthLink } from './Status';
 import { useLocalize } from '~/hooks';
-import AuthField from './AuthField';
+
+const BodyTextWrapper: FC<{ children: ReactNode; unavailable?: boolean }> = ({
+  children,
+  unavailable,
+}) => {
+  return (
+    <Alert
+      variant={unavailable ? 'info' : 'success'}
+      icon={false}
+      elevation="raised"
+      size="roomy"
+      className="mt-6"
+    >
+      {children}
+    </Alert>
+  );
+};
+
+const ResetPasswordBodyText = ({ unavailable = false }: { unavailable?: boolean }) => {
+  const localize = useLocalize();
+  return (
+    <div className="flex flex-col space-y-4">
+      <p>
+        {localize(
+          unavailable
+            ? 'com_auth_reset_password_unavailable'
+            : 'com_auth_reset_password_if_email_exists',
+        )}
+      </p>
+      <a
+        className="text-accent-primary hover:text-accent-primary-hover inline-flex text-sm font-medium transition-colors max-md:min-h-10 max-md:items-center"
+        href={loginPage()}
+      >
+        {localize('com_auth_back_to_login')}
+      </a>
+    </div>
+  );
+};
 
 function RequestPasswordReset() {
   const localize = useLocalize();
@@ -112,8 +149,26 @@ function RequestPasswordReset() {
         ) : (
           localize('com_auth_send_link')
         )}
-      </Button>
-      <div className="mt-3">{back}</div>
+      </div>
+      <div className="space-y-4">
+        <Button
+          aria-label="Continue with password reset"
+          type="submit"
+          disabled={!!errors.email || isLoading}
+          variant="submit"
+          shape="soft"
+          size="auth"
+          className="w-full"
+        >
+          {isLoading ? <Spinner /> : localize('com_auth_continue')}
+        </Button>
+        <a
+          href={loginPage()}
+          className="text-accent-primary hover:text-accent-primary-hover block text-center text-sm font-medium transition-colors max-md:py-2.5"
+        >
+          {localize('com_auth_back_to_login')}
+        </a>
+      </div>
     </form>
   );
 }

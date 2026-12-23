@@ -86,6 +86,21 @@ let chatId = '';
 const ROWS: Row[] = [
   { id: 'sidebar-header', only: 'phone', arrange: openSidebar, surface: sidebarHeader },
   { id: 'sidebar-sections', arrange: openSidebar, surface: sidebarList },
+  {
+    id: 'auth-login-signup',
+    anonymous: '/login',
+    surface: (p) => p.getByRole('link', { name: 'Sign up' }).locator('xpath=..'),
+  },
+  {
+    id: 'auth-register-login',
+    anonymous: '/register',
+    surface: (p) => p.getByRole('link', { name: 'Login' }).locator('xpath=..'),
+  },
+  {
+    id: 'auth-forgot',
+    anonymous: '/forgot-password',
+    surface: (p) => p.getByRole('link', { name: 'Back to Login' }).first(),
+  },
 ];
 
 test.beforeAll(async ({ browser }) => {
@@ -152,6 +167,24 @@ test.describe('fixes', () => {
       await atLeast40(page.getByRole('button', { name: 'All projects' }).first(), 'all projects');
       const chats = await box(page.getByRole('button', { name: 'Chats', exact: true }));
       expect(chats.height, 'chats heading').toBeGreaterThanOrEqual(40);
+    } finally {
+      await ctx.close();
+    }
+  });
+
+  test('the sign-in links are 40px tall on a phone', async ({ browser }) => {
+    const ctx = await context(browser, 390, 844, 'light');
+    const page = await ctx.newPage();
+    try {
+      for (const [path, name] of [
+        ['/login', 'Sign up'],
+        ['/register', 'Login'],
+        ['/forgot-password', 'Back to Login'],
+      ]) {
+        await page.goto(path);
+        const link = await box(page.getByRole('link', { name }).first());
+        expect(link.height, `${name} on ${path}`).toBeGreaterThanOrEqual(40);
+      }
     } finally {
       await ctx.close();
     }
