@@ -167,7 +167,11 @@ router.get(
       throw new Social.SocialError(403, 'not a member of this conversation');
     }
     const members = await Social.listMembers(req.params.id);
-    return members.length > 0 ? members : [{ userId: me, role: 'owner' }];
+    if (members.length > 0) {
+      return members;
+    }
+    // Not shared yet: the caller owns it, named as the dialog would name any member.
+    return [{ userId: me, name: req.user?.name, username: req.user?.username, role: 'owner' }];
   }),
 );
 router.post(

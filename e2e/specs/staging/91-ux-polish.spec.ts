@@ -261,4 +261,19 @@ test.describe('fixes', () => {
       await ctx.close();
     }
   });
+
+  test('the invite dialog names the owner of a chat nobody has joined', async ({ browser }) => {
+    const { ctx, page } = await loggedIn(browser, 1440, 900, 'light');
+    try {
+      await page.goto(`/c/${chatId}`);
+      await page.getByTestId('convo-item').first().hover();
+      await page.getByRole('button', { name: 'Conversation Menu Options' }).first().click();
+      await page.getByRole('menuitem', { name: /invite people/i }).click();
+      const members = page.getByRole('list', { name: 'Members' });
+      await expect(members).toContainText('Alex');
+      await expect(members).not.toContainText(/[0-9a-f]{24}/);
+    } finally {
+      await ctx.close();
+    }
+  });
 });
