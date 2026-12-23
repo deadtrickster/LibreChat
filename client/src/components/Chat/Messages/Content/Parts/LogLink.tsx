@@ -1,6 +1,11 @@
 import React from 'react';
 import { FileSources, apiBaseUrl, sharedFileDownload } from 'librechat-data-provider';
-import { getDownloadFilename, isHttpDownloadTarget, toAbsoluteFilePath, triggerDownload } from '~/utils';
+import {
+  getDownloadFilename,
+  isHttpDownloadTarget,
+  toAbsoluteFilePath,
+  triggerDownload,
+} from '~/utils';
 import { useMessagePartsHost } from '~/Providers/MessagePartsHostContext';
 import { useCodeOutputDownload, useFileDownload } from '~/data-provider';
 import useLocalize from '~/hooks/useLocalize';

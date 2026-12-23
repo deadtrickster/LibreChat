@@ -8,15 +8,18 @@ jest.mock('@librechat/chat/components', () => {
   /** The shared attachment renderer itself has its own suite; here only what it is handed matters. */
   const AttachmentGroup = ({ attachments }: { attachments?: TAttachment[] }) => (
     <div data-testid="attachment-group">
-      {(attachments ?? []).map((attachment) => (
-        <div
-          key={attachment.file_id}
-          data-testid="attachment"
-          data-file-id={attachment.file_id}
-          data-filepath={attachment.filepath}
-          data-call-id={attachment.toolCallId}
-        />
-      ))}
+      {(attachments ?? []).map((attachment) => {
+        const fileId = (attachment as { file_id?: string }).file_id;
+        return (
+          <div
+            key={fileId}
+            data-testid="attachment"
+            data-file-id={fileId}
+            data-filepath={attachment.filepath}
+            data-call-id={attachment.toolCallId}
+          />
+        );
+      })}
     </div>
   );
   return {
