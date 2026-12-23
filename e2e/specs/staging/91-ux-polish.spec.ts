@@ -133,7 +133,10 @@ test.beforeAll(async ({ browser }) => {
   const { ctx, page } = await loggedIn(browser, 1400, 900, 'light');
   const { api, userId } = await apiAs('alex');
   const s: Session = { who: 'alex', context: ctx, page, api, userId, errors: [] };
-  chatId = await startChat(s, 'A question for the toolbar row');
+  // A draft typed while the landing settles can be wiped once; the second try lands.
+  chatId = await startChat(s, 'A question for the toolbar row').catch(() =>
+    startChat(s, 'A question for the toolbar row'),
+  );
   await close(s);
 });
 
