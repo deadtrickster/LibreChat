@@ -356,6 +356,12 @@ const captureRunContextMeta = (client) =>
     getEncoding: () => client.getEncoding(),
   });
 
+/** Ask rides along by default only on a person's own turn: a scheduled fire or an agent trigger
+ *  has nobody to answer, so there only an agent that declares ask gets it. */
+function askUserQuestionDefaultOn(req) {
+  return req?._isScheduledFire !== true && req?._isAgentTrigger !== true;
+}
+
 class AgentClient extends BaseClient {
   isUnbilled() {
     return isA2ATurn(this.options);
@@ -721,13 +727,6 @@ class AgentClient extends BaseClient {
   /**
    * Returns the aggregated content parts for the current run.
    * @returns {MessageContentComplex[]} */
-  /** Ask rides along by default only on a person's own turn: a scheduled fire or an agent
-   *  trigger has nobody to answer, so there only an agent that declares ask gets it. */
-  askUserQuestionDefaultOn() {
-    const req = this.options.req;
-    return req?._isScheduledFire !== true && req?._isAgentTrigger !== true;
-  }
-
   getContentParts() {
     return this.contentParts;
   }
@@ -4110,7 +4109,7 @@ class AgentClient extends BaseClient {
         resolvedProgrammaticHooks: admissionToolApprovalHooks,
         pluginHookSource: getPluginHookSource(),
         askUserQuestionAdminDisabled,
-        askUserQuestionDefaultOn: this.askUserQuestionDefaultOn(),
+        askUserQuestionDefaultOn: askUserQuestionDefaultOn(this.options?.req),
         toolApprovalAllows: resolveRunToolApprovalAllows(
           agentsEConfig?.toolApproval,
           this.options.req?.resolvedConversation,
@@ -4121,7 +4120,7 @@ class AgentClient extends BaseClient {
         policy: effectiveToolApprovalPolicy,
         agents: topLevelAgents,
         askUserQuestionAdminDisabled,
-        askUserQuestionDefaultOn: this.askUserQuestionDefaultOn(),
+        askUserQuestionDefaultOn: askUserQuestionDefaultOn(this.options?.req),
       });
       const pause = await resolveRunPause({
         req: this.options.req,
@@ -4532,7 +4531,7 @@ class AgentClient extends BaseClient {
           // opts into the tool-approval wiring. Non-resumable callers (OpenAI-compat, Responses)
           // leave this off so an approval-gated tool can't pause where there's no resume path.
           hitlCapable: true,
-          askUserQuestionDefaultOn: this.askUserQuestionDefaultOn(),
+          askUserQuestionDefaultOn: askUserQuestionDefaultOn(this.options?.req),
           toolApprovalStorage: db,
           resolvedToolApprovalHooks,
           skillLearning,
@@ -5329,7 +5328,7 @@ class AgentClient extends BaseClient {
         // The resumed run can pause AGAIN (another tool, a follow-up question), and this
         // controller owns that lifecycle, so it must keep the HITL wiring on the rebuilt run.
         hitlCapable: true,
-        askUserQuestionDefaultOn: this.askUserQuestionDefaultOn(),
+        askUserQuestionDefaultOn: askUserQuestionDefaultOn(this.options?.req),
         toolApprovalStorage: db,
         reviewedToolApprovals,
         skillLearning: resolveChatSkillLearning({
