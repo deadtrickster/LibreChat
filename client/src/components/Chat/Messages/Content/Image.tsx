@@ -70,7 +70,13 @@ const Image = ({
   const absoluteImageUrl = useMemo(() => toAbsoluteFilePath(imagePath, apiBaseUrl()), [imagePath]);
   /** The URL the browser loads: a picture the app must read with its own credentials arrives as an
    *  object URL once it is on screen, anything the browser may read as it stands is its own URL. */
-  const src = useMediaSrc(absoluteImageUrl, inView);
+  const { src, failed: refused } = useMediaSrc(absoluteImageUrl, inView);
+  /** A read the app's own client refused is the caller's to say, in the item's own place. */
+  useEffect(() => {
+    if (refused) {
+      onError?.();
+    }
+  }, [refused, onError]);
 
   const downloadSrc = useCallback(async (url: string, filename: string) => {
     try {

@@ -51,7 +51,10 @@ export function useStlModel(file: StlFileLike, readBytes?: () => Promise<Blob>) 
   const [thumbnail, setThumbnail] = useState<string | null>(() => getStlThumbnail(fileKey));
   const path = readPath(file);
   /** A head-hosted item's bytes are read through the app's own credentials, as an object URL. */
-  const resolved = useMediaSrc(toAbsoluteFilePath(path, apiBaseUrl()), path !== '');
+  const { src: resolved, failed: refused } = useMediaSrc(
+    toAbsoluteFilePath(path, apiBaseUrl()),
+    path !== '',
+  );
 
   useEffect(() => {
     setThumbnail(getStlThumbnail(fileKey));
@@ -64,7 +67,12 @@ export function useStlModel(file: StlFileLike, readBytes?: () => Promise<Blob>) 
       setState({ status: 'error', code: 'too_large' });
       return;
     }
-    /* A path the app reads itself is on its way until its object URL arrives. */
+    /* A path the app reads itself is on its way until its object URL arrives, and a read the
+     *  app's own client refused leaves nothing to parse. */
+    if (!readBytes && refused) {
+      setState({ status: 'error', code: 'malformed' });
+      return;
+    }
     if (!readBytes && path && !resolved) {
       return;
     }
@@ -113,7 +121,7 @@ export function useStlModel(file: StlFileLike, readBytes?: () => Promise<Blob>) 
     };
     // `file.bytes` and the hook identity are the only inputs the fetch depends on, plus the reader.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [fileKey, file.bytes, ownerId, shareId, fetchBlob, readBytes, path, resolved]);
+  }, [fileKey, file.bytes, ownerId, shareId, fetchBlob, readBytes, path, resolved, refused]);
 
   const model = state.status === 'ready' ? state.model : null;
   const bounds = useMemo<StlBounds | null>(

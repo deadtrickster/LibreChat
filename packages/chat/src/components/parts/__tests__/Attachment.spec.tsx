@@ -254,9 +254,9 @@ describe('media attachments', () => {
 
   it('plays a clip from the source the host resolves, and keeps its box until that source lands', () => {
     const asked: [string, boolean][] = [];
-    const host = (src: string) => {
-      asked.push([src, true]);
-      return src.startsWith('/api/letibot/media/') ? '' : src;
+    const pending = (src: string, enabled: boolean) => {
+      asked.push([src, enabled]);
+      return { src: '', failed: false };
     };
     const { container, rerender } = renderRow(
       <Attachment
@@ -267,20 +267,24 @@ describe('media attachments', () => {
         })}
       />,
       undefined,
-      { useMediaSrc: (src, enabled) => (enabled ? host(src) : src) },
+      { useMediaSrc: pending },
     );
 
     // The bytes are on their way: the player waits in its own box rather than asking for the route.
     expect(container.querySelector('video')).toBeNull();
     expect(screen.getByTestId('attachment-video')).toBeInTheDocument();
-    expect(asked[asked.length - 1][0]).toBe(
+    expect(asked[asked.length - 1]).toEqual([
       '/api/letibot/media/m-1?endpoint=letibot&model=session',
-    );
+      true,
+    ]);
 
     rerender(
       <MessagePartsHostProvider
         host={createMessagePartsHost({
-          useMediaSrc: (src) => (src.startsWith('/api/letibot/media/') ? 'blob:clip' : src),
+          useMediaSrc: (src) => ({
+            src: src.startsWith('/api/letibot/media/') ? 'blob:clip' : src,
+            failed: false,
+          }),
         })}
       >
         <Attachment
@@ -294,6 +298,23 @@ describe('media attachments', () => {
     );
 
     expect(container.querySelector('video')).toHaveAttribute('src', 'blob:clip');
+  });
+
+  it('says in one quiet line that a clip the host could not read was not shown', () => {
+    const { container } = renderRow(
+      <Attachment
+        attachment={file({
+          filename: 'gone.mp4',
+          type: 'video/mp4',
+          filepath: '/api/letibot/media/m-7?endpoint=letibot&model=session',
+        })}
+      />,
+      undefined,
+      { useMediaSrc: (src) => ({ src, failed: true }) },
+    );
+
+    expect(screen.getByTestId('attachment-failed')).toHaveTextContent('gone.mp4 · not shown');
+    expect(container.querySelector('video')).toBeNull();
   });
 
   it('draws a sound as the browser’s player, and a picture with no pixels as a picture', () => {
