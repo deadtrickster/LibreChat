@@ -15,6 +15,7 @@ import {
   startChat,
   USERS,
   waitForAnswer,
+  strandPrompt,
 } from './helpers';
 import type { Session, Who } from './helpers';
 import { checkReflow, shoot } from './reflow';
@@ -197,6 +198,11 @@ type Seats = {
   elsewhere: string;
   stl: string;
   mermaid: string;
+  refused: string;
+  refusalComposer: string;
+  noReply: string;
+  silentTurn: string;
+  unanswered: string;
   mediaImage: string;
   mediaFiles: string;
   mediaPictures: string;
@@ -262,6 +268,40 @@ async function seedRoomsState(
 }
 
 const seedRooms = (mock: APIRequestContext) => seedRoomsState(mock, ROOMS_SEED);
+
+/** The list a person reaches people from: named rooms, a quiet one, seats on two boxes, two dms. */
+const PEOPLE_SEED = {
+  seats: [
+    { name: 'letibot@staging', id: 'staging/cc-1', kind: 'external', doing: TITLE_200 },
+    { name: LONG_SEAT, id: 'staging/s-long', kind: 'session', label: CYR_TITLE },
+    { name: 'dead@staging', id: 'staging/cc-2', kind: 'external' },
+    { name: 'cc@box2', id: 'box2/cc-3', kind: 'external' },
+    { name: 'operator', id: 'operator', kind: 'operator', box: 'staging' },
+  ],
+};
+const PEOPLE_ROOMS = [
+  { room: 'host', members: 108, lines: ROOM_LINES },
+  { room: ROOM_LONG_ID, label: 'artifact-pipeline-review', members: 75, lines: ROOM_LINES },
+  {
+    room: 'project/238970961014',
+    label: 'wt-rag',
+    members: 2,
+    lines: [{ text: 'last month', ts: 1_700_000_000, unread: false }],
+  },
+];
+
+async function seedPeople(mock: APIRequestContext) {
+  await seedRoomsState(mock, PEOPLE_ROOMS, PEOPLE_SEED);
+  for (const [author, text] of [
+    ['letibot@staging', ROOM_LINE_LONG],
+    [LONG_SEAT, ROOM_LINE_URL],
+  ]) {
+    const said = await mock.post('/_mock/head/rooms/say', {
+      data: { room: 'dm', text, author, kind: 'external', to: 'operator' },
+    });
+    expect(said.ok(), `say dm: ${said.status()}`).toBeTruthy();
+  }
+}
 
 const roomsPanel = (page: Page) => page.getByTestId('letibot-rooms-panel');
 
@@ -588,6 +628,45 @@ const FEATURES: Feature[] = [
     layers: chatLayers,
   },
   {
+    id: 'rooms-people',
+    chat: 'tool',
+    live: true,
+    cards: {},
+    before: seedPeople,
+    arrange: async (page) => {
+      await openRoomsPanel(page);
+      await expect(page.getByTestId('letibot-seat-row').first()).toBeVisible();
+      // Every fold open: the other box's seats and the quiet rooms are measured too.
+      const folded = roomsPanel(page).locator('button[aria-expanded="false"]');
+      while ((await folded.count()) > 0) {
+        await folded.first().click();
+      }
+    },
+    surface: roomsPanel,
+    layers: chatLayers,
+  },
+  {
+    id: 'rooms-dm',
+    chat: 'tool',
+    live: true,
+    cards: {},
+    before: seedPeople,
+    arrange: async (page) => {
+      await openRoomsPanel(page);
+      await page.getByTestId('letibot-dm-row').first().click();
+      await expect(page.getByTestId('letibot-room-messages')).toBeVisible();
+    },
+    surface: roomsPanel,
+    layers: chatLayers,
+  },
+  {
+    // A prompt with no answer after it: the reason and the one action, under the prompt.
+    id: 'unanswered',
+    chat: 'unanswered',
+    surface: (page) => page.getByTestId('unanswered-prompt'),
+    layers: chatLayers,
+  },
+  {
     id: 'rooms-no-coordinator',
     chat: 'tool',
     live: true,
@@ -787,6 +866,48 @@ test.beforeAll(async ({ browser }) => {
     until: 'Tool finished',
   });
   made.mermaid = await startChat(s, 'draw the flow e2e-mermaid');
+
+  // The line a refused turn leaves: a shared chat answers only when the bot is mentioned, so a
+  // member's edit that does not name it is refused and the chat carries the server's sentence.
+  await seed(mock, {});
+  const kid = await openAt(browser, 'kid', { width: 1280, height: 900 }, 'light');
+  made.refused = await sharedChat(s, kid, 'refused turn e2e');
+  await openChat(kid, made.refused, true);
+  await editFirstTurnAndRerun(kid.page, 'refused turn e2e, edited by kid');
+  await expect(refusalRow(kid.page)).toHaveCount(1, { timeout: 30_000 });
+  await close(kid);
+
+  // The composer's own refusal line shows only on the page that was refused, so that row is
+  // refused on every run; this chat starts clean and holds no refusal of its own.
+  await seed(mock, {});
+  const composerOwner = await openAt(browser, 'kid', { width: 1280, height: 900 }, 'light');
+  made.refusalComposer = await sharedChat(composerOwner, s, 'composer refusal e2e');
+  await close(composerOwner);
+
+  // A turn whose only output is a notice: the notice is not a reply, so the faint line says the
+  // session ended without one and the notice stays under it.
+  await seed(mock, {});
+  made.noReply = await letibotChat(
+    s,
+    DEFAULT_SEATS[0],
+    'no reply e2e',
+    'only a notice e2e-notice-only',
+    '',
+  );
+
+  // A turn that saved nothing at all: no parts, so the row itself carries the line.
+  await seed(mock, {});
+  made.silentTurn = await letibotChat(
+    s,
+    DEFAULT_SEATS[0],
+    'silent turn e2e',
+    'say nothing e2e-no-reply',
+    '',
+  );
+
+  // A prompt saved with nothing after it, as a lost turn leaves one.
+  made.unanswered = await startChat(s, 'unanswered e2e');
+  await strandPrompt(s, made.unanswered, prose(BODY_200, 260));
 
   // The media a tool made: two chats replay head-api's own goldens, two are the mock's fences. The
   // default seat: no card is raised here, so nothing waits on it.
