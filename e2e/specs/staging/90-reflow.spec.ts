@@ -315,6 +315,20 @@ const FEATURES: Feature[] = [
     layers: chatLayers,
   },
   {
+    // Folded, the dock is one line: a count, the card's title and the way back. The title is the
+    // only thing in it that can run out of room.
+    id: 'dock-collapsed',
+    chat: 'line',
+    live: true,
+    cards: { [DOCK]: THREE_CARDS },
+    arrange: async (page) => {
+      await page.getByTestId('letibot-card-collapse').click();
+      await expect(page.getByTestId('letibot-card-expand')).toBeVisible();
+    },
+    surface: (page) => page.getByTestId('letibot-card-dock'),
+    layers: chatLayers,
+  },
+  {
     id: 'dock-0-cards',
     chat: 'tool',
     live: true,
