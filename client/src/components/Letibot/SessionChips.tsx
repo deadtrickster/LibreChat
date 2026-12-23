@@ -35,7 +35,8 @@ import {
 import type { MenuItemProps } from '~/common';
 import { useLocalize } from '~/hooks';
 import { useLetibotDrawer } from './drawerState';
-import { letibotCardRequestAtom, letibotModeAtom, letibotModeKey } from './state';
+import { cardRequestAtom } from '~/components/Chat/Messages/Content/Card/state';
+import { letibotModeAtom, letibotModeKey } from './state';
 import { useLocalize } from '~/hooks';
 
 type Localize = ReturnType<typeof useLocalize>;
@@ -245,7 +246,7 @@ export function useSessionControls({
   const setMode = useSetLetibotModeMutation(endpoint, model);
   const modeChoices = useAtomValue(letibotModeAtom);
   const setModeChoices = useSetAtom(letibotModeAtom);
-  const askForCard = useSetAtom(letibotCardRequestAtom);
+  const askForCard = useSetAtom(cardRequestAtom);
 
   /** Until the user touches it, a switch waits for the turn end only while a turn is running. */
   const [askedWhen, setAskedWhen] = useState<LetibotModelWhen | null>(null);

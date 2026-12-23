@@ -36,9 +36,9 @@ jest.mock('../Parts/BackgroundTaskCall', () => ({
   default: mockStub('background-task-call'),
 }));
 jest.mock('../MessageContent', () => ({ ErrorMessage: mockStub('error-message') }));
-jest.mock('../AskUserQuestion', () => ({
-  __esModule: true,
-  default: mockStub('ask-user-question'),
+jest.mock('../Card/CardPart', () => ({
+  NativeAskCardLine: mockStub('ask-card-line'),
+  CardPartLine: mockStub('card-part-line'),
 }));
 jest.mock('../RetrievalCall', () => ({ __esModule: true, default: mockStub('retrieval-call') }));
 jest.mock('../ToolApproval', () => ({ __esModule: true, default: mockStub('tool-approval') }));
@@ -113,12 +113,25 @@ const PART_TYPES: [string, TMessageContentParts, string | null][] = [
   ['question card', asPart({ type: 'card', card: { id: 'card_1', choices: [] } }), 'question-card'],
   ['malformed card', asPart({ type: 'card', card: { prompt: 'no id' } }), null],
   [
+    'shared card',
+    asPart({
+      type: ContentTypes.CARD,
+      card: {
+        kind: 'question',
+        title: 'T',
+        body: 'B',
+        decision: { id: '', status: 'open', answer: '' },
+      },
+    }),
+    'card-part-line',
+  ],
+  [
     'ask user question',
     asPart({
       type: 'ask_user_question',
       ask_user_question: { actionId: 'action-1', question: 'Which?' },
     }),
-    'ask-user-question',
+    'ask-card-line',
   ],
   [
     'code interpreter call',

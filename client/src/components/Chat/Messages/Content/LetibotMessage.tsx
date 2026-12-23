@@ -2,12 +2,15 @@ import { useContext, useMemo } from 'react';
 import type { ReactNode } from 'react';
 import { getToolDisplayLabel } from '@librechat/chat';
 import { ToolCall, LetibotNoReply } from '@librechat/chat/components';
-import { parseLetibotSegments } from 'librechat-data-provider';
+import { useSetAtom } from 'jotai';
+import { cardFromLetibotContract, parseLetibotSegments } from 'librechat-data-provider';
 import { ChatContext, useMessageContext } from '@librechat/chat/react';
 import type { LetibotMediaContract, LetibotToolContract } from 'librechat-data-provider';
 import { useLocalize } from '~/hooks';
 import { useToolLabelTitles } from '~/Providers/ToolLabelTitlesContext';
-import { LetibotCardView, isLetibotCardSettled, legacyCardContract } from './LetibotCard';
+import { CardView } from './Card/CardView';
+import { cardRequestAtom } from './Card/state';
+import { isLetibotCardSettled, legacyCardContract } from '~/components/Letibot/legacyCard';
 import { LetibotNoticeView } from './LetibotNotice';
 import DiffCard, { LetibotDiffRevealProvider } from '~/components/Letibot/DiffCard';
 import ToolPayload, { argsText } from '~/components/Letibot/ToolPayload';
@@ -152,6 +155,20 @@ export default function LetibotMessage({
 }) {
   const chat = useContext(ChatContext);
   const message = useMessageContext();
+  const requestCard = useSetAtom(cardRequestAtom);
+  const openCard = (card: ReturnType<typeof cardFromLetibotContract>) => {
+    if (!message.conversationId) {
+      return;
+    }
+    requestCard({
+      conversationId: message.conversationId,
+      at: Date.now(),
+      reqId: card.decision.id,
+      kind: card.kind,
+      title: card.title,
+      body: card.body,
+    });
+  };
   const segments = useMemo(() => parseLetibotSegments(text), [text]);
   const hasFence = segments.some((segment) => segment.type !== 'text');
   const legacy = useMemo(() => (hasFence ? null : legacyCardContract(text)), [hasFence, text]);
@@ -183,12 +200,15 @@ export default function LetibotMessage({
     if (before.length > 0) {
       content.push(<div key="legacy-before">{renderMarkdown(before, false)}</div>);
     }
+    const legacyCard = cardFromLetibotContract(legacy, { reqId });
     content.push(
-      <LetibotCardView
+      <CardView
         key="legacy-card"
-        card={legacy}
-        reqId={reqId}
-        conversationId={message.conversationId}
+        placement="inline"
+        card={legacyCard}
+        onOpen={
+          legacyCard.decision.status === 'open' ? () => openCard(legacyCard) : undefined
+        }
       />,
     );
   } else {
@@ -252,13 +272,19 @@ export default function LetibotMessage({
           />,
         );
       } else {
+        const card = cardFromLetibotContract(segment.card, { reqId });
+        const streaming = segment.streaming === true;
         content.push(
-          <LetibotCardView
+          <CardView
             key={`card-${index}`}
-            card={segment.card}
-            reqId={reqId}
-            conversationId={message.conversationId}
-            streaming={segment.streaming === true}
+            placement="inline"
+            card={
+              streaming ? { ...card, decision: { ...card.decision, status: 'streaming' } } : card
+            }
+            streaming={streaming}
+            onOpen={
+              !streaming && card.decision.status === 'open' ? () => openCard(card) : undefined
+            }
           />,
         );
       }

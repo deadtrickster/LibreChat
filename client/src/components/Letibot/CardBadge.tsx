@@ -11,7 +11,7 @@ export default function LetibotCardBadge({ conversationId }: { conversationId?: 
   const label = `${conversation.count} open card${conversation.count === 1 ? '' : 's'}`;
   return (
     <span
-      data-testid="letibot-card-badge"
+      data-testid="card-badge"
       data-count={conversation.count}
       aria-label={label}
       title={label}

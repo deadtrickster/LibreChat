@@ -10,6 +10,7 @@ import {
   getAskUserQuestionPart,
   getActivityLabelPart,
   getActivityLabelText,
+  isAnsweredAskUserQuestionPart,
 } from '@librechat/chat';
 import {
   Tools,
@@ -17,6 +18,7 @@ import {
   ContentTypes,
   ToolCallTypes,
   imageGenTools,
+  isCardContentPart,
   isOpaqueReasoning,
   isImageVisionTool,
   hasToolCallPreview,
@@ -56,7 +58,7 @@ import { getCachedPreview, getPartKeyIndex } from '~/utils';
 import BackgroundTaskCall from './Parts/BackgroundTaskCall';
 import { isError } from './ToolOutput/OutputRenderer';
 import { ErrorMessage } from './MessageContent';
-import AskUserQuestion from './AskUserQuestion';
+import { CardPartLine, NativeAskCardLine } from './Card/CardPart';
 import RetrievalCall from './RetrievalCall';
 import ToolApproval from './ToolApproval';
 import AgentHandoff from './AgentHandoff';
@@ -598,15 +600,17 @@ const renderers: PartRenderers = {
       return undefined;
     }
     return (
-      <AskUserQuestion
+      <NativeAskCardLine
         key={askUserQuestion.ask_user_question.actionId}
         actionId={askUserQuestion.ask_user_question.actionId}
         question={askUserQuestion.ask_user_question.question}
         questions={askUserQuestion.ask_user_question.questions}
+        answered={isAnsweredAskUserQuestionPart(part)}
       />
     );
   },
   parts: {
+    [ContentTypes.CARD]: ({ part }) => (isCardContentPart(part) ? <CardPartLine part={part} /> : null),
     [ContentTypes.STEER]: ({ part, isSubmitting }) => (
       <SteerPart
         steer={part[ContentTypes.STEER]}

@@ -319,6 +319,8 @@ export type CardPayload = {
   target: string;
   options: CardChoice[];
   optionsNote: string;
+  /** The free-form answer's own placeholder, when the source gave a catch-all option for it. */
+  otherLabel?: string;
   /** The card offers a free-text reply field. */
   reply: boolean;
   /** The reply is the card's own answer rather than an addition (remote free_text). */

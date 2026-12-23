@@ -13,6 +13,7 @@ const translations: Record<string, string> = {
   com_endpoint_thinking: 'Thinking',
   com_ui_export_agent_update: 'Agent Update',
   com_ui_export_audio: 'Audio',
+  com_ui_export_card: 'Card',
   com_ui_export_file_search: 'File Search',
   com_ui_export_image: 'Image',
   com_ui_export_retrieval: 'Retrieval',
@@ -104,6 +105,22 @@ const contentByType: Record<ContentTypes, ExportableContentPart> = {
     type: ContentTypes.ERROR,
     error: 'Something failed',
   },
+  [ContentTypes.CARD]: {
+    type: ContentTypes.CARD,
+    card: {
+      kind: 'question',
+      title: 'The session asks a question',
+      body: 'Which database?',
+      because: '',
+      target: '',
+      options: [],
+      optionsNote: '',
+      reply: true,
+      freeText: true,
+      masked: false,
+      decision: { id: 'req-1', status: 'open', answer: '' },
+    },
+  },
 };
 
 const expectedMarkdownByType: Record<ContentTypes, MessageContentExport> = {
@@ -123,6 +140,7 @@ const expectedMarkdownByType: Record<ContentTypes, MessageContentExport> = {
   [ContentTypes.STEER]: ['You (steered)', 'Focus on the tests'],
   [ContentTypes.ACTIVITY_LABEL]: ['Activity', 'Searched runtime release notes'],
   [ContentTypes.ERROR]: ['Assistant', 'Something failed'],
+  [ContentTypes.CARD]: ['Card', 'Which database?'],
 };
 
 describe('handledExportContentTypes', () => {
