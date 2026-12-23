@@ -437,6 +437,21 @@ const FEATURES: Feature[] = [
     layers: chatLayers,
     focus: false,
   },
+  {
+    // The session's place in the queue: on a wide screen its own chip opens the three words, and on
+    // a phone they ride the one session overflow, because the header's menu button is hidden there.
+    id: 'priority-menu',
+    chat: 'line',
+    live: true,
+    arrange: async (page) => {
+      const small = await page.evaluate(() => window.innerWidth <= 768);
+      await page.getByTestId(small ? 'letibot-session-menu' : 'letibot-priority-chip').click();
+      await expect(page.locator('#letibot-priority-background')).toBeVisible();
+    },
+    surface: (page) =>
+      page.locator('[role="menu"]').filter({ has: page.locator('#letibot-priority-background') }),
+    layers: chatLayers,
+  },
 ];
 
 /** Reset the mock, list every seat, and set the open cards; seats not named end up empty. */
