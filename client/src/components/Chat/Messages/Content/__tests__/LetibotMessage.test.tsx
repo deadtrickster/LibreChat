@@ -398,9 +398,7 @@ describe('letibot message rendering', () => {
     };
     renderMessage(['```letibot-notice', JSON.stringify(notice), '```'].join('\n'));
     expect(screen.getByTestId('letibot-no-reply')).toBeInTheDocument();
-    expect(screen.getByTestId('letibot-notice')).toHaveTextContent(
-      'The context window is nearly full.',
-    );
+    expect(screen.getByTestId('notice')).toHaveTextContent('The context window is nearly full.');
   });
 
   test('a media fence after its tool fence is drawn under that row, for the conversation session', () => {

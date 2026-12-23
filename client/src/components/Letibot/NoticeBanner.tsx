@@ -1,12 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import { useAtomValue } from 'jotai';
-import { Alert, Button } from '@librechat/client';
 import { useQueryClient } from '@tanstack/react-query';
-import { LETIBOT_ENDPOINT } from 'librechat-data-provider';
-import { AlertTriangle, Info, X, XCircle } from 'lucide-react';
-import type { LetibotNotice, LetibotSessionStatus } from 'librechat-data-provider';
+import { LETIBOT_ENDPOINT, noticePayload } from 'librechat-data-provider';
+import { Notice, noticeKey, noticeLevel, useNoticeClock } from '@librechat/chat/components';
+import type { LetibotNotice, NoticePayload } from 'librechat-data-provider';
+import type { NoticeAction } from '@librechat/chat/components';
 import { letibotStatusKey, useLetibotStatusQuery } from '~/data-provider/Letibot/session';
-import { noticeKey, noticeLevel, sinceLabel, useNoticeClock } from './notice';
 import { useLetibotRetry } from '~/hooks/Letibot/useLetibotRetry';
 import { letibotNoticeArrivedAtom } from './state';
 import { useChatContext } from '~/Providers';
@@ -16,16 +15,9 @@ import { useLocalize } from '~/hooks';
 /** An info notice is good news (the session resumed): it replaces a warning, then leaves. */
 export const LETIBOT_INFO_NOTICE_MS = 10_000;
 
-const ICON = {
-  warn: AlertTriangle,
-  error: XCircle,
-  info: Info,
-} as const;
-
-const ALERT_VARIANT = { warn: 'warning', error: 'error', info: 'info' } as const;
-
 export type NoticeBannerProps = {
-  notice: LetibotNotice;
+  notice: NoticePayload;
+  /** Read again and again so the relative time on screen stays true. */
   now: number;
   onDismiss: () => void;
   /** Sends the last user message again; offered for an error. */
@@ -35,9 +27,9 @@ export type NoticeBannerProps = {
 };
 
 /**
- * The session's latest notice, one line in its level's colour: how long it has stood, Retry for an
- * error, and Dismiss. Escape dismisses it while focus is inside, and the focus then returns to the
- * draft rather than falling to the page.
+ * The session's latest notice above the composer: the shared notice component in its pinned
+ * placement, so the line under the composer and the line in the turn are the same component. The
+ * host moves the focus when Escape dismisses it — the key only reaches the notice from inside it.
  */
 export function NoticeBanner({
   notice,
@@ -47,72 +39,20 @@ export function NoticeBanner({
   retryDisabled = false,
 }: NoticeBannerProps) {
   const localize = useLocalize();
-  const banner = useRef<HTMLDivElement>(null);
-  const level = noticeLevel(notice.level);
-  const Icon = ICON[level];
-
-  const dismiss = () => {
-    if (banner.current?.contains(document.activeElement)) {
-      document.getElementById(mainTextareaId)?.focus();
-    }
-    onDismiss();
-  };
+  const actions: NoticeAction[] =
+    noticeLevel(notice.level) === 'error' && onRetry
+      ? [
+          {
+            id: 'retry',
+            label: localize('com_ui_retry'),
+            onClick: onRetry,
+            disabled: retryDisabled,
+          },
+        ]
+      : [];
 
   return (
-    <Alert
-      ref={banner}
-      variant={ALERT_VARIANT[level]}
-      role="status"
-      aria-live="polite"
-      aria-atomic="true"
-      icon={false}
-      data-testid="letibot-notice-banner"
-      data-level={level}
-      data-kind={notice.kind || undefined}
-      onKeyDown={(event) => {
-        if (event.key === 'Escape') {
-          event.preventDefault();
-          dismiss();
-        }
-      }}
-      className="mx-4 mb-2"
-    >
-      <div className="flex min-w-0 items-center gap-2">
-        <Icon className="size-4 shrink-0" aria-hidden="true" />
-        <p
-          className="text-text-primary min-w-0 flex-1 truncate text-sm"
-          title={notice.text}
-          data-testid="letibot-notice-text"
-        >
-          {notice.text}
-        </p>
-        <span className="text-text-secondary shrink-0 text-xs whitespace-nowrap">
-          {localize('com_ui_letibot_notice_since', { since: sinceLabel(notice.since_ms, now) })}
-        </span>
-        {level === 'error' && onRetry && (
-          <Button
-            type="button"
-            variant="outline"
-            size="xs"
-            data-testid="letibot-notice-retry"
-            disabled={retryDisabled}
-            onClick={onRetry}
-          >
-            {localize('com_ui_retry')}
-          </Button>
-        )}
-        <Button
-          type="button"
-          variant="quiet"
-          size="icon-xs"
-          data-testid="letibot-notice-dismiss"
-          aria-label={localize('com_ui_dismiss')}
-          onClick={dismiss}
-        >
-          <X className="size-4" aria-hidden="true" />
-        </Button>
-      </div>
-    </Alert>
+    <Notice {...notice} now={now} placement="pinned" actions={actions} onDismiss={onDismiss} />
   );
 }
 
@@ -168,8 +108,9 @@ export default function LetibotNoticeBanner({
     setInfoHidden(null);
   }, [conversationId]);
 
-  /* The row's notice is head-api's, as its fence streams it; the banner reads it as that one. */
-  const notice = active && data ? (data.notice as LetibotSessionStatus['notice']) : null;
+  /* The status row's notice is the fence's notice, in the head's own shape; the part shape is what
+     the component draws, and the same conversion reads the fence. */
+  const notice = active && data?.notice ? noticePayload(data.notice as LetibotNotice) : null;
   const key = notice ? noticeKey(notice) : '';
 
   useEffect(() => {
@@ -187,7 +128,11 @@ export default function LetibotNoticeBanner({
     <NoticeBanner
       notice={notice}
       now={now}
-      onDismiss={() => setDismissed(noticeKey(notice))}
+      onDismiss={() => {
+        /* Escape closes the notice; the draft, not the page, takes the focus back. */
+        document.getElementById(mainTextareaId)?.focus();
+        setDismissed(noticeKey(notice));
+      }}
       onRetry={retry}
       retryDisabled={isSubmitting}
     />

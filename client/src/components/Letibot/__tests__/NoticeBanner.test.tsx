@@ -117,18 +117,18 @@ afterEach(() => {
 test('a warning is one line in its colour, with how long it has stood and a Dismiss', async () => {
   renderBanner();
 
-  const banner = await screen.findByTestId('letibot-notice-banner');
+  const banner = await screen.findByTestId('notice');
   expect(banner).toHaveAttribute('data-level', 'warn');
   expect(banner).toHaveAttribute('data-kind', 'stall');
   expect(banner).toHaveAttribute('role', 'status');
   expect(banner).toHaveAttribute('aria-live', 'polite');
   expect(banner).toHaveClass('text-status-warning', 'border-status-warning-border');
-  expect(screen.getByTestId('letibot-notice-text')).toHaveTextContent(
+  expect(screen.getByTestId('notice-body')).toHaveTextContent(
     'The provider has not answered for 90 s.',
   );
   expect(screen.getByText('since 2m')).toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Dismiss' })).toBeInTheDocument();
-  expect(screen.queryByTestId('letibot-notice-retry')).toBeNull();
+  expect(screen.queryByTestId('notice-action-retry')).toBeNull();
   expect(mockGet).toHaveBeenCalledWith(
     '/api/letibot/status?endpoint=letibot&model=e2e-session%40staging',
   );
@@ -139,9 +139,29 @@ test('the text is cut to one line and keeps the whole sentence for a phone', asy
     status: status({ notice: notice({ text: 'A sentence long enough to be cut on a phone.' }) }),
   });
 
-  const text = await screen.findByTestId('letibot-notice-text');
-  expect(text).toHaveClass('truncate', 'min-w-0', 'flex-1');
-  expect(text).toHaveAttribute('title', 'A sentence long enough to be cut on a phone.');
+  const body = await screen.findByTestId('notice-body');
+  expect(body).toHaveClass('min-w-0', 'grow', 'basis-48');
+  const line = body.querySelector('span');
+  expect(line).toHaveClass('truncate');
+  expect(line).toHaveAttribute('title', 'A sentence long enough to be cut on a phone.');
+});
+
+test('a pinned control is a phone tap target, not the 28px chip an inline notice wears', async () => {
+  renderBanner({
+    status: status({
+      notice: notice({ level: 'error', kind: 'turn_failed', text: 'The turn failed.' }),
+    }),
+  });
+
+  // jsdom has no layout, so what a unit test can hold is the role: the theme's button height, which
+  // is 40px and what the reflow gate measures, and the 40px square for the cross.
+  const retry = await screen.findByTestId('notice-action-retry');
+  const dismiss = screen.getByTestId('notice-action-dismiss');
+  expect(retry).toHaveClass('h-theme-button');
+  expect(dismiss).toHaveClass('size-theme-button');
+
+  // And they are one group: a line too tight for both moves both, never the cross alone.
+  expect(retry.parentElement).toBe(dismiss.parentElement);
 });
 
 test('an error offers Retry, which sends the last user message again once no turn runs', async () => {
@@ -158,10 +178,10 @@ test('an error offers Retry, which sends the last user message again once no tur
     },
   });
 
-  const banner = await screen.findByTestId('letibot-notice-banner');
+  const banner = await screen.findByTestId('notice');
   expect(banner).toHaveAttribute('data-level', 'error');
   expect(banner).toHaveClass('text-status-error');
-  const retry = screen.getByTestId('letibot-notice-retry');
+  const retry = screen.getByTestId('notice-action-retry');
   expect(retry).toBeDisabled();
 
   fireEvent.click(retry);
@@ -178,7 +198,7 @@ test('Retry resends the response to the last user message, or that message when 
       ],
     },
   });
-  fireEvent.click(await screen.findByTestId('letibot-notice-retry'));
+  fireEvent.click(await screen.findByTestId('notice-action-retry'));
   expect(first.regenerate).toHaveBeenCalledWith({ parentMessageId: 'user-1' });
   first.unmount();
 
@@ -188,7 +208,7 @@ test('Retry resends the response to the last user message, or that message when 
       messages: [{ messageId: 'user-2', isCreatedByUser: true, parentMessageId: 'assistant-1' }],
     },
   });
-  fireEvent.click(await screen.findByTestId('letibot-notice-retry'));
+  fireEvent.click(await screen.findByTestId('notice-action-retry'));
   expect(second.regenerate).toHaveBeenCalledWith({
     messageId: 'user-2',
     isCreatedByUser: true,
@@ -198,7 +218,7 @@ test('Retry resends the response to the last user message, or that message when 
 
 test('an info notice replaces a warning, and leaves on its own after ten seconds', async () => {
   renderBanner();
-  expect(await screen.findByTestId('letibot-notice-banner')).toHaveAttribute('data-level', 'warn');
+  expect(await screen.findByTestId('notice')).toHaveAttribute('data-level', 'warn');
 
   mockGet.mockResolvedValue(
     status({
@@ -212,7 +232,7 @@ test('an info notice replaces a warning, and leaves on its own after ten seconds
   );
   await refocus();
 
-  const banner = await screen.findByTestId('letibot-notice-banner');
+  const banner = await screen.findByTestId('notice');
   await waitFor(() => expect(banner).toHaveAttribute('data-level', 'info'));
   expect(banner).toHaveClass('text-status-info');
   expect(screen.getByText('since 0m')).toBeInTheDocument();
@@ -220,28 +240,28 @@ test('an info notice replaces a warning, and leaves on its own after ten seconds
   await act(async () => {
     jest.advanceTimersByTime(LETIBOT_INFO_NOTICE_MS - 1);
   });
-  expect(screen.getByTestId('letibot-notice-banner')).toBeInTheDocument();
+  expect(screen.getByTestId('notice')).toBeInTheDocument();
 
   await act(async () => {
     jest.advanceTimersByTime(1);
   });
-  expect(screen.queryByTestId('letibot-notice-banner')).toBeNull();
+  expect(screen.queryByTestId('notice')).toBeNull();
 });
 
 test('a dismissed notice stays hidden across polls until a newer one', async () => {
   renderBanner();
   fireEvent.click(await screen.findByRole('button', { name: 'Dismiss' }));
-  expect(screen.queryByTestId('letibot-notice-banner')).toBeNull();
+  expect(screen.queryByTestId('notice')).toBeNull();
 
   // The same stall, read again: still hidden.
   await refocus();
   expect(mockGet).toHaveBeenCalledTimes(2);
-  expect(screen.queryByTestId('letibot-notice-banner')).toBeNull();
+  expect(screen.queryByTestId('notice')).toBeNull();
 
   // A second stall: shown again.
   mockGet.mockResolvedValue(status({ notice: notice({ since_ms: NOW - 60_000 }) }));
   await refocus();
-  expect(await screen.findByTestId('letibot-notice-banner')).toBeInTheDocument();
+  expect(await screen.findByTestId('notice')).toBeInTheDocument();
   expect(screen.getByText('since 1m')).toBeInTheDocument();
 });
 
@@ -252,7 +272,7 @@ test('Escape dismisses while focus is inside, and the focus returns to the draft
   dismiss.focus();
   fireEvent.keyDown(dismiss, { key: 'Escape' });
 
-  expect(screen.queryByTestId('letibot-notice-banner')).toBeNull();
+  expect(screen.queryByTestId('notice')).toBeNull();
   expect(document.activeElement).toBe(screen.getByTestId('draft'));
 });
 
@@ -260,11 +280,11 @@ test('nothing is shown while the status loads, when it cannot be read, or when n
   let answer: (value: LetibotSessionStatus) => void = () => undefined;
   mockGet.mockImplementation(() => new Promise((resolve) => (answer = resolve)));
   const loading = renderBanner({ status: null });
-  expect(screen.queryByTestId('letibot-notice-banner')).toBeNull();
+  expect(screen.queryByTestId('notice')).toBeNull();
   await act(async () => {
     answer(status());
   });
-  expect(await screen.findByTestId('letibot-notice-banner')).toBeInTheDocument();
+  expect(await screen.findByTestId('notice')).toBeInTheDocument();
   loading.unmount();
 
   mockGet.mockRejectedValue(new Error('404'));
@@ -272,14 +292,14 @@ test('nothing is shown while the status loads, when it cannot be read, or when n
   await act(async () => {
     jest.advanceTimersByTime(100);
   });
-  expect(screen.queryByTestId('letibot-notice-banner')).toBeNull();
+  expect(screen.queryByTestId('notice')).toBeNull();
 
   mockGet.mockResolvedValue(status({ notice: null }));
   renderBanner({ status: null });
   await act(async () => {
     jest.advanceTimersByTime(100);
   });
-  expect(screen.queryByTestId('letibot-notice-banner')).toBeNull();
+  expect(screen.queryByTestId('notice')).toBeNull();
 });
 
 test('a notice arriving in a streaming message of this chat makes the banner look again', async () => {

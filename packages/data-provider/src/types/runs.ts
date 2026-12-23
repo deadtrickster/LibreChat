@@ -19,6 +19,8 @@ export enum ContentTypes {
    *  native ask/approval and a remote session's card, and for its placements (transcript line,
    *  pinned dock). */
   CARD = 'card',
+  /** What a run says about itself that is not a reply: see `NoticePayload` in `types/content`. */
+  NOTICE = 'notice',
 }
 
 export enum StepTypes {

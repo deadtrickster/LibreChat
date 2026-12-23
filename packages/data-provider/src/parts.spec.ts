@@ -109,6 +109,10 @@ const samples: Record<ContentTypes, MappableContentPart> = {
       decision: { id: 'req-1', status: 'open', answer: '' },
     },
   },
+  [ContentTypes.NOTICE]: {
+    type: ContentTypes.NOTICE,
+    notice: { level: 'warn', text: 'The provider has not answered', kind: 'stall', sinceMs: 1000 },
+  },
 };
 
 const expectedUITypes: Record<ContentTypes, string> = {
@@ -126,6 +130,7 @@ const expectedUITypes: Record<ContentTypes, string> = {
   [ContentTypes.STEER]: 'data-steer',
   [ContentTypes.ERROR]: 'data-error',
   [ContentTypes.CARD]: 'data-card',
+  [ContentTypes.NOTICE]: 'data-notice',
 };
 
 const lossless = Object.values(ContentTypes).filter((type) => type !== ContentTypes.TEXT_DELTA);

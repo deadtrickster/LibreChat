@@ -116,6 +116,10 @@ const contentByType: Record<ContentTypes, ExportableContentPart> = {
       decision: { id: 'req-1', status: 'open', answer: '' },
     },
   },
+  [ContentTypes.NOTICE]: {
+    type: ContentTypes.NOTICE,
+    notice: { level: 'warn', text: 'The provider has not answered for 90 s', kind: 'stall' },
+  },
 };
 
 const expectedMarkdownByType: Record<ContentTypes, MessageContentExport> = {
@@ -136,6 +140,7 @@ const expectedMarkdownByType: Record<ContentTypes, MessageContentExport> = {
   [ContentTypes.ACTIVITY_LABEL]: ['Activity', 'Searched runtime release notes'],
   [ContentTypes.ERROR]: ['Assistant', 'Something failed'],
   [ContentTypes.CARD]: ['Card', 'Which database?'],
+  [ContentTypes.NOTICE]: ['Assistant', 'The provider has not answered for 90 s'],
 };
 
 describe('handledExportContentTypes', () => {

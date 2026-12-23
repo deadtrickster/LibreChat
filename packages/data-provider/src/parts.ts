@@ -203,6 +203,7 @@ type ContentDataPart =
   | { type: 'data-steer'; data: DataOf<ContentTypes.STEER> }
   | { type: 'data-error'; data: DataOf<ContentTypes.ERROR> }
   | { type: 'data-card'; data: DataOf<ContentTypes.CARD> };
+  | { type: 'data-notice'; data: DataOf<ContentTypes.NOTICE> };
 
 /** A pending `ask_user_question` pause, carried whole. */
 export type UIAskUserQuestionPart = {
@@ -275,6 +276,7 @@ const dataPartTypes = {
   [ContentTypes.STEER]: 'data-steer',
   [ContentTypes.ERROR]: 'data-error',
   [ContentTypes.CARD]: 'data-card',
+  [ContentTypes.NOTICE]: 'data-notice',
 } as const satisfies Partial<Record<ContentTypes, DataPartType>>;
 
 const contentTypesByDataPart: Record<DataPartType, keyof typeof dataPartTypes> = {
@@ -284,6 +286,7 @@ const contentTypesByDataPart: Record<DataPartType, keyof typeof dataPartTypes> =
   'data-steer': ContentTypes.STEER,
   'data-error': ContentTypes.ERROR,
   'data-card': ContentTypes.CARD,
+  'data-notice': ContentTypes.NOTICE,
 };
 
 const stepStart: UIStepStartPart = { type: 'step-start' };
@@ -641,6 +644,7 @@ export function toUIPart(
     case ContentTypes.STEER:
     case ContentTypes.ERROR:
     case ContentTypes.CARD:
+    case ContentTypes.NOTICE:
       return toDataPart(part);
     case ASK_USER_QUESTION: {
       const { type: _type, ...data } = part;

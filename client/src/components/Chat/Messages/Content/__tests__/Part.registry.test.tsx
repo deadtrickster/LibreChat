@@ -85,6 +85,16 @@ const INHERITED = ['constructor', '__proto__', 'toString', 'hasOwnProperty'];
 const PART_TYPES: [string, TMessageContentParts, string | null][] = [
   ['steer', asPart({ type: ContentTypes.STEER, [ContentTypes.STEER]: 'go' }), 'steer-part'],
   ['error', asPart({ type: ContentTypes.ERROR, [ContentTypes.ERROR]: 'bad' }), 'error-message'],
+  /** The shared notice: the one component, inline, whichever kind of chat wrote the part. */
+  [
+    'notice',
+    asPart({
+      type: ContentTypes.NOTICE,
+      [ContentTypes.NOTICE]: { level: 'warn', text: 'The provider is slow.', kind: 'stall' },
+    }),
+    'notice',
+  ],
+  ['notice without a sentence', asPart({ type: ContentTypes.NOTICE }), null],
   [
     'agent update',
     asPart({ type: ContentTypes.AGENT_UPDATE, [ContentTypes.AGENT_UPDATE]: { agentId: 'a' } }),
