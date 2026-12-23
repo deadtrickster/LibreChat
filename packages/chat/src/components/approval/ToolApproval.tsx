@@ -1,18 +1,7 @@
-import { useId, useContext, useEffect, useMemo } from 'react';
-import { cn, Button, useLocalize, TextareaAutosize } from '@librechat/client';
-import {
-  X,
-  Check,
-  Pencil,
-  CheckCheck,
-  MessageSquare,
-  ShieldQuestion,
-  TriangleAlert,
-} from 'lucide-react';
-import type { ComponentType, KeyboardEvent, ReactNode } from 'react';
-import type { TranslationKeys } from '@librechat/client';
-import type { Agents } from 'librechat-data-provider';
-import type { ApprovalResumeHost } from '../../react/approval';
+import { useId, useEffect, useMemo } from 'react';
+import { Button, TextareaAutosize } from '@librechat/client';
+import { useOptionalChatSurface } from '@librechat/chat/react';
+import { X, Check, Pencil, CheckCheck, MessageSquare, TriangleAlert } from 'lucide-react';
 import {
   bindingHash,
   bindingsMatch,
@@ -20,15 +9,18 @@ import {
   NO_HOST_BINDINGS,
   isReboundSubmitChord,
   resolveComposerKeyDown,
-} from '../../core/shortcuts';
-import { approvalDescriptionKey, boundApprovalLabel } from '../../core/parts/approval';
-import { useOptionalChatSurface } from '../../react/subagents/surface';
-import { forceResize, insertTextAtCursor } from '../../core/textarea';
-import { useComposerPresentsApproval } from '../../react/approval';
-import { useApprovalContext, useResumeSubmit } from './context';
-import { getSubmitFailure } from '../../react/parts/ask';
-import { ChatContext } from '../../react/chat/context';
-import AutoHeight from '../parts/AutoHeight';
+  bindingFromEvent,
+  bindingsMatch,
+  bindingHash,
+  boundApprovalLabel,
+} from '@librechat/chat';
+import type { Agents } from 'librechat-data-provider';
+import type { KeyboardEvent } from 'react';
+import type { TranslationKeys } from '~/hooks';
+import { useApprovalContext, useResumeSubmit } from './ApprovalContext';
+import { cn, forceResize, insertTextAtCursor, logger } from '~/utils';
+import { NO_HOST_BINDINGS } from '~/hooks/Input/useComposerBindings';
+import { useLocalize } from '~/hooks';
 
 /**
  * The resume route rejects an `edit` whose `editedArguments` isn't a plain object
@@ -78,30 +70,19 @@ function seedArgs(args: string | Record<string, unknown> | undefined): string {
  * Renders approve / reject / edit / respond controls for a paused tool call,
  * scoped to the decisions the server allows. Records its decision in the
  * batch {@link useApprovalContext}; the lead card additionally renders the
- * single submit button covering every paused call in the action. While the
- * composer's review panel is open on the same action, a thread card renders
- * only the record of the request: the panel owns the decisions and the submit,
- * and it overlays the tail of the thread where this card sits.
+ * single submit button covering every paused call in the action. A chat draws
+ * its paused calls with the shared approval card instead; this panel is the
+ * response review page's.
  */
 export default function ToolApproval({
   approval,
   toolCallId,
   args,
-  surface = 'thread',
-  framed = surface === 'composer',
-  resumeHost = null,
 }: {
   approval: NonNullable<Agents.ToolCall['approval']>;
   toolCallId: string;
   args: string | Record<string, unknown> | undefined;
-  /** The composer panel owns one batch submit; thread cards keep the lead button. */
-  surface?: 'thread' | 'composer';
-  /** A host card (`ApprovalCard`) frames the call and says its description, so this draws the
-   *  decision alone. The composer panel always frames it. */
-  framed?: boolean;
-  /** How this view resumes the run. A transport or an `ApprovalResumeHostProvider` above wins. */
-  resumeHost?: ApprovalResumeHost | null;
-}): ReactNode {
+}) {
   const localize = useLocalize();
   const invalidJsonId = useId();
   const allowAlwaysHintId = useId();
@@ -118,9 +99,6 @@ export default function ToolApproval({
     storage: 'com_ui_tool_approval_storage_unavailable',
     background: 'com_ui_tool_approval_background_unavailable',
   };
-  const conversationId = useContext(ChatContext)?.conversation?.conversationId;
-  const composerPresents = useComposerPresentsApproval(conversationId, actionId);
-  const deferToComposer = surface === 'thread' && composerPresents;
   const canAllowAlways = approval.allow_always === true && allowedDecisions.includes('approve');
   const {
     registerToolCall,
@@ -358,22 +336,6 @@ export default function ToolApproval({
     return null;
   }
 
-  if (deferToComposer) {
-    return (
-      <div
-        className="border-border-light bg-surface-primary-alt rounded-theme-surface my-2 flex w-full flex-col gap-2 border p-3"
-        data-testid="tool-approval"
-        data-tool-call-id={toolCallId}
-      >
-        {descriptionNode}
-        <p className="text-text-secondary flex items-center gap-1.5 text-xs">
-          <ShieldQuestion className="size-4 shrink-0" aria-hidden="true" />
-          {localize('com_ui_approval_review_in_composer')}
-        </p>
-      </div>
-    );
-  }
-
   return (
     <div
       className={cn(
@@ -563,8 +525,36 @@ export default function ToolApproval({
         </p>
       )}
 
-      {available && !composer && isLead && (
-        <div className="mt-3 flex items-center gap-3">
+      {active === 'respond' && (
+        <TextareaAutosize
+          value={responseText}
+          disabled={locked}
+          onChange={(e) => updateDecisionDraft({ responseText: e.target.value })}
+          onKeyDown={handleTextKeyDown}
+          minRows={2}
+          maxRows={12}
+          placeholder={localize('com_ui_tool_response_placeholder')}
+          className={cn(fieldClasses, 'text-sm')}
+          aria-label={localize('com_ui_respond')}
+        />
+      )}
+
+      {active === 'reject' && (
+        <TextareaAutosize
+          value={reason}
+          disabled={locked}
+          onChange={(e) => updateDecisionDraft({ reason: e.target.value })}
+          onKeyDown={handleTextKeyDown}
+          minRows={1}
+          maxRows={6}
+          placeholder={localize('com_ui_reject_reason_placeholder')}
+          className={cn(fieldClasses, 'text-sm')}
+          aria-label={localize('com_ui_reject')}
+        />
+      )}
+
+      {isLead && (
+        <div className="mt-1 flex items-center gap-3">
           <Button
             size="compact"
             variant="submit"

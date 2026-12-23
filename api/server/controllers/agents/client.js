@@ -88,6 +88,7 @@ const {
   getCodeApprovalModeSince,
   markNativeCodeToolApprovalRequests,
   markToolApprovalAllowAlways,
+  markToolApprovalValueEntry,
   resolveRunToolApprovalAllows,
   getRunMCPToolAliases,
   collectAllowAlwaysAliases,
@@ -3865,30 +3866,31 @@ class AgentClient extends BaseClient {
       this.options.agent,
       ...(this.agentConfigs?.values() ?? []),
     ]);
+    const toolApprovalPolicy = appConfig?.endpoints?.[EModelEndpoint.agents]?.toolApproval;
     const interruptPayload =
       interrupt.payload?.type === 'tool_approval'
-        ? markToolApprovalAllowAlways(
-            markNativeCodeToolApprovalRequests(interrupt.payload, reachableAgents),
-            {
-              policy: resolveAgentBuilderAllowAlwaysPolicy(
-                appConfig?.endpoints?.[EModelEndpoint.agents],
-              ),
-              agents: reachableAgents,
-              aliases: getRunMCPToolAliases(run),
-              storedTools: resolveRunToolApprovalAllows(
-                appConfig?.endpoints?.[EModelEndpoint.agents]?.toolApproval,
-                this.options.req?.resolvedConversation,
-                this.conversationId,
-              ),
-              hookContext: {
-                userId: this.options.req?.user?.id,
-                conversationId: this.conversationId,
-                tenantId: resolveRequestTenantId(this.options.req ?? {}),
-                appConfig,
+        ? markToolApprovalValueEntry(
+            markToolApprovalAllowAlways(
+              markNativeCodeToolApprovalRequests(interrupt.payload, reachableAgents),
+              {
+                policy: appConfig?.endpoints?.[EModelEndpoint.agents]?.toolApproval,
+                agents: reachableAgents,
+                aliases: getRunMCPToolAliases(run),
+                storedTools: resolveRunToolApprovalAllows(
+                  appConfig?.endpoints?.[EModelEndpoint.agents]?.toolApproval,
+                  this.options.req?.resolvedConversation,
+                  this.conversationId,
+                ),
+                hookContext: {
+                  userId: this.options.req?.user?.id,
+                  conversationId: this.conversationId,
+                  tenantId: resolveRequestTenantId(this.options.req ?? {}),
+                  appConfig,
+                },
+                pluginHookSource: getPluginHookSource(),
               },
-              pluginHookSource: getPluginHookSource(),
-              asksEveryUse: asksEveryUse(this.options.req),
-            },
+            ),
+            toolApprovalPolicy,
           )
         : interrupt.payload;
     const codeExecutionBinding =

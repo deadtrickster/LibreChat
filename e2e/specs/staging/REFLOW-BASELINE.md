@@ -492,3 +492,52 @@ How this run was made: fresh staging state (`librechat-staging-r728p4` on 3560/3
 `r728-p2` holds 3540/3541), `up.sh v0.8.9-31-r728p4`, `seed.sh`, then
 `~/r-r728p4/reflow.sh` (`90-reflow.spec.ts` alone with `E2E_REUSE=1`, shots into
 `~/parity-shots/r728-p4`).
+
+# Reflow gate: r728-p9 (`v0.8.9-31-r728p9b`)
+
+The approval union on the r728-p9 image: a native paused tool call and a letibot permission card
+are one card. New rows: `approval-pinned` (the native card in the dock), `approval-edit-open` (its
+argument editor open), `approval-collapsed` (the dock folded), `approval-line` (the card line under
+the paused call), `approval-value` (a call that needs a masked value) and `approval-remote-rule`
+(a remote permission card with its always-allow rule open for editing). Four dock rows were rerun
+beside them.
+
+| feature | 320x640 | 375x667 | 390x844 | 768x1024 | 1024x768 | 1440x900 | 1920x1080 | 844x390 |
+|---|---|---|---|---|---|---|---|---|
+| dock-1-card light | pass | pass | pass | pass | pass | pass | pass | pass |
+| dock-1-card dark | pass | pass | pass | pass | pass | pass | pass | pass |
+| dock-12-options light | fail: overlap | pass | pass | pass | pass | pass | pass | pass |
+| dock-12-options dark | pass | pass | pass | pass | pass | pass | pass | pass |
+| dock-collapsed light | pass | pass | pass | pass | pass | pass | pass | pass |
+| dock-collapsed dark | pass | pass | pass | pass | pass | pass | pass | pass |
+| approval-pinned light | pass | pass | pass | pass | pass | pass | pass | pass |
+| approval-pinned dark | pass | pass | pass | pass | pass | pass | pass | pass |
+| approval-edit-open light | pass | pass | pass | pass | pass | pass | pass | pass |
+| approval-edit-open dark | pass | pass | pass | pass | pass | pass | pass | pass |
+| approval-collapsed light | pass | pass | pass | pass | pass | pass | pass | pass |
+| approval-collapsed dark | pass | pass | pass | pass | pass | pass | pass | pass |
+| approval-line light | pass | pass | pass | pass | pass | pass | pass | pass |
+| approval-line dark | pass | pass | pass | pass | pass | pass | pass | pass |
+| approval-value light | pass | pass | pass | pass | pass | pass | pass | pass |
+| approval-value dark | pass | pass | pass | pass | pass | pass | pass | pass |
+| approval-remote-rule light | pass | pass | pass | pass | pass | pass | pass | pass |
+| approval-remote-rule dark | pass | pass | pass | pass | pass | pass | pass | pass |
+| card-line light | pass | pass | pass | pass | pass | pass | pass | pass |
+| card-line dark | pass | pass | pass | pass | pass | pass | pass | pass |
+
+## The failures, by feature
+
+The one red is the island over a tall dock at 320x640 light: `div [card-island] covers div
+[card-dock] by 288x31px`. It comes and goes. The first run on the earlier image failed
+`approval-remote-rule` light there and passed `dock-12-options`; this run failed
+`dock-12-options` light and passed `approval-remote-rule`; a rerun of both at 320x640 passed
+`dock-12-options` and failed `approval-remote-rule` light. Dark passes every time. The island is up
+in these rows because the approval and card specs ran on the same stack first and left cards waiting
+on the dock seat in other chats; the r728-p4 baseline ran on fresh state with no island. A
+re-measure of the dock when the island mounts late did not remove it and was taken out again. It is
+the dock height measure of r728-p4, not the approval card. Sheets:
+`~/parity-shots/r728-p9/<feature>/contact-<theme>.png` (20 sheets, 160 shots).
+
+How this run was made: staging state `librechat-staging-r728p9` on 3600/3601, `up.sh
+v0.8.9-31-r728p9b`, `seed.sh`, the approval and card specs, then `~/r-p9/reflow.sh` with
+`-g approval-|dock-1-card|dock-12-options|dock-collapsed|card-line` and `E2E_REUSE=1`.

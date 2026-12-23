@@ -10,12 +10,8 @@ const {
 } = require('librechat-data-provider');
 const {
   checkAccess,
-  resumedPersistence,
-  isResumedUserStop,
-  refreshResumedSignal,
-  createHandoffResumeObserver,
-  handoffResumeFence,
-  createHandoffStoreLoader,
+  holdApprovalValues,
+  unexpectedApprovalValues,
   GenerationJobManager,
   isPendingActionStale,
   resolveToolApprovalResume,
@@ -1050,6 +1046,18 @@ const ResumeAgentController = async (req, res, next, initializeClient, addTitle)
       generationProtocolVersion,
     );
   }
+  const strayValues = unexpectedApprovalValues(
+    req,
+    pendingAction.payload.type === 'tool_approval' ? pendingAction.payload : undefined,
+  );
+  if (strayValues.length > 0) {
+    return sendGenerationJson(
+      res,
+      400,
+      { error: 'A value was sent for a call that does not ask for one', disallowed: strayValues },
+      generationProtocolVersion,
+    );
+  }
   let resolvedAskContentIndex;
   let resolvedAskContentMissing = false;
   if (pendingAction.payload.type === 'ask_user_question' && !pendingAction.payload.tool_call_id) {
@@ -1996,45 +2004,12 @@ const ResumeAgentController = async (req, res, next, initializeClient, addTitle)
           userId,
           conversationId,
         },
-        {
-          setConvoCodeApprovalMode,
-          recordRunCodeApprovalMode: (mode) =>
-            GenerationJobManager.updateMetadata(
-              streamId,
-              { codeApprovalMode: mode },
-              job.createdAt,
-            ),
-          onPersistenceError: (error) =>
-            logger.warn(
-              '[ResumeAgentController] Could not save code approval mode',
-              getSafeErrorMetadata(error),
-            ),
-        },
-      );
-
-      await execution.save(() =>
-        recordToolApprovalAllows({
-          userId,
-          conversationId,
-          policy: resolveAgentBuilderAllowAlwaysPolicy(
-            req.config?.endpoints?.[EModelEndpoint.agents],
-          ),
-          pendingAction,
-          resolutions: req.body.decisions,
-          agents: reachableAgents,
-          hookContext: {
-            userId,
-            conversationId,
-            tenantId: resolveRequestTenantId(req),
-            appConfig: req.config,
-          },
-          pluginHookSource: getPluginHookSource(),
-          asksEveryUse: asksEveryUse(req),
-          request: req,
-          addConvoToolApprovalAllows,
-        }),
-      );
-      execution.assertClaim();
+        pluginHookSource: getPluginHookSource(),
+        request: req,
+        addConvoToolApprovalAllows,
+      });
+      /* The approved calls take their typed values once, out of their arguments. */
+      holdApprovalValues(userId, req);
       if (eventActorResumePromise == null) {
         await execution.save(resumeClient);
       } else {

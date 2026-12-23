@@ -82,7 +82,7 @@ export interface SubmitToolApprovalParams extends ResumeAgentFields {
   /** Identifies the paused action; the server 409s a stale/mismatched id. */
   actionId: string;
   /** One entry per paused tool_call_id — the server 400s a partial batch. */
-  decisions: Agents.ToolApprovalResolution[];
+  decisions: Agents.ToolApprovalWireResolution[];
 }
 
 /**

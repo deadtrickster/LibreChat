@@ -257,7 +257,7 @@ describe('the pinned card', () => {
     });
   });
 
-  test('an approval card offers only approve and reject, in their own words', () => {
+  test('an approval card offers every decision its call allows, in their own words', () => {
     const onResolve = jest.fn();
     const payload: Agents.ToolApprovalInterruptPayload = {
       type: 'tool_approval',
@@ -280,11 +280,13 @@ describe('the pinned card', () => {
     const card = cardFromToolApproval(payload, 'a-4');
     render(<CardView placement="pinned" card={card as CardPayload} onResolve={onResolve} />);
     expect(screen.getByTestId('card-panel')).toHaveAttribute('data-card-kind', 'permission');
-    expect(screen.getByTestId('card-title')).toHaveTextContent('Needs permission');
-    expect(screen.getByTestId('card-body')).toHaveTextContent('wants to write out.txt');
+    expect(screen.getByTestId('card-title')).toHaveTextContent('wants to write out.txt');
+    expect(screen.getByTestId('card-body')).toHaveTextContent('out.txt');
+    expect(screen.getByTestId('card-target')).toHaveTextContent('write_file');
     expect(screen.getByTestId('card-choice-1')).toHaveTextContent('Approve');
     expect(screen.getByTestId('card-choice-2')).toHaveTextContent('Reject');
-    expect(screen.queryByTestId('card-choice-3')).toBeNull();
+    expect(screen.getByTestId('card-choice-3')).toHaveTextContent('Edit');
+    expect(screen.queryByTestId('card-reply-input')).toBeNull();
     fireEvent.click(screen.getByTestId('card-choice-1'));
     expect(onResolve).toHaveBeenCalledWith({ kind: 'choice', number: 1 });
   });

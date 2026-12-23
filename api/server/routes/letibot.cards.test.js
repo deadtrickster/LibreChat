@@ -767,7 +767,7 @@ describe('GET /api/letibot/cards/open', () => {
     const { GenerationJobManager } = require('@librechat/api');
     const active = jest
       .spyOn(GenerationJobManager, 'getActiveJobIdsForUser')
-      .mockResolvedValue(['run-1', 'edit-only']);
+      .mockResolvedValue(['run-1', 'undecidable']);
     const job = jest.spyOn(GenerationJobManager, 'getJob').mockImplementation((streamId) =>
       Promise.resolve(
         streamId === 'run-1'
@@ -788,7 +788,7 @@ describe('GET /api/letibot/cards/open', () => {
                     {
                       action_name: 'edit_file',
                       tool_call_id: 'call-1',
-                      allowed_decisions: ['edit'],
+                      allowed_decisions: [],
                     },
                   ],
                 },

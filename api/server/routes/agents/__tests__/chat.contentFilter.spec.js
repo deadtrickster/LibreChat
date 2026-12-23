@@ -37,6 +37,8 @@ jest.mock('@librechat/api', () => ({
     getJob: jest.fn(),
   },
   getSafeErrorMetadata: mockGetSafeErrorMetadata,
+  approvalValueGuard: jest.requireActual('../../../../../packages/api/src/agents/hitl/values')
+    .approvalValueGuard,
 }));
 
 jest.mock('~/server/services/BackgroundSignIn', () => ({
@@ -103,6 +105,43 @@ describe('agents chat content filtering', () => {
     });
     expect(JSON.stringify(mockLogger.warn.mock.calls)).not.toContain(rawValue);
     expect(require('~/server/controllers/agents/resume')).not.toHaveBeenCalled();
+  });
+});
+
+describe('a value typed on an approval card', () => {
+  it('leaves the resume body before the message filter or the controller sees it', async () => {
+    const sentinel = 'sentinel-value-5e0f';
+    const seen = [];
+    mockCreateMessageFilterPii.mockImplementation(() => (req, _res, next) => {
+      seen.push(JSON.stringify(req.body));
+      next();
+    });
+    const resume = require('~/server/controllers/agents/resume');
+    resume.mockImplementation((req, res) => {
+      seen.push(JSON.stringify(req.body));
+      res.sendStatus(204);
+    });
+    let router;
+    jest.isolateModules(() => {
+      router = require('../chat');
+    });
+    const app = express();
+    app.use(express.json());
+    app.use(router);
+    await request(app)
+      .post('/resume')
+      .send({
+        conversationId: 'conversation-1',
+        actionId: 'action-1',
+        decisions: [{ tool_call_id: 'call-1', decision: 'value', value: sentinel }],
+      })
+      .expect(204);
+    expect(seen).toHaveLength(2);
+    expect(seen.join('')).not.toContain(sentinel);
+    expect(JSON.parse(seen[1]).decisions).toEqual([
+      { tool_call_id: 'call-1', decision: 'approve' },
+    ]);
+    mockCreateMessageFilterPii.mockImplementation(() => (_req, _res, next) => next());
   });
 });
 

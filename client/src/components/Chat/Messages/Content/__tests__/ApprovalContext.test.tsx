@@ -22,6 +22,11 @@ jest.mock('~/data-provider', () => ({
   useSubmitAskAnswerMutation: () => ({ mutate: mockAskMutate }),
 }));
 
+const mockPlainSubmit = jest.fn((_body: unknown) => Promise.resolve({ status: 'resuming' }));
+jest.mock('~/data-provider/SSE/mutations', () => ({
+  submitToolApproval: (body: unknown) => mockPlainSubmit(body),
+}));
+
 const chatContextValue = {
   conversation: {
     conversationId: 'conversation-1',
@@ -135,6 +140,32 @@ describe('app approval resume host', () => {
         ephemeralAgent: { mcp: ['server'] },
       }),
       expect.any(Object),
+    );
+  });
+
+  test('a typed value goes by the plain request, never through the mutation cache or the context', async () => {
+    const sentinel = 'sentinel-value-3d8a';
+    const { result } = renderHook(
+      () => ({ approval: useApprovalContext(), resume: useResumeSubmit() }),
+      { wrapper: createWrapper(1000) },
+    );
+    const onSuccess = jest.fn();
+    await act(async () => {
+      result.current.resume.submitToolApproval('action-1', {
+        decisions: [{ tool_call_id: 'call-1', decision: 'value', value: sentinel }],
+        onSuccess,
+      });
+    });
+    expect(mockApprovalMutate).not.toHaveBeenCalled();
+    expect(mockPlainSubmit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        actionId: 'action-1',
+        decisions: [{ tool_call_id: 'call-1', decision: 'value', value: sentinel }],
+      }),
+    );
+    expect(onSuccess).toHaveBeenCalled();
+    expect(JSON.stringify(result.current.approval.getDecisions('action-1'))).not.toContain(
+      sentinel,
     );
   });
 

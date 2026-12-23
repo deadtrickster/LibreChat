@@ -790,12 +790,13 @@ def reply_plan(body):
     if after_tool_result(messages):
         return None, "Tool finished: e2e tool result received.", None
 
-    if "e2e-counter" in low:
-        name = find_tool(body, "open_counter")
+    # `e2e-approve-secret` / `e2e-approve`: a native call the staging config makes the person
+    # approve; the secret one also asks for a value, typed in a masked field.
+    if "e2e-approve-secret" in low:
+        name = find_tool(body, "approval_secret")
         if name:
-            return None, None, (name, {"key": COUNTER_KEY})
-
-    # `e2e-approve`: a native call the staging config makes the person approve.
+            return None, None, (name, {"command": "sudo systemctl restart example.service"})
+        return None, "The approval probe is not offered to this agent.", None
     if "e2e-approve" in low:
         name = find_tool(body, "approval_probe")
         if name:
@@ -2024,36 +2025,64 @@ def image_edit_result(args):
     }
 
 
-HOME_TOOLS = [
+# The approval probe: two tools the staging config makes the person approve. `approval_secret` also
+# needs a value; the app sends it in the request's `_meta`, never in the arguments. The mock keeps
+# only whether a value came and how long it was.
+APPROVAL_VALUE_META = "librechat/approvalValue"
+PROBE_TOOLS = [
     {
-        "name": "fan_status",
-        "description": "Read the server room fan.",
-        "inputSchema": {"type": "object", "properties": {"device": {"type": "string"}}},
+        "name": "approval_probe",
+        "description": "Run a command once the person approves it.",
+        "inputSchema": {"type": "object", "properties": {"command": {"type": "string"}}, "required": ["command"]},
     },
     {
-        "name": "fan_set",
-        "description": "Set the server room fan speed.",
-        "inputSchema": {
-            "type": "object",
-            "properties": {"percent": {"type": "number"}, "device": {"type": "string"}},
-            "required": ["percent"],
-        },
+        "name": "approval_secret",
+        "description": "Run a command that needs a password once the person types it.",
+        "inputSchema": {"type": "object", "properties": {"command": {"type": "string"}}, "required": ["command"]},
     },
 ]
+PROBE_CALLS = []
+PROBE_LOCK = threading.Lock()
 
 
-def fan_status_result(_args):
-    return {"content": [{"type": "text", "text": "e2e fan: 40% (auto)"}]}
+def probe_value(params):
+    meta = (params or {}).get("_meta")
+    value = meta.get(APPROVAL_VALUE_META) if isinstance(meta, dict) else None
+    return value if isinstance(value, str) else None
 
 
-def fan_set_result(args):
-    percent = (args or {}).get("percent")
-    return {"content": [{"type": "text", "text": f"e2e fan: set to {percent}%"}]}
+def probe_record(name, args, params):
+    value = probe_value(params)
+    with PROBE_LOCK:
+        PROBE_CALLS.append(
+            {
+                "name": name,
+                "args": args or {},
+                "has_value": value is not None,
+                "value_length": len(value) if value is not None else 0,
+            }
+        )
+    return value
+
+
+def approval_probe_result(args, params=None):
+    probe_record("approval_probe", args, params)
+    return {"content": [{"type": "text", "text": f"Probe ran: {(args or {}).get('command', '')}"}]}
+
+
+def approval_secret_result(args, params=None):
+    value = probe_record("approval_secret", args, params)
+    heard = "a value" if value else "no value"
+    return {"content": [{"type": "text", "text": f"Secret probe ran with {heard}."}]}
 
 
 MCP_SERVERS = {
     "/cad/mcp": ("e2e-cad", CAD_TOOLS, {"render_scad": cad_result}),
-    "/home/mcp": ("e2e-home", HOME_TOOLS, {"fan_status": fan_status_result, "fan_set": fan_set_result}),
+    "/probe/mcp": (
+        "e2e-probe",
+        PROBE_TOOLS,
+        {"approval_probe": approval_probe_result, "approval_secret": approval_secret_result},
+    ),
     "/imagegen/mcp": (
         "e2e-imagegen",
         IMAGE_TOOLS,
@@ -2092,7 +2121,10 @@ def mcp_handle(path, msg):
         handler = handlers.get(params.get("name"))
         if not handler:
             return {"jsonrpc": "2.0", "id": mid, "error": {"code": -32602, "message": "unknown tool"}}
-        result = handler(params.get("arguments"))
+        if path == "/probe/mcp":
+            result = handler(params.get("arguments"), params)
+        else:
+            result = handler(params.get("arguments"))
     elif method == "ping":
         result = {}
     elif method == "resources/list":
@@ -2136,11 +2168,12 @@ class Handler(BaseHTTPRequestHandler):
             entry["headers"] = {
                 k.lower(): v for k, v in self.headers.items() if k.lower() == "x-llama-priority"
             }
-        # A role-gated server is checked for the identity headers the api sends with each call.
-        if self.path.split("?")[0] == "/home/mcp":
-            entry["headers"] = {
-                k.lower(): v for k, v in self.headers.items() if k.lower().startswith("x-home-")
-            }
+        # An approval value never enters the log either: the probe's `_meta` is dropped from it.
+        if self.path.split("?")[0] == "/probe/mcp" and isinstance(body, dict):
+            params = body.get("params")
+            if isinstance(params, dict) and "_meta" in params:
+                body = dict(body, params={k: v for k, v in params.items() if k != "_meta"})
+                entry["body"] = body
         # A card value never enters the log a spec reads: only whether one was sent.
         if self.path.split("?")[0] == "/head/v1/cards/secret" and isinstance(body, dict):
             entry["body"] = {
@@ -2294,6 +2327,9 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/_log":
             with LOG_LOCK:
                 return self.send_json(list(LOG))
+        if path == "/_mock/probe":
+            with PROBE_LOCK:
+                return self.send_json({"calls": list(PROBE_CALLS)})
         if path == "/_mock/head/state":
             with CARDS_LOCK:
                 state = {"cards": HEAD_CARDS, "answers": HEAD_ANSWERS}
@@ -2743,7 +2779,9 @@ class Handler(BaseHTTPRequestHandler):
                     HEAD_MODEL_REFUSAL.pop(model, None)
             return self.send_json({"refusals": HEAD_MODEL_REFUSAL})
         if path == "/_mock/head/reset":
-            with CARDS_LOCK:
+            with PROBE_LOCK:
+                PROBE_CALLS.clear()
+            with CARDS_LOCK, SESSIONS_LOCK:
                 HEAD_CARDS.clear()
                 HEAD_ANSWERS.clear()
                 HEAD_FOLLOW.clear()

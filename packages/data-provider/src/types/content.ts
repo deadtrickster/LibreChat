@@ -273,9 +273,28 @@ export type CardChoice = {
   /** The opaque value sent back for this choice (native option value; remote option id when the
    *  head named one). Null when the choice is answered by its number alone. */
   optionId: string | null;
-  /** Remote option kind (e.g. `allow_always`), or `choice`. */
+  /** Remote option kind (e.g. `allow_always`), `decision` for a native approval's decision, or
+   *  `choice`. */
   kind: string;
   disabled: boolean;
+  /** On an `allow_always` choice: the rule it writes. The card lets the person edit it first. */
+  rule?: string;
+};
+
+/** One paused tool call of a native approval: what it runs and what may be decided on it. */
+export type CardCall = {
+  /** The tool call id the resume route names this call's decision by. */
+  id: string;
+  title: string;
+  body: string;
+  target: string;
+  /** The call's arguments as pretty JSON: what the argument editor starts from. */
+  args: string;
+  options: CardChoice[];
+  /** The call takes a typed response instead of running (`respond`). */
+  reply: boolean;
+  /** The call needs a value only the person has; it is typed in a field, never kept. */
+  value?: { masked: boolean };
 };
 
 /** How a card stands: still arriving, waiting for an answer, or settled history. */
@@ -335,6 +354,11 @@ export type CardPayload = {
    * leaves it out and the top-level fields are the question.
    */
   questions?: CardQuestion[];
+  /**
+   * A native approval carries every paused call; one call fills the card's own fields too, and a
+   * batch of several is decided call by call.
+   */
+  calls?: CardCall[];
 };
 
 export type CardContentPart = {
