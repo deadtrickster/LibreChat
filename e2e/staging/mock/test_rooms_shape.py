@@ -99,14 +99,25 @@ class RoomsShape(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual(list(body), list(expected))
         self.assertEqual(list(body["rooms"][0]), list(expected["rooms"][0]))
+        row = dict(body["rooms"][0])
+        self.assertGreater(row.pop("last_ts"), 0)
         self.assertEqual(
-            body["rooms"][0], {"room": "host", "members": 1, "last_seq": 1, "unread": 1}
+            row,
+            {
+                "room": "host",
+                "members": 1,
+                "last_seq": 1,
+                "unread": 1,
+                "kind": "host",
+                "project": "",
+                "label": "",
+            },
         )
 
     def test_dm_is_not_listed_and_is_read_by_its_name(self):
         seed([{"room": "dm", "members": 2, "lines": [{"text": "a word for you"}]}])
         _, listed = call("/head/v1/rooms")
-        self.assertEqual([row["room"] for row in listed["rooms"]], ["dm"])
+        self.assertEqual([row["room"] for row in listed["rooms"]], [])
         status, body = call("/head/v1/rooms/dm/messages")
         self.assertEqual(status, 200)
         self.assertEqual(body["messages"][0]["text"], "a word for you")
@@ -264,6 +275,50 @@ class RoomsShape(unittest.TestCase):
         # The next line in the room takes the seq after the one the DM used.
         _, next_line = call("/head/v1/rooms/host/messages", method="POST", body={"text": "next"})
         self.assertEqual(next_line["seq"], 3)
+
+    def test_a_dm_lands_in_the_dm_room_whichever_room_it_was_said_from(self):
+        seed([{"room": "host", "members": 3, "lines": []}])
+        call("/head/v1/rooms/dm/messages", method="POST", body={"text": "hi", "to": "letibot@box1"})
+        call("/head/v1/rooms/host/messages", method="POST", body={"text": "yo", "to": "s-a@box1"})
+        _, read = call("/head/v1/rooms/dm/messages?last=50")
+        self.assertEqual(
+            [(row["text"], row["to"], row["author"]) for row in read["messages"]],
+            [("hi", "letibot@box1", "operator"), ("yo", "s-a@box1", "operator")],
+        )
+
+    def test_read_marks_count_others_lines_since_each_mark(self):
+        seed(
+            [
+                {"room": "host", "members": 2, "lines": room_lines(5, unread=False)},
+                {"room": PROJECT_ROOM, "label": "letibot", "lines": room_lines(2, unread=False)},
+            ]
+        )
+        call("/head/v1/rooms/host/messages", method="POST", body={"text": "mine"})
+        marks = urllib.parse.quote(f"host:3,{urllib.parse.quote(PROJECT_ROOM, safe='')}:2")
+        _, listed = call(f"/head/v1/rooms?read={marks}")
+        rows = {row["room"]: row for row in listed["rooms"]}
+        # Lines 4 and 5 are another seat's; the operator's own line after them is not mail.
+        self.assertEqual(rows["host"]["unread_since_read"], 2)
+        self.assertEqual(rows[PROJECT_ROOM]["unread_since_read"], 0)
+        self.assertEqual(rows[PROJECT_ROOM]["label"], "letibot")
+        _, plain = call("/head/v1/rooms")
+        self.assertNotIn("unread_since_read", plain["rooms"][0])
+
+    def test_who_lists_the_seeded_seats_and_an_older_head_has_no_route(self):
+        call(
+            "/_mock/head/rooms",
+            method="POST",
+            auth=None,
+            body={"rooms": [], "seats": [{"name": "letibot@box1", "kind": "external"}]},
+        )
+        status, body = call("/head/v1/rooms/who")
+        self.assertEqual(status, 200)
+        self.assertEqual(body["you"], "operator")
+        self.assertEqual(body["seats"][0]["name"], "letibot@box1")
+        self.assertEqual(body["seats"][0]["box"], "box1")
+        call("/_mock/head/rooms", method="POST", auth=None, body={"rooms": [], "no_who": True})
+        status, _ = call("/head/v1/rooms/who")
+        self.assertEqual(status, 404)
 
     def test_a_room_id_holding_a_slash_is_read_percent_encoded(self):
         seed([{"room": PROJECT_ROOM, "members": 4, "lines": [{"text": "in the project room"}]}])

@@ -1,6 +1,11 @@
-import { Skeleton } from '@librechat/client';
+import { useState } from 'react';
+import type { ReactNode } from 'react';
+import { ChevronRight, MessageSquare } from 'lucide-react';
+import { cn, Skeleton } from '@librechat/client';
 import { useLocalize } from '~/hooks';
-import type { LetibotRoom } from '~/data-provider/Letibot/rooms';
+import type { LetibotRoom, LetibotSeat } from '~/data-provider/Letibot/rooms';
+import type { DmThread, SeatGroup } from './model';
+import { roomKey, roomName, roomUnread, seatDetail, unreadBadge } from './model';
 
 /** Stands in for the rows on their way: the shape of a row, without its words. */
 export function RoomListSkeleton() {
@@ -14,50 +19,255 @@ export function RoomListSkeleton() {
   );
 }
 
-function RoomRow({ room, onOpen }: { room: LetibotRoom; onOpen: (room: string) => void }) {
+const ROW =
+  'hover:bg-surface-hover focus-visible:ring-text-primary flex w-full min-w-0 items-center gap-2 rounded-lg px-2 py-2 text-left outline-hidden focus-visible:ring-2';
+
+function Badge({ count, testId }: { count: number; testId: string }) {
   const localize = useLocalize();
+  const text = unreadBadge(count);
+  if (text === '') {
+    return null;
+  }
   return (
-    <li data-testid="letibot-room-row" data-room={room.room} data-unread={room.unread}>
-      <button
-        type="button"
-        onClick={() => onOpen(room.room)}
-        className="hover:bg-surface-hover focus-visible:ring-text-primary flex w-full items-center gap-2 rounded-lg px-2 py-2 text-left outline-hidden focus-visible:ring-2"
-      >
+    <span
+      data-testid={testId}
+      aria-label={localize('com_ui_letibot_rooms_unread_label', { count })}
+      className="bg-status-warning-subtle text-status-warning shrink-0 rounded-full px-2 text-xs tabular-nums"
+    >
+      {text}
+    </span>
+  );
+}
+
+function SectionHeading({ children, testId }: { children: string; testId: string }) {
+  return (
+    <h3
+      data-testid={testId}
+      className="text-text-secondary px-2 pt-3 pb-1 text-xs font-semibold tracking-wide uppercase"
+    >
+      {children}
+    </h3>
+  );
+}
+
+function RoomRow({
+  room,
+  newHead,
+  onOpen,
+}: {
+  room: LetibotRoom;
+  newHead: boolean;
+  onOpen: (room: string) => void;
+}) {
+  const localize = useLocalize();
+  const unread = roomUnread(room, newHead);
+  const name = roomName(room);
+  const detail = [
+    room.room === 'host' ? localize('com_ui_letibot_rooms_host_detail') : '',
+    name !== room.room ? roomKey(room) : '',
+    localize('com_ui_letibot_rooms_members', { count: room.members }),
+  ]
+    .filter(Boolean)
+    .join(' · ');
+  return (
+    <li data-testid="letibot-room-row" data-room={room.room} data-unread={unread}>
+      <button type="button" onClick={() => onOpen(room.room)} className={ROW}>
         <span className="min-w-0 flex-1">
-          <span className="text-text-primary block truncate text-sm font-medium">{room.room}</span>
+          <span
+            data-testid="letibot-room-name"
+            className="text-text-primary block truncate text-sm font-medium"
+            title={room.room}
+          >
+            {name}
+          </span>
           <span
             data-testid="letibot-room-members"
             className="text-text-secondary block truncate text-xs"
           >
-            {localize('com_ui_letibot_rooms_members', { count: room.members })}
+            {detail}
           </span>
         </span>
-        {room.unread > 0 && (
-          <span
-            data-testid="letibot-room-unread"
-            className="bg-status-warning-subtle text-status-warning shrink-0 rounded-full px-2 text-xs tabular-nums"
-          >
-            {room.unread}
-          </span>
-        )}
+        <Badge count={unread} testId="letibot-room-unread" />
       </button>
     </li>
   );
 }
 
-/** Every room the operator's seat may read, with what has arrived in each since it last looked. */
+function SeatRow({ seat, onMessage }: { seat: LetibotSeat; onMessage: (seat: string) => void }) {
+  const localize = useLocalize();
+  const detail = seatDetail(seat);
+  return (
+    <li
+      data-testid="letibot-seat-row"
+      data-seat={seat.name}
+      data-kind={seat.kind}
+      className="flex min-w-0 items-center gap-2 px-2 py-1"
+    >
+      <span className="min-w-0 flex-1">
+        <span className="text-text-primary block truncate text-sm font-medium" title={seat.name}>
+          {seat.name}
+        </span>
+        {detail !== '' && (
+          <span className="text-text-secondary block truncate text-xs" title={detail}>
+            {detail}
+          </span>
+        )}
+      </span>
+      <button
+        type="button"
+        data-testid="letibot-seat-message"
+        onClick={() => onMessage(seat.name)}
+        aria-label={localize('com_ui_letibot_rooms_message_seat', { seat: seat.name })}
+        className="border-border-medium text-text-primary hover:bg-surface-hover focus-visible:ring-text-primary inline-flex min-h-10 min-w-10 shrink-0 items-center justify-center gap-1 rounded-lg border px-2 text-xs font-medium outline-hidden focus-visible:ring-2"
+      >
+        <MessageSquare className="size-3.5" aria-hidden="true" />
+        <span className="hidden sm:inline">{localize('com_ui_letibot_rooms_message')}</span>
+      </button>
+    </li>
+  );
+}
+
+/** A folded group: its heading is the button, and what it holds renders only when open. */
+function Fold({
+  label,
+  testId,
+  defaultOpen = false,
+  children,
+}: {
+  label: string;
+  testId: string;
+  defaultOpen?: boolean;
+  children: ReactNode;
+}) {
+  const [open, setOpen] = useState(defaultOpen);
+  return (
+    <li data-testid={testId} data-open={open}>
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={() => setOpen((value) => !value)}
+        className="text-text-secondary hover:text-text-primary focus-visible:ring-text-primary flex min-h-10 w-full items-center gap-1 rounded-lg px-2 text-left text-xs font-medium outline-hidden focus-visible:ring-2"
+      >
+        <ChevronRight
+          className={cn('size-3.5 shrink-0 transition-transform', open && 'rotate-90')}
+          aria-hidden="true"
+        />
+        <span className="truncate">{label}</span>
+      </button>
+      {open && <ul className="space-y-0.5">{children}</ul>}
+    </li>
+  );
+}
+
+function DmRow({ thread, onOpen }: { thread: DmThread; onOpen: (peer: string) => void }) {
+  return (
+    <li data-testid="letibot-dm-row" data-peer={thread.peer} data-unread={thread.unread}>
+      <button type="button" onClick={() => onOpen(thread.peer)} className={ROW}>
+        <span className="min-w-0 flex-1">
+          <span className="text-text-primary block truncate text-sm font-medium">
+            {thread.peer}
+          </span>
+          <span className="text-text-secondary block truncate text-xs">{thread.last.text}</span>
+        </span>
+        <Badge count={thread.unread} testId="letibot-dm-unread" />
+      </button>
+    </li>
+  );
+}
+
+/**
+ * The rooms area's list: people to message, the dm conversations, the rooms in use newest first,
+ * and the quiet rooms folded under them. An older head sends no people, and that section goes.
+ */
 export default function RoomList({
   rooms,
+  quiet,
+  newHead,
+  groups,
+  peopleLoaded,
+  dms,
   onOpen,
+  onOpenDm,
 }: {
   rooms: LetibotRoom[];
+  quiet: LetibotRoom[];
+  newHead: boolean;
+  groups: SeatGroup[] | null;
+  peopleLoaded: boolean;
+  dms: DmThread[];
   onOpen: (room: string) => void;
+  onOpenDm: (peer: string) => void;
 }) {
+  const localize = useLocalize();
   return (
-    <ul data-testid="letibot-room-list" className="space-y-0.5 px-2 pb-2">
-      {rooms.map((room) => (
-        <RoomRow key={room.room} room={room} onOpen={onOpen} />
-      ))}
-    </ul>
+    <div data-testid="letibot-room-list" className="px-2 pb-2">
+      {groups != null && (
+        <section data-testid="letibot-people">
+          <SectionHeading testId="letibot-people-heading">
+            {localize('com_ui_letibot_rooms_people')}
+          </SectionHeading>
+          {peopleLoaded && groups.length === 0 && (
+            <p className="text-text-secondary px-2 py-1 text-xs">
+              {localize('com_ui_letibot_rooms_no_people')}
+            </p>
+          )}
+          <ul className="space-y-0.5">
+            {groups.map((group) =>
+              group.home ? (
+                group.seats.map((seat) => (
+                  <SeatRow key={seat.name} seat={seat} onMessage={onOpenDm} />
+                ))
+              ) : (
+                <Fold
+                  key={group.box}
+                  testId="letibot-people-box"
+                  label={localize('com_ui_letibot_rooms_other_box', {
+                    box: group.box === '' ? '?' : group.box,
+                    count: group.seats.length,
+                  })}
+                >
+                  {group.seats.map((seat) => (
+                    <SeatRow key={seat.name} seat={seat} onMessage={onOpenDm} />
+                  ))}
+                </Fold>
+              ),
+            )}
+          </ul>
+        </section>
+      )}
+      {dms.length > 0 && (
+        <section data-testid="letibot-dms">
+          <SectionHeading testId="letibot-dms-heading">
+            {localize('com_ui_letibot_rooms_dms')}
+          </SectionHeading>
+          <ul className="space-y-0.5">
+            {dms.map((thread) => (
+              <DmRow key={thread.peer} thread={thread} onOpen={onOpenDm} />
+            ))}
+          </ul>
+        </section>
+      )}
+      <section data-testid="letibot-rooms-section">
+        <SectionHeading testId="letibot-rooms-heading">
+          {localize('com_ui_letibot_rooms_rooms')}
+        </SectionHeading>
+        <ul className="space-y-0.5">
+          {rooms.map((room) => (
+            <RoomRow key={room.room} room={room} newHead={newHead} onOpen={onOpen} />
+          ))}
+          {quiet.length > 0 && (
+            <Fold
+              testId="letibot-rooms-quiet"
+              label={localize('com_ui_letibot_rooms_quiet', { count: quiet.length })}
+              defaultOpen={rooms.length === 0}
+            >
+              {quiet.map((room) => (
+                <RoomRow key={room.room} room={room} newHead={newHead} onOpen={onOpen} />
+              ))}
+            </Fold>
+          )}
+        </ul>
+      </section>
+    </div>
   );
 }
