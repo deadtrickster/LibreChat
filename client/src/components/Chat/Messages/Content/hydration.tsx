@@ -32,7 +32,8 @@ export function isPreviewedToolCallPart(part: TMessageContentParts): part is Too
  * come from the fetched copy, and the preview markers go: everything else (progress, status,
  * fields the preview already carried in full, client-only state) stays as the conversation cache
  * has it, so a fetched copy can never roll back a newer cached value. A part whose own stored call
- * is marked cut keeps those marks: they describe the call, not the preview.
+ * is marked cut (a remote session's fence, with its sizes) keeps those marks: they describe the
+ * call, not the preview.
  */
 export function withFullToolCall(part: ToolCallPart, full: FullToolCall): ToolCallPart {
   const {
