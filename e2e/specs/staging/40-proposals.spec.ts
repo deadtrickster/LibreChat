@@ -32,7 +32,10 @@ function partText(content: unknown): string {
   return '';
 }
 
-/** The last user message of every model request the mock received after `since`. */
+/** A title request quotes the whole chat as one user message; it is not the person's turn. */
+const isTitleRequest = (text: string) => text.includes('\nHuman: ');
+
+/** The last user message of every chat turn the mock received after `since`. */
 async function userTurns(mock: APIRequestContext, since: number): Promise<string[]> {
   const log: LogEntry[] = await (await mock.get('/_log')).json();
   return log
@@ -42,7 +45,8 @@ async function userTurns(mock: APIRequestContext, since: number): Promise<string
       const messages = (e.body?.messages ?? []) as Array<{ role?: string; content?: unknown }>;
       const user = [...messages].reverse().find((m) => m.role === 'user');
       return partText(user?.content);
-    });
+    })
+    .filter((text) => !isTitleRequest(text));
 }
 
 async function mockNow(mock: APIRequestContext): Promise<number> {
