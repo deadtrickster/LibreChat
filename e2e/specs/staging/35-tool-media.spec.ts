@@ -326,12 +326,16 @@ function watchMedia(page: Page): { served: Served[]; seen: string[] } {
 
 /** The mock's log: every media read it took since `since` (epoch seconds), with the bearer it came
  *  under. The log is shared by every test on the stack, so each reads only its own span. */
-async function mockReads(mock: APIRequestContext, since: number) {
+async function mockReads(mock: APIRequestContext, since: number, ids: string[] = []) {
   const res = await mock.get('/_log');
   expect(res.ok()).toBeTruthy();
   const log = (await res.json()) as { t: number; path: string; bearer?: string }[];
+  /* The mock answers every worker of the run: only this chat's own items are this test's reads. */
   return log.filter(
-    (entry) => entry.t >= since && /\/head\/v1\/sessions\/[^/]+\/media\//.test(entry.path),
+    (entry) =>
+      entry.t >= since &&
+      /\/head\/v1\/sessions\/[^/]+\/media\//.test(entry.path) &&
+      (ids.length === 0 || ids.some((id) => entry.path.endsWith(`/media/${id}`))),
   );
 }
 
@@ -379,7 +383,7 @@ test('the image golden: the picture is an attachment under the tool row, brought
     ]);
     expect(watch.served[0].length).toBe(item.bytes);
     expect(watch.served[0].cache).toBe('no-store');
-    const reads = await mockReads(mock, since);
+    const reads = await mockReads(mock, since, [item.id]);
     expect(reads.map((entry) => [entry.path, entry.bearer])).toEqual([
       [`/head/v1/sessions/${encodeURIComponent(SESSION)}/media/${item.id}`, USER_KEY],
     ]);
@@ -433,7 +437,13 @@ test('nothing is fetched until the row is on screen, and a sized picture keeps i
 
     // Off screen: asked for nothing, and the sized pictures already hold their boxes.
     expect(watch.served).toEqual([]);
-    expect(await mockReads(mock, since)).toEqual([]);
+    expect(
+      await mockReads(
+        mock,
+        since,
+        PICTURES.items.map((_, slot) => mediaId(SESSION, PICTURES.call, slot)),
+      ),
+    ).toEqual([]);
     const thumbs = row.getByRole('button', { name: /^View .* in dialog$/ });
     await expect(thumbs).toHaveCount(3);
     const boxesBefore = await thumbs.evaluateAll((els) =>
@@ -522,7 +532,7 @@ test('the file golden: the STL in the 3D viewer, the clip in the browser player,
     expect([byId.get(stl.id)?.status, byId.get(stl.id)?.type]).toEqual([200, 'model/stl']);
     expect([byId.get(clip.id)?.status, byId.get(clip.id)?.type]).toEqual([200, 'video/mp4']);
     expect(byId.get(stl.id)?.length).toBe(stl.bytes);
-    const reads = await mockReads(mock, since);
+    const reads = await mockReads(mock, since, [stl.id, clip.id]);
     // The mock's log keeps the bearer without its scheme word.
     expect(reads.map((entry) => entry.bearer)).toEqual([USER_KEY, USER_KEY]);
     expect(watch.seen.join('\n')).not.toContain(USER_KEY);
@@ -581,9 +591,10 @@ test('a file is a chip with its size and kind that downloads on ask; a refused i
     // Nothing was read for the file until the download was asked for; then the PDF arrives under
     // its own name, whole.
     const fileId = mediaId(SESSION, ERRORS.call, 0);
-    const beforeDownload = await mockReads(mock, since);
+    const errorIds = ERRORS.refusals.map((_, slot) => mediaId(SESSION, ERRORS.call, slot + 1));
+    const beforeDownload = await mockReads(mock, since, [...errorIds, fileId]);
     expect(beforeDownload.map((entry) => entry.path.split('/').pop()).sort()).toEqual(
-      ERRORS.refusals.map((_, slot) => mediaId(SESSION, ERRORS.call, slot + 1)).sort(),
+      [...errorIds].sort(),
     );
     expect(beforeDownload.some((entry) => entry.path.endsWith(fileId))).toBe(false);
     const [download] = await Promise.all([s.page.waitForEvent('download'), file.click()]);
@@ -591,7 +602,7 @@ test('a file is a chip with its size and kind that downloads on ask; a refused i
     const saved = fs.readFileSync((await download.path())!, 'utf8');
     expect(saved.startsWith('%PDF-')).toBe(true);
     expect(saved.length).toBe(597);
-    const afterDownload = await mockReads(mock, since);
+    const afterDownload = await mockReads(mock, since, [fileId]);
     expect(afterDownload.filter((entry) => entry.path.endsWith(fileId))).toHaveLength(1);
     expect(watch.seen.join('\n')).not.toContain(USER_KEY);
     await expectAlive(s);
