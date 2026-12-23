@@ -51,6 +51,11 @@ jest.mock('~/components/Messages/Content/Error/fallback', () => ({
   __esModule: true,
   default: () => null,
 }));
+/** The shared parts speak through their own localize; no i18n is mounted here. */
+jest.mock('@librechat/client', () => ({
+  ...jest.requireActual('@librechat/client'),
+  useLocalize: () => (key: string) => key,
+}));
 
 jest.mock('../MarkdownLite', () => ({
   __esModule: true,
@@ -108,6 +113,18 @@ describe('SearchContent', () => {
 
     expect(screen.getByTestId('markdown-lite')).toHaveTextContent('A plain answer.');
     expect(screen.queryByTestId('error-dispatcher')).not.toBeInTheDocument();
+  });
+
+  /** A shared chat reads the same rows: a letibot turn that ended with nothing to say says so. */
+  it('shows the no-reply line for a letibot turn saved without parts', () => {
+    render(
+      <RecoilRoot>
+        <SearchContent message={message({ endpoint: 'letibot', text: '', content: [] })} />
+      </RecoilRoot>,
+    );
+
+    expect(screen.getByTestId('letibot-no-reply')).toBeInTheDocument();
+    expect(screen.queryByTestId('markdown-lite')).not.toBeInTheDocument();
   });
 
   /** `Part` renders an error part without its message, so the row has to supply its identity. */

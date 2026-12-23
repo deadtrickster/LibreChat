@@ -259,11 +259,7 @@ export { default as DialogImage } from './components/parts/DialogImage';
 export type { DialogImageEntry } from './components/parts/DialogImage';
 export { default as PendingSkillCall } from './components/parts/PendingSkillCall';
 export { default as ToolCallLimitNotice } from './components/parts/ToolCallLimitNotice';
-export {
-  default as ContentFilterNotice,
-  isContentFilteredMessage,
-  isContentFilterFinishReason,
-} from './components/parts/ContentFilterNotice';
+export { default as LetibotNoReply, isSilentLetibotTurn } from './components/parts/LetibotNoReply';
 export { default as ToolCall } from './components/parts/ToolCall';
 export type { ToolCallProps } from './components/parts/ToolCall';
 export { default as ProgressText } from './components/parts/ProgressText';

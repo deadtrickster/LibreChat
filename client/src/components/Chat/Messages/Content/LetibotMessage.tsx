@@ -1,5 +1,7 @@
 import { useContext, useMemo } from 'react';
-import { ToolCall } from '@librechat/chat/components';
+import type { ReactNode } from 'react';
+import { getToolDisplayLabel } from '@librechat/chat';
+import { ToolCall, LetibotNoReply } from '@librechat/chat/components';
 import { parseLetibotSegments } from 'librechat-data-provider';
 import { ChatContext, useMessageContext } from '@librechat/chat/react';
 import type { LetibotToolContract } from 'librechat-data-provider';
@@ -112,7 +114,6 @@ export default function LetibotMessage({
   reqId?: string;
 }) {
   const chat = useContext(ChatContext);
-  const localize = useLocalize();
   const message = useMessageContext();
   const segments = useMemo(() => parseLetibotSegments(text), [text]);
   const hasFence = segments.some((segment) => segment.type !== 'text');
@@ -199,15 +200,7 @@ export default function LetibotMessage({
         segment.type === 'files',
     );
   if (!submitting && !hasBody) {
-    content.unshift(
-      <div
-        key="no-reply"
-        data-testid="letibot-no-reply"
-        className="text-token-text-tertiary text-sm"
-      >
-        {localize('com_ui_letibot_no_reply')}
-      </div>,
-    );
+    content.unshift(<LetibotNoReply key="no-reply" />);
   }
 
   /* The message is a shrink-to-fit item of a flex column (items-start): unbounded, its min-content

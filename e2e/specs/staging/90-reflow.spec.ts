@@ -173,6 +173,7 @@ type Seats = {
   refused: string;
   refusalComposer: string;
   noReply: string;
+  silentTurn: string;
 };
 
 const header = (page: Page) => page.locator('[data-chat-pane-portal="0"] > div').first();
@@ -426,6 +427,16 @@ const FEATURES: Feature[] = [
     layers: chatLayers,
     focus: false,
   },
+  {
+    // The turn that saved no parts at all: the line is the whole message, mounted by the row
+    // itself rather than by a part, so it is checked on its own.
+    id: 'silent-turn',
+    chat: 'silentTurn',
+    live: true,
+    surface: (page) => page.getByTestId('letibot-no-reply'),
+    layers: chatLayers,
+    focus: false,
+  },
 ];
 
 /** Reset the mock, list every seat, and set the open cards; seats not named end up empty. */
@@ -509,7 +520,7 @@ test.beforeAll(async ({ browser }) => {
   const existing: APIResponse[] = saved
     ? await Promise.all(Object.values(saved).map((id) => api.get(`/api/convos/${id}`)))
     : [];
-  if (saved && existing.length === 12 && existing.every((res) => res.ok())) {
+  if (saved && existing.length === 13 && existing.every((res) => res.ok())) {
     seats = saved;
     return;
   }
@@ -603,6 +614,16 @@ test.beforeAll(async ({ browser }) => {
     DEFAULT_SEATS[0],
     'no reply e2e',
     'only a notice e2e-notice-only',
+    '',
+  );
+
+  // A turn that saved nothing at all: no parts, so the row itself carries the line.
+  await seed(mock, {});
+  made.silentTurn = await letibotChat(
+    s,
+    DEFAULT_SEATS[0],
+    'silent turn e2e',
+    'say nothing e2e-no-reply',
     '',
   );
 
