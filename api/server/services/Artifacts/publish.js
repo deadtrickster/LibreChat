@@ -267,7 +267,7 @@ function buildArtifactId(identifier, conversationId, hashSource) {
   return `${ID_PREFIX}${slug}-${conversationToken(conversationId, hashSource)}`;
 }
 
-function buildPublishMeta({ title, identifier, conversationId, tags, files, hashSource }) {
+function buildPublishMeta({ title, identifier, conversationId, tags, files, hashSource, origin }) {
   const cleanTitle = String(title ?? '').trim();
   const cleanTags = Array.isArray(tags)
     ? tags.map((tag) => String(tag ?? '').trim()).filter(Boolean)
@@ -282,6 +282,9 @@ function buildPublishMeta({ title, identifier, conversationId, tags, files, hash
   };
   if (cleanTitle) {
     meta.title = cleanTitle;
+  }
+  if (origin && typeof origin === 'object') {
+    meta.origin = origin;
   }
   return meta;
 }
