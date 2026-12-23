@@ -1,12 +1,14 @@
 import { useContext, useEffect, useMemo } from 'react';
 import { useSetAtom } from 'jotai';
 import { getToolDisplayLabel } from '@librechat/chat';
-import { ToolCall, LetibotNoReply } from '@librechat/chat/components';
-import { useSetAtom } from 'jotai';
-import { cardFromLetibotContract, parseLetibotSegments } from 'librechat-data-provider';
 import { ChatContext, useMessageContext } from '@librechat/chat/react';
-import { noticePayload, parseLetibotSegments } from 'librechat-data-provider';
 import { Notice, ToolCall, LetibotNoReply, noticeKey } from '@librechat/chat/components';
+import {
+  cardFromLetibotContract,
+  noticePayload,
+  parseLetibotSegments,
+} from 'librechat-data-provider';
+import type { ReactNode } from 'react';
 import type { LetibotMediaContract, LetibotToolContract } from 'librechat-data-provider';
 import { useLocalize } from '~/hooks';
 import { useToolLabelTitles } from '~/Providers/ToolLabelTitlesContext';
@@ -17,11 +19,8 @@ import FileDiff, { FileDiffRevealProvider, fileDiffFromContract } from './Parts/
 import ToolPayload, { argsText } from '~/components/Letibot/ToolPayload';
 import FileChangesSummary from './Parts/FileChangesSummary';
 import type { FileChangeRow } from './Parts/FileChangesSummary';
-import type { ReactNode } from 'react';
 import { letibotNoticeArrivedAtom } from '~/components/Letibot/state';
 import MediaCard from '~/components/Letibot/Media/MediaCard';
-import FilesCard from '~/components/Letibot/FilesCard';
-import { useLocalize } from '~/hooks';
 
 type LetibotStatus = 'running' | 'waiting' | 'done';
 
