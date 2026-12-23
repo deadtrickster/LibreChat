@@ -78,6 +78,7 @@ const {
   findAgentEventAppliedAction,
   createAgentEventActionRecorder,
   isHITLEnabled,
+  agentRequestsAskUserQuestion,
   isAskUserQuestionAdminDisabled,
   resolveAgentTurnExecutionPlan,
   logAgentMemorySnapshot,
@@ -2419,11 +2420,15 @@ async function continueRequest({
       client?.options?.agent,
       ...(client?.agentConfigs?.values?.() ?? []),
     ].filter(Boolean);
+    /* Ask is offered by default only on a person's own turn: a scheduled fire or an agent
+     * trigger has nobody to answer, so there only an agent that declares ask may pause. */
+    const askDefaultOn = scheduleId == null && req._isAgentTrigger !== true;
     const eventActorMayPause =
       isHITLEnabled(agentsConfig?.toolApproval) ||
-      (scheduleId == null &&
-        !isAskUserQuestionAdminDisabled(req.config) &&
-        eventActorAgents.length > 0);
+      (!isAskUserQuestionAdminDisabled(req.config) &&
+        (askDefaultOn
+          ? eventActorAgents.length > 0
+          : eventActorAgents.some(agentRequestsAskUserQuestion)));
     const turnExecutionPlan = resolveAgentTurnExecutionPlan({
       conversationId,
       parentMessageId,
