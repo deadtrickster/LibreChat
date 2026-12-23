@@ -21,23 +21,27 @@ directly bypasses `KNOWN_TOOL_LABELS`.
 | group summary | `client/.../ToolCallGroup.tsx:230` | GREEN |
 | tool-limit notice | `packages/chat/src/components/parts/ToolCallLimitNotice.tsx` | no tool name rendered |
 | copy text | no copy path renders a tool name (`ToolCall.tsx`, `ToolCallInfo.tsx` have no copy of the name) | n/a |
-| subagent ticker badge | `packages/chat/src/components/parts/SubagentCall.tsx:601-614` (`ToolIdentifier` → `ToolNameBadge name={parsed.toolName}`) | **RED — raw id is the badge text** |
-| trace ledger title | `client/src/components/Chat/Trace/present.ts:58` (`title: parsed.toolName`) | **RED — raw id is the row title** |
-| pending tool approval title | `packages/chat/src/components/approval/Review.tsx:57` (`return preview.toolName`) | **RED** |
-| context-usage breakdown rows | `packages/chat/src/components/composer/usage/Breakdown.tsx:534` (`label={tool.name}`) | **RED** |
-| MCP app view header | `client/src/components/MCPUIResource/MCPAppViews.tsx:180` (`{app.toolName}`) | **RED** |
-| letibot fence row | `client/src/components/Chat/Messages/Content/LetibotMessage.tsx:35` | labels from the id; the fence's own `label` is not parsed at all (`packages/data-provider/src/letibot.ts:238-254`) — prefer it when present |
+| subagent ticker badge | `packages/chat/src/components/parts/SubagentCall.tsx` (`ToolIdentifier` → `ToolNameBadge`) | FIXED — badge shows the label, id in `title` |
+| trace ledger title | `client/src/components/Chat/Trace/present.ts` (`presentTool`) | FIXED — `title` is the label, `technicalName` keeps the recorded name |
+| pending tool approval title | `packages/chat/src/components/approval/Review.tsx` (`previewTitle`) | FIXED — heading is the label, `h3 title` the id |
+| context-usage breakdown rows | `packages/chat/src/components/composer/usage/Breakdown.tsx:534` (`label={tool.name}`) | left raw — a diagnostics disclosure, and labelling it breaks 8 name assertions in `Breakdown.spec.tsx` |
+| MCP app view header | `client/src/components/MCPUIResource/MCPAppViews.tsx:183` | FIXED — label shown, id in `title` |
+| letibot fence row | `client/src/components/Chat/Messages/Content/LetibotMessage.tsx:37` | FIXED — the fence's own `label` (new field in `packages/data-provider/src/letibot.ts`) wins, else the label from the id |
 | expanded tool detail | `client/.../ToolCallInfo.tsx:117` `<code>{name}</code>` | ALLOWED (technical detail slot) |
 
 ## Deliberately left raw (identity is the object of the decision)
 
+- `packages/chat/src/components/composer/usage/Breakdown.tsx:246,534` — the context-usage "By tool"
+  rows and the largest-tool insight are a diagnostics disclosure under the composer: the raw id is
+  what a person pastes into a bug report. `Breakdown.spec.tsx` also asserts the row names
+  (`alpha`, `beta`, …) in 8 places, so labelling them is its own decision, not this branch's.
 - `client/src/hooks/MCP/approval.tsx:119` — the MCP-app confirm dialog shows `server / tool` next to the
   exact arguments about to run. Naming the call precisely is the point of that prompt.
 - `client/src/components/Responses/OAuth.tsx:103` — "Authorize {tool}" for an OAuth prompt; the id names
   which server's authorization is being granted.
 - `client/src/components/SidePanel/Agents/Tools/ToolCard.tsx:138` — the picker toggles the tool itself.
 
-## Running the JS suite on a build box
+## Running the JS suite on this box
 
 `node` is not on PATH and this worktree has no `node_modules`. Copy the built workspace `dist/`
 dirs once (`packages/{chat,client,data-provider}/dist`, gitignored) from `~/librechat-fork-drawers`
@@ -56,3 +60,27 @@ docker run --rm -u "$(id -u):$(id -g)" -e HOME=/tmp $M -w /work/packages/chat \
 `packages/client/dist` is the built `@librechat/client` the chat package resolves; a source change
 in `packages/client` or `packages/data-provider` needs that package rebuilt in the container before
 a test sees it.
+
+## Typechecking in this worktree
+
+`tsdown` does not emit declarations for `librechat-data-provider`; its `package.json` points
+`types` at `dist/types/index.d.ts`, which only `packages/data-provider`'s own build produces
+(`clean && tsdown && tsc -p tsconfig.build.json`). A copied `dist` without `types/` makes
+`client` and `packages/chat` typecheck report 10252 and 815 errors, all of them the missing
+declarations. `npm run build:data-provider` (and `build:model-viewer`, whose `@letibot/model-viewer`
+types the STL viewer imports) fixes it. With those built:
+
+- `client` — 5 errors, byte-identical to the untouched `~/librechat-fork-drawers` worktree
+  (`packages/data-provider/src/types/agents.ts`, `packages/data-provider/src/utils.ts`).
+- `packages/chat` — 4 errors, also identical to drawers (`src/core/__tests__/sender.spec.ts`,
+  `EModelEndpoint` has no `letibot`/`head`/`together`).
+
+So the baseline for a client/chat typecheck on this box is 5 + 4, not zero.
+
+## Staging
+
+`e2e/specs/staging/32-tool-name-labels.spec.ts`: the mock's `/_mock/head/tool` fence carries
+`brave_web_search`, message `1` answers with the fence and no card, and the spec asserts the row
+says `Web Search`, that no `body` text says `brave_web_search`, and that the expanded detail's
+`code` still carries the id. A second row seeds `label:` and asserts the fence's own wording wins.
+
