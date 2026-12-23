@@ -453,4 +453,24 @@ describe('MCPAppViews', () => {
     expect(container).toHaveStyle({ height: `${height}px` });
     expect(container?.style.minHeight).toBe('');
   });
+
+  it('keeps both controls of a View a 40px tap target on a phone', async () => {
+    // jsdom runs no media query, so what a unit can see is the class the breakpoint carries:
+    // `max-md:min-h-10` is 40px below the drawer breakpoint and nothing above it. The reflow gate
+    // measures the box itself (90-reflow.spec.ts, `mcp-app-card`).
+    const attachments = [
+      attachment({ toolCallId: 'call-1', agentId: 'agent-1', stepId: 'step-1' }, [app({})]),
+    ];
+    const view = render(
+      <MCPAppsPolicyProvider startupConfig={enabledConfig} ready userId="user-1">
+        <MCPAppViews attachments={attachments} />
+      </MCPAppsPolicyProvider>,
+    );
+
+    const open = view.getByRole('button', { name: /com_ui_mcp_app_open_named/ });
+    expect(open).toHaveClass('max-md:min-h-10');
+    fireEvent.click(open);
+    const close = await view.findByRole('button', { name: /com_ui_mcp_app_close_named/ });
+    expect(close).toHaveClass('max-md:min-h-10');
+  });
 });

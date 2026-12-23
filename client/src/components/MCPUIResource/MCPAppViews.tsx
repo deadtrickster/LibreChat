@@ -73,6 +73,8 @@ function ActiveMCPAppView({
         size="sm"
         ref={closeButtonRef}
         onClick={() => close()}
+        // The card's only control, so it is a finger target below the drawer breakpoint.
+        className="max-md:min-h-10"
         aria-label={localize('com_ui_mcp_app_close_named', { 0: app.toolName, 1: String(ordinal) })}
       >
         {localize('com_ui_mcp_app_close')}
@@ -181,6 +183,8 @@ const MCPAppView = React.memo(function MCPAppView({
             size="sm"
             ref={openButtonRef}
             onClick={open}
+            // The card's only control, so it is a finger target below the drawer breakpoint.
+            className="max-md:min-h-10"
             aria-label={localize('com_ui_mcp_app_open_named', {
               0: app.toolName,
               1: String(ordinal),
