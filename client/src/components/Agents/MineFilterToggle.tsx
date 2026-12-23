@@ -25,6 +25,7 @@ const MineFilterToggle: React.FC<MineFilterToggleProps> = ({
           aria-label={localize('com_agents_my_agents')}
           size={iconOnly ? 'icon-sm' : 'compact'}
           aria-pressed={checked}
+          className="touch:min-h-10 touch:min-w-10"
           onClick={() => onCheckedChange(!checked)}
         >
           <Icon className="size-3.5" aria-hidden="true" />
