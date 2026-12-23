@@ -80,7 +80,7 @@ So the baseline for a client/chat typecheck on this box is 5 + 4, not zero.
 
 ## Staging
 
-`e2e/specs/staging/32-tool-name-labels.spec.ts`: the mock's `/_mock/head/tool` fence carries
+`e2e/specs/staging/37-tool-name-labels.spec.ts`: the mock's `/_mock/head/tool` fence carries
 `brave_web_search`, message `1` answers with the fence and no card, and the spec asserts the row
 says `Web Search`, that no `body` text says `brave_web_search`, and that the expanded detail's
 `code` still carries the id. A second row seeds `label:` and asserts the fence's own wording wins.
@@ -92,7 +92,7 @@ Run on its own stack (3430/3431, project `librechat-staging-r720`, state
 STAGING_PROJECT=librechat-staging-r720 STAGING_PORT=3430 STAGING_MOCK_PORT=3431 \
 STAGING_STATE=$HOME/.local/state/librechat-staging-r720 \
 E2E_SHOTS_DIR=$HOME/parity-shots/r720/raw \
-e2e/staging/run.sh v0.8.9-30-r720 32-tool-name-labels
+e2e/staging/run.sh v0.8.9-30-r720 37-tool-name-labels
 ```
 
 Ports 3410/3411 and 3420/3421 were taken by the `r717` and `rooms` stacks on this box.
