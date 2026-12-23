@@ -90,7 +90,9 @@ const helper = await agent('Mock Helper', 'Second agent on another model', [], '
 // Public but not a model spec, as in production: the menu must still offer it.
 await agent('CAD designer', 'Designs printable parts with OpenSCAD', ['render_scad_mcp_cad']);
 // Public, not a model spec: its probe tool pauses for the person's approval.
-await agent('Approval Probe', 'Runs commands once the person approves them', ['approval_probe_mcp_probe']);
+await agent('Approval Probe', 'Runs commands once the person approves them', [
+  'approval_probe_mcp_probe',
+]);
 // The MCP App proof: one tool, and the View it declares does the stepping.
 await agent('Counter demo', 'Opens the counter app', ['open_counter_mcp_counter']);
 // The games proof: the model authors and opens a match, the App view plays it.

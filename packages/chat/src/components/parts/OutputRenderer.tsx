@@ -97,6 +97,36 @@ export default function OutputRenderer({
   const styled = terminal && segments != null && !error;
   const rendered = document && !showRaw;
 
+  /** Raw output: JSON highlighted, anything else as text. */
+  const plain = isJson ? (
+    <pre dir="ltr" className="max-h-[18.75rem] overflow-auto rounded pe-6 text-xs">
+      <code className="hljs language-json !break-words !whitespace-pre-wrap">{displayText}</code>
+    </pre>
+  ) : (
+    <pre
+      dir="ltr"
+      ref={outputRef}
+      onScroll={terminal ? handleOutputScroll : undefined}
+      className={cn(
+        'max-h-[18.75rem] overflow-auto pe-6 text-xs break-words whitespace-pre-wrap',
+        error && 'text-status-error font-mono',
+        !error && structured && 'font-mono',
+        !error && structured && (terminal ? 'text-text-primary' : 'text-text-secondary'),
+        !error && !structured && 'text-text-primary font-sans text-sm',
+      )}
+    >
+      {styled
+        ? segments?.map((segment, i) =>
+            segment.text === '' ? null : (
+              <span key={i} className={segment.className}>
+                {segment.text}
+              </span>
+            ),
+          )
+        : displayText}
+    </pre>
+  );
+
   return (
     <div className={NAV_CLEARANCE.pad}>
       <div className="group/copy relative">
@@ -115,35 +145,8 @@ export default function OutputRenderer({
               <Markdown content={displayText} isLatestMessage={false} />
             </Suspense>
           </div>
-        ) : isJson ? (
-          <pre dir="ltr" className="max-h-[18.75rem] overflow-auto rounded pe-6 text-xs">
-            <code className="hljs language-json !break-words !whitespace-pre-wrap">
-              {displayText}
-            </code>
-          </pre>
         ) : (
-          <pre
-            dir="ltr"
-            ref={outputRef}
-            onScroll={terminal ? handleOutputScroll : undefined}
-            className={cn(
-              'max-h-[18.75rem] overflow-auto pe-6 text-xs break-words whitespace-pre-wrap',
-              error && 'text-status-error font-mono',
-              !error && structured && 'font-mono',
-              !error && structured && (terminal ? 'text-text-primary' : 'text-text-secondary'),
-              !error && !structured && 'text-text-primary font-sans text-sm',
-            )}
-          >
-            {styled
-              ? segments?.map((segment, i) =>
-                  segment.text === '' ? null : (
-                    <span key={i} className={segment.className}>
-                      {segment.text}
-                    </span>
-                  ),
-                )
-              : displayText}
-          </pre>
+          plain
         )}
         <CopyButton
           isCopied={isCopied}
