@@ -1,15 +1,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Button, Spinner } from '@librechat/client';
 import { ChevronLeft, ChevronRight, Maximize2, X } from 'lucide-react';
 import { Navigate, useNavigate, useSearchParams } from 'react-router-dom';
-import { Button, Spinner } from '@librechat/client';
 import type { PointerEvent as ReactPointerEvent, WheelEvent as ReactWheelEvent } from 'react';
 import type { MindMapKind } from '~/data-provider/MindMap/queries';
 import type { MindMapLayout, PlacedNode } from './layout';
 import { useMindMapEnabledQuery, useMindMapQuery } from '~/data-provider/MindMap/queries';
 import { layoutMindMap, shiftDate, todayUtc } from './layout';
-import { useDocumentTitle, useLocalize } from '~/hooks';
 import OpenSidebar from '~/components/Chat/Menus/OpenSidebar';
 import useDrawerViewport from '~/hooks/Nav/useDrawerViewport';
+import { useDocumentTitle, useLocalize } from '~/hooks';
+import { getAppTitle } from '~/utils/documentTitle';
 import { cn } from '~/utils';
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -244,7 +245,7 @@ export default function MindMapView() {
   const rawDate = params.get('date') ?? '';
   const date = DATE_RE.test(rawDate) ? rawDate : todayUtc();
   const [selected, setSelected] = useState<string | null>(null);
-  useDocumentTitle(`${localize('com_ui_mindmap')} | LibreChat`);
+  useDocumentTitle(`${localize('com_ui_mindmap')} | ${getAppTitle()}`);
 
   const { data: enabled } = useMindMapEnabledQuery();
   const { data, isLoading } = useMindMapQuery(kind, date);

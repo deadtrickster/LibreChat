@@ -354,7 +354,7 @@ export function createPushService(options: PushServiceOptions): PushService {
     async test(userId) {
       return this.notifyUser(userId, {
         kind: 'test',
-        title: 'LibreChat notifications are on',
+        title: `${process.env.APP_TITLE || 'letichat'} notifications are on`,
         body: 'This device will show cards, mentions and shared-chat messages.',
         url: '/',
         tag: 'librechat-test',

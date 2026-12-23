@@ -10,6 +10,7 @@ import type {
   ChannelLinkView,
 } from 'librechat-data-provider';
 import type { TranslationKeys } from '~/hooks';
+import { DEFAULT_APP_TITLE } from '~/utils/documentTitle';
 import { withBasePath } from '~/utils/redirect';
 import { useLocalize } from '~/hooks';
 
@@ -63,7 +64,7 @@ function OwnedLink({
   api,
   accountLabel,
   agentLabel,
-  appTitle = 'LibreChat',
+  appTitle = DEFAULT_APP_TITLE,
   principalKey,
   ticket: suppliedTicket,
   onTicketResult,
