@@ -29,6 +29,21 @@ export const PendingToolApprovalPanel = memo(function PendingToolApprovalPanel({
     (props: ApprovalRequestRenderProps) => <ToolApproval {...props} surface="composer" />,
     [],
   );
+  const renderCollapse = useCallback(
+    ({ onClick, label }: { onClick: () => void; label: string }) => (
+      <Button
+        type="button"
+        variant="quiet"
+        size="icon"
+        aria-label={label}
+        className="size-auto rounded-md p-1 max-md:size-10"
+        onClick={onClick}
+      >
+        <ChevronDown className="size-4" aria-hidden="true" />
+      </Button>
+    ),
+    [],
+  );
   return (
     <ApprovalResumeHostProvider host={host}>
       <PackagePanel

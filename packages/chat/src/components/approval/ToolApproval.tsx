@@ -384,12 +384,60 @@ export default function ToolApproval({
       data-testid="tool-approval"
       data-tool-call-id={toolCallId}
     >
-      <div className="flex flex-col gap-2">
-        {descriptionNode}
-        {rememberUnavailable && (
-          <p className="text-text-warning text-xs" role="status">
-            {localize(unavailableLabels[rememberUnavailable])}
-          </p>
+      {descriptionNode}
+      {rememberUnavailable && (
+        <p className="text-text-warning text-xs" role="status">
+          {localize(unavailableLabels[rememberUnavailable])}
+        </p>
+      )}
+      {rememberScope && (
+        <p className="text-text-secondary text-xs">
+          {localize(
+            rememberScope === 'chat'
+              ? 'com_ui_tool_approval_remember_chat'
+              : 'com_ui_tool_approval_remember_always',
+          )}
+        </p>
+      )}
+      <div className="flex flex-wrap gap-2">
+        {allowedDecisions.map((decision) => {
+          const Icon = DECISION_ICON[decision];
+          const pressed = active === decision && (decision !== 'approve' || !allowAlways);
+          return (
+            <Button
+              key={decision}
+              size="sm"
+              variant={pressed ? 'default' : 'outline'}
+              disabled={locked}
+              aria-pressed={pressed}
+              onClick={() =>
+                updateDecisionDraft({ active: pressed ? null : decision, allowAlways: false })
+              }
+              className="inline-flex items-center gap-1.5 max-md:min-h-10"
+            >
+              <Icon className="h-4 w-4" aria-hidden="true" />
+              {localize(DECISION_LABEL[decision])}
+            </Button>
+          );
+        })}
+        {canAllowAlways && (
+          <Button
+            size="sm"
+            variant={allowAlways ? 'default' : 'outline'}
+            className="max-md:min-h-10"
+            disabled={locked}
+            aria-pressed={allowAlways}
+            aria-describedby={allowAlwaysHintId}
+            onClick={() =>
+              updateDecisionDraft({
+                active: allowAlways ? null : 'approve',
+                allowAlways: !allowAlways,
+              })
+            }
+          >
+            <CheckCheck className="h-4 w-4" aria-hidden="true" />
+            {localize('com_ui_approve_always')}
+          </Button>
         )}
         {rememberScope && (
           <p className="text-text-secondary text-xs">
@@ -520,6 +568,7 @@ export default function ToolApproval({
           <Button
             size="compact"
             variant="submit"
+            className="max-md:min-h-10"
             disabled={!ready || locked}
             onClick={() => submitToolApproval(actionId)}
           >

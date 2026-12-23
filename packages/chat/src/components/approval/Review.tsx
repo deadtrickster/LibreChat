@@ -192,7 +192,8 @@ export const PendingToolApprovalPanel: MemoExoticComponent<
                 <Button
                   type="button"
                   variant="quiet"
-                  size="icon-xs"
+                  size="icon"
+                  className="max-md:size-10"
                   aria-label={localize('com_ui_collapse')}
                   onClick={collapse}
                 >
@@ -281,12 +282,18 @@ export const PendingToolApprovalPanel: MemoExoticComponent<
                 ))}
               </span>
             )}
-            <span className="text-text-secondary text-xs">
-              {localize('com_ui_decisions_selected', {
-                0: decisions.length,
-                1: reviews.length,
-              })}
-            </span>
+            <Button
+              type="button"
+              size="sm"
+              variant="submit"
+              className="max-md:min-h-10"
+              disabled={!isReady(pendingAction.actionId) || locked}
+              onClick={() => submitToolApproval(pendingAction.actionId)}
+            >
+              {status === 'submitting'
+                ? localize('com_ui_submitting')
+                : localize('com_ui_continue')}
+            </Button>
           </div>
           <Button
             type="button"
