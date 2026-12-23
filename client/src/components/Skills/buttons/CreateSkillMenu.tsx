@@ -45,7 +45,7 @@ export default function CreateSkillMenu() {
             render={
               <Ariakit.MenuButton
                 aria-label={createLabel}
-                className="text-text-primary hover:bg-surface-hover focus-visible:ring-text-primary inline-flex size-8 shrink-0 items-center justify-center rounded-lg transition-colors focus:outline-hidden focus-visible:ring-2"
+                className="text-text-primary hover:bg-surface-hover focus-visible:ring-text-primary touch:size-10 inline-flex size-8 shrink-0 items-center justify-center rounded-lg transition-colors focus:outline-hidden focus-visible:ring-2"
               >
                 <Plus className="size-4" aria-hidden="true" />
               </Ariakit.MenuButton>

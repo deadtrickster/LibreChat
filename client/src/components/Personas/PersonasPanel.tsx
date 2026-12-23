@@ -59,7 +59,7 @@ export default function PersonasPanel({
               <Button
                 variant="ghost"
                 size="icon"
-                className="size-8 shrink-0"
+                className="touch:size-10 size-8 shrink-0"
                 aria-label={localize('com_ui_persona_new')}
                 onClick={() => openDialog(null)}
               >

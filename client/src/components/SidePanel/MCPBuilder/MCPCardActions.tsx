@@ -180,6 +180,7 @@ const RowAction = React.forwardRef<
           type="button"
           variant="row-action-reveal"
           size="icon-xs"
+          className="touch:size-10"
           aria-label={label}
           onClick={onClick}
         >
