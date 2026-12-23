@@ -53,6 +53,7 @@ const rum = require('./rum');
 const insights = require('./insights');
 const mindmap = require('./mindmap');
 const selection = require('./selection');
+const imageSelection = require('./imageSelection');
 
 module.exports = {
   artifactsShare,
@@ -65,6 +66,7 @@ module.exports = {
   insights,
   mindmap,
   selection,
+  imageSelection,
   rum,
   mcp,
   auth,

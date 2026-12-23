@@ -1,0 +1,300 @@
+/**
+ * Image selections on the server: region masks and image versions per (user, conversation), and
+ * the region replace (the image type's `apply`). A replace sends the current version and the
+ * region's mask to the image editor and stores the result as the next version, with every pixel
+ * outside the region taken from the parent.
+ */
+const crypto = require('crypto');
+const mongoose = require('mongoose');
+const sharp = require('sharp');
+const {
+  IMAGE_SELECTION_LIMITS,
+  IMAGE_SELECTION_TYPE,
+  regionSha,
+} = require('librechat-data-provider');
+const { compositeThroughMask } = require('./composite');
+const { createImageEditor, ImageEditorError } = require('./editor');
+
+const BLOBS = 'selectionblobs';
+const VERSIONS = 'imageversions';
+const PNG_MAGIC = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+const MAX_SIDE = 4096;
+
+const blobModel = () =>
+  mongoose.models.SelectionBlob ??
+  mongoose.model(
+    'SelectionBlob',
+    new mongoose.Schema(
+      {
+        user: { type: String, required: true },
+        conversationId: { type: String, required: true },
+        sha: { type: String, required: true },
+        kind: { type: String, enum: ['mask', 'image'], required: true },
+        w: Number,
+        h: Number,
+        png: Buffer,
+        meta: mongoose.Schema.Types.Mixed,
+      },
+      { collection: BLOBS, timestamps: true },
+    ).index({ user: 1, conversationId: 1, sha: 1 }, { unique: true }),
+  );
+
+const versionModel = () =>
+  mongoose.models.ImageVersions ??
+  mongoose.model(
+    'ImageVersions',
+    new mongoose.Schema(
+      {
+        user: { type: String, required: true },
+        conversationId: { type: String, required: true },
+        key: { type: String, required: true },
+        versions: { type: [mongoose.Schema.Types.Mixed], default: [] },
+        /** The editor's own id for a stored version, so a picture is uploaded to it once. */
+        editorIds: { type: mongoose.Schema.Types.Mixed, default: {} },
+        /** The last replace the editor could not make, for the image's Retry. */
+        failed: { type: mongoose.Schema.Types.Mixed, default: null },
+      },
+      { collection: VERSIONS, timestamps: true, minimize: false },
+    ).index({ user: 1, conversationId: 1, key: 1 }, { unique: true }),
+  );
+
+class ImageSelectionError extends Error {
+  constructor(message, status = 400) {
+    super(message);
+    this.status = status;
+  }
+}
+
+/** A stored PNG as a Buffer, from a lean read (a BSON Binary) or a document (a Buffer). */
+function bytesOf(value) {
+  if (Buffer.isBuffer(value)) {
+    return value;
+  }
+  if (value?.buffer instanceof Uint8Array) {
+    const end = typeof value.position === 'number' ? value.position : value.buffer.length;
+    return Buffer.from(value.buffer.subarray(0, end));
+  }
+  return Buffer.from(value ?? []);
+}
+
+const sha256 = (buf) => crypto.createHash('sha256').update(buf).digest('hex');
+
+const scope = (userId, conversationId) => ({
+  user: String(userId),
+  conversationId: String(conversationId),
+});
+
+function checkPng(png) {
+  if (!Buffer.isBuffer(png) || png.length === 0) {
+    throw new ImageSelectionError('png is required');
+  }
+  if (png.length > IMAGE_SELECTION_LIMITS.pngBytes) {
+    throw new ImageSelectionError('png is too large', 413);
+  }
+  if (png.length < PNG_MAGIC.length || !png.subarray(0, 8).equals(PNG_MAGIC)) {
+    throw new ImageSelectionError('png is not a PNG');
+  }
+  return png;
+}
+
+const KEY_RE = /^image:[\w.:-]{1,190}$/;
+
+/** Stores a mask or a picture's first version (`png` is a Buffer). A picture with a key starts that key's versions. */
+async function putBlob(userId, conversationId, body = {}) {
+  const { kind, key, meta } = body;
+  if (kind !== 'mask' && kind !== 'image') {
+    throw new ImageSelectionError('kind must be mask or image');
+  }
+  if (key != null && !KEY_RE.test(key)) {
+    throw new ImageSelectionError('bad key');
+  }
+  const png = checkPng(body.png);
+  let info;
+  try {
+    info = await sharp(png).metadata();
+  } catch {
+    throw new ImageSelectionError('png could not be read');
+  }
+  const w = info.width;
+  const h = info.height;
+  if (!w || !h || w > MAX_SIDE || h > MAX_SIDE) {
+    throw new ImageSelectionError(`png must be at most ${MAX_SIDE} px a side`);
+  }
+  const sha = sha256(png);
+  const where = { ...scope(userId, conversationId), sha };
+  await blobModel().updateOne(
+    where,
+    {
+      $setOnInsert: {
+        ...where,
+        kind,
+        w,
+        h,
+        png,
+        meta: kind === 'mask' && meta && typeof meta === 'object' ? meta : undefined,
+      },
+    },
+    { upsert: true },
+  );
+  if (kind === 'image' && key) {
+    /* The first stored picture is version 1; a later one under the same key changes nothing. */
+    await versionModel().updateOne(
+      { ...scope(userId, conversationId), key },
+      {
+        $setOnInsert: {
+          versions: [{ version: 1, sha, w, h, createdAt: new Date().toISOString() }],
+        },
+      },
+      { upsert: true },
+    );
+  }
+  return { sha, w, h };
+}
+
+async function getBlob(userId, conversationId, sha) {
+  if (!/^[0-9a-f]{64}$/.test(String(sha))) {
+    return null;
+  }
+  return blobModel()
+    .findOne({ ...scope(userId, conversationId), sha })
+    .lean();
+}
+
+/** Every image of the conversation with versions, keyed by its container id. */
+async function getVersions(userId, conversationId) {
+  const rows = await versionModel().find(scope(userId, conversationId)).lean();
+  const out = {};
+  for (const row of rows) {
+    if (row.versions?.length) {
+      out[row.key] = row.failed
+        ? { versions: row.versions, failed: row.failed }
+        : { versions: row.versions };
+    }
+  }
+  return out;
+}
+
+/**
+ * The image type's `apply` for `replace`: repaints one region of the current version. Refuses a
+ * stale `base_version`, a ref that is not a stored region, and an image with no stored version.
+ */
+async function applyReplace({
+  userId,
+  conversationId,
+  ref,
+  base_version: baseVersion,
+  instruction,
+  editor,
+}) {
+  if (ref?.type !== IMAGE_SELECTION_TYPE || typeof ref?.container?.artifact !== 'string') {
+    throw new ImageSelectionError('ref is not an image element');
+  }
+  const key = ref.container.artifact;
+  const maskSha = regionSha(String(ref.path ?? ''));
+  if (!maskSha) {
+    throw new ImageSelectionError('ref is not a region');
+  }
+  const text = typeof instruction === 'string' ? instruction.trim() : '';
+  if (!text || text.length > IMAGE_SELECTION_LIMITS.instruction) {
+    throw new ImageSelectionError('instruction is required');
+  }
+  const row = await versionModel()
+    .findOne({ ...scope(userId, conversationId), key })
+    .lean();
+  const versions = row?.versions ?? [];
+  const current = versions[versions.length - 1];
+  if (!current) {
+    throw new ImageSelectionError('the picture is not stored yet; select the region again', 409);
+  }
+  if (Number(baseVersion) !== current.version) {
+    throw new ImageSelectionError(
+      `the picture is at v${current.version}, not v${baseVersion}`,
+      409,
+    );
+  }
+  const parent = await getBlob(userId, conversationId, current.sha);
+  const mask = await getBlob(userId, conversationId, maskSha);
+  if (!parent || !mask || mask.kind !== 'mask') {
+    throw new ImageSelectionError('the region mask is not stored; select the region again', 409);
+  }
+  const parentPng = bytesOf(parent.png);
+  const maskPng = bytesOf(mask.png);
+  let edited;
+  try {
+    edited = await editor.replace({
+      image: parentPng,
+      mask: maskPng,
+      instruction: text,
+      imageId: row.editorIds?.[current.sha],
+    });
+  } catch (error) {
+    if (error instanceof ImageEditorError) {
+      const failed = {
+        path: ref.path,
+        base_version: current.version,
+        instruction: text,
+        error: error.message,
+        unreachable: !!error.unreachable,
+        at: new Date().toISOString(),
+      };
+      await versionModel().updateOne(
+        { ...scope(userId, conversationId), key },
+        { $set: { failed } },
+      );
+    }
+    throw error;
+  }
+  const result = await compositeThroughMask({
+    parent: parentPng,
+    edited: edited.png,
+    mask: maskPng,
+  });
+  const sha = sha256(result.png);
+  const where = { ...scope(userId, conversationId), sha };
+  await blobModel().updateOne(
+    where,
+    {
+      $setOnInsert: { ...where, kind: 'image', w: result.width, h: result.height, png: result.png },
+    },
+    { upsert: true },
+  );
+  const version = {
+    version: current.version + 1,
+    sha,
+    w: result.width,
+    h: result.height,
+    parent: current.version,
+    mask: maskSha,
+    instruction: text,
+    createdAt: new Date().toISOString(),
+  };
+  const editorIds = { [`editorIds.${current.sha}`]: edited.parentId };
+  if (edited.editorId) {
+    editorIds[`editorIds.${sha}`] = edited.editorId;
+  }
+  /* Only on the version this edit started from: a concurrent edit that landed first wins. */
+  const saved = await versionModel()
+    .findOneAndUpdate(
+      { ...scope(userId, conversationId), key, versions: { $size: versions.length } },
+      { $push: { versions: version }, $set: { ...editorIds, failed: null } },
+      { new: true },
+    )
+    .lean();
+  if (!saved) {
+    throw new ImageSelectionError('the picture changed while it was being edited', 409);
+  }
+  return { key, versions: saved.versions, version, changed: [ref.path] };
+}
+
+module.exports = {
+  putBlob,
+  getBlob,
+  getVersions,
+  bytesOf,
+  applyReplace,
+  createImageEditor,
+  ImageEditorError,
+  ImageSelectionError,
+  BLOBS,
+  VERSIONS,
+};
