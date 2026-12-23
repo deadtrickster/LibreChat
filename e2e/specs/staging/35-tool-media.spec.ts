@@ -17,7 +17,7 @@ import {
   waitForAnswer,
 } from './helpers';
 import type { Session, Who } from './helpers';
-import { checkReflow, shoot } from './reflow';
+import { checkReflow, settleMediaRows, shoot } from './reflow';
 
 /**
  * Media a letibot tool made: a picture, a model, a clip and a file, each brought by the fork's
@@ -156,23 +156,7 @@ type Feature = {
 /** The row's media on screen and loaded: nothing is asked for until the row is in view, so every
  *  bucket is scrolled to first, then every picture and clip is waited for. */
 async function settle(page: Page) {
-  const rows = page.locator('[data-testid="attachment-images"], [data-testid="attachment-media"]');
-  for (let i = 0; i < (await rows.count()); i++) {
-    await rows.nth(i).scrollIntoViewIfNeeded();
-  }
-  await expect(rows.first()).toBeVisible();
-  const images = page.locator('[data-testid="attachment-images"] button[aria-label^="View "] img');
-  for (const img of await images.all()) {
-    await expect
-      .poll(() => img.evaluate((el) => (el as HTMLImageElement).naturalWidth), { timeout: 30_000 })
-      .toBeGreaterThan(0);
-  }
-  const videos = page.locator('[data-testid="attachment-media"] video');
-  for (const video of await videos.all()) {
-    await expect
-      .poll(() => video.evaluate((el) => (el as HTMLVideoElement).readyState))
-      .toBeGreaterThanOrEqual(1);
-  }
+  await settleMediaRows(page);
 }
 
 /** The model in its 3D viewer: the card reads the item's bytes from the fork's route and draws
