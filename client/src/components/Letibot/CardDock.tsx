@@ -117,6 +117,9 @@ function useDockMaxHeight(
     window.addEventListener('resize', measure);
     const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure);
     siblings().forEach((el) => observer?.observe(el));
+    /* A sibling that arrives after this measurement (the status bar, a notice) grows the column they
+       share and lifts the dock with it, so the column's own box is watched too. */
+    observer?.observe(column);
     const pill = document.querySelector('[data-testid="letibot-card-island"]');
     if (pill) {
       observer?.observe(pill);
