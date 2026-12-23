@@ -3,6 +3,7 @@ const mongoose = require('mongoose');
 const {
   runAsSystem,
   tenantSafeBulkWrite,
+  computeImportanceRank,
   computeImportanceScore,
 } = require('@librechat/data-schemas');
 const models = require('@librechat/data-schemas').createModels(mongoose);
@@ -12,8 +13,11 @@ const connect = require('./connect');
 
 const BATCH_SIZE = 200;
 
+/** What MongoDB names the index the ranked list paged by before the rank was stored. */
+const SCORE_INDEX_NAME = 'user_1_isArchived_1_importanceScore_-1_updatedAt_-1__id_-1';
+
 /**
- * One-off backfill of the conversation counters and importance score.
+ * One-off backfill of the conversation counters, importance score and ranking key.
  *
  * The sidebar list refreshes scores lazily on its own request, bounded to a few hundred
  * rows at a time. This script does the whole collection in one pass, including archived
@@ -88,6 +92,17 @@ const BATCH_SIZE = 200;
           const totalCharCount = counted?.chars ?? 0;
           const attachmentCount =
             (counted?.attachments ?? 0) + (Array.isArray(convo.files) ? convo.files.length : 0);
+          const importanceScore = computeImportanceScore(
+            {
+              userTurnCount,
+              totalCharCount,
+              attachmentCount,
+              pinned: convo.pinned === true,
+              tagCount: convo.tags?.length ?? 0,
+              updatedAt: convo.updatedAt ?? now,
+            },
+            now,
+          );
           return {
             updateOne: {
               filter: { _id: convo._id },
@@ -96,17 +111,8 @@ const BATCH_SIZE = 200;
                   userTurnCount,
                   totalCharCount,
                   attachmentCount,
-                  importanceScore: computeImportanceScore(
-                    {
-                      userTurnCount,
-                      totalCharCount,
-                      attachmentCount,
-                      pinned: convo.pinned === true,
-                      tagCount: convo.tags?.length ?? 0,
-                      updatedAt: convo.updatedAt ?? now,
-                    },
-                    now,
-                  ),
+                  importanceScore,
+                  importanceRank: computeImportanceRank({ userTurnCount, importanceScore }),
                   importanceScoredAt: now,
                 },
               },
@@ -129,6 +135,18 @@ const BATCH_SIZE = 200;
     });
 
     console.green(`Backfilled ${updated} conversation(s).`);
+    /* Mongoose builds the rank index at boot and never removes the score index it paged by
+       before that, and a dead index is paid for on every conversation write. */
+    try {
+      await Conversation.collection.dropIndex(SCORE_INDEX_NAME);
+      console.green(`Dropped the stale index ${SCORE_INDEX_NAME}.`);
+    } catch (error) {
+      if (error?.codeName === 'IndexNotFound') {
+        console.yellow(`No ${SCORE_INDEX_NAME} index to drop.`);
+      } else {
+        throw error;
+      }
+    }
     silentExit(0);
   } catch (error) {
     console.red('Error while backfilling conversations:', error);
