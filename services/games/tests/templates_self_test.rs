@@ -6,6 +6,7 @@
 use std::time::Duration;
 
 use games::engine::{Call, Engine, SLOW_DEADLINE};
+use games::http::compile_game;
 use games::rng::derive;
 use serde_json::{json, Value};
 
@@ -128,7 +129,13 @@ pub fn attempt(
         .map_err(|e| e.action_message())
 }
 
-pub fn bot(rules: &str, seq: i64, state: &Value, player: &str, level: u32) -> Option<(String, Value)> {
+pub fn bot(
+    rules: &str,
+    seq: i64,
+    state: &Value,
+    player: &str,
+    level: u32,
+) -> Option<(String, Value)> {
     let out = Engine::new()
         .call(
             rules,
@@ -220,7 +227,11 @@ fn the_templates_that_use_lib_reach_it() {
 #[test]
 fn every_template_advances_one_move() {
     let first: Vec<(&str, &str, Value)> = vec![
-        ("grid-turns", "move", json!({ "from": [5, 0], "to": [4, 1] })),
+        (
+            "grid-turns",
+            "move",
+            json!({ "from": [5, 0], "to": [4, 1] }),
+        ),
         ("grid-push", "step", json!({ "dir": "up" })),
         ("realtime-maze", "move", json!({ "dir": "down" })),
     ];
@@ -236,6 +247,85 @@ fn every_template_advances_one_move() {
         };
         let after = run(t.rules, 1, &state, "p0", &mv, &args);
         assert!(after["public"].is_object(), "{}: still a state", t.slug);
-        assert_ne!(after.to_string(), before, "{}: the move changed the state", t.slug);
+        assert_ne!(
+            after.to_string(),
+            before,
+            "{}: the move changed the state",
+            t.slug
+        );
+    }
+}
+
+/// One set of args per move of every template. Each of these is what the
+/// rules themselves accept somewhere in a real game; the tests beside this
+/// directory are where that is shown.
+fn accepted() -> Vec<(&'static str, &'static str, Value)> {
+    vec![
+        (
+            "grid-turns",
+            "move",
+            json!({ "from": [5, 0], "to": [4, 1] }),
+        ),
+        ("grid-turns", "resign", json!({})),
+        (
+            "hidden-grid",
+            "place",
+            json!({ "ship": 0, "row": 0, "col": 0, "dir": "h" }),
+        ),
+        ("hidden-grid", "fire", json!({ "row": 0, "col": 0 })),
+        ("chess", "move", json!({ "from": "e2", "to": "e4" })),
+        ("chess", "resign", json!({})),
+        ("grid-push", "step", json!({ "dir": "up" })),
+        ("grid-push", "undo", json!({})),
+        ("grid-push", "restart", json!({})),
+        ("grid-push", "next", json!({})),
+        ("realtime-maze", "move", json!({ "dir": "down" })),
+        ("realtime-maze", "quit", json!({})),
+    ]
+}
+
+/// The arg schema is a gate in front of the rules, so a schema narrower than
+/// the game makes the template unplayable over HTTP while every rules-level
+/// test stays green. A schema assembled from a constant declared below
+/// `const game` is exactly that: the constant is still undefined when the
+/// object literal is built, JSON drops the undefined, and `properties` ships
+/// empty.
+#[test]
+fn every_move_schema_accepts_what_the_rules_accept() {
+    let engine = Engine::new();
+    let samples = accepted();
+    for t in all() {
+        let cg = compile_game(&engine, t.rules)
+            .unwrap_or_else(|e| panic!("{}: the service compiles it: {}", t.slug, e));
+        for name in cg.meta.moves.keys() {
+            assert!(
+                samples
+                    .iter()
+                    .any(|(slug, mv, _)| *slug == t.slug && mv == name),
+                "{}: move {name} has no sample args in accepted(), so its schema is unchecked",
+                t.slug
+            );
+        }
+        for (slug, name, args) in &samples {
+            if *slug != t.slug {
+                continue;
+            }
+            let validator = cg
+                .validators
+                .get(*name)
+                .unwrap_or_else(|| panic!("{}: no validator for {name}", t.slug));
+            validator.validate(args).unwrap_or_else(|e| {
+                panic!("{}: its own schema refuses {name} {args}: {e}", t.slug)
+            });
+            // Still a gate: a key the game never declared is refused before
+            // the rules are asked.
+            let mut extra = args.as_object().expect("args are an object").clone();
+            extra.insert("everywhere".to_owned(), json!(1));
+            assert!(
+                validator.validate(&Value::Object(extra)).is_err(),
+                "{}: {name} accepts a key no game declared: {args}",
+                t.slug
+            );
+        }
     }
 }

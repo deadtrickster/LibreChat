@@ -10,6 +10,26 @@
 // piece has another jump, public.must_from names it and nothing else may
 // move. That keeps one turn many small logged moves, which is what makes a
 // match replayable and a refusal specific.
+
+// The pieces are small integers and the arg schemas name the board cells, so
+// both are declared above `game`: the schemas are read while that object is
+// being built, and below they would still be undefined at that moment.
+var LIGHT_MAN = 1;
+var LIGHT_KING = 2;
+var DARK_MAN = -1;
+var DARK_KING = -2;
+var MAN = 1;
+var KING = 2;
+
+var CELL = {
+  type: 'array',
+  items: { type: 'integer', minimum: 0, maximum: 7 },
+  minItems: 2,
+  maxItems: 2
+};
+
+var ALL_DIRS = [[-1, -1], [-1, 1], [1, -1], [1, 1]];
+
 const game = {
   name: 'Checkers',
   players: { min: 2, max: 2 },
@@ -95,17 +115,21 @@ const game = {
         var simple = simples_for(p.board, from);
         var hit = jumps.filter(function (j) { return lib.grid.same(j.to, to); });
         var step = simple.filter(function (s) { return lib.grid.same(s, to); });
+        // A capture is owed by the turn, not by the piece named: any move that
+        // takes nothing is refused while one is on, wherever it sits.
+        if (!hit.length && p.force_capture && !p.must_from) {
+          var forced = jumps_for_player(p.board, me);
+          if (forced.length) {
+            var first = forced[0];
+            return invalid('a capture is on from ' + where(first.from) + ' to ' + where(first.to) +
+              ': jumps are forced in this game (option force_capture)');
+          }
+        }
         if (!hit.length && !step.length) {
           var legal = jumps.concat(simple).map(function (m) { return m.to || m; });
           if (legal.length) {
             return invalid(where(from) + ' can go to ' + legal.map(where).join(', ') +
               ': pick one of those');
-          }
-          var forced = jumps_for_player(p.board, me);
-          if (p.force_capture && forced.length && !p.must_from) {
-            var first = forced[0];
-            return invalid('a capture is on from ' + where(first.from) + ' to ' + where(first.to) +
-              ': jumps are forced in this game (option force_capture)');
           }
           return invalid(where(from) + ' has nowhere to go: pick a piece that can move');
         }
@@ -179,22 +203,6 @@ const game = {
     return { move: 'move', args: { from: first.from, to: first.to } };
   }
 };
-
-var LIGHT_MAN = 1;
-var LIGHT_KING = 2;
-var DARK_MAN = -1;
-var DARK_KING = -2;
-var MAN = 1;
-var KING = 2;
-
-var CELL = {
-  type: 'array',
-  items: { type: 'integer', minimum: 0, maximum: 7 },
-  minItems: 2,
-  maxItems: 2
-};
-
-var ALL_DIRS = [[-1, -1], [-1, 1], [1, -1], [1, 1]];
 
 function is_dark(r, c) {
   return (r + c) % 2 === 1;
@@ -372,7 +380,9 @@ function chains_from(board, at) {
   walk(board, at, jumps, []);
   function walk(b, here, options, sofar) {
     for (var i = 0; i < options.length; i++) {
-      var hop = options[i];
+      // jumps_for names the landing and the victim; the hop needs the square
+      // it left from before applies can put the piece down.
+      var hop = { from: here, to: options[i].to, captured: options[i].captured };
       var after = applies(b, hop);
       var v = after[hop.to[0]][hop.to[1]];
       // A man promoted in mid-chain ends the turn where it stands.
