@@ -1,5 +1,6 @@
 import React, { useId, useState } from 'react';
 import * as Ariakit from '@ariakit/react';
+import { useQueryClient } from '@tanstack/react-query';
 import { useAtomValue, useSetAtom } from 'jotai';
 import { Check, ChevronDown, Users } from 'lucide-react';
 import {
@@ -12,6 +13,8 @@ import {
 import {
   LETIBOT_ENDPOINT,
   LETIBOT_MODES,
+  LETIBOT_PRIORITY_AUTO,
+  LETIBOT_PRIORITY_WORDS,
   formatLetibotTokens,
   letibotModeLabel,
 } from 'librechat-data-provider';
@@ -19,17 +22,26 @@ import type {
   LetibotModeOption,
   LetibotModelOption,
   LetibotModelWhen,
+  LetibotPrioritySet,
 } from 'librechat-data-provider';
 import type { ButtonProps } from '@librechat/client';
 import type { ReactNode } from 'react';
 import type { MenuItemProps } from '~/common';
 import {
   letibotRefusal,
+  letibotStatusKey,
   useLetibotModesQuery,
   useLetibotModelsQuery,
+  useLetibotStatusQuery,
   useSetLetibotModeMutation,
   useSwitchLetibotModelMutation,
 } from '~/data-provider/Letibot/session';
+import {
+  refusalMessage,
+  useRunLetibotVerbMutation,
+  verbCommandLine,
+  verbRefusal,
+} from '~/data-provider/Letibot/verbs';
 import { useLetibotDrawer } from './drawerState';
 import { letibotCardRequestAtom, letibotModeAtom, letibotModeKey } from './state';
 import { useLocalize } from '~/hooks';
@@ -217,6 +229,95 @@ export function modeMenuItems(options: {
   return list.map((entry) =>
     modeRow({ entry, current: current === entry.mode, disabled: busy, onPick }),
   );
+}
+
+/** The label for one of the three words `/priority` takes. */
+const PRIORITY_LABEL_KEY: Record<LetibotPrioritySet, string> = {
+  auto: 'com_ui_letibot_priority_auto',
+  interactive: 'com_ui_letibot_priority_interactive',
+  background: 'com_ui_letibot_priority_background',
+};
+
+export const priorityLabel = (localize: Localize, word: LetibotPrioritySet): string =>
+  localize(PRIORITY_LABEL_KEY[word]);
+
+/**
+ * The three words a person can set this session's place in the queue to. `auto` is the daemon's own
+ * rule, and the other two override it. The tick sits on the word the session reads back, never on
+ * the word just clicked, so a pick the daemon refused does not keep its tick.
+ */
+export function priorityMenuItems(options: {
+  current: LetibotPrioritySet;
+  busy: boolean;
+  localize: Localize;
+  onPick: (word: LetibotPrioritySet) => void;
+}): MenuItemProps[] {
+  const { current, busy, localize, onPick } = options;
+  return LETIBOT_PRIORITY_WORDS.map((word) => ({
+    id: `letibot-priority-${word}`,
+    label: priorityLabel(localize, word),
+    icon: current === word ? <Check className="text-text-primary size-4" /> : undefined,
+    ariaChecked: current === word,
+    ariaRole: 'menuitemradio',
+    disabled: busy,
+    onClick: () => onPick(word),
+  }));
+}
+
+/**
+ * The session's place in the queue, read from the status read the status bar uses, and changed
+ * only through the `/priority` verb. Nothing is kept locally, so a word set from another head shows.
+ */
+function useLetibotPriority({
+  endpoint,
+  model,
+  enabled = true,
+}: {
+  endpoint: string;
+  model: string;
+  enabled?: boolean;
+}) {
+  const localize = useLocalize();
+  const { showToast } = useToastContext();
+  const queryClient = useQueryClient();
+  const status = useLetibotStatusQuery(endpoint, model, enabled);
+  const runVerb = useRunLetibotVerbMutation();
+  const priority = status.data?.priority ?? LETIBOT_PRIORITY_AUTO;
+
+  const pick = (word: LetibotPrioritySet) => {
+    runVerb.mutate(
+      { endpoint, model, line: verbCommandLine('priority', word) },
+      {
+        onSuccess: (answer) => {
+          if (!answer.ok) {
+            /* A word the daemon did not take: its own sentence is the answer, and nothing changed. */
+            showToast({
+              message:
+                answer.text.trim() === ''
+                  ? localize('com_ui_letibot_priority_failed')
+                  : answer.text,
+              status: 'error',
+            });
+            return;
+          }
+          void queryClient.invalidateQueries(letibotStatusKey(endpoint, model));
+          showToast({
+            message: localize('com_ui_letibot_priority_set', {
+              priority: priorityLabel(localize, word),
+            }),
+            status: 'success',
+          });
+        },
+        onError: (error) =>
+          showToast({
+            message: refusalMessage(verbRefusal(error)),
+            status: 'error',
+          }),
+      },
+    );
+  };
+
+  return { set: priority.set, effective: priority.effective, picking: runVerb.isLoading, pick };
 }
 
 export function useSessionControls({
@@ -413,10 +514,21 @@ export function useLetibotSessionMenu({
     isSubmitting,
     enabled: isSession,
   });
+  const priority = useLetibotPriority({
+    endpoint: endpoint ?? '',
+    model: model ?? '',
+    enabled: isSession,
+  });
   const drawer = useLetibotDrawer(endpoint, model);
   if (!isSession) {
     return { show: false, items: [] };
   }
+  const priorities = priorityMenuItems({
+    current: priority.set,
+    busy: priority.picking,
+    localize: controls.localize,
+    onPick: priority.pick,
+  });
   const chip = drawerChipLabel(controls.localize, drawer.count);
   const drawerItem: MenuItemProps = {
     id: 'letibot-drawer-open',
@@ -428,7 +540,16 @@ export function useLetibotSessionMenu({
       requestAnimationFrame(() => drawer.openDrawer('subagents'));
     },
   };
-  return { show: true, items: [drawerItem, { separate: true }, ...sessionMenuItems(controls)] };
+  return {
+    show: true,
+    items: [
+      drawerItem,
+      { separate: true },
+      ...sessionMenuItems(controls),
+      { separate: true },
+      ...priorities,
+    ],
+  };
 }
 
 /** The chip's box: the header's outline control, a truncated value and a chevron. It forwards its
@@ -557,10 +678,12 @@ function SessionChips({
     settingMode,
     list,
   } = controls;
+  const priority = useLetibotPriority({ endpoint, model });
   const drawer = useLetibotDrawer(endpoint, model);
   const modelMenuId = useId();
   const modeMenuId = useId();
-  const [openMenu, setOpenMenu] = useState<'model' | 'mode' | null>(null);
+  const priorityMenuId = useId();
+  const [openMenu, setOpenMenu] = useState<'model' | 'mode' | 'priority' | null>(null);
 
   /* A chip names the value the session stands at, never a bare word: a reading still in flight
      says so, and a reading that failed says that instead of claiming a value. */
@@ -578,6 +701,14 @@ function SessionChips({
   }
   const modelAria = `${localize('com_ui_model')}: ${modelLabel}`;
   const modeAria = `${localize('com_ui_mode')}: ${modeLabel}`;
+  /* Under `auto` the daemon decides per request from who is looking, so the chip carries the label
+     alone rather than claiming `Auto` was set. */
+  const priorityWord = priority.set === 'auto' ? null : priorityLabel(localize, priority.set);
+  const priorityText = priorityWord ?? localize('com_ui_letibot_priority');
+  const priorityAria =
+    priorityWord == null
+      ? localize('com_ui_letibot_priority')
+      : `${localize('com_ui_letibot_priority')}: ${priorityWord}`;
 
   const models = modelMenuItems({
     models: list,
@@ -595,6 +726,12 @@ function SessionChips({
     current: mode,
     busy: settingMode,
     onPick: controls.pickMode,
+  });
+  const priorities = priorityMenuItems({
+    current: priority.set,
+    busy: priority.picking,
+    localize,
+    onPick: priority.pick,
   });
   const chip = drawerChipLabel(localize, drawer.count);
 
@@ -649,6 +786,31 @@ function SessionChips({
                 value={modeLabel}
                 open={openMenu === 'mode'}
                 busy={settingMode}
+              />
+            }
+          />
+        }
+      />
+      {/* Where the session's calls sit in the queue. A chip of its own: the mode says what the
+          session may do, this says how soon it does it. */}
+      <DropdownPopup
+        portal
+        menuId={priorityMenuId}
+        focusLoop
+        unmountOnHide
+        minWidth="14rem"
+        isOpen={openMenu === 'priority'}
+        setIsOpen={(open) => setOpenMenu(open ? 'priority' : null)}
+        items={priorities}
+        trigger={
+          <Ariakit.MenuButton
+            render={
+              <ChipButton
+                testId="letibot-priority-chip"
+                label={priorityAria}
+                value={priorityText}
+                open={openMenu === 'priority'}
+                busy={priority.picking}
               />
             }
           />

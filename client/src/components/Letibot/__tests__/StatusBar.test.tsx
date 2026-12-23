@@ -36,6 +36,7 @@ const status = (over: Partial<LetibotStatusResponse> = {}): LetibotStatusRespons
   mode: '',
   ctx: ctx({ resident: 41234, window: 262144 }),
   turn_id: null,
+  priority: { set: 'auto', effective: null },
   ...over,
 });
 

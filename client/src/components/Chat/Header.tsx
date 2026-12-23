@@ -17,6 +17,7 @@ import useDrawerViewport from '~/hooks/Nav/useDrawerViewport';
 import useElementWidth from '~/hooks/Generic/useElementWidth';
 import MembersStrip from '~/components/Social/MembersStrip';
 import ModelSelector from './Menus/Endpoints/ModelSelector';
+import { useLetibotVisibilityPing } from '~/components/Letibot/visibility';
 import { BackgroundTasksButton } from './BackgroundTasks';
 import { useSocialEnabled } from '~/data-provider/Social';
 import { isCodeConversation } from './PullRequest/code';
@@ -100,6 +101,10 @@ function Header({
     parentConversationId == null &&
     conversation?.conversationId === routeConversationId &&
     isCodeConversation(conversation);
+
+  /* Whether a person has this chat in sight. The header is mounted for the one chat this tab shows,
+   * which is the only chat this page may report for. */
+  useLetibotVisibilityPing(conversation?.endpoint, conversation?.model, !readOnly);
 
   const interfaceConfig = useMemo(
     () => startupConfig?.interface ?? defaultInterface,

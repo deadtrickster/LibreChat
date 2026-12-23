@@ -855,6 +855,27 @@ const FEATURES: Feature[] = [
     surface: (page) => page.getByTestId('model-selector-button'),
     layers: chatLayers,
   },
+  {
+    // The session's place in the queue: on a wide screen its own chip opens the three words, and on
+    // a folded header they ride the header's one overflow menu.
+    id: 'priority-menu',
+    chat: 'line',
+    live: true,
+    arrange: async (page) => {
+      /** Folded or not is read off the header, as the session picker row does. */
+      const chip = page.getByTestId('letibot-priority-chip');
+      const folded = await chip
+        .first()
+        .waitFor({ state: 'attached', timeout: 2_000 })
+        .then(() => false)
+        .catch(() => true);
+      await (folded ? page.getByTestId('header-overflow-menu') : chip).click();
+      await expect(page.locator('#letibot-priority-background')).toBeVisible();
+    },
+    surface: (page) =>
+      page.locator('[role="menu"]').filter({ has: page.locator('#letibot-priority-background') }),
+    layers: chatLayers,
+  },
 ];
 
 /** Reset the mock, list every seat, and set the open cards; seats not named end up empty. */

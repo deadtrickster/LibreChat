@@ -3,7 +3,11 @@ import { Provider, useAtomValue } from 'jotai';
 import { ToastContext } from '@librechat/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import type { LetibotModesResponse, LetibotModelsResponse } from 'librechat-data-provider';
+import type {
+  LetibotModesResponse,
+  LetibotModelsResponse,
+  LetibotStatusResponse,
+} from 'librechat-data-provider';
 
 const mockGet = jest.fn();
 const mockPost = jest.fn();
@@ -71,6 +75,39 @@ function SessionMenuProbe(props: Parameters<typeof useLetibotSessionMenu>[0]) {
   );
 }
 
+/** What the session's status read answers, apart from the priority row. */
+const STATUS_ROW: LetibotStatusResponse = {
+  model: 'artifacts@box1',
+  llm: 'deepseek-v4.1-flash',
+  state: 'idle',
+  notice: null,
+  mode: '',
+  ctx: { resident: 1000, window: 200000, cached_pct: 0 },
+  turn_id: null,
+  priority: { set: 'auto', effective: null },
+};
+
+/** The word the session was set to. A `/priority` verb moves it and the next status read says so —
+ *  the chip has no memory of its own, so a pick only shows once the session reads it back. */
+let priorityWord = 'auto';
+
+/** Whether the head is new enough to report the row at all. Off means an older head-api. */
+let reportsPriority = true;
+
+/** head-api's `priority` row: the word set, and what its calls run as — nothing under `auto`. */
+const PRIORITY_EFFECTIVE: Record<string, string | null> = {
+  auto: null,
+  interactive: 'interactive',
+  background: 'batch',
+};
+const priorityRowOf = (word: string) => ({
+  set: word,
+  effective: PRIORITY_EFFECTIVE[word] ?? null,
+});
+
+/** What running a verb answers: the daemon's own sentence, and whether it took the line. */
+let verbAnswer = { verb: 'priority', ok: true, text: 'priority: background' };
+
 type ChipsProps = React.ComponentProps<typeof LetibotSessionChips>;
 
 function renderIn(ui: React.ReactNode) {
@@ -111,6 +148,9 @@ beforeEach(() => {
   localStorage.clear();
   modesCurrent = 'default';
   modelRefusal = null;
+  priorityWord = 'auto';
+  reportsPriority = true;
+  verbAnswer = { verb: 'priority', ok: true, text: 'priority: background' };
   mockGet.mockImplementation((url: string) => {
     if (url.includes('/api/letibot/models')) {
       return Promise.resolve(models());
@@ -121,10 +161,19 @@ beforeEach(() => {
     if (url.includes('/api/letibot/children')) {
       return Promise.resolve({ children: [] });
     }
+    if (url.includes('/api/letibot/status')) {
+      const row: LetibotStatusResponse = { ...STATUS_ROW };
+      if (reportsPriority) {
+        row.priority = priorityRowOf(priorityWord);
+      } else {
+        delete row.priority;
+      }
+      return Promise.resolve(row);
+    }
     return Promise.reject(new Error(`unexpected GET ${url}`));
   });
   mockPost.mockImplementation(
-    (url: string, payload: { llm?: string; mode?: string; when?: string }) => {
+    (url: string, payload: { llm?: string; mode?: string; when?: string; line?: string }) => {
       if (url.includes('/api/letibot/model')) {
         if (modelRefusal != null) {
           return Promise.reject({ response: { status: 400, data: modelRefusal } });
@@ -139,6 +188,16 @@ beforeEach(() => {
         modesCurrent = payload.mode ?? modesCurrent;
         /* The daemon's row spells the point with a space, not a hyphen. */
         return Promise.resolve({ mode: (payload.mode ?? '').replace('-', ' ') });
+      }
+      if (url.includes('/api/letibot/verb')) {
+        if (verbAnswer.ok) {
+          /* The session took the line, so its next status read says the new word. */
+          const word = String(payload.line ?? '').split(' ')[1];
+          if (word in PRIORITY_EFFECTIVE) {
+            priorityWord = word;
+          }
+        }
+        return Promise.resolve(verbAnswer);
       }
       return Promise.reject(new Error(`unexpected POST ${url}`));
     },
@@ -169,6 +228,9 @@ test('the chip says it is loading until the list arrives', async () => {
   mockGet.mockImplementation((url: string) => {
     if (url.includes('/api/letibot/modes')) {
       return Promise.resolve({ current: modesCurrent, modes: MODE_ROWS });
+    }
+    if (url.includes('/api/letibot/status')) {
+      return Promise.resolve({ ...STATUS_ROW, priority: priorityRowOf(priorityWord) });
     }
     if (url.includes('/api/letibot/children')) {
       return Promise.resolve({ children: [] });
@@ -462,4 +524,91 @@ test('a chat that is not a letibot session gives the overflow nothing to add', a
   renderSessionMenu({ endpoint: 'Mock', model: 'mock-chat' });
   await waitFor(() => expect(screen.getByTestId('session-menu')).toHaveTextContent('nothing'));
   expect(mockGet).not.toHaveBeenCalled();
+});
+
+test("the priority chip carries no word while the session runs under the daemon's own rule", async () => {
+  renderChips();
+  const chip = await screen.findByTestId('letibot-priority-chip');
+  expect(chip).toHaveTextContent('Priority');
+  expect(chip).toHaveAttribute('aria-label', 'Priority');
+});
+
+test('a head-api that reports no priority row reads the same as auto', async () => {
+  reportsPriority = false;
+  renderChips();
+  expect(await screen.findByTestId('letibot-priority-chip')).toHaveTextContent('Priority');
+});
+
+test('the priority chip shows the word the session reads back', async () => {
+  priorityWord = 'interactive';
+  renderChips();
+  const chip = await screen.findByTestId('letibot-priority-chip');
+  expect(chip).toHaveTextContent('Interactive');
+  expect(chip).toHaveAttribute('aria-label', 'Priority: Interactive');
+});
+
+test('the priority menu holds the three words and ticks the one the session is set to', async () => {
+  priorityWord = 'background';
+  renderChips();
+  fireEvent.click(await screen.findByTestId('letibot-priority-chip'));
+
+  const checked = (name: string) =>
+    screen.getByRole('menuitemradio', { name }).getAttribute('aria-checked');
+  expect(await screen.findByRole('menuitemradio', { name: 'Auto' })).toBeInTheDocument();
+  expect(checked('Auto')).toBe('false');
+  expect(checked('Interactive')).toBe('false');
+  expect(checked('Background')).toBe('true');
+});
+
+test('picking a word runs the /priority verb and the chip reads it back', async () => {
+  renderChips();
+  fireEvent.click(await screen.findByTestId('letibot-priority-chip'));
+  fireEvent.click(await screen.findByRole('menuitemradio', { name: 'Background' }));
+
+  await waitFor(() =>
+    expect(mockPost).toHaveBeenCalledWith(expect.stringContaining('/api/letibot/verb'), {
+      endpoint: 'letibot',
+      model: 'artifacts@box1',
+      line: '/priority background',
+    }),
+  );
+  expect(showToast).toHaveBeenCalledWith({
+    message: 'Priority set to Background',
+    status: 'success',
+  });
+
+  /* The word comes back from the status read the pick invalidated: the mock's session only took it
+     when the verb ran, so a chip that moved on the click alone would still read `Priority` here. */
+  await waitFor(() =>
+    expect(screen.getByTestId('letibot-priority-chip')).toHaveTextContent('Background'),
+  );
+});
+
+test('a word the daemon did not take comes back as its own sentence, and the chip stands', async () => {
+  verbAnswer = {
+    verb: 'priority',
+    ok: false,
+    text: 'priority takes auto, interactive or background',
+  };
+  renderChips();
+  fireEvent.click(await screen.findByTestId('letibot-priority-chip'));
+  fireEvent.click(await screen.findByRole('menuitemradio', { name: 'Interactive' }));
+
+  await waitFor(() =>
+    expect(showToast).toHaveBeenCalledWith({
+      message: 'priority takes auto, interactive or background',
+      status: 'error',
+    }),
+  );
+  expect(screen.getByTestId('letibot-priority-chip')).toHaveTextContent('Priority');
+
+test('the header overflow carries the three priority words after the permission points', async () => {
+  renderSessionMenu();
+  await waitFor(() => expect(menuRows()).toContain('letibot-priority-background'));
+  const rows = menuRows();
+  expect(rows).toContain('letibot-priority-auto');
+  expect(rows).toContain('letibot-priority-interactive');
+  expect(rows.indexOf('letibot-priority-auto')).toBeGreaterThan(
+    rows.indexOf('letibot-mode-default'),
+  );
 });

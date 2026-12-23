@@ -39,6 +39,7 @@ const {
   switchLetibotModel,
   setLetibotMode,
   fetchLetibotStatus,
+  setLetibotVisibility,
   fetchLetibotVerbs,
   fetchLetibotMedia,
   runLetibotVerb,
@@ -685,6 +686,24 @@ router.get('/media/:id', requireJwtAuth, configMiddleware, async (req, res) => {
   // A browser that leaves mid-stream closes this end too; that is not a failure to log.
   await pipeline(Readable.fromWeb(result.body), res).catch(() => undefined);
   return undefined;
+});
+
+/**
+ * Whether a person has this chat in sight, reported by the page that shows it. head-api keeps a
+ * session interactive while a head reports it visible and for a grace after the last positive sign,
+ * so the report that matters is the one that says the person left. `visible` is required: a body
+ * without it is a broken caller, not a report of a hidden page.
+ */
+router.post('/visibility', requireJwtAuth, configMiddleware, async (req, res) => {
+  const body = req.body ?? {};
+  if (typeof body.visible !== 'boolean') {
+    return res.status(400).json({ error: { code: 'no_visible', message: 'visible is required' } });
+  }
+  const result = await setLetibotVisibility(letibotDeps(), {
+    ...sessionRequest(req),
+    visible: body.visible,
+  });
+  return sessionAnswer(res, result, (ok) => ({ visible: ok.visible }));
 });
 
 /**
