@@ -1,9 +1,10 @@
 import {
   foldOperatorEdits,
   buildOperatorEdit,
+  currentProposal,
   parseProposalMeta,
   proposalDone,
-  proposalRevert,
+  proposalRestore,
   proposalVersionsFrom,
   storedProposal,
   unifiedDiff,
@@ -134,13 +135,15 @@ describe('buildOperatorEdit', () => {
       kind: 'proposal',
       id: 'c1',
       proposalKind: 'text',
-      action: 'reverted',
+      action: 'restored',
+      restoredFrom: 1,
       from: 3,
-      to: 1,
+      to: 4,
+      diff: '',
       text: 'run ```make```\n',
     });
     expect(text).toBe(
-      'reverted proposal c1 (text) v3 -> v1\n\nfinal text:\n````text\nrun ```make```\n````',
+      'restored proposal c1 (text) to v1 as v4\n\nfinal text:\n````text\nrun ```make```\n````',
     );
   });
 
@@ -159,19 +162,17 @@ describe('buildOperatorEdit', () => {
   });
 });
 
-describe('proposal versions', () => {
+describe('proposal versions (S7, S12)', () => {
   const info = { id: 'p1', kind: 'commit' as const };
 
   it('starts at the model text and restores what the message stored', () => {
-    expect(proposalVersionsFrom(COMMIT_V1)).toEqual({ versions: [COMMIT_V1], current: 1 });
-    expect(proposalVersionsFrom(COMMIT_V1, { versions: [COMMIT_V2], current: 2 })).toEqual({
+    expect(proposalVersionsFrom(COMMIT_V1)).toEqual({ versions: [COMMIT_V1] });
+    expect(proposalVersionsFrom(COMMIT_V1, { versions: [COMMIT_V2, 7 as never] })).toEqual({
       versions: [COMMIT_V1, COMMIT_V2],
-      current: 2,
     });
-    expect(proposalVersionsFrom(COMMIT_V1, { versions: [COMMIT_V2], current: 9 }).current).toBe(1);
   });
 
-  it('makes v2, then v3 from v2, then reverts to v1 and edits into v4', () => {
+  it('makes v2, then v3 from v2, then restores v1 as v4 and edits into v5', () => {
     let state = proposalVersionsFrom(COMMIT_V1);
     const first = proposalDone(state, COMMIT_V2, info);
     expect(first.edit).toMatchObject({ action: 'edited', from: 1, to: 2 });
@@ -182,18 +183,21 @@ describe('proposal versions', () => {
     expect(buildOperatorEdit(second.edit)).toContain('+Refs: #12');
     state = second.state;
 
-    const back = proposalRevert(state, 1, info);
-    expect(back?.edit).toMatchObject({ action: 'reverted', from: 3, to: 1, text: COMMIT_V1 });
+    const back = proposalRestore(state, 1, info);
+    expect(back?.edit).toMatchObject({ action: 'restored', restoredFrom: 1, from: 3, to: 4 });
+    const line = buildOperatorEdit(back!.edit);
+    expect(line.split('\n')[0]).toBe('restored proposal p1 (commit) to v1 as v4');
+    expect(line).toContain('-Keep the return path through login');
+    expect(line).toContain('+Fix the login redirect');
     state = back!.state;
-    expect(state.current).toBe(1);
+    expect(currentProposal(state)).toEqual({ version: 4, text: COMMIT_V1 });
     expect(storedProposal(state, 'commit')).toEqual({
       kind: 'commit',
-      versions: [COMMIT_V2, `${COMMIT_V2}Refs: #12\n`],
-      current: 1,
+      versions: [COMMIT_V2, `${COMMIT_V2}Refs: #12\n`, COMMIT_V1],
     });
 
-    const fourth = proposalDone(state, 'Short subject\n', info);
-    expect(fourth.edit).toMatchObject({ action: 'edited', from: 1, to: 4, before: COMMIT_V1 });
+    const fifth = proposalDone(state, 'Short subject\n', info);
+    expect(fifth.edit).toMatchObject({ action: 'edited', from: 4, to: 5, before: COMMIT_V1 });
   });
 
   it('accepts unchanged without a new version', () => {
@@ -203,10 +207,10 @@ describe('proposal versions', () => {
     expect(done.edit.action).toBe('accepted');
   });
 
-  it('refuses a revert to the current or a missing version', () => {
-    const state = proposalVersionsFrom(COMMIT_V1, { versions: [COMMIT_V2], current: 2 });
-    expect(proposalRevert(state, 2, info)).toBeNull();
-    expect(proposalRevert(state, 5, info)).toBeNull();
+  it('refuses a restore of the current or a missing version', () => {
+    const state = proposalVersionsFrom(COMMIT_V1, { versions: [COMMIT_V2] });
+    expect(proposalRestore(state, 2, info)).toBeNull();
+    expect(proposalRestore(state, 0, info)).toBeNull();
   });
 });
 

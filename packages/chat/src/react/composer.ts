@@ -48,9 +48,20 @@ export const pendingQuotesByConvoId: Family<string[]> = atomFamily((_conversatio
   atom<string[]>([]),
 );
 
+/**
+ * Proposal edits the person finished with Done, staged for the next submission. `text` is the
+ * operator-edit line the model receives; it is appended to the typed text on send. `send` asks
+ * the composer to send at once, which it does only when nothing else is staged or typed.
+ */
+export type PendingProposalEdit = { key: string; label: string; text: string; send: boolean };
+
+export const pendingProposalEditsByConvoId: Family<PendingProposalEdit[]> = atomFamily(
+  (_conversationId: string) => atom<PendingProposalEdit[]>([]),
+);
+
 /** One line under the composer per pane: the next send or a change of text clears it. */
-export const turnRefusalFamily: Family<TurnRefusal | null> = atomFamily(
-  (_index: string | number) => atom<TurnRefusal | null>(null),
+export const turnRefusalFamily: Family<TurnRefusal | null> = atomFamily((_index: string | number) =>
+  atom<TurnRefusal | null>(null),
 );
 
 /** Release every staged reasoning selection except the `keep` keys. A selection
@@ -87,16 +98,10 @@ export const clearPendingComposerContext = (
       family.remove(key);
     }
   }
-  for (const key of Array.from(pendingRepliesByConvoId.getParams())) {
+  for (const key of Array.from(pendingProposalEditsByConvoId.getParams())) {
     if (!keep.has(key)) {
-      jotaiStore.set(pendingRepliesByConvoId(key), []);
-      pendingRepliesByConvoId.remove(key);
-    }
-  }
-  for (const key of Array.from(replyDraftsByConvoId.getParams())) {
-    if (!keep.has(key)) {
-      jotaiStore.set(replyDraftsByConvoId(key), new Map());
-      replyDraftsByConvoId.remove(key);
+      jotaiStore.set(pendingProposalEditsByConvoId(key), []);
+      pendingProposalEditsByConvoId.remove(key);
     }
   }
 };

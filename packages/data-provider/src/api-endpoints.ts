@@ -222,6 +222,10 @@ export const messagesArtifacts = (messageId: string) => `${messagesRoot}/artifac
 export const messageDrawio = (conversationId: string, messageId: string) =>
   `${messagesRoot}/drawio/${encodeURIComponent(conversationId)}/${encodeURIComponent(messageId)}`;
 
+/** The person's versions of a ```proposal block, kept on the message that holds it. */
+export const messageProposal = (conversationId: string, messageId: string) =>
+  `${messagesRoot}/proposal/${encodeURIComponent(conversationId)}/${encodeURIComponent(messageId)}`;
+
 /** The child calls of a stored message's subagent transcripts that the given files belong to. */
 export const messageSubagentAttachmentCalls = ({
   conversationId,

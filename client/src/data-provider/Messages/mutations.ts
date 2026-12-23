@@ -154,6 +154,38 @@ export const useSaveDrawioDiagram = (
   });
 };
 
+/** Stores a proposal's next version (or its revert) on the message and mirrors the message's
+ *  metadata into the cached thread, so a remount shows the version the person left it at. */
+export const useSaveProposal = (): UseMutationResult<
+  t.TSaveProposalResponse,
+  Error,
+  t.TSaveProposalRequest,
+  unknown
+> => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (variables: t.TSaveProposalRequest) => dataService.saveProposal(variables),
+    onSuccess: (data, vars) => {
+      const conversationId = data.conversationId ?? vars.conversationId;
+      queryClient.setQueryData<t.TMessage[]>([QueryKeys.messages, conversationId], (prev) => {
+        if (!prev) {
+          return prev;
+        }
+        const index = prev.findIndex((message) => message.messageId === vars.messageId);
+        if (index < 0) {
+          return prev;
+        }
+        const next = [...prev];
+        const metadata = { ...(next[index].metadata ?? {}) };
+        const proposals = { ...((metadata.proposals as Record<string, unknown>) ?? {}) };
+        proposals[vars.id] = data.proposal;
+        next[index] = { ...next[index], metadata: { ...metadata, proposals } };
+        return next;
+      });
+    },
+  });
+};
+
 export const useBranchMessageMutation = (
   conversationId: string | null,
   _options?: t.BranchMessageOptions,

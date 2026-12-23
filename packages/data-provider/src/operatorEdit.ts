@@ -197,8 +197,10 @@ export type ProposalEdit = {
   kind: 'proposal';
   id: string;
   proposalKind: ProposalKind;
-  /** `edited`: a new version; `accepted`: Done with no change; `reverted`: back to an older one. */
-  action: 'edited' | 'accepted' | 'reverted';
+  /** `edited`: Done made a new version; `accepted`: Done with no change; `restored`: an older
+   *  version copied forward as the newest (`restoredFrom`). */
+  action: 'edited' | 'accepted' | 'restored';
+  restoredFrom?: number;
   from: number;
   to: number;
   /** The final text: the version the person left the proposal at. */
@@ -237,17 +239,18 @@ function proposalLine(edit: ProposalEdit): string {
   if (edit.action === 'accepted') {
     return `accepted ${name} v${edit.to} unchanged`;
   }
-  const final = `final text:\n${fenced(edit.text, 'text')}`;
-  if (edit.action === 'reverted') {
-    return `reverted ${name} v${edit.from} -> v${edit.to}\n\n${final}`;
-  }
+  const head =
+    edit.action === 'restored'
+      ? `restored ${name} to v${edit.restoredFrom} as v${edit.to}`
+      : `edited ${name} v${edit.from} -> v${edit.to}`;
   const diff =
     edit.diff ??
     unifiedDiff(edit.before ?? '', edit.text, {
       from: `${edit.id} v${edit.from}`,
       to: `${edit.id} v${edit.to}`,
     });
-  return `edited ${name} v${edit.from} -> v${edit.to}\n\n${fenced(diff, 'diff')}\n\n${final}`;
+  const final = `final text:\n${fenced(edit.text, 'text')}`;
+  return diff === '' ? `${head}\n\n${final}` : `${head}\n\n${fenced(diff, 'diff')}\n\n${final}`;
 }
 
 /** The line the model receives as the person's own message for one edit. */
@@ -261,13 +264,13 @@ export function foldOperatorEdits(typed: string, edits: readonly string[]): stri
 }
 
 /**
- * The versions of one proposal. `versions[0]` is v1, the model's text; later ones are the
- * person's. `current` is the 1-based version the proposal is at now.
+ * The versions of one proposal: `versions[0]` is v1, the model's text, later ones are the
+ * person's. The newest is always current, so a restore copies an old version forward.
  */
-export type ProposalVersions = { versions: string[]; current: number };
+export type ProposalVersions = { versions: string[] };
 
 /** What a message keeps for one proposal under `metadata.proposals[id]`: v2 onward. */
-export type StoredProposal = { kind?: ProposalKind; versions: string[]; current: number };
+export type StoredProposal = { kind?: ProposalKind; versions: string[] };
 
 export function proposalVersionsFrom(
   original: string,
@@ -276,78 +279,70 @@ export function proposalVersionsFrom(
   const later = Array.isArray(stored?.versions)
     ? stored.versions.filter((v): v is string => typeof v === 'string')
     : [];
-  const versions = [original, ...later];
-  const current = Number(stored?.current);
-  return {
-    versions,
-    current: Number.isInteger(current) && current >= 1 && current <= versions.length ? current : 1,
-  };
+  return { versions: [original, ...later] };
 }
 
 export function storedProposal(state: ProposalVersions, kind: ProposalKind): StoredProposal {
-  return { kind, versions: state.versions.slice(1), current: state.current };
+  return { kind, versions: state.versions.slice(1) };
 }
+
+export function currentProposal(state: ProposalVersions): { version: number; text: string } {
+  return { version: state.versions.length, text: state.versions[state.versions.length - 1] };
+}
+
+type ProposalStep = { state: ProposalVersions; edit: ProposalEdit };
 
 /** Done: a new version when the text changed, otherwise an acceptance of the current one. */
 export function proposalDone(
   state: ProposalVersions,
   text: string,
   info: { id: string; kind: ProposalKind },
-): { state: ProposalVersions; edit: ProposalEdit } {
-  const before = state.versions[state.current - 1] ?? '';
-  if (text === before) {
+): ProposalStep {
+  const current = currentProposal(state);
+  const base = { kind: 'proposal' as const, id: info.id, proposalKind: info.kind, text };
+  if (text === current.text) {
     return {
       state,
-      edit: {
-        kind: 'proposal',
-        id: info.id,
-        proposalKind: info.kind,
-        action: 'accepted',
-        from: state.current,
-        to: state.current,
-        text,
-      },
+      edit: { ...base, action: 'accepted', from: current.version, to: current.version },
     };
   }
   const versions = [...state.versions, text];
-  const to = versions.length;
   return {
-    state: { versions, current: to },
+    state: { versions },
     edit: {
-      kind: 'proposal',
-      id: info.id,
-      proposalKind: info.kind,
+      ...base,
       action: 'edited',
-      from: state.current,
-      to,
-      text,
-      before,
+      from: current.version,
+      to: versions.length,
+      before: current.text,
     },
   };
 }
 
-/** Revert: the proposal goes back to an older version, which stays the same number. */
-export function proposalRevert(
+/** Restore: an older version becomes the newest as a copy, so nothing is deleted. */
+export function proposalRestore(
   state: ProposalVersions,
   version: number,
   info: { id: string; kind: ProposalKind },
-): { state: ProposalVersions; edit: ProposalEdit } | null {
-  if (!Number.isInteger(version) || version < 1 || version > state.versions.length) {
+): ProposalStep | null {
+  const current = currentProposal(state);
+  if (!Number.isInteger(version) || version < 1 || version >= current.version) {
     return null;
   }
-  if (version === state.current) {
-    return null;
-  }
+  const text = state.versions[version - 1];
+  const versions = [...state.versions, text];
   return {
-    state: { versions: state.versions, current: version },
+    state: { versions },
     edit: {
       kind: 'proposal',
       id: info.id,
       proposalKind: info.kind,
-      action: 'reverted',
-      from: state.current,
-      to: version,
-      text: state.versions[version - 1],
+      action: 'restored',
+      restoredFrom: version,
+      from: current.version,
+      to: versions.length,
+      text,
+      before: current.text,
     },
   };
 }

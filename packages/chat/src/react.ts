@@ -98,7 +98,7 @@ export { ComposerRestoreProvider, useComposerRestoreHost } from './react/steer/r
 export type { RestoreToComposer, RewakeDrain, ComposerRestoreHost } from './react/steer/restore';
 export {
   getReasoningStateKey,
-  replyDraftsByConvoId,
+  pendingProposalEditsByConvoId,
   pendingQuotesByConvoId,
   pendingRepliesByConvoId,
   pendingManualSkillsByConvoId,
@@ -107,6 +107,7 @@ export {
   clearPendingReasoningOverrides,
   turnRefusalFamily,
 } from './react/composer';
+export type { PendingProposalEdit } from './react/composer';
 export type { TurnRefusal, TurnRefusalCode } from './core/turns/types';
 export {
   stagePassage,

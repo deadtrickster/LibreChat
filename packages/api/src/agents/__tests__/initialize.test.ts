@@ -157,6 +157,10 @@ jest.mock('~/prompts', () => ({
   generateArtifactsPrompt: jest.fn(() => null),
 }));
 
+jest.mock('../proposals', () => ({
+  proposalGuidance: jest.fn(() => null),
+}));
+
 jest.mock('../resources', () => ({
   primeResources: jest.fn().mockResolvedValue({
     attachments: [],

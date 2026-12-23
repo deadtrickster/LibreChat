@@ -583,7 +583,10 @@ const PROPOSAL_VERSIONS_MAX = 50;
 /** Whether the message's own text carries a ```proposal fence with this id. */
 function messageHasProposal(message, id) {
   const escaped = id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const fence = new RegExp('^ {0,3}(`{3,}|~{3,})proposal\\b[^\\n]*\\bid=["\']?' + escaped + '(?![\\w.-])', 'm');
+  const fence = new RegExp(
+    '^ {0,3}(`{3,}|~{3,})proposal\\b[^\\n]*\\bid=["\']?' + escaped + '(?![\\w.-])',
+    'm',
+  );
   const texts = [message.text ?? ''];
   for (const part of Array.isArray(message.content) ? message.content : []) {
     if (part && typeof part.text === 'string') {
@@ -597,18 +600,18 @@ function messageHasProposal(message, id) {
 
 /**
  * The person's versions of a ```proposal block, kept on the message under
- * `metadata.proposals[id]` as `{ kind, versions: [v2, v3, ...], current }`. The fence keeps the
- * model's text as v1. A body with `text` appends the next version; one without sets `current`
- * (a revert). Any participant who may edit the message's diagrams may edit its proposals.
+ * `metadata.proposals[id]` as `{ kind, versions: [v2, v3, ...] }`. The fence keeps the model's
+ * text as v1 and the newest version is current, so a restore is appended as a copy. Anyone who may
+ * edit the message's diagrams may edit its proposals.
  */
 router.post('/proposal/:conversationId/:messageId', messageMutationMiddleware, async (req, res) => {
   try {
     const { conversationId, messageId } = req.params;
-    const { id, kind, text, version, current } = req.body ?? {};
+    const { id, kind, text, version } = req.body ?? {};
     if (typeof id !== 'string' || !PROPOSAL_ID.test(id)) {
       return res.status(400).json({ error: 'invalid_id' });
     }
-    if (text != null && (typeof text !== 'string' || text.length > PROPOSAL_TEXT_MAX)) {
+    if (typeof text !== 'string' || text.length > PROPOSAL_TEXT_MAX) {
       return res.status(400).json({ error: 'invalid_text' });
     }
     const message = await readDiagramMessage(req, conversationId, messageId);
@@ -630,27 +633,16 @@ router.post('/proposal/:conversationId/:messageId', messageMutationMiddleware, a
     const versions = Array.isArray(stored.versions)
       ? stored.versions.filter((v) => typeof v === 'string')
       : [];
-    let next;
-    if (typeof text === 'string') {
-      if (version !== versions.length + 2) {
-        return res
-          .status(409)
-          .json({ error: 'version_conflict', latest: versions.length + 1 });
-      }
-      if (versions.length + 1 >= PROPOSAL_VERSIONS_MAX) {
-        return res.status(409).json({ error: 'too_many_versions' });
-      }
-      assertStoredMessageMutationAllowed(req.config?.filters, { text });
-      next = { versions: [...versions, text], current: version };
-    } else {
-      if (!Number.isInteger(current) || current < 1 || current > versions.length + 1) {
-        return res.status(400).json({ error: 'invalid_version' });
-      }
-      next = { versions, current };
+    if (version !== versions.length + 2) {
+      return res.status(409).json({ error: 'version_conflict', latest: versions.length + 1 });
     }
+    if (versions.length + 1 >= PROPOSAL_VERSIONS_MAX) {
+      return res.status(409).json({ error: 'too_many_versions' });
+    }
+    assertStoredMessageMutationAllowed(req.config?.filters, { text });
     const entry = {
       kind: typeof kind === 'string' ? kind.slice(0, 20) : stored.kind,
-      ...next,
+      versions: [...versions, text],
     };
     const nextMetadata = { ...metadata, proposals: { ...proposals, [id]: entry } };
 
