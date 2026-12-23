@@ -343,14 +343,8 @@ export {
 export type {
   ResumeSubmitTransport,
   ToolApprovalDecisionDraft,
+  ToolApprovalSubmitOptions,
 } from './components/approval/context';
-export { PendingToolApprovalButton, PendingToolApprovalPanel } from './components/approval/Review';
-export type {
-  ApprovalRequestRenderProps,
-  ApprovalReviewCopy,
-  PendingToolApprovalButtonProps,
-  PendingToolApprovalPanelProps,
-} from './components/approval/Review';
 
 /** Reasoning, thinking and web search parts, with the source and viewport helpers they share. */
 export {

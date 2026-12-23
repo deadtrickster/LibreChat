@@ -30,7 +30,7 @@ mcpAppSandbox:
   url: 'http://127.0.0.1:__STAGING_PORT__/api/mcp/sandbox'
 
 mcpServers:
-  # One tool the person approves, so the approval card is measured with no outside service.
+  # Two tools the person approves; `approval_secret` also needs a value typed on the card.
   probe:
     type: streamable-http
     url: http://mock:8000/probe/mcp
@@ -115,8 +115,11 @@ endpoints:
     toolApproval:
       enabled: true
       mode: bypass
+      allowAlways: true
       ask:
         - 'mcp:probe:approval_*'
+      valueEntry:
+        - 'mcp:probe:approval_secret'
     titleConvo: true
     titleEndpoint: 'Titles'
     titleModel: 'mock-title'

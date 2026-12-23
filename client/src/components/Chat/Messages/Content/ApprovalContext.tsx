@@ -5,6 +5,7 @@ import { activeGenerationCreatedAtByConvoId } from '@librechat/chat/react';
 import { useResumeSubmit as resumeWithHost } from '@librechat/chat/components';
 import type { ApprovalResumeHost } from '@librechat/chat/react';
 import { useSubmitAskAnswerMutation, useSubmitToolApprovalMutation } from '~/data-provider';
+import { submitToolApproval } from '~/data-provider/SSE/mutations';
 import { useChatSettings } from '~/Providers/ChatSettingsContext';
 import { ChatContext } from '~/Providers/ChatContext';
 
@@ -73,6 +74,12 @@ export function useChatApprovalHost(): ApprovalResumeHost {
         };
       },
       submitToolApproval: (body, callbacks) => {
+        /* A typed value goes out by the plain request: a mutation keeps its variables in the
+         * query client's cache, and a value is kept nowhere. */
+        if (body.decisions.some((decision) => decision.decision === 'value')) {
+          void submitToolApproval(body).then(() => callbacks.onSuccess(), callbacks.onError);
+          return;
+        }
         latest.current.approvalMutation.mutate(body, callbacks);
       },
       submitAskAnswer: (body, callbacks) => {
