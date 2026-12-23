@@ -407,7 +407,10 @@ const FEATURES: Feature[] = [
     chat: 'mcpApp',
     // The mounted View: a frame on the sandbox origin that sizes itself once its handshake lands.
     arrange: async (page) => {
-      await page.getByRole('button', { name: /^Open app/ }).first().click();
+      await page
+        .getByRole('button', { name: /^Open app/ })
+        .first()
+        .click();
       await expect(page.locator('iframe[data-sandbox-url]').first()).toBeVisible({
         timeout: 30_000,
       });
