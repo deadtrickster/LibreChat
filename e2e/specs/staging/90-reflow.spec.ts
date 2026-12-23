@@ -327,7 +327,6 @@ async function readFailedChips(page: Page) {
       page.getByRole('menuitem', { name: 'The model list could not be read' }),
     ).toBeVisible();
     await expect(page.getByRole('menuitem', { name: 'The mode could not be read' })).toBeVisible();
-    await page.keyboard.press('Escape');
     return;
   }
   for (const [chip, word, sentence] of [
@@ -656,9 +655,11 @@ const FEATURES: Feature[] = [
     live: true,
     cards: {},
     arrange: readFailedChips,
+    /* A folded header is checked on its open overflow menu, where the failure is said. */
     surface: (page) =>
       page
-        .locator('[data-testid="letibot-model-chip"], [data-testid="header-overflow-menu"]')
+        .getByTestId('letibot-model-chip')
+        .or(page.getByRole('menu').filter({ hasText: 'The model list could not be read' }))
         .first(),
     layers: chatLayers,
   },
