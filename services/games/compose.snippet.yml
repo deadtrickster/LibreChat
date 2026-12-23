@@ -1,0 +1,39 @@
+# The games service, as an override for the repository's docker-compose.yml.
+# The point of the internal network is that nothing outside it can reach the
+# service, so the `X-User-Id` header the api sets cannot be forged by a
+# browser: no port is published, on purpose.
+#
+#   docker compose -f docker-compose.yml -f services/games/compose.snippet.yml up
+
+services:
+  games:
+    build:
+      context: ./services/games
+    image: librechat-games:local
+    container_name: LibreChat-Games
+    restart: always
+    environment:
+      - GAMES_DB=/var/lib/games/games.db
+      - GAMES_ADDR=0.0.0.0:9077
+    volumes:
+      - games-data:/var/lib/games
+    networks:
+      - games-internal
+
+  api:
+    # The api reaches the service over the internal network and is the only
+    # thing that does; it adds the verified user id to every request.
+    depends_on:
+      - games
+    networks:
+      - default
+      - games-internal
+    environment:
+      - GAMES_SERVICE_URL=http://games:9077
+
+networks:
+  games-internal:
+    internal: true
+
+volumes:
+  games-data:

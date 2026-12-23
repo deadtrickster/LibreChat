@@ -38,6 +38,10 @@ not reach its checks (a surface that did not appear, a timeout).
 | mcp-app-card dark | pass | pass | pass | pass | pass | pass | pass | pass |
 | mcp-app-view light | pass | pass | pass | pass | pass | pass | pass | pass |
 | mcp-app-view dark | pass | pass | pass | pass | pass | pass | pass | pass |
+| game-app-card light | pass | pass | pass | pass | pass | pass | pass | pass |
+| game-app-card dark | pass | pass | pass | pass | pass | pass | pass | pass |
+| game-app-view light | pass | pass | pass | pass | pass | pass | pass | pass |
+| game-app-view dark | pass | pass | pass | pass | pass | pass | pass | pass |
 
 ## The failures, by feature
 
@@ -101,6 +105,25 @@ the first run, which is what they are here for:
 - `mcp-app-view` carries `focus: false`: a frame is not a Tab stop of its own, and the app's
   controls live in a document the check cannot walk. The keyboard reaches the View through the
   Close button beside it.
+
+## game-app-card and game-app-view
+
+Both rows pass as they stand, read off `v0.8.9-games`: 32 cells in 3.4 minutes, the card the
+`game_play` result leaves behind and the sea-battle frame it opens, at every width in both
+themes. Three things worth writing down, because the sheet cannot say them:
+
+- The check cannot walk into the frame, so **the 40px tap targets are not proved here.** They
+  are proved by `41-games-app`, which measures inside the document: at 390x844 every cell is
+  exactly 40x40, each `.grid` is 320px of client width around 409px of content with
+  `overflow-x: auto`, and the chat's own `scrollWidth` stays 390. A ten-wide board therefore
+  scrolls inside its own frame instead of shrinking its cells or widening the page, which is
+  what the sheets show as a board cut at the frame edge on every phone width.
+- The frame takes the host's theme: the dark sheets are dark boards, not the white box the
+  counter fixture showed. The games shell reads `hostContext.theme` and sets `color-scheme`
+  from it, which is the part the counter fixture was missing.
+- `game-app-view` carries `focus: false` for the same reason `mcp-app-view` does: a frame is
+  not a Tab stop of its own, and the keyboard reaches the board through the Close button
+  beside it.
 
 ## What the shots show
 

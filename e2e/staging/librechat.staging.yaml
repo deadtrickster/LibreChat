@@ -18,6 +18,8 @@ interface:
 mcpSettings:
   allowedAddresses:
     - 'mock:8000'
+    # The games service, on the internal network the api is also attached to.
+    - 'games:9077'
   # MCP Apps are off unless the deployment turns them on; spec 33 needs the View renderer.
   apps: true
 
@@ -50,6 +52,19 @@ mcpServers:
     headers:
       Authorization: 'Bearer staging'
     timeout: 60000
+    requiresOAuth: false
+  # The games service: the rules sandbox behind the board an App view draws. Its token is
+  # minted by up.sh, and `X-User-Id` is the macro that makes an authored game belong to the
+  # person who asked for it — without it every game in the deployment is one user's.
+  games:
+    type: streamable-http
+    url: http://games:9077/mcp
+    title: Games
+    headers:
+      Authorization: 'Bearer ${GAMES_MCP_TOKEN}'
+      X-User-Id: '{{LIBRECHAT_USER_ID}}'
+    timeout: 60000
+    initTimeout: 15000
     requiresOAuth: false
 
 memory:

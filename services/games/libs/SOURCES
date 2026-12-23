@@ -1,0 +1,10 @@
+# Pinned sources for the curated sandbox bundle. One per line, tab separated:
+#
+#   kind	name	version	url	sha256
+#
+# `lib` is bundled into dist/games-lib.bundle.js; `tool` only builds it.
+# build.sh refuses a download whose sha256 is not this one, so a rebuilt
+# bundle is byte-for-byte the committed one or the build says so.
+lib	chess.js	1.4.0	https://registry.npmjs.org/chess.js/-/chess.js-1.4.0.tgz	dce92e280439d7a16f645be94f22e6da50e579a1f3011d0a2381755bfe2c2ef7
+lib	js-chess-engine	2.4.6	https://registry.npmjs.org/js-chess-engine/-/js-chess-engine-2.4.6.tgz	4c90d2e165a8143b05433f0e490b596f75f569808f3af20a57e5d0bb7c934ee6
+tool	esbuild	0.28.2	https://registry.npmjs.org/@esbuild/linux-x64/-/linux-x64-0.28.2.tgz	9573bb2233aab0f9ea7647d5cca9726113cc1768de61d66b17267f4db84488f6
