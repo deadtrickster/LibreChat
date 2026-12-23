@@ -340,6 +340,26 @@ describe('withFullToolCall', () => {
       argsTruncated: true,
     });
   });
+
+  /** A remote fence's own cut marks are on the stored call, not a server preview of it. */
+  it('keeps the cut marks the stored call itself carries', () => {
+    const part = previewPart({ rawName: 'read', bytes: 10900, payloadRef: 'spill-1' });
+    const merged = withFullToolCall(part as never, {
+      ...stored().tool_call,
+      argsTruncated: true,
+      argsLength: 2043,
+      outputTruncated: true,
+      outputLength: fullOutput.length,
+    });
+    expect(merged.tool_call).toMatchObject({
+      args: fullArgs,
+      output: fullOutput,
+      argsTruncated: true,
+      argsLength: 2043,
+      outputTruncated: true,
+      outputLength: fullOutput.length,
+    });
+  });
 });
 
 describe('task-authorized tool preview loading', () => {

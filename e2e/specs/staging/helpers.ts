@@ -285,6 +285,22 @@ export async function sharedChat(owner: Session, member: Session, opener: string
   return id;
 }
 
+/**
+ * Open every folded tool group on the page. A run of consecutive calls sits in one folded group,
+ * and nothing inside it is mounted until the group's own header button is pressed.
+ */
+export async function openToolGroups(page: Page) {
+  for (;;) {
+    const folded = page.locator('[data-testid="tool-call-group-panel"][aria-hidden="true"]');
+    if ((await folded.count()) === 0) {
+      return;
+    }
+    const panel = folded.first();
+    await panel.locator('xpath=preceding-sibling::div[1]//button[@aria-expanded]').click();
+    await expect(panel).toHaveAttribute('aria-hidden', 'false');
+  }
+}
+
 /** Open a chat; `live` waits until its live event stream is connected. */
 export async function openChat(s: Session, id: string, live = false) {
   const events = live

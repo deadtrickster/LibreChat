@@ -8,6 +8,7 @@ import {
   messageBodies,
   open,
   openChat,
+  openToolGroups,
   send,
   startChat,
   waitForAnswer,
@@ -107,6 +108,26 @@ async function letibotTurn(browser: Browser, fence: Record<string, unknown>) {
   await s.page.waitForURL(/\/c\/(?!new)[^/?#]+/, { timeout: 60_000 });
   const id = conversationId(s.page);
   await waitForAnswer(s, id, 'The session continues with');
+  await openChat(s, id);
+  await mock.dispose();
+  return { s, id };
+}
+
+/** A letibot seat with the stored key, sent one opener the mock answers itself. */
+async function letibotReply(browser: Browser, opener: string, until: string) {
+  const mock = await pwRequest.newContext({ baseURL: MOCK });
+  await mock.post('/_mock/head/reset');
+  const s = await open(browser, 'alex');
+  const key = await s.api.put('/api/keys', {
+    data: { name: 'letibot', value: JSON.stringify({ apiKey: 'e2e-token' }), expiresAt: null },
+  });
+  expect(key.ok(), `store key: ${key.status()}`).toBeTruthy();
+  await s.page.goto(`/c/new?endpoint=letibot&model=${encodeURIComponent(SESSION)}`);
+  await expect(s.page.getByTestId('text-input')).toBeVisible();
+  await send(s.page, opener);
+  await s.page.waitForURL(/\/c\/(?!new)[^/?#]+/, { timeout: 60_000 });
+  const id = conversationId(s.page);
+  await waitForAnswer(s, id, until);
   await openChat(s, id);
   await mock.dispose();
   return { s, id };
@@ -314,5 +335,53 @@ test('a letibot turn runs and ends on the native indicators, and none of its own
   } finally {
     await close(s);
     await mock.dispose();
+  }
+});
+
+/**
+ * A run of consecutive tool calls is one folded group row, not one row per call: the native chat
+ * folds its own run of three calls, and a letibot turn's three fences in a row must draw the same
+ * group row — the same elements and the same words — with no row stacked under it until opened.
+ */
+test('a letibot run of calls folds into the same one group row as a native run', async ({
+  browser,
+}) => {
+  // The native run: three calls to the CAD agent's own tool in the one response.
+  const native = await open(browser, 'alex');
+  const cad = await agentId(native, 'CAD designer');
+  await startChat(native, 'e2e-cad-run three parts', {
+    url: `/c/new?agent_id=${cad}`,
+    until: 'Tool finished',
+  });
+  const nativeGroups = native.page.locator('[data-fold-root]');
+  await expect(nativeGroups, 'the native run is one group row').toHaveCount(1);
+  const nativeHeader = nativeGroups.first();
+  const nativeButton = nativeHeader.locator('button').first();
+  await expect(nativeButton, 'the native group names its count').toContainText('Ran 3 actions');
+  await expect(nativeButton, 'a finished run folds').toHaveAttribute('aria-expanded', 'false');
+  await expect(native.page.getByTestId('tool-call'), 'a folded run mounts no row').toHaveCount(0);
+  const nativeShape = await skeleton(nativeHeader);
+  const nativeWords = await words(nativeHeader);
+  await close(native);
+
+  const { s: alex } = await letibotReply(browser, 'e2e-run-3 render three parts', 'Three parts');
+  const { page } = alex;
+  try {
+    const groups = page.locator('[data-fold-root]');
+    await expect(groups, 'the letibot run is one group row too').toHaveCount(1);
+    const header = groups.first();
+    const button = header.locator('button').first();
+    await expect(button, 'the group names its count').toContainText('Ran 3 actions');
+    await expect(button, 'the run folds').toHaveAttribute('aria-expanded', 'false');
+    expect(await skeleton(header), 'the group row is the native group row').toEqual(nativeShape);
+    expect(await words(header), 'the group row says what the native one says').toBe(nativeWords);
+    await expect(page.getByTestId('tool-call'), 'no row is stacked under the fold').toHaveCount(0);
+
+    // Opened, the one group holds the run's three rows.
+    await openToolGroups(page);
+    await expect(page.getByTestId('tool-call')).toHaveCount(3);
+    await expectAlive(alex);
+  } finally {
+    await close(alex);
   }
 });

@@ -10,6 +10,7 @@ import {
   expectAlive,
   open,
   openChat,
+  openToolGroups,
   PASSWORD,
   send,
   USERS,
@@ -232,6 +233,8 @@ const FEATURES: Feature[] = [
   {
     id: 'diff-edit',
     chat: 'edit',
+    // Two calls in a row sit in one folded group: nothing inside it is mounted until it is open.
+    arrange: (page) => openToolGroups(page),
     surface: (page) => page.getByTestId('letibot-tool-diffs').first(),
   },
   {
@@ -351,6 +354,8 @@ test.beforeAll(async ({ browser }) => {
 /** What one golden says the page shows: every edit a card, the summary the files fence lists. */
 async function expectGoldenCards(page: Page, entry: Golden) {
   const { tool, files } = entry;
+  // A run of calls folds into one group row; its rows and their cards mount once it is open.
+  await openToolGroups(page);
   const tools = page.getByTestId('tool-call');
   await expect(tools.first()).toBeVisible();
   const cards = page.getByTestId('file-diff');
