@@ -35,10 +35,10 @@ const {
   interruptLetibotSession,
   submitLetibotCardSecret,
   fetchLetibotModels,
-  fetchLetibotModes,
   switchLetibotModel,
   setLetibotMode,
   fetchLetibotStatus,
+  setLetibotVisibility,
   fetchLetibotVerbs,
   fetchLetibotMedia,
   runLetibotVerb,
@@ -635,55 +635,21 @@ router.get('/status', requireJwtAuth, configMiddleware, async (req, res) => {
 });
 
 /**
- * A signal that fires when the browser goes away before the bytes are done, so head-api's read
- * ends with the request it served.
+ * Whether a person has this chat in sight, reported by the page that shows it. head-api keeps a
+ * session interactive while a head reports it visible and for a grace after the last positive sign,
+ * so the report that matters is the one that says the person left. `visible` is required: a body
+ * without it is a broken caller, not a report of a hidden page.
  */
-function abortedWhen(res) {
-  const controller = new AbortController();
-  res.on('close', () => {
-    if (!res.writableFinished) {
-      controller.abort();
-    }
-  });
-  return controller.signal;
-}
-
-/**
- * The bytes of one media item: the picture, model, video or file a tool row shows. The browser
- * never holds head-api's key, so it asks here, and head-api's answer streams through under the
- * item's own content type and uncached. A refusal stays head-api's own: its status, its code and
- * its sentence.
- */
-router.get('/media/:id', requireJwtAuth, configMiddleware, async (req, res) => {
-  const result = await fetchLetibotMedia(letibotDeps(), {
+router.post('/visibility', requireJwtAuth, configMiddleware, async (req, res) => {
+  const body = req.body ?? {};
+  if (typeof body.visible !== 'boolean') {
+    return res.status(400).json({ error: { code: 'no_visible', message: 'visible is required' } });
+  }
+  const result = await setLetibotVisibility(letibotDeps(), {
     ...sessionRequest(req),
-    mediaId: typeof req.params.id === 'string' ? req.params.id : '',
-    signal: abortedWhen(res),
+    visible: body.visible,
   });
-  if (!result.ok) {
-    if (res.destroyed || res.writableEnded) {
-      return undefined;
-    }
-    // A refusal is as uncached as the bytes: the item may arrive or leave at any time.
-    res.setHeader('Cache-Control', 'no-store');
-    return res
-      .status(result.status)
-      .json({ error: { code: result.code, message: result.message } });
-  }
-  if (res.destroyed || res.writableEnded) {
-    return undefined;
-  }
-  res.status(200);
-  res.setHeader('Content-Type', result.contentType);
-  if (result.contentLength !== null) {
-    res.setHeader('Content-Length', String(result.contentLength));
-  }
-  res.setHeader('Cache-Control', 'no-store');
-  res.setHeader('X-Content-Type-Options', 'nosniff');
-  res.setHeader('Content-Disposition', 'inline');
-  // A browser that leaves mid-stream closes this end too; that is not a failure to log.
-  await pipeline(Readable.fromWeb(result.body), res).catch(() => undefined);
-  return undefined;
+  return sessionAnswer(res, result, (ok) => ({ visible: ok.visible }));
 });
 
 /**

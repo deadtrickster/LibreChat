@@ -11,6 +11,7 @@ import type {
   LetibotModeOption,
   LetibotModelOption,
   LetibotModelWhen,
+  LetibotPriority,
   LetibotSessionState,
   LetibotStatusResponse,
 } from 'librechat-data-provider';
@@ -62,7 +63,16 @@ export interface LetibotModeRequest extends LetibotCardsRequest {
   mode: string;
 }
 
+export interface LetibotVisibilityRequest extends LetibotCardsRequest {
+  /** Whether this chat's page is in front of a person right now. */
+  visible: boolean;
+}
+
+export type LetibotVisibilityResult = { ok: true; visible: boolean } | Failure;
+
 const MAX_MODEL_LENGTH = 512;
+/** A visibility report is a background ping: a head-api that hangs must not hold it open. */
+export const LETIBOT_VISIBILITY_TIMEOUT_MS = 5_000;
 /** head-api's refusals the browser acts on; any other status is head-api failing, not the request. */
 const REFUSED_STATUSES = new Set([400, 401, 403, 404, 409]);
 
@@ -177,10 +187,19 @@ export function parseLetibotModelSwitch(
 }
 
 /**
- * A status row with its gaps filled: no state is idle, and a session that has measured nothing
- * reads as zeros. `ctx` is head-api's row; an older answer with the flat `context_tokens` and
- * `context_window` pair fills the same shape, so the bar draws either way.
+ * The `priority` row, with its gaps filled. A session nobody has touched is `auto`, and `auto` has
+ * no `effective`: what the queue does next is a reading of who is looking, not a stored fact, so an
+ * answer for it would be a guess about a moment that has already passed.
  */
+export function parseLetibotPriority(value: unknown): LetibotPriority {
+  const row = rowOf(value);
+  const set = row.set === 'interactive' || row.set === 'background' ? row.set : 'auto';
+  const effective =
+    row.effective === 'interactive' || row.effective === 'batch' ? row.effective : null;
+  return { set, effective: set === 'auto' ? null : effective };
+}
+
+/** A status row with its gaps filled: no state is idle, and what is missing is null. */
 export function parseLetibotStatus(data: unknown): LetibotStatusResponse {
   const row = rowOf(data);
   const ctx = rowOf(row.ctx);
@@ -197,28 +216,9 @@ export function parseLetibotStatus(data: unknown): LetibotStatusResponse {
     state: isState(row.state) ? row.state : 'idle',
     mode: text(row.mode),
     notice: row.notice ?? null,
-    ctx: ctxRow,
-    turn_id: present(row.turn_id) ? row.turn_id.trim() : null,
-  };
-}
-
-/** A mode row without a name is not a mode; its `about` may be missing, and reads as nothing. */
-export function parseLetibotModes(data: unknown): {
-  modes: LetibotModeOption[];
-  current: string;
-} {
-  const row = rowOf(data);
-  const list = Array.isArray(row.modes) ? row.modes : [];
-  return {
-    current: text(row.current),
-    modes: list.flatMap((value) => {
-      const entry = rowOf(value);
-      const mode = text(entry.mode);
-      if (mode === '') {
-        return [];
-      }
-      return [{ mode, about: text(entry.about) }];
-    }),
+    context_tokens: count(row.context_tokens),
+    context_window: count(row.context_window),
+    priority: parseLetibotPriority(row.priority),
   };
 }
 
@@ -358,4 +358,35 @@ export async function fetchLetibotStatus(
     return refused(answer, 'letibot head-api could not read the status');
   }
   return { ok: true, status: parseLetibotStatus(answer.data) };
+}
+
+/**
+ * Tell the session whether a person has this chat in sight. head-api keeps a session interactive
+ * while a head reports it visible, plus a grace after the last positive sign, so the report that
+ * matters is the one that says the person left: that is what drops its calls to the back of the
+ * queue. Owner-only like the rest of the session routes, and answered with the same word back.
+ */
+export async function setLetibotVisibility(
+  deps: LetibotHeadDeps,
+  request: LetibotVisibilityRequest,
+): Promise<LetibotVisibilityResult> {
+  const target = await resolveSession(deps, request);
+  if (!target.ok) {
+    return target;
+  }
+  const answer = await headCall(
+    deps,
+    target.apiKey,
+    sessionUrl(target, 'visibility'),
+    { method: 'POST', body: { visible: request.visible } },
+    LETIBOT_VISIBILITY_TIMEOUT_MS,
+  );
+  if (answer === null) {
+    return UNREACHABLE;
+  }
+  if (answer.status !== 200) {
+    return refused(answer, 'letibot head-api could not record whether the chat is in sight');
+  }
+  const row = rowOf(answer.data);
+  return { ok: true, visible: row.visible === undefined ? request.visible : row.visible === true };
 }

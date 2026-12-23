@@ -61,18 +61,18 @@ const STALL = {
   model: MODEL,
 };
 
-/** head-api's own status row: the measurement is the `ctx` pair, and the route passes it through. */
 const STATUS = {
   model: MODEL,
   llm: 'mock-llm',
   state: 'running',
-  mode: 'default',
-  turn_id: 'turn-e2e-1',
   notice: STALL,
-  ctx: { resident: 12000, window: 200000, cached_pct: 42 },
+  context_tokens: 12000,
+  context_window: 200000,
+  priority: { set: 'auto', effective: null },
 };
 
 const interrupt = (body) => request(app).post('/api/letibot/interrupt').send(body);
+const visibility = (body) => request(app).post('/api/letibot/visibility').send(body);
 const status = (query = '') =>
   request(app).get(
     `/api/letibot/status?endpoint=${ENDPOINT}&model=${encodeURIComponent(MODEL)}${query}`,
@@ -293,7 +293,16 @@ describe('GET /api/letibot/status', () => {
     expect(calledInit().headers.authorization).toBe(`Bearer ${USER_TOKEN}`);
   });
 
-  test('a status with no notice and no counts reads as idle and empty', async () => {
+  test('a head-api older than the priority row reads as auto with nothing to claim', async () => {
+    await storeKey();
+    const older = { ...STATUS };
+    delete older.priority;
+    headAnswers(200, older);
+    const res = await status().expect(200);
+    expect(res.body.priority).toEqual({ set: 'auto', effective: null });
+  });
+
+  test("head-api's unknown session is 404 with its message", async () => {
     await storeKey();
     headAnswers(200, { model: MODEL, llm: 'glm-5.4' });
     const res = await request(app).get(statusUrl).expect(200);
@@ -353,6 +362,59 @@ describe('every session route', () => {
       expect(res.status).toBe(400);
       expect(res.body.error).toBe('model is required');
     }
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
+describe('POST /api/letibot/visibility', () => {
+  test('forwards a report that the chat is in sight, with the user key', async () => {
+    await storeKey();
+    headAnswers(200, { visible: true });
+    const res = await visibility({ endpoint: ENDPOINT, model: MODEL, visible: true }).expect(200);
+    expect(res.body).toEqual({ visible: true });
+    expect(calledUrl()).toBe(sessionUrl('visibility'));
+    expect(calledInit().method).toBe('POST');
+    expect(JSON.parse(calledInit().body)).toEqual({ visible: true });
+    expect(calledInit().headers.authorization).toBe(`Bearer ${USER_TOKEN}`);
+    expect(calledInit().headers.authorization).not.toContain(SERVER_KEY);
+  });
+
+  test('a report that the person left is forwarded the same way', async () => {
+    await storeKey();
+    headAnswers(200, { visible: false });
+    const res = await visibility({ endpoint: ENDPOINT, model: MODEL, visible: false }).expect(200);
+    expect(res.body).toEqual({ visible: false });
+    expect(JSON.parse(calledInit().body)).toEqual({ visible: false });
+  });
+
+  test('a body without a visible word is refused before head-api is asked', async () => {
+    await storeKey();
+    const res = await visibility({ endpoint: ENDPOINT, model: MODEL }).expect(400);
+    expect(res.body).toEqual({ error: { code: 'no_visible', message: 'visible is required' } });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  test('a visible word that is not a boolean is refused too', async () => {
+    await storeKey();
+    const res = await visibility({ endpoint: ENDPOINT, model: MODEL, visible: 'true' }).expect(400);
+    expect(res.body.error.code).toBe('no_visible');
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  test("head-api's unknown session is 404 with its message", async () => {
+    await storeKey();
+    headAnswers(404, { error: { code: 'unknown_model', message: 'no such session' } });
+    const res = await visibility({
+      endpoint: ENDPOINT,
+      model: 'gone@staging',
+      visible: true,
+    }).expect(404);
+    expect(res.body).toEqual({ error: 'no such session' });
+  });
+
+  test('refuses a user with no stored key and asks head-api nothing', async () => {
+    const res = await visibility({ endpoint: ENDPOINT, model: MODEL, visible: true }).expect(400);
+    expect(res.body.error).toBe('no_user_key');
     expect(fetchMock).not.toHaveBeenCalled();
   });
 });

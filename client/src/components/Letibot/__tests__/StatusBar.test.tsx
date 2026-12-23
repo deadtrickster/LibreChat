@@ -33,9 +33,9 @@ const status = (over: Partial<LetibotStatusResponse> = {}): LetibotStatusRespons
   llm: 'deepseek-v4.1-flash',
   state: 'running',
   notice: null,
-  mode: '',
-  ctx: ctx({ resident: 41234, window: 262144 }),
-  turn_id: null,
+  context_tokens: 41234,
+  context_window: 262144,
+  priority: { set: 'auto', effective: null },
   ...over,
 });
 

@@ -327,8 +327,9 @@ describe('GET /api/letibot/status', () => {
     state: 'running',
     mode: 'writes-allowed',
     notice: { text: 'waiting on a card' },
-    ctx: { resident: 41234, window: 262144, cached_pct: 92 },
-    turn_id: 't-1',
+    context_tokens: 41234,
+    context_window: 262144,
+    priority: { set: 'auto', effective: null },
   };
 
   test('reads the session status with the requesting user key', async () => {
@@ -350,8 +351,9 @@ describe('GET /api/letibot/status', () => {
       state: 'idle',
       mode: '',
       notice: null,
-      ctx: { resident: 0, window: 0, cached_pct: 0 },
-      turn_id: null,
+      context_tokens: null,
+      context_window: null,
+      priority: { set: 'auto', effective: null },
     });
   });
 

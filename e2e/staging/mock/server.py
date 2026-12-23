@@ -40,7 +40,7 @@ HEAD_SESSION = "e2e-session@staging"
 # Further sessions so cards can wait in a conversation the browser is not looking at, one per
 # spec that needs its own count.
 NOTICE_SESSION = "notices@staging"
-HEAD_MODELS = [HEAD_SESSION, "artifacts@staging", "notes@staging", "boardcards@staging", NOTICE_SESSION, "secrets@staging", "modelmode@staging", "follow@staging", "switcher@staging", "verbs@staging", "drawers@staging"]
+HEAD_MODELS = [HEAD_SESSION, "artifacts@staging", "notes@staging", "boardcards@staging", NOTICE_SESSION, "secrets@staging", "modelmode@staging", "follow@staging", "switcher@staging", "verbs@staging", "visibility@staging"]
 # A wake adds the session it made live to that list; the control reset puts it back to this.
 HEAD_MODELS_SEEDED = list(HEAD_MODELS)
 # `e2e-slow` streams one piece at this pace, so Stop can be pressed while it runs.
@@ -110,6 +110,12 @@ HEAD_SESSION_STATES = ("running", "asking", "idle", "stopped")
 HEAD_SESSION_CONTROL = ("archived", "held")
 # Every verb line the mock ran, so a spec can tell a picked verb from a typed prompt.
 HEAD_VERBS_RUN = []
+# Every visibility report a chat sent, oldest first: which session a person had in sight, and when.
+HEAD_VISIBILITY = []
+VISIBILITY_LOCK = threading.Lock()
+# The words `/priority` takes. The golden verbs list predates protocol 95 and a test compares it
+# byte for byte, so the mock accepts this verb here rather than the fixture growing a row.
+HEAD_PRIORITY_WORDS = ("auto", "interactive", "background")
 
 
 def head_fixture_json(name):
@@ -366,6 +372,8 @@ def head_verb_run(model, line):
     """What the daemon answers one verb line with, replaying the fixture reply its verb owns."""
     parts = line.split()
     word = parts[0].lstrip("/") if parts else ""
+    if word == "priority":
+        return head_priority_run(model, parts)
     if word not in HEAD_ALLOWED_VERBS:
         if word in HEAD_DENIED_VERBS:
             payload = {
@@ -388,6 +396,35 @@ def head_verb_run(model, line):
         reply = {"verb": "effort", "ok": True, "text": f"effort: {parts[1]}"}
     HEAD_VERBS_RUN.append({"model": model, "line": line, "verb": word, "status": 200})
     return 200, dict(reply)
+
+
+def head_priority_run(model, parts):
+    """`/priority <word>`: the session's setting word, or the daemon's own sentence for a bad one.
+
+    A word the daemon does not take is still a 200: the line ran, the daemon said no in its text."""
+    argument = parts[1] if len(parts) > 1 else ""
+    if argument not in HEAD_PRIORITY_WORDS:
+        HEAD_VERBS_RUN.append({"model": model, "line": " ".join(parts), "verb": "priority", "status": 200})
+        return 200, {
+            "verb": "priority",
+            "ok": False,
+            "text": f"priority takes {' | '.join(HEAD_PRIORITY_WORDS)}",
+        }
+    with SESSION_LOCK:
+        session_run(model)["priority"] = argument
+    HEAD_VERBS_RUN.append({"model": model, "line": " ".join(parts), "verb": "priority", "status": 200})
+    return 200, {"verb": "priority", "ok": True, "text": f"priority: {argument}"}
+
+
+def head_priority_row(word):
+    """The status route's `priority` row for one setting word.
+
+    `background` is the word a person sets and `batch` the word the queue uses, so a session pushed
+    to the back reads `set: background, effective: batch`. Under `auto` there is nothing to claim:
+    what the daemon does next is a reading of who is looking, which the head cannot see."""
+    set_word = word if word in HEAD_PRIORITY_WORDS else "auto"
+    effective = {"interactive": "interactive", "background": "batch"}.get(set_word)
+    return {"set": set_word, "effective": effective}
 
 
 def png(width=96, height=64, rgb=(40, 120, 220)):
@@ -932,8 +969,8 @@ def open_head_card(model, card):
 
 
 def session_run(model):
-    """What a session runs now: its LLM, the mode it was set to, and its reported status. Caller
-    holds SESSION_LOCK when it writes."""
+    """What a session runs now: its LLM, the mode and the priority word it was set to, and its
+    reported status. Caller holds SESSION_LOCK when it writes."""
     state = SESSION_RUN.get(model)
     if state is None:
         status = dict(HEAD_STATUS_DEFAULT)
@@ -941,7 +978,7 @@ def session_run(model):
         status["ctx"]["window"] = next(
             (entry["window"] for entry in HEAD_LLMS if entry["id"] == HEAD_DEFAULT_LLM), 0
         )
-        state = {"llm": HEAD_DEFAULT_LLM, "mode": None, "status": status}
+        state = {"llm": HEAD_DEFAULT_LLM, "mode": None, "priority": "auto", "status": status}
         SESSION_RUN[model] = state
     return state
 
@@ -1215,7 +1252,7 @@ def set_notice(model, level, kind, text, since_ms=None):
 
 
 def head_status(model):
-    """`GET /sessions/{model}/status`: the six facts a chip bar draws, as the contract spells them.
+    """`GET /sessions/{model}/status`: the session's state and its latest unresolved notice.
 
     What a spec shaped through `/_mock/head/status` is answered as shaped. A key it left alone reads
     the session itself: a notice it streamed, a card it has open, a slow turn still running."""
@@ -1228,12 +1265,10 @@ def head_status(model):
         run = session_run(model)
         shaped = SESSION_SHAPED.get(model, set())
         row = {
-            "state": run["status"]["state"],
+            "model": model,
             "llm": run["llm"],
-            "mode": run["mode"] or HEAD_MODE_DEFAULT,
-            "ctx": dict(run["status"].get("ctx", {})),
-            "turn_id": f"t-{model.split('@')[0]}" if running else None,
-            "notice": run["status"].get("notice"),
+            **run["status"],
+            "priority": head_priority_row(run.get("priority")),
         }
     if "notice" not in shaped and notice is not None:
         row["notice"] = notice
@@ -2033,10 +2068,8 @@ class Handler(BaseHTTPRequestHandler):
                 state["session_rows"] = [head_session_row(row) for row in HEAD_SESSIONS.values()]
                 state["wakeups"] = HEAD_WAKEUPS
             state["verbs"] = list(HEAD_VERBS_RUN)
-            with DRAWERS_LOCK:
-                state["children"] = {model: [head_child_row(c) for c in rows] for model, rows in HEAD_CHILDREN.items()}
-                state["todos"] = {model: list(rows) for model, rows in HEAD_TODOS.items()}
-                state["todo_writes"] = list(HEAD_TODO_WRITES)
+            with VISIBILITY_LOCK:
+                state["visibility"] = list(HEAD_VISIBILITY)
             return self.send_json(state)
         if path == "/v1/models":
             ids = ["mock-chat", "mock-chat-2", "mock-text", "mock-title"]
@@ -2293,11 +2326,21 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send_json({"pending_card": card["req_id"]}, 202)
                 with SESSION_LOCK:
                     session_run(session)["mode"] = mode
-                # The point as the daemon's `mode` row spells it: `writes-allowed` is `writes allowed`.
-                return self.send_json({"mode": mode.replace("-", " ")})
+                return self.send_json({"mode": mode})
+            if tail == "visibility":
+                visible = (body or {}).get("visible")
+                if not isinstance(visible, bool):
+                    # A body without the word is a broken caller, not a report of a hidden page: the
+                    # daemon drops a session on the second one, so the two must not read the same.
+                    return self.send_json(
+                        {"error": {"code": "no_visible", "message": "visible is required"}}, 400
+                    )
+                with VISIBILITY_LOCK:
+                    HEAD_VISIBILITY.append({"model": session, "visible": visible, "t": time.time()})
+                return self.send_json({"visible": visible})
         if path == "/_mock/head/status":
-            # The spec shapes what one session's status bar reads: its state, notice and measurement.
-            # `context_tokens` and `context_window` are the same measurement under its older names.
+            # The spec shapes what one session's status bar reads: its state, notice, context, and the
+            # word its place in the queue was set to.
             with SESSION_LOCK:
                 for model, shape in (body or {}).items():
                     state = session_run(model)
@@ -2314,6 +2357,8 @@ class Handler(BaseHTTPRequestHandler):
                         if key in shape:
                             state["status"][key] = shape[key]
                             SESSION_SHAPED.setdefault(model, set()).add(key)
+                    if "priority" in shape:
+                        state["priority"] = shape["priority"]
                 return self.send_json({"sessions": SESSION_RUN})
         if path.startswith("/head/v1/sessions/") and path.endswith("/wake"):
             if not head_token(self):
@@ -2460,14 +2505,8 @@ class Handler(BaseHTTPRequestHandler):
                 HEAD_WAKEUPS.clear()
                 HEAD_MODELS[:] = HEAD_MODELS_SEEDED
             HEAD_VERBS_RUN.clear()
-            with ROOMS_LOCK:
-                HEAD_ROOMS.clear()
-                HEAD_ROOM_FOREIGN.clear()
-                HEAD_ROOM_SPOKEN.clear()
-                for inbox in ROOM_SUBSCRIBERS:
-                    inbox.put(None)
-                global HEAD_ROOM_UNREACHABLE
-                HEAD_ROOM_UNREACHABLE = False
+            with VISIBILITY_LOCK:
+                HEAD_VISIBILITY.clear()
             return self.send_json({"ok": True})
         if path.startswith("/push"):
             # A push service only relays: it answers 201 and keeps the encrypted body in the log.

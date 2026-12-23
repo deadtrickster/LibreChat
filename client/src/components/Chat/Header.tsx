@@ -18,6 +18,9 @@ import useDrawerViewport from '~/hooks/Nav/useDrawerViewport';
 import useElementWidth from '~/hooks/Generic/useElementWidth';
 import MembersStrip from '~/components/Social/MembersStrip';
 import ModelSelector from './Menus/Endpoints/ModelSelector';
+import ConversationTitle from './ConversationTitle';
+import LetibotSessionChips from '~/components/Letibot/SessionChips';
+import { useLetibotVisibilityPing } from '~/components/Letibot/visibility';
 import { BackgroundTasksButton } from './BackgroundTasks';
 import { useSocialEnabled } from '~/data-provider/Social';
 import { isCodeConversation } from './PullRequest/code';
@@ -117,30 +120,9 @@ function Header({
     conversation?.conversationId === routeConversationId &&
     isCodeConversation(conversation);
 
-  const { user } = useAuthContext();
-  const canHandoff = useHasAccess({
-    permissionType: PermissionTypes.AGENTS,
-    permission: Permissions.USE,
-  });
-  const handoff = useHandoffAction(
-    startupConfig?.sessionHandoff === true &&
-      !startupConfig.modelSpecs?.enforce &&
-      canHandoff === true &&
-      !readOnly &&
-      parentConversationId == null &&
-      acknowledgedId === routeConversationId &&
-      typeof routeConversationId === 'string' &&
-      handoffId.safeParse(routeConversationId).success &&
-      user?.id != null &&
-      conversation?.user === user.id
-      ? {
-          user: user.id,
-          conversation: routeConversationId,
-          anchor: isSubmitting ? undefined : latestMessageId,
-          getMessages,
-        }
-      : undefined,
-  );
+  /* Whether a person has this chat in sight. The header is mounted for the one chat this tab shows,
+   * which is the only chat this page may report for. */
+  useLetibotVisibilityPing(conversation?.endpoint, conversation?.model, !readOnly);
 
   const interfaceConfig = useMemo(
     () => startupConfig?.interface ?? defaultInterface,
