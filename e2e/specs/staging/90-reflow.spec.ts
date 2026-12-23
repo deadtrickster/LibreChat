@@ -17,7 +17,7 @@ import {
   waitForAnswer,
 } from './helpers';
 import type { Session, Who } from './helpers';
-import { checkReflow, shoot } from './reflow';
+import { checkReflow, settleMediaRows, shoot } from './reflow';
 
 /**
  * The reflow gate: every letibot UI surface at every viewport and in both themes, each pairing
@@ -255,23 +255,7 @@ async function editFirstTurnAndRerun(page: Page, next: string): Promise<void> {
 /** A media row on screen with its items loaded: nothing is fetched until the row is in view, so
  *  every bucket is scrolled to first and every picture and clip is waited for. */
 async function settleMedia(page: Page) {
-  const rows = page.locator('[data-testid="attachment-images"], [data-testid="attachment-media"]');
-  for (let i = 0; i < (await rows.count()); i++) {
-    await rows.nth(i).scrollIntoViewIfNeeded();
-  }
-  await expect(rows.first()).toBeVisible();
-  const images = page.locator('[data-testid="attachment-images"] button[aria-label^="View "] img');
-  for (const img of await images.all()) {
-    await expect
-      .poll(() => img.evaluate((el) => (el as HTMLImageElement).naturalWidth), { timeout: 30_000 })
-      .toBeGreaterThan(0);
-  }
-  const videos = page.locator('[data-testid="attachment-media"] video');
-  for (const video of await videos.all()) {
-    await expect
-      .poll(() => video.evaluate((el) => (el as HTMLVideoElement).readyState))
-      .toBeGreaterThanOrEqual(1);
-  }
+  await settleMediaRows(page);
 }
 
 /** A model in the viewer: the card reads the item's bytes from the fork's route and loads its

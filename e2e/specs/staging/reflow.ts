@@ -402,3 +402,54 @@ export async function shoot(
   }
   return file;
 }
+
+/** The attachment rows a tool call made, on screen with every item settled: a picture is drawn
+ *  once its bytes land, a clip has its metadata, and an item the route refused is no longer a
+ *  picture but its own quiet line. Nothing is fetched until its row is in view, so every item is
+ *  scrolled to first. */
+export async function settleMediaRows(page: Page): Promise<void> {
+  const buckets = page.locator(
+    '[data-testid="attachment-images"], [data-testid="attachment-media"]',
+  );
+  await expect(buckets.first()).toBeVisible({ timeout: 30_000 });
+  const items = page.locator(
+    '[data-testid="attachment-images"] button[aria-label^="View "], ' +
+      '[data-testid="attachment-media"] [data-testid="attachment-video"]',
+  );
+  for (let i = 0; i < (await items.count()); i++) {
+    await items.nth(i).scrollIntoViewIfNeeded();
+  }
+  await expect
+    .poll(
+      () =>
+        page.evaluate(() => {
+          const rows = Array.from(
+            document.querySelectorAll(
+              '[data-testid="attachment-images"], [data-testid="attachment-media"]',
+            ),
+          );
+          if (rows.length === 0) {
+            return false;
+          }
+          return rows.every((row) => {
+            const children = Array.from(row.children);
+            if (children.length === 0) {
+              return false;
+            }
+            return children.every((child) => {
+              if (child.getAttribute('data-testid') === 'attachment-failed') {
+                return true;
+              }
+              const video = child.querySelector('video') as HTMLVideoElement | null;
+              if (video != null) {
+                return video.readyState >= 1;
+              }
+              const img = child.querySelector('img') as HTMLImageElement | null;
+              return img != null && img.naturalWidth > 0;
+            });
+          });
+        }),
+      { timeout: 30_000 },
+    )
+    .toBe(true);
+}
