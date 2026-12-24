@@ -1,14 +1,12 @@
 import { useCallback, useEffect, useRef } from 'react';
-import { useMutation } from '@tanstack/react-query';
-import { useToastContext } from '@librechat/client';
-import { atom, useAtom, useAtomValue, useSetAtom } from 'jotai';
-import { Constants, isCompactedLeaf, MutationKeys, dataService } from 'librechat-data-provider';
+import { atom, useAtom } from 'jotai';
+import { useChatActions } from '@librechat/chat/react';
 import {
-  activeGenerationCreatedAtByConvoId,
-  recordCompactionAtom,
-  useCompactionPhase,
-  useChatActions,
-} from '@librechat/chat/react';
+  Constants,
+  LETIBOT_ENDPOINT,
+  isCompactedLeaf,
+  isAssistantsEndpoint,
+} from 'librechat-data-provider';
 import type { TMessage } from 'librechat-data-provider';
 import { useLatestMessageSelect } from '~/hooks/Messages/useLatestMessage';
 import { useChatContext } from '~/Providers/ChatContext';
@@ -28,7 +26,16 @@ const pickLeaf = (tail: TMessage | null): { messageId: string; compactable: bool
     compactable: tail.parentMessageId != null && !isCompactedLeaf(tail),
   };
 
-export { supportsCompaction } from '@librechat/chat';
+/**
+ * An Assistants thread lives on the provider, so a summary inserted into the
+ * local history would compact nothing. Callers hide the action there. A letibot session keeps its
+ * own context too, and compacts it with its own `/compact`.
+ */
+export const supportsCompaction = (endpoint?: string | null): boolean =>
+  endpoint != null &&
+  endpoint !== '' &&
+  endpoint !== LETIBOT_ENDPOINT &&
+  !isAssistantsEndpoint(endpoint);
 
 /**
  * Manual context compaction. Submits a summarize-only turn hung off the
