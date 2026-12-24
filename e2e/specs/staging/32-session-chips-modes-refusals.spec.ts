@@ -267,14 +267,25 @@ test('a phone holds all of it behind the one overflow menu it already had', asyn
   await shot(page, testInfo, 'phone-one-overflow-390x844-light');
 
   await page.getByTestId('header-overflow-menu').click();
+  /* Mode is one row naming the point; its choices open in place, each description in full. */
+  await expect(page.getByTestId('header-section-mode')).toBeVisible();
+  await expect(page.getByTestId('letibot-mode-allow-all')).toHaveCount(0);
+  await page.getByTestId('header-section-mode').click();
   await expect(page.getByTestId('letibot-mode-allow-all')).toContainText(ALLOW_ALL_ABOUT);
+  const about = page.getByTestId('letibot-mode-allow-all-about');
+  expect(
+    await about.evaluate((node) => node.scrollHeight <= node.clientHeight + 1),
+    'the mode description is shown whole',
+  ).toBe(true);
   await shot(page, testInfo, 'phone-session-rows-390x844-light');
-  /* One row names the model and opens the picker as a sheet. */
+  /* Back to the top list: one row there names the model and opens the picker as a sheet. */
+  await page.getByTestId('header-section-back').click();
   await page.getByTestId('letibot-model-open').click();
   await expect(page.getByTestId('letibot-llm-glm-5.4')).toBeVisible();
   await shot(page, testInfo, 'phone-model-sheet-390x844-light');
   await page.keyboard.press('Escape');
   await page.getByTestId('header-overflow-menu').click();
+  await page.getByTestId('header-section-mode').click();
 
   /* The rows work from there: the point is set, and head-api is asked for the session. */
   await page.getByTestId('letibot-mode-writes-allowed').click();

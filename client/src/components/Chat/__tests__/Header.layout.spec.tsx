@@ -104,10 +104,12 @@ describe('header at a narrow pane', () => {
     [540, 1, true],
     [662, 1, true],
     [767, 1, true],
-    [768, 1, false],
+    [780, 1, true],
+    [899, 1, true],
     [900, 1, false],
     [540, 2, true],
-    [1700, 2, false],
+    [1700, 2, true],
+    [1800, 2, false],
     [0, 1, false],
   ])('a pane of %ipx at scale %f is compact: %s', (width, scale, compact) => {
     expect(isCompactHeader(width, scale)).toBe(compact);
@@ -141,11 +143,23 @@ describe('header at a narrow pane', () => {
     expect(screen.getByTestId('header-new-chat')).toBeInTheDocument();
   });
 
-  it('keeps the model picker readable on a phone and truncates the title first', () => {
+  it('keeps the model picker readable on a phone and gives the title two lines', () => {
     mockHeaderWidth.current = 375;
     renderHeader();
     expect(screen.getByTestId('header-model-selector')).toHaveClass('shrink-0', 'max-w-[7rem]');
-    expect(screen.getByTestId('header-conversation-title')).toHaveClass('min-w-0', 'flex-1');
+    const title = screen.getByTestId('header-conversation-title');
+    expect(title).toHaveClass('min-w-0', 'flex-1', 'line-clamp-2', 'min-w-[4.5rem]');
+    expect(title).not.toHaveClass('truncate');
+  });
+
+  it('moves new chat into the overflow when the bar is narrower than a large phone', () => {
+    mockHeaderWidth.current = 344;
+    renderHeader();
+    expect(headerMenuArgs[headerMenuArgs.length - 1].showNewChat).toBe(true);
+    headerMenuArgs.length = 0;
+    mockHeaderWidth.current = 540;
+    renderHeader();
+    expect(headerMenuArgs[headerMenuArgs.length - 1].showNewChat).toBe(false);
   });
 
   it('keeps the wide arrangement on a wide pane, where the chips and buttons stay in the bar', () => {
@@ -157,7 +171,10 @@ describe('header at a narrow pane', () => {
     expect(screen.getByTestId('export-menu').parentElement).toHaveClass('flex');
     expect(screen.queryByTestId('header-menu')).not.toBeInTheDocument();
     const chips = screen.getByTestId('header-session-chips');
-    expect(chips).toHaveClass('shrink-0', '[&>button]:min-w-[4rem]');
+    /* The chips keep their own width while the bar has room: no cap leaves them cut beside an
+       empty stretch of header. */
+    expect(chips).toHaveClass('shrink', '[&>button]:min-w-[4rem]');
+    expect(chips.className).not.toMatch(/max-w-/);
   });
 
   it('keeps the wide arrangement before the pane has been measured', () => {

@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import type { MenuItemProps } from '~/common';
 
 const mockAccess: Record<string, boolean> = {};
@@ -38,7 +38,7 @@ const mockHookState = {
     items: [] as MenuItemProps[],
     surface: null as React.ReactNode,
   },
-  session: { show: false, items: [] as MenuItemProps[] },
+  session: { show: false, items: [] as MenuItemProps[], groups: null as unknown },
 };
 
 jest.mock('~/hooks', () => ({
@@ -47,6 +47,10 @@ jest.mock('~/hooks', () => ({
     mockAccess[permissionType] ?? true,
 }));
 
+jest.mock('~/hooks/Conversations/useNewChat', () => ({
+  __esModule: true,
+  default: () => ({ handleNewChatClick: jest.fn() }),
+}));
 jest.mock('~/hooks/Collab/useAiReplies', () => ({
   __esModule: true,
   default: () => ({ visible: false, replies: 'always', toggle: jest.fn() }),
@@ -126,7 +130,12 @@ jest.mock('@librechat/client', () => ({
             item.separate === true ? (
               <li key={index} data-kind="separator" />
             ) : (
-              <li key={index} data-kind="item" data-sub={item.subItems != null}>
+              <li
+                key={index}
+                data-kind="item"
+                data-sub={item.subItems != null}
+                onClick={(event) => item.onClick?.(event as never)}
+              >
                 {item.label}
               </li>
             ),
@@ -160,7 +169,7 @@ describe('HeaderMenu', () => {
     mockHookState.temporary.isTemporary = false;
     mockHookState.verbs = { show: false, items: [], surface: null };
     mockVerbArgs.length = 0;
-    mockHookState.session = { show: false, items: [] };
+    mockHookState.session = { show: false, items: [], groups: null };
     mockSessionArgs.length = 0;
   });
 
@@ -175,6 +184,16 @@ describe('HeaderMenu', () => {
       'export',
       'com_ui_temporary',
     ]);
+  });
+
+  it('leads with new chat when the bar handed its own button over', () => {
+    render(<HeaderMenu showNewChat />);
+
+    expect(labels()[0]).toBe('com_ui_new_chat');
+    expect(rows()[1]).toHaveAttribute('data-kind', 'separator');
+    cleanup();
+    render(<HeaderMenu />);
+    expect(labels()).not.toContain('com_ui_new_chat');
   });
 
   it('offers the pull request in its own group, ahead of share and export', () => {
@@ -339,15 +358,19 @@ describe('HeaderMenu', () => {
 
     render(<HeaderMenu endpoint="letibot" model="session@box1" />);
 
+    /* One row for the commands, not one per verb: they open in place of the top list. */
     expect(labels()).toEqual([
       'com_ui_bookmarks',
       'com_ui_add_multi_conversation',
-      '/compact',
-      '/effort [off|low]',
+      'com_ui_letibot_commands: 2',
       'share',
       'export',
       'com_ui_temporary',
     ]);
+    fireEvent.click(screen.getByText('com_ui_letibot_commands: 2'));
+    expect(labels()).toEqual(['com_ui_letibot_commands', '/compact', '/effort [off|low]']);
+    fireEvent.click(screen.getByText('com_ui_letibot_commands'));
+    expect(labels()).toContain('com_ui_letibot_commands: 2');
     expect(mockVerbArgs[mockVerbArgs.length - 1]).toEqual({
       endpoint: 'letibot',
       model: 'session@box1',
@@ -365,28 +388,46 @@ describe('HeaderMenu', () => {
   it("carries a letibot chat's model and mode rows in the same single overflow", () => {
     mockHookState.session = {
       show: true,
-      items: [
-        { id: 'letibot-llm-glm-5.4', label: 'GLM 5.4' },
-        { separate: true },
-        { id: 'letibot-mode-writes-allowed', label: 'Writes allowed' },
-      ],
+      items: [],
+      groups: {
+        drawer: { id: 'letibot-drawer-open', label: 'Subagents' },
+        model: { id: 'letibot-model-open', label: 'com_ui_model: GLM 5.4' },
+        modes: [
+          { id: 'letibot-mode-default', label: 'Default' },
+          { id: 'letibot-mode-writes-allowed', label: 'Writes allowed' },
+        ],
+        modeValue: 'Default',
+        priorities: [{ id: 'letibot-priority-auto', label: 'Auto' }],
+        priorityValue: 'Auto',
+      },
     };
 
     render(
       <HeaderMenu endpoint="letibot" model="session@box1" conversationId="c-9" isSubmitting />,
     );
 
+    /* Each group is one row naming where it stands; its choices open in place. */
     expect(labels()).toEqual([
       'com_ui_bookmarks',
       'com_ui_add_multi_conversation',
-      'GLM 5.4',
-      'Writes allowed',
+      'Subagents',
+      'com_ui_model: GLM 5.4',
+      'com_ui_mode: Default',
+      'com_ui_letibot_priority: Auto',
       'com_ui_tool_detail: com_ui_tool_detail_native',
-      'com_ui_tool_detail: com_ui_tool_detail_detailed',
-      'com_ui_tool_detail: com_ui_tool_detail_raw',
       'share',
       'export',
       'com_ui_temporary',
+    ]);
+    fireEvent.click(screen.getByText('com_ui_mode: Default'));
+    expect(labels()).toEqual(['com_ui_mode', 'Default', 'Writes allowed']);
+    fireEvent.click(screen.getByText('com_ui_mode'));
+    fireEvent.click(screen.getByText('com_ui_tool_detail: com_ui_tool_detail_native'));
+    expect(labels()).toEqual([
+      'com_ui_tool_detail',
+      'com_ui_tool_detail_native',
+      'com_ui_tool_detail_detailed',
+      'com_ui_tool_detail_raw',
     ]);
     expect(mockSessionArgs[mockSessionArgs.length - 1]).toEqual({
       endpoint: 'letibot',
