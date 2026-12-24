@@ -85,6 +85,11 @@ export type LetibotTurnOptions = {
 export type LetibotTurn = {
   /** One delta of the reply's text: the wire events it settles, in order. */
   onDelta(stepId: string, stepIndex: number, text: string): LetibotWireEvent[];
+  /**
+   * A reasoning delta's step. Thinking that follows prose or a call is a part of its own, after
+   * them, so the rail reads in the order the session worked; `null` keeps the model's own step.
+   */
+  onReasoning(): { id: string; events: LetibotWireEvent[] } | null;
   /** The reply ended: whatever the last fence or line still held. */
   finish(): LetibotWireEvent[];
 };
@@ -108,6 +113,8 @@ export function createLetibotTurn(options: LetibotTurnOptions): LetibotTurn {
   let original: { id: string; index: number } | null = null;
   /** The message step the next text delta extends; null once a tool part has closed it. */
   let textStep: { id: string; index: number; announced: boolean } | null = null;
+  /** The step reasoning extends; null once prose or a tool part has followed it. */
+  let thinkStep: { id: string; index: number } | null = null;
   /** Where a synthetic step's index comes from, when no allocator was given. */
   let nextIndex = 0;
 
@@ -213,6 +220,9 @@ export function createLetibotTurn(options: LetibotTurnOptions): LetibotTurn {
   const eventsFor = (events: LetibotMapperEvent[]): LetibotWireEvent[] => {
     const wire: LetibotWireEvent[] = [];
     for (const event of events) {
+      if (event.type === 'text' || event.type === 'part') {
+        thinkStep = null;
+      }
       if (event.type === 'text') {
         const step = textStepFor();
         if (!step.announced) {
@@ -249,6 +259,19 @@ export function createLetibotTurn(options: LetibotTurnOptions): LetibotTurn {
         nextIndex = stepIndex + 1;
       }
       return eventsFor(mapper.push(text));
+    },
+    onReasoning() {
+      if (original === null) {
+        return null;
+      }
+      if (thinkStep !== null) {
+        return { id: thinkStep.id, events: [] };
+      }
+      const step = { id: stepIdFor(options.runId, ++count), index: takeIndex() };
+      thinkStep = step;
+      // Prose after the thought is a block of its own, below it.
+      textStep = null;
+      return { id: step.id, events: [messageStepEvent(step.id, step.index)] };
     },
     finish(): LetibotWireEvent[] {
       return eventsFor(mapper.finish());

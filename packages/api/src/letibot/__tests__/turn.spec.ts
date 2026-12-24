@@ -222,6 +222,32 @@ describe('createLetibotTurn', () => {
   });
 });
 
+describe('a thought between calls', () => {
+  it('stays on the model’s own step before any prose, then opens a step after the call', () => {
+    const indices = [10, 11, 12, 13];
+    const turn = turnWith(() => indices.shift() as number);
+    expect(turn.onReasoning()).toBeNull();
+
+    turn.onDelta('step-text', 4, `Reading.\n${fence('tool', tool)}\n`);
+    const thought = turn.onReasoning();
+    expect(thought).not.toBeNull();
+    expect(names(thought!.events)).toEqual([StepEvents.ON_RUN_STEP]);
+    const announced = thought!.events[0].data as { id: string; index: number; type: string };
+    expect(announced).toMatchObject({ id: thought!.id, type: StepTypes.MESSAGE_CREATION });
+    // The thought continues on its step until something else is said.
+    expect(turn.onReasoning()).toEqual({ id: thought!.id, events: [] });
+
+    // Prose after the thought opens a step below it, and the next thought another one.
+    const after = turn.onDelta('step-text', 4, 'Done.\n');
+    const prose = after.find((event) => event.event === StepEvents.ON_RUN_STEP)?.data as
+      | { index: number }
+      | undefined;
+    expect(prose?.index).toBeGreaterThan(announced.index);
+    const next = turn.onReasoning();
+    expect(next?.id).not.toBe(thought!.id);
+  });
+});
+
 describe('stampLetibotToolPart', () => {
   it('copies every mapped field onto the aggregated part and sets the run-step status', () => {
     const parts = [

@@ -713,6 +713,18 @@ function getDefaultHandlers({
        * @param {GraphRunnableConfig['configurable']} [metadata] The runnable metadata.
        */
       handle: async (event, data, metadata) => {
+        /* A letibot thought between calls goes on a step of its own, after them. */
+        const routed = letibot && letibotTurn != null ? letibotTurn.onReasoning() : null;
+        if (routed != null) {
+          const visible = letibotVisible(metadata);
+          await flushLetibotEvents(routed.events, visible);
+          const moved = { ...data, id: routed.id };
+          aggregateContent({ event, data: moved });
+          if (visible) {
+            await emitForJob({ event, data: moved });
+          }
+          return;
+        }
         aggregateContent({ event, data });
         const forwarded = omitReasoningReplayFromDelta(data);
         if (checkIfLastAgent(metadata?.last_agent_id, metadata?.langgraph_node)) {
