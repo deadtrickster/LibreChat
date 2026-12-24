@@ -1,8 +1,6 @@
 import { useContext, useEffect, useMemo } from 'react';
 import { useSetAtom } from 'jotai';
-import { getToolDisplayLabel } from '@librechat/chat';
-import { ToolCall, AttachmentGroup, LetibotNoReply } from '@librechat/chat/components';
-import { parseLetibotSegments, letibotMediaAttachment } from 'librechat-data-provider';
+import { getToolDisplayLabel, toolOutputFormat } from '@librechat/chat';
 import { ChatContext, useMessageContext } from '@librechat/chat/react';
 import {
   AttachmentGroup,
@@ -70,10 +68,12 @@ export function LetibotToolRow({
   const args = JSON.stringify({ intent: toolIntent(tool, label), target: tool.target });
   const { edits } = tool;
   // A version 2 fence previews the call's arguments and output; a row whose output is drawn as
-  // diff cards below has nothing of its own to show there and keeps the host's panel.
+  // diff cards below has nothing of its own to show there and keeps the host's panel. So does a
+  // whole document: the host's panel draws it rendered, the payload panel only as source.
+  const isDocument = toolOutputFormat({ name: tool.name, input: args }) === 'markdown';
   const previews =
     argsText(tool.args).length > 0 ||
-    (edits.length === 0 && (tool.output.length > 0 || tool.output_truncated));
+    (edits.length === 0 && (tool.output_truncated || (!isDocument && tool.output.length > 0)));
   return (
     <div className="not-prose my-1" data-testid="letibot-tool" data-outcome={tool.outcome}>
       <ToolCall
