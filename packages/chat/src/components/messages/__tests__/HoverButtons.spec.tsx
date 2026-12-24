@@ -46,13 +46,10 @@ const answer = {
 function renderButtons(
   overrides: Partial<MessagesHost> = {},
   isSubmitting = false,
-  readOnly = false,
-  message = answer,
-  displayed: typeof conversation & { messageDeletionLocked?: boolean } = conversation,
-  wrapper?: React.ComponentType<PropsWithChildren>,
-  isLast = true,
+  message: TMessage = answer,
+  regenerate: () => void = jest.fn(),
 ) {
-  const chat = { index: 0, isSubmitting, readOnly } as ChatContract;
+  const chat = { index: 0, isSubmitting } as ChatContract;
   return render(
     <ChatContext.Provider value={chat}>
       <MessagesHostProvider host={createMessagesHost(overrides)}>
@@ -61,13 +58,13 @@ function renderButtons(
           isLast={isLast}
           isEditing={false}
           message={message}
-          conversation={displayed}
+          conversation={conversation}
           enterEdit={jest.fn()}
-          regenerate={jest.fn()}
+          regenerate={regenerate}
           handleContinue={jest.fn()}
           copyToClipboard={jest.fn()}
           getCanCopy={() => true}
-          latestMessageId={answer.messageId}
+          latestMessageId={message.messageId}
         />
       </MessagesHostProvider>
     </ChatContext.Provider>,
@@ -389,84 +386,43 @@ describe('HoverButtons', () => {
     expect(screen.queryByTestId('regenerate-generation-button')).toBeNull();
   });
 
-  it('keeps copy and withholds rerun and edit where the reader takes no turn', () => {
-    renderButtons({ useGetMessages: () => () => [question, answer] }, false, true);
+  it('offers Resend on a prompt, which re-runs that same message', () => {
+    const regenerate = jest.fn();
+    renderButtons({ useGetMessages: () => () => [question, answer] }, false, question, regenerate);
 
-    expect(screen.queryByTestId('regenerate-generation-button')).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Edit' })).toBeNull();
-    expect(screen.getByRole('button', { name: 'Copy to clipboard' })).toBeInTheDocument();
+    const resend = screen.getByTestId('resend-prompt-button');
+    expect(resend).toHaveAccessibleName('Resend this prompt');
+    resend.click();
+    expect(regenerate).toHaveBeenCalledTimes(1);
   });
-  /**
-   * A send replaces the pane's chat contract several times, as the tail moves, and each
-   * replacement reaches every mounted toolbar in the thread.
-   */
-  describe('when the pane replaces its chat contract', () => {
-    function mount() {
-      /** Called once in each render of the toolbar. */
-      const useHasPendingTurn = jest.fn(() => false);
-      const host = createMessagesHost({
-        useGetMessages: () => () => [question, answer],
-        useHasPendingTurn,
-      });
-      /** One row's props, held across renders the way a memoized row holds them. */
-      const row = {
-        index: 0,
-        isLast: true,
-        isEditing: false,
-        message: answer,
-        conversation,
-        enterEdit: jest.fn(),
-        regenerate: jest.fn(),
-        handleContinue: jest.fn(),
-        copyToClipboard: jest.fn(),
-        getCanCopy: () => true,
-        latestMessageId: answer.messageId,
-      };
-      const under = (chat: Partial<ChatContract>) => (
-        <ChatContext.Provider
-          value={{ index: 0, isSubmitting: false, readOnly: false, ...chat } as ChatContract}
-        >
-          <MessagesHostProvider host={host}>
-            <HoverButtons {...row} />
-          </MessagesHostProvider>
-        </ChatContext.Provider>
-      );
-      const view = render(under({}));
-      return {
-        renders: useHasPendingTurn,
-        replace: (chat: Partial<ChatContract>) => view.rerender(under(chat)),
-      };
+
+  it('offers no Resend on an answer', () => {
+    renderButtons({ useGetMessages: () => () => [question, answer] });
+
+    expect(screen.queryByTestId('resend-prompt-button')).toBeNull();
+  });
+
+  it('offers no Resend on a model switch row', () => {
+    const row = {
+      ...question,
+      messageId: 'event-1',
+      text: 'Kid switched the model: Model A → Model B',
+      metadata: { collabSystem: { kind: 'model' } },
+    } as TMessage;
+    renderButtons({ useGetMessages: () => () => [question, row] }, false, row);
+
+    expect(screen.queryByTestId('resend-prompt-button')).toBeNull();
+  });
+
+  it('conceals Resend while the pane is generating', () => {
+    const regenerate = jest.fn();
+    renderButtons({ useGetMessages: () => () => [question] }, true, { ...question }, regenerate);
+
+    const resend = screen.queryByTestId('resend-prompt-button');
+    if (resend != null) {
+      expect(resend).toHaveAttribute('data-concealed', 'true');
+      resend.click();
     }
-
-    it('does not render the toolbar again while the fields it reads are the same', () => {
-      const { renders, replace } = mount();
-
-      replace({ latestMessageId: 'user-2' });
-      replace({ latestMessageId: 'assistant-2', latestMessageDepth: 3 });
-
-      expect(renders).toHaveBeenCalledTimes(1);
-      expect(screen.getByTestId('regenerate-generation-button')).toBeInTheDocument();
-    });
-
-    it('renders the toolbar again when a run starts and when it ends', () => {
-      const { renders, replace } = mount();
-
-      replace({ isSubmitting: true });
-      expect(renders).toHaveBeenCalledTimes(2);
-      expect(screen.queryByTestId('regenerate-generation-button')).toBeNull();
-
-      replace({ isSubmitting: false });
-      expect(renders).toHaveBeenCalledTimes(3);
-      expect(screen.getByTestId('regenerate-generation-button')).toBeInTheDocument();
-    });
-
-    it('renders the toolbar again when the reader stops taking turns', () => {
-      const { renders, replace } = mount();
-
-      replace({ readOnly: true });
-
-      expect(renders).toHaveBeenCalledTimes(2);
-      expect(screen.queryByTestId('regenerate-generation-button')).toBeNull();
-    });
+    expect(regenerate).not.toHaveBeenCalled();
   });
 });

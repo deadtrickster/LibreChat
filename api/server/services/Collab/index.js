@@ -456,7 +456,9 @@ async function selectionName(selection, { modelName, endpointsConfig } = {}) {
   if (s.spec && s.endpoint !== 'agents') {
     return specLabel(s.spec, s.endpoint, endpointsConfig) ?? s.model ?? UNSPECIFIED_MODEL;
   }
-  return s.modelLabel || s.model || UNSPECIFIED_MODEL;
+  /* An endpoint's own label still names a selection that carries no model of its own. */
+  const endpointLabel = endpointsConfig?.[s.endpoint]?.modelDisplayLabel || s.endpoint;
+  return s.modelLabel || s.model || endpointLabel || UNSPECIFIED_MODEL;
 }
 
 /**
@@ -465,14 +467,19 @@ async function selectionName(selection, { modelName, endpointsConfig } = {}) {
  * a provider out of balance `Model A is out of balance - now on Model B`.
  */
 function switchLineText({ reason, by, from, to }) {
-  const source = from ?? UNSPECIFIED_MODEL;
+  const known = (name) => (name && name !== UNSPECIFIED_MODEL ? name : null);
+  const source = known(from) ?? UNSPECIFIED_MODEL;
+  /* A side nothing names is left out rather than written as "another model". */
+  if (reason !== 'out_of_balance' && reason !== 'fallback' && known(to) == null) {
+    return known(from) ? `${by} switched the model from ${source}` : `${by} switched the model`;
+  }
   if (reason === 'out_of_balance') {
     return `${source} is out of balance - now on ${to}`;
   }
   if (reason === 'fallback') {
     return `${source} is out - now on ${to}`;
   }
-  if (from == null) {
+  if (known(from) == null) {
     return `${by} switched the model to ${to}`;
   }
   return `${by} switched the model: ${source} → ${to}`;

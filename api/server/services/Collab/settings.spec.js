@@ -168,6 +168,37 @@ describe('shared chat settings', () => {
     expect(lines).toHaveLength(1);
   });
 
+  it('a switch never creates a user message: the one new row is the event row', async () => {
+    const before = await mongoose.models.Message.find({ conversationId: shared }).lean();
+    await request(app)
+      .post(`/api/convos/${shared}/settings`)
+      .set('x-user', 'member')
+      .send({ endpoint: 'agents', model: 'model-b', modelLabel: 'Model B', modelName: 'Model B' });
+
+    const after = await mongoose.models.Message.find({ conversationId: shared }).lean();
+    const added = after.filter((m) => !before.some((b) => b.messageId === m.messageId));
+    expect(added).toHaveLength(1);
+    expect(added[0].metadata.collabSystem).toMatchObject({ kind: 'model' });
+    expect(added[0].metadata.humanOnly).toBe(true);
+    expect(added[0].isUserSubmitted).toBe(false);
+    expect(added[0].sender).toBe('System');
+  });
+
+  it('a side nothing names is left out, never written as “another model”', async () => {
+    const res = await request(app)
+      .post(`/api/convos/${shared}/settings`)
+      .set('x-user', 'member')
+      .send({ endpoint: 'Ollama', model: null, modelLabel: null });
+
+    expect(res.status).toBe(200);
+    const line = await mongoose.models.Message.findOne({
+      conversationId: shared,
+      'metadata.collabSystem.kind': 'model',
+    }).lean();
+    expect(line.text).toBe('Sam switched the model: Model A → Ollama');
+    expect(line.text).not.toContain('another model');
+  });
+
   it('the owner changes it too, and the same change again writes no second line', async () => {
     const events = [];
     const unsubscribe = Collab.subscribe(shared, (event) => events.push(event));

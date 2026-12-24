@@ -59,7 +59,10 @@ export function isCompactHeader(width: number, remScale = 1): boolean {
  * with the title; in the wide one the chips and the two action buttons share the width with it.
  */
 const SELECTOR_WIDTH = {
-  compact: 'max-w-[4.5rem] @sm:max-w-[6rem] @md:max-w-[8rem] @lg:max-w-[10rem] @xl:max-w-[12rem]',
+  /* On a phone the picker keeps room for its first word and the title gives way first: a chip cut
+   * to its first letter named no model at all. */
+  compact:
+    'shrink-0 max-w-[7rem] @sm:max-w-[7.5rem] @md:max-w-[8rem] @lg:max-w-[10rem] @xl:max-w-[12rem]',
   wide: 'max-w-[11rem] @4xl:max-w-[13rem] @5xl:max-w-[16rem] @7xl:max-w-xs',
 } as const;
 

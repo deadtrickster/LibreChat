@@ -4244,6 +4244,7 @@
   "com_ui_regenerate": "Regenerate",
   "com_ui_regenerate_backup": "Regenerate Backup Codes",
   "com_ui_regenerating": "Regenerating...",
+  "com_ui_resend_prompt": "Resend this prompt",
   "com_ui_region": "Region",
   "com_ui_reject": "Reject",
   "com_ui_reject_reason_placeholder": "Optional: reason for rejecting (shared with the agent)",

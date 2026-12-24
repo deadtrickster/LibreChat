@@ -136,6 +136,13 @@ describe('header at a narrow pane', () => {
     expect(screen.getByTestId('header-new-chat')).toBeInTheDocument();
   });
 
+  it('keeps the model picker readable on a phone and truncates the title first', () => {
+    mockHeaderWidth.current = 375;
+    renderHeader();
+    expect(screen.getByTestId('header-model-selector')).toHaveClass('shrink-0', 'max-w-[7rem]');
+    expect(screen.getByTestId('header-conversation-title')).toHaveClass('min-w-0', 'flex-1');
+  });
+
   it('keeps the wide arrangement on a wide pane, where the chips and buttons stay in the bar', () => {
     mockHeaderWidth.current = 900;
     renderHeader();
