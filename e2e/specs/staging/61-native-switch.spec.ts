@@ -51,7 +51,11 @@ async function switchTo(s: Session, model: RegExp) {
 
 /** The prompt's own toolbar: hovered first, since a desktop toolbar shows on hover. */
 async function resend(page: Page, text: string) {
-  const row = page.locator('.message-render').filter({ hasText: text }).last();
+  const row = page
+    .locator('.message-render')
+    .filter({ has: page.locator('.user-turn') })
+    .filter({ hasText: text })
+    .last();
   await row.hover();
   await row.getByTestId('resend-prompt-button').click();
 }
