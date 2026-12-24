@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ArrowLeft, Loader2 } from 'lucide-react';
+import { ArrowDown, ArrowLeft, Loader2 } from 'lucide-react';
 import { cn, Skeleton } from '@librechat/client';
 import { PanelContent, PanelHeader } from '~/components/ui';
 import { useLocalize } from '~/hooks';
@@ -16,7 +16,7 @@ import RoomComposer from './Composer';
 import RoomPictures from './Pictures';
 import RoomText from './Text';
 import { wordsWithoutPictures } from './pictureModel';
-import { dmLines, dmMarkKey, markRead } from './model';
+import { atEnd, dmLines, dmMarkKey, firstUnreadSeq, loadMarks, markRead, OPERATOR } from './model';
 import type { LetibotOpenRoom } from './state';
 
 /** The author's seat, as the row's `kind`. A word the room grows later reads as the neutral one. */
@@ -203,17 +203,83 @@ export default function RoomView({
 
   const newest = rows.length > 0 ? rows[rows.length - 1].seq : 0;
 
-  /** The newest line is at the bottom: follow it when already near it, stay put when reading up. */
+  /** The view has been put on its opening line; the newest seq it has followed since. */
+  const placed = useRef(false);
+  const followed = useRef(0);
+  const atNewest = useRef(true);
+  /** Lines from others that arrived while the reader was scrolled up. */
+  const [fresh, setFresh] = useState(0);
+
+  const toNewest = () => {
+    const el = scroller.current;
+    if (el != null) {
+      el.scrollTop = el.scrollHeight;
+    }
+    atNewest.current = true;
+    setFresh(0);
+  };
+
+  /*
+   * Open on the first unread line, else on the newest. A layout effect runs before the effect
+   * above moves the mark, so the mark read here is where the reader left the room.
+   */
+  useLayoutEffect(() => {
+    const el = scroller.current;
+    // A cached room is refetched on open: placing on the cached lines would miss what is unread.
+    if (placed.current || el == null || rows.length === 0 || isFetching) {
+      return;
+    }
+    placed.current = true;
+    followed.current = newest;
+    let key: string | null = null;
+    if (peer != null) {
+      key = dmMarkKey(peer);
+    } else if (open.thread == null) {
+      key = open.room;
+    }
+    const first = firstUnreadSeq(rows, key == null ? null : (loadMarks(endpoint)[key] ?? null));
+    const target = first == null ? null : el.querySelector(`[data-seq="${first}"]`);
+    if (target == null) {
+      el.scrollTop = el.scrollHeight;
+    } else {
+      el.scrollTop += target.getBoundingClientRect().top - el.getBoundingClientRect().top;
+    }
+    atNewest.current = atEnd(el);
+  }, [rows, newest, peer, open.room, open.thread, endpoint, isFetching]);
+
+  /* A new line: followed when the reader is at the newest or said it, else counted on the pill. */
+  useLayoutEffect(() => {
+    const el = scroller.current;
+    if (!placed.current || el == null || newest <= followed.current) {
+      return;
+    }
+    const added = rows.filter((row) => row.seq > followed.current);
+    followed.current = newest;
+    const theirs = added.filter((row) => row.author !== OPERATOR).length;
+    if (atNewest.current || theirs === 0) {
+      el.scrollTop = el.scrollHeight;
+      atNewest.current = true;
+      setFresh(0);
+    } else {
+      setFresh((count) => count + theirs);
+    }
+  }, [newest, rows]);
+
+  /* Where the reader is, kept as they scroll: reaching the newest line clears the pill. */
   useEffect(() => {
     const el = scroller.current;
     if (el == null) {
       return;
     }
-    const nearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
-    if (nearBottom) {
-      el.scrollTop = el.scrollHeight;
-    }
-  }, [newest]);
+    const onScroll = () => {
+      atNewest.current = atEnd(el);
+      if (atNewest.current) {
+        setFresh(0);
+      }
+    };
+    el.addEventListener('scroll', onScroll, { passive: true });
+    return () => el.removeEventListener('scroll', onScroll);
+  }, [isLoading]);
 
   /** Older lines went on top: put the line the reader was on back where it was. */
   useLayoutEffect(() => {
@@ -322,6 +388,19 @@ export default function RoomView({
           </div>
         )}
       </PanelContent>
+      {fresh > 0 && (
+        <div className="relative z-10 h-0">
+          <button
+            type="button"
+            data-testid="letibot-room-new-lines"
+            onClick={toNewest}
+            className="bg-surface-inverted text-text-inverted hover:bg-surface-inverted-hover focus-visible:ring-text-primary absolute inset-x-0 bottom-2 mx-auto inline-flex min-h-10 w-fit items-center gap-1 rounded-full px-3 text-xs font-medium shadow-md outline-hidden focus-visible:ring-2"
+          >
+            {localize('com_ui_letibot_rooms_new_lines')}
+            <ArrowDown className="size-3.5" aria-hidden="true" />
+          </button>
+        </div>
+      )}
       <RoomComposer endpoint={endpoint} room={open.room} thread={open.thread} to={peer} />
     </>
   );
