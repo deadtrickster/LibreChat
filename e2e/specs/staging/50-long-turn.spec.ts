@@ -90,7 +90,7 @@ test('a long turn that continues twice stays one message, shows both notices, an
     await expect(answer).toContainText('part-one');
     await expect(answer).toContainText('part-two');
     await expect(answer).toContainText('part-three');
-    const notices = answer.getByTestId('letibot-notice');
+    const notices = answer.getByTestId('notice');
     await expect(notices).toHaveCount(2);
     for (const notice of await notices.all()) {
       await expect(notice).toHaveAttribute('data-level', 'info');
@@ -153,9 +153,9 @@ test('a turn that continues once shows its notice and the rest arrives in the sa
     const answer = lastAnswer(alex.page);
     await expect(answer).toContainText('before-the-deadline');
     await expect(answer).toContainText('after-the-deadline');
-    await expect(answer.getByTestId('letibot-notice')).toHaveCount(1);
-    await expect(answer.getByTestId('letibot-notice')).toHaveAttribute('data-level', 'info');
-    await expect(answer.getByTestId('letibot-notice')).toContainText(NOTICE_TEXT);
+    await expect(answer.getByTestId('notice')).toHaveCount(1);
+    await expect(answer.getByTestId('notice')).toHaveAttribute('data-level', 'info');
+    await expect(answer.getByTestId('notice')).toContainText(NOTICE_TEXT);
     await expect(alex.page.getByText(PROVIDER_ERROR)).toHaveCount(0);
     await shot(alex.page, testInfo, 'long-turn-once-1440x900-light');
 
