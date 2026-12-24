@@ -96,13 +96,15 @@ async function openPanel(page: Page, viewport: { width: number; height: number }
   /* Init scripts run in the order added, so the last one sets the theme this load reads. */
   await page.context().addInitScript((value) => localStorage.setItem('color-theme', value), theme);
   await page.goto('/c/new');
+  await expect(page.getByTestId('text-input')).toBeVisible();
   /* On a phone the nav is a drawer (phone-ux): its switcher lists the panels, the sessions one
    * among them; from md the rail's own button. */
   if (viewport.width < 768) {
     await page.getByTestId('header-open-sidebar-button').click();
     await page.getByTestId('panel-switcher-button').click();
     await page.locator('[role^="menuitem"]', { hasText: 'letibot sessions' }).click();
-  } else {
+  } else if (!(await page.getByTestId('letibot-sessions-panel').isVisible())) {
+    /* The rail remembers the open panel across loads; a second click would close it. */
     await page.getByTestId('nav-panel-letibot-sessions').click();
   }
   const panel = page.getByTestId('letibot-sessions-panel');
