@@ -110,6 +110,23 @@ export function useSelection(conversationId?: string | null) {
 
   const live = useMemo(() => entries.filter((entry) => !entry.stale), [entries]);
 
+  const askEdits = data?.askEdits === true;
+  /** Model edits of pictures arrive as proposals while this is on. */
+  const setAskEdits = useCallback(
+    (value: boolean) => {
+      if (!routed) {
+        return;
+      }
+      const previous = queryClient.getQueryData<TSelection>(key) ?? EMPTY_SELECTION;
+      queryClient.setQueryData<TSelection>(key, { ...previous, askEdits: value });
+      dataService
+        .putSelectionSettings(conversationId, { askEdits: value })
+        .catch(() => queryClient.invalidateQueries(key));
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [conversationId, routed, queryClient],
+  );
+
   return {
     entries,
     live,
@@ -123,6 +140,8 @@ export function useSelection(conversationId?: string | null) {
     clearIn,
     clearGroup,
     clear,
+    askEdits,
+    setAskEdits,
   };
 }
 

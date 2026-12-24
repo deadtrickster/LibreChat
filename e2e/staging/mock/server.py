@@ -21,6 +21,7 @@ e2e-game           the model's half of a games turn against the real games servi
                     from a template, then `game_play` with the board size and the fleet as lobby
                     options; the board itself is the App view's to play on
 /home/mcp          MCP server with a fan read and a fan write, for role-gated servers
+/_mock/imagegen    take the image editor down or up, read the masked edits it was asked for
 /_log              the last requests, for debugging a spec
 
 Replies are chosen by markers in the last user message; see reply_plan().
@@ -515,6 +516,51 @@ def png(width=96, height=64, rgb=(40, 120, 220)):
     return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header) + chunk(b"IDAT", raw) + chunk(b"IEND", b"")
 
 
+def png_pixels(width, height, pixel):
+    """An RGB PNG whose pixel (x, y) is pixel(x, y)."""
+    rows = []
+    for y in range(height):
+        row = bytearray([0])
+        for x in range(width):
+            row += bytes(pixel(x, y))
+        rows.append(bytes(row))
+
+    def chunk(kind, data):
+        body = kind + data
+        return struct.pack(">I", len(data)) + body + struct.pack(">I", zlib.crc32(body) & 0xFFFFFFFF)
+
+    header = struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)
+    raw = zlib.compress(b"".join(rows))
+    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header) + chunk(b"IDAT", raw) + chunk(b"IEND", b"")
+
+
+# The street the selection specs lasso: sky to row 120, a grey road, a red car, a green tree.
+STREET_SIZE = (480, 300)
+STREET_CAR = (200, 180, 120, 60)
+STREET_TREE = (40, 80, 70, 110)
+
+
+def street_pixel(x, y):
+    def inside(box):
+        bx, by, bw, bh = box
+        return bx <= x < bx + bw and by <= y < by + bh
+
+    if inside(STREET_TREE):
+        return (30, 140, 40)
+    if inside(STREET_CAR):
+        return (210, 30, 30)
+    if y < 120:
+        return (90 + y % 5, 160 + x % 7, 235 - y // 10)
+    return (128, 128, 128)
+
+
+STREET_PNG = png_pixels(*STREET_SIZE, street_pixel)
+# What the mock editor answers every masked edit with: a fixed magenta picture of its own size.
+BICYCLE_PNG = png(64, 64, (230, 20, 200))
+IMAGEGEN = {"down": False, "uploads": 0, "edits": []}
+IMAGEGEN_LOCK = threading.Lock()
+
+
 def stl_cube(size=20.0):
     """A binary STL cube, 12 triangles."""
     s = size
@@ -666,6 +712,100 @@ def proposal_answer(user):
     if final:
         return f"Using your version: {final.group(2).splitlines()[0]}"
     return None
+
+
+def sequence_reply():
+    return (
+        "Here is the handshake:\n\n```mermaid\nsequenceDiagram\n  participant Client\n  participant Auth\n"
+        "  Client->>Auth: token\n  Auth-->>Client: session\n  Client->>Auth: refresh\n```\n"
+    )
+
+
+def turn_tail(messages):
+    """The messages after the newest user turn: this turn's own tool calls and results."""
+    last = max((i for i, m in enumerate(messages or []) if m.get("role") == "user"), default=-1)
+    return (messages or [])[last + 1 :]
+
+
+def tool_results(messages):
+    """This turn's tool results as (tool name, text), in order."""
+    names = {}
+    out = []
+    for m in turn_tail(messages):
+        for call in m.get("tool_calls") or []:
+            names[call.get("id")] = (call.get("function") or {}).get("name", "")
+        if m.get("role") == "tool":
+            out.append((names.get(m.get("tool_call_id"), ""), text_of(m.get("content"))))
+    return out
+
+
+SEL_CUES = ("sel-e2e-red", "sel-e2e-also", "sel-e2e-gateway", "sel-e2e-bigger", "sel-e2e-bicycle", "sel-e2e-propose")
+
+
+def selection_edits(cue, block):
+    """The edits a cue makes to the selection `block` describes (get_selection or the pushed block)."""
+    paths = re.findall(r"^- ((?:node|edge|label|line|region)/\S+)", block, re.M)
+    source = dict(
+        (int(n), line) for n, line in re.findall(r"^(\d+): (.*)$", block.split("\nsource:\n", 1)[-1], re.M)
+    )
+    if cue in ("sel-e2e-bicycle", "sel-e2e-propose"):
+        return [{"op": "replace", "path": p, "text": "replace with a bicycle"} for p in paths if p.startswith("region/")]
+    if cue == "sel-e2e-gateway":
+        edits = []
+        for path in paths:
+            label = re.search(r"^- " + re.escape(path) + r' "([^"]*)"', block, re.M)
+            line = next((text for text in source.values() if label and label.group(1) in text), "")
+            arrow = re.match(r"(\w+)(-{1,2}>>)(\w+): (.*)", line)
+            if arrow:
+                a, head, b, said = arrow.groups()
+                edits.append(
+                    {"op": "replace", "path": path, "text": f"{a}{head}Gateway: {said}\nGateway{head}{b}: {said}"}
+                )
+        return edits
+    style = {"font-size": "24px"} if cue == "sel-e2e-bigger" else {"fill": "#f66", "font-weight": "bold"}
+    edits = [{"op": "restyle", "path": p, "style": style} for p in paths if p.startswith("node/")]
+    if cue == "sel-e2e-also":
+        edits.append({"op": "restyle", "path": "node/Done", "style": {"fill": "#f66"}})
+    return edits
+
+
+def selection_plan(body, messages, user):
+    """S1, S2, S9: read the selection (pushed, or through get_selection), then edit it in place."""
+    low = user.lower()
+    cue = next((c for c in SEL_CUES if c in low), None)
+    if not cue:
+        return None
+    results = tool_results(messages)
+    edited = [text for name, text in results if name == "selection_edit"]
+    if edited:
+        result = json.loads(edited[-1])
+        if not result.get("ok"):
+            return None, f"The edit did not apply: {result.get('error')}", None
+        if result.get("proposal"):
+            return None, f"Offered as proposal {result['proposal']} on v{result['from']}.", None
+        also = ", ".join(result.get("also_changed") or []) or "nothing else"
+        return None, f"Edited v{result['from']} -> v{result['version']}; also changed: {also}.", None
+    read = [text for name, text in results if name == "get_selection"]
+    block = read[-1] if read else None
+    if block is None and "```selection" in user:
+        block = user.split("```selection", 1)[1]
+    if block is None:
+        if "call get_selection" in user and find_tool(body, "get_selection"):
+            return None, None, ("get_selection", {})
+        what = "bigger" if cue == "sel-e2e-bigger" else "that"
+        return None, f"{what} - which part do you mean?", None
+    if block.startswith("Nothing is selected"):
+        return None, "Nothing is selected - which part do you mean?", None
+    version = re.search(r"^selected: .* v(\d+)$", block, re.M)
+    target = re.search(r"^target: (\S+)$", block, re.M)
+    args = {"base_version": int(version.group(1)) if version else 1, "edits": selection_edits(cue, block)}
+    if target:
+        args["target"] = target.group(1)
+    if cue == "sel-e2e-propose":
+        args["propose"] = True
+    if not find_tool(body, "selection_edit"):
+        return None, "No selection_edit tool.", None
+    return None, None, ("selection_edit", args)
 
 
 def user_texts(messages):
@@ -853,6 +993,9 @@ def reply_plan(body):
     # stopping at the first one; it is checked before the generic tool-result reply below.
     if "e2e-game" in " ".join(users).lower():
         return game_plan(body, messages, user)
+    selection = selection_plan(body, messages, user)
+    if selection is not None:
+        return selection
 
     if after_tool_result(messages):
         return None, "Tool finished: e2e tool result received.", None
@@ -927,6 +1070,10 @@ def reply_plan(body):
         if name:
             return None, None, (name, {})
         return None, "No home tool offered.", None
+    if "e2e-street" in low:
+        name = find_tool(body, "generate_image")
+        if name:
+            return None, None, (name, {"prompt": "a street scene"})
 
     if "e2e-image" in low:
         name = find_tool(body, "generate_image") or find_tool(body, "image")
@@ -944,11 +1091,30 @@ def reply_plan(body):
     if "e2e-mermaid" in low:
         return None, mermaid_reply(), None
 
+    if "e2e-svg" in low:
+        return None, svg_reply(), None
+
+    if "e2e-sequence" in low:
+        return None, sequence_reply(), None
+
     if "e2e-reason" in low:
         return "Thinking about the e2e request step by step.", "Reasoned answer: 42.", None
 
     snippet = " ".join(user.split())[:80]
     return None, f"Mock reply: {snippet}", None
+
+
+SVG_LOGO = (
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 120"><title>Shop logo</title>'
+    '<rect id="bg" x="0" y="0" width="240" height="120" fill="#f2efe6"/>'
+    '<circle id="sun" cx="60" cy="60" r="34" fill="#f5a623"/>'
+    '<text id="name" x="110" y="70" font-size="28" fill="#333">Alex shop</text></svg>'
+)
+
+
+def svg_reply():
+    """An svg fence the drawing card renders and the svg type selects and edits."""
+    return f"Here is the logo:\n\n```svg\n{SVG_LOGO}\n```\n"
 
 
 def chunk_text(text, size=12):
@@ -2610,6 +2776,7 @@ IMAGE_TOOLS = [
                 "image_id": {"type": "string"},
                 "instruction": {"type": "string"},
                 "target": {"type": "string"},
+                "mask": {"type": "string"},
             },
             "required": ["image_id", "instruction"],
         },
@@ -2653,9 +2820,11 @@ def read_notes_result(args):
 
 
 def image_result(args):
+    street = "street" in str((args or {}).get("prompt") or "").lower()
+    picture = STREET_PNG if street else PNG_IMAGE
     return {
         "content": [
-            {"type": "image", "data": base64.b64encode(PNG_IMAGE).decode(), "mimeType": "image/png"},
+            {"type": "image", "data": base64.b64encode(picture).decode(), "mimeType": "image/png"},
             {"type": "text", "text": "Generated one image."},
         ]
     }
@@ -2685,11 +2854,15 @@ def image_upload_result(args):
             "isError": True,
         }
     digest = hashlib.sha256(data).hexdigest()
+    with IMAGEGEN_LOCK:
+        IMAGEGEN["uploads"] += 1
+        n = IMAGEGEN["uploads"]
+    image_id = "img-e2e-upl1" if n == 1 else f"img-e2e-up{n}"
     return {
         "content": [
             {
                 "type": "text",
-                "text": f"Uploaded {len(data)} bytes of {mime} as img-e2e-upl1 (sha256 {digest}).",
+                "text": f"Uploaded {len(data)} bytes of {mime} as {image_id} (sha256 {digest}).",
             }
         ]
     }
@@ -2699,6 +2872,20 @@ def image_edit_result(args):
     args = args or {}
     image_id = args.get("image_id") or "img-unknown"
     instruction = args.get("instruction") or ""
+    if args.get("mask"):
+        with IMAGEGEN_LOCK:
+            IMAGEGEN["edits"].append({"image_id": image_id, "mask": args["mask"], "instruction": instruction})
+            n = len(IMAGEGEN["edits"])
+        result = {"image_id": f"img-e2e-masked{n}", "parent": image_id, "mask_id": args["mask"]}
+        return {
+            "content": [
+                {"type": "image", "data": base64.b64encode(BICYCLE_PNG).decode(), "mimeType": "image/png"},
+                {
+                    "type": "text",
+                    "text": f"Edited {image_id} (v1) -> img-e2e-masked{n} (v2). {json.dumps(result)}",
+                },
+            ]
+        }
     return {
         "content": [
             {"type": "text", "text": f"Edited {image_id} to img-e2e-edit1: {instruction}."},
@@ -3695,6 +3882,15 @@ class Handler(BaseHTTPRequestHandler):
             with COUNTER_LOCK:
                 COUNTER_COUNTS.clear()
             return self.send_json({"ok": True})
+        if path == "/_mock/imagegen":
+            # A spec takes the image editor down and back (`{"down": true}`) and reads its edits.
+            with IMAGEGEN_LOCK:
+                if isinstance(body, dict) and "down" in body:
+                    IMAGEGEN["down"] = bool(body.get("down"))
+                if isinstance(body, dict) and body.get("reset"):
+                    IMAGEGEN["edits"] = []
+                state = {"down": IMAGEGEN["down"], "uploads": IMAGEGEN["uploads"], "edits": list(IMAGEGEN["edits"])}
+            return self.send_json(state)
         if path == "/_mock/broke":
             BROKE_HEALTHY = bool((body or {}).get("healthy"))
             return self.send_json({"ok": True, "healthy": BROKE_HEALTHY})
@@ -4073,6 +4269,11 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_bytes(wav_silence(), "audio/wav")
         if path == "/v1/audio/transcriptions":
             return self.send_json({"text": "hello from the e2e microphone"})
+        if path == "/imagegen/mcp" and IMAGEGEN["down"]:
+            # The editor is down: every call to it fails as an unreachable server's would.
+            msgs = body if isinstance(body, list) else [body]
+            if any(isinstance(m, dict) and m.get("method") == "tools/call" for m in msgs):
+                return self.send_json({"error": "image editor down"}, 503)
         if path in MCP_SERVERS:
             msgs = body if isinstance(body, list) else [body]
             out = [r for r in (mcp_handle(path, m) for m in msgs if isinstance(m, dict)) if r]

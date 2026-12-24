@@ -111,6 +111,13 @@ export type LetibotMediaKind = 'image' | 'model' | 'video' | 'file';
  * brings them, owner-only. `bytes` is absent (null) when the head could not measure the file - absent
  * is not 0 - and `width`/`height` are a picture's pixels and only a picture's.
  */
+/** A media item the session offers as an edit, for the person to accept or reject. */
+export type LetibotMediaProposal = {
+  id: string;
+  state: 'proposed' | 'accepted' | 'rejected';
+  base_version: number | null;
+};
+
 export type LetibotMediaItem = {
   id: string;
   kind: LetibotMediaKind;
@@ -120,6 +127,8 @@ export type LetibotMediaItem = {
   bytes: number | null;
   width: number | null;
   height: number | null;
+  /** Absent unless the item is offered as an edit. */
+  proposal?: LetibotMediaProposal;
 };
 
 /** The `letibot-media` fence after a call's tool fence: what the call made that a person can look at. */
@@ -234,6 +243,22 @@ function filesContract(value: unknown): LetibotFilesContract | null {
 
 const MEDIA_KINDS: readonly LetibotMediaKind[] = ['image', 'model', 'video', 'file'];
 
+const PROPOSAL_STATES: readonly LetibotMediaProposal['state'][] = [
+  'proposed',
+  'accepted',
+  'rejected',
+];
+const PROPOSAL_ID = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,39}$/;
+
+/** A proposal needs a valid id and a known state; anything else is no proposal. */
+function mediaProposal(value: unknown): LetibotMediaProposal | null {
+  if (!isRecord(value) || typeof value.id !== 'string' || !PROPOSAL_ID.test(value.id)) {
+    return null;
+  }
+  const state = PROPOSAL_STATES.find((candidate) => candidate === value.state);
+  return state ? { id: value.id, state, base_version: numOrNull(value.base_version) } : null;
+}
+
 /** An item needs its id and one of the four kinds; a key it does not carry is null, never 0. */
 function mediaItem(value: unknown): LetibotMediaItem | null {
   if (!isRecord(value) || typeof value.id !== 'string' || value.id.length === 0) {
@@ -251,6 +276,7 @@ function mediaItem(value: unknown): LetibotMediaItem | null {
     bytes: numOrNull(value.bytes),
     width: numOrNull(value.width),
     height: numOrNull(value.height),
+    ...(mediaProposal(value.proposal) ? { proposal: mediaProposal(value.proposal)! } : {}),
   };
 }
 

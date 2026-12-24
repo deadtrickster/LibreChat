@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Seed a running staging stack: users Alex (admin), Sam and Kid, public agents, model specs.
+# Seed a running staging stack: users Alex (admin), Sam, Kid and Pip (role KID), public agents,
+# model specs.
 set -euo pipefail
 
 # shellcheck source=e2e/staging/lib.sh
@@ -23,9 +24,18 @@ create_user() {
 create_user alex@e2e.test Alex alex
 create_user sam@e2e.test Sam sam
 create_user kid@e2e.test Kid kid
+create_user pip@e2e.test Pip pip
 
 docker exec "$MONGO" mongosh --quiet LibreChat --eval \
 	'db.users.updateOne({email: "alex@e2e.test"}, {$set: {role: "ADMIN"}}).modifiedCount' >/dev/null
+# A child's role: the user role's permissions under another name.
+docker exec "$MONGO" mongosh --quiet LibreChat --eval '
+	const user = db.roles.findOne({name: "USER"});
+	if (user && !db.roles.findOne({name: "KID"})) {
+		delete user._id;
+		db.roles.insertOne(Object.assign(user, {name: "KID"}));
+	}
+	db.users.updateOne({email: "pip@e2e.test"}, {$set: {role: "KID"}});' >/dev/null
 
 # A letibot chat stored the way rc-31 stored it, for the read path that maps old fences.
 "$STAGING_DIR/seed-old-letibot.sh"

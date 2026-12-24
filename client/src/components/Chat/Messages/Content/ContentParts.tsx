@@ -58,6 +58,7 @@ import ApprovalProvider from './ApprovalContext';
 import Sources from '~/components/Web/Sources';
 import ToolCallGroup from './ToolCallGroup';
 import { FileDiffRevealProvider } from './Parts/FileDiff';
+import { SelectionEditEchoes } from '~/selection/SelectionEditEcho';
 import { blocksLiveFold } from './live';
 import Part from './Part';
 
@@ -1624,6 +1625,8 @@ const ContentParts = memo(function ContentParts(props: ContentPartsProps) {
   const media = useMemo(() => ({ attachmentsByName }), [attachmentsByName]);
   return (
     <MessageContext.Provider value={messageContext}>
+      {/* Tool rows inside a folded phase never mount; an edit still moves its diagram. */}
+      <SelectionEditEchoes content={props.content} conversationId={conversationId} />
       <MediaContext.Provider value={media}>
         <ReasoningDisclosureContext.Provider value={reasoningDisclosures}>
           <ToolDisclosureContext.Provider value={toolDisclosures}>

@@ -14,6 +14,8 @@ const selectionSchema = new mongoose.Schema(
     conversationId: { type: String, required: true },
     rev: { type: Number, default: 0 },
     entries: { type: [mongoose.Schema.Types.Mixed], default: [] },
+    /** Model edits of pictures arrive as proposals instead of new versions. */
+    askEdits: { type: Boolean, default: false },
   },
   { collection: COLLECTION, timestamps: true, minimize: false },
 );
@@ -28,7 +30,12 @@ class SelectionError extends Error {
   }
 }
 
-const shape = (row) => ({ v: 1, rev: row?.rev ?? 0, entries: row?.entries ?? [] });
+const shape = (row) => ({
+  v: 1,
+  rev: row?.rev ?? 0,
+  entries: row?.entries ?? [],
+  ...(row?.askEdits === true ? { askEdits: true } : {}),
+});
 
 /** The person's selection in one conversation; an empty one at rev 0 when there is none. */
 async function getSelection(userId, conversationId) {
@@ -63,4 +70,26 @@ async function clearSelection(userId, conversationId) {
   return putSelection(userId, conversationId, { entries: [] });
 }
 
-module.exports = { getSelection, putSelection, clearSelection, SelectionError, COLLECTION };
+/** The chat's selection settings: `askEdits` only. The rev does not move; entries are untouched. */
+async function putSettings(userId, conversationId, body) {
+  if (typeof body?.askEdits !== 'boolean') {
+    throw new SelectionError('askEdits must be true or false');
+  }
+  const row = await model()
+    .findOneAndUpdate(
+      { user: String(userId), conversationId: String(conversationId) },
+      { $set: { askEdits: body.askEdits } },
+      { upsert: true, new: true },
+    )
+    .lean();
+  return shape(row);
+}
+
+module.exports = {
+  putSettings,
+  getSelection,
+  putSelection,
+  clearSelection,
+  SelectionError,
+  COLLECTION,
+};

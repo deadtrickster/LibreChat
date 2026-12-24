@@ -3,6 +3,7 @@ import {
   buildOperatorEdit,
   currentProposal,
   parseProposalMeta,
+  proposalIsMedia,
   proposalDone,
   proposalRestore,
   proposalVersionsFrom,
@@ -220,5 +221,70 @@ describe('foldOperatorEdits', () => {
       'ship it\n\naccepted proposal p1 (commit) v1 unchanged',
     );
     expect(foldOperatorEdits('  ', ['a', 'b'])).toBe('a\n\nb');
+  });
+});
+
+describe('media proposals', () => {
+  const media = (
+    action: 'accepted' | 'edited' | 'rejected' | 'restored',
+    from: number,
+    to: number,
+    text = '',
+  ) =>
+    buildOperatorEdit({
+      kind: 'proposal',
+      id: 'p2',
+      proposalKind: 'image',
+      action,
+      from,
+      to,
+      text,
+      ...(action === 'restored' ? { restoredFrom: 1 } : {}),
+    });
+
+  /* The same lines as letibot-wire's corpus, byte for byte. */
+  it('names versions and carries no text', () => {
+    expect(media('accepted', 2, 3)).toBe('accepted proposal p2 (image) as v3');
+    expect(media('edited', 3, 4, 'crop, 2 pen')).toBe(
+      'edited proposal p2 (image) v3 -> v4 (crop, 2 pen)',
+    );
+    expect(media('rejected', 2, 2)).toBe('rejected proposal p2 (image)');
+    expect(media('restored', 4, 5)).toBe('restored proposal p2 (image) to v1 as v5');
+    expect(
+      buildOperatorEdit({
+        kind: 'proposal',
+        id: 'p1',
+        proposalKind: 'commit',
+        action: 'rejected',
+        from: 1,
+        to: 1,
+        text: 'Fix the login redirect\n',
+      }),
+    ).toBe('rejected proposal p1 (commit)');
+    expect(foldOperatorEdits('keep the old one', ['rejected proposal p2 (image)'])).toBe(
+      'keep the old one\n\nrejected proposal p2 (image)',
+    );
+  });
+
+  it('reads the media kinds and their aliases; an unknown kind is text', () => {
+    expect(parseProposalMeta('kind=image id=p2 title="Street, bicycle"')).toEqual({
+      kind: 'image',
+      id: 'p2',
+      title: 'Street, bicycle',
+    });
+    expect(parseProposalMeta('kind=draw.io id=d1').kind).toBe('drawio');
+    expect(parseProposalMeta('kind=picture').kind).toBe('image');
+    expect(parseProposalMeta('kind=video id=v1').kind).toBe('text');
+    expect(proposalIsMedia('svg')).toBe(true);
+    expect(proposalIsMedia('commit')).toBe(false);
+  });
+
+  it("tells the person's own toolbar edit by the picture's name and versions", () => {
+    expect(
+      buildOperatorEdit({ kind: 'image', name: 'street', from: 1, to: 2, summary: 'crop, pen' }),
+    ).toBe('edited image "street" v1 -> v2 (crop, pen)');
+    expect(buildOperatorEdit({ kind: 'image', name: 'street', from: 2, to: 3, summary: '' })).toBe(
+      'edited image "street" v2 -> v3',
+    );
   });
 });

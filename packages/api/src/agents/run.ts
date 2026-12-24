@@ -2364,6 +2364,7 @@ export async function createRun({
   subagentUsageSink,
   subagentTasks,
   runFiles,
+  hostGraphTools,
   steering,
   activityLabel,
   activityPhase,
@@ -2475,6 +2476,8 @@ export async function createRun({
   subagentTasks?: SubagentTaskConfig;
   /** Run-scoped file authorization and child context, supplied by the host. */
   runFiles?: RunFileSession;
+  /** Host tools bound to each top-level agent, executed in the graph (the selection tools). */
+  hostGraphTools?: GenericTool[];
   /**
    * The run-scoped steer-drain hook (a `PostToolBatch` callback built via
    * `createSteerDrainHook`). Registered on the run's hook registry independent
@@ -2895,6 +2898,9 @@ export async function createRun({
     };
     if (runFilesActive && runFiles != null && (isSubagent || agent.subagents?.enabled === true)) {
       graphTools = [...(graphTools ?? []), ...createRunFileTools(runFiles, agent.id, signal)];
+    }
+    if (!isSubagent && hostGraphTools != null && hostGraphTools.length > 0) {
+      graphTools = [...(graphTools ?? []), ...hostGraphTools];
     }
     if (graphTools) {
       /**
