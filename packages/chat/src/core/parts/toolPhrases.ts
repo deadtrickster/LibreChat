@@ -63,36 +63,67 @@ function modelForms(call: ToolPhraseCall): { done: string; running: string } | n
   return { done, running };
 }
 
-/** Which family a tool id belongs to: the tool half of an MCP id, or the whole id. */
+/**
+ * The tool names each family covers, anchored on the whole tool half of the id. An allowlist,
+ * not a keyword match: `fetch_image` is not a page read, `search_code_mcp_github` is not the web,
+ * and a wrong sentence is worse than the title the fallback names.
+ */
+const FAMILY_NAMES: ReadonlyArray<readonly [ToolPhraseFamily, RegExp]> = [
+  ['todo', /^(?:todo|todos|todowrite|todo_write|write_todos|update_todos)$/],
+  [
+    'subagent',
+    /^(?:subagent|subagents|spawn_agent|spawn_subagent|delegate|run_agent|launch_agent|agent|task)$/,
+  ],
+  [
+    'search',
+    /^(?:web_search|search_web|web_search_preview|brave_web_search|brave_news_search|google_search|google_web_search|bing_search|tavily_search|exa_search|internet_search|web)$/,
+  ],
+  [
+    'fetch',
+    /^(?:web_fetch|fetch|fetch_url|fetch_page|fetch_web|fetch_webpage|fetch_website|open_url|open_page|read_url|read_page|read_web_page|get_url|browse_page|browse_url|web_page|webpage|url_reader|url_fetch|tavily_extract|browser)$/,
+  ],
+  [
+    'edit',
+    /^(?:edit|edit_file|edit_files|str_replace_editor|str_replace_based_edit_tool|apply_patch|apply_diff|replace_in_file|multi_edit|patch|modify|modify_file|update_file|insert|insert_edit)$/,
+  ],
+  [
+    'write',
+    /^(?:create_file|create_files|create|write_file|write_files|write|save_file|save|put_file|add_file|new_file|append|overwrite)$/,
+  ],
+  [
+    'read',
+    /^(?:read|read_file|read_files|read_text_file|view_file|view|open_file|cat_file|cat|file_search|retrieval|search_files|search_file|find_file|list_dir|ls|glob|grep|directory)$/,
+  ],
+  [
+    'run',
+    /^(?:bash|bash_tool|bash_exec|shell|sh|exec|execute|execute_code|execute_command|execute_shell|shell_command|run|run_command|run_tools|run_tools_with_code|run_tools_with_bash|command|terminal|code|code_interpreter|python|sandbox|repl|jupyter|compute)$/,
+  ],
+];
+
+/** The MCP id's delimiter as a literal: app specs mock the data provider it comes from. */
+const MCP_DELIMITER = '_mcp_';
+/** The servers whose bare tool name (`search_mcp_brave`) still says the family. */
+const SEARCH_SERVERS = /^(?:brave|google|tavily|exa|bing|serper|duckduckgo|perplexity)/;
+const FETCH_SERVERS = /^(?:firecrawl|jina|fetch|browser)/;
+
+/** Which family a tool id belongs to: the half before the first `_mcp_`, else the server half. */
 export function toolFamilyOf(name: string): ToolPhraseFamily {
-  const toolName = parseToolName(name).toolName || name;
-  const low = toolName.toLowerCase();
-  if (/file_search|retrieval|search_files|\bls\b|list_dir/.test(low)) {
-    return 'read';
+  const raw = name.toLowerCase();
+  /** Before the first delimiter: a server whose own name carries one (`Google_mcp_Workspace`)
+   *  would else be read as the tool's name. */
+  const cut = raw.indexOf(MCP_DELIMITER);
+  const toolName = (cut === -1 ? raw : raw.slice(0, cut)) || raw;
+  for (const [family, pattern] of FAMILY_NAMES) {
+    if (pattern.test(toolName)) {
+      return family;
+    }
   }
-  if (/search|brave|google/.test(low)) {
+  const server = cut === -1 ? '' : raw.slice(cut + MCP_DELIMITER.length);
+  if (SEARCH_SERVERS.test(server)) {
     return 'search';
   }
-  if (/fetch|web_page|webpage|read_url|get_url|webpage/.test(low)) {
+  if (FETCH_SERVERS.test(server)) {
     return 'fetch';
-  }
-  if (/subagent|spawn|delegate|\btask\b/.test(low)) {
-    return 'subagent';
-  }
-  if (/todo/.test(low)) {
-    return 'todo';
-  }
-  if (/edit|patch|modify|replace|apply_diff/.test(low)) {
-    return 'edit';
-  }
-  if (/create_file|createfile|write_file|writefile|save_file|write|append/.test(low)) {
-    return 'write';
-  }
-  if (/read|cat_file|view_file|open_file/.test(low)) {
-    return 'read';
-  }
-  if (/bash|shell|exec|\brun\b|run_tools|command|terminal|code|sandbox|repl/.test(low)) {
-    return 'run';
   }
   return 'unknown';
 }
