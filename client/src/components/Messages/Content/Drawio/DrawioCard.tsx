@@ -104,10 +104,7 @@ export default function DrawioCard({
       {selectable && !streaming && withSourceToggle && !showSource && (
         <button
           type="button"
-          className={cn(
-            iconButton,
-            selectMode && 'bg-surface-active text-text-primary',
-          )}
+          className={cn(iconButton, selectMode && 'bg-surface-active text-text-primary')}
           onClick={() => setSelectMode((on) => !on)}
           aria-pressed={selectMode}
           data-testid="drawio-select-toggle"

@@ -64,8 +64,13 @@ export type LetibotRoomMessage = {
   to: string | null;
   thread: number | null;
   text: string;
-  /** The line's own kind as said (`post`, `decision`, `blocker`…); a newer head only. */
-  say?: string;
+  /** The pictures the line carries. Absent on a line with none, and from an older head. */
+  attachments?: LetibotRoomAttachment[];
+  /** The rows, asks and evidence the line is about. */
+  refs?: LetibotRoomRef[];
+  reactions?: LetibotReaction[];
+  /** Present when the line is pinned in its room. */
+  pinned?: { by: string; ms: number };
 };
 
 /** One thing a line points at: `todo` (`<seat id>#<row>`), `queue`, `ask` or `evidence`. */

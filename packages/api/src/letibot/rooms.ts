@@ -660,7 +660,7 @@ export async function uploadLetibotRoomBlob(
   }
   const target = await resolveTarget(deps, request);
   if (!target.ok) {
-    return targetFailure(target);
+    return roomsTargetFailure(target);
   }
   const headers: Record<string, string> = {
     authorization: `Bearer ${target.apiKey}`,
@@ -691,7 +691,7 @@ export async function uploadLetibotRoomBlob(
     return failure(502, 'head_unreachable', 'letibot head-api is unreachable');
   }
   if (status !== 201 && status !== 200) {
-    return headFailure(status, data);
+    return roomsHeadFailure(status, data);
   }
   const attachment = parseAttachment(data);
   if (attachment === null) {
@@ -710,7 +710,7 @@ export async function fetchLetibotRoomBlob(
   }
   const target = await resolveTarget(deps, request);
   if (!target.ok) {
-    return targetFailure(target);
+    return roomsTargetFailure(target);
   }
   return openLetibotBytes(
     deps,
@@ -812,7 +812,7 @@ async function roomCall(
 ): Promise<{ ok: true; data: unknown } | LetibotRoomsFailure> {
   const target = await resolveTarget(deps, request);
   if (!target.ok) {
-    return targetFailure(target);
+    return roomsTargetFailure(target);
   }
   const answer: LetibotHeadAnswer | null = await headCall(
     deps,
@@ -824,7 +824,7 @@ async function roomCall(
     return failure(502, 'head_unreachable', 'letibot head-api is unreachable');
   }
   if (answer.status !== 200 && answer.status !== 201) {
-    return headFailure(answer.status, answer.data);
+    return roomsHeadFailure(answer.status, answer.data);
   }
   return { ok: true, data: answer.data };
 }
