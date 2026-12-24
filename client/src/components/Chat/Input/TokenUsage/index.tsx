@@ -148,9 +148,19 @@ function TokenUsageIndicator({
             aria-valuemax={hasMax ? view.maxTokens : undefined}
             aria-valuenow={view.usedTokens}
             aria-label={localize('com_ui_context_usage')}
-            className="flex size-5 shrink-0 items-center justify-center"
+            className="flex items-center justify-center gap-1"
           >
             <Gauge percent={view.percent} indeterminate={hasContext && !hasMax} />
+            {/* The number beside the ring: a bare ring read as a spinner. */}
+            {hasContext && (
+              <span
+                aria-hidden="true"
+                data-testid="token-usage-value"
+                className="text-text-secondary text-xs font-normal tabular-nums"
+              >
+                {hasMax ? `${Math.round(view.percent)}%` : formatTokens(view.usedTokens)}
+              </span>
+            )}
           </span>
         )
       }
