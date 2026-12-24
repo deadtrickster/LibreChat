@@ -1003,6 +1003,85 @@ def completion_chunks(model, reasoning, text, tool_call, stop_event=None):
     yield wrap({}, "stop")
 
 
+# A research run as a remote session streams it: a thought, searches, a thought, a page read,
+# each call a whole tool fence, the thoughts as reasoning deltas between them, then the answer.
+WEB_RUN_THOUGHTS = (
+    "**Finding the switch manual**\nThe vendor manual is the source to trust. Then the price list.",
+    "Two results name a cluster guide. The table there lists ports per unit.",
+    "The guide page answers it. No more searches needed.",
+)
+WEB_RUN_QUERIES = (
+    "crs520 16 port 100g",
+    "crs520-4xs-16xq-rm manual",
+    "routeros cluster guide",
+    "crs520 breakout cables",
+    "crs520 price",
+    "crs812 vs crs520",
+)
+
+
+def web_run_fence(index, name, target, args, output):
+    fence = {
+        "version": 2,
+        "id": f"call_web_{index}",
+        "name": name,
+        "target": target,
+        "outcome": "ok",
+        "summary": output.splitlines()[0],
+        "output": output,
+        "args": args,
+        "args_bytes": len(json.dumps(args)),
+        "args_truncated": False,
+        "output_bytes": len(output.encode()),
+        "output_truncated": False,
+    }
+    return "\n".join([
+        "```letibot-tool",
+        json.dumps(fence),
+        "```",
+        FALLBACK_START,
+        f"> {name}: {target} - ok",
+        FALLBACK_END,
+        "",
+    ])
+
+
+def web_run_chunks(model):
+    """`e2e-web-run`: six searches and one page read with thoughts between, as one turn."""
+    cid = "chatcmpl-" + uuid.uuid4().hex[:12]
+    created = int(time.time())
+
+    def wrap(delta, finish=None):
+        return {
+            "id": cid,
+            "object": "chat.completion.chunk",
+            "created": created,
+            "model": model,
+            "choices": [{"index": 0, "delta": delta, "finish_reason": finish}],
+        }
+
+    def search(index, query):
+        return web_run_fence(index, "web_search", query, {"query": query}, f"5 results for {query}\n")
+
+    yield wrap({"role": "assistant", "content": ""})
+    steps = [
+        ("think", WEB_RUN_THOUGHTS[0]),
+        *[("text", search(i + 1, q)) for i, q in enumerate(WEB_RUN_QUERIES[:3])],
+        ("think", WEB_RUN_THOUGHTS[1]),
+        *[("text", search(i + 4, q)) for i, q in enumerate(WEB_RUN_QUERIES[3:])],
+        ("think", WEB_RUN_THOUGHTS[2]),
+        ("text", web_run_fence(7, "web_fetch", "help.example.com/crs520", {"url": "https://help.example.com/crs520"}, "CRS520 cluster guide: 16 x 100G ports\n")),
+        ("text", "The CRS520 takes 16 units at 100G each, one cable per unit.\n"),
+    ]
+    for kind, text in steps:
+        if kind == "think":
+            for piece in chunk_text(text):
+                yield wrap({"reasoning_content": piece})
+        else:
+            yield wrap({"content": text})
+    yield wrap({}, "stop")
+
+
 # ---------------------------------------------------------------- failing models
 
 # What a provider in trouble answers, by HTTP status. `/broke/v1` serves a model named
@@ -2990,6 +3069,9 @@ class Handler(BaseHTTPRequestHandler):
                     live = live or model in HEAD_TURN_LIVE
                     HEAD_TURN_LIVE.discard(model)
                 return self.stream(follow_chunks(model, FOLLOW_TEXT if live else ""))
+            if path.startswith("/head") and "e2e-web-run" in last_user_text(body.get("messages")):
+                if body.get("stream"):
+                    return self.stream(web_run_chunks(model))
             if path.startswith("/head"):
                 fences = requested_fences(body)
                 golden = completion_golden(last_user_text(body.get("messages")).strip())

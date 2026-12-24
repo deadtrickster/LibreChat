@@ -276,6 +276,7 @@ type Seats = {
   mediaPictures: string;
   mediaErrors: string;
   nativeLong: string;
+  webRun: string;
 };
 
 const header = (page: Page) => page.locator('[data-chat-pane-portal="0"] > div').first();
@@ -312,6 +313,35 @@ async function selectTwoNodes(page: Page, attach: boolean) {
     await expect(page.getByTestId('selection-attached')).toBeVisible();
   }
   await page.mouse.move(0, 0);
+}
+
+/** The run's group: its header and, opened, its rail of rows and thoughts. */
+const toolGroup = (page: Page) => page.locator('[data-fold-root]').first();
+
+/** The chat's tool detail level, stored as its own control stores it, then the page re-read. */
+async function setToolDetail(page: Page, level: 'native' | 'detailed' | 'raw') {
+  const id = conversationId(page);
+  await page.evaluate(
+    ([chat, chosen]) =>
+      localStorage.setItem('toolVerbosityByChat', JSON.stringify({ [chat]: chosen })),
+    [id, level],
+  );
+  await page.reload();
+  await expect(page.getByTestId('text-input')).toBeVisible();
+  const button = toolGroup(page).locator('button').first();
+  await expect(button).toHaveAttribute('aria-expanded', level === 'native' ? 'false' : 'true');
+}
+
+/** The tool detail menu: the header's own button on a wide screen, the overflow's row on a phone. */
+async function openToolDetail(page: Page) {
+  const button = page.getByTestId('tool-detail-button');
+  if (await button.isVisible().catch(() => false)) {
+    await button.click();
+  } else {
+    await page.getByTestId('header-overflow-menu').click();
+    await page.getByRole('menuitem', { name: /^Tool detail/ }).click();
+  }
+  await expect(page.getByRole('menuitemradio', { name: /^Detailed/ })).toBeVisible();
 }
 
 /** Open (or close) the one tool row's panel; the shared row's button toggles it. */
@@ -1062,6 +1092,35 @@ const FEATURES: Feature[] = [
     ],
   },
   {
+    id: 'tool-group-collapsed',
+    chat: 'webRun',
+    live: true,
+    cards: {},
+    arrange: (page) => setToolDetail(page, 'native'),
+    surface: toolGroup,
+    layers: chatLayers,
+  },
+  {
+    id: 'tool-group-expanded',
+    chat: 'webRun',
+    live: true,
+    cards: {},
+    arrange: (page) => setToolDetail(page, 'detailed'),
+    surface: toolGroup,
+    layers: chatLayers,
+    // A thought's first sentence cuts to an ellipsis on a narrow rail.
+    allowEllipsis: (page) => [page.getByTestId('thought-preview')],
+  },
+  {
+    id: 'tool-detail-control',
+    chat: 'webRun',
+    live: true,
+    cards: {},
+    arrange: openToolDetail,
+    surface: (page) => page.getByRole('menuitemradio', { name: /^Detailed/ }).locator('..'),
+    layers: chatLayers,
+  },
+  {
     id: 'diff-card',
     chat: 'diff',
     live: true,
@@ -1513,7 +1572,7 @@ test.beforeAll(async ({ browser }) => {
   const existing: APIResponse[] = saved
     ? await Promise.all(Object.values(saved).map((id) => api.get(`/api/convos/${id}`)))
     : [];
-  if (saved && existing.length === 19 && existing.every((res) => res.ok())) {
+  if (saved && existing.length === 31 && existing.every((res) => res.ok())) {
     seats = saved;
     return;
   }
@@ -1769,6 +1828,15 @@ test.beforeAll(async ({ browser }) => {
   const probe = await agentId(s, 'Approval Probe');
   made.nativeApproval = await nativePause(s, probe, 'e2e-approve reflow row');
   made.nativeValue = await nativePause(s, probe, 'e2e-approve-secret reflow row');
+  // A research run: six searches and a page read with thoughts between, on the default seat.
+  await seed(mock, {});
+  made.webRun = await letibotChat(
+    s,
+    DEFAULT_SEATS[0],
+    'web run e2e',
+    'e2e-web-run the crs520',
+    'The CRS520 takes 16 units',
+  );
 
   await seed(mock, {});
   seats = made as Seats;

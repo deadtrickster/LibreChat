@@ -27,6 +27,9 @@ create_user kid@e2e.test Kid kid
 docker exec "$MONGO" mongosh --quiet LibreChat --eval \
 	'db.users.updateOne({email: "alex@e2e.test"}, {$set: {role: "ADMIN"}}).modifiedCount' >/dev/null
 
+# A letibot chat stored the way rc-31 stored it, for the read path that maps old fences.
+"$STAGING_DIR/seed-old-letibot.sh"
+
 # Agents go in through the REST API, as an admin would create them; prints the model spec block.
 specs="$(docker exec -i -e E2E_PASSWORD="$E2E_PASSWORD" "$API" node - <"$STAGING_DIR/seed-agents.mjs")"
 printf '\n%s\n' "$specs" >>"$STAGING_STATE/librechat.yaml"
