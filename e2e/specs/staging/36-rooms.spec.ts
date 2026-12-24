@@ -96,6 +96,8 @@ async function openRooms(page: Page, viewport?: { width: number; height: number 
       .context()
       .addInitScript((value) => localStorage.setItem('color-theme', value), theme);
   }
+  /* A reload returns to the room left open in this tab; these checks start on the list. */
+  await page.evaluate(() => sessionStorage.removeItem('letibot:open-room')).catch(() => undefined);
   await page.goto('/c/new');
   const panel = page.getByTestId('letibot-rooms-panel');
   /* The rail's button only exists once the head has answered who this key is, so wait for it before
@@ -110,6 +112,10 @@ async function openRooms(page: Page, viewport?: { width: number; height: number 
     await expect(item).toBeVisible();
     if (!(await panel.isVisible().catch(() => false))) {
       await item.click();
+    } else {
+      /* A reload already landed on the rooms panel; shut the switcher it was read from. */
+      await page.keyboard.press('Escape');
+      await expect(item).toBeHidden();
     }
   } else {
     const button = page.getByTestId('nav-panel-letibot-rooms');
