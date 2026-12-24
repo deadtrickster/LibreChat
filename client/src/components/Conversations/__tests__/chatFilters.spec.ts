@@ -37,8 +37,8 @@ describe('chatSortAtom', () => {
     localStorage.clear();
   });
 
-  it('orders by importance first by default', () => {
-    expect(DEFAULT_CHAT_SORT).toEqual({ field: 'importance', direction: 'desc' });
+  it('orders by most recent activity by default', () => {
+    expect(DEFAULT_CHAT_SORT).toEqual({ field: 'updatedAt', direction: 'desc' });
     expect(createStore().get(chatSortAtom)).toEqual(DEFAULT_CHAT_SORT);
   });
 
@@ -49,7 +49,7 @@ describe('chatSortAtom', () => {
     expect(store.get(chatFilterCountAtom)).toBe(1);
   });
 
-  it('resets to importance when filters are reset', () => {
+  it('resets to the default order when filters are reset', () => {
     const store = createStore();
     store.set(chatSortAtom, { field: 'title', direction: 'asc' });
     store.set(resetChatFiltersAtom);
