@@ -5,3 +5,4 @@ export * from './events';
 export * from './target';
 export * from './verbs';
 export * from './parts';
+export * from './phrases';
