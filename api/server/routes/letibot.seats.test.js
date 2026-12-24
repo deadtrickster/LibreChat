@@ -299,6 +299,103 @@ describe('POST /api/letibot/seats/{id}/messages', () => {
   });
 });
 
+describe('POST /api/letibot/seats/{id}/todos/answer', () => {
+  const answerUrl = `/api/letibot/seats/${encodeURIComponent(SEAT)}/todos/answer`;
+
+  test("answers a row's question with the user key and relays head-api's reply", async () => {
+    await storeKey();
+    headAnswers(200, {
+      seat: SEAT,
+      content: 'deploy',
+      question: 'which database?',
+      answered: true,
+      already: false,
+      reply: 'the operator chose "sqlite"',
+    });
+    const res = await request(app)
+      .post(answerUrl)
+      .send({ endpoint: ENDPOINT, content: 'deploy', question: 'which database?', choice: 2 })
+      .expect(200);
+    expect(res.body).toEqual({
+      seat: SEAT,
+      content: 'deploy',
+      question: 'which database?',
+      answered: true,
+      already: false,
+      reply: 'the operator chose "sqlite"',
+    });
+    expect(fetchMock.mock.calls[0][0]).toBe(
+      `${HEAD}/seats/${encodeURIComponent(SEAT)}/todos/answer`,
+    );
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({
+      content: 'deploy',
+      question: 'which database?',
+      choice: 2,
+    });
+    expect(fetchMock.mock.calls[0][1].headers.authorization).toBe(`Bearer ${USER_TOKEN}`);
+  });
+
+  test("keeps head-api's no_question refusal and refuses an empty answer itself", async () => {
+    await storeKey();
+    headAnswers(409, {
+      error: { code: 'no_question', message: '`deploy` is not waiting on that question any more' },
+    });
+    const stale = await request(app)
+      .post(answerUrl)
+      .send({ endpoint: ENDPOINT, content: 'deploy', question: 'which database?', text: 'x' })
+      .expect(409);
+    expect(stale.body.error).toEqual({
+      code: 'no_question',
+      message: '`deploy` is not waiting on that question any more',
+    });
+    fetchMock.mockReset();
+    const empty = await request(app)
+      .post(answerUrl)
+      .send({ endpoint: ENDPOINT, content: 'deploy', question: 'which database?' })
+      .expect(400);
+    expect(empty.body.error.code).toBe('invalid_request');
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
+describe('PATCH /api/letibot/seats/{id}/todos', () => {
+  const moveUrl = `/api/letibot/seats/${encodeURIComponent(SEAT)}/todos`;
+
+  test("moves the operator's row and answers 202", async () => {
+    await storeKey();
+    headAnswers(202, {
+      accepted: true,
+      changed: true,
+      seat: SEAT,
+      content: 'write the doc',
+      status: 'completed',
+      by: 'operator',
+    });
+    const res = await request(app)
+      .patch(moveUrl)
+      .send({ endpoint: ENDPOINT, content: 'write the doc', status: 'completed' })
+      .expect(202);
+    expect(res.body).toEqual({
+      accepted: true,
+      changed: true,
+      seat: SEAT,
+      content: 'write the doc',
+      status: 'completed',
+    });
+    expect(fetchMock.mock.calls[0][1].method).toBe('PATCH');
+  });
+
+  test("keeps head-api's not_yours", async () => {
+    await storeKey();
+    headAnswers(403, { error: { code: 'not_yours', message: 'that row was written by `model`' } });
+    const res = await request(app)
+      .patch(moveUrl)
+      .send({ endpoint: ENDPOINT, content: 'deploy', status: 'completed' })
+      .expect(403);
+    expect(res.body.error.code).toBe('not_yours');
+  });
+});
+
 describe('GET /api/letibot/seats/events', () => {
   test('streams the seat frames whole, a DM and a board, with the user key in the header alone', async () => {
     await storeKey();

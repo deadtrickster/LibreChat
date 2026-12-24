@@ -10,6 +10,7 @@ import type {
 
 const mockGet = jest.fn();
 const mockPost = jest.fn();
+const mockPatch = jest.fn();
 const mockEndpoint = jest.fn(() => 'letibot');
 const mockSeatEvents = jest.fn();
 
@@ -21,6 +22,7 @@ jest.mock('librechat-data-provider', () => {
       ...actual.request,
       get: (...args: unknown[]) => mockGet(...args),
       post: (...args: unknown[]) => mockPost(...args),
+      patch: (...args: unknown[]) => mockPatch(...args),
     },
   };
 });
@@ -55,8 +57,12 @@ jest.mock('react-i18next', () => ({
 import LetibotBoardsPanel from '../Boards/Panel';
 import { letibotOpenSeatAtom } from '../Boards/state';
 import {
+  letibotSeatAnswerUrl,
   letibotSeatMessagesUrl,
+  letibotSeatMoveUrl,
   letibotSeatPostUrl,
+  openQuestions,
+  otherWaits,
   letibotSeatTodosUrl,
   letibotSeatsUrl,
 } from '~/data-provider/Letibot/seats';
@@ -127,6 +133,7 @@ function renderPanel() {
 beforeEach(() => {
   mockGet.mockReset();
   mockPost.mockReset();
+  mockPatch.mockReset();
   mockSeatEvents.mockReset();
   mockEndpoint.mockReturnValue('letibot');
   getDefaultStore().set(letibotOpenSeatAtom, null);
@@ -434,4 +441,177 @@ test('a board with more open rows than its previews says how many more', async (
   expect(within(row).getByTestId('letibot-seat-row-count')).toHaveTextContent('3 open rows');
   expect(within(row).getAllByTestId('letibot-seat-open-row')).toHaveLength(2);
   expect(within(row).getByTestId('letibot-seat-more-rows')).toHaveTextContent('and 1 more');
+});
+
+const QUESTION_ROW = todo({
+  content: 'deploy',
+  status: 'pending',
+  needs: [
+    { kind: 'operator', content: 'which database?', options: ['postgres', 'sqlite'] },
+    { kind: 'row', content: 'write the golden' },
+  ],
+});
+
+async function openCcSeat() {
+  renderPanel();
+  fireEvent.click(within(await screen.findByTestId('letibot-seat-row')).getByRole('button'));
+}
+
+test('a row splits its question for the operator from its other waits', () => {
+  expect(openQuestions(QUESTION_ROW)).toEqual([
+    { question: 'which database?', options: ['postgres', 'sqlite'] },
+  ]);
+  expect(otherWaits(QUESTION_ROW)).toEqual([{ kind: 'row', content: 'write the golden' }]);
+  const answered = todo({
+    needs: [{ kind: 'answered', content: 'which database?', reply: 'the operator chose "x"' }],
+  });
+  expect(openQuestions(answered)).toEqual([]);
+  expect(otherWaits(answered)).toEqual([]);
+});
+
+test('an option on the row answers that row by its own route', async () => {
+  answer([seat()], [QUESTION_ROW], []);
+  mockPost.mockResolvedValue({ already: false, reply: 'the operator chose "sqlite"' });
+  await openCcSeat();
+
+  const question = await screen.findByTestId('letibot-seat-question');
+  expect(question).toHaveTextContent('which database?');
+  expect(screen.getByTestId('letibot-seat-todo-needs')).toHaveTextContent(
+    'waiting on: write the golden',
+  );
+  expect(screen.getByTestId('letibot-seat-todo-needs')).not.toHaveTextContent('which database?');
+  const options = within(question).getAllByTestId('letibot-seat-question-option');
+  expect(options.map((o) => o.textContent)).toEqual(['postgres', 'sqlite']);
+  fireEvent.click(options[1]);
+  await waitFor(() => expect(mockPost).toHaveBeenCalledTimes(1));
+  expect(mockPost).toHaveBeenCalledWith(letibotSeatAnswerUrl(CC_SEAT), {
+    endpoint: 'letibot',
+    content: 'deploy',
+    question: 'which database?',
+    choice: 2,
+  });
+});
+
+test("the row's own reply box answers with text, and the DM composer never does", async () => {
+  answer([seat()], [QUESTION_ROW], []);
+  mockPost.mockImplementation((url: string) =>
+    Promise.resolve(url.endsWith('/todos/answer') ? { already: false, reply: 'r' } : { seq: 2 }),
+  );
+  await openCcSeat();
+  await screen.findByTestId('letibot-seat-question');
+
+  /* The DM composer: words that would answer the question go to the thread, never to the row. */
+  fireEvent.change(screen.getByTestId('letibot-seat-input'), { target: { value: 'sqlite' } });
+  fireEvent.click(screen.getByTestId('letibot-seat-send'));
+  await waitFor(() => expect(mockPost).toHaveBeenCalledTimes(1));
+  expect(mockPost).toHaveBeenCalledWith(letibotSeatPostUrl(CC_SEAT), {
+    endpoint: 'letibot',
+    text: 'sqlite',
+  });
+  expect(mockPost).not.toHaveBeenCalledWith(letibotSeatAnswerUrl(CC_SEAT), expect.anything());
+
+  const input = screen.getByTestId('letibot-seat-question-input');
+  expect(screen.getByTestId('letibot-seat-question-send')).toBeDisabled();
+  fireEvent.change(input, { target: { value: '  mysql, please ' } });
+  fireEvent.submit(input.closest('form') as HTMLFormElement);
+  await waitFor(() => expect(mockPost).toHaveBeenCalledTimes(2));
+  expect(mockPost).toHaveBeenLastCalledWith(letibotSeatAnswerUrl(CC_SEAT), {
+    endpoint: 'letibot',
+    content: 'deploy',
+    question: 'which database?',
+    text: 'mysql, please',
+  });
+  await waitFor(() => expect(input).toHaveValue(''));
+});
+
+test("a refused answer shows head-api's own sentence, and a repeat says the reply that stands", async () => {
+  answer([seat()], [QUESTION_ROW], []);
+  mockPost.mockRejectedValueOnce({
+    response: {
+      data: {
+        error: {
+          code: 'no_question',
+          message: '`deploy` is not waiting on that question any more',
+        },
+      },
+    },
+  });
+  await openCcSeat();
+  const question = await screen.findByTestId('letibot-seat-question');
+  fireEvent.click(within(question).getAllByTestId('letibot-seat-question-option')[0]);
+  const error = await screen.findByTestId('letibot-seat-question-error');
+  expect(error).toHaveTextContent('`deploy` is not waiting on that question any more');
+  expect(error).toHaveAttribute('data-code', 'no_question');
+
+  mockPost.mockResolvedValueOnce({ already: true, reply: 'the operator chose "postgres"' });
+  fireEvent.click(within(question).getAllByTestId('letibot-seat-question-option')[0]);
+  expect(await screen.findByTestId('letibot-seat-question-already')).toHaveTextContent(
+    'Already answered: the operator chose "postgres"',
+  );
+  expect(screen.queryByTestId('letibot-seat-question-error')).toBeNull();
+});
+
+test('an answered question shows its reply and no form', async () => {
+  answer(
+    [seat()],
+    [
+      todo({
+        content: 'deploy',
+        needs: [{ kind: 'answered', content: 'which database?', reply: 'the operator chose "x"' }],
+      }),
+    ],
+    [],
+  );
+  await openCcSeat();
+  expect(await screen.findByTestId('letibot-seat-todo-answered')).toHaveTextContent(
+    'Answered: the operator chose "x"',
+  );
+  expect(screen.queryByTestId('letibot-seat-question')).toBeNull();
+  expect(screen.queryByTestId('letibot-seat-todo-needs')).toBeNull();
+});
+
+test("only the operator's row has a tick, and it moves the row by PATCH", async () => {
+  answer(
+    [seat()],
+    [todo({ content: 'write the doc', status: 'pending', by: 'operator' }), todo()],
+    [],
+  );
+  mockPatch.mockResolvedValue({ accepted: true, changed: true });
+  await openCcSeat();
+
+  const rows = await screen.findAllByTestId('letibot-seat-todo-row');
+  expect(within(rows[1]).queryByTestId('letibot-seat-todo-check')).toBeNull();
+  const tick = within(rows[0]).getByTestId('letibot-seat-todo-check');
+  expect(tick).toHaveAttribute('aria-checked', 'false');
+  expect(tick).toHaveAttribute('aria-label', 'Mark done: write the doc');
+  fireEvent.click(tick);
+  await waitFor(() => expect(mockPatch).toHaveBeenCalledTimes(1));
+  expect(mockPatch).toHaveBeenCalledWith(letibotSeatMoveUrl(CC_SEAT), {
+    endpoint: 'letibot',
+    content: 'write the doc',
+    status: 'completed',
+  });
+});
+
+test("a finished row of the operator's reopens, and a refused move says why", async () => {
+  answer([seat()], [todo({ content: 'write the doc', status: 'completed', by: 'operator' })], []);
+  mockPatch.mockRejectedValue({
+    response: { data: { error: { code: 'no_daemon', message: 'no daemon answers for box2' } } },
+  });
+  await openCcSeat();
+
+  const tick = await screen.findByTestId('letibot-seat-todo-check');
+  expect(tick).toHaveAttribute('aria-checked', 'true');
+  expect(tick).toHaveAttribute('aria-label', 'Reopen: write the doc');
+  fireEvent.click(tick);
+  await waitFor(() =>
+    expect(mockPatch).toHaveBeenCalledWith(letibotSeatMoveUrl(CC_SEAT), {
+      endpoint: 'letibot',
+      content: 'write the doc',
+      status: 'pending',
+    }),
+  );
+  expect(await screen.findByTestId('letibot-seat-todo-move-error')).toHaveTextContent(
+    'no daemon answers for box2',
+  );
 });

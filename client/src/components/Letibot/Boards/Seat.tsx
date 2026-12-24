@@ -1,17 +1,30 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ArrowLeft, Loader2 } from 'lucide-react';
-import { Skeleton } from '@librechat/client';
+import { ArrowLeft, Check, Loader2 } from 'lucide-react';
+import { Skeleton, disabledInkClasses } from '@librechat/client';
 import { PanelContent, PanelHeader } from '~/components/ui';
 import { useLocalize } from '~/hooks';
 import type { TranslationKeys } from '~/hooks';
 import { todoStatusLabel } from '~/components/Letibot/Board';
 import {
+  openQuestions,
+  otherWaits,
   seatRefusal,
+  seatTodoIsDone,
+  seatTodoIsMine,
+  useAnswerLetibotSeatTodo,
   useLetibotSeatMessagesQuery,
   useLetibotSeatTodosQuery,
+  useMoveLetibotSeatTodo,
 } from '~/data-provider/Letibot/seats';
-import type { LetibotSeatMessage, LetibotSeatTodo } from '~/data-provider/Letibot/seats';
+import type {
+  LetibotSeatAnswer,
+  LetibotSeatAnswered,
+  LetibotSeatMessage,
+  LetibotSeatQuestion,
+  LetibotSeatTodo,
+} from '~/data-provider/Letibot/seats';
+import { cn } from '~/utils';
 import RoomText from '~/components/Letibot/Rooms/Text';
 import { KIND_LABEL, isOwnLine } from '~/components/Letibot/Rooms/model';
 import SeatComposer from './Composer';
@@ -60,24 +73,217 @@ function needWords(need: { kind: string; content: string }): string {
   return need.content !== '' ? need.content : need.kind;
 }
 
-function TodoRow({ todo }: { todo: LetibotSeatTodo }) {
+/** A route's refusal in its own words, else ours: the operator reads what head-api said. */
+function refusalWords(error: unknown, fallback: string): string {
+  const message = seatRefusal(error).message;
+  return message !== '' ? message : fallback;
+}
+
+/**
+ * One question a row waits on, answered only here: by one of its options or by its own reply box.
+ * Text typed anywhere else, the DM composer included, never reaches this route.
+ */
+function SeatQuestion({
+  endpoint,
+  seatId,
+  todo,
+  question,
+}: {
+  endpoint: string;
+  seatId: string;
+  todo: LetibotSeatTodo;
+  question: LetibotSeatQuestion;
+}) {
   const localize = useLocalize();
-  const finished = todo.status === 'completed' || todo.status === 'cancelled';
+  const answer = useAnswerLetibotSeatTodo(endpoint, seatId);
+  const [text, setText] = useState('');
+  const [settled, setSettled] = useState<LetibotSeatAnswered | null>(null);
+  const busy = answer.isLoading;
+
+  const send = (payload: LetibotSeatAnswer) => {
+    if (busy) {
+      return;
+    }
+    setSettled(null);
+    answer.mutate(payload, {
+      onSuccess: (result) => {
+        setSettled(result);
+        if ('text' in payload) {
+          setText('');
+        }
+      },
+    });
+  };
+
+  const submitText = () => {
+    const words = text.trim();
+    if (words === '') {
+      return;
+    }
+    send({ content: todo.content, question: question.question, text: words });
+  };
+
+  return (
+    <div
+      data-testid="letibot-seat-question"
+      data-question={question.question}
+      className="border-border-medium bg-surface-secondary mt-1 flex min-w-0 flex-col gap-1.5 rounded-lg border p-2"
+    >
+      <p className="text-text-primary text-sm font-medium break-words" dir="auto">
+        {question.question}
+      </p>
+      {question.options.length > 0 && (
+        <div className="flex flex-wrap gap-1.5">
+          {question.options.map((option, index) => (
+            <button
+              key={`${option}-${index}`}
+              type="button"
+              data-testid="letibot-seat-question-option"
+              disabled={busy}
+              onClick={() =>
+                send({ content: todo.content, question: question.question, choice: index + 1 })
+              }
+              className={cn(
+                'border-border-medium text-text-primary hover:bg-surface-hover focus-visible:ring-text-primary',
+                'inline-flex min-h-10 max-w-full items-center rounded-lg border px-2.5 text-left text-sm break-words outline-hidden focus-visible:ring-2 md:min-h-8',
+                disabledInkClasses,
+              )}
+            >
+              {option}
+            </button>
+          ))}
+        </div>
+      )}
+      <form
+        className="flex min-w-0 items-center gap-1.5"
+        onSubmit={(event) => {
+          event.preventDefault();
+          event.stopPropagation();
+          submitText();
+        }}
+      >
+        <input
+          type="text"
+          data-testid="letibot-seat-question-input"
+          value={text}
+          disabled={busy}
+          onChange={(event) => setText(event.target.value)}
+          placeholder={localize('com_ui_letibot_boards_answer_placeholder')}
+          aria-label={localize('com_ui_letibot_boards_answer_label', {
+            question: question.question,
+          })}
+          className="border-border-medium bg-surface-primary text-text-primary placeholder:text-text-secondary min-h-10 min-w-0 flex-1 rounded-lg border px-2 text-sm md:min-h-8"
+        />
+        <button
+          type="submit"
+          data-testid="letibot-seat-question-send"
+          disabled={busy || text.trim() === ''}
+          className={cn(
+            'bg-surface-inverted text-text-inverted hover:bg-surface-inverted-hover focus-visible:ring-text-primary',
+            'inline-flex min-h-10 min-w-10 shrink-0 items-center justify-center gap-1 rounded-lg px-3 text-sm font-medium outline-hidden focus-visible:ring-2 md:min-h-8',
+            disabledInkClasses,
+          )}
+        >
+          {busy && <Loader2 className="size-3 animate-spin" aria-hidden="true" />}
+          {localize(busy ? 'com_ui_letibot_boards_answering' : 'com_ui_letibot_boards_answer')}
+        </button>
+      </form>
+      {answer.isError && (
+        <p
+          data-testid="letibot-seat-question-error"
+          data-code={seatRefusal(answer.error).code}
+          role="status"
+          className="text-status-error text-xs break-words"
+        >
+          {refusalWords(answer.error, localize('com_ui_letibot_boards_answer_failed'))}
+        </p>
+      )}
+      {settled?.already === true && (
+        <p
+          data-testid="letibot-seat-question-already"
+          role="status"
+          className="text-text-secondary text-xs break-words"
+        >
+          {localize('com_ui_letibot_boards_already_answered', { reply: settled.reply })}
+        </p>
+      )}
+    </div>
+  );
+}
+
+function TodoRow({
+  endpoint,
+  seatId,
+  todo,
+}: {
+  endpoint: string;
+  seatId: string;
+  todo: LetibotSeatTodo;
+}) {
+  const localize = useLocalize();
+  const move = useMoveLetibotSeatTodo(endpoint, seatId);
+  const finished = seatTodoIsDone(todo);
+  const mine = seatTodoIsMine(todo);
+  const questions = openQuestions(todo);
+  const waits = otherWaits(todo);
+  const answered = todo.needs.filter((need) => need.kind === 'answered' && need.reply != null);
+
+  const toggle = () => {
+    if (!mine || move.isLoading) {
+      return;
+    }
+    move.mutate({ content: todo.content, status: finished ? 'pending' : 'completed' });
+  };
+
   return (
     <li
       data-testid="letibot-seat-todo-row"
       data-status={todo.status}
       data-by={todo.by}
+      data-mine={mine}
       className="flex items-start gap-2 rounded-lg px-2 py-1.5"
     >
-      <span
-        aria-hidden="true"
-        className={
-          finished
-            ? 'bg-status-success mt-1 inline-block size-2 shrink-0 rounded-full'
-            : 'bg-status-info mt-1 inline-block size-2 shrink-0 rounded-full'
-        }
-      />
+      {mine ? (
+        /* The operator's own row: the same tick the session board and the TUI's `x` give. */
+        <button
+          type="button"
+          role="checkbox"
+          aria-checked={finished}
+          aria-label={localize(
+            finished ? 'com_ui_letibot_boards_reopen' : 'com_ui_letibot_boards_mark_done',
+            { row: todo.content },
+          )}
+          data-testid="letibot-seat-todo-check"
+          disabled={move.isLoading}
+          onClick={toggle}
+          className="focus-visible:ring-text-primary hover:bg-surface-active-alt -my-1 -ml-1 inline-flex size-10 shrink-0 items-center justify-center rounded-full outline-hidden focus-visible:ring-2 md:size-6"
+        >
+          {move.isLoading ? (
+            <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
+          ) : (
+            <span
+              aria-hidden="true"
+              className={cn(
+                'flex size-5 items-center justify-center rounded-full border md:size-4',
+                finished
+                  ? 'bg-status-success border-transparent text-white'
+                  : 'border-border-xheavy',
+              )}
+            >
+              {finished && <Check className="size-3.5" strokeWidth={3} />}
+            </span>
+          )}
+        </button>
+      ) : (
+        <span
+          aria-hidden="true"
+          className={
+            finished
+              ? 'bg-status-success mt-1 inline-block size-2 shrink-0 rounded-full'
+              : 'bg-status-info mt-1 inline-block size-2 shrink-0 rounded-full'
+          }
+        />
+      )}
       <span className="flex min-w-0 flex-1 flex-col gap-0.5">
         <span
           className={
@@ -96,14 +302,43 @@ function TodoRow({ todo }: { todo: LetibotSeatTodo }) {
           {todo.by !== '' && (
             <span data-testid="letibot-seat-todo-by">{byWho(localize, todo.by)}</span>
           )}
-          {todo.needs.length > 0 && (
+          {waits.length > 0 && (
             <span data-testid="letibot-seat-todo-needs" className="text-status-warning min-w-0">
               {localize('com_ui_letibot_todo_waiting_on', {
-                rows: todo.needs.map(needWords).join(', '),
+                rows: waits.map(needWords).join(', '),
               })}
             </span>
           )}
         </span>
+        {answered.map((need) => (
+          <span
+            key={`answered-${need.content}`}
+            data-testid="letibot-seat-todo-answered"
+            className="text-text-secondary min-w-0 text-xs break-words"
+            title={need.content}
+          >
+            {localize('com_ui_letibot_boards_answered', { reply: need.reply ?? '' })}
+          </span>
+        ))}
+        {move.isError && (
+          <span
+            data-testid="letibot-seat-todo-move-error"
+            data-code={seatRefusal(move.error).code}
+            role="status"
+            className="text-status-error min-w-0 text-xs break-words"
+          >
+            {refusalWords(move.error, localize('com_ui_letibot_boards_move_failed'))}
+          </span>
+        )}
+        {questions.map((question) => (
+          <SeatQuestion
+            key={question.question}
+            endpoint={endpoint}
+            seatId={seatId}
+            todo={todo}
+            question={question}
+          />
+        ))}
       </span>
     </li>
   );
@@ -272,7 +507,12 @@ export default function SeatView({
           )}
           <ul data-testid="letibot-seat-todos">
             {rows.map((todo, index) => (
-              <TodoRow key={`${todo.content}-${index}`} todo={todo} />
+              <TodoRow
+                key={`${todo.content}-${index}`}
+                endpoint={endpoint}
+                seatId={seatId}
+                todo={todo}
+              />
             ))}
           </ul>
         </div>
