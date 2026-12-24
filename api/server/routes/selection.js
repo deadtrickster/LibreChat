@@ -10,10 +10,8 @@
  * goes with the message as words, but the session cannot read it on its own.
  */
 const express = require('express');
-const mongoose = require('mongoose');
 const { logger } = require('@librechat/data-schemas');
 const {
-  isLetibotChat,
   fetchLetibotSelection,
   putLetibotSelection,
   clearLetibotSelection,
@@ -22,6 +20,10 @@ const { requireJwtAuth } = require('~/server/middleware');
 const configMiddleware = require('~/server/middleware/config/app');
 const Selection = require('~/server/services/Selection');
 const Collab = require('~/server/services/Collab');
+const { letibotRequest } = require('~/server/services/Selection/letibot');
+const { storeOf } = require('~/server/services/Selection/store');
+const { readContentMessage } = require('~/server/services/Selection/content');
+const { restoreVersion, SelectionEditError } = require('~/server/services/Selection/edit');
 const { getUserKeyValues } = require('~/models');
 
 const router = express.Router({ mergeParams: true });
@@ -54,37 +56,16 @@ const announce = (req, selection) =>
     rev: selection.rev,
   });
 
-/** The person's own letibot chat as a head-api request, or null for any other conversation. */
-async function letibotRequest(req) {
-  const userId = userIdOf(req);
-  const { conversationId } = req.params;
-  const convo = await mongoose.models.Conversation.findOne({ conversationId, user: userId })
-    .select({ endpoint: 1, model: 1 })
-    .lean();
-  if (!convo || !isLetibotChat(req.config, convo.endpoint)) {
-    return null;
-  }
-  const messages = await mongoose.models.Message.find({ conversationId, user: userId })
-    .select({ messageId: 1, text: 1, content: 1, createdAt: 1 })
-    .sort({ createdAt: 1 })
-    .lean();
-  return {
-    appConfig: req.config,
-    userId,
-    endpoint: convo.endpoint,
-    model: convo.model ?? '',
-    messages,
-  };
-}
-
 /**
  * One request: head-api's answer for a letibot chat, this store's otherwise. A head-api that
- * keeps no selection is a downgrade, not a failure.
+ * keeps no selection is a downgrade, not a failure. A route with no remote handler (the
+ * content and restore reads) answers from this server for every chat; the session's own
+ * selection is still the store a restore re-anchors.
  */
 const handle = (local, remote) => async (req, res) => {
   try {
     const target = await letibotRequest(req);
-    if (target) {
+    if (target && remote) {
       const result = await remote(target, req);
       if (result.ok) {
         return res.json(result.selection);
@@ -95,9 +76,9 @@ const handle = (local, remote) => async (req, res) => {
           .json({ error: result.error, ...(result.fence ? { fence: result.fence } : {}) });
       }
       logger.debug(`[selection] head-api keeps no selection (${result.status} ${result.error})`);
-      return res.json({ ...(await local(req)), textOnly: true });
+      return res.json({ ...(await local(req, target)), textOnly: true });
     }
-    res.json(await local(req));
+    res.json(await local(req, target));
   } catch (error) {
     if (error instanceof Selection.SelectionError || error instanceof SelectionEditError) {
       return res.status(error.status).json({ error: error.message });
@@ -182,11 +163,13 @@ router.get(
 /** Restore or Undo: an older version of a diagram becomes the newest. */
 router.post(
   '/:conversationId/restore',
-  handle((req) =>
-    restoreVersion(userIdOf(req), req.params.conversationId, {
-      target: req.body?.target,
-      version: req.body?.version,
-    }),
+  handle((req, target) =>
+    restoreVersion(
+      userIdOf(req),
+      req.params.conversationId,
+      { target: req.body?.target, version: req.body?.version },
+      storeOf(userIdOf(req), req.params.conversationId, target),
+    ),
   ),
 );
 
