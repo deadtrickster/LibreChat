@@ -31,6 +31,7 @@ const notice = (over: Partial<LetibotNotice> = {}): LetibotNotice => ({
   text: 'The provider has not answered for 90 s.',
   since_ms: NOW - 2 * 60_000,
   model: 'e2e-session@staging',
+  follow: null,
   ...over,
 });
 

@@ -1,0 +1,223 @@
+/**
+ * The coordinator's seats in the sidebar: the roster across boxes with each seat's open board rows,
+ * one seat's board, and the operator's direct-message thread with it. Every call is owner-only — a
+ * key without the owner marker gets `not_owner` back and the area is hidden rather than shown empty.
+ *
+ * Reading moves nothing. The live stream is the only thing that marks what the operator's seat has
+ * seen, so it is attached while the Boards panel is open and not after it closes.
+ */
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { apiBaseUrl, request } from 'librechat-data-provider';
+
+/** One row of a seat's board, as head-api's `todos` tool shows it. */
+export type LetibotSeatTodo = {
+  content: string;
+  status: string;
+  by: string;
+  /** The condition that makes the row due, or null for an ordinary row. */
+  when: unknown;
+  /** What the row waits for: another row, a child, a job, the operator, ... */
+  needs: { kind: string; content: string }[];
+};
+
+/** One seat the coordinator knows, across every box: a Claude Code seat or a session. */
+export type LetibotSeat = {
+  id: string;
+  /** The printed `name@box` handle. */
+  name: string;
+  kind: string;
+  box: string;
+  live: boolean;
+  who: string;
+  /** The open board rows; null for a seat whose board is on another box. */
+  open_rows: LetibotSeatTodo[] | null;
+  last_activity_ms: number | null;
+  subagent?: boolean;
+};
+
+/** One line of the operator's DM thread with a seat. */
+export type LetibotSeatMessage = {
+  seq: number;
+  ts: number;
+  author: string;
+  kind: string;
+  to: string | null;
+  thread: number | null;
+  text: string;
+};
+
+export type LetibotSeatsResponse = { seats: LetibotSeat[] };
+export type LetibotSeatTodosResponse = { seat: string; rows: LetibotSeatTodo[] };
+export type LetibotSeatMessagesResponse = { messages: LetibotSeatMessage[]; last_seq: number };
+export type LetibotSeatPosted = { seq: number };
+
+/** How often the roster is asked again while no live stream is open. */
+export const SEATS_POLL_MS = 60_000;
+
+export const letibotSeatsKey = (endpoint: string) => ['letibotSeats', endpoint];
+export const letibotSeatTodosKey = (endpoint: string, seatId: string) => [
+  'letibotSeatTodos',
+  endpoint,
+  seatId,
+];
+export const letibotSeatMessagesKey = (endpoint: string, seatId: string) => [
+  'letibotSeatMessages',
+  endpoint,
+  seatId,
+];
+
+export const letibotSeatsUrl = (endpoint: string, all = false) => {
+  const params = new URLSearchParams({ endpoint });
+  if (all) {
+    params.set('all', '1');
+  }
+  return `${apiBaseUrl()}/api/letibot/seats?${params.toString()}`;
+};
+
+/** A seat id holds a `/` of its own, so it goes in the path percent-encoded. */
+export const letibotSeatTodosUrl = (endpoint: string, seatId: string, all = false) => {
+  const params = new URLSearchParams({ endpoint });
+  if (all) {
+    params.set('all', '1');
+  }
+  return `${apiBaseUrl()}/api/letibot/seats/${encodeURIComponent(seatId)}/todos?${params.toString()}`;
+};
+
+export const letibotSeatMessagesUrl = (
+  endpoint: string,
+  seatId: string,
+  window: { since?: number; last?: number } = {},
+) => {
+  const params = new URLSearchParams({ endpoint });
+  if (window.since != null) {
+    params.set('since', String(window.since));
+  }
+  if (window.last != null) {
+    params.set('last', String(window.last));
+  }
+  return `${apiBaseUrl()}/api/letibot/seats/${encodeURIComponent(seatId)}/messages?${params.toString()}`;
+};
+
+export const letibotSeatPostUrl = (seatId: string) =>
+  `${apiBaseUrl()}/api/letibot/seats/${encodeURIComponent(seatId)}/messages`;
+
+/** The live stream of DMs and board changes; the token rides in the header, never here. */
+export const letibotSeatEventsUrl = (endpoint: string) =>
+  `${apiBaseUrl()}/api/letibot/seats/events?endpoint=${encodeURIComponent(endpoint)}`;
+
+/** A refusal as the route answers it: head-api's own code and sentence, or ours under the same shape. */
+export type LetibotSeatRefusal = { code: string; message: string };
+
+/** The code and sentence of a failed seats call, from the body the route wrote. */
+export function seatRefusal(error: unknown): LetibotSeatRefusal {
+  const body = (error as { response?: { data?: { error?: unknown } } } | null)?.response?.data
+    ?.error as LetibotSeatRefusal | string | undefined;
+  if (typeof body === 'string') {
+    return { code: '', message: body.trim() };
+  }
+  const code = typeof body?.code === 'string' ? body.code : '';
+  const message = typeof body?.message === 'string' ? body.message : '';
+  return { code, message };
+}
+
+export async function fetchLetibotSeats(endpoint: string): Promise<LetibotSeatsResponse> {
+  const response: { seats?: LetibotSeat[] } = await request.get(letibotSeatsUrl(endpoint));
+  return { seats: response?.seats ?? [] };
+}
+
+export async function fetchLetibotSeatTodos(
+  endpoint: string,
+  seatId: string,
+): Promise<LetibotSeatTodosResponse> {
+  const response: { seat?: string; rows?: LetibotSeatTodo[] } = await request.get(
+    letibotSeatTodosUrl(endpoint, seatId),
+  );
+  return { seat: response?.seat ?? seatId, rows: response?.rows ?? [] };
+}
+
+export async function fetchLetibotSeatMessages(
+  endpoint: string,
+  seatId: string,
+  window: { since?: number; last?: number } = {},
+): Promise<LetibotSeatMessagesResponse> {
+  const response: { messages?: LetibotSeatMessage[]; last_seq?: number } = await request.get(
+    letibotSeatMessagesUrl(endpoint, seatId, window),
+  );
+  return {
+    messages: response?.messages ?? [],
+    last_seq: typeof response?.last_seq === 'number' ? response.last_seq : 0,
+  };
+}
+
+export async function postLetibotSeatMessage(
+  endpoint: string,
+  seatId: string,
+  text: string,
+): Promise<LetibotSeatPosted> {
+  const response: { seq?: number } = await request.post(letibotSeatPostUrl(seatId), {
+    endpoint,
+    text,
+  });
+  return { seq: typeof response?.seq === 'number' ? response.seq : 0 };
+}
+
+/** Every seat the coordinator knows, with its live state and open board rows. */
+export function useLetibotSeatsQuery(
+  endpoint: string | null | undefined,
+  options: { enabled?: boolean } = {},
+) {
+  return useQuery({
+    queryKey: letibotSeatsKey(endpoint ?? ''),
+    queryFn: () => fetchLetibotSeats(endpoint as string),
+    enabled: Boolean(endpoint) && options.enabled !== false,
+    retry: false,
+    refetchOnWindowFocus: true,
+    refetchInterval: SEATS_POLL_MS,
+  });
+}
+
+/** One seat's board as the `todos` tool shows it. */
+export function useLetibotSeatTodosQuery(
+  endpoint: string | null | undefined,
+  seatId: string | null,
+  options: { enabled?: boolean } = {},
+) {
+  return useQuery({
+    queryKey: letibotSeatTodosKey(endpoint ?? '', seatId ?? ''),
+    queryFn: () => fetchLetibotSeatTodos(endpoint as string, seatId as string),
+    enabled: Boolean(endpoint) && Boolean(seatId) && options.enabled !== false,
+    retry: false,
+    refetchOnWindowFocus: true,
+  });
+}
+
+/** The operator's DM thread with one seat, oldest first. */
+export function useLetibotSeatMessagesQuery(
+  endpoint: string | null | undefined,
+  seatId: string | null,
+  options: { enabled?: boolean } = {},
+) {
+  return useQuery({
+    queryKey: letibotSeatMessagesKey(endpoint ?? '', seatId ?? ''),
+    queryFn: () => fetchLetibotSeatMessages(endpoint as string, seatId as string, { last: 100 }),
+    enabled: Boolean(endpoint) && Boolean(seatId) && options.enabled !== false,
+    retry: false,
+  });
+}
+
+/** Say one DM to a seat. The author is the operator: head-api's seat is the operator's own. */
+export function usePostLetibotSeatMessage(
+  endpoint: string | null | undefined,
+  seatId: string | null,
+) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (text: string) =>
+      postLetibotSeatMessage(endpoint as string, seatId as string, text),
+    onSuccess: () => {
+      queryClient.invalidateQueries({
+        queryKey: letibotSeatMessagesKey(endpoint ?? '', seatId ?? ''),
+      });
+    },
+  });
+}
