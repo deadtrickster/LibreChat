@@ -24,15 +24,26 @@ export default function SkillList({ skills, activeSkillId, isFiltered = false }:
   const activeFile = searchParams.get('file');
   const [expandedSkillId, setExpandedSkillId] = useState<string | null>(activeSkillId ?? null);
 
-  if (skills.length === 0 && isFiltered) {
-    return (
-      <EmptyState
-        icon={SectionIcons.skills}
-        title={localize('com_ui_no_results_found')}
-        description={localize('com_ui_no_skills_match')}
-      />
-    );
-  }
+  return (
+    <div className="flex flex-col gap-px">
+      {/* Section header */}
+      <div className="flex items-center justify-between px-2 pb-2">
+        <button
+          type="button"
+          onClick={() => onSectionOpenChange(!sectionOpen)}
+          className="touch:min-h-10 flex cursor-pointer items-center gap-1.5"
+          aria-expanded={sectionOpen}
+        >
+          <ChevronRight
+            className={cn(
+              'text-text-secondary size-3 shrink-0 transition-transform duration-200',
+              sectionOpen ? 'rotate-90' : 'rtl:rotate-180',
+            )}
+            aria-hidden="true"
+          />
+          <span className="text-text-secondary text-xs">{localize('com_ui_my_skills')}</span>
+        </button>
+      </div>
 
   if (skills.length === 0) {
     return (
