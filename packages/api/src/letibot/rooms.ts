@@ -21,6 +21,8 @@
 import { logger } from '@librechat/data-schemas';
 import type { AppConfig } from '@librechat/data-schemas';
 import type { LetibotHeadAnswer, LetibotHeadDeps, LetibotRefusal } from './target';
+import { parseSeatCapability } from './seats';
+import type { LetibotSeatCapability } from './seats';
 import {
   isPresent,
   letibotHeadCall as headCall,
@@ -46,7 +48,7 @@ export type LetibotRoom = {
 };
 
 /** A live seat as `GET {baseURL}/rooms/who` lists it: the handle a dm is addressed to and what it is doing. */
-export type LetibotSeat = {
+export type LetibotRoomSeat = LetibotSeatCapability & {
   name: string;
   id: string;
   seat_id: string;
@@ -71,6 +73,25 @@ export type LetibotRoomMessage = {
   to: string | null;
   thread: number | null;
   text: string;
+  /** The rows, asks and evidence the line is about; head-api leaves out the room's own kinds. */
+  refs?: LetibotRoomRef[];
+  reactions?: LetibotRoomReaction[];
+  /** Present when the line is pinned. */
+  pinned?: LetibotRoomPinMark;
+};
+
+export type LetibotRoomRef = { kind: string; id: string };
+export type LetibotRoomReaction = { emoji: string; count: number; by: string[]; mine: boolean };
+export type LetibotRoomPinMark = { by: string; ms: number };
+
+/** One pinned line, as `GET {baseURL}/rooms/{room}/pins` lists it, newest pin first. */
+export type LetibotRoomPin = {
+  seq: number;
+  by: string;
+  ms: number;
+  author: string;
+  ts: number;
+  text: string;
 };
 
 /** A refusal with the code the client may name and the sentence it shows. */
@@ -79,7 +100,7 @@ export type LetibotRoomsFailure = { ok: false; status: number; code: string; mes
 export type LetibotRoomsResult = { ok: true; rooms: LetibotRoom[] } | LetibotRoomsFailure;
 
 export type LetibotRoomWhoResult =
-  | { ok: true; you: string; seats: LetibotSeat[] }
+  | { ok: true; you: string; seats: LetibotRoomSeat[] }
   | LetibotRoomsFailure;
 
 export type LetibotRoomReadResult =
@@ -87,6 +108,33 @@ export type LetibotRoomReadResult =
   | LetibotRoomsFailure;
 
 export type LetibotRoomPostResult = { ok: true; seq: number } | LetibotRoomsFailure;
+
+export type LetibotRoomPinsResult = { ok: true; pins: LetibotRoomPin[] } | LetibotRoomsFailure;
+
+export type LetibotRoomPinResult =
+  | { ok: true; room: string; seq: number; pinned: boolean }
+  | LetibotRoomsFailure;
+
+export type LetibotRoomReactResult =
+  | { ok: true; room: string; seq: number; reactions: LetibotRoomReaction[] }
+  | LetibotRoomsFailure;
+
+export interface LetibotRoomMarkRequest extends LetibotRoomsRequest {
+  room: string;
+  seq: unknown;
+  /** Absent is on: a pin or a reaction is added unless the body says false. */
+  on?: unknown;
+}
+
+export interface LetibotRoomReactRequest extends LetibotRoomMarkRequest {
+  emoji: unknown;
+}
+
+export interface LetibotRoomSearchRequest extends LetibotRoomsRequest {
+  room: string;
+  q: unknown;
+  last?: number | string;
+}
 
 /** The opened live stream: head-api's own SSE response, still streaming. */
 export type LetibotRoomStreamResult = { ok: true; response: Response } | LetibotRoomsFailure;
@@ -231,7 +279,7 @@ function parseRoom(value: unknown): LetibotRoom | null {
   return room;
 }
 
-function parseSeat(value: unknown): LetibotSeat | null {
+function parseSeat(value: unknown): LetibotRoomSeat | null {
   if (typeof value !== 'object' || value === null) {
     return null;
   }
@@ -250,6 +298,7 @@ function parseSeat(value: unknown): LetibotSeat | null {
     label: text('label'),
     doing: text('doing'),
     box: text('box'),
+    ...parseSeatCapability(row),
   };
 }
 
@@ -271,7 +320,7 @@ function parseRoomMessage(value: unknown): LetibotRoomMessage | null {
     return null;
   }
   const thread = wholeNumber(row.thread);
-  return {
+  const message: LetibotRoomMessage = {
     seq,
     ts: count(row.ts),
     author: isPresent(row.author) ? (row.author as string) : '',
@@ -279,6 +328,72 @@ function parseRoomMessage(value: unknown): LetibotRoomMessage | null {
     to: isPresent(row.to) ? (row.to as string) : null,
     thread,
     text: isPresent(row.text) ? (row.text as string) : '',
+  };
+  const refs = parseRefs(row.refs);
+  if (refs.length > 0) {
+    message.refs = refs;
+  }
+  const reactions = parseReactions(row.reactions);
+  if (reactions.length > 0) {
+    message.reactions = reactions;
+  }
+  const pinned = row.pinned as { by?: unknown; ms?: unknown } | null | undefined;
+  if (typeof pinned === 'object' && pinned !== null) {
+    message.pinned = {
+      by: isPresent(pinned.by) ? (pinned.by as string).trim() : '',
+      ms: count(pinned.ms),
+    };
+  }
+  return message;
+}
+
+function parseRefs(value: unknown): LetibotRoomRef[] {
+  if (!Array.isArray(value)) {
+    return [];
+  }
+  return value
+    .filter((ref): ref is Record<string, unknown> => typeof ref === 'object' && ref !== null)
+    .filter((ref) => isPresent(ref.kind) && isPresent(ref.id))
+    .map((ref) => ({ kind: (ref.kind as string).trim(), id: (ref.id as string).trim() }));
+}
+
+function parseReactions(value: unknown): LetibotRoomReaction[] {
+  if (!Array.isArray(value)) {
+    return [];
+  }
+  return value
+    .filter((r): r is Record<string, unknown> => typeof r === 'object' && r !== null)
+    .filter((r) => isPresent(r.emoji))
+    .map((r) => {
+      const by = Array.isArray(r.by)
+        ? r.by.filter((who): who is string => typeof who === 'string')
+        : [];
+      return {
+        emoji: (r.emoji as string).trim(),
+        count: wholeNumber(r.count) ?? by.length,
+        by,
+        mine: r.mine === true,
+      };
+    })
+    .filter((r) => r.count > 0);
+}
+
+function parsePin(value: unknown): LetibotRoomPin | null {
+  if (typeof value !== 'object' || value === null) {
+    return null;
+  }
+  const row = value as Record<string, unknown>;
+  const seq = wholeNumber(row.seq);
+  if (seq === null) {
+    return null;
+  }
+  return {
+    seq,
+    by: isPresent(row.by) ? (row.by as string).trim() : '',
+    ms: count(row.ms),
+    author: isPresent(row.author) ? (row.author as string) : '',
+    ts: count(row.ts),
+    text: typeof row.text === 'string' ? row.text : '',
   };
 }
 
@@ -441,7 +556,7 @@ export async function fetchLetibotRoomWho(
   }
   const data = answer.data as { you?: unknown; seats?: unknown } | null;
   const seats = Array.isArray(data?.seats)
-    ? data.seats.map(parseSeat).filter((seat): seat is LetibotSeat => seat !== null)
+    ? data.seats.map(parseSeat).filter((seat): seat is LetibotRoomSeat => seat !== null)
     : [];
   return { ok: true, you: isPresent(data?.you) ? (data?.you as string) : '', seats };
 }
@@ -589,4 +704,171 @@ export function splitSseFrames(buffer: string): { frames: string[]; rest: string
   const rest = parts.pop() ?? '';
   const frames = parts.filter((frame) => frame.trim() !== '');
   return { frames, rest };
+}
+
+/** The most bytes an emoji may be, as head-api counts them. */
+export const MAX_EMOJI_BYTES = 16;
+/** The longest search a route passes on. */
+export const MAX_SEARCH_LENGTH = 200;
+
+/** A line's `seq` from a body, or the refusal naming it. */
+function seqRefusal(seq: unknown): LetibotRoomsFailure | null {
+  return wholeNumber(seq) === null || wholeNumber(seq) === 0
+    ? failure(400, 'bad_request', 'seq must be a line number')
+    : null;
+}
+
+/** An emoji is 1-16 bytes with no whitespace: anything else is not one. */
+export function emojiRefusal(emoji: unknown): LetibotRoomsFailure | null {
+  if (typeof emoji !== 'string') {
+    return failure(400, 'bad_emoji', 'an emoji is 1 to 16 bytes with no spaces');
+  }
+  const bytes = new TextEncoder().encode(emoji).length;
+  if (bytes === 0 || bytes > MAX_EMOJI_BYTES || /\s/.test(emoji)) {
+    return failure(400, 'bad_emoji', 'an emoji is 1 to 16 bytes with no spaces');
+  }
+  return null;
+}
+
+const markOn = (on: unknown): boolean => on !== false;
+
+/** `{baseURL}/rooms/{room}/<tail>`: the room percent-encoded, as the messages route names it. */
+const roomUrl = (baseURL: string, room: string, tail: string): string =>
+  `${baseURL}/rooms/${encodeURIComponent(roomPath(room))}/${tail}`;
+
+/** One room call that answers JSON, or our refusal for a head that did not answer. */
+async function roomCall(
+  deps: LetibotHeadDeps,
+  request: LetibotRoomsRequest,
+  url: (baseURL: string) => string,
+  init: { method: 'GET' | 'POST'; body?: Record<string, unknown> },
+): Promise<{ ok: true; data: unknown } | LetibotRoomsFailure> {
+  const target = await resolveTarget(deps, request);
+  if (!target.ok) {
+    return targetFailure(target);
+  }
+  const answer: LetibotHeadAnswer | null = await headCall(
+    deps,
+    target.apiKey,
+    url(target.baseURL),
+    init,
+  );
+  if (answer === null) {
+    return failure(502, 'head_unreachable', 'letibot head-api is unreachable');
+  }
+  if (answer.status !== 200 && answer.status !== 201) {
+    return headFailure(answer.status, answer.data);
+  }
+  return { ok: true, data: answer.data };
+}
+
+/** The room's pinned lines, newest pin first. */
+export async function fetchLetibotRoomPins(
+  deps: LetibotHeadDeps,
+  request: LetibotRoomsRequest & { room: string },
+): Promise<LetibotRoomPinsResult> {
+  const room = roomPathRefusal(request.room);
+  if (room !== null) {
+    return room;
+  }
+  const answer = await roomCall(deps, request, (base) => roomUrl(base, request.room, 'pins'), {
+    method: 'GET',
+  });
+  if (!answer.ok) {
+    return answer;
+  }
+  const list = (answer.data as { pins?: unknown } | null)?.pins;
+  const pins = Array.isArray(list)
+    ? list.map(parsePin).filter((pin): pin is LetibotRoomPin => pin !== null)
+    : [];
+  return { ok: true, pins };
+}
+
+/** Pin a line in its room, or take the pin off (`on: false`). */
+export async function pinLetibotRoomLine(
+  deps: LetibotHeadDeps,
+  request: LetibotRoomMarkRequest,
+): Promise<LetibotRoomPinResult> {
+  const refusal = roomPathRefusal(request.room) ?? seqRefusal(request.seq);
+  if (refusal !== null) {
+    return refusal;
+  }
+  const seq = wholeNumber(request.seq) as number;
+  const on = markOn(request.on);
+  const answer = await roomCall(deps, request, (base) => roomUrl(base, request.room, 'pins'), {
+    method: 'POST',
+    body: { seq, on },
+  });
+  if (!answer.ok) {
+    return answer;
+  }
+  const data = (answer.data ?? {}) as { room?: unknown; pinned?: unknown };
+  return {
+    ok: true,
+    room: isPresent(data.room) ? (data.room as string) : roomPath(request.room),
+    seq,
+    pinned: typeof data.pinned === 'boolean' ? data.pinned : on,
+  };
+}
+
+/** Add the operator's reaction to a line, or take it back (`on: false`). */
+export async function reactLetibotRoomLine(
+  deps: LetibotHeadDeps,
+  request: LetibotRoomReactRequest,
+): Promise<LetibotRoomReactResult> {
+  const refusal =
+    roomPathRefusal(request.room) ?? seqRefusal(request.seq) ?? emojiRefusal(request.emoji);
+  if (refusal !== null) {
+    return refusal;
+  }
+  const seq = wholeNumber(request.seq) as number;
+  const answer = await roomCall(deps, request, (base) => roomUrl(base, request.room, 'reactions'), {
+    method: 'POST',
+    body: { seq, emoji: request.emoji as string, on: markOn(request.on) },
+  });
+  if (!answer.ok) {
+    return answer;
+  }
+  const data = (answer.data ?? {}) as { room?: unknown; reactions?: unknown };
+  return {
+    ok: true,
+    room: isPresent(data.room) ? (data.room as string) : roomPath(request.room),
+    seq,
+    reactions: parseReactions(data.reactions),
+  };
+}
+
+/** The room's lines that hold `q`, newest first: the log is searched, not only the ring. */
+export async function searchLetibotRoom(
+  deps: LetibotHeadDeps,
+  request: LetibotRoomSearchRequest,
+): Promise<LetibotRoomReadResult> {
+  const room = roomPathRefusal(request.room);
+  if (room !== null) {
+    return room;
+  }
+  const q = typeof request.q === 'string' ? request.q.trim() : '';
+  if (q === '' || q.length > MAX_SEARCH_LENGTH) {
+    return failure(400, 'invalid_query', `q is 1 to ${MAX_SEARCH_LENGTH} characters`);
+  }
+  const query = readQueryRefusal({ last: request.last });
+  if (query !== null) {
+    return query;
+  }
+  const params = new URLSearchParams({ q });
+  const last = wholeNumber(request.last);
+  if (last !== null) {
+    params.set('last', String(last));
+  }
+  const answer = await roomCall(
+    deps,
+    request,
+    (base) => roomUrl(base, request.room, `search?${params.toString()}`),
+    { method: 'GET' },
+  );
+  if (!answer.ok) {
+    return answer;
+  }
+  const { messages, lastSeq } = parseRoomMessages(answer.data);
+  return { ok: true, messages, lastSeq };
 }

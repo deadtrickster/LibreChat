@@ -54,6 +54,11 @@ const {
   fetchLetibotSeatTodos,
   readLetibotSeatMessages,
   postLetibotSeatMessage,
+  fileLetibotSeatTodo,
+  fetchLetibotRoomPins,
+  pinLetibotRoomLine,
+  reactLetibotRoomLine,
+  searchLetibotRoom,
   openLetibotSeatEvents,
   splitSseFrames,
   isLetibotEndpoint,
@@ -1003,6 +1008,57 @@ router.post('/rooms/:room/messages', requireJwtAuth, configMiddleware, async (re
   return result.ok ? res.status(201).json({ seq: result.seq }) : codedFailure(res, result);
 });
 
+/** The room's pinned lines, newest pin first. */
+router.get('/rooms/:room/pins', requireJwtAuth, configMiddleware, async (req, res) => {
+  const result = await fetchLetibotRoomPins(letibotDeps(), {
+    ...roomRequest(req),
+    room: req.params.room,
+  });
+  return result.ok ? res.json({ pins: result.pins }) : codedFailure(res, result);
+});
+
+/** Pin a line, or take the pin off with `on: false`. The pin is the room's, said as the operator. */
+router.post('/rooms/:room/pins', requireJwtAuth, configMiddleware, async (req, res) => {
+  const body = req.body ?? {};
+  const result = await pinLetibotRoomLine(letibotDeps(), {
+    ...roomRequest(req),
+    room: req.params.room,
+    seq: body.seq,
+    on: body.on,
+  });
+  return result.ok
+    ? res.json({ room: result.room, seq: result.seq, pinned: result.pinned })
+    : codedFailure(res, result);
+});
+
+/** The operator's reaction on a line, added or taken back. */
+router.post('/rooms/:room/reactions', requireJwtAuth, configMiddleware, async (req, res) => {
+  const body = req.body ?? {};
+  const result = await reactLetibotRoomLine(letibotDeps(), {
+    ...roomRequest(req),
+    room: req.params.room,
+    seq: body.seq,
+    emoji: body.emoji,
+    on: body.on,
+  });
+  return result.ok
+    ? res.json({ room: result.room, seq: result.seq, reactions: result.reactions })
+    : codedFailure(res, result);
+});
+
+/** The room's lines that hold `q`, newest first. A read: it moves nothing. */
+router.get('/rooms/:room/search', requireJwtAuth, configMiddleware, async (req, res) => {
+  const result = await searchLetibotRoom(letibotDeps(), {
+    ...roomRequest(req),
+    room: req.params.room,
+    q: req.query.q,
+    last: req.query.last,
+  });
+  return result.ok
+    ? res.json({ messages: result.messages, last_seq: result.lastSeq })
+    : codedFailure(res, result);
+});
+
 /**
  * The live rooms: one `message` event per line said in the operator's rooms, forwarded from head-api
  * with that user's own head-api key, which never reaches the browser. A frame is forwarded whole, so
@@ -1066,6 +1122,24 @@ router.get('/seats/:id/todos', requireJwtAuth, configMiddleware, async (req, res
     all: req.query.all,
   });
   return result.ok ? res.json({ seat: result.seat, rows: result.rows }) : codedFailure(res, result);
+});
+
+/**
+ * File one row on a seat's board as the operator. With `room` and `seq` head-api names the line in
+ * the row and answers in that line's thread with a ref to the row, so the two link both ways.
+ */
+router.post('/seats/:id/todos', requireJwtAuth, configMiddleware, async (req, res) => {
+  const body = req.body ?? {};
+  const result = await fileLetibotSeatTodo(letibotDeps(), {
+    ...roomRequest(req),
+    seatId: req.params.id,
+    content: body.content,
+    room: body.room,
+    seq: body.seq,
+  });
+  return result.ok
+    ? res.status(201).json({ seat: result.seat, content: result.content, line_seq: result.lineSeq })
+    : codedFailure(res, result);
 });
 
 router.get('/seats/:id/messages', requireJwtAuth, configMiddleware, async (req, res) => {

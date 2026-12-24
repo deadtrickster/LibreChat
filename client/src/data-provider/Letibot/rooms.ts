@@ -11,6 +11,7 @@
  */
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiBaseUrl, request } from 'librechat-data-provider';
+import type { LetibotSeatCapability } from './capability';
 
 /** A room the operator's seat may read, with the counts a sidebar row shows. */
 export type LetibotRoom = {
@@ -29,7 +30,7 @@ export type LetibotRoom = {
 };
 
 /** A live seat the operator can dm: `name` is its `name@box` handle, which a dm's `to` takes. */
-export type LetibotSeat = {
+export type LetibotSeat = LetibotSeatCapability & {
   name: string;
   id: string;
   seat_id: string;
@@ -55,7 +56,37 @@ export type LetibotRoomMessage = {
   to: string | null;
   thread: number | null;
   text: string;
+  /** The rows, asks and evidence the line is about. */
+  refs?: LetibotRoomRef[];
+  reactions?: LetibotReaction[];
+  /** Present when the line is pinned in its room. */
+  pinned?: { by: string; ms: number };
 };
+
+/** One thing a line points at: `todo` (`<seat id>#<row>`), `queue`, `ask` or `evidence`. */
+export type LetibotRoomRef = { kind: string; id: string };
+
+/** One reaction on a line: who gave it, and whether the operator did. */
+export type LetibotReaction = { emoji: string; count: number; by: string[]; mine: boolean };
+
+/** One pinned line, newest pin first. */
+export type LetibotRoomPin = {
+  seq: number;
+  by: string;
+  ms: number;
+  author: string;
+  ts: number;
+  text: string;
+};
+
+/** The reactions a line menu offers in one tap. */
+export const QUICK_REACTIONS = [
+  '\u{1F44D}',
+  '\u2705',
+  '\u{1F440}',
+  '\u2764\uFE0F',
+  '\u2753',
+] as const;
 
 export type LetibotRoomsResponse = { rooms: LetibotRoom[] };
 export type LetibotRoomMessagesResponse = { messages: LetibotRoomMessage[]; last_seq: number };
@@ -116,6 +147,37 @@ export const letibotRoomMessagesUrl = (
 
 export const letibotRoomPostUrl = (room: string) =>
   `${apiBaseUrl()}/api/letibot/rooms/${encodeURIComponent(room)}/messages`;
+
+export const letibotRoomPinsKey = (endpoint: string, room: string) => [
+  'letibotRoomMessages',
+  endpoint,
+  room,
+  'pins',
+];
+
+export const letibotRoomSearchKey = (endpoint: string, room: string, q: string) => [
+  'letibotRoomSearch',
+  endpoint,
+  room,
+  q,
+];
+
+const roomStem = (room: string) => `${apiBaseUrl()}/api/letibot/rooms/${encodeURIComponent(room)}`;
+
+export const letibotRoomPinsUrl = (endpoint: string, room: string) =>
+  `${roomStem(room)}/pins?endpoint=${encodeURIComponent(endpoint)}`;
+
+export const letibotRoomPinPostUrl = (room: string) => `${roomStem(room)}/pins`;
+
+export const letibotRoomReactionsUrl = (room: string) => `${roomStem(room)}/reactions`;
+
+/** How many hits a search shows. */
+export const ROOM_SEARCH_PAGE = 50;
+
+export const letibotRoomSearchUrl = (endpoint: string, room: string, q: string) => {
+  const params = new URLSearchParams({ endpoint, q, last: String(ROOM_SEARCH_PAGE) });
+  return `${roomStem(room)}/search?${params.toString()}`;
+};
 
 /** The live stream of every line said in these rooms; the token rides in the header, never here. */
 export const letibotRoomEventsUrl = (endpoint: string) =>
@@ -278,6 +340,91 @@ export function usePostLetibotRoomMessage(endpoint: string | null | undefined, r
       // The line is in every room view at once: the row here, and the count in the list.
       queryClient.invalidateQueries({ queryKey: ['letibotRoomMessages', endpoint, room] });
       queryClient.invalidateQueries({ queryKey: letibotRoomsKey(endpoint ?? '') });
+    },
+  });
+}
+
+/** A `todo` ref's id is `<seat id>#<row words>`; the seat id never holds a `#`. */
+export function todoRefParts(id: string): { seatId: string; content: string } | null {
+  const at = id.indexOf('#');
+  if (at <= 0) {
+    return null;
+  }
+  return { seatId: id.slice(0, at), content: id.slice(at + 1) };
+}
+
+export async function fetchLetibotRoomPins(
+  endpoint: string,
+  room: string,
+): Promise<{ pins: LetibotRoomPin[] }> {
+  const response: { pins?: LetibotRoomPin[] } = await request.get(
+    letibotRoomPinsUrl(endpoint, room),
+  );
+  return { pins: response?.pins ?? [] };
+}
+
+export async function searchLetibotRoom(
+  endpoint: string,
+  room: string,
+  q: string,
+): Promise<LetibotRoomMessagesResponse> {
+  const response: { messages?: LetibotRoomMessage[]; last_seq?: number } = await request.get(
+    letibotRoomSearchUrl(endpoint, room, q),
+  );
+  return {
+    messages: response?.messages ?? [],
+    last_seq: typeof response?.last_seq === 'number' ? response.last_seq : 0,
+  };
+}
+
+/** The room's pinned lines, newest pin first. A head without pins answers 404: no strip. */
+export function useLetibotRoomPinsQuery(
+  endpoint: string | null | undefined,
+  room: string | null,
+  options: { enabled?: boolean } = {},
+) {
+  return useQuery({
+    queryKey: letibotRoomPinsKey(endpoint ?? '', room ?? ''),
+    queryFn: () => fetchLetibotRoomPins(endpoint as string, room as string),
+    enabled: Boolean(endpoint) && Boolean(room) && options.enabled !== false,
+    retry: false,
+  });
+}
+
+/** The room's lines that hold `q`, newest first; the log is searched, not only what is loaded. */
+export function useLetibotRoomSearchQuery(
+  endpoint: string | null | undefined,
+  room: string | null,
+  q: string,
+) {
+  return useQuery({
+    queryKey: letibotRoomSearchKey(endpoint ?? '', room ?? '', q),
+    queryFn: () => searchLetibotRoom(endpoint as string, room as string, q),
+    enabled: Boolean(endpoint) && Boolean(room) && q.trim() !== '',
+    retry: false,
+  });
+}
+
+/** Pin or unpin a line. The pin is the room's: every reader of the room sees it. */
+export function usePinLetibotRoomLine(endpoint: string | null | undefined, room: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ seq, on }: { seq: number; on: boolean }) =>
+      request.post(letibotRoomPinPostUrl(room), { endpoint, seq, on }) as Promise<unknown>,
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['letibotRoomMessages', endpoint, room] });
+    },
+  });
+}
+
+/** Add or take back the operator's reaction on a line. */
+export function useReactLetibotRoomLine(endpoint: string | null | undefined, room: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ seq, emoji, on }: { seq: number; emoji: string; on: boolean }) =>
+      request.post(letibotRoomReactionsUrl(room), { endpoint, seq, emoji, on }) as Promise<unknown>,
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['letibotRoomMessages', endpoint, room] });
     },
   });
 }
