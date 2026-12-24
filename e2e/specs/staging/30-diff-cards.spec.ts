@@ -258,6 +258,12 @@ const FEATURES: Feature[] = [
     surface: diffCards,
   },
   {
+    // The default detail level: the run stays folded and its diffs sit under its sentence.
+    id: 'diff-folded',
+    chat: 'edit',
+    surface: (page) => page.getByTestId('tool-group-diffs').first(),
+  },
+  {
     id: 'diff-write',
     chat: 'write',
     arrange: openDiffRows,
@@ -498,6 +504,40 @@ test('a diff card shows what the golden says, and its summary jumps back to it',
     await s.page.getByTestId('file-change-row').first().click();
     await expect(target).toHaveAttribute('data-open', 'true');
     await expect(target.getByTestId('file-diff-header')).toBeFocused();
+    await expectAlive(s);
+  } finally {
+    await mock.dispose();
+    await close(s);
+  }
+});
+
+test('a folded run shows its diffs under its sentence, and its open rows show them', async ({
+  browser,
+}) => {
+  const mock = await pwRequest.newContext({ baseURL: MOCK });
+  await reset(mock);
+  const s = await open(browser, 'alex');
+  try {
+    const { tool } = GOLDENS.edit;
+    const paths = tool.edits.map((edit) => edit.path);
+    await openChat(s, seats!.edit);
+    const header = s.page.locator('[data-fold-root]').first().locator('button').first();
+    await expect(header).toHaveAttribute('aria-expanded', 'false');
+    const folded = s.page.getByTestId('tool-group-diffs');
+    await expect(folded).toBeVisible();
+    const cards = folded.getByTestId('file-diff');
+    await expect(cards).toHaveCount(paths.length);
+    expect(
+      await cards.evaluateAll((els) => els.map((el) => el.getAttribute('data-file-path'))),
+    ).toEqual(paths);
+    await expect(cards.first().getByTestId('file-diff-line').first()).toBeVisible();
+
+    // Opened, the run's edit rows draw the cards themselves, open without a press.
+    await header.click();
+    await expect(header).toHaveAttribute('aria-expanded', 'true');
+    await expect(folded).toHaveCount(0);
+    await expect(s.page.getByTestId('file-diff')).toHaveCount(paths.length);
+    await expect(s.page.getByTestId('file-diff').first()).toBeVisible();
     await expectAlive(s);
   } finally {
     await mock.dispose();

@@ -209,6 +209,14 @@ jest.mock('../Parts', () => ({
   ),
 }));
 
+jest.mock('../Parts/FileDiff', () => ({
+  ...jest.requireActual('../Parts/FileDiff'),
+  __esModule: true,
+  default: ({ edit }: { edit: { path: string } }) => (
+    <div data-testid="file-diff" data-file-path={edit.path} />
+  ),
+}));
+
 const makePart = (
   id: string,
   output = 'done',
@@ -1090,6 +1098,71 @@ describe('ToolCallGroup image hoisting', () => {
     } finally {
       store.set(toolVerbosityDefaultAtom, 'native');
     }
+  });
+
+  it('shows a folded run’s diffs under its sentence and leaves them to the rows once open', () => {
+    const edit = (id: string, path: string) =>
+      completed({
+        type: ContentTypes.TOOL_CALL,
+        [ContentTypes.TOOL_CALL]: {
+          id,
+          name: 'edit_file',
+          args: '{}',
+          output: `Edited ${path}`,
+          edits: [
+            {
+              path,
+              added: 1,
+              removed: 1,
+              hunks: [
+                {
+                  oldStart: 1,
+                  oldLines: 1,
+                  newStart: 1,
+                  newLines: 1,
+                  lines: [
+                    { op: 'del', old: 1, new: null, text: 'old' },
+                    { op: 'add', old: null, new: 1, text: 'new' },
+                  ],
+                },
+              ],
+            },
+          ],
+        },
+      } as unknown as TMessageContentParts);
+    renderGroup({
+      ...baseProps,
+      parts: [
+        { part: completed(makePart('r1', 'notes', 'read_file')), idx: 0 },
+        { part: edit('e1', 'src/a.ts'), idx: 1 },
+        { part: edit('e2', 'src/b.ts'), idx: 2 },
+      ],
+      lastContentIdx: 2,
+    });
+    const header = screen.getAllByRole('button')[0];
+    expect(header).toHaveAttribute('aria-expanded', 'false');
+    const folded = screen.getByTestId('tool-group-diffs');
+    expect(screen.getByTestId('tool-call-group-panel')).not.toContainElement(folded);
+    expect(
+      Array.from(folded.querySelectorAll('[data-testid="file-diff"]')).map((card) =>
+        card.getAttribute('data-file-path'),
+      ),
+    ).toEqual(['src/a.ts', 'src/b.ts']);
+    fireEvent.click(header);
+    expect(header).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.queryByTestId('tool-group-diffs')).not.toBeInTheDocument();
+  });
+
+  it('draws no folded diffs for a run without edits', () => {
+    renderGroup({
+      ...baseProps,
+      parts: [
+        { part: completed(makePart('w1', 'result', 'web_search')), idx: 0 },
+        { part: completed(makePart('w2', 'result', 'web_search')), idx: 1 },
+      ],
+      lastContentIdx: 1,
+    });
+    expect(screen.queryByTestId('tool-group-diffs')).not.toBeInTheDocument();
   });
 
   it('uses the active tense while a web-search group is running', () => {

@@ -122,15 +122,18 @@ export function useToolContentRequest(active: boolean): void {
  *  regroups. Until they choose, the card follows `useToolAutoExpand` and
  *  closes again if a sole call's group gains a second call. A panel that
  *  draws the part's own payload control passes `requestContent = false`:
- *  the whole is read when the reader asks for it, not when the card opens. */
+ *  the whole is read when the reader asks for it, not when the card opens. A card whose panel
+ *  is the result itself (an edit's diff) passes `openByDefault`. */
 export function useToolExpansion(
   canExpand: boolean,
   requestContent = true,
+  openByDefault = false,
 ): readonly [boolean, (update: SetStateAction<boolean | undefined>) => void] {
   const autoExpand = useToolAutoExpand();
   const [override, setOverride] = useAtom(useToolDisclosure());
-  const expanded = override ?? (autoExpand && canExpand);
-  useToolContentRequest(requestContent && expanded);
+  const expanded = override ?? ((autoExpand || openByDefault) && canExpand);
+  // An open-by-default card holds what it shows; the stored part is read once the reader acts.
+  useToolContentRequest(requestContent && expanded && (override != null || !openByDefault));
   return [expanded, setOverride] as const;
 }
 
