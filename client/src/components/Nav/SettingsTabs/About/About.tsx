@@ -148,7 +148,7 @@ function About() {
       </div>
 
       <a
-        className="text-text-secondary mt-4 text-xs underline"
+        className="text-text-secondary mt-4 inline-flex items-center text-xs underline max-md:min-h-10"
         href="https://librechat.ai"
         target="_blank"
         rel="noreferrer"
