@@ -1,6 +1,8 @@
 import { Link } from 'react-router-dom';
 import { LayoutGrid } from 'lucide-react';
 import { Button, TooltipAnchor } from '@librechat/client';
+import { RailText, useLongPressLabel } from '~/components/UnifiedSidebar/RailLabel';
+import useDirection, { inlineSide } from '~/hooks/Nav/useDirection';
 import { useLocalize, useShowMarketplace } from '~/hooks';
 import { cn } from '~/utils';
 
@@ -18,6 +20,8 @@ interface AgentMarketplaceButtonProps {
    * where someone already looks for somewhere to go.
    */
   layout?: 'icon' | 'row';
+  /** The rail's label row: the icon's word under it. */
+  labelled?: boolean;
 }
 
 /** Agent Marketplace entry in the sidebar. Self-gated on marketplace
@@ -26,15 +30,19 @@ export default function AgentMarketplaceButton({
   side = 'right',
   onNavigate,
   layout = 'icon',
+  labelled = false,
 }: AgentMarketplaceButtonProps) {
   const localize = useLocalize();
   const showAgentMarketplace = useShowMarketplace();
+  const label = localize('com_agents_marketplace');
+  const { handlers, peek } = useLongPressLabel(label, inlineSide(useDirection(), 'end'));
 
   if (!showAgentMarketplace) {
     return null;
   }
 
   const isRow = layout === 'row';
+  const railSize = labelled ? 'rail-labelled' : 'rail';
 
   /** Composed through the shared button so the focus ring, hover fill and theme
    *  timing come from the primitive rather than being restated: a hand-rolled
@@ -45,13 +53,18 @@ export default function AgentMarketplaceButton({
     <Button
       asChild
       variant="nav"
-      size={isRow ? 'row' : 'icon'}
-      className={cn('shrink-0', isRow ? 'w-full justify-start' : 'h-9 w-9')}
+      size={isRow ? 'row' : railSize}
+      className={cn(
+        'shrink-0',
+        isRow && 'w-full justify-start',
+        !isRow && 'select-none [-webkit-touch-callout:none]',
+      )}
     >
       <Link
         to="/agents"
         data-testid="nav-agents-marketplace-button"
-        aria-label={isRow ? undefined : localize('com_agents_marketplace')}
+        aria-label={isRow ? undefined : label}
+        {...(isRow ? {} : handlers)}
         onClick={(event) => {
           if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey) {
             return;
@@ -61,10 +74,9 @@ export default function AgentMarketplaceButton({
       >
         <LayoutGrid className="text-text-primary h-5 w-5 shrink-0" aria-hidden="true" />
         {isRow && (
-          <span className="text-text-primary min-w-0 truncate text-sm font-medium">
-            {localize('com_agents_marketplace')}
-          </span>
+          <span className="text-text-primary min-w-0 truncate text-sm font-medium">{label}</span>
         )}
+        {!isRow && labelled && <RailText text={label} />}
       </Link>
     </Button>
   );
@@ -74,6 +86,9 @@ export default function AgentMarketplaceButton({
   }
 
   return (
-    <TooltipAnchor side={side} description={localize('com_agents_marketplace')} render={button} />
+    <>
+      <TooltipAnchor side={side} description={label} render={button} />
+      {peek}
+    </>
   );
 }

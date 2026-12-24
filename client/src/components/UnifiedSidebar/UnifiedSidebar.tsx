@@ -1,5 +1,6 @@
 import { useCallback, useState, useEffect, useRef, memo } from 'react';
 import { useAtom } from 'jotai';
+import { useRecoilValue } from 'recoil';
 import { useForm } from 'react-hook-form';
 import { ChatProvider } from '@librechat/chat/react';
 import { useLocation, useNavigate } from 'react-router-dom';
@@ -25,11 +26,14 @@ import useUnifiedSidebarLinks from '~/hooks/Nav/useUnifiedSidebarLinks';
 import { ChatFormProvider, ActivePanelProvider } from '~/Providers';
 import useSidebarToggle from '~/hooks/Nav/useSidebarToggle';
 import useSidebarState from '~/hooks/Nav/useSidebarState';
+import usePanelRestore from '~/hooks/Nav/usePanelRestore';
 import SidePanelNav from '~/components/SidePanel/Nav';
 import { createResizeMeasure } from './resize';
+import { RAIL_LABELLED_WIDTH } from './RailLabel';
 import { useLocalize } from '~/hooks';
 import Sidebar from './Sidebar';
 import { cn } from '~/utils';
+import store from '~/store';
 
 function getInitialWidth(): number {
   const saved = localStorage.getItem('side:width');
@@ -75,8 +79,14 @@ function UnifiedSidebar({
   const resizeHandlers = useRef<{ move: (e: MouseEvent) => void; up: () => void } | null>(null);
 
   const links = useUnifiedSidebarLinks();
+  usePanelRestore(links, isSmallScreen, expanded);
   const isInsightsRoute = location.pathname.startsWith('/insights');
   const panelExpanded = expanded && !isInsightsRoute;
+  /** The label row widens the rail; the panel beside it keeps the width it was given. */
+  const railLabels = useRecoilValue(store.railLabels);
+  const railExtra = railLabels ? RAIL_LABELLED_WIDTH - COLLAPSED_WIDTH : 0;
+  const railExtraRef = useRef(railExtra);
+  railExtraRef.current = railExtra;
 
   /** The aside's max width is a viewport percentage, so the announced range has to track
    *  the viewport rather than a render-time snapshot of it. */
@@ -131,7 +141,8 @@ function UnifiedSidebar({
         }
         rafId = requestAnimationFrame(() => {
           rafId = null;
-          const next = Math.max(minWidth, Math.min(measure(e.clientX) / remScale, maxWidth));
+          const panel = measure(e.clientX) / remScale - railExtraRef.current;
+          const next = Math.max(minWidth, Math.min(panel, maxWidth));
           setSidebarWidth(next);
         });
       };
@@ -292,11 +303,13 @@ function UnifiedSidebar({
         <aside
           className="relative flex h-full shrink-0 overflow-hidden"
           style={{
-            width: pxToRem(panelExpanded ? sidebarWidth : COLLAPSED_WIDTH),
+            width: pxToRem((panelExpanded ? sidebarWidth : COLLAPSED_WIDTH) + railExtra),
             minWidth: panelExpanded
-              ? `min(${pxToRem(EXPANDED_MIN)}, 40%)`
-              : pxToRem(COLLAPSED_WIDTH),
-            maxWidth: panelExpanded ? '40%' : pxToRem(COLLAPSED_WIDTH),
+              ? `calc(min(${pxToRem(EXPANDED_MIN)}, 40%) + ${pxToRem(railExtra)})`
+              : pxToRem(COLLAPSED_WIDTH + railExtra),
+            maxWidth: panelExpanded
+              ? `calc(40% + ${pxToRem(railExtra)})`
+              : pxToRem(COLLAPSED_WIDTH + railExtra),
             transition: isResizing
               ? 'none'
               : `width ${TRANSITION_MS}ms ${EASING}, min-width ${TRANSITION_MS}ms ${EASING}, max-width ${TRANSITION_MS}ms ${EASING}`,
