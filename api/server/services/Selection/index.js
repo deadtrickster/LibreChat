@@ -45,8 +45,8 @@ async function getSelection(userId, conversationId) {
   return shape(row);
 }
 
-/** Replaces the selection with `entries` and bumps the rev. Refuses a malformed or oversized list. */
-async function putSelection(userId, conversationId, body) {
+/** The entries of a write, or a SelectionError for a malformed or oversized list. */
+function checkWrite(body) {
   const parsed = selectionWriteSchema.safeParse(body ?? {});
   if (!parsed.success) {
     throw new SelectionError(`bad selection: ${parsed.error.issues[0]?.message ?? 'invalid'}`);
@@ -55,6 +55,12 @@ async function putSelection(userId, conversationId, body) {
   if (Buffer.byteLength(JSON.stringify(entries)) > SELECTION_LIMITS.bytes) {
     throw new SelectionError('selection is too large', 413);
   }
+  return entries;
+}
+
+/** Replaces the selection with `entries` and bumps the rev. Refuses a malformed or oversized list. */
+async function putSelection(userId, conversationId, body) {
+  const entries = checkWrite(body);
   const row = await model()
     .findOneAndUpdate(
       { user: String(userId), conversationId: String(conversationId) },
@@ -70,25 +76,10 @@ async function clearSelection(userId, conversationId) {
   return putSelection(userId, conversationId, { entries: [] });
 }
 
-/** The chat's selection settings: `askEdits` only. The rev does not move; entries are untouched. */
-async function putSettings(userId, conversationId, body) {
-  if (typeof body?.askEdits !== 'boolean') {
-    throw new SelectionError('askEdits must be true or false');
-  }
-  const row = await model()
-    .findOneAndUpdate(
-      { user: String(userId), conversationId: String(conversationId) },
-      { $set: { askEdits: body.askEdits } },
-      { upsert: true, new: true },
-    )
-    .lean();
-  return shape(row);
-}
-
 module.exports = {
-  putSettings,
   getSelection,
   putSelection,
+  checkWrite,
   clearSelection,
   SelectionError,
   COLLECTION,

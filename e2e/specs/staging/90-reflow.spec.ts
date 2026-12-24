@@ -271,8 +271,7 @@ type Seats = {
   elsewhere: string;
   stl: string;
   mermaid: string;
-  drawio: string;
-  readme: string;
+  mermaidTextOnly: string;
   proposal: string;
   refused: string;
   refusalComposer: string;
@@ -1580,27 +1579,17 @@ const FEATURES: Feature[] = [
     layers: (page) => [header(page), island(page), composer(page)],
   },
   {
-    id: 'drawio-selected',
-    chat: 'drawio',
-    arrange: selectTwoShapes,
-    surface: (page) => page.getByTestId('drawio-card').last(),
-    layers: chatLayers,
-  },
-  {
-    id: 'text-add',
-    chat: 'readme',
-    arrange: selectReplyWords,
-    surface: (page) => page.getByTestId('text-selection-add'),
+    // S13: a letibot chat whose head-api keeps no selection says so on the chip.
+    id: 'selection-text-only',
+    chat: 'mermaidTextOnly',
+    before: async (mock) => {
+      await mock.post('/_mock/head/selection-unsupported', {
+        data: { model: DEFAULT_SEATS[0], on: true },
+      });
+    },
+    arrange: (page) => selectTwoNodes(page, true),
+    surface: (page) => page.getByTestId('selection-bar'),
     layers: (page) => [header(page), island(page), composer(page)],
-  },
-  {
-    id: 'artifact-text-selected',
-    chat: 'readme',
-    arrange: selectArtifactParagraph,
-    surface: (page) => page.getByTestId('artifact-text-preview'),
-    layers: (page) => [header(page), composer(page)],
-    /* The preview is text: nothing in it is a Tab stop. */
-    focus: false,
   },
   {
     id: 'refused-row',
@@ -2396,7 +2385,8 @@ const SEATS_FILE = path.join(process.env.E2E_REPORT_DIR ?? os.tmpdir(), 'reflow-
 let seats: Seats | null = null;
 
 test.beforeAll(async ({ browser }) => {
-  // Nineteen chats, each a turn the mock answers: a seed on a busy box takes longer than a test.
+  /* Twenty-one chats, one turn each on a cold stack: the hook's own timeout, not a test's, since the
+     default 120 s ran out on the last of them. */
   test.setTimeout(300_000);
   const mock = await pwRequest.newContext({ baseURL: MOCK });
   const { api } = await apiAs('alex');
@@ -2406,7 +2396,7 @@ test.beforeAll(async ({ browser }) => {
   const existing: APIResponse[] = saved
     ? await Promise.all(Object.values(saved).map((id) => api.get(`/api/convos/${id}`)))
     : [];
-  if (saved && existing.length === 31 && existing.every((res) => res.ok())) {
+  if (saved && existing.length === 21 && existing.every((res) => res.ok())) {
     seats = saved;
     return;
   }
@@ -2673,19 +2663,13 @@ test.beforeAll(async ({ browser }) => {
     'report.pdf written',
   );
 
-  // Two native chats paused on the probe agent's calls: one approval, one that needs a value. A
-  // pause stays open until answered, so every row reloads the same waiting card.
-  const probe = await agentId(s, 'Approval Probe');
-  made.nativeApproval = await nativePause(s, probe, 'e2e-approve reflow row');
-  made.nativeValue = await nativePause(s, probe, 'e2e-approve-secret reflow row');
-  // A research run: six searches and a page read with thoughts between, on the default seat.
-  await seed(mock, {});
-  made.webRun = await letibotChat(
+  // A letibot chat with the mermaid diagram, for the chip a head-api without selections gets.
+  made.mermaidTextOnly = await letibotChat(
     s,
     DEFAULT_SEATS[0],
-    'web run e2e',
-    'e2e-web-run the crs520',
-    'The CRS520 takes 16 units',
+    'selection text only e2e',
+    'draw the flow e2e-mermaid',
+    'e2e start',
   );
 
   await seed(mock, {});

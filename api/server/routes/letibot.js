@@ -9,6 +9,9 @@
  * through `LETIBOT_NOTIFY_USERS=label:userId,...`; the account's conversation with that session is
  * found by its endpoint and model (or session id) and created when it has none.
  *
+ * A `selection` push says another head of the session (the TUI) changed its selection; the chat's
+ * open tabs refetch it (`/api/selection`, which forwards a letibot chat's selection to head-api).
+ *
  * A card is never a chat message, whichever seat raised it: the push only makes sure the
  * conversation exists and announces the card on the event bus, so the dock, the sidebar badge, the
  * island, the tab title and web push refetch. A card raised inside a completion keeps its one line
@@ -89,14 +92,8 @@ const {
 const { logger } = require('@librechat/data-schemas');
 const requireJwtAuth = require('~/server/middleware/requireJwtAuth');
 const configMiddleware = require('~/server/middleware/config/app');
-const {
-  updateUserKey,
-  getUserKeyValues,
-  saveConvo,
-  saveMessage,
-  getMessages,
-  updateMessage,
-} = require('~/models');
+const { updateUserKey, getUserKeyValues, saveConvo, saveMessage } = require('~/models');
+const Collab = require('~/server/services/Collab');
 
 const router = express.Router();
 
@@ -332,6 +329,29 @@ async function handleResolved(res, config, body) {
   return res.json({ ok: true, conversationId: convo.conversationId });
 }
 
+/**
+ * Another head of the session (the TUI, say) changed its selection: the person's open tabs of
+ * that chat refetch it. Never creates a conversation, and says nothing when there is none.
+ */
+async function handleSelection(res, config, body) {
+  const { label, session_id: sessionId, model_id: modelId } = body;
+  if (!present(label) || !present(sessionId) || !present(modelId)) {
+    return res.status(400).json({ error: 'label, session_id and model_id are required' });
+  }
+  const userId = config.users.get(label);
+  if (!userId) {
+    return res.status(404).json({ error: 'no LibreChat user is mapped to this label' });
+  }
+  const names = modelAliases({ modelId, sessionId, aliases: body.aliases });
+  const convo = await findConversation({ userId, endpoint: config.endpoint, sessionId, names });
+  if (!convo) {
+    return res.json({ ok: true });
+  }
+  const rev = Number.isFinite(body.rev) ? body.rev : undefined;
+  Collab.publish(convo.conversationId, { type: 'selection', userId: String(userId), rev });
+  return res.json({ ok: true, conversationId: convo.conversationId });
+}
+
 router.post('/notify', async (req, res) => {
   const config = notifyConfig();
   if (!config.token) {
@@ -349,7 +369,10 @@ router.post('/notify', async (req, res) => {
     if (body.type === 'resolved') {
       return await handleResolved(res, config, body);
     }
-    return res.status(400).json({ error: "type must be 'card' or 'resolved'" });
+    if (body.type === 'selection') {
+      return await handleSelection(res, config, body);
+    }
+    return res.status(400).json({ error: "type must be 'card', 'resolved' or 'selection'" });
   } catch (error) {
     logger.error('[letibot] notify failed', error);
     return res.status(500).json({ error: 'notification failed' });

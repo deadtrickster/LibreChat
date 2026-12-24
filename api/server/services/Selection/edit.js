@@ -13,9 +13,8 @@ const {
 } = require('librechat-data-provider');
 const Collab = require('~/server/services/Collab');
 const db = require('~/models');
-const Selection = require('./index');
-const Image = require('./image');
 const { loadDoc } = require('./content');
+const { readSelection, writeSelection } = require('./store');
 
 class SelectionEditError extends Error {
   constructor(message, status = 400) {
@@ -60,8 +59,8 @@ async function storeVersion(userId, loaded, record) {
 }
 
 /** Moves the person's entries for this content onto the new version; gone ones turn stale. */
-async function reanchorSelection(userId, conversationId, key, loaded, version, text) {
-  const now = await Selection.getSelection(userId, conversationId);
+async function reanchorSelection(turn, key, loaded, version, text) {
+  const now = await readSelection(turn.store);
   let changed = false;
   const next = now.entries.map((entry) => {
     if (entry.stale || contentKey(entry.ref) !== key) {
@@ -74,8 +73,12 @@ async function reanchorSelection(userId, conversationId, key, loaded, version, t
   if (!changed) {
     return now;
   }
-  const saved = await Selection.putSelection(userId, conversationId, { entries: next });
-  Collab.publish(conversationId, { type: 'selection', userId, rev: saved.rev });
+  const saved = await writeSelection(turn.store, next);
+  Collab.publish(turn.conversationId, {
+    type: 'selection',
+    userId: turn.userId,
+    rev: saved.rev,
+  });
   return saved;
 }
 
@@ -249,14 +252,7 @@ async function applySelectionEdit(turn, input) {
     ...(also.length > 0 ? { also } : {}),
   };
   const version = await storeVersion(turn.userId, loaded, record);
-  const selection = await reanchorSelection(
-    turn.userId,
-    turn.conversationId,
-    key,
-    loaded,
-    version,
-    result.text,
-  );
+  const selection = await reanchorSelection(turn, key, loaded, version, result.text);
   /* Later edits in the same turn build on this one. */
   turn.entries = selection.entries.filter((entry) => !entry.stale);
   return {
@@ -277,9 +273,8 @@ async function applySelectionEdit(turn, input) {
  * The person's Restore (or Undo of an edit): version `version` copied forward as the newest,
  * so nothing is lost. Returns the new version number.
  */
-/** A mermaid or svg fence's target and the content it names, loaded. */
-async function loadFence(userId, conversationId, target, verb) {
-  const match = /^(mermaid|svg):m:([^:]+):(\d+):(\d+)$/.exec(String(target ?? ''));
+async function restoreVersion(userId, conversationId, { target, version }, store) {
+  const match = /^mermaid:m:([^:]+):(\d+):(\d+)$/.exec(String(target ?? ''));
   if (!match) {
     throw new SelectionEditError(`${verb} takes a mermaid or svg target`);
   }
@@ -312,7 +307,13 @@ async function restoreVersion(userId, conversationId, { target, version }) {
     restoredFrom: version,
   };
   const next = await storeVersion(userId, loaded, record);
-  await reanchorSelection(userId, conversationId, contentKey(ref), loaded, next, text);
+  await reanchorSelection(
+    { userId, conversationId, store: store ?? { kind: 'local', userId, conversationId } },
+    contentKey(ref),
+    loaded,
+    next,
+    text,
+  );
   return { target, version: next, restoredFrom: version };
 }
 
