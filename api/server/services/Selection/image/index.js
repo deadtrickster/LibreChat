@@ -53,6 +53,8 @@ const versionModel = () =>
         editorIds: { type: mongoose.Schema.Types.Mixed, default: {} },
         /** The last replace the editor could not make, for the image's Retry. */
         failed: { type: mongoose.Schema.Types.Mixed, default: null },
+        /** Model edits offered for the person to accept, reject or edit; never current until accepted. */
+        proposals: { type: [mongoose.Schema.Types.Mixed], default: [] },
       },
       { collection: VERSIONS, timestamps: true, minimize: false },
     ).index({ user: 1, conversationId: 1, key: 1 }, { unique: true }),
@@ -166,9 +168,13 @@ async function getVersions(userId, conversationId) {
   const out = {};
   for (const row of rows) {
     if (row.versions?.length) {
-      out[row.key] = row.failed
-        ? { versions: row.versions, failed: row.failed }
-        : { versions: row.versions };
+      out[row.key] = { versions: row.versions };
+      if (row.failed) {
+        out[row.key].failed = row.failed;
+      }
+      if (row.proposals?.length) {
+        out[row.key].proposals = row.proposals;
+      }
     }
   }
   return out;
@@ -177,6 +183,7 @@ async function getVersions(userId, conversationId) {
 /**
  * The image type's `apply` for `replace`: repaints one region of the current version. Refuses a
  * stale `base_version`, a ref that is not a stored region, and an image with no stored version.
+ * With `propose` the result is stored as a proposal on the current version instead.
  */
 async function applyReplace({
   userId,
@@ -185,6 +192,7 @@ async function applyReplace({
   base_version: baseVersion,
   instruction,
   editor,
+  propose = false,
 }) {
   if (ref?.type !== IMAGE_SELECTION_TYPE || typeof ref?.container?.artifact !== 'string') {
     throw new ImageSelectionError('ref is not an image element');
@@ -258,6 +266,28 @@ async function applyReplace({
     },
     { upsert: true },
   );
+  const editorIds = { [`editorIds.${current.sha}`]: edited.parentId };
+  if (edited.editorId) {
+    editorIds[`editorIds.${sha}`] = edited.editorId;
+  }
+  if (propose) {
+    const proposal = {
+      id: `p${(row.proposals?.length ?? 0) + 1}`,
+      base_version: current.version,
+      sha,
+      w: result.width,
+      h: result.height,
+      mask: maskSha,
+      instruction: text,
+      state: 'proposed',
+      createdAt: new Date().toISOString(),
+    };
+    await versionModel().updateOne(
+      { ...scope(userId, conversationId), key },
+      { $push: { proposals: proposal }, $set: { ...editorIds, failed: null } },
+    );
+    return { key, versions, proposal, changed: [ref.path] };
+  }
   const version = {
     version: current.version + 1,
     sha,
@@ -268,10 +298,6 @@ async function applyReplace({
     instruction: text,
     createdAt: new Date().toISOString(),
   };
-  const editorIds = { [`editorIds.${current.sha}`]: edited.parentId };
-  if (edited.editorId) {
-    editorIds[`editorIds.${sha}`] = edited.editorId;
-  }
   /* Only on the version this edit started from: a concurrent edit that landed first wins. */
   const saved = await versionModel()
     .findOneAndUpdate(
@@ -287,6 +313,79 @@ async function applyReplace({
 }
 
 const SUMMARY_MAX = 200;
+
+async function findProposal(userId, conversationId, key, id) {
+  if (!KEY_RE.test(String(key ?? ''))) {
+    throw new ImageSelectionError('bad key');
+  }
+  const row = await versionModel()
+    .findOne({ ...scope(userId, conversationId), key })
+    .lean();
+  const proposal = row?.proposals?.find((one) => one.id === id);
+  if (!proposal) {
+    throw new ImageSelectionError(`no proposal ${id}`, 404);
+  }
+  if (proposal.state !== 'proposed') {
+    throw new ImageSelectionError(`proposal ${id} is already ${proposal.state}`, 409);
+  }
+  return { row, proposal };
+}
+
+/**
+ * Accepting a proposal makes it the picture's next version, only on the version it was made on:
+ * a picture that moved since asks for the edit again rather than dropping the newer version.
+ */
+async function acceptProposal({ userId, conversationId, key, id }) {
+  const { row, proposal } = await findProposal(userId, conversationId, key, id);
+  const versions = row.versions ?? [];
+  const current = versions[versions.length - 1];
+  if (!current || current.version !== proposal.base_version) {
+    throw new ImageSelectionError(
+      `the picture is at v${current?.version ?? 0}; proposal ${id} was made on v${proposal.base_version}`,
+      409,
+    );
+  }
+  const version = {
+    version: current.version + 1,
+    sha: proposal.sha,
+    w: proposal.w,
+    h: proposal.h,
+    parent: current.version,
+    mask: proposal.mask,
+    instruction: proposal.instruction,
+    proposal: id,
+    createdAt: new Date().toISOString(),
+  };
+  const saved = await versionModel()
+    .findOneAndUpdate(
+      {
+        ...scope(userId, conversationId),
+        key,
+        versions: { $size: versions.length },
+        proposals: { $elemMatch: { id, state: 'proposed' } },
+      },
+      {
+        $push: { versions: version },
+        $set: { 'proposals.$.state': 'accepted', 'proposals.$.version': version.version },
+      },
+      { new: true },
+    )
+    .lean();
+  if (!saved) {
+    throw new ImageSelectionError('the picture changed while the proposal was accepted', 409);
+  }
+  return { key, versions: saved.versions, version, changed: [] };
+}
+
+/** Rejecting keeps the picture where it is; the proposal stays in the history, marked. */
+async function rejectProposal({ userId, conversationId, key, id }) {
+  await findProposal(userId, conversationId, key, id);
+  await versionModel().updateOne(
+    { ...scope(userId, conversationId), key, proposals: { $elemMatch: { id, state: 'proposed' } } },
+    { $set: { 'proposals.$.state': 'rejected' } },
+  );
+  return { key, id, state: 'rejected' };
+}
 
 /**
  * A person's own edit from the toolbar, stored as the next version of `key`. Only on top of the
@@ -353,6 +452,8 @@ async function saveVersion({ userId, conversationId, key, base_version: baseVers
 }
 
 module.exports = {
+  acceptProposal,
+  rejectProposal,
   saveVersion,
   putBlob,
   getBlob,

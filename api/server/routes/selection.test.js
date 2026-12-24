@@ -214,3 +214,24 @@ describe('the versions of an edited diagram over the route (S12)', () => {
     expect(again.status).toBe(400);
   });
 });
+
+test('askEdits is set on its own route, read back with the selection, and leaves the rev', async () => {
+  const before = (await as(ALEX).get()).body.rev;
+  const on = await request(app)
+    .put(`/api/selection/${CONVO}/settings`)
+    .set('x-test-user', ALEX)
+    .send({ askEdits: true });
+  expect(on.status).toBe(200);
+  expect(on.body).toMatchObject({ askEdits: true, rev: before });
+  expect((await as(ALEX).get()).body.askEdits).toBe(true);
+  const bad = await request(app)
+    .put(`/api/selection/${CONVO}/settings`)
+    .set('x-test-user', ALEX)
+    .send({ askEdits: 'yes' });
+  expect(bad.status).toBe(400);
+  const off = await request(app)
+    .put(`/api/selection/${CONVO}/settings`)
+    .set('x-test-user', ALEX)
+    .send({ askEdits: false });
+  expect(off.body.askEdits).toBeUndefined();
+});

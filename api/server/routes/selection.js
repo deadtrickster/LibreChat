@@ -71,6 +71,12 @@ router.put(
   }),
 );
 
+/** The chat's selection settings: `{ askEdits }` makes the model's picture edits proposals. */
+router.put(
+  '/:conversationId/settings',
+  handle((req) => Selection.putSettings(userIdOf(req), req.params.conversationId, req.body)),
+);
+
 router.delete(
   '/:conversationId',
   handle(async (req) => {

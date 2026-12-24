@@ -1,5 +1,8 @@
 import { useEffect, useState } from 'react';
-import { Image as ImageIcon } from 'lucide-react';
+import { useSetAtom } from 'jotai';
+import { Check, Image as ImageIcon, X } from 'lucide-react';
+import { pendingProposalEditsByConvoId } from '@librechat/chat/react';
+import { buildOperatorEdit } from 'librechat-data-provider';
 import { cn } from '~/utils';
 import type { LetibotMediaItem } from 'librechat-data-provider';
 import { useLocalize } from '~/hooks';
@@ -152,7 +155,69 @@ function MediaImageView({
         {selectable.selectButton}
       </div>
       {selectable.strip}
+      {item.proposal?.state === 'proposed' && <SessionProposal item={item} />}
       {selectable.editor}
+    </div>
+  );
+}
+
+/**
+ * A picture the session offers as an edit: Accept asks it to go on with this version, Reject
+ * keeps the old one and rides with the next message. The session applies the answer itself.
+ */
+function SessionProposal({ item }: { item: LetibotMediaItem }) {
+  const localize = useLocalize();
+  const { conversationId } = useMessageContext();
+  const setPending = useSetAtom(pendingProposalEditsByConvoId(conversationId ?? ''));
+  const [answered, setAnswered] = useState<'accepted' | 'rejected' | null>(null);
+  const proposal = item.proposal!;
+  const base = proposal.base_version ?? 1;
+  const send = (accept: boolean) => {
+    const text = buildOperatorEdit({
+      kind: 'proposal',
+      id: proposal.id,
+      proposalKind: 'image',
+      action: accept ? 'accepted' : 'rejected',
+      from: base,
+      to: accept ? base + 1 : base,
+      text: '',
+    });
+    setPending((prev) => [
+      ...prev,
+      { key: `media:${item.id}:${proposal.id}`, label: text, text, send: accept },
+    ]);
+    setAnswered(accept ? 'accepted' : 'rejected');
+  };
+  const button =
+    'text-text-primary hover:bg-surface-hover inline-flex min-h-10 items-center gap-1 rounded-md px-2 text-xs focus-visible:ring-2 focus-visible:ring-ring-primary focus-visible:outline-none sm:min-h-8';
+  return (
+    <div
+      className="border-border-light bg-surface-secondary mt-1 flex max-w-lg flex-wrap items-center gap-1 rounded-lg border p-1 text-xs"
+      data-testid="letibot-media-proposal"
+      role="group"
+      aria-label={localize('com_ui_image_proposal')}
+    >
+      <span className="ps-1 font-medium">{localize('com_ui_image_proposal')}</span>
+      {answered ? (
+        <span className="text-text-secondary" data-testid="letibot-media-proposal-answered">
+          {localize(
+            answered === 'accepted'
+              ? 'com_ui_image_proposal_accepted'
+              : 'com_ui_image_proposal_rejected',
+          )}
+        </span>
+      ) : (
+        <span className="ms-auto flex gap-1">
+          <button type="button" className={button} onClick={() => send(true)}>
+            <Check className="h-3.5 w-3.5" aria-hidden="true" />
+            {localize('com_ui_image_proposal_accept')}
+          </button>
+          <button type="button" className={button} onClick={() => send(false)}>
+            <X className="h-3.5 w-3.5" aria-hidden="true" />
+            {localize('com_ui_image_proposal_reject')}
+          </button>
+        </span>
+      )}
     </div>
   );
 }

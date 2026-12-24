@@ -38,6 +38,12 @@ const KIND_KEY: Record<ProposalKind, TranslationKeys> = {
   reply: 'com_ui_proposal_reply',
   config: 'com_ui_proposal_config',
   text: 'com_ui_proposal_text',
+  /* A media kind in a text fence is read as text; its own card comes with the media. */
+  image: 'com_ui_proposal_text',
+  svg: 'com_ui_proposal_text',
+  drawio: 'com_ui_proposal_text',
+  mermaid: 'com_ui_proposal_text',
+  cad: 'com_ui_proposal_text',
 };
 
 /** The versions a proposal reached in this session, so a remount (virtualized list, a re-render

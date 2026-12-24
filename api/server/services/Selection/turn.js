@@ -42,6 +42,7 @@ async function prepareSelectionTurn(req) {
     user: req.user,
     conversationId,
     rev: selection.rev,
+    askEdits: selection.askEdits,
     entries: live,
     groups,
   };

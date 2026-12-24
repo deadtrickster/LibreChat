@@ -29,11 +29,16 @@ const EDIT_DESCRIPTION = [
   '- {"op":"add","text":"mermaid lines"}, {"op":"remove","path":"node/B"}, {"op":"connect","from":"node/A","to":"node/B","label":"yes"}',
   'Change only the selected elements unless asked otherwise; anything else you change is shown to the person with Undo.',
   'An op the content does not support is refused.',
+  'Set propose: true to offer a picture edit for the person to accept, reject or edit, instead of applying it; when they asked to be asked first, every picture edit is offered so.',
 ].join('\n');
 
 const editSchema = z.object({
   target: z.string().optional().describe('The target line from get_selection.'),
   base_version: z.number().int().describe('The version the edit applies to.'),
+  propose: z
+    .boolean()
+    .optional()
+    .describe('Offer the edit as a proposal the person accepts, instead of applying it.'),
   edits: z
     .array(
       z

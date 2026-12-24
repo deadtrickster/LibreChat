@@ -94,3 +94,34 @@ it('stays a plain thumbnail outside a chat', () => {
   fireEvent.click(screen.getByTestId('letibot-media-image'));
   expect(onOpen).toHaveBeenCalledTimes(1);
 });
+
+it('a picture the session offers as an edit: Accept goes at once, Reject waits for the next message', () => {
+  const { getDefaultStore } = jest.requireActual('jotai') as typeof import('jotai');
+  const { pendingProposalEditsByConvoId } = jest.requireActual(
+    '@librechat/chat/react',
+  ) as typeof import('@librechat/chat/react');
+  const offered = {
+    ...item,
+    proposal: { id: 'p2', state: 'proposed', base_version: 3 },
+  } as unknown as LetibotMediaItem;
+  const view = (one: LetibotMediaItem) => (
+    <MessageContext.Provider
+      value={{ messageId: 'msg-1', isExpanded: false, conversationId: 'convo-p' }}
+    >
+      <MediaImage item={one} endpoint="letibot" model="s@box" active />
+    </MessageContext.Provider>
+  );
+  const { unmount } = render(view(offered));
+  fireEvent.click(screen.getByRole('button', { name: /com_ui_image_proposal_accept/ }));
+  expect(screen.getByTestId('letibot-media-proposal-answered')).toHaveTextContent(
+    'com_ui_image_proposal_accepted',
+  );
+  unmount();
+  render(view({ ...offered, id: 'm-other' } as LetibotMediaItem));
+  fireEvent.click(screen.getByRole('button', { name: /com_ui_image_proposal_reject/ }));
+  const pending = getDefaultStore().get(pendingProposalEditsByConvoId('convo-p'));
+  expect(pending.map((one) => [one.text, one.send])).toEqual([
+    ['accepted proposal p2 (image) as v4', true],
+    ['rejected proposal p2 (image)', false],
+  ]);
+});

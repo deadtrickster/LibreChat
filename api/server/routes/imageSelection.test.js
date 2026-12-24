@@ -475,3 +475,71 @@ describe("a person's own edit from the toolbar", () => {
     });
   });
 });
+
+describe('proposals: a model edit offered instead of applied', () => {
+  const answer = (user, id, verb, key = KEY) =>
+    request(app).post(`${base}/proposals/${id}/${verb}`).set('x-test-user', user).send({ key });
+  const propose = async () => {
+    const { mask } = await stored();
+    return ImageSelection.applyReplace({
+      userId: ALEX,
+      conversationId: CONVO,
+      ref: replace(mask.sha).ref,
+      base_version: 1,
+      instruction: 'replace with a bicycle',
+      editor: {
+        replace: async () => ({ png: await bicycle(), parentId: 'img-1', editorId: 'img-2' }),
+      },
+      propose: true,
+    });
+  };
+
+  it('stores the edit as a proposal on v1, and the picture stays at v1', async () => {
+    const result = await propose();
+    expect(result.proposal).toMatchObject({ id: 'p1', base_version: 1, state: 'proposed' });
+    const history = (await as(ALEX).versions()).body[KEY];
+    expect(history.versions.map((v) => v.version)).toEqual([1]);
+    expect(history.proposals).toEqual([expect.objectContaining({ id: 'p1', state: 'proposed' })]);
+    expect((await as(ALEX).blob(result.proposal.sha)).status).toBe(200);
+  });
+
+  it('accept makes it v2 once; reject keeps v1; a stranger gets nothing', async () => {
+    const { proposal } = await propose();
+    expect((await answer(SAM, 'p1', 'accept')).status).toBe(404);
+    const accepted = await answer(ALEX, 'p1', 'accept');
+    expect(accepted.status).toBe(200);
+    expect(accepted.body.version).toMatchObject({
+      version: 2,
+      parent: 1,
+      sha: proposal.sha,
+      proposal: 'p1',
+    });
+    const again = await answer(ALEX, 'p1', 'accept');
+    expect(again.status).toBe(409);
+    expect(again.body.error).toBe('proposal p1 is already accepted');
+    expect((await answer(ALEX, 'p9', 'reject')).status).toBe(404);
+  });
+
+  it('reject leaves the picture at v1 and marks the proposal', async () => {
+    await propose();
+    const res = await answer(ALEX, 'p1', 'reject');
+    expect(res.body).toEqual({ key: KEY, id: 'p1', state: 'rejected' });
+    const history = (await as(ALEX).versions()).body[KEY];
+    expect(history.versions).toHaveLength(1);
+    expect(history.proposals[0].state).toBe('rejected');
+  });
+
+  it('a picture that moved since the proposal refuses the accept, naming both versions', async () => {
+    await propose();
+    const png = await sharp(parentPng).rotate(90).png().toBuffer();
+    await request(app)
+      .post(`${base}/versions`)
+      .query({ key: KEY, base_version: 1, edit: 'rotate' })
+      .set('x-test-user', ALEX)
+      .set('Content-Type', 'image/png')
+      .send(png);
+    const res = await answer(ALEX, 'p1', 'accept');
+    expect(res.status).toBe(409);
+    expect(res.body.error).toBe('the picture is at v2; proposal p1 was made on v1');
+  });
+});

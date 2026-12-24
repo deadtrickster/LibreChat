@@ -41,6 +41,8 @@ export interface ImageVersion {
   by?: 'person';
   /** What the toolbar did, in short: `crop, rotate, 2 pen`. */
   edit?: string;
+  /** The proposal this version was accepted from. */
+  proposal?: string;
   createdAt?: string;
 }
 
@@ -55,9 +57,25 @@ export interface FailedImageEdit {
   at: string;
 }
 
+/** A model edit offered for the person to accept, reject or edit; current only once accepted. */
+export interface ImageProposal {
+  id: string;
+  base_version: number;
+  sha: string;
+  w: number;
+  h: number;
+  mask?: string;
+  instruction?: string;
+  state: 'proposed' | 'accepted' | 'rejected';
+  /** The version an accepted proposal became. */
+  version?: number;
+  createdAt?: string;
+}
+
 /** One picture's history: its versions, oldest first, and the last edit that failed, if any. */
 export interface ImageHistory {
   versions: ImageVersion[];
+  proposals?: ImageProposal[];
   failed?: FailedImageEdit;
 }
 
@@ -205,6 +223,8 @@ export const imageSelectionEndpoints = {
   blob: (conversationId: string, sha: string) => `${root(conversationId)}/blobs/${sha}`,
   versions: (conversationId: string) => `${root(conversationId)}/versions`,
   apply: (conversationId: string) => `${root(conversationId)}/apply`,
+  proposal: (conversationId: string, id: string, answer: 'accept' | 'reject') =>
+    `${root(conversationId)}/proposals/${encodeURIComponent(id)}/${answer}`,
 };
 
 /** Text a saved toolbar edit may carry as its summary. */
@@ -280,3 +300,19 @@ export const saveImageVersion = async (
   );
   return response.data;
 };
+
+/** Accepts a picture proposal: it becomes the next version. 409 when the picture moved since. */
+export const acceptImageProposal = (
+  conversationId: string,
+  key: string,
+  id: string,
+): Promise<ImageEditResult> =>
+  request.post(imageSelectionEndpoints.proposal(conversationId, id, 'accept'), { key });
+
+/** Rejects a picture proposal: the picture stays at its version. */
+export const rejectImageProposal = (
+  conversationId: string,
+  key: string,
+  id: string,
+): Promise<{ key: string; id: string; state: 'rejected' }> =>
+  request.post(imageSelectionEndpoints.proposal(conversationId, id, 'reject'), { key });

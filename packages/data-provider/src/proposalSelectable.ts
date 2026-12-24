@@ -38,6 +38,11 @@ const KIND_LABEL: Record<ProposalKind, string> = {
   reply: 'reply draft',
   config: 'config',
   text: 'text',
+  image: 'picture',
+  svg: 'SVG',
+  drawio: 'draw.io diagram',
+  mermaid: 'mermaid diagram',
+  cad: 'CAD part',
 };
 
 export function proposalKindLabel(kind: ProposalKind): string {
