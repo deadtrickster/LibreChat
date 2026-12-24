@@ -10,6 +10,7 @@ import {
   conversationId,
   inlineNotices,
   openChat,
+  openToolGroups,
   PASSWORD,
   pinnedNotice,
   send,
@@ -325,13 +326,38 @@ async function selectTwoNodes(page: Page, attach: boolean) {
   await page.mouse.move(0, 0);
 }
 
-/** Clears whatever an earlier viewport's test left selected in the shared chat. */
-async function clearSelection(page: Page) {
-  const clear = page.getByTestId('selection-chip-clear');
-  while ((await clear.count()) > 0) {
-    await clear.first().click();
-    await page.waitForTimeout(200);
+/** The run's group: its header and, opened, its rail of rows and thoughts. */
+const toolGroup = (page: Page) => page.locator('[data-fold-root]').first();
+
+/** Open every group and edit row: an edit is a native `edit_file` row, and its diff cards sit
+ *  in the row's own panel. A lone call's panel is already open. */
+async function openDiffRows(page: Page) {
+  await openToolGroups(page);
+  const buttons = page.getByTestId('tool-call').getByRole('button');
+  for (const button of await buttons.all()) {
+    if ((await button.getAttribute('aria-expanded')) === 'false') {
+      await button.click();
+      await expect(button).toHaveAttribute('aria-expanded', 'true');
+    }
   }
+  await expect(page.getByTestId('file-diff').first()).toBeVisible();
+}
+
+/** The cards of the first opened edit row, in the panel that holds them. */
+const diffCards = (page: Page) => page.getByTestId('file-diff').first().locator('..');
+
+/** The chat's tool detail level, stored as its own control stores it, then the page re-read. */
+async function setToolDetail(page: Page, level: 'native' | 'detailed' | 'raw') {
+  const id = conversationId(page);
+  await page.evaluate(
+    ([chat, chosen]) =>
+      localStorage.setItem('toolVerbosityByChat', JSON.stringify({ [chat]: chosen })),
+    [id, level],
+  );
+  await page.reload();
+  await expect(page.getByTestId('text-input')).toBeVisible();
+  const button = toolGroup(page).locator('button').first();
+  await expect(button).toHaveAttribute('aria-expanded', level === 'native' ? 'false' : 'true');
 }
 
 /** Postgres and Redis selected in the draw.io chat's diagram, in select mode. */
@@ -1757,8 +1783,10 @@ const FEATURES: Feature[] = [
     chat: 'diff',
     live: true,
     cards: {},
-    surface: (page) => page.getByTestId('letibot-tool-diffs').first(),
+    arrange: openDiffRows,
+    surface: diffCards,
     layers: chatLayers,
+    fold: true,
     // A folder cuts to an ellipsis; the file name beside it is kept whole.
     allowEllipsis: (page) => [page.getByTestId('file-diff-dir')],
   },
@@ -2072,8 +2100,10 @@ const FEATURES: Feature[] = [
     live: true,
     cards: {},
     arrange: (page) => settleMedia(page),
-    surface: (page) => page.getByTestId('tool-attachments').first(),
+    // A media fence is its own group after the tool row, not a box inside it.
+    surface: (page) => page.getByTestId('letibot-tool-media').first(),
     layers: chatLayers,
+    fold: true,
     // A file name may cut to an ellipsis inside its row.
     allowEllipsis: (page) => [
       page.locator('button[aria-label="report.pdf"] div.truncate'),

@@ -575,3 +575,12 @@ session-picker, session-chips-failed) at 375, 390, 768, 1440 and 1920 (50/50 eac
 884x1104 (22/22). Not run this time: the other rows at those six viewports, and the phone
 `mermaid`, `mermaid-selected` and `stl-stage` cells. `93-reflow-trash` (36) and
 `94-reflow-device-login` (90) passed in the full suite.
+
+## rc-34c1 (`v0.8.9-34c1`, rc-34c plus the diff and media rows)
+
+Image from `3792abe4ed`. `diff-card` and `media-files` are fixed: 36/36 at all nine viewports in
+both themes. The rows looked for testids the page no longer draws. An edit is a native `edit_file`
+row whose cards sit in its own panel, and a media fence is its own group after the row. That panel
+was shut at `native` and `detailed`, so users saw no diff without a press. An edit with a structured
+diff now opens by default, and a folded run draws its edits under its sentence (`diff-folded` in
+30, 16/16). Specs 30, 33, 35, 59 and 09 on the same image: 271 passed.
