@@ -1,8 +1,68 @@
+import { useLayoutEffect, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useAtom, useAtomValue } from 'jotai';
 import type { LetibotOpenConversation } from 'librechat-data-provider';
 import { letibotIslandDismissedAtom, letibotOpenCardsAtom } from './state';
 import { setLetibotCardsHidden } from './storage';
+
+/** The chat header's height (`h-[3.25rem]`) and the pill's gap under it (`top-[3.5rem]`), in rem. */
+const HEADER_REM = 3.25;
+const ISLAND_GAP_PX = 4;
+
+const rootFontPx = (): number => {
+  if (typeof getComputedStyle !== 'function') {
+    return 16;
+  }
+  const size = parseFloat(getComputedStyle(document.documentElement).fontSize);
+  return Number.isFinite(size) && size > 0 ? size : 16;
+};
+
+/**
+ * The island's `top` in the viewport, or null when no chat pane is on screen. The pill is fixed, so
+ * a hard `top` assumed the chat pane starts at the viewport's top: a banner above the app pushes
+ * the pane and the header down, and the pill then lies on the header's own title. Read off the pane
+ * and the header, which move with whatever stands above them. Null (no pane) leaves the CSS
+ * fallback to place it.
+ */
+export function measureIslandTop(): number | null {
+  const pane = document.querySelector<HTMLElement>('[data-testid="app-pane"]');
+  const rect = pane?.getBoundingClientRect();
+  if (!pane || !rect || rect.width === 0 || rect.height === 0) {
+    return null;
+  }
+  const header = document.querySelector<HTMLElement>('[data-testid="chat-header"]');
+  const headerRect = header?.getBoundingClientRect();
+  /* The header is the pane's own line at its top; one that has not mounted yet (a route still
+   * loading) leaves the same line at its stated height. */
+  const bottom =
+    headerRect && headerRect.height > 0 ? headerRect.bottom : rect.top + HEADER_REM * rootFontPx();
+  return Math.round(bottom) + ISLAND_GAP_PX;
+}
+
+function useIslandTop(pathname: string): number | null {
+  const [top, setTop] = useState<number | null>(null);
+  useLayoutEffect(() => {
+    const pane = document.querySelector<HTMLElement>('[data-testid="app-pane"]');
+    const measure = () => {
+      const next = measureIslandTop();
+      setTop((previous) => (previous === next ? previous : next));
+    };
+    measure();
+    if (!pane) {
+      return undefined;
+    }
+    /* A banner above the app resizes the pane's container and so the pane; a window or pane resize
+     * does the same. Either moves the header the pill follows. */
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure);
+    observer?.observe(pane);
+    window.addEventListener('resize', measure);
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener('resize', measure);
+    };
+  }, [pathname]);
+  return top;
+}
 
 /** The conversation the route shows, or null on any other page. */
 export function conversationIdFromPath(pathname: string): string | null {
@@ -35,6 +95,7 @@ export default function LetibotCardIsland() {
   const location = useLocation();
   const navigate = useNavigate();
   const [dismissed, setDismissed] = useAtom(letibotIslandDismissedAtom);
+  const top = useIslandTop(location.pathname);
 
   const target = islandTargetOf(
     conversations,
@@ -54,10 +115,13 @@ export default function LetibotCardIsland() {
   return (
     /* Beneath the chat header at every width and under it in the stack: the header (h-[3.25rem],
        z-20) opens its menus below its box and they stay on top; the transcript and the composer
-       column (z-10) stay under the island. From md the pill is centred, as wide as its text. */
+       column (z-10) stay under the island. From md the pill is centred on the viewport, as wide as
+       its text. A `top` measured off the pane then replaces the classes' one: a banner above the
+       app moves the header down, and the pill has to move with it. */
     <div
       data-testid="card-island"
       data-conversation-id={target.conversationId}
+      style={top == null ? undefined : { top }}
       className="pointer-events-none fixed inset-x-0 top-[3.5rem] z-[15] flex px-3 md:justify-center md:px-4"
     >
       <div className="border-border-medium bg-surface-secondary text-text-primary pointer-events-auto flex w-full min-w-0 items-center gap-1.5 rounded-full border py-1.5 ps-3 pe-1.5 text-sm shadow-md md:w-auto">
