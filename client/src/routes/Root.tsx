@@ -57,6 +57,7 @@ import ChatSettingsProvider from './ChatSettings';
 import { useHealthCheck } from '~/data-provider';
 import Settings from '~/components/Nav/Settings';
 import { Banner } from '~/components/Banners';
+import LetibotBanners from '~/components/Letibot/Banners';
 import ChatRecord from './Record';
 import store from '~/store';
 
@@ -97,6 +98,14 @@ function KeyboardShortcutsProvider() {
 function RootLayout() {
   const [showTerms, setShowTerms] = useState(false);
   const [bannerHeight, setBannerHeight] = useState(0);
+  const [letibotBannerHeight, setLetibotBannerHeight] = useState(0);
+  /* Fixed layers that sit under the header (the card island) move down by the banners above it. */
+  useEffect(() => {
+    document.documentElement.style.setProperty(
+      '--app-banners-h',
+      `${bannerHeight + letibotBannerHeight}px`,
+    );
+  }, [bannerHeight, letibotBannerHeight]);
   /** Shared with the drawer so the two agree on the breakpoint-transition frame. */
   const {
     isSmallScreen,
@@ -200,7 +209,11 @@ function RootLayout() {
             <AgentsMapContext.Provider value={agentsMap}>
               <PromptGroupsProvider>
                 <Banner onHeightChange={setBannerHeight} />
-                <div className="flex" style={{ height: `calc(100dvh - ${bannerHeight}px)` }}>
+                <LetibotBanners onHeightChange={setLetibotBannerHeight} />
+                <div
+                  className="flex"
+                  style={{ height: `calc(100dvh - ${bannerHeight + letibotBannerHeight}px)` }}
+                >
                   <div
                     className="relative z-0 flex h-full w-full overflow-hidden"
                     /** Drawer width also defines the uncovered dismiss strip. */

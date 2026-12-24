@@ -1,0 +1,176 @@
+import React from 'react';
+import { fireEvent, render, screen } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import type {
+  LetibotAnnouncement,
+  LetibotBanners as BannersState,
+} from '~/data-provider/Letibot/banners';
+import { parseBanners } from '~/data-provider/Letibot/banners';
+import { isLetibotRead, topBanners } from '../bannerModel';
+
+const mockEndpoint = jest.fn(() => 'letibot');
+const mockBanners = jest.fn<{ data?: BannersState }, [string]>(() => ({}));
+const mockDown = jest.fn(() => false);
+
+jest.mock('~/hooks/Letibot/useLetibotEndpoint', () => () => mockEndpoint());
+jest.mock('~/components/Letibot/useServerReachable', () => () => mockDown());
+jest.mock('~/data-provider/Letibot/banners', () => ({
+  ...jest.requireActual('~/data-provider/Letibot/banners'),
+  useLetibotBannersQuery: (endpoint: string) => mockBanners(endpoint),
+}));
+jest.mock('~/data-provider', () => ({ useGetEndpointsQuery: () => ({ data: {} }) }));
+jest.mock('~/components/Input/SetKeyDialog', () => ({
+  SetKeyDialog: ({ endpoint }: { endpoint: string }) => (
+    <div data-testid="set-key-dialog">{endpoint}</div>
+  ),
+}));
+jest.mock('react-i18next', () => ({
+  useTranslation: () => ({
+    i18n: { language: 'en' },
+    t: (key: string, options?: Record<string, unknown>) => {
+      const english = jest.requireActual('~/locales/en/translation.json') as Record<string, string>;
+      const plural =
+        typeof options?.count === 'number'
+          ? english[`${key}_${options.count === 1 ? 'one' : 'other'}`]
+          : undefined;
+      const template = plural ?? english[key] ?? key;
+      return template.replace(/\{\{(\w+)\}\}/g, (_all, name: string) =>
+        String(options?.[name] ?? ''),
+      );
+    },
+  }),
+}));
+
+import LetibotBanners from '../Banners';
+
+function announce(over: Partial<LetibotAnnouncement> = {}): LetibotAnnouncement {
+  return {
+    room: 'host',
+    seq: 7,
+    author: 'deploy@box',
+    ts: 1766412300,
+    text: 'chat restarts at noon, back by 12:20',
+    by: 'operator',
+    ms: 1766412345000,
+    ...over,
+  };
+}
+
+const quiet: BannersState = { head: 'ok', key: 'ok', announcements: [] };
+
+function renderBanners() {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return render(
+    <QueryClientProvider client={client}>
+      <LetibotBanners />
+    </QueryClientProvider>,
+  );
+}
+
+beforeEach(() => {
+  mockEndpoint.mockReturnValue('letibot');
+  mockBanners.mockReturnValue({});
+  mockDown.mockReturnValue(false);
+});
+
+describe('topBanners', () => {
+  test('nothing to say is no banner', () => {
+    expect(topBanners(false, undefined)).toEqual([]);
+    expect(topBanners(false, quiet)).toEqual([]);
+  });
+
+  test('a server that is away says only that', () => {
+    const all: BannersState = {
+      head: 'unreachable',
+      key: 'rejected',
+      announcements: [announce()],
+    };
+    expect(topBanners(true, all)).toEqual([{ id: 'restarting', level: 'warn' }]);
+  });
+
+  test('a rejected key hides the head line; announcements follow, newest pin first', () => {
+    const got = topBanners(false, {
+      head: 'error',
+      key: 'rejected',
+      announcements: [announce({ seq: 1, ms: 5 }), announce({ seq: 2, ms: 9 })],
+    });
+    expect(got.map((b) => b.id)).toEqual(['key', 'host#2', 'host#1']);
+    expect(topBanners(false, { ...quiet, head: 'unreachable' })).toEqual([
+      { id: 'head', level: 'warn', head: 'unreachable' },
+    ]);
+  });
+
+  test("a failed read of letibot's asks the banners again; the banners' own does not", () => {
+    expect(isLetibotRead(['letibotRooms', 'letibot'])).toBe(true);
+    expect(isLetibotRead(['letibotBanners', 'letibot'])).toBe(false);
+    expect(isLetibotRead(['conversations'])).toBe(false);
+  });
+
+  test('an answer that says nothing usable reads as quiet', () => {
+    expect(parseBanners(null)).toEqual(quiet);
+    expect(
+      parseBanners({ head: 'odd', key: 'rejected', announcements: [{ seq: 1 }, announce()] }),
+    ).toEqual({ head: 'ok', key: 'rejected', announcements: [announce()] });
+  });
+});
+
+describe('LetibotBanners', () => {
+  test('an announcement shows its words and where it was said, with no dismiss', () => {
+    mockBanners.mockReturnValue({ data: { ...quiet, announcements: [announce()] } });
+    renderBanners();
+    const row = screen.getByTestId('letibot-top-banner');
+    expect(row).toHaveAttribute('data-banner', 'announce');
+    expect(screen.getByTestId('letibot-banner-text')).toHaveTextContent(
+      'chat restarts at noon, back by 12:20',
+    );
+    expect(screen.getByTestId('letibot-banner-meta')).toHaveTextContent(
+      'deploy@box in host, pinned by operator',
+    );
+    expect(screen.queryByRole('button')).toBeNull();
+  });
+
+  test('more than one announcement shows the newest and a count of the rest', () => {
+    mockBanners.mockReturnValue({
+      data: {
+        ...quiet,
+        announcements: [
+          announce({ seq: 1, ms: 1, text: 'older' }),
+          announce({ seq: 2, ms: 2, text: 'newer' }),
+        ],
+      },
+    });
+    renderBanners();
+    expect(screen.getAllByTestId('letibot-banner-text').map((n) => n.textContent)).toEqual([
+      'newer',
+    ]);
+    fireEvent.click(screen.getByTestId('letibot-banner-more'));
+    expect(screen.getAllByTestId('letibot-banner-text').map((n) => n.textContent)).toEqual([
+      'newer',
+      'older',
+    ]);
+    expect(screen.getByTestId('letibot-banner-more')).toHaveTextContent('Show fewer');
+  });
+
+  test('a rejected key says so once and offers to pair again', () => {
+    mockBanners.mockReturnValue({ data: { ...quiet, key: 'rejected' } });
+    renderBanners();
+    expect(screen.getByTestId('letibot-top-banner')).toHaveAttribute('data-banner', 'key');
+    expect(screen.getByText(/Your letibot key stopped working/)).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('letibot-banner-pair'));
+    expect(screen.getByTestId('set-key-dialog')).toHaveTextContent('letibot');
+  });
+
+  test('a server that is away is named, and letibot is not asked meanwhile', () => {
+    mockDown.mockReturnValue(true);
+    renderBanners();
+    expect(screen.getByTestId('letibot-top-banner')).toHaveAttribute('data-banner', 'restarting');
+    expect(mockBanners).toHaveBeenLastCalledWith('');
+  });
+
+  test('a user without letibot still hears about the server, and nothing else', () => {
+    mockEndpoint.mockReturnValue('');
+    renderBanners();
+    expect(screen.queryByTestId('letibot-top-banner')).toBeNull();
+    expect(mockBanners).toHaveBeenLastCalledWith('');
+  });
+});
