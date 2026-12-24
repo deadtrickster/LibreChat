@@ -430,7 +430,7 @@ export default function CardDock({
     focusWhenShown.current = true;
   };
 
-  const pillLabel = (count: number) => `${count} card${count === 1 ? '' : 's'}`;
+  const pillLabel = (count: number) => localize('com_ui_card_count', { count });
   const marker = current.marker ?? '';
   const title = cardTitleOf(current.card, localize);
   /* With one card the arrows have nowhere to go; on a phone their 40px boxes are the title's. */
@@ -444,7 +444,11 @@ export default function CardDock({
         <div
           ref={dockRef}
           role="region"
-          aria-label={marker.length > 0 ? `Waiting cards, ${marker}` : 'Waiting cards'}
+          aria-label={
+            marker.length > 0
+              ? localize('com_ui_card_waiting_for', { marker })
+              : localize('com_ui_card_waiting')
+          }
           data-testid="card-dock"
           data-collapsed="true"
           data-count={cards.length}
@@ -453,7 +457,7 @@ export default function CardDock({
           <button
             type="button"
             data-testid="card-expand"
-            aria-label={`Expand ${pillLabel(cards.length)}`}
+            aria-label={localize('com_ui_card_expand', { cards: pillLabel(cards.length) })}
             onClick={expand}
             className="border-border-medium bg-surface-secondary hover:bg-surface-tertiary text-text-primary flex min-h-10 w-full min-w-0 items-center gap-2 rounded-2xl border px-3 py-1.5 text-xs shadow-sm md:min-h-0"
           >
@@ -481,7 +485,7 @@ export default function CardDock({
         <button
           type="button"
           data-testid="card-pill"
-          aria-label={`Show ${pillLabel(cards.length)}`}
+          aria-label={localize('com_ui_card_show_cards', { cards: pillLabel(cards.length) })}
           onClick={show}
           className="border-border-medium bg-surface-secondary text-text-primary hover:bg-surface-tertiary mx-4 mb-2 inline-flex min-h-10 items-center gap-1.5 self-start rounded-full border px-3 py-1 text-xs font-medium shadow-sm md:min-h-0"
         >
@@ -535,46 +539,47 @@ export default function CardDock({
     }
   };
 
+  /* One card needs no counter and no arrows: they come with a second card. */
   const headerActions = (
     <>
-      <span data-testid="card-count" className="text-text-secondary text-xs whitespace-nowrap">
-        {localize('com_ui_letibot_card_position', {
-          current: index + 1,
-          total: cards.length,
-        })}
-      </span>
-      <button
-        type="button"
-        data-testid="card-prev"
-        aria-label="Previous card"
-        disabled={cards.length < 2}
-        onClick={() => move(-1)}
-        className={cn(
-          'text-text-secondary hover:text-text-primary inline-flex h-10 min-w-10 items-center justify-center rounded-md text-lg leading-none md:h-7 md:min-w-7',
-          lone && 'max-md:hidden',
-          disabledInkClasses,
-        )}
-      >
-        ‹
-      </button>
-      <button
-        type="button"
-        data-testid="card-next"
-        aria-label="Next card"
-        disabled={cards.length < 2}
-        onClick={() => move(1)}
-        className={cn(
-          'text-text-secondary hover:text-text-primary inline-flex h-10 min-w-10 items-center justify-center rounded-md text-lg leading-none md:h-7 md:min-w-7',
-          lone && 'max-md:hidden',
-          disabledInkClasses,
-        )}
-      >
-        ›
-      </button>
+      {!lone && (
+        <>
+          <span data-testid="card-count" className="text-text-secondary text-xs whitespace-nowrap">
+            {localize('com_ui_letibot_card_position', {
+              current: index + 1,
+              total: cards.length,
+            })}
+          </span>
+          <button
+            type="button"
+            data-testid="card-prev"
+            aria-label={localize('com_ui_card_prev')}
+            onClick={() => move(-1)}
+            className={cn(
+              'text-text-secondary hover:text-text-primary inline-flex h-10 min-w-10 items-center justify-center rounded-md text-lg leading-none md:h-7 md:min-w-7',
+              disabledInkClasses,
+            )}
+          >
+            ‹
+          </button>
+          <button
+            type="button"
+            data-testid="card-next"
+            aria-label={localize('com_ui_card_next')}
+            onClick={() => move(1)}
+            className={cn(
+              'text-text-secondary hover:text-text-primary inline-flex h-10 min-w-10 items-center justify-center rounded-md text-lg leading-none md:h-7 md:min-w-7',
+              disabledInkClasses,
+            )}
+          >
+            ›
+          </button>
+        </>
+      )}
       <button
         type="button"
         data-testid="card-collapse"
-        aria-label="Collapse cards"
+        aria-label={localize('com_ui_card_collapse')}
         onClick={collapse}
         className="text-text-secondary hover:text-text-primary inline-flex min-h-10 min-w-10 items-center justify-center rounded-md md:min-h-0 md:min-w-0"
       >
@@ -583,7 +588,7 @@ export default function CardDock({
       <button
         type="button"
         data-testid="card-hide"
-        aria-label="Hide cards"
+        aria-label={localize('com_ui_card_hide')}
         onClick={hide}
         className="text-text-secondary hover:text-text-primary inline-flex min-h-10 min-w-10 items-center justify-center rounded-md md:min-h-0 md:min-w-0"
       >
@@ -599,7 +604,11 @@ export default function CardDock({
         ref={dockRef}
         tabIndex={0}
         role="region"
-        aria-label={marker.length > 0 ? `Waiting cards, ${marker}` : 'Waiting cards'}
+        aria-label={
+          marker.length > 0
+            ? localize('com_ui_card_waiting_for', { marker })
+            : localize('com_ui_card_waiting')
+        }
         data-testid="card-dock"
         data-req-id={current.card.decision.id || undefined}
         data-index={index + 1}

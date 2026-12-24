@@ -87,7 +87,7 @@ test('a native ask and a letibot question draw one card, inline and pinned, and 
   const remoteLineShape = await domShape(remoteLine);
   const remotePanelShape = await domShape(remoteDock.getByTestId('card-panel'));
   const remoteLineText = (await remoteLine.getByTestId('card-text').textContent()) ?? '';
-  const remoteBodyText = (await remoteDock.getByTestId('card-body').textContent()) ?? '';
+  const remoteBodyText = (await remoteDock.getByTestId('card-title').textContent()) ?? '';
   const remoteChoices = [
     (await remoteDock.getByTestId('card-choice-1').textContent()) ?? '',
     (await remoteDock.getByTestId('card-choice-2').textContent()) ?? '',
@@ -121,7 +121,7 @@ test('a native ask and a letibot question draw one card, inline and pinned, and 
   // And the same words: the question, the two choices, the reply field.
   expect((await nativeLine.getByTestId('card-text').textContent()) ?? '').toBe(remoteLineText);
   expect(remoteLineText).toContain(QUESTION);
-  expect((await nativeDock.getByTestId('card-body').textContent()) ?? '').toBe(remoteBodyText);
+  expect((await nativeDock.getByTestId('card-title').textContent()) ?? '').toBe(remoteBodyText);
   expect(remoteBodyText).toContain(QUESTION);
   expect(nativeDock.getByTestId('card-title')).not.toHaveText('');
   expect([

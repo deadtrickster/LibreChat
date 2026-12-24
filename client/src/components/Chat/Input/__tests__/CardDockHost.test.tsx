@@ -134,7 +134,8 @@ test('shows one card at a time and arrows and digits address exactly that card',
   fireEvent.click(screen.getByTestId('card-next'));
   expect(screen.getByTestId('card-count')).toHaveTextContent('2 of 2');
   expect(dock).toHaveAttribute('data-req-id', 'req-2');
-  expect(dock).toHaveTextContent('Second card');
+  /* A question card shows its question, not its title. */
+  expect(dock).toHaveTextContent('Pick one');
 
   fireEvent.keyDown(dock, { key: 'ArrowLeft' });
   expect(screen.getByTestId('card-count')).toHaveTextContent('1 of 2');
@@ -169,7 +170,7 @@ test('answering a card posts its req_id and the other card stays', async () => {
   await waitFor(() =>
     expect(screen.getByTestId('card-dock')).toHaveAttribute('data-req-id', 'req-2'),
   );
-  expect(screen.getByTestId('card-count')).toHaveTextContent('1 of 1');
+  expect(screen.queryByTestId('card-count')).toBeNull();
 });
 
 test('a free reply is typed inside the card, not in the composer', async () => {
@@ -225,7 +226,7 @@ test('a stale answer leaves the dock', async () => {
   await waitFor(() =>
     expect(screen.getByTestId('card-dock')).toHaveAttribute('data-req-id', 'req-2'),
   );
-  expect(screen.getByTestId('card-count')).toHaveTextContent('1 of 1');
+  expect(screen.queryByTestId('card-count')).toBeNull();
   expect(screen.queryByTestId('card-error')).toBeNull();
 });
 
@@ -331,13 +332,14 @@ test('a board card with no row omits the quiet line', async () => {
   expect(screen.queryByTestId('card-board')).toBeNull();
 });
 
-test('an own card carries no board marker and keeps its title', async () => {
+test('an own question card carries no board marker and shows its question whole', async () => {
   renderDock();
   await screen.findByTestId('card-dock');
   expect(screen.queryByTestId('card-board')).toBeNull();
   const title = screen.getByTestId('card-title');
-  expect(title).toHaveTextContent('The session asks a question');
-  expect(title).toHaveClass('truncate');
+  expect(title).toHaveTextContent('Which database?');
+  expect(screen.queryByText('The session asks a question')).toBeNull();
+  expect(title).not.toHaveClass('truncate');
   expect(title).not.toHaveClass('line-clamp-2');
   expect(screen.getByRole('region', { name: 'Waiting cards' })).toBeInTheDocument();
 });
@@ -632,8 +634,10 @@ describe('a native pause is a card in the same dock', () => {
     );
     const dock = await screen.findByTestId('card-dock');
     expect(dock).toHaveAttribute('data-req-id', 'ask-1');
-    expect(screen.getByTestId('card-title')).toHaveTextContent('Asks a question');
-    expect(screen.getByTestId('card-body')).toHaveTextContent('Which database?');
+    expect(screen.getByTestId('card-title')).toHaveTextContent('Which database?');
+    expect(screen.queryByTestId('card-body')).toBeNull();
+    expect(screen.queryByTestId('card-count')).toBeNull();
+    expect(screen.queryByTestId('card-next')).toBeNull();
     expect(screen.getByTestId('card-choice-1')).toHaveTextContent('Postgres');
     expect(screen.getByTestId('card-choice-2')).toHaveTextContent('SQLite');
 
@@ -664,7 +668,7 @@ describe('a native pause is a card in the same dock', () => {
     });
     renderDock({ endpoint: 'agents', model: 'gpt-4o' }, { conversationId: 'c-1', action: pending });
     await screen.findByTestId('card-dock');
-    expect(screen.getByTestId('card-title')).toHaveTextContent('Database');
+    expect(screen.getByTestId('card-title')).toHaveTextContent('Which database?');
     fireEvent.click(screen.getByTestId('card-choice-2'));
     await waitFor(() =>
       expect(mockSubmitAskAnswer).toHaveBeenCalledWith(

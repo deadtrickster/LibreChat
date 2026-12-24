@@ -116,14 +116,15 @@ describe('the card line in a message', () => {
 });
 
 describe('the pinned card', () => {
-  test('a question card pins its title, body, reason, options and a reply field', () => {
+  test('a question card pins only its question, options and a reply field', () => {
     render(<CardView placement="pinned" card={questionCard()} onResolve={jest.fn()} />);
     expect(screen.getByTestId('card-panel')).toHaveAttribute('data-card-kind', 'question');
-    expect(screen.getByTestId('card-title')).toHaveTextContent('The session asks a question');
-    expect(screen.getByTestId('card-body')).toHaveTextContent(
+    expect(screen.getByTestId('card-title')).toHaveTextContent(
       'which database should the migration target?',
     );
-    expect(screen.getByTestId('card-because')).toHaveTextContent('the schema depends on it');
+    expect(screen.queryByText('The session asks a question')).toBeNull();
+    expect(screen.queryByTestId('card-body')).toBeNull();
+    expect(screen.queryByTestId('card-because')).toBeNull();
     expect(screen.getByTestId('card-choice-1')).toHaveTextContent('postgres');
     expect(screen.getByTestId('card-choice-2')).toHaveTextContent('sqlite');
     expect(screen.getByTestId('card-reply-input')).toBeInTheDocument();
@@ -197,16 +198,54 @@ describe('the pinned card', () => {
       ],
     });
     render(<CardView placement="pinned" card={card} onResolve={onResolve} />);
-    expect(screen.getByTestId('card-question-header')).toHaveTextContent('Database');
+    expect(screen.getByTestId('card-title')).toHaveTextContent('Which database?');
+    expect(screen.queryByText('Database')).toBeNull();
+    expect(screen.getByTestId('card-question-position')).toHaveTextContent('1 of 2');
     fireEvent.click(screen.getByTestId('card-choice-2'));
     fireEvent.click(screen.getByTestId('card-question-next'));
-    expect(screen.getByTestId('card-body')).toHaveTextContent('Which port?');
+    expect(screen.getByTestId('card-title')).toHaveTextContent('Which port?');
+    expect(screen.getByTestId('card-question-position')).toHaveTextContent('2 of 2');
+    expect(screen.getByTestId('card-question-submit')).toHaveTextContent('Submit');
     fireEvent.change(screen.getByTestId('card-reply-input'), { target: { value: '5432' } });
     fireEvent.click(screen.getByTestId('card-question-submit'));
     expect(onResolve).toHaveBeenCalledWith({
       kind: 'answers',
       answers: { 'q-1': 'sqlite', 'q-2': '5432' },
     });
+  });
+
+  test('one checkable question has no counter and no Next, and its button is Reply', () => {
+    const onResolve = jest.fn();
+    const card = cardFromAskUserQuestion({
+      actionId: 'a-9',
+      question: { question: 'Which tools?' },
+      questions: [
+        {
+          id: 'q-1',
+          header: 'Intent',
+          question: 'Which tools?',
+          multiSelect: true,
+          options: [
+            { label: 'grep', value: 'grep' },
+            { label: 'sed', value: 'sed' },
+          ],
+        },
+      ],
+    });
+    render(<CardView placement="pinned" card={card} onResolve={onResolve} />);
+    expect(screen.getByTestId('card-title')).toHaveTextContent('Which tools?');
+    expect(screen.queryByText('Intent')).toBeNull();
+    expect(screen.queryByTestId('card-question-position')).toBeNull();
+    expect(screen.queryByTestId('card-question-next')).toBeNull();
+    expect(screen.getByTestId('card-reply-input')).toHaveAttribute(
+      'placeholder',
+      'Type your answer…',
+    );
+    fireEvent.click(screen.getByTestId('card-choice-1'));
+    const send = screen.getByTestId('card-question-submit');
+    expect(send).toHaveTextContent('Reply');
+    fireEvent.click(send);
+    expect(onResolve).toHaveBeenCalledWith({ kind: 'answers', answers: { 'q-1': 'grep' } });
   });
 
   test('skipping a batch declines every question at once', () => {

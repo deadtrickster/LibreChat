@@ -86,6 +86,7 @@ export type CardLineProps = {
 /** A card in a message is one compact line: an icon, what it asks cut to one line, and its state.
  *  An open line is a button that pins the card above the composer; a settled one is history. */
 export function CardLine({ card, streaming = false, onOpen }: CardLineProps) {
+  const localize = useLocalize();
   const settled = card.decision.status === 'answered';
   const text = lineTextOf(card);
   const chip = stateChipOf(card);
@@ -132,7 +133,7 @@ export function CardLine({ card, streaming = false, onOpen }: CardLineProps) {
     <button
       type="button"
       {...identity}
-      aria-label={`Show the card: ${text}`}
+      aria-label={localize('com_ui_card_show', { text })}
       onClick={onOpen}
       className={cn(
         identity.className,
@@ -337,6 +338,11 @@ function PinnedCard({
   const masked = activeCall != null ? activeCall.value?.masked !== false : isValue && card.masked;
   const questions = card.questions;
   const stepped = questions != null && (questions.length > 1 || questions[0].multiSelect === true);
+  const questionCount = questions?.length ?? 1;
+  /* A question card is its question, an answer box and buttons: no header word, no reason. A
+   * board question keeps its title, which names the seat asking. */
+  const isAsk =
+    card.kind === 'question' && card.variant !== 'board' && (marker == null || marker === '');
   const activeIndex = questions != null ? Math.min(step, Math.max(questions.length - 1, 0)) : 0;
   const activeQuestion = stepped && questions != null ? questions[activeIndex] : null;
 
@@ -557,8 +563,10 @@ function PinnedCard({
           ref={valueRef}
           data-testid="card-value-input"
           type={masked && !revealed ? 'password' : 'text'}
-          aria-label={masked ? 'Value for this request' : 'Answer to this card'}
-          placeholder={masked ? 'Password…' : 'Type your answer…'}
+          aria-label={localize(masked ? 'com_ui_card_value_label' : 'com_ui_card_answer_label')}
+          placeholder={localize(
+            masked ? 'com_ui_card_password_placeholder' : 'com_ui_card_reply_placeholder',
+          )}
           /* `new-password`, not `off`: a password manager honours the first and offers to save
            * with the second. Nothing typed here is a password worth keeping. */
           autoComplete="new-password"
@@ -596,7 +604,7 @@ function PinnedCard({
           <button
             type="button"
             data-testid="card-value-toggle"
-            aria-label={revealed ? 'Hide the value' : 'Show the value'}
+            aria-label={localize(revealed ? 'com_ui_card_value_hide' : 'com_ui_card_value_show')}
             aria-pressed={revealed}
             disabled={busy || settled}
             onClick={() => setRevealed((shown) => !shown)}
@@ -666,12 +674,14 @@ function PinnedCard({
           data-testid="card-title"
           className={cn(
             'text-text-primary min-w-0 flex-1 text-sm font-semibold',
-            card.variant === 'board' || (marker != null && marker.length > 0)
-              ? 'line-clamp-2 break-words'
-              : 'truncate',
+            isAsk && 'break-words whitespace-pre-wrap',
+            !isAsk &&
+              (card.variant === 'board' || (marker != null && marker.length > 0)
+                ? 'line-clamp-2 break-words'
+                : 'truncate'),
           )}
         >
-          {title}
+          {isAsk ? body || title : title}
         </h3>
         {headerActions}
       </div>
@@ -689,7 +699,18 @@ function PinnedCard({
             })}
           </p>
         )}
-        {body.length > 0 && (
+        {questionCount > 1 && activeQuestion != null && (
+          <p
+            data-testid="card-question-position"
+            className="text-text-secondary mt-1 text-xs font-medium"
+          >
+            {localize('com_ui_letibot_card_position', {
+              current: activeIndex + 1,
+              total: questionCount,
+            })}
+          </p>
+        )}
+        {!isAsk && body.length > 0 && (
           <p
             data-testid="card-body"
             className={cn(
@@ -701,7 +722,7 @@ function PinnedCard({
             {body}
           </p>
         )}
-        {because.length > 0 && (
+        {!isAsk && because.length > 0 && (
           <p data-testid="card-because" className="text-text-secondary mt-1 text-xs italic">
             {because}
           </p>
@@ -709,14 +730,6 @@ function PinnedCard({
         {activeQuestion == null && target.length > 0 && (
           <p data-testid="card-target" className="text-text-secondary mt-1 font-mono text-xs">
             {target}
-          </p>
-        )}
-        {activeQuestion != null && activeQuestion.header.length > 0 && (
-          <p
-            data-testid="card-question-header"
-            className="text-text-secondary mt-1 text-xs font-medium"
-          >
-            {activeQuestion.header}
           </p>
         )}
         {isValue && valueInput}
@@ -865,12 +878,12 @@ function PinnedCard({
             <input
               type="text"
               data-testid="card-reply-input"
-              aria-label="Reply to this card"
+              aria-label={localize('com_ui_card_answer_label')}
               placeholder={
                 otherLabel ??
                 (card.variant === 'tool_approval'
                   ? localize('com_ui_tool_response_placeholder')
-                  : 'Reply to this card…')
+                  : localize('com_ui_card_reply_placeholder'))
               }
               value={activeQuestion != null ? (drafts[activeQuestion.id] ?? '') : text}
               disabled={busy}
@@ -950,7 +963,7 @@ function PinnedCard({
                   disabledInkClasses,
                 )}
               >
-                {localize('com_ui_submit')}
+                {localize(questionCount > 1 ? 'com_ui_submit' : 'com_ui_letibot_reply')}
               </button>
             )}
           </div>
