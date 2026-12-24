@@ -99,6 +99,14 @@ describe('EditMessage', () => {
     mockMutateAsync.mockResolvedValue({});
   });
 
+  /** Save and Rerun differ only in what happens to the answer below; the editor says which. */
+  it('says what Save and Rerun each do on a prompt with an answer', () => {
+    mockGetMessages.mockReturnValue([message, assistantMessage]);
+    renderEditor();
+
+    expect(screen.getByText('com_ui_edit_save_rerun_hint')).toBeInTheDocument();
+  });
+
   it('sizes the editor from the configured message font rather than pinning it', () => {
     renderEditor();
 
