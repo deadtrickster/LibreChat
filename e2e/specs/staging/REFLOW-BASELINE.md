@@ -49,10 +49,9 @@ not reach its checks (a surface that did not appear, a timeout).
 
 ### dock-0-cards
 
-- taps:
-  - `button "Select Artifacts" is 24x24 (16x16 short)` (phones)
-  - `button "Unpin" is 24x24 (16x16 short)` (phones)
-  - `button [token-usage] "Context window: 224 of 30.4K tokens used (1%)" is 36x36 (4x4 short)` (phones)
+- taps: none left on a phone. The four composer controls this run found under 40 (the attach
+  button, the pinned chip's select and unpin, the context ring) are 44x44 below md now; the
+  table is the run as it was made.
 
 ### tool-row-collapsed
 
@@ -150,7 +149,7 @@ orange in light and yellow in dark.
 - **dock-hidden-pill**: a 40px "3 cards" pill above the composer on phones, the compact pill from
   md.
 - **dock-0-cards**: the composer alone. The session commands button is 40px on a phone now; the
-  composer's own controls are still under 40 there (the lines above).
+  composer's own controls were under 40 there too, 44x44 below md since (its section above).
 - **island-long-title, island-cyrillic**: one line under the chat header at every width: a 40px
   pill on phones with the title cut to an ellipsis; from md a pill as wide as its text, the
   200-char title in one line across the column, over the top of the transcript where it sits.
@@ -478,10 +477,9 @@ the r728-p4 image, with the new `dock-collapsed` row and the neutral `card-*` te
 
 ### dock-0-cards
 
-- taps:
-  - `button "Select Artifacts" is 24x24 (16x16 short)` (phones)
-  - `button "Unpin" is 24x24 (16x16 short)` (phones)
-  - `button [token-usage] "Context window: 224 of 30.4K tokens used (1%)" is 36x36 (4x4 short)` (phones)
+- taps: none left on a phone. The four composer controls this run found under 40 (the attach
+  button, the pinned chip's select and unpin, the context ring) are 44x44 below md now; the
+  table is the run as it was made.
 
 ### tool-row-collapsed
 

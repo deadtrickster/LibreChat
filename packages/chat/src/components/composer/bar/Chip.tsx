@@ -11,6 +11,8 @@ export interface ChipProps {
   trailing?: ReactNode;
   onRemove?: () => void;
   removeLabel?: string;
+  /** Classes for the remove button alone; `className` is the chip's own box. */
+  removeClassName?: string;
   className?: string;
   'data-testid'?: string;
   'data-composer-chip-enter'?: 'true';
@@ -23,6 +25,7 @@ function Chip({
   trailing,
   onRemove,
   removeLabel,
+  removeClassName,
   className,
   'data-testid': testId,
   'data-composer-chip-enter': chipEnter,
@@ -46,6 +49,7 @@ function Chip({
       trailing={trailing}
       onRemove={onRemove}
       removeLabel={removeLabel}
+      removeClassName={removeClassName}
       className={className}
     >
       <span className="text-sm font-normal">{label}</span>
