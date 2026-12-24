@@ -116,6 +116,8 @@ endpoints:
         fetch: false
       titleConvo: false
       addParams: { maxRetries: 0 }
+      # A title is short and a person is looking at the new chat: ahead of agent sessions.
+      headers: { X-Llama-Priority: 'interactive' }
       modelDisplayLabel: 'Titles'
     - name: 'Mock'
       apiKey: 'staging'

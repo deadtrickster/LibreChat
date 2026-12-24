@@ -155,9 +155,10 @@ export function getOpenAIConfig(
 
   let azure = options.azure;
   let headers = options.headers;
-  /** A background call on a self-hosted server asks it to schedule behind interactive work. */
+  /** A background call on a self-hosted server asks it to schedule behind interactive work.
+   *  A priority the endpoint's own `headers` state wins over the mark. */
   if (options.background === true) {
-    headers = mergeHeaders(headers, backgroundPriorityHeaders(baseURL));
+    headers = mergeHeaders(backgroundPriorityHeaders(baseURL), headers);
   }
   if (isAnthropic) {
     const anthropicResult = getAnthropicLLMConfig(apiKey, {
