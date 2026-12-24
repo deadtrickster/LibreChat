@@ -190,6 +190,29 @@ describe('index.html recovery script', () => {
   });
 });
 
+describe('index.html recovery script offline', () => {
+  it('waits for the connection instead of reloading into a dead page', () => {
+    const consoleError = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+    const onLine = jest.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+    window.__lcRumQueue = [];
+    loadRecoveryScript();
+    expect(window.__lcRecoverStaleAssets?.()).toBe(true);
+    expect(isStaleAssetRecoveryPending()).toBe(true);
+    expect(sessionStorage.getItem(RECOVERY_KEY)).toBeNull();
+
+    onLine.mockReturnValue(true);
+    window.dispatchEvent(new Event('online'));
+    expect(Number(sessionStorage.getItem(RECOVERY_KEY))).toBeGreaterThan(0);
+    expect(window.__lcRumQueue?.map((event) => event.type)).toEqual([
+      'stale-asset-recovery-offline',
+      'stale-asset-recovery-start',
+      'stale-asset-recovery-reload',
+    ]);
+    onLine.mockRestore();
+    consoleError.mockRestore();
+  });
+});
+
 describe('lazyWithRecovery under the route boundary', () => {
   it('shows the updating state when the recovery claimed the failed chunk import', async () => {
     const consoleError = jest.spyOn(console, 'error').mockImplementation(() => undefined);

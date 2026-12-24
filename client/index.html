@@ -561,6 +561,21 @@
           if (window.__lcStaleAssetRecoveryPending === true) {
             return true;
           }
+          /* Offline, a chunk that failed is the network, not an old build: a reload now lands on
+           * a dead page. The recovery runs once the connection is back. */
+          if (navigator.onLine === false) {
+            window.__lcStaleAssetRecoveryPending = true;
+            window.__lcRumPush('stale-asset-recovery-offline');
+            window.addEventListener(
+              'online',
+              function () {
+                window.__lcStaleAssetRecoveryPending = false;
+                window.__lcRecoverStaleAssets();
+              },
+              { once: true },
+            );
+            return true;
+          }
           if (!shouldRecover()) {
             window.__lcRumPush('stale-asset-recovery-declined');
             return false;
