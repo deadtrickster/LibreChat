@@ -101,7 +101,7 @@ export default function LetibotStatusBar({
       role="status"
       data-testid="letibot-status-bar"
       aria-label={`${data.llm}: ${localize(stateLabel[data.state])}`}
-      className="border-border-medium bg-surface-secondary text-text-primary mx-4 mb-2 flex items-center gap-2 rounded-xl border px-3 py-1.5 text-xs"
+      className="letibot-ident border-border-medium bg-surface-secondary text-text-primary mx-4 mb-2 flex items-center gap-2 rounded-xl border px-3 py-1.5 text-xs"
     >
       <span
         aria-hidden="true"

@@ -1739,3 +1739,9 @@ html[data-input-modality='keyboard'] .animate-popover-top-left {
 .dark .mermaid-selectable :is(path, line, rect)[data-sel-on] {
   stroke: #60a5fa !important;
 }
+
+/* Inter's contextual alternates draw the x in `box2x1` as a multiplication sign. Handles, box
+   names and session ids keep the letter they were typed with. */
+.letibot-ident {
+  font-feature-settings: 'calt' 0;
+}

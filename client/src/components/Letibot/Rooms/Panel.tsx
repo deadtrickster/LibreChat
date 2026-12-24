@@ -114,7 +114,7 @@ export default function LetibotRoomsPanel() {
       role="region"
       aria-labelledby={headingId}
       data-testid="letibot-rooms-panel"
-      className="flex h-full w-full flex-col overflow-hidden pt-2"
+      className="letibot-ident flex h-full w-full flex-col overflow-hidden pt-2"
     >
       {open == null ? (
         <>
