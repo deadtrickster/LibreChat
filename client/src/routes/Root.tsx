@@ -57,6 +57,7 @@ import ChatSettingsProvider from './ChatSettings';
 import { useHealthCheck } from '~/data-provider';
 import Settings from '~/components/Nav/Settings';
 import { Banner } from '~/components/Banners';
+import LibraryViewerHost from '~/components/Library/LibraryViewer';
 import ChatRecord from './Record';
 import store from '~/store';
 
@@ -241,6 +242,8 @@ function RootLayout() {
                         <Outlet />
                       </MCPAppsPolicyProvider>
                     </div>
+                    {/* After the app pane, so the Tab key reaches the cited page from the chat. */}
+                    <LibraryViewerHost />
                     {/* Without the strip the scrim exists only for the travel:
                       through a close that began while the strip was still on
                       (disabling it unmounts the scrim at once, but the drawer

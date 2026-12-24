@@ -99,6 +99,8 @@ LIMIT_MESSAGE_USER=false
 ANDROID_APK_DIR=/app/android
 CAD_MCP_URL=http://cadmcp:8080
 CAD_MCP_TOKEN=staging-cad
+LIBRARY_URL=http://mock:8000
+LIBRARY_TOKEN=e2e-library
 EOF
 umask 022
 
