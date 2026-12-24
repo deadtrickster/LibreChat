@@ -64,6 +64,11 @@ const loadMindMapView = () =>
     Component: m.default,
   }));
 
+const loadLibraryView = () =>
+  importWithRecovery(() => import('~/components/Library')).then((m) => ({
+    Component: m.default,
+  }));
+
 const loadProjectsView = () =>
   importWithRecovery(() => import('~/components/Projects')).then((m) => ({
     Component: m.ProjectsRoute,
@@ -344,6 +349,10 @@ export const router = createBrowserRouter(
                 {
                   path: 'mindmap',
                   lazy: loadMindMapView,
+                },
+                {
+                  path: 'library',
+                  lazy: loadLibraryView,
                 },
                 {
                   path: 'skills/new',
