@@ -40,6 +40,11 @@ export function letibotFileDiff(edit: ToolEditDiff): LetibotFileDiffContract {
   };
 }
 
+/** What a text weighs on the wire, for a part that kept the text but not its count. */
+function utf8Bytes(text: string): number {
+  return new TextEncoder().encode(text).length;
+}
+
 /**
  * The mapped tool part as the payload panel's contract. The part carries the call's real args and
  * output, the fence's bounds and the whole-call ref, so nothing here re-reads the fence text.
@@ -49,6 +54,11 @@ export function letibotToolContract(
   rawName: string,
 ): LetibotToolContract {
   const outcome = toolCall.outcome ?? 'ok';
+  const output = typeof toolCall.output === 'string' ? toolCall.output : '';
+  const args = typeof toolCall.args === 'string' ? toolCall.args : (toolCall.args ?? {});
+  /* The part carries a count only when the fence sent one, or only for a cut half: the text
+     it kept is then the whole value, so its own size is the size. */
+  const argsText = typeof args === 'string' ? args : JSON.stringify(args);
   return {
     version: 2,
     id: toolCall.id ?? '',
@@ -57,11 +67,11 @@ export function letibotToolContract(
     target: toolCall.target ?? '',
     outcome,
     summary: toolCall.summary ?? '',
-    output: typeof toolCall.output === 'string' ? toolCall.output : '',
-    args: typeof toolCall.args === 'string' ? toolCall.args : (toolCall.args ?? {}),
-    args_bytes: toolCall.argsLength ?? 0,
+    output,
+    args,
+    args_bytes: toolCall.argsLength ?? (argsText === '{}' ? 0 : utf8Bytes(argsText)),
     args_truncated: toolCall.argsTruncated === true,
-    output_bytes: toolCall.bytes ?? toolCall.outputLength ?? 0,
+    output_bytes: toolCall.bytes || toolCall.outputLength || utf8Bytes(output),
     output_truncated: toolCall.outputTruncated === true,
     spill: toolCall.payloadRef ?? null,
     edits: (toolCall.edits ?? []).map(letibotFileDiff),
