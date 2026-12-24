@@ -4,9 +4,9 @@ import { MOCK_URL, close, expectAlive, open, startChat } from './helpers';
 
 /**
  * The llama servers behind our self-hosted endpoints schedule by `X-Llama-Priority`: `batch`
- * queues behind interactive turns. A call no person watches — here the conversation title and the
- * memory agent's extraction — arrives marked `batch`, and the person's own chat turn arrives
- * unmarked. Everything this stack talks to is self-hosted (the mock is a compose service name),
+ * queues behind interactive turns. A call no person watches — here the memory agent's extraction —
+ * arrives marked `batch`, and the person's own chat turn arrives unmarked. The Titles endpoint
+ * configures `interactive`, and a configured priority wins over the background mark. Everything this stack talks to is self-hosted (the mock is a compose service name),
  * so what distinguishes the calls is what they are, not where they go.
  */
 type LogRow = {
@@ -34,7 +34,7 @@ const isTitleCall = (row: LogRow) => row.body?.model === 'mock-title';
 const isChatTurn = (row: LogRow) =>
   !isTitleCall(row) && !isMemoryCall(row) && (row.body?.tools ?? []).length > 0;
 
-test('a title and the memory agent are marked background; the person’s turn is not', async ({
+test('the memory agent is marked background, the title keeps its endpoint’s priority, the person’s turn is unmarked', async ({
   browser,
 }) => {
   test.setTimeout(240_000);
@@ -59,7 +59,9 @@ test('a title and the memory agent are marked background; the person’s turn is
     expect(chat!.headers?.[PRIORITY], 'a chat turn is served first').toBeUndefined();
 
     const title = calls.find(isTitleCall);
-    expect(title!.headers?.[PRIORITY], 'the title queues as background').toBe('batch');
+    expect(title!.headers?.[PRIORITY], 'the endpoint’s configured priority wins').toBe(
+      'interactive',
+    );
 
     const memory = calls.find(isMemoryCall);
     expect(memory!.headers?.[PRIORITY], 'the memory agent queues as background').toBe('batch');
