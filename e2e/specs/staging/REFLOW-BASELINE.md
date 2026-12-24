@@ -490,6 +490,8 @@ the r728-p4 image, with the new `dock-collapsed` row and the neutral `card-*` te
 | media-video dark | pass | pass | pass | pass | pass | pass | pass | pass |
 | media-files light | pass | pass | pass | pass | pass | pass | pass | pass |
 | media-files dark | pass | pass | pass | pass | pass | pass | pass | pass |
+| rail-labels light | pass | pass | pass | pass | pass | pass | pass | pass |
+| rail-labels dark | pass | pass | pass | pass | pass | pass | pass | pass |
 | rooms-list light | pass | pass | pass | pass | pass | pass | pass | pass |
 | rooms-list dark | pass | pass | pass | pass | pass | pass | pass | pass |
 | rooms-room light | pass | pass | pass | pass | pass | pass | pass | pass |
