@@ -149,7 +149,7 @@ test('the default level is the same density in a native and a letibot chat, and 
       await expect.poll(async () => (await density(page)).openRows).toBe(3);
     }
     expect((await density(remote.s.page)).rows).toBe(3);
-    await expect(remote.s.page.getByTestId('letibot-tool-payload')).toHaveCount(3);
+    await expect(remote.s.page.getByTestId('tool-payload')).toHaveCount(3);
 
     // The level is the chat's own and outlives a reload; back at native the run folds again.
     await openChat(remote.s, remote.id);
@@ -198,7 +198,7 @@ test('a settled research run reads as one sentence behind a wrench, its thoughts
 
     // The payload panel weighs what it shows.
     await pickLevel(page, /^Raw/);
-    const size = page.getByTestId('letibot-tool-output-size').first();
+    const size = page.getByTestId('tool-payload-output-size').first();
     await expect(size).toBeVisible();
     await expect(size).not.toHaveText('0 B');
   } finally {
