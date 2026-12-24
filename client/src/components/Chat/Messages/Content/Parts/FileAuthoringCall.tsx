@@ -17,6 +17,8 @@ import {
 import type { TAttachment, PartMetadata } from 'librechat-data-provider';
 import type { TextEditPreview } from '@librechat/chat/components';
 import FileDiff, { fileEditsFromParsed } from './FileDiff';
+import { displayPath } from './diffHighlight';
+import { useDiffWorkspace } from './DiffWorkspace';
 import type { FileDiffEdit } from './FileDiff';
 import ProgressText from '~/components/Chat/Messages/Content/ProgressText';
 import useToolCallState from './useToolCallState';
@@ -239,16 +241,19 @@ export default function FileAuthoringCall({
     finishedKey = overwrote ? 'com_ui_updated_file' : 'com_ui_created_file';
   }
 
+  /** The sentence names files as the diff card headers do: relative to the session's worktree. */
+  const workspace = useDiffWorkspace();
+  const shownPath = displayPath(filePath, workspace).text;
   /** The counts the sentence carries: the part's own structured edits, else the drawn diff's. */
-  let phraseEdits: { path: string; added?: number; removed?: number }[] = [{ path: filePath }];
+  let phraseEdits: { path: string; added?: number; removed?: number }[] = [{ path: shownPath }];
   if (edits && edits.length > 0) {
     phraseEdits = edits.map((edit) => ({
-      path: edit.path,
+      path: displayPath(edit.path, workspace).text,
       added: edit.added,
       removed: edit.removed,
     }));
   } else if (parsedDiff) {
-    phraseEdits = [{ path: filePath, added: parsedDiff.additions, removed: parsedDiff.deletions }];
+    phraseEdits = [{ path: shownPath, added: parsedDiff.additions, removed: parsedDiff.deletions }];
   }
   /** The call as a sentence from the one phrase table every row shares. An overwrite is an edit
    *  of a file that was already there, so it reads `Edited`; a new file reads `Wrote`; the diff's
@@ -256,9 +261,10 @@ export default function FileAuthoringCall({
   const phrase = (running: boolean): string =>
     toolRowPhrase({
       name: overwrote ? 'edit_file' : toolName,
-      args,
+      // The sentence reads the path from args first, so a shortened path replaces it there.
+      args: shownPath !== filePath ? { path: shownPath } : args,
       output,
-      target: filePath,
+      target: shownPath,
       label,
       displayTitle: own || localize(finishedKey, { 0: fileName }),
       outcome: phase === 'failed' ? 'failed' : runStepStatus,
@@ -274,7 +280,12 @@ export default function FileAuthoringCall({
     <>
       <BareStatus phase={phase} active={bare} text={finishedText} />
       {!bare && (
-        <div className={TOOL_ROW_CLASSES} ref={rowRef} data-testid="tool-call">
+        <div
+          className={TOOL_ROW_CLASSES}
+          ref={rowRef}
+          data-testid="tool-call"
+          title={shownPath !== filePath ? filePath : undefined}
+        >
           <ProgressText
             phase={phase}
             onClick={toggleCode}

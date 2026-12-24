@@ -169,6 +169,13 @@ test.describe('stream, diff cards and message rail', () => {
         'title',
         /\/tmp\/spill\/touch-debug\.js$/,
       );
+      // The row sentences name the files the same way, the full path in the row's title.
+      const rows = s.page.getByTestId('tool-call');
+      await expect(
+        rows.filter({ hasText: 'Edited internal/web/static/style.css' }),
+      ).toHaveAttribute('title', `${WORKSPACE}/internal/web/static/style.css`);
+      await expect(rows.filter({ hasText: 'Wrote spill/touch-debug.js' })).toHaveCount(1);
+      await expect(rows.filter({ hasText: '/home/alex' })).toHaveCount(0);
       for (const card of [css, js]) {
         await expect(card.locator('[class*="hljs-"]').first()).toBeVisible();
       }
