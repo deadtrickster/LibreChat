@@ -1,14 +1,37 @@
-import { createContext, useContext, useEffect, useMemo, ReactNode } from 'react';
+import { createContext, useContext, useMemo, ReactNode } from 'react';
 import { atom, useAtom } from 'jotai';
 
 export const DEFAULT_PANEL = 'conversations';
 
+/** Not `side:active-panel`: an earlier version kept that one, and older tabs may still. */
+export const ACTIVE_PANEL_KEY = 'side:panel';
+
+export function readStoredPanel(): string {
+  try {
+    return localStorage.getItem(ACTIVE_PANEL_KEY) || DEFAULT_PANEL;
+  } catch {
+    return DEFAULT_PANEL;
+  }
+}
+
+const chosenPanelAtom = atom<string | null>(null);
+
 /**
- * Held in memory for the life of the document rather than in Web Storage, so every entry
- * (a new visit, a reload, a tab opened from the app or duplicated) starts on chat history,
- * while the sidebar remounting its provider at the mobile breakpoint keeps the selection.
+ * The panel last chosen on this device, so a reload lands where the user was. Read from
+ * storage until something is chosen in this document; a deep link (`?panel=`) sets it like
+ * a click does, so it wins over the stored value.
  */
-export const activePanelAtom = atom<string>(DEFAULT_PANEL);
+export const activePanelAtom = atom(
+  (get) => get(chosenPanelAtom) ?? readStoredPanel(),
+  (_get, set, next: string) => {
+    set(chosenPanelAtom, next);
+    try {
+      localStorage.setItem(ACTIVE_PANEL_KEY, next);
+    } catch {
+      /* storage refused: the choice still holds for this document */
+    }
+  },
+);
 
 /**
  * A section holding unsaved input. The side panel keeps it mounted, hidden, while another section
@@ -25,16 +48,6 @@ const ActivePanelContext = createContext<ActivePanelContextType | undefined>(und
 
 export function ActivePanelProvider({ children }: { children: ReactNode }) {
   const [active, setActive] = useAtom(activePanelAtom);
-
-  useEffect(() => {
-    const onPageShow = (event: PageTransitionEvent) => {
-      if (event.persisted) {
-        setActive(DEFAULT_PANEL);
-      }
-    };
-    window.addEventListener('pageshow', onPageShow);
-    return () => window.removeEventListener('pageshow', onPageShow);
-  }, [setActive]);
 
   const value = useMemo(() => ({ active, setActive }), [active, setActive]);
 

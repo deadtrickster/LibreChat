@@ -99,6 +99,11 @@ const localStorageAtoms = {
    */
   mobileDrawerStrip: atomWithLocalStorage('mobileDrawerStrip', false),
   showFooter: atomWithLocalStorage('showFooter', true),
+  /**
+   * Whether the sidebar rail shows a word under each icon. A touch screen has no hover to show
+   * the tooltips, so it starts with the labels on.
+   */
+  railLabels: atomWithLocalStorage('railLabels', isTouchDevice()),
 
   // Commands settings
   atCommand: atomWithLocalStorage('atCommand', true),

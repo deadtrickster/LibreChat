@@ -1,5 +1,6 @@
-import { memo, useCallback, useMemo, Suspense } from 'react';
-import { useAtomValue } from 'jotai';
+import { memo, useCallback, Suspense } from 'react';
+import { SquarePen, Type } from 'lucide-react';
+import { useRecoilState } from 'recoil';
 import { useLocation } from 'react-router-dom';
 import { EModelEndpoint } from 'librechat-data-provider';
 import { Button, Sidebar, pxToRem, Skeleton, SectionIcons, TooltipAnchor } from '@librechat/client';
@@ -23,21 +24,25 @@ import Credits from '~/components/Balance/Credits';
 import { withBasePath } from '~/utils/redirect';
 import Logo from '~/components/Brand/Logo';
 import { useLocalize } from '~/hooks';
+import { RailText, useLongPressLabel } from './RailLabel';
 import BrandMark from './BrandMark';
+import { cn } from '~/utils';
+import store from '~/store';
 
 const AccountSettings = lazyWithRecovery(() => import('~/components/Nav/AccountSettings'));
 
 const NewChatButton = memo(function NewChatButton({
   setActive,
   switchToHistory,
-  showLabels,
+  labelled,
 }: {
   setActive: (id: string) => void;
   switchToHistory: boolean;
-  showLabels: boolean;
+  labelled: boolean;
 }) {
   const localize = useLocalize();
   const tooltipSide = inlineSide(useDirection(), 'end');
+  const { handlers, peek } = useLongPressLabel(localize('com_ui_new_chat'), tooltipSide);
   const tooltipDescription = useShortcutHint('newChat', localize('com_ui_new_chat'));
   const ariaKey = useShortcutAriaKey('newChat');
 
@@ -62,32 +67,32 @@ const NewChatButton = memo(function NewChatButton({
   };
 
   return (
-    <TooltipAnchor
-      side={tooltipSide}
-      description={tooltipDescription}
-      enabled={!showLabels}
-      render={
-        <Button
-          asChild
-          variant="nav"
-          size={showLabels ? 'nav-row' : 'icon'}
-          className={showLabels ? 'w-full shrink-0' : 'h-9 w-9 shrink-0'}
-        >
+    <>
+      <TooltipAnchor
+        side={tooltipSide}
+        description={tooltipDescription}
+        render={
           <a
-            href={withBasePath('/c/new')}
+            href="/c/new"
             data-testid="new-chat-button"
             aria-label={localize('com_ui_new_chat')}
             aria-keyshortcuts={ariaKey}
-            onClick={onNewChat}
+            className={cn(
+              'hover:bg-surface-nav-hover flex items-center justify-center transition-colors select-none [-webkit-touch-callout:none]',
+              labelled
+                ? 'h-auto min-h-12 w-16 flex-col gap-0.5 rounded-lg px-1 py-1.5'
+                : 'h-9 w-9 rounded-lg pointer-coarse:size-10',
+            )}
+            onClick={handleNewChatClick}
+            {...handlers}
           >
-            <SidebarIcon icon={SectionIcons.newChat} className="h-5 w-5 shrink-0" />
-            <span data-sidebar-navigation-label="" aria-hidden={!showLabels}>
-              {localize('com_ui_new_chat')}
-            </span>
+            <SquarePen className="text-text-primary h-5 w-5 shrink-0" aria-hidden="true" />
+            {labelled && <RailText text={localize('com_ui_new_chat')} />}
           </a>
-        </Button>
-      }
-    />
+        }
+      />
+      {peek}
+    </>
   );
 });
 
@@ -101,7 +106,7 @@ const NavIconButton = memo(function NavIconButton({
   onCollapse,
   onNavigate,
   onLeaveInsights,
-  showLabels,
+  labelled,
 }: {
   link: NavLink;
   /** Its panel is the open one, so a click folds it away. */
@@ -109,6 +114,7 @@ const NavIconButton = memo(function NavIconButton({
   /** It is the entry marked in the rail. */
   isCurrent: boolean;
   expanded: boolean;
+  labelled: boolean;
   setActive: (id: string) => void;
   onExpand?: () => void;
   onCollapse?: () => void;
@@ -118,7 +124,8 @@ const NavIconButton = memo(function NavIconButton({
 }) {
   const localize = useLocalize();
   const tooltipSide = inlineSide(useDirection(), 'end');
-  const askBeforeSwitch = useAskBeforePanelSwitch();
+  const label = localize(link.title);
+  const { handlers, peek } = useLongPressLabel(label, tooltipSide);
 
   const handleClick = useCallback(
     (e: React.MouseEvent<HTMLButtonElement>) => {
@@ -176,12 +183,67 @@ const NavIconButton = memo(function NavIconButton({
     </Button>
   );
   return (
-    <TooltipAnchor
-      description={localize(link.title)}
-      side={tooltipSide}
-      enabled={!showLabels}
-      render={button}
-    />
+    <>
+      <TooltipAnchor
+        description={label}
+        side={tooltipSide}
+        render={
+          <Button
+            size={labelled ? 'rail-labelled' : 'rail'}
+            variant="nav"
+            aria-label={label}
+            aria-pressed={isActive}
+            disabled={link.disabled}
+            data-testid={`nav-panel-${link.id}`}
+            className="shrink-0 select-none [-webkit-touch-callout:none]"
+            onClick={handleClick}
+            {...handlers}
+          >
+            <link.icon className="h-5 w-5 shrink-0" aria-hidden="true" />
+            {labelled && <RailText text={label} />}
+          </Button>
+        }
+      />
+      {peek}
+    </>
+  );
+});
+
+/** Shows or hides the word under every rail icon; the choice is kept per device. */
+const LabelsToggle = memo(function LabelsToggle({
+  labelled,
+  onToggle,
+}: {
+  labelled: boolean;
+  onToggle: () => void;
+}) {
+  const localize = useLocalize();
+  const tooltipSide = inlineSide(useDirection(), 'end');
+  const label = localize('com_nav_rail_labels_show');
+  const { handlers, peek } = useLongPressLabel(label, tooltipSide);
+  return (
+    <>
+      <TooltipAnchor
+        description={label}
+        side={tooltipSide}
+        render={
+          <Button
+            size={labelled ? 'rail-labelled' : 'rail'}
+            variant="nav"
+            aria-label={label}
+            aria-pressed={labelled}
+            data-testid="rail-labels-toggle"
+            className="shrink-0 select-none [-webkit-touch-callout:none]"
+            onClick={onToggle}
+            {...handlers}
+          >
+            <Type className="h-5 w-5 shrink-0" aria-hidden="true" />
+            {labelled && <RailText text={localize('com_nav_rail_labels')} />}
+          </Button>
+        }
+      />
+      {peek}
+    </>
   );
 });
 
@@ -261,37 +323,19 @@ function ExpandedPanel({
   const toggleClick = expanded ? onCollapse : onExpand;
   const toggleSidebarHint = useShortcutHint('toggleSidebar', localize(toggleLabel));
   const toggleSidebarAriaKey = useShortcutAriaKey('toggleSidebar');
-  const { data: config } = useGetStartupConfig();
-  const toggle = workspace ? (
-    <WorkspaceToggle />
-  ) : (
-    <TooltipAnchor
-      side={tooltipSide}
-      description={toggleSidebarHint}
-      render={
-        <Button
-          id={expanded ? CLOSE_SIDEBAR_ID : undefined}
-          data-testid={expanded ? 'close-sidebar-button' : 'open-sidebar-button'}
-          size="icon"
-          variant="nav"
-          aria-label={localize(toggleLabel)}
-          aria-expanded={expanded}
-          aria-keyshortcuts={toggleSidebarAriaKey}
-          className="h-9 w-9 shrink-0"
-          onClick={() => toggleClick?.()}
-        >
-          <SidebarIcon
-            icon={Sidebar}
-            animation={expanded ? 'panel-left-close' : 'panel-left-open'}
-            className="h-5 w-5 shrink-0 rtl:-scale-x-100"
-          />
-        </Button>
-      }
-    />
-  );
+  const [labelled, setLabelled] = useRecoilState(store.railLabels);
+  const toggleText = localize(toggleLabel);
+  const togglePeek = useLongPressLabel(toggleText, tooltipSide);
 
   return (
-    <div className="border-border-light bg-surface-sidebar flex h-full shrink-0 flex-col gap-2 border-e px-2 py-2">
+    <div
+      data-testid="nav-rail"
+      data-labelled={labelled ? '' : undefined}
+      className={cn(
+        'border-border-light bg-surface-sidebar hide-scrollbar flex h-full shrink-0 flex-col items-center gap-2 overflow-x-hidden overflow-y-auto border-e py-2',
+        labelled ? 'px-2' : 'px-2 pointer-coarse:px-1.5',
+      )}
+    >
       <BrandMark className="h-9 w-9 p-1" />
       <TooltipAnchor
         side={tooltipSide}
@@ -300,22 +344,30 @@ function ExpandedPanel({
           <Button
             id={expanded ? CLOSE_SIDEBAR_ID : undefined}
             data-testid={expanded ? 'close-sidebar-button' : 'open-sidebar-button'}
-            size="icon"
+            size={labelled ? 'rail-labelled' : 'rail'}
             variant="nav"
-            aria-label={localize(toggleLabel)}
+            aria-label={toggleText}
             aria-expanded={expanded}
             aria-keyshortcuts={toggleSidebarAriaKey}
-            className="h-9 w-9"
+            className="shrink-0 select-none [-webkit-touch-callout:none]"
             onClick={() => toggleClick?.()}
+            {...togglePeek.handlers}
           >
-            <Sidebar aria-hidden="true" className="text-text-primary h-5 w-5 rtl:-scale-x-100" />
+            <Sidebar
+              aria-hidden="true"
+              className="text-text-primary h-5 w-5 shrink-0 rtl:-scale-x-100"
+            />
+            {labelled && <RailText text={localize('com_nav_rail_sidebar')} />}
           </Button>
         }
       />
-      <NewChatButton setActive={setActive} switchToHistory={switchToHistory} />
-      <AgentMarketplaceButton />
-      <div className="border-border-inset mx-2 border-b" />
-      <div className="flex flex-col gap-1 overflow-y-auto">
+      {togglePeek.peek}
+      <NewChatButton setActive={setActive} switchToHistory={switchToHistory} labelled={labelled} />
+      <AgentMarketplaceButton labelled={labelled} />
+      <div className="border-border-inset mx-2 self-stretch border-b" />
+      {/* No scroller of its own: on a short screen the whole rail scrolls, so the labelled
+          entries are never squeezed into a strip between the top and the bottom controls. */}
+      <div className="flex shrink-0 flex-col items-center gap-1 self-stretch">
         {links.map((link) => (
           <NavIconButton
             key={link.id}
@@ -331,6 +383,7 @@ function ExpandedPanel({
             onCollapse={onCollapse}
             onNavigate={onNavigate}
             onLeaveInsights={isInsightsRoute ? onLeaveInsights : undefined}
+            labelled={labelled}
           />
         ))}
       </div>
@@ -373,19 +426,10 @@ function ExpandedPanel({
         <div className="min-h-0 flex-1" data-testid="sidebar-rail-loading" aria-busy="true" />
       )}
 
-      {/* Keep Credits and AccountSettings as sibling flex items below the `flex-1` rail
-          list rather than inside a shared `mt-auto` wrapper: mounting or unmounting Credits
-          then shrinks only the scroll region's bottom without displacing AccountSettings. */}
-      <div className="shrink-0 empty:hidden">
-        <Credits labels={showLabels} />
-      </div>
-      <div className="shrink-0">
-        <Suspense
-          fallback={
-            <Skeleton className={showLabels ? 'h-12 w-full rounded-xl' : 'h-9 w-9 rounded-lg'} />
-          }
-        >
-          <AccountSettings collapsed={!showLabels} />
+      <div className="mt-auto flex flex-col items-center gap-2">
+        <LabelsToggle labelled={labelled} onToggle={() => setLabelled(!labelled)} />
+        <Suspense fallback={<Skeleton className="h-9 w-9 rounded-lg" />}>
+          <AccountSettings collapsed />
         </Suspense>
       </div>
     </div>

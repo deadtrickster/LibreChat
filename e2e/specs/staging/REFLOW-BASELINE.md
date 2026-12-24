@@ -460,6 +460,8 @@ the r728-p4 image, with the new `dock-collapsed` row and the neutral `card-*` te
 | media-video dark | pass | pass | pass | pass | pass | pass | pass | pass |
 | media-files light | pass | pass | pass | pass | pass | pass | pass | pass |
 | media-files dark | pass | pass | pass | pass | pass | pass | pass | pass |
+| rail-labels light | pass | pass | pass | pass | pass | pass | pass | pass |
+| rail-labels dark | pass | pass | pass | pass | pass | pass | pass | pass |
 | rooms-list light | pass | pass | pass | pass | pass | pass | pass | pass |
 | rooms-list dark | pass | pass | pass | pass | pass | pass | pass | pass |
 | rooms-room light | pass | pass | pass | pass | pass | pass | pass | pass |
@@ -582,32 +584,3 @@ the dock height measure of r728-p4, not the approval card. Sheets:
 How this run was made: staging state `librechat-staging-r728p9` on 3600/3601, `up.sh
 v0.8.9-31-r728p9b`, `seed.sh`, the approval and card specs, then `~/r-p9/reflow.sh` with
 `-g approval-|dock-1-card|dock-12-options|dock-collapsed|card-line` and `E2E_REUSE=1`.
-
-## rc-32 gate (`v0.8.9-32`, rc-31 plus twenty-one folds)
-
-Image `bb6d7a29` from `8e5ff26e23`. Later commits change specs only. The full staging suite ran on a
-wiped stack with the reflow gate inside it: 1818 tests in 2.5 hours, 1782 passed, 35 failed, 1
-skipped. Report `~/e2e-reports/v0.8.9-32-20261224-072724`, shots and contact sheets
-`~/parity-shots/rc32`. The reflow table holds 34 seats with 68 rows at 8 viewports in both themes,
-1088 cells.
-
-The 35 reds:
-
-- 20 are rc-31's baseline phone taps: `dock-0-cards` (composer and artifact buttons), `mermaid`
-  and `mermaid-selected` (header and zoom buttons at 28px), and `stl-stage` at 320 (download 33px).
-  The tool rows now pass: a row is 40px tall to the finger on a phone.
-- 6 are `md-tool-row` at 320/375/390. The note renders as a document, and its code block's run,
-  download and copy buttons are 30px. Those buttons are fixed on the P2 branch, which goes into -33.
-- 3 were specs that read the old tree: `50-long-turn` looked for `letibot-notice` where the shared
-  notice is `notice`, and `34-subagent-board-drawers` expected the header chip to stay after the
-  panel opened, where the header now folds on its own width. Both are fixed in `0c7d7d4a21` and
-  pass, 4/4 with `91-ux-polish`'s empty My Files state, on a fresh stack
-  (`~/e2e-reports/v0.8.9-32-20261224-100620`).
-- 6 were load and stack-state timeouts (`about-android-app` 1024, `mcp-app-card` 1440,
-  `dock-cyrillic` and `game-app-view` 1920, `turn-refusal` 844x390 in both themes). All 6 pass alone
-  on a fresh stack.
-
-The first reflow run on the image before the last fixes found four rows that the fixes cover:
-`md-tool-row` drew the payload panel's source instead of the rendered note, `header` showed one
-letter per session chip at 1440 and 1920 once the priority chip made four, the phone header's new
-chat and overflow buttons were 36px, and the About credit link was 32px tall.

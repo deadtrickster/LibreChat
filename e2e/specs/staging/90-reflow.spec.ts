@@ -479,6 +479,36 @@ async function openRoomsPanel(page: Page) {
   await expect(panel).toBeVisible();
 }
 
+/** The drawer breakpoint is `max-width: 768px`, so 768 itself is a drawer. */
+const isDrawerWidth = (page: Page) => (page.viewportSize()?.width ?? 1280) <= 768;
+
+const railLabelsSurface = (page: Page) =>
+  isDrawerWidth(page)
+    ? page.locator('[role="menu"]').filter({ has: page.locator('[id="nav-panel-conversations"]') })
+    : page.getByTestId('nav-rail');
+
+/** Labels on, as a touch screen starts; on a phone, the switcher's menu open in the drawer. */
+async function arrangeRailLabels(page: Page) {
+  await page.evaluate(() => localStorage.setItem('railLabels', 'true'));
+  await page.reload();
+  await expect(page.getByTestId('text-input')).toBeVisible({ timeout: 30_000 });
+  if (isDrawerWidth(page)) {
+    await page.getByTestId('header-open-sidebar-button').click();
+    await expect(
+      page.locator('#mobile-drawer').getByTestId('nav-panel-letibot-rooms'),
+    ).toBeAttached({ timeout: 15_000 });
+    await page.getByTestId('panel-switcher-button').click();
+    await expect(page.locator('[role="menu"] [id="nav-panel-letibot-rooms"]')).toBeVisible();
+    // The popover settles before it is measured.
+    await page.waitForTimeout(400);
+    return;
+  }
+  const rail = page.getByTestId('nav-rail');
+  await expect(rail).toHaveAttribute('data-labelled', '');
+  await expect(rail.getByTestId('nav-panel-letibot-rooms')).toBeVisible({ timeout: 15_000 });
+  await page.mouse.move(page.viewportSize()!.width - 1, page.viewportSize()!.height - 1);
+}
+
 /** The coordinator's seats as the Boards panel shows them: two seats, a long row and a long DM. */
 const BOARD_SEAT = 'box2/cc-2e4a9c1b-8f3d-4a11-9b2c-0123456789ab';
 const BOARD_SESSION = 'box2/s-head-seats';
@@ -1160,6 +1190,16 @@ const FEATURES: Feature[] = [
       page.locator('button[aria-label="report.pdf"] div.truncate'),
       page.locator('[data-testid="attachment-failed"] span.truncate'),
     ],
+  },
+  {
+    // The rail with a word under every icon where the rail is drawn; below the drawer breakpoint
+    // the same names are the panel switcher's entries.
+    id: 'rail-labels',
+    chat: 'elsewhere',
+    cards: {},
+    before: seedRooms,
+    arrange: arrangeRailLabels,
+    surface: railLabelsSurface,
   },
   {
     id: 'rooms-list',
