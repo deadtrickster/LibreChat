@@ -160,7 +160,7 @@ test('a native tool image and a letibot media fence draw the same attachment', a
     expect(letibot).toEqual(native);
     // The shared renderer's own nodes are in both, so an empty pair cannot pass.
     expect(native[0]).toContain('#attachment-images');
-    expect(native.join('\n')).toContain('button[View <name> in dialog]');
+    expect(native.join('\n')).toContain('button [View <name> in dialog]');
     expect(native.join('\n')).toContain('{src}');
 
     // The letibot message draws no fence text and no second renderer's node.
