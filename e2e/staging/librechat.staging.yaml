@@ -27,6 +27,16 @@ mcpServers:
       Authorization: 'Bearer staging'
     timeout: 60000
     requiresOAuth: false
+  # The assistant's web search and fetch (letibot-web in production); off the chat menu.
+  web:
+    type: streamable-http
+    url: http://mock:8000/web/mcp
+    title: Web
+    chatMenu: false
+    headers:
+      Authorization: 'Bearer staging'
+    timeout: 60000
+    requiresOAuth: false
   cad:
     type: streamable-http
     url: http://mock:8000/cad/mcp
