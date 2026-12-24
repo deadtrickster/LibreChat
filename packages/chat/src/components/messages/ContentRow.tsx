@@ -1,5 +1,6 @@
 import { useMemo } from 'react';
 import { useLocalize } from '@librechat/client';
+import { ContentTypes } from 'librechat-data-provider';
 import type {
   Agent,
   TMessage,
@@ -10,6 +11,7 @@ import type {
 } from 'librechat-data-provider';
 import type { ReactNode } from 'react';
 import type { MessageIconData } from '../../react/messages/host';
+import type { StreamProgress } from './Elapsed';
 import { getHeaderPrefixForScreenReader, getMessageAriaLabel } from './labels';
 import { ErrorSourceProvider } from '../../react/messages/error';
 import { MessageIconSlot } from '../../react/messages/host';
@@ -61,6 +63,35 @@ export type ContentRowProps = {
   /** A message-level outcome drawn after the content. */
   notice?: ReactNode;
 };
+
+/** A letibot session's turn runs long quiet tool loops and says its own stalls in notices. */
+function isRemoteSession(message: TMessage, conversation: TConversation | null): boolean {
+  return ((message.endpoint ?? conversation?.endpoint ?? '') as string) === 'letibot';
+}
+
+/** How much of a streaming reply has arrived, and whether a tool call is still running. */
+export function streamProgress(message: TMessage): StreamProgress {
+  const parts = message.content ?? [];
+  let size = (message.text ?? '').length;
+  for (const part of parts) {
+    if (part == null) {
+      continue;
+    }
+    const value =
+      (part as { text?: unknown; think?: unknown }).text ?? (part as { think?: unknown }).think;
+    const text =
+      typeof value === 'string' ? value : (value as { value?: unknown } | undefined)?.value;
+    size += typeof text === 'string' ? text.length : 1;
+  }
+  const last = parts[parts.length - 1] as
+    | { type?: string; tool_call?: { output?: unknown; progress?: number } }
+    | undefined;
+  const busy =
+    last?.type === ContentTypes.TOOL_CALL &&
+    last.tool_call?.output == null &&
+    (last.tool_call?.progress ?? 0) < 1;
+  return { hasContent: size > 0, size, busy };
+}
 
 /**
  * The row of a message rendered from content parts: header, parts and footer (elapsed time,
@@ -150,6 +181,11 @@ export default function ContentRow({
           siblingCount={siblingCount}
           setSiblingIdx={setSiblingIdx}
           toolbar={toolbar}
+          progress={
+            isSubmitting && isLatestMessage && !isRemoteSession(message, conversation)
+              ? streamProgress(message)
+              : undefined
+          }
         />
       }
     >
