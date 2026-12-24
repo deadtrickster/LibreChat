@@ -4,6 +4,8 @@ import {
   baselineMarks,
   dmPeer,
   dmThreads,
+  gatekeeperProject,
+  infraKind,
   loadMarks,
   markRead,
   marksQuery,
@@ -186,4 +188,15 @@ test('marks only move forward, start at a room’s newest line, and leave dms ou
   baselineMarks('e', [room({ room: 'host', last_seq: 40 })]);
   expect(loadMarks('e')).toEqual({ host: 12, 'project/a/b': 4, 'dm:x@y': 3 });
   expect(marksQuery(loadMarks('e'))).toBe('host:12,project%2Fa%2Fb:4');
+});
+
+test('a review queue seat is plumbing, named by its project key', () => {
+  const gate = seat({
+    name: 's-gatekeeper-0a1b2c3d4e5f@box1',
+    id: 'box1/s-gatekeeper-0a1b2c3d4e5f',
+    seat_id: 'box1/s-gatekeeper-0a1b2c3d4e5f',
+  });
+  expect(infraKind(gate)).toBe('gatekeeper');
+  expect(gatekeeperProject(gate)).toBe('0a1b2c3d');
+  expect(seatSections([gate], 'operator').infra).toEqual([gate]);
 });

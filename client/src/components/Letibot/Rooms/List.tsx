@@ -7,6 +7,7 @@ import type { LetibotRoom, LetibotSeat } from '~/data-provider/Letibot/rooms';
 import type { DmThread, SeatSections } from './model';
 import {
   digestNumber,
+  gatekeeperProject,
   infraKind,
   roomKey,
   roomName,
@@ -48,7 +49,7 @@ function Badge({ count, testId }: { count: number; testId: string }) {
   );
 }
 
-function SectionHeading({ children, testId }: { children: string; testId: string }) {
+export function SectionHeading({ children, testId }: { children: string; testId: string }) {
   return (
     <h3
       data-testid={testId}
@@ -146,7 +147,7 @@ function SeatRow({
 }
 
 /** A folded group: its heading is the button, and what it holds renders only when open. */
-function Fold({
+export function Fold({
   label,
   testId,
   defaultOpen = false,
@@ -194,13 +195,18 @@ function DmRow({ thread, onOpen }: { thread: DmThread; onOpen: (peer: string) =>
 }
 
 /** A readable name for a plumbing seat, with its box: its handle is an id nobody reads. */
-function infraTitle(seat: LetibotSeat, localize: ReturnType<typeof useLocalize>): string {
+export function infraTitle(seat: LetibotSeat, localize: ReturnType<typeof useLocalize>): string {
   const box = seatBox(seat) || localize('com_ui_letibot_rooms_unknown_box');
   switch (infraKind(seat)) {
     case 'coordinator':
       return localize('com_ui_letibot_rooms_infra_coordinator', { box });
     case 'digest':
       return localize('com_ui_letibot_rooms_infra_digest', { number: digestNumber(seat), box });
+    case 'gatekeeper':
+      return localize('com_ui_letibot_rooms_infra_gatekeeper', {
+        project: gatekeeperProject(seat),
+        box,
+      });
     default:
       return seat.name;
   }

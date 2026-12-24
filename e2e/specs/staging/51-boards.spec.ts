@@ -313,3 +313,121 @@ test('a board that moved and a DM the seat says arrive without a reload', async 
   await close(alex);
   await mock.dispose();
 });
+
+/** A fleet as the panel meets it: work on this box, seats on another, and the plumbing. */
+const FLEET_SEATS = {
+  seats: [
+    ...DEFAULT_SEATS.seats,
+    {
+      id: 'box2/s-idle',
+      name: 'idle@box2',
+      kind: 'session',
+      box: 'box2',
+      live: true,
+      who: 'idle@box2 · unknown: its daemon reports no facts',
+      state: 'unknown',
+      says: 'unknown: its daemon reports no facts',
+    },
+    { id: 'box2/cc-quiet', name: 'quiet@box2', kind: 'cc-seat', box: 'box2', live: true },
+    {
+      id: 'box9/s-far',
+      name: 'far@box9',
+      kind: 'session',
+      box: 'box9',
+      live: true,
+      who: 'far@box9 · unknown: its daemon reports no facts',
+      state: 'unknown',
+      says: 'unknown: its daemon reports no facts',
+    },
+    {
+      id: 'box2/s-gatekeeper-0a1b2c3d4e5f',
+      name: 's-gatekeeper-0a1b2c3d4e5f@box2',
+      kind: 'session',
+      box: 'box2',
+      live: true,
+    },
+    {
+      id: 'box9/s-room-box9-5e1f0c2a',
+      name: 's-room-box9-5e1f0c2a@box9',
+      kind: 'session',
+      box: 'box9',
+      live: true,
+    },
+  ],
+  boards: {
+    ...DEFAULT_SEATS.boards,
+    [SEAT_SESSION]: [
+      todo('ship the seats list', 'pending', 'model'),
+      todo('which schema for the seats', 'pending', 'model', [{ kind: 'operator', content: '' }]),
+    ],
+    'box2/s-idle': [],
+    'box2/cc-quiet': [],
+    'box2/s-gatekeeper-0a1b2c3d4e5f': [],
+  },
+  messages: DEFAULT_SEATS.messages,
+};
+
+test('boards with open rows lead, other boxes and plumbing fold, and a far board is a note', async ({
+  browser,
+}, testInfo) => {
+  const alex = await open(browser, 'alex');
+  const mock = await pwRequest.newContext({ baseURL: MOCK });
+  await mock.post('/_mock/head/reset');
+  await letibotKey(alex);
+  await seedSeats(mock, FLEET_SEATS);
+
+  for (const viewport of VIEWPORTS) {
+    for (const theme of THEMES) {
+      const panel = await openBoards(alex.page, viewport, theme);
+      const open = panel.getByTestId('letibot-boards-open');
+      const openSeats = open.locator('[data-testid="letibot-seat-row"]');
+      await expect(openSeats).toHaveCount(2);
+      // The board waiting on the operator first, with the count.
+      await expect(openSeats.nth(0)).toHaveAttribute('data-seat', SEAT_SESSION);
+      await expect(openSeats.nth(0).getByTestId('letibot-seat-for-you')).toHaveText('1 for you');
+      await expect(openSeats.nth(1)).toHaveAttribute('data-seat', SEAT_CC);
+
+      const seats = panel.getByTestId('letibot-boards-seats');
+      const here = seats.locator(':scope > ul > [data-testid="letibot-seat-row"]');
+      await expect(here).toHaveCount(2);
+      await expect(here.nth(0)).toHaveAttribute('data-seat', 'box2/cc-quiet');
+      await expect(here.nth(1)).toHaveAttribute('data-seat', 'box2/s-idle');
+      await expect(panel).not.toContainText('reports no facts');
+
+      const box9 = seats.getByTestId('letibot-boards-box');
+      await expect(box9).toHaveAttribute('data-open', 'false');
+      await expect(box9).toContainText('box9 - 1 seat');
+      const infra = seats.getByTestId('letibot-boards-infra');
+      await expect(infra).toHaveAttribute('data-open', 'false');
+      await expect(infra).toContainText('Infrastructure - 2 seats');
+      await expect(panel).not.toContainText('s-gatekeeper-');
+      await shot(alex.page, testInfo, `boards-fleet-${viewport.width}x${viewport.height}-${theme}`);
+    }
+  }
+
+  // A board on another box: a calm note naming the box, no error, no Retry, no board read.
+  const since = Date.now() / 1000 - 1;
+  const panel = await openBoards(alex.page, { width: 1440, height: 900 }, 'light');
+  const box9 = panel.getByTestId('letibot-boards-box');
+  await box9.getByRole('button').first().click();
+  await box9.locator('[data-testid="letibot-seat-row"][data-seat="box9/s-far"]').click();
+  const note = panel.getByTestId('letibot-seat-board-remote');
+  await expect(note).toHaveText(
+    'This board lives on box9. Open it from a letichat connected to that box.',
+  );
+  await expect(panel.getByTestId('letibot-seat-board-failed')).toHaveCount(0);
+  await expect(panel.getByTestId('letibot-seat-board-retry')).toHaveCount(0);
+  await expect(panel.getByTestId('letibot-seat-composer')).toBeVisible();
+  const log: LogRow[] = await (await mock.get('/_log')).json();
+  expect(
+    log.filter(
+      (row) =>
+        row.t >= since &&
+        row.path.split('?')[0].endsWith(`${encodeURIComponent('box9/s-far')}/todos`),
+    ),
+  ).toHaveLength(0);
+  await shot(alex.page, testInfo, 'boards-remote-note-1440x900-light');
+
+  await close(alex);
+  await mock.dispose();
+});

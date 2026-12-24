@@ -141,7 +141,7 @@ test('the roster names every seat with its live state and open rows', async () =
         name: 'sess@box2',
         kind: 'session',
         live: false,
-        open_rows: null,
+        open_rows: [],
       }),
     ],
     [],
@@ -159,10 +159,83 @@ test('the roster names every seat with its live state and open rows', async () =
   expect(rows[1]).toHaveTextContent('sess@box2');
   expect(rows[1]).toHaveAttribute('data-live', 'false');
   expect(within(rows[1]).getByTestId('letibot-seat-live')).toHaveTextContent('offline');
-  expect(within(rows[1]).getByTestId('letibot-seat-elsewhere')).toHaveTextContent(
-    'Board is on box2',
-  );
+  expect(within(rows[1]).queryByTestId('letibot-seat-row-count')).toBeNull();
   expect(mockGet).toHaveBeenCalledWith(letibotSeatsUrl('letibot'));
+});
+
+test('boards waiting on the operator lead, then this box’s seats, other boxes and plumbing fold', async () => {
+  const ask = todo({
+    content: 'which schema',
+    status: 'pending',
+    needs: [{ kind: 'operator', content: '' }],
+  });
+  answer(
+    [
+      seat({ id: 'box2/s-idle', name: 'idle@box2', kind: 'session', open_rows: [] }),
+      seat({ id: 'box2/cc-quiet', name: 'quiet@box2', open_rows: [] }),
+      seat({ id: 'box2/s-busy', name: 'busy@box2', kind: 'session', open_rows: [todo()] }),
+      seat({ id: 'box2/cc-asks', name: 'asks@box2', open_rows: [todo(), ask, ask] }),
+      seat({
+        id: 'box9/s-far',
+        name: 'far@box9',
+        kind: 'session',
+        box: 'box9',
+        open_rows: null,
+        who: 'far@box9 · unknown: its daemon reports no facts',
+        state: 'unknown',
+        says: 'unknown: its daemon reports no facts',
+      }),
+      seat({
+        id: 'box2/s-gatekeeper-0a1b2c3d4e5f',
+        name: 's-gatekeeper-0a1b2c3d4e5f@box2',
+        kind: 'session',
+        open_rows: [],
+      }),
+      seat({
+        id: 'box9/s-room-box9-5e1f0c2a',
+        name: 's-room-box9-5e1f0c2a@box9',
+        kind: 'session',
+        box: 'box9',
+        open_rows: null,
+      }),
+    ],
+    [],
+    [],
+  );
+  renderPanel();
+
+  const open = await screen.findByTestId('letibot-boards-open');
+  const openRows = within(open).getAllByTestId('letibot-seat-row');
+  expect(openRows.map((row) => row.getAttribute('data-seat'))).toEqual([
+    'box2/cc-asks',
+    'box2/s-busy',
+  ]);
+  expect(within(openRows[0]).getByTestId('letibot-seat-for-you')).toHaveTextContent('2 for you');
+  expect(within(openRows[1]).queryByTestId('letibot-seat-for-you')).toBeNull();
+
+  const seats = screen.getByTestId('letibot-boards-seats');
+  const visible = within(seats)
+    .getAllByTestId('letibot-seat-row')
+    .map((row) => row.getAttribute('data-seat'));
+  expect(visible).toEqual(['box2/cc-quiet', 'box2/s-idle']);
+
+  const box9 = within(seats).getByTestId('letibot-boards-box');
+  expect(box9).toHaveAttribute('data-open', 'false');
+  expect(box9).toHaveTextContent('box9 - 1 seat');
+  const infra = within(seats).getByTestId('letibot-boards-infra');
+  expect(infra).toHaveAttribute('data-open', 'false');
+  expect(infra).toHaveTextContent('Infrastructure - 2 seats');
+
+  fireEvent.click(within(box9).getByRole('button'));
+  const far = within(box9).getByTestId('letibot-seat-row');
+  expect(far).toHaveTextContent('far@box9');
+  expect(far).not.toHaveTextContent('unknown');
+  expect(within(far).queryByTestId('letibot-seat-who')).toBeNull();
+
+  fireEvent.click(within(infra).getAllByRole('button')[0]);
+  const plumbing = within(infra).getAllByTestId('letibot-seat-row');
+  expect(plumbing[0]).toHaveTextContent('review queue 0a1b2c3d on box2');
+  expect(plumbing[1]).toHaveTextContent('room coordinator on box9');
 });
 
 test('a seat opens its board and DM thread, and a DM is sent as the operator', async () => {
@@ -245,8 +318,24 @@ test('a key that is not the owner’s gets a sentence, not an empty roster', asy
   );
 });
 
-test('a seat whose board is on another box says so, in head-api’s sentence', async () => {
-  answer([seat()], [], []);
+test('a seat whose board is on another box gets a note, not an error, and no board read', async () => {
+  const far = seat({ id: 'box9/s-far', name: 'far@box9', box: 'box9', open_rows: null });
+  answer([far], [], []);
+  renderPanel();
+
+  fireEvent.click(await screen.findByText('box9 - 1 seat'));
+  fireEvent.click(within(await screen.findByTestId('letibot-seat-row')).getByRole('button'));
+  expect(await screen.findByTestId('letibot-seat-board-remote')).toHaveTextContent(
+    'This board lives on box9. Open it from a letichat connected to that box.',
+  );
+  expect(screen.queryByTestId('letibot-seat-board-failed')).toBeNull();
+  expect(screen.queryByTestId('letibot-seat-board-retry')).toBeNull();
+  expect(screen.queryByTestId('letibot-seat-board-empty')).toBeNull();
+  expect(mockGet).not.toHaveBeenCalledWith(letibotSeatTodosUrl('letibot', 'box9/s-far'));
+  expect(await screen.findByTestId('letibot-seat-thread-empty')).toBeInTheDocument();
+});
+
+test('a no_board refusal for a seat listed here reads as the same note', async () => {
   mockGet.mockImplementation((url: string) => {
     if (url.includes('/todos')) {
       return Promise.reject({
@@ -254,10 +343,31 @@ test('a seat whose board is on another box says so, in head-api’s sentence', a
           data: {
             error: {
               code: 'no_board',
-              message: 'the board of `cc@box2` is on `lab9`; this store holds none for it',
+              message: 'the board of `cc@box2` is on `box7`; this store holds none for it',
             },
           },
         },
+      });
+    }
+    if (url.includes('/messages')) {
+      return Promise.resolve({ messages: [], last_seq: 0 });
+    }
+    return Promise.resolve({ seats: [seat({ box: '', open_rows: [] })] });
+  });
+  renderPanel();
+
+  fireEvent.click(within(await screen.findByTestId('letibot-seat-row')).getByRole('button'));
+  expect(await screen.findByTestId('letibot-seat-board-remote')).toHaveTextContent(
+    'This board lives on box2.',
+  );
+  expect(screen.queryByTestId('letibot-seat-board-retry')).toBeNull();
+});
+
+test('any other board failure is still an error with Retry', async () => {
+  mockGet.mockImplementation((url: string) => {
+    if (url.includes('/todos')) {
+      return Promise.reject({
+        response: { data: { error: { code: 'store', message: 'the store is locked' } } },
       });
     }
     if (url.includes('/messages')) {
@@ -269,6 +379,7 @@ test('a seat whose board is on another box says so, in head-api’s sentence', a
 
   fireEvent.click(within(await screen.findByTestId('letibot-seat-row')).getByRole('button'));
   expect(await screen.findByTestId('letibot-seat-board-failed')).toHaveTextContent(
-    'the board of `cc@box2` is on `lab9`; this store holds none for it',
+    'the store is locked',
   );
+  expect(screen.getByTestId('letibot-seat-board-retry')).toBeInTheDocument();
 });

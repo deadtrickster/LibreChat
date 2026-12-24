@@ -33,6 +33,9 @@ export type LetibotSeat = {
   open_rows: LetibotSeatTodo[] | null;
   last_activity_ms: number | null;
   subagent?: boolean;
+  /** The coordinator's derived state (`unknown` when its daemon sent no facts) and its words. */
+  state?: string | null;
+  says?: string;
 };
 
 /** One line of the operator's DM thread with a seat. */

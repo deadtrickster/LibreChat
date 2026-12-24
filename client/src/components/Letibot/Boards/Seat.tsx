@@ -45,6 +45,11 @@ function lineTime(ts: number, locale: string): string {
   ).format(date);
 }
 
+/** The box head-api's `no_board` sentence names: `... is on \`box\`; ...`. */
+export function boardBoxFrom(message: string): string {
+  return /is on `([^`]+)`/.exec(message)?.[1] ?? '';
+}
+
 /** Who put the row on the board, in the words a person reads. */
 function byWho(localize: (key: TranslationKeys) => string, by: string): string {
   if (by === 'operator') {
@@ -163,21 +168,33 @@ export default function SeatView({
   endpoint,
   seatId,
   title,
+  box = '',
+  remote = false,
   headingId,
   onBack,
 }: {
   endpoint: string;
   seatId: string;
   title: string;
+  /** The seat's box, for the note a board on another box gets. */
+  box?: string;
+  /** head-api already said this store holds no board for the seat: none is asked for. */
+  remote?: boolean;
   headingId: string;
   onBack: () => void;
 }) {
   const localize = useLocalize();
-  const board = useLetibotSeatTodosQuery(endpoint, seatId);
+  const board = useLetibotSeatTodosQuery(endpoint, seatId, { enabled: !remote });
   const thread = useLetibotSeatMessagesQuery(endpoint, seatId);
   const rows = board.data?.rows ?? [];
   const messages = thread.data?.messages ?? [];
   const boardRefusal = board.isError ? seatRefusal(board.error) : null;
+  /* Until boards cross boxes, a board elsewhere is a fact about where it lives, not a failure. */
+  const elsewhere = remote || boardRefusal?.code === 'no_board';
+  const elsewhereBox =
+    box ||
+    boardBoxFrom(boardRefusal?.message ?? '') ||
+    localize('com_ui_letibot_rooms_unknown_box');
   const threadRefusal = thread.isError ? seatRefusal(thread.error) : null;
 
   return (
@@ -198,7 +215,7 @@ export default function SeatView({
         }
       />
       <PanelContent
-        isLoading={board.isLoading}
+        isLoading={!remote && board.isLoading}
         isEmpty={false}
         skeleton={<BoardSkeleton />}
         empty={null}
@@ -207,7 +224,16 @@ export default function SeatView({
           <h3 className="text-text-secondary px-2 pt-1 pb-1 text-xs font-medium">
             {localize('com_ui_letibot_boards_board')}
           </h3>
-          {board.isError && (
+          {elsewhere && (
+            <p
+              data-testid="letibot-seat-board-remote"
+              data-box={elsewhereBox}
+              className="text-text-secondary px-2 py-1 text-xs break-words"
+            >
+              {localize('com_ui_letibot_boards_board_remote', { box: elsewhereBox })}
+            </p>
+          )}
+          {board.isError && !elsewhere && (
             <div
               data-testid="letibot-seat-board-failed"
               role="status"
@@ -228,7 +254,7 @@ export default function SeatView({
               </button>
             </div>
           )}
-          {!board.isError && rows.length === 0 && (
+          {!board.isError && !elsewhere && rows.length === 0 && (
             <p
               data-testid="letibot-seat-board-empty"
               className="text-text-secondary px-2 py-1 text-xs"
