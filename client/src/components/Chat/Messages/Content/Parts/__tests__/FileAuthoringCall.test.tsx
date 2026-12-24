@@ -1,6 +1,7 @@
 import React from 'react';
 import { render, screen } from '@testing-library/react';
 import FileAuthoringCall from '../FileAuthoringCall';
+import { DiffWorkspaceContext } from '../DiffWorkspace';
 
 jest.mock('~/hooks', () => ({
   useLocalize:
@@ -151,6 +152,43 @@ describe('FileAuthoringCall', () => {
 
     expect(screen.getByTestId('progress-text')).toHaveTextContent('Edited skills/demo/SKILL.md');
     expect(document.querySelector('.lucide-file-pen-line')).not.toBeNull();
+  });
+
+  it('names the file relative to the session worktree, the full path in the row title', () => {
+    const { rerender } = render(
+      <DiffWorkspaceContext.Provider value="/home/alex/projects/app">
+        <FileAuthoringCall
+          toolName="create_file"
+          initialProgress={1}
+          isSubmitting={false}
+          args={{
+            file_path: '/home/alex/projects/app/internal/web/static/style.css',
+            content: 'a',
+          }}
+          output="Updated /home/alex/projects/app/internal/web/static/style.css (1 chars)."
+        />
+      </DiffWorkspaceContext.Provider>,
+    );
+    expect(screen.getByTestId('progress-text')).toHaveTextContent(
+      'Edited internal/web/static/style.css',
+    );
+    expect(screen.getByTestId('tool-call')).toHaveAttribute(
+      'title',
+      '/home/alex/projects/app/internal/web/static/style.css',
+    );
+    rerender(
+      <DiffWorkspaceContext.Provider value="/home/alex/projects/app">
+        <FileAuthoringCall
+          toolName="create_file"
+          initialProgress={1}
+          isSubmitting={false}
+          args={{ file_path: '/home/alex/.cache/s-1/tmp/spill/touch-debug.js', content: 'a' }}
+          output="Wrote 1 chars."
+        />
+      </DiffWorkspaceContext.Provider>,
+    );
+    expect(screen.getByTestId('progress-text')).toHaveTextContent('spill/touch-debug.js');
+    expect(screen.getByTestId('progress-text')).not.toHaveTextContent('/home/alex');
   });
 
   it('heads a remote edit’s diff cards with the caller’s own panel', () => {

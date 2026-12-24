@@ -63,6 +63,79 @@ const LEVEL = {
 const ERROR_BOX =
   'border-status-error-border bg-status-error-subtle text-text-secondary rounded-xl border px-4 py-3 text-sm';
 
+/**
+ * Lines the harness put in the session (a monitor finding, a relayed room message) and their chip.
+ * They are not the model's answer and not trouble, so they read as a quiet system line.
+ */
+const NOTE_CHIP: Readonly<Record<string, string>> = {
+  monitor: 'com_ui_note_monitor',
+  room: 'com_ui_note_room',
+  meanwhile: 'com_ui_note_meanwhile',
+  transcript_note: 'com_ui_note',
+};
+
+export function isTranscriptNote(kind?: string): boolean {
+  return kind != null && Object.prototype.hasOwnProperty.call(NOTE_CHIP, kind);
+}
+
+function TranscriptNote({
+  kind,
+  text,
+  className,
+}: {
+  kind: string;
+  text: string;
+  className: string;
+}) {
+  const localize = useLocalize();
+  const cut = text.indexOf('\n');
+  const head = cut < 0 ? text : text.slice(0, cut);
+  const rest = cut < 0 ? '' : text.slice(cut + 1).trim();
+  const chip = (
+    <span
+      className="border-border-medium text-text-secondary text-2xs shrink-0 rounded-full border px-1.5 py-px leading-4"
+      data-testid="notice-chip"
+    >
+      {localize(NOTE_CHIP[kind])}
+    </span>
+  );
+  const attrs = {
+    role: 'note',
+    'data-testid': 'notice',
+    'data-level': 'info',
+    'data-placement': 'inline',
+    'data-kind': kind,
+    'data-note': 'true',
+  };
+  const line = 'not-prose text-text-secondary my-1 w-full min-w-0 text-xs';
+  // A delivered message keeps one line; its body opens on demand, so a digest stays compact.
+  if (rest === '') {
+    return (
+      <div {...attrs} className={cn(line, 'flex items-baseline gap-2', className)}>
+        {chip}
+        <span className="min-w-0 break-words">{head}</span>
+      </div>
+    );
+  }
+  return (
+    <details {...attrs} className={cn(line, 'group/note', className)}>
+      <summary className="flex cursor-pointer list-none items-baseline gap-2 [&::-webkit-details-marker]:hidden">
+        {chip}
+        <span className="min-w-0 break-words">{head}</span>
+        <span aria-hidden="true" className="shrink-0 group-open/note:rotate-90">
+          ›
+        </span>
+      </summary>
+      <div
+        className="border-border-light ms-2 mt-1 border-s ps-2 break-words whitespace-pre-wrap"
+        data-testid="notice-body"
+      >
+        {rest}
+      </div>
+    </details>
+  );
+}
+
 export function Notice({
   level,
   text,
@@ -172,6 +245,10 @@ export function Notice({
         <div className="flex min-w-0 flex-wrap items-center gap-2">{content}</div>
       </Alert>
     );
+  }
+
+  if (!pinned && known === 'info' && isTranscriptNote(kind) && children == null) {
+    return <TranscriptNote kind={kind as string} text={text} className={className} />;
   }
 
   if (known === 'error') {

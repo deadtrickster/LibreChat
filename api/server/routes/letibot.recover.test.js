@@ -147,9 +147,14 @@ test("the deadline error is replaced with the session's own reply for that turn"
     ],
   });
   const res = await recover({ conversationId: CONVO, messageId: 'm-reply' }).expect(200);
-  const text = 'Starting.\n\n```letibot-tool\n{}\n```\n\nThe header is 52px.';
+  const text = expect.stringMatching(/^Starting\.\n+The header is 52px\.$/);
   expect(res.body.state).toBe('found');
-  expect(res.body.message).toMatchObject({ messageId: 'm-reply', text, error: false });
+  // The reply is read as parts: an unreadable tool fence is neither drawn nor stored as text.
+  expect(res.body.message).toMatchObject({
+    messageId: 'm-reply',
+    text,
+    error: false,
+  });
   expect(String(fetchMock.mock.calls[0][0])).toBe(
     `${HEAD}/sessions/${encodeURIComponent(MODEL)}/history?limit=200`,
   );

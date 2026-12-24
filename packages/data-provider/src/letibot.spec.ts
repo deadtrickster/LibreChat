@@ -359,6 +359,59 @@ describe('the files fence', () => {
   });
 });
 
+describe('a streaming reply cut at every position', () => {
+  const files = JSON.stringify({
+    version: 1,
+    files: [{ path: 'notes.txt', added: 2, removed: 1, created: false }],
+  });
+  const media = JSON.stringify({
+    version: 1,
+    call_id: 'call_1',
+    items: [{ id: 'm-1', kind: 'image', name: 'a.png', mime: 'image/png', bytes: 10 }],
+  });
+  // What a text part holds after the api mapped the tool fences: the rest of head-api's fences.
+  const reply = [
+    'done-marker',
+    '```letibot-files',
+    files,
+    '```',
+    '<!-- letibot:fallback:start -->',
+    'Files changed: `notes.txt` (+2 -1)',
+    '<!-- letibot:fallback:end -->',
+    'Then a picture.',
+    '```letibot-media',
+    media,
+    '```',
+    '<!-- letibot:fallback:start -->',
+    'Made a.png',
+    '<!-- letibot:fallback:end -->',
+    'All set.',
+    '',
+  ].join('\n');
+
+  test('no prefix shows a fence, a marker or a fallback as text', () => {
+    for (let cut = 0; cut <= reply.length; cut++) {
+      const text = parseLetibotSegments(reply.slice(0, cut))
+        .map((segment) => (segment.type === 'text' ? segment.text : ''))
+        .join('\n');
+      expect({ cut, text }).toEqual({
+        cut,
+        text: expect.not.stringMatching(/```letibot|<!-|Files changed|Made a\.png/),
+      });
+    }
+  });
+
+  test('the whole reply reads its contracts and keeps its prose', () => {
+    expect(parseLetibotSegments(reply).map((segment) => segment.type)).toEqual([
+      'text',
+      'files',
+      'text',
+      'media',
+      'text',
+    ]);
+  });
+});
+
 describe('the media fence', () => {
   const picture = {
     id: 'm-3f1a2b4c5d6e7f8091a2b3c4',

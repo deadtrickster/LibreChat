@@ -196,3 +196,42 @@ describe('Notice with a body of its own', () => {
     expect(screen.getByTestId('notice-body')).not.toHaveTextContent('Rate limited');
   });
 });
+
+describe('a note the harness put in the session', () => {
+  const MONITOR = '[monitor] beyond the ask: wrote /tmp/x.js outside the worktree';
+
+  it.each([
+    ['monitor', 'monitor'],
+    ['room', 'room'],
+    ['meanwhile', 'meanwhile'],
+    ['transcript_note', 'note'],
+  ])('%s is a quiet line with its chip, not a status notice', (kind, chip) => {
+    render(<Notice level="info" text={MONITOR} kind={kind} placement="inline" />);
+    const note = screen.getByTestId('notice');
+    expect(note).toHaveAttribute('data-note', 'true');
+    expect(note).toHaveAttribute('role', 'note');
+    expect(note).toHaveAttribute('data-kind', kind);
+    expect(screen.getByTestId('notice-chip')).toHaveTextContent(chip);
+    expect(note).toHaveTextContent(MONITOR);
+    expect(screen.queryByTestId('notice-icon')).toBeNull();
+  });
+
+  it('a notice of any other kind, or pinned, stays the notice it was', () => {
+    const { unmount } = render(<Notice level="info" text="x" kind="stall" placement="inline" />);
+    expect(screen.getByTestId('notice')).not.toHaveAttribute('data-note');
+    expect(screen.getByTestId('notice-icon')).toBeInTheDocument();
+    unmount();
+    render(<Notice level="info" text="x" kind="monitor" placement="pinned" />);
+    expect(screen.getByTestId('notice')).not.toHaveAttribute('data-note');
+  });
+});
+
+it('a delivered message shows its first line and opens to the rest', () => {
+  const text = '#7305 [host] from letibot@staging (external) to all, announce\n> the quoted body';
+  render(<Notice level="info" text={text} kind="room" placement="inline" />);
+  const note = screen.getByTestId('notice');
+  expect(note.tagName).toBe('DETAILS');
+  expect(note).not.toHaveAttribute('open');
+  expect(note.querySelector('summary')).toHaveTextContent('#7305 [host] from letibot@staging');
+  expect(screen.getByTestId('notice-body')).toHaveTextContent('> the quoted body');
+});

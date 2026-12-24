@@ -731,3 +731,30 @@ row whose cards sit in its own panel, and a media fence is its own group after t
 was shut at `native` and `detailed`, so users saw no diff without a press. An edit with a structured
 diff now opens by default, and a folded run draws its edits under its sentence (`diff-folded` in
 30, 16/16). Specs 30, 33, 35, 59 and 09 on the same image: 271 passed.
+
+## parts-notes (`partsnotes-1`, rc-34c1 plus the part spacing and the harness notes)
+
+New rows `parts-mixed` (a long mixed letibot turn: thoughts, three reads and two edits in one
+group, prose, two pictures, another edit) and `transcript-notes` (a recovered turn with a monitor
+finding and a relayed room message). With `diff-card`, `media-image` and `media-files` on the same
+image: 84/84 at all nine viewports in both themes, and spec 97 (2) passed.
+
+Gaps on the mixed turn, measured by spec 97 against a native turn on the same page (px, 1440 and
+390, light and dark alike):
+
+| pair | before | after | native |
+|---|---|---|---|
+| tool row > picture | 10, with a "no reply" line between | 14 | 14 |
+| group sentence > first diff card | 4 | 8 | - |
+| diff card > diff card | 8 | 8 | - |
+| diff card > prose | 8 | 8 | - |
+| picture > prose | 8 | 8 | 8 |
+
+## stream-diff-nav (`v0.8.9-34c1-sdn2`, rc-34c1 plus parts-notes, streamed fences, diff cards, rail)
+
+Image from `0b8029e093`. New rows `diff-card-highlight` (absolute-path edits, one in the worktree
+and one outside it, highlighted as CSS and JavaScript) and `message-rail` (a 30-turn chat scrolled
+halfway; below 768 the rail is not drawn and the thread is the surface). With `diff-card`,
+`parts-mixed` and `transcript-notes` on the same image: 82/82 at all nine viewports in both
+themes. Specs 98 (4) and 97 (2) passed. Spec 98 on `v0.8.9-34c1` fails the stream test (the files
+fence fallback drawn mid-stream) and both diff card tests; its rail test passes there too.

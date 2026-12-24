@@ -273,11 +273,11 @@ function measureInPage(input: Measured): string[] {
  *  source, so it closes over nothing: the selector lives in its body. */
 function focusBefore(surface: El): 'focused' | 'start' | 'none' {
   const el = surface as HTMLElement;
-  // A player with its own controls is a stop of the Tab key without being a button.
+  // A player with its own controls, or a disclosure's summary, is a Tab stop without being a button.
   const focusable =
     'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), ' +
     'select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"]), ' +
-    '[contenteditable="true"], video[controls], audio[controls]';
+    '[contenteditable="true"], video[controls], audio[controls], details > summary';
   const shown = (node: Element): node is HTMLElement => {
     if (!(node instanceof HTMLElement) || node.getClientRects().length === 0) {
       return false;

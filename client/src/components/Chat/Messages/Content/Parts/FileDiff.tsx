@@ -3,6 +3,9 @@ import copy from 'copy-to-clipboard';
 import { Check, ChevronDown, Copy, TriangleAlert } from 'lucide-react';
 import { Button, IconButton, disclosureChevronVariants } from '@librechat/client';
 import type { LetibotFileDiffContract } from 'librechat-data-provider';
+import { displayPath, useDiffHighlight } from './diffHighlight';
+import { useDiffWorkspace } from './DiffWorkspace';
+import { langFromPath } from './ReadFileCall';
 import { useLocalize } from '~/hooks';
 import { cn } from '~/utils';
 
@@ -331,7 +334,9 @@ const GUTTER =
   'text-text-tertiary w-10 px-2 text-right select-none tabular-nums max-md:w-8 max-md:px-1.5';
 
 function FilePath({ path }: { path: string }) {
-  const { dir, name } = splitPath(path);
+  const localize = useLocalize();
+  const shown = displayPath(path, useDiffWorkspace());
+  const { dir, name } = splitPath(shown.text);
   return (
     <span
       data-testid="file-diff-path"
@@ -344,6 +349,14 @@ function FilePath({ path }: { path: string }) {
       <span data-testid="file-diff-name" className="text-text-primary shrink-0">
         {name}
       </span>
+      {shown.outside && (
+        <span
+          data-testid="file-diff-outside"
+          className="bg-surface-tertiary text-text-secondary text-3xs ms-1.5 shrink-0 rounded-full px-1.5 py-0.5 font-sans font-medium"
+        >
+          {localize('com_ui_diff_outside_worktree')}
+        </span>
+      )}
     </span>
   );
 }
@@ -413,6 +426,7 @@ export default function FileDiff({
     [hunks],
   );
   const { added, removed } = editCounts(edit);
+  const lang = useMemo(() => langFromPath(path), [path]);
 
   /** A long diff is cut at the line, whole hunks' headers kept above what shows. */
   const shown = useMemo(() => {
@@ -431,6 +445,7 @@ export default function FileDiff({
     }
     return kept;
   }, [hunks, allLines]);
+  const tokens = useDiffHighlight(shown, lang, open);
 
   useEffect(() => {
     if (lineCount === 0) {
@@ -554,7 +569,10 @@ export default function FileDiff({
               data-testid="file-diff-scroll"
               className="focus-visible:ring-focus-subtle overflow-x-auto focus-visible:ring-2 focus-visible:outline-hidden focus-visible:ring-inset"
             >
-              <table className="w-max min-w-full border-collapse font-mono leading-5">
+              <table
+                data-lang={lang}
+                className="file-diff-code w-max min-w-full border-collapse font-mono leading-5"
+              >
                 <tbody>
                   {shown.map((hunk, hunkIndex) => (
                     <React.Fragment key={hunkIndex}>
@@ -604,7 +622,7 @@ export default function FileDiff({
                             data-testid="file-diff-text"
                             className="text-text-primary px-2 break-words whitespace-pre-wrap"
                           >
-                            {line.text || ' '}
+                            {(line.text && tokens?.[hunkIndex]?.[index]) || line.text || ' '}
                           </td>
                         </tr>
                       ))}
