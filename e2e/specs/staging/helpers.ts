@@ -285,6 +285,33 @@ export async function sharedChat(owner: Session, member: Session, opener: string
   return id;
 }
 
+/**
+ * Open every folded tool group on the page. A run of consecutive calls sits in one folded group,
+ * and nothing inside it is mounted until the group's own header button is pressed. A chat is ready
+ * for it once any tool surface is on the page: a group or an ungrouped row.
+ */
+export async function openToolGroups(page: Page) {
+  await expect
+    .poll(
+      async () =>
+        (await page.locator('[data-fold-root]').count()) +
+        (await page.getByTestId('tool-call').count()),
+      { timeout: 20_000, message: 'a tool group or row is on the page' },
+    )
+    .toBeGreaterThan(0);
+  for (let index = 0; ; index += 1) {
+    const groups = page.locator('[data-fold-root]');
+    if (index >= (await groups.count())) {
+      return;
+    }
+    const button = groups.nth(index).locator('button').first();
+    if ((await button.getAttribute('aria-expanded')) === 'false') {
+      await button.click();
+      await expect(button).toHaveAttribute('aria-expanded', 'true');
+    }
+  }
+}
+
 /** Open a chat; `live` waits until its live event stream is connected. */
 export async function openChat(s: Session, id: string, live = false) {
   const events = live

@@ -45,6 +45,17 @@ const {
   fetchLetibotVerbs,
   fetchLetibotMedia,
   runLetibotVerb,
+  fetchLetibotToolCall,
+  createPhraseService,
+  createFilePhraseStore,
+  createMemoryPhraseStore,
+  phraseConfigFromEnv,
+  fetchLetibotChildren,
+  fetchLetibotChildTranscript,
+  mapLetibotContent,
+  fetchLetibotTodos,
+  addLetibotTodo,
+  moveLetibotTodo,
   fetchLetibotRooms,
   fetchLetibotRoomWho,
   readLetibotRoomMessages,
@@ -1077,6 +1088,74 @@ router.post('/seats/:id/messages', requireJwtAuth, configMiddleware, async (req,
 });
 
 /**
+ * The whole of one tool call behind a letibot tool row: the fence carries a preview, this route
+ * carries the rest with the user's own key server-side. A call id the session does not hold is
+ * `no_call`, one no exposed session answers to `no_session`.
+ */
+router.get('/tool', requireJwtAuth, configMiddleware, async (req, res) => {
+  const query = req.query ?? {};
+  const result = await fetchLetibotToolCall(letibotDeps(), {
+    appConfig: req.config,
+    userId: req.user.id,
+    endpoint: typeof query.endpoint === 'string' ? query.endpoint.trim() : '',
+    model: typeof query.model === 'string' ? query.model : '',
+    callId: typeof query.call_id === 'string' ? query.call_id.trim() : '',
+  });
+  if (!result.ok) {
+    return codedFailure(res, result);
+  }
+  return res.json(result.tool);
+});
+
+let phraseService = null;
+
+/** One service per configuration: its store remembers each shape's phrase, in a file when one is
+ *  named, so a reload never asks the model again. */
+function letibotPhrases() {
+  const config = phraseConfigFromEnv();
+  const file = (process.env.LETIBOT_PHRASE_CACHE ?? '').trim();
+  const signature = JSON.stringify([config, file]);
+  if (phraseService == null || phraseService.signature !== signature) {
+    phraseService = {
+      signature,
+      ask: createPhraseService({
+        config,
+        store: file ? createFilePhraseStore(file) : createMemoryPhraseStore(),
+      }),
+    };
+  }
+  return phraseService.ask;
+}
+
+const boundedText = (value, max) =>
+  typeof value === 'string' && value.trim() !== '' && value.length <= max ? value.trim() : '';
+
+/**
+ * A sentence from the small model for a tool row no phrase template covers, in either chat kind.
+ * The browser sends the tool, its argument keys and its target, never an argument's value.
+ */
+router.post('/phrase', requireJwtAuth, async (req, res) => {
+  const body = req.body ?? {};
+  const name = boundedText(body.name, 128);
+  if (name === '') {
+    return res.status(400).json({ error: { code: 'bad_request', message: 'name is required' } });
+  }
+  const argKeys = (Array.isArray(body.argKeys) ? body.argKeys : [])
+    .slice(0, 32)
+    .map((key) => boundedText(key, 64))
+    .filter((key) => key !== '');
+  const result = await letibotPhrases()(req.user.id, {
+    name,
+    args: Object.fromEntries(argKeys.map((key) => [key, true])),
+    target: typeof body.target === 'string' ? body.target.slice(0, 256) : '',
+  });
+  if (!result.ok) {
+    return res.json({ phrase: null, reason: result.reason });
+  }
+  return res.json({ phrase: result.phrase });
+});
+
+/**
  * The session's subagents, for the drawer beside a letibot chat. Owner-only at head-api, like
  * every route under `/sessions/`, and answered here by the same code so the drawer can say why.
  */
@@ -1087,6 +1166,16 @@ router.get('/children', requireJwtAuth, configMiddleware, async (req, res) => {
   }
   return res.json({ children: result.children });
 });
+
+/** A tool row's fence mapped to the content part the chat's own tool row draws. */
+function transcriptRow(row) {
+  if (!row || row.kind !== 'tool' || typeof row.block !== 'string' || row.block === '') {
+    return row;
+  }
+  const mapped = mapLetibotContent(row.block, { backend: 'letibot', fences: 'tools' });
+  const part = mapped.parts.find((item) => item && item.type === 'tool_call');
+  return part == null ? row : { ...row, part };
+}
 
 /** One page of a child's transcript: the newest `limit` rows below `before`, in transcript order. */
 router.get('/children/:child/transcript', requireJwtAuth, configMiddleware, async (req, res) => {
@@ -1103,7 +1192,10 @@ router.get('/children/:child/transcript', requireJwtAuth, configMiddleware, asyn
   if (!result.ok) {
     return verbFailure(res, result);
   }
-  return res.json(result.page);
+  const rows = Array.isArray(result.page.rows)
+    ? result.page.rows.map(transcriptRow)
+    : result.page.rows;
+  return res.json({ ...result.page, rows });
 });
 
 /** The session's board, read: every row with its status, its author and the edges it waits on. */

@@ -69,9 +69,9 @@ describe('humanizeToolName', () => {
 
 describe('getServerDisplayName', () => {
   it('prefers the configured server title', () => {
-    expect(getServerDisplayName('brave-search', { servers: { 'brave-search': 'Brave Search' } })).toBe(
-      'Brave Search',
-    );
+    expect(
+      getServerDisplayName('brave-search', { servers: { 'brave-search': 'Brave Search' } }),
+    ).toBe('Brave Search');
   });
 
   it('falls back to the humanized server name', () => {
@@ -115,9 +115,11 @@ describe('getToolDisplayLabel', () => {
 
   it('humanizes an MCP tool no title or built-in label names', () => {
     expect(getToolDisplayLabel('cad_check_mcp_cad', identityLocalize)).toBe('Cad Check');
-    expect(getToolDisplayLabel('search_documents_mcp_Google_mcp_Workspace', identityLocalize, [
-      'Google_mcp_Workspace',
-    ])).toBe('Search Documents');
+    expect(
+      getToolDisplayLabel('search_documents_mcp_Google_mcp_Workspace', identityLocalize, [
+        'Google_mcp_Workspace',
+      ]),
+    ).toBe('Search Documents');
   });
 
   it('returns the friendly translation key for a known native tool', () => {
@@ -161,5 +163,41 @@ describe('getToolDisplayLabel', () => {
   it('humanizes an unknown native tool instead of showing its id', () => {
     expect(getToolDisplayLabel('custom_tool', identityLocalize)).toBe('Custom Tool');
     expect(getToolDisplayLabel('someAction', identityLocalize)).toBe('Some Action');
+  });
+
+  it('names the call by its own words when the catalog carries no title for the tool', () => {
+    expect(
+      getToolDisplayLabel('brave_web_search', identityLocalize, undefined, {}, 'Searching the web'),
+    ).toBe('Searching the web');
+    expect(
+      getToolDisplayLabel(
+        'render_scad_mcp_cad',
+        identityLocalize,
+        ['cad'],
+        { servers: { cad: 'CAD' } },
+        'Render the cube',
+      ),
+    ).toBe('Render the cube');
+  });
+
+  it('lets the title the catalog advertises for the tool outrank the call’s own words', () => {
+    expect(
+      getToolDisplayLabel(
+        'render_scad_mcp_cad',
+        identityLocalize,
+        ['cad'],
+        {
+          tools: { render_scad_mcp_cad: 'Render CAD model' },
+          servers: { cad: 'CAD' },
+        },
+        'Render the cube',
+      ),
+    ).toBe('Render CAD model');
+  });
+
+  it('ignores a blank own label and falls on to the derived label', () => {
+    expect(getToolDisplayLabel('web_search', identityLocalize, undefined, {}, '   ')).toBe(
+      getToolFriendlyNameKeys().web_search,
+    );
   });
 });

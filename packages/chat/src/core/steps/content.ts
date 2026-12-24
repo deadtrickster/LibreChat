@@ -162,6 +162,41 @@ export function prepareReasoningPartForStep(
   return { ...message, content: nextContent };
 }
 
+/**
+ * The call metadata a callee defines itself — its own label and target, its outcome word, its
+ * structured diff, and whether its arguments or output were cut. A delta and a completion each
+ * rebuild the tool call, so whichever event carries a field keeps it on the part.
+ */
+const CARRIED_TOOL_FIELDS = [
+  'label',
+  'summary',
+  'target',
+  'outcome',
+  'rawName',
+  'edits',
+  'truncated',
+  'bytes',
+  'payloadRef',
+  'argsTruncated',
+  'argsLength',
+  'outputTruncated',
+  'outputLength',
+] as const;
+
+function carryToolMetadata(
+  incoming: Record<string, unknown>,
+  existing?: Record<string, unknown>,
+): Partial<Agents.ToolCall> & PartMetadata {
+  const carried: Record<string, unknown> = {};
+  for (const key of CARRIED_TOOL_FIELDS) {
+    const value = incoming[key] ?? existing?.[key];
+    if (value !== undefined) {
+      carried[key] = value;
+    }
+  }
+  return carried as Partial<Agents.ToolCall> & PartMetadata;
+}
+
 /** OAuth presentation has its own identity domain, independent of future SDK step indices. */
 export function updateContent(
   message: TMessage,
@@ -422,6 +457,7 @@ function writeContent(
         existingToolCall?.toolPreparationStartedAt,
       toolDispatchedAt:
         contentPart.tool_call.toolDispatchedAt ?? existingToolCall?.toolDispatchedAt,
+      ...carryToolMetadata(contentPart.tool_call, existingToolCall),
     };
 
     if (finalUpdate) {

@@ -174,10 +174,31 @@ describe('GET /api/letibot/children/:child/transcript', () => {
       .get(`/api/letibot/children/s-head-pagekid/transcript?${query}&limit=50&before=14`)
       .expect(200);
     /* The row is the parser's: a tool row carries an empty `text` beside its block, so every row
-     * has the same shape for the drawer. */
+     * has the same shape for the drawer; its fence arrives mapped to the `tool_call` part the chat
+     * draws with the same native row. */
     expect(res.body).toEqual({
       ...PAGE,
-      rows: [PAGE.rows[0], { ...PAGE.rows[1], text: '' }],
+      rows: [
+        PAGE.rows[0],
+        {
+          ...PAGE.rows[1],
+          text: '',
+          part: {
+            type: 'tool_call',
+            tool_call: {
+              type: 'tool_call',
+              id: 'call_kid_read',
+              name: 'read_file',
+              args: {},
+              output: '',
+              progress: 1,
+              runStepStatus: 'completed',
+              rawName: 'read',
+              outcome: 'ok',
+            },
+          },
+        },
+      ],
     });
     expect(sentUrl()).toBe(
       `${HEAD}/sessions/${SESSION}/children/s-head-pagekid/transcript?limit=50&before=14`,

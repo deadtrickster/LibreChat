@@ -10,6 +10,7 @@ import {
   expectAlive,
   open,
   openChat,
+  openToolGroups,
   PASSWORD,
   send,
   USERS,
@@ -220,8 +221,28 @@ type Feature = {
   surface: (page: Page) => Locator;
 };
 
+/**
+ * Open every file row: an edit is a native `edit_file` row now, and its diff cards sit in the
+ * row's own panel, which stays shut until the row is pressed.
+ */
+async function openDiffRows(page: Page) {
+  await openToolGroups(page);
+  const buttons = page.getByTestId('tool-call').getByRole('button');
+  for (const button of await buttons.all()) {
+    if ((await button.getAttribute('aria-expanded')) === 'false') {
+      await button.click();
+      await expect(button).toHaveAttribute('aria-expanded', 'true');
+    }
+  }
+  await expect(page.getByTestId('file-diff').first()).toBeVisible();
+}
+
+/** The cards of the first opened row, in the panel that holds them. */
+const diffCards = (page: Page) => page.getByTestId('file-diff').first().locator('..');
+
 /** Open the long diff's first card whole, behind its control. */
 async function showAll(page: Page) {
+  await openDiffRows(page);
   const card = page.locator(`[data-testid="file-diff"][data-file-path="${DEEP_PATH}"]`);
   await card.scrollIntoViewIfNeeded();
   await card.getByTestId('file-diff-show-all').click();
@@ -232,25 +253,36 @@ const FEATURES: Feature[] = [
   {
     id: 'diff-edit',
     chat: 'edit',
-    surface: (page) => page.getByTestId('letibot-tool-diffs').first(),
+    // Two calls in a row sit in one folded group: nothing inside it is mounted until it is open.
+    arrange: openDiffRows,
+    surface: diffCards,
   },
   {
     id: 'diff-write',
     chat: 'write',
-    surface: (page) => page.getByTestId('letibot-tool-diffs').first(),
+    arrange: openDiffRows,
+    surface: diffCards,
   },
   {
     id: 'diff-long',
     chat: 'long',
-    surface: (page) => page.getByTestId('letibot-tool-diffs').first(),
+    arrange: openDiffRows,
+    surface: diffCards,
   },
   {
     id: 'diff-long-open',
     chat: 'long',
     arrange: showAll,
-    surface: (page) => page.getByTestId('letibot-tool-diffs').first(),
+    surface: diffCards,
   },
-  { id: 'diff-files', chat: 'edit', surface: (page) => page.getByTestId('file-changes').first() },
+  {
+    id: 'diff-files',
+    chat: 'edit',
+    // A summary row jumps to its diff card, so the run's folded group must be open for the card to
+    // be there and for the row to be the button that reaches it.
+    arrange: openDiffRows,
+    surface: (page) => page.getByTestId('file-changes').first(),
+  },
 ];
 
 /** A browser context logged in through the form, in `theme`, with the sidebar as that width starts. */
@@ -351,9 +383,10 @@ test.beforeAll(async ({ browser }) => {
 /** What one golden says the page shows: every edit a card, the summary the files fence lists. */
 async function expectGoldenCards(page: Page, entry: Golden) {
   const { tool, files } = entry;
-  const tools = page.getByTestId('letibot-tool');
+  // A run of calls folds into one group row, and a row's cards sit in its own shut panel.
+  await openDiffRows(page);
+  const tools = page.getByTestId('tool-call');
   await expect(tools.first()).toBeVisible();
-  await expect(tools.first()).toHaveAttribute('data-outcome', tool.outcome);
   const cards = page.getByTestId('file-diff');
   await expect(cards).toHaveCount(tool.edits.length);
 
@@ -429,7 +462,9 @@ async function expectGoldenCards(page: Page, entry: Golden) {
   await expect(bodies.filter({ hasText: '"edits"' })).toHaveCount(0);
   await expect(bodies.filter({ hasText: 'letibot:fallback' })).toHaveCount(0);
   await expect(bodies.filter({ hasText: '```letibot' })).toHaveCount(0);
-  await expect(page.getByTestId('letibot-status').last()).toHaveAttribute('data-status', 'done');
+  // The turn ended the native way and draws no status line of its own.
+  await expect(page.getByTestId('stop-generation-button')).toHaveCount(0);
+  await expect(page.getByTestId('letibot-status')).toHaveCount(0);
 }
 
 test('a diff card shows what the golden says, and its summary jumps back to it', async ({
@@ -478,6 +513,7 @@ test('the long diff a spec seeds: cut at a line, cut by the head, and not applie
   const s = await open(browser, 'alex');
   try {
     await openChat(s, seats!.long);
+    await openDiffRows(s.page);
     // The fence is version 2: the keys it adds change nothing in the cards.
     const cards = s.page.getByTestId('file-diff');
     await expect(cards).toHaveCount(LONG_EDITS.length);

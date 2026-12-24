@@ -1,7 +1,7 @@
 import { useMemo } from 'react';
 import { cn, useLocalize } from '@librechat/client';
 import { FilePenLine, FilePlus2 } from 'lucide-react';
-import { parseJsonField, parseJsonFieldOccurrences } from '@librechat/chat';
+import { parseJsonField, parseJsonFieldOccurrences, toolRowPhrase } from '@librechat/chat';
 import {
   toolPanelSpacingClassName,
   useFollowScroll,
@@ -123,6 +123,9 @@ export default function FileAuthoringCall({
   skillLearning,
   onExpand,
   edits,
+  infoBody,
+  label,
+  target,
 }: {
   toolName: FileAuthoringToolName;
   initialProgress: number;
@@ -138,6 +141,12 @@ export default function FileAuthoringCall({
   /** The call's structured per-file diff, when its part carries one. A remote edit and a native
    *  one arrive here the same way, which is the point: the card below is the same card. */
   edits?: FileDiffEdit[];
+  /** The caller's own panel: above the diff cards when there are some, in their place otherwise. */
+  infoBody?: React.ReactNode;
+  /** The callee's own wording (`PartMetadata.label`), the row's fallback title. */
+  label?: string;
+  /** The file the call wrote (`PartMetadata.target`), when the arguments do not name it. */
+  target?: string;
 }) {
   const localize = useLocalize();
   const isCreate = toolName === 'create_file';
@@ -146,10 +155,12 @@ export default function FileAuthoringCall({
    *  `Created`/`Updated`, so key the finished label off it for truthfulness. */
   const overwrote = isCreate && output.startsWith('Updated ');
   const filePath = useMemo(
-    () => parseJsonField(args, 'path') || parseJsonField(args, 'file_path'),
-    [args],
+    () => parseJsonField(args, 'path') || parseJsonField(args, 'file_path') || target?.trim() || '',
+    [args, target],
   );
   const intent = useToolCallIntent(args);
+  /** The part's own words, so a collapsed row has a title before any lookup answers. */
+  const own = label?.trim() ?? '';
   const authoredContent = useMemo(() => parseJsonField(args, 'content'), [args]);
   const editArgs = useMemo(() => buildEditArgsPreview(args), [args]);
   const fileName = filePath.split('/').pop() || filePath || localize('com_ui_file').toLowerCase();
@@ -205,8 +216,8 @@ export default function FileAuthoringCall({
     hasInput: !!filePath || !!preview || diffEdits.length > 0,
     /** An overwrite reads "Updated" on the row while the group header keeps the
      *  `create_file` name, so the row stays the only place that says it. */
-    panelReady: (!!preview && !overwrote) || diffEdits.length > 0,
-    keepLabelRow: intent != null,
+    panelReady: (!!preview && !overwrote) || diffEdits.length > 0 || infoBody != null,
+    keepLabelRow: intent != null || own !== '',
     onExpand,
     runStepStatus,
   });
@@ -238,28 +249,46 @@ export default function FileAuthoringCall({
     finishedKey = overwrote ? 'com_ui_updated_file' : 'com_ui_created_file';
   }
 
-  /** The agent's own label says what it set out to do, so it must not stand for a change that was
-   *  only suggested. */
-  const label = isSuggested ? undefined : intent;
-  const finishedText =
-    phase === 'cancelled'
-      ? localize('com_ui_cancelled')
-      : (label ?? localize(finishedKey, { 0: fileName }));
+  /** The counts the sentence carries: the part's own structured edits, else the drawn diff's. */
+  let phraseEdits: { path: string; added?: number; removed?: number }[] = [{ path: filePath }];
+  if (edits && edits.length > 0) {
+    phraseEdits = edits.map((edit) => ({
+      path: edit.path,
+      added: edit.added,
+      removed: edit.removed,
+    }));
+  } else if (parsedDiff) {
+    phraseEdits = [{ path: filePath, added: parsedDiff.additions, removed: parsedDiff.deletions }];
+  }
+  /** The call as a sentence from the one phrase table every row shares. An overwrite is an edit
+   *  of a file that was already there, so it reads `Edited`; a new file reads `Wrote`; the diff's
+   *  counts ride the edit as `(+12 -3)`. */
+  const phrase = (running: boolean): string =>
+    toolRowPhrase({
+      name: overwrote ? 'edit_file' : toolName,
+      args,
+      output,
+      target: filePath,
+      label,
+      displayTitle: own || localize(finishedKey, { 0: fileName }),
+      outcome: phase === 'failed' ? 'failed' : runStepStatus,
+      running,
+      cancelled: phase === 'cancelled',
+      edits: phraseEdits,
+      modelPhrase: intent ?? undefined,
+    });
+
+  const finishedText = phrase(false);
 
   return (
     <>
       <BareStatus phase={phase} active={bare} text={finishedText} />
       {!bare && (
-        <div className={TOOL_ROW_CLASSES} ref={rowRef}>
+        <div className={TOOL_ROW_CLASSES} ref={rowRef} data-testid="tool-call">
           <ProgressText
             phase={phase}
             onClick={toggleCode}
-            inProgressText={
-              intent ??
-              localize(isCreate ? 'com_ui_creating_file' : 'com_ui_editing_file', {
-                0: fileName,
-              })
-            }
+            inProgressText={phrase(true)}
             finishedText={finishedText}
             icon={
               <Icon
@@ -291,6 +320,12 @@ export default function FileAuthoringCall({
         <div className="min-h-0 overflow-hidden" ref={expandRef}>
           {diffEdits.length > 0 && (
             <div className={cn(toolPanelSpacingClassName, 'flex min-w-0 flex-col gap-2')}>
+              {/* A caller's own panel (a remote edit's arguments) heads the cards it explains. */}
+              {infoBody != null && (
+                <div className="border-border-light bg-surface-secondary overflow-hidden rounded-lg border">
+                  {infoBody}
+                </div>
+              )}
               {diffEdits.map((edit, index) => (
                 <FileDiff
                   key={`${edit.path}-${index}`}
@@ -312,47 +347,51 @@ export default function FileAuthoringCall({
               )}
             </div>
           )}
-          {diffEdits.length === 0 && !!preview && (
+          {diffEdits.length === 0 && (!!preview || infoBody != null) && (
             <div
               className={cn(
                 toolPanelSpacingClassName,
                 'border-border-light bg-surface-secondary overflow-hidden rounded-lg border',
               )}
             >
-              <CodeWindowHeader
-                language={fileName}
-                label={filePath || undefined}
-                code={preview}
-                diffStats={
-                  parsedDiff
-                    ? { additions: parsedDiff.additions, deletions: parsedDiff.deletions }
-                    : undefined
-                }
-              />
-              {parsedDiff ? (
-                <DiffView parsed={parsedDiff} />
-              ) : (
-                <pre
-                  dir="ltr"
-                  ref={previewPaneRef}
-                  onScroll={onPreviewPaneScroll}
-                  className="bg-surface-code-body max-h-[18.75rem] overflow-auto p-4 font-mono text-xs"
-                >
-                  <code className={`hljs language-${previewLang} !whitespace-pre`}>
-                    {highlighted ?? preview}
-                  </code>
-                </pre>
-              )}
-              {showOutputSection && (
-                <pre
-                  dir="ltr"
-                  className={cn(
-                    'border-border-inset max-h-[18.75rem] overflow-auto border-t px-3 py-2 font-mono text-xs break-words whitespace-pre-wrap',
-                    phase === 'failed' ? 'text-status-error' : 'text-text-secondary',
+              {infoBody ?? (
+                <>
+                  <CodeWindowHeader
+                    language={fileName}
+                    label={filePath || undefined}
+                    code={preview}
+                    diffStats={
+                      parsedDiff
+                        ? { additions: parsedDiff.additions, deletions: parsedDiff.deletions }
+                        : undefined
+                    }
+                  />
+                  {parsedDiff ? (
+                    <DiffView parsed={parsedDiff} />
+                  ) : (
+                    <pre
+                      dir="ltr"
+                      ref={previewPaneRef}
+                      onScroll={onPreviewPaneScroll}
+                      className="bg-surface-code-body max-h-[18.75rem] overflow-auto p-4 font-mono text-xs"
+                    >
+                      <code className={`hljs language-${previewLang} !whitespace-pre`}>
+                        {highlighted ?? preview}
+                      </code>
+                    </pre>
                   )}
-                >
-                  {output}
-                </pre>
+                  {showOutputSection && (
+                    <pre
+                      dir="ltr"
+                      className={cn(
+                        'border-border-inset max-h-[18.75rem] overflow-auto border-t px-3 py-2 font-mono text-xs break-words whitespace-pre-wrap',
+                        phase === 'failed' ? 'text-status-error' : 'text-text-secondary',
+                      )}
+                    >
+                      {output}
+                    </pre>
+                  )}
+                </>
               )}
             </div>
           )}

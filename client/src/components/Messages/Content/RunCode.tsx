@@ -20,8 +20,12 @@ const stateIcons: Record<RunState, IconNode> = {
   error: X,
 };
 
-const RunCode: React.FC<RunCodeProps> = React.memo(
-  ({ lang, codeRef, blockIndex, iconOnly = false }) => {
+/** A code bar's buttons on a phone: a 40px tap box around the same 18px icon, pulled back into
+ *  the bar's height so the bar does not grow. The bar drops its gap there to keep the spacing. */
+export const CODE_BAR_TAP = 'max-md:-my-[5px] max-md:size-10';
+
+const RunCode: React.FC<CodeBarProps & { iconOnly?: boolean; className?: string }> = React.memo(
+  ({ lang, codeRef, blockIndex, iconOnly = false, className }) => {
     const localize = useLocalize();
     const { showToast } = useToastContext();
     const execute = useToolCallMutation(Tools.execute_code, {
@@ -114,6 +118,7 @@ const RunCode: React.FC<RunCodeProps> = React.memo(
           iconOnly
             ? 'rounded-lg p-1.5'
             : 'ms-auto gap-2 rounded-lg p-1.5 md:rounded-md md:px-2 md:py-1',
+          className,
         )}
       >
         <span

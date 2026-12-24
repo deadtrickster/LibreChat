@@ -147,20 +147,25 @@ export function getServerDisplayName(serverName: string, titles?: ToolLabelTitle
  * Resolve a tool id to one user-facing label. Pure string — use `parseToolName`
  * directly when you need structured parts. The first source that names the tool wins:
  *
- *   1. the title its MCP server advertises for the tool;
- *   2. the server's own display name (`mcpServers.<name>.title`);
- *   3. the built-in label of a known tool, else a native tool's localized name;
- *   4. the humanized tool name, with the server half already stripped.
+ *   1. the title its MCP server advertises for the tool (`title`, else `annotations.title`);
+ *   2. the words the caller sent for the call (`ownLabel`, `PartMetadata.label`);
+ *   3. the server's own display name (`mcpServers.<name>.title`);
+ *   4. the built-in label of a known tool, else a native tool's localized name;
+ *   5. the humanized tool name, with the server half already stripped.
  */
 export function getToolDisplayLabel(
   rawName: string,
   localize: (key: ToolFriendlyNameKey) => string,
   knownServerNames?: readonly string[],
   titles?: ToolLabelTitles,
+  /** What the call was doing, in its own words: a fence's `label`. */
+  ownLabel?: string,
 ): string {
   const parsed = parseToolName(rawName, knownServerNames);
   const toolTitle = titles?.tools?.[rawName];
   if (toolTitle) return toolTitle;
+  const own = ownLabel?.trim() ?? '';
+  if (own !== '') return own;
   if (parsed.mcpServer) {
     const serverTitle = titles?.servers?.[parsed.mcpServer];
     if (serverTitle) return serverTitle;

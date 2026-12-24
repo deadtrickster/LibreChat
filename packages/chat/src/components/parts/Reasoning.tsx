@@ -293,6 +293,8 @@ type ReasoningCompactProps = {
   partKeyIndex?: number;
   reasoning: string;
   label: string;
+  /** The thought's first sentence, shown muted in place of the label; the label stays its name. */
+  preview?: string;
   /** The host's thoughts-visible preference, supplied by the group rather
    *  than read from the app store, so a grouped thought stays movable with
    *  the feature that renders it. */
@@ -313,6 +315,7 @@ export const ReasoningCompact: NamedExoticComponent<ReasoningCompactProps> = mem
   ({
     reasoning,
     label,
+    preview = '',
     showThinking,
     isStreaming = false,
     partKeyIndex = 0,
@@ -399,12 +402,23 @@ export const ReasoningCompact: NamedExoticComponent<ReasoningCompactProps> = mem
             onClick={handleToggle}
             aria-expanded={isExpanded}
             aria-controls={contentId}
-            className="group/disclosure min-w-0 flex-1"
+            /* 40px tall on a phone, centred on the 20px row: the target grows, the row does not. */
+            className="group/disclosure min-w-0 flex-1 max-md:min-h-10"
           >
             <span className={ROW_GLYPH_SLOT} aria-hidden="true">
               <Lightbulb className="text-text-secondary size-4 shrink-0" />
             </span>
-            <span className="tool-status-text text-text-secondary font-medium">{label}</span>
+            {preview !== '' ? (
+              <span
+                className="tool-status-text text-text-tertiary min-w-0 truncate font-normal"
+                data-testid="thought-preview"
+              >
+                <span className="sr-only">{`${label}: `}</span>
+                {preview}
+              </span>
+            ) : (
+              <span className="tool-status-text text-text-secondary font-medium">{label}</span>
+            )}
             <ChevronDown
               className={classes(
                 disclosureChevronVariants({ expanded: isExpanded }),

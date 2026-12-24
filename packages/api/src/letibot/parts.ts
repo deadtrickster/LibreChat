@@ -7,8 +7,27 @@
  * TODO(P4): promote `card` into `ContentTypes`, and move the tool part's metadata
  * fields onto `PartMetadata`, once the client's exhaustive enum maps are updated with them.
  */
-import { ContentTypes, ToolCallTypes, letibotMediaAttachment } from 'librechat-data-provider';
-import type { TAttachment } from 'librechat-data-provider';
+import {
+  Constants,
+  ContentTypes,
+  ToolCallTypes,
+  letibotMediaAttachment,
+  normalizeServerName,
+} from 'librechat-data-provider';
+import type {
+  CardChoice,
+  CardContentPart,
+  CardDecision,
+  CardKind,
+  CardPayload,
+  NoticeLevel,
+  NoticePayload,
+  TAttachment,
+  TMessageContentParts,
+} from 'librechat-data-provider';
+import type { ToolDiffLine, ToolDiffHunk, ToolEditDiff } from 'librechat-data-provider';
+// `tool.ts` is the one declaration of the arguments shape; declaring it twice makes the barrel's
+// `export *` ambiguous.
 import type { LetibotToolArgs } from './tool';
 
 /** Which chat this content belongs to: only a `letibot` chat carries fences. */
@@ -16,6 +35,12 @@ export type LetibotBackend = 'native-agent' | 'letibot';
 
 export type LetibotMapperOptions = {
   backend: LetibotBackend;
+  /**
+   * Which fences become parts. `all` (default) maps every fence kind; `tools` maps tool fences
+   * and leaves every other fence in the text, where a renderer that still reads them draws it.
+   * P2 runs `tools`: cards, notices and media keep their fences until P4-P6 move them to parts.
+   */
+  fences?: 'all' | 'tools';
   /** The message the parts are saved on: a media attachment names it. */
   messageId?: string;
   /** head-api's id for the card the message asks (`metadata.letibotReqId`), when one is known. */
@@ -28,32 +53,12 @@ export type LetibotMapperOptions = {
 };
 
 /** One line of a structured per-file diff, as the fence carries it. */
-export type LetibotPartDiffLine = {
-  op: 'context' | 'add' | 'del';
-  /** The line's number on its side; null where that side has no line (an add has no old). */
-  old: number | null;
-  new: number | null;
-  text: string;
-};
+export type LetibotPartDiffLine = ToolDiffLine;
 
-export type LetibotPartDiffHunk = {
-  oldStart: number;
-  oldLines: number;
-  newStart: number;
-  newLines: number;
-  lines: LetibotPartDiffLine[];
-};
+export type LetibotPartDiffHunk = ToolDiffHunk;
 
 /** The structured per-file diff of one call; `note` says why an unapplied change stayed a proposal. */
-export type LetibotPartEdit = {
-  path: string;
-  created: boolean;
-  added: number;
-  removed: number;
-  truncated: boolean;
-  hunks: LetibotPartDiffHunk[];
-  note: string;
-};
+export type LetibotPartEdit = ToolEditDiff;
 
 /**
  * A tool call part. `name` is the native tool name the renderer registry routes on, while
@@ -80,6 +85,14 @@ export type LetibotToolPart = {
     truncated?: boolean;
     bytes?: number;
     payloadRef?: string;
+    /** The natives' own bounds: which half was cut, and how big each full value is. */
+    argsTruncated?: true;
+    argsLength?: number;
+    outputTruncated?: true;
+    outputLength?: number;
+    /** How long the call ran and when it closed, as a native run step reports them. */
+    runStepDurationMs?: number;
+    runStepClosedAt?: number;
   };
 };
 
@@ -176,6 +189,9 @@ type ToolContract = {
   output_truncated: boolean;
   spill: string | null;
   edits: LetibotPartEdit[];
+  /** When the call started (epoch ms) and how long it ran; null when the head did not say. */
+  started_ms: number | null;
+  duration_ms: number | null;
 };
 
 type CardContract = {
@@ -230,6 +246,12 @@ function count(value: unknown): number {
 
 function numOrNull(value: unknown): number | null {
   return typeof value === 'number' && Number.isFinite(value) ? value : null;
+}
+
+/** A fence's timing field: a non-negative finite number, else null, so a missing value never
+ *  reads as an instant call. */
+function timing(value: unknown): number | null {
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : null;
 }
 
 function defined<T>(value: T | null): value is T {
@@ -425,6 +447,8 @@ function toolContract(value: unknown): ToolContract | null {
     output_truncated: value.output_truncated === true,
     spill: typeof value.spill === 'string' && value.spill !== '' ? value.spill : null,
     edits: Array.isArray(value.edits) ? value.edits.map(fileDiff).filter(defined) : [],
+    started_ms: timing(value.started_ms),
+    duration_ms: timing(value.duration_ms),
   };
 }
 
@@ -463,10 +487,35 @@ const TOOL_NAME_BRIDGE: Readonly<Record<string, string>> = {
 };
 
 /**
+ * The head's own MCP id (`mcp__<server>__<tool>`) read as the native registry's key
+ * (`<tool>_mcp_<normalized server>`), the name every MCP title and server lookup is keyed on.
+ * A name that is not that shape - a server with no tool, an empty half - stays null.
+ */
+export function bridgeMCPToolName(name: string): string | null {
+  const prefix = 'mcp__';
+  if (!name.startsWith(prefix)) {
+    return null;
+  }
+  const rest = name.slice(prefix.length);
+  const at = rest.indexOf('__');
+  if (at <= 0 || at + 2 >= rest.length) {
+    return null;
+  }
+  const server = rest.slice(0, at);
+  const tool = rest.slice(at + 2);
+  return `${tool}${Constants.mcp_delimiter}${normalizeServerName(server)}`;
+}
+
+/**
  * The native name a head tool name draws as. `apply_patch` is a `create_file` only when it
- * creates files and removes nothing, and an `edit_file` otherwise.
+ * creates files and removes nothing, and an `edit_file` otherwise; a mounted MCP tool takes the
+ * registry's own key so its server and advertised title resolve.
  */
 export function bridgeToolName(name: string, edits: readonly LetibotPartEdit[] = []): string {
+  const mcp = bridgeMCPToolName(name);
+  if (mcp !== null) {
+    return mcp;
+  }
   if (name === 'apply_patch') {
     const createsOnly =
       edits.length > 0 && edits.every((edit) => edit.created && edit.removed === 0);
@@ -549,6 +598,18 @@ function toolPart(contract: ToolContract): LetibotToolPart {
       ...(truncated ? { truncated: true } : {}),
       ...(contract.output_bytes > 0 ? { bytes: contract.output_bytes } : {}),
       ...(payloadRef !== undefined ? { payloadRef } : {}),
+      ...(contract.args_truncated ? { argsTruncated: true } : {}),
+      ...(contract.args_truncated && contract.args_bytes > 0
+        ? { argsLength: contract.args_bytes }
+        : {}),
+      ...(contract.output_truncated ? { outputTruncated: true } : {}),
+      ...(contract.output_truncated && contract.output_bytes > 0
+        ? { outputLength: contract.output_bytes }
+        : {}),
+      ...(contract.duration_ms != null ? { runStepDurationMs: contract.duration_ms } : {}),
+      ...(contract.duration_ms != null && contract.started_ms != null
+        ? { runStepClosedAt: contract.started_ms + contract.duration_ms }
+        : {}),
     },
   };
 }
@@ -764,12 +825,14 @@ function createTransform(options: LetibotMapperOptions) {
 
   const proseLine = (line: string, events: LetibotMapperEvent[]) => {
     const trimmed = line.trim();
-    if (trimmed === STOPPED_MARKER) {
+    const toolsOnly = options.fences === 'tools';
+    if (trimmed === STOPPED_MARKER && !toolsOnly) {
       events.push({ type: 'part', part: stoppedNotice() });
       return;
     }
     const tag = fenceOpener(trimmed);
-    if (tag !== null) {
+    // A fence this mode leaves alone stays exactly as it arrived, for the reader that draws it.
+    if (tag !== null && !(toolsOnly && tag !== 'tool')) {
       fence = { tag, lines: [] };
       phase = 'fence';
       return;
@@ -909,7 +972,7 @@ function createTransform(options: LetibotMapperOptions) {
       if (rest.length === 0) {
         return;
       }
-      if (rest.trim() === STOPPED_MARKER) {
+      if (rest.trim() === STOPPED_MARKER && options.fences !== 'tools') {
         events.push({ type: 'part', part: stoppedNotice() });
         return;
       }
@@ -917,6 +980,11 @@ function createTransform(options: LetibotMapperOptions) {
       return;
     }
     if (phase === 'fence') {
+      // A reply that ends on the closing marker itself (no trailing newline) still closed its fence.
+      if (fence && rest.trim() === FENCE_CLOSE) {
+        closeFence(events);
+        return;
+      }
       const open = fence;
       fence = null;
       if (open?.tag === 'card') {
@@ -928,6 +996,12 @@ function createTransform(options: LetibotMapperOptions) {
       return;
     }
     if (phase === 'post') {
+      // The last line after a fence carries no newline: read it as a line, so prose it holds
+      // is emitted and a fence marker it is (a fallback start, a legacy card head) is honoured.
+      if (rest.trim().length > 0) {
+        postLine(rest, events);
+        return;
+      }
       for (const blank of postLines) {
         emitText(events, `${blank}\n`);
       }

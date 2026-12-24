@@ -428,7 +428,14 @@ export function toolGroupPhrase(calls: ReadonlyArray<string | { name: string }>)
  * the bare word.
  */
 export function firstSentence(text: string): string {
-  const flat = (text ?? '').replace(/\s+/g, ' ').trim();
+  /* A thought that opens with a heading line (`## Plan`, `**Plan**`) is named by it. */
+  const head = (text ?? '').trimStart().split('\n', 1)[0].trim();
+  const titled = /^(?:#{1,6}\s+.+|\*\*[^*]+\*\*)$/.test(head);
+  /* Markup reads as noise in a one-line preview: headings, emphasis and code ticks go. */
+  const plain = (titled ? head : (text ?? ''))
+    .replace(/^#{1,6}\s+/gm, '')
+    .replace(/\*\*|__|`/g, '');
+  const flat = plain.replace(/\s+/g, ' ').trim();
   if (flat === '') {
     return '';
   }

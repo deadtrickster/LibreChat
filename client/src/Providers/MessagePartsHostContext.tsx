@@ -64,8 +64,7 @@ import { useMCPIconMap, useMCPServerNames } from '~/hooks/MCP';
 import { useToolLabelTitles } from '~/Providers/ToolLabelTitlesContext';
 import { chatDirectionAtom } from '~/store/chatDirection';
 import { showThinkingAtom } from '~/store/showThinking';
-import useSkillUndo from '~/hooks/Skills/useSkillUndo';
-import { reportBoundaryError } from '~/lib/rum/logs';
+import { useToolVerbosityOf } from '~/store/toolVerbosity';
 import { fontSizeAtom } from '~/store/fontSize';
 import { logger, openInNewTab } from '~/utils';
 import { renderAgentAvatar } from '~/utils';
@@ -247,6 +246,7 @@ export const appMessagePartsHost: MessagePartsHost = {
   useFontSize: () => useAtomValue(fontSizeAtom),
   useShowThinking: () => useAtomValue(showThinkingAtom),
   useAutoExpandTools: () => useRecoilValue<boolean>(store.autoExpandTools),
+  useToolVerbosity: () => useToolVerbosityOf(useMessageContext().conversationId),
   useLaTeXParsing: () => useRecoilValue<boolean>(store.LaTeXParsing),
   useChatDirection: () => useAtomValue(chatDirectionAtom),
   useUserTextPreferences: useAppUserTextPreferences,

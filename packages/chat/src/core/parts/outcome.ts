@@ -49,6 +49,8 @@ export interface ToolMeta {
    *  WORK is still going is a separate fact — the cards say "Running in
    *  background" until a status marker or harvested files arrive. */
   background?: 'running' | 'finished';
+  /** The call's own words (`PartMetadata.label`), so a summary names it as its row does. */
+  label?: string;
 }
 
 function isPreparingTool(
@@ -200,12 +202,11 @@ export function getToolMeta(
       completed,
       failedOutput || backgroundFailed || polledOutcome === 'failed',
     );
+    const ownLabel = (toolCall as { label?: string }).label?.trim();
     return {
       name,
       iconName,
-      ...(label && { label }),
-      ...(name === A2A_STEP_TOOL &&
-        isUnreported({ output: tc.output, runStepStatus }) && { unreported: true }),
+      ...(ownLabel ? { label: ownLabel } : {}),
       ...(backgroundHandle != null && {
         background: backgroundSettled ? ('finished' as const) : ('running' as const),
       }),

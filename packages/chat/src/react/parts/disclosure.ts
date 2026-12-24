@@ -3,8 +3,8 @@ import { atom, useAtom } from 'jotai';
 import type { StoredContentPart } from 'librechat-data-provider';
 import type { PrimitiveAtom } from 'jotai';
 import type { Context } from 'react';
-import type { ToolContentQuery } from '../host';
-import { useMessagePartsHost } from '../host';
+import { useHostToolVerbosity, useMessagePartsHost } from '../host';
+import { rowOpensAt } from '../../core/parts/verbosity';
 
 /** The reader opened or closed something a reply folds away. `key` is the tool card's
  *  {@link ToolDisclosureKeyContext}, and `parts` what a group's header stands for. */
@@ -112,11 +112,13 @@ export const GeneratedToolLabelContext: Context<boolean> = createContext(false);
 export const LoneGroupContext: Context<boolean> = createContext<boolean>(false);
 
 /** Whether a tool card opens by default: the user's "auto-expand tools"
- *  preference, or being the only call inside its group. */
+ *  preference, the chat's `raw` verbosity, or being the only call inside its group. */
 export function useToolAutoExpand(): boolean {
-  const autoExpand = useMessagePartsHost().useAutoExpandTools();
+  const host = useMessagePartsHost();
+  const autoExpand = host.useAutoExpandTools();
+  const verbosity = useHostToolVerbosity(host);
   const soleTool = useContext(SoleToolContext);
-  return autoExpand || soleTool === true;
+  return autoExpand || rowOpensAt(verbosity) || soleTool === true;
 }
 
 /** Asks the enclosing tool-call part to load its stored content in place of a server preview.

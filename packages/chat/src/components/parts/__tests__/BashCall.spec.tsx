@@ -141,10 +141,10 @@ describe('BashCall status text', () => {
   });
 
   it.each(['{"command":"sleep 10"}', { command: 'sleep 10' }])(
-    'shows "Running command" once command args are complete: %s',
+    'reads the command as its own running sentence: %s',
     (args) => {
       renderBashCall(args);
-      expect(screen.getByTestId('progress-text')).toHaveTextContent('Running command');
+      expect(screen.getByTestId('progress-text')).toHaveTextContent('Running sleep 10…');
     },
   );
 
@@ -152,27 +152,26 @@ describe('BashCall status text', () => {
     'can read bash PTC code args as the command: %s',
     (args) => {
       renderBashCall(args, 'code');
-      expect(screen.getByTestId('progress-text')).toHaveTextContent('Running command');
-      expect(screen.getByText(/echo hi/)).toBeInTheDocument();
+      expect(screen.getByTestId('progress-text')).toHaveTextContent('Running echo hi…');
+      expect(screen.getByText(/echo hi/, { selector: 'code' })).toBeInTheDocument();
     },
   );
 });
 
 describe('BashCall intent label', () => {
-  it('shows a streaming intent before any other arg exists (first key, partial JSON)', () => {
+  it('keeps the writing state while the args carry an intent and no command yet', () => {
     renderBashCall('{"intent":"Checking the countdown ta');
-    expect(screen.getByTestId('progress-text')).toHaveTextContent('Checking the countdown ta');
-    expect(screen.queryByText('Writing command')).not.toBeInTheDocument();
+    expect(screen.getByTestId('progress-text')).toHaveTextContent('Writing command');
   });
 
-  it('keeps the intent as the in-progress label once the command has streamed', () => {
+  it('reads the command’s own sentence, not the model intent, where the table names the family', () => {
     renderBashCall('{"intent":"Waiting for the task to settle","command":"sleep 8; echo waited"}');
-    expect(screen.getByTestId('progress-text')).toHaveTextContent('Waiting for the task to settle');
-    expect(screen.queryByText('Running command')).not.toBeInTheDocument();
-    expect(screen.getByText(/sleep 8/)).toBeInTheDocument();
+    expect(screen.getByTestId('progress-text')).toHaveTextContent('Running sleep 8; echo waited…');
+    expect(screen.queryByText('Waiting for the task to settle')).not.toBeInTheDocument();
+    expect(screen.getByText(/sleep 8/, { selector: 'code' })).toBeInTheDocument();
   });
 
-  it('keeps the intent as the settled label (completion is a UI state, not a tense change)', () => {
+  it('reads the settled command as a past-tense sentence', () => {
     render(
       <Host>
         <BashCall
@@ -183,57 +182,8 @@ describe('BashCall intent label', () => {
         />
       </Host>,
     );
-    expect(screen.getByTestId('progress-text')).toHaveTextContent('Waiting for the task to settle');
+    expect(screen.getByTestId('progress-text')).toHaveTextContent('Ran sleep 8 - waited');
     expect(screen.queryByText('Ran command')).not.toBeInTheDocument();
-  });
-
-  it('falls back to the generic labels when no intent is present', () => {
-    renderBashCall({ command: 'sleep 10' });
-    expect(screen.getByTestId('progress-text')).toHaveTextContent('Running command');
-  });
-
-  it('ignores a non-string intent arg (a business param, not the label contract)', () => {
-    renderBashCall({ intent: { nested: true }, command: 'sleep 10' });
-    expect(screen.getByTestId('progress-text')).toHaveTextContent('Running command');
-  });
-
-  it('ignores a non-string intent in complete SERIALIZED args (no String() coercion)', () => {
-    renderBashCall('{"intent":{"topic":"billing"},"command":"sleep 10"}');
-    expect(screen.getByTestId('progress-text')).toHaveTextContent('Running command');
-    expect(screen.queryByText(/object Object/)).not.toBeInTheDocument();
-  });
-
-  it('ignores an intent that is not the FIRST args key (label contract is first-position)', () => {
-    renderBashCall('{"command":"sleep 10","intent":"billing_inquiry"}');
-    expect(screen.getByTestId('progress-text')).toHaveTextContent('Running command');
-    expect(screen.queryByText('billing_inquiry')).not.toBeInTheDocument();
-  });
-
-  it('bounds a runaway intent to a single 256-char line', () => {
-    const runaway = `Checking ${'a very long clause '.repeat(30)}end`;
-    renderBashCall({ intent: runaway, command: 'sleep 10' });
-    const text = screen.getByTestId('progress-text').textContent ?? '';
-    expect(text.length).toBeLessThanOrEqual(256);
-    expect(text.endsWith('…')).toBe(true);
-  });
-
-  it('never splits a surrogate pair at the truncation boundary', () => {
-    const straddling = `${'x'.repeat(254)}😀 and more text to exceed the bound`;
-    renderBashCall({ intent: straddling, command: 'sleep 10' });
-    const text = screen.getByTestId('progress-text').textContent ?? '';
-    expect(text.endsWith('x…')).toBe(true);
-    expect(text).not.toContain('�');
-  });
-
-  it('decodes unicode escapes in a streaming intent (no literal \\uXXXX flash)', () => {
-    renderBashCall('{"intent":"Checking caf\\u00e9 menu da');
-    expect(screen.getByTestId('progress-text')).toHaveTextContent('Checking café menu da');
-  });
-
-  it('keeps a terminal lone high surrogate once the value is settled (matches JSON.parse)', () => {
-    renderBashCall('{"intent":"odd \\ud83d","command":"sleep 10"}');
-    const text = screen.getByTestId('progress-text').textContent ?? '';
-    expect(text).toBe('odd \ud83d');
   });
 });
 
@@ -327,7 +277,7 @@ describe('BashCall backgrounded calls', () => {
         />
       </Host>,
     );
-    expect(screen.getByTestId('progress-text')).toHaveTextContent('Ran command');
+    expect(screen.getByTestId('progress-text')).toHaveTextContent('Ran echo hi - hi');
     expect(screen.getByText('hi')).toBeInTheDocument();
   });
 });
@@ -384,7 +334,7 @@ describe('BashCall sole tool disclosure', () => {
         </SoleToolContext.Provider>
       </Host>,
     );
-    expect(screen.getByTestId('progress-text')).toHaveTextContent('Check the build');
+    expect(screen.getByTestId('progress-text')).toHaveTextContent('Ran echo hi - hi');
   });
 
   it('drops its row when its group holds one call inside a phase of several', () => {
@@ -443,7 +393,7 @@ describe('BashCall sole tool disclosure', () => {
         </SoleToolContext.Provider>
       </Host>,
     );
-    expect(screen.getByTestId('progress-text')).toHaveTextContent('Running command');
+    expect(screen.getByTestId('progress-text')).toHaveTextContent('Running sleep 5…');
   });
 
   it('keeps its row when the only call failed, so the failure stays reachable', () => {
@@ -632,7 +582,7 @@ describe('BashCall output pane', () => {
   it('keeps leading whitespace and blank lines verbatim', () => {
     const output = '\n  indented\n\n    deeper';
     finished(output);
-    expect(screen.getByText(/indented/).textContent).toBe(output);
+    expect(screen.getByText(/indented/, { selector: 'pre' }).textContent).toBe(output);
   });
 
   it('copies the raw output', () => {
@@ -653,7 +603,9 @@ describe('BashCall output pane', () => {
   ])('shows a "No output" state for the sandbox empty-stdout notice: %j', (output) => {
     finished(output, 'true');
     expect(screen.getByText('No output')).toBeInTheDocument();
-    expect(screen.queryByText(/Ensure you're writing output/)).not.toBeInTheDocument();
+    expect(
+      screen.queryByText(/Ensure you're writing output/, { selector: 'pre' }),
+    ).not.toBeInTheDocument();
   });
 
   it('keeps the notice when it is not the entire output', () => {
@@ -713,26 +665,30 @@ describe('BashCall exit status', () => {
 
   it('does not read a trailer the sandbox command printed itself', () => {
     const { container } = renderSettled('stdout:\n[exit code: 1]', false);
-    expect(screen.getByTestId('progress-text')).toHaveTextContent('Ran command');
+    expect(screen.getByTestId('progress-text')).toHaveTextContent('Ran make test - stdout:');
     expect(screen.getByTestId('progress-text')).not.toHaveTextContent('tool failed');
     expect(container.querySelectorAll('pre')[1]).toHaveTextContent('[exit code: 1]');
   });
 
   it('fails the same output when the server marked it attached-workspace', () => {
     renderSettled('stdout:\n[exit code: 1]');
-    expect(screen.getByTestId('progress-text')).toHaveTextContent(/Ran command · exit code 1$/);
+    expect(screen.getByTestId('progress-text')).toHaveTextContent(
+      /^Couldn't run make test - stdout: · exit code 1$/,
+    );
   });
 
   it('fails a non-zero exit even when the output matches no error pattern', () => {
     renderSettled('stdout:\n1 test failed\n\n[exit code: 2]');
-    expect(screen.getByTestId('progress-text')).toHaveTextContent(/Ran command · exit code 2$/);
+    expect(screen.getByTestId('progress-text')).toHaveTextContent(
+      /^Couldn't run make test - stdout: · exit code 2$/,
+    );
   });
 
   it('keeps a zero exit successful even when stderr reads like an error', () => {
     const { container } = renderSettled(
       'stdout:\nok\n\nstderr:\nError: deprecated flag\n\n[exit code: 0]',
     );
-    expect(screen.getByTestId('progress-text')).toHaveTextContent('Ran command');
+    expect(screen.getByTestId('progress-text')).toHaveTextContent('Ran make test - stdout:');
     expect(screen.getByTestId('progress-text')).not.toHaveTextContent('tool failed');
     const stderr = screen.getByText(/deprecated flag/);
     expect(stderr).toHaveClass('text-text-secondary');
@@ -746,11 +702,17 @@ describe('BashCall exit status', () => {
   });
 
   it.each([
-    ['stdout:\nsleeping\n\n[terminated by SIGKILL][timed out]', 'timed out'],
-    ['Command completed with no output.\n[terminated by SIGTERM]', 'terminated by SIGTERM'],
-  ])('names the reason for a stopped command: %s', (output, reason) => {
+    [
+      'stdout:\nsleeping\n\n[terminated by SIGKILL][timed out]',
+      "Couldn't run make test - stdout: · timed out",
+    ],
+    [
+      'Command completed with no output.\n[terminated by SIGTERM]',
+      "Couldn't run make test - Command completed with no output. · terminated by SIGTERM",
+    ],
+  ])('names the reason for a stopped command: %s', (output, expected) => {
     renderSettled(output);
-    expect(screen.getByTestId('progress-text')).toHaveTextContent(`Ran command · ${reason}`);
+    expect(screen.getByTestId('progress-text')).toHaveTextContent(expected);
   });
 
   it('keeps the text heuristic for sandbox output without an exit trailer', () => {

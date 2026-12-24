@@ -1251,3 +1251,120 @@ describe('steps', () => {
     });
   });
 });
+
+describe('a callee’s own tool-call metadata', () => {
+  const step = toolStep('step-letibot', 1, [{ id: 'call_read_1', name: 'read_file', args: {} }]);
+
+  const edits = [
+    {
+      path: 'src/app.ts',
+      created: false,
+      added: 1,
+      removed: 1,
+      truncated: false,
+      note: '',
+      hunks: [],
+    },
+  ];
+
+  const mapped = {
+    id: 'call_read_1',
+    name: 'read_file',
+    args: { path: 'notes.txt' },
+    output: '     1| one\n',
+    rawName: 'read',
+    label: 'Read the notes',
+    summary: '1| one',
+    target: 'notes.txt',
+    outcome: 'denied',
+    edits,
+    truncated: true,
+    bytes: 4096,
+    payloadRef: 'spill://a',
+    argsTruncated: true,
+    argsLength: 20,
+    outputTruncated: true,
+    outputLength: 12,
+  };
+
+  it('keeps every mapped field on the part through the open, the delta and the completion', () => {
+    const opened = applyToolCallsStep(createResponse(), step, 0).message;
+    const streamed = applyToolCallDelta(
+      opened,
+      step,
+      argsDelta(step.id, '{}'),
+      'call_read_1',
+      0,
+    ) as TMessage;
+    const completed = applyToolCallCompleted(
+      streamed,
+      step,
+      toolEnd(step.id, mapped as Partial<Agents.ToolCall>),
+      0,
+    ) as TMessage;
+
+    expect(toolCallAt(completed, 1)).toMatchObject({
+      id: 'call_read_1',
+      name: 'read_file',
+      rawName: 'read',
+      label: 'Read the notes',
+      summary: '1| one',
+      target: 'notes.txt',
+      outcome: 'denied',
+      edits,
+      truncated: true,
+      bytes: 4096,
+      payloadRef: 'spill://a',
+      argsTruncated: true,
+      argsLength: 20,
+      outputTruncated: true,
+      outputLength: 12,
+      progress: 1,
+      output: '     1| one\n',
+    });
+  });
+
+  it('keeps the metadata through the step’s closure and onto the part’s verdict', () => {
+    const completed = applyToolCallCompleted(
+      applyToolCallsStep(createResponse(), step, 0).message,
+      step,
+      toolEnd(step.id, mapped as Partial<Agents.ToolCall>),
+      0,
+    ) as TMessage;
+    const closed = applyRunStepClosed(
+      completed,
+      step,
+      {
+        id: step.id,
+        index: 1,
+        type: StepTypes.TOOL_CALLS,
+        status: 'failed',
+        created_at: 1_000,
+        closed_at: 1_250,
+      },
+      0,
+    ) as TMessage;
+
+    expect(toolCallAt(closed, 1)).toMatchObject({
+      label: 'Read the notes',
+      rawName: 'read',
+      outcome: 'denied',
+      edits,
+      payloadRef: 'spill://a',
+      runStepStatus: 'failed',
+    });
+  });
+
+  it('does not keep a field the callee never sent', () => {
+    const completed = applyToolCallCompleted(
+      applyToolCallsStep(createResponse(), step, 0).message,
+      step,
+      toolEnd(step.id, { id: 'call_read_1', name: 'read_file', output: 'x' }),
+      0,
+    ) as TMessage;
+    const carried = toolCallAt(completed, 1) as Record<string, unknown>;
+    expect(carried).not.toHaveProperty('label');
+    expect(carried).not.toHaveProperty('rawName');
+    expect(carried).not.toHaveProperty('edits');
+  });
+});

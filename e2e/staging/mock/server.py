@@ -853,6 +853,11 @@ def reply_plan(body):
     if "e2e-cad" in low:
         name = find_tool(body, "render_scad", "cad")
         if name:
+            if "e2e-cad-run" in low:
+                # Three calls in one response: the run a native chat folds into one group row.
+                return None, None, [
+                    (name, {"source": SCAD, "name": f"e2e-{part}"}) for part in ("cube", "ball", "cone")
+                ]
             return None, None, (name, {"source": SCAD, "name": "e2e-cube"})
 
     # `e2e-call <tool> {json}`: call the first offered tool whose name contains <tool>, so a
@@ -979,12 +984,14 @@ def completion_chunks(model, reasoning, text, tool_call, stop_event=None):
         for piece in chunk_text(reasoning):
             yield wrap({"reasoning_content": piece})
     if tool_call:
-        name, args = tool_call
-        call_id = "call_" + uuid.uuid4().hex[:10]
-        raw = json.dumps(args)
-        yield wrap({"tool_calls": [{"index": 0, "id": call_id, "type": "function", "function": {"name": name, "arguments": ""}}]})
-        for piece in chunk_text(raw, 24):
-            yield wrap({"tool_calls": [{"index": 0, "function": {"arguments": piece}}]})
+        # One call, or a run of them in the one response (parallel calls share one assistant turn).
+        calls = tool_call if isinstance(tool_call, list) else [tool_call]
+        for index, (name, args) in enumerate(calls):
+            call_id = "call_" + uuid.uuid4().hex[:10]
+            raw = json.dumps(args)
+            yield wrap({"tool_calls": [{"index": index, "id": call_id, "type": "function", "function": {"name": name, "arguments": ""}}]})
+            for piece in chunk_text(raw, 24):
+                yield wrap({"tool_calls": [{"index": index, "function": {"arguments": piece}}]})
         yield wrap({}, "tool_calls")
         return
     for piece in text_pieces(text or ""):
@@ -993,6 +1000,85 @@ def completion_chunks(model, reasoning, text, tool_call, stop_event=None):
             yield wrap({"content": "\n\n_Stopped._"})
             break
         yield wrap({"content": piece})
+    yield wrap({}, "stop")
+
+
+# A research run as a remote session streams it: a thought, searches, a thought, a page read,
+# each call a whole tool fence, the thoughts as reasoning deltas between them, then the answer.
+WEB_RUN_THOUGHTS = (
+    "**Finding the switch manual**\nThe vendor manual is the source to trust. Then the price list.",
+    "Two results name a cluster guide. The table there lists ports per unit.",
+    "The guide page answers it. No more searches needed.",
+)
+WEB_RUN_QUERIES = (
+    "crs520 16 port 100g",
+    "crs520-4xs-16xq-rm manual",
+    "routeros cluster guide",
+    "crs520 breakout cables",
+    "crs520 price",
+    "crs812 vs crs520",
+)
+
+
+def web_run_fence(index, name, target, args, output):
+    fence = {
+        "version": 2,
+        "id": f"call_web_{index}",
+        "name": name,
+        "target": target,
+        "outcome": "ok",
+        "summary": output.splitlines()[0],
+        "output": output,
+        "args": args,
+        "args_bytes": len(json.dumps(args)),
+        "args_truncated": False,
+        "output_bytes": len(output.encode()),
+        "output_truncated": False,
+    }
+    return "\n".join([
+        "```letibot-tool",
+        json.dumps(fence),
+        "```",
+        FALLBACK_START,
+        f"> {name}: {target} - ok",
+        FALLBACK_END,
+        "",
+    ])
+
+
+def web_run_chunks(model):
+    """`e2e-web-run`: six searches and one page read with thoughts between, as one turn."""
+    cid = "chatcmpl-" + uuid.uuid4().hex[:12]
+    created = int(time.time())
+
+    def wrap(delta, finish=None):
+        return {
+            "id": cid,
+            "object": "chat.completion.chunk",
+            "created": created,
+            "model": model,
+            "choices": [{"index": 0, "delta": delta, "finish_reason": finish}],
+        }
+
+    def search(index, query):
+        return web_run_fence(index, "web_search", query, {"query": query}, f"5 results for {query}\n")
+
+    yield wrap({"role": "assistant", "content": ""})
+    steps = [
+        ("think", WEB_RUN_THOUGHTS[0]),
+        *[("text", search(i + 1, q)) for i, q in enumerate(WEB_RUN_QUERIES[:3])],
+        ("think", WEB_RUN_THOUGHTS[1]),
+        *[("text", search(i + 4, q)) for i, q in enumerate(WEB_RUN_QUERIES[3:])],
+        ("think", WEB_RUN_THOUGHTS[2]),
+        ("text", web_run_fence(7, "web_fetch", "help.example.com/crs520", {"url": "https://help.example.com/crs520"}, "CRS520 cluster guide: 16 x 100G ports\n")),
+        ("text", "The CRS520 takes 16 units at 100G each, one cable per unit.\n"),
+    ]
+    for kind, text in steps:
+        if kind == "think":
+            for piece in chunk_text(text):
+                yield wrap({"reasoning_content": piece})
+        else:
+            yield wrap({"content": text})
     yield wrap({}, "stop")
 
 
@@ -1037,10 +1123,11 @@ def completion_json(model, reasoning, text, tool_call):
         message["reasoning_content"] = reasoning
     finish = "stop"
     if tool_call:
-        name, args = tool_call
+        calls = tool_call if isinstance(tool_call, list) else [tool_call]
         message["content"] = None
         message["tool_calls"] = [
             {"id": "call_" + uuid.uuid4().hex[:10], "type": "function", "function": {"name": name, "arguments": json.dumps(args)}}
+            for name, args in calls
         ]
         finish = "tool_calls"
     return {
@@ -1692,6 +1779,37 @@ def head_reply(body):
     if "e2e-no-reply" in user:
         return ""
 
+    if "e2e-run-3" in user:
+        # Three calls in a row with no prose between: a letibot turn's run, folded into one group
+        # row by the same grouping a native chat's consecutive calls get.
+        fences = []
+        for index, part in enumerate(("cube", "ball", "cone")):
+            fence = {
+                "version": 2,
+                "id": f"call_run_{index + 1}",
+                "name": "mcp__cad__render_scad",
+                "target": f"{part}.stl",
+                "outcome": "ok",
+                "summary": f"rendered {part}.stl",
+                "output": f"rendered {part}.stl\n",
+                "args": {"source": f"{part} 20 mm", "name": f"e2e-{part}"},
+                "args_bytes": 48,
+                "args_truncated": False,
+                "output_bytes": 18,
+                "output_truncated": False,
+                "label": "Render CAD model",
+            }
+            fences.append(
+                "\n".join([
+                    "```letibot-tool",
+                    json.dumps(fence),
+                    "```",
+                    FALLBACK_START,
+                    f"> {fence['name']}: {fence['target']} - ok, {fence['summary']}",
+                    FALLBACK_END,
+                ])
+            )
+        return "\n".join(fences) + "\nThree parts rendered.\n"
     # The same turn, except the notice it leaves is all the session had to say.
     if "e2e-notice-only" in user:
         fence = set_notice(
@@ -2951,6 +3069,9 @@ class Handler(BaseHTTPRequestHandler):
                     live = live or model in HEAD_TURN_LIVE
                     HEAD_TURN_LIVE.discard(model)
                 return self.stream(follow_chunks(model, FOLLOW_TEXT if live else ""))
+            if path.startswith("/head") and "e2e-web-run" in last_user_text(body.get("messages")):
+                if body.get("stream"):
+                    return self.stream(web_run_chunks(model))
             if path.startswith("/head"):
                 fences = requested_fences(body)
                 golden = completion_golden(last_user_text(body.get("messages")).strip())

@@ -17,11 +17,12 @@ import {
   GeneratedToolLabelContext,
   toolPanelSpacingClassName,
 } from '../../react/parts/disclosure';
-import { isError, firstErrorLine, hasRenderableOutput } from '../../core/parts/output';
+import { isError, hasRenderableOutput } from '../../core/parts/output';
 import useLazyCollapseBody from '../../react/parts/useLazyCollapseBody';
 import { resolveToolCallPhase } from '../../core/parts/toolCallPhase';
-import { isToolCallPreparing } from '../../core/parts/preparation';
 import { getServerDisplayName, getToolDisplayLabel } from '../../core/parts/toolLabels';
+import { toolFamilyOf, toolRowPhrase } from '../../core/parts/toolPhrases';
+import { phraseArgKeys, useToolModelPhrase } from '../../react/parts/phrase';
 import { useToolCallIntent } from '../../react/parts/intent';
 import useProgress from '../../react/parts/useProgress';
 import { hasToolParams } from '../../core/parts/params';
@@ -72,6 +73,13 @@ export type ToolCallProps = {
   bytes?: number;
   /** What reads the whole call back; the panel offers `Load full` for it. */
   payloadRef?: string;
+  /** What the fence said the call was doing (`PartMetadata.label`): the row's title until the
+   *  catalog advertises one for the tool, and its fallback where the catalog never does. */
+  label?: string;
+  /** The head's own tool id (`PartMetadata.rawName`), kept beside the bridge for the label. */
+  rawName?: string;
+  /** What the call was aimed at (`PartMetadata.target`), the row's last resort for a title. */
+  target?: string;
   attachments?: TAttachment[];
   auth?: string;
   hideAttachments?: boolean;
@@ -106,6 +114,9 @@ export default function ToolCall({
   truncated = false,
   bytes,
   payloadRef,
+  label,
+  rawName,
+  target,
   attachments,
   auth,
   hideAttachments = false,
@@ -199,20 +210,44 @@ export default function ToolCall({
   );
 
   const displayFunctionName = useMemo(() => {
+    /** What the fence said the call was doing, when it said anything: it names the call where
+     *  the id only names the tool. The catalog's own title for the tool outranks it once the
+     *  title arrives, so both orders end at the same words the tool calls itself. */
+    const own = label?.trim() ?? '';
     /** `oauth_mcp_<server>` is the sign-in placeholder an OAuth-gated server's call carries:
      *  it names the server, not a tool. */
     if (name.startsWith(`oauth${Constants.mcp_delimiter}`)) {
-      return getServerDisplayName(mcpServerName, labelTitles);
+      return own || getServerDisplayName(mcpServerName, labelTitles);
     }
     /** A call whose MCP-ness came from its auth URL alone carries a placeholder id too. */
     if (isMCPToolCall && !name.includes(Constants.mcp_delimiter)) {
-      return getServerDisplayName(mcpServerName, labelTitles);
+      return own || getServerDisplayName(mcpServerName, labelTitles);
     }
     /** An action id is `<tool>_action_<domain>`: the domain is the row's subtitle, so the
      *  tool half is what the label names. An MCP id resolves whole, so its per-tool title is found. */
     const labelSource = name.includes(actionDelimiter) ? function_name : name;
-    return getToolDisplayLabel(labelSource, localize, mcpServerNames, labelTitles);
-  }, [name, function_name, isMCPToolCall, mcpServerName, localize, mcpServerNames, labelTitles]);
+    const derived = getToolDisplayLabel(labelSource, localize, mcpServerNames, labelTitles, label);
+    if (derived.trim() !== '') {
+      return derived;
+    }
+    /** The catalogs are a refinement, never the title itself: the part carries its own words and
+     *  the row falls back to them, so a collapsed row has a title before any query answers. */
+    const fallback = [rawName, target, name]
+      .map((word) => word?.trim() ?? '')
+      .find((w) => w !== '');
+    return fallback ?? localize('com_ui_tool_call_time');
+  }, [
+    label,
+    name,
+    function_name,
+    isMCPToolCall,
+    mcpServerName,
+    rawName,
+    target,
+    localize,
+    mcpServerNames,
+    labelTitles,
+  ]);
   const mcpIconUrl = isMCPToolCall ? iconUrlForServer(mcpServerName) : undefined;
 
   const actionId = useMemo(() => {
@@ -274,8 +309,8 @@ export default function ToolCall({
   }, [_args, logError]) as string | undefined;
 
   const hasInfo = useMemo(
-    () => (args?.length ?? 0) > 0 || (output?.length ?? 0) > 0 || note != null,
-    [args, output, note],
+    () => infoBody != null || (args?.length ?? 0) > 0 || (output?.length ?? 0) > 0,
+    [infoBody, args, output],
   );
   /** The preference opens a card once it has output; a sole call opens on
    *  its arguments too, so a call that returned nothing still shows them. */
@@ -348,7 +383,7 @@ export default function ToolCall({
     (generatedLabel ||
       ((soleTool || loneGroup) && !isMCPToolCall && !isActionCall && intent == null)) &&
     hasInfo &&
-    (hasToolParams(args) || hasRenderableOutput(output));
+    (infoBody != null || hasToolParams(args) || hasRenderableOutput(output));
   const showInfo = bare || expandedInfo;
   /** A bare panel is open without the reader expanding it, so it asks for the stored part too. */
   useToolContentRequest(bare && !(infoBody == null && truncated));
@@ -441,134 +476,59 @@ export default function ToolCall({
     setShowInfo(!showInfo);
   }, [mountBody, onExpand, setShowInfo, showInfo]);
 
-  /** A failed row spends its subtitle on the error's first line: what went
-   *  wrong is the fact the reader needs from that slot, ahead of which server
-   *  the call went through. */
-  const subtitle = useMemo(() => {
-    if (title != null) {
-      return ownSubtitle;
-    }
-    const errorLine = phase === 'failed' ? firstErrorLine(output) : '';
-    if (errorLine.length > 0) {
-      return errorLine;
-    }
-    if (isMCPToolCall && mcpServerName) {
-      return localize('com_ui_via_server', { 0: getServerDisplayName(mcpServerName, labelTitles) });
-    }
-    if (domain && domain.length !== Constants.ENCODED_DOMAIN_LENGTH) {
-      return localize('com_ui_via_server', { 0: domain });
-    }
-    return undefined;
-  }, [phase, output, isMCPToolCall, mcpServerName, domain, localize, labelTitles]);
+  /** A failed call's reason rides the phrase itself (`Couldn't read x - 403`), so the row keeps
+   *  no separate subtitle, and no server name either: the row says what happened. */
+  const subtitle = undefined;
 
   /** Model-authored live label, streamed as the first args key (injected by
    *  the `tool_intents` capability); persists as the settled label.
    *  Completion is a UI state, not a tense change. */
   const preparationText = useToolPreparation();
-  const preparing = useMemo(
+  /** One call as the sentence the reader sees, out of the one phrase table every row shares:
+   *  present tense while it runs, past once it settled, "Couldn't …" when it failed or stopped.
+   *  A model's own wording stands in where no family template covers the tool. */
+  const modelWords = intent ?? preparationText;
+  /** A settled call no template covers and no model words name: the host's small model is asked
+   *  for a sentence, by the call's shape, and the table's fallback stands until it answers. */
+  const askable = modelWords == null && phase === 'completed' && toolFamilyOf(name) === 'unknown';
+  const phraseAsk = useMemo(
     () =>
-      title == null &&
-      isToolCallPreparing({
-        args: _args,
-        output,
-        progress: initialProgress,
-        toolPreparationStartedAt,
-        toolDispatchedAt,
-        runStepStatus,
-      }),
-    [
-      title,
-      _args,
-      output,
-      initialProgress,
-      toolPreparationStartedAt,
-      toolDispatchedAt,
-      runStepStatus,
-    ],
+      askable && name !== ''
+        ? { name, argKeys: phraseArgKeys(_args), target: target?.trim() ?? '' }
+        : null,
+    [askable, name, _args, target],
   );
-  const subject = intent ?? displayFunctionName;
-  let inProgressText =
-    intent ??
-    (displayFunctionName
-      ? localize('com_ui_running_var', { 0: displayFunctionName })
-      : localize('com_ui_running_action'));
-  if (toolDispatchedAt != null) {
-    inProgressText = localize('com_ui_tool_calling', { 0: subject });
-  } else if (preparing) {
-    inProgressText =
-      preparationText ??
-      (displayFunctionName
-        ? localize('com_ui_tool_preparing', { 0: displayFunctionName })
-        : localize('com_ui_preparing_action'));
-  }
+  const askedPhrase = useToolModelPhrase(phraseAsk);
+  const modelPhrase = modelWords != null ? { done: modelWords, running: modelWords } : askedPhrase;
+  const phrase = (running: boolean): string =>
+    toolRowPhrase({
+      name,
+      args: _args,
+      output,
+      target,
+      label,
+      displayTitle: displayFunctionName,
+      outcome: phase === 'failed' ? 'failed' : runStepStatus,
+      running,
+      cancelled: phase === 'cancelled',
+      modelPhrase,
+    });
+  const inProgressText = phrase(true);
+  const getFinishedText = () => phrase(false);
 
-  const getFinishedText = () => {
-    if (phase === 'cancelled') {
-      return localize('com_ui_cancelled');
-    }
-    /**
-     * Announced before the completion strings below: a terminal step that
-     * errored must not reach the live region as "completed", which would tell
-     * a screen-reader user the opposite of what the card shows.
-     */
-    if (phase === 'failed') {
-      /** The subject is the work the call named for itself, as on the live
-       *  header and the collapsed card's peek, so the same failure reads the
-       *  same wherever it is summarized. */
-      const failedSubject = intent ?? displayFunctionName;
-      return failedSubject
-        ? localize('com_ui_failed_subject', { 0: failedSubject })
-        : localize('com_ui_failed');
-    }
-    if (phase === 'delegated') {
-      return localize('com_ui_client_tool_requested', { 0: displayFunctionName });
-    }
-    if (intent != null) {
-      return intent;
-    }
-    /** Nothing says that it ran: a remote agent can report a call that still waits for approval. */
-    if (title != null && output == null) {
-      return title;
-    }
-    if (isMCPToolCall === true) {
-      return localize('com_ui_completed_function', { 0: displayFunctionName });
-    }
-    if (domain != null && domain && domain.length !== Constants.ENCODED_DOMAIN_LENGTH) {
-      return localize('com_ui_completed_action', { 0: domain });
-    }
-    return localize('com_ui_completed_function', { 0: displayFunctionName });
-  };
-
-  /** A failed row says so once, in its own suffix: the label only names the work.
-   *  The live region has no suffix, so it keeps the sentence that says it failed. */
-  const finishedText =
-    phase === 'failed' ? subject || localize('com_ui_tool_call') : getFinishedText();
-
-  if (!isLast && (!function_name || function_name.length === 0) && !output) {
+  /* A call the stream has barely named yet is not drawn; a part that carries its own rawName or
+     target already names it, so the row is drawn from those alone. */
+  if (!isLast && (!function_name || function_name.length === 0) && !rawName && !target && !output) {
     return null;
   }
 
   return (
     <>
-      {/* The live region gets a STABLE in-progress value: the streaming
-          intent grows on every delta, and an atomic polite region would
-          re-announce the whole sentence each time. The settled intent is
-          announced once via getFinishedText. */}
+      {/* The live region carries the same sentence the row shows: present tense while it runs,
+          settled once it ends, so a screen reader hears one phrase per state and never a
+          contradiction between "running" and "completed". */}
       <span className="sr-only" aria-live="polite" aria-atomic="true">
-        {(() => {
-          if (phase === 'running') {
-            if (toolDispatchedAt != null) {
-              return localize('com_ui_tool_calling', { 0: displayFunctionName });
-            }
-            if (preparing) {
-              return inProgressText;
-            }
-            return displayFunctionName
-              ? localize('com_ui_running_var', { 0: displayFunctionName })
-              : localize('com_ui_running_action');
-          }
-          return getFinishedText();
-        })()}
+        {phase === 'running' ? inProgressText : getFinishedText()}
       </span>
       {!bare && (
         <div

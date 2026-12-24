@@ -84,7 +84,7 @@ describe('FileAuthoringCall', () => {
       />,
     );
 
-    expect(screen.getByTestId('progress-text')).toHaveTextContent('Creating SKILL.md');
+    expect(screen.getByTestId('progress-text')).toHaveTextContent('Writing skills/demo/SKILL.md…');
     expect(screen.getByTestId('code-window-header')).toHaveAttribute('data-language', 'SKILL.md');
     expect(screen.getByText(/Use this skill for testing/)).toBeInTheDocument();
   });
@@ -103,7 +103,7 @@ describe('FileAuthoringCall', () => {
       />,
     );
 
-    expect(screen.getByTestId('progress-text')).toHaveTextContent('Created SKILL.md');
+    expect(screen.getByTestId('progress-text')).toHaveTextContent('Wrote skills/demo/SKILL.md');
     expect(screen.getByTestId('code-window-header')).toHaveAttribute('data-language', 'SKILL.md');
     expect(screen.getByTestId('code-window-header')).toHaveAttribute(
       'data-label',
@@ -130,44 +130,44 @@ describe('FileAuthoringCall', () => {
       />,
     );
 
-    expect(screen.getByTestId('progress-text')).toHaveTextContent('Updated SKILL.md');
+    expect(screen.getByTestId('progress-text')).toHaveTextContent('Edited skills/demo/SKILL.md');
     expect(document.querySelector('.lucide-file-pen-line')).not.toBeNull();
   });
 
-  it.each([
-    { toolName: 'edit_file', intent: undefined },
-    { toolName: 'create_file', intent: undefined },
-    { toolName: 'edit_file', intent: 'Adding the missing step' },
-  ] as const)(
-    'says a $toolName change to a skill was suggested while it waits for review (label: $intent)',
-    ({ toolName, intent }) => {
-      render(
-        <FileAuthoringCall
-          toolName={toolName}
-          initialProgress={1}
-          isSubmitting={false}
-          args={{
-            ...(intent != null && { intent }),
-            path: 'skills/notes/SKILL.md',
-            old_text: 'One.',
-            new_text: 'Two.',
-          }}
-          output='Saved as a suggestion for the author of skill "notes" to review; the skill is unchanged.'
-          skillLearning={{
-            skillId: 'skill1',
-            fromVersion: 1,
-            mode: 'automatic',
-            verdict: 'suggested',
-            held: 'tainted',
-          }}
-        />,
-      );
+  it('heads a remote edit’s diff cards with the caller’s own panel', () => {
+    render(
+      <FileAuthoringCall
+        toolName="edit_file"
+        initialProgress={1}
+        isSubmitting={false}
+        args={{}}
+        output="Edited src/app.ts"
+        edits={[
+          {
+            path: 'src/app.ts',
+            hunks: [
+              {
+                oldStart: 1,
+                oldLines: 1,
+                newStart: 1,
+                newLines: 1,
+                lines: [
+                  { op: 'del', old: 1, new: null, text: 'old line' },
+                  { op: 'add', old: null, new: 1, text: 'new line' },
+                ],
+              },
+            ],
+          },
+        ]}
+        infoBody={<div data-testid="caller-panel" />}
+      />,
+    );
 
-      expect(screen.getByTestId('progress-text')).toHaveTextContent(
-        'Suggested a change to SKILL.md',
-      );
-    },
-  );
+    const panel = screen.getByTestId('caller-panel');
+    const card = screen.getByTestId('file-diff');
+    expect(card).toHaveAttribute('data-file-path', 'src/app.ts');
+    expect(panel.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
 
   it('prefers the output diff over the args preview after edit_file completes', () => {
     const output = [
@@ -233,7 +233,7 @@ describe('FileAuthoringCall', () => {
       />,
     );
 
-    expect(screen.getByTestId('progress-text')).toHaveTextContent('Editing SKILL.md');
+    expect(screen.getByTestId('progress-text')).toHaveTextContent('Editing skills/demo/SKILL.md…');
     // An edit's preview is the shared card, not a code window of its own.
     expect(screen.getByTestId('file-diff')).toHaveAttribute(
       'data-file-path',
@@ -256,7 +256,7 @@ describe('FileAuthoringCall', () => {
       />,
     );
 
-    expect(screen.getByTestId('progress-text')).toHaveTextContent('Creating SKILL.md');
+    expect(screen.getByTestId('progress-text')).toHaveTextContent('Writing skills/demo/SKILL.md…');
     expect(screen.getByTestId('code-window-header')).toHaveAttribute('data-language', 'SKILL.md');
     expect(screen.getByText(/Streaming body so far/)).toBeInTheDocument();
   });

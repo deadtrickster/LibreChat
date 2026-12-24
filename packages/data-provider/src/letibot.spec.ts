@@ -90,21 +90,12 @@ function cardOf(text: string) {
 }
 
 describe('letibot message segments', () => {
-  test('splits text, a tool row and a card, hiding the comment-delimited fallbacks', () => {
-    const text = `checking-marker: \n${toolBlock}\ndone-marker\n${cardBlock}`;
+  test('splits text and a card, hiding the comment-delimited fallback', () => {
+    const text = `checking-marker: \ndone-marker\n${cardBlock}`;
     const segments = parseLetibotSegments(text);
-    expect(segments.map((s) => s.type)).toEqual(['text', 'tool', 'text', 'card']);
-    expect(segments[0]).toEqual({ type: 'text', text: 'checking-marker:' });
-    const tool = segments[1];
-    if (tool.type !== 'tool') {
-      throw new Error('expected a tool segment');
-    }
-    expect(tool.tool.name).toBe('read');
-    expect(tool.tool.target).toBe('notes.txt');
-    expect(tool.tool.outcome).toBe('ok');
-    expect(tool.tool.output).toContain('412 passed');
-    expect(segments[2]).toEqual({ type: 'text', text: 'done-marker' });
-    const card = segments[3];
+    expect(segments.map((s) => s.type)).toEqual(['text', 'card']);
+    expect(segments[0]).toEqual({ type: 'text', text: 'checking-marker: \ndone-marker' });
+    const card = segments[1];
     if (card.type !== 'card') {
       throw new Error('expected a card segment');
     }
@@ -117,29 +108,11 @@ describe('letibot message segments', () => {
     expect(text).toContain('1. postgres');
   });
 
-  test('a tool fence names the call and, when it says so, what to call it', () => {
-    const labelled = `x\n\`\`\`letibot-tool\n${JSON.stringify({
-      ...toolJson,
-      name: 'brave_web_search',
-      label: 'Searching the web for letibot',
-    })}\n\`\`\``;
-    const segment = parseLetibotSegments(labelled).find((s) => s.type === 'tool');
-    if (!segment || segment.type !== 'tool') {
-      throw new Error('expected a tool segment');
-    }
-    expect(segment.tool.name).toBe('brave_web_search');
-    expect(segment.tool.label).toBe('Searching the web for letibot');
-    /** A fence from before the key existed reads as an unlabelled one, never as `undefined`. */
-    expect(parseLetibotSegments(toolBlock).find((s) => s.type === 'tool')).toMatchObject({
-      type: 'tool',
-      tool: { label: '' },
-    });
+  test('a tool fence is not read in the browser: the api hands it over as a tool_call part', () => {
+    expect(parseLetibotSegments(`before\n${toolBlock}`).map((s) => s.type)).toEqual(['text']);
   });
 
-  test('an incomplete tool fence is hidden; a card fence is already its line, filling in as it arrives', () => {
-    expect(parseLetibotSegments('before\n```letibot-tool\n{"version":1,"name":"read"')).toEqual([
-      { type: 'text', text: 'before' },
-    ]);
+  test('a card fence is already its line, filling in as it arrives', () => {
     // The bare fence tag is a line too: the dock's titles are the card's own until its text lands.
     expect(cardSegment('```letibot-card\n{')).toEqual({
       type: 'card',
@@ -185,7 +158,7 @@ describe('letibot message segments', () => {
   });
 
   test('keeps a malformed fence as text instead of losing it', () => {
-    const text = '```letibot-tool\nnot json\n```';
+    const text = '```letibot-media\nnot json\n```';
     const segments = parseLetibotSegments(text);
     expect(segments).toHaveLength(1);
     expect(segments[0].type).toBe('text');
@@ -332,148 +305,7 @@ describe('settleLetibotCardText', () => {
   });
 });
 
-describe('the diff contract', () => {
-  const hunk = {
-    old_start: 10,
-    old_lines: 3,
-    new_start: 10,
-    new_lines: 4,
-    lines: [
-      { op: 'context', old: 10, new: 10, text: 'const a = 1;' },
-      { op: 'del', old: 11, new: null, text: 'const b = 2;' },
-      { op: 'add', old: null, new: 11, text: 'const b = 3;' },
-      { op: 'context', old: 12, new: 12, text: 'const c = 4;' },
-    ],
-  };
-
-  const edit = {
-    path: 'src/app.ts',
-    created: false,
-    added: 1,
-    removed: 1,
-    truncated: false,
-    hunks: [hunk],
-  };
-
-  const toolWith = (over: Record<string, unknown>) =>
-    [
-      '```letibot-tool',
-      JSON.stringify({ ...toolJson, name: 'edit', target: 'src/app.ts', ...over }),
-      '```',
-      '<!-- letibot:fallback:start -->',
-      '> edit: src/app.ts - ok',
-      '<!-- letibot:fallback:end -->',
-    ].join('\n');
-
-  const toolOf = (text: string) => {
-    const segment = parseLetibotSegments(text).find((s) => s.type === 'tool');
-    if (!segment || segment.type !== 'tool') {
-      throw new Error('expected a tool segment');
-    }
-    return segment.tool;
-  };
-
-  test('an edit tool carries its file diffs with hunks and lines', () => {
-    expect(toolOf(toolWith({ edits: [edit] })).edits).toEqual([{ ...edit, note: '' }]);
-  });
-
-  test("a refused edit carries the head's note, trimmed; an applied one carries none", () => {
-    const refused = toolOf(toolWith({ edits: [{ ...edit, note: '  old text not found  ' }] }))
-      .edits[0];
-    expect(refused.note).toBe('old text not found');
-    expect(toolOf(toolWith({ edits: [{ ...edit, note: 7 }] })).edits[0].note).toBe('');
-  });
-
-  test('a tool without edits has an empty list, and a bad one is dropped', () => {
-    expect(toolOf(toolWith({})).edits).toEqual([]);
-    expect(toolOf(toolWith({ edits: 'nope' })).edits).toEqual([]);
-    // A record with no path is not a file diff.
-    expect(toolOf(toolWith({ edits: [{ added: 2 }, edit] })).edits).toEqual([
-      { ...edit, note: '' },
-    ]);
-  });
-
-  test('a version 2 tool fence reads its edits like a version 1 one and its preview keys beside them', () => {
-    const v2 = toolOf(
-      toolWith({
-        version: 2,
-        edits: [edit],
-        args: '{"path":"src/app.ts","old":"a","new":"b"}',
-        args_bytes: 41,
-        args_truncated: false,
-        output_bytes: 0,
-        output_truncated: false,
-        spill: null,
-      }),
-    );
-    expect(v2).toEqual({
-      ...toolOf(toolWith({ edits: [edit] })),
-      version: 2,
-      args: '{"path":"src/app.ts","old":"a","new":"b"}',
-      args_bytes: 41,
-      output_bytes: 0,
-    });
-    expect(v2.spill).toBeNull();
-  });
-
-  test('a newer tool fence than this build knows is still a row, not raw JSON', () => {
-    // The bridge ships with the TUI and the image lags it, so a bumped version is the normal
-    // case for an un-updated chat. Dropping the fence loses the call's label and result.
-    const v3 = toolOf(toolWith({ version: 3 }));
-    expect(v3.version).toBe(3);
-    expect(v3.name).toBe('edit');
-    expect(v3.target).toBe('src/app.ts');
-    expect(v3.outcome).toBe('ok');
-  });
-
-  test('a version that is not a whole number of at least 1 is no tool fence', () => {
-    // A tool fence always names its version as an integer; anything else is some other JSON that
-    // happens to carry a name, and it stays readable as the text the head sent.
-    for (const version of [undefined, 0, -1, 1.5, 'two']) {
-      expect(parseLetibotSegments(toolWith({ version }))[0].type).toBe('text');
-    }
-  });
-
-  test('a diff fills in what the head left out and reads an unknown op as context', () => {
-    expect(
-      toolOf(
-        toolWith({
-          edits: [
-            {
-              path: 'a.md',
-              hunks: [{ lines: [{ text: 'x' }, { op: 'weird', text: 'y' }, 'nope'] }],
-            },
-          ],
-        }),
-      ).edits,
-    ).toEqual([
-      {
-        path: 'a.md',
-        created: false,
-        added: 0,
-        removed: 0,
-        truncated: false,
-        note: '',
-        hunks: [
-          {
-            old_start: 0,
-            old_lines: 0,
-            new_start: 0,
-            new_lines: 0,
-            lines: [
-              { op: 'context', old: null, new: null, text: 'x' },
-              { op: 'context', old: null, new: null, text: 'y' },
-            ],
-          },
-        ],
-      },
-    ]);
-    // A hunk with no lines is not drawn.
-    expect(
-      toolOf(toolWith({ edits: [{ path: 'a.md', hunks: [{}, { lines: [] }] }] })).edits[0],
-    ).toMatchObject({ hunks: [] });
-  });
-
+describe('the files fence', () => {
   test('a files fence is its own segment and its fallback is not shown twice', () => {
     const text = [
       'Done.',
@@ -497,7 +329,7 @@ describe('the diff contract', () => {
   });
 
   test('a files fence that is not whole, or not a contract, stays text or hidden', () => {
-    // Still streaming: hidden, as a tool fence is.
+    // Still streaming: hidden until it ends.
     expect(parseLetibotSegments('Done.\n```letibot-files\n{"version":1,"files":[')).toEqual([
       { type: 'text', text: 'Done.' },
     ]);
@@ -532,10 +364,9 @@ describe('the media fence', () => {
       '<!-- letibot:fallback:end -->',
     ].join('\n');
 
-  test('after its tool fence, a media fence is its own segment naming the items and their call', () => {
+  test('a media fence is its own segment naming the items and their call', () => {
     const text =
-      toolBlock +
-      '\n' +
+      'shot-marker\n' +
       mediaBlock({
         version: 1,
         call_id: 'call_read_1',
@@ -545,7 +376,7 @@ describe('the media fence', () => {
         ],
       });
     const segments = parseLetibotSegments(text);
-    expect(segments.map((s) => s.type)).toEqual(['tool', 'media']);
+    expect(segments.map((s) => s.type)).toEqual(['text', 'media']);
     expect(segments[1]).toEqual({
       type: 'media',
       media: {
@@ -661,6 +492,28 @@ describe('formatLetibotTokens', () => {
     expect(formatLetibotTokens(undefined)).toBe('');
     expect(formatLetibotTokens(Number.NaN)).toBe('');
     expect(formatLetibotTokens(-5)).toBe('');
+  });
+});
+
+describe('formatLetibotChipBytes', () => {
+  test('a size reads in words, a thousand to the kilobyte', () => {
+    expect(formatLetibotChipBytes(18)).toBe('18 B');
+    expect(formatLetibotChipBytes(999)).toBe('999 B');
+    expect(formatLetibotChipBytes(1000)).toBe('1 KB');
+    expect(formatLetibotChipBytes(10900)).toBe('11 KB');
+    expect(formatLetibotChipBytes(12000)).toBe('12 KB');
+    expect(formatLetibotChipBytes(18412)).toBe('18 KB');
+  });
+
+  test('a million or more reads in megabytes with one decimal when it needs one', () => {
+    expect(formatLetibotChipBytes(1_250_000)).toBe('1.3 MB');
+    expect(formatLetibotChipBytes(12_345_678)).toBe('12 MB');
+  });
+
+  test('nothing reported reads as an empty string, never as 0 B', () => {
+    expect(formatLetibotChipBytes(null)).toBe('');
+    expect(formatLetibotChipBytes(undefined)).toBe('');
+    expect(formatLetibotChipBytes(Number.NaN)).toBe('');
   });
 });
 

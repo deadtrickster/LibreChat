@@ -278,6 +278,7 @@ type Seats = {
   mediaPictures: string;
   mediaErrors: string;
   nativeLong: string;
+  webRun: string;
 };
 
 const header = (page: Page) => page.locator('[data-chat-pane-portal="0"] > div').first();
@@ -316,19 +317,105 @@ async function selectTwoNodes(page: Page, attach: boolean) {
   await page.mouse.move(0, 0);
 }
 
-/** Open (or close) the one tool row's output; the row's click toggles it. */
-async function setToolExpanded(page: Page, expanded: boolean) {
-  const tool = page.getByTestId('letibot-tool').first();
-  const output = tool.locator('pre').last();
-  const isExpanded = await output.isVisible().catch(() => false);
-  if (isExpanded !== expanded) {
-    await tool.getByTestId('tool-call').click();
-  }
-  if (expanded) {
-    await expect(output).toBeVisible();
+/** The run's group: its header and, opened, its rail of rows and thoughts. */
+const toolGroup = (page: Page) => page.locator('[data-fold-root]').first();
+
+/** The chat's tool detail level, stored as its own control stores it, then the page re-read. */
+async function setToolDetail(page: Page, level: 'native' | 'detailed' | 'raw') {
+  const id = conversationId(page);
+  await page.evaluate(
+    ([chat, chosen]) =>
+      localStorage.setItem('toolVerbosityByChat', JSON.stringify({ [chat]: chosen })),
+    [id, level],
+  );
+  await page.reload();
+  await expect(page.getByTestId('text-input')).toBeVisible();
+  const button = toolGroup(page).locator('button').first();
+  await expect(button).toHaveAttribute('aria-expanded', level === 'native' ? 'false' : 'true');
+}
+
+/** The tool detail levels: the header's own menu on a wide screen, the overflow menu on a phone. */
+async function openToolDetail(page: Page) {
+  const button = page.getByTestId('tool-detail-button');
+  if (await button.isVisible().catch(() => false)) {
+    await button.click();
   } else {
-    await expect(output).toBeHidden();
+    await page.getByTestId('header-overflow-menu').click();
   }
+  await expect(page.getByRole('menuitemradio', { name: /Detailed/ })).toBeVisible();
+}
+
+/** Open (or close) the one tool row's panel; the shared row's button toggles it. */
+async function setToolExpanded(page: Page, expanded: boolean) {
+  const row = page.getByTestId('tool-call').first();
+  const button = row.getByRole('button').first();
+  const isExpanded = (await button.getAttribute('aria-expanded')) === 'true';
+  if (isExpanded !== expanded) {
+    await button.click();
+  }
+  const payload = page.getByTestId('tool-payload').first();
+  if (expanded) {
+    await expect(button).toHaveAttribute('aria-expanded', 'true');
+    await expect(payload).toBeVisible();
+  } else {
+    await expect(button).toHaveAttribute('aria-expanded', 'false');
+  }
+  await chevronSettled(button);
+}
+
+/** A row's chevron turns over 200 ms: a shot taken before it settles catches it half way. */
+async function chevronSettled(button: Locator) {
+  await expect
+    .poll(() =>
+      button.evaluate((el) =>
+        Array.from(el.querySelectorAll('svg')).every((svg) => svg.getAnimations().length === 0),
+      ),
+    )
+    .toBe(true);
+}
+
+/** Show the one tool row's markdown pane: a document draws through the renderer, with no `<pre>`
+ *  for the folded-row check to look for. */
+async function showMarkdownOutput(page: Page) {
+  const pane = page.getByTestId('tool-output-markdown').first();
+  if (!(await pane.isVisible().catch(() => false))) {
+    await page.getByTestId('tool-call').first().getByRole('button').first().click();
+  }
+  await expect(pane).toBeVisible();
+  await chevronSettled(page.getByTestId('tool-call').first().getByRole('button').first());
+}
+
+/** A native agent's row, opened to the shared payload panel its cut output drew. */
+async function openNativePanel(page: Page) {
+  const row = page.getByTestId('tool-call').filter({ hasText: 'Read workspace notes' }).first();
+  await expect(row, 'the native row is there').toBeVisible();
+  const toggle = row.getByRole('button').first();
+  if ((await toggle.getAttribute('aria-expanded')) !== 'true') {
+    await toggle.click();
+  }
+  await expect(
+    page.getByTestId('tool-payload').first(),
+    'the row opens the shared panel',
+  ).toBeVisible();
+}
+
+/** Press the panel's Load full until the whole call replaces the preview. */
+async function loadPayload(page: Page) {
+  const whole = page
+    .getByTestId('tool-payload-output-text')
+    .filter({ hasText: '30| a whole line of the call' });
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    await page.getByTestId('tool-payload-load-full').click();
+    const landed = await whole
+      .first()
+      .waitFor({ state: 'visible', timeout: 4000 })
+      .then(() => true)
+      .catch(() => false);
+    if (landed) {
+      return;
+    }
+  }
+  await expect(whole.first()).toBeVisible();
 }
 
 /** The line a refused turn leaves in the history, as every member of the chat reads it. */
@@ -1036,7 +1123,7 @@ const FEATURES: Feature[] = [
     live: true,
     cards: {},
     arrange: (page) => setToolExpanded(page, false),
-    surface: (page) => page.getByTestId('letibot-tool').first(),
+    surface: (page) => page.getByTestId('tool-call').first(),
     layers: chatLayers,
   },
   {
@@ -1045,7 +1132,7 @@ const FEATURES: Feature[] = [
     live: true,
     cards: {},
     arrange: (page) => setToolExpanded(page, true),
-    surface: (page) => page.getByTestId('letibot-tool').first(),
+    surface: (page) => page.getByTestId('tool-payload').first(),
     layers: chatLayers,
   },
   {
@@ -1056,7 +1143,7 @@ const FEATURES: Feature[] = [
     live: true,
     cards: {},
     arrange: showMarkdownOutput,
-    surface: (page) => page.getByTestId('letibot-tool').first(),
+    surface: (page) => page.getByTestId('tool-output-markdown').first(),
     layers: chatLayers,
   },
   {
@@ -1082,6 +1169,37 @@ const FEATURES: Feature[] = [
         what: 'a session chip value',
       },
     ],
+  },
+  {
+    id: 'tool-group-collapsed',
+    chat: 'webRun',
+    live: true,
+    cards: {},
+    arrange: (page) => setToolDetail(page, 'native'),
+    surface: toolGroup,
+    layers: chatLayers,
+  },
+  {
+    id: 'tool-group-expanded',
+    chat: 'webRun',
+    live: true,
+    cards: {},
+    arrange: (page) => setToolDetail(page, 'detailed'),
+    surface: toolGroup,
+    layers: chatLayers,
+    // A thought's first sentence cuts to an ellipsis on a narrow rail.
+    allowEllipsis: (page) => [page.getByTestId('thought-preview')],
+  },
+  {
+    id: 'tool-detail-control',
+    chat: 'webRun',
+    live: true,
+    cards: {},
+    arrange: openToolDetail,
+    surface: (page) => page.getByRole('menuitemradio', { name: /Detailed/ }).locator('..'),
+    layers: chatLayers,
+    // A menu is walked with the arrow keys, not Tab.
+    focus: false,
   },
   {
     id: 'diff-card',
@@ -1545,7 +1663,7 @@ test.beforeAll(async ({ browser }) => {
   const existing: APIResponse[] = saved
     ? await Promise.all(Object.values(saved).map((id) => api.get(`/api/convos/${id}`)))
     : [];
-  if (saved && existing.length === 19 && existing.every((res) => res.ok())) {
+  if (saved && existing.length === 31 && existing.every((res) => res.ok())) {
     seats = saved;
     return;
   }
@@ -1801,6 +1919,15 @@ test.beforeAll(async ({ browser }) => {
   const probe = await agentId(s, 'Approval Probe');
   made.nativeApproval = await nativePause(s, probe, 'e2e-approve reflow row');
   made.nativeValue = await nativePause(s, probe, 'e2e-approve-secret reflow row');
+  // A research run: six searches and a page read with thoughts between, on the default seat.
+  await seed(mock, {});
+  made.webRun = await letibotChat(
+    s,
+    DEFAULT_SEATS[0],
+    'web run e2e',
+    'e2e-web-run the crs520',
+    'The CRS520 takes 16 units',
+  );
 
   await seed(mock, {});
   seats = made as Seats;

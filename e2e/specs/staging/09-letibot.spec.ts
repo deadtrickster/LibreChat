@@ -62,10 +62,10 @@ test('letibot endpoint: session model listed, card and tool rows render natively
   await expect(card.getByTestId('card-state')).toHaveAttribute('data-state', 'open');
   await expect(card.getByTestId('card-state')).toHaveText('open');
   await expect(card).toHaveRole('button');
-  await expect(page.getByTestId('letibot-tool').first()).toBeVisible();
-  await expect
-    .soft(page.getByTestId('letibot-status').last(), 'status chip once the turn ended')
-    .toHaveAttribute('data-status', 'waiting');
+  await expect(page.getByTestId('tool-call').first()).toBeVisible();
+  // The turn ended the way a native turn does, and draws no status line of its own.
+  await expect(page.getByTestId('stop-generation-button')).toHaveCount(0);
+  await expect(page.getByTestId('letibot-status')).toHaveCount(0);
   // The JSON contract and the readable fallback are not shown as text.
   await expect(messageBodies(page).filter({ hasText: '"kind":"question"' })).toHaveCount(0);
   await expect(messageBodies(page).filter({ hasText: 'Reply with an option number' })).toHaveCount(

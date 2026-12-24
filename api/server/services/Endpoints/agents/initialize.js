@@ -31,7 +31,24 @@ const {
   prepareChatRun,
   runUnderGrant,
 } = require('@librechat/api');
-const { CacheKeys, EModelEndpoint, isEphemeralAgentId } = require('librechat-data-provider');
+const {
+  ResourceType,
+  EModelEndpoint,
+  PermissionBits,
+  MAX_SUBAGENT_DEPTH,
+  isAgentsEndpoint,
+  isLetibotEndpoint,
+  AgentCapabilities,
+  normalizeServerName,
+  Tools,
+  VisionModes,
+  MAX_SUBAGENT_GRAPH_NODES,
+  MAX_SUBAGENT_RUN_CONFIGS,
+  isEphemeralAgentId,
+  resolveSpecUserToggle,
+  resolveSpecSkillsEnabled,
+  resolveAllowedStatefulCodeEnvironments,
+} = require('librechat-data-provider');
 const {
   createToolEndCallback,
   createAttachmentEmitter,
@@ -1529,6 +1546,12 @@ const initializeClientWithProvider = async ({
     letibotPairing: endpointConfig?.letibotPairing,
   });
 
+  /** A remote session's reply is fence text: the run maps its tool fences into content parts. */
+  const letibot = isLetibotEndpoint({
+    name: primaryConfig.endpoint,
+    letibotPairing: endpointConfig?.letibotPairing,
+  });
+
   /** History priming uses the user's full ACL-accessible skill set (not
    *  per-agent scoped) because prior turns may reference skills no longer
    *  in any active agent's scope; the ACL check is the security gate. Each
@@ -1667,6 +1690,7 @@ const initializeClientWithProvider = async ({
     eventChildActivity,
     resolveMcpServerName,
     toolTimingReplayEvents,
+    letibot,
   });
 
   const client = new AgentClient({
@@ -1685,6 +1709,7 @@ const initializeClientWithProvider = async ({
     onSkillPrimed: turnUsage?.skill,
     primeInvokedSkills,
     invokedSkillIdentities,
+    letibot,
     agent: primaryConfig,
     spec: endpointOption.spec,
     traceContext: { modelLabel: endpointOption.model_parameters?.modelLabel },
