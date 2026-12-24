@@ -329,6 +329,18 @@ async function setToolExpanded(page: Page, expanded: boolean) {
   } else {
     await expect(button).toHaveAttribute('aria-expanded', 'false');
   }
+  await chevronSettled(button);
+}
+
+/** A row's chevron turns over 200 ms: a shot taken before it settles catches it half way. */
+async function chevronSettled(button: Locator) {
+  await expect
+    .poll(() =>
+      button.evaluate((el) =>
+        Array.from(el.querySelectorAll('svg')).every((svg) => svg.getAnimations().length === 0),
+      ),
+    )
+    .toBe(true);
 }
 
 /** Show the one tool row's markdown pane: a document draws through the renderer, with no `<pre>`
@@ -339,6 +351,7 @@ async function showMarkdownOutput(page: Page) {
     await page.getByTestId('tool-call').first().getByRole('button').first().click();
   }
   await expect(pane).toBeVisible();
+  await chevronSettled(page.getByTestId('tool-call').first().getByRole('button').first());
 }
 
 /** A native agent's row, opened to the shared payload panel its cut output drew. */
