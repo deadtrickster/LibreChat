@@ -1,9 +1,10 @@
 import React from 'react';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { getDefaultStore } from 'jotai';
 import type {
   LetibotRoom,
+  LetibotRoomMark,
   LetibotRoomMessage,
   LetibotRoomPin,
   LetibotSeat,
@@ -457,4 +458,109 @@ test('a row prefill is the first line, cut at a word', () => {
   const cut = rowPrefill(long);
   expect(cut.length).toBeLessThanOrEqual(201);
   expect(cut.endsWith('…')).toBe(true);
+});
+
+/** The panel's mark handler, as it handed it to the stream hook; the cache notifies on a tick. */
+async function fireMark(mark: LetibotRoomMark) {
+  const calls = mockRoomEvents.mock.calls;
+  const onMark = calls[calls.length - 1][3] as (mark: LetibotRoomMark) => void;
+  await act(async () => {
+    onMark(mark);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+}
+
+/** Room line reads since `from`: a mark must not cause one. */
+const messageReads = (from: number) =>
+  mockGet.mock.calls.slice(from).filter(([url]) => String(url).includes('/messages')).length;
+
+const settle = () => act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+
+test("a mark from elsewhere updates the line's reactions in place, without a reread", async () => {
+  answer(
+    [room()],
+    [line({ seq: 7, reactions: [{ emoji: '\u{1F44D}', count: 1, by: ['x@box'], mine: false }] })],
+  );
+  await openRoom();
+  const before = mockGet.mock.calls.length;
+  await fireMark({
+    room: ROOM,
+    seq: 7,
+    pinned: null,
+    reactions: [
+      { emoji: '\u{1F44D}', count: 2, by: ['x@box', 'operator'], mine: true },
+      { emoji: '\u2705', count: 1, by: ['y@box'], mine: false },
+    ],
+  });
+  const row = screen.getAllByTestId('letibot-room-message')[0];
+  const chips = within(row).getAllByTestId('letibot-room-reaction');
+  expect(chips).toHaveLength(2);
+  expect(chips[0]).toHaveTextContent('2');
+  expect(chips[0]).toHaveAttribute('aria-pressed', 'true');
+  expect(chips[1]).toHaveAttribute('data-emoji', '\u2705');
+  await fireMark({ room: ROOM, seq: 7, pinned: null, reactions: [] });
+  expect(within(row).queryByTestId('letibot-room-reaction')).toBeNull();
+  await settle();
+  expect(mockGet.mock.calls.length).toBe(before);
+});
+
+test('a pin mark adds the line to the strip and marks it; an unpin takes both off', async () => {
+  answer([room()], [line({ seq: 4, pinned: { by: 'operator', ms: 1 } }), line({ seq: 8 })], {
+    pins: [{ seq: 4, by: 'operator', ms: 1, author: 'writer@box2', ts: 1, text: 'older decision' }],
+  });
+  const rows = await openRoom();
+  const strip = await screen.findByTestId('letibot-room-pins');
+  const before = mockGet.mock.calls.length;
+  await fireMark({
+    room: ROOM,
+    seq: 8,
+    pinned: { by: 'x@box', ms: 5, author: 'writer@box2', ts: 2, text: 'pinned from the tui' },
+    reactions: [],
+  });
+  expect(strip).toHaveAttribute('data-count', '2');
+  expect(within(strip).getAllByTestId('letibot-room-pin-row')[0]).toHaveTextContent(
+    'pinned from the tui',
+  );
+  expect(within(rows[1]).getByTestId('letibot-room-pinned-mark')).toBeInTheDocument();
+  await fireMark({ room: ROOM, seq: 4, pinned: null, reactions: [] });
+  expect(strip).toHaveAttribute('data-count', '1');
+  expect(strip).not.toHaveTextContent('older decision');
+  expect(within(rows[0]).queryByTestId('letibot-room-pinned-mark')).toBeNull();
+  await settle();
+  expect(mockGet.mock.calls.length).toBe(before);
+});
+
+test('a pin mark from a head without the words takes them from the loaded line', async () => {
+  answer([room()], [line({ seq: 8, text: 'the words on the line' })], { pins: [] });
+  await openRoom();
+  await waitFor(() => expect(mockGet).toHaveBeenCalledWith(letibotRoomPinsUrl('letibot', ROOM)));
+  const before = mockGet.mock.calls.length;
+  await fireMark({ room: ROOM, seq: 8, pinned: { by: 'x@box', ms: 5 }, reactions: [] });
+  expect(await screen.findByTestId('letibot-room-pins')).toHaveTextContent('the words on the line');
+  await settle();
+  expect(mockGet.mock.calls.length).toBe(before);
+});
+
+test('a mark for a line not loaded changes nothing loaded and rereads no lines', async () => {
+  answer([room()], [line({ seq: 7 })]);
+  const rows = await openRoom();
+  const before = mockGet.mock.calls.length;
+  const html = rows[0].outerHTML;
+  await fireMark({
+    room: ROOM,
+    seq: 99,
+    pinned: null,
+    reactions: [{ emoji: '\u2705', count: 1, by: ['y@box'], mine: false }],
+  });
+  await fireMark({
+    room: 'project/other',
+    seq: 7,
+    pinned: null,
+    reactions: [{ emoji: '\u2705', count: 1, by: ['y@box'], mine: false }],
+  });
+  await settle();
+  expect(screen.getAllByTestId('letibot-room-message')[0].outerHTML).toBe(html);
+  expect(screen.queryByTestId('letibot-room-pins')).toBeNull();
+  expect(messageReads(before)).toBe(0);
+  expect(mockGet.mock.calls.length).toBe(before);
 });

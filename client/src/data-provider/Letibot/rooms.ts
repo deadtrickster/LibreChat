@@ -10,6 +10,7 @@
  * would mark lines the operator never looked at, everywhere else the seat shares that set.
  */
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import type { QueryClient } from '@tanstack/react-query';
 import { apiBaseUrl, request } from 'librechat-data-provider';
 import type { LetibotSeatCapability } from './capability';
 
@@ -77,6 +78,17 @@ export type LetibotRoomPin = {
   author: string;
   ts: number;
   text: string;
+};
+
+/**
+ * A pin or reaction change on one line, as the rooms stream says it, whoever made it. `pinned` null
+ * is unpinned; `reactions` is the line's whole list. A newer head adds the pinned line's words.
+ */
+export type LetibotRoomMark = {
+  room: string;
+  seq: number;
+  pinned: { by: string; ms: number; author?: string; ts?: number; text?: string } | null;
+  reactions: LetibotReaction[];
 };
 
 /** The reactions a line menu offers in one tap. */
@@ -426,5 +438,94 @@ export function useReactLetibotRoomLine(endpoint: string | null | undefined, roo
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['letibotRoomMessages', endpoint, room] });
     },
+  });
+}
+
+/** A `mark` event's data, or null when it is not one. */
+export function parseRoomMark(data: unknown): LetibotRoomMark | null {
+  let value: unknown = data;
+  if (typeof data === 'string') {
+    try {
+      value = JSON.parse(data);
+    } catch {
+      return null;
+    }
+  }
+  const mark = value as Partial<LetibotRoomMark> | null;
+  if (
+    mark == null ||
+    typeof mark.room !== 'string' ||
+    typeof mark.seq !== 'number' ||
+    !Array.isArray(mark.reactions) ||
+    (mark.pinned !== null && typeof mark.pinned?.by !== 'string')
+  ) {
+    return null;
+  }
+  return {
+    room: mark.room,
+    seq: mark.seq,
+    pinned: mark.pinned ?? null,
+    reactions: mark.reactions,
+  };
+}
+
+/**
+ * Apply a mark to what is cached: the line's reactions and pin in every loaded window of its room,
+ * and the room's pins strip. A line not loaded changes no window; the strip still takes the pin
+ * from the mark's own words, and is reread only when an older head sent none and none are loaded.
+ */
+export function applyRoomMark(queryClient: QueryClient, endpoint: string, mark: LetibotRoomMark) {
+  const found: { line?: LetibotRoomMessage } = {};
+  queryClient.setQueriesData<LetibotRoomMessagesResponse>(
+    {
+      queryKey: ['letibotRoomMessages', endpoint, mark.room],
+      predicate: (query) => query.queryKey[3] !== 'pins',
+    },
+    (data) => {
+      const at = data?.messages.findIndex((message) => message.seq === mark.seq) ?? -1;
+      if (data == null || at < 0) {
+        return data;
+      }
+      found.line = data.messages[at];
+      const next: LetibotRoomMessage = { ...found.line, reactions: mark.reactions };
+      if (mark.pinned != null) {
+        next.pinned = { by: mark.pinned.by, ms: mark.pinned.ms };
+      } else {
+        delete next.pinned;
+      }
+      const messages = data.messages.slice();
+      messages[at] = next;
+      return { ...data, messages };
+    },
+  );
+
+  const pinsKey = letibotRoomPinsKey(endpoint, mark.room);
+  const pins = queryClient.getQueryData<{ pins: LetibotRoomPin[] }>(pinsKey);
+  if (pins == null) {
+    return;
+  }
+  const rest = pins.pins.filter((pin) => pin.seq !== mark.seq);
+  if (mark.pinned == null) {
+    if (rest.length !== pins.pins.length) {
+      queryClient.setQueryData(pinsKey, { pins: rest });
+    }
+    return;
+  }
+  const author = mark.pinned.author ?? found.line?.author;
+  const text = mark.pinned.text ?? found.line?.text;
+  if (author == null || text == null) {
+    queryClient.invalidateQueries({ queryKey: pinsKey });
+    return;
+  }
+  const pin: LetibotRoomPin = {
+    seq: mark.seq,
+    by: mark.pinned.by,
+    ms: mark.pinned.ms,
+    author,
+    ts: mark.pinned.ts ?? found.line?.ts ?? 0,
+    text,
+  };
+  queryClient.setQueryData(pinsKey, {
+    pins: [pin, ...rest].sort((a, b) => b.ms - a.ms),
   });
 }

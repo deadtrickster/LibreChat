@@ -2,7 +2,8 @@ import { useEffect, useRef } from 'react';
 import { SSE } from 'sse.js';
 import { request } from 'librechat-data-provider';
 import { useAuthContext } from '~/hooks/AuthContext';
-import { letibotRoomEventsUrl } from '~/data-provider/Letibot/rooms';
+import { letibotRoomEventsUrl, parseRoomMark } from '~/data-provider/Letibot/rooms';
+import type { LetibotRoomMark } from '~/data-provider/Letibot/rooms';
 
 const RETRY_MIN_MS = 1_000;
 const RETRY_MAX_MS = 30_000;
@@ -10,7 +11,8 @@ const RETRY_MAX_MS = 30_000;
 const COALESCE_MS = 500;
 
 /**
- * Follows the box's rooms while `enabled`, and calls `onEvent` once per burst of room lines.
+ * Follows the box's rooms while `enabled`, and calls `onEvent` once per burst of room lines and
+ * `onMark` for each pin or reaction change, which the caller applies in place without a reread.
  *
  * The caller is the Rooms panel, and that is the whole point: the coordinator marks what it pushes
  * to a seat as seen, so a follower that ran all the time would mark lines the operator never looked
@@ -23,12 +25,15 @@ export default function useLetibotRoomEvents(
   endpoint: string,
   enabled: boolean,
   onEvent: () => void,
+  onMark?: (mark: LetibotRoomMark) => void,
 ) {
   const { token } = useAuthContext();
   const tokenRef = useRef(token);
   tokenRef.current = token;
   const eventRef = useRef(onEvent);
   eventRef.current = onEvent;
+  const markRef = useRef(onMark);
+  markRef.current = onMark;
 
   useEffect(() => {
     if (!enabled || endpoint === '' || !tokenRef.current) {
@@ -60,8 +65,16 @@ export default function useLetibotRoomEvents(
         }
       };
       source.addEventListener('message', burst);
-      /* A pin or a reaction changed on a line: the same reread as a new line. */
-      source.addEventListener('mark', burst);
+      /* A mark carries the line's whole state; only one that cannot be read falls back to a reread. */
+      source.addEventListener('mark', (e: MessageEvent) => {
+        const mark = parseRoomMark(e.data);
+        if (mark == null || markRef.current == null) {
+          burst();
+          return;
+        }
+        retryMs = RETRY_MIN_MS;
+        markRef.current(mark);
+      });
       source.addEventListener('error', async (e: MessageEvent & { responseCode?: number }) => {
         source?.close();
         if (stopped || e.responseCode === 404) {
