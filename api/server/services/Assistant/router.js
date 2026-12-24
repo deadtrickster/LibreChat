@@ -10,6 +10,7 @@ const logs = require('./logs');
 const handoffs = require('./handoff');
 const llm = require('./llm');
 const { matchTier0 } = require('./grammar');
+const topics = require('./context');
 const { toolsFor, toolNames, runTool, homeToolsFor } = require('./tools');
 const { effectiveSafety } = require('./safety');
 const { wallAt, wallToInstant } = require('./zoned');
@@ -51,6 +52,7 @@ const LINES = {
     queued: (t) => `Sent to your session: ${t}. The answer comes here.`,
     noSession: 'I cannot do that kind of work here.',
     failed: 'I could not answer that just now.',
+    unlock: 'Unlock the phone to ask that.',
   },
   ru: {
     timerSet: (w) => `Таймер на ${w}.`,
@@ -69,6 +71,7 @@ const LINES = {
     queued: (t) => `Отправил в твою сессию: ${t}. Ответ придёт сюда.`,
     noSession: 'Такую работу я здесь сделать не могу.',
     failed: 'Сейчас не получилось ответить.',
+    unlock: 'Разблокируй телефон, чтобы спросить это.',
   },
   de: {
     timerSet: (w) => `Timer für ${w} gestellt.`,
@@ -87,10 +90,24 @@ const LINES = {
     queued: (t) => `An deine Sitzung geschickt: ${t}. Die Antwort kommt hierher.`,
     noSession: 'Diese Art Arbeit kann ich hier nicht machen.',
     failed: 'Das konnte ich gerade nicht beantworten.',
+    unlock: 'Entsperre das Telefon, um das zu fragen.',
   },
 };
 
 const LOCALES = { en: 'en-GB', ru: 'ru-RU', de: 'de-DE' };
+
+/* Over the lock screen: what a person may do without unlocking. Nothing reads memory or lists. */
+const LOCKED_TIER0 = new Set([
+  'timer_set',
+  'timer_cancel',
+  'timer_list',
+  'snooze',
+  'done',
+  'time',
+  'date',
+  'convert',
+]);
+const LOCKED_TOOLS = new Set(['reminder_create']);
 
 function startOfDay(ms, tz) {
   const w = wallAt(ms, tz);
@@ -239,10 +256,14 @@ function createRouter({
     }
   }
 
-  async function recentExchanges(profile, askId) {
-    const rows = await chat.transcript(profile, { limit: RECENT_EXCHANGES * 2 + 1 });
+  /** Only the turns of this topic; a new topic or a single-shot action gets none. */
+  async function recentExchanges(profile, askId, contextId) {
+    if (!contextId) {
+      return [];
+    }
+    const rows = await chat.transcript(profile);
     return rows
-      .filter((m) => m.text && !m.reminder && m.messageId !== askId)
+      .filter((m) => m.text && !m.reminder && m.messageId !== askId && m.context?.id === contextId)
       .slice(-RECENT_EXCHANGES * 2)
       .map((m) => ({
         role: m.isCreatedByUser ? 'user' : 'assistant',
@@ -252,10 +273,13 @@ function createRouter({
 
   async function tier1(ctx) {
     const who = { kid: ctx.kid, safety: ctx.safety, sessionPaired: ctx.sessionPaired };
-    const homeTools = toolNames(who).includes('home')
-      ? await homeToolsFor({ ...ctx, now, listTools })
-      : [];
-    const tools = toolsFor({ ...who, homeTools });
+    const homeTools =
+      !ctx.locked && toolNames(who).includes('home')
+        ? await homeToolsFor({ ...ctx, now, listTools })
+        : [];
+    const tools = toolsFor({ ...who, homeTools }).filter(
+      (t) => !ctx.locked || LOCKED_TOOLS.has(t.function.name),
+    );
     const allowed = new Set(tools.map((t) => t.function.name));
     const system = [{ role: 'system', content: SYSTEM }];
     if (ctx.kid) {
@@ -271,7 +295,7 @@ function createRouter({
     const stamp = `${w.y}-${String(w.m).padStart(2, '0')}-${String(w.d).padStart(2, '0')} ${String(w.h).padStart(2, '0')}:${String(w.mi).padStart(2, '0')} ${['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][w.dow]} (${ctx.tz})`;
     const messages = [
       ...system,
-      ...(await recentExchanges(ctx.profile, ctx.askId)),
+      ...(await recentExchanges(ctx.profile, ctx.askId, ctx.historyId)),
       { role: 'user', content: `[now ${stamp}]\n${ctx.text}` },
     ];
     const used = [];
@@ -332,8 +356,9 @@ function createRouter({
   }
 
   /**
-   * One request. input: { user, text, via, tz, lang, target, msStt, askMessageId, parentMessageId }.
-   * Returns { route, text, actions, cards, ask, answer, timings }.
+   * One request. input: { user, text, via, tz, lang, target, msStt, askMessageId, parentMessageId,
+   * context: 'new'|'continue', contextId, contextBy: 'default'|'tap', locked }.
+   * Returns { route, text, actions, cards, ask, answer, timings, context, next }.
    */
   async function handle(input) {
     const started = now();
@@ -351,8 +376,26 @@ function createRouter({
     const role = family.roleFrom(user, record);
     const kid = role === 'kid';
     const safety = effectiveSafety(record?.safety);
-    const lang = input.lang || require('./grammar').detectLanguage(text);
+    const command = topics.matchContextCommand(text);
+    const body = command ? command.rest : text;
+    const lang =
+      input.lang ||
+      (command && !command.rest ? command.lang : require('./grammar').detectLanguage(text));
     const L = LINES[lang] ?? LINES.en;
+    const locked = input.locked === true;
+    const match = body ? matchTier0(body) : null;
+    const singleShot = Boolean(match) || topics.isReminderRequest(body);
+    const { context, next } = topics.resolveContext({
+      rows: await chat.transcript(profile),
+      requested: input.context,
+      requestedId: typeof input.contextId === 'string' ? input.contextId : undefined,
+      by: input.contextBy,
+      command,
+      singleShot: Boolean(body) && singleShot,
+      text: body,
+      now: now(),
+      newAfterMin: profile.contextMinutes,
+    });
     const ctx = {
       user: { ...user, id: userId },
       userId,
@@ -363,16 +406,19 @@ function createRouter({
       tz,
       lang,
       via: input.via || 'chat',
-      text,
+      text: body,
       utterance: text,
+      locked,
+      historyId: context.mode === 'continue' && !locked ? context.id : null,
       sessionPaired: input.sessionPaired !== false,
-      memory: memoryFor ? memoryFor(profile, user) : null,
+      memory: memoryFor && !locked ? memoryFor(profile, user) : null,
     };
     const ask = await chat.saveAsk(profile, {
       text,
       via: ctx.via,
       messageId: input.askMessageId,
       parentMessageId: input.parentMessageId,
+      context,
     });
     ctx.askId = ask.messageId;
     ctx.conversationId = profile.conversationId;
@@ -391,13 +437,21 @@ function createRouter({
     ) {
       route = { tier: 0, rule: 'budget', decidedBy: 'rule' };
       result = { text: L.budget, actions: [] };
-    } else if (SESSION_PREFIX.test(text) || input.target === 'session') {
+    } else if (command && !body) {
+      route = { tier: 0, rule: 'context', decidedBy: 'rule' };
+      result = { text: topics.commandReply(lang, context.mode, context.label), actions: [] };
+    } else if (
+      locked &&
+      (match ? !LOCKED_TIER0.has(match.intent) : !topics.isReminderRequest(body))
+    ) {
+      route = { tier: 0, rule: 'locked', decidedBy: 'rule' };
+      result = { text: L.unlock, actions: [{ type: 'unlock' }] };
+    } else if (!locked && (SESSION_PREFIX.test(body) || input.target === 'session')) {
       route = { tier: 2, rule: 'explicit', decidedBy: 'rule' };
       result = kid
         ? { text: L.noSession, actions: [] }
-        : await queueDirect(ctx, text.replace(SESSION_PREFIX, ''), L);
+        : await queueDirect(ctx, body.replace(SESSION_PREFIX, ''), L);
     } else {
-      const match = matchTier0(text);
       const zero = match ? await tier0(match, ctx) : null;
       if (zero) {
         route = {
@@ -406,13 +460,14 @@ function createRouter({
           decidedBy: 'rule',
         };
         result = zero;
-      } else if (!kid && ctx.sessionPaired && WORK.test(text)) {
+      } else if (!locked && !kid && ctx.sessionPaired && WORK.test(body)) {
         route = { tier: 2, rule: 'work', decidedBy: 'rule' };
-        result = await queueDirect(ctx, text, L);
+        result = await queueDirect(ctx, body, L);
       } else {
         route = { tier: 1, rule: 'model', decidedBy: 'qwen4' };
         try {
-          ctx.recall = recallFor ? await recallFor(profile, ctx.user, text).catch(() => '') : '';
+          ctx.recall =
+            recallFor && !locked ? await recallFor(profile, ctx.user, body).catch(() => '') : '';
           result = await tier1(ctx);
           if (result.tools.includes('handoff_to_session')) {
             route = { tier: 2, rule: 'model', decidedBy: 'qwen4' };
@@ -434,6 +489,7 @@ function createRouter({
         via: ctx.via,
         tier: route.tier,
         rule: route.rule,
+        context,
         ...(handoff && { handoff }),
         ...(result.cards?.length && { cards: result.cards }),
       },
@@ -470,6 +526,8 @@ function createRouter({
         conversationId: profile.conversationId,
         personaId: profile.personaId,
       },
+      context,
+      next,
     };
   }
 

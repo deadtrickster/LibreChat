@@ -3,9 +3,12 @@
  *
  * GET    /api/assistant/me                    profile, pinned chat, family view (creates them)
  * PUT    /api/assistant/me/name   {name}      rename one's own assistant (not kids)
+ * PUT    /api/assistant/me/settings {newAfterMin}  when the next turn starts a new topic
+ * GET    /api/assistant/context               the current topic and the default for the next turn
  * POST   /api/assistant/talk                  text (JSON) or audio (multipart `audio`): routes it,
  *                                             answers; SSE when the client accepts event-stream;
- *                                             adults capped per ASSISTANT_TALK_MAX/_WINDOW
+ *                                             adults capped per ASSISTANT_TALK_MAX/_WINDOW;
+ *                                             context new|continue, contextId, contextBy, locked
  * GET    /api/assistant/reminders?owner=      reminders (own, or a guarded kid's)
  * POST   /api/assistant/reminders             create (forUserId: a guarded kid)
  * POST   /api/assistant/reminders/:id/snooze  {minutes?}
@@ -100,6 +103,7 @@ router.get(
         personaId: profile.personaId ?? null,
         tz: profile.tz,
         namedBy: profile.namedBy ?? null,
+        newAfterMin: profile.contextMinutes ?? Assistant.topics.DEFAULT_NEW_AFTER_MIN,
       },
       family,
       canRename: family.role !== 'kid',
@@ -115,6 +119,33 @@ router.put(
     }
     const profile = await Assistant.profiles.rename(userIdOf(req), req.body?.name, userIdOf(req));
     res.json({ name: profile.name });
+  }),
+);
+
+router.put(
+  '/me/settings',
+  wrap('save the settings', async (req, res) => {
+    const profile = await Assistant.profiles.setContextMinutes(
+      userIdOf(req),
+      req.body?.newAfterMin,
+    );
+    res.json({ newAfterMin: profile.contextMinutes });
+  }),
+);
+
+/* What the sheet shows before anyone speaks: "Continuing: <topic>" or "New topic". */
+router.get(
+  '/context',
+  wrap('load the context', async (req, res) => {
+    const { profile } = await Assistant.profiles.ensureProfile(userIdOf(req));
+    const rows = await Assistant.chat.transcript(profile);
+    const current = Assistant.topics.currentTopic(rows);
+    const newAfterMin = profile.contextMinutes ?? Assistant.topics.DEFAULT_NEW_AFTER_MIN;
+    res.json({
+      current,
+      newAfterMin,
+      defaultMode: Assistant.topics.defaultMode(current, Date.now(), newAfterMin),
+    });
   }),
 );
 
@@ -232,11 +263,16 @@ router.post(
         tz: req.body?.tz,
         lang: ['en', 'ru', 'de'].includes(req.body?.lang) ? req.body.lang : undefined,
         target: req.body?.target,
+        context: ['new', 'continue'].includes(req.body?.context) ? req.body.context : undefined,
+        contextId: typeof req.body?.contextId === 'string' ? req.body.contextId : undefined,
+        contextBy: req.body?.contextBy === 'tap' ? 'tap' : 'default',
+        locked: req.body?.locked === true || req.body?.locked === 'true',
         askMessageId: req.body?.messageId,
         parentMessageId: req.body?.parentMessageId,
         msStt,
       });
       send('route', { ...result.route });
+      send('context', { ...result.context, next: result.next });
       send('delta', { text: result.text });
       for (const action of result.actions) {
         send('action', action);
@@ -265,6 +301,8 @@ router.post(
         cards: result.cards,
         ask: result.ask,
         answer: result.answer,
+        context: result.context,
+        next: result.next,
         timings: { ...result.timings, msServer: Date.now() - started },
         ...(audio && !wantsStream && { audio }),
       };

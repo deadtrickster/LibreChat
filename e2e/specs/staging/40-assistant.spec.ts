@@ -329,6 +329,157 @@ test.describe('personal assistant', () => {
     });
   }
 
+  /* A microphone whose recording is a WAV the mock STT reads as the words in window.__say. */
+  const fakeMic = () => {
+    navigator.mediaDevices.getUserMedia = async () =>
+      ({ getTracks: () => [{ stop: () => undefined }] }) as unknown as MediaStream;
+    class FakeRecorder {
+      state = 'inactive';
+      mimeType = 'audio/wav';
+      ondataavailable: ((e: { data: Blob }) => void) | null = null;
+      onstop: (() => void) | null = null;
+
+      static isTypeSupported() {
+        return false;
+      }
+
+      start() {
+        this.state = 'recording';
+      }
+
+      pause() {
+        this.state = 'paused';
+      }
+
+      resume() {
+        this.state = 'recording';
+      }
+
+      stop() {
+        this.state = 'inactive';
+        const say = (window as unknown as { __say?: string }).__say ?? '';
+        this.ondataavailable?.({
+          data: new Blob(['RIFF....WAVE', `e2e-say: ${say}\n`], { type: 'audio/wav' }),
+        });
+        this.onstop?.();
+      }
+    }
+    (window as unknown as { MediaRecorder: unknown }).MediaRecorder = FakeRecorder;
+  };
+
+  test('quick voice: listens at once, ends a turn only on a tap, and says where each turn went', async ({
+    browser,
+  }) => {
+    const alex = await open(browser, 'alex');
+    const { page } = alex;
+    await page.context().addInitScript(fakeMic);
+    await page.goto('/voice?autostart=1');
+    await expect(page.getByTestId('voice-status')).toHaveAttribute('data-state', 'recording', {
+      timeout: 15_000,
+    });
+    // Nothing is sent while the person is quiet: only the second tap ends the turn.
+    await page.waitForTimeout(1500);
+    await expect(page.getByTestId('voice-turn')).toHaveCount(0);
+    await page.evaluate(() => {
+      (window as unknown as { __say: string }).__say = 'timer 2 min';
+    });
+    await page.getByTestId('voice-mic').click();
+    const first = page.getByTestId('voice-turn').last();
+    await expect(first.getByTestId('voice-said')).toHaveText(/timer 2 min/, { timeout: 15_000 });
+    await expect(first.getByTestId('voice-answer')).toHaveText('Timer set for 2 min.');
+    await expect(first.getByTestId('voice-turn-context')).toHaveText('One-off');
+
+    const text = page.getByTestId('voice-text');
+    const ask = async (words: string) => {
+      const before = await page.getByTestId('voice-turn').count();
+      await text.fill(words);
+      await text.press('Enter');
+      await expect(page.getByTestId('voice-turn')).toHaveCount(before + 1);
+      const turn = page.getByTestId('voice-turn').last();
+      await expect(turn.getByTestId('voice-answer')).not.toHaveText(/Thinking/, {
+        timeout: 15_000,
+      });
+      return turn;
+    };
+    await expect((await ask('new topic')).getByTestId('voice-answer')).toHaveText('New topic.');
+    const france = await ask('what is the capital of France');
+    await expect(france.getByTestId('voice-turn-context')).toHaveText(
+      'New: what is the capital of France',
+    );
+    await expect(page.getByTestId('voice-context-label')).toHaveText(
+      'Continuing: what is the capital of France',
+    );
+    const germany = await ask('and of Germany');
+    await expect(germany.getByTestId('voice-turn-context')).toHaveText(
+      'Continuing: what is the capital of France',
+    );
+    // One tap: the next turn starts a topic of its own.
+    await page.getByTestId('voice-context-toggle').click();
+    await expect(page.getByTestId('voice-context-label')).toHaveAttribute('data-mode', 'new');
+    const everest = await ask('how tall is Everest');
+    await expect(everest.getByTestId('voice-turn-context')).toHaveText('New: how tall is Everest');
+
+    // N is shown and set on the sheet.
+    await page.getByTestId('voice-new-after').selectOption('30');
+    await expect
+      .poll(async () => (await (await alex.api.get('/api/assistant/context')).json()).newAfterMin)
+      .toBe(30);
+    await alex.api.put('/api/assistant/me/settings', { data: { newAfterMin: 10 } });
+
+    // The pinned chat keeps the labels, so it shows afterwards where each turn went.
+    const me = await (await alex.api.get('/api/assistant/me')).json();
+    await page.goto(`/c/${me.profile.conversationId}`);
+    const labels = page.getByTestId('assistant-context');
+    await expect(labels.filter({ hasText: 'One-off' }).first()).toBeVisible({ timeout: 15_000 });
+    await expect(
+      labels.filter({ hasText: 'Continuing: what is the capital of France' }).first(),
+    ).toBeVisible();
+    await expectAlive(alex);
+    await close(alex);
+  });
+
+  test('quick voice on a locked phone: a timer works, a question asks to unlock', async ({
+    browser,
+  }) => {
+    const alex = await open(browser, 'alex');
+    const { page } = alex;
+    await page.goto('/voice?locked=1&intent=timer');
+    await expect(page.getByTestId('voice-locked')).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByTestId('voice-next')).toHaveCount(0);
+    const text = page.getByTestId('voice-text');
+    await text.fill('what do you remember about me');
+    await text.press('Enter');
+    await expect(page.getByTestId('voice-unlock')).toBeVisible({ timeout: 15_000 });
+    await page.getByTestId('voice-timer-chips').getByRole('button').first().click();
+    await expect(page.getByTestId('voice-answer').last()).toHaveText('Timer set for 5 min.', {
+      timeout: 15_000,
+    });
+    await expectAlive(alex);
+    await close(alex);
+  });
+
+  test('the parent sees which topic each of the kid turns went into', async ({ browser }) => {
+    const { api: admin, userId: alexId } = await apiAs('alex');
+    const { api: kidApi, userId: kidId } = await apiAs('kid');
+    await guard(admin, kidId, alexId);
+    await talk(kidApi, 'new topic');
+    await talk(kidApi, 'what is a volcano');
+    await talk(kidApi, 'timer 1 min');
+    const alex = await open(browser, 'alex');
+    await alex.page.getByTestId('nav-user').click();
+    await alex.page.getByTestId('nav-settings').click();
+    await alex.page.getByRole('tab', { name: /Account/ }).click();
+    await alex.page.getByTestId(`assistant-kid-chat-open-${kidId}`).click();
+    const labels = alex.page.getByTestId('assistant-kid-chat-context');
+    await expect(labels.filter({ hasText: 'New: what is a volcano' }).first()).toBeVisible({
+      timeout: 15_000,
+    });
+    await expect(labels.filter({ hasText: 'One-off' }).first()).toBeVisible();
+    await expectAlive(alex);
+    await close(alex);
+    await Promise.all([admin.dispose(), kidApi.dispose()]);
+  });
+
   test('the parent reads the search log and the kid chat in Settings, read-only', async ({
     browser,
   }) => {

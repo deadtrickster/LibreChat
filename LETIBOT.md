@@ -540,6 +540,18 @@ custom endpoint and its model (an OpenAI-compatible server; tier 1 calls it dire
   Done buttons with a signed token) and a message in the Assistant chat. A parent-set reminder
   lets the kid snooze twice, then tells the guardians; unanswered for 15 minutes, it pushes them.
   `registerMirror(name, fn)` is where another channel (the Android Clock app) plugs in.
+- **Topics and the voice sheet.** A turn joins a topic of the pinned chat only by a rule the
+  person sees: a tap on the sheet, a spoken "new topic" / "continue" (ru/en/de, tier 0, start of
+  the utterance only), or the shown default (continue while the topic's last message is younger
+  than N minutes; N is 10, 1-240, `PUT /api/assistant/me/settings`). A pause never ends a turn or
+  a topic. Each message carries `metadata.assistant.context` `{id, label, mode, by, singleShot}`;
+  only the same topic's turns reach the model. A timer or reminder request is single shot: no
+  history, its own one-off context, and the topic before it stays current, unless the person
+  continued explicitly. `GET /api/assistant/context` is what the sheet shows. `/voice` is the
+  sheet itself (tap to talk and tap to send, or hold and release; silence or 120 s only stop
+  listening), the page the Android app's side key, tile, widget and shortcuts open. With
+  `locked` set (the phone's lock screen) only timers, snooze/done, time and creating a reminder
+  run; anything else answers "unlock" and reads no memory or history.
 - Env: `ASSISTANT_ENDPOINT`, `ASSISTANT_MODEL`, `ASSISTANT_SCHEDULER`, `ASSISTANT_KID_ROLES`,
   `ASSISTANT_WEB_SERVER` (`letibot-web`), `ASSISTANT_KB_SERVER` (`knowledge`),
   `ASSISTANT_HOME_SERVER` (`home`), `ASSISTANT_HOME_KIDS_SERVER` (`home-kids`),
