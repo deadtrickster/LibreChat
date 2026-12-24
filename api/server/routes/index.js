@@ -6,6 +6,7 @@ const androidDownload = require('./androidDownload');
 const deviceLogin = require('./deviceLogin');
 const bootReport = require('./bootReport');
 const library = require('./library');
+const assistant = require('./assistant');
 const social = require('./social');
 const personaMemory = require('./personaMemory');
 const personas = require('./personas');
@@ -67,6 +68,7 @@ module.exports = {
   deviceLogin,
   bootReport,
   library,
+  assistant,
   social,
   personaMemory,
   personas,

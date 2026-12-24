@@ -107,6 +107,12 @@ const loadActivate = () =>
     Component: m.ActivateScreen,
   }));
 
+/** The quick voice sheet the Android app opens over other apps; no sidebar, no chat shell. */
+const loadVoiceSheet = () =>
+  importWithRecovery(() => import('~/components/Assistant/VoiceSheet')).then((m) => ({
+    Component: m.default,
+  }));
+
 const baseEl = document.querySelector('base');
 const baseHref = baseEl?.getAttribute('href') || '/';
 
@@ -202,6 +208,7 @@ export const router = createBrowserRouter(
             },
             dashboardRoutes,
             codeSetupRoute,
+            { path: 'voice', lazy: loadVoiceSheet },
             {
               path: '/',
               lazy: loadRoot,

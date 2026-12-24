@@ -28,6 +28,8 @@ import { chatFacetParamsAtom, useFreshLocalDay } from '~/components/Conversation
 import ProjectsSection from '~/components/Conversations/ProjectsSection';
 import ChatFilterMenu from '~/components/Conversations/ChatFilterMenu';
 import PinnedSection from '~/components/Conversations/PinnedSection';
+import useAssistantChat from '~/components/Assistant/useAssistantChat';
+import AssistantRow from '~/components/Assistant/AssistantRow';
 import ProjectNamesProvider from '~/Providers/ProjectNamesContext';
 import useDrawerViewport from '~/hooks/Nav/useDrawerViewport';
 import useSidebarToggle from '~/hooks/Nav/useSidebarToggle';
@@ -133,9 +135,14 @@ const ConversationsSection = memo(() => {
     isFetchingNext: isFetchingNextPage,
   });
 
+  /* The pinned Assistant chat has its own row above every section. */
+  const assistantConversationId = useAssistantChat().me?.profile.conversationId;
   const conversations = useMemo(() => {
-    return data ? data.pages.flatMap((page) => page.conversations) : [];
-  }, [data]);
+    const all = data ? data.pages.flatMap((page) => page.conversations) : [];
+    return assistantConversationId
+      ? all.filter((c) => c.conversationId !== assistantConversationId)
+      : all;
+  }, [data, assistantConversationId]);
 
   /** Pins are fetched on their own so one older than the first page of the chats list
    * still shows on first paint, instead of appearing only once that list scrolls to it.
@@ -243,6 +250,7 @@ const ConversationsSection = memo(() => {
             {/* `min-h-full` keeps the sections filling a tall sidebar, so the chats
             list still claims the space below them when there is little to show. */}
             <div ref={setScrollContent} className="flex min-h-full flex-col">
+              {!search.query && <AssistantRow toggleNav={toggleNav} />}
               {!search.query && (
                 <ProjectsSection toggleNav={toggleNav} isAuthenticated={isAuthenticated} />
               )}
