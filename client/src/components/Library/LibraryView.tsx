@@ -117,7 +117,7 @@ export default function LibraryView() {
               <label className="sr-only" htmlFor="library-url">
                 {localize('com_library_share_url')}
               </label>
-              <div className="border-border-medium bg-surface-primary flex min-w-0 flex-[1_1_14rem] items-center gap-2 rounded-lg border px-2">
+              <div className="border-border-medium bg-surface-primary focus-within:ring-border-heavy flex min-w-0 flex-[1_1_14rem] items-center gap-2 rounded-lg border px-2 focus-within:ring-2">
                 <Link2 className="text-text-secondary h-4 w-4 shrink-0" aria-hidden="true" />
                 <input
                   id="library-url"
@@ -127,7 +127,7 @@ export default function LibraryView() {
                   placeholder="https://"
                   value={url}
                   onChange={(e) => setUrl(e.target.value)}
-                  className="min-w-0 flex-1 bg-transparent py-2 text-sm outline-none"
+                  className="min-h-10 min-w-0 flex-1 bg-transparent py-2 text-sm outline-none"
                 />
               </div>
               <Button type="submit" disabled={!validUrl} data-testid="library-share-url">
