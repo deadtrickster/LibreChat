@@ -138,7 +138,17 @@ test('S6: a paragraph of the README artifact, and "changed - reselect?" after an
   const preview = page.getByTestId('artifact-text-preview');
   await expect(preview).toContainText('Atlas is a chat app', { timeout: 30_000 });
 
-  await dragSelect(page, preview, 'Atlas is a chat app', 'to hosted ones.');
+  /* The whole paragraph, both of its lines: a pre-wrap paragraph's triple click takes one. */
+  await preview
+    .locator('p')
+    .filter({ hasText: 'Atlas is a chat app' })
+    .first()
+    .evaluate((p) => {
+      const range = document.createRange();
+      range.selectNodeContents(p);
+      document.getSelection()?.removeAllRanges();
+      document.getSelection()?.addRange(range);
+    });
   await page.getByTestId('text-selection-add').click();
   await expect(page.getByTestId('selection-chip')).toContainText('lines 3-4 - README');
   await typeAndSend(page, 'shorter, no marketing sel-ask-md');
