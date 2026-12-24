@@ -211,7 +211,7 @@ test.describe('library', () => {
     try {
       await s.page.getByTestId('nav-panel-library').click();
       await expect(s.page).toHaveURL(/\/library$/);
-      await expect(s.page.getByRole('heading', { name: 'Library' })).toBeVisible();
+      await expect(s.page.getByRole('heading', { name: 'Library', exact: true })).toBeVisible();
     } finally {
       await close(s);
     }

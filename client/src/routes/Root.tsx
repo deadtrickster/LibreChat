@@ -243,7 +243,6 @@ function RootLayout() {
             <AgentsMapContext.Provider value={agentsMap}>
               <PromptGroupsProvider>
                 <Banner onHeightChange={setBannerHeight} />
-                <LibraryViewerHost />
                 <div className="flex" style={{ height: `calc(100dvh - ${bannerHeight}px)` }}>
                   <div
                     ref={paneRef}
@@ -271,8 +270,25 @@ function RootLayout() {
                         <Navigate to={`/workspace/${location.pathname.split('/')[1]}`} replace />
                       ) : (
                         <Outlet />
-                      )}
-                    </MCPAppsPolicyProvider>
+                      </MCPAppsPolicyProvider>
+                    </div>
+                    {/* After the app pane, so the Tab key reaches the cited page from the chat. */}
+                    <LibraryViewerHost />
+                    {/* Without the strip the scrim exists only for the travel:
+                      through a close that began while the strip was still on
+                      (disabling it unmounts the scrim at once, but the drawer
+                      needs the whole transition to widen), and through an open
+                      the deferred flip has not committed yet. Once expanded
+                      lands, a full-width drawer covers it, so keeping it
+                      mounted would only expose a duplicate dismiss control. */}
+                    {isSmallScreen && (drawerStrip || (isSliding && !sidebarExpanded)) && (
+                      <MobileDrawerScrim
+                        expanded={sidebarExpanded}
+                        isSliding={isSliding}
+                        prefersReducedMotion={prefersReducedMotion}
+                        onClick={onScrimClick}
+                      />
+                    )}
                   </div>
                   {/* Without the strip the scrim exists only for the travel:
                     through a close that began while the strip was still on
