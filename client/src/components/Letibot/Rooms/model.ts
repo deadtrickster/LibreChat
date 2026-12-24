@@ -180,9 +180,14 @@ export function baselineDmFloor(endpoint: string, lastSeq: number): void {
   }
 }
 
+/** The part of a seat id after `box/`: `cc-…`, `s-…`, `s-room-…`. */
+function localId(id: string): string {
+  return id.includes('/') ? id.slice(id.indexOf('/') + 1) : id;
+}
+
 /** A seat's kind of thing, for ordering: Claude Code seats, then sessions, then the rest. */
 function seatRank(seat: LetibotSeat): number {
-  const local = seat.id.includes('/') ? seat.id.slice(seat.id.indexOf('/') + 1) : seat.id;
+  const local = localId(seat.id);
   if (local.startsWith('cc-') || seat.id.startsWith('cc@') || seat.kind === 'external') {
     return 0;
   }
@@ -192,44 +197,118 @@ function seatRank(seat: LetibotSeat): number {
   return 2;
 }
 
+/**
+ * The box a seat is on: the head's `box`, else the host in its seat id, else the `@box` of its
+ * handle. Empty only when none of them names one.
+ */
+export function seatBox(seat: LetibotSeat): string {
+  if (seat.box) {
+    return seat.box;
+  }
+  for (const id of [seat.seat_id, seat.id]) {
+    const slash = id?.indexOf('/') ?? -1;
+    if (slash > 0) {
+      return id.slice(0, slash);
+    }
+  }
+  const at = seat.name.lastIndexOf('@');
+  return at > 0 ? seat.name.slice(at + 1) : '';
+}
+
+/** A box's room coordinator holds the seat `s-room-<host key>`; harnessd mints no other `s-room-`. */
+const COORDINATOR_PREFIX = 's-room-';
+/** The title the harness gives a session it started for a project's room digest. */
+const DIGEST_TITLE = /^(\d+)-project-[0-9a-f]+-digest$/;
+
+/** Why a seat is plumbing rather than somebody to talk to, or null for an agent a person uses. */
+export type InfraKind = 'coordinator' | 'digest' | 'harness';
+
+const INFRA_ORDER: InfraKind[] = ['coordinator', 'digest', 'harness'];
+
+export function infraKind(seat: LetibotSeat): InfraKind | null {
+  if (seat.kind === 'harness') {
+    return 'harness';
+  }
+  if (
+    [seat.seat_id, seat.id].some((id) => id != null && localId(id).startsWith(COORDINATOR_PREFIX))
+  ) {
+    return 'coordinator';
+  }
+  if (seat.kind === 'session' && DIGEST_TITLE.test(seat.label.trim())) {
+    return 'digest';
+  }
+  return null;
+}
+
+/** The number a digest session's title starts with, for a readable label. */
+export function digestNumber(seat: LetibotSeat): string {
+  return DIGEST_TITLE.exec(seat.label.trim())?.[1] ?? '';
+}
+
 export type SeatGroup = { box: string; seats: LetibotSeat[]; home: boolean };
+export type SeatSections = { people: LetibotSeat[]; agents: SeatGroup[]; infra: LetibotSeat[] };
+
+const bySeat = (a: LetibotSeat, b: LetibotSeat) =>
+  seatRank(a) - seatRank(b) || a.name.localeCompare(b.name);
 
 /**
- * The seats a person can message, by box: the head's own box first and open, others after it. The
- * operator's own row is not a seat to message.
+ * The agents a person can message, by box: the head's own box first and open, others after it.
+ * People and plumbing are not here; see `seatSections`.
  */
 export function seatGroups(seats: LetibotSeat[], you: string): SeatGroup[] {
-  const others = seats.filter(
-    (seat) => seat.kind !== OPERATOR && seat.id !== you && seat.name !== you,
-  );
-  const self = seats.find((seat) => seat.id === you || seat.name === you);
+  return seatSections(seats, you).agents;
+}
+
+/**
+ * The seat list split by what is behind each seat, from the head's `kind`: people (an `operator`
+ * seat other than this one), agents by box, and infrastructure (room coordinators, digest
+ * sessions, the harness) that a phone list folds away.
+ */
+export function seatSections(seats: LetibotSeat[], you: string): SeatSections {
+  const isSelf = (seat: LetibotSeat) => seat.id === you || seat.name === you;
+  const others = seats.filter((seat) => !isSelf(seat));
+  const people = others.filter((seat) => seat.kind === OPERATOR).sort(bySeat);
+  const infra = others
+    .filter((seat) => seat.kind !== OPERATOR && infraKind(seat) != null)
+    .sort(
+      (a, b) =>
+        INFRA_ORDER.indexOf(infraKind(a)!) - INFRA_ORDER.indexOf(infraKind(b)!) ||
+        seatBox(a).localeCompare(seatBox(b)) ||
+        a.name.localeCompare(b.name),
+    );
+  const agents = others.filter((seat) => seat.kind !== OPERATOR && infraKind(seat) == null);
+  const self = seats.find(isSelf);
   const counts = new Map<string, number>();
-  for (const seat of others) {
-    counts.set(seat.box, (counts.get(seat.box) ?? 0) + 1);
+  for (const seat of agents) {
+    counts.set(seatBox(seat), (counts.get(seatBox(seat)) ?? 0) + 1);
   }
-  let home = self?.box ?? '';
+  let home = self != null ? seatBox(self) : '';
   if (home === '') {
     let most = -1;
     for (const [box, n] of counts) {
-      if (n > most) {
+      if (box !== '' && n > most) {
         home = box;
         most = n;
       }
     }
   }
   const groups = new Map<string, LetibotSeat[]>();
-  for (const seat of others) {
-    const list = groups.get(seat.box) ?? [];
+  for (const seat of agents) {
+    const box = seatBox(seat);
+    const list = groups.get(box) ?? [];
     list.push(seat);
-    groups.set(seat.box, list);
+    groups.set(box, list);
   }
-  return [...groups.entries()]
-    .map(([box, list]) => ({
-      box,
-      home: box === home,
-      seats: list.sort((a, b) => seatRank(a) - seatRank(b) || a.name.localeCompare(b.name)),
-    }))
-    .sort((a, b) => Number(b.home) - Number(a.home) || a.box.localeCompare(b.box));
+  const grouped = [...groups.entries()]
+    .map(([box, list]) => ({ box, home: box !== '' && box === home, seats: list.sort(bySeat) }))
+    // Home first, named boxes by name, a seat with no box last.
+    .sort(
+      (a, b) =>
+        Number(b.home) - Number(a.home) ||
+        Number(a.box === '') - Number(b.box === '') ||
+        a.box.localeCompare(b.box),
+    );
+  return { people, agents: grouped, infra };
 }
 
 /** The line under a seat's handle: what it is doing, else its session title. */

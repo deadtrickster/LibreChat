@@ -389,7 +389,7 @@ test('unread counts since this browser read the room, and a count past 99 reads 
   await waitFor(() => expect(mockGet).toHaveBeenCalledWith(letibotRoomsUrl('letibot', 'host:300')));
 });
 
-test('the people a dm reaches are listed by box, and one tap opens a dm that says to that seat', async () => {
+test('the agents a dm reaches are listed by box, and one tap opens a dm that says to that seat', async () => {
   answer([room()], [], {
     who: {
       you: 'operator',
@@ -413,7 +413,8 @@ test('the people a dm reaches are listed by box, and one tap opens a dm that say
   ]);
   expect(seats[1]).toHaveTextContent('coordinating');
   expect(seats[2]).toHaveTextContent('rooms fix');
-  expect(screen.getByTestId('letibot-people-box')).toHaveTextContent('box2 - 1 seat');
+  expect(screen.getByTestId('letibot-agents-box')).toHaveTextContent('box2 - 1 seat');
+  expect(screen.queryByTestId('letibot-people')).toBeNull();
 
   fireEvent.click(within(seats[1]).getByTestId('letibot-seat-message'));
   expect(await screen.findByTestId('letibot-room-empty')).toHaveTextContent('letibot@box1');
@@ -451,10 +452,64 @@ test('dms are their own section, one row per seat, with what arrived since it wa
   expect(lines.map((row) => row.getAttribute('data-seq'))).toEqual(['4', '6', '7']);
 });
 
+test('people are their own section, plumbing folds under agents with readable names', async () => {
+  answer([room()], [], {
+    who: {
+      you: 'operator',
+      seats: [
+        seat({ name: 'operator', id: 'operator', kind: 'operator', box: 'box1' }),
+        seat({ name: 'sam', id: 'sam', kind: 'operator', box: '' }),
+        seat({ name: 'letibot@box1', id: 'cc@box1', seat_id: 'box1/cc-1' }),
+        seat({
+          name: '…c0de@box1',
+          id: 's-room-box1-c0de',
+          seat_id: 'box1/s-room-box1-c0de',
+          kind: 'session',
+        }),
+        seat({
+          name: '4242-project-ab12-digest@box1',
+          id: 's-2',
+          seat_id: 'box1/s-2',
+          kind: 'session',
+          label: '4242-project-ab12-digest',
+        }),
+        seat({ name: 'lost', id: 's-9', seat_id: '', box: '' }),
+      ],
+    },
+  });
+  renderPanel();
+
+  const people = await screen.findByTestId('letibot-people');
+  expect(
+    within(people)
+      .getAllByTestId('letibot-seat-row')
+      .map((r) => r.getAttribute('data-seat')),
+  ).toEqual(['sam']);
+  const agents = screen.getByTestId('letibot-agents');
+  expect(screen.getByTestId('letibot-agents-heading')).toHaveTextContent('Agents');
+  expect(
+    within(agents)
+      .getAllByTestId('letibot-seat-row')
+      .map((r) => r.getAttribute('data-seat')),
+  ).toEqual(['letibot@box1']);
+  expect(screen.getByTestId('letibot-agents-box')).toHaveTextContent('unknown box - 1 seat');
+  const infra = screen.getByTestId('letibot-agents-infra');
+  expect(infra).toHaveTextContent('Infrastructure - 2 seats');
+  fireEvent.click(within(infra).getByRole('button', { expanded: false }));
+  const rows = within(infra).getAllByTestId('letibot-seat-row');
+  expect(rows.map((r) => r.getAttribute('data-seat'))).toEqual([
+    '…c0de@box1',
+    '4242-project-ab12-digest@box1',
+  ]);
+  expect(rows[0]).toHaveTextContent('room coordinator on box1');
+  expect(rows[1]).toHaveTextContent('project digest #4242 on box1');
+});
+
 test('an older head without a seat list keeps the rooms and drops the people', async () => {
   answer([room()], [], { who: null });
   renderPanel();
   await screen.findByTestId('letibot-room-row');
   await waitFor(() => expect(mockGet).toHaveBeenCalledWith(expect.stringContaining('/rooms/who')));
   expect(screen.queryByTestId('letibot-people')).toBeNull();
+  expect(screen.queryByTestId('letibot-agents')).toBeNull();
 });

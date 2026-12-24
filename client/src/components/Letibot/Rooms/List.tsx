@@ -4,8 +4,17 @@ import { ChevronRight, MessageSquare } from 'lucide-react';
 import { cn, Skeleton } from '@librechat/client';
 import { useLocalize } from '~/hooks';
 import type { LetibotRoom, LetibotSeat } from '~/data-provider/Letibot/rooms';
-import type { DmThread, SeatGroup } from './model';
-import { roomKey, roomName, roomUnread, seatDetail, unreadBadge } from './model';
+import type { DmThread, SeatSections } from './model';
+import {
+  digestNumber,
+  infraKind,
+  roomKey,
+  roomName,
+  roomUnread,
+  seatBox,
+  seatDetail,
+  unreadBadge,
+} from './model';
 
 /** Stands in for the rows on their way: the shape of a row, without its words. */
 export function RoomListSkeleton() {
@@ -93,7 +102,16 @@ function RoomRow({
   );
 }
 
-function SeatRow({ seat, onMessage }: { seat: LetibotSeat; onMessage: (seat: string) => void }) {
+function SeatRow({
+  seat,
+  title,
+  onMessage,
+}: {
+  seat: LetibotSeat;
+  /** A readable name for a seat whose handle is an id; the handle stays the dm address. */
+  title?: string;
+  onMessage: (seat: string) => void;
+}) {
   const localize = useLocalize();
   const detail = seatDetail(seat);
   return (
@@ -105,7 +123,7 @@ function SeatRow({ seat, onMessage }: { seat: LetibotSeat; onMessage: (seat: str
     >
       <span className="min-w-0 flex-1">
         <span className="text-text-primary block truncate text-sm font-medium" title={seat.name}>
-          {seat.name}
+          {title ?? seat.name}
         </span>
         {detail !== '' && (
           <span className="text-text-secondary block truncate text-xs" title={detail}>
@@ -175,15 +193,28 @@ function DmRow({ thread, onOpen }: { thread: DmThread; onOpen: (peer: string) =>
   );
 }
 
+/** A readable name for a plumbing seat, with its box: its handle is an id nobody reads. */
+function infraTitle(seat: LetibotSeat, localize: ReturnType<typeof useLocalize>): string {
+  const box = seatBox(seat) || localize('com_ui_letibot_rooms_unknown_box');
+  switch (infraKind(seat)) {
+    case 'coordinator':
+      return localize('com_ui_letibot_rooms_infra_coordinator', { box });
+    case 'digest':
+      return localize('com_ui_letibot_rooms_infra_digest', { number: digestNumber(seat), box });
+    default:
+      return seat.name;
+  }
+}
+
 /**
- * The rooms area's list: people to message, the dm conversations, the rooms in use newest first,
- * and the quiet rooms folded under them. An older head sends no people, and that section goes.
+ * The rooms area's list: people and agents to message, the dm conversations, the rooms in use
+ * newest first, and the quiet rooms folded under them. An older head sends no seats, and both go.
  */
 export default function RoomList({
   rooms,
   quiet,
   newHead,
-  groups,
+  sections,
   peopleLoaded,
   dms,
   onOpen,
@@ -192,7 +223,7 @@ export default function RoomList({
   rooms: LetibotRoom[];
   quiet: LetibotRoom[];
   newHead: boolean;
-  groups: SeatGroup[] | null;
+  sections: SeatSections | null;
   peopleLoaded: boolean;
   dms: DmThread[];
   onOpen: (room: string) => void;
@@ -201,18 +232,30 @@ export default function RoomList({
   const localize = useLocalize();
   return (
     <div data-testid="letibot-room-list" className="px-2 pb-2">
-      {groups != null && (
+      {sections != null && sections.people.length > 0 && (
         <section data-testid="letibot-people">
           <SectionHeading testId="letibot-people-heading">
             {localize('com_ui_letibot_rooms_people')}
           </SectionHeading>
-          {peopleLoaded && groups.length === 0 && (
+          <ul className="space-y-0.5">
+            {sections.people.map((seat) => (
+              <SeatRow key={seat.name} seat={seat} onMessage={onOpenDm} />
+            ))}
+          </ul>
+        </section>
+      )}
+      {sections != null && (
+        <section data-testid="letibot-agents">
+          <SectionHeading testId="letibot-agents-heading">
+            {localize('com_ui_letibot_rooms_agents')}
+          </SectionHeading>
+          {peopleLoaded && sections.agents.length === 0 && (
             <p className="text-text-secondary px-2 py-1 text-xs">
               {localize('com_ui_letibot_rooms_no_people')}
             </p>
           )}
           <ul className="space-y-0.5">
-            {groups.map((group) =>
+            {sections.agents.map((group) =>
               group.home ? (
                 group.seats.map((seat) => (
                   <SeatRow key={seat.name} seat={seat} onMessage={onOpenDm} />
@@ -220,9 +263,10 @@ export default function RoomList({
               ) : (
                 <Fold
                   key={group.box}
-                  testId="letibot-people-box"
+                  testId="letibot-agents-box"
                   label={localize('com_ui_letibot_rooms_other_box', {
-                    box: group.box === '' ? '?' : group.box,
+                    box:
+                      group.box === '' ? localize('com_ui_letibot_rooms_unknown_box') : group.box,
                     count: group.seats.length,
                   })}
                 >
@@ -231,6 +275,21 @@ export default function RoomList({
                   ))}
                 </Fold>
               ),
+            )}
+            {sections.infra.length > 0 && (
+              <Fold
+                testId="letibot-agents-infra"
+                label={localize('com_ui_letibot_rooms_infra', { count: sections.infra.length })}
+              >
+                {sections.infra.map((seat) => (
+                  <SeatRow
+                    key={seat.name}
+                    seat={seat}
+                    title={infraTitle(seat, localize)}
+                    onMessage={onOpenDm}
+                  />
+                ))}
+              </Fold>
             )}
           </ul>
         </section>
