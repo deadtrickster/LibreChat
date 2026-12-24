@@ -56,7 +56,8 @@ export function backgroundPriorityHeaders(
     : undefined;
 }
 
-/** The headers of one model call, with the background mark added when the call is background. */
+/** The headers of one model call, with the background mark added when the call is background.
+ *  A priority the configured headers already state wins over the mark. */
 export function withBackgroundPriority({
   baseURL,
   headers,
@@ -69,7 +70,7 @@ export function withBackgroundPriority({
   if (background !== true) {
     return headers;
   }
-  return mergeHeaders(headers, backgroundPriorityHeaders(baseURL));
+  return mergeHeaders(backgroundPriorityHeaders(baseURL), headers);
 }
 
 /**

@@ -30,6 +30,15 @@ describe('getOpenAIConfig background priority', () => {
     });
   });
 
+  it('keeps a priority the endpoint config states over the background mark', () => {
+    const { configOptions } = getOpenAIConfig('local-key', {
+      reverseProxyUrl: selfHosted,
+      headers: { 'x-llama-priority': 'interactive' },
+      background: true,
+    });
+    expect(configOptions?.defaultHeaders).toEqual({ 'x-llama-priority': 'interactive' });
+  });
+
   it('leaves an interactive call to a self-hosted endpoint unmarked', () => {
     const { configOptions } = getOpenAIConfig('local-key', {
       reverseProxyUrl: selfHosted,
