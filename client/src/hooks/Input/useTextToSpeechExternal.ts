@@ -151,7 +151,7 @@ function useTextToSpeechExternal({
           return;
         }
         cancelSpeech();
-        showToast({ message: localize('com_nav_audio_play_error', { 0: '' }), status: 'error' });
+        showToast({ message: localize('com_nav_audio_play_failed'), status: 'error' });
       };
       const play = (url: string) => {
         const audio = new Audio(url);
