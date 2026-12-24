@@ -721,16 +721,30 @@ describe('Conversations: bounded list and importance order', () => {
     expect(screen.getByTestId('convo-list-more')).toBeDisabled();
   });
 
-  it('keeps the server ranking under one headingless list by default', () => {
+  it('keeps the server ranking under one headingless list when sorted by importance', () => {
+    const jotaiStore = getDefaultStore();
+    const previous = jotaiStore.get(chatSortAtom);
+    jotaiStore.set(chatSortAtom, { field: 'importance', direction: 'desc' });
+    try {
+      renderList({});
+
+      expect(screen.queryByRole('heading')).toBeNull();
+      /* The row with the smallest score is first because it is still in the new-chat band: the
+         list shows the key the server ranked it by, not the number under it. */
+      expect(screen.getAllByTestId('convo').map((row) => row.textContent)).toEqual([
+        'Asked once, minutes ago',
+        'Long conversation',
+        'One quick question',
+      ]);
+    } finally {
+      jotaiStore.set(chatSortAtom, previous);
+    }
+  });
+
+  it('lists the most recently active chat first by default', () => {
     renderList({});
 
-    expect(screen.queryByRole('heading')).toBeNull();
-    /* The row with the smallest score is first because it is still in the new-chat band: the
-       list shows the key the server ranked it by, not the number under it. */
-    expect(screen.getAllByTestId('convo').map((row) => row.textContent)).toEqual([
-      'Asked once, minutes ago',
-      'Long conversation',
-      'One quick question',
-    ]);
+    const titles = screen.getAllByTestId('convo').map((row) => row.textContent);
+    expect(titles).toEqual(['Asked once, minutes ago', 'One quick question', 'Long conversation']);
   });
 });
