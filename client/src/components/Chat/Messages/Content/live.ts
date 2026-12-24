@@ -1,4 +1,4 @@
-import { firstErrorLine } from '@librechat/chat';
+import { firstErrorLine, plainThoughtText } from '@librechat/chat';
 import { boundIntentLabel, getToolCallIntent } from '@librechat/chat/react';
 import {
   Constants,
@@ -208,17 +208,20 @@ export const LIVE_REASONING_HOLD_MS = 1000;
  * or a resumed snapshot can move them without starting a new thought.
  */
 function lastReasoningSentence(reasoning: string): string | undefined {
-  const tail = reasoning
-    .slice(-REASONING_TAIL_CHARS)
-    .replace(/^\s*<think>\s*/, '')
-    .replace(/\s*<\/think>\s*$/, '')
-    .trimEnd();
+  /* Markdown is read as words first, so a list number is no sentence mark; a line that ends
+   * (a heading, a list item) ends its sentence. */
+  const tail = plainThoughtText(
+    reasoning
+      .slice(-REASONING_TAIL_CHARS)
+      .replace(/^\s*<think>\s*/, '')
+      .replace(/\s*<\/think>\s*$/, ''),
+  ).trimEnd();
   if (!tail) {
     return undefined;
   }
   /** A Latin mark closes a sentence only when followed by space or the end
    *  of the text, so "3.5" and "v2.1" stay whole; CJK marks need no space. */
-  const boundary = /[.!?](?:\s+|$)|[。！？]\s*/g;
+  const boundary = /[.!?](?:\s+|$)|[。！？]\s*|\n+/g;
   let start = 0;
   let complete: string | undefined;
   for (let match = boundary.exec(tail); match != null; match = boundary.exec(tail)) {

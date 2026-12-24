@@ -10,9 +10,11 @@ import {
   ThinkingButton,
   ThinkingContent,
   ThinkingLabel,
+  ThoughtMarkdown,
   useInViewport,
 } from './Thinking';
 import { toolPanelSpacingClassName, useReasoningDisclosure } from '../../react/parts/disclosure';
+import { plainThoughtText } from '../../core/parts/toolPhrases';
 import useLazyCollapseBody from '../../react/parts/useLazyCollapseBody';
 import { useMessagePartsHost } from '../../react/host';
 import useExpandCollapse from './useExpandCollapse';
@@ -40,7 +42,7 @@ const PEEK_SENTENCES = 4;
 const lastSentences = (text: string): string => {
   /** Stripped here as well as by the disclosures that own the text: the
    *  live card hands the peek a thought straight from the stream, tags on. */
-  const tail = stripThinkTags(text).slice(-1200);
+  const tail = plainThoughtText(stripThinkTags(text).slice(-1200));
   if (!tail) {
     return '';
   }
@@ -321,8 +323,6 @@ export const ReasoningCompact: NamedExoticComponent<ReasoningCompactProps> = mem
   }: ReasoningCompactProps) => {
     const contentId = useId();
     const localize = useLocalize();
-    const { useFontSize } = useMessagePartsHost();
-    const fontSize = useFontSize();
     const [expansionOverride, setIsExpanded] = useAtom(useReasoningDisclosure(partKeyIndex));
     const [defaultExpanded] = useState(showThinking);
     const isExpanded = expansionOverride ?? defaultExpanded;
@@ -458,9 +458,7 @@ export const ReasoningCompact: NamedExoticComponent<ReasoningCompactProps> = mem
                   'border-border-light bg-surface-secondary text-text-secondary relative rounded-lg border p-3',
                 )}
               >
-                <p className={classes('leading-6.5 whitespace-pre-wrap', fontSize)}>
-                  {reasoningText}
-                </p>
+                <ThoughtMarkdown text={reasoningText} />
                 <FloatingThinkingBar
                   isVisible={isBarVisible && isExpanded && !headerInViewport}
                   isExpanded={isExpanded}

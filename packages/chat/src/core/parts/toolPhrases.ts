@@ -424,6 +424,26 @@ export function toolGroupPhrase(calls: ReadonlyArray<string | { name: string }>)
 }
 
 /**
+ * A thought's markdown as the plain words a one-line preview shows: headings, list marks, quotes,
+ * emphasis, code ticks and link syntax go, the words stay.
+ */
+export function plainThoughtText(text: string): string {
+  return (
+    (text ?? '')
+      .replace(/!\[([^\]]*)\]\([^)]*\)/g, '$1')
+      .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
+      /* A link the stream has not closed yet keeps its words too. */
+      .replace(/\[([^\]\n]*)\](?:\([^)\n]*)?$/, '$1')
+      .replace(/\[([^\]\n]*)$/, '$1')
+      .replace(/^[ \t]*#{1,6}[ \t]+/gm, '')
+      .replace(/^[ \t]*>[ \t]?/gm, '')
+      .replace(/^[ \t]*(?:[-*+]|\d+[.)])[ \t]+/gm, '')
+      .replace(/\*\*|__|`|~~/g, '')
+      .replace(/(^|[\s(])[*_](\S(?:[^*_\n]*\S)?)[*_](?=[\s).,;:!?]|$)/gm, '$1$2')
+  );
+}
+
+/**
  * The first sentence of a reasoning block: what a Thoughts row shows beside its icon instead of
  * the bare word.
  */
@@ -432,9 +452,7 @@ export function firstSentence(text: string): string {
   const head = (text ?? '').trimStart().split('\n', 1)[0].trim();
   const titled = /^(?:#{1,6}\s+.+|\*\*[^*]+\*\*)$/.test(head);
   /* Markup reads as noise in a one-line preview: headings, emphasis and code ticks go. */
-  const plain = (titled ? head : (text ?? ''))
-    .replace(/^#{1,6}\s+/gm, '')
-    .replace(/\*\*|__|`/g, '');
+  const plain = plainThoughtText(titled ? head : (text ?? ''));
   const flat = plain.replace(/\s+/g, ' ').trim();
   if (flat === '') {
     return '';
