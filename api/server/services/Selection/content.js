@@ -39,14 +39,22 @@ async function readContentMessage(userId, conversationId, messageId) {
 /** Loads the doc of one piece of content, or null when it is not there any more. */
 async function loadDoc(userId, conversationId, ref) {
   const type = getServerType(ref.type);
-  if (!type || !('message' in ref.container)) {
+  if (!type) {
+    return null;
+  }
+  if ('cad' in ref.container) {
+    /* A cad-mcp model lives in cad-mcp, not in a message. */
+    const doc = await type.load(null, ref.container, localOf(ref), ref.version);
+    return doc ? { doc, message: null, type } : null;
+  }
+  if (!('message' in ref.container)) {
     return null;
   }
   const message = await readContentMessage(userId, conversationId, ref.container.message);
   if (!message) {
     return null;
   }
-  const doc = type.load(message, ref.container, localOf(ref));
+  const doc = await type.load(message, ref.container, localOf(ref));
   return doc ? { doc, message, type } : null;
 }
 
@@ -86,12 +94,21 @@ async function describeSnapshot(userId, conversationId, entries) {
       continue;
     }
     if (!group.loaded) {
-      group.elements.push({ ref: entry.ref, kind: entry.kind, label: entry.label });
+      group.elements.push({
+        ref: entry.ref,
+        kind: entry.kind,
+        ...(entry.noun ? { noun: entry.noun } : {}),
+        label: entry.label,
+      });
       continue;
     }
-    const described = group.loaded.type.describe(group.loaded.doc, entry);
+    const described = await group.loaded.type.describe(group.loaded.doc, entry);
     if (described) {
-      group.elements.push({ ref: { ...entry.ref, version: group.version }, ...described });
+      group.elements.push({
+        ref: { ...entry.ref, version: group.version },
+        noun: entry.noun,
+        ...described,
+      });
     }
   }
   return [...groups.values()].filter((group) => group && group.elements.length > 0);
@@ -104,7 +121,11 @@ function snapshotBlock(groups) {
 
 function snapshotHint(groups) {
   return buildSelectionHint(
-    groups.map((group) => ({ title: group.title, kinds: group.elements.map((one) => one.kind) })),
+    groups.map((group) => ({
+      title: group.title,
+      kinds: group.elements.map((one) => one.kind),
+      nouns: group.elements.map((one) => one.noun),
+    })),
   );
 }
 

@@ -4,6 +4,7 @@
  * contract; nothing here knows a content type.
  */
 import { z } from 'zod';
+import { isCadPath } from './cad';
 
 /** What an element is, in the shared vocabulary (the accessibility tree's role). */
 export const SELECTION_KINDS = ['node', 'edge', 'label', 'region', 'span', 'cell'] as const;
@@ -31,10 +32,11 @@ export type Selector =
   | TextPositionSelector
   | RangeSelector;
 
-/** Where a piece of content lives: an artifact, or a block inside one part of a message. */
+/** Where a piece of content lives: an artifact, a block in a message, or a cad-mcp model. */
 export type SelectionContainer =
   | { artifact: string }
-  | { message: string; part: number; block?: number };
+  | { message: string; part: number; block?: number }
+  | { cad: string };
 
 /** The address of one element: stable within a version, re-anchored across versions. */
 export interface ElementRef {
@@ -49,26 +51,43 @@ export interface ElementProps {
   text?: string;
   colour?: string;
   font?: string;
-  position?: [number, number];
-  size?: [number, number];
+  position?: number[];
+  size?: number[];
+  /** A CAD edge's two faces, by element path. */
+  faces?: string[];
 }
 
 /** An element as the person and the model see it: role (`kind`), name (`label`), value. */
 export interface SelectionElement {
   ref: ElementRef;
   kind: SelectionKind;
+  /** The words the chip says instead of the kind: a CAD `face` is `1 face - bracket`. */
+  noun?: string;
   label: string;
   props: ElementProps;
   rels?: { contains?: string[]; connects?: [string, string] };
+}
+
+/** What became of one selected element after an edit (`selection_after`). */
+export interface SelectionFate {
+  fate: 'preserved' | 'moved' | 'split' | 'replaced' | 'stale';
+  /** The new elements a split or a replaced edge maps to. */
+  parts?: ElementRef[];
+  /** `gone`, `merged`, `split in 2`, `replaced by 4 face(s)`. */
+  note?: string;
 }
 
 /** One stored entry: the address, the label it was chosen under, and whether it went stale. */
 export interface SelectionEntry {
   ref: ElementRef;
   kind: SelectionKind;
+  /** The words the chip says instead of the kind (a CAD `face`, `edge`, `body`, `vertex`). */
+  noun?: string;
   label: string;
   /** The content moved on and the element is gone: shown struck out, never sent as current. */
   stale?: boolean;
+  /** How the newest edit moved this element: split, replaced, moved, gone. */
+  fate?: SelectionFate;
 }
 
 /** A person's selection in one conversation. `rev` grows on every write. */
@@ -128,25 +147,44 @@ const containerSchema = z.union([
       block: z.number().int().min(0).optional(),
     })
     .strict(),
+  z.object({ cad: z.string().min(1).max(200) }).strict(),
 ]);
 
-export const elementRefSchema = z.object({
-  type: z.string().min(1).max(40),
-  container: containerSchema,
-  version: z.number().int().min(0),
-  path: z
-    .string()
-    .min(1)
-    .max(SELECTION_LIMITS.path)
-    .refine((path) => parseElementPath(path) != null, 'path is not [<local>/]<kind>/<id>'),
-  selector: selectorSchema.optional(),
+export const elementRefSchema = z
+  .object({
+    type: z.string().min(1).max(40),
+    container: containerSchema,
+    version: z.number().int().min(0),
+    path: z.string().min(1).max(SELECTION_LIMITS.path),
+    selector: selectorSchema.optional(),
+  })
+  .superRefine((ref, ctx) => {
+    const cad = 'cad' in ref.container;
+    const ok = cad ? isCadPath(ref.path) : parseElementPath(ref.path) != null;
+    if (!ok) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['path'],
+        message: cad
+          ? 'path is not body/<key>[/face|edge|vertex|point/<i>]'
+          : 'path is not [<local>/]<kind>/<id>',
+      });
+    }
+  });
+
+export const selectionFateSchema = z.object({
+  fate: z.enum(['preserved', 'moved', 'split', 'replaced', 'stale']),
+  parts: z.array(elementRefSchema).optional(),
+  note: z.string().max(200).optional(),
 });
 
 export const selectionEntrySchema = z.object({
   ref: elementRefSchema,
   kind: z.enum(SELECTION_KINDS),
+  noun: z.string().max(20).optional(),
   label: z.string().max(SELECTION_LIMITS.label),
   stale: z.boolean().optional(),
+  fate: selectionFateSchema.optional(),
 });
 
 export const selectionWriteSchema = z.object({
@@ -197,6 +235,9 @@ export function containerKey(type: string, container: SelectionContainer): strin
   if ('artifact' in container) {
     return `${type}:a:${container.artifact}`;
   }
+  if ('cad' in container) {
+    return `${type}:c:${container.cad}`;
+  }
   return `${type}:m:${container.message}:${container.part}:${container.block ?? 0}`;
 }
 
@@ -212,6 +253,7 @@ export function refKey(ref: ElementRef): string {
 export interface DescribedElement {
   ref: ElementRef;
   kind: SelectionKind;
+  noun?: string;
   label: string;
   /** The rest of the element's line after its path and label: endpoints, value. */
   detail?: string;
@@ -248,25 +290,36 @@ const clip = (text: string, max: number): string =>
 /** Labels and source lines are the person's content: a run of backticks cannot end the fence. */
 const fenceSafe = (text: string): string => text.replace(/`{3,}/g, (run) => "'".repeat(run.length));
 
+const PLURALS: Record<string, string> = {
+  body: 'bodies',
+  vertex: 'vertices',
+};
+
 const plural = (count: number, one: string): string => {
   if (count === 1) {
     return `1 ${one}`;
   }
-  return `${count} ${one}s`;
+  return `${count} ${PLURALS[one] ?? `${one}s`}`;
 };
 
-/** `2 nodes, 1 edge` from a list of kinds, in first-seen order. */
-export function countKinds(kinds: SelectionKind[]): string {
+/** `2 nodes, 1 edge` from a list of kinds (noun words when every element names one). */
+export function countKinds(kinds: SelectionKind[], nouns?: (string | undefined)[]): string {
+  const words = kinds.map((kind, i) => nouns?.[i] || kind);
   const counts = new Map<string, number>();
-  for (const kind of kinds) {
-    counts.set(kind, (counts.get(kind) ?? 0) + 1);
+  for (const word of words) {
+    counts.set(word, (counts.get(word) ?? 0) + 1);
   }
-  return [...counts].map(([kind, count]) => plural(count, kind)).join(', ');
+  return [...counts].map(([word, count]) => plural(count, word)).join(', ');
 }
 
-/** A chip's words: `2 nodes - login flow`. */
-export function chipText(kinds: SelectionKind[], name: string): string {
-  return `${countKinds(kinds)} - ${name}`;
+/** A chip's words: `2 nodes - login flow`, `4 edges - bracket`. */
+export function chipText(
+  kinds: SelectionKind[],
+  name: string,
+  nouns?: (string | undefined)[],
+): string {
+  const named = nouns && nouns.length === kinds.length && nouns.every(Boolean) ? nouns : undefined;
+  return `${countKinds(kinds, named)} - ${name}`;
 }
 
 /**
@@ -296,7 +349,9 @@ export function buildSelectionBlock(
   };
   for (const group of live) {
     const kinds = group.elements.map((element) => element.kind);
-    if (!push(`selected: ${countKinds(kinds)} in ${group.title} v${group.version}`)) {
+    const nouns = group.elements.map((element) => element.noun);
+    const named = nouns.every(Boolean) ? nouns : undefined;
+    if (!push(`selected: ${countKinds(kinds, named)} in ${group.title} v${group.version}`)) {
       omitted += group.elements.length;
       continue;
     }
@@ -419,6 +474,10 @@ export const selectionEditOpSchema = z
     from: z.string().max(SELECTION_LIMITS.path).optional(),
     to: z.string().max(SELECTION_LIMITS.path).optional(),
     label: z.string().max(SELECTION_LIMITS.label).optional(),
+    /** CAD: the source change cad_edit applies (patch, replace or params). */
+    change: z.record(z.string(), z.unknown()).optional(),
+    /** CAD: the op's arguments (`{r: 2}`, `{param, value}`, `{d: 6}`). */
+    args: z.record(z.string(), z.unknown()).optional(),
   })
   .strict();
 export type SelectionEditOp = z.infer<typeof selectionEditOpSchema>;
@@ -472,14 +531,19 @@ export function outsideSelection(changed: string[], selected: Iterable<string>):
  * The line a held, unattached selection adds to the person's message: enough for the model to
  * know it exists and how to read it, about 25 tokens.
  */
-export function buildSelectionHint(groups: { title: string; kinds: SelectionKind[] }[]): string {
+export function buildSelectionHint(
+  groups: { title: string; kinds: SelectionKind[]; nouns?: (string | undefined)[] }[],
+): string {
   const live = groups.filter((group) => group.kinds.length > 0);
   if (live.length === 0) {
     return '';
   }
   const total = live.reduce((sum, group) => sum + group.kinds.length, 0);
   const what = live
-    .map((group) => `${countKinds(group.kinds)} in ${fenceSafe(clip(group.title, 80))}`)
+    .map((group) => {
+      const named = group.nouns?.every(Boolean) ? group.nouns : undefined;
+      return `${countKinds(group.kinds, named)} in ${fenceSafe(clip(group.title, 80))}`;
+    })
     .join('; ');
   const pronoun = total === 1 ? 'it' : 'them';
   return `[selection: the person has ${what} selected; call ${GET_SELECTION_TOOL} to read ${pronoun} if the request refers to it]`;

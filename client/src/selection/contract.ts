@@ -20,7 +20,11 @@ export type SelectionOp =
   | 'replace'
   | 'add'
   | 'remove'
-  | 'connect';
+  | 'connect'
+  | 'hole'
+  | 'fillet'
+  | 'chamfer'
+  | 'extrude';
 
 /** One version of one piece of content, as a type loads it. */
 export interface SelectableDoc {

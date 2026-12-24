@@ -60,6 +60,7 @@ export * from './types/mutations';
 export * from './types/queries';
 export * from './push';
 export * from './selection';
+export * from './cad';
 export * from './mermaidSource';
 export * from './types/schedules';
 export * from './cadence';
