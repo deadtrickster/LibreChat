@@ -25,6 +25,7 @@ const guardCollabTurn = require('~/server/middleware/validate/collabTurn');
 const AgentController = require('~/server/controllers/agents/request');
 const ResumeController = require('~/server/controllers/agents/resume');
 const addTitle = require('~/server/services/Endpoints/agents/title');
+const { selectionTurn } = require('~/server/services/Selection/turn');
 const { getFiles, getRoleByName } = require('~/models');
 
 const router = express.Router();
@@ -63,6 +64,7 @@ router.use(validateConvoAccess);
 router.use(guardSubagentThreadTurn);
 router.use(guardCollabTurn);
 router.use(buildEndpointOption);
+router.use(selectionTurn);
 
 const controller = async (req, res, next) => {
   await AgentController(req, res, next, initializeClient, addTitle);

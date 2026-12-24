@@ -198,6 +198,7 @@ type Seats = {
   stl: string;
   mermaid: string;
   street: string;
+  mermaidEdited: string;
   proposal: string;
   refused: string;
   refusalComposer: string;
@@ -281,6 +282,24 @@ async function openImageEditor(page: Page, { region, wand }: { region: boolean; 
     await page.getByTestId('image-tool-wand').click();
     await expect(page.getByTestId('image-tolerance')).toBeVisible();
   }
+}
+
+/**
+ * A diagram the model edited past the selection: the version strip at v2 with the
+ * `also changed` note and Undo.
+ */
+async function editedDiagramChat(s: Session): Promise<string> {
+  const id = await startChat(s, 'draw the flow e2e-mermaid');
+  const { page } = s;
+  await expect(page.getByRole('img', { name: 'Mermaid diagram' }).first()).toBeVisible({
+    timeout: 45_000,
+  });
+  await page.getByTestId('mermaid-select-toggle').first().click();
+  await page.locator('[data-sel-path="node/Check"]').first().click();
+  await expect(page.getByTestId('selection-chip')).toContainText('1 node');
+  await send(page, 'make this red sel-e2e-also');
+  await waitForAnswer(s, id, 'also changed: e2e done', 60_000);
+  return id;
 }
 
 /** Open (or close) the one tool row's output; the row's click toggles it. */
@@ -698,6 +717,19 @@ const FEATURES: Feature[] = [
     layers: chatLayers,
   },
   {
+    id: 'mermaid-edited',
+    chat: 'mermaidEdited',
+    arrange: async (page) => {
+      await expect(page.getByTestId('also-changed').first()).toBeVisible({ timeout: 30_000 });
+    },
+    surface: (page) =>
+      page
+        .getByTestId('message-body')
+        .filter({ has: page.getByTestId('version-strip') })
+        .last(),
+    layers: chatLayers,
+  },
+  {
     id: 'selection-chips',
     chat: 'mermaid',
     arrange: (page) => selectTwoNodes(page, true),
@@ -1071,6 +1103,7 @@ test.beforeAll(async ({ browser }) => {
   });
   made.mermaid = await startChat(s, 'draw the flow e2e-mermaid');
   made.street = await startChat(s, 'draw e2e-street', { until: 'Tool finished' });
+  made.mermaidEdited = await editedDiagramChat(s);
   made.proposal = await startChat(s, 'write the commit message e2e-proposal', {
     until: 'Edit it, or press Done',
   });

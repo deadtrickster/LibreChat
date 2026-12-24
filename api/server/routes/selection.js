@@ -9,6 +9,8 @@ const { logger } = require('@librechat/data-schemas');
 const { requireJwtAuth } = require('~/server/middleware');
 const Selection = require('~/server/services/Selection');
 const Collab = require('~/server/services/Collab');
+const { readContentMessage } = require('~/server/services/Selection/content');
+const { restoreVersion, SelectionEditError } = require('~/server/services/Selection/edit');
 
 const router = express.Router({ mergeParams: true });
 router.use(requireJwtAuth);
@@ -43,7 +45,7 @@ const handle = (work) => async (req, res) => {
     const selection = await work(req);
     res.json(selection);
   } catch (error) {
-    if (error instanceof Selection.SelectionError) {
+    if (error instanceof Selection.SelectionError || error instanceof SelectionEditError) {
       return res.status(error.status).json({ error: error.message });
     }
     logger.error('[selection] request failed', error);
@@ -76,6 +78,37 @@ router.delete(
     announce(req, selection);
     return selection;
   }),
+);
+
+/** The versions one message keeps of its diagrams and proposals, reloaded after an edit. */
+router.get(
+  '/:conversationId/content/:messageId',
+  handle(async (req) => {
+    const message = await readContentMessage(
+      userIdOf(req),
+      req.params.conversationId,
+      req.params.messageId,
+    );
+    if (!message) {
+      throw new SelectionEditError('message not found', 404);
+    }
+    const metadata = message.metadata ?? {};
+    return {
+      messageId: message.messageId,
+      metadata: { mermaidVersions: metadata.mermaidVersions, proposals: metadata.proposals },
+    };
+  }),
+);
+
+/** Restore or Undo: an older version of a diagram becomes the newest. */
+router.post(
+  '/:conversationId/restore',
+  handle((req) =>
+    restoreVersion(userIdOf(req), req.params.conversationId, {
+      target: req.body?.target,
+      version: req.body?.version,
+    }),
+  ),
 );
 
 module.exports = router;
