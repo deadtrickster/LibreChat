@@ -884,7 +884,7 @@ function SessionChips({
               <ChipButton
                 testId="letibot-priority-chip"
                 label={priorityAria}
-                value={priorityText}
+                display={{ kind: 'value', text: priorityText }}
                 open={openMenu === 'priority'}
                 busy={priority.picking}
               />
