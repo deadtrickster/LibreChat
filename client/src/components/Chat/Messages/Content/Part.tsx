@@ -675,7 +675,7 @@ const renderers: PartRenderers = {
               )}
             />
           ) : (
-            <MessageTextSurface text={text} enabled={!showCursor}>
+            <MessageTextSurface text={text}>
               <LetibotMessage
                 text={text}
                 isLatestMessage={isLast}
