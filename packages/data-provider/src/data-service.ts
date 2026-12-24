@@ -3285,3 +3285,29 @@ export const putSelection = (
 
 export const clearSelection = (conversationId: string): Promise<TSelection> =>
   request.delete(endpoints.selection(conversationId));
+
+/** The versions a message keeps of its diagrams and proposals, after an edit landed. */
+/** The person's own edit of a fence as its next version: `{ target, base_version, text }`. */
+export const saveSelectionVersion = (
+  conversationId: string,
+  body: { target: string; base_version: number; text: string },
+): Promise<{ target: string; version: number }> =>
+  request.post(`${endpoints.selection(conversationId)}/save`, body);
+
+export const putSelectionSettings = (
+  conversationId: string,
+  settings: { askEdits: boolean },
+): Promise<TSelection> => request.put(`${endpoints.selection(conversationId)}/settings`, settings);
+
+export const getSelectionContent = (
+  conversationId: string,
+  messageId: string,
+): Promise<{ messageId: string; metadata: Record<string, unknown> }> =>
+  request.get(endpoints.selectionContent(conversationId, messageId));
+
+/** Restore (or Undo): an older version copied forward as the newest. */
+export const restoreSelectionVersion = (
+  conversationId: string,
+  body: { target: string; version: number },
+): Promise<{ target: string; version: number; restoredFrom: number }> =>
+  request.post(endpoints.selectionRestore(conversationId), body);

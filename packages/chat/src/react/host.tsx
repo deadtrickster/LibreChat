@@ -242,8 +242,8 @@ export type MessagePartsImageProps = {
   className?: string;
   width?: number;
   height?: number;
-  /** The bytes could not be read: the caller says so in the item's place instead of a broken frame. */
-  onError?: () => void;
+  /** The stored file behind the picture, when it has one. */
+  fileId?: string;
 };
 
 /** A source the browser can load: empty while the bytes are on their way, `failed` when refused. */

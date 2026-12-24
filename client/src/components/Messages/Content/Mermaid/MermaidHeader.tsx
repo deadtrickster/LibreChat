@@ -31,6 +31,9 @@ interface MermaidHeaderProps {
 const iconBtnClass =
   'flex items-center justify-center rounded-lg p-1.5 touch:size-10 text-text-secondary transition-colors hover:bg-surface-hover hover:text-text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus-subtle';
 
+/** Narrow screens are touched: every header button is a 40px target there. */
+const touchTarget = 'max-md:min-h-10 max-md:min-w-10';
+
 const MermaidHeader: React.FC<MermaidHeaderProps> = memo(
   ({
     className,
@@ -96,7 +99,7 @@ const MermaidHeader: React.FC<MermaidHeaderProps> = memo(
                   data-testid="mermaid-select-toggle"
                   className={cn(
                     iconBtnClass,
-                    'max-md:min-h-10 max-md:min-w-10',
+                    touchTarget,
                     selectMode && 'bg-surface-active text-text-primary',
                   )}
                   onClick={onToggleSelect}
@@ -114,7 +117,7 @@ const MermaidHeader: React.FC<MermaidHeaderProps> = memo(
                   ref={expandButtonRef}
                   type="button"
                   aria-label={expandLabel ?? localize('com_ui_expand')}
-                  className={iconBtnClass}
+                  className={cn(iconBtnClass, touchTarget)}
                   onClick={onExpand}
                 >
                   <Expand className="h-4 w-4" aria-hidden="true" />
@@ -127,6 +130,7 @@ const MermaidHeader: React.FC<MermaidHeaderProps> = memo(
               svg={exportSvg}
               dimensions={exportDimensions}
               filename={exportFilename}
+              buttonClassName={touchTarget}
             />
           )}
           <TooltipAnchor
@@ -137,7 +141,7 @@ const MermaidHeader: React.FC<MermaidHeaderProps> = memo(
                 type="button"
                 aria-label={toggleLabel}
                 aria-pressed={showCode}
-                className={iconBtnClass}
+                className={cn(iconBtnClass, touchTarget)}
                 onClick={handleToggleCode}
               >
                 <MorphIcon icon={showCode ? Eye : Code2} className="h-4 w-4" />
@@ -149,7 +153,7 @@ const MermaidHeader: React.FC<MermaidHeaderProps> = memo(
             isCopied={isCopied}
             iconOnly
             onClick={handleCopy}
-            className="touch:size-10"
+            className={touchTarget}
           />
         </div>
       </div>

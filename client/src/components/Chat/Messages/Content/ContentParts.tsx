@@ -7,7 +7,7 @@ import WorkspaceChanges from './Parts/WorkspaceChanges';
 import EditContentParts from './EditContentParts';
 import Sources from '~/components/Web/Sources';
 import ToolCallGroup from './ToolCallGroup';
-import { FileDiffRevealProvider } from './Parts/FileDiff';
+import { SelectionEditEchoes } from '~/selection/SelectionEditEcho';
 import { blocksLiveFold } from './live';
 import Part from './Part';
 
@@ -1552,6 +1552,8 @@ const ContentParts = memo(function ContentParts(props: ContentPartsProps) {
   const media = useMemo(() => ({ attachmentsByName }), [attachmentsByName]);
   return (
     <MessageContext.Provider value={messageContext}>
+      {/* Tool rows inside a folded phase never mount; an edit still moves its diagram. */}
+      <SelectionEditEchoes content={props.content} conversationId={conversationId} />
       <MediaContext.Provider value={media}>
         <ReasoningDisclosureContext.Provider value={reasoningDisclosures}>
           <ToolDisclosureContext.Provider value={toolDisclosures}>
@@ -1564,12 +1566,10 @@ const ContentParts = memo(function ContentParts(props: ContentPartsProps) {
               {appContent ?? (
                 <MCPAppSuppressionContext.Provider value={suppressedAppAttachments}>
                   <SoleToolContext.Provider value={undefined}>
-                    <FileDiffRevealProvider>
-                      <ContentPartsBody
-                        {...props}
-                        resumeAuthors={props.resumeAuthors ?? messageContent.resumeAuthors}
-                      />
-                    </FileDiffRevealProvider>
+                    <ContentPartsBody
+                      {...props}
+                      resumeAuthors={props.resumeAuthors ?? messageContent.resumeAuthors}
+                    />
                   </SoleToolContext.Provider>
                 </MCPAppSuppressionContext.Provider>
               )}

@@ -271,6 +271,10 @@ type Seats = {
   elsewhere: string;
   stl: string;
   mermaid: string;
+  street: string;
+  svg: string;
+  mermaidEdited: string;
+  proposal: string;
   refused: string;
   refusalComposer: string;
   noReply: string;
@@ -321,28 +325,125 @@ async function selectTwoNodes(page: Page, attach: boolean) {
   await page.mouse.move(0, 0);
 }
 
-/** The run's group: its header and, opened, its rail of rows and thoughts. */
-const toolGroup = (page: Page) => page.locator('[data-fold-root]').first();
-
-/** The chat's tool detail level, stored as its own control stores it, then the page re-read. */
-async function setToolDetail(page: Page, level: 'native' | 'detailed' | 'raw') {
-  const id = conversationId(page);
-  await page.evaluate(
-    ([chat, chosen]) =>
-      localStorage.setItem('toolVerbosityByChat', JSON.stringify({ [chat]: chosen })),
-    [id, level],
-  );
-  await page.reload();
-  await expect(page.getByTestId('text-input')).toBeVisible();
-  const button = toolGroup(page).locator('button').first();
-  await expect(button).toHaveAttribute('aria-expanded', level === 'native' ? 'false' : 'true');
+/**
+ * The street chat's picture with its editor open, from a clean selection. `region` drags a
+ * rectangle around the car first; `wand` leaves the wand tool and its slider showing.
+ */
+async function openImageEditor(page: Page, { region, wand }: { region: boolean; wand: boolean }) {
+  const picture = page.getByRole('button', { name: /^View .* in dialog$/ }).last();
+  await picture.scrollIntoViewIfNeeded();
+  await expect
+    .poll(() =>
+      picture
+        .locator('img')
+        .first()
+        .evaluate((img: HTMLImageElement) => img.naturalWidth),
+    )
+    .toBeGreaterThan(0);
+  const clear = page.getByTestId('selection-chip-clear');
+  while ((await clear.count()) > 0) {
+    await clear.first().click();
+    await page.waitForTimeout(200);
+  }
+  await page.getByTestId('image-select-open').last().click();
+  const box = page.getByTestId('image-select-box');
+  await expect(box).toBeVisible();
+  if (region) {
+    await page.getByTestId('image-tool-rect').click();
+    const b = (await box.boundingBox())!;
+    /* The car: 200,180 120x60 on the 480x300 street. */
+    const at = (x: number, y: number): [number, number] => [
+      b.x + (x / 480) * b.width,
+      b.y + (y / 300) * b.height,
+    ];
+    await page.mouse.move(...at(190, 170));
+    await page.mouse.down();
+    await page.mouse.move(...at(330, 250), { steps: 6 });
+    await page.mouse.up();
+    await expect(page.getByTestId('image-select-label')).toContainText('region');
+  }
+  if (wand) {
+    await page.getByTestId('image-tool-wand').click();
+    await expect(page.getByTestId('image-tolerance')).toBeVisible();
+  }
 }
 
-/** The tool detail levels: the header's own menu on a wide screen, the overflow menu on a phone. */
-async function openToolDetail(page: Page) {
-  const button = page.getByTestId('tool-detail-button');
-  if (await button.isVisible().catch(() => false)) {
-    await button.click();
+/**
+ * A diagram the model edited past the selection: the version strip at v2 with the
+ * `also changed` note and Undo.
+ */
+async function editedDiagramChat(s: Session): Promise<string> {
+  const id = await startChat(s, 'draw the flow e2e-mermaid');
+  const { page } = s;
+  await expect(page.getByRole('img', { name: 'Mermaid diagram' }).first()).toBeVisible({
+    timeout: 45_000,
+  });
+  await page.getByTestId('mermaid-select-toggle').first().click();
+  await page.locator('[data-sel-path="node/Check"]').first().click();
+  await expect(page.getByTestId('selection-chip')).toContainText('1 node');
+  await send(page, 'make this red sel-e2e-also');
+  await waitForAnswer(s, id, 'also changed: e2e done', 60_000);
+  return id;
+}
+
+/**
+ * The street picture's edit dialog with one tool chosen. Recolour also taps the sky, so its
+ * options row carries the hint, swatches, slider, lightness and Apply: the widest it gets.
+ */
+async function openImageEdit(page: Page, tool: 'recolour' | 'pen') {
+  const picture = page.getByRole('button', { name: /^View .* in dialog$/ }).last();
+  await picture.scrollIntoViewIfNeeded();
+  await expect
+    .poll(() =>
+      picture
+        .locator('img')
+        .first()
+        .evaluate((img: HTMLImageElement) => img.naturalWidth),
+    )
+    .toBeGreaterThan(0);
+  await page.getByTestId('image-edit-open').last().click();
+  const box = page.getByTestId('image-edit-box');
+  await expect(box).toBeVisible();
+  await page.getByTestId(`image-edit-tool-${tool}`).click();
+  if (tool === 'recolour') {
+    /* The options row may wrap to a second line and shrink the stage; tap where the box settled. */
+    await page.waitForTimeout(300);
+    const b = (await box.boundingBox())!;
+    await page.mouse.click(b.x + b.width * 0.1, b.y + b.height * 0.05);
+    await expect(page.getByTestId('image-edit-recolour-apply')).toBeEnabled();
+  }
+  /* The rows move once a tool is picked; a pointer left there reads as a hover. */
+  await page.mouse.move(0, 0);
+}
+
+/**
+ * The street picture with a model edit waiting as a proposal: the car selected and a replace
+ * asked as a proposal, once; later rows find the card already there.
+ */
+async function openImageProposal(page: Page) {
+  const card = page.getByTestId('image-proposal');
+  if ((await card.count()) === 0) {
+    if ((await page.getByTestId('selection-chip').count()) === 0) {
+      await openImageEditor(page, { region: true, wand: false });
+      await page.getByTestId('image-select-done').click();
+    }
+    await send(page, 'replace the car with a bicycle sel-e2e-propose');
+    await expect(card).toBeVisible({ timeout: 60_000 });
+  }
+  await card.scrollIntoViewIfNeeded();
+  await page.mouse.move(0, 0);
+}
+
+/** Open (or close) the one tool row's output; the row's click toggles it. */
+async function setToolExpanded(page: Page, expanded: boolean) {
+  const tool = page.getByTestId('letibot-tool').first();
+  const output = tool.locator('pre').last();
+  const isExpanded = await output.isVisible().catch(() => false);
+  if (isExpanded !== expanded) {
+    await tool.getByTestId('tool-call').click();
+  }
+  if (expanded) {
+    await expect(output).toBeVisible();
   } else {
     await page.getByTestId('header-overflow-menu').click();
   }
@@ -1466,6 +1567,146 @@ const FEATURES: Feature[] = [
     layers: chatLayers,
   },
   {
+    id: 'proposal-view',
+    chat: 'proposal',
+    surface: (page) => page.getByTestId('proposal-card').last(),
+    layers: chatLayers,
+  },
+  {
+    id: 'proposal-edit',
+    chat: 'proposal',
+    // The editor open on a longer draft: prose wraps in the monospace commit editor and the
+    // buttons stay on screen.
+    arrange: async (page) => {
+      const card = page.getByTestId('proposal-card').last();
+      await card.getByTestId('proposal-edit').click();
+      await card
+        .getByTestId('proposal-editor')
+        .fill(
+          `Keep the return path through login\n\n${BODY_200}\n\nRefs: #12, signed-off-by the release checklist owner`,
+        );
+      await expect(card.getByTestId('proposal-done')).toBeVisible();
+    },
+    surface: (page) => page.getByTestId('proposal-card').last(),
+    layers: chatLayers,
+  },
+  {
+    id: 'mermaid-selected',
+    chat: 'mermaid',
+    arrange: (page) => selectTwoNodes(page, false),
+    surface: (page) => page.getByTestId('message-body').last(),
+    layers: chatLayers,
+  },
+  {
+    id: 'mermaid-edited',
+    chat: 'mermaidEdited',
+    arrange: async (page) => {
+      await expect(page.getByTestId('also-changed').first()).toBeVisible({ timeout: 30_000 });
+    },
+    surface: (page) =>
+      page
+        .getByTestId('message-body')
+        .filter({ has: page.getByTestId('version-strip') })
+        .last(),
+    layers: chatLayers,
+  },
+  {
+    id: 'selection-chips',
+    chat: 'mermaid',
+    arrange: (page) => selectTwoNodes(page, true),
+    surface: (page) => page.getByTestId('selection-bar'),
+    layers: (page) => [header(page), island(page), composer(page)],
+  },
+  {
+    id: 'image-selected',
+    chat: 'street',
+    // A region outlined on the inline picture, the editor closed again.
+    arrange: async (page) => {
+      await openImageEditor(page, { region: true, wand: false });
+      await page.getByTestId('image-select-done').click();
+      await expect(page.getByTestId('image-selection-outline').last()).toBeVisible();
+      await page.mouse.move(0, 0);
+    },
+    // The picture with its outline, Select and version strip; the tool row above is not this row's.
+    surface: (page) => page.getByTestId('chat-image').last(),
+    layers: chatLayers,
+  },
+  {
+    id: 'image-select-toolbar',
+    chat: 'street',
+    // The editor's tools with the wand's slider and a region's label: the widest the row gets.
+    arrange: (page) => openImageEditor(page, { region: true, wand: true }),
+    surface: (page) => page.getByTestId('image-select-toolbar'),
+  },
+  {
+    id: 'image-proposal',
+    chat: 'street',
+    // The proposal card under the picture: Before and After, Accept, Edit, Reject.
+    arrange: openImageProposal,
+    surface: (page) => page.getByTestId('image-proposal'),
+    layers: chatLayers,
+  },
+  {
+    id: 'image-ask-edits',
+    chat: 'street',
+    // The selection bar with a picture region: the chip and Ask before edits.
+    arrange: openImageProposal,
+    surface: (page) => page.getByTestId('selection-bar'),
+    layers: chatLayers,
+  },
+  {
+    id: 'svg-card',
+    chat: 'svg',
+    // The drawing card in select mode with the sun picked: header, drawing, chip bar.
+    arrange: async (page) => {
+      const card = page.getByTestId('svg-card').first();
+      await card.scrollIntoViewIfNeeded();
+      if ((await card.getByTestId('svg-select').getAttribute('aria-pressed')) !== 'true') {
+        await card.getByTestId('svg-select').click();
+      }
+      if ((await page.getByTestId('selection-chip').count()) === 0) {
+        await card.locator('[data-sel-path="node/sun"]').click();
+      }
+      await page.mouse.move(0, 0);
+    },
+    surface: (page) => page.getByTestId('svg-card').first(),
+    layers: chatLayers,
+  },
+  {
+    id: 'svg-edit-tools',
+    chat: 'svg',
+    // The editor with the sun picked and Fill open: the swatch row at its widest.
+    arrange: async (page) => {
+      await page.getByTestId('svg-card').first().getByTestId('svg-edit-open').click();
+      await page.getByTestId('svg-edit-stage').locator('[data-sel-path="node/sun"]').click();
+      await page.getByTestId('svg-edit-fill').click();
+      await page.mouse.move(0, 0);
+    },
+    surface: (page) => page.getByTestId('svg-edit-dialog'),
+  },
+  {
+    id: 'image-edit-recolour',
+    chat: 'street',
+    // The edit dialog: header, tools with their names, recolour's options after a tap.
+    arrange: (page) => openImageEdit(page, 'recolour'),
+    surface: (page) => page.getByTestId('image-edit-dialog'),
+    allowScroll: (page) => [
+      page.getByTestId('image-edit-tools'),
+      page.getByTestId('image-edit-options'),
+    ],
+  },
+  {
+    id: 'image-edit-pen',
+    chat: 'street',
+    // The pen's swatches and widths: the 40px targets a phone needs in one row.
+    arrange: (page) => openImageEdit(page, 'pen'),
+    surface: (page) => page.getByTestId('image-edit-dialog'),
+    allowScroll: (page) => [
+      page.getByTestId('image-edit-tools'),
+      page.getByTestId('image-edit-options'),
+    ],
+  },
+  {
     id: 'refused-row',
     chat: 'refused',
     live: true,
@@ -1576,6 +1817,36 @@ const FEATURES: Feature[] = [
     cards: {},
     arrange: (page) => settleMedia(page),
     surface: (page) => page.getByTestId('attachment-images').first(),
+    layers: chatLayers,
+  },
+  {
+    id: 'media-image-selected',
+    chat: 'mediaImage',
+    live: true,
+    cards: {},
+    // A session's picture with a region drawn on it in the editor, which is closed again.
+    arrange: async (page) => {
+      await settleMedia(page);
+      const clear = page.getByTestId('selection-chip-clear');
+      while ((await clear.count()) > 0) {
+        await clear.first().click();
+        await page.waitForTimeout(200);
+      }
+      const frame = page.getByTestId('letibot-media-image-frame').first();
+      await frame.hover();
+      await frame.getByTestId('image-select-open').click();
+      await page.getByTestId('image-tool-rect').click();
+      const b = (await page.getByTestId('image-select-box').boundingBox())!;
+      await page.mouse.move(b.x + b.width * 0.25, b.y + b.height * 0.25);
+      await page.mouse.down();
+      await page.mouse.move(b.x + b.width * 0.6, b.y + b.height * 0.7, { steps: 5 });
+      await page.mouse.up();
+      await expect(page.getByTestId('image-select-label')).toContainText('region');
+      await page.getByTestId('image-select-done').click();
+      await expect(frame.getByTestId('image-selection-outline')).toBeVisible();
+      await page.mouse.move(0, 0);
+    },
+    surface: (page) => page.getByTestId('letibot-tool-media').first(),
     layers: chatLayers,
   },
   {
@@ -2356,6 +2627,9 @@ test.beforeAll(async ({ browser }) => {
     until: 'Tool finished',
   });
   made.mermaid = await startChat(s, 'draw the flow e2e-mermaid');
+  made.street = await startChat(s, 'draw e2e-street', { until: 'Tool finished' });
+  made.svg = await startChat(s, 'draw a logo e2e-svg', { until: 'Here is the logo' });
+  made.mermaidEdited = await editedDiagramChat(s);
   made.proposal = await startChat(s, 'write the commit message e2e-proposal', {
     until: 'Edit it, or press Done',
   });

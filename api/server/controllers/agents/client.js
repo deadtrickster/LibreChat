@@ -317,6 +317,7 @@ const { getAccessibleMCPServers } = require('~/server/services/MCP');
 const BaseClient = require('~/app/clients/BaseClient');
 const { getMCPManager, getMCPServersRegistry } = require('~/config');
 const db = require('~/models');
+const { createSelectionTools } = require('~/server/services/Selection/tools');
 
 const loadAgent = (params) =>
   loadAgentFn(params, {
@@ -4498,20 +4499,11 @@ class AgentClient extends BaseClient {
         const activityHandlers =
           activityPhase?.handlers(offsetHandlers) ??
           (activityLabel ? createAssistantPhaseStampingHandlers(offsetHandlers) : offsetHandlers);
-        const loopPromise = createRunLoop({
-          agentUsage: this.options.agentUsage,
-          sessionSpend,
-          onSkillPrimed: this.options.onSkillPrimed,
-          sdkModelHost: this.options.req?.app?.locals?.sdkModelHost,
-          sdkFiles: this.options.sdkFiles,
-          ...createA2ARunOptions(this.options, {
-            rows: this.branchRows,
-            contextMeta: this.contextMeta,
-            onContext: () => void this.publishRunContextMeta({ live: true }),
-          }),
-          grantExecution: runGrant,
-          recordGrantDenial: createScheduledMCPPolicyRecorder(
-            scheduleExecution(getMCPRequestContext(this.options.req)),
+        const createRunPromise = createRun({
+          hostGraphTools: createSelectionTools(this.options.req),
+          scheduledMCPExecution: getScheduleMCPExecution(getMCPRequestContext(this.options.req)),
+          recordScheduledMCPDenial: createScheduledMCPPolicyRecorder(
+            getScheduleMCPExecution(getMCPRequestContext(this.options.req)),
             {
               streamId,
               jobCreatedAt: this.jobCreatedAt,
@@ -5303,12 +5295,8 @@ class AgentClient extends BaseClient {
       const activityHandlers =
         activityPhase?.handlers(offsetHandlers) ??
         (activityLabel ? createAssistantPhaseStampingHandlers(offsetHandlers) : offsetHandlers);
-      const loop = await createRunLoop({
-        sdkModelHost: this.options.req?.app?.locals?.sdkModelHost,
-        sdkFiles: this.options.sdkFiles,
-        ...createA2ARunOptions(this.options, {
-          onContext: () => void this.publishRunContextMeta({ live: true }),
-        }),
+      run = await createRun({
+        hostGraphTools: createSelectionTools(this.options.req),
         sdkResumeState: { content: seedContent, steps: runSteps },
         grantExecution: grantExecution(getMCPRequestContext(this.options.req)),
         recordGrantDenial: createScheduledMCPPolicyRecorder(

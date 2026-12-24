@@ -9,6 +9,10 @@ import { useGalleryMedia, useGalleryOpenStl } from '~/Providers/MediaGalleryCont
 import { cn, toAbsoluteFilePath } from '~/utils';
 import { useMediaSrc } from '~/hooks/useMediaSrc';
 import useLocalize from '~/hooks/useLocalize';
+import { useImageSelection } from '~/selection/image/useImageSelection';
+import type { ImageSelectionView } from '~/selection/image/useImageSelection';
+import { useMessageContext } from '~/Providers/MessageContext';
+import { isRouted } from '~/selection/store';
 
 /** Max display height for chat images (Tailwind JIT class) */
 export const IMAGE_MAX_H = 'max-h-[45vh]' as const;
@@ -30,16 +34,7 @@ function computeHeightStyle(w: number, h: number): React.CSSProperties {
   return { height: `min(45vh, ${(h / w) * 100}vw, ${(h / w) * IMAGE_MAX_W_PX}px)` };
 }
 
-const Image = ({
-  imagePath,
-  altText,
-  className,
-  alignRight = false,
-  args,
-  width,
-  height,
-  onError,
-}: {
+type ImageProps = {
   imagePath: string;
   altText: string;
   className?: string;
@@ -53,9 +48,48 @@ const Image = ({
   };
   width?: number;
   height?: number;
-  /** The bytes could not be read: the caller says so in the item's place. */
-  onError?: () => void;
-}) => {
+  /** The stored file behind the picture: its id names it as selectable content. */
+  fileId?: string;
+};
+
+const NO_SELECTION: ImageSelectionView = {
+  enabled: false,
+  displaySrc: '',
+  outlines: null,
+  selectButton: null,
+  strip: null,
+  editor: null,
+  onImageClick: () => false,
+  onImageLoad: () => undefined,
+  tapSelects: false,
+};
+
+/** A picture in a chat can be selected; one anywhere else (a composer preview) cannot. */
+const Image = (props: ImageProps) => {
+  const { conversationId } = useMessageContext();
+  return isRouted(conversationId) ? (
+    <SelectableImage {...props} />
+  ) : (
+    <ImageView {...props} selectable={NO_SELECTION} />
+  );
+};
+
+function SelectableImage(props: ImageProps) {
+  const src = useMemo(() => toAbsoluteFilePath(props.imagePath, apiBaseUrl()), [props.imagePath]);
+  const selectable = useImageSelection({ src, alt: props.altText, fileId: props.fileId });
+  return <ImageView {...props} selectable={selectable} />;
+}
+
+const ImageView = ({
+  imagePath,
+  altText,
+  className,
+  alignRight = false,
+  args,
+  width,
+  height,
+  selectable,
+}: ImageProps & { selectable: ImageSelectionView }) => {
   const [isOpen, setIsOpen] = useState(false);
   const [galleryIndex, setGalleryIndex] = useState(0);
   /** Bumped when this instance's picture lands: the painted set is a cache, so the box has to hear
@@ -110,7 +144,9 @@ const Image = ({
     }
   }, []);
 
-  const downloadImage = () => downloadSrc(src || absoluteImageUrl, altText);
+  const shownUrl = selectable.displaySrc || absoluteImageUrl;
+
+  const downloadImage = () => downloadSrc(shownUrl, altText);
 
   /** The clicked image opens the conversation's gallery; an image outside a
    *  conversation (composer, preview) opens alone. */
@@ -121,34 +157,32 @@ const Image = ({
   const dialogItems = useMemo(() => {
     const entries: GalleryMediaItem[] =
       galleryPosition >= 0 ? gallery : [{ src: absoluteImageUrl, alt: altText }];
-    return entries.map<DialogImageEntry>((item) => {
-      const own = item.src === absoluteImageUrl;
-      return {
-        src: own && src ? src : item.src,
-        alt: own ? altText : item.alt,
-        /* A model slide's picture is its thumbnail: the viewer carries the real download. */
-        download: item.stl
-          ? null
-          : () => downloadSrc(own && src ? src : item.src, item.alt || altText),
-        args: own ? args : undefined,
-        action: item.stl
-          ? {
-              label: localize('com_ui_stl_open_viewer'),
-              onClick: () => openStl(item.stl as Partial<TFile>),
-            }
-          : undefined,
-      };
-    });
+    return entries.map<DialogImageEntry>((item) => ({
+      src: item.src === absoluteImageUrl ? shownUrl : item.src,
+      alt: item.src === absoluteImageUrl ? altText : item.alt,
+      /* A model slide's picture is its thumbnail: the viewer carries the real download. */
+      download: item.stl
+        ? null
+        : () =>
+            downloadSrc(item.src === absoluteImageUrl ? shownUrl : item.src, item.alt || altText),
+      args: item.src === absoluteImageUrl ? args : undefined,
+      action: item.stl
+        ? {
+            label: localize('com_ui_stl_open_viewer'),
+            onClick: () => openStl(item.stl as Partial<TFile>),
+          }
+        : undefined,
+    }));
   }, [
     gallery,
     galleryPosition,
     absoluteImageUrl,
+    shownUrl,
     altText,
     args,
     downloadSrc,
     localize,
     openStl,
-    src,
   ]);
 
   const openGallery = () => {
@@ -168,47 +202,59 @@ const Image = ({
   const showSkeleton = hasDimensions && (!inView || !paintedUrls.has(absoluteImageUrl));
 
   return (
-    <div className={alignRight ? 'ms-auto' : undefined}>
-      <button
-        ref={triggerRef}
-        type="button"
-        aria-label={`View ${altText} in dialog`}
-        aria-haspopup="dialog"
-        onClick={openGallery}
-        className={cn(
-          'border-border-light text-text-secondary-alt relative mt-1 w-full max-w-lg cursor-pointer overflow-hidden rounded-lg border shadow-md transition-shadow',
-          'focus-visible:ring-text-primary focus-visible:ring-offset-surface-primary focus:outline-hidden focus-visible:ring-2 focus-visible:ring-offset-2',
-          className,
-        )}
-        style={heightStyle}
-      >
-        {showSkeleton && <Skeleton className="absolute inset-0" aria-hidden="true" />}
-        <img
-          alt={altText}
-          src={inView && src ? src : undefined}
-          onLoad={() => {
-            paintedUrls.add(absoluteImageUrl);
-            setPainted((count) => count + 1);
+    <div className={alignRight ? 'ms-auto' : undefined} data-testid="chat-image">
+      <div className="group relative w-full max-w-lg">
+        <button
+          ref={triggerRef}
+          type="button"
+          aria-label={`View ${altText} in dialog`}
+          aria-haspopup="dialog"
+          onClick={(event) => {
+            if (!selectable.onImageClick(event)) {
+              openGallery();
+            }
           }}
-          onError={onError}
           className={cn(
-            'relative block text-transparent',
-            hasDimensions
-              ? 'size-full object-contain'
-              : cn('h-auto w-auto max-w-full', IMAGE_MAX_H),
+            'border-border-light text-text-secondary-alt relative mt-1 w-full max-w-lg cursor-pointer overflow-hidden rounded-lg border shadow-md transition-shadow',
+            /* An outline, not a ring: the ring's shadow merged into the card's own and did not show. */
+            'focus-visible:outline-focus-subtle focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2',
+            className,
           )}
-        />
-      </button>
+          style={heightStyle}
+        >
+          {showSkeleton && <Skeleton className="absolute inset-0" aria-hidden="true" />}
+          <span className={cn('relative block', hasDimensions ? 'size-full' : 'w-fit max-w-full')}>
+            <img
+              alt={altText}
+              src={shownUrl}
+              onLoad={(event) => {
+                paintedUrls.add(absoluteImageUrl);
+                selectable.onImageLoad(event);
+              }}
+              className={cn(
+                'relative block text-transparent',
+                hasDimensions
+                  ? 'size-full object-contain'
+                  : cn('h-auto w-auto max-w-full', IMAGE_MAX_H),
+              )}
+            />
+            {selectable.outlines}
+          </span>
+        </button>
+        {selectable.selectButton}
+      </div>
+      {selectable.strip}
       <DialogImage
         isOpen={isOpen}
         onOpenChange={setIsOpen}
-        src={absoluteImageUrl}
+        src={shownUrl}
         downloadImage={downloadImage}
         args={args}
         triggerRef={triggerRef}
         items={dialogItems}
         index={galleryIndex}
       />
+      {selectable.editor}
     </div>
   );
 };

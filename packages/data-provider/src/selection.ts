@@ -69,6 +69,8 @@ export interface SelectionEntry {
   label: string;
   /** The content moved on and the element is gone: shown struck out, never sent as current. */
   stale?: boolean;
+  /** An edit changed what the element covers; it is still current (an image region). */
+  edited?: boolean;
 }
 
 /** A person's selection in one conversation. `rev` grows on every write. */
@@ -76,6 +78,8 @@ export interface TSelection {
   v: 1;
   rev: number;
   entries: SelectionEntry[];
+  /** The model's picture edits arrive as proposals to answer. */
+  askEdits?: boolean;
 }
 
 export const EMPTY_SELECTION: TSelection = { v: 1, rev: 0, entries: [] };
@@ -147,6 +151,7 @@ export const selectionEntrySchema = z.object({
   kind: z.enum(SELECTION_KINDS),
   label: z.string().max(SELECTION_LIMITS.label),
   stale: z.boolean().optional(),
+  edited: z.boolean().optional(),
 });
 
 export const selectionWriteSchema = z.object({
@@ -217,6 +222,8 @@ export interface DescribedElement {
   detail?: string;
   /** Source lines that define it, `[lineNumber, text]`. */
   excerpt?: [number, string][];
+  /** A small picture of it, for a type the model is shown as pixels (an image region). */
+  crop?: { w: number; h: number; rgba: Uint8ClampedArray };
 }
 
 /** One piece of content's share of the block: its heading and its described elements. */
@@ -227,6 +234,8 @@ export interface DescribedGroup {
   name: string;
   version: number;
   elements: DescribedElement[];
+  /** The handle the edit tool takes for this content; printed when set. */
+  target?: string;
 }
 
 export const SELECTION_FENCE = 'selection';
@@ -298,6 +307,9 @@ export function buildSelectionBlock(
       omitted += group.elements.length;
       continue;
     }
+    if (group.target) {
+      push(`target: ${group.target}`);
+    }
     const shown = group.elements.slice(0, max.elementsPerGroup);
     omitted += group.elements.length - shown.length;
     const excerpt = new Map<number, string>();
@@ -368,4 +380,155 @@ export function splitSelectionBlocks(text: string): {
     return '';
   });
   return { text: rest.replace(/\s+$/, ''), blocks };
+}
+
+/* Pull and edit: the hint, the two tools and the shared ops vocabulary. */
+
+export const GET_SELECTION_TOOL = 'get_selection';
+export const SELECTION_EDIT_TOOL = 'selection_edit';
+
+/** The edits a type may declare. A type refuses any op it does not declare, by name. */
+export const SELECTION_OPS = [
+  'relabel',
+  'restyle',
+  'move',
+  'resize',
+  'replace',
+  'add',
+  'remove',
+  'connect',
+] as const;
+export type SharedSelectionOp = (typeof SELECTION_OPS)[number];
+
+/** Style keys a restyle may set, with values free of separators. */
+export const SELECTION_STYLE_KEYS = [
+  'fill',
+  'color',
+  'stroke',
+  'stroke-width',
+  'stroke-dasharray',
+  'font-weight',
+  'font-size',
+  'font-style',
+] as const;
+const styleValue = z
+  .string()
+  .max(60)
+  .regex(/^[#\w.%() -]+$/, 'a style value is a colour, a size or a word');
+
+/** One edit: an op on an element path, with the op's own arguments. */
+export const selectionEditOpSchema = z
+  .object({
+    op: z.string().min(1).max(20),
+    path: z.string().max(SELECTION_LIMITS.path).optional(),
+    text: z.string().max(8000).optional(),
+    style: z.partialRecord(z.enum(SELECTION_STYLE_KEYS), styleValue).optional(),
+    from: z.string().max(SELECTION_LIMITS.path).optional(),
+    to: z.string().max(SELECTION_LIMITS.path).optional(),
+    label: z.string().max(SELECTION_LIMITS.label).optional(),
+  })
+  .strict();
+export type SelectionEditOp = z.infer<typeof selectionEditOpSchema>;
+
+export const selectionEditSchema = z.object({
+  target: z.string().max(400).optional(),
+  base_version: z.number().int().min(1),
+  edits: z.array(selectionEditOpSchema).min(1).max(40),
+  /** Offer the edit as a proposal the person answers, instead of applying it (pictures). */
+  propose: z.boolean().optional(),
+});
+export type SelectionEditRequest = z.infer<typeof selectionEditSchema>;
+
+/** Refuses ops a type does not declare, naming the op and what the type does accept. */
+export function undeclaredOps(type: string, declared: readonly string[], edits: { op: string }[]) {
+  const bad = [...new Set(edits.map((edit) => edit.op).filter((op) => !declared.includes(op)))];
+  if (bad.length === 0) {
+    return null;
+  }
+  return `${type} does not support ${bad.join(', ')}; it supports ${declared.join(', ')}`;
+}
+
+/** One stored version of a piece of content after v1 (v1 is what the message itself holds). */
+export interface ContentVersion {
+  text: string;
+  by: 'model' | 'person';
+  at: string;
+  /** The version this one was made from. */
+  from: number;
+  /** Element paths that differ from `from`. */
+  changed: string[];
+  /** The changed elements that were not selected, with their labels: `also changed`. */
+  also?: { path: string; label: string }[];
+  /** Set when the version is a copy of an older one (Restore or Undo). */
+  restoredFrom?: number;
+}
+
+/** The text of version `n` (1-based) given v1 and the stored versions after it. */
+export function contentVersionText(v1: string, stored: ContentVersion[], n: number): string | null {
+  if (n === 1) {
+    return v1;
+  }
+  return stored[n - 2]?.text ?? null;
+}
+
+/** Element paths whose change lies outside the selection. */
+export function outsideSelection(changed: string[], selected: Iterable<string>): string[] {
+  const inside = new Set(selected);
+  return changed.filter((path) => !inside.has(path));
+}
+
+/**
+ * The line a held, unattached selection adds to the person's message: enough for the model to
+ * know it exists and how to read it, about 25 tokens.
+ */
+export function buildSelectionHint(groups: { title: string; kinds: SelectionKind[] }[]): string {
+  const live = groups.filter((group) => group.kinds.length > 0);
+  if (live.length === 0) {
+    return '';
+  }
+  const total = live.reduce((sum, group) => sum + group.kinds.length, 0);
+  const what = live
+    .map((group) => `${countKinds(group.kinds)} in ${fenceSafe(clip(group.title, 80))}`)
+    .join('; ');
+  const pronoun = total === 1 ? 'it' : 'them';
+  return `[selection: the person has ${what} selected; call ${GET_SELECTION_TOOL} to read ${pronoun} if the request refers to it]`;
+}
+
+const HINT_RE = /\n*\[selection: the person has [^\n]*? selected; call get_selection [^\n]*\]\s*$/;
+
+/** Splits the hint line off a sent message: the words, and the hint's summary when present. */
+export function splitSelectionHint(text: string): { text: string; hint: string | null } {
+  const match = HINT_RE.exec(text);
+  if (!match) {
+    return { text, hint: null };
+  }
+  const summary = /the person has (.*?) selected;/.exec(match[0])?.[1] ?? null;
+  return { text: text.slice(0, match.index), hint: summary };
+}
+
+/** Appends the hint after the person's words, as the message is sent and recorded. */
+export function appendSelectionHint(text: string, hint: string): string {
+  if (!hint) {
+    return text;
+  }
+  const body = text.replace(/\s+$/, '');
+  return body ? `${body}\n\n${hint}` : hint;
+}
+
+/**
+ * The person's own line when they restore an older version or undo an edit, so the model does
+ * not keep building on the version it last saw.
+ */
+export function restoreLine(opts: {
+  title: string;
+  restoredFrom: number;
+  to: number;
+  undo?: { of: number; also: string[] };
+}): string {
+  const { title, restoredFrom, to, undo } = opts;
+  if (undo) {
+    const also = undo.also.length > 0 ? ` (it also changed ${undo.also.join(', ')})` : '';
+    return `undid your edit of ${title} v${undo.of}${also}: restored v${restoredFrom} as v${to}`;
+  }
+  return `restored ${title} to v${restoredFrom} as v${to}`;
 }

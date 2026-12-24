@@ -4,8 +4,32 @@
  * built here, so both read the same way and the TUI can match the bytes.
  */
 
-export const PROPOSAL_KINDS = ['commit', 'pr', 'reply', 'config', 'text'] as const;
+export const PROPOSAL_KINDS = [
+  'commit',
+  'pr',
+  'reply',
+  'config',
+  'text',
+  'image',
+  'svg',
+  'drawio',
+  'mermaid',
+  'cad',
+] as const;
 export type ProposalKind = (typeof PROPOSAL_KINDS)[number];
+
+/** Kinds that edit versioned content (a picture, a diagram) rather than text typed over. */
+export const MEDIA_PROPOSAL_KINDS: readonly ProposalKind[] = [
+  'image',
+  'svg',
+  'drawio',
+  'mermaid',
+  'cad',
+];
+
+export function proposalIsMedia(kind: ProposalKind): boolean {
+  return MEDIA_PROPOSAL_KINDS.includes(kind);
+}
 
 const KIND_ALIASES: Record<string, ProposalKind> = {
   'commit-message': 'commit',
@@ -13,6 +37,8 @@ const KIND_ALIASES: Record<string, ProposalKind> = {
   'pr-body': 'pr',
   email: 'reply',
   message: 'reply',
+  picture: 'image',
+  'draw.io': 'drawio',
 };
 
 const PROPOSAL_ID = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,39}$/;
@@ -198,19 +224,32 @@ export type ProposalEdit = {
   id: string;
   proposalKind: ProposalKind;
   /** `edited`: Done made a new version; `accepted`: Done with no change; `restored`: an older
-   *  version copied forward as the newest (`restoredFrom`). */
-  action: 'edited' | 'accepted' | 'restored';
+   *  version copied forward as the newest (`restoredFrom`); `rejected`: turned down. */
+  action: 'edited' | 'accepted' | 'restored' | 'rejected';
   restoredFrom?: number;
   from: number;
   to: number;
-  /** The final text: the version the person left the proposal at. */
+  /** The final text: the version the person left the proposal at. For a media kind, the short
+   *  account of the person's own edit (`crop, 2 pen`), or empty. */
   text: string;
   /** For `edited`; built from the two versions when absent. */
   diff?: string;
   before?: string;
 };
 
-export type OperatorEdit = ArtifactEdit | ProposalEdit;
+/** The person's own edit of a picture from the toolbar, not answering any proposal. */
+export type ImageEdit = {
+  kind: 'image';
+  /** What was edited, in the line: `image` (the default) or `svg`. */
+  what?: 'image' | 'svg';
+  name: string;
+  from: number;
+  to: number;
+  /** What the toolbar did: `crop, rotate, 2 pen`. */
+  summary: string;
+};
+
+export type OperatorEdit = ArtifactEdit | ProposalEdit | ImageEdit;
 
 function present(value: unknown): value is string {
   return typeof value === 'string' && value.trim().length > 0;
@@ -234,8 +273,35 @@ function artifactLine(edit: ArtifactEdit): string {
   return lines.join('\n');
 }
 
+/** A media proposal's line: the content's versions, and the person's own edit in brackets. */
+function mediaLine(edit: ProposalEdit, name: string): string {
+  const summary = edit.text.trim();
+  const tail = summary === '' ? '' : ` (${summary})`;
+  switch (edit.action) {
+    case 'accepted':
+      return `accepted ${name} as v${edit.to}`;
+    case 'edited':
+      return `edited ${name} v${edit.from} -> v${edit.to}${tail}`;
+    case 'restored':
+      return `restored ${name} to v${edit.restoredFrom} as v${edit.to}`;
+    default:
+      return `rejected ${name}`;
+  }
+}
+
+function imageLine(edit: ImageEdit): string {
+  const summary = edit.summary.trim();
+  return `edited ${edit.what ?? 'image'} "${edit.name}" v${edit.from} -> v${edit.to}${summary === '' ? '' : ` (${summary})`}`;
+}
+
 function proposalLine(edit: ProposalEdit): string {
   const name = `proposal ${edit.id} (${edit.proposalKind})`;
+  if (proposalIsMedia(edit.proposalKind)) {
+    return mediaLine(edit, name);
+  }
+  if (edit.action === 'rejected') {
+    return `rejected ${name}`;
+  }
   if (edit.action === 'accepted') {
     return `accepted ${name} v${edit.to} unchanged`;
   }
@@ -255,7 +321,10 @@ function proposalLine(edit: ProposalEdit): string {
 
 /** The line the model receives as the person's own message for one edit. */
 export function buildOperatorEdit(edit: OperatorEdit): string {
-  return edit.kind === 'artifact' ? artifactLine(edit) : proposalLine(edit);
+  if (edit.kind === 'artifact') {
+    return artifactLine(edit);
+  }
+  return edit.kind === 'image' ? imageLine(edit) : proposalLine(edit);
 }
 
 /** Typed text first, then each staged edit, as one prompt. */

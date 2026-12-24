@@ -1176,3 +1176,6 @@ export const pushPresence = () => `${push()}/presence`;
 /* Selection as context: one stored selection per (user, conversation) */
 export const selection = (conversationId: string) =>
   `${BASE_URL}/api/selection/${encodeURIComponent(conversationId)}`;
+export const selectionContent = (conversationId: string, messageId: string) =>
+  `${selection(conversationId)}/content/${encodeURIComponent(messageId)}`;
+export const selectionRestore = (conversationId: string) => `${selection(conversationId)}/restore`;

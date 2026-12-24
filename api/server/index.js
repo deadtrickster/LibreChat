@@ -600,6 +600,7 @@ const startServer = async () => {
   app.use('/api/insights', routes.insights);
   app.use('/api/mindmap', routes.mindmap);
   app.use('/api/selection', routes.selection);
+  app.use('/api/image-selection', routes.imageSelection);
   app.use('/api/admin', routes.adminAuth);
   app.use('/api/admin/config', routes.adminConfig);
   app.use('/api/admin/code-environments', routes.adminCodeEnvironments);

@@ -118,6 +118,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { QueryKeys, appendSelectionBlock } from 'librechat-data-provider';
 import type { TMessage as TSelectionMessage } from 'librechat-data-provider';
 import { SelectionAttached, SelectionBar, selectionBlock, useSelection } from '~/selection';
+import useRegionCrops from '~/selection/image/useRegionCrops';
 import store from '~/store';
 
 /**
@@ -762,25 +763,24 @@ const ChatForm = memo(function ChatForm({
   /** During-run steering or queueing (a run in flight or paused on a card, or a
    *  queued follow-up about to start), then an ordinary send: the same route
    *  for typed, dictated, and shortcut-bound submissions. */
-  const submitComposerText = useCallback(
-    (data: { text: string }): false | void =>
-      playground || !target.ready || routePending
-        ? false
-        : submitFromComposer(
-            {
-              steering,
-              submitMessage: (message) => {
-                const result = submitMessage(message);
-                if (result !== false) {
-                  clearAllDrafts(getPendingDraftId(index));
-                }
-                return result;
-              },
-              reset: () => methods.reset(),
-            },
-            data,
-          ),
-    [steering, submitMessage, methods, index, target.ready, routePending],
+  const selection = useSelection(index === 0 ? conversationId : null);
+  /* A selected picture region goes with the prompt as a small picture too. */
+  useRegionCrops(index === 0 ? conversationId : null, selection.attached, selection.live);
+  const selectionQueryClient = useQueryClient();
+  const setSelectionAttached = selection.setAttached;
+  /** "Add selection to prompt": the block rides after the words, in the message itself. */
+  const withSelection = useCallback(
+    (text: string): string => {
+      if (!selection.attached) {
+        return text;
+      }
+      const messages = selectionQueryClient.getQueryData<TSelectionMessage[]>([
+        QueryKeys.messages,
+        conversationId,
+      ]);
+      return appendSelectionBlock(text, selectionBlock(selection.live, messages));
+    },
+    [selection.attached, selection.live, selectionQueryClient, conversationId],
   );
 
   const submitComposerText = useCallback(

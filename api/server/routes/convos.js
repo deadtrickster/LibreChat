@@ -434,8 +434,9 @@ router.get('/:conversationId/events', async (req, res) => {
       write(event);
       return close();
     }
-    /* A selection is one person's: only their own tabs hear that it changed. */
-    if (event.type === 'selection' && String(event.userId) !== String(userId)) {
+    /* A selection and its image versions are one person's: only their own tabs hear of them. */
+    const ownOnly = event.type === 'selection' || event.type === 'image_version';
+    if (ownOnly && String(event.userId) !== String(userId)) {
       return;
     }
     write(event);

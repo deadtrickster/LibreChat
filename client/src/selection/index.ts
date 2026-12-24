@@ -1,9 +1,13 @@
 import { mermaidSelectable } from './adapters/mermaid';
+import { imageSelectable } from './adapters/image';
 import { proposalSelectableClient } from './adapters/proposal';
+import { svgSelectable } from './adapters/svg';
 import { registerSelectable } from './registry';
 
 registerSelectable(mermaidSelectable);
 registerSelectable(proposalSelectableClient);
+registerSelectable(imageSelectable);
+registerSelectable(svgSelectable);
 
 export * from './contract';
 export * from './registry';
