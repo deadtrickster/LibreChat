@@ -2338,3 +2338,10 @@ html[data-input-modality='keyboard']
     outline: 2px dashed rgb(234 88 12);
   }
 }
+/* A text span added to the prompt, painted without touching the DOM the selection lives in. */
+::highlight(sel-text) {
+  background-color: rgb(37 99 235 / 0.22);
+}
+.dark ::highlight(sel-text) {
+  background-color: rgb(96 165 250 / 0.3);
+}

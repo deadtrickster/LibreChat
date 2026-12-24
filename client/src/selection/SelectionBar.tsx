@@ -51,7 +51,7 @@ function SelectionBar({ conversationId }: { conversationId?: string | null }) {
         if (region) {
           text = `${region.label} - ${group.name}`;
         } else if (live) {
-          text = chipText(group.kinds, group.name);
+          text = group.label ? `${group.label} - ${group.name}` : chipText(group.kinds, group.name);
         }
         const edited = live && group.entries.some((entry) => entry.edited && !entry.stale);
         return (

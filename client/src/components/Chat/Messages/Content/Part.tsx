@@ -60,6 +60,7 @@ import {
   LetibotToolPayload,
   WithLetibotExtras,
 } from '~/components/Letibot/ToolExtras';
+import MessageTextSurface from '~/selection/MessageTextSurface';
 import { QuestionCardPart, isCardPart } from './QuestionCard';
 import { getCachedPreview, getPartKeyIndex } from '~/utils';
 import BackgroundTaskCall from './Parts/BackgroundTaskCall';
@@ -713,17 +714,19 @@ const renderers: PartRenderers = {
               )}
             />
           ) : (
-            <LetibotMessage
-              text={text}
-              isLatestMessage={isLast}
-              renderMarkdown={(segment, isLastSegment) => (
-                <Text
-                  text={segment}
-                  isCreatedByUser={isCreatedByUser}
-                  showCursor={showCursor && isLastSegment}
-                />
-              )}
-            />
+            <MessageTextSurface text={text}>
+              <LetibotMessage
+                text={text}
+                isLatestMessage={isLast}
+                renderMarkdown={(segment, isLastSegment) => (
+                  <Text
+                    text={segment}
+                    isCreatedByUser={isCreatedByUser}
+                    showCursor={showCursor && isLastSegment}
+                  />
+                )}
+              />
+            </MessageTextSurface>
           )}
         </Container>
       );

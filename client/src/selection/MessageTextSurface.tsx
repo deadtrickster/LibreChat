@@ -1,0 +1,41 @@
+import { memo, useContext, useMemo } from 'react';
+import type { ReactNode } from 'react';
+import { defaultContext } from '@tanstack/react-query';
+import type { SelectionContainer } from 'librechat-data-provider';
+import { textNameOf } from './adapters/text';
+import TextSelectionSurface from './TextSelectionSurface';
+import { useMessageContext } from '~/Providers';
+import { useLocalize } from '~/hooks';
+
+/**
+ * A reply's text part as selectable text: `{message, part}` is its container. Where no query
+ * client is mounted (a part drawn outside a chat) the text is drawn as it is.
+ */
+function MessageTextSurface({ text, children }: { text: string; children: ReactNode }) {
+  const localize = useLocalize();
+  const { messageId, partIndex, conversationId, isSubmitting, isLatestMessage } =
+    useMessageContext();
+  /* A reply still being written moves under a span; it becomes selectable once it settles. */
+  const streaming = isSubmitting === true && isLatestMessage === true;
+  const hasStore = useContext(defaultContext) != null;
+  const container = useMemo<SelectionContainer | null>(
+    () => (messageId ? { message: messageId, part: partIndex ?? 0 } : null),
+    [messageId, partIndex],
+  );
+  if (!container || !hasStore) {
+    return <>{children}</>;
+  }
+  return (
+    <TextSelectionSurface
+      conversationId={conversationId}
+      container={container}
+      source={text}
+      name={textNameOf(text, localize('com_ui_selection_reply'))}
+      enabled={!streaming}
+    >
+      {children}
+    </TextSelectionSurface>
+  );
+}
+
+export default memo(MessageTextSurface);

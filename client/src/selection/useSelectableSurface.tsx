@@ -145,6 +145,38 @@ export function useSelectableSurface<D extends SelectableDoc>({
 
   const onPointerUp = useCallback(() => cancelPress(), []);
 
+  /** A click or tap that a framed drawing reports: shift, ctrl or touch adds to the selection. */
+  const pickTarget = useCallback(
+    (target: EventTarget | null, { additive }: { additive: boolean }) => {
+      if (!enabled || !doc) {
+        return;
+      }
+      const ref = hit(target);
+      if (!ref) {
+        clearHere();
+        return;
+      }
+      if (additive) {
+        toggle(ref);
+      } else if (!(selectedPaths.size === 1 && isSelected(ref))) {
+        selectOnly(ref);
+      }
+    },
+    [enabled, doc, hit, clearHere, toggle, selectOnly, selectedPaths.size, isSelected],
+  );
+
+  /** Right-click or long-press reported by a framed drawing, at page coordinates. */
+  const menuAt = useCallback(
+    (target: EventTarget | null, x: number, y: number, touch = false) => {
+      if (!enabled) {
+        return false;
+      }
+      down.current = { x, y, touch };
+      return openMenuAt(target, x, y);
+    },
+    [enabled, openMenuAt],
+  );
+
   const onClick = useCallback(
     (event: React.MouseEvent) => {
       if (!enabled || !doc) {
@@ -159,18 +191,11 @@ export function useSelectableSurface<D extends SelectableDoc>({
       if ((event.target as Element | null)?.closest?.('button, a, [role="menu"]')) {
         return;
       }
-      const ref = hit(event.target);
-      if (!ref) {
-        clearHere();
-        return;
-      }
-      if (event.shiftKey || event.metaKey || event.ctrlKey || start?.touch) {
-        toggle(ref);
-      } else if (!(selectedPaths.size === 1 && isSelected(ref))) {
-        selectOnly(ref);
-      }
+      pickTarget(event.target, {
+        additive: event.shiftKey || event.metaKey || event.ctrlKey || !!start?.touch,
+      });
     },
-    [enabled, doc, hit, clearHere, toggle, selectOnly, selectedPaths.size, isSelected],
+    [enabled, doc, pickTarget],
   );
 
   const onContextMenu = useCallback(
@@ -197,21 +222,36 @@ export function useSelectableSurface<D extends SelectableDoc>({
     [enabled, openMenuAt],
   );
 
-  const onKeyDown = useCallback(
-    (event: React.KeyboardEvent) => {
-      if (!enabled || event.target !== event.currentTarget) {
-        return;
+  /** Esc clears, `a` adds the selection to the prompt. True when the key was used. */
+  const pressKey = useCallback(
+    (key: string) => {
+      if (!enabled) {
+        return false;
       }
-      if (event.key === 'Escape' && selectedPaths.size > 0) {
-        event.preventDefault();
-        event.stopPropagation();
+      if (key === 'Escape' && selectedPaths.size > 0) {
         clearHere();
-      } else if ((event.key === 'a' || event.key === 'A') && selection.live.length > 0) {
-        event.preventDefault();
-        attach();
+        return true;
       }
+      if ((key === 'a' || key === 'A') && selection.live.length > 0) {
+        attach();
+        return true;
+      }
+      return false;
     },
     [enabled, selectedPaths.size, clearHere, selection.live.length, attach],
+  );
+
+  const onKeyDown = useCallback(
+    (event: React.KeyboardEvent) => {
+      if (event.target !== event.currentTarget) {
+        return;
+      }
+      if (pressKey(event.key)) {
+        event.preventDefault();
+        event.stopPropagation();
+      }
+    },
+    [pressKey],
   );
 
   useEffect(() => () => cancelPress(), []);
@@ -225,6 +265,9 @@ export function useSelectableSurface<D extends SelectableDoc>({
     clearHere,
     toggle,
     entryOf,
+    pickTarget,
+    menuAt,
+    pressKey,
     handlers: {
       onPointerDown,
       onPointerMove,
