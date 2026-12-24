@@ -319,4 +319,26 @@ describe('text describe and chips', () => {
     expect(doc).toMatchObject({ name: 'Notes', source: '# Notes\n\nhello' });
     expect(textSelectable.fromMessages!({ artifact: 'x' }, messages)).toBeNull();
   });
+
+  it('loads an artifact that is off screen from the message that holds it', () => {
+    const text = [
+      'Here it is.',
+      '',
+      ':::artifact{identifier="readme" type="text/markdown" title="README"}',
+      '````markdown',
+      '# Atlas',
+      '',
+      'Body.',
+      '````',
+      ':::',
+    ].join('\n');
+    const messages = [
+      { messageId: 'M-9', content: [{ type: 'text', text }] } as unknown as TMessage,
+    ];
+    const doc = textSelectable.fromMessages!(
+      { artifact: 'readme_text/markdown_readme_m-9' },
+      messages,
+    );
+    expect(doc).toMatchObject({ name: 'README', source: '# Atlas\n\nBody.' });
+  });
 });
