@@ -646,7 +646,7 @@ function ImageEditDialog({
           aria-pressed={colour === swatch}
           data-testid={`image-edit-swatch-${swatch.slice(1)}`}
           className={cn(
-            'border-border-medium focus-visible:ring-ring-primary size-8 shrink-0 rounded-full border bg-(--swatch) focus-visible:ring-2 focus-visible:outline-none max-md:size-10',
+            'border-border-heavy focus-visible:ring-ring-primary size-8 shrink-0 rounded-full border bg-(--swatch) focus-visible:ring-2 focus-visible:outline-none max-md:size-10',
             colour === swatch &&
               'ring-text-primary ring-offset-surface-primary ring-2 ring-offset-1',
           )}
@@ -654,7 +654,7 @@ function ImageEditDialog({
           onClick={() => setColour(swatch)}
         />
       ))}
-      <label className="border-border-medium relative inline-flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-full border max-md:size-10">
+      <label className="border-border-heavy relative inline-flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-full border max-md:size-10">
         <span className="sr-only">{localize('com_ui_image_edit_colour_custom')}</span>
         <input
           type="color"
