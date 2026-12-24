@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#171717" />
+    <title>Offline - letichat</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+        --bg: #ffffff;
+        --fg: #212121;
+        --muted: #5d5d5d;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --bg: #0d0d0d;
+          --fg: #ececec;
+          --muted: #b4b4b4;
+        }
+      }
+      body {
+        margin: 0;
+        min-height: 100vh;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 16px;
+        padding: 24px;
+        box-sizing: border-box;
+        text-align: center;
+        background: var(--bg);
+        color: var(--fg);
+        font:
+          16px/1.5 Inter,
+          system-ui,
+          -apple-system,
+          'Segoe UI',
+          Roboto,
+          sans-serif;
+      }
+      h1 {
+        font-size: 1.5rem;
+        margin: 0;
+      }
+      p {
+        margin: 0;
+        max-width: 24rem;
+        color: var(--muted);
+      }
+      button {
+        min-height: 44px;
+        padding: 0 20px;
+        border: 0;
+        border-radius: 12px;
+        background: #4f46e5;
+        color: #ffffff;
+        font: inherit;
+        font-weight: 600;
+        cursor: pointer;
+      }
+    </style>
+  </head>
+  <body>
+    <svg width="64" height="64" viewBox="0 0 64 64" aria-hidden="true" focusable="false">
+      <path
+        fill="#4f46e5"
+        d="M18 4h28a14 14 0 0 1 14 14v20a14 14 0 0 1-14 14H26l-12 9v-9.6A14 14 0 0 1 4 38V18A14 14 0 0 1 18 4z"
+      />
+      <path fill="#fff" d="M17 13h30v7H35.5v14H47v7H28.5V20H17z" />
+    </svg>
+    <h1>You're offline</h1>
+    <p>letichat opens again as soon as the connection is back.</p>
+    <button type="button" id="retry">Try again</button>
+    <script>
+      document.getElementById('retry').addEventListener('click', function () {
+        location.reload();
+      });
+      window.addEventListener('online', function () {
+        location.reload();
+      });
+    </script>
+  </body>
+</html>

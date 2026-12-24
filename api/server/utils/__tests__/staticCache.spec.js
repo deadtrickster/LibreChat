@@ -224,6 +224,11 @@ describe('staticCache', () => {
         'self.addEventListener("activate",()=>{});',
       );
       fs.writeFileSync(path.join(shellDir, 'sw.js'), 'self.skipWaiting();');
+      fs.writeFileSync(
+        path.join(shellDir, 'sw-offline.js'),
+        'self.addEventListener("fetch",()=>{});',
+      );
+      fs.writeFileSync(path.join(shellDir, 'offline.html'), '<html>offline</html>');
       fs.writeFileSync(path.join(shellDir, 'manifest.webmanifest'), '{"name":"t"}');
       fs.writeFileSync(path.join(shellDir, 'index.html'), '<html></html>');
       fs.writeFileSync(path.join(shellDir, 'assets', 'index.Bmaw_lrw.js'), 'export default 1;');
@@ -245,6 +250,8 @@ describe('staticCache', () => {
       ['index.html', 'the shell document'],
       ['sw.js', 'the service worker'],
       ['sw-heal.js', "the worker's imported recovery script"],
+      ['sw-offline.js', "the worker's imported offline fallback"],
+      ['offline.html', 'the page the worker shows with no network'],
       ['registerSW.js', 'the registration script the shell loads'],
       ['manifest.webmanifest', 'the manifest'],
     ])('serves %s (%s) uncached so a deploy is seen on the next load', async (file) => {

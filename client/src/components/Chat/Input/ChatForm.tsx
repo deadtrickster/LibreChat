@@ -49,6 +49,7 @@ import {
   useSubmitMessage,
   useFocusChatEffect,
   useCodeWorkspace,
+  useOnline,
 } from '~/hooks';
 import {
   cn,
@@ -87,6 +88,7 @@ import { useGetStartupConfig } from '~/data-provider';
 import { lazyWithRecovery } from '~/lib/assets/lazy';
 import LetibotStatusBar from '~/components/Letibot/StatusBar';
 import MessageColumn from '~/components/Letibot/MessageColumn';
+import OfflineNotice from './OfflineNotice';
 import { useLetibotFollow } from '~/hooks/Letibot/useLetibotFollow';
 import TextareaHeader from './TextareaHeader';
 import AutoPlayAudio from './AutoPlayAudio';
@@ -679,9 +681,22 @@ const ChatForm = memo(function ChatForm({
     [selection.attached, selection.live, selectionQueryClient, conversationId],
   );
 
+  const [offlineHeld, setOfflineHeld] = useState(false);
+  const online = useOnline();
+  useEffect(() => {
+    if (online) {
+      setOfflineHeld(false);
+    }
+  }, [online]);
   const submitComposerText = useCallback(
     (data: { text: string }): false | void => {
       if (!target.ready || routePending) {
+        return false;
+      }
+      /* Offline is certain when the browser says so: the message stays in the composer rather
+         than leaving it for an error bubble. */
+      if (!navigator.onLine) {
+        setOfflineHeld(true);
         return false;
       }
       const edits = proposalEdits;
@@ -768,6 +783,9 @@ const ChatForm = memo(function ChatForm({
       dock={
         index === 0 ? (
           <>
+            <MessageColumn>
+              <OfflineNotice held={offlineHeld} />
+            </MessageColumn>
             <MessageColumn>
               <LetibotNoticeBanner
                 conversationId={conversationId}
