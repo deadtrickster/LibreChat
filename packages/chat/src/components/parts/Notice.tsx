@@ -2,7 +2,7 @@ import { AlertTriangle, Info, X, XCircle } from 'lucide-react';
 import { Alert, Button, cn, useLocalize } from '@librechat/client';
 import type { NoticeLevel, NoticePayload } from 'librechat-data-provider';
 import type { ReactElement, ReactNode } from 'react';
-import { noticeLevel, noticeTitle, sinceLabel } from './notice';
+import { knownSince, noticeLevel, noticeTitle, sinceLabel } from './notice';
 
 /**
  * One notice, drawn once. A notice is what a run says about itself instead of replying: a session
@@ -90,14 +90,17 @@ export function Notice({
           the line with would leave nothing to read, so the row wraps and they take a line. */}
       <div className={cn('min-w-0', pinned ? 'grow basis-48' : 'flex-1')} data-testid="notice-body">
         {children ?? (
-          /* `block` is what makes `truncate` a cut: an inline box is never clipped, and a pinned
-             sentence that runs past its box runs under the controls beside it. */
-          <span className={cn('text-text-primary block', pinned && 'truncate')} title={text}>
+          /* Pinned, the sentence takes two lines before it is cut: one line cut a provider's name
+             and its verb apart. `block` is what lets the clamp cut at all. */
+          <span
+            className={cn('text-text-primary block', pinned && 'line-clamp-2 break-words')}
+            title={text}
+          >
             {text}
           </span>
         )}
       </div>
-      {sinceMs != null && (
+      {knownSince(sinceMs) && (
         <span
           className="text-text-secondary shrink-0 text-xs whitespace-nowrap"
           data-testid="notice-since"

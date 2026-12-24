@@ -649,17 +649,36 @@ export type LetibotNotice = {
 export const LETIBOT_STOPPED_MARKER = '_Stopped._';
 export const LETIBOT_STOPPED_TEXT = 'Stopped.';
 
+/** Below this a `since_ms` is an age, above it an epoch stamp: no notice has stood for 31 years. */
+const NOTICE_EPOCH_FLOOR_MS = 1_000_000_000_000;
+
+/**
+ * When a notice first stood, epoch ms, or undefined when that is not known. head-api's `since_ms`
+ * is how long ago it stood, so it means something only against the moment it was read (`at`).
+ */
+export function noticeSinceMs(sinceMs: number, at?: number): number | undefined {
+  if (!Number.isFinite(sinceMs) || sinceMs <= 0) {
+    return undefined;
+  }
+  if (sinceMs >= NOTICE_EPOCH_FLOOR_MS) {
+    return sinceMs;
+  }
+  return at != null && at > sinceMs ? at - sinceMs : undefined;
+}
+
 /**
  * The head's notice as the shared part carries it. `/status` answers in the head's own field names
  * and always fills both strings in, so this is where the two shapes meet: the component that draws
- * a notice reads one type, whichever way the notice arrived.
+ * a notice reads one type, whichever way the notice arrived. `at` is when the notice was read; a
+ * stored one has none, and says no "since".
  */
-export function noticePayload(notice: LetibotNotice): NoticePayload {
+export function noticePayload(notice: LetibotNotice, at?: number): NoticePayload {
+  const sinceMs = noticeSinceMs(notice.since_ms, at);
   return {
     level: notice.level,
     text: notice.text,
     ...(notice.kind ? { kind: notice.kind } : {}),
-    ...(notice.since_ms > 0 ? { sinceMs: notice.since_ms } : {}),
+    ...(sinceMs != null ? { sinceMs } : {}),
     ...(notice.model ? { model: notice.model } : {}),
   };
 }

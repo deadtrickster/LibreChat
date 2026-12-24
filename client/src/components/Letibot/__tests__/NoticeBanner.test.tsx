@@ -135,7 +135,22 @@ test('a warning is one line in its colour, with how long it has stood and a Dism
   );
 });
 
-test('the text is cut to one line and keeps the whole sentence for a phone', async () => {
+test("head-api's since_ms is an age: it counts back from the read, and zero shows no since", async () => {
+  const { client } = renderBanner({ status: status({ notice: notice({ since_ms: 5 * 60_000 }) }) });
+  expect(await screen.findByText('since 5m')).toBeInTheDocument();
+
+  act(() => {
+    client.setQueryData(
+      letibotStatusKey(SESSION.endpoint, SESSION.model),
+      status({ notice: notice({ since_ms: 0 }) }),
+    );
+  });
+  await screen.findByTestId('notice');
+  expect(screen.queryByTestId('notice-since')).toBeNull();
+  expect(screen.getByTestId('notice')).not.toHaveTextContent('20811d');
+});
+
+test('the text takes two lines before it is cut, and keeps the whole sentence for a phone', async () => {
   renderBanner({
     status: status({ notice: notice({ text: 'A sentence long enough to be cut on a phone.' }) }),
   });
@@ -143,7 +158,8 @@ test('the text is cut to one line and keeps the whole sentence for a phone', asy
   const body = await screen.findByTestId('notice-body');
   expect(body).toHaveClass('min-w-0', 'grow', 'basis-48');
   const line = body.querySelector('span');
-  expect(line).toHaveClass('truncate');
+  expect(line).toHaveClass('line-clamp-2');
+  expect(line).not.toHaveClass('truncate');
   expect(line).toHaveAttribute('title', 'A sentence long enough to be cut on a phone.');
 });
 

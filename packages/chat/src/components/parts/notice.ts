@@ -5,6 +5,13 @@ import type { NoticeLevel, NoticePayload } from 'librechat-data-provider';
 export const noticeLevel = (level?: string): NoticeLevel =>
   level === 'warn' || level === 'error' ? level : 'info';
 
+/** A start below this is an age or a zero read as a stamp, never a time a notice stood since. */
+const SINCE_FLOOR_MS = 1_000_000_000_000;
+
+/** Whether a notice's start is a time worth saying "since" about. */
+export const knownSince = (sinceMs?: number): sinceMs is number =>
+  sinceMs != null && Number.isFinite(sinceMs) && sinceMs >= SINCE_FLOOR_MS;
+
 /** How long a notice has stood, as the pinned one says it: `2m`, `1h`, `3d`. */
 export function sinceLabel(sinceMs: number, now: number = Date.now()): string {
   const minutes = Math.floor(Math.max(0, now - sinceMs) / 60_000);
@@ -22,16 +29,20 @@ export function sinceLabel(sinceMs: number, now: number = Date.now()): string {
 export function noticeTitle(notice: NoticePayload, now: number = Date.now()): string {
   return [
     notice.kind,
-    notice.sinceMs != null ? `since ${sinceLabel(notice.sinceMs, now)}` : '',
+    knownSince(notice.sinceMs) ? `since ${sinceLabel(notice.sinceMs, now)}` : '',
     notice.model,
   ]
     .filter(Boolean)
     .join(' · ');
 }
 
-/** The same notice across polls has the same key, so a dismissed one stays hidden until a newer one. */
+/**
+ * The same notice across polls has the same key, so a dismissed one stays hidden until a newer one.
+ * The start is kept to the minute: a start counted back from an age moves by the poll's latency.
+ */
 export function noticeKey(notice: NoticePayload): string {
-  return [noticeLevel(notice.level), notice.kind ?? '', notice.sinceMs ?? 0, notice.text].join('|');
+  const minute = notice.sinceMs != null ? Math.round(notice.sinceMs / 60_000) : 0;
+  return [noticeLevel(notice.level), notice.kind ?? '', minute, notice.text].join('|');
 }
 
 /** `now`, advanced now and then so a relative time on screen stays true. */

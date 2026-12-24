@@ -5,9 +5,11 @@ import {
   letibotCachedPct,
   letibotCtxShare,
   letibotModeLabel,
+  noticePayload,
   parseLetibotSegments,
   settleLetibotCardText,
 } from './letibot';
+import type { LetibotNotice } from './letibot';
 
 const toolJson = {
   version: 1,
@@ -212,6 +214,18 @@ describe('letibot message segments', () => {
         },
       },
     ]);
+  });
+
+  test("a notice's since_ms is an age read against when it was read; zero is no time at all", () => {
+    const read = 1_800_000_000_000;
+    const aged = { ...notice, kind: 'stall', since_ms: 120_000 } as LetibotNotice;
+    expect(noticePayload(aged, read).sinceMs).toBe(read - 120_000);
+    /* Stored text has no read time: an age alone says nothing, and nothing is shown. */
+    expect(noticePayload(aged)).not.toHaveProperty('sinceMs');
+    expect(noticePayload({ ...aged, since_ms: 0 }, read)).not.toHaveProperty('sinceMs');
+    expect(noticePayload({ ...aged, since_ms: -5 }, read)).not.toHaveProperty('sinceMs');
+    /* An epoch stamp is still a stamp. */
+    expect(noticePayload({ ...aged, since_ms: 1734567890000 }, read).sinceMs).toBe(1734567890000);
   });
 
   test("head-api's code is the notice's kind, and the turn_continues notice names its follow route", () => {

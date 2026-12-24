@@ -243,16 +243,19 @@ test('a pinned sentence longer than the banner is cut, and the cut leaves its co
   await expect(dismiss).toBeVisible();
   await shoot(sam.page, testInfo, 'shared-notice-pinned-cut-390');
 
-  // The sentence is cut by its own box rather than running past it, and it keeps a real width.
+  // The sentence wraps to two lines and is cut by its own box after them rather than running
+  // past it, and it keeps a real width.
   const measured = await sentence.evaluate((node) => {
     const el = node as HTMLElement;
-    return { shown: el.clientWidth, whole: el.scrollWidth };
+    const line = parseFloat(getComputedStyle(el).lineHeight);
+    return { shown: el.clientHeight, whole: el.scrollHeight, width: el.clientWidth, line };
   });
   expect(
     measured.whole,
     `the sentence is longer than the box: ${JSON.stringify(measured)}`,
   ).toBeGreaterThan(measured.shown);
-  expect(measured.shown).toBeGreaterThan(40);
+  expect(Math.round(measured.shown / measured.line)).toBe(2);
+  expect(measured.width).toBeGreaterThan(40);
 
   // And the cut leaves room. Nothing sits under the sentence — beside it or on the line the banner
   // wraps it to — every control stays inside the banner, and each is a tap target a thumb can hit.

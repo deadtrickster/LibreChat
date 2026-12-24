@@ -77,7 +77,7 @@ export default function LetibotNoticeBanner({
   const modelName = model ?? '';
   const active = endpoint === LETIBOT_ENDPOINT && !!conversationId && !!modelName;
   const queryClient = useQueryClient();
-  const { data } = useLetibotStatusQuery(endpointName, modelName, active);
+  const { data, dataUpdatedAt } = useLetibotStatusQuery(endpointName, modelName, active);
   const { isSubmitting } = useChatContext();
   const retry = useLetibotRetry();
   const now = useNoticeClock();
@@ -109,8 +109,11 @@ export default function LetibotNoticeBanner({
   }, [conversationId]);
 
   /* The status row's notice is the fence's notice, in the head's own shape; the part shape is what
-     the component draws, and the same conversion reads the fence. */
-  const notice = active && data?.notice ? noticePayload(data.notice as LetibotNotice) : null;
+     the component draws. Its `since_ms` is an age, so the read's own time is what it counts from. */
+  const notice =
+    active && data?.notice
+      ? noticePayload(data.notice as LetibotNotice, dataUpdatedAt || undefined)
+      : null;
   const key = notice ? noticeKey(notice) : '';
 
   useEffect(() => {
@@ -127,7 +130,8 @@ export default function LetibotNoticeBanner({
   return (
     <NoticeBanner
       notice={notice}
-      now={now}
+      /* The clock ticks every 30 s; a read newer than its last tick is the better "now". */
+      now={Math.max(now, dataUpdatedAt)}
       onDismiss={() => {
         /* Escape closes the notice; the draft, not the page, takes the focus back. */
         document.getElementById(mainTextareaId)?.focus();
