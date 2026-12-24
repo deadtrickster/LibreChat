@@ -33,16 +33,17 @@ function textOf(part: ContentLike): string {
   return typeof raw?.value === 'string' ? raw.value : '';
 }
 
-/** Keys under which a message or part can carry a fence: its text or its prose parts. */
-function hasFence(message: MessageLike): boolean {
-  if (typeof message.text === 'string' && message.text.includes(LETIBOT_FENCE_MARKER)) {
-    return true;
-  }
+/** Whether the message's prose parts carry a fence. */
+function contentHasFence(message: MessageLike): boolean {
   return Array.isArray(message.content)
     ? message.content.some(
         (part) => part?.type === ContentTypes.TEXT && textOf(part).includes(LETIBOT_FENCE_MARKER),
       )
     : false;
+}
+
+function textHasFence(message: MessageLike): boolean {
+  return typeof message.text === 'string' && message.text.includes(LETIBOT_FENCE_MARKER);
 }
 
 /** The prose a part list reads aloud: every text part's own text, joined. */
@@ -76,7 +77,11 @@ export function normaliseLetibotMessage<T extends MessageLike>(
   message: T,
   options: LetibotMapperOptions,
 ): T {
-  if (!message || typeof message !== 'object' || !hasFence(message)) {
+  if (!message || typeof message !== 'object') {
+    return message;
+  }
+  const inContent = contentHasFence(message);
+  if (!inContent && !textHasFence(message)) {
     return message;
   }
   const mapOptions: LetibotMapperOptions = {
@@ -87,8 +92,8 @@ export function normaliseLetibotMessage<T extends MessageLike>(
   };
   const parts: TMessageContentParts[] = [];
   let changed = false;
-  if (Array.isArray(message.content)) {
-    for (const part of message.content) {
+  if (inContent) {
+    for (const part of message.content ?? []) {
       const mapped = mapPart(part ?? {}, mapOptions);
       if (mapped.changed) {
         changed = true;
@@ -96,7 +101,8 @@ export function normaliseLetibotMessage<T extends MessageLike>(
       parts.push(...mapped.parts);
     }
   } else if (typeof message.text === 'string') {
-    // The contract lives in the message text alone (a row written before parts were saved).
+    /* The contract lives in the message text alone: a row written before parts were saved, whose
+       content is absent or the schema's empty list. */
     const mapped = mapLetibotContent(message.text, mapOptions);
     parts.push(...(mapped.parts as TMessageContentParts[]));
     changed = parts.length > 0;
