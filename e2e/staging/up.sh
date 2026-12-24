@@ -19,7 +19,7 @@ if compose ps -q 2>/dev/null | grep -q .; then
 	exit 1
 fi
 
-mkdir -p "$STAGING_STATE"/{images,uploads,logs,data}
+mkdir -p "$STAGING_STATE"/{images,uploads,logs,data,android}
 chmod 700 "$STAGING_STATE"
 
 hex() { od -An -N"$1" -tx1 /dev/urandom | tr -d ' \n'; }
@@ -96,12 +96,22 @@ BAN_VIOLATIONS=false
 LIMIT_CONCURRENT_MESSAGES=false
 LIMIT_MESSAGE_IP=false
 LIMIT_MESSAGE_USER=false
+ANDROID_APK_DIR=/app/android
 EOF
 umask 022
 
 cp "$STAGING_DIR/librechat.staging.yaml" "$STAGING_STATE/librechat.yaml"
 # The sandbox URL carries the port this stack is on.
 sed -i "s/__STAGING_PORT__/$STAGING_PORT/g" "$STAGING_STATE/librechat.yaml"
+
+# A fixture APK and its version file for the Android download: random bytes, hashed as the
+# release step hashes the real one.
+head -c 65536 /dev/urandom >"$STAGING_STATE/android/letichat.apk"
+apk_sha="$(sha256sum "$STAGING_STATE/android/letichat.apk" | cut -d' ' -f1)"
+printf '{"versionCode":1,"versionName":"0.0.1-staging","sha256":"%s","apk":"letichat.apk","minSdk":29}\n' \
+	"$apk_sha" >"$STAGING_STATE/android/version.json"
+chmod 755 "$STAGING_STATE/android"
+chmod 644 "$STAGING_STATE/android/letichat.apk" "$STAGING_STATE/android/version.json"
 
 log "starting $LIBRECHAT_IMAGE on $(staging_url)"
 if [[ "${GAMES_BUILD:-0}" == 1 ]] || ! docker image inspect "$GAMES_IMAGE" >/dev/null 2>&1; then

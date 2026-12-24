@@ -4177,6 +4177,8 @@ export type TStartupConfig = {
   fileUploadSseEnabled?: boolean;
   /** Whether this server can publish artifacts to artifactd (its URL and token are set). */
   artifactdShareEnabled?: boolean;
+  /** Whether this server hands out the Android app at `/download/android`. */
+  androidApp?: boolean;
   /** Web push is offered only when this server holds a VAPID key pair; absent otherwise. */
   webPush?: {
     enabled: boolean;

@@ -70,6 +70,7 @@ export default function SettingsDialog({ open, onOpenChange }: TDialogProps) {
         >
           <div className="fixed inset-0 flex w-screen items-center justify-center p-4">
             <DialogPanel
+              data-testid="settings-dialog"
               className={cn(
                 /** Headless UI panel, so it bypasses the shared dialog primitives
                  *  and needs the contrast edge declared here. `shadow-2xl` is a
@@ -86,7 +87,7 @@ export default function SettingsDialog({ open, onOpenChange }: TDialogProps) {
                   <button
                     type="button"
                     onClick={() => setMobileDetail(false)}
-                    className="text-text-primary hover:bg-surface-hover focus:ring-border-xheavy -ms-1 flex items-center gap-1 rounded-lg p-1 transition-colors focus:ring-2 focus:outline-hidden"
+                    className="text-text-primary hover:bg-surface-hover focus:ring-border-xheavy -ms-1 flex min-h-10 items-center gap-1 rounded-lg p-1 transition-colors focus:ring-2 focus:outline-hidden"
                     aria-label={localize('com_ui_back')}
                   >
                     <ChevronLeft className="h-5 w-5 rtl:-scale-x-100" aria-hidden="true" />
