@@ -177,19 +177,26 @@ test('delete-all trashes every chat and one restore brings them all back', async
   try {
     const stamp = Date.now();
     await importChats(api, [`Sam one ${stamp}`, `Sam two ${stamp}`]);
-    const before = (await listChats(api)).map((c) => c.conversationId).sort();
+    // Earlier specs may have added Sam to shared chats: delete-all leaves those, it does not trash them.
+    const mine = (await listChats(api))
+      .filter((c) => c.title?.endsWith(String(stamp)))
+      .map((c) => c.conversationId);
+    expect(mine).toHaveLength(2);
 
     const res = await api.delete('/api/convos/all');
     expect(res.status()).toBe(201);
     const body = await res.json();
     expect(body.trashed).toBe(true);
     expect(await listChats(api)).toEqual([]);
-    expect((await trashIds(api)).sort()).toEqual(expect.arrayContaining(before));
+    expect(body.conversationIds).toEqual(expect.arrayContaining(mine));
+    expect(await trashIds(api)).toEqual(expect.arrayContaining(body.conversationIds));
 
     await api.post('/api/convos/trash/restore', {
       data: { conversationIds: body.conversationIds },
     });
-    expect((await listChats(api)).map((c) => c.conversationId).sort()).toEqual(before);
+    expect((await listChats(api)).map((c) => c.conversationId).sort()).toEqual(
+      [...body.conversationIds].sort(),
+    );
   } finally {
     await api.dispose();
   }
