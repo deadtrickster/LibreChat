@@ -33,6 +33,21 @@ const fenceText = (children: React.ReactNode): string =>
     ? children.map((child) => String(child ?? '')).join('')
     : String(children ?? '');
 
+/** The words of a fence whose children the highlighter may have split into spans. */
+const nodeText = (node: React.ReactNode): string => {
+  if (node == null || typeof node === 'boolean') {
+    return '';
+  }
+  if (typeof node === 'string' || typeof node === 'number') {
+    return String(node);
+  }
+  if (Array.isArray(node)) {
+    return node.map(nodeText).join('');
+  }
+  const props = (node as { props?: { children?: React.ReactNode } }).props;
+  return props ? nodeText(props.children) : '';
+};
+
 const isSingleLineCode = (children: React.ReactNode): boolean => {
   if (typeof children === 'string') {
     return !children.includes('\n');
@@ -89,7 +104,7 @@ export const code: React.ElementType = memo(function MarkdownCode({
   } else if (isProposal) {
     return <ProposalCard text={fenceText(children)} meta={fenceMeta(node)} />;
   } else if (isSvg) {
-    return <SvgCard source={fenceText(children).replace(/\n$/, '')} />;
+    return <SvgCard source={nodeText(children).replace(/\n$/, '')} />;
   } else if (isSingleLine) {
     return (
       <code onDoubleClick={handleDoubleClick} className={className}>
@@ -127,7 +142,7 @@ export const codeNoExecution: React.ElementType = memo(function MarkdownCodeNoEx
   } else if (lang === 'proposal') {
     return <ProposalCard text={fenceText(children)} meta={fenceMeta(node)} />;
   } else if (lang === 'svg') {
-    return <SvgCard source={fenceText(children).replace(/\n$/, '')} />;
+    return <SvgCard source={nodeText(children).replace(/\n$/, '')} />;
   } else if (isSingleLineCode(children)) {
     return (
       <code onDoubleClick={handleDoubleClick} className={className}>
