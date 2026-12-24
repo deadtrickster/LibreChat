@@ -39,5 +39,15 @@ export const drawerMediaQuery = (remScale: number): string =>
   scaledMaxWidthQuery(DRAWER_MAX_WIDTH, remScale);
 
 /** Read synchronously where a hook cannot run: `useMediaQuery` only resolves after paint. */
+/** A phone held sideways: wide enough for the desktop layout, too short to give the sidebar
+ *  panel the width it takes from the chat. */
+export const SHORT_LANDSCAPE_MAX_HEIGHT = 500;
+
+export const isShortLandscapeViewport = (): boolean =>
+  typeof window !== 'undefined' &&
+  window.matchMedia(
+    `(max-height: ${SHORT_LANDSCAPE_MAX_HEIGHT * readRemScale()}px) and (orientation: landscape)`,
+  ).matches;
+
 export const isDrawerViewport = (): boolean =>
   typeof window !== 'undefined' && window.matchMedia(drawerMediaQuery(readRemScale())).matches;

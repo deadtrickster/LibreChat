@@ -2,7 +2,7 @@ import { atom } from 'recoil';
 import { SettingsViews, LocalStorageKeys } from 'librechat-data-provider';
 import type { TOptionSettings } from '~/common';
 import { CHAT_TITLE_IN_TAB_KEY } from '~/utils/documentTitle';
-import { isDrawerViewport } from '~/utils/breakpoints';
+import { isDrawerViewport, isShortLandscapeViewport } from '~/utils/breakpoints';
 import { atomWithLocalStorage } from '~/store/utils';
 import { STTEndpoints } from '~/common';
 
@@ -42,14 +42,15 @@ const localStorageAtoms = {
   // General settings
   sidebarExpanded: atomWithLocalStorage(
     'unifiedSidebarExpanded',
-    !isDrawerViewport(),
+    !isDrawerViewport() && !isShortLandscapeViewport(),
     /**
      * The mobile drawer covers the viewport, so a persisted open state would
      * launch the app into the navigation instead of the conversation.
      * Normalized during atom initialization so the closed state reaches the
-     * first paint rather than animating shut after it.
+     * first paint rather than animating shut after it. A phone held sideways opens on the chat
+     * too: the panel would leave it a strip beside the rail.
      */
-    (saved) => (isDrawerViewport() ? false : saved),
+    (saved) => (isDrawerViewport() || isShortLandscapeViewport() ? false : saved),
   ),
   enableUserMsgMarkdown: atomWithLocalStorage<boolean>(
     LocalStorageKeys.ENABLE_USER_MSG_MARKDOWN,
