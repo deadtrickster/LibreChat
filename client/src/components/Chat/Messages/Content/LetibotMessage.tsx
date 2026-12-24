@@ -16,11 +16,7 @@ import {
   parseLetibotSegments,
 } from 'librechat-data-provider';
 import type { ReactNode } from 'react';
-import type {
-  LetibotMediaContract,
-  LetibotToolContract,
-  TAttachment,
-} from 'librechat-data-provider';
+import type { LetibotToolContract, TAttachment } from 'librechat-data-provider';
 import { useLocalize } from '~/hooks';
 import { useToolLabelTitles } from '~/Providers/ToolLabelTitlesContext';
 import { CardView } from './Card/CardView';
