@@ -274,6 +274,7 @@ type Seats = {
   refusalComposer: string;
   noReply: string;
   silentTurn: string;
+  oldDeadline: string;
   unanswered: string;
   mediaImage: string;
   mediaFiles: string;
@@ -1658,6 +1659,58 @@ const FEATURES: Feature[] = [
     layers: chatLayers,
   },
   {
+    /* The three red and grey boxes a broken turn leaves: the stored error in the transcript, the
+     * pinned notice and the status row. All three stand on the message column's edges. */
+    id: 'notice-boxes',
+    fold: true,
+    chat: 'oldDeadline',
+    live: true,
+    before: (mock) =>
+      seedNotice(mock, {
+        level: 'error',
+        kind: 'endpoint_refused',
+        text: 'the model endpoint did not answer (attempt 12, last error: connection refused)',
+        sinceMs: 0,
+      }),
+    arrange: async (page) => {
+      const stored = page.locator('[data-testid="notice"][data-placement="inline"]').last();
+      await expect(stored).toBeVisible();
+      await expect(pinnedNotice(page)).toBeVisible();
+      const bar = page.getByTestId('letibot-status-bar');
+      await expect(bar).toBeVisible();
+      await stored.scrollIntoViewIfNeeded();
+      const edges = async () => {
+        const boxes = await Promise.all(
+          [stored, pinnedNotice(page), bar].map((one) => one.boundingBox()),
+        );
+        return boxes.map((box) =>
+          box ? [Math.round(box.x), Math.round(box.x + box.width)] : null,
+        );
+      };
+      await expect
+        .poll(
+          async () => {
+            const [a, b, c] = await edges();
+            return (
+              a != null &&
+              b != null &&
+              c != null &&
+              Math.abs(a[0] - b[0]) <= 1 &&
+              Math.abs(a[0] - c[0]) <= 1 &&
+              Math.abs(a[1] - b[1]) <= 1 &&
+              Math.abs(a[1] - c[1]) <= 1
+            );
+          },
+          {
+            message: `the three boxes share the message column's edges: ${JSON.stringify(await edges())}`,
+          },
+        )
+        .toBe(true);
+    },
+    surface: pinnedNotice,
+    layers: (page) => [...chatLayers(page), pinnedNotice(page)],
+  },
+  {
     /* A provider refusal with no stamp: two lines of sentence, and no "since" at all. */
     id: 'notice-pinned-unstamped',
     fold: true,
@@ -2098,6 +2151,16 @@ test.beforeAll(async ({ browser }) => {
     'silent turn e2e',
     'say nothing e2e-no-reply',
     '',
+  );
+
+  // A turn the old head-api ended on its deadline error: the stored error box above the composer.
+  await seed(mock, {});
+  made.oldDeadline = await letibotChat(
+    s,
+    DEFAULT_SEATS[0],
+    'old deadline e2e',
+    'e2e-old-deadline measure the header',
+    'no turn end before',
   );
 
   // A failed turn and a lifted limit: the notice each leaves in the reply is the inline skin at its

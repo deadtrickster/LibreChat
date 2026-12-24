@@ -61,7 +61,7 @@ const LEVEL = {
 
 /** The box a failed turn is drawn in — the same one every other failure in the transcript uses. */
 const ERROR_BOX =
-  'border-status-error-border bg-status-error-subtle text-text-secondary rounded-xl border p-3 text-sm';
+  'border-status-error-border bg-status-error-subtle text-text-secondary rounded-xl border px-4 py-3 text-sm';
 
 export function Notice({
   level,
@@ -166,7 +166,7 @@ export function Notice({
             onDismiss();
           }
         }}
-        className={cn('mx-4 mb-2', className)}
+        className={cn('mb-2', className)}
         {...dataAttrs}
       >
         <div className="flex min-w-0 flex-wrap items-center gap-2">{content}</div>
