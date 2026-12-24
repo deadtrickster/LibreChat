@@ -316,6 +316,34 @@ describe('Artifacts panel accessibility', () => {
     opener.remove();
   });
 
+  it('titles the mobile sheet with the artifact it shows', async () => {
+    mockIsMobile = true;
+    render(
+      <RecoilRoot>
+        <Artifacts />
+      </RecoilRoot>,
+    );
+    await screen.findByRole('dialog', { name: 'Diagram' });
+    expect(screen.getByTestId('artifact-sheet-title')).toHaveTextContent('Diagram');
+  });
+
+  it('closes the docked pane on Escape', async () => {
+    render(
+      <RecoilRoot
+        initializeState={({ set }) => {
+          set(store.currentArtifactId, 'mermaid-artifact-1');
+          set(store.artifactsVisibility, true);
+        }}
+      >
+        <ArtifactStateProbe />
+        <Artifacts />
+      </RecoilRoot>,
+    );
+    await screen.findByRole('region', { name: 'Diagram' });
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.getByTestId('artifact-state')).toHaveAttribute('data-visible', 'false');
+  });
+
   it('closes without the animation delay when reduced motion is preferred', async () => {
     mockIsMobile = true;
     mockPrefersReducedMotion = true;

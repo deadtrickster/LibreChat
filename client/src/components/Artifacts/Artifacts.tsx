@@ -587,10 +587,20 @@ export default function Artifacts() {
           {/* Header */}
           <div
             className={cn(
-              'border-border-light bg-surface-primary-alt flex h-[3.25rem] shrink-0 items-center justify-between gap-2 border-b p-2 transition-all duration-300 motion-reduce:transition-none',
-              isMobile ? 'justify-center' : 'overflow-hidden',
+              'touch-floor border-border-light bg-surface-primary-alt flex h-[3.25rem] shrink-0 items-center justify-between gap-2 border-b p-2 transition-all duration-300 motion-reduce:transition-none',
+              !isMobile && 'overflow-hidden',
             )}
           >
+            {/* The sheet has no Code/Preview switch up here, so it says what is open. */}
+            {isMobile && (
+              <h2
+                className="text-text-primary min-w-0 truncate ps-2 text-sm font-semibold"
+                data-testid="artifact-sheet-title"
+                title={currentArtifact.title ?? undefined}
+              >
+                {displayFilename(currentArtifact.title) || localize('com_ui_artifacts')}
+              </h2>
+            )}
             {!isMobile && (
               <div
                 className={cn(
@@ -613,7 +623,7 @@ export default function Artifacts() {
             <div
               className={cn(
                 'flex items-center gap-2 transition-all duration-500 motion-reduce:transition-none',
-                isMobile ? 'min-w-max' : '',
+                isMobile ? 'shrink-0' : '',
                 isVisible && !isClosing ? 'translate-x-0 opacity-100' : 'translate-x-2 opacity-0',
               )}
             >
@@ -770,7 +780,7 @@ export default function Artifacts() {
           </div>
 
           {isMobile && (
-            <div className="border-border-light bg-surface-primary-alt shrink-0 border-t p-2">
+            <div className="touch-floor border-border-light bg-surface-primary-alt shrink-0 border-t p-2">
               <Radio
                 fullWidth
                 options={tabOptions}
