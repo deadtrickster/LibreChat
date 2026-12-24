@@ -7,6 +7,8 @@
  * the client posts here instead of sending the choice as a message.
  */
 import { logger } from '@librechat/data-schemas';
+import { parseLetibotAdvice } from 'librechat-data-provider';
+import type { LetibotAdvice } from 'librechat-data-provider';
 import type { AppConfig } from '@librechat/data-schemas';
 import type { LetibotHeadDeps, LetibotHeadFailure, LetibotHeadRequest } from './head';
 import { headCall, headError, present, resolveHeadTarget } from './head';
@@ -35,6 +37,8 @@ export type LetibotCard = {
   board_row?: string;
   /** A board card's answer goes back to the seat that asked, so it never offers the rung. */
   allow_always_hidden?: boolean;
+  /** The guard's verdict on a permission, when one was given. */
+  advice?: LetibotAdvice;
 };
 
 /** A refusal the route answers as `{ error }` under `status`. */
@@ -142,7 +146,13 @@ function parseCard(value: unknown): LetibotCard | null {
     ...(present(card.seat_id) ? { seat_id: card.seat_id } : {}),
     ...(present(card.board_row) ? { board_row: card.board_row } : {}),
     ...(card.allow_always_hidden === true ? { allow_always_hidden: true } : {}),
+    ...adviceField(card.advice),
   };
+}
+
+function adviceField(value: unknown): { advice?: LetibotAdvice } {
+  const advice = parseLetibotAdvice(value);
+  return advice === null ? {} : { advice };
 }
 
 function parseCards(data: unknown): LetibotCard[] {
