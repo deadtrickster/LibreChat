@@ -1,4 +1,5 @@
 import { createContext, useContext } from 'react';
+import type { Context } from 'react';
 
 /** What a host reads a part's `payloadRef` to: the whole of the call the preview was cut from. */
 export type ToolPayloadFull = {

@@ -20,6 +20,7 @@ jest.mock('librechat-data-provider', () => {
 /** The native tool row, mocked as the chat's own test mocks it: the drawer must hand it the fence. */
 const toolRows: { name: string; args: string; output?: string }[] = [];
 jest.mock('@librechat/chat/components', () => ({
+  ...jest.requireActual('@librechat/chat/components'),
   ToolCall: (props: { name: string; args: string; output?: string }) => {
     toolRows.push(props);
     return <div data-testid="native-tool" data-name={props.name} data-args={props.args} />;
