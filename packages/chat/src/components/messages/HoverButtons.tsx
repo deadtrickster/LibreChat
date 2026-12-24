@@ -1,5 +1,5 @@
 import React, { useState, useMemo, useCallback, useContext, memo } from 'react';
-import { Copy, Check } from 'lucide';
+import { Copy, Check, RotateCcw } from 'lucide';
 import { getSpeechText, findMessageById, isUserInitiatedCompaction } from 'librechat-data-provider';
 import {
   Button,
@@ -111,7 +111,10 @@ const HoverButton = memo(
 
 HoverButton.displayName = 'HoverButton';
 
-type ToolbarIcons = Record<'copy' | 'copied' | 'edit' | 'regenerate' | 'continue', ReactNode>;
+type ToolbarIcons = Record<
+  'copy' | 'copied' | 'edit' | 'regenerate' | 'resend' | 'continue',
+  ReactNode
+>;
 
 let toolbarIcons: ToolbarIcons | undefined;
 
@@ -128,6 +131,7 @@ function getToolbarIcons(): ToolbarIcons {
     copied: <MorphIcon icon={Check} size="1.1875rem" />,
     edit: <EditIcon size="19" />,
     regenerate: <RegenerateIcon size="19" />,
+    resend: <MorphIcon icon={RotateCcw} size="1.1875rem" />,
     continue: <ContinueIcon className="size-4.75" />,
   };
   return toolbarIcons;
@@ -239,6 +243,16 @@ const HoverButtons = ({
 
   const { isCreatedByUser, error } = message;
   const isSubagentThreadReadOnly = conversation.subagentThread != null;
+  /** A prompt re-runs in place: the same user message gets a new answer, so no copy of it is
+   *  saved. A chat's event row is nobody's prompt and never offers it. */
+  const isEventRow =
+    (message.metadata as { collabSystem?: unknown } | undefined)?.collabSystem != null;
+  const resendOffered =
+    isCreatedByUser === true &&
+    !isEventRow &&
+    !isEditing &&
+    !isSubagentThreadReadOnly &&
+    !hideEditButton;
   const icons = getToolbarIcons();
   const speechText = getSpeechText(message);
 
@@ -323,6 +337,18 @@ const HoverButtons = ({
           isLast={isLast}
           concealed={!regenerateEnabled}
           dataTestId={isLast ? 'regenerate-generation-button' : undefined}
+        />
+      )}
+
+      {/* Resend: concealed, not unmounted, while a run is in flight, for the reason above. */}
+      {resendOffered && (
+        <HoverButton
+          onClick={regenerate}
+          title={localize('com_ui_resend_prompt')}
+          icon={icons.resend}
+          isLast={isLast}
+          concealed={isSubmitting || hasPendingTurn}
+          dataTestId="resend-prompt-button"
         />
       )}
 
