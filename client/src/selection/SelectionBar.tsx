@@ -85,10 +85,21 @@ function SelectionBar({ conversationId }: { conversationId?: string | null }) {
 
   /** The entries a split or replaced element turned into, as the new version names them. */
   const partsOf = (group: EntryGroup): SelectionEntry[] => {
-    const fate = group.entries.find(
-      (entry) => entry.fate?.fate === 'split' || entry.fate?.fate === 'replaced',
-    )?.fate;
-    return (fate?.parts ?? []).map((ref) => entryOf(ref, messages));
+    const seen = new Set<string>();
+    const parts: SelectionEntry[] = [];
+    for (const entry of group.entries) {
+      if (entry.fate?.fate !== 'split' && entry.fate?.fate !== 'replaced') {
+        continue;
+      }
+      for (const ref of entry.fate.parts ?? []) {
+        if (seen.has(ref.path)) {
+          continue;
+        }
+        seen.add(ref.path);
+        parts.push(entryOf(ref, messages));
+      }
+    }
+    return parts;
   };
 
   /** Keep one part of a split, or several: the old entry leaves, the part stays (toggle). */
