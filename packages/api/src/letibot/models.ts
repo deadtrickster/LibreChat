@@ -150,10 +150,12 @@ function refusedWithCode(answer: LetibotHeadAnswer, fallback: string): LetibotRe
   };
 }
 
-/** A model row without an id is not a model; a missing label, window or hosting has a default. */
 /** The words a model row may say a door it cannot reach right now with. */
 const DOWN_STATES = new Set(['unavailable', 'down', 'unreachable', 'offline']);
+/** head-api also says a down door in its label, for clients that read only the label. */
+const DOWN_SUFFIX = / \(down\)$/;
 
+/** A model row without an id is not a model; a missing label, window or hosting has a default. */
 export function parseLetibotModels(data: unknown): {
   current: string;
   models: LetibotModelOption[];
@@ -175,7 +177,7 @@ export function parseLetibotModels(data: unknown): {
       return [
         {
           id,
-          label: text(entry.label) || id,
+          label: (down ? text(entry.label).replace(DOWN_SUFFIX, '') : text(entry.label)) || id,
           window: count(entry.window),
           hosting: entry.hosting === 'cloud' ? ('cloud' as const) : ('self' as const),
           ...(provider ? { provider } : {}),
