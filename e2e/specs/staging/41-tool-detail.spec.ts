@@ -40,9 +40,17 @@ async function withKey(s: Session) {
   expect(key.ok(), `store key: ${key.status()}`).toBeTruthy();
 }
 
-async function letibotReply(browser: Browser, opener: string, until: string) {
+async function letibotReply(
+  browser: Browser,
+  opener: string,
+  until: string,
+  tool?: Record<string, unknown>,
+) {
   const mock = await pwRequest.newContext({ baseURL: MOCK });
   await mock.post('/_mock/head/reset');
+  if (tool) {
+    await mock.post('/_mock/head/tool', { data: tool });
+  }
   const s = await open(browser, 'alex');
   await withKey(s);
   await s.page.goto(`/c/new?endpoint=letibot&model=${encodeURIComponent(SESSION)}`);
@@ -172,15 +180,21 @@ test('a settled research run reads as one sentence behind a wrench, its thoughts
     expect(headerWords, 'no list of tool names beside the sentence').not.toContain('·');
 
     await pickLevel(page, /^Detailed/);
-    await expect(page.getByTestId('tool-call')).toHaveCount(7);
-    const previews = page.getByTestId('thought-preview');
-    await expect(previews.first()).toHaveText(/Finding the switch manual/);
+    // Six searches (the web-search row) and the page read (the shared tool row).
+    const panel = group.getByTestId('tool-call-group-panel');
+    // A search row says its sentence twice (its label and its status line): count the queries.
+    const searches = new Set(await panel.getByText(/^Searched the web for "/).allInnerTexts());
+    expect(searches.size).toBe(6);
+    await expect(panel.getByTestId('tool-call')).toHaveCount(1);
+    await expect(panel.getByTestId('tool-call')).toContainText('Read help.example.com/crs520');
+    // Each thought sits where it was had, by its first sentence or its heading line.
+    const previews = panel.getByTestId('thought-preview');
     await expect(previews).toHaveCount(3);
-    for (const row of await page.getByTestId('tool-call').all()) {
-      const words = (await row.innerText()).replace(/\s+/g, ' ');
-      expect(words, 'a row is a plain sentence').toMatch(/^(Searched the web|Read )/);
-      expect(words, 'a row names no server').not.toMatch(/ in (Brave|Web|letibot)/i);
-    }
+    await expect(previews.nth(0)).toHaveText(/Finding the switch manual/);
+    await expect(previews.nth(1)).toHaveText(/Two results name a cluster guide\./);
+    await expect(previews.nth(2)).toHaveText(/The guide page answers it\./);
+    const words = (await panel.innerText()).replace(/\s+/g, ' ');
+    expect(words, 'no row names a server').not.toMatch(/ in (Brave|Web|letibot)\b/);
 
     // The payload panel weighs what it shows.
     await pickLevel(page, /^Raw/);
@@ -195,11 +209,7 @@ test('a settled research run reads as one sentence behind a wrench, its thoughts
 test('a letibot message saved before P2 renders through the same parts as a new turn', async ({
   browser,
 }) => {
-  const mock = await pwRequest.newContext({ baseURL: MOCK });
-  await mock.post('/_mock/head/reset');
-  await mock.post('/_mock/head/tool', { data: READ_FENCE });
-  const { s, id } = await letibotReply(browser, '1', 'The session continues with');
-  await mock.dispose();
+  const { s, id } = await letibotReply(browser, '1', 'The session continues with', READ_FENCE);
   const fresh = s.page;
   try {
     // A new turn on the same fence.
