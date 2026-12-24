@@ -662,3 +662,12 @@ Gaps on the mixed turn, measured by spec 97 against a native turn on the same pa
 | diff card > diff card | 8 | 8 | - |
 | diff card > prose | 8 | 8 | - |
 | picture > prose | 8 | 8 | 8 |
+
+## stream-diff-nav (`v0.8.9-34c1-sdn2`, rc-34c1 plus parts-notes, streamed fences, diff cards, rail)
+
+Image from `0b8029e093`. New rows `diff-card-highlight` (absolute-path edits, one in the worktree
+and one outside it, highlighted as CSS and JavaScript) and `message-rail` (a 30-turn chat scrolled
+halfway; below 768 the rail is not drawn and the thread is the surface). With `diff-card`,
+`parts-mixed` and `transcript-notes` on the same image: 82/82 at all nine viewports in both
+themes. Specs 98 (4) and 97 (2) passed. Spec 98 on `v0.8.9-34c1` fails the stream test (the files
+fence fallback drawn mid-stream) and both diff card tests; its rail test passes there too.
