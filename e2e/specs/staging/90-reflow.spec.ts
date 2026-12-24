@@ -248,6 +248,49 @@ async function selectTwoNodes(page: Page, attach: boolean) {
 }
 
 /**
+ * The street chat's picture with its editor open, from a clean selection. `region` drags a
+ * rectangle around the car first; `wand` leaves the wand tool and its slider showing.
+ */
+async function openImageEditor(page: Page, { region, wand }: { region: boolean; wand: boolean }) {
+  const picture = page.getByRole('button', { name: /^View .* in dialog$/ }).last();
+  await picture.scrollIntoViewIfNeeded();
+  await expect
+    .poll(() =>
+      picture
+        .locator('img')
+        .first()
+        .evaluate((img: HTMLImageElement) => img.naturalWidth),
+    )
+    .toBeGreaterThan(0);
+  const clear = page.getByTestId('selection-chip-clear');
+  while ((await clear.count()) > 0) {
+    await clear.first().click();
+    await page.waitForTimeout(200);
+  }
+  await page.getByTestId('image-select-open').last().click();
+  const box = page.getByTestId('image-select-box');
+  await expect(box).toBeVisible();
+  if (region) {
+    await page.getByTestId('image-tool-rect').click();
+    const b = (await box.boundingBox())!;
+    /* The car: 200,180 120x60 on the 480x300 street. */
+    const at = (x: number, y: number): [number, number] => [
+      b.x + (x / 480) * b.width,
+      b.y + (y / 300) * b.height,
+    ];
+    await page.mouse.move(...at(190, 170));
+    await page.mouse.down();
+    await page.mouse.move(...at(330, 250), { steps: 6 });
+    await page.mouse.up();
+    await expect(page.getByTestId('image-select-label')).toContainText('region');
+  }
+  if (wand) {
+    await page.getByTestId('image-tool-wand').click();
+    await expect(page.getByTestId('image-tolerance')).toBeVisible();
+  }
+}
+
+/**
  * A diagram the model edited past the selection: the version strip at v2 with the
  * `also changed` note and Undo.
  */
@@ -273,7 +316,12 @@ async function openImageEdit(page: Page, tool: 'recolour' | 'pen') {
   const picture = page.getByRole('button', { name: /^View .* in dialog$/ }).last();
   await picture.scrollIntoViewIfNeeded();
   await expect
-    .poll(() => picture.locator('img').evaluate((img: HTMLImageElement) => img.naturalWidth))
+    .poll(() =>
+      picture
+        .locator('img')
+        .first()
+        .evaluate((img: HTMLImageElement) => img.naturalWidth),
+    )
     .toBeGreaterThan(0);
   await page.getByTestId('image-edit-open').last().click();
   const box = page.getByTestId('image-edit-box');
