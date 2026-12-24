@@ -81,6 +81,8 @@ type ButtonVariantOptions =
         | 'theme'
         | 'row'
         | 'tile'
+        | 'rail'
+        | 'rail-labelled'
         | null
         | undefined;
       shape?: 'default' | 'soft' | 'auth-action' | 'theme' | 'round' | null | undefined;
@@ -378,6 +380,10 @@ const buttonVariantRecipe = cva(
         theme: 'h-theme-control gap-theme-control-gap px-theme-control-x',
         /** The padding of a list row that is itself the click target. */
         row: 'h-auto gap-3 px-3.5 py-3',
+        /** The sidebar rail's icon square; 40px where the pointer is a finger. */
+        rail: 'size-9 rounded-lg pointer-coarse:size-10',
+        /** The sidebar rail's entry with its word under the icon. */
+        'rail-labelled': 'h-auto min-h-12 w-16 flex-col gap-0.5 rounded-lg px-1 py-1.5',
         /** The padding of a tile that reserves a corner for an overflow menu. */
         tile: 'h-auto gap-0 p-4 pe-12',
       },

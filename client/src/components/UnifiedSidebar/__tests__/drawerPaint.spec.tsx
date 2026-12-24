@@ -1,4 +1,5 @@
 import { render } from '@testing-library/react';
+import { RecoilRoot } from 'recoil';
 import { MemoryRouter } from 'react-router-dom';
 import type { ReactNode } from 'react';
 import { DRAWER_UNPAINTED, MOBILE_DRAWER_ID } from '../constants';
@@ -74,9 +75,11 @@ jest.mock('../Sidebar', () => ({
 const drawerVisibility = (expanded: boolean, isSliding: boolean): string => {
   mockSidebarState.expanded = expanded;
   const { unmount } = render(
-    <MemoryRouter>
-      <UnifiedSidebar isSliding={isSliding} switchToHistory={true} />
-    </MemoryRouter>,
+    <RecoilRoot>
+      <MemoryRouter>
+        <UnifiedSidebar isSliding={isSliding} switchToHistory={true} />
+      </MemoryRouter>
+    </RecoilRoot>,
   );
   const drawer = document.getElementById(MOBILE_DRAWER_ID);
   if (drawer == null) {

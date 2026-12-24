@@ -4,7 +4,7 @@ import { getDefaultStore } from 'jotai';
 import '@testing-library/jest-dom/extend-expect';
 import { MemoryRouter } from 'react-router-dom';
 import { MessagesSquare, NotebookPen } from 'lucide-react';
-import { render, fireEvent, screen } from '@testing-library/react';
+import { act, render, fireEvent, screen, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { NavLink } from '~/common';
 import { ActivePanelProvider, DEFAULT_PANEL, activePanelAtom } from '~/Providers';
@@ -23,9 +23,11 @@ jest.mock('~/store', () => {
     key: 'mock-shortcutsEnabled',
     default: true,
   });
+  const railLabelsAtom = atom({ key: 'mock-railLabels', default: false });
   return {
     __esModule: true,
     default: {
+      railLabels: railLabelsAtom,
       conversationByIndex: () =>
         atom({ key: `mock-conversationByIndex-${counter++}`, default: null }),
       conversationIdByIndex: () =>
@@ -82,6 +84,7 @@ jest.mock('~/components/Nav/AccountSettings', () => ({
 }));
 
 import ExpandedPanel from '../ExpandedPanel';
+import { LONG_PRESS_MS } from '../RailLabel';
 
 const createLinks = (): NavLink[] => [
   {
@@ -264,6 +267,120 @@ describe('ExpandedPanel', () => {
 
       expect(mockNewConversation).toHaveBeenCalledTimes(1);
       expect(getDefaultStore().get(activePanelAtom)).toBe('prompts');
+    });
+  });
+
+  describe('rail labels', () => {
+    /** jsdom has no PointerEvent; this one carries the pointer type and the coordinates. */
+    beforeAll(() => {
+      if (typeof window.PointerEvent === 'undefined') {
+        class TestPointerEvent extends MouseEvent {
+          pointerType: string;
+          constructor(type: string, init: PointerEventInit = {}) {
+            super(type, init);
+            this.pointerType = init.pointerType ?? '';
+          }
+        }
+        Object.defineProperty(window, 'PointerEvent', {
+          configurable: true,
+          value: TestPointerEvent,
+        });
+      }
+    });
+
+    afterEach(() => {
+      jest.useRealTimers();
+    });
+
+    it('names every rail control for assistive tech, labels on or off', () => {
+      renderPanel({ expanded: true });
+      const rail = screen.getByTestId('nav-rail');
+      const controls = within(rail).getAllByRole('button');
+      expect(controls.length).toBeGreaterThan(2);
+      for (const control of controls) {
+        expect(control).toHaveAccessibleName();
+      }
+      expect(screen.getByTestId('new-chat-button')).toHaveAccessibleName('com_ui_new_chat');
+    });
+
+    it('shows a word under every icon once the labels toggle is on', () => {
+      renderPanel({ expanded: true });
+      expect(screen.queryAllByTestId('rail-label')).toHaveLength(0);
+
+      const toggle = screen.getByTestId('rail-labels-toggle');
+      expect(toggle).toHaveAttribute('aria-pressed', 'false');
+      fireEvent.click(toggle);
+
+      expect(screen.getByTestId('rail-labels-toggle')).toHaveAttribute('aria-pressed', 'true');
+      expect(screen.getByTestId('nav-rail')).toHaveAttribute('data-labelled');
+      const words = screen.getAllByTestId('rail-label').map((el) => el.textContent);
+      expect(words).toEqual(
+        expect.arrayContaining([
+          'com_nav_rail_sidebar',
+          'com_ui_new_chat',
+          'com_ui_chat_history',
+          'com_ui_prompts',
+          'com_nav_rail_labels',
+        ]),
+      );
+      /* The panel buttons keep their names: the label row adds words, it does not rename. */
+      expect(screen.getByRole('button', { name: 'com_ui_prompts' })).toBeInTheDocument();
+    });
+
+    it('gives a touch screen a 40px target in the icon-only rail', () => {
+      renderPanel({ expanded: true });
+      expect(screen.getByRole('button', { name: 'com_ui_prompts' })).toHaveClass(
+        'pointer-coarse:size-10',
+      );
+    });
+
+    it('shows the name on a long press and does not open the panel', () => {
+      jest.useFakeTimers();
+      renderPanel({ expanded: true });
+      const prompts = screen.getByRole('button', { name: 'com_ui_prompts' });
+
+      fireEvent.pointerDown(prompts, { pointerType: 'touch', clientX: 10, clientY: 10 });
+      act(() => {
+        jest.advanceTimersByTime(LONG_PRESS_MS + 10);
+      });
+      expect(screen.getByTestId('rail-label-peek')).toHaveTextContent('com_ui_prompts');
+
+      fireEvent.pointerUp(prompts, { pointerType: 'touch' });
+      fireEvent.click(prompts);
+      expect(getDefaultStore().get(activePanelAtom)).toBe(DEFAULT_PANEL);
+
+      /* The next touch anywhere puts the name away. */
+      fireEvent.pointerDown(document.body, { pointerType: 'touch' });
+      expect(screen.queryByTestId('rail-label-peek')).toBeNull();
+    });
+
+    it('treats a short tap as a tap', () => {
+      jest.useFakeTimers();
+      renderPanel({ expanded: true });
+      const prompts = screen.getByRole('button', { name: 'com_ui_prompts' });
+
+      fireEvent.pointerDown(prompts, { pointerType: 'touch', clientX: 10, clientY: 10 });
+      act(() => {
+        jest.advanceTimersByTime(100);
+      });
+      fireEvent.pointerUp(prompts, { pointerType: 'touch' });
+      fireEvent.click(prompts);
+
+      expect(screen.queryByTestId('rail-label-peek')).toBeNull();
+      expect(getDefaultStore().get(activePanelAtom)).toBe('prompts');
+    });
+
+    it('cancels the long press when the finger scrolls the rail', () => {
+      jest.useFakeTimers();
+      renderPanel({ expanded: true });
+      const prompts = screen.getByRole('button', { name: 'com_ui_prompts' });
+
+      fireEvent.pointerDown(prompts, { pointerType: 'touch', clientX: 10, clientY: 10 });
+      fireEvent.pointerMove(prompts, { pointerType: 'touch', clientX: 10, clientY: 40 });
+      act(() => {
+        jest.advanceTimersByTime(LONG_PRESS_MS + 10);
+      });
+      expect(screen.queryByTestId('rail-label-peek')).toBeNull();
     });
   });
 });
