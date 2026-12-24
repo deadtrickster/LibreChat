@@ -1,8 +1,7 @@
 /** The card, tool, files and notice fences a letibot head writes into chat content. */
-import type { NoticePayload } from './types/content';
+import type { NoticePayload, TMessageContentParts } from './types/content';
 
 export const LETIBOT_CARD_FENCE = 'letibot-card';
-export const LETIBOT_TOOL_FENCE = 'letibot-tool';
 export const LETIBOT_FILES_FENCE = 'letibot-files';
 export const LETIBOT_NOTICE_FENCE = 'letibot-notice';
 export const LETIBOT_MEDIA_FENCE = 'letibot-media';
@@ -139,7 +138,6 @@ export type LetibotSegment =
       /** The fence is still streaming: the card is not whole yet and the dock does not hold it. */
       streaming?: boolean;
     }
-  | { type: 'tool'; tool: LetibotToolContract }
   | { type: 'files'; files: LetibotFilesContract }
   | { type: 'media'; media: LetibotMediaContract }
   | { type: 'notice'; notice: LetibotNotice };
@@ -214,53 +212,6 @@ function cardContract(value: unknown): LetibotCardContract | null {
   };
 }
 
-function diffLine(value: unknown): LetibotDiffLineContract | null {
-  if (!isRecord(value)) {
-    return null;
-  }
-  // An op the reader does not know draws as it was, without a colour of its own.
-  const op: LetibotDiffOp = value.op === 'add' || value.op === 'del' ? value.op : 'context';
-  return {
-    op,
-    old: numOrNull(value.old),
-    new: numOrNull(value.new),
-    text: text(value.text),
-  };
-}
-
-/** A hunk without a lines list, or with nothing in it, has nothing to draw and is not kept. */
-function diffHunk(value: unknown): LetibotHunkContract | null {
-  if (!isRecord(value) || !Array.isArray(value.lines)) {
-    return null;
-  }
-  const lines = value.lines.map(diffLine).filter(defined);
-  if (lines.length === 0) {
-    return null;
-  }
-  return {
-    old_start: count(value.old_start),
-    old_lines: count(value.old_lines),
-    new_start: count(value.new_start),
-    new_lines: count(value.new_lines),
-    lines,
-  };
-}
-
-function fileDiff(value: unknown): LetibotFileDiffContract | null {
-  if (!isRecord(value) || typeof value.path !== 'string' || value.path.length === 0) {
-    return null;
-  }
-  return {
-    path: value.path,
-    created: value.created === true,
-    added: count(value.added),
-    removed: count(value.removed),
-    truncated: value.truncated === true,
-    hunks: Array.isArray(value.hunks) ? value.hunks.map(diffHunk).filter(defined) : [],
-    note: typeof value.note === 'string' ? value.note.trim() : '',
-  };
-}
-
 function fileChange(value: unknown): LetibotFileChangeContract | null {
   if (!isRecord(value) || typeof value.path !== 'string' || value.path.length === 0) {
     return null;
@@ -313,64 +264,10 @@ function mediaContract(value: unknown): LetibotMediaContract | null {
   return items.length > 0 ? { version: 1, call_id: text(value.call_id), items } : null;
 }
 
-/**
- * The fence's version, or 0 when the JSON carries none a fence reader can use. Version 1 is the
- * row's name, target, outcome and output; 2 adds the call's arguments and what was cut of them and
- * of the output, and the keys a reader does not know are ignored. A newer version that still names
- * its tool reads as a row rather than as nothing: a row the reader dropped takes its label with it,
- * and head-api moves ahead of the client.
- */
-function fenceVersion(value: unknown): number {
-  if (!isRecord(value)) {
-    return 0;
-  }
-  const { version } = value;
-  return typeof version === 'number' && Number.isInteger(version) && version >= 1 ? version : 0;
-}
-
-/** The call's arguments as the fence carries them: the object while the whole text fits and
- *  parses, the bounded raw text as a string when it was cut, null when the fence carries none. */
-function toolArgs(value: unknown): LetibotToolArgs | null {
-  if (isRecord(value)) {
-    return value;
-  }
-  return typeof value === 'string' ? value : null;
-}
-
-function toolContract(value: unknown): LetibotToolContract | null {
-  const version = fenceVersion(value);
-  if (version === 0 || !isRecord(value)) {
-    return null;
-  }
-  if (typeof value.name !== 'string' || value.name.length === 0) {
-    return null;
-  }
-  return {
-    version,
-    id: text(value.id),
-    name: value.name,
-    label: text(value.label),
-    target: text(value.target),
-    outcome: text(value.outcome) || 'ok',
-    summary: text(value.summary),
-    output: text(value.output),
-    args: toolArgs(value.args),
-    args_bytes: count(value.args_bytes),
-    args_truncated: value.args_truncated === true,
-    output_bytes: count(value.output_bytes),
-    output_truncated: value.output_truncated === true,
-    spill: typeof value.spill === 'string' && value.spill !== '' ? value.spill : null,
-    edits: Array.isArray(value.edits) ? value.edits.map(fileDiff).filter(defined) : [],
-  };
-}
-
-function fenceTag(line: string): 'card' | 'tool' | 'files' | 'media' | 'notice' | null {
+function fenceTag(line: string): 'card' | 'files' | 'media' | 'notice' | null {
   const trimmed = line.trim();
   if (trimmed === '```' + LETIBOT_CARD_FENCE) {
     return 'card';
-  }
-  if (trimmed === '```' + LETIBOT_TOOL_FENCE) {
-    return 'tool';
   }
   if (trimmed === '```' + LETIBOT_FILES_FENCE) {
     return 'files';
@@ -480,9 +377,10 @@ function stoppedNotice(): LetibotNotice {
 }
 
 /**
- * Split assistant content into readable text, tool rows, files summaries, media, cards and notices.
- * A card fence still streaming is already its card; an incomplete tool, files, media or notice
- * fence is hidden until it ends; malformed ones stay text.
+ * Split assistant content into readable text, files summaries, media, cards and notices. A card
+ * fence still streaming is already its card; an incomplete files, media or notice fence is hidden
+ * until it ends; malformed ones stay text. Tool fences are not read here: the api maps them to
+ * `tool_call` parts, live and on read (`packages/api/src/letibot/parts.ts`).
  */
 export function parseLetibotSegments(content: string): LetibotSegment[] {
   const lines = content.replace(/\r\n/g, '\n').split('\n');
@@ -528,11 +426,10 @@ export function parseLetibotSegments(content: string): LetibotSegment[] {
     const raw = lines.slice(i + 1, close).join('\n');
     const parsed = parseJson(raw);
     const card = tag === 'card' ? cardContract(parsed) : null;
-    const tool = tag === 'tool' ? toolContract(parsed) : null;
     const files = tag === 'files' ? filesContract(parsed) : null;
     const media = tag === 'media' ? mediaContract(parsed) : null;
     const notice = tag === 'notice' ? noticeContract(parsed) : null;
-    if (!card && !tool && !files && !media && !notice) {
+    if (!card && !files && !media && !notice) {
       for (let k = i; k <= close; k++) {
         buffer.push(lines[k]);
       }
@@ -542,8 +439,6 @@ export function parseLetibotSegments(content: string): LetibotSegment[] {
     flush();
     if (card) {
       segments.push({ type: 'card', card });
-    } else if (tool) {
-      segments.push({ type: 'tool', tool });
     } else if (files) {
       segments.push({ type: 'files', files });
     } else if (media) {
@@ -577,9 +472,6 @@ export function parseLetibotSegments(content: string): LetibotSegment[] {
       }
       i = Math.min(end, lines.length - 1);
       continue;
-    }
-    if (tool && next < lines.length && lines[next].trim().startsWith(`> ${tool.name}`)) {
-      i = next;
     }
   }
   flush();
@@ -949,6 +841,8 @@ export type LetibotChildRow = {
   /** A tool row: the call's id, and its fence. */
   call_id?: string;
   block?: string;
+  /** The fence mapped to a content part, so the drawer draws the same native row as the chat. */
+  part?: TMessageContentParts;
 };
 
 export type LetibotChildTranscriptResponse = {
@@ -1068,6 +962,9 @@ function childRow(value: unknown): LetibotChildRow | null {
   }
   if (value.block != null) {
     row.block = text(value.block);
+  }
+  if (isRecord(value.part)) {
+    row.part = value.part as unknown as TMessageContentParts;
   }
   return row;
 }

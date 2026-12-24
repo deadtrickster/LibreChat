@@ -51,8 +51,8 @@ function Host({ children }: { children: React.ReactNode }): React.ReactElement {
 /** An MCP web search as the app names it: `<tool>_mcp_<server>`. */
 const MCP_BRAVE = `brave_web_search${Constants.mcp_delimiter}brave-search`;
 
-describe('tool row label for a brave web search', () => {
-  it('names the MCP call by its friendly label, never by its raw id', () => {
+describe('tool row phrase for a brave web search', () => {
+  it('reads the MCP search as its own sentence, never by its raw id', () => {
     const { container } = render(
       <Host>
         <ToolCall
@@ -66,11 +66,11 @@ describe('tool row label for a brave web search', () => {
       </Host>,
     );
     const row = container;
-    expect(row.textContent).toContain('Web Search');
+    expect(row.textContent).toContain('Searched the web for "letibot"');
     expect(row.textContent).not.toContain('brave_web_search');
   });
 
-  it('names the bare letibot tool id by the same label', () => {
+  it('reads the bare letibot tool id by the same sentence', () => {
     const { container } = render(
       <Host>
         <ToolCall
@@ -84,7 +84,7 @@ describe('tool row label for a brave web search', () => {
       </Host>,
     );
     const row = container;
-    expect(row.textContent).toContain('Web Search');
+    expect(row.textContent).toContain('Searched the web for "letibot"');
     expect(row.textContent).not.toContain('brave_web_search');
   });
 });

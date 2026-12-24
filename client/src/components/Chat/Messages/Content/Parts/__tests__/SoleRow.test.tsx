@@ -88,7 +88,7 @@ describe('a sole call keeps its row when its panel would be empty', () => {
         runStepStatus="completed"
       />,
     );
-    expect(screen.getByTestId('progress-text')).toHaveTextContent('Check the config');
+    expect(screen.getByTestId('progress-text')).toHaveTextContent('Read src/a.ts');
   });
 
   it('FileAuthoringCall: a create that overwrote a file keeps the row naming the update', () => {

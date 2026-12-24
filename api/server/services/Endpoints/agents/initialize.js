@@ -66,6 +66,7 @@ const {
   PermissionBits,
   MAX_SUBAGENT_DEPTH,
   isAgentsEndpoint,
+  isLetibotEndpoint,
   AgentCapabilities,
   normalizeServerName,
   Tools,
@@ -1966,6 +1967,12 @@ const initializeClientWithProvider = async ({
     letibotPairing: endpointConfig?.letibotPairing,
   });
 
+  /** A remote session's reply is fence text: the run maps its tool fences into content parts. */
+  const letibot = isLetibotEndpoint({
+    name: primaryConfig.endpoint,
+    letibotPairing: endpointConfig?.letibotPairing,
+  });
+
   /** History priming uses the user's full ACL-accessible skill set (not
    *  per-agent scoped) because prior turns may reference skills no longer
    *  in any active agent's scope; the ACL check is the security gate. Each
@@ -2103,6 +2110,7 @@ const initializeClientWithProvider = async ({
     eventChildActivity,
     resolveMcpServerName,
     toolTimingReplayEvents,
+    letibot,
   });
 
   const client = new AgentClient({
@@ -2119,6 +2127,7 @@ const initializeClientWithProvider = async ({
     artifactPromises,
     primeInvokedSkills: handlePrimeInvokedSkills,
     invokedSkillIdentities,
+    letibot,
     agent: primaryConfig,
     spec: endpointOption.spec,
     traceContext: { modelLabel: endpointOption.model_parameters?.modelLabel },

@@ -5,7 +5,7 @@ import type { CodeBarProps } from '~/common';
 import useDownloadCode from '~/components/Messages/Content/useDownloadCode';
 import DownloadButton from '~/components/Messages/Content/DownloadButton';
 import useCopyCode from '~/components/Messages/Content/useCopyCode';
-import RunCode from '~/components/Messages/Content/RunCode';
+import RunCode, { CODE_BAR_TAP } from '~/components/Messages/Content/RunCode';
 import { useLocalize } from '~/hooks';
 
 const CodeBar: React.FC<CodeBarProps> = React.memo(
@@ -23,9 +23,14 @@ const CodeBar: React.FC<CodeBarProps> = React.memo(
         {plugin === true ? (
           <InfoIcon className="text-text-secondary ms-auto flex h-4 w-4 gap-2" />
         ) : (
-          <div className="flex items-center justify-center gap-2">
+          <div className="flex items-center justify-center gap-2 max-md:gap-0">
             {allowExecution === true && (
-              <RunCode lang={lang} codeRef={codeRef} blockIndex={blockIndex} />
+              <RunCode
+                lang={lang}
+                codeRef={codeRef}
+                blockIndex={blockIndex}
+                className={CODE_BAR_TAP}
+              />
             )}
             {error !== true && (
               <>
@@ -33,12 +38,14 @@ const CodeBar: React.FC<CodeBarProps> = React.memo(
                   isDownloaded={isDownloaded}
                   iconOnly
                   onClick={handleDownload}
+                  className={CODE_BAR_TAP}
                   label={localize('com_ui_download_code')}
                 />
                 <CopyButton
                   isCopied={isCopied}
                   iconOnly
                   onClick={handleCopy}
+                  className={CODE_BAR_TAP}
                   label={localize('com_ui_copy_code')}
                 />
               </>

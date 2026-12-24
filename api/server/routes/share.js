@@ -26,6 +26,7 @@ const {
   traceIdForMessage,
   resolveDownloadPath,
   prepareResultToolCallPreviews,
+  normaliseLetibotMessages,
 } = require('@librechat/api');
 const {
   logger,
@@ -395,10 +396,15 @@ if (allowSharedLinks) {
           langfuseSessionPromise,
         ]);
         if (share) {
+          /* A shared remote chat reads as its owner's view does: stored tool fences leave as
+             tool_call parts, never as text the browser would have to parse. */
+          const shared = Array.isArray(share.messages)
+            ? { ...share, messages: normaliseLetibotMessages(share.messages, { fences: 'tools' }) }
+            : share;
           res.set('Cache-Control', 'private, no-store');
           res
             .status(200)
-            .json(langfuseSessionUrl == null ? share : { ...share, langfuseSessionUrl });
+            .json(langfuseSessionUrl == null ? shared : { ...shared, langfuseSessionUrl });
         } else {
           res.status(404).end();
         }

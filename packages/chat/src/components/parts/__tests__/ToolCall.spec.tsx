@@ -129,13 +129,13 @@ describe('ToolCall', () => {
         toolPreparationStartedAt: 1_000,
       };
       const { rerender } = renderWithRecoil(<ToolCall {...props} />);
-      expect(screen.getByText('Preparing Test Function')).toBeInTheDocument();
+      expect(screen.getByText('Using Test Function…')).toBeInTheDocument();
       rerender(
         <Host>
           <ToolCall {...props} toolDispatchedAt={4_000} />
         </Host>,
       );
-      expect(screen.getByText('Calling Test Function')).toBeInTheDocument();
+      expect(screen.getByText('Using Test Function…')).toBeInTheDocument();
     });
   });
 
@@ -153,10 +153,9 @@ describe('ToolCall', () => {
       expect(
         screen.getAllByText(/Searching for OAuth handling in the callbac/).length,
       ).toBeGreaterThan(0);
-      /** The aria-live region keeps its STABLE generic value while the intent
-       *  streams. An atomic polite region would otherwise re-announce the
-       *  whole growing sentence on every delta. */
-      expect(screen.getByText('Preparing Test Function')).toBeInTheDocument();
+      /** A family no template covers shows the model's own wording, and the live
+       *  region says the same sentence as the row. */
+      expect(screen.queryByText('Preparing Test Function')).not.toBeInTheDocument();
     });
 
     it('keeps the intent as the settled label instead of the generic completion text', () => {
@@ -164,19 +163,19 @@ describe('ToolCall', () => {
         <ToolCall {...mockProps} args={'{"intent":"Looking up the customer record","q":"acme"}'} />,
       );
       expect(screen.getAllByText('Looking up the customer record').length).toBeGreaterThan(0);
-      expect(screen.queryByText('Completed Test Function')).not.toBeInTheDocument();
+      expect(screen.queryByText('Used Test Function')).not.toBeInTheDocument();
     });
 
     it('falls back to the generic labels when args carry no intent', () => {
       renderWithRecoil(<ToolCall {...mockProps} />);
-      expect(screen.getAllByText('Completed Test Function').length).toBeGreaterThan(0);
+      expect(screen.getAllByText('Used Test Function').length).toBeGreaterThan(0);
     });
   });
 
   it('uses a friendly label for the set_memory tool', () => {
     renderWithRecoil(<ToolCall {...mockProps} name="set_memory" />);
 
-    expect(screen.getByTestId('progress-text')).toHaveTextContent('Completed Save Memory');
+    expect(screen.getByTestId('progress-text')).toHaveTextContent('Used Save Memory');
     expect(screen.queryByText(/set_memory/)).not.toBeInTheDocument();
   });
 
@@ -612,8 +611,10 @@ describe('ToolCall', () => {
           auth="https://auth.example.com"
         />,
       );
-      const subtitle = screen.getByTestId('subtitle');
-      expect(subtitle.textContent).toBe('via My Server');
+      const progressText = screen.getByTestId('progress-text');
+      expect(progressText.textContent).toContain('My Server');
+      expect(progressText.textContent).not.toContain('oauth');
+      expect(screen.queryByTestId('subtitle')).not.toBeInTheDocument();
     });
 
     it('should preserve full server name when it contains the delimiter substring', () => {
@@ -626,8 +627,9 @@ describe('ToolCall', () => {
           auth="https://auth.example.com"
         />,
       );
-      const subtitle = screen.getByTestId('subtitle');
-      expect(subtitle.textContent).toBe('via Foo Mcp Bar');
+      const progressText = screen.getByTestId('progress-text');
+      expect(progressText.textContent).toContain('Foo Mcp Bar');
+      expect(screen.queryByTestId('subtitle')).not.toBeInTheDocument();
     });
 
     it('should display server name (not "oauth") as function_name for OAuth tool calls', () => {
@@ -642,8 +644,8 @@ describe('ToolCall', () => {
         />,
       );
       const progressText = screen.getByTestId('progress-text');
-      expect(progressText.textContent).toContain('Completed My Server');
-      expect(progressText.textContent).not.toContain('Completed oauth');
+      expect(progressText.textContent).toContain('Used My Server');
+      expect(progressText.textContent).not.toContain('oauth');
     });
 
     it('should display server name even when auth is cleared (post-completion)', () => {
@@ -659,8 +661,8 @@ describe('ToolCall', () => {
         />,
       );
       const progressText = screen.getByTestId('progress-text');
-      expect(progressText.textContent).toContain('Completed My Server');
-      expect(progressText.textContent).not.toContain('Completed oauth');
+      expect(progressText.textContent).toContain('Used My Server');
+      expect(progressText.textContent).not.toContain('oauth');
     });
 
     it('should fallback to auth URL redirect_uri when name lacks delimiter', () => {
@@ -676,8 +678,10 @@ describe('ToolCall', () => {
           auth={authUrl}
         />,
       );
-      const subtitle = screen.getByTestId('subtitle');
-      expect(subtitle.textContent).toBe('via My Server');
+      const progressText = screen.getByTestId('progress-text');
+      expect(progressText.textContent).toContain('My Server');
+      expect(progressText.textContent).not.toContain('bare_name');
+      expect(screen.queryByTestId('subtitle')).not.toBeInTheDocument();
     });
 
     it('should display server name (not raw tool-call ID) in fallback path finished text', () => {
@@ -695,7 +699,7 @@ describe('ToolCall', () => {
         />,
       );
       const progressText = screen.getByTestId('progress-text');
-      expect(progressText.textContent).toContain('Completed My Server');
+      expect(progressText.textContent).toContain('Used My Server');
       expect(progressText.textContent).not.toContain('bare_name');
     });
 
@@ -713,8 +717,9 @@ describe('ToolCall', () => {
           auth="https://auth.example.com"
         />,
       );
-      const subtitle = screen.getByTestId('subtitle');
-      expect(subtitle.textContent).toBe('via Oauth Mcp Server');
+      const progressText = screen.getByTestId('progress-text');
+      expect(progressText.textContent).toContain('Oauth Mcp Server');
+      expect(screen.queryByTestId('subtitle')).not.toBeInTheDocument();
     });
 
     it('should not misidentify non-MCP action auth as MCP via fallback', () => {
@@ -762,13 +767,16 @@ describe('ToolCall failure fast path', () => {
     isSubmitting: false,
   };
 
-  it('spends the subtitle on the first line of the error', () => {
+  it('says the failure as a phrase, with its reason, and keeps no subtitle', () => {
     render(
       <Host>
         <ToolCall {...failedProps} />
       </Host>,
     );
-    expect(screen.getByTestId('subtitle')).toHaveTextContent('HTTP 429 from github.com');
+    expect(screen.getByTestId('progress-text')).toHaveTextContent(
+      "Couldn't read x - Error: tool call failed: HTTP 429 from github.com",
+    );
+    expect(screen.queryByTestId('subtitle')).not.toBeInTheDocument();
   });
 });
 

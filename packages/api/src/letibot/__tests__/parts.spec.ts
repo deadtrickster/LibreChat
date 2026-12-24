@@ -8,6 +8,7 @@ import path from 'path';
 import { ContentTypes, ToolCallTypes, letibotMediaPath } from 'librechat-data-provider';
 import type { TMessageContentParts } from 'librechat-data-provider';
 import {
+  bridgeMCPToolName,
   bridgeToolName,
   createLetibotStreamMapper,
   foldLetibotEvents,
@@ -250,6 +251,33 @@ describe('tool fence versions', () => {
     });
   });
 
+  it('carries the head’s timing as the native run step’s duration and close time', () => {
+    const timed = { ...v1, started_ms: 1_766_000_000_000, duration_ms: 2_350 };
+    const [part] = mapLetibotContent(fence('tool', timed), OPTIONS).parts;
+    expect(part).toMatchObject({
+      tool_call: { runStepDurationMs: 2_350, runStepClosedAt: 1_766_000_002_350 },
+    });
+
+    // A duration alone still shows; a close time needs both.
+    const [durationOnly] = mapLetibotContent(
+      fence('tool', { ...v1, duration_ms: 0 }),
+      OPTIONS,
+    ).parts;
+    expect(durationOnly).toMatchObject({ tool_call: { runStepDurationMs: 0 } });
+    expect(durationOnly).not.toHaveProperty('tool_call.runStepClosedAt');
+  });
+
+  it('reads a missing or unreadable timing as no duration, never as 0', () => {
+    for (const timing of [{}, { duration_ms: null }, { duration_ms: '12' }, { duration_ms: -5 }]) {
+      const [part] = mapLetibotContent(
+        fence('tool', { ...v1, started_ms: 1_766_000_000_000, ...timing }),
+        OPTIONS,
+      ).parts;
+      expect(part).not.toHaveProperty('tool_call.runStepDurationMs');
+      expect(part).not.toHaveProperty('tool_call.runStepClosedAt');
+    }
+  });
+
   it('reads a v2 fence: label, real arguments and the output size', () => {
     const v2 = {
       version: 2,
@@ -356,6 +384,38 @@ describe('the tool-name bridge', () => {
     expect(bridgeToolName('read_file')).toBe('read_file');
     expect(bridgeToolName('web_search')).toBe('web_search');
     expect(bridgeToolName('mcp_thing')).toBe('mcp_thing');
+  });
+
+  it('reads a mounted MCP id as the registry’s own key, server and all', () => {
+    expect(bridgeMCPToolName('mcp__cad__render_scad')).toBe('render_scad_mcp_cad');
+    expect(bridgeMCPToolName('mcp__oracle__ask_code')).toBe('ask_code_mcp_oracle');
+    /** A server name tool keys escape is normalized the way the registry's keys are. */
+    expect(bridgeMCPToolName('mcp__my server__do_it')).toBe('do_it_mcp_my_server');
+    expect(bridgeMCPToolName('mcp__cad')).toBeNull();
+    expect(bridgeMCPToolName('mcp__cad__')).toBeNull();
+    expect(bridgeMCPToolName('read')).toBeNull();
+    expect(bridgeToolName('mcp__cad__render_scad')).toBe('render_scad_mcp_cad');
+  });
+
+  it('keeps the head’s own id beside the bridged name on the part', () => {
+    const contract = {
+      version: 2,
+      id: 'call_cube_1',
+      name: 'mcp__cad__render_scad',
+      target: 'cube',
+      outcome: 'ok',
+      output: 'rendered cube\n',
+      args: { name: 'cube' },
+      args_bytes: 15,
+      args_truncated: false,
+      output_bytes: 14,
+      output_truncated: false,
+    };
+    const [part] = mapLetibotContent(`${fence('tool', contract)}\n`, OPTIONS).parts;
+    const toolCall = part.type === ContentTypes.TOOL_CALL ? part.tool_call : undefined;
+    expect(toolCall?.name).toBe('render_scad_mcp_cad');
+    expect(toolCall?.rawName).toBe('mcp__cad__render_scad');
+    expect(toolCall?.target).toBe('cube');
   });
 
   it('draws apply_patch as create_file only when it creates files and removes nothing', () => {
@@ -1020,5 +1080,143 @@ describe('the union shapes', () => {
       type: ContentTypes.TOOL_CALL,
       tool_call: { type: ToolCallTypes.TOOL_CALL, name: 'edit_file' },
     });
+  });
+});
+
+describe('the tools fence mode', () => {
+  const toolsOnly: LetibotMapperOptions = { ...OPTIONS, fences: 'tools' };
+  const card = fence('card', {
+    version: 1,
+    kind: 'question',
+    title: 'The session asks a question',
+    body: 'which database should the migration target?',
+    because: 'the schema depends on it',
+    target: '',
+    options: [{ number: 1, label: 'postgres', option_id: null, kind: 'choice', disabled: false }],
+    options_note: '',
+    reply: true,
+    free_text: true,
+    settled: false,
+    note: '',
+    owner: 'session',
+  });
+  const tool = {
+    version: 2,
+    id: 'call_read_1',
+    name: 'read',
+    target: 'notes.txt',
+    outcome: 'ok',
+    summary: '1| one',
+    output: '     1| one\n',
+    output_bytes: 12,
+    output_truncated: false,
+    args: { path: 'notes.txt' },
+    args_bytes: 20,
+    args_truncated: false,
+    label: 'Read',
+  };
+  const notice = fence('notice', {
+    version: 1,
+    level: 'warn',
+    kind: 'stall',
+    text: 'The provider has not answered for 90 s; the turn is parked until it does.',
+    since_ms: 1_734_567_890_000,
+    model: 'e2e-session@staging/box',
+  });
+  const media = fence('media', {
+    version: 1,
+    call_id: 'call_read_1',
+    items: [{ id: 'm-1', kind: 'image', mime: 'image/png', name: 'shot.png', bytes: 332 }],
+  });
+  const files = fence('files', {
+    version: 1,
+    files: [{ path: 'notes.txt', added: 1, removed: 0, created: false }],
+  });
+
+  it('maps the tool fence and leaves every other fence in the text, verbatim', () => {
+    const content = `Before.\n${card}\nBetween.\n${fence('tool', tool)}\nAfter.\n${notice}\n${files}\n${media}\n_Stopped._\n`;
+    const mapped = mapLetibotContent(content, toolsOnly);
+
+    expect(mapped.parts.map((part) => part.type)).toEqual([
+      ContentTypes.TEXT,
+      ContentTypes.TOOL_CALL,
+      ContentTypes.TEXT,
+    ]);
+    const [before, toolPart, after] = mapped.parts;
+    expect(before).toEqual({ type: ContentTypes.TEXT, text: `Before.\n${card}\nBetween.` });
+    expect(toolPart).toMatchObject({
+      type: ContentTypes.TOOL_CALL,
+      tool_call: { id: 'call_read_1', name: 'read_file', rawName: 'read', label: 'Read' },
+    });
+    expect(after).toEqual({
+      type: ContentTypes.TEXT,
+      text: `After.\n${notice}\n${files}\n${media}\n_Stopped._`,
+    });
+    expect(mapped.changedFiles).toEqual([]);
+    expect(mapped.attachments).toEqual([]);
+  });
+
+  it('matches a whole mapping when the same reply arrives in arbitrary chunks', () => {
+    const content = `Checking.\n${fence('tool', tool)}\n${card}\nDone.\n`;
+    expect(streamParts(chunks(content, 7), toolsOnly)).toEqual(
+      mapLetibotContent(content, toolsOnly),
+    );
+  });
+
+  it('still maps every fence kind when the mode is left at the default', () => {
+    const mapped = mapLetibotContent(`${fence('tool', tool)}\n${notice}\n`, OPTIONS);
+    expect(mapped.parts.map((part) => part.type)).toEqual([ContentTypes.TOOL_CALL, 'notice']);
+  });
+});
+
+/** The per-file diff a tool fence carries, read the way the client parser read it before P3. */
+describe('the tool fence diff', () => {
+  const hunk = {
+    old_start: 10,
+    old_lines: 3,
+    new_start: 10,
+    new_lines: 4,
+    lines: [
+      { op: 'context', old: 10, new: 10, text: 'const a = 1;' },
+      { op: 'add', old: null, new: 11, text: 'const b = 3;' },
+    ],
+  };
+  const edit = { path: 'src/app.ts', created: false, added: 1, removed: 0, truncated: false };
+  const editsOf = (edits: unknown) => {
+    const tool = { version: 2, id: 'call_edit_1', name: 'edit', target: 'src/app.ts', edits };
+    const [part] = mapLetibotContent(`${fence('tool', tool)}\n`, OPTIONS).parts;
+    if (part?.type !== ContentTypes.TOOL_CALL) {
+      throw new Error('expected a tool_call part');
+    }
+    return part.tool_call.edits ?? [];
+  };
+
+  it("trims a refused edit's note and drops a note that is not text", () => {
+    expect(editsOf([{ ...edit, hunks: [hunk], note: '  old text not found  ' }])[0].note).toBe(
+      'old text not found',
+    );
+    expect(editsOf([{ ...edit, hunks: [hunk], note: 7 }])[0].note).toBe('');
+  });
+
+  it('drops edits that are not a list, and records with no path', () => {
+    expect(editsOf('nope')).toEqual([]);
+    expect(editsOf([{ added: 2 }, { ...edit, hunks: [] }]).map((e) => e.path)).toEqual([
+      'src/app.ts',
+    ]);
+  });
+
+  it('fills in what the head left out, reads an unknown op as context, and drops empty hunks', () => {
+    const [read] = editsOf([
+      {
+        path: 'a.md',
+        hunks: [{ lines: [{ text: 'x' }, { op: 'weird', text: 'y' }, 'nope'] }, {}, { lines: [] }],
+      },
+    ]);
+    expect(read).toMatchObject({ path: 'a.md', created: false, added: 0, removed: 0, note: '' });
+    expect(read.hunks).toHaveLength(1);
+    expect(read.hunks[0].lines).toEqual([
+      { op: 'context', old: null, new: null, text: 'x' },
+      { op: 'context', old: null, new: null, text: 'y' },
+    ]);
   });
 });

@@ -142,6 +142,7 @@ const {
   loadAgent: loadAgentFn,
   createMultiAgentMapper,
   filterMalformedContentParts,
+  finaliseLetibotParts,
   countFormattedMessageTokens,
   prependFileContext,
   prependQuotes,
@@ -637,6 +638,8 @@ class AgentClient extends BaseClient {
 
   constructor(options = {}) {
     super(null, options);
+    /** A remote session's parts were mapped from its fences: the saved text is trimmed prose. */
+    this.letibot = options.letibot === true;
     /** The current client class
      * @type {string} */
     this.clientName = EModelEndpoint.agents;
@@ -3745,7 +3748,9 @@ class AgentClient extends BaseClient {
       abortController: opts.abortController,
     });
 
-    const completion = filterMalformedContentParts(this.contentParts);
+    const completion = filterMalformedContentParts(
+      this.letibot ? finaliseLetibotParts(this.contentParts) : this.contentParts,
+    );
     if (this.isCompactionTurn()) {
       markCompactionOutcome(completion, {
         aborted: this.abortController?.signal?.aborted === true,

@@ -1,7 +1,6 @@
 import { Suspense, useMemo } from 'react';
 import { ChevronLeft, Loader2 } from 'lucide-react';
 import { Skeleton, disabledInkClasses } from '@librechat/client';
-import { parseLetibotSegments } from 'librechat-data-provider';
 import type { LetibotChild, LetibotChildRow, LetibotChildState } from 'librechat-data-provider';
 import {
   CHILD_TRANSCRIPT_PAGE,
@@ -11,7 +10,6 @@ import {
   useLetibotChildrenQuery,
 } from '~/data-provider/Letibot/children';
 import { lazyWithRecovery } from '~/lib/assets/lazy';
-import { LetibotToolRow } from '~/components/Chat/Messages/Content/LetibotMessage';
 import { useLocalize } from '~/hooks';
 import type { TranslationKeys } from '~/hooks';
 import { cn } from '~/utils';
@@ -152,6 +150,10 @@ function Speaker({ row }: { row: LetibotChildRow }) {
   );
 }
 
+/** The chat's part renderer, lazy as the drawer's markdown is: the renderer registry pulls the
+ *  markdown renderer in with it, which the boot path must not import. */
+const ChildPart = lazyWithRecovery(() => import('~/components/Chat/Messages/Content/Part'));
+
 /**
  * One row of a child's transcript, read-only. A tool row is the stream's own fence, drawn by the
  * chat's tool-row component, so a chat and the drawer break a call the same way; a text row is
@@ -159,13 +161,17 @@ function Speaker({ row }: { row: LetibotChildRow }) {
  */
 export function ChildTranscriptRow({ row }: { row: LetibotChildRow }) {
   if (row.kind === 'tool') {
-    const segment = row.block
-      ? parseLetibotSegments(row.block).find((s) => s.type === 'tool')
-      : null;
-    if (segment && segment.type === 'tool') {
+    if (row.part != null) {
       return (
         <div data-testid="letibot-child-tool" data-row={row.i} className="not-prose my-1">
-          <LetibotToolRow tool={segment.tool} />
+          <Suspense fallback={<Skeleton className="block h-4 w-2/3 rounded" />}>
+            <ChildPart
+              part={row.part}
+              isSubmitting={false}
+              showCursor={false}
+              isCreatedByUser={false}
+            />
+          </Suspense>
         </div>
       );
     }

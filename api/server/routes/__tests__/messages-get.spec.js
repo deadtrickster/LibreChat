@@ -59,6 +59,11 @@ jest.mock('@librechat/api', () => {
     /** The real helper, without loading the rest of the package this suite mocks around. */
     withoutTraceRefs: jest.requireActual('../../../../packages/api/src/langfuse/trace.ts')
       .withoutTraceRefs,
+    /** The real read-path normaliser, without loading the rest of the package this suite mocks. */
+    normaliseLetibotMessage: jest.requireActual('../../../../packages/api/src/letibot/read.ts')
+      .normaliseLetibotMessage,
+    normaliseLetibotMessages: jest.requireActual('../../../../packages/api/src/letibot/read.ts')
+      .normaliseLetibotMessages,
     /** Mirrors the real parse (default 25, ceiling 1000) without loading the config service. */
     awaitPageSize: jest.fn((pageSize) => pageSize),
     resolveMessagesPageSize: jest.fn(async (_user, raw) => {

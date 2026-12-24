@@ -46,6 +46,10 @@ jest.mock('@librechat/api', () => ({
   CHILD_THREAD_READ_ONLY_ERROR: 'Child thread is view-only.',
   isSubagentThreadWriteBlocked: jest.fn().mockResolvedValue(false),
   requireFeedbackEnabled: (req, res, next) => next(),
+  normaliseLetibotMessage: jest.requireActual('../../../../packages/api/src/letibot/read.ts')
+    .normaliseLetibotMessage,
+  normaliseLetibotMessages: jest.requireActual('../../../../packages/api/src/letibot/read.ts')
+    .normaliseLetibotMessages,
 }));
 
 jest.mock('~/server/services/Config', () => ({ getAppConfig: jest.fn() }));

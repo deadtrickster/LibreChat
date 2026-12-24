@@ -39,6 +39,7 @@ import BackupCodesItem from '../SettingsTabs/Account/BackupCodesItem';
 import { EngineSTTSetting, EngineTTSSetting } from './SpeechControls';
 import UiScaleSelector from '../SettingsTabs/General/UiScaleSelector';
 import FontSizeSelector from '../SettingsTabs/Chat/FontSizeSelector';
+import ToolVerbositySelector from '../SettingsTabs/Chat/ToolVerbositySelector';
 import ChatTitleInTab from '../SettingsTabs/General/ChatTitleInTab';
 import AdvancedPrompts from '../SettingsTabs/Chat/AdvancedPrompts';
 import DuringRunAction from '../SettingsTabs/Chat/DuringRunAction';
@@ -495,6 +496,14 @@ export const registry: SettingEntry[] = [
       switchId: 'copyRichText',
       hoverCardText: 'com_nav_info_copy_rich_text',
     }),
+  },
+  {
+    id: 'toolDetailDefault',
+    tab: CHAT,
+    section: 'messages',
+    labelKey: 'com_nav_tool_detail_default',
+    keywords: ['tools', 'verbosity', 'detail', 'raw', 'payload', 'collapse', 'group'],
+    Component: ToolVerbositySelector,
   },
   {
     id: 'autoExpandTools',

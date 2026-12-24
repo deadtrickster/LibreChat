@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { cleanup, render, screen } from '@testing-library/react';
 import type { MenuItemProps } from '~/common';
 
 const mockAccess: Record<string, boolean> = {};
@@ -381,6 +381,9 @@ describe('HeaderMenu', () => {
       'com_ui_add_multi_conversation',
       'GLM 5.4',
       'Writes allowed',
+      'com_ui_tool_detail: com_ui_tool_detail_native',
+      'com_ui_tool_detail: com_ui_tool_detail_detailed',
+      'com_ui_tool_detail: com_ui_tool_detail_raw',
       'share',
       'export',
       'com_ui_temporary',
@@ -393,6 +396,14 @@ describe('HeaderMenu', () => {
     });
     /** One corner, one button of dots: the session adds rows here, not a trigger of its own. */
     expect(screen.getAllByTestId('header-overflow-menu')).toHaveLength(1);
+  });
+
+  it('offers the tool detail level for a saved chat only', () => {
+    render(<HeaderMenu endpoint="gpt-4" model="gpt-4o" conversationId="c-9" />);
+    expect(labels()).toContain('com_ui_tool_detail: com_ui_tool_detail_native');
+    cleanup();
+    render(<HeaderMenu endpoint="gpt-4" model="gpt-4o" />);
+    expect(labels().some((label) => label?.startsWith('com_ui_tool_detail'))).toBe(false);
   });
 
   it('offers no session rows for a chat that is not a letibot session', () => {

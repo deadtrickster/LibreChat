@@ -37,6 +37,8 @@ const {
   resolveMessagesPageSize,
   awaitPageSize,
   withMessageToolCallPreviews,
+  normaliseLetibotMessage,
+  normaliseLetibotMessages,
   replaceDrawioInMessage,
 } = require('@librechat/api');
 const subagentThreadTaskStore = require('~/server/services/Endpoints/agents/subagentThreadStore');
@@ -166,6 +168,19 @@ router.post(
   }),
 );
 
+/**
+ * Every stored message the client reads leaves through here: an old letibot reply that still
+ * carries its fences in `text` becomes parts first, with the mapping the live stream runs.
+ */
+function forClient(req, messages) {
+  /** `tools`: a tool fence is a `tool_call` part; cards, notices and media stay in the text for the
+   *  letibot message view that still draws them. */
+  const options = { backend: 'letibot', fences: 'tools', userId: req?.user?.id };
+  return Array.isArray(messages)
+    ? normaliseLetibotMessages(messages, options)
+    : normaliseLetibotMessage(messages, options);
+}
+
 async function rejectSubagentThreadWrite(req, res, conversationId) {
   const blocked = await isSubagentThreadWriteBlocked(
     {
@@ -248,7 +263,7 @@ router.get('/', async (req, res) => {
       }
       const messages = messageResult.value;
       response = {
-        messages: await previewToolCalls(messages?.length ? [messages[0]] : []),
+        messages: forClient(req, await previewToolCalls(messages?.length ? [messages[0]] : [])),
         nextCursor: null,
       };
     } else if (conversationId) {
@@ -258,7 +273,7 @@ router.get('/', async (req, res) => {
       }
       response = {
         ...messageResult.value,
-        messages: await previewToolCalls(messageResult.value.messages),
+        messages: forClient(req, await previewToolCalls(messageResult.value.messages)),
       };
     } else if (search) {
       const pageSize = await pageSizeRead;
@@ -303,7 +318,11 @@ router.get('/', async (req, res) => {
         const convo = result.convoMap[message.conversationId];
         const dbMessage = dbMessageMap[message.messageId];
         /** Search may hydrate server-private fields; only a public projection leaves. */
-        const publicHit = stripPrivateMessageFields(message);
+        const publicHit = normaliseLetibotMessage(stripPrivateMessageFields(message), {
+          backend: 'letibot',
+          fences: 'tools',
+          userId: req.user?.id,
+        });
 
         activeMessages.push({
           ...publicHit,
@@ -845,7 +864,7 @@ router.get('/:conversationId', prepareMessageRequestValidation, async (req, res)
       await validation.promise.catch(() => undefined);
       await messagesPromise;
       const named = await withCurrentPersonaNames(conversationId, sharedMessages);
-      return res.status(200).json(await previewToolCalls(named));
+      return res.status(200).json(forClient(req, await previewToolCalls(named)));
     }
 
     const validationResult = await validation.promise;
@@ -860,7 +879,7 @@ router.get('/:conversationId', prepareMessageRequestValidation, async (req, res)
 
     const messages = messagesResult?.messages ?? [];
     const named = await withCurrentPersonaNames(conversationId, messages);
-    res.status(200).json(await previewToolCalls(named));
+    res.status(200).json(forClient(req, await previewToolCalls(named)));
   } catch (error) {
     logger.error('Error fetching messages:', error);
     res.status(500).json({ error: 'Internal server error' });
@@ -921,7 +940,7 @@ router.get('/:conversationId/:messageId', validateMessageReq, async (req, res) =
     if (!message) {
       return res.status(404).json({ error: 'Message not found' });
     }
-    res.status(200).json(message);
+    res.status(200).json(forClient(req, message));
   } catch (error) {
     logger.error('Error fetching message:', error);
     res.status(500).json({ error: 'Internal server error' });

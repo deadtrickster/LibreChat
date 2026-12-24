@@ -2,7 +2,7 @@ import React, { useContext } from 'react';
 import { RecoilRoot } from 'recoil';
 import { createPortal } from 'react-dom';
 import { GeneratedToolLabelContext } from '@librechat/chat/react';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { Tools, Constants, ContentTypes, ToolCallTypes } from 'librechat-data-provider';
 import { LoneGroupContext, SoleToolContext, useToolAutoExpand } from '@librechat/chat/react';
 import {
@@ -14,6 +14,8 @@ import {
 import type { TAttachment, TMessageContentParts } from 'librechat-data-provider';
 import { scheduleMessageContentLayoutReconcile } from '~/hooks';
 import { HeaderActionSlotContext } from '../slot';
+import { getDefaultStore } from 'jotai';
+import { toolVerbosityDefaultAtom } from '~/store/toolVerbosity';
 import ToolCallGroup from '../ToolCallGroup';
 
 const mockMCPServerNames: string[] = [];
@@ -138,6 +140,7 @@ jest.mock('lucide-react', () => ({
     </span>
   ),
   Users: () => <span>{'users'}</span>,
+  Wrench: () => <span data-testid="wrench-icon">{'wrench'}</span>,
   Lightbulb: () => <span>{'thoughts'}</span>,
   MessageCircleQuestion: () => <span data-testid="question-icon">{'question'}</span>,
   ListChecks: () => <span data-testid="task-check-icon">{'checks'}</span>,
@@ -153,7 +156,21 @@ jest.mock('@librechat/chat', () => ({
   ASK_USER_QUESTION: 'ask_user_question',
   getSubmittedAskAnswer: (toolCallId?: string) =>
     toolCallId != null ? mockSubmittedAskAnswers.get(toolCallId) : undefined,
-  getToolDisplayLabel: (name: string, _localize: unknown, knownServerNames?: readonly string[]) => {
+  getToolDisplayLabel: (
+    name: string,
+    _localize: unknown,
+    knownServerNames?: readonly string[],
+    titles?: { tools?: Record<string, string> },
+    ownLabel?: string,
+  ) => {
+    const title = titles?.tools?.[name];
+    if (title) {
+      return title;
+    }
+    const own = ownLabel?.trim() ?? '';
+    if (own !== '') {
+      return own;
+    }
     const configuredServer = knownServerNames?.find((server) => name.endsWith(`_mcp_${server}`));
     if (configuredServer) {
       return configuredServer;
@@ -319,7 +336,10 @@ describe('ToolCallGroup folded-in thought', () => {
 
   it('settles the thought at the tail of a body the run has moved past', () => {
     renderGroup({ ...baseProps, isLast: false });
-    expect(screen.getByRole('button', { name: 'com_ui_thoughts' })).toBeInTheDocument();
+    // Settled, the thought reads by its first sentence; its name stays for a screen reader.
+    expect(
+      screen.getByRole('button', { name: /^com_ui_thoughts: Weighing the result/ }),
+    ).toBeInTheDocument();
     expect(screen.queryByTestId('streaming-thought-peek')).not.toBeInTheDocument();
   });
 });
@@ -1011,12 +1031,12 @@ describe('ToolCallGroup image hoisting', () => {
       ],
     });
 
-    expect(screen.getByText('· Code')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^Ran 2 commands/ })).toBeInTheDocument();
+    expect(screen.queryByText('· Code')).not.toBeInTheDocument();
     expect(screen.queryByText(/Code, bash_tool/)).not.toBeInTheDocument();
-    expect(screen.getByTestId('stacked-icons')).toHaveAttribute(
-      'data-tool-names',
-      'bash_tool,bash_tool',
-    );
+    // The sentence names the run, so the run wears the wrench rather than a stack of tool icons.
+    expect(screen.getByTestId('wrench-icon')).toBeInTheDocument();
+    expect(screen.queryByTestId('stacked-icons')).not.toBeInTheDocument();
   });
 
   it('preserves a configured MCP server boundary in a single-tool label', () => {
@@ -1035,7 +1055,7 @@ describe('ToolCallGroup image hoisting', () => {
     expect(screen.getByRole('button', { name: /^Google_mcp_Workspace$/ })).toBeInTheDocument();
   });
 
-  it('summarizes repeated completed web searches as an outcome and count', () => {
+  it('summarizes repeated completed web searches as one sentence with the count', () => {
     const searchParts = Array.from({ length: 9 }, (_, idx) => ({
       part: makePart(`w${idx}`, 'result', 'web_search'),
       idx,
@@ -1047,11 +1067,29 @@ describe('ToolCallGroup image hoisting', () => {
       lastContentIdx: searchParts.length - 1,
     });
 
-    expect(
-      screen.getByRole('button', { name: 'Searched the web, 9 searches' }),
-    ).toBeInTheDocument();
-    expect(screen.getByText('Searched the web')).toBeInTheDocument();
-    expect(screen.getByText('· 9 searches')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Searched the web 9 times' })).toBeInTheDocument();
+    expect(screen.queryByText('· 9 searches')).not.toBeInTheDocument();
+  });
+
+  it('opens a settled run at the detailed level and folds it again at native', () => {
+    const store = getDefaultStore();
+    store.set(toolVerbosityDefaultAtom, 'detailed');
+    try {
+      renderGroup({
+        ...baseProps,
+        parts: [
+          { part: makePart('w1', 'result', 'web_search'), idx: 0 },
+          { part: makePart('w2', 'result', 'web_search'), idx: 1 },
+        ],
+        lastContentIdx: 1,
+      });
+      const header = screen.getByRole('button', { name: 'Searched the web 2 times' });
+      expect(header).toHaveAttribute('aria-expanded', 'true');
+      act(() => store.set(toolVerbosityDefaultAtom, 'native'));
+      expect(header).toHaveAttribute('aria-expanded', 'false');
+    } finally {
+      store.set(toolVerbosityDefaultAtom, 'native');
+    }
   });
 
   it('uses the active tense while a web-search group is running', () => {
@@ -1081,7 +1119,7 @@ describe('ToolCallGroup image hoisting', () => {
     });
 
     expect(
-      screen.getByRole('button', { name: 'Searched web and files, 3 searches' }),
+      screen.getByRole('button', { name: 'Searched the web once and read 2 files' }),
     ).toBeInTheDocument();
     expect(screen.queryByText(/web_search|file_search|retrieval/)).not.toBeInTheDocument();
   });
@@ -1475,7 +1513,7 @@ describe('ToolCallGroup image hoisting', () => {
 
     expect(
       screen.getByRole('button', {
-        name: 'Ran 3 actions, Create File, Edit File · 1/3 failed',
+        name: 'Wrote 2 files and edited 1 file, 1/3 failed',
       }),
     ).toBeInTheDocument();
   });
@@ -1544,6 +1582,29 @@ describe('ToolCallGroup image hoisting', () => {
       screen.getByRole('button', { name: 'Ran 2 actions, Background tasks, Code' }),
     ).toBeInTheDocument();
     expect(screen.getByTestId('stacked-icons')).toBeInTheDocument();
+  });
+
+  it('names the group’s actions in one sentence, never by an id', () => {
+    const named = (id: string, name: string, label: string) =>
+      ({
+        type: ContentTypes.TOOL_CALL,
+        [ContentTypes.TOOL_CALL]: { id, name, label, args: '{}', output: 'done' },
+      }) as unknown as TMessageContentParts;
+    renderGroup({
+      ...baseProps,
+      parts: [
+        { part: named('a', 'bash_tool', 'Delete the cache'), idx: 0 },
+        { part: named('b', 'read_file', 'Read notes.txt'), idx: 1 },
+      ],
+      lastContentIdx: 1,
+    });
+
+    // One sentence and nothing beside it: each call's own words are on its row, not the line.
+    expect(
+      screen.getByRole('button', { name: 'Ran 1 command and read 1 file' }),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/Delete the cache/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/bash_tool|read_file/)).not.toBeInTheDocument();
   });
 
   it.each([
@@ -1650,14 +1711,14 @@ describe('ToolCallGroup image hoisting', () => {
       })),
     };
     const { rerender } = renderGroup(props);
-    expect(screen.getByRole('button', { name: /· 1\/2 failed$/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Ran 2 commands, 1/2 failed' })).toBeInTheDocument();
 
     rerender(
       <RecoilRoot>
         <ToolCallGroup {...props} groupAttachments={[...groupAttachments].reverse()} />
       </RecoilRoot>,
     );
-    expect(screen.getByRole('button', { name: /· 1\/2 failed$/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Ran 2 commands, 1/2 failed' })).toBeInTheDocument();
   });
 
   it('honors a terminal failed run step whose output reads as benign', () => {
@@ -1685,9 +1746,7 @@ describe('ToolCallGroup image hoisting', () => {
     /** The run closed this step as failed, so the group must read it as
      *  settled (past tense while still submitting) and count it as a
      *  failure even though the empty output never parses as an error. */
-    expect(
-      screen.getByRole('button', { name: 'Ran 2 actions, Create File · 1/2 failed' }),
-    ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Wrote 2 files, 1/2 failed' })).toBeInTheDocument();
   });
 
   it('names a cancelled action in the header before collapsing', () => {
@@ -1714,9 +1773,7 @@ describe('ToolCallGroup image hoisting', () => {
     /** A stopped action is settled but not successful, and the group collapses
      *  over the only other notice, so the header must carry it and must not
      *  count it as a failure. */
-    expect(
-      screen.getByRole('button', { name: 'Ran 2 actions, Create File · 1 cancelled' }),
-    ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Wrote 2 files, 1 cancelled' })).toBeInTheDocument();
   });
 
   it('counts a persisted ordinary background cancellation as cancelled', () => {
@@ -1749,7 +1806,9 @@ describe('ToolCallGroup image hoisting', () => {
       lastContentIdx: 1,
     });
 
-    expect(screen.getByRole('button', { name: /· 1 cancelled$/ })).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: 'Wrote 1 file and ran 1 command, 1 cancelled' }),
+    ).toBeInTheDocument();
   });
 
   it('labels a homogeneous ask_user_question group as its own category', () => {
@@ -1900,7 +1959,7 @@ describe('ToolCallGroup failure fast path', () => {
   it('opens the group and asks its rows to open from the pill beside a standalone header', () => {
     const onReveal = jest.fn();
     renderGroup(props(onReveal));
-    const header = screen.getByRole('button', { name: /· 1\/2 failed$/ });
+    const header = screen.getByRole('button', { name: /, 1\/2 failed$/ });
     expect(header).toHaveAttribute('aria-expanded', 'false');
 
     fireEvent.click(screen.getByRole('button', { name: 'com_ui_show_failed_one_of_n' }));
@@ -1968,14 +2027,14 @@ describe('ToolCallGroup failure fast path', () => {
 
   it('shows the failure count once, on the pill, when it stands alone', () => {
     renderGroup(props(jest.fn()));
-    const header = screen.getByRole('button', { name: /· 1\/2 failed$/ });
+    const header = screen.getByRole('button', { name: /, 1\/2 failed$/ });
     expect(header).not.toHaveTextContent('1/2 failed');
     expect(screen.getByTestId('failed-reveal-pill')).toHaveTextContent('com_ui_n_actions_failed');
   });
 
   it('hides the redundant failure count inside a phase', () => {
     renderGroup({ ...props(jest.fn()), withinActivityPhase: true });
-    expect(screen.getByRole('button', { name: /· 1\/2 failed$/ })).not.toHaveTextContent(
+    expect(screen.getByRole('button', { name: /, 1\/2 failed$/ })).not.toHaveTextContent(
       '1/2 failed',
     );
   });
@@ -2009,7 +2068,7 @@ describe('ToolCallGroup failure fast path', () => {
         </FailedRevealContext.Provider>
       </RecoilRoot>,
     );
-    const header = screen.getByRole('button', { name: /· 1\/2 failed$/ });
+    const header = screen.getByRole('button', { name: /, 1\/2 failed$/ });
     expect(header).toHaveAttribute('aria-expanded', 'false');
     rerender(
       <RecoilRoot>
@@ -2023,7 +2082,7 @@ describe('ToolCallGroup failure fast path', () => {
 
   it('keeps an open header in its resting colour over railed rows', () => {
     renderGroup(props(jest.fn()));
-    const header = screen.getByRole('button', { name: /· 1\/2 failed$/ });
+    const header = screen.getByRole('button', { name: /, 1\/2 failed$/ });
     expect(header).not.toHaveClass('text-text-primary');
     fireEvent.click(header);
     expect(header).not.toHaveClass('text-text-primary');
@@ -2032,7 +2091,7 @@ describe('ToolCallGroup failure fast path', () => {
 
   it('collapses from its rail, showing the knob on its header while the rail is hovered', () => {
     renderGroup(props(jest.fn()));
-    const header = screen.getByRole('button', { name: /· 1\/2 failed$/ });
+    const header = screen.getByRole('button', { name: /, 1\/2 failed$/ });
     fireEvent.click(header);
     const rail = screen.getByTestId('fold-rail');
     expect(rail).toHaveAttribute('tabindex', '-1');

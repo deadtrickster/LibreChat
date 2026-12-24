@@ -189,7 +189,11 @@ test('a native cut output and a remote fence draw the same payload panel', async
       whole,
     });
     try {
-      const remote = s.page.getByTestId('letibot-tool').first();
+      // The remote call is a mapped `tool_call` part: its row and its panel sit in the reply's body.
+      const remote = s.page
+        .getByTestId('message-body')
+        .filter({ has: s.page.getByTestId('tool-call') })
+        .last();
       await expect(remote, 'the remote row is there').toBeVisible();
       expect(
         await remote

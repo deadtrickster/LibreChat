@@ -11,6 +11,7 @@ import {
 import { OAuthSuccess, OAuthError } from '~/components/OAuth';
 import { AuthContextProvider } from '~/hooks/AuthContext';
 import { ToolLabelTitlesProvider } from '~/Providers/ToolLabelTitlesContext';
+import { ToolPhraseProvider } from '~/Providers/ToolPhraseContext';
 import { importWithRecovery } from '~/lib/assets/lazy';
 import RouteErrorBoundary from './RouteErrorBoundary';
 import ChannelLinkRoute from './ChannelLinkRoute';
@@ -25,7 +26,9 @@ const AuthLayout = () => (
   <AuthContextProvider>
     <WithRum>
       <ToolLabelTitlesProvider>
-        <Outlet />
+        <ToolPhraseProvider>
+          <Outlet />
+        </ToolPhraseProvider>
       </ToolLabelTitlesProvider>
     </WithRum>
   </AuthContextProvider>
