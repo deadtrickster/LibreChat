@@ -264,7 +264,7 @@ export default function LetibotSessionDrawerSheet({
         style={style}
         className="fixed inset-x-0 top-auto bottom-0 flex translate-x-0 translate-y-0 flex-col"
       >
-        <div className="bg-surface-dialog border-border-light flex min-h-0 flex-1 flex-col overflow-hidden rounded-t-2xl border-t shadow-lg">
+        <div className="letibot-ident bg-surface-dialog border-border-light flex min-h-0 flex-1 flex-col overflow-hidden rounded-t-2xl border-t shadow-lg">
           <DrawerBody
             endpoint={endpoint}
             model={model}
@@ -312,7 +312,7 @@ export function SessionDrawerPanel({
       role="complementary"
       aria-label={localize('com_ui_letibot_drawer_title')}
       data-testid="letibot-session-drawer"
-      className="bg-surface-dialog border-border-light flex h-full min-h-0 w-full flex-col border-l"
+      className="letibot-ident bg-surface-dialog border-border-light flex h-full min-h-0 w-full flex-col border-l"
     >
       <DrawerBody
         endpoint={endpoint}

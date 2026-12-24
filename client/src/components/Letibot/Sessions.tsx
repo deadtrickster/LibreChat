@@ -182,7 +182,7 @@ export default function LetibotSessionsPanel() {
       role="region"
       aria-labelledby={headingId}
       data-testid="letibot-sessions-panel"
-      className="flex h-full w-full flex-col overflow-hidden pt-2"
+      className="letibot-ident flex h-full w-full flex-col overflow-hidden pt-2"
     >
       <PanelHeader title={localize('com_ui_letibot_sessions')} titleId={headingId} />
       <PanelContent

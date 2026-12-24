@@ -56,7 +56,7 @@ export default function ConversationTitle({ conversationId }: { conversationId: 
     <span
       data-testid="header-conversation-title"
       title={title}
-      className="text-text-primary min-w-0 flex-1 truncate pe-2 text-sm font-medium"
+      className="letibot-ident text-text-primary min-w-0 flex-1 truncate pe-2 text-sm font-medium"
     >
       {title}
     </span>
