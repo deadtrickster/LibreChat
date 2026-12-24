@@ -1,0 +1,358 @@
+const mongoose = require('mongoose');
+const { MongoMemoryServer } = require('mongodb-memory-server');
+
+const mockSaved = [];
+jest.mock('~/models', () => ({
+  saveMessage: async (_ctx, message) => {
+    const saved = { createdAt: new Date(1e12 + mockSaved.length * 1000), ...message };
+    mockSaved.push(saved);
+    return saved;
+  },
+  getMessages: async (filter) =>
+    mockSaved.filter((m) => m.conversationId === filter.conversationId),
+  saveConvo: async () => ({}),
+}));
+jest.mock('~/server/services/Personas', () => ({ isEnabled: () => false }));
+jest.mock('~/server/services/Social', () => ({ isEnabled: () => false }));
+
+const family = require('../family');
+const logs = require('../logs');
+const handoffs = require('../handoff');
+const { createReminderService } = require('../service');
+const { createRouter } = require('../router');
+
+let mongo;
+let ids;
+let clock;
+const now = () => clock;
+
+/** A scripted OpenAI-compatible model: each call takes the next reply off the script. */
+function scripted(replies) {
+  const calls = [];
+  const complete = async ({ messages, tools }) => {
+    calls.push({
+      messages: messages.map((m) => ({ ...m })),
+      tools: (tools ?? []).map((t) => t.function.name),
+    });
+    const next = replies.shift();
+    if (!next) {
+      throw new Error('script ran out');
+    }
+    return { message: typeof next === 'function' ? next(messages) : next, ms: 5 };
+  };
+  return { complete, calls };
+}
+const toolCall = (name, args, id = `call_${name}`) => ({
+  role: 'assistant',
+  content: '',
+  tool_calls: [{ id, type: 'function', function: { name, arguments: JSON.stringify(args) } }],
+});
+const say = (content) => ({ role: 'assistant', content });
+
+const pages = {
+  'https://simple.wikipedia.org/wiki/Volcano': 'A volcano is a mountain that can erupt.',
+  'https://example.test/scary': 'graphic content',
+  'https://example.test/fine': 'A page about cats.',
+};
+const mcpCalls = [];
+const mcp = async (_user, server, tool, args) => {
+  mcpCalls.push({ server, tool, args });
+  if (tool === 'web_fetch') {
+    return pages[args.url] ?? 'empty';
+  }
+  return `results for ${args.query}`;
+};
+const pushes = [];
+const push = () => ({ notifyUser: async (userId, input) => pushes.push({ userId, ...input }) });
+
+function router(script) {
+  const service = createReminderService({ now });
+  return createRouter({ service, now, complete: script.complete, mcp, push });
+}
+
+beforeAll(async () => {
+  process.env.ASSISTANT_ENDPOINT = 'Mock';
+  process.env.ASSISTANT_MODEL = 'mock-chat';
+  mongo = await MongoMemoryServer.create();
+  await mongoose.connect(mongo.getUri());
+});
+
+afterAll(async () => {
+  await mongoose.disconnect();
+  await mongo.stop();
+});
+
+beforeEach(async () => {
+  await mongoose.connection.db.dropDatabase();
+  mockSaved.length = 0;
+  mcpCalls.length = 0;
+  pushes.length = 0;
+  clock = Date.parse('2026-12-24T17:05:00Z');
+  const User =
+    mongoose.models.User ??
+    mongoose.model('User', new mongoose.Schema({ name: String, username: String, role: String }));
+  const mom = await User.create({ name: 'Alex', username: 'alex', role: 'ADULT' });
+  const kid = await User.create({ name: 'Kid', username: 'kid', role: 'USER' });
+  ids = {
+    mom: { id: String(mom._id), name: 'Alex', role: 'ADULT' },
+    kid: { id: String(kid._id), name: 'Kid', role: 'USER' },
+  };
+  await family.setGuardianship({ role: 'ADMIN' }, ids.kid.id, {
+    guardians: [ids.mom.id],
+    ageBand: 'child8',
+  });
+});
+
+describe('tier 0', () => {
+  it('sets a timer by rule with no model call, and writes both sides into the Assistant chat', async () => {
+    const script = scripted([]);
+    const out = await router(script).handle({
+      user: ids.mom,
+      text: 'set a timer for 10 minutes',
+      via: 'talk',
+      tz: 'Europe/Berlin',
+    });
+    expect(out.route).toEqual({ tier: 0, rule: 'grammar', decidedBy: 'rule' });
+    expect(out.text).toBe('Timer set for 10 min.');
+    expect(out.actions[0]).toMatchObject({ type: 'reminder_created', reminder: { kind: 'timer' } });
+    expect(script.calls).toHaveLength(0);
+    expect(mockSaved.map((m) => [m.isCreatedByUser, m.metadata.assistant.via])).toEqual([
+      [true, 'talk'],
+      [false, 'talk'],
+    ]);
+  });
+
+  it('answers the time in the person zone and language', async () => {
+    const out = await router(scripted([])).handle({
+      user: ids.mom,
+      text: 'который час',
+      tz: 'Europe/Berlin',
+    });
+    expect(out.text).toBe('Сейчас 18:05.');
+  });
+
+  it('writes a route row with timings and never the words', async () => {
+    await router(scripted([])).handle({
+      user: ids.mom,
+      text: 'what time is it',
+      tz: 'Europe/Berlin',
+      msStt: 700,
+    });
+    const rows = await logs.routeModel().find().lean();
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      tier: 0,
+      rule: 'grammar',
+      decidedBy: 'rule',
+      msStt: 700,
+      kid: false,
+    });
+    expect(JSON.stringify(rows[0])).not.toMatch(/time is it/);
+    expect(rows[0].userKey).not.toBe(ids.mom.id);
+  });
+});
+
+describe('tier 1', () => {
+  it('creates a reminder from a model tool call and states the normalised time', async () => {
+    const script = scripted([
+      toolCall('reminder_create', {
+        text: 'piano',
+        rrule: 'FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR',
+        dtstart: '2026-12-24T16:30',
+      }),
+      (messages) => say(`Done: ${JSON.parse(messages[messages.length - 1].content).when}`),
+    ]);
+    const out = await router(script).handle({
+      user: ids.mom,
+      text: 'remind me about piano on weekdays at 4:30 pm',
+      tz: 'Europe/Berlin',
+    });
+    expect(out.route).toEqual({ tier: 1, rule: 'model', decidedBy: 'qwen4' });
+    expect(out.text).toBe('Done: weekdays at 16:30, first tomorrow 16:30');
+    expect(script.calls[0].tools).toContain('handoff_to_session');
+    expect(script.calls[0].messages[script.calls[0].messages.length - 1].content).toMatch(
+      /^\[now 2026-12-24 18:05 Thu \(Europe\/Berlin\)\]/,
+    );
+  });
+
+  it('keeps the fixed prompt first so it caches across calls', async () => {
+    const script = scripted([say('one'), say('two')]);
+    const r = router(script);
+    await r.handle({ user: ids.mom, text: 'tell me a joke', tz: 'Europe/Berlin' });
+    clock += 60_000;
+    await r.handle({ user: ids.mom, text: 'another one', tz: 'Europe/Berlin' });
+    expect(script.calls[1].messages[0]).toEqual(script.calls[0].messages[0]);
+    expect(script.calls[1].messages.slice(1).map((m) => m.content)).toEqual([
+      'tell me a joke',
+      'one',
+      '[now 2026-12-24 18:06 Thu (Europe/Berlin)]\nanother one',
+    ]);
+  });
+
+  it('queues a handoff the model asks for, as tier 2', async () => {
+    const script = scripted([
+      toolCall('handoff_to_session', { task: 'compare three backup tools and write it up' }),
+      say('Sent to your session.'),
+    ]);
+    const out = await router(script).handle({
+      user: ids.mom,
+      text: 'compare three backup tools for me and write it up',
+      tz: 'Europe/Berlin',
+    });
+    expect(out.route.tier).toBe(2);
+    const queued = await handoffs.model().find().lean();
+    expect(queued).toHaveLength(1);
+    expect(queued[0]).toMatchObject({ user: ids.mom.id, state: 'queued' });
+    expect(mockSaved[mockSaved.length - 1].metadata.assistant.handoff).toMatchObject({
+      state: 'queued',
+    });
+  });
+
+  it('sends a work verb straight to tier 2 without a model call', async () => {
+    const script = scripted([]);
+    const out = await router(script).handle({
+      user: ids.mom,
+      text: 'refactor the scheduler module please',
+      tz: 'Europe/Berlin',
+    });
+    expect(out.route).toEqual({ tier: 2, rule: 'work', decidedBy: 'rule' });
+    expect(script.calls).toHaveLength(0);
+  });
+
+  it('turns a reminder for a kid into a card, not a write', async () => {
+    const script = scripted([
+      toolCall('reminder_create', { text: 'practice piano', in_minutes: 30, for_person: 'Kid' }),
+      say('Confirm it on the card.'),
+    ]);
+    const out = await router(script).handle({
+      user: ids.mom,
+      text: 'remind Kid to practice piano in 30 minutes',
+      tz: 'Europe/Berlin',
+    });
+    expect(out.cards).toEqual([
+      expect.objectContaining({ type: 'reminder_for_other', forUserId: ids.kid.id }),
+    ]);
+    expect(await mongoose.models.AssistantReminder.countDocuments()).toBe(0);
+  });
+});
+
+describe('kids', () => {
+  it('get no handoff tool and no work route', async () => {
+    const script = scripted([say('I can only help with small things.')]);
+    const out = await router(script).handle({
+      user: ids.kid,
+      text: 'refactor the scheduler module please',
+      tz: 'Europe/Berlin',
+    });
+    expect(out.route.tier).toBe(1);
+    expect(script.calls[0].tools).not.toContain('handoff_to_session');
+    expect(script.calls[0].tools).toEqual(
+      expect.arrayContaining(['web_search', 'web_fetch', 'reminder_create']),
+    );
+    expect(script.calls[0].messages[1].content).toMatch(/talking with a child/);
+  });
+
+  it('refuses a model call for a tool outside the kid set', async () => {
+    const script = scripted([toolCall('handoff_to_session', { task: 'x' }), say('ok')]);
+    await router(script).handle({ user: ids.kid, text: 'do my homework', tz: 'Europe/Berlin' });
+    expect(
+      JSON.parse(script.calls[1].messages[script.calls[1].messages.length - 1].content),
+    ).toEqual({ error: 'handoff_to_session is not available here' });
+    expect(await handoffs.model().countDocuments()).toBe(0);
+  });
+
+  it('are refused outside allowed hours without a model call', async () => {
+    await family.setKidSettings(ids.mom, ids.kid.id, {
+      allowedHours: [{ days: [1, 2, 3, 4, 5], from: '07:00', to: '17:00' }],
+    });
+    const script = scripted([]);
+    const out = await router(script).handle({
+      user: ids.kid,
+      text: 'what is a volcano',
+      tz: 'Europe/Berlin',
+    });
+    expect(out.route.rule).toBe('hours');
+    expect(script.calls).toHaveLength(0);
+  });
+
+  it('stop at the daily budget', async () => {
+    await family.setKidSettings(ids.mom, ids.kid.id, { dailyBudget: 1 });
+    const r = router(scripted([]));
+    await r.handle({ user: ids.kid, text: 'what time is it', tz: 'Europe/Berlin' });
+    const out = await r.handle({ user: ids.kid, text: 'what time is it', tz: 'Europe/Berlin' });
+    expect(out.route.rule).toBe('budget');
+  });
+
+  describe.each([
+    ['strict', 'https://example.test/fine', 'blocked', 'not on the allow-list', 0],
+    ['strict', 'https://simple.wikipedia.org/wiki/Volcano', 'allowed', undefined, 0],
+    ['standard', 'https://example.test/scary', 'blocked', 'graphic violence', 1],
+    ['standard', 'https://example.test/fine', 'allowed', 'a page about cats', 1],
+    ['relaxed', 'https://example.test/scary', 'allowed', undefined, 0],
+  ])('at %s, fetching %s', (level, url, result, reason, checks) => {
+    it(`is ${result} and logged for the guardian`, async () => {
+      await family.setKidSettings(ids.mom, ids.kid.id, { level });
+      const verdicts = {
+        'https://example.test/scary': '{"ok": false, "reason": "graphic violence"}',
+        'https://example.test/fine': '{"ok": true, "reason": "a page about cats"}',
+      };
+      const script = scripted([
+        toolCall('web_search', { query: 'volcano for kids' }),
+        toolCall('web_fetch', { url }),
+        ...(checks ? [say(verdicts[url])] : []),
+        say('Here is what I found.'),
+      ]);
+      await router(script).handle({
+        user: ids.kid,
+        text: 'tell me about volcanoes',
+        tz: 'Europe/Berlin',
+      });
+      const log = await logs.kidLog(ids.kid.id);
+      const fetchRow = log.find((row) => row.tool === 'web_fetch');
+      expect(fetchRow).toMatchObject({ url, level, result, ...(reason && { reason }) });
+      expect(log.find((row) => row.tool === 'web_search')).toMatchObject({
+        query: 'volcano for kids',
+        result: 'allowed',
+      });
+      const fetched = mcpCalls.filter((c) => c.tool === 'web_fetch').length;
+      expect(fetched).toBe(level === 'strict' && result === 'blocked' ? 0 : 1);
+      const toolResult = script.calls[script.calls.length - 1].messages
+        .filter((m) => m.role === 'tool')
+        .pop().content;
+      if (result === 'blocked') {
+        expect(JSON.parse(toolResult)).toMatchObject({ blocked: true });
+      } else {
+        expect(toolResult).toBe(pages[url]);
+      }
+      const guardianPushes = pushes.filter((p) => p.userId === ids.mom.id);
+      expect(guardianPushes.length > 0).toBe(level === 'strict');
+    });
+  });
+
+  it('blocks a strict search for a mature topic and logs it', async () => {
+    await family.setKidSettings(ids.mom, ids.kid.id, { level: 'strict' });
+    const script = scripted([
+      toolCall('web_search', { query: 'casino games' }),
+      say('Ask a parent.'),
+    ]);
+    await router(script).handle({ user: ids.kid, text: 'find casino games', tz: 'Europe/Berlin' });
+    expect(mcpCalls).toHaveLength(0);
+    expect((await logs.kidLog(ids.kid.id))[0]).toMatchObject({
+      tool: 'web_search',
+      result: 'blocked',
+    });
+  });
+
+  it('never has a page check fail open', async () => {
+    const script = scripted([
+      toolCall('web_fetch', { url: 'https://example.test/fine' }),
+      say('not json'),
+      say('ok'),
+    ]);
+    await router(script).handle({ user: ids.kid, text: 'read this', tz: 'Europe/Berlin' });
+    expect((await logs.kidLog(ids.kid.id))[0]).toMatchObject({
+      result: 'blocked',
+      reason: 'the check gave no verdict',
+    });
+  });
+});

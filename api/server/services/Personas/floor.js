@@ -216,7 +216,8 @@ function createFloor({
     const personas = await service.personasIn(conversationId);
     if (personas.length === 0) {
       const home = await service.personaByHome?.(conversationId);
-      if (home) {
+      /* The assistant's chat is not mined for facts: it writes memory only when asked. */
+      if (home && !home.assistant) {
         observe(conversationId, message, [home], home.owner);
       }
       return;
