@@ -114,7 +114,7 @@ fi
 while IFS= read -r -d '' file; do
 	rel="${file#"$dest"/}"
 	case "$rel" in
-	LICENSE | VENDORED.md | viewer.html | gestures.js) continue ;;
+	LICENSE | VENDORED.md | viewer.html | gestures.js | selection.js) continue ;;
 	esac
 	if ! grep -qx "/$rel" "$manifest"; then
 		rm -f "$file"
@@ -132,9 +132,10 @@ Produced by client/scripts/vendor-drawio.sh from the v${VERSION} draw.war releas
 asset, taking only the paths in client/scripts/drawio.manifest. Do not edit these
 files by hand - re-run the script.
 
-Two files here are the app's own, not drawio's: viewer.html is the read-only
-viewer page the diagram card frames, and gestures.js is the pinch, pan and
-double-tap handling it drives the drawing with. The Edit dialog frames
+Three files here are the app's own, not drawio's: viewer.html is the read-only
+viewer page the diagram card frames, gestures.js is the pinch, pan and
+double-tap handling it drives the drawing with, and selection.js tags drawn
+cells and reports taps and drags of them in select mode. The Edit dialog frames
 index.html itself with drawio's embed parameters, so index.html stays drawio's.
 
 Not vendored: stencils/ and img/, the shape XML and clipart behind "More

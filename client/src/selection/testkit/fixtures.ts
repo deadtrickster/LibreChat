@@ -14,3 +14,21 @@ export function fixture(name: string, prefix?: string): { source: string; svg: E
   const svg = new DOMParser().parseFromString(text, 'image/svg+xml').documentElement;
   return { source, svg };
 }
+
+/** A draw.io page as the fence holds it, and the drawing the viewer page made of it. */
+export function drawioFixture(name: string): { xml: string; svg: Element } {
+  const xml = fs.readFileSync(path.join(dir, `${name}.drawio`), 'utf8');
+  /* The viewer's drawing holds HTML labels: it is read the way the page holds it, as HTML. */
+  const host = document.createElement('div');
+  host.innerHTML = fs.readFileSync(path.join(dir, `${name}.drawio.svg`), 'utf8');
+  return { xml, svg: host.firstElementChild as Element };
+}
+
+/** A markdown source and the reply's rendering of it. */
+export function textFixture(name: string): { source: string; root: Element } {
+  const source = fs.readFileSync(path.join(dir, `${name}.md`), 'utf8');
+  const root = document.createElement('div');
+  root.innerHTML = fs.readFileSync(path.join(dir, `${name}.html`), 'utf8');
+  document.body.appendChild(root);
+  return { source, root };
+}

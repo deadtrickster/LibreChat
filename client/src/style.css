@@ -1746,21 +1746,10 @@ html[data-input-modality='keyboard'] .animate-popover-top-left {
 .dark .mermaid-selectable :is(path, line, rect)[data-sel-on] {
   stroke: #60a5fa !important;
 }
-/* An element the newest edit changed, outlined for a moment. */
-@keyframes sel-echo {
-  from {
-    filter: drop-shadow(0 0 6px rgb(234 88 12 / 0.95));
-  }
-  to {
-    filter: none;
-  }
+/* A text span added to the prompt, painted without touching the DOM the selection lives in. */
+::highlight(sel-text) {
+  background-color: rgb(37 99 235 / 0.22);
 }
-.mermaid-selectable [data-sel-echo] {
-  animation: sel-echo 2.4s ease-out;
-}
-@media (prefers-reduced-motion: reduce) {
-  .mermaid-selectable [data-sel-echo] {
-    animation: none;
-    outline: 2px dashed rgb(234 88 12);
-  }
+.dark ::highlight(sel-text) {
+  background-color: rgb(96 165 250 / 0.3);
 }
