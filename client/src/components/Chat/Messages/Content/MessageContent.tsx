@@ -13,6 +13,7 @@ import type { TMessage } from 'librechat-data-provider';
 import type { TMessageContentProps, TDisplayProps } from '~/common';
 import AttachmentRecoveryActions from '~/components/Messages/Content/Error/recovery';
 import FallbackSwitchActions from '~/components/Messages/Content/Error/fallback';
+import ErrorFixActions from '~/components/Messages/Content/Error/actions';
 import LetibotReplyRecovery from '~/components/Letibot/ReplyRecovery';
 import { useMessagePartsHost } from '~/Providers/MessagePartsHostContext';
 import useSmoothStreaming from '~/hooks/Messages/useSmoothStreaming';
@@ -57,6 +58,7 @@ export const ErrorMessage = ({
         <Error text={text} message={message} />
         <AttachmentRecoveryActions text={text} messageId={message?.messageId} />
         <FallbackSwitchActions text={text} />
+        <ErrorFixActions text={text} messageId={message?.messageId} />
         <LetibotReplyRecovery messageId={message?.messageId} />
       </Notice>
     </Container>
