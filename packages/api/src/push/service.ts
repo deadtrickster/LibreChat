@@ -12,7 +12,8 @@ import { vapidAuthorization } from './vapid';
  * network or a browser.
  */
 
-export type PushKind = 'card' | 'mention' | 'shared_chat' | 'test';
+/** `signal` and `digest` are letibot's: their own schedule decides them, not these switches. */
+export type PushKind = 'card' | 'mention' | 'shared_chat' | 'test' | 'signal' | 'digest';
 
 export interface PushPrefs {
   cards: boolean;
@@ -101,7 +102,7 @@ export interface PushServiceOptions {
 }
 
 const DEFAULT_PREFS: PushPrefs = { cards: true, mentions: true, sharedChat: true };
-const PREF_KEY: Record<Exclude<PushKind, 'test'>, keyof PushPrefs> = {
+const PREF_KEY: Partial<Record<PushKind, keyof PushPrefs>> = {
   card: 'cards',
   mention: 'mentions',
   shared_chat: 'sharedChat',
@@ -286,9 +287,9 @@ export function createPushService(options: PushServiceOptions): PushService {
     async setPrefs(userId, patch) {
       const current = await store.getPrefs(userId);
       const next: PushPrefs = { ...DEFAULT_PREFS, ...(current ?? {}) };
-      for (const key of Object.keys(PREF_KEY) as Array<Exclude<PushKind, 'test'>>) {
+      for (const key of Object.keys(PREF_KEY) as PushKind[]) {
         const pref = PREF_KEY[key];
-        if (typeof patch?.[pref] === 'boolean') {
+        if (pref != null && typeof patch?.[pref] === 'boolean') {
           next[pref] = patch[pref] as boolean;
         }
       }
@@ -303,7 +304,8 @@ export function createPushService(options: PushServiceOptions): PushService {
       }
       if (input.kind !== 'test') {
         const prefs = await this.prefs(userId);
-        if (prefs[PREF_KEY[input.kind]] === false) {
+        const pref = PREF_KEY[input.kind];
+        if (pref != null && prefs[pref] === false) {
           return { ...empty, skipped: 'pref' };
         }
         if (input.conversationId && options.isLooking?.(userId, input.conversationId)) {
@@ -331,7 +333,7 @@ export function createPushService(options: PushServiceOptions): PushService {
         return { ...empty, failed: subscriptions.length };
       }
 
-      const urgency = input.kind === 'shared_chat' ? 'normal' : 'high';
+      const urgency = input.kind === 'shared_chat' || input.kind === 'digest' ? 'normal' : 'high';
       const results = await Promise.all(
         subscriptions.map(async (subscription) => {
           let body: Buffer;

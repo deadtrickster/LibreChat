@@ -157,6 +157,7 @@ const { initializeScheduleEngine, recordExpiredScheduleApproval } = require('./s
 const { jwtLogin, ldapLogin, passportLogin } = require('~/strategies');
 const { startExpiredFileSweep } = require('./services/Files/process');
 const { startAutoReprobe } = require('./services/Endpoints/availability');
+const { startLetibotSignals } = require('./services/Letibot/signals');
 const { checkMigrations } = require('./services/start/migration');
 const optionalJwtAuth = require('./middleware/optionalJwtAuth');
 const initializeMCPs = require('./services/initializeMCPs');
@@ -410,6 +411,13 @@ const startServer = async () => {
   /** A marked endpoint asks for itself until it answers: this is what brings it back without
    * anyone reloading the page. */
   startAutoReprobe();
+  /** Pushes and the morning digest for every account that opened its letibot "waiting" list. */
+  startLetibotSignals({
+    deps: { getUserKeyValues: agentEventMethods.getUserKeyValues },
+    push: (userId, input) => require('./services/Push').notifyUser(userId, input),
+    loadAppConfig: getAppConfig,
+    getUser: (id) => agentEventMethods.getUserById(id),
+  });
   // Register any programmatic tool-approval policy hooks declared in
   // `endpoints.agents.toolApproval.hooks`. They load even while the file leaves approval off,
   // because an admin override can turn it on, and act only in runs where it is on. Hooks are

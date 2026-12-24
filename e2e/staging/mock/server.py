@@ -1629,6 +1629,60 @@ def head_room_say(
 # The read marks head-api keeps for the key (one key in the mock), and whether this head has them.
 HEAD_READ_MARKS = {}
 HEAD_KEEPS_MARKS = True
+# What `GET /attention` lists besides each session's open cards: blockers, board rows, external
+# waits and notices, as the spec seeded them. `off` answers the 404 of a head without the list.
+HEAD_ATTENTION = {"items": []}
+HEAD_ATTENTION_ON = True
+
+
+def blocker_answered(item):
+    """A seeded blocker leaves the list once an operator line answers in its thread, as head-api's."""
+    state = HEAD_ROOMS.get(item.get("room") or "")
+    if item.get("kind") != "blocker" or state is None:
+        return False
+    return any(
+        line["author"] == "operator" and line["thread"] == item.get("seq") for line in state["lines"]
+    )
+
+
+def head_attention():
+    """Every open card of every session, then the seeded items, oldest first, as head-api lists them."""
+    items = []
+    with CARDS_LOCK:
+        for model, cards in HEAD_CARDS.items():
+            for card in cards:
+                items.append(
+                    {
+                        "kind": "card",
+                        "id": f"card:{card.get('req_id')}",
+                        "since_ms": int(card.get("created_ms") or 0),
+                        "title": card.get("title") or "",
+                        "body": card.get("body") or "",
+                        "session": model,
+                        "model": model,
+                        "from": card.get("seat") or model.split("@")[0],
+                        "answer": "card",
+                        "card": card,
+                    }
+                )
+    with ROOMS_LOCK:
+        items.extend(dict(item) for item in HEAD_ATTENTION["items"] if not blocker_answered(item))
+    items.sort(key=lambda item: (item.get("since_ms") or 0, item.get("id") or ""))
+    return {"items": items, "errors": [], "box": "staging", "as_of_ms": int(time.time() * 1000)}
+
+
+def seed_head_attention(payload):
+    """The spec seeds the non-card items and whether this head has the list and keeps marks."""
+    global HEAD_ATTENTION_ON, HEAD_KEEPS_MARKS
+    with ROOMS_LOCK:
+        HEAD_ATTENTION["items"] = [i for i in (payload or {}).get("items") or [] if isinstance(i, dict)]
+        HEAD_ATTENTION_ON = not (payload or {}).get("off")
+        HEAD_KEEPS_MARKS = not (payload or {}).get("no_marks")
+        if (payload or {}).get("reset_marks"):
+            HEAD_READ_MARKS.clear()
+        return {"items": list(HEAD_ATTENTION["items"])}
+
+
 def advance_head_marks(body):
     marks = (body or {}).get("marks")
     if not isinstance(marks, dict):
@@ -2166,6 +2220,17 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json({"cards": list(HEAD_CARDS.get(model, []))})
         if path == "/head/v1/rooms" or path.startswith("/head/v1/rooms/"):
             return self.rooms_route(path, query)
+        if path == "/head/v1/attention":
+            if not head_token(self):
+                return self.send_json({"error": {"message": "no token"}}, 401)
+            if not head_is_owner(self):
+                return self.send_fixture("sessions-403-not-owner.json")
+            if not HEAD_ATTENTION_ON:
+                return self.send_json({"error": {"message": f"no route {path}"}}, 404)
+            return self.send_json(head_attention())
+        if path == "/_mock/head/attention":
+            with ROOMS_LOCK:
+                return self.send_json({"marks": dict(HEAD_READ_MARKS)})
         session, tail = session_route(path)
         if session is not None:
             if not (self.headers.get("Authorization") or "").startswith("Bearer "):
@@ -2443,6 +2508,8 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/_mock/head/rooms":
             # The spec seeds the rooms: which exist, who is in them, and what was said where.
             return self.send_json(seed_head_rooms(body))
+        if path == "/_mock/head/attention":
+            return self.send_json(seed_head_attention(body))
         if path == "/head/v1/rooms/read":
             if not head_token(self):
                 return self.send_json({"error": {"message": "no token"}}, 401)
@@ -2553,7 +2620,8 @@ class Handler(BaseHTTPRequestHandler):
                     HEAD_MODEL_REFUSAL.pop(model, None)
             return self.send_json({"refusals": HEAD_MODEL_REFUSAL})
         if path == "/_mock/head/reset":
-            with CARDS_LOCK:
+            seed_head_attention({"reset_marks": True})
+            with CARDS_LOCK, SESSIONS_LOCK:
                 HEAD_CARDS.clear()
                 HEAD_ANSWERS.clear()
                 HEAD_FOLLOW.clear()

@@ -197,6 +197,12 @@ A stack on top of LibreChat v0.8.9. Each patch is one commit with its tests.
   `GET /api/letibot/rooms/:room/messages` and `POST /api/letibot/rooms/:room/messages` answer in
   head-api's own row and refusal codes, and `GET /api/letibot/rooms/events` is a private stream of
   the lines the room pushes. See [The box's rooms](#the-boxs-rooms).
+- **Waiting on you.** One list of every open card, room blocker, board question, outside wait and
+  provider notice on the head's box, oldest first, a top-level sidebar panel with a count on its
+  icon and on the installed app. Each item is answered by its own buttons. Each signal kind is
+  pushed now, kept for a morning digest or dropped, per user, with quiet hours; the digest is
+  built from data, pushed and pinned on the list. See [Waiting on you](#waiting-on-you).
+
 ## draw.io diagrams
 
 A diagram is draw.io XML: an `<mxfile>` with a `<diagram>` in it, or a bare `<mxGraphModel>`.
@@ -1070,6 +1076,39 @@ older button and the send button are at least 40x40px. `e2e/specs/staging/36-roo
 the panel against the mock's rooms, and `90-reflow.spec.ts` has five rows of its own: the list, a
 room with a long id holding a long line, a URL and a reply, the over-cap refusal, and no coordinator
 at all.
+
+## Waiting on you
+
+`GET /v1/attention` on head-api lists what waits on the operator on its box: open cards of every
+exposed session, room `blocker` lines no operator line has answered in their thread, board questions
+not yet raised as a card, rows waiting on something outside, and provider trouble still standing.
+The room refuses an ask of the operator, so a seat stopped on the person says a blocker. `GET /api/letibot/attention`
+relays it with the newest undismissed digest. Reading it also puts that account's head under the
+signal watcher.
+
+A card is answered through the cards route, in the session the item names; a blocker by a reply
+in its thread, through the rooms' own post; a value card and a notice open their session. Nothing typed into a chat answers an item. `allow_always` is not offered here: a
+rule belongs in its session's dock.
+
+**Signals.** `api/server/services/Letibot/signals.js` reads each watched head every minute
+(`LETIBOT_SIGNALS_POLL_MS`, `LETIBOT_SIGNALS=off` stops it) with the account's own key. New cards,
+blockers, board questions, notices, finished and stopped sessions, and room lines to or naming
+`@operator` are signals.
+Each kind is `realtime`, `digest` or `off`, set per user and endpoint at
+`/api/letibot/signals/prefs` (Settings > Notifications). Inside quiet hours a realtime signal waits
+for the digest, except a blocker. The first pass only learns where
+things stand. A card's push keeps the `card:<req_id>` tag, so one card is one notification. A push
+opens `/c/new?panel=letibot-attention`.
+
+**The digest** is built from data: what waits now, what failed, what finished, the room `decision`
+lines since the last digest, and the other signals it kept. One optional model call phrases it when
+`LETIBOT_DIGEST_PHRASE_URL` names an OpenAI-compatible base (`LETIBOT_DIGEST_PHRASE_MODEL`, default
+`qwen4`, `LETIBOT_DIGEST_PHRASE_KEY`); any failure keeps the plain one. It is pushed and pinned at
+the top of the list until dismissed. `POST /api/letibot/digest/now` sends one at once.
+
+`e2e/specs/staging/41-attention.spec.ts` drives the list, a push, the schedule and the digest, and
+two devices agreeing on a room's read mark. `90-reflow.spec.ts` has `attention-list` and
+`attention-signals`.
 
 ## Build
 

@@ -33,6 +33,7 @@ import ImportConversations from '../SettingsTabs/Data/ImportConversations';
 import AnalyticsConsentToggle from '../SettingsTabs/Data/AnalyticsConsent';
 import WeekStartSelector from '../SettingsTabs/General/WeekStartSelector';
 import PushNotifications from '../SettingsTabs/General/PushNotifications';
+import LetibotSignalSchedules from '~/components/Letibot/Attention/Schedules';
 import { ArchiveAllChats } from '../SettingsTabs/Data/ArchiveAllChats';
 import { toggleControl, ThemeSetting, LangSetting } from './controls';
 import BackupCodesItem from '../SettingsTabs/Account/BackupCodesItem';
@@ -253,6 +254,14 @@ export const registry: SettingEntry[] = [
     labelKey: 'com_nav_push_notifications',
     keywords: ['push', 'notifications', 'phone', 'desktop', 'mentions', 'cards'],
     Component: PushNotifications,
+  },
+  {
+    id: 'letibotSignals',
+    tab: GENERAL,
+    section: 'notifications',
+    labelKey: 'com_nav_letibot_signals',
+    keywords: ['letibot', 'digest', 'quiet', 'schedule', 'morning', 'signals'],
+    Component: LetibotSignalSchedules,
   },
   {
     id: 'unseenTabBadge',
