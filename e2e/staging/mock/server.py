@@ -894,11 +894,29 @@ def reply_plan(body):
     if "e2e-mermaid" in low:
         return None, mermaid_reply(), None
 
+    if "e2e-think-md" in low:
+        return THINK_MD, "Reasoned answer: 42.", None
+
     if "e2e-reason" in low:
         return "Thinking about the e2e request step by step.", "Reasoned answer: 42.", None
 
     snippet = " ".join(user.split())[:80]
     return None, f"Mock reply: {snippet}", None
+
+
+# `e2e-think-md`: a thought written in markdown, so the expanded thought and the live line show how
+# they render it. `e2e-think-md-slow` streams it at a walking pace, for the collapsed live line.
+THINK_MD = (
+    "## Plan\n\n"
+    "The user wants **a short answer** with `code` and a [link](https://example.test/doc). "
+    "First I will check the *input* and list the steps.\n\n"
+    "- read the **request** in full\n"
+    "- compare `option_a` with `option_b` before deciding on the final shape of the answer\n\n"
+    "1. Check the **numbers** against the `reference table` and the [spec](https://example.test/spec), "
+    "then write the result as one clear sentence for the reader to keep.\n"
+    "2. Answer with *one line* only.\n"
+)
+THINK_SLOW_DELAY = 0.25
 
 
 def chunk_text(text, size=12):
@@ -3277,9 +3295,11 @@ class Handler(BaseHTTPRequestHandler):
                     delay = SLOW_CHUNK_DELAY
             else:
                 plan = reply_plan(body)
+                if "e2e-think-md-slow" in last_user_text(body.get("messages")).lower():
+                    delay = THINK_SLOW_DELAY
             if body.get("stream"):
                 if stop_event is None:
-                    return self.stream(completion_chunks(model, *plan))
+                    return self.stream(completion_chunks(model, *plan), delay)
                 try:
                     return self.stream(completion_chunks(model, *plan, stop_event), delay)
                 finally:
