@@ -376,6 +376,23 @@ function stoppedNotice(): LetibotNotice {
   };
 }
 
+const MARKER_LINES = [
+  LETIBOT_FALLBACK_START,
+  LETIBOT_FALLBACK_END,
+  ...[LETIBOT_CARD_FENCE, LETIBOT_FILES_FENCE, LETIBOT_MEDIA_FENCE, LETIBOT_NOTICE_FENCE].map(
+    (tag) => '```' + tag,
+  ),
+];
+
+/** A last line that is the start of a fence opener or a fallback marker, not yet whole. */
+function isPartialMarker(line: string | undefined): boolean {
+  const trimmed = (line ?? '').trim();
+  if (trimmed.length < 2 || (!trimmed.startsWith('<!') && !trimmed.startsWith('```l'))) {
+    return false;
+  }
+  return MARKER_LINES.some((marker) => marker !== trimmed && marker.startsWith(trimmed));
+}
+
 /**
  * Split assistant content into readable text, files summaries, media, cards and notices. A card
  * fence still streaming is already its card; an incomplete files, media or notice fence is hidden
@@ -384,6 +401,10 @@ function stoppedNotice(): LetibotNotice {
  */
 export function parseLetibotSegments(content: string): LetibotSegment[] {
   const lines = content.replace(/\r\n/g, '\n').split('\n');
+  // A stream can stop mid-way through a marker line; it is held back until its newline arrives.
+  if (isPartialMarker(lines[lines.length - 1])) {
+    lines.pop();
+  }
   const segments: LetibotSegment[] = [];
   let buffer: string[] = [];
   const flush = () => {
@@ -463,6 +484,8 @@ export function parseLetibotSegments(content: string): LetibotSegment[] {
         i = end;
         continue;
       }
+      // The fallback is still streaming: the contract above already reads it, so none of it shows.
+      return segments;
     }
     // No markers (an older message): skip the readable fallback the fence carries.
     if (card && next < lines.length && lines[next].trim() === `**${card.title}**`) {
