@@ -34,4 +34,17 @@ describe('composerHasDraft', () => {
 
     expect(composerHasDraft()).toBe(true);
   });
+
+  it('counts a rooms composer that holds a draft or a line on its way', () => {
+    mountComposer(
+      '<textarea id="prompt-textarea"></textarea>' +
+        '<form data-testid="letibot-room-composer"></form>',
+    );
+    const room = document.querySelector('[data-testid="letibot-room-composer"]') as HTMLElement;
+
+    expect(composerHasDraft()).toBe(false);
+
+    room.setAttribute('data-draft', 'true');
+    expect(composerHasDraft()).toBe(true);
+  });
 });
