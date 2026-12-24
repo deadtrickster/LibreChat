@@ -30,6 +30,9 @@ import { Citation, CompositeCitation, HighlightedText } from '~/components/Web/C
 import { Artifact, artifactPlugin } from '~/components/Artifacts/Artifact';
 import { remarkApproxTilde, remarkSingleDollarMath } from '~/utils';
 import { unicodeCitation } from '~/components/Web';
+import { remarkLibrary } from '~/components/Library/remarkLibrary';
+import VerdictBadge from '~/components/Library/VerdictBadge';
+import CiteChip from '~/components/Library/CiteChip';
 import { toRehypePlugins } from './rehype';
 
 /**
@@ -59,6 +62,7 @@ export const getRemarkPlugins = (latexParsing = true): PluggableList => [
   [remarkMath, { singleDollarTextMath: false }],
   ...(latexParsing ? [remarkSingleDollarMath] : []),
   unicodeCitation,
+  remarkLibrary,
   mcpUIResourcePlugin,
 ];
 
@@ -87,4 +91,6 @@ export const getMarkdownComponents = (): { [nodeType: string]: ElementType } => 
   'composite-citation': CompositeCitation,
   'mcp-ui-resource': MCPUIResource,
   'mcp-ui-carousel': MCPUIResourceCarousel,
+  'library-cite': CiteChip,
+  'library-verdict': VerdictBadge,
 });

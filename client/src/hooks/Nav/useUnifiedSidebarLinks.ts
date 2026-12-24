@@ -1,6 +1,6 @@
 import { useMemo, useRef } from 'react';
 import { useRecoilValue } from 'recoil';
-import { BarChart3, Inbox, MessagesSquare, Drama, Network, Server } from 'lucide-react';
+import { BarChart3, BookOpen, Inbox, MessagesSquare, Drama, Network, Server } from 'lucide-react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useUserKeyQuery, usePersonasEnabledQuery } from 'librechat-data-provider/react-query';
 import { getConfigDefaults, getEndpointField } from 'librechat-data-provider';
@@ -15,6 +15,7 @@ import { useLetibotRoomsQuery, roomRefusal } from '~/data-provider/Letibot/rooms
 import useLetibotEndpoint from '~/hooks/Letibot/useLetibotEndpoint';
 import useSideNavLinks from '~/hooks/Nav/useSideNavLinks';
 import { useMindMapEnabledQuery } from '~/data-provider/MindMap/queries';
+import { useLibraryEnabledQuery } from '~/components/Library/api';
 import { getRoutePanelLinks } from './routePanels';
 import { useAuthContext } from '~/hooks';
 import store from '~/store';
@@ -119,9 +120,18 @@ export default function useUnifiedSidebarLinks() {
     sideNavLinks,
   ]);
 
+  const { data: library } = useLibraryEnabledQuery(!!user);
   const links = useMemo(() => {
+    const libraryLink: NavLink = {
+      title: 'com_library_title',
+      label: '',
+      icon: BookOpen,
+      id: 'library',
+      onClick: () => navigate('/library'),
+    };
+    const withLibrary = library?.enabled === true ? [...baseLinks, libraryLink] : baseLinks;
     if (mindMap?.enabled !== true) {
-      return baseLinks;
+      return withLibrary;
     }
     const mindMapLink: NavLink = {
       title: 'com_ui_mindmap',
@@ -130,8 +140,8 @@ export default function useUnifiedSidebarLinks() {
       id: 'mindmap',
       onClick: () => navigate('/mindmap'),
     };
-    return [...baseLinks, mindMapLink];
-  }, [baseLinks, mindMap?.enabled, navigate]);
+    return [...withLibrary, mindMapLink];
+  }, [baseLinks, mindMap?.enabled, library?.enabled, navigate]);
 
   const { data: personas } = usePersonasEnabledQuery({ enabled: !!user });
   const letibotEndpoint = useLetibotEndpoint();

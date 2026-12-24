@@ -57,6 +57,7 @@ import ChatSettingsProvider from './ChatSettings';
 import { useHealthCheck } from '~/data-provider';
 import Settings from '~/components/Nav/Settings';
 import { Banner } from '~/components/Banners';
+import LibraryViewerHost from '~/components/Library/LibraryViewer';
 import ChatRecord from './Record';
 import store from '~/store';
 
@@ -200,6 +201,7 @@ function RootLayout() {
             <AgentsMapContext.Provider value={agentsMap}>
               <PromptGroupsProvider>
                 <Banner onHeightChange={setBannerHeight} />
+                <LibraryViewerHost />
                 <div className="flex" style={{ height: `calc(100dvh - ${bannerHeight}px)` }}>
                   <div
                     className="relative z-0 flex h-full w-full overflow-hidden"
