@@ -1,7 +1,18 @@
 import { useState, useId, useRef, memo, useMemo, useCallback } from 'react';
 import * as Ariakit from '@ariakit/react';
 import { DropdownPopup, Spinner } from '@librechat/client';
-import { Ellipsis, Archive, ArchiveRestore, Mail, Pen, Pin, Trash, UserPlus } from 'lucide-react';
+import { PermissionTypes, Permissions } from 'librechat-data-provider';
+import {
+  Ellipsis,
+  Archive,
+  ArchiveRestore,
+  Mail,
+  Pen,
+  Pin,
+  Share2,
+  Trash,
+  UserPlus,
+} from 'lucide-react';
 import type { MouseEvent } from 'react';
 import type { ConvoMenuHandlers, ConvoMenuLoading } from './Controller';
 import useDrawerViewport from '~/hooks/Nav/useDrawerViewport';
@@ -10,7 +21,9 @@ import { useSocialEnabled } from '~/data-provider/Social';
 import { cn, rowActionClasses } from '~/utils';
 import ConvoMenuController from './Controller';
 import DeleteButton from './DeleteButton';
-import { useLocalize } from '~/hooks';
+import { useGetStartupConfig } from '~/data-provider';
+import { useHasAccess, useLocalize } from '~/hooks';
+import ShareButton from './ShareButton';
 
 const IDLE: ConvoMenuLoading = { pin: false, archive: false, delete: false };
 
@@ -66,6 +79,15 @@ function ConvoOptions({
   const deleteButtonRef = useRef<HTMLButtonElement>(null);
   const [showDeleteDialog, setShowDeleteDialog] = useState(false);
   const [showInviteDialog, setShowInviteDialog] = useState(false);
+  const [showShareDialog, setShowShareDialog] = useState(false);
+  const shareButtonRef = useRef<HTMLButtonElement>(null);
+  /* The header's Chat options offers Share, so the row offers it under the same rules. */
+  const { data: startupConfig } = useGetStartupConfig();
+  const canCreateSharedLinks = useHasAccess({
+    permissionType: PermissionTypes.SHARED_LINKS,
+    permission: Permissions.CREATE,
+  });
+  const canShare = startupConfig?.sharedLinksEnabled === true && canCreateSharedLinks === true;
   /* Read the social flag from the query every surface shares, not from a context a row
      could be rendered outside of. */
   const socialEnabled = useSocialEnabled();
@@ -75,7 +97,12 @@ function ConvoOptions({
      first used: opened, shift-held for the quick actions, or asked to delete. From then on it
      stays, because a request it started has to land in the handlers that made it. */
   const showQuickActions =
-    isShiftHeld && isActiveConvo && !isPopoverActive && !showDeleteDialog && !showInviteDialog;
+    isShiftHeld &&
+    isActiveConvo &&
+    !isPopoverActive &&
+    !showDeleteDialog &&
+    !showInviteDialog &&
+    !showShareDialog;
   const [armed, setArmed] = useState(false);
   if (!armed && (isPopoverActive || showDeleteDialog || showQuickActions)) {
     setArmed(true);
@@ -89,6 +116,7 @@ function ConvoOptions({
 
   const deleteHandler = useCallback(() => setShowDeleteDialog(true), []);
   const inviteHandler = useCallback(() => setShowInviteDialog(true), []);
+  const shareHandler = useCallback(() => setShowShareDialog(true), []);
   const handleInstantDelete = useCallback(
     (e: MouseEvent) => handlersRef.current?.instantDelete(e),
     [],
@@ -119,6 +147,17 @@ function ConvoOptions({
         ) : (
           <Pin className="icon-sm text-text-primary me-2" aria-hidden="true" />
         ),
+      },
+      {
+        label: localize('com_ui_share'),
+        onClick: shareHandler,
+        show: canShare && !!conversationId,
+        icon: <Share2 className="icon-sm text-text-primary me-2" aria-hidden="true" />,
+        ariaHasPopup: 'dialog' as const,
+        /** NOTE: THE FOLLOWING PROPS ARE REQUIRED FOR MENU ITEMS THAT OPEN DIALOGS */
+        hideOnClick: false,
+        ref: shareButtonRef,
+        render: (props) => <button {...props} data-testid="convo-share-menu-item" />,
       },
       {
         label: localize('com_ui_mark_unread'),
@@ -171,6 +210,8 @@ function ConvoOptions({
       canRename,
       deleteHandler,
       inviteHandler,
+      shareHandler,
+      canShare,
       socialEnabled,
       conversationId,
       isArchiveLoading,
@@ -239,9 +280,9 @@ function ConvoOptions({
         autoFocusOnShow={true}
         className="z-[125]"
         unmountOnHide={true}
-        /* The menu steps aside for the invite dialog; the row keeps its open state, so the
-           trigger stays visible for the dialog to return focus to. */
-        isOpen={isPopoverActive && !showInviteDialog}
+        /* The menu steps aside for the invite and share dialogs; the row keeps its open state,
+           so the trigger stays visible for the dialog to return focus to. */
+        isOpen={isPopoverActive && !showInviteDialog && !showShareDialog}
         setIsOpen={setIsPopoverActive}
         trigger={
           <Ariakit.MenuButton
@@ -277,6 +318,19 @@ function ConvoOptions({
           open={showInviteDialog}
           onOpenChange={(open) => {
             setShowInviteDialog(open);
+            if (!open) {
+              setIsPopoverActive(false);
+            }
+          }}
+          triggerRef={menuButtonRef}
+        />
+      )}
+      {showShareDialog && conversationId && (
+        <ShareButton
+          conversationId={conversationId}
+          open={showShareDialog}
+          onOpenChange={(open) => {
+            setShowShareDialog(open);
             if (!open) {
               setIsPopoverActive(false);
             }
