@@ -6,7 +6,6 @@
  */
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { createPortal } from 'react-dom';
 import { MessageSquarePlus } from 'lucide-react';
 import { containerKey, contentKey, refKey } from 'librechat-data-provider';
 import type { ElementRef, SelectionContainer } from 'librechat-data-provider';
@@ -16,6 +15,7 @@ import { docKey } from './contract';
 import { isRouted, useSelection } from './store';
 import useReanchor from './useReanchor';
 import { useLocalize } from '~/hooks';
+import cn from '~/utils/cn';
 
 const SETTLE_MS = 150;
 const BUTTON_HEIGHT = 40;
@@ -70,7 +70,9 @@ interface Pending {
   range: Range;
 }
 
-function place(range: Range, coarse: boolean): { top: number; left: number } {
+/** Where the button goes, in the surface's own coordinates: it sits in the surface, so the Tab
+ *  key reaches it right after the text, and it scrolls with the text. */
+function place(range: Range, root: Element, coarse: boolean): { top: number; left: number } {
   const rects = Array.from(range.getClientRects()).filter((r) => r.width > 0 || r.height > 0);
   const whole = range.getBoundingClientRect();
   const first = rects[0] ?? whole;
@@ -82,7 +84,8 @@ function place(range: Range, coarse: boolean): { top: number; left: number } {
       ? below
       : Math.max(GAP, first.top - GAP - BUTTON_HEIGHT - (coarse ? HANDLE_ROOM : 0));
   const left = Math.max(GAP, Math.min(last.right - width / 2, window.innerWidth - width - GAP));
-  return { top, left };
+  const origin = root.getBoundingClientRect();
+  return { top: top - origin.top, left: left - origin.left };
 }
 
 function TextSelectionSurface({
@@ -166,7 +169,10 @@ function TextSelectionSurface({
       setPosition(null);
       return;
     }
-    const follow = () => setPosition(place(pending.range, coarse));
+    if (!root) {
+      return;
+    }
+    const follow = () => setPosition(place(pending.range, root, coarse));
     follow();
     window.addEventListener('scroll', follow, true);
     window.addEventListener('resize', follow);
@@ -174,7 +180,7 @@ function TextSelectionSurface({
       window.removeEventListener('scroll', follow, true);
       window.removeEventListener('resize', follow);
     };
-  }, [pending, coarse]);
+  }, [pending, root, coarse]);
 
   const live = useMemo(() => {
     if (!doc) {
@@ -207,29 +213,26 @@ function TextSelectionSurface({
   return (
     <div
       ref={setRoot}
-      className={className}
+      className={cn('relative', className)}
       data-testid="text-select-surface"
       data-sel-container={containerId}
     >
       {children}
-      {pending &&
-        position &&
-        createPortal(
-          <button
-            type="button"
-            data-testid="text-selection-add"
-            className="border-border-medium bg-surface-primary text-text-primary hover:bg-surface-hover fixed z-[1000] flex min-h-10 items-center gap-1.5 rounded-full border px-3 text-sm shadow-lg"
-            style={{ top: position.top, left: position.left }}
-            /* Pressing must not take the selection away before the click reads it. */
-            onPointerDown={(event) => event.preventDefault()}
-            onMouseDown={(event) => event.preventDefault()}
-            onClick={add}
-          >
-            <MessageSquarePlus className="size-4" aria-hidden="true" />
-            {localize('com_ui_selection_add_text')}
-          </button>,
-          document.body,
-        )}
+      {pending && position && (
+        <button
+          type="button"
+          data-testid="text-selection-add"
+          className="border-border-medium bg-surface-primary text-text-primary hover:bg-surface-hover focus-visible:outline-focus-subtle absolute z-50 flex min-h-10 items-center gap-1.5 rounded-full border px-3 text-sm whitespace-nowrap shadow-lg select-none focus-visible:outline focus-visible:outline-2"
+          style={{ top: position.top, left: position.left }}
+          /* Pressing must not take the selection away before the click reads it. */
+          onPointerDown={(event) => event.preventDefault()}
+          onMouseDown={(event) => event.preventDefault()}
+          onClick={add}
+        >
+          <MessageSquarePlus className="size-4" aria-hidden="true" />
+          {localize('com_ui_selection_add_text')}
+        </button>
+      )}
     </div>
   );
 }
