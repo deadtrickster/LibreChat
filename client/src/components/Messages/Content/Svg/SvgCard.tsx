@@ -17,6 +17,7 @@ import {
   messagePartText,
   restoreLine,
   svgFence,
+  svgRoot,
 } from 'librechat-data-provider';
 import type { TMessage } from 'librechat-data-provider';
 import { useMessageContext } from '~/Providers';
@@ -33,6 +34,7 @@ import {
   SVG_SEL_PATH_ATTR,
   annotateSvg,
   makeSvgDoc,
+  pageSvgParser,
   svgSelectable,
 } from '~/selection/adapters/svg';
 import SvgEditDialog from './SvgEditDialog';
@@ -90,7 +92,9 @@ function SvgCard({ source }: { source: string }) {
     () => (messageId ? { message: messageId, part: partIndex ?? 0, block } : null),
     [messageId, partIndex, block],
   );
-  const routed = container != null && isRouted(conversationId);
+  /* A fence that does not parse as SVG stays code: nothing to select or edit in it. */
+  const valid = useMemo(() => svgRoot(pageSvgParser.parse(shownText)) != null, [shownText]);
+  const routed = valid && container != null && isRouted(conversationId);
   const selection = useSelection(routed ? conversationId : null);
   const doc = useMemo(
     () => (routed && container ? makeSvgDoc(container, currentText, current) : null),
@@ -250,7 +254,7 @@ function SvgCard({ source }: { source: string }) {
           onRestore={routed ? () => void restore() : undefined}
         />
       )}
-      {showCode ? (
+      {showCode || !valid ? (
         <pre
           className="text-text-primary max-h-80 overflow-auto p-3 text-xs"
           data-testid="svg-source"
