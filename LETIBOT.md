@@ -1031,10 +1031,13 @@ panel uses no more of the room than these:
 - `POST /v1/rooms/{room}/messages` with `{text, to?, thread?, kind?}` answers `201 {"seq":n}`, and
   the line is authored `operator` — the room has no other name for a person behind that key.
 - `GET /v1/rooms/events` is an SSE stream of `event: message` whose `data` is one row of the read
-  shape and, deliberately, names no room.
+  shape, with the `room` it was said in on a newer head, and `event: mark` when a pin or a
+  reaction moved.
 
-Because a pushed row names no room, the panel cannot file it: an event makes the open room refetch
-rather than append, so a line from another room never lands in a list it is not part of. The stream
+A pushed row that names its room is filed into the windows of that room already read, in seq order
+and without a second copy, and only the room list is read again for its counts. A row with no room
+is an older head's: the open room rereads, as it always did, so a line from another room never
+lands in a list it is not part of. The stream
 is attached only while the panel is open, since seeing a line is something the seat does for every
 head it has. Neither a read nor an event moves the unread: it counts the operator's own cursor and
 only an ack moves it, which the chat never sends — so the number falls when a seat answers, not when
@@ -1064,6 +1067,27 @@ older button and the send button are at least 40x40px. `e2e/specs/staging/36-roo
 the panel against the mock's rooms, and `90-reflow.spec.ts` has five rows of its own: the list, a
 room with a long id holding a long line, a URL and a reply, the over-cap refusal, and no coordinator
 at all.
+
+## Banners at the top
+
+`client/src/components/Letibot/Banners.tsx` sits above the app, under the upstream banner, and none
+of its rows has a dismiss: each leaves when what it says stops being true.
+
+- **This server away.** A failed read or write asks `/health`; only a failed `/health` shows "The
+  chat server is restarting. Back soon." It is asked every 5 s until it answers, then every query
+  is read again. Nothing is polled while things work. While it shows, no other banner does.
+- **A letibot key that stopped working.** `GET /api/letibot/banners` reads head-api's
+  `/v1/rooms/announcements` with the user's key: a 401 there is `key: "rejected"`, one banner with
+  Pair again (the key dialog). A head-api 401 on every other letibot route is answered 502, so the
+  browser does not start a LibreChat token refresh for the head's key.
+- **A head that does not answer** in 5 s is one warning line.
+- **Announcements.** Every `announce` line pinned in a room the owner reads, newest pin first: the
+  newest shows with a count of the rest, which open in place. Unpinning the line in its room is how
+  it is resolved. A key that is not the owner's has none.
+
+The banners are read once a minute while the tab is visible, and again at once (at most every
+15 s) when any letibot read fails. `e2e/specs/staging/44-gaps.spec.ts` drives each one, and
+`90-reflow.spec.ts` has `banner-announce`, `banner-key` and `banner-restarting`.
 
 ## Build
 
