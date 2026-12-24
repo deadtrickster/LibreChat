@@ -51,6 +51,10 @@ export type LetibotRoomWhoResponse = { you: string; seats: LetibotSeat[] };
 export type LetibotRoomMessage = {
   seq: number;
   ts: number;
+  /** The room the line was said in; a pushed row carries it on a newer head. */
+  room?: string;
+  /** The line's own kind word (`post`, `announce`, ...); a newer head sends it. */
+  say?: string;
   author: string;
   kind: string;
   to: string | null;

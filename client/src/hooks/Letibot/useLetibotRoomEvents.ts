@@ -4,13 +4,30 @@ import { request } from 'librechat-data-provider';
 import { useAuthContext } from '~/hooks/AuthContext';
 import { letibotRoomEventsUrl } from '~/data-provider/Letibot/rooms';
 
+/** One pushed event: a line (`message`) or a pin or reaction that moved (`mark`), as head-api sent it. */
+export type LetibotRoomEvent = { event: 'message' | 'mark'; data: Record<string, unknown> | null };
+
+/** The frame's JSON, or null for one that does not parse: that one costs a refetch, not the stream. */
+export function roomEventOf(event: 'message' | 'mark', raw: unknown): LetibotRoomEvent {
+  try {
+    const data: unknown = typeof raw === 'string' ? JSON.parse(raw) : null;
+    return {
+      event,
+      data: typeof data === 'object' && data !== null ? (data as Record<string, unknown>) : null,
+    };
+  } catch {
+    return { event, data: null };
+  }
+}
+
 const RETRY_MIN_MS = 1_000;
 const RETRY_MAX_MS = 30_000;
-/** Lines arrive in bursts; one refetch per burst is enough for a list this short. */
+/** Lines arrive in bursts; they are handed on together, once per burst. */
 const COALESCE_MS = 500;
 
 /**
- * Follows the box's rooms while `enabled`, and calls `onEvent` once per burst of room lines.
+ * Follows the box's rooms while `enabled`, and calls `onEvent` once per burst with the events of
+ * that burst, oldest first.
  *
  * The caller is the Rooms panel, and that is the whole point: the coordinator marks what it pushes
  * to a seat as seen, so a follower that ran all the time would mark lines the operator never looked
@@ -22,7 +39,7 @@ const COALESCE_MS = 500;
 export default function useLetibotRoomEvents(
   endpoint: string,
   enabled: boolean,
-  onEvent: () => void,
+  onEvent: (events: LetibotRoomEvent[]) => void,
 ) {
   const { token } = useAuthContext();
   const tokenRef = useRef(token);
@@ -40,9 +57,12 @@ export default function useLetibotRoomEvents(
     let retryTimer: ReturnType<typeof setTimeout> | undefined;
     let coalesceTimer: ReturnType<typeof setTimeout> | undefined;
 
+    let pending: LetibotRoomEvent[] = [];
     const fire = () => {
       coalesceTimer = undefined;
-      eventRef.current();
+      const events = pending;
+      pending = [];
+      eventRef.current(events);
     };
 
     const connect = () => {
@@ -53,15 +73,16 @@ export default function useLetibotRoomEvents(
         method: 'GET',
         headers: { Authorization: `Bearer ${tokenRef.current}` },
       });
-      const burst = () => {
+      const burst = (kind: 'message' | 'mark') => (e: MessageEvent) => {
         retryMs = RETRY_MIN_MS;
+        pending.push(roomEventOf(kind, e?.data));
         if (coalesceTimer == null) {
           coalesceTimer = setTimeout(fire, COALESCE_MS);
         }
       };
-      source.addEventListener('message', burst);
-      /* A pin or a reaction changed on a line: the same reread as a new line. */
-      source.addEventListener('mark', burst);
+      source.addEventListener('message', burst('message'));
+      /* A pin or a reaction changed on a line. */
+      source.addEventListener('mark', burst('mark'));
       source.addEventListener('error', async (e: MessageEvent & { responseCode?: number }) => {
         source?.close();
         if (stopped || e.responseCode === 404) {

@@ -59,6 +59,7 @@ const {
   pinLetibotRoomLine,
   reactLetibotRoomLine,
   searchLetibotRoom,
+  fetchLetibotBanners,
   openLetibotSeatEvents,
   splitSseFrames,
   isLetibotEndpoint,
@@ -81,6 +82,18 @@ const configMiddleware = require('~/server/middleware/config/app');
 const { updateUserKey, getUserKeyValues, saveConvo, saveMessage } = require('~/models');
 
 const router = express.Router();
+
+/**
+ * A 401 from head-api is the stored head key failing, not this browser's session: relayed as 401 it
+ * would send the client through a LibreChat token refresh on every panel read. After auth it is a
+ * 502; the banners route says what is wrong. Media is fetched outside the refresh path and keeps it.
+ */
+router.use((req, res, next) => {
+  const setStatus = res.status.bind(res);
+  res.status = (code) =>
+    setStatus(code === 401 && req.user != null && !req.path.startsWith('/media/') ? 502 : code);
+  next();
+});
 
 const DEFAULT_ENDPOINT = 'letibot';
 
@@ -962,6 +975,15 @@ async function forwardHeadEvents(req, res, opened, abort, label) {
   clearInterval(ping);
   return res.end();
 }
+
+/**
+ * What the top banners say: the head key's state, whether head-api answers, and the pinned room
+ * announcements. Polled by every tab while visible, so it is one cheap call to the head.
+ */
+router.get('/banners', requireJwtAuth, configMiddleware, async (req, res) => {
+  const result = await fetchLetibotBanners(letibotDeps(), roomRequest(req));
+  return result.ok ? res.json(result.banners) : codedFailure(res, result);
+});
 
 router.get('/rooms', requireJwtAuth, configMiddleware, async (req, res) => {
   const result = await fetchLetibotRooms(letibotDeps(), {

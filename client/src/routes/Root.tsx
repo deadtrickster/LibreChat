@@ -73,6 +73,7 @@ import { useHealthCheck } from '~/data-provider';
 import SkipLink from '~/components/Nav/SkipLink';
 import Settings from '~/components/Nav/Settings';
 import { Banner } from '~/components/Banners';
+import LetibotBanners from '~/components/Letibot/Banners';
 import ChatRecord from './Record';
 import store from '~/store';
 
@@ -113,6 +114,15 @@ function KeyboardShortcutsProvider() {
 function RootLayout() {
   const location = useLocation();
   const [showTerms, setShowTerms] = useState(false);
+  const [bannerHeight, setBannerHeight] = useState(0);
+  const [letibotBannerHeight, setLetibotBannerHeight] = useState(0);
+  /* Fixed layers that sit under the header (the card island) move down by the banners above it. */
+  useEffect(() => {
+    document.documentElement.style.setProperty(
+      '--app-banners-h',
+      `${bannerHeight + letibotBannerHeight}px`,
+    );
+  }, [bannerHeight, letibotBannerHeight]);
   /** Shared with the drawer so the two agree on the breakpoint-transition frame. */
   const {
     isSmallScreen,
@@ -238,33 +248,15 @@ function RootLayout() {
     <CodeHighlightThrottleContext.Provider value={highlightThrottleMs}>
       <SetConvoProvider>
         <FileMapContext.Provider value={fileMap}>
-          <AgentsMapContext.Provider value={agentsMap}>
-            <PromptGroupsProvider>
-              {/* The open drawer makes the pane inert, so there is nothing to skip to. */}
-              {!paneInert && <SkipLink paneRef={paneRef} />}
-              <div className="flex h-dvh flex-col">
-                <Banner />
+          <AssistantsMapContext.Provider value={assistantsMap}>
+            <AgentsMapContext.Provider value={agentsMap}>
+              <PromptGroupsProvider>
+                <Banner onHeightChange={setBannerHeight} />
+                <LetibotBanners onHeightChange={setLetibotBannerHeight} />
                 <div
-                  className="relative z-0 flex min-h-0 w-full flex-1 overflow-hidden"
-                  /** Drawer width also defines the uncovered dismiss strip. */
-                  style={
-                    {
-                      [MOBILE_DRAWER_WIDTH_VAR]: drawerStrip
-                        ? MOBILE_DRAWER_STRIP_WIDTH
-                        : MOBILE_DRAWER_FULL_WIDTH,
-                    } as React.CSSProperties
-                  }
+                  className="flex"
+                  style={{ height: `calc(100dvh - ${bannerHeight + letibotBannerHeight}px)` }}
                 >
-                  {/* The drawer stops being painted once it is closed and
-                      settled, so it needs the same travel window the scrim and
-                      the pane's `inert` read. */}
-                  <UnifiedSidebar
-                    isSliding={isSliding}
-                    switchToHistory={newChatSwitchToHistory}
-                    showLabels={effectiveShowLabels}
-                    presentation={effectivePresentation}
-                    configSettled={sidebarConfigSettled}
-                  />
                   <div
                     ref={paneRef}
                     id="main-content"

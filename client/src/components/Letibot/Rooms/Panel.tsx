@@ -7,6 +7,7 @@ import type { TranslationKeys } from '~/hooks';
 import {
   DM_PAGE,
   DM_ROOM,
+  letibotRoomPinsKey,
   letibotRoomsKey,
   roomRefusal,
   useLetibotRoomMessagesQuery,
@@ -15,6 +16,9 @@ import {
 } from '~/data-provider/Letibot/rooms';
 import useLetibotEndpoint from '~/hooks/Letibot/useLetibotEndpoint';
 import useLetibotRoomEvents from '~/hooks/Letibot/useLetibotRoomEvents';
+import type { LetibotRoomEvent } from '~/hooks/Letibot/useLetibotRoomEvents';
+import type { LetibotRoomMessagesResponse } from '~/data-provider/Letibot/rooms';
+import { planRoomEvents, withMark, withPushedLines } from './events';
 import {
   arrangeRooms,
   baselineDmFloor,
@@ -87,12 +91,49 @@ export default function LetibotRoomsPanel() {
     rooms.reduce((total, room) => total + roomUnread(room, newHead), 0) +
     dms.reduce((total, thread) => total + thread.unread, 0);
 
-  const refresh = useCallback(() => {
-    queryClient.invalidateQueries({ queryKey: letibotRoomsKey(endpoint) });
-    queryClient.invalidateQueries({ queryKey: ['letibotRoomMessages', endpoint] });
-  }, [queryClient, endpoint]);
+  /*
+   * A pushed row names its room, so it is filed into the windows already read instead of reading
+   * them again; only the list is reread, for its counts. A row with no room is an older head's.
+   */
+  const onRoomEvents = useCallback(
+    (events?: LetibotRoomEvent[]) => {
+      const plan = planRoomEvents(events);
+      if (plan.refetch) {
+        queryClient.invalidateQueries({ queryKey: letibotRoomsKey(endpoint) });
+        queryClient.invalidateQueries({ queryKey: ['letibotRoomMessages', endpoint] });
+        return;
+      }
+      const rooms = new Set([...plan.lines, ...plan.marks].map((e) => e.room));
+      for (const room of rooms) {
+        const lines = plan.lines.filter((l) => l.room === room);
+        const marks = plan.marks.filter((m) => m.room === room);
+        const cached = queryClient.getQueriesData<LetibotRoomMessagesResponse>({
+          queryKey: ['letibotRoomMessages', endpoint, room],
+        });
+        for (const [key, data] of cached) {
+          const thread = key[3];
+          if (data == null || !Array.isArray(data.messages) || thread === 'pins') {
+            continue;
+          }
+          const size = typeof key[4] === 'number' ? key[4] : 0;
+          let next = withPushedLines(data, typeof thread === 'number' ? thread : null, size, lines);
+          next = marks.reduce(withMark, next);
+          if (next !== data) {
+            queryClient.setQueryData(key, next);
+          }
+        }
+        if (marks.length > 0) {
+          queryClient.invalidateQueries({ queryKey: letibotRoomPinsKey(endpoint, room) });
+        }
+      }
+      if (plan.lines.length > 0) {
+        queryClient.invalidateQueries({ queryKey: letibotRoomsKey(endpoint) });
+      }
+    },
+    [queryClient, endpoint],
+  );
 
-  useLetibotRoomEvents(endpoint, true, refresh);
+  useLetibotRoomEvents(endpoint, true, onRoomEvents);
 
   const back = () => {
     if (open?.thread != null) {
