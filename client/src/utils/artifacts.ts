@@ -325,8 +325,20 @@ export function getProps(type: string): Partial<SandpackProviderProps> {
  * `injectExternalResources` throws "Unable to determine file type". */
 const TAILWIND_CDN = 'https://cdn.tailwindcss.com/3.4.17#tailwind.js';
 
+/**
+ * Tailwind's preflight strips a form field's border and padding, so a plain `<input>` in an
+ * HTML artifact reads as text. A field that carries no class gets visible browser-like chrome
+ * back; one styled by class is the author's and is left alone.
+ */
+export const FORM_FIELD_CSS = `body :is(input:not([type=checkbox],[type=radio],[type=range],[type=color],[type=hidden],[type=submit],[type=button],[type=reset],[type=image],[type=file]),select,textarea):not([class]){border:1px solid #8a8f98;border-radius:4px;padding:2px 6px;background-color:Field;color:FieldText}`;
+
+/** A data URL, ending in a `.css` hint for the same file-type check the Tailwind URL needs. */
+export const FORM_FIELD_STYLESHEET = `data:text/css;charset=utf-8,${encodeURIComponent(
+  FORM_FIELD_CSS,
+)}#form-fields.css`;
+
 export const sharedOptions: SandpackProviderProps['options'] = {
-  externalResources: [TAILWIND_CDN],
+  externalResources: [TAILWIND_CDN, FORM_FIELD_STYLESHEET],
 };
 
 export type SandpackStartupConfig = Pick<
