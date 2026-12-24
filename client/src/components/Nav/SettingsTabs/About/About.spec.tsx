@@ -245,5 +245,39 @@ describe('About', () => {
       const link = screen.getByRole('link', { name: 'com_nav_about_android_app' });
       expect(link).toHaveAttribute('href', '/download/android');
     });
+
+    describe('inside the app', () => {
+      afterEach(() => {
+        delete (window as unknown as { __letichat?: unknown }).__letichat;
+      });
+
+      it('shows the installed version and checks for an update instead of the link', async () => {
+        const checkUpdate = jest.fn().mockResolvedValue({ available: true, versionName: '0.3.0' });
+        (window as unknown as { __letichat: unknown }).__letichat = {
+          version: '0.2.0',
+          checkUpdate,
+        };
+        mockUseGetStartupConfig.mockReturnValue({
+          data: { buildInfo: populatedBuildInfo, androidApp: true },
+        });
+        render(<About />);
+        expect(screen.queryByTestId('about-android-app')).not.toBeInTheDocument();
+        expect(screen.getByTestId('about-android-installed')).toHaveTextContent(
+          'com_nav_about_android_installed',
+        );
+        await userEvent.click(screen.getByTestId('about-android-check'));
+        expect(checkUpdate).toHaveBeenCalledTimes(1);
+        expect(await screen.findByText('com_nav_about_android_update_ready')).toBeInTheDocument();
+      });
+
+      it('says updates come by themselves when the app cannot be asked', () => {
+        (window as unknown as { __letichat: unknown }).__letichat = { version: '0.2.0' };
+        mockUseGetStartupConfig.mockReturnValue({ data: { androidApp: true } });
+        render(<About />);
+        expect(screen.queryByTestId('about-android-app')).not.toBeInTheDocument();
+        expect(screen.queryByTestId('about-android-check')).not.toBeInTheDocument();
+        expect(screen.getByText('com_nav_about_android_updates_auto')).toBeInTheDocument();
+      });
+    });
   });
 });
