@@ -85,6 +85,78 @@ const servers = () => ({
   homeKids: process.env.ASSISTANT_HOME_KIDS_SERVER || 'home-kids',
 });
 
+const HOME_LIST_TTL_MS = 5 * 60_000;
+const HOME_LIST_RETRY_MS = 30_000;
+const HOME_LIST_MAX = 40;
+const HOME_DESC_CHARS = 90;
+const homeLists = new Map();
+
+/** One MCP server's tools as its tools/list gave them: raw names, descriptions, schemas. */
+async function listMcpTools(user, serverName) {
+  const { Constants } = require('librechat-data-provider');
+  const { getMCPManager } = require('~/config');
+  const tools = await getMCPManager(user.id).getServerToolFunctions(user.id, serverName);
+  return Object.entries(tools ?? {}).map(([key, tool]) => ({
+    name: tool.serverToolName ?? key.split(Constants.mcp_delimiter)[0],
+    description: tool.function?.description ?? '',
+    parameters: tool.function?.parameters,
+  }));
+}
+
+/**
+ * The device tools this person's home server lists, cached a few minutes so the tier 1 prompt
+ * stays the same between calls. An empty list means home is not offered at all.
+ */
+async function homeToolsFor(ctx) {
+  const server = ctx.kid ? servers().homeKids : servers().home;
+  const key = `${server}:${ctx.userId}`;
+  const cached = homeLists.get(key);
+  if (cached && ctx.now() < cached.until) {
+    return cached.tools;
+  }
+  let tools = [];
+  let ttl = HOME_LIST_TTL_MS;
+  try {
+    tools = ((await (ctx.listTools ?? listMcpTools)(ctx.user, server)) ?? [])
+      .filter((t) => t?.name)
+      .sort((a, b) => a.name.localeCompare(b.name))
+      .slice(0, HOME_LIST_MAX);
+  } catch (error) {
+    logger.warn(`[assistant] listing ${server} tools failed`, error?.message);
+    ttl = HOME_LIST_RETRY_MS;
+  }
+  if (!tools.length) {
+    ttl = HOME_LIST_RETRY_MS;
+  }
+  homeLists.set(key, { tools, until: ctx.now() + ttl });
+  return tools;
+}
+
+/** `light_on(device*, minutes)`: the arguments a device tool takes, required ones starred. */
+function signature(tool) {
+  const props = Object.keys(tool.parameters?.properties ?? {});
+  const required = new Set(tool.parameters?.required ?? []);
+  return `${tool.name}(${props.map((p) => (required.has(p) ? `${p}*` : p)).join(', ')})`;
+}
+
+/** The home tool with the real device tool names as an enum, so the model cannot invent one. */
+function homeDefinition(homeTools) {
+  const lines = homeTools.map((t) => {
+    const about = String(t.description).replace(/\s+/g, ' ').trim().slice(0, HOME_DESC_CHARS);
+    return `- ${signature(t)}${about ? `: ${about}` : ''}`;
+  });
+  return fn(
+    'home',
+    'Read or switch a home device. tool is one of these device tools, arguments are its ' +
+      `arguments (* = required):\n${lines.join('\n')}`,
+    {
+      tool: { type: 'string', enum: homeTools.map((t) => t.name) },
+      arguments: { type: 'object' },
+    },
+    ['tool'],
+  );
+}
+
 /** Home tools tier 1 runs without a card: reads and the safe direction (off). */
 function homeToolAllowed(tool) {
   const extra = String(process.env.ASSISTANT_HOME_SAFE_TOOLS ?? '')
@@ -177,12 +249,22 @@ async function tellGuardiansOfSearch(ctx, what) {
   }
 }
 
-/** The tool set offered to this person: the kid set filtered by the safety level, or all. */
-function toolsFor({ kid, safety, sessionPaired = true }) {
-  const names = kid
+/** The names this person may be offered, before home is checked against its server. */
+function toolNames({ kid, safety, sessionPaired = true }) {
+  return kid
     ? safety.tools
     : ADULT_TOOLS.filter((n) => n !== 'handoff_to_session' || sessionPaired);
-  return DEFINITIONS.filter((d) => names.includes(d.function.name));
+}
+
+/**
+ * The tool set offered to this person: the kid set filtered by the safety level, or all.
+ * home carries the listed device tools, and is left out when the server listed none.
+ */
+function toolsFor({ kid, safety, sessionPaired = true, homeTools = [] }) {
+  const names = toolNames({ kid, safety, sessionPaired });
+  return DEFINITIONS.filter((d) => names.includes(d.function.name))
+    .filter((d) => d.function.name !== 'home' || homeTools.length > 0)
+    .map((d) => (d.function.name === 'home' ? homeDefinition(homeTools) : d));
 }
 
 const out = (value) => JSON.stringify(value);
@@ -447,6 +529,12 @@ async function runTool(name, args, ctx) {
       }
       case 'home': {
         const tool = String(input.tool ?? '');
+        if (!(ctx.homeTools ?? []).some((t) => t.name === tool)) {
+          return audited(
+            { content: out({ error: `there is no device tool ${tool}; use one listed in home` }) },
+            'refused',
+          );
+        }
         if (!homeToolAllowed(tool)) {
           return audited(
             { content: out({ error: `${tool} needs a confirmation card; ask in the Home chat` }) },
@@ -480,8 +568,13 @@ module.exports = {
   DEFINITIONS,
   ADULT_TOOLS,
   toolsFor,
+  toolNames,
   runTool,
   homeToolAllowed,
+  homeToolsFor,
+  homeDefinition,
+  resetHomeTools: () => homeLists.clear(),
+  listMcpTools,
   pageCheck,
   callMcp,
   STRICT_QUERY_BLOCK,

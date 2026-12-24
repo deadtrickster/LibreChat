@@ -525,7 +525,9 @@ custom endpoint and its model (an OpenAI-compatible server; tier 1 calls it dire
   `card`, `audio`, `done`). Tier 0 is a ru/en/de grammar (timers, reminder list, snooze, done,
   time, date, unit conversion, status). Tier 1 is one model call with fixed tools: reminders,
   `memory_remember`/`memory_recall` on the assistant persona, `kb_search`, `web_search`,
-  `web_fetch`, `home` (reads and switching off only) and, for adults, `handoff_to_session`.
+  `web_fetch`, `home` (reads and switching off only; its `tool` is an enum of the device tools
+  the home server lists, refreshed every 5 minutes, and home is left out while it lists none)
+  and, for adults, `handoff_to_session`.
   Tier 2 queues the request in `assistant_handoffs` for the person's long-lived session. Kids get
   tiers 0 and 1, the kid tool set, allowed hours and the daily budget. A reminder for someone else
   is a card the person confirms. `assistant_routes` keeps timings and the decision, never words.
