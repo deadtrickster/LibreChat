@@ -80,3 +80,71 @@ test('the wide layout keeps the centred pill of the desktop', async () => {
   expect(island).toHaveClass('md:justify-center', 'fixed', 'pointer-events-none');
   expect(island.firstElementChild).toHaveClass('pointer-events-auto', 'rounded-full');
 });
+
+/** The box a real pane has on screen: jsdom lays nothing out, so the rect is stated. */
+function rect(top: number, left: number, right: number, bottom: number): DOMRect {
+  return {
+    x: left,
+    y: top,
+    top,
+    left,
+    right,
+    bottom,
+    width: right - left,
+    height: bottom - top,
+    toJSON: () => ({}),
+  } as DOMRect;
+}
+
+/** A chat pane on screen, starting below `pane.top` of whatever stands above the app. */
+function putPaneOnScreen(
+  paneTop: number,
+  header: { top: number; bottom: number } | null,
+): () => void {
+  const pane = document.createElement('div');
+  pane.setAttribute('data-testid', 'app-pane');
+  pane.getBoundingClientRect = () => rect(paneTop, 338, 844, 390);
+  document.body.appendChild(pane);
+  if (header) {
+    const el = document.createElement('div');
+    el.setAttribute('data-testid', 'chat-header');
+    el.getBoundingClientRect = () => rect(header.top, 338, 844, header.bottom);
+    pane.appendChild(el);
+  }
+  return () => pane.remove();
+}
+
+test('a banner above the app carries the island down under the header, not over it', async () => {
+  // 44px of banner, the header under it at 44..96, the pane 338..844 beside an inline sidebar.
+  const clean = putPaneOnScreen(44, { top: 44, bottom: 96 });
+  try {
+    renderIsland();
+    const island = await screen.findByTestId('card-island');
+    // The old fixed `top` of 56px left the pill over the header's title at 44..96.
+    expect(island.style.top).toBe('100px');
+    // The pill keeps the viewport's centre, as at every width: it spans the window and no more.
+    expect(island).toHaveClass('inset-x-0', 'md:justify-center');
+    expect(island.style.left).toBe('');
+    expect(island.style.right).toBe('');
+  } finally {
+    clean();
+  }
+});
+
+test('a pane without its header yet leaves the island the same 3.5rem down', async () => {
+  const clean = putPaneOnScreen(0, null);
+  try {
+    renderIsland();
+    const island = await screen.findByTestId('card-island');
+    // No header in the DOM: the stated header height (3.25rem) plus the 4px gap.
+    expect(island.style.top).toBe(`${HEADER_HEIGHT_REM * REM_PX + 4}px`);
+  } finally {
+    clean();
+  }
+});
+
+test('with no pane on screen the CSS fallback places the island', async () => {
+  renderIsland();
+  const island = await screen.findByTestId('card-island');
+  expect(island.getAttribute('style')).toBeNull();
+});

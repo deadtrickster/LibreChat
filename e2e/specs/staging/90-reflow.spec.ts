@@ -44,6 +44,8 @@ const LONG_SEAT = `${'seat-artifact-pipeline-review-quarterly-release-checklist-
 const HEADER_SEAT = `${'seat-header-pipeline-review-quarterly-release-checklist-with-signoff-from-box2-'.repeat(10).slice(0, 200 - '@staging'.length)}@staging`;
 const ALL_SEATS = [...DEFAULT_SEATS, REVIEW, TOOL, MD_NOTES, LONG_SEAT, HEADER_SEAT];
 const CYR_TITLE = 'Вопрос о сборке артефактов для проверки';
+/** The line the server's banner carries when it is restarting (the `Banner` above the app). */
+const RESTARTING_BANNER = 'The chat server is restarting. Back soon.';
 
 /** Whole words from `seed` up to `length` characters, so the text reads as a sentence. */
 function prose(seed: string, length = 200): string {
@@ -969,6 +971,54 @@ const FEATURES: Feature[] = [
     chat: 'elsewhere',
     cards: { [REVIEW]: THREE_CARDS },
     island: 'islandCyr',
+    surface: island,
+    layers: chatLayers,
+  },
+  {
+    /* The server's own banner stands above the app, so the pane and the header at its top move
+       down by the banner's height. An island placed from the viewport's top then lies on the
+       header: on a short landscape viewport it covers the title. The banner is the answer the
+       restart banner gives; the page reloads onto it, and the island is the surface measured. A
+       tall dock waits under it, so the dock's own cap has to follow the same header line. */
+    id: 'island-banner',
+    chat: 'line',
+    live: true,
+    cards: {
+      [DOCK]: [
+        card(
+          'req-long',
+          TITLE_200,
+          'Pick the build target for the quarterly release checklist, then confirm the checksum before signoff.',
+          TWELVE,
+        ),
+      ],
+      [ISLAND]: THREE_CARDS,
+    },
+    island: 'islandLong',
+    arrange: async (page) => {
+      await page.route('**/api/banner', (route) =>
+        route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({
+            bannerId: 'reflow-restarting',
+            message: RESTARTING_BANNER,
+            displayFrom: '2020-01-01T00:00:00.000Z',
+            displayTo: '2030-01-01T00:00:00.000Z',
+            createdAt: '2020-01-01T00:00:00.000Z',
+            updatedAt: '2020-01-01T00:00:00.000Z',
+            isPublic: true,
+            persistable: true,
+          }),
+        }),
+      );
+      await page.reload();
+      await expect(page.getByText(RESTARTING_BANNER)).toBeVisible({ timeout: 20_000 });
+      /* A reload drops the island's dismissals, so the pill shows whichever other chat on a seat
+         with cards waits first (an earlier spec's may be there): the row measures the pill, not
+         which chat it names. */
+      await expect(island(page)).toBeVisible({ timeout: 20_000 });
+    },
     surface: island,
     layers: chatLayers,
   },

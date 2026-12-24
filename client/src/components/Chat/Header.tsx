@@ -179,6 +179,7 @@ function Header({
        review reaches the top of a short viewport. */
     <div
       ref={headerRef}
+      data-testid="chat-header"
       className="bg-surface-canvas text-text-primary absolute top-0 z-20 flex h-[3.25rem] w-full items-center gap-2 p-2 font-semibold"
     >
       <div className={cn('flex-shrink-0 items-center', isSmallScreen ? 'flex' : 'hidden')}>
