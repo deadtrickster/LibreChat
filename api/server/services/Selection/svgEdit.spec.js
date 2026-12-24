@@ -23,6 +23,7 @@ const mockSelections = new Map();
 jest.mock('~/server/services/Selection/index', () => {
   const key = (user, convo) => `${user}:${convo}`;
   return {
+    checkWrite: jest.fn((body) => body.entries),
     getSelection: jest.fn(
       async (user, convo) => mockSelections.get(key(user, convo)) ?? { v: 1, rev: 0, entries: [] },
     ),

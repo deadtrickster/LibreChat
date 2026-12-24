@@ -19,6 +19,10 @@ const { loadDoc } = require('./content');
 const { readSelection, writeSelection } = require('./store');
 const { cadEntities } = require('librechat-data-provider');
 
+/** Where this turn's selection lives; a caller that names none edits this server's own store. */
+const storeOf = (turn) =>
+  turn.store ?? { kind: 'local', userId: turn.userId, conversationId: turn.conversationId };
+
 class SelectionEditError extends Error {
   constructor(message, status = 400) {
     super(message);
@@ -63,7 +67,7 @@ async function storeVersion(userId, loaded, record) {
 
 /** Moves the person's entries for this content onto the new version; gone ones turn stale. */
 async function reanchorSelection(turn, key, loaded, version, text, result) {
-  const now = await readSelection(turn.store);
+  const now = await readSelection(storeOf(turn));
   let changed = false;
   const next = [];
   for (const entry of now.entries) {
@@ -87,7 +91,7 @@ async function reanchorSelection(turn, key, loaded, version, text, result) {
   if (!changed) {
     return now;
   }
-  const saved = await writeSelection(turn.store, next);
+  const saved = await writeSelection(storeOf(turn), next);
   Collab.publish(turn.conversationId, {
     type: 'selection',
     userId: turn.userId,
@@ -182,7 +186,7 @@ async function applyImageEdit(turn, key, entries, baseVersion, edits, propose) {
     key: result.key,
     version,
   });
-  const now = await readSelection(turn.store);
+  const now = await readSelection(storeOf(turn));
   const next = now.entries.map((one) =>
     !one.stale && contentKey(one.ref) === key
       ? {
@@ -192,7 +196,7 @@ async function applyImageEdit(turn, key, entries, baseVersion, edits, propose) {
         }
       : one,
   );
-  const saved = await writeSelection(turn.store, next);
+  const saved = await writeSelection(storeOf(turn), next);
   Collab.publish(turn.conversationId, { type: 'selection', userId: turn.userId, rev: saved.rev });
   turn.entries = saved.entries.filter((one) => !one.stale);
   return {
@@ -404,7 +408,7 @@ async function restoreCad(turn, modelId, version) {
   );
   const present = new Set(cadEntities(topology).map((entity) => entity.path));
   const key = `cad:c:${modelId}`;
-  const now = await readSelection(turn.store);
+  const now = await readSelection(storeOf(turn));
   const entries = now.entries.map((entry) => {
     if (contentKey(entry.ref) !== key) {
       return entry;
@@ -414,7 +418,7 @@ async function restoreCad(turn, modelId, version) {
     }
     return { ...entry, ref: { ...entry.ref, version: next }, stale: false, fate: undefined };
   });
-  const saved = await writeSelection(turn.store, entries);
+  const saved = await writeSelection(storeOf(turn), entries);
   Collab.publish(turn.conversationId, { type: 'selection', userId: turn.userId, rev: saved.rev });
   return { target: `cad:c:${modelId}`, version: next, restoredFrom: version };
 }

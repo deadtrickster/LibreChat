@@ -150,14 +150,11 @@ function SelectionBar({ conversationId }: { conversationId?: string | null }) {
           text = group.label
             ? `${group.label} - ${group.name}`
             : chipText(group.kinds, group.name, group.nouns);
+        } else if (gone) {
+          text = `${stale?.noun ?? 'selection'} - ${gone}`;
         } else {
-          text = gone
-            ? `${stale?.noun ?? 'selection'} - ${gone}`
-            : chipText(
-                group.entries.map((entry) => entry.kind),
-                group.name,
-                group.entries.map((entry) => entry.noun),
-              );
+          /* No fate says why: the content moved on under the selection. */
+          text = localize('com_ui_selection_changed', { 0: group.name });
         }
         const attached = selection.attached && live;
         return (

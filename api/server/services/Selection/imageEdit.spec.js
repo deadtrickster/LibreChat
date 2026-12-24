@@ -12,6 +12,7 @@ jest.mock('~/models', () => ({ getMessages: jest.fn(async () => []), saveMessage
 
 const mockSelections = new Map();
 jest.mock('~/server/services/Selection/index', () => ({
+  checkWrite: jest.fn((body) => body.entries),
   getSelection: jest.fn(async (user, convo) => mockSelections.get(`${user}:${convo}`)),
   putSelection: jest.fn(async (user, convo, body) => {
     const prev = mockSelections.get(`${user}:${convo}`);
