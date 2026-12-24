@@ -113,6 +113,10 @@ const loadVoiceSheet = () =>
     Component: m.default,
   }));
 
+/** The living-room TV screen: its own sign-in by code, so it sits outside `AuthLayout`. */
+const loadTv = () =>
+  importWithRecovery(() => import('~/tv')).then((m) => ({ Component: m.default }));
+
 const baseEl = document.querySelector('base');
 const baseHref = baseEl?.getAttribute('href') || '/';
 
@@ -136,6 +140,11 @@ export const router = createBrowserRouter(
     {
       path: 'activate',
       lazy: loadActivate,
+      errorElement: <RouteErrorBoundary />,
+    },
+    {
+      path: 'tv/*',
+      lazy: loadTv,
       errorElement: <RouteErrorBoundary />,
     },
     {
