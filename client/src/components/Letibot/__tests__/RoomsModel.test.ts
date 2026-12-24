@@ -1,11 +1,13 @@
 import type { LetibotRoom, LetibotRoomMessage, LetibotSeat } from '~/data-provider/Letibot/rooms';
 import {
   arrangeRooms,
+  atEnd,
   baselineMarks,
   dmPeer,
   dmThreads,
   gatekeeperProject,
   infraKind,
+  firstUnreadSeq,
   loadMarks,
   markRead,
   marksQuery,
@@ -199,4 +201,15 @@ test('a review queue seat is plumbing, named by its project key', () => {
   expect(infraKind(gate)).toBe('gatekeeper');
   expect(gatekeeperProject(gate)).toBe('0a1b2c3d');
   expect(seatSections([gate], 'operator').infra).toEqual([gate]);
+});
+
+test('a room opens on the first line from someone else after the mark, else on its newest', () => {
+  const row = (seq: number, author = 'writer@box2') =>
+    ({ seq, ts: 1, author, kind: 'session', to: null, thread: null, text: '' }) as const;
+  const rows = [row(1), row(2, 'operator'), row(3), row(4)];
+  expect(firstUnreadSeq(rows, 1)).toBe(3);
+  expect(firstUnreadSeq(rows, 4)).toBeNull();
+  expect(firstUnreadSeq(rows, null)).toBeNull();
+  expect(atEnd({ scrollHeight: 1000, scrollTop: 790, clientHeight: 200 })).toBe(true);
+  expect(atEnd({ scrollHeight: 1000, scrollTop: 0, clientHeight: 200 })).toBe(false);
 });

@@ -401,3 +401,21 @@ export function baselineMarks(endpoint: string, rooms: LetibotRoom[]): void {
     saveMarks(endpoint, marks);
   }
 }
+
+/**
+ * The line a room opens on: the first one from someone else after the reader's mark. None when
+ * there is no mark or nothing past it, and then the room opens at its newest line.
+ */
+export function firstUnreadSeq(rows: LetibotRoomMessage[], mark: number | null): number | null {
+  if (mark == null) {
+    return null;
+  }
+  return rows.find((row) => row.seq > mark && row.author !== OPERATOR)?.seq ?? null;
+}
+
+/** How close to the end a scroller still counts as at the newest line, in pixels. */
+export const AT_END_PX = 40;
+
+export function atEnd(el: { scrollHeight: number; scrollTop: number; clientHeight: number }) {
+  return el.scrollHeight - el.scrollTop - el.clientHeight < AT_END_PX;
+}

@@ -318,6 +318,49 @@ test('a line said while the panel is open brings the list and the room back', as
   expect(mockRoomEvents).toHaveBeenCalledWith('letibot', true, expect.any(Function));
 });
 
+/** jsdom lays nothing out: the scroller is given the numbers a tall room would have. */
+function tallScroller(scroller: HTMLElement) {
+  Object.defineProperty(scroller, 'scrollHeight', { configurable: true, value: 1000 });
+  Object.defineProperty(scroller, 'clientHeight', { configurable: true, value: 200 });
+  Object.defineProperty(scroller, 'scrollTop', { configurable: true, writable: true, value: 0 });
+}
+
+test('a line from someone else while the reader is scrolled up is a pill, not a jump', async () => {
+  answer([room()], [line({ seq: 1 })]);
+  renderPanel();
+  fireEvent.click(await screen.findByRole('button', { name: new RegExp(ROOM) }));
+  await screen.findAllByTestId('letibot-room-message');
+  const scroller = screen.getByTestId('letibot-room-messages').parentElement as HTMLElement;
+  tallScroller(scroller);
+  fireEvent.scroll(scroller);
+
+  answer([room()], [line({ seq: 1 }), line({ seq: 2, text: 'one more' })]);
+  (mockRoomEvents.mock.calls[0]?.[2] as () => void)();
+  const pill = await screen.findByTestId('letibot-room-new-lines');
+  expect(pill).toHaveTextContent('New messages');
+  expect(scroller.scrollTop).toBe(0);
+
+  fireEvent.click(pill);
+  expect(scroller.scrollTop).toBe(1000);
+  expect(screen.queryByTestId('letibot-room-new-lines')).not.toBeInTheDocument();
+});
+
+test('the reader’s own line, or any line while at the newest, is followed with no pill', async () => {
+  answer([room()], [line({ seq: 1 })]);
+  renderPanel();
+  fireEvent.click(await screen.findByRole('button', { name: new RegExp(ROOM) }));
+  await screen.findAllByTestId('letibot-room-message');
+  const scroller = screen.getByTestId('letibot-room-messages').parentElement as HTMLElement;
+  tallScroller(scroller);
+  fireEvent.scroll(scroller);
+
+  answer([room()], [line({ seq: 1 }), line({ seq: 2, author: 'operator', kind: 'operator' })]);
+  (mockRoomEvents.mock.calls[0]?.[2] as () => void)();
+  await waitFor(() => expect(screen.getAllByTestId('letibot-room-message')).toHaveLength(2));
+  expect(scroller.scrollTop).toBe(1000);
+  expect(screen.queryByTestId('letibot-room-new-lines')).not.toBeInTheDocument();
+});
+
 test('with no letibot endpoint there is nothing to read and nothing is asked', async () => {
   mockEndpoint.mockReturnValue('');
   renderPanel();

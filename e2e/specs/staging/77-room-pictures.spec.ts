@@ -7,6 +7,9 @@ import type { APIRequestContext, Page, TestInfo } from '@playwright/test';
 import { close, open, testPng } from './helpers';
 
 /**
+ * A long room opens on its newest line, or on the first line from someone else after the reader's
+ * mark. Scrolled up, a new line does not move the reader: a pill offers the way down.
+ *
  * Pictures in the rooms: the composer attaches them from the picker, a drop or a paste, shows them
  * before Send and uploads each at once; the line names them, draws them as thumbnails, and a tap
  * opens the app's own full-screen viewer. A phone photo over the room's 8 MiB is drawn smaller in
@@ -271,6 +274,97 @@ test('a phone photo over the cap is drawn smaller first, and a dm carries pictur
   await panel.getByTestId('letibot-room-picture').last().click();
   await expect(page.getByRole('dialog')).toBeVisible();
   await shot(page, testInfo, 'room-pictures-dm-viewer-390x844-light');
+
+  await close(alex);
+  await mock.dispose();
+});
+
+test('a long room opens on its newest line, then on the first unread, and holds a reader who scrolled up', async ({
+  browser,
+}, testInfo) => {
+  const alex = await open(browser, 'alex', { viewport: { width: 390, height: 844 } });
+  const mock = await pwRequest.newContext({ baseURL: MOCK });
+  await mock.post('/_mock/head/reset');
+  await letibotKey(alex);
+  const lines: Record<string, unknown>[] = Array.from({ length: 30 }, (_, i) => ({
+    text: `line ${i + 1} of a long room`,
+    unread: false,
+  }));
+  lines.splice(26, 0, {
+    text: 'the two screens',
+    unread: false,
+    pictures: [
+      { w: 640, h: 360, name: 'wide.png' },
+      { w: 300, h: 600, name: 'tall.png' },
+    ],
+  });
+  const seeded = await mock.post('/_mock/head/rooms', {
+    data: { rooms: [{ room: 'host', members: 3, lines }] },
+  });
+  expect(seeded.ok()).toBeTruthy();
+  const page = alex.page;
+  const panel = await openRooms(page);
+  const host = panel.locator('[data-testid="letibot-room-row"][data-room="host"]');
+  const rows = panel.getByTestId('letibot-room-message');
+  const scroller = panel.getByTestId('letibot-room-messages').locator('..');
+
+  /* First visit: everything is read, so the room opens on its newest line. */
+  await host.click();
+  await expect(rows.last()).toBeInViewport();
+  await expect(rows.first()).not.toBeInViewport();
+  /* The pictures above it load into boxes already their size: the newest line stays put. */
+  await expect
+    .poll(() =>
+      panel
+        .getByTestId('letibot-room-picture')
+        .evaluateAll((all) =>
+          all.every(
+            (b) => ((b.querySelector('img') as HTMLImageElement | null)?.naturalWidth ?? 0) > 0,
+          ),
+        ),
+    )
+    .toBe(true);
+  await expect(rows.last()).toBeInViewport();
+  expect(
+    await scroller.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight),
+  ).toBeLessThan(40);
+  await shot(page, testInfo, 'room-long-newest-390x844-light');
+
+  /* Twelve lines while away, more than a screen: the room opens on the first, at the top. */
+  await panel.getByTestId('letibot-room-back').click();
+  for (let n = 1; n <= 12; n++) {
+    await mock.post('/_mock/head/rooms/say', { data: { room: 'host', text: `missed ${n}` } });
+  }
+  await expect(host.getByTestId('letibot-room-unread')).toHaveText('12');
+  await host.click();
+  const missed = rows.filter({ hasText: /missed 1$/ });
+  await expect(missed).toBeInViewport();
+  await expect(rows.last()).not.toBeInViewport();
+  const [top, at] = await Promise.all([scroller.boundingBox(), missed.boundingBox()]);
+  expect(Math.abs((at?.y ?? 0) - (top?.y ?? 0))).toBeLessThan(4);
+  await shot(page, testInfo, 'room-long-first-unread-390x844-light');
+
+  /* Scrolled up, a new line leaves the reader where they are and shows the pill. */
+  await scroller.evaluate((el) => {
+    el.scrollTop = 0;
+  });
+  await mock.post('/_mock/head/rooms/say', {
+    data: { room: 'host', text: 'said while reading up' },
+  });
+  const pill = panel.getByTestId('letibot-room-new-lines');
+  await expect(pill).toBeVisible();
+  expect(await scroller.evaluate((el) => el.scrollTop)).toBe(0);
+  await shot(page, testInfo, 'room-long-pill-390x844-light');
+  await pill.click();
+  await expect(rows.last()).toContainText('said while reading up');
+  await expect(rows.last()).toBeInViewport();
+  await expect(pill).toHaveCount(0);
+
+  /* At the newest line, the next one is simply followed. */
+  await mock.post('/_mock/head/rooms/say', { data: { room: 'host', text: 'and one more' } });
+  await expect(rows.last()).toContainText('and one more');
+  await expect(rows.last()).toBeInViewport();
+  await expect(pill).toHaveCount(0);
 
   await close(alex);
   await mock.dispose();

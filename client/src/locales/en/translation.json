@@ -3183,6 +3183,7 @@
   "com_ui_letibot_rooms_kind_operator": "operator",
   "com_ui_letibot_rooms_kind_session": "session",
   "com_ui_letibot_rooms_load_older": "Load older",
+  "com_ui_letibot_rooms_new_lines": "New messages",
   "com_ui_letibot_rooms_members_one": "{{count}} member",
   "com_ui_letibot_rooms_members_other": "{{count}} members",
   "com_ui_letibot_rooms_no_lines": "Nothing has been said here yet.",

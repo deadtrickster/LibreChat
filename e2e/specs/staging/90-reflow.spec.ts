@@ -525,6 +525,53 @@ const ROOM_PICTURES_SEED = [
   },
 ];
 
+/** A room taller than any screen, pictures near its end. */
+const ROOM_LONG_SEED = [
+  {
+    room: 'host',
+    members: 3,
+    lines: [
+      ...Array.from({ length: 24 }, (_, i) => ({
+        text: `line ${i + 1} of a long room`,
+        unread: false,
+      })),
+      {
+        text: 'the two screens',
+        unread: false,
+        pictures: [
+          { w: 640, h: 360, name: 'wide.png' },
+          { w: 300, h: 600, name: 'tall.png' },
+        ],
+      },
+      ...ROOM_LINES,
+    ],
+  },
+];
+
+/** The long room, opened: it stands on its newest line. */
+async function openLongRoom(page: Page) {
+  await openRoomsPanel(page);
+  await page.getByTestId('letibot-room-row').first().click();
+  await expect(page.getByTestId('letibot-room-message').last()).toBeInViewport();
+}
+
+/** The long room scrolled up, and a line said meanwhile: the pill, the reader where they were. */
+async function newLinesPill(page: Page) {
+  await openLongRoom(page);
+  await page
+    .getByTestId('letibot-room-messages')
+    .locator('..')
+    .evaluate((el) => {
+      el.scrollTop = 0;
+    });
+  const mock = await pwRequest.newContext({ baseURL: MOCK });
+  await mock.post('/_mock/head/rooms/say', {
+    data: { room: 'host', text: 'said while reading up' },
+  });
+  await mock.dispose();
+  await expect(page.getByTestId('letibot-room-new-lines')).toBeVisible();
+}
+
 /** Open the host room and wait for its newest line's pictures to be drawn. */
 async function openRoomPictures(page: Page) {
   await openRoomsPanel(page);
@@ -1687,6 +1734,26 @@ const FEATURES: Feature[] = [
     cards: {},
     before: (mock) => seedRoomsState(mock, ROOM_PICTURES_SEED),
     arrange: openRoomPictures,
+    surface: roomsPanel,
+    layers: chatLayers,
+  },
+  {
+    id: 'rooms-long-newest',
+    chat: 'tool',
+    live: true,
+    cards: {},
+    before: (mock) => seedRoomsState(mock, ROOM_LONG_SEED),
+    arrange: openLongRoom,
+    surface: roomsPanel,
+    layers: chatLayers,
+  },
+  {
+    id: 'rooms-new-lines',
+    chat: 'tool',
+    live: true,
+    cards: {},
+    before: (mock) => seedRoomsState(mock, ROOM_LONG_SEED),
+    arrange: newLinesPill,
     surface: roomsPanel,
     layers: chatLayers,
   },
