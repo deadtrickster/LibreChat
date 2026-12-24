@@ -10,6 +10,7 @@ import { areMessageFieldsEqual, isSameTailRelation } from '../../react/messages/
 import useContentMetadata from '../../react/messages/useContentMetadata';
 import ToolCallLimitNotice from '../parts/ToolCallLimitNotice';
 import LetibotNoReply, { isSilentLetibotTurn } from '../parts/LetibotNoReply';
+import StoppedNotice, { isStoppedReply } from '../parts/StoppedNotice';
 import ResumeAuthorHeader from '../parts/ResumeAuthorHeader';
 import { useMessagesHost } from '../../react/messages/host';
 import useMessageActions from './useMessageActions';
@@ -157,6 +158,8 @@ const ContentRender: NamedExoticComponent<ContentRenderProps> = memo(function Co
     msg.finish_reason === Constants.TOOL_CALL_LIMIT_FINISH_REASON
   ) {
     notice = <ToolCallLimitNotice message={msg} />;
+  } else if (isStoppedReply(msg, isSubmitting)) {
+    notice = <StoppedNotice message={msg} onRetry={handleRegenerateMessage} />;
   } else if (isSilentLetibotTurn(msg, isSubmitting, conversation?.endpoint)) {
     notice = <LetibotNoReply />;
   } else if (msg.isCreatedByUser === true && !edit) {
