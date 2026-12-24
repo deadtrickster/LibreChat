@@ -12,12 +12,13 @@ import { vapidAuthorization } from './vapid';
  * network or a browser.
  */
 
-export type PushKind = 'card' | 'mention' | 'shared_chat' | 'test';
+export type PushKind = 'card' | 'mention' | 'shared_chat' | 'reminder' | 'test';
 
 export interface PushPrefs {
   cards: boolean;
   mentions: boolean;
   sharedChat: boolean;
+  reminders: boolean;
 }
 
 export interface PushSubscriptionRow {
@@ -60,6 +61,15 @@ export interface NotifyInput {
   tag?: string;
   /** Set for a notification about a conversation: a reader looking at it is not interrupted. */
   conversationId?: string | null;
+  /** How long a push service holds it for an offline device; default one hour. */
+  ttlSeconds?: number;
+  /** Notification buttons; the worker posts the action with `actionData` and needs no session. */
+  actions?: Array<{ action: string; title: string }>;
+  actionData?: Record<string, string>;
+  /** Stays on screen until acted on. */
+  requireInteraction?: boolean;
+  /** Ignores "looking at this chat": a reminder rings even when its chat is open. */
+  ring?: boolean;
 }
 
 export interface NotifyResult {
@@ -100,16 +110,20 @@ export interface PushServiceOptions {
   logger?: { warn: (...args: unknown[]) => void };
 }
 
-const DEFAULT_PREFS: PushPrefs = { cards: true, mentions: true, sharedChat: true };
+const DEFAULT_PREFS: PushPrefs = { cards: true, mentions: true, sharedChat: true, reminders: true };
 const PREF_KEY: Record<Exclude<PushKind, 'test'>, keyof PushPrefs> = {
   card: 'cards',
   mention: 'mentions',
   shared_chat: 'sharedChat',
+  reminder: 'reminders',
 };
 const MAX_ENDPOINT_LENGTH = 2048;
 const TITLE_LIMIT = 120;
 const BODY_LIMIT = 240;
-const TTL_SECONDS = '3600';
+const TTL_SECONDS = 3600;
+/** The longest any push service is asked to hold a message. */
+const MAX_TTL_SECONDS = 24 * 3600;
+const MAX_ACTIONS = 2;
 const CARD_TITLE = 'letibot';
 const CARD_BODY = 'The session asks a question';
 
@@ -200,6 +214,7 @@ export function createPushService(options: PushServiceOptions): PushService {
     subscription: PushSubscriptionRow,
     body: Buffer,
     urgency: string,
+    ttl: number,
   ): Promise<'sent' | 'removed' | 'failed'> {
     const at = now();
     let authorization: string;
@@ -221,7 +236,7 @@ export function createPushService(options: PushServiceOptions): PushService {
           Authorization: authorization,
           'Content-Encoding': 'aes128gcm',
           'Content-Type': 'application/octet-stream',
-          TTL: TTL_SECONDS,
+          TTL: String(ttl),
           Urgency: urgency,
         },
         body,
@@ -306,7 +321,11 @@ export function createPushService(options: PushServiceOptions): PushService {
         if (prefs[PREF_KEY[input.kind]] === false) {
           return { ...empty, skipped: 'pref' };
         }
-        if (input.conversationId && options.isLooking?.(userId, input.conversationId)) {
+        if (
+          !input.ring &&
+          input.conversationId &&
+          options.isLooking?.(userId, input.conversationId)
+        ) {
           return { ...empty, skipped: 'looking' };
         }
       }
@@ -323,6 +342,15 @@ export function createPushService(options: PushServiceOptions): PushService {
           body: cleanText(input.body, BODY_LIMIT),
           ...(input.url && { url: input.url }),
           ...(input.tag && { tag: input.tag }),
+          ...(Array.isArray(input.actions) &&
+            input.actions.length > 0 && {
+              actions: input.actions.slice(0, MAX_ACTIONS).map((a) => ({
+                action: cleanText(a.action, 32),
+                title: cleanText(a.title, 40),
+              })),
+            }),
+          ...(input.actionData && { actionData: input.actionData }),
+          ...(input.requireInteraction && { requireInteraction: true }),
         }),
         'utf8',
       );
@@ -332,6 +360,10 @@ export function createPushService(options: PushServiceOptions): PushService {
       }
 
       const urgency = input.kind === 'shared_chat' ? 'normal' : 'high';
+      const ttl = Math.max(
+        0,
+        Math.min(MAX_TTL_SECONDS, Math.round(input.ttlSeconds ?? TTL_SECONDS)),
+      );
       const results = await Promise.all(
         subscriptions.map(async (subscription) => {
           let body: Buffer;
@@ -341,7 +373,7 @@ export function createPushService(options: PushServiceOptions): PushService {
             log.warn('[push] could not encrypt for a subscription', (error as Error)?.message);
             return 'failed' as const;
           }
-          return deliver(userId, subscription, body, urgency);
+          return deliver(userId, subscription, body, urgency, ttl);
         }),
       );
       return {
