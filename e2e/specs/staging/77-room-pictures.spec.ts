@@ -330,12 +330,12 @@ test('a long room opens on its newest line, then on the first unread, and holds 
   ).toBeLessThan(40);
   await shot(page, testInfo, 'room-long-newest-390x844-light');
 
-  /* Twelve lines while away, more than a screen: the room opens on the first, at the top. */
+  /* Thirty lines while away, more than a screen even grouped: the room opens on the first. */
   await panel.getByTestId('letibot-room-back').click();
-  for (let n = 1; n <= 12; n++) {
+  for (let n = 1; n <= 30; n++) {
     await mock.post('/_mock/head/rooms/say', { data: { room: 'host', text: `missed ${n}` } });
   }
-  await expect(host.getByTestId('letibot-room-unread')).toHaveText('12');
+  await expect(host.getByTestId('letibot-room-unread')).toHaveText('30');
   await host.click();
   const missed = rows.filter({ hasText: /missed 1$/ });
   await expect(missed).toBeInViewport();
