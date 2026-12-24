@@ -64,7 +64,7 @@
 
 	/**
 	 * `opts`: `stage` (the element pointers land on), `getGraph()`, `getScale()` (the page's own
-	 * zoom), `isLoaded()`, `post(msg)`.
+	 * zoom), `isLoaded()`, `post(msg)`, and `overlay`, the unclipped layer outlines are drawn on.
 	 */
 	function attach(opts) {
 		var stage = opts.stage;
@@ -98,8 +98,10 @@
 			if (g == null || g.container == null) {
 				return;
 			}
-			if (doc.defaultView.getComputedStyle(g.container).position === 'static') {
-				g.container.style.position = 'relative';
+			/* Outlines go on a layer that does not clip: drawio's container cuts at the drawing's edge. */
+			var host = opts.overlay || g.container;
+			if (doc.defaultView.getComputedStyle(host).position === 'static') {
+				host.style.position = 'relative';
 			}
 			selected.forEach(function (id) {
 				var parts = partsOf(g, id);
@@ -111,7 +113,7 @@
 				});
 				/* Where the shape is drawn, not where the model says: the viewer crops the page. */
 				var drawn = parts.nodes[0].getBoundingClientRect();
-				var origin = g.container.getBoundingClientRect();
+				var origin = host.getBoundingClientRect();
 				var scale = opts.getScale() || 1;
 				var box = doc.createElement('div');
 				box.setAttribute(OUTLINE_ATTR, id);
@@ -122,7 +124,7 @@
 					'top:' + ((drawn.top - origin.top) / scale - 4) + 'px;' +
 					'width:' + (drawn.width / scale + 8) + 'px;' +
 					'height:' + (drawn.height / scale + 8) + 'px;';
-				g.container.appendChild(box);
+				host.appendChild(box);
 			});
 		}
 
