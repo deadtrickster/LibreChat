@@ -284,6 +284,8 @@ async function openImageEdit(page: Page, tool: 'recolour' | 'pen') {
     await page.mouse.click(b.x + b.width * 0.1, b.y + b.height * 0.05);
     await expect(page.getByTestId('image-edit-recolour-apply')).toBeEnabled();
   }
+  /* The rows move once a tool is picked; a pointer left there reads as a hover. */
+  await page.mouse.move(0, 0);
 }
 
 /** Open (or close) the one tool row's output; the row's click toggles it. */
