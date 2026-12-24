@@ -135,6 +135,80 @@ describe('normaliseLetibotMessage', () => {
   });
 });
 
+/** Stored rows as messages written before P2 look in the database. */
+describe('old letibot messages', () => {
+  const v1 = {
+    version: 1,
+    id: 'call_old_1',
+    name: 'bash',
+    target: 'cargo test',
+    outcome: 'ok',
+    summary: '412 passed',
+    output: 'test result: ok. 412 passed\n',
+  };
+  const textOf = (part: unknown) => (part as { text?: string }).text ?? '';
+
+  it('maps a text-only row whose content is the schema default, an empty list', () => {
+    const message = stored(`Running the tests.\n${fence('tool', tool)}\nAll green.`, []);
+    const normalised = normaliseLetibotMessage(message, { backend: 'letibot', fences: 'tools' });
+    expect(normalised.content?.map((part) => part.type)).toEqual([
+      ContentTypes.TEXT,
+      ContentTypes.TOOL_CALL,
+      ContentTypes.TEXT,
+    ]);
+    expect(normalised.text).toBe('Running the tests.\n\nAll green.');
+  });
+
+  it('reads a version 1 fence and drops the readable line an older head wrote under it', () => {
+    const text = `Testing.\n${fence('tool', v1)}\n> bash: cargo test - ok, 412 passed\nDone.`;
+    const normalised = normaliseLetibotMessage(stored(text, []), {
+      backend: 'letibot',
+      fences: 'tools',
+    });
+    const call = normalised.content?.find((part) => part.type === ContentTypes.TOOL_CALL);
+    expect(call).toMatchObject({
+      tool_call: { id: 'call_old_1', name: 'bash_tool', rawName: 'bash', outcome: 'ok' },
+    });
+    const prose = (normalised.content ?? []).map(textOf).join('\n');
+    expect(prose).not.toContain('> bash:');
+    expect(prose).not.toContain(LETIBOT_FENCE_MARKER);
+  });
+
+  it('maps the tool and keeps a settled card for the card line that still reads it', () => {
+    const settled = card.replace('"settled":false', '"settled":true');
+    const text = `${fence('tool', tool)}\n${settled}`;
+    const normalised = normaliseLetibotMessage(stored(text, []), {
+      backend: 'letibot',
+      fences: 'tools',
+    });
+    expect(normalised.content?.[0]).toMatchObject({ type: ContentTypes.TOOL_CALL });
+    const rest = (normalised.content ?? []).slice(1).map(textOf).join('\n');
+    expect(rest).toContain('letibot-card');
+    expect(rest).toContain('"settled":true');
+    expect(rest).not.toContain('letibot-tool');
+  });
+
+  it('returns the legacy headline form, which has no fence, as it went in', () => {
+    const legacy = stored(
+      '**The session asks a question**\nwhich?\n1. postgres\n\nReply with an option number.',
+      [],
+    );
+    expect(normaliseLetibotMessage(legacy, { backend: 'letibot', fences: 'tools' })).toBe(legacy);
+  });
+
+  it('never hands a fence that was cut mid-stream to the browser as text', () => {
+    const cut = `Reading.\n\`\`\`letibot-tool\n{"version":2,"id":"call_cut","name":"read","outp`;
+    const normalised = normaliseLetibotMessage(stored(cut, []), {
+      backend: 'letibot',
+      fences: 'tools',
+    });
+    const shown = (normalised.content ?? []).map(textOf).join('\n');
+    expect(shown).toContain('Reading.');
+    expect(shown).not.toContain(LETIBOT_FENCE_MARKER);
+    expect(shown).not.toContain('"version"');
+  });
+});
+
 describe('normaliseLetibotMessages', () => {
   it('maps every message of a read, and an absent read is no messages', () => {
     const one = stored(`A.\n${fence('tool', tool)}`);
