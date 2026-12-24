@@ -31,6 +31,7 @@ import zlib
 from collections import deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, unquote, urlparse
+from urllib.request import Request, urlopen
 
 PORT = int(os.environ.get("MOCK_PORT", "8000"))
 CHUNK_DELAY = float(os.environ.get("MOCK_CHUNK_DELAY", "0.03"))
@@ -1441,6 +1442,9 @@ def head_reply(body):
     user = last_user_text(body.get("messages")).strip()
     model = body.get("model") or HEAD_SESSION
     minute = 60_000
+    if "e2e-mermaid" in user:
+        # The same diagram the plain models draw: a letibot chat selects it the same way (S13).
+        return mermaid_reply()
     if "e2e-media-pictures" in user:
         # Three pictures, then the turn's long reply: a chat opens at its end, so the row that
         # shows them starts above the fold.
@@ -1851,6 +1855,157 @@ MCP_SERVERS = {
 }
 
 
+# S13: the session's selection as head-api keeps it, one per session model. Containers are the
+# TUI's (`{message: <item id>, part: 0, block: k}`); a read adds the fence digest of each one the
+# transcript holds, and a write may name a diagram by that digest alone.
+HEAD_SELECTION = {}
+# Sessions whose head-api answers as one whose daemon predates selections: 501.
+HEAD_SELECTION_UNSUPPORTED = set()
+# Every assistant text the head served, per session model, as (item id, text): the transcript the
+# digests are read from.
+HEAD_TEXTS = {}
+SELECTION_LOCK = threading.Lock()
+SELECTION_MAX_ENTRIES = 200
+SELECTION_MAX_BYTES = 64 * 1024
+NOTIFY_URL = os.environ.get("MOCK_NOTIFY_URL", "")
+NOTIFY_LABEL = os.environ.get("MOCK_NOTIFY_LABEL", "staging")
+FENCE_OPEN = re.compile(r"^\s*(`{3,}|~{3,})(.*)$")
+
+
+def fence_digest(body):
+    return hashlib.sha256(body.strip().encode("utf-8")).hexdigest()
+
+
+def diagram_fences(text):
+    """The closed mermaid/draw.io fences of a text as (block, kind, sha): head-api's rule."""
+    out, fence = [], None
+    for line in (text or "").split("\n"):
+        if fence is not None:
+            close = line.strip()
+            if len(close) >= fence["n"] and close == fence["ch"] * len(close):
+                if fence["kind"]:
+                    out.append((len(out), fence["kind"], fence_digest("\n".join(fence["lines"]))))
+                fence = None
+            else:
+                fence["lines"].append(line)
+            continue
+        m = FENCE_OPEN.match(line)
+        if not m or (m.group(1)[0] == "`" and "`" in m.group(2)):
+            continue
+        word = (m.group(2).split() or [""])[0].lower()
+        kind = "mermaid" if word == "mermaid" else "drawio" if word in ("drawio", "draw.io") else None
+        fence = {"ch": m.group(1)[0], "n": len(m.group(1)), "kind": kind, "lines": []}
+    return out
+
+
+def record_head_text(model, text):
+    if not text:
+        return
+    with SELECTION_LOCK:
+        rows = HEAD_TEXTS.setdefault(model, [])
+        rows.append((f"it-{len(rows) + 1}", text))
+
+
+def head_selection(model):
+    return HEAD_SELECTION.setdefault(model, {"v": 1, "rev": 0, "entries": [], "attached": False})
+
+
+def selection_body(model):
+    """The GET body: each container the transcript holds carries its fence digest."""
+    places = {}
+    for item_id, text in HEAD_TEXTS.get(model, []):
+        for block, _kind, sha in diagram_fences(text):
+            places[(item_id, block)] = sha
+    state = head_selection(model)
+    entries = []
+    for entry in state["entries"]:
+        entry = json.loads(json.dumps(entry))
+        c = entry["ref"]["container"]
+        sha = places.get((c.get("message"), c.get("block", 0)))
+        if sha:
+            c["fence"] = sha
+        entries.append(entry)
+    return {"v": 1, "rev": state["rev"], "entries": entries, "attached": state["attached"]}
+
+
+def write_selection(model, body):
+    """A head's write: (status, body). `rev` is optimistic, a digest is resolved to its newest place."""
+    if not isinstance(body, dict) or not isinstance(body.get("entries"), list):
+        return 400, {"error": "bad_selection", "message": "entries must be a list"}
+    entries = body["entries"]
+    if len(entries) > SELECTION_MAX_ENTRIES or len(json.dumps(entries)) > SELECTION_MAX_BYTES:
+        return 413, {"error": "selection_too_large", "message": "over 200 entries or 64 KiB"}
+    state = head_selection(model)
+    if body.get("rev") is not None and body["rev"] != state["rev"]:
+        return 409, {"error": "stale_rev", **selection_body(model)}
+    newest = {}
+    for item_id, text in HEAD_TEXTS.get(model, []):
+        for block, _kind, sha in diagram_fences(text):
+            newest[sha] = (item_id, block)
+    stored = []
+    for entry in entries:
+        ref = entry.get("ref") if isinstance(entry, dict) else None
+        if not isinstance(ref, dict) or not isinstance(ref.get("container"), dict):
+            return 400, {"error": "bad_selection", "message": "an entry has no container"}
+        entry = json.loads(json.dumps(entry))
+        c = entry["ref"]["container"]
+        if "message" in c:
+            # head-api keeps a named item and drops a digest beside it.
+            c.pop("fence", None)
+        elif "fence" in c:
+            place = newest.get(c["fence"])
+            if place is None:
+                return 422, {"error": "unknown_fence", "fence": c["fence"]}
+            entry["ref"]["container"] = {"message": place[0], "part": 0, "block": place[1]}
+        stored.append(entry)
+    state["entries"] = stored
+    if "attached" in body:
+        state["attached"] = bool(body["attached"])
+    if not stored:
+        state["attached"] = False
+    state["rev"] += 1
+    return 200, selection_body(model)
+
+
+def notify_selection(model):
+    """What head-api pushes when another head (the TUI) changed the selection."""
+    token = ""
+    try:
+        with open("/state/env", encoding="utf-8") as handle:
+            for line in handle:
+                if line.startswith("LETIBOT_NOTIFY_TOKEN="):
+                    token = line.split("=", 1)[1].strip()
+    except OSError:
+        pass
+    if not NOTIFY_URL or not token:
+        return
+    body = {
+        "type": "selection",
+        "label": NOTIFY_LABEL,
+        "session_id": "s-" + hashlib.sha256(model.encode()).hexdigest()[:12],
+        "model_id": model,
+        "title": model.split("@")[0],
+        "aliases": [model],
+        "rev": head_selection(model)["rev"],
+        "by": "tui",
+    }
+
+    def post():
+        try:
+            req = Request(
+                NOTIFY_URL,
+                data=json.dumps(body).encode(),
+                headers={"Content-Type": "application/json", "Authorization": f"Bearer {token}"},
+                method="POST",
+            )
+            with urlopen(req, timeout=5) as answer:
+                answer.read()
+        except Exception as error:  # noqa: BLE001 - a push that fails is logged, never raised
+            print(f"mock: selection notify failed: {error}", flush=True)
+
+    threading.Thread(target=post, daemon=True).start()
+
+
 def mcp_handle(path, msg):
     name, tools, handlers = MCP_SERVERS[path]
     method = msg.get("method")
@@ -2055,6 +2210,10 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/_log":
             with LOG_LOCK:
                 return self.send_json(list(LOG))
+        if path.startswith("/_mock/head/selection/"):
+            model = unquote(path[len("/_mock/head/selection/") :])
+            with SELECTION_LOCK:
+                return self.send_json(selection_body(model))
         if path == "/_mock/head/state":
             with CARDS_LOCK:
                 state = {"cards": HEAD_CARDS, "answers": HEAD_ANSWERS}
@@ -2107,6 +2266,30 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json({"current": current, "models": list(HEAD_LLMS)})
             if tail == "status":
                 return self.send_json(head_status(model))
+            if tail == "selection":
+                if not head_is_owner(self):
+                    return self.send_fixture("sessions-403-not-owner.json")
+                if model in HEAD_SELECTION_UNSUPPORTED:
+                    return self.send_json({"error": "selection_unsupported", "message": "this daemon keeps no selections"}, 501)
+                with SELECTION_LOCK:
+                    return self.send_json(selection_body(model))
+            # Owner-only, like the lists: a valid key that is not an owner line is refused.
+            if tail in ("children", "todos") or tail.startswith("children/"):
+                if not head_is_owner(self):
+                    return self.send_fixture("sessions-403-not-owner.json")
+                if tail == "children":
+                    return self.send_json({"children": head_children(model)})
+                if tail == "todos":
+                    with DRAWERS_LOCK:
+                        return self.send_json({"todos": list(HEAD_TODOS.get(model, []))})
+                transcript = HEAD_TRANSCRIPT_PATH.match(f"/head/v1/sessions/{session}/{tail}")
+                if transcript:
+                    limit = (query.get("limit") or [None])[0]
+                    before = (query.get("before") or [None])[0]
+                    status, payload = head_child_transcript(
+                        model, unquote(transcript.group(2)), limit, int(before) if before and before.isdigit() else None
+                    )
+                    return self.send_json(payload, status)
         if path in ("/head/v1/sessions", "/head/v1/hosts", "/head/v1/folders"):
             # Owner-only, as head-api is: a valid key that is not an owner line is refused.
             if not head_token(self):
@@ -2130,8 +2313,35 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_bytes(PNG_PREVIEW, "image/png")
         return self.send_json({"error": "not found", "path": path}, 404)
 
+    def selection_write(self, write):
+        """PUT and DELETE of `/head/v1/sessions/<model>/selection`; False for any other path."""
+        session, tail = session_route(self.path.split("?")[0])
+        if session is None or tail != "selection":
+            return False
+        model = self.head_model(session)
+        if model is None:
+            return True
+        if not head_is_owner(self):
+            self.send_fixture("sessions-403-not-owner.json")
+            return True
+        if model in HEAD_SELECTION_UNSUPPORTED:
+            self.send_json({"error": "selection_unsupported", "message": "this daemon keeps no selections"}, 501)
+            return True
+        with SELECTION_LOCK:
+            status, payload = write(model)
+        self.send_json(payload, status)
+        return True
+
+    def do_PUT(self):
+        body = self.read_body()
+        self.record(body if isinstance(body, dict) else {"bytes": len(body)})
+        if not self.selection_write(lambda model: write_selection(model, body)):
+            self.send_json({"error": "not found"}, 404)
+
     def do_DELETE(self):
         self.record(None)
+        if self.selection_write(lambda model: write_selection(model, {"entries": [], "attached": False})):
+            return
         self.send_json({})
 
     def do_PATCH(self):
@@ -2217,6 +2427,7 @@ class Handler(BaseHTTPRequestHandler):
                     else (None, head_reply(body), None)
                 )
                 record_media(model, plan[1])
+                record_head_text(model, plan[1])
                 if "```letibot-card" in (plan[1] or ""):
                     # The session raised a card: head-api lists it as open until answered.
                     open_head_card(model, HEAD_OPEN_CARD)
@@ -2470,6 +2681,22 @@ class Handler(BaseHTTPRequestHandler):
                 else:
                     HEAD_MODEL_REFUSAL.pop(model, None)
             return self.send_json({"refusals": HEAD_MODEL_REFUSAL})
+        if path == "/_mock/head/selection-unsupported":
+            # `{model, on}`: that session's head-api answers as one whose daemon has no selections.
+            with SELECTION_LOCK:
+                if body.get("on", True):
+                    HEAD_SELECTION_UNSUPPORTED.add(body.get("model", ""))
+                else:
+                    HEAD_SELECTION_UNSUPPORTED.discard(body.get("model", ""))
+            return self.send_json({"unsupported": sorted(HEAD_SELECTION_UNSUPPORTED)})
+        if path.startswith("/_mock/head/selection/"):
+            # The other head (the TUI) writes the session's selection; head-api pushes the change.
+            model = unquote(path[len("/_mock/head/selection/") :])
+            with SELECTION_LOCK:
+                status, payload = write_selection(model, body)
+            if status == 200:
+                notify_selection(model)
+            return self.send_json(payload, status)
         if path == "/_mock/head/reset":
             with CARDS_LOCK:
                 HEAD_CARDS.clear()
@@ -2495,6 +2722,13 @@ class Handler(BaseHTTPRequestHandler):
                 HEAD_WAKEUPS.clear()
                 HEAD_MODELS[:] = HEAD_MODELS_SEEDED
             HEAD_VERBS_RUN.clear()
+            with SELECTION_LOCK:
+                HEAD_SELECTION.clear()
+                HEAD_SELECTION_UNSUPPORTED.clear()
+            with DRAWERS_LOCK:
+                HEAD_CHILDREN.clear()
+                HEAD_TODOS.clear()
+                HEAD_TODO_WRITES.clear()
             with ROOMS_LOCK:
                 HEAD_ROOMS.clear()
                 HEAD_ROOM_FOREIGN.clear()
