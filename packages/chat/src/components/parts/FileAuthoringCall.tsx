@@ -141,7 +141,7 @@ export default function FileAuthoringCall({
   /** The call's structured per-file diff, when its part carries one. A remote edit and a native
    *  one arrive here the same way, which is the point: the card below is the same card. */
   edits?: FileDiffEdit[];
-  /** What the expanded panel holds when the call has no structured diff to draw. */
+  /** The caller's own panel: above the diff cards when there are some, in their place otherwise. */
   infoBody?: React.ReactNode;
   /** The callee's own wording (`PartMetadata.label`), the row's fallback title. */
   label?: string;
@@ -320,6 +320,12 @@ export default function FileAuthoringCall({
         <div className="min-h-0 overflow-hidden" ref={expandRef}>
           {diffEdits.length > 0 && (
             <div className={cn(toolPanelSpacingClassName, 'flex min-w-0 flex-col gap-2')}>
+              {/* A caller's own panel (a remote edit's arguments) heads the cards it explains. */}
+              {infoBody != null && (
+                <div className="border-border-light bg-surface-secondary overflow-hidden rounded-lg border">
+                  {infoBody}
+                </div>
+              )}
               {diffEdits.map((edit, index) => (
                 <FileDiff
                   key={`${edit.path}-${index}`}
