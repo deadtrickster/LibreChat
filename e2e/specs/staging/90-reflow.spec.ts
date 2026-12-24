@@ -278,6 +278,8 @@ async function openImageEdit(page: Page, tool: 'recolour' | 'pen') {
   await expect(box).toBeVisible();
   await page.getByTestId(`image-edit-tool-${tool}`).click();
   if (tool === 'recolour') {
+    /* The options row may wrap to a second line and shrink the stage; tap where the box settled. */
+    await page.waitForTimeout(300);
     const b = (await box.boundingBox())!;
     await page.mouse.click(b.x + b.width * 0.1, b.y + b.height * 0.05);
     await expect(page.getByTestId('image-edit-recolour-apply')).toBeEnabled();
