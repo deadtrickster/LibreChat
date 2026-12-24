@@ -9,6 +9,7 @@ export * from './react/approval';
 export { MessageContext, MessagePartIndex, useMessageContext } from './react/message';
 export {
   useMessagePartsHost,
+  useHostToolVerbosity,
   MessagePartsHostProvider,
   setDefaultMessagePartsHost,
 } from './react/host';

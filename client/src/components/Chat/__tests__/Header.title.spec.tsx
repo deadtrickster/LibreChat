@@ -46,6 +46,7 @@ jest.mock('../BackgroundTasks', () => ({ BackgroundTasksButton: () => null }));
 jest.mock('../PullRequest', () => ({ PullRequestChip: () => null }));
 jest.mock('../Menus/Endpoints/ModelSelector', () => () => <div data-testid="model-selector" />);
 jest.mock('../ExportAndShareMenu', () => () => null);
+jest.mock('../ToolVerbosity', () => () => null);
 jest.mock('../SubagentThreadLink', () => () => null);
 jest.mock('../Menus/BookmarkMenu', () => () => null);
 jest.mock('../AddMultiConvo', () => () => null);

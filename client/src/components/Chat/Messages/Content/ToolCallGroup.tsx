@@ -1,10 +1,11 @@
 import { useState, useRef, useMemo, useEffect, useContext, useCallback } from 'react';
 import { Tools, Constants, ContentTypes } from 'librechat-data-provider';
-import { ListChecks, MessageCircleQuestion, TriangleAlert, Users } from 'lucide-react';
+import { ListChecks, MessageCircleQuestion, TriangleAlert, Users, Wrench } from 'lucide-react';
 import {
   LoneGroupContext,
   SoleToolContext,
   GeneratedToolLabelContext,
+  useHostToolVerbosity,
 } from '@librechat/chat/react';
 import {
   hasPendingApprovalInPart,
@@ -18,6 +19,7 @@ import {
   getActivityLabelText,
   toolFamilyOf,
   toolGroupPhrase,
+  groupOpensAt,
 } from '@librechat/chat';
 import {
   FOLD_RAIL_CLASSES,
@@ -109,8 +111,13 @@ export default function ToolCallGroup({
   parentPhaseOwnsFailurePill = false,
 }: ToolCallGroupProps) {
   const localize = useLocalize();
+  const host = useMessagePartsHost();
   /** The host's preference, so an embedding host that turns smoothing off is honored. */
-  const smoothStreaming = useMessagePartsHost().useSmoothStreaming();
+  const smoothStreaming = host.useSmoothStreaming();
+  /** The chat's level: `native` folds a settled run to its sentence, past it the run stays open,
+   *  and `raw` also opens the thoughts the rows sit between. */
+  const verbosity = useHostToolVerbosity(host);
+  const showThoughts = showThinking || verbosity === 'raw';
   const mcpIconMap = useMCPIconMap();
   const mcpServerNames = useMCPServerNames();
   const labelTitles = useToolLabelTitles();
@@ -361,7 +368,7 @@ export default function ToolCallGroup({
     return raw ? raw.charAt(0).toUpperCase() + raw.slice(1) : '';
   }, [toolMetadata, localize, mcpServerNames, labelTitles]);
 
-  const autoExpand = useMessagePartsHost().useAutoExpandTools();
+  const autoExpand = host.useAutoExpandTools() || groupOpensAt(verbosity);
   /** A labeled activity block is summarized by its header, so it collapses
    *  even at a single tool call — agent runs are full of one-call batches,
    *  and leaving those expanded defeats the grouping. */
@@ -374,7 +381,7 @@ export default function ToolCallGroup({
    *  hand (on reload the body is not even mounted). */
   const autoCollapse =
     !autoExpand &&
-    !(showThinking && hasReasoning) &&
+    !(showThoughts && hasReasoning) &&
     allCompleted &&
     (!isSubmitting || labelSettled || followedByAnswer) &&
     (count >= 1 || activityLabelText.length > 0);
@@ -407,6 +414,22 @@ export default function ToolCallGroup({
       notifyLayoutChange();
     }
   }, [isExpanded, notifyLayoutChange]);
+
+  /** A level chosen while the chat is open applies to the runs already on screen, over the
+   *  reader's earlier clicks: picking a level is the newer choice. */
+  const verbosityRef = useRef(verbosity);
+  useEffect(() => {
+    if (verbosityRef.current === verbosity) {
+      return;
+    }
+    verbosityRef.current = verbosity;
+    const open = groupOpensAt(verbosity);
+    setUserOverride(false);
+    if (open) {
+      setShouldRenderBody(true);
+    }
+    setIsExpanded(open);
+  }, [verbosity]);
 
   useEffect(() => {
     if (autoCollapse && !userOverride) {
@@ -546,6 +569,9 @@ export default function ToolCallGroup({
         groupDone ? 'com_ui_background_tasks_checked' : 'com_ui_background_tasks_checking',
       );
     }
+    if (count > 1 && groupDone && groupSentence !== '') {
+      return groupSentence;
+    }
     if (activitySummary.webSearchCount === count) {
       return localize(groupDone ? 'com_ui_web_searched' : 'com_ui_web_searching');
     }
@@ -556,9 +582,6 @@ export default function ToolCallGroup({
       return localize(
         groupDone ? 'com_ui_searched_web_and_files' : 'com_ui_searching_web_and_files',
       );
-    }
-    if (count > 1 && groupDone && groupSentence !== '') {
-      return groupSentence;
     }
     if (count === 1) {
       /** A bare "Code" reads as a category, not as what the call is doing, so
@@ -603,15 +626,15 @@ export default function ToolCallGroup({
    *  it would without the feature. */
   const groupLabel = activityLabelText.length > 0 ? activityLabelText : resolveGroupLabel();
   const groupDetailParts: string[] = [];
-  const namedBySentence =
-    groupSentence !== '' &&
-    groupLabel === groupSentence &&
-    !toolMetadata.some((tool) => tool.label);
-  if (searchesOnly && count > 1) {
+  /** The sentence counts each kind of work itself, so no list of tool names stands beside it. */
+  const namedBySentence = groupSentence !== '' && groupLabel === groupSentence;
+  if (namedBySentence) {
+    // Nothing to add.
+  } else if (searchesOnly && count > 1) {
     groupDetailParts.push(localize('com_ui_n_searches', { 0: String(count) }));
   } else if (allTaskChecks && count > 1) {
     groupDetailParts.push(localize('com_ui_background_tasks_n_checks', { 0: String(count) }));
-  } else if (!allSubagents && !allAskQuestions && count > 1 && !namedBySentence) {
+  } else if (!allSubagents && !allAskQuestions && count > 1) {
     groupDetailParts.push(activitySummary.toolNameSummary);
   }
   const failedNote =
@@ -645,8 +668,12 @@ export default function ToolCallGroup({
     .filter((part) => part && part !== failedNote)
     .join(' · ');
   /** Single category glyph for homogeneous groups (else StackedToolIcons). */
+  /** A run its sentence names wears the wrench, unless its sources' sites say more. */
+  const wrenched = namedBySentence && sourceDomains.length === 0;
   let CategoryIcon = ListChecks;
-  if (allSubagents) {
+  if (wrenched) {
+    CategoryIcon = Wrench;
+  } else if (allSubagents) {
     CategoryIcon = Users;
   } else if (allAskQuestions) {
     CategoryIcon = MessageCircleQuestion;
@@ -703,7 +730,8 @@ export default function ToolCallGroup({
                 <TriangleAlert className="text-status-warning size-4 shrink-0" aria-hidden="true" />
               )}
               {!partialMarkerFallback &&
-                (iconStatus == null && (allSubagents || allAskQuestions || allTaskChecks) ? (
+                (iconStatus == null &&
+                (wrenched || allSubagents || allAskQuestions || allTaskChecks) ? (
                   /** Homogeneous categories keep the same glyph as their individual
                    *  cards instead of stacking identical tool icons. */
                   <div
@@ -768,7 +796,7 @@ export default function ToolCallGroup({
                           parts={parts}
                           isSubmitting={isSubmitting}
                           isLast={isLast}
-                          showThinking={showThinking}
+                          showThinking={showThoughts}
                           smoothStreaming={smoothStreaming}
                           lastContentIdx={lastContentIdx}
                           thinkingLabel={localize('com_ui_thinking')}

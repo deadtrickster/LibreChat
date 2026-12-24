@@ -2,7 +2,7 @@ import React, { useContext } from 'react';
 import { RecoilRoot } from 'recoil';
 import { createPortal } from 'react-dom';
 import { GeneratedToolLabelContext } from '@librechat/chat/react';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { Tools, Constants, ContentTypes, ToolCallTypes } from 'librechat-data-provider';
 import { LoneGroupContext, SoleToolContext, useToolAutoExpand } from '@librechat/chat/react';
 import {
@@ -14,6 +14,8 @@ import {
 import type { TAttachment, TMessageContentParts } from 'librechat-data-provider';
 import { scheduleMessageContentLayoutReconcile } from '~/hooks';
 import { HeaderActionSlotContext } from '../slot';
+import { getDefaultStore } from 'jotai';
+import { toolVerbosityDefaultAtom } from '~/store/toolVerbosity';
 import ToolCallGroup from '../ToolCallGroup';
 
 const mockMCPServerNames: string[] = [];
@@ -138,6 +140,7 @@ jest.mock('lucide-react', () => ({
     </span>
   ),
   Users: () => <span>{'users'}</span>,
+  Wrench: () => <span data-testid="wrench-icon">{'wrench'}</span>,
   Lightbulb: () => <span>{'thoughts'}</span>,
   MessageCircleQuestion: () => <span data-testid="question-icon">{'question'}</span>,
   ListChecks: () => <span data-testid="task-check-icon">{'checks'}</span>,
@@ -333,7 +336,10 @@ describe('ToolCallGroup folded-in thought', () => {
 
   it('settles the thought at the tail of a body the run has moved past', () => {
     renderGroup({ ...baseProps, isLast: false });
-    expect(screen.getByRole('button', { name: 'com_ui_thoughts' })).toBeInTheDocument();
+    // Settled, the thought reads by its first sentence; its name stays for a screen reader.
+    expect(
+      screen.getByRole('button', { name: /^com_ui_thoughts: Weighing the result/ }),
+    ).toBeInTheDocument();
     expect(screen.queryByTestId('streaming-thought-peek')).not.toBeInTheDocument();
   });
 });
@@ -1028,10 +1034,9 @@ describe('ToolCallGroup image hoisting', () => {
     expect(screen.getByRole('button', { name: /^Ran 2 commands/ })).toBeInTheDocument();
     expect(screen.queryByText('· Code')).not.toBeInTheDocument();
     expect(screen.queryByText(/Code, bash_tool/)).not.toBeInTheDocument();
-    expect(screen.getByTestId('stacked-icons')).toHaveAttribute(
-      'data-tool-names',
-      'bash_tool,bash_tool',
-    );
+    // The sentence names the run, so the run wears the wrench rather than a stack of tool icons.
+    expect(screen.getByTestId('wrench-icon')).toBeInTheDocument();
+    expect(screen.queryByTestId('stacked-icons')).not.toBeInTheDocument();
   });
 
   it('preserves a configured MCP server boundary in a single-tool label', () => {
@@ -1050,7 +1055,7 @@ describe('ToolCallGroup image hoisting', () => {
     expect(screen.getByRole('button', { name: /^Google_mcp_Workspace$/ })).toBeInTheDocument();
   });
 
-  it('summarizes repeated completed web searches as an outcome and count', () => {
+  it('summarizes repeated completed web searches as one sentence with the count', () => {
     const searchParts = Array.from({ length: 9 }, (_, idx) => ({
       part: makePart(`w${idx}`, 'result', 'web_search'),
       idx,
@@ -1062,11 +1067,29 @@ describe('ToolCallGroup image hoisting', () => {
       lastContentIdx: searchParts.length - 1,
     });
 
-    expect(
-      screen.getByRole('button', { name: 'Searched the web, 9 searches' }),
-    ).toBeInTheDocument();
-    expect(screen.getByText('Searched the web')).toBeInTheDocument();
-    expect(screen.getByText('· 9 searches')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Searched the web 9 times' })).toBeInTheDocument();
+    expect(screen.queryByText('· 9 searches')).not.toBeInTheDocument();
+  });
+
+  it('opens a settled run at the detailed level and folds it again at native', () => {
+    const store = getDefaultStore();
+    store.set(toolVerbosityDefaultAtom, 'detailed');
+    try {
+      renderGroup({
+        ...baseProps,
+        parts: [
+          { part: makePart('w1', 'result', 'web_search'), idx: 0 },
+          { part: makePart('w2', 'result', 'web_search'), idx: 1 },
+        ],
+        lastContentIdx: 1,
+      });
+      const header = screen.getByRole('button', { name: 'Searched the web 2 times' });
+      expect(header).toHaveAttribute('aria-expanded', 'true');
+      act(() => store.set(toolVerbosityDefaultAtom, 'native'));
+      expect(header).toHaveAttribute('aria-expanded', 'false');
+    } finally {
+      store.set(toolVerbosityDefaultAtom, 'native');
+    }
   });
 
   it('uses the active tense while a web-search group is running', () => {
@@ -1096,7 +1119,7 @@ describe('ToolCallGroup image hoisting', () => {
     });
 
     expect(
-      screen.getByRole('button', { name: 'Searched web and files, 3 searches' }),
+      screen.getByRole('button', { name: 'Searched the web once and read 2 files' }),
     ).toBeInTheDocument();
     expect(screen.queryByText(/web_search|file_search|retrieval/)).not.toBeInTheDocument();
   });
@@ -1561,7 +1584,7 @@ describe('ToolCallGroup image hoisting', () => {
     expect(screen.getByTestId('stacked-icons')).toBeInTheDocument();
   });
 
-  it('names the group’s actions by the words each call sent, not by its id', () => {
+  it('names the group’s actions in one sentence, never by an id', () => {
     const named = (id: string, name: string, label: string) =>
       ({
         type: ContentTypes.TOOL_CALL,
@@ -1576,11 +1599,11 @@ describe('ToolCallGroup image hoisting', () => {
       lastContentIdx: 1,
     });
 
+    // One sentence and nothing beside it: each call's own words are on its row, not the line.
     expect(
-      screen.getByRole('button', {
-        name: 'Ran 1 command and read 1 file, Delete the cache, Read notes.txt',
-      }),
+      screen.getByRole('button', { name: 'Ran 1 command and read 1 file' }),
     ).toBeInTheDocument();
+    expect(screen.queryByText(/Delete the cache/)).not.toBeInTheDocument();
     expect(screen.queryByText(/bash_tool|read_file/)).not.toBeInTheDocument();
   });
 
