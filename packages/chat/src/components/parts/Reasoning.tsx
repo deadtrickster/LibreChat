@@ -402,7 +402,8 @@ export const ReasoningCompact: NamedExoticComponent<ReasoningCompactProps> = mem
             onClick={handleToggle}
             aria-expanded={isExpanded}
             aria-controls={contentId}
-            className="group/disclosure min-w-0 flex-1"
+            /* 40px tall on a phone, centred on the 20px row: the target grows, the row does not. */
+            className="group/disclosure min-w-0 flex-1 max-md:min-h-10"
           >
             <span className={ROW_GLYPH_SLOT} aria-hidden="true">
               <Lightbulb className="text-text-secondary size-4 shrink-0" />

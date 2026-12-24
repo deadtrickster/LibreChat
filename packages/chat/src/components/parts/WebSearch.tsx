@@ -304,16 +304,33 @@ export default function WebSearch({
             'opacity-0 group-focus-within/websearch:opacity-100 group-hover/websearch:opacity-100',
         )}
       >
-        <InfoHoverCard
-          side={ESide.Top}
-          label={localize('com_ui_web_search_details')}
-          onOpenChange={setShowDetails}
-          content={
-            <>
-              {query && (
-                <div>
-                  <div className="text-text-secondary text-3xs font-medium tracking-wide uppercase">
-                    {localize('com_ui_search_query')}
+        <HoverCard openDelay={50} open={showDetails} onOpenChange={setShowDetails}>
+          {/* Composed through `asChild` so the shared Button owns the
+            rounding, hover fill, focus ring and motion (and gives a real
+            <button> instead of Radix's default anchor). The reveal lives on
+            the wrapper so the button itself stays a quiet icon control. */}
+          <HoverCardTrigger asChild>
+            <Button
+              variant="quiet"
+              size="icon-inline"
+              /* 40px on a phone around the same 22px icon, pulled back into the line and inside its end edge. */
+              className="cursor-help max-md:-my-[9px] max-md:-ms-[18px] max-md:size-10"
+              onFocus={() => setShowDetails(true)}
+              onBlur={() => setShowDetails(false)}
+              aria-label={localize('com_ui_web_search_details')}
+            >
+              <Info className="size-3.5" aria-hidden="true" />
+            </Button>
+          </HoverCardTrigger>
+          <HoverCardPortal>
+            <HoverCardContent side="top" className="z-[999] w-80">
+              <div className="max-h-[60vh] space-y-2 overflow-y-auto">
+                {query && (
+                  <div>
+                    <div className="text-text-secondary text-3xs font-medium tracking-wide uppercase">
+                      {localize('com_ui_search_query')}
+                    </div>
+                    <div className="text-text-primary mt-0.5 text-sm">{query}</div>
                   </div>
                   <div className="text-text-primary mt-0.5 text-sm">{query}</div>
                 </div>

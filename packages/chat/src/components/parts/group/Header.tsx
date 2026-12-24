@@ -50,7 +50,8 @@ export default function ToolGroupHeader({
       <Button
         type="button"
         variant="fold-header"
-        className="min-w-0 flex-1"
+        /* 40px tall on a phone, pulled back into the 28px header: the target grows, the run does not. */
+        className="min-w-0 flex-1 max-md:-my-1.5 max-md:min-h-10"
         onClick={onToggle}
         aria-expanded={expanded}
         aria-label={ariaLabel}
