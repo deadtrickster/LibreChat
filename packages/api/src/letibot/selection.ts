@@ -159,6 +159,10 @@ const containerOf = (entry: SelectionEntry): HeadContainer =>
  */
 export function entryToLetichat(entry: SelectionEntry, index: FenceIndex): SelectionEntry | null {
   const c = containerOf(entry);
+  /* A picture or a CAD model names itself (`artifact`, `cad`), not a place in a message. */
+  if (!('message' in c) && !('fence' in c)) {
+    return entry;
+  }
   let place: LcContainer | null = null;
   if (isPresent(c.fence)) {
     place = index.place(c.fence);
