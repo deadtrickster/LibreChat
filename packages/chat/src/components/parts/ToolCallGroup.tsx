@@ -879,7 +879,7 @@ export default function ToolCallGroup({
           )}
         </div>
         {showGroupEdits && (
-          <div data-testid="tool-group-diffs" className="mt-1 flex min-w-0 flex-col gap-2">
+          <div data-testid="tool-group-diffs" className="mt-2 flex min-w-0 flex-col gap-2">
             {groupEdits.map((edit, index) => (
               <FileDiff key={`${edit.path}-${index}`} edit={edit} />
             ))}

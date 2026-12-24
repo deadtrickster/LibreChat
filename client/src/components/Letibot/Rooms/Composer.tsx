@@ -13,6 +13,7 @@ import {
   usePostLetibotRoomMessage,
 } from '~/data-provider/Letibot/rooms';
 import type { LetibotRoomAttachment } from '~/data-provider/Letibot/rooms';
+import { readRoomDraft, roomDraftKey, writeRoomDraft } from './draft';
 import { roomReady } from './pictureModel';
 
 /** From here the composer counts bytes out loud, so a long line says where it stands. */
@@ -61,13 +62,17 @@ export default function RoomComposer({
   to?: string | null;
 }) {
   const localize = useLocalize();
-  const [text, setText] = useState('');
+  const draftKey = roomDraftKey(endpoint, room, thread, to);
+  const [text, setText] = useState(() => readRoomDraft(draftKey));
   const [pending, setPending] = useState<Pending[]>([]);
   const [notice, setNotice] = useState<string | null>(null);
   const [dragging, setDragging] = useState(false);
   const picker = useRef<HTMLInputElement | null>(null);
   const previews = useRef<string[]>([]);
   const post = usePostLetibotRoomMessage(endpoint, room);
+
+  /* The words outlive a reload: the page can reload under the composer (a deploy, a crash). */
+  useEffect(() => writeRoomDraft(draftKey, text), [draftKey, text]);
 
   /* The previews are object URLs: each is let go when the composer goes. */
   useEffect(
@@ -141,8 +146,11 @@ export default function RoomComposer({
     setNotice(null);
   };
 
-  const submit = (event: FormEvent) => {
-    event.preventDefault();
+  /* Words, pictures or a line in flight: the update watcher must not reload under any of them. */
+  const hasDraft = text.trim() !== '' || pending.length > 0 || post.isLoading;
+
+  const submit = (event?: FormEvent) => {
+    event?.preventDefault();
     if (!sendable) {
       return;
     }
@@ -204,6 +212,7 @@ export default function RoomComposer({
     <form
       data-testid="letibot-room-composer"
       data-room={room}
+      data-draft={hasDraft ? 'true' : undefined}
       data-dragging={dragging || undefined}
       onSubmit={submit}
       onDragOver={onDragOver}
@@ -309,13 +318,30 @@ export default function RoomComposer({
         </p>
       )}
       {tooLong == null && failure != null && (
-        <p
+        <div
           data-testid="letibot-room-error"
           role="status"
-          className="text-status-error text-xs break-words"
+          className="text-status-error flex items-center justify-between gap-2 text-xs"
         >
-          {failure.message !== '' ? failure.message : localize('com_ui_letibot_rooms_post_failed')}
-        </p>
+          <span className="break-words">
+            {failure.message !== ''
+              ? failure.message
+              : localize('com_ui_letibot_rooms_post_failed')}
+          </span>
+          {/* The words and pictures are still here: the same line goes again. */}
+          <button
+            type="button"
+            data-testid="letibot-room-send-retry"
+            onClick={() => submit()}
+            disabled={!sendable}
+            className={cn(
+              'text-text-primary inline-flex min-h-10 min-w-10 shrink-0 items-center justify-center rounded-md px-2 text-xs underline',
+              disabledInkClasses,
+            )}
+          >
+            {localize('com_ui_letibot_rooms_retry')}
+          </button>
+        </div>
       )}
       <div className="flex items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-1">

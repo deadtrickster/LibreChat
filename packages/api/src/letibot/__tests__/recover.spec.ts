@@ -1,4 +1,4 @@
-import { findPromptRow, turnReplyText } from '../recover';
+import { findPromptRow, noteFence, recoveredMessage, turnReplyText } from '../recover';
 import type { LetibotHistoryItem } from '../recover';
 
 const AT = 1_800_000_000_000;
@@ -35,5 +35,77 @@ describe('turnReplyText', () => {
       row(6, 'assistant', 'welcome', 't#5'),
     ];
     expect(turnReplyText(items, 't#1', 1)).toBe('Starting.\n\n```letibot-tool\n{}\n```\n\ndone');
+  });
+});
+
+describe('notes the harness put in the session', () => {
+  const MONITOR = '[monitor] beyond the ask: wrote /tmp/x.js outside the worktree';
+  const ROOM = '#7448 [host] from letibot@staging (external) to all, announce';
+
+  test('a notice row is a notice fence, never prose of the answer', () => {
+    const items = [
+      row(1, 'user', 'measure', 't#1'),
+      row(2, 'assistant', 'Nothing pending on my side.', 't#1'),
+      row(3, 'notice', MONITOR, 't#1'),
+      row(4, 'notice', ROOM, 't#1'),
+    ];
+    const text = turnReplyText(items, 't#1', 1);
+    const blocks = text.split('\n\n');
+    expect(blocks[0]).toBe('Nothing pending on my side.');
+    expect(blocks[1].startsWith('```letibot-notice\n')).toBe(true);
+    expect(JSON.parse(blocks[1].split('\n')[1])).toEqual({
+      version: 1,
+      level: 'info',
+      code: 'transcript_note',
+      text: MONITOR,
+      model: '',
+      since_ms: 0,
+    });
+    expect(JSON.parse(blocks[2].split('\n')[1]).text).toBe(ROOM);
+  });
+
+  test("head-api's kind is the note's code when it names one this fork knows", () => {
+    const at = (of?: string) =>
+      JSON.parse(noteFence({ ...row(3, 'notice', ROOM, 't#1'), of }).split('\n')[1]).code;
+    expect(at('room')).toBe('room');
+    expect(at('monitor')).toBe('monitor');
+    expect(at('elsewhere')).toBe('transcript_note');
+    expect(at(undefined)).toBe('transcript_note');
+  });
+});
+
+describe('recoveredMessage', () => {
+  const tool = {
+    version: 2,
+    id: 'call_read_1',
+    name: 'read',
+    target: 'notes.txt',
+    outcome: 'ok',
+    summary: '1| one',
+    output: '1| one\n',
+  };
+  const fence = '```letibot-tool\n' + JSON.stringify(tool) + '\n```';
+
+  test('a tool fence in the history comes back as a tool_call part, not text', () => {
+    const reply = recoveredMessage(`Reading.\n\n${fence}\n\nDone.`, { messageId: 'm-1' });
+    const kinds = reply.content.map((part) => part.type);
+    expect(kinds).toEqual(['text', 'tool_call', 'text']);
+    expect(JSON.stringify(reply.content)).not.toContain('```letibot-tool');
+    expect(reply.text).not.toContain('```letibot-tool');
+    expect(reply.text).toContain('Reading.');
+  });
+
+  test('prose with no fence is kept as it is', () => {
+    const reply = recoveredMessage('Just words.');
+    expect(reply.content).toEqual([{ type: 'text', text: 'Just words.' }]);
+    expect(reply.text).toBe('Just words.');
+  });
+
+  test('a note stays a notice fence in the text, for the message view that draws it', () => {
+    const note = noteFence(row(3, 'notice', '[monitor] x', 't#1'));
+    const reply = recoveredMessage(`Done.\n\n${note}`);
+    expect(reply.content).toHaveLength(1);
+    expect(reply.content[0].type).toBe('text');
+    expect(JSON.stringify(reply.content)).toContain('letibot-notice');
   });
 });

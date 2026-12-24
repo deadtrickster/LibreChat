@@ -9,6 +9,7 @@ import {
   close,
   conversationId,
   inlineNotices,
+  lengthenChat,
   openChat,
   openToolGroups,
   PASSWORD,
@@ -288,6 +289,10 @@ type Seats = {
   mediaErrors: string;
   nativeLong: string;
   webRun: string;
+  diffAbs: string;
+  navLong: string;
+  mixedTurn: string;
+  notes: string;
 };
 
 const header = (page: Page) => page.locator('[data-chat-pane-portal="0"] > div').first();
@@ -341,6 +346,36 @@ async function openDiffRows(page: Page) {
     }
   }
   await expect(page.getByTestId('file-diff').first()).toBeVisible();
+}
+
+/** The seat's session row with its worktree, so diff card paths read relative to it. */
+async function seedWorkspace(mock: APIRequestContext) {
+  const seeded = await mock.post('/_mock/head/sessions', {
+    data: {
+      sessions: [
+        {
+          id: 'e2e-session-id',
+          model_id: DEFAULT_SEATS[0],
+          workspace: '/home/alex/projects/app',
+          state: 'idle',
+          live: true,
+          remote_control: true,
+        },
+      ],
+    },
+  });
+  expect(seeded.ok(), `seed sessions: ${seeded.status()}`).toBeTruthy();
+}
+
+/** The thread wheeled halfway up, so the rail's mark sits mid-column with rows on both sides. */
+async function scrollRailMidway(page: Page) {
+  const scroller = page
+    .locator('.scrollbar-gutter-stable')
+    .filter({ has: page.locator('#messages-end') });
+  await scroller.evaluate((el) => {
+    el.scrollTop = el.scrollHeight / 2;
+  });
+  await page.waitForTimeout(300);
 }
 
 /** The cards of the first opened edit row, in the panel that holds them. */
@@ -555,6 +590,37 @@ async function settleMediaStl(page: Page) {
   await expect(card.getByTestId('stl-viewer').locator('canvas')).toBeVisible({ timeout: 30_000 });
   await page.waitForTimeout(1_500);
 }
+
+/** The rows a recovered turn reads back: prose, a monitor finding, a room message with a quote. */
+const NOTES_HISTORY = () => {
+  const now = Date.now();
+  const turn = 't-notes-reflow#0';
+  const row = (seq: number, role: string, text: string) => ({
+    seq,
+    role,
+    text,
+    ts: now - (10 - seq) * 1_000,
+    turn_id: turn,
+  });
+  return [
+    row(0, 'user', 'e2e-old-deadline read the notes'),
+    row(1, 'assistant', 'Nothing pending on my side.'),
+    row(
+      2,
+      'notice',
+      `[monitor] beyond the ask: wrote /tmp/spill/${'scroll-shots-'.repeat(8)}.js outside the worktree; wrote /tmp/spill/wheel-test.js outside the worktree, and 3 more`,
+    ),
+    row(
+      3,
+      'notice',
+      `#7448 [host] from letibot@staging (external) to all, evidence 24f7b60c0, announce\n> ${prose(BODY_200, 200)}`,
+    ),
+    row(4, 'assistant', 'Standing by.'),
+  ];
+};
+
+/** The last reply of a chat, the message body a reader scrolls through. */
+const lastBody = (page: Page) => page.getByTestId('message-body').last();
 
 /**
  * The box's rooms, as the panel's owner reads them: a long id, a long line, a URL, a reply. These
@@ -1791,6 +1857,56 @@ const FEATURES: Feature[] = [
     allowEllipsis: (page) => [page.getByTestId('file-diff-dir')],
   },
   {
+    id: 'diff-card-highlight',
+    chat: 'diffAbs',
+    live: true,
+    cards: {},
+    before: seedWorkspace,
+    arrange: openDiffRows,
+    surface: diffCards,
+    layers: chatLayers,
+    // A folder cuts to an ellipsis; the file name and the outside tag beside it are kept whole.
+    allowEllipsis: (page) => [page.getByTestId('file-diff-dir')],
+  },
+  {
+    id: 'message-rail',
+    chat: 'navLong',
+    live: true,
+    cards: {},
+    arrange: scrollRailMidway,
+    // The rail is drawn from md up; below that the thread itself is what must fit.
+    surface: (page) =>
+      (page.viewportSize()?.width ?? 0) >= 768
+        ? page.getByRole('navigation', { name: 'Message navigation' })
+        : page.locator('.scrollbar-gutter-stable').filter({ has: page.locator('#messages-end') }),
+    layers: chatLayers,
+    allowScroll: (page) => [page.locator('[data-message-nav-column]')],
+  },
+  {
+    // Every part kind of a letibot turn, grouped and alternating: our cards spaced as native ones.
+    id: 'parts-mixed',
+    chat: 'mixedTurn',
+    live: true,
+    cards: {},
+    arrange: (page) => settleMedia(page),
+    surface: lastBody,
+    layers: chatLayers,
+    allowEllipsis: (page) => [page.getByTestId('file-diff-dir')],
+  },
+  {
+    // The harness's notes in a recovered turn: quiet lines with a chip, not the answer's prose.
+    id: 'transcript-notes',
+    chat: 'notes',
+    live: true,
+    cards: {},
+    surface: (page) =>
+      page
+        .getByTestId('letibot-message')
+        .filter({ has: page.locator('[data-note="true"]') })
+        .last(),
+    layers: chatLayers,
+  },
+  {
     id: 'tool-payload',
     chat: 'payload',
     live: true,
@@ -2690,7 +2806,7 @@ test.beforeAll(async ({ browser }) => {
   const existing: APIResponse[] = saved
     ? await Promise.all(Object.values(saved).map((id) => api.get(`/api/convos/${id}`)))
     : [];
-  if (saved && existing.length === 39 && existing.every((res) => res.ok())) {
+  if (saved && existing.length === 35 && existing.every((res) => res.ok())) {
     seats = saved;
     return;
   }
@@ -2963,6 +3079,40 @@ test.beforeAll(async ({ browser }) => {
     'draw the flow e2e-mermaid',
     'e2e start',
   );
+
+  // Diff cards with absolute paths, one in the session's worktree and one outside it.
+  await seed(mock, {});
+  made.diffAbs = await letibotChat(
+    s,
+    DEFAULT_SEATS[0],
+    'diff paths e2e',
+    'e2e-diff-abs',
+    'Both files written',
+  );
+  // A chat long enough that the message rail scrolls.
+  made.navLong = await letibotChat(s, DEFAULT_SEATS[0], 'rail e2e', 'rail e2e', '');
+  await lengthenChat(s, made.navLong, 30);
+  // A long mixed turn: thoughts, reads, edits with their diff cards, pictures, prose between.
+  made.mixedTurn = await letibotChat(
+    s,
+    DEFAULT_SEATS[0],
+    'mixed turn e2e',
+    'e2e-mixed-turn change the port',
+    'Done: three files changed.',
+  );
+  // A recovered turn whose history holds the harness's notes: a monitor finding, a room message.
+  made.notes = await letibotChat(
+    s,
+    DEFAULT_SEATS[0],
+    'notes e2e',
+    'e2e-old-deadline read the notes',
+    'no turn end before',
+  );
+  await mock.post('/_mock/head/history', { data: { [DEFAULT_SEATS[0]]: NOTES_HISTORY() } });
+  await mock.post('/_mock/head/status', { data: { [DEFAULT_SEATS[0]]: { state: 'idle' } } });
+  await openChat(s, made.notes);
+  await expect(s.page.locator('[data-note="true"]').first()).toBeVisible({ timeout: 30_000 });
+  await mock.post('/_mock/head/history', { data: { [DEFAULT_SEATS[0]]: [] } });
 
   await seed(mock, {});
   seats = made as Seats;
