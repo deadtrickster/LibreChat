@@ -497,3 +497,60 @@ describe('GET /api/letibot/rooms/events', () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 });
+
+describe('GET /api/letibot/banners', () => {
+  const bannersUrl = () => `/api/letibot/banners?endpoint=${ENDPOINT}`;
+  const ANNOUNCE = {
+    room: 'host',
+    seq: 7,
+    by: 'operator',
+    ms: 1766412345000,
+    author: 'deploy@box',
+    ts: 1766412300,
+    text: 'chat restarts at noon, back by 12:20',
+  };
+
+  test('reads the pinned announcements with the user key', async () => {
+    await storeKey();
+    headAnswers(200, { announcements: [ANNOUNCE] });
+    const res = await request(app).get(bannersUrl()).expect(200);
+    expect(res.body).toEqual({ head: 'ok', key: 'ok', announcements: [ANNOUNCE] });
+    expect(calledUrl()).toBe(`${HEAD}/rooms/announcements`);
+    expect(calledInit().headers.authorization).toBe(`Bearer ${USER_TOKEN}`);
+  });
+
+  test("head-api's 401 is a rejected key, answered 200 so the banner can say so", async () => {
+    await storeKey();
+    headAnswers(401, { error: { message: "the bearer token is not this server's" } });
+    const res = await request(app).get(bannersUrl()).expect(200);
+    expect(res.body).toEqual({ head: 'ok', key: 'rejected', announcements: [] });
+  });
+
+  test('no stored key is no warning, and head-api is not asked', async () => {
+    const res = await request(app).get(bannersUrl()).expect(200);
+    expect(res.body).toEqual({ head: 'ok', key: 'no_key', announcements: [] });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  test('a head that does not answer is unreachable', async () => {
+    await storeKey();
+    fetchMock.mockImplementation(() => Promise.reject(new Error('ECONNREFUSED')));
+    const res = await request(app).get(bannersUrl()).expect(200);
+    expect(res.body).toEqual({ head: 'unreachable', key: 'ok', announcements: [] });
+  });
+});
+
+describe("head-api's 401 on a panel read", () => {
+  test('is a 502, so the browser does not refresh its own session for the head key', async () => {
+    await storeKey();
+    headAnswers(401, { error: { message: "the bearer token is not this server's" } });
+    const res = await request(app).get(roomsUrl()).expect(502);
+    expect(res.body.error.code).toBe('unauthorized');
+  });
+
+  test('a request with no LibreChat user keeps its 401', async () => {
+    mockUser = undefined;
+    const res = await request(app).get('/api/letibot/rooms/events?endpoint=letibot');
+    expect(res.status).toBe(401);
+  });
+});

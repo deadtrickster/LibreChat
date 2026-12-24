@@ -2508,6 +2508,11 @@ HEAD_ROOM_SEAT = "writer@box2"
 # No coordinator at this socket: every room route then answers the room's 503, naming it.
 HEAD_ROOM_SOCKET = "/run/letibot/room.sock"
 HEAD_ROOM_UNREACHABLE = False
+# A key head-api no longer knows (revoked, rotated): every /head/ route answers its own 401.
+HEAD_KEY_REJECTED = False
+HEAD_KEY_REJECTED_BODY = {
+    "error": {"message": "the bearer token is not this server's", "type": "invalid_request_error"}
+}
 ROOM_KEEPALIVE_S = 15.0
 ROOM_TEXT_CAP = 4000
 # The `kind` words a post may name; any other word is refused before a frame is sent.
@@ -2673,6 +2678,7 @@ def head_room_pins(room):
             "author": line["author"],
             "ts": line["ts"],
             "text": line["text"],
+            "say": line.get("say") or "post",
         }
         for line in lines
     ]
@@ -2681,12 +2687,40 @@ def head_room_pins(room):
     return 200, {"pins": pins}
 
 
+def head_room_announcements():
+    """Every pinned `announce` across the rooms, newest pin first: the banners a chat keeps up until
+    the line is unpinned. An archived room holds none, and `dm` is not a room with banners."""
+    out = []
+    with ROOMS_LOCK:
+        for room, state in HEAD_ROOMS.items():
+            if room == DM_ROOM or state.get("archived_ms"):
+                continue
+            for line in state["lines"]:
+                if line.get("_pinned") and line.get("say") == "announce":
+                    out.append(
+                        {
+                            "room": room,
+                            "seq": line["seq"],
+                            "by": line["_pinned"]["by"],
+                            "ms": line["_pinned"]["ms"],
+                            "author": line["author"],
+                            "ts": line["ts"],
+                            "text": line["text"],
+                        }
+                    )
+    out.sort(key=lambda row: row["ms"], reverse=True)
+    return 200, {"announcements": out}
+
+
 def head_room_fan(item):
     # A copy per stream: the writer pops `_event`, and a shared dict would lose it after the first.
     with ROOMS_LOCK:
         subscribers = list(ROOM_SUBSCRIBERS)
     for inbox in subscribers:
         inbox.put(dict(item))
+
+
+PIN_CLOCK = {"ms": 0}
 
 
 def head_room_pin(room, body):
@@ -2700,7 +2734,9 @@ def head_room_pin(room, body):
         if line is None:
             return room_no_message(room, seq)
         if on:
-            line["_pinned"] = {"by": "operator", "ms": int(time.time() * 1000)}
+            # Two pins in one millisecond still have an order: newest pin first is the contract.
+            PIN_CLOCK["ms"] = max(int(time.time() * 1000), PIN_CLOCK["ms"] + 1)
+            line["_pinned"] = {"by": "operator", "ms": PIN_CLOCK["ms"]}
         else:
             line.pop("_pinned", None)
         event = room_mark_event(room, line)
@@ -2786,7 +2822,16 @@ def head_room_search(room, query):
 
 
 def head_room_say(
-    room, text, author=HEAD_ROOM_SEAT, kind="session", to=None, thread=None, unread=True, attachments=None, refs=None
+    room,
+    text,
+    author=HEAD_ROOM_SEAT,
+    kind="session",
+    to=None,
+    thread=None,
+    unread=True,
+    attachments=None,
+    refs=None,
+    say="post",
 ):
     """Say one line in a room and carry it to every open stream. The room's own seat is the author's,
     so a line posted through the API is authored `operator` and a seeded one is not."""
@@ -2798,16 +2843,17 @@ def head_room_say(
         row = {
             "seq": seq,
             "ts": int(time.time()),
+            "room": room,
+            "say": say if say in ROOM_POST_KINDS else "post",
             "author": author,
             "kind": kind,
             "to": to,
             "thread": thread,
             "text": text,
+            "refs": [r for r in refs or [] if r.get("kind") not in ROOM_INTERNAL_REFS],
         }
         if attachments:
             row["attachments"] = list(attachments)
-        if refs:
-            row["refs"] = list(refs)
         state["lines"].append(row)
         if unread:
             state["unread"].add(seq)
@@ -2932,22 +2978,24 @@ def seed_head_rooms(payload):
                 row = {
                     "seq": seq,
                     "ts": int(line.get("ts") or time.time()),
+                    "room": name,
+                    "say": line.get("say") if line.get("say") in ROOM_POST_KINDS else "post",
                     "author": line.get("author") or HEAD_ROOM_SEAT,
                     "kind": line.get("kind") or "session",
                     "to": line.get("to"),
                     "thread": line.get("thread"),
                     "text": line.get("text") or "",
+                    "refs": [
+                        r for r in line.get("refs") or [] if r.get("kind") not in ROOM_INTERNAL_REFS
+                    ],
                 }
                 pictures = seed_pictures(line.get("pictures"))
                 if pictures:
                     row["attachments"] = pictures
                     refs = "\n".join(f"![{p['name']}](blob:{p['id']})" for p in pictures)
                     row["text"] = f"{row['text']}\n{refs}".strip()
-                # What a line carries beyond the seven keys, as head-api adds them: its refs, the
-                # reactions on it (by who gave each) and its pin.
-                refs = [r for r in line.get("refs") or [] if r.get("kind") not in ROOM_INTERNAL_REFS]
-                if refs:
-                    row["refs"] = refs
+                # What a line carries beyond the read keys, as head-api adds them: the reactions on
+                # it (by who gave each) and its pin.
                 if isinstance(line.get("reactions"), dict):
                     row["_reactions"] = {e: list(by) for e, by in line["reactions"].items() if by}
                 if isinstance(line.get("pinned"), dict):
@@ -3053,6 +3101,7 @@ def head_room_post(room, body):
         # The seat that said a line has seen it, whatever else it has not read.
         unread=False,
         attachments=attachments,
+        say=kind,
     )
     if to is not None and room != DM_ROOM:
         # A `to` is a DM, not a line in the room it was addressed from: it moves to the dm room, and
@@ -3061,7 +3110,14 @@ def head_room_post(room, body):
             HEAD_ROOMS[room]["lines"].remove(row)
             HEAD_ROOM_SPOKEN.remove(dict(row, room=room))
         head_room_say(
-            DM_ROOM, text, author="operator", kind="operator", to=to, unread=False, attachments=attachments
+            DM_ROOM,
+            text,
+            author="operator",
+            kind="operator",
+            to=to,
+            unread=False,
+            attachments=attachments,
+            say=kind,
         )
     return ROOM_POST_STATUS, {"seq": row["seq"]}
 
@@ -4233,6 +4289,9 @@ class Handler(BaseHTTPRequestHandler):
                     {"error": {"code": "unknown_blob", "message": f"there is no blob `{blob.group(1)}`"}}, 404
                 )
             return self.send_bytes(stored[1], stored[0]["mime"])
+        if path == "/head/v1/rooms/announcements":
+            status, payload = head_room_announcements()
+            return self.send_json(payload, status)
         tool = HEAD_ROOM_TOOL_PATH.match(path)
         if tool is not None:
             room = unquote(tool.group(1))
@@ -4371,6 +4430,8 @@ class Handler(BaseHTTPRequestHandler):
             return
         if path in ("/health", "/"):
             return self.send_json({"ok": True})
+        if HEAD_KEY_REJECTED and path.startswith("/head/"):
+            return self.send_json(HEAD_KEY_REJECTED_BODY, 401)
         if path == "/_log":
             with LOG_LOCK:
                 return self.send_json(list(LOG))
@@ -4619,13 +4680,15 @@ class Handler(BaseHTTPRequestHandler):
         return None
 
     def do_POST(self):
-        global HEAD_SEAT_UNREACHABLE
+        global HEAD_SEAT_UNREACHABLE, HEAD_KEY_REJECTED
         path = self.path.split("?")[0]
         body = self.read_body()
         self.record(body if isinstance(body, dict) else {"bytes": len(body)})
         query = parse_qs(urlparse(self.path).query)
         if library.route(self, "POST", path, query, body if isinstance(body, dict) else {}):
             return
+        if HEAD_KEY_REJECTED and path.startswith("/head/"):
+            return self.send_json(HEAD_KEY_REJECTED_BODY, 401)
         if path in ("/v1/chat/completions", "/head/v1/chat/completions"):
             model = body.get("model") or "mock-chat"
             stop_event = None
@@ -4937,8 +5000,14 @@ class Handler(BaseHTTPRequestHandler):
                 to=(body or {}).get("to"),
                 thread=(body or {}).get("thread"),
                 refs=(body or {}).get("refs"),
+                say=(body or {}).get("say") or "post",
             )
             return self.send_json({"seq": said["seq"]}, 201)
+        if path == "/_mock/head/key":
+            # `{"rejected": true}` makes every /head/ route answer head-api's 401 for a key it does
+            # not know, as after a rotation; `false` takes it back.
+            HEAD_KEY_REJECTED = bool((body or {}).get("rejected"))
+            return self.send_json({"rejected": HEAD_KEY_REJECTED})
         seat_path = HEAD_SEAT_PATH.match(path)
         if seat_path is not None and seat_path.group(2) == "todos":
             if not head_token(self):
@@ -5178,6 +5247,7 @@ class Handler(BaseHTTPRequestHandler):
                 global HEAD_ROOM_UNREACHABLE, HEAD_ROOM_WHO
                 HEAD_ROOM_UNREACHABLE = False
                 HEAD_ROOM_WHO = True
+                HEAD_KEY_REJECTED = False
             with VISIBILITY_LOCK:
                 HEAD_VISIBILITY.clear()
             with SEATS_LOCK:

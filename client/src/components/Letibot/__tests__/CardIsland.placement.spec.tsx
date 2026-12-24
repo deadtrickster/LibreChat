@@ -43,7 +43,8 @@ function topPx(classes: string[], wide: boolean): number | undefined {
   if (!value) {
     return undefined;
   }
-  const literal = /^\[([\d.]+)rem\]$/.exec(value.slice(prefix.length));
+  // `top-[calc(Xrem+var(--app-banners-h,0px))]` is X rem below whatever banners sit above.
+  const literal = /^\[(?:calc\()?([\d.]+)rem/.exec(value.slice(prefix.length));
   if (literal) {
     return parseFloat(literal[1]) * REM_PX;
   }
