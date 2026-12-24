@@ -377,12 +377,13 @@ if __name__ == "__main__":
     unittest.main()
 
 
-class KeptMarks(unittest.TestCase):
-    """The read marks the head keeps, in head-api's shapes."""
+class MarksAndAttention(unittest.TestCase):
+    """The read marks the head keeps and the "waiting on me" list, in head-api's shapes."""
 
     def setUp(self):
         reset()
         seed(rooms=[{"room": "host", "lines": room_lines(5)}])
+        call("/_mock/head/attention", method="POST", auth=None, body={"items": []})
 
     def test_a_kept_mark_counts_unread_and_never_moves_back(self):
         status, body = call("/head/v1/rooms/read", method="POST", body={"marks": {"host": 3}})
@@ -394,3 +395,14 @@ class KeptMarks(unittest.TestCase):
         row = listed["rooms"][0]
         self.assertEqual((row["unread_since_read"], row["read_seq"]), (2, 3))
         self.assertEqual(call("/head/v1/rooms/read", auth=VIEWER)[0], 403)
+
+    def test_a_blocker_is_listed_until_the_operator_answers_in_its_thread(self):
+        blocker = {"kind": "blocker", "id": "blocker:host:2", "seq": 2, "since_ms": 5,
+                   "title": "a is blocked", "body": "which port?", "answer": "room", "room": "host"}
+        call("/_mock/head/attention", method="POST", auth=None, body={"items": [blocker]})
+        _, listed = call("/head/v1/attention")
+        self.assertEqual([i["id"] for i in listed["items"]], ["blocker:host:2"])
+        status, _ = call("/head/v1/rooms/host/messages", method="POST", body={"text": "8531", "thread": 2})
+        self.assertEqual(status, 201)
+        self.assertEqual(call("/head/v1/attention")[1]["items"], [])
+        self.assertEqual(call("/head/v1/attention", auth=VIEWER)[0], 403)
