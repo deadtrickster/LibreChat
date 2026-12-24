@@ -21,7 +21,8 @@ import { isError, hasRenderableOutput } from '../../core/parts/output';
 import useLazyCollapseBody from '../../react/parts/useLazyCollapseBody';
 import { resolveToolCallPhase } from '../../core/parts/toolCallPhase';
 import { getServerDisplayName, getToolDisplayLabel } from '../../core/parts/toolLabels';
-import { toolRowPhrase } from '../../core/parts/toolPhrases';
+import { toolFamilyOf, toolRowPhrase } from '../../core/parts/toolPhrases';
+import { phraseArgKeys, useToolModelPhrase } from '../../react/parts/phrase';
 import { useToolCallIntent } from '../../react/parts/intent';
 import useProgress from '../../react/parts/useProgress';
 import { hasToolParams } from '../../core/parts/params';
@@ -487,7 +488,18 @@ export default function ToolCall({
    *  present tense while it runs, past once it settled, "Couldn't …" when it failed or stopped.
    *  A model's own wording stands in where no family template covers the tool. */
   const modelWords = intent ?? preparationText;
-  const modelPhrase = modelWords != null ? { done: modelWords, running: modelWords } : undefined;
+  /** A settled call no template covers and no model words name: the host's small model is asked
+   *  for a sentence, by the call's shape, and the table's fallback stands until it answers. */
+  const askable = modelWords == null && phase === 'completed' && toolFamilyOf(name) === 'unknown';
+  const phraseAsk = useMemo(
+    () =>
+      askable && name !== ''
+        ? { name, argKeys: phraseArgKeys(_args), target: target?.trim() ?? '' }
+        : null,
+    [askable, name, _args, target],
+  );
+  const askedPhrase = useToolModelPhrase(phraseAsk);
+  const modelPhrase = modelWords != null ? { done: modelWords, running: modelWords } : askedPhrase;
   const phrase = (running: boolean): string =>
     toolRowPhrase({
       name,

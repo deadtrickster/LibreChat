@@ -327,6 +327,8 @@ export type {
 export { boundIntentLabel, getToolCallIntent, useToolCallIntent } from './react/parts/intent';
 export { ToolPayloadLoaderContext, useToolPayloadLoader } from './react/parts/payload';
 export type { ToolPayloadFull, ToolPayloadLoader } from './react/parts/payload';
+export { ToolPhraseLoaderContext, phraseArgKeys, useToolModelPhrase } from './react/parts/phrase';
+export type { ToolModelPhrase, ToolPhraseAsk, ToolPhraseLoader } from './react/parts/phrase';
 export { default as useFollowScroll } from './react/parts/useFollowScroll';
 export {
   needsRehype,
