@@ -128,6 +128,7 @@ export * from './personas';
 export * from './letibot';
 export * from './cards';
 export * from './letibotMedia';
+export * from './letibotRecover';
 
 export * from './codeSetup';
 export * from './operatorEdit';

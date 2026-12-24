@@ -3,6 +3,7 @@ import { useSetAtom } from 'jotai';
 import { ChatContext, useMessageContext } from '@librechat/chat/react';
 import { AttachmentGroup, LetibotNoReply, Notice, noticeKey } from '@librechat/chat/components';
 import {
+  LETIBOT_TURN_CONTINUES,
   cardFromLetibotContract,
   letibotMediaAttachment,
   noticePayload,
@@ -16,6 +17,7 @@ import { legacyCardContract } from '~/components/Letibot/legacyCard';
 import FileChangesSummary from './Parts/FileChangesSummary';
 import type { FileChangeRow } from './Parts/FileChangesSummary';
 import { letibotNoticeArrivedAtom } from '~/components/Letibot/state';
+import LetibotReplyRecovery from '~/components/Letibot/ReplyRecovery';
 
 const QUESTION = '**The session asks a question**';
 const PERMISSION = '**The session needs permission**';
@@ -172,6 +174,16 @@ export default function LetibotMessage({
         content.push(
           <Notice key={`notice-${index}`} {...noticePayload(segment.notice)} placement="inline" />,
         );
+        /* A turn that went on past its stream, with nothing after the notice: the rest is the
+           session's, and can be read back. */
+        if (
+          !submitting &&
+          letibot &&
+          segment.notice.kind === LETIBOT_TURN_CONTINUES &&
+          index === segments.length - 1
+        ) {
+          content.push(<LetibotReplyRecovery key={`recover-${index}`} />);
+        }
       } else {
         const card = cardFromLetibotContract(segment.card, { reqId });
         const streaming = segment.streaming === true;

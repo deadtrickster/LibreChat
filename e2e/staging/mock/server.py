@@ -83,6 +83,8 @@ LONG_TURN_LOCK = threading.Lock()
 # turn id and the event an interrupt sets), and every interrupt it took.
 HEAD_NOTICES = {}
 HEAD_STREAMS = {}
+# Per session model: the rows `GET /sessions/{model}/history` pages through, oldest first.
+HEAD_HISTORY = {}
 HEAD_INTERRUPTS = []
 # How long an interrupt waits before it is answered; a spec sets it to catch the Stop button busy.
 INTERRUPT_DELAY = {"ms": 0.0}
@@ -974,6 +976,30 @@ def follow_chunks(model, text):
             "model": model,
             "choices": [{"index": 0, "delta": delta, "finish_reason": finish}],
         }
+
+
+# A prompt the pre-R734 head-api answered with its deadline error: the turn went on, the stream did not.
+OLD_DEADLINE_MARKER = "e2e-old-deadline"
+OLD_DEADLINE_ERROR = (
+    "no turn end before the stream's deadline; the session still has the message - "
+    "this head detached without interrupting it"
+)
+
+
+def old_deadline_lines(model):
+    """The opening delta, then head-api's old `turn_failed` error chunk, then `[DONE]`."""
+    cid = "chatcmpl-" + uuid.uuid4().hex[:12]
+    created = int(time.time())
+    for delta in ({"role": "assistant", "content": ""}, {"content": "Measuring the header first."}):
+        yield json.dumps({
+            "id": cid,
+            "object": "chat.completion.chunk",
+            "created": created,
+            "model": model,
+            "choices": [{"index": 0, "delta": delta, "finish_reason": None}],
+        })
+    yield json.dumps({"error": {"message": OLD_DEADLINE_ERROR, "type": "server_error", "code": "turn_failed"}})
+    yield "[DONE]"
 
 
 def turn_continues_fence(since_ms=1800000):
@@ -3284,6 +3310,18 @@ class Handler(BaseHTTPRequestHandler):
                 with SESSION_LOCK:
                     current = session_run(model)["llm"]
                 return self.send_json({"current": current, "models": list(HEAD_LLMS)})
+            if tail == "history":
+                # The rows a spec seeded for this session, newest page first, as head-api pages them.
+                with STATUS_LOCK:
+                    items = list(HEAD_HISTORY.get(model, []))
+                query = parse_qs(urlparse(self.path).query)
+                limit = int((query.get("limit") or ["50"])[0])
+                before = query.get("before")
+                end = min(int(before[0]), len(items)) if before else len(items)
+                start = max(0, end - limit)
+                return self.send_json(
+                    {"items": items[start:end], "before": start if start > 0 else None, "total": len(items)}
+                )
             if tail == "modes":
                 with SESSION_LOCK:
                     current = session_run(model)["mode"] or HEAD_MODE_DEFAULT
@@ -3450,6 +3488,10 @@ class Handler(BaseHTTPRequestHandler):
                     return self.stream(web_run_chunks(model))
             if path.startswith("/head"):
                 prompt_text = last_user_text(body.get("messages"))
+                if OLD_DEADLINE_MARKER in prompt_text and body.get("stream"):
+                    # head-api before R734: the deadline passed, so the stream ends on an error chunk
+                    # while the session goes on with the turn.
+                    return self.stream_lines(old_deadline_lines(model))
                 long_marker = next(
                     (m for m in sorted(LONG_TURN_PARTS, key=len, reverse=True) if m in prompt_text),
                     None,
@@ -3793,6 +3835,12 @@ class Handler(BaseHTTPRequestHandler):
                     else:
                         HEAD_NOTICES[model] = notice
                 return self.send_json({"notices": HEAD_NOTICES})
+        if path == "/_mock/head/history":
+            # A session's stored rows for `GET …/history`; an empty list clears them.
+            with STATUS_LOCK:
+                for model, items in (body or {}).items():
+                    HEAD_HISTORY[model] = list(items or [])
+                return self.send_json({"history": {k: len(v) for k, v in HEAD_HISTORY.items()}})
         if path == "/_mock/head/interrupt-delay":
             INTERRUPT_DELAY["ms"] = max(0.0, float((body or {}).get("ms") or 0)) / 1000
             return self.send_json({"ms": INTERRUPT_DELAY["ms"] * 1000})
@@ -3847,6 +3895,7 @@ class Handler(BaseHTTPRequestHandler):
                 rebuild_open_card()
             with STATUS_LOCK:
                 HEAD_NOTICES.clear()
+                HEAD_HISTORY.clear()
                 HEAD_INTERRUPTS.clear()
             INTERRUPT_DELAY["ms"] = 0.0
             with SESSION_LOCK:

@@ -18,3 +18,4 @@ export * from './seats';
 export * from './phrases';
 export * from './turn';
 export * from './read';
+export * from './recover';
