@@ -1050,7 +1050,7 @@ export default function AgentPanel() {
     <FormProvider {...methods}>
       <form
         onSubmit={handleSubmit(onSubmit)}
-        className="flex flex-1 scrollbar-gutter-stable flex-col ps-3 pe-1 pt-2 pb-3"
+        className="touch-floor flex flex-1 scrollbar-gutter-stable flex-col ps-3 pe-1 pt-2 pb-3"
         aria-label="Agent configuration form"
       >
         <div className="flex-1">

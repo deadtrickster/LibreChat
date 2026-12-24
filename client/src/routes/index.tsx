@@ -20,8 +20,6 @@ import LoginLayout from './Layouts/Login';
 import dashboardRoutes from './Dashboard';
 import WithRum from '~/lib/rum/WithRum';
 import ShareEntry from './ShareEntry';
-import ChatRoute from './ChatRoute';
-import Root from './Root';
 
 const AuthLayout = () => (
   <AuthContextProvider>
@@ -78,6 +76,14 @@ const loadContacts = () =>
 
 const loadSearch = () =>
   importWithRecovery(() => import('./Search')).then((m) => ({ Component: m.default }));
+
+/** The signed-in shell and the chat page load on first visit, so the sign-in pages download
+ *  only what they render. */
+const loadRoot = () =>
+  importWithRecovery(() => import('./Root')).then((m) => ({ Component: m.default }));
+
+const loadChatRoute = () =>
+  importWithRecovery(() => import('./ChatRoute')).then((m) => ({ Component: m.default }));
 
 const loadMarketplace = () =>
   importWithRecovery(() => import('./Marketplace')).then((m) => ({ Component: m.default }));
@@ -169,7 +175,7 @@ export const router = createBrowserRouter(
             codeSetupRoute,
             {
               path: '/',
-              element: <Root />,
+              lazy: loadRoot,
               children: [
                 {
                   index: true,
@@ -177,7 +183,7 @@ export const router = createBrowserRouter(
                 },
                 {
                   path: 'c/:conversationId?',
-                  element: <ChatRoute />,
+                  lazy: loadChatRoute,
                 },
                 {
                   path: 'search',
