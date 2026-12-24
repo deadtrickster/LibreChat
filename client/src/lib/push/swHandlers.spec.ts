@@ -26,6 +26,7 @@ function fakeScope({
     frameType: client.frameType ?? 'top-level',
     focus: jest.fn(async () => undefined),
     navigate: jest.fn(async () => undefined),
+    postMessage: jest.fn(),
   }));
   const scope = {
     addEventListener: (type: string, fn: (event: Record<string, unknown>) => void) => {
@@ -146,6 +147,32 @@ describe('service worker push handler', () => {
   });
 });
 
+describe('service worker card notification', () => {
+  it('keeps the card id and its target with the url', async () => {
+    const { listeners, showNotification } = fakeScope();
+    const target = { kind: 'board', conversationId: 'convo-1', seat: 'sam@box1' };
+
+    const event = pushEvent({
+      kind: 'card',
+      title: 'Question from sam@box1',
+      body: 'Ship it?',
+      url: '/c/convo-1?card=seat-ask%3Aq-1',
+      tag: 'card:seat-ask:q-1',
+      card: 'seat-ask:q-1',
+      target,
+    });
+    listeners.push(event);
+    await event.settled();
+
+    expect(showNotification).toHaveBeenCalledWith(
+      'Question from sam@box1',
+      expect.objectContaining({
+        data: { url: '/c/convo-1?card=seat-ask%3Aq-1', card: 'seat-ask:q-1', target },
+      }),
+    );
+  });
+});
+
 describe('service worker notification click', () => {
   function clickEvent(url: string) {
     const waits: Array<Promise<unknown>> = [];
@@ -169,6 +196,24 @@ describe('service worker notification click', () => {
     expect(windowClients[0].navigate).not.toHaveBeenCalled();
     expect(openWindow).not.toHaveBeenCalled();
     expect(event.notification.close).toHaveBeenCalled();
+  });
+
+  it('tells a tab already on the chat which card to open, without reloading it', async () => {
+    const { listeners, openWindow, windowClients } = fakeScope({
+      clients: [{ url: 'http://localhost:3080/c/convo-1' }],
+    });
+
+    const event = clickEvent('/c/convo-1?card=q-1');
+    listeners.notificationclick(event);
+    await event.settled();
+
+    expect(windowClients[0].postMessage).toHaveBeenCalledWith({
+      type: 'letichat-open',
+      url: '/c/convo-1?card=q-1',
+    });
+    expect(windowClients[0].focus).toHaveBeenCalled();
+    expect(windowClients[0].navigate).not.toHaveBeenCalled();
+    expect(openWindow).not.toHaveBeenCalled();
   });
 
   it('opens the conversation rather than navigating a tab busy with another one', async () => {
