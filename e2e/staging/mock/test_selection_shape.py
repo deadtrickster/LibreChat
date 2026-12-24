@@ -78,6 +78,35 @@ class Selection(unittest.TestCase):
         self.assertEqual(server.write_selection(MODEL, {"items": []})[0], 400)
         self.assertEqual(server.write_selection(MODEL, {"entries": [entry({"fence": self.sha})] * 201})[0], 413)
 
+    def test_a_head_turn_reads_the_selection_the_fork_carries(self):
+        hint = (
+            'make it bigger sel-e2e-bigger\n\n[selection: the person has 1 node in mermaid '
+            '"flowchart" (flowchart) selected; call get_selection to read it if the request refers to it]'
+        )
+        tools = {
+            "tools": [
+                {"function": {"name": "get_selection"}},
+                {"function": {"name": "selection_edit"}},
+            ]
+        }
+        without = {"messages": [{"role": "user", "content": hint}]}
+        _, text, call = server.selection_plan(without, without["messages"], hint)
+        self.assertIsNone(call)
+        self.assertEqual(text, "bigger - which part do you mean?")
+        _, _, call = server.selection_plan({**without, **tools}, without["messages"], hint)
+        self.assertEqual(call, ("get_selection", {}))
+
+        block = (
+            'make this red sel-e2e-red\n\n```selection\n'
+            'selected: 1 node in mermaid "flowchart" (flowchart) v1\n'
+            '- node/Check "ok?"\nsource:\n2: Check -->|yes| Done\n```'
+        )
+        body = {**tools, "messages": [{"role": "user", "content": block}]}
+        _, _, call = server.selection_plan(body, body["messages"], block)
+        self.assertEqual(call[0], "selection_edit")
+        self.assertEqual(call[1]["base_version"], 1)
+        self.assertEqual(call[1]["edits"][0]["path"], "node/Check")
+
 
 if __name__ == "__main__":
     unittest.main()

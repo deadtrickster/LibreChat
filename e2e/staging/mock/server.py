@@ -2511,16 +2511,19 @@ class Handler(BaseHTTPRequestHandler):
                     HEAD_TURN_LIVE.discard(model)
                 return self.stream(follow_chunks(model, FOLLOW_TEXT if live else ""))
             if path.startswith("/head"):
-                golden = completion_golden(last_user_text(body.get("messages")).strip())
+                messages = body.get("messages") or []
+                user = last_user_text(messages).strip()
+                golden = completion_golden(user)
                 if golden is not None and body.get("stream"):
                     # head-api's own answer to a turn that changed a file or made media, event for event.
                     record_media(model, golden_content(golden, model))
                     return self.stream_lines(golden_lines(golden, model))
-                plan = (
-                    (None, golden_content(golden, model), None)
-                    if golden is not None
-                    else (None, head_reply(body), None)
-                )
+                if golden is not None:
+                    plan = (None, golden_content(golden, model), None)
+                else:
+                    # S13: the session reads the selection it was offered (the hint) or handed
+                    # (the block), and edits it through the same two tools a native agent gets.
+                    plan = selection_plan(body, messages, user) or (None, head_reply(body), None)
                 record_media(model, plan[1])
                 record_head_text(model, plan[1])
                 if "```letibot-card" in (plan[1] or ""):

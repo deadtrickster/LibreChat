@@ -176,3 +176,51 @@ test('S13: a head-api that keeps no selection leaves it in the chat, sent as tex
   await close(alex);
   await mock.dispose();
 });
+
+test('S13: the hint rides a vague prompt, the block rides the next, and the edit lands', async ({
+  browser,
+}) => {
+  const mock = await pwRequest.newContext({ baseURL: MOCK_URL });
+  await mock.post('/_mock/head/reset');
+  const alex = await open(browser, 'alex');
+  const { page } = alex;
+  await letibotKey(alex);
+  const id = await diagramChat(alex);
+
+  /* Held, not attached: the vague prompt carries the one-line hint and no block. */
+  await page.getByTestId('mermaid-select-toggle').first().click();
+  await node(page, 'Check').click();
+  await expect(page.getByTestId('selection-chip')).toContainText('1 node - flowchart');
+  await typeAndSend(page, 'make it bigger sel-e2e-bigger');
+  await waitForAnswer(alex, id, 'Edited v1 -> v2', 60_000);
+  const hinted = await receivedPrompt(mock, 'sel-e2e-bigger');
+  expect(hinted).toContain(
+    'make it bigger sel-e2e-bigger\n\n[selection: the person has 1 node in mermaid "flowchart" (flowchart) selected; call get_selection',
+  );
+  expect(hinted).not.toContain('```selection');
+  /* The session read the selection through get_selection and the edit landed as v2. */
+  await expect(page.getByTestId('version-label').first()).toHaveText('v2', { timeout: 30_000 });
+  await expect(node(page, 'Check')).toHaveAttribute('data-sel-on', '');
+  await expect(page.getByTestId('sent-selection-hint').last()).toContainText('1 node');
+
+  /* Attached: the block itself rides the prompt, in the bytes the TUI sends. */
+  await page.getByTestId('selection-chip-add').click();
+  await expect(page.getByTestId('selection-attached')).toBeVisible();
+  await typeAndSend(page, 'make this red sel-e2e-red');
+  await waitForAnswer(alex, id, 'Edited v2 -> v3', 60_000);
+  const pushed = await receivedPrompt(mock, 'sel-e2e-red');
+  const block = pushed.slice(pushed.indexOf('```selection'));
+  expect(block).toMatch(
+    /^```selection\nselected: 1 node in mermaid "flowchart" \(flowchart\) v2\n/,
+  );
+  expect(block).toContain('- node/Check "ok?"');
+  /* The TUI prints no `target:` line; the edit tool finds the one piece of content itself. */
+  expect(block).not.toContain('\ntarget: ');
+  await expect(page.getByTestId('version-label').first()).toHaveText('v3', { timeout: 30_000 });
+  await expect(page.getByTestId('sent-selection').last()).toContainText('1 node');
+
+  await mock.post('/_mock/head/reset');
+  await expectAlive(alex);
+  await close(alex);
+  await mock.dispose();
+});
