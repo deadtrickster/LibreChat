@@ -5,7 +5,7 @@ import type { CodeBarProps } from '~/common';
 import useDownloadCode from '~/components/Messages/Content/useDownloadCode';
 import DownloadButton from '~/components/Messages/Content/DownloadButton';
 import useCopyCode from '~/components/Messages/Content/useCopyCode';
-import RunCode from '~/components/Messages/Content/RunCode';
+import RunCode, { CODE_BAR_TAP } from '~/components/Messages/Content/RunCode';
 import cn from '~/utils/cn';
 
 interface FloatingCodeBarProps extends CodeBarProps {
@@ -24,7 +24,7 @@ const FloatingCodeBar: React.FC<FloatingCodeBarProps> = React.memo(
     return (
       <div
         className={cn(
-          'text-text-secondary absolute inset-e-2 bottom-2 flex items-center gap-2 font-sans text-xs transition-opacity duration-150',
+          'text-text-secondary absolute inset-e-2 bottom-2 flex items-center gap-2 font-sans text-xs transition-opacity duration-150 max-md:gap-0',
           isVisible ? 'opacity-100' : 'pointer-events-none opacity-0',
         )}
       >
@@ -33,7 +33,13 @@ const FloatingCodeBar: React.FC<FloatingCodeBarProps> = React.memo(
         ) : (
           <>
             {allowExecution === true && (
-              <RunCode lang={lang} codeRef={codeRef} blockIndex={blockIndex} iconOnly />
+              <RunCode
+                lang={lang}
+                codeRef={codeRef}
+                blockIndex={blockIndex}
+                iconOnly
+                className={CODE_BAR_TAP}
+              />
             )}
             {error !== true && (
               <DownloadButton
@@ -42,6 +48,7 @@ const FloatingCodeBar: React.FC<FloatingCodeBarProps> = React.memo(
                 iconOnly
                 tabIndex={isVisible ? 0 : -1}
                 onClick={handleDownload}
+                className={CODE_BAR_TAP}
               />
             )}
             <CopyButton
@@ -50,6 +57,7 @@ const FloatingCodeBar: React.FC<FloatingCodeBarProps> = React.memo(
               iconOnly
               tabIndex={isVisible ? 0 : -1}
               onClick={handleCopy}
+              className={CODE_BAR_TAP}
             />
           </>
         )}
