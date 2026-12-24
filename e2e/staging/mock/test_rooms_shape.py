@@ -375,3 +375,22 @@ class RoomsShape(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class KeptMarks(unittest.TestCase):
+    """The read marks the head keeps, in head-api's shapes."""
+
+    def setUp(self):
+        reset()
+        seed(rooms=[{"room": "host", "lines": room_lines(5)}])
+
+    def test_a_kept_mark_counts_unread_and_never_moves_back(self):
+        status, body = call("/head/v1/rooms/read", method="POST", body={"marks": {"host": 3}})
+        self.assertEqual(status, 200, body)
+        self.assertEqual(body, {"marks": {"host": 3}})
+        call("/head/v1/rooms/read", method="POST", body={"marks": {"host": 1}})
+        self.assertEqual(call("/head/v1/rooms/read")[1], {"marks": {"host": 3}})
+        _, listed = call("/head/v1/rooms")
+        row = listed["rooms"][0]
+        self.assertEqual((row["unread_since_read"], row["read_seq"]), (2, 3))
+        self.assertEqual(call("/head/v1/rooms/read", auth=VIEWER)[0], 403)
