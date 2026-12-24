@@ -121,7 +121,9 @@ HEAD_HOSTS = ["local", "box1", "box2"]
 HEAD_FOLDER_LIMIT = 20
 HEAD_SESSION_STATES = ("running", "asking", "idle", "stopped")
 # Seeded fields that steer the routes; they are not part of head-api's row.
-HEAD_SESSION_CONTROL = ("archived", "held")
+HEAD_SESSION_CONTROL = ("archived",)
+# The holder a spec's `held: true` stands for: another daemon on the row's box, an hour ago.
+HEAD_HELD_PID = 4242
 # Every verb line the mock ran, so a spec can tell a picked verb from a typed prompt.
 HEAD_VERBS_RUN = []
 # Every visibility report a chat sent, oldest first: which session a person had in sight, and when.
@@ -1691,6 +1693,7 @@ def head_session(
     remote_control=False,
     last_activity_ms=None,
     open_cards=0,
+    held=None,
 ):
     """One session row, with head-api's keys in head-api's own order."""
     return {
@@ -1709,7 +1712,26 @@ def head_session(
             else int(time.time() * 1000)
         ),
         "open_cards": int(open_cards),
+        "held": dict(held) if isinstance(held, dict) else None,
     }
+
+
+def head_hold(given, host):
+    """A seeded `held` as head-api spells it: `true` is a holder on the row's box with its folder
+    known; an object keeps what the spec named and fills the rest the same way."""
+    if not given:
+        return None
+    hold = {
+        "box": host if host and host != "local" else "box1",
+        "head": HEAD_WORKSPACE,
+        "pid": HEAD_HELD_PID,
+        "since_ms": int(time.time() * 1000) - 3_600_000,
+    }
+    if isinstance(given, dict):
+        for key in ("box", "head", "pid", "since_ms"):
+            if key in given:
+                hold[key] = given[key]
+    return hold
 
 
 def head_session_row(row):
@@ -1793,8 +1815,7 @@ def seed_head_sessions(rows):
             )
             if given.get("archived"):
                 row["archived"] = True
-            if given.get("held"):
-                row["held"] = True
+            row["held"] = head_hold(given.get("held"), row["host"])
             HEAD_SESSIONS[session_id] = row
 
 
