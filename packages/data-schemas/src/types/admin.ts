@@ -1402,6 +1402,11 @@ export const AUDIT_ACTIONS = [
   'audit.read',
   'audit.exported',
   'audit.purged',
+  /** Device sign-in by code (TV): target is the account the device signed in as. */
+  'device_login.approved',
+  'device_login.denied',
+  'device_login.completed',
+  'user.device_account_created',
 ] as const;
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
 
@@ -1479,6 +1484,10 @@ export const AUDIT_ACTION_CATEGORY: Record<AuditAction, AuditCategory> = {
   'audit.read': 'audit',
   'audit.exported': 'audit',
   'audit.purged': 'audit',
+  'device_login.approved': 'auth',
+  'device_login.denied': 'auth',
+  'device_login.completed': 'auth',
+  'user.device_account_created': 'user',
 };
 
 /** Result of the audited operation. Kept first-class instead of being encoded
@@ -1608,6 +1617,8 @@ export type AdminUserListItem = {
   avatar: string;
   role: string;
   provider: string;
+  /** `device` for a shared account a TV or other box signs in as; absent for a person. */
+  accountKind?: 'device';
   createdAt?: string;
   updatedAt?: string;
 };

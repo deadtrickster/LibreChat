@@ -121,6 +121,25 @@ describe('createAdminUsersHandlers', () => {
       expect(response.users[0]).toHaveProperty('role');
     });
 
+    it('marks a device account so the list tells it from a person', async () => {
+      const users = [
+        mockUser({ name: 'Living room TV', provider: 'device' }),
+        mockUser({ name: 'Other' }),
+      ];
+      const deps = createDeps({
+        findUsers: jest.fn().mockResolvedValue(users),
+        countUsers: jest.fn().mockResolvedValue(2),
+      });
+      const handlers = createAdminUsersHandlers(deps);
+      const { req, res, json } = createReqRes();
+
+      await handlers.listUsers(req, res);
+
+      const listed = json.mock.calls[0][0].users;
+      expect(listed[0]).toMatchObject({ provider: 'device', accountKind: 'device' });
+      expect(listed[1]).not.toHaveProperty('accountKind');
+    });
+
     it('passes pagination params to findUsers and unfiltered count', async () => {
       const findUsers = jest.fn().mockResolvedValue([]);
       const countUsers = jest.fn().mockResolvedValue(0);
