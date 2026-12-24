@@ -81,7 +81,7 @@ services:
 
   # The live cad-mcp the CAD card talks to (render, topology and view.bin under a bearer token).
   cadmcp:
-    image: local/cad-mcp:4
+    image: local/cad-mcp:5
     environment:
       - CAD_MCP_TOKEN=staging-cad
       - CAD_MCP_PUBLIC_URL=http://cadmcp:8080
