@@ -10,6 +10,13 @@ import {
   refKey,
   selectionWriteSchema,
   splitSelectionBlocks,
+  appendSelectionHint,
+  buildSelectionHint,
+  contentVersionText,
+  outsideSelection,
+  selectionEditSchema,
+  splitSelectionHint,
+  undeclaredOps,
 } from './selection';
 import type { DescribedGroup, ElementRef } from './selection';
 
@@ -191,5 +198,62 @@ describe('the pushed block (S10)', () => {
     ]);
     expect(splitSelectionBlocks('plain words').blocks).toEqual([]);
     expect(appendSelectionBlock('', block)).toBe(block);
+  });
+});
+
+describe('the pull hint', () => {
+  it('counts what is selected in each piece of content and names the tool', () => {
+    const hint = buildSelectionHint([
+      { title: 'mermaid "login flow" (flowchart)', kinds: ['node'] },
+    ]);
+    expect(hint).toBe(
+      '[selection: the person has 1 node in mermaid "login flow" (flowchart) selected; call get_selection to read it if the request refers to it]',
+    );
+    expect(
+      buildSelectionHint([
+        { title: 'a', kinds: ['node', 'edge'] },
+        { title: 'b', kinds: [] },
+      ]),
+    ).toContain('1 node, 1 edge in a selected; call get_selection to read them');
+    expect(buildSelectionHint([{ title: 'a', kinds: [] }])).toBe('');
+  });
+
+  it('rides after the words and splits off again for display', () => {
+    const hint = buildSelectionHint([{ title: 'mermaid "x" (flowchart)', kinds: ['node'] }]);
+    const sent = appendSelectionHint('make it bigger', hint);
+    expect(sent).toBe(`make it bigger\n\n${hint}`);
+    expect(splitSelectionHint(sent)).toEqual({
+      text: 'make it bigger',
+      hint: '1 node in mermaid "x" (flowchart)',
+    });
+    expect(splitSelectionHint('no hint here')).toEqual({ text: 'no hint here', hint: null });
+  });
+
+  it('prints the edit target under a group heading when it has one', () => {
+    const block = buildSelectionBlock([{ ...loginFlow, target: 'mermaid:m:m1:0:0' }]);
+    expect(block).toContain('v1\ntarget: mermaid:m:m1:0:0\n- node/B');
+  });
+});
+
+describe('the ops vocabulary', () => {
+  it('refuses undeclared ops by name and validates edits', () => {
+    expect(undeclaredOps('proposal', ['replace'], [{ op: 'replace' }])).toBeNull();
+    expect(undeclaredOps('proposal', ['replace'], [{ op: 'restyle' }, { op: 'move' }])).toBe(
+      'proposal does not support restyle, move; it supports replace',
+    );
+    expect(
+      selectionEditSchema.safeParse({
+        base_version: 1,
+        edits: [{ op: 'restyle', path: 'node/B', style: { fill: '#f00' } }],
+      }).success,
+    ).toBe(true);
+    expect(
+      selectionEditSchema.safeParse({
+        base_version: 1,
+        edits: [{ op: 'restyle', path: 'node/B', style: { fill: 'red;x:y' } }],
+      }).success,
+    ).toBe(false);
+    expect(outsideSelection(['node/B', 'node/R'], ['node/B'])).toEqual(['node/R']);
+    expect(contentVersionText('v1', [], 1)).toBe('v1');
   });
 });

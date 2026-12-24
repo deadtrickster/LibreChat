@@ -3739,12 +3739,7 @@ export async function createRun({
   subagentUsageSink,
   subagentTasks,
   runFiles,
-  watch,
-  sessionReads,
-  sessionSpend,
-  sessionSend,
-  sessionStart,
-  sessionSendApproval,
+  hostGraphTools,
   steering,
   activityLabel,
   activityPhase,
@@ -3880,13 +3875,8 @@ export async function createRun({
   subagentTasks?: SubagentTaskConfig;
   /** Run-scoped file authorization and child context, supplied by the host. */
   runFiles?: RunFileSession;
-  /** The `watch` and `unwatch` tools for the agent whose conversation this run continues. */
-  watch?: { agentId: string; tools: GenericTool[] };
-  sessionReads?: SessionTools;
-  sessionSpend?: SessionSpendFetch;
-  sessionSend?: SessionSend;
-  sessionStart?: SessionSend;
-  sessionSendApproval?: Parameters<SessionSend['forRun']>[0];
+  /** Host tools bound to each top-level agent, executed in the graph (the selection tools). */
+  hostGraphTools?: GenericTool[];
   /**
    * The run-scoped steer-drain hook (a `PostToolBatch` callback built via
    * `createSteerDrainHook`). Registered on the run's hook registry independent
@@ -4737,33 +4727,8 @@ export async function createRun({
     if (runFilesActive && runFiles != null && (isSubagent || agent.subagents?.enabled === true)) {
       graphTools = [...(graphTools ?? []), ...createRunFileTools(runFiles, agent.id, signal)];
     }
-    // Following a pull request continues this conversation, so only its own agent is offered it.
-    if (watch != null && !isSubagent && agent.id === watch.agentId) {
-      graphTools = [...(graphTools ?? []), ...watch.tools];
-    }
-    if (
-      appConfig?.endpoints?.agents?.sessionReads === true &&
-      sessionReads != null &&
-      !isSubagent &&
-      agent === agents[0] &&
-      sessionReads.agentId === agent.id &&
-      !summarizeOnly &&
-      !isTemporary &&
-      !granted &&
-      grantExecution == null &&
-      !eventActorCheckpointing &&
-      registration == null &&
-      !sessionReads.tools.some(
-        ({ name }) =>
-          toolRegistry?.has(name) ||
-          toolDefinitions.some((def) => def.name === name) ||
-          tools?.some((tool) => tool?.name === name),
-      )
-    ) {
-      graphTools = [...(graphTools ?? []), ...sessionReads.tools];
-    }
-    if (!isSubagent && agent === root && sessionTools.length > 0) {
-      graphTools = [...(graphTools ?? []), ...sessionTools.map(({ tool }) => tool)];
+    if (!isSubagent && hostGraphTools != null && hostGraphTools.length > 0) {
+      graphTools = [...(graphTools ?? []), ...hostGraphTools];
     }
     if (graphTools) {
       /**

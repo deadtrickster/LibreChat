@@ -609,6 +609,94 @@ def proposal_answer(user):
     return None
 
 
+def sequence_reply():
+    return (
+        "Here is the handshake:\n\n```mermaid\nsequenceDiagram\n  participant Client\n  participant Auth\n"
+        "  Client->>Auth: token\n  Auth-->>Client: session\n  Client->>Auth: refresh\n```\n"
+    )
+
+
+def turn_tail(messages):
+    """The messages after the newest user turn: this turn's own tool calls and results."""
+    last = max((i for i, m in enumerate(messages or []) if m.get("role") == "user"), default=-1)
+    return (messages or [])[last + 1 :]
+
+
+def tool_results(messages):
+    """This turn's tool results as (tool name, text), in order."""
+    names = {}
+    out = []
+    for m in turn_tail(messages):
+        for call in m.get("tool_calls") or []:
+            names[call.get("id")] = (call.get("function") or {}).get("name", "")
+        if m.get("role") == "tool":
+            out.append((names.get(m.get("tool_call_id"), ""), text_of(m.get("content"))))
+    return out
+
+
+SEL_CUES = ("sel-e2e-red", "sel-e2e-also", "sel-e2e-gateway", "sel-e2e-bigger")
+
+
+def selection_edits(cue, block):
+    """The edits a cue makes to the selection `block` describes (get_selection or the pushed block)."""
+    paths = re.findall(r"^- ((?:node|edge|label|line)/\S+)", block, re.M)
+    source = dict(
+        (int(n), line) for n, line in re.findall(r"^(\d+): (.*)$", block.split("\nsource:\n", 1)[-1], re.M)
+    )
+    if cue == "sel-e2e-gateway":
+        edits = []
+        for path in paths:
+            label = re.search(r"^- " + re.escape(path) + r' "([^"]*)"', block, re.M)
+            line = next((text for text in source.values() if label and label.group(1) in text), "")
+            arrow = re.match(r"(\w+)(-{1,2}>>)(\w+): (.*)", line)
+            if arrow:
+                a, head, b, said = arrow.groups()
+                edits.append(
+                    {"op": "replace", "path": path, "text": f"{a}{head}Gateway: {said}\nGateway{head}{b}: {said}"}
+                )
+        return edits
+    style = {"font-size": "24px"} if cue == "sel-e2e-bigger" else {"fill": "#f66", "font-weight": "bold"}
+    edits = [{"op": "restyle", "path": p, "style": style} for p in paths if p.startswith("node/")]
+    if cue == "sel-e2e-also":
+        edits.append({"op": "restyle", "path": "node/Done", "style": {"fill": "#f66"}})
+    return edits
+
+
+def selection_plan(body, messages, user):
+    """S1, S2, S9: read the selection (pushed, or through get_selection), then edit it in place."""
+    low = user.lower()
+    cue = next((c for c in SEL_CUES if c in low), None)
+    if not cue:
+        return None
+    results = tool_results(messages)
+    edited = [text for name, text in results if name == "selection_edit"]
+    if edited:
+        result = json.loads(edited[-1])
+        if not result.get("ok"):
+            return None, f"The edit did not apply: {result.get('error')}", None
+        also = ", ".join(result.get("also_changed") or []) or "nothing else"
+        return None, f"Edited v{result['from']} -> v{result['version']}; also changed: {also}.", None
+    read = [text for name, text in results if name == "get_selection"]
+    block = read[-1] if read else None
+    if block is None and "```selection" in user:
+        block = user.split("```selection", 1)[1]
+    if block is None:
+        if "call get_selection" in user and find_tool(body, "get_selection"):
+            return None, None, ("get_selection", {})
+        what = "bigger" if cue == "sel-e2e-bigger" else "that"
+        return None, f"{what} - which part do you mean?", None
+    if block.startswith("Nothing is selected"):
+        return None, "Nothing is selected - which part do you mean?", None
+    version = re.search(r"^selected: .* v(\d+)$", block, re.M)
+    target = re.search(r"^target: (\S+)$", block, re.M)
+    args = {"base_version": int(version.group(1)) if version else 1, "edits": selection_edits(cue, block)}
+    if target:
+        args["target"] = target.group(1)
+    if not find_tool(body, "selection_edit"):
+        return None, "No selection_edit tool.", None
+    return None, None, ("selection_edit", args)
+
+
 def user_texts(messages):
     return [text_of(m.get("content")) for m in messages or [] if m.get("role") == "user"]
 
@@ -712,6 +800,10 @@ def reply_plan(body):
                 )
         return None, f"Photo edited: {tool_results[-1]}", None
 
+    selection = selection_plan(body, messages, user)
+    if selection is not None:
+        return selection
+
     if after_tool_result(messages):
         return None, "Tool finished: e2e tool result received.", None
 
@@ -740,6 +832,9 @@ def reply_plan(body):
 
     if "e2e-mermaid" in low:
         return None, mermaid_reply(), None
+
+    if "e2e-sequence" in low:
+        return None, sequence_reply(), None
 
     if "e2e-reason" in low:
         return "Thinking about the e2e request step by step.", "Reasoned answer: 42.", None
