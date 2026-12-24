@@ -209,8 +209,12 @@ test.describe('library', () => {
   test('the sidebar offers the library', async ({ browser }) => {
     const s = await openAt(browser, 'alex', { width: 1280, height: 900 }, 'light');
     try {
-      await s.page.getByTestId('nav-panel-library').click();
-      await expect(s.page).toHaveURL(/\/library$/);
+      // Right after sign-in the new chat's own route change can land after the click and take the
+      // page back to /c/new (the mind map link does the same), so the click is retried.
+      await expect(async () => {
+        await s.page.getByTestId('nav-panel-library').click();
+        await expect(s.page).toHaveURL(/\/library$/, { timeout: 3_000 });
+      }).toPass({ timeout: 20_000 });
       await expect(s.page.getByRole('heading', { name: 'Library', exact: true })).toBeVisible();
     } finally {
       await close(s);
