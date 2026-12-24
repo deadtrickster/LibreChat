@@ -205,6 +205,22 @@ describe('gestures on a selectable surface', () => {
     expect(screen.queryByTestId('selection-bar')).not.toBeInTheDocument();
   });
 
+  it('S13: a selection the letibot session cannot keep says it goes as text only', async () => {
+    /* The chat's own read says so; the person's writes keep the mark. */
+    server = { v: 1, rev: 0, entries: [], textOnly: true };
+    jest.mocked(dataService.putSelection).mockImplementation(async (_c, entries) => {
+      server = { v: 1, rev: server.rev + 1, entries, textOnly: true };
+      return server;
+    });
+    const { node, paths } = await renderLoaded();
+    expect(screen.queryByTestId('selection-chip-text-only')).not.toBeInTheDocument();
+    fireEvent.click(node('node/A'));
+    await waitFor(() => expect(paths()).toBe('node/A'));
+    expect(await screen.findByTestId('selection-chip-text-only')).toHaveTextContent(
+      'com_ui_selection_text_only',
+    );
+  });
+
   it('S11: a pan that ends on a node does not select it', () => {
     const { node, paths } = renderSurface();
     fireEvent.pointerDown(node('node/A'), { pointerType: 'mouse', clientX: 0, clientY: 0 });

@@ -76,6 +76,8 @@ export interface TSelection {
   v: 1;
   rev: number;
   entries: SelectionEntry[];
+  /** The letibot session cannot read it on its own: it goes with the message as words only. */
+  textOnly?: boolean;
 }
 
 export const EMPTY_SELECTION: TSelection = { v: 1, rev: 0, entries: [] };
