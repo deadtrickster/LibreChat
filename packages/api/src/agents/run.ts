@@ -2369,6 +2369,7 @@ export async function createRun({
   activityPhase,
   eventActorCheckpointing = false,
   hitlCapable = false,
+  askUserQuestionDefaultOn = true,
   resolvedToolApprovalHooks,
   toolApprovalStorage,
   reviewedToolApprovals,
@@ -2520,6 +2521,8 @@ export async function createRun({
    * blocks `ask` decisions rather than pausing a run with no resume surface.
    */
   hitlCapable?: boolean;
+  /** Offer `ask_user_question` to every top-level agent; scheduled fires leave it off (no one to ask). */
+  askUserQuestionDefaultOn?: boolean;
   /**
    * Request-scoped approval hooks already resolved by the scheduled-run admission guard.
    * Reuse them here so a context-aware factory is evaluated exactly once for the run.
@@ -2813,7 +2816,13 @@ export async function createRun({
      */
     let tools = agent.tools;
     let graphTools: GenericTool[] | undefined;
-    if (agentRequestsAskUserQuestion(agent)) {
+    /** Every interactive top-level agent can ask the person by default; the admin kill switch
+     * (`filteredTools`/`includedTools`) still turns it off for the whole deployment. Scheduled
+     * fires pass `askUserQuestionDefaultOn: false`, so only a declared ask tool rides along. */
+    const asked = agentRequestsAskUserQuestion(agent);
+    const offersAsk =
+      hitlCapable && !isSubagent && !askToolAdminDisabled && (askUserQuestionDefaultOn || asked);
+    if (offersAsk || asked) {
       tools = tools?.filter(
         (tool) => (tool as { name?: string } | undefined)?.name !== ASK_USER_QUESTION_TOOL_NAME,
       );
@@ -2822,7 +2831,7 @@ export async function createRun({
         toolRegistry = new Map(toolRegistry);
         toolRegistry.delete(ASK_USER_QUESTION_TOOL_NAME);
       }
-      if (hitlCapable && !isSubagent && !askToolAdminDisabled) {
+      if (offersAsk) {
         graphTools = [
           createAskUserQuestionTool(toolInputValidationErrors) as unknown as GenericTool,
         ];
@@ -3153,7 +3162,12 @@ export async function createRun({
    * persists when a run actually pauses, so attaching it is near-zero overhead.
    */
   const asksUserQuestions =
-    hitlCapable && !askToolAdminDisabled && agents.some(agentRequestsAskUserQuestion);
+    hitlCapable &&
+    !askToolAdminDisabled &&
+    agents.some(
+      (agent) =>
+        agent != null && (askUserQuestionDefaultOn ? true : agentRequestsAskUserQuestion(agent)),
+    );
   if (hitl || asksUserQuestions || eventActorCheckpointing) {
     const checkpointer = await getAgentCheckpointer(
       agentsEndpointConfig?.checkpointer,

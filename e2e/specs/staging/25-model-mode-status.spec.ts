@@ -133,7 +133,7 @@ test('the header chips and the status bar tell the truth about a letibot session
   await expect
     .poll(() => sessionCalls(mock, 'mode'), { message: 'the mode change reached head-api' })
     .toHaveLength(1);
-  const dock = page.getByTestId('letibot-card-dock');
+  const dock = page.getByTestId('card-dock');
   await expect(dock).toBeVisible();
   await expect(dock).toHaveAttribute('data-req-id', CONSENT);
   await shot(page, testInfo, 'mode-consent-1440x900-light');
@@ -204,7 +204,7 @@ test('the header chips and the status bar tell the truth about a letibot session
   );
 
   // (g) The consent card is answered only by an act on the card.
-  await page.getByTestId('letibot-choice-1').click();
+  await page.getByTestId('card-choice-1').click();
   await expect
     .poll(async () => (await answersOf(mock)).length, {
       message: 'the consent answer reached head-api',

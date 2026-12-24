@@ -1,7 +1,6 @@
 import { createElement, createContext, useContext } from 'react';
 import { atomFamily } from 'jotai/utils';
-import { atom, useAtomValue } from 'jotai';
-import { Constants } from 'librechat-data-provider';
+import { atom } from 'jotai';
 import type { Agents, TEphemeralAgent, TMessage } from 'librechat-data-provider';
 import type { ReactNode } from 'react';
 import type { Family } from './steer/family';
@@ -16,33 +15,6 @@ import type { Family } from './steer/family';
 export const pendingApprovalActionFamily: Family<Agents.PendingAction | null> = atomFamily(
   (_conversationId: string) => atom<Agents.PendingAction | null>(null),
 );
-
-/** Whether the composer's review panel is expanded for one conversation. */
-export const approvalPanelOpenFamily: Family<boolean> = atomFamily((_conversationId: string) =>
-  atom(false),
-);
-
-/**
- * True while the composer's review panel is open on this tool-approval action.
- * The panel then owns the decisions and the batch submit, and it overlays the
- * tail of the thread where the live approval card sits, so the thread card
- * steps back to a record of the request until the panel is collapsed.
- * Without a conversation there is no composer, so nothing is presented there.
- */
-export function useComposerPresentsApproval(
-  conversationId: string | null | undefined,
-  actionId: string,
-): boolean {
-  const key = conversationId ?? Constants.NEW_CONVO;
-  const pendingAction = useAtomValue(pendingApprovalActionFamily(key));
-  const open = useAtomValue(approvalPanelOpenFamily(key));
-  return (
-    conversationId != null &&
-    open &&
-    pendingAction?.actionId === actionId &&
-    pendingAction.payload.type === 'tool_approval'
-  );
-}
 
 /** Fields the ordinary chat resume sends so the server can rebuild the paused agent. */
 export interface ApprovalResumeFields {
@@ -78,7 +50,7 @@ export interface ApprovalResumeHost {
   submitToolApproval: (
     body: ApprovalResumeFields & {
       actionId: string;
-      decisions: Agents.ToolApprovalResolution[];
+      decisions: Agents.ToolApprovalWireResolution[];
     },
     callbacks: ApprovalResumeCallbacks,
   ) => void;

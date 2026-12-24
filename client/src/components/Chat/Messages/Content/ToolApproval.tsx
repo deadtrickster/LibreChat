@@ -1,15 +1,7 @@
-import { useId, useContext, useEffect, useMemo } from 'react';
+import { useId, useEffect, useMemo } from 'react';
 import { Button, TextareaAutosize } from '@librechat/client';
-import { useComposerPresentsApproval, useOptionalChatSurface } from '@librechat/chat/react';
-import {
-  X,
-  Check,
-  Pencil,
-  CheckCheck,
-  MessageSquare,
-  ShieldQuestion,
-  TriangleAlert,
-} from 'lucide-react';
+import { useOptionalChatSurface } from '@librechat/chat/react';
+import { X, Check, Pencil, CheckCheck, MessageSquare, TriangleAlert } from 'lucide-react';
 import {
   isReboundSubmitChord,
   resolveComposerKeyDown,
@@ -24,7 +16,6 @@ import type { TranslationKeys } from '~/hooks';
 import { useApprovalContext, useResumeSubmit } from './ApprovalContext';
 import { cn, forceResize, insertTextAtCursor, logger } from '~/utils';
 import { NO_HOST_BINDINGS } from '~/hooks/Input/useComposerBindings';
-import { ChatContext } from '~/Providers/ChatContext';
 import { useLocalize } from '~/hooks';
 
 /**
@@ -88,22 +79,18 @@ function seedArgs(args: string | Record<string, unknown> | undefined): string {
  * Renders approve / reject / edit / respond controls for a paused tool call,
  * scoped to the decisions the server allows. Records its decision in the
  * batch {@link useApprovalContext}; the lead card additionally renders the
- * single submit button covering every paused call in the action. While the
- * composer's review panel is open on the same action, a thread card renders
- * only the record of the request: the panel owns the decisions and the submit,
- * and it overlays the tail of the thread where this card sits.
+ * single submit button covering every paused call in the action. A chat draws
+ * its paused calls with the shared approval card instead; this panel is the
+ * response review page's.
  */
 export default function ToolApproval({
   approval,
   toolCallId,
   args,
-  surface = 'thread',
 }: {
   approval: NonNullable<Agents.ToolCall['approval']>;
   toolCallId: string;
   args: string | Record<string, unknown> | undefined;
-  /** The composer panel owns one batch submit; thread cards keep the lead button. */
-  surface?: 'thread' | 'composer';
 }) {
   const localize = useLocalize();
   const invalidJsonId = useId();
@@ -121,9 +108,6 @@ export default function ToolApproval({
     storage: 'com_ui_tool_approval_storage_unavailable',
     background: 'com_ui_tool_approval_background_unavailable',
   };
-  const conversationId = useContext(ChatContext)?.conversation?.conversationId;
-  const composerPresents = useComposerPresentsApproval(conversationId, actionId);
-  const deferToComposer = surface === 'thread' && composerPresents;
   const canAllowAlways = approval.allow_always === true && allowedDecisions.includes('approve');
   const {
     registerToolCall,
@@ -349,22 +333,6 @@ export default function ToolApproval({
     return null;
   }
 
-  if (deferToComposer) {
-    return (
-      <div
-        className="border-border-light bg-surface-secondary my-2 flex w-full flex-col gap-2 rounded-lg border p-3"
-        data-testid="tool-approval"
-        data-tool-call-id={toolCallId}
-      >
-        {descriptionNode}
-        <p className="text-text-secondary flex items-center gap-1.5 text-xs">
-          <ShieldQuestion className="size-4 shrink-0" aria-hidden="true" />
-          {localize('com_ui_approval_review_in_composer')}
-        </p>
-      </div>
-    );
-  }
-
   return (
     <div
       className="border-border-light bg-surface-secondary my-2 flex w-full flex-col gap-2 rounded-lg border p-3"
@@ -485,7 +453,7 @@ export default function ToolApproval({
         />
       )}
 
-      {surface === 'thread' && isLead && (
+      {isLead && (
         <div className="mt-1 flex items-center gap-3">
           <Button
             size="sm"

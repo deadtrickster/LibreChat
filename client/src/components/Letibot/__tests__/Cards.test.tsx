@@ -82,23 +82,23 @@ beforeEach(() => {
 
 test('a sidebar row shows the open-card count of its conversation', () => {
   renderRoute('/c/other', <LetibotCardBadge conversationId="c-artifacts" />, WAITING);
-  const badge = screen.getByTestId('letibot-card-badge');
+  const badge = screen.getByTestId('card-badge');
   expect(badge).toHaveTextContent('2');
   expect(badge).toHaveAttribute('data-count', '2');
 });
 
 test('a row with no open cards shows no badge', () => {
   renderRoute('/c/other', <LetibotCardBadge conversationId="c-other" />, WAITING);
-  expect(screen.queryByTestId('letibot-card-badge')).toBeNull();
+  expect(screen.queryByTestId('card-badge')).toBeNull();
 });
 
 test('the island names the waiting conversation and opens it with the dock shown', async () => {
   localStorage.setItem(letibotCardsHiddenKey('c-artifacts'), '1');
   renderRoute('/c/other', <LetibotCardIsland />, WAITING);
-  const island = await screen.findByTestId('letibot-card-island');
+  const island = await screen.findByTestId('card-island');
   expect(island).toHaveTextContent('2 cards in artifacts');
 
-  fireEvent.click(screen.getByTestId('letibot-card-island-open'));
+  fireEvent.click(screen.getByTestId('card-island-open'));
   await waitFor(() => expect(screen.getByTestId('route')).toHaveTextContent('/c/c-artifacts'));
   expect(localStorage.getItem(letibotCardsHiddenKey('c-artifacts'))).toBeNull();
 });
@@ -111,14 +111,14 @@ test('cards in the conversation on screen do not raise the island', () => {
     ],
   };
   renderRoute('/c/c-here', <LetibotCardIsland />, here);
-  expect(screen.queryByTestId('letibot-card-island')).toBeNull();
+  expect(screen.queryByTestId('card-island')).toBeNull();
 });
 
 test('dismissing the island lasts until another card arrives there', async () => {
   const { unmount } = renderRoute('/c/other', <LetibotCardIsland />, WAITING);
-  await screen.findByTestId('letibot-card-island');
-  fireEvent.click(screen.getByTestId('letibot-card-island-dismiss'));
-  expect(screen.queryByTestId('letibot-card-island')).toBeNull();
+  await screen.findByTestId('card-island');
+  fireEvent.click(screen.getByTestId('card-island-dismiss'));
+  expect(screen.queryByTestId('card-island')).toBeNull();
   unmount();
 
   const more: LetibotOpenCards = {
@@ -132,9 +132,7 @@ test('dismissing the island lasts until another card arrives there', async () =>
     ],
   };
   renderRoute('/c/other', <LetibotCardIsland />, more);
-  expect(await screen.findByTestId('letibot-card-island')).toHaveTextContent(
-    '3 cards in artifacts',
-  );
+  expect(await screen.findByTestId('card-island')).toHaveTextContent('3 cards in artifacts');
 });
 
 test('the layer reads the open-card summary once and publishes it to the badge', async () => {
@@ -143,8 +141,6 @@ test('the layer reads the open-card summary once and publishes it to the badge',
   await waitFor(() =>
     expect(mockGet).toHaveBeenCalledWith(expect.stringContaining('/api/letibot/cards/open')),
   );
-  expect(await screen.findByTestId('letibot-card-island')).toHaveTextContent(
-    '2 cards in artifacts',
-  );
+  expect(await screen.findByTestId('card-island')).toHaveTextContent('2 cards in artifacts');
   expect(mockEvents).toHaveBeenCalledWith(true);
 });

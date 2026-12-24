@@ -68,7 +68,7 @@ async function chatHoldingACard(alex: Session, mock: APIRequestContext): Promise
     },
   });
   await openChat(alex, id, true);
-  await expect(alex.page.getByTestId('letibot-card-dock')).toBeVisible();
+  await expect(alex.page.getByTestId('card-dock')).toBeVisible();
   return id;
 }
 
@@ -107,11 +107,11 @@ for (const [viewport, size] of Object.entries(VIEWPORTS)) {
         const id = await chatHoldingACard(alex, mock);
         const answeredAt = Date.now() / 1000 - 1;
 
-        await alex.page.getByTestId('letibot-choice-1').click();
+        await alex.page.getByTestId('card-choice-1').click();
         await shot(alex.page, `follow-answer-${viewport}-${theme}`);
 
         // The card is answered and gone, and the turn that asked it keeps talking in this chat.
-        await expect(alex.page.getByTestId('letibot-card-dock')).toHaveCount(0);
+        await expect(alex.page.getByTestId('card-dock')).toHaveCount(0);
         await expectMessage(alex.page, FOLLOW_TEXT);
         await shot(alex.page, `follow-done-${viewport}-${theme}`);
 

@@ -147,7 +147,7 @@ test('the permission points come from head-api with what each one lets through',
   await expect
     .poll(() => sessionCalls(mock, 'mode', mark), { message: 'the second change reached head-api' })
     .toHaveLength(2);
-  const dock = page.getByTestId('letibot-card-dock');
+  const dock = page.getByTestId('card-dock');
   await expect(dock).toBeVisible();
   await expect(dock).toHaveAttribute('data-req-id', CONSENT);
   await expect(page.getByTestId('letibot-mode-chip')).toHaveText('Writes allowed');

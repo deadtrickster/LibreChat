@@ -68,7 +68,14 @@ const TWELVE = 'alpha beta gamma delta epsilon zeta eta theta iota kappa lambda 
   .split(' ')
   .map((name, i) => `Option ${i + 1} of twelve: ${name}`);
 
-type Card = { req_id: string; title: string; body: string; choices: string[] };
+type Card = {
+  req_id: string;
+  title: string;
+  body: string;
+  choices: (string | { index: number; label: string; kind?: string; rule?: string })[];
+  kind?: string;
+  free_reply?: boolean;
+};
 const card = (req_id: string, title: string, body: string, choices: string[]): Card => ({
   req_id,
   title,
@@ -81,6 +88,24 @@ const SHORT_CARD = card(
   'Which database should the e2e migration target?',
   ['postgres', 'sqlite'],
 );
+/** A permission card whose always-allow rung writes a rule too long for any phone line. */
+const PERMISSION_CARD: Card = {
+  req_id: 'req-perm',
+  kind: 'permission',
+  title: 'bash wants to run a command in the release workspace',
+  body: CODE_LINE_300,
+  choices: [
+    { index: 1, label: 'Yes' },
+    {
+      index: 2,
+      label: 'Yes, and always allow commands like this one',
+      kind: 'allow_always',
+      rule: `bash:${CODE_LINE_300.slice(0, 120)}*`,
+    },
+    { index: 3, label: 'No' },
+  ],
+  free_reply: true,
+};
 const THREE_CARDS: Card[] = [
   SHORT_CARD,
   card('req-2', 'Second question from the session', 'Which port?', ['5432', '6432', '7432']),
@@ -207,12 +232,14 @@ type Seats = {
   mediaFiles: string;
   mediaPictures: string;
   mediaErrors: string;
+  nativeApproval: string;
+  nativeValue: string;
 };
 
 const header = (page: Page) => page.locator('[data-chat-pane-portal="0"] > div').first();
 const composer = (page: Page) => page.getByTestId('composer-surface').first();
-const dock = (page: Page) => page.getByTestId('letibot-card-dock');
-const island = (page: Page) => page.getByTestId('letibot-card-island');
+const dock = (page: Page) => page.getByTestId('card-dock');
+const island = (page: Page) => page.getByTestId('card-island');
 const chatLayers = (page: Page) => [header(page), island(page), dock(page), composer(page)];
 
 /** Open (or close) the one tool row's output; the row's click toggles it. */
@@ -538,9 +565,21 @@ const FEATURES: Feature[] = [
     live: true,
     cards: { [DOCK]: THREE_CARDS },
     arrange: async (page) => {
-      await page.getByTestId('letibot-card-hide').click();
+      await page.getByTestId('card-hide').click();
     },
-    surface: (page) => page.getByTestId('letibot-card-pill'),
+    surface: (page) => page.getByTestId('card-pill'),
+    layers: chatLayers,
+  },
+  {
+    id: 'dock-collapsed',
+    chat: 'line',
+    live: true,
+    cards: { [DOCK]: THREE_CARDS },
+    arrange: async (page) => {
+      await page.getByTestId('card-collapse').click();
+      await expect(page.getByTestId('card-dock')).toHaveAttribute('data-collapsed', 'true');
+    },
+    surface: dock,
     layers: chatLayers,
   },
   {
@@ -549,6 +588,56 @@ const FEATURES: Feature[] = [
     live: true,
     cards: {},
     surface: composer,
+    layers: chatLayers,
+  },
+  {
+    id: 'approval-pinned',
+    chat: 'nativeApproval',
+    surface: dock,
+    layers: chatLayers,
+  },
+  {
+    id: 'approval-edit-open',
+    chat: 'nativeApproval',
+    arrange: async (page) => {
+      await dock(page).locator('[data-testid^="card-choice-"]', { hasText: 'Edit' }).click();
+      await expect(page.getByTestId('card-edit-input')).toBeVisible();
+    },
+    surface: dock,
+    layers: chatLayers,
+  },
+  {
+    id: 'approval-collapsed',
+    chat: 'nativeApproval',
+    arrange: async (page) => {
+      await page.getByTestId('card-collapse').click();
+      await expect(dock(page)).toHaveAttribute('data-collapsed', 'true');
+    },
+    surface: dock,
+    layers: chatLayers,
+  },
+  {
+    id: 'approval-line',
+    chat: 'nativeApproval',
+    surface: (page) => page.locator('[data-testid="card"][data-card-kind="permission"]').last(),
+    layers: chatLayers,
+  },
+  {
+    id: 'approval-value',
+    chat: 'nativeValue',
+    surface: dock,
+    layers: chatLayers,
+  },
+  {
+    id: 'approval-remote-rule',
+    chat: 'line',
+    live: true,
+    cards: { [DOCK]: [PERMISSION_CARD] },
+    arrange: async (page) => {
+      await dock(page).getByTestId('card-choice-2').click();
+      await expect(page.getByTestId('card-rule-input')).toBeVisible();
+    },
+    surface: dock,
     layers: chatLayers,
   },
   {
@@ -570,7 +659,7 @@ const FEATURES: Feature[] = [
     chat: 'line',
     live: true,
     cards: { [DOCK]: [card('req-e2e-1', TITLE_200, BODY_200, ['postgres', 'sqlite'])] },
-    surface: (page) => page.getByTestId('letibot-card').last(),
+    surface: (page) => page.getByTestId('card').last(),
     layers: chatLayers,
   },
   {
@@ -909,14 +998,23 @@ const letibotKey = async (api: APIRequestContext) => {
   expect(key.ok(), `store key: ${key.status()}`).toBeTruthy();
 };
 
+/** A native chat with the probe agent, left paused on the call the prompt asks for. */
+async function nativePause(s: Session, agent: string, prompt: string): Promise<string> {
+  await s.page.goto(`/c/new?agent_id=${agent}`);
+  await expect(s.page.getByTestId('text-input')).toBeVisible();
+  await send(s.page, prompt);
+  await s.page.waitForURL(/\/c\/(?!new)[^/?#]+/, { timeout: 60_000 });
+  await expect(dock(s.page)).toBeVisible({ timeout: 60_000 });
+  return conversationId(s.page);
+}
+
 /** The chats survive worker restarts through this file: a failing test starts the next worker. */
 const SEATS_FILE = path.join(process.env.E2E_REPORT_DIR ?? os.tmpdir(), 'reflow-seats.json');
 let seats: Seats | null = null;
 
 test.beforeAll(async ({ browser }) => {
-  /* Nineteen chats, one turn each on a cold stack: the hook's own timeout, not a test's, since the
-     default 120 s ran out on the last of them. */
-  test.setTimeout(300_000);
+  /* Every chat a full turn on a cold stack: the hook's own timeout, not a test's. */
+  test.setTimeout(600_000);
   const mock = await pwRequest.newContext({ baseURL: MOCK });
   const { api } = await apiAs('alex');
   const saved = fs.existsSync(SEATS_FILE)
@@ -925,7 +1023,7 @@ test.beforeAll(async ({ browser }) => {
   const existing: APIResponse[] = saved
     ? await Promise.all(Object.values(saved).map((id) => api.get(`/api/convos/${id}`)))
     : [];
-  if (saved && existing.length === 19 && existing.every((res) => res.ok())) {
+  if (saved && existing.length === 22 && existing.every((res) => res.ok())) {
     seats = saved;
     return;
   }
@@ -1089,6 +1187,12 @@ test.beforeAll(async ({ browser }) => {
     'e2e-media-errors',
     'report.pdf written',
   );
+
+  // Two native chats paused on the probe agent's calls: one approval, one that needs a value. A
+  // pause stays open until answered, so every row reloads the same waiting card.
+  const probe = await agentId(s, 'Approval Probe');
+  made.nativeApproval = await nativePause(s, probe, 'e2e-approve reflow row');
+  made.nativeValue = await nativePause(s, probe, 'e2e-approve-secret reflow row');
 
   await seed(mock, {});
   seats = made as Seats;

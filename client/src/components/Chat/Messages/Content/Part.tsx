@@ -10,6 +10,7 @@ import {
   getAskUserQuestionPart,
   getActivityLabelPart,
   getActivityLabelText,
+  isAnsweredAskUserQuestionPart,
 } from '@librechat/chat';
 import {
   Tools,
@@ -17,6 +18,7 @@ import {
   ContentTypes,
   ToolCallTypes,
   imageGenTools,
+  isCardContentPart,
   isOpaqueReasoning,
   isImageVisionTool,
   hasToolCallPreview,
@@ -56,9 +58,8 @@ import { getCachedPreview, getPartKeyIndex } from '~/utils';
 import BackgroundTaskCall from './Parts/BackgroundTaskCall';
 import { isError } from './ToolOutput/OutputRenderer';
 import { ErrorMessage } from './MessageContent';
-import AskUserQuestion from './AskUserQuestion';
+import { ApprovalCardLine, CardPartLine, NativeAskCardLine } from './Card/CardPart';
 import RetrievalCall from './RetrievalCall';
-import ToolApproval from './ToolApproval';
 import AgentHandoff from './AgentHandoff';
 import CodeAnalyze from './CodeAnalyze';
 import WebSearch from './WebSearch';
@@ -444,10 +445,9 @@ function PreparedTool({
 }
 
 /**
- * Render approval controls for ANY paused agent tool, not just the generic
- * card, so a HITL policy that gates a specialized tool (bash, code, file…)
- * still surfaces approve/reject/edit/respond. Only while the call is unresolved
- * (no output yet).
+ * Any paused agent tool, not just the generic card, carries the approval card's line, so a policy
+ * that gates a specialized tool (bash, code, file…) still reaches the pinned card that decides it.
+ * Only while the call is unresolved (no output yet).
  */
 const wrapTool = (card: ReactNode, { toolCall, isSubmitting }: ToolRenderProps) => {
   const preparedCard = (
@@ -459,7 +459,7 @@ const wrapTool = (card: ReactNode, { toolCall, isSubmitting }: ToolRenderProps) 
     return (
       <>
         {preparedCard}
-        <ToolApproval
+        <ApprovalCardLine
           approval={toolCall.approval}
           toolCallId={toolCall.id ?? ''}
           args={toolCall.args}
@@ -598,15 +598,18 @@ const renderers: PartRenderers = {
       return undefined;
     }
     return (
-      <AskUserQuestion
+      <NativeAskCardLine
         key={askUserQuestion.ask_user_question.actionId}
         actionId={askUserQuestion.ask_user_question.actionId}
         question={askUserQuestion.ask_user_question.question}
         questions={askUserQuestion.ask_user_question.questions}
+        answered={isAnsweredAskUserQuestionPart(part)}
       />
     );
   },
   parts: {
+    [ContentTypes.CARD]: ({ part }) =>
+      isCardContentPart(part) ? <CardPartLine part={part} /> : null,
     [ContentTypes.STEER]: ({ part, isSubmitting }) => (
       <SteerPart
         steer={part[ContentTypes.STEER]}
