@@ -13,7 +13,7 @@ const STALL = {
   level: 'warn' as const,
   text: 'The provider has not answered for 90 s.',
   kind: 'stall',
-  sinceMs: 1_000_000,
+  sinceMs: 1_760_000_000_000,
   model: 'e2e-session@staging',
 };
 
@@ -39,7 +39,7 @@ describe('sinceLabel', () => {
 
 describe('noticeTitle and noticeKey', () => {
   it('names what the notice is about, how long it has stood and which model it names', () => {
-    expect(noticeTitle(STALL, 1_000_000 + 5 * 60_000)).toBe(
+    expect(noticeTitle(STALL, STALL.sinceMs + 5 * 60_000)).toBe(
       'stall · since 5m · e2e-session@staging',
     );
     expect(noticeTitle({ level: 'info', text: 'x' })).toBe('');
@@ -48,8 +48,23 @@ describe('noticeTitle and noticeKey', () => {
   it('keys the same notice across polls, so a dismissed one stays hidden', () => {
     const a = noticeKey(STALL);
     expect(noticeKey({ ...STALL })).toBe(a);
-    expect(noticeKey({ ...STALL, sinceMs: STALL.sinceMs + 1 })).not.toBe(a);
+    /* A start counted back from an age moves by a poll's latency: the same notice still. */
+    expect(noticeKey({ ...STALL, sinceMs: STALL.sinceMs + 250 })).toBe(a);
+    expect(noticeKey({ ...STALL, sinceMs: STALL.sinceMs + 10 * 60_000 })).not.toBe(a);
     expect(noticeKey({ ...STALL, text: 'Something else.' })).not.toBe(a);
+  });
+});
+
+describe('a start that is no time', () => {
+  it('says no since for a zero, an age or a missing start', () => {
+    for (const sinceMs of [0, 120_000, undefined]) {
+      const { unmount } = render(
+        <Notice {...STALL} sinceMs={sinceMs} now={STALL.sinceMs} placement="pinned" />,
+      );
+      expect(screen.queryByTestId('notice-since')).toBeNull();
+      unmount();
+    }
+    expect(noticeTitle({ ...STALL, sinceMs: 0 })).toBe('stall · e2e-session@staging');
   });
 });
 

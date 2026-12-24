@@ -827,6 +827,20 @@ describe('notices', () => {
     expect(streamParts(chunks(content, 6))).toEqual(mapped);
   });
 
+  it('counts an age back from when the stream arrived, and drops it from stored text', () => {
+    const aged = { ...notice, since_ms: 90_000 };
+    const content = `${fence('notice', aged)}\n`;
+    const live = mapLetibotContent(content, { ...OPTIONS, receivedAt: 1_800_000_000_000 });
+    expect(live.parts[0]).toMatchObject({ notice: { sinceMs: 1_800_000_000_000 - 90_000 } });
+    const stored = mapLetibotContent(content, OPTIONS);
+    expect(stored.parts[0]).not.toHaveProperty('notice.sinceMs');
+    const zero = mapLetibotContent(`${fence('notice', { ...notice, since_ms: 0 })}\n`, {
+      ...OPTIONS,
+      receivedAt: 1_800_000_000_000,
+    });
+    expect(zero.parts[0]).not.toHaveProperty('notice.sinceMs');
+  });
+
   it('reads a level it does not know as info', () => {
     const [part] = mapLetibotContent(
       `${fence('notice', { ...notice, level: 'loud' })}\n`,

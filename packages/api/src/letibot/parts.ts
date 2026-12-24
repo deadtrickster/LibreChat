@@ -13,6 +13,7 @@ import {
   ToolCallTypes,
   letibotMediaAttachment,
   normalizeServerName,
+  noticeSinceMs,
 } from 'librechat-data-provider';
 import type {
   CardChoice,
@@ -50,6 +51,9 @@ export type LetibotMapperOptions = {
   /** The conversation's endpoint and model: the session a media attachment reads its item from. */
   endpoint?: string;
   model?: string;
+  /** When a live stream's bytes arrived: a notice's age is counted back from it. Stored text has
+   *  none, and its notices carry no "since". */
+  receivedAt?: number;
 };
 
 /** One line of a structured per-file diff, as the fence carries it. */
@@ -650,14 +654,15 @@ function cardPart(
   };
 }
 
-function noticePart(notice: NoticeContract): LetibotNoticePart {
+function noticePart(notice: NoticeContract, receivedAt?: number): LetibotNoticePart {
+  const sinceMs = noticeSinceMs(notice.since_ms, receivedAt);
   return {
     type: ContentTypes.NOTICE,
     notice: {
       level: notice.level,
       text: notice.text,
       ...(notice.kind ? { kind: notice.kind } : {}),
-      ...(notice.since_ms > 0 ? { sinceMs: notice.since_ms } : {}),
+      ...(sinceMs != null ? { sinceMs } : {}),
       ...(notice.model ? { model: notice.model } : {}),
     },
   };
@@ -814,7 +819,7 @@ function createTransform(options: LetibotMapperOptions) {
     if (open.tag === 'notice') {
       const notice = noticeContract(parsed);
       if (notice) {
-        events.push({ type: 'part', part: noticePart(notice) });
+        events.push({ type: 'part', part: noticePart(notice, options.receivedAt) });
       }
       // A notice carries no readable fallback of its own, so the stream is prose again at once.
       enterPost({ readable: notice !== null, legacy: null });
