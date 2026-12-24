@@ -643,3 +643,25 @@ The first reflow run on the image before the last fixes found four rows that the
 `md-tool-row` drew the payload panel's source instead of the rendered note, `header` showed one
 letter per session chip at 1440 and 1920 once the priority chip made four, the phone header's new
 chat and overflow buttons were 36px, and the About credit link was 32px tall.
+
+## rc-34c gate (`v0.8.9-34c`, -34a plus seven folds)
+
+Image from `50366f4a53`. No new red cell: every red below is red on `v0.8.9-34a` too, rerun there on a
+fresh stack with -34a specs.
+
+- `header` at 320x640: the chat title is 32px, under 40. Same 32px on -34a. It passed on rc-32, so
+  rc-33's title-first truncation is the likely cause.
+- `diff-card` and `media-files` at 320x640 and 1440x900: the surface never shows
+  (`letibot-tool-diffs`, `tool-attachments`). Same on -34a. Left out of the later runs.
+- `dock-0-cards` at 320x640 is rc-30's baseline phone taps cell. `brand-empty-chat` (92) at the three
+  phones is the same 36px composer button, and is red on the brand branch alone too.
+
+The 90-reflow hook builds 19 chats in `beforeAll`. A failed test restarts the worker and runs the
+hook again. Under a load of 15-30 the hook timed out after a few restarts and skipped the rest of
+the file, on -34a as well. So the reflow ran one viewport per run, with the rows known red on -34a
+left out after their first measurement: every row at 320x640 (150 pass), 1024x768 (160/160) and
+844x390 (160/160), and the rows the folds touch (rooms, boards, notices, the model picker,
+session-picker, session-chips-failed) at 375, 390, 768, 1440 and 1920 (50/50 each) and at
+884x1104 (22/22). Not run this time: the other rows at those six viewports, and the phone
+`mermaid`, `mermaid-selected` and `stl-stage` cells. `93-reflow-trash` (36) and
+`94-reflow-device-login` (90) passed in the full suite.
