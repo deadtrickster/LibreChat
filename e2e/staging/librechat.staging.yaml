@@ -18,6 +18,7 @@ interface:
 mcpSettings:
   allowedAddresses:
     - 'mock:8000'
+    - 'cadmcp:8080'
 
 mcpServers:
   imagegen:
@@ -34,6 +35,15 @@ mcpServers:
     headers:
       Authorization: 'Bearer staging'
     timeout: 60000
+    requiresOAuth: false
+  cadlive:
+    type: streamable-http
+    url: http://cadmcp:8080/mcp
+    title: CAD live
+    headers:
+      Authorization: 'Bearer staging-cad'
+    # A render may spend 60 s in cad-mcp's sandbox; the MCP client timeout must outlast it.
+    timeout: 600000
     requiresOAuth: false
 
 memory:

@@ -17,8 +17,15 @@ export interface EntryGroup {
   name: string;
   entries: SelectionEntry[];
   kinds: SelectionKind[];
+  /** Each live entry's own word (`face`, `body`), when its type has one. */
+  nouns: (string | undefined)[];
   stale: boolean;
 }
+
+const bodyKeyOf = (path: string): string => {
+  const parts = path.split('/');
+  return parts[0] === 'body' && parts[1] ? parts[1] : '';
+};
 
 /** Entries grouped by the content they belong to, in first-selected order. */
 export function groupEntries(entries: SelectionEntry[], messages?: TMessage[]): EntryGroup[] {
@@ -31,7 +38,7 @@ export function groupEntries(entries: SelectionEntry[], messages?: TMessage[]): 
       const doc = getDoc(entry.ref.type, entry.ref.container, messages, local);
       const type = getSelectable(entry.ref.type);
       const name = doc && type ? type.heading(doc).name : entry.ref.type;
-      group = { key, name, entries: [], kinds: [], stale: false };
+      group = { key, name, entries: [], kinds: [], nouns: [], stale: false };
       groups.set(key, group);
     }
     group.entries.push(entry);
@@ -39,6 +46,17 @@ export function groupEntries(entries: SelectionEntry[], messages?: TMessage[]): 
       group.stale = true;
     } else {
       group.kinds.push(entry.kind);
+      group.nouns.push(entry.noun);
+    }
+  }
+  for (const group of groups.values()) {
+    /* A CAD chip names the body the selected elements sit in, not the model. */
+    if (group.entries[0]?.ref.type === 'cad' && group.entries.length > 0) {
+      const bodies = new Set(group.entries.map((entry) => bodyKeyOf(entry.ref.path)));
+      const [only] = [...bodies];
+      if (bodies.size === 1 && only) {
+        group.name = only;
+      }
     }
   }
   return [...groups.values()];
@@ -66,7 +84,9 @@ export function describeEntries(
       groups.set(key, group);
     }
     group.elements.push(
-      doc && type ? type.describe(doc, ref, detail) : { ref, kind: entry.kind, label: entry.label },
+      doc && type
+        ? { noun: entry.noun, ...type.describe(doc, ref, detail) }
+        : { ref, kind: entry.kind, noun: entry.noun, label: entry.label },
     );
   }
   return [...groups.values()];
