@@ -31,6 +31,18 @@ const STATE_LABEL: Record<LetibotSessionState, TranslationKeys> = {
   stopped: 'com_ui_letibot_session_stopped',
 };
 
+/**
+ * The box a session runs on, named as the rooms and boards lists name boxes: the head's `host` for
+ * a placed session, else the `@box` of its handle. `local` means the head's own box.
+ */
+export function sessionBox(session: LetibotSession): string {
+  if (session.host !== '' && session.host !== 'local') {
+    return session.host;
+  }
+  const at = session.model_id.lastIndexOf('@');
+  return at > 0 ? session.model_id.slice(at + 1) : '';
+}
+
 /** The refusal the panel answers by name; every other one gets the plain sentence. */
 const WAKE_FAILURE: Record<string, TranslationKeys> = {
   held_elsewhere: 'com_ui_letibot_sessions_held',
@@ -159,11 +171,12 @@ export default function LetibotSessionsPanel() {
   const groups = useMemo(() => {
     const byHost = new Map<string, LetibotSession[]>();
     for (const session of data?.sessions ?? []) {
-      const rows = byHost.get(session.host);
+      const box = sessionBox(session);
+      const rows = byHost.get(box);
       if (rows != null) {
         rows.push(session);
       } else {
-        byHost.set(session.host, [session]);
+        byHost.set(box, [session]);
       }
     }
     return [...byHost.entries()];
@@ -185,6 +198,10 @@ export default function LetibotSessionsPanel() {
       className="letibot-ident flex h-full w-full flex-col overflow-hidden pt-2"
     >
       <PanelHeader title={localize('com_ui_letibot_sessions')} titleId={headingId} />
+      {/* head-api lists only sessions with remote control on unless asked for all. */}
+      <p data-testid="letibot-sessions-hint" className="text-text-secondary px-3 pb-2 text-xs">
+        {localize('com_ui_letibot_sessions_hint')}
+      </p>
       <PanelContent
         isLoading={isLoading && endpoint !== ''}
         isEmpty={isError || (data?.sessions.length ?? 0) === 0}
@@ -200,8 +217,8 @@ export default function LetibotSessionsPanel() {
       >
         {groups.map(([host, sessions]) => (
           <section key={host} data-testid="letibot-session-group">
-            <h3 className="text-text-secondary px-2 pb-1 text-xs font-medium uppercase">
-              {host === 'local' ? localize('com_ui_letibot_sessions_local') : host}
+            <h3 className="text-text-secondary px-2 pb-1 text-xs font-medium">
+              {host === '' ? localize('com_ui_letibot_rooms_unknown_box') : host}
             </h3>
             <ul className="space-y-0.5">
               {sessions.map((session) => (

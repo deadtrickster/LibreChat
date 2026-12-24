@@ -127,7 +127,8 @@ test('the panel lists the sessions of every machine the head knows', async ({
   for (const viewport of VIEWPORTS) {
     for (const theme of THEMES) {
       const panel = await openPanel(page, viewport, theme);
-      await expect(panel.getByRole('heading', { name: 'This machine' })).toBeVisible();
+      await expect(panel.getByRole('heading', { name: 'staging', exact: true })).toBeVisible();
+      await expect(panel.getByTestId('letibot-sessions-hint')).toBeVisible();
       await expect(panel.getByRole('heading', { name: 'box1' })).toBeVisible();
       await expect(panel.getByRole('heading', { name: 'box2' })).toBeVisible();
       await expect(rowOf(panel, LIVE.id)).toContainText(LIVE.title);
