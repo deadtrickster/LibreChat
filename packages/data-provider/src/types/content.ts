@@ -323,6 +323,20 @@ export type CardQuestion = {
   otherLabel?: string;
 };
 
+/** The guard's verdict on a permission card: what it would do, who said it, and why. */
+export type CardAdvice = {
+  /** False for a rule's verdict: no model was asked. */
+  consulted: boolean;
+  /** `admit`, `refuse`, `ask` or `unavailable`. */
+  would: string;
+  by: string;
+  basis: string;
+  /** The operator's own words it relied on; empty is said out loud. */
+  cites: string[];
+  unsure: string | null;
+  latencyMs: number;
+};
+
 /**
  * One actionable card, whatever raised it. A remote card fence and a native `ask_user_question`
  * or tool approval all normalize into this, so one component draws the transcript's line and the
@@ -359,6 +373,8 @@ export type CardPayload = {
    * batch of several is decided call by call.
    */
   calls?: CardCall[];
+  /** The guard's verdict, on a remote permission card that carries one. */
+  advice?: CardAdvice;
 };
 
 export type CardContentPart = {
