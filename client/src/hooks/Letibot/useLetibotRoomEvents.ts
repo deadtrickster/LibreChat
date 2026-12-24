@@ -53,12 +53,15 @@ export default function useLetibotRoomEvents(
         method: 'GET',
         headers: { Authorization: `Bearer ${tokenRef.current}` },
       });
-      source.addEventListener('message', () => {
+      const burst = () => {
         retryMs = RETRY_MIN_MS;
         if (coalesceTimer == null) {
           coalesceTimer = setTimeout(fire, COALESCE_MS);
         }
-      });
+      };
+      source.addEventListener('message', burst);
+      /* A pin or a reaction changed on a line: the same reread as a new line. */
+      source.addEventListener('mark', burst);
       source.addEventListener('error', async (e: MessageEvent & { responseCode?: number }) => {
         source?.close();
         if (stopped || e.responseCode === 404) {

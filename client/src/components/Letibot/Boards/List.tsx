@@ -2,6 +2,8 @@ import { Skeleton } from '@librechat/client';
 import { useLocalize } from '~/hooks';
 import { todoStatusLabel } from '~/components/Letibot/Board';
 import type { LetibotSeat } from '~/data-provider/Letibot/seats';
+import { capabilityChip, capabilitySentence } from '~/data-provider/Letibot/capability';
+import SeatCapability from '../SeatCapability';
 
 /** Stands in for the rows on their way: the shape of a row, without its words. */
 export function SeatListSkeleton() {
@@ -40,12 +42,15 @@ function LiveState({ live }: { live: boolean }) {
 function SeatRow({ seat, onOpen }: { seat: LetibotSeat; onOpen: (seatId: string) => void }) {
   const localize = useLocalize();
   const rows = seat.open_rows;
+  const chip = capabilityChip(seat, Date.now());
+  const says = chip?.tone === 'warn' ? capabilitySentence(seat) : '';
   return (
     <li
       data-testid="letibot-seat-row"
       data-seat={seat.id}
       data-live={seat.live}
       data-kind={seat.kind}
+      data-can-act={seat.can_act == null ? undefined : String(seat.can_act)}
     >
       <button
         type="button"
@@ -58,6 +63,20 @@ function SeatRow({ seat, onOpen }: { seat: LetibotSeat; onOpen: (seatId: string)
           </span>
           <LiveState live={seat.live} />
         </span>
+        {chip != null && (
+          <span className="flex w-full min-w-0 items-center gap-1.5">
+            <SeatCapability seat={seat} />
+            {says !== '' && (
+              <span
+                data-testid="letibot-seat-says"
+                className="text-status-warning min-w-0 truncate text-xs"
+                title={says}
+              >
+                {says}
+              </span>
+            )}
+          </span>
+        )}
         {seat.who !== '' && seat.who !== seat.name && (
           <span
             data-testid="letibot-seat-who"
