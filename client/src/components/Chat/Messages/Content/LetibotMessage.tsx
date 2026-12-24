@@ -141,8 +141,6 @@ export default function LetibotMessage({
         content.push(
           <div key={`text-${index}`}>{renderMarkdown(segment.text, index === lastText)}</div>,
         );
-      } else if (segment.type === 'tool') {
-        // The API lifted this fence into a `tool_call` part; the text never draws it.
       } else if (segment.type === 'media') {
         const attachments = [...(mediaRun?.attachments ?? []), ...(attachmentsAt[index] ?? [])];
         const at = mediaRun?.at ?? content.length;

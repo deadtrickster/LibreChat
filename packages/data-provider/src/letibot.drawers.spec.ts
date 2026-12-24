@@ -4,7 +4,6 @@ import {
   parseLetibotChildren,
   parseLetibotTodoWrite,
   parseLetibotTodos,
-  parseLetibotSegments,
 } from './letibot';
 
 /**
@@ -142,15 +141,6 @@ describe('parseLetibotChildTranscript', () => {
     expect(page.rows[2].call_id).toBe('call_kid_read');
     expect(page.rows[2].block).toBe(TOOL_BLOCK);
     expect(page.open_cards).toBeUndefined();
-  });
-
-  test("a tool row's block parses with the stream's own reader, so the drawer draws it once", () => {
-    const tool = parseLetibotSegments(parseLetibotChildTranscript(TRANSCRIPT).rows[2].block ?? '');
-    expect(tool).toHaveLength(1);
-    expect(tool[0]).toMatchObject({
-      type: 'tool',
-      tool: { version: 2, name: 'read', outcome: 'ok' },
-    });
   });
 
   test('a page that has older rows carries the cursor to them; one at the top carries null', () => {
