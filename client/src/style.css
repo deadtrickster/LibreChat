@@ -1159,8 +1159,14 @@ html[data-drawer-nav] body {
   --tw-border-opacity: 1;
   border-color: rgb(var(--prose-quote-bar));
   border-inline-start-width: 2px;
-  line-height: 1rem;
+  font-weight: inherit;
   padding-inline-start: 1rem;
+}
+
+/* A quote the model writes already carries its own marks, so the bar alone says "quote". */
+.markdown blockquote p::before,
+.markdown blockquote p::after {
+  content: none;
 }
 
 .markdown table {
@@ -1173,6 +1179,7 @@ html[data-drawer-nav] body {
 
 .markdown th {
   background-color: rgb(var(--table-header-fill));
+  text-align: start;
   border-bottom-width: 1px;
   border-inline-start-width: 1px;
   border-top-width: 1px;
@@ -1326,7 +1333,7 @@ html {
   --tw-border-opacity: 1;
   border-color: rgb(var(--prose-quote-bar));
   border-inline-start-width: 2px;
-  line-height: 1rem;
+  font-weight: inherit;
   padding-inline-start: 1rem;
 }
 .markdown table {
@@ -1339,6 +1346,7 @@ html {
 }
 .markdown th {
   background-color: rgb(var(--table-header-fill));
+  text-align: start;
   color: rgb(var(--table-header-text));
   border-bottom-width: 1px;
   border-inline-start-width: 1px;
