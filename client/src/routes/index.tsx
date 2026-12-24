@@ -103,6 +103,10 @@ const loadChatRoute = () =>
 const loadMarketplace = () =>
   importWithRecovery(() => import('./MarketplaceV2')).then((m) => ({ Component: m.default }));
 
+/** The living-room TV screen: its own sign-in by code, so it sits outside `AuthLayout`. */
+const loadTv = () =>
+  importWithRecovery(() => import('~/tv')).then((m) => ({ Component: m.default }));
+
 const baseEl = document.querySelector('base');
 const baseHref = baseEl?.getAttribute('href') || '/';
 
@@ -152,20 +156,8 @@ export const router = createBrowserRouter(
       errorElement: <RouteErrorBoundary />,
     },
     {
-      path: 'channels/link/result',
-      lazy: () =>
-        importWithRecovery(() => import('./ChannelLinkResult')).then((m) => ({
-          Component: m.default,
-        })),
-      errorElement: <RouteErrorBoundary />,
-    },
-    {
-      /** A public link of an artifact. Outside sign-in, like a shared chat. */
-      path: 'share/artifact/:linkId',
-      lazy: () =>
-        importWithRecovery(() => import('~/components/Exhibit/public/Page')).then((m) => ({
-          Component: m.default,
-        })),
+      path: 'tv/*',
+      lazy: loadTv,
       errorElement: <RouteErrorBoundary />,
     },
     {

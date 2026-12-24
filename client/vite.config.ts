@@ -3,7 +3,7 @@ import fs from 'fs';
 import path from 'path';
 import { execFileSync } from 'child_process';
 import { constants } from 'zlib';
-import { defineConfig } from 'vite';
+import { defineConfig, transformWithOxc } from 'vite';
 import { Features } from 'lightningcss';
 import { THEME_BOOT_FILE } from 'librechat-data-provider';
 import { createRequire } from 'module';
@@ -149,6 +149,7 @@ export default defineConfig(({ command }) => ({
     themeCacheVersion(),
     bootLoadingLabels(),
     lazyChunkGuard(),
+    tvLegacyChunk(),
     copyPublicAssets(),
     VitePWA({
       /** `auto` emits a parser-blocking `<script>` at the end of `<head>`. On a slow
@@ -596,6 +597,10 @@ export default defineConfig(({ command }) => ({
                 if (normalizedId.includes('/src/polyfills/')) {
                   return 'polyfills';
                 }
+                /* The TV screen is one chunk, lowered for Chrome 83 by `tvLegacyChunk`. */
+                if (normalizedId.includes('/client/src/tv/')) {
+                  return 'tv';
+                }
                 // Keep lazy-loaded locale files in one chunk per locale.
                 const localeMatch = normalizedId.match(
                   /\/src\/locales\/([^/]+)\/translation\.json$/,
@@ -776,6 +781,30 @@ export function lazyChunkGuard(): Plugin {
           `Lazy-only libraries or modules reached by static imports at boot: ${[...new Set(leaks)].join(', ')}. ` +
             'A chunk rule in vite.config.ts probably grouped them with code the boot path imports.',
         );
+      }
+    },
+  };
+}
+
+/**
+ * The TV screen also runs in old Android WebViews (Chrome 83), so its chunk is lowered to that
+ * target while the rest of the bundle keeps the default one. `scripts/check-tv-chunk.cjs`
+ * checks the result.
+ */
+export function tvLegacyChunk(): Plugin {
+  return {
+    name: 'tv-legacy-chunk',
+    apply: 'build',
+    /* After minification, which would otherwise reintroduce syntax such as `&&=`. */
+    async generateBundle(_options, bundle) {
+      for (const output of Object.values(bundle)) {
+        if (output.type === 'chunk' && output.name === 'tv') {
+          const lowered = await transformWithOxc(output.code, output.fileName, {
+            target: 'chrome83',
+          });
+          output.code = lowered.code;
+          output.map = null;
+        }
       }
     },
   };
