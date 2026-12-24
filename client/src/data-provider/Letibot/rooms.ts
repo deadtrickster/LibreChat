@@ -55,7 +55,22 @@ export type LetibotRoomMessage = {
   to: string | null;
   thread: number | null;
   text: string;
+  /** The pictures the line carries. Absent on a line with none, and from an older head. */
+  attachments?: LetibotRoomAttachment[];
 };
+
+/** One picture a room line carries, by the sha256 id of its bytes in the coordinator's store. */
+export type LetibotRoomAttachment = {
+  id: string;
+  mime: string;
+  name: string;
+  bytes: number;
+  w?: number;
+  h?: number;
+};
+
+/** What a line names a picture by: its id, and the name the words carry as alt text. */
+export type LetibotRoomAttachmentRef = { id: string; name?: string };
 
 export type LetibotRoomsResponse = { rooms: LetibotRoom[] };
 export type LetibotRoomMessagesResponse = { messages: LetibotRoomMessage[]; last_seq: number };
@@ -116,6 +131,17 @@ export const letibotRoomMessagesUrl = (
 
 export const letibotRoomPostUrl = (room: string) =>
   `${apiBaseUrl()}/api/letibot/rooms/${encodeURIComponent(room)}/messages`;
+
+/** The room's own caps: four pictures a line, 8 MiB each. */
+export const MAX_ROOM_ATTACHMENTS = 4;
+export const MAX_ROOM_BLOB_BYTES = 8 * 1024 * 1024;
+
+export const letibotRoomBlobsUrl = (endpoint: string) =>
+  `${apiBaseUrl()}/api/letibot/rooms/blobs?endpoint=${encodeURIComponent(endpoint)}`;
+
+/** One picture's bytes. The app reads it with its own credentials (`useMediaSrc`). */
+export const letibotRoomBlobUrl = (endpoint: string, id: string) =>
+  `${apiBaseUrl()}/api/letibot/rooms/blobs/${id}?endpoint=${encodeURIComponent(endpoint)}`;
 
 /** The live stream of every line said in these rooms; the token rides in the header, never here. */
 export const letibotRoomEventsUrl = (endpoint: string) =>
@@ -189,12 +215,38 @@ export async function fetchLetibotRoomMessages(
   };
 }
 
+export type LetibotRoomLine = {
+  text: string;
+  to?: string;
+  thread?: number | null;
+  kind?: string;
+  attachments?: LetibotRoomAttachmentRef[];
+};
+
+/** Put one picture in the room's store; the answer is what a line then names. */
+export async function uploadLetibotRoomBlob(
+  endpoint: string,
+  file: Blob,
+  name: string,
+): Promise<LetibotRoomAttachment> {
+  const form = new FormData();
+  form.append('file', file, name);
+  const response: LetibotRoomAttachment = await request.postMultiPart(
+    letibotRoomBlobsUrl(endpoint),
+    form,
+  );
+  return response;
+}
+
 export async function postLetibotRoomMessage(
   endpoint: string,
   room: string,
-  line: { text: string; to?: string; thread?: number | null; kind?: string },
+  line: LetibotRoomLine,
 ): Promise<LetibotRoomPosted> {
   const body: Record<string, unknown> = { endpoint, text: line.text };
+  if (line.attachments != null && line.attachments.length > 0) {
+    body.attachments = line.attachments;
+  }
   if (line.to) {
     body.to = line.to;
   }
@@ -272,8 +324,7 @@ export function useLetibotRoomMessagesQuery(
 export function usePostLetibotRoomMessage(endpoint: string | null | undefined, room: string) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (line: { text: string; to?: string; thread?: number | null; kind?: string }) =>
-      postLetibotRoomMessage(endpoint as string, room, line),
+    mutationFn: (line: LetibotRoomLine) => postLetibotRoomMessage(endpoint as string, room, line),
     onSuccess: () => {
       // The line is in every room view at once: the row here, and the count in the list.
       queryClient.invalidateQueries({ queryKey: ['letibotRoomMessages', endpoint, room] });

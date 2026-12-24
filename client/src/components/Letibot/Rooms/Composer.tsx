@@ -1,28 +1,52 @@
-import { useState } from 'react';
-import type { FormEvent, KeyboardEvent } from 'react';
-import { Loader2 } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import type { ClipboardEvent, DragEvent, FormEvent, KeyboardEvent } from 'react';
+import { ImagePlus, Loader2, X } from 'lucide-react';
 import { cn, disabledInkClasses } from '@librechat/client';
 import { useLocalize } from '~/hooks';
 import {
+  MAX_ROOM_ATTACHMENTS,
   MAX_ROOM_TEXT_BYTES,
   roomRefusal,
   roomTextBytes,
   roomTextRefusal,
+  uploadLetibotRoomBlob,
   usePostLetibotRoomMessage,
 } from '~/data-provider/Letibot/rooms';
+import type { LetibotRoomAttachment } from '~/data-provider/Letibot/rooms';
+import { roomReady } from './pictureModel';
 
 /** From here the composer counts bytes out loud, so a long line says where it stands. */
 const COUNTER_FROM = MAX_ROOM_TEXT_BYTES / 2;
 
+/** A picture picked for the next line: shown at once, uploaded at once, named when it is said. */
+type Pending = {
+  key: string;
+  name: string;
+  preview: string;
+  state: 'uploading' | 'ready' | 'failed';
+  attachment?: LetibotRoomAttachment;
+  why?: string;
+};
+
+let nextKey = 0;
+
+/** The pictures among what was dropped, pasted or picked. */
+function picturesOf(files: FileList | File[] | null | undefined): File[] {
+  return Array.from(files ?? []).filter((file) => file.type.startsWith('image/'));
+}
+
 /**
  * Say one line in the room. The author is the operator — head-api opens the operator's own seat on
- * the coordinator — so there is nothing here to choose but the words.
+ * the coordinator — so there is nothing here to choose but the words and the pictures.
  *
  * A line over the room's cap is refused **before** it is sent, in the room's own sentence: the room
  * would answer with those words and nothing would have been said, and the operator reading them in
  * the chat should read the same ones they read in the TUI. Every other refusal is the room's
  * sentence too, passed through untouched — its cap, its unknown room, its `kind` word, its
  * unreachable coordinator.
+ *
+ * A picture is uploaded the moment it is picked, dropped or pasted, so Send only names ids. A phone
+ * photo over the room's 8 MiB is drawn smaller here first; the room never sees the original.
  */
 export default function RoomComposer({
   endpoint,
@@ -38,7 +62,20 @@ export default function RoomComposer({
 }) {
   const localize = useLocalize();
   const [text, setText] = useState('');
+  const [pending, setPending] = useState<Pending[]>([]);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [dragging, setDragging] = useState(false);
+  const picker = useRef<HTMLInputElement | null>(null);
+  const previews = useRef<string[]>([]);
   const post = usePostLetibotRoomMessage(endpoint, room);
+
+  /* The previews are object URLs: each is let go when the composer goes. */
+  useEffect(
+    () => () => {
+      previews.current.forEach((url) => URL.revokeObjectURL(url));
+    },
+    [],
+  );
 
   const placeholder =
     to != null
@@ -47,15 +84,79 @@ export default function RoomComposer({
   const bytes = roomTextBytes(text);
   const tooLong = roomTextRefusal(text);
   const failure = post.isError ? roomRefusal(post.error) : null;
-  const sendable = text.trim() !== '' && tooLong == null && !post.isLoading;
+  const ready = pending.filter((p) => p.state === 'ready');
+  const uploading = pending.some((p) => p.state === 'uploading');
+  const failed = pending.some((p) => p.state === 'failed');
+  const sendable =
+    (text.trim() !== '' || ready.length > 0) &&
+    tooLong == null &&
+    !uploading &&
+    !failed &&
+    !post.isLoading;
+
+  const settle = (key: string, change: Partial<Pending>) =>
+    setPending((list) => list.map((p) => (p.key === key ? { ...p, ...change } : p)));
+
+  const add = (files: File[]) => {
+    if (files.length === 0) {
+      return;
+    }
+    const free = MAX_ROOM_ATTACHMENTS - pending.length;
+    setNotice(
+      files.length > free
+        ? localize('com_ui_letibot_rooms_pictures_max', { count: MAX_ROOM_ATTACHMENTS })
+        : null,
+    );
+    const taken = files.slice(0, Math.max(0, free));
+    const added = taken.map<Pending>((file) => {
+      const preview = URL.createObjectURL(file);
+      previews.current.push(preview);
+      return { key: `p${nextKey++}`, name: file.name || 'picture', preview, state: 'uploading' };
+    });
+    setPending((list) => [...list, ...added]);
+    taken.forEach((file, at) => {
+      const { key, name } = added[at];
+      roomReady(file)
+        .then(({ blob, name: sent }) => uploadLetibotRoomBlob(endpoint, blob, sent))
+        // A photo drawn smaller went up as a JPEG: the line names it by the name it was stored under.
+        .then((attachment) =>
+          settle(key, { state: 'ready', attachment, name: attachment.name || name }),
+        )
+        .catch((error: unknown) => {
+          const refusal = roomRefusal(error);
+          let why = refusal.message;
+          if (why === '') {
+            why = error instanceof Error ? error.message : String(error);
+          }
+          settle(key, {
+            state: 'failed',
+            why: localize('com_ui_letibot_rooms_picture_upload_failed', { name, why }),
+          });
+        });
+    });
+  };
+
+  const remove = (key: string) => {
+    setPending((list) => list.filter((p) => p.key !== key));
+    setNotice(null);
+  };
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
     if (!sendable) {
       return;
     }
-    post.mutate(to != null ? { text, thread, to } : { text, thread }, {
-      onSuccess: () => setText(''),
+    const attachments = ready.map((p) => ({
+      id: (p.attachment as LetibotRoomAttachment).id,
+      name: p.name,
+    }));
+    const line = { text, thread, ...(attachments.length > 0 ? { attachments } : {}) };
+    post.mutate(to != null ? { ...line, to } : line, {
+      onSuccess: () => {
+        setText('');
+        setPending([]);
+        setNotice(null);
+      },
     });
   };
 
@@ -67,13 +168,123 @@ export default function RoomComposer({
     }
   };
 
+  /** A pasted picture is attached; pasted words stay the textarea's own. */
+  const onPaste = (event: ClipboardEvent<HTMLTextAreaElement>) => {
+    const files = picturesOf(event.clipboardData?.files);
+    if (files.length > 0) {
+      event.preventDefault();
+      add(files);
+    }
+  };
+
+  const hasFiles = (event: DragEvent) =>
+    Array.from(event.dataTransfer?.types ?? []).includes('Files');
+  const onDragOver = (event: DragEvent<HTMLFormElement>) => {
+    if (hasFiles(event)) {
+      event.preventDefault();
+      setDragging(true);
+    }
+  };
+  const onDrop = (event: DragEvent<HTMLFormElement>) => {
+    setDragging(false);
+    if (!hasFiles(event)) {
+      return;
+    }
+    event.preventDefault();
+    const all = Array.from(event.dataTransfer.files);
+    const files = picturesOf(all);
+    if (files.length < all.length) {
+      const other = all.find((file) => !file.type.startsWith('image/'));
+      setNotice(localize('com_ui_letibot_rooms_picture_not_image', { name: other?.name ?? '' }));
+    }
+    add(files);
+  };
+
   return (
     <form
       data-testid="letibot-room-composer"
       data-room={room}
+      data-dragging={dragging || undefined}
       onSubmit={submit}
-      className="border-border-light shrink-0 space-y-1 border-t p-2"
+      onDragOver={onDragOver}
+      onDragLeave={() => setDragging(false)}
+      onDrop={onDrop}
+      className={cn(
+        'border-border-light relative shrink-0 space-y-1 border-t p-2',
+        dragging && 'bg-surface-secondary',
+      )}
     >
+      {dragging && (
+        <p
+          aria-hidden="true"
+          className="border-border-medium text-text-secondary pointer-events-none absolute inset-1 flex items-center justify-center rounded-lg border-2 border-dashed text-sm"
+        >
+          {localize('com_ui_letibot_rooms_drop')}
+        </p>
+      )}
+      {pending.length > 0 && (
+        <ul
+          data-testid="letibot-room-pending"
+          aria-label={localize('com_ui_letibot_rooms_pictures')}
+          className="flex flex-wrap gap-1.5"
+        >
+          {pending.map((p) => (
+            <li
+              key={p.key}
+              data-testid="letibot-room-pending-picture"
+              data-state={p.state}
+              className="border-border-light relative size-16 shrink-0 overflow-hidden rounded-lg border"
+            >
+              <img src={p.preview} alt={p.name} className="size-full object-cover" />
+              {p.state === 'uploading' && (
+                <span
+                  role="status"
+                  aria-label={localize('com_ui_letibot_rooms_picture_uploading', { name: p.name })}
+                  className="bg-surface-primary/60 absolute inset-0 flex items-center justify-center"
+                >
+                  <Loader2 className="text-text-primary size-4 animate-spin" aria-hidden="true" />
+                </span>
+              )}
+              {p.state === 'failed' && (
+                <span
+                  aria-hidden="true"
+                  className="border-status-error-strong bg-status-error-strong/30 absolute inset-0 border-2"
+                />
+              )}
+              <button
+                type="button"
+                data-testid="letibot-room-pending-remove"
+                onClick={() => remove(p.key)}
+                aria-label={localize('com_ui_letibot_rooms_picture_remove', { name: p.name })}
+                className="bg-surface-primary/80 text-text-primary hover:bg-surface-hover focus-visible:ring-text-primary absolute end-0 top-0 inline-flex size-10 items-center justify-center rounded-bl-lg outline-hidden focus-visible:ring-2"
+              >
+                <X className="size-4" aria-hidden="true" />
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {pending
+        .filter((p) => p.state === 'failed' && p.why)
+        .map((p) => (
+          <p
+            key={`why-${p.key}`}
+            data-testid="letibot-room-upload-error"
+            role="status"
+            className="text-status-error text-xs break-words"
+          >
+            {p.why}
+          </p>
+        ))}
+      {notice != null && (
+        <p
+          data-testid="letibot-room-attach-notice"
+          role="status"
+          className="text-status-error text-xs break-words"
+        >
+          {notice}
+        </p>
+      )}
       <label className="sr-only" htmlFor={`letibot-room-input-${room}`}>
         {placeholder}
       </label>
@@ -85,6 +296,7 @@ export default function RoomComposer({
         placeholder={placeholder}
         onChange={(event) => setText(event.target.value)}
         onKeyDown={onKeyDown}
+        onPaste={onPaste}
         className="border-border-medium bg-surface-primary text-text-primary focus:border-border-medium placeholder:text-text-secondary w-full resize-none rounded-lg border px-2 py-1.5 text-sm outline-none"
       />
       {tooLong != null && (
@@ -106,9 +318,41 @@ export default function RoomComposer({
         </p>
       )}
       <div className="flex items-center justify-between gap-2">
-        <span data-testid="letibot-room-count" className="text-text-secondary text-xs tabular-nums">
-          {bytes >= COUNTER_FROM ? `${bytes} / ${MAX_ROOM_TEXT_BYTES}` : ''}
-        </span>
+        <div className="flex min-w-0 items-center gap-1">
+          {/* No `capture`: a phone offers the camera and the gallery both. */}
+          <input
+            ref={picker}
+            type="file"
+            accept="image/*"
+            multiple
+            hidden
+            data-testid="letibot-room-file"
+            onChange={(event) => {
+              add(picturesOf(event.target.files));
+              event.target.value = '';
+            }}
+          />
+          <button
+            type="button"
+            data-testid="letibot-room-attach"
+            onClick={() => picker.current?.click()}
+            disabled={pending.length >= MAX_ROOM_ATTACHMENTS}
+            aria-label={localize('com_ui_letibot_rooms_attach')}
+            title={localize('com_ui_letibot_rooms_attach')}
+            className={cn(
+              'text-text-secondary hover:bg-surface-hover hover:text-text-primary focus-visible:ring-text-primary inline-flex min-h-10 min-w-10 shrink-0 items-center justify-center rounded-lg outline-hidden focus-visible:ring-2',
+              disabledInkClasses,
+            )}
+          >
+            <ImagePlus className="size-4" aria-hidden="true" />
+          </button>
+          <span
+            data-testid="letibot-room-count"
+            className="text-text-secondary truncate text-xs tabular-nums"
+          >
+            {bytes >= COUNTER_FROM ? `${bytes} / ${MAX_ROOM_TEXT_BYTES}` : ''}
+          </span>
+        </div>
         <button
           type="submit"
           data-testid="letibot-room-send"

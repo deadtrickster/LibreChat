@@ -16,6 +16,9 @@ import {
   readQueryRefusal,
   roomPathRefusal,
   splitSseFrames,
+  fetchLetibotRoomBlob,
+  roomAttachments,
+  uploadLetibotRoomBlob,
 } from '../rooms';
 
 const USER = 'user-0001';
@@ -331,6 +334,91 @@ describe('POST /v1/rooms/{room}/messages', () => {
     await expect(
       postLetibotRoomMessage(deps(), request({ room: 'host', text: 'x' })),
     ).resolves.toMatchObject({ ok: false, status: 502, code: 'head_error' });
+  });
+});
+
+describe('room pictures', () => {
+  const ID = 'e'.repeat(64);
+  const PICTURE = { id: ID, mime: 'image/png', name: 'shot.png', bytes: 3, w: 2, h: 1 };
+
+  it('uploads the raw bytes with the name and the user key, and answers the attachment', async () => {
+    head(201, PICTURE);
+    const bytes = Buffer.from([1, 2, 3]);
+    const result = await uploadLetibotRoomBlob(
+      deps(),
+      request({ bytes, filename: 'shot one.png' }),
+    );
+    expect(result).toEqual({ ok: true, attachment: PICTURE });
+    expect(calledUrl()).toBe(`${HEAD}/rooms/blobs`);
+    expect(Buffer.from(calledInit().body as Uint8Array)).toEqual(bytes);
+    expect(sentHeaders()['x-filename']).toBe('shot%20one.png');
+    expect(sentHeaders().authorization).toBe(`Bearer ${USER_TOKEN}`);
+  });
+
+  it("passes head-api's refusal of a file through and refuses an empty or oversized one itself", async () => {
+    head(415, { error: { code: 'bad_mime', message: 'a room line carries pictures' } });
+    const refused = await uploadLetibotRoomBlob(deps(), request({ bytes: Buffer.from('words') }));
+    expect(refused).toMatchObject({ ok: false, status: 415, code: 'bad_mime' });
+    fetchImpl.mockReset();
+    const empty = await uploadLetibotRoomBlob(deps(), request({ bytes: Buffer.alloc(0) }));
+    expect(empty).toMatchObject({ ok: false, code: 'empty_body' });
+    const big = await uploadLetibotRoomBlob(
+      deps(),
+      request({ bytes: Buffer.alloc(8 * 1024 * 1024 + 1) }),
+    );
+    expect(big).toMatchObject({ ok: false, status: 413, code: 'blob_too_large' });
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
+  it('a line names at most four blob ids, each a sha256', () => {
+    expect(roomAttachments(undefined)).toEqual({ ok: true, list: [] });
+    expect(roomAttachments([ID, { id: ID, name: 'a.png' }])).toEqual({
+      ok: true,
+      list: [{ id: ID }, { id: ID, name: 'a.png' }],
+    });
+    expect(roomAttachments(['../x'])).toMatchObject({ ok: false, code: 'invalid_attachments' });
+    expect(roomAttachments([ID, ID, ID, ID, ID])).toMatchObject({ ok: false });
+  });
+
+  it('a picture alone is a line, and a read keeps only well-formed pictures', async () => {
+    head(201, { seq: 9 });
+    const said = await postLetibotRoomMessage(
+      deps(),
+      request({ room: 'host', text: '', attachments: [ID] }),
+    );
+    expect(said).toEqual({ ok: true, seq: 9 });
+    expect(JSON.parse(calledInit().body as string)).toEqual({
+      text: '',
+      attachments: [{ id: ID }],
+    });
+    head(200, {
+      messages: [
+        {
+          seq: 1,
+          ts: 1,
+          author: 'a',
+          kind: 'session',
+          text: 'x',
+          attachments: [PICTURE, { id: 'no' }],
+        },
+      ],
+      last_seq: 1,
+    });
+    const read = await readLetibotRoomMessages(deps(), request({ room: 'host' }));
+    expect(read.ok && read.messages[0].attachments).toEqual([PICTURE]);
+  });
+
+  it('reads one picture by id and asks nothing for an id that is not one', async () => {
+    fetchImpl.mockResolvedValue(
+      new Response(new Uint8Array([1]), { status: 200, headers: { 'content-type': 'image/png' } }),
+    );
+    const got = await fetchLetibotRoomBlob(deps(), request({ id: ID }));
+    expect(got).toMatchObject({ ok: true, contentType: 'image/png' });
+    expect(calledUrl()).toBe(`${HEAD}/rooms/blobs/${ID}`);
+    fetchImpl.mockReset();
+    const bad = await fetchLetibotRoomBlob(deps(), request({ id: 'x/../y' }));
+    expect(bad).toMatchObject({ ok: false, code: 'bad_blob_id' });
+    expect(fetchImpl).not.toHaveBeenCalled();
   });
 });
 

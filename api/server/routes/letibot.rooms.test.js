@@ -352,6 +352,107 @@ describe('POST /api/letibot/rooms/{room}/messages', () => {
   });
 });
 
+const BLOB = 'a'.repeat(64);
+const PICTURE = { id: BLOB, mime: 'image/png', name: 'shot.png', bytes: 4, w: 2, h: 2 };
+
+describe('room pictures', () => {
+  test('a line names its pictures, and a read keeps them on the line', async () => {
+    await storeKey();
+    headAnswers(201, { seq: 4 });
+    await request(app)
+      .post(postUrl('dm'))
+      .send({
+        endpoint: ENDPOINT,
+        text: '',
+        to: 'alex@box1',
+        attachments: [{ id: BLOB, name: 'shot.png' }],
+      })
+      .expect(201);
+    expect(JSON.parse(calledInit().body)).toEqual({
+      text: '',
+      to: 'alex@box1',
+      attachments: [{ id: BLOB, name: 'shot.png' }],
+    });
+    headAnswers(200, {
+      messages: [{ ...LINE, attachments: [PICTURE, { id: 'nope' }] }],
+      last_seq: 1,
+    });
+    const res = await request(app).get(readUrl()).expect(200);
+    expect(res.body.messages[0].attachments).toEqual([PICTURE]);
+  });
+
+  test('refuses an attachment that is not a blob id, and five of them, before head-api is asked', async () => {
+    await storeKey();
+    for (const attachments of [['../etc'], [BLOB, BLOB, BLOB, BLOB, BLOB], 'x']) {
+      const res = await request(app)
+        .post(postUrl())
+        .send({ endpoint: ENDPOINT, text: 'x', attachments })
+        .expect(400);
+      expect(res.body.error.code).toBe('invalid_attachments');
+    }
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  test('an upload sends the raw bytes and the name, and answers the attachment', async () => {
+    await storeKey();
+    headAnswers(201, PICTURE);
+    const bytes = Buffer.from([0x89, 0x50, 0x4e, 0x47]);
+    const res = await request(app)
+      .post(`/api/letibot/rooms/blobs?endpoint=${ENDPOINT}`)
+      .attach('file', bytes, { filename: 'shot one.png', contentType: 'image/png' })
+      .expect(201);
+    expect(res.body).toEqual(PICTURE);
+    expect(calledUrl()).toBe(`${HEAD}/rooms/blobs`);
+    expect(calledInit().method).toBe('POST');
+    expect(Buffer.from(calledInit().body)).toEqual(bytes);
+    expect(calledInit().headers['x-filename']).toBe(encodeURIComponent('shot one.png'));
+    expect(calledInit().headers.authorization).toBe(`Bearer ${USER_TOKEN}`);
+  });
+
+  test('an empty upload is refused before head-api is asked', async () => {
+    await storeKey();
+    const res = await request(app)
+      .post(`/api/letibot/rooms/blobs?endpoint=${ENDPOINT}`)
+      .field('note', 'no file')
+      .expect(400);
+    expect(res.body.error.code).toBe('empty_body');
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  test('the bytes stream through under their type, cached as immutable; a bad id asks nothing', async () => {
+    await storeKey();
+    const bytes = new Uint8Array([1, 2, 3]);
+    fetchMock.mockImplementation(() =>
+      Promise.resolve(
+        new Response(bytes, {
+          status: 200,
+          headers: { 'content-type': 'image/png', 'content-length': '3' },
+        }),
+      ),
+    );
+    const res = await request(app)
+      .get(`/api/letibot/rooms/blobs/${BLOB}?endpoint=${ENDPOINT}`)
+      .buffer(true)
+      .parse((r, done) => {
+        const parts = [];
+        r.on('data', (c) => parts.push(c));
+        r.on('end', () => done(null, Buffer.concat(parts)));
+      })
+      .expect(200);
+    expect(calledUrl()).toBe(`${HEAD}/rooms/blobs/${BLOB}`);
+    expect(res.headers['content-type']).toBe('image/png');
+    expect(res.headers['cache-control']).toContain('immutable');
+    expect([...res.body]).toEqual([1, 2, 3]);
+
+    fetchMock.mockReset();
+    const bad = await request(app)
+      .get(`/api/letibot/rooms/blobs/nope?endpoint=${ENDPOINT}`)
+      .expect(400);
+    expect(bad.body.error.code).toBe('bad_blob_id');
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
 describe('GET /api/letibot/rooms/events', () => {
   test('streams the room frames whole, with the user key in the header alone', async () => {
     await storeKey();
