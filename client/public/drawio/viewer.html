@@ -260,6 +260,7 @@
 	// Its capture listeners run before the gestures below, so a drag can keep the page still.
 	var selection = DrawioSelection.attach({
 		stage: stage,
+		overlay: canvas,
 		getGraph: function () {
 			return graphRef;
 		},
