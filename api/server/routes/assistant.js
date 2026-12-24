@@ -4,7 +4,8 @@
  * GET    /api/assistant/me                    profile, pinned chat, family view (creates them)
  * PUT    /api/assistant/me/name   {name}      rename one's own assistant (not kids)
  * POST   /api/assistant/talk                  text (JSON) or audio (multipart `audio`): routes it,
- *                                             answers; SSE when the client accepts event-stream
+ *                                             answers; SSE when the client accepts event-stream;
+ *                                             adults capped per ASSISTANT_TALK_MAX/_WINDOW
  * GET    /api/assistant/reminders?owner=      reminders (own, or a guarded kid's)
  * POST   /api/assistant/reminders             create (forUserId: a guarded kid)
  * POST   /api/assistant/reminders/:id/snooze  {minutes?}
@@ -24,6 +25,7 @@ const express = require('express');
 const { logger } = require('@librechat/data-schemas');
 const { configMiddleware } = require('~/server/middleware');
 const requireJwtAuth = require('~/server/middleware/requireJwtAuth');
+const createAssistantTalkLimiter = require('~/server/middleware/limiters/assistantTalkLimiter');
 const Assistant = require('~/server/services/Assistant');
 
 const router = express.Router();
@@ -180,8 +182,12 @@ async function speak(req, text) {
   return { mime, data: Buffer.from(response.data).toString('base64') };
 }
 
+/* Before the upload, so a capped request never reaches STT or the model. */
+const talkLimiter = createAssistantTalkLimiter({ isKid: (user) => Assistant.family.isKid(user) });
+
 router.post(
   '/talk',
+  talkLimiter,
   configMiddleware,
   audioUpload,
   express.json({ limit: '32kb' }),

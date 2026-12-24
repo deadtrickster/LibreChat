@@ -544,7 +544,9 @@ custom endpoint and its model (an OpenAI-compatible server; tier 1 calls it dire
   `ASSISTANT_WEB_SERVER` (`letibot-web`), `ASSISTANT_KB_SERVER` (`knowledge`),
   `ASSISTANT_HOME_SERVER` (`home`), `ASSISTANT_HOME_KIDS_SERVER` (`home-kids`),
   `ASSISTANT_HOME_SAFE_TOOLS`, `ASSISTANT_ACTION_SECRET` (else `JWT_SECRET`),
-  `ASSISTANT_LOG_SALT`, `ASSISTANT_LLM_TIMEOUT_MS`.
+  `ASSISTANT_LOG_SALT`, `ASSISTANT_LLM_TIMEOUT_MS`, `ASSISTANT_TALK_MAX` (30) and
+  `ASSISTANT_TALK_WINDOW` (1 minute): the per-person cap on `/talk` for everyone but kids, 0 for
+  none.
 - `node config/assistant-latency.js` measures the router through the talk endpoint.
 
 ## Web push
