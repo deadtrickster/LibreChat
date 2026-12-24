@@ -197,6 +197,7 @@ type Seats = {
   elsewhere: string;
   stl: string;
   mermaid: string;
+  mermaidTextOnly: string;
   proposal: string;
   refused: string;
   refusalComposer: string;
@@ -607,6 +608,19 @@ const FEATURES: Feature[] = [
     layers: (page) => [header(page), island(page), composer(page)],
   },
   {
+    // S13: a letibot chat whose head-api keeps no selection says so on the chip.
+    id: 'selection-text-only',
+    chat: 'mermaidTextOnly',
+    before: async (mock) => {
+      await mock.post('/_mock/head/selection-unsupported', {
+        data: { model: DEFAULT_SEATS[0], on: true },
+      });
+    },
+    arrange: (page) => selectTwoNodes(page, true),
+    surface: (page) => page.getByTestId('selection-bar'),
+    layers: (page) => [header(page), island(page), composer(page)],
+  },
+  {
     id: 'refused-row',
     chat: 'refused',
     live: true,
@@ -849,7 +863,7 @@ const SEATS_FILE = path.join(process.env.E2E_REPORT_DIR ?? os.tmpdir(), 'reflow-
 let seats: Seats | null = null;
 
 test.beforeAll(async ({ browser }) => {
-  /* Twenty chats, one turn each on a cold stack: the hook's own timeout, not a test's, since the
+  /* Twenty-one chats, one turn each on a cold stack: the hook's own timeout, not a test's, since the
      default 120 s ran out on the last of them. */
   test.setTimeout(300_000);
   const mock = await pwRequest.newContext({ baseURL: MOCK });
@@ -860,7 +874,7 @@ test.beforeAll(async ({ browser }) => {
   const existing: APIResponse[] = saved
     ? await Promise.all(Object.values(saved).map((id) => api.get(`/api/convos/${id}`)))
     : [];
-  if (saved && existing.length === 20 && existing.every((res) => res.ok())) {
+  if (saved && existing.length === 21 && existing.every((res) => res.ok())) {
     seats = saved;
     return;
   }
@@ -984,6 +998,15 @@ test.beforeAll(async ({ browser }) => {
     'media errors e2e',
     'e2e-media-errors',
     'report.pdf written',
+  );
+
+  // A letibot chat with the mermaid diagram, for the chip a head-api without selections gets.
+  made.mermaidTextOnly = await letibotChat(
+    s,
+    DEFAULT_SEATS[0],
+    'selection text only e2e',
+    'draw the flow e2e-mermaid',
+    'e2e start',
   );
 
   await seed(mock, {});
