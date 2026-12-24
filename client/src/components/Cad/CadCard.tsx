@@ -543,8 +543,9 @@ export default function CadCard({ modelId, version, conversationId }: CadCardPro
       }
       event.preventDefault();
     };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
+    /* Capture runs before the card root's stopPropagation, so shortcuts work with focus inside. */
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
   }, [active, fullscreen]);
 
   const labelOfPath = (path: string): string => {

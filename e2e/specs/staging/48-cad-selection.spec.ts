@@ -509,7 +509,7 @@ test('S20: a phone picks edges through the bottom sheet and cycles the fingertip
   await c.getByTestId('cad-filter-edge').click();
   await tapPoint(page, [-30, -20, 2.5]);
   await expect(page.getByTestId('cad-edge-next')).toBeVisible({ timeout: 30_000 });
-  await expect(page.getByTestId('cad-pick-label')).toContainText(/edge - /);
+  await expect(page.getByTestId('cad-pick-label')).toContainText(/edge \d+ - /);
   const first = await page.getByTestId('cad-pick-label').innerText();
   await page.getByTestId('cad-edge-next').click();
   await expect
