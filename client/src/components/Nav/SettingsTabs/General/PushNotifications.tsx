@@ -17,6 +17,7 @@ import {
   notificationPermission,
   pushSupport,
 } from '~/lib/push';
+import { androidApp } from '~/lib/androidApp';
 import { useLocalize } from '~/hooks';
 
 /**
@@ -149,7 +150,8 @@ export default function PushNotifications() {
     if (device === 'denied') {
       return (
         <div data-testid="push-denied" className="text-text-secondary text-xs">
-          {localize('com_nav_push_denied')}
+          {/* The app has no address bar or site settings: the switch is in the phone's settings. */}
+          {localize(androidApp() != null ? 'com_nav_push_denied_app' : 'com_nav_push_denied')}
         </div>
       );
     }
