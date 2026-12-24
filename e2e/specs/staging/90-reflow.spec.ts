@@ -296,6 +296,8 @@ type Seats = {
   webRun: string;
   diffAbs: string;
   navLong: string;
+  mixedTurn: string;
+  notes: string;
 };
 
 const header = (page: Page) => page.locator('[data-chat-pane-portal="0"] > div').first();
@@ -525,6 +527,37 @@ async function settleMediaStl(page: Page) {
   await expect(card.getByTestId('stl-viewer').locator('canvas')).toBeVisible({ timeout: 30_000 });
   await page.waitForTimeout(1_500);
 }
+
+/** The rows a recovered turn reads back: prose, a monitor finding, a room message with a quote. */
+const NOTES_HISTORY = () => {
+  const now = Date.now();
+  const turn = 't-notes-reflow#0';
+  const row = (seq: number, role: string, text: string) => ({
+    seq,
+    role,
+    text,
+    ts: now - (10 - seq) * 1_000,
+    turn_id: turn,
+  });
+  return [
+    row(0, 'user', 'e2e-old-deadline read the notes'),
+    row(1, 'assistant', 'Nothing pending on my side.'),
+    row(
+      2,
+      'notice',
+      `[monitor] beyond the ask: wrote /tmp/spill/${'scroll-shots-'.repeat(8)}.js outside the worktree; wrote /tmp/spill/wheel-test.js outside the worktree, and 3 more`,
+    ),
+    row(
+      3,
+      'notice',
+      `#7448 [host] from letibot@staging (external) to all, evidence 24f7b60c0, announce\n> ${prose(BODY_200, 200)}`,
+    ),
+    row(4, 'assistant', 'Standing by.'),
+  ];
+};
+
+/** The last reply of a chat, the message body a reader scrolls through. */
+const lastBody = (page: Page) => page.getByTestId('message-body').last();
 
 /**
  * The box's rooms, as the panel's owner reads them: a long id, a long line, a URL, a reply. These
@@ -1487,6 +1520,30 @@ const FEATURES: Feature[] = [
     allowScroll: (page) => [page.locator('[data-message-nav-column]')],
   },
   {
+    // Every part kind of a letibot turn, grouped and alternating: our cards spaced as native ones.
+    id: 'parts-mixed',
+    chat: 'mixedTurn',
+    live: true,
+    cards: {},
+    arrange: (page) => settleMedia(page),
+    surface: lastBody,
+    layers: chatLayers,
+    allowEllipsis: (page) => [page.getByTestId('file-diff-dir')],
+  },
+  {
+    // The harness's notes in a recovered turn: quiet lines with a chip, not the answer's prose.
+    id: 'transcript-notes',
+    chat: 'notes',
+    live: true,
+    cards: {},
+    surface: (page) =>
+      page
+        .getByTestId('letibot-message')
+        .filter({ has: page.locator('[data-note="true"]') })
+        .last(),
+    layers: chatLayers,
+  },
+  {
     id: 'tool-payload',
     chat: 'payload',
     live: true,
@@ -2417,7 +2474,7 @@ test.beforeAll(async ({ browser }) => {
   const existing: APIResponse[] = saved
     ? await Promise.all(Object.values(saved).map((id) => api.get(`/api/convos/${id}`)))
     : [];
-  if (saved && existing.length === 33 && existing.every((res) => res.ok())) {
+  if (saved && existing.length === 35 && existing.every((res) => res.ok())) {
     seats = saved;
     return;
   }
@@ -2685,6 +2742,27 @@ test.beforeAll(async ({ browser }) => {
   // A chat long enough that the message rail scrolls.
   made.navLong = await letibotChat(s, DEFAULT_SEATS[0], 'rail e2e', 'rail e2e', '');
   await lengthenChat(s, made.navLong, 30);
+  // A long mixed turn: thoughts, reads, edits with their diff cards, pictures, prose between.
+  made.mixedTurn = await letibotChat(
+    s,
+    DEFAULT_SEATS[0],
+    'mixed turn e2e',
+    'e2e-mixed-turn change the port',
+    'Done: three files changed.',
+  );
+  // A recovered turn whose history holds the harness's notes: a monitor finding, a room message.
+  made.notes = await letibotChat(
+    s,
+    DEFAULT_SEATS[0],
+    'notes e2e',
+    'e2e-old-deadline read the notes',
+    'no turn end before',
+  );
+  await mock.post('/_mock/head/history', { data: { [DEFAULT_SEATS[0]]: NOTES_HISTORY() } });
+  await mock.post('/_mock/head/status', { data: { [DEFAULT_SEATS[0]]: { state: 'idle' } } });
+  await openChat(s, made.notes);
+  await expect(s.page.locator('[data-note="true"]').first()).toBeVisible({ timeout: 30_000 });
+  await mock.post('/_mock/head/history', { data: { [DEFAULT_SEATS[0]]: [] } });
 
   await seed(mock, {});
   seats = made as Seats;

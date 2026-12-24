@@ -133,7 +133,7 @@ export default function LetibotMessage({
       (last, segment, index) => (segment.type === 'text' ? index : last),
       -1,
     );
-    // Consecutive media fences read as one group of attachments.
+    // Consecutive media fences read as one group of attachments, spaced as a native tool's are.
     let mediaRun: { at: number; attachments: TAttachment[] } | null = null;
     segments.forEach((segment, index) => {
       if (segment.type !== 'media') {
@@ -151,7 +151,7 @@ export default function LetibotMessage({
           <div
             key={`media-${at}`}
             data-testid="letibot-tool-media"
-            className="not-prose my-1 max-w-full min-w-0"
+            className="not-prose mt-2 max-w-full min-w-0"
           >
             <AttachmentGroup attachments={attachments} />
           </div>
@@ -212,7 +212,8 @@ export default function LetibotMessage({
       (segment) =>
         (segment.type === 'text' && segment.text.trim().length > 0) ||
         segment.type === 'card' ||
-        segment.type === 'files',
+        segment.type === 'files' ||
+        segment.type === 'media',
     );
   if (!submitting && !hasBody) {
     content.unshift(<LetibotNoReply key="no-reply" />);
