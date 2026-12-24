@@ -26,7 +26,7 @@ export function markedText(text: string, passage: Range[], terms: Range[] = []):
           key={a}
           data-testid="library-passage"
           data-first={firstPassage ? 'true' : undefined}
-          className="bg-status-warning-subtle text-text-primary rounded-sm"
+          className="bg-status-warning-border/50 text-text-primary rounded-sm"
         >
           {piece}
         </mark>,
