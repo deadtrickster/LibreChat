@@ -157,6 +157,8 @@ function ImageEditDialog({
   const boxRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const textRef = useRef<HTMLInputElement>(null);
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const closeRef = useRef<HTMLButtonElement>(null);
   const pointers = useRef(new Map<number, Pt>());
   const pinch = useRef<{ dist: number; mid: Pt; scale: number; tx: number; ty: number } | null>(
     null,
@@ -258,6 +260,15 @@ function ImageEditDialog({
   }, [rendered]);
 
   useEffect(() => {
+    /* A modal: focus starts on Close, and focus that leaves the dialog is brought back. */
+    closeRef.current?.focus();
+    const onFocus = (event: FocusEvent) => {
+      const dialog = dialogRef.current;
+      if (dialog && event.target instanceof Node && !dialog.contains(event.target)) {
+        closeRef.current?.focus();
+      }
+    };
+    document.addEventListener('focusin', onFocus);
     const onKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         event.stopPropagation();
@@ -265,7 +276,10 @@ function ImageEditDialog({
       }
     };
     window.addEventListener('keydown', onKey, true);
-    return () => window.removeEventListener('keydown', onKey, true);
+    return () => {
+      document.removeEventListener('focusin', onFocus);
+      window.removeEventListener('keydown', onKey, true);
+    };
   }, [onClose]);
 
   const push = useCallback((op: EditOp) => {
@@ -938,6 +952,7 @@ function ImageEditDialog({
       role="dialog"
       aria-modal="true"
       aria-label={localize('com_ui_image_edit_title')}
+      ref={dialogRef}
       data-testid="image-edit-dialog"
       className="bg-surface-primary fixed inset-0 z-[120] flex flex-col"
     >
@@ -946,6 +961,7 @@ function ImageEditDialog({
         data-testid="image-edit-header"
       >
         <button
+          ref={closeRef}
           type="button"
           className={button}
           aria-label={localize('com_ui_close')}
@@ -1012,7 +1028,7 @@ function ImageEditDialog({
         role="toolbar"
         aria-label={localize('com_ui_image_edit_tools')}
         data-testid="image-edit-tools"
-        className="border-border-light flex items-stretch gap-0.5 overflow-x-auto border-b px-1 py-1 max-md:order-2 max-md:border-t max-md:border-b-0 md:flex-wrap"
+        className="border-border-light grid grid-cols-5 gap-0.5 border-b px-1 py-1 max-md:order-2 max-md:border-t max-md:border-b-0 md:flex md:flex-wrap md:items-stretch"
       >
         {tools.map(([id, label, Icon]) => (
           <button
@@ -1030,7 +1046,7 @@ function ImageEditDialog({
       </div>
       <div
         data-testid="image-edit-options"
-        className="border-border-light flex min-h-12 items-center gap-1.5 overflow-x-auto border-b px-2 py-1 max-md:order-1 max-md:border-t md:flex-wrap"
+        className="border-border-light flex min-h-12 flex-wrap items-center gap-1.5 border-b px-2 py-1 max-md:order-1 max-md:border-t"
       >
         {options}
       </div>
