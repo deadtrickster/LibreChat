@@ -700,6 +700,8 @@ const FEATURES: Feature[] = [
     arrange: selectArtifactParagraph,
     surface: (page) => page.getByTestId('artifact-text-preview'),
     layers: (page) => [header(page), composer(page)],
+    /* The preview is text: nothing in it is a Tab stop. */
+    focus: false,
   },
   {
     id: 'refused-row',
