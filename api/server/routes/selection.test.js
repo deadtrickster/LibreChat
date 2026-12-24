@@ -20,6 +20,11 @@ jest.mock('~/server/middleware/requireJwtAuth', () => (req, res, next) => {
   next();
 });
 
+jest.mock('~/server/middleware/config/app', () => (req, _res, next) => {
+  req.config = { endpoints: { custom: [] } };
+  next();
+});
+
 jest.mock('~/server/services/Collab', () => ({
   ...jest.requireActual('~/server/services/Collab'),
   enabled: jest.fn(() => true),

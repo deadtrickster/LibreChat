@@ -280,6 +280,7 @@ type Seats = {
   street: string;
   svg: string;
   mermaidEdited: string;
+  mermaidTextOnly: string;
   proposal: string;
   refused: string;
   refusalComposer: string;
@@ -1762,6 +1763,19 @@ const FEATURES: Feature[] = [
     layers: (page) => [header(page), island(page), composer(page)],
   },
   {
+    // S13: a letibot chat whose head-api keeps no selection says so on the chip.
+    id: 'selection-text-only',
+    chat: 'mermaidTextOnly',
+    before: async (mock) => {
+      await mock.post('/_mock/head/selection-unsupported', {
+        data: { model: DEFAULT_SEATS[0], on: true },
+      });
+    },
+    arrange: (page) => selectTwoNodes(page, true),
+    surface: (page) => page.getByTestId('selection-bar'),
+    layers: (page) => [header(page), island(page), composer(page)],
+  },
+  {
     id: 'drawio-selected',
     chat: 'drawio',
     arrange: selectTwoShapes,
@@ -2925,6 +2939,15 @@ test.beforeAll(async ({ browser }) => {
     'media errors e2e',
     'e2e-media-errors',
     'report.pdf written',
+  );
+
+  // A letibot chat with the mermaid diagram, for the chip a head-api without selections gets.
+  made.mermaidTextOnly = await letibotChat(
+    s,
+    DEFAULT_SEATS[0],
+    'selection text only e2e',
+    'draw the flow e2e-mermaid',
+    'e2e start',
   );
 
   // Two native chats paused on the probe agent's calls: one approval, one that needs a value. A

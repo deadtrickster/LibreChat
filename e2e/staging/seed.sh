@@ -44,13 +44,16 @@ docker exec "$MONGO" mongosh --quiet LibreChat --eval '
 specs="$(docker exec -i -e E2E_PASSWORD="$E2E_PASSWORD" "$API" node - <"$STAGING_DIR/seed-agents.mjs")"
 printf '\n%s\n' "$specs" >>"$STAGING_STATE/librechat.yaml"
 
-docker restart "$API" >/dev/null
-for _ in $(seq 1 120); do
-	status="$(docker inspect -f '{{.State.Health.Status}}' "$API")"
-	[[ "$status" == healthy ]] && break
-	sleep 2
-done
-if [[ "$status" != healthy ]]; then
+# The mock's notify pushes are Alex's: the label maps to the id the seed just made. The env file
+# is read at container creation, so the api is recreated rather than restarted.
+alex_id="$(docker exec "$MONGO" mongosh --quiet LibreChat --eval \
+	'db.users.findOne({email: "alex@e2e.test"})._id.toString()')"
+sed -i '/^LETIBOT_NOTIFY_USERS=/d' "$STAGING_STATE/env"
+printf 'LETIBOT_NOTIFY_USERS=staging:%s\n' "$alex_id" >>"$STAGING_STATE/env"
+
+LIBRECHAT_IMAGE="$(docker inspect -f '{{.Config.Image}}' "$API")"
+export LIBRECHAT_IMAGE
+if ! compose up -d --no-deps --force-recreate --wait --wait-timeout 240 api >/dev/null; then
 	log "api did not come back after seeding"
 	exit 1
 fi

@@ -13,9 +13,9 @@ const {
 } = require('librechat-data-provider');
 const Collab = require('~/server/services/Collab');
 const db = require('~/models');
-const Selection = require('./index');
 const Image = require('./image');
 const { loadDoc } = require('./content');
+const { readSelection, writeSelection } = require('./store');
 
 class SelectionEditError extends Error {
   constructor(message, status = 400) {
@@ -60,8 +60,8 @@ async function storeVersion(userId, loaded, record) {
 }
 
 /** Moves the person's entries for this content onto the new version; gone ones turn stale. */
-async function reanchorSelection(userId, conversationId, key, loaded, version, text) {
-  const now = await Selection.getSelection(userId, conversationId);
+async function reanchorSelection(turn, key, loaded, version, text) {
+  const now = await readSelection(turn.store);
   let changed = false;
   const next = now.entries.map((entry) => {
     if (entry.stale || contentKey(entry.ref) !== key) {
@@ -74,8 +74,12 @@ async function reanchorSelection(userId, conversationId, key, loaded, version, t
   if (!changed) {
     return now;
   }
-  const saved = await Selection.putSelection(userId, conversationId, { entries: next });
-  Collab.publish(conversationId, { type: 'selection', userId, rev: saved.rev });
+  const saved = await writeSelection(turn.store, next);
+  Collab.publish(turn.conversationId, {
+    type: 'selection',
+    userId: turn.userId,
+    rev: saved.rev,
+  });
   return saved;
 }
 
@@ -165,7 +169,7 @@ async function applyImageEdit(turn, key, entries, baseVersion, edits, propose) {
     key: result.key,
     version,
   });
-  const now = await Selection.getSelection(turn.userId, turn.conversationId);
+  const now = await readSelection(turn.store);
   const next = now.entries.map((one) =>
     !one.stale && contentKey(one.ref) === key
       ? {
@@ -175,7 +179,7 @@ async function applyImageEdit(turn, key, entries, baseVersion, edits, propose) {
         }
       : one,
   );
-  const saved = await Selection.putSelection(turn.userId, turn.conversationId, { entries: next });
+  const saved = await writeSelection(turn.store, next);
   Collab.publish(turn.conversationId, { type: 'selection', userId: turn.userId, rev: saved.rev });
   turn.entries = saved.entries.filter((one) => !one.stale);
   return {
@@ -249,14 +253,7 @@ async function applySelectionEdit(turn, input) {
     ...(also.length > 0 ? { also } : {}),
   };
   const version = await storeVersion(turn.userId, loaded, record);
-  const selection = await reanchorSelection(
-    turn.userId,
-    turn.conversationId,
-    key,
-    loaded,
-    version,
-    result.text,
-  );
+  const selection = await reanchorSelection(turn, key, loaded, version, result.text);
   /* Later edits in the same turn build on this one. */
   turn.entries = selection.entries.filter((entry) => !entry.stale);
   return {
@@ -296,7 +293,14 @@ async function loadFence(userId, conversationId, target, verb) {
   return { ref, loaded };
 }
 
-async function restoreVersion(userId, conversationId, { target, version }) {
+/** A person's write outside a turn: the chat's own store unless the route named the session's. */
+const personTurn = (userId, conversationId, store) => ({
+  userId,
+  conversationId,
+  store: store ?? { kind: 'local', userId, conversationId },
+});
+
+async function restoreVersion(userId, conversationId, { target, version }, store) {
   const { ref, loaded } = await loadFence(userId, conversationId, target, 'restore');
   const { doc } = loaded;
   if (!Number.isInteger(version) || version < 1 || version >= doc.version) {
@@ -312,7 +316,13 @@ async function restoreVersion(userId, conversationId, { target, version }) {
     restoredFrom: version,
   };
   const next = await storeVersion(userId, loaded, record);
-  await reanchorSelection(userId, conversationId, contentKey(ref), loaded, next, text);
+  await reanchorSelection(
+    personTurn(userId, conversationId, store),
+    contentKey(ref),
+    loaded,
+    next,
+    text,
+  );
   return { target, version: next, restoredFrom: version };
 }
 
@@ -320,7 +330,7 @@ async function restoreVersion(userId, conversationId, { target, version }) {
  * The person's own edit of a fence (the svg editor's Save) as the next version, only on top of
  * the version they edited: a model edit that landed meanwhile is never overwritten.
  */
-async function saveContentVersion(userId, conversationId, { target, base_version, text }) {
+async function saveContentVersion(userId, conversationId, { target, base_version, text }, store) {
   const { ref, loaded } = await loadFence(userId, conversationId, target, 'save');
   const { doc } = loaded;
   if (base_version !== doc.version) {
@@ -345,7 +355,13 @@ async function saveContentVersion(userId, conversationId, { target, base_version
     changed: ['*'],
   };
   const next = await storeVersion(userId, loaded, record);
-  await reanchorSelection(userId, conversationId, contentKey(ref), loaded, next, text);
+  await reanchorSelection(
+    personTurn(userId, conversationId, store),
+    contentKey(ref),
+    loaded,
+    next,
+    text,
+  );
   return { target, version: next };
 }
 
