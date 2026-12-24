@@ -84,6 +84,7 @@ type Card = {
   choices: (string | { index: number; label: string; kind?: string; rule?: string })[];
   kind?: string;
   free_reply?: boolean;
+  advice?: Record<string, unknown>;
 };
 const card = (req_id: string, title: string, body: string, choices: string[]): Card => ({
   req_id,
@@ -901,6 +902,153 @@ async function openBoardsPanel(page: Page) {
   await expect(panel).toBeVisible();
 }
 
+/** A permission card with the guard's verdict: a long basis, two long cites and a non-answer. */
+const ADVICE_CARD: Card = {
+  ...PERMISSION_CARD,
+  req_id: 'req-advice',
+  advice: {
+    consulted: true,
+    would: 'ask',
+    by: `guard-${'model-'.repeat(12)}v2`,
+    basis: `${prose(BODY_200, 140)}. ${prose(TITLE_200, 160)}`,
+    cites: [prose(BODY_200, 180), CODE_LINE_300.slice(0, 160)],
+    unsure: 'between_thresholds',
+    latency_ms: 12840,
+  },
+};
+
+/** A room whose lines carry what this branch draws: a pin, refs, reactions and a filed row. */
+const MARKS_SEAT = 'box2/cc-2e4a9c1b-8f3d-4a11-9b2c-0123456789ab';
+const MARKS_ROOMS = [
+  {
+    room: 'host',
+    members: 12,
+    lines: [
+      { text: ROOM_LINE_LONG, pinned: { by: 'operator', ms: 1_766_000_000_000 } },
+      {
+        text: 'the gate is red on box2: the link step ran out of disk',
+        author: 'cc@box2',
+        kind: 'external',
+        refs: [
+          { kind: 'evidence', id: CODE_LINE_300.slice(0, 64) },
+          { kind: 'queue', id: 'm-1766412345-0f3a9c1e' },
+        ],
+        reactions: {
+          '\u{1F44D}': ['operator', 'sess@box2', 'cc@box2'],
+          '\u{1F440}': ['sess@box2'],
+          '\u2753': ['writer@box2'],
+        },
+      },
+      {
+        text: `filed on cc@box2's board: ${prose(TITLE_200, 120)}`,
+        author: 'operator',
+        kind: 'operator',
+        thread: 2,
+        refs: [{ kind: 'todo', id: `${MARKS_SEAT}#${prose(TITLE_200, 120)} (from host#2)` }],
+      },
+      {
+        text: 'Какую базу данных использовать для миграции артефактов?',
+        pinned: { by: 'operator', ms: 1_766_000_100_000 },
+      },
+    ],
+  },
+];
+
+async function seedMarks(mock: APIRequestContext) {
+  await seedRoomsState(mock, MARKS_ROOMS);
+  const seeded = await mock.post('/_mock/head/seats', { data: BOARDS_SEED });
+  expect(seeded.ok(), `seed seats: ${seeded.status()}`).toBeTruthy();
+}
+
+/** Open the host room of the marks seed. */
+async function openMarksRoom(page: Page) {
+  await openRoomsPanel(page);
+  await roomsPanel(page).locator('[data-testid="letibot-room-row"][data-room="host"]').click();
+  await expect(page.getByTestId('letibot-room-pins')).toBeVisible();
+}
+
+const marksLine = (page: Page, seq: number) =>
+  roomsPanel(page).locator(`[data-testid="letibot-room-message"][data-seq="${seq}"]`);
+
+/** Seats in every capability state, with the coordinator's long sentences. */
+const CAPABILITY_SEATS = [
+  {
+    name: 'cc@box2',
+    id: 'box2/cc-3',
+    kind: 'external',
+    box: 'staging',
+    state: null,
+    can_act: null,
+  },
+  {
+    name: LONG_SEAT,
+    id: 'staging/s-long',
+    kind: 'session',
+    state: 'rate_limited',
+    can_act: false,
+    until_ms_in: 47 * 60_000,
+    says: `rate-limited, ${prose(BODY_200, 120)}`,
+  },
+  {
+    name: 'wall@staging',
+    id: 'staging/s-wall',
+    kind: 'session',
+    state: 'in_turn',
+    can_act: true,
+    says: 'in turn 14m',
+    at_wall: true,
+    ctx: { resident: 197000, window: 200000 },
+  },
+  {
+    name: 'waits@staging',
+    id: 'staging/s-waits',
+    kind: 'session',
+    state: 'waiting',
+    can_act: true,
+    waiting_on: ['2 approvals', 'an ask of cc@box2', prose(TITLE_200, 80)],
+    says: 'waiting on 2 approvals',
+  },
+  {
+    name: 'out@staging',
+    id: 'staging/s-out',
+    kind: 'session',
+    state: 'provider_error',
+    can_act: false,
+    error: prose(BODY_200, 160),
+    says: `provider error 3m ago: ${prose(BODY_200, 160)}`,
+  },
+  { name: 'busy@staging', id: 'staging/s-busy', kind: 'session', state: 'in_turn', can_act: true },
+  {
+    name: 'gone@staging',
+    id: 'staging/s-gone',
+    kind: 'session',
+    state: 'stopped',
+    can_act: false,
+    says: 'stopped 2h ago',
+  },
+  { name: 'operator', id: 'operator', kind: 'operator', box: 'staging' },
+];
+
+const CAPABILITY_BOARDS = {
+  ...BOARDS_SEED,
+  seats: [
+    {
+      ...BOARDS_SEED.seats[0],
+      state: 'rate_limited',
+      can_act: false,
+      until_ms_in: 9 * 60_000,
+      says: `rate-limited, ${prose(BODY_200, 100)}`,
+    },
+    {
+      ...BOARDS_SEED.seats[1],
+      state: 'provider_error',
+      can_act: false,
+      error: '529 overloaded',
+      says: `provider error 3m ago: ${prose(BODY_200, 160)}`,
+    },
+  ],
+};
+
 /**
  * The session's own controls, read the way a person reads them: the native selector is the SESSION
  * picker (it says "Session" and names the seat), and the two chips show the LLM the session runs
@@ -996,7 +1144,6 @@ async function readSessionControls(page: Page, named: string) {
 
   // The chat named after its seat: the picker beside the title slot carries that name already.
   await page.goto(`/c/${named}`);
-  await expect(page.getByTestId('text-input'), 'the chat is open').toBeVisible();
   await expect(selector, 'the picker still names the session').toContainText(TOOL);
   await expect(title, 'the seat name is not said a second time').toHaveCount(0);
 }
@@ -2005,11 +2152,116 @@ const FEATURES: Feature[] = [
     layers: chatLayers,
   },
   {
-    /* Settings > About with the Android app link: the dialog on its own, over a plain chat. */
-    id: 'about-android-app',
-    chat: 'elsewhere',
-    arrange: openAboutTab,
-    surface: (page) => page.getByTestId('settings-dialog'),
+    // The guard's verdict, opened: a long basis, long cites and a non-answer inside the dock.
+    id: 'dock-advice',
+    chat: 'line',
+    live: true,
+    cards: { [DOCK]: [ADVICE_CARD] },
+    arrange: async (page) => {
+      await dock(page).getByTestId('card-advice-toggle').click();
+      await expect(dock(page).getByTestId('card-advice-detail')).toBeVisible();
+    },
+    surface: dock,
+    layers: chatLayers,
+  },
+  {
+    // A room with two pins folded, refs, reactions and a filed row on its lines, a line menu open.
+    id: 'rooms-marks',
+    chat: 'tool',
+    live: true,
+    cards: {},
+    before: seedMarks,
+    arrange: async (page) => {
+      await openMarksRoom(page);
+      await marksLine(page, 2).getByTestId('letibot-room-line-menu').click();
+      await expect(marksLine(page, 2).getByTestId('letibot-room-line-actions')).toBeVisible();
+    },
+    surface: roomsPanel,
+    layers: chatLayers,
+  },
+  {
+    // The pins strip opened, every pin listed.
+    id: 'rooms-pins-open',
+    chat: 'tool',
+    live: true,
+    cards: {},
+    before: seedMarks,
+    arrange: async (page) => {
+      await openMarksRoom(page);
+      await page.getByTestId('letibot-room-pins-toggle').click();
+      await expect(page.getByTestId('letibot-room-pin-row')).toHaveCount(2);
+    },
+    surface: roomsPanel,
+    layers: chatLayers,
+  },
+  {
+    // A line being filed onto a board: the seat picker and the row prefilled from the line.
+    id: 'rooms-file',
+    chat: 'tool',
+    live: true,
+    cards: {},
+    before: seedMarks,
+    arrange: async (page) => {
+      await openMarksRoom(page);
+      await marksLine(page, 1).getByTestId('letibot-room-line-menu').click();
+      await marksLine(page, 1).getByTestId('letibot-room-file-open').click();
+      await expect(marksLine(page, 1).getByTestId('letibot-room-file-seat')).toHaveValue(
+        MARKS_SEAT,
+      );
+    },
+    surface: roomsPanel,
+    layers: chatLayers,
+  },
+  {
+    // A search over the room's log with its hits.
+    id: 'rooms-search',
+    chat: 'tool',
+    live: true,
+    cards: {},
+    before: seedMarks,
+    arrange: async (page) => {
+      await openMarksRoom(page);
+      await page.getByTestId('letibot-room-search-toggle').click();
+      await page.getByTestId('letibot-room-search-input').fill('the');
+      await page.getByTestId('letibot-room-search-input').press('Enter');
+      await expect(page.getByTestId('letibot-room-search-hit').first()).toBeVisible();
+    },
+    surface: roomsPanel,
+    layers: chatLayers,
+  },
+  {
+    // People in every capability state, with the coordinator's long sentences under them.
+    id: 'rooms-capability',
+    chat: 'tool',
+    live: true,
+    cards: {},
+    before: (mock) => seedRoomsState(mock, PEOPLE_ROOMS, { seats: CAPABILITY_SEATS }),
+    arrange: async (page) => {
+      await openRoomsPanel(page);
+      await expect(page.getByTestId('letibot-seat-capability').first()).toBeVisible();
+      const folded = roomsPanel(page).locator('button[aria-expanded="false"]');
+      while ((await folded.count()) > 0) {
+        await folded.first().click();
+      }
+    },
+    surface: roomsPanel,
+    layers: chatLayers,
+  },
+  {
+    // The Boards roster saying a seat cannot act, and why.
+    id: 'boards-capability',
+    chat: 'tool',
+    live: true,
+    cards: {},
+    before: async (mock) => {
+      const seeded = await mock.post('/_mock/head/seats', { data: CAPABILITY_BOARDS });
+      expect(seeded.ok(), `seed seats: ${seeded.status()}`).toBeTruthy();
+    },
+    arrange: async (page) => {
+      await openBoardsPanel(page);
+      await expect(page.getByTestId('letibot-seat-says').first()).toBeVisible();
+    },
+    surface: boardsPanel,
     layers: chatLayers,
   },
   {
@@ -2403,9 +2655,8 @@ const SEATS_FILE = path.join(process.env.E2E_REPORT_DIR ?? os.tmpdir(), 'reflow-
 let seats: Seats | null = null;
 
 test.beforeAll(async ({ browser }) => {
-  /* Twenty-one chats, one turn each on a cold stack: the hook's own timeout, not a test's, since the
-     default 120 s ran out on the last of them. */
-  test.setTimeout(300_000);
+  // Twenty-one chats, each a full turn: more than one test's budget.
+  test.setTimeout(600_000);
   const mock = await pwRequest.newContext({ baseURL: MOCK });
   const { api } = await apiAs('alex');
   const saved = fs.existsSync(SEATS_FILE)

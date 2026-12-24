@@ -31,6 +31,22 @@ export type LetibotCardContract = {
   note: string;
   /** What was answered in this chat: the chosen option's label, or the free reply. */
   answer: string;
+  /** The guard's verdict on a permission, when one was given. */
+  advice?: LetibotAdvice;
+};
+
+/**
+ * The guard's verdict on a permission, as head-api carries it on a card. `consulted` false is a
+ * rule's verdict, not a model's; `cites` empty means the verdict cites none of the operator's words.
+ */
+export type LetibotAdvice = {
+  consulted: boolean;
+  would: string;
+  by: string;
+  basis: string;
+  cites: string[];
+  unsure: string | null;
+  latency_ms: number;
 };
 
 export type LetibotToolContract = {
@@ -184,6 +200,29 @@ function parseJson(raw: string): unknown {
   }
 }
 
+/** A card's `advice`, or null when there is none or it is not one. */
+export function parseLetibotAdvice(value: unknown): LetibotAdvice | null {
+  if (!isRecord(value) || typeof value.would !== 'string') {
+    return null;
+  }
+  return {
+    consulted: value.consulted === true,
+    would: value.would.trim(),
+    by: text(value.by),
+    basis: text(value.basis),
+    cites: Array.isArray(value.cites)
+      ? value.cites.filter((cite): cite is string => typeof cite === 'string')
+      : [],
+    unsure: typeof value.unsure === 'string' && value.unsure.trim() !== '' ? value.unsure : null,
+    latency_ms: count(value.latency_ms),
+  };
+}
+
+const adviceOf = (value: unknown): { advice?: LetibotAdvice } => {
+  const advice = parseLetibotAdvice(value);
+  return advice === null ? {} : { advice };
+};
+
 function cardContract(value: unknown): LetibotCardContract | null {
   if (!isRecord(value) || value.version !== 1) {
     return null;
@@ -218,6 +257,7 @@ function cardContract(value: unknown): LetibotCardContract | null {
     settled: value.settled === true,
     note: text(value.note),
     answer: text(value.answer),
+    ...adviceOf(value.advice),
   };
 }
 
@@ -581,6 +621,8 @@ export type LetibotHeadCard = {
   created_ms: number;
   /** A board card's answer goes back to the seat that asked, so it never offers the rung. */
   allow_always_hidden?: boolean;
+  /** The guard's verdict on a permission, when one was given. */
+  advice?: LetibotAdvice;
 };
 
 export type LetibotCardsResponse = { cards: LetibotHeadCard[] };

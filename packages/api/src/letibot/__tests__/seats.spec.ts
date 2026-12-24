@@ -15,6 +15,8 @@ import {
   readLetibotSeatMessages,
   seatPathRefusal,
   seatReadQueryRefusal,
+  fileLetibotSeatTodo,
+  parseSeatCapability,
 } from '../seats';
 
 const USER = 'user-0001';
@@ -278,5 +280,105 @@ describe('seatPathRefusal', () => {
     expect(seatPathRefusal(SEAT)).toBeNull();
     expect(seatPathRefusal('box2/cc\tbad')).not.toBeNull();
     expect(seatPathRefusal(undefined)).not.toBeNull();
+  });
+});
+
+describe('POST /v1/seats/{id}/todos', () => {
+  it('files a row from a room line and answers the words as filed and the line that links back', async () => {
+    head(201, { seat: SEAT, content: 'rerun the gate (from host#12)', line_seq: 13 });
+    const result = await fileLetibotSeatTodo(
+      deps(),
+      request({ seatId: SEAT, content: ' rerun the gate ', room: 'host', seq: 12 }),
+    );
+    expect(result).toEqual({
+      ok: true,
+      seat: SEAT,
+      content: 'rerun the gate (from host#12)',
+      lineSeq: 13,
+    });
+    expect(calledUrl()).toBe(`${HEAD}/seats/${encodeURIComponent(SEAT)}/todos`);
+    expect(calledInit().method).toBe('POST');
+    expect(JSON.parse(calledInit().body as string)).toEqual({
+      content: 'rerun the gate',
+      room: 'host',
+      seq: 12,
+    });
+  });
+
+  it('files a bare row with no line, and refuses half a link or no words before asking', async () => {
+    head(201, { seat: SEAT, content: 'a row', line_seq: null });
+    const bare = await fileLetibotSeatTodo(deps(), request({ seatId: SEAT, content: 'a row' }));
+    expect(bare).toMatchObject({ ok: true, lineSeq: null });
+    expect(JSON.parse(calledInit().body as string)).toEqual({ content: 'a row' });
+    fetchImpl.mockReset();
+    const half = await fileLetibotSeatTodo(
+      deps(),
+      request({ seatId: SEAT, content: 'a row', room: 'host' }),
+    );
+    expect(half).toMatchObject({ ok: false, status: 400, code: 'bad_request' });
+    const none = await fileLetibotSeatTodo(deps(), request({ seatId: SEAT, content: '  ' }));
+    expect(none).toMatchObject({ ok: false, status: 400, code: 'no_content' });
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
+  it("keeps head-api's already_there and no_daemon refusals by code", async () => {
+    head(409, { error: { code: 'already_there', message: 'the board already holds it' } });
+    const twice = await fileLetibotSeatTodo(deps(), request({ seatId: SEAT, content: 'x' }));
+    expect(twice).toMatchObject({ ok: false, status: 409, code: 'already_there' });
+    head(502, { error: { code: 'no_daemon', message: 'no daemon standing' } });
+    const dark = await fileLetibotSeatTodo(deps(), request({ seatId: SEAT, content: 'x' }));
+    expect(dark).toMatchObject({ ok: false, status: 502, code: 'no_daemon' });
+  });
+});
+
+describe('seat capability', () => {
+  it('keeps what head-api derived, and invents nothing for a seat it derived nothing for', () => {
+    expect(
+      parseSeatCapability({
+        state: 'rate_limited',
+        can_act: false,
+        says: 'rate-limited, paused until 21:02 UTC (12m left)',
+        until_ms: 1766500000000,
+        at_wall: false,
+        ctx: { resident: 120000, window: 200000 },
+      }),
+    ).toEqual({
+      state: 'rate_limited',
+      can_act: false,
+      says: 'rate-limited, paused until 21:02 UTC (12m left)',
+      until_ms: 1766500000000,
+      at_wall: false,
+      ctx: { resident: 120000, window: 200000 },
+    });
+    expect(parseSeatCapability({ state: null, can_act: null })).toEqual({
+      state: null,
+      can_act: null,
+    });
+    expect(parseSeatCapability({})).toEqual({});
+  });
+
+  it('rides the seats list', async () => {
+    head(200, {
+      seats: [
+        {
+          id: SEAT,
+          name: 'writer@box1',
+          kind: 'session',
+          box: 'box1',
+          live: true,
+          who: 'writer@box1',
+          open_rows: [],
+          last_activity_ms: 1,
+          state: 'provider_error',
+          can_act: false,
+          error: '529 overloaded',
+        },
+      ],
+    });
+    const result = await fetchLetibotSeats(deps(), request());
+    expect(result).toMatchObject({
+      ok: true,
+      seats: [{ state: 'provider_error', can_act: false, error: '529 overloaded' }],
+    });
   });
 });

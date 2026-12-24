@@ -9,4 +9,5 @@ export * from './fences';
 export * from './session';
 export * from './verbs';
 export * from './rooms';
-export * from './selection';
+export * from './completion';
+export * from './seats';

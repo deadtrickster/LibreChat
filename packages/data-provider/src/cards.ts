@@ -8,13 +8,14 @@
  */
 import { ContentTypes } from './types/runs';
 import type {
+  CardAdvice,
   CardCall,
   CardChoice,
   CardContentPart,
   CardPayload,
   CardQuestion,
 } from './types/content';
-import type { LetibotCardContract, LetibotHeadCard } from './letibot';
+import type { LetibotAdvice, LetibotCardContract, LetibotHeadCard } from './letibot';
 import type { Agents } from './types/agents';
 
 /**
@@ -83,6 +84,24 @@ const contractOptions = (options: LetibotCardContract['options']): CardChoice[] 
     disabled: option.disabled === true,
   }));
 
+/** The guard's verdict as the shared card carries it, or nothing when there is none. */
+export function cardAdviceOf(advice: LetibotAdvice | null | undefined): { advice?: CardAdvice } {
+  if (advice == null) {
+    return {};
+  }
+  return {
+    advice: {
+      consulted: advice.consulted,
+      would: advice.would,
+      by: advice.by,
+      basis: advice.basis,
+      cites: advice.cites,
+      unsure: advice.unsure,
+      latencyMs: advice.latency_ms,
+    },
+  };
+}
+
 /** A card fence's contract as the shared card. `reqId` is the message's `letibotReqId`, if any. */
 export function cardFromLetibotContract(
   contract: LetibotCardContract,
@@ -107,6 +126,7 @@ export function cardFromLetibotContract(
       answer: contract.answer,
       ...(contract.note ? { note: contract.note } : {}),
     },
+    ...cardAdviceOf(contract.advice),
   };
 }
 
@@ -134,6 +154,7 @@ export function cardFromLetibotHeadCard(card: LetibotHeadCard): CardPayload {
     freeText: card.free_reply !== false,
     masked: isLetibotMaskedCard(card),
     decision: { id: card.req_id, status: 'open', answer: '' },
+    ...cardAdviceOf(card.advice),
   };
 }
 

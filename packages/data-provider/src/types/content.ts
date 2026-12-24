@@ -312,21 +312,58 @@ export type SteerContentPart = {
 /** How a notice states itself. `error` is the top level and the darkest skin. */
 export type NoticeLevel = 'info' | 'warn' | 'error';
 
+/** The guard's verdict on a permission card: what it would do, who said it, and why. */
+export type CardAdvice = {
+  /** False for a rule's verdict: no model was asked. */
+  consulted: boolean;
+  /** `admit`, `refuse`, `ask` or `unavailable`. */
+  would: string;
+  by: string;
+  basis: string;
+  /** The operator's own words it relied on; empty is said out loud. */
+  cites: string[];
+  unsure: string | null;
+  latencyMs: number;
+};
+
 /**
  * One notice: something a run says about itself instead of replying. Both chat kinds carry it - a
  * remote session's provider notice and a native run that warns without failing - and one component
  * draws it, inline in the turn and pinned above the composer while it is the current one.
  */
-export type NoticePayload = {
-  level: NoticeLevel;
-  /** The sentence, in the reader's language where the writer has one. */
-  text: string;
-  /** What it is about: `stall`, `limit_park`, `turn_failed`, `stopped`, ... */
-  kind?: string;
-  /** When it first stood, epoch ms. The pinned placement says how long that is. */
-  sinceMs?: number;
-  /** The model or session it is about, when it names one. */
-  model?: string;
+export type CardPayload = {
+  kind: CardKind;
+  title: string;
+  body: string;
+  /** Why the card asks (a reason line), when the source has one. */
+  because: string;
+  /** What the card is about (a target path or tool), shown apart from the body. */
+  target: string;
+  options: CardChoice[];
+  optionsNote: string;
+  /** The free-form answer's own placeholder, when the source gave a catch-all option for it. */
+  otherLabel?: string;
+  /** The card offers a free-text reply field. */
+  reply: boolean;
+  /** The reply is the card's own answer rather than an addition (remote free_text). */
+  freeText: boolean;
+  /** A value card hides what is typed unless the source said not to. */
+  masked: boolean;
+  /** The source's own flavour word (e.g. `sudo`, `secret`, `text`, `tool_approval`); display only. */
+  variant?: string;
+  decision: CardDecision;
+  /**
+   * A native ask batch carries every question; a card with one question (or a remote card)
+   * leaves it out and the top-level fields are the question.
+   */
+  questions?: CardQuestion[];
+  /**
+   * A native approval carries every paused call; one call fills the card's own fields too, and a
+   * batch of several is decided call by call.
+   */
+  calls?: CardCall[];
+  /** The guard's verdict, on a remote permission card that carries one. */
+  advice?: CardAdvice;
 };
 
 export type TMessageContentParts =

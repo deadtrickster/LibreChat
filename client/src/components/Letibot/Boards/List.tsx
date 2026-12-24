@@ -3,7 +3,8 @@ import { useLocalize } from '~/hooks';
 import { todoStatusLabel } from '~/components/Letibot/Board';
 import { Fold, SectionHeading, infraTitle } from '~/components/Letibot/Rooms/List';
 import type { LetibotSeat } from '~/data-provider/Letibot/seats';
-import { asRoomSeat, boardDetail, boardSections, operatorRows } from './model';
+import { capabilityChip, capabilitySentence } from '~/data-provider/Letibot/capability';
+import SeatCapability from '../SeatCapability';
 
 /** Stands in for the rows on their way: the shape of a row, without its words. */
 export function SeatListSkeleton() {
@@ -68,14 +69,15 @@ function SeatRow({
 }) {
   const localize = useLocalize();
   const rows = seat.open_rows;
-  const detail = boardDetail(seat);
+  const chip = capabilityChip(seat, Date.now());
+  const says = chip?.tone === 'warn' ? capabilitySentence(seat) : '';
   return (
     <li
       data-testid="letibot-seat-row"
       data-seat={seat.id}
       data-live={seat.live}
       data-kind={seat.kind}
-      data-for-you={operatorRows(seat)}
+      data-can-act={seat.can_act == null ? undefined : String(seat.can_act)}
     >
       <button
         type="button"
@@ -92,7 +94,21 @@ function SeatRow({
           <ForYou count={operatorRows(seat)} />
           <LiveState live={seat.live} />
         </span>
-        {detail !== '' && (
+        {chip != null && (
+          <span className="flex w-full min-w-0 items-center gap-1.5">
+            <SeatCapability seat={seat} />
+            {says !== '' && (
+              <span
+                data-testid="letibot-seat-says"
+                className="text-status-warning min-w-0 truncate text-xs"
+                title={says}
+              >
+                {says}
+              </span>
+            )}
+          </span>
+        )}
+        {seat.who !== '' && seat.who !== seat.name && (
           <span
             data-testid="letibot-seat-who"
             className="text-text-secondary block w-full truncate text-xs"

@@ -315,7 +315,12 @@ test('a line said while the panel is open brings the list and the room back', as
   onEvent();
 
   await waitFor(() => expect(mockGet.mock.calls.length).toBeGreaterThan(calls));
-  expect(mockRoomEvents).toHaveBeenCalledWith('letibot', true, expect.any(Function));
+  expect(mockRoomEvents).toHaveBeenCalledWith(
+    'letibot',
+    true,
+    expect.any(Function),
+    expect.any(Function),
+  );
 });
 
 /** jsdom lays nothing out: the scroller is given the numbers a tall room would have. */
@@ -364,7 +369,14 @@ test('the reader’s own line, or any line while at the newest, is followed with
 test('with no letibot endpoint there is nothing to read and nothing is asked', async () => {
   mockEndpoint.mockReturnValue('');
   renderPanel();
-  await waitFor(() => expect(mockRoomEvents).toHaveBeenCalledWith('', true, expect.any(Function)));
+  await waitFor(() =>
+    expect(mockRoomEvents).toHaveBeenCalledWith(
+      '',
+      true,
+      expect.any(Function),
+      expect.any(Function),
+    ),
+  );
   expect(mockGet).not.toHaveBeenCalled();
   expect(screen.getByTestId('letibot-rooms-panel')).toBeInTheDocument();
 });

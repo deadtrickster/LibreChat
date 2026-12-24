@@ -72,6 +72,11 @@ const {
   fetchLetibotSeatTodos,
   readLetibotSeatMessages,
   postLetibotSeatMessage,
+  fileLetibotSeatTodo,
+  fetchLetibotRoomPins,
+  pinLetibotRoomLine,
+  reactLetibotRoomLine,
+  searchLetibotRoom,
   openLetibotSeatEvents,
   splitSseFrames,
   isLetibotEndpoint,
@@ -1175,75 +1180,55 @@ router.post('/rooms/:room/messages', requireJwtAuth, configMiddleware, async (re
   return result.ok ? res.status(201).json({ seq: result.seq }) : codedFailure(res, result);
 });
 
-/** One file in memory. The room's cap is 8 MiB; the parser takes a little more so head-api
- *  answers with the number rather than the parser with its own words. */
-const roomBlobFile = multer({
-  storage: multer.memoryStorage(),
-  limits: { fileSize: 9 * 1024 * 1024, files: 1 },
-}).single('file');
-
-/** The parser's refusal in the route's own shape. */
-function roomBlobParse(req, res, next) {
-  roomBlobFile(req, res, (error) => {
-    if (error == null) {
-      return next();
-    }
-    const tooLarge = error.code === 'LIMIT_FILE_SIZE';
-    return res.status(tooLarge ? 413 : 400).json({
-      error: {
-        code: tooLarge ? 'blob_too_large' : 'invalid_upload',
-        message: tooLarge
-          ? 'the room takes at most 8 MiB per file'
-          : 'the upload is one `file` part',
-      },
-    });
+/** The room's pinned lines, newest pin first. */
+router.get('/rooms/:room/pins', requireJwtAuth, configMiddleware, async (req, res) => {
+  const result = await fetchLetibotRoomPins(letibotDeps(), {
+    ...roomRequest(req),
+    room: req.params.room,
   });
-}
-
-/**
- * One picture into the coordinator's blob store, sent as the form's `file`. The answer is the
- * attachment a line then names in `attachments`; head-api reads the type from the bytes.
- */
-router.post('/rooms/blobs', requireJwtAuth, configMiddleware, roomBlobParse, async (req, res) => {
-  const result = await uploadLetibotRoomBlob(letibotDeps(), {
-    appConfig: req.config,
-    userId: req.user.id,
-    endpoint: typeof req.query.endpoint === 'string' ? req.query.endpoint.trim() : '',
-    bytes: req.file?.buffer ?? Buffer.alloc(0),
-    filename: req.file?.originalname ?? '',
-  });
-  return result.ok ? res.status(201).json(result.attachment) : codedFailure(res, result);
+  return result.ok ? res.json({ pins: result.pins }) : codedFailure(res, result);
 });
 
-/**
- * One room picture's bytes. The id is the sha256 of the content, so the answer never changes and
- * the browser may keep it; a refusal is head-api's own and is not kept.
- */
-router.get('/rooms/blobs/:id', requireJwtAuth, configMiddleware, async (req, res) => {
-  const result = await fetchLetibotRoomBlob(letibotDeps(), {
+/** Pin a line, or take the pin off with `on: false`. The pin is the room's, said as the operator. */
+router.post('/rooms/:room/pins', requireJwtAuth, configMiddleware, async (req, res) => {
+  const body = req.body ?? {};
+  const result = await pinLetibotRoomLine(letibotDeps(), {
     ...roomRequest(req),
-    id: typeof req.params.id === 'string' ? req.params.id : '',
-    signal: abortedWhen(res),
+    room: req.params.room,
+    seq: body.seq,
+    on: body.on,
   });
-  if (res.destroyed || res.writableEnded) {
-    return undefined;
-  }
-  if (!result.ok) {
-    res.setHeader('Cache-Control', 'no-store');
-    return res
-      .status(result.status)
-      .json({ error: { code: result.code, message: result.message } });
-  }
-  res.status(200);
-  res.setHeader('Content-Type', result.contentType);
-  if (result.contentLength !== null) {
-    res.setHeader('Content-Length', String(result.contentLength));
-  }
-  res.setHeader('Cache-Control', 'private, max-age=31536000, immutable');
-  res.setHeader('X-Content-Type-Options', 'nosniff');
-  res.setHeader('Content-Disposition', 'inline');
-  await pipeline(Readable.fromWeb(result.body), res).catch(() => undefined);
-  return undefined;
+  return result.ok
+    ? res.json({ room: result.room, seq: result.seq, pinned: result.pinned })
+    : codedFailure(res, result);
+});
+
+/** The operator's reaction on a line, added or taken back. */
+router.post('/rooms/:room/reactions', requireJwtAuth, configMiddleware, async (req, res) => {
+  const body = req.body ?? {};
+  const result = await reactLetibotRoomLine(letibotDeps(), {
+    ...roomRequest(req),
+    room: req.params.room,
+    seq: body.seq,
+    emoji: body.emoji,
+    on: body.on,
+  });
+  return result.ok
+    ? res.json({ room: result.room, seq: result.seq, reactions: result.reactions })
+    : codedFailure(res, result);
+});
+
+/** The room's lines that hold `q`, newest first. A read: it moves nothing. */
+router.get('/rooms/:room/search', requireJwtAuth, configMiddleware, async (req, res) => {
+  const result = await searchLetibotRoom(letibotDeps(), {
+    ...roomRequest(req),
+    room: req.params.room,
+    q: req.query.q,
+    last: req.query.last,
+  });
+  return result.ok
+    ? res.json({ messages: result.messages, last_seq: result.lastSeq })
+    : codedFailure(res, result);
 });
 
 /**
@@ -1309,6 +1294,24 @@ router.get('/seats/:id/todos', requireJwtAuth, configMiddleware, async (req, res
     all: req.query.all,
   });
   return result.ok ? res.json({ seat: result.seat, rows: result.rows }) : codedFailure(res, result);
+});
+
+/**
+ * File one row on a seat's board as the operator. With `room` and `seq` head-api names the line in
+ * the row and answers in that line's thread with a ref to the row, so the two link both ways.
+ */
+router.post('/seats/:id/todos', requireJwtAuth, configMiddleware, async (req, res) => {
+  const body = req.body ?? {};
+  const result = await fileLetibotSeatTodo(letibotDeps(), {
+    ...roomRequest(req),
+    seatId: req.params.id,
+    content: body.content,
+    room: body.room,
+    seq: body.seq,
+  });
+  return result.ok
+    ? res.status(201).json({ seat: result.seat, content: result.content, line_seq: result.lineSeq })
+    : codedFailure(res, result);
 });
 
 router.get('/seats/:id/messages', requireJwtAuth, configMiddleware, async (req, res) => {

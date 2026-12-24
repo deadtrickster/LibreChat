@@ -16,9 +16,12 @@ import {
   readQueryRefusal,
   roomPathRefusal,
   splitSseFrames,
-  fetchLetibotRoomBlob,
-  roomAttachments,
-  uploadLetibotRoomBlob,
+  emojiRefusal,
+  fetchLetibotRoomPins,
+  fetchLetibotRoomWho,
+  pinLetibotRoomLine,
+  reactLetibotRoomLine,
+  searchLetibotRoom,
 } from '../rooms';
 
 const USER = 'user-0001';
@@ -545,5 +548,205 @@ describe('readMarksQuery', () => {
     expect(readMarksQuery(['host:1'])).toBeNull();
     expect(readMarksQuery('host:1&last=9')).toBeNull();
     expect(readMarksQuery('x'.repeat(16_001))).toBeNull();
+  });
+});
+
+describe('refs, reactions and pins on a line', () => {
+  it('keeps the refs, the reactions and the pin a line carries', async () => {
+    head(200, {
+      messages: [
+        {
+          seq: 4,
+          ts: 1,
+          author: 'operator',
+          kind: 'operator',
+          to: null,
+          thread: 3,
+          text: "filed on writer@box1's board: rerun",
+          refs: [{ kind: 'todo', id: 'box1/cc-1#rerun (from host#3)' }, { kind: 'x' }],
+          reactions: [
+            { emoji: '\u{1F44D}', count: 2, by: ['operator', 'writer@box1'], mine: true },
+            { emoji: '\u2753', count: 0, by: [], mine: false },
+          ],
+          pinned: { by: 'operator', ms: 99 },
+        },
+      ],
+      last_seq: 4,
+    });
+    const result = await readLetibotRoomMessages(deps(), request({ room: 'host' }));
+    expect(result).toEqual({
+      ok: true,
+      lastSeq: 4,
+      messages: [
+        {
+          seq: 4,
+          ts: 1,
+          author: 'operator',
+          kind: 'operator',
+          to: null,
+          thread: 3,
+          text: "filed on writer@box1's board: rerun",
+          refs: [{ kind: 'todo', id: 'box1/cc-1#rerun (from host#3)' }],
+          reactions: [
+            { emoji: '\u{1F44D}', count: 2, by: ['operator', 'writer@box1'], mine: true },
+          ],
+          pinned: { by: 'operator', ms: 99 },
+        },
+      ],
+    });
+  });
+
+  it('leaves the keys out of a plain line', async () => {
+    head(200, {
+      messages: [
+        { seq: 1, ts: 1, author: 'a', kind: 'session', to: null, thread: null, text: 'x' },
+      ],
+    });
+    const result = await readLetibotRoomMessages(deps(), request({ room: 'host' }));
+    expect(result.ok && Object.keys(result.messages[0]).sort()).toEqual(
+      ['author', 'kind', 'seq', 'text', 'thread', 'to', 'ts'].sort(),
+    );
+  });
+});
+
+describe('pins', () => {
+  it('lists the pins of a project room, percent-encoded', async () => {
+    head(200, {
+      pins: [{ seq: 9, by: 'operator', ms: 5, author: 'writer@box1', ts: 3, text: 'decided' }],
+    });
+    const result = await fetchLetibotRoomPins(deps(), request({ room: 'project/abc' }));
+    expect(result).toEqual({
+      ok: true,
+      pins: [{ seq: 9, by: 'operator', ms: 5, author: 'writer@box1', ts: 3, text: 'decided' }],
+    });
+    expect(calledUrl()).toBe(`${HEAD}/rooms/project%2Fabc/pins`);
+  });
+
+  it('pins by default and unpins on false', async () => {
+    head(200, { room: 'host', seq: 9, pinned: true });
+    expect(await pinLetibotRoomLine(deps(), request({ room: 'host', seq: 9 }))).toEqual({
+      ok: true,
+      room: 'host',
+      seq: 9,
+      pinned: true,
+    });
+    expect(JSON.parse(calledInit().body as string)).toEqual({ seq: 9, on: true });
+    head(200, { room: 'host', seq: 9, pinned: false });
+    await pinLetibotRoomLine(deps(), request({ room: 'host', seq: 9, on: false }));
+    expect(JSON.parse(calledInit(1).body as string)).toEqual({ seq: 9, on: false });
+  });
+
+  it('refuses a seq that is not a line, and keeps no_message', async () => {
+    const bad = await pinLetibotRoomLine(deps(), request({ room: 'host', seq: 'x' }));
+    expect(bad).toMatchObject({ ok: false, status: 400 });
+    expect(fetchImpl).not.toHaveBeenCalled();
+    head(404, { error: { code: 'no_message', message: 'no line 99 in host' } });
+    const gone = await pinLetibotRoomLine(deps(), request({ room: 'host', seq: 99 }));
+    expect(gone).toMatchObject({ ok: false, status: 404, code: 'no_message' });
+  });
+});
+
+describe('reactions', () => {
+  it("adds a reaction and answers the line's reactions", async () => {
+    head(200, {
+      room: 'host',
+      seq: 2,
+      reactions: [{ emoji: '\u2705', count: 1, by: ['operator'], mine: true }],
+    });
+    const result = await reactLetibotRoomLine(
+      deps(),
+      request({ room: 'host', seq: 2, emoji: '\u2705' }),
+    );
+    expect(result).toEqual({
+      ok: true,
+      room: 'host',
+      seq: 2,
+      reactions: [{ emoji: '\u2705', count: 1, by: ['operator'], mine: true }],
+    });
+    expect(calledUrl()).toBe(`${HEAD}/rooms/host/reactions`);
+    expect(JSON.parse(calledInit().body as string)).toEqual({ seq: 2, emoji: '\u2705', on: true });
+  });
+
+  it('refuses what is not an emoji before asking head-api', () => {
+    expect(emojiRefusal('')).toMatchObject({ code: 'bad_emoji' });
+    expect(emojiRefusal('a b')).toMatchObject({ code: 'bad_emoji' });
+    expect(emojiRefusal('x'.repeat(17))).toMatchObject({ code: 'bad_emoji' });
+    expect(emojiRefusal('\u2764\uFE0F')).toBeNull();
+  });
+});
+
+describe('search', () => {
+  it('asks the log with q and last, newest first as head-api answers', async () => {
+    head(200, {
+      messages: [
+        { seq: 30, ts: 1, author: 'a', kind: 'session', to: null, thread: null, text: 'gate' },
+      ],
+      last_seq: 40,
+    });
+    const result = await searchLetibotRoom(
+      deps(),
+      request({ room: 'host', q: ' gate ', last: '20' }),
+    );
+    expect(result).toMatchObject({ ok: true, lastSeq: 40, messages: [{ seq: 30 }] });
+    expect(calledUrl()).toBe(`${HEAD}/rooms/host/search?q=gate&last=20`);
+  });
+
+  it('refuses an empty search before asking head-api', async () => {
+    const empty = await searchLetibotRoom(deps(), request({ room: 'host', q: '  ' }));
+    expect(empty).toMatchObject({ ok: false, status: 400, code: 'invalid_query' });
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+});
+
+describe('who with capability', () => {
+  it('keeps the state head-api derived on each seat', async () => {
+    head(200, {
+      you: 'operator',
+      seats: [
+        {
+          name: 'writer@box1',
+          id: 's-1',
+          seat_id: 'box1/s-1',
+          kind: 'session',
+          connected: true,
+          project: '',
+          label: '',
+          doing: '',
+          box: 'box1',
+          state: 'idle',
+          can_act: true,
+          says: 'idle 3m',
+          at_wall: true,
+          ctx: { resident: 190, window: 200 },
+        },
+        {
+          name: 'cc@x',
+          id: 'cc@x',
+          seat_id: 'box1/cc-1',
+          kind: 'external',
+          connected: true,
+          project: '',
+          label: '',
+          doing: '',
+          box: 'box1',
+          state: null,
+          can_act: null,
+        },
+      ],
+    });
+    const result = await fetchLetibotRoomWho(deps(), request());
+    expect(result).toMatchObject({
+      ok: true,
+      seats: [
+        {
+          state: 'idle',
+          can_act: true,
+          says: 'idle 3m',
+          at_wall: true,
+          ctx: { resident: 190, window: 200 },
+        },
+        { state: null, can_act: null },
+      ],
+    });
   });
 });

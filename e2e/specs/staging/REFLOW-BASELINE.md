@@ -415,6 +415,153 @@ focus ring or horizontal scroll check fails. Dark lays out as light.
 | cad-card light | pass | pass | pass | pass | pass | pass | pass | pass |
 | cad-card dark | pass | pass | pass | pass | pass | pass | pass | pass |
 
-The unfiltered 592-cell run was not completed here: it was stopped after the first 24 cells (the
-pre-existing phone `taps` failures make each failing cell's trace save take about two minutes).
-The other features' rows are unchanged from the sections above.
+## The failures, by feature
+
+`phones` is every viewport under 768 wide; the element is named as the check found it.
+
+### dock-0-cards
+
+- taps:
+  - `button "Select Artifacts" is 24x24 (16x16 short)` (phones)
+  - `button "Unpin" is 24x24 (16x16 short)` (phones)
+  - `button [composer-palette-button] "Attach and tools" is 36x36 (4x4 short)` (phones)
+  - `button [token-usage] "Context window: 224 of 30.4K tokens used (1%)" is 36x36 (4x4 short)` (phones)
+
+### tool-row-collapsed
+
+- taps:
+  - `button "Read: build/artifacts/box1/release/manifest.json" is 260x20 (0x20 short)` (phones)
+
+### tool-row-expanded
+
+- taps:
+  - `button "Read: build/artifacts/box1/release/manifest.json" is 280x20 (0x20 short)` (320x640)
+  - `button "Read: build/artifacts/box1/release/manifest.json" is 335x20 (0x20 short)` (375x667)
+  - `button "Read: build/artifacts/box1/release/manifest.json" is 350x20 (0x20 short)` (390x844)
+
+### stl-stage
+
+- taps:
+  - `button "Download e2e-cube.stl" is 33x40 (7x0 short)` (320x640)
+
+### mermaid
+
+- taps:
+  - `button "Open as artifact" is 28x28 (12x12 short)` (phones)
+  - `button "Export diagram" is 28x28 (12x12 short)` (phones)
+  - `button "Show Code" is 28x28 (12x12 short)` (phones)
+  - `button "Copy" is 30x30 (10x10 short)` (phones)
+  - `button is 28x28 (12x12 short)` (phones)
+
+### turn-refusal
+
+- error: `- waiting for getByTestId('message-text-editor')`
+- error: `Call log:`
+- error: `TimeoutError: locator.fill: Timeout 15000ms exceeded.`
+
+### session-picker
+
+- error: `Error: the model chip names the LLM the session runs`
+
+The new `dock-collapsed` row (the fold control: one `card-expand` button, `data-collapsed="true"`
+on the `card-dock` region) passes at every viewport in both themes, as do `card-line`, the five
+`dock-*` rows, both island rows, `refused-row`, `no-reply` and `silent-turn`. The `turn-refusal`
+errors at 844x390 passed when that row was rerun alone (`turn-refusal` light and dark, 5.2 s and
+4.9 s); the `session-picker` error at 768x1024 reproduces alone and is on a row this branch does
+not draw. The rest of the reds are the rc-31 baseline's. Sheets:
+`~/parity-shots/r728-p4/<feature>/contact-<theme>.png` (64 sheets, 508 shots).
+
+How this run was made: fresh staging state (`librechat-staging-r728p4` on 3560/3561, since
+`r728-p2` holds 3540/3541), `up.sh v0.8.9-31-r728p4`, `seed.sh`, then
+`~/r-r728p4/reflow.sh` (`90-reflow.spec.ts` alone with `E2E_REUSE=1`, shots into
+`~/parity-shots/r728-p4`).
+
+# Reflow gate: r728-p9 (`v0.8.9-31-r728p9b`)
+
+The approval union on the r728-p9 image: a native paused tool call and a letibot permission card
+are one card. New rows: `approval-pinned` (the native card in the dock), `approval-edit-open` (its
+argument editor open), `approval-collapsed` (the dock folded), `approval-line` (the card line under
+the paused call), `approval-value` (a call that needs a masked value) and `approval-remote-rule`
+(a remote permission card with its always-allow rule open for editing). Four dock rows were rerun
+beside them.
+
+| feature | 320x640 | 375x667 | 390x844 | 768x1024 | 1024x768 | 1440x900 | 1920x1080 | 844x390 |
+|---|---|---|---|---|---|---|---|---|
+| dock-1-card light | pass | pass | pass | pass | pass | pass | pass | pass |
+| dock-1-card dark | pass | pass | pass | pass | pass | pass | pass | pass |
+| dock-12-options light | fail: overlap | pass | pass | pass | pass | pass | pass | pass |
+| dock-12-options dark | pass | pass | pass | pass | pass | pass | pass | pass |
+| dock-collapsed light | pass | pass | pass | pass | pass | pass | pass | pass |
+| dock-collapsed dark | pass | pass | pass | pass | pass | pass | pass | pass |
+| approval-pinned light | pass | pass | pass | pass | pass | pass | pass | pass |
+| approval-pinned dark | pass | pass | pass | pass | pass | pass | pass | pass |
+| approval-edit-open light | pass | pass | pass | pass | pass | pass | pass | pass |
+| approval-edit-open dark | pass | pass | pass | pass | pass | pass | pass | pass |
+| approval-collapsed light | pass | pass | pass | pass | pass | pass | pass | pass |
+| approval-collapsed dark | pass | pass | pass | pass | pass | pass | pass | pass |
+| approval-line light | pass | pass | pass | pass | pass | pass | pass | pass |
+| approval-line dark | pass | pass | pass | pass | pass | pass | pass | pass |
+| approval-value light | pass | pass | pass | pass | pass | pass | pass | pass |
+| approval-value dark | pass | pass | pass | pass | pass | pass | pass | pass |
+| approval-remote-rule light | pass | pass | pass | pass | pass | pass | pass | pass |
+| approval-remote-rule dark | pass | pass | pass | pass | pass | pass | pass | pass |
+| card-line light | pass | pass | pass | pass | pass | pass | pass | pass |
+| card-line dark | pass | pass | pass | pass | pass | pass | pass | pass |
+
+## The failures, by feature
+
+The one red is the island over a tall dock at 320x640 light: `div [card-island] covers div
+[card-dock] by 288x31px`. It comes and goes. The first run on the earlier image failed
+`approval-remote-rule` light there and passed `dock-12-options`; this run failed
+`dock-12-options` light and passed `approval-remote-rule`; a rerun of both at 320x640 passed
+`dock-12-options` and failed `approval-remote-rule` light. Dark passes every time. The island is up
+in these rows because the approval and card specs ran on the same stack first and left cards waiting
+on the dock seat in other chats; the r728-p4 baseline ran on fresh state with no island. A
+re-measure of the dock when the island mounts late did not remove it and was taken out again. It is
+the dock height measure of r728-p4, not the approval card. Sheets:
+`~/parity-shots/r728-p9/<feature>/contact-<theme>.png` (20 sheets, 160 shots).
+
+How this run was made: staging state `librechat-staging-r728p9` on 3600/3601, `up.sh
+v0.8.9-31-r728p9b`, `seed.sh`, the approval and card specs, then `~/r-p9/reflow.sh` with
+`-g approval-|dock-1-card|dock-12-options|dock-collapsed|card-line` and `E2E_REUSE=1`.
+
+# Reflow gate: rooms-plus (`v0.8.9-plus2`)
+
+The rows rooms-plus added, rerun on the image with live marks: `dock-advice` (the guard verdict on
+an approval card in the dock), `rooms-marks` (a room with refs, reactions, a pin and a filed
+reply), `rooms-pins-open` (the pins strip opened to two pins), `rooms-file` (the filing form open
+under a line), `rooms-search` (search with hits), `rooms-capability` (People rows with capability
+chips) and `boards-capability` (Boards rows with capability chips). Live marks change no layout:
+they write the same reactions, pin mark and strip rows a reread would.
+
+| feature | 320x640 | 375x667 | 390x844 | 768x1024 | 1024x768 | 1440x900 | 1920x1080 | 844x390 |
+|---|---|---|---|---|---|---|---|---|
+| dock-advice light | pass | pass | pass | pass | pass | pass | pass | pass |
+| dock-advice dark | pass | pass | pass | pass | pass | pass | pass | pass |
+| rooms-marks light | pass | pass | pass | pass | pass | pass | pass | pass |
+| rooms-marks dark | pass | pass | pass | pass | pass | pass | pass | pass |
+| rooms-pins-open light | pass | pass | pass | pass | pass | pass | pass | pass |
+| rooms-pins-open dark | pass | pass | pass | pass | pass | pass | pass | pass |
+| rooms-file light | pass | pass | pass | pass | pass | pass | pass | pass |
+| rooms-file dark | pass | pass | pass | pass | pass | pass | pass | pass |
+| rooms-search light | pass | pass | pass | pass | pass | pass | pass | pass |
+| rooms-search dark | pass | pass | pass | pass | pass | pass | pass | pass |
+| rooms-capability light | pass | pass | pass | pass | pass | pass | pass | pass |
+| rooms-capability dark | pass | pass | pass | pass | pass | pass | pass | pass |
+| boards-capability light | pass | pass | pass | pass | pass | pass | pass | pass |
+| boards-capability dark | pass | pass | pass | pass | pass | pass | pass | pass |
+
+112 tests, 112 passed. Sheets: `~/parity-shots/plus2/reflow/<feature>/contact-<theme>.png` (14
+sheets, 112 shots).
+
+What the shots show: no sideways scroll and nothing outside the viewport; dark reads like light
+(chips, reaction pills and the strip keep their contrast). On phones the strip and the reaction row
+stay inside the panel, and a long Cyrillic pin truncates with an ellipsis before the unpin and count
+buttons. `rooms-capability` at 320 and 375 truncates a seat's second line and keeps its chip whole.
+At 844x390 the room panel is short: the first line scrolls under the strip and the composer takes
+about a third of the height. The chat column beside it has the card island over its title row, the
+same in every 844x390 row of this run.
+
+How this run was made: staging state `librechat-staging-plus2` on 3856/3857, spec 43 first with
+`E2E_KEEP=1`, then `90-reflow.spec.ts` with `--grep` on the seven ids and `E2E_REUSE=1`, both
+through `gate-slot.sh`; table from `baseline.py`, sheets from `contact.py`.

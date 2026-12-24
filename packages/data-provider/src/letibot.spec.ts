@@ -635,3 +635,28 @@ describe('letibotCachedPct', () => {
     expect(letibotCachedPct(ctx(41234, -3))).toBe(0);
   });
 });
+
+describe('a card fence with the guard verdict', () => {
+  const fenced = (card: Record<string, unknown>) =>
+    ['```letibot-card', JSON.stringify(card), '```'].join('\n');
+
+  it('keeps a well-formed advice and drops one that is not', () => {
+    const advice = {
+      consulted: true,
+      would: 'refuse',
+      by: 'guard',
+      basis: 'nobody asked for it',
+      cites: [],
+      unsure: '',
+      latency_ms: 30,
+    };
+    expect(cardOf(fenced({ ...OPEN_CARD, kind: 'permission', advice })).advice).toEqual({
+      ...advice,
+      unsure: null,
+    });
+    expect(cardOf(fenced({ ...OPEN_CARD, advice: { basis: 'no verdict word' } })).advice).toBe(
+      undefined,
+    );
+    expect('advice' in cardOf(fenced(OPEN_CARD))).toBe(false);
+  });
+});

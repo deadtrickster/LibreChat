@@ -4,18 +4,10 @@ import { ChevronRight, MessageSquare } from 'lucide-react';
 import { cn, Skeleton } from '@librechat/client';
 import { useLocalize } from '~/hooks';
 import type { LetibotRoom, LetibotSeat } from '~/data-provider/Letibot/rooms';
-import type { DmThread, SeatSections } from './model';
-import {
-  digestNumber,
-  gatekeeperProject,
-  infraKind,
-  roomKey,
-  roomName,
-  roomUnread,
-  seatBox,
-  seatDetail,
-  unreadBadge,
-} from './model';
+import { capabilityChip, capabilitySentence } from '~/data-provider/Letibot/capability';
+import SeatCapability from '../SeatCapability';
+import type { DmThread, SeatGroup } from './model';
+import { roomKey, roomName, roomUnread, seatDetail, unreadBadge } from './model';
 
 /** Stands in for the rows on their way: the shape of a row, without its words. */
 export function RoomListSkeleton() {
@@ -114,21 +106,31 @@ function SeatRow({
   onMessage: (seat: string) => void;
 }) {
   const localize = useLocalize();
-  const detail = seatDetail(seat);
+  /* A seat that cannot act says why on its second line; one that can says what it is doing. */
+  const chip = capabilityChip(seat, Date.now());
+  const sentence = chip?.tone === 'warn' ? capabilitySentence(seat) : '';
+  const detail = sentence || seatDetail(seat);
   return (
     <li
       data-testid="letibot-seat-row"
       data-seat={seat.name}
       data-kind={seat.kind}
+      data-can-act={seat.can_act == null ? undefined : String(seat.can_act)}
       className="flex min-w-0 items-center gap-2 px-2 py-1"
     >
       <span className="min-w-0 flex-1">
         <span className="text-text-primary block truncate text-sm font-medium" title={seat.name}>
           {title ?? seat.name}
         </span>
-        {detail !== '' && (
-          <span className="text-text-secondary block truncate text-xs" title={detail}>
-            {detail}
+        {/* The handle keeps its line; the chip leads the second one, before what it is doing. */}
+        {(chip != null || detail !== '') && (
+          <span className="flex min-w-0 items-center gap-1.5">
+            <SeatCapability seat={seat} />
+            {detail !== '' && (
+              <span className="text-text-secondary min-w-0 truncate text-xs" title={detail}>
+                {detail}
+              </span>
+            )}
           </span>
         )}
       </span>

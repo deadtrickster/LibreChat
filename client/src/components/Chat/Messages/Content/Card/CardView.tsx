@@ -20,7 +20,8 @@ import {
   optionOpensField,
   stateChipOf,
 } from './model';
-import type { CardCallDecision, CardCallDraft, CardResolution } from './model';
+import type { CardCallDecision, CardResolution } from './model';
+import { AdviceBlock, AdviceChip } from './Advice';
 
 /** The edited arguments when they parse as a plain object, the only shape the resume route takes. */
 function parseArgs(text: string): Record<string, unknown> | null {
@@ -99,6 +100,7 @@ export function CardLine({ card, streaming = false, onOpen }: CardLineProps) {
       <span data-testid="card-text" className="text-text-primary min-w-0 flex-1 truncate">
         {text}
       </span>
+      {card.advice != null && <AdviceChip advice={card.advice} />}
       <span
         data-testid="card-state"
         data-state={settled ? 'answered' : 'open'}
@@ -710,6 +712,9 @@ function PinnedCard({
           <p data-testid="card-target" className="text-text-secondary mt-1 font-mono text-xs">
             {target}
           </p>
+        )}
+        {activeCall == null && activeQuestion == null && card.advice != null && (
+          <AdviceBlock advice={card.advice} />
         )}
         {activeQuestion != null && activeQuestion.header.length > 0 && (
           <p
