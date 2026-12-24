@@ -84,15 +84,15 @@ export function ModelSpecItem({ spec, isSelected, posInSet, setSize }: ModelSpec
       >
         <MorphIcon icon={isFavorite ? PinOff : Pin} className="h-4 w-4" />
       </button>
-      {isSelected && (
-        <>
-          <CheckCircle2
-            className="text-text-primary size-4 shrink-0 self-center"
-            aria-hidden="true"
-          />
-          <VisuallyHidden>{localize('com_a11y_selected')}</VisuallyHidden>
-        </>
-      )}
+      {/* The tick's place is kept on every row, so the pins line up down the list. */}
+      <CheckCircle2
+        className={cn(
+          'text-text-primary size-4 shrink-0 self-center',
+          isSelected ? undefined : 'invisible',
+        )}
+        aria-hidden="true"
+      />
+      {isSelected && <VisuallyHidden>{localize('com_a11y_selected')}</VisuallyHidden>}
     </MenuItem>
   );
 }

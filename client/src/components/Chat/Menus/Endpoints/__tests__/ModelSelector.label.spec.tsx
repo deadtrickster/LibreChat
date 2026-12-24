@@ -5,6 +5,7 @@ import ModelSelector from '../ModelSelector';
 
 jest.mock('@librechat/client', () => ({
   TooltipAnchor: ({ render: element }: { render: React.ReactNode }) => element,
+  Skeleton: (props: Record<string, unknown>) => <span {...props} />,
 }));
 
 jest.mock('~/hooks', () => ({
@@ -42,9 +43,12 @@ jest.mock('../shown', () => ({
   isModelSelectorShown: () => true,
 }));
 
+const mockChat: { endpoint: string | null } = { endpoint: 'openAI' };
 jest.mock('../ModelSelectorChatContext', () => ({
   ModelSelectorChatProvider: ({ children }: { children: React.ReactNode }) => <>{children}</>,
+  useModelSelectorChatContext: () => mockChat,
 }));
+jest.mock('../components/LetibotSessionItems', () => () => null);
 
 const mockSelector = {
   agentsMap: undefined,
@@ -86,6 +90,17 @@ describe('ModelSelector label', () => {
   beforeEach(() => {
     mockSelectedValues.endpoint = '';
     mockSelectedValues.model = 'notes@host';
+    mockChat.endpoint = 'openAI';
+  });
+
+  it('draws a placeholder bar, not "Select a model", before the chat has a conversation', () => {
+    mockChat.endpoint = null;
+    mockSelectedValues.model = '';
+    renderSelector();
+    const button = screen.getByTestId('model-selector-button');
+    expect(screen.getByTestId('model-selector-loading')).toBeInTheDocument();
+    expect(button).not.toHaveTextContent('com_ui_select_model');
+    expect(button).toHaveAttribute('aria-busy', 'true');
   });
 
   it('names the conversation model while the selector list has neither its endpoint nor its model', () => {
