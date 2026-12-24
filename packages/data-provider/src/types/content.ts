@@ -427,6 +427,8 @@ export type NoticePayload = {
   sinceMs?: number;
   /** The model or session it is about, when it names one. */
   model?: string;
+  /** Who or where a harness note came from (`#host · alex@box`), drawn beside its chip. */
+  label?: string;
 };
 
 export type TMessageContentParts =

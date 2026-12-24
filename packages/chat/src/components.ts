@@ -189,7 +189,7 @@ export { default as DialogImage } from './components/parts/DialogImage';
 export type { DialogImageEntry } from './components/parts/DialogImage';
 export { default as PendingSkillCall } from './components/parts/PendingSkillCall';
 export { default as ToolCallLimitNotice } from './components/parts/ToolCallLimitNotice';
-export { Notice } from './components/parts/Notice';
+export { Notice, isTranscriptNote } from './components/parts/Notice';
 export type { NoticeAction, NoticePlacement, NoticeProps } from './components/parts/Notice';
 export {
   noticeKey,

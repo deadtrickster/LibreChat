@@ -190,6 +190,23 @@ describe('letibot message segments', () => {
     ]);
   });
 
+  test("a harness note's label rides to the payload the note is drawn from", () => {
+    const note = {
+      version: 1,
+      level: 'info',
+      code: 'room',
+      text: 'deployed',
+      label: '#host · sam@box2',
+    };
+    const [segment] = parseLetibotSegments(noticeFence(note));
+    expect(segment.type).toBe('notice');
+    const parsed = (segment as { notice: LetibotNotice }).notice;
+    expect(parsed.label).toBe('#host · sam@box2');
+    expect(noticePayload(parsed)).toMatchObject({ kind: 'room', label: '#host · sam@box2' });
+    const [plain] = parseLetibotSegments(noticeFence({ ...note, label: undefined }));
+    expect('label' in (plain as { notice: LetibotNotice }).notice).toBe(false);
+  });
+
   test('a notice fence that is malformed, of another version, or still streaming is no notice', () => {
     const malformed = parseLetibotSegments('```letibot-notice\nnot json\n```');
     expect(malformed[0].type).toBe('text');

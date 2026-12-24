@@ -11,6 +11,8 @@ import type { LetibotCardsRequest } from './cards';
 import { headCall, headError, present, resolveHeadTarget } from './head';
 import { sessionModel } from './models';
 import { normaliseLetibotMessage } from './read';
+import { noteFences, roomMessages } from './notes';
+import type { LetibotNoteMessage } from './notes';
 import type { TMessageContentParts } from 'librechat-data-provider';
 
 /** One row of `GET /v1/sessions/{model}/history`. */
@@ -22,6 +24,8 @@ export type LetibotHistoryItem = {
   turn_id: string | null;
   /** What a `notice` row is (`monitor`, `room`, `meanwhile`), when head-api says; absent on older heads. */
   of?: string;
+  /** The room messages a `notice` row carries, each its own line in the chat. */
+  messages?: LetibotNoteMessage[];
 };
 
 /** The rows one turn's reply is drawn from; a user row is another turn, never this one's reply. */
@@ -55,28 +59,16 @@ function historyItem(value: unknown): LetibotHistoryItem | null {
     ts: typeof row.ts === 'number' && Number.isFinite(row.ts) ? row.ts : 0,
     turn_id: present(row.turn_id) ? row.turn_id : null,
     ...(present(row.of) ? { of: row.of } : {}),
+    ...(Array.isArray(row.messages) ? { messages: roomMessages(row.messages) } : {}),
   };
 }
 
-/** The `code` a replayed note carries: its own kind when head-api names one, else a generic note. */
-export const LETIBOT_NOTE_CODE = 'transcript_note';
-const NOTE_KINDS = new Set(['monitor', 'room', 'meanwhile']);
-
 /**
- * A `notice` row as the stream draws a notice: a fence, never prose. The row is something the
+ * A `notice` row as the stream draws a notice: fences, never prose. The row is something the
  * harness put in the session (a monitor finding, a relayed room message), not the model's answer.
  */
 export function noteFence(item: LetibotHistoryItem): string {
-  const code = item.of != null && NOTE_KINDS.has(item.of) ? item.of : LETIBOT_NOTE_CODE;
-  const contract = {
-    version: 1,
-    level: 'info',
-    code,
-    text: item.text.trim(),
-    model: '',
-    since_ms: 0,
-  };
-  return '```letibot-notice\n' + JSON.stringify(contract) + '\n```';
+  return noteFences(item.text, item).join('\n\n');
 }
 
 /**
@@ -122,8 +114,8 @@ export function turnReplyText(
   return items
     .filter((item) => item.seq > promptSeq && item.turn_id === turnId && REPLY_ROLES.has(item.role))
     .sort((a, b) => a.seq - b.seq)
-    .filter((item) => item.text.trim() !== '')
     .map((item) => (item.role === 'notice' ? noteFence(item) : item.text.trim()))
+    .filter((text) => text !== '')
     .join('\n\n');
 }
 

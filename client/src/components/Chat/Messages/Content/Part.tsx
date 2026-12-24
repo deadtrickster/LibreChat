@@ -1,5 +1,5 @@
 import { memo } from 'react';
-import { ToolPreparation, Notice } from '@librechat/chat/components';
+import { ToolPreparation } from '@librechat/chat/components';
 import {
   Part as ChatPart,
   ToolCall,
@@ -63,6 +63,7 @@ import {
 import { QuestionCardPart, isCardPart } from './QuestionCard';
 import { getCachedPreview, getPartKeyIndex } from '~/utils';
 import BackgroundTaskCall from './Parts/BackgroundTaskCall';
+import LetibotNotice from './Parts/LetibotNotice';
 import { isError } from './ToolOutput/OutputRenderer';
 import { ErrorMessage } from './MessageContent';
 import { ApprovalCardLine, CardPartLine, NativeAskCardLine } from './Card/CardPart';
@@ -655,7 +656,7 @@ const renderers: PartRenderers = {
       if (!notice?.text) {
         return null;
       }
-      return <Notice {...notice} placement="inline" className="my-2" />;
+      return <LetibotNotice {...notice} placement="inline" className="my-2" />;
     },
     [ContentTypes.ERROR]: ({ part }) => (
       <ErrorMessage

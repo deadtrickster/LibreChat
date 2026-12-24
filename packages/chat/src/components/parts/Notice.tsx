@@ -38,6 +38,10 @@ export type NoticeProps = {
   sinceMs?: number;
   /** The model or session it is about, when it names one. */
   model?: string;
+  /** Where a harness note came from (`#host · alex@box`), drawn after its chip. */
+  label?: string;
+  /** The note's text as written, for its tooltip, when `text` is a shortened copy of it. */
+  fullText?: string;
   /** What "now" is, so a host with a clock can keep a relative time true without remounting. */
   now?: number;
   placement: NoticePlacement;
@@ -81,10 +85,14 @@ export function isTranscriptNote(kind?: string): boolean {
 function TranscriptNote({
   kind,
   text,
+  label,
+  fullText,
   className,
 }: {
   kind: string;
   text: string;
+  label?: string;
+  fullText?: string;
   className: string;
 }) {
   const localize = useLocalize();
@@ -99,6 +107,11 @@ function TranscriptNote({
       {localize(NOTE_CHIP[kind])}
     </span>
   );
+  const source = label ? (
+    <span className="max-w-[45%] min-w-0 font-medium break-words" data-testid="notice-label">
+      {label}
+    </span>
+  ) : null;
   const attrs = {
     role: 'note',
     'data-testid': 'notice',
@@ -106,6 +119,7 @@ function TranscriptNote({
     'data-placement': 'inline',
     'data-kind': kind,
     'data-note': 'true',
+    ...(fullText && fullText !== text ? { title: fullText } : {}),
   };
   const line = 'not-prose text-text-secondary my-1 w-full min-w-0 text-xs';
   // A delivered message keeps one line; its body opens on demand, so a digest stays compact.
@@ -113,6 +127,7 @@ function TranscriptNote({
     return (
       <div {...attrs} className={cn(line, 'flex items-baseline gap-2', className)}>
         {chip}
+        {source}
         <span className="min-w-0 break-words">{head}</span>
       </div>
     );
@@ -121,7 +136,8 @@ function TranscriptNote({
     <details {...attrs} className={cn(line, 'group/note', className)}>
       <summary className="flex cursor-pointer list-none items-baseline gap-2 [&::-webkit-details-marker]:hidden">
         {chip}
-        <span className="min-w-0 break-words">{head}</span>
+        {source}
+        <span className="min-w-0 flex-1 break-words">{head}</span>
         <span aria-hidden="true" className="shrink-0 group-open/note:rotate-90">
           ›
         </span>
@@ -142,6 +158,8 @@ export function Notice({
   kind,
   sinceMs,
   model,
+  label,
+  fullText,
   now = Date.now(),
   placement,
   actions = [],
@@ -248,7 +266,15 @@ export function Notice({
   }
 
   if (!pinned && known === 'info' && isTranscriptNote(kind) && children == null) {
-    return <TranscriptNote kind={kind as string} text={text} className={className} />;
+    return (
+      <TranscriptNote
+        kind={kind as string}
+        text={text}
+        label={label}
+        fullText={fullText}
+        className={className}
+      />
+    );
   }
 
   if (known === 'error') {
