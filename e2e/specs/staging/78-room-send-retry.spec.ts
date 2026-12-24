@@ -60,8 +60,14 @@ async function seedBox(mock: APIRequestContext) {
 async function openDm(page: Page) {
   await page.goto('/c/new');
   const panel = page.getByTestId('letibot-rooms-panel');
-  if ((page.viewportSize()?.width ?? 1440) < 768) {
-    await page.getByTestId('header-open-sidebar-button').click();
+  const button = page.getByTestId('nav-panel-letibot-rooms');
+  const drawer = page.getByTestId('header-open-sidebar-button');
+  await expect
+    .poll(async () => (await button.isVisible()) || (await drawer.isVisible()))
+    .toBe(true);
+  // The rail's button is drawn only in the desktop layout; anything narrower uses the drawer.
+  if (!(await button.isVisible())) {
+    await drawer.click();
     await page.getByTestId('panel-switcher-button').click();
     const item = page.locator('[role^="menuitem"]', { hasText: 'letibot rooms' });
     await expect(item).toBeVisible();
@@ -69,7 +75,6 @@ async function openDm(page: Page) {
       await item.click();
     }
   } else {
-    const button = page.getByTestId('nav-panel-letibot-rooms');
     if (!(await panel.isVisible().catch(() => false))) {
       await button.click();
     }
@@ -145,7 +150,16 @@ test('words typed in a room come back after the page reloads', async ({ browser 
   let panel = await openDm(page);
   await panel.getByTestId('letibot-room-input').fill('half a sentence');
   await page.reload();
-  panel = await openDm(page);
+  // The panel may come back open on the same dm; otherwise the dm is opened again.
+  panel = page.getByTestId('letibot-rooms-panel');
+  const input = panel.getByTestId('letibot-room-input');
+  const restored = await input
+    .waitFor({ state: 'visible', timeout: 5_000 })
+    .then(() => true)
+    .catch(() => false);
+  if (!restored) {
+    panel = await openDm(page);
+  }
   await expect(panel.getByTestId('letibot-room-input')).toHaveValue('half a sentence');
   await close(alex);
   await mock.dispose();
@@ -160,7 +174,10 @@ test('the failed-send line at every width, light and dark', async ({ browser }, 
         viewport: size,
         ...(phone ? { hasTouch: true, isMobile: true } : {}),
       });
-      await alex.context.addInitScript((value) => localStorage.setItem('color-theme', value), theme);
+      await alex.context.addInitScript(
+        (value) => localStorage.setItem('color-theme', value),
+        theme,
+      );
       const mock = await pwRequest.newContext({ baseURL: MOCK });
       await letibotKey(alex);
       await seedBox(mock);
