@@ -1,11 +1,8 @@
-import { useMemo } from 'react';
-import { Feather } from 'lucide-react';
-import { getProviderName } from '@librechat/chat';
-import { EModelEndpoint } from 'librechat-data-provider';
-import { pxToRem, ProviderIcon, useImageLoad, getProviderIconDef } from '@librechat/client';
+import { EModelEndpoint, alternateName } from 'librechat-data-provider';
+import { pxToRem, Sparkles, ProviderIcon, getProviderIconDef } from '@librechat/client';
 import type { IconProps } from '~/common';
-import { useProviderIcon, resolveFallbackProvider } from '~/hooks/Endpoint';
-import useLocalize from '~/hooks/useLocalize';
+import LetichatMark from '~/components/Brand/LetichatMark';
+import { useProviderIcon } from '~/hooks/Endpoint';
 import { cn } from '~/utils';
 
 /** The art stays at `icon-sm` and never outgrows the wrapper it sits in. */
@@ -58,8 +55,8 @@ const MinimalIcon: React.FC<IconProps> = (props) => {
 
   if (endpoint === EModelEndpoint.agents) {
     return renderWrapper(
-      <Feather className="icon-sm" aria-hidden="true" />,
-      modelLabel ?? getProviderName(EModelEndpoint.agents, localize),
+      <LetichatMark className="icon-sm" aria-hidden="true" />,
+      modelLabel ?? alternateName[EModelEndpoint.agents],
     );
   }
 

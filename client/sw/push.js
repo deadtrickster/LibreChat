@@ -90,8 +90,8 @@
             body: payload.body || '',
             tag: payload.tag || undefined,
             data: { url: payload.url || '/' },
-            icon: absolute(scope, 'assets/icon-192x192.png'),
-            badge: absolute(scope, 'assets/favicon-32x32.png'),
+            icon: absolute(scope, 'assets/letichat-192.png'),
+            badge: absolute(scope, 'assets/letichat-badge-96.png'),
           });
         })
         .catch(function () {

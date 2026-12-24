@@ -171,12 +171,9 @@ export default defineConfig(({ command }) => ({
         clientsClaim: true,
         globPatterns: [
           '**/*.{js,css,html}',
-          'assets/favicon*.png',
-          'assets/icon-*.png',
-          'assets/apple-touch-icon*.png',
           /** `manifest.webmanifest` is not listed: vite-plugin-pwa always appends it as an
            * additional manifest entry, so globbing it too duplicates the precache entry. */
-          'assets/maskable-icon.png',
+          'assets/letichat-*.{png,svg}',
         ],
         globIgnores: [
           'images/**/*',
@@ -230,43 +227,25 @@ export default defineConfig(({ command }) => ({
         short_name: 'letichat',
         display: 'standalone',
         background_color: '#000000',
-        theme_color: '#009688',
+        theme_color: '#171717',
         icons: [
+          { src: 'assets/letichat-48.png', sizes: '48x48', type: 'image/png' },
+          { src: 'assets/letichat-32.png', sizes: '32x32', type: 'image/png' },
+          { src: 'assets/letichat-16.png', sizes: '16x16', type: 'image/png' },
+          { src: 'assets/letichat-touch-180.png', sizes: '180x180', type: 'image/png' },
+          { src: 'assets/letichat-192.png', sizes: '192x192', type: 'image/png' },
+          { src: 'assets/letichat-512.png', sizes: '512x512', type: 'image/png' },
           {
-            src: 'assets/favicon-48x48.png',
-            sizes: '48x48',
-            type: 'image/png',
-          },
-          {
-            src: 'assets/favicon-32x32.png',
-            sizes: '32x32',
-            type: 'image/png',
-          },
-          {
-            src: 'assets/favicon-16x16.png',
-            sizes: '16x16',
-            type: 'image/png',
-          },
-          {
-            src: 'assets/apple-touch-icon-180x180.png',
-            sizes: '180x180',
-            type: 'image/png',
-          },
-          {
-            src: 'assets/icon-192x192.png',
-            sizes: '192x192',
-            type: 'image/png',
-          },
-          {
-            src: 'assets/icon-512x512.png',
-            sizes: '512x512',
-            type: 'image/png',
-          },
-          {
-            src: 'assets/maskable-icon.png',
+            src: 'assets/letichat-maskable-512.png',
             sizes: '512x512',
             type: 'image/png',
             purpose: 'maskable',
+          },
+          {
+            src: 'assets/letichat-badge-96.png',
+            sizes: '96x96',
+            type: 'image/png',
+            purpose: 'monochrome',
           },
         ],
       },
@@ -803,7 +782,8 @@ export function sourcemapExclude(opts?: SourcemapExclude): Plugin {
 /**
  * Production builds set `publicDir: false`, so nothing under public/ reaches dist on its
  * own. This copies what the server actually has to serve: all of public/assets (the PWA
- * icons plus the endpoint, tool and language logos referenced at runtime) and robots.txt.
+ * icons plus the endpoint, tool and language logos referenced at runtime), robots.txt and the
+ * favicon.ico that browsers ask for without reading the page.
  * The font files live in the component library (`packages/client/src/theme/fonts`) and are
  * emitted as bundle assets through the `@font-face` rules `tokens.css` imports, so only their
  * licence texts are copied, next to them in assets/fonts: the SIL OFL lets a font be
@@ -836,10 +816,9 @@ export function copyPublicAssets(): Plugin {
       await fs.promises.cp(path.join(publicDir, 'drawio'), path.join(outDir, 'drawio'), {
         recursive: true,
       });
-      await fs.promises.copyFile(
-        path.join(publicDir, 'robots.txt'),
-        path.join(outDir, 'robots.txt'),
-      );
+      for (const name of ['robots.txt', 'favicon.ico']) {
+        await fs.promises.copyFile(path.join(publicDir, name), path.join(outDir, name));
+      }
       const licences = (await fs.promises.readdir(fontsDir)).filter((name) =>
         name.endsWith('.txt'),
       );

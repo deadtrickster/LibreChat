@@ -1,7 +1,7 @@
 import React, { useId } from 'react';
 import { Button } from '@librechat/client';
 import type { LucideIcon } from 'lucide-react';
-import Logo from '~/components/Brand/Logo';
+import { BRAND_MARK_URL } from '~/utils/brand';
 import { useLocalize } from '~/hooks';
 import { cn } from '~/utils';
 
@@ -19,7 +19,7 @@ export default function Shell({ icon: Icon, tone, title, children }: ShellProps)
   return (
     <div className="bg-surface-primary flex min-h-screen flex-col">
       <header className="mt-6 h-10 w-full">
-        <Logo className="h-full w-full" alt="" />
+        <img src={BRAND_MARK_URL} className="h-full w-full object-contain" alt="" />
       </header>
       <main className="flex grow items-center justify-center p-6">
         <section

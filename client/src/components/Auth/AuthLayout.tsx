@@ -6,6 +6,7 @@ import type { ReactNode } from 'react';
 import AuthStatus, { AuthHeadContext, AuthTitle } from './Status';
 import { ErrorMessage } from '~/components/Auth/ErrorMessage';
 import { hasPublishedPolicies } from '~/utils/policies';
+import { BRAND_MARK_URL } from '~/utils/brand';
 import { TranslationKeys, useLocalize } from '~/hooks';
 import SocialLoginRender from './SocialLoginRender';
 import { BlinkAnimation } from './BlinkAnimation';
@@ -103,7 +104,8 @@ function AuthLayout({
       <BlinkAnimation active={isFetching}>
         <div className="mt-6 flex h-10 w-full items-center justify-center gap-2.5">
           <img
-            src="assets/logo.svg"
+            src={BRAND_MARK_URL}
+            data-testid="auth-brand-mark"
             className="h-10 w-10 object-contain"
             alt={localize('com_ui_logo', { 0: startupConfig?.appTitle ?? DEFAULT_APP_TITLE })}
           />

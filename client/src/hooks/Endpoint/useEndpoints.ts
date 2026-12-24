@@ -1,7 +1,5 @@
 import React, { useMemo, useCallback } from 'react';
-import { Feather } from 'lucide-react';
-import { ProviderIcon } from '@librechat/client';
-import { getProviderName, isUserProvidedEndpointConfig } from '@librechat/chat';
+import { Sparkles, ProviderIcon } from '@librechat/client';
 import {
   Permissions,
   EModelEndpoint,
@@ -13,9 +11,8 @@ import type { TEndpointsConfig, TStartupConfig, ProviderId, Agent } from 'librec
 import type { AgentCatalogQueryResult } from '~/data-provider/Agents/queries';
 import type { ProviderIconResolution } from './useProviderIcon';
 import type { Endpoint } from '~/common';
-import { ResolvedProviderIcon } from '~/components/Endpoints/ResolvedProviderIcon';
-import { resolveProviderIcon, resolveFallbackProvider } from './useProviderIcon';
-import { useModelCatalog, useGetEndpointsQuery } from '~/data-provider';
+import LetichatMark from '~/components/Brand/LetichatMark';
+import { useModelCatalog, useGetEndpointsQuery, useListAssistantsQuery } from '~/data-provider';
 import { useHasAccess, useShowMarketplace } from '~/hooks';
 import useLocalize from '~/hooks/useLocalize';
 import { mapEndpoints } from '~/utils';
@@ -34,7 +31,7 @@ export const createEndpointIcon = (
   fallbackProvider?: ProviderId | null,
 ): React.ReactNode => {
   if (endpoint === EModelEndpoint.agents) {
-    return React.createElement(Feather, { size: artSize, className: artClassName });
+    return React.createElement(LetichatMark, { size: artSize, className: artClassName });
   }
 
   if (imageURL != null) {

@@ -214,9 +214,13 @@ upstream's: package names, env vars, API paths, the Mongo database and the `libr
   Settings, About keeps the "based on LibreChat (MIT)" line whatever the footer says.
 - The PWA manifest name and the page `<title>` are build-time values in `client/vite.config.ts`
   and `client/index.html`.
-- The icon sources are `client/brand/icon.svg` (the mark, also served as `assets/logo.svg`) and
-  `client/brand/icon-maskable.svg` (full bleed, for the maskable PWA icon and the iOS touch icon).
-  `scripts/brand-icons.sh` renders every PNG in `client/public/assets` from them in a container.
+- The icon sources are `client/brand/icon.svg` (the mark), `client/brand/icon-maskable.svg` (full
+  bleed, for the maskable PWA icon and the iOS touch icon) and `client/brand/icon-mono.svg` (one
+  colour, for the push badge). `scripts/brand-icons.sh` renders `client/public/assets/letichat-*`
+  and `client/public/favicon.ico` from them in a container. The app refers only to the
+  `letichat-*` names: browsers keep a favicon or logo under its old URL for days, so a new mark
+  ships under new names. The same mark in `currentColor` is `components/Brand/LetichatMark.tsx`,
+  the default agent avatar.
 
 ## draw.io diagrams
 

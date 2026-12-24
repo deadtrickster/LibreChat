@@ -1,10 +1,7 @@
-import { useMemo } from 'react';
-import { Feather } from 'lucide-react';
-import { isAgentsEndpoint } from 'librechat-data-provider';
-import { ProviderIcon, useImageLoad } from '@librechat/client';
+import React, { useMemo } from 'react';
+import { Sparkles, AssistantIcon, ProviderIcon } from '@librechat/client';
 import type * as t from 'librechat-data-provider';
-import { ResolvedProviderIcon } from '~/components/Endpoints/ResolvedProviderIcon';
-import { useProviderIcon, resolveFallbackProvider } from '~/hooks/Endpoint';
+import LetichatMark from '~/components/Brand/LetichatMark';
 import ConvoIconURL from '~/components/Endpoints/ConvoIconURL';
 import { cn, getIconEndpoint } from '~/utils';
 import { isImageURL } from '~/utils/icons';
@@ -27,7 +24,23 @@ function AgentAvatar({
 }) {
   const { src, showImage, imgRef, onLoad, onError } = useImageLoad(agentName ? avatar : null);
 
-  if (agentName && showImage && src != null) {
+  return <LetichatMark className={cn(agentName === '' ? 'icon-2xl' : '', className)} size={size} />;
+}
+
+function AssistantAvatar({
+  avatar,
+  assistantName,
+  className,
+  context,
+  size,
+}: {
+  avatar: string;
+  assistantName: string;
+  className: string;
+  context?: 'message' | 'nav' | 'landing' | 'menu-item';
+  size?: number;
+}) {
+  if (assistantName && avatar) {
     return (
       <img
         key={src}
