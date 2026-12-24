@@ -80,7 +80,7 @@ function scrollAncestor(node: HTMLElement | null): HTMLElement | null {
 }
 
 const iconButton =
-  'flex items-center justify-center rounded-md p-1 text-text-secondary transition-colors hover:bg-surface-hover hover:text-text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus-subtle';
+  'flex items-center justify-center rounded-md p-1 text-text-secondary transition-colors hover:bg-surface-hover hover:text-text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus-subtle max-md:min-h-10 max-md:min-w-10';
 
 interface DrawioViewerProps {
   xml: string;
