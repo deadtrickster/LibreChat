@@ -13,6 +13,11 @@ import useSubmitMessage from '../useSubmitMessage';
 const mockSetActivePrompt = jest.fn();
 const mockInvalidateQueries = jest.fn();
 
+/* The Assistant chat is decided by its own query; these chats are never it. */
+jest.mock('~/components/Assistant/useAssistantChat', () => () => ({
+  me: undefined,
+  isAssistantChat: false,
+}));
 jest.mock('@tanstack/react-query', () => ({
   ...jest.requireActual('@tanstack/react-query'),
   useQueryClient: () => ({ invalidateQueries: mockInvalidateQueries }),

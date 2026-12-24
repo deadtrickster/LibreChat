@@ -28,7 +28,9 @@ import { refusedTurn } from '~/hooks/Messages/turnRefusal';
 import { useGetLatestMessage } from '~/hooks/Messages/useLatestMessage';
 import { repliesModeOf } from '~/hooks/Collab/settings';
 import { useAuthContext } from '~/hooks/AuthContext';
-import { composerTextareaId } from '~/common';
+import { mainTextareaId } from '~/common';
+import { talk as talkToAssistant } from '~/data-provider/Assistant';
+import useAssistantChat from '~/components/Assistant/useAssistantChat';
 import store from '~/store';
 
 const INVITE_NOTICE_MS = 8_000;
@@ -48,6 +50,7 @@ export default function useSubmitMessage() {
       : null,
   );
   const routed = !!conversationId && conversationId !== Constants.NEW_CONVO;
+  const { isAssistantChat } = useAssistantChat(conversationId);
   const socialEnabled = useSocialEnabledQuery().data?.enabled === true;
   const { data: members } = useConversationMembersQuery(conversationId ?? '', {
     enabled: socialEnabled && routed,
@@ -129,6 +132,25 @@ export default function useSubmitMessage() {
           setTurnRefusal(refusedTurn(error));
         });
       };
+      /* The Assistant chat goes through the assistant's router, not a model turn. */
+      if (isAssistantChat && plain && conversationId) {
+        roomPost(data.text, (message) =>
+          talkToAssistant({
+            text: data.text,
+            via: 'chat',
+            messageId: message.messageId,
+            parentMessageId: message.parentMessageId ?? undefined,
+          }).then((result) => {
+            const current = getMessages() ?? [];
+            if (!current.some((m) => m.messageId === result.answer.messageId)) {
+              setMessages([...current, result.answer]);
+            }
+            queryClient.invalidateQueries(['assistant', 'reminders']);
+            return result;
+          }),
+        );
+        return;
+      }
       /**
        * A shared chat that answers only when mentioned: the model runs on `@bot` (or the bot's
        * name), a persona answers only when named, and every other message is a human post. The
@@ -325,6 +347,7 @@ export default function useSubmitMessage() {
       getLatestMessage,
       setFiles,
       setTurnRefusal,
+      isAssistantChat,
     ],
   );
 

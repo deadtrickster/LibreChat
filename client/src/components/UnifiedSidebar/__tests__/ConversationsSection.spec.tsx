@@ -100,6 +100,12 @@ jest.mock('~/hooks', () => ({
   useGetConversation: () => () => null,
 }));
 
+/* The Assistant chat is decided by its own query; these chats are never it. */
+jest.mock('~/components/Assistant/useAssistantChat', () => () => ({
+  me: undefined,
+  isAssistantChat: false,
+}));
+jest.mock('~/components/Assistant/AssistantRow', () => () => null);
 jest.mock('~/data-provider', () => ({
   __esModule: true,
   useConversationsInfiniteQuery: (params: Record<string, unknown>) => {

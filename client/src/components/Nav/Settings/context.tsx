@@ -9,7 +9,7 @@ import {
 } from 'librechat-data-provider';
 import type { SettingsContextValue } from './types';
 import { useGetStartupConfig, usePullRequestConnectionStatus } from '~/data-provider';
-import { useDiscordApplications } from '~/components/Channels/discord/queries';
+import { useAssistantMeQuery } from '~/data-provider/Assistant';
 import useProviderKeys from '../SettingsTabs/ProviderKeys/useProviderKeys';
 import { useHasAccess, useAuthContext, useGetAgentsConfig } from '~/hooks';
 import usePersonalizationAccess from '~/hooks/usePersonalizationAccess';
@@ -119,9 +119,8 @@ export function useSettingsContext(): SettingsContextValue {
   const hasPromptsBool = hasPrompts === true;
   const engineSTT = useRecoilValue<string>(store.engineSTT);
   const engineTTS = useRecoilValue<string>(store.engineTTS);
-  const providerKeys = useProviderKeys();
-  const hasUserProvidedEndpoints =
-    providerKeys.length > 0 || !!startupConfig?.archiveFileKeys?.length;
+  const hasUserProvidedEndpoints = useProviderKeys().length > 0;
+  const assistantEnabled = useAssistantMeQuery(Boolean(user)).isSuccess;
   const hasStatefulCodeSessions =
     agentsConfig?.capabilities.includes(AgentCapabilities.stateful_code_sessions) ?? false;
 
@@ -160,6 +159,7 @@ export function useSettingsContext(): SettingsContextValue {
       replyNotificationSoundAllowed,
       webPushEnabled,
       analyticsConfigured,
+      assistantEnabled,
     }),
     [
       discordManagement,
@@ -195,6 +195,7 @@ export function useSettingsContext(): SettingsContextValue {
       replyNotificationSoundAllowed,
       webPushEnabled,
       analyticsConfigured,
+      assistantEnabled,
     ],
   );
 }

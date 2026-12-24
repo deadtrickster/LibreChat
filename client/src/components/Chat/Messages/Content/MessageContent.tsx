@@ -22,6 +22,7 @@ import MarkdownLite from './MarkdownLite';
 import EditMessage from './EditMessage';
 import Markdown from './Markdown';
 import { cn } from '~/utils';
+import AssistantMessageExtras from '~/components/Assistant/AssistantMessageExtras';
 
 const ERROR_CONNECTION_TEXT = 'Error connecting to server, try refreshing the page.';
 const DELAYED_ERROR_TIMEOUT = 5500;
@@ -220,12 +221,16 @@ const MessageContent = ({
       {thinkingContent.length > 0 && (
         <Thinking key={`thinking-${messageId}`}>{thinkingContent}</Thinking>
       )}
-      <DisplayMessage
-        key={`display-${messageId}`}
-        showCursor={showRegularCursor}
-        text={regularContent}
-        {...props}
-      />
+      {/* A reminder that rang is its card alone; the text stays for search and the transcript. */}
+      {(message.metadata?.assistant as { reminder?: unknown } | undefined)?.reminder == null && (
+        <DisplayMessage
+          key={`display-${messageId}`}
+          showCursor={showRegularCursor}
+          text={regularContent}
+          {...props}
+        />
+      )}
+      {message.metadata?.assistant != null && <AssistantMessageExtras message={message} />}
       {unfinishedMessage}
     </>
   );
