@@ -484,6 +484,33 @@ describe('GET /api/config', () => {
       expect(anonymous.body).not.toHaveProperty('ragEnabled');
     });
 
+    it('offers the Android app only when its directory holds an APK', async () => {
+      const fs = require('fs');
+      const os = require('os');
+      const path = require('path');
+      mockGetAppConfig.mockResolvedValue(baseAppConfig);
+      const app = createApp(mockUser);
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'apk-config-'));
+      try {
+        delete process.env.ANDROID_APK_DIR;
+        expect((await request(app).get('/api/config')).body.androidApp).toBe(false);
+
+        process.env.ANDROID_APK_DIR = dir;
+        expect((await request(app).get('/api/config')).body.androidApp).toBe(false);
+
+        fs.writeFileSync(path.join(dir, 'letichat.apk'), 'apk');
+        const enabled = await request(app).get('/api/config');
+        expect(enabled.body.androidApp).toBe(true);
+        expect(JSON.stringify(enabled.body)).not.toContain(dir);
+
+        const anonymous = await request(createApp()).get('/api/config');
+        expect(anonymous.body).not.toHaveProperty('androidApp');
+      } finally {
+        delete process.env.ANDROID_APK_DIR;
+        fs.rmSync(dir, { recursive: true, force: true });
+      }
+    });
+
     it('drops a policy link that would run script and keeps the rest of the interface', async () => {
       mockGetAppConfig.mockResolvedValue({
         ...baseAppConfig,

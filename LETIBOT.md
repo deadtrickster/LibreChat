@@ -146,6 +146,10 @@ A stack on top of LibreChat v0.8.9. Each patch is one commit with its tests.
   a device code, shows `type /login chat <code> in a letibot head`, and the spoken approval lands
   the token as that user's key for the endpoint. See
   [letibot pairing](#letibot-pairing-device-code).
+- **Android app download.** With `ANDROID_APK_DIR` set, the server hands out `letichat.apk` and
+  its `version.json` at `/download/android/`, with no login, and Settings > About links to the
+  download page. Unset, the routes are 404 and the link is hidden. See
+  [Android app download](#android-app-download).
 - **Mermaid render service for letibot's TUI.** `services/mermaid-render/` renders a mermaid code
   fence with the exact mermaid build and `mermaid.initialize` config the in-chat diagram uses and
   hands letibot a PNG (or SVG). `POST /render` `{source, theme: dark|light, width?, format?}`
@@ -575,6 +579,36 @@ A letibot session is an ordinary custom endpoint: its name, base URL and per-acc
 are headed by the session: `sender` is the model (`artifacts@box1`), saved with the reply and shown
 while it streams, whatever `modelLabel`, spec label or `modelDisplayLabel` the endpoint sets
 (`resolveSender` in `packages/api/src/agents/sender.ts` and in `packages/chat/src/core/turns/`).
+
+## Android app download
+
+The Android app is a separate build. The server only hands it out: it never builds, signs or
+hashes the APK.
+
+```sh
+ANDROID_APK_DIR=/app/android   # a directory mounted read-only into the api container
+```
+
+The directory holds exactly two files, and only these two names are served:
+
+- `letichat.apk` at `/download/android/letichat.apk`, as `application/vnd.android.package-archive`
+  with `Content-Disposition: attachment`;
+- `version.json` at `/download/android/version.json`, which the app polls for its own update:
+
+```json
+{"versionCode": 3, "versionName": "0.3.0", "sha256": "<hex of letichat.apk>", "apk": "letichat.apk", "minSdk": 29}
+```
+
+`/download/android` is a small page with the version, the SHA-256 and the link. None of the three
+needs a login, since a new device and the app's update check have none. Both files are sent with
+`Cache-Control: no-cache`, so a replaced APK is seen on the next request. `/api/config` carries
+`androidApp: true` for a signed-in user when the directory holds an APK, and Settings > About then
+shows "Get the Android app". To publish a release, copy the APK first and `version.json` second,
+so the update check never names a file that is not there yet.
+
+The route is `api/server/routes/androidDownload.js`. Staging mounts a fixture APK (`e2e/staging/up.sh`),
+`e2e/specs/staging/40-android-download.spec.ts` downloads it and checks its hash, and
+`90-reflow.spec.ts` has an `about-android-app` row.
 
 ## Waiting letibot cards
 

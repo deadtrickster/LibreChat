@@ -353,6 +353,15 @@ async function readSessionControls(page: Page, named: string) {
   await expect(title, 'the seat name is not said a second time').toHaveCount(0);
 }
 
+/** Settings at its About tab, where the Android app link is. Below 768 the tab list is the first
+ *  screen and the tab opens its detail. */
+async function openAboutTab(page: Page) {
+  await page.getByTestId('nav-user').click();
+  await page.getByTestId('nav-settings').click();
+  await page.getByRole('tab', { name: 'About' }).click();
+  await expect(page.getByTestId('about-android-app')).toBeVisible();
+}
+
 type Feature = {
   /** The shot directory and the test's first word. */
   id: string;
@@ -597,6 +606,13 @@ const FEATURES: Feature[] = [
     arrange: openRoomsPanel,
     surface: roomsPanel,
     layers: chatLayers,
+  },
+  {
+    /* Settings > About with the Android app link: the dialog on its own, over a plain chat. */
+    id: 'about-android-app',
+    chat: 'elsewhere',
+    arrange: openAboutTab,
+    surface: (page) => page.getByRole('dialog'),
   },
   {
     /* The session's picker and its two chips: one picker in the header that owns the session, one

@@ -226,4 +226,24 @@ describe('About', () => {
       expect(status.textContent).toMatch(/com_ui_copied/);
     });
   });
+
+  describe('Android app', () => {
+    it('hides the link when the server has no app to hand out', () => {
+      render(<About />);
+      expect(screen.queryByTestId('about-android-app')).not.toBeInTheDocument();
+
+      mockUseGetStartupConfig.mockReturnValue({ data: { androidApp: false } });
+      render(<About />);
+      expect(screen.queryByTestId('about-android-app')).not.toBeInTheDocument();
+    });
+
+    it('links to the download page when the server has the app', () => {
+      mockUseGetStartupConfig.mockReturnValue({
+        data: { buildInfo: populatedBuildInfo, androidApp: true },
+      });
+      render(<About />);
+      const link = screen.getByRole('link', { name: 'com_nav_about_android_app' });
+      expect(link).toHaveAttribute('href', '/download/android');
+    });
+  });
 });
