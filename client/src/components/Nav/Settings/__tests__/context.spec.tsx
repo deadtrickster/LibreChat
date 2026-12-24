@@ -21,6 +21,9 @@ jest.mock('~/hooks/usePersonalizationAccess', () => () => ({
   hasMemoryOptOut: false,
 }));
 
+jest.mock('~/data-provider/Assistant', () => ({
+  useAssistantMeQuery: () => ({ isSuccess: false }),
+}));
 jest.mock('~/data-provider', () => ({
   useGetStartupConfig: () => ({ data: mockStartup }),
   usePullRequestConnectionStatus: () => mockConnection,

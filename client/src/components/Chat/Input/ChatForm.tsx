@@ -81,6 +81,7 @@ import { useTargetContext } from '~/Providers/TargetContext';
 import useAttachTarget from '~/hooks/Input/useAttachTarget';
 import { useSendOnRelease } from '~/hooks/Input/pushToTalk';
 import LetibotCardDock from '~/components/Letibot/CardDock';
+import AssistantDock from '~/components/Assistant/AssistantDock';
 import { chatDirectionAtom } from '~/store/chatDirection';
 import { useSocialEnabled } from '~/data-provider/Social';
 import ProjectLandingChip from '../ProjectLandingChip';
@@ -754,6 +755,7 @@ const ChatForm = memo(function ChatForm({
       dock={
         index === 0 ? (
           <>
+            <AssistantDock conversationId={conversationId} />
             <LetibotNoticeBanner
               conversationId={conversationId}
               endpoint={conversation?.endpoint}

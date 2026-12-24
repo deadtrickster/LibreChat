@@ -10,6 +10,7 @@ import type { Control } from 'react-hook-form';
 import type { ChatFormValues } from '~/common';
 import useCollabEvents from '~/hooks/Collab/useCollabEvents';
 import { useSocialEnabled } from '~/data-provider/Social';
+import useAssistantChat from '~/components/Assistant/useAssistantChat';
 import { useLocalize } from '~/hooks';
 
 const TYPING_REPORT_MS = 3_000;
@@ -89,7 +90,9 @@ function CollabLive({
   const { data: personas = [] } = useConversationPersonasQuery(conversationId ?? '', {
     enabled: socialEnabled && routed && !letibot,
   });
-  const followed = shared || members.length > 1 || personas.length > 0;
+  /* The Assistant chat takes reminders that ring while it is open. */
+  const { isAssistantChat } = useAssistantChat(conversationId);
+  const followed = shared || members.length > 1 || personas.length > 0 || isAssistantChat;
   if (!routed || (!letibot && (!socialEnabled || !followed))) {
     return null;
   }
