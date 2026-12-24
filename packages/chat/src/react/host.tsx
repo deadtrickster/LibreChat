@@ -18,6 +18,7 @@ import type { UseQueryOptions, QueryObserverResult } from '@tanstack/react-query
 import type { TShowToast } from '@librechat/client';
 import type { ToolCallPhase } from '../core/parts/toolCallPhase';
 import type { ToolLabelTitles } from '../core/parts/toolLabels';
+import type { ToolVerbosity } from '../core/parts/verbosity';
 
 /** The message a part renders in, as its host reports it. */
 export type MessagePartMessage = {
@@ -385,6 +386,8 @@ export interface MessagePartsHost {
   useShowThinking: () => boolean;
   /** Whether the viewer wants tool cards and tool groups expanded by default. */
   useAutoExpandTools: () => boolean;
+  /** How much tool work the chat of the current message shows; `native` when absent. */
+  useToolVerbosity?: () => ToolVerbosity;
   /** Whether the viewer wants LaTeX in markdown rendered as math. */
   useLaTeXParsing: () => boolean;
   /** The direction chat text is typed in; `auto` resolves it from the text itself. */
@@ -666,7 +669,12 @@ export function MessagePartsHostProvider({
   );
 }
 
-/** The host of the nearest provider, else the registered default, else the package's own. */
+/** The chat's tool verbosity, `native` for a host that does not offer one. */
+export function useHostToolVerbosity(host: MessagePartsHost): ToolVerbosity {
+  return host.useToolVerbosity?.() ?? 'native';
+}
+
+/** The host of the nearest provider, or the registered default. */
 export function useMessagePartsHost(): MessagePartsHost {
   return useContext(MessagePartsHostContext) ?? defaultHost;
 }

@@ -16,7 +16,7 @@ export {
 } from './react/message';
 export {
   useMessagePartsHost,
-  createMessagePartsHost,
+  useHostToolVerbosity,
   MessagePartsHostProvider,
   setDefaultMessagePartsHost,
 } from './react/host';

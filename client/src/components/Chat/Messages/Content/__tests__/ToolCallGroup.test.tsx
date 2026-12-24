@@ -1,12 +1,22 @@
 import React from 'react';
 import { RecoilRoot } from 'recoil';
-import { ContentTypes } from 'librechat-data-provider';
-import { foldHolds, ToolCallGroup } from '@librechat/chat/components';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import type { TMessageContentParts } from 'librechat-data-provider';
-import { visitTaskTarget } from '~/components/Chat/BackgroundTasks/jump';
-/** Registers the app's host, which the group reads its settings and MCP catalog from. */
-import '~/Providers/MessagePartsHostContext';
+import { createPortal } from 'react-dom';
+import { GeneratedToolLabelContext } from '@librechat/chat/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { Tools, Constants, ContentTypes, ToolCallTypes } from 'librechat-data-provider';
+import { LoneGroupContext, SoleToolContext, useToolAutoExpand } from '@librechat/chat/react';
+import {
+  FailedRevealContext,
+  useFailedReveal,
+  FoldHeaderContext,
+  ToolAuthWarning,
+} from '@librechat/chat/components';
+import type { TAttachment, TMessageContentParts } from 'librechat-data-provider';
+import { scheduleMessageContentLayoutReconcile } from '~/hooks';
+import { HeaderActionSlotContext } from '../slot';
+import { getDefaultStore } from 'jotai';
+import { toolVerbosityDefaultAtom } from '~/store/toolVerbosity';
+import ToolCallGroup from '../ToolCallGroup';
 
 /** The package's parts read the localizer from the client package. */
 jest.mock('@librechat/client', () => ({
@@ -52,6 +62,7 @@ jest.mock('lucide-react', () => ({
     </span>
   ),
   Users: () => <span>{'users'}</span>,
+  Wrench: () => <span data-testid="wrench-icon">{'wrench'}</span>,
   Lightbulb: () => <span>{'thoughts'}</span>,
   MessageCircleQuestion: () => <span data-testid="question-icon">{'question'}</span>,
   ListChecks: () => <span data-testid="task-check-icon">{'checks'}</span>,
@@ -151,7 +162,173 @@ const makeApprovalPart = (id: string, output = ''): TMessageContentParts =>
     },
   }) as unknown as TMessageContentParts;
 
-describe('ToolCallGroup as a fold a call can be followed into', () => {
+const makeSubagentPart = (
+  id: string,
+  subagentContent: TMessageContentParts[],
+): TMessageContentParts =>
+  ({
+    type: ContentTypes.TOOL_CALL,
+    [ContentTypes.TOOL_CALL]: {
+      id,
+      name: Constants.SUBAGENT,
+      args: {},
+      output: '',
+      subagent_content: subagentContent,
+    },
+  }) as unknown as TMessageContentParts;
+
+const makeAuthPart = (
+  id: string,
+  name: string,
+  progress = 0.1,
+  output = '',
+): TMessageContentParts =>
+  ({
+    type: ContentTypes.TOOL_CALL,
+    [ContentTypes.TOOL_CALL]: {
+      id,
+      name,
+      args: '{}',
+      output,
+      progress,
+      auth: `https://${name}.example.com/oauth`,
+    },
+  }) as unknown as TMessageContentParts;
+
+const imageAttachment: TAttachment = {
+  filename: 'foo.png',
+  filepath: '/files/foo.png',
+  width: 128,
+  height: 128,
+  messageId: 'm1',
+  toolCallId: 't1',
+  conversationId: 'c1',
+} as unknown as TAttachment;
+
+const fileAttachment: TAttachment = {
+  filename: 'bar.pdf',
+  filepath: '/files/bar.pdf',
+  messageId: 'm1',
+  toolCallId: 't2',
+  conversationId: 'c1',
+} as unknown as TAttachment;
+
+const renderGroup = (props: React.ComponentProps<typeof ToolCallGroup>) =>
+  render(
+    <RecoilRoot>
+      <ToolCallGroup {...props} />
+    </RecoilRoot>,
+  );
+
+const mockScheduleMessageContentLayoutReconcile =
+  scheduleMessageContentLayoutReconcile as jest.Mock;
+
+describe('ToolCallGroup folded-in thought', () => {
+  const baseProps = {
+    parts: [
+      { part: makePart('t1'), idx: 0 },
+      {
+        part: { type: ContentTypes.THINK, think: 'Weighing the result' } as TMessageContentParts,
+        idx: 1,
+      },
+    ],
+    isSubmitting: true,
+    showThinking: false,
+    lastContentIdx: 1,
+    renderPart: (_p: TMessageContentParts, idx: number) => <div key={idx} />,
+  } satisfies Omit<React.ComponentProps<typeof ToolCallGroup>, 'isLast'>;
+
+  it('streams the thought at the tail of the group that holds the message cursor', () => {
+    renderGroup({ ...baseProps, isLast: true });
+    expect(screen.getByRole('button', { name: 'com_ui_thinking' })).toHaveAttribute(
+      'aria-expanded',
+      'false',
+    );
+    expect(screen.getByTestId('streaming-thought-peek')).toHaveTextContent('Weighing the result');
+  });
+
+  it('settles the thought at the tail of a body the run has moved past', () => {
+    renderGroup({ ...baseProps, isLast: false });
+    // Settled, the thought reads by its first sentence; its name stays for a screen reader.
+    expect(
+      screen.getByRole('button', { name: /^com_ui_thoughts: Weighing the result/ }),
+    ).toBeInTheDocument();
+    expect(screen.queryByTestId('streaming-thought-peek')).not.toBeInTheDocument();
+  });
+});
+
+describe('ToolCallGroup package body adapter', () => {
+  it('preserves the renderer child, expansion callback and reasoning disclosure across updates', () => {
+    const element = <input key="tool-child" aria-label="Tool draft" defaultValue="draft" />;
+    const renderPart = jest.fn<
+      ReturnType<React.ComponentProps<typeof ToolCallGroup>['renderPart']>,
+      Parameters<React.ComponentProps<typeof ToolCallGroup>['renderPart']>
+    >(() => element);
+    const parts = [
+      { part: makePart('tool', ''), idx: 0 },
+      {
+        part: {
+          type: ContentTypes.THINK,
+          think: 'Checking',
+          reasoning_label: 'Analysis',
+        } as TMessageContentParts,
+        idx: 1,
+      },
+    ];
+    const props = {
+      parts,
+      renderPart,
+      isSubmitting: true,
+      isLast: true,
+      showThinking: false,
+      lastContentIdx: 1,
+    };
+    const { rerender } = renderGroup(props);
+    const draft = screen.getByRole('textbox', { name: 'Tool draft' });
+    const wrapper = draft.parentElement;
+    const expand = renderPart.mock.calls[0][3];
+    const disclosure = screen.getByRole('button', { name: 'Analysis' });
+    fireEvent.change(draft, { target: { value: 'unsent' } });
+    fireEvent.click(disclosure);
+    const controls = disclosure.getAttribute('aria-controls');
+    rerender(
+      <RecoilRoot>
+        <ToolCallGroup
+          {...props}
+          parts={[
+            { part: makePart('tool', 'done'), idx: 0 },
+            {
+              part: {
+                type: ContentTypes.THINK,
+                think: { value: 'Checked' },
+                reasoning_label: 'Analysis',
+              } as TMessageContentParts,
+              idx: 1,
+            },
+          ]}
+        />
+      </RecoilRoot>,
+    );
+    expect(screen.getByRole('textbox', { name: 'Tool draft' })).toBe(draft);
+    expect(draft).toHaveValue('unsent');
+    expect(draft.parentElement).toBe(wrapper);
+    expect(renderPart.mock.results.every(({ value }) => value === element)).toBe(true);
+    expect(renderPart.mock.calls.every((call) => call[3] === expand)).toBe(true);
+    expect(screen.getByRole('button', { name: 'Analysis' })).toBe(disclosure);
+    expect(disclosure).toHaveAttribute('aria-expanded', 'true');
+    expect(disclosure).toHaveAttribute('aria-controls', controls);
+    expect(screen.getByText('Checked')).toBeInTheDocument();
+    const header = screen.getByRole('button', { name: /^Fetch_image/ });
+    fireEvent.click(header);
+    fireEvent.transitionEnd(screen.getByTestId('tool-call-group-panel'));
+    expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+    fireEvent.click(header);
+    expect(renderPart.mock.calls.at(-1)?.[3]).toBe(expand);
+    expect(screen.getByRole('textbox', { name: 'Tool draft' })).toHaveValue('draft');
+  });
+});
+
+describe('ToolCallGroup image hoisting', () => {
   const parts = [
     { part: makePart('t1'), idx: 0 },
     { part: makePart('t2'), idx: 1 },
@@ -640,10 +817,9 @@ describe('ToolCallGroup as a fold a call can be followed into', () => {
     expect(screen.getByRole('button', { name: /^Ran 2 commands/ })).toBeInTheDocument();
     expect(screen.queryByText('· Code')).not.toBeInTheDocument();
     expect(screen.queryByText(/Code, bash_tool/)).not.toBeInTheDocument();
-    expect(screen.getByTestId('stacked-icons')).toHaveAttribute(
-      'data-tool-names',
-      'bash_tool,bash_tool',
-    );
+    // The sentence names the run, so the run wears the wrench rather than a stack of tool icons.
+    expect(screen.getByTestId('wrench-icon')).toBeInTheDocument();
+    expect(screen.queryByTestId('stacked-icons')).not.toBeInTheDocument();
   });
 
   it('preserves a configured MCP server boundary in a single-tool label', () => {
@@ -662,7 +838,7 @@ describe('ToolCallGroup as a fold a call can be followed into', () => {
     expect(screen.getByRole('button', { name: /^Google_mcp_Workspace$/ })).toBeInTheDocument();
   });
 
-  it('summarizes repeated completed web searches as an outcome and count', () => {
+  it('summarizes repeated completed web searches as one sentence with the count', () => {
     const searchParts = Array.from({ length: 9 }, (_, idx) => ({
       part: makePart(`w${idx}`, 'result', 'web_search'),
       idx,
@@ -674,11 +850,29 @@ describe('ToolCallGroup as a fold a call can be followed into', () => {
       lastContentIdx: searchParts.length - 1,
     });
 
-    expect(
-      screen.getByRole('button', { name: 'Searched the web, 9 searches' }),
-    ).toBeInTheDocument();
-    expect(screen.getByText('Searched the web')).toBeInTheDocument();
-    expect(screen.getByText('· 9 searches')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Searched the web 9 times' })).toBeInTheDocument();
+    expect(screen.queryByText('· 9 searches')).not.toBeInTheDocument();
+  });
+
+  it('opens a settled run at the detailed level and folds it again at native', () => {
+    const store = getDefaultStore();
+    store.set(toolVerbosityDefaultAtom, 'detailed');
+    try {
+      renderGroup({
+        ...baseProps,
+        parts: [
+          { part: makePart('w1', 'result', 'web_search'), idx: 0 },
+          { part: makePart('w2', 'result', 'web_search'), idx: 1 },
+        ],
+        lastContentIdx: 1,
+      });
+      const header = screen.getByRole('button', { name: 'Searched the web 2 times' });
+      expect(header).toHaveAttribute('aria-expanded', 'true');
+      act(() => store.set(toolVerbosityDefaultAtom, 'native'));
+      expect(header).toHaveAttribute('aria-expanded', 'false');
+    } finally {
+      store.set(toolVerbosityDefaultAtom, 'native');
+    }
   });
 
   it('uses the active tense while a web-search group is running', () => {
@@ -708,7 +902,7 @@ describe('ToolCallGroup as a fold a call can be followed into', () => {
     });
 
     expect(
-      screen.getByRole('button', { name: 'Searched web and files, 3 searches' }),
+      screen.getByRole('button', { name: 'Searched the web once and read 2 files' }),
     ).toBeInTheDocument();
     expect(screen.queryByText(/web_search|file_search|retrieval/)).not.toBeInTheDocument();
   });
@@ -1173,7 +1367,7 @@ describe('ToolCallGroup as a fold a call can be followed into', () => {
     expect(screen.getByTestId('stacked-icons')).toBeInTheDocument();
   });
 
-  it('names the group’s actions by the words each call sent, not by its id', () => {
+  it('names the group’s actions in one sentence, never by an id', () => {
     const named = (id: string, name: string, label: string) =>
       ({
         type: ContentTypes.TOOL_CALL,
@@ -1188,11 +1382,11 @@ describe('ToolCallGroup as a fold a call can be followed into', () => {
       lastContentIdx: 1,
     });
 
+    // One sentence and nothing beside it: each call's own words are on its row, not the line.
     expect(
-      screen.getByRole('button', {
-        name: 'Ran 1 command and read 1 file, Delete the cache, Read notes.txt',
-      }),
+      screen.getByRole('button', { name: 'Ran 1 command and read 1 file' }),
     ).toBeInTheDocument();
+    expect(screen.queryByText(/Delete the cache/)).not.toBeInTheDocument();
     expect(screen.queryByText(/bash_tool|read_file/)).not.toBeInTheDocument();
   });
 

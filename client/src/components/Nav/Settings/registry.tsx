@@ -41,6 +41,7 @@ import { sessionRailAutoOpen } from '~/components/Chat/Session/state';
 import HandsFreeSwitch from '../SettingsTabs/Speech/HandsFreeSwitch';
 import Integrations from '../SettingsTabs/Integrations/Integrations';
 import FontSizeSelector from '../SettingsTabs/Chat/FontSizeSelector';
+import ToolVerbositySelector from '../SettingsTabs/Chat/ToolVerbositySelector';
 import ChatTitleInTab from '../SettingsTabs/General/ChatTitleInTab';
 import SidebarContent from '../SettingsTabs/General/SidebarContent';
 import { ArchivedChats } from '../SettingsTabs/Data/ArchivedChats';
@@ -498,6 +499,14 @@ export const registry: SettingEntry[] = [
       switchId: 'copyRichText',
       hoverCardText: 'com_nav_info_copy_rich_text',
     }),
+  },
+  {
+    id: 'toolDetailDefault',
+    tab: CHAT,
+    section: 'messages',
+    labelKey: 'com_nav_tool_detail_default',
+    keywords: ['tools', 'verbosity', 'detail', 'raw', 'payload', 'collapse', 'group'],
+    Component: ToolVerbositySelector,
   },
   {
     id: 'autoExpandTools',

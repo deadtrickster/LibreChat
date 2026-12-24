@@ -3,6 +3,7 @@ import { ContentTypes, isOpaqueReasoning } from 'librechat-data-provider';
 import type { StoredContentPart } from 'librechat-data-provider';
 import type { ReactElement, ReactNode } from 'react';
 import { getPartKeyIndex } from '../../../core/content';
+import { firstSentence } from '../../../core/parts/toolPhrases';
 import { ReasoningCompact } from '../Reasoning';
 
 export type ToolGroupBodyProps = {
@@ -64,12 +65,16 @@ export default function ToolGroupBody({
            *  label wins, generic text is only a fallback. */
           const generatedLabel = part.reasoning_label?.trim();
           const label = generatedLabel || (streaming ? thinkingLabel : thoughtsLabel);
+          /** A settled thought in a run shows its first sentence, so the rail reads as what the
+           *  model was weighing between calls rather than a column of the same word. */
+          const preview = generatedLabel || streaming ? '' : firstSentence(reasoning);
           return (
             <ReasoningCompact
               key={`reasoning-${idx}`}
               partKeyIndex={getPartKeyIndex(part, idx)}
               reasoning={reasoning}
               label={label}
+              preview={preview}
               showThinking={showThinking}
               isStreaming={streaming}
             />

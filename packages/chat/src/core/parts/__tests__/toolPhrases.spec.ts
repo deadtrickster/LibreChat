@@ -257,6 +257,19 @@ describe('firstSentence', () => {
     expect(firstSentence('   ')).toBe('');
   });
 
+  it('drops the markup a preview line cannot show', () => {
+    expect(firstSentence('I want `brave` results, **not** news. Then more.')).toBe(
+      'I want brave results, not news.',
+    );
+  });
+
+  it('takes a heading line as the thought’s name', () => {
+    expect(firstSentence('**Planning the search**\n\nI want results. Then more.')).toBe(
+      'Planning the search',
+    );
+    expect(firstSentence('## Next step\nRead the page.')).toBe('Next step');
+  });
+
   it('keeps a long first sentence within the row’s budget', () => {
     const long = `${'word '.repeat(40)}end.`;
     expect(firstSentence(long).length).toBeLessThanOrEqual(120);

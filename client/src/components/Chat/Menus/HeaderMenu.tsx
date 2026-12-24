@@ -3,11 +3,20 @@ import * as Ariakit from '@ariakit/react';
 import { PermissionTypes, Permissions } from 'librechat-data-provider';
 import { DropdownPopup, TooltipAnchor, Button } from '@librechat/client';
 import { BookmarkFilledIcon, BookmarkIcon } from '@radix-ui/react-icons';
-import { Bot, Ellipsis, PlusCircle, HatGlasses, Check, ChartNoAxesGantt } from 'lucide-react';
+import {
+  Bot,
+  Ellipsis,
+  PlusCircle,
+  HatGlasses,
+  Check,
+  ChartNoAxesGantt,
+  ListCollapse,
+} from 'lucide-react';
 import type { TStartupConfig } from 'librechat-data-provider';
 import type { TraceControl } from '~/components/Chat/Trace';
 import type * as t from '~/common';
 import { useLetibotSessionMenu } from '~/components/Letibot/SessionChips';
+import { useToolVerbosityMenu } from '~/components/Chat/ToolVerbosity';
 import useTemporaryChat from '~/hooks/Conversations/useTemporaryChat';
 import { useLetibotVerbOverflow } from '~/components/Letibot/Verbs';
 import { usePullRequestMenu } from '~/components/Chat/PullRequest';
@@ -76,6 +85,7 @@ export default function HeaderMenu({
   /* What the session runs and what it may do unasked. On a phone these live here rather than in a
    * chip of their own: one overflow button, not two buttons of dots in the same corner. */
   const session = useLetibotSessionMenu({ endpoint, model, conversationId, isSubmitting });
+  const toolDetail = useToolVerbosityMenu(conversationId);
   const aiReplies = useAiReplies();
   const multiConvo = useMultiConvo();
   const temporary = useTemporaryChat();
@@ -143,6 +153,16 @@ export default function HeaderMenu({
 
   if (verbs.show) {
     pushGroup(...verbs.items);
+  }
+
+  /* A saved chat's own level; a new chat starts at the default the settings hold. */
+  if (conversationId != null && conversationId !== '' && conversationId !== 'new') {
+    pushGroup({
+      id: 'header-tool-detail',
+      label: toolDetail.title,
+      icon: <ListCollapse className="text-text-secondary size-4" />,
+      subItems: toolDetail.items,
+    });
   }
 
   if (exportShare.show) {
