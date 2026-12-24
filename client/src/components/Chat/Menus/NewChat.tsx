@@ -24,7 +24,7 @@ export default function NewChat({ className }: { className?: string }) {
           asChild
           size="icon"
           variant="header-action"
-          className={cn('size-9 shrink-0', className)}
+          className={cn('size-9 shrink-0 max-md:size-10', className)}
         >
           <a
             href={withBasePath('/c/new')}
