@@ -8,8 +8,15 @@ jest.mock('@librechat/data-schemas', () => ({
   logger: { debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn() },
 }));
 
+jest.mock('@librechat/api', () => ({
+  ...jest.requireActual('@librechat/api'),
+  fetchLetibotSelection: jest.fn(),
+  putLetibotSelection: jest.fn(),
+}));
+
 const mockMessages = new Map();
 jest.mock('~/models', () => ({
+  getUserKeyValues: jest.fn(async () => ({ apiKey: 'key-1' })),
   getMessages: jest.fn(async (filter) => {
     const one = mockMessages.get(filter.messageId);
     return one && one.conversationId === filter.conversationId ? [one] : [];
@@ -21,10 +28,23 @@ jest.mock('~/models', () => ({
   }),
 }));
 
+jest.mock('./letibot', () => ({
+  selectionMessages: jest.fn(async () => []),
+  letibotRequest: jest.fn(),
+}));
+
 const mockSelections = new Map();
 jest.mock('~/server/services/Selection/index', () => {
+  class SelectionError extends Error {
+    constructor(message, status = 400) {
+      super(message);
+      this.status = status;
+    }
+  }
   const key = (user, convo) => `${user}:${convo}`;
   return {
+    SelectionError,
+    checkWrite: jest.fn((body) => body.entries),
     getSelection: jest.fn(
       async (user, convo) => mockSelections.get(key(user, convo)) ?? { v: 1, rev: 0, entries: [] },
     ),
@@ -43,6 +63,8 @@ jest.mock('~/server/services/Collab', () => ({
 }));
 
 const Collab = require('~/server/services/Collab');
+const { fetchLetibotSelection, putLetibotSelection } = require('@librechat/api');
+const { selectionMessages } = require('./letibot');
 const { prepareSelectionTurn } = require('./turn');
 const { createSelectionTools } = require('./tools');
 const { restoreVersion } = require('./edit');
@@ -102,6 +124,17 @@ beforeEach(() => {
   mockSelections.clear();
   mockMessages.set('m1', diagramMessage('m1', LOGIN));
   jest.clearAllMocks();
+  /* An older head-api: it keeps no selection, so the letibot turn falls back to this store. */
+  fetchLetibotSelection.mockResolvedValue({
+    ok: false,
+    unsupported: true,
+    status: 501,
+    error: 'selection_unsupported',
+  });
+  putLetibotSelection.mockImplementation(async (_deps, _request, entries) => ({
+    ok: true,
+    selection: { v: 1, rev: 9, entries },
+  }));
 });
 
 describe('the hint (S9)', () => {
@@ -114,21 +147,56 @@ describe('the hint (S9)', () => {
     expect(req.selectionTurn.hinted).toBe(true);
   });
 
-  it('adds nothing when the block is attached, when nothing is selected, or for a letibot chat', async () => {
+  it('adds nothing when the block is attached, when nothing is selected, or on an old head-api', async () => {
     select([entry('node/B', 'Check password')]);
     const attached = await turnFor('red\n\n```selection\nselected: 1 node in x v1\n- node/B\n```');
     expect(attached.body.text).not.toContain('[selection:');
     expect(attached.selectionTurn.entries).toHaveLength(1);
 
-    const letibot = await turnFor('red', { endpoint: 'letibot' });
+    /* A letibot chat whose head-api keeps no selection: text only, so no hint pointing at it. */
+    const letibot = await turnFor('red', { endpoint: 'letibot', model: 's@staging' });
     expect(letibot.body.text).toBe('red');
-    expect(letibot.selectionTurn).toBeUndefined();
+    expect(letibot.selectionTurn).toMatchObject({ textOnly: true });
+    expect(letibot.selectionTurn.hinted).toBeUndefined();
+    expect(letibot.selectionTurn.store.kind).toBe('local');
 
     select([]);
     const empty = await turnFor('red');
     expect(empty.body.text).toBe('red');
     /* The store row exists, so the tools stay registered and the tool list does not change. */
     expect(Object.keys(tools(empty))).toEqual(['get_selection', 'selection_edit']);
+  });
+
+  it('a letibot chat hints from the session selection, mapped by fence digest', async () => {
+    fetchLetibotSelection.mockResolvedValue({
+      ok: true,
+      selection: { v: 1, rev: 4, entries: [entry('node/B', 'Check password')] },
+    });
+    const req = await turnFor('make it bigger', { endpoint: 'letibot', model: 's@staging' });
+    expect(req.body.text).toBe(
+      'make it bigger\n\n[selection: the person has 1 node in mermaid "flowchart" (flowchart) selected; call get_selection to read it if the request refers to it]',
+    );
+    expect(req.selectionTurn).toMatchObject({ hinted: true });
+    expect(req.selectionTurn.store).toMatchObject({ kind: 'letibot' });
+    expect(selectionMessages).toHaveBeenCalledWith(USER, CONVO);
+    expect(fetchLetibotSelection).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ endpoint: 'letibot', model: 's@staging', userId: USER }),
+    );
+    expect(Object.keys(tools(req))).toEqual(['get_selection', 'selection_edit']);
+  });
+
+  it('a letibot chat with the block attached adds no hint', async () => {
+    fetchLetibotSelection.mockResolvedValue({
+      ok: true,
+      selection: { v: 1, rev: 4, entries: [entry('node/B', 'Check password')] },
+    });
+    const req = await turnFor(
+      'red\n\n```selection\nselected: 1 node in mermaid "flowchart" (flowchart) v1\n- node/B "Check password"\n```',
+      { endpoint: 'letibot', model: 's@staging' },
+    );
+    expect(req.body.text).not.toContain('[selection:');
+    expect(req.selectionTurn.hinted).toBeUndefined();
   });
 
   it('never offers stale entries: marked stale, or gone from the current version', async () => {
@@ -281,6 +349,30 @@ describe('selection_edit', () => {
     expect(selection.entries.find((one) => one.ref.path === 'node/R').stale).toBe(true);
     const next = await turnFor('and now');
     expect(await tools(next).get_selection.invoke({})).not.toContain('node/R');
+  });
+
+  it('S13: a letibot chat edits its diagram and re-anchors the session selection', async () => {
+    fetchLetibotSelection.mockResolvedValue({
+      ok: true,
+      selection: { v: 1, rev: 4, entries: [entry('node/B', 'Check password')] },
+    });
+    const req = await turnFor('make this red', { endpoint: 'letibot', model: 's@staging' });
+    const out = JSON.parse(
+      await tools(req).selection_edit.invoke({
+        base_version: 1,
+        edits: [{ op: 'restyle', path: 'node/B', style: { fill: '#f66' } }],
+      }),
+    );
+    expect(out).toMatchObject({ ok: true, version: 2, also_changed: [] });
+    const [stored] = mockMessages.get('m1').metadata.mermaidVersions['0:0'].versions;
+    expect(stored).toMatchObject({ by: 'model', from: 1, changed: ['node/B'] });
+    /* Re-anchored in the session's store, never this server's. */
+    expect(mockSelections.get(`${USER}:${CONVO}`)).toBeUndefined();
+    expect(putLetibotSelection).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ model: 's@staging', endpoint: 'letibot' }),
+      [expect.objectContaining({ ref: expect.objectContaining({ path: 'node/B', version: 2 }) })],
+    );
   });
 
   it('edits a proposal by replacing its text, as the next version', async () => {
