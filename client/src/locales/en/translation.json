@@ -1673,6 +1673,7 @@
   "com_nav_quiet_chat_archive_never": "Never",
   "com_nav_profile_picture": "Profile Picture",
   "com_nav_push_denied": "Notifications are blocked for this site. Allow them in your browser's site settings, then reload this page.",
+  "com_nav_push_denied_app": "Notifications are off for this app. Turn them on in the phone's Settings, under Apps, then this app, then Notifications.",
   "com_nav_push_disable": "Turn off on this device",
   "com_nav_push_enable": "Enable notifications on this device",
   "com_nav_push_enabled_here": "Notifications are on for this device",
