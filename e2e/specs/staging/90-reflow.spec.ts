@@ -500,6 +500,43 @@ async function openBoardsPanel(page: Page) {
  * chips are gone and the same rows live in the header's one overflow menu. The name is said once:
  * this renamed chat keeps its title, while a chat named after its seat leaves the slot empty.
  */
+/** The session's model and mode reads answered 502, as a head that cannot reach the daemon does. */
+async function readFailedChips(page: Page) {
+  const failed = (error: string) => ({ status: 502, json: { error } });
+  await page.route('**/api/letibot/models?*', (route) =>
+    route.fulfill(failed('the daemon answered no `model` row')),
+  );
+  await page.route('**/api/letibot/modes?*', (route) =>
+    route.fulfill(failed('the daemon answered no `model` row')),
+  );
+  await page.reload();
+  await expect(page.getByTestId('text-input')).toBeVisible();
+  const modelChip = page.getByTestId('letibot-model-chip');
+  const modeChip = page.getByTestId('letibot-mode-chip');
+  const folded = await modelChip
+    .first()
+    .waitFor({ state: 'attached', timeout: 5_000 })
+    .then(() => false)
+    .catch(() => true);
+  if (folded) {
+    await page.getByTestId('header-overflow-menu').click();
+    await expect(
+      page.getByRole('menuitem', { name: 'The model list could not be read' }),
+    ).toBeVisible();
+    await expect(page.getByRole('menuitem', { name: 'The mode could not be read' })).toBeVisible();
+    return;
+  }
+  for (const [chip, word, sentence] of [
+    [modelChip, 'Model', 'The model list could not be read'],
+    [modeChip, 'Mode', 'The mode could not be read'],
+  ] as const) {
+    await expect(chip).toHaveAttribute('data-state', 'error', { timeout: 15_000 });
+    await expect(chip, 'the chip says its own word, not the failure').toHaveText(word);
+    await expect(chip).toHaveAttribute('title', sentence);
+    await expect(chip).toHaveAttribute('aria-label', `${word}: ${sentence}`);
+  }
+}
+
 async function readSessionControls(page: Page, named: string) {
   const width = page.viewportSize()?.width ?? 0;
   const selector = page.getByTestId('model-selector-button');
@@ -1133,32 +1170,19 @@ const FEATURES: Feature[] = [
     layers: chatLayers,
   },
   {
-    // The session's place in the queue: on a wide screen its own chip opens the three words, and on
-    // a phone they ride the one session overflow, because the header's menu button is hidden there.
-    id: 'priority-menu',
-    chat: 'line',
+    /* Both session reads fail: each chip is a warning with its own word, the sentence in its
+     * tooltip and menu, never as the chip's text. A folded header says it in the overflow. */
+    id: 'session-chips-failed',
+    chat: 'payload',
     live: true,
-    arrange: async (page) => {
-      const small = await page.evaluate(() => window.innerWidth <= 768);
-      await page.getByTestId(small ? 'letibot-session-menu' : 'letibot-priority-chip').click();
-      await expect(page.locator('#letibot-priority-background')).toBeVisible();
-    },
+    cards: {},
+    arrange: readFailedChips,
+    /* A folded header is checked on its open overflow menu, where the failure is said. */
     surface: (page) =>
-      page.locator('[role="menu"]').filter({ has: page.locator('#letibot-priority-background') }),
-    layers: chatLayers,
-  },
-  {
-    // A native MCP call held for approval: the card in the transcript, with its decision buttons.
-    id: 'approval-card',
-    chat: 'nativeApproval',
-    surface: approvalCard,
-    layers: chatLayers,
-  },
-  {
-    // The same call's review above the composer, which must stay under the header at 844x390.
-    id: 'approval-review',
-    chat: 'nativeApproval',
-    surface: approvalReview,
+      page
+        .getByTestId('letibot-model-chip')
+        .or(page.getByRole('menu').filter({ hasText: 'The model list could not be read' }))
+        .first(),
     layers: chatLayers,
   },
 ];

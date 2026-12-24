@@ -2,6 +2,9 @@ import { LETIBOT_ENDPOINT } from 'librechat-data-provider';
 import { useGetConvoIdQuery } from '~/data-provider';
 import { useChatContext } from '~/Providers';
 
+/** The title a conversation is stored with until one is given. */
+const UNTITLED = 'New Chat';
+
 /**
  * A letibot chat is named after its session until someone renames it, and the header's picker
  * already says that handle: a title that is only the handle, or the handle without its box, is not
@@ -34,7 +37,9 @@ export default function ConversationTitle({ conversationId }: { conversationId: 
   const point = cached?.conversationId === conversationId ? cached : undefined;
   const title = (point?.title || open?.title || '').trim();
 
-  if (!title) {
+  /* The stored default is no title yet: drawing it would make the header change when a refetch
+     brings the record back. */
+  if (!title || title === UNTITLED) {
     return null;
   }
 

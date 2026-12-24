@@ -2,10 +2,11 @@ import React, { useId, useState } from 'react';
 import * as Ariakit from '@ariakit/react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useAtomValue, useSetAtom } from 'jotai';
-import { Check, ChevronDown } from 'lucide-react';
+import { AlertTriangle, Check, ChevronDown, Users } from 'lucide-react';
 import {
   Button,
   DropdownPopup,
+  Skeleton,
   cn,
   disclosureChevronVariants,
   useToastContext,
@@ -225,13 +226,28 @@ export function modeMenuItems(options: {
   current?: string;
   busy: boolean;
   onPick: (mode: string) => void;
+  /** A failed read says so above the fallback points, with its retry. */
+  failed?: { localize: Localize; onRetry: () => void };
 }): MenuItemProps[] {
-  const { modes, current, busy, onPick } = options;
+  const { modes, current, busy, onPick, failed } = options;
   const list =
     modes.length > 0 ? modes : LETIBOT_MODES.map((entry) => ({ mode: entry.id, about: '' }));
-  return list.map((entry) =>
+  const rows = list.map((entry) =>
     modeRow({ entry, current: current === entry.mode, disabled: busy, onPick }),
   );
+  if (failed == null) {
+    return rows;
+  }
+  return [
+    {
+      id: 'letibot-mode-failed',
+      label: failed.localize('com_ui_letibot_modes_failed'),
+      disabled: true,
+    },
+    { id: 'letibot-mode-retry', label: failed.localize('com_ui_retry'), onClick: failed.onRetry },
+    { separate: true },
+    ...rows,
+  ];
 }
 
 /** The label for one of the three words `/priority` takes. */
@@ -457,6 +473,7 @@ function useSessionControls({
     pickMode,
     setWhen: setAskedWhen,
     retry: () => void models.refetch(),
+    retryModes: () => void modes.refetch(),
   };
 }
 
@@ -483,6 +500,10 @@ export function sessionMenuItems(controls: LetibotSessionControls): MenuItemProp
     current: controls.mode,
     busy: controls.settingMode,
     onPick: controls.pickMode,
+    failed:
+      controls.modeState === 'error' && !controls.mode
+        ? { localize: controls.localize, onRetry: controls.retryModes }
+        : undefined,
   });
   return [...models, { separate: true }, ...modes];
 }
@@ -517,18 +538,55 @@ export function useLetibotSessionMenu({
   return { show: true, items: sessionMenuItems(controls) };
 }
 
+/**
+ * What a chip shows: the value the session stands at, a quiet placeholder while the first read is in
+ * flight, or a warning with the chip's own name when the read failed. A failure's sentence goes to
+ * the tooltip, the accessible name and the menu, never into the chip's text.
+ */
+export type ChipDisplay =
+  | { kind: 'value'; text: string }
+  | { kind: 'loading' }
+  | { kind: 'error'; word: string; sentence: string };
+
+export function chipDisplay(options: {
+  value: string;
+  state: MenuState;
+  word: string;
+  failedSentence: string;
+}): ChipDisplay {
+  const { value, state, word, failedSentence } = options;
+  if (value !== '') {
+    return { kind: 'value', text: value };
+  }
+  if (state === 'error') {
+    return { kind: 'error', word, sentence: failedSentence };
+  }
+  return { kind: 'loading' };
+}
+
+/** The chip's accessible name: its own word, then what it stands at or why it cannot say. */
+export function chipAria(localize: Localize, word: string, display: ChipDisplay): string {
+  if (display.kind === 'value') {
+    return `${word}: ${display.text}`;
+  }
+  if (display.kind === 'error') {
+    return `${word}: ${display.sentence}`;
+  }
+  return `${word}: ${localize('com_ui_loading')}`;
+}
+
 /** The chip's box: the header's outline control, a truncated value and a chevron. It forwards its
  *  ref so `Ariakit.MenuButton` can anchor the menu to it. */
 const ChipButton = React.forwardRef<
   HTMLButtonElement,
   {
     label: string;
-    value: string;
+    display: ChipDisplay;
     open: boolean;
     busy: boolean;
     testId: string;
   } & ButtonProps
->(({ label, value, open, busy, testId, className, ...props }, ref) => (
+>(({ label, display, open, busy, testId, className, ...props }, ref) => (
   <Button
     ref={ref}
     {...props}
@@ -536,11 +594,26 @@ const ChipButton = React.forwardRef<
     variant="header-action"
     aria-label={label}
     aria-expanded={open}
-    aria-busy={busy || undefined}
+    aria-busy={busy || display.kind === 'loading' || undefined}
+    title={display.kind === 'error' ? display.sentence : undefined}
     data-testid={testId}
+    data-state={display.kind}
     className={cn('max-w-44 min-w-0', className)}
   >
-    <span className="truncate">{value}</span>
+    {display.kind === 'value' && <span className="truncate">{display.text}</span>}
+    {display.kind === 'loading' && (
+      <Skeleton aria-hidden="true" className="h-3.5 w-14 shrink-0 rounded" />
+    )}
+    {display.kind === 'error' && (
+      <>
+        <AlertTriangle
+          aria-hidden="true"
+          data-testid={`${testId}-warning`}
+          className="icon-sm text-status-warning me-1.5 shrink-0"
+        />
+        <span className="text-text-secondary truncate">{display.word}</span>
+      </>
+    )}
     <ChevronDown className={cn(disclosureChevronVariants({ expanded: open }), 'icon-sm ms-1.5')} />
   </Button>
 ));
@@ -638,25 +711,22 @@ function SessionChips({
   const sessionMenuId = useId();
   const [openMenu, setOpenMenu] = useState<'model' | 'mode' | 'priority' | 'session' | null>(null);
 
-  /* A chip names the value the session stands at, never a bare word: a reading still in flight
-     says so, and a reading that failed says that instead of claiming a value. */
-  let modelLabel = labelOf(current);
-  if (modelLabel === '') {
-    modelLabel =
-      state === 'loading' ? localize('com_ui_loading') : localize('com_ui_letibot_models_failed');
-  }
-  /* With no mode set yet the word is the label, not a claim about what the session runs in. */
-  const modeLabel = mode == null ? localize('com_ui_mode') : letibotModeLabel(mode);
-  const modeAria =
-    mode == null ? localize('com_ui_mode') : `${localize('com_ui_mode')}: ${modeLabel}`;
-  /* Under `auto` the session has no word of its own: the daemon decides per request from who is
-     looking, so the chip carries the label alone rather than claiming `Auto` was set. */
-  const priorityWord = priority.set === 'auto' ? null : priorityLabel(localize, priority.set);
-  const priorityText = priorityWord ?? localize('com_ui_letibot_priority');
-  const priorityAria =
-    priorityWord == null
-      ? localize('com_ui_letibot_priority')
-      : `${localize('com_ui_letibot_priority')}: ${priorityWord}`;
+  const modelWord = localize('com_ui_model');
+  const modeWord = localize('com_ui_mode');
+  const modelDisplay = chipDisplay({
+    value: labelOf(current),
+    state,
+    word: modelWord,
+    failedSentence: localize('com_ui_letibot_models_failed'),
+  });
+  const modeDisplay = chipDisplay({
+    value: mode ? letibotModeLabel(mode) : '',
+    state: modeState,
+    word: modeWord,
+    failedSentence: localize('com_ui_letibot_modes_failed'),
+  });
+  const modelAria = chipAria(localize, modelWord, modelDisplay);
+  const modeAria = chipAria(localize, modeWord, modeDisplay);
 
   const models = modelMenuItems({
     models: list,
@@ -669,13 +739,14 @@ function SessionChips({
     onWhen: controls.setWhen,
     onRetry: controls.retry,
   });
-  const modes = modeMenuItems({ current: mode, busy: settingMode, onPick: controls.pickMode });
-  const priorities = priorityMenuItems({
-    current: priority.set,
-    busy: priority.picking,
-    localize,
-    onPick: priority.pick,
+  const modes = modeMenuItems({
+    modes: modeList,
+    current: mode,
+    busy: settingMode,
+    onPick: controls.pickMode,
+    failed: modeDisplay.kind === 'error' ? { localize, onRetry: controls.retryModes } : undefined,
   });
+  const chip = drawerChipLabel(localize, drawer.count);
 
   if (isSmallScreen) {
     const sessionLabel = localize('com_ui_letibot_session_controls');
@@ -744,7 +815,7 @@ function SessionChips({
               <ChipButton
                 testId="letibot-model-chip"
                 label={modelAria}
-                value={modelLabel}
+                display={modelDisplay}
                 open={openMenu === 'model'}
                 busy={state === 'loading' || switching}
               />
@@ -767,7 +838,7 @@ function SessionChips({
               <ChipButton
                 testId="letibot-mode-chip"
                 label={modeAria}
-                value={modeLabel}
+                display={modeDisplay}
                 open={openMenu === 'mode'}
                 busy={settingMode}
               />
