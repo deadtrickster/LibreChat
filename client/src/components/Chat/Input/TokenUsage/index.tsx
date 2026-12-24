@@ -17,6 +17,8 @@ import Balance, { Summary as BalanceSummary } from '~/components/Balance';
 import useBalanceSummary from '~/hooks/useBalanceSummary';
 import useTokenUsage from '~/hooks/Chat/useTokenUsage';
 import { contextBreakdownExpandedAtom } from './store';
+import { isLetibotChat } from '~/components/Letibot/Verbs';
+import LetibotTokenUsage from './Letibot';
 import { formatTokens } from '~/utils';
 import { useLocalize } from '~/hooks';
 
@@ -234,6 +236,12 @@ const TokenUsage = memo(function TokenUsage(props: TokenUsageProps) {
     return null;
   }
   const balanceEnabled = startupConfig.balance?.enabled === true;
+  /* A letibot session keeps its own context: its ring is head-api's, never this chat's estimate. */
+  if (isLetibotChat(props.conversation?.endpoint)) {
+    return startupConfig.interface?.contextUsage === false ? null : (
+      <LetibotTokenUsage conversation={props.conversation} />
+    );
+  }
   if (startupConfig.interface?.contextUsage === false) {
     return balanceEnabled ? (
       <BalanceIndicator conversationId={props.conversation?.conversationId ?? ''} />
