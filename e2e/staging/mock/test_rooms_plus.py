@@ -50,9 +50,12 @@ class RoomsPlus(unittest.TestCase):
             [{"emoji": "\u2705", "count": 2, "by": ["operator", "writer@box2"], "mine": True}],
         )
         self.assertEqual(first["pinned"], {"by": "operator", "ms": 5})
+        # A plain line has the read keys and empty refs, as head-api sends them, and no marks.
         self.assertEqual(
-            sorted(second), ["author", "kind", "seq", "text", "thread", "to", "ts"]
+            sorted(second),
+            ["author", "kind", "refs", "room", "say", "seq", "text", "thread", "to", "ts"],
         )
+        self.assertEqual(second["refs"], [])
 
     def test_pin_lists_newest_first_and_unpin_takes_it_off(self):
         seed([{"room": "project/abc", "lines": [{"text": "one"}, {"text": "two"}]}])
@@ -62,7 +65,9 @@ class RoomsPlus(unittest.TestCase):
         status, body = call(room_path("project/abc", "pins"))
         self.assertEqual(status, 200)
         self.assertEqual([p["seq"] for p in body["pins"]], [2, 1])
-        self.assertEqual(sorted(body["pins"][0]), ["author", "by", "ms", "seq", "text", "ts"])
+        self.assertEqual(
+            sorted(body["pins"][0]), ["author", "by", "ms", "say", "seq", "text", "ts"]
+        )
         call(room_path("project/abc", "pins"), method="POST", body={"seq": 2, "on": False})
         _, body = call(room_path("project/abc", "pins"))
         self.assertEqual([p["seq"] for p in body["pins"]], [1])
