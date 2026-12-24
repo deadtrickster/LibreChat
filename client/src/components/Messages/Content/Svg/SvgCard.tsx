@@ -200,7 +200,7 @@ function SvgCard({ source }: { source: string }) {
 
   return (
     <div
-      className="border-border-light bg-surface-primary-alt my-2 overflow-hidden rounded-lg border"
+      className="border-border-light bg-surface-primary-alt my-2 overflow-hidden rounded-lg border font-sans whitespace-normal"
       data-testid="svg-card"
       data-version={current}
     >
