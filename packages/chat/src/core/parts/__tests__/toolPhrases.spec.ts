@@ -11,10 +11,11 @@ describe('toolFamilyOf', () => {
     expect(toolFamilyOf('web_search')).toBe('search');
     expect(toolFamilyOf('brave_web_search')).toBe('search');
     expect(toolFamilyOf('search_mcp_brave')).toBe('search');
+    expect(toolFamilyOf('search_mcp_Google_mcp_Workspace')).toBe('search');
     expect(toolFamilyOf('web_fetch')).toBe('fetch');
     expect(toolFamilyOf('read_file')).toBe('read');
     expect(toolFamilyOf('file_search')).toBe('read');
-    expect(toolFamilyOf('read_notes_mcp_cad')).toBe('read');
+    expect(toolFamilyOf('read')).toBe('read');
     expect(toolFamilyOf('edit_file')).toBe('edit');
     expect(toolFamilyOf('write_file')).toBe('write');
     expect(toolFamilyOf('create_file')).toBe('write');
@@ -24,10 +25,15 @@ describe('toolFamilyOf', () => {
     expect(toolFamilyOf('subagent')).toBe('subagent');
   });
 
-  it('leaves a tool no family covers to the fallback', () => {
+  it('leaves a tool no family covers to the fallback, however its name starts', () => {
     expect(toolFamilyOf('render_scad_mcp_cad')).toBe('unknown');
     expect(toolFamilyOf('generate_image_mcp_imagegen')).toBe('unknown');
     expect(toolFamilyOf('some_custom_tool')).toBe('unknown');
+    // A keyword match would call these a page read, the web, a file and a command.
+    expect(toolFamilyOf('fetch_image')).toBe('unknown');
+    expect(toolFamilyOf('search_code_mcp_github')).toBe('unknown');
+    expect(toolFamilyOf('read_notes_mcp_cad')).toBe('unknown');
+    expect(toolFamilyOf('check_background_task')).toBe('unknown');
   });
 });
 
