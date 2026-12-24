@@ -327,17 +327,23 @@ Dark lays out as light, with the contrast the rc-30 section describes.
 - **tool-payload**: the Arguments pane draws the call's JSON under the tool row at every width, the
   "Show all 14 lines" overflow under it, and the Output in its own block; the status chip and the
   result line read whole at 320.
-- **media-image**: one attachment, held inside the column at every width.
-- **media-pictures**: three attachment images across from 1024 up, stacked below it, each scaled to
-  the column with no sideways scroll and the reply text wrapping under them.
+- **media-image**: the shared image attachment, as a native tool's picture is drawn: the picture
+  fills the column up to 512 wide, its height by its own shape (capped at 45vh), the viewer's own
+  button and lightbox on it. Held inside the column at every width (the five `media-*` rows were
+  re-measured on `v0.8.9-p6`, see below).
+- **media-pictures**: the pictures stack at every width now, each in its own box up to 512 wide —
+  rc-31's own renderer laid three across from 1024 up — each scaled to the column with no sideways
+  scroll; the one the fence gave no shape for is letterboxed at the left of its box, and the reply
+  text wraps under them.
 - **media-stl**: the viewer keeps its card at every width with the model header and `Reset view`
   inside it; on a phone the header wraps under the tool row instead of cutting the download control
   away.
-- **media-video**: the player keeps its scrubber and its 0:00 / 0:02 readout at 320; the changes
-  list under it wraps without pushing the card wider.
-- **media-files**: the file card holds the name, the size and the download arrow; the three "not
-  shown" reasons the mock sends — outside the session's workspace, no longer available, larger than
-  64 MB — each read whole at 320.
+- **media-video**: the browser's own player under the call, its scrubber and 0:00 / 0:02 readout
+  whole at 320; the changes list under it wraps without pushing the card wider.
+- **media-files**: the shared file chip holds the name, its kind and its size (`report.pdf`,
+  `Document · 18.0 KB`) and downloads on ask; the three items the mock's route refuses — `gone-clip.mp4`,
+  `huge-take.mp4`, `outside-shot.png` — are one quiet line each, `<name> · not shown`, read whole at
+  320.
 - **rooms-list**: the panel lists the rooms with their member counts; a long room id is cut by the
   row, not by the viewport. Below md the panel is reached through the drawer the spec opens.
 - **rooms-room**: the room's lines read at every width; the long id and the URL wrap, the "Say it"
@@ -355,6 +361,17 @@ Dark lays out as light, with the contrast the rc-30 section describes.
 (cheap from the cache), the staging state wiped, `up.sh v0.8.9-31`, `seed.sh`, then this spec alone
 with `E2E_SHOTS_DIR=~/parity-shots/rc31`. 30 seats x 8 viewports x 2 themes is 480 shots and 60
 contact sheets.
+
+The five `media-*` rows were re-measured on `r728-p6-media` (`v0.8.9-p6`, the media drawn by the
+shared attachment renderer): a fresh stack, this spec with `-g media-`, `E2E_SHOTS_DIR=~/parity-shots/r728-p6`
+— 5 seats x 8 viewports x 2 themes, 80 shots and 10 contact sheets, all `pass`. Their sheets are
+`~/parity-shots/r728-p6/<seat>/contact-<theme>.png`; every other row above is the rc-31 record.
+
+The media rows settle through `settleMediaRows` (`reflow.ts`): a media item is fetched only once its
+row is on screen, so every item is scrolled into view first and the page is polled until each is
+drawn — or, for one the route refused, replaced by its own line. The reflow seed (`beforeAll`,
+nineteen chats) sets its own 300 s with `test.setTimeout`; `test.beforeAll` takes no timeout
+argument, and on a busy box the seed outgrows a test's 120 s.
 
 The staging suite (`run.sh` with no spec filter) runs this spec with every other one; these 26 are
 its rc-31 reds, and the rc-30 full suite's own three (`18-fact-scope`, `29-dead-provider`,
