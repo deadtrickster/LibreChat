@@ -45,6 +45,10 @@ const wanted = [
   'game_test_mcp_games',
   'game_play_mcp_games',
   'read_notes_mcp_cad',
+  'cad_openscad_mcp_cadlive',
+  'cad_cadquery_mcp_cadlive',
+  'cad_build123d_mcp_cadlive',
+  'cad_freecad_mcp_cadlive',
 ];
 for (let i = 0; ; i++) {
   const tools = await call('/api/mcp/tools', { token }).catch(() => ({}));
@@ -93,6 +97,10 @@ const helper = await agent('Mock Helper', 'Second agent on another model', [], '
 await agent('CAD designer', 'Designs printable parts with OpenSCAD', [
   'render_scad_mcp_cad',
   'read_notes_mcp_cad',
+  'cad_openscad_mcp_cadlive',
+  'cad_cadquery_mcp_cadlive',
+  'cad_build123d_mcp_cadlive',
+  'cad_freecad_mcp_cadlive',
 ]);
 // Public, not a model spec: its probe tools pause for the person's approval.
 await agent('Approval Probe', 'Runs commands once the person approves them', [

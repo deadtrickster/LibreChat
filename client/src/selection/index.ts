@@ -4,6 +4,7 @@ import { proposalSelectableClient } from './adapters/proposal';
 import { svgSelectable } from './adapters/svg';
 import { drawioSelectable } from './adapters/drawio';
 import { textSelectable } from './adapters/text';
+import { cadSelectable } from './adapters/cad';
 import { registerSelectable } from './registry';
 
 registerSelectable(mermaidSelectable);
@@ -12,6 +13,7 @@ registerSelectable(imageSelectable);
 registerSelectable(svgSelectable);
 registerSelectable(drawioSelectable);
 registerSelectable(textSelectable);
+registerSelectable(cadSelectable);
 
 export * from './contract';
 export * from './registry';

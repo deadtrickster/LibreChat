@@ -237,4 +237,7 @@ registerServerType('proposal', {
 /** The local prefix of a ref's path (a proposal id), if any. */
 const localOf = (ref) => parseElementPath(ref.path)?.local;
 
+/* CAD registers itself here: its half calls cad-mcp's tools, which the other types never do. */
+require('./cadType').registerCadServerType(registerServerType);
+
 module.exports = { registerServerType, getServerType, localOf };

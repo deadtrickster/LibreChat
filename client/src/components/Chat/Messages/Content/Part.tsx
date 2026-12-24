@@ -61,6 +61,8 @@ import {
   WithLetibotExtras,
 } from '~/components/Letibot/ToolExtras';
 import MessageTextSurface from '~/selection/MessageTextSurface';
+import CadToolCall from '~/components/Cad/CadToolCall';
+import { cadRenderLocation } from '~/components/Cad/cadToolResult';
 import { QuestionCardPart, isCardPart } from './QuestionCard';
 import { getCachedPreview, getPartKeyIndex } from '~/utils';
 import BackgroundTaskCall from './Parts/BackgroundTaskCall';
@@ -441,13 +443,37 @@ const renderDefaultTool: ToolRenderer = ({
   />
 );
 
+const renderCad: ToolRenderer = ({
+  toolCall,
+  toolCallId,
+  attachments,
+  isSubmitting,
+  isLast,
+  hideAttachments,
+  onToolExpand,
+}) => (
+  <CadToolCall
+    toolCall={toolCall}
+    toolCallId={toolCallId}
+    stepId={toolCall.stepId}
+    attachments={attachments}
+    isSubmitting={isSubmitting}
+    isLast={isLast}
+    hideAttachments={hideAttachments}
+    onToolExpand={onToolExpand}
+  />
+);
+
 /** Calls a name alone cannot route: programmatic bash by its arguments, handoffs by prefix. */
-const matchTool = ({ name, args }: AgentToolCall): ToolRenderer | undefined => {
+const matchTool = ({ name, args, output }: AgentToolCall): ToolRenderer | undefined => {
   if (isBashProgrammaticToolCall(name, args)) {
     return renderBashProgrammatic;
   }
   if (name?.startsWith(Constants.LC_TRANSFER_TO_)) {
     return renderHandoff;
+  }
+  if (cadRenderLocation(name, output)) {
+    return renderCad;
   }
   return undefined;
 };

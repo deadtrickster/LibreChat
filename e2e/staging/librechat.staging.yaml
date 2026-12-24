@@ -20,6 +20,7 @@ mcpSettings:
     - 'mock:8000'
     # The games service, on the internal network the api is also attached to.
     - 'games:9077'
+    - 'cadmcp:8080'
   # MCP Apps are off unless the deployment turns them on; spec 42 needs the View renderer.
   apps: true
 
@@ -89,6 +90,15 @@ mcpServers:
       X-Home-Role: '{{LIBRECHAT_USER_ROLE}}'
       X-Home-User: '{{LIBRECHAT_USER_ID}}'
     timeout: 60000
+    requiresOAuth: false
+  cadlive:
+    type: streamable-http
+    url: http://cadmcp:8080/mcp
+    title: CAD live
+    headers:
+      Authorization: 'Bearer staging-cad'
+    # A render may spend 60 s in cad-mcp's sandbox; the MCP client timeout must outlast it.
+    timeout: 600000
     requiresOAuth: false
 
 memory:

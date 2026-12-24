@@ -102,6 +102,7 @@ const {
   updateMessage,
 } = require('~/models');
 const Collab = require('~/server/services/Collab');
+const CadMcp = require('~/server/services/CadMcp');
 
 const router = express.Router();
 
@@ -832,6 +833,67 @@ router.post('/visibility', requireJwtAuth, configMiddleware, async (req, res) =>
     visible: body.visible,
   });
   return sessionAnswer(res, result, (ok) => ({ visible: ok.visible }));
+});
+
+/**
+ * A CAD card's data: the version's topology.json and view.bin, proxied from cad-mcp under its
+ * bearer token so the browser never holds it. The iframe itself makes no request at all.
+ */
+function cadFailure(res, error) {
+  const status = error instanceof CadMcp.CadMcpError ? error.status : 502;
+  if (res.destroyed || res.writableEnded) {
+    return undefined;
+  }
+  res.setHeader('Cache-Control', 'no-store');
+  return res.status(status).json({ error: { code: 'cad_mcp', message: error.message } });
+}
+
+router.get('/cad/:modelId/v/:version/topology.json', requireJwtAuth, async (req, res) => {
+  try {
+    const bytes = await CadMcp.fetchTopologyBytes(req.params.modelId, req.params.version);
+    res.setHeader('Content-Type', 'application/json; charset=utf-8');
+    res.setHeader('Cache-Control', 'private, max-age=60');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    return res.status(200).send(bytes);
+  } catch (error) {
+    return cadFailure(res, error);
+  }
+});
+
+router.get('/cad/:modelId/v/:version/view.bin', requireJwtAuth, async (req, res) => {
+  try {
+    const bytes = await CadMcp.fetchViewBytes(req.params.modelId, req.params.version);
+    res.setHeader('Content-Type', 'application/octet-stream');
+    res.setHeader('Cache-Control', 'private, max-age=60');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    return res.status(200).send(bytes);
+  } catch (error) {
+    return cadFailure(res, error);
+  }
+});
+
+/** Every version of one CAD model, for the card's version strip and its latest-version watch. */
+router.get('/cad/:modelId/history', requireJwtAuth, async (req, res) => {
+  try {
+    const history = await CadMcp.cadHistory(req.params.modelId);
+    return res.status(200).json(history);
+  } catch (error) {
+    return cadFailure(res, error);
+  }
+});
+
+/** Restore: an older version copied forward by cad_revert, as the card's Restore button asks. */
+router.post('/cad/:modelId/revert', requireJwtAuth, async (req, res) => {
+  try {
+    const version = CadMcp.versionNumber(req.body?.version);
+    const reverted = await CadMcp.cadRevert(req.params.modelId, version);
+    if (reverted?.ok === false) {
+      return res.status(400).json({ error: { code: 'cad_revert', message: reverted.message } });
+    }
+    return res.status(200).json(reverted);
+  } catch (error) {
+    return cadFailure(res, error);
+  }
 });
 
 /**
