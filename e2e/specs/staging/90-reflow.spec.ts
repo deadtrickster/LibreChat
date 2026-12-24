@@ -209,6 +209,20 @@ const PAYLOAD_TOOL = {
   output_truncated: true,
   spill: '0123456789abcdef',
 };
+/** The whole call the payload route answers for that fence: what `Load full` puts on screen. */
+const PAYLOAD_WHOLE = {
+  version: 1,
+  id: PAYLOAD_TOOL.id,
+  name: PAYLOAD_TOOL.name,
+  target: PAYLOAD_TOOL.target,
+  outcome: 'ok',
+  args: PAYLOAD_ARGS,
+  args_bytes: PAYLOAD_TOOL.args_bytes,
+  args_truncated: false,
+  output: Array.from({ length: 30 }, (_, i) => `   ${i + 1}| a whole line of the call`).join('\n'),
+  output_bytes: PAYLOAD_TOOL.output_bytes,
+  full: true,
+};
 const LONG_CARD = {
   version: 1,
   kind: 'question',
@@ -270,6 +284,7 @@ type Seats = {
   nativeValue: string;
   noticeError: string;
   noticeInfo: string;
+  nativeLong: string;
 };
 
 const header = (page: Page) => page.locator('[data-chat-pane-portal="0"] > div').first();
@@ -332,6 +347,39 @@ async function showMarkdownOutput(page: Page) {
     await tool.getByTestId('tool-call').click();
   }
   await expect(pane).toBeVisible();
+}
+
+/** A native agent's row, opened to the shared payload panel its cut output drew. */
+async function openNativePanel(page: Page) {
+  const row = page.getByTestId('tool-call').filter({ hasText: 'Read workspace notes' }).first();
+  await expect(row, 'the native row is there').toBeVisible();
+  const toggle = row.getByRole('button').first();
+  if ((await toggle.getAttribute('aria-expanded')) !== 'true') {
+    await toggle.click();
+  }
+  await expect(
+    page.getByTestId('tool-payload').first(),
+    'the row opens the shared panel',
+  ).toBeVisible();
+}
+
+/** Press the panel's Load full until the whole call replaces the preview. */
+async function loadPayload(page: Page) {
+  const whole = page
+    .getByTestId('tool-payload-output-text')
+    .filter({ hasText: '30| a whole line of the call' });
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    await page.getByTestId('tool-payload-load-full').click();
+    const landed = await whole
+      .first()
+      .waitFor({ state: 'visible', timeout: 4000 })
+      .then(() => true)
+      .catch(() => false);
+    if (landed) {
+      return;
+    }
+  }
+  await expect(whole.first()).toBeVisible();
 }
 
 /** The line a refused turn leaves in the history, as every member of the chat reads it. */
@@ -960,7 +1008,29 @@ const FEATURES: Feature[] = [
     live: true,
     cards: {},
     arrange: (page) => setToolExpanded(page, true),
-    surface: (page) => page.getByTestId('letibot-tool-payload').first(),
+    surface: (page) => page.getByTestId('tool-payload').first(),
+    layers: chatLayers,
+  },
+  {
+    id: 'tool-payload-loaded',
+    chat: 'payload',
+    live: true,
+    cards: {},
+    before: async (mock) => {
+      await mock.post('/_mock/head/tool-full', { data: PAYLOAD_WHOLE });
+    },
+    arrange: async (page) => {
+      await setToolExpanded(page, true);
+      await loadPayload(page);
+    },
+    surface: (page) => page.getByTestId('tool-payload').first(),
+    layers: chatLayers,
+  },
+  {
+    id: 'tool-payload-native',
+    chat: 'nativeLong',
+    arrange: (page) => openNativePanel(page),
+    surface: (page) => page.getByTestId('tool-payload').first(),
     layers: chatLayers,
   },
   {
@@ -1557,7 +1627,7 @@ const SEATS_FILE = path.join(process.env.E2E_REPORT_DIR ?? os.tmpdir(), 'reflow-
 let seats: Seats | null = null;
 
 test.beforeAll(async ({ browser }) => {
-  // Twenty-nine chats, each a full turn: more than one test's budget.
+  // Thirty chats, each a full turn: more than one test's budget.
   test.setTimeout(600_000);
   const mock = await pwRequest.newContext({ baseURL: MOCK });
   const { api } = await apiAs('alex');
@@ -1567,7 +1637,7 @@ test.beforeAll(async ({ browser }) => {
   const existing: APIResponse[] = saved
     ? await Promise.all(Object.values(saved).map((id) => api.get(`/api/convos/${id}`)))
     : [];
-  if (saved && existing.length === 29 && existing.every((res) => res.ok())) {
+  if (saved && existing.length === 30 && existing.every((res) => res.ok())) {
     seats = saved;
     return;
   }
@@ -1675,6 +1745,12 @@ test.beforeAll(async ({ browser }) => {
   made.elsewhere = await startChat(s, 'reflow elsewhere');
   const cad = await agentId(s, 'CAD designer');
   made.stl = await startChat(s, 'e2e-cad make a 20 mm cube', {
+    url: `/c/new?agent_id=${cad}`,
+    until: 'Tool finished',
+  });
+  // A native call whose output the server cut into a preview: the shared payload panel, with the
+  // one Load full control a remote fence has.
+  made.nativeLong = await startChat(s, 'e2e-long-output read the release notes', {
     url: `/c/new?agent_id=${cad}`,
     until: 'Tool finished',
   });

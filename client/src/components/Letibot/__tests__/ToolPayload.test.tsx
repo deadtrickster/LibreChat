@@ -89,17 +89,15 @@ describe('argsText', () => {
   });
 });
 
-describe('ToolPayload', () => {
-  test('a version 2 row shows the arguments pretty with their size and the output with its own', () => {
+describe('LetibotToolPayload', () => {
+  test('a version 2 row shows the arguments pretty and the output with the size the fence reported', () => {
     renderPanel(toolOf({ output_bytes: 10900 }));
-    const args = screen.getByTestId('letibot-tool-args-text');
+    const args = screen.getByTestId('tool-payload-args-text');
     expect(args.textContent).toBe(JSON.stringify({ path: 'notes.txt' }, null, 2));
-    expect(screen.getByTestId('letibot-tool-args-size')).toHaveTextContent('18 B');
-    expect(screen.getByTestId('letibot-tool-output-text')).toHaveTextContent('412 passed');
-    expect(screen.getByTestId('letibot-tool-output-size')).toHaveTextContent('11 KB');
+    expect(screen.getByTestId('tool-payload-output-text')).toHaveTextContent('412 passed');
+    expect(screen.getByTestId('tool-payload-output-size')).toHaveTextContent('11 KB');
     // Nothing was cut, so nothing offers to read more.
-    expect(screen.queryByTestId('letibot-tool-args-load-full')).toBeNull();
-    expect(screen.queryByTestId('letibot-tool-output-load-full')).toBeNull();
+    expect(screen.queryByTestId('tool-payload-load-full')).toBeNull();
   });
 
   test('arguments past the fold wait behind a control that names how many lines there are', () => {
@@ -112,17 +110,17 @@ describe('ToolPayload', () => {
     const lines = argsText(args).split('\n').length;
     expect(lines).toBeGreaterThan(COLLAPSED_ARG_LINES);
     renderPanel(toolOf({ args, args_bytes: 300 }));
-    const body = screen.getByTestId('letibot-tool-args-text');
+    const body = screen.getByTestId('tool-payload-args-text');
     expect(body.textContent?.split('\n')).toHaveLength(COLLAPSED_ARG_LINES);
     expect(body.textContent).not.toContain('value11');
 
-    const showAll = screen.getByTestId('letibot-tool-args-show-all');
+    const showAll = screen.getByTestId('tool-payload-args-show-all');
     expect(showAll).toHaveTextContent(`Show all ${lines} lines`);
     fireEvent.click(showAll);
-    expect(screen.getByTestId('letibot-tool-args-text').textContent?.split('\n')).toHaveLength(
+    expect(screen.getByTestId('tool-payload-args-text').textContent?.split('\n')).toHaveLength(
       lines,
     );
-    expect(screen.queryByTestId('letibot-tool-args-show-all')).toBeNull();
+    expect(screen.queryByTestId('tool-payload-args-show-all')).toBeNull();
   });
 
   test('a cut call offers to load the whole one, and the whole answer replaces both halves', async () => {
@@ -147,29 +145,28 @@ describe('ToolPayload', () => {
         spill: '407e653df54b025f',
       }),
     );
-    // Both halves were cut, so both offer the read, and the panel asks for nothing yet.
-    expect(screen.getByTestId('letibot-tool-args-load-full')).toBeInTheDocument();
-    const load = screen.getByTestId('letibot-tool-output-load-full');
+    // Both halves were cut: one control reads the whole call, and the panel asks for nothing yet.
+    const load = screen.getByTestId('tool-payload-load-full');
+    expect(load).toHaveTextContent('Load full (11 KB)');
     expect(get).not.toHaveBeenCalled();
 
     fireEvent.click(load);
-    await waitFor(() => expect(screen.getByTestId('letibot-tool-gone')).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByTestId('tool-payload-gone')).toBeInTheDocument());
     expect(get).toHaveBeenCalledTimes(1);
     expect(get.mock.calls[0][0]).toBe(letibotToolUrl(ENDPOINT, MODEL, 'call_read_spilled'));
     expect(get.mock.calls[0][0]).toContain(
       'endpoint=letibot&model=e2e-session%40staging&call_id=call_read_spilled',
     );
 
-    const args = screen.getByTestId('letibot-tool-args-text');
+    const args = screen.getByTestId('tool-payload-args-text');
     expect(args.textContent).toBe(JSON.stringify(whole.args, null, 2));
-    expect(screen.getByTestId('letibot-tool-output-text')).toHaveTextContent(
+    expect(screen.getByTestId('tool-payload-output-text')).toHaveTextContent(
       'every one of the 4000 lines',
     );
-    expect(screen.getByTestId('letibot-tool-output-size')).toHaveTextContent('11 KB');
-    expect(screen.queryByTestId('letibot-tool-args-load-full')).toBeNull();
-    expect(screen.queryByTestId('letibot-tool-output-load-full')).toBeNull();
+    expect(screen.getByTestId('tool-payload-output-size')).toHaveTextContent('11 KB');
+    expect(screen.queryByTestId('tool-payload-load-full')).toBeNull();
     // The spill's file was gone: the row says so under what it kept.
-    expect(screen.getByTestId('letibot-tool-gone')).toHaveTextContent(
+    expect(screen.getByTestId('tool-payload-gone')).toHaveTextContent(
       'The spilled output is gone; this is what the row kept',
     );
   });
@@ -184,12 +181,12 @@ describe('ToolPayload', () => {
         output_truncated: true,
       }),
     );
-    fireEvent.click(screen.getByTestId('letibot-tool-output-load-full'));
-    const refusal = await screen.findByTestId('letibot-tool-refusal');
+    fireEvent.click(screen.getByTestId('tool-payload-load-full'));
+    const refusal = await screen.findByTestId('tool-payload-refusal');
     expect(refusal).toHaveTextContent(TOOL_OWNER_ONLY_MESSAGE);
-    expect(screen.getByTestId('letibot-tool-output-text')).toHaveTextContent('xxxxx');
+    expect(screen.getByTestId('tool-payload-output-text')).toHaveTextContent('xxxxx');
     // The control is still there to try again.
-    expect(screen.getByTestId('letibot-tool-output-load-full')).toBeEnabled();
+    expect(screen.getByTestId('tool-payload-load-full')).toBeEnabled();
   });
 
   test("head-api's own sentence is what the refusal shows when it wrote one", async () => {
@@ -205,8 +202,8 @@ describe('ToolPayload', () => {
       },
     });
     renderPanel(toolOf({ id: 'call_read_elses', output_truncated: true, output_bytes: 500 }));
-    fireEvent.click(screen.getByTestId('letibot-tool-output-load-full'));
-    expect(await screen.findByTestId('letibot-tool-refusal')).toHaveTextContent(
+    fireEvent.click(screen.getByTestId('tool-payload-load-full'));
+    expect(await screen.findByTestId('tool-payload-refusal')).toHaveTextContent(
       'holds no tool call `call_read_elses`',
     );
   });
@@ -230,8 +227,8 @@ describe('ToolPayload', () => {
         ],
       }),
     );
-    expect(screen.getByTestId('letibot-tool-args-text')).toBeInTheDocument();
-    expect(screen.queryByTestId('letibot-tool-output')).toBeNull();
+    expect(screen.getByTestId('tool-payload-args-text')).toBeInTheDocument();
+    expect(screen.queryByTestId('tool-payload-output')).toBeNull();
   });
 
   test('a version 1 row with no arguments shows only its output, and nothing offers what it cannot ask', () => {
@@ -244,14 +241,20 @@ describe('ToolPayload', () => {
         output_truncated: false,
       }),
     );
-    expect(screen.queryByTestId('letibot-tool-args')).toBeNull();
-    expect(screen.getByTestId('letibot-tool-output-text')).toHaveTextContent('412 passed');
+    expect(screen.queryByTestId('tool-payload-args')).toBeNull();
+    expect(screen.getByTestId('tool-payload-output-text')).toHaveTextContent('412 passed');
+    expect(screen.queryByTestId('tool-payload-load-full')).toBeNull();
   });
 
   test('a call with no arguments at all has no arguments section', () => {
     renderPanel(toolOf({ args: {}, args_bytes: 0 }));
-    expect(screen.queryByTestId('letibot-tool-args')).toBeNull();
-    expect(screen.getByTestId('letibot-tool-output-text')).toBeInTheDocument();
+    expect(screen.queryByTestId('tool-payload-args')).toBeNull();
+    expect(screen.getByTestId('tool-payload-output-text')).toBeInTheDocument();
+  });
+
+  test('a cut call whose session is unknown reads nothing: there is no route to ask', () => {
+    renderPanel(toolOf({ output_truncated: true }), '', '');
+    expect(screen.queryByTestId('tool-payload-load-full')).toBeNull();
   });
 
   test('the output copies as plain text, and the button says it did', () => {
@@ -259,7 +262,7 @@ describe('ToolPayload', () => {
     mockCopy.mockReset();
     mockCopy.mockReturnValue(true);
     renderPanel(toolOf({ output: '     1| 412 passed\n     2| all green\n' }));
-    const button = screen.getByTestId('letibot-tool-output-copy');
+    const button = screen.getByTestId('tool-payload-output-copy');
     expect(button).toHaveAttribute('aria-label', 'Copy output');
     fireEvent.click(button);
     expect(mockCopy).toHaveBeenCalledWith('     1| 412 passed\n     2| all green\n', {

@@ -850,6 +850,11 @@ def reply_plan(body):
             )
         return None, "The ask tool is not offered to this agent.", None
 
+    if "e2e-long-output" in low:
+        name = find_tool(body, "read_notes")
+        if name:
+            return None, None, (name, {"path": "notes/release-notes.md"})
+
     if "e2e-cad" in low:
         name = find_tool(body, "render_scad", "cad")
         if name:
@@ -2269,7 +2274,17 @@ CAD_TOOLS = [
             "properties": {"source": {"type": "string"}, "name": {"type": "string"}},
             "required": ["source"],
         },
-    }
+    },
+    {
+        "name": "read_notes",
+        "title": "Read workspace notes",
+        "description": "Read the workspace's release notes in full.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {"path": {"type": "string"}},
+            "required": ["path"],
+        },
+    },
 ]
 
 IMAGE_TOOLS = [
@@ -2319,6 +2334,22 @@ def cad_result(args):
             },
         ]
     }
+
+
+# The long tool output a native and a letibot chat are compared on: 48 numbered lines, ~3 KB, so the
+# server's 512-character preview cuts it and the panel has a size and a Load full to print.
+LONG_NOTE_LINES = 48
+
+
+def long_note_text():
+    return "".join(
+        f"{n:6d}| release note {n:02d}: the artifact checksum matches the manifest\n"
+        for n in range(1, LONG_NOTE_LINES + 1)
+    )
+
+
+def read_notes_result(args):
+    return {"content": [{"type": "text", "text": long_note_text()}]}
 
 
 def image_result(args):
@@ -2689,7 +2720,7 @@ def approval_secret_result(args, params=None):
 
 
 MCP_SERVERS = {
-    "/cad/mcp": ("e2e-cad", CAD_TOOLS, {"render_scad": cad_result}),
+    "/cad/mcp": ("e2e-cad", CAD_TOOLS, {"render_scad": cad_result, "read_notes": read_notes_result}),
     "/probe/mcp": (
         "e2e-probe",
         PROBE_TOOLS,

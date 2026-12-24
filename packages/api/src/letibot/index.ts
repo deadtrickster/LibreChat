@@ -14,3 +14,4 @@ export * from './rooms';
 export * from './parts';
 export * from './completion';
 export * from './seats';
+export * from './phrases';
