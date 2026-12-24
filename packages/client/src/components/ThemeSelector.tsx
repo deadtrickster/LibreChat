@@ -38,10 +38,13 @@ const Theme = ({
   theme,
   highContrast,
   onChange,
+  label,
 }: {
   theme: string;
   highContrast: boolean;
   onChange: (value: string) => void;
+  /** A word beside the icon, where the control stands alone with no menu to explain it. */
+  label?: string;
 }) => {
   const localize = useLocalize();
 
@@ -67,7 +70,7 @@ const Theme = ({
     <Button
       variant="ghost"
       size="icon"
-      className="text-text-primary h-auto w-auto p-2"
+      className="text-text-primary h-auto w-auto gap-2 p-2"
       aria-label={localize('com_ui_toggle_theme')}
       aria-keyshortcuts="Ctrl+Shift+T"
       onClick={(e) => {
@@ -76,6 +79,7 @@ const Theme = ({
       }}
     >
       <MorphIcon icon={themeIcons[theme as ThemeType]} size={24} />
+      {label != null && <span className="text-sm font-normal">{label}</span>}
     </Button>
   );
 };
@@ -93,10 +97,12 @@ const ContrastToggle = ({
   theme,
   highContrast,
   onChange,
+  label,
 }: {
   theme: string;
   highContrast: boolean;
   onChange: (value: string) => void;
+  label?: string;
 }) => {
   const localize = useLocalize();
 
@@ -110,7 +116,7 @@ const ContrastToggle = ({
     <Button
       variant="ghost"
       size="icon"
-      className="text-text-primary h-auto w-auto p-2"
+      className="text-text-primary h-auto w-auto gap-2 p-2"
       aria-label={localize('com_ui_toggle_high_contrast')}
       aria-pressed={highContrast}
       onClick={(e) => {
@@ -119,6 +125,7 @@ const ContrastToggle = ({
       }}
     >
       <MorphIcon icon={Contrast} size={24} />
+      {label != null && <span className="text-sm font-normal">{label}</span>}
     </Button>
   );
 };
@@ -176,8 +183,18 @@ const ThemeSelector = ({ returnThemeOnly }: { returnThemeOnly?: boolean }): JSX.
   return (
     <div className="bg-surface-primary flex flex-col items-center justify-center pt-6 sm:pt-0">
       <div className="absolute inset-s-0 bottom-0 m-4 flex items-center">
-        <Theme theme={theme} highContrast={highContrast} onChange={changeScheme} />
-        <ContrastToggle theme={theme} highContrast={highContrast} onChange={changeContrast} />
+        <Theme
+          theme={theme}
+          highContrast={highContrast}
+          onChange={changeScheme}
+          label={localize('com_nav_theme')}
+        />
+        <ContrastToggle
+          theme={theme}
+          highContrast={highContrast}
+          onChange={changeContrast}
+          label={localize('com_ui_contrast')}
+        />
       </div>
       <div role="alert" aria-live="assertive" aria-atomic="true" className="sr-only">
         {announcement}
