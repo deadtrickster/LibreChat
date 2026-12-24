@@ -222,7 +222,8 @@ export default function ProgressText({
       <Button
         type="button"
         variant="disclosure"
-        className="group/disclosure"
+        /* 40px tall on a phone, centred on the 20px row: the tap target grows, the row does not. */
+        className="group/disclosure max-md:min-h-10"
         disabled={!hasInput}
         tabIndex={hasInput ? 0 : -1}
         onClick={hasInput ? onClick : undefined}
