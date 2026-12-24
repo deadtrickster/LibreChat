@@ -60,14 +60,14 @@ function SessionRow({ endpoint, session }: { endpoint: string; session: LetibotS
 
   const run = () => {
     if (session.live) {
-      openSession(session);
+      void openSession(session);
       return;
     }
     setFailure('');
     wake.mutate(
       { sessionId: session.id },
       {
-        onSuccess: (woken) => openSession(woken),
+        onSuccess: (woken) => void openSession(woken),
         onError: (error) => setFailure(letibotErrorCode(error)),
       },
     );
