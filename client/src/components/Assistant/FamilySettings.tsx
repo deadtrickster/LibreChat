@@ -20,6 +20,7 @@ import {
   useRenameAssistantMutation,
 } from '~/data-provider/Assistant';
 import { useLocalize } from '~/hooks';
+import { contextWords } from './contextWords';
 
 const LEVELS: SafetyLevel[] = ['strict', 'standard', 'relaxed'];
 
@@ -114,6 +115,14 @@ function KidRecord({
                 key={m.messageId}
                 className={m.isCreatedByUser ? 'text-text-primary' : 'text-text-secondary'}
               >
+                {m.isCreatedByUser && m.context && (
+                  <span
+                    className="text-text-tertiary block text-xs"
+                    data-testid="assistant-kid-chat-context"
+                  >
+                    {contextWords(localize, m.context)}
+                  </span>
+                )}
                 <span className="font-medium">{m.isCreatedByUser ? kid.name : m.sender}: </span>
                 {m.text}
               </li>

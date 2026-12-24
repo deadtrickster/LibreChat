@@ -4,9 +4,11 @@ import { Button } from '@librechat/client';
 import type { TMessage } from 'librechat-data-provider';
 import { useCreateReminderMutation, useReminderActionMutation } from '~/data-provider/Assistant';
 import { useLocalize } from '~/hooks';
+import { contextWords } from './contextWords';
 
 type AssistantMeta = {
   via?: string;
+  context?: { id: string; label: string | null; mode: 'new' | 'continue'; singleShot?: boolean };
   tier?: number;
   reminder?: { id: string; occurrence: number; kind: string; text: string; from: string | null };
   handoff?: { id: string; title: string; state: string; queuedAhead?: number };
@@ -153,6 +155,11 @@ export default function AssistantMessageExtras({ message }: { message: TMessage 
           <span className="sr-only">
             {localize(`com_assistant_via_${meta.via}` as 'com_assistant_via_talk')}
           </span>
+          {meta.context && (
+            <span className="min-w-0 truncate" data-testid="assistant-context">
+              {contextWords(localize, meta.context)}
+            </span>
+          )}
         </span>
       )}
       {meta.reminder && <ReminderCard reminder={meta.reminder} />}

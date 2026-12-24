@@ -24,7 +24,7 @@ async function lastMessageId(conversationId, userId) {
 }
 
 /** The person's words, as typed or as transcribed. */
-async function saveAsk(profile, { text, via, messageId, parentMessageId }) {
+async function saveAsk(profile, { text, via, messageId, parentMessageId, context }) {
   const cfg = modelConfig() ?? {};
   const message = {
     messageId: messageId || uuidv4(),
@@ -36,7 +36,7 @@ async function saveAsk(profile, { text, via, messageId, parentMessageId }) {
     user: profile.user,
     endpoint: cfg.endpoint,
     model: cfg.model,
-    metadata: { assistant: { via: VIAS.has(via) ? via : 'chat' } },
+    metadata: { assistant: { via: VIAS.has(via) ? via : 'chat', ...(context && { context }) } },
   };
   return (
     (await db().saveMessage({ userId: profile.user }, message, { context: 'Assistant.saveAsk' })) ??
@@ -86,6 +86,7 @@ async function transcript(profile, { limit = 200 } = {}) {
       createdAt: m.createdAt,
       via: m.metadata?.assistant?.via ?? null,
       reminder: m.metadata?.assistant?.reminder ?? null,
+      context: m.metadata?.assistant?.context ?? null,
     }));
 }
 

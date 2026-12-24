@@ -44,6 +44,7 @@ export type AssistantMe = {
     personaId: string | null;
     tz: string;
     namedBy: string | null;
+    newAfterMin?: number;
   };
   family: FamilyView;
   canRename: boolean;
@@ -100,6 +101,23 @@ export type TalkResult = {
   timings: Record<string, number | null>;
 };
 
+/** Where a turn went: a topic of the pinned chat, or a one-off action. */
+export type TopicContext = {
+  id: string;
+  label: string | null;
+  mode: 'new' | 'continue';
+  by: 'default' | 'tap' | 'voice';
+  singleShot?: boolean;
+};
+
+export type Topic = { id: string; label: string | null; lastAt?: string | null };
+
+export type ContextInfo = {
+  current: Topic | null;
+  newAfterMin: number;
+  defaultMode: 'new' | 'continue';
+};
+
 export type KidChat = {
   readOnly: true;
   name: string;
@@ -110,6 +128,7 @@ export type KidChat = {
     isCreatedByUser: boolean;
     createdAt: string;
     via: string | null;
+    context?: TopicContext | null;
   }>;
 };
 
@@ -176,3 +195,103 @@ export const getKidChat = (kidId: string): Promise<KidChat> =>
 
 export const getKidSearches = (kidId: string): Promise<{ entries: KidLogEntry[] }> =>
   request.get(`${BASE}/family/${id(kidId)}/searches`);
+
+export const getAssistantContext = (): Promise<ContextInfo> => request.get(`${BASE}/context`);
+
+export const saveAssistantSettings = (body: {
+  newAfterMin: number;
+}): Promise<{ newAfterMin: number }> => request.put(`${BASE}/me/settings`, body);
+
+export type TalkEvent =
+  | { type: 'transcript'; data: { text: string } }
+  | { type: 'route'; data: TalkResult['route'] }
+  | { type: 'context'; data: TopicContext & { next: Topic | null } }
+  | { type: 'delta'; data: { text: string } }
+  | { type: 'action'; data: { type: string; reminder?: Reminder } }
+  | { type: 'card'; data: Record<string, unknown> }
+  | { type: 'audio'; data: { mime: string; data: string } }
+  | { type: 'error'; data: { error: string } }
+  | { type: 'done'; data: Record<string, unknown> };
+
+/** One SSE block ("event: x\ndata: {...}") as a talk event; null for anything else. */
+export function parseTalkEvent(block: string): TalkEvent | null {
+  let type = '';
+  let data = '';
+  for (const line of block.split('\n')) {
+    if (line.startsWith('event: ')) {
+      type = line.slice(7).trim();
+    } else if (line.startsWith('data: ')) {
+      data += line.slice(6);
+    }
+  }
+  if (!type) {
+    return null;
+  }
+  try {
+    return { type, data: data ? JSON.parse(data) : {} } as TalkEvent;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * /talk as a stream, so the transcript shows before the answer. Fields go as multipart when
+ * there is audio, else JSON. Resolves when the stream ends; a non-2xx rejects with its status.
+ */
+export async function talkStream(
+  fields: Record<string, string | boolean | undefined>,
+  audio: Blob | null,
+  token: string | undefined,
+  onEvent: (event: TalkEvent) => void,
+  signal?: AbortSignal,
+): Promise<void> {
+  const clean = Object.fromEntries(
+    Object.entries({ ...fields, tz: localZone() }).filter(([, v]) => v !== undefined),
+  );
+  let body: BodyInit;
+  const headers: Record<string, string> = { Accept: 'text/event-stream' };
+  if (audio) {
+    const form = new FormData();
+    const ext = ['mp4', 'ogg', 'wav'].find((t) => audio.type.includes(t)) ?? 'webm';
+    form.append('audio', audio, `talk.${ext}`);
+    for (const [k, v] of Object.entries(clean)) {
+      form.append(k, String(v));
+    }
+    body = form;
+  } else {
+    headers['Content-Type'] = 'application/json';
+    body = JSON.stringify(clean);
+  }
+  if (token) {
+    headers.Authorization = `Bearer ${token}`;
+  }
+  const res = await fetch(`${BASE}/talk`, {
+    method: 'POST',
+    headers,
+    body,
+    credentials: 'include',
+    signal,
+  });
+  if (!res.ok || !res.body) {
+    throw Object.assign(new Error(`talk failed: ${res.status}`), { status: res.status });
+  }
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) {
+      break;
+    }
+    buffer += decoder.decode(value, { stream: true });
+    let cut = buffer.indexOf('\n\n');
+    while (cut >= 0) {
+      const event = parseTalkEvent(buffer.slice(0, cut));
+      buffer = buffer.slice(cut + 2);
+      if (event) {
+        onEvent(event);
+      }
+      cut = buffer.indexOf('\n\n');
+    }
+  }
+}

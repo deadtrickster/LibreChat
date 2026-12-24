@@ -4,12 +4,14 @@ import {
   cancelReminder,
   createReminder,
   finishReminder,
+  getAssistantContext,
   getAssistantMe,
   getKidChat,
   getKidSearches,
   getReminders,
   nameKidAssistant,
   renameAssistant,
+  saveAssistantSettings,
   saveKidSettings,
   snoozeReminder,
 } from './service';
@@ -91,3 +93,24 @@ export const useKidChatQuery = (kidId: string, enabled: boolean) =>
 
 export const useKidSearchesQuery = (kidId: string, enabled: boolean) =>
   useQuery(['assistant', 'kid-searches', kidId], () => getKidSearches(kidId), { enabled });
+
+export const assistantContextKey = ['assistant', 'context'];
+
+/** The topic the next turn joins by default, and N; fetched fresh whenever the sheet opens. */
+export const useAssistantContextQuery = (enabled = true) =>
+  useQuery(assistantContextKey, getAssistantContext, {
+    enabled,
+    retry: false,
+    staleTime: 0,
+    refetchOnWindowFocus: true,
+  });
+
+export const useAssistantSettingsMutation = () => {
+  const queryClient = useQueryClient();
+  return useMutation((newAfterMin: number) => saveAssistantSettings({ newAfterMin }), {
+    onSuccess: () => {
+      queryClient.invalidateQueries(assistantContextKey);
+      queryClient.invalidateQueries(assistantMeKey);
+    },
+  });
+};

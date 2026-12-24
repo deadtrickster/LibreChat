@@ -192,6 +192,34 @@ describe('AssistantMessageExtras', () => {
     expect(screen.getByTestId('assistant-work-card')).toHaveTextContent('Compare tools');
   });
 
+  it('says which topic a spoken turn went into', () => {
+    const turn = (id: string, context: Record<string, unknown>) => (
+      <AssistantMessageExtras
+        key={id}
+        message={
+          {
+            messageId: id,
+            isCreatedByUser: true,
+            text: 'x',
+            metadata: { assistant: { via: 'talk', context } },
+          } as never
+        }
+      />
+    );
+    wrap(
+      <>
+        {turn('a', { id: 't', label: 'owls', mode: 'new' })}
+        {turn('b', { id: 't', label: 'owls', mode: 'continue' })}
+        {turn('c', { id: 'r', label: 'timer 5 min', mode: 'new', singleShot: true })}
+      </>,
+    );
+    expect(screen.getAllByTestId('assistant-context').map((e) => e.textContent)).toEqual([
+      'com_assistant_ctx_new_label:owls',
+      'com_assistant_ctx_continuing:owls',
+      'com_assistant_ctx_one_off',
+    ]);
+  });
+
   it('confirms a reminder for a kid only on its card', async () => {
     mockService.createReminder.mockResolvedValue(reminder({}));
     wrap(

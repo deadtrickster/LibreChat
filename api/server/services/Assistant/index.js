@@ -9,6 +9,7 @@ const reminders = require('./reminders');
 const logs = require('./logs');
 const handoffs = require('./handoff');
 const chat = require('./chat');
+const topics = require('./context');
 const { createReminderService } = require('./service');
 const { createScheduler, registerMirror, enabled: schedulerEnabled } = require('./scheduler');
 const { createRouter } = require('./router');
@@ -101,4 +102,5 @@ module.exports = {
   logs,
   handoffs,
   chat,
+  topics,
 };

@@ -167,6 +167,7 @@ describe('/api/assistant', () => {
     ).expect(200);
     expect(sse.text.match(/^event: (\w+)/gm)).toEqual([
       'event: route',
+      'event: context',
       'event: delta',
       'event: done',
     ]);
@@ -228,5 +229,39 @@ describe('/api/assistant', () => {
     expect(list.reminders.map((x) => [x.text, x.createdBy])).toEqual([['Piano', ids.mom]]);
     await as('kid', request(app).delete(`/api/assistant/reminders/${r.id}`)).expect(403);
     await as('mom', request(app).delete(`/api/assistant/reminders/${r.id}`)).expect(200);
+  });
+});
+
+describe('topics', () => {
+  it('shows the current topic and N, and N is set per person within 1-240', async () => {
+    let res = await as('mom', request(app).get('/api/assistant/context')).expect(200);
+    expect(res.body).toEqual({ current: null, newAfterMin: 10, defaultMode: 'new' });
+    res = await as(
+      'mom',
+      request(app).post('/api/assistant/talk').send({ text: 'new topic', tz: 'Europe/Berlin' }),
+    ).expect(200);
+    expect(res.body.route.rule).toBe('context');
+    expect(res.body.context).toMatchObject({ mode: 'new', by: 'voice' });
+    res = await as(
+      'mom',
+      request(app).put('/api/assistant/me/settings').send({ newAfterMin: 999 }),
+    );
+    expect(res.body).toEqual({ newAfterMin: 240 });
+    res = await as('mom', request(app).get('/api/assistant/me')).expect(200);
+    expect(res.body.profile.newAfterMin).toBe(240);
+  });
+
+  it('takes the shown choice from a multipart-style body and a locked flag', async () => {
+    const res = await as(
+      'mom',
+      request(app).post('/api/assistant/talk').send({
+        text: 'what do you know about me',
+        locked: 'true',
+        context: 'new',
+        contextBy: 'tap',
+      }),
+    ).expect(200);
+    expect(res.body.route.rule).toBe('locked');
+    expect(res.body.context).toMatchObject({ mode: 'new', by: 'tap' });
   });
 });

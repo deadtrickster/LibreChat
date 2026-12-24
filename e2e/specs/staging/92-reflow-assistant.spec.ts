@@ -7,8 +7,9 @@ import { checkReflow, shoot } from './reflow';
 /**
  * The reflow gate for the personal assistant: the pinned chat's dock (chips, the kid notice), a
  * reminder that rang with its Snooze and Done buttons, a queued work card, the reminder list, and
- * the family settings for a guardian and for a kid. Every viewport, both themes. Needs a stack
- * started with STAGING_ASSISTANT_SCHEDULER=on, so the seeded reminder rings.
+ * the family settings for a guardian and for a kid, the quick voice sheet and the guardian's view
+ * of a kid's topics. Every viewport, both themes. Needs a stack started with
+ * STAGING_ASSISTANT_SCHEDULER=on, so the seeded reminder rings.
  */
 const TZ = 'Europe/Berlin';
 const VIEWPORTS: [number, number][] = [
@@ -20,6 +21,13 @@ const VIEWPORTS: [number, number][] = [
   [1440, 900],
   [1920, 1080],
   [844, 390],
+];
+/* The voice sheet as the app's bottom sheet holds it: phone, phone landscape, Fold inner, tablet. */
+const SHEET_VIEWPORTS: [number, number][] = [
+  [360, 540],
+  [720, 380],
+  [720, 760],
+  [720, 840],
 ];
 const THEMES = ['light', 'dark'] as const;
 type Theme = (typeof THEMES)[number];
@@ -47,6 +55,10 @@ type Row = {
   who: Who;
   /** Opens the Assistant chat first; false for a settings surface. */
   chat: boolean;
+  /** A page of its own, opened instead of the chat. */
+  path?: string;
+  /** Also measured at the sizes the app's bottom sheet gives the page. */
+  sheet?: boolean;
   arrange?: (page: Page) => Promise<void>;
   surface: (page: Page) => Locator;
   layers?: (page: Page) => Locator[];
@@ -115,7 +127,65 @@ const ROWS: Row[] = [
     surface: (p) => p.getByTestId('assistant-family-kid'),
     focus: false,
   },
+  {
+    id: 'voice-sheet',
+    who: 'alex',
+    chat: false,
+    path: '/voice',
+    sheet: true,
+    arrange: async (p) => {
+      await sayInSheet(p, 'what is the capital of France');
+      await sayInSheet(p, 'timer 3 min');
+    },
+    surface: (p) => p.getByTestId('voice-sheet'),
+    allowScroll: (p) => [p.getByTestId('voice-turns')],
+  },
+  {
+    id: 'voice-timer-locked',
+    who: 'alex',
+    chat: false,
+    path: '/voice?intent=timer&locked=1',
+    sheet: true,
+    arrange: async (p) => {
+      await sayInSheet(p, 'what do you remember about me');
+      await expect(p.getByTestId('voice-unlock')).toBeVisible();
+    },
+    surface: (p) => p.getByTestId('voice-sheet'),
+    allowScroll: (p) => [p.getByTestId('voice-turns')],
+  },
+  {
+    id: 'voice-kid',
+    who: 'kid',
+    chat: false,
+    path: '/voice',
+    sheet: true,
+    arrange: (p) => sayInSheet(p, 'timer 4 min'),
+    surface: (p) => p.getByTestId('voice-sheet'),
+    allowScroll: (p) => [p.getByTestId('voice-turns')],
+  },
+  {
+    id: 'assistant-kid-topics',
+    who: 'alex',
+    chat: false,
+    arrange: async (p) => {
+      await openSettings(p);
+      await p.locator('[data-testid^="assistant-kid-chat-open-"]').first().click();
+      await expect(p.getByTestId('assistant-kid-chat-context').first()).toBeVisible();
+    },
+    surface: (p) => p.getByTestId('assistant-kid-chat'),
+  },
 ];
+
+/* Types into the voice sheet and waits for the answer, so the shot holds a whole turn. */
+async function sayInSheet(page: Page, words: string) {
+  const before = await page.getByTestId('voice-turn').count();
+  await page.getByTestId('voice-text').fill(words);
+  await page.getByTestId('voice-text').press('Enter');
+  await expect(page.getByTestId('voice-turn')).toHaveCount(before + 1, { timeout: 15_000 });
+  await expect(page.getByTestId('voice-answer').last()).not.toHaveText(/Thinking/, {
+    timeout: 15_000,
+  });
+}
 
 async function talk(api: APIRequestContext, text: string) {
   const res = await api.post('/api/assistant/talk', { data: { text, tz: TZ } });
@@ -153,6 +223,8 @@ test.beforeAll(async () => {
     await alex.post('/api/assistant/reminders', { data: { text: LONG, inSeconds: 1 } });
     await kid.post('/api/assistant/reminders', { data: { text: 'Read a chapter', inMinutes: 45 } });
     await talk(kid, 'timer 10 min');
+    await talk(kid, 'new topic');
+    await talk(kid, 'what is a volcano');
   }
   await expect
     .poll(
@@ -193,10 +265,12 @@ async function openAt(
   return { who, context, page, api, userId, errors };
 }
 
-for (const [width, height] of VIEWPORTS) {
+const SHEET_ONLY = SHEET_VIEWPORTS.map(([w, h]) => `${w}x${h}`);
+for (const [width, height] of [...VIEWPORTS, ...SHEET_VIEWPORTS]) {
+  const sheetSize = SHEET_ONLY.includes(`${width}x${height}`);
   test.describe(`${width}x${height}`, () => {
     test.use({ viewport: { width, height } });
-    for (const row of ROWS) {
+    for (const row of ROWS.filter((r) => !sheetSize || r.sheet)) {
       for (const theme of THEMES) {
         test(`${row.id} ${theme}`, async ({ browser }, testInfo) => {
           const s = await openAt(browser, row.who, { width, height }, theme);
@@ -207,6 +281,10 @@ for (const [width, height] of VIEWPORTS) {
               ).json();
               await s.page.goto(`/c/${me.profile.conversationId}`);
               await expect(s.page.getByTestId('assistant-dock')).toBeVisible({ timeout: 20_000 });
+            }
+            if (row.path) {
+              await s.page.goto(row.path);
+              await expect(s.page.getByTestId('voice-context')).toBeVisible({ timeout: 20_000 });
             }
             if (row.arrange) {
               await row.arrange(s.page);

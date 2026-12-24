@@ -21,6 +21,8 @@ const schema = new mongoose.Schema(
     personaId: { type: String, default: null },
     tz: { type: String, default: 'UTC' },
     lang: { type: String, default: null },
+    /* A turn continues the current topic when it is younger than this; shown on the sheet. */
+    contextMinutes: { type: Number, default: 10 },
   },
   { collection: COLLECTION, timestamps: true },
 );
@@ -214,6 +216,18 @@ async function rename(targetId, name, actorId) {
   return { ...profile, name: clean, namedBy: String(actorId) };
 }
 
+async function setContextMinutes(userId, minutes) {
+  const { clampMinutes } = require('./context');
+  await ensureProfile(userId);
+  return model()
+    .findOneAndUpdate(
+      { user: String(userId) },
+      { $set: { contextMinutes: clampMinutes(minutes) } },
+      { new: true },
+    )
+    .lean();
+}
+
 async function isAssistantChat(userId, conversationId) {
   const profile = await getProfile(userId);
   return Boolean(profile && profile.conversationId === conversationId);
@@ -231,5 +245,6 @@ module.exports = {
   ensureProfile,
   userTz,
   rename,
+  setContextMinutes,
   isAssistantChat,
 };
