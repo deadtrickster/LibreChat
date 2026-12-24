@@ -53,7 +53,7 @@ function ReminderRow({
             ` · ${localize(`com_assistant_state_${reminder.state}` as 'com_assistant_state_missed')}`}
         </div>
       </div>
-      <div className="flex shrink-0 gap-1.5">
+      <div className="flex max-w-full shrink-0 flex-wrap gap-1.5">
         {ringing && (
           <>
             <Button
