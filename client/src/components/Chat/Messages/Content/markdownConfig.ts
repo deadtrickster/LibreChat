@@ -13,13 +13,10 @@ import { Citation, CompositeCitation, HighlightedText } from '~/components/Web/C
 import { Artifact, artifactPlugin } from '~/components/Artifacts/Artifact';
 import { setAppMarkdownExtensions } from './Parts/slots';
 import { unicodeCitation } from '~/components/Web';
-/* The reply's elements come from the chat package; this registers the code block and the diagram
- * this app draws them with. */
-import './MarkdownComponents';
-
-type Plugins = MarkdownBlocksProps['remarkPlugins'];
-
-let extensions: MarkdownExtensions | null = null;
+import { remarkLibrary } from '~/components/Library/remarkLibrary';
+import VerdictBadge from '~/components/Library/VerdictBadge';
+import CiteChip from '~/components/Library/CiteChip';
+import { toRehypePlugins } from './rehype';
 
 /**
  * What this app adds to a reply's markdown: artifacts (and the directive syntax they are written
@@ -27,27 +24,23 @@ let extensions: MarkdownExtensions | null = null;
  * and resource modules import one another in a cycle (through the parts that render markdown), so
  * reading them while this module loads throws under native ESM.
  */
-export function getMarkdownExtensions(): MarkdownExtensions {
-  extensions ??= {
-    remarkPlugins: [
-      remarkDirective,
-      /* The artifact plugin is typed against the `unified` this app resolves, which is older
-         than the one `react-markdown` runs it on, so the cast is on its type alone. */
-      artifactPlugin as unknown as Plugins[number],
-      unicodeCitation,
-      mcpUIResourcePlugin,
-    ],
-    elements: {
-      artifact: Artifact,
-      citation: Citation,
-      'highlighted-text': HighlightedText,
-      'composite-citation': CompositeCitation,
-      'mcp-ui-resource': MCPUIResource,
-      'mcp-ui-carousel': MCPUIResourceCarousel,
-    },
-  };
-  return extensions;
-}
+/**
+ * `latexParsing` (the user setting) gates only the ambiguous single-dollar syntax; the
+ * unambiguous `$$`, `\(...\)`, and `\[...\]` delimiters always parse via `remark-math`
+ * (aliased to `micromark-extension-llm-math` in vite and jest config).
+ */
+export const getRemarkPlugins = (latexParsing = true): PluggableList => [
+  remarkApproxTilde,
+  supersub,
+  remarkGfm,
+  remarkDirective,
+  artifactPlugin,
+  [remarkMath, { singleDollarTextMath: false }],
+  ...(latexParsing ? [remarkSingleDollarMath] : []),
+  unicodeCitation,
+  remarkLibrary,
+  mcpUIResourcePlugin,
+];
 
 setAppMarkdownExtensions(getMarkdownExtensions);
 
@@ -62,6 +55,26 @@ export const getRemarkPlugins = (latexParsing = true): Plugins =>
 export const getRehypePlugins = (modules: RehypeModules | null): Plugins => rehypeList(modules);
 
 export const getMarkdownComponents = (): { [nodeType: string]: ElementType } => ({
-  ...markdownElements,
-  ...getMarkdownExtensions().elements,
+  code,
+  a,
+  p,
+  img,
+  table,
+  ul,
+  ol,
+  h1,
+  h2,
+  h3,
+  h4,
+  h5,
+  h6,
+  blockquote,
+  artifact: Artifact,
+  citation: Citation,
+  'highlighted-text': HighlightedText,
+  'composite-citation': CompositeCitation,
+  'mcp-ui-resource': MCPUIResource,
+  'mcp-ui-carousel': MCPUIResourceCarousel,
+  'library-cite': CiteChip,
+  'library-verdict': VerdictBadge,
 });

@@ -73,6 +73,7 @@ import { useHealthCheck } from '~/data-provider';
 import SkipLink from '~/components/Nav/SkipLink';
 import Settings from '~/components/Nav/Settings';
 import { Banner } from '~/components/Banners';
+import LibraryViewerHost from '~/components/Library/LibraryViewer';
 import ChatRecord from './Record';
 import store from '~/store';
 
@@ -238,33 +239,11 @@ function RootLayout() {
     <CodeHighlightThrottleContext.Provider value={highlightThrottleMs}>
       <SetConvoProvider>
         <FileMapContext.Provider value={fileMap}>
-          <AgentsMapContext.Provider value={agentsMap}>
-            <PromptGroupsProvider>
-              {/* The open drawer makes the pane inert, so there is nothing to skip to. */}
-              {!paneInert && <SkipLink paneRef={paneRef} />}
-              <div className="flex h-dvh flex-col">
-                <Banner />
-                <div
-                  className="relative z-0 flex min-h-0 w-full flex-1 overflow-hidden"
-                  /** Drawer width also defines the uncovered dismiss strip. */
-                  style={
-                    {
-                      [MOBILE_DRAWER_WIDTH_VAR]: drawerStrip
-                        ? MOBILE_DRAWER_STRIP_WIDTH
-                        : MOBILE_DRAWER_FULL_WIDTH,
-                    } as React.CSSProperties
-                  }
-                >
-                  {/* The drawer stops being painted once it is closed and
-                      settled, so it needs the same travel window the scrim and
-                      the pane's `inert` read. */}
-                  <UnifiedSidebar
-                    isSliding={isSliding}
-                    switchToHistory={newChatSwitchToHistory}
-                    showLabels={effectiveShowLabels}
-                    presentation={effectivePresentation}
-                    configSettled={sidebarConfigSettled}
-                  />
+          <AssistantsMapContext.Provider value={assistantsMap}>
+            <AgentsMapContext.Provider value={agentsMap}>
+              <PromptGroupsProvider>
+                <Banner onHeightChange={setBannerHeight} />
+                <div className="flex" style={{ height: `calc(100dvh - ${bannerHeight}px)` }}>
                   <div
                     ref={paneRef}
                     id="main-content"
@@ -291,8 +270,25 @@ function RootLayout() {
                         <Navigate to={`/workspace/${location.pathname.split('/')[1]}`} replace />
                       ) : (
                         <Outlet />
-                      )}
-                    </MCPAppsPolicyProvider>
+                      </MCPAppsPolicyProvider>
+                    </div>
+                    {/* After the app pane, so the Tab key reaches the cited page from the chat. */}
+                    <LibraryViewerHost />
+                    {/* Without the strip the scrim exists only for the travel:
+                      through a close that began while the strip was still on
+                      (disabling it unmounts the scrim at once, but the drawer
+                      needs the whole transition to widen), and through an open
+                      the deferred flip has not committed yet. Once expanded
+                      lands, a full-width drawer covers it, so keeping it
+                      mounted would only expose a duplicate dismiss control. */}
+                    {isSmallScreen && (drawerStrip || (isSliding && !sidebarExpanded)) && (
+                      <MobileDrawerScrim
+                        expanded={sidebarExpanded}
+                        isSliding={isSliding}
+                        prefersReducedMotion={prefersReducedMotion}
+                        onClick={onScrimClick}
+                      />
+                    )}
                   </div>
                   {/* Without the strip the scrim exists only for the travel:
                     through a close that began while the strip was still on
