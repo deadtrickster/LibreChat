@@ -63,9 +63,10 @@ const SELECTOR_WIDTH = {
   wide: 'max-w-[11rem] @4xl:max-w-[13rem] @5xl:max-w-[16rem] @7xl:max-w-xs',
 } as const;
 
-/** The two session chips share this much of the pane; neither may shrink to a bare chevron. */
+/** The session chips (drawer, model, mode, priority) share this much of the pane; none may shrink
+ *  to a bare chevron. */
 const CHIPS_WIDTH =
-  'max-w-[13rem] @4xl:max-w-[15rem] @5xl:max-w-[18rem] @7xl:max-w-[22rem] [&>button]:min-w-[4rem]';
+  'max-w-[18rem] @4xl:max-w-[22rem] @5xl:max-w-[28rem] @7xl:max-w-[34rem] [&>button]:min-w-[4rem]';
 
 /** Keep one DOM order while sharing the sidebar's scaled drawer breakpoint. */
 function Header({
