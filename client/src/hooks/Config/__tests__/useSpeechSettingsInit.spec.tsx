@@ -183,6 +183,22 @@ describe('useSpeechSettingsInit', () => {
     expect(localStorage.getItem('engineTTS')).toBe(JSON.stringify('external'));
   });
 
+  it('never seeds auto-send from the server configuration', async () => {
+    mockUseGetCustomConfigSpeechQuery.mockReturnValue({
+      data: { sttExternal: true, ttsExternal: true, autoSendText: 3 },
+      isFetched: true,
+    });
+
+    const { result } = renderHook(
+      () => ({ ...useSpeechSettingsHarness(), autoSendText: useRecoilValue(store.autoSendText) }),
+      { wrapper },
+    );
+
+    await waitFor(() => expect(result.current.speechSettingsInitialized).toBe(true));
+    expect(result.current.autoSendText).toBe(-1);
+    expect(localStorage.getItem('autoSendText')).toBeNull();
+  });
+
   it('does not write browser defaults before a server default is provided', () => {
     mockUseGetCustomConfigSpeechQuery.mockReturnValue({
       data: { sttExternal: false, ttsExternal: false },
