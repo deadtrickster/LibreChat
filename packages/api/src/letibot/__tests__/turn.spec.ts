@@ -52,6 +52,21 @@ describe('letibotRunStepStatus', () => {
 });
 
 describe('createLetibotTurn', () => {
+  it('opens a timed call’s close event at its start, so the row reads its duration', () => {
+    const turn = turnWith(() => 10);
+    const timed = { ...tool, started_ms: 1_766_000_000_000, duration_ms: 1_500 };
+    const events = [...turn.onDelta('step-text', 4, `${fence('tool', timed)}\n`), ...turn.finish()];
+    const closed = events.find((event) => event.event === StepEvents.ON_RUN_STEP_CLOSED);
+    expect(closed?.data).toMatchObject({
+      created_at: 1_766_000_000_000,
+      closed_at: 1_766_000_001_500,
+    });
+    const completed = events.find((event) => event.event === StepEvents.ON_RUN_STEP_COMPLETED);
+    expect(completed?.data).toMatchObject({
+      result: { tool_call: { runStepDurationMs: 1_500, runStepClosedAt: 1_766_000_001_500 } },
+    });
+  });
+
   it('keeps prose on the model’s own step and opens, completes and closes a tool step of its own', () => {
     const indices = [10, 11];
     const turn = turnWith(() => indices.shift() as number);
@@ -291,6 +306,8 @@ describe('stampLetibotToolPart', () => {
       argsLength: 20,
       outputTruncated: true,
       outputLength: 12,
+      runStepDurationMs: 1_500,
+      runStepClosedAt: 1_766_000_001_500,
     });
 
     const toolCall = (parts[1] as { tool_call: Record<string, unknown> }).tool_call;

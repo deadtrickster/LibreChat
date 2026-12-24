@@ -90,6 +90,9 @@ export type LetibotToolPart = {
     argsLength?: number;
     outputTruncated?: true;
     outputLength?: number;
+    /** How long the call ran and when it closed, as a native run step reports them. */
+    runStepDurationMs?: number;
+    runStepClosedAt?: number;
   };
 };
 
@@ -186,6 +189,9 @@ type ToolContract = {
   output_truncated: boolean;
   spill: string | null;
   edits: LetibotPartEdit[];
+  /** When the call started (epoch ms) and how long it ran; null when the head did not say. */
+  started_ms: number | null;
+  duration_ms: number | null;
 };
 
 type CardContract = {
@@ -240,6 +246,12 @@ function count(value: unknown): number {
 
 function numOrNull(value: unknown): number | null {
   return typeof value === 'number' && Number.isFinite(value) ? value : null;
+}
+
+/** A fence's timing field: a non-negative finite number, else null, so a missing value never
+ *  reads as an instant call. */
+function timing(value: unknown): number | null {
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : null;
 }
 
 function defined<T>(value: T | null): value is T {
@@ -435,6 +447,8 @@ function toolContract(value: unknown): ToolContract | null {
     output_truncated: value.output_truncated === true,
     spill: typeof value.spill === 'string' && value.spill !== '' ? value.spill : null,
     edits: Array.isArray(value.edits) ? value.edits.map(fileDiff).filter(defined) : [],
+    started_ms: timing(value.started_ms),
+    duration_ms: timing(value.duration_ms),
   };
 }
 
@@ -591,6 +605,10 @@ function toolPart(contract: ToolContract): LetibotToolPart {
       ...(contract.output_truncated ? { outputTruncated: true } : {}),
       ...(contract.output_truncated && contract.output_bytes > 0
         ? { outputLength: contract.output_bytes }
+        : {}),
+      ...(contract.duration_ms != null ? { runStepDurationMs: contract.duration_ms } : {}),
+      ...(contract.duration_ms != null && contract.started_ms != null
+        ? { runStepClosedAt: contract.started_ms + contract.duration_ms }
         : {}),
     },
   };

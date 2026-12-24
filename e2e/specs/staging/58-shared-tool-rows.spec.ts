@@ -58,6 +58,15 @@ const READ_FENCE = {
   output_truncated: false,
 };
 
+/** The CAD call as head-api reports a measured one: when it started and how long it ran. A file
+ *  read draws no duration in either chat kind, so the timed call is one the generic row draws. */
+const TIMED_CAD_FENCE = {
+  ...CAD_FENCE,
+  id: 'call_shared_3',
+  started_ms: 1_766_000_000_000,
+  duration_ms: 2_400,
+};
+
 async function resetMock() {
   const mock = await pwRequest.newContext({ baseURL: MOCK });
   await mock.post('/_mock/head/reset');
@@ -281,6 +290,33 @@ test('a remote read draws the shared file row', async ({ browser }) => {
     await expect(page.getByTestId('tool-payload-output-text').first()).toContainText(
       'hello from notes',
     );
+    await expectAlive(alex);
+  } finally {
+    await close(alex);
+  }
+});
+
+test('a remote call head-api timed shows its duration as a native row does', async ({
+  browser,
+}) => {
+  const { s: alex, id } = await letibotTurn(browser, TIMED_CAD_FENCE);
+  const { page } = alex;
+  try {
+    const row = page.getByTestId('tool-call').first();
+    await expect(row, 'the timed call draws its row').toBeVisible();
+    await expect(row, 'the row says how long the call ran').toContainText(/2\.4\s?s/);
+
+    const res = await alex.api.get(`/api/messages/${id}`);
+    const saved = (await res.json()) as Array<{
+      isCreatedByUser?: boolean;
+      content?: Array<{ type: string; tool_call?: Record<string, unknown> }>;
+    }>;
+    const assistant = saved.find((m) => m.isCreatedByUser === false);
+    const tool = assistant?.content?.find((part) => part.type === 'tool_call');
+    expect(tool?.tool_call, 'the stored part keeps the measured duration').toMatchObject({
+      runStepDurationMs: 2_400,
+      runStepClosedAt: 1_766_000_002_400,
+    });
     await expectAlive(alex);
   } finally {
     await close(alex);

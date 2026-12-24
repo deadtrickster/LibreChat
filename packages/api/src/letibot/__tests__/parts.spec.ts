@@ -251,6 +251,33 @@ describe('tool fence versions', () => {
     });
   });
 
+  it('carries the head’s timing as the native run step’s duration and close time', () => {
+    const timed = { ...v1, started_ms: 1_766_000_000_000, duration_ms: 2_350 };
+    const [part] = mapLetibotContent(fence('tool', timed), OPTIONS).parts;
+    expect(part).toMatchObject({
+      tool_call: { runStepDurationMs: 2_350, runStepClosedAt: 1_766_000_002_350 },
+    });
+
+    // A duration alone still shows; a close time needs both.
+    const [durationOnly] = mapLetibotContent(
+      fence('tool', { ...v1, duration_ms: 0 }),
+      OPTIONS,
+    ).parts;
+    expect(durationOnly).toMatchObject({ tool_call: { runStepDurationMs: 0 } });
+    expect(durationOnly).not.toHaveProperty('tool_call.runStepClosedAt');
+  });
+
+  it('reads a missing or unreadable timing as no duration, never as 0', () => {
+    for (const timing of [{}, { duration_ms: null }, { duration_ms: '12' }, { duration_ms: -5 }]) {
+      const [part] = mapLetibotContent(
+        fence('tool', { ...v1, started_ms: 1_766_000_000_000, ...timing }),
+        OPTIONS,
+      ).parts;
+      expect(part).not.toHaveProperty('tool_call.runStepDurationMs');
+      expect(part).not.toHaveProperty('tool_call.runStepClosedAt');
+    }
+  });
+
   it('reads a v2 fence: label, real arguments and the output size', () => {
     const v2 = {
       version: 2,
