@@ -30,6 +30,8 @@ const TOOL_META_KEYS = [
   'argsLength',
   'outputTruncated',
   'outputLength',
+  'runStepDurationMs',
+  'runStepClosedAt',
 ] as const;
 
 /**
@@ -66,6 +68,8 @@ function wireToolCall(part: LetibotToolPart, stepId: string): Record<string, unk
     ...(tc.argsLength !== undefined && { argsLength: tc.argsLength }),
     ...(tc.outputTruncated !== undefined && { outputTruncated: tc.outputTruncated }),
     ...(tc.outputLength !== undefined && { outputLength: tc.outputLength }),
+    ...(tc.runStepDurationMs !== undefined && { runStepDurationMs: tc.runStepDurationMs }),
+    ...(tc.runStepClosedAt !== undefined && { runStepClosedAt: tc.runStepClosedAt }),
   };
 }
 
@@ -167,8 +171,10 @@ export function createLetibotTurn(options: LetibotTurnOptions): LetibotTurn {
     const index = takeIndex();
     const toolCall = wireToolCall(part, stepId);
     const status = letibotRunStepStatus(part.tool_call.outcome ?? 'ok');
-    // No `created_at`: the head reports no duration, and an absent duration is honest where a
-    // measured one would be invented.
+    // `created_at` only when the head measured the call: the client reads the duration off the
+    // close event, and an absent one is honest where an invented one is not.
+    const duration = part.tool_call.runStepDurationMs;
+    const closedAt = part.tool_call.runStepClosedAt ?? Date.now();
     return [
       {
         event: StepEvents.ON_RUN_STEP,
@@ -210,7 +216,8 @@ export function createLetibotTurn(options: LetibotTurnOptions): LetibotTurn {
           index,
           type: StepTypes.TOOL_CALLS,
           status,
-          closed_at: Date.now(),
+          ...(duration != null ? { created_at: closedAt - duration } : {}),
+          closed_at: closedAt,
           runId: options.runId,
         },
       },
