@@ -78,6 +78,8 @@ export interface TSelection {
   v: 1;
   rev: number;
   entries: SelectionEntry[];
+  /** The model's picture edits arrive as proposals to answer. */
+  askEdits?: boolean;
 }
 
 export const EMPTY_SELECTION: TSelection = { v: 1, rev: 0, entries: [] };
@@ -432,6 +434,8 @@ export const selectionEditSchema = z.object({
   target: z.string().max(400).optional(),
   base_version: z.number().int().min(1),
   edits: z.array(selectionEditOpSchema).min(1).max(40),
+  /** Offer the edit as a proposal the person answers, instead of applying it (pictures). */
+  propose: z.boolean().optional(),
 });
 export type SelectionEditRequest = z.infer<typeof selectionEditSchema>;
 

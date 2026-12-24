@@ -150,6 +150,33 @@ router.post(
   },
 );
 
+/** Accept or reject a model edit offered as a proposal: `{ key }`. */
+const answerProposal = (answer) => async (req, res) => {
+  try {
+    const input = {
+      userId: userIdOf(req),
+      conversationId: req.params.conversationId,
+      key: req.body?.key,
+      id: req.params.id,
+    };
+    if (answer === 'reject') {
+      return res.json(await ImageSelection.rejectProposal(input));
+    }
+    const result = await ImageSelection.acceptProposal(input);
+    Collab.publish(req.params.conversationId, {
+      type: 'image_version',
+      userId: userIdOf(req),
+      key: result.key,
+      version: result.version.version,
+    });
+    res.json(result);
+  } catch (error) {
+    fail(res, error);
+  }
+};
+router.post('/:conversationId/proposals/:id/accept', answerProposal('accept'));
+router.post('/:conversationId/proposals/:id/reject', answerProposal('reject'));
+
 /* A body over the cap is refused by the raw parser before the handler runs. */
 router.use((error, _req, res, next) => {
   if (error?.type === 'entity.too.large') {

@@ -154,3 +154,33 @@ test("an unreachable editor is the tool's error, and the selection stays as it w
   });
   expect(mockSelections.get(`${USER}:${CONVO}`).rev).toBe(3);
 });
+
+test('propose, or a chat that asks first, offers the edit and leaves the picture and selection', async () => {
+  Image.applyReplace.mockResolvedValue({
+    key: 'image:file-street',
+    proposal: { id: 'p1', base_version: 1, state: 'proposed' },
+    changed: [ref.path],
+  });
+  const result = await applySelectionEdit(turn(), { ...replace(), propose: true });
+  expect(Image.applyReplace).toHaveBeenLastCalledWith(expect.objectContaining({ propose: true }));
+  expect(result).toEqual({
+    ok: true,
+    target: KEY,
+    from: 1,
+    proposal: 'p1',
+    state: 'proposed',
+    note: 'offered to the person as proposal p1; the picture stays at v1 until they accept it',
+  });
+  expect(mockSelections.get(`${USER}:${CONVO}`).entries[0].ref.version).toBe(1);
+
+  const asking = { ...turn(), askEdits: true };
+  await applySelectionEdit(asking, replace());
+  expect(Image.applyReplace).toHaveBeenLastCalledWith(expect.objectContaining({ propose: true }));
+  Image.applyReplace.mockResolvedValue({
+    key: 'image:file-street',
+    version: { version: 2 },
+    changed: [ref.path],
+  });
+  await applySelectionEdit(turn(), replace());
+  expect(Image.applyReplace).toHaveBeenLastCalledWith(expect.objectContaining({ propose: false }));
+});

@@ -1,5 +1,5 @@
 import { memo, useMemo } from 'react';
-import { Plus, X } from 'lucide-react';
+import { Hand, Plus, X } from 'lucide-react';
 import { useQueryClient } from '@tanstack/react-query';
 import { QueryKeys, chipText } from 'librechat-data-provider';
 import type { TMessage } from 'librechat-data-provider';
@@ -30,6 +30,9 @@ function SelectionBar({ conversationId }: { conversationId?: string | null }) {
   if (groups.length === 0) {
     return null;
   }
+  const pictures = groups.some((group) =>
+    group.entries.some((entry) => entry.ref.type === 'image'),
+  );
   return (
     <div
       className="flex flex-wrap items-center gap-1.5 px-2 pb-1.5"
@@ -104,6 +107,22 @@ function SelectionBar({ conversationId }: { conversationId?: string | null }) {
           </div>
         );
       })}
+      {pictures && (
+        <button
+          type="button"
+          aria-pressed={selection.askEdits}
+          title={localize('com_ui_selection_ask_edits_hint')}
+          data-testid="selection-ask-edits"
+          className={cn(
+            'border-border-medium text-text-secondary hover:bg-surface-hover flex min-h-10 items-center gap-1 rounded-full border px-3 text-xs',
+            selection.askEdits && 'border-link text-text-primary bg-surface-active',
+          )}
+          onClick={() => selection.setAskEdits(!selection.askEdits)}
+        >
+          <Hand className="size-3.5" aria-hidden="true" />
+          {localize('com_ui_selection_ask_edits')}
+        </button>
+      )}
     </div>
   );
 }

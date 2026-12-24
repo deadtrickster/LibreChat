@@ -554,6 +554,27 @@ describe('the media fence', () => {
     ]);
   });
 
+  test('an item offered as an edit carries its proposal; a malformed one is no proposal', () => {
+    const payload = {
+      version: 1,
+      call_id: 'call_edit',
+      items: [
+        { ...picture, proposal: { id: 'p2', state: 'proposed', base_version: 3 } },
+        { ...picture, id: 'm-2', proposal: { id: 'p3', state: 'maybe' } },
+        { ...picture, id: 'm-3', proposal: { id: 'p4', state: 'rejected' } },
+      ],
+    };
+    const media = parseLetibotSegments(mediaBlock(payload))[0];
+    if (media?.type !== 'media') {
+      throw new Error('expected a media segment');
+    }
+    expect(media.media.items.map((item) => item.proposal)).toEqual([
+      { id: 'p2', state: 'proposed', base_version: 3 },
+      undefined,
+      { id: 'p4', state: 'rejected', base_version: null },
+    ]);
+  });
+
   test('a version this reader does not know, a malformed fence or one with no whole item stays text', () => {
     expect(
       parseLetibotSegments(mediaBlock({ version: 2, call_id: 'c', items: [picture] }))[0].type,

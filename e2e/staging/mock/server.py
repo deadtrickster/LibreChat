@@ -634,15 +634,17 @@ def tool_results(messages):
     return out
 
 
-SEL_CUES = ("sel-e2e-red", "sel-e2e-also", "sel-e2e-gateway", "sel-e2e-bigger")
+SEL_CUES = ("sel-e2e-red", "sel-e2e-also", "sel-e2e-gateway", "sel-e2e-bigger", "sel-e2e-bicycle", "sel-e2e-propose")
 
 
 def selection_edits(cue, block):
     """The edits a cue makes to the selection `block` describes (get_selection or the pushed block)."""
-    paths = re.findall(r"^- ((?:node|edge|label|line)/\S+)", block, re.M)
+    paths = re.findall(r"^- ((?:node|edge|label|line|region)/\S+)", block, re.M)
     source = dict(
         (int(n), line) for n, line in re.findall(r"^(\d+): (.*)$", block.split("\nsource:\n", 1)[-1], re.M)
     )
+    if cue in ("sel-e2e-bicycle", "sel-e2e-propose"):
+        return [{"op": "replace", "path": p, "text": "replace with a bicycle"} for p in paths if p.startswith("region/")]
     if cue == "sel-e2e-gateway":
         edits = []
         for path in paths:
@@ -674,6 +676,8 @@ def selection_plan(body, messages, user):
         result = json.loads(edited[-1])
         if not result.get("ok"):
             return None, f"The edit did not apply: {result.get('error')}", None
+        if result.get("proposal"):
+            return None, f"Offered as proposal {result['proposal']} on v{result['from']}.", None
         also = ", ".join(result.get("also_changed") or []) or "nothing else"
         return None, f"Edited v{result['from']} -> v{result['version']}; also changed: {also}.", None
     read = [text for name, text in results if name == "get_selection"]
@@ -692,6 +696,8 @@ def selection_plan(body, messages, user):
     args = {"base_version": int(version.group(1)) if version else 1, "edits": selection_edits(cue, block)}
     if target:
         args["target"] = target.group(1)
+    if cue == "sel-e2e-propose":
+        args["propose"] = True
     if not find_tool(body, "selection_edit"):
         return None, "No selection_edit tool.", None
     return None, None, ("selection_edit", args)

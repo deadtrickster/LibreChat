@@ -107,7 +107,7 @@ const IMAGE_OPS = ['replace'];
  * A region replace on a picture: the image editor repaints the region's mask and the result is
  * the picture's next version. The region stays selected on it, marked edited.
  */
-async function applyImageEdit(turn, key, entries, baseVersion, edits) {
+async function applyImageEdit(turn, key, entries, baseVersion, edits, propose) {
   const refused = undeclaredOps(IMAGE_SELECTION_TYPE, IMAGE_OPS, edits);
   if (refused) {
     throw new SelectionEditError(refused);
@@ -134,12 +134,29 @@ async function applyImageEdit(turn, key, entries, baseVersion, edits) {
       base_version: baseVersion,
       instruction: edit.text,
       editor: Image.createImageEditor({ user: turn.user ?? { id: turn.userId } }),
+      propose,
     });
   } catch (error) {
     if (error instanceof Image.ImageSelectionError || error instanceof Image.ImageEditorError) {
       throw new SelectionEditError(error.message, error.status);
     }
     throw error;
+  }
+  if (result.proposal) {
+    Collab.publish(turn.conversationId, {
+      type: 'image_version',
+      userId: turn.userId,
+      key: result.key,
+      version: baseVersion,
+    });
+    return {
+      ok: true,
+      target: key,
+      from: baseVersion,
+      proposal: result.proposal.id,
+      state: 'proposed',
+      note: `offered to the person as proposal ${result.proposal.id}; the picture stays at v${baseVersion} until they accept it`,
+    };
   }
   const version = result.version.version;
   Collab.publish(turn.conversationId, {
@@ -184,12 +201,19 @@ async function applySelectionEdit(turn, input) {
       `bad edit: ${issue?.path?.join('.') ?? ''} ${issue?.message ?? ''}`,
     );
   }
-  const { target, base_version: baseVersion, edits } = parsed.data;
+  const { target, base_version: baseVersion, edits, propose } = parsed.data;
   const key = resolveTarget(turn, target);
   const entries = turn.entries.filter((entry) => contentKey(entry.ref) === key);
   const ref = entries[0].ref;
   if (ref.type === IMAGE_SELECTION_TYPE) {
-    return applyImageEdit(turn, key, entries, baseVersion, edits);
+    return applyImageEdit(
+      turn,
+      key,
+      entries,
+      baseVersion,
+      edits,
+      propose === true || !!turn.askEdits,
+    );
   }
   const loaded = await loadDoc(turn.userId, turn.conversationId, ref);
   if (!loaded) {

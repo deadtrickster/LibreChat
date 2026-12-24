@@ -5,10 +5,23 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ChevronLeft, ChevronRight, MousePointerClick, PencilRuler, RotateCcw } from 'lucide-react';
+import { useSetAtom } from 'jotai';
+import {
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  MousePointerClick,
+  PencilRuler,
+  RotateCcw,
+  X,
+} from 'lucide-react';
+import { pendingProposalEditsByConvoId } from '@librechat/chat/react';
 import { disabledInkClasses, useToastContext } from '@librechat/client';
 import {
+  acceptImageProposal,
   applyImageEdit,
+  buildOperatorEdit,
+  rejectImageProposal,
   containerKey,
   contentKey,
   imageContainerId,
@@ -22,7 +35,13 @@ import {
   regionSha,
   saveImageVersion,
 } from 'librechat-data-provider';
-import type { RegionHow, SelectionEntry, TUser } from 'librechat-data-provider';
+import type {
+  ImageProposal,
+  OperatorEdit,
+  RegionHow,
+  SelectionEntry,
+  TUser,
+} from 'librechat-data-provider';
 import { useMessageContext } from '~/Providers/MessageContext';
 import useLocalize from '~/hooks/useLocalize';
 import { cn } from '~/utils';
@@ -138,6 +157,11 @@ export function useImageSelection({
   const [editOpen, setEditOpen] = useState(false);
   /* The version the open dialog edits: a save lands on top of it or is refused. */
   const [editVersion, setEditVersion] = useState(1);
+  /* Set while the dialog edits a proposal rather than the current version. */
+  const [editing, setEditing] = useState<ImageProposal | null>(null);
+  const [showBefore, setShowBefore] = useState(false);
+  const [answering, setAnswering] = useState(false);
+  const setPending = useSetAtom(pendingProposalEditsByConvoId(conversationId ?? ''));
   const [wantPixels, setWantPixels] = useState(false);
   const [natural, setNatural] = useState<{ w: number; h: number } | null>(null);
   const [retrying, setRetrying] = useState(false);
@@ -146,6 +170,13 @@ export function useImageSelection({
     enabled && (editorOpen || editOpen || wantPixels || live.length > 0 || tapSelects),
   );
   const storeBase = useStoreBase();
+  /* The newest model edit still waiting for the person's answer. */
+  const proposal = useMemo(
+    () => [...(history?.proposals ?? [])].reverse().find((one) => one.state === 'proposed') ?? null,
+    [history?.proposals],
+  );
+  const proposalSrc = useStoredImage(convo, proposal?.sha);
+  const proposalPixels = usePixels(proposalSrc, editing != null);
   const name = imageName(alt);
 
   const w = pixels?.w ?? natural?.w ?? 0;
@@ -314,25 +345,112 @@ export function useImageSelection({
     }
   }, []);
 
-  /** The toolbar's result as the next version; the first save stores the original as v1. */
+  /** Tells the model what the person did, with their next message or at once (`send`). */
+  const stage = useCallback(
+    (edit: OperatorEdit, send: boolean) => {
+      const text = buildOperatorEdit(edit);
+      setPending((prev) => [
+        ...prev,
+        { key: `${key}:${Date.now()}:${prev.length}`, label: text.split('\n')[0], text, send },
+      ]);
+    },
+    [key, setPending],
+  );
+
+  /**
+   * The toolbar's result as the next version; the first save stores the original as v1. On a
+   * proposal the proposal is accepted first, so the strip shows the model's version and then the
+   * person's.
+   */
   const saveEdit = useCallback(
     async (result: Raster, ops: EditOp[]) => {
       if (!convo || !key) {
         throw new Error('the picture cannot be edited here');
       }
-      if (pixels && editVersion === 1) {
+      let base = editVersion;
+      if (editing) {
+        base = (await acceptImageProposal(convo, key, editing.id)).version.version;
+      } else if (pixels && editVersion === 1) {
         await storeBase(convo, key, pixels);
       }
-      await saveImageVersion(convo, await rasterPng(result), {
+      const summary = summarize(ops);
+      const saved = await saveImageVersion(convo, await rasterPng(result), {
         key,
-        base_version: editVersion,
-        edit: summarize(ops),
+        base_version: base,
+        edit: summary,
       });
+      const to = saved.version.version;
+      if (editing) {
+        stage(
+          {
+            kind: 'proposal',
+            id: editing.id,
+            proposalKind: 'image',
+            action: 'edited',
+            from: base,
+            to,
+            text: summary,
+          },
+          true,
+        );
+      } else {
+        stage({ kind: 'image', name, from: base, to, summary }, false);
+      }
       await queryClient.invalidateQueries(imageVersionsKey(convo));
       setViewed(null);
       setEditOpen(false);
+      setEditing(null);
     },
-    [convo, key, pixels, editVersion, storeBase, queryClient],
+    [convo, key, pixels, editVersion, editing, storeBase, queryClient, stage, name],
+  );
+
+  /** Accept makes the proposal the next version and asks the model to go on; Reject waits. */
+  const answer = useCallback(
+    async (accept: boolean) => {
+      if (!convo || !key || !proposal) {
+        return;
+      }
+      setAnswering(true);
+      try {
+        if (accept) {
+          const result = await acceptImageProposal(convo, key, proposal.id);
+          stage(
+            {
+              kind: 'proposal',
+              id: proposal.id,
+              proposalKind: 'image',
+              action: 'accepted',
+              from: proposal.base_version,
+              to: result.version.version,
+              text: '',
+            },
+            true,
+          );
+        } else {
+          await rejectImageProposal(convo, key, proposal.id);
+          stage(
+            {
+              kind: 'proposal',
+              id: proposal.id,
+              proposalKind: 'image',
+              action: 'rejected',
+              from: proposal.base_version,
+              to: proposal.base_version,
+              text: '',
+            },
+            false,
+          );
+        }
+        setViewed(null);
+        setShowBefore(false);
+      } catch {
+        showToast({ message: localize('com_ui_image_proposal_failed'), status: 'error' });
+      } finally {
+        setAnswering(false);
+        await queryClient.invalidateQueries(imageVersionsKey(convo));
+      }
+    },
+    [convo, key, proposal, stage, showToast, localize, queryClient],
   );
 
   const retry = useCallback(async () => {
@@ -362,7 +480,20 @@ export function useImageSelection({
     }
   }, [history?.failed, convo, key, queryClient]);
 
-  const outlines = useMemo(() => {
+  /* The proposal over the picture (After), or nothing (Before); only on the newest version. */
+  const proposalOverlay =
+    proposal && proposalSrc && viewed == null && !showBefore ? (
+      <img
+        src={proposalSrc}
+        alt=""
+        aria-hidden="true"
+        draggable={false}
+        data-testid="image-proposal-overlay"
+        className="pointer-events-none absolute inset-0 h-full w-full object-contain"
+      />
+    ) : null;
+
+  const regionOutlines = useMemo(() => {
     if (!doc || live.length === 0) {
       return null;
     }
@@ -462,6 +593,7 @@ export function useImageSelection({
       onClick={(event) => {
         event.stopPropagation();
         setViewed(null);
+        setEditing(null);
         setEditVersion(version);
         setEditOpen(true);
       }}
@@ -471,6 +603,14 @@ export function useImageSelection({
     </button>
   );
   /* Edit and Select share the corner; the column keeps both clear of a narrow picture's edge. */
+  const outlines =
+    proposalOverlay || regionOutlines ? (
+      <>
+        {proposalOverlay}
+        {regionOutlines}
+      </>
+    ) : null;
+
   const selectButton = enabled ? (
     <div className="absolute end-2 top-3 z-10 flex flex-col items-end gap-1 sm:flex-row">
       {editOne}
@@ -479,7 +619,82 @@ export function useImageSelection({
   ) : null;
 
   const failed = history?.failed;
-  const strip =
+  const stale = proposal != null && proposal.base_version !== version;
+  const proposalCard = proposal ? (
+    <div
+      className="border-border-light bg-surface-secondary text-text-primary mt-1 flex max-w-lg flex-wrap items-center gap-1 rounded-lg border p-1 text-xs"
+      data-testid="image-proposal"
+      data-proposal={proposal.id}
+      role="group"
+      aria-label={localize('com_ui_image_proposal')}
+    >
+      <span className="ps-1 font-medium">{localize('com_ui_image_proposal')}</span>
+      {proposal.instruction && (
+        <span className="text-text-secondary min-w-0 flex-1 truncate" title={proposal.instruction}>
+          {proposal.instruction}
+        </span>
+      )}
+      {stale && (
+        <span className="text-text-warning" data-testid="image-proposal-stale">
+          {localize('com_ui_image_proposal_stale', { 0: proposal.base_version })}
+        </span>
+      )}
+      <span role="group" aria-label={localize('com_ui_image_proposal_compare')} className="flex">
+        {[true, false].map((before) => (
+          <button
+            key={String(before)}
+            type="button"
+            aria-pressed={showBefore === before}
+            data-testid={before ? 'image-proposal-before' : 'image-proposal-after'}
+            className={cn(iconButton, 'px-2', showBefore === before && 'bg-surface-active')}
+            onClick={() => {
+              setViewed(null);
+              setShowBefore(before);
+            }}
+          >
+            {localize(before ? 'com_ui_image_proposal_before' : 'com_ui_image_proposal_after')}
+          </button>
+        ))}
+      </span>
+      <span className="ms-auto flex gap-1">
+        <button
+          type="button"
+          className={cn(iconButton, 'text-text-primary gap-1 px-2')}
+          disabled={answering || stale}
+          data-testid="image-proposal-accept"
+          onClick={() => void answer(true)}
+        >
+          <Check className="h-3.5 w-3.5" aria-hidden="true" />
+          {localize('com_ui_image_proposal_accept')}
+        </button>
+        <button
+          type="button"
+          className={cn(iconButton, 'text-text-primary gap-1 px-2')}
+          disabled={answering || stale}
+          data-testid="image-proposal-edit"
+          onClick={() => {
+            setEditing(proposal);
+            setEditVersion(proposal.base_version + 1);
+            setEditOpen(true);
+          }}
+        >
+          <PencilRuler className="h-3.5 w-3.5" aria-hidden="true" />
+          {localize('com_ui_image_edit')}
+        </button>
+        <button
+          type="button"
+          className={cn(iconButton, 'text-text-primary gap-1 px-2')}
+          disabled={answering}
+          data-testid="image-proposal-reject"
+          onClick={() => void answer(false)}
+        >
+          <X className="h-3.5 w-3.5" aria-hidden="true" />
+          {localize('com_ui_image_proposal_reject')}
+        </button>
+      </span>
+    </div>
+  ) : null;
+  const versionStrip =
     enabled && (versions.length > 1 || failed) ? (
       <div
         className="text-text-secondary mt-1 flex max-w-lg flex-wrap items-center gap-1 text-xs"
@@ -537,6 +752,13 @@ export function useImageSelection({
         )}
       </div>
     ) : null;
+  const strip =
+    versionStrip || proposalCard ? (
+      <>
+        {versionStrip}
+        {proposalCard}
+      </>
+    ) : null;
 
   const selector =
     editorOpen && currentSrc ? (
@@ -562,11 +784,14 @@ export function useImageSelection({
         {editOpen && (
           <ImageEditDialog
             name={name}
-            pixels={pixels}
+            pixels={editing ? proposalPixels : pixels}
             version={editVersion}
-            selection={initialMask}
+            selection={editing ? null : initialMask}
             onSave={saveEdit}
-            onClose={() => setEditOpen(false)}
+            onClose={() => {
+              setEditOpen(false);
+              setEditing(null);
+            }}
           />
         )}
       </>

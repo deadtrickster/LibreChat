@@ -288,6 +288,24 @@ async function openImageEdit(page: Page, tool: 'recolour' | 'pen') {
   await page.mouse.move(0, 0);
 }
 
+/**
+ * The street picture with a model edit waiting as a proposal: the car selected and a replace
+ * asked as a proposal, once; later rows find the card already there.
+ */
+async function openImageProposal(page: Page) {
+  const card = page.getByTestId('image-proposal');
+  if ((await card.count()) === 0) {
+    if ((await page.getByTestId('selection-chip').count()) === 0) {
+      await openImageEditor(page, { region: true, wand: false });
+      await page.getByTestId('image-select-done').click();
+    }
+    await send(page, 'replace the car with a bicycle sel-e2e-propose');
+    await expect(card).toBeVisible({ timeout: 60_000 });
+  }
+  await card.scrollIntoViewIfNeeded();
+  await page.mouse.move(0, 0);
+}
+
 /** Open (or close) the one tool row's output; the row's click toggles it. */
 async function setToolExpanded(page: Page, expanded: boolean) {
   const tool = page.getByTestId('letibot-tool').first();
@@ -683,6 +701,22 @@ const FEATURES: Feature[] = [
     // The editor's tools with the wand's slider and a region's label: the widest the row gets.
     arrange: (page) => openImageEditor(page, { region: true, wand: true }),
     surface: (page) => page.getByTestId('image-select-toolbar'),
+  },
+  {
+    id: 'image-proposal',
+    chat: 'street',
+    // The proposal card under the picture: Before and After, Accept, Edit, Reject.
+    arrange: openImageProposal,
+    surface: (page) => page.getByTestId('image-proposal'),
+    layers: chatLayers,
+  },
+  {
+    id: 'image-ask-edits',
+    chat: 'street',
+    // The selection bar with a picture region: the chip and Ask before edits.
+    arrange: openImageProposal,
+    surface: (page) => page.getByTestId('selection-bar'),
+    layers: chatLayers,
   },
   {
     id: 'image-edit-recolour',
