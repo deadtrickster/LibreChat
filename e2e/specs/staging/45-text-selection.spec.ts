@@ -156,14 +156,15 @@ test('S6: a paragraph of the README artifact, and "changed - reselect?" after an
   await page.getByRole('radio', { name: 'Code' }).click();
   const editor = page.locator('.monaco-editor').first();
   await expect(editor).toBeVisible({ timeout: 30_000 });
-  await editor.click();
-  await page.keyboard.press('Control+End');
-  await page.keyboard.press('Control+Home');
-  for (let i = 0; i < 2; i++) {
-    await page.keyboard.press('ArrowDown');
-  }
-  await page.keyboard.press('End');
-  await page.keyboard.type(' Fast.');
+  /* Monaco takes keys only once it holds the text: click the end of the line, then type. */
+  const line = editor.locator('.view-line').filter({ hasText: 'own machines' }).first();
+  await expect(line).toBeVisible({ timeout: 30_000 });
+  await expect(async () => {
+    await line.click({ position: { x: (await line.boundingBox())!.width - 2, y: 5 } });
+    await page.keyboard.press('End');
+    await page.keyboard.type(' Fast.');
+    await expect(editor).toContainText('machines. Fast.', { timeout: 2_000 });
+  }).toPass({ timeout: 30_000 });
   await page.getByRole('radio', { name: 'Preview' }).click();
   await expect(preview).toContainText('Fast.');
   const chip = page.getByTestId('selection-chip');
