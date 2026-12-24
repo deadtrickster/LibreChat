@@ -30,8 +30,8 @@ const WATCHED = [
   'letibot-drawer-open',
   'letibot-status-llm',
 ];
-/** Longer than the session reads' 30 s stale time, so the return really refetches them. */
-const HIDDEN_MS = 31_000;
+/** Longer than the header reads' 60 s stale time, so the return really refetches them. */
+const HIDDEN_MS = 61_000;
 const SAMPLE_MS = 3_000;
 
 type Sample = Record<string, string | null>;
