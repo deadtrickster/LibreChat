@@ -14,7 +14,7 @@ const { describeSnapshot, snapshotBlock } = require('./content');
 const { applySelectionEdit } = require('./edit');
 
 const GET_DESCRIPTION =
-  'Read what the person has selected in this chat (diagram nodes, edges or lines, proposal text): ' +
+  'Read what the person has selected in this chat (diagram nodes, edges or lines, proposal text, picture regions): ' +
   'each element with its path and label, the source lines behind it, and a `target` per piece of ' +
   'content for selection_edit. Call it when the request refers to "this", "it", "these" or ' +
   'otherwise points at something without naming it, and a selection hint is present.';
@@ -25,6 +25,7 @@ const EDIT_DESCRIPTION = [
   '- {"op":"restyle","path":"node/B","style":{"fill":"#f66","font-weight":"bold"}} (flowchart nodes and edges; keys fill, color, stroke, stroke-width, stroke-dasharray, font-weight, font-size, font-style)',
   '- {"op":"relabel","path":"node/B","text":"New label"} (flowchart nodes and edges, sequence messages)',
   '- {"op":"replace","path":"line/4" or "edge/i0","text":"one or more mermaid lines"} (replaces that line; proposals: path "p1/span/all")',
+  '- {"op":"replace","path":"region/<sha>","text":"what to put there"} (a picture region: the image editor repaints only that region, as the picture\'s next version)',
   '- {"op":"add","text":"mermaid lines"}, {"op":"remove","path":"node/B"}, {"op":"connect","from":"node/A","to":"node/B","label":"yes"}',
   'Change only the selected elements unless asked otherwise; anything else you change is shown to the person with Undo.',
   'An op the content does not support is refused.',
