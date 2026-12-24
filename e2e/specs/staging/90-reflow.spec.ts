@@ -357,9 +357,11 @@ async function readSessionControls(page: Page, named: string) {
  *  screen and the tab opens its detail. */
 async function openAboutTab(page: Page) {
   const account = page.getByTestId('nav-user');
+  const drawer = page.getByTestId('header-open-sidebar-button');
   // Below the drawer breakpoint the account button lives in the closed sidebar.
+  await expect(account.or(drawer).filter({ visible: true }).first()).toBeVisible();
   if (!(await account.isVisible())) {
-    await page.getByTestId('header-open-sidebar-button').click();
+    await drawer.click();
   }
   await account.click();
   await page.getByTestId('nav-settings').click();
