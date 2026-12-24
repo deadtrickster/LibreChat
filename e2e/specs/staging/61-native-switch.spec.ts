@@ -237,6 +237,11 @@ test.describe('switch rows reflow', () => {
             surface: prompt,
             layers: [header, s.page.getByTestId('composer-surface').first()],
           });
+          /* On a phone the model chip keeps its first word; the title gives way first. */
+          if (width <= 390) {
+            const chip = await s.page.getByTestId('header-model-selector').boundingBox();
+            expect(chip?.width ?? 0, 'model chip readable').toBeGreaterThanOrEqual(100);
+          }
           /* The message rail sits beside the column, never over a bubble. */
           const nav = s.page.getByRole('navigation', { name: /message/i });
           if (await nav.isVisible().catch(() => false)) {
