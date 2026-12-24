@@ -156,6 +156,8 @@ function TextSelectionSurface({
       settle.current = setTimeout(read, SETTLE_MS);
     };
     document.addEventListener('selectionchange', onChange);
+    /* A selection made while the text was still settling is offered once it can be. */
+    onChange();
     return () => {
       document.removeEventListener('selectionchange', onChange);
       if (settle.current) {
