@@ -564,3 +564,56 @@ test('a mark for a line not loaded changes nothing loaded and rereads no lines',
   expect(messageReads(before)).toBe(0);
   expect(mockGet.mock.calls.length).toBe(before);
 });
+
+/** The hit of one line in the open search: the row the hit and its marks hang off. */
+function hit(seq: number): HTMLElement {
+  const row = screen.getByTestId('letibot-room-search-hits').querySelector(`li[data-seq="${seq}"]`);
+  if (row == null) {
+    throw new Error(`no hit for line ${seq}`);
+  }
+  return row as HTMLElement;
+}
+
+async function openSearch(q: string) {
+  fireEvent.click(screen.getByTestId('letibot-room-search-toggle'));
+  fireEvent.change(screen.getByTestId('letibot-room-search-input'), { target: { value: q } });
+  fireEvent.submit(screen.getByTestId('letibot-room-search-input').closest('form') as HTMLElement);
+  await screen.findByTestId('letibot-room-search-hits');
+}
+
+test('a mark from elsewhere updates the open search hits in place, without a reread', async () => {
+  answer([room()], [line({ seq: 8 })], {
+    hits: [
+      line({ seq: 3, text: 'the gate rerun is green' }),
+      line({ seq: 2, text: 'the gate is red on box2' }),
+    ],
+  });
+  await openRoom();
+  await openSearch('gate');
+  await waitFor(() => expect(hit(2)).toBeInTheDocument());
+  expect(within(hit(2)).queryByTestId('letibot-room-pinned-mark')).toBeNull();
+  expect(within(hit(2)).queryByTestId('letibot-room-reaction')).toBeNull();
+  const before = mockGet.mock.calls.length;
+
+  await fireMark({
+    room: ROOM,
+    seq: 2,
+    pinned: { by: 'x@box', ms: 5, author: 'writer@box2', ts: 2, text: 'the gate is red on box2' },
+    reactions: [{ emoji: '\u2705', count: 1, by: ['y@box'], mine: false }],
+  });
+  expect(within(hit(2)).getByTestId('letibot-room-pinned-mark')).toBeInTheDocument();
+  const chip = within(hit(2)).getByTestId('letibot-room-reaction');
+  expect(chip).toHaveAttribute('data-emoji', '\u2705');
+  expect(chip).toHaveTextContent('1');
+  expect(hit(2)).toHaveAttribute('data-pinned', 'true');
+  /* The other hit is another line and stays as it was. */
+  expect(within(hit(3)).queryByTestId('letibot-room-pinned-mark')).toBeNull();
+  expect(within(hit(3)).queryByTestId('letibot-room-reaction')).toBeNull();
+
+  await fireMark({ room: ROOM, seq: 2, pinned: null, reactions: [] });
+  expect(within(hit(2)).queryByTestId('letibot-room-pinned-mark')).toBeNull();
+  expect(within(hit(2)).queryByTestId('letibot-room-reaction')).toBeNull();
+  expect(hit(2)).not.toHaveAttribute('data-pinned');
+  await settle();
+  expect(mockGet.mock.calls.length).toBe(before);
+});

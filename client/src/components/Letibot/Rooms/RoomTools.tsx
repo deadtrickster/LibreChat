@@ -14,6 +14,7 @@ import {
   useLetibotRoomSearchQuery,
 } from '~/data-provider/Letibot/rooms';
 import type { LetibotRoomMessage, LetibotRoomPin } from '~/data-provider/Letibot/rooms';
+import { Reactions } from './Marks';
 
 /** Bring a loaded line into view and flash it; false when the line is not loaded here. */
 export function jumpToLine(seq: number): boolean {
@@ -164,7 +165,8 @@ function hitTime(ts: number): string {
 
 /**
  * The search field and its hits, in place of the room's lines while it is open. A tap on a hit
- * closes the search and brings the line into view when it is loaded here.
+ * closes the search and brings the line into view when it is loaded here. A hit is a line of the
+ * room, so it carries the line's pin and reactions and follows the live marks as the room does.
  */
 export function RoomSearch({
   endpoint,
@@ -230,7 +232,12 @@ export function RoomSearch({
         )}
         <ul data-testid="letibot-room-search-hits">
           {rows.map((hit) => (
-            <li key={hit.seq} data-seq={hit.seq}>
+            <li
+              key={hit.seq}
+              data-seq={hit.seq}
+              data-pinned={hit.pinned != null ? 'true' : undefined}
+              className="pb-1"
+            >
               <button
                 type="button"
                 data-testid="letibot-room-search-hit"
@@ -247,11 +254,26 @@ export function RoomSearch({
                   <span className="text-text-secondary shrink-0 tabular-nums">
                     {`#${hit.seq} · ${hitTime(hit.ts)}`}
                   </span>
+                  {hit.pinned != null && (
+                    <span
+                      data-testid="letibot-room-pinned-mark"
+                      title={localize('com_ui_letibot_rooms_pinned_by', { by: hit.pinned.by })}
+                      className="text-text-secondary shrink-0 text-xs"
+                    >
+                      <Pin className="inline size-3" aria-hidden="true" />
+                      <span className="sr-only">
+                        {localize('com_ui_letibot_rooms_pinned_by', { by: hit.pinned.by })}
+                      </span>
+                    </span>
+                  )}
                 </span>
                 <span className="text-text-primary line-clamp-2 text-sm break-words">
                   {hit.text}
                 </span>
               </button>
+              <div className="px-1">
+                <Reactions message={hit} endpoint={endpoint} room={room} />
+              </div>
             </li>
           ))}
         </ul>
