@@ -9,6 +9,7 @@ import {
   close,
   conversationId,
   inlineNotices,
+  lengthenChat,
   openChat,
   openToolGroups,
   PASSWORD,
@@ -284,6 +285,8 @@ type Seats = {
   mediaErrors: string;
   nativeLong: string;
   webRun: string;
+  diffAbs: string;
+  navLong: string;
 };
 
 const header = (page: Page) => page.locator('[data-chat-pane-portal="0"] > div').first();
@@ -337,6 +340,36 @@ async function openDiffRows(page: Page) {
     }
   }
   await expect(page.getByTestId('file-diff').first()).toBeVisible();
+}
+
+/** The seat's session row with its worktree, so diff card paths read relative to it. */
+async function seedWorkspace(mock: APIRequestContext) {
+  const seeded = await mock.post('/_mock/head/sessions', {
+    data: {
+      sessions: [
+        {
+          id: 'e2e-session-id',
+          model_id: DEFAULT_SEATS[0],
+          workspace: '/home/alex/projects/app',
+          state: 'idle',
+          live: true,
+          remote_control: true,
+        },
+      ],
+    },
+  });
+  expect(seeded.ok(), `seed sessions: ${seeded.status()}`).toBeTruthy();
+}
+
+/** The thread wheeled halfway up, so the rail's mark sits mid-column with rows on both sides. */
+async function scrollRailMidway(page: Page) {
+  const scroller = page
+    .locator('.scrollbar-gutter-stable')
+    .filter({ has: page.locator('#messages-end') });
+  await scroller.evaluate((el) => {
+    el.scrollTop = el.scrollHeight / 2;
+  });
+  await page.waitForTimeout(300);
 }
 
 /** The cards of the first opened edit row, in the panel that holds them. */
@@ -1433,6 +1466,32 @@ const FEATURES: Feature[] = [
     allowEllipsis: (page) => [page.getByTestId('file-diff-dir')],
   },
   {
+    id: 'diff-card-highlight',
+    chat: 'diffAbs',
+    live: true,
+    cards: {},
+    before: seedWorkspace,
+    arrange: openDiffRows,
+    surface: diffCards,
+    layers: chatLayers,
+    // A folder cuts to an ellipsis; the file name and the outside tag beside it are kept whole.
+    allowEllipsis: (page) => [page.getByTestId('file-diff-dir')],
+  },
+  {
+    id: 'message-rail',
+    chat: 'navLong',
+    live: true,
+    cards: {},
+    arrange: scrollRailMidway,
+    // The rail is drawn from md up; below that the thread itself is what must fit.
+    surface: (page) =>
+      (page.viewportSize()?.width ?? 0) >= 768
+        ? page.getByRole('navigation', { name: 'Message navigation' })
+        : page.locator('.scrollbar-gutter-stable').filter({ has: page.locator('#messages-end') }),
+    layers: chatLayers,
+    allowScroll: (page) => [page.locator('[data-message-nav-column]')],
+  },
+  {
     id: 'tool-payload',
     chat: 'payload',
     live: true,
@@ -2261,7 +2320,7 @@ test.beforeAll(async ({ browser }) => {
   const existing: APIResponse[] = saved
     ? await Promise.all(Object.values(saved).map((id) => api.get(`/api/convos/${id}`)))
     : [];
-  if (saved && existing.length === 31 && existing.every((res) => res.ok())) {
+  if (saved && existing.length === 33 && existing.every((res) => res.ok())) {
     seats = saved;
     return;
   }
@@ -2536,6 +2595,19 @@ test.beforeAll(async ({ browser }) => {
     'e2e-web-run the crs520',
     'The CRS520 takes 16 units',
   );
+
+  // Diff cards with absolute paths, one in the session's worktree and one outside it.
+  await seed(mock, {});
+  made.diffAbs = await letibotChat(
+    s,
+    DEFAULT_SEATS[0],
+    'diff paths e2e',
+    'e2e-diff-abs',
+    'Both files written',
+  );
+  // A chat long enough that the message rail scrolls.
+  made.navLong = await letibotChat(s, DEFAULT_SEATS[0], 'rail e2e', 'rail e2e', '');
+  await lengthenChat(s, made.navLong, 30);
 
   await seed(mock, {});
   seats = made as Seats;

@@ -189,6 +189,34 @@ GOLDEN_VALUES = {
 }
 
 
+# A prompt carrying this beside a golden's marker gets the golden re-cut into deltas this small,
+# so fences, closing markers and fallbacks arrive split across many chunks.
+CHUNKED_MARKER = "e2e-chunked"
+CHUNKED_SIZE = 5
+CHUNKED_DELAY = 0.05
+
+
+def rechunk_lines(lines, size=CHUNKED_SIZE):
+    """A golden's lines with every content delta cut into `size`-character deltas."""
+    out = []
+    for line in lines:
+        try:
+            payload = json.loads(line)
+        except ValueError:
+            out.append(line)
+            continue
+        choices = payload.get("choices") or []
+        content = (choices[0].get("delta") or {}).get("content") if choices else None
+        if not isinstance(content, str) or len(content) <= size:
+            out.append(line)
+            continue
+        for piece in chunk_text(content, size):
+            cut = json.loads(line)
+            cut["choices"][0]["delta"]["content"] = piece
+            out.append(json.dumps(cut))
+    return out
+
+
 def completion_golden(user_text):
     """The completion golden a prompt's marker asks for, or None for any other prompt."""
     for marker, name in COMPLETION_GOLDENS.items():
@@ -1771,6 +1799,50 @@ def seed_head_sessions(rows):
             HEAD_SESSIONS[session_id] = row
 
 
+# Edits as head-api writes them on a real box: absolute paths, one in the session's worktree and
+# one in a scratch folder outside it, in languages the diff card highlights.
+ABS_DIFF_CSS = HEAD_WORKSPACE + "/internal/web/static/style.css"
+ABS_DIFF_JS = "/home/alex/.cache/letibot/gc/box/s-1/tmp/spill/touch-debug.js"
+
+
+def abs_diff_edit(name, path, created, hunk_lines, summary):
+    lines = []
+    old = new = 1
+    for op, text in hunk_lines:
+        lines.append({"op": op, "old": None if op == "add" else old, "new": None if op == "del" else new, "text": text})
+        old += op != "add"
+        new += op != "del"
+    added = sum(op == "add" for op, _ in hunk_lines)
+    removed = sum(op == "del" for op, _ in hunk_lines)
+    edit = {"path": path, "created": created, "added": added, "removed": removed, "truncated": False,
+            "hunks": [{"old_start": 0 if created else 1, "old_lines": old - 1, "new_start": 1, "new_lines": new - 1, "lines": lines}]}
+    fence = {"version": 2, "id": f"call_{name}", "name": "write" if created else "edit", "target": path,
+             "outcome": "ok", "summary": summary, "output": summary + "\n", "output_bytes": len(summary) + 1,
+             "output_truncated": False, "args": {"path": path}, "args_bytes": len(path) + 12,
+             "args_truncated": False, "edits": [edit]}
+    return "\n".join(["```letibot-tool", json.dumps(fence), "```", FALLBACK_START,
+                      f"> {fence['name']}: {path} - ok, {summary}", FALLBACK_END])
+
+
+def abs_diff_reply():
+    css = abs_diff_edit("css", ABS_DIFF_CSS, False, [
+        ("context", ".rail {"),
+        ("del", "  touch-action: none;"),
+        ("add", "  touch-action: pan-y; /* let the page scroll */"),
+        ("add", "  color: #3a7bd5;"),
+        ("context", "}"),
+    ], "style.css: 1 replacement")
+    js = abs_diff_edit("js", ABS_DIFF_JS, True, [
+        ("add", "// Logs every touch the rail sees."),
+        ("add", "const log = [];"),
+        ("add", "export function onTouch(event) {"),
+        ("add", "  log.push({ type: event.type, at: Date.now(), label: 'touch' });"),
+        ("add", "  return log.length > 100 ? null : true;"),
+        ("add", "}"),
+    ], "touch-debug.js written")
+    return f"Changing the rail.\n{css}\n{js}\nBoth files written.\n"
+
+
 def head_reply(body):
     """The session's reply: its cards and tool rows, or the notice a prompt marker asks for."""
     user = last_user_text(body.get("messages")).strip()
@@ -1806,6 +1878,8 @@ def head_reply(body):
     if "e2e-no-reply" in user:
         return ""
 
+    if "e2e-diff-abs" in user:
+        return abs_diff_reply()
     if "e2e-run-3" in user:
         # Three calls in a row with no prose between: a letibot turn's run, folded into one group
         # row by the same grouping a native chat's consecutive calls get.
@@ -3257,7 +3331,10 @@ class Handler(BaseHTTPRequestHandler):
                 if golden is not None and body.get("stream"):
                     # head-api's own answer to a turn that changed a file or made media, event for event.
                     record_media(model, golden_content(golden, model))
-                    return self.stream_lines(golden_lines_for(golden_lines(golden, model), fences))
+                    lines = golden_lines_for(golden_lines(golden, model), fences)
+                    if CHUNKED_MARKER in prompt_text:
+                        return self.stream_lines(rechunk_lines(lines), CHUNKED_DELAY)
+                    return self.stream_lines(lines)
                 plan = (
                     (None, golden_content(golden, model), None)
                     if golden is not None
