@@ -45,3 +45,30 @@ export const count = (mask: Mask | Uint8Array) =>
 
 /** A fake mask sha, 64 hex digits from one seed character. */
 export const fakeSha = (seed: string) => seed.repeat(64).slice(0, 64);
+
+/** A sunset sky: a horizontal gradient from blue to orange over a dark hill, a pale sun in it. */
+export const SUNSET = { w: 300, h: 200, hillTop: 140, sun: [230, 60, 20] as const };
+
+export function sunsetPixels(): Uint8ClampedArray {
+  const { w, h, hillTop, sun } = SUNSET;
+  const rgba = new Uint8ClampedArray(w * h * 4);
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const t = x / (w - 1);
+      let c: number[];
+      if (y >= hillTop) {
+        c = [40, 90, 50];
+      } else if (Math.hypot(x - sun[0], y - sun[1]) < sun[2]) {
+        c = [255, 240, 120];
+      } else {
+        c = [Math.round(70 + t * 180), Math.round(130 + t * 30), Math.round(230 - t * 150)];
+      }
+      rgba.set([c[0], c[1], c[2], 255], (y * w + x) * 4);
+    }
+  }
+  return rgba;
+}
+
+/** True where (x, y) of the sunset is sky: not the hill, not the sun. */
+export const sunsetSky = (x: number, y: number) =>
+  y < SUNSET.hillTop && Math.hypot(x - SUNSET.sun[0], y - SUNSET.sun[1]) >= SUNSET.sun[2];

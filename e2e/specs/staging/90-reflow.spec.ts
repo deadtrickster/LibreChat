@@ -263,6 +263,27 @@ async function editedDiagramChat(s: Session): Promise<string> {
   return id;
 }
 
+/**
+ * The street picture's edit dialog with one tool chosen. Recolour also taps the sky, so its
+ * options row carries the hint, swatches, slider, lightness and Apply: the widest it gets.
+ */
+async function openImageEdit(page: Page, tool: 'recolour' | 'pen') {
+  const picture = page.getByRole('button', { name: /^View .* in dialog$/ }).last();
+  await picture.scrollIntoViewIfNeeded();
+  await expect
+    .poll(() => picture.locator('img').evaluate((img: HTMLImageElement) => img.naturalWidth))
+    .toBeGreaterThan(0);
+  await page.getByTestId('image-edit-open').last().click();
+  const box = page.getByTestId('image-edit-box');
+  await expect(box).toBeVisible();
+  await page.getByTestId(`image-edit-tool-${tool}`).click();
+  if (tool === 'recolour') {
+    const b = (await box.boundingBox())!;
+    await page.mouse.click(b.x + b.width * 0.1, b.y + b.height * 0.05);
+    await expect(page.getByTestId('image-edit-recolour-apply')).toBeEnabled();
+  }
+}
+
 /** Open (or close) the one tool row's output; the row's click toggles it. */
 async function setToolExpanded(page: Page, expanded: boolean) {
   const tool = page.getByTestId('letibot-tool').first();
@@ -658,6 +679,28 @@ const FEATURES: Feature[] = [
     // The editor's tools with the wand's slider and a region's label: the widest the row gets.
     arrange: (page) => openImageEditor(page, { region: true, wand: true }),
     surface: (page) => page.getByTestId('image-select-toolbar'),
+  },
+  {
+    id: 'image-edit-recolour',
+    chat: 'street',
+    // The edit dialog: header, tools with their names, recolour's options after a tap.
+    arrange: (page) => openImageEdit(page, 'recolour'),
+    surface: (page) => page.getByTestId('image-edit-dialog'),
+    allowScroll: (page) => [
+      page.getByTestId('image-edit-tools'),
+      page.getByTestId('image-edit-options'),
+    ],
+  },
+  {
+    id: 'image-edit-pen',
+    chat: 'street',
+    // The pen's swatches and widths: the 40px targets a phone needs in one row.
+    arrange: (page) => openImageEdit(page, 'pen'),
+    surface: (page) => page.getByTestId('image-edit-dialog'),
+    allowScroll: (page) => [
+      page.getByTestId('image-edit-tools'),
+      page.getByTestId('image-edit-options'),
+    ],
   },
   {
     id: 'refused-row',
