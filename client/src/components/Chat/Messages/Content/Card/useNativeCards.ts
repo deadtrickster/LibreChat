@@ -43,6 +43,12 @@ export function useNativeCards(
       ];
     }
     if (pending.payload.type === 'tool_approval') {
+      const remember: Record<string, 'chat' | 'always'> = {};
+      for (const config of pending.payload.review_configs ?? []) {
+        if (config.remember_scope === 'chat' || config.remember_scope === 'always') {
+          remember[config.tool_call_id] = config.remember_scope;
+        }
+      }
       return [
         {
           card,
@@ -51,6 +57,7 @@ export function useNativeCards(
             actionId: pending.actionId,
             conversationId,
             toolCallIds: approvalToolCallIds(pending.payload),
+            remember,
           },
         },
       ];

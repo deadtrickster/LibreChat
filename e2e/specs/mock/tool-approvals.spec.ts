@@ -378,38 +378,34 @@ test.describe('tool approvals', () => {
     }
   });
 
-  // Collapsing unmounts the pinned card and drops the calls already decided.
-  test.fixme(
-    'keeps a batch decision when the card dock is collapsed and expanded',
-    async ({ page }) => {
-      test.setTimeout(120000);
-      const label = uniqueLabel();
-      const firstValue = `first-${label}`;
-      const secondValue = `second-${label}`;
-      let agentId: string | undefined;
+  test('keeps a batch decision when the card dock is collapsed and expanded', async ({ page }) => {
+    test.setTimeout(120000);
+    const label = uniqueLabel();
+    const firstValue = `first-${label}`;
+    const secondValue = `second-${label}`;
+    let agentId: string | undefined;
+    clearApprovalInvocations(firstValue, secondValue);
+
+    try {
+      agentId = await createAndSelectApprovalAgent(page);
+      const panel = await startApproval(page, label, BATCH_APPROVAL_PROMPT_MARKER);
+      await cardChoice(panel, 'Approve').click();
+      await expect(panel.getByTestId('card-call-position')).toHaveText('Call 2 of 2');
+
+      await cardDock(page).getByRole('button', { name: 'Collapse cards' }).click();
+      await expect(panel).toHaveCount(0);
+      await cardDock(page).getByTestId('card-expand').click();
+      await expect(panel).toBeVisible();
+
+      await expect(panel.getByTestId('card-call-position')).toHaveText('Call 2 of 2');
+      await panel.getByTestId('card-call-back').click();
+      await expect(cardChoice(panel, 'Approve')).toHaveAttribute('aria-pressed', 'true');
+      await expectApprovalInvocationCount(firstValue, 0);
+    } finally {
       clearApprovalInvocations(firstValue, secondValue);
-
-      try {
-        agentId = await createAndSelectApprovalAgent(page);
-        const panel = await startApproval(page, label, BATCH_APPROVAL_PROMPT_MARKER);
-        await cardChoice(panel, 'Approve').click();
-        await expect(panel.getByTestId('card-call-position')).toHaveText('Call 2 of 2');
-
-        await cardDock(page).getByRole('button', { name: 'Collapse cards' }).click();
-        await expect(panel).toHaveCount(0);
-        await cardDock(page).getByTestId('card-expand').click();
-        await expect(panel).toBeVisible();
-
-        await expect(panel.getByTestId('card-call-position')).toHaveText('Call 2 of 2');
-        await panel.getByTestId('card-call-back').click();
-        await expect(cardChoice(panel, 'Approve')).toHaveAttribute('aria-pressed', 'true');
-        await expectApprovalInvocationCount(firstValue, 0);
-      } finally {
-        clearApprovalInvocations(firstValue, secondValue);
-        await cleanupAgent(page, agentId);
-      }
-    },
-  );
+      await cleanupAgent(page, agentId);
+    }
+  });
 
   test('rehydrates a paused approval and its completed result across reloads', async ({ page }) => {
     test.setTimeout(120000);
@@ -632,70 +628,66 @@ test.describe('tool approvals', () => {
     }
   });
 
-  // A failed send clears the reply field, so the typed response has to be entered again.
-  test.fixme(
-    'keeps a typed substitute response after a transient resume error',
-    async ({ page }) => {
-      test.setTimeout(120000);
-      const label = uniqueLabel();
-      const toolCallId = `call_e2e_approval_${label}`;
-      const originalValue = `original-${label}`;
-      const responseText = `retry response ${label}`;
-      let agentId: string | undefined;
-      let resumeHandler: ((route: Route) => Promise<void>) | undefined;
-      clearApprovalInvocations(originalValue);
+  test('keeps a typed substitute response after a transient resume error', async ({ page }) => {
+    test.setTimeout(120000);
+    const label = uniqueLabel();
+    const toolCallId = `call_e2e_approval_${label}`;
+    const originalValue = `original-${label}`;
+    const responseText = `retry response ${label}`;
+    let agentId: string | undefined;
+    let resumeHandler: ((route: Route) => Promise<void>) | undefined;
+    clearApprovalInvocations(originalValue);
 
-      try {
-        agentId = await createAndSelectApprovalAgent(page);
-        const panel = await startApproval(page, label);
-        const responseInput = panel.getByTestId('card-reply-input');
-        const send = panel.getByTestId('card-reply-send');
-        await responseInput.fill(responseText);
+    try {
+      agentId = await createAndSelectApprovalAgent(page);
+      const panel = await startApproval(page, label);
+      const responseInput = panel.getByTestId('card-reply-input');
+      const send = panel.getByTestId('card-reply-send');
+      await responseInput.fill(responseText);
 
-        let resumeRequests = 0;
-        resumeHandler = async (route) => {
-          resumeRequests++;
-          if (resumeRequests === 1) {
-            await route.fulfill({
-              status: 500,
-              contentType: 'application/json',
-              body: JSON.stringify({ message: 'temporary e2e failure' }),
-            });
-            return;
-          }
-          await route.continue();
-        };
-        await page.route('**/api/agents/chat/resume', resumeHandler);
-
-        await Promise.all([
-          page.waitForResponse(
-            (response) => isResumeRequest(response.request()) && response.status() === 500,
-          ),
-          send.click(),
-        ]);
-        await expect(panel.getByTestId('card-error')).toHaveText(APPROVAL_ERROR);
-        await expect(responseInput).toHaveValue(responseText);
-        await expect(send).toBeEnabled();
-
-        await Promise.all([
-          page.waitForResponse(
-            (response) => isResumeRequest(response.request()) && response.status() === 200,
-          ),
-          send.click(),
-        ]);
-        await expectCompletedApprovalToolOutput(page, toolCallId, responseText);
-        await expectApprovalInvocationCount(originalValue, 0);
-        expect(resumeRequests).toBe(2);
-        await expectNoOpenApproval(page);
-      } finally {
-        if (resumeHandler) {
-          await unroute(page, '**/api/agents/chat/resume', resumeHandler);
+      let resumeRequests = 0;
+      resumeHandler = async (route) => {
+        resumeRequests++;
+        if (resumeRequests === 1) {
+          await route.fulfill({
+            status: 500,
+            contentType: 'application/json',
+            body: JSON.stringify({ message: 'temporary e2e failure' }),
+          });
+          return;
         }
-        clearApprovalInvocations(originalValue);
-        await cleanupAgent(page, agentId);
+        await route.continue();
+      };
+      await page.route('**/api/agents/chat/resume', resumeHandler);
+
+      await Promise.all([
+        page.waitForResponse(
+          (response) => isResumeRequest(response.request()) && response.status() === 500,
+        ),
+        send.click(),
+      ]);
+      await expect(panel.getByTestId('card-error')).toHaveText(APPROVAL_ERROR);
+      await expect(responseInput).toHaveValue(responseText);
+      await expect(send).toBeEnabled();
+
+      await Promise.all([
+        page.waitForResponse(
+          (response) => isResumeRequest(response.request()) && response.status() === 200,
+        ),
+        send.click(),
+      ]);
+      await expectCompletedApprovalToolOutput(page, toolCallId, responseText);
+      await expectApprovalInvocationCount(originalValue, 0);
+      expect(resumeRequests).toBe(2);
+      await expectNoOpenApproval(page);
+    } finally {
+      if (resumeHandler) {
+        await unroute(page, '**/api/agents/chat/resume', resumeHandler);
       }
-    },
-  );
+      clearApprovalInvocations(originalValue);
+      await cleanupAgent(page, agentId);
+    }
+  });
 
   test('explains an expired resume action and the run still completes once resolved', async ({
     page,
@@ -765,8 +757,7 @@ test.describe('tool approvals', () => {
     }
   });
 
-  // An expired action leaves every decision enabled, so the card invites answers that cannot land.
-  test.fixme('locks the approval controls after an expired resume action', async ({ page }) => {
+  test('locks the approval controls after an expired resume action', async ({ page }) => {
     test.setTimeout(120000);
     const label = uniqueLabel();
     let agentId: string | undefined;
@@ -788,6 +779,21 @@ test.describe('tool approvals', () => {
         await expect(cardChoice(panel, option)).toBeDisabled();
       }
       await expect(panel.getByTestId('card-reply-input')).toBeDisabled();
+
+      // Refresh re-reads the run: the pause it still lists stays locked, since it was refused once.
+      const refresh = panel.getByTestId('card-refresh');
+      await expect(refresh).toBeEnabled();
+      await Promise.all([
+        page.waitForResponse(
+          (response) =>
+            new URL(response.url()).pathname.startsWith('/api/agents/chat/status/') &&
+            response.ok(),
+        ),
+        refresh.click(),
+      ]);
+      await expect(refresh).toBeEnabled();
+      await expect(panel.getByTestId('card-error')).toHaveText(APPROVAL_EXPIRED);
+      await expect(cardChoice(panel, 'Approve')).toBeDisabled();
     } finally {
       await unroute(page, '**/api/agents/chat/resume', expired);
       await cleanupAgent(page, agentId);

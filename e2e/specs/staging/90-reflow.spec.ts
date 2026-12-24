@@ -813,6 +813,92 @@ const FEATURES: Feature[] = [
     layers: chatLayers,
   },
   {
+    id: 'approval-edit-invalid',
+    chat: 'nativeApproval',
+    arrange: async (page) => {
+      await dock(page).locator('[data-testid^="card-choice-"]', { hasText: 'Edit' }).click();
+      await page.getByTestId('card-edit-input').fill('{');
+      await expect(page.getByTestId('card-edit-invalid')).toBeVisible();
+    },
+    surface: dock,
+    layers: chatLayers,
+  },
+  {
+    // The resume route fails once: the typed reply stays and the error sits under it.
+    id: 'approval-send-error',
+    chat: 'nativeApproval',
+    arrange: async (page) => {
+      await page.route('**/api/agents/chat/resume', (route) =>
+        route.fulfill({ status: 500, contentType: 'application/json', body: '{}' }),
+      );
+      await page.getByTestId('card-reply-input').fill('Use the staging bucket instead');
+      await page.getByTestId('card-reply-send').click();
+      await expect(page.getByTestId('card-error')).toBeVisible();
+    },
+    surface: dock,
+    layers: chatLayers,
+  },
+  {
+    // The route says the request is gone: every decision locks and Refresh sits by the error.
+    id: 'approval-expired',
+    chat: 'nativeApproval',
+    arrange: async (page) => {
+      await page.route('**/api/agents/chat/resume', (route) =>
+        route.fulfill({ status: 409, contentType: 'application/json', body: '{}' }),
+      );
+      await dock(page).locator('[data-testid^="card-choice-"]', { hasText: 'Approve' }).click();
+      await expect(page.getByTestId('card-refresh')).toBeVisible();
+    },
+    surface: dock,
+    layers: chatLayers,
+  },
+  {
+    // Staging has no remembered tools: the pause the page reads (stream or status) is made to say
+    // the call is remembered across chats, and the resume is answered here, so the pause stays.
+    id: 'approval-remembered',
+    chat: 'nativeApproval',
+    arrange: async (page) => {
+      await page.addInitScript(() => {
+        const own = Object.getOwnPropertyDescriptor(XMLHttpRequest.prototype, 'responseText');
+        Object.defineProperty(XMLHttpRequest.prototype, 'responseText', {
+          get() {
+            const text = own?.get?.call(this) as string;
+            return text.replaceAll(
+              '"review_configs":[{',
+              '"review_configs":[{"remember_scope":"always",',
+            );
+          },
+        });
+      });
+      await page.route('**/api/agents/chat/status/**', async (route) => {
+        const response = await route.fetch();
+        const body = (await response.json()) as Record<string, unknown>;
+        const remember = (action: unknown) => {
+          const payload = (action as { payload?: { review_configs?: object[] } } | undefined)
+            ?.payload;
+          if (payload?.review_configs) {
+            payload.review_configs = payload.review_configs.map((config) => ({
+              ...config,
+              remember_scope: 'always',
+            }));
+          }
+        };
+        remember(body.pendingAction);
+        remember((body.resumeState as { pendingAction?: unknown } | undefined)?.pendingAction);
+        await route.fulfill({ response, json: body });
+      });
+      await page.route('**/api/agents/chat/resume', (route) =>
+        route.fulfill({ status: 200, contentType: 'application/json', body: '{}' }),
+      );
+      await page.reload();
+      await expect(dock(page)).toBeVisible({ timeout: 30_000 });
+      await dock(page).locator('[data-testid^="card-choice-"]', { hasText: 'Approve' }).click();
+      await expect(page.getByTestId('card-remembered-undo')).toBeVisible();
+    },
+    surface: (page) => page.getByTestId('card-remembered'),
+    layers: (page) => [...chatLayers(page), page.getByTestId('card-remembered')],
+  },
+  {
     id: 'approval-remote-rule',
     chat: 'line',
     live: true,

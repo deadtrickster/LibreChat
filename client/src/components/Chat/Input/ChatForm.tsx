@@ -885,6 +885,7 @@ const ChatForm = memo(function ChatForm({
               conversationId={conversationId}
               endpoint={conversation?.endpoint}
               model={conversation?.model}
+              agentId={conversation?.agent_id}
               generationActive={isSubmitting}
               onFollow={startLetibotFollow}
             />
