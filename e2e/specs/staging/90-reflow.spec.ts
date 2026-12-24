@@ -332,16 +332,15 @@ async function setToolDetail(page: Page, level: 'native' | 'detailed' | 'raw') {
   await expect(button).toHaveAttribute('aria-expanded', level === 'native' ? 'false' : 'true');
 }
 
-/** The tool detail menu: the header's own button on a wide screen, the overflow's row on a phone. */
+/** The tool detail levels: the header's own menu on a wide screen, the overflow menu on a phone. */
 async function openToolDetail(page: Page) {
   const button = page.getByTestId('tool-detail-button');
   if (await button.isVisible().catch(() => false)) {
     await button.click();
   } else {
     await page.getByTestId('header-overflow-menu').click();
-    await page.getByRole('menuitem', { name: /^Tool detail/ }).click();
   }
-  await expect(page.getByRole('menuitemradio', { name: /^Detailed/ })).toBeVisible();
+  await expect(page.getByRole('menuitemradio', { name: /Detailed/ })).toBeVisible();
 }
 
 /** Open (or close) the one tool row's panel; the shared row's button toggles it. */
@@ -1117,8 +1116,10 @@ const FEATURES: Feature[] = [
     live: true,
     cards: {},
     arrange: openToolDetail,
-    surface: (page) => page.getByRole('menuitemradio', { name: /^Detailed/ }).locator('..'),
+    surface: (page) => page.getByRole('menuitemradio', { name: /Detailed/ }).locator('..'),
     layers: chatLayers,
+    // A menu is walked with the arrow keys, not Tab.
+    focus: false,
   },
   {
     id: 'diff-card',

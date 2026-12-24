@@ -27,6 +27,11 @@ jest.mock('@librechat/client', () => ({
 jest.mock('~/hooks/Generic/useElementWidth', () => () => mockHeaderWidth.current);
 jest.mock('~/hooks/Nav/useDrawerViewport', () => () => mockSmallScreen.current);
 jest.mock('~/hooks', () => ({ useHasAccess: () => true }));
+jest.mock('../ToolVerbosity', () => ({
+  __esModule: true,
+  default: () => null,
+  useToolVerbosityMenu: () => ({ level: 'native', items: [], title: 'Tool detail' }),
+}));
 jest.mock('~/data-provider', () => ({
   ...jest.requireActual('~/data-provider'),
   useGetStartupConfig: () => ({ data: undefined }),

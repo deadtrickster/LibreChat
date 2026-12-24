@@ -3,15 +3,7 @@ import * as Ariakit from '@ariakit/react';
 import { PermissionTypes, Permissions } from 'librechat-data-provider';
 import { DropdownPopup, TooltipAnchor, Button } from '@librechat/client';
 import { BookmarkFilledIcon, BookmarkIcon } from '@radix-ui/react-icons';
-import {
-  Bot,
-  Ellipsis,
-  PlusCircle,
-  HatGlasses,
-  Check,
-  ChartNoAxesGantt,
-  ListCollapse,
-} from 'lucide-react';
+import { Bot, Ellipsis, PlusCircle, HatGlasses, Check, ChartNoAxesGantt } from 'lucide-react';
 import type { TStartupConfig } from 'librechat-data-provider';
 import type { TraceControl } from '~/components/Chat/Trace';
 import type * as t from '~/common';
@@ -155,14 +147,15 @@ export default function HeaderMenu({
     pushGroup(...verbs.items);
   }
 
-  /* A saved chat's own level; a new chat starts at the default the settings hold. */
+  /* A saved chat's own level; a new chat starts at the default the settings hold. The levels sit
+     in the menu itself: a submenu opens beside it, off a phone's screen. */
   if (conversationId != null && conversationId !== '' && conversationId !== 'new') {
-    pushGroup({
-      id: 'header-tool-detail',
-      label: toolDetail.title,
-      icon: <ListCollapse className="text-text-secondary size-4" />,
-      subItems: toolDetail.items,
-    });
+    pushGroup(
+      ...toolDetail.items.map((item) => ({
+        ...item,
+        label: `${localize('com_ui_tool_detail')}: ${item.label}`,
+      })),
+    );
   }
 
   if (exportShare.show) {
