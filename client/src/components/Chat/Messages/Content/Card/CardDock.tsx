@@ -20,7 +20,13 @@ import {
 } from '~/components/Letibot/storage';
 import { CardView } from './CardView';
 import { cardKeyOf, cardTitleOf, isRequestedCard, isSteppedCalls, optionOpensField } from './model';
-import type { CardAnswerResult, CardResolution, DockCard } from './model';
+import type {
+  CardAnswerResult,
+  CardCallDraft,
+  CardResolution,
+  DockCard,
+  RememberedNotice,
+} from './model';
 import { cardRequestAtom } from './state';
 
 const SWIPE_MIN_PX = 40;
@@ -97,6 +103,72 @@ function useDockMaxHeight(
   return maxHeight;
 }
 
+type UndoState = 'idle' | 'pending' | 'done' | 'error';
+
+/** The line an approval leaves once it taught the chat a tool: shown once, beside the dock, with
+ *  an undo while the server can forget the tool. */
+function RememberedLine({
+  notice,
+  undo,
+  onUndo,
+  onDismiss,
+}: {
+  notice: RememberedNotice;
+  undo: UndoState;
+  onUndo?: () => void;
+  onDismiss: () => void;
+}) {
+  const localize = useLocalize();
+  const tool = notice.tools.join(', ');
+  const rememberedKey =
+    notice.scope === 'always'
+      ? 'com_ui_tool_approval_remembered_always'
+      : 'com_ui_tool_approval_remembered_chat';
+  let text = localize(rememberedKey, { tool });
+  if (undo === 'done') {
+    text = localize('com_ui_tool_approval_forgotten', { tool });
+  } else if (undo === 'error') {
+    text = localize('com_ui_tool_approval_reset_error');
+  }
+  const canUndo = onUndo != null && notice.undoTools.length > 0 && undo !== 'done';
+  return (
+    <div
+      role="status"
+      data-testid="card-remembered"
+      data-scope={notice.scope}
+      data-undo={undo}
+      className="border-border-medium bg-surface-secondary text-text-primary mx-4 mb-2 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 rounded-2xl border px-3 py-1.5 text-xs shadow-sm"
+    >
+      <span data-testid="card-remembered-text" className="min-w-0 flex-1 break-words">
+        {text}
+      </span>
+      {canUndo && (
+        <button
+          type="button"
+          data-testid="card-remembered-undo"
+          disabled={undo === 'pending'}
+          onClick={onUndo}
+          className={cn(
+            'text-text-primary hover:bg-surface-tertiary min-h-10 shrink-0 rounded-md px-2 font-medium underline md:min-h-0',
+            disabledInkClasses,
+          )}
+        >
+          {localize('com_ui_undo')}
+        </button>
+      )}
+      <button
+        type="button"
+        data-testid="card-remembered-dismiss"
+        aria-label={localize('com_ui_dismiss')}
+        onClick={onDismiss}
+        className="text-text-secondary hover:text-text-primary inline-flex min-h-10 min-w-10 shrink-0 items-center justify-center rounded-md md:min-h-0 md:min-w-0"
+      >
+        ×
+      </button>
+    </div>
+  );
+}
+
 export type CardDockProps = {
   conversationId?: string | null;
   /** Whether this conversation can hold cards at all (a card source exists for it). */
@@ -108,6 +180,10 @@ export type CardDockProps = {
   freshAt?: number;
   /** Ask the source to read its list again (a clicked line names a card this list may not hold yet). */
   onRefresh?: () => void;
+  /** Read the source again for an expired card; defaults to `onRefresh`. */
+  onReload?: () => void | Promise<unknown>;
+  /** Forget the tools an approval just remembered; absent where the server cannot. */
+  onUndoRemembered?: (tools: string[]) => Promise<unknown>;
   /** Send one card's answer; never throws: a failure comes back as `{ ok: false, error }`. */
   onAnswer: (entry: DockCard, resolution: CardResolution) => Promise<CardAnswerResult>;
   /** Called when the answered card's turn is still running: the chat streams the rest of it. */
@@ -123,6 +199,8 @@ export default function CardDock({
   loading = false,
   freshAt,
   onRefresh,
+  onReload = onRefresh,
+  onUndoRemembered,
   onAnswer,
   onFollow,
   islandShown = false,
@@ -135,6 +213,13 @@ export default function CardDock({
   const [collapsed, setCollapsed] = useState(false);
   const [error, setError] = useState('');
   const [sending, setSending] = useState(false);
+  /* Kept here, above the card, so a fold or a card switch unmounts no decision. */
+  const [callDrafts, setCallDrafts] = useState<Record<string, CardCallDraft>>({});
+  /* Cards whose source said the request is gone, with what it said. */
+  const [expired, setExpired] = useState<Record<string, string>>({});
+  const [refreshing, setRefreshing] = useState(false);
+  const [remembered, setRemembered] = useState<RememberedNotice | null>(null);
+  const [undo, setUndo] = useState<UndoState>('idle');
   const sendingRef = useRef(false);
   const dockRef = useRef<HTMLDivElement>(null);
   /* A card asked for from a message line has to land under the keyboard. The region only mounts
@@ -156,6 +241,10 @@ export default function CardDock({
     setError('');
     setSending(false);
     sendingRef.current = false;
+    setCallDrafts({});
+    setExpired({});
+    setRemembered(null);
+    setUndo('idle');
     setHidden(conversationId ? isLetibotCardsHidden(conversationId) : false);
     setCollapsed(conversationId ? isLetibotCardsCollapsed(conversationId) : false);
   }, [conversationId]);
@@ -198,7 +287,8 @@ export default function CardDock({
   );
   const current: DockCard | undefined = cards[index];
   const currentKey = current != null ? cardKeyOf(current) : '';
-  const busy = sending;
+  const expiredError = expired[currentKey];
+  const busy = sending || expiredError != null;
 
   const maxHeight = useDockMaxHeight(
     dockRef,
@@ -233,13 +323,23 @@ export default function CardDock({
       const result = await onAnswer(entry, resolution);
       sendingRef.current = false;
       setSending(false);
+      const answeredKey = cardKeyOf(entry);
       if (!result.ok) {
-        if (result.error !== '') {
+        if (result.expired) {
+          setExpired((previous) => ({ ...previous, [answeredKey]: result.error }));
+        } else if (result.error !== '') {
           setError(result.error);
         }
         return result;
       }
-      const answeredKey = cardKeyOf(entry);
+      setCallDrafts((previous) => {
+        const { [answeredKey]: _answered, ...rest } = previous;
+        return rest;
+      });
+      if (result.remembered != null) {
+        setRemembered(result.remembered);
+        setUndo('idle');
+      }
       setSelectedKey(neighbourKey && neighbourKey !== answeredKey ? neighbourKey : null);
       if (result.follow) {
         onFollow?.();
@@ -249,9 +349,45 @@ export default function CardDock({
     [usable, cards, index, onAnswer, onFollow],
   );
 
+  const undoRemembered =
+    onUndoRemembered != null && remembered != null
+      ? () => {
+          setUndo('pending');
+          onUndoRemembered(remembered.undoTools).then(
+            () => setUndo('done'),
+            () => setUndo('error'),
+          );
+        }
+      : undefined;
+  const rememberedLine =
+    remembered != null ? (
+      <RememberedLine
+        notice={remembered}
+        undo={undo}
+        onUndo={undoRemembered}
+        onDismiss={() => {
+          setRemembered(null);
+          setUndo('idle');
+        }}
+      />
+    ) : null;
+
   if (loading || current == null) {
-    return null;
+    return rememberedLine;
   }
+
+  /* A reload either drops the card (it is gone) or lists it again; a listed card stays locked,
+   * since its request was already refused once. */
+  const reload =
+    expiredError != null && onReload != null
+      ? () => {
+          setRefreshing(true);
+          void Promise.resolve()
+            .then(onReload)
+            .catch(() => undefined)
+            .finally(() => setRefreshing(false));
+        }
+      : undefined;
 
   const hide = () => {
     if (conversationId) {
@@ -297,50 +433,59 @@ export default function CardDock({
   /* A hidden dock is a pill and has no fold to open, so hidden answers first. */
   if (collapsed && !hidden) {
     return (
-      <div
-        ref={dockRef}
-        role="region"
-        aria-label={marker.length > 0 ? `Waiting cards, ${marker}` : 'Waiting cards'}
-        data-testid="card-dock"
-        data-collapsed="true"
-        data-count={cards.length}
-        className="mx-4 mb-2"
-      >
-        <button
-          type="button"
-          data-testid="card-expand"
-          aria-label={`Expand ${pillLabel(cards.length)}`}
-          onClick={expand}
-          className="border-border-medium bg-surface-secondary hover:bg-surface-tertiary text-text-primary flex min-h-10 w-full min-w-0 items-center gap-2 rounded-2xl border px-3 py-1.5 text-xs shadow-sm md:min-h-0"
+      <>
+        {rememberedLine}
+        <div
+          ref={dockRef}
+          role="region"
+          aria-label={marker.length > 0 ? `Waiting cards, ${marker}` : 'Waiting cards'}
+          data-testid="card-dock"
+          data-collapsed="true"
+          data-count={cards.length}
+          className="mx-4 mb-2"
         >
-          <span
-            className="bg-status-warning inline-block h-2 w-2 shrink-0 rounded-full"
-            aria-hidden="true"
-          />
-          <span className="font-medium whitespace-nowrap">{pillLabel(cards.length)}</span>
-          <span className="text-text-secondary min-w-0 flex-1 truncate" title={title}>
-            {title}
-          </span>
-          <span className="text-text-secondary shrink-0" aria-hidden="true">
-            <ChevronUp className="h-4 w-4" />
-          </span>
-        </button>
-      </div>
+          <button
+            type="button"
+            data-testid="card-expand"
+            aria-label={`Expand ${pillLabel(cards.length)}`}
+            onClick={expand}
+            className="border-border-medium bg-surface-secondary hover:bg-surface-tertiary text-text-primary flex min-h-10 w-full min-w-0 items-center gap-2 rounded-2xl border px-3 py-1.5 text-xs shadow-sm md:min-h-0"
+          >
+            <span
+              className="bg-status-warning inline-block h-2 w-2 shrink-0 rounded-full"
+              aria-hidden="true"
+            />
+            <span className="font-medium whitespace-nowrap">{pillLabel(cards.length)}</span>
+            <span className="text-text-secondary min-w-0 flex-1 truncate" title={title}>
+              {title}
+            </span>
+            <span className="text-text-secondary shrink-0" aria-hidden="true">
+              <ChevronUp className="h-4 w-4" />
+            </span>
+          </button>
+        </div>
+      </>
     );
   }
 
   if (hidden) {
     return (
-      <button
-        type="button"
-        data-testid="card-pill"
-        aria-label={`Show ${pillLabel(cards.length)}`}
-        onClick={show}
-        className="border-border-medium bg-surface-secondary text-text-primary hover:bg-surface-tertiary mx-4 mb-2 inline-flex min-h-10 items-center gap-1.5 self-start rounded-full border px-3 py-1 text-xs font-medium shadow-sm md:min-h-0"
-      >
-        <span className="bg-status-warning inline-block h-2 w-2 rounded-full" aria-hidden="true" />
-        {pillLabel(cards.length)}
-      </button>
+      <>
+        {rememberedLine}
+        <button
+          type="button"
+          data-testid="card-pill"
+          aria-label={`Show ${pillLabel(cards.length)}`}
+          onClick={show}
+          className="border-border-medium bg-surface-secondary text-text-primary hover:bg-surface-tertiary mx-4 mb-2 inline-flex min-h-10 items-center gap-1.5 self-start rounded-full border px-3 py-1 text-xs font-medium shadow-sm md:min-h-0"
+        >
+          <span
+            className="bg-status-warning inline-block h-2 w-2 rounded-full"
+            aria-hidden="true"
+          />
+          {pillLabel(cards.length)}
+        </button>
+      </>
     );
   }
 
@@ -442,43 +587,53 @@ export default function CardDock({
   );
 
   return (
-    <div
-      ref={dockRef}
-      tabIndex={0}
-      role="region"
-      aria-label={marker.length > 0 ? `Waiting cards, ${marker}` : 'Waiting cards'}
-      data-testid="card-dock"
-      data-req-id={current.card.decision.id || undefined}
-      data-index={index + 1}
-      data-count={cards.length}
-      onKeyDown={onKeyDown}
-      onTouchStart={(event) => {
-        touchStart.current = event.touches[0]?.clientX ?? null;
-      }}
-      onTouchEnd={(event) => {
-        const start = touchStart.current;
-        touchStart.current = null;
-        const end = event.changedTouches[0]?.clientX;
-        if (start == null || end == null) {
-          return;
-        }
-        const dx = end - start;
-        if (Math.abs(dx) >= SWIPE_MIN_PX) {
-          move(dx < 0 ? 1 : -1);
-        }
-      }}
-      style={maxHeight == null ? undefined : { maxHeight }}
-      className="border-border-medium bg-surface-secondary focus-visible:ring-text-primary mx-4 mb-2 flex flex-col overflow-hidden rounded-2xl border p-3 shadow-sm outline-hidden focus-visible:ring-2"
-    >
-      <CardView
-        placement="pinned"
-        card={current.card}
-        marker={current.marker}
-        headerActions={headerActions}
-        busy={busy}
-        error={error}
-        onResolve={(resolution) => submit(current, resolution)}
-      />
-    </div>
+    <>
+      {rememberedLine}
+      <div
+        ref={dockRef}
+        tabIndex={0}
+        role="region"
+        aria-label={marker.length > 0 ? `Waiting cards, ${marker}` : 'Waiting cards'}
+        data-testid="card-dock"
+        data-req-id={current.card.decision.id || undefined}
+        data-index={index + 1}
+        data-count={cards.length}
+        onKeyDown={onKeyDown}
+        onTouchStart={(event) => {
+          touchStart.current = event.touches[0]?.clientX ?? null;
+        }}
+        onTouchEnd={(event) => {
+          const start = touchStart.current;
+          touchStart.current = null;
+          const end = event.changedTouches[0]?.clientX;
+          if (start == null || end == null) {
+            return;
+          }
+          const dx = end - start;
+          if (Math.abs(dx) >= SWIPE_MIN_PX) {
+            move(dx < 0 ? 1 : -1);
+          }
+        }}
+        style={maxHeight == null ? undefined : { maxHeight }}
+        className="border-border-medium bg-surface-secondary focus-visible:ring-text-primary mx-4 mb-2 flex flex-col overflow-hidden rounded-2xl border p-3 shadow-sm outline-hidden focus-visible:ring-2"
+      >
+        <CardView
+          placement="pinned"
+          card={current.card}
+          marker={current.marker}
+          headerActions={headerActions}
+          busy={busy}
+          error={expiredError ?? error}
+          expired={expiredError != null}
+          onRefresh={reload}
+          refreshing={refreshing}
+          callDraft={callDrafts[currentKey]}
+          onCallDraft={(draft) =>
+            setCallDrafts((previous) => ({ ...previous, [currentKey]: draft }))
+          }
+          onResolve={(resolution) => submit(current, resolution)}
+        />
+      </div>
+    </>
   );
 }

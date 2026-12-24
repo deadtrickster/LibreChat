@@ -320,3 +320,205 @@ describe('the pinned card', () => {
     expect(screen.getByTestId('card-error')).toHaveTextContent('This request is no longer waiting');
   });
 });
+
+describe('the pinned card keeps what was typed until the answer lands', () => {
+  const approval = (
+    calls: Array<{ id: string; path: string }>,
+    allowed: Agents.ToolApprovalDecisionType[] = ['approve', 'reject', 'edit', 'respond'],
+  ): CardPayload =>
+    cardFromToolApproval(
+      {
+        type: 'tool_approval',
+        action_requests: calls.map((call) => ({
+          name: 'write_file',
+          arguments: { path: call.path },
+          tool_call_id: call.id,
+        })),
+        review_configs: calls.map((call) => ({
+          action_name: 'write_file',
+          tool_call_id: call.id,
+          allowed_decisions: allowed,
+        })),
+      },
+      'a-keep',
+    ) as CardPayload;
+
+  test('a failed reply keeps the typed text; an accepted one clears it', async () => {
+    const onResolve = jest
+      .fn()
+      .mockResolvedValueOnce({ ok: false, error: 'temporary failure' })
+      .mockResolvedValueOnce({ ok: true });
+    render(<CardView placement="pinned" card={questionCard()} onResolve={onResolve} />);
+    const field = screen.getByTestId('card-reply-input');
+    fireEvent.change(field, { target: { value: 'mariadb' } });
+    fireEvent.click(screen.getByTestId('card-reply-send'));
+    await waitFor(() => expect(onResolve).toHaveBeenCalledTimes(1));
+    await Promise.resolve();
+    expect(field).toHaveValue('mariadb');
+    expect(screen.getByTestId('card-reply-send')).toBeEnabled();
+
+    fireEvent.click(screen.getByTestId('card-reply-send'));
+    await waitFor(() => expect(field).toHaveValue(''));
+    expect(onResolve).toHaveBeenLastCalledWith({ kind: 'reply', text: 'mariadb' });
+  });
+
+  test('a rejected send keeps the typed text too', async () => {
+    const onResolve = jest.fn().mockRejectedValueOnce(new Error('network'));
+    render(<CardView placement="pinned" card={questionCard()} onResolve={onResolve} />);
+    const field = screen.getByTestId('card-reply-input');
+    fireEvent.change(field, { target: { value: 'mariadb' } });
+    fireEvent.click(screen.getByTestId('card-reply-send'));
+    await waitFor(() => expect(onResolve).toHaveBeenCalledTimes(1));
+    await Promise.resolve();
+    expect(field).toHaveValue('mariadb');
+  });
+
+  test('a failed edit keeps the argument editor open with what was typed', async () => {
+    const onResolve = jest.fn().mockResolvedValueOnce({ ok: false, error: 'temporary failure' });
+    render(
+      <CardView
+        placement="pinned"
+        card={approval([{ id: 'c-1', path: 'out.txt' }])}
+        onResolve={onResolve}
+      />,
+    );
+    fireEvent.click(screen.getByTestId('card-choice-3'));
+    fireEvent.change(screen.getByTestId('card-edit-input'), {
+      target: { value: '{"path":"edited.txt"}' },
+    });
+    fireEvent.click(screen.getByTestId('card-edit-send'));
+    await waitFor(() => expect(onResolve).toHaveBeenCalledTimes(1));
+    await Promise.resolve();
+    expect(screen.getByTestId('card-edit-input')).toHaveValue('{"path":"edited.txt"}');
+  });
+
+  test('invalid arguments are the editor’s description and draw its border destructive', () => {
+    render(
+      <CardView
+        placement="pinned"
+        card={approval([{ id: 'c-1', path: 'out.txt' }])}
+        onResolve={jest.fn()}
+      />,
+    );
+    fireEvent.click(screen.getByTestId('card-choice-3'));
+    const editor = screen.getByTestId('card-edit-input');
+    expect(editor).toHaveAttribute('aria-invalid', 'false');
+    expect(editor).not.toHaveAttribute('aria-describedby');
+    expect(editor.className).not.toMatch(/border-border-destructive/);
+
+    fireEvent.change(editor, { target: { value: '{' } });
+    expect(editor).toHaveAttribute('aria-invalid', 'true');
+    expect(editor).toHaveAccessibleDescription('Invalid JSON');
+    expect(editor.className).toMatch(/border-border-destructive/);
+    expect(editor.className).not.toMatch(/border-border-medium/);
+    expect(screen.getByTestId('card-edit-invalid')).toHaveAttribute(
+      'id',
+      editor.getAttribute('aria-describedby'),
+    );
+    expect(screen.getByTestId('card-edit-send')).toBeDisabled();
+
+    fireEvent.change(editor, { target: { value: '{"path":"ok.txt"}' } });
+    expect(editor).toHaveAttribute('aria-invalid', 'false');
+    expect(editor).not.toHaveAttribute('aria-describedby');
+    expect(editor.className).not.toMatch(/border-border-destructive/);
+  });
+
+  test('an expired card locks every decision and offers Refresh beside the error', () => {
+    const onRefresh = jest.fn();
+    render(
+      <CardView
+        placement="pinned"
+        card={approval([{ id: 'c-1', path: 'out.txt' }])}
+        busy
+        expired
+        error="This request expired or was already handled."
+        onRefresh={onRefresh}
+        onResolve={jest.fn()}
+      />,
+    );
+    expect(screen.getByTestId('card-error')).toHaveTextContent(
+      'This request expired or was already handled.',
+    );
+    for (const id of ['card-choice-1', 'card-choice-2', 'card-choice-3']) {
+      expect(screen.getByTestId(id)).toBeDisabled();
+    }
+    expect(screen.getByTestId('card-reply-input')).toBeDisabled();
+    const refresh = screen.getByTestId('card-refresh');
+    expect(refresh).toBeEnabled();
+    fireEvent.click(refresh);
+    expect(onRefresh).toHaveBeenCalledTimes(1);
+  });
+
+  test('an ordinary error offers no Refresh', () => {
+    render(
+      <CardView
+        placement="pinned"
+        card={questionCard()}
+        error="head is down"
+        onRefresh={jest.fn()}
+        onResolve={jest.fn()}
+      />,
+    );
+    expect(screen.getByTestId('card-error')).toHaveTextContent('head is down');
+    expect(screen.queryByTestId('card-refresh')).toBeNull();
+  });
+
+  test('a batch starts from the draft above it and reports each decision back', () => {
+    const card = approval([
+      { id: 'c-1', path: 'a.txt' },
+      { id: 'c-2', path: 'b.txt' },
+    ]);
+    const onCallDraft = jest.fn();
+    render(
+      <CardView
+        placement="pinned"
+        card={card}
+        callDraft={{ step: 1, decisions: { 'c-1': { decision: 'approve' } } }}
+        onCallDraft={onCallDraft}
+        onResolve={jest.fn()}
+      />,
+    );
+    expect(screen.getByTestId('card-call-position')).toHaveTextContent('Call 2 of 2');
+    fireEvent.click(screen.getByTestId('card-choice-2'));
+    expect(onCallDraft).toHaveBeenLastCalledWith({
+      step: 1,
+      decisions: { 'c-1': { decision: 'approve' }, 'c-2': { decision: 'reject' } },
+    });
+    fireEvent.click(screen.getByTestId('card-call-back'));
+    expect(screen.getByTestId('card-choice-1')).toHaveAttribute('aria-pressed', 'true');
+    expect(onCallDraft).toHaveBeenLastCalledWith(expect.objectContaining({ step: 0 }));
+  });
+
+  test('a typed value never reaches the draft above the card', () => {
+    const card = cardFromToolApproval(
+      {
+        type: 'tool_approval',
+        action_requests: [
+          { name: 'write_file', arguments: { path: 'a.txt' }, tool_call_id: 'c-1' },
+          { name: 'sudo', arguments: { cmd: 'ls' }, tool_call_id: 'c-2' },
+        ],
+        review_configs: [
+          { action_name: 'write_file', tool_call_id: 'c-1', allowed_decisions: ['approve'] },
+          {
+            action_name: 'sudo',
+            tool_call_id: 'c-2',
+            allowed_decisions: ['approve', 'reject'],
+            value_entry: { masked: true },
+          },
+        ],
+      } as Agents.ToolApprovalInterruptPayload,
+      'a-value',
+    ) as CardPayload;
+    const onCallDraft = jest.fn();
+    render(
+      <CardView placement="pinned" card={card} onCallDraft={onCallDraft} onResolve={jest.fn()} />,
+    );
+    fireEvent.click(screen.getByTestId('card-choice-1'));
+    fireEvent.change(screen.getByTestId('card-value-input'), { target: { value: 'hunter2' } });
+    expect(JSON.stringify(onCallDraft.mock.calls)).not.toContain('hunter2');
+    expect(onCallDraft).toHaveBeenLastCalledWith({
+      step: 1,
+      decisions: { 'c-1': { decision: 'approve' } },
+    });
+  });
+});
