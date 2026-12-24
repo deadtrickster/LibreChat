@@ -17,8 +17,13 @@ interface ZoomControlsProps {
   className?: string;
 }
 
-const btnClass =
-  'rounded p-1.5 text-text-secondary hover:bg-surface-hover disabled:opacity-40 disabled:hover:bg-transparent';
+/* A 40px target on narrow screens, which are touched. */
+const touchTarget = 'flex items-center justify-center max-md:min-h-10 max-md:min-w-10';
+
+const btnClass = cn(
+  'rounded p-1.5 text-text-secondary hover:bg-surface-hover disabled:opacity-40 disabled:hover:bg-transparent',
+  touchTarget,
+);
 
 const ZoomControls: React.FC<ZoomControlsProps> = memo(
   ({ zoom, pan, codeContent, onZoomIn, onZoomOut, onReset, className }) => {
@@ -92,7 +97,7 @@ const ZoomControls: React.FC<ZoomControlsProps> = memo(
           ref={copyRef}
           type="button"
           onClick={stop(handleCopy)}
-          className="text-text-secondary hover:bg-surface-hover rounded p-1.5"
+          className={cn('text-text-secondary hover:bg-surface-hover rounded p-1.5', touchTarget)}
           title={localize('com_ui_copy_code')}
         >
           <MorphIcon icon={isCopied ? Check : Copy} className="h-4 w-4" />
