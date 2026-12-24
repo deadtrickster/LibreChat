@@ -80,6 +80,9 @@ const {
   fetchLetibotBanners,
   openLetibotSeatEvents,
   splitSseFrames,
+  fetchLetibotAttention,
+  fetchLetibotReadMarks,
+  postLetibotReadMarks,
   isLetibotEndpoint,
   letibotEvents,
   emitLetibotCardOpened,
@@ -98,9 +101,15 @@ const {
 const { logger } = require('@librechat/data-schemas');
 const requireJwtAuth = require('~/server/middleware/requireJwtAuth');
 const configMiddleware = require('~/server/middleware/config/app');
-const CadMcp = require('~/server/services/CadMcp');
-const { updateUserKey, getUserKeyValues, saveConvo, saveMessage } = require('~/models');
-const Collab = require('~/server/services/Collab');
+const {
+  updateUserKey,
+  getUserKeyValues,
+  getUserById,
+  saveConvo,
+  saveMessage,
+} = require('~/models');
+const signals = require('~/server/services/Letibot/signals');
+const { getAppConfig } = require('~/server/services/Config');
 
 const router = express.Router();
 
@@ -1251,6 +1260,126 @@ router.get('/rooms/:room/search', requireJwtAuth, configMiddleware, async (req, 
   return result.ok
     ? res.json({ messages: result.messages, last_seq: result.lastSeq })
     : codedFailure(res, result);
+});
+
+/**
+ * The room read marks head-api keeps for this user's key, so the phone and the desktop count unread
+ * from the same place. `POST` is the ack a view sends for what is on screen; marks never move back.
+ */
+router.get('/rooms/read', requireJwtAuth, configMiddleware, async (req, res) => {
+  const result = await fetchLetibotReadMarks(letibotDeps(), roomRequest(req));
+  return result.ok ? res.json({ marks: result.marks }) : codedFailure(res, result);
+});
+
+router.post('/rooms/read', requireJwtAuth, configMiddleware, async (req, res) => {
+  const result = await postLetibotReadMarks(letibotDeps(), {
+    ...roomRequest(req),
+    marks: req.body?.marks,
+  });
+  return result.ok ? res.json({ marks: result.marks }) : codedFailure(res, result);
+});
+
+/**
+ * Everything waiting on the operator across the head's box, with the newest digest pinned beside
+ * it. Reading the list is also what puts this account's head under the signal watcher.
+ */
+router.get('/attention', requireJwtAuth, configMiddleware, async (req, res) => {
+  const request = roomRequest(req);
+  const result = await fetchLetibotAttention(letibotDeps(), request);
+  if (!result.ok) {
+    return codedFailure(res, result);
+  }
+  let digest = null;
+  try {
+    await signals.follow(request.userId, request.endpoint);
+    digest = await signals.latestDigest(request.userId, request.endpoint);
+  } catch (error) {
+    logger.warn('[letibot] signal watch could not be recorded', error?.message);
+  }
+  return res.json({
+    items: result.items,
+    errors: result.errors,
+    box: result.box,
+    as_of_ms: result.asOfMs,
+    digest,
+  });
+});
+
+/** Which signal kinds push now, wait for the digest or stay quiet; quiet hours; the digest time. */
+router.get('/signals/prefs', requireJwtAuth, configMiddleware, async (req, res) => {
+  const { userId, endpoint } = roomRequest(req);
+  if (!present(endpoint)) {
+    return res
+      .status(400)
+      .json({ error: { code: 'bad_request', message: 'endpoint is required' } });
+  }
+  try {
+    return res.json(await signals.getPrefs(userId, endpoint));
+  } catch (error) {
+    logger.warn('[letibot] signal prefs read failed', error?.message);
+    return res.status(500).json({ error: { code: 'prefs_unreadable', message: 'Could not read' } });
+  }
+});
+
+router.post('/signals/prefs', requireJwtAuth, configMiddleware, async (req, res) => {
+  const { userId, endpoint } = roomRequest(req);
+  if (!present(endpoint)) {
+    return res
+      .status(400)
+      .json({ error: { code: 'bad_request', message: 'endpoint is required' } });
+  }
+  try {
+    return res.json(await signals.setPrefs(userId, endpoint, req.body?.prefs ?? {}));
+  } catch (error) {
+    logger.warn('[letibot] signal prefs write failed', error?.message);
+    return res.status(500).json({ error: { code: 'prefs_unwritable', message: 'Could not save' } });
+  }
+});
+
+/** Build and deliver a digest now: what waits, what finished and what was decided since the last. */
+router.post('/digest/now', requireJwtAuth, configMiddleware, async (req, res) => {
+  const { userId, endpoint } = roomRequest(req);
+  if (!present(endpoint)) {
+    return res
+      .status(400)
+      .json({ error: { code: 'bad_request', message: 'endpoint is required' } });
+  }
+  try {
+    await signals.follow(userId, endpoint);
+    const row = await signals
+      .watchModel()
+      .findOne({ user: String(userId), endpoint })
+      .lean();
+    const digest = await signals.runWatch(row, {
+      deps: letibotDeps(),
+      push: (id, input) => require('~/server/services/Push').notifyUser(id, input),
+      loadAppConfig: getAppConfig,
+      getUser: getUserById,
+      forceDigest: true,
+    });
+    return res.json({ digest });
+  } catch (error) {
+    logger.warn('[letibot] digest failed', error?.message);
+    return res
+      .status(502)
+      .json({ error: { code: 'digest_failed', message: 'Could not build it' } });
+  }
+});
+
+router.post('/digest/dismiss', requireJwtAuth, configMiddleware, async (req, res) => {
+  const { userId, endpoint } = roomRequest(req);
+  const id = typeof req.body?.id === 'string' ? req.body.id : '';
+  try {
+    const done = await signals.dismissDigest(userId, endpoint, id);
+    return done
+      ? res.json({ ok: true })
+      : res.status(404).json({ error: { code: 'no_digest', message: 'no such digest' } });
+  } catch (error) {
+    logger.warn('[letibot] digest dismiss failed', error?.message);
+    return res
+      .status(500)
+      .json({ error: { code: 'dismiss_failed', message: 'Could not dismiss' } });
+  }
 });
 
 /**

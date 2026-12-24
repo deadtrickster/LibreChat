@@ -45,8 +45,10 @@ export type LetibotRoom = {
   /** The newest line's `ts`, 0 for an empty room. */
   last_ts?: number;
   archived_ms?: number;
-  /** Lines from others after the mark the chat sent in `read`, capped by the head at 100. */
+  /** Lines from others after the reader's mark (sent in `read` or kept by the head), capped at 100. */
   unread_since_read?: number;
+  /** The mark that count started from. */
+  read_seq?: number;
 };
 
 /** A live seat as `GET {baseURL}/rooms/who` lists it: the handle a dm is addressed to and what it is doing. */
@@ -75,11 +77,8 @@ export type LetibotRoomMessage = {
   to: string | null;
   thread: number | null;
   text: string;
-  /** The rows, asks and evidence the line is about; head-api leaves out the room's own kinds. */
-  refs?: LetibotRoomRef[];
-  reactions?: LetibotRoomReaction[];
-  /** Present when the line is pinned. */
-  pinned?: LetibotRoomPinMark;
+  /** The line's own kind as it was said (`post`, `fyi`, `blocker`, `decision`…); a newer head only. */
+  say?: string;
 };
 
 export type LetibotRoomRef = { kind: string; id: string };
@@ -226,7 +225,7 @@ function failure(status: number, code: string, message: string): LetibotRoomsFai
 }
 
 /** Our own refusal to reach the head: `no_user_key` is a code, anything else is a sentence. */
-function targetFailure(refusal: LetibotRefusal): LetibotRoomsFailure {
+export function roomsTargetFailure(refusal: LetibotRefusal): LetibotRoomsFailure {
   const code = /^[a-z][a-z_]*$/.test(refusal.error) ? refusal.error : 'bad_request';
   return failure(refusal.status, code, refusal.error);
 }
@@ -265,7 +264,7 @@ function failureSentence(status: number, error: unknown, message: unknown): stri
   return `head-api answered ${status}`;
 }
 
-function headFailure(status: number, data: unknown): LetibotRoomsFailure {
+export function roomsHeadFailure(status: number, data: unknown): LetibotRoomsFailure {
   const error = (data as { error?: unknown } | null)?.error;
   const code = (error as { code?: unknown } | null)?.code;
   const message = (error as { message?: unknown } | null)?.message;
@@ -311,7 +310,7 @@ function parseRoom(value: unknown): LetibotRoom | null {
       room[key] = row[key] as string;
     }
   }
-  for (const key of ['last_ts', 'archived_ms', 'unread_since_read'] as const) {
+  for (const key of ['last_ts', 'archived_ms', 'unread_since_read', 'read_seq'] as const) {
     const value = wholeNumber(row[key]);
     if (value !== null) {
       room[key] = value;
@@ -371,135 +370,10 @@ function parseRoomMessage(value: unknown): LetibotRoomMessage | null {
     text: isPresent(row.text) ? (row.text as string) : '',
     ...attachmentsOf(row.attachments),
   };
-  const refs = parseRefs(row.refs);
-  if (refs.length > 0) {
-    message.refs = refs;
-  }
-  const reactions = parseReactions(row.reactions);
-  if (reactions.length > 0) {
-    message.reactions = reactions;
-  }
-  const pinned = row.pinned as { by?: unknown; ms?: unknown } | null | undefined;
-  if (typeof pinned === 'object' && pinned !== null) {
-    message.pinned = {
-      by: isPresent(pinned.by) ? (pinned.by as string).trim() : '',
-      ms: count(pinned.ms),
-    };
+  if (isPresent(row.say)) {
+    message.say = (row.say as string).trim();
   }
   return message;
-}
-
-function parseRefs(value: unknown): LetibotRoomRef[] {
-  if (!Array.isArray(value)) {
-    return [];
-  }
-  return value
-    .filter((ref): ref is Record<string, unknown> => typeof ref === 'object' && ref !== null)
-    .filter((ref) => isPresent(ref.kind) && isPresent(ref.id))
-    .map((ref) => ({ kind: (ref.kind as string).trim(), id: (ref.id as string).trim() }));
-}
-
-function parseReactions(value: unknown): LetibotRoomReaction[] {
-  if (!Array.isArray(value)) {
-    return [];
-  }
-  return value
-    .filter((r): r is Record<string, unknown> => typeof r === 'object' && r !== null)
-    .filter((r) => isPresent(r.emoji))
-    .map((r) => {
-      const by = Array.isArray(r.by)
-        ? r.by.filter((who): who is string => typeof who === 'string')
-        : [];
-      return {
-        emoji: (r.emoji as string).trim(),
-        count: wholeNumber(r.count) ?? by.length,
-        by,
-        mine: r.mine === true,
-      };
-    })
-    .filter((r) => r.count > 0);
-}
-
-function parsePin(value: unknown): LetibotRoomPin | null {
-  if (typeof value !== 'object' || value === null) {
-    return null;
-  }
-  const row = value as Record<string, unknown>;
-  const seq = wholeNumber(row.seq);
-  if (seq === null) {
-    return null;
-  }
-  return {
-    seq,
-    by: isPresent(row.by) ? (row.by as string).trim() : '',
-    ms: count(row.ms),
-    author: isPresent(row.author) ? (row.author as string) : '',
-    ts: count(row.ts),
-    text: typeof row.text === 'string' ? row.text : '',
-  };
-}
-
-function parseAttachment(value: unknown): LetibotRoomAttachment | null {
-  if (typeof value !== 'object' || value === null) {
-    return null;
-  }
-  const a = value as Record<string, unknown>;
-  if (!isRoomBlobId(a.id) || !isPresent(a.mime)) {
-    return null;
-  }
-  const out: LetibotRoomAttachment = {
-    id: a.id,
-    mime: a.mime as string,
-    name: typeof a.name === 'string' ? a.name : '',
-    bytes: count(a.bytes),
-  };
-  const w = wholeNumber(a.w);
-  const h = wholeNumber(a.h);
-  if (w !== null && h !== null) {
-    out.w = w;
-    out.h = h;
-  }
-  return out;
-}
-
-/** The key is left out when there is nothing to carry, so a plain line keeps its seven keys. */
-function attachmentsOf(value: unknown): { attachments?: LetibotRoomAttachment[] } {
-  if (!Array.isArray(value)) {
-    return {};
-  }
-  const list = value.map(parseAttachment).filter((a): a is LetibotRoomAttachment => a !== null);
-  return list.length > 0 ? { attachments: list } : {};
-}
-
-/** The body's `attachments` as head-api takes them, or the refusal for a shape it would refuse. */
-export function roomAttachments(
-  value: unknown,
-): { ok: true; list: { id: string; name?: string }[] } | LetibotRoomsFailure {
-  if (value == null) {
-    return { ok: true, list: [] };
-  }
-  if (!Array.isArray(value)) {
-    return failure(400, 'invalid_attachments', 'attachments is an array of blob ids');
-  }
-  if (value.length > MAX_ROOM_ATTACHMENTS) {
-    return failure(
-      400,
-      'invalid_attachments',
-      `a line carries at most ${MAX_ROOM_ATTACHMENTS} attachments`,
-    );
-  }
-  const list: { id: string; name?: string }[] = [];
-  for (const item of value) {
-    const id = typeof item === 'string' ? item : (item as { id?: unknown } | null)?.id;
-    if (!isRoomBlobId(id)) {
-      return failure(400, 'invalid_attachments', 'an attachment is a blob id from an upload');
-    }
-    const name = (item as { name?: unknown } | null)?.name;
-    list.push(
-      typeof name === 'string' && name.trim() !== '' ? { id, name: name.slice(0, 200) } : { id },
-    );
-  }
-  return { ok: true, list };
 }
 
 /** The lines head-api answered, oldest first as it sends them; a row without a `seq` is not a row. */
@@ -615,7 +489,7 @@ export async function fetchLetibotRooms(
 ): Promise<LetibotRoomsResult> {
   const target = await resolveTarget(deps, request);
   if (!target.ok) {
-    return targetFailure(target);
+    return roomsTargetFailure(target);
   }
   const read = readMarksQuery(request.read);
   const answer: LetibotHeadAnswer | null = await headCall(
@@ -630,7 +504,7 @@ export async function fetchLetibotRooms(
     return failure(502, 'head_unreachable', 'letibot head-api is unreachable');
   }
   if (answer.status !== 200) {
-    return headFailure(answer.status, answer.data);
+    return roomsHeadFailure(answer.status, answer.data);
   }
   return { ok: true, rooms: parseRooms(answer.data) };
 }
@@ -645,7 +519,7 @@ export async function fetchLetibotRoomWho(
 ): Promise<LetibotRoomWhoResult> {
   const target = await resolveTarget(deps, request);
   if (!target.ok) {
-    return targetFailure(target);
+    return roomsTargetFailure(target);
   }
   const answer: LetibotHeadAnswer | null = await headCall(
     deps,
@@ -657,7 +531,7 @@ export async function fetchLetibotRoomWho(
     return failure(502, 'head_unreachable', 'letibot head-api is unreachable');
   }
   if (answer.status !== 200) {
-    return headFailure(answer.status, answer.data);
+    return roomsHeadFailure(answer.status, answer.data);
   }
   const data = answer.data as { you?: unknown; seats?: unknown } | null;
   const seats = Array.isArray(data?.seats)
@@ -689,7 +563,7 @@ export async function readLetibotRoomMessages(
   }
   const target = await resolveTarget(deps, request);
   if (!target.ok) {
-    return targetFailure(target);
+    return roomsTargetFailure(target);
   }
   const answer: LetibotHeadAnswer | null = await headCall(
     deps,
@@ -701,7 +575,7 @@ export async function readLetibotRoomMessages(
     return failure(502, 'head_unreachable', 'letibot head-api is unreachable');
   }
   if (answer.status !== 200) {
-    return headFailure(answer.status, answer.data);
+    return roomsHeadFailure(answer.status, answer.data);
   }
   const { messages, lastSeq } = parseRoomMessages(answer.data);
   return { ok: true, messages, lastSeq };
@@ -743,7 +617,7 @@ export async function postLetibotRoomMessage(
   }
   const target = await resolveTarget(deps, request);
   if (!target.ok) {
-    return targetFailure(target);
+    return roomsTargetFailure(target);
   }
   const answer: LetibotHeadAnswer | null = await headCall(
     deps,
@@ -755,7 +629,7 @@ export async function postLetibotRoomMessage(
     return failure(502, 'head_unreachable', 'letibot head-api is unreachable');
   }
   if (answer.status !== 201 && answer.status !== 200) {
-    return headFailure(answer.status, answer.data);
+    return roomsHeadFailure(answer.status, answer.data);
   }
   const seq = wholeNumber((answer.data as { seq?: unknown } | null)?.seq);
   if (seq === null) {
@@ -857,7 +731,7 @@ export async function openLetibotRoomEvents(
 ): Promise<LetibotRoomStreamResult> {
   const target = await resolveTarget(deps, request);
   if (!target.ok) {
-    return targetFailure(target);
+    return roomsTargetFailure(target);
   }
   const fetchImpl = deps.fetchImpl ?? fetch;
   let response: Response;
@@ -880,7 +754,7 @@ export async function openLetibotRoomEvents(
   }
   if (response.status !== 200) {
     const data = await response.json().catch(() => null);
-    return headFailure(response.status, data);
+    return roomsHeadFailure(response.status, data);
   }
   return { ok: true, response };
 }

@@ -722,6 +722,120 @@ async function seedPeople(mock: APIRequestContext) {
 
 const roomsPanel = (page: Page) => page.getByTestId('letibot-rooms-panel');
 
+/** Everything a "waiting on me" list holds at once: each kind, long words, Cyrillic, a day's wait. */
+const ATTENTION_SEED = {
+  items: [
+    {
+      kind: 'external',
+      id: 'external:staging/cc-1:1',
+      since_ms: Date.now() - 50 * 3_600_000,
+      title: TITLE_200,
+      body: ROOM_LINE_URL,
+      answer: 'none',
+      seat: LONG_SEAT,
+    },
+    {
+      kind: 'blocker',
+      id: 'blocker:host:1',
+      seq: 1,
+      since_ms: Date.now() - 3 * 3_600_000,
+      title: `${LONG_SEAT} is blocked`,
+      body: BODY_200,
+      answer: 'room',
+      room: 'host',
+      author: LONG_SEAT,
+    },
+    {
+      kind: 'board',
+      id: 'board:staging/cc-2:1',
+      since_ms: 0,
+      title: CYR_TITLE,
+      body: 'Какую базу данных использовать для миграции артефактов?',
+      answer: 'none',
+      seat: 'dead@staging',
+      options: ['postgres', 'sqlite'],
+    },
+    {
+      kind: 'notice',
+      id: 'notice:s-1:provider_rate_limit',
+      since_ms: Date.now() - 20 * 60_000,
+      title: TOOL,
+      body: 'rate limited by the provider; retrying in 4m00s',
+      answer: 'none',
+      model: TOOL,
+      code: 'provider_rate_limit',
+    },
+  ],
+};
+
+async function seedAttention(mock: APIRequestContext) {
+  const seeded = await mock.post('/_mock/head/attention', { data: ATTENTION_SEED });
+  expect(seeded.ok(), `seed attention: ${seeded.status()}`).toBeTruthy();
+  await seedRoomsState(mock, [
+    {
+      room: 'host',
+      members: 3,
+      lines: [{ text: 'ship the rooms fix and the read marks', say: 'decision', unread: false }],
+    },
+  ]);
+}
+
+/** A digest pinned on the list, built by the app from what the mock holds. */
+async function pinDigest(api: APIRequestContext) {
+  const sent = await api.post('/api/letibot/digest/now', { data: { endpoint: 'letibot' } });
+  expect(sent.ok(), `digest: ${sent.status()}`).toBeTruthy();
+}
+
+const attentionPanel = (page: Page) => page.getByTestId('letibot-attention-panel');
+
+async function openAttentionPanel(page: Page) {
+  const panel = attentionPanel(page);
+  const rail = page.getByTestId('nav-panel-letibot-attention');
+  const mounted = await rail
+    .waitFor({ state: 'attached', timeout: 15_000 })
+    .then(() => true)
+    .catch(() => false);
+  if (mounted && (await rail.isVisible().catch(() => false))) {
+    if (!(await panel.isVisible().catch(() => false))) {
+      await rail.click();
+    }
+  } else {
+    await page.getByTestId('header-open-sidebar-button').click();
+    await page.getByTestId('panel-switcher-button').click();
+    const item = page.locator('[role^="menuitem"]', { hasText: 'Waiting on you' });
+    await expect(item).toBeVisible();
+    // Picked even when its panel is already the active one: the pick is what closes the menu.
+    await item.click();
+  }
+  // The switcher fades out after a pick; the shot waits until it has left.
+  await expect(page.locator('[role="menu"][data-leave]')).toHaveCount(0);
+  await expect(panel).toBeVisible();
+  await expect(panel.getByTestId('letibot-attention-item').first()).toBeVisible();
+}
+
+const signalSchedules = (page: Page) => page.getByTestId('letibot-signal-schedules');
+
+async function openSignalSchedules(page: Page) {
+  const user = page.getByTestId('nav-user');
+  // Below the drawer breakpoint the account button lives in the closed drawer.
+  if (!(await user.isVisible().catch(() => false))) {
+    await page.getByTestId('header-open-sidebar-button').click();
+  }
+  await user.click();
+  await page.getByTestId('nav-settings').click();
+  const schedules = signalSchedules(page);
+  // A phone's settings open on the list of tabs; the section is under General.
+  const shown = await schedules
+    .waitFor({ state: 'visible', timeout: 5_000 })
+    .then(() => true)
+    .catch(() => false);
+  if (!shown) {
+    await page.getByRole('tab', { name: 'General' }).click();
+  }
+  await expect(schedules).toBeVisible({ timeout: 15_000 });
+  await schedules.scrollIntoViewIfNeeded();
+}
+
 /**
  * Open the rooms panel. Which affordance is on screen decides the path, not a width: from `md` the
  * rail's own button is drawn, below it the sidebar is a drawer reached through the header button and
@@ -1204,6 +1318,8 @@ type Feature = {
   island?: keyof Seats;
   /** Anything the mock needs after that reset and before the page opens — the box's rooms, say. */
   before?: (mock: APIRequestContext) => Promise<void>;
+  /** What the account needs through the app's own API once logged in — a pinned digest, say. */
+  prepare?: (api: APIRequestContext) => Promise<void>;
   /** What the page does once the chat is open. */
   arrange?: (page: Page) => Promise<void>;
   surface: (page: Page) => Locator;
@@ -2121,223 +2237,27 @@ const FEATURES: Feature[] = [
     layers: chatLayers,
   },
   {
-    id: 'boards-list',
-    fold: true,
+    /* Every kind of thing waiting on the operator, the morning digest pinned above them, a card's
+     * own choices and an ask's answer field: the list a phone reads first. */
+    id: 'attention-list',
     chat: 'tool',
     live: true,
-    cards: {},
-    before: seedBoards,
-    arrange: async (page) => {
-      await openBoardsPanel(page);
-      await expect(page.getByTestId('letibot-seat-row').first()).toBeVisible();
-      // Every fold open: the other box's seats and the plumbing are measured too.
-      const folded = boardsPanel(page).locator('button[aria-expanded="false"]');
-      while ((await folded.count()) > 0) {
-        await folded.first().click();
-      }
-    },
-    surface: boardsPanel,
+    cards: { [DOCK]: [card('req-attn', TITLE_200, BODY_200, ['postgres', 'sqlite'])] },
+    before: seedAttention,
+    prepare: pinDigest,
+    arrange: openAttentionPanel,
+    surface: attentionPanel,
     layers: chatLayers,
   },
   {
-    // A board on another box: the note where the board would be, and the thread under it.
-    id: 'boards-remote',
-    fold: true,
+    /* Per kind of signal: now, the digest or off; quiet hours and the digest time. */
+    id: 'attention-signals',
     chat: 'tool',
     live: true,
     cards: {},
-    before: seedBoards,
-    arrange: async (page) => {
-      await openBoardsPanel(page);
-      await boardsPanel(page).getByTestId('letibot-boards-box').getByRole('button').first().click();
-      await boardsPanel(page)
-        .locator(`[data-testid="letibot-seat-row"][data-seat="${BOARD_FAR}"]`)
-        .click();
-      await expect(page.getByTestId('letibot-seat-board-remote')).toBeVisible();
-    },
-    surface: boardsPanel,
-    layers: chatLayers,
-  },
-  {
-    id: 'boards-seat',
-    fold: true,
-    chat: 'tool',
-    live: true,
-    cards: {},
-    before: seedBoards,
-    arrange: async (page) => {
-      await openBoardsPanel(page);
-      await boardsPanel(page)
-        .locator(`[data-testid="letibot-seat-row"][data-seat="${BOARD_SEAT}"]`)
-        .click();
-      await expect(page.getByTestId('letibot-seat-messages')).toBeVisible();
-    },
-    surface: boardsPanel,
-    layers: chatLayers,
-  },
-  {
-    // The guard's verdict, opened: a long basis, long cites and a non-answer inside the dock.
-    id: 'dock-advice',
-    chat: 'line',
-    live: true,
-    cards: { [DOCK]: [ADVICE_CARD] },
-    arrange: async (page) => {
-      await dock(page).getByTestId('card-advice-toggle').click();
-      await expect(dock(page).getByTestId('card-advice-detail')).toBeVisible();
-    },
-    surface: dock,
-    layers: chatLayers,
-  },
-  {
-    // A room with two pins folded, refs, reactions and a filed row on its lines, a line menu open.
-    id: 'rooms-marks',
-    chat: 'tool',
-    live: true,
-    cards: {},
-    before: seedMarks,
-    arrange: async (page) => {
-      await openMarksRoom(page);
-      await marksLine(page, 2).getByTestId('letibot-room-line-menu').click();
-      await expect(marksLine(page, 2).getByTestId('letibot-room-line-actions')).toBeVisible();
-    },
-    surface: roomsPanel,
-    layers: chatLayers,
-  },
-  {
-    // The pins strip opened, every pin listed.
-    id: 'rooms-pins-open',
-    chat: 'tool',
-    live: true,
-    cards: {},
-    before: seedMarks,
-    arrange: async (page) => {
-      await openMarksRoom(page);
-      await page.getByTestId('letibot-room-pins-toggle').click();
-      await expect(page.getByTestId('letibot-room-pin-row')).toHaveCount(2);
-    },
-    surface: roomsPanel,
-    layers: chatLayers,
-  },
-  {
-    // A line being filed onto a board: the seat picker and the row prefilled from the line.
-    id: 'rooms-file',
-    chat: 'tool',
-    live: true,
-    cards: {},
-    before: seedMarks,
-    arrange: async (page) => {
-      await openMarksRoom(page);
-      await marksLine(page, 1).getByTestId('letibot-room-line-menu').click();
-      await marksLine(page, 1).getByTestId('letibot-room-file-open').click();
-      await expect(marksLine(page, 1).getByTestId('letibot-room-file-seat')).toHaveValue(
-        MARKS_SEAT,
-      );
-    },
-    surface: roomsPanel,
-    layers: chatLayers,
-  },
-  {
-    // A search over the room's log with its hits.
-    id: 'rooms-search',
-    chat: 'tool',
-    live: true,
-    cards: {},
-    before: seedMarks,
-    arrange: async (page) => {
-      await openMarksRoom(page);
-      await page.getByTestId('letibot-room-search-toggle').click();
-      await page.getByTestId('letibot-room-search-input').fill('the');
-      await page.getByTestId('letibot-room-search-input').press('Enter');
-      await expect(page.getByTestId('letibot-room-search-hit').first()).toBeVisible();
-    },
-    surface: roomsPanel,
-    layers: chatLayers,
-  },
-  {
-    // People in every capability state, with the coordinator's long sentences under them.
-    id: 'rooms-capability',
-    chat: 'tool',
-    live: true,
-    cards: {},
-    before: (mock) => seedRoomsState(mock, PEOPLE_ROOMS, { seats: CAPABILITY_SEATS }),
-    arrange: async (page) => {
-      await openRoomsPanel(page);
-      await expect(page.getByTestId('letibot-seat-capability').first()).toBeVisible();
-      const folded = roomsPanel(page).locator('button[aria-expanded="false"]');
-      while ((await folded.count()) > 0) {
-        await folded.first().click();
-      }
-    },
-    surface: roomsPanel,
-    layers: chatLayers,
-  },
-  {
-    // The Boards roster saying a seat cannot act, and why.
-    id: 'boards-capability',
-    chat: 'tool',
-    live: true,
-    cards: {},
-    before: async (mock) => {
-      const seeded = await mock.post('/_mock/head/seats', { data: CAPABILITY_BOARDS });
-      expect(seeded.ok(), `seed seats: ${seeded.status()}`).toBeTruthy();
-    },
-    arrange: async (page) => {
-      await openBoardsPanel(page);
-      await expect(page.getByTestId('letibot-seat-says').first()).toBeVisible();
-    },
-    surface: boardsPanel,
-    layers: chatLayers,
-  },
-  {
-    // Every pinned announcement open: a long one, a Cyrillic one, a short one, and the fold button.
-    id: 'banner-announce',
-    chat: 'tool',
-    live: true,
-    cards: {},
-    before: seedAnnouncements,
-    arrange: async (page) => {
-      await expect(page.locator('[data-banner="announce"]')).toHaveCount(1);
-      await page.getByTestId('letibot-banner-more').click();
-      await expect(page.locator('[data-banner="announce"]')).toHaveCount(3);
-      await fromTop(page);
-    },
-    surface: topBanners,
-    layers: bannerLayers,
-    /* Open, every announcement may be taller than a third of the screen: the box scrolls. */
-    allowScroll: (page) => [topBanners(page)],
-    /* Who said it and where is one line; its title holds the whole of a long seat name. */
-    allowEllipsis: (page) => [page.getByTestId('letibot-banner-meta')],
-  },
-  {
-    // A head key that stopped working: one banner and its pair-again button.
-    id: 'banner-key',
-    chat: 'tool',
-    cards: {},
-    before: async (mock) => {
-      const rejected = await mock.post('/_mock/head/key', { data: { rejected: true } });
-      expect(rejected.ok(), `reject key: ${rejected.status()}`).toBeTruthy();
-    },
-    arrange: async (page) => {
-      await expect(page.locator('[data-banner="key"]')).toBeVisible({ timeout: 20_000 });
-      await fromTop(page);
-    },
-    surface: topBanners,
-    layers: bannerLayers,
-  },
-  {
-    // This server away: the one banner that replaces every other.
-    id: 'banner-restarting',
-    chat: 'tool',
-    cards: {},
-    arrange: async (page) => {
-      await page.route('**/health', (r) => r.fulfill({ status: 503, body: 'down' }));
-      await page.route('**/api/letibot/banners**', (r) => r.abort());
-      await page.reload({ waitUntil: 'domcontentloaded' });
-      await expect(page.locator('[data-banner="restarting"]')).toBeVisible({ timeout: 20_000 });
-    },
-    surface: topBanners,
-    layers: bannerLayers,
-    focus: false,
+    arrange: openSignalSchedules,
+    surface: signalSchedules,
+    layers: () => [],
   },
   {
     /* The session's picker and its two chips: one picker in the header that owns the session, one
@@ -3035,6 +2955,9 @@ for (const [width, height] of [...VIEWPORTS, ...FOLD_VIEWPORTS]) {
           }
           const s = await openAt(browser, 'alex', { width, height }, theme);
           try {
+            if (feature.prepare) {
+              await feature.prepare(s.api);
+            }
             await openChat(s, seats![feature.chat], feature.live ?? false);
             await settleIsland(
               s,

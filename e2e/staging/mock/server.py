@@ -2409,12 +2409,18 @@ def head_room_row(room, marks=None):
     if marks is not None and room in marks:
         since = [line for line in lines if line["seq"] > marks[room] and line["author"] != "operator"]
         row["unread_since_read"] = min(len(since), UNREAD_SINCE_CAP)
+        row["read_seq"] = marks[room]
     return row
 
 
 def head_room_rows(marks=None):
+    """Each room counts from the later of a `read=` mark and the mark this head keeps."""
     with ROOMS_LOCK:
-        return [head_room_row(room, marks) for room in sorted(HEAD_ROOMS) if room != DM_ROOM]
+        merged = dict(HEAD_READ_MARKS) if HEAD_KEEPS_MARKS else {}
+        for room, seq in (marks or {}).items():
+            merged[room] = max(seq, merged.get(room, seq))
+        use = merged if (marks is not None or merged) else None
+        return [head_room_row(room, use) for room in sorted(HEAD_ROOMS) if room != DM_ROOM]
 
 
 def read_marks(query):
@@ -2447,225 +2453,8 @@ def head_room_read(room, since=0, last=None, thread=None):
         }
 
 
-def room_reactions_view(line):
-    """A line's reactions as head-api spells them: each emoji with who gave it and whether the
-    operator did, in the order they were first given."""
-    return [
-        {"emoji": emoji, "count": len(by), "by": list(by), "mine": "operator" in by}
-        for emoji, by in (line.get("_reactions") or {}).items()
-        if by
-    ]
-
-
-def room_line_view(line):
-    """One line in the read shape: the seven keys, its refs, and the reactions and pin when it has
-    them - keys a line without them leaves out."""
-    row = {k: v for k, v in line.items() if not k.startswith("_")}
-    reactions = room_reactions_view(line)
-    if reactions:
-        row["reactions"] = reactions
-    if line.get("_pinned"):
-        row["pinned"] = dict(line["_pinned"])
-    return row
-
-
-def room_mark_event(room, line):
-    """The `mark` event a pin or a reaction fans to every open stream, whoever made it: the line's
-    whole pin and reactions, and the pinned line's words so a reader need not reread."""
-    pinned = None
-    if line.get("_pinned"):
-        pinned = {
-            **line["_pinned"],
-            "author": line["author"],
-            "ts": line["ts"],
-            "text": line["text"],
-        }
-    return {
-        "_event": "mark",
-        "event": "mark",
-        "room": room,
-        "seq": line["seq"],
-        "pinned": pinned,
-        "reactions": room_reactions_view(line),
-    }
-
-
-def room_find_line(room, seq):
-    state = HEAD_ROOMS.get(room)
-    if state is None:
-        return None
-    return next((line for line in state["lines"] if line["seq"] == seq), None)
-
-
-def room_no_message(room, seq):
-    return 404, {"error": {"code": "no_message", "message": f"no line {seq} in `{room}`"}}
-
-
-def head_room_pins(room):
-    """The room's pinned lines, newest pin first, each with who pinned it and the line's words."""
-    with ROOMS_LOCK:
-        lines = [line for line in HEAD_ROOMS[room]["lines"] if line.get("_pinned")]
-    pins = [
-        {
-            "seq": line["seq"],
-            "by": line["_pinned"]["by"],
-            "ms": line["_pinned"]["ms"],
-            "author": line["author"],
-            "ts": line["ts"],
-            "text": line["text"],
-            "say": line.get("say") or "post",
-        }
-        for line in lines
-    ]
-    # Two pins in one millisecond: the later line first, so the order never depends on timing.
-    pins.sort(key=lambda pin: (pin["ms"], pin["seq"]), reverse=True)
-    return 200, {"pins": pins}
-
-
-def head_room_announcements():
-    """Every pinned `announce` across the rooms, newest pin first: the banners a chat keeps up until
-    the line is unpinned. An archived room holds none, and `dm` is not a room with banners."""
-    out = []
-    with ROOMS_LOCK:
-        for room, state in HEAD_ROOMS.items():
-            if room == DM_ROOM or state.get("archived_ms"):
-                continue
-            for line in state["lines"]:
-                if line.get("_pinned") and line.get("say") == "announce":
-                    out.append(
-                        {
-                            "room": room,
-                            "seq": line["seq"],
-                            "by": line["_pinned"]["by"],
-                            "ms": line["_pinned"]["ms"],
-                            "author": line["author"],
-                            "ts": line["ts"],
-                            "text": line["text"],
-                        }
-                    )
-    out.sort(key=lambda row: row["ms"], reverse=True)
-    return 200, {"announcements": out}
-
-
-def head_room_fan(item):
-    # A copy per stream: the writer pops `_event`, and a shared dict would lose it after the first.
-    with ROOMS_LOCK:
-        subscribers = list(ROOM_SUBSCRIBERS)
-    for inbox in subscribers:
-        inbox.put(dict(item))
-
-
-PIN_CLOCK = {"ms": 0}
-
-
-def head_room_pin(room, body):
-    """Pin a line as the operator, or take the pin off: the pin is the room's, not a reader's."""
-    seq = (body or {}).get("seq")
-    if not isinstance(seq, int) or seq <= 0:
-        return 400, {"error": {"code": "invalid_request", "message": "`seq` is the line to pin"}}
-    on = (body or {}).get("on") is not False
-    with ROOMS_LOCK:
-        line = room_find_line(room, seq)
-        if line is None:
-            return room_no_message(room, seq)
-        if on:
-            # Two pins in one millisecond still have an order: newest pin first is the contract.
-            PIN_CLOCK["ms"] = max(int(time.time() * 1000), PIN_CLOCK["ms"] + 1)
-            line["_pinned"] = {"by": "operator", "ms": PIN_CLOCK["ms"]}
-        else:
-            line.pop("_pinned", None)
-        event = room_mark_event(room, line)
-    head_room_fan(event)
-    return 200, {"room": room, "seq": seq, "pinned": on}
-
-
-def head_room_react(room, body):
-    """The operator's reaction on a line, added or taken back; the answer is the line's reactions."""
-    seq = (body or {}).get("seq")
-    emoji = (body or {}).get("emoji")
-    if not isinstance(seq, int) or seq <= 0:
-        return 400, {"error": {"code": "invalid_request", "message": "`seq` is the line to react to"}}
-    if (
-        not isinstance(emoji, str)
-        or not emoji
-        or len(emoji.encode("utf-8")) > EMOJI_MAX_BYTES
-        or any(c.isspace() for c in emoji)
-    ):
-        return 400, {"error": {"code": "bad_emoji", "message": "an emoji is 1 to 16 bytes, no spaces"}}
-    on = (body or {}).get("on") is not False
-    with ROOMS_LOCK:
-        line = room_find_line(room, seq)
-        if line is None:
-            return room_no_message(room, seq)
-        reactions = line.setdefault("_reactions", {})
-        by = reactions.setdefault(emoji, [])
-        if on and "operator" not in by:
-            by.append("operator")
-        if not on and "operator" in by:
-            by.remove("operator")
-        if not by:
-            reactions.pop(emoji, None)
-        event = room_mark_event(room, line)
-    head_room_fan(event)
-    return 200, {"room": room, "seq": seq, "reactions": event["reactions"]}
-
-
-def head_room_mark_from(body):
-    """A pin or a reaction made by another seat (the TUI, a session, a peered box): the room's state
-    changes and every open stream gets the `mark`, with no chat route in the way."""
-    body = body or {}
-    room = body.get("room") or "host"
-    seq = body.get("seq")
-    by = body.get("by") or HEAD_ROOM_SEAT
-    with ROOMS_LOCK:
-        line = room_find_line(room, seq) if isinstance(seq, int) else None
-        if line is None:
-            return room_no_message(room, seq)
-        if "pin" in body:
-            if body["pin"]:
-                line["_pinned"] = {"by": by, "ms": int(time.time() * 1000)}
-            else:
-                line.pop("_pinned", None)
-        react = body.get("react")
-        if isinstance(react, dict) and isinstance(react.get("emoji"), str):
-            reactions = line.setdefault("_reactions", {})
-            given = reactions.setdefault(react["emoji"], [])
-            on = react.get("on") is not False
-            if on and by not in given:
-                given.append(by)
-            if not on and by in given:
-                given.remove(by)
-            if not given:
-                reactions.pop(react["emoji"], None)
-        event = room_mark_event(room, line)
-    head_room_fan(event)
-    return 200, {k: v for k, v in event.items() if k != "_event"}
-
-
-def head_room_search(room, query):
-    """The room's lines whose text holds `q`, newest first, the newest `last` of them."""
-    q = ((query.get("q") or [""])[0]).strip()
-    if not q:
-        return 400, {"error": {"code": "invalid_query", "message": "`q` is the text to look for"}}
-    last = room_int(query, "last") or 50
-    with ROOMS_LOCK:
-        state = HEAD_ROOMS[room]
-        hits = [room_line_view(line) for line in state["lines"] if q.lower() in line["text"].lower()]
-        last_seq = state["next"] - 1
-    hits.reverse()
-    return 200, {"messages": hits[:last], "last_seq": last_seq}
-
-
 def head_room_say(
-    room,
-    text,
-    author=HEAD_ROOM_SEAT,
-    kind="session",
-    to=None,
-    thread=None,
-    unread=True,
-    refs=None,
-    say="post",
+    room, text, author=HEAD_ROOM_SEAT, kind="session", to=None, thread=None, unread=True, say="post"
 ):
     """Say one line in a room and carry it to every open stream. The room's own seat is the author's,
     so a line posted through the API is authored `operator` and a seeded one is not."""
@@ -2684,7 +2473,7 @@ def head_room_say(
             "to": to,
             "thread": thread,
             "text": text,
-            "refs": [r for r in refs or [] if r.get("kind") not in ROOM_INTERNAL_REFS],
+            "say": say,
         }
         state["lines"].append(row)
         if unread:
@@ -2698,78 +2487,72 @@ def head_room_say(
     return row
 
 
-def picture_mime(data):
-    """The type of these bytes by magic number, as head-api reads it; None is not a picture."""
-    if data.startswith(b"\x89PNG\r\n\x1a\n"):
-        return "image/png"
-    if data.startswith(b"\xff\xd8\xff"):
-        return "image/jpeg"
-    if data.startswith(b"GIF87a") or data.startswith(b"GIF89a"):
-        return "image/gif"
-    if len(data) >= 12 and data.startswith(b"RIFF") and data[8:12] == b"WEBP":
-        return "image/webp"
-    return None
+# The read marks head-api keeps for the key (one key in the mock), and whether this head has them.
+HEAD_READ_MARKS = {}
+HEAD_KEEPS_MARKS = True
+# What `GET /attention` lists besides each session's open cards: blockers, board rows, external
+# waits and notices, as the spec seeded them. `off` answers the 404 of a head without the list.
+HEAD_ATTENTION = {"items": []}
+HEAD_ATTENTION_ON = True
 
 
-def picture_size(mime, data):
-    """Width and height the store reads out of a PNG's header; other kinds say nothing."""
-    if mime == "image/png" and len(data) >= 24:
-        return struct.unpack(">II", data[16:24])
-    return None, None
+def blocker_answered(item):
+    """A seeded blocker leaves the list once an operator line answers in its thread, as head-api's."""
+    state = HEAD_ROOMS.get(item.get("room") or "")
+    if item.get("kind") != "blocker" or state is None:
+        return False
+    return any(
+        line["author"] == "operator" and line["thread"] == item.get("seq") for line in state["lines"]
+    )
 
 
-def head_room_put_blob(data, name):
-    """Store one picture under the sha256 of its bytes and answer what a line names."""
-    if not data:
-        return 400, {"error": {"code": "empty_body", "message": "an upload needs a body"}}
-    if len(data) > ROOM_MAX_BLOB:
-        return 413, {"error": {"code": "blob_too_large", "message": f"at most {ROOM_MAX_BLOB} bytes"}}
-    mime = picture_mime(data)
-    if mime is None:
-        return 415, {"error": {"code": "bad_mime", "message": "a room line carries pictures: png, jpeg, gif or webp"}}
-    blob_id = hashlib.sha256(data).hexdigest()
-    w, h = picture_size(mime, data)
-    row = {"id": blob_id, "mime": mime, "name": name or "picture", "bytes": len(data)}
-    if w is not None:
-        row["w"], row["h"] = w, h
+def head_attention():
+    """Every open card of every session, then the seeded items, oldest first, as head-api lists them."""
+    items = []
+    with CARDS_LOCK:
+        for model, cards in HEAD_CARDS.items():
+            for card in cards:
+                items.append(
+                    {
+                        "kind": "card",
+                        "id": f"card:{card.get('req_id')}",
+                        "since_ms": int(card.get("created_ms") or 0),
+                        "title": card.get("title") or "",
+                        "body": card.get("body") or "",
+                        "session": model,
+                        "model": model,
+                        "from": card.get("seat") or model.split("@")[0],
+                        "answer": "card",
+                        "card": card,
+                    }
+                )
     with ROOMS_LOCK:
-        HEAD_ROOM_BLOBS[blob_id] = (row, data)
-    return 201, row
+        items.extend(dict(item) for item in HEAD_ATTENTION["items"] if not blocker_answered(item))
+    items.sort(key=lambda item: (item.get("since_ms") or 0, item.get("id") or ""))
+    return {"items": items, "errors": [], "box": "staging", "as_of_ms": int(time.time() * 1000)}
 
 
-def head_room_attachments(value):
-    """A body's `attachments` as `(row, alt)` pairs from the store, or the room's refusal."""
-    if value is None:
-        return [], None
-    if not isinstance(value, list):
-        return None, (400, {"error": {"code": "invalid_request", "message": "`attachments` is an array of blob ids"}})
-    if len(value) > ROOM_MAX_ATTACHMENTS:
-        return None, (400, {"error": {"code": "invalid_request", "message": "a line carries at most 4 attachments"}})
-    out = []
-    for item in value:
-        blob_id = item if isinstance(item, str) else (item or {}).get("id")
-        alt = (item.get("name") if isinstance(item, dict) else None) or "picture"
-        with ROOMS_LOCK:
-            stored = HEAD_ROOM_BLOBS.get(blob_id)
-        if stored is None:
-            return None, (
-                404,
-                {"error": {"code": "unknown_blob", "message": f"there is no blob `{blob_id}` in this room's store"}},
-            )
-        out.append((stored[0], re.sub(r"[\[\]()\n]", "", alt)))
-    return out, None
+def seed_head_attention(payload):
+    """The spec seeds the non-card items and whether this head has the list and keeps marks."""
+    global HEAD_ATTENTION_ON, HEAD_KEEPS_MARKS
+    with ROOMS_LOCK:
+        HEAD_ATTENTION["items"] = [i for i in (payload or {}).get("items") or [] if isinstance(i, dict)]
+        HEAD_ATTENTION_ON = not (payload or {}).get("off")
+        HEAD_KEEPS_MARKS = not (payload or {}).get("no_marks")
+        if (payload or {}).get("reset_marks"):
+            HEAD_READ_MARKS.clear()
+        return {"items": list(HEAD_ATTENTION["items"])}
 
 
-def seed_pictures(pictures):
-    """Seeded lines name pictures by size and colour; each becomes a real PNG in the store."""
-    rows = []
-    for at, picture in enumerate(pictures or []):
-        w = int(picture.get("w") or 320)
-        h = int(picture.get("h") or 240)
-        name = picture.get("name") or f"picture-{at}.png"
-        _, row = head_room_put_blob(png(w, h, tuple(picture.get("rgb") or colour_for(name))), name)
-        rows.append(row)
-    return rows
+def advance_head_marks(body):
+    marks = (body or {}).get("marks")
+    if not isinstance(marks, dict):
+        return 400, {"error": {"code": "invalid_request", "message": "`marks` must be an object"}}
+    with ROOMS_LOCK:
+        for key, seq in marks.items():
+            if isinstance(seq, int) and seq >= 0 and HEAD_READ_MARKS.get(key, -1) < seq:
+                HEAD_READ_MARKS[key] = seq
+        return 200, {"marks": dict(HEAD_READ_MARKS)}
 
 
 def new_room_state(members=3):
@@ -2785,7 +2568,8 @@ def seed_head_rooms(payload):
         HEAD_ROOM_FOREIGN.clear()
         HEAD_ROOM_SPOKEN.clear()
         HEAD_ROOM_SEATS.clear()
-        HEAD_ROOM_BLOBS.clear()
+        # New rooms, new seqs: a mark kept for the old ones would read their lines as read.
+        HEAD_READ_MARKS.clear()
         HEAD_ROOMS[DM_ROOM] = new_room_state()
         HEAD_ROOM_UNREACHABLE = bool((payload or {}).get("unreachable"))
         HEAD_ROOM_WHO = not (payload or {}).get("no_who")
@@ -2817,9 +2601,7 @@ def seed_head_rooms(payload):
                     "to": line.get("to"),
                     "thread": line.get("thread"),
                     "text": line.get("text") or "",
-                    "refs": [
-                        r for r in line.get("refs") or [] if r.get("kind") not in ROOM_INTERNAL_REFS
-                    ],
+                    "say": line.get("say") or "post",
                 }
                 # What a line carries beyond the read keys, as head-api adds them: the reactions on
                 # it (by who gave each) and its pin.
@@ -3831,6 +3613,13 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/head/v1/rooms":
             marks = read_marks(query) if "read" in query else None
             return self.send_json({"rooms": head_room_rows(marks)})
+        if path == "/head/v1/rooms/read":
+            if not HEAD_KEEPS_MARKS:
+                return self.send_json(
+                    {"error": {"code": "unknown_room_path", "message": f"no room route {path}"}}, 404
+                )
+            with ROOMS_LOCK:
+                return self.send_json({"marks": dict(HEAD_READ_MARKS)})
         if path == "/head/v1/rooms/who":
             if not HEAD_ROOM_WHO:
                 return self.send_json(
@@ -4027,8 +3816,17 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json({"cards": list(HEAD_CARDS.get(model, []))})
         if path == "/head/v1/rooms" or path.startswith("/head/v1/rooms/"):
             return self.rooms_route(path, query)
-        if path == "/head/v1/seats" or path.startswith("/head/v1/seats/"):
-            return self.seats_route(path, query)
+        if path == "/head/v1/attention":
+            if not head_token(self):
+                return self.send_json({"error": {"message": "no token"}}, 401)
+            if not head_is_owner(self):
+                return self.send_fixture("sessions-403-not-owner.json")
+            if not HEAD_ATTENTION_ON:
+                return self.send_json({"error": {"message": f"no route {path}"}}, 404)
+            return self.send_json(head_attention())
+        if path == "/_mock/head/attention":
+            with ROOMS_LOCK:
+                return self.send_json({"marks": dict(HEAD_READ_MARKS)})
         session, tail = session_route(path)
         if session is not None:
             if not (self.headers.get("Authorization") or "").startswith("Bearer "):
@@ -4451,9 +4249,16 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/_mock/head/rooms":
             # The spec seeds the rooms: which exist, who is in them, and what was said where.
             return self.send_json(seed_head_rooms(body))
-        if path == "/_mock/head/rooms/mark":
-            # A pin or reaction from another seat while the spec watches: state, then `event: mark`.
-            status, payload = head_room_mark_from(body)
+        if path == "/_mock/head/attention":
+            return self.send_json(seed_head_attention(body))
+        if path == "/head/v1/rooms/read":
+            if not head_token(self):
+                return self.send_json({"error": {"message": "no token"}}, 401)
+            if not head_is_owner(self):
+                return self.send_fixture("sessions-403-not-owner.json")
+            if not HEAD_KEEPS_MARKS:
+                return self.send_json({"error": {"message": f"no route {path}"}}, 404)
+            status, payload = advance_head_marks(body)
             return self.send_json(payload, status)
         if path == "/_mock/head/rooms/say":
             # A line said by another seat while the spec watches: into the room, and to every stream.
@@ -4654,8 +4459,7 @@ class Handler(BaseHTTPRequestHandler):
                 notify_selection(model)
             return self.send_json(payload, status)
         if path == "/_mock/head/reset":
-            with PROBE_LOCK:
-                PROBE_CALLS.clear()
+            seed_head_attention({"reset_marks": True})
             with CARDS_LOCK, SESSIONS_LOCK:
                 HEAD_CARDS.clear()
                 HEAD_ANSWERS.clear()

@@ -15,10 +15,8 @@ import type { LetibotRoomMessage, LetibotRoomRef } from '~/data-provider/Letibot
 import RoomComposer from './Composer';
 import RoomPictures from './Pictures';
 import RoomText from './Text';
-import { LineMenuButton, LineMenuPanel, Reactions, RefChips, filedRows } from './Marks';
-import type { LineMenuState } from './Marks';
-import { PinnedStrip, RoomSearch, SearchToggle } from './RoomTools';
-import { dmLines, dmMarkKey, markRead } from './model';
+import { dmLines, dmMarkKey } from './model';
+import useReadMarks from './readMarks';
 import type { LetibotOpenRoom } from './state';
 
 /** The author's seat, as the row's `kind`. A word the room grows later reads as the neutral one. */
@@ -227,18 +225,20 @@ export default function RoomView({
     return peer != null ? dmLines(all, peer, you) : all;
   }, [data, peer, you]);
 
-  /* What is on screen is read: the mark moves to the newest line this view was handed. */
+  /* What is on screen is read: the mark moves to the newest line this view was handed, on the head
+   * when it keeps marks, so the other devices of the account see it read too. */
+  const { ack, ready: marksReady } = useReadMarks(endpoint);
   useEffect(() => {
-    if (data == null || endpoint === '') {
+    if (data == null || endpoint === '' || !marksReady) {
       return;
     }
     if (peer != null) {
       const newestHere = rows.length > 0 ? rows[rows.length - 1].seq : 0;
-      markRead(endpoint, dmMarkKey(peer), newestHere);
+      ack({ [dmMarkKey(peer)]: newestHere });
     } else if (open.thread == null) {
-      markRead(endpoint, open.room, data.last_seq);
+      ack({ [open.room]: data.last_seq });
     }
-  }, [data, rows, peer, endpoint, open.room, open.thread]);
+  }, [data, rows, peer, endpoint, open.room, open.thread, ack, marksReady]);
   const scroller = useRef<HTMLDivElement | null>(null);
   /** How tall the list was before a widened window landed, so reading older does not jump. */
   const heightBefore = useRef<number | null>(null);

@@ -1,6 +1,7 @@
-import { useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import { useRecoilValue } from 'recoil';
-import { BarChart3, BookOpen, Inbox, MessagesSquare, Drama, Network, Server } from 'lucide-react';
+import { useSetAtom } from 'jotai';
+import { BarChart3, Inbox, MessagesSquare, Drama, Network, Server } from 'lucide-react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useUserKeyQuery, usePersonasEnabledQuery } from 'librechat-data-provider/react-query';
 import { getConfigDefaults, getEndpointField } from 'librechat-data-provider';
@@ -17,9 +18,12 @@ import ConversationsSection from '~/components/UnifiedSidebar/ConversationsSecti
 import PersonasSidebarPanel from '~/components/Personas/wiring';
 import LetibotSessionsPanel from '~/components/Letibot/Sessions';
 import LetibotRoomsPanel from '~/components/Letibot/Rooms/Panel';
-import LetibotBoardsPanel from '~/components/Letibot/Boards/Panel';
+import LetibotAttentionPanel from '~/components/Letibot/Attention/Panel';
+import LetibotAttentionIcon from '~/components/Letibot/Attention/Icon';
 import { useLetibotRoomsQuery, roomRefusal } from '~/data-provider/Letibot/rooms';
-import { useLetibotSeatsQuery, seatRefusal } from '~/data-provider/Letibot/seats';
+import { useLetibotAttentionQuery } from '~/data-provider/Letibot/attention';
+import { activePanelAtom } from '~/Providers/ActivePanelContext';
+import useSidebarToggle from '~/hooks/Nav/useSidebarToggle';
 import useLetibotEndpoint from '~/hooks/Letibot/useLetibotEndpoint';
 import useSideNavLinks from '~/hooks/Nav/useSideNavLinks';
 import { useMindMapEnabledQuery } from '~/data-provider/MindMap/queries';
@@ -231,23 +235,24 @@ export default function useUnifiedSidebarLinks() {
   }
   const letibotRoomsOffered = letibotEndpoint !== '' && letibotRoomsAnswer.current.offered;
   /**
-   * The seats belong to the owner too, and the latch is the same one the rooms area uses: a key
-   * answered `not_owner` gets no area, any other refusal leaves it in place saying so, and a new
-   * head starts the answer over rather than carrying the last one.
+   * The "waiting on me" list, latched the same way: a key the head answers `not_owner` gets no list,
+   * and a head too old to have one (`no_attention`) gets none either.
    */
-  const letibotSeats = useLetibotSeatsQuery(letibotEndpoint, {
+  const letibotAttention = useLetibotAttentionQuery(letibotEndpoint, {
     enabled: letibotEndpoint !== '',
   });
-  const letibotSeatsAnswer = useRef({ endpoint: '', offered: false });
-  if (letibotSeatsAnswer.current.endpoint !== letibotEndpoint) {
-    letibotSeatsAnswer.current = { endpoint: letibotEndpoint, offered: false };
+  const letibotAttentionAnswer = useRef({ endpoint: '', offered: false });
+  if (letibotAttentionAnswer.current.endpoint !== letibotEndpoint) {
+    letibotAttentionAnswer.current = { endpoint: letibotEndpoint, offered: false };
   }
-  if (letibotSeats.isSuccess === true) {
-    letibotSeatsAnswer.current.offered = true;
-  } else if (letibotSeats.isError === true) {
-    letibotSeatsAnswer.current.offered = seatRefusal(letibotSeats.error).code !== 'not_owner';
+  if (letibotAttention.isSuccess === true) {
+    letibotAttentionAnswer.current.offered = true;
+  } else if (letibotAttention.isError === true) {
+    const code = roomRefusal(letibotAttention.error).code;
+    letibotAttentionAnswer.current.offered = code !== 'not_owner' && code !== 'no_attention';
   }
-  const letibotBoardsOffered = letibotEndpoint !== '' && letibotSeatsAnswer.current.offered;
+  const letibotAttentionOffered = letibotEndpoint !== '' && letibotAttentionAnswer.current.offered;
+  useAttentionDeepLink(letibotAttentionOffered);
   return useMemo(() => {
     const personasLink: NavLink = {
       title: 'com_ui_personas',
@@ -269,8 +274,25 @@ export default function useUnifiedSidebarLinks() {
       id: 'letibot-sessions',
       Component: LetibotSessionsPanel,
     };
-    const withSessions = [...panelLinks, letibotSessionsLink];
-    if (!letibotRoomsOffered && !letibotBoardsOffered) {
+    /** First after the chats: what waits on the operator is what a glance at the phone is for. */
+    const attentionLinks: NavLink[] = letibotAttentionOffered
+      ? [
+          {
+            title: 'com_ui_letibot_attention',
+            label: '',
+            icon: LetibotAttentionIcon,
+            id: 'letibot-attention',
+            Component: LetibotAttentionPanel,
+          },
+        ]
+      : [];
+    const withSessions = [
+      ...panelLinks.slice(0, 1),
+      ...attentionLinks,
+      ...panelLinks.slice(1),
+      letibotSessionsLink,
+    ];
+    if (!letibotRoomsOffered) {
       return withSessions;
     }
     const withRooms = letibotRoomsOffered
@@ -295,6 +317,30 @@ export default function useUnifiedSidebarLinks() {
       id: 'letibot-boards',
       Component: LetibotBoardsPanel,
     };
-    return [...withRooms, letibotBoardsLink];
-  }, [links, personas?.enabled, letibotEndpoint, letibotRoomsOffered, letibotBoardsOffered]);
+    return [...withSessions, letibotRoomsLink];
+  }, [links, personas?.enabled, letibotEndpoint, letibotRoomsOffered, letibotAttentionOffered]);
+}
+
+/** The panel a push opens: `?panel=letibot-attention` selects the list, opens the sidebar, and goes. */
+export const ATTENTION_PANEL_PARAM = 'letibot-attention';
+
+function useAttentionDeepLink(offered: boolean) {
+  const location = useLocation();
+  const navigate = useNavigate();
+  const setActive = useSetAtom(activePanelAtom);
+  const { setSidebarOpen } = useSidebarToggle();
+  useEffect(() => {
+    if (!offered) {
+      return;
+    }
+    const params = new URLSearchParams(location.search);
+    if (params.get('panel') !== ATTENTION_PANEL_PARAM) {
+      return;
+    }
+    setActive(ATTENTION_PANEL_PARAM);
+    setSidebarOpen(true);
+    params.delete('panel');
+    const rest = params.toString();
+    navigate(`${location.pathname}${rest === '' ? '' : `?${rest}`}`, { replace: true });
+  }, [offered, location.pathname, location.search, navigate, setActive, setSidebarOpen]);
 }
