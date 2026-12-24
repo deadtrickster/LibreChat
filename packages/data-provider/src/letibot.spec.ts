@@ -200,6 +200,7 @@ describe('letibot message segments', () => {
     text: 'The provider has not answered for 90 s.',
     since_ms: 1734567890000,
     model: 'e2e-session@staging',
+    follow: null,
   };
   const noticeFence = (body: unknown) =>
     ['```letibot-notice', JSON.stringify(body), '```'].join('\n');
@@ -227,7 +228,46 @@ describe('letibot message segments', () => {
     ).toEqual([
       {
         type: 'notice',
-        notice: { version: 1, level: 'info', kind: '', text: 'Oops', since_ms: 0, model: '' },
+        notice: {
+          version: 1,
+          level: 'info',
+          kind: '',
+          text: 'Oops',
+          since_ms: 0,
+          model: '',
+          follow: null,
+        },
+      },
+    ]);
+  });
+
+  test("head-api's code is the notice's kind, and the turn_continues notice names its follow route", () => {
+    const follow = {
+      method: 'POST',
+      path: '/v1/chat/completions',
+      body: { stream: true, letibot: { follow: true } },
+    };
+    const turn = {
+      version: 1,
+      level: 'info',
+      code: 'turn_continues',
+      text: 'the session is still working; the rest of this turn arrives in the chat',
+      model: '',
+      since_ms: 1800000,
+      follow,
+    };
+    expect(parseLetibotSegments(noticeFence(turn))).toEqual([
+      {
+        type: 'notice',
+        notice: {
+          version: 1,
+          level: 'info',
+          kind: 'turn_continues',
+          text: turn.text,
+          since_ms: 1800000,
+          model: '',
+          follow,
+        },
       },
     ]);
   });

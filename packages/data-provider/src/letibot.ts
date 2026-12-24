@@ -370,6 +370,13 @@ function fenceTag(line: string): 'card' | 'tool' | 'files' | 'media' | 'notice' 
   return null;
 }
 
+/** The route a notice names to pick a running turn up again (R734's `turn_continues`). */
+export type LetibotNoticeFollow = {
+  method: string;
+  path: string;
+  body: Record<string, unknown>;
+};
+
 /** A notice of the version this fork reads; a level it does not know reads as info. */
 function noticeContract(value: unknown): LetibotNotice | null {
   if (
@@ -383,11 +390,24 @@ function noticeContract(value: unknown): LetibotNotice | null {
   return {
     version: 1,
     level: value.level === 'warn' || value.level === 'error' ? value.level : 'info',
-    kind: text(value.kind),
+    kind: text(value.code) || text(value.kind),
     text: value.text.trim(),
     since_ms:
       typeof value.since_ms === 'number' && Number.isFinite(value.since_ms) ? value.since_ms : 0,
     model: text(value.model),
+    follow: noticeFollow(value.follow),
+  };
+}
+
+/** The `follow` route head-api adds to the one notice about a turn past the stream deadline. */
+function noticeFollow(value: unknown): LetibotNoticeFollow | null {
+  if (!isRecord(value) || !present(value.method) || !present(value.path)) {
+    return null;
+  }
+  return {
+    method: value.method.trim(),
+    path: value.path.trim(),
+    body: isRecord(value.body) ? value.body : {},
   };
 }
 
@@ -682,15 +702,20 @@ export type LetibotOpenCards = { total: number; conversations: LetibotOpenConver
 
 export type LetibotNoticeLevel = 'warn' | 'error' | 'info';
 
+/** The code head-api's notice carries for a turn that outlived its completion stream. */
+export const LETIBOT_TURN_CONTINUES = 'turn_continues';
+
 /** One notice the provider raised: a `letibot-notice` fence in a completion, or `/status`. */
 export type LetibotNotice = {
   version: 1;
   level: LetibotNoticeLevel;
-  /** What happened: `model_fallback`, `limit_park`, `limit_resumed`, `stall`, `turn_failed`, ... */
+  /** What happened: head-api's `code` (or the older `kind`): `provider_stall`, `turn_continues`, ... */
   kind: string;
   text: string;
   since_ms: number;
   model: string;
+  /** The route a chat calls to pick the rest of a running turn up; null on every other notice. */
+  follow: LetibotNoticeFollow | null;
 };
 
 /** `stopped` is the store's answer: the session is exposed, but no daemon stands behind it. */

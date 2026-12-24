@@ -55,6 +55,7 @@ const STALL = {
   text: 'The provider has not answered for 90 s.',
   since_ms: 1734567890000,
   model: 'e2e-session@staging',
+  follow: null,
 };
 
 beforeEach(() => {
@@ -284,6 +285,33 @@ describe('parseLetibotNotice', () => {
       ...STALL,
       level: 'info',
       since_ms: 0,
+    });
+  });
+
+  test("head-api's code is the notice's kind, and turn_continues carries its follow route", () => {
+    const follow = {
+      method: 'POST',
+      path: '/v1/chat/completions',
+      body: { stream: true, letibot: { follow: true } },
+    };
+    expect(
+      parseLetibotNotice({
+        version: 1,
+        level: 'info',
+        code: 'turn_continues',
+        text: 'the session is still working; the rest of this turn arrives in the chat',
+        model: '',
+        since_ms: 1800000,
+        follow,
+      }),
+    ).toEqual({
+      version: 1,
+      level: 'info',
+      kind: 'turn_continues',
+      text: 'the session is still working; the rest of this turn arrives in the chat',
+      since_ms: 1800000,
+      model: '',
+      follow,
     });
   });
 });
