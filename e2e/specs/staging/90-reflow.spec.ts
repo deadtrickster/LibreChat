@@ -255,7 +255,12 @@ async function openImageEditor(page: Page, { region, wand }: { region: boolean; 
   const picture = page.getByRole('button', { name: /^View .* in dialog$/ }).last();
   await picture.scrollIntoViewIfNeeded();
   await expect
-    .poll(() => picture.locator('img').evaluate((img: HTMLImageElement) => img.naturalWidth))
+    .poll(() =>
+      picture
+        .locator('img')
+        .first()
+        .evaluate((img: HTMLImageElement) => img.naturalWidth),
+    )
     .toBeGreaterThan(0);
   const clear = page.getByTestId('selection-chip-clear');
   while ((await clear.count()) > 0) {
@@ -311,7 +316,12 @@ async function openImageEdit(page: Page, tool: 'recolour' | 'pen') {
   const picture = page.getByRole('button', { name: /^View .* in dialog$/ }).last();
   await picture.scrollIntoViewIfNeeded();
   await expect
-    .poll(() => picture.locator('img').evaluate((img: HTMLImageElement) => img.naturalWidth))
+    .poll(() =>
+      picture
+        .locator('img')
+        .first()
+        .evaluate((img: HTMLImageElement) => img.naturalWidth),
+    )
     .toBeGreaterThan(0);
   await page.getByTestId('image-edit-open').last().click();
   const box = page.getByTestId('image-edit-box');
