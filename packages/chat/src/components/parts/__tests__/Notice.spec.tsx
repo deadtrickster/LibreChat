@@ -235,3 +235,37 @@ it('a delivered message shows its first line and opens to the rest', () => {
   expect(note.querySelector('summary')).toHaveTextContent('#7305 [host] from letibot@staging');
   expect(screen.getByTestId('notice-body')).toHaveTextContent('> the quoted body');
 });
+
+it('a room note says where it came from beside its chip, and its body stays one line', () => {
+  render(
+    <Notice
+      level="info"
+      text="stack 10 deployed fleet-wide."
+      kind="room"
+      label="#host · letibot@staging"
+      placement="inline"
+    />,
+  );
+  const note = screen.getByTestId('notice');
+  expect(note.tagName).toBe('DIV');
+  expect(screen.getByTestId('notice-chip')).toHaveTextContent('room');
+  expect(screen.getByTestId('notice-label')).toHaveTextContent('#host · letibot@staging');
+  expect(note).toHaveTextContent('room#host · letibot@stagingstack 10 deployed fleet-wide.');
+});
+
+it('a shortened note keeps its text as written in the tooltip', () => {
+  render(
+    <Notice
+      level="info"
+      text="wrote spill/x.js"
+      fullText="wrote /home/alex/.cache/spill/x.js"
+      kind="monitor"
+      placement="inline"
+    />,
+  );
+  expect(screen.getByTestId('notice')).toHaveAttribute(
+    'title',
+    'wrote /home/alex/.cache/spill/x.js',
+  );
+  expect(screen.queryByTestId('notice-label')).toBeNull();
+});

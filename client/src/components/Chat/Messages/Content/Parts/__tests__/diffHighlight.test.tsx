@@ -2,7 +2,7 @@ import React from 'react';
 import { lowlight } from 'lowlight';
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import FileDiff from '../FileDiff';
-import { displayPath, highlightHunks, splitHastLines } from '../diffHighlight';
+import { displayPath, highlightHunks, shortenPaths, splitHastLines } from '../diffHighlight';
 import type { HastNode } from '../diffHighlight';
 
 jest.mock('../DiffWorkspace', () => ({
@@ -127,5 +127,24 @@ describe('the diff card', () => {
     expect(within(header).getByTestId('file-diff-path')).toHaveTextContent('spill/touch-debug.js');
     expect(within(header).getByTestId('file-diff-outside')).toBeInTheDocument();
     expect(header).toHaveAttribute('title', '/home/alex/.cache/s-1/tmp/spill/touch-debug.js');
+  });
+});
+
+describe('shortenPaths', () => {
+  const root = '/home/alex/work/site';
+
+  it('names each path in a sentence as the diff card headers do', () => {
+    expect(
+      shortenPaths(
+        `beyond the ask: wrote ${root}/web/app.js; wrote /home/alex/.cache/gc/s-1/tmp/spill/scroll-check.js outside the worktree.`,
+        root,
+      ),
+    ).toBe('beyond the ask: wrote web/app.js; wrote spill/scroll-check.js outside the worktree.');
+  });
+
+  it('leaves the text alone without a worktree, and a bare root or a word alone', () => {
+    const text = 'wrote /home/alex/.cache/x.js';
+    expect(shortenPaths(text, undefined)).toBe(text);
+    expect(shortenPaths('see /tmp and and/or', root)).toBe('see /tmp and and/or');
   });
 });

@@ -152,3 +152,21 @@ export function displayPath(
   const parts = path.split('/').filter(Boolean);
   return { text: parts.slice(-2).join('/'), outside: true };
 }
+
+/* An absolute path in prose: it starts the text or follows a space, quote or bracket. */
+const PROSE_PATH = /(^|[\s(`'"])(\/[^\s`'"()<>]+)/g;
+
+/** Every absolute path in a sentence, shortened by `displayPath`; a trailing stop stays prose. */
+export function shortenPaths(text: string, workspace: string | undefined): string {
+  if (!workspace) {
+    return text;
+  }
+  return text.replace(PROSE_PATH, (whole, lead: string, raw: string) => {
+    const tail = /[.,;:!?]+$/.exec(raw)?.[0] ?? '';
+    const path = tail ? raw.slice(0, -tail.length) : raw;
+    if (!path.includes('/', 1)) {
+      return whole;
+    }
+    return lead + displayPath(path, workspace).text + tail;
+  });
+}
