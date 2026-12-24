@@ -31,7 +31,7 @@ jest.mock('../../ApprovalContext', () => {
   };
 });
 
-import { useAnswerDecision } from '../useAnswerDecision';
+import { rememberedNoticeOf, useAnswerDecision } from '../useAnswerDecision';
 import type { DockCard } from '../model';
 
 const headCard = (over: Partial<LetibotHeadCard> = {}): LetibotHeadCard => ({
@@ -212,6 +212,7 @@ test('a native approval sends its decisions in the request alone and reports an 
   await expect(answer(approvalCard(), { kind: 'choice', number: 2 })).resolves.toEqual({
     ok: false,
     error: 'This request expired or was already handled.',
+    expired: true,
   });
   expect(mockSubmitToolApproval).toHaveBeenCalledWith(
     'appr-1',
@@ -223,4 +224,129 @@ test('a native approval sends its decisions in the request alone and reports an 
   );
   /* Nothing is recorded in the approval context: the card's answer exists only in the request. */
   expect(mockSetDecision).not.toHaveBeenCalled();
+});
+
+test('a failure that is not an expiry is not marked expired', async () => {
+  mockSubmitToolApproval.mockImplementationOnce(
+    (_actionId: string, opts: { onError: (error: unknown) => void }) => {
+      opts.onError({ response: { status: 500 } });
+      return true;
+    },
+  );
+  const { answer } = setup();
+  const result = await answer(approvalCard(), { kind: 'choice', number: 1 });
+  expect(result).toEqual({ ok: false, error: expect.any(String) });
+});
+
+test('an accepted approve on a remembered call says what is now remembered', async () => {
+  mockSubmitToolApproval.mockImplementationOnce(
+    (_actionId: string, opts: { onSuccess: () => void }) => {
+      opts.onSuccess();
+      return true;
+    },
+  );
+  const entry = approvalCard();
+  const card = {
+    ...entry.card,
+    calls: [
+      {
+        id: 'call-1',
+        title: '',
+        body: 'out.txt',
+        target: 'write_file',
+        args: '{}',
+        options: entry.card.options,
+        reply: false,
+      },
+    ],
+  };
+  const ref = { ...entry.ref, remember: { 'call-1': 'always' as const } };
+  const { answer } = setup();
+  await expect(answer({ card, ref }, { kind: 'choice', number: 1 })).resolves.toEqual({
+    ok: true,
+    remembered: { scope: 'always', tools: ['write_file'], undoTools: ['write_file'] },
+  });
+});
+
+describe('what an approval remembers', () => {
+  const card = {
+    ...approvalCard().card,
+    calls: [
+      {
+        id: 'c-1',
+        title: '',
+        body: '',
+        target: 'write_file',
+        args: '{}',
+        options: [],
+        reply: false,
+      },
+      {
+        id: 'c-2',
+        title: '',
+        body: '',
+        target: 'read_file',
+        args: '{}',
+        options: [],
+        reply: false,
+      },
+      {
+        id: 'c-3',
+        title: '',
+        body: '',
+        target: 'write_file',
+        args: '{}',
+        options: [],
+        reply: false,
+      },
+    ],
+  };
+
+  test('nothing when no approved call is remembered', () => {
+    expect(
+      rememberedNoticeOf(card, undefined, [
+        { tool_call_id: 'c-1', decision: 'approve' },
+        { tool_call_id: 'c-2', decision: 'reject' },
+      ]),
+    ).toBeNull();
+  });
+
+  test('a rejected or edited remembered call teaches nothing', () => {
+    expect(
+      rememberedNoticeOf(card, { 'c-1': 'always', 'c-2': 'chat' }, [
+        { tool_call_id: 'c-1', decision: 'reject' },
+        { tool_call_id: 'c-2', decision: 'edit', editedArguments: {} },
+      ]),
+    ).toBeNull();
+  });
+
+  test('a chat-remembered approve can be undone; one tool is named once', () => {
+    expect(
+      rememberedNoticeOf(card, { 'c-1': 'chat', 'c-3': 'chat' }, [
+        { tool_call_id: 'c-1', decision: 'approve' },
+        { tool_call_id: 'c-3', decision: 'approve' },
+      ]),
+    ).toEqual({ scope: 'chat', tools: ['write_file'], undoTools: ['write_file'] });
+  });
+
+  test('any call remembered across chats makes the notice say so', () => {
+    expect(
+      rememberedNoticeOf(card, { 'c-1': 'chat', 'c-2': 'always' }, [
+        { tool_call_id: 'c-1', decision: 'approve' },
+        { tool_call_id: 'c-2', decision: 'approve' },
+      ]),
+    ).toEqual({
+      scope: 'always',
+      tools: ['write_file', 'read_file'],
+      undoTools: ['write_file', 'read_file'],
+    });
+  });
+
+  test('an approve for the session is remembered in this chat, with no undo', () => {
+    expect(
+      rememberedNoticeOf(card, undefined, [
+        { tool_call_id: 'c-2', decision: 'approve', scope: 'session' },
+      ]),
+    ).toEqual({ scope: 'chat', tools: ['read_file'], undoTools: [] });
+  });
 });

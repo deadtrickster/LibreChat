@@ -4,7 +4,7 @@
  * native ask/approval draw the same structure; the answer leaves as a `CardResolution` and the one
  * answer function (`useAnswerDecision`) decides where it goes.
  */
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Eye, EyeOff, KeyRound, Lock } from 'lucide-react';
 import { cn, disabledInkClasses } from '@librechat/client';
 import { ASK_USER_DECLINED_ANSWER } from '@librechat/chat';
@@ -20,7 +20,7 @@ import {
   optionOpensField,
   stateChipOf,
 } from './model';
-import type { CardCallDecision, CardResolution } from './model';
+import type { CardCallDecision, CardCallDraft, CardResolution } from './model';
 
 /** The edited arguments when they parse as a plain object, the only shape the resume route takes. */
 function parseArgs(text: string): Record<string, unknown> | null {
@@ -33,6 +33,19 @@ function parseArgs(text: string): Record<string, unknown> | null {
     return null;
   }
 }
+
+/** A batch's decisions without any typed value: a value never outlives its field. */
+function withoutValues(
+  decisions: Record<string, CardCallDecision>,
+): Record<string, CardCallDecision> {
+  return Object.fromEntries(
+    Object.entries(decisions).filter(([, decision]) => decision.decision !== 'value'),
+  );
+}
+
+/** Whether `onResolve` came back as a failure; a bare return or a rejection is decided by type. */
+const failed = (result: unknown): boolean =>
+  result != null && typeof result === 'object' && (result as { ok?: unknown }).ok === false;
 
 /** The option a call's decision was made with, for its pressed state. */
 function decisionOptionId(decision: CardCallDecision | undefined): string | null {
@@ -216,6 +229,14 @@ export type CardViewProps = {
   busy?: boolean;
   /** Pinned: what went wrong sending the answer. */
   error?: string;
+  /** Pinned: the source no longer holds this request; `busy` keeps its decisions locked. */
+  expired?: boolean;
+  /** Pinned, expired: read the card's source again. */
+  onRefresh?: () => void;
+  refreshing?: boolean;
+  /** Pinned: a batch's decisions as the dock keeps them, so folding the dock loses none. */
+  callDraft?: CardCallDraft;
+  onCallDraft?: (draft: CardCallDraft) => void;
   /** Pinned: send the card's answer. */
   onResolve?: (resolution: CardResolution) => void | Promise<unknown>;
 };
@@ -238,9 +259,15 @@ function PinnedCard({
   marker,
   busy = false,
   error = '',
+  expired = false,
+  onRefresh,
+  refreshing = false,
+  callDraft,
+  onCallDraft,
   onResolve,
 }: CardViewProps) {
   const localize = useLocalize();
+  const invalidJsonId = useId();
   const [text, setText] = useState('');
   const [value, setValue] = useState('');
   const [revealed, setRevealed] = useState(false);
@@ -253,11 +280,19 @@ function PinnedCard({
   const [ruleFor, setRuleFor] = useState<{ number: number; rule: string; text: string } | null>(
     null,
   );
-  const [callStep, setCallStep] = useState(0);
-  const [callDecisions, setCallDecisions] = useState<Record<string, CardCallDecision>>({});
+  const [callStep, setCallStep] = useState(() => callDraft?.step ?? 0);
+  const [callDecisions, setCallDecisions] = useState<Record<string, CardCallDecision>>(
+    () => callDraft?.decisions ?? {},
+  );
+  const draftRef = useRef({ callDraft, onCallDraft });
+  draftRef.current = { callDraft, onCallDraft };
 
   const cardKey = `${card.decision.id}\u0000${card.kind}\u0000${card.title}\u0000${card.body}`;
+  /* The card whose batch the state holds: a report waits until a new card's draft is loaded. */
+  const [loadedKey, setLoadedKey] = useState(cardKey);
   useEffect(() => {
+    const draft = draftRef.current.callDraft;
+    setLoadedKey(cardKey);
     setText('');
     setValue('');
     setRevealed(false);
@@ -266,9 +301,16 @@ function PinnedCard({
     setDrafts({});
     setEditing(null);
     setRuleFor(null);
-    setCallStep(0);
-    setCallDecisions({});
+    setCallStep(draft?.step ?? 0);
+    setCallDecisions(draft?.decisions ?? {});
   }, [cardKey]);
+
+  useEffect(() => {
+    if (loadedKey !== cardKey) {
+      return;
+    }
+    draftRef.current.onCallDraft?.({ step: callStep, decisions: withoutValues(callDecisions) });
+  }, [loadedKey, cardKey, callStep, callDecisions]);
 
   /* A value lives here and nowhere else. The callback ref is the one moment the node is leaving:
    * React hands it back before it drops it, so the value goes with the node. */
@@ -320,20 +362,25 @@ function PinnedCard({
       if (!canResolve || onResolve == null) {
         return;
       }
-      void Promise.resolve(onResolve(resolution)).finally(() => {
-        if (
-          resolution.kind === 'value' ||
-          resolution.kind === 'refuse' ||
-          resolution.kind === 'decisions'
-        ) {
-          setValue('');
-          setCallDecisions({});
+      /* What was typed or decided is cleared only once the answer landed; a typed value never
+       * outlives its send, whatever came back. */
+      const settle = (ok: boolean) => {
+        setValue('');
+        if (!ok) {
+          setCallDecisions((previous) => withoutValues(previous));
           return;
         }
+        setCallDecisions({});
+        setEditing(null);
+        setRuleFor(null);
         if (resolution.kind === 'reply') {
           setText('');
         }
-      });
+      };
+      void Promise.resolve(onResolve(resolution)).then(
+        (result) => settle(!failed(result)),
+        () => settle(false),
+      );
     },
     [canResolve, onResolve],
   );
@@ -395,7 +442,6 @@ function PinnedCard({
       return;
     }
     resolve({ kind: 'edit', args: editArgs });
-    setEditing(null);
   };
 
   const sendRule = () => {
@@ -411,7 +457,6 @@ function PinnedCard({
       number: ruleFor.number,
       ...(pattern !== ruleFor.rule ? { pattern } : {}),
     });
-    setRuleFor(null);
   };
 
   const callsReady = steppedCalls && calls.every((call) => callDecisions[call.id] != null);
@@ -715,6 +760,7 @@ function PinnedCard({
               data-testid="card-edit-input"
               aria-label={localize('com_ui_card_edit_arguments')}
               aria-invalid={editArgs == null}
+              aria-describedby={editArgs == null ? invalidJsonId : undefined}
               value={editing}
               rows={Math.min(Math.max(editing.split('\n').length, 3), 12)}
               spellCheck={false}
@@ -727,10 +773,18 @@ function PinnedCard({
                   sendEdit();
                 }
               }}
-              className={cn(fieldInput, 'w-full resize-y font-mono text-xs')}
+              className={cn(
+                fieldInput,
+                'w-full resize-y font-mono text-xs',
+                editArgs == null && 'border-border-destructive',
+              )}
             />
             {editArgs == null && (
-              <p data-testid="card-edit-invalid" className="text-status-warning text-xs">
+              <p
+                id={invalidJsonId}
+                data-testid="card-edit-invalid"
+                className="text-text-destructive text-xs"
+              >
                 {localize('com_ui_invalid_json')}
               </p>
             )}
@@ -944,9 +998,26 @@ function PinnedCard({
           </div>
         )}
         {error.length > 0 && (
-          <p role="alert" data-testid="card-error" className="text-status-error mt-2 text-xs">
-            {error}
-          </p>
+          <div className="mt-2 flex flex-wrap items-center gap-2">
+            <p
+              role="alert"
+              data-testid="card-error"
+              className="text-status-error min-w-0 flex-1 text-xs"
+            >
+              {error}
+            </p>
+            {expired && onRefresh != null && (
+              <button
+                type="button"
+                data-testid="card-refresh"
+                disabled={refreshing}
+                onClick={onRefresh}
+                className={cn(fieldButton, 'shrink-0', disabledInkClasses)}
+              >
+                {localize('com_ui_refresh')}
+              </button>
+            )}
+          </div>
         )}
       </div>
     </div>

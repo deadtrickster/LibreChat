@@ -18,7 +18,13 @@ import {
 } from '~/data-provider/Letibot/cards';
 import { useResumeSubmit } from '../ApprovalContext';
 import { useLocalize } from '~/hooks';
-import type { CardAnswerResult, CardCallDecision, CardResolution, DockCard } from './model';
+import type {
+  CardAnswerResult,
+  CardCallDecision,
+  CardResolution,
+  DockCard,
+  RememberedNotice,
+} from './model';
 
 function remoteError(error: unknown): string {
   const message = (error as { response?: { data?: { error?: unknown } } })?.response?.data?.error;
@@ -103,6 +109,38 @@ export function approvalDecisions(
   }
   const chosen = decision;
   return toolCallIds.map((id) => wireDecision(id, chosen));
+}
+
+/** What an accepted approval remembers: an approve on a call the server marked remembered, or
+ *  an approve for the session. Null when nothing was remembered. */
+export function rememberedNoticeOf(
+  card: DockCard['card'],
+  remember: Record<string, 'chat' | 'always'> | undefined,
+  decisions: Agents.ToolApprovalWireResolution[],
+): RememberedNotice | null {
+  const toolOf = new Map((card.calls ?? []).map((call) => [call.id, call.target]));
+  let scope: RememberedNotice['scope'] | null = null;
+  const tools: string[] = [];
+  const undoTools: string[] = [];
+  for (const decision of decisions) {
+    if (decision.decision !== 'approve') {
+      continue;
+    }
+    const tool = toolOf.get(decision.tool_call_id) ?? '';
+    const remembered = remember?.[decision.tool_call_id];
+    const session = 'scope' in decision && decision.scope === 'session';
+    if (tool === '' || (remembered == null && !session)) {
+      continue;
+    }
+    scope = remembered === 'always' || scope === 'always' ? 'always' : 'chat';
+    if (!tools.includes(tool)) {
+      tools.push(tool);
+    }
+    if (remembered != null && !undoTools.includes(tool)) {
+      undoTools.push(tool);
+    }
+  }
+  return scope == null ? null : { scope, tools, undoTools };
 }
 
 export type AnswerDecisionOptions = {
@@ -238,12 +276,13 @@ export function useAnswerDecision({
         }
       });
       if (outcome === true) {
-        return { ok: true };
+        const remembered = rememberedNoticeOf(card, ref.remember, decisions);
+        return remembered != null ? { ok: true, remembered } : { ok: true };
       }
-      return {
-        ok: false,
-        error: localize(outcome.expired ? 'com_ui_approval_expired' : 'com_ui_approval_error'),
-      };
+      if (outcome.expired) {
+        return { ok: false, error: localize('com_ui_approval_expired'), expired: true };
+      }
+      return { ok: false, error: localize('com_ui_approval_error') };
     },
     [
       answerMutation,

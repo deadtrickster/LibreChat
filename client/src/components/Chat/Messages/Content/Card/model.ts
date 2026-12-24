@@ -29,6 +29,8 @@ export type CardRef =
       conversationId: string;
       /** The paused tool calls; one decision is sent for each. */
       toolCallIds: string[];
+      /** The calls an approval remembers, by tool call id, as the server described them. */
+      remember?: Record<string, 'chat' | 'always'>;
     };
 
 /** One card as the dock holds it: the shared payload plus where its answer goes. */
@@ -61,8 +63,26 @@ export type CardResolution =
   /** A native approval batch's decisions, keyed by tool call id. */
   | { kind: 'decisions'; decisions: Record<string, CardCallDecision> };
 
-/** What sending an answer came back as: settled, settled with a running turn, or a failure. */
-export type CardAnswerResult = { ok: true; follow?: boolean } | { ok: false; error: string };
+/** What an approval just taught: the tools now remembered, and which of them undo can reset. */
+export type RememberedNotice = {
+  scope: 'chat' | 'always';
+  tools: string[];
+  /** The tools the server's reset route forgets; a session-scoped approve has no reset. */
+  undoTools: string[];
+};
+
+/** What sending an answer came back as: settled, settled with a running turn, or a failure.
+ *  `expired` marks a request the source no longer holds: the card's decisions cannot land. */
+export type CardAnswerResult =
+  | { ok: true; follow?: boolean; remembered?: RememberedNotice }
+  | { ok: false; error: string; expired?: boolean };
+
+/** One batch's progress kept above the card, so folding the dock loses no decision. */
+export type CardCallDraft = {
+  step: number;
+  /** Never a `value` decision: a typed value lives in the card's field only. */
+  decisions: Record<string, CardCallDecision>;
+};
 
 /** The stable key of one dock card: its decision id when it has one, else its content. */
 export function cardKeyOf(entry: DockCard): string {
