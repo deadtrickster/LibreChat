@@ -919,7 +919,7 @@ THINK_MD = (
     "then write the result as one clear sentence for the reader to keep.\n"
     "2. Answer with *one line* only.\n"
 )
-THINK_SLOW_DELAY = 0.25
+THINK_SLOW_DELAY = 0.4
 
 # `e2e-scad`: OpenSCAD under both fence names, so the highlighter's grammar and alias show.
 SCAD_REPLY = (
