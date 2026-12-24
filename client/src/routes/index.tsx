@@ -103,6 +103,17 @@ const loadChatRoute = () =>
 const loadMarketplace = () =>
   importWithRecovery(() => import('./MarketplaceV2')).then((m) => ({ Component: m.default }));
 
+/** Sign-in by code: the TV's page and the phone's confirm page, outside the signed-in shell. */
+const loadDeviceLogin = () =>
+  importWithRecovery(() => import('~/components/Auth/DeviceLogin')).then((m) => ({
+    Component: m.DeviceLoginScreen,
+  }));
+
+const loadActivate = () =>
+  importWithRecovery(() => import('~/components/Auth/DeviceLogin')).then((m) => ({
+    Component: m.ActivateScreen,
+  }));
+
 const baseEl = document.querySelector('base');
 const baseHref = baseEl?.getAttribute('href') || '/';
 
@@ -152,20 +163,13 @@ export const router = createBrowserRouter(
       errorElement: <RouteErrorBoundary />,
     },
     {
-      path: 'channels/link/result',
-      lazy: () =>
-        importWithRecovery(() => import('./ChannelLinkResult')).then((m) => ({
-          Component: m.default,
-        })),
+      path: 'device-login',
+      lazy: loadDeviceLogin,
       errorElement: <RouteErrorBoundary />,
     },
     {
-      /** A public link of an artifact. Outside sign-in, like a shared chat. */
-      path: 'share/artifact/:linkId',
-      lazy: () =>
-        importWithRecovery(() => import('~/components/Exhibit/public/Page')).then((m) => ({
-          Component: m.default,
-        })),
+      path: 'activate',
+      lazy: loadActivate,
       errorElement: <RouteErrorBoundary />,
     },
     {
