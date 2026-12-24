@@ -75,7 +75,7 @@ async function dragSelect(page: Page, scope: Locator, from: string, to = from) {
       const first = a[0];
       const last = b[b.length - 1];
       return {
-        x0: first.left + 1,
+        x0: first.left - 1, // left of the first glyph, so its first letter is in
         y0: first.top + first.height / 2,
         x1: last.right - 1,
         y1: last.top + last.height / 2,
@@ -141,11 +141,11 @@ test('S6: a paragraph of the README artifact, and "changed - reselect?" after an
   await dragSelect(page, preview, 'Atlas is a chat app', 'to hosted ones.');
   await page.getByTestId('text-selection-add').click();
   await expect(page.getByTestId('selection-chip')).toContainText('lines 3-4 - README');
-  await typeAndSend(page, 'shorter, no marketing sel-e2e-readme');
+  await typeAndSend(page, 'shorter, no marketing sel-ask-md');
   await expect
-    .poll(() => receivedPrompt('sel-e2e-readme'), { timeout: 30_000 })
+    .poll(() => receivedPrompt('sel-ask-md'), { timeout: 30_000 })
     .toContain('```selection');
-  const prompt = await receivedPrompt('sel-e2e-readme');
+  const prompt = await receivedPrompt('sel-ask-md');
   expect(prompt).toContain('selected: 1 span in text "README" v1');
   expect(prompt).toContain('- span/L3-L4 "Atlas is a chat app');
   expect(prompt).toContain(

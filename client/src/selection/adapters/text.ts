@@ -11,6 +11,7 @@ import type {
   SelectionElement,
   SelectionEntry,
   TextQuoteSelector,
+  TMessage,
 } from 'librechat-data-provider';
 import { SelectionEditError } from '../contract';
 import type {
@@ -501,6 +502,35 @@ export function textNameOf(source: string, fallback = 'message'): string {
   return fallback;
 }
 
+const DIRECTIVE =
+  /:::artifact\{([^}]*)\}[ \t]*\n(`{3,}|~{3,})[^\n]*\n([\s\S]*?)\n\2[ \t]*\n\s*:::/g;
+
+/**
+ * A markdown artifact that is not on screen, from the message that holds it. Its id is the
+ * panel's `identifier_type_title_messageId`, lower-cased with spaces as underscores.
+ */
+function artifactFromMessages(id: string, messages: TMessage[]): TextDoc | null {
+  const message = messages.find((one) => id.endsWith(`_${one.messageId.toLowerCase()}`));
+  if (!message) {
+    return null;
+  }
+  const content = Array.isArray(message.content) ? message.content : [];
+  const text = [message.text ?? '', ...content.map((_part, i) => messagePartText(message, i))].join(
+    '\n',
+  );
+  const found = [...text.matchAll(DIRECTIVE)].map((match) => {
+    const attrs = Object.fromEntries(
+      [...match[1].matchAll(/(\w+)="([^"]*)"/g)].map((attr) => [attr[1], attr[2]]),
+    );
+    const key = `${attrs.identifier}_${attrs.type}_${attrs.title}_${message.messageId}`
+      .replace(/\s+/g, '_')
+      .toLowerCase();
+    return { key, title: attrs.title ?? 'artifact', body: match[3] };
+  });
+  const hit = found.find((one) => one.key === id) ?? (found.length === 1 ? found[0] : undefined);
+  return hit ? makeTextDoc({ artifact: id }, hit.body, hit.title) : null;
+}
+
 export const textSelectable: Selectable<TextDoc> & DocLoader<TextDoc> = {
   type: 'text',
   ops: ['replace'],
@@ -579,7 +609,7 @@ export const textSelectable: Selectable<TextDoc> & DocLoader<TextDoc> = {
 
   fromMessages(container, messages) {
     if (!('message' in container)) {
-      return null;
+      return artifactFromMessages(container.artifact, messages);
     }
     const message = messages.find((one) => one.messageId === container.message);
     if (!message) {

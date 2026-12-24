@@ -79,11 +79,11 @@ test('S3: two shapes go with the prompt as cells of the diagram', async ({ brows
   await page.getByRole('menuitem', { name: 'Add selection to prompt' }).click();
   await expect(page.getByTestId('selection-attached')).toContainText('2 nodes');
 
-  await typeAndSend(page, 'rename to Primary DB and Cache sel-e2e-drawio');
+  await typeAndSend(page, 'rename to Primary DB and Cache sel-ask-drw');
   await expect
-    .poll(() => receivedPrompt('sel-e2e-drawio'), { timeout: 30_000 })
+    .poll(() => receivedPrompt('sel-ask-drw'), { timeout: 30_000 })
     .toContain('```selection');
-  const prompt = await receivedPrompt('sel-e2e-drawio');
+  const prompt = await receivedPrompt('sel-ask-drw');
   expect(prompt).toContain('selected: 2 nodes in drawio "architecture" v1');
   expect(prompt).toContain('- cell/pg "Postgres" at (160, 180) size 100x80');
   expect(prompt).toContain('- cell/redis "Redis"');
