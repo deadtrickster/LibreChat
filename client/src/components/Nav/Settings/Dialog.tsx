@@ -183,21 +183,7 @@ export default function SettingsDialog({
         >
           <div className="fixed inset-0 flex w-screen items-center justify-center p-4 data-[leave]:pointer-events-none motion-reduce:transition-none">
             <DialogPanel
-              ref={panelRef}
-              onKeyDown={(event) => {
-                /** Handle Escape inside the panel before document listeners (e.g. mobile drawer) see it. */
-                if (
-                  event.key === 'Escape' &&
-                  !event.defaultPrevented &&
-                  open &&
-                  event.target instanceof Node &&
-                  event.currentTarget.contains(event.target) &&
-                  !hasNestedOverlay(event.currentTarget)
-                ) {
-                  event.preventDefault();
-                  requestClose();
-                }
-              }}
+              data-testid="settings-dialog"
               className={cn(
                 DIALOG_FRAME_CLASSES,
                 'flex max-h-[85vh] w-full flex-col overflow-hidden',

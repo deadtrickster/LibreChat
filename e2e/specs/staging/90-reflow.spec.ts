@@ -356,7 +356,12 @@ async function readSessionControls(page: Page, named: string) {
 /** Settings at its About tab, where the Android app link is. Below 768 the tab list is the first
  *  screen and the tab opens its detail. */
 async function openAboutTab(page: Page) {
-  await page.getByTestId('nav-user').click();
+  const account = page.getByTestId('nav-user');
+  // Below the drawer breakpoint the account button lives in the closed sidebar.
+  if (!(await account.isVisible())) {
+    await page.getByTestId('header-open-sidebar-button').click();
+  }
+  await account.click();
   await page.getByTestId('nav-settings').click();
   await page.getByRole('tab', { name: 'About' }).click();
   await expect(page.getByTestId('about-android-app')).toBeVisible();
@@ -612,7 +617,7 @@ const FEATURES: Feature[] = [
     id: 'about-android-app',
     chat: 'elsewhere',
     arrange: openAboutTab,
-    surface: (page) => page.getByRole('dialog'),
+    surface: (page) => page.getByTestId('settings-dialog'),
   },
   {
     /* The session's picker and its two chips: one picker in the header that owns the session, one
