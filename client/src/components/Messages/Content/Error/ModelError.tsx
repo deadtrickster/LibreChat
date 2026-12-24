@@ -42,7 +42,15 @@ const UPSTREAM_COPY: Record<string, UpstreamCopy> = {
     named: 'com_error_upstream_unreachable',
     unnamed: 'com_error_upstream_unreachable_unknown',
   },
+  context_too_long: {
+    named: 'com_error_context_too_long',
+    unnamed: 'com_error_context_too_long',
+  },
 };
+
+/** How providers word a prompt over the window, for rows saved before the server said so. */
+const CONTEXT_MESSAGE =
+  /context[_ ]length[_ ]exceeded|maximum context length|context window|exceeds? the (?:available )?context|too many tokens|prompt is too long|input is too long/i;
 
 const STATUS_CODE: Record<number, string> = {
   401: 'invalid_key',
@@ -52,10 +60,18 @@ const STATUS_CODE: Record<number, string> = {
 };
 
 /** A payload from a server that classes the failure says so; an older one is read by status. */
-function upstreamReason(json: ErrorPayload, status?: number): string | undefined {
+export function upstreamReason(json: ErrorPayload, status?: number): string | undefined {
   const declared = readString(json, 'reason');
   if (declared != null && UPSTREAM_COPY[declared] != null) {
     return declared;
+  }
+  const words = readString(json, 'message');
+  if (
+    (status == null || status === 400 || status === 413) &&
+    words != null &&
+    CONTEXT_MESSAGE.test(words)
+  ) {
+    return 'context_too_long';
   }
   if (status != null) {
     return STATUS_CODE[status] ?? (status >= 500 ? 'provider_down' : undefined);
@@ -70,7 +86,7 @@ function upstreamReason(json: ErrorPayload, status?: number): string | undefined
  */
 export default function ModelError({ json, message }: ErrorRendererProps) {
   const localize = useLocalize();
-  const { provider: conversationProvider } = useErrorEndpoint(message);
+  const { provider: conversationProvider, userProvidesCredentials } = useErrorEndpoint(message);
   const errorKey = readString(json, 'code') ?? readString(json, 'type');
   const info = readString(json, 'info');
   /** `info` is an endpoint id on these payloads; the conversation's own provider is the fallback. */
@@ -110,24 +126,20 @@ export default function ModelError({ json, message }: ErrorRendererProps) {
   const copy = reason != null ? UPSTREAM_COPY[reason] : undefined;
   const detail = readString(json, 'message');
   const providerDetail = localize('com_error_details_provider');
-  if (copy != null) {
-    const values = { 0: provider, 1: status };
-    return (
-      <ErrorWithDetail
-        headline={provider != null ? localize(copy.named, values) : localize(copy.unnamed, values)}
-        detail={detail}
-        label={providerDetail}
-      />
-    );
-  }
-  /**
-   * Provider-neutral headline, matching the sentence the server persists as the failure's own
-   * text. The provider's own message rides along in `message` when the deployment lets provider
-   * text through: a gateway or proxy rejection explains itself there, and nothing generic can.
-   */
+  /** Plain words first; the status and the provider's text are details, never the headline. */
   const headline =
-    status != null
-      ? localize('com_error_upstream_model_status', { 0: status })
-      : localize('com_error_upstream_model');
-  return <ErrorWithDetail headline={headline} detail={detail} label={providerDetail} />;
+    copy == null
+      ? localize('com_error_upstream_model')
+      : provider != null
+        ? localize(copy.named, { 0: provider })
+        : localize(copy.unnamed);
+  return (
+    <ErrorWithDetail
+      headline={headline}
+      detail={detail}
+      status={status}
+      label={providerDetail}
+      userProvidesCredentials={userProvidesCredentials}
+    />
+  );
 }
