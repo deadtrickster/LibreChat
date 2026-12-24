@@ -46,6 +46,7 @@ const LANG_MAP: Record<string, string> = {
   cpp: 'cpp',
   h: 'c',
   hpp: 'cpp',
+  scad: 'openscad',
 };
 
 const FILENAME_MAP: Record<string, string> = {

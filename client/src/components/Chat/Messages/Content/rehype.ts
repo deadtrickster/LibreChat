@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import type { Plugin, PluggableList } from 'unified';
 import { importWithRecovery } from '~/lib/assets/lazy';
 import { langSubset } from '~/utils/languages';
+import { registerExtraLanguages } from '~/utils/highlightLanguages';
 
 export type RehypeModules = {
   rehypeKatex: Plugin;
@@ -26,7 +27,9 @@ export function loadRehypeModules(): Promise<RehypeModules> {
       import('katex/dist/contrib/copy-tex.js'),
     ]),
   )
-    .then(([katex, highlight]) => {
+    .then(async ([katex, highlight]) => {
+      const { lowlight } = await import('lowlight');
+      await registerExtraLanguages(lowlight);
       loaded = {
         rehypeKatex: katex.default as Plugin,
         rehypeHighlight: highlight.default as Plugin,
