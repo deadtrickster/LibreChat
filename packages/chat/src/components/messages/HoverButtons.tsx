@@ -1,11 +1,6 @@
 import React, { useState, useMemo, useCallback, useContext, memo } from 'react';
-import { Copy, Check, Trash2 } from 'lucide';
-import {
-  getSpeechText,
-  findMessageById,
-  isUserInitiatedCompaction,
-  isRetiredEndpoint,
-} from 'librechat-data-provider';
+import { Copy, Check, RotateCcw } from 'lucide';
+import { getSpeechText, findMessageById, isUserInitiatedCompaction } from 'librechat-data-provider';
 import {
   Button,
   EditIcon,
@@ -151,13 +146,9 @@ export const HoverButton: NamedExoticComponent<HoverButtonProps> = memo(
 HoverButton.displayName = 'HoverButton';
 
 type ToolbarIcons = Record<
-  'copy' | 'copied' | 'edit' | 'regenerate' | 'regenerating' | 'continue' | 'delete',
+  'copy' | 'copied' | 'edit' | 'regenerate' | 'resend' | 'continue',
   ReactNode
 >;
-
-/** The least time Regenerate stays turned and disabled after a click, so a fast start cannot be
- *  sent twice and the turn always completes. */
-const REGENERATE_HOLD = 1000;
 
 let toolbarIcons: ToolbarIcons | undefined;
 
@@ -175,12 +166,7 @@ function getToolbarIcons(): ToolbarIcons {
     copied: <MorphIcon icon={Check} size="1.1875rem" />,
     edit: <EditIcon size="19" />,
     regenerate: <RegenerateIcon size="19" />,
-    /** One full turn: `animate-spin` turns once a second, the length of the hold. */
-    regenerating: (
-      <span className="flex animate-spin motion-reduce:animate-none">
-        <RegenerateIcon size="19" />
-      </span>
-    ),
+    resend: <MorphIcon icon={RotateCcw} size="1.1875rem" />,
     continue: <ContinueIcon className="size-4.75" />,
   };
   return toolbarIcons;
@@ -380,11 +366,16 @@ const Toolbar: NamedExoticComponent<MessageToolbarProps> = memo(function Toolbar
 
   const { isCreatedByUser, error } = message;
   const isSubagentThreadReadOnly = conversation.subagentThread != null;
-  let deleteReason: string | undefined;
-  if (isSubagentThreadReadOnly || conversation.messageDeletionLocked)
-    deleteReason = localize('com_ui_delete_message_agent_thread');
-  else if (covered) deleteReason = localize('com_ui_delete_message_compacted');
-  const threadReadOnly = isSubagentThreadReadOnly || readOnly || retired;
+  /** A prompt re-runs in place: the same user message gets a new answer, so no copy of it is
+   *  saved. A chat's event row is nobody's prompt and never offers it. */
+  const isEventRow =
+    (message.metadata as { collabSystem?: unknown } | undefined)?.collabSystem != null;
+  const resendOffered =
+    isCreatedByUser === true &&
+    !isEventRow &&
+    !isEditing &&
+    !isSubagentThreadReadOnly &&
+    !hideEditButton;
   const icons = getToolbarIcons();
   const canFork =
     !retired &&
@@ -540,6 +531,18 @@ const Toolbar: NamedExoticComponent<MessageToolbarProps> = memo(function Toolbar
             dataTestId={isLast ? 'regenerate-generation-button' : undefined}
           />
         )}
+
+      {/* Resend: concealed, not unmounted, while a run is in flight, for the reason above. */}
+      {resendOffered && (
+        <HoverButton
+          onClick={regenerate}
+          title={localize('com_ui_resend_prompt')}
+          icon={icons.resend}
+          isLast={isLast}
+          concealed={isSubmitting || hasPendingTurn}
+          dataTestId="resend-prompt-button"
+        />
+      )}
 
       {/* Continue Button */}
       {!renderPlaygroundGap &&

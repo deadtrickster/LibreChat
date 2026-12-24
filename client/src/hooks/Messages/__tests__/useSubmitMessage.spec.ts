@@ -777,4 +777,59 @@ describe('useSubmitMessage', () => {
       );
     });
   });
+
+  describe('one send per tap', () => {
+    it('drops the same words sent again at once: a double tap is one prompt', () => {
+      ask.mockReturnValue(undefined);
+      const { result } = renderHook(() => useSubmitMessage());
+
+      act(() => {
+        result.current.submitMessage({ text: 'banana restaurant' });
+        result.current.submitMessage({ text: 'banana restaurant' });
+      });
+
+      expect(ask).toHaveBeenCalledTimes(1);
+    });
+
+    it('sends the same words again once the moment has passed', () => {
+      ask.mockReturnValue(undefined);
+      const now = jest.spyOn(Date, 'now').mockReturnValue(1_000_000);
+      const { result } = renderHook(() => useSubmitMessage());
+
+      act(() => {
+        result.current.submitMessage({ text: 'banana restaurant' });
+      });
+      now.mockReturnValue(1_000_000 + 60_000);
+      act(() => {
+        result.current.submitMessage({ text: 'banana restaurant' });
+      });
+      now.mockRestore();
+
+      expect(ask).toHaveBeenCalledTimes(2);
+    });
+
+    it('lets a refused send go out again at once', () => {
+      ask.mockReturnValueOnce(false).mockReturnValue(undefined);
+      const { result } = renderHook(() => useSubmitMessage());
+
+      act(() => {
+        result.current.submitMessage({ text: 'banana restaurant' });
+        result.current.submitMessage({ text: 'banana restaurant' });
+      });
+
+      expect(ask).toHaveBeenCalledTimes(2);
+    });
+
+    it('keeps different words apart', () => {
+      ask.mockReturnValue(undefined);
+      const { result } = renderHook(() => useSubmitMessage());
+
+      act(() => {
+        result.current.submitMessage({ text: 'first' });
+        result.current.submitMessage({ text: 'second' });
+      });
+
+      expect(ask).toHaveBeenCalledTimes(2);
+    });
+  });
 });

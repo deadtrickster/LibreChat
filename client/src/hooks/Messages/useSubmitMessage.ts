@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { v4 } from 'uuid';
 import { useSetAtom } from 'jotai';
 import { useQueryClient } from '@tanstack/react-query';
@@ -32,6 +32,9 @@ import { composerTextareaId } from '~/common';
 import store from '~/store';
 
 const INVITE_NOTICE_MS = 8_000;
+/** A second send of the same words this soon is the same tap delivered twice (a double tap, a
+ *  key repeat, Enter plus the button), not a new prompt: a deliberate re-run is Resend. */
+export const DUPLICATE_SUBMIT_MS = 2_000;
 
 export default function useSubmitMessage() {
   const { user } = useAuthContext();
@@ -61,6 +64,8 @@ export default function useSubmitMessage() {
   /** The line under the composer when a post the server refused leaves the chat. */
   const setTurnRefusal = useSetAtom(turnRefusalFamily(index));
 
+  const lastSubmitRef = useRef<{ key: string; at: number } | null>(null);
+
   const autoSendPrompts = useRecoilValue(store.autoSendPrompts);
   const setActivePrompt = useSetRecoilState(store.activePromptByIndex(index));
 
@@ -72,7 +77,7 @@ export default function useSubmitMessage() {
     return () => clearTimeout(timer);
   }, [inviteNotice]);
 
-  const submitMessage = useCallback(
+  const sendMessage = useCallback(
     (data?: {
       text: string;
       overrideFiles?: TMessage['files'];
@@ -119,6 +124,7 @@ export default function useSubmitMessage() {
           setFiles?.(new Map());
         }
         post(message).catch((error: unknown) => {
+          lastSubmitRef.current = null;
           setMessages((getMessages() ?? []).filter((m) => m.messageId !== message.messageId));
           methods.setValue('text', text);
           /** A post that never landed keeps its pictures in the composer too. */
@@ -326,6 +332,32 @@ export default function useSubmitMessage() {
       setFiles,
       setTurnRefusal,
     ],
+  );
+
+  /** Each tap sends once. A refused send leaves no mark, so the words it hands back go out again. */
+  const submitMessage = useCallback(
+    (data?: Parameters<typeof sendMessage>[0]) => {
+      /* Drains and recoveries carry their own request id and are deduplicated by it. */
+      const keyed =
+        data != null &&
+        data.overrideClientRequestId == null &&
+        data.overrideQueuedMessageOrigin == null;
+      if (keyed) {
+        const key = `${conversationId ?? ''}\u0000${data.text}\u0000${files?.size ?? 0}`;
+        const now = Date.now();
+        const last = lastSubmitRef.current;
+        if (last != null && last.key === key && now - last.at < DUPLICATE_SUBMIT_MS) {
+          return;
+        }
+        lastSubmitRef.current = { key, at: now };
+      }
+      const result = sendMessage(data);
+      if (keyed && result === false) {
+        lastSubmitRef.current = null;
+      }
+      return result;
+    },
+    [sendMessage, conversationId, files],
   );
 
   const submitPrompt = useCallback(
