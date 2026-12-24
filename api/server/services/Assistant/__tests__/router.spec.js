@@ -20,6 +20,7 @@ const logs = require('../logs');
 const handoffs = require('../handoff');
 const { createReminderService } = require('../service');
 const { createRouter } = require('../router');
+const { resetHomeTools } = require('../tools');
 
 let mongo;
 let ids;
@@ -33,6 +34,7 @@ function scripted(replies) {
     calls.push({
       messages: messages.map((m) => ({ ...m })),
       tools: (tools ?? []).map((t) => t.function.name),
+      raw: tools ?? [],
     });
     const next = replies.shift();
     if (!next) {
@@ -65,9 +67,30 @@ const mcp = async (_user, server, tool, args) => {
 const pushes = [];
 const push = () => ({ notifyUser: async (userId, input) => pushes.push({ userId, ...input }) });
 
+/* What each home server answers to tools/list. */
+const homeServers = {};
+const listed = [];
+const listTools = async (_user, server) => {
+  listed.push(server);
+  return homeServers[server] ?? [];
+};
+const lightTools = [
+  {
+    name: 'light_off',
+    description: 'Switch a light off.',
+    parameters: {
+      type: 'object',
+      properties: { device: { type: 'string' } },
+      required: ['device'],
+    },
+  },
+  { name: 'light_on', description: 'Switch a light on.', parameters: { type: 'object' } },
+  { name: 'light_status', description: 'Read lights.', parameters: { type: 'object' } },
+];
+
 function router(script) {
   const service = createReminderService({ now });
-  return createRouter({ service, now, complete: script.complete, mcp, push });
+  return createRouter({ service, now, complete: script.complete, mcp, push, listTools });
 }
 
 beforeAll(async () => {
@@ -87,6 +110,11 @@ beforeEach(async () => {
   mockSaved.length = 0;
   mcpCalls.length = 0;
   pushes.length = 0;
+  listed.length = 0;
+  for (const key of Object.keys(homeServers)) {
+    delete homeServers[key];
+  }
+  resetHomeTools();
   clock = Date.parse('2026-12-24T17:05:00Z');
   const User =
     mongoose.models.User ??
@@ -233,6 +261,71 @@ describe('tier 1', () => {
       expect.objectContaining({ type: 'reminder_for_other', forUserId: ids.kid.id }),
     ]);
     expect(await mongoose.models.AssistantReminder.countDocuments()).toBe(0);
+  });
+});
+
+describe('home', () => {
+  const homeOf = (raw) => raw.find((t) => t.function.name === 'home');
+
+  it('offers the device tools the home server lists, as an enum', async () => {
+    homeServers.home = lightTools;
+    const script = scripted([
+      toolCall('home', { tool: 'light_off', arguments: { device: 'kitchen' } }),
+      say('Kitchen light is off.'),
+    ]);
+    const out = await router(script).handle({
+      user: ids.mom,
+      text: 'switch off the kitchen light',
+      tz: 'Europe/Berlin',
+    });
+    expect(script.calls[0].tools).toContain('home');
+    const home = homeOf(script.calls[0].raw);
+    expect(home.function.parameters.properties.tool.enum).toEqual([
+      'light_off',
+      'light_on',
+      'light_status',
+    ]);
+    expect(home.function.description).toContain('light_off(device*): Switch a light off.');
+    expect(mcpCalls).toEqual([{ server: 'home', tool: 'light_off', args: { device: 'kitchen' } }]);
+    expect(out.actions).toEqual([{ type: 'home', tool: 'light_off' }]);
+  });
+
+  it('refuses a device tool name the server did not list', async () => {
+    homeServers.home = lightTools;
+    const script = scripted([toolCall('home', { tool: 'set_light' }), say('Sorry.')]);
+    await router(script).handle({ user: ids.mom, text: 'lights off', tz: 'Europe/Berlin' });
+    const last = script.calls[1].messages[script.calls[1].messages.length - 1];
+    expect(JSON.parse(last.content).error).toMatch(/no device tool set_light/);
+    expect(mcpCalls).toHaveLength(0);
+  });
+
+  it('keeps the confirm rule: a listed switch-on still needs a card', async () => {
+    homeServers.home = lightTools;
+    const script = scripted([toolCall('home', { tool: 'light_on' }), say('Use the Home chat.')]);
+    await router(script).handle({ user: ids.mom, text: 'lights on', tz: 'Europe/Berlin' });
+    const last = script.calls[1].messages[script.calls[1].messages.length - 1];
+    expect(JSON.parse(last.content).error).toMatch(/needs a confirmation card/);
+    expect(mcpCalls).toHaveLength(0);
+  });
+
+  it('leaves home out when the server lists nothing, and lists once per few minutes', async () => {
+    const script = scripted([say('one'), say('two')]);
+    const r = router(script);
+    await r.handle({ user: ids.mom, text: 'tell me a joke', tz: 'Europe/Berlin' });
+    expect(script.calls[0].tools).not.toContain('home');
+    homeServers.home = lightTools;
+    clock += 10_000;
+    await r.handle({ user: ids.mom, text: 'another one', tz: 'Europe/Berlin' });
+    expect(script.calls[1].tools).not.toContain('home');
+    expect(listed).toEqual(['home']);
+  });
+
+  it('asks the kids server for a kid, never the full one', async () => {
+    homeServers.home = lightTools;
+    const script = scripted([say('hi')]);
+    await router(script).handle({ user: ids.kid, text: 'hello there', tz: 'Europe/Berlin' });
+    expect(listed).toEqual(['home-kids']);
+    expect(script.calls[0].tools).not.toContain('home');
   });
 });
 

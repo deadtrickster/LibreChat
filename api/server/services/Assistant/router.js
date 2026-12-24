@@ -10,7 +10,7 @@ const logs = require('./logs');
 const handoffs = require('./handoff');
 const llm = require('./llm');
 const { matchTier0 } = require('./grammar');
-const { toolsFor, runTool } = require('./tools');
+const { toolsFor, toolNames, runTool, homeToolsFor } = require('./tools');
 const { effectiveSafety } = require('./safety');
 const { wallAt, wallToInstant } = require('./zoned');
 
@@ -117,6 +117,7 @@ function createRouter({
   push = () => require('~/server/services/Push'),
   memoryFor,
   recallFor,
+  listTools,
 } = {}) {
   async function tier0(match, ctx) {
     const L = LINES[match.lang] ?? LINES.en;
@@ -250,7 +251,11 @@ function createRouter({
   }
 
   async function tier1(ctx) {
-    const tools = toolsFor({ kid: ctx.kid, safety: ctx.safety, sessionPaired: ctx.sessionPaired });
+    const who = { kid: ctx.kid, safety: ctx.safety, sessionPaired: ctx.sessionPaired };
+    const homeTools = toolNames(who).includes('home')
+      ? await homeToolsFor({ ...ctx, now, listTools })
+      : [];
+    const tools = toolsFor({ ...who, homeTools });
     const allowed = new Set(tools.map((t) => t.function.name));
     const system = [{ role: 'system', content: SYSTEM }];
     if (ctx.kid) {
@@ -290,6 +295,7 @@ function createRouter({
           },
         }),
       memory: ctx.memory,
+      homeTools,
     };
     for (let round = 0; round < MAX_ROUNDS; round++) {
       const { message, ms } = await complete({
