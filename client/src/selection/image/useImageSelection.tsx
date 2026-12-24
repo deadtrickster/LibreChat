@@ -52,6 +52,9 @@ export function imageKeyOf(src: string, fileId?: string | null): string | null {
 
 /** Same origin only: a picture from elsewhere cannot be read back for the wand or a crop. */
 function readable(src: string): boolean {
+  if (!src) {
+    return false;
+  }
   try {
     const url = new URL(src, window.location.href);
     return url.origin === window.location.origin || url.protocol === 'blob:';
