@@ -114,6 +114,7 @@ export function useSelection(conversationId?: string | null) {
     entries,
     live,
     rev: data?.rev ?? 0,
+    textOnly: data?.textOnly === true,
     attached: attached && live.length > 0,
     setAttached,
     write,
