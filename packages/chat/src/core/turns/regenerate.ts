@@ -15,7 +15,11 @@ export const createRegenerate =
       message.isCreatedByUser === true ? undefined : message.messageId;
     const parentMessage = messages?.find((element) => element.messageId == parentMessageId);
 
-    if (parentMessage && parentMessage.isCreatedByUser) {
+    /* A chat's event row ("Kid switched the model: A → B") is stored user-side but is nobody's
+     * prompt: replaying it would send the notice to the model as the user's turn. */
+    const isEventRow =
+      (parentMessage?.metadata as { collabSystem?: unknown } | undefined)?.collabSystem != null;
+    if (parentMessage && parentMessage.isCreatedByUser && !isEventRow) {
       ask(
         { ...parentMessage },
         {
