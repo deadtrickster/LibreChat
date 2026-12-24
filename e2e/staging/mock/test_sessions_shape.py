@@ -109,6 +109,7 @@ def seeded_row(row):
         "remote_control": row["remote_control"],
         "last_activity_ms": row["last_activity_ms"],
         "open_cards": row["open_cards"],
+        "held": row["held"],
     }
 
 
@@ -130,6 +131,7 @@ class SessionRoutes(unittest.TestCase):
                 remote_control=expected["remote_control"],
                 last_activity_ms=expected["last_activity_ms"],
                 open_cards=expected["open_cards"],
+                held=expected["held"],
             )
             self.assertEqual(list(actual), list(expected), "the row's keys or their order differ")
             self.assertEqual(shape(actual), shape(expected))
@@ -211,6 +213,22 @@ class SessionRoutes(unittest.TestCase):
         status, body = call("/head/v1/sessions/s-never-seen/wake", "POST", body={})
         self.assertEqual(status, 404)
         self.assertEqual(body["error"]["code"], "not_in_store")
+
+    def test_a_held_row_names_its_holder_and_its_wake_is_refused(self):
+        rows = [seeded_row(row) for row in fixture_rows()]
+        rows[0]["held"] = True
+        rows[1]["held"] = {"box": "box3", "head": None, "pid": 77}
+        seed(rows)
+        _, listed = call("/head/v1/sessions")
+        held = {row["id"]: row["held"] for row in listed["sessions"]}
+        first = held[rows[0]["id"]]
+        self.assertEqual(list(first), ["box", "head", "pid", "since_ms"])
+        self.assertEqual((first["box"], first["head"]), ("box1", server.HEAD_WORKSPACE))
+        self.assertIsInstance(first["since_ms"], int)
+        second = held[rows[1]["id"]]
+        self.assertEqual((second["box"], second["head"], second["pid"]), ("box3", None, 77))
+        status, _ = call(f"/head/v1/sessions/{rows[0]['id']}/wake", "POST", body={})
+        self.assertEqual(status, 409)
 
     def test_a_reset_puts_the_store_and_the_model_list_back(self):
         rows = [seeded_row(row) for row in fixture_rows()]

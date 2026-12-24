@@ -42,7 +42,7 @@ jest.mock('react-i18next', () => ({
   }),
 }));
 
-import LetibotSessionsPanel from '../Sessions';
+import LetibotSessionsPanel, { heldTooltip, isHeldElsewhere } from '../Sessions';
 import { letibotSessionsUrl, letibotWakeUrl } from '~/data-provider/Letibot/sessions';
 
 const MINUTE = 60_000;
@@ -254,4 +254,54 @@ test('a short list has no filter', async () => {
   renderPanel([session()]);
   await screen.findByTestId('letibot-session-row');
   expect(screen.queryByTestId('letibot-sessions-filter')).toBeNull();
+});
+
+const HOLD = { box: 'box2', head: '/home/alex/projects/app', pid: 4242, since_ms: 1766412345678 };
+
+test('a held row says where it is held, names the head in its tooltip, and offers no Wake', async () => {
+  mockPost.mockReset();
+  renderPanel([
+    session({ id: 's-held', state: 'stopped', live: false, held: HOLD }),
+    session({ id: 's-asleep', state: 'stopped', live: false, held: null, title: 'Asleep one' }),
+  ]);
+
+  const rows = await screen.findAllByTestId('letibot-session-row');
+  const held = rows.find((row) => row.dataset.sessionId === 's-held') as HTMLElement;
+  const asleep = rows.find((row) => row.dataset.sessionId === 's-asleep') as HTMLElement;
+
+  expect(held).toHaveAttribute('data-held', 'true');
+  expect(within(held).getByTestId('letibot-session-held')).toHaveTextContent('Held on box2');
+  expect(within(held).getByTestId('letibot-session-held')).toHaveAttribute(
+    'title',
+    'Held by the head in /home/alex/projects/app (pid 4242)',
+  );
+  expect(within(held).queryByTestId('letibot-session-wake')).toBeNull();
+  expect(within(held).queryByRole('button')).toBeNull();
+  expect(within(held).queryByTestId('letibot-session-dot')).toBeNull();
+  expect(within(held).getByTestId('letibot-session-detail')).not.toHaveTextContent('Asleep');
+  fireEvent.click(within(held).getByText('Held on box2'));
+  expect(mockPost).not.toHaveBeenCalled();
+  expect(mockOpen).not.toHaveBeenCalled();
+
+  /* A row nobody holds keeps the Asleep ring and its Wake. */
+  expect(asleep).toHaveAttribute('data-held', 'false');
+  expect(within(asleep).getByTestId('letibot-session-dot')).toHaveClass('border');
+  expect(within(asleep).getByTestId('letibot-session-detail')).toHaveTextContent(/^Asleep/);
+  expect(within(asleep).getByTestId('letibot-session-wake')).toBeInTheDocument();
+});
+
+test('the hold reads its head when known, else the pid, and only a row not live is held', () => {
+  const localize = (key: string, vars?: Record<string, unknown>) =>
+    `${key}:${JSON.stringify(vars ?? {})}`;
+  const held = session({ live: false, held: HOLD });
+  expect(heldTooltip(held, localize as never)).toBe(
+    'com_ui_letibot_sessions_held_head:{"head":"/home/alex/projects/app","pid":4242}',
+  );
+  expect(
+    heldTooltip(session({ live: false, held: { ...HOLD, head: null } }), localize as never),
+  ).toBe('com_ui_letibot_sessions_held_pid:{"pid":4242}');
+  expect(heldTooltip(session({ held: null }), localize as never)).toBe('');
+  expect(isHeldElsewhere(held)).toBe(true);
+  expect(isHeldElsewhere(session({ live: true, held: HOLD }))).toBe(false);
+  expect(isHeldElsewhere(session({ live: false }))).toBe(false);
 });

@@ -61,6 +61,7 @@ const STOPPED = {
   remote_control: false,
   last_activity_ms: 1734567890000,
   open_cards: 0,
+  held: null,
 };
 
 const LIVE = {
@@ -75,6 +76,7 @@ const LIVE = {
   remote_control: true,
   last_activity_ms: 1734567990000,
   open_cards: 2,
+  held: null,
 };
 
 async function storeKey(value = { apiKey: USER_TOKEN }) {
@@ -204,6 +206,31 @@ describe('GET /api/letibot/sessions', () => {
     fetchMock.mockRejectedValue(new Error('connect ECONNREFUSED'));
     const res = await request(app).get(sessionsUrl()).expect(502);
     expect(res.body.error.code).toBe('unreachable');
+  });
+
+  test('a held row keeps its holder, and a malformed or absent hold reads null', async () => {
+    await storeKey();
+    const hold = {
+      box: 'box2',
+      head: '/home/alex/projects/app',
+      pid: 4242,
+      since_ms: 1766412345678,
+    };
+    headAnswers(200, {
+      sessions: [
+        { ...STOPPED, held: hold },
+        { ...STOPPED, id: 's-no-box', held: { pid: 1 } },
+        { ...STOPPED, id: 's-old-head', held: undefined },
+        { ...STOPPED, id: 's-headless', held: { box: 'box3', head: null, pid: 7, since_ms: 1 } },
+      ],
+    });
+    const res = await request(app).get(sessionsUrl()).expect(200);
+    expect(res.body.sessions.map((row) => row.held)).toEqual([
+      hold,
+      null,
+      null,
+      { box: 'box3', head: null, pid: 7, since_ms: 1 },
+    ]);
   });
 
   test('a row with an unknown state reads stopped and never live', async () => {

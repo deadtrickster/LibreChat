@@ -38,7 +38,7 @@ const STOPPED = {
   last_activity_ms: 1734567830000,
   open_cards: 0,
 };
-/** A session another machine holds: its wake is refused, and the row says so. */
+/** A session another machine holds: the list names its holder, so no wake is offered. */
 const HELD = {
   id: 's-switcher-held',
   title: 'Release notes',
@@ -133,7 +133,8 @@ test('the panel lists the sessions of every machine the head knows', async ({
       await expect(panel.getByRole('heading', { name: 'box2' })).toBeVisible();
       await expect(rowOf(panel, LIVE.id)).toContainText(LIVE.title);
       await expect(rowOf(panel, STOPPED.id)).toContainText(STOPPED.title);
-      await expect(rowOf(panel, HELD.id)).toContainText('Wake');
+      await expect(rowOf(panel, HELD.id)).toContainText('Held on box2');
+      await expect(rowOf(panel, HELD.id).getByTestId('letibot-session-wake')).toHaveCount(0);
       await shot(page, testInfo, `switcher-list-${viewport.width}x${viewport.height}-${theme}`);
     }
   }
@@ -176,7 +177,7 @@ test('waking a stored session opens its chat on its own model', async ({ browser
   await close(alex);
 });
 
-test('a session another machine holds refuses the wake and offers a retry', async ({
+test('a session another machine holds names its holder and offers no wake', async ({
   browser,
 }, testInfo) => {
   const alex = await open(browser, 'alex');
@@ -189,10 +190,16 @@ test('a session another machine holds refuses the wake and offers a retry', asyn
   for (const viewport of VIEWPORTS) {
     for (const theme of THEMES) {
       const panel = await openPanel(page, viewport, theme);
-      await rowOf(panel, HELD.id).click();
-      await expect(rowOf(panel, HELD.id)).toContainText('Held by another machine');
-      await expect(rowOf(panel, HELD.id).getByRole('button', { name: 'Retry' })).toBeVisible();
-      await shot(page, testInfo, `switcher-error-${viewport.width}x${viewport.height}-${theme}`);
+      const row = rowOf(panel, HELD.id);
+      await expect(row.getByTestId('letibot-session-held')).toHaveText('Held on box2');
+      await expect(row.getByTestId('letibot-session-held')).toHaveAttribute(
+        'title',
+        'Held by the head in /home/alex/projects/app (pid 4242)',
+      );
+      await expect(row.getByRole('button')).toHaveCount(0);
+      await row.getByTestId('letibot-session-held').click();
+      await expect(row.getByTestId('letibot-session-error')).toHaveCount(0);
+      await shot(page, testInfo, `switcher-held-${viewport.width}x${viewport.height}-${theme}`);
     }
   }
   expect(await wakeups(mock), 'a held session wakes nothing').toEqual([]);
