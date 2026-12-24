@@ -1,8 +1,10 @@
 /**
  * @jest-environment jsdom
  *
- * What a callee's own tool part adds to the native row: its wording wins over the name-derived
- * label, and its whole-call panel stands where the host's info body would.
+ * What a callee's own tool part adds to the native row: a sentence from the one phrase table — the
+ * family's words, present tense while it runs, past once it settled — and its whole-call panel
+ * where the host's info body would be. A tool no family covers falls back to `Used <Title>`,
+ * where the catalogue title outranks the fence's own words.
  */
 import React from 'react';
 import { fireEvent, render, screen } from '@testing-library/react';
@@ -64,7 +66,7 @@ function Host({
 }
 
 describe('a callee’s own tool part on the native row', () => {
-  it('says the callee’s label where the name alone says the tool', () => {
+  it('reads as the sentence of what the call did, in the family’s own words', () => {
     render(
       <Host>
         <ToolCall
@@ -78,11 +80,13 @@ describe('a callee’s own tool part on the native row', () => {
         />
       </Host>,
     );
-    expect(screen.getByTestId('progress-text')).toHaveTextContent('Delete the cache');
+    expect(screen.getByTestId('progress-text')).toHaveTextContent(
+      'Ran rm -rf /tmp/cache - removed',
+    );
     expect(screen.getByTestId('progress-text')).not.toHaveTextContent('com_ui_tool_name_code');
   });
 
-  it('falls back to the name-derived label when the callee’s label is blank', () => {
+  it('keeps a blank callee label out of the sentence', () => {
     render(
       <Host>
         <ToolCall
@@ -96,7 +100,7 @@ describe('a callee’s own tool part on the native row', () => {
         />
       </Host>,
     );
-    expect(screen.getByTestId('progress-text')).toHaveTextContent('com_ui_tool_name_code');
+    expect(screen.getByTestId('progress-text')).toHaveTextContent('Ran ls - x');
   });
 
   it('keeps a title from the part’s own rawName when the bridged name says nothing', () => {

@@ -99,6 +99,6 @@ describe('a sole call that drops its row on completion', () => {
 
     rerender(tree(true));
 
-    expect(region()).toHaveTextContent('com_ui_command_finished');
+    expect(region()).toHaveTextContent('Ran echo hi - hi');
   });
 });

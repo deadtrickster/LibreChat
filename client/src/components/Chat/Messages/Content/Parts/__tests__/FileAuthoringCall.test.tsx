@@ -97,7 +97,7 @@ describe('FileAuthoringCall', () => {
       />,
     );
 
-    expect(screen.getByTestId('progress-text')).toHaveTextContent('Creating SKILL.md');
+    expect(screen.getByTestId('progress-text')).toHaveTextContent('Writing skills/demo/SKILL.md…');
     expect(screen.getByTestId('code-window-header')).toHaveAttribute('data-language', 'SKILL.md');
     expect(screen.getByText(/Use this skill for testing/)).toBeInTheDocument();
   });
@@ -116,7 +116,7 @@ describe('FileAuthoringCall', () => {
       />,
     );
 
-    expect(screen.getByTestId('progress-text')).toHaveTextContent('Created SKILL.md');
+    expect(screen.getByTestId('progress-text')).toHaveTextContent('Wrote skills/demo/SKILL.md');
     expect(screen.getByTestId('code-window-header')).toHaveAttribute('data-language', 'SKILL.md');
     expect(screen.getByTestId('code-window-header')).toHaveAttribute(
       'data-label',
@@ -143,7 +143,7 @@ describe('FileAuthoringCall', () => {
       />,
     );
 
-    expect(screen.getByTestId('progress-text')).toHaveTextContent('Updated SKILL.md');
+    expect(screen.getByTestId('progress-text')).toHaveTextContent('Edited skills/demo/SKILL.md');
     expect(document.querySelector('.lucide-file-pen-line')).not.toBeNull();
   });
 
@@ -211,7 +211,7 @@ describe('FileAuthoringCall', () => {
       />,
     );
 
-    expect(screen.getByTestId('progress-text')).toHaveTextContent('Editing SKILL.md');
+    expect(screen.getByTestId('progress-text')).toHaveTextContent('Editing skills/demo/SKILL.md…');
     // An edit's preview is the shared card, not a code window of its own.
     expect(screen.getByTestId('file-diff')).toHaveAttribute(
       'data-file-path',
@@ -234,7 +234,7 @@ describe('FileAuthoringCall', () => {
       />,
     );
 
-    expect(screen.getByTestId('progress-text')).toHaveTextContent('Creating SKILL.md');
+    expect(screen.getByTestId('progress-text')).toHaveTextContent('Writing skills/demo/SKILL.md…');
     expect(screen.getByTestId('code-window-header')).toHaveAttribute('data-language', 'SKILL.md');
     expect(screen.getByText(/Streaming body so far/)).toBeInTheDocument();
   });

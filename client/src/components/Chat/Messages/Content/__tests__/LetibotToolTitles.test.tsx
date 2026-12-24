@@ -66,7 +66,7 @@ const ROWS: Array<{ id: string; part: TMessageContentParts; title: string }> = [
   {
     id: 'mcp',
     part: mapped('render_scad_mcp_cad', 'mcp__cad__render_scad', { source: 'cube' }, 'rendered'),
-    title: 'Render Scad',
+    title: 'Used Render Scad',
   },
   {
     id: 'read',
@@ -76,7 +76,7 @@ const ROWS: Array<{ id: string; part: TMessageContentParts; title: string }> = [
   {
     id: 'bash',
     part: mapped('bash_tool', 'bash', { command: 'ls -la' }, 'notes.txt\n'),
-    title: 'Ran command',
+    title: 'Ran ls -la - notes.txt',
   },
   {
     id: 'edit',
@@ -86,12 +86,12 @@ const ROWS: Array<{ id: string; part: TMessageContentParts; title: string }> = [
   {
     id: 'create',
     part: mapped('create_file', 'write', { path: 'new.txt' }, 'created'),
-    title: 'Created new.txt',
+    title: 'Wrote new.txt',
   },
   {
     id: 'search',
     part: mapped('brave_web_search', 'brave_web_search', {}, 'three results\n'),
-    title: 'Web Search',
+    title: 'Searched the web',
   },
   {
     id: 'labelled',
@@ -102,12 +102,12 @@ const ROWS: Array<{ id: string; part: TMessageContentParts; title: string }> = [
       'three results\n',
       'Searching the web for letibot',
     ),
-    title: 'Searching the web for letibot',
+    title: 'Searched the web',
   },
   {
     id: 'own-words',
     part: mapped('', 'mcp__cad__render_scad', {}, 'rendered'),
-    title: 'mcp__cad__render_scad',
+    title: 'Used mcp__cad__render_scad',
   },
   {
     id: 'read-v1',
@@ -122,7 +122,7 @@ const ROWS: Array<{ id: string; part: TMessageContentParts; title: string }> = [
   {
     id: 'bash-label',
     part: mapped('bash_tool', 'bash', {}, 'removed', 'Delete the cache', 'rm -rf /tmp/cache'),
-    title: 'Delete the cache',
+    title: 'Ran rm -rf /tmp/cache - removed',
   },
 ];
 
