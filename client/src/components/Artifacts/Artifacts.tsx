@@ -40,6 +40,7 @@ import { displayFilename } from '~/components/Chat/Messages/Content/Parts/attach
 import { useArtifactsContext, useShareContext, useMutationState } from '~/Providers';
 import { ARTIFACTS_SHEET_MAX_WIDTH } from '~/utils/breakpoints';
 import useArtifacts from '~/hooks/Artifacts/useArtifacts';
+import useArtifactsPaneRoom from '~/hooks/Artifacts/useArtifactsPaneRoom';
 import useScaledMaxWidth from '~/hooks/useScaledMaxWidth';
 import { useGetStartupConfig } from '~/data-provider';
 import { useFocusTrap, useLocalize } from '~/hooks';
@@ -329,6 +330,9 @@ export default function Artifacts() {
     prefersReducedMotion,
     releaseInlineStyles,
   ]);
+
+  /* The docked pane only: the sheet has its own trap and a window has no sidebar to fold. */
+  useArtifactsPaneRoom(!isMobile && !isUndocked && !isSharedConvo, closeArtifacts);
 
   const toggleUndock = useCallback(() => {
     if (isUndocked) {
