@@ -33,6 +33,8 @@ const SWIPE_MIN_PX = 40;
 
 /** The chat header ends at 3.25rem; the dock starts no higher than a little below it. */
 const HEADER_CLEAR_PX = 56;
+/** The header's own box plus the gap the island leaves under it, as `CardIsland` puts it. */
+const HEADER_GAP_PX = 4;
 /** However little is left, the title row and a line of the card stay visible. */
 const MIN_DOCK_HEIGHT_PX = 72;
 /** Between the island's pill and a dock that starts under it. */
@@ -74,15 +76,19 @@ function useDockMaxHeight(
       const island = islandShown
         ? document.querySelector<HTMLElement>('[data-testid="card-island"]')
         : null;
+      /* A banner above the app moves the header, and the island under it, down the pane: the line
+       * the dock starts below is read off the header itself when there is one on screen. */
+      const header = document.querySelector<HTMLElement>('[data-testid="chat-header"]');
+      const clear = header
+        ? Math.round(header.getBoundingClientRect().bottom) + HEADER_GAP_PX
+        : HEADER_CLEAR_PX;
       const taken =
         px(getComputedStyle(form).marginBottom) +
         px(ownStyle.marginTop) +
         px(ownStyle.marginBottom) +
         siblings().reduce((sum, el) => sum + outer(el), 0) +
         (island ? island.getBoundingClientRect().height + ISLAND_GAP_PX : 0);
-      setMaxHeight(
-        Math.max(Math.round(window.innerHeight - HEADER_CLEAR_PX - taken), MIN_DOCK_HEIGHT_PX),
-      );
+      setMaxHeight(Math.max(Math.round(window.innerHeight - clear - taken), MIN_DOCK_HEIGHT_PX));
     };
     measure();
     window.addEventListener('resize', measure);
