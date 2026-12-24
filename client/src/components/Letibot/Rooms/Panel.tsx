@@ -4,7 +4,9 @@ import { useAtom } from 'jotai';
 import { PanelContent, PanelHeader } from '~/components/ui';
 import { useLocalize } from '~/hooks';
 import type { TranslationKeys } from '~/hooks';
+import type { LetibotRoomMark } from '~/data-provider/Letibot/rooms';
 import {
+  applyRoomMark,
   DM_PAGE,
   DM_ROOM,
   letibotRoomsKey,
@@ -92,7 +94,12 @@ export default function LetibotRoomsPanel() {
     queryClient.invalidateQueries({ queryKey: ['letibotRoomMessages', endpoint] });
   }, [queryClient, endpoint]);
 
-  useLetibotRoomEvents(endpoint, true, refresh);
+  const mark = useCallback(
+    (event: LetibotRoomMark) => applyRoomMark(queryClient, endpoint, event),
+    [queryClient, endpoint],
+  );
+
+  useLetibotRoomEvents(endpoint, true, refresh, mark);
 
   const back = () => {
     if (open?.thread != null) {
