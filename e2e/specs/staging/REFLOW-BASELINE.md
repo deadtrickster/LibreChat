@@ -384,3 +384,21 @@ also named the sidebar's `letibot sessions` button; fixed in `125027db2f`, passi
 and `turn-refusal light` at 844x390 (its edit flow timed out; the targeted rerun died in the
 `beforeAll` above). The rc-30 full suite's own three (`18-fact-scope`, `29-dead-provider`,
 `14-card-dock`, each a timeout or a count that passes alone) are not this branch's.
+
+## Re-run on `sel-p11b-cad` — the CAD card rows (`cadp11b`)
+
+`image local/librechat-artifactd:cadp11b` (built from `208c4945f5`), fresh stack, spec filtered to
+the new feature: `E2E_REUSE=1 ~/bin/gate-slot.sh ~/r-cad/e2e.sh 90-reflow.spec.ts -g cad-card`.
+16 passed in 3.7 minutes (`~/e2e-reports/cadp11b-20261224-085432/results.json`), shots and contact
+sheets in `~/parity-shots/cadp11b/cad-card/` (`contact-light.png`, `contact-dark.png`): the bracket
+draws with four holes at every width, the toolbar folds to its menu at 844x390, and no tap target,
+focus ring or horizontal scroll check fails. Dark lays out as light.
+
+| feature | 320x640 | 375x667 | 390x844 | 768x1024 | 1024x768 | 1440x900 | 1920x1080 | 844x390 |
+|---|---|---|---|---|---|---|---|---|
+| cad-card light | pass | pass | pass | pass | pass | pass | pass | pass |
+| cad-card dark | pass | pass | pass | pass | pass | pass | pass | pass |
+
+The unfiltered 592-cell run was not completed here: it was stopped after the first 24 cells (the
+pre-existing phone `taps` failures make each failing cell's trace save take about two minutes).
+The other features' rows are unchanged from the sections above.
