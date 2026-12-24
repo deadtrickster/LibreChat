@@ -609,7 +609,7 @@ export const textSelectable: Selectable<TextDoc> & DocLoader<TextDoc> = {
 
   fromMessages(container, messages) {
     if (!('message' in container)) {
-      return artifactFromMessages(container.artifact, messages);
+      return 'artifact' in container ? artifactFromMessages(container.artifact, messages) : null;
     }
     const message = messages.find((one) => one.messageId === container.message);
     if (!message) {

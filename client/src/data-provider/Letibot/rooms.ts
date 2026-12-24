@@ -71,8 +71,6 @@ export type LetibotRoomMessage = {
   reactions?: LetibotReaction[];
   /** Present when the line is pinned in its room. */
   pinned?: { by: string; ms: number };
-  /** The line's own kind as said (`post`, `decision`, `blocker`…); a newer head only. */
-  say?: string;
 };
 
 /** One picture a room line carries, by the sha256 id of its bytes in the coordinator's store. */

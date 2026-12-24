@@ -810,7 +810,12 @@ export const drawioSelectable: Selectable<DrawioDoc> & DocLoader<DrawioDoc> = {
       .elements(doc)
       .filter((element) => {
         const { position, size } = element.props;
-        return element.kind === 'node' && position && size && inside(shape, [...position, ...size]);
+        return (
+          element.kind === 'node' &&
+          position &&
+          size &&
+          inside(shape, [position[0], position[1], size[0], size[1]])
+        );
       })
       .map((element) => element.ref);
   },
