@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { OpenIDIcon, useToastContext } from '@librechat/client';
-import { ErrorTypes, registerPage } from 'librechat-data-provider';
+import { ErrorTypes, apiBaseUrl, registerPage } from 'librechat-data-provider';
 import { useOutletContext, useSearchParams, useLocation } from 'react-router-dom';
 import type { TLoginLayoutContext } from '~/common';
 import type { TranslationKeys } from '~/hooks';
@@ -10,6 +10,8 @@ import SocialButton from '~/components/Auth/SocialButton';
 import { useAuthContext } from '~/hooks/AuthContext';
 import { useLocalize } from '~/hooks';
 import LoginForm from './LoginForm';
+
+const deviceLoginPage = () => `${apiBaseUrl()}/device-login`;
 
 interface LoginLocationState {
   redirect_to?: string;
@@ -122,6 +124,15 @@ function Login() {
           setError={setError}
         />
       )}
+      <p className="my-4 text-center">
+        <a
+          href={deviceLoginPage()}
+          data-testid="login-with-phone"
+          className="text-accent-primary hover:text-accent-primary-hover focus-visible:ring-accent-primary inline-flex min-h-10 items-center rounded-lg p-1 text-sm font-medium underline decoration-transparent outline-none hover:decoration-current focus-visible:ring-2"
+        >
+          {localize('com_auth_device_sign_in_with_phone')}
+        </a>
+      </p>
       {startupConfig?.registrationEnabled === true && (
         <p className="text-text-secondary my-4 text-center text-sm font-light">
           {' '}

@@ -91,6 +91,17 @@ const loadChatRoute = () =>
 const loadMarketplace = () =>
   importWithRecovery(() => import('./Marketplace')).then((m) => ({ Component: m.default }));
 
+/** Sign-in by code: the TV's page and the phone's confirm page, outside the signed-in shell. */
+const loadDeviceLogin = () =>
+  importWithRecovery(() => import('~/components/Auth/DeviceLogin')).then((m) => ({
+    Component: m.DeviceLoginScreen,
+  }));
+
+const loadActivate = () =>
+  importWithRecovery(() => import('~/components/Auth/DeviceLogin')).then((m) => ({
+    Component: m.ActivateScreen,
+  }));
+
 const baseEl = document.querySelector('base');
 const baseHref = baseEl?.getAttribute('href') || '/';
 
@@ -104,6 +115,16 @@ export const router = createBrowserRouter(
     {
       path: 'channels/link',
       element: <ChannelLinkRoute />,
+      errorElement: <RouteErrorBoundary />,
+    },
+    {
+      path: 'device-login',
+      lazy: loadDeviceLogin,
+      errorElement: <RouteErrorBoundary />,
+    },
+    {
+      path: 'activate',
+      lazy: loadActivate,
       errorElement: <RouteErrorBoundary />,
     },
     {
