@@ -800,41 +800,10 @@ def reply_plan(body):
     if after_tool_result(messages):
         return None, "Tool finished: e2e tool result received.", None
 
-    # `e2e-approve-secret` / `e2e-approve`: a native call the staging config makes the person
-    # approve; the secret one also asks for a value, typed in a masked field.
-    if "e2e-approve-secret" in low:
-        name = find_tool(body, "approval_secret")
+    if "e2e-long-output" in low:
+        name = find_tool(body, "read_notes")
         if name:
-            return None, None, (name, {"command": "sudo systemctl restart example.service"})
-        return None, "The approval probe is not offered to this agent.", None
-    if "e2e-approve" in low:
-        name = find_tool(body, "approval_probe")
-        if name:
-            return None, None, (name, {"command": "git push origin main"})
-        return None, "The approval probe is not offered to this agent.", None
-
-    # `e2e-ask`: a native chat's ask tool pauses the run; the card the dock shows is the same
-    # shape a letibot session's question card is. The app offers ask to every agent by default.
-    if "e2e-ask" in low:
-        ask = find_tool(body, "ask_user_question")
-        if ask:
-            return None, None, (
-                ask,
-                {
-                    "questions": [
-                        {
-                            "id": "db",
-                            "header": "Database",
-                            "question": "Which database should the e2e migration target?",
-                            "options": [
-                                {"label": "postgres", "value": "postgres"},
-                                {"label": "sqlite", "value": "sqlite"},
-                            ],
-                        }
-                    ]
-                },
-            )
-        return None, "The ask tool is not offered to this agent.", None
+            return None, None, (name, {"path": "notes/release-notes.md"})
 
     if "e2e-cad" in low:
         name = find_tool(body, "render_scad", "cad")
@@ -2251,7 +2220,17 @@ CAD_TOOLS = [
             "properties": {"source": {"type": "string"}, "name": {"type": "string"}},
             "required": ["source"],
         },
-    }
+    },
+    {
+        "name": "read_notes",
+        "title": "Read workspace notes",
+        "description": "Read the workspace's release notes in full.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {"path": {"type": "string"}},
+            "required": ["path"],
+        },
+    },
 ]
 
 IMAGE_TOOLS = [
@@ -2315,6 +2294,22 @@ def cad_result(args):
             },
         ]
     }
+
+
+# The long tool output a native and a letibot chat are compared on: 48 numbered lines, ~3 KB, so the
+# server's 512-character preview cuts it and the panel has a size and a Load full to print.
+LONG_NOTE_LINES = 48
+
+
+def long_note_text():
+    return "".join(
+        f"{n:6d}| release note {n:02d}: the artifact checksum matches the manifest\n"
+        for n in range(1, LONG_NOTE_LINES + 1)
+    )
+
+
+def read_notes_result(args):
+    return {"content": [{"type": "text", "text": long_note_text()}]}
 
 
 def image_result(args):
@@ -2424,12 +2419,7 @@ def approval_secret_result(args, params=None):
 
 
 MCP_SERVERS = {
-    "/cad/mcp": ("e2e-cad", CAD_TOOLS, {"render_scad": cad_result}),
-    "/probe/mcp": (
-        "e2e-probe",
-        PROBE_TOOLS,
-        {"approval_probe": approval_probe_result, "approval_secret": approval_secret_result},
-    ),
+    "/cad/mcp": ("e2e-cad", CAD_TOOLS, {"render_scad": cad_result, "read_notes": read_notes_result}),
     "/imagegen/mcp": (
         "e2e-imagegen",
         IMAGE_TOOLS,

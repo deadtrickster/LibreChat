@@ -130,6 +130,12 @@ export enum MessageContentTypes {
 export type PartMetadata = {
   /** Host-resolved execution identity for a saved subagent invocation. */
   subagentIdentity?: SubagentIdentity;
+  /** The call's args or output were bounded for display; the whole value loads on demand. */
+  truncated?: boolean;
+  /** Size in bytes of the call's full output, when the callee reports it. */
+  bytes?: number;
+  /** What resolves the whole call: a spill locator or a call id the host reads back. */
+  payloadRef?: string;
   progress?: number;
   /** The Responses run handed this call to its client, rather than a server executor. */
   clientToolCall?: true;

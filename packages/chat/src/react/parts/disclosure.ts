@@ -146,22 +146,20 @@ export function useToolContentRequest(active: boolean): void {
 /** A tool card's disclosure. The reader's explicit choice lives in the
  *  per-tool atom, so it survives the card remounting when a live batch
  *  regroups. Until they choose, the card follows `useToolAutoExpand` and
- *  closes again if a sole call's group gains a second call. */
-export function useToolExpansion(canExpand: boolean): readonly [boolean, (open: boolean) => void] {
+ *  closes again if a sole call's group gains a second call. A panel that
+ *  draws the part's own payload control passes `requestContent = false`:
+ *  the whole is read when the reader asks for it, not when the card opens. */
+export function useToolExpansion(
+  canExpand: boolean,
+  requestContent = true,
+): readonly [boolean, (update: SetStateAction<boolean | undefined>) => void] {
   const autoExpand = useToolAutoExpand();
   const report = useContext(DisclosureReportContext);
   const key = useContext(ToolDisclosureKeyContext);
   const [override, setOverride] = useAtom(useToolDisclosure());
   const expanded = override ?? (autoExpand && canExpand);
-  useToolContentRequest(expanded);
-  const setExpanded = useCallback(
-    (open: boolean) => {
-      setOverride(open);
-      report?.({ kind: 'tool', open, key });
-    },
-    [setOverride, report, key],
-  );
-  return [expanded, setExpanded] as const;
+  useToolContentRequest(requestContent && expanded);
+  return [expanded, setOverride] as const;
 }
 
 export type { ToolContentQuery };

@@ -325,6 +325,8 @@ export type {
   ReasoningDisclosures,
 } from './react/parts/disclosure';
 export { boundIntentLabel, getToolCallIntent, useToolCallIntent } from './react/parts/intent';
+export { ToolPayloadLoaderContext, useToolPayloadLoader } from './react/parts/payload';
+export type { ToolPayloadFull, ToolPayloadLoader } from './react/parts/payload';
 export { default as useFollowScroll } from './react/parts/useFollowScroll';
 export {
   needsRehype,

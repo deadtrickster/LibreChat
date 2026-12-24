@@ -4,8 +4,10 @@ import { ChatContext, MessageContext } from '@librechat/chat/react';
 import type { LetibotFileDiffContract, LetibotHunkContract } from 'librechat-data-provider';
 import LetibotMessage from '~/components/Chat/Messages/Content/LetibotMessage';
 
-/** The native row stands in as what it was given, so the test can see its output. */
+/** The native row stands in as what it was given, so the test can see its output; everything
+ *  else the package exports (the payload panel and its helpers) stays the real thing. */
 jest.mock('@librechat/chat/components', () => ({
+  ...jest.requireActual('@librechat/chat/components'),
   ToolCall: ({ name, output }: { name: string; output?: string | null }) => (
     <div data-testid="tool-call" data-name={name}>
       <span data-testid="tool-output">{output}</span>

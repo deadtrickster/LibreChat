@@ -271,6 +271,13 @@ export {
 export { default as LetibotNoReply, isSilentLetibotTurn } from './components/parts/LetibotNoReply';
 export { default as ToolCall } from './components/parts/ToolCall';
 export type { ToolCallProps } from './components/parts/ToolCall';
+export {
+  default as ToolPayload,
+  COLLAPSED_ARG_LINES,
+  argsText,
+  formatPayloadBytes,
+} from './components/parts/ToolPayload';
+export type { ToolPayloadProps } from './components/parts/ToolPayload';
 export { default as ProgressText } from './components/parts/ProgressText';
 export type { ProgressTextProps } from './components/parts/ProgressText';
 export { default as SubagentCall } from './components/parts/SubagentCall';

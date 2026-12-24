@@ -309,6 +309,37 @@ describe('withFullToolCall', () => {
       subagent_content: transcript,
     });
   });
+
+  it('drops the preview’s payload metadata, and keeps the marks the stored call itself carries', () => {
+    const part = previewPart({ truncated: true, bytes: 9_000, payloadRef: 'call_1' });
+    const merged = withFullToolCall(part as never, stored().tool_call);
+    const call = merged.tool_call as Record<string, unknown>;
+    expect(call.truncated).toBeUndefined();
+    expect(call.bytes).toBeUndefined();
+    expect(call.payloadRef).toBeUndefined();
+
+    // A remote session's fence marks its own cut on the stored call: loading the part keeps it.
+    const fence = stored({
+      args: '{"path":"big.txt"',
+      output: 'one line',
+      truncated: true,
+      bytes: 10_900,
+      payloadRef: 'call_1',
+      argsTruncated: true,
+      outputTruncated: true,
+    });
+    const kept = withFullToolCall(
+      previewPart({ args: '{"path":"big.txt"', output: 'one line' }) as never,
+      fence.tool_call,
+    );
+    expect(kept.tool_call).toMatchObject({
+      truncated: true,
+      bytes: 10_900,
+      payloadRef: 'call_1',
+      outputTruncated: true,
+      argsTruncated: true,
+    });
+  });
 });
 
 describe('task-authorized tool preview loading', () => {

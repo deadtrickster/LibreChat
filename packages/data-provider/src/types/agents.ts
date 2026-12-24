@@ -141,6 +141,12 @@ export namespace Agents {
         generationId?: string;
       };
     };
+    /** The part carries a preview of a longer payload (see `PartMetadata.truncated`). */
+    truncated?: boolean;
+    /** Bytes of the whole output the preview stands for (see `PartMetadata.bytes`). */
+    bytes?: number;
+    /** What reads the whole call back (see `PartMetadata.payloadRef`). */
+    payloadRef?: string;
     /** The server sent a bounded preview of `output`; the full value loads on demand. */
     outputTruncated?: true;
     /** Length of the full `output` in UTF-16 code units, present with `outputTruncated`. */

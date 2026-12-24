@@ -94,6 +94,10 @@ interface StoredToolCall extends ToolCallPreviewMarkers {
   runStepStatus?: unknown;
   output?: unknown;
   args?: unknown;
+  /** The union's payload metadata: a preview stands for a whole that is readable back. */
+  truncated?: unknown;
+  bytes?: unknown;
+  payloadRef?: unknown;
   approval?: unknown;
   subagent_content?: unknown;
   subagentAttachmentCalls?: Agents.SubagentAttachmentCall[];
@@ -789,6 +793,15 @@ export function previewToolCall<T extends StoredToolCall>(
     if (childCalls != null && childCalls.length > 0) {
       next.subagentAttachmentCalls = childCalls;
     }
+  }
+  /* The union's own words for the same fact: this part is a preview of a whole the host can read
+     back by `payloadRef` (the stored call, in full), and `bytes` is how large that output is. */
+  next.truncated = true;
+  if (outputPreview !== output) {
+    next.bytes = Buffer.byteLength(output, 'utf-8');
+  }
+  if (typeof toolCall.payloadRef !== 'string' || toolCall.payloadRef === '') {
+    next.payloadRef = typeof toolCall.id === 'string' ? toolCall.id : '';
   }
   if (revision !== '') {
     next.previewRevision = revision;
