@@ -108,11 +108,9 @@ const loadChatRoute = () =>
 const loadMarketplace = () =>
   importWithRecovery(() => import('./MarketplaceV2')).then((m) => ({ Component: m.default }));
 
-/** The quick voice sheet the Android app opens over other apps; no sidebar, no chat shell. */
-const loadVoiceSheet = () =>
-  importWithRecovery(() => import('~/components/Assistant/VoiceSheet')).then((m) => ({
-    Component: m.default,
-  }));
+/** The living-room TV screen: its own sign-in by code, so it sits outside `AuthLayout`. */
+const loadTv = () =>
+  importWithRecovery(() => import('~/tv')).then((m) => ({ Component: m.default }));
 
 const baseEl = document.querySelector('base');
 const baseHref = baseEl?.getAttribute('href') || '/';
@@ -163,13 +161,8 @@ export const router = createBrowserRouter(
       errorElement: <RouteErrorBoundary />,
     },
     {
-      path: 'device-login',
-      lazy: loadDeviceLogin,
-      errorElement: <RouteErrorBoundary />,
-    },
-    {
-      path: 'activate',
-      lazy: loadActivate,
+      path: 'tv/*',
+      lazy: loadTv,
       errorElement: <RouteErrorBoundary />,
     },
     {
