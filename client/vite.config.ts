@@ -233,7 +233,15 @@ export default defineConfig(({ command }) => ({
       manifest: {
         name: 'letichat',
         short_name: 'letichat',
+        description: 'letichat - a chat application for AI models and agents, based on LibreChat',
         display: 'standalone',
+        /** An installed app takes shares like the Android shell does: into the composer of a new
+         *  chat, never sent (`useQueryParams` joins the three into the prompt). */
+        share_target: {
+          action: 'c/new',
+          method: 'GET',
+          params: { title: 'share_title', text: 'share_text', url: 'share_url' },
+        },
         background_color: '#000000',
         theme_color: '#171717',
         icons: [

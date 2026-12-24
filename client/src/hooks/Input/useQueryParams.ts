@@ -62,6 +62,20 @@ import store from '~/store';
 
 const PROJECT_ID_SEARCH_PARAM = 'projectId';
 
+/** The installed app's share target (`share_target` in the web manifest) names these. */
+const SHARE_PARAMS = ['share_title', 'share_text', 'share_url'] as const;
+
+/** One prompt from a share, as the Android shell joins it: a title the text already holds and
+ *  a link the text already holds are not repeated. */
+export function sharedPrompt(get: (name: string) => string | null | undefined): string {
+  const title = get('share_title')?.trim() ?? '';
+  const text = get('share_text')?.trim() ?? '';
+  const url = get('share_url')?.trim() ?? '';
+  return [title !== '' && !text.includes(title) ? title : '', text, !text.includes(url) ? url : '']
+    .filter((part) => part !== '')
+    .join('\n');
+}
+
 /** What the history observer reports while a submission waits for the history to settle. */
 const HISTORY_SETTLING_PROPS: Array<'status' | 'fetchStatus' | 'dataUpdatedAt'> = [
   'status',
@@ -346,10 +360,12 @@ export default function useQueryParams({
   useEffect(() => {
     const identityChanged = previousRequestIdentityRef.current !== requestIdentity;
     previousRequestIdentityRef.current = requestIdentity;
-    const prompt = searchParams.get('prompt') || searchParams.get('q');
-    const hasMcp = searchParams.has(MCP_SEARCH_PARAM);
-    if (identityChanged && (prompt || hasMcp)) {
-      /** Project rewrites retain this identity; a new prompt or MCP URL starts a separate request. */
+    const prompt =
+      searchParams.get('prompt') ||
+      searchParams.get('q') ||
+      sharedPrompt((name) => searchParams.get(name));
+    if (identityChanged && prompt) {
+      /** Project rewrites retain this identity; a new prompt URL starts a separate request. */
       if (settingsTimeoutRef.current) {
         clearTimeout(settingsTimeoutRef.current);
         settingsTimeoutRef.current = null;
@@ -805,11 +821,13 @@ export default function useQueryParams({
       });
 
       // Support both 'prompt' and 'q' as query parameters, with 'prompt' taking precedence
-      const decodedPrompt = queryParams.prompt || queryParams.q || '';
+      const decodedPrompt =
+        queryParams.prompt || queryParams.q || sharedPrompt((name) => queryParams[name]);
       const shouldAutoSubmit = queryParams.submit?.toLowerCase() === 'true';
       const requestedMcp = parseMcpQueryParam(searchParams);
       delete queryParams.prompt;
       delete queryParams.q;
+      SHARE_PARAMS.forEach((name) => delete queryParams[name]);
       delete queryParams.submit;
       delete queryParams[PROJECT_ID_SEARCH_PARAM];
       delete queryParams[MCP_SEARCH_PARAM];
@@ -856,10 +874,14 @@ export default function useQueryParams({
         promptTextRef.current = decodedPrompt;
         onBeforePrompt?.();
         methods.setValue('text', decodedPrompt, { shouldValidate: true });
-        if (!hasOpenPopup()) {
-          textAreaRef.current.focus();
-          textAreaRef.current.setSelectionRange(decodedPrompt.length, decodedPrompt.length);
-        }
+        const box = textAreaRef.current;
+        box.focus();
+        box.setSelectionRange(decodedPrompt.length, decodedPrompt.length);
+        /* A long share starts with its subject or link: show that, not the last lines. The
+           caret stays at the end, so typing still adds to it and scrolls there. */
+        requestAnimationFrame(() => {
+          box.scrollTop = 0;
+        });
       }
 
       const startupConfig = queryClient.getQueryData<TStartupConfig>(startupConfigKey(true));
