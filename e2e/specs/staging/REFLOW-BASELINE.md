@@ -525,43 +525,53 @@ How this run was made: staging state `librechat-staging-r728p9` on 3600/3601, `u
 v0.8.9-31-r728p9b`, `seed.sh`, the approval and card specs, then `~/r-p9/reflow.sh` with
 `-g approval-|dock-1-card|dock-12-options|dock-collapsed|card-line` and `E2E_REUSE=1`.
 
-# Reflow gate: rooms-plus (`v0.8.9-plus2`)
+## rc-32 gate (`v0.8.9-32`, rc-31 plus twenty-one folds)
 
-The rows rooms-plus added, rerun on the image with live marks: `dock-advice` (the guard verdict on
-an approval card in the dock), `rooms-marks` (a room with refs, reactions, a pin and a filed
-reply), `rooms-pins-open` (the pins strip opened to two pins), `rooms-file` (the filing form open
-under a line), `rooms-search` (search with hits), `rooms-capability` (People rows with capability
-chips) and `boards-capability` (Boards rows with capability chips). Live marks change no layout:
-they write the same reactions, pin mark and strip rows a reread would.
+Image `bb6d7a29` from `8e5ff26e23`. Later commits change specs only. The full staging suite ran on a
+wiped stack with the reflow gate inside it: 1818 tests in 2.5 hours, 1782 passed, 35 failed, 1
+skipped. Report `~/e2e-reports/v0.8.9-32-20261224-072724`, shots and contact sheets
+`~/parity-shots/rc32`. The reflow table holds 34 seats with 68 rows at 8 viewports in both themes,
+1088 cells.
 
-| feature | 320x640 | 375x667 | 390x844 | 768x1024 | 1024x768 | 1440x900 | 1920x1080 | 844x390 |
-|---|---|---|---|---|---|---|---|---|
-| dock-advice light | pass | pass | pass | pass | pass | pass | pass | pass |
-| dock-advice dark | pass | pass | pass | pass | pass | pass | pass | pass |
-| rooms-marks light | pass | pass | pass | pass | pass | pass | pass | pass |
-| rooms-marks dark | pass | pass | pass | pass | pass | pass | pass | pass |
-| rooms-pins-open light | pass | pass | pass | pass | pass | pass | pass | pass |
-| rooms-pins-open dark | pass | pass | pass | pass | pass | pass | pass | pass |
-| rooms-file light | pass | pass | pass | pass | pass | pass | pass | pass |
-| rooms-file dark | pass | pass | pass | pass | pass | pass | pass | pass |
-| rooms-search light | pass | pass | pass | pass | pass | pass | pass | pass |
-| rooms-search dark | pass | pass | pass | pass | pass | pass | pass | pass |
-| rooms-capability light | pass | pass | pass | pass | pass | pass | pass | pass |
-| rooms-capability dark | pass | pass | pass | pass | pass | pass | pass | pass |
-| boards-capability light | pass | pass | pass | pass | pass | pass | pass | pass |
-| boards-capability dark | pass | pass | pass | pass | pass | pass | pass | pass |
+The 35 reds:
 
-112 tests, 112 passed. Sheets: `~/parity-shots/plus2/reflow/<feature>/contact-<theme>.png` (14
-sheets, 112 shots).
+- 20 are rc-31's baseline phone taps: `dock-0-cards` (composer and artifact buttons), `mermaid`
+  and `mermaid-selected` (header and zoom buttons at 28px), and `stl-stage` at 320 (download 33px).
+  The tool rows now pass: a row is 40px tall to the finger on a phone.
+- 6 are `md-tool-row` at 320/375/390. The note renders as a document, and its code block's run,
+  download and copy buttons are 30px. Those buttons are fixed on the P2 branch, which goes into -33.
+- 3 were specs that read the old tree: `50-long-turn` looked for `letibot-notice` where the shared
+  notice is `notice`, and `34-subagent-board-drawers` expected the header chip to stay after the
+  panel opened, where the header now folds on its own width. Both are fixed in `0c7d7d4a21` and
+  pass, 4/4 with `91-ux-polish`'s empty My Files state, on a fresh stack
+  (`~/e2e-reports/v0.8.9-32-20261224-100620`).
+- 6 were load and stack-state timeouts (`about-android-app` 1024, `mcp-app-card` 1440,
+  `dock-cyrillic` and `game-app-view` 1920, `turn-refusal` 844x390 in both themes). All 6 pass alone
+  on a fresh stack.
 
-What the shots show: no sideways scroll and nothing outside the viewport; dark reads like light
-(chips, reaction pills and the strip keep their contrast). On phones the strip and the reaction row
-stay inside the panel, and a long Cyrillic pin truncates with an ellipsis before the unpin and count
-buttons. `rooms-capability` at 320 and 375 truncates a seat's second line and keeps its chip whole.
-At 844x390 the room panel is short: the first line scrolls under the strip and the composer takes
-about a third of the height. The chat column beside it has the card island over its title row, the
-same in every 844x390 row of this run.
+The first reflow run on the image before the last fixes found four rows that the fixes cover:
+`md-tool-row` drew the payload panel's source instead of the rendered note, `header` showed one
+letter per session chip at 1440 and 1920 once the priority chip made four, the phone header's new
+chat and overflow buttons were 36px, and the About credit link was 32px tall.
 
-How this run was made: staging state `librechat-staging-plus2` on 3856/3857, spec 43 first with
-`E2E_KEEP=1`, then `90-reflow.spec.ts` with `--grep` on the seven ids and `E2E_REUSE=1`, both
-through `gate-slot.sh`; table from `baseline.py`, sheets from `contact.py`.
+## rc-34c gate (`v0.8.9-34c`, -34a plus seven folds)
+
+Image from `50366f4a53`. No new red cell: every red below is red on `v0.8.9-34a` too, rerun there on a
+fresh stack with -34a specs.
+
+- `header` at 320x640: the chat title is 32px, under 40. Same 32px on -34a. It passed on rc-32, so
+  rc-33's title-first truncation is the likely cause.
+- `diff-card` and `media-files` at 320x640 and 1440x900: the surface never shows
+  (`letibot-tool-diffs`, `tool-attachments`). Same on -34a. Left out of the later runs.
+- `dock-0-cards` at 320x640 is rc-30's baseline phone taps cell. `brand-empty-chat` (92) at the three
+  phones is the same 36px composer button, and is red on the brand branch alone too.
+
+The 90-reflow hook builds 19 chats in `beforeAll`. A failed test restarts the worker and runs the
+hook again. Under a load of 15-30 the hook timed out after a few restarts and skipped the rest of
+the file, on -34a as well. So the reflow ran one viewport per run, with the rows known red on -34a
+left out after their first measurement: every row at 320x640 (150 pass), 1024x768 (160/160) and
+844x390 (160/160), and the rows the folds touch (rooms, boards, notices, the model picker,
+session-picker, session-chips-failed) at 375, 390, 768, 1440 and 1920 (50/50 each) and at
+884x1104 (22/22). Not run this time: the other rows at those six viewports, and the phone
+`mermaid`, `mermaid-selected` and `stl-stage` cells. `93-reflow-trash` (36) and
+`94-reflow-device-login` (90) passed in the full suite.
