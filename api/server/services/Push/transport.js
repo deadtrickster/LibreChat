@@ -26,7 +26,11 @@ async function sendPush({ endpoint, headers, body }, { allowedAddresses = [] } =
   applySSRFSafeAgentIfDirect(config, endpoint, allowedAddresses);
   try {
     const response = await axios.request(config);
-    return { status: response.status };
+    const ok = response.status >= 200 && response.status < 300;
+    /* A refusal's body says why; the caller caps it before logging. */
+    const body =
+      !ok && typeof response.data === 'string' ? response.data.slice(0, 1000) : undefined;
+    return { status: response.status, body };
   } catch (error) {
     return { status: 0, error: error?.code ?? error?.message };
   }

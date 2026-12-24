@@ -354,6 +354,27 @@ describe('createPushService — notifyUser fan-out', () => {
     expect(logged).not.toContain(keys.p256dh);
     expect(logged).not.toContain(keys.auth);
   });
+
+  it('logs the status and the refusal body, capped, with the endpoint taken out', async () => {
+    const warn = jest.fn();
+    const memory = memoryStore([subscription(ENDPOINT)]);
+    const service = createPushService({
+      store: memory.store,
+      vapid: VAPID,
+      send: async () => ({
+        status: 403,
+        body: `invalid JWT for ${ENDPOINT}\n` + 'x'.repeat(500),
+      }),
+      logger: { warn },
+    });
+
+    await service.notifyUser(USER, { kind: 'card', title: 't', body: 'b' });
+
+    const line = String(warn.mock.calls[0][0]);
+    expect(line).toContain('status 403 - invalid JWT for <endpoint> xxx');
+    expect(line).not.toContain('fcm.googleapis.com');
+    expect(line.split(' - ')[1]).toHaveLength(200);
+  });
 });
 
 describe('createPushService — per-kind preferences', () => {
