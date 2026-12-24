@@ -5,7 +5,8 @@
  */
 import { useAtomValue } from 'jotai';
 import { LETIBOT_ENDPOINT } from 'librechat-data-provider';
-import { letibotOpenCardsAtom } from '~/components/Letibot/state';
+import { letibotIslandDismissedAtom, letibotOpenCardsAtom } from '~/components/Letibot/state';
+import { islandTargetOf } from '~/components/Letibot/CardIsland';
 import { useLetibotCards } from '~/components/Letibot/useLetibotCards';
 import CardDock from '~/components/Chat/Messages/Content/Card/CardDock';
 import { useNativeCards } from '~/components/Chat/Messages/Content/Card/useNativeCards';
@@ -31,11 +32,11 @@ export default function CardDockHost({
   const isLetibot = endpoint === LETIBOT_ENDPOINT;
   const letibotActive = isLetibot && !!conversationId && !!model;
   const openCards = useAtomValue(letibotOpenCardsAtom);
-  /* Cards waiting in another conversation raise the island under the header, over a tall dock's
-   * top on a phone: its height is taken out of the dock's while it shows. */
-  const islandShown = openCards.conversations.some(
-    (entry) => entry.conversationId !== conversationId,
-  );
+  const islandDismissed = useAtomValue(letibotIslandDismissedAtom);
+  /* The island sits under the header, over a tall dock's top on a phone: its height comes out of
+   * the dock's on the same render that draws or removes it. */
+  const islandShown =
+    islandTargetOf(openCards.conversations, conversationId, islandDismissed) != null;
   const remote = useLetibotCards({
     endpoint,
     model,

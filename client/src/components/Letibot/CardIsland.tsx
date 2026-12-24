@@ -1,8 +1,7 @@
-import { useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { useAtomValue } from 'jotai';
+import { useAtom, useAtomValue } from 'jotai';
 import type { LetibotOpenConversation } from 'librechat-data-provider';
-import { letibotOpenCardsAtom } from './state';
+import { letibotIslandDismissedAtom, letibotOpenCardsAtom } from './state';
 import { setLetibotCardsHidden } from './storage';
 
 /** The conversation the route shows, or null on any other page. */
@@ -15,6 +14,18 @@ export function conversationIdFromPath(pathname: string): string | null {
 const signatureOf = (conversation: LetibotOpenConversation): string =>
   `${conversation.conversationId}:${conversation.req_ids.join(',')}`;
 
+/** The conversation the island points at while `current` is on screen, or undefined: no island. */
+export function islandTargetOf(
+  conversations: LetibotOpenConversation[],
+  current: string | null | undefined,
+  dismissed: string[],
+): LetibotOpenConversation | undefined {
+  return conversations.find(
+    (conversation) =>
+      conversation.conversationId !== current && !dismissed.includes(signatureOf(conversation)),
+  );
+}
+
 /**
  * A small pill when cards wait in a conversation other than the one on screen. Clicking opens
  * that conversation with its dock shown; dismissing holds until a new card arrives there.
@@ -23,11 +34,13 @@ export default function LetibotCardIsland() {
   const { conversations } = useAtomValue(letibotOpenCardsAtom);
   const location = useLocation();
   const navigate = useNavigate();
-  const [dismissed, setDismissed] = useState<string[]>([]);
+  const [dismissed, setDismissed] = useAtom(letibotIslandDismissedAtom);
 
-  const current = conversationIdFromPath(location.pathname);
-  const waiting = conversations.filter((conversation) => conversation.conversationId !== current);
-  const target = waiting.find((conversation) => !dismissed.includes(signatureOf(conversation)));
+  const target = islandTargetOf(
+    conversations,
+    conversationIdFromPath(location.pathname),
+    dismissed,
+  );
   if (!target) {
     return null;
   }
@@ -44,6 +57,7 @@ export default function LetibotCardIsland() {
        column (z-10) stay under the island. From md the pill is centred, as wide as its text. */
     <div
       data-testid="card-island"
+      data-conversation-id={target.conversationId}
       className="pointer-events-none fixed inset-x-0 top-[3.5rem] z-[15] flex px-3 md:justify-center md:px-4"
     >
       <div className="border-border-medium bg-surface-secondary text-text-primary pointer-events-auto flex w-full min-w-0 items-center gap-1.5 rounded-full border py-1.5 ps-3 pe-1.5 text-sm shadow-md md:w-auto">

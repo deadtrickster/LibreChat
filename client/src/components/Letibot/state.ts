@@ -8,6 +8,12 @@ import type { LetibotOpenCards } from 'librechat-data-provider';
  */
 export const letibotOpenCardsAtom = atom<LetibotOpenCards>({ total: 0, conversations: [] });
 
+/**
+ * The island's dismissals, by card set: shared so the dock counts the island exactly when it is
+ * drawn. A new card in a dismissed conversation makes a new signature and raises it again.
+ */
+export const letibotIslandDismissedAtom = atom<string[]>([]);
+
 /** A notice fence that arrived in a streaming message, for that conversation's banner to look again. */
 export type LetibotNoticeArrival = { conversationId: string; at: number };
 

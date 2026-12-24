@@ -90,8 +90,8 @@ const mockFormBody = { runs: 0 };
  * The form calls this hook once per render and, in this tree, nothing else does, so the count is
  * how many times the form's own body ran: its props, its state, or any cache it subscribes to.
  */
-jest.mock('~/hooks/Input/useAskAnswerMode', () => {
-  const actual = jest.requireActual('~/hooks/Input/useAskAnswerMode');
+jest.mock('~/hooks/Input/useComposerRestore', () => {
+  const actual = jest.requireActual('~/hooks/Input/useComposerRestore');
   return {
     __esModule: true,
     ...actual,

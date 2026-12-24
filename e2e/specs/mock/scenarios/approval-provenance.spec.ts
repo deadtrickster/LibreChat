@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
 import {
   uniqueLabel,
+  cardChoice,
   startApproval,
   submitAndCapture,
   clearApprovalInvocations,
@@ -30,16 +31,11 @@ test.describe('Tool approval provenance', () => {
       await page.goto(`${NEW_CHAT_PATH}?agent_id=${encodeURIComponent(agentId)}`, {
         timeout: 10000,
       });
-      const card = await startApproval(page, label);
+      const panel = await startApproval(page, label);
 
-      await card.getByRole('button', { name: 'Edit' }).click();
-      await card
-        .getByRole('textbox', { name: 'Edit' })
-        .fill(JSON.stringify({ value: editedValue }));
-      const { body, response } = await submitAndCapture(
-        page,
-        card.getByRole('button', { name: 'Submit' }),
-      );
+      await cardChoice(panel, 'Edit').click();
+      await panel.getByTestId('card-edit-input').fill(JSON.stringify({ value: editedValue }));
+      const { body, response } = await submitAndCapture(page, panel.getByTestId('card-edit-send'));
       expect((await response.json()).status).toBe('resuming');
       const conversationId = body.conversationId ?? '';
       expect(conversationId).not.toBe('');

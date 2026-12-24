@@ -596,6 +596,11 @@ type Feature = {
   live?: boolean;
   /** The mock's state before the page opens: open cards per seat, every other seat empty. */
   cards?: Record<string, Card[]>;
+  /**
+   * The chat whose waiting cards the island shows. Rows without one run with the island down: a
+   * card left waiting in another chat by an earlier spec is dismissed before the checks.
+   */
+  island?: keyof Seats;
   /** Anything the mock needs after that reset and before the page opens — the box's rooms, say. */
   before?: (mock: APIRequestContext) => Promise<void>;
   /** What the page does once the chat is open. */
@@ -642,6 +647,27 @@ const FEATURES: Feature[] = [
         ),
       ],
     },
+    surface: dock,
+    layers: chatLayers,
+  },
+  {
+    // The tall dock under the island: cards wait in another chat on purpose, so the island takes
+    // its height out of the dock's on every run, whatever earlier specs left on the stack.
+    id: 'dock-12-options-island',
+    chat: 'line',
+    live: true,
+    cards: {
+      [DOCK]: [
+        card(
+          'req-long',
+          TITLE_200,
+          'Pick the build target for the quarterly release checklist, then confirm the checksum before signoff.',
+          TWELVE,
+        ),
+      ],
+      [ISLAND]: THREE_CARDS,
+    },
+    island: 'islandLong',
     surface: dock,
     layers: chatLayers,
   },
@@ -769,6 +795,7 @@ const FEATURES: Feature[] = [
     id: 'island-long-title',
     chat: 'elsewhere',
     cards: { [ISLAND]: THREE_CARDS },
+    island: 'islandLong',
     surface: island,
     layers: chatLayers,
   },
@@ -776,6 +803,7 @@ const FEATURES: Feature[] = [
     id: 'island-cyrillic',
     chat: 'elsewhere',
     cards: { [REVIEW]: THREE_CARDS },
+    island: 'islandCyr',
     surface: island,
     layers: chatLayers,
   },
@@ -1294,6 +1322,36 @@ async function nativePause(s: Session, agent: string, prompt: string): Promise<s
   return conversationId(s.page);
 }
 
+/**
+ * Put the island in the row's state: up on `want`'s cards, or down. Cards can wait in chats the row
+ * did not make (an earlier spec's on a shared seat, a native pause), so each other target is
+ * dismissed; the open-card summary says what the page has to show before anything is dismissed.
+ */
+async function settleIsland(s: Session, current: string, want: string | undefined) {
+  const res = await s.api.get('/api/letibot/cards/open');
+  expect(res.ok(), `open cards: ${res.status()}`).toBeTruthy();
+  const { conversations } = (await res.json()) as { conversations: { conversationId: string }[] };
+  const others = conversations.map((c) => c.conversationId).filter((id) => id !== current);
+  if (want != null) {
+    expect(others, 'the row seeded cards waiting in its island chat').toContain(want);
+  }
+  const pill = island(s.page);
+  if (others.length > 0) {
+    await expect(pill).toBeVisible({ timeout: 20_000 });
+  }
+  for (let i = 0; i <= others.length; i += 1) {
+    if ((await pill.count()) === 0 || (await pill.getAttribute('data-conversation-id')) === want) {
+      break;
+    }
+    await s.page.getByTestId('card-island-dismiss').click();
+  }
+  if (want == null) {
+    await expect(pill).toHaveCount(0);
+  } else {
+    await expect(pill).toHaveAttribute('data-conversation-id', want);
+  }
+}
+
 /** The chats survive worker restarts through this file: a failing test starts the next worker. */
 const SEATS_FILE = path.join(process.env.E2E_REPORT_DIR ?? os.tmpdir(), 'reflow-seats.json');
 let seats: Seats | null = null;
@@ -1571,6 +1629,11 @@ for (const [width, height] of VIEWPORTS) {
           const s = await openAt(browser, 'alex', { width, height }, theme);
           try {
             await openChat(s, seats![feature.chat], feature.live ?? false);
+            await settleIsland(
+              s,
+              seats![feature.chat],
+              feature.island ? seats![feature.island] : undefined,
+            );
             if (feature.arrange) {
               await feature.arrange(s.page);
             }
