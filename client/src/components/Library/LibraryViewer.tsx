@@ -1,4 +1,5 @@
 import React, { useEffect, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import { ExternalLink, X } from 'lucide-react';
 import { Spinner } from '@librechat/client';
 import { useLibraryPageImage, useLibraryPageQuery } from './api';
@@ -16,7 +17,9 @@ export default function LibraryViewerHost() {
   if (!open) {
     return null;
   }
-  return <LibraryViewer cite={open.cite} q={open.q} />;
+  /* At the end of the document, so the Tab key reaches the panel after the chat, not before the
+     whole app. */
+  return createPortal(<LibraryViewer cite={open.cite} q={open.q} />, document.body);
 }
 
 function LibraryViewer({ cite, q }: { cite: string; q?: string }) {

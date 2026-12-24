@@ -209,7 +209,7 @@ test.describe('library', () => {
   test('the sidebar offers the library', async ({ browser }) => {
     const s = await openAt(browser, 'alex', { width: 1280, height: 900 }, 'light');
     try {
-      await s.page.getByRole('button', { name: 'Library' }).first().click();
+      await s.page.getByTestId('nav-panel-library').click();
       await expect(s.page).toHaveURL(/\/library$/);
       await expect(s.page.getByRole('heading', { name: 'Library' })).toBeVisible();
     } finally {
