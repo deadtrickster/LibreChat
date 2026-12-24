@@ -117,6 +117,21 @@ function About() {
         />
       </dl>
 
+      {startupConfig?.androidApp === true && (
+        <div className="border-border-light mt-4 flex flex-col items-start gap-3 border-t pt-4 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
+          <p className="text-text-secondary min-w-0 flex-1 text-xs">
+            {localize('com_nav_about_android_app_description')}
+          </p>
+          <a
+            href="/download/android"
+            data-testid="about-android-app"
+            className="border-border-light bg-surface-secondary text-text-primary hover:bg-surface-tertiary inline-flex min-h-10 shrink-0 items-center self-start rounded-lg border px-3 py-1.5 text-xs font-medium sm:self-auto"
+          >
+            {localize('com_nav_about_android_app')}
+          </a>
+        </div>
+      )}
+
       <div className="border-border-light mt-4 flex flex-col items-start gap-3 border-t pt-4 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
         <p className="text-text-secondary min-w-0 flex-1 text-xs">
           {localize('com_nav_about_diagnostics_description')}
@@ -125,7 +140,7 @@ function About() {
           isCopied={isCopied}
           onClick={handleCopy}
           label={localize('com_nav_about_diagnostics_copy')}
-          className="border-border-light bg-surface-secondary text-text-primary hover:bg-surface-tertiary ms-0 shrink-0 gap-2 self-start rounded-lg border px-3 py-1.5 text-xs font-medium sm:self-auto"
+          className="border-border-light bg-surface-secondary text-text-primary hover:bg-surface-tertiary ms-0 min-h-10 shrink-0 gap-2 self-start rounded-lg border px-3 py-1.5 text-xs font-medium sm:self-auto"
         />
         <span className="sr-only" role="status" aria-live="polite" aria-atomic="true">
           {isCopied ? localize('com_ui_copied') : ''}

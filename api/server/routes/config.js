@@ -54,6 +54,7 @@ const { getRumConfig } = require('~/server/services/Config/rum');
 const { getAppConfig } = require('~/server/services/Config/app');
 const { resolveFallbackModel } = require('~/server/services/Endpoints/fallback');
 const { clientConfig: clientPushConfig } = require('~/server/services/Push');
+const { androidAppAvailable } = require('./androidDownload');
 
 const router = express.Router();
 const emailLoginEnabled =
@@ -399,6 +400,8 @@ router.get('/', async function (req, res) {
         process.env.ARTIFACTD_URL?.trim() && process.env.ARTIFACTD_TOKEN?.trim(),
       ),
       endpointsDropParamsMap: endpointsDropParamsMap,
+      /** The Android app link is shown only when this server has an APK to hand out. */
+      androidApp: androidAppAvailable(),
     };
 
     /* Web push is offered only when this server holds a VAPID key pair; the browser gets the

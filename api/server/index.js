@@ -658,6 +658,7 @@ const startServer = async () => {
   app.use('/api/artifacts', routes.artifactsShare);
   app.use('/api/letibot', routes.letibot);
   app.use('/api/push', routes.push);
+  app.use('/download/android', routes.androidDownload);
   app.use('/api/social/personas/:id/memory', routes.personaMemory);
   app.use('/api/social/personas', routes.personas);
   app.use('/api/social', routes.social);

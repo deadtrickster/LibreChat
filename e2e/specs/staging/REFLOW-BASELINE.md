@@ -295,6 +295,30 @@ below. Report `~/e2e-reports/v0.8.9-30-r730-20261223-161858`, shots and contact 
 | no-reply dark | pass | pass | pass | pass | pass | pass | pass | pass |
 | silent-turn light | pass | pass | pass | pass | pass | pass | pass | pass |
 | silent-turn dark | pass | pass | pass | pass | pass | pass | pass | pass |
+| media-image light | pass | pass | pass | pass | pass | pass | pass | pass |
+| media-image dark | pass | pass | pass | pass | pass | pass | pass | pass |
+| media-pictures light | pass | pass | pass | pass | pass | pass | pass | pass |
+| media-pictures dark | pass | pass | pass | pass | pass | pass | pass | pass |
+| media-stl light | pass | pass | pass | pass | pass | pass | pass | pass |
+| media-stl dark | pass | pass | pass | pass | pass | pass | pass | pass |
+| media-video light | pass | pass | pass | pass | pass | pass | pass | pass |
+| media-video dark | pass | pass | pass | pass | pass | pass | pass | pass |
+| media-files light | pass | pass | pass | pass | pass | pass | pass | pass |
+| media-files dark | pass | pass | pass | pass | pass | pass | pass | pass |
+| rooms-list light | pass | pass | pass | pass | pass | pass | pass | pass |
+| rooms-list dark | pass | pass | pass | pass | pass | pass | pass | pass |
+| rooms-room light | pass | pass | pass | pass | pass | pass | pass | pass |
+| rooms-room dark | pass | pass | pass | pass | pass | pass | pass | pass |
+| rooms-thread light | pass | pass | pass | pass | pass | pass | pass | pass |
+| rooms-thread dark | pass | pass | pass | pass | pass | pass | pass | pass |
+| rooms-over-cap light | pass | pass | pass | pass | pass | pass | pass | pass |
+| rooms-over-cap dark | pass | pass | pass | pass | pass | pass | pass | pass |
+| rooms-no-coordinator light | pass | pass | pass | pass | pass | pass | pass | pass |
+| rooms-no-coordinator dark | pass | pass | pass | pass | pass | pass | pass | pass |
+| session-picker light | pass | pass | pass | pass | pass | pass | pass | pass |
+| session-picker dark | pass | pass | pass | pass | pass | pass | pass | pass |
+| about-android-app light | pass | pass | pass | pass | pass | pass | pass | pass |
+| about-android-app dark | pass | pass | pass | pass | pass | pass | pass | pass |
 
 ### The two new rows
 
@@ -377,74 +401,10 @@ The staging suite (`run.sh` with no spec filter) runs this spec with every other
 its rc-31 reds, and the rc-30 full suite's own three (`18-fact-scope`, `29-dead-provider`,
 `14-card-dock`, each a timeout or a count that passes alone) are not this branch's.
 
-## R728-P5 gate (`v0.8.9-31-r728p5d`, rc-31 plus the shared notice)
+## ik/android-download: `about-android-app`
 
-The same gate on `9824e4e3d4`, the tip that makes the notice one component with two placements:
-35 seats x 2 themes x 8 viewports, **560 tests in 43.5 minutes: 533 passed, 27 failed, none of them
-the notice**. Report `~/e2e-reports/v0.8.9-31-r728p5d-20261223-221832/results.json`; every shot and a
-contact sheet per seat and theme under `~/parity-shots/r728-p5`, the seats' conversations in
-`reflow-seats.json` beside the report. The stack is project `librechat-staging-r728p5` on 3520/3521
-(`~/r-r728p5/r728p5-staging.env`) and the image is `local/librechat-artifactd:v0.8.9-31-r728p5d`
-(`f4eab33e7dca`).
-
-The ten rows this branch adds — the inline notice at each of its three levels, and the pinned banner
-at its two — pass at every viewport in both themes:
-
-| feature | 320x640 | 375x667 | 390x844 | 768x1024 | 1024x768 | 1440x900 | 1920x1080 | 844x390 |
-|---|---|---|---|---|---|---|---|---|
-| notice-inline-warn light | pass | pass | pass | pass | pass | pass | pass | pass |
-| notice-inline-warn dark | pass | pass | pass | pass | pass | pass | pass | pass |
-| notice-inline-error light | pass | pass | pass | pass | pass | pass | pass | pass |
-| notice-inline-error dark | pass | pass | pass | pass | pass | pass | pass | pass |
-| notice-inline-info light | pass | pass | pass | pass | pass | pass | pass | pass |
-| notice-inline-info dark | pass | pass | pass | pass | pass | pass | pass | pass |
-| notice-pinned-warn light | pass | pass | pass | pass | pass | pass | pass | pass |
-| notice-pinned-warn dark | pass | pass | pass | pass | pass | pass | pass | pass |
-| notice-pinned-error light | pass | pass | pass | pass | pass | pass | pass | pass |
-| notice-pinned-error dark | pass | pass | pass | pass | pass | pass | pass | pass |
-
-Every red cell is one the rc-31 gate above leaves, with the same elements at the same sizes: the four
-composer-column controls under `dock-0-cards` (two at 24x24, `Attach and tools` and the token meter at
-36x36), the tool row's read button at `260x20` collapsed and `280x20`/`335x20`/`350x20` expanded,
-`stl-stage`'s download at `33x40` at 320x640, and mermaid's viewer controls at 28x28 and 30x30. The
-twenty-seventh failure is `turn-refusal light` at 844x390, which never reached its checks: the
-composer's edit did not open within 15s (`waiting for getByTestId('message-text-editor')`). It failed
-at that same cell on both earlier runs of this branch, its dark twin passed each time, and nothing
-here touches the edit path.
-
-### What the notice shots show
-
-The sheets are `~/parity-shots/r728-p5/<seat>/contact-<theme>.png`; a full-size shot sits beside each.
-
-- **notice-inline-warn, -error, -info**: the line sits under the reply at its level's ink, and `error`
-  wears the transcript's own error box — the border, radius, tint and XCircle the native
-  `ContentTypes.ERROR` renderer draws, which `40-shared-notice.spec.ts` compares element for element.
-  The sentence wraps at every width. Nothing in the line is a Tab stop, so these rows run
-  `focus: false`.
-- **notice-pinned-warn**: one line over the composer from 768 up — sentence, `since 2m`, cross — the
-  sentence cut with an ellipsis instead of run past the banner, and the controls taking a line of
-  their own below 768.
-- **notice-pinned-error**: the same with `Retry` beside the cross. At 844x390 the sidebar is open, so
-  the banner is narrower than the viewport: the sentence is cut, `since 1m` keeps its place, and the
-  two controls move to the second line together — `9824e4e3d4` groups them after the run before it
-  left the cross there alone.
-
-Two of the three fixes on this branch came out of the gate rather than out of the unit suites, and
-both are things jsdom cannot see: `truncate` cuts nothing on an inline box, so the pinned sentence ran
-under its own controls (`9d1b891444` gives it a block), and the pinned `Retry` and cross were `xs` —
-`53x28` and `28x28` at every phone, 12 short of the theme's 40px button height (`61c7582227`, which
-pins the pinned placement to `h-theme-button` and the 40px square).
-
-### How this run was made
-
-`~/r-r728p5/gate.sh v0.8.9-31-r728p5d` then `~/r-r728p5/reflow.sh e2e/specs/staging/90-reflow.spec.ts
-r728-p5 v0.8.9-31-r728p5d`: the stack down, the state directory wiped, `up.sh` on an image built from
-`git archive HEAD` at the tip, `seed.sh`, then `40-shared-notice.spec.ts` with
-`19-stop-and-notices.spec.ts` — **6 passed (2.1m)** — then this spec alone with
-`E2E_SHOTS_DIR=~/parity-shots/r728-p5`. 35 seats x 8 viewports x 2 themes is 559 shots and 70 contact
-sheets; the one missing shot is the `turn-refusal` row that timed out.
-
-The `beforeAll` that builds the twenty chats now calls `test.slow()`. The staging config sets
-`timeout: 120_000` and no `hookTimeout`, so the hook had 120s for twenty send-and-wait-and-rename
-rounds and ran out at the eighteenth — `"beforeAll" hook timeout of 120000ms exceeded`, `1 failed,
-559 did not run`, because the seats file that hook writes never existed for any row to read.
+Settings > About with the "Get the Android app" link, measured on the settings panel. The first run
+failed `taps` at the three phones on the dialog's own controls - Back 83x36, Close 28x28 and Copy
+diagnostics 150x32 - which are now 40 tall; the link itself is 40 tall from the start. All sixteen
+cells pass. The shots show the link under the build rows at every width, on its own line below the
+description on a phone, and below the fold of the scrolling panel at 844x390.
