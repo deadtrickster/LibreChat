@@ -10,7 +10,7 @@ import type { Session } from './helpers';
  */
 const SHOTS_DIR = process.env.E2E_SHOTS_DIR ?? '';
 /** Links that go to a page rather than open a panel. */
-const ROUTE_LINKS = new Set(['insights', 'mindmap']);
+const ROUTE_LINKS = new Set(['insights', 'mindmap', 'library']);
 const ROOMS = [
   { room: 'host', members: 3, lines: [{ text: 'rail labels e2e' }] },
   { room: 'rail-e2e', members: 2, lines: [{ text: 'the room a reload returns to' }] },

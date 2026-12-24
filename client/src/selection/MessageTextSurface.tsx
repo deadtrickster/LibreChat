@@ -27,6 +27,8 @@ function MessageTextSurface({ text, children }: { text: string; children: ReactN
   }
   return (
     <TextSelectionSurface
+      /* The message column lays its parts out at their own width: the surface keeps to it. */
+      className="max-w-full min-w-0"
       conversationId={conversationId}
       container={container}
       source={text}

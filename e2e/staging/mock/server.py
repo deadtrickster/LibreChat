@@ -3261,7 +3261,13 @@ def approval_secret_result(args, params=None):
 
 
 MCP_SERVERS = {
-    "/cad/mcp": ("e2e-cad", CAD_TOOLS, {"render_scad": cad_result}),
+    "/cad/mcp": ("e2e-cad", CAD_TOOLS, {"render_scad": cad_result, "read_notes": read_notes_result}),
+    "/probe/mcp": (
+        "e2e-probe",
+        PROBE_TOOLS,
+        {"approval_probe": approval_probe_result, "approval_secret": approval_secret_result},
+    ),
+    "/home/mcp": ("e2e-home", HOME_TOOLS, {"fan_status": fan_status_result, "fan_set": fan_set_result}),
     "/web/mcp": ("e2e-web", WEB_TOOLS, {"web_search": web_search_result, "web_fetch": web_fetch_result}),
     "/imagegen/mcp": (
         "e2e-imagegen",

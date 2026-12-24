@@ -227,9 +227,17 @@ export default function RoomView({
 
   /* What is on screen is read: the mark moves to the newest line this view was handed, on the head
    * when it keeps marks, so the other devices of the account see it read too. */
-  const { ack, ready: marksReady } = useReadMarks(endpoint);
+  const { marks: readMarks, ack, ready: marksReady } = useReadMarks(endpoint);
+  /** The view has been put on its opening line; the newest seq it has followed since. */
+  const placed = useRef(false);
+  const followed = useRef(0);
+  /* Lines pushed while the room was closed are already in its cached read: the mark waits until
+   * the view has opened on the first of them, or it would move past them unseen. */
   useEffect(() => {
     if (data == null || endpoint === '' || !marksReady) {
+      return;
+    }
+    if (!placed.current && rows.length > 0) {
       return;
     }
     if (peer != null) {
@@ -238,7 +246,7 @@ export default function RoomView({
     } else if (open.thread == null) {
       ack({ [open.room]: data.last_seq });
     }
-  }, [data, rows, peer, endpoint, open.room, open.thread, ack, marksReady]);
+  }, [data, rows, peer, endpoint, open.room, open.thread, ack, marksReady, isFetching]);
   const scroller = useRef<HTMLDivElement | null>(null);
   /** How tall the list was before a widened window landed, so reading older does not jump. */
   const heightBefore = useRef<number | null>(null);
@@ -256,9 +264,6 @@ export default function RoomView({
 
   const newest = rows.length > 0 ? rows[rows.length - 1].seq : 0;
 
-  /** The view has been put on its opening line; the newest seq it has followed since. */
-  const placed = useRef(false);
-  const followed = useRef(0);
   const atNewest = useRef(true);
   /** Lines from others that arrived while the reader was scrolled up. */
   const [fresh, setFresh] = useState(0);

@@ -56,7 +56,7 @@ async function listed(api: APIRequestContext): Promise<{ servers: string; tools:
 async function panelServers(page: Page): Promise<string[]> {
   await page.getByRole('button', { name: 'MCP Settings' }).click();
   const list = page.getByRole('list', { name: 'MCP Servers' });
-  await expect(list.getByRole('listitem').filter({ hasText: /^CAD/ })).toBeVisible({
+  await expect(list.getByRole('listitem').filter({ hasText: /^CAD$/ })).toBeVisible({
     timeout: 20_000,
   });
   return (await list.getByRole('listitem').allTextContents()).map((n) => n.trim());
