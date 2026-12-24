@@ -305,6 +305,120 @@ async function seedPeople(mock: APIRequestContext) {
 
 const roomsPanel = (page: Page) => page.getByTestId('letibot-rooms-panel');
 
+/** Everything a "waiting on me" list holds at once: each kind, long words, Cyrillic, a day's wait. */
+const ATTENTION_SEED = {
+  items: [
+    {
+      kind: 'external',
+      id: 'external:staging/cc-1:1',
+      since_ms: Date.now() - 50 * 3_600_000,
+      title: TITLE_200,
+      body: ROOM_LINE_URL,
+      answer: 'none',
+      seat: LONG_SEAT,
+    },
+    {
+      kind: 'blocker',
+      id: 'blocker:host:1',
+      seq: 1,
+      since_ms: Date.now() - 3 * 3_600_000,
+      title: `${LONG_SEAT} is blocked`,
+      body: BODY_200,
+      answer: 'room',
+      room: 'host',
+      author: LONG_SEAT,
+    },
+    {
+      kind: 'board',
+      id: 'board:staging/cc-2:1',
+      since_ms: 0,
+      title: CYR_TITLE,
+      body: 'Какую базу данных использовать для миграции артефактов?',
+      answer: 'none',
+      seat: 'dead@staging',
+      options: ['postgres', 'sqlite'],
+    },
+    {
+      kind: 'notice',
+      id: 'notice:s-1:provider_rate_limit',
+      since_ms: Date.now() - 20 * 60_000,
+      title: TOOL,
+      body: 'rate limited by the provider; retrying in 4m00s',
+      answer: 'none',
+      model: TOOL,
+      code: 'provider_rate_limit',
+    },
+  ],
+};
+
+async function seedAttention(mock: APIRequestContext) {
+  const seeded = await mock.post('/_mock/head/attention', { data: ATTENTION_SEED });
+  expect(seeded.ok(), `seed attention: ${seeded.status()}`).toBeTruthy();
+  await seedRoomsState(mock, [
+    {
+      room: 'host',
+      members: 3,
+      lines: [{ text: 'ship the rooms fix and the read marks', say: 'decision', unread: false }],
+    },
+  ]);
+}
+
+/** A digest pinned on the list, built by the app from what the mock holds. */
+async function pinDigest(api: APIRequestContext) {
+  const sent = await api.post('/api/letibot/digest/now', { data: { endpoint: 'letibot' } });
+  expect(sent.ok(), `digest: ${sent.status()}`).toBeTruthy();
+}
+
+const attentionPanel = (page: Page) => page.getByTestId('letibot-attention-panel');
+
+async function openAttentionPanel(page: Page) {
+  const panel = attentionPanel(page);
+  const rail = page.getByTestId('nav-panel-letibot-attention');
+  const mounted = await rail
+    .waitFor({ state: 'attached', timeout: 15_000 })
+    .then(() => true)
+    .catch(() => false);
+  if (mounted && (await rail.isVisible().catch(() => false))) {
+    if (!(await panel.isVisible().catch(() => false))) {
+      await rail.click();
+    }
+  } else {
+    await page.getByTestId('header-open-sidebar-button').click();
+    await page.getByTestId('panel-switcher-button').click();
+    const item = page.locator('[role^="menuitem"]', { hasText: 'Waiting on you' });
+    await expect(item).toBeVisible();
+    // Picked even when its panel is already the active one: the pick is what closes the menu.
+    await item.click();
+  }
+  // The switcher fades out after a pick; the shot waits until it has left.
+  await expect(page.locator('[role="menu"][data-leave]')).toHaveCount(0);
+  await expect(panel).toBeVisible();
+  await expect(panel.getByTestId('letibot-attention-item').first()).toBeVisible();
+}
+
+const signalSchedules = (page: Page) => page.getByTestId('letibot-signal-schedules');
+
+async function openSignalSchedules(page: Page) {
+  const user = page.getByTestId('nav-user');
+  // Below the drawer breakpoint the account button lives in the closed drawer.
+  if (!(await user.isVisible().catch(() => false))) {
+    await page.getByTestId('header-open-sidebar-button').click();
+  }
+  await user.click();
+  await page.getByTestId('nav-settings').click();
+  const schedules = signalSchedules(page);
+  // A phone's settings open on the list of tabs; the section is under General.
+  const shown = await schedules
+    .waitFor({ state: 'visible', timeout: 5_000 })
+    .then(() => true)
+    .catch(() => false);
+  if (!shown) {
+    await page.getByRole('tab', { name: 'General' }).click();
+  }
+  await expect(schedules).toBeVisible({ timeout: 15_000 });
+  await schedules.scrollIntoViewIfNeeded();
+}
+
 /**
  * Open the rooms panel. Which affordance is on screen decides the path, not a width: from `md` the
  * rail's own button is drawn, below it the sidebar is a drawer reached through the header button and
@@ -404,6 +518,8 @@ type Feature = {
   cards?: Record<string, Card[]>;
   /** Anything the mock needs after that reset and before the page opens — the box's rooms, say. */
   before?: (mock: APIRequestContext) => Promise<void>;
+  /** What the account needs through the app's own API once logged in — a pinned digest, say. */
+  prepare?: (api: APIRequestContext) => Promise<void>;
   /** What the page does once the chat is open. */
   arrange?: (page: Page) => Promise<void>;
   surface: (page: Page) => Locator;
@@ -676,6 +792,29 @@ const FEATURES: Feature[] = [
     arrange: openRoomsPanel,
     surface: roomsPanel,
     layers: chatLayers,
+  },
+  {
+    /* Every kind of thing waiting on the operator, the morning digest pinned above them, a card's
+     * own choices and an ask's answer field: the list a phone reads first. */
+    id: 'attention-list',
+    chat: 'tool',
+    live: true,
+    cards: { [DOCK]: [card('req-attn', TITLE_200, BODY_200, ['postgres', 'sqlite'])] },
+    before: seedAttention,
+    prepare: pinDigest,
+    arrange: openAttentionPanel,
+    surface: attentionPanel,
+    layers: chatLayers,
+  },
+  {
+    /* Per kind of signal: now, the digest or off; quiet hours and the digest time. */
+    id: 'attention-signals',
+    chat: 'tool',
+    live: true,
+    cards: {},
+    arrange: openSignalSchedules,
+    surface: signalSchedules,
+    layers: () => [],
   },
   {
     /* The session's picker and its two chips: one picker in the header that owns the session, one
@@ -960,6 +1099,9 @@ for (const [width, height] of VIEWPORTS) {
           }
           const s = await openAt(browser, 'alex', { width, height }, theme);
           try {
+            if (feature.prepare) {
+              await feature.prepare(s.api);
+            }
             await openChat(s, seats![feature.chat], feature.live ?? false);
             if (feature.arrange) {
               await feature.arrange(s.page);
