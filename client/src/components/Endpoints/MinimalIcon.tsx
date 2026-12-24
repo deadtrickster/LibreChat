@@ -1,7 +1,7 @@
-import { Feather } from 'lucide-react';
 import { EModelEndpoint, alternateName } from 'librechat-data-provider';
 import { pxToRem, Sparkles, ProviderIcon, getProviderIconDef } from '@librechat/client';
 import type { IconProps } from '~/common';
+import LetichatMark from '~/components/Brand/LetichatMark';
 import { useProviderIcon } from '~/hooks/Endpoint';
 import { cn } from '~/utils';
 
@@ -47,7 +47,7 @@ const MinimalIcon: React.FC<IconProps> = (props) => {
 
   if (endpoint === EModelEndpoint.agents) {
     return renderWrapper(
-      <Feather className="icon-sm" aria-hidden="true" />,
+      <LetichatMark className="icon-sm" aria-hidden="true" />,
       modelLabel ?? alternateName[EModelEndpoint.agents],
     );
   }

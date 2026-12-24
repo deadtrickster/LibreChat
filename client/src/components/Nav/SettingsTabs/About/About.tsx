@@ -7,6 +7,7 @@ import type { ReactNode } from 'react';
 import { clientBuildInfo } from '~/lib/pwa/clientBuild';
 import { useGetStartupConfig } from '~/data-provider';
 import { getAppTitle } from '~/utils/documentTitle';
+import { BRAND_MARK_URL } from '~/utils/brand';
 import { useLocalize } from '~/hooks';
 
 const UNKNOWN_PLACEHOLDER = '—';
@@ -90,6 +91,10 @@ function About() {
 
   return (
     <div className="text-text-primary flex flex-col text-sm">
+      <div className="mb-2 flex items-center gap-2.5" data-testid="about-brand">
+        <img src={BRAND_MARK_URL} alt="" className="size-8 shrink-0 object-contain" />
+        <span className="text-base font-semibold">{getAppTitle()}</span>
+      </div>
       <dl className="divide-border-light flex flex-col divide-y">
         <Row label={localize('com_nav_about_version')} value={version} />
         <Row
@@ -125,8 +130,9 @@ function About() {
           <a
             href="/download/android"
             data-testid="about-android-app"
-            className="border-border-light bg-surface-secondary text-text-primary hover:bg-surface-tertiary inline-flex min-h-10 shrink-0 items-center self-start rounded-lg border px-3 py-1.5 text-xs font-medium sm:self-auto"
+            className="border-border-light bg-surface-secondary text-text-primary hover:bg-surface-tertiary inline-flex min-h-10 shrink-0 items-center gap-2 self-start rounded-lg border px-3 py-1.5 text-xs font-medium sm:self-auto"
           >
+            <img src={BRAND_MARK_URL} alt="" className="size-5 shrink-0 object-contain" />
             {localize('com_nav_about_android_app')}
           </a>
         </div>

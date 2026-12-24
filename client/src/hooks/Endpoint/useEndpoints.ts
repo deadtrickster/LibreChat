@@ -1,5 +1,4 @@
 import React, { useMemo, useCallback } from 'react';
-import { Feather } from 'lucide-react';
 import { Sparkles, ProviderIcon } from '@librechat/client';
 import {
   Permissions,
@@ -19,6 +18,7 @@ import type {
 import type { AgentCatalogQueryResult } from '~/data-provider/Agents/queries';
 import type { ProviderIconResolution } from './useProviderIcon';
 import type { Endpoint } from '~/common';
+import LetichatMark from '~/components/Brand/LetichatMark';
 import { useModelCatalog, useGetEndpointsQuery, useListAssistantsQuery } from '~/data-provider';
 import { useHasAccess, useShowMarketplace } from '~/hooks';
 import { resolveProviderIcon } from './useProviderIcon';
@@ -37,7 +37,7 @@ export const createEndpointIcon = (
   model?: string,
 ): React.ReactNode => {
   if (endpoint === EModelEndpoint.agents) {
-    return React.createElement(Feather, { size: artSize, className: artClassName });
+    return React.createElement(LetichatMark, { size: artSize, className: artClassName });
   }
 
   if (endpoint === EModelEndpoint.assistants || endpoint === EModelEndpoint.azureAssistants) {

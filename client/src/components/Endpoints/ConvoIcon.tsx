@@ -1,7 +1,7 @@
 import React, { useMemo } from 'react';
-import { Feather } from 'lucide-react';
 import { Sparkles, AssistantIcon, ProviderIcon } from '@librechat/client';
 import type * as t from 'librechat-data-provider';
+import LetichatMark from '~/components/Brand/LetichatMark';
 import ConvoIconURL from '~/components/Endpoints/ConvoIconURL';
 import { cn, getEntity, getIconEndpoint } from '~/utils';
 import { useProviderIcon } from '~/hooks/Endpoint';
@@ -29,7 +29,7 @@ function AgentAvatar({
     );
   }
 
-  return <Feather className={cn(agentName === '' ? 'icon-2xl' : '', className)} size={size} />;
+  return <LetichatMark className={cn(agentName === '' ? 'icon-2xl' : '', className)} size={size} />;
 }
 
 function AssistantAvatar({

@@ -46,9 +46,10 @@ function page(version) {
   return `<!DOCTYPE html>
 <html lang="en">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Android app</title></head>
+<title>Android app</title>
+<link rel="icon" type="image/png" sizes="32x32" href="/assets/letichat-32.png"></head>
 <body>
-<h1>Android app${name}</h1>
+<h1><img src="/assets/letichat-mark.svg" alt="" width="40" height="40"> Android app${name}</h1>
 <p><a href="/download/android/${APK}" download>Download ${APK}</a></p>
 ${sha}
 <p>Open the file on the phone and allow the install when Android asks.</p>
