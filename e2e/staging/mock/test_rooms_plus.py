@@ -5,16 +5,34 @@ the pins list, a reaction toggle, a room search, a row filed on a seat's board f
 the thread reply that links back, and a seat's derived state on `who` and `seats`.
 """
 
+import json
 import unittest
 import urllib.parse
+import urllib.request
 
-from test_rooms_shape import call, reset, seed, setUpModule, tearDownModule  # noqa: F401
+import test_rooms_shape
+from test_rooms_shape import OWNER, call, reset, seed, setUpModule, tearDownModule  # noqa: F401
 
 SEAT = "box2/cc-2e4a9c1b-8f3d-4a11-9b2c-0123456789ab"
 
 
 def room_path(room, tail):
     return f"/head/v1/rooms/{urllib.parse.quote(room, safe='')}/{tail}"
+
+
+def open_stream():
+    request = urllib.request.Request(test_rooms_shape.BASE + "/head/v1/rooms/events")
+    request.add_header("Authorization", OWNER)
+    return urllib.request.urlopen(request, timeout=5)
+
+
+def next_event(stream):
+    """One event off the stream as (name, data)."""
+    header = stream.readline().decode().strip()
+    data = stream.readline().decode().strip()
+    assert stream.readline().decode() == "\n"
+    assert header.startswith("event: ") and data.startswith("data: "), (header, data)
+    return header[len("event: ") :], json.loads(data[len("data: ") :])
 
 
 class RoomsPlus(unittest.TestCase):
@@ -146,6 +164,76 @@ class RoomsPlus(unittest.TestCase):
         )
         _, seats = call("/head/v1/seats")
         self.assertEqual(seats["seats"][0]["error"], "529")
+
+    def test_a_mark_made_elsewhere_reaches_every_stream_with_the_pinned_words(self):
+        seed([{"room": "host", "lines": [{"text": "first"}, {"text": "decided", "author": "cc@box2"}]}])
+        streams = [open_stream(), open_stream()]
+        try:
+            status, body = call(
+                "/_mock/head/rooms/mark",
+                method="POST",
+                auth=None,
+                body={"room": "host", "seq": 2, "pin": True, "by": "tui@box1"},
+            )
+            self.assertEqual(status, 200)
+            for stream in streams:
+                name, data = next_event(stream)
+                self.assertEqual(name, "mark")
+                self.assertEqual(
+                    sorted(data), ["event", "pinned", "reactions", "room", "seq"]
+                )
+                self.assertEqual((data["event"], data["room"], data["seq"]), ("mark", "host", 2))
+                self.assertEqual(sorted(data["pinned"]), ["author", "by", "ms", "text", "ts"])
+                self.assertEqual(data["pinned"]["by"], "tui@box1")
+                self.assertEqual(data["pinned"]["author"], "cc@box2")
+                self.assertEqual(data["pinned"]["text"], "decided")
+                self.assertEqual(data["reactions"], [])
+            self.assertEqual(body["pinned"]["text"], "decided")
+            _, pins = call(room_path("host", "pins"))
+            self.assertEqual([(p["seq"], p["by"]) for p in pins["pins"]], [(2, "tui@box1")])
+
+            call(
+                "/_mock/head/rooms/mark",
+                method="POST",
+                auth=None,
+                body={"room": "host", "seq": 2, "by": "tui@box1", "react": {"emoji": "+1"}},
+            )
+            _, data = next_event(streams[0])
+            self.assertEqual(
+                data["reactions"], [{"emoji": "+1", "count": 1, "by": ["tui@box1"], "mine": False}]
+            )
+            self.assertEqual(data["pinned"]["by"], "tui@box1")
+            call(
+                "/_mock/head/rooms/mark",
+                method="POST",
+                auth=None,
+                body={"room": "host", "seq": 2, "pin": False, "react": {"emoji": "+1", "on": False}, "by": "tui@box1"},
+            )
+            _, data = next_event(streams[0])
+            self.assertIsNone(data["pinned"])
+            self.assertEqual(data["reactions"], [])
+            _, read = call("/head/v1/rooms/host/messages")
+            self.assertNotIn("pinned", read["messages"][1])
+            self.assertNotIn("reactions", read["messages"][1])
+        finally:
+            for stream in streams:
+                stream.close()
+        status, body = call(
+            "/_mock/head/rooms/mark", method="POST", auth=None, body={"room": "host", "seq": 9, "pin": True}
+        )
+        self.assertEqual((status, body["error"]["code"]), (404, "no_message"))
+
+    def test_the_chats_own_pin_fans_the_same_mark(self):
+        seed([{"room": "host", "lines": [{"text": "decided"}]}])
+        stream = open_stream()
+        try:
+            call(room_path("host", "pins"), method="POST", body={"seq": 1})
+            name, data = next_event(stream)
+            self.assertEqual(name, "mark")
+            self.assertEqual(data["pinned"]["by"], "operator")
+            self.assertEqual(data["pinned"]["text"], "decided")
+        finally:
+            stream.close()
 
 
 if __name__ == "__main__":

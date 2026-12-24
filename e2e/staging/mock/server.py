@@ -1698,12 +1698,22 @@ def room_line_view(line):
 
 
 def room_mark_event(room, line):
-    """The `mark` event a pin or a reaction fans to every open stream."""
+    """The `mark` event a pin or a reaction fans to every open stream, whoever made it: the line's
+    whole pin and reactions, and the pinned line's words so a reader need not reread."""
+    pinned = None
+    if line.get("_pinned"):
+        pinned = {
+            **line["_pinned"],
+            "author": line["author"],
+            "ts": line["ts"],
+            "text": line["text"],
+        }
     return {
         "_event": "mark",
+        "event": "mark",
         "room": room,
         "seq": line["seq"],
-        "pinned": dict(line["_pinned"]) if line.get("_pinned") else None,
+        "pinned": pinned,
         "reactions": room_reactions_view(line),
     }
 
@@ -1734,15 +1744,17 @@ def head_room_pins(room):
         }
         for line in lines
     ]
-    pins.sort(key=lambda pin: pin["ms"], reverse=True)
+    # Two pins in one millisecond: the later line first, so the order never depends on timing.
+    pins.sort(key=lambda pin: (pin["ms"], pin["seq"]), reverse=True)
     return 200, {"pins": pins}
 
 
 def head_room_fan(item):
+    # A copy per stream: the writer pops `_event`, and a shared dict would lose it after the first.
     with ROOMS_LOCK:
         subscribers = list(ROOM_SUBSCRIBERS)
     for inbox in subscribers:
-        inbox.put(item)
+        inbox.put(dict(item))
 
 
 def head_room_pin(room, body):
@@ -1793,6 +1805,38 @@ def head_room_react(room, body):
         event = room_mark_event(room, line)
     head_room_fan(event)
     return 200, {"room": room, "seq": seq, "reactions": event["reactions"]}
+
+
+def head_room_mark_from(body):
+    """A pin or a reaction made by another seat (the TUI, a session, a peered box): the room's state
+    changes and every open stream gets the `mark`, with no chat route in the way."""
+    body = body or {}
+    room = body.get("room") or "host"
+    seq = body.get("seq")
+    by = body.get("by") or HEAD_ROOM_SEAT
+    with ROOMS_LOCK:
+        line = room_find_line(room, seq) if isinstance(seq, int) else None
+        if line is None:
+            return room_no_message(room, seq)
+        if "pin" in body:
+            if body["pin"]:
+                line["_pinned"] = {"by": by, "ms": int(time.time() * 1000)}
+            else:
+                line.pop("_pinned", None)
+        react = body.get("react")
+        if isinstance(react, dict) and isinstance(react.get("emoji"), str):
+            reactions = line.setdefault("_reactions", {})
+            given = reactions.setdefault(react["emoji"], [])
+            on = react.get("on") is not False
+            if on and by not in given:
+                given.append(by)
+            if not on and by in given:
+                given.remove(by)
+            if not given:
+                reactions.pop(react["emoji"], None)
+        event = room_mark_event(room, line)
+    head_room_fan(event)
+    return 200, {k: v for k, v in event.items() if k != "_event"}
 
 
 def head_room_search(room, query):
@@ -3151,6 +3195,10 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/_mock/head/rooms":
             # The spec seeds the rooms: which exist, who is in them, and what was said where.
             return self.send_json(seed_head_rooms(body))
+        if path == "/_mock/head/rooms/mark":
+            # A pin or reaction from another seat while the spec watches: state, then `event: mark`.
+            status, payload = head_room_mark_from(body)
+            return self.send_json(payload, status)
         if path == "/_mock/head/rooms/say":
             # A line said by another seat while the spec watches: into the room, and to every stream.
             said = head_room_say(

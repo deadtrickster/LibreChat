@@ -411,3 +411,62 @@ test('a room has its pins on top, reactions under a line, and a search over its 
   await close(alex);
   await mock.dispose();
 });
+
+test('a pin and a reaction made outside the chat show on the open room live, with no reread', async ({
+  browser,
+}, testInfo) => {
+  const alex = await open(browser, 'alex');
+  const { page } = alex;
+  const mock = await pwRequest.newContext({ baseURL: MOCK });
+  await mock.post('/_mock/head/reset');
+  await letibotKey(alex);
+  await seedBox(mock);
+  const opened = Date.now() / 1000;
+
+  const panel = await openPanel(page, 'letibot-rooms', 'letibot rooms');
+  await panel.locator('[data-testid="letibot-room-row"][data-room="host"]').click();
+  const pins = panel.getByTestId('letibot-room-pins');
+  await expect(pins).toHaveAttribute('data-count', '1');
+  await expect
+    .poll(async () => (await calls(mock, 'GET', '/head/v1/rooms/events', opened)).length)
+    .toBeGreaterThan(0);
+  /* A reload would drop this; the marks must arrive on the page as it is. */
+  await page.evaluate(() => {
+    (window as unknown as { __sameDocument?: boolean }).__sameDocument = true;
+  });
+
+  /* The TUI pins the question and reacts to the finding; the chat made neither call. */
+  const since = Date.now() / 1000;
+  const tui = (data: Record<string, unknown>) =>
+    mock.post('/_mock/head/rooms/mark', { data: { room: 'host', by: 'tui@box1', ...data } });
+  expect((await tui({ seq: 3, pin: true })).ok()).toBeTruthy();
+  await expect(pins).toHaveAttribute('data-count', '2');
+  await expect(pins.getByTestId('letibot-room-pin-row').first()).toContainText(
+    'who takes the gate rerun?',
+  );
+  await expect(roomLine(panel, 3).getByTestId('letibot-room-pinned-mark')).toBeVisible();
+
+  expect((await tui({ seq: 2, react: { emoji: '\u2705' } })).ok()).toBeTruthy();
+  const check = roomLine(panel, 2).locator(
+    '[data-testid="letibot-room-reaction"][data-emoji="\u2705"]',
+  );
+  await expect(check).toHaveText(/1/);
+  await expect(check).toHaveAttribute('aria-pressed', 'false');
+  await shot(page, testInfo, 'live-marks-1440x900-light');
+
+  expect((await tui({ seq: 1, pin: false })).ok()).toBeTruthy();
+  await expect(pins).toHaveAttribute('data-count', '1');
+  await expect(roomLine(panel, 1).getByTestId('letibot-room-pinned-mark')).toHaveCount(0);
+
+  expect(
+    await page.evaluate(
+      () => (window as unknown as { __sameDocument?: boolean }).__sameDocument === true,
+    ),
+  ).toBe(true);
+  expect(await calls(mock, 'GET', '/head/v1/rooms/host/messages', since)).toEqual([]);
+  expect(await calls(mock, 'GET', '/head/v1/rooms/host/pins', since)).toEqual([]);
+  expect(await calls(mock, 'POST', '/head/v1/rooms/host/pins', since)).toEqual([]);
+  expect(await calls(mock, 'POST', '/head/v1/rooms/host/reactions', since)).toEqual([]);
+  await close(alex);
+  await mock.dispose();
+});

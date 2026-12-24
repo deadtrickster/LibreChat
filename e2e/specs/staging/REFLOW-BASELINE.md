@@ -566,3 +566,44 @@ the dock height measure of r728-p4, not the approval card. Sheets:
 How this run was made: staging state `librechat-staging-r728p9` on 3600/3601, `up.sh
 v0.8.9-31-r728p9b`, `seed.sh`, the approval and card specs, then `~/r-p9/reflow.sh` with
 `-g approval-|dock-1-card|dock-12-options|dock-collapsed|card-line` and `E2E_REUSE=1`.
+
+# Reflow gate: rooms-plus (`v0.8.9-plus2`)
+
+The rows rooms-plus added, rerun on the image with live marks: `dock-advice` (the guard verdict on
+an approval card in the dock), `rooms-marks` (a room with refs, reactions, a pin and a filed
+reply), `rooms-pins-open` (the pins strip opened to two pins), `rooms-file` (the filing form open
+under a line), `rooms-search` (search with hits), `rooms-capability` (People rows with capability
+chips) and `boards-capability` (Boards rows with capability chips). Live marks change no layout:
+they write the same reactions, pin mark and strip rows a reread would.
+
+| feature | 320x640 | 375x667 | 390x844 | 768x1024 | 1024x768 | 1440x900 | 1920x1080 | 844x390 |
+|---|---|---|---|---|---|---|---|---|
+| dock-advice light | pass | pass | pass | pass | pass | pass | pass | pass |
+| dock-advice dark | pass | pass | pass | pass | pass | pass | pass | pass |
+| rooms-marks light | pass | pass | pass | pass | pass | pass | pass | pass |
+| rooms-marks dark | pass | pass | pass | pass | pass | pass | pass | pass |
+| rooms-pins-open light | pass | pass | pass | pass | pass | pass | pass | pass |
+| rooms-pins-open dark | pass | pass | pass | pass | pass | pass | pass | pass |
+| rooms-file light | pass | pass | pass | pass | pass | pass | pass | pass |
+| rooms-file dark | pass | pass | pass | pass | pass | pass | pass | pass |
+| rooms-search light | pass | pass | pass | pass | pass | pass | pass | pass |
+| rooms-search dark | pass | pass | pass | pass | pass | pass | pass | pass |
+| rooms-capability light | pass | pass | pass | pass | pass | pass | pass | pass |
+| rooms-capability dark | pass | pass | pass | pass | pass | pass | pass | pass |
+| boards-capability light | pass | pass | pass | pass | pass | pass | pass | pass |
+| boards-capability dark | pass | pass | pass | pass | pass | pass | pass | pass |
+
+112 tests, 112 passed. Sheets: `~/parity-shots/plus2/reflow/<feature>/contact-<theme>.png` (14
+sheets, 112 shots).
+
+What the shots show: no sideways scroll and nothing outside the viewport; dark reads like light
+(chips, reaction pills and the strip keep their contrast). On phones the strip and the reaction row
+stay inside the panel, and a long Cyrillic pin truncates with an ellipsis before the unpin and count
+buttons. `rooms-capability` at 320 and 375 truncates a seat's second line and keeps its chip whole.
+At 844x390 the room panel is short: the first line scrolls under the strip and the composer takes
+about a third of the height. The chat column beside it has the card island over its title row, the
+same in every 844x390 row of this run.
+
+How this run was made: staging state `librechat-staging-plus2` on 3856/3857, spec 43 first with
+`E2E_KEEP=1`, then `90-reflow.spec.ts` with `--grep` on the seven ids and `E2E_REUSE=1`, both
+through `gate-slot.sh`; table from `baseline.py`, sheets from `contact.py`.
