@@ -38,6 +38,7 @@ const {
   answerLetibotCard,
   interruptLetibotSession,
   recoverLetibotReply,
+  recoveredMessage,
   submitLetibotCardSecret,
   fetchLetibotModels,
   switchLetibotModel,
@@ -835,11 +836,12 @@ router.post('/recover', requireJwtAuth, configMiddleware, async (req, res) => {
     if (result.state !== 'found') {
       return res.json({ state: result.state });
     }
-    /* The reply is the session's text, fences and all, as the live stream would have saved it. */
+    /* Mapped as a read maps it: the answer is drawn at once, never as raw fences until a reload. */
+    const reply = recoveredMessage(result.text, { messageId, userId });
     const updated = await updateMessage(userId, {
       messageId,
-      text: result.text,
-      content: [{ type: 'text', text: result.text }],
+      text: reply.text,
+      content: reply.content,
       error: false,
       unfinished: false,
     });
@@ -847,8 +849,8 @@ router.post('/recover', requireJwtAuth, configMiddleware, async (req, res) => {
       state: 'found',
       message: {
         ...updated,
-        text: result.text,
-        content: [{ type: 'text', text: result.text }],
+        text: reply.text,
+        content: reply.content,
         error: false,
         unfinished: false,
       },
