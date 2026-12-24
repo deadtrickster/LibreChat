@@ -2660,7 +2660,7 @@ test.beforeAll(async ({ browser }) => {
   const existing: APIResponse[] = saved
     ? await Promise.all(Object.values(saved).map((id) => api.get(`/api/convos/${id}`)))
     : [];
-  if (saved && existing.length === 21 && existing.every((res) => res.ok())) {
+  if (saved && existing.length === 39 && existing.every((res) => res.ok())) {
     seats = saved;
     return;
   }
