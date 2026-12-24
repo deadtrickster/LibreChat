@@ -21,8 +21,9 @@ const BORDER = 2;
 /** Outlasts the closing animations in `client/src/style.css`. */
 const EXIT_MS = 400;
 /**
- * A dialog that closes with the toast returns focus at the end of its exit, and a screen reader
- * drops what it is saying when focus moves. The message waits for that.
+ * Shared by the app shell and undocked artifacts window so toast viewport
+ * positioning stays in sync between both hosts. It starts below the 3.25rem chat
+ * header, so a toast never covers the model chip or the menu it may point at.
  */
 const ANNOUNCE_DELAY_MS = 250;
 /** How long a message stays in the live region, long enough to be picked up. */
@@ -65,7 +66,7 @@ export const ToastViewport: React.ForwardRefExoticComponent<
   <RadixToast.Viewport
     ref={ref}
     className={cn(
-      'pointer-events-none fixed inset-x-4 top-3 z-[1000] mx-auto max-w-sm outline-hidden',
+      'pointer-events-none fixed inset-x-0 top-[3.25rem] z-[1000] mx-auto my-2 flex max-w-[560px] flex-col items-stretch justify-start',
       className,
     )}
     {...props}
