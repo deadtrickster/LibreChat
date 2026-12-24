@@ -548,6 +548,9 @@ custom endpoint and its model (an OpenAI-compatible server; tier 1 calls it dire
   `ASSISTANT_TALK_WINDOW` (1 minute): the per-person cap on `/talk` for everyone but kids, 0 for
   none.
 - `node config/assistant-latency.js` measures the router through the talk endpoint.
+  `config/assistant-router-set.json` is the labelled router set (en/de, kids and adults, each
+  with its tier and tool); `routerSet.spec.js` runs it on the mock model, and
+  `ROUTER_EVAL_URL=... node config/assistant-router-eval.js` scores a live model on it.
 
 ## Web push
 

@@ -489,4 +489,4 @@ function createRouter({
   return { handle, tier0, tier1 };
 }
 
-module.exports = { createRouter, WORK, LINES, sayDuration };
+module.exports = { createRouter, WORK, SYSTEM, LINES, sayDuration };
