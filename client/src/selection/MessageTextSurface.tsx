@@ -18,13 +18,15 @@ function MessageTextSurface({ text, children }: { text: string; children: ReactN
   /* A reply still being written moves under a span; it becomes selectable once it settles. */
   const streaming = isSubmitting === true && isLatestMessage === true;
   const hasStore = useContext(defaultContext) != null;
-  const container = useMemo<SelectionContainer | null>(
-    () => (messageId ? { message: messageId, part: partIndex ?? 0 } : null),
+  const container = useMemo<SelectionContainer>(
+    () => ({ message: messageId ?? '', part: partIndex ?? 0 }),
     [messageId, partIndex],
   );
-  if (!container || !hasStore) {
+  if (!hasStore) {
     return <>{children}</>;
   }
+  /* The same element with or without an id yet: a wrapper that appears later remounts the reply,
+   * and a remounted diagram takes the next block number and no longer matches its fence. */
   return (
     <TextSelectionSurface
       /* The message column lays its parts out at their own width: the surface keeps to it. */
@@ -33,7 +35,7 @@ function MessageTextSurface({ text, children }: { text: string; children: ReactN
       container={container}
       source={text}
       name={textNameOf(text, localize('com_ui_selection_reply'))}
-      enabled={!streaming}
+      enabled={!streaming && !!messageId}
     >
       {children}
     </TextSelectionSurface>

@@ -99,11 +99,15 @@ async function seedBox(mock: APIRequestContext) {
 async function openPanel(page: Page, testId: string, label: string) {
   const panel = page.getByTestId(testId);
   const rail = page.getByTestId(`nav-panel-${testId.replace(/-panel$/, '')}`);
-  const mounted = await rail
-    .waitFor({ state: 'attached', timeout: 15_000 })
-    .then(() => true)
-    .catch(() => false);
-  if (mounted && (await rail.isVisible().catch(() => false))) {
+  /* A desktop always has the rail; its letibot entries arrive once the head answers, so it is
+   * waited for there and never swapped for the phone's header menu. */
+  const phone = (page.viewportSize()?.width ?? 1440) < 768;
+  if (!phone) {
+    await expect(rail).toBeVisible({ timeout: 30_000 });
+    if (!(await panel.isVisible().catch(() => false))) {
+      await rail.click();
+    }
+  } else if (await rail.isVisible().catch(() => false)) {
     if (!(await panel.isVisible().catch(() => false))) {
       await rail.click();
     }

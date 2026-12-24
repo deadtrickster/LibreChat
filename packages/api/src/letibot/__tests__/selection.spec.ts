@@ -83,6 +83,17 @@ describe('container mapping', () => {
     });
     expect(hidden).toEqual([entry({ message: 'it-tool', part: 0, block: 0 }, 'cell/2')]);
   });
+
+  it('keeps a picture or a CAD model as written: they name themselves, not a message', () => {
+    const picture = entry({ artifact: 'image:m-1' } as never, 'region/abc');
+    const model = entry({ cad: 'm7f' } as never, 'body/plate/face/2');
+    const { selection, hidden } = selectionToLetichat(
+      { v: 1, rev: 2, entries: [picture, model] },
+      index,
+    );
+    expect(selection.entries).toEqual([picture, model]);
+    expect(hidden).toEqual([]);
+  });
 });
 
 describe('head-api calls', () => {

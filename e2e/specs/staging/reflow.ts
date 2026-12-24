@@ -508,4 +508,15 @@ export async function settleMediaRows(page: Page): Promise<void> {
       { timeout: 30_000 },
     )
     .toBe(true);
+  /* A picture fades and scales in from 0.98 over 500 ms: a box measured before that ends is short
+   * of the size it settles at, so the tap check would read 40 px buttons as 39. */
+  await expect
+    .poll(() =>
+      page.evaluate(() =>
+        Array.from(document.querySelectorAll('.attachment-settle')).every(
+          (el) => el.getAnimations().length === 0 && getComputedStyle(el).opacity === '1',
+        ),
+      ),
+    )
+    .toBe(true);
 }
