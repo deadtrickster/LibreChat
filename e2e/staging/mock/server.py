@@ -1137,6 +1137,84 @@ def web_run_chunks(model):
     yield wrap({}, "stop")
 
 
+# A long mixed turn (`e2e-mixed-turn`): every part kind a letibot reply carries, grouped and
+# alternating, so the spacing between them is measured on one page.
+def mixed_fence(tag, contract, fallback):
+    return "\n".join(["```letibot-" + tag, json.dumps(contract), "```", FALLBACK_START, fallback, FALLBACK_END, ""])
+
+
+def mixed_edit(call_id, path, old, new):
+    lines = [
+        {"op": "context", "old": 1, "new": 1, "text": "[server]"},
+        {"op": "del", "old": 2, "new": None, "text": old},
+        {"op": "add", "old": None, "new": 2, "text": new},
+        {"op": "context", "old": 3, "new": 3, "text": "workers = 4"},
+    ]
+    edit = {"path": path, "created": False, "added": 1, "removed": 1, "truncated": False,
+            "hunks": [{"old_start": 1, "old_lines": 3, "new_start": 1, "new_lines": 3, "lines": lines}]}
+    contract = {"version": 2, "id": call_id, "name": "edit", "target": path, "outcome": "ok",
+                "summary": f"{path}: 1 replacement(s)", "output": f"{path}: 1 replacement(s)\n",
+                "args": {"path": path, "old_string": old, "new_string": new}, "args_bytes": 64,
+                "args_truncated": False, "output_bytes": 32, "output_truncated": False, "edits": [edit]}
+    return mixed_fence("tool", contract, f"> edit: {path} - ok")
+
+
+def mixed_read(call_id, path, output):
+    contract = {"version": 2, "id": call_id, "name": "read", "target": path, "outcome": "ok",
+                "summary": output.splitlines()[0], "output": output, "args": {"path": path},
+                "args_bytes": 20, "args_truncated": False, "output_bytes": len(output),
+                "output_truncated": False}
+    return mixed_fence("tool", contract, f"> read: {path} - ok")
+
+
+def mixed_picture(call_id, name, colour_seed):
+    item = {"id": f"m-{colour_seed:08x}a1b2c3d4", "kind": "image", "mime": "image/png", "name": name,
+            "bytes": 332, "width": 96, "height": 64}
+    return mixed_read(call_id, name, f"{name} - image image/png 96x64\n") + mixed_fence(
+        "media", {"version": 1, "call_id": call_id, "items": [item]}, f"> media: {name}")
+
+
+MIXED_TURN_STEPS = (
+    ("think", "**Reading the config**\nThe server block is where the port lives."),
+    ("text", "I will read the three files first.\n\n"),
+    ("text", mixed_read("call_mx_1", "config/server.toml", "1| [server]\n2| port = 80\n")),
+    ("text", mixed_read("call_mx_2", "config/client.toml", "1| [client]\n2| url = x\n")),
+    ("text", mixed_read("call_mx_3", "README.md", "1| # Service\n")),
+    ("think", "Two edits: the port and the client url."),
+    ("text", mixed_edit("call_mx_4", "config/server.toml", "port = 80", "port = 8080")),
+    ("text", mixed_edit("call_mx_5", "config/client.toml", "url = x", "url = http://localhost:8080")),
+    ("text", "Both files now agree on port 8080.\n\nThe next step draws the two diagrams.\n\n"),
+    ("text", mixed_picture("call_mx_6", "before.png", 1)),
+    ("text", mixed_picture("call_mx_7", "after.png", 2)),
+    ("text", "The pictures show the change.\n\n"),
+    ("think", "One more edit for the README."),
+    ("text", mixed_edit("call_mx_8", "README.md", "# Service", "# Service on 8080")),
+    ("text", "Done: three files changed.\n"),
+)
+
+
+def mixed_turn_content():
+    return "".join(text for kind, text in MIXED_TURN_STEPS if kind == "text")
+
+
+def mixed_turn_chunks(model):
+    cid = "chatcmpl-" + uuid.uuid4().hex[:12]
+    created = int(time.time())
+
+    def wrap(delta, finish=None):
+        return {"id": cid, "object": "chat.completion.chunk", "created": created, "model": model,
+                "choices": [{"index": 0, "delta": delta, "finish_reason": finish}]}
+
+    yield wrap({"role": "assistant", "content": ""})
+    for kind, text in MIXED_TURN_STEPS:
+        if kind == "think":
+            for piece in chunk_text(text):
+                yield wrap({"reasoning_content": piece})
+        else:
+            yield wrap({"content": text})
+    yield wrap({}, "stop")
+
+
 # ---------------------------------------------------------------- failing models
 
 # What a provider in trouble answers, by HTTP status. `/broke/v1` serves a model named
@@ -3305,6 +3383,10 @@ class Handler(BaseHTTPRequestHandler):
                     live = live or model in HEAD_TURN_LIVE
                     HEAD_TURN_LIVE.discard(model)
                 return self.stream(follow_chunks(model, FOLLOW_TEXT if live else ""))
+            if path.startswith("/head") and "e2e-mixed-turn" in last_user_text(body.get("messages")):
+                if body.get("stream"):
+                    record_media(model, mixed_turn_content())
+                    return self.stream(mixed_turn_chunks(model))
             if path.startswith("/head") and "e2e-web-run" in last_user_text(body.get("messages")):
                 if body.get("stream"):
                     return self.stream(web_run_chunks(model))

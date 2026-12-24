@@ -307,6 +307,12 @@ describe('letibot message rendering', () => {
     );
   });
 
+  test('a part that holds only the media of a call is not a turn without a reply', () => {
+    renderMessage(mediaBlock('call_read_1'));
+    expect(screen.getByTestId('letibot-tool-media')).toBeInTheDocument();
+    expect(screen.queryByTestId('letibot-no-reply')).toBeNull();
+  });
+
   test('a media fence is one attachment group where it stands, for the conversation session', () => {
     renderMessage(`checking-marker:\n${mediaBlock('call_read_1')}\ndone-marker`);
     const card = within(screen.getByTestId('attachment-group')).getByTestId('attachment');
