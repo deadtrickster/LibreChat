@@ -382,6 +382,8 @@ describe('HeaderMenu', () => {
       'GLM 5.4',
       'Writes allowed',
       'com_ui_tool_detail: com_ui_tool_detail_native',
+      'com_ui_tool_detail: com_ui_tool_detail_detailed',
+      'com_ui_tool_detail: com_ui_tool_detail_raw',
       'share',
       'export',
       'com_ui_temporary',
