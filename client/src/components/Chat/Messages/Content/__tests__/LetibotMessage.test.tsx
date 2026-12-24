@@ -49,16 +49,6 @@ const cardJson = {
   note: '',
 };
 
-const toolJson = {
-  version: 1,
-  id: 'call_read_1',
-  name: 'read',
-  target: 'notes.txt',
-  outcome: 'ok',
-  summary: '1| 412 passed',
-  output: '     1| 412 passed\n',
-};
-
 function cardBlock(card: typeof cardJson | Record<string, unknown>): string {
   return [
     '```letibot-card',
@@ -73,15 +63,6 @@ function cardBlock(card: typeof cardJson | Record<string, unknown>): string {
     '<!-- letibot:fallback:end -->',
   ].join('\n');
 }
-
-const toolBlock = [
-  '```letibot-tool',
-  JSON.stringify(toolJson),
-  '```',
-  '<!-- letibot:fallback:start -->',
-  '> read: notes.txt - ok, 1| 412 passed',
-  '<!-- letibot:fallback:end -->',
-].join('\n');
 
 /** The card fence as it looks mid-stream: opened, the question half arrived, never closed. */
 const streamingCard = [
@@ -230,18 +211,6 @@ describe('letibot message rendering', () => {
     expect(screen.getAllByRole('button')).toEqual([line]);
   });
 
-  /** A tool fence is a `tool_call` part by the time the client reads it: the text draws no row. */
-  test('a tool fence left in the text draws nothing here, and its prose keeps its place', () => {
-    renderMessage(`checking-marker:\n${toolBlock}\ndone-marker`);
-    expect(screen.queryByTestId('tool-call')).toBeNull();
-    expect(screen.queryByTestId('letibot-tool')).toBeNull();
-    expect(screen.queryByTestId('letibot-no-reply')).toBeNull();
-    expect(screen.getAllByTestId('md').map((el) => el.textContent)).toEqual([
-      'checking-marker:',
-      'done-marker',
-    ]);
-  });
-
   test('a settled card reads answered and takes no action; the turn is done', () => {
     renderMessage(cardBlock({ ...cardJson, settled: true, note: 'answered in a terminal head' }));
     expect(screen.queryByRole('button')).toBeNull();
@@ -339,8 +308,7 @@ describe('letibot message rendering', () => {
   });
 
   test('a media fence is one attachment group where it stands, for the conversation session', () => {
-    renderMessage(`checking-marker:\n${toolBlock}\n${mediaBlock('call_read_1')}\ndone-marker`);
-    expect(screen.queryByTestId('letibot-tool')).toBeNull();
+    renderMessage(`checking-marker:\n${mediaBlock('call_read_1')}\ndone-marker`);
     const card = within(screen.getByTestId('attachment-group')).getByTestId('attachment');
     expect(card).toHaveAttribute('data-file-id', 'm-3f1a2b4c5d6e7f8091a2b3c4');
     expect(card).toHaveAttribute(

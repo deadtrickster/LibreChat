@@ -1141,3 +1141,55 @@ describe('the tools fence mode', () => {
     expect(mapped.parts.map((part) => part.type)).toEqual([ContentTypes.TOOL_CALL, 'notice']);
   });
 });
+
+/** The per-file diff a tool fence carries, read the way the client parser read it before P3. */
+describe('the tool fence diff', () => {
+  const hunk = {
+    old_start: 10,
+    old_lines: 3,
+    new_start: 10,
+    new_lines: 4,
+    lines: [
+      { op: 'context', old: 10, new: 10, text: 'const a = 1;' },
+      { op: 'add', old: null, new: 11, text: 'const b = 3;' },
+    ],
+  };
+  const edit = { path: 'src/app.ts', created: false, added: 1, removed: 0, truncated: false };
+  const editsOf = (edits: unknown) => {
+    const tool = { version: 2, id: 'call_edit_1', name: 'edit', target: 'src/app.ts', edits };
+    const [part] = mapLetibotContent(`${fence('tool', tool)}\n`, OPTIONS).parts;
+    if (part?.type !== ContentTypes.TOOL_CALL) {
+      throw new Error('expected a tool_call part');
+    }
+    return part.tool_call.edits ?? [];
+  };
+
+  it("trims a refused edit's note and drops a note that is not text", () => {
+    expect(editsOf([{ ...edit, hunks: [hunk], note: '  old text not found  ' }])[0].note).toBe(
+      'old text not found',
+    );
+    expect(editsOf([{ ...edit, hunks: [hunk], note: 7 }])[0].note).toBe('');
+  });
+
+  it('drops edits that are not a list, and records with no path', () => {
+    expect(editsOf('nope')).toEqual([]);
+    expect(editsOf([{ added: 2 }, { ...edit, hunks: [] }]).map((e) => e.path)).toEqual([
+      'src/app.ts',
+    ]);
+  });
+
+  it('fills in what the head left out, reads an unknown op as context, and drops empty hunks', () => {
+    const [read] = editsOf([
+      {
+        path: 'a.md',
+        hunks: [{ lines: [{ text: 'x' }, { op: 'weird', text: 'y' }, 'nope'] }, {}, { lines: [] }],
+      },
+    ]);
+    expect(read).toMatchObject({ path: 'a.md', created: false, added: 0, removed: 0, note: '' });
+    expect(read.hunks).toHaveLength(1);
+    expect(read.hunks[0].lines).toEqual([
+      { op: 'context', old: null, new: null, text: 'x' },
+      { op: 'context', old: null, new: null, text: 'y' },
+    ]);
+  });
+});
