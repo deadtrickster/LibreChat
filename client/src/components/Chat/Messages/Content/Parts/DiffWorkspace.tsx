@@ -8,7 +8,7 @@ import type { LetibotSessionsResponse } from '~/data-provider/Letibot/sessions';
 /** Card headers re-read the shared session list at most this often, however many cards mount. */
 const WORKSPACE_STALE_MS = 5 * 60_000;
 
-const DiffWorkspaceContext = createContext<string | undefined>(undefined);
+export const DiffWorkspaceContext = createContext<string | undefined>(undefined);
 
 /** The worktree a chat's diff card paths are shown relative to; undefined shows them whole. */
 export const useDiffWorkspace = (): string | undefined => useContext(DiffWorkspaceContext);
