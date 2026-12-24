@@ -8,7 +8,9 @@ import {
   markRead,
   marksQuery,
   samePeer,
+  seatBox,
   seatGroups,
+  seatSections,
   unreadBadge,
 } from '../Rooms/model';
 
@@ -124,6 +126,53 @@ test('the head box comes first and open, other boxes after it, the operator is n
     ['box1', true, ['letibot@box1', 's-z@box1']],
     ['box0', false, ['cc@box0']],
   ]);
+});
+
+test('people are operator seats, plumbing folds away, and agents keep their boxes', () => {
+  const sections = seatSections(
+    [
+      seat({ name: 'operator', id: 'operator', kind: 'operator', box: 'box1' }),
+      seat({ name: 'sam', id: 'sam', kind: 'operator', box: '' }),
+      seat({ name: 'cc@box1', id: 'cc@box1', seat_id: 'box1/cc-7', kind: 'external' }),
+      seat({ name: 'fix-a@box1', id: 's-1', seat_id: 'box1/s-1', label: 'fix-a' }),
+      seat({ name: '…c0de@box1', id: 's-room-box1-c0de', seat_id: 'box1/s-room-box1-c0de' }),
+      seat({
+        name: 's-room-box2-9f@box2',
+        id: 'box2/s-room-box2-9f',
+        seat_id: 'box2/s-room-box2-9f',
+        kind: 'external',
+        box: 'box2',
+      }),
+      seat({ name: '4242-project-ab12-digest@box1', id: 's-2', label: '4242-project-ab12-digest' }),
+      seat({
+        name: '…8811@box1',
+        id: 's-3',
+        seat_id: 'box1/s-3',
+        label: '4242-project-ab12-digest',
+      }),
+      seat({ name: 'agent@box3', id: 's-4', seat_id: '', box: '' }),
+      seat({ name: 'nobody', id: 's-5', seat_id: '', box: '' }),
+    ],
+    'operator',
+  );
+  expect(sections.people.map((s) => s.name)).toEqual(['sam']);
+  expect(sections.infra.map((s) => s.name)).toEqual([
+    '…c0de@box1',
+    's-room-box2-9f@box2',
+    ...['4242-project-ab12-digest@box1', '…8811@box1'].sort((a, b) => a.localeCompare(b)),
+  ]);
+  expect(sections.agents.map((g) => [g.box, g.home, g.seats.map((s) => s.name)])).toEqual([
+    ['box1', true, ['cc@box1', 'fix-a@box1']],
+    ['box3', false, ['agent@box3']],
+    ['', false, ['nobody']],
+  ]);
+});
+
+test('a seat with no box takes the host of its seat id, else the box of its handle', () => {
+  expect(seatBox(seat({ box: '', seat_id: 'box4/s-1' }))).toBe('box4');
+  expect(seatBox(seat({ box: '', seat_id: '', id: 'box5/s-1' }))).toBe('box5');
+  expect(seatBox(seat({ box: '', seat_id: '', id: 's-1', name: 'w@box6' }))).toBe('box6');
+  expect(seatBox(seat({ box: '', seat_id: '', id: 's-1', name: 'w' }))).toBe('');
 });
 
 test('marks only move forward, start at a room’s newest line, and leave dms out of the query', () => {

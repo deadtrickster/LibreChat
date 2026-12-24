@@ -253,6 +253,8 @@ const VIEWPORTS: [number, number][] = [
   [1920, 1080],
   [844, 390],
 ];
+/** The foldable phone open: run only for the rows marked `fold`. */
+const FOLD_VIEWPORTS: [number, number][] = [[884, 1104]];
 const THEMES = ['light', 'dark'] as const;
 type Theme = (typeof THEMES)[number];
 
@@ -509,6 +511,16 @@ const PEOPLE_SEED = {
     { name: 'dead@staging', id: 'staging/cc-2', kind: 'external' },
     { name: 'cc@box2', id: 'box2/cc-3', kind: 'external' },
     { name: 'operator', id: 'operator', kind: 'operator', box: 'staging' },
+    // A person, two plumbing seats behind the infrastructure fold, and a seat with no box.
+    { name: 'sam', id: 'sam', kind: 'operator', box: 'staging' },
+    { name: '…5e1f0c2a@staging', id: 'staging/s-room-staging-5e1f0c2a', kind: 'session' },
+    {
+      name: '4242-project-0d1e2f3a4b5c-digest@staging',
+      id: 'staging/s-4242',
+      kind: 'session',
+      label: '4242-project-0d1e2f3a4b5c-digest',
+    },
+    { name: 'orphan', id: 'orphan', seat_id: 'orphan', kind: 'external', box: '' },
   ],
 };
 const PEOPLE_ROOMS = [
@@ -780,6 +792,8 @@ type Feature = {
   /** Elements that must keep the stated width at this surface width, so a squeezed control's
    *  empty box cannot pass unseen. */
   minWidth?: (page: Page, surfaceWidth: number) => { locator: Locator; px: number; what: string }[];
+  /** Also run at the foldable's open size. */
+  fold?: boolean;
   /** False when the surface is a line of plain text: nothing in it is a Tab stop. */
   focus?: boolean;
 };
@@ -1425,6 +1439,7 @@ const FEATURES: Feature[] = [
   },
   {
     id: 'rooms-people',
+    fold: true,
     chat: 'tool',
     live: true,
     cards: {},
@@ -1443,6 +1458,7 @@ const FEATURES: Feature[] = [
   },
   {
     id: 'rooms-dm',
+    fold: true,
     chat: 'tool',
     live: true,
     cards: {},
@@ -1935,11 +1951,12 @@ test.beforeAll(async ({ browser }) => {
   await close(s);
 });
 
-for (const [width, height] of VIEWPORTS) {
+for (const [width, height] of [...VIEWPORTS, ...FOLD_VIEWPORTS]) {
+  const fold = FOLD_VIEWPORTS.some(([w, h]) => w === width && h === height);
   test.describe(`${width}x${height}`, () => {
     test.use({ viewport: { width, height } });
 
-    for (const feature of FEATURES) {
+    for (const feature of FEATURES.filter((f) => !fold || f.fold)) {
       for (const theme of THEMES) {
         test(`${feature.id} ${theme}`, async ({ browser }, testInfo) => {
           const mock = await pwRequest.newContext({ baseURL: MOCK });

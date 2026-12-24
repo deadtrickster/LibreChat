@@ -119,7 +119,7 @@ async function posts(mock: APIRequestContext, room: string, since: number): Prom
   );
 }
 
-test('rooms read by name, people are listed by box, and a dm reaches the seat it names', async ({
+test('rooms read by name, agents are listed by box, and a dm reaches the seat it names', async ({
   browser,
 }, testInfo) => {
   const alex = await open(browser, 'alex');
@@ -141,7 +141,9 @@ test('rooms read by name, people are listed by box, and a dm reaches the seat it
   await expect(panel.getByTestId('letibot-seat-row')).toHaveCount(3);
   await expect(seatRow(panel, COORDINATOR)).toContainText('coordinating the fleet');
   await expect(seatRow(panel, 's-4f2a@box1')).toContainText('rooms fix');
-  await expect(panel.getByTestId('letibot-people-box')).toContainText('box2 - 1 seat');
+  await expect(panel.getByTestId('letibot-agents-box')).toContainText('box2 - 1 seat');
+  /* Agents are not people: the operator's own row is nobody to message, so there is no people list. */
+  await expect(panel.getByTestId('letibot-people')).toHaveCount(0);
   await shot(alex.page, testInfo, 'rooms-people-1440x900-light');
 
   /* One tap on the coordinator: a dm view, and the line goes to that seat in the dm room. */
@@ -182,6 +184,85 @@ test('rooms read by name, people are listed by box, and a dm reaches the seat it
   const phone = await openRooms(alex.page);
   await expect(phone.getByTestId('letibot-seat-row')).toHaveCount(3);
   await shot(alex.page, testInfo, 'rooms-people-390x844-light');
+
+  await close(alex);
+  await mock.dispose();
+});
+
+/** A box the way a phone sees it: a person, agents, and the plumbing a session list leaves out. */
+async function seedSeats(mock: APIRequestContext) {
+  const seeded = await mock.post('/_mock/head/rooms', {
+    data: {
+      rooms: [{ room: 'host', members: 9, lines: [{ text: 'quiet', unread: false }] }],
+      seats: [
+        { name: 'operator', id: 'operator', kind: 'operator', box: 'box1' },
+        { name: 'sam', id: 'sam', kind: 'operator', box: 'box1' },
+        { name: 'cc@box1', id: 'box1/cc-1', kind: 'external', doing: 'on "the rc"' },
+        { name: 'fix-2x1@box1', id: 'box1/s-1', kind: 'session', label: 'fix-2x1' },
+        { name: '…5e1f0c2a@box1', id: 'box1/s-room-box1-5e1f0c2a', kind: 'session' },
+        {
+          name: '4242-project-0d1e2f3a4b5c-digest@box1',
+          id: 'box1/s-4242',
+          kind: 'session',
+          label: '4242-project-0d1e2f3a4b5c-digest',
+        },
+        { name: 's-room-box2-9b7d@box2', id: 'box2/s-room-box2-9b7d', kind: 'external' },
+        { name: 'worker@box2', id: 'box2/s-9', kind: 'external' },
+        { name: 'orphan', id: 'orphan', seat_id: 'orphan', kind: 'external', box: '' },
+      ],
+    },
+  });
+  expect(seeded.ok(), `seed seats: ${seeded.status()}`).toBeTruthy();
+}
+
+test('people are humans, agents are grouped by box, plumbing folds away, handles keep their x', async ({
+  browser,
+}, testInfo) => {
+  const alex = await open(browser, 'alex');
+  const mock = await pwRequest.newContext({ baseURL: MOCK });
+  await mock.post('/_mock/head/reset');
+  await letibotKey(alex);
+  await seedSeats(mock);
+
+  for (const [width, height] of [
+    [390, 844],
+    [884, 1104],
+  ]) {
+    await alex.page.setViewportSize({ width, height });
+    const panel = await openRooms(alex.page);
+    const people = panel.getByTestId('letibot-people');
+    await expect(people.getByTestId('letibot-seat-row')).toHaveCount(1);
+    await expect(seatRow(people, 'sam')).toBeVisible();
+    const agents = panel.getByTestId('letibot-agents');
+    await expect(panel.getByTestId('letibot-agents-heading')).toHaveText(/agents/i);
+    /* The home box open, Claude Code seats before sessions; the plumbing is not in it. */
+    await expect(agents.locator(':scope > ul > [data-testid="letibot-seat-row"]')).toHaveCount(2);
+    await expect(
+      agents.locator(':scope > ul > [data-testid="letibot-seat-row"]').first(),
+    ).toHaveAttribute('data-seat', 'cc@box1');
+    const boxes = panel.getByTestId('letibot-agents-box');
+    await expect(boxes).toHaveText(['box2 - 1 seat', 'unknown box - 1 seat']);
+    const infra = panel.getByTestId('letibot-agents-infra');
+    await expect(infra).toContainText('Infrastructure - 3 seats');
+    await expect(infra.getByTestId('letibot-seat-row')).toHaveCount(0);
+    await shot(alex.page, testInfo, `rooms-seats-${width}x${height}-light`);
+
+    await infra.getByRole('button', { expanded: false }).click();
+    await expect(infra.getByTestId('letibot-seat-row')).toHaveCount(3);
+    await expect(seatRow(infra, '…5e1f0c2a@box1')).toContainText('room coordinator on box1');
+    await expect(seatRow(infra, '4242-project-0d1e2f3a4b5c-digest@box1')).toContainText(
+      'project digest #4242 on box1',
+    );
+    await expect(seatRow(infra, 's-room-box2-9b7d@box2')).toContainText('room coordinator on box2');
+
+    /* Inter would draw the x of `2x1` as a multiplication sign; the panel turns that off. */
+    const features = await seatRow(agents, 'fix-2x1@box1').evaluate(
+      (el) => getComputedStyle(el).fontFeatureSettings,
+    );
+    expect(features).toMatch(/"calt" 0/);
+    await shot(alex.page, testInfo, `rooms-seats-infra-${width}x${height}-light`);
+    await infra.getByRole('button', { expanded: true }).first().click();
+  }
 
   await close(alex);
   await mock.dispose();

@@ -23,7 +23,7 @@ import {
   loadMarks,
   marksQuery,
   roomUnread,
-  seatGroups,
+  seatSections,
   unreadBadge,
 } from './model';
 import RoomList, { RoomListSkeleton } from './List';
@@ -37,7 +37,7 @@ const FAILURE_LABEL: Record<string, TranslationKeys> = {
 };
 
 /**
- * The box's rooms, in the sidebar: the people a dm reaches, the dm conversations, the rooms by
+ * The box's rooms, in the sidebar: the people and agents a dm reaches, the dm conversations, the rooms by
  * their project names newest first, and the quiet ones folded away. Owner-only: `GET /rooms`
  * answers `403 not_owner` for any other key, so a refusal here is a sentence and not an empty list.
  *
@@ -81,7 +81,7 @@ export default function LetibotRoomsPanel() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [dm.data, you, endpoint, marksTick],
   );
-  const groups = who.isError ? null : seatGroups(who.data?.seats ?? [], you);
+  const sections = who.isError ? null : seatSections(who.data?.seats ?? [], you);
 
   const unread =
     rooms.reduce((total, room) => total + roomUnread(room, newHead), 0) +
@@ -135,7 +135,13 @@ export default function LetibotRoomsPanel() {
           />
           <PanelContent
             isLoading={isLoading}
-            isEmpty={isError || (rooms.length === 0 && !groups?.length && dms.length === 0)}
+            isEmpty={
+              isError ||
+              (rooms.length === 0 &&
+                !sections?.people.length &&
+                !sections?.agents.length &&
+                dms.length === 0)
+            }
             skeleton={
               <ul aria-hidden="true">
                 {Array.from({ length: 3 }, (_, index) => (
@@ -170,7 +176,7 @@ export default function LetibotRoomsPanel() {
               rooms={active}
               quiet={quiet}
               newHead={newHead}
-              groups={groups}
+              sections={sections}
               peopleLoaded={who.isSuccess}
               dms={dm.isError ? [] : dms}
               onOpen={(room) => setOpen({ room, thread: null, peer: null })}
