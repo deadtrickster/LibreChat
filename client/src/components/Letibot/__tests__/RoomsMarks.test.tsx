@@ -258,7 +258,8 @@ test('the line menu files the line onto a seat, live seats first and the words p
       seq: 5,
     }),
   );
-  await waitFor(() => expect(screen.queryByTestId('letibot-room-file')).toBeNull());
+  /* Scoped to the line: the composer's picture input carries the same test id. */
+  await waitFor(() => expect(within(rows[0]).queryByTestId('letibot-room-file')).toBeNull());
 });
 
 test("a filing refusal is head-api's own sentence", async () => {
@@ -273,7 +274,10 @@ test("a filing refusal is head-api's own sentence", async () => {
     expect(within(rows[0]).getByTestId('letibot-room-file-seat')).toHaveValue('box1/cc-1'),
   );
   fireEvent.click(within(rows[0]).getByTestId('letibot-room-file-send'));
-  await waitFor(() => expect(mockPost).toHaveBeenCalledTimes(1));
+  /* Only the filing post counts: the room's read marks go out through the same client. */
+  const filings = () =>
+    mockPost.mock.calls.filter(([url]) => url === letibotSeatTodoPostUrl('box1/cc-1'));
+  await waitFor(() => expect(filings()).toHaveLength(1));
   expect(await within(rows[0]).findByTestId('letibot-room-file-error')).toHaveTextContent(
     'the board already holds it',
   );

@@ -8,9 +8,11 @@
  * POST /api/library/ingest/file?filename=&client_id=   raw bytes of a file
  * GET  /api/library/job/:id                       the share's state, up to "searchable"
  *
- * LIBRARY_URL and LIBRARY_TOKEN name the service; the token never reaches the browser. Without
- * them every route answers 503 and the client hides the library.
+ * LIBRARY_URL and LIBRARY_TOKEN (or a file named by LIBRARY_TOKEN_FILE) name the service; the
+ * token never reaches the browser. Without them every route answers 503 and the client hides the
+ * library.
  */
+const fs = require('fs');
 const express = require('express');
 const { logger } = require('@librechat/data-schemas');
 const requireJwtAuth = require('~/server/middleware/requireJwtAuth');
@@ -18,9 +20,25 @@ const requireJwtAuth = require('~/server/middleware/requireJwtAuth');
 const MAX_FILE = 60 * 1024 * 1024;
 const VERDICTS = ['SUPPORTED', 'CONTRADICTED', 'PARTIAL', 'NOT COVERED'];
 
+/** Read on every call, so a token file put in place later turns the library on without a restart. */
+function libraryToken() {
+  if (process.env.LIBRARY_TOKEN) {
+    return process.env.LIBRARY_TOKEN;
+  }
+  const file = process.env.LIBRARY_TOKEN_FILE;
+  if (!file) {
+    return '';
+  }
+  try {
+    return fs.readFileSync(file, 'utf8').trim();
+  } catch {
+    return '';
+  }
+}
+
 const config = () => ({
   url: (process.env.LIBRARY_URL || '').replace(/\/+$/, ''),
-  token: process.env.LIBRARY_TOKEN || '',
+  token: libraryToken(),
 });
 
 const DISABLED = { ok: false, code: 'library_disabled', error: 'The library is not configured' };

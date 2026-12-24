@@ -69,7 +69,9 @@ function SeatRow({
 }) {
   const localize = useLocalize();
   const rows = seat.open_rows;
-  const chip = capabilityChip(seat, Date.now());
+  const detail = boardDetail(seat);
+  /* A seat whose daemon reports no facts says nothing here, rather than "unknown". */
+  const chip = seat.state === 'unknown' ? null : capabilityChip(seat, Date.now());
   const says = chip?.tone === 'warn' ? capabilitySentence(seat) : '';
   return (
     <li

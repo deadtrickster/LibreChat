@@ -52,6 +52,26 @@ test('unconfigured is 503 and status says so', async () => {
   expect(s.body).toEqual({ enabled: false });
 });
 
+test('a token file stands in for the variable, and a missing one leaves the library off', async () => {
+  const fs = require('fs');
+  const os = require('os');
+  const path = require('path');
+  delete process.env.LIBRARY_TOKEN;
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'library-token-'));
+  process.env.LIBRARY_TOKEN_FILE = path.join(dir, 'token');
+  try {
+    let s = await as(request(app).get('/api/library/status')).expect(200);
+    expect(s.body).toEqual({ enabled: false });
+    fs.writeFileSync(process.env.LIBRARY_TOKEN_FILE, 'file-token\n');
+    answer(200, { verdict: 'SUPPORTED', excerpts: [] });
+    await as(request(app).post('/api/library/factcheck')).send({ claim: 'x' }).expect(200);
+    expect(calls[0].init.headers.Authorization).toBe('Bearer file-token');
+  } finally {
+    delete process.env.LIBRARY_TOKEN_FILE;
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('page: bearer goes upstream, image url added, token never in the answer', async () => {
   answer(200, { kind: 'pdf', book_id: 'ba53', page: 115, image: true, text: 't', highlights: [] });
   const r = await as(request(app).post('/api/library/page'))

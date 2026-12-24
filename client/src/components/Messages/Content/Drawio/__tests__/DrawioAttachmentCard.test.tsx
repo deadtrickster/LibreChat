@@ -16,6 +16,10 @@ jest.mock('~/hooks/AuthContext', () => ({
   AuthContext: jest.requireActual<typeof import('react')>('react').createContext(undefined),
 }));
 
+jest.mock('~/Providers', () => ({
+  useMessageContext: () => ({ conversationId: undefined }),
+}));
+
 jest.mock('~/Providers/ShareContext', () => ({
   useShareContext: () => ({ shareId: undefined }),
 }));

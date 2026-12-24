@@ -402,7 +402,11 @@ test('a seat row says whether the seat can act, and why when it cannot', async (
     [],
   );
   renderPanel();
-  const rows = await screen.findAllByTestId('letibot-seat-row');
+  /* The list orders seats by what waits on the operator, so each row is found by its seat. */
+  await screen.findAllByTestId('letibot-seat-row');
+  const bySeat = (id: string) =>
+    screen.getAllByTestId('letibot-seat-row').find((row) => row.getAttribute('data-seat') === id)!;
+  const rows = [bySeat(SESSION_SEAT), bySeat(CC_SEAT)];
   expect(rows[0]).toHaveAttribute('data-can-act', 'false');
   expect(within(rows[0]).getByTestId('letibot-seat-capability')).toHaveTextContent('provider out');
   expect(within(rows[0]).getByTestId('letibot-seat-says')).toHaveTextContent(

@@ -133,15 +133,25 @@ function SelectionBar({ conversationId }: { conversationId?: string | null }) {
         const moved = group.entries.find((entry) => entry.fate?.fate === 'moved');
         const parts = split || replaced ? partsOf(group) : [];
         const gone = stale?.fate?.fate === 'stale' ? stale.fate.note : null;
-        const text = live
-          ? chipText(group.kinds, group.name, group.nouns)
-          : gone
-            ? `${stale?.noun ?? 'selection'} - ${gone}`
-            : chipText(
-                group.entries.map((entry) => entry.kind),
-                group.name,
-                group.entries.map((entry) => entry.noun),
-              );
+        /* One region reads by its share of the picture: `region 8% - street`. */
+        const region =
+          live && group.entries.length === 1 && group.entries[0].kind === 'region'
+            ? group.entries[0]
+            : null;
+        const edited = live && group.entries.some((entry) => entry.edited && !entry.stale);
+        let text: string;
+        if (region) {
+          text = `${region.label} - ${group.name}`;
+        } else if (live) {
+          text = group.label
+            ? `${group.label} - ${group.name}`
+            : chipText(group.kinds, group.name, group.nouns);
+        } else if (gone) {
+          text = `${stale?.noun ?? 'selection'} - ${gone}`;
+        } else {
+          /* No fate says why: the content moved on under the selection. */
+          text = localize('com_ui_selection_changed', { 0: group.name });
+        }
         const attached = selection.attached && live;
         return (
           <div
