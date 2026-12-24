@@ -204,3 +204,66 @@ describe('service worker notification click', () => {
     expect(openWindow).toHaveBeenCalledWith('http://localhost:3080/');
   });
 });
+
+describe('service worker reminder buttons', () => {
+  it('shows Snooze and Done on a reminder and keeps it on screen', async () => {
+    const { listeners, showNotification } = fakeScope();
+    const event = pushEvent({
+      kind: 'reminder',
+      title: 'Assistant',
+      body: 'Tea',
+      url: '/c/assistant-1',
+      tag: 'rem:r1:0',
+      actions: [
+        { action: 'snooze', title: 'Snooze 10 min' },
+        { action: 'done', title: 'Done' },
+      ],
+      actionData: { token: 'tok', url: '/api/assistant/reminders/action' },
+      requireInteraction: true,
+    });
+    listeners.push(event);
+    await event.settled();
+    expect(showNotification).toHaveBeenCalledWith(
+      'Assistant',
+      expect.objectContaining({
+        actions: [
+          { action: 'snooze', title: 'Snooze 10 min' },
+          { action: 'done', title: 'Done' },
+        ],
+        requireInteraction: true,
+        renotify: true,
+        data: {
+          url: '/c/assistant-1',
+          actionData: { token: 'tok', url: '/api/assistant/reminders/action' },
+        },
+      }),
+    );
+  });
+
+  it('posts the button with its token and opens no window', async () => {
+    const { scope, listeners, openWindow } = fakeScope();
+    const fetch = jest.fn(async () => ({ ok: true }));
+    (scope as unknown as { fetch: typeof fetch }).fetch = fetch;
+    const close = jest.fn();
+    const waits: Array<Promise<unknown>> = [];
+    listeners.notificationclick({
+      action: 'done',
+      notification: {
+        close,
+        data: { url: '/c/a', actionData: { token: 'tok', url: '/api/assistant/reminders/action' } },
+      },
+      waitUntil: (p: Promise<unknown>) => waits.push(p),
+    });
+    await Promise.all(waits);
+    expect(close).toHaveBeenCalled();
+    expect(fetch).toHaveBeenCalledWith(
+      'http://localhost:3080/api/assistant/reminders/action',
+      expect.objectContaining({
+        method: 'POST',
+        credentials: 'omit',
+        body: JSON.stringify({ token: 'tok', action: 'done' }),
+      }),
+    );
+    expect(openWindow).not.toHaveBeenCalled();
+  });
+});

@@ -32,6 +32,7 @@ const prefsSchema = new mongoose.Schema(
     cards: { type: Boolean, default: true },
     mentions: { type: Boolean, default: true },
     sharedChat: { type: Boolean, default: true },
+    reminders: { type: Boolean, default: true },
   },
   { collection: PREFS, timestamps: true },
 );
@@ -79,7 +80,7 @@ async function markOk(userId, endpoint, at) {
 
 async function getPrefs(userId) {
   const row = await prefsModel()
-    .findOne({ user: String(userId) }, '-_id cards mentions sharedChat')
+    .findOne({ user: String(userId) }, '-_id cards mentions sharedChat reminders')
     .lean();
   if (!row) {
     return null;
@@ -88,13 +89,21 @@ async function getPrefs(userId) {
     cards: row.cards !== false,
     mentions: row.mentions !== false,
     sharedChat: row.sharedChat !== false,
+    reminders: row.reminders !== false,
   };
 }
 
 async function setPrefs(userId, prefs) {
   await prefsModel().updateOne(
     { user: String(userId) },
-    { $set: { cards: prefs.cards, mentions: prefs.mentions, sharedChat: prefs.sharedChat } },
+    {
+      $set: {
+        cards: prefs.cards,
+        mentions: prefs.mentions,
+        sharedChat: prefs.sharedChat,
+        reminders: prefs.reminders !== false,
+      },
+    },
     { upsert: true },
   );
 }
