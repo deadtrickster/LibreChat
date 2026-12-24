@@ -6,7 +6,7 @@ import { checkReflow, shoot } from './reflow';
 
 /**
  * The reflow gate for the chat trash: the Trash dialog with long, Cyrillic and selected rows,
- * and the Undo toast after a delete. Every viewport, both themes.
+ * and the Undo toast after a delete. Every viewport and the open foldable, both themes.
  */
 const VIEWPORTS: [number, number][] = [
   [320, 640],
@@ -17,6 +17,7 @@ const VIEWPORTS: [number, number][] = [
   [1440, 900],
   [1920, 1080],
   [844, 390],
+  [884, 1104],
 ];
 const THEMES = ['light', 'dark'] as const;
 type Theme = (typeof THEMES)[number];
