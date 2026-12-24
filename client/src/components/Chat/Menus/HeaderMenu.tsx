@@ -1,15 +1,31 @@
-import { useState, useId } from 'react';
+import { useEffect, useRef, useState, useId } from 'react';
+import type { HTMLAttributes, ReactNode } from 'react';
 import * as Ariakit from '@ariakit/react';
 import { PermissionTypes, Permissions } from 'librechat-data-provider';
 import { DropdownPopup, TooltipAnchor, Button } from '@librechat/client';
 import { BookmarkFilledIcon, BookmarkIcon } from '@radix-ui/react-icons';
-import { Bot, Ellipsis, PlusCircle, HatGlasses, Check, ChartNoAxesGantt } from 'lucide-react';
+import {
+  Bot,
+  Check,
+  ChartNoAxesGantt,
+  ChevronLeft,
+  ChevronRight,
+  Ellipsis,
+  Gauge,
+  HatGlasses,
+  ListTree,
+  PlusCircle,
+  ShieldCheck,
+  Slash,
+  SquarePen,
+} from 'lucide-react';
 import type { TStartupConfig } from 'librechat-data-provider';
 import type { TraceControl } from '~/components/Chat/Trace';
 import type * as t from '~/common';
 import { useLetibotSessionMenu } from '~/components/Letibot/SessionChips';
 import { useToolVerbosityMenu } from '~/components/Chat/ToolVerbosity';
 import useTemporaryChat from '~/hooks/Conversations/useTemporaryChat';
+import useNewChat from '~/hooks/Conversations/useNewChat';
 import { useLetibotVerbOverflow } from '~/components/Letibot/Verbs';
 import { usePullRequestMenu } from '~/components/Chat/PullRequest';
 import useBookmarkItems from '~/hooks/Sharing/useBookmarkItems';
@@ -19,6 +35,32 @@ import useChatOptions from '~/hooks/Sharing/useChatOptions';
 import useAiReplies from '~/hooks/Collab/useAiReplies';
 import { useHasAccess, useLocalize } from '~/hooks';
 import { cn } from '~/utils';
+
+/** New chat as a menu row: a link, so a modified click still opens a tab, as the header's own
+ *  button does. The hook is mounted only while the menu shows the row. */
+function NewChatRow({ label, ...props }: HTMLAttributes<HTMLElement> & { label: string }) {
+  const { handleNewChatClick } = useNewChat();
+  return (
+    <a
+      {...props}
+      href="/c/new"
+      data-testid="header-menu-new-chat"
+      onClick={(event) => {
+        handleNewChatClick(event);
+        /* A modified click is left to the browser, which opens the link in a new tab. */
+        if (event.defaultPrevented) {
+          props.onClick?.(event);
+        }
+      }}
+    >
+      <SquarePen className="text-text-secondary size-4 shrink-0" aria-hidden="true" />
+      <span className="ms-2">{label}</span>
+    </a>
+  );
+}
+
+/** A group of the overflow that opens in place of the top list. */
+export type OverflowSection = 'mode' | 'priority' | 'commands' | 'detail';
 
 /**
  * Mobile overflow menu. Collapses the header's secondary actions behind a
@@ -36,6 +78,7 @@ export default function HeaderMenu({
   model,
   conversationId,
   isSubmitting = false,
+  showNewChat = false,
 }: {
   startupConfig?: TStartupConfig;
   /** A read-only subagent thread offers share and export but no edits to the chat. */
@@ -51,12 +94,41 @@ export default function HeaderMenu({
   conversationId?: string | null;
   /** A turn in flight makes a model switch wait for the turn end unless the user says otherwise. */
   isSubmitting?: boolean;
+  /** Set when the bar is too narrow for its own new-chat button: the row leads the menu. */
+  showNewChat?: boolean;
   className?: string;
   handoffItem?: t.MenuItemProps;
 }) {
   const localize = useLocalize();
   const menuId = useId();
-  const [isOpen, setIsOpen] = useState(false);
+  const [isOpen, setOpen] = useState(false);
+  /* A phone menu has no room for submenus beside it: a group opens in place, with a row back. */
+  const [section, setSection] = useState<OverflowSection | null>(null);
+  const lastSection = useRef<OverflowSection | null>(null);
+  const setIsOpen = (open: boolean) => {
+    setOpen(open);
+    if (!open) {
+      setSection(null);
+    }
+  };
+  /* The rows under the pointer were replaced: move focus to the row that leads the new list. */
+  useEffect(() => {
+    if (!isOpen) {
+      lastSection.current = null;
+      return;
+    }
+    const target = section != null ? 'header-section-back' : lastSection.current;
+    lastSection.current = section;
+    if (target == null) {
+      return;
+    }
+    const frame = requestAnimationFrame(() =>
+      document
+        .getElementById(target === 'header-section-back' ? target : `header-section-${target}`)
+        ?.focus(),
+    );
+    return () => cancelAnimationFrame(frame);
+  }, [isOpen, section]);
 
   const hasAccessToBookmarks = useHasAccess({
     permissionType: PermissionTypes.BOOKMARKS,
@@ -95,6 +167,36 @@ export default function HeaderMenu({
     (hasAccessToTemporaryChat === true || temporary.isEnforced) && temporary.show;
 
   const items: t.MenuItemProps[] = [];
+  const sections: Partial<Record<OverflowSection, { title: string; items: t.MenuItemProps[] }>> =
+    {};
+  /** A row that opens one group of choices in place, naming what the group stands at. */
+  const sectionRow = (
+    key: OverflowSection,
+    title: string,
+    value: string,
+    icon: ReactNode,
+    sectionItems: t.MenuItemProps[],
+  ): t.MenuItemProps => {
+    sections[key] = { title, items: sectionItems };
+    return {
+      id: `header-section-${key}`,
+      label: value === '' ? title : `${title}: ${value}`,
+      hideOnClick: false,
+      onClick: () => setSection(key),
+      render: (props) => (
+        <button type="button" {...props} data-testid={`header-section-${key}`}>
+          <span className="size-theme-icon me-2 shrink-0 [&>svg]:size-full" aria-hidden="true">
+            {icon}
+          </span>
+          <span className="min-w-0 flex-1 text-start">{title}</span>
+          {value !== '' && (
+            <span className="text-text-secondary min-w-0 text-end break-words">{value}</span>
+          )}
+          <ChevronRight className="size-4 shrink-0 opacity-75" aria-hidden="true" />
+        </button>
+      ),
+    };
+  };
 
   /** `separate` marks an entry as *being* a divider, so it needs its own slot. */
   const pushGroup = (...group: t.MenuItemProps[]) => {
@@ -104,8 +206,16 @@ export default function HeaderMenu({
     items.push(...group);
   };
 
+  if (showNewChat) {
+    pushGroup({
+      id: 'header-new-chat',
+      label: localize('com_ui_new_chat'),
+      render: (props) => <NewChatRow {...props} label={localize('com_ui_new_chat')} />,
+    });
+  }
+
   if (showBookmarks) {
-    items.push({
+    pushGroup({
       id: 'header-bookmarks',
       label: localize('com_ui_bookmarks'),
       icon: bookmarks.hasBookmarks ? (
@@ -139,23 +249,51 @@ export default function HeaderMenu({
     pushGroup(pullRequest.item);
   }
 
-  if (session.show) {
-    pushGroup(...session.items);
-  }
-
-  if (verbs.show) {
-    pushGroup(...verbs.items);
-  }
-
-  /* A saved chat's own level; a new chat starts at the default the settings hold. The levels sit
-     in the menu itself: a submenu opens beside it, off a phone's screen. */
-  if (conversationId != null && conversationId !== '' && conversationId !== 'new') {
-    pushGroup(
-      ...toolDetail.items.map((item) => ({
-        ...item,
-        label: `${localize('com_ui_tool_detail')}: ${item.label}`,
-      })),
+  /* What the chat runs and how: one row each, the choices one tap further in. */
+  const chatGroup: t.MenuItemProps[] = [];
+  if (session.show && session.groups != null) {
+    const { groups } = session;
+    chatGroup.push(
+      groups.drawer,
+      groups.model,
+      sectionRow('mode', localize('com_ui_mode'), groups.modeValue, <ShieldCheck />, groups.modes),
+      sectionRow(
+        'priority',
+        localize('com_ui_letibot_priority'),
+        groups.priorityValue,
+        <Gauge />,
+        groups.priorities,
+      ),
     );
+  } else if (session.show) {
+    chatGroup.push(...session.items);
+  }
+  if (verbs.show) {
+    chatGroup.push(
+      sectionRow(
+        'commands',
+        localize('com_ui_letibot_commands'),
+        String(verbs.items.length),
+        <Slash />,
+        verbs.items,
+      ),
+    );
+  }
+  /* A saved chat's own level; a new chat starts at the default the settings hold. */
+  if (conversationId != null && conversationId !== '' && conversationId !== 'new') {
+    const level = toolDetail.items.find((item) => item.ariaChecked === true);
+    chatGroup.push(
+      sectionRow(
+        'detail',
+        localize('com_ui_tool_detail'),
+        level?.label ?? '',
+        <ListTree />,
+        toolDetail.items,
+      ),
+    );
+  }
+  if (chatGroup.length > 0) {
+    pushGroup(...chatGroup);
   }
 
   if (exportShare.show) {
@@ -198,6 +336,28 @@ export default function HeaderMenu({
     return null;
   }
 
+  const open = section != null ? sections[section] : undefined;
+  const shown: t.MenuItemProps[] =
+    open == null
+      ? items
+      : [
+          {
+            id: 'header-section-back',
+            label: open.title,
+            ariaLabel: `${localize('com_ui_back')}: ${open.title}`,
+            hideOnClick: false,
+            onClick: () => setSection(null),
+            render: (props) => (
+              <button type="button" {...props} data-testid="header-section-back">
+                <ChevronLeft className="size-4 shrink-0" aria-hidden="true" />
+                <span className="min-w-0 flex-1 text-start font-semibold">{open.title}</span>
+              </button>
+            ),
+          },
+          { separate: true },
+          ...open.items,
+        ];
+
   /** Mirrors the desktop share button, which surfaces an active link in its tooltip. */
   const triggerDescription = exportShare.hasSharedLink
     ? localize('com_ui_chat_options_link_active')
@@ -213,7 +373,7 @@ export default function HeaderMenu({
         unmountOnHide={true}
         isOpen={isOpen}
         setIsOpen={setIsOpen}
-        items={items}
+        items={shown}
         trigger={
           <TooltipAnchor
             description={triggerDescription}

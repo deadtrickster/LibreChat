@@ -3191,6 +3191,7 @@
   "com_ui_letibot_drawer_open": "Subagents and board",
   "com_ui_letibot_drawer_title": "Session",
   "com_ui_letibot_cloud": "Cloud",
+  "com_ui_letibot_commands": "Commands",
   "com_ui_letibot_copy_output": "Copy output",
   "com_ui_letibot_ctx": "ctx",
   "com_ui_letibot_diff_not_applied": "Not applied:",

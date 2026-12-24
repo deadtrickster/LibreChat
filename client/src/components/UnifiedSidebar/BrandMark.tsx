@@ -4,7 +4,13 @@ import { BRAND_MARK_URL } from '~/utils/brand';
 import { cn } from '~/utils';
 
 /** The product mark. Its name follows APP_TITLE, which startup stores before the sidebar mounts. */
-function BrandMark({ className }: { className?: string }) {
+function BrandMark({
+  className,
+  testId = 'nav-brand-mark',
+}: {
+  className?: string;
+  testId?: string;
+}) {
   const title = getAppTitle();
   return (
     <img
@@ -12,7 +18,7 @@ function BrandMark({ className }: { className?: string }) {
       alt={title}
       title={title}
       draggable={false}
-      data-testid="nav-brand-mark"
+      data-testid={testId}
       className={cn('shrink-0 object-contain select-none', className)}
     />
   );
