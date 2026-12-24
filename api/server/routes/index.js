@@ -4,6 +4,7 @@ const letibot = require('./letibot');
 const push = require('./push');
 const androidDownload = require('./androidDownload');
 const deviceLogin = require('./deviceLogin');
+const bootReport = require('./bootReport');
 const social = require('./social');
 const personaMemory = require('./personaMemory');
 const personas = require('./personas');
@@ -62,6 +63,7 @@ module.exports = {
   push,
   androidDownload,
   deviceLogin,
+  bootReport,
   social,
   personaMemory,
   personas,
