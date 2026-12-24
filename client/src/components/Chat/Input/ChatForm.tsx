@@ -840,9 +840,7 @@ const ChatForm = memo(function ChatForm({
     const typed = (methods.getValues('text') ?? '').trim() !== '';
     const staged = files.size > 0 || composerItems.some((item) => item.kind !== 'proposal');
     const sent =
-      !typed && !staged && !composerReserved && !isPreparingFromUrl
-        ? submitComposerText({ text: '' })
-        : false;
+      !typed && !staged && !isPreparingFromUrl ? submitComposerText({ text: '' }) : false;
     if (sent === false) {
       setProposalEdits((prev) => prev.map((edit) => (edit.send ? { ...edit, send: false } : edit)));
     }
