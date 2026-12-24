@@ -213,6 +213,8 @@ export default function FileAuthoringCall({
      *  `create_file` name, so the row stays the only place that says it. */
     panelReady: (!!preview && !overwrote) || diffEdits.length > 0 || infoBody != null,
     keepLabelRow: intent != null || own !== '',
+    /** An edit that says which lines it changed shows them, as the TUI does. */
+    openByDefault: (edits?.length ?? 0) > 0,
     onExpand,
     runStepStatus,
   });

@@ -69,17 +69,23 @@ jest.mock('../useLazyHighlight', () => {
   return { __esModule: true, default: useMockLazyHighlight };
 });
 
+const mockStateInputs: Array<{ openByDefault?: boolean }> = [];
+
 jest.mock('../useToolCallState', () => ({
   __esModule: true,
   /** Mirrors the real hook: options object in, a single `phase` out. */
-  default: ({ initialProgress }: { initialProgress: number }) => ({
-    showCode: true,
-    toggleCode: jest.fn(),
-    expandStyle: {},
-    expandRef: { current: null },
-    progress: initialProgress,
-    phase: initialProgress < 1 ? 'running' : 'completed',
-  }),
+  default: (input: { initialProgress: number; openByDefault?: boolean }) => {
+    mockStateInputs.push(input);
+    const { initialProgress } = input;
+    return {
+      showCode: true,
+      toggleCode: jest.fn(),
+      expandStyle: {},
+      expandRef: { current: null },
+      progress: initialProgress,
+      phase: initialProgress < 1 ? 'running' : 'completed',
+    };
+  },
 }));
 
 describe('FileAuthoringCall', () => {
@@ -180,6 +186,45 @@ describe('FileAuthoringCall', () => {
     const card = screen.getByTestId('file-diff');
     expect(card).toHaveAttribute('data-file-path', 'src/app.ts');
     expect(panel.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('opens an edit that carries its own diff, and leaves any other row shut', () => {
+    const edits = [
+      {
+        path: 'src/app.ts',
+        hunks: [
+          {
+            oldStart: 1,
+            oldLines: 1,
+            newStart: 1,
+            newLines: 1,
+            lines: [{ op: 'add' as const, old: null, new: 1, text: 'new line' }],
+          },
+        ],
+      },
+    ];
+    mockStateInputs.length = 0;
+    render(
+      <FileAuthoringCall
+        toolName="edit_file"
+        initialProgress={1}
+        isSubmitting={false}
+        args={{}}
+        output="Edited src/app.ts"
+        edits={edits}
+      />,
+    );
+    expect(mockStateInputs.at(-1)?.openByDefault).toBe(true);
+    render(
+      <FileAuthoringCall
+        toolName="edit_file"
+        initialProgress={1}
+        isSubmitting={false}
+        args={{ file_path: 'src/app.ts', old_text: 'a', new_text: 'b' }}
+        output="Edited src/app.ts"
+      />,
+    );
+    expect(mockStateInputs.at(-1)?.openByDefault).toBe(false);
   });
 
   it('prefers the output diff over the args preview after edit_file completes', () => {

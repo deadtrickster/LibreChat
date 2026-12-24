@@ -52,6 +52,7 @@ import { StackedToolIcons } from './ToolOutput';
 import { mapAttachments } from '~/utils/map';
 import { getSourceDomains } from './sources';
 import { AttachmentGroup } from './Parts';
+import FileDiff, { fileEditsFromPart } from './Parts/FileDiff';
 import SearchVerticals from './verticals';
 
 interface ToolCallGroupProps {
@@ -705,6 +706,17 @@ export default function ToolCallGroup({
     }
   }, [hasActiveToolCall, userOverride, suppressAutoExpand]);
 
+  /** The diffs the run's edits carry. A folded run still shows them under its sentence, as the
+   *  TUI does; opened, each edit row draws its own. */
+  const groupEdits = useMemo(
+    () =>
+      parts.flatMap(({ part }) =>
+        part.type === ContentTypes.TOOL_CALL ? fileEditsFromPart(part[ContentTypes.TOOL_CALL]) : [],
+      ),
+    [parts],
+  );
+  const showGroupEdits = !flattenGroup && !isExpanded && groupEdits.length > 0;
+
   return (
     <HeaderActionSlotContext.Provider value={flattenGroup ? parentActionSlot : actionSlot}>
       <div className="mt-1 mb-2" ref={rootRef} data-fold-root={flattenGroup ? undefined : ''}>
@@ -813,6 +825,13 @@ export default function ToolCallGroup({
             </div>
           )}
         </div>
+        {showGroupEdits && (
+          <div data-testid="tool-group-diffs" className="mt-1 flex min-w-0 flex-col gap-2">
+            {groupEdits.map((edit, index) => (
+              <FileDiff key={`${edit.path}-${index}`} edit={edit} />
+            ))}
+          </div>
+        )}
         {groupAttachments && groupAttachments.length > 0 && (
           <>
             <SearchVerticals attachments={groupAttachments} />

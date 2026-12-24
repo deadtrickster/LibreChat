@@ -62,6 +62,8 @@ export interface UseToolCallStateInput {
    *  whose panel needs more than its input (a read file's output) passes its
    *  own, so a sole call never loses its row to an empty panel. */
   panelReady?: boolean;
+  /** Open until the reader closes it, at every detail level: the panel is the call's result. */
+  openByDefault?: boolean;
 }
 
 export default function useToolCallState({
@@ -76,6 +78,7 @@ export default function useToolCallState({
   keepRow = false,
   keepLabelRow = false,
   panelReady,
+  openByDefault = false,
 }: UseToolCallStateInput): ToolCallState {
   const hasOutput = output.length > 0;
   const hasContent = hasInput || hasOutput;
@@ -116,7 +119,7 @@ export default function useToolCallState({
     (phase === 'completed' || (generatedLabel && phase === 'failed')) &&
     !keepRow &&
     !(keepLabelRow && !generatedLabel);
-  const [expanded, setExpansionOverride] = useToolExpansion(hasContent);
+  const [expanded, setExpansionOverride] = useToolExpansion(hasContent, true, openByDefault);
   const showCode = bare || expanded;
   /** A bare panel is open without the reader expanding it, so it asks for the stored part too. */
   useToolContentRequest(bare);
