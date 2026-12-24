@@ -56,7 +56,7 @@ async function openPanel(page: Page, width: number) {
   if (width <= 768) {
     await page.getByTestId('header-open-sidebar-button').click();
     await page.getByTestId('panel-switcher-button').click();
-    await page.locator('[role^="menuitem"]', { hasText: 'letibot sessions' }).click();
+    await page.locator('[role^="menuitem"]', { hasText: 'Sessions' }).click();
   } else {
     await page.getByTestId('nav-panel-letibot-sessions').click();
   }

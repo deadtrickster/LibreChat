@@ -128,7 +128,7 @@ export async function openAgentBuilder(
   if (!builderVisible) {
     if (narrow) {
       await page.getByTestId('panel-switcher-button').click();
-      await page.getByRole('menuitemcheckbox', { name: 'Agent Builder' }).click();
+      await page.getByRole('menuitemradio', { name: 'Agent Builder' }).click();
     } else {
       const agentBuilderButton = page.getByRole('button', { name: 'Agent Builder' });
       await expect(agentBuilderButton).toBeVisible();

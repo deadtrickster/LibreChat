@@ -167,7 +167,7 @@ test('desktop: tooltips and names on every icon, labels kept across a reload', a
       expect(await control.getAttribute('aria-label'), await control.innerHTML()).toBeTruthy();
     }
     await rail.getByTestId('nav-panel-letibot-rooms').hover();
-    await expect(page.getByRole('tooltip').filter({ hasText: 'letibot rooms' })).toBeVisible();
+    await expect(page.getByRole('tooltip').filter({ hasText: 'Rooms' })).toBeVisible();
 
     await expect(rail.getByTestId('rail-label')).toHaveCount(0);
     await rail.getByTestId('rail-labels-toggle').click();
@@ -207,7 +207,7 @@ test('tablet: labels by default on touch, a long press names an icon, 40px targe
       clientY: box.y + 4,
     });
     await page.waitForTimeout(700);
-    await expect(page.getByTestId('rail-label-peek')).toHaveText('letibot rooms');
+    await expect(page.getByTestId('rail-label-peek')).toHaveText('Rooms');
     await shot(page, '820-peek');
     await rooms.dispatchEvent('pointerup', { pointerType: 'touch' });
 

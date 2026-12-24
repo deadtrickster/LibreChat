@@ -134,7 +134,7 @@ test.describe('grouped model parameters', () => {
     if ((page.viewportSize()?.width ?? 1280) < 768) {
       await page.getByRole('button', { name: 'Abrir barra lateral' }).first().click();
       await page.getByTestId('panel-switcher-button').click();
-      await page.getByRole('menuitemcheckbox', { name: 'Parámetros', exact: true }).click();
+      await page.getByRole('menuitemradio', { name: 'Parámetros', exact: true }).click();
     } else {
       const trigger = page.getByTestId('nav-panel-parameters');
       if ((await trigger.getAttribute('aria-pressed')) !== 'true') {
