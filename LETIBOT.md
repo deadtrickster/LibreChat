@@ -151,6 +151,9 @@ upstream. Each patch is one commit with its tests.
   its `version.json` at `/download/android/`, with no login, and Settings > About links to the
   download page. Unset, the routes are 404 and the link is hidden. See
   [Android app download](#android-app-download).
+- **Sign in with your phone.** A TV or other keyboard-less device opens `/device-login`, shows a
+  code and a QR, and a signed-in phone approves it on `/activate`; the device gets a normal
+  session. See [Sign in with your phone](#sign-in-with-your-phone).
 - **Mermaid render service for letibot's TUI.** `services/mermaid-render/` renders a mermaid code
   fence with the exact mermaid build and `mermaid.initialize` config the in-chat diagram uses and
   hands letibot a PNG (or SVG). `POST /render` `{source, theme: dark|light, width?, format?}`
@@ -638,6 +641,25 @@ so the update check never names a file that is not there yet.
 The route is `api/server/routes/androidDownload.js`. Staging mounts a fixture APK (`e2e/staging/up.sh`),
 `e2e/specs/staging/57-android-download.spec.ts` downloads it and checks its hash, and
 `90-reflow.spec.ts` has an `about-android-app` row.
+
+## Sign in with your phone
+
+The OAuth device authorization grant (RFC 8628 shape) under `/api/auth/device`: `POST /code` and
+`POST /token` for the device, with no login; `POST /lookup`, `/approve`, `/deny` and, for an
+admin, `/accounts` for the signed-in approver. A non-admin approves only for their own account.
+An admin may choose themselves, any non-admin, or a device account: provider `device`, no
+password, role `USER` (or `DEVICE_ACCOUNT_ROLE`) unless the admin picks another non-admin role,
+listed by `GET /api/admin/users` with `accountKind: "device"`.
+
+User codes are 8 letters from `BCDFGHJKLMNPQRSTVWXZ`, shown `XXXX-XXXX`, valid 10 minutes, used
+once. A poll inside the interval answers `slow_down`; wrong codes on `/activate` are limited to 10
+per user and 30 per address in 15 minutes. Every step is logged and audited
+(`device_login.approved`, `.denied`, `.completed`, `user.device_account_created`). Pending codes
+live in the api process, so a restart drops them and the device asks for a new one.
+
+Server: `api/server/routes/deviceLogin.js`, `api/server/services/DeviceLogin/grants.js`. Pages:
+`client/src/components/Auth/DeviceLogin/`. Specs: `68-device-login.spec.ts`,
+`94-reflow-device-login.spec.ts`.
 
 ## Waiting letibot cards
 
