@@ -435,3 +435,50 @@ export async function strandPrompt(s: Session, id: string, text: string): Promis
   expect(saved.ok(), `strand a prompt: ${saved.status()} ${await saved.text()}`).toBeTruthy();
   return messageId;
 }
+
+/**
+ * Lengthen a chat with `turns` stored prompt/answer pairs under its newest message, each answer
+ * a few paragraphs long, so the chat scrolls well past one screen. Answers keep the chat's
+ * endpoint and model. Returns the answers' message ids, oldest first.
+ */
+export async function lengthenChat(s: Session, id: string, turns: number): Promise<string[]> {
+  const res = await s.api.get(`/api/messages/${id}`);
+  const list: {
+    messageId: string;
+    createdAt?: string;
+    endpoint?: string;
+    model?: string;
+    sender?: string;
+    isCreatedByUser?: boolean;
+  }[] = res.ok() ? await res.json() : [];
+  const sorted = [...list].sort((a, b) =>
+    String(a.createdAt ?? '').localeCompare(String(b.createdAt ?? '')),
+  );
+  const answer = [...sorted].reverse().find((m) => !m.isCreatedByUser);
+  let parent = sorted[sorted.length - 1]?.messageId ?? '00000000-0000-0000-0000-000000000000';
+  const answers: string[] = [];
+  const paragraph = (n: number) =>
+    `Turn ${n}: the notes were read again and the parts that changed were written down. `.repeat(6);
+  for (let n = 1; n <= turns; n++) {
+    for (const user of [true, false]) {
+      const messageId = randomUUID();
+      const saved = await s.api.post(`/api/messages/${id}`, {
+        data: {
+          messageId,
+          parentMessageId: parent,
+          conversationId: id,
+          isCreatedByUser: user,
+          sender: user ? 'User' : (answer?.sender ?? 'letibot'),
+          ...(user ? {} : { endpoint: answer?.endpoint, model: answer?.model }),
+          text: user ? `Question ${n}` : [paragraph(n), paragraph(n), paragraph(n)].join('\n\n'),
+        },
+      });
+      expect(saved.ok(), `lengthen chat: ${saved.status()}`).toBeTruthy();
+      parent = messageId;
+      if (!user) {
+        answers.push(messageId);
+      }
+    }
+  }
+  return answers;
+}
