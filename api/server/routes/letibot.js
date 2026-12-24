@@ -113,19 +113,24 @@ function bearerOf(header) {
   return match ? match[1].trim() : '';
 }
 
-/** `LETIBOT_NOTIFY_USERS=label:userId,label:userId`. Read per request so tests and reloads see it. */
+/**
+ * `LETIBOT_NOTIFY_USERS=label:userId,label:userId`. Read per request so tests and reloads see it.
+ * Split on the last colon: a head-api token label may hold colons, a Mongo user id never does.
+ */
 function parseUsers(raw) {
   const users = new Map();
   for (const pair of String(raw ?? '').split(',')) {
-    const at = pair.indexOf(':');
-    if (at <= 0) {
+    if (pair.trim() === '') {
       continue;
     }
-    const label = pair.slice(0, at).trim();
-    const userId = pair.slice(at + 1).trim();
-    if (label && userId) {
-      users.set(label, userId);
+    const at = pair.lastIndexOf(':');
+    const label = at > 0 ? pair.slice(0, at).trim() : '';
+    const userId = at > 0 ? pair.slice(at + 1).trim() : '';
+    if (!label || !userId) {
+      logger.warn('[letibot] LETIBOT_NOTIFY_USERS: ignoring an entry that is not label:userId');
+      continue;
     }
+    users.set(label, userId);
   }
   return users;
 }
@@ -1669,3 +1674,4 @@ router.post('/pair/cancel', requireJwtAuth, configMiddleware, async (req, res) =
 });
 
 module.exports = router;
+module.exports.parseUsers = parseUsers;
