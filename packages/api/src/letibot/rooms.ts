@@ -20,6 +20,8 @@
  */
 import { logger } from '@librechat/data-schemas';
 import type { AppConfig } from '@librechat/data-schemas';
+import { openLetibotBytes } from './media';
+import type { LetibotMediaResult } from './media';
 import type { LetibotHeadAnswer, LetibotHeadDeps, LetibotRefusal } from './target';
 import {
   isPresent,
@@ -71,7 +73,23 @@ export type LetibotRoomMessage = {
   to: string | null;
   thread: number | null;
   text: string;
+  /** The pictures the line carries, from the coordinator's blob store. Absent on a line with none. */
+  attachments?: LetibotRoomAttachment[];
 };
+
+/** One picture a room line carries: its sha256 id and what the store knows of it. */
+export type LetibotRoomAttachment = {
+  id: string;
+  mime: string;
+  name: string;
+  bytes: number;
+  w?: number;
+  h?: number;
+};
+
+export type LetibotRoomBlobResult =
+  | { ok: true; attachment: LetibotRoomAttachment }
+  | LetibotRoomsFailure;
 
 /** A refusal with the code the client may name and the sentence it shows. */
 export type LetibotRoomsFailure = { ok: false; status: number; code: string; message: string };
@@ -114,9 +132,22 @@ export interface LetibotRoomReadRequest extends LetibotRoomsRequest {
 
 export interface LetibotRoomPostRequest extends LetibotRoomReadRequest {
   text: string;
+  /** Blob ids from an upload, each a string or `{ id, name }`; checked before head-api is asked. */
+  attachments?: unknown;
   /** The seat the line is addressed to, as the room prints it (`name@box`). */
   to?: string;
   kind?: string;
+}
+
+export interface LetibotRoomBlobUploadRequest extends LetibotRoomsRequest {
+  bytes: Buffer;
+  /** What the file was called on the device; head-api reads the type from the bytes. */
+  filename?: string;
+}
+
+export interface LetibotRoomBlobRequest extends LetibotRoomsRequest {
+  id: string;
+  signal?: AbortSignal;
 }
 
 export interface LetibotRoomEventsRequest extends LetibotRoomsRequest {
@@ -126,6 +157,17 @@ export interface LetibotRoomEventsRequest extends LetibotRoomsRequest {
 
 /** A room id is `host`, `dm` or `project/<key>`; nothing with whitespace or a control byte is one. */
 export const MAX_ROOM_LENGTH = 200;
+/** A blob id is the sha256 hex of its bytes: nothing else goes in a path. */
+const ROOM_BLOB_ID = /^[0-9a-f]{64}$/;
+/** The room's own caps: four pictures a line, 8 MiB each. */
+export const MAX_ROOM_ATTACHMENTS: number = 4;
+export const MAX_ROOM_BLOB_BYTES: number = 8 * 1024 * 1024;
+export const LETIBOT_ROOM_UPLOAD_TIMEOUT_MS: number = 60_000;
+
+export function isRoomBlobId(value: unknown): value is string {
+  return typeof value === 'string' && ROOM_BLOB_ID.test(value);
+}
+
 /** A page of a room's lines, and the most head-api is ever asked for at once. */
 export const MAX_ROOM_PAGE = 200;
 /** The room's own cap on one line, as the refusal counts it. Kept here so client and server agree. */
@@ -159,7 +201,8 @@ const CODE_BY_STATUS: Record<number, string> = {
  * the line (409), and no coordinator at the socket (503) — that one naming the socket, never an
  * empty list a chat could mistake for a quiet box.
  */
-const PASSTHROUGH_STATUS = new Set([400, 401, 403, 404, 409, 503]);
+/** 413 and 415 are the blob store's own: a file over its cap, a file that is not a picture. */
+const PASSTHROUGH_STATUS = new Set([400, 401, 403, 404, 409, 413, 415, 503]);
 
 /**
  * head-api's refusal, its own words: `{"error":{"code","message"}}`, or its `{"error":"…"}`, or
@@ -279,7 +322,71 @@ function parseRoomMessage(value: unknown): LetibotRoomMessage | null {
     to: isPresent(row.to) ? (row.to as string) : null,
     thread,
     text: isPresent(row.text) ? (row.text as string) : '',
+    ...attachmentsOf(row.attachments),
   };
+}
+
+function parseAttachment(value: unknown): LetibotRoomAttachment | null {
+  if (typeof value !== 'object' || value === null) {
+    return null;
+  }
+  const a = value as Record<string, unknown>;
+  if (!isRoomBlobId(a.id) || !isPresent(a.mime)) {
+    return null;
+  }
+  const out: LetibotRoomAttachment = {
+    id: a.id,
+    mime: a.mime as string,
+    name: typeof a.name === 'string' ? a.name : '',
+    bytes: count(a.bytes),
+  };
+  const w = wholeNumber(a.w);
+  const h = wholeNumber(a.h);
+  if (w !== null && h !== null) {
+    out.w = w;
+    out.h = h;
+  }
+  return out;
+}
+
+/** The key is left out when there is nothing to carry, so a plain line keeps its seven keys. */
+function attachmentsOf(value: unknown): { attachments?: LetibotRoomAttachment[] } {
+  if (!Array.isArray(value)) {
+    return {};
+  }
+  const list = value.map(parseAttachment).filter((a): a is LetibotRoomAttachment => a !== null);
+  return list.length > 0 ? { attachments: list } : {};
+}
+
+/** The body's `attachments` as head-api takes them, or the refusal for a shape it would refuse. */
+export function roomAttachments(
+  value: unknown,
+): { ok: true; list: { id: string; name?: string }[] } | LetibotRoomsFailure {
+  if (value == null) {
+    return { ok: true, list: [] };
+  }
+  if (!Array.isArray(value)) {
+    return failure(400, 'invalid_attachments', 'attachments is an array of blob ids');
+  }
+  if (value.length > MAX_ROOM_ATTACHMENTS) {
+    return failure(
+      400,
+      'invalid_attachments',
+      `a line carries at most ${MAX_ROOM_ATTACHMENTS} attachments`,
+    );
+  }
+  const list: { id: string; name?: string }[] = [];
+  for (const item of value) {
+    const id = typeof item === 'string' ? item : (item as { id?: unknown } | null)?.id;
+    if (!isRoomBlobId(id)) {
+      return failure(400, 'invalid_attachments', 'an attachment is a blob id from an upload');
+    }
+    const name = (item as { name?: unknown } | null)?.name;
+    list.push(
+      typeof name === 'string' && name.trim() !== '' ? { id, name: name.slice(0, 200) } : { id },
+    );
+  }
+  return { ok: true, list };
 }
 
 /** The lines head-api answered, oldest first as it sends them; a row without a `seq` is not a row. */
@@ -501,10 +608,17 @@ export async function postLetibotRoomMessage(
     return room;
   }
   const text = typeof request.text === 'string' ? request.text : '';
-  if (text === '') {
+  const attachments = roomAttachments(request.attachments);
+  if (!attachments.ok) {
+    return attachments;
+  }
+  if (text === '' && attachments.list.length === 0) {
     return failure(400, 'text_required', 'text is required');
   }
   const body: Record<string, unknown> = { text };
+  if (attachments.list.length > 0) {
+    body.attachments = attachments.list;
+  }
   if (isPresent(request.to)) {
     body.to = request.to;
   }
@@ -536,6 +650,87 @@ export async function postLetibotRoomMessage(
     return failure(502, 'head_error', 'letibot head-api accepted the line without a seq');
   }
   return { ok: true, seq };
+}
+
+/**
+ * Put one picture in the coordinator's blob store: the raw bytes to head-api, which reads the type
+ * from them and answers the attachment a line then names. A refusal is head-api's own.
+ */
+export async function uploadLetibotRoomBlob(
+  deps: LetibotHeadDeps,
+  request: LetibotRoomBlobUploadRequest,
+): Promise<LetibotRoomBlobResult> {
+  const bytes = request.bytes;
+  if (!Buffer.isBuffer(bytes) || bytes.length === 0) {
+    return failure(400, 'empty_body', 'an upload needs a body');
+  }
+  if (bytes.length > MAX_ROOM_BLOB_BYTES) {
+    return failure(
+      413,
+      'blob_too_large',
+      `the room takes at most ${MAX_ROOM_BLOB_BYTES} bytes per file and this one is ${bytes.length}`,
+    );
+  }
+  const target = await resolveTarget(deps, request);
+  if (!target.ok) {
+    return targetFailure(target);
+  }
+  const headers: Record<string, string> = {
+    authorization: `Bearer ${target.apiKey}`,
+    accept: 'application/json',
+    'content-type': 'application/octet-stream',
+  };
+  const name = typeof request.filename === 'string' ? request.filename.trim().slice(0, 200) : '';
+  if (name !== '') {
+    headers['x-filename'] = encodeURIComponent(name);
+  }
+  const fetchImpl = deps.fetchImpl ?? fetch;
+  let status: number;
+  let data: unknown;
+  try {
+    const response = await fetchImpl(`${target.baseURL}/rooms/blobs`, {
+      method: 'POST',
+      headers,
+      body: Uint8Array.from(bytes),
+      signal: AbortSignal.timeout(deps.timeoutMs ?? LETIBOT_ROOM_UPLOAD_TIMEOUT_MS),
+    });
+    status = response.status;
+    data = await response.json().catch(() => null);
+  } catch (error) {
+    logger.warn(
+      '[letibot] head-api room upload failed',
+      error instanceof Error ? error.message : String(error),
+    );
+    return failure(502, 'head_unreachable', 'letibot head-api is unreachable');
+  }
+  if (status !== 201 && status !== 200) {
+    return headFailure(status, data);
+  }
+  const attachment = parseAttachment(data);
+  if (attachment === null) {
+    return failure(502, 'head_error', 'letibot head-api stored the file and named no blob');
+  }
+  return { ok: true, attachment };
+}
+
+/** One picture's bytes from the coordinator's blob store, streamed as head-api sends them. */
+export async function fetchLetibotRoomBlob(
+  deps: LetibotHeadDeps,
+  request: LetibotRoomBlobRequest,
+): Promise<LetibotMediaResult> {
+  if (!isRoomBlobId(request.id)) {
+    return failure(400, 'bad_blob_id', 'a blob id is required');
+  }
+  const target = await resolveTarget(deps, request);
+  if (!target.ok) {
+    return targetFailure(target);
+  }
+  return openLetibotBytes(
+    deps,
+    target.apiKey,
+    `${target.baseURL}/rooms/blobs/${request.id}`,
+    request.signal,
+  );
 }
 
 /**

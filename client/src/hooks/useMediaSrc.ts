@@ -2,11 +2,11 @@ import { useEffect, useState } from 'react';
 import { request } from 'librechat-data-provider';
 
 /**
- * The fork's media route. The browser never holds head-api's key, so the route reads the item
- * under the signed-in user's own key and streams it through: a request the browser makes with the
- * app's credentials, not with the bare `src` of an `<img>` or a `<video>`.
+ * The fork's media and room picture routes. The browser never holds head-api's key, so the route
+ * reads the bytes under the signed-in user's own key and streams them through: a request the
+ * browser makes with the app's credentials, not with the bare `src` of an `<img>` or a `<video>`.
  */
-const AUTHENTICATED_MEDIA = /^\/api\/letibot\/media\//i;
+const AUTHENTICATED_MEDIA = /^\/api\/letibot\/(?:media|rooms\/blobs)\//i;
 
 /** Whether a source must be read through the app's own client rather than by the browser. */
 export const isAuthenticatedMediaPath = (src: string): boolean => AUTHENTICATED_MEDIA.test(src);

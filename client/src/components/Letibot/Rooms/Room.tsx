@@ -13,7 +13,9 @@ import {
 } from '~/data-provider/Letibot/rooms';
 import type { LetibotRoomMessage } from '~/data-provider/Letibot/rooms';
 import RoomComposer from './Composer';
+import RoomPictures from './Pictures';
 import RoomText from './Text';
+import { wordsWithoutPictures } from './pictureModel';
 import { dmLines, dmMarkKey, markRead } from './model';
 import type { LetibotOpenRoom } from './state';
 
@@ -66,15 +68,19 @@ function MessageSkeleton() {
 }
 
 function MessageRow({
+  endpoint,
   message,
   replies,
   onOpenThread,
 }: {
+  endpoint: string;
   message: LetibotRoomMessage;
   replies: number;
   onOpenThread: (seq: number) => void;
 }) {
   const localize = useLocalize();
+  const pictures = message.attachments ?? [];
+  const words = wordsWithoutPictures(message.text, pictures);
   const { i18n } = useTranslation();
   const reply = message.thread != null;
   const kindKey = KIND_LABEL[message.kind] ?? 'com_ui_letibot_rooms_kind_external';
@@ -109,9 +115,12 @@ function MessageRow({
           </span>
         )}
       </div>
-      <div className="text-text-primary mt-0.5 text-sm break-words whitespace-pre-wrap">
-        <RoomText text={message.text} />
-      </div>
+      {words !== '' && (
+        <div className="text-text-primary mt-0.5 text-sm break-words whitespace-pre-wrap">
+          <RoomText text={words} />
+        </div>
+      )}
+      {pictures.length > 0 && <RoomPictures endpoint={endpoint} pictures={pictures} />}
       {replies > 0 && (
         <button
           type="button"
@@ -286,6 +295,7 @@ export default function RoomView({
           {rows.map((message) => (
             <MessageRow
               key={message.seq}
+              endpoint={endpoint}
               message={message}
               replies={repliesByRoot.get(message.seq) ?? 0}
               onOpenThread={onOpenThread}

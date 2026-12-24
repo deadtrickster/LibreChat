@@ -1878,7 +1878,8 @@ def head_reply(body):
 # The box's rooms, as the operator's seat sees them: every line said in each one, and which of them
 # that seat has not read yet. `GET …/messages` moves no cursor; the live stream is the only thing
 # that marks a line seen, which is what the coordinator does to the TUI's seat too.
-ROOMS_LOCK = threading.Lock()
+# Reentrant: seeding a line stores its pictures under the same lock.
+ROOMS_LOCK = threading.RLock()
 HEAD_ROOMS = {}
 # Rooms of another box: they are not this seat's to read, and the room says so with its own code.
 HEAD_ROOM_FOREIGN = set()
@@ -1906,6 +1907,11 @@ ROOM_TEXT_CAP = 4000
 ROOM_POST_KINDS = ("post", "fyi", "ask", "blocker", "decision", "announce")
 # A room is `host`, `dm` or `project/<key>`; the id may hold a slash, so it is the whole segment.
 HEAD_ROOM_PATH = re.compile(r"^/head/v1/rooms/(.+)/messages$")
+HEAD_ROOM_BLOB_PATH = re.compile(r"^/head/v1/rooms/blobs/([0-9a-f]{64})$")
+# The coordinator's blob store: id -> (attachment row, bytes). A line names ids from here.
+HEAD_ROOM_BLOBS = {}
+ROOM_MAX_BLOB = 8 * 1024 * 1024
+ROOM_MAX_ATTACHMENTS = 4
 # The room's own refusals, so the sentences here are the room's words and not the mock's. The list,
 # read and 201 goldens are shape references for the python suite: the answers below are built from
 # the state, and `rooms-read.json` carries a `<ts>` placeholder that is not JSON.
@@ -1989,7 +1995,9 @@ def head_room_read(room, since=0, last=None, thread=None):
         }
 
 
-def head_room_say(room, text, author=HEAD_ROOM_SEAT, kind="session", to=None, thread=None, unread=True):
+def head_room_say(
+    room, text, author=HEAD_ROOM_SEAT, kind="session", to=None, thread=None, unread=True, attachments=None
+):
     """Say one line in a room and carry it to every open stream. The room's own seat is the author's,
     so a line posted through the API is authored `operator` and a seeded one is not."""
     with ROOMS_LOCK:
@@ -2006,6 +2014,8 @@ def head_room_say(room, text, author=HEAD_ROOM_SEAT, kind="session", to=None, th
             "thread": thread,
             "text": text,
         }
+        if attachments:
+            row["attachments"] = list(attachments)
         state["lines"].append(row)
         if unread:
             state["unread"].add(seq)
@@ -2016,6 +2026,80 @@ def head_room_say(room, text, author=HEAD_ROOM_SEAT, kind="session", to=None, th
         # fanned to every open stream by hand - the seat that said it included.
         item.put(dict(row))
     return row
+
+
+def picture_mime(data):
+    """The type of these bytes by magic number, as head-api reads it; None is not a picture."""
+    if data.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "image/png"
+    if data.startswith(b"\xff\xd8\xff"):
+        return "image/jpeg"
+    if data.startswith(b"GIF87a") or data.startswith(b"GIF89a"):
+        return "image/gif"
+    if len(data) >= 12 and data.startswith(b"RIFF") and data[8:12] == b"WEBP":
+        return "image/webp"
+    return None
+
+
+def picture_size(mime, data):
+    """Width and height the store reads out of a PNG's header; other kinds say nothing."""
+    if mime == "image/png" and len(data) >= 24:
+        return struct.unpack(">II", data[16:24])
+    return None, None
+
+
+def head_room_put_blob(data, name):
+    """Store one picture under the sha256 of its bytes and answer what a line names."""
+    if not data:
+        return 400, {"error": {"code": "empty_body", "message": "an upload needs a body"}}
+    if len(data) > ROOM_MAX_BLOB:
+        return 413, {"error": {"code": "blob_too_large", "message": f"at most {ROOM_MAX_BLOB} bytes"}}
+    mime = picture_mime(data)
+    if mime is None:
+        return 415, {"error": {"code": "bad_mime", "message": "a room line carries pictures: png, jpeg, gif or webp"}}
+    blob_id = hashlib.sha256(data).hexdigest()
+    w, h = picture_size(mime, data)
+    row = {"id": blob_id, "mime": mime, "name": name or "picture", "bytes": len(data)}
+    if w is not None:
+        row["w"], row["h"] = w, h
+    with ROOMS_LOCK:
+        HEAD_ROOM_BLOBS[blob_id] = (row, data)
+    return 201, row
+
+
+def head_room_attachments(value):
+    """A body's `attachments` as `(row, alt)` pairs from the store, or the room's refusal."""
+    if value is None:
+        return [], None
+    if not isinstance(value, list):
+        return None, (400, {"error": {"code": "invalid_request", "message": "`attachments` is an array of blob ids"}})
+    if len(value) > ROOM_MAX_ATTACHMENTS:
+        return None, (400, {"error": {"code": "invalid_request", "message": "a line carries at most 4 attachments"}})
+    out = []
+    for item in value:
+        blob_id = item if isinstance(item, str) else (item or {}).get("id")
+        alt = (item.get("name") if isinstance(item, dict) else None) or "picture"
+        with ROOMS_LOCK:
+            stored = HEAD_ROOM_BLOBS.get(blob_id)
+        if stored is None:
+            return None, (
+                404,
+                {"error": {"code": "unknown_blob", "message": f"there is no blob `{blob_id}` in this room's store"}},
+            )
+        out.append((stored[0], re.sub(r"[\[\]()\n]", "", alt)))
+    return out, None
+
+
+def seed_pictures(pictures):
+    """Seeded lines name pictures by size and colour; each becomes a real PNG in the store."""
+    rows = []
+    for at, picture in enumerate(pictures or []):
+        w = int(picture.get("w") or 320)
+        h = int(picture.get("h") or 240)
+        name = picture.get("name") or f"picture-{at}.png"
+        _, row = head_room_put_blob(png(w, h, tuple(picture.get("rgb") or colour_for(name))), name)
+        rows.append(row)
+    return rows
 
 
 def new_room_state(members=3):
@@ -2031,6 +2115,7 @@ def seed_head_rooms(payload):
         HEAD_ROOM_FOREIGN.clear()
         HEAD_ROOM_SPOKEN.clear()
         HEAD_ROOM_SEATS.clear()
+        HEAD_ROOM_BLOBS.clear()
         HEAD_ROOMS[DM_ROOM] = new_room_state()
         HEAD_ROOM_UNREACHABLE = bool((payload or {}).get("unreachable"))
         HEAD_ROOM_WHO = not (payload or {}).get("no_who")
@@ -2061,6 +2146,11 @@ def seed_head_rooms(payload):
                     "thread": line.get("thread"),
                     "text": line.get("text") or "",
                 }
+                pictures = seed_pictures(line.get("pictures"))
+                if pictures:
+                    row["attachments"] = pictures
+                    refs = "\n".join(f"![{p['name']}](blob:{p['id']})" for p in pictures)
+                    row["text"] = f"{row['text']}\n{refs}".strip()
                 state["lines"].append(row)
                 if line.get("unread", True):
                     state["unread"].add(seq)
@@ -2107,6 +2197,17 @@ def head_room_post(room, body):
         return refusal
     text = (body or {}).get("text")
     text = text if isinstance(text, str) else ""
+    pictures, refused = head_room_attachments((body or {}).get("attachments"))
+    if refused is not None:
+        return refused
+    if not text.strip() and not pictures:
+        return 400, {"error": {"code": "invalid_request", "message": "`text` is required: the line to say in the room"}}
+    # Seats read the words, so each picture is named in them too, as head-api writes it.
+    for row_, alt in pictures:
+        if f"blob:{row_['id']}" not in text:
+            text = f"{text}\n![{alt}](blob:{row_['id']})"
+    text = text.strip()
+    attachments = [row_ for row_, _ in pictures]
     byte_count = len(text.encode("utf-8"))
     if byte_count > ROOM_TEXT_CAP:
         return (
@@ -2136,6 +2237,7 @@ def head_room_post(room, body):
         thread=thread if isinstance(thread, int) else None,
         # The seat that said a line has seen it, whatever else it has not read.
         unread=False,
+        attachments=attachments,
     )
     if to is not None and room != DM_ROOM:
         # A `to` is a DM, not a line in the room it was addressed from: it moves to the dm room, and
@@ -2143,7 +2245,9 @@ def head_room_post(room, body):
         with ROOMS_LOCK:
             HEAD_ROOMS[room]["lines"].remove(row)
             HEAD_ROOM_SPOKEN.remove(dict(row, room=room))
-        head_room_say(DM_ROOM, text, author="operator", kind="operator", to=to, unread=False)
+        head_room_say(
+            DM_ROOM, text, author="operator", kind="operator", to=to, unread=False, attachments=attachments
+        )
     return ROOM_POST_STATUS, {"seq": row["seq"]}
 
 
@@ -2810,6 +2914,15 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json({"you": "operator", "seats": list(HEAD_ROOM_SEATS)})
         if path == "/head/v1/rooms/events":
             return self.room_events_stream()
+        blob = HEAD_ROOM_BLOB_PATH.match(path)
+        if blob is not None:
+            with ROOMS_LOCK:
+                stored = HEAD_ROOM_BLOBS.get(blob.group(1))
+            if stored is None:
+                return self.send_json(
+                    {"error": {"code": "unknown_blob", "message": f"there is no blob `{blob.group(1)}`"}}, 404
+                )
+            return self.send_bytes(stored[1], stored[0]["mime"])
         match = HEAD_ROOM_PATH.match(path)
         if match is None:
             return self.send_json(
@@ -3329,6 +3442,15 @@ class Handler(BaseHTTPRequestHandler):
             session_id = unquote(path[len("/head/v1/sessions/") : -len("/wake")])
             status, payload = wake_head_session(session_id, (body or {}).get("model"))
             return self.send_json(payload, status)
+        if path == "/head/v1/rooms/blobs":
+            if not head_token(self):
+                return self.send_json({"error": {"message": "no token"}}, 401)
+            if not head_is_owner(self):
+                return self.send_fixture("sessions-403-not-owner.json")
+            data = body if isinstance(body, (bytes, bytearray)) else b""
+            name = unquote(self.headers.get("X-Filename") or "")
+            status, payload = head_room_put_blob(bytes(data), name)
+            return self.send_json(payload, status)
         room_path = HEAD_ROOM_PATH.match(path)
         if room_path is not None:
             if not head_token(self):
@@ -3543,6 +3665,7 @@ class Handler(BaseHTTPRequestHandler):
                 HEAD_ROOM_FOREIGN.clear()
                 HEAD_ROOM_SPOKEN.clear()
                 HEAD_ROOM_SEATS.clear()
+                HEAD_ROOM_BLOBS.clear()
                 HEAD_ROOMS[DM_ROOM] = new_room_state()
                 for inbox in ROOM_SUBSCRIBERS:
                     inbox.put(None)

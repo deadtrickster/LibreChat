@@ -23,6 +23,7 @@ const crypto = require('node:crypto');
 const { Readable } = require('node:stream');
 const { pipeline } = require('node:stream/promises');
 const express = require('express');
+const multer = require('multer');
 const mongoose = require('mongoose');
 const { v4: uuidv4 } = require('uuid');
 const {
@@ -61,6 +62,8 @@ const {
   fetchLetibotRoomWho,
   readLetibotRoomMessages,
   postLetibotRoomMessage,
+  uploadLetibotRoomBlob,
+  fetchLetibotRoomBlob,
   openLetibotRoomEvents,
   fetchLetibotSeats,
   fetchLetibotSeatTodos,
@@ -1082,8 +1085,80 @@ router.post('/rooms/:room/messages', requireJwtAuth, configMiddleware, async (re
     to: typeof body.to === 'string' ? body.to.trim() : '',
     thread: wholeField(body.thread),
     kind: typeof body.kind === 'string' ? body.kind.trim() : '',
+    attachments: body.attachments,
   });
   return result.ok ? res.status(201).json({ seq: result.seq }) : codedFailure(res, result);
+});
+
+/** One file in memory. The room's cap is 8 MiB; the parser takes a little more so head-api
+ *  answers with the number rather than the parser with its own words. */
+const roomBlobFile = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 9 * 1024 * 1024, files: 1 },
+}).single('file');
+
+/** The parser's refusal in the route's own shape. */
+function roomBlobParse(req, res, next) {
+  roomBlobFile(req, res, (error) => {
+    if (error == null) {
+      return next();
+    }
+    const tooLarge = error.code === 'LIMIT_FILE_SIZE';
+    return res.status(tooLarge ? 413 : 400).json({
+      error: {
+        code: tooLarge ? 'blob_too_large' : 'invalid_upload',
+        message: tooLarge
+          ? 'the room takes at most 8 MiB per file'
+          : 'the upload is one `file` part',
+      },
+    });
+  });
+}
+
+/**
+ * One picture into the coordinator's blob store, sent as the form's `file`. The answer is the
+ * attachment a line then names in `attachments`; head-api reads the type from the bytes.
+ */
+router.post('/rooms/blobs', requireJwtAuth, configMiddleware, roomBlobParse, async (req, res) => {
+  const result = await uploadLetibotRoomBlob(letibotDeps(), {
+    appConfig: req.config,
+    userId: req.user.id,
+    endpoint: typeof req.query.endpoint === 'string' ? req.query.endpoint.trim() : '',
+    bytes: req.file?.buffer ?? Buffer.alloc(0),
+    filename: req.file?.originalname ?? '',
+  });
+  return result.ok ? res.status(201).json(result.attachment) : codedFailure(res, result);
+});
+
+/**
+ * One room picture's bytes. The id is the sha256 of the content, so the answer never changes and
+ * the browser may keep it; a refusal is head-api's own and is not kept.
+ */
+router.get('/rooms/blobs/:id', requireJwtAuth, configMiddleware, async (req, res) => {
+  const result = await fetchLetibotRoomBlob(letibotDeps(), {
+    ...roomRequest(req),
+    id: typeof req.params.id === 'string' ? req.params.id : '',
+    signal: abortedWhen(res),
+  });
+  if (res.destroyed || res.writableEnded) {
+    return undefined;
+  }
+  if (!result.ok) {
+    res.setHeader('Cache-Control', 'no-store');
+    return res
+      .status(result.status)
+      .json({ error: { code: result.code, message: result.message } });
+  }
+  res.status(200);
+  res.setHeader('Content-Type', result.contentType);
+  if (result.contentLength !== null) {
+    res.setHeader('Content-Length', String(result.contentLength));
+  }
+  res.setHeader('Cache-Control', 'private, max-age=31536000, immutable');
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Content-Disposition', 'inline');
+  await pipeline(Readable.fromWeb(result.body), res).catch(() => undefined);
+  return undefined;
 });
 
 /**

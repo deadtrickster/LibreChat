@@ -97,14 +97,14 @@ export async function fetchLetibotMedia(
     return targetFailure(target);
   }
   const url = mediaUrl(target, model, mediaId);
-  return openMedia(deps, target.apiKey, url, signal);
+  return openLetibotBytes(deps, target.apiKey, url, signal);
 }
 
 export function mediaUrl(target: LetibotHeadTarget, model: string, mediaId: string): string {
   return `${target.baseURL}/sessions/${encodeURIComponent(model)}/media/${mediaId}`;
 }
 
-async function openMedia(
+export async function openLetibotBytes(
   deps: LetibotHeadDeps,
   apiKey: string,
   url: string,

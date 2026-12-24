@@ -372,6 +372,40 @@ class RoomsShape(unittest.TestCase):
         _, listed = call("/head/v1/rooms")
         self.assertEqual(listed["rooms"][0]["unread"], 1)
 
+    def test_a_picture_is_stored_named_by_a_line_and_read_back_by_id(self):
+        seed([{"room": "host", "members": 2, "lines": []}])
+        picture = server.png(8, 6)
+        request = urllib.request.Request(BASE + "/head/v1/rooms/blobs", method="POST", data=picture)
+        request.add_header("Authorization", OWNER)
+        request.add_header("Content-Type", "application/octet-stream")
+        request.add_header("X-Filename", "shot%20one.png")
+        with urllib.request.urlopen(request) as response:
+            self.assertEqual(response.status, 201)
+            row = json.loads(response.read())
+        self.assertEqual(row["mime"], "image/png")
+        self.assertEqual(row["name"], "shot one.png")
+        self.assertEqual((row["w"], row["h"]), (8, 6))
+        status, _ = call("/head/v1/rooms/host/messages", method="POST", body={"text": "look", "attachments": [row["id"]]})
+        self.assertEqual(status, 201)
+        _, read = call("/head/v1/rooms/host/messages?last=1")
+        line = read["messages"][0]
+        self.assertEqual(line["attachments"], [row])
+        self.assertEqual(line["text"], f"look\n![picture](blob:{row['id']})")
+        request = urllib.request.Request(BASE + f"/head/v1/rooms/blobs/{row['id']}")
+        request.add_header("Authorization", OWNER)
+        with urllib.request.urlopen(request) as response:
+            self.assertEqual(response.read(), picture)
+            self.assertEqual(response.headers["Content-Type"], "image/png")
+        status, body = call("/head/v1/rooms/host/messages", method="POST", body={"text": "x", "attachments": ["0" * 64]})
+        self.assertEqual((status, body["error"]["code"]), (404, "unknown_blob"))
+
+    def test_a_seeded_line_carries_real_pictures(self):
+        seed([{"room": "host", "lines": [{"text": "two", "pictures": [{"w": 40, "h": 30}, {"w": 30, "h": 40}]}]}])
+        _, read = call("/head/v1/rooms/host/messages?last=1")
+        pictures = read["messages"][0]["attachments"]
+        self.assertEqual([(p["w"], p["h"]) for p in pictures], [(40, 30), (30, 40)])
+        self.assertIn(f"blob:{pictures[1]['id']}", read["messages"][0]["text"])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -18,6 +18,7 @@ import {
   USERS,
   waitForAnswer,
   strandPrompt,
+  testPng,
 } from './helpers';
 import type { Session, Who } from './helpers';
 import { checkReflow, settleMediaRows, shoot } from './reflow';
@@ -503,6 +504,66 @@ async function seedRoomsState(
 }
 
 const seedRooms = (mock: APIRequestContext) => seedRoomsState(mock, ROOMS_SEED);
+
+/** A line with three pictures of three shapes and a long name, under the usual lines. */
+const ROOM_PICTURES_SEED = [
+  {
+    room: 'host',
+    members: 3,
+    lines: [
+      ...ROOM_LINES,
+      {
+        text: 'the dashboard before and after, and the phone view',
+        unread: false,
+        pictures: [
+          { w: 640, h: 360, name: `${'dashboard-screenshot-'.repeat(4)}before.png` },
+          { w: 300, h: 600, name: 'phone.png' },
+          { w: 400, h: 400, name: 'after.png' },
+        ],
+      },
+    ],
+  },
+];
+
+/** Open the host room and wait for its newest line's pictures to be drawn. */
+async function openRoomPictures(page: Page) {
+  await openRoomsPanel(page);
+  await page.getByTestId('letibot-room-row').first().click();
+  const thumbs = page.getByTestId('letibot-room-picture');
+  await expect(thumbs).toHaveCount(3);
+  /* A thumbnail asks for its bytes once it is in sight inside the room's own scroller. */
+  for (let i = 0; i < 3; i++) {
+    await thumbs.nth(i).scrollIntoViewIfNeeded();
+  }
+  await expect
+    .poll(() =>
+      thumbs.evaluateAll((all) =>
+        all.every(
+          (b) => ((b.querySelector('img') as HTMLImageElement | null)?.naturalWidth ?? 0) > 0,
+        ),
+      ),
+    )
+    .toBe(true);
+}
+
+/** The composer with two pictures picked and uploaded, one with a long name. */
+async function pendingPictures(page: Page) {
+  await openRoomsPanel(page);
+  await page.getByTestId('letibot-room-row').first().click();
+  await expect(page.getByTestId('letibot-room-messages')).toBeVisible();
+  await page.getByTestId('letibot-room-file').setInputFiles([
+    {
+      name: `${'camera-roll-'.repeat(6)}0001.png`,
+      mimeType: 'image/png',
+      buffer: testPng(640, 360, [40, 120, 220]),
+    },
+    { name: 'phone.png', mimeType: 'image/png', buffer: testPng(300, 600, [200, 80, 40]) },
+  ]);
+  await expect(
+    page.locator('[data-testid="letibot-room-pending-picture"][data-state="ready"]'),
+  ).toHaveCount(2);
+  await page.getByTestId('letibot-room-input').fill('the two screens');
+}
 
 /** The list a person reaches people from: named rooms, a quiet one, seats on two boxes, two dms. */
 const PEOPLE_SEED = {
@@ -1606,6 +1667,26 @@ const FEATURES: Feature[] = [
       await page.getByTestId('letibot-dm-row').first().click();
       await expect(page.getByTestId('letibot-room-messages')).toBeVisible();
     },
+    surface: roomsPanel,
+    layers: chatLayers,
+  },
+  {
+    id: 'rooms-attach-pending',
+    chat: 'tool',
+    live: true,
+    cards: {},
+    before: seedRooms,
+    arrange: pendingPictures,
+    surface: roomsPanel,
+    layers: chatLayers,
+  },
+  {
+    id: 'rooms-pictures',
+    chat: 'tool',
+    live: true,
+    cards: {},
+    before: (mock) => seedRoomsState(mock, ROOM_PICTURES_SEED),
+    arrange: openRoomPictures,
     surface: roomsPanel,
     layers: chatLayers,
   },
