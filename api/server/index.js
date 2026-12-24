@@ -671,6 +671,7 @@ const startServer = async () => {
   app.use('/api/social', routes.social);
   app.use('/api/mcp', routes.mcp);
   app.use('/api/rum', routes.rum);
+  app.use('/api/boot-report', routes.bootReport);
 
   app.use('/metrics', metricsRouter);
 
