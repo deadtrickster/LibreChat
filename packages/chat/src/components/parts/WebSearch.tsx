@@ -315,7 +315,8 @@ export default function WebSearch({
             <Button
               variant="quiet"
               size="icon-inline"
-              className="cursor-help"
+              /* 40px on a phone around the same 22px icon, pulled back into the line and inside its end edge. */
+              className="cursor-help max-md:-my-[9px] max-md:-ms-[18px] max-md:size-10"
               onFocus={() => setShowDetails(true)}
               onBlur={() => setShowDetails(false)}
               aria-label={localize('com_ui_web_search_details')}
