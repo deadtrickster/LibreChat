@@ -713,6 +713,36 @@ const FEATURES: Feature[] = [
     layers: chatLayers,
   },
   {
+    id: 'media-image-selected',
+    chat: 'mediaImage',
+    live: true,
+    cards: {},
+    // A session's picture with a region drawn on it in the editor, which is closed again.
+    arrange: async (page) => {
+      await settleMedia(page);
+      const clear = page.getByTestId('selection-chip-clear');
+      while ((await clear.count()) > 0) {
+        await clear.first().click();
+        await page.waitForTimeout(200);
+      }
+      const frame = page.getByTestId('letibot-media-image-frame').first();
+      await frame.hover();
+      await frame.getByTestId('image-select-open').click();
+      await page.getByTestId('image-tool-rect').click();
+      const b = (await page.getByTestId('image-select-box').boundingBox())!;
+      await page.mouse.move(b.x + b.width * 0.25, b.y + b.height * 0.25);
+      await page.mouse.down();
+      await page.mouse.move(b.x + b.width * 0.6, b.y + b.height * 0.7, { steps: 5 });
+      await page.mouse.up();
+      await expect(page.getByTestId('image-select-label')).toContainText('region');
+      await page.getByTestId('image-select-done').click();
+      await expect(frame.getByTestId('image-selection-outline')).toBeVisible();
+      await page.mouse.move(0, 0);
+    },
+    surface: (page) => page.getByTestId('letibot-tool-media').first(),
+    layers: chatLayers,
+  },
+  {
     id: 'media-pictures',
     chat: 'mediaPictures',
     live: true,

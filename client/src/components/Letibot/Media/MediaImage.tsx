@@ -5,6 +5,11 @@ import type { LetibotMediaItem } from 'librechat-data-provider';
 import { useLocalize } from '~/hooks';
 import { mediaRefusal, MediaBusy, MediaRefusal } from './MediaStatus';
 import { useMediaItem } from './useMediaItem';
+import type { MediaLoad } from './useMediaItem';
+import { useMessageContext } from '~/Providers/MessageContext';
+import { isRouted } from '~/selection/store';
+import { useImageSelection } from '~/selection/image/useImageSelection';
+import type { ImageSelectionView } from '~/selection/image/useImageSelection';
 
 export type MediaReady = { url: string; blob: Blob };
 
@@ -13,14 +18,7 @@ export type MediaReady = { url: string; blob: Blob };
  * width and height the fence named size the `<img>` before the bytes arrive - so the row never
  * moves when the picture lands; a picture the fence gave no shape for keeps a square.
  */
-export function MediaImage({
-  item,
-  endpoint,
-  model,
-  active,
-  register,
-  onOpen,
-}: {
+type MediaImageProps = {
   item: LetibotMediaItem;
   endpoint: string;
   model: string;
@@ -28,9 +26,37 @@ export function MediaImage({
   /** Tells the row the picture's bytes are ready, for the gallery the thumbnails share. */
   register?: (id: string, value: MediaReady | null) => void;
   onOpen?: () => void;
-}) {
+};
+
+/** A picture a session made can be selected, once its bytes are here, in a chat of one's own. */
+export function MediaImage(props: MediaImageProps) {
+  const { conversationId } = useMessageContext();
+  const load = useMediaItem(props.endpoint, props.model, props.item, props.active);
+  return isRouted(conversationId) ? (
+    <SelectableMediaImage {...props} load={load} />
+  ) : (
+    <MediaImageView {...props} load={load} selectable={null} />
+  );
+}
+
+function SelectableMediaImage(props: MediaImageProps & { load: MediaLoad }) {
+  const { load } = props;
+  const selectable = useImageSelection({
+    src: load.status === 'ready' ? load.url : '',
+    alt: props.item.name,
+    fileId: `media-${props.item.id}`,
+  });
+  return <MediaImageView {...props} selectable={selectable} />;
+}
+
+function MediaImageView({
+  item,
+  register,
+  onOpen,
+  load,
+  selectable,
+}: MediaImageProps & { load: MediaLoad; selectable: ImageSelectionView | null }) {
   const localize = useLocalize();
-  const load = useMediaItem(endpoint, model, item, active);
   const readyUrl = load.status === 'ready' ? load.url : undefined;
   const readyBlob = load.status === 'ready' ? load.blob : undefined;
   const [broken, setBroken] = useState(false);
@@ -53,7 +79,8 @@ export function MediaImage({
   }
 
   const sized = item.width != null && item.height != null && item.width > 0 && item.height > 0;
-  return (
+  const shownUrl = (readyUrl && selectable?.displaySrc) || readyUrl;
+  const button = (
     <button
       type="button"
       data-testid="letibot-media-image"
@@ -63,7 +90,15 @@ export function MediaImage({
       aria-haspopup="dialog"
       aria-disabled={!readyUrl}
       title={item.name}
-      onClick={readyUrl ? onOpen : undefined}
+      onClick={
+        readyUrl
+          ? (event) => {
+              if (!selectable?.onImageClick(event)) {
+                onOpen?.();
+              }
+            }
+          : undefined
+      }
       className={cn(
         'border-border-light bg-surface-secondary relative h-40 max-w-full overflow-hidden rounded-lg border',
         sized ? 'min-w-10' : 'w-40',
@@ -73,7 +108,7 @@ export function MediaImage({
     >
       {sized ? (
         <img
-          src={readyUrl}
+          src={shownUrl}
           alt={item.name}
           width={item.width ?? undefined}
           height={item.height ?? undefined}
@@ -83,13 +118,14 @@ export function MediaImage({
       ) : (
         readyUrl && (
           <img
-            src={readyUrl}
+            src={shownUrl}
             alt={item.name}
             onError={() => setBroken(true)}
             className="block h-full w-full object-contain"
           />
         )
       )}
+      {selectable?.outlines}
       {!readyUrl && (
         <span
           className="text-text-secondary pointer-events-none absolute inset-0 flex items-center justify-center"
@@ -102,5 +138,21 @@ export function MediaImage({
         <MediaBusy className="bg-surface-secondary/80 absolute inset-0" />
       )}
     </button>
+  );
+  if (!selectable) {
+    return button;
+  }
+  return (
+    <div
+      className="group relative flex max-w-full flex-col"
+      data-testid="letibot-media-image-frame"
+    >
+      <div className="relative">
+        {button}
+        {selectable.selectButton}
+      </div>
+      {selectable.strip}
+      {selectable.editor}
+    </div>
   );
 }
