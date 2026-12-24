@@ -246,7 +246,7 @@ describe('WebSearch', () => {
       // Both turn-0 sources show immediately — including the unprocessed one —
       // while the turn-1 source stays scoped out.
       expect(Number(favicons.getAttribute('data-count'))).toBe(2);
-      expect(screen.getAllByText('Processing results').length).toBeGreaterThanOrEqual(1);
+      expect(screen.getAllByText('Searching the web…').length).toBeGreaterThanOrEqual(1);
     });
 
     it('stays on "Searching the web" until any source for the turn arrives', () => {
@@ -262,7 +262,7 @@ describe('WebSearch', () => {
       });
 
       expect(screen.queryByTestId('stacked-favicons')).not.toBeInTheDocument();
-      expect(screen.getAllByText('Searching the web').length).toBeGreaterThanOrEqual(1);
+      expect(screen.getAllByText('Searching the web…').length).toBeGreaterThanOrEqual(1);
     });
   });
 
@@ -539,11 +539,11 @@ describe('WebSearch', () => {
         initialProgress: 0.5,
       });
 
-      const matches = screen.getAllByText('Searching the web');
+      const matches = screen.getAllByText('Searching the web…');
       expect(matches.length).toBeGreaterThanOrEqual(1);
     });
 
-    it('shows "searching again" for turn > 0', () => {
+    it('reads the same running sentence for a later turn', () => {
       const searchResults = makeSearchResults({
         1: { organic: [] },
       });
@@ -557,7 +557,7 @@ describe('WebSearch', () => {
         initialProgress: 0.5,
       });
 
-      const matches = screen.getAllByText('Searching the web again');
+      const matches = screen.getAllByText('Searching the web…');
       expect(matches.length).toBeGreaterThanOrEqual(1);
     });
   });

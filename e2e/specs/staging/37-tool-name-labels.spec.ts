@@ -22,7 +22,6 @@ const SHOTS =
 const MOCK = process.env.E2E_MOCK_URL ?? 'http://localhost:3381';
 const SESSION = 'e2e-session@staging';
 const RAW_ID = 'brave_web_search';
-const LABEL = 'Web Search';
 const VIEWPORTS = [
   { name: '1440x900', width: 1440, height: 900 },
   { name: '390x844', width: 390, height: 844 },
@@ -89,7 +88,9 @@ test('a letibot tool row names a brave search in words and shows the call in its
   const row = page.getByTestId('tool-call').first();
   await expect(row, 'the row is there').toBeVisible();
   const collapsed = (await row.innerText()).replace(/\s+/g, ' ').trim();
-  expect(collapsed, 'the row names the tool by its label').toContain(LABEL);
+  expect(collapsed, 'the row reads as the sentence of the search it ran').toContain(
+    'Searched the web for "letibot harness"',
+  );
   expect(collapsed, 'the row shows no raw tool id').not.toContain(RAW_ID);
 
   const shown = await page.locator('body').innerText();
@@ -143,7 +144,7 @@ test('a letibot tool row names a brave search in words and shows the call in its
   await close(alex);
 });
 
-test('a fence that says what the call was doing shows that wording', async ({ browser }) => {
+test('a fence’s own words do not replace the table’s sentence', async ({ browser }) => {
   const ownWords = 'Searching the web for letibot';
   const alex = await letibotTurn(browser, toolFence(ownWords));
   const { page } = alex;
@@ -151,7 +152,10 @@ test('a fence that says what the call was doing shows that wording', async ({ br
   const row = page.getByTestId('tool-call').first();
   await expect(row, 'the row is there').toBeVisible();
   const collapsed = (await row.innerText()).replace(/\s+/g, ' ').trim();
-  expect(collapsed, 'the fence wording is the row label').toContain(ownWords);
+  expect(collapsed, 'a family the table names reads its own sentence').toContain(
+    'Searched the web for "letibot harness"',
+  );
+  expect(collapsed, 'the fence’s wording does not replace the table').not.toContain(ownWords);
   expect(collapsed, 'the raw id is not the label').not.toContain(RAW_ID);
   expect(collapsed, 'the label is not the humanized id either').not.toContain('Brave Web Search');
 

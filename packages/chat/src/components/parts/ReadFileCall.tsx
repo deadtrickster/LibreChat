@@ -1,6 +1,8 @@
 import { useMemo } from 'react';
 import { FileText } from 'lucide-react';
-import { cn, useLocalize } from '@librechat/client';
+import { parseJsonField, toolRowPhrase } from '@librechat/chat';
+import { TOOL_ROW_CLASSES, BareStatus } from '@librechat/chat/components';
+import { toolPanelSpacingClassName, useToolCallIntent } from '@librechat/chat/react';
 import type { TAttachment, PartMetadata } from 'librechat-data-provider';
 import type { CSSProperties } from 'react';
 import { toolPanelSpacingClassName } from '../../react/parts/disclosure';
@@ -122,13 +124,23 @@ export default function ReadFileCall({
 
   const highlighted = useLazyHighlight(showCode && hasOutput ? output : undefined, lang);
 
-  const finishedText =
-    phase === 'cancelled'
-      ? localize('com_ui_cancelled')
-      : (intent ??
-        (filePath
-          ? localize('com_ui_read_file', { 0: fileName })
-          : own || localize('com_ui_tool_name_read_file')));
+  /** The call as a sentence from the one phrase table every row shares: present tense while it
+   *  runs, past once it settled, "Couldn't …" when it failed or was stopped. */
+  const phrase = (running: boolean): string =>
+    toolRowPhrase({
+      name: 'read_file',
+      args,
+      output,
+      target: filePath,
+      label,
+      displayTitle: own || localize('com_ui_tool_name_read_file'),
+      outcome: phase === 'failed' ? 'failed' : runStepStatus,
+      running,
+      cancelled: phase === 'cancelled',
+      modelPhrase: intent ?? undefined,
+    });
+
+  const finishedText = phrase(false);
 
   return (
     <>
@@ -144,12 +156,7 @@ export default function ReadFileCall({
           <ProgressText
             phase={phase}
             onClick={toggleCode}
-            inProgressText={
-              intent ??
-              (filePath
-                ? localize('com_ui_reading_file', { 0: fileName })
-                : own || localize('com_ui_tool_name_read_file'))
-            }
+            inProgressText={phrase(true)}
             finishedText={finishedText}
             icon={
               <FileText

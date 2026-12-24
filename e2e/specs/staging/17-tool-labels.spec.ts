@@ -39,7 +39,9 @@ test('a tool row names the tool in words and keeps the raw id in the detail', as
   const row = page.getByTestId('tool-call').filter({ hasText: LABEL }).first();
   await expect(row, 'the collapsed row shows the title the server gave the tool').toBeVisible();
   const collapsed = (await row.innerText()).replace(/\s+/g, ' ').trim();
-  expect(collapsed, 'collapsed row names the tool').toContain(`Ran ${LABEL}`);
+  expect(collapsed, 'collapsed row reads as the sentence of what the call did').toContain(
+    `Used ${LABEL}`,
+  );
   expect(collapsed, 'the row says what happened, not which server it went through').not.toContain(
     'in CAD',
   );

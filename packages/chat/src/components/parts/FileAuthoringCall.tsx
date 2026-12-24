@@ -1,7 +1,7 @@
 import { useMemo } from 'react';
 import { cn, useLocalize } from '@librechat/client';
 import { FilePenLine, FilePlus2 } from 'lucide-react';
-import { parseJsonField, parseJsonFieldOccurrences } from '@librechat/chat';
+import { parseJsonField, parseJsonFieldOccurrences, toolRowPhrase } from '@librechat/chat';
 import {
   toolPanelSpacingClassName,
   useFollowScroll,
@@ -249,13 +249,36 @@ export default function FileAuthoringCall({
     finishedKey = overwrote ? 'com_ui_updated_file' : 'com_ui_created_file';
   }
 
-  /** The agent's own label says what it set out to do, so it must not stand for a change that was
-   *  only suggested. */
-  const label = isSuggested ? undefined : intent;
-  const finishedText =
-    phase === 'cancelled'
-      ? localize('com_ui_cancelled')
-      : (intent ?? (filePath || own === '' ? localize(finishedKey, { 0: fileName }) : own));
+  /** The counts the sentence carries: the part's own structured edits, else the drawn diff's. */
+  let phraseEdits: { path: string; added?: number; removed?: number }[] = [{ path: filePath }];
+  if (edits && edits.length > 0) {
+    phraseEdits = edits.map((edit) => ({
+      path: edit.path,
+      added: edit.added,
+      removed: edit.removed,
+    }));
+  } else if (parsedDiff) {
+    phraseEdits = [{ path: filePath, added: parsedDiff.additions, removed: parsedDiff.deletions }];
+  }
+  /** The call as a sentence from the one phrase table every row shares. An overwrite is an edit
+   *  of a file that was already there, so it reads `Edited`; a new file reads `Wrote`; the diff's
+   *  counts ride the edit as `(+12 -3)`. */
+  const phrase = (running: boolean): string =>
+    toolRowPhrase({
+      name: overwrote ? 'edit_file' : toolName,
+      args,
+      output,
+      target: filePath,
+      label,
+      displayTitle: own || localize(finishedKey, { 0: fileName }),
+      outcome: phase === 'failed' ? 'failed' : runStepStatus,
+      running,
+      cancelled: phase === 'cancelled',
+      edits: phraseEdits,
+      modelPhrase: intent ?? undefined,
+    });
+
+  const finishedText = phrase(false);
 
   return (
     <>
@@ -265,14 +288,7 @@ export default function FileAuthoringCall({
           <ProgressText
             phase={phase}
             onClick={toggleCode}
-            inProgressText={
-              intent ??
-              (filePath || own === ''
-                ? localize(isCreate ? 'com_ui_creating_file' : 'com_ui_editing_file', {
-                    0: fileName,
-                  })
-                : own)
-            }
+            inProgressText={phrase(true)}
             finishedText={finishedText}
             icon={
               <Icon

@@ -185,7 +185,7 @@ describe('ToolCall MCP apps', () => {
       { enabled: false, legacyHtmlEnabled: false },
     );
 
-    expect(screen.getAllByText('Completed Test Function').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Used Test Function').length).toBeGreaterThan(0);
     expect(container.querySelector('iframe[data-sandbox-url]')).not.toBeInTheDocument();
     const { useAppBridge } = jest.requireMock('~/hooks/MCP/useAppBridge') as {
       useAppBridge: jest.Mock;
@@ -238,7 +238,7 @@ describe('ToolCall MCP apps', () => {
     );
 
     expect(container.querySelector('iframe[data-sandbox-url]')).not.toBeInTheDocument();
-    expect(screen.getAllByText('Completed Test Function').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Used Test Function').length).toBeGreaterThan(0);
   });
 
   it('does not mount an App when a parent attachment owner hides the leaf output', () => {

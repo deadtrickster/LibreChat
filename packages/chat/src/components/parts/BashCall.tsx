@@ -1,6 +1,27 @@
 import { useMemo, useRef, useState, useCallback, useEffect } from 'react';
 import copy from 'copy-to-clipboard';
-import { cn, Button, useLocalize } from '@librechat/client';
+import { Button } from '@librechat/client';
+import {
+  PANE_COPY_REVEAL,
+  TOOL_ROW_CLASSES,
+  BareStatus,
+  CopyButton,
+  LangIcon,
+} from '@librechat/chat/components';
+import {
+  toolPanelSpacingClassName,
+  useToolContentPending,
+  useFollowScroll,
+  useToolCallIntent,
+} from '@librechat/chat/react';
+import {
+  parseBackgroundHandle,
+  splitBackgroundAttachments,
+  parseJsonField,
+  areToolCallArgsComplete,
+  parseCommandOutput,
+  toolRowPhrase,
+} from '@librechat/chat';
 import type { TAttachment, PartMetadata } from 'librechat-data-provider';
 import type { CSSProperties } from 'react';
 import { toolPanelSpacingClassName, useToolContentPending } from '../../react/parts/disclosure';
@@ -182,27 +203,35 @@ export default function BashCall({
     timerRef.current = setTimeout(() => setIsCopied(false), 3000);
   }, [command, contentPending]);
 
-  /** The model-authored `intent` streams as the FIRST args key, so it is the
-   *  live label from the earliest delta — before the command exists and while
-   *  it runs. It persists as the settled label too (completion is a UI state,
-   *  not a tense change); the generic texts are the no-intent fallback. */
+  /** The call as a sentence from the one phrase table every row shares: `Running ls -la…` before
+   *  the command resolves to its words, `Ran ls -la - notes.txt` once it settled, `Couldn't run …`
+   *  when it failed. A detached task reads its own background state instead. */
+  const phrase = (running: boolean): string =>
+    toolRowPhrase({
+      name: 'bash_tool',
+      args,
+      output,
+      target: command,
+      label,
+      displayTitle: own || localize('com_ui_tool_name_code'),
+      outcome: phase === 'failed' ? 'failed' : runStepStatus,
+      running,
+      cancelled: phase === 'cancelled',
+      modelPhrase: intent ?? undefined,
+    });
+
   const inProgressText = (() => {
-    if (intent != null) {
-      return intent;
-    }
     if (isWritingCommand) {
       return localize('com_ui_writing_command');
     }
     if (sandboxStarting) {
       return localize('com_ui_sandbox_starting');
     }
-    return own || localize('com_ui_running_command');
+    return phrase(true);
   })();
 
   const finishedText =
-    phase === 'cancelled'
-      ? localize('com_ui_cancelled')
-      : (backgroundFinishedText ?? intent ?? (own || localize('com_ui_command_finished')));
+    phase === 'cancelled' ? phrase(false) : (backgroundFinishedText ?? phrase(false));
 
   const showPaneTime = bare && backgroundHandle == null && backgrounded !== true;
 
