@@ -403,8 +403,211 @@ its rc-31 reds, and the rc-30 full suite's own three (`18-fact-scope`, `29-dead-
 
 ## ik/android-download: `about-android-app`
 
-Settings > About with the "Get the Android app" link, measured on the settings panel. The first run
-failed `taps` at the three phones on the dialog's own controls - Back 83x36, Close 28x28 and Copy
-diagnostics 150x32 - which are now 40 tall; the link itself is 40 tall from the start. All sixteen
-cells pass. The shots show the link under the build rows at every width, on its own line below the
-description on a phone, and below the fold of the scrolling panel at 844x390.
+The one shared card (native `ask_user_question` and approval pinned beside a remote question) on
+the r728-p4 image, with the new `dock-collapsed` row and the neutral `card-*` test ids.
+
+| feature | 320x640 | 375x667 | 390x844 | 768x1024 | 1024x768 | 1440x900 | 1920x1080 | 844x390 |
+|---|---|---|---|---|---|---|---|---|
+| dock-1-card light | pass | pass | pass | pass | pass | pass | pass | pass |
+| dock-1-card dark | pass | pass | pass | pass | pass | pass | pass | pass |
+| dock-3-cards light | pass | pass | pass | pass | pass | pass | pass | pass |
+| dock-3-cards dark | pass | pass | pass | pass | pass | pass | pass | pass |
+| dock-12-options light | pass | pass | pass | pass | pass | pass | pass | pass |
+| dock-12-options dark | pass | pass | pass | pass | pass | pass | pass | pass |
+| dock-cyrillic light | pass | pass | pass | pass | pass | pass | pass | pass |
+| dock-cyrillic dark | pass | pass | pass | pass | pass | pass | pass | pass |
+| dock-long-seat light | pass | pass | pass | pass | pass | pass | pass | pass |
+| dock-long-seat dark | pass | pass | pass | pass | pass | pass | pass | pass |
+| dock-hidden-pill light | pass | pass | pass | pass | pass | pass | pass | pass |
+| dock-hidden-pill dark | pass | pass | pass | pass | pass | pass | pass | pass |
+| dock-collapsed light | pass | pass | pass | pass | pass | pass | pass | pass |
+| dock-collapsed dark | pass | pass | pass | pass | pass | pass | pass | pass |
+| dock-0-cards light | fail: taps | fail: taps | fail: taps | pass | pass | pass | pass | pass |
+| dock-0-cards dark | fail: taps | fail: taps | fail: taps | pass | pass | pass | pass | pass |
+| island-long-title light | pass | pass | pass | pass | pass | pass | pass | pass |
+| island-long-title dark | pass | pass | pass | pass | pass | pass | pass | pass |
+| island-cyrillic light | pass | pass | pass | pass | pass | pass | pass | pass |
+| island-cyrillic dark | pass | pass | pass | pass | pass | pass | pass | pass |
+| card-line light | pass | pass | pass | pass | pass | pass | pass | pass |
+| card-line dark | pass | pass | pass | pass | pass | pass | pass | pass |
+| tool-row-collapsed light | fail: taps | fail: taps | fail: taps | pass | pass | pass | pass | pass |
+| tool-row-collapsed dark | fail: taps | fail: taps | fail: taps | pass | pass | pass | pass | pass |
+| tool-row-expanded light | fail: taps | fail: taps | fail: taps | pass | pass | pass | pass | pass |
+| tool-row-expanded dark | fail: taps | fail: taps | fail: taps | pass | pass | pass | pass | pass |
+| diff-card light | pass | pass | pass | pass | pass | pass | pass | pass |
+| diff-card dark | pass | pass | pass | pass | pass | pass | pass | pass |
+| tool-payload light | pass | pass | pass | pass | pass | pass | pass | pass |
+| tool-payload dark | pass | pass | pass | pass | pass | pass | pass | pass |
+| stl-stage light | fail: taps | pass | pass | pass | pass | pass | pass | pass |
+| stl-stage dark | fail: taps | pass | pass | pass | pass | pass | pass | pass |
+| mermaid light | fail: taps | fail: taps | fail: taps | pass | pass | pass | pass | pass |
+| mermaid dark | fail: taps | fail: taps | fail: taps | pass | pass | pass | pass | pass |
+| refused-row light | pass | pass | pass | pass | pass | pass | pass | pass |
+| refused-row dark | pass | pass | pass | pass | pass | pass | pass | pass |
+| turn-refusal light | pass | pass | pass | pass | pass | pass | pass | error: TimeoutError: locator.fill: Timeout 15000ms exce |
+| turn-refusal dark | pass | pass | pass | pass | pass | pass | pass | error: TimeoutError: locator.fill: Timeout 15000ms exce |
+| no-reply light | pass | pass | pass | pass | pass | pass | pass | pass |
+| no-reply dark | pass | pass | pass | pass | pass | pass | pass | pass |
+| silent-turn light | pass | pass | pass | pass | pass | pass | pass | pass |
+| silent-turn dark | pass | pass | pass | pass | pass | pass | pass | pass |
+| media-image light | pass | pass | pass | pass | pass | pass | pass | pass |
+| media-image dark | pass | pass | pass | pass | pass | pass | pass | pass |
+| media-pictures light | pass | pass | pass | pass | pass | pass | pass | pass |
+| media-pictures dark | pass | pass | pass | pass | pass | pass | pass | pass |
+| media-stl light | pass | pass | pass | pass | pass | pass | pass | pass |
+| media-stl dark | pass | pass | pass | pass | pass | pass | pass | pass |
+| media-video light | pass | pass | pass | pass | pass | pass | pass | pass |
+| media-video dark | pass | pass | pass | pass | pass | pass | pass | pass |
+| media-files light | pass | pass | pass | pass | pass | pass | pass | pass |
+| media-files dark | pass | pass | pass | pass | pass | pass | pass | pass |
+| rooms-list light | pass | pass | pass | pass | pass | pass | pass | pass |
+| rooms-list dark | pass | pass | pass | pass | pass | pass | pass | pass |
+| rooms-room light | pass | pass | pass | pass | pass | pass | pass | pass |
+| rooms-room dark | pass | pass | pass | pass | pass | pass | pass | pass |
+| rooms-thread light | pass | pass | pass | pass | pass | pass | pass | pass |
+| rooms-thread dark | pass | pass | pass | pass | pass | pass | pass | pass |
+| rooms-over-cap light | pass | pass | pass | pass | pass | pass | pass | pass |
+| rooms-over-cap dark | pass | pass | pass | pass | pass | pass | pass | pass |
+| rooms-no-coordinator light | pass | pass | pass | pass | pass | pass | pass | pass |
+| rooms-no-coordinator dark | pass | pass | pass | pass | pass | pass | pass | pass |
+| session-picker light | pass | pass | pass | error: Error: the model chip names the LLM the session | pass | pass | pass | pass |
+| session-picker dark | pass | pass | pass | error: Error: the model chip names the LLM the session | pass | pass | pass | pass |
+
+## The failures, by feature
+
+`phones` is every viewport under 768 wide; the element is named as the check found it.
+
+### dock-0-cards
+
+- taps:
+  - `button "Select Artifacts" is 24x24 (16x16 short)` (phones)
+  - `button "Unpin" is 24x24 (16x16 short)` (phones)
+  - `button [composer-palette-button] "Attach and tools" is 36x36 (4x4 short)` (phones)
+  - `button [token-usage] "Context window: 224 of 30.4K tokens used (1%)" is 36x36 (4x4 short)` (phones)
+
+### tool-row-collapsed
+
+- taps:
+  - `button "Read: build/artifacts/box1/release/manifest.json" is 260x20 (0x20 short)` (phones)
+
+### tool-row-expanded
+
+- taps:
+  - `button "Read: build/artifacts/box1/release/manifest.json" is 280x20 (0x20 short)` (320x640)
+  - `button "Read: build/artifacts/box1/release/manifest.json" is 335x20 (0x20 short)` (375x667)
+  - `button "Read: build/artifacts/box1/release/manifest.json" is 350x20 (0x20 short)` (390x844)
+
+### stl-stage
+
+- taps:
+  - `button "Download e2e-cube.stl" is 33x40 (7x0 short)` (320x640)
+
+### mermaid
+
+- taps:
+  - `button "Open as artifact" is 28x28 (12x12 short)` (phones)
+  - `button "Export diagram" is 28x28 (12x12 short)` (phones)
+  - `button "Show Code" is 28x28 (12x12 short)` (phones)
+  - `button "Copy" is 30x30 (10x10 short)` (phones)
+  - `button is 28x28 (12x12 short)` (phones)
+
+### turn-refusal
+
+- error: `- waiting for getByTestId('message-text-editor')`
+- error: `Call log:`
+- error: `TimeoutError: locator.fill: Timeout 15000ms exceeded.`
+
+### session-picker
+
+- error: `Error: the model chip names the LLM the session runs`
+
+The new `dock-collapsed` row (the fold control: one `card-expand` button, `data-collapsed="true"`
+on the `card-dock` region) passes at every viewport in both themes, as do `card-line`, the five
+`dock-*` rows, both island rows, `refused-row`, `no-reply` and `silent-turn`. The `turn-refusal`
+errors at 844x390 passed when that row was rerun alone (`turn-refusal` light and dark, 5.2 s and
+4.9 s); the `session-picker` error at 768x1024 reproduces alone and is on a row this branch does
+not draw. The rest of the reds are the rc-31 baseline's. Sheets:
+`~/parity-shots/r728-p4/<feature>/contact-<theme>.png` (64 sheets, 508 shots).
+
+How this run was made: fresh staging state (`librechat-staging-r728p4` on 3560/3561, since
+`r728-p2` holds 3540/3541), `up.sh v0.8.9-31-r728p4`, `seed.sh`, then
+`~/r-r728p4/reflow.sh` (`90-reflow.spec.ts` alone with `E2E_REUSE=1`, shots into
+`~/parity-shots/r728-p4`).
+
+# Reflow gate: r728-p9 (`v0.8.9-31-r728p9b`)
+
+The approval union on the r728-p9 image: a native paused tool call and a letibot permission card
+are one card. New rows: `approval-pinned` (the native card in the dock), `approval-edit-open` (its
+argument editor open), `approval-collapsed` (the dock folded), `approval-line` (the card line under
+the paused call), `approval-value` (a call that needs a masked value) and `approval-remote-rule`
+(a remote permission card with its always-allow rule open for editing). Four dock rows were rerun
+beside them.
+
+| feature | 320x640 | 375x667 | 390x844 | 768x1024 | 1024x768 | 1440x900 | 1920x1080 | 844x390 |
+|---|---|---|---|---|---|---|---|---|
+| dock-1-card light | pass | pass | pass | pass | pass | pass | pass | pass |
+| dock-1-card dark | pass | pass | pass | pass | pass | pass | pass | pass |
+| dock-12-options light | fail: overlap | pass | pass | pass | pass | pass | pass | pass |
+| dock-12-options dark | pass | pass | pass | pass | pass | pass | pass | pass |
+| dock-collapsed light | pass | pass | pass | pass | pass | pass | pass | pass |
+| dock-collapsed dark | pass | pass | pass | pass | pass | pass | pass | pass |
+| approval-pinned light | pass | pass | pass | pass | pass | pass | pass | pass |
+| approval-pinned dark | pass | pass | pass | pass | pass | pass | pass | pass |
+| approval-edit-open light | pass | pass | pass | pass | pass | pass | pass | pass |
+| approval-edit-open dark | pass | pass | pass | pass | pass | pass | pass | pass |
+| approval-collapsed light | pass | pass | pass | pass | pass | pass | pass | pass |
+| approval-collapsed dark | pass | pass | pass | pass | pass | pass | pass | pass |
+| approval-line light | pass | pass | pass | pass | pass | pass | pass | pass |
+| approval-line dark | pass | pass | pass | pass | pass | pass | pass | pass |
+| approval-value light | pass | pass | pass | pass | pass | pass | pass | pass |
+| approval-value dark | pass | pass | pass | pass | pass | pass | pass | pass |
+| approval-remote-rule light | pass | pass | pass | pass | pass | pass | pass | pass |
+| approval-remote-rule dark | pass | pass | pass | pass | pass | pass | pass | pass |
+| card-line light | pass | pass | pass | pass | pass | pass | pass | pass |
+| card-line dark | pass | pass | pass | pass | pass | pass | pass | pass |
+
+## The failures, by feature
+
+The one red is the island over a tall dock at 320x640 light: `div [card-island] covers div
+[card-dock] by 288x31px`. It comes and goes. The first run on the earlier image failed
+`approval-remote-rule` light there and passed `dock-12-options`; this run failed
+`dock-12-options` light and passed `approval-remote-rule`; a rerun of both at 320x640 passed
+`dock-12-options` and failed `approval-remote-rule` light. Dark passes every time. The island is up
+in these rows because the approval and card specs ran on the same stack first and left cards waiting
+on the dock seat in other chats; the r728-p4 baseline ran on fresh state with no island. A
+re-measure of the dock when the island mounts late did not remove it and was taken out again. It is
+the dock height measure of r728-p4, not the approval card. Sheets:
+`~/parity-shots/r728-p9/<feature>/contact-<theme>.png` (20 sheets, 160 shots).
+
+How this run was made: staging state `librechat-staging-r728p9` on 3600/3601, `up.sh
+v0.8.9-31-r728p9b`, `seed.sh`, the approval and card specs, then `~/r-p9/reflow.sh` with
+`-g approval-|dock-1-card|dock-12-options|dock-collapsed|card-line` and `E2E_REUSE=1`.
+
+## rc-32 gate (`v0.8.9-32`, rc-31 plus twenty-one folds)
+
+Image `bb6d7a29` from `8e5ff26e23`. Later commits change specs only. The full staging suite ran on a
+wiped stack with the reflow gate inside it: 1818 tests in 2.5 hours, 1782 passed, 35 failed, 1
+skipped. Report `~/e2e-reports/v0.8.9-32-20261224-072724`, shots and contact sheets
+`~/parity-shots/rc32`. The reflow table holds 34 seats with 68 rows at 8 viewports in both themes,
+1088 cells.
+
+The 35 reds:
+
+- 20 are rc-31's baseline phone taps: `dock-0-cards` (composer and artifact buttons), `mermaid`
+  and `mermaid-selected` (header and zoom buttons at 28px), and `stl-stage` at 320 (download 33px).
+  The tool rows now pass: a row is 40px tall to the finger on a phone.
+- 6 are `md-tool-row` at 320/375/390. The note renders as a document, and its code block's run,
+  download and copy buttons are 30px. Those buttons are fixed on the P2 branch, which goes into -33.
+- 3 were specs that read the old tree: `50-long-turn` looked for `letibot-notice` where the shared
+  notice is `notice`, and `34-subagent-board-drawers` expected the header chip to stay after the
+  panel opened, where the header now folds on its own width. Both are fixed in `0c7d7d4a21` and
+  pass, 4/4 with `91-ux-polish`'s empty My Files state, on a fresh stack
+  (`~/e2e-reports/v0.8.9-32-20261224-100620`).
+- 6 were load and stack-state timeouts (`about-android-app` 1024, `mcp-app-card` 1440,
+  `dock-cyrillic` and `game-app-view` 1920, `turn-refusal` 844x390 in both themes). All 6 pass alone
+  on a fresh stack.
+
+The first reflow run on the image before the last fixes found four rows that the fixes cover:
+`md-tool-row` drew the payload panel's source instead of the rendered note, `header` showed one
+letter per session chip at 1440 and 1920 once the priority chip made four, the phone header's new
+chat and overflow buttons were 36px, and the About credit link was 32px tall.
