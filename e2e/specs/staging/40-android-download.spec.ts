@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import { expect, request as pwRequest, test } from '@playwright/test';
+import type { Page } from '@playwright/test';
 import { BASE_URL, close, expectAlive, open } from './helpers';
 
 /**
@@ -16,6 +17,18 @@ type Version = {
   apk: string;
   minSdk: number;
 };
+
+/** Settings at its About tab, on any screen size. */
+async function openAbout(page: Page) {
+  const account = page.getByTestId('nav-user');
+  // Below the drawer breakpoint the account button lives in the closed sidebar.
+  if (!(await account.isVisible())) {
+    await page.getByTestId('header-open-sidebar-button').click();
+  }
+  await account.click();
+  await page.getByTestId('nav-settings').click();
+  await page.getByRole('tab', { name: 'About' }).click();
+}
 
 const sha256 = (bytes: Buffer) => crypto.createHash('sha256').update(bytes).digest('hex');
 
@@ -58,9 +71,7 @@ test('Settings > About links to the download page, and its link hands over the A
     const config = await s.api.get('/api/config');
     expect((await config.json()).androidApp).toBe(true);
 
-    await s.page.getByTestId('nav-user').click();
-    await s.page.getByTestId('nav-settings').click();
-    await s.page.getByRole('tab', { name: 'About' }).click();
+    await openAbout(s.page);
     const link = s.page.getByTestId('about-android-app');
     await expect(link).toBeVisible();
     await expect(link).toHaveText('Get the Android app');
@@ -90,9 +101,7 @@ test('a person on a phone sees the link in About too', async ({ browser }) => {
     isMobile: true,
   });
   try {
-    await s.page.getByTestId('nav-user').click();
-    await s.page.getByTestId('nav-settings').click();
-    await s.page.getByRole('tab', { name: 'About' }).click();
+    await openAbout(s.page);
     await expect(s.page.getByTestId('about-android-app')).toBeVisible();
     await expectAlive(s);
   } finally {

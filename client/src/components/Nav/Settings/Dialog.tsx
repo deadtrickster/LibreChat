@@ -70,6 +70,7 @@ export default function SettingsDialog({ open, onOpenChange }: TDialogProps) {
         >
           <div className="fixed inset-0 flex w-screen items-center justify-center p-4">
             <DialogPanel
+              data-testid="settings-dialog"
               className={cn(
                 /** Headless UI panel, so it bypasses the shared dialog primitives
                  *  and needs the contrast edge declared here. `shadow-2xl` is a
