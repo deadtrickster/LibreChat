@@ -2,6 +2,7 @@ import { useMemo, useRef } from 'react';
 import { useRecoilValue } from 'recoil';
 import {
   BarChart3,
+  Shapes,
   ClipboardList,
   Inbox,
   MessagesSquare,
@@ -18,6 +19,7 @@ import { useGetEndpointsQuery, useGetStartupConfig, useInsightsAccessQuery } fro
 import ConversationsSection from '~/components/UnifiedSidebar/ConversationsSection';
 import PersonasSidebarPanel from '~/components/Personas/wiring';
 import LetibotSessionsPanel from '~/components/Letibot/Sessions';
+import ArtifactsGalleryPanel from '~/components/ArtifactsGallery/Panel';
 import LetibotRoomsPanel from '~/components/Letibot/Rooms/Panel';
 import LetibotBoardsPanel from '~/components/Letibot/Boards/Panel';
 import { useLetibotRoomsQuery, roomRefusal } from '~/data-provider/Letibot/rooms';
@@ -130,8 +132,17 @@ export default function useUnifiedSidebarLinks() {
   ]);
 
   const links = useMemo(() => {
+    /* Artifacts across chats sit next to the chats themselves. */
+    const artifactsLink: NavLink = {
+      title: 'com_ui_artifacts',
+      label: '',
+      icon: Shapes,
+      id: 'artifacts-gallery',
+      Component: ArtifactsGalleryPanel,
+    };
+    const withArtifacts = [baseLinks[0], artifactsLink, ...baseLinks.slice(1)];
     if (mindMap?.enabled !== true) {
-      return baseLinks;
+      return withArtifacts;
     }
     const mindMapLink: NavLink = {
       title: 'com_ui_mindmap',
@@ -140,7 +151,7 @@ export default function useUnifiedSidebarLinks() {
       id: 'mindmap',
       onClick: () => navigate('/mindmap'),
     };
-    return [...baseLinks, mindMapLink];
+    return [...withArtifacts, mindMapLink];
   }, [baseLinks, mindMap?.enabled, navigate]);
 
   const { data: personas } = usePersonasEnabledQuery({ enabled: !!user });
