@@ -939,6 +939,11 @@ def rebuild_open_card():
     HEAD_OPEN_CARD["choices"] = [
         {"index": i + 1, "label": c["label"]} for i, c in enumerate(HEAD_CARD["options"])
     ]
+    # The guard's verdict rides the fence and the open card alike, when the spec set one.
+    if isinstance(HEAD_CARD.get("advice"), dict):
+        HEAD_OPEN_CARD["advice"] = dict(HEAD_CARD["advice"])
+    else:
+        HEAD_OPEN_CARD.pop("advice", None)
 
 
 def choice_row(choice, position):
@@ -966,6 +971,7 @@ def head_card(
     board_row=None,
     allow_always_hidden=None,
     masked=None,
+    advice=None,
 ):
     """One open card in head-api's `/cards` shape."""
     card = {
@@ -993,6 +999,9 @@ def head_card(
     # Only a card whose answer is a value says whether it hides what is typed.
     if masked is not None:
         card["masked"] = bool(masked)
+    # The guard's verdict, on a card the spec gave one: head-api's `advice` object as is.
+    if isinstance(advice, dict):
+        card["advice"] = dict(advice)
     return card
 
 
@@ -1578,6 +1587,11 @@ ROOM_TEXT_CAP = 4000
 ROOM_POST_KINDS = ("post", "fyi", "ask", "blocker", "decision", "announce")
 # A room is `host`, `dm` or `project/<key>`; the id may hold a slash, so it is the whole segment.
 HEAD_ROOM_PATH = re.compile(r"^/head/v1/rooms/(.+)/messages$")
+# Pins, reactions and search hang off a room the same way: the room id is everything before the tail.
+HEAD_ROOM_TOOL_PATH = re.compile(r"^/head/v1/rooms/(.+)/(pins|reactions|search)$")
+# The kinds a room line's refs may show a chat; the room's own (`say`, `nick`, `relays`) never leave.
+ROOM_INTERNAL_REFS = ("say", "nick", "relays")
+EMOJI_MAX_BYTES = 16
 # The room's own refusals, so the sentences here are the room's words and not the mock's. The list,
 # read and 201 goldens are shape references for the python suite: the answers below are built from
 # the state, and `rooms-read.json` carries a `<ts>` placeholder that is not JSON.
@@ -1655,13 +1669,149 @@ def head_room_read(room, since=0, last=None, thread=None):
         if last is not None:
             rows = rows[-last:]
         return {
-            "messages": [dict(line) for line in rows],
+            "messages": [room_line_view(line) for line in rows],
             # The room's counter, not its last row: a DM said from here took a seq and left no row.
             "last_seq": state["next"] - 1,
         }
 
 
-def head_room_say(room, text, author=HEAD_ROOM_SEAT, kind="session", to=None, thread=None, unread=True):
+def room_reactions_view(line):
+    """A line's reactions as head-api spells them: each emoji with who gave it and whether the
+    operator did, in the order they were first given."""
+    return [
+        {"emoji": emoji, "count": len(by), "by": list(by), "mine": "operator" in by}
+        for emoji, by in (line.get("_reactions") or {}).items()
+        if by
+    ]
+
+
+def room_line_view(line):
+    """One line in the read shape: the seven keys, its refs, and the reactions and pin when it has
+    them - keys a line without them leaves out."""
+    row = {k: v for k, v in line.items() if not k.startswith("_")}
+    reactions = room_reactions_view(line)
+    if reactions:
+        row["reactions"] = reactions
+    if line.get("_pinned"):
+        row["pinned"] = dict(line["_pinned"])
+    return row
+
+
+def room_mark_event(room, line):
+    """The `mark` event a pin or a reaction fans to every open stream."""
+    return {
+        "_event": "mark",
+        "room": room,
+        "seq": line["seq"],
+        "pinned": dict(line["_pinned"]) if line.get("_pinned") else None,
+        "reactions": room_reactions_view(line),
+    }
+
+
+def room_find_line(room, seq):
+    state = HEAD_ROOMS.get(room)
+    if state is None:
+        return None
+    return next((line for line in state["lines"] if line["seq"] == seq), None)
+
+
+def room_no_message(room, seq):
+    return 404, {"error": {"code": "no_message", "message": f"no line {seq} in `{room}`"}}
+
+
+def head_room_pins(room):
+    """The room's pinned lines, newest pin first, each with who pinned it and the line's words."""
+    with ROOMS_LOCK:
+        lines = [line for line in HEAD_ROOMS[room]["lines"] if line.get("_pinned")]
+    pins = [
+        {
+            "seq": line["seq"],
+            "by": line["_pinned"]["by"],
+            "ms": line["_pinned"]["ms"],
+            "author": line["author"],
+            "ts": line["ts"],
+            "text": line["text"],
+        }
+        for line in lines
+    ]
+    pins.sort(key=lambda pin: pin["ms"], reverse=True)
+    return 200, {"pins": pins}
+
+
+def head_room_fan(item):
+    with ROOMS_LOCK:
+        subscribers = list(ROOM_SUBSCRIBERS)
+    for inbox in subscribers:
+        inbox.put(item)
+
+
+def head_room_pin(room, body):
+    """Pin a line as the operator, or take the pin off: the pin is the room's, not a reader's."""
+    seq = (body or {}).get("seq")
+    if not isinstance(seq, int) or seq <= 0:
+        return 400, {"error": {"code": "invalid_request", "message": "`seq` is the line to pin"}}
+    on = (body or {}).get("on") is not False
+    with ROOMS_LOCK:
+        line = room_find_line(room, seq)
+        if line is None:
+            return room_no_message(room, seq)
+        if on:
+            line["_pinned"] = {"by": "operator", "ms": int(time.time() * 1000)}
+        else:
+            line.pop("_pinned", None)
+        event = room_mark_event(room, line)
+    head_room_fan(event)
+    return 200, {"room": room, "seq": seq, "pinned": on}
+
+
+def head_room_react(room, body):
+    """The operator's reaction on a line, added or taken back; the answer is the line's reactions."""
+    seq = (body or {}).get("seq")
+    emoji = (body or {}).get("emoji")
+    if not isinstance(seq, int) or seq <= 0:
+        return 400, {"error": {"code": "invalid_request", "message": "`seq` is the line to react to"}}
+    if (
+        not isinstance(emoji, str)
+        or not emoji
+        or len(emoji.encode("utf-8")) > EMOJI_MAX_BYTES
+        or any(c.isspace() for c in emoji)
+    ):
+        return 400, {"error": {"code": "bad_emoji", "message": "an emoji is 1 to 16 bytes, no spaces"}}
+    on = (body or {}).get("on") is not False
+    with ROOMS_LOCK:
+        line = room_find_line(room, seq)
+        if line is None:
+            return room_no_message(room, seq)
+        reactions = line.setdefault("_reactions", {})
+        by = reactions.setdefault(emoji, [])
+        if on and "operator" not in by:
+            by.append("operator")
+        if not on and "operator" in by:
+            by.remove("operator")
+        if not by:
+            reactions.pop(emoji, None)
+        event = room_mark_event(room, line)
+    head_room_fan(event)
+    return 200, {"room": room, "seq": seq, "reactions": event["reactions"]}
+
+
+def head_room_search(room, query):
+    """The room's lines whose text holds `q`, newest first, the newest `last` of them."""
+    q = ((query.get("q") or [""])[0]).strip()
+    if not q:
+        return 400, {"error": {"code": "invalid_query", "message": "`q` is the text to look for"}}
+    last = room_int(query, "last") or 50
+    with ROOMS_LOCK:
+        state = HEAD_ROOMS[room]
+        hits = [room_line_view(line) for line in state["lines"] if q.lower() in line["text"].lower()]
+        last_seq = state["next"] - 1
+    hits.reverse()
+    return 200, {"messages": hits[:last], "last_seq": last_seq}
+
+
+def head_room_say(
+    room, text, author=HEAD_ROOM_SEAT, kind="session", to=None, thread=None, unread=True, refs=None
+):
     """Say one line in a room and carry it to every open stream. The room's own seat is the author's,
     so a line posted through the API is authored `operator` and a seeded one is not."""
     with ROOMS_LOCK:
@@ -1678,6 +1828,8 @@ def head_room_say(room, text, author=HEAD_ROOM_SEAT, kind="session", to=None, th
             "thread": thread,
             "text": text,
         }
+        if refs:
+            row["refs"] = list(refs)
         state["lines"].append(row)
         if unread:
             state["unread"].add(seq)
@@ -1733,6 +1885,15 @@ def seed_head_rooms(payload):
                     "thread": line.get("thread"),
                     "text": line.get("text") or "",
                 }
+                # What a line carries beyond the seven keys, as head-api adds them: its refs, the
+                # reactions on it (by who gave each) and its pin.
+                refs = [r for r in line.get("refs") or [] if r.get("kind") not in ROOM_INTERNAL_REFS]
+                if refs:
+                    row["refs"] = refs
+                if isinstance(line.get("reactions"), dict):
+                    row["_reactions"] = {e: list(by) for e, by in line["reactions"].items() if by}
+                if isinstance(line.get("pinned"), dict):
+                    row["_pinned"] = dict(line["pinned"])
                 state["lines"].append(row)
                 if line.get("unread", True):
                     state["unread"].add(seq)
@@ -1754,7 +1915,21 @@ def head_seat_row(seat):
         "label": seat.get("label") or "",
         "doing": seat.get("doing") or "",
         "box": box,
+        **seat_capability(seat),
     }
+
+
+# The capability keys a seat row carries when head-api derived them, passed through as seeded.
+SEAT_CAPABILITY_KEYS = ("state", "can_act", "says", "until_ms", "error", "waiting_on", "at_wall", "ctx")
+
+
+def seat_capability(seat):
+    """What the coordinator derived about whether a seat can act. `until_ms_in` seeds a rate limit
+    that lifts that many ms after the request, so a chip's time left is stable across runs."""
+    out = {key: seat[key] for key in SEAT_CAPABILITY_KEYS if key in seat}
+    if isinstance(seat.get("until_ms_in"), int):
+        out["until_ms"] = int(time.time() * 1000) + seat["until_ms_in"]
+    return out
 
 
 def head_room_refusal(room):
@@ -1920,6 +2095,7 @@ def seat_row_view(seat):
     }
     if seat.get("subagent"):
         row["subagent"] = True
+    row.update(seat_capability(seat))
     return row
 
 
@@ -2002,6 +2178,57 @@ def head_seat_say(seat_id, text, author="operator", kind="operator", fan=True):
     return 201, {"seq": seq}
 
 
+def head_seat_file(seat_id, body):
+    """File one row on a seat's board as the operator. With `room` and `seq` the row names the line
+    and the operator answers in that line's thread with a ref to the row, so each links the other."""
+    seat = seat_find(seat_id)
+    if seat is None:
+        return seat_no_seat(seat_id)
+    body = body or {}
+    content = body.get("content")
+    if not isinstance(content, str) or not content.strip():
+        return seat_error(400, "no_content", "`content` is the row's words")
+    content = content.strip()
+    room = body.get("room")
+    seq = body.get("seq")
+    linked = isinstance(room, str) and room and isinstance(seq, int)
+    if linked:
+        refusal = head_room_refusal(room)
+        if refusal is not None:
+            return refusal
+        content = f"{content} (from {room}#{seq})"
+    with SEATS_LOCK:
+        rows = HEAD_SEAT_BOARDS.get(seat["id"])
+        if rows is None:
+            return seat_error(
+                404,
+                "no_board",
+                f"the board of `{seat_id}` is on `{seat['box']}`; this store holds none for it",
+            )
+        if any(r["content"] == content for r in rows):
+            return seat_error(
+                409,
+                "already_there",
+                "the board already holds a row with those exact words: its words are its key",
+            )
+        rows.append(seat_todo(content, "pending", "operator"))
+        board = [dict(r) for r in rows]
+    seat_fan("board", {"seat": seat["id"], "rows": [r for r in board if seat_is_open(r)]})
+    line_seq = None
+    if linked:
+        said = head_room_say(
+            room,
+            f"filed on {seat['name']}'s board: {body['content'].strip()}",
+            author="operator",
+            kind="operator",
+            thread=seq,
+            unread=False,
+            refs=[{"kind": "todo", "id": f"{seat['id']}#{content}"}],
+        )
+        line_seq = said["seq"]
+    return 201, {"seat": seat["id"], "content": content, "line_seq": line_seq}
+
+
 def head_seat_board_set(seat_id, rows, fan=True):
     seat = seat_find(seat_id)
     if seat is None:
@@ -2039,6 +2266,9 @@ def seed_head_seats(payload):
             }
             if entry.get("subagent"):
                 seat["subagent"] = True
+            for key in SEAT_CAPABILITY_KEYS + ("until_ms_in",):
+                if key in entry:
+                    seat[key] = entry[key]
             HEAD_SEATS.append(seat)
             HEAD_SEAT_MESSAGES[seat_id] = []
             HEAD_SEAT_NEXT_SEQ[seat_id] = 1
@@ -2418,6 +2648,19 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json({"you": "operator", "seats": list(HEAD_ROOM_SEATS)})
         if path == "/head/v1/rooms/events":
             return self.room_events_stream()
+        tool = HEAD_ROOM_TOOL_PATH.match(path)
+        if tool is not None:
+            room = unquote(tool.group(1))
+            refusal = head_room_refusal(room)
+            if refusal is not None:
+                return self.send_json(refusal[1], refusal[0])
+            if tool.group(2) == "pins":
+                status, payload = head_room_pins(room)
+            elif tool.group(2) == "search":
+                status, payload = head_room_search(room, query)
+            else:
+                status, payload = 405, {"error": {"code": "wrong_method", "message": "POST it"}}
+            return self.send_json(payload, status)
         match = HEAD_ROOM_PATH.match(path)
         if match is None:
             return self.send_json(
@@ -2457,7 +2700,9 @@ class Handler(BaseHTTPRequestHandler):
                 else:
                     if row is None:
                         break
-                    self.wfile.write(f"event: message\ndata: {json.dumps(row)}\n\n".encode())
+                    event = row.pop("_event", "message")
+                    data = room_line_view(row) if event == "message" else row
+                    self.wfile.write(f"event: {event}\ndata: {json.dumps(data)}\n\n".encode())
                 self.wfile.flush()
         except (BrokenPipeError, ConnectionResetError):
             pass
@@ -2878,6 +3123,21 @@ class Handler(BaseHTTPRequestHandler):
             session_id = unquote(path[len("/head/v1/sessions/") : -len("/wake")])
             status, payload = wake_head_session(session_id, (body or {}).get("model"))
             return self.send_json(payload, status)
+        room_tool = HEAD_ROOM_TOOL_PATH.match(path)
+        if room_tool is not None and room_tool.group(2) in ("pins", "reactions"):
+            if not head_token(self):
+                return self.send_json({"error": {"message": "no token"}}, 401)
+            if not head_is_owner(self):
+                return self.send_fixture("sessions-403-not-owner.json")
+            room = unquote(room_tool.group(1))
+            refusal = head_room_refusal(room)
+            if refusal is not None:
+                return self.send_json(refusal[1], refusal[0])
+            if room_tool.group(2) == "pins":
+                status, payload = head_room_pin(room, body)
+            else:
+                status, payload = head_room_react(room, body)
+            return self.send_json(payload, status)
         room_path = HEAD_ROOM_PATH.match(path)
         if room_path is not None:
             if not head_token(self):
@@ -2900,8 +3160,19 @@ class Handler(BaseHTTPRequestHandler):
                 kind=(body or {}).get("kind") or "session",
                 to=(body or {}).get("to"),
                 thread=(body or {}).get("thread"),
+                refs=(body or {}).get("refs"),
             )
             return self.send_json({"seq": said["seq"]}, 201)
+        seat_path = HEAD_SEAT_PATH.match(path)
+        if seat_path is not None and seat_path.group(2) == "todos":
+            if not head_token(self):
+                return self.send_json({"error": {"message": "no token"}}, 401)
+            if not head_is_owner(self):
+                return self.send_fixture("sessions-403-not-owner.json")
+            if HEAD_SEAT_UNREACHABLE:
+                return self.send_json(ROOM_UNREACHABLE, 503)
+            status, payload = head_seat_file(unquote(seat_path.group(1)), body)
+            return self.send_json(payload, status)
         seat_path = HEAD_SEAT_PATH.match(path)
         if seat_path is not None and seat_path.group(2) == "messages":
             if not head_token(self):
@@ -2996,6 +3267,7 @@ class Handler(BaseHTTPRequestHandler):
                             board_row=c.get("board_row"),
                             allow_always_hidden=c.get("allow_always_hidden"),
                             masked=c.get("masked"),
+                            advice=c.get("advice"),
                         )
                         for c in cards
                     ]
