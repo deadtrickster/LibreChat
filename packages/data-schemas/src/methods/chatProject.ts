@@ -249,6 +249,7 @@ function visibleProjectConversationFilter(
       { user, chatProjectId: projectId },
       { $or: [{ isArchived: false }, { isArchived: { $exists: false } }] },
       buildRetentionVisibilityFilter<IConversation>(),
+      { trashedAt: null },
     ],
   } as FilterQuery<IConversation>;
 }

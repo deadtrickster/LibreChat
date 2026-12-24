@@ -985,6 +985,22 @@ export function createShareMethods(mongoose: typeof import('mongoose')): {
     };
   }
 
+  /** A link to a chat in the trash answers like a missing one until the chat is restored. */
+  async function isShareConversationTrashed(
+    share: { conversationId?: string; user?: unknown } | null,
+  ): Promise<boolean> {
+    if (!share?.conversationId || share.user == null) {
+      return false;
+    }
+    const Conversation = mongoose.models.Conversation as Model<t.IConversation>;
+    const hit = await Conversation.exists({
+      conversationId: share.conversationId,
+      user: String(share.user),
+      trashedAt: { $ne: null },
+    });
+    return hit != null;
+  }
+
   async function findShareConversationRetention(
     user: string,
     conversationId: string,
@@ -997,11 +1013,12 @@ export function createShareMethods(mongoose: typeof import('mongoose')): {
 
   async function findActiveSharedLink(shareId: string): Promise<SharedLinkAccessRecord | null> {
     const SharedLink = mongoose.models.SharedLink as Model<t.ISharedLink>;
-    return accessRecord(
+    const record = accessRecord(
       await SharedLink.findOne({ shareId, ...activeExpirationFilter<t.ISharedLink>() })
         .select('_id conversationId user shareId tenantId expiredAt isPublic')
         .lean(),
     );
+    return (await isShareConversationTrashed(record)) ? null : record;
   }
 
   async function findSharedLinkById(resourceId: string): Promise<SharedLinkAccessRecord | null> {
@@ -1058,7 +1075,7 @@ export function createShareMethods(mongoose: typeof import('mongoose')): {
         .select('-__v')
         .lean()) as (t.ISharedLink & { messages: t.IMessage[] }) | null;
 
-      if (!share?.conversationId) {
+      if (!share?.conversationId || (await isShareConversationTrashed(share))) {
         return null;
       }
 
@@ -1705,11 +1722,18 @@ export function createShareMethods(mongoose: typeof import('mongoose')): {
       shareId,
       ...activeExpirationFilter<t.ISharedLink>(),
     })
-      .select('fileSnapshots snapshotFiles')
-      .lean()) as Pick<t.ISharedLink, 'fileSnapshots' | 'snapshotFiles'> | null;
+      .select('fileSnapshots snapshotFiles conversationId user')
+      .lean()) as Pick<
+      t.ISharedLink,
+      'fileSnapshots' | 'snapshotFiles' | 'conversationId' | 'user'
+    > | null;
 
     if (!share) {
       return { file: null, hasSnapshots: false, optedOut: false };
+    }
+    if (await isShareConversationTrashed(share)) {
+      /* Reported as snapshotted so the caller does not backfill a trashed chat's files. */
+      return { file: null, hasSnapshots: true, optedOut: false };
     }
 
     const hasSnapshots = share.fileSnapshots !== undefined;

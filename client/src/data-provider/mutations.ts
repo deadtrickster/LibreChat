@@ -34,6 +34,7 @@ import { invalidateAssistantDetails } from './Assistants/cache';
 import { isTemporaryConversation } from '~/utils/conversation';
 import { markTitleGenerationProcessed } from './SSE/queries';
 import { useConversationTagsQuery } from './queries';
+import { TRASH_QUERY_KEY } from './Trash';
 
 export const useUpdateConversationMutation = (
   id: string,
@@ -1491,6 +1492,7 @@ export const useDeleteConversationMutation = (
         queryClient.invalidateQueries([QueryKeys.projectConversations]);
         queryClient.invalidateQueries([QueryKeys.projects]);
         queryClient.invalidateQueries([QueryKeys.conversationTags]);
+        queryClient.invalidateQueries([TRASH_QUERY_KEY]);
         if (deletedProjectId) {
           queryClient.invalidateQueries([QueryKeys.project, deletedProjectId]);
         }

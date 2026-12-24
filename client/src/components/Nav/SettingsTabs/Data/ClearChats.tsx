@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { useClearConversationsMutation } from 'librechat-data-provider/react-query';
 import {
   OGDialogTemplate,
@@ -8,22 +9,35 @@ import {
   OGDialogTrigger,
   Spinner,
 } from '@librechat/client';
+import type { TDeleteConversationResponse } from 'librechat-data-provider';
+import { invalidateConversationLists, useConversationTrashQuery } from '~/data-provider/Trash';
+import useTrashUndo from '~/hooks/Conversations/useTrashUndo';
 import { clearAllConversationStorage } from '~/utils';
 import { useLocalize, useNewConvo } from '~/hooks';
 
 export const ClearChats = () => {
   const localize = useLocalize();
+  const queryClient = useQueryClient();
   const [open, setOpen] = useState(false);
   const { newConversation } = useNewConvo();
+  const announceDelete = useTrashUndo();
   const clearConvosMutation = useClearConversationsMutation();
+  /* Read only while the dialog is open, to word it for the trash or for an immediate delete. */
+  const { data: trash } = useConversationTrashQuery(open);
+  const retentionDays = trash?.retentionDays ?? 0;
 
   const clearConvos = () => {
     clearConvosMutation.mutate(
       {},
       {
-        onSuccess: () => {
-          clearAllConversationStorage();
+        onSuccess: (data) => {
+          const response = data as TDeleteConversationResponse | undefined;
+          if (response?.trashed !== true) {
+            clearAllConversationStorage();
+          }
           newConversation();
+          invalidateConversationLists(queryClient);
+          announceDelete(response);
         },
       },
     );
@@ -48,7 +62,11 @@ export const ClearChats = () => {
           className="max-w-[28.125rem]"
           main={
             <Label className="break-words">
-              {localize('com_nav_clear_conversation_confirm_message')}
+              {retentionDays > 0
+                ? localize('com_nav_clear_conversation_trash_message', {
+                    0: String(retentionDays),
+                  })
+                : localize('com_nav_clear_conversation_confirm_message')}
             </Label>
           }
           selection={{

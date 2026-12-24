@@ -11,7 +11,7 @@ const isPersistentError = (duration: number, severity: NotificationSeverity): bo
 export default function useToast(showDelay = 100): {
   toast: ToastState;
   onOpenChange: (open: boolean, id: number) => void;
-  showToast: ({ message, severity, showIcon, duration, status }: TShowToast) => void;
+  showToast: ({ message, severity, showIcon, duration, status, action }: TShowToast) => void;
 } {
   const [toast, setToast] = useAtom(toastState);
   const showTimerRef = useRef<number | null>(null);
@@ -32,6 +32,7 @@ export default function useToast(showDelay = 100): {
     showIcon = true,
     duration = 3000, // default duration for the toast to be visible
     status,
+    action,
   }: TShowToast): void => {
     const closeAfter = Number.isFinite(duration) && duration > 0 ? duration : Infinity;
     const nextSeverity = (status as NotificationSeverity) ?? severity;
@@ -69,6 +70,7 @@ export default function useToast(showDelay = 100): {
           showIcon,
           duration: closeAfter,
           id: prevToast.id + 1,
+          action,
         };
       });
     }, showDelay);

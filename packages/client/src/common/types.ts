@@ -6,6 +6,13 @@ export type TShowToast = {
   showIcon?: boolean;
   duration?: number;
   status?: 'error' | 'success' | 'warning' | 'info';
+  /** One button on the toast, such as Undo; pressing it runs `onClick` and closes the toast. */
+  action?: TToastAction;
+};
+
+export type TToastAction = {
+  label: string;
+  onClick: () => void;
 };
 
 export type Option = Record<string, unknown> & {

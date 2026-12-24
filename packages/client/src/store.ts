@@ -14,6 +14,7 @@ export type ToastState = {
   duration: number;
   /** Increments per shown toast, so each one gets its own close deadline. */
   id: number;
+  action?: { label: string; onClick: () => void };
 };
 
 export const toastState: PrimitiveAtom<ToastState> & {

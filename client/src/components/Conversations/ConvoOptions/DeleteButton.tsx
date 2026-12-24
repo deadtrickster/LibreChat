@@ -16,6 +16,7 @@ import {
 import type { TMessage } from 'librechat-data-provider';
 import { useDeleteConversationMutation } from '~/data-provider';
 import { useLocalize, useNewConvo } from '~/hooks';
+import useTrashUndo from '~/hooks/Conversations/useTrashUndo';
 import { NotificationSeverity } from '~/common';
 
 type DeleteButtonProps = {
@@ -56,8 +57,9 @@ export function DeleteConversationDialog({
   const { conversationId: routeConversationId } = useParams();
   const currentConvoId = currentConversationId ?? routeConversationId;
 
+  const announceDelete = useTrashUndo();
   const deleteMutation = useDeleteConversationMutation({
-    onSuccess: () => {
+    onSuccess: (data) => {
       setShowDeleteDialog(false);
       const openConvoId = getCurrentConversationId ? getCurrentConversationId() : currentConvoId;
       if (openConvoId === conversationId || openConvoId === 'new') {
@@ -66,11 +68,7 @@ export function DeleteConversationDialog({
       }
       setMenuOpen?.(false);
       retainView();
-      showToast({
-        message: localize('com_ui_convo_delete_success'),
-        severity: NotificationSeverity.SUCCESS,
-        showIcon: true,
-      });
+      announceDelete(data, [conversationId]);
     },
     onError: () => {
       showToast({

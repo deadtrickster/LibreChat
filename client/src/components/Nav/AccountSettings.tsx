@@ -14,9 +14,11 @@ import {
   LogOut,
   Scale,
   ShieldCheck,
+  Trash2,
   Users,
 } from 'lucide-react';
 import { ArchivedChatsModal } from '~/components/Nav/SettingsTabs/General/ArchivedChatsModal';
+import { TrashModal } from '~/components/Nav/SettingsTabs/Data/TrashModal';
 import { filesDialogTriggerAtom, showFilesDialogAtom } from '~/store/filesDialog';
 import { useGetStartupConfig, useSocialEnabled } from '~/data-provider';
 import useDirection, { inlineSide } from '~/hooks/Nav/useDirection';
@@ -110,6 +112,7 @@ function AccountSettings({ collapsed = false }: { collapsed?: boolean }) {
   const setFilesDialogTrigger = useSetAtom(filesDialogTriggerAtom);
   const setShowShortcutsDialog = useSetRecoilState(store.showShortcutsDialog);
   const [showArchived, setShowArchived] = useState(false);
+  const [showTrash, setShowTrash] = useState(false);
   const socialEnabled = useSocialEnabled();
   const navigate = useNavigate();
   const accountSettingsButtonRef = useRef<HTMLButtonElement>(null);
@@ -163,6 +166,14 @@ function AccountSettings({ collapsed = false }: { collapsed?: boolean }) {
           <Archive className="icon-md" aria-hidden="true" />
           {localize('com_nav_archived_chats')}
         </Menu.MenuItem>
+        <Menu.MenuItem
+          onClick={() => setShowTrash(true)}
+          className="select-item text-sm"
+          data-testid="nav-trash"
+        >
+          <Trash2 className="icon-md" aria-hidden="true" />
+          {localize('com_nav_trash')}
+        </Menu.MenuItem>
 
         <Menu.MenuItem
           onClick={() => {
@@ -202,6 +213,13 @@ function AccountSettings({ collapsed = false }: { collapsed?: boolean }) {
           {localize('com_nav_log_out')}
         </Menu.MenuItem>
       </Menu.Menu>
+      {showTrash && (
+        <TrashModal
+          open={showTrash}
+          onOpenChange={setShowTrash}
+          triggerRef={accountSettingsButtonRef}
+        />
+      )}
       {showArchived && (
         <ArchivedChatsModal
           open={showArchived}

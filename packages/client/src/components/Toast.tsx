@@ -76,6 +76,16 @@ export function Toast(): JSX.Element {
           <RadixToast.Description className="flex-1 justify-center gap-2">
             <div className="text-start whitespace-pre-wrap">{toast.message}</div>
           </RadixToast.Description>
+          {toast.action && (
+            <RadixToast.Action
+              altText={toast.action.label}
+              onClick={toast.action.onClick}
+              data-testid="toast-action"
+              className="ms-2 inline-flex min-h-[40px] shrink-0 grow-0 items-center justify-center self-center rounded-md border border-current px-3 text-sm font-bold underline-offset-2 hover:underline focus-visible:ring-2 focus-visible:ring-current focus-visible:outline-hidden"
+            >
+              {toast.action.label}
+            </RadixToast.Action>
+          )}
           {persistent && (
             <RadixToast.Close
               aria-label={localize('com_ui_close')}
