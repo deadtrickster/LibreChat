@@ -286,7 +286,74 @@ async function applyReplace({
   return { key, versions: saved.versions, version, changed: [ref.path] };
 }
 
+const SUMMARY_MAX = 200;
+
+/**
+ * A person's own edit from the toolbar, stored as the next version of `key`. Only on top of the
+ * current version, so an edit made meanwhile (the model's or another tab's) is never overwritten.
+ */
+async function saveVersion({ userId, conversationId, key, base_version: baseVersion, png, edit }) {
+  if (!KEY_RE.test(String(key ?? ''))) {
+    throw new ImageSelectionError('bad key');
+  }
+  checkPng(png);
+  let info;
+  try {
+    info = await sharp(png).metadata();
+  } catch {
+    throw new ImageSelectionError('png could not be read');
+  }
+  const w = info.width;
+  const h = info.height;
+  if (!w || !h || w > MAX_SIDE || h > MAX_SIDE) {
+    throw new ImageSelectionError(`png must be at most ${MAX_SIDE} px a side`);
+  }
+  const row = await versionModel()
+    .findOne({ ...scope(userId, conversationId), key })
+    .lean();
+  const versions = row?.versions ?? [];
+  const current = versions[versions.length - 1];
+  if (!current) {
+    throw new ImageSelectionError('the picture is not stored yet', 409);
+  }
+  if (Number(baseVersion) !== current.version) {
+    throw new ImageSelectionError(
+      `the picture is at v${current.version}, not v${baseVersion}`,
+      409,
+    );
+  }
+  const sha = sha256(png);
+  const where = { ...scope(userId, conversationId), sha };
+  await blobModel().updateOne(
+    where,
+    { $setOnInsert: { ...where, kind: 'image', w, h, png } },
+    { upsert: true },
+  );
+  const version = {
+    version: current.version + 1,
+    sha,
+    w,
+    h,
+    parent: current.version,
+    by: 'person',
+    edit: typeof edit === 'string' ? edit.trim().slice(0, SUMMARY_MAX) : '',
+    createdAt: new Date().toISOString(),
+  };
+  const saved = await versionModel()
+    .findOneAndUpdate(
+      { ...scope(userId, conversationId), key, versions: { $size: versions.length } },
+      { $push: { versions: version }, $set: { failed: null } },
+      { new: true },
+    )
+    .lean();
+  if (!saved) {
+    throw new ImageSelectionError('the picture changed while it was being saved', 409);
+  }
+  return { key, versions: saved.versions, version, changed: [] };
+}
+
 module.exports = {
+  saveVersion,
   putBlob,
   getBlob,
   getVersions,

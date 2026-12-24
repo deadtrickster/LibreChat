@@ -417,3 +417,61 @@ describe('compositing', () => {
     expect(Buffer.compare(a.data, b.data)).toBe(0);
   });
 });
+
+describe("a person's own edit from the toolbar", () => {
+  const save = (user, png, query) =>
+    request(app)
+      .post(`${base}/versions`)
+      .query(query)
+      .set('x-test-user', user)
+      .set('Content-Type', 'image/png')
+      .send(png);
+  const rotated = () => sharp(parentPng).rotate(90).png().toBuffer();
+
+  it('stores the edit as the next version, marked as the person', async () => {
+    const { picture } = await stored();
+    const png = await rotated();
+    const res = await save(ALEX, png, { key: KEY, base_version: 1, edit: 'rotate, 2 pen' });
+    expect(res.status).toBe(200);
+    expect(res.body.version).toEqual({
+      version: 2,
+      sha: expect.stringMatching(/^[0-9a-f]{64}$/),
+      w: H,
+      h: W,
+      parent: 1,
+      by: 'person',
+      edit: 'rotate, 2 pen',
+      createdAt: expect.any(String),
+    });
+    const versions = (await as(ALEX).versions()).body[KEY].versions;
+    expect(versions.map((v) => v.version)).toEqual([1, 2]);
+    expect(versions[0].sha).toBe(picture.sha);
+    const back = await as(ALEX).blob(res.body.version.sha);
+    expect(Buffer.compare(back.body, png)).toBe(0);
+  });
+
+  it('refuses a stale base, an unstored picture, a bad key and a stranger', async () => {
+    expect((await save(ALEX, parentPng, { key: KEY, base_version: 1 })).status).toBe(409);
+    await stored();
+    const png = await rotated();
+    expect((await save(ALEX, png, { key: KEY, base_version: 1 })).status).toBe(200);
+    const stale = await save(ALEX, png, { key: KEY, base_version: 1 });
+    expect(stale.status).toBe(409);
+    expect(stale.body.error).toBe('the picture is at v2, not v1');
+    expect((await save(ALEX, png, { key: '../x', base_version: 2 })).status).toBe(400);
+    expect((await save(ALEX, Buffer.from('nope'), { key: KEY, base_version: 2 })).status).toBe(400);
+    expect((await save(SAM, png, { key: KEY, base_version: 2 })).status).toBe(404);
+  });
+
+  it('publishes the new version to the conversation', async () => {
+    await stored();
+    const publish = jest.spyOn(Collab, 'publish').mockImplementation(() => undefined);
+    await save(ALEX, await rotated(), { key: KEY, base_version: 1, edit: 'rotate' });
+    expect(publish).toHaveBeenCalledWith(CONVO, {
+      type: 'image_version',
+      userId: ALEX,
+      key: KEY,
+      version: 2,
+    });
+  });
+});

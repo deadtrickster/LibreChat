@@ -37,6 +37,10 @@ export interface ImageVersion {
   /** The region an edit was allowed to change. */
   mask?: string;
   instruction?: string;
+  /** `person`: saved from the edit toolbar, not made by the image editor. */
+  by?: 'person';
+  /** What the toolbar did, in short: `crop, rotate, 2 pen`. */
+  edit?: string;
   createdAt?: string;
 }
 
@@ -203,6 +207,9 @@ export const imageSelectionEndpoints = {
   apply: (conversationId: string) => `${root(conversationId)}/apply`,
 };
 
+/** Text a saved toolbar edit may carry as its summary. */
+export const IMAGE_EDIT_SUMMARY_MAX = 200;
+
 export const imageVersionsKey = (conversationId: string) => ['imageVersions', conversationId];
 
 /** Stores a PNG (a mask, or a picture's first version under `key`) and answers its sha. */
@@ -251,3 +258,25 @@ export const applyImageEdit = (
     args: { instruction: string };
   },
 ): Promise<ImageEditResult> => request.post(imageSelectionEndpoints.apply(conversationId), body);
+
+/**
+ * Stores a person's own edit of a picture as its next version. Refused (409) when the picture
+ * moved past `base_version` meanwhile.
+ */
+export const saveImageVersion = async (
+  conversationId: string,
+  png: Blob | Uint8Array,
+  params: { key: string; base_version: number; edit: string },
+): Promise<ImageEditResult> => {
+  const query = new URLSearchParams({
+    key: params.key,
+    base_version: String(params.base_version),
+    edit: params.edit.slice(0, IMAGE_EDIT_SUMMARY_MAX),
+  });
+  const response = await axios.post(
+    `${imageSelectionEndpoints.versions(conversationId)}?${query.toString()}`,
+    png,
+    { headers: { 'Content-Type': 'image/png' } },
+  );
+  return response.data;
+};

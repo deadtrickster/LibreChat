@@ -123,6 +123,33 @@ router.post('/:conversationId/apply', async (req, res) => {
   }
 });
 
+/** A person's own edit as the next version: the PNG is the body; `key`, `base_version`, `edit` ride in the query. */
+router.post(
+  '/:conversationId/versions',
+  express.raw({ type: 'image/png', limit: IMAGE_SELECTION_LIMITS.pngBytes }),
+  async (req, res) => {
+    try {
+      const result = await ImageSelection.saveVersion({
+        userId: userIdOf(req),
+        conversationId: req.params.conversationId,
+        key: req.query.key,
+        base_version: req.query.base_version,
+        edit: req.query.edit,
+        png: Buffer.isBuffer(req.body) ? req.body : null,
+      });
+      Collab.publish(req.params.conversationId, {
+        type: 'image_version',
+        userId: userIdOf(req),
+        key: result.key,
+        version: result.version.version,
+      });
+      res.json(result);
+    } catch (error) {
+      fail(res, error);
+    }
+  },
+);
+
 /* A body over the cap is refused by the raw parser before the handler runs. */
 router.use((error, _req, res, next) => {
   if (error?.type === 'entity.too.large') {

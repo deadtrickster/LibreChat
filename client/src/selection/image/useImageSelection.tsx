@@ -5,7 +5,7 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ChevronLeft, ChevronRight, MousePointerClick, RotateCcw } from 'lucide-react';
+import { ChevronLeft, ChevronRight, MousePointerClick, PencilRuler, RotateCcw } from 'lucide-react';
 import { disabledInkClasses, useToastContext } from '@librechat/client';
 import {
   applyImageEdit,
@@ -20,6 +20,7 @@ import {
   putImageSelectionBlob,
   regionLabel,
   regionSha,
+  saveImageVersion,
 } from 'librechat-data-provider';
 import type { RegionHow, SelectionEntry, TUser } from 'librechat-data-provider';
 import { useMessageContext } from '~/Providers/MessageContext';
@@ -34,6 +35,10 @@ import type { Drawn, Region } from './region';
 import { circleMask, combine } from './mask';
 import type { Mask } from './mask';
 import ImageSelectEditor from './ImageSelectEditor';
+import ImageEditDialog from './edit/ImageEditDialog';
+import { rasterPng } from './edit/encode';
+import { summarize } from './edit/ops';
+import type { EditOp, Raster } from './edit/ops';
 
 /** The container id of a picture: its file id, else its address (never a page-local blob). */
 export function imageKeyOf(src: string, fileId?: string | null): string | null {
@@ -130,12 +135,15 @@ export function useImageSelection({
   );
   const live = useMemo(() => mine.filter((entry) => !entry.stale), [mine]);
   const [editorOpen, setEditorOpen] = useState(false);
+  const [editOpen, setEditOpen] = useState(false);
+  /* The version the open dialog edits: a save lands on top of it or is refused. */
+  const [editVersion, setEditVersion] = useState(1);
   const [wantPixels, setWantPixels] = useState(false);
   const [natural, setNatural] = useState<{ w: number; h: number } | null>(null);
   const [retrying, setRetrying] = useState(false);
   const pixels = usePixels(
     currentSrc,
-    enabled && (editorOpen || wantPixels || live.length > 0 || tapSelects),
+    enabled && (editorOpen || editOpen || wantPixels || live.length > 0 || tapSelects),
   );
   const storeBase = useStoreBase();
   const name = imageName(alt);
@@ -306,6 +314,27 @@ export function useImageSelection({
     }
   }, []);
 
+  /** The toolbar's result as the next version; the first save stores the original as v1. */
+  const saveEdit = useCallback(
+    async (result: Raster, ops: EditOp[]) => {
+      if (!convo || !key) {
+        throw new Error('the picture cannot be edited here');
+      }
+      if (pixels && editVersion === 1) {
+        await storeBase(convo, key, pixels);
+      }
+      await saveImageVersion(convo, await rasterPng(result), {
+        key,
+        base_version: editVersion,
+        edit: summarize(ops),
+      });
+      await queryClient.invalidateQueries(imageVersionsKey(convo));
+      setViewed(null);
+      setEditOpen(false);
+    },
+    [convo, key, pixels, editVersion, storeBase, queryClient],
+  );
+
   const retry = useCallback(async () => {
     const failed = history?.failed;
     if (!convo || !key || !failed) {
@@ -398,11 +427,11 @@ export function useImageSelection({
     );
   }, [doc, live]);
 
-  const selectButton = enabled ? (
+  const selectOne = (
     <button
       type="button"
       className={cn(
-        'bg-surface-primary/90 text-text-primary border-border-light absolute end-2 top-3 z-10 inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-xs shadow-sm',
+        'bg-surface-primary/90 text-text-primary border-border-light inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-xs shadow-sm',
         'opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100',
         'focus-visible:outline-focus-subtle focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 max-md:min-h-10',
         (editorOpen || live.length > 0) && 'opacity-100',
@@ -418,6 +447,35 @@ export function useImageSelection({
       <MousePointerClick className="h-3.5 w-3.5" aria-hidden="true" />
       <span>{localize('com_ui_selection_mode')}</span>
     </button>
+  );
+  const editOne = (
+    <button
+      type="button"
+      className={cn(
+        'bg-surface-primary/90 text-text-primary border-border-light inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-xs shadow-sm',
+        'opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100',
+        'focus-visible:outline-focus-subtle focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 max-md:min-h-10',
+        editOpen && 'opacity-100',
+      )}
+      aria-label={localize('com_ui_image_edit_open')}
+      data-testid="image-edit-open"
+      onClick={(event) => {
+        event.stopPropagation();
+        setViewed(null);
+        setEditVersion(version);
+        setEditOpen(true);
+      }}
+    >
+      <PencilRuler className="h-3.5 w-3.5" aria-hidden="true" />
+      <span>{localize('com_ui_image_edit')}</span>
+    </button>
+  );
+  /* Edit and Select share the corner; the column keeps both clear of a narrow picture's edge. */
+  const selectButton = enabled ? (
+    <div className="absolute end-2 top-3 z-10 flex flex-col items-end gap-1 sm:flex-row">
+      {editOne}
+      {selectOne}
+    </div>
   ) : null;
 
   const failed = history?.failed;
@@ -480,7 +538,7 @@ export function useImageSelection({
       </div>
     ) : null;
 
-  const editor =
+  const selector =
     editorOpen && currentSrc ? (
       <ImageSelectEditor
         name={name}
@@ -496,6 +554,22 @@ export function useImageSelection({
         }}
         onClose={() => setEditorOpen(false)}
       />
+    ) : null;
+  const editor =
+    selector || editOpen ? (
+      <>
+        {selector}
+        {editOpen && (
+          <ImageEditDialog
+            name={name}
+            pixels={pixels}
+            version={editVersion}
+            selection={initialMask}
+            onSave={saveEdit}
+            onClose={() => setEditOpen(false)}
+          />
+        )}
+      </>
     ) : null;
 
   return {
