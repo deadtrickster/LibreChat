@@ -52,7 +52,6 @@ not reach its checks (a surface that did not appear, a timeout).
 - taps:
   - `button "Select Artifacts" is 24x24 (16x16 short)` (phones)
   - `button "Unpin" is 24x24 (16x16 short)` (phones)
-  - `button [composer-palette-button] "Attach and tools" is 36x36 (4x4 short)` (phones)
   - `button [token-usage] "Context window: 224 of 30.4K tokens used (1%)" is 36x36 (4x4 short)` (phones)
 
 ### tool-row-collapsed
@@ -512,7 +511,6 @@ the r728-p4 image, with the new `dock-collapsed` row and the neutral `card-*` te
 - taps:
   - `button "Select Artifacts" is 24x24 (16x16 short)` (phones)
   - `button "Unpin" is 24x24 (16x16 short)` (phones)
-  - `button [composer-palette-button] "Attach and tools" is 36x36 (4x4 short)` (phones)
   - `button [token-usage] "Context window: 224 of 30.4K tokens used (1%)" is 36x36 (4x4 short)` (phones)
 
 ### tool-row-collapsed
