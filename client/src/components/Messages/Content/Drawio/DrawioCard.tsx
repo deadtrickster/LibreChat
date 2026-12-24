@@ -12,7 +12,7 @@ import { useLocalize } from '~/hooks';
 import cn from '~/utils/cn';
 
 const iconButton =
-  'inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-text-secondary transition-colors hover:bg-surface-hover hover:text-text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus-subtle';
+  'inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-text-secondary transition-colors hover:bg-surface-hover hover:text-text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus-subtle max-md:min-h-10';
 
 interface DrawioCardProps {
   /** The diagram: an `<mxfile>` or a bare `<mxGraphModel>`. */
@@ -106,7 +106,6 @@ export default function DrawioCard({
           type="button"
           className={cn(
             iconButton,
-            'max-md:min-h-10',
             selectMode && 'bg-surface-active text-text-primary',
           )}
           onClick={() => setSelectMode((on) => !on)}
