@@ -139,7 +139,7 @@ function About() {
           isCopied={isCopied}
           onClick={handleCopy}
           label={localize('com_nav_about_diagnostics_copy')}
-          className="border-border-light bg-surface-secondary text-text-primary hover:bg-surface-tertiary ms-0 shrink-0 gap-2 self-start rounded-lg border px-3 py-1.5 text-xs font-medium sm:self-auto"
+          className="border-border-light bg-surface-secondary text-text-primary hover:bg-surface-tertiary ms-0 min-h-10 shrink-0 gap-2 self-start rounded-lg border px-3 py-1.5 text-xs font-medium sm:self-auto"
         />
         <span className="sr-only" role="status" aria-live="polite" aria-atomic="true">
           {isCopied ? localize('com_ui_copied') : ''}
