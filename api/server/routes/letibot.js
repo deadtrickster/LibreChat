@@ -258,6 +258,20 @@ async function ensureConversation({ userId, endpoint, sessionId, modelId, title,
   };
 }
 
+/**
+ * A board question is relayed onto some exposed session, so the conversation's title names the
+ * wrong asker: the push names the seat from head-api's `owner: "board"` keys instead.
+ */
+function boardAskerOf(body) {
+  if (body.owner !== 'board') {
+    return {};
+  }
+  const text = (value) => (present(value) ? value.trim() : '');
+  return {
+    board: { seat: text(body.seat), seatId: text(body.seat_id), row: text(body.board_row) },
+  };
+}
+
 async function handleCard(res, config, body) {
   const {
     label,
@@ -303,6 +317,7 @@ async function handleCard(res, config, body) {
     conversationId: convo.conversationId,
     title: convo.title ?? '',
     reqId: cardId,
+    ...boardAskerOf(body),
   });
   return res.json({ ok: true, conversationId: convo.conversationId });
 }

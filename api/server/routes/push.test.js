@@ -592,13 +592,45 @@ describe('a letibot card opened with no tab attached', () => {
       title: 'My Session',
       body: 'The session asks a question',
       tag: 'card:q-s-1',
-      url: `/c/${res.body.conversationId}`,
+      url: `/c/${res.body.conversationId}?card=q-s-1`,
+      card: 'q-s-1',
+      target: { kind: 'session', conversationId: res.body.conversationId },
     });
 
     /* A repeated card is one card and one notification. */
     expect((await notify(CARD)).body.duplicate).toBe(true);
     await new Promise((resolve) => setTimeout(resolve, 200));
     expect(received).toHaveLength(1);
+  });
+
+  test('a board question names the seat that asks it, not the session it was relayed onto', async () => {
+    const keys = clientKeys();
+    await subscribe(ALEX, keys).expect(200);
+    const board = {
+      ...CARD,
+      req_id: 'seat-ask:box1/cc-aaaa:7',
+      owner: 'board',
+      seat: 'sam@box1',
+      seat_id: 'box1/cc-aaaa',
+      board_row: 'Which box takes the GPU?',
+    };
+
+    const res = await notify(board);
+    expect(res.status).toBe(200);
+
+    await waitFor(() => received.length > 0);
+    const payload = JSON.parse(decryptPushBody(received[0].body, keys));
+    const conversationId = res.body.conversationId;
+    expect(payload).toMatchObject({
+      kind: 'card',
+      title: 'Question from sam@box1',
+      body: 'Which box takes the GPU?',
+      tag: 'card:seat-ask:box1/cc-aaaa:7',
+      url: `/c/${conversationId}?card=${encodeURIComponent('seat-ask:box1/cc-aaaa:7')}`,
+      card: 'seat-ask:box1/cc-aaaa:7',
+      target: { kind: 'board', conversationId, seat: 'sam@box1', seatId: 'box1/cc-aaaa' },
+    });
+    expect(payload.title).not.toContain('My Session');
   });
 
   test('an older sender naming only a decision_id is notified under that id', async () => {
@@ -633,7 +665,7 @@ describe('a letibot card opened with no tab attached', () => {
       kind: 'card',
       title: 'Family',
       tag: 'card:q-s-2',
-      url: `/c/${CONVO}`,
+      url: `/c/${CONVO}?card=q-s-2`,
     });
   });
 
@@ -664,6 +696,10 @@ describe('a letibot card opened with no tab attached', () => {
     await new Promise((resolve) => setTimeout(resolve, 200));
     expect(received.map((r) => r.path)).toEqual(['/push/alex']);
     const payload = JSON.parse(decryptPushBody(received[0].body, keys));
-    expect(payload).toMatchObject({ kind: 'card', tag: 'card:q-s-1', url: `/c/${CONVO}` });
+    expect(payload).toMatchObject({
+      kind: 'card',
+      tag: 'card:q-s-1',
+      url: `/c/${CONVO}?card=q-s-1`,
+    });
   });
 });
