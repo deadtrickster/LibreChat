@@ -31,6 +31,7 @@ import zlib
 from collections import deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, unquote, urlparse
+import library  # noqa: E402  (the library service, mock/library.py)
 
 PORT = int(os.environ.get("MOCK_PORT", "8000"))
 CHUNK_DELAY = float(os.environ.get("MOCK_CHUNK_DELAY", "0.03"))
@@ -658,6 +659,13 @@ def reply_plan(body):
 
     if "e2e-mermaid" in low:
         return None, mermaid_reply(), None
+
+    if "e2e-library" in low:
+        return None, (
+            "[PARTIAL] The students camped out for two weeks [cite:e2ebook.12.p0123456789ab], "
+            "and the tickets went by lottery [cite:e2edoc.-.p89abcdef0123]. The library says nothing "
+            "about the price."
+        ), None
 
     if "e2e-reason" in low:
         return "Thinking about the e2e request step by step.", "Reasoned answer: 42.", None
@@ -2015,6 +2023,8 @@ class Handler(BaseHTTPRequestHandler):
         path = self.path.split("?")[0]
         query = parse_qs(urlparse(self.path).query)
         self.record(None)
+        if library.route(self, "GET", path, query, None):
+            return
         if path in ("/health", "/"):
             return self.send_json({"ok": True})
         if path == "/_log":
@@ -2153,6 +2163,9 @@ class Handler(BaseHTTPRequestHandler):
         path = self.path.split("?")[0]
         body = self.read_body()
         self.record(body if isinstance(body, dict) else {"bytes": len(body)})
+        query = parse_qs(urlparse(self.path).query)
+        if library.route(self, "POST", path, query, body if isinstance(body, dict) else {}):
+            return
         if path in ("/v1/chat/completions", "/head/v1/chat/completions"):
             model = body.get("model") or "mock-chat"
             if is_follow_request(body):
