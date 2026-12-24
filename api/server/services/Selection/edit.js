@@ -4,6 +4,7 @@
  * reports what changed outside the selection (`also changed`, which the card offers to undo).
  */
 const {
+  IMAGE_SELECTION_TYPE,
   contentKey,
   mermaidChanged,
   outsideSelection,
@@ -13,6 +14,7 @@ const {
 const Collab = require('~/server/services/Collab');
 const db = require('~/models');
 const Selection = require('./index');
+const Image = require('./image');
 const { loadDoc } = require('./content');
 
 class SelectionEditError extends Error {
@@ -99,6 +101,77 @@ function resolveTarget(turn, target) {
   );
 }
 
+const IMAGE_OPS = ['replace'];
+
+/**
+ * A region replace on a picture: the image editor repaints the region's mask and the result is
+ * the picture's next version. The region stays selected on it, marked edited.
+ */
+async function applyImageEdit(turn, key, entries, baseVersion, edits) {
+  const refused = undeclaredOps(IMAGE_SELECTION_TYPE, IMAGE_OPS, edits);
+  if (refused) {
+    throw new SelectionEditError(refused);
+  }
+  if (edits.length !== 1) {
+    throw new SelectionEditError('a picture takes one replace per call');
+  }
+  const [edit] = edits;
+  const entry = edit.path ? entries.find((one) => one.ref.path === edit.path) : entries[0];
+  if (!entry) {
+    throw new SelectionEditError(
+      `${edit.path} is not selected; selected: ${entries.map((one) => one.ref.path).join(', ')}`,
+    );
+  }
+  if (!edit.text) {
+    throw new SelectionEditError('replace on a picture needs text: what to put in the region');
+  }
+  let result;
+  try {
+    result = await Image.applyReplace({
+      userId: turn.userId,
+      conversationId: turn.conversationId,
+      ref: entry.ref,
+      base_version: baseVersion,
+      instruction: edit.text,
+      editor: Image.createImageEditor({ user: turn.user ?? { id: turn.userId } }),
+    });
+  } catch (error) {
+    if (error instanceof Image.ImageSelectionError || error instanceof Image.ImageEditorError) {
+      throw new SelectionEditError(error.message, error.status);
+    }
+    throw error;
+  }
+  const version = result.version.version;
+  Collab.publish(turn.conversationId, {
+    type: 'image_version',
+    userId: turn.userId,
+    key: result.key,
+    version,
+  });
+  const now = await Selection.getSelection(turn.userId, turn.conversationId);
+  const next = now.entries.map((one) =>
+    !one.stale && contentKey(one.ref) === key
+      ? {
+          ...one,
+          ref: { ...one.ref, version },
+          ...(one.ref.path === entry.ref.path ? { edited: true } : {}),
+        }
+      : one,
+  );
+  const saved = await Selection.putSelection(turn.userId, turn.conversationId, { entries: next });
+  Collab.publish(turn.conversationId, { type: 'selection', userId: turn.userId, rev: saved.rev });
+  turn.entries = saved.entries.filter((one) => !one.stale);
+  return {
+    ok: true,
+    target: key,
+    from: baseVersion,
+    version,
+    changed: result.changed,
+    also_changed: [],
+    selection: turn.entries.filter((one) => contentKey(one.ref) === key).map((one) => one.ref.path),
+  };
+}
+
 /**
  * Applies the model's edits to the selected content. `turn` is the snapshot the turn started
  * with. Returns what the tool reports back.
@@ -115,6 +188,9 @@ async function applySelectionEdit(turn, input) {
   const key = resolveTarget(turn, target);
   const entries = turn.entries.filter((entry) => contentKey(entry.ref) === key);
   const ref = entries[0].ref;
+  if (ref.type === IMAGE_SELECTION_TYPE) {
+    return applyImageEdit(turn, key, entries, baseVersion, edits);
+  }
   const loaded = await loadDoc(turn.userId, turn.conversationId, ref);
   if (!loaded) {
     throw new SelectionEditError(`${key} is gone, or ${ref.type} cannot be edited here`, 404);

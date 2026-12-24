@@ -38,6 +38,8 @@ async function prepareSelectionTurn(req) {
     live.length > 0 ? await describeSnapshot(String(userId), conversationId, live) : [];
   const turn = {
     userId: String(userId),
+    /* The image editor is called as this person: an MCP call needs the user. */
+    user: req.user,
     conversationId,
     rev: selection.rev,
     entries: live,
