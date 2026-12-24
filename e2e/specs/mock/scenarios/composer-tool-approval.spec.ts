@@ -4,23 +4,17 @@ import {
   APPROVAL_REASON,
   APPROVAL_PROMPT_MARKER,
   uniqueLabel,
-  approvalCard,
-  approvalCards,
+  cardChoice,
+  approvalPanel,
   isResumeRequest,
-  composerApprovalPanel,
+  openApprovalLines,
+  expectNoOpenApproval,
   clearApprovalInvocations,
   createAndSelectApprovalAgent,
   expectApprovalInvocationCount,
 } from '../approvals.helpers';
 import { messagesView, replyPrompt, replyText, sendMessage } from '../helpers';
 import { cleanupAgent, closeMobileDrawer } from '../agents.helpers';
-
-const REVIEW_IN_COMPOSER = 'Review this request in the panel above the message box.';
-
-const approvalChip = (page: Page) => page.getByTestId('pending-tool-approval-button');
-/** The thread's own card: the composer panel renders a copy with the same call id. */
-const threadApprovalCard = (page: Page, toolCallId: string) =>
-  approvalCard(page, toolCallId).and(page.locator(':not(#pending-tool-approval-panel *)'));
 
 async function startWithApprovalAgent(page: Page): Promise<string> {
   const agentId = await createAndSelectApprovalAgent(page);
@@ -29,21 +23,19 @@ async function startWithApprovalAgent(page: Page): Promise<string> {
 }
 
 async function expectComposerReview(page: Page) {
-  const panel = composerApprovalPanel(page);
+  const panel = approvalPanel(page);
   await expect(panel).toBeVisible({ timeout: 30000 });
-  await expect(approvalChip(page)).toBeVisible();
-  await expect(approvalChip(page)).toHaveAttribute('aria-expanded', 'true');
+  await expect(panel.getByTestId('card-title')).toHaveText(APPROVAL_REASON);
+  await expect(openApprovalLines(page)).toHaveCount(1);
   return panel;
 }
 
 async function approveFromComposer(page: Page) {
-  const panel = composerApprovalPanel(page);
-  await panel.getByRole('button', { name: 'Approve' }).click();
   const [response] = await Promise.all([
     page.waitForResponse(
       (candidate) => isResumeRequest(candidate.request()) && candidate.status() === 200,
     ),
-    panel.getByRole('button', { name: 'Continue', exact: true }).click(),
+    cardChoice(approvalPanel(page), 'Approve').click(),
   ]);
   return response;
 }
@@ -57,9 +49,7 @@ async function expectRunCompleted(page: Page, value: string) {
     timeout: 30000,
   });
   await expectApprovalInvocationCount(value, 1);
-  await expect(composerApprovalPanel(page)).toHaveCount(0);
-  await expect(approvalChip(page)).toHaveCount(0);
-  await expect(approvalCards(page)).toHaveCount(0);
+  await expectNoOpenApproval(page);
 }
 
 test.describe('composer tool approval review', () => {
@@ -76,9 +66,7 @@ test.describe('composer tool approval review', () => {
       expect(response.ok()).toBeTruthy();
       await expect(page).toHaveURL(/\/c\/(?!new)/, { timeout: 15000 });
 
-      const panel = await expectComposerReview(page);
-      await expect(panel).toContainText(APPROVAL_REASON);
-
+      await expectComposerReview(page);
       await approveFromComposer(page);
       await expectRunCompleted(page, value);
     } finally {
@@ -104,70 +92,12 @@ test.describe('composer tool approval review', () => {
         timeout: 30000,
       });
       const conversationPath = new URL(page.url()).pathname;
-      await expect(composerApprovalPanel(page)).toHaveCount(0);
-      await expect(approvalChip(page)).toHaveCount(0);
+      await expectNoOpenApproval(page);
 
       const response = await sendMessage(page, `${APPROVAL_PROMPT_MARKER}${label}`);
       expect(response.ok()).toBeTruthy();
-      await expect(approvalCards(page).first()).toBeVisible({ timeout: 30000 });
+      await expectComposerReview(page);
       expect(new URL(page.url()).pathname).toBe(conversationPath);
-
-      const panel = await expectComposerReview(page);
-      await expect(panel).toContainText(APPROVAL_REASON);
-
-      await approveFromComposer(page);
-      await expectRunCompleted(page, value);
-    } finally {
-      clearApprovalInvocations(value);
-      await cleanupAgent(page, agentId);
-    }
-  });
-
-  test('@scenario:thread-approval-card-defers-to-the-open-composer-review', async ({ page }) => {
-    test.setTimeout(120000);
-    const label = uniqueLabel();
-    const toolCallId = `call_e2e_approval_${label}`;
-    const value = `original-${label}`;
-    let agentId: string | undefined;
-    clearApprovalInvocations(value);
-
-    try {
-      agentId = await startWithApprovalAgent(page);
-      await sendMessage(page, `${APPROVAL_PROMPT_MARKER}${label}`);
-      await expect(page).toHaveURL(/\/c\/(?!new)/, { timeout: 15000 });
-      const panel = await expectComposerReview(page);
-
-      const card = threadApprovalCard(page, toolCallId);
-      await expect(card).toContainText(APPROVAL_REASON);
-      await expect(card).toContainText(REVIEW_IN_COMPOSER);
-      await expect(card.getByRole('button')).toHaveCount(0);
-      await expect(page.getByRole('button', { name: 'Submit', exact: true })).toHaveCount(0);
-
-      await panel.getByRole('button', { name: 'Approve' }).click();
-
-      const chip = approvalChip(page);
-      await chip.focus();
-      await page.keyboard.press('Enter');
-      await expect(panel).toHaveCount(0);
-      await expect(chip).toHaveAttribute('aria-expanded', 'false');
-
-      await expect(card).not.toContainText(REVIEW_IN_COMPOSER);
-      await expect(card.getByRole('button', { name: 'Approve' })).toHaveAttribute(
-        'aria-pressed',
-        'true',
-      );
-      const submit = card.getByRole('button', { name: 'Submit', exact: true });
-      await expect(submit).toBeEnabled();
-
-      await chip.press('Enter');
-      await expect(composerApprovalPanel(page)).toBeVisible();
-      await expect(card).toContainText(REVIEW_IN_COMPOSER);
-      await expect(card.getByRole('button')).toHaveCount(0);
-
-      await page.reload({ waitUntil: 'domcontentloaded' });
-      const restoredPanel = await expectComposerReview(page);
-      await expect(threadApprovalCard(page, toolCallId)).toContainText(REVIEW_IN_COMPOSER);
-      await expect(restoredPanel).toContainText(APPROVAL_REASON);
 
       await approveFromComposer(page);
       await expectRunCompleted(page, value);
