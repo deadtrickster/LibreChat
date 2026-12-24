@@ -9,7 +9,7 @@ import { render } from '@testing-library/react';
 const shellSpinner = (() => {
   const html = readFileSync(join(__dirname, '..', '..', 'index.html'), 'utf8');
   const document = new DOMParser().parseFromString(html, 'text/html');
-  const svg = document.querySelector('#loading-container svg');
+  const svg = document.querySelector('#loading-container svg.spinner');
   if (!svg) {
     throw new Error('index.html no longer carries the loading spinner');
   }
