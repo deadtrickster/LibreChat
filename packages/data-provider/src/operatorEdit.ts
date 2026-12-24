@@ -240,6 +240,8 @@ export type ProposalEdit = {
 /** The person's own edit of a picture from the toolbar, not answering any proposal. */
 export type ImageEdit = {
   kind: 'image';
+  /** What was edited, in the line: `image` (the default) or `svg`. */
+  what?: 'image' | 'svg';
   name: string;
   from: number;
   to: number;
@@ -289,7 +291,7 @@ function mediaLine(edit: ProposalEdit, name: string): string {
 
 function imageLine(edit: ImageEdit): string {
   const summary = edit.summary.trim();
-  return `edited image "${edit.name}" v${edit.from} -> v${edit.to}${summary === '' ? '' : ` (${summary})`}`;
+  return `edited ${edit.what ?? 'image'} "${edit.name}" v${edit.from} -> v${edit.to}${summary === '' ? '' : ` (${summary})`}`;
 }
 
 function proposalLine(edit: ProposalEdit): string {

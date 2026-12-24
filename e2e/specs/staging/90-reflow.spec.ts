@@ -198,6 +198,7 @@ type Seats = {
   stl: string;
   mermaid: string;
   street: string;
+  svg: string;
   mermaidEdited: string;
   proposal: string;
   refused: string;
@@ -817,6 +818,36 @@ const FEATURES: Feature[] = [
     layers: chatLayers,
   },
   {
+    id: 'svg-card',
+    chat: 'svg',
+    // The drawing card in select mode with the sun picked: header, drawing, chip bar.
+    arrange: async (page) => {
+      const card = page.getByTestId('svg-card').first();
+      await card.scrollIntoViewIfNeeded();
+      if ((await card.getByTestId('svg-select').getAttribute('aria-pressed')) !== 'true') {
+        await card.getByTestId('svg-select').click();
+      }
+      if ((await page.getByTestId('selection-chip').count()) === 0) {
+        await card.locator('[data-sel-path="node/sun"]').click();
+      }
+      await page.mouse.move(0, 0);
+    },
+    surface: (page) => page.getByTestId('svg-card').first(),
+    layers: chatLayers,
+  },
+  {
+    id: 'svg-edit-tools',
+    chat: 'svg',
+    // The editor with the sun picked and Fill open: the swatch row at its widest.
+    arrange: async (page) => {
+      await page.getByTestId('svg-card').first().getByTestId('svg-edit-open').click();
+      await page.getByTestId('svg-edit-stage').locator('[data-sel-path="node/sun"]').click();
+      await page.getByTestId('svg-edit-fill').click();
+      await page.mouse.move(0, 0);
+    },
+    surface: (page) => page.getByTestId('svg-edit-dialog'),
+  },
+  {
     id: 'image-edit-recolour',
     chat: 'street',
     // The edit dialog: header, tools with their names, recolour's options after a tap.
@@ -1214,6 +1245,7 @@ test.beforeAll(async ({ browser }) => {
   });
   made.mermaid = await startChat(s, 'draw the flow e2e-mermaid');
   made.street = await startChat(s, 'draw e2e-street', { until: 'Tool finished' });
+  made.svg = await startChat(s, 'draw a logo e2e-svg', { until: 'Here is the logo' });
   made.mermaidEdited = await editedDiagramChat(s);
   made.proposal = await startChat(s, 'write the commit message e2e-proposal', {
     until: 'Edit it, or press Done',
