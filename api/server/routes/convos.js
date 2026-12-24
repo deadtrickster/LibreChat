@@ -79,6 +79,18 @@ const assistantClients = {
 };
 
 const router = express.Router();
+
+/** The pinned Assistant chat outlives deletes; it is cleared from its own menu. */
+async function isAssistantChat(userId, conversationId) {
+  try {
+    return await require('~/server/services/Assistant/profile').isAssistantChat(
+      userId,
+      conversationId,
+    );
+  } catch {
+    return false;
+  }
+}
 const archiveAllHandler = createArchiveAllHandler({ archiveAllConvos: db.archiveAllConvos });
 const archiveHandler = createArchiveHandler({
   saveConvo: db.saveConvo,
@@ -637,6 +649,10 @@ router.delete('/', configMiddleware, async (req, res) => {
     return res.status(400).json({
       error: 'no parameters provided',
     });
+  }
+
+  if (conversationId && (await isAssistantChat(req.user.id, conversationId))) {
+    return res.status(409).json({ error: 'The Assistant chat can be cleared, not deleted' });
   }
 
   if (conversationId) {

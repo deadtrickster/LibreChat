@@ -510,6 +510,7 @@ const startServer = async () => {
   app.use('/api/artifacts', routes.artifactsShare);
   app.use('/api/letibot', routes.letibot);
   app.use('/api/push', routes.push);
+  app.use('/api/assistant', routes.assistant);
   app.use('/api/social/personas/:id/memory', routes.personaMemory);
   app.use('/api/social/personas', routes.personas);
   app.use('/api/social', routes.social);
@@ -594,6 +595,12 @@ const startServer = async () => {
       await initializeChannelFeedback();
       registerShutdownTask('channel feedback export', stopChannelFeedback, { priority: 100 });
       registerShutdownTask('channel authority cleanup', stopChannelCleanup, { priority: 100 });
+      const assistantScheduler = require('./services/Assistant').startScheduler();
+      if (assistantScheduler) {
+        registerShutdownTask('assistant reminders', () => assistantScheduler.stop(), {
+          priority: 100,
+        });
+      }
       await initializeChannelCleanup();
       scheduleEngineState = scheduleEngineArmed ? 'armed' : 'unavailable';
       if (!scheduleEngineArmed) {
