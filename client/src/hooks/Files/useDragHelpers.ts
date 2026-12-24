@@ -9,6 +9,7 @@ import useFileUploadRouter from './useFileUploadRouter';
 import { useUploadModalContext } from '~/Providers';
 import useUploadOptions from './useUploadOptions';
 import useLocalize from '../useLocalize';
+import { fileFromImageUrl, inPageImageUrl, isOverComposer, usableDroppedFiles } from './pageDrop';
 
 export default function useDragHelpers() {
   const { showToast } = useToastContext();
@@ -43,8 +44,8 @@ export default function useDragHelpers() {
   openModalRef.current = openModal;
   isAssistantsRef.current = isAssistants;
 
-  const handleDrop = useCallback(
-    (item: { files: File[] }) => {
+  const routeDrop = useCallback(
+    (files: File[]) => {
       /* Both answers come from the hook the attach menu and the paste path already use.
        * Resolving the endpoint config here as well missed an agent's provider entry, so a
        * named custom provider's rules applied to one flow and not the others. */
@@ -62,7 +63,7 @@ export default function useDragHelpers() {
 
       /** Assistants do not use the upload-option flow */
       if (isAssistantsRef.current) {
-        routeFilesRef.current(item.files);
+        routeFilesRef.current(files);
         return;
       }
 
@@ -70,22 +71,47 @@ export default function useDragHelpers() {
        * present the chooser the attach button no longer shows. Offering it here would let
        * the same file be delivered differently depending on how it was added. */
       if (isUnifiedModeRef.current) {
-        routeFilesRef.current(item.files);
+        routeFilesRef.current(files);
         return;
       }
 
-      const options = getOptionsRef.current(item.files);
+      const options = getOptionsRef.current(files);
       if (options.length === 0) {
         showToast({ message: localize('com_error_files_unsupported'), status: 'error' });
         return;
       }
       if (options.length === 1) {
-        routeFilesRef.current(item.files, options[0]);
+        routeFilesRef.current(files, options[0]);
         return;
       }
-      openModalRef.current(item.files);
+      openModalRef.current(files);
     },
     [showToast, localize],
+  );
+
+  const handleDrop = useCallback(
+    (item: { files?: File[]; dataTransfer?: DataTransfer }, monitor?: DropTargetMonitor) => {
+      const files = usableDroppedFiles(item.files);
+      if (files.length > 0) {
+        routeDrop(files);
+        return;
+      }
+      /* A drag from the page (an image already in the chat) brings no file. It is ignored
+       * anywhere but the composer, where the image is fetched back and attached. The data
+       * transfer is only readable now, inside the drop event. */
+      const url = inPageImageUrl(item.dataTransfer);
+      if (url == null || !isOverComposer(monitor?.getClientOffset())) {
+        return;
+      }
+      void fileFromImageUrl(url)
+        .then((file) => {
+          if (file != null) {
+            routeDrop([file]);
+          }
+        })
+        .catch(() => undefined);
+    },
+    [routeDrop],
   );
 
   const [{ canDrop, isOver }, drop] = useDrop(
