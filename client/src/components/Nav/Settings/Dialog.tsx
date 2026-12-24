@@ -200,7 +200,7 @@ export default function SettingsDialog({
                     variant="ghost"
                     size="sm"
                     onClick={() => setMobileDetail(false)}
-                    className="-ms-3"
+                    className="text-text-primary hover:bg-surface-hover focus:ring-border-xheavy -ms-1 flex min-h-10 items-center gap-1 rounded-lg p-1 transition-colors focus:ring-2 focus:outline-hidden"
                     aria-label={localize('com_ui_back')}
                   >
                     <ChevronLeft className="h-5 w-5 rtl:-scale-x-100" aria-hidden="true" />
@@ -216,6 +216,7 @@ export default function SettingsDialog({
                   size="icon-xs"
                   onClick={requestClose}
                   aria-label={localize('com_ui_close_settings')}
+                  className="focus:ring-border-xheavy h-auto min-h-10 w-auto min-w-10 p-1 focus:ring-2"
                 >
                   <X className="h-5 w-5" aria-hidden="true" />
                 </Button>
