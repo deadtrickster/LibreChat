@@ -21,7 +21,7 @@ function TimestampText({
   return (
     <time
       dateTime={timestamp.iso}
-      title={timestamp.isRecent ? timestamp.absolute : undefined}
+      title={timestamp.absolute}
       data-always-visible={alwaysVisible || undefined}
       className={cn(
         'message-timestamp text-text-secondary text-xs font-normal',
@@ -30,7 +30,7 @@ function TimestampText({
         className,
       )}
     >
-      {timestamp.isRecent ? timestamp.relative : timestamp.absolute}
+      {timestamp.isRecent ? timestamp.relative : timestamp.short}
     </time>
   );
 }

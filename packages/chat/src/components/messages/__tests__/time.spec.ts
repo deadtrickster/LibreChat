@@ -60,6 +60,22 @@ describe('getMessageTimestamp', () => {
     expect(result?.isRecent).toBe(true);
   });
 
+  it('says "now" for the whole first minute', () => {
+    const result = getMessageTimestamp(new Date(NOW - 14 * 1000).toISOString(), 'en-US');
+    expect(result?.relative).toBe('now');
+  });
+
+  it('gives an older message a short date, with the year only when it is not this one', () => {
+    const lastWeek = getMessageTimestamp(
+      new Date(NOW - 8 * 24 * 3600 * 1000).toISOString(),
+      'en-US',
+    );
+    expect(lastWeek?.short).toBe('Jun 4');
+    const lastYear = getMessageTimestamp('2025-12-23T12:23:00.000Z', 'en-US');
+    expect(lastYear?.short).toBe('Dec 23, 2025');
+    expect(lastYear?.absolute).toMatch(/Dec 23, 2025/);
+  });
+
   it('falls back to the default locale for a malformed locale tag', () => {
     const iso = new Date(NOW - 60 * 1000).toISOString();
     expect(() => getMessageTimestamp(iso, 'not a locale!!')).not.toThrow();
@@ -98,10 +114,11 @@ describe('getMessageTimestamp', () => {
       getMessageTimestamp(iso, 'fr-CA', true);
 
       expect(second).toEqual(first);
-      expect(constructed).toEqual({ absolute: 1, relative: 1 });
+      /* One date-time formatter for the full date and one for the short date. */
+      expect(constructed).toEqual({ absolute: 2, relative: 1 });
 
       getMessageTimestamp(iso, 'fr-CA', false);
-      expect(constructed).toEqual({ absolute: 2, relative: 1 });
+      expect(constructed).toEqual({ absolute: 3, relative: 1 });
     } finally {
       replaceIntl('DateTimeFormat', DateTimeFormat);
       replaceIntl('RelativeTimeFormat', RelativeTimeFormat);

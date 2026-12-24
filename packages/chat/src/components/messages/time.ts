@@ -5,6 +5,9 @@ export type MessageTimestamp = {
   relative: string;
   /** Localized absolute date and time, e.g. "Jun 12, 2026, 3:42 PM". */
   absolute: string;
+  /** The date alone, short, for a row past the recent window: "Jun 12", with the year only when it
+   *  is not this one. The full date and time stay in `absolute` for the tooltip. */
+  short: string;
   /** ISO 8601 string for the `<time>` element's `dateTime` attribute. */
   iso: string;
   /**
@@ -42,6 +45,24 @@ const RELATIVE_TIME_DIVISIONS: { amount: number; unit: Intl.RelativeTimeFormatUn
 const resolvedLocales = new Map<string, string | undefined>();
 const relativeFormatters = new Map<string, Intl.RelativeTimeFormat>();
 const absoluteFormatters = new Map<string, Intl.DateTimeFormat>();
+const shortFormatters = new Map<string, Intl.DateTimeFormat>();
+
+/** Under this age a message reads "now": "14 seconds ago" beside "now" was two words for one. */
+const NOW_MS = 60 * 1000;
+
+const getShortFormatter = (locale: string | undefined, withYear: boolean): Intl.DateTimeFormat => {
+  const key = `${locale ?? ''}|${String(withYear)}`;
+  let formatter = shortFormatters.get(key);
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat(locale, {
+      month: 'short',
+      day: 'numeric',
+      ...(withYear ? { year: 'numeric' } : {}),
+    });
+    shortFormatters.set(key, formatter);
+  }
+  return formatter;
+};
 
 /** Returns the locale only when it is a syntactically valid BCP-47 tag, else undefined. */
 const resolveLocale = (locale?: string): string | undefined => {
@@ -88,6 +109,9 @@ const getAbsoluteFormatter = (locale?: string, hour12?: boolean): Intl.DateTimeF
 
 const formatRelativeTime = (from: Date, to: Date, locale?: string): string => {
   const formatter = getRelativeFormatter(locale);
+  if (Math.abs(from.getTime() - to.getTime()) < NOW_MS) {
+    return formatter.format(0, 'second');
+  }
   let duration = (from.getTime() - to.getTime()) / 1000;
   for (const division of RELATIVE_TIME_DIVISIONS) {
     if (Math.abs(duration) < division.amount) {
@@ -120,6 +144,7 @@ export const getMessageTimestamp = (
     iso: date.toISOString(),
     relative: formatRelativeTime(date, now, safeLocale),
     absolute: getAbsoluteFormatter(safeLocale, hour12).format(date),
+    short: getShortFormatter(safeLocale, date.getFullYear() !== now.getFullYear()).format(date),
     isRecent: Math.abs(now.getTime() - date.getTime()) < RECENT_THRESHOLD_MS,
   };
 };
