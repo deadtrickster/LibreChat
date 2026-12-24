@@ -221,6 +221,7 @@ const UNIT_ALIASES = {
   gal: 'gal',
   gallon: 'gal',
   gallons: 'gal',
+  gallonen: 'gal',
   галлон: 'gal',
   c: 'c',
   celsius: 'c',
