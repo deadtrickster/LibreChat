@@ -11,3 +11,4 @@ export * from './verbs';
 export * from './rooms';
 export * from './completion';
 export * from './seats';
+export * from './banners';

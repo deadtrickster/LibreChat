@@ -1155,13 +1155,25 @@ TRASH_RETENTION_DAYS=30         # default; 0 turns the trash off and deletes at 
 TRASH_PURGE_INTERVAL_MS=3600000 # how often the leader purges expired chats
 ```
 
-The purge, Delete forever and a delete with the trash off share one path
-(`destroyConversation` in `api/server/routes/convos.js`): running children are stopped,
-checkpoints, messages, tool calls and shared links are removed, a shared chat is dissolved, the
-`selections` row is dropped, and files that only this chat's messages refer to are expired so the
-file sweep deletes their storage with the record.
+- `GET /v1/rooms` lists the rooms the seat can see as `{room, members, last_seq, unread}`. `dm` is
+  not in the list; it is opened by name, and the panel opens whatever the list names.
+- `GET /v1/rooms/{room}/messages?since=&last=&thread=` answers `{messages, last_seq}`, each message
+  `{seq, ts, author, kind, to, thread, text}`. `last` is the window (50 lines to start, the room
+  keeping it at 200), `since` is the tail a client follows from, and `thread` is one root's replies.
+- `POST /v1/rooms/{room}/messages` with `{text, to?, thread?, kind?}` answers `201 {"seq":n}`, and
+  the line is authored `operator` — the room has no other name for a person behind that key.
+- `GET /v1/rooms/events` is an SSE stream of `event: message` whose `data` is one row of the read
+  shape, with the `room` it was said in on a newer head, and `event: mark` when a pin or a
+  reaction moved.
 
-What the trash does not do:
+A pushed row that names its room is filed into the windows of that room already read, in seq order
+and without a second copy, and only the room list is read again for its counts. A row with no room
+is an older head's: the open room rereads, as it always did, so a line from another room never
+lands in a list it is not part of. The stream
+is attached only while the panel is open, since seeing a line is something the seat does for every
+head it has. Neither a read nor an event moves the unread: it counts the operator's own cursor and
+only an ack moves it, which the chat never sends — so the number falls when a seat answers, not when
+the panel looks.
 
 - A collab seat is not trashed: deleting it leaves the shared chat, as before. The owner's chat in
   the trash stays open to its members until it is purged.
@@ -1179,6 +1191,27 @@ Tests: `packages/data-schemas/src/methods/conversation.trash.spec.ts`,
 `api/server/routes/__tests__/convos.trash.spec.js`, `api/server/services/Trash/Trash.spec.js`,
 the client's `TrashModal.test.tsx` and `useTrashUndo.spec.tsx`, `ToastAction.spec.tsx`, staging
 spec `66-chat-trash.spec.ts` and reflow rows `93-reflow-trash.spec.ts`.
+
+## Banners at the top
+
+`client/src/components/Letibot/Banners.tsx` sits above the app, under the upstream banner, and none
+of its rows has a dismiss: each leaves when what it says stops being true.
+
+- **This server away.** A failed read or write asks `/health`; only a failed `/health` shows "The
+  chat server is restarting. Back soon." It is asked every 5 s until it answers, then every query
+  is read again. Nothing is polled while things work. While it shows, no other banner does.
+- **A letibot key that stopped working.** `GET /api/letibot/banners` reads head-api's
+  `/v1/rooms/announcements` with the user's key: a 401 there is `key: "rejected"`, one banner with
+  Pair again (the key dialog). A head-api 401 on every other letibot route is answered 502, so the
+  browser does not start a LibreChat token refresh for the head's key.
+- **A head that does not answer** in 5 s is one warning line.
+- **Announcements.** Every `announce` line pinned in a room the owner reads, newest pin first: the
+  newest shows with a count of the rest, which open in place. Unpinning the line in its room is how
+  it is resolved. A key that is not the owner's has none.
+
+The banners are read once a minute while the tab is visible, and again at once (at most every
+15 s) when any letibot read fails. `e2e/specs/staging/44-gaps.spec.ts` drives each one, and
+`90-reflow.spec.ts` has `banner-announce`, `banner-key` and `banner-restarting`.
 
 ## Build
 

@@ -568,3 +568,26 @@ test('an older head without a seat list keeps the rooms and drops the people', a
   expect(screen.queryByTestId('letibot-people')).toBeNull();
   expect(screen.queryByTestId('letibot-agents')).toBeNull();
 });
+
+test('a pushed line that names its room is filed into the open room without reading the room again', async () => {
+  answer([room()], [line({ seq: 1 })]);
+  renderPanel();
+  fireEvent.click(await screen.findByRole('button', { name: new RegExp(ROOM) }));
+  await screen.findAllByTestId('letibot-room-message');
+
+  const reads = () =>
+    mockGet.mock.calls.filter(([url]) => String(url).includes(`/rooms/${ROOM}/messages`)).length;
+  const before = reads();
+  const onEvent = mockRoomEvents.mock.calls[mockRoomEvents.mock.calls.length - 1]?.[2] as (
+    events: unknown[],
+  ) => void;
+  onEvent([
+    { event: 'message', data: { ...line({ seq: 2, text: 'pushed in' }), room: ROOM } },
+    { event: 'message', data: { ...line({ seq: 3, text: 'not this room' }), room: 'project/x' } },
+  ]);
+
+  expect(await screen.findByText('pushed in')).toBeInTheDocument();
+  expect(screen.queryByText('not this room')).toBeNull();
+  expect(screen.getAllByTestId('letibot-room-message')).toHaveLength(2);
+  expect(reads()).toBe(before);
+});
