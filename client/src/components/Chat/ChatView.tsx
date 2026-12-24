@@ -20,6 +20,7 @@ import { AgentsMapContext, useAgentsMapContext } from '~/Providers/AgentsMapCont
 import useSharedConversationSettings from '~/hooks/Collab/useSharedSettings';
 import Footer, { useLandingFooter, useConfiguredFooter } from './Footer';
 import { MediaGalleryProvider } from '~/Providers/MediaGalleryContext';
+import { DiffWorkspaceProvider } from './Messages/Content/Parts/DiffWorkspace';
 import { useChatSettings } from '~/Providers/ChatSettingsContext';
 import ApprovalProvider from './Messages/Content/ApprovalContext';
 import { preloadMessages, renderMessages } from './Messages/load';
@@ -193,7 +194,12 @@ function ChatViewPane({
                                 goes with them on the first message. It paints nothing unless
                                 the theme asks and the build registers one. */}
                                   {isLanding && <WelcomeBackdrop />}
-                                  {column}
+                                  <DiffWorkspaceProvider
+                                    endpoint={chat.conversation?.endpoint}
+                                    model={chat.conversation?.model}
+                                  >
+                                    {column}
+                                  </DiffWorkspaceProvider>
                                 </OwnerTextProvider>
                               )}
                               starters={<ConversationStarters />}
