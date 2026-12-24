@@ -3222,7 +3222,7 @@
   "com_ui_letibot_sessions_failed": "The session list could not be read.",
   "com_ui_letibot_sessions_gone": "No longer stored",
   "com_ui_letibot_sessions_held": "Held by another machine",
-  "com_ui_letibot_sessions_local": "This machine",
+  "com_ui_letibot_sessions_hint": "Sessions with remote control on. Others: /remote-control on in the TUI",
   "com_ui_letibot_sessions_not_owner": "This key cannot list sessions - pair an owner key",
   "com_ui_letibot_sessions_retry": "Retry",
   "com_ui_letibot_sessions_wake": "Wake",

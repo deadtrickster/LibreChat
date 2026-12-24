@@ -79,19 +79,24 @@ beforeEach(() => {
   mockRefreshModels.mockResolvedValue(undefined);
 });
 
-test('sessions are grouped by host, and local is named as this machine', async () => {
+test('sessions are grouped by box, and the head’s own box is named from the handle', async () => {
   renderPanel([
     session({ id: 's-1', host: 'local' }),
     session({ id: 's-2', host: 'box1', title: 'Trip notes' }),
     session({ id: 's-3', host: 'local', title: 'Release notes' }),
+    session({ id: 's-4', host: 'local', model_id: 'bare', title: 'No box' }),
   ]);
 
   const groups = await screen.findAllByTestId('letibot-session-group');
-  expect(groups).toHaveLength(2);
-  expect(within(groups[0]).getByRole('heading')).toHaveTextContent('This machine');
+  expect(groups).toHaveLength(3);
+  expect(within(groups[0]).getByRole('heading')).toHaveTextContent(/^lab1$/);
   expect(within(groups[1]).getByRole('heading')).toHaveTextContent('box1');
+  expect(within(groups[2]).getByRole('heading')).toHaveTextContent('unknown box');
   expect(within(groups[0]).getAllByRole('button')).toHaveLength(2);
   expect(within(groups[1]).getAllByRole('button')).toHaveLength(1);
+  expect(screen.getByTestId('letibot-sessions-hint')).toHaveTextContent(
+    'Sessions with remote control on. Others: /remote-control on in the TUI',
+  );
 });
 
 test('a row falls back to the session model and names the llm, the activity and its cards', async () => {
