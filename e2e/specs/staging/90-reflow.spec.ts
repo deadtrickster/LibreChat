@@ -956,7 +956,7 @@ const FEATURES: Feature[] = [
     live: true,
     cards: {},
     arrange: (page) => setToolExpanded(page, false),
-    surface: (page) => page.getByTestId('tool-attachments').first(),
+    surface: (page) => page.getByTestId('letibot-tool').first(),
     layers: chatLayers,
   },
   {
@@ -965,7 +965,7 @@ const FEATURES: Feature[] = [
     live: true,
     cards: {},
     arrange: (page) => setToolExpanded(page, true),
-    surface: (page) => page.getByTestId('tool-attachments').first(),
+    surface: (page) => page.getByTestId('letibot-tool').first(),
     layers: chatLayers,
   },
   {
