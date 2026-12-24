@@ -33,6 +33,7 @@ import ImportConversations from '../SettingsTabs/Data/ImportConversations';
 import AnalyticsConsentToggle from '../SettingsTabs/Data/AnalyticsConsent';
 import WeekStartSelector from '../SettingsTabs/General/WeekStartSelector';
 import PushNotifications from '../SettingsTabs/General/PushNotifications';
+import FamilySettings from '~/components/Assistant/FamilySettings';
 import { ArchiveAllChats } from '../SettingsTabs/Data/ArchiveAllChats';
 import { toggleControl, ThemeSetting, LangSetting } from './controls';
 import BackupCodesItem from '../SettingsTabs/Account/BackupCodesItem';
@@ -937,6 +938,16 @@ export const registry: SettingEntry[] = [
     keywords: ['email', 'address', 'account'],
     show: (ctx) => ctx.isLocalProvider && ctx.emailEnabled && ctx.allowEmailChange,
     Component: ChangeEmail,
+  },
+  // Account · Family and assistant
+  {
+    id: 'assistantFamily',
+    tab: ACCOUNT,
+    section: 'family',
+    show: (ctx) => ctx.assistantEnabled === true,
+    labelKey: 'com_ui_settings_section_family',
+    keywords: ['assistant', 'family', 'kids', 'children', 'safety', 'parent', 'reminders'],
+    Component: FamilySettings,
   },
   // Account · Security
   {

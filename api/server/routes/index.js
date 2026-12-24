@@ -2,7 +2,7 @@ const accessPermissions = require('./accessPermissions');
 const artifactsShare = require('./artifactsShare');
 const letibot = require('./letibot');
 const push = require('./push');
-const library = require('./library');
+const assistant = require('./assistant');
 const social = require('./social');
 const personas = require('./personas');
 const assistants = require('./assistants');
@@ -67,7 +67,7 @@ module.exports = {
   artifactsShare,
   letibot,
   push,
-  library,
+  assistant,
   social,
   personas,
   pullRequests,

@@ -108,15 +108,10 @@ const loadChatRoute = () =>
 const loadMarketplace = () =>
   importWithRecovery(() => import('./MarketplaceV2')).then((m) => ({ Component: m.default }));
 
-/** Sign-in by code: the TV's page and the phone's confirm page, outside the signed-in shell. */
-const loadDeviceLogin = () =>
-  importWithRecovery(() => import('~/components/Auth/DeviceLogin')).then((m) => ({
-    Component: m.DeviceLoginScreen,
-  }));
-
-const loadActivate = () =>
-  importWithRecovery(() => import('~/components/Auth/DeviceLogin')).then((m) => ({
-    Component: m.ActivateScreen,
+/** The quick voice sheet the Android app opens over other apps; no sidebar, no chat shell. */
+const loadVoiceSheet = () =>
+  importWithRecovery(() => import('~/components/Assistant/VoiceSheet')).then((m) => ({
+    Component: m.default,
   }));
 
 const baseEl = document.querySelector('base');
@@ -247,6 +242,7 @@ export const router = createBrowserRouter(
             },
             dashboardRoutes,
             codeSetupRoute,
+            { path: 'voice', lazy: loadVoiceSheet },
             {
               /** Fills the window like a shared link, so it sits outside the app's layout. */
               path: 'workspace/projects/:projectId/chats/:chatId',

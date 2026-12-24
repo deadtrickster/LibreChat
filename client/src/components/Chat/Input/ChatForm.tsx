@@ -94,7 +94,8 @@ import PersonaVoice from '~/components/Personas/PersonaVoice';
 import { useTargetContext } from '~/Providers/TargetContext';
 import useAttachTarget from '~/hooks/Input/useAttachTarget';
 import { useSendOnRelease } from '~/hooks/Input/pushToTalk';
-import CardDockHost from '~/components/Chat/Input/CardDockHost';
+import LetibotCardDock from '~/components/Letibot/CardDock';
+import AssistantDock from '~/components/Assistant/AssistantDock';
 import { chatDirectionAtom } from '~/store/chatDirection';
 import { useSocialEnabled } from '~/data-provider/Social';
 import ProjectLandingChip from '../ProjectLandingChip';
@@ -877,25 +878,20 @@ const ChatForm = memo(function ChatForm({
       dock={
         index === 0 ? (
           <>
-            <MessageColumn>
-              <LetibotNoticeBanner
-                conversationId={conversationId}
-                endpoint={conversation?.endpoint}
-                model={conversation?.model}
-              />
-            </MessageColumn>
-            <CardDockHost
+            <AssistantDock conversationId={conversationId} />
+            <LetibotNoticeBanner
               conversationId={conversationId}
               endpoint={conversation?.endpoint}
               model={conversation?.model}
-              agentId={conversation?.agent_id}
+            />
+            <LetibotCardDock
+              conversationId={conversationId}
+              endpoint={conversation?.endpoint}
+              model={conversation?.model}
               generationActive={isSubmitting}
               onFollow={startLetibotFollow}
             />
-            <MessageColumn>
-              <LetibotStatusBar endpoint={conversation?.endpoint} model={conversation?.model} />
-            </MessageColumn>
-            <SelectionBar conversationId={conversationId} />
+            <LetibotStatusBar endpoint={conversation?.endpoint} model={conversation?.model} />
           </>
         ) : null
       }

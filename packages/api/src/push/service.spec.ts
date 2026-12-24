@@ -21,7 +21,7 @@ function vapidKeys() {
 
 const VAPID = vapidKeys();
 
-const ALL_ON: PushPrefs = { cards: true, mentions: true, sharedChat: true };
+const ALL_ON: PushPrefs = { cards: true, mentions: true, sharedChat: true, reminders: true };
 
 function memoryStore(rows: PushSubscriptionRow[] = [], prefs: Partial<PushPrefs> = {}) {
   const byUser = new Map<string, PushSubscriptionRow[]>();
@@ -419,12 +419,19 @@ describe('createPushService — per-kind preferences', () => {
       cards: true,
       mentions: false,
       sharedChat: true,
+      reminders: true,
     });
-    expect(memory.prefs(USER)).toEqual({ cards: true, mentions: false, sharedChat: true });
+    expect(memory.prefs(USER)).toEqual({
+      cards: true,
+      mentions: false,
+      sharedChat: true,
+      reminders: true,
+    });
     expect(await service.setPrefs(USER, { cards: 'yes' as unknown as boolean })).toEqual({
       cards: true,
       mentions: false,
       sharedChat: true,
+      reminders: true,
     });
   });
 });
@@ -483,6 +490,72 @@ describe('createPushService — focus suppression', () => {
     });
 
     expect(await service.test(USER)).toEqual({ sent: 1, removed: 0, failed: 0 });
+  });
+});
+
+describe('createPushService — reminders', () => {
+  const header = (request: Sent, name: string) =>
+    Object.entries(request.headers).find(([key]) => key.toLowerCase() === name)?.[1];
+
+  it('carries its own TTL, its buttons and their data', async () => {
+    const { service, sent } = harness({ rows: [subscription(ENDPOINT)] });
+    await service.notifyUser(USER, {
+      kind: 'reminder',
+      title: 'Assistant',
+      body: 'Tea',
+      tag: 'rem:r1:0',
+      ttlSeconds: 900,
+      actions: [
+        { action: 'snooze', title: 'Snooze 10 min' },
+        { action: 'done', title: 'Done' },
+        { action: 'extra', title: 'Dropped' },
+      ],
+      actionData: { token: 't', url: '/api/assistant/reminders/action' },
+      requireInteraction: true,
+    });
+    expect(header(sent[0], 'ttl')).toBe('900');
+    expect(header(sent[0], 'urgency')).toBe('high');
+    expect(JSON.parse(decryptPushBody(sent[0].body, keys))).toEqual({
+      v: 1,
+      kind: 'reminder',
+      title: 'Assistant',
+      body: 'Tea',
+      tag: 'rem:r1:0',
+      actions: [
+        { action: 'snooze', title: 'Snooze 10 min' },
+        { action: 'done', title: 'Done' },
+      ],
+      actionData: { token: 't', url: '/api/assistant/reminders/action' },
+      requireInteraction: true,
+    });
+  });
+
+  it('never asks a push service to hold a message past a day', async () => {
+    const { service, sent } = harness({ rows: [subscription(ENDPOINT)] });
+    await service.notifyUser(USER, { kind: 'reminder', title: 't', body: 'b', ttlSeconds: 9e9 });
+    expect(header(sent[0], 'ttl')).toBe(String(24 * 3600));
+  });
+
+  it('rings while its chat is open when asked to, and honours its own toggle', async () => {
+    const open = harness({ rows: [subscription(ENDPOINT)], looking: true });
+    expect(
+      await open.service.notifyUser(USER, {
+        kind: 'reminder',
+        title: 't',
+        body: 'b',
+        conversationId: 'c',
+        ring: true,
+      }),
+    ).toEqual({ sent: 1, removed: 0, failed: 0 });
+    const off = harness({ rows: [subscription(ENDPOINT)], prefs: { reminders: false } });
+    expect(await off.service.notifyUser(USER, { kind: 'reminder', title: 't', body: 'b' })).toEqual(
+      {
+        sent: 0,
+        removed: 0,
+        failed: 0,
+        skipped: 'pref',
+      },
+    );
   });
 });
 

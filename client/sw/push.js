@@ -62,6 +62,26 @@
     return scope.clients.matchAll({ type: 'window', includeUncontrolled: true });
   }
 
+  /* A reminder's Snooze or Done button: posts the signed token, no tab and no session needed. */
+  function postAction(scope, actionData, action) {
+    if (!actionData || !actionData.token || !actionData.url || typeof scope.fetch !== 'function') {
+      return Promise.resolve(false);
+    }
+    return scope
+      .fetch(absolute(scope, actionData.url), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ token: actionData.token, action: action }),
+        credentials: 'omit',
+      })
+      .then(function (response) {
+        return response.ok;
+      })
+      .catch(function () {
+        return false;
+      });
+  }
+
   function focusedOnSameConversation(scope, url) {
     if (!url) {
       return Promise.resolve(false);
@@ -86,12 +106,18 @@
           if (focused) {
             return undefined;
           }
+          var actions = Array.isArray(payload.actions) ? payload.actions.slice(0, 2) : [];
           return scope.registration.showNotification(title, {
             body: payload.body || '',
             tag: payload.tag || undefined,
-            data: { url: payload.url || '/' },
-            icon: absolute(scope, 'assets/letichat-192.png'),
-            badge: absolute(scope, 'assets/letichat-badge-96.png'),
+            data: payload.actionData
+              ? { url: payload.url || '/', actionData: payload.actionData }
+              : { url: payload.url || '/' },
+            actions: actions,
+            requireInteraction: payload.requireInteraction === true,
+            renotify: payload.kind === 'reminder' && !!payload.tag,
+            icon: absolute(scope, 'assets/icon-192x192.png'),
+            badge: absolute(scope, 'assets/favicon-32x32.png'),
           });
         })
         .catch(function () {
@@ -107,6 +133,17 @@
       var url = (notification && notification.data && notification.data.url) || '/';
       if (notification && typeof notification.close === 'function') {
         notification.close();
+      }
+      if (event.action === 'snooze' || event.action === 'done') {
+        var acted = postAction(
+          scope,
+          notification && notification.data && notification.data.actionData,
+          event.action,
+        );
+        if (event.waitUntil) {
+          event.waitUntil(acted);
+        }
+        return;
       }
       var wanted = pathOf(url);
       var opened = windowClients(scope)
@@ -129,7 +166,7 @@
   }
 
   if (typeof module !== 'undefined' && module.exports) {
-    module.exports = { installPushHandlers: installPushHandlers };
+    module.exports = { installPushHandlers: installPushHandlers, postAction: postAction };
   } else if (root) {
     root.LCPush = { installPushHandlers: installPushHandlers };
   }

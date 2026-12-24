@@ -207,6 +207,7 @@ function toPersona(doc) {
     agentId: doc.agentId ?? null,
     voices: doc.voices ?? null,
     instructions: doc.instructions ?? '',
+    assistant: doc.assistant === true,
     createdAt: doc.createdAt,
     updatedAt: doc.updatedAt,
   };
@@ -292,7 +293,8 @@ function createPersonasService({ memory = loadMemory } = {}) {
     return persona;
   }
 
-  async function createPersona(ownerId, spec) {
+  /** `assistant` marks a person's own assistant: one per person, never deleted here. */
+  async function createPersona(ownerId, spec, { assistant = false } = {}) {
     const fields = cleanSpec(spec);
     const database = await db();
     const now = new Date().toISOString();
@@ -301,6 +303,7 @@ function createPersonasService({ memory = loadMemory } = {}) {
       owner: String(ownerId),
       avatar: null,
       ...fields,
+      ...(assistant && { assistant: true }),
       homeConversationId,
       createdAt: now,
       updatedAt: now,
@@ -375,7 +378,10 @@ function createPersonasService({ memory = loadMemory } = {}) {
 
   /** Removes the persona and its memberships; its home chat stays as a normal conversation. */
   async function deletePersona(ownerId, personaId) {
-    await getOwnedPersona(ownerId, personaId);
+    const persona = await getOwnedPersona(ownerId, personaId);
+    if (persona.assistant) {
+      throw new PersonaError(409, 'Your assistant can be renamed, not deleted');
+    }
     const database = await db();
     await database.query({
       query: `FOR e IN ${MEMBER_OF} FILTER e._from == @from REMOVE e IN ${MEMBER_OF}`,

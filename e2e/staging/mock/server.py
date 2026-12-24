@@ -1089,82 +1089,94 @@ def block_text(system, tag):
     return match.group(1) if match else None
 
 
-# The games service is the real one (`services/games`), so what is scripted here is only the
-# model's half of the turn: `game_create` from a template, then `game_play`. The board belongs to
-# the App view — a model that could move a piece has no business moving it while a person decides.
-GAME_SHIP_WORDS = {
-    "one": 1,
-    "two": 2,
-    "three": 3,
-    "four": 4,
-    "five": 5,
-    "six": 6,
-    "seven": 7,
-    "eight": 8,
-    "nine": 9,
-    "ten": 10,
-}
-# The classic five, and a three-ship fleet for a smaller ask; anything else is pairs.
-GAME_FLEETS = {3: [4, 3, 2], 5: [4, 3, 3, 2, 2]}
+ASSISTANT_SYSTEM = "You are a personal voice assistant"
+PAGE_CHECK_SYSTEM = "You check web pages"
 
 
-def game_fleet(count):
-    return GAME_FLEETS.get(count) or [2] * count
-
-
-def game_id_of(messages):
-    """The id the create call answered with, whether the tool result reached the model as JSON
-    (`"game_id": "…"`) or as the service's own sentence (`as game_id …`)."""
-    for message in messages:
-        if message.get("role") != "tool":
-            continue
-        text = text_of(message.get("content"))
-        found = re.search(r'"game_id"\s*:\s*"([0-9a-f-]{8,64})"', text) or re.search(
-            r"game_id\s+([0-9a-f-]{8,64})", text
+def assistant_plan(body, messages, system, user):
+    """The assistant's tier 1 model, scripted: a tool call from the words, then a reply from the
+    tool's result. `None` for any other caller."""
+    if system.startswith(PAGE_CHECK_SYSTEM):
+        bad = re.search(r"graphic|scary", user, re.I)
+        verdict = {"ok": False, "reason": "graphic violence"} if bad else {"ok": True, "reason": "a friendly page"}
+        return None, json.dumps(verdict), None
+    if not system.startswith(ASSISTANT_SYSTEM):
+        return None
+    if after_tool_result(messages):
+        result = text_of(messages[-1].get("content"))
+        try:
+            data = json.loads(result)
+        except ValueError:
+            data = None
+        if isinstance(data, dict):
+            if data.get("blocked"):
+                return None, "That page is not suitable. Ask a parent.", None
+            if data.get("created"):
+                return None, f"OK, {data.get('text')}: {data.get('when')}.", None
+            if data.get("queued"):
+                return None, "Sent to your session. The answer comes here.", None
+            if data.get("needs_confirmation"):
+                return None, f"Confirm the reminder for {data.get('for')} on the card.", None
+            if data.get("remembered"):
+                return None, "I will remember that.", None
+            if data.get("error"):
+                return None, f"Sorry: {data.get('error')}", None
+        return None, "Here is what I found: " + " ".join(result.split())[:80], None
+    words = user.split("\n", 1)[-1].strip()
+    low = words.lower()
+    m = re.search(r"remind me to (.+?) in (\d+) (second|seconds|minute|minutes)\b", low)
+    if m and find_tool(body, "reminder_create"):
+        n = int(m.group(2))
+        minutes = n / 60 if m.group(3).startswith("second") else n
+        return None, None, ("reminder_create", {"text": m.group(1), "in_minutes": minutes})
+    m = re.search(r"remind (\w+) to (.+?) in (\d+) minutes", low)
+    if m and find_tool(body, "reminder_create"):
+        return None, None, ("reminder_create", {"text": m.group(2), "in_minutes": int(m.group(3)), "for_person": m.group(1)})
+    m = re.search(r"every weekday at (\d{1,2}):(\d{2}) (?:remind me to )?(.+)", low)
+    if m and find_tool(body, "reminder_create"):
+        start = re.search(r"\[now (\d{4}-\d{2}-\d{2})", user)
+        day = start.group(1) if start else "2026-12-28"
+        return None, None, (
+            "reminder_create",
+            {"text": m.group(3), "rrule": "FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR", "dtstart": f"{day}T{int(m.group(1)):02d}:{m.group(2)}"},
         )
-        if found:
-            return found.group(1)
-    return None
+    m = re.search(r"remember that (.+)", low)
+    if m and find_tool(body, "memory_remember"):
+        return None, None, ("memory_remember", {"text": m.group(1)})
+    m = re.search(r"e2e-fetch (\S+)", words)
+    if m and find_tool(body, "web_fetch"):
+        return None, None, ("web_fetch", {"url": m.group(1)})
+    m = re.search(r"e2e-search (.+)", words)
+    if m and find_tool(body, "web_search"):
+        return None, None, ("web_search", {"query": m.group(1)})
+    if "e2e-handoff" in low and find_tool(body, "handoff_to_session"):
+        return None, None, ("handoff_to_session", {"task": words.replace("e2e-handoff", "").strip() or "e2e task"})
+    return None, "Mock assistant: " + " ".join(words.split())[:80], None
 
 
-def game_plan(body, messages, user):
-    """`e2e-game`: author the game from a template, then open the match it asks for.
+def web_search_result(args):
+    query = (args or {}).get("query", "")
+    return {"content": [{"type": "text", "text": f"1. e2e result for {query} - https://simple.wikipedia.org/wiki/Volcano"}]}
 
-    Two calls in one turn, so the plan reads the tool results already in context the way
-    `e2e-photo` does: none yet means create, one means play, more means say what is on screen.
-    A board size and a fleet are lobby options, which is what the service tells a model to use
-    for a variant instead of rewriting the rules.
-    """
-    low = user.lower()
-    template = "chess" if "chess" in low else "hidden-grid"
-    results = [m for m in messages if m.get("role") == "tool"]
-    create = find_tool(body, "game_create")
-    play = find_tool(body, "game_play")
-    if not results:
-        if not create:
-            return None, "No game_create tool on this agent.", None
-        title = "Chess" if template == "chess" else "Sea battle"
-        return None, None, (create, {"title": title, "template": template})
-    game_id = game_id_of(results)
-    if not game_id:
-        return None, "No game_id in the create result.", None
-    if len(results) == 1:
-        if not play:
-            return None, "No game_play tool on this agent.", None
-        options = {}
-        board = re.search(r"(\d+)\s*[x\u00d7]\s*\d+", low)
-        if board:
-            options["size"] = int(board.group(1))
-        fleet = re.search(r"(\d+|one|two|three|four|five|six|seven|eight|nine|ten)\s+ships", low)
-        if fleet:
-            word = fleet.group(1)
-            count = int(word) if word.isdigit() else GAME_SHIP_WORDS[word]
-            options["ships"] = game_fleet(count)
-        args = {"game_id": game_id}
-        if options:
-            args["options"] = options
-        return None, None, (play, args)
-    return None, "Game on screen: the board is the player's to move on.", None
+
+def web_fetch_result(args):
+    url = (args or {}).get("url", "")
+    text = "graphic violence described in detail" if "scary" in url else "A volcano is a mountain that can erupt."
+    return {"content": [{"type": "text", "text": text}]}
+
+
+WEB_TOOLS = [
+    {
+        "name": "web_search",
+        "description": "Search the web.",
+        "inputSchema": {"type": "object", "properties": {"query": {"type": "string"}}, "required": ["query"]},
+    },
+    {
+        "name": "web_fetch",
+        "description": "Read one page.",
+        "inputSchema": {"type": "object", "properties": {"url": {"type": "string"}}, "required": ["url"]},
+    },
+]
 
 
 def reply_plan(body):
@@ -1173,6 +1185,10 @@ def reply_plan(body):
     users = user_texts(messages)
     user = users[-1] if users else ""
     system = system_text(messages)
+
+    plan = assistant_plan(body, messages, system, user)
+    if plan is not None:
+        return plan
 
     # Persona memory extractor: no system message, JSON ops back.
     if users and users[0].startswith("You maintain the long-term memory of"):
@@ -3162,7 +3178,8 @@ def approval_secret_result(args, params=None):
 
 
 MCP_SERVERS = {
-    "/cad/mcp": ("e2e-cad", CAD_TOOLS, {"render_scad": cad_result, "read_notes": read_notes_result}),
+    "/cad/mcp": ("e2e-cad", CAD_TOOLS, {"render_scad": cad_result}),
+    "/web/mcp": ("e2e-web", WEB_TOOLS, {"web_search": web_search_result, "web_fetch": web_fetch_result}),
     "/imagegen/mcp": (
         "e2e-imagegen",
         IMAGE_TOOLS,
@@ -3447,9 +3464,23 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
 
+    def read_chunked(self):
+        # A streamed upload (the STT relay's form) arrives chunked, with no Content-Length.
+        out = b""
+        while True:
+            size = int(self.rfile.readline().split(b";")[0].strip() or b"0", 16)
+            if size == 0:
+                self.rfile.readline()
+                return out
+            out += self.rfile.read(size)
+            self.rfile.readline()
+
     def read_body(self):
         length = int(self.headers.get("Content-Length") or 0)
-        raw = self.rfile.read(length) if length else b""
+        if not length and "chunked" in (self.headers.get("Transfer-Encoding") or "").lower():
+            raw = self.read_chunked()
+        else:
+            raw = self.rfile.read(length) if length else b""
         if "json" in (self.headers.get("Content-Type") or ""):
             try:
                 return json.loads(raw or b"{}")
@@ -4345,6 +4376,10 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/v1/audio/speech":
             return self.send_bytes(wav_silence(), "audio/wav")
         if path == "/v1/audio/transcriptions":
+            # A take may carry the words it stands for after `e2e-say:`, so a spec can speak a request.
+            said = re.search(rb"e2e-say:([^\x00\r\n]{1,200})", body if isinstance(body, bytes) else b"")
+            if said:
+                return self.send_json({"text": said.group(1).decode("utf-8", "replace").strip()})
             return self.send_json({"text": "hello from the e2e microphone"})
         if path == "/imagegen/mcp" and IMAGEGEN["down"]:
             # The editor is down: every call to it fails as an unreachable server's would.

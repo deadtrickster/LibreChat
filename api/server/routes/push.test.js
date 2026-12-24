@@ -345,13 +345,14 @@ describe('/api/push prefs', () => {
       cards: true,
       mentions: true,
       sharedChat: true,
+      reminders: true,
     });
 
     const off = await as(
       ALEX,
       request(app).post('/api/push/prefs').send({ mentions: false }),
     ).expect(200);
-    expect(off.body).toEqual({ cards: true, mentions: false, sharedChat: true });
+    expect(off.body).toEqual({ cards: true, mentions: false, sharedChat: true, reminders: true });
 
     const res = await as(ALEX, request(app).post('/api/push/test')).expect(200);
     expect(res.body.sent).toBe(1);

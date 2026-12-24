@@ -147,13 +147,10 @@ upstream. Each patch is one commit with its tests.
   a device code, shows `type /login chat <code> in a letibot head`, and the spoken approval lands
   the token as that user's key for the endpoint. See
   [letibot pairing](#letibot-pairing-device-code).
-- **Android app download.** With `ANDROID_APK_DIR` set, the server hands out `letichat.apk` and
-  its `version.json` at `/download/android/`, with no login, and Settings > About links to the
-  download page. Unset, the routes are 404 and the link is hidden. See
-  [Android app download](#android-app-download).
-- **Sign in with your phone.** A TV or other keyboard-less device opens `/device-login`, shows a
-  code and a QR, and a signed-in phone approves it on `/activate`; the device gets a normal
-  session. See [Sign in with your phone](#sign-in-with-your-phone).
+- **Personal assistant.** One assistant per person with a pinned Assistant chat, reminders and
+  timers on a wall-clock scheduler, a talk endpoint that routes by rules, one model call or a
+  queued handoff, and family roles with per-kid safety levels. See
+  [Personal assistant](#personal-assistant).
 - **Mermaid render service for letibot's TUI.** `services/mermaid-render/` renders a mermaid code
   fence with the exact mermaid build and `mermaid.initialize` config the in-chat diagram uses and
   hands letibot a PNG (or SVG). `POST /render` `{source, theme: dark|light, width?, format?}`
@@ -520,6 +517,72 @@ Settings > Chat > Archive quick questions is off by default. Set to a number of 
 files away conversations with at most one user message, no pin, bookmark, share or project, and no
 activity for that long: they keep their last-activity date and appear under Archived chats. A
 conversation with a second user message is never archived.
+
+## Personal assistant
+
+Server module `api/server/services/Assistant`, routes `api/server/routes/assistant.js`, client
+`client/src/components/Assistant`. Off unless `ASSISTANT_ENDPOINT` and `ASSISTANT_MODEL` name a
+custom endpoint and its model (an OpenAI-compatible server; tier 1 calls it directly with tools).
+
+- **Pinned chat.** `GET /api/assistant/me` creates the person's assistant on first call: a persona
+  marked `assistant` (with the social graph on) whose home chat is the Assistant chat, else a plain
+  chat. It sits above every sidebar section, cannot be deleted (409), and comes back empty after
+  "delete all". Typed messages there go to the router, not a model turn. A person names their own
+  assistant; a kid's is named by a guardian. The assistant's chat is not mined for memory.
+- **Family.** `assistant_family`: guardians and age band (set by an ADMIN), safety level with
+  overrides, allowed hours and a daily budget (set by a guardian). A kid is an account with a child
+  age band, or a role in `ASSISTANT_KID_ROLES` (default `USER`). Guardians read a kid's Assistant
+  chat and search log read-only (`/family/:id/chat`, `/family/:id/searches`); the kid's chat says
+  so. With the social graph on, guardianship is mirrored as `guardian_of` edges.
+- **Safety levels.** Strict: safe search strict, pages only from an allow-list plus kid-safe sites,
+  no image search, short answers, every search pushed to the guardians. Standard (default):
+  moderate, each fetched page checked by the model before the assistant reads it, blocked pages
+  logged with the reason. Relaxed: moderate, no check, logged. One table in `safety.js`; the
+  server applies it on every tool call. letibot-web has no safe-search argument yet;
+  `ASSISTANT_WEB_SAFESEARCH_ARG` names one when it does.
+- **Router.** `POST /api/assistant/talk` takes `{text}` or a multipart `audio` take (through the
+  configured STT), answers JSON or an event stream (`transcript`, `route`, `delta`, `action`,
+  `card`, `audio`, `done`). Tier 0 is a ru/en/de grammar (timers, reminder list, snooze, done,
+  time, date, unit conversion, status). Tier 1 is one model call with fixed tools: reminders,
+  `memory_remember`/`memory_recall` on the assistant persona, `kb_search`, `web_search`,
+  `web_fetch`, `home` (reads and switching off only; its `tool` is an enum of the device tools
+  the home server lists, refreshed every 5 minutes, and home is left out while it lists none)
+  and, for adults, `handoff_to_session`.
+  Tier 2 queues the request in `assistant_handoffs` for the person's long-lived session. Kids get
+  tiers 0 and 1, the kid tool set, allowed hours and the daily budget. A reminder for someone else
+  is a card the person confirms. `assistant_routes` keeps timings and the decision, never words.
+- **Reminders.** `assistant_reminders`, RFC 5545 subset (DAILY/WEEKLY/MONTHLY, INTERVAL, BYDAY,
+  BYMONTHDAY, BYHOUR, BYMINUTE, COUNT, UNTIL), IANA zones: a one-shot local time is fixed in the
+  creator's zone, a repeating one floats with its owner, a relative one is absolute. A DST gap
+  moves to the next valid minute, a repeated hour takes the first. The scheduler runs only with
+  `ASSISTANT_SCHEDULER=on`, holds a Mongo lease, claims an occurrence before it sends, and
+  delivers a push (`kind: reminder`, TTL 15 min for timers, up to 24 h for reminders, Snooze and
+  Done buttons with a signed token) and a message in the Assistant chat. A parent-set reminder
+  lets the kid snooze twice, then tells the guardians; unanswered for 15 minutes, it pushes them.
+  `registerMirror(name, fn)` is where another channel (the Android Clock app) plugs in.
+- **Topics and the voice sheet.** A turn joins a topic of the pinned chat only by a rule the
+  person sees: a tap on the sheet, a spoken "new topic" / "continue" (ru/en/de, tier 0, start of
+  the utterance only), or the shown default (continue while the topic's last message is younger
+  than N minutes; N is 10, 1-240, `PUT /api/assistant/me/settings`). A pause never ends a turn or
+  a topic. Each message carries `metadata.assistant.context` `{id, label, mode, by, singleShot}`;
+  only the same topic's turns reach the model. A timer or reminder request is single shot: no
+  history, its own one-off context, and the topic before it stays current, unless the person
+  continued explicitly. `GET /api/assistant/context` is what the sheet shows. `/voice` is the
+  sheet itself (tap to talk and tap to send, or hold and release; silence or 120 s only stop
+  listening), the page the Android app's side key, tile, widget and shortcuts open. With
+  `locked` set (the phone's lock screen) only timers, snooze/done, time and creating a reminder
+  run; anything else answers "unlock" and reads no memory or history.
+- Env: `ASSISTANT_ENDPOINT`, `ASSISTANT_MODEL`, `ASSISTANT_SCHEDULER`, `ASSISTANT_KID_ROLES`,
+  `ASSISTANT_WEB_SERVER` (`letibot-web`), `ASSISTANT_KB_SERVER` (`knowledge`),
+  `ASSISTANT_HOME_SERVER` (`home`), `ASSISTANT_HOME_KIDS_SERVER` (`home-kids`),
+  `ASSISTANT_HOME_SAFE_TOOLS`, `ASSISTANT_ACTION_SECRET` (else `JWT_SECRET`),
+  `ASSISTANT_LOG_SALT`, `ASSISTANT_LLM_TIMEOUT_MS`, `ASSISTANT_TALK_MAX` (30) and
+  `ASSISTANT_TALK_WINDOW` (1 minute): the per-person cap on `/talk` for everyone but kids, 0 for
+  none.
+- `node config/assistant-latency.js` measures the router through the talk endpoint.
+  `config/assistant-router-set.json` is the labelled router set (en/de, kids and adults, each
+  with its tier and tool); `routerSet.spec.js` runs it on the mock model, and
+  `ROUTER_EVAL_URL=... node config/assistant-router-eval.js` scores a live model on it.
 
 ## Web push
 
