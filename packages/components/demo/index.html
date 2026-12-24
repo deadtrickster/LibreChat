@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Component language - P1 demo</title>
+<style>
+html,body{margin:0;background:#EEF1F4;color:#131A20;font-family:system-ui,sans-serif}
+html[data-theme=dark],html[data-theme=dark] body{background:#0F141A;color:#E2E9EF}
+@media (prefers-color-scheme:dark){html:not([data-theme=light]),html:not([data-theme=light]) body{background:#0F141A;color:#E2E9EF}}
+main{max-width:1200px;margin:0 auto;padding:12px}
+.bar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:8px}
+.bar button{min-height:40px;min-width:40px;padding:0 14px;border-radius:20px;border:1px solid #8a99a5;background:transparent;color:inherit;font:inherit;cursor:pointer}
+h1{font-size:20px;margin:4px 0;flex:1 1 200px}
+</style>
+</head>
+<body>
+<main>
+  <div class="bar"><h1>Component language, P1</h1><button type="button" id="theme">Theme: auto</button></div>
+  <div id="app"></div>
+</main>
+<script src="components.js"></script>
+<script>
+const names = ['Dawn over the ridge', 'Noon meadow', 'Storm front', 'Desert dusk', 'Night lake', 'Spring field', 'Autumn hills', 'Winter pass', 'Coast at noon', 'Late harvest'];
+const items = names.map((n, i) => {
+  const tall = i % 3 === 0;
+  return { src: `img/${String(i + 1).padStart(2, '0')}.svg`, alt: n, caption: `${i + 1}. ${n}`, w: tall ? 1000 : 1600, h: tall ? 1400 : 1000 };
+});
+const ago = (s) => new Date(Date.now() - s * 1000).toISOString();
+const doc = {
+  ui: 1, type: 'stack', id: 'root', children: [
+    { type: 'text', id: 'intro', markdown: 'Tap any picture: it opens full screen. Swipe or use the arrows to move, pinch, wheel or double-tap to zoom, Esc or swipe down to close.' },
+    { type: 'gallery', id: 'pictures', items },
+    { type: 'carousel', id: 'tour', items: items.slice(0, 6) },
+    { type: 'image', id: 'single', ...items[1], caption: 'A single image: tap to zoom.' },
+    { type: 'dashboard', id: 'dash', eyebrow: 'live dashboard', title: 'Model copy to the build disk', lede: 'Bound to the rsync job; refreshed by the supervisor, not the agent.',
+      live: { state: 'live', at: ago(20), expect_s: 300 },
+      tiles: [
+        { type: 'progress', id: 'copy', label: 'Copied', value: 62.4, max: 100, rate: '48.1MB/s', eta_s: 340, wide: true, at: ago(4), expect_s: 30, source: 'log' },
+        { type: 'number', id: 'bytes', label: 'Bytes moved', value: 21474836480, unit: 'B', at: ago(4), expect_s: 30, source: 'log' },
+        { type: 'series', id: 'rate', label: 'Rate', unit: 'MB/s', points: [40, 44, 47, 49, 46, 48, 51, 50, 48, 48], at: ago(4), expect_s: 30, source: 'log' },
+        { type: 'gauge', id: 'disk', label: 'Build disk used', value: 71, min: 0, max: 100, warn: 80, crit: 92, unit: '%', at: ago(400), expect_s: 60, source: 'df' },
+        { type: 'status', id: 'host', title: 'Copy host', pill: 'running', tone: 'good', stats: [{ label: 'pid', value: 41234 }, { label: 'restarts', value: 0 }], trend: [3, 4, 4, 5, 6, 5, 6] },
+        { type: 'number', id: 'empty', label: 'Checksum mismatches' },
+        { type: 'log', id: 'tail', label: 'Last lines', lines: [{ text: 'sending incremental file list' }, { text: 'model-q4.gguf' }, { text: '21,474,836,480  62%   48.10MB/s    0:05:40' }], at: ago(4), expect_s: 30, source: 'log' },
+      ] },
+  ],
+};
+const errs = LetibotComponents.validate(doc);
+if (errs.length) console.error('invalid demo document', errs);
+let theme = 'auto';
+const handle = LetibotComponents.render(doc, document.getElementById('app'), { theme, tickMs: 1000 });
+window.lcHandle = handle;
+window.lcDoc = doc;
+document.getElementById('theme').addEventListener('click', (e) => {
+  theme = { auto: 'light', light: 'dark', dark: 'auto' }[theme];
+  e.target.textContent = `Theme: ${theme}`;
+  document.documentElement.dataset.theme = theme;
+  handle.root.dataset.theme = theme;
+});
+</script>
+</body>
+</html>
