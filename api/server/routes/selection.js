@@ -10,7 +10,11 @@ const { requireJwtAuth } = require('~/server/middleware');
 const Selection = require('~/server/services/Selection');
 const Collab = require('~/server/services/Collab');
 const { readContentMessage } = require('~/server/services/Selection/content');
-const { restoreVersion, SelectionEditError } = require('~/server/services/Selection/edit');
+const {
+  restoreVersion,
+  saveContentVersion,
+  SelectionEditError,
+} = require('~/server/services/Selection/edit');
 
 const router = express.Router({ mergeParams: true });
 router.use(requireJwtAuth);
@@ -101,7 +105,11 @@ router.get(
     const metadata = message.metadata ?? {};
     return {
       messageId: message.messageId,
-      metadata: { mermaidVersions: metadata.mermaidVersions, proposals: metadata.proposals },
+      metadata: {
+        mermaidVersions: metadata.mermaidVersions,
+        svgVersions: metadata.svgVersions,
+        proposals: metadata.proposals,
+      },
     };
   }),
 );
@@ -113,6 +121,18 @@ router.post(
     restoreVersion(userIdOf(req), req.params.conversationId, {
       target: req.body?.target,
       version: req.body?.version,
+    }),
+  ),
+);
+
+/** The person's own edit of a fence: `{ target, base_version, text }` becomes the next version. */
+router.post(
+  '/:conversationId/save',
+  handle((req) =>
+    saveContentVersion(userIdOf(req), req.params.conversationId, {
+      target: req.body?.target,
+      base_version: req.body?.base_version,
+      text: req.body?.text,
     }),
   ),
 );

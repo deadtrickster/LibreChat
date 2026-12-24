@@ -277,14 +277,15 @@ async function applySelectionEdit(turn, input) {
  * The person's Restore (or Undo of an edit): version `version` copied forward as the newest,
  * so nothing is lost. Returns the new version number.
  */
-async function restoreVersion(userId, conversationId, { target, version }) {
-  const match = /^mermaid:m:([^:]+):(\d+):(\d+)$/.exec(String(target ?? ''));
+/** A mermaid or svg fence's target and the content it names, loaded. */
+async function loadFence(userId, conversationId, target, verb) {
+  const match = /^(mermaid|svg):m:([^:]+):(\d+):(\d+)$/.exec(String(target ?? ''));
   if (!match) {
-    throw new SelectionEditError('restore takes a mermaid target');
+    throw new SelectionEditError(`${verb} takes a mermaid or svg target`);
   }
   const ref = {
-    type: 'mermaid',
-    container: { message: match[1], part: Number(match[2]), block: Number(match[3]) },
+    type: match[1],
+    container: { message: match[2], part: Number(match[3]), block: Number(match[4]) },
     version: 1,
     path: 'node/x',
   };
@@ -292,6 +293,11 @@ async function restoreVersion(userId, conversationId, { target, version }) {
   if (!loaded) {
     throw new SelectionEditError('the diagram is gone', 404);
   }
+  return { ref, loaded };
+}
+
+async function restoreVersion(userId, conversationId, { target, version }) {
+  const { ref, loaded } = await loadFence(userId, conversationId, target, 'restore');
   const { doc } = loaded;
   if (!Number.isInteger(version) || version < 1 || version >= doc.version) {
     throw new SelectionEditError(`no older version ${version} to restore`);
@@ -302,7 +308,7 @@ async function restoreVersion(userId, conversationId, { target, version }) {
     by: 'person',
     at: new Date().toISOString(),
     from: doc.version,
-    changed: mermaidChanged(doc.text, text),
+    changed: ref.type === 'mermaid' ? mermaidChanged(doc.text, text) : ['*'],
     restoredFrom: version,
   };
   const next = await storeVersion(userId, loaded, record);
@@ -310,4 +316,37 @@ async function restoreVersion(userId, conversationId, { target, version }) {
   return { target, version: next, restoredFrom: version };
 }
 
-module.exports = { applySelectionEdit, restoreVersion, SelectionEditError };
+/**
+ * The person's own edit of a fence (the svg editor's Save) as the next version, only on top of
+ * the version they edited: a model edit that landed meanwhile is never overwritten.
+ */
+async function saveContentVersion(userId, conversationId, { target, base_version, text }) {
+  const { ref, loaded } = await loadFence(userId, conversationId, target, 'save');
+  const { doc } = loaded;
+  if (base_version !== doc.version) {
+    throw new SelectionEditError(`${target} is at v${doc.version}, not v${base_version}`, 409);
+  }
+  if (typeof text !== 'string' || text.trim() === '' || text.length > 200_000) {
+    throw new SelectionEditError('text is required');
+  }
+  if (ref.type === 'svg') {
+    /* The same check a model edit gets: the saved source must still be an SVG. */
+    try {
+      loaded.type.apply(doc, [{ op: 'replace', text }], []);
+    } catch (error) {
+      throw new SelectionEditError(`the edit did not apply: ${error.message}`);
+    }
+  }
+  const record = {
+    text,
+    by: 'person',
+    at: new Date().toISOString(),
+    from: doc.version,
+    changed: ['*'],
+  };
+  const next = await storeVersion(userId, loaded, record);
+  await reanchorSelection(userId, conversationId, contentKey(ref), loaded, next, text);
+  return { target, version: next };
+}
+
+module.exports = { applySelectionEdit, restoreVersion, saveContentVersion, SelectionEditError };

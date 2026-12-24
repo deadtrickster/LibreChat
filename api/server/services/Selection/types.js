@@ -15,6 +15,12 @@ const {
   proposalKindLabel,
   proposalSelectable,
   reanchorMermaidRef,
+  SVG_OPS,
+  applySvgEdits,
+  describeSvgElement,
+  reanchorSvgPath,
+  svgFence,
+  svgHeading,
 } = require('librechat-data-provider');
 
 const types = new Map();
@@ -67,6 +73,52 @@ registerServerType('mermaid', {
     return { text: result.source, changed: result.changed, also: result.also };
   },
   reanchor: (ref, doc, label) => reanchorMermaidRef(ref, doc.text, doc.version, label),
+});
+
+/* ---------- svg: versions after v1 live in metadata.svgVersions["<part>:<block>"] ---------- */
+
+let svgWindow = null;
+/** jsdom's parser, made once: the svg type edits a DOM, here as in the page. */
+const svgParser = {
+  parse: (source) => {
+    svgWindow ??= new (require('jsdom').JSDOM)('').window;
+    return new svgWindow.DOMParser().parseFromString(source, 'image/svg+xml');
+  },
+  serialize: (node) => new svgWindow.XMLSerializer().serializeToString(node),
+};
+
+registerServerType('svg', {
+  ops: SVG_OPS,
+  load(message, container) {
+    const v1 = svgFence(messagePartText(message, container.part), container.block ?? 0);
+    if (v1 == null) {
+      return null;
+    }
+    const slot = mermaidSlot(container);
+    const stored = metaOf(message).svgVersions?.[slot];
+    const versions = Array.isArray(stored?.versions) ? stored.versions : [];
+    const latest = versions[versions.length - 1];
+    return {
+      type: 'svg',
+      container,
+      v1,
+      versions,
+      version: versions.length + 1,
+      text: latest?.text ?? v1,
+      withVersions: (next) => ({
+        ...metaOf(message),
+        svgVersions: { ...(metaOf(message).svgVersions ?? {}), [slot]: { versions: next } },
+      }),
+    };
+  },
+  heading: (doc) => svgHeading(doc.text, svgParser),
+  describe: (doc, entry) => describeSvgElement(doc.text, entry.ref.path, svgParser),
+  apply: (doc, edits) => {
+    const result = applySvgEdits(doc.text, edits, svgParser);
+    return { text: result.source, changed: result.changed };
+  },
+  reanchor: (ref, doc) =>
+    reanchorSvgPath(doc.text, ref.path, svgParser) ? { ...ref, version: doc.version } : 'stale',
 });
 
 /* ---------- proposals: versions after v1 live in metadata.proposals[id].versions ---------- */

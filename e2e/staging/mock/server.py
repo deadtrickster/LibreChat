@@ -839,6 +839,9 @@ def reply_plan(body):
     if "e2e-mermaid" in low:
         return None, mermaid_reply(), None
 
+    if "e2e-svg" in low:
+        return None, svg_reply(), None
+
     if "e2e-sequence" in low:
         return None, sequence_reply(), None
 
@@ -847,6 +850,19 @@ def reply_plan(body):
 
     snippet = " ".join(user.split())[:80]
     return None, f"Mock reply: {snippet}", None
+
+
+SVG_LOGO = (
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 120"><title>Shop logo</title>'
+    '<rect id="bg" x="0" y="0" width="240" height="120" fill="#f2efe6"/>'
+    '<circle id="sun" cx="60" cy="60" r="34" fill="#f5a623"/>'
+    '<text id="name" x="110" y="70" font-size="28" fill="#333">Alex shop</text></svg>'
+)
+
+
+def svg_reply():
+    """An svg fence the drawing card renders and the svg type selects and edits."""
+    return f"Here is the logo:\n\n```svg\n{SVG_LOGO}\n```\n"
 
 
 def chunk_text(text, size=12):

@@ -3265,6 +3265,13 @@ export const clearSelection = (conversationId: string): Promise<TSelection> =>
   request.delete(endpoints.selection(conversationId));
 
 /** The versions a message keeps of its diagrams and proposals, after an edit landed. */
+/** The person's own edit of a fence as its next version: `{ target, base_version, text }`. */
+export const saveSelectionVersion = (
+  conversationId: string,
+  body: { target: string; base_version: number; text: string },
+): Promise<{ target: string; version: number }> =>
+  request.post(`${endpoints.selection(conversationId)}/save`, body);
+
 export const putSelectionSettings = (
   conversationId: string,
   settings: { askEdits: boolean },

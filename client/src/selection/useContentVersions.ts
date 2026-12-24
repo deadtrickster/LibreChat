@@ -5,7 +5,7 @@
  */
 import { useCallback, useSyncExternalStore } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { QueryKeys, dataService, mermaidVersionsOf } from 'librechat-data-provider';
+import { QueryKeys, dataService, mermaidVersionsOf, svgVersionsOf } from 'librechat-data-provider';
 import type { QueryClient } from '@tanstack/react-query';
 import type { ContentVersion, TMessage } from 'librechat-data-provider';
 
@@ -61,6 +61,7 @@ export function useMermaidVersions(
   messageId: string | null | undefined,
   part: number,
   block: number,
+  versionsOf: typeof mermaidVersionsOf = mermaidVersionsOf,
 ): ContentVersion[] {
   const queryClient = useQueryClient();
   const read = useCallback(() => {
@@ -69,11 +70,11 @@ export function useMermaidVersions(
     }
     const messages = queryClient.getQueryData<TMessage[]>([QueryKeys.messages, conversationId]);
     const message = messages?.find((one) => one.messageId === messageId);
-    const cached = mermaidVersionsOf(message?.metadata, part, block);
-    const kept = mermaidVersionsOf(fetched.get(fetchedKey(conversationId, messageId)), part, block);
+    const cached = versionsOf(message?.metadata, part, block);
+    const kept = versionsOf(fetched.get(fetchedKey(conversationId, messageId)), part, block);
     const versions = kept.length > cached.length ? kept : cached;
     return versions.length > 0 ? versions : NONE;
-  }, [queryClient, conversationId, messageId, part, block]);
+  }, [queryClient, conversationId, messageId, part, block, versionsOf]);
   const subscribe = useCallback(
     (notify: () => void) => {
       listeners.add(notify);
@@ -86,4 +87,14 @@ export function useMermaidVersions(
     [queryClient],
   );
   return useSyncExternalStore(subscribe, read, read);
+}
+
+/** The same for an svg fence. */
+export function useSvgVersions(
+  conversationId: string | null | undefined,
+  messageId: string | null | undefined,
+  part: number,
+  block: number,
+): ContentVersion[] {
+  return useMermaidVersions(conversationId, messageId, part, block, svgVersionsOf);
 }

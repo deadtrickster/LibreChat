@@ -164,3 +164,4 @@ export * from './codeSetup';
 export * from './operatorEdit';
 export * from './proposalSelectable';
 export * from './imageSelection';
+export * from './svgSelectable';

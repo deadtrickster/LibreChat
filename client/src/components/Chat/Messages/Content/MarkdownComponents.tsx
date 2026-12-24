@@ -1,7 +1,14 @@
-import { PermissionTypes, Permissions } from 'librechat-data-provider';
-import { markdownElements, markdownPreviewElements } from '@librechat/chat/components';
-import type { MarkdownCodeBlockProps } from '@librechat/chat/react';
-import type { ElementType } from 'react';
+import SvgCard from '~/components/Messages/Content/Svg/SvgCard';
+import React, { memo, useMemo, useRef, useEffect } from 'react';
+import { strongDirection } from '@librechat/chat';
+import { PermissionTypes, Permissions, apiBaseUrl } from 'librechat-data-provider';
+import type { Element, ElementContent } from 'hast';
+import {
+  handleDoubleClick,
+  triggerDownload,
+  resolveInlineMedia,
+  toAbsoluteFilePath,
+} from '~/utils';
 import Mermaid, { MermaidErrorBoundary } from '~/components/Messages/Content/Mermaid';
 import CodeBlock from '~/components/Messages/Content/CodeBlock';
 import DrawioCard from '~/components/Messages/Content/Drawio';
@@ -51,11 +58,12 @@ export const code: React.ElementType = memo(function MarkdownCode({
   const isMermaid = lang === 'mermaid';
   const isDrawio = isDrawioLang(lang);
   const isProposal = lang === 'proposal';
+  const isSvg = lang === 'svg';
   const isSingleLine = isSingleLineCode(children);
 
   const { getNextIndex, getNextMermaidIndex, resetCounter } = useCodeBlockContext();
   const blockIndex = useRef(
-    getNextIndex(isMath || isMermaid || isDrawio || isProposal || isSingleLine),
+    getNextIndex(isMath || isMermaid || isDrawio || isProposal || isSvg || isSingleLine),
   ).current;
   /* Mermaid and draw.io fences do not consume a code-block index, so every one
    * of them in a message would otherwise share `blockIndex` and collapse onto a
@@ -80,6 +88,8 @@ export const code: React.ElementType = memo(function MarkdownCode({
     return <DrawioCard xml={content} />;
   } else if (isProposal) {
     return <ProposalCard text={fenceText(children)} meta={fenceMeta(node)} />;
+  } else if (isSvg) {
+    return <SvgCard source={fenceText(children).replace(/\n$/, '')} />;
   } else if (isSingleLine) {
     return (
       <code onDoubleClick={handleDoubleClick} className={className}>
@@ -116,6 +126,8 @@ export const codeNoExecution: React.ElementType = memo(function MarkdownCodeNoEx
     return <DrawioCard xml={content} />;
   } else if (lang === 'proposal') {
     return <ProposalCard text={fenceText(children)} meta={fenceMeta(node)} />;
+  } else if (lang === 'svg') {
+    return <SvgCard source={fenceText(children).replace(/\n$/, '')} />;
   } else if (isSingleLineCode(children)) {
     return (
       <code onDoubleClick={handleDoubleClick} className={className}>
