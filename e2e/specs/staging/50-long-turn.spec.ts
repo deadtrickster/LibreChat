@@ -28,7 +28,7 @@ const SHOTS =
   process.env.E2E_SHOTS_DIR ??
   (process.env.E2E_REPORT_DIR ? path.join(process.env.E2E_REPORT_DIR, 'screens') : '');
 const NOTICE_TEXT = 'the session is still working; the rest of this turn arrives in the chat';
-const PROVIDER_ERROR = 'The model provider could not complete this request';
+const PROVIDER_ERROR = 'could not answer this time';
 
 function shot(page: Page, testInfo: TestInfo, name: string) {
   const file = testInfo.outputPath(`${name}.png`);

@@ -37,32 +37,32 @@ const FAILURES: Failure[] = [
   {
     endpoint: 'Broke',
     model: 'broke-402',
-    copy: /Broke is out of balance \(status 402\)/,
+    copy: /Broke cannot answer right now: its account has run out of credit/,
     marker: '"type":"upstream_model_error","status":402,"reason":"out_of_balance"',
   },
   {
     endpoint: 'Broke',
     model: 'broke-401',
-    copy: /Broke refused the request's API key \(status 401\)/,
+    copy: /Broke cannot answer right now: its access key is not working/,
     marker: '"type":"upstream_model_error","status":401,"reason":"invalid_key"',
   },
   {
     endpoint: 'Broke',
     model: 'broke-429',
-    // LangChain classifies a 429 itself; that copy was already a person's sentence.
-    copy: /declined this request for exceeding a rate or spending limit/,
+    // LangChain classifies a 429 itself.
+    copy: /The model is busy right now/,
     marker: '"type":"model_rate_limit"',
   },
   {
     endpoint: 'Broke',
     model: 'broke-500',
-    copy: /Broke failed on its own side \(status 500\)/,
+    copy: /Broke is having trouble right now/,
     marker: '"type":"upstream_model_error","status":500,"reason":"provider_down"',
   },
   {
     endpoint: 'Dead',
     model: 'dead-chat',
-    copy: /Dead could not be reached/,
+    copy: /Cannot reach Dead right now/,
     marker: '"type":"upstream_model_error","reason":"unreachable"',
   },
 ];
