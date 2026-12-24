@@ -107,86 +107,248 @@ export function useColumns(
                 }
               }}
             />
-          );
-        },
-        cell: ({ row }) => (
-          <Checkbox
-            aria-label={localize('com_files_select_named', { 0: row.original.filename })}
-            checked={row.getIsSelected()}
-            onClick={(event) => {
-              shiftKeyRef.current = event.shiftKey;
-            }}
-            onKeyDown={(event) => {
-              if (event.key === ' ') {
-                shiftKeyRef.current = event.shiftKey;
-              }
-            }}
-            onCheckedChange={(value) => {
-              const isShift = shiftKeyRef.current;
-              shiftKeyRef.current = false;
-              if (onToggleRow) {
-                onToggleRow(row.index, row.id, !!value, isShift);
-              } else {
-                row.toggleSelected(!!value);
-              }
-            }}
-          />
-        ),
-      },
-      {
-        accessorKey: 'filename',
-        header: localize('com_ui_name'),
-        cell: ({ row }) => (
-          <Filename
-            file={row.original}
-            detail={
-              narrow
-                ? [updated(row.original), formatFileSize(row.original.bytes)]
-                    .filter(Boolean)
-                    .join(' · ')
-                : ''
-            }
-          />
-        ),
-      },
-      {
-        accessorKey: 'updatedAt',
-        header: localize('com_ui_sort_updated'),
-        size: 145,
-        cell: ({ row }) => updated(row.original),
-      },
-      {
-        accessorKey: 'bytes',
-        header: localize('com_ui_size'),
-        size: 100,
-        cell: ({ row }) => formatFileSize(row.original.bytes),
-      },
-      {
-        accessorKey: 'embedded',
-        header: localize('com_ui_tool_name_file_search'),
-        size: 120,
-        cell: ({ row }) => {
-          const { indexed, label } = indexState(row.original);
-          return <Chip tone={indexed ? 'success' : 'neutral'}>{localize(label)}</Chip>;
-        },
-      },
-      {
-        id: 'actions',
-        enableSorting: false,
-        header: () => (
-          <span className={narrow ? 'sr-only' : undefined}>{localize('com_files_actions')}</span>
-        ),
-      },
-      {
-        id: 'source',
-        accessorFn: (file) => fileLabel('source', file.source),
-        filterFn: 'equalsString',
-      },
-      {
-        id: 'context',
-        accessorFn: (file) => fileLabel('context', file.context),
-        filterFn: 'equalsString',
-      },
-    ];
-  }, [localize, i18n.language, narrow, onToggleRow, onToggleAll, hasNextPage]);
-}
+          }
+        />
+      );
+    },
+    cell: ({ row }) => {
+      const localize = useLocalize();
+      return (
+        <Checkbox
+          checked={row.getIsSelected()}
+          onCheckedChange={(value) => row.toggleSelected(!!value)}
+          aria-label={localize('com_ui_select_row')}
+          className="flex"
+        />
+      );
+    },
+    enableSorting: false,
+    enableHiding: false,
+  },
+  {
+    meta: {
+      size: '150px',
+    },
+    accessorKey: 'filename',
+    header: ({ column }) => {
+      const localize = useLocalize();
+      const sortState = column.getIsSorted();
+      let SortIcon = ArrowUpDown;
+      let ariaSort: 'ascending' | 'descending' | 'none' = 'none';
+      if (sortState === 'desc') {
+        SortIcon = ArrowDown;
+        ariaSort = 'descending';
+      } else if (sortState === 'asc') {
+        SortIcon = ArrowUp;
+        ariaSort = 'ascending';
+      }
+      return (
+        <TooltipAnchor
+          description={localize('com_ui_name_sort')}
+          side="top"
+          render={
+            <Button
+              variant="ghost"
+              className="touch:min-h-10 touch:min-w-10 px-2 py-0 text-xs max-md:px-1 sm:px-2 sm:py-2 sm:text-sm"
+              onClick={() => column.toggleSorting(column.getIsSorted() === 'asc')}
+              aria-sort={ariaSort}
+              aria-label={localize('com_ui_name_sort')}
+              aria-hidden="true"
+              aria-current={sortState ? 'true' : 'false'}
+            >
+              {localize('com_ui_name')}
+              <SortIcon className="ms-1 h-3 w-4 sm:ms-2 sm:h-4 sm:w-4" />
+            </Button>
+          }
+        />
+      );
+    },
+    cell: ({ row }) => {
+      const file = row.original;
+      if (file.type?.startsWith('image')) {
+        return (
+          <div className="flex min-w-0 gap-2">
+            <ImagePreview
+              url={file.filepath}
+              className="relative h-10 w-10 shrink-0 overflow-visible rounded-md"
+              source={file.source}
+            />
+            <span className="min-w-0 self-center truncate">{file.filename}</span>
+          </div>
+        );
+      }
+
+      const fileType = getFileType(file.type);
+      return (
+        <div className="flex min-w-0 gap-2">
+          {fileType && <FilePreview fileType={fileType} className="relative" file={file} />}
+          <span className="min-w-0 self-center truncate">{file.filename}</span>
+        </div>
+      );
+    },
+  },
+  {
+    accessorKey: 'updatedAt',
+    header: ({ column }) => {
+      const localize = useLocalize();
+      const sortState = column.getIsSorted();
+      let SortIcon = ArrowUpDown;
+      let ariaSort: 'ascending' | 'descending' | 'none' = 'none';
+      if (sortState === 'desc') {
+        SortIcon = ArrowDown;
+        ariaSort = 'descending';
+      } else if (sortState === 'asc') {
+        SortIcon = ArrowUp;
+        ariaSort = 'ascending';
+      }
+      return (
+        <TooltipAnchor
+          description={localize('com_ui_date_sort')}
+          side="top"
+          render={
+            <Button
+              variant="ghost"
+              onClick={() => column.toggleSorting(column.getIsSorted() === 'asc')}
+              className="touch:min-h-10 touch:min-w-10 px-2 py-0 text-xs max-md:px-1 sm:px-2 sm:py-2 sm:text-sm"
+              aria-sort={ariaSort}
+              aria-label={localize('com_ui_date_sort')}
+              aria-hidden="true"
+              aria-current={sortState ? 'true' : 'false'}
+            >
+              {localize('com_ui_date')}
+              <SortIcon className="ms-1 h-3 w-4 sm:ms-2 sm:h-4 sm:w-4" />
+            </Button>
+          }
+        />
+      );
+    },
+    cell: ({ row }) => {
+      const isSmallScreen = useMediaQuery('(max-width: 768px)');
+      return formatDate(row.original.updatedAt?.toString() ?? '', isSmallScreen);
+    },
+  },
+  {
+    accessorKey: 'filterSource',
+    header: ({ column }) => {
+      const localize = useLocalize();
+      return (
+        <SortFilterHeader
+          column={column}
+          title={localize('com_ui_storage')}
+          ariaLabel={localize('com_ui_storage_filter_sort')}
+          filters={{
+            Storage: Object.values(FileSources).filter(
+              (value) =>
+                value === FileSources.local ||
+                value === FileSources.openai ||
+                value === FileSources.azure,
+            ),
+          }}
+          valueMap={{
+            [FileSources.azure]: 'com_ui_azure',
+            [FileSources.openai]: 'com_ui_openai',
+            [FileSources.local]: 'com_ui_host',
+          }}
+        />
+      );
+    },
+    cell: ({ row }) => {
+      const localize = useLocalize();
+      const { source } = row.original;
+      if (source === FileSources.openai) {
+        return (
+          <div className="flex flex-wrap items-center gap-2">
+            <OpenAIMinimalIcon className="icon-sm" />
+            {'OpenAI'}
+          </div>
+        );
+      } else if (source === FileSources.azure) {
+        return (
+          <div className="flex flex-wrap items-center gap-2">
+            <AzureMinimalIcon className="icon-sm" />
+            {'Azure'}
+          </div>
+        );
+      }
+      return (
+        <div className="flex flex-wrap items-center gap-2">
+          <Database className="icon-sm" aria-hidden="true" />
+          {localize('com_ui_host')}
+        </div>
+      );
+    },
+  },
+  {
+    accessorKey: 'context',
+    header: ({ column }) => {
+      const localize = useLocalize();
+      return (
+        <SortFilterHeader
+          column={column}
+          title={localize('com_ui_context')}
+          ariaLabel={localize('com_ui_context_filter_sort')}
+          filters={{
+            Context: Object.values(FileContext).filter(
+              (value) => value === FileContext[value ?? ''],
+            ),
+          }}
+          valueMap={contextMap}
+        />
+      );
+    },
+    cell: ({ row }) => {
+      const { context } = row.original;
+      const localize = useLocalize();
+      return (
+        <div className="flex flex-wrap items-center gap-2">
+          {localize(contextMap[context ?? FileContext.unknown])}
+        </div>
+      );
+    },
+  },
+  {
+    accessorKey: 'bytes',
+    header: ({ column }) => {
+      const localize = useLocalize();
+      const sortState = column.getIsSorted();
+      let SortIcon = ArrowUpDown;
+      let ariaSort: 'ascending' | 'descending' | 'none' = 'none';
+      if (sortState === 'desc') {
+        SortIcon = ArrowDown;
+        ariaSort = 'descending';
+      } else if (sortState === 'asc') {
+        SortIcon = ArrowUp;
+        ariaSort = 'ascending';
+      }
+      return (
+        <TooltipAnchor
+          description={localize('com_ui_size_sort')}
+          side="top"
+          render={
+            <Button
+              variant="ghost"
+              className="touch:min-h-10 touch:min-w-10 px-2 py-0 text-xs max-md:px-1 sm:px-2 sm:py-2 sm:text-sm"
+              onClick={() => column.toggleSorting(column.getIsSorted() === 'asc')}
+              aria-sort={ariaSort}
+              aria-label={localize('com_ui_size_sort')}
+              aria-hidden="true"
+              aria-current={sortState ? 'true' : 'false'}
+            >
+              {localize('com_ui_size')}
+              <SortIcon className="ms-1 h-3 w-4 sm:ms-2 sm:h-4 sm:w-4" />
+            </Button>
+          }
+        />
+      );
+    },
+    cell: ({ row }) => {
+      const suffix = ' MB';
+      const value = Number((Number(row.original.bytes) / 1024 / 1024).toFixed(2));
+      if (value < 0.01) {
+        return '< 0.01 MB';
+      }
+
+      return `${value}${suffix}`;
+    },
+  },
+];

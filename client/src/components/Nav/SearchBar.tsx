@@ -29,17 +29,42 @@ const SearchBar = forwardRef((props: SearchBarProps, ref: React.Ref<HTMLDivEleme
   const getConversation = useGetConversation(0);
   const { newConversation: newConvo } = useNewConvo();
   const [search, setSearchState] = useRecoilState(store.search);
+  const urlQuery = useMemo(() => {
+    if (location.pathname !== '/search') {
+      return null;
+    }
+    const params = new URLSearchParams(location.search ?? '');
+    return params.has('q') ? (params.get('q') ?? '') : null;
+  }, [location.pathname, location.search]);
 
   /**
-   * Seeded from the stored query rather than blank. The field is mounted in
-   * two places — the list on a pointer device, the drawer's bottom bar on
-   * touch — so crossing the breakpoint mid-search destroys one instance and
-   * builds another. Starting empty would leave the results still filtered by a
-   * query the box no longer shows, with no clear affordance to undo it.
+   * Seeded from the URL's `?q=` and then the stored query rather than blank. The field is
+   * mounted in two places — the list on a pointer device, the drawer's bottom bar on
+   * touch — so crossing the breakpoint mid-search destroys one instance and builds
+   * another. Starting empty would leave the results still filtered by a query the box no
+   * longer shows, with no clear affordance to undo it.
    */
-  const [text, setText] = useState(() => search.query ?? '');
+  const [text, setText] = useState(() => urlQuery ?? search.query ?? '');
   const inputRef = useRef<HTMLInputElement>(null);
-  const [showClearIcon, setShowClearIcon] = useState(() => (search.query ?? '').length > 0);
+  const [showClearIcon, setShowClearIcon] = useState(
+    () => (urlQuery ?? search.query ?? '').length > 0,
+  );
+
+  useEffect(() => {
+    /** Typing publishes the query to the URL before the debounce commits; let that
+     *  pending keystroke win so the effect does not replace the debounce with a request per key. */
+    if (urlQuery == null || search.isTyping) {
+      return;
+    }
+    setText(urlQuery);
+    setShowClearIcon(urlQuery.length > 0);
+    setSearchState((prev) => {
+      if (prev.query === urlQuery && prev.debouncedQuery === urlQuery && !prev.isTyping) {
+        return prev;
+      }
+      return { ...prev, query: urlQuery, debouncedQuery: urlQuery, isTyping: false };
+    });
+  }, [urlQuery, search.isTyping, setSearchState]);
   const focusSearchAriaKey = useShortcutAriaKey('focusSearch');
   const shortcutDisplay = useShortcutDisplay('focusSearch');
 
@@ -167,8 +192,18 @@ const SearchBar = forwardRef((props: SearchBarProps, ref: React.Ref<HTMLDivEleme
       isTyping: true,
     }));
     debouncedSetDebouncedQuery(value);
-    if (value.length > 0 && location.pathname !== '/search') {
-      navigate('/search', { replace: true });
+    if (value.length > 0 || location.pathname === '/search') {
+      const params = new URLSearchParams(location.search ?? '');
+      if (value.length > 0) {
+        params.set('q', value);
+      } else {
+        params.delete('q');
+      }
+      const searchString = params.toString();
+      navigate(
+        { pathname: '/search', search: searchString ? `?${searchString}` : '' },
+        { replace: true },
+      );
     }
   };
 

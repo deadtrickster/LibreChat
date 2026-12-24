@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import type { Browser, Locator, Page } from '@playwright/test';
+import type { Browser, BrowserContext, Locator, Page } from '@playwright/test';
 import { apiAs, close, PASSWORD, startChat, USERS } from './helpers';
 import type { Session } from './helpers';
 import { checkReflow, shoot } from './reflow';
@@ -22,7 +22,11 @@ const THEMES = ['light', 'dark'] as const;
 type Theme = (typeof THEMES)[number];
 
 async function context(browser: Browser, width: number, height: number, theme: Theme) {
-  const ctx = await browser.newContext({ viewport: { width, height }, hasTouch: width < 768 });
+  const ctx = await browser.newContext({
+    viewport: { width, height },
+    hasTouch: width < 768,
+    serviceWorkers: 'block',
+  });
   await ctx.addInitScript(
     ({ nav, chosen }) => {
       localStorage.setItem('navVisible', nav);
@@ -33,8 +37,23 @@ async function context(browser: Browser, width: number, height: number, theme: T
   return ctx;
 }
 
-async function loggedIn(browser: Browser, width: number, height: number, theme: Theme) {
+async function mockFiles(ctx: BrowserContext) {
+  await ctx.route(/\/api\/files(?:\?.*)?$/, (route) =>
+    route.request().method() === 'GET' ? route.fulfill({ json: SAMPLE_FILES }) : route.continue(),
+  );
+}
+
+async function loggedIn(
+  browser: Browser,
+  width: number,
+  height: number,
+  theme: Theme,
+  files = false,
+) {
   const ctx = await context(browser, width, height, theme);
+  if (files) {
+    await mockFiles(ctx);
+  }
   const page = await ctx.newPage();
   await page.goto('/login');
   await page.getByLabel('Email').fill(USERS.alex.email);
@@ -93,6 +112,7 @@ const composer = (page: Page) => page.getByTestId('composer-surface').first();
 async function openPanel(page: Page, id: string, label: string) {
   await openSidebar(page);
   await choosePanel(page, id, label);
+  await settle(page);
 }
 
 /** Menus zoom in from 95%; measure them at rest. */
@@ -122,6 +142,103 @@ async function inviteDialog(page: Page) {
   await page.waitForTimeout(500);
 }
 
+const SAMPLE_FILES = [
+  {
+    _id: 'f1',
+    file_id: 'f1',
+    filename: 'design-notes.txt',
+    filepath: '/api/files/f1/design-notes.txt',
+    type: 'text/plain',
+    source: 'local',
+    context: 'message_attachment',
+    bytes: 48210,
+    updatedAt: '2026-12-20T10:00:00.000Z',
+    object: 'file',
+    usage: 0,
+  },
+  {
+    _id: 'f2',
+    file_id: 'f2',
+    filename: 'quarterly-report.csv',
+    filepath: '/api/files/f2/quarterly-report.csv',
+    type: 'text/csv',
+    source: 'openai',
+    context: 'assistants_output',
+    bytes: 1284000,
+    updatedAt: '2026-12-18T10:00:00.000Z',
+    object: 'file',
+    usage: 0,
+  },
+  {
+    _id: 'f3',
+    file_id: 'f3',
+    filename: 'project-brief.pdf',
+    filepath: '/api/files/f3/project-brief.pdf',
+    type: 'application/pdf',
+    source: 'azure',
+    context: 'assistants',
+    bytes: 8388608,
+    updatedAt: '2026-12-16T10:00:00.000Z',
+    object: 'file',
+    usage: 0,
+  },
+];
+
+async function myFilesWithRows(page: Page) {
+  await myFiles(page);
+  await expect(page.getByRole('dialog').getByText('design-notes.txt')).toBeVisible();
+}
+
+async function archivedDialog(page: Page) {
+  await accountMenu(page);
+  await page.getByRole('menuitem', { name: 'Archived chats' }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByRole('button', { name: 'Name', exact: true })).toBeVisible();
+  await settle(page);
+}
+
+async function promptsFilterMenu(page: Page) {
+  await openPanel(page, 'prompts', 'Prompts');
+  await page.locator('[aria-label="Filter Prompts"]').click();
+  await expect(page.getByRole('listbox')).toBeVisible();
+  await settle(page);
+}
+
+const marketplaceHeader = (page: Page) =>
+  page.locator('main[aria-labelledby="marketplace-heading"] > div').first();
+
+async function searchPrefill(page: Page) {
+  await searchEnabled(page);
+  await page.goto('/search?q=design');
+  const field = searchField(page);
+  await expect(field).toBeVisible();
+  await expect(field).toHaveValue('design');
+}
+
+async function searchOtherPanel(page: Page) {
+  await searchEnabled(page);
+  await page.goto('/search');
+  /** The drawer layout begins at the 768px max-width breakpoint, not below it. */
+  const phone = (page.viewportSize()?.width ?? 1440) <= 768;
+  if (!phone) {
+    const nav = page.getByTestId('nav-panel-prompts').filter({ visible: true }).first();
+    const open = page
+      .getByTestId('open-sidebar-button')
+      .or(page.getByTestId('header-open-sidebar-button'))
+      .filter({ visible: true })
+      .first();
+    await expect(nav.or(open).first()).toBeVisible();
+    if (!(await nav.isVisible().catch(() => false))) {
+      await open.click();
+      await page.waitForTimeout(400);
+    }
+    await expect(nav).toBeVisible();
+    await nav.click();
+  }
+  await expect(searchField(page)).toBeVisible();
+}
+
 const dialogClose = (page: Page) =>
   page.getByRole('dialog').getByRole('button', { name: 'Close', exact: true }).last();
 const mermaidTools = (page: Page) =>
@@ -148,6 +265,8 @@ type Row = {
   only?: 'phone' | 'wide';
   /** False inside a modal: the stop before the surface is behind the dialog's focus trap. */
   focus?: boolean;
+  /** Serve the sample file rows from the first request; the app loads them before the dialog opens. */
+  files?: boolean;
 };
 
 let chatId = '';
@@ -272,6 +391,74 @@ const ROWS: Row[] = [
     },
     surface: searchField,
   },
+  {
+    id: 'panel-prompts',
+    arrange: (page) => openPanel(page, 'prompts', 'Prompts'),
+    surface: (p) => p.locator('#prompts-panel'),
+  },
+  {
+    id: 'panel-memories',
+    arrange: (page) => openPanel(page, 'memories', 'Memories'),
+    surface: (p) => p.getByRole('region', { name: 'Memories' }),
+  },
+  {
+    id: 'panel-bookmarks',
+    arrange: (page) => openPanel(page, 'bookmarks', 'Bookmarks'),
+    surface: (p) => p.getByRole('region', { name: 'Bookmarks' }),
+  },
+  {
+    id: 'panel-mcp',
+    arrange: (page) => openPanel(page, 'mcp-builder', 'MCP Settings'),
+    surface: (p) => p.getByRole('region', { name: 'MCP Servers' }),
+  },
+  {
+    id: 'panel-skills',
+    arrange: (page) => openPanel(page, 'skills', 'Skills'),
+    surface: (p) => p.getByTestId('skills-panel'),
+  },
+  {
+    id: 'prompts-filter-menu',
+    arrange: promptsFilterMenu,
+    surface: (p) => p.getByRole('listbox'),
+    focus: false,
+  },
+  {
+    id: 'my-files',
+    files: true,
+    arrange: myFilesWithRows,
+    surface: (p) => p.getByRole('dialog'),
+    focus: false,
+  },
+  {
+    id: 'archived-chats',
+    arrange: archivedDialog,
+    surface: (p) => p.getByRole('dialog'),
+    focus: false,
+  },
+  {
+    id: 'invite-tabs',
+    arrange: inviteDialog,
+    surface: (p) => p.getByRole('radiogroup'),
+    focus: false,
+  },
+  {
+    id: 'marketplace-header',
+    arrange: async (page) => {
+      await page.goto('/agents');
+      await expect(marketplaceHeader(page)).toBeVisible();
+    },
+    surface: marketplaceHeader,
+  },
+  {
+    id: 'search-prefill',
+    arrange: searchPrefill,
+    surface: searchField,
+  },
+  {
+    id: 'search-other-panel',
+    arrange: searchOtherPanel,
+    surface: searchField,
+  },
 ];
 
 test.beforeAll(async ({ browser }) => {
@@ -308,7 +495,7 @@ for (const [width, height] of VIEWPORTS) {
             page = await ctx.newPage();
             await page.goto(row.anonymous);
           } else {
-            ({ ctx, page } = await loggedIn(browser, width, height, theme));
+            ({ ctx, page } = await loggedIn(browser, width, height, theme, row.files));
           }
           try {
             await row.arrange?.(page);
@@ -677,6 +864,292 @@ test.describe('fixes, round two', () => {
         ).toBeVisible();
         const b = await box(field);
         expect(b.x + b.width).toBeLessThanOrEqual(width);
+        await expect(page.getByTestId('nav-search-input').filter({ visible: true })).toHaveCount(1);
+      } finally {
+        await ctx.close();
+      }
+    }
+  });
+});
+
+test.describe('fixes, round three', () => {
+  const box = async (l: Locator) => {
+    const b = await l.boundingBox();
+    expect(b, 'the control is laid out').not.toBeNull();
+    return b!;
+  };
+  const atLeast40 = async (l: Locator, name: string) => {
+    const b = await box(l);
+    expect(b.width, `${name} width`).toBeGreaterThanOrEqual(40);
+    expect(b.height, `${name} height`).toBeGreaterThanOrEqual(40);
+  };
+  const tall40 = async (l: Locator, name: string) => {
+    expect((await box(l)).height, `${name} height`).toBeGreaterThanOrEqual(40);
+  };
+
+  test('side panel filters and toggles are 40px on a phone and compact with a mouse', async ({
+    browser,
+  }) => {
+    const panels = [
+      {
+        id: 'prompts',
+        label: 'Prompts',
+        input: '#prompts-filter',
+        toggle: 'Send prompts on select',
+        admin: true,
+      },
+      {
+        id: 'memories',
+        label: 'Memories',
+        input: '#memory-search',
+        toggle: 'Use memory',
+        admin: true,
+      },
+      { id: 'bookmarks', label: 'Bookmarks', input: '#bookmarks-filter', admin: false },
+      { id: 'mcp-builder', label: 'MCP Settings', input: '#mcp-filter', admin: true },
+      { id: 'skills', label: 'Skills', input: '#skills-filter', toggle: 'My Skills', admin: true },
+    ];
+    for (const [width, height, touch] of [
+      [390, 844, true],
+      [1440, 900, false],
+    ] as const) {
+      const { ctx, page } = await loggedIn(browser, width, height, 'light');
+      try {
+        for (const panel of panels) {
+          await page.goto('/c/new');
+          await openPanel(page, panel.id, panel.label);
+          const input = page.locator(panel.input);
+          await expect(input).toBeVisible();
+          const inputBox = await box(input);
+          if (touch) {
+            expect(inputBox.height, `${panel.label} filter`).toBeGreaterThanOrEqual(40);
+          } else {
+            expect(inputBox.height, `${panel.label} filter with a mouse`).toBeLessThan(40);
+          }
+          if (panel.toggle) {
+            const toggle = page
+              .getByRole('button', { name: panel.toggle })
+              .filter({ visible: true })
+              .first();
+            await expect(toggle).toBeVisible();
+            const toggleBox = await box(toggle);
+            if (touch) {
+              expect(toggleBox.height, `${panel.label} ${panel.toggle}`).toBeGreaterThanOrEqual(40);
+            } else {
+              expect(toggleBox.height, `${panel.label} ${panel.toggle} with a mouse`).toBeLessThan(
+                40,
+              );
+            }
+          }
+          if (panel.id === 'prompts') {
+            const trigger = page.locator('[aria-label="Filter Prompts"]');
+            await expect(trigger).toBeVisible();
+            if (touch) {
+              await atLeast40(trigger, 'prompts filter trigger');
+            } else {
+              const triggerBox = await box(trigger);
+              expect(triggerBox.width, 'prompts filter trigger with a mouse').toBeLessThan(40);
+              expect(triggerBox.height, 'prompts filter trigger with a mouse').toBeLessThan(40);
+            }
+          }
+          if (panel.admin) {
+            const admin = page
+              .getByRole('button', { name: 'Admin Settings' })
+              .filter({ visible: true })
+              .last();
+            await expect(admin).toBeVisible();
+            const adminBox = await box(admin);
+            if (touch) {
+              expect(adminBox.height, `${panel.label} Admin Settings`).toBeGreaterThanOrEqual(40);
+            } else {
+              expect(adminBox.height, `${panel.label} Admin Settings with a mouse`).toBeLessThan(
+                40,
+              );
+            }
+          }
+        }
+      } finally {
+        await ctx.close();
+      }
+    }
+  });
+
+  test('the prompts filter menu is 40px on a phone and compact with a mouse', async ({
+    browser,
+  }) => {
+    for (const [width, height, touch] of [
+      [390, 844, true],
+      [1440, 900, false],
+    ] as const) {
+      const { ctx, page } = await loggedIn(browser, width, height, 'light');
+      try {
+        await promptsFilterMenu(page);
+        const option = page.getByRole('option').first();
+        await expect(option).toBeVisible();
+        const optionBox = await box(option);
+        if (touch) {
+          expect(optionBox.height, 'prompts filter option').toBeGreaterThanOrEqual(40);
+        } else {
+          expect(optionBox.height, 'prompts filter option with a mouse').toBeLessThan(40);
+        }
+      } finally {
+        await ctx.close();
+      }
+    }
+  });
+
+  test('My Files keeps the Storage column inside the dialog and targets 40px on a phone', async ({
+    browser,
+  }) => {
+    for (const [width, height] of [
+      [320, 640],
+      [375, 667],
+      [390, 844],
+    ] as const) {
+      const { ctx, page } = await loggedIn(browser, width, height, 'light', true);
+      try {
+        await myFilesWithRows(page);
+        await atLeast40(page.getByRole('checkbox', { name: 'Select All' }), 'Select All');
+        await atLeast40(page.getByRole('checkbox', { name: 'Select row' }).first(), 'row checkbox');
+        const nameSort = page.locator('button[aria-label="Sort by Name"]');
+        const storageSort = page.locator('[aria-label="Filter and Sort by Storage"]');
+        await expect(nameSort).toBeVisible();
+        await expect(storageSort).toBeVisible();
+        await atLeast40(nameSort, 'Name sort header');
+        await tall40(storageSort, 'Storage sort header');
+        const storageBox = await box(storageSort);
+        const dialogBox = await box(page.getByRole('dialog'));
+        expect(storageBox.x, 'Storage header left').toBeGreaterThanOrEqual(dialogBox.x - 1);
+        expect(storageBox.x + storageBox.width, 'Storage header right').toBeLessThanOrEqual(
+          dialogBox.x + dialogBox.width + 1,
+        );
+        const row = page.getByRole('row').filter({ hasText: 'design-notes.txt' }).first();
+        expect((await box(row)).height, 'My Files row height').toBeLessThanOrEqual(64);
+        await expect(
+          page.locator('[aria-label="Filter and Sort by Context"]').filter({ visible: true }),
+        ).toHaveCount(0);
+      } finally {
+        await ctx.close();
+      }
+    }
+  });
+
+  test('My Files keeps its compact desktop density', async ({ browser }) => {
+    const { ctx, page } = await loggedIn(browser, 1440, 900, 'light', true);
+    try {
+      await myFilesWithRows(page);
+      const selectAll = await box(page.getByRole('checkbox', { name: 'Select All' }));
+      expect(selectAll.width, 'desktop Select All width').toBeLessThan(40);
+      expect(selectAll.height, 'desktop Select All height').toBeLessThan(40);
+      const nameSort = await box(page.locator('button[aria-label="Sort by Name"]'));
+      // The shared Button recipe already gives the Name header a 40px box; no taller than that.
+      expect(nameSort.height, 'desktop Name sort height').toBeLessThanOrEqual(40);
+      const storageSort = await box(page.locator('[aria-label="Filter and Sort by Storage"]'));
+      expect(storageSort.height, 'desktop Storage sort height').toBeLessThan(40);
+    } finally {
+      await ctx.close();
+    }
+  });
+
+  test('archived chats sort header is 40px on a phone and compact with a mouse', async ({
+    browser,
+  }) => {
+    for (const [width, height, touch] of [
+      [390, 844, true],
+      [1440, 900, false],
+    ] as const) {
+      const { ctx, page } = await loggedIn(browser, width, height, 'light');
+      try {
+        await archivedDialog(page);
+        const nameHeader = page
+          .getByRole('dialog')
+          .getByRole('button', { name: 'Name', exact: true });
+        if (touch) {
+          await atLeast40(nameHeader, 'archived Name header');
+        } else {
+          expect((await box(nameHeader)).height, 'archived Name header with a mouse').toBeLessThan(
+            40,
+          );
+        }
+      } finally {
+        await ctx.close();
+      }
+    }
+  });
+
+  test('invite tabs are 40px on a phone and 28px with a mouse', async ({ browser }) => {
+    for (const [width, height, touch] of [
+      [390, 844, true],
+      [1440, 900, false],
+    ] as const) {
+      const { ctx, page } = await loggedIn(browser, width, height, 'light');
+      try {
+        await inviteDialog(page);
+        const tab = page.getByRole('radio').first();
+        await expect(tab).toBeVisible();
+        const tabBox = await box(tab);
+        if (touch) {
+          expect(tabBox.height, 'invite tab').toBeGreaterThanOrEqual(40);
+        } else {
+          expect(tabBox.height, 'invite tab with a mouse').toBeLessThanOrEqual(30);
+        }
+      } finally {
+        await ctx.close();
+      }
+    }
+  });
+
+  test('marketplace sidebar and admin controls are 40px on a phone and 36px with a mouse', async ({
+    browser,
+  }) => {
+    for (const [width, height, touch] of [
+      [390, 844, true],
+      [1440, 900, false],
+    ] as const) {
+      const { ctx, page } = await loggedIn(browser, width, height, 'light');
+      try {
+        await page.goto('/agents');
+        await expect(marketplaceHeader(page)).toBeVisible();
+        const admin = page
+          .getByRole('button', { name: 'Admin Settings' })
+          .filter({ visible: true })
+          .first();
+        await expect(admin).toBeVisible();
+        const adminBox = await box(admin);
+        if (touch) {
+          await atLeast40(admin, 'marketplace Admin Settings');
+          const open = page.getByTestId('header-open-sidebar-button');
+          if (await open.isVisible().catch(() => false)) {
+            await atLeast40(open, 'marketplace open sidebar');
+          }
+        } else {
+          expect(adminBox.width, 'marketplace Admin Settings with a mouse').toBeLessThan(40);
+          expect(adminBox.height, 'marketplace Admin Settings with a mouse').toBeLessThan(40);
+        }
+      } finally {
+        await ctx.close();
+      }
+    }
+  });
+
+  test('search prefills from q, syncs typing into the URL, and stays visible off the conversations panel', async ({
+    browser,
+  }) => {
+    for (const [width, height] of [
+      [390, 844],
+      [1440, 900],
+    ] as const) {
+      const { ctx, page } = await loggedIn(browser, width, height, 'light');
+      try {
+        await searchEnabled(page);
+        await page.goto('/search?q=design&keep=1');
+        const field = searchField(page);
+        await expect(field).toBeVisible();
+        await expect(field).toHaveValue('design');
+        await field.fill('quarterly');
+        await expect(page).toHaveURL(/[?&]q=quarterly(?:&|$)/);
+        await expect(page).toHaveURL(/[?&]keep=1(?:&|$)/);
+        await searchOtherPanel(page);
         await expect(page.getByTestId('nav-search-input').filter({ visible: true })).toHaveCount(1);
       } finally {
         await ctx.close();

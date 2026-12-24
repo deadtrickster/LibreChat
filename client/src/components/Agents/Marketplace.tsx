@@ -145,13 +145,11 @@ const AgentMarketplace: React.FC<AgentMarketplaceProps> = ({ className = '' }) =
             {localize('com_agents_marketplace')}
           </h1>
           <div className="border-border-light shrink-0 border-b">
-            <div className="flex flex-wrap items-center gap-2 p-3">
-              {isSmallScreen && <OpenSidebar className="size-9 shrink-0 rounded-lg" />}
-              <SearchBar
-                value={searchQuery}
-                onSearch={handleSearch}
-                className="min-w-[min(100%,10rem)] flex-1"
-              />
+            <div className="flex items-center gap-2 p-3">
+              {isSmallScreen && (
+                <OpenSidebar className="touch:size-10 size-9 shrink-0 rounded-lg" />
+              )}
+              <SearchBar value={searchQuery} onSearch={handleSearch} className="min-w-0 flex-1" />
               <MarketplaceAdminSettings />
             </div>
             <div className="flex flex-wrap items-center gap-x-3 gap-y-2 px-3 pb-3">

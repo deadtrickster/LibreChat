@@ -1,4 +1,5 @@
 import React from 'react';
+import { useAtomValue } from 'jotai';
 import { useRecoilValue } from 'recoil';
 import { act, render, screen, fireEvent } from '@testing-library/react';
 import { useMessagesInfiniteQuery } from '~/data-provider';
@@ -94,13 +95,17 @@ jest.mock('~/components/Chat/Messages/SearchMessage', () => ({
 jest.mock('~/utils', () => ({ cn: (...a: unknown[]) => a.filter(Boolean).join(' ') }));
 jest.mock('jotai', () => ({
   ...jest.requireActual<typeof import('jotai')>('jotai'),
-  useAtomValue: () => 'text-base',
+  useAtomValue: jest.fn(),
 }));
 jest.mock('~/store/fontSize', () => ({ fontSizeAtom: {} }));
 
+import { DEFAULT_PANEL, activePanelAtom } from '~/Providers/ActivePanelContext';
+
 const mockUseRecoilValue = useRecoilValue as jest.Mock;
+const mockUseAtomValue = useAtomValue as jest.Mock;
 const mockDrawer = useDrawerViewport as jest.Mock;
 const mockUseQuery = useMessagesInfiniteQuery as jest.Mock;
+let activePanel = DEFAULT_PANEL;
 
 const searchState = (over: Record<string, unknown> = {}) => ({
   enabled: true,
@@ -125,7 +130,11 @@ const queryResult = (over: Record<string, unknown> = {}) => ({
 describe('Search route', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    activePanel = DEFAULT_PANEL;
     mockDrawer.mockReturnValue(false);
+    mockUseAtomValue.mockImplementation((atom: unknown) =>
+      atom === activePanelAtom ? activePanel : 'text-base',
+    );
   });
 
   /** The sidebar's field is the entry point; out of sight, the page carries one. */
@@ -142,6 +151,17 @@ describe('Search route', () => {
     render(<Search />);
     expect(screen.queryByTestId('nav-search-input') !== null).toBe(shown);
     expect(screen.getByText('row one')).toBeInTheDocument();
+  });
+
+  it('keeps a page field when the desktop sidebar is on another panel', () => {
+    mockDrawer.mockReturnValue(false);
+    mockUseRecoilValue.mockImplementation((atom: string) =>
+      atom === 'sidebar-atom' ? true : searchState(),
+    );
+    mockUseQuery.mockReturnValue(queryResult());
+    activePanel = 'prompts';
+    render(<Search />);
+    expect(screen.getByTestId('nav-search-input')).toBeInTheDocument();
   });
 
   it('shows no field when search is off', () => {

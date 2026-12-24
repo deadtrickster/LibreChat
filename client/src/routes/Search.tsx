@@ -21,6 +21,7 @@ import useDrawerViewport from '~/hooks/Nav/useDrawerViewport';
 import SearchBar from '~/components/Nav/SearchBar';
 import { useMessagesInfiniteQuery } from '~/data-provider';
 import { useFileMapContext } from '~/Providers';
+import { DEFAULT_PANEL, activePanelAtom } from '~/Providers/ActivePanelContext';
 import { fontSizeAtom } from '~/store/fontSize';
 import { cn } from '~/utils';
 import store from '~/store';
@@ -97,7 +98,11 @@ export default function Search() {
   const search = useRecoilValue(store.search);
   const isSmallScreen = useDrawerViewport();
   const sidebarExpanded = useRecoilValue(store.sidebarExpanded);
-  if (search.enabled !== true || (!isSmallScreen && sidebarExpanded)) {
+  const activePanel = useAtomValue(activePanelAtom);
+  /** The sidebar carries the field only on its chat-list panel; any other panel leaves
+   *  the page to carry it, so a search queried from Prompts or MCP still has its box. */
+  const sidebarHasSearch = !isSmallScreen && sidebarExpanded && activePanel === DEFAULT_PANEL;
+  if (search.enabled !== true || sidebarHasSearch) {
     return <SearchResults />;
   }
   return (

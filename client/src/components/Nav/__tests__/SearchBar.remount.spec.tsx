@@ -24,9 +24,12 @@ jest.mock('recoil', () => ({
   useRecoilState: () => [mockSearchState, mockSetSearchState],
 }));
 
+let mockLocation = { pathname: '/c/new', search: '' };
+const mockNavigate = jest.fn();
+
 jest.mock('react-router-dom', () => ({
-  useLocation: () => ({ pathname: '/c/new' }),
-  useNavigate: () => jest.fn(),
+  useLocation: () => mockLocation,
+  useNavigate: () => mockNavigate,
 }));
 
 const newQueryClient = () => ({ removeQueries: jest.fn(), invalidateQueries: jest.fn() });
@@ -79,6 +82,8 @@ describe('SearchBar across a breakpoint remount', () => {
     mockSearchState = initialState();
     mockQueryClient = newQueryClient();
     mockSetSearchState.mockClear();
+    mockNavigate.mockClear();
+    mockLocation = { pathname: '/c/new', search: '' };
   });
 
   describe('what the arriving instance shows', () => {
@@ -223,6 +228,41 @@ describe('SearchBar across a breakpoint remount', () => {
       unmount();
 
       expect(mockSearchState.debouncedQuery).toBe('');
+    });
+  });
+
+  describe('prefill from /search?q=', () => {
+    it('fills the field and the search state from the URL query', () => {
+      mockLocation = { pathname: '/search', search: '?q=from%20url' };
+
+      render(<SearchBar />);
+
+      expect(input().value).toBe('from url');
+      expect(screen.getByLabelText('com_ui_clear_search')).toBeEnabled();
+      expect(mockSearchState.query).toBe('from url');
+      expect(mockSearchState.debouncedQuery).toBe('from url');
+    });
+
+    it('prefers the URL query over a stale stored query on arrival', () => {
+      mockSearchState = { ...mockSearchState, query: 'stale', debouncedQuery: 'stale' };
+      mockLocation = { pathname: '/search', search: '?q=fresh' };
+
+      render(<SearchBar />);
+
+      expect(input().value).toBe('fresh');
+      expect(mockSearchState.query).toBe('fresh');
+    });
+
+    it('keeps the URL query in step while typing on the search route', () => {
+      mockLocation = { pathname: '/search', search: '?q=first' };
+
+      render(<SearchBar />);
+      type('second');
+
+      expect(mockNavigate).toHaveBeenLastCalledWith(
+        { pathname: '/search', search: '?q=second' },
+        { replace: true },
+      );
     });
   });
 

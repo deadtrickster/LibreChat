@@ -13,17 +13,21 @@ export default function AutoSendPrompt({ pressed, onPressedChange }: AutoSend) {
   const localize = useLocalize();
   const id = useId();
   return (
-    <TooltipAnchor
-      description={localize('com_nav_auto_send_prompts')}
-      side="bottom"
-      render={
-        <div className="flex shrink-0 items-center gap-2">
-          <span id={id} className="text-text-secondary text-sm whitespace-nowrap">
-            {localize('com_ui_auto_send')}
-          </span>
-          <Switch checked={pressed} onCheckedChange={onPressedChange} aria-labelledby={id} />
-        </div>
-      }
-    />
+    <Button
+      size="sm"
+      variant="outline"
+      onClick={() => handleCheckedChange(!autoSendPrompts)}
+      aria-label={localize('com_nav_auto_send_prompts')}
+      aria-pressed={autoSendPrompts}
+      className={cn(
+        'touch:h-10 relative h-9 w-full font-medium',
+        autoSendPrompts && 'bg-surface-hover hover:bg-surface-hover',
+      )}
+    >
+      {/* The button owns the state through `aria-pressed`; this is the mark, not a
+          second control inside it. */}
+      <CheckboxGlyph checked={autoSendPrompts} />
+      {localize('com_nav_auto_send_prompts')}
+    </Button>
   );
 }

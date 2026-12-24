@@ -70,7 +70,7 @@ import MinimalIcon from '~/components/Endpoints/MinimalIcon';
 import { cn } from '~/utils';
 
 const itemClassName =
-  'flex w-full cursor-pointer select-none items-center gap-2 rounded-lg px-2 py-2 text-sm text-text-primary outline-hidden data-[active-item]:bg-surface-hover md:py-1.5';
+  'flex w-full cursor-pointer select-none items-center gap-2 rounded-lg px-2 py-2 text-sm text-text-primary outline-hidden data-[active-item]:bg-surface-hover md:py-1.5 touch:min-h-10';
 
 /** A property row: name on the left, its current value on the right, submenu behind it. */
 const rowClassName = cn(itemClassName, 'aria-expanded:bg-surface-hover');
@@ -545,7 +545,7 @@ const FacetSearch = ({
             event.preventDefault();
             menu?.move(menu.first());
           }}
-          className="text-text-primary placeholder:text-text-tertiary w-full bg-transparent py-1 text-sm outline-hidden"
+          className="text-text-primary placeholder:text-text-tertiary touch:min-h-10 w-full bg-transparent py-1 text-sm outline-hidden"
         />
       </div>
     </div>
@@ -1042,7 +1042,7 @@ const ChatFilterMenu = ({
               'text-text-secondary cursor-pointer font-medium outline-hidden',
               'aria-disabled:hover:text-text-secondary aria-disabled:opacity-50',
               'theme-disabled:border-transparent theme-disabled:bg-transparent theme-disabled:hover:bg-transparent',
-              'data-[active-item]:bg-surface-hover data-[active-item]:text-text-primary',
+              'data-[active-item]:bg-surface-hover data-[active-item]:text-text-primary touch:min-h-10',
             )}
           >
             {localize('com_ui_reset')}

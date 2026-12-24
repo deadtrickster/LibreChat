@@ -1,5 +1,7 @@
-import { memo, useRef, useState, useEffect, useLayoutEffect, useCallback, useMemo } from 'react';
-import { Folder } from 'lucide-react';
+import { useRef, useState, useEffect, useCallback, useMemo } from 'react';
+import { useSetAtom } from 'jotai';
+import { filesFamily } from '@librechat/chat/react';
+import { FileContext } from 'librechat-data-provider';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { flexRender, useReactTable, getCoreRowModel } from '@tanstack/react-table';
 import {
@@ -77,55 +79,31 @@ function focusRowControl(container: HTMLElement | null, rowIndex: number, col?: 
   return true;
 }
 
-const FilesGrid = memo(function FilesGrid({
-  data,
-  total,
-  hasActiveFilters,
-  sortBy,
-  sortOrder,
-  hasNextPage,
-  isLoading,
-  isFetching,
-  isFetchingNextPage,
-  isError,
-  onFetchNextPage,
-  onRetry,
-  pagesLoaded,
-  isSmallScreen,
-  rowSelection,
-  onRowSelectionChange,
-  onToggleRow,
-  onToggleAll,
-  onDelete,
-  isDeleting,
-  scrollRef,
-  pendingFocusRef,
-  rowsRef,
-}: {
-  data: TFile[];
-  total?: number;
-  hasActiveFilters: boolean;
-  sortBy: FileListSortBy;
-  sortOrder: FileListSortOrder;
-  hasNextPage: boolean;
-  isLoading: boolean;
-  isFetching: boolean;
-  isFetchingNextPage: boolean;
-  isError: boolean;
-  onFetchNextPage: () => void;
-  onRetry: () => void;
-  pagesLoaded: number;
-  isSmallScreen: boolean;
-  rowSelection: RowSelectionState;
-  onRowSelectionChange: (updater: Updater<RowSelectionState>) => void;
-  onToggleRow: RowToggleHandler;
-  onToggleAll: (checked: boolean) => void;
-  onDelete: (files: TFile[]) => Promise<void>;
-  isDeleting: boolean;
-  scrollRef: React.RefObject<HTMLDivElement>;
-  pendingFocusRef: React.MutableRefObject<{ index: number; col?: string } | null>;
-  rowsRef: React.MutableRefObject<Array<{ id: string }>>;
-}) {
+/** Explicit header widths keep the phone table inside its dialog without horizontal cut. */
+const PHONE_COLUMN_WIDTHS: Record<string, number> = {
+  select: 40,
+  updatedAt: 68,
+  filterSource: 104,
+  context: 120,
+  bytes: 88,
+};
+
+const contextMap: Record<string, TranslationKeys> = {
+  [FileContext.filename]: 'com_ui_name',
+  [FileContext.updatedAt]: 'com_ui_date',
+  [FileContext.filterSource]: 'com_ui_storage',
+  [FileContext.context]: 'com_ui_context',
+  [FileContext.bytes]: 'com_ui_size',
+};
+
+type Style = {
+  width?: number | string;
+  maxWidth?: number | string;
+  minWidth?: number | string;
+  zIndex?: number;
+};
+
+export default function DataTable<TData, TValue>({ columns, data }: DataTableProps<TData, TValue>) {
   const localize = useLocalize();
   const sorting = useMemo<SortingState>(
     () => [{ id: sortBy, desc: sortOrder === 'desc' }],
@@ -144,7 +122,29 @@ const FilesGrid = memo(function FilesGrid({
     [isSmallScreen, showIndex],
   );
 
-  const columns = useColumns(isSmallScreen, onToggleRow, onToggleAll, hasNextPage);
+  const [rowSelection, setRowSelection] = useState({});
+  const [sorting, setSorting] = useState<SortingState>([]);
+  const isSmallScreen = useMediaQuery('(max-width: 768px)');
+  const isPhone = useMediaQuery('(max-width: 767px)');
+  const isNarrowPhone = useMediaQuery('(max-width: 359px)');
+  const [columnFilters, setColumnFilters] = useState<ColumnFiltersState>([]);
+  const [columnVisibility, setColumnVisibility] = useState<VisibilityState>({});
+  /** The phone keeps the columns a thumb needs: Name, Storage and (when it fits) Date. */
+  const defaultHiddenColumns = useMemo<VisibilityState>(() => {
+    if (!isPhone) {
+      return {};
+    }
+    const hidden: VisibilityState = { context: false, bytes: false };
+    if (isNarrowPhone) {
+      hidden.updatedAt = false;
+    }
+    return hidden;
+  }, [isPhone, isNarrowPhone]);
+  const effectiveColumnVisibility = useMemo(
+    () => ({ ...defaultHiddenColumns, ...columnVisibility }),
+    [defaultHiddenColumns, columnVisibility],
+  );
+  const scrollRef = useRef<HTMLDivElement>(null);
 
   const table = useReactTable({
     getRowId: getFileRowId,
@@ -158,7 +158,8 @@ const FilesGrid = memo(function FilesGrid({
     onRowSelectionChange,
     state: {
       sorting,
-      columnVisibility,
+      columnFilters,
+      columnVisibility: effectiveColumnVisibility,
       rowSelection,
     },
   });
@@ -263,6 +264,12 @@ const FilesGrid = memo(function FilesGrid({
       ? rowVirtualizer.getTotalSize() - (virtualRows[virtualRows.length - 1]?.end ?? 0)
       : 0;
   const visibleColumnCount = table.getVisibleLeafColumns().length;
+  const widthFor = (columnId: string, size: number) => {
+    if (isPhone) {
+      return PHONE_COLUMN_WIDTHS[columnId] ?? (size === Number.MAX_SAFE_INTEGER ? 'auto' : size);
+    }
+    return size === Number.MAX_SAFE_INTEGER ? 'auto' : size;
+  };
 
   let ariaRowCount: number | undefined;
   if (rows.length > 0) {
@@ -323,103 +330,34 @@ const FilesGrid = memo(function FilesGrid({
         ref={scrollRef}
         className="[container-type:inline-size] relative grid h-full max-h-[calc(100vh-20rem)] min-h-[calc(100vh-20rem)] w-full flex-1 overflow-hidden overflow-x-auto overflow-y-auto rounded-md"
       >
-        {!showTableContent ? (
-          <Loading />
-        ) : (
-          <>
-            {/* Unwrapped: this div is the scroller the virtualizer observes, so the table
-                must not add its own scrolling wrapper inside it. */}
-            <Table
-              unwrapped
-              separated
-              aria-rowcount={ariaRowCount}
-              className={cn('w-full table-fixed', rows.length === 0 && 'h-full')}
-            >
-              <TableHeader ref={headerRef} sticky>
-                {table.getHeaderGroups().map((headerGroup) => (
-                  <TableRow key={headerGroup.id} aria-rowindex={1} interactive={false}>
-                    {headerGroup.headers.map((header) => (
-                      <TableHead
-                        key={header.id}
-                        aria-sort={sortLabels[header.column.getIsSorted() || 'none']}
-                        size="sm"
-                        className="whitespace-nowrap"
-                        style={{
-                          width: columnWidth(header.column.id, header.getSize(), isSmallScreen),
-                        }}
-                      >
-                        {header.isPlaceholder
-                          ? null
-                          : flexRender(header.column.columnDef.header, header.getContext())}
-                      </TableHead>
-                    ))}
-                  </TableRow>
-                ))}
-              </TableHeader>
-              <TableBody
-                className="w-full"
-                onKeyDown={handleBodyKeyDown}
-                onMouseDown={() => {
-                  pendingFocusRef.current = null;
-                }}
-              >
-                {rows.length > 0 ? (
-                  <>
-                    {paddingTop > 0 && (
-                      <tr aria-hidden="true">
-                        <td colSpan={visibleColumnCount} style={{ height: paddingTop }} />
-                      </tr>
-                    )}
-                    {virtualRows.map((virtualRow) => {
-                      const row = rows[virtualRow.index];
-                      if (!row) {
-                        return null;
-                      }
-                      return (
-                        <TableRow
-                          selectable
-                          key={virtualRow.key}
-                          ref={rowVirtualizer.measureElement}
-                          data-index={virtualRow.index}
-                          aria-rowindex={virtualRow.index + 2}
-                          data-state={row.getIsSelected() && 'selected'}
-                        >
-                          {row.getVisibleCells().map((cell) => (
-                            <TableCell
-                              key={cell.id}
-                              data-col={cell.column.id}
-                              size="compact"
-                              className={cn(
-                                cell.column.id === 'select'
-                                  ? 'overflow-visible'
-                                  : 'overflow-hidden',
-                              )}
-                            >
-                              {cell.column.id === 'actions' ? (
-                                <Actions
-                                  file={row.original}
-                                  onDelete={onDelete}
-                                  deleting={isDeleting}
-                                />
-                              ) : (
-                                flexRender(cell.column.columnDef.cell, cell.getContext())
-                              )}
-                            </TableCell>
-                          ))}
-                        </TableRow>
-                      );
-                    })}
-                    {paddingBottom > 0 && (
-                      <tr aria-hidden="true">
-                        <td colSpan={visibleColumnCount} style={{ height: paddingBottom }} />
-                      </tr>
-                    )}
-                  </>
-                ) : (
-                  <TableRow interactive={false}>
-                    <TableCell
-                      colSpan={visibleColumnCount}
-                      className="h-full text-center align-middle"
+        {/* Unwrapped: this div is the scroller the virtualizer observes, so the table
+            must not add its own scrolling wrapper inside it. */}
+        <Table
+          unwrapped
+          aria-rowcount={rows.length > 0 ? rows.length + 1 : undefined}
+          className="w-full min-w-[18.75rem] border-separate border-spacing-0 self-start max-md:min-w-0 max-md:table-fixed"
+        >
+          <TableHeader sticky>
+            {table.getHeaderGroups().map((headerGroup) => (
+              <TableRow key={headerGroup.id} aria-rowindex={1}>
+                {headerGroup.headers.map((header) => {
+                  if (!header.column.getIsVisible()) {
+                    return null;
+                  }
+                  const size = header.getSize();
+                  const style: Style = {
+                    width: widthFor(header.column.id, size),
+                  };
+
+                  return (
+                    <TableHead
+                      key={header.id}
+                      size="sm"
+                      className={cn(
+                        'px-2 whitespace-nowrap sm:px-4',
+                        header.column.id === 'select' ? 'max-md:px-0' : 'max-md:px-1',
+                      )}
+                      style={{ ...style }}
                     >
                       <EmptyState
                         icon={Folder}
@@ -448,7 +386,7 @@ const FilesGrid = memo(function FilesGrid({
                       {row.getVisibleCells().map((cell) => {
                         const size = cell.column.getSize();
                         const style: Style = {
-                          width: size === Number.MAX_SAFE_INTEGER ? 'auto' : size,
+                          width: widthFor(cell.column.id, size),
                         };
 
                         return (
@@ -457,7 +395,9 @@ const FilesGrid = memo(function FilesGrid({
                             size="compact"
                             className={cn(
                               'px-2 text-xs sm:px-4 sm:text-sm [tr[data-disabled=true]_&]:opacity-50',
-                              cell.column.id === 'select' ? 'overflow-visible' : 'overflow-x-auto',
+                              cell.column.id === 'select'
+                                ? 'overflow-visible max-md:px-0'
+                                : 'overflow-x-auto max-md:px-1',
                             )}
                             style={style}
                           >
@@ -476,7 +416,7 @@ const FilesGrid = memo(function FilesGrid({
               </>
             ) : (
               <TableRow>
-                <TableCell colSpan={columns.length} className="h-24">
+                <TableCell colSpan={visibleColumnCount} className="h-24">
                   {/* The table can be wider than the scroller; the message stays in view. */}
                   <div className="sticky start-0 -mx-4 w-[100cqw] text-center">
                     {localize('com_files_no_results')}
