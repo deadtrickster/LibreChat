@@ -894,6 +894,9 @@ def reply_plan(body):
     if "e2e-mermaid" in low:
         return None, mermaid_reply(), None
 
+    if "e2e-scad" in low:
+        return None, SCAD_REPLY, None
+
     if "e2e-think-md" in low:
         return THINK_MD, "Reasoned answer: 42.", None
 
@@ -917,6 +920,12 @@ THINK_MD = (
     "2. Answer with *one line* only.\n"
 )
 THINK_SLOW_DELAY = 0.25
+
+# `e2e-scad`: OpenSCAD under both fence names, so the highlighter's grammar and alias show.
+SCAD_REPLY = (
+    "A box:\n\n```scad\nmodule box(size = 10) {\n  cube([size, size, size / 2]);\n}\nbox();\n```\n\n"
+    "And a ring:\n\n```openscad\ndifference() {\n  cylinder(h = 2, r = 10, $fn = 64);\n  cylinder(h = 2, r = 8);\n}\n```\n"
+)
 
 
 def chunk_text(text, size=12):
