@@ -528,7 +528,11 @@ async function settleMediaStl(page: Page) {
   await page.waitForTimeout(1_500);
 }
 
-/** The rows a recovered turn reads back: prose, a monitor finding, a room message with a quote. */
+/**
+ * The rows a recovered turn reads back: prose, a monitor finding, a room message with a quote, a
+ * held digest of two from a long room and a long seat. The mock answers them in head-api stack
+ * 11's shape (`of`, `messages`), so each message is its own labelled line.
+ */
 const NOTES_HISTORY = () => {
   const now = Date.now();
   const turn = 't-notes-reflow#0';
@@ -545,14 +549,23 @@ const NOTES_HISTORY = () => {
     row(
       2,
       'notice',
-      `[monitor] beyond the ask: wrote /tmp/spill/${'scroll-shots-'.repeat(8)}.js outside the worktree; wrote /tmp/spill/wheel-test.js outside the worktree, and 3 more`,
+      `[monitor] beyond the ask: wrote /home/alex/.cache/letibot/gc/box1/s-1797541287947235456/tmp/spill/${'scroll-shots-'.repeat(8)}.js outside the worktree; wrote /home/alex/projects/app/web/wheel-test.js, and 3 more`,
     ),
     row(
       3,
       'notice',
       `#7448 [host] from letibot@staging (external) to all, evidence 24f7b60c0, announce\n> ${prose(BODY_200, 200)}`,
     ),
-    row(4, 'assistant', 'Standing by.'),
+    row(
+      4,
+      'notice',
+      [
+        '[meanwhile] 2 room messages while you were idle:',
+        `#7449 [${ROOM_LONG_ID}] from ${LONG_SEAT} (external) to all, passing by\n> the gate is green`,
+        '#7450 [host] from letibot@staging (external) to all, announce\n> stack 11 deployed',
+      ].join('\n\n'),
+    ),
+    row(5, 'assistant', 'Standing by.'),
   ];
 };
 
@@ -1536,12 +1549,36 @@ const FEATURES: Feature[] = [
     chat: 'notes',
     live: true,
     cards: {},
+    before: seedWorkspace,
+    fold: true,
     surface: (page) =>
       page
         .getByTestId('letibot-message')
         .filter({ has: page.locator('[data-note="true"]') })
         .last(),
     layers: chatLayers,
+  },
+  {
+    // The composer's ring on a letibot chat, open: head-api's figures and the session's /compact.
+    id: 'context-ring',
+    chat: 'notes',
+    live: true,
+    cards: {},
+    before: async (mock) => {
+      const shaped = await mock.post('/_mock/head/status', {
+        data: {
+          [DEFAULT_SEATS[0]]: { state: 'idle', resident: 424_000, window: 524_288, cached_pct: 99 },
+        },
+      });
+      expect(shaped.ok(), `shape status: ${shaped.status()}`).toBeTruthy();
+    },
+    arrange: async (page) => {
+      await page.getByTestId('token-usage').click();
+      await expect(page.getByTestId('letibot-compact')).toBeVisible({ timeout: 15_000 });
+    },
+    surface: (page) => page.getByTestId('token-usage-card'),
+    layers: (page) => [header(page), island(page), dock(page)],
+    fold: true,
   },
   {
     id: 'tool-payload',
