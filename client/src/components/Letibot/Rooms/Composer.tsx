@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { ClipboardEvent, DragEvent, FormEvent, KeyboardEvent } from 'react';
-import { ImagePlus, Loader2, X } from 'lucide-react';
+import { ImagePlus, Loader2, SendHorizontal, X } from 'lucide-react';
 import { cn, disabledInkClasses } from '@librechat/client';
 import { useLocalize } from '~/hooks';
 import {
@@ -14,6 +14,8 @@ import {
 } from '~/data-provider/Letibot/rooms';
 import type { LetibotRoomAttachment } from '~/data-provider/Letibot/rooms';
 import { roomReady } from './pictureModel';
+import { emojiSuggestions, shortcodeAtCaret } from './emoji';
+import { shortName } from './timeline';
 
 /** How tall the room's box may grow before it scrolls: about eight lines of text. */
 const ROOM_INPUT_MAX_PX = 176;
@@ -65,6 +67,10 @@ export default function RoomComposer({
 }) {
   const localize = useLocalize();
   const [text, setText] = useState('');
+  /* Where the caret is, so a `:code` being typed can be offered as its emoji. */
+  const [caret, setCaret] = useState(0);
+  const [pick, setPick] = useState(0);
+  const [dismissed, setDismissed] = useState<number | null>(null);
   /* The box grows with what is typed, up to about eight lines, then scrolls. */
   const input = useRef<HTMLTextAreaElement | null>(null);
   useLayoutEffect(() => {
@@ -73,7 +79,10 @@ export default function RoomComposer({
       return;
     }
     el.style.height = 'auto';
-    el.style.height = `${Math.min(el.scrollHeight + 2, ROOM_INPUT_MAX_PX)}px`;
+    /* Empty, the box is one line: a long placeholder wraps but is not something to make room for. */
+    if (text !== '') {
+      el.style.height = `${Math.min(el.scrollHeight + 2, ROOM_INPUT_MAX_PX)}px`;
+    }
   }, [text]);
   const [pending, setPending] = useState<Pending[]>([]);
   const [notice, setNotice] = useState<string | null>(null);
@@ -90,9 +99,30 @@ export default function RoomComposer({
     [],
   );
 
+  const typing = shortcodeAtCaret(text, caret);
+  const suggestions =
+    typing != null && typing.start !== dismissed ? emojiSuggestions(typing.query) : [];
+  const choose = (emoji: string) => {
+    if (typing == null) {
+      return;
+    }
+    const next = `${text.slice(0, typing.start)}${emoji} ${text.slice(caret)}`;
+    const at = typing.start + emoji.length + 1;
+    setText(next);
+    setCaret(at);
+    setPick(0);
+    requestAnimationFrame(() => {
+      const el = input.current;
+      if (el != null) {
+        el.focus();
+        el.setSelectionRange(at, at);
+      }
+    });
+  };
+
   const placeholder =
     to != null
-      ? localize('com_ui_letibot_rooms_dm_placeholder', { seat: to })
+      ? localize('com_ui_letibot_rooms_dm_placeholder', { seat: shortName(to) })
       : localize('com_ui_letibot_rooms_placeholder');
   const bytes = roomTextBytes(text);
   const tooLong = roomTextRefusal(text);
@@ -175,6 +205,24 @@ export default function RoomComposer({
 
   /** Enter says it, Shift+Enter makes a new line — the same keys the TUI's room pane uses. */
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (suggestions.length > 0) {
+      if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+        event.preventDefault();
+        const step = event.key === 'ArrowDown' ? 1 : -1;
+        setPick((at) => (at + step + suggestions.length) % suggestions.length);
+        return;
+      }
+      if ((event.key === 'Enter' && !event.shiftKey) || event.key === 'Tab') {
+        event.preventDefault();
+        choose(suggestions[Math.min(pick, suggestions.length - 1)].emoji);
+        return;
+      }
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        setDismissed(typing?.start ?? null);
+        return;
+      }
+    }
     if (event.key === 'Enter' && !event.shiftKey) {
       event.preventDefault();
       submit(event);
@@ -223,7 +271,7 @@ export default function RoomComposer({
       onDragLeave={() => setDragging(false)}
       onDrop={onDrop}
       className={cn(
-        'border-border-light relative shrink-0 space-y-1 border-t p-2',
+        'border-border-light relative shrink-0 space-y-1.5 border-t px-2 py-2',
         dragging && 'bg-surface-secondary',
       )}
     >
@@ -298,21 +346,6 @@ export default function RoomComposer({
           {notice}
         </p>
       )}
-      <label className="sr-only" htmlFor={`letibot-room-input-${room}`}>
-        {placeholder}
-      </label>
-      <textarea
-        id={`letibot-room-input-${room}`}
-        ref={input}
-        data-testid="letibot-room-input"
-        rows={2}
-        value={text}
-        placeholder={placeholder}
-        onChange={(event) => setText(event.target.value)}
-        onKeyDown={onKeyDown}
-        onPaste={onPaste}
-        className="border-border-medium bg-surface-primary text-text-primary focus:border-border-medium placeholder:text-text-secondary w-full resize-none overflow-y-auto rounded-lg border px-2 py-1.5 text-sm outline-none"
-      />
       {tooLong != null && (
         <p
           data-testid="letibot-room-refusal"
@@ -331,41 +364,94 @@ export default function RoomComposer({
           {failure.message !== '' ? failure.message : localize('com_ui_letibot_rooms_post_failed')}
         </p>
       )}
-      <div className="flex items-center justify-between gap-2">
-        <div className="flex min-w-0 items-center gap-1">
-          {/* No `capture`: a phone offers the camera and the gallery both. */}
-          <input
-            ref={picker}
-            type="file"
-            accept="image/*"
-            multiple
-            hidden
-            data-testid="letibot-room-file"
+      {suggestions.length > 0 && (
+        <ul
+          id={`letibot-room-emoji-${room}`}
+          role="listbox"
+          data-testid="letibot-room-emoji"
+          aria-label={localize('com_ui_letibot_rooms_emoji')}
+          className="border-border-light bg-surface-primary flex flex-wrap gap-1 rounded-lg border p-1 shadow-sm"
+        >
+          {suggestions.map((s, index) => (
+            <li key={s.code} role="option" aria-selected={index === pick}>
+              <button
+                type="button"
+                data-testid="letibot-room-emoji-option"
+                data-code={s.code}
+                tabIndex={-1}
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={() => choose(s.emoji)}
+                className={cn(
+                  'hover:bg-surface-hover inline-flex min-h-10 items-center gap-1 rounded-md px-2 text-xs',
+                  index === pick && 'bg-surface-hover',
+                )}
+              >
+                <span className="text-base leading-none">{s.emoji}</span>
+                <span className="text-text-secondary">:{s.code}:</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <label className="sr-only" htmlFor={`letibot-room-input-${room}`}>
+        {placeholder}
+      </label>
+      <div className="flex items-end gap-1.5">
+        {/* No `capture`: a phone offers the camera and the gallery both. */}
+        <input
+          ref={picker}
+          type="file"
+          accept="image/*"
+          multiple
+          hidden
+          data-testid="letibot-room-file"
+          onChange={(event) => {
+            add(picturesOf(event.target.files));
+            event.target.value = '';
+          }}
+        />
+        <button
+          type="button"
+          data-testid="letibot-room-attach"
+          onClick={() => picker.current?.click()}
+          disabled={pending.length >= MAX_ROOM_ATTACHMENTS}
+          aria-label={localize('com_ui_letibot_rooms_attach')}
+          title={localize('com_ui_letibot_rooms_attach')}
+          className={cn(
+            'text-text-secondary hover:bg-surface-hover hover:text-text-primary focus-visible:ring-text-primary inline-flex size-10 shrink-0 items-center justify-center rounded-full outline-hidden focus-visible:ring-2',
+            disabledInkClasses,
+          )}
+        >
+          <ImagePlus className="size-4" aria-hidden="true" />
+        </button>
+        <div className="relative min-w-0 flex-1">
+          <textarea
+            id={`letibot-room-input-${room}`}
+            ref={input}
+            data-testid="letibot-room-input"
+            rows={1}
+            value={text}
+            placeholder={placeholder}
+            aria-autocomplete="list"
+            aria-controls={suggestions.length > 0 ? `letibot-room-emoji-${room}` : undefined}
             onChange={(event) => {
-              add(picturesOf(event.target.files));
-              event.target.value = '';
+              setText(event.target.value);
+              setCaret(event.target.selectionStart ?? event.target.value.length);
+              setPick(0);
             }}
+            onSelect={(event) => setCaret(event.currentTarget.selectionStart ?? 0)}
+            onKeyDown={onKeyDown}
+            onPaste={onPaste}
+            className="border-border-medium bg-surface-primary text-text-primary focus:border-border-heavy placeholder:text-text-secondary block min-h-10 w-full resize-none overflow-y-auto rounded-3xl border px-3 py-2 text-sm leading-5 outline-none placeholder:truncate"
           />
-          <button
-            type="button"
-            data-testid="letibot-room-attach"
-            onClick={() => picker.current?.click()}
-            disabled={pending.length >= MAX_ROOM_ATTACHMENTS}
-            aria-label={localize('com_ui_letibot_rooms_attach')}
-            title={localize('com_ui_letibot_rooms_attach')}
-            className={cn(
-              'text-text-secondary hover:bg-surface-hover hover:text-text-primary focus-visible:ring-text-primary inline-flex min-h-10 min-w-10 shrink-0 items-center justify-center rounded-lg outline-hidden focus-visible:ring-2',
-              disabledInkClasses,
-            )}
-          >
-            <ImagePlus className="size-4" aria-hidden="true" />
-          </button>
-          <span
-            data-testid="letibot-room-count"
-            className="text-text-secondary truncate text-xs tabular-nums"
-          >
-            {bytes >= COUNTER_FROM ? `${bytes} / ${MAX_ROOM_TEXT_BYTES}` : ''}
-          </span>
+          {bytes >= COUNTER_FROM && (
+            <span
+              data-testid="letibot-room-count"
+              className="text-text-secondary text-3xs pointer-events-none absolute end-3 -top-4 tabular-nums"
+            >
+              {`${bytes} / ${MAX_ROOM_TEXT_BYTES}`}
+            </span>
+          )}
         </div>
         <button
           type="submit"
@@ -373,12 +459,20 @@ export default function RoomComposer({
           disabled={!sendable}
           className={cn(
             'bg-surface-inverted text-text-inverted hover:bg-surface-inverted-hover',
-            'inline-flex min-h-10 min-w-10 shrink-0 items-center justify-center gap-1 rounded-lg px-3 text-sm font-medium md:min-h-0',
+            'inline-flex min-h-10 min-w-10 shrink-0 items-center justify-center gap-1 rounded-full px-3 text-sm font-medium',
             disabledInkClasses,
           )}
         >
-          {post.isLoading && <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />}
-          {localize(post.isLoading ? 'com_ui_letibot_rooms_sending' : 'com_ui_letibot_rooms_send')}
+          {post.isLoading ? (
+            <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+          ) : (
+            <SendHorizontal className="size-4" aria-hidden="true" />
+          )}
+          <span>
+            {localize(
+              post.isLoading ? 'com_ui_letibot_rooms_sending' : 'com_ui_letibot_rooms_send',
+            )}
+          </span>
         </button>
       </div>
     </form>

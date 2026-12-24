@@ -195,6 +195,12 @@ export default function LetibotRoomsPanel() {
               : rooms.find((room) => room.room === open.room)?.label || open.room
           }
           you={you}
+          seats={who.data?.seats ?? []}
+          members={
+            open.peer != null
+              ? null
+              : (rooms.find((room) => room.room === open.room)?.members ?? null)
+          }
           headingId={headingId}
           onBack={back}
           onOpenThread={(root) => setOpen({ room: open.room, thread: root, peer: null })}
