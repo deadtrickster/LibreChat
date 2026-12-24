@@ -181,7 +181,12 @@ test('a room opens on its newest lines, oldest first, with the composer under th
   const rows = await screen.findAllByTestId('letibot-room-message');
   expect(rows.map((row) => row.getAttribute('data-seq'))).toEqual(['11', '12']);
   expect(rows[0]).toHaveTextContent('writer@box2');
-  expect(rows[0]).toHaveTextContent('session');
+  /* The seat's kind is the name's tooltip, not a chip on every line. */
+  expect(rows[0]).not.toHaveTextContent('session');
+  expect(within(rows[0]).getByTestId('letibot-room-author')).toHaveAttribute(
+    'title',
+    'writer@box2 · session',
+  );
   expect(screen.getByTestId('letibot-room-composer')).toBeInTheDocument();
   expect(mockGet).toHaveBeenCalledWith(
     letibotRoomMessagesUrl('letibot', ROOM, { last: 50, thread: null }),
@@ -369,7 +374,7 @@ test('with no letibot endpoint there is nothing to read and nothing is asked', a
   expect(screen.getByTestId('letibot-rooms-panel')).toBeInTheDocument();
 });
 
-test('a newer head names rooms by project, newest first, with the hash as a detail and quiet ones folded', async () => {
+test('a newer head names rooms by project, newest first, the hash only in the tooltip, quiet ones folded', async () => {
   const now = Math.floor(Date.now() / 1000);
   answer(
     [
@@ -397,7 +402,11 @@ test('a newer head names rooms by project, newest first, with the hash as a deta
   const names = await screen.findAllByTestId('letibot-room-name');
   expect(names.map((n) => n.textContent)).toEqual(['tasmota-mcp', 'host']);
   const rows = screen.getAllByTestId('letibot-room-row');
-  expect(rows[0]).toHaveTextContent('a156c9c34c8e');
+  expect(rows[0]).not.toHaveTextContent('a156c9c34c8e');
+  expect(within(rows[0]).getByTestId('letibot-room-name')).toHaveAttribute(
+    'title',
+    `${PROJECT_ROOM} · a156c9c34c8e`,
+  );
   /* The head's own count is the operator principal's, not this person's: never shown. */
   expect(screen.queryByTestId('letibot-room-unread')).toBeNull();
   const quiet = screen.getByTestId('letibot-rooms-quiet');
@@ -546,6 +555,8 @@ test('people are their own section, plumbing folds under agents with readable na
   ]);
   expect(rows[0]).toHaveTextContent('room coordinator on box1');
   expect(rows[1]).toHaveTextContent('project digest #4242 on box1');
+  /* Nobody messages plumbing. */
+  expect(within(infra).queryByTestId('letibot-seat-message')).toBeNull();
 });
 
 test('an older head without a seat list keeps the rooms and drops the people', async () => {
@@ -555,4 +566,33 @@ test('an older head without a seat list keeps the rooms and drops the people', a
   await waitFor(() => expect(mockGet).toHaveBeenCalledWith(expect.stringContaining('/rooms/who')));
   expect(screen.queryByTestId('letibot-people')).toBeNull();
   expect(screen.queryByTestId('letibot-agents')).toBeNull();
+});
+
+test('a session seat whose handle is its id reads by its title, else as untitled on its box', async () => {
+  answer([room()], [], {
+    who: {
+      you: 'operator',
+      seats: [
+        seat({ name: 's-8c1d@box1', id: 'box1/s-8c1d', kind: 'session', label: '' }),
+        seat({ name: 's-a1b2@box1', id: 'box1/s-a1b2', kind: 'session', label: 'rooms fix' }),
+      ],
+    },
+  });
+  renderPanel();
+
+  const seats = await screen.findAllByTestId('letibot-seat-row');
+  const byName = (name: string) => seats.find((r) => r.getAttribute('data-seat') === name)!;
+  expect(byName('s-8c1d@box1')).toHaveTextContent('Untitled session on box1');
+  expect(byName('s-8c1d@box1')).not.toHaveTextContent('s-8c1d@box1');
+  expect(byName('s-a1b2@box1')).toHaveTextContent('rooms fix');
+  expect(within(byName('s-a1b2@box1')).getByTestId('letibot-seat-message')).toBeInTheDocument();
+});
+
+test('the operator reads their own lines as You', async () => {
+  answer([room()], [line({ seq: 5, author: 'operator', kind: 'operator', text: 'mine' })]);
+  renderPanel();
+
+  fireEvent.click(await screen.findByRole('button', { name: new RegExp(ROOM) }));
+  const author = await screen.findByTestId('letibot-room-author');
+  expect(author).toHaveTextContent(/^You$/);
 });

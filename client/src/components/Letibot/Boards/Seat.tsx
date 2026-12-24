@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ArrowLeft, Loader2 } from 'lucide-react';
 import { Skeleton } from '@librechat/client';
@@ -12,15 +13,8 @@ import {
 } from '~/data-provider/Letibot/seats';
 import type { LetibotSeatMessage, LetibotSeatTodo } from '~/data-provider/Letibot/seats';
 import RoomText from '~/components/Letibot/Rooms/Text';
+import { KIND_LABEL, isOwnLine } from '~/components/Letibot/Rooms/model';
 import SeatComposer from './Composer';
-
-/** The author's seat, as the row's `kind`. A word the coordinator grows later reads as neutral. */
-const KIND_LABEL: Record<string, TranslationKeys> = {
-  operator: 'com_ui_letibot_rooms_kind_operator',
-  session: 'com_ui_letibot_rooms_kind_session',
-  external: 'com_ui_letibot_rooms_kind_external',
-  harness: 'com_ui_letibot_rooms_kind_harness',
-};
 
 /** The room's epoch, in either unit. */
 function lineDate(ts: number): Date | null {
@@ -74,7 +68,7 @@ function TodoRow({ todo }: { todo: LetibotSeatTodo }) {
       data-testid="letibot-seat-todo-row"
       data-status={todo.status}
       data-by={todo.by}
-      className="hover:bg-surface-hover flex items-start gap-2 rounded-lg px-2 py-1.5"
+      className="flex items-start gap-2 rounded-lg px-2 py-1.5"
     >
       <span
         aria-hidden="true"
@@ -141,13 +135,11 @@ function MessageRow({ message }: { message: LetibotSeatMessage }) {
     >
       <div className="flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5">
         <span
+          data-testid="letibot-seat-author"
           className="text-text-primary min-w-0 truncate text-xs font-medium"
-          title={message.author}
+          title={`${message.author} · ${localize(kindKey)}`}
         >
-          {message.author}
-        </span>
-        <span className="bg-surface-tertiary text-text-secondary shrink-0 rounded px-1 text-xs">
-          {localize(kindKey)}
+          {isOwnLine(message.author, '') ? localize('com_ui_letibot_rooms_you') : message.author}
         </span>
         <time className="text-text-secondary shrink-0 text-xs tabular-nums">
           {lineTime(message.ts, i18n.language)}
@@ -184,7 +176,8 @@ export default function SeatView({
   onBack: () => void;
 }) {
   const localize = useLocalize();
-  const board = useLetibotSeatTodosQuery(endpoint, seatId, { enabled: !remote });
+  const [showDone, setShowDone] = useState(false);
+  const board = useLetibotSeatTodosQuery(endpoint, seatId, { enabled: !remote, all: showDone });
   const thread = useLetibotSeatMessagesQuery(endpoint, seatId);
   const rows = board.data?.rows ?? [];
   const messages = thread.data?.messages ?? [];
@@ -221,9 +214,24 @@ export default function SeatView({
         empty={null}
       >
         <div data-testid="letibot-seat-board" className="px-2 pb-2">
-          <h3 className="text-text-secondary px-2 pt-1 pb-1 text-xs font-medium">
-            {localize('com_ui_letibot_boards_board')}
-          </h3>
+          <div className="flex items-center justify-between gap-2 px-2 pt-1 pb-1">
+            <h3 className="text-text-secondary text-xs font-medium">
+              {localize('com_ui_letibot_boards_board')}
+            </h3>
+            {!elsewhere && !board.isError && (
+              <button
+                type="button"
+                data-testid="letibot-seat-show-done"
+                aria-pressed={showDone}
+                onClick={() => setShowDone((shown) => !shown)}
+                className="text-text-secondary hover:text-text-primary focus-visible:ring-text-primary inline-flex min-h-10 items-center rounded-md px-2 text-xs underline outline-hidden focus-visible:ring-2 md:min-h-7"
+              >
+                {localize(
+                  showDone ? 'com_ui_letibot_boards_hide_done' : 'com_ui_letibot_boards_show_done',
+                )}
+              </button>
+            )}
+          </div>
           {elsewhere && (
             <p
               data-testid="letibot-seat-board-remote"
