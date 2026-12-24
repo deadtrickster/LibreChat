@@ -303,6 +303,8 @@ report. An earlier run of the same gate at `df334ae6d4` (30 seats, 480 tests, 45
 | rooms-no-coordinator dark | pass | pass | pass | pass | pass | pass | pass | pass |
 | session-picker light | pass | pass | pass | pass | pass | pass | pass | pass |
 | session-picker dark | pass | pass | pass | pass | pass | pass | pass | pass |
+| about-android-app light | pass | pass | pass | pass | pass | pass | pass | pass |
+| about-android-app dark | pass | pass | pass | pass | pass | pass | pass | pass |
 
 Every red cell is one the rc-30 gate above leaves, and the checks that failed are the same ones:
 
@@ -384,3 +386,11 @@ also named the sidebar's `letibot sessions` button; fixed in `125027db2f`, passi
 and `turn-refusal light` at 844x390 (its edit flow timed out; the targeted rerun died in the
 `beforeAll` above). The rc-30 full suite's own three (`18-fact-scope`, `29-dead-provider`,
 `14-card-dock`, each a timeout or a count that passes alone) are not this branch's.
+
+## ik/android-download: `about-android-app`
+
+Settings > About with the "Get the Android app" link, measured on the settings panel. The first run
+failed `taps` at the three phones on the dialog's own controls - Back 83x36, Close 28x28 and Copy
+diagnostics 150x32 - which are now 40 tall; the link itself is 40 tall from the start. All sixteen
+cells pass. The shots show the link under the build rows at every width, on its own line below the
+description on a phone, and below the fold of the scrolling panel at 844x390.
