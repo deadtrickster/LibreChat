@@ -157,6 +157,8 @@ export default function useAbortHandlers(
         const responseMessage = {
           ..._responseMessage,
           content: _responseMessage.content?.filter((part) => part != null),
+          /* Stopped by the reader: marked the way the server marks it. */
+          finish_reason: _responseMessage.finish_reason ?? 'incomplete',
         };
         try {
           finalHandler(
