@@ -11,6 +11,7 @@ const mockPost = jest.fn();
 const mockSubmitAskAnswer = jest.fn();
 const mockSubmitToolApproval = jest.fn();
 const mockSetDecision = jest.fn();
+const mockResetGrants = jest.fn();
 
 jest.mock('librechat-data-provider', () => {
   const actual = jest.requireActual('librechat-data-provider');
@@ -20,6 +21,10 @@ jest.mock('librechat-data-provider', () => {
       ...actual.request,
       get: (...args: unknown[]) => mockGet(...args),
       post: (...args: unknown[]) => mockPost(...args),
+    },
+    dataService: {
+      ...actual.dataService,
+      resetToolApprovalGrants: (...args: unknown[]) => mockResetGrants(...args),
     },
   };
 });
@@ -92,6 +97,8 @@ function renderDock(
 }
 
 beforeEach(() => {
+  mockResetGrants.mockReset();
+  mockResetGrants.mockResolvedValue({ reset: true });
   cards = [card('req-1'), card('req-2', { title: 'Second card', body: 'Pick one' })];
   localStorage.clear();
   mockGet.mockImplementation((url: string) => {
@@ -743,6 +750,228 @@ describe('a native pause is a card in the same dock', () => {
     renderDock({ endpoint: 'agents', model: 'gpt-4o' }, { conversationId: 'c-1', action });
     expect(screen.queryByTestId('card-dock')).toBeNull();
     expect(mockSubmitToolApproval).not.toHaveBeenCalled();
+  });
+
+  const approvalPending = (
+    calls: Array<{ id: string; name?: string; path: string }>,
+    config: Partial<Agents.ToolReviewConfig> = {},
+    actionId = 'appr-9',
+  ): Agents.PendingAction => ({
+    actionId,
+    streamId: 's-1',
+    conversationId: 'c-1',
+    createdAt: 1,
+    payload: {
+      type: 'tool_approval',
+      action_requests: calls.map((call) => ({
+        name: call.name ?? 'write_file',
+        arguments: { path: call.path },
+        tool_call_id: call.id,
+      })),
+      review_configs: calls.map((call) => ({
+        action_name: call.name ?? 'write_file',
+        tool_call_id: call.id,
+        allowed_decisions: ['approve', 'reject', 'edit', 'respond'],
+        ...config,
+      })),
+    },
+  });
+  const nativeProps = { endpoint: 'agents', model: 'gpt-4o' };
+  const failWith = (status: number) =>
+    mockSubmitToolApproval.mockImplementation(
+      (_actionId: string, opts?: { onError?: (error: unknown) => void }) => {
+        opts?.onError?.({ response: { status } });
+        return true;
+      },
+    );
+
+  test('a batch decision survives folding the dock and opening it again', async () => {
+    const action = approvalPending([
+      { id: 'call-1', path: 'a.txt' },
+      { id: 'call-2', path: 'b.txt' },
+    ]);
+    renderDock(nativeProps, { conversationId: 'c-1', action });
+    await screen.findByTestId('card-dock');
+    fireEvent.click(screen.getByTestId('card-choice-1'));
+    expect(screen.getByTestId('card-call-position')).toHaveTextContent('Call 2 of 2');
+
+    fireEvent.click(screen.getByTestId('card-collapse'));
+    expect(screen.queryByTestId('card-panel')).toBeNull();
+    fireEvent.click(screen.getByTestId('card-expand'));
+    expect(screen.getByTestId('card-call-position')).toHaveTextContent('Call 2 of 2');
+    fireEvent.click(screen.getByTestId('card-call-back'));
+    expect(screen.getByTestId('card-choice-1')).toHaveAttribute('aria-pressed', 'true');
+
+    /* Hiding to the pill and back keeps it as well. */
+    fireEvent.click(screen.getByTestId('card-hide'));
+    fireEvent.click(screen.getByTestId('card-pill'));
+    expect(screen.getByTestId('card-choice-1')).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(screen.getByTestId('card-call-next'));
+    fireEvent.click(screen.getByTestId('card-choice-2'));
+    fireEvent.click(screen.getByTestId('card-call-submit'));
+    await waitFor(() =>
+      expect(mockSubmitToolApproval).toHaveBeenCalledWith(
+        'appr-9',
+        expect.objectContaining({
+          decisions: [
+            { tool_call_id: 'call-1', decision: 'approve' },
+            { tool_call_id: 'call-2', decision: 'reject' },
+          ],
+        }),
+      ),
+    );
+  });
+
+  test('a failed send keeps the typed reply and shows the error in the card', async () => {
+    failWith(500);
+    renderDock(nativeProps, {
+      conversationId: 'c-1',
+      action: approvalPending([{ id: 'call-1', path: 'a.txt' }]),
+    });
+    await screen.findByTestId('card-dock');
+    const field = screen.getByTestId('card-reply-input');
+    fireEvent.change(field, { target: { value: 'use b.txt instead' } });
+    fireEvent.click(screen.getByTestId('card-reply-send'));
+    await waitFor(() =>
+      expect(screen.getByTestId('card-error')).toHaveTextContent(
+        'Something went wrong submitting your decision. Please try again.',
+      ),
+    );
+    expect(field).toHaveValue('use b.txt instead');
+    expect(screen.getByTestId('card-reply-send')).toBeEnabled();
+    expect(screen.queryByTestId('card-refresh')).toBeNull();
+  });
+
+  test('an expired request locks its decisions; Refresh re-reads the run and drops it', async () => {
+    failWith(409);
+    mockGet.mockImplementation((url: string) =>
+      url.includes('/api/agents/chat/status/c-1')
+        ? Promise.resolve({ active: false })
+        : Promise.resolve({ total: 0, conversations: [] }),
+    );
+    renderDock(nativeProps, {
+      conversationId: 'c-1',
+      action: approvalPending([{ id: 'call-1', path: 'a.txt' }]),
+    });
+    await screen.findByTestId('card-dock');
+    fireEvent.click(screen.getByTestId('card-choice-1'));
+    await waitFor(() =>
+      expect(screen.getByTestId('card-error')).toHaveTextContent(
+        'This request expired or was already handled.',
+      ),
+    );
+    for (const id of ['card-choice-1', 'card-choice-2', 'card-choice-3']) {
+      expect(screen.getByTestId(id)).toBeDisabled();
+    }
+    expect(screen.getByTestId('card-reply-input')).toBeDisabled();
+    /* A digit is no way around the lock. */
+    mockSubmitToolApproval.mockClear();
+    fireEvent.keyDown(screen.getByTestId('card-dock'), { key: '1' });
+    expect(mockSubmitToolApproval).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByTestId('card-refresh'));
+    await waitFor(() => expect(screen.queryByTestId('card-dock')).toBeNull());
+    expect(mockGet).toHaveBeenCalledWith(
+      expect.stringContaining('/api/agents/chat/status/c-1'),
+      expect.anything(),
+    );
+  });
+
+  test('Refresh shows the pause the run holds now, unlocked', async () => {
+    failWith(409);
+    const next = approvalPending([{ id: 'call-7', path: 'next.txt' }], {}, 'appr-10');
+    mockGet.mockImplementation((url: string) =>
+      url.includes('/api/agents/chat/status/c-1')
+        ? Promise.resolve({ active: true, pendingAction: next })
+        : Promise.resolve({ total: 0, conversations: [] }),
+    );
+    renderDock(nativeProps, {
+      conversationId: 'c-1',
+      action: approvalPending([{ id: 'call-1', path: 'a.txt' }]),
+    });
+    await screen.findByTestId('card-dock');
+    fireEvent.click(screen.getByTestId('card-choice-1'));
+    await screen.findByTestId('card-refresh');
+    fireEvent.click(screen.getByTestId('card-refresh'));
+    await waitFor(() =>
+      expect(screen.getByTestId('card-dock')).toHaveAttribute('data-req-id', 'appr-10'),
+    );
+    expect(screen.getByTestId('card-choice-1')).toBeEnabled();
+    expect(screen.queryByTestId('card-error')).toBeNull();
+  });
+
+  test('an approve the chat remembers says so once, and Undo forgets the tool', async () => {
+    renderDock(
+      { ...nativeProps, agentId: 'agent-1' },
+      {
+        conversationId: 'c-1',
+        action: approvalPending([{ id: 'call-1', path: 'a.txt' }], { remember_scope: 'always' }),
+      },
+    );
+    await screen.findByTestId('card-dock');
+    fireEvent.click(screen.getByTestId('card-choice-1'));
+    const notice = await screen.findByTestId('card-remembered');
+    expect(notice).toHaveAttribute('role', 'status');
+    expect(notice).toHaveTextContent(
+      'write_file is now remembered for you and this agent across chats.',
+    );
+    expect(screen.getByTestId('card-dock')).not.toContainElement(notice);
+
+    fireEvent.click(screen.getByTestId('card-remembered-undo'));
+    await waitFor(() =>
+      expect(screen.getByTestId('card-remembered-text')).toHaveTextContent(
+        'write_file is forgotten. Its next call asks again.',
+      ),
+    );
+    expect(mockResetGrants).toHaveBeenCalledWith({ agentId: 'agent-1', toolName: 'write_file' });
+    expect(screen.queryByTestId('card-remembered-undo')).toBeNull();
+    fireEvent.click(screen.getByTestId('card-remembered-dismiss'));
+    expect(screen.queryByTestId('card-remembered')).toBeNull();
+  });
+
+  test('a failed undo says so and keeps Undo', async () => {
+    mockResetGrants.mockRejectedValueOnce(new Error('down'));
+    renderDock(
+      { ...nativeProps, agentId: 'agent-1' },
+      {
+        conversationId: 'c-1',
+        action: approvalPending([{ id: 'call-1', path: 'a.txt' }], { remember_scope: 'chat' }),
+      },
+    );
+    await screen.findByTestId('card-dock');
+    fireEvent.click(screen.getByTestId('card-choice-1'));
+    expect(await screen.findByTestId('card-remembered')).toHaveTextContent(
+      'write_file is now remembered for this agent in this chat.',
+    );
+    fireEvent.click(screen.getByTestId('card-remembered-undo'));
+    await waitFor(() =>
+      expect(screen.getByTestId('card-remembered-text')).toHaveTextContent(
+        'Could not reset remembered approvals. Please retry.',
+      ),
+    );
+    expect(screen.getByTestId('card-remembered-undo')).toBeEnabled();
+  });
+
+  test('a call the server does not remember leaves no notice', async () => {
+    renderDock(nativeProps, {
+      conversationId: 'c-1',
+      action: approvalPending([{ id: 'call-1', path: 'a.txt' }]),
+    });
+    await screen.findByTestId('card-dock');
+    fireEvent.click(screen.getByTestId('card-choice-1'));
+    await waitFor(() => expect(mockSubmitToolApproval).toHaveBeenCalled());
+    expect(screen.queryByTestId('card-remembered')).toBeNull();
+  });
+
+  test('without an agent to reset, a remembered approve offers no Undo', async () => {
+    renderDock(nativeProps, {
+      conversationId: 'c-1',
+      action: approvalPending([{ id: 'call-1', path: 'a.txt' }], { remember_scope: 'chat' }),
+    });
+    await screen.findByTestId('card-dock');
+    fireEvent.click(screen.getByTestId('card-choice-1'));
+    await screen.findByTestId('card-remembered');
+    expect(screen.queryByTestId('card-remembered-undo')).toBeNull();
   });
 
   test('a native card belongs to its own conversation only', async () => {
