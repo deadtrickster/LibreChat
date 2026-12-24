@@ -467,6 +467,42 @@ test('a pin and a reaction made outside the chat show on the open room live, wit
   expect(await calls(mock, 'GET', '/head/v1/rooms/host/pins', since)).toEqual([]);
   expect(await calls(mock, 'POST', '/head/v1/rooms/host/pins', since)).toEqual([]);
   expect(await calls(mock, 'POST', '/head/v1/rooms/host/reactions', since)).toEqual([]);
+
+  /* With the search open, its hits are the room's lines too: the marks show on them, pinned the
+     line of the room, and a mark made outside lands on the hit in place, with no reread of the log. */
+  await panel.getByTestId('letibot-room-search-toggle').click();
+  await panel.getByTestId('letibot-room-search-input').fill('gate');
+  await panel.getByTestId('letibot-room-search-input').press('Enter');
+  const hits = panel.getByTestId('letibot-room-search-hit');
+  await expect(hits).toHaveCount(3);
+  const hit = (seq: number) =>
+    panel.locator(`[data-testid="letibot-room-search-hits"] li[data-seq="${seq}"]`);
+  await expect(hit(3).getByTestId('letibot-room-pinned-mark')).toBeVisible();
+  await expect(
+    hit(2).locator('[data-testid="letibot-room-reaction"][data-emoji="\u2705"]'),
+  ).toHaveText(/1/);
+  await expect(hit(1).getByTestId('letibot-room-pinned-mark')).toHaveCount(0);
+  const during = Date.now() / 1000;
+
+  expect((await tui({ seq: 1, pin: true, react: { emoji: '\u{1F680}' } })).ok()).toBeTruthy();
+  await expect(hit(1).getByTestId('letibot-room-pinned-mark')).toBeVisible();
+  await expect(
+    hit(1).locator('[data-testid="letibot-room-reaction"][data-emoji="\u{1F680}"]'),
+  ).toHaveText(/1/);
+  expect((await tui({ seq: 3, pin: false })).ok()).toBeTruthy();
+  await expect(hit(3).getByTestId('letibot-room-pinned-mark')).toHaveCount(0);
+  await shot(page, testInfo, 'live-marks-search-1440x900-light');
+
+  expect(
+    await page.evaluate(
+      () => (window as unknown as { __sameDocument?: boolean }).__sameDocument === true,
+    ),
+  ).toBe(true);
+  expect(await calls(mock, 'GET', '/head/v1/rooms/host/search', during)).toEqual([]);
+  expect(await calls(mock, 'GET', '/head/v1/rooms/host/messages', during)).toEqual([]);
+  expect(await calls(mock, 'GET', '/head/v1/rooms/host/pins', during)).toEqual([]);
+  expect(await calls(mock, 'POST', '/head/v1/rooms/host/pins', during)).toEqual([]);
+  expect(await calls(mock, 'POST', '/head/v1/rooms/host/reactions', during)).toEqual([]);
   await close(alex);
   await mock.dispose();
 });

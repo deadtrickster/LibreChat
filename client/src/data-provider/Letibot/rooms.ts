@@ -469,10 +469,41 @@ export function parseRoomMark(data: unknown): LetibotRoomMark | null {
   };
 }
 
+/** A line with the mark's pin and reactions written into it: the mark is the line's whole state. */
+function markedLine(line: LetibotRoomMessage, mark: LetibotRoomMark): LetibotRoomMessage {
+  const next: LetibotRoomMessage = { ...line, reactions: mark.reactions };
+  if (mark.pinned != null) {
+    next.pinned = { by: mark.pinned.by, ms: mark.pinned.ms };
+  } else {
+    delete next.pinned;
+  }
+  return next;
+}
+
+/**
+ * A cached read of lines with the mark's own line rewritten; the read itself when the line is not in
+ * it. `found` keeps the line that was marked, for a pin an older head sent without its words.
+ */
+function markInRead(
+  data: LetibotRoomMessagesResponse | undefined,
+  mark: LetibotRoomMark,
+  found: { line?: LetibotRoomMessage },
+): LetibotRoomMessagesResponse | undefined {
+  const at = data?.messages.findIndex((message) => message.seq === mark.seq) ?? -1;
+  if (data == null || at < 0) {
+    return data;
+  }
+  found.line = data.messages[at];
+  const messages = data.messages.slice();
+  messages[at] = markedLine(data.messages[at], mark);
+  return { ...data, messages };
+}
+
 /**
  * Apply a mark to what is cached: the line's reactions and pin in every loaded window of its room,
- * and the room's pins strip. A line not loaded changes no window; the strip still takes the pin
- * from the mark's own words, and is reread only when an older head sent none and none are loaded.
+ * in the room's open searches, and in the room's pins strip. A line not loaded changes no read; the
+ * strip still takes the pin from the mark's own words, and is reread only when an older head sent
+ * none and none are loaded.
  */
 export function applyRoomMark(queryClient: QueryClient, endpoint: string, mark: LetibotRoomMark) {
   const found: { line?: LetibotRoomMessage } = {};
@@ -481,22 +512,13 @@ export function applyRoomMark(queryClient: QueryClient, endpoint: string, mark: 
       queryKey: ['letibotRoomMessages', endpoint, mark.room],
       predicate: (query) => query.queryKey[3] !== 'pins',
     },
-    (data) => {
-      const at = data?.messages.findIndex((message) => message.seq === mark.seq) ?? -1;
-      if (data == null || at < 0) {
-        return data;
-      }
-      found.line = data.messages[at];
-      const next: LetibotRoomMessage = { ...found.line, reactions: mark.reactions };
-      if (mark.pinned != null) {
-        next.pinned = { by: mark.pinned.by, ms: mark.pinned.ms };
-      } else {
-        delete next.pinned;
-      }
-      const messages = data.messages.slice();
-      messages[at] = next;
-      return { ...data, messages };
-    },
+    (data) => markInRead(data, mark, found),
+  );
+  /* A search holds hits read off the room's log, under its query on the words asked: its hit is the
+   * same line, so the mark lands there too and the hits change where they stand. */
+  queryClient.setQueriesData<LetibotRoomMessagesResponse>(
+    { queryKey: ['letibotRoomSearch', endpoint, mark.room] },
+    (data) => markInRead(data, mark, found),
   );
 
   const pinsKey = letibotRoomPinsKey(endpoint, mark.room);
