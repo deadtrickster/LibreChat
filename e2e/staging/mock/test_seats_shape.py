@@ -148,6 +148,91 @@ class SeatsShape(unittest.TestCase):
         _, all_rows = call(f"/head/v1/seats/{urllib.parse.quote(CC_SEAT, safe='')}/todos?all=1")
         self.assertEqual(len(all_rows["rows"]), 2)
 
+    def answer(self, body, seat=CC_SEAT):
+        return call(
+            f"/head/v1/seats/{urllib.parse.quote(seat, safe='')}/todos/answer",
+            method="POST",
+            body=body,
+        )
+
+    def move(self, body, seat=CC_SEAT):
+        return call(
+            f"/head/v1/seats/{urllib.parse.quote(seat, safe='')}/todos", method="PATCH", body=body
+        )
+
+    def seed_question(self):
+        seed(
+            seats=[{"id": CC_SEAT, "name": "cc@box2", "kind": "cc-seat", "box": "box2"}],
+            boards={
+                CC_SEAT: [
+                    server.seat_todo(
+                        "deploy",
+                        "pending",
+                        "model",
+                        [{"kind": "operator", "question": "which database?", "options": ["postgres", "sqlite"]}],
+                    ),
+                    server.seat_todo("write the doc", "pending", "operator"),
+                ]
+            },
+        )
+
+    def test_an_answer_settles_the_question_with_head_apis_keys_and_words(self):
+        self.seed_question()
+        status, body = self.answer({"content": "deploy", "question": "which database?", "choice": 2})
+        self.assertEqual(status, 200)
+        self.assertEqual(
+            list(body), ["seat", "content", "question", "answered", "already", "reply"]
+        )
+        self.assertEqual(body["reply"], 'the operator chose "sqlite"')
+        self.assertFalse(body["already"])
+        _, board = call(f"/head/v1/seats/{urllib.parse.quote(CC_SEAT, safe='')}/todos")
+        self.assertEqual(
+            board["rows"][0]["needs"],
+            [{"kind": "answered", "question": "which database?", "reply": body["reply"], "ask": None}],
+        )
+        again, repeat = self.answer({"content": "deploy", "question": "which database?", "text": "x"})
+        self.assertEqual((again, repeat["already"], repeat["reply"]), (200, True, body["reply"]))
+
+    def test_an_answer_is_refused_by_head_apis_codes(self):
+        self.seed_question()
+        cases = [
+            ({"content": "deploy", "question": "which database?"}, 400, "invalid_request"),
+            ({"content": "deploy", "question": "which database?", "choice": 1, "text": "x"}, 400, "invalid_request"),
+            ({"content": "deploy", "question": "which database?", "choice": 3}, 400, "invalid_answer"),
+            ({"content": "ship", "question": "which database?", "text": "x"}, 404, "no_row"),
+            ({"content": "deploy", "question": "which cloud?", "text": "x"}, 409, "no_question"),
+        ]
+        for body, status, code in cases:
+            got, refusal = self.answer(body)
+            self.assertEqual((got, refusal["error"]["code"]), (status, code), body)
+        got, refusal = self.answer({"content": "deploy", "question": "q", "text": "x"}, seat="box9/nobody")
+        self.assertEqual((got, refusal["error"]["code"]), (404, "no_seat"))
+        self.assertEqual(server.HEAD_SEAT_ANSWERS, [])
+
+    def test_a_move_takes_only_the_operators_row_and_answers_202(self):
+        self.seed_question()
+        status, body = self.move({"content": "write the doc", "status": "completed"})
+        self.assertEqual(status, 202)
+        self.assertEqual(
+            body,
+            {
+                "accepted": True,
+                "changed": True,
+                "seat": CC_SEAT,
+                "content": "write the doc",
+                "status": "completed",
+                "by": "operator",
+            },
+        )
+        _, again = self.move({"content": "write the doc", "status": "completed"})
+        self.assertFalse(again["changed"])
+        refused, why = self.move({"content": "deploy", "status": "completed"})
+        self.assertEqual((refused, why["error"]["code"]), (403, "not_yours"))
+        bad, why = self.move({"content": "write the doc", "status": "done"})
+        self.assertEqual((bad, why["error"]["code"]), (400, "bad_status"))
+        missing, why = self.move({"content": "nothing", "status": "pending"})
+        self.assertEqual((missing, why["error"]["code"]), (404, "no_row"))
+
     def test_a_dm_thread_is_the_operators_own_in_both_directions(self):
         seed(
             seats=[{"id": CC_SEAT, "name": "cc@box2", "kind": "cc-seat", "box": "box2"}],
