@@ -1,15 +1,10 @@
 import { useContext, useEffect, useMemo } from 'react';
 import { useSetAtom } from 'jotai';
 import { getToolDisplayLabel } from '@librechat/chat';
+import { ToolCall, AttachmentGroup, LetibotNoReply } from '@librechat/chat/components';
+import { parseLetibotSegments, letibotMediaAttachment } from 'librechat-data-provider';
 import { ChatContext, useMessageContext } from '@librechat/chat/react';
-import { Notice, ToolCall, LetibotNoReply, noticeKey } from '@librechat/chat/components';
-import {
-  cardFromLetibotContract,
-  noticePayload,
-  parseLetibotSegments,
-} from 'librechat-data-provider';
-import type { ReactNode } from 'react';
-import type { LetibotMediaContract, LetibotToolContract } from 'librechat-data-provider';
+import type { TAttachment, LetibotToolContract } from 'librechat-data-provider';
 import { useLocalize } from '~/hooks';
 import { useToolLabelTitles } from '~/Providers/ToolLabelTitlesContext';
 import { CardView } from './Card/CardView';
@@ -17,10 +12,7 @@ import { cardRequestAtom } from './Card/state';
 import { isLetibotCardSettled, legacyCardContract } from '~/components/Letibot/legacyCard';
 import FileDiff, { FileDiffRevealProvider, fileDiffFromContract } from './Parts/FileDiff';
 import ToolPayload, { argsText } from '~/components/Letibot/ToolPayload';
-import FileChangesSummary from './Parts/FileChangesSummary';
-import type { FileChangeRow } from './Parts/FileChangesSummary';
-import { letibotNoticeArrivedAtom } from '~/components/Letibot/state';
-import MediaCard from '~/components/Letibot/Media/MediaCard';
+import FilesCard from '~/components/Letibot/FilesCard';
 
 type LetibotStatus = 'running' | 'waiting' | 'done';
 
@@ -39,15 +31,17 @@ function toolIntent(tool: LetibotToolContract, label: string): string {
 }
 
 /** One tool call as the native LibreChat row, labelled with its name, target and outcome; the
- *  media its call made is drawn under it, before any diff. */
+ *  media its call made is handed to the row as attachments, as a native call hands its own. */
 export function LetibotToolRow({
   tool,
-  media = [],
+  attachments = [],
   endpoint = '',
   model = '',
 }: {
   tool: LetibotToolContract;
-  media?: LetibotMediaContract[];
+  /** The media the call made, drawn by the shared attachment renderer under the row. */
+  attachments?: TAttachment[];
+  /** The session the row belongs to: the panel reads the whole call by its endpoint and model. */
   endpoint?: string;
   model?: string;
 }) {
@@ -83,20 +77,9 @@ export function LetibotToolRow({
         infoBody={
           previews ? <ToolPayload tool={tool} endpoint={endpoint} model={model} /> : undefined
         }
+        attachments={attachments.length > 0 ? attachments : undefined}
         runStepStatus={outcomeStatus(tool.outcome)}
       />
-      {media.length > 0 && (
-        <div data-testid="letibot-tool-media" className="flex min-w-0 flex-col gap-2">
-          {media.map((fence, index) => (
-            <MediaCard
-              key={`${fence.call_id}-${index}`}
-              media={fence}
-              endpoint={endpoint}
-              model={model}
-            />
-          ))}
-        </div>
-      )}
       {edits.length > 0 && (
         <div data-testid="letibot-tool-diffs" className="flex min-w-0 flex-col gap-2">
           {edits.map((edit, index) => (
@@ -188,6 +171,19 @@ export default function LetibotMessage({
   const endpoint =
     typeof chat?.conversation?.endpoint === 'string' ? chat.conversation.endpoint : '';
   const model = typeof chat?.conversation?.model === 'string' ? chat.conversation.model : '';
+  /** The media each fence names, built once per message: an attachment keeps its identity across
+   *  renders, so a row whose bytes failed does not ask for them again on every re-render. */
+  const attachmentsAt = useMemo(
+    () =>
+      segments.map((segment) =>
+        segment.type === 'media'
+          ? segment.media.items.map((item) =>
+              letibotMediaAttachment(item, { callId: segment.media.call_id, endpoint, model }),
+            )
+          : null,
+      ),
+    [segments, endpoint, model],
+  );
 
   /* A notice arriving mid-turn is news the banner above the composer has not read yet. One
      announcement per notice, not one per re-render of the streaming text. */
@@ -237,9 +233,9 @@ export default function LetibotMessage({
       (last, segment, index) => (segment.type === 'text' ? index : last),
       -1,
     );
-    // The media fence of a call follows that call's tool fence, so it is drawn under its row.
+    // The media fence of a call follows that call's tool fence, so its attachments join that row.
     let lastTool: { tool: LetibotToolContract; at: number } | null = null;
-    const mediaAt: LetibotMediaContract[][] = [];
+    const mediaAt: TAttachment[][] = [];
     segments.forEach((segment, index) => {
       if (segment.type === 'text') {
         content.push(
@@ -257,19 +253,20 @@ export default function LetibotMessage({
         );
       } else if (segment.type === 'media') {
         const fence = segment.media;
+        const attachments = attachmentsAt[index] ?? [];
         const under =
           lastTool &&
           (fence.call_id === '' || lastTool.tool.id === '' || fence.call_id === lastTool.tool.id)
             ? lastTool
             : null;
         if (under) {
-          const fences = [...(mediaAt[under.at] ?? []), fence];
-          mediaAt[under.at] = fences;
+          const joined = [...(mediaAt[under.at] ?? []), ...attachments];
+          mediaAt[under.at] = joined;
           content[under.at] = (
             <LetibotToolRow
               key={`tool-${under.at}`}
               tool={under.tool}
-              media={fences}
+              attachments={joined}
               endpoint={endpoint}
               model={model}
             />
@@ -277,7 +274,7 @@ export default function LetibotMessage({
         } else {
           content.push(
             <div key={`media-${index}`} className="not-prose my-1 max-w-full min-w-0">
-              <MediaCard media={fence} endpoint={endpoint} model={model} />
+              <AttachmentGroup attachments={attachments} />
             </div>,
           );
         }

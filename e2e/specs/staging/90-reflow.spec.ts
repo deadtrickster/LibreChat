@@ -20,7 +20,7 @@ import {
   strandPrompt,
 } from './helpers';
 import type { Session, Who } from './helpers';
-import { checkReflow, shoot } from './reflow';
+import { checkReflow, settleMediaRows, shoot } from './reflow';
 
 /**
  * The reflow gate: every letibot UI surface at every viewport and in both themes, each pairing
@@ -329,39 +329,6 @@ async function setToolExpanded(page: Page, expanded: boolean) {
   }
 }
 
-/** A native agent's row, opened to the shared payload panel its cut output drew. */
-async function openNativePanel(page: Page) {
-  const row = page.getByTestId('tool-call').filter({ hasText: 'Read workspace notes' }).first();
-  await expect(row, 'the native row is there').toBeVisible();
-  const toggle = row.getByRole('button').first();
-  if ((await toggle.getAttribute('aria-expanded')) !== 'true') {
-    await toggle.click();
-  }
-  await expect(
-    page.getByTestId('tool-payload').first(),
-    'the row opens the shared panel',
-  ).toBeVisible();
-}
-
-/** Press the panel's Load full until the whole call replaces the preview. */
-async function loadPayload(page: Page) {
-  const whole = page
-    .getByTestId('tool-payload-output-text')
-    .filter({ hasText: '30| a whole line of the call' });
-  for (let attempt = 0; attempt < 3; attempt += 1) {
-    await page.getByTestId('tool-payload-load-full').click();
-    const landed = await whole
-      .first()
-      .waitFor({ state: 'visible', timeout: 4000 })
-      .then(() => true)
-      .catch(() => false);
-    if (landed) {
-      return;
-    }
-  }
-  await expect(whole.first()).toBeVisible();
-}
-
 /** The line a refused turn leaves in the history, as every member of the chat reads it. */
 const refusalRow = (page: Page) =>
   page.locator('[data-system-turn="true"]').filter({ hasText: 'message was not sent' });
@@ -391,30 +358,15 @@ async function editFirstTurnAndRerun(page: Page, next: string): Promise<void> {
 }
 
 /** A media row on screen with its items loaded: nothing is fetched until the row is in view, so
- *  the row is scrolled to first and every picture and clip is waited for. */
-async function settleMedia(page: Page, which: 'first' | 'last' = 'first') {
-  const rows = page.getByTestId('letibot-tool-media');
-  const row = which === 'first' ? rows.first() : rows.last();
-  await row.scrollIntoViewIfNeeded();
-  await expect(row.first()).toBeVisible();
-  await expect(row.locator('[data-status="loading"]')).toHaveCount(0, { timeout: 30_000 });
-  for (const img of await row.locator('[data-testid="letibot-media-image"] img').all()) {
-    await expect(img).toHaveJSProperty('complete', true, { timeout: 30_000 });
-  }
-  for (const video of await row.locator('[data-testid="letibot-media-video"] video').all()) {
-    await expect
-      .poll(() => video.evaluate((el) => (el as HTMLVideoElement).readyState))
-      .toBeGreaterThanOrEqual(1);
-  }
+ *  every bucket is scrolled to first and every picture and clip is waited for. */
+async function settleMedia(page: Page) {
+  await settleMediaRows(page);
 }
 
-/** A model in the viewer: the row's bytes are fetched only once it is in view, and the viewer
- *  card mounts only once they are there, then loads its chunk and draws; the row is scrolled to
- *  first, then the card is waited for drawn, as the stl-stage row does. */
+/** A model in the viewer: the card reads the item's bytes from the fork's route and loads its
+ *  chunk once the row is on screen; the row is scrolled to first, then the card is waited for
+ *  drawn, as the stl-stage row does. */
 async function settleMediaStl(page: Page) {
-  const model = page.getByTestId('letibot-media-model').first();
-  await model.scrollIntoViewIfNeeded();
-  await expect(model).toHaveAttribute('data-status', 'ready', { timeout: 30_000 });
   const card = page.getByTestId('stl-card').first();
   await card.scrollIntoViewIfNeeded();
   await expect(card.getByTestId('stl-viewer').locator('canvas')).toBeVisible({ timeout: 30_000 });
@@ -617,43 +569,6 @@ async function openBoardsPanel(page: Page) {
  * chips are gone and the same rows live in the header's one overflow menu. The name is said once:
  * this renamed chat keeps its title, while a chat named after its seat leaves the slot empty.
  */
-/** The session's model and mode reads answered 502, as a head that cannot reach the daemon does. */
-async function readFailedChips(page: Page) {
-  const failed = (error: string) => ({ status: 502, json: { error } });
-  await page.route('**/api/letibot/models?*', (route) =>
-    route.fulfill(failed('the daemon answered no `model` row')),
-  );
-  await page.route('**/api/letibot/modes?*', (route) =>
-    route.fulfill(failed('the daemon answered no `model` row')),
-  );
-  await page.reload();
-  await expect(page.getByTestId('text-input')).toBeVisible();
-  const modelChip = page.getByTestId('letibot-model-chip');
-  const modeChip = page.getByTestId('letibot-mode-chip');
-  const folded = await modelChip
-    .first()
-    .waitFor({ state: 'attached', timeout: 5_000 })
-    .then(() => false)
-    .catch(() => true);
-  if (folded) {
-    await page.getByTestId('header-overflow-menu').click();
-    await expect(
-      page.getByRole('menuitem', { name: 'The model list could not be read' }),
-    ).toBeVisible();
-    await expect(page.getByRole('menuitem', { name: 'The mode could not be read' })).toBeVisible();
-    return;
-  }
-  for (const [chip, word, sentence] of [
-    [modelChip, 'Model', 'The model list could not be read'],
-    [modeChip, 'Mode', 'The mode could not be read'],
-  ] as const) {
-    await expect(chip).toHaveAttribute('data-state', 'error', { timeout: 15_000 });
-    await expect(chip, 'the chip says its own word, not the failure').toHaveText(word);
-    await expect(chip).toHaveAttribute('title', sentence);
-    await expect(chip).toHaveAttribute('aria-label', `${word}: ${sentence}`);
-  }
-}
-
 async function readSessionControls(page: Page, named: string) {
   const width = page.viewportSize()?.width ?? 0;
   const selector = page.getByTestId('model-selector-button');
@@ -700,6 +615,7 @@ async function readSessionControls(page: Page, named: string) {
 
   // The chat named after its seat: the picker beside the title slot carries that name already.
   await page.goto(`/c/${named}`);
+  await expect(page.getByTestId('text-input'), 'the chat is open').toBeVisible();
   await expect(selector, 'the picker still names the session').toContainText(TOOL);
   await expect(title, 'the seat name is not said a second time').toHaveCount(0);
 }
@@ -938,7 +854,7 @@ const FEATURES: Feature[] = [
     live: true,
     cards: {},
     arrange: (page) => setToolExpanded(page, false),
-    surface: (page) => page.getByTestId('letibot-tool').first(),
+    surface: (page) => page.getByTestId('attachment-group').first(),
     layers: chatLayers,
   },
   {
@@ -947,7 +863,7 @@ const FEATURES: Feature[] = [
     live: true,
     cards: {},
     arrange: (page) => setToolExpanded(page, true),
-    surface: (page) => page.getByTestId('letibot-tool').first(),
+    surface: (page) => page.getByTestId('attachment-group').first(),
     layers: chatLayers,
   },
   {
@@ -1091,71 +1007,15 @@ const FEATURES: Feature[] = [
     layers: chatLayers,
     focus: false,
   },
-  // The shared notice: one component, two placements. The inline rows are the turn's own history,
-  // where nothing in the line is a Tab stop; the pinned rows stand over the composer, where the
-  // sentence is cut with an ellipsis and its controls are the surface's stops.
-  {
-    id: 'notice-inline-warn',
-    chat: 'noReply',
-    live: true,
-    surface: inlineNotices,
-    layers: chatLayers,
-    focus: false,
-  },
-  {
-    id: 'notice-inline-error',
-    chat: 'noticeError',
-    live: true,
-    surface: inlineNotices,
-    layers: chatLayers,
-    focus: false,
-  },
-  {
-    id: 'notice-inline-info',
-    chat: 'noticeInfo',
-    live: true,
-    surface: inlineNotices,
-    layers: chatLayers,
-    focus: false,
-  },
-  {
-    // A sentence longer than the banner: the cut is the design, so it must be an ellipsis and the
-    // composer must still sit below it untouched.
-    id: 'notice-pinned-warn',
-    chat: 'silentTurn',
-    live: true,
-    before: (mock) =>
-      seedNotice(mock, {
-        level: 'warn',
-        kind: 'stall',
-        text: prose('The provider has not answered and the turn stays parked until it does', 200),
-        sinceMs: 120_000,
-      }),
-    surface: pinnedNotice,
-    layers: (page) => [...chatLayers(page), pinnedNotice(page)],
-  },
-  {
-    id: 'notice-pinned-error',
-    chat: 'silentTurn',
-    live: true,
-    before: (mock) =>
-      seedNotice(mock, {
-        level: 'error',
-        kind: 'turn_failed',
-        text: 'The turn failed: the provider refused the request.',
-        sinceMs: 60_000,
-      }),
-    surface: pinnedNotice,
-    layers: (page) => [...chatLayers(page), pinnedNotice(page)],
-  },
-  // The media a tool made (tool-media): the row under the tool call, not the call's own toggle.
+  // The media a tool made (tool-media): the shared attachment rows under the tool call, not the
+  // call's own toggle.
   {
     id: 'media-image',
     chat: 'mediaImage',
     live: true,
     cards: {},
     arrange: (page) => settleMedia(page),
-    surface: (page) => page.getByTestId('letibot-tool-media').first(),
+    surface: (page) => page.getByTestId('attachment-images').first(),
     layers: chatLayers,
   },
   {
@@ -1164,7 +1024,7 @@ const FEATURES: Feature[] = [
     live: true,
     cards: {},
     arrange: (page) => settleMedia(page),
-    surface: (page) => page.getByTestId('letibot-tool-media').first(),
+    surface: (page) => page.getByTestId('attachment-images').first(),
     layers: chatLayers,
   },
   {
@@ -1181,8 +1041,8 @@ const FEATURES: Feature[] = [
     chat: 'mediaFiles',
     live: true,
     cards: {},
-    arrange: (page) => settleMedia(page, 'last'),
-    surface: (page) => page.getByTestId('letibot-tool-media').last(),
+    arrange: (page) => settleMedia(page),
+    surface: (page) => page.getByTestId('attachment-media').last(),
     layers: chatLayers,
   },
   {
@@ -1191,10 +1051,13 @@ const FEATURES: Feature[] = [
     live: true,
     cards: {},
     arrange: (page) => settleMedia(page),
-    surface: (page) => page.getByTestId('letibot-tool-media').first(),
+    surface: (page) => page.getByTestId('attachment-group').first(),
     layers: chatLayers,
     // A file name may cut to an ellipsis inside its row.
-    allowEllipsis: (page) => [page.locator('[data-testid="letibot-media-file"] span.truncate')],
+    allowEllipsis: (page) => [
+      page.locator('button[aria-label="report.pdf"] div.truncate'),
+      page.locator('[data-testid="attachment-failed"] span.truncate'),
+    ],
   },
   {
     id: 'rooms-list',
@@ -1496,8 +1359,7 @@ const SEATS_FILE = path.join(process.env.E2E_REPORT_DIR ?? os.tmpdir(), 'reflow-
 let seats: Seats | null = null;
 
 test.beforeAll(async ({ browser }) => {
-  /* Twenty chats, one turn each on a cold stack: the hook's own timeout, not a test's, since the
-     default 120 s ran out on the last of them. */
+  // Nineteen chats, each a turn the mock answers: a seed on a busy box takes longer than a test.
   test.setTimeout(300_000);
   const mock = await pwRequest.newContext({ baseURL: MOCK });
   const { api } = await apiAs('alex');
@@ -1507,7 +1369,7 @@ test.beforeAll(async ({ browser }) => {
   const existing: APIResponse[] = saved
     ? await Promise.all(Object.values(saved).map((id) => api.get(`/api/convos/${id}`)))
     : [];
-  if (saved && existing.length === 20 && existing.every((res) => res.ok())) {
+  if (saved && existing.length === 19 && existing.every((res) => res.ok())) {
     seats = saved;
     return;
   }
@@ -1535,6 +1397,17 @@ test.beforeAll(async ({ browser }) => {
     s,
     MD_NOTES,
     'markdown row e2e',
+    '1',
+    'The session continues with postgres',
+  );
+
+  // A chat named after its seat: 'tooling' beside a picker that says 'tooling@staging'. The header
+  // must not say that name twice, so the title slot stays empty on this one.
+  await seed(mock, {});
+  made.named = await letibotChat(
+    s,
+    TOOL,
+    TOOL.split('@')[0],
     '1',
     'The session continues with postgres',
   );

@@ -19,7 +19,8 @@ export function isLetibotFollowRequest(body: unknown): boolean {
 /**
  * Returns copies of `agents` whose model kwargs carry the follow marker, so the completion body
  * says `letibot: { follow: true }`. Copies, because a follow belongs to one turn: writing the
- * marker into a cached agent config would make every later turn of that agent a follow.
+ * marker into a cached agent config would make every later turn of that agent a follow. What the
+ * turn already carries under `letibot` — the fences the fork reads — stays beside the marker.
  */
 export function withLetibotFollowKwargs<T extends { model_parameters?: unknown }>(
   agents: T[],
@@ -27,9 +28,17 @@ export function withLetibotFollowKwargs<T extends { model_parameters?: unknown }
   return agents.map((agent) => {
     const params = (agent.model_parameters ?? {}) as Record<string, unknown>;
     const kwargs = (params.modelKwargs ?? {}) as Record<string, unknown>;
+    const carried = kwargs.letibot;
+    const turn =
+      carried != null && typeof carried === 'object' && !Array.isArray(carried)
+        ? (carried as Record<string, unknown>)
+        : {};
     return {
       ...agent,
-      model_parameters: { ...params, modelKwargs: { ...kwargs, letibot: LETIBOT_FOLLOW_TURN } },
+      model_parameters: {
+        ...params,
+        modelKwargs: { ...kwargs, letibot: { ...turn, ...LETIBOT_FOLLOW_TURN } },
+      },
     } as T;
   });
 }

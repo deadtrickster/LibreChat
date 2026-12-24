@@ -26,6 +26,7 @@ import { getOpenAIConfig } from '~/endpoints/openai/config';
 import { withLetibotTurnContinues } from '~/letibot/completion';
 import { getScopedTokenConfigKey } from '~/endpoints/keys';
 import { resolveCustomEndpointParameters } from './config';
+import { LETIBOT_FENCES } from '~/letibot/fences';
 import { getCustomEndpointConfig } from '~/app/config';
 import { resolveEndpointRuntime } from '~/types';
 import { fetchModels } from '~/endpoints/models';
@@ -145,8 +146,13 @@ function buildCustomOptions(
   endpointTokenConfig?: Record<string, unknown>,
   forwardHeaders = true,
 ) {
+  /** A head-api session writes a fence only when the completion request lists it: the fences this
+   *  fork reads travel on every letibot completion body, beside the params the admin added. */
+  const addParams = isLetibotEndpoint(endpointConfig)
+    ? { ...endpointConfig.addParams, letibot: { fences: [...LETIBOT_FENCES] } }
+    : endpointConfig.addParams;
   const customOptions: Record<string, unknown> = {
-    addParams: endpointConfig.addParams,
+    addParams,
     dropParams: endpointConfig.dropParams,
     customParams: endpointConfig.customParams,
     titleConvo: endpointConfig.titleConvo,

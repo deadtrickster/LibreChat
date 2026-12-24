@@ -337,7 +337,9 @@ async function focusRingFailures(page: Page, surface: ElementHandle<El>): Promis
   if (!reached) {
     return ['focus ring: the Tab key does not reach the surface from the stop before it'];
   }
-  // The same element read focused and unfocused: a ring is a shadow focus adds.
+  // The same element read focused and unfocused: a ring is a shadow focus adds. A control that
+  // transitions its shadow (the image viewer's button does) wears the unfocused one until the
+  // transition settles, so each state is read after a beat.
   const focusedEl = await page.evaluateHandle(() => document.activeElement as HTMLElement);
   const read = () =>
     page.evaluate((el: El) => {
@@ -349,8 +351,10 @@ async function focusRingFailures(page: Page, surface: ElementHandle<El>): Promis
         shadow: cs.boxShadow,
       };
     }, focusedEl);
+  await page.waitForTimeout(300);
   const focused = await read();
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur?.());
+  await page.waitForTimeout(300);
   const unfocused = await read();
   await focusedEl.dispose();
   const name = `${focused.testid ? `[${focused.testid}]` : 'the focused element'}`;
@@ -449,4 +453,59 @@ export async function shoot(
     fs.copyFileSync(file, path.join(dir, name));
   }
   return file;
+}
+
+/** The attachment rows a tool call made, on screen with every item settled: a picture is drawn
+ *  once its bytes land, a clip has its metadata, and an item the route refused is no longer a
+ *  picture but its own quiet line. Nothing is fetched until its row is in view, so every item is
+ *  scrolled to first. */
+export async function settleMediaRows(page: Page): Promise<void> {
+  const buckets = page.locator(
+    '[data-testid="attachment-images"], [data-testid="attachment-media"]',
+  );
+  await expect(buckets.first()).toBeVisible({ timeout: 30_000 });
+  const items = page.locator(
+    '[data-testid="attachment-images"] button[aria-label^="View "], ' +
+      '[data-testid="attachment-media"] [data-testid="attachment-video"]',
+  );
+  for (let i = 0; i < (await items.count()); i++) {
+    /* An item the route refused is replaced by its own line while the row is scrolled. */
+    await items
+      .nth(i)
+      .scrollIntoViewIfNeeded()
+      .catch(() => undefined);
+  }
+  await expect
+    .poll(
+      () =>
+        page.evaluate(() => {
+          const rows = Array.from(
+            document.querySelectorAll(
+              '[data-testid="attachment-images"], [data-testid="attachment-media"]',
+            ),
+          );
+          if (rows.length === 0) {
+            return false;
+          }
+          return rows.every((row) => {
+            const children = Array.from(row.children);
+            if (children.length === 0) {
+              return false;
+            }
+            return children.every((child) => {
+              if (child.getAttribute('data-testid') === 'attachment-failed') {
+                return true;
+              }
+              const video = child.querySelector('video') as HTMLVideoElement | null;
+              if (video != null) {
+                return video.readyState >= 1;
+              }
+              const img = child.querySelector('img') as HTMLImageElement | null;
+              return img != null && img.naturalWidth > 0;
+            });
+          });
+        }),
+      { timeout: 30_000 },
+    )
+    .toBe(true);
 }

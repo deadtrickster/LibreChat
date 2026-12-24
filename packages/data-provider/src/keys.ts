@@ -59,7 +59,11 @@ export enum QueryKeys {
   letibotModes = 'letibotModes',
   letibotStatus = 'letibotStatus',
   letibotVerbs = 'letibotVerbs',
-  letibotMedia = 'letibotMedia',
+  /* The whole of one letibot tool call, read when a reader asks for it */
+  letibotTool = 'letibotTool',
+  letibotChildren = 'letibotChildren',
+  letibotChildTranscript = 'letibotChildTranscript',
+  letibotTodos = 'letibotTodos',
   assistants = 'assistants',
   assistant = 'assistant',
   agents = 'agents',

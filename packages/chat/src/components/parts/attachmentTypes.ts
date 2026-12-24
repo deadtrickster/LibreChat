@@ -138,19 +138,58 @@ export const bySalience = (a: TAttachment, b: TAttachment): number =>
 export const byEntrySalience = <T extends { attachment: TAttachment }>(a: T, b: T): number =>
   attachmentSalience(a.attachment) - attachmentSalience(b.attachment);
 
+const VIDEO_EXT = /\.(mp4|webm|mov|m4v|ogv)$/i;
+const AUDIO_EXT = /\.(mp3|wav|ogg|m4a|aac|flac|opus)$/i;
+
+/** A path the browser can ask for: a stored file, a served route, or a head's media route. */
+const hasFetchablePath = (attachment: TAttachment): boolean => {
+  const { filepath } = attachment as Partial<TFile>;
+  return typeof filepath === 'string' && filepath.length > 0;
+};
+
 /**
- * An attachment is treated as an image only when it has the dimensions and
- * filepath needed to render via `<Image>`. Without width/height the image
- * cannot reserve layout space, so we fall back to the file card.
+ * An attachment is treated as an image when it names a picture and has a path to
+ * read it from. Its width and height, when the record carries them, only let the
+ * image reserve its box before the bytes land; a picture without them still
+ * draws as a picture rather than as a file chip.
  */
 export const isImageAttachment = (attachment: TAttachment): boolean => {
   if (!attachment.filename) {
     return false;
   }
-  const { width, height, filepath = null } = attachment as TFile & TAttachmentMetadata;
-  return (
-    imageExtRegex.test(attachment.filename) && width != null && height != null && filepath != null
-  );
+  return imageExtRegex.test(attachment.filename) && hasFetchablePath(attachment);
+};
+
+/** A clip the browser plays itself: a video type or file name with a path to read. */
+export const isVideoAttachment = (attachment: TAttachment): boolean => {
+  if (!hasFetchablePath(attachment)) {
+    return false;
+  }
+  const { type, filename } = attachment as Partial<TFile>;
+  return type?.startsWith('video/') === true || VIDEO_EXT.test(filename ?? '');
+};
+
+/** A sound the browser plays itself: an audio type or file name with a path to read. */
+export const isAudioAttachment = (attachment: TAttachment): boolean => {
+  if (!hasFetchablePath(attachment)) {
+    return false;
+  }
+  const { type, filename } = attachment as Partial<TFile>;
+  return type?.startsWith('audio/') === true || AUDIO_EXT.test(filename ?? '');
+};
+
+/** A file's size in words, as a chip writes it: `18.0 KB`, `1.5 MB`, `332 B`; '' when unknown. */
+export const formatAttachmentSize = (bytes: number | null | undefined): string => {
+  if (bytes == null || !Number.isFinite(bytes) || bytes < 0) {
+    return '';
+  }
+  if (bytes < 1024) {
+    return `${Math.round(bytes)} B`;
+  }
+  if (bytes < 1048576) {
+    return `${(bytes / 1024).toFixed(1)} KB`;
+  }
+  return `${(bytes / 1048576).toFixed(1)} MB`;
 };
 
 /**

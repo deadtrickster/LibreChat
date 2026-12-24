@@ -39,7 +39,7 @@ export type {
   MessagePartMessage,
   MessagePartsMarkdownProps,
   MessagePartsImageProps,
-  MessagePartsFileLinkProps,
+  MessagePartsMediaSrc,
   MessagePartsFilePreviewProps,
   MarkdownCodeBlockProps,
   MarkdownMermaidProps,

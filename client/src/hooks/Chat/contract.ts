@@ -188,6 +188,7 @@ export type {
   MessagePartsToast,
   MessagePartMessage,
   MessagePartsImageProps,
+  MessagePartsMediaSrc,
   MessagePartsMarkdownProps,
   MessagePartsFilePreviewProps,
   MessagePartsUserTextPreferences,

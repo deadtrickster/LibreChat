@@ -468,11 +468,15 @@ export {
   byEntrySalience,
   displayFilename,
   attachmentSalience,
+  formatAttachmentSize,
+  isAudioAttachment,
   isTextAttachment,
   isImageAttachment,
+  isVideoAttachment,
   renderAttachmentKey,
   isInternalSandboxArtifact,
 } from './components/parts/attachmentTypes';
+export { useInView } from './components/parts/useInView';
 
 /** Tool approval: the shared decision state and the composer's review panel. */
 export {

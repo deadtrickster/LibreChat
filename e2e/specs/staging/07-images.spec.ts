@@ -2,14 +2,17 @@ import { expect, test } from '@playwright/test';
 import {
   answerOnScreen,
   close,
+  conversationId,
   expectAlive,
   expectMessage,
   open,
   openChat,
+  send,
   sharedChat,
   swipe,
   testPng,
   typeAndSend,
+  waitForAnswer,
 } from './helpers';
 
 test("the member sees the owner's uploaded and generated images, gallery swipes", async ({
@@ -66,4 +69,37 @@ test("the member sees the owner's uploaded and generated images, gallery swipes"
   await expectAlive(alex);
   await expectAlive(sam);
   await close(alex, sam);
+});
+
+test('a letibot tool image is the same image attachment, and opens the lightbox', async ({
+  browser,
+}) => {
+  const alex = await open(browser, 'alex');
+  const key = await alex.api.put('/api/keys', {
+    data: { name: 'letibot', value: JSON.stringify({ apiKey: 'e2e-token' }), expiresAt: null },
+  });
+  expect(key.ok(), `store key: ${key.status()}`).toBeTruthy();
+  await alex.page.goto('/c/new?endpoint=letibot&model=e2e-session%40staging');
+  await expect(alex.page.getByTestId('text-input')).toBeVisible();
+  await send(alex.page, 'e2e-media-image');
+  await alex.page.waitForURL(/\/c\/(?!new)[^/?#]+/, { timeout: 60_000 });
+  await waitForAnswer(alex, conversationId(alex.page), 'done-marker');
+
+  // The fence's picture is the shared image attachment: the button a native tool's picture is, with
+  // the item's own name, and it opens the same dialog.
+  const picture = alex.page.getByRole('button', { name: 'View shot.png in dialog' });
+  await expect(picture).toHaveCount(1, { timeout: 30_000 });
+  await picture.scrollIntoViewIfNeeded();
+  const img = picture.locator('img');
+  await expect
+    .poll(() => img.evaluate((el) => (el as HTMLImageElement).naturalWidth), { timeout: 30_000 })
+    .toBe(8);
+  await picture.click();
+  const dialog = alex.page.getByTestId('dialog-image-surface');
+  await expect(dialog).toBeVisible();
+  await expect(dialog.locator('img').first()).toHaveJSProperty('naturalWidth', 8);
+  await alex.page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+  await expectAlive(alex);
+  await close(alex);
 });

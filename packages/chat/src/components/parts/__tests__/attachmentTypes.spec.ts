@@ -2,12 +2,16 @@ import type { TAttachment } from 'librechat-data-provider';
 import {
   attachmentSalience,
   displayFilename,
+  formatAttachmentSize,
+  isAudioAttachment,
   isImageAttachment,
   isInternalSandboxArtifact,
   isTextAttachment,
+  isVideoAttachment,
 } from '../attachmentTypes';
 
-const baseAttachment = (overrides: Partial<TAttachment> = {}): TAttachment =>
+/** A stored attachment with the fields a case overrides: `type` here is the item's own mime. */
+const baseAttachment = (overrides: Record<string, unknown> = {}): TAttachment =>
   ({
     file_id: 'file-1',
     filename: 'unset',
@@ -41,20 +45,12 @@ describe('isImageAttachment', () => {
     expect(isImageAttachment(attachment)).toBe(false);
   });
 
-  it('returns false when width is missing', () => {
+  it('returns true for a picture with no pixels to reserve: it still draws as a picture', () => {
     const attachment = baseAttachment({
       filename: 'chart.png',
-      height: 600,
+      filepath: '/files/chart.png',
     } as Partial<TAttachment>);
-    expect(isImageAttachment(attachment)).toBe(false);
-  });
-
-  it('returns false when height is missing', () => {
-    const attachment = baseAttachment({
-      filename: 'chart.png',
-      width: 800,
-    } as Partial<TAttachment>);
-    expect(isImageAttachment(attachment)).toBe(false);
+    expect(isImageAttachment(attachment)).toBe(true);
   });
 
   it('returns false when filepath is null', () => {
@@ -65,6 +61,38 @@ describe('isImageAttachment', () => {
       filepath: null as unknown as string,
     } as Partial<TAttachment>);
     expect(isImageAttachment(attachment)).toBe(false);
+  });
+});
+
+describe('isVideoAttachment', () => {
+  it('takes a clip by its type or its file name, once it has a path to read', () => {
+    expect(isVideoAttachment(baseAttachment({ type: 'video/mp4' }))).toBe(true);
+    expect(isVideoAttachment(baseAttachment({ filename: 'clip.mp4' }))).toBe(true);
+    expect(isVideoAttachment(baseAttachment({ filename: 'clip.mp4', filepath: '' }))).toBe(false);
+    expect(isVideoAttachment(baseAttachment({ filename: 'shot.png', type: 'image/png' }))).toBe(
+      false,
+    );
+  });
+});
+
+describe('isAudioAttachment', () => {
+  it('takes a sound by its type or its file name, once it has a path to read', () => {
+    expect(isAudioAttachment(baseAttachment({ type: 'audio/mpeg' }))).toBe(true);
+    expect(isAudioAttachment(baseAttachment({ filename: 'take.wav' }))).toBe(true);
+    expect(isAudioAttachment(baseAttachment({ filename: 'take.wav', filepath: '' }))).toBe(false);
+    expect(isAudioAttachment(baseAttachment({ filename: 'clip.mp4', type: 'video/mp4' }))).toBe(
+      false,
+    );
+  });
+});
+
+describe('formatAttachmentSize', () => {
+  it('writes a file’s size in words, and nothing when the head could not measure it', () => {
+    expect(formatAttachmentSize(332)).toBe('332 B');
+    expect(formatAttachmentSize(18432)).toBe('18.0 KB');
+    expect(formatAttachmentSize(1572864)).toBe('1.5 MB');
+    expect(formatAttachmentSize(null)).toBe('');
+    expect(formatAttachmentSize(undefined)).toBe('');
   });
 });
 
