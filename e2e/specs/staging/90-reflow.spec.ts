@@ -2009,7 +2009,13 @@ const LONG_MODEL_LIST = [
   { id: 'darwin/strata', label: 'darwin strata', window: 262144, hosting: 'self' },
   { id: 'darwin/qwen4', label: 'darwin qwen4', window: 131072, hosting: 'self' },
   { id: 'darwin/darwin-fork', label: 'darwin fork', window: 131072, hosting: 'self' },
-  { id: 'qwen4/qwen4-32b', label: 'Qwen4 32B', window: 131072, hosting: 'self', available: false },
+  {
+    id: 'qwen4/qwen4-32b',
+    label: 'Qwen4 32B (down)',
+    window: 131072,
+    hosting: 'self',
+    available: false,
+  },
   { id: 'deepseek/deepseek-chat', label: 'DeepSeek Chat', window: 131072, hosting: 'cloud' },
   {
     id: 'deepseek/deepseek-reasoner',
