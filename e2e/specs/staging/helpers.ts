@@ -84,7 +84,13 @@ export async function open(
   } = {},
 ): Promise<Session> {
   const context = await browser.newContext(options);
-  await context.addInitScript(() => localStorage.setItem('navVisible', 'true'));
+  await context.addInitScript(() => {
+    try {
+      localStorage.setItem('navVisible', 'true');
+    } catch {
+      /* an opaque-origin frame (a sandboxed srcdoc) has no localStorage */
+    }
+  });
   const page = await context.newPage();
   const errors: string[] = [];
   page.on('pageerror', (err) => errors.push(`pageerror: ${err.message}`));

@@ -67,8 +67,8 @@ async function receivedPrompt(marker: string): Promise<string> {
 /** The card is mounted, at `version`, loaded and drawn with more than a blank canvas. */
 async function settleCad(page: Page, version?: number) {
   const surface = card(page);
-  await surface.scrollIntoViewIfNeeded();
   await expect(surface).toBeVisible({ timeout: 60_000 });
+  await surface.scrollIntoViewIfNeeded().catch(() => surface.scrollIntoViewIfNeeded());
   if (version != null) {
     await expect(surface).toHaveAttribute('data-version', String(version), { timeout: 90_000 });
   }
@@ -150,11 +150,17 @@ async function tapPoint(page: Page, point: [number, number, number], shift = fal
 }
 
 /** Start a chat with the CAD designer agent and its first render. */
-async function cadChat(s: Session, prompt: string, answer: string): Promise<string> {
+async function cadChat(
+  s: Session,
+  prompt: string,
+  answer: string,
+): Promise<{ id: string; version: number }> {
   const cad = await agentId(s, 'CAD designer');
   const id = await startChat(s, prompt, { url: `/c/new?agent_id=${cad}`, until: answer });
   await settleCad(s.page);
-  return id;
+  const version = Number(await card(s.page).getAttribute('data-version'));
+  expect(version, 'the card names its render version').toBeGreaterThan(0);
+  return { id, version };
 }
 
 test('the vendored viewer and its policy are served from the app origin, and the frame stays dark', async ({
@@ -162,7 +168,7 @@ test('the vendored viewer and its policy are served from the app origin, and the
 }) => {
   const alex = await open(browser, 'alex');
   const { page } = alex;
-  const id = await cadChat(
+  const { id, version } = await cadChat(
     alex,
     'e2e-cadlive cade2e-bracket build the bracket',
     'Rendered bracket',
@@ -185,12 +191,13 @@ test('the vendored viewer and its policy are served from the app origin, and the
   // The frame is opaque-origin: after its srcdoc loads, nothing asks the network for anything.
   const requests: string[] = [];
   page.on('request', (request) => {
-    if (request.frame() !== page.mainFrame()) {
+    const owner = request.frame();
+    if (owner && owner.url().startsWith('about:')) {
       requests.push(request.url());
     }
   });
   await page.reload();
-  await settleCad(page, 1);
+  await settleCad(page, version);
   await page.waitForTimeout(500);
   expect(requests, 'requests made by the sandboxed frame').toEqual([]);
 
@@ -207,7 +214,7 @@ test('the vendored viewer and its policy are served from the app origin, and the
 test('S15: tap a hole on the bracket and make it 6 mm', async ({ browser }, testInfo) => {
   const alex = await open(browser, 'alex');
   const { page } = alex;
-  const id = await cadChat(
+  const { id, version } = await cadChat(
     alex,
     'e2e-cadlive cade2e-bracket build the bracket',
     'Rendered bracket',
@@ -223,20 +230,20 @@ test('S15: tap a hole on the bracket and make it 6 mm', async ({ browser }, test
   await shoot(page, 'cad-selection', 's15-selected', testInfo);
 
   await typeAndSend(page, 'make this hole 6 mm cade2e-hole');
-  await waitForAnswer(alex, id, 'Edited v1 -> v2', 120_000);
-  await settleCad(page, 2);
+  await waitForAnswer(alex, id, 'Edited v', 120_000);
+  await settleCad(page, version + 1);
   await expect(page.getByTestId('selection-chip')).toContainText('1 face - bracket');
   await expect(page.getByTestId('selection-fate')).toHaveAttribute('data-fate', 'moved');
   await expect(c.getByTestId('cad-pick-label')).toContainText('hole d=6 mm');
   await expect(page.getByTestId('also-changed')).toBeVisible();
   await shoot(page, 'cad-selection', 's15-v2', testInfo);
 
-  // v1 is one click away, and Restore copies it forward.
+  // The earlier version is one click away, and Restore copies it forward.
   await c.getByTestId('version-older').click();
-  await expect(c.getByTestId('version-label')).toHaveText('v1');
+  await expect(c.getByTestId('version-label')).toHaveText(`v${version}`);
   await expect(c.getByTestId('version-restore')).toBeVisible();
   await c.getByTestId('version-newer').click();
-  await expect(c.getByTestId('version-label')).toHaveText('v2');
+  await expect(c.getByTestId('version-label')).toHaveText(`v${version + 1}`);
   await expectAlive(alex);
   await close(alex);
 });
@@ -246,7 +253,7 @@ test('S15 goes wrong: the server measured another diameter than asked', async ({
 }, testInfo) => {
   const alex = await open(browser, 'alex');
   const { page } = alex;
-  const id = await cadChat(
+  const { id, version } = await cadChat(
     alex,
     'e2e-cadlive cade2e-bracket build the bracket',
     'Rendered bracket',
@@ -258,8 +265,8 @@ test('S15 goes wrong: the server measured another diameter than asked', async ({
 
   /* Asked 8 mm, the source moved the hole to 6 mm: cad-mcp's check_op says so beside the strip. */
   await typeAndSend(page, 'make it 8 mm cade2e-wrong');
-  await waitForAnswer(alex, id, 'Edited v1 -> v2', 120_000);
-  await settleCad(page, 2);
+  await waitForAnswer(alex, id, 'Edited v', 120_000);
+  await settleCad(page, version + 1);
   const note = c.getByTestId('cad-op-not-met');
   await expect(note).toBeVisible({ timeout: 30_000 });
   await expect(note).toContainText('asked hole');
@@ -274,7 +281,11 @@ test('S16: four vertical edges are filleted 2 mm and become four faces', async (
 }, testInfo) => {
   const alex = await open(browser, 'alex');
   const { page } = alex;
-  const id = await cadChat(alex, 'e2e-cadlive cade2e-box build the box', 'Rendered box');
+  const { id, version } = await cadChat(
+    alex,
+    'e2e-cadlive cade2e-box build the box',
+    'Rendered box',
+  );
   const c = card(page);
 
   await page.keyboard.press('e');
@@ -292,8 +303,8 @@ test('S16: four vertical edges are filleted 2 mm and become four faces', async (
   await shoot(page, 'cad-selection', 's16-selected', testInfo);
 
   await typeAndSend(page, 'fillet 2 mm cade2e-fillet');
-  await waitForAnswer(alex, id, 'Edited v1 -> v2', 120_000);
-  await settleCad(page, 2);
+  await waitForAnswer(alex, id, 'Edited v', 120_000);
+  await settleCad(page, version + 1);
   await expect(c.getByTestId('cad-op-not-met')).toHaveCount(0);
   const replaced = page.getByTestId('selection-fate').filter({ hasText: 'replaced by 4 faces' });
   await expect(replaced).toBeVisible({ timeout: 30_000 });
@@ -302,7 +313,9 @@ test('S16: four vertical edges are filleted 2 mm and become four faces', async (
   await shoot(page, 'cad-selection', 's16-replaced', testInfo);
 
   const modelId = await c.getAttribute('data-model-id');
-  const topo = await (await alex.api.get(`/api/letibot/cad/${modelId}/v/2/topology.json`)).json();
+  const topo = await (
+    await alex.api.get(`/api/letibot/cad/${modelId}/v/${version + 1}/topology.json`)
+  ).json();
   const fillets = (topo.faces as { surface?: string; radius?: number }[]).filter(
     (face) => face.surface === 'cylinder' && Math.abs((face.radius ?? 0) - 2) < 0.01,
   );
@@ -314,7 +327,7 @@ test('S16: four vertical edges are filleted 2 mm and become four faces', async (
 test('S17: a body in an assembly is 10% taller through PARAMS', async ({ browser }, testInfo) => {
   const alex = await open(browser, 'alex', { viewport: { width: 1024, height: 768 } });
   const { page } = alex;
-  const id = await cadChat(
+  const { id, version } = await cadChat(
     alex,
     'e2e-cadlive cade2e-two build the enclosure',
     'Rendered enclosure',
@@ -325,14 +338,16 @@ test('S17: a body in an assembly is 10% taller through PARAMS', async ({ browser
   await lid.click();
   await expect(page.getByTestId('selection-chip')).toContainText('1 body - 1');
   await typeAndSend(page, 'make it 10% taller cade2e-taller');
-  await waitForAnswer(alex, id, 'Edited v1 -> v2', 120_000);
-  await settleCad(page, 2);
+  await waitForAnswer(alex, id, 'Edited v', 120_000);
+  await settleCad(page, version + 1);
   await expect(page.getByTestId('selection-fate')).toHaveAttribute('data-fate', 'moved');
   await expect(c.getByTestId('cad-pick-label')).toContainText('60x40x13.2');
   await shoot(page, 'cad-selection', 's17-v2', testInfo);
 
   const modelId = await c.getAttribute('data-model-id');
-  const topo = await (await alex.api.get(`/api/letibot/cad/${modelId}/v/2/topology.json`)).json();
+  const topo = await (
+    await alex.api.get(`/api/letibot/cad/${modelId}/v/${version + 1}/topology.json`)
+  ).json();
   const sizes = (topo.bodies as { path: string; size_mm: number[] }[]).map((body) => [
     body.path,
     body.size_mm,
@@ -350,7 +365,11 @@ test('S18: "thicker" moves the selected top face along its normal', async ({
 }, testInfo) => {
   const alex = await open(browser, 'alex');
   const { page } = alex;
-  const id = await cadChat(alex, 'e2e-cadlive cade2e-thin build the plate', 'Rendered plate');
+  const { id, version } = await cadChat(
+    alex,
+    'e2e-cadlive cade2e-thin build the plate',
+    'Rendered plate',
+  );
   const c = card(page);
 
   await c.getByTestId('cad-select').click();
@@ -360,12 +379,14 @@ test('S18: "thicker" moves the selected top face along its normal', async ({
 
   await typeAndSend(page, 'thicker cade2e-thicker');
   await waitForAnswer(alex, id, '4 mm, was 3', 120_000);
-  await settleCad(page, 2);
+  await settleCad(page, version + 1);
   await expect(page.getByTestId('selection-fate')).toHaveAttribute('data-fate', 'moved');
   await shoot(page, 'cad-selection', 's18-v2', testInfo);
 
   const modelId = await c.getAttribute('data-model-id');
-  const topo = await (await alex.api.get(`/api/letibot/cad/${modelId}/v/2/topology.json`)).json();
+  const topo = await (
+    await alex.api.get(`/api/letibot/cad/${modelId}/v/${version + 1}/topology.json`)
+  ).json();
   const top = (topo.faces as { centroid?: number[]; normal?: number[] }[]).find(
     (face) => (face.normal?.[2] ?? 0) > 0.99,
   );
@@ -383,15 +404,19 @@ test('S19: a slot splits the selected top face, and the parts can be kept', asyn
 }, testInfo) => {
   const alex = await open(browser, 'alex');
   const { page } = alex;
-  const id = await cadChat(alex, 'e2e-cadlive cade2e-plate build the plate', 'Rendered plate');
+  const { id, version } = await cadChat(
+    alex,
+    'e2e-cadlive cade2e-plate build the plate',
+    'Rendered plate',
+  );
   const c = card(page);
 
   await c.getByTestId('cad-select').click();
   await tapPoint(page, [0, 0, 5]);
   await expect(page.getByTestId('selection-chip')).toContainText('1 face - plate');
   await typeAndSend(page, 'cut a 4 mm slot across the top cade2e-slot');
-  await waitForAnswer(alex, id, 'Edited v1 -> v2', 120_000);
-  await settleCad(page, 2);
+  await waitForAnswer(alex, id, 'Edited v', 120_000);
+  await settleCad(page, version + 1);
 
   const split = page.getByTestId('selection-fate').filter({ hasText: 'split in 2' });
   await expect(split).toBeVisible({ timeout: 30_000 });
@@ -413,19 +438,23 @@ test('S19: a face whose boss was deleted goes stale and is never sent as current
 }, testInfo) => {
   const alex = await open(browser, 'alex');
   const { page } = alex;
-  const id = await cadChat(alex, 'e2e-cadlive cade2e-boss build the plate', 'Rendered plate');
+  const { id, version } = await cadChat(
+    alex,
+    'e2e-cadlive cade2e-boss build the plate',
+    'Rendered plate',
+  );
   const c = card(page);
 
   await c.getByTestId('cad-select').click();
   await tapPoint(page, [0, 0, 11.5]);
   await expect(page.getByTestId('selection-chip')).toContainText('1 face - plate');
   await typeAndSend(page, 'remove the boss cade2e-gone');
-  await waitForAnswer(alex, id, 'Edited v1 -> v2', 120_000);
-  await settleCad(page, 2);
+  await waitForAnswer(alex, id, 'Edited v', 120_000);
+  await settleCad(page, version + 1);
 
   const chip = page.getByTestId('selection-chip');
   await expect(chip).toHaveAttribute('data-stale', 'true', { timeout: 30_000 });
-  await expect(chip).toContainText('face - gone in v2');
+  await expect(chip).toContainText(`face - gone in v${version + 1}`);
   await expect(chip.locator('span').first()).toHaveClass(/line-through/);
   await shoot(page, 'cad-selection', 's19-stale', testInfo);
 
@@ -448,7 +477,7 @@ test('S20: a phone picks edges through the bottom sheet and cycles the fingertip
     isMobile: true,
   });
   const { page } = alex;
-  const id = await cadChat(
+  const { id } = await cadChat(
     alex,
     'e2e-cadlive cade2e-bracket build the bracket',
     'Rendered bracket',

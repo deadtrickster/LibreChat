@@ -100,6 +100,9 @@ export function cadFrameMain(): void {
     renderer: { domElement: HTMLCanvasElement; setPixelRatio(ratio: number): void };
     state: { get(key: string): unknown };
     render(shapes: unknown, renderOptions: unknown, viewerOptions: unknown): void;
+    /* Split every solid into face, edge and vertex groups, the ids a pick maps back to a path. */
+    toggleGroup(expanded: boolean): void;
+    clear(): void;
     resizeCadView(width: number, treeWidth: number, height: number, glass: boolean): void;
     presetCamera(dir: string, zoom?: number | null, notify?: boolean): void;
     update(marker: boolean, notify?: boolean): void;
@@ -397,6 +400,10 @@ export function cadFrameMain(): void {
     ensureViewer();
     const viewer = state.viewer as ViewerLike;
     const display = state.display as DisplayLike;
+    if (state.rendered) {
+      viewer.clear();
+      state.rendered = false;
+    }
     display.setTheme(state.theme);
     viewer.renderer.setPixelRatio(state.pixelRatio);
     const size = appSize();
@@ -436,6 +443,7 @@ export function cadFrameMain(): void {
         collapse: 0,
       },
     );
+    viewer.toggleGroup(true);
     state.objects = mapObjects(viewer);
     state.rendered = true;
     resize();
