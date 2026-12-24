@@ -288,6 +288,8 @@ test('S16: four vertical edges are filleted 2 mm and become four faces', async (
   );
   const c = card(page);
 
+  /* Leave the composer, where typing an e is a message, so the card's shortcut sees it. */
+  await c.getByTestId('cad-select').click();
   await page.keyboard.press('e');
   await expect(c.getByTestId('cad-filter-edge')).toHaveAttribute('aria-pressed', 'true');
   const corners: [number, number, number][] = [

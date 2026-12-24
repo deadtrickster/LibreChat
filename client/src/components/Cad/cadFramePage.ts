@@ -588,8 +588,8 @@ export function cadFrameMain(): void {
         if (moved > 6 || Date.now() - down.t > 700) {
           return;
         }
+        /* OrbitControls listens for pointerup on the document; stopping it leaves a drag live. */
         event.preventDefault();
-        event.stopPropagation();
         pick(event.clientX, event.clientY, event.shiftKey);
       },
       true,
