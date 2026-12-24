@@ -261,6 +261,11 @@ upstream. Each patch is one commit with its tests.
   path. See [MCP Apps](#mcp-apps).
 - **Chat trash.** A deleted chat goes to the Trash for `TRASH_RETENTION_DAYS` (30), with Undo,
   Restore, Delete forever and Empty trash. See [Chat trash](#chat-trash).
+- **Waiting on you.** One list of every open card, room blocker, board question, outside wait and
+  provider notice on the head's box, oldest first, a top-level sidebar panel with a count on its
+  icon and on the installed app. Each item is answered by its own buttons. Each signal kind is
+  pushed now, kept for a morning digest or dropped, per user, with quiet hours; the digest is
+  built from data, pushed and pinned on the list. See [Waiting on you](#waiting-on-you).
 
 ## Branding
 
@@ -1295,9 +1300,16 @@ and without a second copy, and only the room list is read again for its counts. 
 is an older head's: the open room rereads, as it always did, so a line from another room never
 lands in a list it is not part of. The stream
 is attached only while the panel is open, since seeing a line is something the seat does for every
-head it has. Neither a read nor an event moves the unread: it counts the operator's own cursor and
-only an ack moves it, which the chat never sends — so the number falls when a seat answers, not when
-the panel looks.
+head it has. Neither a read nor an event moves the room's own `unread`, the operator principal's
+cursor.
+
+**Read marks are kept by the head.** The badges count `unread_since_read`, lines from others after
+the reader's mark. head-api keeps the marks per key (`GET/POST /v1/rooms/read`, relayed as
+`/api/letibot/rooms/read`), so the phone and the desktop of one account count from the same place.
+A view acks what is on screen: the room's newest line, or a dm conversation's newest line under
+`dm:<peer>`. A mark never moves back. A room seen for the first time is marked at its newest line,
+and marks a browser kept before the head kept them are sent once. An older head without the route
+answers 404 and the browser's own marks stand in.
 
 **What the room refuses, in its own words.** The api passes a room's refusal through with its code
 and its sentence: `chat_too_long` at 400 (a line is at most 4000 UTF-8 bytes, which the composer
@@ -1431,6 +1443,39 @@ of its rows has a dismiss: each leaves when what it says stops being true.
 The banners are read once a minute while the tab is visible, and again at once (at most every
 15 s) when any letibot read fails. `e2e/specs/staging/44-gaps.spec.ts` drives each one, and
 `90-reflow.spec.ts` has `banner-announce`, `banner-key` and `banner-restarting`.
+
+## Waiting on you
+
+`GET /v1/attention` on head-api lists what waits on the operator on its box: open cards of every
+exposed session, room `blocker` lines no operator line has answered in their thread, board questions
+not yet raised as a card, rows waiting on something outside, and provider trouble still standing.
+The room refuses an ask of the operator, so a seat stopped on the person says a blocker. `GET /api/letibot/attention`
+relays it with the newest undismissed digest. Reading it also puts that account's head under the
+signal watcher.
+
+A card is answered through the cards route, in the session the item names; a blocker by a reply
+in its thread, through the rooms' own post; a value card and a notice open their session. Nothing typed into a chat answers an item. `allow_always` is not offered here: a
+rule belongs in its session's dock.
+
+**Signals.** `api/server/services/Letibot/signals.js` reads each watched head every minute
+(`LETIBOT_SIGNALS_POLL_MS`, `LETIBOT_SIGNALS=off` stops it) with the account's own key. New cards,
+blockers, board questions, notices, finished and stopped sessions, and room lines to or naming
+`@operator` are signals.
+Each kind is `realtime`, `digest` or `off`, set per user and endpoint at
+`/api/letibot/signals/prefs` (Settings > Notifications). Inside quiet hours a realtime signal waits
+for the digest, except a blocker. The first pass only learns where
+things stand. A card's push keeps the `card:<req_id>` tag, so one card is one notification. A push
+opens `/c/new?panel=letibot-attention`.
+
+**The digest** is built from data: what waits now, what failed, what finished, the room `decision`
+lines since the last digest, and the other signals it kept. One optional model call phrases it when
+`LETIBOT_DIGEST_PHRASE_URL` names an OpenAI-compatible base (`LETIBOT_DIGEST_PHRASE_MODEL`, default
+`qwen4`, `LETIBOT_DIGEST_PHRASE_KEY`); any failure keeps the plain one. It is pushed and pinned at
+the top of the list until dismissed. `POST /api/letibot/digest/now` sends one at once.
+
+`e2e/specs/staging/41-attention.spec.ts` drives the list, a push, the schedule and the digest, and
+two devices agreeing on a room's read mark. `90-reflow.spec.ts` has `attention-list` and
+`attention-signals`.
 
 ## Build
 

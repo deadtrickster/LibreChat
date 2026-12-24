@@ -23,8 +23,6 @@ import type { LetibotRoomMessagesResponse } from '~/data-provider/Letibot/rooms'
 import { planRoomEvents, withMark, withPushedLines } from './events';
 import {
   arrangeRooms,
-  baselineDmFloor,
-  baselineMarks,
   dmThreads,
   loadMarks,
   marksQuery,
@@ -32,6 +30,7 @@ import {
   seatSections,
   unreadBadge,
 } from './model';
+import useReadMarks from './readMarks';
 import RoomList, { RoomListSkeleton } from './List';
 import RoomView from './Room';
 import { letibotOpenRoomAtom } from './state';
@@ -47,8 +46,9 @@ const FAILURE_LABEL: Record<string, TranslationKeys> = {
  * their project names newest first, and the quiet ones folded away. Owner-only: `GET /rooms`
  * answers `403 not_owner` for any other key, so a refusal here is a sentence and not an empty list.
  *
- * Unread counts are this browser's: a mark per room and per dm peer, moved when one is read here.
- * The live stream is followed only while this panel is open, because the coordinator marks what it
+ * Unread counts are the reader's: a mark per room and per dm peer, kept by the head so every device
+ * of the account agrees, and moved when a line is on screen here. An older head keeps no marks, and
+ * this browser's own stand in. The live stream is followed only while this panel is open, because the coordinator marks what it
  * pushes to the operator's seat as seen.
  */
 export default function LetibotRoomsPanel() {
@@ -59,8 +59,18 @@ export default function LetibotRoomsPanel() {
   const queryClient = useQueryClient();
   /* Bumped when a view moved a mark, so the dm counts read the marks again. */
   const [marksTick, setMarksTick] = useState(0);
-  const read = useCallback(() => marksQuery(loadMarks(endpoint)), [endpoint]);
-  const { data, isLoading, isError, error, refetch } = useLetibotRoomsQuery(endpoint, { read });
+  const readMarks = useReadMarks(endpoint);
+  const { marks, server: serverMarks, ready: marksReady, baseline } = readMarks;
+  /* The head counts from the marks it keeps; only a browser's own marks ride the query. */
+  const read = useCallback(
+    () => (serverMarks ? '' : marksQuery(loadMarks(endpoint))),
+    [serverMarks, endpoint],
+  );
+  /* Asked once the marks are known, so the first count is the head's and not this browser's. */
+  const { data, isLoading, isError, error, refetch } = useLetibotRoomsQuery(endpoint, {
+    read,
+    enabled: marksReady,
+  });
   const who = useLetibotRoomWhoQuery(endpoint);
   const dm = useLetibotRoomMessagesQuery(endpoint, DM_ROOM, { last: DM_PAGE });
 
@@ -70,22 +80,16 @@ export default function LetibotRoomsPanel() {
   const you = who.data?.you ?? '';
 
   useEffect(() => {
-    if (endpoint !== '' && rooms.length > 0) {
-      baselineMarks(endpoint, rooms);
+    if (endpoint !== '' && marksReady && (rooms.length > 0 || dm.data != null)) {
+      baseline(rooms, dm.data?.last_seq ?? null);
     }
-  }, [endpoint, rooms]);
-
-  useEffect(() => {
-    if (endpoint !== '' && dm.data != null) {
-      baselineDmFloor(endpoint, dm.data.last_seq);
-    }
-  }, [endpoint, dm.data]);
+  }, [endpoint, marksReady, rooms, dm.data, baseline]);
 
   const dms = useMemo(
-    () => dmThreads(dm.data?.messages ?? [], you, loadMarks(endpoint)),
+    () => dmThreads(dm.data?.messages ?? [], you, marks),
     // marksTick re-reads the marks a closed view just moved.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [dm.data, you, endpoint, marksTick],
+    [dm.data, you, marks, marksTick],
   );
   const sections = who.isError ? null : seatSections(who.data?.seats ?? [], you);
 

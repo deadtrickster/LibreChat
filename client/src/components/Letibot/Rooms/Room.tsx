@@ -19,7 +19,8 @@ import { wordsWithoutPictures } from './pictureModel';
 import { LineMenuButton, LineMenuPanel, Reactions, RefChips, filedRows } from './Marks';
 import type { LineMenuState } from './Marks';
 import { PinnedStrip, RoomSearch, SearchToggle } from './RoomTools';
-import { atEnd, dmLines, dmMarkKey, firstUnreadSeq, loadMarks, markRead, OPERATOR } from './model';
+import { atEnd, dmLines, dmMarkKey, firstUnreadSeq, OPERATOR } from './model';
+import useReadMarks from './readMarks';
 import type { LetibotOpenRoom } from './state';
 
 /** The author's seat, as the row's `kind`. A word the room grows later reads as the neutral one. */
@@ -229,18 +230,20 @@ export default function RoomView({
     return peer != null ? dmLines(all, peer, you) : all;
   }, [data, peer, you]);
 
-  /* What is on screen is read: the mark moves to the newest line this view was handed. */
+  /* What is on screen is read: the mark moves to the newest line this view was handed, on the head
+   * when it keeps marks, so the other devices of the account see it read too. */
+  const { marks: readMarks, ack, ready: marksReady } = useReadMarks(endpoint);
   useEffect(() => {
-    if (data == null || endpoint === '') {
+    if (data == null || endpoint === '' || !marksReady) {
       return;
     }
     if (peer != null) {
       const newestHere = rows.length > 0 ? rows[rows.length - 1].seq : 0;
-      markRead(endpoint, dmMarkKey(peer), newestHere);
+      ack({ [dmMarkKey(peer)]: newestHere });
     } else if (open.thread == null) {
-      markRead(endpoint, open.room, data.last_seq);
+      ack({ [open.room]: data.last_seq });
     }
-  }, [data, rows, peer, endpoint, open.room, open.thread]);
+  }, [data, rows, peer, endpoint, open.room, open.thread, ack, marksReady]);
   const scroller = useRef<HTMLDivElement | null>(null);
   /** How tall the list was before a widened window landed, so reading older does not jump. */
   const heightBefore = useRef<number | null>(null);
@@ -281,7 +284,7 @@ export default function RoomView({
   useLayoutEffect(() => {
     const el = scroller.current;
     // A cached room is refetched on open: placing on the cached lines would miss what is unread.
-    if (placed.current || el == null || rows.length === 0 || isFetching) {
+    if (placed.current || el == null || rows.length === 0 || isFetching || !marksReady) {
       return;
     }
     placed.current = true;
@@ -292,7 +295,7 @@ export default function RoomView({
     } else if (open.thread == null) {
       key = open.room;
     }
-    const first = firstUnreadSeq(rows, key == null ? null : (loadMarks(endpoint)[key] ?? null));
+    const first = firstUnreadSeq(rows, key == null ? null : (readMarks[key] ?? null));
     const target = first == null ? null : el.querySelector(`[data-seq="${first}"]`);
     if (target == null) {
       el.scrollTop = el.scrollHeight;
@@ -300,7 +303,7 @@ export default function RoomView({
       el.scrollTop += target.getBoundingClientRect().top - el.getBoundingClientRect().top;
     }
     atNewest.current = atEnd(el);
-  }, [rows, newest, peer, open.room, open.thread, endpoint, isFetching]);
+  }, [rows, newest, peer, open.room, open.thread, isFetching, marksReady, readMarks]);
 
   /* A new line: followed when the reader is at the newest or said it, else counted on the pill. */
   useLayoutEffect(() => {

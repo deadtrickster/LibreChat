@@ -77,6 +77,8 @@ GAMES_MCP_TOKEN=$GAMES_MCP_TOKEN
 LETIBOT_NOTIFY_TOKEN=$(hex 16)
 # A dead provider is re-probed every 30 s here (10 min in production), so spec 29 can watch one.
 LETIBOT_REPROBE_INTERVAL_MS=30000
+# The signal watcher reads the head every 5 s here (60 s in production), so a spec can watch a push.
+LETIBOT_SIGNALS_POLL_MS=5000
 VAPID_PUBLIC_KEY=$VAPID_PUBLIC_KEY
 VAPID_PRIVATE_KEY=$VAPID_PRIVATE_KEY
 VAPID_SUBJECT=mailto:staging@e2e.test

@@ -1,5 +1,6 @@
-import { useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import { useRecoilValue } from 'recoil';
+import { useSetAtom } from 'jotai';
 import {
   BarChart3,
   BookOpen,
@@ -23,6 +24,11 @@ import LetibotRoomsPanel from '~/components/Letibot/Rooms/Panel';
 import LetibotBoardsPanel from '~/components/Letibot/Boards/Panel';
 import { useLetibotRoomsQuery, roomRefusal } from '~/data-provider/Letibot/rooms';
 import { useLetibotSeatsQuery, seatRefusal } from '~/data-provider/Letibot/seats';
+import LetibotAttentionPanel from '~/components/Letibot/Attention/Panel';
+import LetibotAttentionIcon from '~/components/Letibot/Attention/Icon';
+import { useLetibotAttentionQuery } from '~/data-provider/Letibot/attention';
+import { activePanelAtom } from '~/Providers/ActivePanelContext';
+import useSidebarToggle from '~/hooks/Nav/useSidebarToggle';
 import useLetibotEndpoint from '~/hooks/Letibot/useLetibotEndpoint';
 import useSideNavLinks from '~/hooks/Nav/useSideNavLinks';
 import { useMindMapEnabledQuery } from '~/data-provider/MindMap/queries';
@@ -203,6 +209,25 @@ export default function useUnifiedSidebarLinks() {
     letibotSeatsAnswer.current.offered = seatRefusal(letibotSeats.error).code !== 'not_owner';
   }
   const letibotBoardsOffered = letibotEndpoint !== '' && letibotSeatsAnswer.current.offered;
+  /**
+   * The "waiting on me" list, latched the same way: a key the head answers `not_owner` gets no list,
+   * and a head too old to have one (`no_attention`) gets none either.
+   */
+  const letibotAttention = useLetibotAttentionQuery(letibotEndpoint, {
+    enabled: letibotEndpoint !== '',
+  });
+  const letibotAttentionAnswer = useRef({ endpoint: '', offered: false });
+  if (letibotAttentionAnswer.current.endpoint !== letibotEndpoint) {
+    letibotAttentionAnswer.current = { endpoint: letibotEndpoint, offered: false };
+  }
+  if (letibotAttention.isSuccess === true) {
+    letibotAttentionAnswer.current.offered = true;
+  } else if (letibotAttention.isError === true) {
+    const code = roomRefusal(letibotAttention.error).code;
+    letibotAttentionAnswer.current.offered = code !== 'not_owner' && code !== 'no_attention';
+  }
+  const letibotAttentionOffered = letibotEndpoint !== '' && letibotAttentionAnswer.current.offered;
+  useAttentionDeepLink(letibotAttentionOffered);
   return useMemo(() => {
     const personasLink: NavLink = {
       title: 'com_ui_personas',
@@ -224,7 +249,24 @@ export default function useUnifiedSidebarLinks() {
       id: 'letibot-sessions',
       Component: LetibotSessionsPanel,
     };
-    const withSessions = [...panelLinks, letibotSessionsLink];
+    /** First after the chats: what waits on the operator is what a glance at the phone is for. */
+    const attentionLinks: NavLink[] = letibotAttentionOffered
+      ? [
+          {
+            title: 'com_ui_letibot_attention',
+            label: '',
+            icon: LetibotAttentionIcon,
+            id: 'letibot-attention',
+            Component: LetibotAttentionPanel,
+          },
+        ]
+      : [];
+    const withSessions = [
+      ...panelLinks.slice(0, 1),
+      ...attentionLinks,
+      ...panelLinks.slice(1),
+      letibotSessionsLink,
+    ];
     if (!letibotRoomsOffered && !letibotBoardsOffered) {
       return withSessions;
     }
@@ -251,5 +293,36 @@ export default function useUnifiedSidebarLinks() {
       Component: LetibotBoardsPanel,
     };
     return [...withRooms, letibotBoardsLink];
-  }, [links, personas?.enabled, letibotEndpoint, letibotRoomsOffered, letibotBoardsOffered]);
+  }, [
+    links,
+    personas?.enabled,
+    letibotEndpoint,
+    letibotRoomsOffered,
+    letibotBoardsOffered,
+    letibotAttentionOffered,
+  ]);
+}
+
+/** The panel a push opens: `?panel=letibot-attention` selects the list, opens the sidebar, and goes. */
+export const ATTENTION_PANEL_PARAM = 'letibot-attention';
+
+function useAttentionDeepLink(offered: boolean) {
+  const location = useLocation();
+  const navigate = useNavigate();
+  const setActive = useSetAtom(activePanelAtom);
+  const { setSidebarOpen } = useSidebarToggle();
+  useEffect(() => {
+    if (!offered) {
+      return;
+    }
+    const params = new URLSearchParams(location.search);
+    if (params.get('panel') !== ATTENTION_PANEL_PARAM) {
+      return;
+    }
+    setActive(ATTENTION_PANEL_PARAM);
+    setSidebarOpen(true);
+    params.delete('panel');
+    const rest = params.toString();
+    navigate(`${location.pathname}${rest === '' ? '' : `?${rest}`}`, { replace: true });
+  }, [offered, location.pathname, location.search, navigate, setActive, setSidebarOpen]);
 }

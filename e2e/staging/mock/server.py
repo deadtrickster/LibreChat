@@ -2574,12 +2574,18 @@ def head_room_row(room, marks=None):
     if marks is not None and room in marks:
         since = [line for line in lines if line["seq"] > marks[room] and line["author"] != "operator"]
         row["unread_since_read"] = min(len(since), UNREAD_SINCE_CAP)
+        row["read_seq"] = marks[room]
     return row
 
 
 def head_room_rows(marks=None):
+    """Each room counts from the later of a `read=` mark and the mark this head keeps."""
     with ROOMS_LOCK:
-        return [head_room_row(room, marks) for room in sorted(HEAD_ROOMS) if room != DM_ROOM]
+        merged = dict(HEAD_READ_MARKS) if HEAD_KEEPS_MARKS else {}
+        for room, seq in (marks or {}).items():
+            merged[room] = max(seq, merged.get(room, seq))
+        use = merged if (marks is not None or merged) else None
+        return [head_room_row(room, use) for room in sorted(HEAD_ROOMS) if room != DM_ROOM]
 
 
 def read_marks(query):
@@ -2940,6 +2946,74 @@ def seed_pictures(pictures):
     return rows
 
 
+# The read marks head-api keeps for the key (one key in the mock), and whether this head has them.
+HEAD_READ_MARKS = {}
+HEAD_KEEPS_MARKS = True
+# What `GET /attention` lists besides each session's open cards: blockers, board rows, external
+# waits and notices, as the spec seeded them. `off` answers the 404 of a head without the list.
+HEAD_ATTENTION = {"items": []}
+HEAD_ATTENTION_ON = True
+
+
+def blocker_answered(item):
+    """A seeded blocker leaves the list once an operator line answers in its thread, as head-api's."""
+    state = HEAD_ROOMS.get(item.get("room") or "")
+    if item.get("kind") != "blocker" or state is None:
+        return False
+    return any(
+        line["author"] == "operator" and line["thread"] == item.get("seq") for line in state["lines"]
+    )
+
+
+def head_attention():
+    """Every open card of every session, then the seeded items, oldest first, as head-api lists them."""
+    items = []
+    with CARDS_LOCK:
+        for model, cards in HEAD_CARDS.items():
+            for card in cards:
+                items.append(
+                    {
+                        "kind": "card",
+                        "id": f"card:{card.get('req_id')}",
+                        "since_ms": int(card.get("created_ms") or 0),
+                        "title": card.get("title") or "",
+                        "body": card.get("body") or "",
+                        "session": model,
+                        "model": model,
+                        "from": card.get("seat") or model.split("@")[0],
+                        "answer": "card",
+                        "card": card,
+                    }
+                )
+    with ROOMS_LOCK:
+        items.extend(dict(item) for item in HEAD_ATTENTION["items"] if not blocker_answered(item))
+    items.sort(key=lambda item: (item.get("since_ms") or 0, item.get("id") or ""))
+    return {"items": items, "errors": [], "box": "staging", "as_of_ms": int(time.time() * 1000)}
+
+
+def seed_head_attention(payload):
+    """The spec seeds the non-card items and whether this head has the list and keeps marks."""
+    global HEAD_ATTENTION_ON, HEAD_KEEPS_MARKS
+    with ROOMS_LOCK:
+        HEAD_ATTENTION["items"] = [i for i in (payload or {}).get("items") or [] if isinstance(i, dict)]
+        HEAD_ATTENTION_ON = not (payload or {}).get("off")
+        HEAD_KEEPS_MARKS = not (payload or {}).get("no_marks")
+        if (payload or {}).get("reset_marks"):
+            HEAD_READ_MARKS.clear()
+        return {"items": list(HEAD_ATTENTION["items"])}
+
+
+def advance_head_marks(body):
+    marks = (body or {}).get("marks")
+    if not isinstance(marks, dict):
+        return 400, {"error": {"code": "invalid_request", "message": "`marks` must be an object"}}
+    with ROOMS_LOCK:
+        for key, seq in marks.items():
+            if isinstance(seq, int) and seq >= 0 and HEAD_READ_MARKS.get(key, -1) < seq:
+                HEAD_READ_MARKS[key] = seq
+        return 200, {"marks": dict(HEAD_READ_MARKS)}
+
+
 def new_room_state(members=3):
     return {"members": members, "lines": [], "unread": set(), "next": 1}
 
@@ -2954,6 +3028,8 @@ def seed_head_rooms(payload):
         HEAD_ROOM_SPOKEN.clear()
         HEAD_ROOM_SEATS.clear()
         HEAD_ROOM_BLOBS.clear()
+        # New rooms, new seqs: a mark kept for the old ones would read their lines as read.
+        HEAD_READ_MARKS.clear()
         HEAD_ROOMS[DM_ROOM] = new_room_state()
         HEAD_ROOM_UNREACHABLE = bool((payload or {}).get("unreachable"))
         HEAD_ROOM_WHO = not (payload or {}).get("no_who")
@@ -4271,6 +4347,13 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/head/v1/rooms":
             marks = read_marks(query) if "read" in query else None
             return self.send_json({"rooms": head_room_rows(marks)})
+        if path == "/head/v1/rooms/read":
+            if not HEAD_KEEPS_MARKS:
+                return self.send_json(
+                    {"error": {"code": "unknown_room_path", "message": f"no room route {path}"}}, 404
+                )
+            with ROOMS_LOCK:
+                return self.send_json({"marks": dict(HEAD_READ_MARKS)})
         if path == "/head/v1/rooms/who":
             if not HEAD_ROOM_WHO:
                 return self.send_json(
@@ -4485,6 +4568,17 @@ class Handler(BaseHTTPRequestHandler):
             return self.rooms_route(path, query)
         if path == "/head/v1/seats" or path.startswith("/head/v1/seats/"):
             return self.seats_route(path, query)
+        if path == "/head/v1/attention":
+            if not head_token(self):
+                return self.send_json({"error": {"message": "no token"}}, 401)
+            if not head_is_owner(self):
+                return self.send_fixture("sessions-403-not-owner.json")
+            if not HEAD_ATTENTION_ON:
+                return self.send_json({"error": {"message": f"no route {path}"}}, 404)
+            return self.send_json(head_attention())
+        if path == "/_mock/head/attention":
+            with ROOMS_LOCK:
+                return self.send_json({"marks": dict(HEAD_READ_MARKS)})
         session, tail = session_route(path)
         if session is not None:
             if not (self.headers.get("Authorization") or "").startswith("Bearer "):
@@ -4990,6 +5084,17 @@ class Handler(BaseHTTPRequestHandler):
             # A pin or reaction from another seat while the spec watches: state, then `event: mark`.
             status, payload = head_room_mark_from(body)
             return self.send_json(payload, status)
+        if path == "/_mock/head/attention":
+            return self.send_json(seed_head_attention(body))
+        if path == "/head/v1/rooms/read":
+            if not head_token(self):
+                return self.send_json({"error": {"message": "no token"}}, 401)
+            if not head_is_owner(self):
+                return self.send_fixture("sessions-403-not-owner.json")
+            if not HEAD_KEEPS_MARKS:
+                return self.send_json({"error": {"message": f"no route {path}"}}, 404)
+            status, payload = advance_head_marks(body)
+            return self.send_json(payload, status)
         if path == "/_mock/head/rooms/say":
             # A line said by another seat while the spec watches: into the room, and to every stream.
             said = head_room_say(
@@ -5199,6 +5304,7 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/_mock/head/reset":
             with PROBE_LOCK:
                 PROBE_CALLS.clear()
+            seed_head_attention({"reset_marks": True})
             with CARDS_LOCK, SESSIONS_LOCK:
                 HEAD_CARDS.clear()
                 HEAD_ANSWERS.clear()
