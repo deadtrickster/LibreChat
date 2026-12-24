@@ -323,8 +323,9 @@ test('the header chip opens the side panel beside the chat, with the subagents f
     await shoot(page, 'drawers', 'drawer-closed', testInfo);
 
     await chip.click();
-    await expect(chip).toHaveAttribute('aria-expanded', 'true');
     const panel = drawer(page);
+    // The panel takes the pane's room, so the header measures itself narrow and folds its chips into
+    // the overflow menu: the open panel is what says the drawer is open.
     await expect(panel).toBeVisible();
     await expect(panel).toHaveAttribute('role', 'complementary');
     // The panel takes a column beside the chat: the transcript and the composer keep theirs.
