@@ -2,6 +2,7 @@ import { forwardRef } from 'react';
 import { Button } from '@librechat/client';
 import {
   AppWindow,
+  ChevronRight,
   Download,
   FileCode2,
   FileSpreadsheet,
@@ -45,6 +46,11 @@ interface ArtifactRowProps {
   onDownload?: (event: React.MouseEvent<HTMLButtonElement>) => void;
   /** Stable trigger id, for the panel's focus handoff and for e2e. */
   artifactId?: string;
+  /**
+   * `card` for an artifact the model wrote into its answer: it stands on its own in the
+   * text, where a 20px row read as a caption. Tool output keeps the row beside its steps.
+   */
+  variant?: 'row' | 'card';
 }
 
 /**
@@ -67,7 +73,7 @@ interface ArtifactRowProps {
  * or source to read, which is what the panel does differently.
  */
 const ArtifactRow = forwardRef<HTMLButtonElement, ArtifactRowProps>(function ArtifactRow(
-  { title, kind, isSelected, onOpen, onDownload, artifactId },
+  { title, kind, isSelected, onOpen, onDownload, artifactId, variant = 'row' },
   ref,
 ) {
   const localize = useLocalize();
@@ -79,6 +85,65 @@ const ArtifactRow = forwardRef<HTMLButtonElement, ArtifactRowProps>(function Art
   let glyph = <Fallback className="size-4 shrink-0" />;
   if (kind.lang !== '' && hasLangIcon(kind.lang)) {
     glyph = <LangIcon lang={kind.lang} className="size-4 shrink-0" />;
+  }
+
+  const accessibleHint = `${
+    kind.rendersPreview ? localize('com_ui_artifact_renders') : localize('com_ui_artifact_source')
+  } ${actionLabel}`;
+
+  if (variant === 'card') {
+    return (
+      <div className={cn('my-3 flex', ARTIFACT_ROW_NAV_SPACING)}>
+        <button
+          ref={ref}
+          type="button"
+          aria-controls="artifact-viewer"
+          aria-expanded={isSelected}
+          data-artifact-trigger={artifactId}
+          data-artifact-card=""
+          onClick={onOpen}
+          className={cn(
+            'group/artifact flex w-full max-w-md min-w-0 items-center gap-3 rounded-xl border px-3 py-2.5 text-start transition-colors',
+            'focus-visible:ring-text-primary focus-visible:ring-2 focus-visible:outline-hidden',
+            isSelected
+              ? 'border-border-heavy bg-surface-active-alt'
+              : 'border-border-medium bg-surface-primary-alt hover:bg-surface-hover',
+          )}
+        >
+          <span
+            className={cn(
+              'bg-surface-tertiary text-text-secondary flex size-9 shrink-0 items-center justify-center rounded-lg',
+              kind.rendersPreview && 'text-status-info',
+            )}
+            aria-hidden="true"
+          >
+            {glyph}
+          </span>
+          <span className="flex min-w-0 flex-1 flex-col">
+            <span className="text-text-primary truncate text-sm font-medium" title={title}>
+              {title}
+            </span>
+            <span className="text-text-secondary truncate text-xs">
+              <span className="font-medium tracking-wide uppercase">{label}</span>
+              <span aria-hidden="true">{' · '}</span>
+              <span aria-hidden="true">
+                {kind.rendersPreview
+                  ? localize('com_ui_artifact_renders')
+                  : localize('com_ui_artifact_source')}
+              </span>
+            </span>
+          </span>
+          <span
+            className="text-text-secondary group-hover/artifact:text-text-primary flex shrink-0 items-center gap-0.5 text-xs font-medium"
+            aria-hidden="true"
+          >
+            {isSelected ? localize('com_ui_close') : localize('com_ui_open_artifact')}
+            {!isSelected && <ChevronRight className="size-4 rtl:-scale-x-100" />}
+          </span>
+          <span className="sr-only">{accessibleHint}</span>
+        </button>
+      </div>
+    );
   }
 
   return (
@@ -116,13 +181,7 @@ const ArtifactRow = forwardRef<HTMLButtonElement, ArtifactRowProps>(function Art
         {/* The glyph's tint is the visual half of the preview/source split
             and reaches nobody using a screen reader, so the same fact is
             folded into the button's accessible name. */}
-        <span className="sr-only">
-          {`${
-            kind.rendersPreview
-              ? localize('com_ui_artifact_renders')
-              : localize('com_ui_artifact_source')
-          } ${actionLabel}`}
-        </span>
+        <span className="sr-only">{accessibleHint}</span>
       </Button>
       {onDownload != null && (
         <Button
