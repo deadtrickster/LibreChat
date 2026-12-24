@@ -1177,6 +1177,23 @@ describe('the tools fence mode', () => {
     );
   });
 
+  it('never emits a tool fence as text, with the stream cut at every position', () => {
+    const content = sseDeltas('completion-edit-diff.sse').join('');
+    const whole = mapLetibotContent(content, toolsOnly);
+    for (let cut = 1; cut < content.length; cut++) {
+      const mapper = createLetibotStreamMapper(toolsOnly);
+      const events = [...mapper.push(content.slice(0, cut))];
+      const live = events.map((event) => (event.type === 'text' ? event.text : '')).join('');
+      // What the chat draws mid-stream: no raw tool fence, and no fallback of a mapped one.
+      expect({ cut, live }).toEqual({
+        cut,
+        live: expect.not.stringMatching(/```letibot-tool|> (read|edit): notes\.txt/),
+      });
+      events.push(...mapper.push(content.slice(cut)), ...mapper.finish());
+      expect(foldLetibotEvents(events)).toEqual(whole);
+    }
+  });
+
   it('still maps every fence kind when the mode is left at the default', () => {
     const mapped = mapLetibotContent(`${fence('tool', tool)}\n${notice}\n`, OPTIONS);
     expect(mapped.parts.map((part) => part.type)).toEqual([ContentTypes.TOOL_CALL, 'notice']);
