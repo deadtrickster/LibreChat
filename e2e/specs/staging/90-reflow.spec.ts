@@ -1271,6 +1271,7 @@ const FEATURES: Feature[] = [
     chat: 'elsewhere',
     arrange: openAboutTab,
     surface: (page) => page.getByTestId('settings-dialog'),
+    layers: chatLayers,
   },
   {
     /* The session's picker and its two chips: one picker in the header that owns the session, one

@@ -625,7 +625,7 @@ shows "Get the Android app". To publish a release, copy the APK first and `versi
 so the update check never names a file that is not there yet.
 
 The route is `api/server/routes/androidDownload.js`. Staging mounts a fixture APK (`e2e/staging/up.sh`),
-`e2e/specs/staging/40-android-download.spec.ts` downloads it and checks its hash, and
+`e2e/specs/staging/57-android-download.spec.ts` downloads it and checks its hash, and
 `90-reflow.spec.ts` has an `about-android-app` row.
 
 ## Waiting letibot cards
