@@ -22,6 +22,8 @@ import {
   summarizeSpan,
   getBatchActivityLabelPart,
   getActivityLabelText,
+  toolFamilyOf,
+  toolGroupPhrase,
 } from '@librechat/chat';
 import {
   FOLD_RAIL_CLASSES,
@@ -273,6 +275,18 @@ export default function ToolCallGroup({
       toolNameSummary,
     };
   }, [toolMetadata, localize, mcpServerNames, labelTitles]);
+
+  /** The run as one sentence from the phrase table (`Searched the web 6 times and read 1 page`).
+   *  It names kinds of work, so it stands only when every call is of a kind the table knows; a
+   *  tool it does not know is told apart by its title, and a call that carries its own words
+   *  (a fence label) still has them listed in the detail line. */
+  const groupSentence = useMemo(() => {
+    const named = toolMetadata.filter((tool) => tool.name);
+    if (named.length === 0 || named.some((tool) => toolFamilyOf(tool.name ?? '') === 'unknown')) {
+      return '';
+    }
+    return toolGroupPhrase(named.map((tool) => ({ name: tool.name ?? '' })));
+  }, [toolMetadata]);
 
   /** Reasoning interleaved with the tool calls renders inside the body but is
    *  hidden while collapsed. Note it in the header's accessible label so screen
@@ -578,6 +592,9 @@ export default function ToolCallGroup({
         groupDone ? 'com_ui_searched_web_and_files' : 'com_ui_searching_web_and_files',
       );
     }
+    if (count > 1 && groupDone && groupSentence !== '') {
+      return groupSentence;
+    }
     if (count === 1) {
       /** A bare "Code" reads as a category, not as what the call is doing, so
        *  the code tool says the verb its live row says. Other tools already
@@ -625,11 +642,15 @@ export default function ToolCallGroup({
    *  it would without the feature. */
   const groupLabel = activityLabelText.length > 0 ? activityLabelText : resolveGroupLabel();
   const groupDetailParts: string[] = [];
+  const namedBySentence =
+    groupSentence !== '' &&
+    groupLabel === groupSentence &&
+    !toolMetadata.some((tool) => tool.label);
   if (searchesOnly && count > 1) {
     groupDetailParts.push(localize('com_ui_n_searches', { 0: String(count) }));
   } else if (allTaskChecks && count > 1) {
     groupDetailParts.push(localize('com_ui_background_tasks_n_checks', { 0: String(count) }));
-  } else if (!allSubagents && !allAskQuestions && count > 1) {
+  } else if (!allSubagents && !allAskQuestions && count > 1 && !namedBySentence) {
     groupDetailParts.push(activitySummary.toolNameSummary);
   }
   const failedNote =
