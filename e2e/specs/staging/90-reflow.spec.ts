@@ -730,7 +730,7 @@ async function readFailedChips(page: Page) {
   if (folded) {
     await page.getByTestId('header-overflow-menu').click();
     await expect(
-      page.getByRole('menuitem', { name: 'The model list could not be read' }),
+      page.getByRole('menuitem', { name: 'Model: The model list could not be read' }),
     ).toBeVisible();
     await expect(page.getByRole('menuitem', { name: 'The mode could not be read' })).toBeVisible();
     return;
@@ -769,12 +769,17 @@ async function readSessionControls(page: Page, named: string) {
     await expect(modelChip, 'a folded header has no model chip of its own').toHaveCount(0);
     await expect(modeChip, 'nor a mode chip').toHaveCount(0);
     await page.getByTestId('header-overflow-menu').click();
+    await expect(page.getByTestId('letibot-mode-default')).toHaveAttribute('aria-checked', 'true');
+    /* One row names the model and opens the picker; the list is not poured into the overflow. */
+    const modelRow = page.getByTestId('letibot-model-open');
+    await expect(modelRow).toContainText('DeepSeek V4.1 Flash');
+    await modelRow.click();
     await expect(page.getByTestId('letibot-llm-deepseek-v4.1-flash')).toHaveAttribute(
       'aria-checked',
       'true',
     );
-    await expect(page.getByTestId('letibot-mode-default')).toHaveAttribute('aria-checked', 'true');
     await page.keyboard.press('Escape');
+    await expect(page.getByTestId('letibot-model-sheet')).toBeHidden();
     await expect(page.locator('[role="menu"]').filter({ hasText: 'Subagents' })).toBeHidden();
   } else {
     await expect(modelChip, 'the model chip names the LLM the session runs').toHaveAttribute(
@@ -1486,6 +1491,7 @@ const FEATURES: Feature[] = [
     // A sentence longer than the banner: the cut is the design, so it must be an ellipsis and the
     // composer must still sit below it untouched.
     id: 'notice-pinned-warn',
+    fold: true,
     chat: 'silentTurn',
     live: true,
     before: (mock) =>
@@ -1500,6 +1506,7 @@ const FEATURES: Feature[] = [
   },
   {
     id: 'notice-pinned-error',
+    fold: true,
     chat: 'silentTurn',
     live: true,
     before: (mock) =>
@@ -1747,6 +1754,51 @@ const FEATURES: Feature[] = [
   },
 
   {
+    /* The model picker as it opens: the current model and the recent ones, the self-hosted doors
+     * that answer, one row per cloud provider. A long list of doors still fits a phone unscrolled. */
+    id: 'model-picker',
+    fold: true,
+    chat: 'payload',
+    live: true,
+    cards: {},
+    before: seedLongModelList,
+    arrange: (page) => openModelPicker(page, ''),
+    surface: modelPickerSurface,
+    layers: chatLayers,
+  },
+  {
+    /* The same picker searched: every matching door under its group heading. */
+    id: 'model-picker-query',
+    fold: true,
+    chat: 'payload',
+    live: true,
+    cards: {},
+    before: seedLongModelList,
+    arrange: (page) => openModelPicker(page, 'deep'),
+    surface: modelPickerSurface,
+    layers: chatLayers,
+  },
+  {
+    /* A provider refusal with no stamp: two lines of sentence, and no "since" at all. */
+    id: 'notice-pinned-unstamped',
+    fold: true,
+    chat: 'silentTurn',
+    live: true,
+    before: (mock) =>
+      seedNotice(mock, {
+        level: 'error',
+        kind: 'endpoint_refused',
+        text: 'deepseek41/deepseek-v4.1-flash refused the connection: nothing listens on its port, so the session waits for it to come back',
+        sinceMs: 0,
+      }),
+    arrange: async (page) => {
+      await expect(pinnedNotice(page)).toBeVisible();
+      await expect(pinnedNotice(page).getByTestId('notice-since')).toHaveCount(0);
+    },
+    surface: pinnedNotice,
+    layers: (page) => [...chatLayers(page), pinnedNotice(page)],
+  },
+  {
     /* Both session reads fail: each chip is a warning with its own word, the sentence in its
      * tooltip and menu, never as the chip's text. A folded header says it in the overflow. */
     id: 'session-chips-failed',
@@ -1763,6 +1815,99 @@ const FEATURES: Feature[] = [
     layers: chatLayers,
   },
 ];
+
+/** The doors a well-stocked box offers: four self-hosted providers, one of them down, and cloud
+ *  providers with several models each, a duplicate and a retired one among them. */
+const LONG_MODEL_LIST = [
+  { id: 'deepseek-v4.1-flash', label: 'DeepSeek V4.1 Flash', window: 262144, hosting: 'self' },
+  { id: 'glm-5.4', label: 'GLM 5.4', window: 200000, hosting: 'self' },
+  { id: 'claude-sonnet', label: 'Claude Sonnet', window: null, hosting: 'cloud' },
+  { id: 'halo/deepseek-v4.1', label: 'Halo DeepSeek V4.1', window: 1048576, hosting: 'self' },
+  {
+    id: 'deepseek41/deepseek-v4.1-flash',
+    label: 'DeepSeek V4.1 Flash (box)',
+    window: 524288,
+    hosting: 'self',
+  },
+  {
+    id: 'deepseek41/deepseek-v4.1-pro',
+    label: 'DeepSeek V4.1 Pro (box)',
+    window: 524288,
+    hosting: 'self',
+  },
+  { id: 'darwin/strata', label: 'darwin strata', window: 262144, hosting: 'self' },
+  { id: 'darwin/qwen4', label: 'darwin qwen4', window: 131072, hosting: 'self' },
+  { id: 'darwin/darwin-fork', label: 'darwin fork', window: 131072, hosting: 'self' },
+  { id: 'qwen4/qwen4-32b', label: 'Qwen4 32B', window: 131072, hosting: 'self', available: false },
+  { id: 'deepseek/deepseek-chat', label: 'DeepSeek Chat', window: 131072, hosting: 'cloud' },
+  {
+    id: 'deepseek/deepseek-reasoner',
+    label: 'DeepSeek Reasoner',
+    window: 131072,
+    hosting: 'cloud',
+  },
+  { id: 'deepseek/deepseek-v4', label: 'DeepSeek V4', window: 1048576, hosting: 'cloud' },
+  { id: 'glm/glm-5.4', label: 'GLM 5.4 (cloud)', window: 200000, hosting: 'cloud' },
+  { id: 'glm/glm-4.6', label: 'GLM 4.6', window: 200000, hosting: 'cloud' },
+  { id: 'glm/glm-4.6', label: 'GLM 4.6', window: 200000, hosting: 'cloud' },
+  { id: 'glm/glm-4.5', label: 'GLM 4.5', window: 128000, hosting: 'cloud', retired: true },
+  { id: 'kimi/kimi-k2', label: 'Kimi K2', window: 262144, hosting: 'cloud' },
+  { id: 'kimi/kimi-k2-thinking', label: 'Kimi K2 Thinking', window: 262144, hosting: 'cloud' },
+  { id: 'openai/gpt-5.2', label: 'GPT-5.2', window: 400000, hosting: 'cloud' },
+  { id: 'openai/gpt-5.2-mini', label: 'GPT-5.2 mini', window: 400000, hosting: 'cloud' },
+  { id: 'openrouter/qwen3-coder', label: 'Qwen3 Coder', window: 262144, hosting: 'cloud' },
+  { id: 'openrouter/llama-4', label: 'Llama 4', window: 1048576, hosting: 'cloud' },
+];
+
+async function seedLongModelList(mock: APIRequestContext) {
+  const seeded = await mock.post('/_mock/head/llms', { data: { models: LONG_MODEL_LIST } });
+  expect(seeded.ok(), `mock llms: ${seeded.status()}`).toBeTruthy();
+}
+
+/** The picker open, with four recent picks, from the chip or from a folded header's overflow. */
+async function openModelPicker(page: Page, query: string) {
+  await page.evaluate(() =>
+    localStorage.setItem(
+      'letibot:recent-models',
+      JSON.stringify(['glm-5.4', 'kimi/kimi-k2', 'deepseek/deepseek-chat', 'darwin/strata']),
+    ),
+  );
+  const chip = page.getByTestId('letibot-model-chip');
+  const folded = await chip
+    .first()
+    .waitFor({ state: 'attached', timeout: 2_000 })
+    .then(() => false)
+    .catch(() => true);
+  if (folded) {
+    await page.getByTestId('header-overflow-menu').click();
+    await page.getByTestId('letibot-model-open').click();
+  } else {
+    await chip.click();
+  }
+  const picker = page.getByTestId('letibot-model-picker');
+  await expect(picker).toBeVisible();
+  await expect(page.getByTestId('letibot-llm-deepseek-v4.1-flash')).toHaveAttribute(
+    'aria-checked',
+    'true',
+  );
+  if (query !== '') {
+    await page.getByTestId('letibot-model-search').fill(query);
+    await expect(page.getByTestId('letibot-llm-deepseek41/deepseek-v4.1-pro')).toBeVisible();
+    return;
+  }
+  /* The default view is short: from a 375x667 phone up, no scroll inside the picker. */
+  const viewport = page.viewportSize();
+  if (viewport && viewport.width >= 375 && viewport.height >= 667) {
+    const list = picker.locator('.overflow-y-auto').first();
+    const scroll = await list.evaluate((el) => el.scrollHeight - el.clientHeight);
+    expect(scroll, 'the default picker needs no scrolling').toBeLessThanOrEqual(1);
+  }
+  await expect(page.getByTestId('letibot-llm-group-cloud:openrouter')).toBeAttached();
+}
+
+function modelPickerSurface(page: Page) {
+  return page.getByTestId('letibot-model-menu').or(page.getByTestId('letibot-model-sheet')).first();
+}
 
 /** Reset the mock, list every seat, and set the open cards; seats not named end up empty. */
 async function seed(mock: APIRequestContext, cards: Record<string, Card[]>) {
@@ -1791,7 +1936,8 @@ async function seedNotice(
         level: notice.level,
         kind: notice.kind,
         text: notice.text,
-        since_ms: Date.now() - notice.sinceMs,
+        /* head-api's `since_ms` is the notice's age, not its start. */
+        since_ms: notice.sinceMs,
         model: DEFAULT_SEATS[0],
       },
     },
