@@ -15,6 +15,7 @@ import {
 } from '~/data-provider/Letibot/rooms';
 import useLetibotEndpoint from '~/hooks/Letibot/useLetibotEndpoint';
 import useLetibotRoomEvents from '~/hooks/Letibot/useLetibotRoomEvents';
+import useBackCloses from '~/hooks/useBackCloses';
 import {
   arrangeRooms,
   baselineDmFloor,
@@ -94,8 +95,11 @@ export default function LetibotRoomsPanel() {
 
   useLetibotRoomEvents(endpoint, true, refresh);
 
-  const back = () => {
-    if (open?.thread != null) {
+  const closeTo = (level: number) => {
+    if (open == null) {
+      return;
+    }
+    if (level >= 1 && open.thread != null) {
       setOpen({ room: open.room, thread: null, peer: open.peer ?? null });
       return;
     }
@@ -103,6 +107,13 @@ export default function LetibotRoomsPanel() {
     setMarksTick((tick) => tick + 1);
     queryClient.invalidateQueries({ queryKey: letibotRoomsKey(endpoint) });
   };
+  let depth = 0;
+  if (open != null) {
+    depth = open.thread != null ? 2 : 1;
+  }
+  const back = () => closeTo(depth - 1);
+  /* A room and a thread are screens a person steps into, so Back steps out of them. */
+  useBackCloses('letibot-room', depth, closeTo);
 
   const refusal = isError ? roomRefusal(error) : null;
   const failureKey: TranslationKeys =

@@ -33,6 +33,7 @@ import { useArtifactsContext, useShareContext, useMutationState } from '~/Provid
 import { ARTIFACTS_SHEET_MAX_WIDTH } from '~/utils/breakpoints';
 import useArtifacts from '~/hooks/Artifacts/useArtifacts';
 import useScaledMaxWidth from '~/hooks/useScaledMaxWidth';
+import useBackCloses from '~/hooks/useBackCloses';
 import { useGetStartupConfig } from '~/data-provider';
 import { useFocusTrap, useLocalize } from '~/hooks';
 import DownloadArtifact from './DownloadArtifact';
@@ -271,6 +272,8 @@ export default function Artifacts() {
   }, [paneFocusRequest, isMounted, setPaneFocusRequest]);
 
   useFocusTrap(panelRef, isMobile && isVisible && !isClosing, closeArtifacts);
+  /* On a phone the sheet covers the chat, so Back closes it rather than leaving the chat. */
+  useBackCloses('artifacts', isMobile && isMounted && !isClosing ? 1 : 0, closeArtifacts);
 
   /* Office artifacts have no source view, and source-code artifacts have
    * no useful rendered preview. Filter each down to the only meaningful
