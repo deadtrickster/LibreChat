@@ -5381,7 +5381,7 @@
   "com_ui_use_backup_code": "Use Backup Code Instead",
   "com_ui_use_micrphone": "Use microphone",
   "com_nav_send_on_release": "Send on release",
-  "com_nav_send_on_release_info": "Letting go of the mic button, or tapping it again, sends the message at once. On by default on touch screens.",
+  "com_nav_send_on_release_info": "Letting go of the mic button, or tapping it again, sends the message at once. Off by default.",
   "com_ui_hold_to_talk": "Hold to talk, or tap to start and stop",
   "com_ui_mic_busy": "The microphone is in use by another app. Close it and try again.",
   "com_ui_mic_denied": "Microphone access is blocked. Allow the microphone for this site in the browser's site settings (the icon next to the address), then try again.",
