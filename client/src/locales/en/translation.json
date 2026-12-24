@@ -3303,6 +3303,7 @@
   "com_ui_letibot_sessions_held": "Held by another machine",
   "com_ui_letibot_sessions_hint": "Sessions with remote control on. Others: /remote-control on in the TUI",
   "com_ui_letibot_sessions_not_owner": "This key cannot list sessions - pair an owner key",
+  "com_ui_letibot_sessions_open": "Other sessions: open the Sessions panel",
   "com_ui_letibot_sessions_retry": "Retry",
   "com_ui_letibot_sessions_wake": "Wake",
   "com_ui_letibot_sessions_wake_failed": "The session did not wake.",

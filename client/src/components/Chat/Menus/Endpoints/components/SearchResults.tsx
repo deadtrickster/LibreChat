@@ -12,11 +12,9 @@ import { useModelSelectorContext } from '../ModelSelectorContext';
 import OverflowTooltip from '~/components/ui/OverflowTooltip';
 import { CustomMenuItem as MenuItem } from '../CustomMenu';
 import VirtualizedModelList from './VirtualizedModelList';
-import { useLocale } from '~/Providers/LocaleContext';
-import { cn, getSpecAgentAvatarURL } from '~/utils';
-import SpecDescription from './SpecDescription';
+import { shouldRenderEndpointOption } from '../utils';
+import { ModelSpecItem } from './ModelSpecItem';
 import { useFavorites } from '~/hooks';
-import SpecIcon from './SpecIcon';
 
 type SearchModel = { name: string; isGlobal?: boolean };
 
@@ -41,6 +39,14 @@ function prepareSearchResults(
   searchValue: string,
 ): SearchResult[] {
   const lowerQuery = searchValue.toLowerCase();
+  /* An agent offered as a spec is the same agent as its row under My Agents: list it once. */
+  const specAgents = new Set(
+    results.flatMap((item) => {
+      const agentId =
+        'name' in item && 'label' in item ? (item as TModelSpec).preset?.agent_id : null;
+      return typeof agentId === 'string' && agentId !== '' ? [agentId] : [];
+    }),
+  );
 
   return results.flatMap<SearchResult>((item): SearchResult[] => {
     if ('name' in item && 'label' in item) {
@@ -60,7 +66,9 @@ function prepareSearchResults(
     const showMarketplace =
       endpoint.showMarketplace === true &&
       (endpointMatches || marketplaceSearchMatches(searchValue, localize));
-    const models = endpoint.models ?? [];
+    const models = (endpoint.models ?? []).filter(
+      (model) => !(isAgentsEndpoint(endpoint.value) && specAgents.has(model.name)),
+    );
     const filteredModels = endpointMatches
       ? models
       : models.filter((model) =>
@@ -164,15 +172,7 @@ interface SearchResultsProps {
 }
 
 export function SearchResults({ results, localize, searchValue }: SearchResultsProps) {
-  const lang = useLocale();
-  const {
-    selectedValues,
-    handleSelectSpec,
-    handleSelectEndpoint,
-    endpointsConfig,
-    agentsMap,
-    viewerName,
-  } = useModelSelectorContext();
+  const { selectedValues, handleSelectEndpoint } = useModelSelectorContext();
   const { modelSpec: selectedSpec, endpoint: selectedEndpoint } = selectedValues;
   const preparedResults = useMemo(
     () => (results ? prepareSearchResults(results, localize, searchValue) : []),
@@ -212,6 +212,7 @@ export function SearchResults({ results, localize, searchValue }: SearchResultsP
         precedingOptionCount += resultOptionCount;
 
         if (result.kind === 'spec') {
+          /* The same row as the unsearched list, pin included. */
           const { spec } = result;
           const label = resolveLocalizedString(spec.label, lang, spec.name) || spec.name;
           const description =
@@ -219,59 +220,12 @@ export function SearchResults({ results, localize, searchValue }: SearchResultsP
               ? resolveLocalizedString(spec.description, lang, '') || undefined
               : undefined;
           return (
-            <OverflowTooltip
+            <ModelSpecItem
               key={spec.name}
-              description={label}
-              side="top"
-              focusOutline="hidden"
-              tabIndex={-1}
-              render={
-                <MenuItem
-                  onClick={() => handleSelectSpec(spec)}
-                  aria-selected={selectedSpec === spec.name || undefined}
-                  aria-posinset={resultOffset + 1}
-                  aria-setsize={listboxSetSize}
-                  className={cn(
-                    'flex w-full cursor-pointer justify-between rounded-lg px-2 text-sm',
-                    description ? 'items-start' : 'items-center',
-                  )}
-                >
-                  <div
-                    className={cn(
-                      'flex w-full min-w-0 gap-2 px-1 py-1',
-                      description ? 'items-start' : 'items-center',
-                    )}
-                  >
-                    {(spec.showIconInMenu ?? true) && (
-                      <div className="shrink-0">
-                        <SpecIcon
-                          currentSpec={spec}
-                          endpointsConfig={endpointsConfig}
-                          agentAvatarURL={getSpecAgentAvatarURL(spec, agentsMap)}
-                        />
-                      </div>
-                    )}
-                    <div className="flex min-w-0 flex-col items-start gap-1">
-                      <span data-overflow-target="" dir="auto" className="max-w-full truncate">
-                        {label}
-                      </span>
-                      <SpecDescription description={description} viewerName={viewerName} />
-                    </div>
-                  </div>
-                  {selectedSpec === spec.name && (
-                    <>
-                      <CheckCircle2
-                        className={cn(
-                          'text-text-primary size-4 shrink-0',
-                          description ? 'mt-1' : '',
-                        )}
-                        aria-hidden="true"
-                      />
-                      <VisuallyHidden>{localize('com_a11y_selected')}</VisuallyHidden>
-                    </>
-                  )}
-                </MenuItem>
-              }
+              spec={spec}
+              isSelected={selectedSpec === spec.name}
+              posInSet={resultOffset + 1}
+              setSize={listboxSetSize}
             />
           );
         }
