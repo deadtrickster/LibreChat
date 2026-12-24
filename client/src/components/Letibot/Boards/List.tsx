@@ -80,7 +80,7 @@ function SeatRow({
       <button
         type="button"
         onClick={() => onOpen(seat.id)}
-        className="hover:bg-surface-hover focus-visible:ring-text-primary flex w-full flex-col gap-0.5 rounded-lg px-2 py-2 text-left outline-hidden focus-visible:ring-2"
+        className="hover:bg-surface-hover focus-visible:ring-text-primary flex min-h-10 w-full flex-col justify-center gap-0.5 rounded-lg px-2 py-2 text-left outline-hidden focus-visible:ring-2"
       >
         <span className="flex w-full items-center gap-2">
           <span
