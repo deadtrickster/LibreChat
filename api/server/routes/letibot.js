@@ -36,6 +36,7 @@ const {
   wakeLetibotSession,
   answerLetibotCard,
   interruptLetibotSession,
+  recoverLetibotReply,
   submitLetibotCardSecret,
   fetchLetibotModels,
   switchLetibotModel,
@@ -78,13 +79,21 @@ const {
   extractEnvVariable,
   cardFromLetibotHeadCard,
   isCardContentPart,
+  lostLetibotReply,
   parseLetibotSegments,
   settleLetibotCardText,
 } = require('librechat-data-provider');
 const { logger } = require('@librechat/data-schemas');
 const requireJwtAuth = require('~/server/middleware/requireJwtAuth');
 const configMiddleware = require('~/server/middleware/config/app');
-const { updateUserKey, getUserKeyValues, saveConvo, saveMessage } = require('~/models');
+const {
+  updateUserKey,
+  getUserKeyValues,
+  saveConvo,
+  saveMessage,
+  getMessages,
+  updateMessage,
+} = require('~/models');
 
 const router = express.Router();
 
@@ -763,6 +772,83 @@ router.post('/interrupt', requireJwtAuth, configMiddleware, async (req, res) => 
     return headFailure(res, result);
   }
   return res.json({ interrupting: result.interrupting, turn_id: result.turnId });
+});
+
+/**
+ * The reply a stored turn lost to a stream deadline, read back from the session's own history and
+ * written over the stored ending. Answers `{state:'found', message}`, or `running` while the
+ * session is still on that turn, or `missing` when its history has no reply for it: never a guess.
+ */
+router.post('/recover', requireJwtAuth, configMiddleware, async (req, res) => {
+  const body = req.body ?? {};
+  const string = (value) => (typeof value === 'string' ? value.trim() : '');
+  const conversationId = string(body.conversationId);
+  const messageId = string(body.messageId);
+  if (!present(conversationId) || !present(messageId)) {
+    return res.status(400).json({ error: 'conversationId and messageId are required' });
+  }
+  const userId = req.user.id;
+  try {
+    const convo = await mongoose.models.Conversation.findOne({ user: userId, conversationId })
+      .select({ endpoint: 1, model: 1 })
+      .lean();
+    if (!convo || !present(convo.endpoint) || !present(convo.model)) {
+      return res.status(404).json({ error: 'no such conversation' });
+    }
+    const [message] = await getMessages({ conversationId, messageId, user: userId });
+    if (!message) {
+      return res.status(404).json({ error: 'no such message' });
+    }
+    if (lostLetibotReply(message) == null) {
+      return res
+        .status(409)
+        .json({ error: 'not_lost', message: 'this reply is not missing its end' });
+    }
+    const [prompt] = present(message.parentMessageId)
+      ? await getMessages({ conversationId, messageId: message.parentMessageId, user: userId })
+      : [];
+    if (!prompt || !prompt.isCreatedByUser) {
+      return res.json({ state: 'missing' });
+    }
+    const createdAt = Date.parse(prompt.createdAt);
+    const result = await recoverLetibotReply(letibotDeps(), {
+      appConfig: req.config,
+      userId,
+      endpoint: convo.endpoint,
+      model: convo.model,
+      prompt: {
+        text: typeof prompt.text === 'string' ? prompt.text : '',
+        ...(Number.isFinite(createdAt) ? { createdAt } : {}),
+      },
+    });
+    if (!result.ok) {
+      return headFailure(res, result);
+    }
+    if (result.state !== 'found') {
+      return res.json({ state: result.state });
+    }
+    /* The reply is the session's text, fences and all, as the live stream would have saved it. */
+    const updated = await updateMessage(userId, {
+      messageId,
+      text: result.text,
+      content: [{ type: 'text', text: result.text }],
+      error: false,
+      unfinished: false,
+    });
+    return res.json({
+      state: 'found',
+      message: {
+        ...updated,
+        text: result.text,
+        content: [{ type: 'text', text: result.text }],
+        error: false,
+        unfinished: false,
+      },
+    });
+  } catch (error) {
+    logger.error('[letibot] recovering a reply failed', error);
+    return res.status(500).json({ error: 'could not recover the reply' });
+  }
 });
 
 /**
