@@ -191,7 +191,7 @@ const SearchBar = forwardRef((props: SearchBarProps, ref: React.Ref<HTMLDivEleme
        *
        *  No edge on focus, by request. What marks the focused field is its caret and
        *  the chord appearing in the trailing slot. */
-      className="group bg-surface-search text-text-primary theme-field-fill:border theme-field-fill:border-border-control flex h-9 min-w-0 flex-1 cursor-text items-center gap-2 rounded-lg ps-2.5 pe-1"
+      className="group bg-surface-search text-text-primary theme-field-fill:border theme-field-fill:border-border-control touch:h-10 flex h-9 min-w-0 flex-1 cursor-text items-center gap-2 rounded-lg ps-2.5 pe-1"
     >
       <span className="text-text-secondary flex shrink-0" aria-hidden="true">
         <SidebarIcon icon={SectionIcons.search} className="size-4" />
@@ -200,7 +200,7 @@ const SearchBar = forwardRef((props: SearchBarProps, ref: React.Ref<HTMLDivEleme
         type="text"
         data-testid="nav-search-input"
         ref={inputRef}
-        className="placeholder-text-secondary m-0 min-w-0 flex-1 border-none bg-transparent p-0 text-sm leading-tight focus-visible:outline-hidden"
+        className="placeholder-text-secondary m-0 min-w-0 flex-1 self-stretch border-none bg-transparent p-0 text-sm leading-tight focus-visible:outline-hidden"
         value={text}
         onChange={onChange}
         onKeyDown={handleKeyDown}
@@ -226,7 +226,7 @@ const SearchBar = forwardRef((props: SearchBarProps, ref: React.Ref<HTMLDivEleme
             /** One radius step inside the field it sits in, and the same 4px from
              *  the top, the bottom and the trailing edge, so the field's corner and
              *  the button's corner are concentric. */
-            'text-text-secondary hover:text-text-primary shrink-0 rounded-md',
+            'text-text-secondary hover:text-text-primary touch:-me-1 touch:size-10 shrink-0 rounded-md',
           )}
           onClick={() => clearText(location.pathname)}
         >

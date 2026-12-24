@@ -242,10 +242,11 @@ const buttonVariantRecipe = cva(
          * no hover fill, because a heading that lights up competes with the
          * rows it heads. Its ring is inset because these sit flush against the
          * section body, and it carries its own metrics through the compound
-         * below, since a section heading is sized by its text.
+         * below, since a section heading is sized by its text. Unhinted, because Chromium on
+         * Linux hints Inter SemiBold's `t` at this size to a wide advance ("Project s").
          */
         'section-header':
-          'justify-start gap-1 rounded-lg px-1 py-2 text-sm font-medium text-text-secondary focus-visible:ring-inset focus-visible:ring-offset-0',
+          'justify-start gap-1 rounded-lg px-1 py-2 text-xs font-medium text-text-secondary [text-rendering:geometricPrecision] focus-visible:ring-inset focus-visible:ring-offset-0',
         /**
          * A quiet icon action sitting beside a section heading in the sidebar.
          * Unlike `row-action`, it recedes until hovered so the heading stays
@@ -477,7 +478,7 @@ const buttonVariantRecipe = cva(
         variant: ['message-hover', 'message-hover-reveal'],
         size: 'default',
         /* A finger needs 40px on a phone; desktop keeps the compact toolbar. */
-        class: 'size-auto p-1.5 max-md:min-h-10 max-md:min-w-10',
+        class: 'size-auto p-1.5 max-md:min-h-theme-control-touch max-md:min-w-theme-control-touch',
       },
       { variant: 'section-add', size: 'default', class: 'h-theme-button-xs px-2' },
       { variant: 'popover-option', size: 'default', class: 'h-auto p-2' },

@@ -29,6 +29,24 @@ async function bootstrap() {
   );
 }
 
+/** The routes load the signed-in shell on first visit; fetch it once the first page is idle, so
+ *  signing in does not wait for it. */
+function prefetchSignedInShell() {
+  void import('./routes/Root').catch(() => undefined);
+  void import('./routes/ChatRoute').catch(() => undefined);
+}
+window.addEventListener(
+  'load',
+  () => {
+    if (typeof window.requestIdleCallback === 'function') {
+      window.requestIdleCallback(prefetchSignedInShell, { timeout: 2000 });
+    } else {
+      setTimeout(prefetchSignedInShell, 500);
+    }
+  },
+  { once: true },
+);
+
 bootstrap().catch((error) => {
   console.error('[i18n] Failed to initialize before render', error);
   root.render(

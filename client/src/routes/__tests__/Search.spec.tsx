@@ -2,6 +2,7 @@ import React from 'react';
 import { useRecoilValue } from 'recoil';
 import { act, render, screen, fireEvent } from '@testing-library/react';
 import { useMessagesInfiniteQuery } from '~/data-provider';
+import useDrawerViewport from '~/hooks/Nav/useDrawerViewport';
 import Search from '../Search';
 
 /* react-virtualized measures nothing in jsdom; render every row flatly so the
@@ -73,7 +74,15 @@ jest.mock('~/hooks', () => ({
   usePageTitle: jest.fn(),
   useElementSize: () => ({ ref: () => {}, width: 800, height: 600 }),
 }));
-jest.mock('~/store', () => ({ __esModule: true, default: { search: 'search-atom' } }));
+jest.mock('~/store', () => ({
+  __esModule: true,
+  default: { search: 'search-atom', sidebarExpanded: 'sidebar-atom' },
+}));
+jest.mock('~/hooks/Nav/useDrawerViewport', () => ({ __esModule: true, default: jest.fn() }));
+jest.mock('~/components/Nav/SearchBar', () => ({
+  __esModule: true,
+  default: () => <input data-testid="nav-search-input" />,
+}));
 /** The row hosts import the whole message renderer; `SearchMessage` is stubbed below. */
 jest.mock('~/components/Chat/Messages/hosts', () => ({}));
 jest.mock('~/components/Chat/Messages/SearchMessage', () => ({
@@ -90,6 +99,7 @@ jest.mock('jotai', () => ({
 jest.mock('~/store/fontSize', () => ({ fontSizeAtom: {} }));
 
 const mockUseRecoilValue = useRecoilValue as jest.Mock;
+const mockDrawer = useDrawerViewport as jest.Mock;
 const mockUseQuery = useMessagesInfiniteQuery as jest.Mock;
 
 const searchState = (over: Record<string, unknown> = {}) => ({
@@ -113,7 +123,36 @@ const queryResult = (over: Record<string, unknown> = {}) => ({
 });
 
 describe('Search route', () => {
-  beforeEach(() => jest.clearAllMocks());
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockDrawer.mockReturnValue(false);
+  });
+
+  /** The sidebar's field is the entry point; out of sight, the page carries one. */
+  it.each([
+    ['a phone drawer', true, true, true],
+    ['a closed desktop sidebar', false, false, true],
+    ['an open desktop sidebar', false, true, false],
+  ])('puts a search field on the page under %s', (_name, drawer, expanded, shown) => {
+    mockDrawer.mockReturnValue(drawer);
+    mockUseRecoilValue.mockImplementation((atom: string) =>
+      atom === 'sidebar-atom' ? expanded : searchState(),
+    );
+    mockUseQuery.mockReturnValue(queryResult());
+    render(<Search />);
+    expect(screen.queryByTestId('nav-search-input') !== null).toBe(shown);
+    expect(screen.getByText('row one')).toBeInTheDocument();
+  });
+
+  it('shows no field when search is off', () => {
+    mockDrawer.mockReturnValue(true);
+    mockUseRecoilValue.mockImplementation((atom: string) =>
+      atom === 'sidebar-atom' ? false : searchState({ enabled: false }),
+    );
+    mockUseQuery.mockReturnValue(queryResult());
+    render(<Search />);
+    expect(screen.queryByTestId('nav-search-input')).toBeNull();
+  });
 
   it('says a failed search failed and holds Retry while it runs again', async () => {
     let settle = () => {};

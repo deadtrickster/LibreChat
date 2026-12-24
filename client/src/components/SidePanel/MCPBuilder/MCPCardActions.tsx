@@ -229,3 +229,29 @@ export default function MCPCardActions({
     </>
   );
 }
+
+/** A revealed row action with its tooltip: the label is both the tooltip and the name. */
+const RowAction = React.forwardRef<
+  HTMLDivElement,
+  { label: string; onClick: (e: React.MouseEvent) => void; children: React.ReactNode }
+>(function RowAction({ label, onClick, children }, ref) {
+  return (
+    <TooltipAnchor
+      ref={ref}
+      description={label}
+      side="top"
+      render={
+        <Button
+          type="button"
+          variant="row-action-reveal"
+          size="icon-xs"
+          className="touch:size-10"
+          aria-label={label}
+          onClick={onClick}
+        >
+          {children}
+        </Button>
+      }
+    />
+  );
+});

@@ -29,7 +29,7 @@ interface MermaidHeaderProps {
 }
 
 const iconBtnClass =
-  'flex items-center justify-center rounded-lg p-1.5 text-text-secondary transition-colors hover:bg-surface-hover hover:text-text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus-subtle';
+  'flex items-center justify-center rounded-lg p-1.5 touch:size-10 text-text-secondary transition-colors hover:bg-surface-hover hover:text-text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus-subtle';
 
 const MermaidHeader: React.FC<MermaidHeaderProps> = memo(
   ({
@@ -144,7 +144,13 @@ const MermaidHeader: React.FC<MermaidHeaderProps> = memo(
               </button>
             }
           />
-          <CopyButton ref={copyButtonRef} isCopied={isCopied} iconOnly onClick={handleCopy} />
+          <CopyButton
+            ref={copyButtonRef}
+            isCopied={isCopied}
+            iconOnly
+            onClick={handleCopy}
+            className="touch:size-10"
+          />
         </div>
       </div>
     );
