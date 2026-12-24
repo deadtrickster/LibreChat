@@ -38,8 +38,8 @@ async function getSelection(userId, conversationId) {
   return shape(row);
 }
 
-/** Replaces the selection with `entries` and bumps the rev. Refuses a malformed or oversized list. */
-async function putSelection(userId, conversationId, body) {
+/** The entries of a write, or a SelectionError for a malformed or oversized list. */
+function checkWrite(body) {
   const parsed = selectionWriteSchema.safeParse(body ?? {});
   if (!parsed.success) {
     throw new SelectionError(`bad selection: ${parsed.error.issues[0]?.message ?? 'invalid'}`);
@@ -48,6 +48,12 @@ async function putSelection(userId, conversationId, body) {
   if (Buffer.byteLength(JSON.stringify(entries)) > SELECTION_LIMITS.bytes) {
     throw new SelectionError('selection is too large', 413);
   }
+  return entries;
+}
+
+/** Replaces the selection with `entries` and bumps the rev. Refuses a malformed or oversized list. */
+async function putSelection(userId, conversationId, body) {
+  const entries = checkWrite(body);
   const row = await model()
     .findOneAndUpdate(
       { user: String(userId), conversationId: String(conversationId) },
@@ -63,4 +69,11 @@ async function clearSelection(userId, conversationId) {
   return putSelection(userId, conversationId, { entries: [] });
 }
 
-module.exports = { getSelection, putSelection, clearSelection, SelectionError, COLLECTION };
+module.exports = {
+  getSelection,
+  putSelection,
+  checkWrite,
+  clearSelection,
+  SelectionError,
+  COLLECTION,
+};
