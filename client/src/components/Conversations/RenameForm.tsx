@@ -22,10 +22,17 @@ const RenameForm: React.FC<RenameFormProps> = ({
   const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    if (inputRef.current) {
-      inputRef.current.focus();
-      inputRef.current.select();
+    const input = inputRef.current;
+    if (!input) {
+      return;
     }
+    input.focus();
+    input.select();
+    /* Selecting scrolls a long title to its end; the start is what tells the chat apart. */
+    const frame = requestAnimationFrame(() => {
+      input.scrollLeft = 0;
+    });
+    return () => cancelAnimationFrame(frame);
   }, []);
 
   const handleKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {

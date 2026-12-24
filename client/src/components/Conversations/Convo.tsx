@@ -436,7 +436,8 @@ function Conversation({
         <ConvoLink
           isActiveConvo={isActiveConvo}
           isPopoverActive={isPopoverActive}
-          isHovered={isHovered}
+          /* The title scrolls on hover only; with the row's menu open it sits at its start. */
+          isHovered={isHovered && !isPopoverActive}
           isSharedBadgeVisible={isSharedBadgeVisible}
           isUnseen={isUnseen}
           isGenerating={isGenerating}
