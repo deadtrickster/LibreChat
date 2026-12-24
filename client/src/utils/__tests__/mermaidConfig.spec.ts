@@ -29,6 +29,12 @@ describe('mermaidConfig: the one render config the client and the service share'
     expect(inlineFlowchartConfig.diagramPadding).toBe(baseFlowchartConfig.diagramPadding);
   });
 
+  it('draws an edge label on a solid backing, so its own edge does not strike it through', () => {
+    const css = String(mermaidInitializeConfig({ theme: 'dark' }).themeCSS);
+    expect(css).toMatch(/\.edgeLabel rect \{\s*opacity: 1;/);
+    expect(css).toMatch(/\.labelBkg \{\s*background-color: transparent;/);
+  });
+
   it('names the theme and the canvas for a colour scheme', () => {
     expect(mermaidThemeName('dark')).toBe('dark');
     expect(mermaidThemeName('light')).toBe('neutral');
