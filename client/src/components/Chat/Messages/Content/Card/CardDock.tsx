@@ -30,6 +30,8 @@ import type {
 import { cardRequestAtom } from './state';
 
 const SWIPE_MIN_PX = 40;
+/** How often a linked card that is not listed yet is asked for again. */
+const LINK_RETRY_MS = 1_000;
 
 /** The chat header ends at 3.25rem; the dock starts no higher than a little below it. */
 const HEADER_CLEAR_PX = 56;
@@ -274,8 +276,17 @@ export default function CardDock({
     }
     const entry = cards.find((candidate) => isRequestedCard(candidate, request));
     if (!entry) {
-      clearRequest(null);
-      return;
+      /* A notification can arrive before head-api lists its card: ask again until it gives up. */
+      const left = (request.patientUntil ?? 0) - Date.now();
+      if (left <= 0) {
+        clearRequest(null);
+        return;
+      }
+      const retry = setTimeout(
+        () => (onRefresh ? onRefresh() : clearRequest(null)),
+        Math.min(left, LINK_RETRY_MS),
+      );
+      return () => clearTimeout(retry);
     }
     setSelectedKey(cardKeyOf(entry));
     setLetibotCardsHidden(conversationId, false);
@@ -285,20 +296,48 @@ export default function CardDock({
     setCollapsed(false);
     focusWhenShown.current = true;
     clearRequest(null);
-  }, [mine, request, active, conversationId, freshAt, cards, clearRequest]);
+  }, [mine, request, active, conversationId, freshAt, cards, clearRequest, onRefresh]);
 
+  /* A link to a chat this dock never reaches stops hiding it once its patience runs out. */
+  useEffect(() => {
+    if (mine || request?.patientUntil == null) {
+      return;
+    }
+    const left = request.patientUntil - Date.now();
+    const done = setTimeout(() => clearRequest(null), Math.max(left, 0));
+    return () => clearTimeout(done);
+  }, [mine, request, clearRequest]);
+
+  /* The requested card is chosen on the very render its list arrives, not one effect later, so the
+   * first card drawn is the one asked for and the count comes from that same list. */
+  /* A card already listed is shown at once; only its absence waits for a list read after the ask. */
+  const requested =
+    mine && request != null
+      ? cards.find((candidate) => isRequestedCard(candidate, request))
+      : undefined;
+  /* A tapped link hides the dock of the chat being left too, so its cards never show under the
+   * chat the tap opens while the route changes. */
+  const awaitingLink =
+    (mine ? active : true) &&
+    requested == null &&
+    request?.patientUntil != null &&
+    Date.now() < request.patientUntil;
+  const shownKey = requested != null ? cardKeyOf(requested) : selectedKey;
   const index = Math.max(
     0,
-    cards.findIndex((entry) => cardKeyOf(entry) === selectedKey),
+    cards.findIndex((entry) => cardKeyOf(entry) === shownKey),
   );
   const current: DockCard | undefined = cards[index];
   const currentKey = current != null ? cardKeyOf(current) : '';
   const expiredError = expired[currentKey];
   const busy = sending || expiredError != null;
 
+  /* A requested card opens a hidden or folded dock on the render that shows it. */
+  const hiddenNow = hidden && requested == null;
+  const collapsedNow = collapsed && requested == null;
   const maxHeight = useDockMaxHeight(
     dockRef,
-    current != null && !hidden && !collapsed,
+    current != null && !hiddenNow && !collapsedNow && !awaitingLink,
     islandShown,
   );
 
@@ -378,7 +417,7 @@ export default function CardDock({
       />
     ) : null;
 
-  if (loading || current == null) {
+  if (loading || current == null || awaitingLink) {
     return rememberedLine;
   }
 
@@ -437,7 +476,7 @@ export default function CardDock({
   const lone = cards.length < 2;
 
   /* A hidden dock is a pill and has no fold to open, so hidden answers first. */
-  if (collapsed && !hidden) {
+  if (collapsedNow && !hiddenNow) {
     return (
       <>
         {rememberedLine}
@@ -474,7 +513,7 @@ export default function CardDock({
     );
   }
 
-  if (hidden) {
+  if (hiddenNow) {
     return (
       <>
         {rememberedLine}

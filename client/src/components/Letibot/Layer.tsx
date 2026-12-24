@@ -3,6 +3,7 @@ import { useSetAtom } from 'jotai';
 import { useLetibotOpenCardsQuery } from '~/data-provider/Letibot/cards';
 import useLetibotCardEvents from '~/hooks/Letibot/useLetibotCardEvents';
 import LetibotCardIsland from './CardIsland';
+import useCardLinks from './useCardLinks';
 import { letibotOpenCardsAtom } from './state';
 
 /**
@@ -14,6 +15,7 @@ export default function LetibotCardsLayer() {
   const { data } = useLetibotOpenCardsQuery();
   const setOpenCards = useSetAtom(letibotOpenCardsAtom);
   useLetibotCardEvents(true);
+  useCardLinks();
 
   useEffect(() => {
     if (data) {
