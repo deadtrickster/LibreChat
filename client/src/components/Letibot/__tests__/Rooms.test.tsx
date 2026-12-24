@@ -105,9 +105,19 @@ const NO_WHO = { response: { status: 404, data: { error: { code: 'unknown_room_p
 function answer(
   rooms: LetibotRoom[],
   messages: LetibotRoomMessage[],
-  extra: { dms?: LetibotRoomMessage[]; who?: { you: string; seats: LetibotSeat[] } | null } = {},
+  extra: {
+    dms?: LetibotRoomMessage[];
+    who?: { you: string; seats: LetibotSeat[] } | null;
+    /** The marks the head keeps; left out, the head is one that keeps none (404). */
+    marks?: Record<string, number>;
+  } = {},
 ) {
   mockGet.mockImplementation((url: string) => {
+    if (url.includes('/rooms/read')) {
+      return extra.marks == null
+        ? Promise.reject({ response: { status: 404, data: { error: { code: 'no_read_marks' } } } })
+        : Promise.resolve({ marks: extra.marks });
+    }
     if (url.includes('/rooms/who')) {
       return extra.who == null ? Promise.reject(NO_WHO) : Promise.resolve(extra.who);
     }
@@ -457,4 +467,41 @@ test('an older head without a seat list keeps the rooms and drops the people', a
   await screen.findByTestId('letibot-room-row');
   await waitFor(() => expect(mockGet).toHaveBeenCalledWith(expect.stringContaining('/rooms/who')));
   expect(screen.queryByTestId('letibot-people')).toBeNull();
+});
+
+test('the head keeps the marks: the list counts from them, a view acks, old browser marks move over once', async () => {
+  const now = Math.floor(Date.now() / 1000);
+  localStorage.setItem('letibot-rooms-read:letibot', JSON.stringify({ host: 41, 'dm:': 2 }));
+  answer(
+    [room({ last_seq: 300, last_ts: now, unread: 500, unread_since_read: 3, read_seq: 297 })],
+    [line({ seq: 300 })],
+    { marks: { host: 297 } },
+  );
+  mockPost.mockImplementation((_url: string, body: { marks?: Record<string, number> }) =>
+    Promise.resolve({ marks: { host: 297, ...(body?.marks ?? {}) } }),
+  );
+  renderPanel();
+
+  const row = await screen.findByTestId('letibot-room-row');
+  expect(within(row).getByTestId('letibot-room-unread')).toHaveTextContent('3');
+  /* The head counts from what it keeps, so the list asks with no marks of this browser's. */
+  await waitFor(() => expect(mockGet).toHaveBeenCalledWith(letibotRoomsUrl('letibot')));
+  /* This browser's marks are sent once; the head keeps the later of each. */
+  await waitFor(() =>
+    expect(mockPost).toHaveBeenCalledWith(expect.stringContaining('/api/letibot/rooms/read'), {
+      endpoint: 'letibot',
+      marks: { host: 41, 'dm:': 2 },
+    }),
+  );
+  expect(localStorage.getItem('letibot-rooms-read-migrated:letibot')).toBe('1');
+
+  mockPost.mockClear();
+  fireEvent.click(within(row).getByRole('button'));
+  await screen.findAllByTestId('letibot-room-message');
+  await waitFor(() =>
+    expect(mockPost).toHaveBeenCalledWith(expect.stringContaining('/api/letibot/rooms/read'), {
+      endpoint: 'letibot',
+      marks: { host: 300 },
+    }),
+  );
 });

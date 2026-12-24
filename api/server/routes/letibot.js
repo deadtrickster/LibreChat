@@ -48,6 +48,8 @@ const {
   postLetibotRoomMessage,
   openLetibotRoomEvents,
   splitSseFrames,
+  fetchLetibotReadMarks,
+  postLetibotReadMarks,
   isLetibotEndpoint,
   letibotEvents,
   emitLetibotCardOpened,
@@ -859,6 +861,23 @@ router.post('/rooms/:room/messages', requireJwtAuth, configMiddleware, async (re
     kind: typeof body.kind === 'string' ? body.kind.trim() : '',
   });
   return result.ok ? res.status(201).json({ seq: result.seq }) : codedFailure(res, result);
+});
+
+/**
+ * The room read marks head-api keeps for this user's key, so the phone and the desktop count unread
+ * from the same place. `POST` is the ack a view sends for what is on screen; marks never move back.
+ */
+router.get('/rooms/read', requireJwtAuth, configMiddleware, async (req, res) => {
+  const result = await fetchLetibotReadMarks(letibotDeps(), roomRequest(req));
+  return result.ok ? res.json({ marks: result.marks }) : codedFailure(res, result);
+});
+
+router.post('/rooms/read', requireJwtAuth, configMiddleware, async (req, res) => {
+  const result = await postLetibotReadMarks(letibotDeps(), {
+    ...roomRequest(req),
+    marks: req.body?.marks,
+  });
+  return result.ok ? res.json({ marks: result.marks }) : codedFailure(res, result);
 });
 
 /**

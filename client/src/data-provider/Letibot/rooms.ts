@@ -3,8 +3,9 @@
  * one line said as the operator. Every call is owner-only — a key without the owner marker gets
  * `not_owner` back and the area is hidden rather than shown empty.
  *
- * Reading a room moves nothing. The room counts `unread` from the operator principal's cursor, and
- * only an ack moves that cursor — a door no part of this area sends. What the live stream does mark
+ * Reading a room moves nothing on the room. The room counts `unread` from the operator principal's
+ * cursor, which nothing here moves; the reader's own marks are kept by head-api and moved by the
+ * ack a view sends (`readMarks.ts`), which is what `unread_since_read` counts from. What the live stream does mark
  * is the seat's *seen* set, the same marking the TUI's open room pane makes, and that is why the
  * stream is attached while the Rooms panel is open and not always: a follower that ran all the time
  * would mark lines the operator never looked at, everywhere else the seat shares that set.
@@ -24,8 +25,10 @@ export type LetibotRoom = {
   label?: string;
   last_ts?: number;
   archived_ms?: number;
-  /** Lines from others after this browser's read mark, counted by the head (capped at 100). */
+  /** Lines from others after the reader's mark, counted by the head (capped at 100). */
   unread_since_read?: number;
+  /** The mark that count started from: the head's kept one, or the one this browser sent. */
+  read_seq?: number;
 };
 
 /** A live seat the operator can dm: `name` is its `name@box` handle, which a dm's `to` takes. */
@@ -55,6 +58,8 @@ export type LetibotRoomMessage = {
   to: string | null;
   thread: number | null;
   text: string;
+  /** The line's own kind as said (`post`, `decision`, `blocker`…); a newer head only. */
+  say?: string;
 };
 
 export type LetibotRoomsResponse = { rooms: LetibotRoom[] };
@@ -280,4 +285,42 @@ export function usePostLetibotRoomMessage(endpoint: string | null | undefined, r
       queryClient.invalidateQueries({ queryKey: letibotRoomsKey(endpoint ?? '') });
     },
   });
+}
+
+/** The read marks the head keeps for this key; `null` when the head keeps none (an older head). */
+export async function fetchLetibotReadMarks(
+  endpoint: string,
+): Promise<Record<string, number> | null> {
+  try {
+    const response: { marks?: Record<string, number> } = await request.get(
+      `${apiBaseUrl()}/api/letibot/rooms/read?endpoint=${encodeURIComponent(endpoint)}`,
+    );
+    return response?.marks ?? {};
+  } catch (error) {
+    const status = (error as { response?: { status?: number } })?.response?.status;
+    if (status === 404) {
+      return null;
+    }
+    throw error;
+  }
+}
+
+/** The ack: move marks forward on the head, answer all of them; `null` on an older head. */
+export async function postLetibotReadMarks(
+  endpoint: string,
+  marks: Record<string, number>,
+): Promise<Record<string, number> | null> {
+  try {
+    const response: { marks?: Record<string, number> } = await request.post(
+      `${apiBaseUrl()}/api/letibot/rooms/read`,
+      { endpoint, marks },
+    );
+    return response?.marks ?? {};
+  } catch (error) {
+    const status = (error as { response?: { status?: number } })?.response?.status;
+    if (status === 404) {
+      return null;
+    }
+    throw error;
+  }
 }

@@ -197,7 +197,6 @@ A stack on top of LibreChat v0.8.9. Each patch is one commit with its tests.
   `GET /api/letibot/rooms/:room/messages` and `POST /api/letibot/rooms/:room/messages` answer in
   head-api's own row and refusal codes, and `GET /api/letibot/rooms/events` is a private stream of
   the lines the room pushes. See [The box's rooms](#the-boxs-rooms).
-
 ## draw.io diagrams
 
 A diagram is draw.io XML: an `<mxfile>` with a `<diagram>` in it, or a bare `<mxGraphModel>`.
@@ -1036,9 +1035,16 @@ panel uses no more of the room than these:
 Because a pushed row names no room, the panel cannot file it: an event makes the open room refetch
 rather than append, so a line from another room never lands in a list it is not part of. The stream
 is attached only while the panel is open, since seeing a line is something the seat does for every
-head it has. Neither a read nor an event moves the unread: it counts the operator's own cursor and
-only an ack moves it, which the chat never sends — so the number falls when a seat answers, not when
-the panel looks.
+head it has. Neither a read nor an event moves the room's own `unread`, the operator principal's
+cursor.
+
+**Read marks are kept by the head.** The badges count `unread_since_read`, lines from others after
+the reader's mark. head-api keeps the marks per key (`GET/POST /v1/rooms/read`, relayed as
+`/api/letibot/rooms/read`), so the phone and the desktop of one account count from the same place.
+A view acks what is on screen: the room's newest line, or a dm conversation's newest line under
+`dm:<peer>`. A mark never moves back. A room seen for the first time is marked at its newest line,
+and marks a browser kept before the head kept them are sent once. An older head without the route
+answers 404 and the browser's own marks stand in.
 
 **What the room refuses, in its own words.** The api passes a room's refusal through with its code
 and its sentence: `chat_too_long` at 400 (a line is at most 4000 UTF-8 bytes, which the composer

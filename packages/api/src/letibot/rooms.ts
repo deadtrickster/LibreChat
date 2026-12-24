@@ -41,8 +41,10 @@ export type LetibotRoom = {
   /** The newest line's `ts`, 0 for an empty room. */
   last_ts?: number;
   archived_ms?: number;
-  /** Lines from others after the mark the chat sent in `read`, capped by the head at 100. */
+  /** Lines from others after the reader's mark (sent in `read` or kept by the head), capped at 100. */
   unread_since_read?: number;
+  /** The mark that count started from. */
+  read_seq?: number;
 };
 
 /** A live seat as `GET {baseURL}/rooms/who` lists it: the handle a dm is addressed to and what it is doing. */
@@ -71,6 +73,8 @@ export type LetibotRoomMessage = {
   to: string | null;
   thread: number | null;
   text: string;
+  /** The line's own kind as it was said (`post`, `fyi`, `blocker`, `decision`…); a newer head only. */
+  say?: string;
 };
 
 /** A refusal with the code the client may name and the sentence it shows. */
@@ -138,7 +142,7 @@ function failure(status: number, code: string, message: string): LetibotRoomsFai
 }
 
 /** Our own refusal to reach the head: `no_user_key` is a code, anything else is a sentence. */
-function targetFailure(refusal: LetibotRefusal): LetibotRoomsFailure {
+export function roomsTargetFailure(refusal: LetibotRefusal): LetibotRoomsFailure {
   const code = /^[a-z][a-z_]*$/.test(refusal.error) ? refusal.error : 'bad_request';
   return failure(refusal.status, code, refusal.error);
 }
@@ -176,7 +180,7 @@ function failureSentence(status: number, error: unknown, message: unknown): stri
   return `head-api answered ${status}`;
 }
 
-function headFailure(status: number, data: unknown): LetibotRoomsFailure {
+export function roomsHeadFailure(status: number, data: unknown): LetibotRoomsFailure {
   const error = (data as { error?: unknown } | null)?.error;
   const code = (error as { code?: unknown } | null)?.code;
   const message = (error as { message?: unknown } | null)?.message;
@@ -222,7 +226,7 @@ function parseRoom(value: unknown): LetibotRoom | null {
       room[key] = row[key] as string;
     }
   }
-  for (const key of ['last_ts', 'archived_ms', 'unread_since_read'] as const) {
+  for (const key of ['last_ts', 'archived_ms', 'unread_since_read', 'read_seq'] as const) {
     const value = wholeNumber(row[key]);
     if (value !== null) {
       room[key] = value;
@@ -271,7 +275,7 @@ function parseRoomMessage(value: unknown): LetibotRoomMessage | null {
     return null;
   }
   const thread = wholeNumber(row.thread);
-  return {
+  const message: LetibotRoomMessage = {
     seq,
     ts: count(row.ts),
     author: isPresent(row.author) ? (row.author as string) : '',
@@ -280,6 +284,10 @@ function parseRoomMessage(value: unknown): LetibotRoomMessage | null {
     thread,
     text: isPresent(row.text) ? (row.text as string) : '',
   };
+  if (isPresent(row.say)) {
+    message.say = (row.say as string).trim();
+  }
+  return message;
 }
 
 /** The lines head-api answered, oldest first as it sends them; a row without a `seq` is not a row. */
@@ -395,7 +403,7 @@ export async function fetchLetibotRooms(
 ): Promise<LetibotRoomsResult> {
   const target = await resolveTarget(deps, request);
   if (!target.ok) {
-    return targetFailure(target);
+    return roomsTargetFailure(target);
   }
   const read = readMarksQuery(request.read);
   const answer: LetibotHeadAnswer | null = await headCall(
@@ -410,7 +418,7 @@ export async function fetchLetibotRooms(
     return failure(502, 'head_unreachable', 'letibot head-api is unreachable');
   }
   if (answer.status !== 200) {
-    return headFailure(answer.status, answer.data);
+    return roomsHeadFailure(answer.status, answer.data);
   }
   return { ok: true, rooms: parseRooms(answer.data) };
 }
@@ -425,7 +433,7 @@ export async function fetchLetibotRoomWho(
 ): Promise<LetibotRoomWhoResult> {
   const target = await resolveTarget(deps, request);
   if (!target.ok) {
-    return targetFailure(target);
+    return roomsTargetFailure(target);
   }
   const answer: LetibotHeadAnswer | null = await headCall(
     deps,
@@ -437,7 +445,7 @@ export async function fetchLetibotRoomWho(
     return failure(502, 'head_unreachable', 'letibot head-api is unreachable');
   }
   if (answer.status !== 200) {
-    return headFailure(answer.status, answer.data);
+    return roomsHeadFailure(answer.status, answer.data);
   }
   const data = answer.data as { you?: unknown; seats?: unknown } | null;
   const seats = Array.isArray(data?.seats)
@@ -469,7 +477,7 @@ export async function readLetibotRoomMessages(
   }
   const target = await resolveTarget(deps, request);
   if (!target.ok) {
-    return targetFailure(target);
+    return roomsTargetFailure(target);
   }
   const answer: LetibotHeadAnswer | null = await headCall(
     deps,
@@ -481,7 +489,7 @@ export async function readLetibotRoomMessages(
     return failure(502, 'head_unreachable', 'letibot head-api is unreachable');
   }
   if (answer.status !== 200) {
-    return headFailure(answer.status, answer.data);
+    return roomsHeadFailure(answer.status, answer.data);
   }
   const { messages, lastSeq } = parseRoomMessages(answer.data);
   return { ok: true, messages, lastSeq };
@@ -516,7 +524,7 @@ export async function postLetibotRoomMessage(
   }
   const target = await resolveTarget(deps, request);
   if (!target.ok) {
-    return targetFailure(target);
+    return roomsTargetFailure(target);
   }
   const answer: LetibotHeadAnswer | null = await headCall(
     deps,
@@ -528,7 +536,7 @@ export async function postLetibotRoomMessage(
     return failure(502, 'head_unreachable', 'letibot head-api is unreachable');
   }
   if (answer.status !== 201 && answer.status !== 200) {
-    return headFailure(answer.status, answer.data);
+    return roomsHeadFailure(answer.status, answer.data);
   }
   const seq = wholeNumber((answer.data as { seq?: unknown } | null)?.seq);
   if (seq === null) {
@@ -549,7 +557,7 @@ export async function openLetibotRoomEvents(
 ): Promise<LetibotRoomStreamResult> {
   const target = await resolveTarget(deps, request);
   if (!target.ok) {
-    return targetFailure(target);
+    return roomsTargetFailure(target);
   }
   const fetchImpl = deps.fetchImpl ?? fetch;
   let response: Response;
@@ -572,7 +580,7 @@ export async function openLetibotRoomEvents(
   }
   if (response.status !== 200) {
     const data = await response.json().catch(() => null);
-    return headFailure(response.status, data);
+    return roomsHeadFailure(response.status, data);
   }
   return { ok: true, response };
 }

@@ -1550,12 +1550,18 @@ def head_room_row(room, marks=None):
     if marks is not None and room in marks:
         since = [line for line in lines if line["seq"] > marks[room] and line["author"] != "operator"]
         row["unread_since_read"] = min(len(since), UNREAD_SINCE_CAP)
+        row["read_seq"] = marks[room]
     return row
 
 
 def head_room_rows(marks=None):
+    """Each room counts from the later of a `read=` mark and the mark this head keeps."""
     with ROOMS_LOCK:
-        return [head_room_row(room, marks) for room in sorted(HEAD_ROOMS) if room != DM_ROOM]
+        merged = dict(HEAD_READ_MARKS) if HEAD_KEEPS_MARKS else {}
+        for room, seq in (marks or {}).items():
+            merged[room] = max(seq, merged.get(room, seq))
+        use = merged if (marks is not None or merged) else None
+        return [head_room_row(room, use) for room in sorted(HEAD_ROOMS) if room != DM_ROOM]
 
 
 def read_marks(query):
@@ -1588,7 +1594,9 @@ def head_room_read(room, since=0, last=None, thread=None):
         }
 
 
-def head_room_say(room, text, author=HEAD_ROOM_SEAT, kind="session", to=None, thread=None, unread=True):
+def head_room_say(
+    room, text, author=HEAD_ROOM_SEAT, kind="session", to=None, thread=None, unread=True, say="post"
+):
     """Say one line in a room and carry it to every open stream. The room's own seat is the author's,
     so a line posted through the API is authored `operator` and a seeded one is not."""
     with ROOMS_LOCK:
@@ -1604,6 +1612,7 @@ def head_room_say(room, text, author=HEAD_ROOM_SEAT, kind="session", to=None, th
             "to": to,
             "thread": thread,
             "text": text,
+            "say": say,
         }
         state["lines"].append(row)
         if unread:
@@ -1615,6 +1624,20 @@ def head_room_say(room, text, author=HEAD_ROOM_SEAT, kind="session", to=None, th
         # fanned to every open stream by hand - the seat that said it included.
         item.put(dict(row))
     return row
+
+
+# The read marks head-api keeps for the key (one key in the mock), and whether this head has them.
+HEAD_READ_MARKS = {}
+HEAD_KEEPS_MARKS = True
+def advance_head_marks(body):
+    marks = (body or {}).get("marks")
+    if not isinstance(marks, dict):
+        return 400, {"error": {"code": "invalid_request", "message": "`marks` must be an object"}}
+    with ROOMS_LOCK:
+        for key, seq in marks.items():
+            if isinstance(seq, int) and seq >= 0 and HEAD_READ_MARKS.get(key, -1) < seq:
+                HEAD_READ_MARKS[key] = seq
+        return 200, {"marks": dict(HEAD_READ_MARKS)}
 
 
 def new_room_state(members=3):
@@ -1630,6 +1653,8 @@ def seed_head_rooms(payload):
         HEAD_ROOM_FOREIGN.clear()
         HEAD_ROOM_SPOKEN.clear()
         HEAD_ROOM_SEATS.clear()
+        # New rooms, new seqs: a mark kept for the old ones would read their lines as read.
+        HEAD_READ_MARKS.clear()
         HEAD_ROOMS[DM_ROOM] = new_room_state()
         HEAD_ROOM_UNREACHABLE = bool((payload or {}).get("unreachable"))
         HEAD_ROOM_WHO = not (payload or {}).get("no_who")
@@ -1659,6 +1684,7 @@ def seed_head_rooms(payload):
                     "to": line.get("to"),
                     "thread": line.get("thread"),
                     "text": line.get("text") or "",
+                    "say": line.get("say") or "post",
                 }
                 state["lines"].append(row)
                 if line.get("unread", True):
@@ -1735,6 +1761,7 @@ def head_room_post(room, body):
         thread=thread if isinstance(thread, int) else None,
         # The seat that said a line has seen it, whatever else it has not read.
         unread=False,
+        say=kind,
     )
     if to is not None and room != DM_ROOM:
         # A `to` is a DM, not a line in the room it was addressed from: it moves to the dm room, and
@@ -2026,6 +2053,13 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/head/v1/rooms":
             marks = read_marks(query) if "read" in query else None
             return self.send_json({"rooms": head_room_rows(marks)})
+        if path == "/head/v1/rooms/read":
+            if not HEAD_KEEPS_MARKS:
+                return self.send_json(
+                    {"error": {"code": "unknown_room_path", "message": f"no room route {path}"}}, 404
+                )
+            with ROOMS_LOCK:
+                return self.send_json({"marks": dict(HEAD_READ_MARKS)})
         if path == "/head/v1/rooms/who":
             if not HEAD_ROOM_WHO:
                 return self.send_json(
@@ -2409,6 +2443,15 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/_mock/head/rooms":
             # The spec seeds the rooms: which exist, who is in them, and what was said where.
             return self.send_json(seed_head_rooms(body))
+        if path == "/head/v1/rooms/read":
+            if not head_token(self):
+                return self.send_json({"error": {"message": "no token"}}, 401)
+            if not head_is_owner(self):
+                return self.send_fixture("sessions-403-not-owner.json")
+            if not HEAD_KEEPS_MARKS:
+                return self.send_json({"error": {"message": f"no route {path}"}}, 404)
+            status, payload = advance_head_marks(body)
+            return self.send_json(payload, status)
         if path == "/_mock/head/rooms/say":
             # A line said by another seat while the spec watches: into the room, and to every stream.
             said = head_room_say(
