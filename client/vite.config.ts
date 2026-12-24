@@ -816,9 +816,15 @@ export function copyPublicAssets(): Plugin {
       await fs.promises.cp(path.join(publicDir, 'drawio'), path.join(outDir, 'drawio'), {
         recursive: true,
       });
-      for (const name of ['robots.txt', 'favicon.ico']) {
-        await fs.promises.copyFile(path.join(publicDir, name), path.join(outDir, name));
-      }
+      /* The vendored three-cad-viewer bundle: the CAD card fetches it to inline into the
+       * sandboxed frame's srcdoc, so it has to be served from the same origin as the app. */
+      await fs.promises.cp(path.join(publicDir, 'cad-viewer'), path.join(outDir, 'cad-viewer'), {
+        recursive: true,
+      });
+      await fs.promises.copyFile(
+        path.join(publicDir, 'robots.txt'),
+        path.join(outDir, 'robots.txt'),
+      );
       const licences = (await fs.promises.readdir(fontsDir)).filter((name) =>
         name.endsWith('.txt'),
       );

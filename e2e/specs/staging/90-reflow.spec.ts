@@ -270,6 +270,7 @@ type Seats = {
   islandCyr: string;
   elsewhere: string;
   stl: string;
+  cad: string;
   mermaid: string;
   mermaidTextOnly: string;
   proposal: string;
@@ -1522,6 +1523,23 @@ const FEATURES: Feature[] = [
     layers: chatLayers,
   },
   {
+    id: 'cad-card',
+    chat: 'cad',
+    // The card mounts and fetches the vendored viewer only once in view (useInView), then draws
+    // inside its sandboxed frame.
+    arrange: async (page) => {
+      const surface = page.getByTestId('cad-card').first();
+      await surface.scrollIntoViewIfNeeded();
+      await expect(surface.getByTestId('cad-loading')).toHaveCount(0, { timeout: 90_000 });
+      await expect(page.frameLocator('[data-testid="cad-frame"]').locator('canvas')).toBeVisible({
+        timeout: 60_000,
+      });
+      await page.waitForTimeout(1_500);
+    },
+    surface: (page) => page.getByTestId('cad-card').first(),
+    layers: chatLayers,
+  },
+  {
     id: 'mermaid',
     chat: 'mermaid',
     surface: (page) => page.getByTestId('message-body').last(),
@@ -2506,11 +2524,9 @@ test.beforeAll(async ({ browser }) => {
     url: `/c/new?agent_id=${cad}`,
     until: 'Tool finished',
   });
-  // A native call whose output the server cut into a preview: the shared payload panel, with the
-  // one Load full control a remote fence has.
-  made.nativeLong = await startChat(s, 'e2e-long-output read the release notes', {
+  made.cad = await startChat(s, 'e2e-cadlive cade2e-bracket build the bracket', {
     url: `/c/new?agent_id=${cad}`,
-    until: 'Tool finished',
+    until: 'Rendered bracket',
   });
   made.mermaid = await startChat(s, 'draw the flow e2e-mermaid');
   made.drawio = await startChat(s, 'draw the architecture e2e-drawio', {

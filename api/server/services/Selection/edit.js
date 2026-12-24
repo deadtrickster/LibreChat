@@ -13,8 +13,10 @@ const {
 } = require('librechat-data-provider');
 const Collab = require('~/server/services/Collab');
 const db = require('~/models');
+const CadMcp = require('../CadMcp');
+const Selection = require('./index');
 const { loadDoc } = require('./content');
-const { readSelection, writeSelection } = require('./store');
+const { cadEntities } = require('librechat-data-provider');
 
 class SelectionEditError extends Error {
   constructor(message, status = 400) {
@@ -59,17 +61,28 @@ async function storeVersion(userId, loaded, record) {
 }
 
 /** Moves the person's entries for this content onto the new version; gone ones turn stale. */
-async function reanchorSelection(turn, key, loaded, version, text) {
-  const now = await readSelection(turn.store);
+async function reanchorSelection(userId, conversationId, key, loaded, version, text, result) {
+  const now = await Selection.getSelection(userId, conversationId);
   let changed = false;
-  const next = now.entries.map((entry) => {
-    if (entry.stale || contentKey(entry.ref) !== key) {
-      return entry;
+  const next = [];
+  for (const entry of now.entries) {
+    if (contentKey(entry.ref) !== key) {
+      next.push(entry);
+      continue;
     }
-    const moved = loaded.type.reanchor(entry.ref, { ...loaded.doc, version, text }, entry.label);
+    const doc = { ...loaded.doc, version, text, result };
+    const moved = loaded.type.reanchorEntry
+      ? await loaded.type.reanchorEntry(entry, doc, entry.label)
+      : await loaded.type.reanchor(entry.ref, doc, entry.label);
     changed = true;
-    return moved === 'stale' ? { ...entry, stale: true } : { ...entry, ref: moved };
-  });
+    if (moved === 'stale') {
+      next.push({ ...entry, stale: true });
+    } else if (moved && moved.ref && moved.ref.type === entry.ref.type) {
+      next.push({ ...entry, ...moved });
+    } else {
+      next.push({ ...entry, ref: moved });
+    }
+  }
   if (!changed) {
     return now;
   }
@@ -236,33 +249,49 @@ async function applySelectionEdit(turn, input) {
   const selected = entries.map((entry) => entry.ref.path);
   let result;
   try {
-    result = type.apply(doc, edits, selected);
+    result = await type.apply(doc, edits, selected);
   } catch (error) {
     throw new SelectionEditError(`the edit did not apply: ${error.message}`);
   }
   const also =
     result.also ??
     outsideSelection(result.changed, selected).map((path) => ({ path, label: path }));
-  const record = {
-    text: result.text,
-    by: 'model',
-    at: new Date().toISOString(),
-    from: doc.version,
-    changed: result.changed,
-    ...(also.length > 0 ? { also } : {}),
-  };
-  const version = await storeVersion(turn.userId, loaded, record);
-  const selection = await reanchorSelection(turn, key, loaded, version, result.text);
+  let version;
+  if (doc.type === 'cad') {
+    /* The version lives in cad-mcp: nothing is stored on a message. */
+    version = result.version;
+  } else {
+    const record = {
+      text: result.text,
+      by: 'model',
+      at: new Date().toISOString(),
+      from: doc.version,
+      changed: result.changed,
+      ...(also.length > 0 ? { also } : {}),
+    };
+    version = await storeVersion(turn.userId, loaded, record);
+  }
+  const selection = await reanchorSelection(
+    turn.userId,
+    turn.conversationId,
+    key,
+    loaded,
+    version,
+    result.text,
+    result,
+  );
   /* Later edits in the same turn build on this one. */
   turn.entries = selection.entries.filter((entry) => !entry.stale);
   return {
     ok: true,
     target: key,
-    message: ref.container.message,
+    type: ref.type,
+    ...('message' in ref.container ? { message: ref.container.message } : {}),
     from: doc.version,
     version,
     changed: result.changed,
     also_changed: also.map((one) => one.label),
+    ...(result.opNotMet ? { op_not_met: result.opNotMet } : {}),
     selection: turn.entries
       .filter((entry) => contentKey(entry.ref) === key)
       .map((entry) => entry.ref.path),
@@ -273,10 +302,14 @@ async function applySelectionEdit(turn, input) {
  * The person's Restore (or Undo of an edit): version `version` copied forward as the newest,
  * so nothing is lost. Returns the new version number.
  */
-async function restoreVersion(userId, conversationId, { target, version }, store) {
+async function restoreVersion(userId, conversationId, { target, version }) {
+  const cad = /^cad:c:(.+)$/.exec(String(target ?? ''));
+  if (cad) {
+    return restoreCad(userId, conversationId, cad[1], version);
+  }
   const match = /^mermaid:m:([^:]+):(\d+):(\d+)$/.exec(String(target ?? ''));
   if (!match) {
-    throw new SelectionEditError(`${verb} takes a mermaid or svg target`);
+    throw new SelectionEditError('restore takes a mermaid or a cad target');
   }
   const ref = {
     type: match[1],
@@ -317,37 +350,33 @@ async function restoreVersion(userId, conversationId, { target, version }) {
   return { target, version: next, restoredFrom: version };
 }
 
-/**
- * The person's own edit of a fence (the svg editor's Save) as the next version, only on top of
- * the version they edited: a model edit that landed meanwhile is never overwritten.
- */
-async function saveContentVersion(userId, conversationId, { target, base_version, text }) {
-  const { ref, loaded } = await loadFence(userId, conversationId, target, 'save');
-  const { doc } = loaded;
-  if (base_version !== doc.version) {
-    throw new SelectionEditError(`${target} is at v${doc.version}, not v${base_version}`, 409);
+/** CAD's Restore: cad_revert copies an older version forward as a new one, paths kept when they exist. */
+async function restoreCad(userId, conversationId, modelId, version) {
+  const history = await CadMcp.cadHistory(modelId);
+  const current = CadMcp.versionNumber(history?.latest ?? null);
+  if (!Number.isInteger(version) || version < 1 || version >= current) {
+    throw new SelectionEditError(`no older version ${version} to restore`);
   }
-  if (typeof text !== 'string' || text.trim() === '' || text.length > 200_000) {
-    throw new SelectionEditError('text is required');
-  }
-  if (ref.type === 'svg') {
-    /* The same check a model edit gets: the saved source must still be an SVG. */
-    try {
-      loaded.type.apply(doc, [{ op: 'replace', text }], []);
-    } catch (error) {
-      throw new SelectionEditError(`the edit did not apply: ${error.message}`);
+  const reverted = await CadMcp.cadRevert(modelId, version);
+  const next = CadMcp.versionNumber(reverted?.version ?? current + 1);
+  const topology = JSON.parse(
+    Buffer.from(await CadMcp.fetchTopologyBytes(modelId, next)).toString('utf8'),
+  );
+  const present = new Set(cadEntities(topology).map((entity) => entity.path));
+  const key = `cad:c:${modelId}`;
+  const now = await Selection.getSelection(userId, conversationId);
+  const entries = now.entries.map((entry) => {
+    if (contentKey(entry.ref) !== key) {
+      return entry;
     }
-  }
-  const record = {
-    text,
-    by: 'person',
-    at: new Date().toISOString(),
-    from: doc.version,
-    changed: ['*'],
-  };
-  const next = await storeVersion(userId, loaded, record);
-  await reanchorSelection(userId, conversationId, contentKey(ref), loaded, next, text);
-  return { target, version: next };
+    if (!present.has(entry.ref.path)) {
+      return { ...entry, stale: true, fate: { fate: 'stale', note: `gone in v${next}` } };
+    }
+    return { ...entry, ref: { ...entry.ref, version: next }, stale: false, fate: undefined };
+  });
+  const saved = await Selection.putSelection(userId, conversationId, { entries });
+  Collab.publish(conversationId, { type: 'selection', userId, rev: saved.rev });
+  return { target: `cad:c:${modelId}`, version: next, restoredFrom: version };
 }
 
-module.exports = { applySelectionEdit, restoreVersion, saveContentVersion, SelectionEditError };
+module.exports = { applySelectionEdit, restoreVersion, SelectionEditError };

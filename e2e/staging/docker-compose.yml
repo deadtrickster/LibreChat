@@ -21,11 +21,8 @@ services:
         condition: service_healthy
       mock:
         condition: service_started
-      games:
+      cadmcp:
         condition: service_healthy
-    networks:
-      - default
-      - games-internal
     volumes:
       - type: bind
         source: ${STAGING_STATE}/librechat.yaml
@@ -105,12 +102,41 @@ services:
       # The notify secret is read from here, so the mock pushes with the api's own.
       - ${STAGING_STATE}/env:/state/env:ro
 
+  # The live cad-mcp the CAD card talks to (render, topology and view.bin under a bearer token).
+  cadmcp:
+    image: local/cad-mcp:5
+    environment:
+      - CAD_MCP_TOKEN=staging-cad
+      - CAD_MCP_PUBLIC_URL=http://cadmcp:8080
+      - CAD_MCP_SANDBOX=container
+      - CAD_MCP_TIMEOUT_S=60
+      - CAD_MCP_DATA_DIR=/data
+    read_only: true
+    user: "10001:10001"
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 256
+    mem_limit: 4g
+    cpus: 4
+    tmpfs:
+      - /tmp:size=1536m,mode=1777
+      - /home/cad:size=32m,mode=1777
+    volumes:
+      - cad-data:/data
+    healthcheck:
+      test:
+        - CMD
+        - /opt/cad/bin/python
+        - -c
+        - "import sys,urllib.request; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8080/health', timeout=5).status == 200 else 1)"
+      interval: 5s
+      timeout: 5s
+      retries: 40
+      start_period: 10s
+
 volumes:
   mongo-data:
   arango-data:
-  games-data:
-
-networks:
-  # `internal: true` means no route to the host or the internet, for either direction.
-  games-internal:
-    internal: true
+  cad-data:

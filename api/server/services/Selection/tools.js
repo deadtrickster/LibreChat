@@ -28,6 +28,7 @@ const EDIT_DESCRIPTION = [
   '- {"op":"replace","path":"region/<sha>","text":"what to put there"} (a picture region: the image editor repaints only that region, as the picture\'s next version)',
   '- {"op":"add","text":"mermaid lines"}, {"op":"remove","path":"node/B"}, {"op":"connect","from":"node/A","to":"node/B","label":"yes"}',
   'Change only the selected elements unless asked otherwise; anything else you change is shown to the person with Undo.',
+  'A CAD selection (type cad, paths body/<key>/face|edge|vertex/<i>) takes one edit: {"op":"resize"|"hole"|"fillet"|"chamfer"|"extrude"|"move"|"remove", "args":{...}, "change":{...}} where change is the cad_edit change ({"kind":"patch","unified_diff":"..."}, {"kind":"replace","source":"..."} or {"kind":"params","values":{...}}) and args the op\'s own ({r:2}, {d:6}, {param,value}, {axis,factor}, {distance}, {vector}). The server calls cad_edit with the selected paths as targets and returns selection_after fates.',
   'An op the content does not support is refused.',
   'Set propose: true to offer a picture edit for the person to accept, reject or edit, instead of applying it; when they asked to be asked first, every picture edit is offered so.',
 ].join('\n');
@@ -50,6 +51,14 @@ const editSchema = z.object({
           from: z.string().optional(),
           to: z.string().optional(),
           label: z.string().optional(),
+          change: z
+            .record(z.string(), z.unknown())
+            .optional()
+            .describe('CAD: the cad_edit change (patch, replace or params).'),
+          args: z
+            .record(z.string(), z.unknown())
+            .optional()
+            .describe('CAD: the op arguments ({r: 2}, {d: 6}, {param, value}, ...).'),
         })
         .describe('One op on one element path.'),
     )

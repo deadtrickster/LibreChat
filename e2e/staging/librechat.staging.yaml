@@ -18,16 +18,7 @@ interface:
 mcpSettings:
   allowedAddresses:
     - 'mock:8000'
-    # The games service, on the internal network the api is also attached to.
-    - 'games:9077'
-  # MCP Apps are off unless the deployment turns them on; spec 42 needs the View renderer.
-  apps: true
-
-# The App View is rendered through a proxy document that must sit on its own origin. Staging runs
-# one container and reaches it as `localhost`, so the proxy is addressed by loopback IP; up.sh
-# writes this file's port in and publishes the same origin as `MCP_SANDBOX_FRAME_ANCESTORS`.
-mcpAppSandbox:
-  url: 'http://127.0.0.1:__STAGING_PORT__/api/mcp/sandbox'
+    - 'cadmcp:8080'
 
 mcpServers:
   # One tool the person approves, so the approval card is measured with no outside service.
@@ -54,14 +45,14 @@ mcpServers:
       Authorization: 'Bearer staging'
     timeout: 60000
     requiresOAuth: false
-  # Two tools the person approves; `approval_secret` also needs a value typed on the card.
-  probe:
+  cadlive:
     type: streamable-http
-    url: http://mock:8000/probe/mcp
-    title: Approval probe
+    url: http://cadmcp:8080/mcp
+    title: CAD live
     headers:
-      Authorization: 'Bearer staging'
-    timeout: 60000
+      Authorization: 'Bearer staging-cad'
+    # A render may spend 60 s in cad-mcp's sandbox; the MCP client timeout must outlast it.
+    timeout: 600000
     requiresOAuth: false
 
 memory:

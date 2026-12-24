@@ -865,6 +865,206 @@ def selection_plan(body, messages, user):
     return None, None, ("selection_edit", args)
 
 
+CADLIVE_SOURCES = {
+    "bracket": """from build123d import *
+# --- PARAMS ---
+width = 60.0
+depth = 40.0
+thickness = 5.0
+hole_d = 5.0
+# --- END PARAMS ---
+b = Box(width, depth, thickness)
+for x, y in [(15, 0), (-15, 0), (0, 12), (0, -12)]:
+    b = b - Pos(x, y, 0) * Cylinder(hole_d / 2, 20)
+b.label = "bracket"
+result = b
+""",
+    "bracket-hole": """from build123d import *
+# --- PARAMS ---
+width = 60.0
+depth = 40.0
+thickness = 5.0
+hole_d = 5.0
+hole1_d = 6.0
+# --- END PARAMS ---
+b = Box(width, depth, thickness)
+b = b - Pos(15, 0, 0) * Cylinder(hole1_d / 2, 20)
+for x, y in [(-15, 0), (0, 12), (0, -12)]:
+    b = b - Pos(x, y, 0) * Cylinder(hole_d / 2, 20)
+b.label = "bracket"
+result = b
+""",
+    "box": """import cadquery as cq
+s = cq.Workplane("XY").box(60, 40, 20).val()
+s.label = "box"
+result = s
+""",
+    "box-fillet": """import cadquery as cq
+s = cq.Workplane("XY").box(60, 40, 20).edges("|Z").fillet(2).val()
+s.label = "box"
+result = s
+""",
+    "two": """from build123d import *
+# --- PARAMS ---
+base_h = 5.0
+gap = 2.0
+lid_h = 12.0
+# --- END PARAMS ---
+base = Pos(0, 0, base_h / 2) * Box(60, 40, base_h)
+lid = Pos(0, 0, base_h + gap + lid_h / 2) * Box(60, 40, lid_h)
+result = Compound(children=[base, lid])
+""",
+    "plate": """from build123d import *
+w = 60.0
+d = 40.0
+h = 10.0
+b = Box(w, d, h)
+b.label = "plate"
+result = b
+""",
+    "plate-slot": """from build123d import *
+w = 60.0
+d = 40.0
+h = 10.0
+b = Box(w, d, h)
+b = b - Pos(0, 0, h / 2) * Box(4, d + 10, 6)
+b.label = "plate"
+result = b
+""",
+    "plate-thin": """from build123d import *
+# --- PARAMS ---
+w = 60.0
+d = 40.0
+t = 3.0
+# --- END PARAMS ---
+b = Pos(0, 0, t / 2) * Box(w, d, t)
+b.label = "plate"
+result = b
+""",
+    "boss": """from build123d import *
+w = 60.0
+d = 40.0
+t = 3.0
+b = Box(w, d, t)
+b = b + Pos(0, 0, t / 2 + 5) * Box(20, 20, 10)
+b.label = "plate"
+result = b
+""",
+    "plain": """from build123d import *
+w = 60.0
+d = 40.0
+t = 3.0
+b = Box(w, d, t)
+b.label = "plate"
+result = b
+""",
+}
+
+CADLIVE_CUES = {
+    "cade2e-bracket": {"engine": "build123d", "name": "bracket", "source": CADLIVE_SOURCES["bracket"]},
+    "cade2e-hole": {
+        "op": "hole",
+        "args": {"d": 6},
+        "change": {"kind": "replace", "source": CADLIVE_SOURCES["bracket-hole"]},
+        "say": "Made this hole 6 mm - the other three are untouched.",
+    },
+    "cade2e-wrong": {
+        "op": "hole",
+        "args": {"d": 8},
+        "change": {"kind": "replace", "source": CADLIVE_SOURCES["bracket-hole"]},
+        "say": "Changed the hole.",
+    },
+    "cade2e-box": {"engine": "cadquery", "name": "box", "source": CADLIVE_SOURCES["box"]},
+    "cade2e-fillet": {
+        "op": "fillet",
+        "args": {"r": 2},
+        "change": {"kind": "replace", "source": CADLIVE_SOURCES["box-fillet"]},
+        "say": "Filleted the four vertical edges 2 mm.",
+    },
+    "cade2e-two": {"engine": "build123d", "name": "enclosure", "source": CADLIVE_SOURCES["two"]},
+    "cade2e-taller": {
+        "op": "resize",
+        "args": {"param": "lid_h", "value": 13.2},
+        "change": {"kind": "params", "values": {"lid_h": 13.2}},
+        "say": "The lid is 13.2 mm tall now, 10% more; the base is unchanged.",
+    },
+    "cade2e-plate": {"engine": "build123d", "name": "plate", "source": CADLIVE_SOURCES["plate"]},
+    "cade2e-slot": {
+        "op": "extrude",
+        "args": {"distance": 0},
+        "change": {"kind": "replace", "source": CADLIVE_SOURCES["plate-slot"]},
+        "say": "Cut a 4 mm slot across the top; the top face split in two.",
+    },
+    "cade2e-thin": {"engine": "build123d", "name": "plate", "source": CADLIVE_SOURCES["plate-thin"]},
+    "cade2e-thicker": {
+        "op": "extrude",
+        "args": {"distance": 1.0},
+        "change": {"kind": "params", "values": {"t": 4.0}},
+        "say": "4 mm, was 3 - say a number if you meant more.",
+    },
+    "cade2e-boss": {"engine": "build123d", "name": "plate", "source": CADLIVE_SOURCES["boss"]},
+    "cade2e-gone": {
+        "op": "remove",
+        "args": {},
+        "change": {"kind": "replace", "source": CADLIVE_SOURCES["plain"]},
+        "say": "Removed the boss; the face you had selected is gone.",
+    },
+}
+
+
+def cadlive_plan(body, messages, user):
+    """S15-S20: render a model on a live cad-mcp, or edit the selection through selection_edit."""
+    low = user.lower()
+    cue = next((c for c in CADLIVE_CUES if c in low), None)
+    if not cue:
+        return None
+    spec = CADLIVE_CUES[cue]
+    results = tool_results(messages)
+    edited = [text for name, text in results if name == "selection_edit"]
+    if edited:
+        try:
+            result = json.loads(edited[-1])
+        except json.JSONDecodeError:
+            return None, f"The edit result was not JSON: {edited[-1][:120]}", None
+        if not result.get("ok"):
+            return None, f"The edit did not apply: {result.get('error')}", None
+        also = ", ".join(result.get("also_changed") or []) or "nothing else"
+        say = spec.get("say", "Edited the model.")
+        return None, f"{say} Edited v{result['from']} -> v{result['version']}; also changed: {also}.", None
+    if "op" not in spec:
+        rendered = [text for name, text in results if name not in ("get_selection", "selection_edit")]
+        if rendered:
+            model = re.search(r"model_id:\s*(\S+)", rendered[-1])
+            if not model:
+                return None, f"The render failed: {rendered[-1][:300]}", None
+            version = re.search(r"version:\s*v(\d+)", rendered[-1])
+            seen = version.group(1) if version else "1"
+            return None, f"Rendered {spec['name']} {model.group(1)} v{seen}.", None
+        tool = find_tool(body, f"cad_{spec['engine']}")
+        if not tool:
+            return None, f"No cad_{spec['engine']} tool.", None
+        return None, None, (tool, {"code": spec["source"], "name": spec["name"]})
+    read = [text for name, text in results if name == "get_selection"]
+    block = read[-1] if read else None
+    if block is None and "```selection" in user:
+        block = user.split("```selection", 1)[1]
+    if block is None:
+        if find_tool(body, "get_selection"):
+            return None, None, ("get_selection", {})
+        return None, "No selection to edit - which part do you mean?", None
+    if block.startswith("Nothing is selected"):
+        return None, "Nothing is selected - which part do you mean?", None
+    version = re.search(r"^selected: .* v(\d+)$", block, re.M)
+    target = re.search(r"^target: (\S+)$", block, re.M)
+    edit = {"op": spec["op"], "args": spec["args"], "change": spec["change"]}
+    args = {"base_version": int(version.group(1)) if version else 1, "edits": [edit]}
+    if target:
+        args["target"] = target.group(1)
+    if not find_tool(body, "selection_edit"):
+        return None, "No selection_edit tool.", None
+    return None, None, ("selection_edit", args)
+
+
 def user_texts(messages):
     return [text_of(m.get("content")) for m in messages or [] if m.get("role") == "user"]
 
@@ -1050,6 +1250,10 @@ def reply_plan(body):
     if selection is not None:
         return selection
 
+    cadlive = cadlive_plan(body, messages, user)
+    if cadlive is not None:
+        return cadlive
+
     if after_tool_result(messages):
         return None, "Tool finished: e2e tool result received.", None
 
@@ -1059,7 +1263,7 @@ def reply_plan(body):
             return None, None, (name, {"path": "notes/release-notes.md"})
 
     if "e2e-cad" in low:
-        name = find_tool(body, "render_scad", "cad")
+        name = next((n for n in tool_names(body) if "render_scad" in n.lower()), None) or find_tool(body, "cad")
         if name:
             if "e2e-cad-run" in low:
                 # Three calls in one response: the run a native chat folds into one group row.

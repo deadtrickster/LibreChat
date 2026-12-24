@@ -1179,3 +1179,14 @@ export const selection = (conversationId: string) =>
 export const selectionContent = (conversationId: string, messageId: string) =>
   `${selection(conversationId)}/content/${encodeURIComponent(messageId)}`;
 export const selectionRestore = (conversationId: string) => `${selection(conversationId)}/restore`;
+
+/* CAD card: one cad-mcp model's version data, proxied by the fork so the iframe asks for nothing */
+export const cadModel = (modelId: string) =>
+  `${BASE_URL}/api/letibot/cad/${encodeURIComponent(modelId)}`;
+export const cadVersion = (modelId: string, version: number) => `${cadModel(modelId)}/v/${version}`;
+export const cadTopology = (modelId: string, version: number) =>
+  `${cadVersion(modelId, version)}/topology.json`;
+export const cadView = (modelId: string, version: number) =>
+  `${cadVersion(modelId, version)}/view.bin`;
+export const cadHistory = (modelId: string) => `${cadModel(modelId)}/history`;
+export const cadRevert = (modelId: string) => `${cadModel(modelId)}/revert`;

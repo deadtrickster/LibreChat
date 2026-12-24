@@ -138,6 +138,7 @@ import type * as so from './types/social';
 import type * as tl from './types/tools';
 import type * as push from './push';
 import type { SelectionEntry, TSelection } from './selection';
+import type { CadHistory, CadTopology } from './cad';
 import type * as t from './types';
 import {
   responseReviewDecisionReceiptSchema,
@@ -3311,3 +3312,22 @@ export const restoreSelectionVersion = (
   body: { target: string; version: number },
 ): Promise<{ target: string; version: number; restoredFrom: number }> =>
   request.post(endpoints.selectionRestore(conversationId), body);
+
+/* CAD card: the version's topology and view bytes, through the fork's cad-mcp proxy */
+export const getCadTopology = (modelId: string, version: number): Promise<CadTopology> =>
+  request.get(endpoints.cadTopology(modelId, version));
+
+export const getCadView = async (
+  modelId: string,
+  version: number,
+): Promise<AxiosResponse<ArrayBuffer>> =>
+  request.getResponse(endpoints.cadView(modelId, version), {
+    responseType: 'arraybuffer',
+    headers: { Accept: 'application/octet-stream' },
+  });
+
+export const getCadHistory = (modelId: string): Promise<CadHistory> =>
+  request.get(endpoints.cadHistory(modelId));
+
+export const revertCadVersion = (modelId: string, version: number): Promise<CadHistory> =>
+  request.post(endpoints.cadRevert(modelId), { version });
