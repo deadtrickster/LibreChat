@@ -1,9 +1,8 @@
-import { useAtomValue } from 'jotai';
-import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { Button, SectionIcons, TooltipAnchor } from '@librechat/client';
-import { MARKETPLACE_PATH, isPagePath } from '~/components/Workspace/paths';
-import { leaveGuardAtom } from '~/components/Workspace/Page/guard';
-import SidebarIcon from '~/components/UnifiedSidebar/icons/Icon';
+import { Link } from 'react-router-dom';
+import { LayoutGrid } from 'lucide-react';
+import { Button, TooltipAnchor } from '@librechat/client';
+import { RailText, useLongPressLabel } from '~/components/UnifiedSidebar/RailLabel';
+import useDirection, { inlineSide } from '~/hooks/Nav/useDirection';
 import { useLocalize, useShowMarketplace } from '~/hooks';
 import { cn } from '~/utils';
 
@@ -21,7 +20,9 @@ interface AgentMarketplaceButtonProps {
    * where someone already looks for somewhere to go.
    * `labels` uses the compact text row for desktop navigation.
    */
-  layout?: 'icon' | 'row' | 'labels';
+  layout?: 'icon' | 'row';
+  /** The rail's label row: the icon's word under it. */
+  labelled?: boolean;
 }
 
 /** Marketplace entry in the sidebar. Self-gated on marketplace
@@ -30,20 +31,19 @@ export default function AgentMarketplaceButton({
   side = 'right',
   onNavigate,
   layout = 'icon',
+  labelled = false,
 }: AgentMarketplaceButtonProps) {
   const localize = useLocalize();
   const showAgentMarketplace = useShowMarketplace();
-  const guard = useAtomValue(leaveGuardAtom);
-  const navigate = useNavigate();
-  const { pathname } = useLocation();
-  /** Any marketplace page (browse, a listing, the review queue) is this destination. */
-  const current = isPagePath(pathname, MARKETPLACE_PATH);
+  const label = localize('com_agents_marketplace');
+  const { handlers, peek } = useLongPressLabel(label, inlineSide(useDirection(), 'end'));
 
   if (!showAgentMarketplace) {
     return null;
   }
 
-  const isRow = layout !== 'icon';
+  const isRow = layout === 'row';
+  const railSize = labelled ? 'rail-labelled' : 'rail';
 
   /** Composed through the shared button so the focus ring, hover fill and theme
    *  timing come from the primitive rather than being restated: a hand-rolled
@@ -76,12 +76,22 @@ export default function AgentMarketplaceButton({
   /** A router Link on every page, so modifier- and middle-clicks still open a new tab; on a
    *  marketplace page it is the current destination (`aria-current`) and leads back to browse. */
   const button = (
-    <Button asChild {...shared}>
+    <Button
+      asChild
+      variant="nav"
+      size={isRow ? 'row' : railSize}
+      className={cn(
+        'shrink-0',
+        isRow && 'w-full justify-start',
+        !isRow && 'select-none [-webkit-touch-callout:none]',
+      )}
+    >
       <Link
         to={MARKETPLACE_PATH}
         aria-current={current ? 'page' : undefined}
         data-testid="nav-agents-marketplace-button"
         aria-label={isRow ? undefined : label}
+        {...(isRow ? {} : handlers)}
         onClick={(event) => {
           if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey) {
             return;
@@ -95,7 +105,11 @@ export default function AgentMarketplaceButton({
           onNavigate?.();
         }}
       >
-        {content}
+        <LayoutGrid className="text-text-primary h-5 w-5 shrink-0" aria-hidden="true" />
+        {isRow && (
+          <span className="text-text-primary min-w-0 truncate text-sm font-medium">{label}</span>
+        )}
+        {!isRow && labelled && <RailText text={label} />}
       </Link>
     </Button>
   );
@@ -105,6 +119,9 @@ export default function AgentMarketplaceButton({
   }
 
   return (
-    <TooltipAnchor side={side} description={label} enabled={layout !== 'labels'} render={button} />
+    <>
+      <TooltipAnchor side={side} description={label} render={button} />
+      {peek}
+    </>
   );
 }

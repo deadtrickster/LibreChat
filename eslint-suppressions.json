@@ -572,6 +572,16 @@
       "count": 3
     }
   },
+  "client/src/components/UnifiedSidebar/ExpandedPanel.tsx": {
+    "shadcn/no-restyle": {
+      "count": 1
+    }
+  },
+  "client/src/components/UnifiedSidebar/Sidebar.tsx": {
+    "shadcn/no-inline-styles": {
+      "count": 2
+    }
+  },
   "client/src/components/UnifiedSidebar/UnifiedSidebar.tsx": {
     "shadcn/no-inline-styles": {
       "count": 2

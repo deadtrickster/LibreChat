@@ -237,6 +237,19 @@ export const registry: SettingEntry[] = [
     }),
   },
   {
+    id: 'railLabels',
+    tab: GENERAL,
+    section: 'layout',
+    labelKey: 'com_nav_rail_labels_setting',
+    keywords: ['sidebar', 'icons', 'labels', 'rail', 'touch', 'tablet'],
+    Component: toggleControl({
+      stateAtom: store.railLabels,
+      localizationKey: 'com_nav_rail_labels_setting',
+      hoverCardText: 'com_nav_rail_labels_setting_info',
+      switchId: 'railLabels',
+    }),
+  },
+  {
     id: 'chatTitleInTab',
     tab: GENERAL,
     section: 'layout',

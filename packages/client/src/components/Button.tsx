@@ -89,7 +89,8 @@ type ButtonVariantOptions =
         | 'row'
         | 'nav-row'
         | 'tile'
-        | 'stack'
+        | 'rail'
+        | 'rail-labelled'
         | null
         | undefined;
       shape?: 'default' | 'soft' | 'auth-action' | 'theme' | 'round' | 'nested' | null | undefined;
@@ -429,9 +430,10 @@ const buttonVariantRecipe = cva(
           'min-h-theme-target min-w-theme-target h-theme-control gap-theme-control-gap px-theme-control-x',
         /** The padding of a list row that is itself the click target. */
         row: 'h-auto gap-3 px-3.5 py-3',
-        /** A compact labeled navigation row, with room for translated names to wrap. */
-        'nav-row':
-          'h-auto min-h-theme-button justify-start gap-3 whitespace-normal px-2 py-2 text-start font-normal',
+        /** The sidebar rail's icon square; 40px where the pointer is a finger. */
+        rail: 'size-9 rounded-lg pointer-coarse:size-10',
+        /** The sidebar rail's entry with its word under the icon. */
+        'rail-labelled': 'h-auto min-h-12 w-16 flex-col gap-0.5 rounded-lg px-1 py-1.5',
         /** The padding of a tile that reserves a corner for an overflow menu. */
         tile: 'h-auto gap-0 p-4 pe-12',
         /** Content stacked in rows inside the button, as a card's figure, bar and caption. */

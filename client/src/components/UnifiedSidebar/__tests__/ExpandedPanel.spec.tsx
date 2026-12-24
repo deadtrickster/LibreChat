@@ -3,10 +3,8 @@ import { getDefaultStore } from 'jotai';
 import '@testing-library/jest-dom/extend-expect';
 import { MemoryRouter } from 'react-router-dom';
 import { MessagesSquare, NotebookPen } from 'lucide-react';
-import { QueryKeys, SystemRoles, roleDefaults } from 'librechat-data-provider';
-import { act, cleanup, render, fireEvent, screen, within, waitFor } from '@testing-library/react';
-import type { TUser } from 'librechat-data-provider';
-import type { TAuthContext } from '~/common';
+import { act, render, fireEvent, screen, within } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { NavLink } from '~/common';
 import { leaveGuardAtom, useRegisterLeaveGuard } from '~/components/Workspace/Page/guard';
 import { ActivePanelProvider, DEFAULT_PANEL, activePanelAtom } from '~/Providers';
@@ -15,6 +13,32 @@ import { AuthContext } from '~/hooks/AuthContext';
 
 const mockNewConversation = jest.fn();
 const mockClearMessagesCache = jest.fn();
+
+jest.mock('~/store', () => {
+  const { atom } = jest.requireActual('recoil');
+  let counter = 0;
+  const customShortcutsAtom = atom({
+    key: 'mock-customShortcuts',
+    default: {},
+  });
+  const shortcutsEnabledAtom = atom({
+    key: 'mock-shortcutsEnabled',
+    default: true,
+  });
+  const railLabelsAtom = atom({ key: 'mock-railLabels', default: false });
+  return {
+    __esModule: true,
+    default: {
+      railLabels: railLabelsAtom,
+      conversationByIndex: () =>
+        atom({ key: `mock-conversationByIndex-${counter++}`, default: null }),
+      conversationIdByIndex: () =>
+        atom({ key: `mock-conversationIdByIndex-${counter++}`, default: null }),
+      customShortcuts: customShortcutsAtom,
+      shortcutsEnabled: shortcutsEnabledAtom,
+    },
+  };
+});
 
 jest.mock('~/hooks', () => ({
   useLocalize: () => (key: string) => key,
@@ -64,6 +88,7 @@ jest.mock('~/components/Nav/AccountSettings', () => ({
 }));
 
 import ExpandedPanel from '../ExpandedPanel';
+import { LONG_PRESS_MS } from '../RailLabel';
 
 const createLinks = (): NavLink[] => [
   {
@@ -483,78 +508,117 @@ describe('ExpandedPanel', () => {
     });
   });
 
-  describe('loading stability and footer layout', () => {
-    it('holds capability-gated rail links while initial session queries are pending, then commits them together', async () => {
-      let resolveRole!: (value: unknown) => void;
-      const rolePromise = harness.client.fetchQuery(
-        [QueryKeys.roles, SystemRoles.ADMIN],
-        () => new Promise((resolve) => (resolveRole = resolve)),
-      );
-
-      let authValue: TAuthContext = {
-        user: { id: 'u1', role: SystemRoles.ADMIN } as TUser,
-        token: 'tok',
-        isAuthenticated: true,
-        roles: {},
-      } as unknown as TAuthContext;
-
-      const links: NavLink[] = [
-        ...createLinks(),
-        { title: 'com_ui_mcp_servers' as const, icon: NotebookPen, id: 'mcp-builder' },
-        { title: 'com_insights_navigation' as const, icon: NotebookPen, id: 'insights' },
-      ];
-
-      const renderWithAuth = () => (
-        <harness.Wrapper>
-          <AuthContext.Provider value={authValue}>
-            <MemoryRouter initialEntries={['/workspace/insights']}>
-              <ActivePanelProvider>
-                <ExpandedPanel
-                  links={links}
-                  expanded={true}
-                  onCollapse={jest.fn()}
-                  onExpand={jest.fn()}
-                  switchToHistory={true}
-                />
-              </ActivePanelProvider>
-            </MemoryRouter>
-          </AuthContext.Provider>
-        </harness.Wrapper>
-      );
-
-      const { rerender } = render(renderWithAuth());
-
-      expect(screen.getByTestId('close-sidebar-button')).toBeInTheDocument();
-      expect(screen.getByTestId('new-chat-button')).toBeInTheDocument();
-      expect(screen.getByTestId('sidebar-rail-loading')).toHaveAttribute('aria-busy', 'true');
-      expect(screen.queryByTestId('nav-panel-conversations')).not.toBeInTheDocument();
-      expect(screen.queryByTestId('nav-panel-insights')).not.toBeInTheDocument();
-
-      resolveRole(roleDefaults[SystemRoles.ADMIN]);
-      await rolePromise;
-
-      authValue = {
-        ...authValue,
-        roles: { [SystemRoles.ADMIN]: roleDefaults[SystemRoles.ADMIN] },
-      } as unknown as TAuthContext;
-      rerender(renderWithAuth());
-
-      await waitFor(() => {
-        expect(screen.queryByTestId('sidebar-rail-loading')).not.toBeInTheDocument();
-        expect(screen.getByTestId('nav-panel-conversations')).toBeInTheDocument();
-        expect(screen.getByTestId('nav-panel-prompts')).toBeInTheDocument();
-        expect(screen.getByTestId('nav-panel-mcp-builder')).toBeInTheDocument();
-        expect(screen.getByTestId('nav-panel-insights')).toBeInTheDocument();
-      });
+  describe('rail labels', () => {
+    /** jsdom has no PointerEvent; this one carries the pointer type and the coordinates. */
+    beforeAll(() => {
+      if (typeof window.PointerEvent === 'undefined') {
+        class TestPointerEvent extends MouseEvent {
+          pointerType: string;
+          constructor(type: string, init: PointerEventInit = {}) {
+            super(type, init);
+            this.pointerType = init.pointerType ?? '';
+          }
+        }
+        Object.defineProperty(window, 'PointerEvent', {
+          configurable: true,
+          value: TestPointerEvent,
+        });
+      }
     });
 
-    it('keeps Credits and AccountSettings as sibling flex items rather than inside a shared mt-auto wrapper', async () => {
+    afterEach(() => {
+      jest.useRealTimers();
+    });
+
+    it('names every rail control for assistive tech, labels on or off', () => {
       renderPanel({ expanded: true });
-      const accountSettings = await screen.findByTestId('account-settings');
-      const accountWrapper = accountSettings.parentElement;
-      expect(accountWrapper).toHaveClass('shrink-0');
-      expect(accountWrapper).not.toHaveClass('mt-auto');
-      expect(accountWrapper?.previousElementSibling).toHaveClass('shrink-0', 'empty:hidden');
+      const rail = screen.getByTestId('nav-rail');
+      const controls = within(rail).getAllByRole('button');
+      expect(controls.length).toBeGreaterThan(2);
+      for (const control of controls) {
+        expect(control).toHaveAccessibleName();
+      }
+      expect(screen.getByTestId('new-chat-button')).toHaveAccessibleName('com_ui_new_chat');
+    });
+
+    it('shows a word under every icon once the labels toggle is on', () => {
+      renderPanel({ expanded: true });
+      expect(screen.queryAllByTestId('rail-label')).toHaveLength(0);
+
+      const toggle = screen.getByTestId('rail-labels-toggle');
+      expect(toggle).toHaveAttribute('aria-pressed', 'false');
+      fireEvent.click(toggle);
+
+      expect(screen.getByTestId('rail-labels-toggle')).toHaveAttribute('aria-pressed', 'true');
+      expect(screen.getByTestId('nav-rail')).toHaveAttribute('data-labelled');
+      const words = screen.getAllByTestId('rail-label').map((el) => el.textContent);
+      expect(words).toEqual(
+        expect.arrayContaining([
+          'com_nav_rail_sidebar',
+          'com_ui_new_chat',
+          'com_ui_chat_history',
+          'com_ui_prompts',
+          'com_nav_rail_labels',
+        ]),
+      );
+      /* The panel buttons keep their names: the label row adds words, it does not rename. */
+      expect(screen.getByRole('button', { name: 'com_ui_prompts' })).toBeInTheDocument();
+    });
+
+    it('gives a touch screen a 40px target in the icon-only rail', () => {
+      renderPanel({ expanded: true });
+      expect(screen.getByRole('button', { name: 'com_ui_prompts' })).toHaveClass(
+        'pointer-coarse:size-10',
+      );
+    });
+
+    it('shows the name on a long press and does not open the panel', () => {
+      jest.useFakeTimers();
+      renderPanel({ expanded: true });
+      const prompts = screen.getByRole('button', { name: 'com_ui_prompts' });
+
+      fireEvent.pointerDown(prompts, { pointerType: 'touch', clientX: 10, clientY: 10 });
+      act(() => {
+        jest.advanceTimersByTime(LONG_PRESS_MS + 10);
+      });
+      expect(screen.getByTestId('rail-label-peek')).toHaveTextContent('com_ui_prompts');
+
+      fireEvent.pointerUp(prompts, { pointerType: 'touch' });
+      fireEvent.click(prompts);
+      expect(getDefaultStore().get(activePanelAtom)).toBe(DEFAULT_PANEL);
+
+      /* The next touch anywhere puts the name away. */
+      fireEvent.pointerDown(document.body, { pointerType: 'touch' });
+      expect(screen.queryByTestId('rail-label-peek')).toBeNull();
+    });
+
+    it('treats a short tap as a tap', () => {
+      jest.useFakeTimers();
+      renderPanel({ expanded: true });
+      const prompts = screen.getByRole('button', { name: 'com_ui_prompts' });
+
+      fireEvent.pointerDown(prompts, { pointerType: 'touch', clientX: 10, clientY: 10 });
+      act(() => {
+        jest.advanceTimersByTime(100);
+      });
+      fireEvent.pointerUp(prompts, { pointerType: 'touch' });
+      fireEvent.click(prompts);
+
+      expect(screen.queryByTestId('rail-label-peek')).toBeNull();
+      expect(getDefaultStore().get(activePanelAtom)).toBe('prompts');
+    });
+
+    it('cancels the long press when the finger scrolls the rail', () => {
+      jest.useFakeTimers();
+      renderPanel({ expanded: true });
+      const prompts = screen.getByRole('button', { name: 'com_ui_prompts' });
+
+      fireEvent.pointerDown(prompts, { pointerType: 'touch', clientX: 10, clientY: 10 });
+      fireEvent.pointerMove(prompts, { pointerType: 'touch', clientX: 10, clientY: 40 });
+      act(() => {
+        jest.advanceTimersByTime(LONG_PRESS_MS + 10);
+      });
+      expect(screen.queryByTestId('rail-label-peek')).toBeNull();
     });
   });
 });

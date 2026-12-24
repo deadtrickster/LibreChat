@@ -1,5 +1,6 @@
 import { useCallback, useState, useEffect, useRef, memo } from 'react';
 import { useAtom } from 'jotai';
+import { useRecoilValue } from 'recoil';
 import { useForm } from 'react-hook-form';
 import { ChatProvider } from '@librechat/chat/react';
 import { useLocation, useNavigate } from 'react-router-dom';
@@ -29,12 +30,14 @@ import { ChatFormProvider, ActivePanelProvider } from '~/Providers';
 import SidebarIcon from '~/components/UnifiedSidebar/icons/Icon';
 import { createResizeMeasure, resizeTarget } from './resize';
 import useSidebarState from '~/hooks/Nav/useSidebarState';
+import usePanelRestore from '~/hooks/Nav/usePanelRestore';
 import SidePanelNav from '~/components/SidePanel/Nav';
+import { createResizeMeasure } from './resize';
+import { RAIL_LABELLED_WIDTH } from './RailLabel';
 import { useLocalize } from '~/hooks';
 import Sidebar from './Sidebar';
 import { cn } from '~/utils';
-import './navigation.css';
-import { INSIGHTS_PATH, MARKETPLACE_PATH, isPagePath } from '~/components/Workspace/paths';
+import store from '~/store';
 
 function getInitialWidth(): number {
   const saved = localStorage.getItem('side:width');
@@ -111,20 +114,14 @@ function UnifiedSidebar({
   }, [configSettled, allowLayoutTransition]);
 
   const links = useUnifiedSidebarLinks();
-  const isInsightsRoute = isPagePath(location.pathname, INSIGHTS_PATH);
-  const isWorkspacePath = isWorkspaceRoute(location.pathname);
-  const workspaceActiveId =
-    presentation === 'workspace' ? workspacePanel(location.pathname) : undefined;
-  const routeActiveId = isInsightsRoute ? 'insights' : workspaceActiveId;
-  /** Like Insights, the marketplace is a full page with its own rail entry: the panel folds away
-   *  while it is open, and a panel entry leads back to the chat. */
-  const isMarketplaceRoute = isPagePath(location.pathname, MARKETPLACE_PATH);
-  const canResize =
-    !isInsightsRoute && !isMarketplaceRoute && !isWorkspacePath && presentation !== 'workspace';
-  const panelExpanded = expanded && canResize;
-  const railWidth = showLabels ? LABELED_WIDTH : COLLAPSED_WIDTH;
-  /** Stored widths describe the compact layout, so switching labels preserves panel space. */
-  const labelWidth = railWidth - COLLAPSED_WIDTH;
+  usePanelRestore(links, isSmallScreen, expanded);
+  const isInsightsRoute = location.pathname.startsWith('/insights');
+  const panelExpanded = expanded && !isInsightsRoute;
+  /** The label row widens the rail; the panel beside it keeps the width it was given. */
+  const railLabels = useRecoilValue(store.railLabels);
+  const railExtra = railLabels ? RAIL_LABELLED_WIDTH - COLLAPSED_WIDTH : 0;
+  const railExtraRef = useRef(railExtra);
+  railExtraRef.current = railExtra;
 
   /** The aside's max width is a viewport percentage, so the announced range has to track
    *  the viewport rather than a render-time snapshot of it. */
@@ -272,10 +269,9 @@ function UnifiedSidebar({
         rafId = requestAnimationFrame(() => {
           rafScheduled = false;
           rafId = null;
-          if (pendingClientX != null) {
-            applyWidth(pendingClientX);
-            pendingClientX = null;
-          }
+          const panel = measure(e.clientX) / remScale - railExtraRef.current;
+          const next = Math.max(minWidth, Math.min(panel, maxWidth));
+          setSidebarWidth(next);
         });
       };
 
@@ -524,20 +520,19 @@ function UnifiedSidebar({
     <SidebarChatProvider>
       <ActivePanelProvider>
         <aside
-          ref={asideRef}
-          data-sidebar-shell=""
-          data-sidebar-transition={
-            prefersReducedMotion || !allowLayoutTransition || instantToggle ? 'none' : undefined
-          }
-          className="relative flex h-full shrink-0"
-          style={
-            {
-              width: renderedWidth,
-              '--sidebar-panel-width': pxToRem(openWidth - railWidth),
-              '--sidebar-navigation-duration': `${TRANSITION_MS}ms`,
-              '--sidebar-navigation-easing': EASING,
-            } as CSSProperties
-          }
+          className="relative flex h-full shrink-0 overflow-hidden"
+          style={{
+            width: pxToRem((panelExpanded ? sidebarWidth : COLLAPSED_WIDTH) + railExtra),
+            minWidth: panelExpanded
+              ? `calc(min(${pxToRem(EXPANDED_MIN)}, 40%) + ${pxToRem(railExtra)})`
+              : pxToRem(COLLAPSED_WIDTH + railExtra),
+            maxWidth: panelExpanded
+              ? `calc(40% + ${pxToRem(railExtra)})`
+              : pxToRem(COLLAPSED_WIDTH + railExtra),
+            transition: isResizing
+              ? 'none'
+              : `width ${TRANSITION_MS}ms ${EASING}, min-width ${TRANSITION_MS}ms ${EASING}, max-width ${TRANSITION_MS}ms ${EASING}`,
+          }}
           aria-label={localize('com_nav_control_panel')}
         >
           <Sidebar

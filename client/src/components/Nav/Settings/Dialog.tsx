@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import * as Tabs from '@radix-ui/react-tabs';
 import { X, ChevronLeft } from 'lucide-react';
 import { SettingsTabValues } from 'librechat-data-provider';
@@ -18,6 +18,7 @@ import { useSettledShow } from './transition';
 import { useLocalize } from '~/hooks';
 import Sidebar from './Sidebar';
 import Content from './Content';
+import { readSettingsTab, writeSettingsTab } from './url';
 import { TABS } from './types';
 import { cn } from '~/utils';
 
@@ -58,36 +59,13 @@ export default function SettingsDialog({
    *  layout at scales where the scaled sidebar leaves the content pane too narrow. */
   const remScale = useRemScale();
   const isSmallScreen = useMediaQuery(`(max-width: ${767 * remScale}px)`);
-  const [activeTab, setActiveTab] = useState<SettingsTab>(initialTab ?? SettingsTabValues.GENERAL);
+  const [linkedTab] = useState(() => {
+    const tab = readSettingsTab();
+    return TABS.find((t) => t.id === tab)?.id ?? null;
+  });
+  const [activeTab, setActiveTab] = useState<SettingsTab>(linkedTab ?? SettingsTabValues.GENERAL);
   const [query, setQuery] = useState('');
-  const [mobileDetail, setMobileDetail] = useState(initialTab != null || !isSmallScreen);
-  const [wasOpen, setWasOpen] = useState(open);
-  const [scrollKey, setScrollKey] = useState(0);
-  const hasOpenedRef = useRef(open);
-  const panelRef = useRef<HTMLDivElement>(null);
-  const [show, dialogRef] = useSettledShow(open);
-
-  if (open) {
-    hasOpenedRef.current = true;
-  }
-
-  /** Reset tab/search state synchronously when reopened mid-exit without flickering while closing. */
-  if (open !== wasOpen) {
-    setWasOpen(open);
-    if (open) {
-      setActiveTab(initialTab ?? SettingsTabValues.GENERAL);
-      setQuery('');
-      setMobileDetail(initialTab != null || !isSmallScreen);
-      setScrollKey((count) => count + 1);
-    }
-  }
-
-  /** If Settings closed before the lazy dialog chunk finished loading, release the mount cleanly. */
-  useEffect(() => {
-    if (!open && !hasOpenedRef.current) {
-      onAfterLeave?.();
-    }
-  }, [open, onAfterLeave]);
+  const [mobileDetail, setMobileDetail] = useState(!isSmallScreen || linkedTab != null);
 
   const searching = query.trim().length > 0;
   const inDetail = isSmallScreen && mobileDetail && !searching;
@@ -99,6 +77,12 @@ export default function SettingsDialog({
     ? activeTab
     : SettingsTabValues.GENERAL;
   const activeMeta = TABS.find((t) => t.id === effectiveTab);
+
+  useEffect(() => {
+    if (open) {
+      writeSettingsTab(effectiveTab);
+    }
+  }, [open, effectiveTab]);
 
   const selectTab = (tab: SettingsTab) => {
     setActiveTab(tab);

@@ -1,12 +1,6 @@
-import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect } from 'react';
 import { atom, useAtom } from 'jotai';
-import type { SectionId, SettingsTab } from './Settings/types';
-
-interface SettingsTarget {
-  tab?: SettingsTab;
-  section?: SectionId;
-  trigger?: HTMLButtonElement | null;
-}
+import { readSettingsTab, writeSettingsTab } from './Settings/url';
 
 export const settingsOpenAtom = atom(false);
 const settingsTargetAtom = atom<SettingsTarget | null>(null);
@@ -29,118 +23,27 @@ export default function Settings() {
   const closingTriggerRef = useRef<HTMLButtonElement | null>(null);
   const focusFrameRef = useRef<number | null>(null);
 
-  openRef.current = open;
-
-  if (open && !mounted) {
-    setMounted(true);
-  }
-
-  if (open && movedOn) {
-    setMovedOn(false);
-  }
-
-  const cancelPendingFocus = useCallback(() => {
-    if (focusFrameRef.current != null) {
-      cancelAnimationFrame(focusFrameRef.current);
-      focusFrameRef.current = null;
-    }
-  }, []);
-
   useEffect(() => {
-    const wasOpen = prevOpenRef.current;
-    prevOpenRef.current = open;
-
-    if (open) {
-      cancelPendingFocus();
-      closingTriggerRef.current = null;
-      return;
+    if (readSettingsTab() != null) {
+      setOpen(true);
     }
+  }, [setOpen]);
 
-    if (wasOpen && target != null) {
-      closingTriggerRef.current = target.trigger ?? null;
-      setTarget(null);
-    }
-  }, [open, target, setTarget, cancelPendingFocus]);
+  useEffect(() => () => setOpen(false), [setOpen]);
 
-  /** If the user moves pointer or keyboard focus outside Settings while fading out, do not pull focus back. */
-  useEffect(() => {
-    if (open || !mounted) {
-      return;
-    }
-    const cancelIfOutsidePortal = (event: Event) => {
-      const node = event.target instanceof Element ? event.target : null;
-      if (
-        node &&
-        node !== document.body &&
-        node !== closingTriggerRef.current &&
-        !node.closest('[data-headlessui-portal]')
-      ) {
-        closingTriggerRef.current = null;
-        setMovedOn(true);
+  const onOpenChange = useCallback(
+    (next: boolean) => {
+      setOpen(next);
+      if (!next) {
+        writeSettingsTab(null);
       }
-    };
-    document.addEventListener('pointerdown', cancelIfOutsidePortal, true);
-    document.addEventListener('focusin', cancelIfOutsidePortal, true);
-    return () => {
-      document.removeEventListener('pointerdown', cancelIfOutsidePortal, true);
-      document.removeEventListener('focusin', cancelIfOutsidePortal, true);
-    };
-  }, [open, mounted]);
-
-  useEffect(
-    () => () => {
-      cancelPendingFocus();
-      closingTriggerRef.current = null;
-      setOpen(false);
-      setTarget(null);
     },
-    [setOpen, setTarget, cancelPendingFocus],
+    [setOpen],
   );
 
-  const handleOpenChange = useCallback(
-    (nextOpen: boolean) => {
-      if (!nextOpen && !openRef.current) {
-        return;
-      }
-      if (!nextOpen) {
-        closingTriggerRef.current = target?.trigger ?? closingTriggerRef.current;
-        setTarget(null);
-      }
-      setOpen(nextOpen);
-    },
-    [setOpen, setTarget, target],
-  );
-
-  const handleAfterLeave = useCallback(() => {
-    if (openRef.current) {
-      return;
-    }
-    setMounted(false);
-    // The lazy dialog may load after its opener's focus event, so its
-    // focus history cannot always restore a shortcut on the first open.
-    const trigger = closingTriggerRef.current;
-    closingTriggerRef.current = null;
-    if (trigger != null) {
-      cancelPendingFocus();
-      focusFrameRef.current = requestAnimationFrame(() => {
-        focusFrameRef.current = null;
-        if (!openRef.current && trigger.isConnected) {
-          trigger.focus();
-        }
-      });
-    }
-  }, [cancelPendingFocus]);
-
-  return mounted ? (
+  return open ? (
     <Suspense fallback={null}>
-      <SettingsDialog
-        open={open}
-        restoreFocus={!movedOn}
-        initialTab={target?.tab}
-        initialSection={target?.section}
-        onOpenChange={handleOpenChange}
-        onAfterLeave={handleAfterLeave}
-      />
+      <SettingsDialog open={open} onOpenChange={onOpenChange} />
     </Suspense>
   ) : null;
 }
