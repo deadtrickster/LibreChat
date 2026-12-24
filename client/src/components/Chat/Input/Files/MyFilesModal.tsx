@@ -45,7 +45,7 @@ export function MyFilesModal({
       <OGDialogContent
         title={localize('com_nav_my_files')}
         onOpenAutoFocus={captureReturnFocus}
-        className="text-text-primary w-11/12 shadow-2xl"
+        className="text-text-primary sm:px-theme-dialog-x w-11/12 px-3 shadow-2xl"
       >
         <OGDialogHeader>
           <OGDialogTitle>{localize('com_nav_my_files')}</OGDialogTitle>

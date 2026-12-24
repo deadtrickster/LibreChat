@@ -27,7 +27,7 @@ export default function AutoSendPrompt({
       aria-label={localize('com_nav_auto_send_prompts')}
       aria-pressed={autoSendPrompts}
       className={cn(
-        'relative h-9 w-full font-medium',
+        'touch:h-10 relative h-9 w-full font-medium',
         autoSendPrompts && 'bg-surface-hover hover:bg-surface-hover',
       )}
     >

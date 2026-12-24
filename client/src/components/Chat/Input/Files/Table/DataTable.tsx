@@ -1,4 +1,4 @@
-import { useRef, useState, useEffect, useCallback } from 'react';
+import { useRef, useState, useEffect, useCallback, useMemo } from 'react';
 import { useSetAtom } from 'jotai';
 import { filesFamily } from '@librechat/chat/react';
 import { FileContext } from 'librechat-data-provider';
@@ -42,6 +42,15 @@ interface DataTableProps<TData, TValue> {
 
 const ESTIMATED_ROW_HEIGHT = 52;
 
+/** Explicit header widths keep the phone table inside its dialog without horizontal cut. */
+const PHONE_COLUMN_WIDTHS: Record<string, number> = {
+  select: 40,
+  updatedAt: 68,
+  filterSource: 104,
+  context: 120,
+  bytes: 88,
+};
+
 const contextMap: Record<string, TranslationKeys> = {
   [FileContext.filename]: 'com_ui_name',
   [FileContext.updatedAt]: 'com_ui_date',
@@ -66,8 +75,25 @@ export default function DataTable<TData, TValue>({ columns, data }: DataTablePro
   const [rowSelection, setRowSelection] = useState({});
   const [sorting, setSorting] = useState<SortingState>([]);
   const isSmallScreen = useMediaQuery('(max-width: 768px)');
+  const isPhone = useMediaQuery('(max-width: 767px)');
+  const isNarrowPhone = useMediaQuery('(max-width: 359px)');
   const [columnFilters, setColumnFilters] = useState<ColumnFiltersState>([]);
   const [columnVisibility, setColumnVisibility] = useState<VisibilityState>({});
+  /** The phone keeps the columns a thumb needs: Name, Storage and (when it fits) Date. */
+  const defaultHiddenColumns = useMemo<VisibilityState>(() => {
+    if (!isPhone) {
+      return {};
+    }
+    const hidden: VisibilityState = { context: false, bytes: false };
+    if (isNarrowPhone) {
+      hidden.updatedAt = false;
+    }
+    return hidden;
+  }, [isPhone, isNarrowPhone]);
+  const effectiveColumnVisibility = useMemo(
+    () => ({ ...defaultHiddenColumns, ...columnVisibility }),
+    [defaultHiddenColumns, columnVisibility],
+  );
   const scrollRef = useRef<HTMLDivElement>(null);
 
   const table = useReactTable({
@@ -88,7 +114,7 @@ export default function DataTable<TData, TValue>({ columns, data }: DataTablePro
     state: {
       sorting,
       columnFilters,
-      columnVisibility,
+      columnVisibility: effectiveColumnVisibility,
       rowSelection,
     },
   });
@@ -117,6 +143,12 @@ export default function DataTable<TData, TValue>({ columns, data }: DataTablePro
       ? rowVirtualizer.getTotalSize() - (virtualRows[virtualRows.length - 1]?.end ?? 0)
       : 0;
   const visibleColumnCount = table.getVisibleLeafColumns().length;
+  const widthFor = (columnId: string, size: number) => {
+    if (isPhone) {
+      return PHONE_COLUMN_WIDTHS[columnId] ?? (size === Number.MAX_SAFE_INTEGER ? 'auto' : size);
+    }
+    return size === Number.MAX_SAFE_INTEGER ? 'auto' : size;
+  };
 
   return (
     <div className="flex h-full flex-col gap-4">
@@ -166,22 +198,28 @@ export default function DataTable<TData, TValue>({ columns, data }: DataTablePro
         <Table
           unwrapped
           aria-rowcount={rows.length > 0 ? rows.length + 1 : undefined}
-          className="w-full min-w-[18.75rem] border-separate border-spacing-0"
+          className="w-full min-w-[18.75rem] border-separate border-spacing-0 self-start max-md:min-w-0 max-md:table-fixed"
         >
           <TableHeader sticky>
             {table.getHeaderGroups().map((headerGroup) => (
               <TableRow key={headerGroup.id} aria-rowindex={1}>
-                {headerGroup.headers.map((header, _index) => {
+                {headerGroup.headers.map((header) => {
+                  if (!header.column.getIsVisible()) {
+                    return null;
+                  }
                   const size = header.getSize();
                   const style: Style = {
-                    width: size === Number.MAX_SAFE_INTEGER ? 'auto' : size,
+                    width: widthFor(header.column.id, size),
                   };
 
                   return (
                     <TableHead
                       key={header.id}
                       size="sm"
-                      className="px-2 whitespace-nowrap sm:px-4"
+                      className={cn(
+                        'px-2 whitespace-nowrap sm:px-4',
+                        header.column.id === 'select' ? 'max-md:px-0' : 'max-md:px-1',
+                      )}
                       style={{ ...style }}
                     >
                       {header.isPlaceholder
@@ -217,7 +255,7 @@ export default function DataTable<TData, TValue>({ columns, data }: DataTablePro
                       {row.getVisibleCells().map((cell) => {
                         const size = cell.column.getSize();
                         const style: Style = {
-                          width: size === Number.MAX_SAFE_INTEGER ? 'auto' : size,
+                          width: widthFor(cell.column.id, size),
                         };
 
                         return (
@@ -226,7 +264,9 @@ export default function DataTable<TData, TValue>({ columns, data }: DataTablePro
                             size="compact"
                             className={cn(
                               'px-2 text-xs sm:px-4 sm:text-sm [tr[data-disabled=true]_&]:opacity-50',
-                              cell.column.id === 'select' ? 'overflow-visible' : 'overflow-x-auto',
+                              cell.column.id === 'select'
+                                ? 'overflow-visible max-md:px-0'
+                                : 'overflow-x-auto max-md:px-1',
                             )}
                             style={style}
                           >
@@ -245,7 +285,7 @@ export default function DataTable<TData, TValue>({ columns, data }: DataTablePro
               </>
             ) : (
               <TableRow>
-                <TableCell colSpan={columns.length} className="h-24">
+                <TableCell colSpan={visibleColumnCount} className="h-24">
                   {/* The table can be wider than the scroller; the message stays in view. */}
                   <div className="sticky start-0 -mx-4 w-[100cqw] text-center">
                     {localize('com_files_no_results')}

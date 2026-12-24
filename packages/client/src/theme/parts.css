@@ -590,3 +590,50 @@
     animation: none;
   }
 }
+
+/* A finger needs a 40px box; a mouse keeps the compact 16px checkbox. The
+   visual square stays centered, so desktop density and every theme token hold. */
+@media (any-pointer: coarse) {
+  .checkbox-touch-target {
+    position: relative;
+    display: inline-flex;
+    width: 2.5rem;
+    height: 2.5rem;
+    align-items: center;
+    justify-content: center;
+    border-width: 0;
+    background-color: transparent;
+  }
+
+  .checkbox-touch-target::before {
+    content: '';
+    position: absolute;
+    width: var(--theme-checkbox-size, 1rem);
+    height: var(--theme-checkbox-size, 1rem);
+    box-sizing: border-box;
+    border: 1px solid rgb(var(--border-xheavy) / var(--border-xheavy-alpha, 1));
+    border-radius: var(--theme-checkbox-radius, calc(0.5rem - 4px));
+    background-color: transparent;
+  }
+
+  @container style(--theme-checkbox-fill-style: fill) {
+    .checkbox-touch-target::before {
+      background-color: rgb(var(--checkbox-fill, var(--surface-primary)));
+    }
+  }
+
+  .checkbox-touch-target[data-state='checked']::before,
+  .checkbox-touch-target[data-state='indeterminate']::before {
+    border-color: rgb(var(--surface-inverted));
+    background-color: rgb(var(--surface-inverted));
+  }
+
+  .checkbox-touch-target[data-state='checked'] {
+    color: rgb(var(--text-inverted));
+  }
+
+  .checkbox-touch-target > span {
+    position: relative;
+    z-index: 1;
+  }
+}
