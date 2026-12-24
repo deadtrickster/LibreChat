@@ -1,6 +1,11 @@
 import { getActivityLabelPart, getActivityLabelText } from '@librechat/chat';
-import { ContentTypes, ToolCallTypes, stripOpaqueReasoning } from 'librechat-data-provider';
-import type { StoredContentPart, TMessage, TMessageContentParts } from 'librechat-data-provider';
+import {
+  ContentTypes,
+  ToolCallTypes,
+  cardLineText,
+  stripOpaqueReasoning,
+} from 'librechat-data-provider';
+import type { TMessage, TMessageContentParts } from 'librechat-data-provider';
 import type { LocalizeFunction } from '~/common';
 
 export type ExportFormat = 'text' | 'md';
@@ -37,6 +42,7 @@ export const handledExportContentTypes = [
   ContentTypes.STEER,
   ContentTypes.ACTIVITY_LABEL,
   ContentTypes.ERROR,
+  ContentTypes.CARD,
 ] satisfies readonly ContentTypes[];
 
 const getTextValue = (value: TextValue): string => {
@@ -62,6 +68,7 @@ const exportLabelKeys = {
   fileSearch: 'com_ui_export_file_search',
   agentUpdate: 'com_ui_export_agent_update',
   activityLabel: 'com_ui_export_activity_label',
+  card: 'com_ui_export_card',
 } satisfies Record<string, Parameters<LocalizeFunction>[0]>;
 
 const stripThinkTags = (reasoning: string): string =>
@@ -207,6 +214,14 @@ export function formatMessageContent({
       return [];
     }
     return [localize(exportLabelKeys.activityLabel), text];
+  }
+
+  if (content.type === ContentTypes.CARD) {
+    const text = cardLineText(content.card);
+    if (text.trim().length === 0) {
+      return [];
+    }
+    return [localize(exportLabelKeys.card), text];
   }
 
   return [sender, stringify(content)];

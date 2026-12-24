@@ -425,6 +425,51 @@ describe('POST /api/letibot/cards/answer', () => {
     expect(stored.changed).toBeUndefined();
   });
 
+  test('a message holding the shared card part settles that part, not a text fence', async () => {
+    await storeKey();
+    headRoutes({ cards: [CARD] });
+    const { Message } = mongoose.models;
+    await Message.create({
+      messageId: 'm-card-part',
+      conversationId: CONVO,
+      user: USER,
+      isCreatedByUser: false,
+      sender: 'Assistant',
+      text: '',
+      content: [
+        {
+          type: 'card',
+          card: {
+            kind: 'question',
+            title: CARD.title,
+            body: CARD.body,
+            because: '',
+            target: '',
+            options: [],
+            optionsNote: '',
+            reply: true,
+            freeText: true,
+            masked: false,
+            decision: { id: '', status: 'open', answer: '' },
+          },
+        },
+      ],
+      endpoint: ENDPOINT,
+      model: MODEL,
+      unfinished: false,
+      error: false,
+    });
+    await answer({ req_id: 'req-1', choice: 1, conversation_id: CONVO }).expect(200);
+    const stored = await Message.findOne({ messageId: 'm-card-part' }).lean();
+    expect(stored.content[0].card.decision).toEqual({
+      id: '',
+      status: 'answered',
+      answer: 'sqlite',
+      note: 'answered in this chat',
+    });
+    expect(stored.metadata).toMatchObject({ letibotResolved: true });
+  });
+
   test('a free reply is the answer; a message named by req_id settles whatever its text', async () => {
     await storeKey();
     headRoutes({ cards: [] });
@@ -655,6 +700,167 @@ describe('GET /api/letibot/cards/open', () => {
     fetchMock.mockRejectedValue(new Error('connect ECONNREFUSED'));
     const res = await request(app).get('/api/letibot/cards/open').expect(200);
     expect(res.body).toEqual({ total: 0, conversations: [] });
+  });
+
+  test('a native chat paused on a card counts beside the remote conversations', async () => {
+    await storeKey();
+    const NATIVE = '1a2b3c4d-0000-4000-8000-000000000010';
+    const { Conversation } = mongoose.models;
+    await Conversation.create({
+      conversationId: NATIVE,
+      user: USER,
+      endpoint: 'agents',
+      model: 'gpt-4o',
+      title: 'native chat',
+    });
+    headAnswers(200, { cards: [CARD] });
+    const { GenerationJobManager } = require('@librechat/api');
+    const active = jest
+      .spyOn(GenerationJobManager, 'getActiveJobIdsForUser')
+      .mockResolvedValue([NATIVE]);
+    const job = jest.spyOn(GenerationJobManager, 'getJob').mockResolvedValue({
+      streamId: NATIVE,
+      conversationId: NATIVE,
+      status: 'requires_action',
+      pendingAction: {
+        actionId: 'ask-9',
+        streamId: NATIVE,
+        conversationId: NATIVE,
+        createdAt: 1,
+        payload: {
+          type: 'ask_user_question',
+          question: { question: 'Which database?' },
+        },
+      },
+    });
+    try {
+      const res = await request(app).get('/api/letibot/cards/open').expect(200);
+      expect(res.body).toEqual({
+        total: 2,
+        conversations: [
+          {
+            conversationId: CONVO,
+            title: 'artifacts',
+            model: MODEL,
+            count: 1,
+            req_ids: ['req-1'],
+          },
+          {
+            conversationId: NATIVE,
+            title: 'native chat',
+            model: 'gpt-4o',
+            count: 1,
+            req_ids: ['ask-9'],
+          },
+        ],
+      });
+      expect(active).toHaveBeenCalledWith(USER, undefined);
+    } finally {
+      active.mockRestore();
+      job.mockRestore();
+    }
+  });
+
+  test('a native pause the dock cannot draw, or a running job, adds nothing', async () => {
+    await storeKey();
+    headAnswers(200, { cards: [] });
+    const { GenerationJobManager } = require('@librechat/api');
+    const active = jest
+      .spyOn(GenerationJobManager, 'getActiveJobIdsForUser')
+      .mockResolvedValue(['run-1', 'undecidable']);
+    const job = jest.spyOn(GenerationJobManager, 'getJob').mockImplementation((streamId) =>
+      Promise.resolve(
+        streamId === 'run-1'
+          ? { streamId, status: 'running' }
+          : {
+              streamId,
+              conversationId: streamId,
+              status: 'requires_action',
+              pendingAction: {
+                actionId: 'appr-2',
+                streamId,
+                conversationId: streamId,
+                createdAt: 1,
+                payload: {
+                  type: 'tool_approval',
+                  action_requests: [{ name: 'edit_file', arguments: {}, tool_call_id: 'call-1' }],
+                  review_configs: [
+                    {
+                      action_name: 'edit_file',
+                      tool_call_id: 'call-1',
+                      allowed_decisions: [],
+                    },
+                  ],
+                },
+              },
+            },
+      ),
+    );
+    try {
+      const res = await request(app).get('/api/letibot/cards/open').expect(200);
+      expect(res.body).toEqual({ total: 0, conversations: [] });
+    } finally {
+      active.mockRestore();
+      job.mockRestore();
+    }
+  });
+
+  test('native cards are counted even when no letibot endpoint is configured', async () => {
+    const NATIVE = '1a2b3c4d-0000-4000-8000-000000000011';
+    const { Conversation } = mongoose.models;
+    await Conversation.create({
+      conversationId: NATIVE,
+      user: USER,
+      endpoint: 'agents',
+      model: 'gpt-4o',
+      title: 'solo native',
+    });
+    mockAppConfig = { endpoints: { custom: [] } };
+    const { GenerationJobManager } = require('@librechat/api');
+    const active = jest
+      .spyOn(GenerationJobManager, 'getActiveJobIdsForUser')
+      .mockResolvedValue([NATIVE]);
+    const job = jest.spyOn(GenerationJobManager, 'getJob').mockResolvedValue({
+      streamId: NATIVE,
+      conversationId: NATIVE,
+      status: 'requires_action',
+      pendingAction: {
+        actionId: 'appr-3',
+        streamId: NATIVE,
+        conversationId: NATIVE,
+        createdAt: 1,
+        payload: {
+          type: 'tool_approval',
+          action_requests: [{ name: 'write_file', arguments: {}, tool_call_id: 'call-1' }],
+          review_configs: [
+            {
+              action_name: 'write_file',
+              tool_call_id: 'call-1',
+              allowed_decisions: ['approve', 'reject'],
+            },
+          ],
+        },
+      },
+    });
+    try {
+      const res = await request(app).get('/api/letibot/cards/open').expect(200);
+      expect(res.body).toEqual({
+        total: 1,
+        conversations: [
+          {
+            conversationId: NATIVE,
+            title: 'solo native',
+            model: 'gpt-4o',
+            count: 1,
+            req_ids: ['appr-3'],
+          },
+        ],
+      });
+      expect(fetchMock).not.toHaveBeenCalled();
+    } finally {
+      active.mockRestore();
+      job.mockRestore();
+    }
   });
 });
 

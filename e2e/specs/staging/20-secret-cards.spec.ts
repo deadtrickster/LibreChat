@@ -149,7 +149,7 @@ async function secretChat(
   await waitForAnswer(session, id, 'One question before I go on');
   await mock.post('/_mock/head/cards', { data: { [SESSION]: cards } });
   await openChat(session, id, true);
-  await expect(session.page.getByTestId('letibot-card-dock')).toBeVisible();
+  await expect(session.page.getByTestId('card-dock')).toBeVisible();
   return id;
 }
 
@@ -177,25 +177,25 @@ test('a sudo card waits behind a masked field and its value travels once, to one
   await letibotKey(alex);
 
   const id = await secretChat(alex, mock, [SUDO, SECRET, TEXT]);
-  const dock = page.getByTestId('letibot-card-dock');
+  const dock = page.getByTestId('card-dock');
   await expect(dock).toHaveAttribute('data-req-id', SUDO.req_id);
 
   // (a) A value card is its own kind of card: a masked field, no choices, no free reply.
-  const field = page.getByTestId('letibot-secret-input');
+  const field = page.getByTestId('card-value-input');
   await expect(field).toHaveAttribute('type', 'password');
   await expect(field).toHaveAttribute('autocomplete', 'new-password');
   await expect(field).toHaveAttribute('spellcheck', 'false');
   await expect(field).toHaveAttribute('autocapitalize', 'off');
-  await expect(page.getByTestId('letibot-card-icon')).toBeVisible();
-  await expect(page.getByTestId('letibot-card-body')).toHaveClass(/font-mono/);
-  await expect(page.getByTestId('letibot-choice-1')).toHaveCount(0);
-  await expect(page.getByTestId('letibot-card-reply-input')).toHaveCount(0);
-  await expect(page.getByTestId('letibot-secret-send')).toBeDisabled();
+  await expect(page.getByTestId('card-icon')).toBeVisible();
+  await expect(page.getByTestId('card-body')).toHaveClass(/font-mono/);
+  await expect(page.getByTestId('card-choice-1')).toHaveCount(0);
+  await expect(page.getByTestId('card-reply-input')).toHaveCount(0);
+  await expect(page.getByTestId('card-value-send')).toBeDisabled();
 
   await field.fill(SENTINEL);
   await expect(field).toHaveValue(SENTINEL);
   await shot(page, testInfo, 'secret-masked');
-  await page.getByTestId('letibot-secret-send').click();
+  await page.getByTestId('card-value-send').click();
 
   await expect
     .poll(async () => await secretAnswers(mock), { message: 'head-api took the value' })
@@ -227,9 +227,9 @@ test('the eye reveals a value only when asked, and a plain-text card hides nothi
   await letibotKey(alex);
 
   const id = await secretChat(alex, mock, [SUDO, SECRET, TEXT]);
-  const dock = page.getByTestId('letibot-card-dock');
-  const field = page.getByTestId('letibot-secret-input');
-  const toggle = page.getByTestId('letibot-secret-toggle');
+  const dock = page.getByTestId('card-dock');
+  const field = page.getByTestId('card-value-input');
+  const toggle = page.getByTestId('card-value-toggle');
 
   /* A value with no meaning, so the screenshots of the revealed field are safe to read. */
   await field.fill('example-only');
@@ -251,7 +251,7 @@ test('the eye reveals a value only when asked, and a plain-text card hides nothi
         .addInitScript((value) => localStorage.setItem('color-theme', value), theme);
       await openChat(alex, id, true);
       await expect(dock).toHaveAttribute('data-req-id', SUDO.req_id);
-      await expect(page.getByTestId('letibot-secret-input')).toHaveAttribute('type', 'password');
+      await expect(page.getByTestId('card-value-input')).toHaveAttribute('type', 'password');
       await shot(page, testInfo, `sudo-card-${viewport.width}x${viewport.height}-${theme}`);
     }
   }
@@ -259,15 +259,15 @@ test('the eye reveals a value only when asked, and a plain-text card hides nothi
   await openChat(alex, id, true);
 
   // A text card is the same field with nothing hidden and no eye to ask for.
-  await page.getByTestId('letibot-card-next').click();
+  await page.getByTestId('card-next').click();
   await expect(dock).toHaveAttribute('data-req-id', SECRET.req_id);
-  await expect(page.getByTestId('letibot-secret-toggle')).toBeVisible();
-  await page.getByTestId('letibot-card-next').click();
+  await expect(page.getByTestId('card-value-toggle')).toBeVisible();
+  await page.getByTestId('card-next').click();
   await expect(dock).toHaveAttribute('data-req-id', TEXT.req_id);
-  await expect(page.getByTestId('letibot-secret-input')).toHaveAttribute('type', 'text');
-  await expect(page.getByTestId('letibot-secret-toggle')).toHaveCount(0);
+  await expect(page.getByTestId('card-value-input')).toHaveAttribute('type', 'text');
+  await expect(page.getByTestId('card-value-toggle')).toHaveCount(0);
   await field.fill('release-3');
-  await page.getByTestId('letibot-secret-send').click();
+  await page.getByTestId('card-value-send').click();
   await expect
     .poll(async () => await secretAnswers(mock), { message: 'the text answer reached head-api' })
     .toEqual([{ model: SESSION, req_id: TEXT.req_id, accepted: true, refused: false }]);
@@ -286,17 +286,17 @@ test('Cancel refuses a card, and no value ever leaves the tab', async ({ browser
   await letibotKey(alex);
 
   const id = await secretChat(alex, mock, [SECRET]);
-  await expect(page.getByTestId('letibot-card-dock')).toHaveAttribute('data-req-id', SECRET.req_id);
-  const field = page.getByTestId('letibot-secret-input');
+  await expect(page.getByTestId('card-dock')).toHaveAttribute('data-req-id', SECRET.req_id);
+  const field = page.getByTestId('card-value-input');
   await field.fill(SENTINEL);
-  await page.getByTestId('letibot-secret-cancel').click();
+  await page.getByTestId('card-value-cancel').click();
 
   await expect
     .poll(async () => await secretAnswers(mock), { message: 'head-api took the refusal' })
     .toEqual([{ model: SESSION, req_id: SECRET.req_id, accepted: false, refused: true }]);
   expect(requests.carrying(SENTINEL)).toEqual([]);
   // The card is gone, so the dock is gone, and the value was never anywhere to keep.
-  await expect(page.getByTestId('letibot-card-dock')).toHaveCount(0);
+  await expect(page.getByTestId('card-dock')).toHaveCount(0);
   expect(await keptByBrowser(page)).not.toContain(SENTINEL);
   expect(await savedMessages(alex, id)).not.toContain(SENTINEL);
   expect(await mockLog(mock)).not.toContain(SENTINEL);
@@ -316,7 +316,7 @@ test('a request that stopped waiting says so, and the value typed for it is not 
   await letibotKey(alex);
 
   const id = await secretChat(alex, mock, [SUDO, SECRET]);
-  const field = page.getByTestId('letibot-secret-input');
+  const field = page.getByTestId('card-value-input');
   // The same request answered in the terminal first: the dock still shows it, head-api does not.
   const taken = await mock.post('/head/v1/cards/answer', {
     headers: { Authorization: 'Bearer e2e-token' },
@@ -325,10 +325,8 @@ test('a request that stopped waiting says so, and the value typed for it is not 
   expect(taken.ok(), `answer the card elsewhere: ${taken.status()}`).toBeTruthy();
 
   await field.fill(SENTINEL);
-  await page.getByTestId('letibot-secret-send').click();
-  await expect(page.getByTestId('letibot-card-error')).toHaveText(
-    'This request is no longer waiting',
-  );
+  await page.getByTestId('card-value-send').click();
+  await expect(page.getByTestId('card-error')).toHaveText('This request is no longer waiting');
   await expect(field).toHaveValue('');
   // It went out exactly once, and neither head-api's log nor the browser kept it.
   expect(requests.carrying(SENTINEL)).toEqual(['/api/letibot/cards/secret']);
@@ -336,9 +334,9 @@ test('a request that stopped waiting says so, and the value typed for it is not 
   expect(await keptByBrowser(page)).not.toContain(SENTINEL);
   expect(await savedMessages(alex, id)).not.toContain(SENTINEL);
   // The next card is still waiting, and its field is empty.
-  await page.getByTestId('letibot-card-next').click();
-  await expect(page.getByTestId('letibot-card-dock')).toHaveAttribute('data-req-id', SECRET.req_id);
-  await expect(page.getByTestId('letibot-secret-input')).toHaveValue('');
+  await page.getByTestId('card-next').click();
+  await expect(page.getByTestId('card-dock')).toHaveAttribute('data-req-id', SECRET.req_id);
+  await expect(page.getByTestId('card-value-input')).toHaveValue('');
 
   await expectAlive(alex);
   await close(alex);
@@ -361,8 +359,8 @@ test('a message typed while a password waits is a prompt, not an answer', async 
     .poll(() => headCompletions(mock), { message: 'the typed text reached head-api as a prompt' })
     .toBe(completionsBefore + 1);
   expect(await answerCount(mock)).toBe(answersBefore);
-  await expect(page.getByTestId('letibot-card-dock')).toBeVisible();
-  await expect(page.getByTestId('letibot-secret-input')).toBeVisible();
+  await expect(page.getByTestId('card-dock')).toBeVisible();
+  await expect(page.getByTestId('card-value-input')).toBeVisible();
   // The words went where a prompt goes: into the conversation, not into the card.
   expect(await savedMessages(alex, id)).toContain('hello while the password waits');
 

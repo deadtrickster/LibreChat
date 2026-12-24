@@ -88,6 +88,7 @@ const {
   getCodeApprovalModeSince,
   markNativeCodeToolApprovalRequests,
   markToolApprovalAllowAlways,
+  markToolApprovalValueEntry,
   resolveRunToolApprovalAllows,
   getRunMCPToolAliases,
   collectAllowAlwaysAliases,
@@ -263,15 +264,9 @@ const {
   hasEntityEmbeddings,
   restoreGoogleThoughtSignatures,
   getGoogleHistoryFormatOptions,
-  excludeAssistantPrefix,
-  settleAssistantPrefix,
-  assistantFailureNotice,
-  createRunLoop,
-  processAssistantStream,
-  isTriggered,
-  readEventBinding,
-  readChatTurnState,
-  isConcurrencyExempt,
+  emitLetibotCardOpened,
+  nativeCardTitle,
+  pendingCardOfAction,
 } = require('@librechat/api');
 const {
   Run,
@@ -3740,6 +3735,23 @@ class AgentClient extends BaseClient {
       { expectedCreatedAt: this.jobCreatedAt },
     );
     this.exposedApprovalActionId = staged.pendingAction.actionId;
+    /* A paused native run raises the same card a remote fence does: the sidebar badge, the island,
+     * the tab title and web push all hear it, and the dock below the composer draws the payload
+     * the stream just sent. A pause the dock cannot draw (no approve/reject) announces nothing. */
+    const card = pendingCardOfAction(staged.pendingAction);
+    const userId = this.options.req?.user?.id;
+    if (card != null && userId && this.conversationId) {
+      try {
+        emitLetibotCardOpened({
+          userId,
+          conversationId: this.conversationId,
+          title: nativeCardTitle(card),
+          reqId: staged.pendingAction.actionId,
+        });
+      } catch (error) {
+        logger.warn('[AgentClient] card-opened listener failed', error?.message);
+      }
+    }
     logger.debug(
       `[AgentClient] Paused ${staged.streamId} for ${staged.interruptType} (action ${staged.pendingAction.actionId})`,
     );
@@ -3848,30 +3860,31 @@ class AgentClient extends BaseClient {
       this.options.agent,
       ...(this.agentConfigs?.values() ?? []),
     ]);
+    const toolApprovalPolicy = appConfig?.endpoints?.[EModelEndpoint.agents]?.toolApproval;
     const interruptPayload =
       interrupt.payload?.type === 'tool_approval'
-        ? markToolApprovalAllowAlways(
-            markNativeCodeToolApprovalRequests(interrupt.payload, reachableAgents),
-            {
-              policy: resolveAgentBuilderAllowAlwaysPolicy(
-                appConfig?.endpoints?.[EModelEndpoint.agents],
-              ),
-              agents: reachableAgents,
-              aliases: getRunMCPToolAliases(run),
-              storedTools: resolveRunToolApprovalAllows(
-                appConfig?.endpoints?.[EModelEndpoint.agents]?.toolApproval,
-                this.options.req?.resolvedConversation,
-                this.conversationId,
-              ),
-              hookContext: {
-                userId: this.options.req?.user?.id,
-                conversationId: this.conversationId,
-                tenantId: resolveRequestTenantId(this.options.req ?? {}),
-                appConfig,
+        ? markToolApprovalValueEntry(
+            markToolApprovalAllowAlways(
+              markNativeCodeToolApprovalRequests(interrupt.payload, reachableAgents),
+              {
+                policy: appConfig?.endpoints?.[EModelEndpoint.agents]?.toolApproval,
+                agents: reachableAgents,
+                aliases: getRunMCPToolAliases(run),
+                storedTools: resolveRunToolApprovalAllows(
+                  appConfig?.endpoints?.[EModelEndpoint.agents]?.toolApproval,
+                  this.options.req?.resolvedConversation,
+                  this.conversationId,
+                ),
+                hookContext: {
+                  userId: this.options.req?.user?.id,
+                  conversationId: this.conversationId,
+                  tenantId: resolveRequestTenantId(this.options.req ?? {}),
+                  appConfig,
+                },
+                pluginHookSource: getPluginHookSource(),
               },
-              pluginHookSource: getPluginHookSource(),
-              asksEveryUse: asksEveryUse(this.options.req),
-            },
+            ),
+            toolApprovalPolicy,
           )
         : interrupt.payload;
     const codeExecutionBinding =
@@ -4092,6 +4105,7 @@ class AgentClient extends BaseClient {
         resolvedProgrammaticHooks: admissionToolApprovalHooks,
         pluginHookSource: getPluginHookSource(),
         askUserQuestionAdminDisabled,
+        askUserQuestionDefaultOn: this.options.req?._isScheduledFire !== true,
         toolApprovalAllows: resolveRunToolApprovalAllows(
           agentsEConfig?.toolApproval,
           this.options.req?.resolvedConversation,
@@ -4102,6 +4116,7 @@ class AgentClient extends BaseClient {
         policy: effectiveToolApprovalPolicy,
         agents: topLevelAgents,
         askUserQuestionAdminDisabled,
+        askUserQuestionDefaultOn: this.options.req?._isScheduledFire !== true,
       });
       const pause = await resolveRunPause({
         req: this.options.req,
@@ -4511,10 +4526,8 @@ class AgentClient extends BaseClient {
           // persists the pending action; the /resume route rebuilds + continues the run), so it
           // opts into the tool-approval wiring. Non-resumable callers (OpenAI-compat, Responses)
           // leave this off so an approval-gated tool can't pause where there's no resume path.
-          // So does a scheduled run on a deployment that could not hold its pause.
-          hitlCapable: pause.capable,
-          approvalCard: showsApprovalCard(this.options.req),
-          pauseGap: pause.missing,
+          hitlCapable: true,
+          askUserQuestionDefaultOn: this.options.req?._isScheduledFire !== true,
           toolApprovalStorage: db,
           resolvedToolApprovalHooks,
           skillLearning,
@@ -5311,7 +5324,7 @@ class AgentClient extends BaseClient {
         // The resumed run can pause AGAIN (another tool, a follow-up question), and this
         // controller owns that lifecycle, so it must keep the HITL wiring on the rebuilt run.
         hitlCapable: true,
-        approvalCard: showsApprovalCard(this.options.req),
+        askUserQuestionDefaultOn: this.options.req?._isScheduledFire !== true,
         toolApprovalStorage: db,
         reviewedToolApprovals,
         skillLearning: resolveChatSkillLearning({

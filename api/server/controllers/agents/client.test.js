@@ -1,5 +1,8 @@
 const mockCreateRun = jest.fn();
-const mockCaptureAgentCheckpointGeneration = jest.fn();
+const mockCaptureAgentCheckpointGeneration = jest.fn(async () => ({
+  threadId: 'test-thread',
+  checkpointIds: [],
+}));
 const mockDeleteAgentCheckpoint = jest.fn();
 const mockIsHITLEnabled = jest.fn().mockReturnValue(false);
 const mockRecordCollectedUsage = jest.fn();
@@ -2094,6 +2097,7 @@ describe('AgentClient - interrupt discovery persistence', () => {
       };
     });
     client.conversationId = streamId;
+    client.checkpointNamespace = 'context-meta-stream-seed';
     client.responseMessageId = 'response-context-meta-stream-seed';
     client.parentMessageId = 'parent-context-meta-stream-seed';
     client.recordCollectedUsage = jest.fn().mockResolvedValue();
@@ -2175,6 +2179,7 @@ describe('AgentClient - interrupt discovery persistence', () => {
     client.seedContextMeta(seed);
     mockCreateRun.mockRejectedValueOnce(new Error('rebuild failed'));
     client.conversationId = streamId;
+    client.checkpointNamespace = 'context-meta-resume-failure';
     client.responseMessageId = 'response-context-meta-resume-failure';
     client.recordCollectedUsage = jest.fn().mockResolvedValue();
 
@@ -3530,6 +3535,7 @@ describe('AgentClient - startup telemetry', () => {
       artifactPromises: [],
     });
     client.conversationId = 'semantic-index-conversation';
+    client.checkpointNamespace = 'semantic-index-conversation';
     client.responseMessageId = 'semantic-index-response';
     client.parentMessageId = 'semantic-index-parent';
     client.recordCollectedUsage = jest.fn().mockResolvedValue();
@@ -3808,6 +3814,7 @@ describe('AgentClient - startup telemetry', () => {
       artifactPromises: [],
     });
     client.conversationId = 'conversation-policy';
+    client.checkpointNamespace = 'conversation-policy';
     client.responseMessageId = 'response-policy';
     client.parentMessageId = 'parent-policy';
     client.recordCollectedUsage = jest.fn().mockResolvedValue();
@@ -3856,6 +3863,7 @@ describe('AgentClient - startup telemetry', () => {
       artifactPromises: [],
     });
     client.conversationId = 'conversation-step-limit';
+    client.checkpointNamespace = 'conversation-step-limit';
     client.responseMessageId = 'response-step-limit';
     client.parentMessageId = 'parent-step-limit';
     client.recordCollectedUsage = jest.fn().mockResolvedValue();
@@ -3903,6 +3911,7 @@ describe('AgentClient - startup telemetry', () => {
       artifactPromises: [],
     });
     client.conversationId = 'conversation-plain-error';
+    client.checkpointNamespace = 'conversation-plain-error';
     client.responseMessageId = 'response-plain-error';
     client.parentMessageId = 'parent-plain-error';
     client.recordCollectedUsage = jest.fn().mockResolvedValue();
@@ -4095,6 +4104,7 @@ describe('AgentClient - startup telemetry', () => {
       artifactPromises: [],
     });
     client.conversationId = 'conversation-stopped';
+    client.checkpointNamespace = 'conversation-stopped';
     client.responseMessageId = 'response-conversation-stopped';
     client.parentMessageId = 'parent-conversation-stopped';
     client.recordCollectedUsage = jest.fn().mockResolvedValue();
@@ -4137,6 +4147,7 @@ describe('AgentClient - startup telemetry', () => {
       artifactPromises: [],
     });
     client.conversationId = 'conversation-completed';
+    client.checkpointNamespace = 'conversation-completed';
     client.responseMessageId = 'response-conversation-completed';
     client.parentMessageId = 'parent-conversation-completed';
     client.recordCollectedUsage = jest.fn().mockResolvedValue();
@@ -4216,6 +4227,7 @@ describe('AgentClient - startup telemetry', () => {
       artifactPromises: [],
     });
     client.conversationId = 'conversation-upstream-error';
+    client.checkpointNamespace = 'conversation-upstream-error';
     client.responseMessageId = 'response-upstream-error';
     client.parentMessageId = 'parent-upstream-error';
     client.recordCollectedUsage = jest.fn().mockResolvedValue();
@@ -4313,6 +4325,7 @@ describe('AgentClient - startup telemetry', () => {
         artifactPromises: [],
       });
       client.conversationId = `conversation-stream-${kind}`;
+      client.checkpointNamespace = `conversation-stream-${kind}`;
       client.responseMessageId = `response-stream-${kind}`;
       client.parentMessageId = `parent-stream-${kind}`;
       client.recordCollectedUsage = jest.fn().mockResolvedValue();
@@ -4380,6 +4393,7 @@ describe('AgentClient - startup telemetry', () => {
       artifactPromises: [],
     });
     client.conversationId = 'conversation-compaction-failure';
+    client.checkpointNamespace = 'conversation-compaction-failure';
     client.responseMessageId = 'response-compaction-failure';
     client.parentMessageId = 'parent-compaction-failure';
     client.recordCollectedUsage = jest.fn().mockResolvedValue();
@@ -4425,6 +4439,7 @@ describe('AgentClient - startup telemetry', () => {
       artifactPromises: [],
     });
     client.conversationId = 'conversation-compaction-empty';
+    client.checkpointNamespace = 'conversation-compaction-empty';
     client.responseMessageId = 'response-compaction-empty';
     client.parentMessageId = 'parent-compaction-empty';
     client.recordCollectedUsage = jest.fn().mockResolvedValue();
@@ -4482,6 +4497,7 @@ describe('AgentClient - startup telemetry', () => {
       artifactPromises: [],
     });
     client.conversationId = 'conversation-non-provider-error';
+    client.checkpointNamespace = 'conversation-non-provider-error';
     client.responseMessageId = 'response-non-provider-error';
     client.parentMessageId = 'parent-non-provider-error';
     client.recordCollectedUsage = jest.fn().mockResolvedValue();
@@ -4545,6 +4561,7 @@ describe('AgentClient - startup telemetry', () => {
       artifactPromises: [],
     });
     client.conversationId = 'conversation-attachment-limit';
+    client.checkpointNamespace = 'conversation-attachment-limit';
     client.responseMessageId = 'response-attachment-limit';
     client.parentMessageId = 'parent-attachment-limit';
     client.modelBoundCurrentFiles = [currentFile];
@@ -4606,6 +4623,7 @@ describe('AgentClient - startup telemetry', () => {
       artifactPromises: [],
     });
     client.conversationId = 'conversation-missing-attachment';
+    client.checkpointNamespace = 'conversation-missing-attachment';
     client.responseMessageId = 'response-missing-attachment';
     client.parentMessageId = 'parent-missing-attachment';
     client.modelBoundCurrentFiles = [currentFile];

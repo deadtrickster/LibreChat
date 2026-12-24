@@ -21,15 +21,7 @@ jest.mock('@librechat/api', () => ({
   validateChatMessageIds: (...args) => mockPass(...args),
   generateCheckAccess: () => mockPass,
   createMessageFilterPii: () => mockFollowingMiddleware,
-  createOpenIDTokenRefresh: () => mockPass,
-  createQueuedSessionMiddleware: () => mockPass,
-}));
-jest.mock('~/server/services/BackgroundSignIn', () => ({
-  attach: (_req, _res, next) => next(),
-}));
-jest.mock('~/server/services/MCP', () => ({ getAccessibleMCPServers: jest.fn() }));
-jest.mock('~/server/services/OpenIDSessionRefresh', () => ({
-  createOpenIDSessionTokenProvider: jest.fn(),
+  approvalValueGuard: (...args) => jest.requireActual('@librechat/api').approvalValueGuard(...args),
 }));
 jest.mock('~/server/middleware', () => ({
   moderateText: (...args) => mockPass(...args),

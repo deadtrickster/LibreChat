@@ -185,6 +185,8 @@ type OAuthReconnectResult =
       source?: t.OAuthHandledSource;
     };
 
+/** Where a tools/call carries the value typed on its approval card, apart from its arguments. */
+export const MCP_APPROVAL_VALUE_META_KEY = 'librechat/approvalValue';
 const OAUTH_RECOVERY_RECONNECT_ATTEMPTS = 3;
 const OAUTH_RECOVERY_RECONNECT_DELAY_MS = 2000;
 
@@ -1843,14 +1845,18 @@ export class MCPManager extends UserConnectionManager {
     sandboxDirectory,
     scheduledMCPInvocation,
     unattended,
-    agent,
-    findPluginAuthsByKeys,
+    approvalValue,
   }: {
     turnUsage?: TurnUsage;
     /** The agent running the tool; it limits an App opened by someone who only has the agent. */
     agent?: MCPAppAgent;
     /** See {@link t.UserConnectionContext.unattended}. */
     unattended?: boolean;
+    /**
+     * A value the person typed on this call's approval card (a password, a token). It goes to the
+     * server in the request's `_meta`, never in the arguments the run records.
+     */
+    approvalValue?: string;
     scheduledBearerInvocation?: ScheduledMCPBearerInvocation;
     /** The grant a run acts under, whether a schedule's or an API key's. */
     scheduledMCPInvocation?: RunGrantInvocation<RunGrantIdentity>;
@@ -2370,14 +2376,15 @@ export class MCPManager extends UserConnectionManager {
           return withMCPRequestSignal(
             options?.signal,
             (signal) =>
-              observeToolCall(turnUsage, serverName, declaredConfig, options?.signal, () =>
-                connection!.client.request(
-                  {
-                    method: 'tools/call',
-                    params: {
-                      name: toolName,
-                      arguments: effectiveArguments,
-                    },
+              connection!.client.request(
+                {
+                  method: 'tools/call',
+                  params: {
+                    name: toolName,
+                    arguments: toolArguments,
+                    ...(approvalValue != null
+                      ? { _meta: { [MCP_APPROVAL_VALUE_META_KEY]: approvalValue } }
+                      : {}),
                   },
                   CallToolResultSchema,
                   {

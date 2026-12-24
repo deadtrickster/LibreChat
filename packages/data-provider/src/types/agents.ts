@@ -548,6 +548,11 @@ export namespace Agents {
      * ineligible (admin `deny`/`ask` match, native code tool, wildcard name).
      */
     allow_always?: boolean;
+    /**
+     * Server-authored: the call needs a value only the person has (a password, a token). The card
+     * asks for it in a masked field and the answer is a `value` decision.
+     */
+    value_entry?: { masked: boolean };
   }
 
   /** Interrupt payload for a tool-approval pause. */
@@ -723,6 +728,20 @@ export namespace Agents {
     reason?: string;
     scope?: DecisionScope;
   }
+
+  /**
+   * A value typed into a call's masked field (a password, a token), sent once with the approval.
+   * The resume route takes it out of the request before anything reads the body, hands it to the
+   * call it was typed for, and resumes the call as an `approve`; no store, log or export holds it.
+   */
+  export interface ToolApprovalValueResolution {
+    tool_call_id: string;
+    decision: 'value';
+    value: string;
+  }
+
+  /** One decision as the resume route takes it: a plain decision, or a value for a call. */
+  export type ToolApprovalWireResolution = ToolApprovalResolution | ToolApprovalValueResolution;
 
   /** Wire format for an ask-user-question response. */
   export interface AskUserQuestionResolution {

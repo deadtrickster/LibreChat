@@ -17,7 +17,7 @@ import useSmoothStreaming from '~/hooks/Messages/useSmoothStreaming';
 import Error from '~/components/Messages/Content/Error';
 import { useLocalize, useOnline } from '~/hooks';
 import LetibotMessage from './LetibotMessage';
-import { letibotReqIdOf } from './LetibotCard';
+import { letibotReqIdOf } from '~/components/Letibot/legacyCard';
 import MarkdownLite from './MarkdownLite';
 import EditMessage from './EditMessage';
 import Markdown from './Markdown';

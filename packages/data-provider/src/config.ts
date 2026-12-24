@@ -1942,6 +1942,12 @@ export const toolApprovalPolicySchema = z
     allow: z.array(z.string()).optional(),
     deny: z.array(z.string()).optional(),
     ask: z.array(z.string()).optional(),
+    /**
+     * Tools that need a value only the person has (a password, a token) to run. A paused call of
+     * one asks for it in a masked field; the value reaches that call once, out of its arguments,
+     * and is kept in no message, log or export. Such a call is never offered "Always allow".
+     */
+    valueEntry: z.array(z.string()).optional(),
     /** Optional reason template surfaced in the prompt; `{tool}` is interpolated. */
     reason: z.string().optional(),
     /**

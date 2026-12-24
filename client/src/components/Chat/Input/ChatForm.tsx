@@ -79,10 +79,6 @@ import {
   useAddedChatContext,
   BadgeRowProvider,
 } from '~/Providers';
-import {
-  PendingToolApprovalButton,
-  PendingToolApprovalPanel,
-} from '~/components/Chat/approval/Review';
 import { onGreetingSettled, canClaimWelcomeFocus, isTouchFirst } from '../welcome';
 import { useComposerPreferences } from '~/Providers/ComposerPreferencesContext';
 import { useFileExclusionPending, useGetStartupConfig } from '~/data-provider';
@@ -97,7 +93,7 @@ import PersonaVoice from '~/components/Personas/PersonaVoice';
 import { useTargetContext } from '~/Providers/TargetContext';
 import useAttachTarget from '~/hooks/Input/useAttachTarget';
 import { useSendOnRelease } from '~/hooks/Input/pushToTalk';
-import LetibotCardDock from '~/components/Letibot/CardDock';
+import CardDockHost from '~/components/Chat/Input/CardDockHost';
 import { chatDirectionAtom } from '~/store/chatDirection';
 import { useSocialEnabled } from '~/data-provider/Social';
 import ProjectLandingChip from '../ProjectLandingChip';
@@ -237,7 +233,6 @@ const ChatForm = memo(function ChatForm({
 }: ChatFormProps) {
   const submitButtonRef = useRef<HTMLButtonElement>(null);
   const textAreaRef = useRef<HTMLTextAreaElement>(null);
-  const approvalTriggerRef = useRef<HTMLButtonElement>(null);
   /** The palette anchors to the whole composer, not to its own button, so it
    *  spans the composer width and sits flush above it. */
   const composerBoxRef = useRef<HTMLDivElement>(null);
@@ -783,23 +778,9 @@ const ChatForm = memo(function ChatForm({
             disabled={disableInputs}
           />
         </Suspense>
-        {index === 0 && conversationId != null && (
-          <PendingToolApprovalButton
-            conversationId={conversationId}
-            triggerRef={approvalTriggerRef}
-          />
-        )}
       </div>
     ),
-    [
-      conversation,
-      addedConvo,
-      codeWorkspace.mode,
-      setConversation,
-      disableInputs,
-      index,
-      conversationId,
-    ],
+    [conversation, addedConvo, codeWorkspace.mode, setConversation, disableInputs],
   );
 
   const bottomClearance = composerClearance({
@@ -853,13 +834,21 @@ const ChatForm = memo(function ChatForm({
          session's own state and context directly above the composer. */
       dock={
         index === 0 ? (
-          <LetibotCardDock
-            conversationId={conversationId}
-            endpoint={conversation?.endpoint}
-            model={conversation?.model}
-            generationActive={isSubmitting}
-            onFollow={startLetibotFollow}
-          />
+          <>
+            <LetibotNoticeBanner
+              conversationId={conversationId}
+              endpoint={conversation?.endpoint}
+              model={conversation?.model}
+            />
+            <CardDockHost
+              conversationId={conversationId}
+              endpoint={conversation?.endpoint}
+              model={conversation?.model}
+              generationActive={isSubmitting}
+              onFollow={startLetibotFollow}
+            />
+            <LetibotStatusBar endpoint={conversation?.endpoint} model={conversation?.model} />
+          </>
         ) : null
       }
       queue={
@@ -953,12 +942,6 @@ const ChatForm = memo(function ChatForm({
             <Suspense fallback={null}>
               <AskUserQuestionPopover conversationId={conversationId} textAreaRef={textAreaRef} />
             </Suspense>
-          )}
-          {index === 0 && conversationId != null && (
-            <PendingToolApprovalPanel
-              conversationId={conversationId}
-              triggerRef={approvalTriggerRef}
-            />
           )}
           <Suspense fallback={null}>
             <SkillsCommand
