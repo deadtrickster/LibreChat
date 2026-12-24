@@ -11,17 +11,12 @@ import { useLocalize } from '~/hooks';
  * A reply's text part as selectable text: `{message, part}` is its container. Where no query
  * client is mounted (a part drawn outside a chat) the text is drawn as it is.
  */
-function MessageTextSurface({
-  text,
-  enabled,
-  children,
-}: {
-  text: string;
-  enabled: boolean;
-  children: ReactNode;
-}) {
+function MessageTextSurface({ text, children }: { text: string; children: ReactNode }) {
   const localize = useLocalize();
-  const { messageId, partIndex, conversationId } = useMessageContext();
+  const { messageId, partIndex, conversationId, isSubmitting, isLatestMessage } =
+    useMessageContext();
+  /* A reply still being written moves under a span; it becomes selectable once it settles. */
+  const streaming = isSubmitting === true && isLatestMessage === true;
   const hasStore = useContext(defaultContext) != null;
   const container = useMemo<SelectionContainer | null>(
     () => (messageId ? { message: messageId, part: partIndex ?? 0 } : null),
@@ -36,7 +31,7 @@ function MessageTextSurface({
       container={container}
       source={text}
       name={textNameOf(text, localize('com_ui_selection_reply'))}
-      enabled={enabled}
+      enabled={!streaming}
     >
       {children}
     </TextSelectionSurface>

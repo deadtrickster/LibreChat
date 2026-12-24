@@ -153,7 +153,7 @@ test('S6: a paragraph of the README artifact, and "changed - reselect?" after an
   );
 
   /* The artifact moves on under the selection: edited in its code tab. */
-  await page.getByRole('tab', { name: /code/i }).first().click();
+  await page.getByRole('radio', { name: 'Code' }).click();
   const editor = page.locator('.monaco-editor').first();
   await expect(editor).toBeVisible({ timeout: 30_000 });
   await editor.click();
@@ -164,10 +164,7 @@ test('S6: a paragraph of the README artifact, and "changed - reselect?" after an
   }
   await page.keyboard.press('End');
   await page.keyboard.type(' Fast.');
-  await page
-    .getByRole('tab', { name: /preview/i })
-    .first()
-    .click();
+  await page.getByRole('radio', { name: 'Preview' }).click();
   await expect(preview).toContainText('Fast.');
   const chip = page.getByTestId('selection-chip');
   await expect(chip).toContainText('README changed - reselect?');
