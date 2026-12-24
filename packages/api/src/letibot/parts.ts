@@ -7,7 +7,7 @@
  * `card` is `ContentTypes.CARD` (promoted in P4) and `notice` is `ContentTypes.NOTICE` (P5); the
  * tool part's metadata fields move onto `PartMetadata` in P2.
  */
-import { ContentTypes, ToolCallTypes } from 'librechat-data-provider';
+import { ContentTypes, ToolCallTypes, letibotMediaAttachment } from 'librechat-data-provider';
 import type {
   CardChoice,
   CardContentPart,
@@ -34,6 +34,9 @@ export type LetibotMapperOptions = {
   reqId?: string;
   /** The user the message belongs to: a media attachment names it. */
   userId?: string;
+  /** The conversation's endpoint and model: the session a media attachment reads its item from. */
+  endpoint?: string;
+  model?: string;
 };
 
 /** One line of a structured per-file diff, as the fence carries it. */
@@ -619,30 +622,33 @@ function stoppedNotice(): LetibotNoticePart {
 }
 
 /**
- * A media item as a native attachment: its id is the head's media id, streamed by a fork route
- * (P6). A fence item that names no call attaches to the message, which is an empty `toolCallId`.
+ * A media item as a native attachment, matched to the call that made it: its id is the head's
+ * media id and its `filepath` is the fork route that streams the bytes. A fence item that names no
+ * call attaches to the message, which is an empty `toolCallId`.
  */
 function mediaAttachment(
   item: MediaItemContract,
   callId: string,
   options: LetibotMapperOptions,
 ): TAttachment {
-  const attachment = {
-    file_id: item.id,
-    filename: item.name || item.id,
-    filepath: '',
-    type: item.mime,
-    bytes: item.bytes ?? 0,
-    object: 'file',
-    embedded: false,
-    usage: 0,
-    user: options.userId ?? '',
-    messageId: options.messageId ?? '',
-    toolCallId: callId,
-    ...(item.width !== null ? { width: item.width } : {}),
-    ...(item.height !== null ? { height: item.height } : {}),
-  };
-  return attachment as TAttachment;
+  return letibotMediaAttachment(
+    {
+      id: item.id,
+      kind: item.kind,
+      mime: item.mime,
+      name: item.name,
+      bytes: item.bytes,
+      width: item.width,
+      height: item.height,
+    },
+    {
+      callId,
+      endpoint: options.endpoint ?? '',
+      model: options.model ?? '',
+      messageId: options.messageId,
+      userId: options.userId,
+    },
+  );
 }
 
 /** The fence a complete line opens; an unknown `letibot-*` tag degrades like a shape we cannot read. */

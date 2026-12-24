@@ -127,6 +127,7 @@ export * from './types/social';
 export * from './personas';
 export * from './letibot';
 export * from './cards';
+export * from './letibotMedia';
 
 export * from './codeSetup';
 export * from './operatorEdit';

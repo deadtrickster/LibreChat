@@ -1,7 +1,16 @@
-/** jsdom has no layout and ships no IntersectionObserver; the message rail and scroll control
- *  need one to mount. A spec about what they report installs its own. */
-class InertIntersectionObserver {
-  observe() {}
+/** jsdom has no layout and ships no IntersectionObserver; the message rail, the scroll control and
+ *  the lazy attachment rows need one to mount. With no layout every element is on screen, so this
+ *  one reports what it observes as intersecting. A spec about what the observer reports installs
+ *  its own. */
+class VisibleIntersectionObserver {
+  constructor(callback) {
+    this.callback = callback;
+  }
+
+  observe(element) {
+    this.callback([{ isIntersecting: true, target: element }], this);
+  }
+
   unobserve() {}
   disconnect() {}
   takeRecords() {
@@ -12,5 +21,5 @@ class InertIntersectionObserver {
 Object.defineProperty(window, 'IntersectionObserver', {
   writable: true,
   configurable: true,
-  value: InertIntersectionObserver,
+  value: VisibleIntersectionObserver,
 });

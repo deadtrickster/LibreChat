@@ -20,7 +20,7 @@ import {
   strandPrompt,
 } from './helpers';
 import type { Session, Who } from './helpers';
-import { checkReflow, shoot } from './reflow';
+import { checkReflow, settleMediaRows, shoot } from './reflow';
 
 /**
  * The reflow gate: every letibot UI surface at every viewport and in both themes, each pairing
@@ -411,30 +411,15 @@ async function editFirstTurnAndRerun(page: Page, next: string): Promise<void> {
 }
 
 /** A media row on screen with its items loaded: nothing is fetched until the row is in view, so
- *  the row is scrolled to first and every picture and clip is waited for. */
-async function settleMedia(page: Page, which: 'first' | 'last' = 'first') {
-  const rows = page.getByTestId('letibot-tool-media');
-  const row = which === 'first' ? rows.first() : rows.last();
-  await row.scrollIntoViewIfNeeded();
-  await expect(row.first()).toBeVisible();
-  await expect(row.locator('[data-status="loading"]')).toHaveCount(0, { timeout: 30_000 });
-  for (const img of await row.locator('[data-testid="letibot-media-image"] img').all()) {
-    await expect(img).toHaveJSProperty('complete', true, { timeout: 30_000 });
-  }
-  for (const video of await row.locator('[data-testid="letibot-media-video"] video').all()) {
-    await expect
-      .poll(() => video.evaluate((el) => (el as HTMLVideoElement).readyState))
-      .toBeGreaterThanOrEqual(1);
-  }
+ *  every bucket is scrolled to first and every picture and clip is waited for. */
+async function settleMedia(page: Page) {
+  await settleMediaRows(page);
 }
 
-/** A model in the viewer: the row's bytes are fetched only once it is in view, and the viewer
- *  card mounts only once they are there, then loads its chunk and draws; the row is scrolled to
- *  first, then the card is waited for drawn, as the stl-stage row does. */
+/** A model in the viewer: the card reads the item's bytes from the fork's route and loads its
+ *  chunk once the row is on screen; the row is scrolled to first, then the card is waited for
+ *  drawn, as the stl-stage row does. */
 async function settleMediaStl(page: Page) {
-  const model = page.getByTestId('letibot-media-model').first();
-  await model.scrollIntoViewIfNeeded();
-  await expect(model).toHaveAttribute('data-status', 'ready', { timeout: 30_000 });
   const card = page.getByTestId('stl-card').first();
   await card.scrollIntoViewIfNeeded();
   await expect(card.getByTestId('stl-viewer').locator('canvas')).toBeVisible({ timeout: 30_000 });
@@ -945,7 +930,7 @@ const FEATURES: Feature[] = [
     live: true,
     cards: {},
     arrange: (page) => setToolExpanded(page, false),
-    surface: (page) => page.getByTestId('letibot-tool').first(),
+    surface: (page) => page.getByTestId('attachment-group').first(),
     layers: chatLayers,
   },
   {
@@ -954,7 +939,7 @@ const FEATURES: Feature[] = [
     live: true,
     cards: {},
     arrange: (page) => setToolExpanded(page, true),
-    surface: (page) => page.getByTestId('letibot-tool').first(),
+    surface: (page) => page.getByTestId('attachment-group').first(),
     layers: chatLayers,
   },
   {
@@ -1257,14 +1242,15 @@ const FEATURES: Feature[] = [
     surface: pinnedNotice,
     layers: (page) => [...chatLayers(page), pinnedNotice(page)],
   },
-  // The media a tool made (tool-media): the row under the tool call, not the call's own toggle.
+  // The media a tool made (tool-media): the shared attachment rows under the tool call, not the
+  // call's own toggle.
   {
     id: 'media-image',
     chat: 'mediaImage',
     live: true,
     cards: {},
     arrange: (page) => settleMedia(page),
-    surface: (page) => page.getByTestId('letibot-tool-media').first(),
+    surface: (page) => page.getByTestId('attachment-images').first(),
     layers: chatLayers,
   },
   {
@@ -1273,7 +1259,7 @@ const FEATURES: Feature[] = [
     live: true,
     cards: {},
     arrange: (page) => settleMedia(page),
-    surface: (page) => page.getByTestId('letibot-tool-media').first(),
+    surface: (page) => page.getByTestId('attachment-images').first(),
     layers: chatLayers,
   },
   {
@@ -1290,8 +1276,8 @@ const FEATURES: Feature[] = [
     chat: 'mediaFiles',
     live: true,
     cards: {},
-    arrange: (page) => settleMedia(page, 'last'),
-    surface: (page) => page.getByTestId('letibot-tool-media').last(),
+    arrange: (page) => settleMedia(page),
+    surface: (page) => page.getByTestId('attachment-media').last(),
     layers: chatLayers,
   },
   {
@@ -1300,10 +1286,13 @@ const FEATURES: Feature[] = [
     live: true,
     cards: {},
     arrange: (page) => settleMedia(page),
-    surface: (page) => page.getByTestId('letibot-tool-media').first(),
+    surface: (page) => page.getByTestId('attachment-group').first(),
     layers: chatLayers,
     // A file name may cut to an ellipsis inside its row.
-    allowEllipsis: (page) => [page.locator('[data-testid="letibot-media-file"] span.truncate')],
+    allowEllipsis: (page) => [
+      page.locator('button[aria-label="report.pdf"] div.truncate'),
+      page.locator('[data-testid="attachment-failed"] span.truncate'),
+    ],
   },
   {
     id: 'rooms-list',

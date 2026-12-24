@@ -234,6 +234,51 @@ def golden_content(name, model=""):
     )
 
 
+# A fence head-api writes only when the completion request lists it, under the body's
+# `letibot.fences`: an unlisted fence goes as its plain line, with no fallback markers.
+MEDIA_FENCE_AND_FALLBACK = re.compile(
+    r"```letibot-media\n.*?\n```\n<!-- letibot:fallback:start -->\n(.*?)<!-- letibot:fallback:end -->\n?",
+    re.S,
+)
+MEDIA_FENCE_ONLY = re.compile(r"```letibot-media\n.*?\n```\n?", re.S)
+
+
+def requested_fences(body):
+    """The fences a completion request asks for, as its body lists them under `letibot.fences`."""
+    letibot = body.get("letibot") if isinstance(body, dict) else None
+    fences = letibot.get("fences") if isinstance(letibot, dict) else None
+    return [fence for fence in fences if isinstance(fence, str)] if isinstance(fences, list) else []
+
+
+def plain_media_fence(content):
+    """What a turn that did not ask for the media fence gets: the item's plain line, no fence."""
+    plain = MEDIA_FENCE_AND_FALLBACK.sub(lambda match: match.group(1), content or "")
+    return MEDIA_FENCE_ONLY.sub("", plain)
+
+
+def golden_lines_for(lines, fences):
+    """A golden's chunk lines, with the media fence dropped where the request did not list it."""
+    if "letibot-media" in fences:
+        return lines
+    out = []
+    for line in lines:
+        if line == "[DONE]":
+            out.append(line)
+            continue
+        try:
+            payload = json.loads(line)
+        except ValueError:
+            out.append(line)
+            continue
+        for choice in payload.get("choices") or []:
+            delta = choice.get("delta") or {}
+            content = delta.get("content")
+            if isinstance(content, str) and "```letibot-media" in content:
+                delta["content"] = plain_media_fence(content)
+        out.append(json.dumps(payload))
+    return out
+
+
 # ---------------------------------------------------------------------- media
 
 MEDIA_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures", "media")
@@ -3296,17 +3341,20 @@ class Handler(BaseHTTPRequestHandler):
                     if body.get("stream"):
                         return self.stream(completion_chunks(model, None, long_text, None))
                     return self.send_json(completion_json(model, None, long_text, None))
+                fences = requested_fences(body)
                 golden = completion_golden(prompt_text.strip())
                 if golden is not None and body.get("stream"):
                     # head-api's own answer to a turn that changed a file or made media, event for event.
                     record_media(model, golden_content(golden, model))
-                    return self.stream_lines(golden_lines(golden, model))
+                    return self.stream_lines(golden_lines_for(golden_lines(golden, model), fences))
                 plan = (
                     (None, golden_content(golden, model), None)
                     if golden is not None
                     else (None, head_reply(body), None)
                 )
                 record_media(model, plan[1])
+                if "letibot-media" not in fences:
+                    plan = (plan[0], plain_media_fence(plan[1]), plan[2])
                 if "```letibot-card" in (plan[1] or ""):
                     # The session raised a card: head-api lists it as open until answered.
                     open_head_card(model, HEAD_OPEN_CARD)

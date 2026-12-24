@@ -5,7 +5,7 @@
  */
 import fs from 'fs';
 import path from 'path';
-import { ContentTypes, ToolCallTypes } from 'librechat-data-provider';
+import { ContentTypes, ToolCallTypes, letibotMediaPath } from 'librechat-data-provider';
 import type { TMessageContentParts } from 'librechat-data-provider';
 import {
   bridgeToolName,
@@ -20,6 +20,8 @@ const OPTIONS: LetibotMapperOptions = {
   backend: 'letibot',
   messageId: 'msg-1',
   userId: 'user-0001',
+  endpoint: 'letibot',
+  model: 'media@staging',
 };
 
 const FALLBACK_START = '<!-- letibot:fallback:start -->';
@@ -679,6 +681,7 @@ describe('media', () => {
       expect.objectContaining({
         file_id: 'm-1',
         filename: 'shot.png',
+        filepath: letibotMediaPath('letibot', 'media@staging', 'm-1'),
         type: 'image/png',
         bytes: 332,
         width: 8,
@@ -713,7 +716,9 @@ describe('media', () => {
       toolCallId: 'call_write_stl',
     });
     expect(attachments[0]).not.toHaveProperty('width');
+    expect(attachments[0].filepath).toBe(letibotMediaPath('letibot', 'media@staging', 'm-2'));
     expect(attachments[1]).toMatchObject({ file_id: 'm-3', toolCallId: 'call_write_mp4' });
+    expect(attachments[1].filepath).toBe(letibotMediaPath('letibot', 'media@staging', 'm-3'));
   });
 
   it('attaches an item naming no call to the message itself', () => {

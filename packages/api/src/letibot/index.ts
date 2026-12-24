@@ -5,6 +5,7 @@ export * from './sessions';
 export * from './events';
 export * from './models';
 export * from './follow';
+export * from './fences';
 export * from './session';
 export * from './verbs';
 export * from './tool';

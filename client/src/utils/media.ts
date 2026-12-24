@@ -1,19 +1,14 @@
 import { imageExtRegex } from 'librechat-data-provider';
-import { attachmentIdentity, attachmentFileKey } from '@librechat/chat';
+import {
+  SERVED_PATH_PATTERN,
+  attachmentIdentity,
+  attachmentFileKey,
+  toAbsoluteFilePath,
+} from '@librechat/chat';
 import type { TAttachment } from 'librechat-data-provider';
 
 /** Sources the browser already resolves on its own. */
 const ABSOLUTE_SOURCE_PATTERN = /^(?:[a-z][a-z\d+\-.]*:|\/\/)/i;
-
-/**
- * Root-relative paths this app serves itself. One constant because two
- * questions depend on the same answer: which paths need the API base
- * (`toAbsoluteFilePath`), and which markdown sources are already an explicit
- * address rather than a name to look up (`mediaKeyFromSource`). Letting those
- * drift apart is how a source the author addressed exactly gets reduced to its
- * basename and resolved to a different attachment that shares the leaf.
- */
-const SERVED_PATH_PATTERN = /^\/(?:images|api)\//i;
 
 /** Shared instance so the overwhelmingly common "no attachments" turn keeps a
  *  referentially stable map, and every consumer memoized on it stays put. */
@@ -115,23 +110,6 @@ export function buildAttachmentsByName(
 }
 
 /**
- * Absolute URL for a stored file path.
- *
- * Root-relative paths the app serves itself — `/images/…` uploads and `/api/…`
- * downloads, which is what every code-execution artifact resolves to — must
- * carry the API base or the browser requests them against the origin root and
- * they 404 under a subpath deployment. Shared with `Image` so a rendered
- * attachment and an inline reference to that same attachment cannot disagree
- * about which paths need the prefix.
- */
-export function toAbsoluteFilePath(path: string, baseUrl: string): string {
-  if (!path || path.startsWith('http') || path.startsWith('data:')) {
-    return path;
-  }
-  return SERVED_PATH_PATTERN.test(path) ? `${baseUrl}${path}` : path;
-}
-
-/**
  * Lookup key for a markdown image destination, or `''` when the source is
  * already an address rather than a name — anything carrying a scheme, or a
  * root-relative path this app serves.
@@ -174,4 +152,4 @@ export function resolveInlineMedia(
   return key ? byName.get(key) : undefined;
 }
 
-export { attachmentIdentity };
+export { attachmentIdentity, toAbsoluteFilePath };

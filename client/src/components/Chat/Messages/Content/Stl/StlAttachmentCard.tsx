@@ -44,7 +44,7 @@ export default function StlAttachmentCard({
   const { state, model, bounds, thumbnail, handleThumbnail } = useStlModel(file, bytes?.load);
   const [wireframe, setWireframe] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
-  const [stageRef, inView] = useInView<HTMLDivElement>();
+  const [stageRef, inView] = useInView<HTMLDivElement>('200px');
 
   const visibleFilename = displayFilename(file.filename) || localize('com_ui_file');
   const dimensions = model ? formatStlDimensions(model.size) : null;
