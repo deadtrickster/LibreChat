@@ -640,7 +640,7 @@ export default function CadCard({ modelId, version, conversationId }: CadCardPro
           disabled={!canSelect}
           onClick={toggleSelect}
           className={cn(
-            'inline-flex min-h-10 items-center gap-1 rounded-md px-2 text-xs transition-colors sm:min-h-7',
+            'inline-flex min-h-10 min-w-10 items-center justify-center gap-1 rounded-md px-2 text-xs transition-colors sm:min-h-7 sm:min-w-0',
             canSelect && selectMode
               ? 'bg-surface-tertiary text-text-primary'
               : 'text-text-secondary hover:bg-surface-hover',
@@ -663,7 +663,7 @@ export default function CadCard({ modelId, version, conversationId }: CadCardPro
               aria-pressed={filter === one}
               onClick={() => chooseFilter(one)}
               className={cn(
-                'min-h-10 rounded-full border px-2 text-xs transition-colors sm:min-h-7',
+                'min-h-10 min-w-10 rounded-full border px-2 text-xs transition-colors sm:min-h-7 sm:min-w-0',
                 filter === one
                   ? 'border-link bg-surface-tertiary text-text-primary'
                   : 'border-border-medium text-text-secondary hover:bg-surface-hover',
