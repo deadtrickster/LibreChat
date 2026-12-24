@@ -2464,6 +2464,7 @@
   "com_ui_diff_no_changes": "No line changes to show",
   "com_ui_diff_not_applied": "Not applied:",
   "com_ui_diff_of": "Diff of {{0}}",
+  "com_ui_diff_outside_worktree": "outside worktree",
   "com_ui_diff_proposed_summary": "Proposed: {{0}} added, {{1}} removed",
   "com_ui_diff_stats": "{{0}} additions, {{1}} deletions",
   "com_ui_diff_summary": "{{0}} added, {{1}} removed",
