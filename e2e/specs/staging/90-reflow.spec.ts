@@ -512,6 +512,30 @@ async function openMarksRoom(page: Page) {
   await expect(page.getByTestId('letibot-room-pins')).toBeVisible();
 }
 
+/* Gap rows 5 and 6: the banners at the top of the app, over the header and the chat. */
+const topBanners = (page: Page) => page.getByTestId('letibot-top-banners');
+const bannerLayers = (page: Page) => [topBanners(page), header(page), island(page), composer(page)];
+
+/* The banners hold the page's first Tab stops: start the walk from the top of the page, not from
+ * wherever the arrange left the browser's focus starting point. */
+const fromTop = (page: Page) => page.mouse.click(2, 2);
+
+/** Three pinned announcements: a long one, a Cyrillic one and a short one, newest pin first. */
+async function seedAnnouncements(mock: APIRequestContext) {
+  const pin = (ago: number) => ({ by: 'operator', ms: Date.now() - ago });
+  await seedRoomsState(mock, [
+    {
+      room: 'host',
+      members: 4,
+      lines: [
+        { text: prose(BODY_200, 300), author: LONG_SEAT, say: 'announce', pinned: pin(1_000) },
+        { text: `${CYR_TITLE}: перезапуск в 21:00`, say: 'announce', pinned: pin(2_000) },
+        { text: 'back by 21:10', author: 'ops@box2', say: 'announce', pinned: pin(3_000) },
+      ],
+    },
+  ]);
+}
+
 const marksLine = (page: Page, seq: number) =>
   roomsPanel(page).locator(`[data-testid="letibot-room-message"][data-seq="${seq}"]`);
 
@@ -1133,6 +1157,57 @@ const FEATURES: Feature[] = [
     },
     surface: boardsPanel,
     layers: chatLayers,
+  },
+  {
+    // Every pinned announcement open: a long one, a Cyrillic one, a short one, and the fold button.
+    id: 'banner-announce',
+    chat: 'tool',
+    live: true,
+    cards: {},
+    before: seedAnnouncements,
+    arrange: async (page) => {
+      await expect(page.locator('[data-banner="announce"]')).toHaveCount(1);
+      await page.getByTestId('letibot-banner-more').click();
+      await expect(page.locator('[data-banner="announce"]')).toHaveCount(3);
+      await fromTop(page);
+    },
+    surface: topBanners,
+    layers: bannerLayers,
+    /* Open, every announcement may be taller than a third of the screen: the box scrolls. */
+    allowScroll: (page) => [topBanners(page)],
+    /* Who said it and where is one line; its title holds the whole of a long seat name. */
+    allowEllipsis: (page) => [page.getByTestId('letibot-banner-meta')],
+  },
+  {
+    // A head key that stopped working: one banner and its pair-again button.
+    id: 'banner-key',
+    chat: 'tool',
+    cards: {},
+    before: async (mock) => {
+      const rejected = await mock.post('/_mock/head/key', { data: { rejected: true } });
+      expect(rejected.ok(), `reject key: ${rejected.status()}`).toBeTruthy();
+    },
+    arrange: async (page) => {
+      await expect(page.locator('[data-banner="key"]')).toBeVisible({ timeout: 20_000 });
+      await fromTop(page);
+    },
+    surface: topBanners,
+    layers: bannerLayers,
+  },
+  {
+    // This server away: the one banner that replaces every other.
+    id: 'banner-restarting',
+    chat: 'tool',
+    cards: {},
+    arrange: async (page) => {
+      await page.route('**/health', (r) => r.fulfill({ status: 503, body: 'down' }));
+      await page.route('**/api/letibot/banners**', (r) => r.abort());
+      await page.reload({ waitUntil: 'domcontentloaded' });
+      await expect(page.locator('[data-banner="restarting"]')).toBeVisible({ timeout: 20_000 });
+    },
+    surface: topBanners,
+    layers: bannerLayers,
+    focus: false,
   },
   {
     /* The session's picker and its two chips: one picker in the header that owns the session, one
