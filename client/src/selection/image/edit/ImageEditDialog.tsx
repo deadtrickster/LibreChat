@@ -216,6 +216,8 @@ function ImageEditDialog({
 
   const w = shown?.w ?? 0;
   const h = shown?.h ?? 0;
+  /* The canvas mounts only once the stage is measured; paint it then too. */
+  const mounted = fit.w > 0;
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -229,7 +231,7 @@ function ImageEditDialog({
       return;
     }
     context.putImageData(new ImageData(new Uint8ClampedArray(shown.rgba), shown.w, shown.h), 0, 0);
-  }, [shown]);
+  }, [shown, mounted]);
 
   useEffect(() => {
     const stage = stageRef.current;

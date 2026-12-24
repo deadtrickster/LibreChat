@@ -123,6 +123,29 @@ describe('mask refinement', () => {
     expect(alpha[143 * w + 100]).toBeLessThan(55);
   });
 
+  it('feathers across a blended edge and stays crisp on a hard one', () => {
+    /* Blue on the left, green on the right, a 7 px blend between them. */
+    const bw = 100;
+    const bh = 40;
+    const rgba = new Uint8ClampedArray(bw * bh * 4);
+    for (let y = 0; y < bh; y++) {
+      for (let x = 0; x < bw; x++) {
+        const t = Math.max(0, Math.min(1, (x - 46) / 7));
+        rgba.set([40, Math.round(90 + t * 110), Math.round(220 - t * 170), 255], (y * bw + x) * 4);
+      }
+    }
+    const blended = refineMask(floodFill(rgba, bw, bh, 5, 20, 24), rgba, bw, bh, [40, 90, 220]);
+    const row = Array.from({ length: 14 }, (_, i) => blended[20 * bw + 42 + i]);
+    expect(row.filter((v) => v > 20 && v < 235).length).toBeGreaterThanOrEqual(2);
+    expect(row[0]).toBe(255);
+    expect(row[13]).toBe(0);
+
+    const sky = sunsetPixels();
+    const alpha = refineMask(floodFill(sky, w, h, 10, 10, 32), sky, w, h, [70, 130, 230]);
+    const column = Array.from({ length: 10 }, (_, i) => alpha[(135 + i) * w + 250]);
+    expect(column.filter((v) => v > 20 && v < 235).length).toBeLessThanOrEqual(1);
+  });
+
   it('follows the guide: a step in the guide stays a step in the output', () => {
     const n = 32;
     const guide = Float32Array.from({ length: n * n }, (_, i) => (i % n < 16 ? 0 : 1));

@@ -133,6 +133,83 @@ export function seedDistanceGuide(
   return out;
 }
 
+/**
+ * The colour guided filter: the same local linear model over a three-channel guide (OKLab), with
+ * a 3x3 covariance per window. It keeps an edge between two colours that any single channel
+ * would blur, such as an orange sky over a dark green hill whose distance from a blue seed is
+ * about the same.
+ */
+export function guidedFilterColour(
+  guide: [Float32Array, Float32Array, Float32Array],
+  p: Float32Array,
+  w: number,
+  h: number,
+  r: number,
+  eps: number,
+): Float32Array {
+  const n = w * h;
+  const [g0, g1, g2] = guide;
+  const mean = (f: (i: number) => number) =>
+    boxMean(
+      Float32Array.from({ length: n }, (_, i) => f(i)),
+      w,
+      h,
+      r,
+    );
+  const m0 = boxMean(g0, w, h, r);
+  const m1 = boxMean(g1, w, h, r);
+  const m2 = boxMean(g2, w, h, r);
+  const mp = boxMean(p, w, h, r);
+  const v00 = mean((i) => g0[i] * g0[i]);
+  const v01 = mean((i) => g0[i] * g1[i]);
+  const v02 = mean((i) => g0[i] * g2[i]);
+  const v11 = mean((i) => g1[i] * g1[i]);
+  const v12 = mean((i) => g1[i] * g2[i]);
+  const v22 = mean((i) => g2[i] * g2[i]);
+  const c0 = mean((i) => g0[i] * p[i]);
+  const c1 = mean((i) => g1[i] * p[i]);
+  const c2 = mean((i) => g2[i] * p[i]);
+  /* a = (Sigma + eps U)^-1 cov(I, p), b = mean(p) - a . mean(I); written over the inputs. */
+  const a0 = c0;
+  const a1 = c1;
+  const a2 = c2;
+  const b = mp;
+  for (let i = 0; i < n; i++) {
+    const s00 = v00[i] - m0[i] * m0[i] + eps;
+    const s01 = v01[i] - m0[i] * m1[i];
+    const s02 = v02[i] - m0[i] * m2[i];
+    const s11 = v11[i] - m1[i] * m1[i] + eps;
+    const s12 = v12[i] - m1[i] * m2[i];
+    const s22 = v22[i] - m2[i] * m2[i] + eps;
+    const k0 = c0[i] - m0[i] * mp[i];
+    const k1 = c1[i] - m1[i] * mp[i];
+    const k2 = c2[i] - m2[i] * mp[i];
+    const i00 = s11 * s22 - s12 * s12;
+    const i01 = s02 * s12 - s01 * s22;
+    const i02 = s01 * s12 - s02 * s11;
+    const i11 = s00 * s22 - s02 * s02;
+    const i12 = s01 * s02 - s00 * s12;
+    const i22 = s00 * s11 - s01 * s01;
+    const det = s00 * i00 + s01 * i01 + s02 * i02;
+    const x0 = (i00 * k0 + i01 * k1 + i02 * k2) / det;
+    const x1 = (i01 * k0 + i11 * k1 + i12 * k2) / det;
+    const x2 = (i02 * k0 + i12 * k1 + i22 * k2) / det;
+    a0[i] = x0;
+    a1[i] = x1;
+    a2[i] = x2;
+    b[i] = mp[i] - x0 * m0[i] - x1 * m1[i] - x2 * m2[i];
+  }
+  const ma0 = boxMean(a0, w, h, r);
+  const ma1 = boxMean(a1, w, h, r);
+  const ma2 = boxMean(a2, w, h, r);
+  const mb = boxMean(b, w, h, r);
+  const q = mb;
+  for (let i = 0; i < n; i++) {
+    q[i] = Math.max(0, Math.min(1, ma0[i] * g0[i] + ma1[i] * g1[i] + ma2[i] * g2[i] + mb[i]));
+  }
+  return q;
+}
+
 export interface RefineOptions {
   /** Morphology radius in pixels; 0 skips it. */
   clean?: number;
@@ -145,7 +222,13 @@ export interface RefineOptions {
 export const defaultRadius = (w: number, h: number) =>
   Math.max(2, Math.min(8, Math.round(Math.min(w, h) / 256)));
 
-/** The refined alpha (0..255 a pixel) of a hard mask seeded at `seed` on `rgba`. */
+/** Above this many pixels around the mask the colour filter's ~20 float planes cost too much. */
+export const COLOUR_GUIDE_MAX = 2_000_000;
+
+/**
+ * The refined alpha (0..255 a pixel) of a hard mask seeded at `seed` on `rgba`. Only the mask's
+ * box grown by the filter's reach is filtered; nothing outside it can change.
+ */
 export function refineMask(
   mask: Uint8Array,
   rgba: ArrayLike<number>,
@@ -155,8 +238,67 @@ export function refineMask(
   options: RefineOptions = {},
 ): Uint8ClampedArray {
   const r = options.radius ?? defaultRadius(w, h);
+  const eps = options.eps ?? 1e-4;
   const cleaned = cleanMask(mask, w, h, options.clean ?? 1);
-  const guide = seedDistanceGuide(rgba, w, h, seed);
-  const q = guidedFilter(guide, toFloat(cleaned), w, h, r, options.eps ?? 1e-4);
-  return Uint8ClampedArray.from(q, (v) => Math.round(v * 255));
+  const out = new Uint8ClampedArray(w * h);
+  let x0 = w;
+  let y0 = h;
+  let x1 = -1;
+  let y1 = -1;
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      if (cleaned[y * w + x]) {
+        x0 = Math.min(x0, x);
+        x1 = Math.max(x1, x);
+        y0 = Math.min(y0, y);
+        y1 = Math.max(y1, y);
+      }
+    }
+  }
+  if (x1 < 0) {
+    return out;
+  }
+  const reach = 2 * r + 1;
+  x0 = Math.max(0, x0 - reach);
+  y0 = Math.max(0, y0 - reach);
+  x1 = Math.min(w - 1, x1 + reach);
+  y1 = Math.min(h - 1, y1 + reach);
+  const bw = x1 - x0 + 1;
+  const bh = y1 - y0 + 1;
+  const n = bw * bh;
+  const p = new Float32Array(n);
+  const sub = new Uint8ClampedArray(n * 4);
+  for (let y = 0; y < bh; y++) {
+    for (let x = 0; x < bw; x++) {
+      const i = (y0 + y) * w + x0 + x;
+      p[y * bw + x] = cleaned[i];
+      for (let c = 0; c < 4; c++) {
+        sub[(y * bw + x) * 4 + c] = rgba[i * 4 + c];
+      }
+    }
+  }
+  let q: Float32Array;
+  if (n <= COLOUR_GUIDE_MAX) {
+    const planes: [Float32Array, Float32Array, Float32Array] = [
+      new Float32Array(n),
+      new Float32Array(n),
+      new Float32Array(n),
+    ];
+    const lab = new Float64Array(3);
+    for (let i = 0; i < n; i++) {
+      labInto(sub[i * 4], sub[i * 4 + 1], sub[i * 4 + 2], lab);
+      planes[0][i] = lab[0];
+      planes[1][i] = lab[1];
+      planes[2][i] = lab[2];
+    }
+    q = guidedFilterColour(planes, p, bw, bh, r, eps);
+  } else {
+    q = guidedFilter(seedDistanceGuide(sub, bw, bh, seed), p, bw, bh, r, eps);
+  }
+  for (let y = 0; y < bh; y++) {
+    for (let x = 0; x < bw; x++) {
+      out[(y0 + y) * w + x0 + x] = Math.round(q[y * bw + x] * 255);
+    }
+  }
+  return out;
 }
