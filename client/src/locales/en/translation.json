@@ -5546,6 +5546,7 @@
   "com_nav_mobile_drawer_strip": "Show chat beside the sidebar on mobile",
   "com_nav_mobile_drawer_strip_info": "The sidebar stops short of the edge so a strip of the conversation stays visible. Tapping it closes the sidebar.",
   "com_nav_rail_labels": "Labels",
+  "com_nav_rail_marketplace": "Market\u00adplace",
   "com_nav_rail_labels_setting": "Show labels under the sidebar icons",
   "com_nav_rail_labels_setting_info": "Each icon in the sidebar rail shows its name under it. On a touch screen, holding an icon also shows its name.",
   "com_nav_rail_labels_show": "Show labels",
