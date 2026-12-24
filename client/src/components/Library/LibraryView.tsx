@@ -98,7 +98,7 @@ export default function LibraryView() {
         <h1 className="text-base font-semibold">{localize('com_library_title')}</h1>
       </header>
       <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-8 md:px-6">
-        <div className="mx-auto grid w-full max-w-3xl gap-6">
+        <div className="mx-auto grid w-full max-w-3xl grid-cols-1 gap-6">
           <section
             aria-labelledby="library-share-h"
             className="bg-surface-primary rounded-xl p-4 shadow-sm"
@@ -177,7 +177,7 @@ export default function LibraryView() {
               {localize('com_library_factcheck_hint')}
             </p>
             <form
-              className="grid gap-2"
+              className="grid grid-cols-1 gap-2"
               onSubmit={(e) => {
                 e.preventDefault();
                 void check();
