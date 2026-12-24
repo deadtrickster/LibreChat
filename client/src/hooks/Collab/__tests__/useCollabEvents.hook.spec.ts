@@ -82,6 +82,24 @@ describe('useCollabEvents message events', () => {
     expect(mockInvalidateQueries).toHaveBeenCalledWith(keys);
     expect(mockSetQueryData).not.toHaveBeenCalled();
   });
+
+  it('refreshes the reminder chips at once when a reminder rings in the chat', () => {
+    mockGetQueryData.mockReturnValue([{ messageId: 'm1' } as TMessage]);
+    renderHook(() => useCollabEvents('c1', true));
+
+    act(() => {
+      streams[streams.length - 1].emit('message', {
+        type: 'message',
+        conversationId: 'c1',
+        message: {
+          ...incoming,
+          metadata: { assistant: { via: 'reminder', reminder: { id: 'r1', kind: 'timer' } } },
+        },
+      });
+    });
+
+    expect(mockInvalidateQueries).toHaveBeenCalledWith(['assistant', 'reminders']);
+  });
 });
 
 describe('useCollabEvents settings and persona events', () => {

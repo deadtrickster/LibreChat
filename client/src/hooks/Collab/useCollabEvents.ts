@@ -67,6 +67,12 @@ export function upsertMessage(messages: TMessage[] | undefined, message: TMessag
   return next;
 }
 
+/** The Assistant chat's message for a reminder or timer that just rang. */
+export function isReminderRing(message: TMessage): boolean {
+  const meta = message.metadata as { assistant?: { reminder?: unknown } } | undefined;
+  return meta?.assistant?.reminder != null;
+}
+
 export type PersonaStreams = Map<string, string>;
 
 /**
@@ -238,6 +244,10 @@ export default function useCollabEvents(
               queryClient.setQueryData<TMessage[]>(messagesKey, (messages) =>
                 upsertMessage(messages, event.message as TMessage),
               );
+            }
+            /* A reminder ringing in the Assistant chat: its chips refresh now, not on the poll. */
+            if (isReminderRing(event.message)) {
+              queryClient.invalidateQueries(['assistant', 'reminders']);
             }
           }
           return;

@@ -124,6 +124,29 @@ test.describe('personal assistant', () => {
     await close(alex);
   });
 
+  test('a ring shows its chip at once, not on the next 30 s poll', async ({ browser }) => {
+    const alex = await open(browser, 'alex');
+    await openAssistant(alex.page);
+    const body = await talk(alex.api, 'remind me to wave in 4 seconds');
+    expect(body.actions[0]).toMatchObject({ type: 'reminder_created', reminder: { text: 'wave' } });
+    const card = alex.page
+      .getByTestId('assistant-reminder-card')
+      .filter({ hasText: 'wave' })
+      .last();
+    await expect(card).toBeVisible({ timeout: 20_000 });
+    const rang = Date.now();
+    await expect(
+      alex.page.getByTestId('assistant-chip-ringing').filter({ hasText: 'wave' }).first(),
+    ).toBeVisible({ timeout: 30_000 });
+    expect(Date.now() - rang, 'ringing chip within 3 s of the ring').toBeLessThan(3_000);
+    const done = await alex.api.post(
+      `/api/assistant/reminders/${body.actions[0].reminder.id}/done`,
+    );
+    expect(done.ok(), `done ${done.status()}`).toBeTruthy();
+    await expectAlive(alex);
+    await close(alex);
+  });
+
   test('typed in the Assistant chat: a timer by rule, a model answer, a queued handoff', async ({
     browser,
   }) => {
