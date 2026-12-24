@@ -221,6 +221,7 @@ export default function MemoryPanel() {
                 variant="outline"
                 className={cn(
                   showUsageBadge ? 'ms-auto' : 'w-full',
+                  'touch:min-h-10',
                   referenceSavedMemories && 'bg-surface-hover hover:bg-surface-hover',
                 )}
                 onClick={() => handleMemoryToggle(!referenceSavedMemories)}

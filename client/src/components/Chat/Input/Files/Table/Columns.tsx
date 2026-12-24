@@ -89,7 +89,7 @@ export const columns: ColumnDef<TFile>[] = [
           render={
             <Button
               variant="ghost"
-              className="px-2 py-0 text-xs sm:px-2 sm:py-2 sm:text-sm"
+              className="touch:min-h-10 touch:min-w-10 px-2 py-0 text-xs max-md:px-1 sm:px-2 sm:py-2 sm:text-sm"
               onClick={() => column.toggleSorting(column.getIsSorted() === 'asc')}
               aria-sort={ariaSort}
               aria-label={localize('com_ui_name_sort')}
@@ -97,7 +97,7 @@ export const columns: ColumnDef<TFile>[] = [
               aria-current={sortState ? 'true' : 'false'}
             >
               {localize('com_ui_name')}
-              <SortIcon className="ms-2 h-3 w-4 sm:h-4 sm:w-4" />
+              <SortIcon className="ms-1 h-3 w-4 sm:ms-2 sm:h-4 sm:w-4" />
             </Button>
           }
         />
@@ -107,22 +107,22 @@ export const columns: ColumnDef<TFile>[] = [
       const file = row.original;
       if (file.type?.startsWith('image')) {
         return (
-          <div className="flex gap-2">
+          <div className="flex min-w-0 gap-2">
             <ImagePreview
               url={file.filepath}
               className="relative h-10 w-10 shrink-0 overflow-visible rounded-md"
               source={file.source}
             />
-            <span className="self-center truncate">{file.filename}</span>
+            <span className="min-w-0 self-center truncate">{file.filename}</span>
           </div>
         );
       }
 
       const fileType = getFileType(file.type);
       return (
-        <div className="flex gap-2">
+        <div className="flex min-w-0 gap-2">
           {fileType && <FilePreview fileType={fileType} className="relative" file={file} />}
-          <span className="self-center truncate">{file.filename}</span>
+          <span className="min-w-0 self-center truncate">{file.filename}</span>
         </div>
       );
     },
@@ -149,14 +149,14 @@ export const columns: ColumnDef<TFile>[] = [
             <Button
               variant="ghost"
               onClick={() => column.toggleSorting(column.getIsSorted() === 'asc')}
-              className="px-2 py-0 text-xs sm:px-2 sm:py-2 sm:text-sm"
+              className="touch:min-h-10 touch:min-w-10 px-2 py-0 text-xs max-md:px-1 sm:px-2 sm:py-2 sm:text-sm"
               aria-sort={ariaSort}
               aria-label={localize('com_ui_date_sort')}
               aria-hidden="true"
               aria-current={sortState ? 'true' : 'false'}
             >
               {localize('com_ui_date')}
-              <SortIcon className="ms-2 h-3 w-4 sm:h-4 sm:w-4" />
+              <SortIcon className="ms-1 h-3 w-4 sm:ms-2 sm:h-4 sm:w-4" />
             </Button>
           }
         />
@@ -267,7 +267,7 @@ export const columns: ColumnDef<TFile>[] = [
           render={
             <Button
               variant="ghost"
-              className="px-2 py-0 text-xs sm:px-2 sm:py-2 sm:text-sm"
+              className="touch:min-h-10 touch:min-w-10 px-2 py-0 text-xs max-md:px-1 sm:px-2 sm:py-2 sm:text-sm"
               onClick={() => column.toggleSorting(column.getIsSorted() === 'asc')}
               aria-sort={ariaSort}
               aria-label={localize('com_ui_size_sort')}
@@ -275,7 +275,7 @@ export const columns: ColumnDef<TFile>[] = [
               aria-current={sortState ? 'true' : 'false'}
             >
               {localize('com_ui_size')}
-              <SortIcon className="ms-2 h-3 w-4 sm:h-4 sm:w-4" />
+              <SortIcon className="ms-1 h-3 w-4 sm:ms-2 sm:h-4 sm:w-4" />
             </Button>
           }
         />

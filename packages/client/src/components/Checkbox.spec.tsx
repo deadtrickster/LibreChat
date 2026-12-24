@@ -11,6 +11,7 @@ describe('Checkbox', () => {
       'rounded-theme-checkbox',
       'theme-checkbox-fill:bg-checkbox-fill',
       'data-[state=checked]:bg-surface-inverted',
+      'checkbox-touch-target',
     );
     expect(box).not.toHaveClass('rounded-sm');
   });
