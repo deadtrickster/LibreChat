@@ -107,6 +107,8 @@ test('back on a phone closes what is open, then walks only the screens the perso
     expect(await depth(page)).toBe(start + 2);
     expect(await back(page)).toBe('closed');
     await expect(dialog).toHaveCount(0);
+    // The account menu fades out after the dialog; until then Back would close it, not the drawer.
+    await expect(page.locator('[role="menu"]:visible')).toHaveCount(0);
     if (await drawerClose(page).isVisible()) {
       expect(await back(page)).toBe('closed');
       await expect(drawerClose(page)).toBeHidden();
