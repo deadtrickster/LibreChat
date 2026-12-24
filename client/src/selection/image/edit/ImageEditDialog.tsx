@@ -636,7 +636,7 @@ function ImageEditDialog({
     <div
       role="group"
       aria-label={localize('com_ui_image_edit_colour')}
-      className="flex shrink-0 items-center gap-1"
+      className="flex min-w-0 flex-wrap items-center gap-1"
     >
       {SWATCHES.map((swatch) => (
         <button
