@@ -140,7 +140,7 @@ describe('Notice, pinned', () => {
     expect(banner).toHaveAttribute('data-placement', 'pinned');
     expect(banner).toHaveAttribute('role', 'status');
     expect(banner).toHaveAttribute('aria-live', 'polite');
-    expect(banner).toHaveClass('border-status-warning-border', 'mx-4', 'mb-2');
+    expect(banner).toHaveClass('border-status-warning-border', 'mb-2');
     expect(screen.getByTestId('notice-since')).toHaveTextContent('since 2m');
     expect(banner).toHaveAttribute('title', 'stall · since 2m · e2e-session@staging');
 

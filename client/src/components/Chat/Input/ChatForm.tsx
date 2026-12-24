@@ -86,6 +86,7 @@ import useDictation from '~/hooks/Input/useDictation';
 import { useGetStartupConfig } from '~/data-provider';
 import { lazyWithRecovery } from '~/lib/assets/lazy';
 import LetibotStatusBar from '~/components/Letibot/StatusBar';
+import MessageColumn from '~/components/Letibot/MessageColumn';
 import { useLetibotFollow } from '~/hooks/Letibot/useLetibotFollow';
 import TextareaHeader from './TextareaHeader';
 import AutoPlayAudio from './AutoPlayAudio';
@@ -767,11 +768,13 @@ const ChatForm = memo(function ChatForm({
       dock={
         index === 0 ? (
           <>
-            <LetibotNoticeBanner
-              conversationId={conversationId}
-              endpoint={conversation?.endpoint}
-              model={conversation?.model}
-            />
+            <MessageColumn>
+              <LetibotNoticeBanner
+                conversationId={conversationId}
+                endpoint={conversation?.endpoint}
+                model={conversation?.model}
+              />
+            </MessageColumn>
             <CardDockHost
               conversationId={conversationId}
               endpoint={conversation?.endpoint}
@@ -780,7 +783,9 @@ const ChatForm = memo(function ChatForm({
               generationActive={isSubmitting}
               onFollow={startLetibotFollow}
             />
-            <LetibotStatusBar endpoint={conversation?.endpoint} model={conversation?.model} />
+            <MessageColumn>
+              <LetibotStatusBar endpoint={conversation?.endpoint} model={conversation?.model} />
+            </MessageColumn>
             <SelectionBar conversationId={conversationId} />
           </>
         ) : null
