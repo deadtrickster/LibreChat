@@ -34,6 +34,13 @@
   textarea::placeholder {
     color: theme(colors.gray.400);
   }
+
+  /* A placeholder names a session or a seat (`Message tooling@box2x1`), and Inter's contextual
+     alternates would draw that x as a multiplication sign. */
+  input::placeholder,
+  textarea::placeholder {
+    font-feature-settings: 'calt' 0;
+  }
 }
 
 /* Custom Variables */
