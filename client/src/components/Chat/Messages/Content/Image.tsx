@@ -177,7 +177,9 @@ const Image = ({
         onClick={openGallery}
         className={cn(
           'border-border-light text-text-secondary-alt relative mt-1 w-full max-w-lg cursor-pointer overflow-hidden rounded-lg border shadow-md transition-shadow',
-          'focus-visible:ring-text-primary focus-visible:ring-offset-surface-primary focus:outline-hidden focus-visible:ring-2 focus-visible:ring-offset-2',
+          /* An outline, not a ring: the ring shared the box-shadow with `shadow-md` and read as a
+             faint grey edge on a picture. */
+          'focus-visible:outline-text-primary focus:outline-hidden focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-solid',
           className,
         )}
         style={heightStyle}
