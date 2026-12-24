@@ -99,7 +99,8 @@ test('the header chips and the status bar tell the truth about a letibot session
   );
   /* The cloud row reports no window, so it shows its name and no number. */
   await expect(page.getByTestId('letibot-llm-claude-sonnet')).toContainText('Claude Sonnet');
-  await expect(page.getByRole('menuitemradio', { name: 'At turn end' })).toBeVisible();
+  await expect(page.getByTestId('letibot-when-turn_end')).toBeVisible();
+  await expect(page.getByTestId('letibot-model-search')).toBeVisible();
   await shot(page, testInfo, 'model-menu-1440x900-light');
 
   // (c) Picking another LLM asks head-api for it, for this session, at once. The menu's timing
@@ -169,6 +170,10 @@ test('the header chips and the status bar tell the truth about a letibot session
       await shot(page, testInfo, `chips-${name}`);
 
       await trigger.click();
+      if (phone) {
+        /* The overflow holds one model row; the picker opens from it. */
+        await page.getByTestId('letibot-model-open').click();
+      }
       await expect(page.getByTestId('letibot-llm-glm-5.4')).toBeVisible();
       await shot(page, testInfo, `model-menu-${name}`);
       await page.keyboard.press('Escape');

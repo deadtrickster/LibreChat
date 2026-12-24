@@ -2,7 +2,7 @@ import React, { useId, useState } from 'react';
 import * as Ariakit from '@ariakit/react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useAtomValue, useSetAtom } from 'jotai';
-import { AlertTriangle, Check, ChevronDown, Users } from 'lucide-react';
+import { AlertTriangle, Check, ChevronDown, Cpu, Users } from 'lucide-react';
 import {
   Button,
   DropdownPopup,
@@ -18,11 +18,10 @@ import {
   LETIBOT_MODES,
   LETIBOT_PRIORITY_AUTO,
   LETIBOT_PRIORITY_WORDS,
-  formatLetibotTokens,
   letibotModeLabel,
 } from 'librechat-data-provider';
 import type {
-  LetibotModelOption,
+  LetibotModeOption,
   LetibotModelWhen,
   LetibotPrioritySet,
 } from 'librechat-data-provider';
@@ -48,136 +47,14 @@ import { useLocalize } from '~/hooks';
 import { useLetibotDrawer } from './drawerState';
 import { cardRequestAtom } from '~/components/Chat/Messages/Content/Card/state';
 import { letibotModeAtom, letibotModeKey } from './state';
+import { ModelPickerPopover, ModelPickerSheet, useFinePointer } from './ModelPicker';
+import { rememberRecentModel } from './modelPicker';
 import { useLocalize } from '~/hooks';
 
 type Localize = ReturnType<typeof useLocalize>;
 
 /** Whether the model menu has a list to show, is still reading it, or failed to. */
 type MenuState = 'loading' | 'error' | 'ready';
-
-/** A group's caption inside a dropdown. It is deliberately not a menu item: the arrow keys walk
- *  past it, and a screen reader reads it as the name of the group rather than as a choice. */
-function MenuHeading({ children }: { children: ReactNode }) {
-  return (
-    <p
-      role="presentation"
-      data-testid="letibot-menu-heading"
-      className="text-text-tertiary px-3 pt-2 pb-1 text-xs font-medium md:px-2.5"
-    >
-      {children}
-    </p>
-  );
-}
-
-const heading = (id: string, text: string): MenuItemProps => ({
-  id,
-  render: () => <MenuHeading>{text}</MenuHeading>,
-});
-
-/** One model row: its name, its context window in the quiet ink, and the tick when it runs. */
-export function modelRow(options: {
-  model: LetibotModelOption;
-  current: boolean;
-  disabled: boolean;
-  onPick: (id: string) => void;
-}): MenuItemProps {
-  const { model, current, disabled, onPick } = options;
-  const window = formatLetibotTokens(model.window);
-  return {
-    id: `letibot-llm-${model.id}`,
-    disabled,
-    ariaChecked: current,
-    ariaRole: 'menuitemradio',
-    ariaLabel: window === '' ? model.label : `${model.label}, ${window} context`,
-    onClick: () => onPick(model.id),
-    render: (props) => (
-      <button type="button" {...props} data-testid={`letibot-llm-${model.id}`}>
-        <span className="min-w-0 flex-1 truncate text-start">{model.label}</span>
-        {window !== '' && (
-          <span className="text-text-tertiary shrink-0 text-xs tabular-nums">{window}</span>
-        )}
-        <Check
-          aria-hidden="true"
-          className={cn('size-4 shrink-0', current ? 'text-text-primary' : 'opacity-0')}
-        />
-      </button>
-    ),
-  };
-}
-
-/** The model menu: self-hosted and cloud groups, then when a switch takes effect. */
-export function modelMenuItems(options: {
-  models: LetibotModelOption[];
-  current: string;
-  when: LetibotModelWhen;
-  busy: boolean;
-  state: MenuState;
-  localize: Localize;
-  onPick: (id: string) => void;
-  onWhen: (when: LetibotModelWhen) => void;
-  onRetry: () => void;
-}): MenuItemProps[] {
-  const { models, current, when, busy, state, localize, onPick, onWhen, onRetry } = options;
-
-  if (state === 'loading') {
-    return [{ id: 'letibot-llm-loading', label: localize('com_ui_loading'), disabled: true }];
-  }
-  if (state === 'error') {
-    return [
-      {
-        id: 'letibot-llm-failed',
-        label: localize('com_ui_letibot_models_failed'),
-        disabled: true,
-      },
-      { id: 'letibot-llm-retry', label: localize('com_ui_retry'), onClick: onRetry },
-    ];
-  }
-
-  const group = (hosting: LetibotModelOption['hosting']) =>
-    models
-      .filter((model) => model.hosting === hosting)
-      .map((entry) =>
-        modelRow({ model: entry, current: entry.id === current, disabled: busy, onPick }),
-      );
-
-  const self = group('self');
-  const cloud = group('cloud');
-  const items: MenuItemProps[] = [];
-  if (self.length > 0) {
-    items.push(heading('letibot-hosting-self', localize('com_ui_letibot_self_hosted')), ...self);
-  }
-  if (cloud.length > 0) {
-    if (self.length > 0) {
-      items.push({ separate: true });
-    }
-    items.push(heading('letibot-hosting-cloud', localize('com_ui_letibot_cloud')), ...cloud);
-  }
-  if (items.length === 0) {
-    items.push({
-      id: 'letibot-llm-none',
-      label: localize('com_ui_letibot_models_empty'),
-      disabled: true,
-    });
-  }
-
-  items.push({ separate: true }, heading('letibot-apply', localize('com_ui_letibot_apply')));
-  const whenRow = (value: LetibotModelWhen, label: string): MenuItemProps => ({
-    id: `letibot-when-${value}`,
-    label,
-    icon: when === value ? <Check className="text-text-primary size-4" /> : undefined,
-    ariaChecked: when === value,
-    ariaRole: 'menuitemradio',
-    /* The menu stays open on this pair: it chooses how the next pick applies, it is not the pick. */
-    hideOnClick: false,
-    disabled: busy,
-    onClick: () => onWhen(value),
-  });
-  items.push(
-    whenRow('now', localize('com_ui_letibot_apply_now')),
-    whenRow('turn_end', localize('com_ui_letibot_apply_turn_end')),
-  );
-  return items;
-}
 
 /**
  * One mode row: its name, and under it what the daemon says that point lets through unasked. The
@@ -389,7 +266,8 @@ function useSessionControls({
     switchModel.mutate(
       { endpoint, model, llm, when },
       {
-        onSuccess: (answer) =>
+        onSuccess: (answer) => {
+          rememberRecentModel(llm);
           showToast({
             message: localize(
               answer.applies === 'now'
@@ -398,7 +276,8 @@ function useSessionControls({
               { model: labelOf(answer.current) },
             ),
             status: 'success',
-          }),
+          });
+        },
         /* A refusal is shown in head-api's own sentence: it is the daemon that knows why the pick
          * did not go through, and a person cannot act on "the switch failed". */
         onError: (error) => {
@@ -483,18 +362,31 @@ export type LetibotSessionControls = ReturnType<typeof useSessionControls>;
  * The session's rows as one list: the LLMs, then the permission points. This is what the phone's
  * single overflow menu shows, so the pair has one way in and the desktop chips hold the same rows.
  */
-export function sessionMenuItems(controls: LetibotSessionControls): MenuItemProps[] {
-  const models = modelMenuItems({
-    models: controls.list,
-    current: controls.current,
-    when: controls.when,
-    busy: controls.switching,
-    state: controls.state,
-    localize: controls.localize,
-    onPick: controls.pickModel,
-    onWhen: controls.setWhen,
-    onRetry: controls.retry,
-  });
+export function sessionMenuItems(
+  controls: LetibotSessionControls,
+  openPicker: () => void,
+): MenuItemProps[] {
+  const { localize } = controls;
+  const value =
+    controls.state === 'error'
+      ? localize('com_ui_letibot_models_failed')
+      : controls.labelOf(controls.current) || localize('com_ui_loading');
+  /* One row that opens the picker: the list itself would make the overflow a long scroll. */
+  const models: MenuItemProps[] = [
+    {
+      id: 'letibot-model-open',
+      ariaLabel: `${localize('com_ui_model')}: ${value}`,
+      onClick: () => requestAnimationFrame(openPicker),
+      render: (props) => (
+        <button type="button" {...props} data-testid="letibot-model-open">
+          <Cpu aria-hidden="true" className="text-text-secondary size-4 shrink-0" />
+          <span className="min-w-0 flex-1 truncate text-start">
+            {localize('com_ui_model')}: {value}
+          </span>
+        </button>
+      ),
+    },
+  ];
   const modes = modeMenuItems({
     modes: controls.modeList,
     current: controls.mode,
@@ -523,8 +415,10 @@ export function useLetibotSessionMenu({
   model?: string | null;
   conversationId?: string | null;
   isSubmitting?: boolean;
-}): { show: boolean; items: MenuItemProps[] } {
+}): { show: boolean; items: MenuItemProps[]; picker: ReactNode } {
   const isSession = endpoint === LETIBOT_ENDPOINT && model != null && model !== '';
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const finePointer = useFinePointer();
   const controls = useSessionControls({
     endpoint: endpoint ?? '',
     model: model ?? '',
@@ -533,9 +427,54 @@ export function useLetibotSessionMenu({
     enabled: isSession,
   });
   if (!isSession) {
-    return { show: false, items: [] };
+    return { show: false, items: [], picker: null };
   }
-  return { show: true, items: sessionMenuItems(controls) };
+  const priorities = priorityMenuItems({
+    current: priority.set,
+    busy: priority.picking,
+    localize: controls.localize,
+    onPick: priority.pick,
+  });
+  const chip = drawerChipLabel(controls.localize, drawer.count);
+  const drawerItem: MenuItemProps = {
+    id: 'letibot-drawer-open',
+    label: chip.value,
+    icon: <Users className="text-text-secondary size-4" aria-hidden="true" />,
+    onClick: () => {
+      /* The sheet is a modal dialog: mounting it while the menu popover is still there leaves the
+         menu painted over the chat until focus settles. Let the menu close first. */
+      requestAnimationFrame(() => drawer.openDrawer('subagents'));
+    },
+  };
+  return {
+    show: true,
+    items: [
+      drawerItem,
+      { separate: true },
+      ...sessionMenuItems(controls, () => setPickerOpen(true)),
+      { separate: true },
+      ...priorities,
+    ],
+    picker: (
+      <ModelPickerSheet
+        open={pickerOpen}
+        onClose={() => setPickerOpen(false)}
+        label={controls.localize('com_ui_model')}
+        models={controls.list}
+        current={controls.current}
+        state={controls.state}
+        busy={controls.switching}
+        when={controls.when}
+        onPick={(id) => {
+          setPickerOpen(false);
+          controls.pickModel(id);
+        }}
+        onWhen={controls.setWhen}
+        onRetry={controls.retry}
+        autoFocusSearch={finePointer}
+      />
+    ),
+  };
 }
 
 /**
@@ -704,8 +643,7 @@ function SessionChips({
 }) {
   const controls = useSessionControls({ endpoint, model, conversationId, isSubmitting });
   const priority = useLetibotPriority({ endpoint, model });
-  const { localize, state, current, labelOf, mode, when, switching, settingMode, list } = controls;
-  const modelMenuId = useId();
+  const drawer = useLetibotDrawer(endpoint, model);
   const modeMenuId = useId();
   const priorityMenuId = useId();
   const sessionMenuId = useId();
@@ -728,17 +666,7 @@ function SessionChips({
   const modelAria = chipAria(localize, modelWord, modelDisplay);
   const modeAria = chipAria(localize, modeWord, modeDisplay);
 
-  const models = modelMenuItems({
-    models: list,
-    current,
-    when,
-    busy: switching,
-    state,
-    localize,
-    onPick: controls.pickModel,
-    onWhen: controls.setWhen,
-    onRetry: controls.retry,
-  });
+  const finePointer = useFinePointer();
   const modes = modeMenuItems({
     modes: modeList,
     current: mode,
@@ -800,28 +728,31 @@ function SessionChips({
         open={drawer.open}
         onClick={() => (drawer.open ? drawer.close() : drawer.openDrawer('subagents'))}
       />
-      <DropdownPopup
-        portal
-        menuId={modelMenuId}
-        focusLoop
-        unmountOnHide
-        minWidth="16rem"
-        isOpen={openMenu === 'model'}
-        setIsOpen={(open) => setOpenMenu(open ? 'model' : null)}
-        items={models}
+      <ModelPickerPopover
+        open={openMenu === 'model'}
+        onOpenChange={(open) => setOpenMenu(open ? 'model' : null)}
         trigger={
-          <Ariakit.MenuButton
-            render={
-              <ChipButton
-                testId="letibot-model-chip"
-                label={modelAria}
-                display={modelDisplay}
-                open={openMenu === 'model'}
-                busy={state === 'loading' || switching}
-              />
-            }
+          <ChipButton
+            testId="letibot-model-chip"
+            label={modelAria}
+            display={modelDisplay}
+            open={openMenu === 'model'}
+            busy={state === 'loading' || switching}
           />
         }
+        label={modelWord}
+        models={list}
+        current={current}
+        state={state}
+        busy={switching}
+        when={when}
+        onPick={(id) => {
+          setOpenMenu(null);
+          controls.pickModel(id);
+        }}
+        onWhen={controls.setWhen}
+        onRetry={controls.retry}
+        autoFocusSearch={finePointer}
       />
       <DropdownPopup
         portal

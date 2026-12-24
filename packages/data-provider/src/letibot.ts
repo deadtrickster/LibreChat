@@ -767,6 +767,10 @@ export type LetibotModelOption = {
   /** The context window in tokens, or null when head-api does not report one. */
   window: number | null;
   hosting: LetibotModelHosting;
+  /** Who serves it (`deepseek41`), when head-api names one; else read off the id's prefix. */
+  provider?: string;
+  /** False for a door head-api says it cannot reach now; absent means it can. */
+  available?: boolean;
 };
 
 export type LetibotModelsResponse = { current: string; models: LetibotModelOption[] };

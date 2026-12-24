@@ -248,6 +248,7 @@ export default function HeaderMenu({
       {exportShare.dialogs}
       {pullRequest.dialog}
       {verbs.surface}
+      {session.picker}
     </BookmarkContext.Provider>
   );
 }

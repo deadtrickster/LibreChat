@@ -93,6 +93,7 @@ HEAD_LLMS = [
     {"id": "claude-sonnet", "label": "Claude Sonnet", "window": None, "hosting": "cloud"},
 ]
 HEAD_DEFAULT_LLM = HEAD_LLMS[0]["id"]
+HEAD_LLMS_SEEDED = [dict(m) for m in HEAD_LLMS]
 # What head-api says about a session the spec has not shaped: a run in flight, a sixth of the way
 # into its window.
 HEAD_STATUS_DEFAULT = {
@@ -3453,6 +3454,11 @@ class Handler(BaseHTTPRequestHandler):
                     else:
                         HEAD_NOTICES[model] = notice
                 return self.send_json({"notices": HEAD_NOTICES})
+        if path == "/_mock/head/llms":
+            # The doors every session's model list answers with, until the next reset.
+            with SESSION_LOCK:
+                HEAD_LLMS[:] = [m for m in (body or {}).get("models", []) if isinstance(m, dict) and m.get("id")]
+            return self.send_json({"models": HEAD_LLMS})
         if path == "/_mock/head/history":
             # A session's stored rows for `GET …/history`; an empty list clears them.
             with STATUS_LOCK:
@@ -3519,6 +3525,8 @@ class Handler(BaseHTTPRequestHandler):
             with SESSION_LOCK:
                 SESSION_RUN.clear()
                 SESSION_SHAPED.clear()
+                HEAD_LLMS[:] = [dict(m) for m in HEAD_LLMS_SEEDED]
+            HEAD_MODEL_REFUSAL.clear()
             with SESSIONS_LOCK:
                 HEAD_SESSIONS.clear()
                 HEAD_WAKEUPS.clear()

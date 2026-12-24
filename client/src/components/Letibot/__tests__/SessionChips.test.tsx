@@ -221,11 +221,61 @@ test('the menu groups the models by where they run, with the window and the tick
   /* A model with no reported window shows no number rather than a zero. */
   expect(screen.getByTestId('letibot-llm-cloud-llm').textContent).toBe('Cloud LLM');
 
+  /* The current model is pinned at the top; the rest are grouped by where they run. */
   expect(
     screen.getAllByTestId('letibot-menu-heading').map((heading) => heading.textContent),
-  ).toEqual(['Self-hosted', 'Cloud', 'Apply']);
+  ).toEqual(['Recent', 'Self-hosted', 'Cloud']);
+  expect(screen.getByTestId('letibot-model-search')).toBeInTheDocument();
   const cloud = screen.getByTestId('letibot-llm-cloud-llm');
   expect(current.compareDocumentPosition(cloud) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+});
+
+test('the search filters every door and keeps the group headings; Enter picks the first match', async () => {
+  renderChips();
+  fireEvent.click(await screen.findByTestId('letibot-model-chip'));
+  const search = await screen.findByTestId('letibot-model-search');
+  fireEvent.change(search, { target: { value: 'cloud' } });
+  expect(screen.queryByTestId('letibot-llm-glm-5.4')).toBeNull();
+  expect(screen.getByTestId('letibot-llm-cloud-llm')).toBeInTheDocument();
+  expect(
+    screen.getAllByTestId('letibot-menu-heading').map((heading) => heading.textContent),
+  ).toEqual(['Cloud']);
+  fireEvent.change(search, { target: { value: 'nothing like it' } });
+  expect(screen.getByTestId('letibot-llm-none')).toHaveTextContent('No model matches');
+  fireEvent.change(search, { target: { value: 'glm' } });
+  fireEvent.keyDown(search, { key: 'Enter' });
+  await waitFor(() =>
+    expect(mockPost).toHaveBeenCalledWith(
+      expect.stringContaining('/api/letibot/model'),
+      expect.objectContaining({ llm: 'glm-5.4' }),
+    ),
+  );
+});
+
+test('a door head-api cannot reach is marked and cannot be picked', async () => {
+  mockGet.mockImplementation((url: string) => {
+    if (url.includes('/api/letibot/models')) {
+      const list = models();
+      list.models[1] = { ...list.models[1], available: false };
+      return Promise.resolve(list);
+    }
+    if (url.includes('/api/letibot/modes')) {
+      return Promise.resolve({ current: modesCurrent, modes: MODE_ROWS });
+    }
+    if (url.includes('/api/letibot/status')) {
+      return Promise.resolve({ ...STATUS_ROW, priority: priorityRowOf(priorityWord) });
+    }
+    return Promise.resolve({ children: [] });
+  });
+  renderChips();
+  fireEvent.click(await screen.findByTestId('letibot-model-chip'));
+  fireEvent.change(await screen.findByTestId('letibot-model-search'), {
+    target: { value: 'glm' },
+  });
+  const down = await screen.findByTestId('letibot-llm-glm-5.4');
+  expect(down).toBeDisabled();
+  expect(down).toHaveTextContent('unavailable');
+  expect(down).toHaveAttribute('data-available', 'false');
 });
 
 test('picking another model posts the session and the LLM, and says it switched', async () => {
@@ -250,13 +300,10 @@ test('picking another model posts the session and the LLM, and says it switched'
 test('the apply pair chooses when the switch lands and keeps the menu open', async () => {
   renderChips();
   fireEvent.click(await screen.findByTestId('letibot-model-chip'));
-  fireEvent.click(await screen.findByRole('menuitemradio', { name: 'At turn end' }));
+  fireEvent.click(await screen.findByTestId('letibot-when-turn_end'));
 
   /* Still open: the pair is not the pick. */
-  expect(screen.getByRole('menuitemradio', { name: 'At turn end' })).toHaveAttribute(
-    'aria-checked',
-    'true',
-  );
+  expect(screen.getByTestId('letibot-when-turn_end')).toHaveAttribute('aria-checked', 'true');
   fireEvent.click(screen.getByTestId('letibot-llm-glm-5.4'));
 
   await waitFor(() =>
@@ -276,7 +323,7 @@ test('the apply pair chooses when the switch lands and keeps the menu open', asy
 test('a switch during a turn waits for the turn end unless the user says otherwise', async () => {
   renderChips({ isSubmitting: true });
   fireEvent.click(await screen.findByTestId('letibot-model-chip'));
-  expect(screen.getByRole('menuitemradio', { name: 'At turn end' })).toHaveAttribute(
+  expect(await screen.findByTestId('letibot-when-turn_end')).toHaveAttribute(
     'aria-checked',
     'true',
   );
@@ -477,9 +524,7 @@ test('a model list that could not be read says so and retries', async () => {
   expect(chip).toHaveAttribute('aria-label', 'Model: The model list could not be read');
   expect(screen.getByTestId('letibot-model-chip-warning')).toBeInTheDocument();
   fireEvent.click(chip);
-  expect(
-    await screen.findByRole('menuitem', { name: 'The model list could not be read' }),
-  ).toBeInTheDocument();
+  expect(await screen.findByRole('alert')).toHaveTextContent('The model list could not be read');
 
   const before = mockGet.mock.calls.length;
   fireEvent.click(screen.getByText('Retry'));
@@ -492,15 +537,24 @@ test('a phone collapses the chips into one session menu, priority included', asy
   expect(screen.queryByTestId('letibot-mode-chip')).toBeNull();
   expect(screen.queryByTestId('letibot-priority-chip')).toBeNull();
 
-  fireEvent.click(trigger);
-  expect(await screen.findByTestId('letibot-llm-glm-5.4')).toBeInTheDocument();
-  expect(screen.getByText('Allow all')).toBeInTheDocument();
-  /* The phone keeps ONE overflow: the three priority words live in the same menu, not a second one. */
-  expect(screen.getByRole('menuitemradio', { name: 'Background' })).toBeInTheDocument();
-  expect(screen.getByRole('menuitemradio', { name: 'Auto' })).toHaveAttribute(
-    'aria-checked',
-    'true',
-  );
+test('the header overflow gets one model row that opens the picker, then the permission points', async () => {
+  renderSessionMenu();
+  await waitFor(() => expect(screen.getByTestId('session-menu')).not.toHaveTextContent('nothing'));
+  const rows = menuRows();
+  /* The list itself lives in the picker: the overflow would otherwise be a long scroll. */
+  expect(rows.filter((row) => row.startsWith('letibot-llm-'))).toEqual([]);
+  expect(rows.filter((row) => row === 'letibot-model-open')).toHaveLength(1);
+  expect(rows).toContain('letibot-mode-writes-allowed');
+  expect(rows).toContain('letibot-mode-allow-all');
+  const model = rows.indexOf('letibot-model-open');
+  const firstMode = rows.indexOf('letibot-mode-default');
+  expect(rows.slice(model, firstMode)).toContain('separate');
+});
+
+test('a chat that is not a letibot session gives the overflow nothing to add', async () => {
+  renderSessionMenu({ endpoint: 'Mock', model: 'mock-chat' });
+  await waitFor(() => expect(screen.getByTestId('session-menu')).toHaveTextContent('nothing'));
+  expect(mockGet).not.toHaveBeenCalled();
 });
 
 test("the priority chip carries no word while the session runs under the daemon's own rule", async () => {
