@@ -179,6 +179,7 @@ export function createAdminUsersHandlers(deps: AdminUsersDeps): {
         avatar: u.avatar ?? '',
         role: u.role ?? 'USER',
         provider: u.provider ?? 'local',
+        ...(u.provider === 'device' ? { accountKind: 'device' as const } : {}),
         createdAt: u.createdAt?.toISOString(),
         updatedAt: u.updatedAt?.toISOString(),
       }));

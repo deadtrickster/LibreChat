@@ -3,6 +3,7 @@ const artifactsShare = require('./artifactsShare');
 const letibot = require('./letibot');
 const push = require('./push');
 const androidDownload = require('./androidDownload');
+const deviceLogin = require('./deviceLogin');
 const social = require('./social');
 const personaMemory = require('./personaMemory');
 const personas = require('./personas');
@@ -60,6 +61,7 @@ module.exports = {
   letibot,
   push,
   androidDownload,
+  deviceLogin,
   social,
   personaMemory,
   personas,
