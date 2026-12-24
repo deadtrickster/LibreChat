@@ -29,8 +29,39 @@ export type LetibotSeatTodo = {
   needs: { kind: string; content: string }[];
 };
 
+/** The states the coordinator derives for a seat; a word it grows later is passed on as is. */
+export const LETIBOT_SEAT_STATES = [
+  'stopped',
+  'unknown',
+  'rate_limited',
+  'provider_error',
+  'waiting',
+  'in_turn',
+  'idle',
+] as const;
+
+/**
+ * Whether a seat can act, from the coordinator's own facts: presence is not capability. Every key
+ * is optional - an older head sends none, and a Claude Code seat has `state: null`.
+ */
+export type LetibotSeatCapability = {
+  state?: string | null;
+  can_act?: boolean | null;
+  /** The coordinator's own sentence for the state. */
+  says?: string;
+  /** When a rate limit lifts. */
+  until_ms?: number;
+  /** The provider's words for a failed call. */
+  error?: string;
+  /** What a waiting seat waits on. */
+  waiting_on?: string[];
+  /** A local session whose context is at the wall. */
+  at_wall?: boolean;
+  ctx?: { resident: number; window: number };
+};
+
 /** One seat the coordinator knows, across every box: a Claude Code seat or a session. */
-export type LetibotSeat = {
+export type LetibotSeat = LetibotSeatCapability & {
   id: string;
   /** The printed `name@box` handle. */
   name: string;
@@ -70,6 +101,22 @@ export type LetibotSeatMessagesResult =
   | LetibotSeatsFailure;
 
 export type LetibotSeatPostResult = { ok: true; seq: number } | LetibotSeatsFailure;
+
+/** A row filed on a seat's board: the words as filed, and the room line that links back to it. */
+export type LetibotSeatTodoFiledResult =
+  | { ok: true; seat: string; content: string; lineSeq: number | null }
+  | LetibotSeatsFailure;
+
+export interface LetibotSeatTodoFileRequest extends LetibotSeatsRequest {
+  seatId: string;
+  content: unknown;
+  /** The room line the row is filed from; both or neither. */
+  room?: unknown;
+  seq?: unknown;
+}
+
+/** The longest row a chat files; head-api keeps the row's words as its key. */
+export const MAX_ROW_LENGTH = 1000;
 
 /** The opened live stream: head-api's own SSE response, still streaming. */
 export type LetibotSeatStreamResult = { ok: true; response: Response } | LetibotSeatsFailure;
@@ -165,6 +212,42 @@ const wholeNumber = (value: unknown): number | null => {
 };
 
 const count = (value: unknown): number => wholeNumber(value) ?? 0;
+
+/** The capability keys a seat row carries, kept as head-api sent them and nothing invented. */
+export function parseSeatCapability(row: Record<string, unknown>): LetibotSeatCapability {
+  const out: LetibotSeatCapability = {};
+  if (row.state === null) {
+    out.state = null;
+  } else if (isPresent(row.state)) {
+    out.state = (row.state as string).trim();
+  }
+  if (row.can_act === null || typeof row.can_act === 'boolean') {
+    out.can_act = row.can_act as boolean | null;
+  }
+  if (typeof row.says === 'string' && row.says.trim() !== '') {
+    out.says = row.says.trim();
+  }
+  const until = wholeNumber(row.until_ms);
+  if (until !== null) {
+    out.until_ms = until;
+  }
+  if (typeof row.error === 'string' && row.error.trim() !== '') {
+    out.error = row.error.trim();
+  }
+  if (Array.isArray(row.waiting_on)) {
+    out.waiting_on = row.waiting_on.filter(
+      (item): item is string => typeof item === 'string' && item.trim() !== '',
+    );
+  }
+  if (typeof row.at_wall === 'boolean') {
+    out.at_wall = row.at_wall;
+  }
+  const ctx = row.ctx as { resident?: unknown; window?: unknown } | null | undefined;
+  if (typeof ctx === 'object' && ctx !== null) {
+    out.ctx = { resident: count(ctx.resident), window: count(ctx.window) };
+  }
+  return out;
+}
 
 /** A flag a query carries: `all=1`, `all=true`, or a boolean from our own route. */
 export function seatFlag(value: unknown): boolean {
@@ -277,6 +360,7 @@ function parseSeat(value: unknown): LetibotSeat | null {
     open_rows: Array.isArray(row.open_rows) ? parseTodos(row.open_rows) : null,
     last_activity_ms: last,
     ...(row.subagent === true ? { subagent: true } : {}),
+    ...parseSeatCapability(row),
   };
 }
 
@@ -502,4 +586,56 @@ export async function openLetibotSeatEvents(
     return headFailure(response.status, data);
   }
   return { ok: true, response };
+}
+
+/**
+ * File one row on a seat's board as the operator. With `room` and `seq` the row names the line it
+ * came from and head-api answers in that line's thread with a ref to the row, so each links to the
+ * other. head-api's refusals keep their code: `no_board`, `already_there`, `no_daemon`.
+ */
+export async function fileLetibotSeatTodo(
+  deps: LetibotHeadDeps,
+  request: LetibotSeatTodoFileRequest,
+): Promise<LetibotSeatTodoFiledResult> {
+  const refusal = seatPathRefusal(request.seatId);
+  if (refusal !== null) {
+    return refusal;
+  }
+  const content = typeof request.content === 'string' ? request.content.trim() : '';
+  if (content === '' || content.length > MAX_ROW_LENGTH) {
+    return failure(400, 'no_content', `a row is 1 to ${MAX_ROW_LENGTH} characters`);
+  }
+  const body: Record<string, unknown> = { content };
+  const hasRoom = isPresent(request.room);
+  const seq = wholeNumber(request.seq);
+  if (hasRoom !== (seq !== null)) {
+    return failure(400, 'bad_request', 'room and seq go together');
+  }
+  if (hasRoom && seq !== null) {
+    body.room = (request.room as string).trim();
+    body.seq = seq;
+  }
+  const target = await resolveTarget(deps, request);
+  if (!target.ok) {
+    return targetFailure(target);
+  }
+  const answer: LetibotHeadAnswer | null = await headCall(
+    deps,
+    target.apiKey,
+    `${seatStem(target.baseURL, request.seatId)}/todos`,
+    { method: 'POST', body },
+  );
+  if (answer === null) {
+    return failure(502, 'head_unreachable', 'letibot head-api is unreachable');
+  }
+  if (answer.status !== 201 && answer.status !== 200) {
+    return headFailure(answer.status, answer.data);
+  }
+  const data = (answer.data ?? {}) as { seat?: unknown; content?: unknown; line_seq?: unknown };
+  return {
+    ok: true,
+    seat: isPresent(data.seat) ? (data.seat as string).trim() : request.seatId.trim(),
+    content: isPresent(data.content) ? (data.content as string) : content,
+    lineSeq: wholeNumber(data.line_seq),
+  };
 }

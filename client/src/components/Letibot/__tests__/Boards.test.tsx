@@ -383,3 +383,31 @@ test('any other board failure is still an error with Retry', async () => {
   );
   expect(screen.getByTestId('letibot-seat-board-retry')).toBeInTheDocument();
 });
+
+test('a seat row says whether the seat can act, and why when it cannot', async () => {
+  answer(
+    [
+      seat({
+        id: SESSION_SEAT,
+        name: 'sess@box2',
+        kind: 'session',
+        state: 'provider_error',
+        can_act: false,
+        says: 'provider error 3m ago: 529 overloaded',
+        error: '529 overloaded',
+      }),
+      seat({ state: null, can_act: null }),
+    ],
+    [],
+    [],
+  );
+  renderPanel();
+  const rows = await screen.findAllByTestId('letibot-seat-row');
+  expect(rows[0]).toHaveAttribute('data-can-act', 'false');
+  expect(within(rows[0]).getByTestId('letibot-seat-capability')).toHaveTextContent('provider out');
+  expect(within(rows[0]).getByTestId('letibot-seat-says')).toHaveTextContent(
+    'provider error 3m ago: 529 overloaded',
+  );
+  expect(within(rows[1]).queryByTestId('letibot-seat-capability')).toBeNull();
+  expect(within(rows[1]).getByTestId('letibot-seat-live')).toHaveTextContent('live');
+});

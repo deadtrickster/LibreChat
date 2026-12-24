@@ -456,3 +456,34 @@ describe('the line a card shows in the transcript', () => {
     expect(cardLineText({ ...card, body: 'one\ntwo', title: '' })).toBe('one two');
   });
 });
+
+describe('the guard verdict on a letibot card', () => {
+  const advice = {
+    consulted: true,
+    would: 'admit',
+    by: 'guard',
+    basis: 'asked for it',
+    cites: ['run it'],
+    unsure: null,
+    latency_ms: 12,
+  };
+
+  it('rides a fence contract and a head card into the shared card, renamed', () => {
+    const shared = {
+      consulted: true,
+      would: 'admit',
+      by: 'guard',
+      basis: 'asked for it',
+      cites: ['run it'],
+      unsure: null,
+      latencyMs: 12,
+    };
+    expect(cardFromLetibotContract(contract({ advice })).advice).toEqual(shared);
+    expect(cardFromLetibotHeadCard(headCard({ advice })).advice).toEqual(shared);
+  });
+
+  it('is absent when the card carries none', () => {
+    expect('advice' in cardFromLetibotContract(contract())).toBe(false);
+    expect('advice' in cardFromLetibotHeadCard(headCard())).toBe(false);
+  });
+});
