@@ -48,7 +48,12 @@ export interface PushSendRequest {
 export interface PushSendResult {
   status: number;
   error?: string;
+  /** The push service's response body, for the log when it refused. */
+  body?: string;
 }
+
+/** How much of a refusal's body or error the log keeps. */
+const REFUSAL_DETAIL_CHARS = 200;
 
 export type PushTransport = (request: PushSendRequest) => Promise<PushSendResult>;
 
@@ -237,10 +242,18 @@ export function createPushService(options: PushServiceOptions): PushService {
       await store.removeSubscription(userId, subscription.endpoint);
       return 'removed';
     }
-    /* The status only: an endpoint is a capability URL and its keys are secrets. */
-    log.warn('[push] a push service refused a notification', {
-      status: result.status || 'unreachable',
-    });
+    /* Status and the service's own words, never the endpoint: it is a capability URL. The logger
+       drops a metadata object, so both go in the message. */
+    const detail = (result.body || result.error || '')
+      .split(subscription.endpoint)
+      .join('<endpoint>')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, REFUSAL_DETAIL_CHARS);
+    log.warn(
+      `[push] a push service refused a notification: status ${result.status || 'unreachable'}` +
+        (detail ? ` - ${detail}` : ''),
+    );
     return 'failed';
   }
 
