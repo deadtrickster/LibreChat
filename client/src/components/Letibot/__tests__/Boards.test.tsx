@@ -383,3 +383,55 @@ test('any other board failure is still an error with Retry', async () => {
   );
   expect(screen.getByTestId('letibot-seat-board-retry')).toBeInTheDocument();
 });
+
+test('finished rows show on request, and a row is not dressed as a button', async () => {
+  answer([seat()], [todo()], []);
+  renderPanel();
+
+  fireEvent.click(within(await screen.findByTestId('letibot-seat-row')).getByRole('button'));
+  const toggle = await screen.findByTestId('letibot-seat-show-done');
+  const row = (await screen.findAllByTestId('letibot-seat-todo-row'))[0];
+  expect(row.className).not.toMatch(/hover:/);
+
+  expect(toggle).toHaveAttribute('aria-pressed', 'false');
+  fireEvent.click(toggle);
+  await waitFor(() =>
+    expect(mockGet).toHaveBeenCalledWith(letibotSeatTodosUrl('letibot', CC_SEAT, true)),
+  );
+  expect(screen.getByTestId('letibot-seat-show-done')).toHaveAttribute('aria-pressed', 'true');
+});
+
+test('a seat thread names the operator You and keeps the seat kind in the tooltip', async () => {
+  answer(
+    [seat()],
+    [],
+    [
+      message({ seq: 1, text: 'mine' }),
+      message({ seq: 2, author: 'cc@box2', kind: 'external', to: 'operator' }),
+    ],
+  );
+  renderPanel();
+
+  fireEvent.click(within(await screen.findByTestId('letibot-seat-row')).getByRole('button'));
+  const authors = await screen.findAllByTestId('letibot-seat-author');
+  expect(authors[0]).toHaveTextContent(/^You$/);
+  expect(authors[1]).toHaveAttribute('title', 'cc@box2 · external');
+});
+
+test('a board with more open rows than its previews says how many more', async () => {
+  answer(
+    [
+      seat({
+        open_rows: [todo({ content: 'one' }), todo({ content: 'two' }), todo({ content: 'three' })],
+      }),
+    ],
+    [],
+    [],
+  );
+  renderPanel();
+
+  const row = await screen.findByTestId('letibot-seat-row');
+  expect(within(row).getByTestId('letibot-seat-row-count')).toHaveTextContent('3 open rows');
+  expect(within(row).getAllByTestId('letibot-seat-open-row')).toHaveLength(2);
+  expect(within(row).getByTestId('letibot-seat-more-rows')).toHaveTextContent('and 1 more');
+});

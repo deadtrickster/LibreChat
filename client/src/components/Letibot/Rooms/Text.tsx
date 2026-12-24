@@ -6,8 +6,8 @@ import { splitRoomText } from './links';
  * a link. Nothing here is HTML from the wire — a line that contains a tag shows the tag, and the
  * anchor's `href` only ever carries an address the address parser accepted.
  *
- * The link is padded rather than sized: a tap target has to reach 40x40 on a phone, and an inline
- * box can only reach that by padding, since a link that is a block of its own cannot wrap.
+ * The link is padded top and bottom only: the padding grows the tap target without moving a line,
+ * and padding at the sides would open gaps in the sentence around it.
  */
 export default function RoomText({ text }: { text: string }) {
   return (
@@ -19,7 +19,7 @@ export default function RoomText({ text }: { text: string }) {
             href={part.value}
             target="_blank"
             rel="noopener noreferrer nofollow"
-            className="text-text-primary decoration-border-medium px-2 py-3 break-words underline underline-offset-2"
+            className="text-text-primary decoration-border-medium py-3 break-words underline underline-offset-2"
           >
             {part.value}
           </a>
