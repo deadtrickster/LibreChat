@@ -5,6 +5,16 @@ const getLogStores = require('~/cache/getLogStores');
 const { saveConvo, getConvo } = require('~/models');
 const { resolveConversationTitle } = require('../titlePolicy');
 
+/** A chat with no model title is named by its first prompt, so untitled chats do not pile up
+ *  as identical "New Chat" rows. */
+const fallbackTitleFromText = (text) => {
+  const line = typeof text === 'string' ? text.replace(/\s+/g, ' ').trim() : '';
+  if (!line) {
+    return '';
+  }
+  return line.length > 40 ? `${line.substring(0, 37)}...` : line;
+};
+
 /**
  * Add title to conversation in a way that avoids memory retention.
  *
@@ -51,9 +61,7 @@ const addTitle = async (
     return;
   }
 
-  if (client.options.titleConvo === false) {
-    return;
-  }
+  const modelTitles = client.options.titleConvo !== false;
 
   // Skip title generation for temporary conversations
   if (req?.body?.isTemporary) {
@@ -80,7 +88,9 @@ const addTitle = async (
         signal.addEventListener('abort', () => abortController.abort(), { once: true });
       }
     }
-    if (client && typeof client.titleConvo === 'function') {
+    if (!modelTitles) {
+      titlePromise = Promise.resolve(null);
+    } else if (client && typeof client.titleConvo === 'function') {
       titlePromise = raceWithTimeout(
         client
           .titleConvo({
@@ -104,12 +114,13 @@ const addTitle = async (
       abortController.abort();
     }
 
-    if (!generatedTitle) {
+    const candidate = generatedTitle || fallbackTitleFromText(text);
+    if (!candidate) {
       logger.debug(`[${key}] No title generated`);
       return;
     }
 
-    const title = resolveConversationTitle(req, generatedTitle);
+    const title = resolveConversationTitle(req, candidate);
     if (title == null) {
       return;
     }
@@ -137,3 +148,4 @@ const addTitle = async (
 };
 
 module.exports = addTitle;
+module.exports.fallbackTitleFromText = fallbackTitleFromText;

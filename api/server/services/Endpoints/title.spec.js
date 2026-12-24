@@ -85,4 +85,30 @@ describe('generated title reply provenance', () => {
       }
     },
   );
+
+  it.each([
+    ['the endpoint has model titles off', { titleConvo: false }, async () => 'unused'],
+    ['the title model returns nothing', { titleConvo: true }, async () => undefined],
+  ])('names an agent chat by its first prompt when %s', async (_case, options, titleConvo) => {
+    const conversationId = `fallback-${options.titleConvo}`;
+    await Conversation.create({
+      conversationId,
+      user: 'title-user',
+      endpoint: 'agents',
+      title: 'New Chat',
+    });
+    const req = { user: { id: 'title-user' }, body: {}, config: {} };
+    await addAgentTitle(req, {
+      text: '  What time does the school bus\n come on Monday and on Tuesday too?  ',
+      response: { conversationId },
+      client: { options, titleConvo },
+    });
+    const saved = await Conversation.findOne({ conversationId }).lean();
+    expect(saved.title).toBe('What time does the school bus come on...');
+  });
+
+  it('keeps the default title when the first prompt is empty', () => {
+    expect(addAgentTitle.fallbackTitleFromText('   ')).toBe('');
+    expect(addAgentTitle.fallbackTitleFromText('Short one')).toBe('Short one');
+  });
 });
