@@ -35,4 +35,16 @@ describe('letibotToolContract sizes', () => {
   it('says nothing about arguments a call did not have', () => {
     expect(letibotToolContract(callOf({ args: {} }), 'read').args_bytes).toBe(0);
   });
+
+  it('reads `{}` text as no arguments, and keeps other argument text as the session sent it', () => {
+    expect(letibotToolContract(callOf({ args: '{}' }), 'read').args).toEqual({});
+    expect(letibotToolContract(callOf({ args: '{"path":"a.md"}' }), 'read').args).toBe(
+      '{"path":"a.md"}',
+    );
+    const cut = callOf({
+      args: '{"path":"a.md","note":"aaa',
+      argsTruncated: true,
+    } as Partial<Call>);
+    expect(letibotToolContract(cut, 'read').args).toBe('{"path":"a.md","note":"aaa');
+  });
 });

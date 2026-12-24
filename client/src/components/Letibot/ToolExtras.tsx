@@ -40,6 +40,31 @@ export function letibotFileDiff(edit: ToolEditDiff): LetibotFileDiffContract {
   };
 }
 
+/**
+ * The call's arguments as the row draws them. A part that holds `{}` as text has no arguments, as
+ * the read path's empty object says; any other text stays as the session sent it, the way a native
+ * call's own argument text is drawn.
+ */
+function argsOf(args: unknown): Record<string, unknown> | string {
+  if (typeof args !== 'string') {
+    return args != null && typeof args === 'object' ? (args as Record<string, unknown>) : {};
+  }
+  if (args.trim() === '') {
+    return {};
+  }
+  try {
+    const parsed: unknown = JSON.parse(args);
+    const empty =
+      parsed != null &&
+      typeof parsed === 'object' &&
+      !Array.isArray(parsed) &&
+      Object.keys(parsed).length === 0;
+    return empty ? {} : args;
+  } catch {
+    return args;
+  }
+}
+
 /** What a text weighs on the wire, for a part that kept the text but not its count. */
 function utf8Bytes(text: string): number {
   return new TextEncoder().encode(text).length;
@@ -55,7 +80,7 @@ export function letibotToolContract(
 ): LetibotToolContract {
   const outcome = toolCall.outcome ?? 'ok';
   const output = typeof toolCall.output === 'string' ? toolCall.output : '';
-  const args = typeof toolCall.args === 'string' ? toolCall.args : (toolCall.args ?? {});
+  const args = toolCall.argsTruncated === true ? (toolCall.args ?? '') : argsOf(toolCall.args);
   /* The part carries a count only when the fence sent one, or only for a cut half: the text
      it kept is then the whole value, so its own size is the size. */
   const argsText = typeof args === 'string' ? args : JSON.stringify(args);
