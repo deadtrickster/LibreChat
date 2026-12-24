@@ -217,13 +217,15 @@ export function seatBox(seat: LetibotSeat): string {
 
 /** A box's room coordinator holds the seat `s-room-<host key>`; harnessd mints no other `s-room-`. */
 const COORDINATOR_PREFIX = 's-room-';
+/** A project's review queue seat: `s-gatekeeper-<project key>`. */
+const GATEKEEPER_PREFIX = 's-gatekeeper-';
 /** The title the harness gives a session it started for a project's room digest. */
 const DIGEST_TITLE = /^(\d+)-project-[0-9a-f]+-digest$/;
 
 /** Why a seat is plumbing rather than somebody to talk to, or null for an agent a person uses. */
-export type InfraKind = 'coordinator' | 'digest' | 'harness';
+export type InfraKind = 'coordinator' | 'gatekeeper' | 'digest' | 'harness';
 
-const INFRA_ORDER: InfraKind[] = ['coordinator', 'digest', 'harness'];
+const INFRA_ORDER: InfraKind[] = ['coordinator', 'gatekeeper', 'digest', 'harness'];
 
 export function infraKind(seat: LetibotSeat): InfraKind | null {
   if (seat.kind === 'harness') {
@@ -234,10 +236,26 @@ export function infraKind(seat: LetibotSeat): InfraKind | null {
   ) {
     return 'coordinator';
   }
+  if (
+    [seat.seat_id, seat.id].some((id) => id != null && localId(id).startsWith(GATEKEEPER_PREFIX))
+  ) {
+    return 'gatekeeper';
+  }
   if (seat.kind === 'session' && DIGEST_TITLE.test(seat.label.trim())) {
     return 'digest';
   }
   return null;
+}
+
+/** The project key a review queue seat serves, cut to the eight characters a person compares. */
+export function gatekeeperProject(seat: LetibotSeat): string {
+  for (const id of [seat.seat_id, seat.id]) {
+    const local = id == null ? '' : localId(id);
+    if (local.startsWith(GATEKEEPER_PREFIX)) {
+      return local.slice(GATEKEEPER_PREFIX.length, GATEKEEPER_PREFIX.length + 8);
+    }
+  }
+  return '';
 }
 
 /** The number a digest session's title starts with, for a readable label. */

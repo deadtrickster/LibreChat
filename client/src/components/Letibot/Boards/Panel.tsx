@@ -14,6 +14,7 @@ import useLetibotEndpoint from '~/hooks/Letibot/useLetibotEndpoint';
 import useLetibotSeatEvents from '~/hooks/Letibot/useLetibotSeatEvents';
 import SeatList, { SeatListSkeleton } from './List';
 import SeatView from './Seat';
+import { boardHere, boardsSeatBox } from './model';
 import { letibotOpenSeatAtom } from './state';
 
 /** The refusal the panel answers by name; every other one shows head-api's own sentence. */
@@ -112,6 +113,8 @@ export default function LetibotBoardsPanel() {
           endpoint={endpoint}
           seatId={open}
           title={selected?.name || open}
+          box={selected != null ? boardsSeatBox(selected) : ''}
+          remote={selected != null && !boardHere(selected)}
           headingId={headingId}
           onBack={() => setOpen(null)}
         />

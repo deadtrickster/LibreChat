@@ -1,7 +1,9 @@
 import { Skeleton } from '@librechat/client';
 import { useLocalize } from '~/hooks';
 import { todoStatusLabel } from '~/components/Letibot/Board';
+import { Fold, SectionHeading, infraTitle } from '~/components/Letibot/Rooms/List';
 import type { LetibotSeat } from '~/data-provider/Letibot/seats';
+import { asRoomSeat, boardDetail, boardSections, operatorRows } from './model';
 
 /** Stands in for the rows on their way: the shape of a row, without its words. */
 export function SeatListSkeleton() {
@@ -37,15 +39,43 @@ function LiveState({ live }: { live: boolean }) {
   );
 }
 
-function SeatRow({ seat, onOpen }: { seat: LetibotSeat; onOpen: (seatId: string) => void }) {
+/** How many open rows wait on the operator; nothing when none do. */
+function ForYou({ count }: { count: number }) {
+  const localize = useLocalize();
+  if (count <= 0) {
+    return null;
+  }
+  return (
+    <span
+      data-testid="letibot-seat-for-you"
+      aria-label={localize('com_ui_letibot_boards_for_you_label', { count })}
+      className="bg-status-warning-subtle text-status-warning shrink-0 rounded-full px-2 text-xs tabular-nums"
+    >
+      {localize('com_ui_letibot_boards_for_you', { count })}
+    </span>
+  );
+}
+
+function SeatRow({
+  seat,
+  title,
+  onOpen,
+}: {
+  seat: LetibotSeat;
+  /** A readable name for a plumbing seat whose handle is an id. */
+  title?: string;
+  onOpen: (seatId: string) => void;
+}) {
   const localize = useLocalize();
   const rows = seat.open_rows;
+  const detail = boardDetail(seat);
   return (
     <li
       data-testid="letibot-seat-row"
       data-seat={seat.id}
       data-live={seat.live}
       data-kind={seat.kind}
+      data-for-you={operatorRows(seat)}
     >
       <button
         type="button"
@@ -53,24 +83,24 @@ function SeatRow({ seat, onOpen }: { seat: LetibotSeat; onOpen: (seatId: string)
         className="hover:bg-surface-hover focus-visible:ring-text-primary flex w-full flex-col gap-0.5 rounded-lg px-2 py-2 text-left outline-hidden focus-visible:ring-2"
       >
         <span className="flex w-full items-center gap-2">
-          <span className="text-text-primary min-w-0 flex-1 truncate text-sm font-medium">
-            {seat.name || seat.id}
+          <span
+            className="text-text-primary min-w-0 flex-1 truncate text-sm font-medium"
+            title={seat.name || seat.id}
+          >
+            {title ?? (seat.name || seat.id)}
           </span>
+          <ForYou count={operatorRows(seat)} />
           <LiveState live={seat.live} />
         </span>
-        {seat.who !== '' && seat.who !== seat.name && (
+        {detail !== '' && (
           <span
             data-testid="letibot-seat-who"
             className="text-text-secondary block w-full truncate text-xs"
           >
-            {seat.who}
+            {detail}
           </span>
         )}
-        {rows == null ? (
-          <span data-testid="letibot-seat-elsewhere" className="text-text-secondary block text-xs">
-            {localize('com_ui_letibot_boards_board_elsewhere', { box: seat.box })}
-          </span>
-        ) : (
+        {rows == null || rows.length === 0 ? null : (
           <>
             <span
               data-testid="letibot-seat-row-count"
@@ -102,7 +132,10 @@ function SeatRow({ seat, onOpen }: { seat: LetibotSeat; onOpen: (seatId: string)
   );
 }
 
-/** Every seat the coordinator knows across boxes, with its live state and open board rows. */
+/**
+ * Every seat the coordinator knows, most useful first: boards with open rows, this box's seats,
+ * other boxes folded by box, and the plumbing folded under them.
+ */
 export default function SeatList({
   seats,
   onOpen,
@@ -110,11 +143,59 @@ export default function SeatList({
   seats: LetibotSeat[];
   onOpen: (seatId: string) => void;
 }) {
+  const localize = useLocalize();
+  const sections = boardSections(seats);
+  const plumbingTitle = (seat: LetibotSeat) => infraTitle(asRoomSeat(seat), localize);
   return (
-    <ul data-testid="letibot-seat-list" className="space-y-0.5 px-2 pb-2">
-      {seats.map((seat) => (
-        <SeatRow key={seat.id} seat={seat} onOpen={onOpen} />
-      ))}
-    </ul>
+    <div data-testid="letibot-seat-list" className="px-2 pb-2">
+      {sections.open.length > 0 && (
+        <section data-testid="letibot-boards-open">
+          <SectionHeading testId="letibot-boards-open-heading">
+            {localize('com_ui_letibot_boards_open')}
+          </SectionHeading>
+          <ul className="space-y-0.5">
+            {sections.open.map((seat) => (
+              <SeatRow key={seat.id} seat={seat} onOpen={onOpen} />
+            ))}
+          </ul>
+        </section>
+      )}
+      {sections.here.length + sections.elsewhere.length + sections.infra.length > 0 && (
+        <section data-testid="letibot-boards-seats">
+          <SectionHeading testId="letibot-boards-seats-heading">
+            {localize('com_ui_letibot_boards_seats')}
+          </SectionHeading>
+          <ul className="space-y-0.5">
+            {sections.here.map((seat) => (
+              <SeatRow key={seat.id} seat={seat} onOpen={onOpen} />
+            ))}
+            {sections.elsewhere.map((group) => (
+              <Fold
+                key={group.box}
+                testId="letibot-boards-box"
+                label={localize('com_ui_letibot_rooms_other_box', {
+                  box: group.box === '' ? localize('com_ui_letibot_rooms_unknown_box') : group.box,
+                  count: group.seats.length,
+                })}
+              >
+                {group.seats.map((seat) => (
+                  <SeatRow key={seat.id} seat={seat} onOpen={onOpen} />
+                ))}
+              </Fold>
+            ))}
+            {sections.infra.length > 0 && (
+              <Fold
+                testId="letibot-boards-infra"
+                label={localize('com_ui_letibot_rooms_infra', { count: sections.infra.length })}
+              >
+                {sections.infra.map((seat) => (
+                  <SeatRow key={seat.id} seat={seat} title={plumbingTitle(seat)} onOpen={onOpen} />
+                ))}
+              </Fold>
+            )}
+          </ul>
+        </section>
+      )}
+    </div>
   );
 }

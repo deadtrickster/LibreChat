@@ -2248,6 +2248,9 @@ def seat_row_view(seat):
     }
     if seat.get("subagent"):
         row["subagent"] = True
+    for key in ("state", "says"):
+        if key in seat:
+            row[key] = seat[key]
     return row
 
 
@@ -2367,6 +2370,9 @@ def seed_head_seats(payload):
             }
             if entry.get("subagent"):
                 seat["subagent"] = True
+            for key in ("state", "says"):
+                if key in entry:
+                    seat[key] = entry[key]
             HEAD_SEATS.append(seat)
             HEAD_SEAT_MESSAGES[seat_id] = []
             HEAD_SEAT_NEXT_SEQ[seat_id] = 1

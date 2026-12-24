@@ -614,6 +614,7 @@ async function arrangeRailLabels(page: Page) {
 /** The coordinator's seats as the Boards panel shows them: two seats, a long row and a long DM. */
 const BOARD_SEAT = 'box2/cc-2e4a9c1b-8f3d-4a11-9b2c-0123456789ab';
 const BOARD_SESSION = 'box2/s-head-seats';
+const BOARD_FAR = 'box9/s-far';
 const BOARDS_SEED = {
   seats: [
     {
@@ -632,6 +633,32 @@ const BOARDS_SEED = {
       live: false,
       who: 'sess@box2 · shipping the seats',
     },
+    // A seat with no rows here, one on another box, and two plumbing seats behind the fold.
+    { id: 'box2/cc-quiet', name: 'quiet@box2', kind: 'cc-seat', box: 'box2', live: true },
+    {
+      id: BOARD_FAR,
+      name: 'the-idea-of-this-branch-is-long@box9',
+      kind: 'session',
+      box: 'box9',
+      live: true,
+      who: 'the-idea-of-this-branch-is-long@box9 · unknown: its daemon reports no facts',
+      state: 'unknown',
+      says: 'unknown: its daemon reports no facts',
+    },
+    {
+      id: 'box2/s-gatekeeper-0a1b2c3d4e5f',
+      name: 's-gatekeeper-0a1b2c3d4e5f@box2',
+      kind: 'session',
+      box: 'box2',
+      live: true,
+    },
+    {
+      id: 'box9/s-room-box9-5e1f0c2a',
+      name: 's-room-box9-5e1f0c2a@box9',
+      kind: 'session',
+      box: 'box9',
+      live: true,
+    },
   ],
   boards: {
     [BOARD_SEAT]: [
@@ -646,7 +673,16 @@ const BOARDS_SEED = {
     ],
     [BOARD_SESSION]: [
       { content: 'ship the seats list', status: 'pending', by: 'model', when: null, needs: [] },
+      {
+        content: 'which schema for the seats',
+        status: 'pending',
+        by: 'model',
+        when: null,
+        needs: [{ kind: 'operator', content: '' }],
+      },
     ],
+    'box2/cc-quiet': [],
+    'box2/s-gatekeeper-0a1b2c3d4e5f': [],
   },
   messages: {
     [BOARD_SEAT]: [
@@ -1589,6 +1625,61 @@ const FEATURES: Feature[] = [
     before: (mock) => seedRoomsState(mock, [], { unreachable: true }),
     arrange: openRoomsPanel,
     surface: roomsPanel,
+    layers: chatLayers,
+  },
+  {
+    id: 'boards-list',
+    fold: true,
+    chat: 'tool',
+    live: true,
+    cards: {},
+    before: seedBoards,
+    arrange: async (page) => {
+      await openBoardsPanel(page);
+      await expect(page.getByTestId('letibot-seat-row').first()).toBeVisible();
+      // Every fold open: the other box's seats and the plumbing are measured too.
+      const folded = boardsPanel(page).locator('button[aria-expanded="false"]');
+      while ((await folded.count()) > 0) {
+        await folded.first().click();
+      }
+    },
+    surface: boardsPanel,
+    layers: chatLayers,
+  },
+  {
+    // A board on another box: the note where the board would be, and the thread under it.
+    id: 'boards-remote',
+    fold: true,
+    chat: 'tool',
+    live: true,
+    cards: {},
+    before: seedBoards,
+    arrange: async (page) => {
+      await openBoardsPanel(page);
+      await boardsPanel(page).getByTestId('letibot-boards-box').getByRole('button').first().click();
+      await boardsPanel(page)
+        .locator(`[data-testid="letibot-seat-row"][data-seat="${BOARD_FAR}"]`)
+        .click();
+      await expect(page.getByTestId('letibot-seat-board-remote')).toBeVisible();
+    },
+    surface: boardsPanel,
+    layers: chatLayers,
+  },
+  {
+    id: 'boards-seat',
+    fold: true,
+    chat: 'tool',
+    live: true,
+    cards: {},
+    before: seedBoards,
+    arrange: async (page) => {
+      await openBoardsPanel(page);
+      await boardsPanel(page)
+        .locator(`[data-testid="letibot-seat-row"][data-seat="${BOARD_SEAT}"]`)
+        .click();
+      await expect(page.getByTestId('letibot-seat-messages')).toBeVisible();
+    },
+    surface: boardsPanel,
     layers: chatLayers,
   },
   {
