@@ -68,14 +68,15 @@ services:
       - MOCK_PORT=8000
       - MOCK_FIRST_TOKEN_DELAY=${MOCK_FIRST_TOKEN_DELAY:-1}
       - MOCK_CHUNK_DELAY=${MOCK_CHUNK_DELAY:-0.05}
+      # Another head's selection change is pushed here, as head-api pushes it (S13).
+      - MOCK_NOTIFY_URL=http://api:3080/api/letibot/notify
     ports:
       # The specs seed letibot cards and read the mock's log from the host.
       - "127.0.0.1:${STAGING_MOCK_PORT:-3381}:8000"
     volumes:
       - ./mock:/mock:ro
-    # The push mock's /_log is read by the web-push spec, which runs on the host network.
-    ports:
-      - "127.0.0.1:${STAGING_MOCK_PORT:-3381}:8000"
+      # The notify secret is read from here, so the mock pushes with the api's own.
+      - ${STAGING_STATE}/env:/state/env:ro
 
 volumes:
   mongo-data:

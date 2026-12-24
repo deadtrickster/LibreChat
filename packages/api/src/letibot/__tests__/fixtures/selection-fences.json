@@ -1,0 +1,20 @@
+{
+  "text": "Intro\n```mermaid\ngraph TD\n  A[Start] --> B{ok?}\n```\nSome code:\n```text\n```mermaid\nnot a diagram\n```\n~~~~ Draw.io extra\n<mxfile><diagram name=\"p1\"/></mxfile>\n~~~~\n```mermaid\n  \nsequenceDiagram\n  Alice->>Bob: hi\n  \n  ````  \nTail\n```Mermaid\nunclosed\n",
+  "fences": [
+    {
+      "block": 0,
+      "kind": "mermaid",
+      "sha": "05b1b0e5b5e5f52842d1de18afd03685b3df8dd232ac4ca0435342b2c77810cd"
+    },
+    {
+      "block": 1,
+      "kind": "drawio",
+      "sha": "0ca77742e912f13649d34bdb19739bac8d8f78874762f821e0b7069c6e5cf54e"
+    },
+    {
+      "block": 2,
+      "kind": "mermaid",
+      "sha": "49ec2c4866e47ee7f46a67cde8466d0eeb03dff467257ea9dc8d0585f6bc5e28"
+    }
+  ]
+}

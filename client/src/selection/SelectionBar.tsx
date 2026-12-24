@@ -58,6 +58,14 @@ function SelectionBar({ conversationId }: { conversationId?: string | null }) {
             >
               {text}
             </span>
+            {live && selection.textOnly && (
+              <span
+                className="text-text-secondary shrink-0 py-1 ps-1 whitespace-nowrap"
+                data-testid="selection-chip-text-only"
+              >
+                {localize('com_ui_selection_text_only')}
+              </span>
+            )}
             {live && (
               <button
                 type="button"
