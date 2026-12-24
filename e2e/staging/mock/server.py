@@ -2173,6 +2173,10 @@ def seed_head_rooms(payload):
                     "thread": line.get("thread"),
                     "text": line.get("text") or "",
                 }
+                # A newer head's keys, passed through when the spec names them.
+                for key in ("say", "refs"):
+                    if key in line:
+                        row[key] = line[key]
                 pictures = seed_pictures(line.get("pictures"))
                 if pictures:
                     row["attachments"] = pictures
@@ -2199,6 +2203,8 @@ def head_seat_row(seat):
         "label": seat.get("label") or "",
         "doing": seat.get("doing") or "",
         "box": box,
+        "state": seat.get("state"),
+        "can_act": seat.get("can_act"),
     }
 
 
