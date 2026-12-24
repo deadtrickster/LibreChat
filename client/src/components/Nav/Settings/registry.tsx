@@ -57,6 +57,7 @@ import { smoothStreamingAtom } from '~/store/smoothStreaming';
 import ChangeEmail from '../SettingsTabs/Account/ChangeEmail';
 import { RevokeKeys } from '../SettingsTabs/Data/RevokeKeys';
 import { ClearChats } from '../SettingsTabs/Data/ClearChats';
+import { TrashSettings } from '../SettingsTabs/Data/TrashModal';
 import { TokenCredits, AutoRefill } from './BillingControls';
 import AdminPanel from '../SettingsTabs/General/AdminPanel';
 import SharedLinks from '../SettingsTabs/Data/SharedLinks';
@@ -815,12 +816,12 @@ export const registry: SettingEntry[] = [
     Component: ManageFiles,
   },
   {
-    id: 'archivedChats',
+    id: 'trash',
     tab: DATA,
     section: 'data',
-    labelKey: 'com_nav_archived_chats',
-    keywords: ['archive', 'archived', 'unarchive', 'restore', 'history', 'chats'],
-    Component: ArchivedChats,
+    labelKey: 'com_ui_settings_label_trash',
+    keywords: ['trash', 'bin', 'deleted', 'restore', 'undo', 'recycle'],
+    Component: TrashSettings,
   },
   {
     id: 'archiveAllChats',

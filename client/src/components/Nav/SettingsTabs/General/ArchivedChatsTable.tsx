@@ -31,6 +31,7 @@ import { runPlaygroundAction } from '~/components/Chat/Playground/state';
 import TrashFiles from '~/components/Conversations/TrashFiles';
 import { NotificationSeverity } from '~/common';
 import { useLocalize } from '~/hooks';
+import useTrashUndo from '~/hooks/Conversations/useTrashUndo';
 import store from '~/store';
 
 const DEFAULT_PARAMS: ConversationListParams = {
@@ -126,15 +127,12 @@ export default function ArchivedChatsTable() {
     });
   }, []);
 
+  const announceDelete = useTrashUndo();
   const deleteMutation = useDeleteConversationMutation({
-    onSuccess: async () => {
+    onSuccess: async (data, vars) => {
       setIsDeleteOpen(false);
       await refetch();
-      showToast({
-        message: localize('com_ui_convo_delete_success'),
-        severity: NotificationSeverity.SUCCESS,
-        showIcon: true,
-      });
+      announceDelete(data, vars.conversationId ? [vars.conversationId] : []);
     },
     onError: (error: unknown) => {
       logger.error('Error deleting archived conversation:', error);

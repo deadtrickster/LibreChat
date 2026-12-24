@@ -459,6 +459,11 @@ export const deleteConversation = () => `${conversationsRoot}`;
 
 export const deleteAllConversation = () => `${conversationsRoot}/all`;
 
+/** Deleted chats wait here until restored or purged. */
+export const conversationTrash = () => `${conversationsRoot}/trash`;
+export const restoreConversationTrash = () => `${conversationsRoot}/trash/restore`;
+export const emptyConversationTrash = () => `${conversationsRoot}/trash/all`;
+
 export const importConversation = () => `${conversationsRoot}/import`;
 export const conversationImportJobs = () => `${importConversation()}/jobs`;
 export const conversationImportJob = (id: string) =>

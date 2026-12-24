@@ -28,3 +28,4 @@ export { default as useMultiConvo } from './useMultiConvo';
 export { default as useTemporaryChat } from './useTemporaryChat';
 export { default as useAddedResponse } from './useAddedResponse';
 export { default as useGetAddedConvo } from './useGetAddedConvo';
+export { default as useTrashUndo } from './useTrashUndo';

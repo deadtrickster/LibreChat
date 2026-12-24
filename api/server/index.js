@@ -156,6 +156,7 @@ const tokenHooks = require('./services/Events/tokens').reconciler;
 const { initializeScheduleEngine, recordExpiredScheduleApproval } = require('./services/Schedules');
 const { jwtLogin, ldapLogin, passportLogin } = require('~/strategies');
 const { startExpiredFileSweep } = require('./services/Files/process');
+const { startTrashPurge } = require('./services/Trash');
 const { startAutoReprobe } = require('./services/Endpoints/availability');
 const { checkMigrations } = require('./services/start/migration');
 const optionalJwtAuth = require('./middleware/optionalJwtAuth');
@@ -407,6 +408,12 @@ const startServer = async () => {
   initializeGitHubSkillSync(appConfig);
   startSkillDeletionSweep(appConfig.skillDeletion);
   startExpiredFileSweep({ appConfig, loadAppConfig: getAppConfig });
+  startTrashPurge({
+    destroy: (input) => require('./routes/convos').destroyConversation(input),
+    loadConfig: () => getAppConfig({ baseOnly: true }),
+    db: agentEventMethods,
+    isLeader: () => require('@librechat/api').isLeader(),
+  });
   /** A marked endpoint asks for itself until it answers: this is what brings it back without
    * anyone reloading the page. */
   startAutoReprobe();

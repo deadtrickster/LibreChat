@@ -1713,6 +1713,28 @@ export function clearAllConversations(
   return request.deleteWithOptions(endpoints.deleteAllConversation(), { data: { arg: payload } });
 }
 
+export function getConversationTrash(): Promise<t.TConversationTrashResponse> {
+  return request.get(endpoints.conversationTrash());
+}
+
+export function restoreTrashedConversations(
+  conversationIds: string[],
+): Promise<t.TRestoreConversationsResponse> {
+  return request.post(endpoints.restoreConversationTrash(), { conversationIds });
+}
+
+export function deleteTrashedConversations(
+  conversationIds: string[],
+): Promise<t.TDeleteTrashedConversationsResponse> {
+  return request.deleteWithOptions(endpoints.conversationTrash(), {
+    data: { conversationIds },
+  });
+}
+
+export function emptyConversationTrash(): Promise<t.TDeleteTrashedConversationsResponse> {
+  return request.delete(endpoints.emptyConversationTrash());
+}
+
 export const listConversations = (
   params?: q.ConversationListParams,
 ): Promise<q.ConversationListResponse> => {

@@ -512,12 +512,39 @@ export type TClearConversationsRequest = Pick<TDeleteConversationRequest, 'trash
 export type TDeleteConversationResponse = {
   acknowledged: boolean;
   deletedCount: number;
-  messages: {
+  messages?: {
     acknowledged: boolean;
     deletedCount: number;
   };
-  /** The files asked to move to Trash are still moving. */
-  filesPending?: boolean;
+  conversationIds?: string[];
+  /** Set when the chats went to the trash rather than being deleted. */
+  trashed?: boolean;
+};
+
+export type TTrashedConversation = {
+  conversationId: string;
+  title?: string | null;
+  endpoint?: string | null;
+  model?: string | null;
+  trashedAt: string;
+  /** When the purge deletes it for good; null when the trash is off. */
+  purgeAt: string | null;
+  updatedAt?: string;
+};
+
+export type TConversationTrashResponse = {
+  retentionDays: number;
+  conversations: TTrashedConversation[];
+};
+
+export type TRestoreConversationsResponse = {
+  restoredCount: number;
+  conversationIds: string[];
+};
+
+export type TDeleteTrashedConversationsResponse = {
+  deletedCount: number;
+  conversationIds: string[];
 };
 
 export type TArchiveConversationRequest = {

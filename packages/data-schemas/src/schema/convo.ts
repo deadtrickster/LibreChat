@@ -496,6 +496,10 @@ const convoSchema: Schema<IConversation> = new Schema(
     archivedAt: {
       type: Date,
     },
+    /** Set while the chat is in the trash; the purge job removes it once retention has passed. */
+    trashedAt: {
+      type: Date,
+    },
     lastResponseAt: {
       type: Date,
     },
@@ -612,6 +616,12 @@ convoSchema.index(
 
 /** The sidebar's pinned section filters on user + pinned and pages by `updatedAt`. */
 convoSchema.index({ user: 1, pinned: 1, updatedAt: -1, _id: -1 });
+/** The trash view and the purge scan read only trashed rows. */
+convoSchema.index(
+  { user: 1, trashedAt: -1 },
+  { partialFilterExpression: { trashedAt: { $type: 'date' } } },
+);
+convoSchema.index({ trashedAt: 1 }, { partialFilterExpression: { trashedAt: { $type: 'date' } } });
 
 /** The default chats list, and the away poll that reads its first page every thirty seconds
  *  for the unseen indicators, filter on user alone and page by `updatedAt`. Neither of the

@@ -1,5 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { useSetAtom, useAtomValue } from 'jotai';
+import React, { useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useClearConversationsMutation } from 'librechat-data-provider/react-query';
 import {
@@ -12,53 +11,43 @@ import {
   Spinner,
   useToastContext,
 } from '@librechat/client';
-import { playgroundSession, runPlaygroundAction } from '~/components/Chat/Playground/state';
-import { clearAllConversationStorage, refreshFileLists } from '~/utils';
-import TrashFiles from '~/components/Conversations/TrashFiles';
+import type { TDeleteConversationResponse } from 'librechat-data-provider';
+import { invalidateConversationLists, useConversationTrashQuery } from '~/data-provider/Trash';
+import useTrashUndo from '~/hooks/Conversations/useTrashUndo';
+import { clearAllConversationStorage } from '~/utils';
 import { useLocalize, useNewConvo } from '~/hooks';
 import Row from '~/components/Nav/Settings/Row';
 
 export const ClearChats = () => {
   const localize = useLocalize();
   const queryClient = useQueryClient();
-  const { showToast } = useToastContext();
-  const run = useSetAtom(runPlaygroundAction);
-  const saving = useAtomValue(playgroundSession)?.saving;
   const [open, setOpen] = useState(false);
   const [trashFiles, setTrashFiles] = useState(false);
   const confirmRef = useRef<HTMLButtonElement>(null);
   const mountedRef = useRef(true);
   const restoreFocusRef = useRef(false);
   const { newConversation } = useNewConvo();
+  const announceDelete = useTrashUndo();
   const clearConvosMutation = useClearConversationsMutation();
-  const isPending = Boolean(saving) || clearConvosMutation.isLoading;
+  /* Read only while the dialog is open, to word it for the trash or for an immediate delete. */
+  const { data: trash } = useConversationTrashQuery(open);
+  const retentionDays = trash?.retentionDays ?? 0;
 
-  useEffect(() => {
-    mountedRef.current = true;
-    return () => {
-      mountedRef.current = false;
-    };
-  }, []);
-
-  useEffect(() => {
-    if (!open) {
-      restoreFocusRef.current = false;
-      return;
-    }
-    if (!isPending && restoreFocusRef.current) {
-      restoreFocusRef.current = false;
-      confirmRef.current?.focus();
-    }
-  }, [isPending, open]);
-
-  const handleOpenChange = (nextOpen: boolean) => {
-    if (!nextOpen && isPending) {
-      return;
-    }
-    if (nextOpen) {
-      setTrashFiles(false);
-    }
-    setOpen(nextOpen);
+  const clearConvos = () => {
+    clearConvosMutation.mutate(
+      {},
+      {
+        onSuccess: (data) => {
+          const response = data as TDeleteConversationResponse | undefined;
+          if (response?.trashed !== true) {
+            clearAllConversationStorage();
+          }
+          newConversation();
+          invalidateConversationLists(queryClient);
+          announceDelete(response);
+        },
+      },
+    );
   };
 
   const clearConvos = () => {
@@ -109,13 +98,21 @@ export const ClearChats = () => {
         <OGDialogTemplate
           showCloseButton={false}
           title={localize('com_nav_confirm_clear')}
-          className="max-w-[28.125rem] grid-cols-1"
-          footerClassName="sm:flex-wrap"
-          cancelDisabled={isPending}
-          onEscapeKeyDown={(event) => {
-            if (isPending) {
-              event.preventDefault();
-            }
+          className="max-w-[28.125rem]"
+          main={
+            <Label className="break-words">
+              {retentionDays > 0
+                ? localize('com_nav_clear_conversation_trash_message', {
+                    0: String(retentionDays),
+                  })
+                : localize('com_nav_clear_conversation_confirm_message')}
+            </Label>
+          }
+          selection={{
+            selectHandler: clearConvos,
+            selectClasses:
+              'bg-surface-destructive text-text-on-status transition-all duration-200 hover:bg-surface-destructive-hover',
+            selectText: clearConvosMutation.isLoading ? <Spinner /> : localize('com_ui_delete'),
           }}
           onInteractOutside={(event) => {
             if (isPending) {

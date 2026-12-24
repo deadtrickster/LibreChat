@@ -17,6 +17,7 @@ import { runPlaygroundAction } from '~/components/Chat/Playground/state';
 import { useDeleteConversationMutation } from '~/data-provider';
 import TrashFiles from '~/components/Conversations/TrashFiles';
 import { useLocalize, useNewConvo } from '~/hooks';
+import useTrashUndo from '~/hooks/Conversations/useTrashUndo';
 import { NotificationSeverity } from '~/common';
 
 type DeleteButtonProps = {
@@ -54,8 +55,9 @@ export function DeleteConversationDialog({
   const getOpenConversationId = useOpenConversationId();
   const [trashFiles, setTrashFiles] = useState(false);
 
+  const announceDelete = useTrashUndo();
   const deleteMutation = useDeleteConversationMutation({
-    onSuccess: () => {
+    onSuccess: (data) => {
       setShowDeleteDialog(false);
       /** Only the chat on screen is replaced; an unsent one is never the chat deleted. */
       const openConvoId = (getCurrentConversationId ?? getOpenConversationId)();
@@ -65,11 +67,7 @@ export function DeleteConversationDialog({
       }
       setMenuOpen?.(false);
       retainView();
-      showToast({
-        message: localize('com_ui_convo_delete_success'),
-        severity: NotificationSeverity.SUCCESS,
-        showIcon: true,
-      });
+      announceDelete(data, [conversationId]);
     },
     onError: () => {
       showToast({

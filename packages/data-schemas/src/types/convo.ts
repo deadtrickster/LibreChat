@@ -393,6 +393,8 @@ export interface IConversation extends Document {
   isArchived?: boolean;
   /** Set when archived, cleared on unarchive; absent on chats archived before it existed. */
   archivedAt?: Date | null;
+  /** Set while the chat is in the trash. */
+  trashedAt?: Date | null;
   pinned?: boolean;
   /** Derived per request from the shared-links collection; never persisted on the conversation. */
   isShared?: boolean;

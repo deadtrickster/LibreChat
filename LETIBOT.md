@@ -200,6 +200,8 @@ upstream. Each patch is one commit with its tests.
   makes goes through the host and asks the user first. Upstream ships the renderer with it turned
   off, so the work here is the settings that turn it on and a staging server that proves the whole
   path. See [MCP Apps](#mcp-apps).
+- **Chat trash.** A deleted chat goes to the Trash for `TRASH_RETENTION_DAYS` (30), with Undo,
+  Restore, Delete forever and Empty trash. See [Chat trash](#chat-trash).
 
 ## Branding
 
@@ -590,6 +592,11 @@ mermaid_token_file = "~/.config/letibot/mermaid.token"
 MCP Apps need a sandbox on an origin of their own; see [MCP Apps](#mcp-apps):
 
 - `MCP_SANDBOX_FRAME_ANCESTORS` - the origins allowed to frame the sandbox document
+
+Deleted chats wait in the trash; see [Chat trash](#chat-trash):
+
+- `TRASH_RETENTION_DAYS` - days before a trashed chat is purged (default 30; 0 deletes at once)
+- `TRASH_PURGE_INTERVAL_MS` - how often the purge runs (default one hour)
 
 Nothing else needs configuring; the other patches use LibreChat's existing settings.
 A letibot session is an ordinary custom endpoint: its name, base URL and per-account token
@@ -1041,6 +1048,48 @@ and what staging proves, is this:
   inner frame's `sandbox` attribute is `allow-scripts allow-forms`, its `location.origin` is `null`,
   and none of the signed-in page's stored values or cookies appears inside it. `90-reflow.spec.ts`
   carries `mcp-app-card` and `mcp-app-view` rows across the eight viewports in both themes.
+
+## Chat trash
+
+Deleting a chat moves it to the Trash: from the row menu, the chat menu, the archive and
+Settings > Data > Delete all chats. Nothing is destroyed. The chat sets `trashedAt` and leaves the
+sidebar, the archive, search, project counts and shared-link access (a link to it answers 404, as
+a missing one does). Its messages, files, shares and selection stay. The toast after a delete has
+an Undo button.
+
+The Trash opens from the account menu and from Settings > Data > Trash. It lists each chat with
+its deletion date and the days left, and offers Restore, Delete forever and Empty trash, singly or
+for a selection. Delete forever and Empty trash ask first.
+
+```sh
+TRASH_RETENTION_DAYS=30         # default; 0 turns the trash off and deletes at once
+TRASH_PURGE_INTERVAL_MS=3600000 # how often the leader purges expired chats
+```
+
+The purge, Delete forever and a delete with the trash off share one path
+(`destroyConversation` in `api/server/routes/convos.js`): running children are stopped,
+checkpoints, messages, tool calls and shared links are removed, a shared chat is dissolved, the
+`selections` row is dropped, and files that only this chat's messages refer to are expired so the
+file sweep deletes their storage with the record.
+
+What the trash does not do:
+
+- A collab seat is not trashed: deleting it leaves the shared chat, as before. The owner's chat in
+  the trash stays open to its members until it is purged.
+- A chat on the OpenAI Assistants endpoint is deleted at once. Its history is a provider thread,
+  which local rows cannot restore.
+- A letibot chat in the trash is only the letichat view. The session keeps running.
+- The pinned Assistant chat cannot be deleted or trashed (`Trash.isUndeletable`).
+- A kid's trash is the kid's own. Guardians see a kid's Assistant chat, memory and search log, not
+  the kid's other chats, so the trash is not shown to them.
+
+Migration: none. Chats deleted before the trash were removed for good, and existing chats have no
+`trashedAt`, which reads as "not in the trash".
+
+Tests: `packages/data-schemas/src/methods/conversation.trash.spec.ts`,
+`api/server/routes/__tests__/convos.trash.spec.js`, `api/server/services/Trash/Trash.spec.js`,
+the client's `TrashModal.test.tsx` and `useTrashUndo.spec.tsx`, `ToastAction.spec.tsx`, staging
+spec `66-chat-trash.spec.ts` and reflow rows `93-reflow-trash.spec.ts`.
 
 ## Build
 

@@ -321,7 +321,34 @@ function createCursorFilter(
   return { $or: branches };
 }
 
-export function createChatProjectMethods(
+function visibleProjectConversationFilter(
+  user: string,
+  projectId: string,
+): FilterQuery<IConversation> {
+  return {
+    $and: [
+      { user, chatProjectId: projectId },
+      { $or: [{ isArchived: false }, { isArchived: { $exists: false } }] },
+      buildRetentionVisibilityFilter<IConversation>(),
+      { trashedAt: null },
+    ],
+  } as FilterQuery<IConversation>;
+}
+
+function projectStatsSnapshotFilter(
+  snapshot: ProjectStatsSnapshot,
+): FilterQuery<IChatProjectDocument> {
+  return {
+    conversationCount:
+      snapshot.conversationCount === undefined ? { $exists: false } : snapshot.conversationCount,
+    lastConversationAt:
+      snapshot.lastConversationAt === undefined ? { $exists: false } : snapshot.lastConversationAt,
+    lastConversationId:
+      snapshot.lastConversationId === undefined ? { $exists: false } : snapshot.lastConversationId,
+  };
+}
+
+export async function refreshChatProjectStatsForUser(
   mongoose: typeof import('mongoose'),
   access: Pick<
     ChatProjectAccessMethods,

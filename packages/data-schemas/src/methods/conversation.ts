@@ -911,12 +911,28 @@ export interface ConversationMethods extends ReturnType<typeof createChatPublica
       allowEmpty?: boolean;
     },
   ): Promise<DeleteResult & { messages: DeleteResult; conversationIds: string[] }>;
-  /** Applies the request's retention mode to each chat it archives, as archiving one chat does. */
-  archiveAllConvos(
+  archiveAllConvos(user: string): Promise<{ archivedCount: number }>;
+  trashConvos(
     user: string,
-    interfaceConfig?: AppConfig['interfaceConfig'],
-  ): Promise<{ archivedCount: number }>;
+    selection: { conversationIds: string[] } | { all: true },
+    options?: { exclude?: string[]; now?: Date },
+  ): Promise<{ trashedCount: number; conversationIds: string[] }>;
+  restoreConvos(
+    user: string,
+    conversationIds: string[],
+  ): Promise<{ restoredCount: number; conversationIds: string[] }>;
+  getTrashedConvos(user: string, limit?: number): Promise<TrashedConversation[]>;
+  getTrashedConvoIds(user: string, conversationIds?: string[]): Promise<string[]>;
+  getExpiredTrash(
+    cutoff: Date,
+    limit?: number,
+  ): Promise<Array<Pick<IConversation, 'user' | 'tenantId' | 'conversationId'>>>;
 }
+
+export type TrashedConversation = Pick<
+  IConversation,
+  'conversationId' | 'title' | 'endpoint' | 'model' | 'updatedAt' | 'createdAt'
+> & { trashedAt: Date };
 
 export interface ConversationMethodDeps
   extends Pick<MessageMethods, 'getMessages' | 'deleteMessages'>,
@@ -1034,8 +1050,11 @@ export function createConversationMethods(
     return deps;
   }
 
-  function getVisibleConversationRetentionFilter(): QueryFilter<IConversation> {
-    return buildRetentionVisibilityFilter<IConversation>();
+  /** Trashed chats are kept for restore but leave every list, search and count. */
+  function getVisibleConversationRetentionFilter(): FilterQuery<IConversation> {
+    return {
+      $and: [buildRetentionVisibilityFilter<IConversation>(), { trashedAt: null }],
+    } as FilterQuery<IConversation>;
   }
 
   /** Child threads are durable execution records, not user-navigable conversations. */
@@ -6046,6 +6065,116 @@ export function createConversationMethods(
     }
   }
 
+  /** Owner rows only: a collab seat is left, not trashed, and child threads follow their root. */
+  function trashableFilter(user: string): FilterQuery<IConversation> {
+    return {
+      $and: [
+        { user },
+        getVisibleConversationRetentionFilter(),
+        getHumanConversationFilter(),
+        { $or: [{ collabOwner: null }, { collabOwner: user }] },
+      ],
+    } as FilterQuery<IConversation>;
+  }
+
+  async function refreshProjectsOf(user: string, conversationIds: string[]) {
+    if (conversationIds.length === 0) {
+      return;
+    }
+    const Conversation = mongoose.models.Conversation as Model<IConversation>;
+    const projectIds = await Conversation.distinct('chatProjectId', {
+      user,
+      conversationId: { $in: conversationIds },
+      chatProjectId: { $ne: null },
+    });
+    if (projectIds.length > 0) {
+      await refreshChatProjectStatsInBatches(mongoose, user, projectIds.map(String));
+    }
+  }
+
+  async function trashConvos(
+    user: string,
+    selection: { conversationIds: string[] } | { all: true },
+    options: { exclude?: string[]; now?: Date } = {},
+  ) {
+    const Conversation = mongoose.models.Conversation as Model<IConversation>;
+    const filters: FilterQuery<IConversation>[] = [trashableFilter(user)];
+    if ('conversationIds' in selection) {
+      if (selection.conversationIds.length === 0) {
+        return { trashedCount: 0, conversationIds: [] };
+      }
+      filters.push({ conversationId: { $in: selection.conversationIds } });
+    }
+    if (options.exclude?.length) {
+      filters.push({ conversationId: { $nin: options.exclude } });
+    }
+    const filter = { $and: filters } as FilterQuery<IConversation>;
+    const ids = (await Conversation.distinct('conversationId', filter)) as string[];
+    if (ids.length === 0) {
+      return { trashedCount: 0, conversationIds: [] };
+    }
+    const result = await Conversation.updateMany(
+      { user, conversationId: { $in: ids }, trashedAt: null },
+      { $set: { trashedAt: options.now ?? new Date() } },
+      { timestamps: false },
+    );
+    await refreshProjectsOf(user, ids);
+    return { trashedCount: result.modifiedCount ?? 0, conversationIds: ids };
+  }
+
+  async function restoreConvos(user: string, conversationIds: string[]) {
+    const Conversation = mongoose.models.Conversation as Model<IConversation>;
+    if (conversationIds.length === 0) {
+      return { restoredCount: 0, conversationIds: [] };
+    }
+    const filter = {
+      user,
+      conversationId: { $in: conversationIds },
+      trashedAt: { $ne: null },
+    } as FilterQuery<IConversation>;
+    const ids = (await Conversation.distinct('conversationId', filter)) as string[];
+    if (ids.length === 0) {
+      return { restoredCount: 0, conversationIds: [] };
+    }
+    const result = await Conversation.updateMany(
+      { user, conversationId: { $in: ids }, trashedAt: { $ne: null } },
+      { $unset: { trashedAt: 1 } },
+      { timestamps: false },
+    );
+    await refreshProjectsOf(user, ids);
+    return { restoredCount: result.modifiedCount ?? 0, conversationIds: ids };
+  }
+
+  async function getTrashedConvos(user: string, limit = 500): Promise<TrashedConversation[]> {
+    const Conversation = mongoose.models.Conversation as Model<IConversation>;
+    return Conversation.find({
+      $and: [{ user, trashedAt: { $ne: null } }, getHumanConversationFilter()],
+    } as FilterQuery<IConversation>)
+      .select('conversationId title endpoint model trashedAt updatedAt createdAt -_id')
+      .sort({ trashedAt: -1 })
+      .limit(limit)
+      .lean<TrashedConversation[]>();
+  }
+
+  async function getTrashedConvoIds(user: string, conversationIds?: string[]) {
+    const Conversation = mongoose.models.Conversation as Model<IConversation>;
+    const filter: FilterQuery<IConversation> = { user, trashedAt: { $ne: null } };
+    if (conversationIds != null) {
+      filter.conversationId = { $in: conversationIds };
+    }
+    return (await Conversation.distinct('conversationId', filter)) as string[];
+  }
+
+  /** Callers run this as system: the purge spans every tenant and then acts in each one's. */
+  async function getExpiredTrash(cutoff: Date, limit = 200) {
+    const Conversation = mongoose.models.Conversation as Model<IConversation>;
+    return Conversation.find({ trashedAt: { $ne: null, $lte: cutoff } })
+      .select('user tenantId conversationId -_id')
+      .sort({ trashedAt: 1 })
+      .limit(limit)
+      .lean<Array<Pick<IConversation, 'user' | 'tenantId' | 'conversationId'>>>();
+  }
+
   return {
     getConvoFiles,
     searchConversation,
@@ -6113,5 +6242,10 @@ export function createConversationMethods(
     stampConvoLastResponse,
     deleteConvos,
     archiveAllConvos,
+    trashConvos,
+    restoreConvos,
+    getTrashedConvos,
+    getTrashedConvoIds,
+    getExpiredTrash,
   };
 }

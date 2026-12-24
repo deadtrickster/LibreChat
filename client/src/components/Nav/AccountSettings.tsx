@@ -13,8 +13,11 @@ import {
   LogOut,
   Scale,
   ShieldCheck,
+  Trash2,
   Users,
 } from 'lucide-react';
+import { ArchivedChatsModal } from '~/components/Nav/SettingsTabs/General/ArchivedChatsModal';
+import { TrashModal } from '~/components/Nav/SettingsTabs/Data/TrashModal';
 import { filesDialogTriggerAtom, showFilesDialogAtom } from '~/store/filesDialog';
 import { useGetStartupConfig, useSocialEnabled } from '~/data-provider';
 import useDirection, { inlineSide } from '~/hooks/Nav/useDirection';
@@ -112,6 +115,7 @@ function AccountSettings({ collapsed = false }: { collapsed?: boolean }) {
   const setFilesDialogTrigger = useSetAtom(filesDialogTriggerAtom);
   const setShowShortcutsDialog = useSetRecoilState(store.showShortcutsDialog);
   const [showArchived, setShowArchived] = useState(false);
+  const [showTrash, setShowTrash] = useState(false);
   const socialEnabled = useSocialEnabled();
   const navigate = useNavigate();
   const accountSettingsButtonRef = useRef<HTMLButtonElement>(null);
@@ -149,28 +153,28 @@ function AccountSettings({ collapsed = false }: { collapsed?: boolean }) {
           translate: collapsed ? `${railSide === 'right' ? 4 : -4}px 0` : '0 -4px',
         }}
       >
-        {/* A menu may only hold items and groups of them, so the email names the group. */}
-        <Menu.MenuGroup className="flex min-w-0 shrink-0 flex-col">
-          <TooltipAnchor
-            description={accountEmail}
-            side="top"
-            focusable={false}
-            render={
-              <Menu.MenuGroupLabel
-                dir={trimmedEmail ? 'ltr' : undefined}
-                className="text-text-secondary ms-3 me-2 min-w-0 cursor-default truncate py-2 text-sm rtl:text-right"
-              >
-                {accountEmail}
-              </Menu.MenuGroupLabel>
-            }
-          />
-          <Menu.MenuSeparator className="bg-surface-hover -mx-1 my-1 h-px border-0" />
-          <HelpSubmenu
-            helpAndFaqURL={startupConfig?.helpAndFaqURL}
-            termsOfServiceURL={termsOfServiceUrl}
-            privacyPolicyURL={privacyPolicyUrl}
-            onShowShortcuts={() => setShowShortcutsDialog(true)}
-          />
+        <div className="text-text-secondary ms-3 me-2 py-2 text-sm" role="note">
+          {user?.email ?? localize('com_nav_user')}
+        </div>
+        <Menu.MenuSeparator className="bg-surface-hover -mx-1 my-1 h-px border-0" />
+        <HelpSubmenu
+          helpAndFaqURL={startupConfig?.helpAndFaqURL}
+          termsOfServiceURL={termsOfServiceUrl}
+          privacyPolicyURL={privacyPolicyUrl}
+          onShowShortcuts={() => setShowShortcutsDialog(true)}
+        />
+        <Menu.MenuItem onClick={() => setShowArchived(true)} className="select-item text-sm">
+          <Archive className="icon-md" aria-hidden="true" />
+          {localize('com_nav_archived_chats')}
+        </Menu.MenuItem>
+        <Menu.MenuItem
+          onClick={() => setShowTrash(true)}
+          className="select-item text-sm"
+          data-testid="nav-trash"
+        >
+          <Trash2 className="icon-md" aria-hidden="true" />
+          {localize('com_nav_trash')}
+        </Menu.MenuItem>
 
         <Menu.MenuItem
           onClick={() => {
@@ -210,6 +214,20 @@ function AccountSettings({ collapsed = false }: { collapsed?: boolean }) {
           {localize('com_nav_log_out')}
         </Menu.MenuItem>
       </Menu.Menu>
+      {showTrash && (
+        <TrashModal
+          open={showTrash}
+          onOpenChange={setShowTrash}
+          triggerRef={accountSettingsButtonRef}
+        />
+      )}
+      {showArchived && (
+        <ArchivedChatsModal
+          open={showArchived}
+          onOpenChange={setShowArchived}
+          triggerRef={accountSettingsButtonRef}
+        />
+      )}
     </Menu.MenuProvider>
   );
 }
