@@ -399,7 +399,7 @@ export function ErrorAction({
       type="button"
       size="sm"
       variant={variant}
-      className="rounded-md"
+      className="rounded-md max-md:min-h-10"
       onClick={onClick}
       disabled={disabled}
     >
