@@ -1581,6 +1581,20 @@ def is_follow_request(body):
     return isinstance(marker, dict) and marker.get("follow") is True
 
 
+# `e2e-prose-notes`: a reply an older fork stored with the harness's rows joined in as prose.
+PROSE_NOTES_SPILL = "/home/alex/.cache/letibot/gc/box1.home.example/s-1797541287947235456/tmp/spill"
+PROSE_NOTES_REPLY = "\n\n".join([
+    "Nothing pending.",
+    f"[monitor] beyond the ask: wrote {PROSE_NOTES_SPILL}/touch-image-test.js outside the worktree; "
+    f"added a skip to {PROSE_NOTES_SPILL}/touch-image-area.js; added a skip to "
+    f"{PROSE_NOTES_SPILL}/old-layout-test.js, and 3 more",
+    "#7471 [host] from letibot@staging (external) to all, evidence 535414944, announce\n"
+    "> stack 10 (535414944) deployed fleet-wide, head-api restarted. Seats: reconnect /mcp. "
+    "TUI user-story fixes, head-api `held` + board answer route.",
+    "Nothing pending.",
+])
+
+
 def follow_chunks(model, text):
     """`completion-follow-*.sse`: one content delta, then `stop`. `[DONE]` is the writer's."""
     cid = "chatcmpl-" + uuid.uuid4().hex[:12]
@@ -2406,6 +2420,62 @@ def set_notice(model, level, kind, text, since_ms=None):
     with STATUS_LOCK:
         HEAD_NOTICES[model] = json.loads(fence.split("\n")[1])
     return fence
+
+
+# head-api stack 11's notice facts (`of`, `messages`), from the shapes the daemon writes. A seeded
+# row that sets `"of": null` plays an older head-api: the key is left off and nothing is added.
+ROOM_LINE = re.compile(r"^#(\d+) \[([A-Za-z0-9/_-]+)\]\s*(.*)$")
+
+
+def room_message_parts(piece):
+    lines = piece.split("\n")
+    head = ROOM_LINE.match(lines[0])
+    if not head:
+        return None
+    after = head.group(3)
+    sender = after[5:].split(" ", 1)[0] if after.startswith("from ") else ""
+    body = [l[2:] if l.startswith("> ") else l[1:] if l.startswith(">") else l for l in lines[1:]]
+    return {"room": head.group(2), "from": sender or None, "seq": int(head.group(1)), "text": "\n".join(body)}
+
+
+def notice_sort(text):
+    if ROOM_LINE.match(text.split("\n", 1)[0]):
+        return "room"
+    tag = re.match(r"^\[([a-z ]+)\]", text)
+    if tag:
+        return tag.group(1)
+    if text.startswith("message from your parent session `"):
+        return "parent"
+    if text.startswith("message from session `"):
+        return "session"
+    return "other"
+
+
+def notice_room_messages(text):
+    groups, open_digest = [], False
+    for piece in text.split("\n\n"):
+        parts = room_message_parts(piece)
+        if parts:
+            groups.append(piece)
+            open_digest = parts["from"] is None
+        elif open_digest and not piece.startswith("[") and groups:
+            groups[-1] += "\n\n" + piece
+        else:
+            open_digest = False
+    return [room_message_parts(g) for g in groups]
+
+
+def history_item(row):
+    if row.get("role") != "notice" or "of" in row and row["of"] is None:
+        return {k: v for k, v in row.items() if k != "of"}
+    item = dict(row)
+    text = item.get("text", "")
+    item.setdefault("of", notice_sort(text))
+    if "messages" not in item:
+        messages = notice_room_messages(text)
+        if messages:
+            item["messages"] = messages
+    return item
 
 
 def head_status(model):
@@ -5290,7 +5360,7 @@ class Handler(BaseHTTPRequestHandler):
                 end = min(int(before[0]), len(items)) if before else len(items)
                 start = max(0, end - limit)
                 return self.send_json(
-                    {"items": items[start:end], "before": start if start > 0 else None, "total": len(items)}
+                    {"items": [history_item(r) for r in items[start:end]], "before": start if start > 0 else None, "total": len(items)}
                 )
             if tail == "modes":
                 with SESSION_LOCK:
@@ -5501,6 +5571,10 @@ class Handler(BaseHTTPRequestHandler):
                     live = live or model in HEAD_TURN_LIVE
                     HEAD_TURN_LIVE.discard(model)
                 return self.stream(follow_chunks(model, FOLLOW_TEXT if live else ""))
+            if path.startswith("/head") and "e2e-prose-notes" in last_user_text(body.get("messages")):
+                # A reply stored before the harness's rows were fences: the notes are its prose.
+                if body.get("stream"):
+                    return self.stream(follow_chunks(model, PROSE_NOTES_REPLY))
             if path.startswith("/head") and "e2e-mixed-turn" in last_user_text(body.get("messages")):
                 if body.get("stream"):
                     record_media(model, mixed_turn_content())

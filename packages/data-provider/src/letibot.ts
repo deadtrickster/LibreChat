@@ -373,6 +373,7 @@ function noticeContract(value: unknown): LetibotNotice | null {
       typeof value.since_ms === 'number' && Number.isFinite(value.since_ms) ? value.since_ms : 0,
     model: text(value.model),
     follow: noticeFollow(value.follow),
+    ...(text(value.label) ? { label: text(value.label) } : {}),
   };
 }
 
@@ -743,6 +744,8 @@ export type LetibotNotice = {
   model: string;
   /** The route a chat calls to pick the rest of a running turn up; null on every other notice. */
   follow: LetibotNoticeFollow | null;
+  /** Where a harness note came from (`#host · alex@box`); absent on every other notice. */
+  label?: string;
 };
 
 /** The line a stopped turn ends with. It is a notice, not prose: see `stoppedNotice`. */
@@ -780,6 +783,7 @@ export function noticePayload(notice: LetibotNotice, at?: number): NoticePayload
     ...(notice.kind ? { kind: notice.kind } : {}),
     ...(sinceMs != null ? { sinceMs } : {}),
     ...(notice.model ? { model: notice.model } : {}),
+    ...(notice.label ? { label: notice.label } : {}),
   };
 }
 

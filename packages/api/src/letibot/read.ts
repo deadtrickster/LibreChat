@@ -3,9 +3,10 @@
  * text is normalised at the API boundary, with the same mapper the live stream uses. Nothing is
  * rewritten in the database; the browser is never handed a tool fence.
  */
-import { ContentTypes } from 'librechat-data-provider';
+import { ContentTypes, LETIBOT_ENDPOINT, normalizeEndpointName } from 'librechat-data-provider';
 import type { TMessageContentParts } from 'librechat-data-provider';
 import { mapLetibotContent } from './parts';
+import { proseNotes } from './notes';
 import type { LetibotMapperOptions } from './parts';
 
 /** The one substring that says a stored message predates the parts mapping. */
@@ -19,6 +20,8 @@ type ContentLike = {
 
 type MessageLike = {
   messageId?: string;
+  endpoint?: string;
+  isCreatedByUser?: boolean;
   text?: string;
   content?: ContentLike[] | null;
   [key: string]: unknown;
@@ -69,6 +72,40 @@ function mapPart(
 }
 
 /**
+ * A letibot reply stored before the harness's rows were fences: a relayed room message or a
+ * monitor note in its prose becomes a note fence, so it is drawn as one. Only a letibot reply.
+ */
+function withProseNotes<T extends MessageLike>(message: T): T {
+  if (
+    message.isCreatedByUser === true ||
+    normalizeEndpointName(message.endpoint ?? '') !== LETIBOT_ENDPOINT
+  ) {
+    return message;
+  }
+  let changed = false;
+  const lift = (text: string): string => {
+    const lifted = proseNotes(text);
+    if (lifted == null) {
+      return text;
+    }
+    changed = true;
+    return lifted;
+  };
+  const next: MessageLike = { ...message };
+  if (Array.isArray(message.content) && message.content.length > 0) {
+    next.content = message.content.map((part) =>
+      part?.type === ContentTypes.TEXT && typeof part.text === 'string'
+        ? { ...part, text: lift(part.text) }
+        : part,
+    );
+  }
+  if (typeof message.text === 'string') {
+    next.text = lift(message.text);
+  }
+  return changed ? (next as T) : message;
+}
+
+/**
  * One stored message, normalised: its fence-bearing text parts become tool_call parts (and the
  * prose around them) by the same mapping the live stream runs, and `message.text` is left as the
  * prose a person would read aloud. A message with no fence comes back as it went in.
@@ -80,6 +117,7 @@ export function normaliseLetibotMessage<T extends MessageLike>(
   if (!message || typeof message !== 'object') {
     return message;
   }
+  message = withProseNotes(message);
   const inContent = contentHasFence(message);
   if (!inContent && !textHasFence(message)) {
     return message;

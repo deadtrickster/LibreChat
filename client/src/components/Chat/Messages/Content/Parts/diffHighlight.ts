@@ -152,3 +152,50 @@ export function displayPath(
   const parts = path.split('/').filter(Boolean);
   return { text: parts.slice(-2).join('/'), outside: true };
 }
+
+/* An absolute path in prose: it starts the text or follows a space, quote or bracket. */
+const PROSE_PATH = /(^|[\s(`'"])(\/[^\s`'"()<>]+)/g;
+
+/**
+ * A path in a note as short as the diff headers name it: relative inside the worktree, else its
+ * parent folder and name after an ellipsis. A path of three parts or fewer stays whole.
+ */
+export function shortPath(path: string, workspace: string | undefined): string {
+  const shown = displayPath(path, workspace);
+  if (!shown.outside && shown.text !== path) {
+    return shown.text;
+  }
+  const parts = path.split('/').filter(Boolean);
+  return parts.length > 3 ? `…/${parts.slice(-2).join('/')}` : path;
+}
+
+/** The sentence cut into prose and absolute paths, a trailing stop kept with the prose. */
+export function pathPieces(text: string): { text: string; path: boolean }[] {
+  const out: { text: string; path: boolean }[] = [];
+  let at = 0;
+  for (const match of text.matchAll(PROSE_PATH)) {
+    const raw = match[2];
+    const tail = /[.,;:!?]+$/.exec(raw)?.[0] ?? '';
+    const path = tail ? raw.slice(0, -tail.length) : raw;
+    if (!path.includes('/', 1)) {
+      continue;
+    }
+    const start = (match.index ?? 0) + match[1].length;
+    if (start > at) {
+      out.push({ text: text.slice(at, start), path: false });
+    }
+    out.push({ text: path, path: true });
+    at = start + path.length;
+  }
+  if (at < text.length) {
+    out.push({ text: text.slice(at), path: false });
+  }
+  return out;
+}
+
+/** Every absolute path in a sentence, shortened by `shortPath`. */
+export function shortenPaths(text: string, workspace: string | undefined): string {
+  return pathPieces(text)
+    .map((piece) => (piece.path ? shortPath(piece.text, workspace) : piece.text))
+    .join('');
+}

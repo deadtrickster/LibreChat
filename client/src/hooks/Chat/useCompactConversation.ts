@@ -1,7 +1,12 @@
 import { useCallback, useEffect, useRef } from 'react';
 import { atom, useAtom } from 'jotai';
 import { useChatActions } from '@librechat/chat/react';
-import { Constants, isCompactedLeaf, isAssistantsEndpoint } from 'librechat-data-provider';
+import {
+  Constants,
+  LETIBOT_ENDPOINT,
+  isCompactedLeaf,
+  isAssistantsEndpoint,
+} from 'librechat-data-provider';
 import type { TMessage } from 'librechat-data-provider';
 import { useLatestMessageSelect } from '~/hooks/Messages/useLatestMessage';
 import { useChatContext } from '~/Providers/ChatContext';
@@ -22,10 +27,14 @@ const pickLeaf = (tail: TMessage | null): { messageId: string; compactable: bool
 
 /**
  * An Assistants thread lives on the provider, so a summary inserted into the
- * local history would compact nothing. Callers hide the action there.
+ * local history would compact nothing. Callers hide the action there. A letibot session keeps its
+ * own context too, and compacts it with its own `/compact`.
  */
 export const supportsCompaction = (endpoint?: string | null): boolean =>
-  endpoint != null && endpoint !== '' && !isAssistantsEndpoint(endpoint);
+  endpoint != null &&
+  endpoint !== '' &&
+  endpoint !== LETIBOT_ENDPOINT &&
+  !isAssistantsEndpoint(endpoint);
 
 /**
  * Manual context compaction. Submits a summarize-only turn hung off the

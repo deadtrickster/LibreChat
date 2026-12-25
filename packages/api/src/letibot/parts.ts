@@ -30,6 +30,7 @@ import type { ToolDiffLine, ToolDiffHunk, ToolEditDiff } from 'librechat-data-pr
 // `tool.ts` is the one declaration of the arguments shape; declaring it twice makes the barrel's
 // `export *` ambiguous.
 import type { LetibotToolArgs } from './tool';
+import { proseNotes } from './notes';
 
 /** Which chat this content belongs to: only a `letibot` chat carries fences. */
 export type LetibotBackend = 'native-agent' | 'letibot';
@@ -225,6 +226,7 @@ type NoticeContract = {
   text: string;
   since_ms: number;
   model: string;
+  label?: string;
 };
 type MediaItemContract = {
   id: string;
@@ -474,6 +476,7 @@ function noticeContract(value: unknown): NoticeContract | null {
     text: value.text.trim(),
     since_ms: count(value.since_ms),
     model: text(value.model),
+    ...(text(value.label) ? { label: text(value.label) } : {}),
   };
 }
 
@@ -665,6 +668,7 @@ function noticePart(notice: NoticeContract, receivedAt?: number): LetibotNoticeP
       ...(notice.kind ? { kind: notice.kind } : {}),
       ...(sinceMs != null ? { sinceMs } : {}),
       ...(notice.model ? { model: notice.model } : {}),
+      ...(notice.label ? { label: notice.label } : {}),
     },
   };
 }
@@ -788,6 +792,13 @@ function createTransform(options: LetibotMapperOptions) {
     }
     const body = open.lines.join('\n').trim();
     if (options.fences === 'tools') {
+      /* The stored-reply lifter labels a room line with its room and sender; the live line gets
+         the same fence, so a live reply and its reread draw one note. */
+      const lifted = proseNotes(body);
+      if (lifted != null && lifted.startsWith('```')) {
+        emitText(events, `${lifted}\n`);
+        return;
+      }
       const contract = {
         version: 1,
         level: 'info',
