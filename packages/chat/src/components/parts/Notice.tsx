@@ -76,6 +76,9 @@ const NOTE_CHIP: Readonly<Record<string, string>> = {
   transcript_note: 'com_ui_note',
 };
 
+/** Past this many characters a one-line note folds to two lines. */
+const LONG_NOTE_CHARS = 160;
+
 export function isTranscriptNote(kind?: string): boolean {
   return kind != null && Object.prototype.hasOwnProperty.call(NOTE_CHIP, kind);
 }
@@ -110,30 +113,38 @@ function TranscriptNote({
     'data-note': 'true',
   };
   const line = 'not-prose text-text-secondary my-1 w-full min-w-0 text-xs';
+  /* A path has no spaces to wrap at: it breaks anywhere rather than running past the column. */
+  const words = 'min-w-0 [overflow-wrap:anywhere]';
+  /* A long one-line note (a monitor finding full of paths) keeps two lines until it is opened. */
+  const long = rest === '' && head.length > LONG_NOTE_CHARS;
   // A delivered message keeps one line; its body opens on demand, so a digest stays compact.
-  if (rest === '') {
+  if (rest === '' && !long) {
     return (
       <div {...attrs} className={cn(line, 'flex items-baseline gap-2', className)}>
         {chip}
-        <span className="min-w-0 break-words">{head}</span>
+        <span className={words}>{head}</span>
       </div>
     );
   }
   return (
     <details {...attrs} className={cn(line, 'group/note', className)}>
-      <summary className="flex cursor-pointer list-none items-baseline gap-2 [&::-webkit-details-marker]:hidden">
+      <summary className="touch:min-h-10 flex cursor-pointer list-none items-baseline gap-2 [&::-webkit-details-marker]:hidden">
         {chip}
-        <span className="min-w-0 break-words">{head}</span>
+        <span className={cn(words, long && 'line-clamp-2 group-open/note:line-clamp-none')}>
+          {head}
+        </span>
         <span aria-hidden="true" className="shrink-0 group-open/note:rotate-90">
           ›
         </span>
       </summary>
-      <div
-        className="border-border-light ms-2 mt-1 border-s ps-2 break-words whitespace-pre-wrap"
-        data-testid="notice-body"
-      >
-        {rest}
-      </div>
+      {rest !== '' && (
+        <div
+          className="border-border-light ms-2 mt-1 border-s ps-2 [overflow-wrap:anywhere] whitespace-pre-wrap"
+          data-testid="notice-body"
+        >
+          {rest}
+        </div>
+      )}
     </details>
   );
 }
