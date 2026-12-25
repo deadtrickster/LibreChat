@@ -3,6 +3,8 @@ import { useLocalize } from '~/hooks';
 import { todoStatusLabel } from '~/components/Letibot/Board';
 import { Fold, SectionHeading, infraTitle } from '~/components/Letibot/Rooms/List';
 import type { LetibotSeat } from '~/data-provider/Letibot/seats';
+import { asRoomSeat, boardDetail, boardSections, operatorRows } from './model';
+import { rowWords, sortRows } from './rows';
 import { capabilityChip, capabilitySentence } from '~/data-provider/Letibot/capability';
 import SeatCapability from '../SeatCapability';
 
@@ -73,6 +75,9 @@ function SeatRow({
   /* A seat whose daemon reports no facts says nothing here, rather than "unknown". */
   const chip = seat.state === 'unknown' ? null : capabilityChip(seat, Date.now());
   const says = chip?.tone === 'warn' ? capabilitySentence(seat) : '';
+  /* The newest work first: questions, rows in progress, then the newest open rows. */
+  const preview = sortRows(rows ?? []).slice(0, 2);
+  const doing = (rows ?? []).filter((row) => row.status === 'in_progress').length;
   return (
     <li
       data-testid="letibot-seat-row"
@@ -110,7 +115,7 @@ function SeatRow({
             )}
           </span>
         )}
-        {seat.who !== '' && seat.who !== seat.name && (
+        {detail !== '' && detail !== says && !(chip != null && detail === seat.says) && (
           <span
             data-testid="letibot-seat-who"
             className="text-text-secondary block w-full truncate text-xs"
@@ -125,8 +130,9 @@ function SeatRow({
               className="text-text-secondary block text-xs tabular-nums"
             >
               {localize('com_ui_letibot_boards_rows', { count: rows.length })}
+              {doing > 0 && ` · ${localize('com_ui_letibot_board_doing_count', { count: doing })}`}
             </span>
-            {rows.slice(0, 2).map((row, index) => (
+            {preview.map((row, index) => (
               <span
                 key={`${row.content}-${index}`}
                 data-testid="letibot-seat-open-row"
@@ -136,7 +142,7 @@ function SeatRow({
                 <span aria-hidden="true" className="text-text-secondary">
                   ·{' '}
                 </span>
-                {row.content}
+                {rowWords(row.content).title}
                 <span className="text-text-secondary">
                   {' '}
                   · {todoStatusLabel(localize, row.status)}
