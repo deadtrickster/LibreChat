@@ -30,6 +30,7 @@ import ExportAndShareMenu from './ExportAndShareMenu';
 import ToolVerbosityButton from './ToolVerbosity';
 import SubagentThreadLink from './SubagentThreadLink';
 import ConversationTitle from './ConversationTitle';
+import BrandMark from '~/components/UnifiedSidebar/BrandMark';
 import { PullRequestChip } from './PullRequest';
 import BookmarkMenu from './Menus/BookmarkMenu';
 import { useChatContext } from '~/Providers';
@@ -41,8 +42,10 @@ import store from '~/store';
 
 const defaultInterface = getConfigDefaults().interface;
 
-/** The pane width under which the header folds into the phone's arrangement. */
-export const COMPACT_HEADER_WIDTH = 768;
+/** The pane width under which the header folds into the phone's arrangement. The wide one holds the
+ *  picker, the title, four session chips and four buttons: under 900px the chips were cut to a
+ *  letter each, as on a phone held sideways. */
+export const COMPACT_HEADER_WIDTH = 900;
 
 /**
  * Whether the header has less room than the wide arrangement gives it. The pane decides, not the
@@ -53,6 +56,9 @@ export const COMPACT_HEADER_WIDTH = 768;
 export function isCompactHeader(width: number, remScale = 1): boolean {
   return width > 0 && width < COMPACT_HEADER_WIDTH * remScale;
 }
+
+/** The header width under which the new-chat button folds into the overflow menu. */
+export const NARROW_HEADER_WIDTH = 380;
 
 /**
  * The pane width under which the model picker is capped (a container query on the pane, so a
@@ -67,10 +73,9 @@ const SELECTOR_WIDTH = {
   wide: 'max-w-[11rem] @4xl:max-w-[13rem] @5xl:max-w-[16rem] @7xl:max-w-xs',
 } as const;
 
-/** The session chips (drawer, model, mode, priority) share this much of the pane; none may shrink
- *  to a bare chevron. */
-const CHIPS_WIDTH =
-  'max-w-[18rem] @4xl:max-w-[22rem] @5xl:max-w-[28rem] @7xl:max-w-[34rem] [&>button]:min-w-[4rem]';
+/** The session chips (drawer, model, mode, priority) take their own width while the bar has room,
+ *  and give way with the title when it has not; none may shrink to a bare chevron. */
+const CHIPS_WIDTH = 'shrink [&>button]:min-w-[4rem]';
 
 /** Keep one DOM order while sharing the sidebar's scaled drawer breakpoint. */
 function Header({
@@ -91,6 +96,9 @@ function Header({
   /** The bar folds the controls a phone folds whenever the pane it sits in is too narrow to hold
    *  them — a tablet with the sidebar open is narrower than a phone's full-width header. */
   const compact = isSmallScreen || isCompactHeader(headerWidth, remScale);
+  /* Under this width the new-chat button moves into the overflow, so the title keeps a readable
+     measure beside the picker. */
+  const narrow = compact && headerWidth > 0 && headerWidth < NARROW_HEADER_WIDTH * remScale;
   const [hasShownCompactMenu, setHasShownCompactMenu] = useState(false);
   useEffect(() => {
     if (compact) setHasShownCompactMenu(true);
@@ -186,8 +194,10 @@ function Header({
       data-testid="chat-header"
       className="bg-surface-canvas text-text-primary absolute top-0 z-20 flex h-[3.25rem] w-full items-center gap-2 p-2 font-semibold"
     >
-      <div className={cn('flex-shrink-0 items-center', isSmallScreen ? 'flex' : 'hidden')}>
+      <div className={cn('flex-shrink-0 items-center gap-2', isSmallScreen ? 'flex' : 'hidden')}>
         <OpenSidebar testId="header-open-sidebar-button" />
+        {/* The mark on a phone's new chat, where the bar has room: an open chat's title needs it. */}
+        {isNewChat && <BrandMark className="size-7" testId="header-brand-mark" />}
       </div>
 
       <div
@@ -209,14 +219,14 @@ function Header({
           </div>
         )}
         {!isNewChat && parentConversationId == null && routeConversationId && (
-          <ConversationTitle conversationId={routeConversationId} />
+          <ConversationTitle conversationId={routeConversationId} twoLines={compact} />
         )}
         {/* What the letibot session actually runs. Its own control, because LibreChat's model
             picker beside it names the session, not the LLM or the mode behind it. */}
         {!readOnly && (
           <div
             data-testid="header-session-chips"
-            className={cn('flex min-w-0 shrink-0 items-center gap-2', !compact && CHIPS_WIDTH)}
+            className={cn('flex min-w-0 items-center gap-2', compact ? 'shrink-0' : CHIPS_WIDTH)}
           >
             <LetibotSessionChips
               endpoint={conversation?.endpoint}
@@ -256,7 +266,7 @@ function Header({
           />
         )}
         {showTemporaryChat && <TemporaryChatIndicator />}
-        {!isNewChat && <NewChat className={compact ? undefined : 'hidden'} />}
+        {!isNewChat && <NewChat className={compact && !narrow ? undefined : 'hidden'} />}
         {!isNewChat && parentConversationId == null && (
           <BackgroundTasksButton
             key={routeConversationId}
@@ -275,6 +285,9 @@ function Header({
             pullRequestConversationId={showPullRequest ? routeConversationId : undefined}
             endpoint={conversation?.endpoint}
             model={conversation?.model}
+            conversationId={routeConversationId}
+            isSubmitting={isSubmitting}
+            showNewChat={narrow && !isNewChat}
             className={compact ? undefined : 'hidden'}
           />
         )}

@@ -7,6 +7,7 @@ import {
   isUserInitiatedCompaction,
 } from 'librechat-data-provider';
 import {
+  cn,
   Button,
   EditIcon,
   MorphIcon,
@@ -416,7 +417,15 @@ const HoverButtons = ({
   const revealOnHover = !isLast && !playground;
 
   return (
-    <div className="group visible flex justify-center gap-0.5 self-end focus-within:outline-hidden max-md:flex-wrap lg:justify-start">
+    /* A row that wraps keeps its own edge: a prompt's actions under the bubble's end, an answer's
+       under its text, never a lone icon centred on a second line. The negative margin lines the
+       first icon up with the text rather than its touch target's edge. */
+    <div
+      className={cn(
+        'group visible flex gap-0.5 self-end focus-within:outline-hidden max-md:flex-wrap',
+        isCreatedByUser === true ? 'justify-end max-md:-me-2' : 'justify-start max-md:-ms-2',
+      )}
+    >
       {/* Text to Speech */}
       {!renderPlaygroundGap && !error && !isActiveStreamingMessage && speechText.length > 0 && (
         <MessageAudioSlot

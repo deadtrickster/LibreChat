@@ -202,17 +202,29 @@ const ImageView = ({
   const showSkeleton = hasDimensions && (!inView || !paintedUrls.has(absoluteImageUrl));
 
   return (
-    <div className={alignRight ? 'ms-auto' : undefined} data-testid="chat-image">
-      <div className="group relative w-full max-w-lg">
-        <button
-          ref={triggerRef}
-          type="button"
-          aria-label={`View ${altText} in dialog`}
-          aria-haspopup="dialog"
-          onClick={(event) => {
-            if (!selectable.onImageClick(event)) {
-              openGallery();
-            }
+    <div className={alignRight ? 'ms-auto' : undefined}>
+      <button
+        ref={triggerRef}
+        type="button"
+        aria-label={`View ${altText} in dialog`}
+        aria-haspopup="dialog"
+        onClick={openGallery}
+        className={cn(
+          'border-border-light text-text-secondary-alt relative mt-1 w-full max-w-lg cursor-pointer overflow-hidden rounded-lg border shadow-md transition-shadow',
+          /* An outline, not a ring: the ring shared the box-shadow with `shadow-md` and read as a
+             faint grey edge on a picture. */
+          'focus-visible:outline-text-primary focus:outline-hidden focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-solid',
+          className,
+        )}
+        style={heightStyle}
+      >
+        {showSkeleton && <Skeleton className="absolute inset-0" aria-hidden="true" />}
+        <img
+          alt={altText}
+          src={inView && src ? src : undefined}
+          onLoad={() => {
+            paintedUrls.add(absoluteImageUrl);
+            setPainted((count) => count + 1);
           }}
           className={cn(
             'border-border-light text-text-secondary-alt relative mt-1 w-full max-w-lg cursor-pointer overflow-hidden rounded-lg border shadow-md transition-shadow',

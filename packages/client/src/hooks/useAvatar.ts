@@ -28,7 +28,9 @@ const useAvatar = (user: AvatarUser | null | undefined): string => {
 
     const avatar = createAvatar(initials, {
       seed,
-      fontFamily: ['Verdana'],
+      /* The whole list goes into the SVG: a phone has no Verdana, and the bare name fell back to
+         a serif. */
+      fontFamily: ['Verdana', 'Helvetica', 'Arial', 'sans-serif'],
       fontSize: 36,
       backgroundType: ['solid'],
       backgroundColor: [

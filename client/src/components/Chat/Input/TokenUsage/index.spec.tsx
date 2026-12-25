@@ -103,7 +103,18 @@ describe('TokenUsage gauge', () => {
     localStorage.clear();
   });
 
-  it('keeps the totals disclosure choice across remounts', async () => {
+  it('writes the share of the window beside the ring, so it does not read as a spinner', () => {
+    mockStartupConfig.mockReturnValue(config());
+    mockTokenUsage.mockReturnValue(usage(83_200));
+    render(
+      <Provider store={createStore()}>
+        <TokenUsage index={0} conversation={conversation} isSubmitting={false} />
+      </Provider>,
+    );
+    expect(screen.getByTestId('token-usage-value')).toHaveTextContent('42%');
+  });
+
+  it('keeps the expanded breakdown choice across remounts', async () => {
     localStorage.clear();
     mockTokenUsage.mockReturnValue({ usedTokens: 83200, maxTokens: 200000, percent: 41.6 });
     const tree = () => (

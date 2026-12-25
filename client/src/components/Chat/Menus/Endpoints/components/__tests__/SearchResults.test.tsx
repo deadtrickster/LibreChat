@@ -87,6 +87,32 @@ jest.mock('../VirtualizedModelList', () => {
   };
 });
 
+/* The spec row is the unsearched list's own component; its pin is tested there. */
+jest.mock('../ModelSpecItem', () => {
+  const React = jest.requireActual<typeof import('react')>('react');
+  return {
+    ModelSpecItem: ({
+      spec,
+      posInSet,
+      setSize,
+    }: {
+      spec: TModelSpec;
+      posInSet?: number;
+      setSize?: number;
+    }) =>
+      React.createElement(
+        'div',
+        {
+          role: 'menuitem',
+          'data-testid': `spec-${spec.name}`,
+          'aria-posinset': posInSet,
+          'aria-setsize': setSize,
+        },
+        spec.label,
+      ),
+  };
+});
+
 jest.mock('../SpecIcon', () => {
   const React = jest.requireActual<typeof import('react')>('react');
   return {
@@ -297,6 +323,37 @@ describe('SearchResults', () => {
     expect(screen.getByRole('menuitem', { name: 'agent-other-1' })).toHaveAttribute(
       'aria-posinset',
       '104',
+    );
+  });
+
+  it('lists an agent once when a spec already offers it', () => {
+    mockSelectedValues = { endpoint: '', model: '', modelSpec: '' };
+    const spec = {
+      name: 'mock-assistant',
+      label: 'Mock Assistant',
+      preset: { endpoint: 'agents', agent_id: 'agent-1' },
+    } as TModelSpec;
+    render(
+      <SearchResults
+        results={[
+          spec,
+          {
+            ...agentsMarketplaceEndpoint,
+            showMarketplace: false,
+            models: [{ name: 'agent-1' }, { name: 'agent-2' }],
+            agentNames: { 'agent-1': 'Mock Assistant', 'agent-2': 'Mock Helper' },
+          },
+        ]}
+        localize={localize}
+        searchValue="mock"
+      />,
+    );
+
+    expect(screen.getAllByText('Mock Assistant')).toHaveLength(1);
+    expect(screen.getByTestId('spec-mock-assistant')).toHaveAttribute('aria-setsize', '2');
+    expect(screen.getByRole('menuitem', { name: /Mock Helper/ })).toHaveAttribute(
+      'aria-posinset',
+      '2',
     );
   });
 

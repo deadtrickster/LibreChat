@@ -41,7 +41,9 @@ function Switcher({
       links.map((link) => ({
         id: `nav-panel-${link.id}`,
         label: localize(link.title),
+        /* One panel shows at a time: a radio choice, not a set of checkboxes. */
         ariaChecked: link.id === activeId,
+        ariaRole: 'menuitemradio',
         className: link.id === activeId ? 'bg-surface-nav-selected' : undefined,
         icon: (
           <span className="text-text-primary flex" aria-hidden="true">

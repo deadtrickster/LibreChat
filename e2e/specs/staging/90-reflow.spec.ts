@@ -469,10 +469,33 @@ async function setToolExpanded(page: Page, expanded: boolean) {
   if (expanded) {
     await expect(output).toBeVisible();
   } else {
+    /* The phone overflow opens the levels in place, from one Tool detail row. */
     await page.getByTestId('header-overflow-menu').click();
+    await page.getByTestId('header-section-detail').click();
   }
   await expect(page.getByRole('menuitemradio', { name: /Detailed/ })).toBeVisible();
 }
+
+/**
+ * The session's controls as a person reaches them: the phone's one overflow menu, opened at its top
+ * list or at one of its sections, or on a wide header the mode chip's own menu.
+ */
+async function openOverflow(page: Page, section: 'mode' | 'commands' | null) {
+  const overflow = page.getByTestId('header-overflow-menu');
+  if (await overflow.isVisible().catch(() => false)) {
+    await overflow.click();
+    if (section != null) {
+      await page.getByTestId(`header-section-${section}`).click();
+      await expect(page.getByTestId('header-section-back')).toBeFocused();
+    }
+  } else {
+    await page.getByTestId('letibot-mode-chip').click();
+  }
+  await expect(shownMenu(page)).toBeVisible();
+}
+
+/** The menu on screen: closed menus stay mounted, hidden, after it in the page. */
+const shownMenu = (page: Page) => page.locator('[role="menu"]:visible').last();
 
 /** Open (or close) the one tool row's panel; the shared row's button toggles it. */
 async function setToolExpanded(page: Page, expanded: boolean) {
@@ -950,7 +973,7 @@ async function openRoomsPanel(page: Page) {
   } else {
     await page.getByTestId('header-open-sidebar-button').click();
     await page.getByTestId('panel-switcher-button').click();
-    const item = page.locator('[role^="menuitem"]', { hasText: 'letibot rooms' });
+    const item = page.locator('[role^="menuitem"]', { hasText: 'Rooms' });
     await expect(item).toBeVisible();
     if (!(await panel.isVisible().catch(() => false))) {
       await item.click();
@@ -1309,7 +1332,10 @@ async function readFailedChips(page: Page) {
     await expect(
       page.getByRole('menuitem', { name: 'Model: The model list could not be read' }),
     ).toBeVisible();
+    await page.getByTestId('header-section-mode').click();
     await expect(page.getByRole('menuitem', { name: 'The mode could not be read' })).toBeVisible();
+    /* The surface checked is the top list, where the model failure is said. */
+    await page.getByTestId('header-section-back').click();
     return;
   }
   for (const [chip, word, sentence] of [
@@ -1347,7 +1373,10 @@ async function readSessionControls(page: Page, named: string) {
     await expect(modelChip, 'a folded header has no model chip of its own').toHaveCount(0);
     await expect(modeChip, 'nor a mode chip').toHaveCount(0);
     await page.getByTestId('header-overflow-menu').click();
+    await expect(page.getByTestId('header-section-mode')).toContainText('Default');
+    await page.getByTestId('header-section-mode').click();
     await expect(page.getByTestId('letibot-mode-default')).toHaveAttribute('aria-checked', 'true');
+    await page.getByTestId('header-section-back').click();
     /* One row names the model and opens the picker; the list is not poured into the overflow. */
     const modelRow = page.getByTestId('letibot-model-open');
     await expect(modelRow).toContainText('DeepSeek V4.1 Flash');
@@ -1842,6 +1871,30 @@ const FEATURES: Feature[] = [
     surface: (page) => page.getByRole('menuitemradio', { name: /Detailed/ }).locator('..'),
     layers: chatLayers,
     // A menu is walked with the arrow keys, not Tab.
+    focus: false,
+  },
+  {
+    /* The phone overflow on a session chat: one row per group, the choices one tap in. */
+    id: 'overflow-menu',
+    fold: true,
+    chat: 'line',
+    live: true,
+    cards: {},
+    arrange: (page) => openOverflow(page, null),
+    surface: shownMenu,
+    layers: chatLayers,
+    focus: false,
+  },
+  {
+    /* The mode section: each point with what it lets through, in full. */
+    id: 'overflow-mode',
+    fold: true,
+    chat: 'line',
+    live: true,
+    cards: {},
+    arrange: (page) => openOverflow(page, 'mode'),
+    surface: shownMenu,
+    layers: chatLayers,
     focus: false,
   },
   {
@@ -2432,6 +2485,9 @@ const FEATURES: Feature[] = [
         .then(() => false)
         .catch(() => true);
       await (folded ? page.getByTestId('header-overflow-menu') : chip).click();
+      if (folded) {
+        await page.getByTestId('header-section-priority').click();
+      }
       await expect(page.locator('#letibot-priority-background')).toBeVisible();
     },
     surface: (page) =>
