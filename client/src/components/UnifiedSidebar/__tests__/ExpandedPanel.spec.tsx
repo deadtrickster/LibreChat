@@ -225,6 +225,27 @@ describe('ExpandedPanel', () => {
     });
   });
 
+  describe('the rail foot', () => {
+    const size = (scroll: number, client: number) => [
+      jest.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(scroll),
+      jest.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(client),
+    ];
+
+    it('fades the entries under it while the rail holds more below', () => {
+      const spies = size(900, 500);
+      renderPanel();
+      expect(screen.getByTestId('rail-foot')).toHaveAttribute('data-more', 'true');
+      spies.forEach((spy) => spy.mockRestore());
+    });
+
+    it('draws no fade when every entry is in view', () => {
+      const spies = size(500, 500);
+      renderPanel();
+      expect(screen.getByTestId('rail-foot')).not.toHaveAttribute('data-more');
+      spies.forEach((spy) => spy.mockRestore());
+    });
+  });
+
   describe('sidebar toggle button', () => {
     it('keeps focus on the toggle when the labels flip and it changes place', () => {
       const props = {

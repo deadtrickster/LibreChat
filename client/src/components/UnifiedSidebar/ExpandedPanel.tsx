@@ -1,4 +1,4 @@
-import { memo, useCallback, Suspense } from 'react';
+import { memo, useCallback, useLayoutEffect, useRef, useState, Suspense } from 'react';
 import { SquarePen, Type } from 'lucide-react';
 import { useRecoilState } from 'recoil';
 import { useLocation } from 'react-router-dom';
@@ -210,6 +210,29 @@ const NavIconButton = memo(function NavIconButton({
 });
 
 /** Shows or hides the word under every rail icon; the choice is kept per device. */
+/** Whether a scroller holds more below what it shows, read on scroll and on any resize. */
+function useMoreBelow(ref: React.RefObject<HTMLElement>) {
+  const [below, setBelow] = useState(false);
+  const check = useCallback(() => {
+    const el = ref.current;
+    if (el != null) {
+      setBelow(el.scrollHeight - el.clientHeight - el.scrollTop > 1);
+    }
+  }, [ref]);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    check();
+    if (el == null || typeof ResizeObserver === 'undefined') {
+      return;
+    }
+    const observer = new ResizeObserver(check);
+    observer.observe(el);
+    Array.from(el.children).forEach((child) => observer.observe(child));
+    return () => observer.disconnect();
+  }, [ref, check]);
+  return { below, check };
+}
+
 const LabelsToggle = memo(function LabelsToggle({
   labelled,
   onToggle,
@@ -326,9 +349,13 @@ function ExpandedPanel({
   const [labelled, setLabelled] = useRecoilState(store.railLabels);
   const toggleText = localize(toggleLabel);
   const togglePeek = useLongPressLabel(toggleText, tooltipSide);
+  const railRef = useRef<HTMLDivElement>(null);
+  const more = useMoreBelow(railRef);
 
   return (
     <div
+      ref={railRef}
+      onScroll={more.check}
       data-testid="nav-rail"
       data-labelled={labelled ? '' : undefined}
       className={cn(
@@ -430,7 +457,13 @@ function ExpandedPanel({
           reach on a short screen; the entries scroll away under its top edge. */}
       <div
         data-testid="rail-foot"
-        className="bg-surface-sidebar border-border-inset sticky -bottom-2 mt-auto flex flex-col items-center gap-2 self-stretch border-t pt-2 pb-2"
+        data-more={more.below || undefined}
+        className={cn(
+          'bg-surface-sidebar border-border-inset sticky -bottom-2 mt-auto flex flex-col items-center gap-2 self-stretch border-t pt-2 pb-2',
+          /* Entries scrolled under the foot fade out above it rather than end in a cut sliver. */
+          more.below &&
+            'before:from-surface-sidebar before:pointer-events-none before:absolute before:inset-x-0 before:-top-7 before:h-7 before:bg-linear-to-t before:to-transparent',
+        )}
       >
         <LabelsToggle labelled={labelled} onToggle={() => setLabelled(!labelled)} />
         <Suspense fallback={<Skeleton className="h-9 w-9 rounded-lg" />}>
