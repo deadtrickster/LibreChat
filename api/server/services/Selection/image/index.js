@@ -14,6 +14,7 @@ const {
 } = require('librechat-data-provider');
 const { compositeThroughMask } = require('./composite');
 const { createImageEditor, ImageEditorError } = require('./editor');
+const { segment, checkRequest, SegmentRequestError } = require('./segmenter');
 
 const BLOBS = 'selectionblobs';
 const VERSIONS = 'imageversions';
@@ -463,6 +464,9 @@ module.exports = {
   createImageEditor,
   ImageEditorError,
   ImageSelectionError,
+  segment,
+  checkSegmentRequest: checkRequest,
+  SegmentRequestError,
   BLOBS,
   VERSIONS,
 };
