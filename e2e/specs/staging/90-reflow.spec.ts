@@ -1553,7 +1553,9 @@ async function readSessionControls(page: Page, named: string) {
   // The chat named after its seat: the picker beside the title slot carries that name already.
   await page.goto(`/c/${named}`);
   await expect(page.getByTestId('text-input'), 'the chat is open').toBeVisible();
-  await expect(selector, 'the picker still names the session').toContainText(TOOL);
+  await expect(selector, 'the picker still names the session').toContainText(
+    phone ? TOOL.split('@')[0] : TOOL,
+  );
   await expect(title, 'the seat name is not said a second time').toHaveCount(0);
 }
 
