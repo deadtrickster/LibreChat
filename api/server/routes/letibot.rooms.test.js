@@ -42,6 +42,24 @@ app.use('/api/letibot', letibot);
 const fetchMock = jest.fn();
 const realFetch = global.fetch;
 
+/** A post head-api answers with `seq`, then the read-back that finds the operator's `text`. */
+function headSays(seq, text) {
+  fetchMock
+    .mockImplementationOnce(() =>
+      Promise.resolve({ status: 201, json: () => Promise.resolve({ seq }) }),
+    )
+    .mockImplementationOnce(() =>
+      Promise.resolve({
+        status: 200,
+        json: () =>
+          Promise.resolve({
+            messages: [{ ...LINE, seq, author: 'operator', kind: 'operator', text }],
+            last_seq: seq,
+          }),
+      }),
+    );
+}
+
 function headAnswers(status, body) {
   fetchMock.mockImplementation(() =>
     Promise.resolve({ status, json: () => Promise.resolve(body) }),
@@ -306,7 +324,7 @@ describe('GET /api/letibot/rooms/{room}/messages', () => {
 describe('POST /api/letibot/rooms/{room}/messages', () => {
   test('says the line as the operator and answers 201 with the seq the room gave it', async () => {
     await storeKey();
-    headAnswers(201, { seq: 2 });
+    headSays(2, 'a seat says hello');
     const res = await request(app)
       .post(postUrl())
       .send({ endpoint: ENDPOINT, text: 'a seat says hello' })
@@ -320,7 +338,7 @@ describe('POST /api/letibot/rooms/{room}/messages', () => {
 
   test('carries the seat, thread and kind the body names', async () => {
     await storeKey();
-    headAnswers(201, { seq: 3 });
+    headSays(3, 'look');
     await request(app)
       .post(postUrl('project%2Fa156c9c34c8e'))
       .send({ endpoint: ENDPOINT, text: 'look', to: 'alex@box1', thread: 12, kind: 'fyi' })
@@ -344,6 +362,16 @@ describe('POST /api/letibot/rooms/{room}/messages', () => {
     expect(res.body).toEqual({ error: TOO_LONG });
   });
 
+  test('a seq the room holds for another line is a 502 the client shows, not a 201', async () => {
+    await storeKey();
+    headSays(7646, 'an earlier line');
+    const res = await request(app)
+      .post(postUrl('dm'))
+      .send({ endpoint: ENDPOINT, text: 'mjs files are not colored', to: 'alex@box1' })
+      .expect(502);
+    expect(res.body.error.code).toBe('room_unconfirmed');
+  });
+
   test('refuses an empty line before head-api is asked', async () => {
     await storeKey();
     const res = await request(app).post(postUrl()).send({ endpoint: ENDPOINT }).expect(400);
@@ -358,7 +386,7 @@ const PICTURE = { id: BLOB, mime: 'image/png', name: 'shot.png', bytes: 4, w: 2,
 describe('room pictures', () => {
   test('a line names its pictures, and a read keeps them on the line', async () => {
     await storeKey();
-    headAnswers(201, { seq: 4 });
+    headSays(4, `![shot.png](blob:${BLOB})`);
     await request(app)
       .post(postUrl('dm'))
       .send({
