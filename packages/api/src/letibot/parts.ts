@@ -779,7 +779,7 @@ function createTransform(options: LetibotMapperOptions) {
   let post: PostContext | null = null;
   let postLines: string[] = [];
   let fallback: { readable: boolean; lines: string[] } | null = null;
-  let note: { kind: string; lines: string[] } | null = null;
+  let note: { kind: string; lines: string[]; raw: string[] } | null = null;
 
   /* The note as the mode draws it: a notice part, or in `tools` mode the notice fence the client's
      reader already draws as a note, the same one a recovered turn's history row becomes. */
@@ -794,7 +794,7 @@ function createTransform(options: LetibotMapperOptions) {
     if (options.fences === 'tools') {
       /* The stored-reply lifter labels a room line with its room and sender; the live line gets
          the same fence, so a live reply and its reread draw one note. */
-      const lifted = proseNotes(body);
+      const lifted = proseNotes(open.raw.join('\n'));
       if (lifted != null && lifted.startsWith('```')) {
         emitText(events, `${lifted}\n`);
         return;
@@ -828,6 +828,7 @@ function createTransform(options: LetibotMapperOptions) {
     // A quote under a relayed line is its body; anything else ends the note.
     if (trimmed.startsWith('>')) {
       note?.lines.push(trimmed.replace(/^>\s?/, ''));
+      note?.raw.push(trimmed);
       return;
     }
     closeNote(events);
@@ -922,7 +923,7 @@ function createTransform(options: LetibotMapperOptions) {
     }
     const noteKind = harnessNoteKind(trimmed);
     if (noteKind !== null) {
-      note = { kind: noteKind, lines: [trimmed] };
+      note = { kind: noteKind, lines: [trimmed], raw: [trimmed] };
       phase = 'note';
       return;
     }
@@ -1085,7 +1086,7 @@ function createTransform(options: LetibotMapperOptions) {
     if (phase === 'prose') {
       const noteKind = harnessNoteKind(rest.trim());
       if (noteKind !== null) {
-        note = { kind: noteKind, lines: [rest.trim()] };
+        note = { kind: noteKind, lines: [rest.trim()], raw: [rest.trim()] };
         closeNote(events);
         return;
       }
