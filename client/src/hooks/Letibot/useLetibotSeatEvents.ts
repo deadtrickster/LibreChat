@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { SSE } from 'sse.js';
 import { request } from 'librechat-data-provider';
 import { useAuthContext } from '~/hooks/AuthContext';
@@ -59,6 +59,7 @@ export default function useLetibotSeatEvents(
   tokenRef.current = token;
   const eventRef = useRef(onEvent);
   eventRef.current = onEvent;
+  const [live, setLive] = useState(false);
 
   useEffect(() => {
     if (!enabled || endpoint === '' || !tokenRef.current) {
@@ -84,10 +85,12 @@ export default function useLetibotSeatEvents(
           eventRef.current(event);
         }
       };
+      source.addEventListener('open', () => setLive(true));
       source.addEventListener('message', deliver('message'));
       source.addEventListener('board', deliver('board'));
       source.addEventListener('error', async (e: MessageEvent & { responseCode?: number }) => {
         source?.close();
+        setLive(false);
         if (stopped || e.responseCode === 404) {
           return;
         }
@@ -112,6 +115,8 @@ export default function useLetibotSeatEvents(
       stopped = true;
       clearTimeout(retryTimer);
       source?.close();
+      setLive(false);
     };
   }, [enabled, endpoint]);
+  return live;
 }

@@ -1635,7 +1635,9 @@ router.get('/seats/:id/todos', requireJwtAuth, configMiddleware, async (req, res
     seatId: req.params.id,
     all: req.query.all,
   });
-  return result.ok ? res.json({ seat: result.seat, rows: result.rows }) : codedFailure(res, result);
+  return result.ok
+    ? res.json({ seat: result.seat, rows: result.rows, updated_ms: result.updatedMs })
+    : codedFailure(res, result);
 });
 
 /**
