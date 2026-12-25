@@ -23,6 +23,7 @@ const VIEWPORTS: [number, number][] = [
   [1440, 900],
   [1920, 1080],
   [844, 390],
+  [884, 1104],
 ];
 const THEMES = ['light', 'dark'] as const;
 
@@ -76,7 +77,16 @@ async function openCite(page: Page, cite: string) {
   }
 }
 
+async function libraryTab(page: Page, tab: 'books' | 'shares' | 'tools') {
+  const button = page.getByTestId(`library-tab-${tab}`);
+  if ((await button.getAttribute('aria-selected')) !== 'true') {
+    await button.click();
+  }
+  await expect(button).toHaveAttribute('aria-selected', 'true');
+}
+
 async function shareUntil(page: Page, url: string, status: string) {
+  await libraryTab(page, 'shares');
   await page.getByTestId('library-url').fill(url);
   await page.getByTestId('library-share-url').click();
   await expect(
@@ -152,6 +162,7 @@ test.describe('library', () => {
       await s.page.reload().catch(() => undefined);
       await s.context.setOffline(false);
       await s.page.goto('/library');
+      await libraryTab(s.page, 'shares');
       await expect(
         s.page.locator('[data-testid="library-share"][data-status="searchable"]'),
       ).toHaveCount(2, { timeout: 30_000 });
@@ -173,6 +184,7 @@ test.describe('library', () => {
     const s = await openAt(browser, 'alex', { width: 1280, height: 900 }, 'light');
     try {
       await s.page.goto('/library');
+      await libraryTab(s.page, 'shares');
       await s.page.getByTestId('library-file-input').setInputFiles({
         name: 'notes.txt',
         mimeType: 'text/plain',
@@ -191,6 +203,7 @@ test.describe('library', () => {
     const s = await openAt(browser, 'alex', { width: 1280, height: 900 }, 'light');
     try {
       await s.page.goto('/library');
+      await libraryTab(s.page, 'tools');
       await s.page.getByTestId('library-claim').fill('The students camped out for two weeks.');
       await s.page.getByTestId('library-check').click();
       const result = s.page.getByTestId('library-result');
@@ -201,6 +214,131 @@ test.describe('library', () => {
       await expect(result).toContainText('Students camped out for two weeks');
       await result.getByTestId('library-cite').click();
       await expect(s.page.getByTestId('library-box')).toHaveCount(6);
+    } finally {
+      await close(s);
+    }
+  });
+
+  test('browse: collections, books a page at a time, a collection without books', async ({
+    browser,
+  }) => {
+    const s = await openAt(browser, 'alex', { width: 1280, height: 900 }, 'light');
+    try {
+      await s.page.goto('/library');
+      await expect(s.page.getByTestId('library-tab-books')).toHaveAttribute(
+        'aria-selected',
+        'true',
+      );
+      const books = s.page.getByTestId('library-book');
+      await expect(books).toHaveCount(30);
+      await expect(s.page.getByTestId('library-books-count')).toHaveText('30 of 43');
+      await s.page.getByTestId('library-books-more').click();
+      await expect(books).toHaveCount(43);
+      await expect(s.page.getByTestId('library-books-more')).toHaveCount(0);
+      await expect(s.page.locator('[data-book="e2ebook"]')).toContainText('A. Writer');
+      await expect(s.page.locator('[data-book="e2ebook"]')).toContainText('~352 pages');
+      await expect(s.page.getByText('secret-licence-note')).toHaveCount(0);
+
+      await s.page.getByTestId('library-book-filter').fill('grapes');
+      await expect(books).toHaveCount(1);
+      await expect(books.first()).toContainText('The Fox and the Grapes');
+      await expect(books.first()).toContainText('1 page');
+      await s.page.getByTestId('library-book-filter').fill('');
+
+      await s.page.getByTestId('library-base').selectOption('stem-wiki');
+      await expect(s.page.getByTestId('library-base-about')).toContainText('encyclopedia');
+      await expect(s.page.getByTestId('library-books-empty')).toBeVisible();
+      await s.page.getByRole('button', { name: 'Search in stem-wiki' }).click();
+      await expect(s.page.getByTestId('library-search')).toBeFocused();
+      expect(s.errors).toEqual([]);
+    } finally {
+      await close(s);
+    }
+  });
+
+  test('search: excerpts with the words marked, one opens at its passage', async ({ browser }) => {
+    const s = await openAt(browser, 'alex', { width: 1280, height: 900 }, 'light');
+    try {
+      await s.page.goto('/library');
+      await s.page.getByTestId('library-search').fill('giraffe');
+      await s.page.getByTestId('library-search').press('Enter');
+      const hits = s.page.getByTestId('library-hit');
+      await expect(hits).toHaveCount(3);
+      const wiki = hits.filter({ hasText: 'Giraffe' }).first();
+      await expect(wiki.locator('mark').first()).toHaveText(/giraffe/i);
+      await expect(wiki.getByTestId('library-hit-text')).toContainText('4.3–5.7 m tall');
+      await expect(wiki.getByTestId('library-hit-text')).not.toContainText('Giraffe > Appearance');
+      await s.page
+        .locator('[data-testid="library-hit"][data-cite="e2ebook.12.p0123456789ab"]')
+        .getByTestId('library-hit-open')
+        .click();
+      await expect(viewer(s.page)).toBeVisible();
+      await expect(s.page.getByTestId('library-box')).toHaveCount(6);
+      await s.page.keyboard.press('Escape');
+
+      await s.page.getByTestId('library-search-clear').click();
+      await expect(s.page.getByTestId('library-tab-books')).toBeVisible();
+      await s.page.getByTestId('library-base').selectOption('kids');
+      await s.page.getByTestId('library-search').fill('giraffe');
+      await s.page.getByTestId('library-search-go').click();
+      await expect(hits).toHaveCount(1);
+      await s.page.getByTestId('library-search-everywhere').click();
+      await expect(hits).toHaveCount(3);
+
+      await s.page.getByTestId('library-search').fill('zebra');
+      await s.page.getByTestId('library-search').press('Enter');
+      await expect(s.page.getByTestId('library-no-hits')).toBeVisible();
+      expect(s.errors).toEqual([]);
+    } finally {
+      await close(s);
+    }
+  });
+
+  test("a kid's account sees kids' and all-ages books only, the same page otherwise", async ({
+    browser,
+  }) => {
+    const s = await openAt(browser, 'kid', { width: 390, height: 844 }, 'light');
+    try {
+      await s.page.goto('/library');
+      await expect(s.page.locator('[data-book="e2efox"]')).toBeVisible();
+      await expect(s.page.locator('[data-book="e2ebook"]')).toHaveCount(0);
+      await expect(s.page.getByTestId('library-books-count')).toHaveText('30 of 42');
+      await s.page.getByTestId('library-search').fill('giraffe');
+      await s.page.getByTestId('library-search').press('Enter');
+      await expect(s.page.getByTestId('library-hit')).toHaveCount(2);
+      await expect(
+        s.page.locator('[data-testid="library-hit"][data-cite="e2ebook.12.p0123456789ab"]'),
+      ).toHaveCount(0);
+      await s.page.getByTestId('library-search-clear').click();
+      for (const tab of ['shares', 'tools'] as const) {
+        await libraryTab(s.page, tab);
+      }
+      await expect(s.page.getByTestId('library-claim')).toBeVisible();
+    } finally {
+      await close(s);
+    }
+  });
+
+  test('a failed share is retried as a new share and can be removed', async ({ browser }) => {
+    await resetLibrary();
+    const s = await openAt(browser, 'alex', { width: 1280, height: 900 }, 'light');
+    try {
+      await s.page.goto('/library');
+      await shareUntil(s.page, 'https://example.org/fail-again.pdf', 'failed');
+      const row = s.page.getByTestId('library-share').first();
+      await row.getByTestId('library-share-retry').click();
+      await expect(s.page.getByTestId('library-share')).toHaveCount(1);
+      await expect(s.page.getByTestId('library-share').first()).not.toHaveAttribute(
+        'data-status',
+        'failed',
+        { timeout: 2_000 },
+      );
+      await expect(
+        s.page.locator('[data-testid="library-share"][data-status="failed"]'),
+      ).toHaveCount(1, { timeout: 30_000 });
+      await s.page.getByTestId('library-share-remove').click();
+      await expect(s.page.getByTestId('library-share')).toHaveCount(0);
+      await expect(s.page.getByTestId('library-no-shares')).toBeVisible();
     } finally {
       await close(s);
     }
@@ -257,6 +395,24 @@ const ROWS: Row[] = [
     },
   },
   {
+    id: 'library-browse',
+    arrange: async (s) => {
+      await s.page.goto('/library');
+      await expect(s.page.getByTestId('library-book')).toHaveCount(30);
+      return s.page.locator('main, [data-testid="app-pane"]').first();
+    },
+  },
+  {
+    id: 'library-search',
+    arrange: async (s) => {
+      await s.page.goto('/library');
+      await s.page.getByTestId('library-search').fill('giraffe');
+      await s.page.getByTestId('library-search').press('Enter');
+      await expect(s.page.getByTestId('library-hit')).toHaveCount(3);
+      return s.page.locator('main, [data-testid="app-pane"]').first();
+    },
+  },
+  {
     id: 'library-page',
     arrange: async (s) => {
       await resetLibrary();
@@ -267,6 +423,14 @@ const ROWS: Row[] = [
         'searchable',
       );
       await shareUntil(s.page, 'https://example.org/fail.pdf', 'failed');
+      return s.page.locator('main, [data-testid="app-pane"]').first();
+    },
+  },
+  {
+    id: 'library-tools',
+    arrange: async (s) => {
+      await s.page.goto('/library');
+      await libraryTab(s.page, 'tools');
       await s.page.getByTestId('library-claim').fill('The students camped out for two weeks.');
       await s.page.getByTestId('library-check').click();
       await expect(s.page.getByTestId('library-result')).toBeVisible();

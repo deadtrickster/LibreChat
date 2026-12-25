@@ -7,7 +7,15 @@ jest.mock('../api', () => ({
   shareJob: (...a: unknown[]) => mockShareJob(...a),
 }));
 
-import { __resetShareQueue, enqueueShare, flushShares, pendingShares } from '../shareQueue';
+import {
+  __resetShareQueue,
+  canRetry,
+  enqueueShare,
+  flushShares,
+  pendingShares,
+  removeShare,
+  retryShare,
+} from '../shareQueue';
 
 beforeEach(() => {
   __resetShareQueue();
@@ -65,4 +73,26 @@ test('a file goes out with its name and bytes', async () => {
   const id = await enqueueShare({ file });
   expect(mockShareFile).toHaveBeenCalledWith(file, 'paper.pdf', id);
   expect(pendingShares()).toBe(1);
+});
+
+test('a failed link goes again as a new share, and a removed one leaves the list', async () => {
+  mockShareUrl.mockResolvedValueOnce({
+    job: 'j0123456789abcd1',
+    status: 'failed',
+    summary: 'failed: no text found',
+    error: 'no text found',
+  });
+  const first = await enqueueShare({ url: 'https://example.org/x' });
+  expect(pendingShares()).toBe(0);
+
+  mockShareUrl.mockResolvedValueOnce({ job: 'j0123456789abcd2', status: 'parsing' });
+  const second = (await retryShare(first)) as string;
+  expect(second).not.toBe(first);
+  expect(mockShareUrl.mock.calls[1]).toEqual(['https://example.org/x', second]);
+  expect(pendingShares()).toBe(1);
+  expect(canRetry({ id: 'f', kind: 'file', status: 'failed', added: 0 })).toBe(false);
+
+  await removeShare(second);
+  expect(pendingShares()).toBe(0);
+  expect(await retryShare(second)).toBeNull();
 });

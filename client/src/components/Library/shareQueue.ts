@@ -177,6 +177,36 @@ export async function enqueueShare(share: { url?: string; file?: File }) {
   return item.id;
 }
 
+/** Off this device's list; the library keeps what it already has. */
+export async function removeShare(id: string) {
+  items = items.filter((i) => i.id !== id);
+  emit();
+  await persist((s) => s.delete(id));
+}
+
+/** Whether a failed share can go again: a link always, a file while its bytes are still here. */
+export const canRetry = (s: QueuedShare) =>
+  s.status === 'failed' && (s.kind === 'url' ? !!s.url : !!s.blob);
+
+/**
+ * A failed share goes again as a new share: its old client id names the failed job, which the
+ * library would hand back as it is.
+ */
+export async function retryShare(id: string) {
+  const old = items.find((i) => i.id === id);
+  if (!old || !canRetry(old)) {
+    return null;
+  }
+  await removeShare(id);
+  if (old.kind === 'url') {
+    return enqueueShare({ url: old.url });
+  }
+  const file = new File([old.blob as Blob], old.filename ?? 'file', {
+    type: (old.blob as Blob).type,
+  });
+  return enqueueShare({ file });
+}
+
 export const pendingShares = () => items.filter((i) => !FINAL.has(i.status)).length;
 
 const subscribe = (l: () => void) => {

@@ -1,4 +1,4 @@
-import { useQuery } from '@tanstack/react-query';
+import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { apiBaseUrl, request } from 'librechat-data-provider';
 import type { QueryObserverResult } from '@tanstack/react-query';
 import type { Verdict } from './remarkLibrary';
@@ -100,3 +100,75 @@ export const shareFile = async (file: Blob, filename: string, clientId: string) 
 };
 
 export const shareJob = (job: string) => request.get(`${base()}/job/${job}`) as Promise<ShareJob>;
+
+export type LibraryBase = { base: string; description: string; chunks: number; langs: string[] };
+
+export type LibraryBook = {
+  id: string;
+  title: string;
+  author?: string;
+  base?: string;
+  category?: string;
+  audience?: string;
+  format?: string;
+  lang?: string;
+  year?: number;
+  chars?: number;
+  sections?: number;
+};
+
+export type LibraryBooks = { total: number; offset: number; books: LibraryBook[] };
+
+export type LibraryHit = {
+  cite_id: string;
+  title: string;
+  section?: string;
+  base?: string;
+  book_id?: string;
+  page?: number;
+  lang?: string;
+  url?: string;
+  text: string;
+};
+
+const listOpts = { retry: false, staleTime: 5 * 60_000, refetchOnWindowFocus: false } as const;
+
+export const useLibraryBasesQuery = () =>
+  useQuery<{ bases: LibraryBase[] }>(
+    ['libraryBases'],
+    () => request.get(`${base()}/bases`) as Promise<{ bases: LibraryBase[] }>,
+    listOpts,
+  );
+
+export const useLibraryBooksQuery = (filter: { query: string; base: string }) =>
+  useInfiniteQuery<LibraryBooks>(
+    ['libraryBooks', filter.query, filter.base],
+    ({ pageParam = 0 }) => {
+      const q = new URLSearchParams({ offset: String(pageParam) });
+      if (filter.query) {
+        q.set('query', filter.query);
+      }
+      if (filter.base) {
+        q.set('base', filter.base);
+      }
+      return request.get(`${base()}/books?${q}`) as Promise<LibraryBooks>;
+    },
+    {
+      ...listOpts,
+      getNextPageParam: (last) => {
+        const next = last.offset + last.books.length;
+        return last.books.length > 0 && next < last.total ? next : undefined;
+      },
+    },
+  );
+
+export const useLibrarySearchQuery = (query: string, inBase: string) =>
+  useQuery<{ query: string; results: LibraryHit[] }>(
+    ['librarySearch', query, inBase],
+    () =>
+      request.post(`${base()}/search`, { query, base: inBase || undefined }) as Promise<{
+        query: string;
+        results: LibraryHit[];
+      }>,
+    { ...listOpts, enabled: query.length > 0 },
+  );
