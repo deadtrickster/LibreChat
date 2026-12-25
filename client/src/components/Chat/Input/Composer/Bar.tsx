@@ -376,9 +376,12 @@ function Bar({
     const modeMenu = menuModes.length > 0 ? <ChipModes modes={menuModes} /> : null;
     const activate = pinnedInactive ? (
       <IconButton
-        label={localize('com_ui_turn_on_var', { 0: entry.label })}
+        label={localize('com_ui_select_var', { 0: entry.label })}
         size="xs"
-        className="-mr-1"
+        /* A phone needs a 44px target. It grows toward the label only, since the remove
+           button sits flush on the other side; the padding keeps the glyph where it was
+           and the negative margins give the chip back the room, so nothing moves. */
+        className="-mr-1 max-md:-my-2.5 max-md:-ms-5 max-md:size-11 max-md:ps-5"
         onClick={entry.onSelect}
       >
         {/* Matches the chip's own `tone="surface"` text color: IconButton owns
@@ -402,13 +405,14 @@ function Bar({
           ) : undefined
         }
         onRemove={pinnedInactive ? entry.onUnpin : entry.onSelect}
-        /* A pinned tool's x takes it out of the composer; "Unpin" beside a pinnable chat read
-           as unpinning the chat. */
         removeLabel={
           pinnedInactive
-            ? localize('com_ui_remove_from_composer_var', { 0: entry.label })
+            ? localize('com_ui_unpin')
             : localize('com_ui_remove_var', { 0: entry.label })
         }
+        /* The same 44px on a phone, grown past the chip's end into the row's free space
+           rather than toward the select button flush beside it. */
+        removeClassName="max-md:-me-6 max-md:-my-2.5 max-md:pe-5 max-md:size-11"
         data-testid={`composer-active-${entry.itemType}`}
       />
     );
@@ -431,12 +435,10 @@ function Bar({
           above.length > 0 && !dictating ? 'grid-rows-[1fr]' : 'grid-rows-[0fr]',
         )}
       >
-        <div
-          className={cn(
-            'duration-theme-normal overflow-hidden transition-opacity ease-out motion-reduce:transition-none',
-            above.length > 0 && !dictating ? 'opacity-100' : 'opacity-0',
-          )}
-        >
+        {/* On a phone a chip's controls are 44px and stand 5px above its top edge. The clip
+            starts 5px higher so a finger reaches them, and the list pads that back out, so
+            the chip and the row under it stay where they were. */}
+        <div className="overflow-hidden max-md:-mt-[5px]">
           {/* Travels down as the row above closes over it, so the chips read as
               moving out of the way rather than being wiped from the bottom up. */}
           <div
@@ -444,7 +446,8 @@ function Bar({
             aria-label={localize('com_ui_composer_tools')}
             className={cn(
               rowClass,
-              'duration-theme-normal pb-1.5 transition-transform ease-out motion-reduce:transition-none',
+              'pb-1.5 transition-transform duration-200 ease-out',
+              'max-md:pt-[5px]',
               dictating ? 'translate-y-3' : 'translate-y-0',
             )}
           >

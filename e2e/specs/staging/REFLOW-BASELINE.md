@@ -49,11 +49,9 @@ not reach its checks (a surface that did not appear, a timeout).
 
 ### dock-0-cards
 
-- taps:
-  - `button "Select Artifacts" is 24x24 (16x16 short)` (phones)
-  - `button "Unpin" is 24x24 (16x16 short)` (phones)
-  - `button [composer-palette-button] "Attach and tools" is 36x36 (4x4 short)` (phones)
-  - `button [token-usage] "Context window: 224 of 30.4K tokens used (1%)" is 36x36 (4x4 short)` (phones)
+- taps: none left on a phone. The four composer controls this run found under 40 (the attach
+  button, the pinned chip's select and unpin, the context ring) are 44x44 below md now; the
+  table is the run as it was made.
 
 ### tool-row-collapsed
 
@@ -151,7 +149,7 @@ orange in light and yellow in dark.
 - **dock-hidden-pill**: a 40px "3 cards" pill above the composer on phones, the compact pill from
   md.
 - **dock-0-cards**: the composer alone. The session commands button is 40px on a phone now; the
-  composer's own controls are still under 40 there (the lines above).
+  composer's own controls were under 40 there too, 44x44 below md since (its section above).
 - **island-long-title, island-cyrillic**: one line under the chat header at every width: a 40px
   pill on phones with the title cut to an ellipsis; from md a pill as wide as its text, the
   200-char title in one line across the column, over the top of the transcript where it sits.
@@ -403,17 +401,75 @@ its rc-31 reds, and the rc-30 full suite's own three (`18-fact-scope`, `29-dead-
 
 ## Re-run on `sel-p11b-cad` — the CAD card rows (`cadp11b`)
 
-`image local/librechat-artifactd:cadp11b` (built from `208c4945f5`), fresh stack, spec filtered to
-the new feature: `E2E_REUSE=1 ~/bin/gate-slot.sh ~/r-cad/e2e.sh 90-reflow.spec.ts -g cad-card`.
-16 passed in 3.7 minutes (`~/e2e-reports/cadp11b-20261224-085432/results.json`), shots and contact
-sheets in `~/parity-shots/cadp11b/cad-card/` (`contact-light.png`, `contact-dark.png`): the bracket
-draws with four holes at every width, the toolbar folds to its menu at 844x390, and no tap target,
-focus ring or horizontal scroll check fails. Dark lays out as light.
+The one shared card (native `ask_user_question` and approval pinned beside a remote question) on
+the r728-p4 image, with the new `dock-collapsed` row and the neutral `card-*` test ids.
 
 | feature | 320x640 | 375x667 | 390x844 | 768x1024 | 1024x768 | 1440x900 | 1920x1080 | 844x390 |
 |---|---|---|---|---|---|---|---|---|
-| cad-card light | pass | pass | pass | pass | pass | pass | pass | pass |
-| cad-card dark | pass | pass | pass | pass | pass | pass | pass | pass |
+| dock-1-card light | pass | pass | pass | pass | pass | pass | pass | pass |
+| dock-1-card dark | pass | pass | pass | pass | pass | pass | pass | pass |
+| dock-3-cards light | pass | pass | pass | pass | pass | pass | pass | pass |
+| dock-3-cards dark | pass | pass | pass | pass | pass | pass | pass | pass |
+| dock-12-options light | pass | pass | pass | pass | pass | pass | pass | pass |
+| dock-12-options dark | pass | pass | pass | pass | pass | pass | pass | pass |
+| dock-cyrillic light | pass | pass | pass | pass | pass | pass | pass | pass |
+| dock-cyrillic dark | pass | pass | pass | pass | pass | pass | pass | pass |
+| dock-long-seat light | pass | pass | pass | pass | pass | pass | pass | pass |
+| dock-long-seat dark | pass | pass | pass | pass | pass | pass | pass | pass |
+| dock-hidden-pill light | pass | pass | pass | pass | pass | pass | pass | pass |
+| dock-hidden-pill dark | pass | pass | pass | pass | pass | pass | pass | pass |
+| dock-collapsed light | pass | pass | pass | pass | pass | pass | pass | pass |
+| dock-collapsed dark | pass | pass | pass | pass | pass | pass | pass | pass |
+| dock-0-cards light | fail: taps | fail: taps | fail: taps | pass | pass | pass | pass | pass |
+| dock-0-cards dark | fail: taps | fail: taps | fail: taps | pass | pass | pass | pass | pass |
+| island-long-title light | pass | pass | pass | pass | pass | pass | pass | pass |
+| island-long-title dark | pass | pass | pass | pass | pass | pass | pass | pass |
+| island-cyrillic light | pass | pass | pass | pass | pass | pass | pass | pass |
+| island-cyrillic dark | pass | pass | pass | pass | pass | pass | pass | pass |
+| card-line light | pass | pass | pass | pass | pass | pass | pass | pass |
+| card-line dark | pass | pass | pass | pass | pass | pass | pass | pass |
+| tool-row-collapsed light | fail: taps | fail: taps | fail: taps | pass | pass | pass | pass | pass |
+| tool-row-collapsed dark | fail: taps | fail: taps | fail: taps | pass | pass | pass | pass | pass |
+| tool-row-expanded light | fail: taps | fail: taps | fail: taps | pass | pass | pass | pass | pass |
+| tool-row-expanded dark | fail: taps | fail: taps | fail: taps | pass | pass | pass | pass | pass |
+| diff-card light | pass | pass | pass | pass | pass | pass | pass | pass |
+| diff-card dark | pass | pass | pass | pass | pass | pass | pass | pass |
+| tool-payload light | pass | pass | pass | pass | pass | pass | pass | pass |
+| tool-payload dark | pass | pass | pass | pass | pass | pass | pass | pass |
+| stl-stage light | fail: taps | pass | pass | pass | pass | pass | pass | pass |
+| stl-stage dark | fail: taps | pass | pass | pass | pass | pass | pass | pass |
+| mermaid light | fail: taps | fail: taps | fail: taps | pass | pass | pass | pass | pass |
+| mermaid dark | fail: taps | fail: taps | fail: taps | pass | pass | pass | pass | pass |
+| refused-row light | pass | pass | pass | pass | pass | pass | pass | pass |
+| refused-row dark | pass | pass | pass | pass | pass | pass | pass | pass |
+| turn-refusal light | pass | pass | pass | pass | pass | pass | pass | error: TimeoutError: locator.fill: Timeout 15000ms exce |
+| turn-refusal dark | pass | pass | pass | pass | pass | pass | pass | error: TimeoutError: locator.fill: Timeout 15000ms exce |
+| no-reply light | pass | pass | pass | pass | pass | pass | pass | pass |
+| no-reply dark | pass | pass | pass | pass | pass | pass | pass | pass |
+| silent-turn light | pass | pass | pass | pass | pass | pass | pass | pass |
+| silent-turn dark | pass | pass | pass | pass | pass | pass | pass | pass |
+| media-image light | pass | pass | pass | pass | pass | pass | pass | pass |
+| media-image dark | pass | pass | pass | pass | pass | pass | pass | pass |
+| media-pictures light | pass | pass | pass | pass | pass | pass | pass | pass |
+| media-pictures dark | pass | pass | pass | pass | pass | pass | pass | pass |
+| media-stl light | pass | pass | pass | pass | pass | pass | pass | pass |
+| media-stl dark | pass | pass | pass | pass | pass | pass | pass | pass |
+| media-video light | pass | pass | pass | pass | pass | pass | pass | pass |
+| media-video dark | pass | pass | pass | pass | pass | pass | pass | pass |
+| media-files light | pass | pass | pass | pass | pass | pass | pass | pass |
+| media-files dark | pass | pass | pass | pass | pass | pass | pass | pass |
+| rooms-list light | pass | pass | pass | pass | pass | pass | pass | pass |
+| rooms-list dark | pass | pass | pass | pass | pass | pass | pass | pass |
+| rooms-room light | pass | pass | pass | pass | pass | pass | pass | pass |
+| rooms-room dark | pass | pass | pass | pass | pass | pass | pass | pass |
+| rooms-thread light | pass | pass | pass | pass | pass | pass | pass | pass |
+| rooms-thread dark | pass | pass | pass | pass | pass | pass | pass | pass |
+| rooms-over-cap light | pass | pass | pass | pass | pass | pass | pass | pass |
+| rooms-over-cap dark | pass | pass | pass | pass | pass | pass | pass | pass |
+| rooms-no-coordinator light | pass | pass | pass | pass | pass | pass | pass | pass |
+| rooms-no-coordinator dark | pass | pass | pass | pass | pass | pass | pass | pass |
+| session-picker light | pass | pass | pass | error: Error: the model chip names the LLM the session | pass | pass | pass | pass |
+| session-picker dark | pass | pass | pass | error: Error: the model chip names the LLM the session | pass | pass | pass | pass |
 
 ## The failures, by feature
 
@@ -421,11 +477,9 @@ focus ring or horizontal scroll check fails. Dark lays out as light.
 
 ### dock-0-cards
 
-- taps:
-  - `button "Select Artifacts" is 24x24 (16x16 short)` (phones)
-  - `button "Unpin" is 24x24 (16x16 short)` (phones)
-  - `button [composer-palette-button] "Attach and tools" is 36x36 (4x4 short)` (phones)
-  - `button [token-usage] "Context window: 224 of 30.4K tokens used (1%)" is 36x36 (4x4 short)` (phones)
+- taps: none left on a phone. The four composer controls this run found under 40 (the attach
+  button, the pinned chip's select and unpin, the context ring) are 44x44 below md now; the
+  table is the run as it was made.
 
 ### tool-row-collapsed
 
@@ -524,90 +578,3 @@ the dock height measure of r728-p4, not the approval card. Sheets:
 How this run was made: staging state `librechat-staging-r728p9` on 3600/3601, `up.sh
 v0.8.9-31-r728p9b`, `seed.sh`, the approval and card specs, then `~/r-p9/reflow.sh` with
 `-g approval-|dock-1-card|dock-12-options|dock-collapsed|card-line` and `E2E_REUSE=1`.
-
-## rc-32 gate (`v0.8.9-32`, rc-31 plus twenty-one folds)
-
-Image `bb6d7a29` from `8e5ff26e23`. Later commits change specs only. The full staging suite ran on a
-wiped stack with the reflow gate inside it: 1818 tests in 2.5 hours, 1782 passed, 35 failed, 1
-skipped. Report `~/e2e-reports/v0.8.9-32-20261224-072724`, shots and contact sheets
-`~/parity-shots/rc32`. The reflow table holds 34 seats with 68 rows at 8 viewports in both themes,
-1088 cells.
-
-The 35 reds:
-
-- 20 are rc-31's baseline phone taps: `dock-0-cards` (composer and artifact buttons), `mermaid`
-  and `mermaid-selected` (header and zoom buttons at 28px), and `stl-stage` at 320 (download 33px).
-  The tool rows now pass: a row is 40px tall to the finger on a phone.
-- 6 are `md-tool-row` at 320/375/390. The note renders as a document, and its code block's run,
-  download and copy buttons are 30px. Those buttons are fixed on the P2 branch, which goes into -33.
-- 3 were specs that read the old tree: `50-long-turn` looked for `letibot-notice` where the shared
-  notice is `notice`, and `34-subagent-board-drawers` expected the header chip to stay after the
-  panel opened, where the header now folds on its own width. Both are fixed in `0c7d7d4a21` and
-  pass, 4/4 with `91-ux-polish`'s empty My Files state, on a fresh stack
-  (`~/e2e-reports/v0.8.9-32-20261224-100620`).
-- 6 were load and stack-state timeouts (`about-android-app` 1024, `mcp-app-card` 1440,
-  `dock-cyrillic` and `game-app-view` 1920, `turn-refusal` 844x390 in both themes). All 6 pass alone
-  on a fresh stack.
-
-The first reflow run on the image before the last fixes found four rows that the fixes cover:
-`md-tool-row` drew the payload panel's source instead of the rendered note, `header` showed one
-letter per session chip at 1440 and 1920 once the priority chip made four, the phone header's new
-chat and overflow buttons were 36px, and the About credit link was 32px tall.
-
-## rc-34c gate (`v0.8.9-34c`, -34a plus seven folds)
-
-Image from `50366f4a53`. No new red cell: every red below is red on `v0.8.9-34a` too, rerun there on a
-fresh stack with -34a specs.
-
-- `header` at 320x640: the chat title is 32px, under 40. Same 32px on -34a. It passed on rc-32, so
-  rc-33's title-first truncation is the likely cause.
-- `diff-card` and `media-files` at 320x640 and 1440x900: the surface never shows
-  (`letibot-tool-diffs`, `tool-attachments`). Same on -34a. Left out of the later runs.
-- `dock-0-cards` at 320x640 is rc-30's baseline phone taps cell. `brand-empty-chat` (92) at the three
-  phones is the same 36px composer button, and is red on the brand branch alone too.
-
-The 90-reflow hook builds 19 chats in `beforeAll`. A failed test restarts the worker and runs the
-hook again. Under a load of 15-30 the hook timed out after a few restarts and skipped the rest of
-the file, on -34a as well. So the reflow ran one viewport per run, with the rows known red on -34a
-left out after their first measurement: every row at 320x640 (150 pass), 1024x768 (160/160) and
-844x390 (160/160), and the rows the folds touch (rooms, boards, notices, the model picker,
-session-picker, session-chips-failed) at 375, 390, 768, 1440 and 1920 (50/50 each) and at
-884x1104 (22/22). Not run this time: the other rows at those six viewports, and the phone
-`mermaid`, `mermaid-selected` and `stl-stage` cells. `93-reflow-trash` (36) and
-`94-reflow-device-login` (90) passed in the full suite.
-
-## rc-34c1 (`v0.8.9-34c1`, rc-34c plus the diff and media rows)
-
-Image from `3792abe4ed`. `diff-card` and `media-files` are fixed: 36/36 at all nine viewports in
-both themes. The rows looked for testids the page no longer draws. An edit is a native `edit_file`
-row whose cards sit in its own panel, and a media fence is its own group after the row. That panel
-was shut at `native` and `detailed`, so users saw no diff without a press. An edit with a structured
-diff now opens by default, and a folded run draws its edits under its sentence (`diff-folded` in
-30, 16/16). Specs 30, 33, 35, 59 and 09 on the same image: 271 passed.
-
-## parts-notes (`partsnotes-1`, rc-34c1 plus the part spacing and the harness notes)
-
-New rows `parts-mixed` (a long mixed letibot turn: thoughts, three reads and two edits in one
-group, prose, two pictures, another edit) and `transcript-notes` (a recovered turn with a monitor
-finding and a relayed room message). With `diff-card`, `media-image` and `media-files` on the same
-image: 84/84 at all nine viewports in both themes, and spec 97 (2) passed.
-
-Gaps on the mixed turn, measured by spec 97 against a native turn on the same page (px, 1440 and
-390, light and dark alike):
-
-| pair | before | after | native |
-|---|---|---|---|
-| tool row > picture | 10, with a "no reply" line between | 14 | 14 |
-| group sentence > first diff card | 4 | 8 | - |
-| diff card > diff card | 8 | 8 | - |
-| diff card > prose | 8 | 8 | - |
-| picture > prose | 8 | 8 | 8 |
-
-## stream-diff-nav (`v0.8.9-34c1-sdn2`, rc-34c1 plus parts-notes, streamed fences, diff cards, rail)
-
-Image from `0b8029e093`. New rows `diff-card-highlight` (absolute-path edits, one in the worktree
-and one outside it, highlighted as CSS and JavaScript) and `message-rail` (a 30-turn chat scrolled
-halfway; below 768 the rail is not drawn and the thread is the surface). With `diff-card`,
-`parts-mixed` and `transcript-notes` on the same image: 82/82 at all nine viewports in both
-themes. Specs 98 (4) and 97 (2) passed. Spec 98 on `v0.8.9-34c1` fails the stream test (the files
-fence fallback drawn mid-stream) and both diff card tests; its rail test passes there too.

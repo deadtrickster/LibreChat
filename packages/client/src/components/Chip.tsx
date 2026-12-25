@@ -59,6 +59,8 @@ export interface ChipProps
   children: React.ReactNode;
   onRemove?: (event: React.MouseEvent<HTMLButtonElement>) => void;
   removeLabel?: string;
+  /** Classes for the remove button alone; `className` is the chip's own box. */
+  removeClassName?: string;
   leading?: React.ReactNode;
   trailing?: React.ReactNode;
   /** For a sentence that must be read in full: it wraps instead of ending in an ellipsis. */
@@ -74,6 +76,7 @@ const Chip: React.ForwardRefExoticComponent<ChipProps & React.RefAttributes<HTML
         leading,
         onRemove,
         removeLabel = 'Remove',
+        removeClassName,
         shape,
         size,
         tone,
@@ -99,11 +102,8 @@ const Chip: React.ForwardRefExoticComponent<ChipProps & React.RefAttributes<HTML
           <IconButton
             label={removeLabel}
             size="xs"
-            shape={shape === 'theme' ? 'control-inset' : 'round'}
-            className={cn(
-              'hover:bg-surface-hover/50 text-current',
-              shape === 'theme' ? '-me-1.5' : '-me-1',
-            )}
+            shape={shape === 'theme' ? 'theme' : 'round'}
+            className={cn('hover:bg-surface-hover/50 -me-1 text-current', removeClassName)}
             onClick={(event) => {
               event.stopPropagation();
               onRemove(event);
