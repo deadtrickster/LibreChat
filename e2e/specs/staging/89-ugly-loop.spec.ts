@@ -267,6 +267,9 @@ test.beforeAll(async ({ browser }) => {
     await page.goto(`/c/${chatId}`);
     await expect(page.locator('[data-note="true"]').first()).toBeVisible({ timeout: 30_000 });
     await mock.post('/_mock/head/history', { data: { [SEAT]: [] } });
+    /* The notes a live reply carries in its text, as a session relays them. */
+    await send(page, 'e2e-live-notes what changed');
+    await waitForAnswer(s, chatId, '114 passed');
     await api.post('/api/convos/update', {
       data: { arg: { conversationId: chatId, title: 'touch image tests' } },
     });
