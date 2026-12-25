@@ -106,6 +106,7 @@ jest.mock('~/components/Assistant/useAssistantChat', () => () => ({
   isAssistantChat: false,
 }));
 jest.mock('~/components/Assistant/AssistantRow', () => () => null);
+jest.mock('~/components/UnifiedSidebar/NewChatRow', () => () => null);
 jest.mock('~/data-provider', () => ({
   __esModule: true,
   useConversationsInfiniteQuery: (params: Record<string, unknown>) => {
