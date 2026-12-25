@@ -172,6 +172,30 @@ function RoomLine({
       onPointerCancel={cancelPress}
       className={cn('group/line relative min-w-0', own && 'flex w-full flex-col items-end')}
     >
+      {(marks || message.pinned != null) && (
+        <span className={cn('absolute top-0 flex items-center', own ? 'start-0' : 'end-0')}>
+          {message.pinned != null && (
+            <span
+              data-testid="letibot-room-pinned-mark"
+              title={localize('com_ui_letibot_rooms_pinned_by', { by: message.pinned.by })}
+              className="text-text-secondary shrink-0 px-1 text-xs"
+            >
+              <Pin className="inline size-3" aria-hidden="true" />
+              <span className="sr-only">
+                {localize('com_ui_letibot_rooms_pinned_by', { by: message.pinned.by })}
+              </span>
+            </span>
+          )}
+          {marks && (
+            <span className="opacity-100 transition-opacity md:opacity-0 md:group-focus-within/line:opacity-100 md:group-hover/line:opacity-100">
+              <LineMenuButton
+                state={menu}
+                onToggle={() => setMenu((was) => (was === 'none' ? 'menu' : 'none'))}
+              />
+            </span>
+          )}
+        </span>
+      )}
       {gutterTime && (
         <time
           aria-hidden="true"

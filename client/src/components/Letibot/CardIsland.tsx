@@ -59,7 +59,8 @@ export function measureIslandBox(): IslandBox | null {
 }
 
 const sameBox = (a: IslandBox | null, b: IslandBox | null): boolean =>
-  a === b || (a != null && b != null && a.top === b.top && a.left === b.left && a.right === b.right);
+  a === b ||
+  (a != null && b != null && a.top === b.top && a.left === b.left && a.right === b.right);
 
 function useIslandBox(pathname: string): IslandBox | null {
   const [box, setBox] = useState<IslandBox | null>(null);
@@ -143,7 +144,7 @@ export default function LetibotCardIsland() {
     <div
       data-testid="card-island"
       data-conversation-id={target.conversationId}
-      style={box ?? undefined}
+      style={box == null ? undefined : { top: box.top, left: box.left, right: box.right }}
       className="pointer-events-none fixed inset-x-0 top-[calc(3.5rem+var(--app-banners-h,0px))] z-[15] flex justify-center px-3 md:px-4"
     >
       <div className="border-border-medium bg-surface-secondary text-text-primary pointer-events-auto flex w-auto max-w-full min-w-0 items-center gap-1.5 rounded-full border py-1.5 ps-3 pe-1.5 text-sm shadow-md">

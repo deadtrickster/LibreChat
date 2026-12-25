@@ -262,10 +262,7 @@ const Reasoning: NamedExoticComponent<ReasoningProps> = memo((props: ReasoningPr
           data-expanded={isExpanded ? 'true' : 'false'}
           onTransitionEnd={handleTransitionEnd}
         >
-          <div
-            className="overflow-hidden"
-            ref={expandRef}
-          >
+          <div className="overflow-hidden" ref={expandRef}>
             {shouldRenderBody && (
               <div className="relative">
                 <ThinkingContent

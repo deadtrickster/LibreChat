@@ -12,9 +12,11 @@ import {
 } from '~/data-provider/Letibot/rooms';
 import type { LetibotSeat } from '~/data-provider/Letibot/rooms';
 import RoomComposer from './Composer';
-import RoomPictures from './Pictures';
-import RoomText from './Text';
-import { wordsWithoutPictures } from './pictureModel';
+import { AgentBadge, Facepile, RoomAvatar } from './Avatar';
+import { DaySeparator, RoomGroup } from './Lines';
+import { PinnedStrip, RoomSearch, SearchToggle } from './RoomTools';
+import { atEnd, dmLines, dmMarkKey, firstUnreadSeq, OPERATOR } from './model';
+import useReadMarks from './readMarks';
 import {
   atEnd,
   dmLines,
