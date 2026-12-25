@@ -485,11 +485,11 @@ describe('Button', () => {
     expect(cn(buttonVariants({ variant: 'disclosure' }))).not.toContain('popup-open:');
   });
 
-  it('gives the message toolbar a 40px target below the md breakpoint only', () => {
+  it('gives the message toolbar a 40px target on a touch screen only', () => {
     for (const variant of ['message-hover', 'message-hover-reveal'] as const) {
       const classes = cn(buttonVariants({ variant }));
-      expect(classes).toContain('max-md:min-h-theme-control-touch');
-      expect(classes).toContain('max-md:min-w-theme-control-touch');
+      expect(classes).toContain('touch:min-h-theme-control-touch');
+      expect(classes).toContain('touch:min-w-theme-control-touch');
       expect(classes).toContain('p-1.5');
     }
   });

@@ -182,7 +182,7 @@ export default function LetibotCardIsland() {
           type="button"
           data-testid="card-island-open"
           onClick={open}
-          className="flex min-h-10 min-w-0 flex-initial items-center gap-2 text-start md:min-h-0"
+          className="flex min-h-10 min-w-0 flex-initial items-center gap-2 text-start md:[@media(pointer:fine)]:min-h-0"
         >
           <span
             className="bg-status-warning inline-block h-2 w-2 shrink-0 rounded-full"
@@ -200,7 +200,7 @@ export default function LetibotCardIsland() {
           data-testid="card-island-dismiss"
           aria-label="Dismiss"
           onClick={() => setDismissed((previous) => [...previous, signatureOf(target)])}
-          className="text-text-secondary hover:text-text-primary inline-flex min-h-10 min-w-10 shrink-0 items-center justify-center md:min-h-0 md:min-w-0 md:px-1"
+          className="text-text-secondary hover:text-text-primary inline-flex min-h-10 min-w-10 shrink-0 items-center justify-center md:[@media(pointer:fine)]:min-h-0 md:[@media(pointer:fine)]:min-w-0 md:[@media(pointer:fine)]:px-1"
         >
           ×
         </button>
