@@ -13,6 +13,7 @@
 /cad/mcp           MCP server with a CAD tool returning an STL, its SCAD source and a PNG
 /imagegen/mcp      MCP server with image generate, upload and edit tools returning PNGs
 /_mock/imagegen    take the image editor down or up, read the masked edits it was asked for
+/_mock/web         the arguments of every web_search the assistant sent, safe search included
 /_log              the last requests, for debugging a spec
 
 Replies are chosen by markers in the last user message; see reply_plan().
@@ -1268,7 +1269,15 @@ def assistant_plan(body, messages, system, user):
     return None, "Mock assistant: " + " ".join(words.split())[:80], None
 
 
+# The assistant's web searches with their arguments, newest last, for `GET /_mock/web`.
+WEB_CALLS = []
+WEB_LOCK = threading.Lock()
+
+
 def web_search_result(args):
+    with WEB_LOCK:
+        WEB_CALLS.append(dict(args or {}))
+        del WEB_CALLS[:-200]
     query = (args or {}).get("query", "")
     return {"content": [{"type": "text", "text": f"1. e2e result for {query} - https://simple.wikipedia.org/wiki/Volcano"}]}
 
@@ -4802,6 +4811,12 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/_log":
             with LOG_LOCK:
                 return self.send_json(list(LOG))
+        if path == "/_mock/probe":
+            with PROBE_LOCK:
+                return self.send_json({"calls": list(PROBE_CALLS)})
+        if path == "/_mock/web":
+            with WEB_LOCK:
+                return self.send_json({"searches": list(WEB_CALLS)})
         if path.startswith("/_mock/head/selection/"):
             model = unquote(path[len("/_mock/head/selection/") :])
             with SELECTION_LOCK:

@@ -423,6 +423,63 @@ describe('kids', () => {
     });
   });
 
+  describe('safe search on web_search', () => {
+    const searchArgs = () => mcpCalls.find((c) => c.tool === 'web_search').args;
+    const search = (user) =>
+      router(scripted([toolCall('web_search', { query: 'volcano' }), say('ok')])).handle({
+        user,
+        text: 'search volcanoes',
+        tz: 'Europe/Berlin',
+      });
+
+    beforeEach(() => {
+      process.env.ASSISTANT_WEB_SAFESEARCH_ARG = 'safesearch';
+    });
+    afterEach(() => {
+      delete process.env.ASSISTANT_WEB_SAFESEARCH_ARG;
+    });
+
+    it.each(['strict', 'standard', 'relaxed'])('is strict for a kid at %s', async (level) => {
+      await family.setKidSettings(ids.mom, ids.kid.id, { level });
+      await search(ids.kid);
+      expect(searchArgs()).toEqual({ query: 'volcano', max_results: 5, safesearch: 'strict' });
+    });
+
+    it.each([
+      ['strict', 'strict'],
+      ['standard', 'moderate'],
+      ['relaxed', 'off'],
+    ])('follows an adult level %s as %s', async (level, want) => {
+      await mongoose.models.AssistantFamily.updateOne(
+        { user: ids.mom.id },
+        { $set: { 'safety.level': level } },
+        { upsert: true },
+      );
+      await search(ids.mom);
+      expect(searchArgs().safesearch).toBe(want);
+    });
+
+    it('is moderate for an adult with no level', async () => {
+      await search(ids.mom);
+      expect(searchArgs().safesearch).toBe('moderate');
+    });
+
+    it('is strict for a USER account even with a stored override', async () => {
+      await mongoose.models.AssistantFamily.updateOne(
+        { user: ids.kid.id },
+        { $set: { 'safety.level': 'relaxed', 'safety.overrides.safeSearch': 'off' } },
+      );
+      await search(ids.kid);
+      expect(searchArgs().safesearch).toBe('strict');
+    });
+
+    it('sends no argument while the env names none', async () => {
+      delete process.env.ASSISTANT_WEB_SAFESEARCH_ARG;
+      await search(ids.kid);
+      expect(searchArgs()).toEqual({ query: 'volcano', max_results: 5 });
+    });
+  });
+
   it('blocks a strict search for a mature topic and logs it', async () => {
     await family.setKidSettings(ids.mom, ids.kid.id, { level: 'strict' });
     const script = scripted([

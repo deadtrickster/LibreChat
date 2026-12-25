@@ -246,7 +246,7 @@ async function setKidSettings(actor, kidId, { level, overrides, allowedHours, da
 /** What a kid's assistant may do right now: the effective safety table row. */
 async function safetyFor(userId) {
   const record = await recordOf(userId);
-  return effectiveSafety(record?.safety);
+  return effectiveSafety(record?.safety, { kid: true });
 }
 
 /** Whether a kid is inside the allowed hours at an instant, in the kid's zone. */
@@ -270,7 +270,10 @@ async function familyView(user) {
   const role = roleFrom(user, record);
   const view = { role, userId, guardians: record?.guardians ?? [], kids: [] };
   if (role === 'kid') {
-    view.safety = { ...effectiveSafety(record?.safety), setBy: record?.safety?.setBy ?? null };
+    view.safety = {
+      ...effectiveSafety(record?.safety, { kid: true }),
+      setBy: record?.safety?.setBy ?? null,
+    };
     view.allowedHours = record?.allowedHours ?? null;
     view.supervised = (record?.guardians ?? []).length > 0;
   }
@@ -290,7 +293,7 @@ async function familyView(user) {
         level: effectiveSafety(kidRecord?.safety).level,
         overrides: kidRecord?.safety?.overrides ?? {},
       },
-      effective: effectiveSafety(kidRecord?.safety),
+      effective: effectiveSafety(kidRecord?.safety, { kid: true }),
       allowedHours: kidRecord?.allowedHours ?? null,
       dailyBudget: kidRecord?.dailyBudget ?? null,
     });

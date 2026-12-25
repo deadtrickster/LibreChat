@@ -93,6 +93,7 @@ PERSONA_MEMORY_EXTRACTOR_MODEL=mock-chat
 ASSISTANT_ENDPOINT=Mock
 ASSISTANT_MODEL=mock-chat
 ASSISTANT_WEB_SERVER=web
+ASSISTANT_WEB_SAFESEARCH_ARG=safesearch
 # Reminders fire only on a stack that asks for it; the assistant spec's stack does.
 ASSISTANT_SCHEDULER=${STAGING_ASSISTANT_SCHEDULER:-off}
 LOGIN_MAX=10000

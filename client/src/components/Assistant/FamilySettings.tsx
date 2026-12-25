@@ -179,7 +179,7 @@ function KidSettings({ kid }: { kid: FamilyKid }) {
   const option = (key: keyof SafetyOverrides, values: string[]) => [
     {
       value: 'level',
-      label: localize('com_assistant_by_level', { 0: String(kid.effective[key as 'safeSearch']) }),
+      label: localize('com_assistant_by_level', { 0: String(kid.effective[key as 'fetchFilter']) }),
     },
     ...values.map((v) => ({
       value: v,
@@ -237,7 +237,6 @@ function KidSettings({ kid }: { kid: FamilyKid }) {
       <div className="flex flex-wrap gap-3">
         {(
           [
-            ['safeSearch', ['off', 'moderate', 'strict']],
             ['fetchFilter', ['off', 'check', 'allowlist']],
             ['notify', ['none', 'every_search']],
           ] as Array<[keyof SafetyOverrides, string[]]>

@@ -290,7 +290,7 @@ describe('FamilySettings', () => {
       safety: { level: 'standard' as const, overrides: {} },
       effective: {
         level: 'standard' as const,
-        safeSearch: 'moderate' as const,
+        safeSearch: 'strict' as const,
         fetchFilter: 'check' as const,
         imageSearch: true,
         notify: 'none' as const,
@@ -303,6 +303,8 @@ describe('FamilySettings', () => {
     mockService.saveKidSettings.mockResolvedValue(kid);
     wrap(<FamilySettings />);
     await screen.findByTestId('assistant-kid-kid');
+    expect(screen.queryByTestId('assistant-ovr-safeSearch-kid')).toBeNull();
+    expect(screen.getByTestId('assistant-ovr-fetchFilter-kid')).toBeInTheDocument();
     await userEvent.click(screen.getByRole('radio', { name: 'com_assistant_level_strict' }));
     await waitFor(() =>
       expect(mockService.saveKidSettings).toHaveBeenCalledWith('kid', { level: 'strict' }),
