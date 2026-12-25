@@ -468,6 +468,7 @@ describe('room pictures', () => {
       })
       .expect(200);
     expect(calledUrl()).toBe(`${HEAD}/rooms/blobs/${BLOB}`);
+    expect(res.headers['content-length']).toBe('3');
     expect(res.headers['content-type']).toBe('image/png');
     expect(res.headers['cache-control']).toContain('immutable');
     expect([...res.body]).toEqual([1, 2, 3]);

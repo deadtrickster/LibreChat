@@ -1228,6 +1228,95 @@ router.post('/rooms/:room/messages', requireJwtAuth, configMiddleware, async (re
   return result.ok ? res.status(201).json({ seq: result.seq }) : codedFailure(res, result);
 });
 
+/** One file in memory. The room's cap is 8 MiB; the parser takes a little more so head-api
+ *  answers with the number rather than the parser with its own words. */
+const roomBlobFile = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 9 * 1024 * 1024, files: 1 },
+}).single('file');
+
+/** The parser's refusal in the route's own shape. */
+function roomBlobParse(req, res, next) {
+  roomBlobFile(req, res, (error) => {
+    if (error == null) {
+      return next();
+    }
+    const tooLarge = error.code === 'LIMIT_FILE_SIZE';
+    return res.status(tooLarge ? 413 : 400).json({
+      error: {
+        code: tooLarge ? 'blob_too_large' : 'invalid_upload',
+        message: tooLarge
+          ? 'the room takes at most 8 MiB per file'
+          : 'the upload is one `file` part',
+      },
+    });
+  });
+}
+
+/**
+ * One picture into the coordinator's blob store, sent as the form's `file`. The answer is the
+ * attachment a line then names in `attachments`; head-api reads the type from the bytes.
+ */
+router.post('/rooms/blobs', requireJwtAuth, configMiddleware, roomBlobParse, async (req, res) => {
+  const result = await uploadLetibotRoomBlob(letibotDeps(), {
+    appConfig: req.config,
+    userId: req.user.id,
+    endpoint: typeof req.query.endpoint === 'string' ? req.query.endpoint.trim() : '',
+    bytes: req.file?.buffer ?? Buffer.alloc(0),
+    filename: req.file?.originalname ?? '',
+  });
+  return result.ok ? res.status(201).json(result.attachment) : codedFailure(res, result);
+});
+
+/**
+ * One room picture's bytes. The id is the sha256 of the content, so the answer never changes and
+ * the browser may keep it; a refusal is head-api's own and is not kept.
+ */
+/**
+ * One room picture, read whole before it is sent: a blob is at most a few MB. Aborting head-api's
+ * answer while its body is paused trips an undici assertion that crashes the server, so a reader
+ * that leaves does not abort the read.
+ */
+router.get('/rooms/blobs/:id', requireJwtAuth, configMiddleware, async (req, res) => {
+  const result = await fetchLetibotRoomBlob(letibotDeps(), {
+    ...roomRequest(req),
+    id: typeof req.params.id === 'string' ? req.params.id : '',
+  });
+  if (!result.ok) {
+    if (res.destroyed || res.writableEnded) {
+      return undefined;
+    }
+    res.setHeader('Cache-Control', 'no-store');
+    return res
+      .status(result.status)
+      .json({ error: { code: result.code, message: result.message } });
+  }
+  let bytes;
+  try {
+    bytes = Buffer.from(await new Response(result.body).arrayBuffer());
+  } catch (error) {
+    logger.warn('[letibot] room blob read failed', error?.message ?? String(error));
+    if (res.destroyed || res.writableEnded) {
+      return undefined;
+    }
+    res.setHeader('Cache-Control', 'no-store');
+    return res
+      .status(502)
+      .json({ error: { code: 'head_unreachable', message: 'the picture could not be read' } });
+  }
+  if (res.destroyed || res.writableEnded) {
+    return undefined;
+  }
+  res.status(200);
+  res.setHeader('Content-Type', result.contentType);
+  res.setHeader('Content-Length', String(bytes.length));
+  res.setHeader('Cache-Control', 'private, max-age=31536000, immutable');
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Content-Disposition', 'inline');
+  res.end(bytes);
+  return undefined;
+});
+
 /** The room's pinned lines, newest pin first. */
 router.get('/rooms/:room/pins', requireJwtAuth, configMiddleware, async (req, res) => {
   const result = await fetchLetibotRoomPins(letibotDeps(), {

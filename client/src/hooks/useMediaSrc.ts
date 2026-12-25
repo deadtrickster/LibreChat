@@ -14,6 +14,15 @@ export const isAuthenticatedMediaPath = (src: string): boolean => AUTHENTICATED_
 /** A source the browser can load: empty while the bytes are on their way, `failed` when refused. */
 export type MediaSrc = { src: string; failed: boolean };
 
+/** The waits before a failed read is asked again; past the last the item reads as failed. */
+export const MEDIA_RETRY_MS = [1_000, 2_000, 4_000, 8_000];
+
+/** Whether a failed read may answer if asked again: no answer at all, or the server's own fault. */
+function transient(error: unknown): boolean {
+  const status = (error as { response?: { status?: number } } | null)?.response?.status;
+  return status == null || status >= 500;
+}
+
 /** What was read once stays read: a remounted row makes a new object URL of the same blob. */
 const blobs = new Map<string, Promise<Blob>>();
 
@@ -62,20 +71,34 @@ export function useMediaSrc(src: string, enabled = true): MediaSrc {
       return;
     }
     let cancelled = false;
-    readBlob(src)
-      .then((next) => {
-        if (!cancelled) {
-          setFailed(false);
-          setBlob(next);
-        }
-      })
-      .catch(() => {
-        if (!cancelled) {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const attempt = (n: number) => {
+      readBlob(src)
+        .then((next) => {
+          if (!cancelled) {
+            setFailed(false);
+            setBlob(next);
+          }
+        })
+        .catch((error: unknown) => {
+          if (cancelled) {
+            return;
+          }
+          /* A server that restarts or a read that drops answers again in a moment; a refusal
+             does not change. */
+          if (n < MEDIA_RETRY_MS.length && transient(error)) {
+            timer = setTimeout(() => attempt(n + 1), MEDIA_RETRY_MS[n]);
+            return;
+          }
           setFailed(true);
-        }
-      });
+        });
+    };
+    attempt(0);
     return () => {
       cancelled = true;
+      if (timer !== undefined) {
+        clearTimeout(timer);
+      }
     };
   }, [src, authenticated, enabled]);
   const objectUrl = useObjectUrl(authenticated ? blob : undefined);
