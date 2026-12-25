@@ -27,6 +27,12 @@ export type LetibotSeatNeed = {
   content: string;
   options?: string[];
   reply?: string;
+  /** What the wait points at: a session id, a queue row, a job handle. */
+  ref?: string;
+  /** A `todo` wait's other seat. */
+  seat?: string;
+  /** When an `external` wait began. */
+  since_ms?: number;
 };
 
 /** The question a row waits on the operator for: its words and the options it offers. */
@@ -72,6 +78,9 @@ export type LetibotSeat = LetibotSeatCapability & {
   open_rows: LetibotSeatTodo[] | null;
   last_activity_ms: number | null;
   subagent?: boolean;
+  /** When the board was last written; absent from an older head. */
+  updated_ms?: number;
+  project?: string;
   /** The coordinator's derived state (`unknown` when its daemon sent no facts) and its words. */
   state?: string | null;
   says?: string;
@@ -89,7 +98,11 @@ export type LetibotSeatMessage = {
 };
 
 export type LetibotSeatsResponse = { seats: LetibotSeat[] };
-export type LetibotSeatTodosResponse = { seat: string; rows: LetibotSeatTodo[] };
+export type LetibotSeatTodosResponse = {
+  seat: string;
+  rows: LetibotSeatTodo[];
+  updated_ms: number | null;
+};
 export type LetibotSeatMessagesResponse = { messages: LetibotSeatMessage[]; last_seq: number };
 export type LetibotSeatPosted = { seq: number };
 
@@ -178,10 +191,13 @@ export async function fetchLetibotSeatTodos(
   seatId: string,
   all = false,
 ): Promise<LetibotSeatTodosResponse> {
-  const response: { seat?: string; rows?: LetibotSeatTodo[] } = await request.get(
-    letibotSeatTodosUrl(endpoint, seatId, all),
-  );
-  return { seat: response?.seat ?? seatId, rows: response?.rows ?? [] };
+  const response: { seat?: string; rows?: LetibotSeatTodo[]; updated_ms?: number | null } =
+    await request.get(letibotSeatTodosUrl(endpoint, seatId, all));
+  return {
+    seat: response?.seat ?? seatId,
+    rows: response?.rows ?? [],
+    updated_ms: typeof response?.updated_ms === 'number' ? response.updated_ms : null,
+  };
 }
 
 export async function fetchLetibotSeatMessages(
