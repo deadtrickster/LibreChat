@@ -1,5 +1,7 @@
 import {
   memo,
+  useRef,
+  useEffect,
   forwardRef,
   useCallback,
   useLayoutEffect,
@@ -47,6 +49,26 @@ const TooltipPopup = memo(function TooltipPopup({
 }) {
   const mounted = Ariakit.useStoreState(store, (state) => state.mounted);
   const placement = Ariakit.useStoreState(store, (state) => state.placement);
+
+  /** An anchor that slides off screen (a closing drawer, a route change) takes its tooltip with
+   *  it; otherwise the label stays pinned to the screen's edge with nothing under the pointer. */
+  useEffect(() => {
+    const anchor = store.getState().anchorElement;
+    if (mounted !== true || anchor == null || typeof IntersectionObserver === 'undefined') {
+      return;
+    }
+    /* Half on screen counts as gone: a drawer that slid shut can leave a sliver of its edge. */
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        if (entry != null && (!entry.isIntersecting || entry.intersectionRatio < 0.5)) {
+          store.hide();
+        }
+      },
+      { threshold: [0, 0.5, 1] },
+    );
+    observer.observe(anchor);
+    return () => observer.disconnect();
+  }, [mounted, store]);
   /** Tooltips portal to body at z-150, which nested dialogs (z 200+) cover —
    * inside a dialog, borrow the popover's depth-aware z-index; outside, keep
    * the stylesheet default so tooltips never outrank freshly opened dialogs. */
@@ -132,6 +154,9 @@ const TooltipPopup = memo(function TooltipPopup({
   );
 });
 
+/** How long after a touch the emulated mouse events of that tap keep arriving. */
+const TOUCH_HOVER_MS = 1000;
+
 export const TooltipAnchor: ForwardRefExoticComponent<
   Omit<TooltipAnchorProps, 'ref'> & RefAttributes<HTMLDivElement>
 > = forwardRef<HTMLDivElement, TooltipAnchorProps>(function TooltipAnchor(
@@ -145,12 +170,49 @@ export const TooltipAnchor: ForwardRefExoticComponent<
     portalElement,
     zIndex,
     onKeyDown,
+    onClick,
+    onPointerDown,
+    showOnHover = true,
     tabIndex,
     ...props
   },
   ref,
 ) {
   const tooltip = Ariakit.useTooltipStore({ placement: side });
+
+  /**
+   * A tap fires emulated mouse events after it, which read as a hover that never ends: the label
+   * stayed on screen after the page under it changed. Hover opens only for a real mouse, and a
+   * tap closes whatever is open.
+   */
+  const touchedAt = useRef(0);
+  const handlePointerDown = useCallback(
+    (event: React.PointerEvent<HTMLDivElement>) => {
+      onPointerDown?.(event);
+      if (event.pointerType !== 'mouse') {
+        touchedAt.current = Date.now();
+      }
+    },
+    [onPointerDown],
+  );
+  const handleShowOnHover = useCallback(
+    (event: React.MouseEvent<HTMLElement>) => {
+      if (Date.now() - touchedAt.current < TOUCH_HOVER_MS) {
+        return false;
+      }
+      return typeof showOnHover === 'function' ? showOnHover(event) : showOnHover;
+    },
+    [showOnHover],
+  );
+  const handleClick = useCallback(
+    (event: React.MouseEvent<HTMLDivElement>) => {
+      onClick?.(event);
+      if (Date.now() - touchedAt.current < TOUCH_HOVER_MS) {
+        tooltip.hide();
+      }
+    },
+    [onClick, tooltip],
+  );
 
   /** `side` is physical; resolve it against the anchor's own direction so `right` stays the
    *  inline-end side in an RTL layout without every caller having to know. The selector re-runs
@@ -201,6 +263,9 @@ export const TooltipAnchor: ForwardRefExoticComponent<
         role={role}
         tabIndex={resolvedTabIndex}
         onKeyDown={handleKeyDown}
+        onClick={handleClick}
+        onPointerDown={handlePointerDown}
+        showOnHover={handleShowOnHover}
         className={cn('cursor-pointer', focusOutlineVariants({ focusOutline }), className)}
       />
       <TooltipPopup
