@@ -1295,6 +1295,8 @@ describe('harness notes in the session text', () => {
         .join('\n');
       expect(text).toContain('```letibot-notice\n{"version":1,"level":"info","code":"monitor"');
       expect(text).toContain('"code":"room"');
+      // The same labelled fence a stored reply is lifted to on read.
+      expect(text).toContain('"label":"#host · letibot@box1"');
       expect(text).not.toMatch(/^\[monitor\]/m);
       expect(text).not.toMatch(/^#7471/m);
     }
