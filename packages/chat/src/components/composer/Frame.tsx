@@ -124,7 +124,9 @@ export default function ComposerFrame({
               {contextRail}
             </div>
           )}
-          <div className="flex w-full items-center">
+          {/* From md up the surface keeps the message column's edges, which the host may publish
+              as `--message-column-left/right`; a phone keeps the full width. */}
+          <div className="flex w-full items-center md:mr-[var(--message-column-right,0px)] md:ml-[var(--message-column-left,0px)] md:w-auto">
             {popovers}
             <div
               ref={surfaceRef}
