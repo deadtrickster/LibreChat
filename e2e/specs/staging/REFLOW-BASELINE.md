@@ -611,3 +611,15 @@ halfway; below 768 the rail is not drawn and the thread is the surface). With `d
 `parts-mixed` and `transcript-notes` on the same image: 82/82 at all nine viewports in both
 themes. Specs 98 (4) and 97 (2) passed. Spec 98 on `v0.8.9-34c1` fails the stream test (the files
 fence fallback drawn mid-stream) and both diff card tests; its rail test passes there too.
+
+## header-readable (`v0.8.9-34b-hdr2`, rc-34b plus the header chips, the composer stack and wrapping)
+
+Image from `a399f7ebde`. New spec `95-header-composer` (one letibot chat with a folded card, a
+status line at 424k of 524k and a message of long paths): 19/19 at the eight viewports, 844x390 and
+900x1000 in both themes, and 900x1000 with the sidebar open. On the same image the 90-reflow rows
+the change touches (`header`, `dock-1-card`, `dock-12-options`, `dock-12-options-island`,
+`dock-long-seat`, `dock-collapsed`, `dock-advice`, `island-banner`, `notice-boxes`,
+`session-chips-failed`) are 160/162. The two reds are `header` at 320x640, the 32px title known red
+since rc-34a. A first image put the card dock inside the message column without telling the dock's
+height cap, which then missed the status line and the composer: `dock-12-options`, `dock-advice`
+and `island-banner` ran under the header on phones. The cap now measures the wrapper's siblings.
