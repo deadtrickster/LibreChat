@@ -1,4 +1,4 @@
-import { memo, useCallback, useLayoutEffect, useRef, useState, Suspense } from 'react';
+import { memo, useCallback, useLayoutEffect, useMemo, useRef, useState, Suspense } from 'react';
 import { SquarePen, Type } from 'lucide-react';
 import { useRecoilState } from 'recoil';
 import { useLocation } from 'react-router-dom';
@@ -351,6 +351,19 @@ function ExpandedPanel({
   const togglePeek = useLongPressLabel(toggleText, tooltipSide);
   const railRef = useRef<HTMLDivElement>(null);
   const more = useMoreBelow(railRef);
+  const railLinks = useMemo(() => links.filter((link) => !link.inMenu), [links]);
+  const menuLinks = useMemo(() => links.filter((link) => link.inMenu), [links]);
+  const openPanel = useCallback(
+    (id: string) => {
+      setActive(id);
+      if (!expanded) {
+        onExpand?.();
+      } else if (isInsightsRoute) {
+        onLeaveInsights?.();
+      }
+    },
+    [setActive, expanded, onExpand, isInsightsRoute, onLeaveInsights],
+  );
 
   return (
     <div
@@ -395,7 +408,7 @@ function ExpandedPanel({
       {/* No scroller of its own: on a short screen the whole rail scrolls, so the labelled
           entries are never squeezed into a strip between the top and the bottom controls. */}
       <div className="flex shrink-0 flex-col items-center gap-1 self-stretch">
-        {links.map((link) => (
+        {railLinks.map((link) => (
           <NavIconButton
             key={link.id}
             link={link}
@@ -467,9 +480,22 @@ function ExpandedPanel({
       >
         <LabelsToggle labelled={labelled} onToggle={() => setLabelled(!labelled)} />
         <Suspense fallback={<Skeleton className="h-9 w-9 rounded-lg" />}>
-          <AccountSettings collapsed />
+          <AccountSettings collapsed panels={menuLinks} onOpenPanel={openPanel} />
         </Suspense>
       </div>
+      {/* The panel shortcuts find a panel by its rail button; a menu panel keeps a hidden one. */}
+      {menuLinks.map((link) => (
+        <button
+          key={link.id}
+          type="button"
+          hidden
+          tabIndex={-1}
+          data-testid={`nav-panel-${link.id}`}
+          aria-pressed={!isInsightsRoute && link.id === effectiveActive}
+          disabled={link.disabled}
+          onClick={() => openPanel(link.id)}
+        />
+      ))}
     </div>
   );
 }

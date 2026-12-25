@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import type { Browser, BrowserContext, Locator, Page } from '@playwright/test';
-import { apiAs, close, PASSWORD, startChat, USERS } from './helpers';
+import { apiAs, close, openMenuPanel, PASSWORD, startChat, USERS } from './helpers';
 import type { Session } from './helpers';
 import { checkReflow, shoot } from './reflow';
 
@@ -222,19 +222,7 @@ async function searchOtherPanel(page: Page) {
   /** The drawer layout begins at the 768px max-width breakpoint, not below it. */
   const phone = (page.viewportSize()?.width ?? 1440) <= 768;
   if (!phone) {
-    const nav = page.getByTestId('nav-panel-prompts').filter({ visible: true }).first();
-    const open = page
-      .getByTestId('open-sidebar-button')
-      .or(page.getByTestId('header-open-sidebar-button'))
-      .filter({ visible: true })
-      .first();
-    await expect(nav.or(open).first()).toBeVisible();
-    if (!(await nav.isVisible().catch(() => false))) {
-      await open.click();
-      await page.waitForTimeout(400);
-    }
-    await expect(nav).toBeVisible();
-    await nav.click();
+    await openMenuPanel(page, 'prompts');
   }
   await expect(searchField(page)).toBeVisible();
 }

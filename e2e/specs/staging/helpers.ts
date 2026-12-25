@@ -639,3 +639,9 @@ export async function unfoldDock(page: Page, timeout = 30_000) {
     await expect(dock).not.toHaveAttribute('data-collapsed', 'true');
   }
 }
+
+/** Open a sidebar panel the account menu holds (personas, prompts, skills, builders). */
+export async function openMenuPanel(page: Page, id: string) {
+  await page.getByTestId('nav-user').filter({ visible: true }).first().click();
+  await page.getByTestId(`nav-menu-panel-${id}`).click();
+}

@@ -23,7 +23,8 @@ import { useGetStartupConfig, useSocialEnabled } from '~/data-provider';
 import useDirection, { inlineSide } from '~/hooks/Nav/useDirection';
 import { useAuthContext } from '~/hooks/AuthContext';
 import { openInNewTab, policyUrls } from '~/utils';
-import { openSettingsAtom } from './Settings';
+import { settingsOpenAtom } from './Settings';
+import type { NavLink } from '~/common';
 import { useLocalize } from '~/hooks';
 import store from '~/store';
 
@@ -105,7 +106,16 @@ function HelpSubmenu({
   );
 }
 
-function AccountSettings({ collapsed = false }: { collapsed?: boolean }) {
+function AccountSettings({
+  collapsed = false,
+  panels = [],
+  onOpenPanel,
+}: {
+  collapsed?: boolean;
+  /** Sidebar panels opened from this menu rather than from the rail. */
+  panels?: NavLink[];
+  onOpenPanel?: (id: string) => void;
+}) {
   const localize = useLocalize();
   const { user, logout } = useAuthContext();
   const { data: startupConfig } = useGetStartupConfig();
@@ -199,6 +209,27 @@ function AccountSettings({ collapsed = false }: { collapsed?: boolean }) {
             <Users className="icon-md" aria-hidden="true" />
             {localize('com_social_contacts')}
           </Menu.MenuItem>
+        )}
+        {onOpenPanel != null && panels.length > 0 && (
+          <>
+            <Menu.MenuSeparator className="bg-surface-hover -mx-1 my-1 h-px border-0" />
+            {panels.map((panel) => {
+              const Icon = panel.icon;
+              return (
+                <Menu.MenuItem
+                  key={panel.id}
+                  onClick={() => onOpenPanel(panel.id)}
+                  disabled={panel.disabled}
+                  className="select-item text-sm"
+                  data-testid={`nav-menu-panel-${panel.id}`}
+                >
+                  <Icon className="icon-md" aria-hidden="true" />
+                  {localize(panel.title)}
+                </Menu.MenuItem>
+              );
+            })}
+            <Menu.MenuSeparator className="bg-surface-hover -mx-1 my-1 h-px border-0" />
+          </>
         )}
         <Menu.MenuItem
           onClick={() => setShowSettings(true)}
