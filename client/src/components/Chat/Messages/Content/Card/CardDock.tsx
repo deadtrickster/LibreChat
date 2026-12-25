@@ -82,10 +82,14 @@ function useDockMaxHeight(
       const ownStyle = getComputedStyle(dock);
       const header = document.querySelector<HTMLElement>('[data-testid="chat-header"]');
       if (sheet) {
-        /* A sheet rises from its row over the transcript and stops under the header. */
-        const top = header
-          ? header.getBoundingClientRect().bottom + HEADER_GAP_PX
-          : HEADER_CLEAR_PX;
+        /* A sheet rises from its row over the transcript and stops under the header, or under
+           the island when cards wait in another chat. */
+        const sheetIsland = document.querySelector<HTMLElement>('[data-testid="card-island"]');
+        const top =
+          Math.max(
+            header ? header.getBoundingClientRect().bottom : HEADER_CLEAR_PX - HEADER_GAP_PX,
+            sheetIsland ? sheetIsland.getBoundingClientRect().bottom : 0,
+          ) + HEADER_GAP_PX;
         const floor = dock.parentElement?.getBoundingClientRect().top ?? window.innerHeight;
         setMaxHeight(Math.max(Math.round(floor - SHEET_GAP_PX - top), MIN_DOCK_HEIGHT_PX));
         return;
