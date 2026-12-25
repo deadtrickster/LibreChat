@@ -1,0 +1,303 @@
+/**
+ * Projects as a chat reads them: `GET /projects` lists every project head-api knows (registry rows
+ * and auto-projects named by a folder label), `GET /projects/{name}` one project with its sessions,
+ * seats, rooms and board rows. Both are owner-only like the seats routes: `403 not_owner` passes
+ * through untouched so the client hides the area. An older head answers 404 and the area is hidden.
+ *
+ * A project stores only its name, its folder per box and its defaults; everything else is read live
+ * from the existing session, who and room reads and grouped by the project's keys.
+ */
+import type { AppConfig } from '@librechat/data-schemas';
+import type { LetibotHeadAnswer, LetibotHeadDeps, LetibotRefusal } from './target';
+import type { LetibotSession } from './sessions';
+import type { LetibotRoom, LetibotRoomSeat } from './rooms';
+import type { LetibotSeatTodo } from './seats';
+import { parseSession } from './sessions';
+import { parseRoom, parseRoomSeat } from './rooms';
+import { parseTodo } from './seats';
+import {
+  isPresent,
+  letibotHeadCall as headCall,
+  resolveLetibotTarget as resolveTarget,
+} from './target';
+
+/** One project row, as `GET /v1/projects` lists it. */
+export type LetibotProject = {
+  name: string;
+  /** The project's folder on each box, `~`-relative or absolute on that box. */
+  folders: Record<string, string>;
+  keys: string[];
+  default_box: string;
+  model: string;
+  mode: string;
+  engine: string;
+  sessions: number;
+  live: number;
+  seats: number;
+  open_cards: number;
+  open_rows: number;
+  last_activity_ms: number;
+  /** False for an auto-project: a folder label nobody has named in the registry yet. */
+  registered: boolean;
+  /** Opted in to lake placement: any box may run a session. Absent on heads before it exists. */
+  lake?: boolean;
+};
+
+/** The room of one of the project's keys; `box` names the box whose room it is, when sent. */
+export type LetibotProjectRoom = LetibotRoom & { box?: string };
+
+/** The open board rows of one seat or session of the project. */
+export type LetibotProjectBoard = {
+  seat: string;
+  name: string;
+  box: string;
+  rows: LetibotSeatTodo[];
+};
+
+/** One project with what is live in it, as `GET /v1/projects/{name}` answers. */
+export type LetibotProjectDetail = LetibotProject & {
+  sessions_list: LetibotSession[];
+  seats_list: LetibotRoomSeat[];
+  rooms: LetibotProjectRoom[];
+  boards: LetibotProjectBoard[];
+};
+
+export type LetibotProjectsFailure = { ok: false; status: number; code: string; message: string };
+export type LetibotProjectsResult =
+  | { ok: true; projects: LetibotProject[] }
+  | LetibotProjectsFailure;
+export type LetibotProjectResult =
+  | { ok: true; project: LetibotProjectDetail }
+  | LetibotProjectsFailure;
+
+export interface LetibotProjectsRequest {
+  appConfig?: AppConfig | null;
+  userId: string;
+  endpoint: string;
+}
+
+export interface LetibotProjectRequest extends LetibotProjectsRequest {
+  name: unknown;
+}
+
+/** A project name is a registry key or a folder label: one short line, no slash. */
+export const MAX_PROJECT_NAME_LENGTH = 200;
+
+function failure(status: number, code: string, message: string): LetibotProjectsFailure {
+  return { ok: false, status, code, message };
+}
+
+function targetFailure(refusal: LetibotRefusal): LetibotProjectsFailure {
+  const code = /^[a-z][a-z_]*$/.test(refusal.error) ? refusal.error : 'bad_request';
+  return failure(refusal.status, code, refusal.error);
+}
+
+const CODE_BY_STATUS: Record<number, string> = {
+  400: 'bad_request',
+  401: 'unauthorized',
+  403: 'not_owner',
+  404: 'no_project',
+  503: 'room_unreachable',
+};
+
+function headFailure(status: number, data: unknown): LetibotProjectsFailure {
+  const error = (data as { error?: unknown } | null)?.error;
+  const code = (error as { code?: unknown } | null)?.code;
+  const message = (error as { message?: unknown } | null)?.message;
+  const named = isPresent(code) ? (code as string).trim() : CODE_BY_STATUS[status];
+  let sentence = `head-api answered ${status}`;
+  if (isPresent(message)) {
+    sentence = (message as string).trim();
+  } else if (isPresent(error)) {
+    sentence = (error as string).trim();
+  }
+  return failure(status in CODE_BY_STATUS ? status : 502, named ?? 'head_failed', sentence);
+}
+
+/** A project name the route puts in a path, or the refusal. */
+export function projectNameRefusal(name: unknown): LetibotProjectsFailure | null {
+  if (!isPresent(name)) {
+    return failure(400, 'project_required', 'a project name is required');
+  }
+  const trimmed = (name as string).trim();
+  const dirty = Array.from(trimmed).some((char) => {
+    const point = char.codePointAt(0) ?? 0;
+    return char === '/' || point <= 0x1f || point === 0x7f;
+  });
+  if (trimmed.length > MAX_PROJECT_NAME_LENGTH || dirty) {
+    return failure(400, 'project_invalid', 'a project name is one short word, e.g. stroppy');
+  }
+  return null;
+}
+
+const count = (value: unknown): number =>
+  typeof value === 'number' && Number.isInteger(value) && value > 0 ? value : 0;
+
+const text = (value: unknown): string => (isPresent(value) ? (value as string).trim() : '');
+
+function parseFolders(value: unknown): Record<string, string> {
+  const out: Record<string, string> = {};
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    return out;
+  }
+  for (const [box, path] of Object.entries(value as Record<string, unknown>)) {
+    if (isPresent(box) && isPresent(path)) {
+      out[box.trim()] = (path as string).trim();
+    }
+  }
+  return out;
+}
+
+export function parseProject(value: unknown): LetibotProject | null {
+  if (typeof value !== 'object' || value === null) {
+    return null;
+  }
+  const row = value as Record<string, unknown>;
+  if (!isPresent(row.name)) {
+    return null;
+  }
+  const last = row.last_activity_ms;
+  return {
+    name: (row.name as string).trim(),
+    folders: parseFolders(row.folders),
+    keys: Array.isArray(row.keys) ? row.keys.filter(isPresent).map((key) => key.trim()) : [],
+    default_box: text(row.default_box),
+    model: text(row.model),
+    mode: text(row.mode),
+    engine: text(row.engine) || 'letibot',
+    sessions: count(row.sessions),
+    live: count(row.live),
+    seats: count(row.seats),
+    open_cards: count(row.open_cards),
+    open_rows: count(row.open_rows),
+    last_activity_ms: typeof last === 'number' && Number.isFinite(last) && last > 0 ? last : 0,
+    registered: row.registered === true,
+    ...(row.lake === true ? { lake: true } : {}),
+  };
+}
+
+function list<T>(value: unknown, parse: (item: unknown) => T | null): T[] {
+  return Array.isArray(value) ? value.map(parse).filter((item): item is T => item !== null) : [];
+}
+
+function parseTodos(value: unknown): LetibotSeatTodo[] {
+  return list(value, parseTodo);
+}
+
+/**
+ * The board rows of the project's seats and sessions: a list of `{seat, name?, box?, rows}`, or a
+ * map of seat id to rows. A seat with no open rows is left out.
+ */
+function parseBoards(value: unknown): LetibotProjectBoard[] {
+  const boards: LetibotProjectBoard[] = [];
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      if (typeof item !== 'object' || item === null) {
+        continue;
+      }
+      const row = item as Record<string, unknown>;
+      const seat = text(row.seat) || text(row.id);
+      if (seat === '') {
+        continue;
+      }
+      boards.push({ seat, name: text(row.name), box: text(row.box), rows: parseTodos(row.rows) });
+    }
+  } else if (typeof value === 'object' && value !== null) {
+    for (const [seat, rows] of Object.entries(value as Record<string, unknown>)) {
+      if (isPresent(seat)) {
+        boards.push({ seat: seat.trim(), name: '', box: '', rows: parseTodos(rows) });
+      }
+    }
+  }
+  return boards.filter((board) => board.rows.length > 0);
+}
+
+function parseProjectRoom(value: unknown): LetibotProjectRoom | null {
+  const room = parseRoom(value);
+  if (room === null) {
+    return null;
+  }
+  const box = text((value as Record<string, unknown>).box);
+  return box === '' ? room : { ...room, box };
+}
+
+export function parseProjectDetail(value: unknown): LetibotProjectDetail | null {
+  const data = value as Record<string, unknown> | null;
+  /* The head may wrap the row as `{project: {...}}` or answer the row itself. */
+  const row =
+    typeof data?.project === 'object' && data.project !== null
+      ? (data.project as Record<string, unknown>)
+      : data;
+  const project = parseProject(row);
+  if (project === null || row == null) {
+    return null;
+  }
+  const sessions = list(row.sessions, parseSession);
+  const seats = list(row.seats, parseRoomSeat);
+  return {
+    ...project,
+    /* The detail's lists replace the counts' keys, so the counts come from the lists themselves. */
+    sessions: Array.isArray(row.sessions) ? sessions.length : project.sessions,
+    live: Array.isArray(row.sessions) ? sessions.filter((s) => s.live).length : project.live,
+    seats: Array.isArray(row.seats) ? seats.length : project.seats,
+    sessions_list: sessions,
+    seats_list: seats,
+    rooms: list(row.rooms, parseProjectRoom),
+    boards: parseBoards(row.boards),
+  };
+}
+
+async function projectsCall(
+  deps: LetibotHeadDeps,
+  request: LetibotProjectsRequest,
+  path: string,
+): Promise<LetibotHeadAnswer | LetibotProjectsFailure> {
+  const target = await resolveTarget(deps, request);
+  if (!target.ok) {
+    return targetFailure(target);
+  }
+  const answer = await headCall(deps, target.apiKey, `${target.baseURL}${path}`, {
+    method: 'GET',
+  });
+  if (answer === null) {
+    return failure(502, 'head_unreachable', 'letibot head-api is unreachable');
+  }
+  if (answer.status !== 200) {
+    return headFailure(answer.status, answer.data);
+  }
+  return answer;
+}
+
+/** Every project, registry rows and auto-projects, as head-api orders them. */
+export async function fetchLetibotProjects(
+  deps: LetibotHeadDeps,
+  request: LetibotProjectsRequest,
+): Promise<LetibotProjectsResult> {
+  const answer = await projectsCall(deps, request, '/projects');
+  if ('ok' in answer) {
+    return answer;
+  }
+  const rows = (answer.data as { projects?: unknown } | null)?.projects;
+  return { ok: true, projects: list(rows, parseProject) };
+}
+
+/** One project with its sessions, seats, rooms and board rows. */
+export async function fetchLetibotProject(
+  deps: LetibotHeadDeps,
+  request: LetibotProjectRequest,
+): Promise<LetibotProjectResult> {
+  const refusal = projectNameRefusal(request.name);
+  if (refusal !== null) {
+    return refusal;
+  }
+  const name = (request.name as string).trim();
+  const answer = await projectsCall(deps, request, `/projects/${encodeURIComponent(name)}`);
+  if ('ok' in answer) {
+    return answer;
+  }
+  const project = parseProjectDetail(answer.data);
+  if (project === null) {
+    return failure(502, 'head_failed', 'head-api answered a project without its row');
+  }
+  return { ok: true, project };
+}

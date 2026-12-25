@@ -63,7 +63,16 @@ function SessionRowSkeleton() {
   );
 }
 
-function SessionRow({ endpoint, session }: { endpoint: string; session: LetibotSession }) {
+export function SessionRow({
+  endpoint,
+  session,
+  showBox = false,
+}: {
+  endpoint: string;
+  session: LetibotSession;
+  /** Name the box on the detail line, where the list is not grouped by box. */
+  showBox?: boolean;
+}) {
   const localize = useLocalize();
   const { i18n } = useTranslation();
   const [failure, setFailure] = useState('');
@@ -108,7 +117,11 @@ function SessionRow({ endpoint, session }: { endpoint: string; session: LetibotS
         <span className="sr-only">{localize(STATE_LABEL[session.state])}</span>
         <span className="min-w-0 flex-1">
           <span className="text-text-primary block truncate text-sm font-medium">{title}</span>
-          <span className="text-text-secondary block truncate text-xs">
+          <span
+            data-testid="letibot-session-detail"
+            className="text-text-secondary block truncate text-xs"
+          >
+            {showBox && sessionBox(session) !== '' ? `${sessionBox(session)} · ` : ''}
             {session.llm} · {relativeActivity(session.last_activity_ms, i18n.language)}
           </span>
         </span>

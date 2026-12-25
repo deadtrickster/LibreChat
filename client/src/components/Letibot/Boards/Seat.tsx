@@ -66,7 +66,7 @@ function needWords(need: { kind: string; content: string }): string {
   return need.content !== '' ? need.content : need.kind;
 }
 
-function TodoRow({ todo }: { todo: LetibotSeatTodo }) {
+export function TodoRow({ todo }: { todo: LetibotSeatTodo }) {
   const localize = useLocalize();
   const finished = todo.status === 'completed' || todo.status === 'cancelled';
   return (

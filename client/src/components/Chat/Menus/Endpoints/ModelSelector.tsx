@@ -14,6 +14,7 @@ import {
   renderSearchResults,
   renderCustomGroups,
 } from './components';
+import { projectHandle } from '~/data-provider/Letibot/projects';
 import { ModelSelectorProvider, useModelSelectorContext } from './ModelSelectorContext';
 import { useShortcutAriaKey, useShortcutHint } from '~/hooks/useKeyboardShortcuts';
 import { ModelSelectorChatProvider } from './ModelSelectorChatContext';
@@ -43,6 +44,7 @@ function ModelSelectorContent() {
     modelSpecs,
     mappedEndpoints,
     endpointsConfig,
+    letibotProjects,
     // State
     searchValue,
     searchResults,
@@ -110,8 +112,16 @@ function ModelSelectorContent() {
   );
 
   /** The placeholder is the session's own word on a letibot chat: "Session", not "Select a model". */
-  const displayValue =
+  let displayValue =
     selectedDisplayValue === localize('com_ui_select_model') ? selectorLabel : selectedDisplayValue;
+  if (
+    letibotProjects != null &&
+    selectedValues.model &&
+    displayValue === selectedValues.model &&
+    selectedEndpoint === letibotProjects.endpoint
+  ) {
+    displayValue = projectHandle(displayValue, letibotProjects.byModel[displayValue]);
+  }
 
   const trigger = (
     <TooltipAnchor

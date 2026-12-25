@@ -18,6 +18,8 @@ import { useCatalogReady } from '~/hooks/useCatalogWarmup';
 import useModelSpecs from '~/hooks/Agents/specs';
 import { conversationForSelector } from '~/hooks/Endpoint/useSelectorEffects';
 import { filterItems } from './utils';
+import useLetibotEndpoint from '~/hooks/Letibot/useLetibotEndpoint';
+import { useLetibotModelProjects } from '~/data-provider/Letibot/projects';
 
 type ModelSelectorContextType = {
   // State
@@ -31,6 +33,8 @@ type ModelSelectorContextType = {
   agentsMap: t.TAgentsMap | undefined;
   assistantsMap: t.TAssistantsMap | undefined;
   endpointsConfig: t.TEndpointsConfig;
+  /** The letibot endpoint and each of its session models' project, for `project/title@box`. */
+  letibotProjects: { endpoint: string; byModel: Record<string, string> };
 
   // Functions
   endpointRequiresUserKey: (endpoint: string) => boolean;
@@ -62,6 +66,12 @@ export function ModelSelectorProvider({ children, startupConfig }: ModelSelector
   const agentsMap = useAgentsMapContext();
   const assistantsMap = useAssistantsMapContext();
   const { data: endpointsConfig } = useGetEndpointsQuery();
+  const letibotEndpoint = useLetibotEndpoint();
+  const { data: letibotByModel } = useLetibotModelProjects(letibotEndpoint);
+  const letibotProjects = useMemo(
+    () => ({ endpoint: letibotEndpoint, byModel: letibotByModel ?? {} }),
+    [letibotEndpoint, letibotByModel],
+  );
   const { endpoint, model, spec, agent_id, assistant_id, getConversation, newConversation } =
     useModelSelectorChatContext();
   const localize = useLocalize();
@@ -279,6 +289,7 @@ export function ModelSelectorProvider({ children, startupConfig }: ModelSelector
       assistantsMap,
       mappedEndpoints,
       endpointsConfig,
+      letibotProjects,
       handleSelectSpec,
       handleSelectModel,
       setSelectedValues,
@@ -298,6 +309,7 @@ export function ModelSelectorProvider({ children, startupConfig }: ModelSelector
       assistantsMap,
       mappedEndpoints,
       endpointsConfig,
+      letibotProjects,
       handleSelectSpec,
       handleSelectModel,
       setSelectedValues,

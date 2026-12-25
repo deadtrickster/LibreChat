@@ -7,6 +7,7 @@ import { isAgentsEndpoint, isAssistantsEndpoint } from 'librechat-data-provider'
 import type { Endpoint } from '~/common';
 import { resolveProviderIcon } from '~/hooks/Endpoint/useProviderIcon';
 import { createEndpointIcon } from '~/hooks/Endpoint/useEndpoints';
+import { projectHandle } from '~/data-provider/Letibot/projects';
 import { useModelSelectorContext } from '../ModelSelectorContext';
 import { CustomMenuItem as MenuItem } from '../CustomMenu';
 import useActiveItem from '../useActiveItem';
@@ -40,7 +41,8 @@ function EndpointModelItemComponent({
   setSize,
 }: EndpointModelItemProps) {
   const localize = useLocalize();
-  const { handleSelectModel, selectedValues, endpointsConfig } = useModelSelectorContext();
+  const { handleSelectModel, selectedValues, endpointsConfig, letibotProjects } =
+    useModelSelectorContext();
   const {
     endpoint: selectedEndpoint,
     model: selectedModel,
@@ -64,6 +66,8 @@ function EndpointModelItemComponent({
     endpoint.assistantNames?.[modelId]
   ) {
     modelName = endpoint.assistantNames[modelId];
+  } else if (modelId && letibotProjects != null && endpoint.value === letibotProjects.endpoint) {
+    modelName = projectHandle(modelId, letibotProjects.byModel[modelId]);
   }
 
   const handleFavoriteClick = (e: React.MouseEvent) => {

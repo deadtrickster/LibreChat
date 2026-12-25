@@ -5,6 +5,7 @@ import {
   BarChart3,
   BookOpen,
   ClipboardList,
+  FolderKanban,
   Inbox,
   MessagesSquare,
   Drama,
@@ -22,6 +23,8 @@ import PersonasSidebarPanel from '~/components/Personas/wiring';
 import LetibotSessionsPanel from '~/components/Letibot/Sessions';
 import LetibotRoomsPanel from '~/components/Letibot/Rooms/Panel';
 import LetibotBoardsPanel from '~/components/Letibot/Boards/Panel';
+import LetibotProjectsPanel from '~/components/Letibot/Projects/Panel';
+import { useLetibotProjectsQuery } from '~/data-provider/Letibot/projects';
 import { useLetibotRoomsQuery, roomRefusal } from '~/data-provider/Letibot/rooms';
 import { useLetibotSeatsQuery, seatRefusal } from '~/data-provider/Letibot/seats';
 import LetibotAttentionPanel from '~/components/Letibot/Attention/Panel';
@@ -210,6 +213,27 @@ export default function useUnifiedSidebarLinks() {
   }
   const letibotBoardsOffered = letibotEndpoint !== '' && letibotSeatsAnswer.current.offered;
   /**
+   * Projects are offered once the head has answered the list: a key that is not the owner's and a
+   * head too old to have projects (404) get no area; another refusal leaves it as it was.
+   */
+  const letibotProjects = useLetibotProjectsQuery(letibotEndpoint, {
+    enabled: letibotEndpoint !== '',
+  });
+  const letibotProjectsAnswer = useRef({ endpoint: '', offered: false });
+  if (letibotProjectsAnswer.current.endpoint !== letibotEndpoint) {
+    letibotProjectsAnswer.current = { endpoint: letibotEndpoint, offered: false };
+  }
+  if (letibotProjects.isSuccess === true) {
+    letibotProjectsAnswer.current.offered = true;
+  } else if (letibotProjects.isError === true) {
+    const status = (letibotProjects.error as { response?: { status?: number } } | null)?.response
+      ?.status;
+    if (status === 404 || seatRefusal(letibotProjects.error).code === 'not_owner') {
+      letibotProjectsAnswer.current.offered = false;
+    }
+  }
+  const letibotProjectsOffered = letibotEndpoint !== '' && letibotProjectsAnswer.current.offered;
+  /**
    * The "waiting on me" list, latched the same way: a key the head answers `not_owner` gets no list,
    * and a head too old to have one (`no_attention`) gets none either.
    */
@@ -261,10 +285,23 @@ export default function useUnifiedSidebarLinks() {
           },
         ]
       : [];
+    /** Before the sessions: a project is what the operator switches between, not a box. */
+    const projectLinks: NavLink[] = letibotProjectsOffered
+      ? [
+          {
+            title: 'com_ui_letibot_projects',
+            label: '',
+            icon: FolderKanban,
+            id: 'letibot-projects',
+            Component: LetibotProjectsPanel,
+          },
+        ]
+      : [];
     const withSessions = [
       ...panelLinks.slice(0, 1),
       ...attentionLinks,
       ...panelLinks.slice(1),
+      ...projectLinks,
       letibotSessionsLink,
     ];
     if (!letibotRoomsOffered && !letibotBoardsOffered) {
@@ -300,6 +337,7 @@ export default function useUnifiedSidebarLinks() {
     letibotRoomsOffered,
     letibotBoardsOffered,
     letibotAttentionOffered,
+    letibotProjectsOffered,
   ]);
 }
 
