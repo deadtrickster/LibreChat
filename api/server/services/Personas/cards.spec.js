@@ -261,4 +261,16 @@ describe('card text', () => {
     const plain = { text: 'hi' };
     expect(withCardText(plain)).toBe(plain);
   });
+
+  test('leaves the shared card part a remote session asked alone: it has no choices', () => {
+    const shared = {
+      content: [
+        {
+          type: 'card',
+          card: { kind: 'question', title: 'T', body: 'B', decision: { id: '', status: 'open' } },
+        },
+      ],
+    };
+    expect(withCardText(shared)).toBe(shared);
+  });
 });

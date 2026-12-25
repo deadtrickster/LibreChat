@@ -119,7 +119,7 @@ const samples: Record<ContentTypes, MappableContentPart> = {
   },
   [ContentTypes.MEDIA]: {
     type: ContentTypes.MEDIA,
-    media: [
+    tool_media: [
       {
         file_id: 'm-1',
         filename: 'plot.png',
@@ -154,7 +154,7 @@ const expectedUITypes: Record<ContentTypes, string> = {
   [ContentTypes.CARD]: 'data-card',
   [ContentTypes.NOTICE]: 'data-notice',
   [ContentTypes.CHANGED_FILES]: 'data-changed-files',
-  [ContentTypes.MEDIA]: 'data-media',
+  [ContentTypes.MEDIA]: 'data-tool-media',
 };
 
 const lossless = Object.values(ContentTypes).filter((type) => type !== ContentTypes.TEXT_DELTA);

@@ -12,14 +12,17 @@ jest.mock('@librechat/chat/components', () => {
   /** The shared attachment renderer has its own suite; here only what it is handed matters. */
   const AttachmentGroup = ({ attachments }: { attachments?: TAttachment[] }) => (
     <div data-testid="attachment-group">
-      {(attachments ?? []).map((attachment) => (
-        <div
-          key={attachment.file_id}
-          data-testid="attachment"
-          data-file-id={attachment.file_id}
-          data-call-id={attachment.toolCallId}
-        />
-      ))}
+      {(attachments ?? []).map((attachment) => {
+        const fileId = (attachment as { file_id?: string }).file_id;
+        return (
+          <div
+            key={fileId}
+            data-testid="attachment"
+            data-file-id={fileId}
+            data-call-id={attachment.toolCallId}
+          />
+        );
+      })}
     </div>
   );
   return { ...jest.requireActual('@librechat/chat/components'), AttachmentGroup };
@@ -104,7 +107,10 @@ describe('letibot parts', () => {
   });
 
   test('a media part is one attachment group, matched to its call', () => {
-    drawPart({ type: ContentTypes.MEDIA, media: [shot('m-1', 'call_a'), shot('m-2', 'call_b')] });
+    drawPart({
+      type: ContentTypes.MEDIA,
+      tool_media: [shot('m-1', 'call_a'), shot('m-2', 'call_b')],
+    });
     const group = screen.getByTestId('letibot-tool-media');
     expect(within(group).getAllByTestId('attachment-group')).toHaveLength(1);
     expect(

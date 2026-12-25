@@ -88,6 +88,9 @@ export type LetibotTurnOptions = {
   messageId?: string;
   userId?: string;
   reqId?: string;
+  /** The chat's endpoint and session: where a media item's bytes are read from. */
+  endpoint?: string;
+  model?: string;
   /**
    * Reserves the content index the next synthetic step takes. The graph hands one out of its own
    * counter, so a step the SDK dispatches afterwards cannot collide with a fence's step.
@@ -118,6 +121,8 @@ export function createLetibotTurn(options: LetibotTurnOptions): LetibotTurn {
     messageId: options.messageId,
     userId: options.userId,
     reqId: options.reqId,
+    endpoint: options.endpoint,
+    model: options.model,
   });
 
   let count = 0;

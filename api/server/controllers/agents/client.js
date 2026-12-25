@@ -143,6 +143,7 @@ const {
   createMultiAgentMapper,
   filterMalformedContentParts,
   finaliseLetibotParts,
+  letibotPromptParts,
   countFormattedMessageTokens,
   prependFileContext,
   prependQuotes,
@@ -2779,6 +2780,10 @@ class AgentClient extends BaseClient {
        * canonical recount reads an unstripped surface instead.
        */
       const droppedPromptSummary = dropUnusableSummaryParts(formattedMessage);
+      /** A letibot reply's card, notice, file list and media parts reach the model as text. */
+      if (this.letibot) {
+        letibotPromptParts(formattedMessage);
+      }
 
       const dbTokenCount = Number(orderedMessages[i].tokenCount);
       const hasDbTokenCount = Number.isFinite(dbTokenCount) && dbTokenCount > 0;

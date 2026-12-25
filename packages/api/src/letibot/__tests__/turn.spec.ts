@@ -256,6 +256,22 @@ describe('a card, a notice, a file list and media in a live turn', () => {
   it('puts each on a message step of its own, the part whole in one delta and placed for the save', () => {
     let counter = 10;
     const turn = turnWith(() => counter++);
+    const mediaTurn = createLetibotTurn({
+      runId: RUN,
+      endpoint: 'letibot',
+      model: 'e2e-session@staging',
+    });
+    const [mediaEvent] = [
+      ...mediaTurn.onDelta('s', 0, `${fence('media', media)}\n`),
+      ...mediaTurn.finish(),
+    ].filter((event) => event.place != null);
+    expect(mediaEvent.place?.part).toMatchObject({
+      tool_media: [
+        {
+          filepath: '/api/letibot/media/m-1?endpoint=letibot&model=e2e-session%40staging',
+        },
+      ],
+    });
     const events = [
       ...turn.onDelta('step-text', 0, 'Before.\n'),
       ...turn.onDelta(
@@ -284,11 +300,16 @@ describe('a card, a notice, a file list and media in a live turn', () => {
     }
     expect(placed[0].place?.part).toMatchObject({ card: { title: 'The session asks a question' } });
     expect(placed[1].place?.part).toMatchObject({ notice: { kind: 'provider_stall' } });
+    expect(placed[3].place?.part).toMatchObject({
+      tool_media: [
+        { file_id: 'm-1', toolCallId: 'call_read_1', filepath: expect.stringContaining('m-1') },
+      ],
+    });
     // The prose after the parts is a step of its own, after them.
     const after = events.filter(
       (event) => event.event === StepEvents.ON_MESSAGE_DELTA && event.place == null,
     );
-    expect(after.at(-1)?.data).toMatchObject({ id: `${RUN}:letibot:5` });
+    expect(after[after.length - 1]?.data).toMatchObject({ id: `${RUN}:letibot:5` });
     expect(JSON.stringify(events)).not.toContain('```letibot-');
   });
 });
@@ -402,15 +423,15 @@ describe('finaliseLetibotParts, media', () => {
   it('joins media parts side by side into one group before the save', () => {
     const shot = (id: string) => ({ file_id: id }) as never;
     const parts = [
-      { type: ContentTypes.MEDIA, media: [shot('m-1')] },
-      { type: ContentTypes.MEDIA, media: [shot('m-2')] },
+      { type: ContentTypes.MEDIA, tool_media: [shot('m-1')] },
+      { type: ContentTypes.MEDIA, tool_media: [shot('m-2')] },
       { type: ContentTypes.TEXT, text: 'x' },
-      { type: ContentTypes.MEDIA, media: [shot('m-3')] },
+      { type: ContentTypes.MEDIA, tool_media: [shot('m-3')] },
     ] as TMessageContentParts[];
     expect(finaliseLetibotParts(parts)).toEqual([
-      { type: ContentTypes.MEDIA, media: [shot('m-1'), shot('m-2')] },
+      { type: ContentTypes.MEDIA, tool_media: [shot('m-1'), shot('m-2')] },
       { type: ContentTypes.TEXT, text: 'x' },
-      { type: ContentTypes.MEDIA, media: [shot('m-3')] },
+      { type: ContentTypes.MEDIA, tool_media: [shot('m-3')] },
     ]);
   });
 });

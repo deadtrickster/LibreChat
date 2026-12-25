@@ -311,7 +311,9 @@ async function maybeEmitSandboxStarting(emitForJob, data, metadata) {
  *   `on_token_usage` payload (incl. cost) so the response's usage rollup can be persisted.
  * @param {(toolName: string, agentId?: string) => string | undefined} [options.resolveMcpServerName]
  * @param {boolean} [options.letibot] - The run is a remote session whose reply is fences in text:
- *   the turn maps its tool fences into native tool_call parts and a native tool's run steps.
+ *   the turn maps every fence into a part and a native run step.
+ * @param {{ endpoint?: string, model?: string } | null} [options.letibotSession] - The chat's
+ *   endpoint and session, which a media item's bytes are read from.
  * @returns {Record<string, t.EventHandler>} The default handlers.
  * @throws {Error} If the request is not found.
  */
@@ -336,6 +338,7 @@ function getDefaultHandlers({
   resolveMcpServerName = null,
   toolTimingReplayEvents = [],
   letibot = false,
+  letibotSession = null,
 }) {
   if (!res || !aggregateContent) {
     throw new Error(
@@ -688,6 +691,8 @@ function getDefaultHandlers({
                 runId: metadata?.run_id ?? step?.runId ?? '',
                 messageId: metadata?.run_id,
                 userId: metadata?.user_id,
+                endpoint: letibotSession?.endpoint,
+                model: letibotSession?.model,
                 takeIndex: letibotIndexAllocator(graph),
               });
             }
