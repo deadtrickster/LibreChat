@@ -199,6 +199,8 @@ test('a new native chat shows one mark and the whole model name', async ({ brows
           .locator('span.truncate')
           .evaluate((el) => el.scrollWidth > el.clientWidth + 1);
         expect(cut, 'model chip text is cut').toBe(false);
+        // The landing title types itself in; shoot it whole.
+        await page.waitForTimeout(2_000);
         await shot(page, testInfo, `native-new-chat-${viewport.width}x${viewport.height}-${theme}`);
       }
     }
