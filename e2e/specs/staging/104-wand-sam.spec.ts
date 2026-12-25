@@ -260,6 +260,18 @@ for (const viewport of VIEWPORTS) {
         expect(await label.textContent()).not.toBe(before);
         expect(await regionPercent(label)).toBeLessThanOrEqual(3);
         await shot(page, `sam-fallback-${tag}`);
+
+        /* An editor server without the route (prod before its swap) answers a plain 404: the
+           ref is dropped, the picture sent once more, then the local fill stays with its note. */
+        await imagegen({ segment: 'absent' });
+        await tap(page.getByTestId('image-select-clear'));
+        const beforeAbsent = (await label.textContent()) ?? '';
+        await tap(label, onScreen(RIM));
+        await expect(note).toHaveAttribute('data-tone', 'warn', { timeout: 10_000 });
+        await expect(note).toContainText(/unavailable/i);
+        expect(await label.textContent()).not.toBe(beforeAbsent);
+        expect(await regionPercent(label)).toBeLessThanOrEqual(3);
+        await shot(page, `sam-absent-${tag}`);
         await imagegen({ segment: 'ok' });
       }
 

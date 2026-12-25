@@ -20,7 +20,7 @@ e2e-game           the model's half of a games turn against the real games servi
                     options; the board itself is the App view's to play on
 /home/mcp          MCP server with a fan read and a fan write, for role-gated servers
 /_mock/imagegen    take the image editor down or up, read the masked edits it was asked for;
-                   `segment` sets how /imagegen/segment answers (ok, slow, stall, down)
+                   `segment` sets how /imagegen/segment answers (ok, slow, stall, down, absent)
 /imagegen/segment  click-to-segment: NDJSON progress lines, then an ellipse mask round the points
 /_mock/web         the arguments of every web_search the assistant sent, safe search included
 /_log              the last requests, for debugging a spec
@@ -4513,6 +4513,15 @@ class Handler(BaseHTTPRequestHandler):
         mode = IMAGEGEN["segment"]
         if mode == "down" or IMAGEGEN["down"]:
             return self.send_json({"error": "segmenter down"}, 503)
+        if mode == "absent":
+            # An editor server from before the route: its framework's plain 404.
+            data = b"Not Found"
+            self.send_response(404)
+            self.send_header("Content-Type", "text/plain; charset=utf-8")
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+            return None
         points = body.get("points") or []
         if body.get("image"):
             raw = base64.b64decode(body["image"])
@@ -5277,7 +5286,7 @@ class Handler(BaseHTTPRequestHandler):
                 if isinstance(body, dict) and body.get("reset"):
                     IMAGEGEN["edits"] = []
                     IMAGEGEN["segments"] = []
-                if isinstance(body, dict) and body.get("segment") in ("ok", "slow", "stall", "down"):
+                if isinstance(body, dict) and body.get("segment") in ("ok", "slow", "stall", "down", "absent"):
                     IMAGEGEN["segment"] = body["segment"]
                 state = {"down": IMAGEGEN["down"], "uploads": IMAGEGEN["uploads"], "edits": list(IMAGEGEN["edits"]),
                          "segment": IMAGEGEN["segment"], "segments": list(IMAGEGEN["segments"])}
