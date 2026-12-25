@@ -68,14 +68,39 @@ export const ThinkingContent: FC<{
 }> = memo(({ children, animate = false }) => {
   const { useFontSize, renderStreamingText } = useMessagePartsHost();
   const fontSize = useFontSize();
-  const content =
-    animate && typeof children === 'string'
-      ? (renderStreamingText?.(children) ?? children)
-      : children;
-
+  /* A thought still streaming with the host's fade keeps the fade; settled, it is markdown. */
+  const streamed =
+    animate && typeof children === 'string' ? renderStreamingText?.(children) : undefined;
+  if (typeof children === 'string' && streamed == null) {
+    return (
+      <div className="border-border-light bg-surface-secondary text-text-secondary relative rounded-lg border p-3">
+        <ThoughtMarkdown text={children} />
+      </div>
+    );
+  }
   return (
     <div className="border-border-light bg-surface-secondary text-text-secondary relative rounded-lg border p-3">
-      <p className={classes('leading-6.5 whitespace-pre-wrap', fontSize)}>{content}</p>
+      <p className={classes('leading-6.5 whitespace-pre-wrap', fontSize)}>{streamed ?? children}</p>
+    </div>
+  );
+});
+
+/**
+ * A thought drawn by the answer's own markdown renderer, muted: headings, lists, code and links
+ * read as they will in the reply, as the TUI draws them, not as raw marks.
+ */
+export const ThoughtMarkdown: FC<{ text: string }> = memo(({ text }) => {
+  const { useFontSize, renderMarkdown } = useMessagePartsHost();
+  const fontSize = useFontSize();
+  return (
+    <div
+      data-testid="thought-markdown"
+      className={classes(
+        'markdown prose message-content thought-markdown text-text-secondary w-full break-words',
+        fontSize,
+      )}
+    >
+      {renderMarkdown({ content: text, variant: 'full', isLatestMessage: false })}
     </div>
   );
 });

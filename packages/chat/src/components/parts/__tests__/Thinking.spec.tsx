@@ -62,6 +62,23 @@ describe('ThinkingContent', () => {
     expect(screen.getByTestId('streamed')).toHaveTextContent('Checking the manifest');
   });
 
+  it('draws a settled thought with the host markdown renderer, in muted ink', () => {
+    const renderMarkdown = jest.fn(({ content }: { content: string }) => (
+      <h2 data-testid="md">{content.replace(/^## /, '')}</h2>
+    ));
+    render(
+      <MessagePartsHostProvider host={createMessagePartsHost({ renderMarkdown })}>
+        <ThinkingContent>{'## Plan'}</ThinkingContent>
+      </MessagePartsHostProvider>,
+    );
+    expect(renderMarkdown).toHaveBeenCalledWith(
+      expect.objectContaining({ content: '## Plan', variant: 'full' }),
+    );
+    expect(screen.getByTestId('md')).toHaveTextContent('Plan');
+    expect(screen.getByTestId('thought-markdown')).toHaveClass('text-text-secondary');
+    expect(screen.queryByText('## Plan')).toBeNull();
+  });
+
   it('leaves settled text alone', () => {
     render(
       <MessagePartsHostProvider

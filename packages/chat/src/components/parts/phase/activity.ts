@@ -1,3 +1,5 @@
+import { firstErrorLine, plainThoughtText } from '@librechat/chat';
+import { boundIntentLabel, getToolCallIntent } from '@librechat/chat/react';
 import {
   Constants,
   ContentTypes,
@@ -265,22 +267,22 @@ const LETTER = /\p{L}/u;
  * or a resumed snapshot can move them without starting a new thought.
  */
 function lastReasoningSentence(reasoning: string): string | undefined {
-  const text = reasoning
-    .slice(-REASONING_TAIL_CHARS)
-    .replace(/^\s*<think>\s*/, '')
-    .replace(/\s*<\/think>\s*$/, '');
-  /** Anchors sit right after the mark they cite, so they are removed before
-   *  the marks are read. */
-  const tail = withoutMarkers(text).trimEnd();
+  /* Markdown is read as words first, so a list number is no sentence mark; a line that ends
+   * (a heading, a list item) ends its sentence. */
+  const tail = plainThoughtText(
+    reasoning
+      .slice(-REASONING_TAIL_CHARS)
+      .replace(/^\s*<think>\s*/, '')
+      .replace(/\s*<\/think>\s*$/, ''),
+  ).trimEnd();
   if (!tail) {
     return undefined;
   }
   /** A Latin mark closes a sentence only when followed by space or the end
-   *  of the text, so "3.5" and "v2.1" stay whole; CJK marks need no space.
-   *  The next sentence starts where the space after a mark ends. */
-  const boundary = /[.!?](?:\s+|$)|[。！？]\s*/g;
-  const marks: number[] = [];
-  const starts: number[] = [0];
+   *  of the text, so "3.5" and "v2.1" stay whole; CJK marks need no space. */
+  const boundary = /[.!?](?:\s+|$)|[。！？]\s*|\n+/g;
+  let start = 0;
+  let complete: string | undefined;
   for (let match = boundary.exec(tail); match != null; match = boundary.exec(tail)) {
     marks.push(match.index);
     starts.push(match.index + match[0].length);

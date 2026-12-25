@@ -1,4 +1,11 @@
-const { generateAgentTitle, publishAgentTitle } = require('@librechat/api');
+const {
+  isEnabled,
+  firstWordsTitle,
+  raceWithTimeout,
+  guardGeneratedTitle,
+  isLowContentMessage,
+  publishConversationTitle,
+} = require('@librechat/api');
 const { logger } = require('@librechat/data-schemas');
 const { CacheKeys } = require('librechat-data-provider');
 const getLogStores = require('~/cache/getLogStores');
@@ -24,7 +31,9 @@ const fallbackTitleFromText = (text) => {
 const generateTitle = (req, params) =>
   generateAgentTitle({ logger, env: process.env }, req, params);
 
-  const modelTitles = client.options.titleConvo !== false;
+  if (client.options.titleConvo === false) {
+    return;
+  }
 
   // Skip title generation for temporary conversations
   if (req?.body?.isTemporary) {
@@ -51,8 +60,11 @@ const generateTitle = (req, params) =>
         signal.addEventListener('abort', () => abortController.abort(), { once: true });
       }
     }
-    if (!modelTitles) {
-      titlePromise = Promise.resolve(null);
+    /* A message with too little to name is named by its own words: asked anyway, the titler
+     * echoes its instructions. */
+    const ownWords = isLowContentMessage(text) ? firstWordsTitle(text) : '';
+    if (ownWords !== '') {
+      titlePromise = Promise.resolve(ownWords);
     } else if (client && typeof client.titleConvo === 'function') {
       titlePromise = raceWithTimeout(
         client
@@ -72,18 +84,17 @@ const generateTitle = (req, params) =>
       return;
     }
 
-    const generatedTitle = await titlePromise;
+    const generatedTitle = guardGeneratedTitle(text, await titlePromise);
     if (!abortController.signal.aborted) {
       abortController.abort();
     }
 
-    const candidate = generatedTitle || fallbackTitleFromText(text);
-    if (!candidate) {
+    if (!generatedTitle) {
       logger.debug(`[${key}] No title generated`);
       return;
     }
 
-    const title = resolveConversationTitle(req, candidate);
+    const title = resolveConversationTitle(req, generatedTitle);
     if (title == null) {
       return;
     }

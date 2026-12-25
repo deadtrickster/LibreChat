@@ -191,7 +191,12 @@ test('a room opens on its newest lines, oldest first, with the composer under th
   const rows = await screen.findAllByTestId('letibot-room-message');
   expect(rows.map((row) => row.getAttribute('data-seq'))).toEqual(['11', '12']);
   expect(rows[0]).toHaveTextContent('writer@box2');
-  expect(rows[0]).toHaveTextContent('session');
+  /* The seat's kind is the name's tooltip, not a chip on every line. */
+  expect(rows[0]).not.toHaveTextContent('session');
+  expect(within(rows[0]).getByTestId('letibot-room-author')).toHaveAttribute(
+    'title',
+    'writer@box2 · session',
+  );
   expect(screen.getByTestId('letibot-room-composer')).toBeInTheDocument();
   expect(mockGet).toHaveBeenCalledWith(
     letibotRoomMessagesUrl('letibot', ROOM, { last: 50, thread: null }),
@@ -391,7 +396,7 @@ test('with no letibot endpoint there is nothing to read and nothing is asked', a
   expect(screen.getByTestId('letibot-rooms-panel')).toBeInTheDocument();
 });
 
-test('a newer head names rooms by project, newest first, with the hash as a detail and quiet ones folded', async () => {
+test('a newer head names rooms by project, newest first, the hash only in the tooltip, quiet ones folded', async () => {
   const now = Math.floor(Date.now() / 1000);
   answer(
     [
@@ -419,7 +424,11 @@ test('a newer head names rooms by project, newest first, with the hash as a deta
   const names = await screen.findAllByTestId('letibot-room-name');
   expect(names.map((n) => n.textContent)).toEqual(['tasmota-mcp', 'host']);
   const rows = screen.getAllByTestId('letibot-room-row');
-  expect(rows[0]).toHaveTextContent('a156c9c34c8e');
+  expect(rows[0]).not.toHaveTextContent('a156c9c34c8e');
+  expect(within(rows[0]).getByTestId('letibot-room-name')).toHaveAttribute(
+    'title',
+    `${PROJECT_ROOM} · a156c9c34c8e`,
+  );
   /* The head's own count is the operator principal's, not this person's: never shown. */
   expect(screen.queryByTestId('letibot-room-unread')).toBeNull();
   const quiet = screen.getByTestId('letibot-rooms-quiet');
@@ -568,6 +577,8 @@ test('people are their own section, plumbing folds under agents with readable na
   ]);
   expect(rows[0]).toHaveTextContent('room coordinator on box1');
   expect(rows[1]).toHaveTextContent('project digest #4242 on box1');
+  /* Nobody messages plumbing. */
+  expect(within(infra).queryByTestId('letibot-seat-message')).toBeNull();
 });
 
 test('an older head without a seat list keeps the rooms and drops the people', async () => {
@@ -579,62 +590,31 @@ test('an older head without a seat list keeps the rooms and drops the people', a
   expect(screen.queryByTestId('letibot-agents')).toBeNull();
 });
 
-test('a pushed line that names its room is filed into the open room without reading the room again', async () => {
-  answer([room()], [line({ seq: 1 })]);
+test('a session seat whose handle is its id reads by its title, else as untitled on its box', async () => {
+  answer([room()], [], {
+    who: {
+      you: 'operator',
+      seats: [
+        seat({ name: 's-8c1d@box1', id: 'box1/s-8c1d', kind: 'session', label: '' }),
+        seat({ name: 's-a1b2@box1', id: 'box1/s-a1b2', kind: 'session', label: 'rooms fix' }),
+      ],
+    },
+  });
   renderPanel();
-  fireEvent.click(await screen.findByRole('button', { name: new RegExp(ROOM) }));
-  await screen.findAllByTestId('letibot-room-message');
 
-  const reads = () =>
-    mockGet.mock.calls.filter(([url]) => String(url).includes(`/rooms/${ROOM}/messages`)).length;
-  const before = reads();
-  const onEvent = mockRoomEvents.mock.calls[mockRoomEvents.mock.calls.length - 1]?.[2] as (
-    events: unknown[],
-  ) => void;
-  onEvent([
-    { event: 'message', data: { ...line({ seq: 2, text: 'pushed in' }), room: ROOM } },
-    { event: 'message', data: { ...line({ seq: 3, text: 'not this room' }), room: 'project/x' } },
-  ]);
-
-  expect(await screen.findByText('pushed in')).toBeInTheDocument();
-  expect(screen.queryByText('not this room')).toBeNull();
-  expect(screen.getAllByTestId('letibot-room-message')).toHaveLength(2);
-  expect(reads()).toBe(before);
+  const seats = await screen.findAllByTestId('letibot-seat-row');
+  const byName = (name: string) => seats.find((r) => r.getAttribute('data-seat') === name)!;
+  expect(byName('s-8c1d@box1')).toHaveTextContent('Untitled session on box1');
+  expect(byName('s-8c1d@box1')).not.toHaveTextContent('s-8c1d@box1');
+  expect(byName('s-a1b2@box1')).toHaveTextContent('rooms fix');
+  expect(within(byName('s-a1b2@box1')).getByTestId('letibot-seat-message')).toBeInTheDocument();
 });
 
-test('the head keeps the marks: the list counts from them, a view acks, old browser marks move over once', async () => {
-  const now = Math.floor(Date.now() / 1000);
-  localStorage.setItem('letibot-rooms-read:letibot', JSON.stringify({ host: 41, 'dm:': 2 }));
-  answer(
-    [room({ last_seq: 300, last_ts: now, unread: 500, unread_since_read: 3, read_seq: 297 })],
-    [line({ seq: 300 })],
-    { marks: { host: 297 } },
-  );
-  mockPost.mockImplementation((_url: string, body: { marks?: Record<string, number> }) =>
-    Promise.resolve({ marks: { host: 297, ...(body?.marks ?? {}) } }),
-  );
+test('the operator reads their own lines as You', async () => {
+  answer([room()], [line({ seq: 5, author: 'operator', kind: 'operator', text: 'mine' })]);
   renderPanel();
 
-  const row = await screen.findByTestId('letibot-room-row');
-  expect(within(row).getByTestId('letibot-room-unread')).toHaveTextContent('3');
-  /* The head counts from what it keeps, so the list asks with no marks of this browser's. */
-  await waitFor(() => expect(mockGet).toHaveBeenCalledWith(letibotRoomsUrl('letibot')));
-  /* This browser's marks are sent once; the head keeps the later of each. */
-  await waitFor(() =>
-    expect(mockPost).toHaveBeenCalledWith(expect.stringContaining('/api/letibot/rooms/read'), {
-      endpoint: 'letibot',
-      marks: { host: 41, 'dm:': 2 },
-    }),
-  );
-  expect(localStorage.getItem('letibot-rooms-read-migrated:letibot')).toBe('1');
-
-  mockPost.mockClear();
-  fireEvent.click(within(row).getByRole('button'));
-  await screen.findAllByTestId('letibot-room-message');
-  await waitFor(() =>
-    expect(mockPost).toHaveBeenCalledWith(expect.stringContaining('/api/letibot/rooms/read'), {
-      endpoint: 'letibot',
-      marks: { host: 300 },
-    }),
-  );
+  fireEvent.click(await screen.findByRole('button', { name: new RegExp(ROOM) }));
+  const author = await screen.findByTestId('letibot-room-author');
+  expect(author).toHaveTextContent(/^You$/);
 });

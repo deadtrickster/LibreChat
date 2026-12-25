@@ -192,6 +192,14 @@ test('marks only move forward, start at a room’s newest line, and leave dms ou
   expect(marksQuery(loadMarks('e'))).toBe('host:12,project%2Fa%2Fb:4');
 });
 
+test('a room new to this browser starts where the operator left it', () => {
+  baselineMarks('fresh', [
+    room({ room: 'host', last_seq: 50, unread: 3 }),
+    room({ room: 'project/x', last_seq: 4, unread: 900 }),
+  ]);
+  expect(loadMarks('fresh')).toEqual({ host: 47, 'project/x': 0 });
+});
+
 test('a review queue seat is plumbing, named by its project key', () => {
   const gate = seat({
     name: 's-gatekeeper-0a1b2c3d4e5f@box1',

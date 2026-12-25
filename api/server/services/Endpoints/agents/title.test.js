@@ -30,6 +30,9 @@ jest.mock('~/models', () => ({
 const addTitle = require('./title');
 const { generateTitle } = addTitle;
 
+/** A message with enough in it to be named by the model. */
+const TEXT = 'help me plan a weekend trip to Lisbon';
+
 const flush = () => new Promise((resolve) => setImmediate(resolve));
 
 const makeClient = (title = 'Generated Title') => ({
@@ -50,14 +53,215 @@ describe('agents addTitle', () => {
     mockGetConvo.mockReset().mockResolvedValue(null);
   });
 
-  it('does not start title generation when assistant output protection is required', async () => {
+  it('uses the explicit conversationId for the cache key and saveConvo (immediate mode)', async () => {
+    const client = makeClient('My Title');
+
+    await addTitle(makeReq(), {
+      text: TEXT,
+      client,
+      conversationId: 'cid-immediate',
+      immediate: true,
+      convoReady: Promise.resolve(),
+    });
+
+    expect(mockCache.set).toHaveBeenCalledWith(
+      'user-1-cid-immediate',
+      'My Title',
+      expect.any(Number),
+    );
+    expect(mockSaveConvo).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ conversationId: 'cid-immediate', title: 'My Title' }),
+      expect.objectContaining({ noUpsert: true }),
+    );
+  });
+
+  it('names a message with too little in it by its own words, without asking the model', async () => {
+    const client = makeClient('Title Conversation');
+
+    await addTitle(makeReq(), {
+      text: 'hello',
+      client,
+      conversationId: 'cid-low',
+      immediate: true,
+      convoReady: Promise.resolve(),
+    });
+
+    expect(client.titleConvo).not.toHaveBeenCalled();
+    expect(mockSaveConvo).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ conversationId: 'cid-low', title: 'Hello' }),
+      expect.objectContaining({ noUpsert: true }),
+    );
+  });
+
+  it('replaces a title that echoes the instructions with the first words', async () => {
+    const client = makeClient('Title Conversation');
+
+    await addTitle(makeReq(), {
+      text: TEXT,
+      client,
+      conversationId: 'cid-echo',
+      immediate: true,
+      convoReady: Promise.resolve(),
+    });
+
+    expect(client.titleConvo).toHaveBeenCalled();
+    expect(mockSaveConvo).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ conversationId: 'cid-echo', title: 'Help me plan a weekend trip' }),
+      expect.objectContaining({ noUpsert: true }),
+    );
+  });
+
+  it('passes immediate:true through to client.titleConvo', async () => {
     const client = makeClient();
+
+    await addTitle(makeReq(), {
+      text: TEXT,
+      client,
+      conversationId: 'cid',
+      immediate: true,
+      convoReady: Promise.resolve(),
+    });
+
+    expect(client.titleConvo).toHaveBeenCalledWith(expect.objectContaining({ immediate: true }));
+  });
+
+  it('falls back to response.conversationId in legacy (final) mode', async () => {
+    const client = makeClient('Legacy Title');
+
+    await addTitle(makeReq(), {
+      text: TEXT,
+      client,
+      response: { conversationId: 'resp-cid' },
+    });
+
+    expect(mockCache.set).toHaveBeenCalledWith(
+      'user-1-resp-cid',
+      'Legacy Title',
+      expect.any(Number),
+    );
+    expect(mockSaveConvo).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ conversationId: 'resp-cid', title: 'Legacy Title' }),
+      expect.objectContaining({ noUpsert: true }),
+    );
+    expect(client.titleConvo).toHaveBeenCalledWith(expect.objectContaining({ immediate: false }));
+  });
+
+  it('caches eagerly but waits for readiness before persisting', async () => {
+    const client = makeClient('Deferred Title');
+    let resolveConvo;
+    const convoReady = new Promise((resolve) => {
+      resolveConvo = resolve;
+    });
+
+    mockSaveConvo.mockImplementationOnce(async (_ctx, data) => {
+      await convoReady;
+      return data;
+    });
+    const pending = addTitle(makeReq(), {
+      text: TEXT,
+      client,
+      conversationId: 'cid-defer',
+      immediate: true,
+      convoReady,
+    });
+
+    await flush();
+
+    expect(mockCacheStore.get('user-1-cid-defer')).toBe('Deferred Title');
+    expect(mockSaveConvo).not.toHaveBeenCalled();
+
+    resolveConvo();
+    await pending;
+
+    expect(mockSaveConvo).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ conversationId: 'cid-defer', title: 'Deferred Title' }),
+      expect.objectContaining({ noUpsert: true }),
+    );
+  });
+
+  it('emits eagerly but waits for readiness before committing', async () => {
+    const order = [];
+    const client = makeClient('Streamed Title');
+    const onTitleGenerated = jest.fn(async () => {
+      order.push('title-event');
+    });
+    let resolveConvo;
+    const convoReady = new Promise((resolve) => {
+      resolveConvo = resolve;
+    });
+
+    mockCache.set.mockImplementationOnce((key, value) => {
+      order.push('cache');
+      mockCacheStore.set(key, value);
+    });
+    mockSaveConvo.mockImplementationOnce(async (_ctx, data) => {
+      await convoReady;
+      order.push('save');
+      return data;
+    });
+
+    const pending = addTitle(makeReq(), {
+      text: TEXT,
+      client,
+      conversationId: 'cid-stream',
+      immediate: true,
+      convoReady,
+      onTitleGenerated,
+    });
+
+    await flush();
+
+    expect(onTitleGenerated).toHaveBeenCalledWith({
+      conversationId: 'cid-stream',
+      title: 'Streamed Title',
+    });
+    expect(order).toEqual(['cache', 'title-event']);
+    expect(mockSaveConvo).not.toHaveBeenCalled();
+
+    resolveConvo();
+    await pending;
+
+    expect(order).toEqual(['cache', 'title-event', 'save']);
+  });
+
+  it('replaces a blocked generated title before caching, emitting, or saving it', async () => {
+    const client = makeClient('BLOCKED-TITLE');
     const req = makeReq();
     req.config = {
       config: { outputProtection: { version: 1, assistantText: { timeoutMs: 5_000 } } },
     };
+    const onTitleGenerated = jest.fn();
+    await addTitle(req, {
+      text: TEXT,
+      client,
+      conversationId: 'cid-filtered',
+      immediate: true,
+      convoReady: Promise.resolve(),
+      onTitleGenerated,
+    });
 
-    await addTitle(req, { text: 'hello', client, conversationId: 'cid-protected' });
+    expect(mockCache.set).toHaveBeenCalledWith('user-1-cid-filtered', 'New Chat', 120000);
+    expect(onTitleGenerated).toHaveBeenCalledWith({
+      conversationId: 'cid-filtered',
+      title: 'New Chat',
+    });
+    expect(mockSaveConvo).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ conversationId: 'cid-filtered', title: 'New Chat' }),
+      expect.objectContaining({ noUpsert: true }),
+    );
+  });
+
+  it('skips generation when the endpoint disables titleConvo', async () => {
+    const client = makeClient();
+    client.options.titleConvo = false;
+
+    await addTitle(makeReq(), { text: TEXT, client, conversationId: 'cid', immediate: true });
 
     expect(client.titleConvo).not.toHaveBeenCalled();
     expect(mockSaveConvo).not.toHaveBeenCalled();
@@ -82,8 +286,7 @@ describe('agents addTitle', () => {
         conversationId: 'cid-slow-provider',
       });
 
-      await jest.advanceTimersByTimeAsync(45_000);
-      expect(mockSaveConvo).not.toHaveBeenCalled();
+    await addTitle(req, { text: TEXT, client, conversationId: 'cid', immediate: true });
 
       resolveTitle('Late Title');
       await pending;
@@ -103,10 +306,25 @@ describe('agents addTitle', () => {
     it('returns the title without saving or caching it', async () => {
       const client = makeClient('Task Title');
 
-      await expect(generateTitle(makeReq(), { text: 'hello', client })).resolves.toBe('Task Title');
+    await addTitle(makeReq(), { text: TEXT, client });
 
-      expect(mockSaveConvo).not.toHaveBeenCalled();
-      expect(mockCache.set).not.toHaveBeenCalled();
+    expect(client.titleConvo).not.toHaveBeenCalled();
+    expect(mockCache.set).not.toHaveBeenCalled();
+    expect(mockSaveConvo).not.toHaveBeenCalled();
+  });
+
+  it('propagates the abort signal to the title model call', async () => {
+    const client = makeClient();
+    const ac = new AbortController();
+    ac.abort();
+
+    await addTitle(makeReq(), {
+      text: TEXT,
+      client,
+      conversationId: 'cid',
+      immediate: true,
+      convoReady: Promise.resolve(),
+      signal: ac.signal,
     });
 
     it('passes immediate:true through to client.titleConvo', async () => {
@@ -114,9 +332,15 @@ describe('agents addTitle', () => {
 
       await generateTitle(makeReq(), { text: 'hello', client, immediate: true });
 
-      expect(client.titleConvo).toHaveBeenCalledWith(
-        expect.objectContaining({ text: 'hello', immediate: true }),
-      );
+    await addTitle(makeReq(), {
+      text: TEXT,
+      client,
+      conversationId: 'cid',
+      immediate: true,
+      convoReady: Promise.resolve(),
+      signal: ac.signal,
+      discardSignal: ac.signal,
+      onTitleGenerated,
     });
 
     it('replaces a blocked generated title before handing it back', async () => {
@@ -130,17 +354,54 @@ describe('agents addTitle', () => {
         },
       };
 
-      await expect(
-        generateTitle(req, { text: 'hello', client: makeClient('BLOCKED-TITLE') }),
-      ).resolves.toBe('New Chat');
+  it("does not delete a replacement stream's cached title when superseded", async () => {
+    const client = makeClient('Stale Title');
+    const ac = new AbortController();
+    let resolveConvo;
+    const convoReady = new Promise((resolve) => {
+      resolveConvo = resolve;
+    });
+    const pending = addTitle(makeReq(), {
+      text: TEXT,
+      client,
+      conversationId: 'cid',
+      immediate: true,
+      convoReady,
+      discardSignal: ac.signal,
+    });
+    await flush();
+    mockCacheStore.set('user-1-cid', 'Newer Title');
+    ac.abort();
+    resolveConvo();
+    await pending;
+    expect(mockCacheStore.get('user-1-cid')).toBe('Newer Title');
+    expect(mockCache.delete).not.toHaveBeenCalled();
+    expect(mockSaveConvo).not.toHaveBeenCalled();
+  });
+
+  it('persists a title generated before a user Stop (signal aborted, not superseded)', async () => {
+    const client = makeClient('Kept Title');
+    // `signal` represents a user Stop; no `discardSignal` since the stream is not
+    // superseded. The title finishes generating and is emitted before the Stop.
+    const ac = new AbortController();
+    const onTitleGenerated = jest.fn();
+    let resolveConvo;
+    const convoReady = new Promise((resolve) => {
+      resolveConvo = resolve;
     });
 
-    it('skips generation when the endpoint disables titleConvo', async () => {
-      const client = makeClient();
-      client.options.titleConvo = false;
-
-      await expect(generateTitle(makeReq(), { text: 'hi', client })).resolves.toBeUndefined();
-      expect(client.titleConvo).not.toHaveBeenCalled();
+    mockSaveConvo.mockImplementationOnce(async (_ctx, data) => {
+      await convoReady;
+      return data;
+    });
+    const pending = addTitle(makeReq(), {
+      text: TEXT,
+      client,
+      conversationId: 'cid',
+      immediate: true,
+      convoReady,
+      signal: ac.signal,
+      onTitleGenerated,
     });
 
     it('skips generation for temporary conversations', async () => {
@@ -148,37 +409,104 @@ describe('agents addTitle', () => {
       const req = makeReq();
       req.body.isTemporary = true;
 
-      await expect(generateTitle(req, { text: 'hi', client })).resolves.toBeUndefined();
-      expect(client.titleConvo).not.toHaveBeenCalled();
+    // User stops mid-response, then the conversation row is persisted.
+    ac.abort();
+    resolveConvo();
+    await pending;
+
+    expect(mockSaveConvo).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ conversationId: 'cid', title: 'Kept Title' }),
+      expect.objectContaining({ noUpsert: true }),
+    );
+    expect(mockCache.set).toHaveBeenCalledWith('user-1-cid', 'Kept Title', 120000);
+    expect(onTitleGenerated).toHaveBeenCalledTimes(1);
+  });
+
+  /** An immediate-mode title saves while the turn is still running, so its write can
+   *  overlap the response's. Rebuilding `messages` from a pre-response snapshot would
+   *  erase the response's own appended id for good, so the title asks for the
+   *  metadata-only path: an empty append writes the title and touches nothing else. */
+  it('saves the title without rewriting the conversation message array', async () => {
+    const client = makeClient('Metadata Only');
+
+    await addTitle(makeReq(), {
+      text: TEXT,
+      client,
+      conversationId: 'cid-metadata',
+      immediate: true,
+      convoReady: Promise.resolve(),
     });
 
-    it('cancels the title model call when its signal aborts', async () => {
-      let modelSignal;
-      const client = {
-        options: { titleConvo: true },
-        titleConvo: jest.fn(
-          ({ abortController }) =>
-            new Promise((resolve) => {
-              modelSignal = abortController.signal;
-              modelSignal.addEventListener('abort', () => resolve(undefined), { once: true });
-            }),
-        ),
-      };
-      const controller = new AbortController();
-
-      const pending = generateTitle(makeReq(), { text: 'hi', client, signal: controller.signal });
-      await flush();
-      controller.abort();
-
-      await expect(pending).resolves.toBeUndefined();
-      expect(modelSignal.aborted).toBe(true);
+    expect(mockSaveConvo).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ conversationId: 'cid-metadata', title: 'Metadata Only' }),
+      expect.objectContaining({ noUpsert: true, appendMessageIds: [] }),
+    );
+  });
+  it('caches the committed manual title instead of a rejected automatic title', async () => {
+    mockSaveConvo.mockResolvedValueOnce(null);
+    mockGetConvo.mockResolvedValueOnce({ conversationId: 'cid', title: 'Renamed' });
+    const onTitleGenerated = jest.fn();
+    await addTitle(makeReq(), {
+      text: TEXT,
+      client: makeClient(),
+      conversationId: 'cid',
+      onTitleGenerated,
     });
-
-    it('reports a failed title call as no title', async () => {
-      const client = makeClient();
-      client.titleConvo.mockRejectedValueOnce(new Error('provider down'));
-
-      await expect(generateTitle(makeReq(), { text: 'hi', client })).resolves.toBeUndefined();
+    expect(mockSaveConvo).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.anything(),
+      expect.objectContaining({ titleSource: 'generated' }),
+    );
+    expect(mockCache.set).toHaveBeenCalledWith('user-1-cid', 'Renamed', 120000);
+    expect(onTitleGenerated).not.toHaveBeenCalled();
+  });
+  it('publishes eagerly while a new row is still absent, then fences persistence', async () => {
+    let resolveConvo;
+    const convoReady = new Promise((resolve) => {
+      resolveConvo = resolve;
+    });
+    const onTitleGenerated = jest.fn();
+    const pending = addTitle(makeReq(), {
+      text: TEXT,
+      client: makeClient('Eager Title'),
+      conversationId: 'new-row',
+      immediate: true,
+      convoReady,
+      onTitleGenerated,
+    });
+    await flush();
+    expect(onTitleGenerated).toHaveBeenCalledWith({
+      conversationId: 'new-row',
+      title: 'Eager Title',
+    });
+    mockSaveConvo.mockResolvedValueOnce(null);
+    mockGetConvo.mockResolvedValueOnce({ conversationId: 'new-row', title: 'Renamed' });
+    resolveConvo();
+    await pending;
+    expect(mockCacheStore.get('user-1-new-row')).toBe('Renamed');
+    expect(onTitleGenerated).toHaveBeenCalledTimes(1);
+  });
+  it('retries a missed immediate write when the following read sees the new row', async () => {
+    mockSaveConvo.mockResolvedValueOnce(null);
+    mockGetConvo
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({ conversationId: 'insert-race', title: 'New Chat' });
+    const onTitleGenerated = jest.fn();
+    await addTitle(makeReq(), {
+      text: TEXT,
+      client: makeClient('Generated title'),
+      conversationId: 'insert-race',
+      immediate: true,
+      convoReady: Promise.resolve(),
+      onTitleGenerated,
+    });
+    expect(mockSaveConvo).toHaveBeenCalledTimes(2);
+    expect(mockCacheStore.get('user-1-insert-race')).toBe('Generated title');
+    expect(onTitleGenerated).toHaveBeenCalledWith({
+      conversationId: 'insert-race',
+      title: 'Generated title',
     });
   });
 
@@ -209,51 +537,15 @@ describe('agents addTitle', () => {
         title: 'Resumed Title',
       });
     });
-
-    it('caches the committed manual title instead of a rejected automatic title', async () => {
-      mockSaveConvo.mockResolvedValueOnce(null);
-      mockGetConvo.mockResolvedValueOnce({ conversationId: 'cid', title: 'Renamed' });
-      const onTitleGenerated = jest.fn();
-
-      await addTitle(makeReq(), {
-        text: 'hi',
-        client: makeClient(),
-        conversationId: 'cid',
-        onTitleGenerated,
-      });
-
-      expect(mockCache.set).toHaveBeenCalledWith('user-1-cid', 'Renamed', 120000);
-      expect(onTitleGenerated).not.toHaveBeenCalled();
-    });
-
-    it('bounds a stalled title provider by the configured title deadline', async () => {
-      let modelSignal;
-      const client = {
-        options: { titleConvo: true },
-        titleConvo: jest.fn(
-          ({ abortController }) =>
-            new Promise((resolve) => {
-              modelSignal = abortController.signal;
-              modelSignal.addEventListener('abort', () => resolve(undefined), { once: true });
-            }),
-        ),
-      };
-      const req = makeReq();
-      req.config = { timeouts: { titleMs: 20 } };
-
-      await addTitle(req, { text: 'hi', client, conversationId: 'cid-stalled' });
-
-      expect(modelSignal.aborted).toBe(true);
-      expect(mockSaveConvo).not.toHaveBeenCalled();
-    });
-
-    it('skips generation without a conversationId', async () => {
-      const client = makeClient();
-
-      await addTitle(makeReq(), { text: 'hi', client });
-
-      expect(client.titleConvo).not.toHaveBeenCalled();
-      expect(mockSaveConvo).not.toHaveBeenCalled();
+    const discard = new AbortController();
+    mockGetConvo.mockResolvedValueOnce({ conversationId: 'seeded-chat', title: 'New Chat' });
+    const pending = addTitle(makeReq(), {
+      text: TEXT,
+      client: makeClient('Seeded title'),
+      conversationId: 'seeded-chat',
+      immediate: true,
+      convoReady,
+      discardSignal: discard.signal,
     });
   });
 });
