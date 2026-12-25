@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
 import { useAtom, useAtomValue, useSetAtom } from 'jotai';
 import { Alert, Button, cn } from '@librechat/client';
 import { useQueryClient } from '@tanstack/react-query';
@@ -9,7 +9,7 @@ import useLetibotEndpoint from '~/hooks/Letibot/useLetibotEndpoint';
 import { SetKeyDialog } from '~/components/Input/SetKeyDialog';
 import { useGetEndpointsQuery } from '~/data-provider';
 import { useLocalize } from '~/hooks';
-import { isLetibotRead, topBanners } from './bannerModel';
+import { announcementPlain, announcementRuns, isLetibotRead, topBanners } from './bannerModel';
 import { letibotAnnouncementsAtom, letibotBannersExpandedAtom } from './state';
 import type { TopBanner } from './bannerModel';
 import useServerReachable from './useServerReachable';
@@ -30,6 +30,27 @@ function Row({ banner, children }: { banner: TopBanner; children: React.ReactNod
     >
       <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">{children}</div>
     </Alert>
+  );
+}
+
+/** An announcement's words: a code span is drawn as code, a one-line banner rendering no markdown. */
+function Words({ text }: { text: string }) {
+  const runs = announcementRuns(text);
+  if (runs.length < 2) {
+    return <>{text}</>;
+  }
+  return (
+    <>
+      {runs.map((run, i) =>
+        run.code ? (
+          <code key={i} className="bg-surface-primary rounded-sm px-1 font-mono text-[0.9em]">
+            {run.text}
+          </code>
+        ) : (
+          <Fragment key={i}>{run.text}</Fragment>
+        ),
+      )}
+    </>
   );
 }
 
@@ -170,9 +191,9 @@ export default function LetibotBanners({
                   'text-text-primary text-sm break-words',
                   !expanded && 'max-sm:line-clamp-2 [@media(max-height:500px)]:line-clamp-1',
                 )}
-                title={`${a.text}\n${meta}`}
+                title={`${announcementPlain(a.text)}\n${meta}`}
               >
-                {a.text}
+                <Words text={a.text} />
               </p>
               <p
                 data-testid="letibot-banner-meta"
@@ -238,11 +259,13 @@ export function LetibotAnnouncePill() {
       aria-expanded={expanded}
       aria-controls="letibot-top-banners"
       onClick={() => setExpanded((was) => !was)}
-      title={newest.text}
+      title={announcementPlain(newest.text)}
       className="border-border-medium bg-surface-secondary hover:bg-surface-tertiary text-text-primary mb-1.5 hidden min-h-10 min-w-0 items-center gap-2 rounded-2xl border px-3 py-1 text-xs shadow-sm [@media(max-height:500px)]:flex md:[@media(pointer:fine)]:min-h-0"
     >
       <Megaphone className="text-text-secondary size-4 shrink-0" aria-hidden="true" />
-      <span className="min-w-0 flex-1 truncate text-start">{newest.text}</span>
+      <span className="min-w-0 flex-1 truncate text-start">
+        <Words text={newest.text} />
+      </span>
       {announced.length > 1 && (
         <span className="text-text-secondary shrink-0 tabular-nums">+{announced.length - 1}</span>
       )}

@@ -48,6 +48,34 @@ export function announcementText(text: string): string {
     .trim();
 }
 
+/**
+ * An announcement's text in runs, a code span on its own, so a line can draw the span as code
+ * instead of its backticks: a one-line banner renders no markdown.
+ */
+export function announcementRuns(text: string): { code: boolean; text: string }[] {
+  const runs: { code: boolean; text: string }[] = [];
+  let last = 0;
+  for (const match of text.matchAll(/(`+)([^`]+)\1/g)) {
+    const at = match.index ?? 0;
+    if (at > last) {
+      runs.push({ code: false, text: text.slice(last, at) });
+    }
+    runs.push({ code: true, text: match[2] ?? '' });
+    last = at + match[0].length;
+  }
+  if (last < text.length) {
+    runs.push({ code: false, text: text.slice(last) });
+  }
+  return runs;
+}
+
+/** The same words as one plain string, for a title. */
+export function announcementPlain(text: string): string {
+  return announcementRuns(text)
+    .map((run) => run.text)
+    .join('');
+}
+
 /** Whether a line says exactly what a pinned announcement says: the banner already shows it. */
 export function repeatsAnnouncement(
   text: string | undefined,
