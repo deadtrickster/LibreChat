@@ -266,7 +266,12 @@ export default function ProjectView({
                     </p>
                     <ul>
                       {board.rows.map((todo, index) => (
-                        <TodoRow key={`${todo.content}-${index}`} todo={todo} />
+                        <TodoRow
+                          key={`${todo.content}-${index}`}
+                          endpoint={endpoint}
+                          seatId={board.seat}
+                          todo={todo}
+                        />
                       ))}
                     </ul>
                   </li>

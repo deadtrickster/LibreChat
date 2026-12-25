@@ -19,7 +19,6 @@ import {
   splitSseFrames,
   emojiRefusal,
   fetchLetibotRoomPins,
-  fetchLetibotRoomWho,
   pinLetibotRoomLine,
   reactLetibotRoomLine,
   searchLetibotRoom,
