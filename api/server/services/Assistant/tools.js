@@ -446,7 +446,9 @@ async function runTool(name, args, ctx) {
         const args = { query, max_results: 5 };
         const safeArg = process.env.ASSISTANT_WEB_SAFESEARCH_ARG;
         if (safeArg) {
-          args[safeArg] = ctx.kid ? KID_SAFESEARCH : ctx.safety.safeSearch;
+          /* A USER account is strict even when an admin marked it adult. */
+          const strict = ctx.kid || ctx.user?.role === 'USER';
+          args[safeArg] = strict ? KID_SAFESEARCH : ctx.safety.safeSearch;
         }
         return audited({
           content: (await (ctx.mcp ?? callMcp)(ctx.user, servers().web, 'web_search', args)).slice(

@@ -473,6 +473,16 @@ describe('kids', () => {
       expect(searchArgs().safesearch).toBe('strict');
     });
 
+    it('is strict for a USER account an admin marked adult', async () => {
+      await mongoose.models.AssistantFamily.updateOne(
+        { user: ids.kid.id },
+        { $set: { ageBand: 'adult', 'safety.level': 'relaxed' } },
+      );
+      expect(family.roleFrom(ids.kid, { ageBand: 'adult' })).toBe('adult');
+      await search(ids.kid);
+      expect(searchArgs().safesearch).toBe('strict');
+    });
+
     it('sends no argument while the env names none', async () => {
       delete process.env.ASSISTANT_WEB_SAFESEARCH_ARG;
       await search(ids.kid);
