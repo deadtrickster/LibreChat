@@ -343,6 +343,11 @@ for (const [width, height] of VIEWPORTS) {
             : page.getByTestId('letibot-seat-row').first()
           ).click();
           await shoot(page, `boards-seat-${tag}`);
+          /* The board's own page, as the panel's expand opens it. */
+          await page.goto(`/boards?seat=${encodeURIComponent('box1/cc-1')}`);
+          await page.waitForLoadState('networkidle').catch(() => undefined);
+          await page.waitForTimeout(1_000);
+          await shoot(page, `boards-page-${tag}`);
         }
       } finally {
         await context.close();
