@@ -38,6 +38,14 @@
   line-height: calc(1.25 * 0.9 * var(--markdown-font-size, var(--font-size-base, 1rem)));
 }
 
+/* Thinking and tool rows are secondary to the answer, as in the TUI: muted ink. In the base layer,
+   so a row that names its own text colour keeps it. */
+@layer base {
+  .tool-status-text {
+    color: rgb(var(--text-secondary));
+  }
+}
+
 /* Half of the sweep: the band travels two label widths, one period of its mask. */
 @keyframes shimmer-band {
   to {
