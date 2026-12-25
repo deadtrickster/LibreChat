@@ -162,10 +162,13 @@ export default function UsagePopover({
           pinnedRef.current = true;
           popover.show();
         }}
+        /* A phone needs a 44px target. The negative margin hands the 8px back to the row,
+           so the ring stays where it is and nothing beside it moves. */
         className={cn(
           'size-theme-control rounded-theme-control-round flex items-center justify-center transition-colors',
           'hover:bg-surface-hover focus-visible:ring-text-primary focus-visible:ring-2 focus-visible:outline-hidden',
           'animate-in fade-in zoom-in-95 duration-300',
+          'max-md:-m-1 max-md:size-11',
         )}
       >
         {trigger(popoverOpen)}
