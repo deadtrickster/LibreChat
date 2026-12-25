@@ -30,6 +30,7 @@ import ChatFilterMenu from '~/components/Conversations/ChatFilterMenu';
 import PinnedSection from '~/components/Conversations/PinnedSection';
 import useAssistantChat from '~/components/Assistant/useAssistantChat';
 import AssistantRow from '~/components/Assistant/AssistantRow';
+import NewChatRow from './NewChatRow';
 import ProjectNamesProvider from '~/Providers/ProjectNamesContext';
 import useDrawerViewport from '~/hooks/Nav/useDrawerViewport';
 import useSidebarToggle from '~/hooks/Nav/useSidebarToggle';
@@ -250,6 +251,7 @@ const ConversationsSection = memo(() => {
             {/* `min-h-full` keeps the sections filling a tall sidebar, so the chats
             list still claims the space below them when there is little to show. */}
             <div ref={setScrollContent} className="flex min-h-full flex-col">
+              {!search.query && <NewChatRow toggleNav={toggleNav} />}
               {!search.query && <AssistantRow toggleNav={toggleNav} />}
               {!search.query && (
                 <ProjectsSection toggleNav={toggleNav} isAuthenticated={isAuthenticated} />
