@@ -53,8 +53,10 @@ export type NoticeProps = {
   className?: string;
 };
 
+/* A pinned info notice is good news, so it wears the neutral box: the info fill was the loudest
+   block on the screen. */
 const LEVEL = {
-  info: { icon: Info, ink: 'text-status-info', alert: 'info' },
+  info: { icon: Info, ink: 'text-status-info', alert: 'neutral' },
   warn: { icon: AlertTriangle, ink: 'text-status-warning', alert: 'warning' },
   error: { icon: XCircle, ink: 'text-status-error', alert: 'error' },
 } as const;
@@ -170,10 +172,19 @@ export function Notice({
             title={text}
           >
             {text}
+            {pinned && knownSince(sinceMs) && (
+              <span
+                className="text-text-secondary ms-2 text-xs whitespace-nowrap"
+                data-testid="notice-since"
+              >
+                {localize('com_ui_notice_since', { since: sinceLabel(sinceMs, now) })}
+              </span>
+            )}
           </span>
         )}
       </div>
-      {knownSince(sinceMs) && (
+      {/* Pinned, the age rides at the end of the sentence, so the dismiss cross keeps its line. */}
+      {(!pinned || children != null) && knownSince(sinceMs) && (
         <span
           className="text-text-secondary shrink-0 text-xs whitespace-nowrap"
           data-testid="notice-since"
@@ -239,10 +250,10 @@ export function Notice({
             onDismiss();
           }
         }}
-        className={cn('mb-2', className)}
+        className={cn('mb-2 py-1.5 ps-3 pe-1', className)}
         {...dataAttrs}
       >
-        <div className="flex min-w-0 flex-wrap items-center gap-2">{content}</div>
+        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">{content}</div>
       </Alert>
     );
   }
