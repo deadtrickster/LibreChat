@@ -30,6 +30,7 @@ import type { ToolDiffLine, ToolDiffHunk, ToolEditDiff } from 'librechat-data-pr
 // `tool.ts` is the one declaration of the arguments shape; declaring it twice makes the barrel's
 // `export *` ambiguous.
 import type { LetibotToolArgs } from './tool';
+import { LETIBOT_DAEMON_CODE, daemonTag, proseNotes } from './notes';
 
 /** Which chat this content belongs to: only a `letibot` chat carries fences. */
 export type LetibotBackend = 'native-agent' | 'letibot';
@@ -746,13 +747,17 @@ type Phase = 'prose' | 'fence' | 'post' | 'fallback' | 'legacy_card' | 'note';
 const HARNESS_NOTE = /^\[(monitor|meanwhile)\]\s/;
 const ROOM_NOTE = /^#\d+ \[[^\]\s]+\] from \S/;
 
-/** The note kind a prose line opens, or null for prose. */
-function harnessNoteKind(trimmed: string): 'monitor' | 'meanwhile' | 'room' | null {
+/** The note kind a prose line opens, or null for prose; a daemon line is `daemon:<tag>`. */
+function harnessNoteKind(trimmed: string): string | null {
   const harness = HARNESS_NOTE.exec(trimmed);
   if (harness) {
-    return harness[1] as 'monitor' | 'meanwhile';
+    return harness[1];
   }
-  return ROOM_NOTE.test(trimmed) ? 'room' : null;
+  if (ROOM_NOTE.test(trimmed)) {
+    return 'room';
+  }
+  const tag = daemonTag(trimmed);
+  return tag != null ? `${LETIBOT_DAEMON_CODE}:${tag}` : null;
 }
 
 /** A line that may still turn out to open a note once its newline arrives. */
@@ -809,15 +814,19 @@ function createTransform(options: LetibotMapperOptions) {
       emitText(events, '```' + NOTICE_TAG_FENCE + '\n' + JSON.stringify(contract) + '\n```\n');
       return;
     }
+    const daemon = open.kind.startsWith(`${LETIBOT_DAEMON_CODE}:`)
+      ? open.kind.slice(LETIBOT_DAEMON_CODE.length + 1)
+      : null;
     events.push({
       type: 'part',
       part: noticePart({
         version: 1,
         level: 'info',
-        kind: open.kind,
-        text: body,
+        kind: daemon != null ? LETIBOT_DAEMON_CODE : open.kind,
+        text: daemon != null ? body.replace(`[${daemon}]`, '').trim() : body,
         since_ms: 0,
         model: '',
+        ...(daemon != null ? { label: daemon } : {}),
       }),
     });
   };
