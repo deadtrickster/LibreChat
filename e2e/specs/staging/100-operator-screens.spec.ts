@@ -31,6 +31,7 @@ const VIEWPORTS = [
 const THEMES = ['light', 'dark'] as const;
 /* The operator's Mac screen of the same chat. */
 const DESKTOP = { width: 2560, height: 1600 } as const;
+const LAPTOP = { width: 1440, height: 900 } as const;
 
 async function shot(page: Page, testInfo: TestInfo, name: string) {
   await page.screenshot({ path: testInfo.outputPath(`${name}.png`) });
@@ -110,7 +111,7 @@ test('a reply of background turns folds to one line and opens to tight rows', as
     await page.waitForURL(/\/c\/(?!new)[^/?#]+/, { timeout: 60_000 });
     const id = conversationId(page);
     await waitForAnswer(alex, id, 'Nothing pending.');
-    for (const viewport of [...VIEWPORTS, DESKTOP]) {
+    for (const viewport of [...VIEWPORTS, LAPTOP, DESKTOP]) {
       await page.setViewportSize(viewport);
       for (const theme of THEMES) {
         await page.goto(`/c/${id}`);
