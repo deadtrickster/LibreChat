@@ -55,7 +55,7 @@ function CompactSession({
           disabled={stopped || running}
           aria-busy={running}
           data-testid="letibot-compact"
-          className="h-10 w-full justify-center md:h-8"
+          className="h-10 w-full justify-center md:[@media(pointer:fine)]:h-8"
         >
           {running ? (
             <Spinner className="size-4" />
