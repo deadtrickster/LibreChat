@@ -14,6 +14,13 @@ export const letibotOpenCardsAtom = atom<LetibotOpenCards>({ total: 0, conversat
  */
 export const letibotIslandDismissedAtom = atom<string[]>([]);
 
+/**
+ * The session model whose cards the dock on screen lists, or null when no letibot chat is shown.
+ * The dock lists every card of its model, other conversations' too, so an island over it would
+ * name a card already on screen (`islandTargetOf`).
+ */
+export const letibotDockModelAtom = atom<string | null>(null);
+
 /** A notice fence that arrived in a streaming message, for that conversation's banner to look again. */
 export type LetibotNoticeArrival = { conversationId: string; at: number };
 

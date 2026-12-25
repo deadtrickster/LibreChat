@@ -3,13 +3,17 @@
  * head, or a native run's pending ask/approval card. Both render the one `CardDock`, and both
  * answer through the one answer function.
  */
-import { useCallback } from 'react';
+import { useCallback, useEffect } from 'react';
 import { useAtomValue, useSetAtom } from 'jotai';
 import { useQueryClient } from '@tanstack/react-query';
 import { pendingApprovalActionFamily } from '@librechat/chat/react';
 import { Constants, LETIBOT_ENDPOINT, QueryKeys, dataService } from 'librechat-data-provider';
 import { fetchStreamStatus } from '~/data-provider/SSE/queries';
-import { letibotIslandDismissedAtom, letibotOpenCardsAtom } from '~/components/Letibot/state';
+import {
+  letibotDockModelAtom,
+  letibotIslandDismissedAtom,
+  letibotOpenCardsAtom,
+} from '~/components/Letibot/state';
 import { islandTargetOf } from '~/components/Letibot/CardIsland';
 import { useLetibotCards } from '~/components/Letibot/useLetibotCards';
 import CardDock from '~/components/Chat/Messages/Content/Card/CardDock';
@@ -42,10 +46,21 @@ export default function CardDockHost({
   const letibotActive = isLetibot && !!conversationId && !!model;
   const openCards = useAtomValue(letibotOpenCardsAtom);
   const islandDismissed = useAtomValue(letibotIslandDismissedAtom);
+  const setDockModel = useSetAtom(letibotDockModelAtom);
+  /* The island stays off a dock that already lists the cards it would name. */
+  useEffect(() => {
+    setDockModel(letibotActive ? (model ?? null) : null);
+    return () => setDockModel(null);
+  }, [letibotActive, model, setDockModel]);
   /* The island sits under the header, over a tall dock's top on a phone: its height comes out of
    * the dock's on the same render that draws or removes it. */
   const islandShown =
-    islandTargetOf(openCards.conversations, conversationId, islandDismissed) != null;
+    islandTargetOf(
+      openCards.conversations,
+      conversationId,
+      islandDismissed,
+      letibotActive ? model : null,
+    ) != null;
   const remote = useLetibotCards({
     endpoint,
     model,

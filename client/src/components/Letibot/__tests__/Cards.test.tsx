@@ -26,7 +26,7 @@ import LetibotCardsLayer from '../Layer';
 import LetibotCardIsland, { islandTargetOf } from '../CardIsland';
 import LetibotCardBadge from '../CardBadge';
 import { letibotCardsHiddenKey } from '../storage';
-import { letibotOpenCardsAtom } from '../state';
+import { letibotDockModelAtom, letibotOpenCardsAtom } from '../state';
 
 function Here() {
   const location = useLocation();
@@ -50,9 +50,11 @@ function renderRoute(
   path: string,
   ui: React.ReactNode,
   summary: LetibotOpenCards = { total: 0, conversations: [] },
+  dockModel: string | null = null,
 ) {
   const store = createStore();
   store.set(letibotOpenCardsAtom, summary);
+  store.set(letibotDockModelAtom, dockModel);
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={client}>
@@ -143,6 +145,25 @@ test('the dock and the island agree on the target: not the chat on screen, not a
   expect(islandTargetOf(both, 'other', ['c-artifacts:r1,r2'])).toBe(notes);
   expect(islandTargetOf(both, 'c-notes', ['c-artifacts:r1,r2'])).toBeUndefined();
   expect(islandTargetOf([], 'other', [])).toBeUndefined();
+  // The dock of a letibot chat lists every card of its session model, the other conversations'
+  // too: over it the island would name a card that is already on screen.
+  expect(islandTargetOf(both, 'c-notes', [], 'artifacts@host')).toBeUndefined();
+  expect(islandTargetOf(both, 'c-notes', [], 'another@host')).toBe(artifacts);
+});
+
+test('no island over a page that is not a chat', () => {
+  // Over the boards the pill sat on the page's first line and pointed away from where the
+  // person was looking; the sidebar's row badge still says a card waits.
+  renderRoute('/boards', <LetibotCardIsland />, WAITING);
+  expect(screen.queryByTestId('card-island')).toBeNull();
+});
+
+test("no island over a dock that lists the same session model's cards", async () => {
+  renderRoute('/c/c-notes', <LetibotCardIsland />, WAITING, 'artifacts@host');
+  expect(screen.queryByTestId('card-island')).toBeNull();
+
+  renderRoute('/c/c-notes', <LetibotCardIsland />, WAITING, 'another@host');
+  expect(await screen.findByTestId('card-island')).toHaveTextContent('2 cards in artifacts');
 });
 
 test('the layer reads the open-card summary once and publishes it to the badge', async () => {
