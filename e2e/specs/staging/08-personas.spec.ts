@@ -8,6 +8,7 @@ import {
   open,
   startChat,
   typeAndSend,
+  openMenuPanel,
 } from './helpers';
 
 async function deletePersona(s: Session, name: string) {
@@ -24,7 +25,7 @@ test('the persona dialog creates a persona with handle and aliases', async ({ br
   const { page } = alex;
   await deletePersona(alex, 'Nova');
 
-  await page.getByTestId('nav-panel-personas').click();
+  await openMenuPanel(page, 'personas');
   const panel = page.getByTestId('personas-panel');
   await panel.getByRole('button', { name: 'New persona' }).click();
   const form = page.getByTestId('persona-dialog');
@@ -66,7 +67,7 @@ test('an addressed persona streams a reply; its question card takes a tap', asyn
   expect(created.status(), await created.text()).toBe(201);
 
   const id = await startChat(alex, 'persona room e2e-per-0');
-  await page.getByTestId('nav-panel-personas').click();
+  await openMenuPanel(page, 'personas');
   const inChat = page.getByTestId('conversation-personas');
   // Adding a persona makes the chat live; wait for its event stream as a person would see it.
   const live = page.waitForResponse((r) => r.url().includes(`/api/convos/${id}/events`), {

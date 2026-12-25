@@ -10,6 +10,7 @@ import {
   openChat,
   startChat,
   typeAndSend,
+  openMenuPanel,
 } from './helpers';
 
 type Fact = { text: string; owner: string | null; scope: string | null };
@@ -46,7 +47,7 @@ const byText = (facts: Fact[], needle: string) => facts.find((f) => f.text.inclu
 
 /** Add the persona to the chat on screen and take the floor's delays out of the test. */
 async function addPersona(s: Session, id: string) {
-  await s.page.getByTestId('nav-panel-personas').click();
+  await openMenuPanel(s.page, 'personas');
   const inChat = s.page.getByTestId('conversation-personas');
   // Adding a persona makes the chat live; wait for its event stream as a person would see it.
   const live = s.page.waitForResponse((r) => r.url().includes(`/api/convos/${id}/events`), {

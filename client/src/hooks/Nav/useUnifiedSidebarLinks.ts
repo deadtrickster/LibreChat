@@ -15,7 +15,7 @@ import {
 } from 'lucide-react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useUserKeyQuery, usePersonasEnabledQuery } from 'librechat-data-provider/react-query';
-import { getConfigDefaults, getEndpointField } from 'librechat-data-provider';
+import { EModelEndpoint, getConfigDefaults, getEndpointField } from 'librechat-data-provider';
 import type { TEndpointsConfig } from 'librechat-data-provider';
 import type { NavLink } from '~/common';
 import { useGetEndpointsQuery, useGetStartupConfig, useInsightsAccessQuery } from '~/data-provider';
@@ -263,7 +263,7 @@ export default function useUnifiedSidebarLinks() {
   }
   const letibotAttentionOffered = letibotEndpoint !== '' && letibotAttentionAnswer.current.offered;
   useAttentionDeepLink(letibotAttentionOffered);
-  return useMemo(() => {
+  const all = useMemo(() => {
     const personasLink: NavLink = {
       title: 'com_ui_personas',
       label: '',
@@ -350,7 +350,20 @@ export default function useUnifiedSidebarLinks() {
     letibotAttentionOffered,
     letibotProjectsOffered,
   ]);
+  return useMemo(
+    () => all.map((link) => (MENU_PANELS.has(link.id) ? { ...link, inMenu: true } : link)),
+    [all],
+  );
 }
+
+/** Builder and library panels the account menu opens, so the rail keeps the daily ones. */
+export const MENU_PANELS = new Set<string>([
+  EModelEndpoint.agents,
+  'skills',
+  'prompts',
+  'mcp-builder',
+  'personas',
+]);
 
 /** The panel a push opens: `?panel=letibot-attention` selects the list, opens the sidebar, and goes. */
 export const ATTENTION_PANEL_PARAM = 'letibot-attention';

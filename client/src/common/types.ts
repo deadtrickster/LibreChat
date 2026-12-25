@@ -82,6 +82,8 @@ export type NavLink = {
   variant?: 'default' | 'ghost';
   disabled?: boolean;
   id: string;
+  /** Opened from the account menu instead of a rail button. */
+  inMenu?: boolean;
 };
 
 export enum Panel {
