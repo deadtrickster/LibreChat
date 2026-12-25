@@ -48,6 +48,34 @@ export async function apiAs(who: Who): Promise<{ api: APIRequestContext; userId:
 /** The mock on its own port: the specs seed it and read its log from the host. */
 export const MOCK_URL = process.env.E2E_MOCK_URL ?? 'http://localhost:3381';
 
+/** The seeded old chats: `seed-old-letibot.sh`. */
+export const OLD_LETIBOT = {
+  parts: '6f1d3e1a-5c3b-4a51-9a3e-0000000000a4',
+  notes: '6f1d3e1a-5c3b-4a51-9a3e-0000000000a5',
+} as const;
+
+/**
+ * The seeded notes chat names a picture by the id the mock derives for the media golden's call;
+ * the mock serves a media item only once a completion has named it, so one streamed golden does.
+ */
+export async function primeOldLetibotMedia() {
+  const mock = await pwRequest.newContext({ baseURL: MOCK_URL });
+  try {
+    const res = await mock.post('/head/v1/chat/completions', {
+      data: {
+        model: 'e2e-session@staging',
+        stream: true,
+        messages: [{ role: 'user', content: 'e2e-media-image' }],
+        letibot: { fences: ['letibot-media'] },
+      },
+    });
+    expect(res.ok(), `media golden: ${res.status()}`).toBeTruthy();
+    await res.body();
+  } finally {
+    await mock.dispose();
+  }
+}
+
 /** The mock's provider in trouble (the Broke endpoint): healed, its models answer like the healthy one's. */
 export async function setBrokeHealthy(healthy: boolean) {
   const mock = await pwRequest.newContext({ baseURL: MOCK_URL });

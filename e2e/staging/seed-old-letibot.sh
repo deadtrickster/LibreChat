@@ -114,5 +114,46 @@ replies.forEach((text, n) => {
   parent = replyId;
 });
 db.conversations.insertOne({ conversationId: parts, user: uid, title: 'old letibot parts e2e', endpoint: 'letibot', model: 'e2e-session@staging', messages: pids, isArchived: false, createdAt: at, updatedAt: at });
+
+// A third old chat as a person reads one back: files and a card, then a run of the harness's notes
+// stored as prose (a daemon line, a room line, a monitor note and the no-op answers between them),
+// then a picture. The picture's id is the one the mock derives for the media golden's call, so the
+// media route answers for it once that golden has been served for this session.
+const notes = '6f1d3e1a-5c3b-4a51-9a3e-0000000000a5';
+const session = 'e2e-session@staging';
+const pictureId = 'm-' + require('crypto').createHash('sha256').update(`${session}:call_read_pic:0`).digest('hex').slice(0, 24);
+const notesReplies = [
+  [
+    'Looking at the migration first.',
+    block('files', { version: 1, files: [{ path: 'db/migrate/0042_add_index.sql', added: 12, removed: 0, created: true }, { path: 'src/store.rs', added: 3, removed: 1, created: false }] }, 'Files changed: `db/migrate/0042_add_index.sql` (+12 -0), `src/store.rs` (+3 -1)'),
+    block('card', question, '**The session asks a question**\nWhich database should the migration target?\n1. postgres\n2. sqlite'),
+  ].join('\n'),
+  [
+    '[restart] The daemon restarted (down 1s). Nothing was running.',
+    '#7471 [host] from alex@box1 (box1/cc-e90320f4-b550-4aa0) to all\n> "stack 10 deployed, head-api restarted."',
+    'Standing by.',
+    '[monitor] beyond the ask: wrote /tmp/spill/a.js outside the worktree',
+    'Nothing pending.',
+  ].join('\n\n'),
+  [
+    'The login page as the session saw it.',
+    block('media', { version: 1, call_id: 'call_read_pic', items: [{ id: pictureId, kind: 'image', mime: 'image/png', name: 'shot.png', bytes: 332, width: 8, height: 8 }] }, '> media: shot.png - image image/png, 8×8, 332 B'),
+  ].join('\n'),
+];
+const nbase = { ...base, conversationId: notes };
+db.messages.deleteMany({ conversationId: notes });
+db.conversations.deleteMany({ conversationId: notes });
+const nids = [];
+let nparent = '00000000-0000-0000-0000-000000000000';
+notesReplies.forEach((text, n) => {
+  const t = new Date(at.getTime() + n * 2000);
+  const askId = `6f1d3e1a-5c3b-4a51-9a3e-00000000${String(n).padStart(2, '0')}b5`;
+  const replyId = `6f1d3e1a-5c3b-4a51-9a3e-00000000${String(n).padStart(2, '0')}c5`;
+  nids.push(db.messages.insertOne({ ...nbase, messageId: askId, parentMessageId: nparent, sender: 'User', text: String(n + 1), isCreatedByUser: true, createdAt: t, updatedAt: t }).insertedId);
+  const later = new Date(t.getTime() + 1000);
+  nids.push(db.messages.insertOne({ ...nbase, messageId: replyId, parentMessageId: askId, sender: session, text, isCreatedByUser: false, createdAt: later, updatedAt: later }).insertedId);
+  nparent = replyId;
+});
+db.conversations.insertOne({ conversationId: notes, user: uid, title: 'old letibot notes e2e', endpoint: 'letibot', model: session, messages: nids, isArchived: false, createdAt: at, updatedAt: at });
 JS
 log "old-format letibot chats seeded"
