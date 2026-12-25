@@ -151,6 +151,7 @@ test('a board question waits in the dock, not in a message, and is answered by i
         .context()
         .addInitScript((value) => localStorage.setItem('color-theme', value), theme);
       await openChat(alex, id, true);
+      await unfoldDock(page);
       await expect(dock).toBeVisible();
       await expect(dock).toHaveAttribute('data-req-id', BOARD.req_id);
       await shot(page, testInfo, `dock-board-card-${viewport.width}x${viewport.height}-${theme}`);

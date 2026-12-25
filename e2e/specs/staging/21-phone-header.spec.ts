@@ -129,7 +129,9 @@ async function expectHeaderAndIsland(
   const row = await (await session.api.get(`/api/convos/${currentId}`)).json();
   expect(row.model).toBe(SESSION);
   const label = page.getByTestId('model-selector-button');
-  await expect(label).toContainText(row.model);
+  /* A phone header names the session by its title; the box is in the tooltip and the menu. */
+  const named = viewport.width < 768 ? row.model.split('@')[0] : row.model;
+  await expect(label).toContainText(named);
   await expect(label).not.toContainText('Select a model');
   const text = label.locator('span.truncate');
   /* Whole where it fits; cut with an ellipsis where the header's other controls leave no room. */

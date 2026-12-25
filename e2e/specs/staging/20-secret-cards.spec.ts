@@ -251,6 +251,7 @@ test('the eye reveals a value only when asked, and a plain-text card hides nothi
         .context()
         .addInitScript((value) => localStorage.setItem('color-theme', value), theme);
       await openChat(alex, id, true);
+      await unfoldDock(page);
       await expect(dock).toHaveAttribute('data-req-id', SUDO.req_id);
       await expect(page.getByTestId('card-value-input')).toHaveAttribute('type', 'password');
       await shot(page, testInfo, `sudo-card-${viewport.width}x${viewport.height}-${theme}`);
