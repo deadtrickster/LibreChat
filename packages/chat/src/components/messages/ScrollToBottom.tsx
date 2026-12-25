@@ -64,7 +64,7 @@ const ScrollToBottom: ForwardRefExoticComponent<Props & RefAttributes<HTMLDivEle
             disabled={!interactive}
             aria-label={localize('com_ui_scroll_to_bottom')}
             className={cn(
-              'me-2 active:scale-[0.96] motion-reduce:active:scale-100',
+              'touch:size-10 me-2 active:scale-[0.96] motion-reduce:active:scale-100',
               interactive ? 'pointer-events-auto' : 'pointer-events-none',
             )}
           >
