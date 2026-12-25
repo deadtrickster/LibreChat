@@ -79,6 +79,8 @@ for (const viewport of VIEWPORTS) {
       await shot(page, `old-chat-open-${tag}`);
       await page.getByTestId('file-changes').scrollIntoViewIfNeeded();
       await shot(page, `old-chat-files-card-${tag}`);
+      await picture.scrollIntoViewIfNeeded();
+      await shot(page, `old-chat-picture-${tag}`);
 
       await openChat(s, OLD_LETIBOT.parts);
       await expect(page.getByTestId('file-changes')).toBeVisible();
