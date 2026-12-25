@@ -5,10 +5,11 @@ import type { Session } from './helpers';
 import { checkReflow, shoot } from './reflow';
 
 /**
- * Projects slice 1: the Projects panel lists projects across boxes, a project's page shows its
- * sessions (box as a detail line), its Claude Code seats as presence, its rooms and board rows,
- * and "new session here" starts a letibot session in the project's folder on one of its boxes.
- * The reflow rows measure the list, the page and the form at every viewport in both themes.
+ * Projects: the Projects panel lists projects across boxes, a project's page shows its sessions
+ * (box as a detail line), its Claude Code seats as presence, its rooms and board rows, and "new
+ * session here" starts a letibot session in the project on one of its boxes, or in another folder
+ * checked on that box, which can be saved as a project of its own. The reflow rows measure the
+ * list, the page and the form at every viewport in both themes.
  */
 const now = Date.now();
 const SEAT_CC = 'box1/cc-5f1e2d3c-4b5a-4968-8776-655443322110';
@@ -207,12 +208,20 @@ async function letibotKey(s: Session, apiKey = 'e2e-token') {
   expect(key.ok(), `store key: ${key.status()}`).toBeTruthy();
 }
 
+/* Folders on the boxes besides the projects' own, for "other folder" and "save as project". */
+const LONG_FOLDER =
+  '~/scratch/experiments/a-folder-with-a-rather-long-name-that-has-to-wrap-somewhere/and-deeper';
+const DIRS = [
+  { box: 'box1', path: '~/scratch/new.tool', git: true },
+  { box: 'box1', path: LONG_FOLDER, git: false },
+];
+
 async function seed(mock: APIRequestContext, extra: Record<string, unknown> = {}) {
   await mock.post('/_mock/head/reset');
   const sessions = await mock.post('/_mock/head/sessions', { data: { sessions: SESSIONS } });
   expect(sessions.ok()).toBeTruthy();
   const projects = await mock.post('/_mock/head/projects', {
-    data: { projects: PROJECTS, ...extra },
+    data: { projects: PROJECTS, dirs: DIRS, ...extra },
   });
   expect(projects.ok()).toBeTruthy();
 }
@@ -366,7 +375,7 @@ test.describe('projects', () => {
     await close(alex);
   });
 
-  test('new session here: the preferred box first, only the project boxes, folder passed through', async ({
+  test('new session here: the preferred box first, only the project boxes, started by project name', async ({
     browser,
   }, testInfo) => {
     const alex = await open(browser, 'alex');
@@ -395,7 +404,7 @@ test.describe('projects', () => {
       .poll(async () => (await (await mock.get('/_mock/head/state')).json()).starts)
       .toEqual([
         {
-          folder: '/home/alex/Projects/stroppy-rust',
+          project: 'stroppy',
           host: 'box1',
           model: 'darwin',
           mode: 'automode',
@@ -415,7 +424,7 @@ test.describe('projects', () => {
     await seed(mock, {
       start_refusal: {
         status: 400,
-        error: { code: 'unknown_folder', message: 'not a folder GET /v1/folders lists' },
+        error: { code: 'no_folder_on_host', message: 'stroppy has no folder on box2' },
       },
     });
     const alex = await open(browser, 'alex');
@@ -425,9 +434,122 @@ test.describe('projects', () => {
     await panel.getByTestId('letibot-project-new').click();
     await panel.getByTestId('letibot-project-new-start').click();
     await expect(panel.getByTestId('letibot-project-new-error')).toHaveText(
-      'The head does not offer this folder for a new session.',
+      'The project has no folder on this box.',
     );
     await expect(panel.getByTestId('letibot-project-new-session')).toBeVisible();
+    await close(alex);
+  });
+
+  test('another folder: checked on the box, started by its resolved path', async ({
+    browser,
+  }, testInfo) => {
+    const alex = await open(browser, 'alex');
+    await letibotKey(alex);
+    await alex.page.goto('/c/new');
+    const panel = await openStroppy(alex.page);
+    await panel.getByTestId('letibot-project-new').click();
+    const form = panel.getByTestId('letibot-project-new-session');
+    await form.getByTestId('letibot-project-new-box').selectOption('box1');
+    await form.getByTestId('letibot-project-new-where-other').check({ force: true });
+    const other = form.getByTestId('letibot-project-new-other');
+    await other.fill('~/scratch/new.tool');
+    await other.blur();
+    const check = form.getByTestId('letibot-project-new-check');
+    await expect(check).toHaveAttribute('data-state', 'ok');
+    await expect(check).toHaveText('Found /home/alex/scratch/new.tool · git');
+    await expect(form.getByTestId('letibot-project-save-open')).toBeVisible();
+    await shoot(alex.page, 'projects', 'other-ok', testInfo);
+
+    await form.getByTestId('letibot-project-new-start').click();
+    await expect
+      .poll(async () => (await (await mock.get('/_mock/head/state')).json()).starts)
+      .toEqual([
+        {
+          folder: '/home/alex/scratch/new.tool',
+          host: 'box1',
+          model: 'darwin',
+          mode: 'automode',
+        },
+      ]);
+    await expect(alex.page.getByTestId('model-selector-button')).toContainText('new-1@box1', {
+      timeout: 20_000,
+    });
+    await close(alex);
+  });
+
+  test('another folder that is not there says why and never starts', async ({
+    browser,
+  }, testInfo) => {
+    const alex = await open(browser, 'alex');
+    await letibotKey(alex);
+    await alex.page.goto('/c/new');
+    const panel = await openStroppy(alex.page);
+    await panel.getByTestId('letibot-project-new').click();
+    const form = panel.getByTestId('letibot-project-new-session');
+    await form.getByTestId('letibot-project-new-box').selectOption('box1');
+    await form.getByTestId('letibot-project-new-where-other').check({ force: true });
+    await form.getByTestId('letibot-project-new-other').fill('/srv/gone');
+    await form.getByTestId('letibot-project-new-start').click();
+    const check = form.getByTestId('letibot-project-new-check');
+    await expect(check).toHaveAttribute('data-state', 'missing');
+    await expect(check).toHaveText('`/srv/gone` is not a folder on `box1`');
+    await expect(form.getByTestId('letibot-project-new-start')).toBeDisabled();
+    await expect(form.getByTestId('letibot-project-save-open')).toHaveCount(0);
+    await shoot(alex.page, 'projects', 'other-missing', testInfo);
+
+    await form.getByTestId('letibot-project-new-other').fill('scratch');
+    await form.getByTestId('letibot-project-new-other').blur();
+    await expect(check).toHaveAttribute('data-state', 'failed');
+    await expect(check).toHaveText('Give an absolute path, or one under ~.');
+    expect((await (await mock.get('/_mock/head/state')).json()).starts).toEqual([]);
+    await close(alex);
+  });
+
+  test('save as project: named from the folder, written, listed and opened', async ({
+    browser,
+  }, testInfo) => {
+    const alex = await open(browser, 'alex');
+    await letibotKey(alex);
+    await alex.page.goto('/c/new');
+    const panel = await openStroppy(alex.page);
+    await panel.getByTestId('letibot-project-new').click();
+    const form = panel.getByTestId('letibot-project-new-session');
+    await form.getByTestId('letibot-project-new-box').selectOption('box1');
+    await form.getByTestId('letibot-project-new-where-other').check({ force: true });
+    const other = form.getByTestId('letibot-project-new-other');
+    await other.fill('~/scratch/new.tool');
+    await other.blur();
+    await form.getByTestId('letibot-project-save-open').click();
+    const name = form.getByTestId('letibot-project-save-name');
+    await expect(name).toHaveValue('new-tool');
+    await name.fill('stroppy');
+    await form.getByTestId('letibot-project-save-confirm').click();
+    await expect(form.getByTestId('letibot-project-save-error')).toHaveText(
+      'A project of this name exists.',
+    );
+    await shoot(alex.page, 'projects', 'save', testInfo);
+
+    await name.fill('new-tool');
+    await form.getByTestId('letibot-project-save-confirm').click();
+    const page = panel.getByTestId('letibot-project-page');
+    await expect(page).toHaveAttribute('data-project', 'new-tool');
+    await expect(panel.getByTestId('letibot-project-folders')).toContainText(
+      '/home/alex/scratch/new.tool',
+    );
+    const saves = (await (await mock.get('/_mock/head/state')).json()).project_saves;
+    expect(saves).toEqual([{ name: 'new-tool', folders: { box1: '/home/alex/scratch/new.tool' } }]);
+
+    await panel.getByTestId('letibot-project-back').click();
+    await expect(projectRow(panel, 'new-tool')).toBeVisible();
+    await shoot(alex.page, 'projects', 'saved', testInfo);
+
+    // The saved project starts by name.
+    await projectRow(panel, 'new-tool').getByRole('button').first().click();
+    await panel.getByTestId('letibot-project-new').click();
+    await panel.getByTestId('letibot-project-new-start').click();
+    await expect
+      .poll(async () => (await (await mock.get('/_mock/head/state')).json()).starts)
+      .toEqual([{ project: 'new-tool', host: 'box1' }]);
     await close(alex);
   });
 });
@@ -469,7 +591,42 @@ const ROWS: { id: string; arrange: (page: Page) => Promise<void> }[] = [
       await expect(panel.getByTestId('letibot-project-new-session')).toBeVisible();
     },
   },
+  {
+    id: 'projects-other-save',
+    arrange: async (page) => {
+      const form = await otherFolder(page, LONG_FOLDER);
+      await expect(form.getByTestId('letibot-project-new-check')).toHaveAttribute(
+        'data-state',
+        'ok',
+      );
+      await form.getByTestId('letibot-project-save-open').click();
+      await expect(form.getByTestId('letibot-project-save-name')).toBeVisible();
+    },
+  },
+  {
+    id: 'projects-other-missing',
+    arrange: async (page) => {
+      const form = await otherFolder(page, `${LONG_FOLDER}-that-is-not-there`);
+      await expect(form.getByTestId('letibot-project-new-check')).toHaveAttribute(
+        'data-state',
+        'missing',
+      );
+    },
+  },
 ];
+
+/** The form with another folder on box1 typed and checked. */
+async function otherFolder(page: Page, folder: string) {
+  const panel = await openStroppy(page);
+  await panel.getByTestId('letibot-project-new').click();
+  const form = panel.getByTestId('letibot-project-new-session');
+  await form.getByTestId('letibot-project-new-box').selectOption('box1');
+  await form.getByTestId('letibot-project-new-where-other').check({ force: true });
+  const other = form.getByTestId('letibot-project-new-other');
+  await other.fill(folder);
+  await other.blur();
+  return form;
+}
 
 for (const [width, height] of VIEWPORTS) {
   test.describe(`reflow ${width}x${height}`, () => {
