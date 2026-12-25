@@ -31,12 +31,12 @@ const WAITING: LetibotOpenCards = {
   ],
 };
 
-function renderIsland() {
+function renderIsland(path = '/c/other') {
   const store = createStore();
   store.set(letibotOpenCardsAtom, WAITING);
   return render(
     <Provider store={store}>
-      <MemoryRouter initialEntries={['/c/other']}>
+      <MemoryRouter initialEntries={[path]}>
         <LetibotCardIsland />
       </MemoryRouter>
     </Provider>,
@@ -155,4 +155,33 @@ test('with no pane on screen the CSS fallback places the island', async () => {
   renderIsland();
   const island = await screen.findByTestId('card-island');
   expect(island.getAttribute('style')).toBeNull();
+});
+
+describe('on a short screen', () => {
+  const matchMedia = window.matchMedia;
+  beforeEach(() => {
+    window.matchMedia = ((query: string) => ({
+      matches: query.includes('max-height: 500px'),
+      media: query,
+      onchange: null,
+      addListener: jest.fn(),
+      removeListener: jest.fn(),
+      addEventListener: jest.fn(),
+      removeEventListener: jest.fn(),
+      dispatchEvent: jest.fn(),
+    })) as unknown as typeof window.matchMedia;
+  });
+  afterEach(() => {
+    window.matchMedia = matchMedia;
+  });
+
+  test('a new chat draws no island over its composer', () => {
+    renderIsland('/c/new');
+    expect(screen.queryByTestId('card-island')).toBeNull();
+  });
+
+  test('a chat with a transcript keeps the island', async () => {
+    renderIsland('/c/other');
+    expect(await screen.findByTestId('card-island')).toBeInTheDocument();
+  });
 });

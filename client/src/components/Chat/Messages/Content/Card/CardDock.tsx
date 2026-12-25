@@ -14,6 +14,7 @@ import { ChevronDown, ChevronUp } from 'lucide-react';
 import { cn, disabledInkClasses } from '@librechat/client';
 import { useLocalize } from '~/hooks';
 import { isLetibotCardsHidden, setLetibotCardsHidden } from '~/components/Letibot/storage';
+import { useShortScreen } from '~/components/Letibot/shortScreen';
 import { CardView } from './CardView';
 import { cardKeyOf, cardTitleOf, isRequestedCard, isSteppedCalls, optionOpensField } from './model';
 import type {
@@ -39,32 +40,6 @@ const MIN_DOCK_HEIGHT_PX = 72;
 const ISLAND_GAP_PX = 8;
 /** Between an opened sheet and the row it rises from. */
 const SHEET_GAP_PX = 6;
-
-/** A phone held sideways: an opened card is a sheet over the transcript, not a block in the stack. */
-const SHORT_SCREEN = '(max-height: 500px)';
-
-function shortScreenQuery(): MediaQueryList | null {
-  try {
-    return window.matchMedia?.(SHORT_SCREEN) ?? null;
-  } catch {
-    return null;
-  }
-}
-
-export function useShortScreen(): boolean {
-  const [short, setShort] = useState(() => shortScreenQuery()?.matches ?? false);
-  useEffect(() => {
-    const query = shortScreenQuery();
-    if (query == null) {
-      return;
-    }
-    const update = () => setShort(query.matches);
-    update();
-    query.addEventListener?.('change', update);
-    return () => query.removeEventListener?.('change', update);
-  }, []);
-  return short;
-}
 
 /**
  * The height the dock may take: the viewport less the header, the island when cards wait in
