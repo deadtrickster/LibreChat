@@ -156,7 +156,7 @@ test('the text takes two lines before it is cut, and keeps the whole sentence fo
   });
 
   const body = await screen.findByTestId('notice-body');
-  expect(body).toHaveClass('min-w-0', 'grow', 'basis-48');
+  expect(body).toHaveClass('min-w-0', 'grow', 'basis-32');
   const line = body.querySelector('span');
   expect(line).toHaveClass('line-clamp-2');
   expect(line).not.toHaveClass('truncate');
@@ -251,7 +251,8 @@ test('an info notice replaces a warning, and leaves on its own after ten seconds
 
   const banner = await screen.findByTestId('notice');
   await waitFor(() => expect(banner).toHaveAttribute('data-level', 'info'));
-  expect(banner).toHaveClass('text-status-info');
+  // Good news pinned is the neutral box, not the info fill.
+  expect(banner).toHaveClass('text-status-neutral');
   expect(screen.getByText('since 0m')).toBeInTheDocument();
 
   await act(async () => {
