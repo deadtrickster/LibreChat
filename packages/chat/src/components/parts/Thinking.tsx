@@ -391,7 +391,7 @@ const Thinking: React.ElementType = memo(({ children }: { children: React.ReactN
       onFocus={handleFocus}
       onBlur={handleBlur}
     >
-      <div className="pt-2 pb-1" ref={headerRef}>
+      <div className="my-1.5" ref={headerRef}>
         <ThinkingButton
           isExpanded={isExpanded}
           onClick={handleClick}
@@ -408,10 +408,11 @@ const Thinking: React.ElementType = memo(({ children }: { children: React.ReactN
         className="part-expand"
         data-expanded={isExpanded ? 'true' : 'false'}
       >
-        {/** Trailing gap lives inside the animated grid track (padding), not as
-         *   an expand-only margin on the grid container, so it grows with the
-         *   height instead of snapping in and jumping the content below. */}
-        <div className="overflow-hidden pb-8" ref={expandRef}>
+        {/** Trailing gap lives inside the animated grid track, not as an
+         *   expand-only margin on the grid container, so it grows with the
+         *   height instead of snapping in. A box, not padding: padding kept its
+         *   height in the collapsed `0fr` row. */}
+        <div className="overflow-hidden" ref={expandRef}>
           <div className="relative">
             <ThinkingContent>{children}</ThinkingContent>
             <FloatingThinkingBar
@@ -422,6 +423,7 @@ const Thinking: React.ElementType = memo(({ children }: { children: React.ReactN
               contentId={contentId}
             />
           </div>
+          <div aria-hidden="true" className="h-8" />
         </div>
       </div>
     </div>

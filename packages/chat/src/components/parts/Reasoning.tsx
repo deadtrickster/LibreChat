@@ -262,7 +262,7 @@ const Reasoning: NamedExoticComponent<ReasoningProps> = memo((props: ReasoningPr
           onTransitionEnd={handleTransitionEnd}
         >
           <div
-            className={classes('overflow-hidden', nextType !== ContentTypes.THINK && 'pb-4')}
+            className="overflow-hidden"
             ref={expandRef}
           >
             {shouldRenderBody && (
@@ -281,6 +281,9 @@ const Reasoning: NamedExoticComponent<ReasoningProps> = memo((props: ReasoningPr
                 />
               </div>
             )}
+            {/* The trailing gap is a box inside the clipped track, not padding on it: padding
+                kept its height in a collapsed `0fr` row and opened a gap under the label. */}
+            {nextType !== ContentTypes.THINK && <div aria-hidden="true" className="h-4" />}
           </div>
         </div>
       </div>
