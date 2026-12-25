@@ -222,9 +222,12 @@ upstream. Each patch is one commit with its tests.
   an LLM posts `{endpoint, model, llm, when}`, where `when` is `now` or `turn_end` - during a run
   `turn_end` is the default, so a switch never cuts a turn in half. `allow-all` is not set by the
   click: it answers 202 with a consent card, which the dock opens and only an act on that card
-  answers. The bar above the composer reads the session's state (running, asking, idle) and how much
-  of its context window is used - amber at four fifths, red near the end. On a phone the two chips
-  are one session menu. No endpoint reports the mode a session runs in, so the mode chip remembers
+  answers. The line above the composer reads the session's state (running, asking, idle) and how much
+  of its context window is used - amber at four fifths, red near the end. It is a caption on the
+  message column, not a box, and a folded card pill above it keeps the same edges. Each chip carries
+  an icon and a whole short value (the model's last path segment, the mode, the drawer, the priority);
+  the chips that do not fit the header's spare width go into one more menu, in that order, rather
+  than every chip cut to a letter. On a phone the chips are one session menu. No endpoint reports the mode a session runs in, so the mode chip remembers
   what the user set in this tab and otherwise only says "Mode". Every call goes with the requesting
   user's own stored key, as the cards do.
 - **letibot session switcher.** A sidebar panel lists the sessions of the user's letibot head,
