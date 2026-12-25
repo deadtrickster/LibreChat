@@ -731,19 +731,41 @@ function MessageNav({
       const startScroll = container.scrollTop;
       const start = performance.now();
 
+      /** The reader's own scroll wins over the jump: without this the remaining
+       *  frames write the jump back over a wheel or a swipe made mid-flight. */
+      const userScrollEvents = ['wheel', 'touchstart', 'keydown'] as const;
+      const stop = () => {
+        for (const type of userScrollEvents) {
+          container.removeEventListener(type, onUserScroll);
+        }
+      };
+      const onUserScroll = () => {
+        if (token === scrollTokenRef.current) {
+          scrollTokenRef.current++;
+        }
+        stop();
+      };
+      for (const type of userScrollEvents) {
+        container.addEventListener(type, onUserScroll, { passive: true });
+      }
+
       const step = (now: number) => {
         if (token !== scrollTokenRef.current) {
+          stop();
           return;
         }
         const progress = Math.min(1, (now - start) / SCROLL_DURATION);
         const current = resolveEntryEl(id);
         if (!current) {
+          stop();
           return;
         }
         const clamped = computeTargetScroll(container, current, scrollMargin);
         container.scrollTop = startScroll + (clamped - startScroll) * easeOutCubic(progress);
         if (progress < 1) {
           requestAnimationFrame(step);
+        } else {
+          stop();
         }
       };
 
