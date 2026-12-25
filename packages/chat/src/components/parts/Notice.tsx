@@ -265,7 +265,8 @@ export function Notice({
             onDismiss();
           }
         }}
-        className={cn('mb-2 py-1.5 ps-3 pe-1', className)}
+        size="compact"
+        className={cn('mb-2', className)}
         {...dataAttrs}
       >
         <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">{content}</div>
