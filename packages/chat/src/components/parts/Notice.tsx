@@ -186,6 +186,10 @@ function TranscriptNote({
   const preview = (shortText ?? text).split('\n')[0].replace(OWN_TAG, '');
   const draw = (value: string): ReactNode => (renderText ? renderText(value) : value);
   const Icon = noteIcon(kind, label);
+  /* A line that opens with its sender's name ("alex joined") says who already. */
+  const chipsShown = labelChips(kind, label).filter(
+    (chip) => !(chip.testId === 'notice-from' && head.startsWith(`${chip.text} `)),
+  );
   const chips = (
     <>
       <Icon
@@ -197,7 +201,7 @@ function TranscriptNote({
       <span className="sr-only" data-testid="notice-chip">
         {kind === 'daemon' && label ? label : localize(NOTE_CHIP[kind])}
       </span>
-      {labelChips(kind, label).map((chip) => (
+      {chipsShown.map((chip) => (
         <span
           key={chip.testId}
           className={cn(NOTE_CHIP_CLASS, 'max-w-[30%] min-w-0 truncate')}
@@ -225,7 +229,7 @@ function TranscriptNote({
     'not-prose my-0.5 w-full min-w-0',
     kind === 'prompt' ? 'text-text-primary text-sm' : 'text-text-secondary text-xs',
   );
-  if (rest === '' && head.length <= NOTE_FOLD_CHARS && labelChips(kind, label).length === 0) {
+  if (rest === '' && head.length <= NOTE_FOLD_CHARS && chipsShown.length === 0) {
     return (
       <div {...attrs} className={cn(line, ROW, className)}>
         {chips}

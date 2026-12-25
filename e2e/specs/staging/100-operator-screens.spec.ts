@@ -128,9 +128,9 @@ test('a reply of background turns folds to one line and opens to tight rows', as
         await expect(group.getByTestId('note-times')).toHaveText('×2');
         await expect(group).not.toContainText('cc-e90320f4');
         await expect(group.getByTestId('notice-room').first()).toHaveText('#letibot');
-        await expect(group.getByTestId('notice-from').first()).toHaveText(
-          'mac-build-with-claude-de',
-        );
+        // A join line names its sender itself; the announces carry theirs as a short handle.
+        await expect(group).toContainText('mac-build-with-claude-de joined the room');
+        await expect(group.getByTestId('notice-from').first()).toHaveText('letibot');
         await expect(group.getByTestId('background-reply')).toHaveCount(4);
         await shot(page, testInfo, `operator-chat-open-${vp}-${theme}`);
       }
