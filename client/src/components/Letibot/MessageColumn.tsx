@@ -44,6 +44,9 @@ export default function MessageColumn({ children }: { children: ReactNode }) {
         ? { left: 0, right: 0 }
         : { left: Math.round(column.left - box.left), right: Math.round(box.right - column.right) };
     setInset((prev) => (prev.left === next.left && prev.right === next.right ? prev : next));
+    /* The column these rows share also holds the composer, which reads the same edges. */
+    parent.style.setProperty('--message-column-left', `${next.left}px`);
+    parent.style.setProperty('--message-column-right', `${next.right}px`);
   };
 
   useLayoutEffect(() => {
