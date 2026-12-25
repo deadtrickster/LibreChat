@@ -55,6 +55,7 @@ import ChatDirection from '../SettingsTabs/Chat/ChatDirection';
 import { DeleteCache } from '../SettingsTabs/Data/DeleteCache';
 import { ManageFiles } from '../SettingsTabs/Data/ManageFiles';
 import { smoothStreamingAtom } from '~/store/smoothStreaming';
+import { steadyStreamingAtom } from '~/store/steadyStreaming';
 import ChangeEmail from '../SettingsTabs/Account/ChangeEmail';
 import { RevokeKeys } from '../SettingsTabs/Data/RevokeKeys';
 import { ClearChats } from '../SettingsTabs/Data/ClearChats';
@@ -508,6 +509,19 @@ export const registry: SettingEntry[] = [
       stateAtom: smoothStreamingAtom,
       localizationKey: 'com_nav_smooth_streaming',
       switchId: 'smoothStreaming',
+    }),
+  },
+  {
+    id: 'steadyStreaming',
+    tab: CHAT,
+    section: 'messages',
+    labelKey: 'com_nav_steady_streaming',
+    keywords: ['steady', 'streaming', 'buffer', 'stall', 'pace', 'smooth'],
+    Component: toggleControl({
+      stateAtom: steadyStreamingAtom,
+      localizationKey: 'com_nav_steady_streaming',
+      switchId: 'steadyStreaming',
+      hoverCardText: 'com_nav_info_steady_streaming',
     }),
   },
   {
