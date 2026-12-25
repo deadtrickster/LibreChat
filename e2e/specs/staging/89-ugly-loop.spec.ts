@@ -208,7 +208,25 @@ async function seedSurroundings(mock: APIRequestContext) {
       },
     },
   });
-  await mock.post('/_mock/head/rooms', { data: { rooms: [{ room: 'host', members: 6, lines: [] }] } });
+  /* A pinned announcement, as the coordinator pins one after a deploy: the banner over the app. */
+  await mock.post('/_mock/head/rooms', {
+    data: {
+      rooms: [
+        {
+          room: 'host',
+          members: 6,
+          lines: [
+            {
+              text: 'stack 10 (535414944) deployed fleet-wide, head-api restarted. Seats: reconnect /mcp.',
+              author: 'letibot@box1',
+              say: 'announce',
+              pinned: { by: 'operator', ms: Date.now() - 60_000 },
+            },
+          ],
+        },
+      ],
+    },
+  });
   for (const line of ROOM_LINES) {
     await mock.post('/_mock/head/rooms/say', { data: { room: 'host', ...line } });
   }
