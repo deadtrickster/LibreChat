@@ -311,6 +311,21 @@ describe('a card arrives folded unless it answers the prompt just sent', () => {
     expect(folded).toHaveAttribute('data-collapsed', 'true');
   });
 
+  test('a card that leaves the list for a moment and comes back stays open', async () => {
+    cards = [card('req-1')];
+    const dock = renderDock({}, undefined, { sent: false });
+    fireEvent.click(await screen.findByTestId('card-expand'));
+    expect(await screen.findByTestId('card-collapse')).toBeInTheDocument();
+
+    cards = [];
+    await dock.client.invalidateQueries();
+    await waitFor(() => expect(screen.queryByTestId('card-dock')).toBeNull());
+    cards = [card('req-1')];
+    await dock.client.invalidateQueries();
+    const back = await screen.findByTestId('card-dock');
+    expect(back).not.toHaveAttribute('data-collapsed');
+  });
+
   test('a card raised by the turn the person started opens when the turn ends', async () => {
     cards = [];
     const dock = renderDock({ generationActive: true });
