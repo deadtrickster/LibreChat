@@ -102,7 +102,7 @@ async function openPanel(page: Page, viewport: { width: number; height: number }
   if (viewport.width < 768) {
     await page.getByTestId('header-open-sidebar-button').click();
     await page.getByTestId('panel-switcher-button').click();
-    await page.locator('[role^="menuitem"]', { hasText: 'letibot sessions' }).click();
+    await page.locator('[role^="menuitem"]', { hasText: 'Sessions' }).click();
   } else if (!(await page.getByTestId('letibot-sessions-panel').isVisible())) {
     /* The rail remembers the open panel across loads; a second click would close it. */
     await page.getByTestId('nav-panel-letibot-sessions').click();

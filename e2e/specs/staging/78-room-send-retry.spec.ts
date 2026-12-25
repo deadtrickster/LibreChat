@@ -69,7 +69,7 @@ async function openDm(page: Page) {
   if (!(await button.isVisible())) {
     await drawer.click();
     await page.getByTestId('panel-switcher-button').click();
-    const item = page.locator('[role^="menuitem"]', { hasText: 'letibot rooms' });
+    const item = page.locator('[role^="menuitem"]', { hasText: 'Rooms' });
     await expect(item).toBeVisible();
     if (!(await panel.isVisible().catch(() => false))) {
       await item.click();

@@ -140,7 +140,7 @@ async function openPanel(page: Page, testId: string, label: string) {
 }
 
 const openAttention = (page: Page) => openPanel(page, 'letibot-attention-panel', 'Waiting on you');
-const openRooms = (page: Page) => openPanel(page, 'letibot-rooms-panel', 'letibot rooms');
+const openRooms = (page: Page) => openPanel(page, 'letibot-rooms-panel', 'Rooms');
 
 test('every card, blocker and outside wait in one list, oldest first, each answered by its own buttons', async ({
   browser,

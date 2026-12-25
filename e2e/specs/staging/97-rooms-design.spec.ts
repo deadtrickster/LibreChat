@@ -181,7 +181,7 @@ async function openRoomsPanel(page: Page) {
   } else {
     await page.getByTestId('header-open-sidebar-button').click();
     await page.getByTestId('panel-switcher-button').click();
-    const item = page.locator('[role^="menuitem"]', { hasText: 'letibot rooms' });
+    const item = page.locator('[role^="menuitem"]', { hasText: 'Rooms' });
     await expect(item).toBeVisible();
     if (!(await panel.isVisible().catch(() => false))) {
       await item.click();

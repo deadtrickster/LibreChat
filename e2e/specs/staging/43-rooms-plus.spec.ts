@@ -270,7 +270,7 @@ test('people and boards say whether a seat can act, not only that it is here', a
   await letibotKey(alex);
   await seedBox(mock);
 
-  const rooms = await openPanel(alex.page, 'letibot-rooms', 'letibot rooms');
+  const rooms = await openPanel(alex.page, 'letibot-rooms', 'Rooms');
   /* The box's seats are on another box here, so they fold under it: open the fold. */
   const fold = rooms.getByTestId('letibot-people-box');
   if ((await fold.count()) > 0 && (await fold.getAttribute('data-open')) !== 'true') {
@@ -307,7 +307,7 @@ test('a room line is filed onto a seat board, and the row and the line link to e
   await letibotKey(alex);
   await seedBox(mock);
 
-  const panel = await openPanel(page, 'letibot-rooms', 'letibot rooms');
+  const panel = await openPanel(page, 'letibot-rooms', 'Rooms');
   await panel.locator('[data-testid="letibot-room-row"][data-room="host"]').click();
   const finding = roomLine(panel, 2);
   await expect(finding.getByTestId('letibot-room-ref-evidence')).toHaveText('c159203cf3');
@@ -360,7 +360,7 @@ test('a room has its pins on top, reactions under a line, and a search over its 
   await letibotKey(alex);
   await seedBox(mock);
 
-  const panel = await openPanel(page, 'letibot-rooms', 'letibot rooms');
+  const panel = await openPanel(page, 'letibot-rooms', 'Rooms');
   await panel.locator('[data-testid="letibot-room-row"][data-room="host"]').click();
   const pins = panel.getByTestId('letibot-room-pins');
   await expect(pins).toContainText('we ship rc-33 tonight');
@@ -423,7 +423,7 @@ test('a pin and a reaction made outside the chat show on the open room live, wit
   await seedBox(mock);
   const opened = Date.now() / 1000;
 
-  const panel = await openPanel(page, 'letibot-rooms', 'letibot rooms');
+  const panel = await openPanel(page, 'letibot-rooms', 'Rooms');
   await panel.locator('[data-testid="letibot-room-row"][data-room="host"]').click();
   const pins = panel.getByTestId('letibot-room-pins');
   await expect(pins).toHaveAttribute('data-count', '1');
