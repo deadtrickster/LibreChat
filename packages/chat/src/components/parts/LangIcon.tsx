@@ -10,7 +10,11 @@ interface LangIconProps {
 const LANG_ALIASES: Record<string, string> = {
   py: 'python',
   js: 'javascript',
+  mjs: 'javascript',
+  cjs: 'javascript',
   ts: 'typescript',
+  mts: 'typescript',
+  cts: 'typescript',
   jsx: 'javascript',
   tsx: 'typescript',
   rs: 'rust',

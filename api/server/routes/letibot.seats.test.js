@@ -269,7 +269,16 @@ describe('GET /api/letibot/seats/{id}/messages', () => {
 describe('POST /api/letibot/seats/{id}/messages', () => {
   test('says one DM as the operator and answers 201 with the seq head-api gave it', async () => {
     await storeKey();
-    headAnswers(201, { seq: 2 });
+    fetchMock
+      .mockImplementationOnce(() =>
+        Promise.resolve({ status: 201, json: () => Promise.resolve({ seq: 2 }) }),
+      )
+      .mockImplementationOnce(() =>
+        Promise.resolve({
+          status: 200,
+          json: () => Promise.resolve({ messages: [{ ...LINE, seq: 2 }], last_seq: 2 }),
+        }),
+      );
     const res = await request(app)
       .post(postUrl())
       .send({ endpoint: ENDPOINT, text: 'the gate is green' })
