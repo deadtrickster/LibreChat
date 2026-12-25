@@ -159,7 +159,10 @@ describe('safety levels', () => {
       fetchFilter: 'check',
       notify: 'none',
     });
-    expect(effectiveSafety({ level: 'relaxed' })).toMatchObject({ fetchFilter: 'off' });
+    expect(effectiveSafety({ level: 'relaxed' })).toMatchObject({
+      fetchFilter: 'off',
+      safeSearch: 'off',
+    });
     expect(effectiveSafety({ level: 'nonsense' }).level).toBe('standard');
   });
 
@@ -175,7 +178,13 @@ describe('safety levels', () => {
     expect(s.notify).toBe('every_search');
     expect(s.tools).not.toContain('web_fetch');
     expect(siteAllowed('https://docs.example.org/a', s.allowSites)).toBe(true);
-    expect(() => cleanOverrides({ safeSearch: 'none' })).toThrow();
+    expect(() => cleanOverrides({ fetchFilter: 'none' })).toThrow();
+  });
+
+  it.each(['strict', 'standard', 'relaxed'])('keeps a kid at %s on strict safe search', (level) => {
+    const stored = { level, overrides: { safeSearch: 'off' } };
+    expect(effectiveSafety(stored, { kid: true }).safeSearch).toBe('strict');
+    expect(cleanOverrides({ safeSearch: 'off' })).toEqual({});
   });
 
   it('matches hosts, not substrings', () => {

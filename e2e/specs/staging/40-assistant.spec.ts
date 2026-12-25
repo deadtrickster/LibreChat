@@ -6,8 +6,9 @@ import { MOCK_URL, apiAs, close, expectAlive, open } from './helpers';
 /**
  * The personal assistant end to end on the mock model: a reminder said by voice fires on the
  * wall clock and reaches the push service and the pinned chat; snooze; a parent's reminder for a
- * kid; a tier 1 answer; a queued handoff; and each kid safety level on a page fetch, with the
- * entry the parent sees. Needs a stack started with STAGING_ASSISTANT_SCHEDULER=on.
+ * kid; a tier 1 answer; a queued handoff; each kid safety level on a page fetch, with the
+ * entry the parent sees; and the safe search each web search carries. Needs a stack started
+ * with STAGING_ASSISTANT_SCHEDULER=on.
  */
 const MOCK_PUSH = 'mock:8000';
 const TZ = 'Europe/Berlin';
@@ -328,6 +329,35 @@ test.describe('personal assistant', () => {
       await Promise.all([admin.dispose(), kidApi.dispose()]);
     });
   }
+
+  test('web search carries safe search: strict for a kid at every level, moderate for an adult', async () => {
+    const { api: admin, userId: alexId } = await apiAs('alex');
+    const { api: kidApi, userId: kidId } = await apiAs('kid');
+    await guard(admin, kidId, alexId);
+    const sent = async (query: string) => {
+      const mock = await pwRequest.newContext();
+      try {
+        const { searches } = (await (await mock.get(`${MOCK_URL}/_mock/web`)).json()) as {
+          searches: Array<{ query: string; safesearch?: string }>;
+        };
+        return searches.filter((s) => s.query === query);
+      } finally {
+        await mock.dispose();
+      }
+    };
+    for (const level of ['strict', 'standard', 'relaxed']) {
+      expect(
+        (await admin.put(`/api/assistant/family/${kidId}/settings`, { data: { level } })).ok(),
+      ).toBeTruthy();
+      const query = `volcano ${level} ${crypto.randomBytes(3).toString('hex')}`;
+      expect((await talk(kidApi, `e2e-search ${query}`)).route.tier).toBe(1);
+      expect(await sent(query)).toEqual([expect.objectContaining({ safesearch: 'strict' })]);
+    }
+    const query = `volcano adult ${crypto.randomBytes(3).toString('hex')}`;
+    expect((await talk(admin, `e2e-search ${query}`)).route.tier).toBe(1);
+    expect(await sent(query)).toEqual([expect.objectContaining({ safesearch: 'moderate' })]);
+    await Promise.all([admin.dispose(), kidApi.dispose()]);
+  });
 
   /* A microphone whose recording is a WAV the mock STT reads as the words in window.__say. */
   const fakeMic = () => {

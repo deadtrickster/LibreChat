@@ -1,6 +1,6 @@
 /**
- * A kid's safety level and what it turns into. One table, read by the server on every tier 1
- * tool call; the UI only shows it.
+ * A safety level and what it turns into. One table, read by the server on every tier 1 tool
+ * call; the UI only shows it. A kid's level is set by a guardian; an adult's is the default.
  */
 
 const LEVELS = ['strict', 'standard', 'relaxed'];
@@ -40,7 +40,7 @@ const SAFETY_TABLE = {
       'mature topics; if asked, say that is a question for a parent.',
   },
   relaxed: {
-    safeSearch: 'moderate',
+    safeSearch: 'off',
     fetchFilter: 'off',
     imageSearch: true,
     notify: 'none',
@@ -48,8 +48,10 @@ const SAFETY_TABLE = {
   },
 };
 
+/** A kid searches with strict safe search at every level; a guardian cannot lower it. */
+const KID_SAFESEARCH = 'strict';
+
 const OVERRIDE_KEYS = {
-  safeSearch: ['off', 'moderate', 'strict'],
   fetchFilter: ['off', 'check', 'allowlist'],
   imageSearch: [true, false],
   notify: ['none', 'every_search'],
@@ -101,14 +103,17 @@ function cleanOverrides(input) {
   return out;
 }
 
-/** What a level plus overrides means for one call. Unknown levels fall back to the default. */
-function effectiveSafety(safety = {}) {
+/**
+ * What a level plus overrides means for one call. Unknown levels fall back to the default.
+ * `kid` pins safe search to strict whatever the level says.
+ */
+function effectiveSafety(safety = {}, { kid = false } = {}) {
   const level = LEVELS.includes(safety?.level) ? safety.level : DEFAULT_LEVEL;
   const base = SAFETY_TABLE[level];
   const overrides = safety?.overrides ?? {};
   return {
     level,
-    safeSearch: overrides.safeSearch ?? base.safeSearch,
+    safeSearch: kid ? KID_SAFESEARCH : base.safeSearch,
     fetchFilter: overrides.fetchFilter ?? base.fetchFilter,
     imageSearch: overrides.imageSearch ?? base.imageSearch,
     notify: overrides.notify ?? base.notify,
@@ -138,6 +143,7 @@ module.exports = {
   SAFETY_TABLE,
   KID_BASE_TOOLS,
   KID_SAFE_SITES,
+  KID_SAFESEARCH,
   cleanOverrides,
   effectiveSafety,
   siteAllowed,

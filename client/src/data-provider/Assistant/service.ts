@@ -13,7 +13,7 @@ export type EffectiveSafety = {
 };
 
 export type SafetyOverrides = Partial<
-  Pick<EffectiveSafety, 'safeSearch' | 'fetchFilter' | 'imageSearch' | 'notify'>
+  Pick<EffectiveSafety, 'fetchFilter' | 'imageSearch' | 'notify'>
 > & { allowSites?: string[]; disableTools?: string[] };
 
 export type FamilyKid = {

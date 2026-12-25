@@ -375,7 +375,7 @@ function createRouter({
     const record = await family.recordOf(userId);
     const role = family.roleFrom(user, record);
     const kid = role === 'kid';
-    const safety = effectiveSafety(record?.safety);
+    const safety = effectiveSafety(record?.safety, { kid });
     const command = topics.matchContextCommand(text);
     const body = command ? command.rest : text;
     const lang =

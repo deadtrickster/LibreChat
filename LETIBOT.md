@@ -620,12 +620,13 @@ custom endpoint and its model (an OpenAI-compatible server; tier 1 calls it dire
   age band, or a role in `ASSISTANT_KID_ROLES` (default `USER`). Guardians read a kid's Assistant
   chat and search log read-only (`/family/:id/chat`, `/family/:id/searches`); the kid's chat says
   so. With the social graph on, guardianship is mirrored as `guardian_of` edges.
-- **Safety levels.** Strict: safe search strict, pages only from an allow-list plus kid-safe sites,
-  no image search, short answers, every search pushed to the guardians. Standard (default):
-  moderate, each fetched page checked by the model before the assistant reads it, blocked pages
-  logged with the reason. Relaxed: moderate, no check, logged. One table in `safety.js`; the
-  server applies it on every tool call. letibot-web has no safe-search argument yet;
-  `ASSISTANT_WEB_SAFESEARCH_ARG` names one when it does.
+- **Safety levels.** Strict: pages only from an allow-list plus kid-safe sites, no image search,
+  short answers, every search pushed to the guardians. Standard (default): each fetched page
+  checked by the model before the assistant reads it, blocked pages logged with the reason.
+  Relaxed: no check, logged. One table in `safety.js`; the server applies it on every tool call.
+  `ASSISTANT_WEB_SAFESEARCH_ARG` names `web_search`'s safe-search argument (`safesearch` on
+  letibot-web) and, when set, every search carries one: a kid always `strict`, whatever the level
+  or an override says; an adult by level, strict `strict`, standard `moderate`, relaxed `off`.
 - **Router.** `POST /api/assistant/talk` takes `{text}` or a multipart `audio` take (through the
   configured STT), answers JSON or an event stream (`transcript`, `route`, `delta`, `action`,
   `card`, `audio`, `done`). Tier 0 is a ru/en/de grammar (timers, reminder list, snooze, done,
