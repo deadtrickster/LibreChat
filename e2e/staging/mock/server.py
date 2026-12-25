@@ -3648,15 +3648,31 @@ def picture_size(mime, data):
     return None, None
 
 
+def room_text_mime(data, name):
+    """Text a room line carries, as head-api reads it: a text name, UTF-8 bytes, no NUL."""
+    if not re.search(r"\.(txt|text|log)$", name or "", re.IGNORECASE) or b"\0" in data:
+        return None
+    try:
+        data.decode("utf-8")
+    except UnicodeDecodeError:
+        return None
+    return "text/plain"
+
+
 def head_room_put_blob(data, name):
-    """Store one picture under the sha256 of its bytes and answer what a line names."""
+    """Store one picture or text file under the sha256 of its bytes and answer what a line names."""
     if not data:
         return 400, {"error": {"code": "empty_body", "message": "an upload needs a body"}}
     if len(data) > ROOM_MAX_BLOB:
         return 413, {"error": {"code": "blob_too_large", "message": f"at most {ROOM_MAX_BLOB} bytes"}}
-    mime = picture_mime(data)
+    mime = picture_mime(data) or room_text_mime(data, name)
     if mime is None:
-        return 415, {"error": {"code": "bad_mime", "message": "a room line carries pictures: png, jpeg, gif or webp"}}
+        return 415, {
+            "error": {
+                "code": "bad_mime",
+                "message": "a room line carries pictures (png, jpeg, gif or webp) or text named .txt",
+            }
+        }
     blob_id = hashlib.sha256(data).hexdigest()
     w, h = picture_size(mime, data)
     row = {"id": blob_id, "mime": mime, "name": name or "picture", "bytes": len(data)}

@@ -399,6 +399,26 @@ class RoomsShape(unittest.TestCase):
         status, body = call("/head/v1/rooms/host/messages", method="POST", body={"text": "x", "attachments": ["0" * 64]})
         self.assertEqual((status, body["error"]["code"]), (404, "unknown_blob"))
 
+    def test_text_named_txt_is_stored_as_text_and_binary_under_that_name_is_refused(self):
+        seed([{"room": "host", "members": 2, "lines": []}])
+
+        def upload(data, name):
+            request = urllib.request.Request(BASE + "/head/v1/rooms/blobs", method="POST", data=data)
+            request.add_header("Authorization", OWNER)
+            request.add_header("Content-Type", "application/octet-stream")
+            request.add_header("X-Filename", name)
+            try:
+                with urllib.request.urlopen(request) as response:
+                    return response.status, json.loads(response.read())
+            except urllib.error.HTTPError as error:
+                return error.code, json.loads(error.read())
+
+        status, row = upload("URL: https://example.org/\n\n\u00e9t\u00e9\n".encode(), "page.txt")
+        self.assertEqual((status, row["mime"], row["name"]), (201, "text/plain", "page.txt"))
+        for data, name in ((b"words", "page.md"), (b"bad \xff utf-8", "page.txt"), (b"nul\0", "page.txt")):
+            status, body = upload(data, name)
+            self.assertEqual((status, body["error"]["code"]), (415, "bad_mime"), name)
+
     def test_a_seeded_line_carries_real_pictures(self):
         seed([{"room": "host", "lines": [{"text": "two", "pictures": [{"w": 40, "h": 30}, {"w": 30, "h": 40}]}]}])
         _, read = call("/head/v1/rooms/host/messages?last=1")
