@@ -1652,6 +1652,17 @@ async function openAboutTab(page: Page) {
   await expect(page.getByTestId('about-android-app')).toBeVisible();
 }
 
+/** The chats earlier stream-wait rows left, titled by their prompt, moved to the trash. */
+async function dropWaitChats(api: APIRequestContext) {
+  const res = await api.get('/api/convos?limit=100');
+  const listed = res.ok()
+    ? ((await res.json()).conversations as { conversationId: string; title?: string | null }[])
+    : [];
+  for (const convo of listed.filter((c) => (c.title ?? '').startsWith('e2e-wait-first'))) {
+    await api.delete('/api/convos', { data: { arg: { conversationId: convo.conversationId } } });
+  }
+}
+
 type Feature = {
   /** The shot directory and the test's first word. */
   id: string;
@@ -3342,6 +3353,47 @@ const FEATURES: Feature[] = [
         .or(page.getByRole('menu').filter({ hasText: 'The model list could not be read' }))
         .first(),
     layers: chatLayers,
+  },
+  {
+    /* A turn that has said nothing yet: the line under the reply names the wait, here the model
+     * reading a long prompt, with its bar and the time left. A fresh chat on the tool row's seat. */
+    id: 'stream-wait',
+    fold: true,
+    chat: 'payload',
+    cards: {},
+    /* One such chat at a time: the rows after this one see the list they always saw. */
+    prepare: dropWaitChats,
+    before: (mock) =>
+      mock
+        .post('/_mock/head/status', {
+          data: {
+            [TOOL]: {
+              progress: {
+                phase: 'prefill',
+                since_ms: null,
+                prefill: {
+                  total: 32768,
+                  cache: 2048,
+                  processed: 14336,
+                  time_ms: 6200,
+                  estimated: true,
+                },
+              },
+            },
+          },
+        })
+        .then(() => undefined),
+    arrange: async (page) => {
+      await page.goto(`/c/new?endpoint=letibot&model=${encodeURIComponent(TOOL)}`);
+      await expect(page.getByTestId('text-input')).toBeVisible();
+      await send(page, 'e2e-wait-first-90 reflow wait line');
+      await expect(page.getByTestId('stream-wait-line')).toHaveAttribute('data-phase', 'prefill', {
+        timeout: 20_000,
+      });
+    },
+    surface: (page) => page.getByTestId('stream-wait-line'),
+    layers: chatLayers,
+    focus: false,
   },
 ];
 

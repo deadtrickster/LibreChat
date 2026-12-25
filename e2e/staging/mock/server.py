@@ -2145,6 +2145,32 @@ def flaky_chunk(model, delta, finish=None):
     )
 
 
+PACE_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures")
+PACE_PROSE = (
+    "The compressor squeezes the refrigerant into a hot gas, the coils at the back shed that heat "
+    "into the room, and the expansion valve lets the liquid fall in pressure so it boils cold inside "
+    "the cabinet walls. Each pass carries a little more warmth out of the food and into the kitchen. "
+)
+
+
+def pace_pieces(name):
+    """`(gap seconds, text)` per chunk of a recorded stream's timing, filled with plain prose."""
+    with open(os.path.join(PACE_DIR, f"pace-{name}.json"), encoding="utf-8") as handle:
+        pieces = json.load(handle)["pieces"]
+    out, at = [], 0
+    for gap_ms, size in pieces:
+        text = "".join(PACE_PROSE[(at + i) % len(PACE_PROSE)] for i in range(size))
+        at += size
+        out.append((gap_ms / 1000.0, text))
+    return out
+
+
+# A recorded stream's own pace: `e2e-paced-steady` (no stalls), `e2e-paced-stall` (0.55 s stalls).
+PACE_MARKERS = ("steady", "stall")
+# The first token after this long (or `e2e-wait-first-<s>`), so a spec can read the wait line.
+WAIT_FIRST_S = float(os.environ.get("MOCK_WAIT_FIRST_S", "8"))
+
+
 def completion_json(model, reasoning, text, tool_call):
     message = {"role": "assistant", "content": text or ""}
     if reasoning:
@@ -2671,6 +2697,8 @@ def head_status(model):
             "notice": run["status"].get("notice"),
             "priority": head_priority_row(run.get("priority")),
         }
+        if run["status"].get("progress") is not None:
+            row["progress"] = run["status"]["progress"]
     if "notice" not in shaped and notice is not None:
         row["notice"] = notice
     if asking or running:
@@ -5475,6 +5503,36 @@ class Handler(BaseHTTPRequestHandler):
             pass
         self.close_connection = True
 
+    def stream_paced(self, model, pieces, first_delay=0.0):
+        """One content delta per `(gap, text)` piece, each after its own gap, then `stop`."""
+        cid = "chatcmpl-" + uuid.uuid4().hex[:12]
+        created = int(time.time())
+
+        def chunk(delta, finish=None):
+            return json.dumps({
+                "id": cid, "object": "chat.completion.chunk", "created": created, "model": model,
+                "choices": [{"index": 0, "delta": delta, "finish_reason": finish}],
+            })
+
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream")
+        self.send_header("Cache-Control", "no-cache")
+        self.send_header("Connection", "close")
+        self.end_headers()
+        try:
+            self.wfile.write(f"data: {chunk({'role': 'assistant', 'content': ''})}\n\n".encode())
+            self.wfile.flush()
+            time.sleep(first_delay)
+            for gap, text in pieces:
+                time.sleep(gap)
+                self.wfile.write(f"data: {chunk({'content': text})}\n\n".encode())
+                self.wfile.flush()
+            self.wfile.write(f"data: {chunk({}, 'stop')}\n\ndata: [DONE]\n\n".encode())
+            self.wfile.flush()
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+        self.close_connection = True
+
     def flaky(self, body):
         """One failure per `flaky-*` model; see FLAKY_MODELS."""
         model = body.get("model") or ""
@@ -6065,6 +6123,13 @@ class Handler(BaseHTTPRequestHandler):
             if path.startswith("/head"):
                 messages = body.get("messages") or []
                 prompt_text = last_user_text(messages)
+                pace = next((name for name in PACE_MARKERS if f"e2e-paced-{name}" in prompt_text), None)
+                if pace is not None and body.get("stream"):
+                    return self.stream_paced(model, pace_pieces(pace))
+                wait_first = re.search(r"e2e-wait-first(?:-(\d+))?", prompt_text)
+                if wait_first and body.get("stream"):
+                    hold = float(wait_first.group(1)) if wait_first.group(1) else WAIT_FIRST_S
+                    return self.stream_paced(model, [(0.0, "Here it is, after the wait.\n")], hold)
                 if OLD_DEADLINE_MARKER in prompt_text and body.get("stream"):
                     # head-api before R734: the deadline passed, so the stream ends on an error chunk
                     # while the session goes on with the turn.
@@ -6288,6 +6353,9 @@ class Handler(BaseHTTPRequestHandler):
                             SESSION_SHAPED.setdefault(model, set()).add(key)
                     if "priority" in shape:
                         state["priority"] = shape["priority"]
+                    if "progress" in shape:
+                        # What the running turn waits on: a phase and its facts, or null for none.
+                        state["status"]["progress"] = shape["progress"]
                 return self.send_json({"sessions": SESSION_RUN})
         if path == "/head/v1/sessions":
             if not head_token(self):
