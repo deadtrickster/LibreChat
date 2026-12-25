@@ -53,6 +53,10 @@ export const BOARD_CARD = {
   choices: ['box2', 'box3'],
 };
 
+/** The host room's announcement, word for word as the session's room notes relay it. */
+const STACK_10 =
+  'stack 10 (535414944) deployed fleet-wide, head-api restarted. Seats: reconnect /mcp. TUI user-story fixes, head-api `held` + board answer route.';
+
 export const ROOM_LINES: {
   author: string;
   kind: string;
@@ -64,7 +68,7 @@ export const ROOM_LINES: {
     author: 'letibot@box1',
     kind: 'external',
     say: 'announce',
-    text: 'stack 10 (535414944) deployed fleet-wide, head-api restarted. Seats: reconnect /mcp.',
+    text: STACK_10,
   },
   {
     author: 'cc@box2',
@@ -98,7 +102,7 @@ export const PINNED_ROOM = {
   members: 6,
   lines: [
     {
-      text: 'stack 10 (535414944) deployed fleet-wide, head-api restarted. Seats: reconnect /mcp.',
+      text: STACK_10,
       author: 'letibot@box1',
       say: 'announce',
       pinned: { by: 'operator', ms: Date.now() - 60_000 },
