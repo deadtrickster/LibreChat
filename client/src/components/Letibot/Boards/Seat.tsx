@@ -211,7 +211,7 @@ function SeatQuestion({
   );
 }
 
-function TodoRow({
+export function TodoRow({
   endpoint,
   seatId,
   todo,

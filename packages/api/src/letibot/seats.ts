@@ -374,7 +374,7 @@ function parseNeed(need: Record<string, unknown>): LetibotSeatNeed {
   return parsed;
 }
 
-function parseTodo(value: unknown): LetibotSeatTodo | null {
+export function parseTodo(value: unknown): LetibotSeatTodo | null {
   if (typeof value !== 'object' || value === null) {
     return null;
   }

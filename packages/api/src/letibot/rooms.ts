@@ -65,6 +65,8 @@ export type LetibotRoomSeat = LetibotSeatCapability & {
   /** What its agent is doing as the coordinator derives it; a newer head sends it. */
   state?: string;
   can_act?: boolean;
+  /** The project's name (registry or folder label); `project` is the room key. Newer heads only. */
+  project_name?: string;
 };
 
 /**
@@ -301,7 +303,7 @@ const count = (value: unknown): number => {
   return parsed ?? 0;
 };
 
-function parseRoom(value: unknown): LetibotRoom | null {
+export function parseRoom(value: unknown): LetibotRoom | null {
   if (typeof value !== 'object' || value === null) {
     return null;
   }
@@ -329,7 +331,7 @@ function parseRoom(value: unknown): LetibotRoom | null {
   return room;
 }
 
-function parseSeat(value: unknown): LetibotRoomSeat | null {
+export function parseRoomSeat(value: unknown): LetibotRoomSeat | null {
   if (typeof value !== 'object' || value === null) {
     return null;
   }
@@ -348,6 +350,7 @@ function parseSeat(value: unknown): LetibotRoomSeat | null {
     label: text('label'),
     doing: text('doing'),
     box: text('box'),
+    ...(isPresent(row.project_name) ? { project_name: (row.project_name as string).trim() } : {}),
     ...parseSeatCapability(row),
   };
 }
@@ -690,7 +693,7 @@ export async function fetchLetibotRoomWho(
   }
   const data = answer.data as { you?: unknown; seats?: unknown } | null;
   const seats = Array.isArray(data?.seats)
-    ? data.seats.map(parseSeat).filter((seat): seat is LetibotRoomSeat => seat !== null)
+    ? data.seats.map(parseRoomSeat).filter((seat): seat is LetibotRoomSeat => seat !== null)
     : [];
   return { ok: true, you: isPresent(data?.you) ? (data?.you as string) : '', seats };
 }
