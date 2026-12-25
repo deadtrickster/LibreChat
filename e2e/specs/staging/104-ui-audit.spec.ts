@@ -11,6 +11,7 @@ import {
   open,
   PASSWORD,
   storedChatId,
+  unfoldDock,
   USERS,
   viewports,
 } from './helpers';
@@ -478,6 +479,8 @@ const STEPS: Step[] = [
         await page.getByTestId('card-island').first().click();
       }
       await expect(page.getByTestId('card-dock')).toBeVisible({ timeout: 15_000 });
+      /* A phone or a landscape phone starts the dock folded to one line; one tap opens it. */
+      await unfoldDock(page);
     },
     'session',
   ),
