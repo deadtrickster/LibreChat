@@ -524,6 +524,8 @@ async function settleMediaStl(page: Page) {
  * held digest of two from a long room and a long seat. The mock answers them in head-api stack
  * 11's shape (`of`, `messages`), so each message is its own labelled line.
  */
+const NOTES_SPILL =
+  '/home/alex/.cache/letibot/gc/box1.home.example/s-1797541287947235456/tmp/spill';
 const NOTES_HISTORY = () => {
   const now = Date.now();
   const turn = 't-notes-reflow#0';
@@ -540,12 +542,16 @@ const NOTES_HISTORY = () => {
     row(
       2,
       'notice',
-      `[monitor] beyond the ask: wrote /home/alex/.cache/letibot/gc/box1/s-1797541287947235456/tmp/spill/${'scroll-shots-'.repeat(8)}.js outside the worktree; wrote /home/alex/projects/app/web/wheel-test.js, and 3 more`,
+      [
+        `[monitor] beyond the ask: wrote ${NOTES_SPILL}/touch-image-test.js outside the worktree;`,
+        `added a skip to ${NOTES_SPILL}/${'scroll-shots-'.repeat(8)}.js;`,
+        'wrote /home/alex/projects/app/web/wheel-test.js, and 3 more',
+      ].join(' '),
     ),
     row(
       3,
       'notice',
-      `#7448 [host] from letibot@staging (external) to all, evidence 24f7b60c0, announce\n> ${prose(BODY_200, 200)}`,
+      '#7471 [host] from letibot@staging (external) to all, evidence 535414944, announce\n> stack 10 (535414944) deployed fleet-wide, head-api restarted. Seats: reconnect /mcp. TUI user-story fixes, head-api `held` + board answer route.',
     ),
     row(
       4,
@@ -556,7 +562,7 @@ const NOTES_HISTORY = () => {
         '#7450 [host] from letibot@staging (external) to all, announce\n> stack 11 deployed',
       ].join('\n\n'),
     ),
-    row(5, 'assistant', 'Standing by.'),
+    row(5, 'assistant', 'Nothing pending.'),
   ];
 };
 
@@ -1556,12 +1562,36 @@ const FEATURES: Feature[] = [
     cards: {},
     before: seedWorkspace,
     fold: true,
+    // Room and sender chips and a folded note's preview cut to an ellipsis; a tap opens them whole.
+    allowEllipsis: (page) => [
+      page.getByTestId('notice-room'),
+      page.getByTestId('notice-from'),
+      page.getByTestId('notice-text'),
+    ],
     surface: (page) =>
       page
         .getByTestId('letibot-message')
         .filter({ has: page.locator('[data-note="true"]') })
         .last(),
     layers: chatLayers,
+  },
+  {
+    // The same notes opened: the monitor note reads whole, one path tapped to its full length.
+    id: 'transcript-notes-open',
+    chat: 'notes',
+    live: true,
+    cards: {},
+    before: seedWorkspace,
+    fold: true,
+    arrange: async (page) => {
+      const monitor = page.locator('[data-note="true"][data-kind="monitor"]').last();
+      await monitor.locator('summary').click();
+      await monitor.getByTestId('notice-path').first().click();
+      await expect(monitor).toHaveAttribute('open', '');
+    },
+    surface: (page) => page.locator('[data-note="true"][data-kind="monitor"]').last(),
+    layers: chatLayers,
+    allowEllipsis: (page) => [page.getByTestId('notice-room'), page.getByTestId('notice-from')],
   },
   {
     // The composer's ring on a letibot chat, open: head-api's figures and the session's /compact.

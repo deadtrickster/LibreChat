@@ -944,12 +944,16 @@ def is_follow_request(body):
 
 
 # `e2e-prose-notes`: a reply an older fork stored with the harness's rows joined in as prose.
+PROSE_NOTES_SPILL = "/home/alex/.cache/letibot/gc/box1.home.example/s-1797541287947235456/tmp/spill"
 PROSE_NOTES_REPLY = "\n\n".join([
     "Nothing pending.",
-    "[monitor] beyond the ask: wrote /home/alex/projects/app/web/prose-check.js",
+    f"[monitor] beyond the ask: wrote {PROSE_NOTES_SPILL}/touch-image-test.js outside the worktree; "
+    f"added a skip to {PROSE_NOTES_SPILL}/touch-image-area.js; added a skip to "
+    f"{PROSE_NOTES_SPILL}/old-layout-test.js, and 3 more",
     "#7471 [host] from letibot@staging (external) to all, evidence 535414944, announce\n"
-    "> stack 10 deployed fleet-wide, head-api restarted.",
-    "Standing by.",
+    "> stack 10 (535414944) deployed fleet-wide, head-api restarted. Seats: reconnect /mcp. "
+    "TUI user-story fixes, head-api `held` + board answer route.",
+    "Nothing pending.",
 ])
 
 

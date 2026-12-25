@@ -24,6 +24,12 @@ import {
 const MOCK = process.env.E2E_MOCK_URL ?? 'http://localhost:3381';
 const SESSION = 'e2e-session@staging';
 const WORKSPACE = '/home/alex/projects/app';
+/* The operator's own cases: a monitor note over three long spill paths, a deploy announce. */
+const SPILL = '/home/alex/.cache/letibot/gc/box1.home.example/s-1797541287947235456/tmp/spill';
+const OP_MONITOR = `[monitor] beyond the ask: wrote ${SPILL}/touch-image-test.js outside the worktree; added a skip to ${SPILL}/touch-image-area.js; added a skip to ${SPILL}/old-layout-test.js, and 3 more`;
+const OP_ROOM =
+  '#7471 [host] from letibot@staging (external) to all, evidence 535414944, announce\n' +
+  '> stack 10 (535414944) deployed fleet-wide, head-api restarted. Seats: reconnect /mcp. TUI user-story fixes, head-api `held` + board answer route.';
 const SHOTS =
   process.env.E2E_SHOTS_DIR ??
   (process.env.E2E_REPORT_DIR ? path.join(process.env.E2E_REPORT_DIR, 'screens') : '');
@@ -158,16 +164,8 @@ test('room deliveries and monitor notes are labelled muted lines in a recovered 
     const rows = [
       row(0, 'user', PROMPT),
       row(1, 'assistant', 'Nothing pending.'),
-      row(
-        2,
-        'notice',
-        `[monitor] beyond the ask: wrote /home/alex/.cache/letibot/gc/box1/s-1/tmp/spill/scroll-check.js outside the worktree; wrote ${WORKSPACE}/web/app.js, and 3 more`,
-      ),
-      row(
-        3,
-        'notice',
-        '#7471 [host] from letibot@staging (external) to all, evidence 535414944, announce\n> stack 10 deployed fleet-wide, head-api restarted.\n> Seats: reconnect /mcp.',
-      ),
+      row(2, 'notice', OP_MONITOR),
+      row(3, 'notice', OP_ROOM),
       row(
         4,
         'notice',
@@ -186,18 +184,24 @@ test('room deliveries and monitor notes are labelled muted lines in a recovered 
       await expect(notes).toHaveCount(4, { timeout: 30_000 });
       const monitor = notes.nth(0);
       await expect(monitor.getByTestId('notice-chip')).toHaveText('monitor');
-      await expect(monitor).toContainText('wrote spill/scroll-check.js outside the worktree');
-      await expect(monitor).toContainText('wrote web/app.js, and 3 more');
+      await expect(monitor.getByTestId('notice-icon-note')).toBeVisible();
+      await expect(monitor).toContainText('wrote …/spill/touch-image-test.js outside the worktree');
+      await expect(monitor).toContainText('…/spill/old-layout-test.js, and 3 more');
       await expect(monitor).not.toContainText('[monitor]');
-      await expect(monitor).toHaveAttribute('title', /\/home\/alex\/\.cache\/letibot\/gc/);
-      const labels = ['#host · letibot@staging', '#project/abc · sam@staging', '#dm · kid@staging'];
-      for (const [i, label] of labels.entries()) {
+      await expect(monitor).not.toContainText('/home/alex/.cache');
+      const chips = [
+        ['#host', 'letibot@staging'],
+        ['#project/abc', 'sam@staging'],
+        ['#dm', 'kid@staging'],
+      ];
+      for (const [i, [roomName, from]] of chips.entries()) {
         const room = notes.nth(i + 1);
         await expect(room.getByTestId('notice-chip')).toHaveText('room');
-        await expect(room.getByTestId('notice-label')).toHaveText(label);
+        await expect(room.getByTestId('notice-room')).toHaveText(roomName);
+        await expect(room.getByTestId('notice-from')).toHaveText(from);
         await expect(room).not.toContainText('#747');
       }
-      await expect(notes.nth(1)).toContainText('stack 10 deployed fleet-wide');
+      await expect(notes.nth(1)).toContainText('stack 10 (535414944) deployed fleet-wide');
       await expect(notes.nth(2)).toContainText('the gate is green');
       await expect(body).not.toContainText('[meanwhile]');
       await expect(notes.filter({ hasText: 'Standing by.' })).toHaveCount(0);
@@ -211,8 +215,18 @@ test('room deliveries and monitor notes are labelled muted lines in a recovered 
       const body = messageBodies(page).last();
       await check(body);
       await shot(page, testInfo, `notes-884x1104-${theme}`, body);
-      await body.locator('[data-note="true"] summary').first().click();
-      await expect(body.getByTestId('notice-body').first()).toContainText('Seats: reconnect /mcp.');
+      // Open, the monitor note reads whole; a tapped path shows itself whole and the note stays open.
+      const monitor = body.locator('[data-note="true"]').first();
+      await monitor.locator('summary').click();
+      const paths = monitor.getByTestId('notice-path');
+      await expect(paths).toHaveCount(3);
+      await expect(paths.first()).toHaveText('…/spill/touch-image-test.js');
+      await paths.first().click();
+      await expect(paths.first()).toHaveText(`${SPILL}/touch-image-test.js`);
+      await expect(monitor).toHaveAttribute('open', '');
+      const room = body.locator('[data-note="true"]').nth(1);
+      await room.locator('summary').click();
+      await expect(room).toContainText('board answer route.');
       await shot(page, testInfo, `notes-open-884x1104-${theme}`, body);
     }
     await expectAlive(alex);
@@ -238,18 +252,26 @@ test('a reply stored with the notes as prose reads as notes after a reload', asy
     await send(page, 'e2e-prose-notes what happened');
     await page.waitForURL(/\/c\/(?!new)[^/?#]+/, { timeout: 60_000 });
     const id = conversationId(page);
-    await expect(messageBodies(page).last()).toContainText('Standing by.', { timeout: 60_000 });
+    await waitForAnswer(alex, id, 'Nothing pending.');
     await page.goto(`/c/${id}`);
     const body = messageBodies(page).last();
     const notes = body.locator('[data-note="true"]');
     await expect(notes).toHaveCount(2, { timeout: 30_000 });
     await expect(notes.nth(0).getByTestId('notice-chip')).toHaveText('monitor');
-    await expect(notes.nth(0)).toContainText('wrote web/prose-check.js');
-    await expect(notes.nth(1).getByTestId('notice-label')).toHaveText('#host · letibot@staging');
+    await expect(notes.nth(0)).toContainText('wrote …/spill/touch-image-test.js');
+    await expect(notes.nth(1).getByTestId('notice-room')).toHaveText('#host');
+    await expect(notes.nth(1).getByTestId('notice-from')).toHaveText('letibot@staging');
     await expect(body).not.toContainText('#7471 [host]');
+    await expect(body).not.toContainText('[monitor]');
     await expect(body).toContainText('Nothing pending.');
-    await expect(body).toContainText('Standing by.');
-    await shot(page, testInfo, 'prose-notes-390x844', body);
+    for (const theme of ['light', 'dark'] as const) {
+      await page.evaluate((t) => localStorage.setItem('color-theme', t), theme);
+      await page.reload();
+      await expect(messageBodies(page).last().locator('[data-note="true"]')).toHaveCount(2, {
+        timeout: 30_000,
+      });
+      await shot(page, testInfo, `prose-notes-390x844-${theme}`, messageBodies(page).last());
+    }
     await expectAlive(alex);
   } finally {
     await close(alex);
