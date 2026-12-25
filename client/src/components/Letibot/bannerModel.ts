@@ -37,3 +37,25 @@ export function isLetibotRead(queryKey: readonly unknown[]): boolean {
   const head = queryKey[0];
   return typeof head === 'string' && head.startsWith('letibot') && head !== 'letibotBanners';
 }
+
+/** A line's words as compared with a pin: no quote marks or quote prefix, one space between words. */
+export function announcementText(text: string): string {
+  return text
+    .replace(/^\s*>\s?/, '')
+    .trim()
+    .replace(/^["“”«](.*)["“”»]$/s, '$1')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/** Whether a line says exactly what a pinned announcement says: the banner already shows it. */
+export function repeatsAnnouncement(
+  text: string | undefined,
+  announcements: readonly LetibotAnnouncement[],
+): boolean {
+  if (text == null || announcements.length === 0) {
+    return false;
+  }
+  const words = announcementText(text);
+  return words !== '' && announcements.some((a) => announcementText(a.text) === words);
+}

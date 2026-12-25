@@ -4,6 +4,7 @@
  * older than what is loaded is found too.
  */
 import { useEffect, useRef, useState } from 'react';
+import { useAtomValue } from 'jotai';
 import type { ReactNode } from 'react';
 import { ChevronDown, ChevronRight, Pin, PinOff, Search, X } from 'lucide-react';
 import { cn } from '@librechat/client';
@@ -15,6 +16,7 @@ import {
 } from '~/data-provider/Letibot/rooms';
 import type { LetibotRoomMessage, LetibotRoomPin } from '~/data-provider/Letibot/rooms';
 import { Reactions } from './Marks';
+import { letibotAnnouncementsAtom } from '../state';
 
 /** Bring a loaded line into view and flash it; false when the line is not loaded here. */
 export function jumpToLine(seq: number): boolean {
@@ -83,7 +85,11 @@ export function PinnedStrip({ endpoint, room }: { endpoint: string; room: string
   const [open, setOpen] = useState(false);
   const pins = useLetibotRoomPinsQuery(endpoint, room);
   const unpin = usePinLetibotRoomLine(endpoint, room);
-  const list = pins.data?.pins ?? [];
+  const announced = useAtomValue(letibotAnnouncementsAtom);
+  /* A pin the top banner shows as an announcement is not listed twice. */
+  const list = (pins.data?.pins ?? []).filter(
+    (pin) => !announced.some((a) => a.room === room && a.seq === pin.seq),
+  );
   if (list.length === 0) {
     return null;
   }

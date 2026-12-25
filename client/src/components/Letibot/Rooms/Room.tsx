@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
+import { useAtomValue } from 'jotai';
 import { ArrowDown, ArrowLeft, Loader2 } from 'lucide-react';
 import { Skeleton } from '@librechat/client';
 import { PanelContent } from '~/components/ui';
@@ -28,6 +29,8 @@ import {
 } from './timeline';
 import type { Presence } from './timeline';
 import type { LetibotOpenRoom } from './state';
+import { repeatsAnnouncement } from '../bannerModel';
+import { letibotAnnouncementsAtom } from '../state';
 
 function MessageSkeleton() {
   return (
@@ -169,11 +172,22 @@ export default function RoomView({
     open.room,
     { last, thread: open.thread },
   );
+  const announced = useAtomValue(letibotAnnouncementsAtom);
   // Its own memo: a fresh `?? []` each render would make every memo below it recompute each render.
   const rows = useMemo(() => {
     const all = data?.messages ?? [];
-    return peer != null ? dmLines(all, peer, you) : all;
-  }, [data, peer, you]);
+    if (peer != null) {
+      return dmLines(all, peer, you);
+    }
+    /* The pinned line stays where it was said; a copy of it elsewhere in the room is not drawn. */
+    const pins = announced.filter((a) => a.room === open.room);
+    return pins.length === 0
+      ? all
+      : all.filter(
+          (line) =>
+            pins.some((pin) => pin.seq === line.seq) || !repeatsAnnouncement(line.text, pins),
+        );
+  }, [data, peer, you, announced, open.room]);
 
   /* What is on screen is read: the mark moves to the newest line this view was handed, on the head
    * when it keeps marks, so the other devices of the account see it read too. */

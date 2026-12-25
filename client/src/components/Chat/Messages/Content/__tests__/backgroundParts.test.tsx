@@ -9,6 +9,7 @@ import {
   backgroundPartRuns,
   isNoteLine,
   partBackgroundKind,
+  relaysAnnouncement,
 } from '../backgroundParts';
 
 const note = (kind: string, text: string, label?: string) =>
@@ -85,5 +86,25 @@ describe('note lines', () => {
         notice: { level: 'warn', kind: 'stall', text: 'x' },
       } as unknown as TMessageContentParts),
     ).toBe(false);
+  });
+});
+
+describe('a relayed announcement', () => {
+  const pin = {
+    room: 'host',
+    seq: 7,
+    author: 'letibot@box1',
+    ts: 1,
+    text: 'stack 10 deployed fleet-wide.',
+    by: 'operator',
+    ms: 1,
+  };
+
+  test('a room line with the pinned words is the banner again; other notes are not', () => {
+    expect(relaysAnnouncement(note('room', '"stack 10 deployed fleet-wide."'), [pin])).toBe(true);
+    expect(relaysAnnouncement(note('room', 'stack 10 deployed, then more.'), [pin])).toBe(false);
+    expect(relaysAnnouncement(note('monitor', 'stack 10 deployed fleet-wide.'), [pin])).toBe(false);
+    expect(relaysAnnouncement(words('stack 10 deployed fleet-wide.'), [pin])).toBe(false);
+    expect(relaysAnnouncement(note('room', 'stack 10 deployed fleet-wide.'), [])).toBe(false);
   });
 });

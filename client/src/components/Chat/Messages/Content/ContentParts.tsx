@@ -1,5 +1,5 @@
 import { memo, useRef, useMemo, useEffect, useCallback, useContext, Fragment } from 'react';
-import { useStore } from 'jotai';
+import { useAtomValue, useStore } from 'jotai';
 import { Constants, ContentTypes, Tools } from 'librechat-data-provider';
 import { PendingSkillCall, Container } from '@librechat/chat/components';
 import {
@@ -58,11 +58,18 @@ import ApprovalProvider from './ApprovalContext';
 import Sources from '~/components/Web/Sources';
 import ToolCallGroup from './ToolCallGroup';
 import BackgroundGroup from './BackgroundGroup';
-import { backgroundItems, backgroundPartRuns, isNoteLine, runFollows } from './backgroundParts';
+import {
+  backgroundItems,
+  backgroundPartRuns,
+  isNoteLine,
+  relaysAnnouncement,
+  runFollows,
+} from './backgroundParts';
 import { FileDiffRevealProvider } from './Parts/FileDiff';
 import { SelectionEditEchoes } from '~/selection/SelectionEditEcho';
 import { ImageEditCards } from '~/selection/image/ImageEditCard';
 import { blocksLiveFold } from './live';
+import { letibotAnnouncementsAtom } from '~/components/Letibot/state';
 import Part from './Part';
 
 /** An empty TEXT part — the placeholder some endpoints seed in
@@ -498,6 +505,7 @@ const ContentPartsBody = memo(function ContentPartsBody({
   toolGroupOccurrenceByIndex,
   toolCallStepOwnersById,
 }: ContentPartsProps & { resumeAuthors: ReadonlyMap<number, string | undefined> }) {
+  const announced = useAtomValue(letibotAnnouncementsAtom);
   const { inlineAttachments, workspaceChanges } = useMemo(
     () =>
       workspaceAttachmentsPartitioned
@@ -960,7 +968,14 @@ const ContentPartsBody = memo(function ContentPartsBody({
   const relativeLastContentIdx = lastCursorContentIdx(safeContent);
   const lastContentIdx = relativeLastContentIdx < 0 ? -1 : absoluteIndexAt(relativeLastContentIdx);
 
-  const renderGroups = (groups: ReturnType<typeof groupParts>, lastContentIdx: number) => {
+  const renderGroups = (allGroups: ReturnType<typeof groupParts>, lastContentIdx: number) => {
+    /* A room line relaying the pinned announcement: the banner at the top is its one copy. */
+    const groups =
+      announced.length === 0
+        ? allGroups
+        : allGroups.filter(
+            (group) => group.type !== 'single' || !relaysAnnouncement(group.part.part, announced),
+          );
     let lastProseIndex = -1;
     for (const group of groups) {
       if (group.type === 'single' && group.part.part.type === ContentTypes.TEXT) {

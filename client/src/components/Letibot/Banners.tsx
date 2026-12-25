@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useSetAtom } from 'jotai';
 import { Alert, Button, cn } from '@librechat/client';
 import { useQueryClient } from '@tanstack/react-query';
 import { getEndpointField } from 'librechat-data-provider';
@@ -9,6 +10,7 @@ import { SetKeyDialog } from '~/components/Input/SetKeyDialog';
 import { useGetEndpointsQuery } from '~/data-provider';
 import { useLocalize } from '~/hooks';
 import { isLetibotRead, topBanners } from './bannerModel';
+import { letibotAnnouncementsAtom } from './state';
 import type { TopBanner } from './bannerModel';
 import useServerReachable from './useServerReachable';
 
@@ -46,6 +48,7 @@ export default function LetibotBanners({
   const queryClient = useQueryClient();
   const lastReread = useRef(0);
   const [expanded, setExpanded] = useState(false);
+  const setAnnounced = useSetAtom(letibotAnnouncementsAtom);
   const [keyOpen, setKeyOpen] = useState(false);
   const { data: endpointsConfig } = useGetEndpointsQuery();
 
@@ -69,7 +72,10 @@ export default function LetibotBanners({
   const others = banners.filter((b) => b.level !== 'info');
   const shown: TopBanner[] = expanded ? banners : [...others, ...announcements.slice(0, 1)];
   const hiddenCount = expanded ? 0 : Math.max(0, announcements.length - 1);
-  announcements.length - (expanded ? announcements.length : Math.min(1, announcements.length));
+  const pinned = serverDown ? undefined : data?.announcements;
+  useEffect(() => {
+    setAnnounced(pinned ?? []);
+  }, [pinned, setAnnounced]);
 
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -211,3 +217,4 @@ export default function LetibotBanners({
     </div>
   );
 }
+

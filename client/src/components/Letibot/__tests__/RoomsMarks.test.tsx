@@ -66,6 +66,7 @@ import {
 } from '~/data-provider/Letibot/rooms';
 import { letibotSeatTodoPostUrl } from '~/data-provider/Letibot/seats';
 import { letibotOpenSeatAtom } from '../Boards/state';
+import { letibotAnnouncementsAtom } from '../state';
 import { activePanelAtom } from '~/Providers/ActivePanelContext';
 import { capabilityChip } from '~/data-provider/Letibot/capability';
 import { rowPrefill } from '../Rooms/Marks';
@@ -164,6 +165,7 @@ beforeEach(() => {
   mockEndpoint.mockReturnValue('letibot');
   getDefaultStore().set(letibotOpenRoomAtom, null);
   getDefaultStore().set(letibotOpenSeatAtom, null);
+  getDefaultStore().set(letibotAnnouncementsAtom, []);
   localStorage.clear();
 });
 
@@ -353,6 +355,47 @@ test('the pinned strip shows the newest pin, folds the rest, and unpins', async 
     }),
   );
   expect(mockGet).toHaveBeenCalledWith(letibotRoomPinsUrl('letibot', ROOM));
+});
+
+test('a pin the banner announces is not listed again, and its copies are not drawn', async () => {
+  getDefaultStore().set(letibotAnnouncementsAtom, [
+    {
+      room: ROOM,
+      seq: 4,
+      author: 'writer@box2',
+      ts: 1,
+      text: 'we ship rc-33 tonight',
+      by: 'operator',
+      ms: 2,
+    },
+  ]);
+  answer(
+    [room()],
+    [
+      line({ seq: 4, text: 'we ship rc-33 tonight', pinned: { by: 'operator', ms: 1 } }),
+      line({ seq: 5, text: '"we ship rc-33 tonight"' }),
+      line({ seq: 6, text: 'something else' }),
+    ],
+    {
+      pins: [
+        {
+          seq: 4,
+          by: 'operator',
+          ms: 2,
+          author: 'writer@box2',
+          ts: 1,
+          text: 'we ship rc-33 tonight',
+        },
+        { seq: 1, by: 'operator', ms: 1, author: 'writer@box2', ts: 1, text: 'older decision' },
+      ],
+    },
+  );
+  const rows = await openRoom();
+  expect(rows.map((row) => row.getAttribute('data-seq'))).toEqual(['4', '6']);
+  const strip = await screen.findByTestId('letibot-room-pins');
+  expect(within(strip).getAllByTestId('letibot-room-pin-row')).toHaveLength(1);
+  expect(strip).toHaveTextContent('older decision');
+  expect(strip).not.toHaveTextContent('we ship rc-33 tonight');
 });
 
 test('the menu pins an unpinned line', async () => {

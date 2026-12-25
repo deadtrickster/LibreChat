@@ -1,4 +1,5 @@
 import React from 'react';
+import { getDefaultStore } from 'jotai';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type {
@@ -6,7 +7,8 @@ import type {
   LetibotBanners as BannersState,
 } from '~/data-provider/Letibot/banners';
 import { parseBanners } from '~/data-provider/Letibot/banners';
-import { isLetibotRead, topBanners } from '../bannerModel';
+import { announcementText, isLetibotRead, repeatsAnnouncement, topBanners } from '../bannerModel';
+import { letibotAnnouncementsAtom } from '../state';
 
 const mockEndpoint = jest.fn(() => 'letibot');
 const mockBanners = jest.fn<{ data?: BannersState }, [string]>(() => ({}));
@@ -68,6 +70,7 @@ function renderBanners() {
 }
 
 beforeEach(() => {
+  getDefaultStore().set(letibotAnnouncementsAtom, []);
   mockEndpoint.mockReturnValue('letibot');
   mockBanners.mockReturnValue({});
   mockDown.mockReturnValue(false);
@@ -172,5 +175,34 @@ describe('LetibotBanners', () => {
     renderBanners();
     expect(screen.queryByTestId('letibot-top-banner')).toBeNull();
     expect(mockBanners).toHaveBeenLastCalledWith('');
+  });
+});
+
+describe('the announcement is said once', () => {
+  test('a relayed line is the pin when its words are, quotes and spacing aside', () => {
+    const pins = [announce({ text: 'stack 10 deployed.  Seats: reconnect /mcp.' })];
+    expect(announcementText('> "stack 10 deployed. Seats:\nreconnect /mcp."')).toBe(
+      'stack 10 deployed. Seats: reconnect /mcp.',
+    );
+    expect(repeatsAnnouncement('"stack 10 deployed. Seats: reconnect /mcp."', pins)).toBe(true);
+    expect(repeatsAnnouncement('stack 10 deployed. Seats: reconnect /mcp. More.', pins)).toBe(
+      false,
+    );
+    expect(repeatsAnnouncement('stack 10 deployed.', [])).toBe(false);
+    expect(repeatsAnnouncement('', pins)).toBe(false);
+  });
+
+  test('the banner hands its announcements to the transcript and the rooms', () => {
+    const pin = announce();
+    mockBanners.mockReturnValue({ data: { ...quiet, announcements: [pin] } });
+    renderBanners();
+    expect(getDefaultStore().get(letibotAnnouncementsAtom)).toEqual([pin]);
+  });
+
+  test('a server that is away hands over none', () => {
+    mockDown.mockReturnValue(true);
+    mockBanners.mockReturnValue({ data: { ...quiet, announcements: [announce()] } });
+    renderBanners();
+    expect(getDefaultStore().get(letibotAnnouncementsAtom)).toEqual([]);
   });
 });
