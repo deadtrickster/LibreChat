@@ -121,8 +121,12 @@ head -c 65536 /dev/urandom >"$STAGING_STATE/android/letichat.apk"
 apk_sha="$(sha256sum "$STAGING_STATE/android/letichat.apk" | cut -d' ' -f1)"
 printf '{"versionCode":1,"versionName":"0.0.1-staging","sha256":"%s","apk":"letichat.apk","minSdk":29}\n' \
 	"$apk_sha" >"$STAGING_STATE/android/version.json"
+# The app-links file the release step writes beside them, with a made-up fingerprint.
+printf '[{"relation":["delegate_permission/common.handle_all_urls"],"target":{"namespace":"android_app","package_name":"app.staging","sha256_cert_fingerprints":["%s"]}}]\n' \
+	"$(printf '00:%.0s' $(seq 31))00" >"$STAGING_STATE/android/assetlinks.json"
 chmod 755 "$STAGING_STATE/android"
-chmod 644 "$STAGING_STATE/android/letichat.apk" "$STAGING_STATE/android/version.json"
+chmod 644 "$STAGING_STATE/android/letichat.apk" "$STAGING_STATE/android/version.json" \
+	"$STAGING_STATE/android/assetlinks.json"
 
 log "starting $LIBRECHAT_IMAGE on $(staging_url)"
 if [[ "${GAMES_BUILD:-0}" == 1 ]] || ! docker image inspect "$GAMES_IMAGE" >/dev/null 2>&1; then

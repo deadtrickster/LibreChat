@@ -531,6 +531,10 @@ const startServer = async () => {
   app.use('/download/android', routes.androidDownload);
   app.use('/api/library', routes.library);
   app.use('/api/assistant', routes.assistant);
+  app.get('/download', (req, res, next) =>
+    routes.androidDownload.androidAppAvailable() ? res.redirect(302, '/download/android') : next(),
+  );
+  app.get('/.well-known/assetlinks.json', routes.androidDownload.assetLinks);
   app.use('/api/social/personas/:id/memory', routes.personaMemory);
   app.use('/api/social/personas', routes.personas);
   app.use('/api/social', routes.social);

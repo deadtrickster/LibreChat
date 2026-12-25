@@ -8,7 +8,8 @@ import { cn } from '~/utils';
 
 /**
  * Shared by the app shell and undocked artifacts window so toast viewport
- * positioning stays in sync between both hosts.
+ * positioning stays in sync between both hosts. It starts below the 3.25rem chat
+ * header, so a toast never covers the model chip or the menu it may point at.
  */
 const ToastViewport: React.ForwardRefExoticComponent<
   RadixToast.ToastViewportProps & React.RefAttributes<HTMLOListElement>
@@ -19,7 +20,7 @@ const ToastViewport: React.ForwardRefExoticComponent<
   <RadixToast.Viewport
     ref={ref}
     className={cn(
-      'pointer-events-none fixed inset-x-0 top-0 z-[1000] mx-auto my-2 flex max-w-[560px] flex-col items-stretch justify-start',
+      'pointer-events-none fixed inset-x-0 top-[3.25rem] z-[1000] mx-auto my-2 flex max-w-[560px] flex-col items-stretch justify-start',
       className,
     )}
     {...props}
