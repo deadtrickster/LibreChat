@@ -210,7 +210,12 @@ function TranscriptNote({
       onToggle={(event) => setOpen((event.currentTarget as HTMLDetailsElement).open)}
       className={cn(line, 'group/note', className)}
     >
-      <summary className={cn(ROW, 'cursor-pointer list-none [&::-webkit-details-marker]:hidden')}>
+      <summary
+        className={cn(
+          ROW,
+          'touch:min-h-10 cursor-pointer list-none [&::-webkit-details-marker]:hidden',
+        )}
+      >
         {chips}
         <span className={cn(TEXT, open ? 'break-words' : 'truncate')} data-testid="notice-text">
           {open ? draw(head) : preview}
