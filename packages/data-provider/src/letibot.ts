@@ -472,6 +472,32 @@ export type LetibotStatusResponse = {
   context_window: number | null;
   /** What the session is set to and scheduled as, or null when its head-api does not report it. */
   priority: LetibotPriority | null;
+  /** What the running turn waits on right now, or null when head-api does not report it. */
+  progress?: LetibotProgress | null;
+};
+
+/** Where a running turn is: its prompt queued, waiting for a model seat, the model reading the
+ *  prompt, thinking, a tool running, or writing. */
+export type LetibotProgressPhase = 'queued' | 'seat' | 'prefill' | 'thinking' | 'tool' | 'writing';
+
+/** A prefill's counters in the server's tokens; `estimated` when the daemon computed them. */
+export type LetibotPrefill = {
+  total: number;
+  cache: number;
+  processed: number;
+  time_ms: number;
+  estimated: boolean;
+};
+
+export type LetibotProgress = {
+  phase: LetibotProgressPhase;
+  /** When the phase began, Unix ms, or null when head-api did not say. */
+  since_ms: number | null;
+  /** Prompts ahead of this one, while queued. */
+  ahead: number | null;
+  prefill: LetibotPrefill | null;
+  /** The running tool, while one runs. */
+  tool: { name: string; label: string } | null;
 };
 
 /**

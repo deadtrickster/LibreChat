@@ -6435,5 +6435,17 @@
   "com_assistant_voice_failed": "That did not work. Try again.",
   "com_ui_background_updates": "{{0}} background updates",
   "com_ui_note_daemon": "daemon",
-  "com_ui_note_prompt": "prompt"
+  "com_ui_note_prompt": "prompt",
+  "com_ui_wait_left": "{{seconds}} s left",
+  "com_ui_wait_left_about": "about {{seconds}} s left",
+  "com_ui_wait_model": "Waiting for the model",
+  "com_ui_wait_prefill": "Reading the prompt {{percent}}%",
+  "com_ui_wait_queued": "Queued, {{count}} ahead",
+  "com_ui_wait_queued_next": "Queued behind the running turn",
+  "com_ui_wait_seat": "Waiting for a model seat",
+  "com_ui_wait_thinking": "Thinking",
+  "com_ui_wait_tool": "Running {{name}}",
+  "com_ui_wait_tool_unnamed": "Running a tool",
+  "com_ui_wait_working": "Working",
+  "com_ui_wait_writing": "Writing"
 }
