@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { Fragment, useState } from 'react';
 import {
   Activity,
   AlertTriangle,
@@ -143,6 +143,8 @@ const ROW = 'flex items-start gap-x-1.5';
 const TEXT = 'min-w-0 flex-1 basis-0 leading-5';
 
 const NOTE_CHIP_CLASS = 'text-text-tertiary shrink-0 leading-5';
+/** The kind word and the sender: the TUI's light accent on the muted line. */
+const NOTE_KIND_CLASS = 'text-note-kind leading-5';
 
 /** `#host · alex@box1` as two words, a room and a sender; a daemon line's tag is not drawn. */
 function labelChips(
@@ -188,32 +190,38 @@ function TranscriptNote({
   const rest = cut < 0 ? '' : text.slice(cut + 1).trim();
   const preview = (shortText ?? text).split('\n')[0];
   const draw = (value: string): ReactNode => (renderText ? renderText(value) : value);
-  const Icon = noteIcon(kind, label);
   /* A line that opens with its sender's name ("alex joined") says who already. */
-  const chipsShown = labelChips(kind, label).filter(
-    (chip) => !(chip.testId === 'notice-from' && head.startsWith(`${chip.text} `)),
+  const chipsShown = labelChips(kind, label)
+    .filter((chip) => !(chip.testId === 'notice-from' && head.startsWith(`${chip.text} `)))
+    .sort((a, b) => Number(b.testId === 'notice-from') - Number(a.testId === 'notice-from'));
+  /* The TUI's note line: plain muted words, the kind and the sender lightly coloured, ` · ` between,
+     no pills and no icon. */
+  const sep = (
+    <span aria-hidden="true" className="text-text-tertiary shrink-0 leading-5">
+      ·
+    </span>
   );
   const chips = (
     <>
-      <Icon
-        aria-hidden="true"
-        className="mt-[3px] size-3.5 shrink-0"
-        data-testid="notice-icon-note"
-      />
-      {/* The icon says the kind; the word is for a screen reader. */}
-      <span className="sr-only" data-testid="notice-chip">
+      <span className={cn(NOTE_KIND_CLASS, 'shrink-0')} data-testid="notice-chip">
         {kind === 'daemon' && label ? label : localize(NOTE_CHIP[kind])}
       </span>
       {chipsShown.map((chip) => (
-        <span
-          key={chip.testId}
-          className={cn(NOTE_CHIP_CLASS, 'max-w-[30%] min-w-0 truncate')}
-          title={chip.title}
-          data-testid={chip.testId}
-        >
-          {chip.text}
-        </span>
+        <Fragment key={chip.testId}>
+          {sep}
+          <span
+            className={cn(
+              chip.testId === 'notice-from' ? NOTE_KIND_CLASS : NOTE_CHIP_CLASS,
+              'max-w-[30%] min-w-0 shrink-0 truncate',
+            )}
+            title={chip.title}
+            data-testid={chip.testId}
+          >
+            {chip.text}
+          </span>
+        </Fragment>
       ))}
+      {sep}
     </>
   );
   const attrs = {
