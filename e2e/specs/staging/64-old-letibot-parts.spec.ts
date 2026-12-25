@@ -104,7 +104,7 @@ test('an old chat with notes stored as prose reads them as labelled notice parts
       type: string;
       text?: string;
       notice?: { kind?: string; label?: string; text?: string };
-      media?: Array<{ filepath?: string }>;
+      tool_media?: Array<{ filepath?: string }>;
     };
     const replies = (JSON.parse(body) as Array<{ isCreatedByUser?: boolean; content?: Part[] }>)
       .filter((m) => m.isCreatedByUser === false)
@@ -112,7 +112,7 @@ test('an old chat with notes stored as prose reads them as labelled notice parts
     expect(replies.map((parts) => parts.map((part) => part.type))).toEqual([
       ['text', 'changed_files', 'card'],
       ['notice', 'notice', 'text', 'notice', 'text'],
-      ['text', 'media'],
+      ['text', 'tool_media'],
     ]);
     const notices = replies[1].filter((part) => part.type === 'notice').map((p) => p.notice);
     expect(notices).toEqual([
@@ -124,7 +124,7 @@ test('an old chat with notes stored as prose reads them as labelled notice parts
       }),
       expect.objectContaining({ kind: 'monitor' }),
     ]);
-    expect(replies[2][1].media?.[0]?.filepath).toContain('/media/');
+    expect(replies[2][1].tool_media?.[0]?.filepath).toContain('/media/');
 
     await openChat(s, OLD_LETIBOT.notes);
     const page = s.page;
