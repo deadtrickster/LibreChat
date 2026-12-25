@@ -7,7 +7,7 @@ import {
   Shapes,
   ClipboardList,
   FolderKanban,
-  Inbox,
+  Hash,
   MessagesSquare,
   Drama,
   Network,
@@ -324,7 +324,7 @@ export default function useUnifiedSidebarLinks() {
           {
             title: 'com_ui_letibot_rooms',
             label: '',
-            icon: Inbox,
+            icon: Hash,
             id: 'letibot-rooms',
             Component: LetibotRoomsPanel,
           } as NavLink,
