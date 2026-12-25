@@ -62,6 +62,9 @@ export type LetibotRoomSeat = LetibotSeatCapability & {
   label: string;
   doing: string;
   box: string;
+  /** What its agent is doing as the coordinator derives it; a newer head sends it. */
+  state?: string;
+  can_act?: boolean;
 };
 
 /**
@@ -376,6 +379,8 @@ function parseRoomMessage(value: unknown): LetibotRoomMessage | null {
     thread,
     text: isPresent(row.text) ? (row.text as string) : '',
     ...attachmentsOf(row.attachments),
+    ...(isPresent(row.say) ? { say: row.say as string } : {}),
+    ...refsOf(row.refs),
   };
   const refs = parseRefs(row.refs);
   if (refs.length > 0) {
@@ -446,6 +451,21 @@ function parsePin(value: unknown): LetibotRoomPin | null {
     ts: count(row.ts),
     text: typeof row.text === 'string' ? row.text : '',
   };
+}
+
+/** The refs a line names, `evidence` among them. Left out when there are none. */
+function refsOf(value: unknown): { refs?: { kind: string; id: string }[] } {
+  if (!Array.isArray(value)) {
+    return {};
+  }
+  const list: { kind: string; id: string }[] = [];
+  for (const item of value) {
+    const r = (typeof item === 'object' && item !== null ? item : {}) as Record<string, unknown>;
+    if (isPresent(r.kind) && isPresent(r.id)) {
+      list.push({ kind: r.kind as string, id: r.id as string });
+    }
+  }
+  return list.length > 0 ? { refs: list } : {};
 }
 
 function parseAttachment(value: unknown): LetibotRoomAttachment | null {

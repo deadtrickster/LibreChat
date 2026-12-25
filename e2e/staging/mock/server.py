@@ -3325,6 +3325,10 @@ def seed_head_rooms(payload):
                         r for r in line.get("refs") or [] if r.get("kind") not in ROOM_INTERNAL_REFS
                     ],
                 }
+                # A newer head's keys, passed through when the spec names them.
+                for key in ("say", "refs"):
+                    if key in line:
+                        row[key] = line[key]
                 pictures = seed_pictures(line.get("pictures"))
                 if pictures:
                     row["attachments"] = pictures

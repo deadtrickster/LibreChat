@@ -44,6 +44,9 @@ export type LetibotSeat = LetibotSeatCapability & {
   label: string;
   doing: string;
   box: string;
+  /** What its agent is doing as the coordinator derives it (`rate_limited`, `stopped`, ...). */
+  state?: string | null;
+  can_act?: boolean | null;
 };
 
 export type LetibotRoomWhoResponse = { you: string; seats: LetibotSeat[] };
@@ -66,6 +69,8 @@ export type LetibotRoomMessage = {
   text: string;
   /** The pictures the line carries. Absent on a line with none, and from an older head. */
   attachments?: LetibotRoomAttachment[];
+  /** What the line asks of its readers (`post`, `ask`, `blocker`, ...), from a newer head. */
+  say?: string;
   /** The rows, asks and evidence the line is about. */
   refs?: LetibotRoomRef[];
   reactions?: LetibotReaction[];
