@@ -64,7 +64,11 @@ async function openRooms(page: Page, phone: boolean) {
     await page.getByTestId('panel-switcher-button').click();
     const item = page.locator('[role^="menuitem"]', { hasText: 'Rooms' });
     await expect(item).toBeVisible();
-    if (!(await panel.isVisible().catch(() => false))) {
+    if (await panel.isVisible().catch(() => false)) {
+      // Already the open panel: close the switcher's menu so it does not cover the list.
+      await page.keyboard.press('Escape');
+      await expect(item).toHaveCount(0);
+    } else {
       await item.click();
     }
   } else {
@@ -97,6 +101,18 @@ async function checkLine(page: Page, panel: ReturnType<Page['getByTestId']>, nam
   await expect(viewer).toBeVisible();
   await expect(viewer).toContainText('The article as the extension read it.');
   await expect(viewer.getByTestId('letibot-room-filechip-download')).toBeVisible();
+  // The dialog fades in: shoot it once its animations are done.
+  await page.evaluate(() =>
+    Promise.race([
+      Promise.all(
+        document
+          .getAnimations()
+          .filter((animation) => animation.effect?.getTiming().iterations !== Infinity)
+          .map((animation) => animation.finished.catch(() => null)),
+      ),
+      new Promise((resolve) => setTimeout(resolve, 2000)),
+    ]),
+  );
   await shot(page, `${name}-viewer`);
   await page.keyboard.press('Escape');
   await expect(viewer).toHaveCount(0);
@@ -132,11 +148,10 @@ for (const viewport of VIEWPORTS) {
         await panel.locator('[data-testid="letibot-room-row"][data-room="host"]').click();
         await checkLine(page, panel, `room-file-${tag}`);
 
+        // The panel reopens on the room it last showed; the dm list is one level up.
+        await page.evaluate(() => sessionStorage.removeItem('letibot:open-room'));
         panel = await openRooms(page, viewport.phone);
-        await panel
-          .locator(`[data-testid="letibot-seat-row"][data-seat="${SEAT}"]`)
-          .getByTestId('letibot-seat-message')
-          .click();
+        await panel.locator(`[data-testid="letibot-dm-row"][data-peer="${SEAT}"]`).click();
         await checkLine(page, panel, `dm-file-${tag}`);
         expect(alex.errors, 'no page errors').toEqual([]);
       } finally {
