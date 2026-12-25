@@ -385,7 +385,7 @@ export default function HeaderMenu({
                   <Button
                     size="icon"
                     variant="header-action"
-                    className={cn('relative size-9 shrink-0 max-md:size-10', className)}
+                    className={cn('touch:size-10 relative size-9 shrink-0', className)}
                   />
                 }
               >

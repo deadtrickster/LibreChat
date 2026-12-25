@@ -424,8 +424,8 @@ const buttonVariantRecipe = cva(
       {
         variant: ['message-hover', 'message-hover-reveal'],
         size: 'default',
-        /* A finger needs 40px on a phone; desktop keeps the compact toolbar. */
-        class: 'size-auto p-1.5 max-md:min-h-theme-control-touch max-md:min-w-theme-control-touch',
+        /* A finger needs 40px on any touch screen; a mouse keeps the compact toolbar. */
+        class: 'size-auto p-1.5 touch:min-h-theme-control-touch touch:min-w-theme-control-touch',
       },
       { variant: 'section-add', size: 'default', class: 'h-theme-button-xs px-2' },
       { variant: 'popover-option', size: 'default', class: 'h-auto p-2' },
