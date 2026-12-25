@@ -1806,7 +1806,8 @@ const FEATURES: Feature[] = [
         route.fulfill({ status: 200, contentType: 'application/json', body: '{}' }),
       );
       await page.reload();
-      await expect(dock(page)).toBeVisible({ timeout: 30_000 });
+      /* The reload is a new visit with no send behind the pause: its card waits folded. */
+      await unfoldDock(page);
       await dock(page).locator('[data-testid^="card-choice-"]', { hasText: 'Approve' }).click();
       await expect(page.getByTestId('card-remembered-undo')).toBeVisible();
     },
