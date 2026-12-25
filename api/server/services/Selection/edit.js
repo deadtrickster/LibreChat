@@ -173,10 +173,12 @@ async function applyImageEdit(turn, key, entries, baseVersion, edits, propose) {
     return {
       ok: true,
       target: key,
+      type: IMAGE_SELECTION_TYPE,
+      picture: result.key,
       from: baseVersion,
       proposal: result.proposal.id,
       state: 'proposed',
-      note: `offered to the person as proposal ${result.proposal.id}; the picture stays at v${baseVersion} until they accept it`,
+      note: `offered to the person as proposal ${result.proposal.id}, shown under this reply; the picture stays at v${baseVersion} until they accept it`,
     };
   }
   const version = result.version.version;
@@ -202,8 +204,11 @@ async function applyImageEdit(turn, key, entries, baseVersion, edits, propose) {
   return {
     ok: true,
     target: key,
+    type: IMAGE_SELECTION_TYPE,
+    picture: result.key,
     from: baseVersion,
     version,
+    note: `v${version} is shown to the person under this reply, beside v${baseVersion}`,
     changed: result.changed,
     also_changed: [],
     selection: turn.entries.filter((one) => contentKey(one.ref) === key).map((one) => one.ref.path),
