@@ -100,7 +100,9 @@ function ProjectRow({
             className="text-text-secondary block truncate text-xs"
           >
             {[
-              localize('com_ui_letibot_projects_live', { count: project.live }),
+              project.live > 0
+                ? localize('com_ui_letibot_projects_live', { count: project.live })
+                : '',
               localize('com_ui_letibot_projects_boxes', { count: boxes }),
               activity,
             ]
