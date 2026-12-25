@@ -1331,30 +1331,48 @@ router.post('/rooms/blobs', requireJwtAuth, configMiddleware, roomBlobParse, asy
  * One room picture's bytes. The id is the sha256 of the content, so the answer never changes and
  * the browser may keep it; a refusal is head-api's own and is not kept.
  */
+/**
+ * One room picture, read whole before it is sent: a blob is at most a few MB. Aborting head-api's
+ * answer while its body is paused trips an undici assertion that crashes the server, so a reader
+ * that leaves does not abort the read.
+ */
 router.get('/rooms/blobs/:id', requireJwtAuth, configMiddleware, async (req, res) => {
   const result = await fetchLetibotRoomBlob(letibotDeps(), {
     ...roomRequest(req),
     id: typeof req.params.id === 'string' ? req.params.id : '',
-    signal: abortedWhen(res),
   });
-  if (res.destroyed || res.writableEnded) {
-    return undefined;
-  }
   if (!result.ok) {
+    if (res.destroyed || res.writableEnded) {
+      return undefined;
+    }
     res.setHeader('Cache-Control', 'no-store');
     return res
       .status(result.status)
       .json({ error: { code: result.code, message: result.message } });
   }
+  let bytes;
+  try {
+    bytes = Buffer.from(await new Response(result.body).arrayBuffer());
+  } catch (error) {
+    logger.warn('[letibot] room blob read failed', error?.message ?? String(error));
+    if (res.destroyed || res.writableEnded) {
+      return undefined;
+    }
+    res.setHeader('Cache-Control', 'no-store');
+    return res
+      .status(502)
+      .json({ error: { code: 'head_unreachable', message: 'the picture could not be read' } });
+  }
+  if (res.destroyed || res.writableEnded) {
+    return undefined;
+  }
   res.status(200);
   res.setHeader('Content-Type', result.contentType);
-  if (result.contentLength !== null) {
-    res.setHeader('Content-Length', String(result.contentLength));
-  }
+  res.setHeader('Content-Length', String(bytes.length));
   res.setHeader('Cache-Control', 'private, max-age=31536000, immutable');
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Content-Disposition', 'inline');
-  await pipeline(Readable.fromWeb(result.body), res).catch(() => undefined);
+  res.end(bytes);
   return undefined;
 });
 

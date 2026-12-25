@@ -1,5 +1,5 @@
 import React from 'react';
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import { useMediaSrc, isAuthenticatedMediaPath } from '../useMediaSrc';
 
 const mockGetResponse = jest.fn();
@@ -59,7 +59,7 @@ describe('useMediaSrc', () => {
   });
 
   it('says a refusal, so the row can name the item instead of drawing a broken frame', async () => {
-    getResponse.mockRejectedValueOnce(new Error('403'));
+    getResponse.mockRejectedValueOnce({ response: { status: 403 } });
     render(<Picture src={`${MEDIA}&refused-once`} />);
     await waitFor(() => {
       expect(screen.getByTestId('failed')).toHaveTextContent('failed');
@@ -88,11 +88,35 @@ describe('useMediaSrc', () => {
     await waitFor(() => expect(screen.getByTestId('picture')).toHaveAttribute('src', 'blob:made'));
     expect(getResponse).toHaveBeenCalledTimes(1);
 
-    getResponse.mockRejectedValueOnce(new Error('refused')).mockResolvedValue({ data: blob });
+    getResponse
+      .mockRejectedValueOnce({ response: { status: 404 } })
+      .mockResolvedValue({ data: blob });
     const refused = render(<Picture src={`${MEDIA}&again`} />);
     await waitFor(() => expect(getResponse).toHaveBeenCalledTimes(2));
     refused.unmount();
     render(<Picture src={`${MEDIA}&again`} />);
     await waitFor(() => expect(getResponse).toHaveBeenCalledTimes(3));
+  });
+
+  it('asks again after a dropped read, and draws the picture once it answers', async () => {
+    jest.useFakeTimers();
+    try {
+      getResponse
+        .mockRejectedValueOnce(new Error('Network Error'))
+        .mockRejectedValueOnce({ response: { status: 502 } })
+        .mockResolvedValue({ data: blob });
+      render(<Picture src={`${MEDIA}&dropped`} />);
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(1_000);
+      });
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(2_000);
+      });
+      expect(getResponse).toHaveBeenCalledTimes(3);
+      expect(screen.getByTestId('failed')).toHaveTextContent('ok');
+      expect(screen.getByTestId('picture')).toHaveAttribute('src', 'blob:made');
+    } finally {
+      jest.useRealTimers();
+    }
   });
 });
