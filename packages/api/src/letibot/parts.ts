@@ -2,18 +2,17 @@
  * The mapper: head-api's fenced stream (and a stored message's text) into LibreChat content parts.
  *
  * This module is the repository's one reader of the fence format, for a live stream and for a
- * stored message alike. Nothing consumes it yet: P2 wires it into the run, P3 into the read path.
- *
- * TODO(P4): promote `card` into `ContentTypes`, and move the tool part's metadata
- * fields onto `PartMetadata`, once the client's exhaustive enum maps are updated with them.
+ * stored message alike: the browser is never handed a fence.
  */
 import {
   Constants,
   ContentTypes,
   ToolCallTypes,
   letibotMediaAttachment,
+  cardAdviceOf,
   normalizeServerName,
   noticeSinceMs,
+  parseLetibotAdvice,
 } from 'librechat-data-provider';
 import type {
   CardChoice,
@@ -21,6 +20,7 @@ import type {
   CardDecision,
   CardKind,
   CardPayload,
+  ChangedFile,
   NoticeLevel,
   NoticePayload,
   TAttachment,
@@ -39,8 +39,7 @@ export type LetibotMapperOptions = {
   backend: LetibotBackend;
   /**
    * Which fences become parts. `all` (default) maps every fence kind; `tools` maps tool fences
-   * and leaves every other fence in the text, where a renderer that still reads them draws it.
-   * P2 runs `tools`: cards, notices and media keep their fences until P4-P6 move them to parts.
+   * and leaves every other fence in the text, for a caller that wants only the tool part.
    */
   fences?: 'all' | 'tools';
   /** The message the parts are saved on: a media attachment names it. */
@@ -128,23 +127,28 @@ export type LetibotNoticePayload = NoticePayload;
 /** A notice part of the shared union, drawn by the one notice component in both kinds of chat. */
 export type LetibotNoticePart = Extract<TMessageContentParts, { type: ContentTypes.NOTICE }>;
 
-export type LetibotPart = LetibotTextPart | LetibotToolPart | LetibotCardPart | LetibotNoticePart;
-
 /** One row of a turn's file list: a path and its counts, no diff. */
-export type LetibotChangedFile = {
-  path: string;
-  added: number;
-  removed: number;
-  created: boolean;
-};
+export type LetibotChangedFile = ChangedFile;
+
+/** The turn's changed-file list, where it arrived. */
+export type LetibotFilesPart = Extract<TMessageContentParts, { type: ContentTypes.CHANGED_FILES }>;
+
+/** Media a call produced, as attachments matched to the call, where they arrived. */
+export type LetibotMediaPart = Extract<TMessageContentParts, { type: ContentTypes.MEDIA }>;
+
+export type LetibotPart =
+  | LetibotTextPart
+  | LetibotToolPart
+  | LetibotCardPart
+  | LetibotNoticePart
+  | LetibotFilesPart
+  | LetibotMediaPart;
 
 export type LetibotMapperEvent =
   | { type: 'text'; text: string }
-  | { type: 'part'; part: LetibotPart }
-  | { type: 'changed_files'; files: LetibotChangedFile[] }
-  | { type: 'attachments'; attachments: TAttachment[] };
+  | { type: 'part'; part: LetibotPart };
 
-/** The mapped message: its parts, the turn's changed files and the media a tool produced. */
+/** The mapped message: its parts, and the changed files and media those parts carry. */
 export type LetibotMapperResult = {
   parts: LetibotPart[];
   changedFiles: LetibotChangedFile[];
@@ -203,6 +207,9 @@ type ToolContract = {
 type CardContract = {
   version: number;
   kind: LetibotCardKind;
+  /** The head's own kind word (`sudo`, `secret`, ...), for display. */
+  variant: string;
+  advice: CardPayload['advice'] | undefined;
   title: string;
   body: string;
   because: string;
@@ -369,6 +376,8 @@ function cardContract(value: unknown): CardContract | null {
   return {
     version: 1,
     kind,
+    variant: text(value.kind),
+    advice: cardAdviceOf(parseLetibotAdvice(value.advice)).advice,
     title: text(value.title),
     body: text(value.body),
     because: text(value.because),
@@ -472,7 +481,8 @@ function noticeContract(value: unknown): NoticeContract | null {
   return {
     version: 1,
     level: value.level === 'warn' || value.level === 'error' ? value.level : 'info',
-    kind: text(value.kind),
+    // head-api names a notice's kind `code`; an older head wrote `kind`.
+    kind: text(value.code) || text(value.kind),
     text: value.text.trim(),
     since_ms: count(value.since_ms),
     model: text(value.model),
@@ -564,6 +574,8 @@ function streamingCard(raw: string): CardContract {
   return {
     version: 1,
     kind: mapped ?? 'question',
+    variant: kind ?? '',
+    advice: undefined,
     title:
       partialText(raw, /"title"\s*:\s*"((?:[^"\\]|\\.)*)"?/) ||
       (question ? 'The session asks a question' : 'The session needs permission'),
@@ -639,6 +651,7 @@ function cardPart(
     type: ContentTypes.CARD,
     card: {
       kind: contract.kind,
+      ...(contract.variant ? { variant: contract.variant } : {}),
       title: contract.title,
       body: contract.body,
       because: contract.because,
@@ -654,6 +667,7 @@ function cardPart(
         answer: contract.answer,
         ...(contract.note ? { note: contract.note } : {}),
       },
+      ...(contract.advice ? { advice: contract.advice } : {}),
     },
   };
 }
@@ -890,7 +904,10 @@ function createTransform(options: LetibotMapperOptions) {
     if (open.tag === 'files') {
       const files = filesContract(parsed);
       if (files) {
-        events.push({ type: 'changed_files', files: files.files });
+        events.push({
+          type: 'part',
+          part: { type: ContentTypes.CHANGED_FILES, changed_files: files.files },
+        });
         enterPost({ readable: true, legacy: null });
       } else {
         enterPost({ readable: false, legacy: null });
@@ -901,8 +918,11 @@ function createTransform(options: LetibotMapperOptions) {
       const media = mediaContract(parsed);
       if (media) {
         events.push({
-          type: 'attachments',
-          attachments: media.items.map((item) => mediaAttachment(item, media.call_id, options)),
+          type: 'part',
+          part: {
+            type: ContentTypes.MEDIA,
+            media: media.items.map((item) => mediaAttachment(item, media.call_id, options)),
+          },
         });
         enterPost({ readable: true, legacy: null });
       } else {
@@ -1151,13 +1171,29 @@ function createTransform(options: LetibotMapperOptions) {
 }
 
 /**
+ * Media parts side by side read as one group, as a native tool's attachments do: each run of
+ * them becomes one part. Anything between two media parts keeps them apart.
+ */
+export function joinLetibotMedia<T extends { type?: string }>(parts: T[]): T[] {
+  const joined: T[] = [];
+  for (const part of parts) {
+    const last = joined[joined.length - 1] as unknown as LetibotMediaPart | undefined;
+    if (part?.type === ContentTypes.MEDIA && last?.type === ContentTypes.MEDIA) {
+      const media = (part as unknown as LetibotMediaPart).media;
+      joined[joined.length - 1] = { ...last, media: [...last.media, ...media] } as unknown as T;
+      continue;
+    }
+    joined.push(part);
+  }
+  return joined;
+}
+
+/**
  * Fold a stream's events into the message's shape, the way a stored message is mapped: every
  * prose run becomes one trimmed TEXT part, and the structured parts keep their order.
  */
 export function foldLetibotEvents(events: LetibotMapperEvent[]): LetibotMapperResult {
   const parts: LetibotPart[] = [];
-  const changedFiles: LetibotChangedFile[] = [];
-  const attachments: TAttachment[] = [];
   let prose = '';
   const flush = () => {
     const trimmed = prose.trim();
@@ -1169,17 +1205,23 @@ export function foldLetibotEvents(events: LetibotMapperEvent[]): LetibotMapperRe
   for (const event of events) {
     if (event.type === 'text') {
       prose += event.text;
-    } else if (event.type === 'part') {
+    } else {
       flush();
       parts.push(event.part);
-    } else if (event.type === 'changed_files') {
-      changedFiles.push(...event.files);
-    } else {
-      attachments.push(...event.attachments);
     }
   }
   flush();
-  return { parts, changedFiles, attachments };
+  const joined = joinLetibotMedia(parts);
+  const changedFiles: LetibotChangedFile[] = [];
+  const attachments: TAttachment[] = [];
+  for (const part of joined) {
+    if (part.type === ContentTypes.CHANGED_FILES) {
+      changedFiles.push(...part.changed_files);
+    } else if (part.type === ContentTypes.MEDIA) {
+      attachments.push(...part.media);
+    }
+  }
+  return { parts: joined, changedFiles, attachments };
 }
 
 /** A live stream of `delta.content` mapped to part events, one delta at a time. */

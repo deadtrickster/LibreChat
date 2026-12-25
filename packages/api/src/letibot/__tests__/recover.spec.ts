@@ -101,11 +101,11 @@ describe('recoveredMessage', () => {
     expect(reply.text).toBe('Just words.');
   });
 
-  test('a note stays a notice fence in the text, for the message view that draws it', () => {
+  test('a note is a notice part after the prose; no fence is left in the text', () => {
     const note = noteFence(row(3, 'notice', '[monitor] x', 't#1'));
     const reply = recoveredMessage(`Done.\n\n${note}`);
-    expect(reply.content).toHaveLength(1);
-    expect(reply.content[0].type).toBe('text');
-    expect(JSON.stringify(reply.content)).toContain('letibot-notice');
+    expect(reply.content.map((part) => part.type)).toEqual(['text', 'notice']);
+    expect(reply.text).toBe('Done.');
+    expect(JSON.stringify(reply.content)).not.toContain('letibot-notice');
   });
 });

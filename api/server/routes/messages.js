@@ -179,9 +179,7 @@ router.post(
  * carries its fences in `text` becomes parts first, with the mapping the live stream runs.
  */
 function forClient(req, messages) {
-  /** `tools`: a tool fence is a `tool_call` part; cards, notices and media stay in the text for the
-   *  letibot message view that still draws them. */
-  const options = { backend: 'letibot', fences: 'tools', userId: req?.user?.id };
+  const options = { backend: 'letibot', userId: req?.user?.id };
   return Array.isArray(messages)
     ? normaliseLetibotMessages(messages, options)
     : normaliseLetibotMessage(messages, options);
@@ -335,7 +333,6 @@ router.get('/', async (req, res) => {
         /** Search may hydrate server-private fields; only a public projection leaves. */
         const publicHit = normaliseLetibotMessage(stripPrivateMessageFields(message), {
           backend: 'letibot',
-          fences: 'tools',
           userId: req.user?.id,
         });
 

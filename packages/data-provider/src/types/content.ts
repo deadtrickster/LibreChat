@@ -1,6 +1,7 @@
 import type { SubagentIdentity, ContentTypes } from './runs';
 import type { Agents } from './agents';
 import type { TFile } from './files';
+import type { TAttachment } from '../schemas';
 
 /**
  * Details of the Code Interpreter tool call the run step was involved in.
@@ -345,8 +346,18 @@ export type NoticePayload = {
   label?: string;
 };
 
+/** One row of a remote turn's changed-file list: a path and its counts, no diff. */
+export type ChangedFile = {
+  path: string;
+  added: number;
+  removed: number;
+  created: boolean;
+};
+
 export type TMessageContentParts =
   | CardContentPart
+  | ({ type: ContentTypes.CHANGED_FILES; changed_files: ChangedFile[] } & ContentMetadata)
+  | ({ type: ContentTypes.MEDIA; media: TAttachment[] } & ContentMetadata)
   | ({
       type: ContentTypes.ERROR;
       text?: string | TextData;

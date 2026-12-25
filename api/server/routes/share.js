@@ -248,10 +248,10 @@ if (allowSharedLinks) {
           langfuseSessionPromise,
         ]);
         if (share) {
-          /* A shared remote chat reads as its owner's view does: stored tool fences leave as
-             tool_call parts, never as text the browser would have to parse. */
+          /* A shared remote chat reads as its owner's view does: stored fences leave as parts,
+             never as text the browser would have to parse. */
           const shared = Array.isArray(share.messages)
-            ? { ...share, messages: normaliseLetibotMessages(share.messages, { fences: 'tools' }) }
+            ? { ...share, messages: normaliseLetibotMessages(share.messages) }
             : share;
           res.set('Cache-Control', 'private, no-store');
           res

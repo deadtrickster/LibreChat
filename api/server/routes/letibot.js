@@ -64,6 +64,7 @@ const {
   fetchLetibotChildren,
   fetchLetibotChildTranscript,
   mapLetibotContent,
+  normaliseLetibotMessage,
   fetchLetibotTodos,
   addLetibotTodo,
   moveLetibotTodo,
@@ -97,8 +98,6 @@ const {
   cardFromLetibotHeadCard,
   isCardContentPart,
   lostLetibotReply,
-  parseLetibotSegments,
-  settleLetibotCardText,
 } = require('librechat-data-provider');
 const { logger } = require('@librechat/data-schemas');
 const requireJwtAuth = require('~/server/middleware/requireJwtAuth');
@@ -478,35 +477,23 @@ function answerGiven(card, choice, text) {
 const sameCard = (a, b) =>
   a.kind === b.kind && a.title.trim() === b.title.trim() && a.body.trim() === b.body.trim();
 
-/** Every card fence in a message text, parsed. */
-function cardFences(text) {
-  if (typeof text !== 'string' || !text.includes('```letibot-card')) {
-    return [];
-  }
-  return parseLetibotSegments(text)
-    .filter((segment) => segment.type === 'card')
-    .map((segment) => segment.card);
+/** A stored message as a read hands it out: its fences, and a fence-less card, as parts. */
+function asParts(message) {
+  const plain = typeof message?.toObject === 'function' ? message.toObject() : message;
+  return normaliseLetibotMessage(plain, { backend: 'letibot' });
 }
 
 /**
- * Every text a message is made of: its own, and each text part's. A message saved from a
- * completion carries its whole text in its parts and none in `text`.
+ * One shared card part with its decision settled, when it is this card and still open. With no
+ * card from head-api to compare, the message was found by its id and every open card settles.
  */
-function messageTexts(message) {
-  const parts = Array.isArray(message.content) ? message.content : [];
-  return [message.text, ...parts.map((part) => part?.text)].filter(
-    (value) => typeof value === 'string' && value.length > 0,
-  );
-}
-
-/** One shared card part with its decision settled, when it is this card and still open. */
-function settledCardPart(part, { reqId, payload, answer }) {
+function settledCardPart(part, { reqId, payload, answer, any }) {
   if (!isCardContentPart(part) || part.card.decision?.status !== 'open') {
     return part;
   }
   const named = reqId !== '' && part.card.decision.id === reqId;
   const same = payload != null && sameCard(part.card, payload);
-  if (!named && !same) {
+  if (!named && !same && !any) {
     return part;
   }
   return {
@@ -518,32 +505,17 @@ function settledCardPart(part, { reqId, payload, answer }) {
   };
 }
 
-/** The message with every text that holds the card's fence settled, and its card part, if any. */
-function settledCopy(plain, settle, card) {
+/** The message's parts with the card settled, and whether anything changed. */
+function settledCopy(plain, card) {
   let changed = false;
-  const next = (value) => {
-    if (typeof value !== 'string' || value.length === 0) {
-      return value;
-    }
-    const after = settle(value);
-    changed = changed || after !== value;
-    return after;
-  };
-  return {
-    changed,
-    text: next(plain.text),
-    content: Array.isArray(plain.content)
-      ? plain.content.map((part) => {
-          const texted =
-            typeof part?.text === 'string' && part.text.length > 0
-              ? { ...part, text: next(part.text) }
-              : part;
-          const settled = settledCardPart(texted, card);
-          changed = changed || settled !== texted;
-          return settled;
-        })
-      : plain.content,
-  };
+  const content = Array.isArray(plain.content)
+    ? plain.content.map((part) => {
+        const settled = settledCardPart(part, card);
+        changed = changed || settled !== part;
+        return settled;
+      })
+    : plain.content;
+  return { changed, content };
 }
 
 /** Whether a message holds a shared card part for this card that is still open. */
@@ -562,14 +534,13 @@ function holdsOpenCardPart(message, payload) {
  * An answer given in this chat settles the message that holds the card, so its line reads
  * answered with what was chosen. A message the notify route used to save names its card by
  * `metadata.letibotReqId`; a card that arrived inside a completion carries no id, so it is found
- * by its fence: the newest message of the conversation with an open fence reading as the card
- * head-api listed. Bookkeeping only: nothing here fails the answer.
+ * by its content: the newest message of the conversation with an open card reading as the card
+ * head-api listed. An old message is read as parts first and saved as parts. Bookkeeping only:
+ * nothing here fails the answer.
  */
 async function settleAnsweredCard({ userId, conversationId, reqId, card, choice, text }) {
   const answer = answerGiven(card, choice, text);
   const payload = card ? cardFromLetibotHeadCard(card) : null;
-  const matches = card ? (fence) => sameCard(fence, card) : () => true;
-  const settle = (content) => settleLetibotCardText(content, ANSWERED_HERE, answer, matches);
   try {
     const Message = mongoose.models.Message;
     let holders = await Message.find({
@@ -587,18 +558,12 @@ async function settleAnsweredCard({ userId, conversationId, reqId, card, choice,
         .sort({ createdAt: -1 })
         .limit(40);
       holders = recent
-        .filter(
-          (message) =>
-            holdsOpenCardPart(message, payload) ||
-            messageTexts(message).some((value) =>
-              cardFences(value).some((fence) => !fence.settled && sameCard(fence, card)),
-            ),
-        )
+        .filter((message) => holdsOpenCardPart(asParts(message), payload))
         .slice(0, 1);
     }
     for (const message of holders) {
-      const plain = typeof message.toObject === 'function' ? message.toObject() : message;
-      const { changed, ...texts } = settledCopy(plain, settle, { reqId, payload, answer });
+      const plain = asParts(message);
+      const { changed, content } = settledCopy(plain, { reqId, payload, answer, any: !card });
       // A repeat changes nothing; the message is already marked settled.
       if (changed || !plain.metadata?.letibotResolved) {
         const metadata = {
@@ -608,7 +573,7 @@ async function settleAnsweredCard({ userId, conversationId, reqId, card, choice,
         };
         await saveMessage(
           { userId },
-          { ...plain, ...texts, metadata, unfinished: false },
+          { ...plain, content, metadata, unfinished: false },
           { context: 'letibot.cards.answer' },
         );
       }
@@ -936,7 +901,7 @@ router.post('/recover', requireJwtAuth, configMiddleware, async (req, res) => {
     if (!message) {
       return res.status(404).json({ error: 'no such message' });
     }
-    if (lostLetibotReply(message) == null) {
+    if (lostLetibotReply(asParts(message)) == null) {
       return res
         .status(409)
         .json({ error: 'not_lost', message: 'this reply is not missing its end' });
@@ -965,7 +930,12 @@ router.post('/recover', requireJwtAuth, configMiddleware, async (req, res) => {
       return res.json({ state: result.state });
     }
     /* Mapped as a read maps it: the answer is drawn at once, never as raw fences until a reload. */
-    const reply = recoveredMessage(result.text, { messageId, userId });
+    const reply = recoveredMessage(result.text, {
+      messageId,
+      userId,
+      endpoint: convo.endpoint,
+      model: convo.model,
+    });
     const updated = await updateMessage(userId, {
       messageId,
       text: reply.text,

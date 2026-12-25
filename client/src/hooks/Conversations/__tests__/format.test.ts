@@ -1,5 +1,5 @@
 import { ContentTypes, ToolCallTypes } from 'librechat-data-provider';
-import type { TMessage } from 'librechat-data-provider';
+import type { TAttachment, TMessage } from 'librechat-data-provider';
 import type { ExportableContentPart, MessageContentExport } from '../format';
 import type { LocalizeFunction } from '~/common';
 import {
@@ -109,6 +109,14 @@ const contentByType: Record<ContentTypes, ExportableContentPart> = {
     type: ContentTypes.NOTICE,
     notice: { level: 'warn', text: 'The provider has not answered for 90 s', kind: 'stall' },
   },
+  [ContentTypes.CHANGED_FILES]: {
+    type: ContentTypes.CHANGED_FILES,
+    changed_files: [{ path: 'src/app.ts', added: 3, removed: 1, created: false }],
+  },
+  [ContentTypes.MEDIA]: {
+    type: ContentTypes.MEDIA,
+    media: [{ file_id: 'm-1', filename: 'plot.png', filepath: '/m/plot.png' } as TAttachment],
+  },
 };
 
 const expectedMarkdownByType: Record<ContentTypes, MessageContentExport> = {
@@ -129,6 +137,8 @@ const expectedMarkdownByType: Record<ContentTypes, MessageContentExport> = {
   [ContentTypes.ACTIVITY_LABEL]: ['Activity', 'Searched runtime release notes'],
   [ContentTypes.ERROR]: ['Assistant', 'Something failed'],
   [ContentTypes.NOTICE]: ['Assistant', 'The provider has not answered for 90 s'],
+  [ContentTypes.CHANGED_FILES]: ['Assistant', 'Files changed: src/app.ts (+3 -1)'],
+  [ContentTypes.MEDIA]: ['Assistant', 'plot.png'],
 };
 
 describe('handledExportContentTypes', () => {

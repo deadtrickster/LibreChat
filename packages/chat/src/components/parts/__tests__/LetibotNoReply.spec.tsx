@@ -48,6 +48,17 @@ describe('isSilentLetibotTurn', () => {
     expect(isSilentLetibotTurn({ ...silent, isCreatedByUser: true }, false)).toBe(false);
   });
 
+  it('names a turn that left only a notice: a notice is not a reply', () => {
+    const notice = { type: 'notice', notice: { level: 'warn', text: 'The provider stalled' } };
+    expect(isSilentLetibotTurn({ ...silent, content: [notice] } as never, false)).toBe(true);
+    expect(
+      isSilentLetibotTurn(
+        { ...silent, content: [notice, { type: 'text', text: 'Done.' }] } as never,
+        false,
+      ),
+    ).toBe(false);
+  });
+
   it('is quiet on a plain endpoint that saved no parts', () => {
     expect(isSilentLetibotTurn({ ...silent, endpoint: 'OpenAI' }, false)).toBe(false);
   });

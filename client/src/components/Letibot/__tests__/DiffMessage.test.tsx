@@ -1,10 +1,10 @@
 import React from 'react';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { ChatContext, MessageContext } from '@librechat/chat/react';
-import type { PartMetadata, ToolEditDiff } from 'librechat-data-provider';
+import type { ChangedFile, PartMetadata, ToolEditDiff } from 'librechat-data-provider';
 import { FileDiffRevealProvider } from '~/components/Chat/Messages/Content/Parts/FileDiff';
 import { WithLetibotExtras } from '~/components/Letibot/ToolExtras';
-import LetibotMessage from '~/components/Chat/Messages/Content/LetibotMessage';
+import { LetibotFilesPart } from '~/components/Chat/Messages/Content/LetibotParts';
 
 const hunk = {
   oldStart: 1,
@@ -85,29 +85,19 @@ function Mapped({ call }: { call: MappedCall }) {
   );
 }
 
-const filesFence = (paths = ['src/app.ts', 'notes.md']) =>
-  [
-    '```letibot-files',
-    JSON.stringify({
-      version: 1,
-      files: paths.map((path) => {
-        const edit = edits.find((candidate) => candidate.path === path);
-        return {
-          path,
-          added: edit?.added ?? 4,
-          removed: edit?.removed ?? 0,
-          created: edit?.created ?? false,
-        };
-      }),
-    }),
-    '```',
-    '<!-- letibot:fallback:start -->',
-    '**Files changed this turn**',
-    ...paths.map((path) => `- ${path}`),
-    '<!-- letibot:fallback:end -->',
-  ].join('\n');
+/** The turn's file list as the api maps its files fence: a part, drawn where it arrived. */
+const filesOf = (paths = ['src/app.ts', 'notes.md']): ChangedFile[] =>
+  paths.map((path) => {
+    const edit = edits.find((candidate) => candidate.path === path);
+    return {
+      path,
+      added: edit?.added ?? 4,
+      removed: edit?.removed ?? 0,
+      created: edit?.created ?? false,
+    };
+  });
 
-function renderMessage(call: MappedCall, text = 'Done.') {
+function renderMessage(call: MappedCall, text = 'Done.', files?: ChangedFile[]) {
   render(
     <FileDiffRevealProvider>
       <ChatContext.Provider
@@ -119,11 +109,8 @@ function renderMessage(call: MappedCall, text = 'Done.') {
           value={{ messageId: 'm-1', conversationId: 'c-1', isExpanded: false } as never}
         >
           <Mapped call={call} />
-          <LetibotMessage
-            text={text}
-            isLetibot
-            renderMarkdown={(segment) => <div data-testid="md">{segment}</div>}
-          />
+          {text ? <div data-testid="md">{text}</div> : null}
+          {files ? <LetibotFilesPart files={files} /> : null}
         </MessageContext.Provider>
       </ChatContext.Provider>
     </FileDiffRevealProvider>,
@@ -159,14 +146,12 @@ test('a tool call without edits draws no diff group at all', () => {
   expect(screen.queryByTestId('file-diff')).toBeNull();
 });
 
-test("the files fence is the summary card; a row opens and focuses that file's diff", () => {
-  renderMessage(editCall({ edits }), `Done.\n${filesFence()}`);
+test("the files part is the summary card; a row opens and focuses that file's diff", () => {
+  renderMessage(editCall({ edits }), 'Done.', filesOf());
   const summary = screen.getByTestId('file-changes');
   expect(summary).toHaveTextContent('Files changed this turn');
   const rows = screen.getAllByTestId('file-change-row');
   expect(rows.map((row) => row.tagName)).toEqual(['BUTTON', 'BUTTON']);
-  // The fence's readable fallback is not shown twice.
-  expect(screen.getAllByTestId('md').map((md) => md.textContent)).toEqual(['Done.']);
 
   const cards = screen.getAllByTestId('file-diff');
   const diff = cards[1];
@@ -179,7 +164,7 @@ test("the files fence is the summary card; a row opens and focuses that file's d
 });
 
 test('a file the summary lists with no diff in the message is a plain row', () => {
-  renderMessage(editCall({ edits }), filesFence(['src/app.ts', 'docs/guide.md']));
+  renderMessage(editCall({ edits }), '', filesOf(['src/app.ts', 'docs/guide.md']));
   const [drawn, listed] = screen.getAllByTestId('file-change-row');
   expect(drawn.tagName).toBe('BUTTON');
   expect(listed.tagName).toBe('DIV');

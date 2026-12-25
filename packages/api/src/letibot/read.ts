@@ -1,16 +1,37 @@
 /**
  * Old letibot messages read as parts: a stored reply that still carries the head's fences in its
- * text is normalised at the API boundary, with the same mapper the live stream uses. Nothing is
- * rewritten in the database; the browser is never handed a tool fence.
+ * text, or a fence-less card, is normalised at the API boundary with the same mapper the live
+ * stream uses. Nothing is rewritten in the database; the browser is never handed a fence.
  */
 import { ContentTypes, LETIBOT_ENDPOINT, normalizeEndpointName } from 'librechat-data-provider';
 import type { TMessageContentParts } from 'librechat-data-provider';
-import { mapLetibotContent } from './parts';
+import { hasLegacyCardHead, legacyCardParts } from './legacyCard';
+import { joinLetibotMedia, mapLetibotContent } from './parts';
 import { proseNotes } from './notes';
 import type { LetibotMapperOptions } from './parts';
 
 /** The one substring that says a stored message predates the parts mapping. */
 export const LETIBOT_FENCE_MARKER = '```letibot-';
+
+/** The line a stopped turn ended with; the mapper reads it as the stopped notice. */
+const STOPPED_LINE = /^[ \t]*_Stopped\._[ \t]*$/m;
+
+/**
+ * Whether a text needs the mapper: a fence, or, in a letibot reply, the stopped marker on a line
+ * of its own.
+ */
+function needsMapping(text: string, letibot: boolean): boolean {
+  return text.includes(LETIBOT_FENCE_MARKER) || (letibot && STOPPED_LINE.test(text));
+}
+
+/** A reply a letibot chat wrote: an assistant message whose endpoint is letibot. */
+function isLetibotReply(message: MessageLike): boolean {
+  return (
+    message.isCreatedByUser !== true &&
+    typeof message.endpoint === 'string' &&
+    normalizeEndpointName(message.endpoint) === LETIBOT_ENDPOINT
+  );
+}
 
 type ContentLike = {
   type?: string;
@@ -21,6 +42,8 @@ type ContentLike = {
 type MessageLike = {
   messageId?: string;
   endpoint?: string;
+  model?: string | null;
+  metadata?: Record<string, unknown> | null;
   isCreatedByUser?: boolean;
   text?: string;
   content?: ContentLike[] | null;
@@ -40,13 +63,14 @@ function textOf(part: ContentLike): string {
 function contentHasFence(message: MessageLike): boolean {
   return Array.isArray(message.content)
     ? message.content.some(
-        (part) => part?.type === ContentTypes.TEXT && textOf(part).includes(LETIBOT_FENCE_MARKER),
+        (part) =>
+          part?.type === ContentTypes.TEXT && needsMapping(textOf(part), isLetibotReply(message)),
       )
     : false;
 }
 
 function textHasFence(message: MessageLike): boolean {
-  return typeof message.text === 'string' && message.text.includes(LETIBOT_FENCE_MARKER);
+  return typeof message.text === 'string' && needsMapping(message.text, isLetibotReply(message));
 }
 
 /** The prose a part list reads aloud: every text part's own text, joined. */
@@ -62,13 +86,58 @@ export function proseOf(parts: readonly ContentLike[]): string {
 function mapPart(
   part: ContentLike,
   options: LetibotMapperOptions,
+  letibot: boolean,
 ): { parts: TMessageContentParts[]; changed: boolean } {
   const text = textOf(part);
-  if (part?.type !== ContentTypes.TEXT || !text.includes(LETIBOT_FENCE_MARKER)) {
+  if (part?.type !== ContentTypes.TEXT || !needsMapping(text, letibot)) {
     return { parts: [part as TMessageContentParts], changed: false };
   }
   const mapped = mapLetibotContent(text, { ...options, backend: 'letibot' });
   return { parts: mapped.parts as TMessageContentParts[], changed: true };
+}
+
+/** head-api's id for the card a message holds, when the notify route stamped it. */
+function reqIdOf(message: MessageLike): string | undefined {
+  const reqId = message.metadata?.letibotReqId;
+  return typeof reqId === 'string' && reqId.trim() !== '' ? reqId.trim() : undefined;
+}
+
+/**
+ * A card saved before cards were fences: its text is the markdown fallback alone. It reads as the
+ * shared card part, with the prose before it, and nothing else in the message changes.
+ */
+function withLegacyCard<T extends MessageLike>(message: T, reqId: string | undefined): T {
+  if (!isLetibotReply(message)) {
+    return message;
+  }
+  const texts = Array.isArray(message.content)
+    ? message.content.filter((part) => part?.type === ContentTypes.TEXT)
+    : [];
+  if (texts.length > 0) {
+    let changed = false;
+    const content = (message.content ?? []).flatMap((part) => {
+      const text = part?.type === ContentTypes.TEXT ? textOf(part) : '';
+      const mapped = hasLegacyCardHead(text) ? legacyCardParts(text, reqId) : null;
+      if (!mapped) {
+        return [part];
+      }
+      changed = true;
+      return mapped as ContentLike[];
+    });
+    return changed ? { ...message, content, text: proseOf(content) } : message;
+  }
+  if (typeof message.text !== 'string' || !hasLegacyCardHead(message.text)) {
+    return message;
+  }
+  const mapped = legacyCardParts(message.text, reqId);
+  if (!mapped) {
+    return message;
+  }
+  return {
+    ...message,
+    content: mapped as unknown as ContentLike[],
+    text: proseOf(mapped as unknown as ContentLike[]),
+  };
 }
 
 /**
@@ -118,21 +187,26 @@ export function normaliseLetibotMessage<T extends MessageLike>(
     return message;
   }
   message = withProseNotes(message);
+  const reqId = options.reqId ?? reqIdOf(message);
   const inContent = contentHasFence(message);
   if (!inContent && !textHasFence(message)) {
-    return message;
+    return withLegacyCard(message, reqId);
   }
   const mapOptions: LetibotMapperOptions = {
     ...options,
     backend: 'letibot',
+    reqId,
     messageId:
       options.messageId ?? (typeof message.messageId === 'string' ? message.messageId : undefined),
+    endpoint: options.endpoint ?? message.endpoint ?? LETIBOT_ENDPOINT,
+    model: options.model ?? (typeof message.model === 'string' ? message.model : undefined),
   };
+  const letibot = isLetibotReply(message);
   const parts: TMessageContentParts[] = [];
   let changed = false;
   if (inContent) {
     for (const part of message.content ?? []) {
-      const mapped = mapPart(part ?? {}, mapOptions);
+      const mapped = mapPart(part ?? {}, mapOptions, letibot);
       if (mapped.changed) {
         changed = true;
       }
@@ -148,8 +222,8 @@ export function normaliseLetibotMessage<T extends MessageLike>(
   if (!changed) {
     return message;
   }
-  const next: T = { ...message, content: parts };
-  if (typeof message.text === 'string' && message.text.includes(LETIBOT_FENCE_MARKER)) {
+  const next: T = { ...message, content: joinLetibotMedia(parts) };
+  if (typeof message.text === 'string' && needsMapping(message.text, letibot)) {
     next.text = proseOf(parts as unknown as ContentLike[]);
   }
   return next;

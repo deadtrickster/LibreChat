@@ -6,7 +6,9 @@ jest.mock('nanoid', () => ({
 }));
 
 jest.mock('@librechat/api', () => ({
-  getReplacer: jest.requireActual('@librechat/api').getReplacer,
+  createLetibotTurn: (...args) => jest.requireActual('@librechat/api').createLetibotTurn(...args),
+  stampLetibotToolPart: (...args) =>
+    jest.requireActual('@librechat/api').stampLetibotToolPart(...args),
   collectGoogleThoughtSignatures: (...args) =>
     jest.requireActual('@librechat/api').collectGoogleThoughtSignatures(...args),
   captureResponseAccountingUsage: (...args) =>
@@ -649,6 +651,73 @@ describe('resumable event generation fencing', () => {
       'conversation-1',
       { event: 'attachment', data: attachment },
       { expectedCreatedAt: 1234 },
+    );
+  });
+});
+
+describe('a letibot turn', () => {
+  it('saves a card fence as the card part at its own index and streams it, no fence anywhere', async () => {
+    const { GenerationJobManager } = require('@librechat/api');
+    const { GraphEvents, createContentAggregator } = jest.requireActual('@librechat/agents');
+    const { getDefaultHandlers } = require('../callbacks');
+    const { contentParts, stepMap, aggregateContent } = createContentAggregator();
+    const handlers = getDefaultHandlers({
+      res: { write: jest.fn() },
+      aggregateContent,
+      contentParts,
+      stepMap,
+      toolEndCallback: jest.fn(),
+      collectedUsage: [],
+      streamId: 'conversation-1',
+      jobCreatedAt: 1234,
+      letibot: true,
+    });
+    const graph = { nextContentIndex: 1 };
+    const metadata = { run_id: 'run-1', user_id: 'user-1' };
+    const step = {
+      id: 'step-text',
+      runId: 'run-1',
+      index: 0,
+      type: 'message_creation',
+      stepDetails: { type: 'message_creation', message_creation: { message_id: 'run-1' } },
+    };
+    await handlers[GraphEvents.ON_RUN_STEP].handle(GraphEvents.ON_RUN_STEP, step, metadata, graph);
+    const card = JSON.stringify({
+      version: 1,
+      kind: 'question',
+      title: 'The session asks a question',
+      body: 'which database?',
+      options: [{ number: 1, label: 'postgres' }],
+    });
+    const delta = (text) => ({ id: 'step-text', delta: { content: [{ type: 'text', text }] } });
+    for (const text of ['One question.\n', `\`\`\`letibot-card\n${card}\n\`\`\`\n`]) {
+      await handlers[GraphEvents.ON_MESSAGE_DELTA].handle(
+        GraphEvents.ON_MESSAGE_DELTA,
+        delta(text),
+        metadata,
+        graph,
+      );
+    }
+    await handlers[GraphEvents.CHAT_MODEL_END].handle(
+      GraphEvents.CHAT_MODEL_END,
+      { output: {} },
+      metadata,
+      graph,
+    );
+
+    expect(contentParts[0]).toEqual({ type: 'text', text: 'One question.\n' });
+    expect(contentParts[1]).toMatchObject({
+      type: 'card',
+      card: { kind: 'question', body: 'which database?', decision: { status: 'open' } },
+    });
+    const emitted = GenerationJobManager.emitChunk.mock.calls.map((call) => call[1]);
+    expect(emitted.some((chunk) => 'place' in chunk)).toBe(false);
+    expect(JSON.stringify(emitted)).not.toContain('```letibot-');
+    expect(emitted).toContainEqual(
+      expect.objectContaining({
+        event: 'on_message_delta',
+        data: expect.objectContaining({ delta: { content: [contentParts[1]] } }),
+      }),
     );
   });
 });

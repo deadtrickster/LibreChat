@@ -1,7 +1,7 @@
 /**
  * The stored-message read path: a reply that still carries the head's fences in its text is
  * normalised at the boundary with the live stream's own mapper, so the browser is never handed a
- * tool fence, and a message with no fence comes back as it went in.
+ * fence, and a message with no fence comes back as it went in.
  */
 import { ContentTypes, ToolCallTypes } from 'librechat-data-provider';
 import {
@@ -174,21 +174,26 @@ describe('old letibot messages', () => {
     expect(prose).not.toContain(LETIBOT_FENCE_MARKER);
   });
 
-  it('maps the tool and keeps a settled card for the card line that still reads it', () => {
-    const settled = card.replace('"settled":false', '"settled":true');
+  it('maps the tool and a settled card to their parts', () => {
+    const settled = card
+      .replace('"settled":false', '"settled":true')
+      .replace('"note":""', '"note":"answered in this chat"');
     const text = `${fence('tool', tool)}\n${settled}`;
-    const normalised = normaliseLetibotMessage(stored(text, []), {
-      backend: 'letibot',
-      fences: 'tools',
+    const normalised = normaliseLetibotMessage(stored(text, []), { backend: 'letibot' });
+    expect(normalised.content?.map((part) => part.type)).toEqual([
+      ContentTypes.TOOL_CALL,
+      ContentTypes.CARD,
+    ]);
+    expect(normalised.content?.[1]).toMatchObject({
+      card: {
+        kind: 'question',
+        decision: { status: 'answered', note: 'answered in this chat' },
+      },
     });
-    expect(normalised.content?.[0]).toMatchObject({ type: ContentTypes.TOOL_CALL });
-    const rest = (normalised.content ?? []).slice(1).map(textOf).join('\n');
-    expect(rest).toContain('letibot-card');
-    expect(rest).toContain('"settled":true');
-    expect(rest).not.toContain('letibot-tool');
+    expect(JSON.stringify(normalised.content)).not.toContain(LETIBOT_FENCE_MARKER);
   });
 
-  it('returns the legacy headline form, which has no fence, as it went in', () => {
+  it('leaves the legacy headline form in tools mode, which reads only tool fences', () => {
     const legacy = stored(
       '**The session asks a question**\nwhich?\n1. postgres\n\nReply with an option number.',
       [],
@@ -206,6 +211,230 @@ describe('old letibot messages', () => {
     expect(shown).toContain('Reading.');
     expect(shown).not.toContain(LETIBOT_FENCE_MARKER);
     expect(shown).not.toContain('"version"');
+  });
+});
+
+/** Every fence kind and the fence-less forms, as a read hands them to the browser. */
+describe('old letibot messages read as parts', () => {
+  const letibot = (text: string, extra: Record<string, unknown> = {}) => ({
+    messageId: 'm-9',
+    endpoint: 'letibot',
+    model: 'e2e-session@staging',
+    isCreatedByUser: false,
+    text,
+    content: [] as Array<Record<string, unknown>>,
+    ...extra,
+  });
+  const read = (message: ReturnType<typeof letibot>) =>
+    normaliseLetibotMessage(message, { backend: 'letibot', userId: 'u-1' });
+  const types = (message: { content?: Array<{ type?: string }> | null }) =>
+    (message.content ?? []).map((part) => part.type);
+
+  it('reads an open card as the shared card part, named by the id the message carries', () => {
+    const normalised = read(
+      letibot(`One question.\n${card}`, { metadata: { letibotReqId: 'req-7' } }),
+    );
+    expect(types(normalised)).toEqual([ContentTypes.TEXT, ContentTypes.CARD]);
+    expect(normalised.content?.[1]).toMatchObject({
+      type: ContentTypes.CARD,
+      card: {
+        kind: 'question',
+        variant: 'question',
+        body: 'which database should the migration target?',
+        options: [{ number: 1, label: 'postgres', optionId: null }],
+        decision: { id: 'req-7', status: 'open' },
+      },
+    });
+    expect(normalised.text).toBe('One question.');
+  });
+
+  it('keeps the guard verdict a permission card carries, and drops one that is not a verdict', () => {
+    const advice = {
+      consulted: true,
+      would: 'refuse',
+      by: 'guard',
+      basis: 'b',
+      cites: [],
+      latency_ms: 3,
+    };
+    const permission = (extra: Record<string, unknown>) =>
+      fence('card', {
+        version: 1,
+        kind: 'permission',
+        title: 'T',
+        body: 'B',
+        options: [],
+        ...extra,
+      });
+    const [kept] = read(letibot(permission({ advice }))).content ?? [];
+    expect(kept).toMatchObject({
+      card: { advice: { would: 'refuse', latencyMs: 3, unsure: null } },
+    });
+    const [dropped] = read(letibot(permission({ advice: { basis: 'no verdict' } }))).content ?? [];
+    expect((dropped as { card: Record<string, unknown> }).card).not.toHaveProperty('advice');
+  });
+
+  it("reads a notice, head-api's code as its kind and a harness note's label kept", () => {
+    const notice = fence('notice', {
+      version: 1,
+      level: 'warn',
+      code: 'provider_stall',
+      text: 'The provider has not answered for 90 s.',
+      label: '#host · sam@box2',
+    });
+    const normalised = read(letibot(`Working.\n${notice}\nStill here.`));
+    expect(types(normalised)).toEqual([ContentTypes.TEXT, ContentTypes.NOTICE, ContentTypes.TEXT]);
+    expect(normalised.content?.[1]).toEqual({
+      type: ContentTypes.NOTICE,
+      notice: {
+        level: 'warn',
+        kind: 'provider_stall',
+        text: 'The provider has not answered for 90 s.',
+        label: '#host · sam@box2',
+      },
+    });
+  });
+
+  it('reads the turn_continues notice last, which is what the recovery offer looks for', () => {
+    const notice = fence('notice', {
+      version: 1,
+      level: 'info',
+      code: 'turn_continues',
+      text: 'the session is still working',
+    });
+    const normalised = read(letibot(`Working.\n\n${notice}`));
+    expect(normalised.content?.at(-1)).toMatchObject({ notice: { kind: 'turn_continues' } });
+  });
+
+  it('reads a files fence as the changed-file part where it stood', () => {
+    const files = fence('files', {
+      version: 1,
+      files: [{ path: 'src/app.ts', added: 3, removed: 1, created: false }],
+    });
+    const normalised = read(
+      letibot(
+        `Done.\n${files}\n<!-- letibot:fallback:start -->\nFiles changed\n<!-- letibot:fallback:end -->`,
+      ),
+    );
+    expect(normalised.content).toEqual([
+      { type: ContentTypes.TEXT, text: 'Done.' },
+      {
+        type: ContentTypes.CHANGED_FILES,
+        changed_files: [{ path: 'src/app.ts', added: 3, removed: 1, created: false }],
+      },
+    ]);
+  });
+
+  it("reads media fences side by side as one group, streamed from the message's own session", () => {
+    const media = (id: string) =>
+      fence('media', {
+        version: 1,
+        call_id: 'call_pic',
+        items: [{ id, kind: 'image', mime: 'image/png', name: `${id}.png`, bytes: 10 }],
+      });
+    const normalised = read(letibot(`${media('m-1')}\n${media('m-2')}\nBetween.\n${media('m-3')}`));
+    expect(types(normalised)).toEqual([ContentTypes.MEDIA, ContentTypes.TEXT, ContentTypes.MEDIA]);
+    const [group] = normalised.content as Array<{ media: Array<Record<string, unknown>> }>;
+    expect(group.media.map((item) => item.file_id)).toEqual(['m-1', 'm-2']);
+    expect(group.media[0]).toMatchObject({
+      toolCallId: 'call_pic',
+      messageId: 'm-9',
+      user: 'u-1',
+      filepath: expect.stringContaining('e2e-session%40staging'),
+    });
+  });
+
+  it('reads a fence of a version it does not know as its readable fallback, never as JSON', () => {
+    const text = [
+      'Look.',
+      fence('card', { version: 9, kind: 'question', title: 'Q' }),
+      '<!-- letibot:fallback:start -->',
+      '**Which one?**',
+      '<!-- letibot:fallback:end -->',
+    ].join('\n');
+    const shown = JSON.stringify(read(letibot(text)).content);
+    expect(shown).toContain('**Which one?**');
+    expect(shown).not.toContain('"version"');
+  });
+
+  it('reads a card cut mid-stream as a streaming card, never as JSON', () => {
+    const cut = `Asking.\n\`\`\`letibot-card\n{"version":1,"kind":"question","title":"Pick","body":"which`;
+    const normalised = read(letibot(cut));
+    expect(types(normalised)).toEqual([ContentTypes.TEXT, ContentTypes.CARD]);
+    expect(normalised.content?.[1]).toMatchObject({
+      card: { title: 'Pick', body: 'which', decision: { status: 'streaming' } },
+    });
+  });
+
+  it('reads the stopped marker of a letibot reply as the stopped notice, and nowhere else', () => {
+    const normalised = read(letibot('Half a reply.\n_Stopped._'));
+    expect(normalised.content).toEqual([
+      { type: ContentTypes.TEXT, text: 'Half a reply.' },
+      { type: ContentTypes.NOTICE, notice: { level: 'info', text: 'Stopped.', kind: 'stopped' } },
+    ]);
+    const native = letibot('Half a reply.\n_Stopped._', { endpoint: 'agents' });
+    expect(read(native)).toBe(native);
+  });
+
+  it('reads a fence-less card of a letibot reply as the card part with the prose before it', () => {
+    const legacy = letibot(
+      [
+        'Before I go on.',
+        '**The session needs permission**',
+        'run the migration',
+        '`psql -f up.sql`',
+        '1. Allow once',
+        '2. Allow always _(shown; only answerable from a TUI head)_',
+        '3. Deny',
+        '',
+        'Reply with an option number.',
+      ].join('\n'),
+      { metadata: { letibotReqId: 'req-old' } },
+    );
+    const normalised = read(legacy);
+    expect(types(normalised)).toEqual([ContentTypes.TEXT, ContentTypes.CARD]);
+    expect(normalised.content?.[1]).toMatchObject({
+      card: {
+        kind: 'permission',
+        title: 'The session needs permission',
+        body: 'run the migration',
+        target: 'psql -f up.sql',
+        decision: { id: 'req-old', status: 'open' },
+      },
+    });
+    const options = (
+      normalised.content?.[1] as { card: { options: Array<Record<string, unknown>> } }
+    ).card.options;
+    expect(options.map((option) => [option.label, option.disabled])).toEqual([
+      ['Allow once', false],
+      ['Allow always', true],
+      ['Deny', false],
+    ]);
+    expect(normalised.text).toBe('Before I go on.');
+  });
+
+  it('reads a settled fence-less card as answered, and a text part holding one in place', () => {
+    const text =
+      '**The session asks a question**\nwhich?\n1. postgres\n_(answered in a terminal head)_';
+    const normalised = read(letibot(text, { content: [{ type: ContentTypes.TEXT, text }] }));
+    expect(normalised.content).toEqual([
+      expect.objectContaining({
+        type: ContentTypes.CARD,
+        card: expect.objectContaining({
+          decision: expect.objectContaining({
+            status: 'answered',
+            note: 'answered in a terminal head',
+          }),
+        }),
+      }),
+    ]);
+  });
+
+  it('leaves a headline in a chat that is not letibot alone', () => {
+    const other = letibot('**The session asks a question**\nwhich?\n1. postgres', {
+      endpoint: 'openAI',
+    });
+    expect(read(other)).toBe(other);
   });
 });
 

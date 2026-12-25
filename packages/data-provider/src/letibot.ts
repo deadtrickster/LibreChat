@@ -1,12 +1,9 @@
-/** The card, tool, files and notice fences a letibot head writes into chat content. */
+/**
+ * The letibot head's api contract: the shapes head-api answers with and the payloads its routes
+ * take. The fences it writes into a reply are read in the api alone (`packages/api` letibot
+ * `parts.ts`); the browser is handed parts, never a fence.
+ */
 import type { NoticePayload, TMessageContentParts } from './types/content';
-
-export const LETIBOT_CARD_FENCE = 'letibot-card';
-export const LETIBOT_FILES_FENCE = 'letibot-files';
-export const LETIBOT_NOTICE_FENCE = 'letibot-notice';
-export const LETIBOT_MEDIA_FENCE = 'letibot-media';
-export const LETIBOT_FALLBACK_START = '<!-- letibot:fallback:start -->';
-export const LETIBOT_FALLBACK_END = '<!-- letibot:fallback:end -->';
 
 export type LetibotCardOptionContract = {
   number: number;
@@ -155,18 +152,6 @@ export type LetibotMediaContract = {
   items: LetibotMediaItem[];
 };
 
-export type LetibotSegment =
-  | { type: 'text'; text: string }
-  | {
-      type: 'card';
-      card: LetibotCardContract;
-      /** The fence is still streaming: the card is not whole yet and the dock does not hold it. */
-      streaming?: boolean;
-    }
-  | { type: 'files'; files: LetibotFilesContract }
-  | { type: 'media'; media: LetibotMediaContract }
-  | { type: 'notice'; notice: LetibotNotice };
-
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
@@ -184,22 +169,6 @@ const finite = count;
 const present = (value: unknown): value is string =>
   typeof value === 'string' && value.trim() !== '';
 
-function numOrNull(value: unknown): number | null {
-  return typeof value === 'number' && Number.isFinite(value) ? value : null;
-}
-
-function defined<T>(value: T | null): value is T {
-  return value !== null;
-}
-
-function parseJson(raw: string): unknown {
-  try {
-    return JSON.parse(raw);
-  } catch {
-    return null;
-  }
-}
-
 /** A card's `advice`, or null when there is none or it is not one. */
 export function parseLetibotAdvice(value: unknown): LetibotAdvice | null {
   if (!isRecord(value) || typeof value.would !== 'string') {
@@ -216,406 +185,6 @@ export function parseLetibotAdvice(value: unknown): LetibotAdvice | null {
     unsure: typeof value.unsure === 'string' && value.unsure.trim() !== '' ? value.unsure : null,
     latency_ms: count(value.latency_ms),
   };
-}
-
-const adviceOf = (value: unknown): { advice?: LetibotAdvice } => {
-  const advice = parseLetibotAdvice(value);
-  return advice === null ? {} : { advice };
-};
-
-function cardContract(value: unknown): LetibotCardContract | null {
-  if (!isRecord(value) || value.version !== 1) {
-    return null;
-  }
-  if (value.kind !== 'question' && value.kind !== 'permission') {
-    return null;
-  }
-  if (!Array.isArray(value.options)) {
-    return null;
-  }
-  const question = value.kind === 'question';
-  const options: LetibotCardOptionContract[] = value.options
-    .filter(isRecord)
-    .map((option, index) => ({
-      number: typeof option.number === 'number' ? option.number : index + 1,
-      label: text(option.label),
-      option_id: typeof option.option_id === 'string' ? option.option_id : null,
-      kind: text(option.kind) || 'choice',
-      disabled: option.disabled === true,
-    }));
-  return {
-    version: 1,
-    kind: value.kind,
-    title: text(value.title),
-    body: text(value.body),
-    because: text(value.because),
-    target: text(value.target),
-    options,
-    options_note: text(value.options_note),
-    reply: typeof value.reply === 'boolean' ? value.reply : question,
-    free_text: typeof value.free_text === 'boolean' ? value.free_text : question,
-    settled: value.settled === true,
-    note: text(value.note),
-    answer: text(value.answer),
-    ...adviceOf(value.advice),
-  };
-}
-
-function fileChange(value: unknown): LetibotFileChangeContract | null {
-  if (!isRecord(value) || typeof value.path !== 'string' || value.path.length === 0) {
-    return null;
-  }
-  return {
-    path: value.path,
-    added: count(value.added),
-    removed: count(value.removed),
-    created: value.created === true,
-  };
-}
-
-function filesContract(value: unknown): LetibotFilesContract | null {
-  if (!isRecord(value) || value.version !== 1 || !Array.isArray(value.files)) {
-    return null;
-  }
-  const files = value.files.map(fileChange).filter(defined);
-  return files.length > 0 ? { version: 1, files } : null;
-}
-
-const MEDIA_KINDS: readonly LetibotMediaKind[] = ['image', 'model', 'video', 'file'];
-
-const PROPOSAL_STATES: readonly LetibotMediaProposal['state'][] = [
-  'proposed',
-  'accepted',
-  'rejected',
-];
-const PROPOSAL_ID = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,39}$/;
-
-/** A proposal needs a valid id and a known state; anything else is no proposal. */
-function mediaProposal(value: unknown): LetibotMediaProposal | null {
-  if (!isRecord(value) || typeof value.id !== 'string' || !PROPOSAL_ID.test(value.id)) {
-    return null;
-  }
-  const state = PROPOSAL_STATES.find((candidate) => candidate === value.state);
-  return state ? { id: value.id, state, base_version: numOrNull(value.base_version) } : null;
-}
-
-/** An item needs its id and one of the four kinds; a key it does not carry is null, never 0. */
-function mediaItem(value: unknown): LetibotMediaItem | null {
-  if (!isRecord(value) || typeof value.id !== 'string' || value.id.length === 0) {
-    return null;
-  }
-  const kind = MEDIA_KINDS.find((candidate) => candidate === value.kind);
-  if (kind === undefined) {
-    return null;
-  }
-  return {
-    id: value.id,
-    kind,
-    mime: text(value.mime),
-    name: text(value.name),
-    bytes: numOrNull(value.bytes),
-    width: numOrNull(value.width),
-    height: numOrNull(value.height),
-    ...(mediaProposal(value.proposal) ? { proposal: mediaProposal(value.proposal)! } : {}),
-  };
-}
-
-/** A media fence of the version this fork reads, with at least one whole item; anything else is no
- *  contract, and the fence stays text. */
-function mediaContract(value: unknown): LetibotMediaContract | null {
-  if (!isRecord(value) || value.version !== 1 || !Array.isArray(value.items)) {
-    return null;
-  }
-  const items = value.items.map(mediaItem).filter(defined);
-  return items.length > 0 ? { version: 1, call_id: text(value.call_id), items } : null;
-}
-
-function fenceTag(line: string): 'card' | 'files' | 'media' | 'notice' | null {
-  const trimmed = line.trim();
-  if (trimmed === '```' + LETIBOT_CARD_FENCE) {
-    return 'card';
-  }
-  if (trimmed === '```' + LETIBOT_FILES_FENCE) {
-    return 'files';
-  }
-  if (trimmed === '```' + LETIBOT_MEDIA_FENCE) {
-    return 'media';
-  }
-  if (trimmed === '```' + LETIBOT_NOTICE_FENCE) {
-    return 'notice';
-  }
-  return null;
-}
-
-/** The route a notice names to pick a running turn up again (R734's `turn_continues`). */
-export type LetibotNoticeFollow = {
-  method: string;
-  path: string;
-  body: Record<string, unknown>;
-};
-
-/** A notice of the version this fork reads; a level it does not know reads as info. */
-function noticeContract(value: unknown): LetibotNotice | null {
-  if (
-    !isRecord(value) ||
-    value.version !== 1 ||
-    typeof value.text !== 'string' ||
-    !value.text.trim()
-  ) {
-    return null;
-  }
-  return {
-    version: 1,
-    level: value.level === 'warn' || value.level === 'error' ? value.level : 'info',
-    kind: text(value.code) || text(value.kind),
-    text: value.text.trim(),
-    since_ms:
-      typeof value.since_ms === 'number' && Number.isFinite(value.since_ms) ? value.since_ms : 0,
-    model: text(value.model),
-    follow: noticeFollow(value.follow),
-    ...(text(value.label) ? { label: text(value.label) } : {}),
-  };
-}
-
-/** The `follow` route head-api adds to the one notice about a turn past the stream deadline. */
-function noticeFollow(value: unknown): LetibotNoticeFollow | null {
-  if (!isRecord(value) || !present(value.method) || !present(value.path)) {
-    return null;
-  }
-  return {
-    method: value.method.trim(),
-    path: value.path.trim(),
-    body: isRecord(value.body) ? value.body : {},
-  };
-}
-
-/** The string under `key` in JSON that is still arriving, whole or cut where the stream stopped. */
-function partialText(raw: string, pattern: RegExp): string {
-  let value = pattern.exec(raw)?.[1] ?? '';
-  // A cut inside the last escape drops that escape: what is whole is kept.
-  while (value.length > 0) {
-    try {
-      return JSON.parse(`"${value}"`);
-    } catch {
-      value = value.slice(0, -1);
-    }
-  }
-  return '';
-}
-
-/**
- * The card of a fence that is still streaming, read from the JSON arrived so far: its kind once
- * there, its title and question as far as they are there. The line a message draws needs nothing
- * else, and fills in as more arrives.
- */
-function streamingCard(raw: string): LetibotCardContract {
-  const kind = /"kind"\s*:\s*"(question|permission)"/.exec(raw)?.[1];
-  const question = kind !== 'permission';
-  return {
-    version: 1,
-    kind: question ? 'question' : 'permission',
-    title:
-      partialText(raw, /"title"\s*:\s*"((?:[^"\\]|\\.)*)"?/) ||
-      (question ? 'The session asks a question' : 'The session needs permission'),
-    body: partialText(raw, /"body"\s*:\s*"((?:[^"\\]|\\.)*)"?/),
-    because: '',
-    target: '',
-    options: [],
-    options_note: '',
-    reply: question,
-    free_text: question,
-    settled: false,
-    note: '',
-    answer: '',
-  };
-}
-
-/** A stopped turn's marker, read as the notice the mapper makes of the same line. */
-function stoppedNotice(): LetibotNotice {
-  return {
-    version: 1,
-    level: 'info',
-    kind: 'stopped',
-    text: LETIBOT_STOPPED_TEXT,
-    since_ms: 0,
-    model: '',
-    follow: null,
-  };
-}
-
-const MARKER_LINES = [
-  LETIBOT_FALLBACK_START,
-  LETIBOT_FALLBACK_END,
-  ...[LETIBOT_CARD_FENCE, LETIBOT_FILES_FENCE, LETIBOT_MEDIA_FENCE, LETIBOT_NOTICE_FENCE].map(
-    (tag) => '```' + tag,
-  ),
-];
-
-/** A last line that is the start of a fence opener or a fallback marker, not yet whole. */
-function isPartialMarker(line: string | undefined): boolean {
-  const trimmed = (line ?? '').trim();
-  if (trimmed.length < 2 || (!trimmed.startsWith('<!') && !trimmed.startsWith('```l'))) {
-    return false;
-  }
-  return MARKER_LINES.some((marker) => marker !== trimmed && marker.startsWith(trimmed));
-}
-
-/**
- * Split assistant content into readable text, files summaries, media, cards and notices. A card
- * fence still streaming is already its card; an incomplete files, media or notice fence is hidden
- * until it ends; malformed ones stay text. Tool fences are not read here: the api maps them to
- * `tool_call` parts, live and on read (`packages/api/src/letibot/parts.ts`).
- */
-export function parseLetibotSegments(content: string): LetibotSegment[] {
-  const lines = content.replace(/\r\n/g, '\n').split('\n');
-  // A stream can stop mid-way through a marker line; it is held back until its newline arrives.
-  if (isPartialMarker(lines[lines.length - 1])) {
-    lines.pop();
-  }
-  const segments: LetibotSegment[] = [];
-  let buffer: string[] = [];
-  const flush = () => {
-    const joined = buffer.join('\n').trim();
-    if (joined.length > 0) {
-      segments.push({ type: 'text', text: joined });
-    }
-    buffer = [];
-  };
-
-  for (let i = 0; i < lines.length; i++) {
-    /* The marker a stopped turn ends with is a notice, not a sentence in the reply - the same rule
-       the mapper applies to a message read as parts, so both readers leave a stopped turn in the
-       same voice. P3 retires this reader, and with it the duplicate. */
-    if (lines[i].trim() === LETIBOT_STOPPED_MARKER) {
-      flush();
-      segments.push({ type: 'notice', notice: stoppedNotice() });
-      continue;
-    }
-    const tag = fenceTag(lines[i]);
-    if (!tag) {
-      buffer.push(lines[i]);
-      continue;
-    }
-    let close = i + 1;
-    while (close < lines.length && lines[close].trim() !== '```') {
-      close++;
-    }
-    if (close >= lines.length) {
-      flush();
-      if (tag === 'card') {
-        segments.push({
-          type: 'card',
-          card: streamingCard(lines.slice(i + 1).join('\n')),
-          streaming: true,
-        });
-      }
-      return segments;
-    }
-    const raw = lines.slice(i + 1, close).join('\n');
-    const parsed = parseJson(raw);
-    const card = tag === 'card' ? cardContract(parsed) : null;
-    const files = tag === 'files' ? filesContract(parsed) : null;
-    const media = tag === 'media' ? mediaContract(parsed) : null;
-    const notice = tag === 'notice' ? noticeContract(parsed) : null;
-    if (!card && !files && !media && !notice) {
-      for (let k = i; k <= close; k++) {
-        buffer.push(lines[k]);
-      }
-      i = close;
-      continue;
-    }
-    flush();
-    if (card) {
-      segments.push({ type: 'card', card });
-    } else if (files) {
-      segments.push({ type: 'files', files });
-    } else if (media) {
-      segments.push({ type: 'media', media });
-    } else if (notice) {
-      segments.push({ type: 'notice', notice });
-      i = close;
-      continue;
-    }
-    i = close;
-
-    let next = close + 1;
-    while (next < lines.length && lines[next].trim() === '') {
-      next++;
-    }
-    if (next < lines.length && lines[next].trim() === LETIBOT_FALLBACK_START) {
-      let end = next + 1;
-      while (end < lines.length && lines[end].trim() !== LETIBOT_FALLBACK_END) {
-        end++;
-      }
-      if (end < lines.length) {
-        i = end;
-        continue;
-      }
-      // The fallback is still streaming: the contract above already reads it, so none of it shows.
-      return segments;
-    }
-    // No markers (an older message): skip the readable fallback the fence carries.
-    if (card && next < lines.length && lines[next].trim() === `**${card.title}**`) {
-      let end = next + 1;
-      while (end < lines.length && !lines[end].trim().startsWith('Reply with')) {
-        end++;
-      }
-      i = Math.min(end, lines.length - 1);
-      continue;
-    }
-  }
-  flush();
-  return segments;
-}
-
-/**
- * The settled version of a card message: JSON `settled`/`note` and, for an answer given in this
- * chat, `answer`; or the legacy note line. Of several cards in one message, the first `matches`
- * accepts is the one settled.
- */
-export function settleLetibotCardText(
-  content: string,
-  note: string,
-  answer = '',
-  matches: (card: LetibotCardContract) => boolean = () => true,
-): string {
-  const lines = content.replace(/\r\n/g, '\n').split('\n');
-  for (let i = 0; i < lines.length; i++) {
-    if (lines[i].trim() !== '```' + LETIBOT_CARD_FENCE) {
-      continue;
-    }
-    let close = i + 1;
-    while (close < lines.length && lines[close].trim() !== '```') {
-      close++;
-    }
-    if (close >= lines.length) {
-      break;
-    }
-    const card = cardContract(parseJson(lines.slice(i + 1, close).join('\n')));
-    if (!card) {
-      break;
-    }
-    if (!matches(card)) {
-      continue;
-    }
-    if (card.settled && card.note === note && card.answer === answer) {
-      return content;
-    }
-    // The answer is written only where there is one; the key order is the contract's.
-    const { answer: before, ...rest } = card;
-    const kept = answer || before;
-    lines.splice(
-      i + 1,
-      close - i - 1,
-      JSON.stringify({ ...rest, settled: true, note, ...(kept ? { answer: kept } : {}) }),
-    );
-    return lines.join('\n');
-  }
-  const legacy = `_(${note})_`;
-  if (content.includes(legacy)) {
-    return content;
-  }
-  return `${content.replace(/\s+$/, '')}\n\n${legacy}\n`;
 }
 
 /** The custom endpoint that serves letibot sessions unless a deployment names another. */
@@ -725,6 +294,13 @@ export type LetibotNoticeLevel = 'warn' | 'error' | 'info';
 export const LETIBOT_TURN_CONTINUES = 'turn_continues';
 
 /** One notice the provider raised: a `letibot-notice` fence in a completion, or `/status`. */
+/** The `follow` route head-api adds to the one notice about a turn past the stream deadline. */
+export type LetibotNoticeFollow = {
+  method: string;
+  path: string;
+  body: Record<string, unknown>;
+};
+
 export type LetibotNotice = {
   version: 1;
   level: LetibotNoticeLevel;
@@ -739,7 +315,7 @@ export type LetibotNotice = {
   label?: string;
 };
 
-/** The line a stopped turn ends with. It is a notice, not prose: see `stoppedNotice`. */
+/** The line a stopped turn ends with. It is a notice, not prose: the api maps it to one. */
 export const LETIBOT_STOPPED_MARKER = '_Stopped._';
 export const LETIBOT_STOPPED_TEXT = 'Stopped.';
 

@@ -237,6 +237,62 @@ describe('createLetibotTurn', () => {
   });
 });
 
+describe('a card, a notice, a file list and media in a live turn', () => {
+  const card = {
+    version: 1,
+    kind: 'question',
+    title: 'The session asks a question',
+    body: 'which database?',
+    options: [{ number: 1, label: 'postgres' }],
+  };
+  const notice = { version: 1, level: 'warn', code: 'provider_stall', text: 'Still waiting.' };
+  const files = { version: 1, files: [{ path: 'a.ts', added: 1, removed: 0, created: true }] };
+  const media = {
+    version: 1,
+    call_id: 'call_read_1',
+    items: [{ id: 'm-1', kind: 'image', mime: 'image/png', name: 'a.png', bytes: 5 }],
+  };
+
+  it('puts each on a message step of its own, the part whole in one delta and placed for the save', () => {
+    let counter = 10;
+    const turn = turnWith(() => counter++);
+    const events = [
+      ...turn.onDelta('step-text', 0, 'Before.\n'),
+      ...turn.onDelta(
+        'step-text',
+        0,
+        `${fence('card', card)}\n${fence('notice', notice)}\n${fence('files', files)}\n${fence('media', media)}\nAfter.\n`,
+      ),
+      ...turn.finish(),
+    ];
+    const placed = events.filter((event) => event.place != null);
+    expect(placed.map((event) => event.place?.part.type)).toEqual([
+      ContentTypes.CARD,
+      ContentTypes.NOTICE,
+      ContentTypes.CHANGED_FILES,
+      ContentTypes.MEDIA,
+    ]);
+    expect(placed.map((event) => event.place?.index)).toEqual([10, 11, 12, 13]);
+    for (const event of placed) {
+      expect(event.event).toBe(StepEvents.ON_MESSAGE_DELTA);
+      expect(event.data.delta).toEqual({ content: [event.place?.part] });
+      const opened = events[events.indexOf(event) - 1];
+      expect(opened).toMatchObject({
+        event: StepEvents.ON_RUN_STEP,
+        data: { id: event.data.id, index: event.place?.index, type: StepTypes.MESSAGE_CREATION },
+      });
+    }
+    expect(placed[0].place?.part).toMatchObject({ card: { title: 'The session asks a question' } });
+    expect(placed[1].place?.part).toMatchObject({ notice: { kind: 'provider_stall' } });
+    // The prose after the parts is a step of its own, after them.
+    const after = events.filter(
+      (event) => event.event === StepEvents.ON_MESSAGE_DELTA && event.place == null,
+    );
+    expect(after.at(-1)?.data).toMatchObject({ id: `${RUN}:letibot:5` });
+    expect(JSON.stringify(events)).not.toContain('```letibot-');
+  });
+});
+
 describe('a thought between calls', () => {
   it('stays on the model’s own step before any prose, then opens a step after the call', () => {
     const indices = [10, 11, 12, 13];
@@ -339,6 +395,23 @@ describe('stampLetibotToolPart', () => {
     stampLetibotToolPart(parts, { id: 'call_missing', outcome: 'failed' });
     expect(parts).toEqual([{ type: ContentTypes.TEXT, text: 'hi' }]);
     expect(() => stampLetibotToolPart(undefined, { id: 'x' })).not.toThrow();
+  });
+});
+
+describe('finaliseLetibotParts, media', () => {
+  it('joins media parts side by side into one group before the save', () => {
+    const shot = (id: string) => ({ file_id: id }) as never;
+    const parts = [
+      { type: ContentTypes.MEDIA, media: [shot('m-1')] },
+      { type: ContentTypes.MEDIA, media: [shot('m-2')] },
+      { type: ContentTypes.TEXT, text: 'x' },
+      { type: ContentTypes.MEDIA, media: [shot('m-3')] },
+    ] as TMessageContentParts[];
+    expect(finaliseLetibotParts(parts)).toEqual([
+      { type: ContentTypes.MEDIA, media: [shot('m-1'), shot('m-2')] },
+      { type: ContentTypes.TEXT, text: 'x' },
+      { type: ContentTypes.MEDIA, media: [shot('m-3')] },
+    ]);
   });
 });
 

@@ -43,6 +43,8 @@ export const handledExportContentTypes = [
   ContentTypes.ACTIVITY_LABEL,
   ContentTypes.ERROR,
   ContentTypes.NOTICE,
+  ContentTypes.CHANGED_FILES,
+  ContentTypes.MEDIA,
 ] satisfies readonly ContentTypes[];
 
 const getTextValue = (value: TextValue): string => {
@@ -131,6 +133,24 @@ export function formatMessageContent({
 
   if (content.type === ContentTypes.ERROR) {
     return [sender, content.error ?? getTextValue(content.text)];
+  }
+
+  /* A remote turn's file list and a call's media read as the lines the head writes for them. */
+  if (content.type === ContentTypes.CHANGED_FILES) {
+    const files = content.changed_files ?? [];
+    if (files.length === 0) {
+      return [];
+    }
+    const rows = files.map((file) => `${file.path} (+${file.added} -${file.removed})`);
+    return [sender, `Files changed: ${rows.join(', ')}`];
+  }
+
+  if (content.type === ContentTypes.MEDIA) {
+    const names = (content.media ?? []).map((item) => item.filename).filter(Boolean);
+    if (names.length === 0) {
+      return [];
+    }
+    return [sender, names.join(', ')];
   }
 
   /* A notice is a sentence the run said about itself, and the reader wants it whole - the level is

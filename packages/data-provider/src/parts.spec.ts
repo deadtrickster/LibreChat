@@ -97,6 +97,28 @@ const samples: Record<ContentTypes, MappableContentPart> = {
     type: ContentTypes.NOTICE,
     notice: { level: 'warn', text: 'The provider has not answered', kind: 'stall', sinceMs: 1000 },
   },
+  [ContentTypes.CHANGED_FILES]: {
+    type: ContentTypes.CHANGED_FILES,
+    changed_files: [{ path: 'src/app.ts', added: 3, removed: 1, created: false }],
+  },
+  [ContentTypes.MEDIA]: {
+    type: ContentTypes.MEDIA,
+    media: [
+      {
+        file_id: 'm-1',
+        filename: 'plot.png',
+        filepath: '/api/letibot/sessions/s/media/m-1',
+        type: 'image/png',
+        bytes: 10,
+        object: 'file',
+        embedded: false,
+        usage: 0,
+        user: 'u-1',
+        messageId: 'msg-1',
+        toolCallId: 'call-1',
+      } as TAttachment,
+    ],
+  },
 };
 
 const expectedUITypes: Record<ContentTypes, string> = {
@@ -114,6 +136,8 @@ const expectedUITypes: Record<ContentTypes, string> = {
   [ContentTypes.STEER]: 'data-steer',
   [ContentTypes.ERROR]: 'data-error',
   [ContentTypes.NOTICE]: 'data-notice',
+  [ContentTypes.CHANGED_FILES]: 'data-changed-files',
+  [ContentTypes.MEDIA]: 'data-media',
 };
 
 const lossless = Object.values(ContentTypes).filter((type) => type !== ContentTypes.TEXT_DELTA);

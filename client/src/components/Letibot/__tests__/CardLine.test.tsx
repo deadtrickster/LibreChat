@@ -3,8 +3,9 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { createStore, Provider } from 'jotai';
 import { ChatContext, MessageContext } from '@librechat/chat/react';
-import type { LetibotHeadCard } from 'librechat-data-provider';
-import LetibotMessage from '~/components/Chat/Messages/Content/LetibotMessage';
+import { ContentTypes, cardFromLetibotContract } from 'librechat-data-provider';
+import type { CardContentPart, LetibotHeadCard } from 'librechat-data-provider';
+import { CardPartLine } from '~/components/Chat/Messages/Content/Card/CardPart';
 import CardDockHost from '~/components/Chat/Input/CardDockHost';
 import { cardRequestAtom } from '~/components/Chat/Messages/Content/Card/state';
 import { letibotCardsHiddenKey } from '../storage';
@@ -43,31 +44,30 @@ const card = (req_id: string, over: Partial<LetibotHeadCard> = {}): LetibotHeadC
   ...over,
 });
 
-/** A card fence as a completion streams it: no req_id anywhere in the message. */
-const fence = (body: string) =>
-  [
-    '```letibot-card',
-    JSON.stringify({
-      version: 1,
-      kind: 'question',
-      title: 'The session asks a question',
-      body,
-      because: '',
-      target: '',
-      options: [{ number: 1, label: 'postgres', option_id: null, kind: 'choice', disabled: false }],
-      options_note: '',
-      reply: true,
-      free_text: true,
-      settled: false,
-      note: '',
-    }),
-    '```',
-  ].join('\n');
+/** A card part as the api maps a completion's fence: no req_id anywhere in the message. */
+const cardPart = (body: string, settled = false): CardContentPart => ({
+  type: ContentTypes.CARD,
+  card: cardFromLetibotContract({
+    version: 1,
+    kind: 'question',
+    title: 'The session asks a question',
+    body,
+    because: '',
+    target: '',
+    options: [{ number: 1, label: 'postgres', option_id: null, kind: 'choice', disabled: false }],
+    options_note: '',
+    reply: true,
+    free_text: true,
+    settled,
+    note: '',
+    answer: '',
+  }),
+});
 
 let cards: LetibotHeadCard[] = [];
 
 /** The message holding one card and the dock of the same conversation, as the chat shows them. */
-function renderChat(text = fence('Which database?')) {
+function renderChat(part = cardPart('Which database?')) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const store = createStore();
   render(
@@ -84,11 +84,7 @@ function renderChat(text = fence('Which database?')) {
           <MessageContext.Provider
             value={{ messageId: 'm-1', conversationId: 'c-1', isExpanded: false } as never}
           >
-            <LetibotMessage
-              text={text}
-              isLetibot
-              renderMarkdown={(segment) => <div data-testid="md">{segment}</div>}
-            />
+            <CardPartLine part={part} />
           </MessageContext.Provider>
           <CardDockHost conversationId="c-1" endpoint="letibot" model="session@host" />
         </ChatContext.Provider>
@@ -123,7 +119,7 @@ test('clicking an open line opens the dock at the card it names, wherever the do
 });
 
 test('a line whose card the dock does not hold leaves the dock where it is', async () => {
-  const store = renderChat(fence('Which host?'));
+  const store = renderChat(cardPart('Which host?'));
   const dock = await screen.findByTestId('card-dock');
   expect(dock).toHaveAttribute('data-req-id', 'req-1');
 
@@ -147,7 +143,7 @@ test('a hidden dock is unhidden for the card the line names', async () => {
 });
 
 test('a settled line asks nothing of the dock', async () => {
-  const store = renderChat(fence('Which database?').replace('"settled":false', '"settled":true'));
+  const store = renderChat(cardPart('Which database?', true));
   await screen.findByTestId('card-dock');
   expect(screen.getByTestId('card-state')).toHaveAttribute('data-state', 'answered');
   expect(screen.queryByRole('button', { name: /The session asks/ })).toBeNull();
