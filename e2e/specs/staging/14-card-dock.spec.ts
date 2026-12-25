@@ -76,10 +76,20 @@ async function mockState(mock: APIRequestContext): Promise<MockState> {
   return (await mock.get('/_mock/head/state')).json();
 }
 
+/** Chat turns sent to head-api. A background call (a title, a summary) carries its priority
+ *  header and is no turn: an earlier spec's title can land while this one counts. */
 async function headCompletions(mock: APIRequestContext): Promise<number> {
-  const log: { method: string; path: string }[] = await (await mock.get('/_log')).json();
-  return log.filter((row) => row.method === 'POST' && row.path === '/head/v1/chat/completions')
-    .length;
+  const log: {
+    method: string;
+    path: string;
+    headers?: Record<string, string>;
+  }[] = await (await mock.get('/_log')).json();
+  return log.filter(
+    (row) =>
+      row.method === 'POST' &&
+      row.path === '/head/v1/chat/completions' &&
+      row.headers?.['x-llama-priority'] == null,
+  ).length;
 }
 
 async function shot(page: Page, name: string) {
