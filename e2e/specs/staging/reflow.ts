@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { expect } from '@playwright/test';
 import type { ElementHandle, Locator, Page, TestInfo } from '@playwright/test';
+import { landingSettled } from './helpers';
 
 export type ReflowOptions = {
   /** The surface's name: the report's prefix and the shot directory. */
@@ -463,6 +464,7 @@ export async function shoot(
   const name = `${state}-${width}x${height}-${theme}.png`;
   const file = testInfo.outputPath(path.join(feature, name));
   fs.mkdirSync(path.dirname(file), { recursive: true });
+  await landingSettled(page);
   await page.screenshot({ path: file });
   if (process.env.E2E_SHOTS_DIR) {
     const dir = path.join(process.env.E2E_SHOTS_DIR, feature);

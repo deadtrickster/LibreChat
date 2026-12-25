@@ -6,6 +6,7 @@ import {
   close,
   conversationId,
   expectAlive,
+  landingSettled,
   MOCK_URL,
   open,
   openChat,
@@ -63,6 +64,7 @@ async function shot(page: Page, name: string) {
     return;
   }
   fs.mkdirSync(SHOTS, { recursive: true });
+  await landingSettled(page);
   await page.screenshot({ path: path.join(SHOTS, `${name}.png`) });
 }
 

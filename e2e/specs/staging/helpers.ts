@@ -211,6 +211,29 @@ export async function startChat(
   return id;
 }
 
+/**
+ * Waits for the landing title to finish typing itself in, so a shot never catches it half drawn.
+ * A page without the title returns at once; a title still moving after the timeout is shot as is.
+ */
+export async function landingSettled(page: Page, timeout = 5_000) {
+  await page
+    .waitForFunction(
+      () =>
+        [...document.querySelectorAll<HTMLElement>('.split-parent .will-change-transform')].every(
+          (el) => {
+            const style = getComputedStyle(el);
+            return (
+              Number(style.opacity) >= 0.999 &&
+              (style.transform === 'none' || style.transform === 'matrix(1, 0, 0, 1, 0, 0)')
+            );
+          },
+        ),
+      undefined,
+      { timeout, polling: 100 },
+    )
+    .catch(() => undefined);
+}
+
 export function messageBodies(page: Page) {
   return page.locator('[data-testid="message-body"]');
 }

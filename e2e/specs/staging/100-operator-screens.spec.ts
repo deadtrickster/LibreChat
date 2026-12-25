@@ -6,6 +6,7 @@ import {
   close,
   conversationId,
   expectAlive,
+  landingSettled,
   messageBodies,
   open,
   send,
@@ -200,7 +201,7 @@ test('a new native chat shows one mark and the whole model name', async ({ brows
           .evaluate((el) => el.scrollWidth > el.clientWidth + 1);
         expect(cut, 'model chip text is cut').toBe(false);
         // The landing title types itself in; shoot it whole.
-        await page.waitForTimeout(2_000);
+        await landingSettled(page);
         await shot(page, testInfo, `native-new-chat-${viewport.width}x${viewport.height}-${theme}`);
       }
     }
