@@ -1,6 +1,6 @@
 import { act, renderHook } from '@testing-library/react';
 import type { TAskFunction } from '~/common';
-import useDictation from '../useDictation';
+import useDictation, { appendDictation } from '../useDictation';
 
 /**
  * The engines only report a completed transcription when Auto Send Text is
@@ -693,5 +693,16 @@ describe('useDictation', () => {
       act(() => view.rerender());
       expect(view.result.current.micError).toBeNull();
     });
+  });
+});
+
+describe('appendDictation', () => {
+  it('appends a take to a draft with one space, never replaces it', () => {
+    expect(appendDictation('fix the header', 'and the dock')).toBe('fix the header and the dock');
+    expect(appendDictation('fix the header  ', ' and the dock')).toBe(
+      'fix the header and the dock',
+    );
+    expect(appendDictation('', 'hello')).toBe('hello');
+    expect(appendDictation('draft', '')).toBe('draft');
   });
 });
