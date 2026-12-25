@@ -76,6 +76,14 @@ export async function primeOldLetibotMedia() {
   }
 }
 
+/** Stores the staging letibot key for a user: the media and room routes read under it. */
+export async function letibotKeyFor(api: APIRequestContext) {
+  const key = await api.put('/api/keys', {
+    data: { name: 'letibot', value: JSON.stringify({ apiKey: 'e2e-token' }), expiresAt: null },
+  });
+  expect(key.ok(), `store key: ${key.status()}`).toBeTruthy();
+}
+
 /** The mock's provider in trouble (the Broke endpoint): healed, its models answer like the healthy one's. */
 export async function setBrokeHealthy(healthy: boolean) {
   const mock = await pwRequest.newContext({ baseURL: MOCK_URL });

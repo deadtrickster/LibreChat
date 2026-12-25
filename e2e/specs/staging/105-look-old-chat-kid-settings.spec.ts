@@ -10,6 +10,7 @@ import {
   landingSettled,
   open,
   openChat,
+  letibotKeyFor,
   primeOldLetibotMedia,
 } from './helpers';
 
@@ -64,6 +65,7 @@ for (const viewport of VIEWPORTS) {
       await page.context().addInitScript((chosen) => {
         localStorage.setItem('color-theme', chosen);
       }, theme);
+      await letibotKeyFor(s.api);
       await openChat(s, OLD_LETIBOT.notes);
       const group = page.getByTestId('background-group');
       await expect(group).toBeVisible();

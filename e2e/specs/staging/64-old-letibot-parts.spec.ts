@@ -6,6 +6,7 @@ import {
   messageBodies,
   open,
   openChat,
+  letibotKeyFor,
   primeOldLetibotMedia,
 } from './helpers';
 
@@ -95,6 +96,8 @@ test('an old chat with notes stored as prose reads them as labelled notice parts
   await primeOldLetibotMedia();
   const s = await open(browser, 'alex');
   try {
+    // The picture streams from the session under the reader's own letibot key.
+    await letibotKeyFor(s.api);
     const raw = await s.api.get(`/api/messages/${OLD_LETIBOT.notes}`);
     expect(raw.ok(), `notes chat read: ${raw.status()}`).toBeTruthy();
     const body = await raw.text();
