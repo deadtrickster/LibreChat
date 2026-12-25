@@ -191,6 +191,13 @@ export default function useUnifiedSidebarLinks() {
 
   const { data: library } = useLibraryEnabledQuery(!!user);
   const links = useMemo(() => {
+    const libraryLink: NavLink = {
+      title: 'com_library_title',
+      label: '',
+      icon: BookOpen,
+      id: 'library',
+      onClick: () => navigate('/library'),
+    };
     /* Artifacts across chats sit next to the chats themselves. */
     const artifactsLink: NavLink = {
       title: 'com_ui_artifacts',

@@ -63,7 +63,9 @@ const generateTitle = (req, params) =>
     /* A message with too little to name is named by its own words: asked anyway, the titler
      * echoes its instructions. */
     const ownWords = isLowContentMessage(text) ? firstWordsTitle(text) : '';
-    if (ownWords !== '') {
+    if (!modelTitles) {
+      titlePromise = Promise.resolve(null);
+    } else if (ownWords !== '') {
       titlePromise = Promise.resolve(ownWords);
     } else if (client && typeof client.titleConvo === 'function') {
       titlePromise = raceWithTimeout(
