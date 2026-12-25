@@ -1475,6 +1475,281 @@ html {
   transition-timing-function: var(--resize-ease);
 }
 
+.assistant-item {
+  position: relative;
+}
+
+.assistant-item:after {
+  --tw-shadow: inset 0 0 0 1px rgb(var(--black) / 0.25);
+  --tw-shadow-colored: inset 0 0 0 1px var(--tw-shadow-color);
+  border-radius: 9999px;
+  bottom: 0;
+  content: '';
+  left: 0;
+  position: absolute;
+  right: 0;
+  top: 0;
+  box-shadow:
+    0 0 transparent,
+    0 0 transparent,
+    var(--tw-shadow);
+  box-shadow:
+    var(--tw-ring-offset-shadow, 0 0 transparent), var(--tw-ring-shadow, 0 0 transparent),
+    var(--tw-shadow);
+}
+
+.dark .assistant-item:after {
+  --tw-shadow: inset 0 0 0 1px rgb(var(--black) / 0.25);
+  --tw-shadow-colored: inset 0 0 0 0 1px var(--tw-shadow-color);
+}
+
+/* Ordered Listing */
+.prose :where(ol[type='A']):not(:where([class~='not-prose'] *)) {
+  list-style-type: upper-alpha;
+}
+.prose :where(ol[type='a']):not(:where([class~='not-prose'] *)) {
+  list-style-type: lower-alpha;
+}
+.prose :where(ol[type='A s']):not(:where([class~='not-prose'] *)) {
+  list-style-type: upper-alpha;
+}
+.prose :where(ol[type='a s']):not(:where([class~='not-prose'] *)) {
+  list-style-type: lower-alpha;
+}
+.prose :where(ol[type='I']):not(:where([class~='not-prose'] *)) {
+  list-style-type: upper-roman;
+}
+.prose :where(ol[type='i']):not(:where([class~='not-prose'] *)) {
+  list-style-type: lower-roman;
+}
+.prose :where(ol[type='I s']):not(:where([class~='not-prose'] *)) {
+  list-style-type: upper-roman;
+}
+.prose :where(ol[type='i s']):not(:where([class~='not-prose'] *)) {
+  list-style-type: lower-roman;
+}
+.prose :where(ol[type='1']):not(:where([class~='not-prose'] *)) {
+  list-style-type: decimal;
+}
+.prose :where(.prose > ol > li > :first-child):not(:where([class~='not-prose'] *)) {
+  margin-top: 0;
+}
+.prose :where(.prose > ol > li > :last-child):not(:where([class~='not-prose'] *)) {
+  margin-bottom: 1.25em;
+}
+.prose :where(ul ul, ul ol, ol ul, ol ol):not(:where([class~='not-prose'] *)) {
+  margin-bottom: 0.75em;
+  margin-top: 0.75em;
+}
+.prose-sm :where(.prose > ol > li > :first-child):not(:where([class~='not-prose'] *)) {
+  margin-top: 1.1428571em;
+}
+.prose-sm :where(.prose > ol > li > :last-child):not(:where([class~='not-prose'] *)) {
+  margin-bottom: 1.1428571em;
+}
+
+/* Base styles for lists */
+.prose ol,
+.prose ul,
+.markdown ol,
+.markdown ul {
+  list-style-position: outside;
+  margin-top: 1em;
+  margin-bottom: 1em;
+  padding-inline-start: 1em;
+}
+
+.prose li,
+.markdown li {
+  margin-bottom: 0.5em;
+  margin-top: 0.5em;
+}
+
+/* Ordered lists */
+.prose ol,
+.markdown ol {
+  list-style-type: decimal;
+}
+
+.prose ol > li,
+.markdown ol > li {
+  position: relative;
+  padding-inline-start: 0.375em;
+}
+
+.prose ol > li::marker,
+.markdown ol > li::marker {
+  color: var(--tw-prose-counters);
+  font-weight: 400;
+}
+
+/* Nested ordered lists */
+.prose ol ol,
+.markdown ol ol {
+  list-style-type: lower-alpha;
+}
+
+.prose ol ol ol,
+.markdown ol ol ol {
+  list-style-type: lower-roman;
+}
+
+/* Unordered lists */
+.prose ul,
+.markdown ul {
+  list-style-type: disc;
+}
+
+.prose ul > li,
+.markdown ul > li {
+  padding-inline-start: 0.375em;
+}
+
+.prose ul > li::marker,
+.markdown ul > li::marker {
+  color: var(--tw-prose-bullets);
+}
+
+/* Nested unordered lists */
+.prose ul ul,
+.markdown ul ul {
+  list-style-type: disc;
+}
+
+.prose ul ul > li::marker,
+.markdown ul ul > li::marker {
+  color: var(--tw-prose-bullets);
+  font-size: 0.8em;
+}
+
+.prose ul ul ul,
+.markdown ul ul ul {
+  list-style-type: square;
+}
+
+.prose ul ul ul > li::marker,
+.markdown ul ul ul > li::marker {
+  color: var(--tw-prose-bullets);
+  font-size: 0.7em;
+}
+
+/* Nested lists */
+.prose ol ol,
+.prose ul ul,
+.prose ul ol,
+.prose ol ul,
+.markdown ol ol,
+.markdown ul ul,
+.markdown ul ol,
+.markdown ol ul {
+  margin-top: 0.75em;
+  margin-bottom: 0.75em;
+}
+
+.prose > ul > li > *:last-child,
+.prose > ol > li > *:last-child,
+.markdown > ul > li > *:last-child,
+.markdown > ol > li > *:last-child {
+  margin-bottom: 1.25em;
+}
+
+/* Ensure proper marker color */
+.prose li::marker,
+.markdown li::marker {
+  color: currentColor;
+}
+
+/* Keyframes */
+
+@keyframes rotateAdjustAndBack {
+  0% {
+    transform: rotate(-33deg) scale(1);
+  }
+  5% {
+    transform: rotate(67deg) scale(1);
+  }
+  6%,
+  20% {
+    transform: rotate(57deg) scale(1);
+  }
+  22% {
+    transform: rotate(65deg) scale(1);
+  }
+  26%,
+  40% {
+    transform: rotate(-33deg) scale(1);
+  }
+  42% {
+    transform: rotate(-40deg) scale(1);
+  }
+  45%,
+  75% {
+    transform: rotate(30deg) scale(0.7);
+  }
+  77%,
+  85% {
+    transform: rotate(57deg) scale(1);
+  }
+  87% {
+    transform: rotate(65deg) scale(1);
+  }
+  90%,
+  100% {
+    transform: rotate(-33deg) scale(1);
+  }
+}
+
+.rotate-adjust-and-back {
+  animation: rotateAdjustAndBack 10s ease-in-out infinite;
+  transform-origin: 50% 50%;
+}
+
+/* `.message-content` is also published in @librechat/client (theme/parts.css) for other hosts.
+ * That stylesheet loads before this one, so `.prose` and `.markdown` above would win; keeping the
+ * rule here at its original place preserves the app's message line height and width. */
+.message-content,
+.message-editor-text {
+  font-size: var(--markdown-font-size, var(--font-size-base));
+  line-height: 1.6;
+  /* `.prose` sets max-width: 65ch; fill the chat-form column instead. */
+  max-width: none;
+}
+
+.message-content pre code {
+  font-size: calc(0.9 * var(--markdown-font-size, var(--font-size-base)));
+}
+
+/* iOS zooms into a focused field under 16px and the installed PWA never zooms back out. */
+@media (any-pointer: coarse) {
+  .message-editor-text {
+    font-size: max(16px, var(--markdown-font-size, var(--font-size-base)));
+  }
+}
+
+.message-content pre {
+  font-size: var(--markdown-font-size, var(--font-size-base));
+}
+
+/* A long path or URL in prose breaks inside the column instead of pushing past it or leaving a
+ * half-empty line. Code blocks scroll and tables size columns by their words, so both keep the
+ * normal rule: `anywhere` would also shrink a cell's min-content width to one character. */
+.message-content {
+  overflow-wrap: anywhere;
+}
+.message-content :where(pre, table) {
+  overflow-wrap: normal;
+}
+
+.code-analyze-block pre code,
+.code-analyze-block .overflow-y-auto code {
+  font-size: calc(0.9 * var(--markdown-font-size, var(--font-size-base)));
+}
+
+.code-analyze-block pre,
+.code-analyze-block .overflow-y-auto {
+  font-size: var(--markdown-font-size, var(--font-size-base));
+}
+
 .tooltip {
   z-index: 150;
   cursor: pointer;

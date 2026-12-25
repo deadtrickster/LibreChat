@@ -578,3 +578,102 @@ the dock height measure of r728-p4, not the approval card. Sheets:
 How this run was made: staging state `librechat-staging-r728p9` on 3600/3601, `up.sh
 v0.8.9-31-r728p9b`, `seed.sh`, the approval and card specs, then `~/r-p9/reflow.sh` with
 `-g approval-|dock-1-card|dock-12-options|dock-collapsed|card-line` and `E2E_REUSE=1`.
+
+## rc-32 gate (`v0.8.9-32`, rc-31 plus twenty-one folds)
+
+Image `bb6d7a29` from `8e5ff26e23`. Later commits change specs only. The full staging suite ran on a
+wiped stack with the reflow gate inside it: 1818 tests in 2.5 hours, 1782 passed, 35 failed, 1
+skipped. Report `~/e2e-reports/v0.8.9-32-20261224-072724`, shots and contact sheets
+`~/parity-shots/rc32`. The reflow table holds 34 seats with 68 rows at 8 viewports in both themes,
+1088 cells.
+
+The 35 reds:
+
+- 20 are rc-31's baseline phone taps: `dock-0-cards` (composer and artifact buttons), `mermaid`
+  and `mermaid-selected` (header and zoom buttons at 28px), and `stl-stage` at 320 (download 33px).
+  The tool rows now pass: a row is 40px tall to the finger on a phone.
+- 6 are `md-tool-row` at 320/375/390. The note renders as a document, and its code block's run,
+  download and copy buttons are 30px. Those buttons are fixed on the P2 branch, which goes into -33.
+- 3 were specs that read the old tree: `50-long-turn` looked for `letibot-notice` where the shared
+  notice is `notice`, and `34-subagent-board-drawers` expected the header chip to stay after the
+  panel opened, where the header now folds on its own width. Both are fixed in `0c7d7d4a21` and
+  pass, 4/4 with `91-ux-polish`'s empty My Files state, on a fresh stack
+  (`~/e2e-reports/v0.8.9-32-20261224-100620`).
+- 6 were load and stack-state timeouts (`about-android-app` 1024, `mcp-app-card` 1440,
+  `dock-cyrillic` and `game-app-view` 1920, `turn-refusal` 844x390 in both themes). All 6 pass alone
+  on a fresh stack.
+
+The first reflow run on the image before the last fixes found four rows that the fixes cover:
+`md-tool-row` drew the payload panel's source instead of the rendered note, `header` showed one
+letter per session chip at 1440 and 1920 once the priority chip made four, the phone header's new
+chat and overflow buttons were 36px, and the About credit link was 32px tall.
+
+## rc-34c gate (`v0.8.9-34c`, -34a plus seven folds)
+
+Image from `50366f4a53`. No new red cell: every red below is red on `v0.8.9-34a` too, rerun there on a
+fresh stack with -34a specs.
+
+- `header` at 320x640: the chat title is 32px, under 40. Same 32px on -34a. It passed on rc-32, so
+  rc-33's title-first truncation is the likely cause.
+- `diff-card` and `media-files` at 320x640 and 1440x900: the surface never shows
+  (`letibot-tool-diffs`, `tool-attachments`). Same on -34a. Left out of the later runs.
+- `dock-0-cards` at 320x640 is rc-30's baseline phone taps cell. `brand-empty-chat` (92) at the three
+  phones is the same 36px composer button, and is red on the brand branch alone too.
+
+The 90-reflow hook builds 19 chats in `beforeAll`. A failed test restarts the worker and runs the
+hook again. Under a load of 15-30 the hook timed out after a few restarts and skipped the rest of
+the file, on -34a as well. So the reflow ran one viewport per run, with the rows known red on -34a
+left out after their first measurement: every row at 320x640 (150 pass), 1024x768 (160/160) and
+844x390 (160/160), and the rows the folds touch (rooms, boards, notices, the model picker,
+session-picker, session-chips-failed) at 375, 390, 768, 1440 and 1920 (50/50 each) and at
+884x1104 (22/22). Not run this time: the other rows at those six viewports, and the phone
+`mermaid`, `mermaid-selected` and `stl-stage` cells. `93-reflow-trash` (36) and
+`94-reflow-device-login` (90) passed in the full suite.
+
+## rc-34c1 (`v0.8.9-34c1`, rc-34c plus the diff and media rows)
+
+Image from `3792abe4ed`. `diff-card` and `media-files` are fixed: 36/36 at all nine viewports in
+both themes. The rows looked for testids the page no longer draws. An edit is a native `edit_file`
+row whose cards sit in its own panel, and a media fence is its own group after the row. That panel
+was shut at `native` and `detailed`, so users saw no diff without a press. An edit with a structured
+diff now opens by default, and a folded run draws its edits under its sentence (`diff-folded` in
+30, 16/16). Specs 30, 33, 35, 59 and 09 on the same image: 271 passed.
+
+## parts-notes (`partsnotes-1`, rc-34c1 plus the part spacing and the harness notes)
+
+New rows `parts-mixed` (a long mixed letibot turn: thoughts, three reads and two edits in one
+group, prose, two pictures, another edit) and `transcript-notes` (a recovered turn with a monitor
+finding and a relayed room message). With `diff-card`, `media-image` and `media-files` on the same
+image: 84/84 at all nine viewports in both themes, and spec 97 (2) passed.
+
+Gaps on the mixed turn, measured by spec 97 against a native turn on the same page (px, 1440 and
+390, light and dark alike):
+
+| pair | before | after | native |
+|---|---|---|---|
+| tool row > picture | 10, with a "no reply" line between | 14 | 14 |
+| group sentence > first diff card | 4 | 8 | - |
+| diff card > diff card | 8 | 8 | - |
+| diff card > prose | 8 | 8 | - |
+| picture > prose | 8 | 8 | 8 |
+
+## stream-diff-nav (`v0.8.9-34c1-sdn2`, rc-34c1 plus parts-notes, streamed fences, diff cards, rail)
+
+Image from `0b8029e093`. New rows `diff-card-highlight` (absolute-path edits, one in the worktree
+and one outside it, highlighted as CSS and JavaScript) and `message-rail` (a 30-turn chat scrolled
+halfway; below 768 the rail is not drawn and the thread is the surface). With `diff-card`,
+`parts-mixed` and `transcript-notes` on the same image: 82/82 at all nine viewports in both
+themes. Specs 98 (4) and 97 (2) passed. Spec 98 on `v0.8.9-34c1` fails the stream test (the files
+fence fallback drawn mid-stream) and both diff card tests; its rail test passes there too.
+
+## header-readable (`v0.8.9-34b-hdr2`, rc-34b plus the header chips, the composer stack and wrapping)
+
+Image from `a399f7ebde`. New spec `95-header-composer` (one letibot chat with a folded card, a
+status line at 424k of 524k and a message of long paths): 19/19 at the eight viewports, 844x390 and
+900x1000 in both themes, and 900x1000 with the sidebar open. On the same image the 90-reflow rows
+the change touches (`header`, `dock-1-card`, `dock-12-options`, `dock-12-options-island`,
+`dock-long-seat`, `dock-collapsed`, `dock-advice`, `island-banner`, `notice-boxes`,
+`session-chips-failed`) are 160/162. The two reds are `header` at 320x640, the 32px title known red
+since rc-34a. A first image put the card dock inside the message column without telling the dock's
+height cap, which then missed the status line and the composer: `dock-12-options`, `dock-advice`
+and `island-banner` ran under the header on phones. The cap now measures the wrapper's siblings.

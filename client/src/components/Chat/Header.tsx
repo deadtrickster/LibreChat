@@ -9,6 +9,7 @@ import {
   Constants,
   PermissionTypes,
   Permissions,
+  LETIBOT_ENDPOINT,
   isForcedTemporaryRetention,
 } from 'librechat-data-provider';
 import { OpenSidebar, PresetsMenu, NewChat, HeaderMenu } from './Menus';
@@ -73,9 +74,9 @@ const SELECTOR_WIDTH = {
   wide: 'max-w-[11rem] @4xl:max-w-[13rem] @5xl:max-w-[16rem] @7xl:max-w-xs',
 } as const;
 
-/** The session chips (drawer, model, mode, priority) take their own width while the bar has room,
- *  and give way with the title when it has not; none may shrink to a bare chevron. */
-const CHIPS_WIDTH = 'shrink [&>button]:min-w-[4rem]';
+/** In a letibot session the chips take the row's spare width, and the title keeps a bounded share:
+ *  what does not fit goes into the chips' more menu instead of every chip cut to a letter. */
+const SESSION_TITLE = 'flex-none max-w-[12rem] @5xl:max-w-[16rem]';
 
 /** Keep one DOM order while sharing the sidebar's scaled drawer breakpoint. */
 function Header({
@@ -112,21 +113,9 @@ function Header({
   const isNewChat = routeConversationId == null || routeConversationId === Constants.NEW_CONVO;
   /** The context conversation can still be the previous chat for a render, so it counts only
    *  once it is the routed one. Only a code conversation can have a pull request. */
-  const { conversation, getMessages, latestMessageId } = useChatContext();
-  const acknowledgedId = conversation?.conversationId;
-  // The first reply can finish before the router adopts its acknowledged conversation.
-  // Keep the same Session mounted while the visible /new cache still belongs to that chat.
-  const firstReplyConversationId =
-    isNewChat &&
-    latestMessageId != null &&
-    hasConcreteConversationId(acknowledgedId) &&
-    getMessages()?.some(
-      (message) =>
-        message.messageId === latestMessageId && message.conversationId === acknowledgedId,
-    )
-      ? acknowledgedId
-      : undefined;
-  const sessionConversationId = isNewChat ? firstReplyConversationId : routeConversationId;
+  const { conversation } = useChatContext();
+  const endpoint: string | null | undefined = conversation?.endpoint;
+  const isLetibotSession = endpoint === LETIBOT_ENDPOINT && !!conversation?.model && !readOnly;
   const showPullRequest =
     !isNewChat &&
     parentConversationId == null &&
@@ -219,14 +208,20 @@ function Header({
           </div>
         )}
         {!isNewChat && parentConversationId == null && routeConversationId && (
-          <ConversationTitle conversationId={routeConversationId} twoLines={compact} />
+          <ConversationTitle
+            conversationId={routeConversationId}
+            className={isLetibotSession && !compact ? SESSION_TITLE : undefined}
+          />
         )}
         {/* What the letibot session actually runs. Its own control, because LibreChat's model
             picker beside it names the session, not the LLM or the mode behind it. */}
         {!readOnly && (
           <div
             data-testid="header-session-chips"
-            className={cn('flex min-w-0 items-center gap-2', compact ? 'shrink-0' : CHIPS_WIDTH)}
+            className={cn(
+              'flex min-w-0 items-center',
+              isLetibotSession && !compact ? 'flex-[1_1_0%]' : 'shrink-0',
+            )}
           >
             <LetibotSessionChips
               endpoint={conversation?.endpoint}
