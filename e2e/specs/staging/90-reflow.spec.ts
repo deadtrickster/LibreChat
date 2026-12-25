@@ -1211,15 +1211,20 @@ async function arrangeChatsProjects(page: Page) {
   if (isDrawerWidth(page)) {
     await page.getByTestId('header-open-sidebar-button').click();
   } else {
-    /* A short landscape screen starts with the panel folded while Chats stays the pressed
-       panel, so the section's visibility decides, not aria-pressed. */
+    /* A short landscape screen starts with the panel folded to a sliver while Chats stays
+       the pressed panel, so a head project row's width decides, not aria-pressed. */
     const chats = page.getByTestId('nav-rail').getByTestId('nav-panel-conversations');
-    await chatsProjectsSurface(page)
-      .waitFor({ timeout: 3_000 })
-      .catch(() => {});
-    if (!(await chatsProjectsSurface(page).isVisible())) {
-      await chats.click();
-    }
+    const firstRow = page.getByTestId('sidebar-letibot-project').first();
+    await expect(firstRow).toBeAttached({ timeout: 15_000 });
+    await expect(async () => {
+      const box = await firstRow.boundingBox();
+      if (!box || box.width < 100) {
+        await chats.click();
+      }
+      await expect(
+        page.getByTestId('sidebar-letibot-project').filter({ visible: true }),
+      ).toHaveCount(HEAD_PROJECTS.length, { timeout: 3_000 });
+    }).toPass({ timeout: 20_000 });
   }
   const rows = page.getByTestId('sidebar-letibot-project').filter({ visible: true });
   await expect(rows).toHaveCount(HEAD_PROJECTS.length, { timeout: 15_000 });
