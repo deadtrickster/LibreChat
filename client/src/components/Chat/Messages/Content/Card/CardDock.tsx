@@ -58,12 +58,20 @@ function useDockMaxHeight(
   const [maxHeight, setMaxHeight] = useState<number | undefined>(undefined);
   useLayoutEffect(() => {
     const dock = ref.current;
-    const column = dock?.parentElement;
+    /* The dock stands on the message column's edges inside its own wrapper: the wrapper is the
+       item of the composer's column, and its siblings are the rest of that column. */
+    const holder =
+      dock?.parentElement?.dataset.testid === 'letibot-message-column' ? dock.parentElement : dock;
+    const column = holder?.parentElement;
     const form = column?.parentElement?.parentElement;
-    if (!shown || !dock || !column || !form) {
+    if (!shown || !dock || !holder || !column || !form) {
       return;
     }
-    const siblings = () => Array.from(column.children).filter((el) => el !== dock) as HTMLElement[];
+    const siblings = () =>
+      [
+        ...Array.from(column.children).filter((el) => el !== holder),
+        ...(holder === dock ? [] : Array.from(holder.children).filter((el) => el !== dock)),
+      ] as HTMLElement[];
     /* A computed margin is `''` where the box model is not laid out (jsdom, a detached node). */
     const px = (value: string): number => {
       const parsed = parseFloat(value);
@@ -491,14 +499,14 @@ export default function CardDock({
           data-testid="card-dock"
           data-collapsed="true"
           data-count={cards.length}
-          className="mb-2"
+          className="mb-1.5"
         >
           <button
             type="button"
             data-testid="card-expand"
             aria-label={localize('com_ui_card_expand', { cards: pillLabel(cards.length) })}
             onClick={expand}
-            className="border-border-medium bg-surface-secondary hover:bg-surface-tertiary text-text-primary flex min-h-10 w-full min-w-0 items-center gap-2 rounded-2xl border px-3 py-1.5 text-xs shadow-sm md:[@media(pointer:fine)]:min-h-0"
+            className="border-border-medium bg-surface-secondary hover:bg-surface-tertiary text-text-primary flex min-h-10 w-full min-w-0 items-center gap-2 rounded-2xl border px-3 py-1 text-xs shadow-sm md:[@media(pointer:fine)]:min-h-0"
           >
             <span
               className="bg-status-warning inline-block h-2 w-2 shrink-0 rounded-full"
