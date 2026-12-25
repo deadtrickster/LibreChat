@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useCallback } from 'react';
-import { Skeleton, TooltipAnchor } from '@librechat/client';
+import { Skeleton, TooltipAnchor, useMediaQuery } from '@librechat/client';
 import { useQueryClient } from '@tanstack/react-query';
 import {
   LETIBOT_ENDPOINT,
@@ -14,7 +14,7 @@ import {
   renderSearchResults,
   renderCustomGroups,
 } from './components';
-import { projectHandle } from '~/data-provider/Letibot/projects';
+import { projectHandle, sessionTitle } from '~/data-provider/Letibot/projects';
 import { ModelSelectorProvider, useModelSelectorContext } from './ModelSelectorContext';
 import { useShortcutAriaKey, useShortcutHint } from '~/hooks/useKeyboardShortcuts';
 import { ModelSelectorChatProvider, useModelSelectorChatContext } from './ModelSelectorChatContext';
@@ -127,6 +127,13 @@ function ModelSelectorContent() {
   ) {
     displayValue = projectHandle(displayValue, letibotProjects.byModel[displayValue]);
   }
+  /* A phone header has room for the session title only: the project and box stay in the tooltip
+     and the menu. */
+  const narrow = useMediaQuery('(max-width: 767px)');
+  const fullValue = displayValue;
+  if (narrow && letibotProjects != null && selectedEndpoint === letibotProjects.endpoint) {
+    displayValue = sessionTitle(displayValue);
+  }
 
   const trigger = (
     <TooltipAnchor
@@ -152,7 +159,12 @@ function ModelSelectorContent() {
               className="h-3.5 w-20 shrink-0 rounded"
             />
           ) : (
-            <span className="truncate text-start">{displayValue}</span>
+            <span
+              className="truncate text-start"
+              title={fullValue !== displayValue ? fullValue : undefined}
+            >
+              {displayValue}
+            </span>
           )}
         </button>
       }

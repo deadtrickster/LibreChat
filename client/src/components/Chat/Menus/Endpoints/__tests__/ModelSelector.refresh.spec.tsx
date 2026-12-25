@@ -11,6 +11,7 @@ jest.mock('librechat-data-provider', () => {
 
 jest.mock('@librechat/client', () => ({
   TooltipAnchor: ({ render: element }: { render: React.ReactNode }) => element,
+  useMediaQuery: () => false,
 }));
 
 jest.mock('~/hooks', () => ({

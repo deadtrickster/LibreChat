@@ -6,6 +6,7 @@ import ModelSelector from '../ModelSelector';
 jest.mock('@librechat/client', () => ({
   TooltipAnchor: ({ render: element }: { render: React.ReactNode }) => element,
   Skeleton: (props: Record<string, unknown>) => <span {...props} />,
+  useMediaQuery: () => false,
 }));
 
 jest.mock('~/hooks', () => ({
