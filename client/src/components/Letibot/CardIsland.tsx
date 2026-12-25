@@ -1,10 +1,13 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
+import { useRecoilValue } from 'recoil';
 import { useAtom, useAtomValue } from 'jotai';
 import type { LetibotOpenConversation } from 'librechat-data-provider';
 import { letibotDockModelAtom, letibotIslandDismissedAtom, letibotOpenCardsAtom } from './state';
 import { setLetibotCardsHidden } from './storage';
+import useDrawerViewport from '~/hooks/Nav/useDrawerViewport';
 import { cn } from '~/utils';
+import store from '~/store';
 
 /** The chat header's height (`h-[3.25rem]`) and the pill's gap under it (`top-[3.5rem]`), in rem. */
 const HEADER_REM = 3.25;
@@ -118,11 +121,15 @@ export function islandTargetOf(
 /**
  * A small pill when cards wait in a conversation other than the one on screen and its dock does
  * not list them. Clicking opens that conversation with its dock shown; dismissing holds until a new
- * card arrives there. Only on a chat: over another page it covered the page's first line.
+ * card arrives there. Only on a chat: over another page it covered the page's first line. Not over a
+ * phone's open drawer either: its band covered the panel's first row, and the row's badge says a
+ * card waits.
  */
 export default function LetibotCardIsland() {
   const { conversations } = useAtomValue(letibotOpenCardsAtom);
   const listedModel = useAtomValue(letibotDockModelAtom);
+  const navOpen = useRecoilValue(store.sidebarExpanded);
+  const isSmallScreen = useDrawerViewport();
   const location = useLocation();
   const navigate = useNavigate();
   const [dismissed, setDismissed] = useAtom(letibotIslandDismissedAtom);
@@ -130,8 +137,11 @@ export default function LetibotCardIsland() {
   const bandRef = useRef<HTMLDivElement>(null);
 
   const current = conversationIdFromPath(location.pathname);
+  const drawerOpen = navOpen === true && isSmallScreen;
   const target =
-    current == null ? undefined : islandTargetOf(conversations, current, dismissed, listedModel);
+    current == null || drawerOpen
+      ? undefined
+      : islandTargetOf(conversations, current, dismissed, listedModel);
   const onPane = target != null && box != null;
 
   /* The transcript starts below the band (`--card-island-h`), so its first lines are never under it. */

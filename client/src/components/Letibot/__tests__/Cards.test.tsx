@@ -7,8 +7,15 @@ import type { LetibotOpenCards } from 'librechat-data-provider';
 
 const mockGet = jest.fn();
 const mockEvents = jest.fn();
+/** What the island reads of the navigation: whether the drawer is open, and whether it is one. */
+const mockNav = { open: false, drawer: false };
 
 jest.mock('~/hooks/Letibot/useLetibotCardEvents', () => (enabled: boolean) => mockEvents(enabled));
+jest.mock('recoil', () => ({
+  ...jest.requireActual('recoil'),
+  useRecoilValue: () => mockNav.open,
+}));
+jest.mock('~/hooks/Nav/useDrawerViewport', () => () => mockNav.drawer);
 
 jest.mock('librechat-data-provider', () => {
   const actual = jest.requireActual('librechat-data-provider');
@@ -80,6 +87,8 @@ function renderRoute(
 beforeEach(() => {
   localStorage.clear();
   mockGet.mockResolvedValue({ total: 0, conversations: [] });
+  mockNav.open = false;
+  mockNav.drawer = false;
 });
 
 test('a sidebar row shows the open-card count of its conversation', () => {
@@ -149,6 +158,17 @@ test('the dock and the island agree on the target: not the chat on screen, not a
   // too: over it the island would name a card that is already on screen.
   expect(islandTargetOf(both, 'c-notes', [], 'artifacts@host')).toBeUndefined();
   expect(islandTargetOf(both, 'c-notes', [], 'another@host')).toBe(artifacts);
+});
+
+test("no island over the phone's open drawer, whose first row its band covered", async () => {
+  mockNav.open = true;
+  mockNav.drawer = true;
+  renderRoute('/c/other', <LetibotCardIsland />, WAITING);
+  expect(screen.queryByTestId('card-island')).toBeNull();
+
+  mockNav.open = false;
+  renderRoute('/c/other', <LetibotCardIsland />, WAITING);
+  expect(await screen.findByTestId('card-island')).toHaveTextContent('2 cards in artifacts');
 });
 
 test('no island over a page that is not a chat', () => {
