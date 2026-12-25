@@ -125,6 +125,12 @@ for (const viewport of VIEWPORTS) {
       await expect(page.getByTestId('image-select-editor')).toBeVisible();
       await tap(page.getByTestId('image-tool-wand'));
       await expect(page.getByTestId('image-tolerance')).toBeVisible();
+      /* The local edge-aware fill alone: the smart wand's object mask is spec 104's. */
+      const smart = page.getByTestId('image-wand-smart');
+      if ((await smart.count()) > 0 && (await smart.getAttribute('aria-pressed')) === 'true') {
+        await tap(smart);
+        await expect(smart).toHaveAttribute('aria-pressed', 'false');
+      }
 
       /* The toolbar fits: nothing scrolls sideways and every control is on screen. */
       const toolbar = page.getByTestId('image-select-toolbar');
