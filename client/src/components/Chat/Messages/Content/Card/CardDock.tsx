@@ -15,6 +15,7 @@ import { useLocalize } from '~/hooks';
 import {
   isLetibotCardsCollapsed,
   isLetibotCardsHidden,
+  forgetLetibotCardsCollapsed,
   setLetibotCardsCollapsed,
   setLetibotCardsHidden,
 } from '~/components/Letibot/storage';
@@ -41,6 +42,20 @@ const HEADER_GAP_PX = 4;
 const MIN_DOCK_HEIGHT_PX = 72;
 /** Between the island's pill and a dock that starts under it. */
 const ISLAND_GAP_PX = 8;
+
+/** A phone, or a phone held sideways: the dock starts folded so the transcript keeps the room. */
+const SHORT_SCREEN = '(max-width: 480px), (max-height: 500px)';
+
+export function foldsByDefault(): boolean {
+  try {
+    return window.matchMedia?.(SHORT_SCREEN).matches ?? false;
+  } catch {
+    return false;
+  }
+}
+
+const startsCollapsed = (conversationId?: string | null): boolean =>
+  conversationId ? isLetibotCardsCollapsed(conversationId, foldsByDefault()) : false;
 
 /**
  * The height the dock may take: the viewport less the header, the island when cards wait in
@@ -224,9 +239,11 @@ export default function CardDock({
   const localize = useLocalize();
   const [request, clearRequest] = useAtom(cardRequestAtom);
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
-  const [hidden, setHidden] = useState(false);
+  const [hidden, setHidden] = useState(() =>
+    conversationId ? isLetibotCardsHidden(conversationId) : false,
+  );
   /* Folded to one line rather than put away: the cards still wait, and the line says so. */
-  const [collapsed, setCollapsed] = useState(false);
+  const [collapsed, setCollapsed] = useState(() => startsCollapsed(conversationId));
   const [error, setError] = useState('');
   const [sending, setSending] = useState(false);
   /* Kept here, above the card, so a fold or a card switch unmounts no decision. */
@@ -252,7 +269,8 @@ export default function CardDock({
 
   const usable = active && cards.length >= 0;
 
-  useEffect(() => {
+  /* Before paint, so a chat switched to never draws the last chat's fold for a frame. */
+  useLayoutEffect(() => {
     setSelectedKey(null);
     setError('');
     setSending(false);
@@ -262,7 +280,7 @@ export default function CardDock({
     setRemembered(null);
     setUndo('idle');
     setHidden(conversationId ? isLetibotCardsHidden(conversationId) : false);
-    setCollapsed(conversationId ? isLetibotCardsCollapsed(conversationId) : false);
+    setCollapsed(startsCollapsed(conversationId));
   }, [conversationId]);
 
   /* A card line clicked in a message: the list is read afresh from its source, then the card is
@@ -299,8 +317,9 @@ export default function CardDock({
     setSelectedKey(cardKeyOf(entry));
     setLetibotCardsHidden(conversationId, false);
     setHidden(false);
-    /* A clicked card line is a request to read that card, so a folded dock opens for it. */
-    setLetibotCardsCollapsed(conversationId, false);
+    /* A clicked card line is a request to read that card, so a folded dock opens for it, this
+     * once: the next visit folds again where the screen is short. */
+    forgetLetibotCardsCollapsed(conversationId);
     setCollapsed(false);
     focusWhenShown.current = true;
     clearRequest(null);
@@ -445,7 +464,7 @@ export default function CardDock({
   const hide = () => {
     if (conversationId) {
       setLetibotCardsHidden(conversationId, true);
-      setLetibotCardsCollapsed(conversationId, false);
+      forgetLetibotCardsCollapsed(conversationId);
     }
     setHidden(true);
     setCollapsed(false);
@@ -498,6 +517,7 @@ export default function CardDock({
           }
           data-testid="card-dock"
           data-collapsed="true"
+          data-req-id={current.card.decision.id || undefined}
           data-count={cards.length}
           className="mb-1.5"
         >

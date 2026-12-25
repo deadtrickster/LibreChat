@@ -2,7 +2,15 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { expect, request as pwRequest, test } from '@playwright/test';
 import type { APIRequestContext, Locator, Page, TestInfo } from '@playwright/test';
-import { MOCK_URL, conversationId, open, openChat, send, waitForAnswer } from './helpers';
+import {
+  MOCK_URL,
+  conversationId,
+  open,
+  openChat,
+  send,
+  waitForAnswer,
+  unfoldDock,
+} from './helpers';
 
 /**
  * The second half of the session chips: the permission points are read from head-api with the
@@ -148,7 +156,7 @@ test('the permission points come from head-api with what each one lets through',
     .poll(() => sessionCalls(mock, 'mode', mark), { message: 'the second change reached head-api' })
     .toHaveLength(2);
   const dock = page.getByTestId('card-dock');
-  await expect(dock).toBeVisible();
+  await unfoldDock(page);
   await expect(dock).toHaveAttribute('data-req-id', CONSENT);
   await expect(page.getByTestId('letibot-mode-chip')).toHaveText('Writes allowed');
   expect(await answersOf(mock)).toEqual([]);

@@ -1,6 +1,6 @@
 import { expect, request as pwRequest, test } from '@playwright/test';
 import type { APIRequestContext, Browser, Locator, Page } from '@playwright/test';
-import { apiAs, close, MOCK_URL, PASSWORD, send, startChat, USERS } from './helpers';
+import { apiAs, close, MOCK_URL, PASSWORD, send, startChat, USERS, unfoldDock } from './helpers';
 import type { Session } from './helpers';
 import { checkReflow, shoot } from './reflow';
 
@@ -60,7 +60,7 @@ const dock = (page: Page) => page.getByTestId('card-dock');
 
 async function openAsk(page: Page) {
   await page.goto(`/c/${askChat}`);
-  await expect(dock(page)).toBeVisible({ timeout: 30_000 });
+  await unfoldDock(page);
   await page.waitForTimeout(500);
 }
 

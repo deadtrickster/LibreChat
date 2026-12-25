@@ -484,3 +484,16 @@ export async function lengthenChat(s: Session, id: string, turns: number): Promi
   }
   return answers;
 }
+
+/**
+ * The card dock opened to its full card: a phone or a landscape phone starts it folded to one
+ * line, and one tap on that line opens it.
+ */
+export async function unfoldDock(page: Page, timeout = 30_000) {
+  const dock = page.getByTestId('card-dock');
+  await expect(dock).toBeVisible({ timeout });
+  if ((await dock.getAttribute('data-collapsed')) === 'true') {
+    await page.getByTestId('card-expand').click();
+    await expect(dock).not.toHaveAttribute('data-collapsed', 'true');
+  }
+}

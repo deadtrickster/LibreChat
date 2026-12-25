@@ -11,6 +11,7 @@ import {
   openChat,
   send,
   waitForAnswer,
+  unfoldDock,
 } from './helpers';
 
 /**
@@ -124,7 +125,7 @@ test('a board question waits in the dock, not in a message, and is answered by i
 
   // (a) The dock lists both cards; the board question lives only in the dock, not in a message.
   const dock = page.getByTestId('card-dock');
-  await expect(dock).toBeVisible();
+  await unfoldDock(page);
   await expect(page.getByTestId('card-count')).toHaveText('1 of 2');
   await expect(dock).toHaveAttribute('data-req-id', BOARD.req_id);
   const marker = page.getByTestId('card-board');
