@@ -1076,14 +1076,22 @@ async function seedHeadProjects(mock: APIRequestContext) {
   expect(seeded.ok(), `seed projects: ${seeded.status()}`).toBeTruthy();
 }
 
+const chatsProjectsSurface = (page: Page) =>
+  page.getByTestId('sidebar-projects-section').filter({ visible: true });
+
 /** The Chats panel with its Projects section: the drawer on a phone, the rail's Chats elsewhere. */
 async function arrangeChatsProjects(page: Page) {
   await page.evaluate(() => sessionStorage.removeItem('letibot:open-project'));
   if (isDrawerWidth(page)) {
     await page.getByTestId('header-open-sidebar-button').click();
   } else {
+    /* A short landscape screen starts with the panel folded while Chats stays the pressed
+       panel, so the section's visibility decides, not aria-pressed. */
     const chats = page.getByTestId('nav-rail').getByTestId('nav-panel-conversations');
-    if ((await chats.getAttribute('aria-pressed')) !== 'true') {
+    await chatsProjectsSurface(page)
+      .waitFor({ timeout: 3_000 })
+      .catch(() => {});
+    if (!(await chatsProjectsSurface(page).isVisible())) {
       await chats.click();
     }
   }
@@ -1091,9 +1099,6 @@ async function arrangeChatsProjects(page: Page) {
   await expect(rows).toHaveCount(HEAD_PROJECTS.length, { timeout: 15_000 });
   await page.mouse.move(page.viewportSize()!.width - 1, page.viewportSize()!.height - 1);
 }
-
-const chatsProjectsSurface = (page: Page) =>
-  page.getByTestId('sidebar-projects-section').filter({ visible: true });
 
 /** The coordinator's seats as the Boards panel shows them: two seats, a long row and a long DM. */
 const BOARD_SEAT = 'box2/cc-2e4a9c1b-8f3d-4a11-9b2c-0123456789ab';
