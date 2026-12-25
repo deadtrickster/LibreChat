@@ -34,3 +34,5 @@ export * from './lanes';
 export * from './activity';
 export * from './code';
 export * from './media';
+export { StreamPacer, fenceSafeCut, DEFAULT_PACER_CONFIG } from './stream/pacer';
+export type { PacerConfig } from './stream/pacer';
