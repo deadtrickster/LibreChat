@@ -307,7 +307,11 @@ type Seats = {
   navLong: string;
   mixedTurn: string;
   notes: string;
+  oldParts: string;
 };
+
+/** The old-format chat `seed-old-letibot.sh` writes: every fence raw in the text, read as parts. */
+const OLD_PARTS_CHAT = '6f1d3e1a-5c3b-4a51-9a3e-0000000000a4';
 
 const header = (page: Page) => page.locator('[data-chat-pane-portal="0"] > div').first();
 const composer = (page: Page) => page.getByTestId('composer-surface').first();
@@ -2184,6 +2188,27 @@ const FEATURES: Feature[] = [
     allowEllipsis: (page) => [page.getByTestId('file-diff-dir')],
   },
   {
+    // An old reply stored with its fences raw: the read hands over a tool row, a notice, the file
+    // list and a card line, drawn by the same parts a live turn uses.
+    id: 'old-parts-turn',
+    chat: 'oldParts',
+    live: true,
+    cards: {},
+    surface: (page) =>
+      page.getByTestId('message-body').filter({ has: page.getByTestId('file-changes') }),
+    layers: chatLayers,
+    allowEllipsis: (page) => [page.getByTestId('file-diff-dir')],
+  },
+  {
+    // A card saved before cards were fences: the same card line, rebuilt on read.
+    id: 'old-parts-legacy-card',
+    chat: 'oldParts',
+    live: true,
+    cards: {},
+    surface: (page) => page.getByTestId('message-body').filter({ hasText: 'Before the deploy.' }),
+    layers: chatLayers,
+  },
+  {
     // The harness's notes in a recovered turn: quiet lines with a chip, not the answer's prose.
     id: 'transcript-notes',
     chat: 'notes',
@@ -3575,7 +3600,7 @@ test.beforeAll(async ({ browser }) => {
   const existing: APIResponse[] = saved
     ? await Promise.all(Object.values(saved).map((id) => api.get(`/api/convos/${id}`)))
     : [];
-  if (saved && existing.length === 43 && existing.every((res) => res.ok())) {
+  if (saved && existing.length === 44 && existing.every((res) => res.ok())) {
     seats = saved;
     return;
   }
@@ -3888,6 +3913,8 @@ test.beforeAll(async ({ browser }) => {
     s.page.locator('[data-note="true"], [data-testid="background-group"]').first(),
   ).toBeVisible({ timeout: 30_000 });
   await mock.post('/_mock/head/history', { data: { [DEFAULT_SEATS[0]]: [] } });
+
+  made.oldParts = OLD_PARTS_CHAT;
 
   await seed(mock, {});
   seats = made as Seats;

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Seed a letibot chat for Alex stored the way rc-31 stored a turn: the head's fences and their
-# readable fallbacks raw in the message text, no content parts. The read path has to map it.
+# Seed letibot chats for Alex stored the way rc-31 stored a turn: the head's fences and their
+# readable fallbacks raw in the message text, no content parts. The read path has to map them.
 set -euo pipefail
 
 # shellcheck source=e2e/staging/lib.sh
@@ -46,5 +46,73 @@ const ids = [];
 ids.push(db.messages.insertOne({ ...base, messageId: ask, parentMessageId: '00000000-0000-0000-0000-000000000000', sender: 'User', text: '1', isCreatedByUser: true }).insertedId);
 ids.push(db.messages.insertOne({ ...base, messageId: reply, parentMessageId: ask, sender: 'e2e-session@staging', text, isCreatedByUser: false, createdAt: new Date(at.getTime() + 1000), updatedAt: new Date(at.getTime() + 1000) }).insertedId);
 db.conversations.insertOne({ conversationId: convo, user: uid, title: 'old letibot e2e', endpoint: 'letibot', model: 'e2e-session@staging', messages: ids, isArchived: false, createdAt: at, updatedAt: at });
+
+// A second old chat with every other fence the head writes, a card saved before cards were
+// fences, and a stopped turn: the read hands all of it over as parts.
+const parts = '6f1d3e1a-5c3b-4a51-9a3e-0000000000a4';
+const block = (tag, body, fallback) => {
+  const lines = ['```letibot-' + tag, JSON.stringify(body), '```'];
+  if (fallback) lines.push('<!-- letibot:fallback:start -->', fallback, '<!-- letibot:fallback:end -->');
+  return lines.join('\n');
+};
+const question = {
+  version: 1,
+  kind: 'question',
+  title: 'The session asks a question',
+  body: 'Which database should the migration target?',
+  because: 'the schema depends on it',
+  target: '',
+  options: [
+    { number: 1, label: 'postgres', option_id: null, kind: 'choice', disabled: false },
+    { number: 2, label: 'sqlite', option_id: null, kind: 'choice', disabled: false },
+  ],
+  options_note: '',
+  reply: true,
+  free_text: true,
+  settled: false,
+  note: '',
+};
+const replies = [
+  [
+    'Looking at the migration first.',
+    block('tool', { ...fence, id: 'call_old_parts' }, '> read: notes.txt - ok, 1| 412 passed'),
+    block('notice', { version: 1, level: 'warn', code: 'provider_stall', text: 'The provider did not answer for 90 s; the session waited.', model: 'e2e-session@staging', since_ms: 0 }),
+    'I changed two files.',
+    block('files', { version: 1, files: [{ path: 'db/migrate/0042_add_index.sql', added: 12, removed: 0, created: true }, { path: 'src/store.rs', added: 3, removed: 1, created: false }] }, 'Files changed: `db/migrate/0042_add_index.sql` (+12 -0), `src/store.rs` (+3 -1)'),
+    block('card', question, '**The session asks a question**\nWhich database should the migration target?\n1. postgres\n2. sqlite'),
+  ].join('\n'),
+  [
+    'Before the deploy.',
+    '**The session needs permission**',
+    'run the migration on the staging database',
+    '`psql -f db/migrate/0042_add_index.sql`',
+    '1. Allow once',
+    '2. Allow always _(shown; only answerable from a TUI head)_',
+    '3. Deny',
+    '',
+    'Reply with an option number.',
+  ].join('\n'),
+  'Half a reply before the stop.\n_Stopped._',
+  [
+    'Going with the answer.',
+    block('card', { ...question, settled: true, note: 'answered in this chat', answer: 'postgres' }, '**The session asks a question**\nWhich database should the migration target?\n_(answered in this chat)_'),
+  ].join('\n'),
+];
+const pbase = { ...base, conversationId: parts };
+db.messages.deleteMany({ conversationId: parts });
+db.conversations.deleteMany({ conversationId: parts });
+const pids = [];
+let parent = '00000000-0000-0000-0000-000000000000';
+replies.forEach((text, n) => {
+  const t = new Date(at.getTime() + n * 2000);
+  const askId = `6f1d3e1a-5c3b-4a51-9a3e-00000000${String(n).padStart(2, '0')}b4`;
+  const replyId = `6f1d3e1a-5c3b-4a51-9a3e-00000000${String(n).padStart(2, '0')}c4`;
+  pids.push(db.messages.insertOne({ ...pbase, messageId: askId, parentMessageId: parent, sender: 'User', text: String(n + 1), isCreatedByUser: true, createdAt: t, updatedAt: t }).insertedId);
+  const later = new Date(t.getTime() + 1000);
+  const metadata = n === 1 ? { metadata: { letibotReqId: 'req-old-legacy' } } : {};
+  pids.push(db.messages.insertOne({ ...pbase, messageId: replyId, parentMessageId: askId, sender: 'e2e-session@staging', text, isCreatedByUser: false, ...metadata, createdAt: later, updatedAt: later }).insertedId);
+  parent = replyId;
+});
+db.conversations.insertOne({ conversationId: parts, user: uid, title: 'old letibot parts e2e', endpoint: 'letibot', model: 'e2e-session@staging', messages: pids, isArchived: false, createdAt: at, updatedAt: at });
 JS
-log "old-format letibot chat seeded"
+log "old-format letibot chats seeded"
