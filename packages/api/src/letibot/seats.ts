@@ -639,6 +639,26 @@ export async function postLetibotSeatMessage(
     logger.warn('[letibot] head-api accepted a seat DM without a seq');
     return failure(502, 'head_error', 'letibot head-api accepted the line without a seq');
   }
+  // A seq is success only once the thread holds it as the operator's line with these words: a
+  // replayed request id answers an older seq for a line never written.
+  const back: LetibotHeadAnswer | null = await headCall(
+    deps,
+    target.apiKey,
+    `${seatStem(target.baseURL, request.seatId)}/messages?since=${Math.max(0, seq - 1)}`,
+    { method: 'GET' },
+  );
+  const line =
+    back !== null && back.status === 200
+      ? parseMessages(back.data).messages.find((m) => m.seq === seq)
+      : undefined;
+  if (line == null || line.author !== 'operator' || !line.text.trim().startsWith(text.trim())) {
+    logger.warn(`[letibot] seat DM answered #${seq} for a line the thread does not hold`);
+    return failure(
+      502,
+      'room_unconfirmed',
+      `the room answered #${seq}, which is not this line: it was not said`,
+    );
+  }
   return { ok: true, seq };
 }
 

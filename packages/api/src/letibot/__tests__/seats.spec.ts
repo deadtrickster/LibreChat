@@ -59,6 +59,26 @@ function head(status: number, body: unknown) {
   );
 }
 
+/** A DM head-api answers with `seq`, then the thread read back holding the operator's `text`. */
+function said(seq: number, text: string) {
+  fetchImpl
+    .mockImplementationOnce(() =>
+      Promise.resolve({ status: 201, json: () => Promise.resolve({ seq }) }),
+    )
+    .mockImplementationOnce(() =>
+      Promise.resolve({
+        status: 200,
+        json: () =>
+          Promise.resolve({
+            messages: [
+              { seq, ts: 1, author: 'operator', kind: 'operator', to: null, thread: null, text },
+            ],
+            last_seq: seq,
+          }),
+      }),
+    );
+}
+
 const calledUrl = (call = 0) => fetchImpl.mock.calls[call][0] as string;
 const calledInit = (call = 0) => fetchImpl.mock.calls[call][1] as RequestInit;
 const sentHeaders = (call = 0) => calledInit(call).headers as Record<string, string>;
@@ -435,15 +455,23 @@ describe('GET /v1/seats/{id}/messages', () => {
 
 describe('POST /v1/seats/{id}/messages', () => {
   it('says one DM as the operator and answers the seq head-api gave it', async () => {
-    head(201, { seq: 7 });
+    said(7, 'the gate is green');
     const result = await postLetibotSeatMessage(
       deps(),
       request({ seatId: SEAT, text: 'the gate is green' }),
     );
     expect(result).toEqual({ ok: true, seq: 7 });
+    expect(calledUrl(1)).toBe(`${HEAD}/seats/${encodeURIComponent(SEAT)}/messages?since=6`);
     expect(calledUrl()).toBe(`${HEAD}/seats/${encodeURIComponent(SEAT)}/messages`);
     expect(calledInit().method).toBe('POST');
     expect(JSON.parse(calledInit().body as string)).toEqual({ text: 'the gate is green' });
+  });
+
+  it('a seq the thread holds for another line is a failure, not a sent DM', async () => {
+    said(7646, 'an earlier line');
+    await expect(
+      postLetibotSeatMessage(deps(), request({ seatId: SEAT, text: 'mjs files' })),
+    ).resolves.toMatchObject({ ok: false, status: 502, code: 'room_unconfirmed' });
   });
 
   it('refuses an empty line before asking head-api, and keeps no_seat', async () => {
