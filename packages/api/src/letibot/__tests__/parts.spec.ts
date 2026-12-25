@@ -747,7 +747,7 @@ describe('media', () => {
       ContentTypes.TOOL_CALL,
       ContentTypes.MEDIA,
     ]);
-    expect(mapped.parts[1]).toEqual({ type: ContentTypes.MEDIA, media: mapped.attachments });
+    expect(mapped.parts[1]).toEqual({ type: ContentTypes.MEDIA, tool_media: mapped.attachments });
     expect(mapped.attachments).toEqual([
       expect.objectContaining({
         file_id: 'm-1',

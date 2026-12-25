@@ -243,3 +243,61 @@ export function normaliseLetibotMessages<T extends MessageLike>(
     normaliseLetibotMessage(message, { ...options, backend: 'letibot' }),
   );
 }
+
+type PromptPart = { type?: string; [key: string]: unknown };
+
+/** The line a UI part reads as to the model: what the head's own readable fallback says. */
+function promptLine(part: PromptPart): string | null {
+  if (part.type === ContentTypes.CARD) {
+    const card = (part.card ?? {}) as {
+      title?: string;
+      body?: string;
+      decision?: { status?: string; answer?: string };
+    };
+    const lines = [`**${card.title ?? ''}**`, card.body ?? ''];
+    if (card.decision?.status === 'answered' && card.decision.answer) {
+      lines.push(`_(answered: ${card.decision.answer})_`);
+    }
+    return lines.filter((line) => line.trim() !== '' && line !== '****').join('\n');
+  }
+  if (part.type === ContentTypes.NOTICE) {
+    return ((part.notice ?? {}) as { text?: string }).text ?? '';
+  }
+  if (part.type === ContentTypes.CHANGED_FILES) {
+    const files = (part.changed_files ?? []) as Array<{
+      path: string;
+      added: number;
+      removed: number;
+    }>;
+    return `Files changed: ${files.map((f) => `${f.path} (+${f.added} -${f.removed})`).join(', ')}`;
+  }
+  if (part.type === ContentTypes.MEDIA) {
+    const media = (part.tool_media ?? []) as Array<{ filename?: string }>;
+    return `media: ${media.map((item) => item.filename ?? '').join(', ')}`;
+  }
+  return null;
+}
+
+/**
+ * A letibot reply as the next turn's history sends it: its card, notice, file list and media
+ * parts are the lines the head writes for them, since a provider reads text, not UI parts.
+ * Returns whether anything changed.
+ */
+export function letibotPromptParts(message: { content?: unknown }): boolean {
+  if (!Array.isArray(message?.content)) {
+    return false;
+  }
+  let changed = false;
+  const content = (message.content as PromptPart[]).flatMap((part) => {
+    const line = part == null ? null : promptLine(part);
+    if (line == null) {
+      return [part];
+    }
+    changed = true;
+    return line.trim() === '' ? [] : [{ type: ContentTypes.TEXT, text: line }];
+  });
+  if (changed) {
+    message.content = content;
+  }
+  return changed;
+}

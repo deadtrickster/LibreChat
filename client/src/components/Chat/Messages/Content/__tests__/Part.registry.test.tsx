@@ -110,11 +110,11 @@ const PART_TYPES: [string, TMessageContentParts, string | null][] = [
     'media',
     asPart({
       type: ContentTypes.MEDIA,
-      media: [{ file_id: 'm-1', filename: 'a.png', filepath: '/m/a.png', type: 'image/png' }],
+      tool_media: [{ file_id: 'm-1', filename: 'a.png', filepath: '/m/a.png', type: 'image/png' }],
     }),
     'letibot-tool-media',
   ],
-  ['no media', asPart({ type: ContentTypes.MEDIA, media: [] }), null],
+  ['no media', asPart({ type: ContentTypes.MEDIA, tool_media: [] }), null],
   [
     'agent update',
     asPart({ type: ContentTypes.AGENT_UPDATE, [ContentTypes.AGENT_UPDATE]: { agentId: 'a' } }),

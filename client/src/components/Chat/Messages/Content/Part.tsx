@@ -683,7 +683,7 @@ const renderers: PartRenderers = {
         <LetibotFilesPart files={part.changed_files} />
       ) : null,
     [ContentTypes.MEDIA]: ({ part }) =>
-      Array.isArray(part.media) ? <LetibotMediaPart media={part.media} /> : null,
+      Array.isArray(part.tool_media) ? <LetibotMediaPart media={part.tool_media} /> : null,
     [ContentTypes.ERROR]: ({ part }) => (
       <ErrorMessage
         text={

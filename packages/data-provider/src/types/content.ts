@@ -357,7 +357,7 @@ export type ChangedFile = {
 export type TMessageContentParts =
   | CardContentPart
   | ({ type: ContentTypes.CHANGED_FILES; changed_files: ChangedFile[] } & ContentMetadata)
-  | ({ type: ContentTypes.MEDIA; media: TAttachment[] } & ContentMetadata)
+  | ({ type: ContentTypes.MEDIA; tool_media: TAttachment[] } & ContentMetadata)
   | ({
       type: ContentTypes.ERROR;
       text?: string | TextData;

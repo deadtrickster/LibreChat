@@ -192,7 +192,7 @@ type ContentDataPart =
   | { type: 'data-card'; data: DataOf<ContentTypes.CARD> }
   | { type: 'data-notice'; data: DataOf<ContentTypes.NOTICE> }
   | { type: 'data-changed-files'; data: DataOf<ContentTypes.CHANGED_FILES> }
-  | { type: 'data-media'; data: DataOf<ContentTypes.MEDIA> };
+  | { type: 'data-tool-media'; data: DataOf<ContentTypes.MEDIA> };
 
 /** A pending `ask_user_question` pause, carried whole. */
 export type UIAskUserQuestionPart = {
@@ -266,7 +266,7 @@ const dataPartTypes = {
   [ContentTypes.ERROR]: 'data-error',
   [ContentTypes.NOTICE]: 'data-notice',
   [ContentTypes.CHANGED_FILES]: 'data-changed-files',
-  [ContentTypes.MEDIA]: 'data-media',
+  [ContentTypes.MEDIA]: 'data-tool-media',
 } as const satisfies Partial<Record<ContentTypes, DataPartType>>;
 
 const contentTypesByDataPart: Record<DataPartType, keyof typeof dataPartTypes> = {
@@ -277,7 +277,7 @@ const contentTypesByDataPart: Record<DataPartType, keyof typeof dataPartTypes> =
   'data-error': ContentTypes.ERROR,
   'data-notice': ContentTypes.NOTICE,
   'data-changed-files': ContentTypes.CHANGED_FILES,
-  'data-media': ContentTypes.MEDIA,
+  'data-tool-media': ContentTypes.MEDIA,
 };
 
 const stepStart: UIStepStartPart = { type: 'step-start' };

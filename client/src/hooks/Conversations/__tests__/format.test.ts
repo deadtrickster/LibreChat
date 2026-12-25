@@ -115,7 +115,7 @@ const contentByType: Record<ContentTypes, ExportableContentPart> = {
   },
   [ContentTypes.MEDIA]: {
     type: ContentTypes.MEDIA,
-    media: [{ file_id: 'm-1', filename: 'plot.png', filepath: '/m/plot.png' } as TAttachment],
+    tool_media: [{ file_id: 'm-1', filename: 'plot.png', filepath: '/m/plot.png' } as TAttachment],
   },
 };
 

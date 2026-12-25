@@ -1691,6 +1691,9 @@ const initializeClientWithProvider = async ({
     resolveMcpServerName,
     toolTimingReplayEvents,
     letibot,
+    letibotSession: letibot
+      ? { endpoint: primaryConfig.endpoint, model: endpointOption.model_parameters?.model }
+      : null,
   });
 
   const client = new AgentClient({

@@ -921,7 +921,7 @@ function createTransform(options: LetibotMapperOptions) {
           type: 'part',
           part: {
             type: ContentTypes.MEDIA,
-            media: media.items.map((item) => mediaAttachment(item, media.call_id, options)),
+            tool_media: media.items.map((item) => mediaAttachment(item, media.call_id, options)),
           },
         });
         enterPost({ readable: true, legacy: null });
@@ -1179,8 +1179,11 @@ export function joinLetibotMedia<T extends { type?: string }>(parts: T[]): T[] {
   for (const part of parts) {
     const last = joined[joined.length - 1] as unknown as LetibotMediaPart | undefined;
     if (part?.type === ContentTypes.MEDIA && last?.type === ContentTypes.MEDIA) {
-      const media = (part as unknown as LetibotMediaPart).media;
-      joined[joined.length - 1] = { ...last, media: [...last.media, ...media] } as unknown as T;
+      const media = (part as unknown as LetibotMediaPart).tool_media;
+      joined[joined.length - 1] = {
+        ...last,
+        tool_media: [...last.tool_media, ...media],
+      } as unknown as T;
       continue;
     }
     joined.push(part);
@@ -1218,7 +1221,7 @@ export function foldLetibotEvents(events: LetibotMapperEvent[]): LetibotMapperRe
     if (part.type === ContentTypes.CHANGED_FILES) {
       changedFiles.push(...part.changed_files);
     } else if (part.type === ContentTypes.MEDIA) {
-      attachments.push(...part.media);
+      attachments.push(...part.tool_media);
     }
   }
   return { parts: joined, changedFiles, attachments };

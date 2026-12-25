@@ -146,7 +146,7 @@ export function formatMessageContent({
   }
 
   if (content.type === ContentTypes.MEDIA) {
-    const names = (content.media ?? []).map((item) => item.filename).filter(Boolean);
+    const names = (content.tool_media ?? []).map((item) => item.filename).filter(Boolean);
     if (names.length === 0) {
       return [];
     }

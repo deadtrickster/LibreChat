@@ -6,6 +6,7 @@
 import { ContentTypes, ToolCallTypes } from 'librechat-data-provider';
 import {
   LETIBOT_FENCE_MARKER,
+  letibotPromptParts,
   normaliseLetibotMessage,
   normaliseLetibotMessages,
   proseOf,
@@ -303,7 +304,9 @@ describe('old letibot messages read as parts', () => {
       text: 'the session is still working',
     });
     const normalised = read(letibot(`Working.\n\n${notice}`));
-    expect(normalised.content?.at(-1)).toMatchObject({ notice: { kind: 'turn_continues' } });
+    expect((normalised.content ?? []).slice(-1)[0]).toMatchObject({
+      notice: { kind: 'turn_continues' },
+    });
   });
 
   it('reads a files fence as the changed-file part where it stood', () => {
@@ -334,9 +337,9 @@ describe('old letibot messages read as parts', () => {
       });
     const normalised = read(letibot(`${media('m-1')}\n${media('m-2')}\nBetween.\n${media('m-3')}`));
     expect(types(normalised)).toEqual([ContentTypes.MEDIA, ContentTypes.TEXT, ContentTypes.MEDIA]);
-    const [group] = normalised.content as Array<{ media: Array<Record<string, unknown>> }>;
-    expect(group.media.map((item) => item.file_id)).toEqual(['m-1', 'm-2']);
-    expect(group.media[0]).toMatchObject({
+    const [group] = normalised.content as Array<{ tool_media: Array<Record<string, unknown>> }>;
+    expect(group.tool_media.map((item) => item.file_id)).toEqual(['m-1', 'm-2']);
+    expect(group.tool_media[0]).toMatchObject({
       toolCallId: 'call_pic',
       messageId: 'm-9',
       user: 'u-1',
@@ -448,5 +451,42 @@ describe('normaliseLetibotMessages', () => {
     expect(mapped[1]).toBe(two);
     expect(normaliseLetibotMessages(null)).toEqual([]);
     expect(normaliseLetibotMessages(undefined)).toEqual([]);
+  });
+});
+
+describe('letibotPromptParts', () => {
+  it('reads a card, a notice, a file list and media as the lines the head writes for them', () => {
+    const message = {
+      content: [
+        { type: ContentTypes.TEXT, text: 'One question.' },
+        {
+          type: ContentTypes.CARD,
+          card: {
+            title: 'The session asks a question',
+            body: 'which database?',
+            decision: { status: 'answered', answer: 'postgres' },
+          },
+        },
+        { type: ContentTypes.NOTICE, notice: { level: 'warn', text: 'Still waiting.' } },
+        {
+          type: ContentTypes.CHANGED_FILES,
+          changed_files: [{ path: 'a.ts', added: 1, removed: 0, created: true }],
+        },
+        { type: ContentTypes.MEDIA, tool_media: [{ filename: 'a.png' }] },
+      ],
+    };
+    expect(letibotPromptParts(message)).toBe(true);
+    expect(message.content).toEqual([
+      { type: ContentTypes.TEXT, text: 'One question.' },
+      {
+        type: ContentTypes.TEXT,
+        text: '**The session asks a question**\nwhich database?\n_(answered: postgres)_',
+      },
+      { type: ContentTypes.TEXT, text: 'Still waiting.' },
+      { type: ContentTypes.TEXT, text: 'Files changed: a.ts (+1 -0)' },
+      { type: ContentTypes.TEXT, text: 'media: a.png' },
+    ]);
+    const plain = { content: [{ type: ContentTypes.TEXT, text: 'x' }] };
+    expect(letibotPromptParts(plain)).toBe(false);
   });
 });

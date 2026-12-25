@@ -187,15 +187,18 @@ function answerText(answer) {
   return `picked ${picks.join(' and ')} on "${answer.prompt ?? 'card'}"${verdict}`;
 }
 
-/** Replaces card parts with text parts, for model contexts that know only text. */
+/** A persona's card: the shared card part has the same type, a decision and no choices. */
+const isPersonaCard = (p) => p?.type === CARD_PART && Array.isArray(p.card?.choices);
+
+/** Replaces persona card parts with text parts, for model contexts that know only text. */
 function withCardText(message) {
-  if (!Array.isArray(message?.content) || !message.content.some((p) => p?.type === CARD_PART)) {
+  if (!Array.isArray(message?.content) || !message.content.some(isPersonaCard)) {
     return message;
   }
   return {
     ...message,
     content: message.content.map((p) =>
-      p?.type === CARD_PART && p.card ? { type: 'text', text: cardText(p.card) } : p,
+      isPersonaCard(p) ? { type: 'text', text: cardText(p.card) } : p,
     ),
   };
 }
