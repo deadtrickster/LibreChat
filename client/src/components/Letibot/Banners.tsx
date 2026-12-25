@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Alert, Button } from '@librechat/client';
+import { Alert, Button, cn } from '@librechat/client';
 import { useQueryClient } from '@tanstack/react-query';
 import { getEndpointField } from 'librechat-data-provider';
 import { AlertTriangle, KeyRound, Megaphone, WifiOff } from 'lucide-react';
@@ -23,6 +23,7 @@ function Row({ banner, children }: { banner: TopBanner; children: React.ReactNod
       icon={false}
       data-testid="letibot-top-banner"
       data-banner={banner.id.includes('#') ? 'announce' : banner.id}
+      size="compact"
       className="mx-2 my-1"
     >
       <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">{children}</div>
@@ -148,16 +149,26 @@ export default function LetibotBanners({
         return (
           <Row key={banner.id} banner={banner}>
             <Megaphone className="size-4 shrink-0" aria-hidden="true" />
-            <div className="min-w-0 flex-1">
+            <div
+              className="min-w-0 flex-1 max-sm:cursor-pointer"
+              /* A tap unfolds a phone's folded banner, the way More unfolds the others. */
+              onClick={() => setExpanded((was) => !was)}
+            >
+              {/* On a phone a folded banner is two lines and no byline, so the chat keeps the
+                  screen; the whole line and who pinned it stay in the titles and unfold with More. */}
               <p
                 data-testid="letibot-banner-text"
-                className="text-text-primary text-sm break-words"
+                className={cn(
+                  'text-text-primary text-sm break-words',
+                  !expanded && 'max-sm:line-clamp-2',
+                )}
+                title={`${a.text}\n${meta}`}
               >
                 {a.text}
               </p>
               <p
                 data-testid="letibot-banner-meta"
-                className="text-text-secondary truncate text-xs"
+                className={cn('text-text-secondary truncate text-xs', !expanded && 'max-sm:hidden')}
                 title={meta}
               >
                 {meta}

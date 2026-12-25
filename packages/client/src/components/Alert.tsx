@@ -9,7 +9,7 @@ const alertVariants: (
     | ({
         variant?: 'info' | 'success' | 'warning' | 'error' | 'neutral' | null | undefined;
         elevation?: 'flat' | 'raised' | null | undefined;
-        size?: 'default' | 'roomy' | null | undefined;
+        size?: 'default' | 'roomy' | 'compact' | null | undefined;
       } & ClassProp)
     | undefined,
 ) => string = cva('relative flex gap-3 rounded-xl border border-border-light px-4 py-3 text-sm', {
@@ -30,6 +30,8 @@ const alertVariants: (
     size: {
       default: '',
       roomy: 'px-6 py-4',
+      /** `compact` is a status line that stands over the chat: a pinned notice, a top banner. */
+      compact: 'px-3 py-1.5',
     },
   },
   defaultVariants: {
