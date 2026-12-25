@@ -2,6 +2,9 @@
 export const MAX_TITLE_LENGTH = 200;
 export const DEFAULT_TITLE_FALLBACK = 'Untitled Conversation';
 
+/** A titler that echoes its prompt answers `Title: X`; the label is not part of the title. */
+const TITLE_LABEL = /^(?:\*\*|__)?title(?:\*\*|__)?\s*:\s*(?:\*\*|__)?\s*/i;
+
 /**
  * Sanitizes LLM-generated chat titles by removing {@link https://en.wikipedia.org/wiki/Chain-of-thought_prompting <think>}
  * reasoning blocks, normalizing whitespace, and truncating to {@link MAX_TITLE_LENGTH} characters.
@@ -19,7 +22,7 @@ export function sanitizeTitle(rawTitle: string): string {
   const thinkBlockRegex = /<think\b[^>]*>[\s\S]*?<\/think>/gi;
   const cleaned = rawTitle.replace(thinkBlockRegex, '');
   const normalized = cleaned.replace(/\s+/g, ' ');
-  const trimmed = normalized.trim();
+  const trimmed = normalized.trim().replace(TITLE_LABEL, '').trim();
 
   if (trimmed.length === 0) {
     return DEFAULT_TITLE_FALLBACK;
