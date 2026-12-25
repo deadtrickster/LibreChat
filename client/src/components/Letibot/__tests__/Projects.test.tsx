@@ -6,6 +6,7 @@ import type { LetibotProjectDetail } from '~/data-provider/Letibot/projects';
 
 const mockGet = jest.fn();
 const mockPost = jest.fn();
+const mockPut = jest.fn();
 const mockRefreshModels = jest.fn();
 const mockOpen = jest.fn();
 
@@ -17,6 +18,7 @@ jest.mock('librechat-data-provider', () => {
       ...actual.request,
       get: (...args: unknown[]) => mockGet(...args),
       post: (...args: unknown[]) => mockPost(...args),
+      put: (...args: unknown[]) => mockPut(...args),
     },
   };
 });
@@ -195,6 +197,7 @@ beforeEach(() => {
   store.set(letibotPinnedProjectsAtom, []);
   mockGet.mockReset();
   mockPost.mockReset();
+  mockPut.mockReset();
   mockOpen.mockReset();
   mockRefreshModels.mockResolvedValue(undefined);
 });
@@ -244,7 +247,7 @@ test('the page lists sessions live first with the box, CC seats as presence, roo
   expect(screen.getAllByTestId('letibot-seat-todo-row')).toHaveLength(1);
 });
 
-test('new session here: the preferred box, only the project boxes, the folder passed through', async () => {
+test('new session here: the preferred box, only the project boxes, started by project name', async () => {
   const started = { ...DETAIL.sessions_list[1], id: 's-new', model_id: 'new@box1' };
   mockPost.mockResolvedValue({ session: started });
   renderPanel();
@@ -265,7 +268,7 @@ test('new session here: the preferred box, only the project boxes, the folder pa
   await waitFor(() => expect(mockOpen).toHaveBeenCalledWith(started));
   expect(mockPost).toHaveBeenCalledWith(expect.stringContaining('/api/letibot/sessions'), {
     endpoint: 'letibot',
-    folder: '/home/alex/Projects/stroppy-rust',
+    project: 'stroppy',
     host: 'box1',
     model: 'darwin',
     mode: 'automode',
@@ -288,4 +291,203 @@ test('a refused start keeps the form and names the reason', async () => {
     'The head does not know this box.',
   );
   expect(mockOpen).not.toHaveBeenCalled();
+});
+
+async function openForm() {
+  renderPanel();
+  fireEvent.click(
+    within((await screen.findAllByTestId('letibot-project-row'))[1]).getAllByRole('button')[0],
+  );
+  fireEvent.click(await screen.findByTestId('letibot-project-new'));
+}
+
+const CHECK_OK = {
+  host: 'box1',
+  box: 'box1',
+  folder: '~/scratch/new.tool',
+  path: '/home/alex/scratch/new.tool',
+  ok: true,
+  dir: true,
+  git: true,
+  project: 'new.tool',
+  registered: false,
+  why: null,
+};
+
+function answerPosts(check: unknown, session?: unknown) {
+  mockPost.mockImplementation((url: string) => {
+    if (url.includes('/folders/check')) {
+      return check instanceof Error ? Promise.reject(check) : Promise.resolve({ check });
+    }
+    return Promise.resolve({ session });
+  });
+}
+
+test('another folder is checked on blur and the start names it by its resolved path', async () => {
+  const started = { ...DETAIL.sessions_list[1], id: 's-other', model_id: 'other@box1' };
+  answerPosts(CHECK_OK, started);
+  await openForm();
+  fireEvent.change(screen.getByTestId('letibot-project-new-box'), { target: { value: 'box1' } });
+  fireEvent.click(screen.getByTestId('letibot-project-new-where-other'));
+  const input = screen.getByTestId('letibot-project-new-other');
+  fireEvent.change(input, { target: { value: '~/scratch/new.tool' } });
+  fireEvent.blur(input);
+  const check = await screen.findByTestId('letibot-project-new-check');
+  await waitFor(() => expect(check).toHaveAttribute('data-state', 'ok'));
+  expect(check).toHaveTextContent('Found /home/alex/scratch/new.tool · git · in new.tool');
+  expect(mockPost).toHaveBeenCalledWith(expect.stringContaining('/api/letibot/folders/check'), {
+    endpoint: 'letibot',
+    host: 'box1',
+    folder: '~/scratch/new.tool',
+  });
+
+  fireEvent.click(screen.getByTestId('letibot-project-new-start'));
+  await waitFor(() => expect(mockOpen).toHaveBeenCalledWith(started));
+  expect(mockPost).toHaveBeenCalledWith(expect.stringContaining('/api/letibot/sessions'), {
+    endpoint: 'letibot',
+    folder: '/home/alex/scratch/new.tool',
+    host: 'box1',
+    model: 'darwin',
+    mode: 'automode',
+  });
+  /* The blur's check is reused: the box is asked once. */
+  expect(mockPost.mock.calls.filter(([url]) => url.includes('/folders/check'))).toHaveLength(1);
+});
+
+test('a start typed straight after the path waits for the check instead of asking twice', async () => {
+  const started = { ...DETAIL.sessions_list[1], id: 's-other', model_id: 'other@box1' };
+  answerPosts(CHECK_OK, started);
+  await openForm();
+  fireEvent.click(screen.getByTestId('letibot-project-new-where-other'));
+  const input = screen.getByTestId('letibot-project-new-other');
+  fireEvent.change(input, { target: { value: '~/scratch/new.tool' } });
+  fireEvent.blur(input);
+  fireEvent.click(screen.getByTestId('letibot-project-new-start'));
+  await waitFor(() => expect(mockOpen).toHaveBeenCalledWith(started));
+  expect(mockPost.mock.calls.filter(([url]) => url.includes('/folders/check'))).toHaveLength(1);
+});
+
+test('a missing folder says why, offers no save, and never starts', async () => {
+  answerPosts({
+    ...CHECK_OK,
+    path: '/home/alex/nope',
+    ok: false,
+    dir: false,
+    git: false,
+    project: null,
+    why: 'no directory /home/alex/nope on box2',
+  });
+  await openForm();
+  fireEvent.click(screen.getByTestId('letibot-project-new-where-other'));
+  const input = screen.getByTestId('letibot-project-new-other');
+  fireEvent.change(input, { target: { value: '~/nope' } });
+  fireEvent.click(screen.getByTestId('letibot-project-new-start'));
+  const check = await screen.findByTestId('letibot-project-new-check');
+  await waitFor(() => expect(check).toHaveAttribute('data-state', 'missing'));
+  expect(check).toHaveTextContent('no directory /home/alex/nope on box2');
+  expect(screen.queryByTestId('letibot-project-save-open')).toBeNull();
+  expect(screen.getByTestId('letibot-project-new-start')).toBeDisabled();
+  expect(mockPost.mock.calls.some(([url]) => url.endsWith('/api/letibot/sessions'))).toBe(false);
+});
+
+test('a refused check names the reason', async () => {
+  answerPosts(
+    Object.assign(new Error('400'), {
+      response: { data: { error: { code: 'invalid_request', message: 'folder is relative' } } },
+    }),
+  );
+  await openForm();
+  fireEvent.click(screen.getByTestId('letibot-project-new-where-other'));
+  const input = screen.getByTestId('letibot-project-new-other');
+  fireEvent.change(input, { target: { value: 'scratch' } });
+  fireEvent.blur(input);
+  const check = await screen.findByTestId('letibot-project-new-check');
+  await waitFor(() => expect(check).toHaveAttribute('data-state', 'failed'));
+  expect(check).toHaveTextContent('Give an absolute path, or one under ~.');
+});
+
+test('a folder in a registered project offers no save', async () => {
+  answerPosts({ ...CHECK_OK, project: 'stroppy', registered: true });
+  await openForm();
+  fireEvent.click(screen.getByTestId('letibot-project-new-where-other'));
+  const input = screen.getByTestId('letibot-project-new-other');
+  fireEvent.change(input, { target: { value: '~/Projects/stroppy-rust/sub' } });
+  fireEvent.blur(input);
+  await waitFor(() =>
+    expect(screen.getByTestId('letibot-project-new-check')).toHaveAttribute('data-state', 'ok'),
+  );
+  expect(screen.queryByTestId('letibot-project-save-open')).toBeNull();
+});
+
+test('save as project: the name prefilled from the folder, the row written, the project opened', async () => {
+  answerPosts(CHECK_OK);
+  const saved = { ...DETAIL, name: 'new-tool', registered: true };
+  mockPut.mockResolvedValue({ project: saved });
+  await openForm();
+  mockGet.mockImplementation((url: string) =>
+    Promise.resolve(
+      url.includes('/api/letibot/projects/')
+        ? { project: url.includes('new-tool') ? saved : DETAIL }
+        : { projects: [ROW, OTHER, saved] },
+    ),
+  );
+  fireEvent.change(screen.getByTestId('letibot-project-new-box'), { target: { value: 'box1' } });
+  fireEvent.click(screen.getByTestId('letibot-project-new-where-other'));
+  const input = screen.getByTestId('letibot-project-new-other');
+  fireEvent.change(input, { target: { value: '~/scratch/new.tool' } });
+  fireEvent.blur(input);
+  fireEvent.click(await screen.findByTestId('letibot-project-save-open'));
+  const name = screen.getByTestId('letibot-project-save-name') as HTMLInputElement;
+  expect(name.value).toBe('new-tool');
+
+  fireEvent.change(name, { target: { value: 'bad name' } });
+  fireEvent.click(screen.getByTestId('letibot-project-save-confirm'));
+  expect(await screen.findByTestId('letibot-project-save-error')).toHaveTextContent(
+    'Letters, digits, - and _ only, up to 64.',
+  );
+  expect(mockPut).not.toHaveBeenCalled();
+
+  fireEvent.change(name, { target: { value: 'new-tool' } });
+  fireEvent.click(screen.getByTestId('letibot-project-save-confirm'));
+  await waitFor(() => expect(getDefaultStore().get(letibotOpenProjectAtom)).toBe('new-tool'));
+  await waitFor(() =>
+    expect(mockGet).toHaveBeenCalledWith(expect.stringContaining('/api/letibot/projects?')),
+  );
+  expect(mockPut).toHaveBeenCalledWith(expect.stringContaining('/api/letibot/projects/new-tool'), {
+    endpoint: 'letibot',
+    folders: { box1: '/home/alex/scratch/new.tool' },
+  });
+});
+
+test('a refused save keeps the name and says why', async () => {
+  answerPosts(CHECK_OK);
+  mockPut.mockRejectedValue({
+    response: { data: { error: { code: 'project_exists', message: 'exists' } } },
+  });
+  await openForm();
+  fireEvent.click(screen.getByTestId('letibot-project-new-where-other'));
+  const input = screen.getByTestId('letibot-project-new-other');
+  fireEvent.change(input, { target: { value: '~/scratch/new.tool' } });
+  fireEvent.blur(input);
+  fireEvent.click(await screen.findByTestId('letibot-project-save-open'));
+  fireEvent.click(screen.getByTestId('letibot-project-save-confirm'));
+  expect(await screen.findByTestId('letibot-project-save-error')).toHaveTextContent(
+    'A project of this name exists.',
+  );
+  expect(getDefaultStore().get(letibotOpenProjectAtom)).toBe('stroppy');
+});
+
+test("head-api's unknown_folder sentence is shown as it was said", async () => {
+  mockPost.mockRejectedValue({
+    response: {
+      data: {
+        error: { code: 'unknown_folder', message: '`/srv/stroppy-rust` is not a folder on `box2`' },
+      },
+    },
+  });
+  await openForm();
+  fireEvent.click(screen.getByTestId('letibot-project-new-start'));
+  expect(await screen.findByTestId('letibot-project-new-error')).toHaveTextContent(
+    '`/srv/stroppy-rust` is not a folder on `box2`',
+  );
 });

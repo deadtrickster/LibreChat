@@ -121,9 +121,11 @@ export function useLetibotProjectQuery(endpoint: string | null | undefined, name
   });
 }
 
+/** A start in a registered project (host defaults to its first box) or in a folder on a box. */
 export type LetibotStart = {
-  folder: string;
-  host: string;
+  folder?: string;
+  project?: string;
+  host?: string;
   model?: string;
   mode?: string;
   prompt?: string;
@@ -133,8 +135,8 @@ export async function startLetibotSession(
   endpoint: string,
   start: LetibotStart,
 ): Promise<LetibotSession> {
-  const body: Record<string, string> = { endpoint, folder: start.folder, host: start.host };
-  for (const key of ['model', 'mode', 'prompt'] as const) {
+  const body: Record<string, string> = { endpoint };
+  for (const key of ['project', 'folder', 'host', 'model', 'mode', 'prompt'] as const) {
     const value = start[key];
     if (value != null && value.trim() !== '') {
       body[key] = value;
@@ -158,6 +160,75 @@ export function useStartLetibotSessionMutation(endpoint: string, project: string
         void queryClient.invalidateQueries(letibotProjectsKey(endpoint));
         void queryClient.invalidateQueries(letibotProjectKey(endpoint, project));
         void refreshEndpointModels(queryClient, endpoint);
+      },
+    },
+  );
+}
+
+/** What head-api found at a folder on a box. */
+export type LetibotFolderCheck = {
+  host: string;
+  /** The registry's name for the box. */
+  box: string;
+  folder: string;
+  /** Absolute on that box; empty when unresolvable. */
+  path: string;
+  ok: boolean;
+  dir: boolean;
+  git: boolean;
+  /** The project the path is in, registered or an auto label; empty for none. */
+  project: string;
+  registered: boolean;
+  why: string;
+};
+
+export const letibotFolderCheckUrl = () => `${apiBaseUrl()}/api/letibot/folders/check`;
+export const letibotProjectSaveUrl = (name: string) =>
+  `${apiBaseUrl()}/api/letibot/projects/${encodeURIComponent(name)}`;
+
+export async function checkLetibotFolder(
+  endpoint: string,
+  host: string,
+  folder: string,
+): Promise<LetibotFolderCheck> {
+  const response: { check: LetibotFolderCheck } = await request.post(letibotFolderCheckUrl(), {
+    endpoint,
+    host,
+    folder,
+  });
+  return response.check;
+}
+
+export type LetibotProjectSave = {
+  name: string;
+  folders: Record<string, string>;
+  prefer?: string[];
+};
+
+export async function saveLetibotProject(
+  endpoint: string,
+  save: LetibotProjectSave,
+): Promise<LetibotProjectDetail> {
+  const body: Record<string, unknown> = { endpoint, folders: save.folders };
+  if (save.prefer != null && save.prefer.length > 0) {
+    body.prefer = save.prefer;
+  }
+  const response: { project: LetibotProjectDetail } = await request.put(
+    letibotProjectSaveUrl(save.name),
+    body,
+  );
+  return response.project;
+}
+
+/** Saves a folder as a project; the list and the new project's page are read again. */
+export function useSaveLetibotProjectMutation(endpoint: string) {
+  const queryClient = useQueryClient();
+  return useMutation<LetibotProjectDetail, unknown, LetibotProjectSave>(
+    (save) => saveLetibotProject(endpoint, save),
+    {
+      onSuccess: (project) => {
+        queryClient.setQueryData(letibotProjectKey(endpoint, project.name), project);
+        void queryClient.invalidateQueries(letibotProjectsKey(endpoint));
       },
     },
   );
