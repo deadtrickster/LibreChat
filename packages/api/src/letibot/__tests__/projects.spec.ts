@@ -63,6 +63,23 @@ const ROW = {
   open_rows: 3,
   last_activity_ms: 1766412345000,
   registered: true,
+  boxes: [
+    {
+      box: 'box2',
+      folder: '~/Projects/stroppy-rust',
+      path: '/home/alex/Projects/stroppy-rust',
+      key: '9b1c0d2e3f40',
+      rank: 0,
+    },
+    {
+      box: 'box1',
+      folder: '~/Projects/stroppy-rust',
+      path: '/home/alex/Projects/stroppy-rust',
+      key: '3f2a9c1b7e44',
+      rank: 1,
+    },
+  ],
+  prefer: ['box2', 'box1'],
 };
 
 const SESSION = {
@@ -90,6 +107,7 @@ const WHO = {
   label: 'stroppy-rust',
   doing: 'reading the sweep',
   box: 'box1',
+  project_name: 'stroppy',
 };
 
 const TODO = { content: 'compare', status: 'pending', by: 'model', when: null, needs: [] };
@@ -128,6 +146,8 @@ describe('GET /v1/projects', () => {
       open_rows: 0,
       last_activity_ms: 0,
       registered: false,
+      boxes: [],
+      prefer: [],
     });
     expect(parseProject({ name: 'lake', lake: true })?.lake).toBe(true);
   });
@@ -161,9 +181,9 @@ describe('GET /v1/projects/{name}', () => {
       ...ROW,
       sessions: [SESSION],
       seats: [WHO],
-      rooms: [{ room: 'project/3f2a9c1b7e44', members: 2, last_seq: 4, unread: 1, box: 'box1' }],
-      boards: [
-        { seat: 'box1/cc-1', name: 'cc@box1', box: 'box1', rows: [TODO] },
+      rooms: [{ room: 'project/3f2a9c1b7e44', box: 'box1' }],
+      board: [
+        { seat: 'box1/cc-1', name: 'cc@box1', rows: [TODO] },
         { seat: 'x', rows: [] },
       ],
     });
@@ -178,11 +198,33 @@ describe('GET /v1/projects/{name}', () => {
     expect(result.project.sessions_list).toEqual([SESSION]);
     expect(result.project.seats_list).toEqual([WHO]);
     expect(result.project.rooms).toEqual([
-      { room: 'project/3f2a9c1b7e44', members: 2, last_seq: 4, unread: 1, box: 'box1' },
+      { room: 'project/3f2a9c1b7e44', members: 0, last_seq: 0, unread: 0, box: 'box1' },
     ]);
     expect(result.project.boards).toEqual([
-      { seat: 'box1/cc-1', name: 'cc@box1', box: 'box1', rows: [TODO] },
+      { seat: 'box1/cc-1', name: 'cc@box1', box: '', rows: [TODO] },
     ]);
+    expect(result.project.rooms_error).toBeUndefined();
+  });
+
+  it('says why seats are missing when the coordinator is down', async () => {
+    head(200, {
+      ...ROW,
+      sessions: [],
+      seats: [],
+      rooms: [],
+      board: [],
+      rooms_error: 'no coordinator',
+    });
+    const result = await fetchLetibotProject(deps(), request({ name: 'stroppy' }));
+    expect(result.ok && result.project.rooms_error).toBe('no coordinator');
+  });
+
+  it('fills the folders from the boxes when the row has none', () => {
+    const { folders: _folders, ...rest } = ROW;
+    expect(parseProject(rest)?.folders).toEqual({
+      box2: '~/Projects/stroppy-rust',
+      box1: '~/Projects/stroppy-rust',
+    });
   });
 
   it('takes a wrapped row and a board map', async () => {

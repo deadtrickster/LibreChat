@@ -7,7 +7,7 @@ import { letibotErrorCode } from '~/data-provider/Letibot/sessions';
 import { useStartLetibotSessionMutation } from '~/data-provider/Letibot/projects';
 import type { LetibotProject } from '~/data-provider/Letibot/projects';
 import useOpenLetibotSession from '~/hooks/Letibot/useOpenLetibotSession';
-import { autoBox, projectBoxes } from './model';
+import { autoBox, projectBoxes, startFolder } from './model';
 
 const START_FAILURE: Record<string, TranslationKeys> = {
   unknown_folder: 'com_ui_letibot_projects_start_unknown_folder',
@@ -43,7 +43,7 @@ export default function NewSession({
   const start = useStartLetibotSessionMutation(endpoint, project.name);
   const openSession = useOpenLetibotSession(endpoint);
 
-  const folder = project.folders[box] ?? '';
+  const folder = startFolder(project, box);
   const submit = (event: React.FormEvent) => {
     event.preventDefault();
     if (folder === '' || start.isLoading) {

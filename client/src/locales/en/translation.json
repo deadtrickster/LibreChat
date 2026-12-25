@@ -3363,6 +3363,7 @@
   "com_ui_letibot_projects_pin": "Pin {{name}}",
   "com_ui_letibot_projects_prompt": "First prompt (optional)",
   "com_ui_letibot_projects_rooms": "Rooms",
+  "com_ui_letibot_projects_rooms_error": "Seats and board rows are missing: the room coordinator did not answer ({{why}}).",
   "com_ui_letibot_projects_rows_one": "{{count}} row",
   "com_ui_letibot_projects_rows_other": "{{count}} rows",
   "com_ui_letibot_projects_seats": "Claude Code seats",

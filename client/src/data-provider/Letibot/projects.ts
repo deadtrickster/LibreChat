@@ -27,8 +27,20 @@ export type LetibotProject = {
   open_rows: number;
   last_activity_ms: number;
   registered: boolean;
+  /** The project's boxes, best candidate first; `path` is the folder as head-api resolved it. */
+  boxes: LetibotProjectBox[];
+  /** The boxes a new session may go to, best first; empty for an auto-project. */
+  prefer: string[];
   /** Opted in to lake placement; absent until heads send it. */
   lake?: boolean;
+};
+
+export type LetibotProjectBox = {
+  box: string;
+  folder: string;
+  path: string;
+  key: string;
+  rank: number;
 };
 
 export type LetibotProjectRoom = LetibotRoom & { box?: string };
@@ -45,6 +57,8 @@ export type LetibotProjectDetail = LetibotProject & {
   seats_list: LetibotWhoSeat[];
   rooms: LetibotProjectRoom[];
   boards: LetibotProjectBoard[];
+  /** Why the coordinator could not be read: seats and board rows are missing, not empty. */
+  rooms_error?: string;
 };
 
 export type LetibotProjectsResponse = { projects: LetibotProject[] };

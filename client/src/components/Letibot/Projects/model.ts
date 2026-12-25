@@ -19,23 +19,30 @@ export function sortProjects(
   );
 }
 
-/** The boxes a project has a folder on, its default box first. */
+/**
+ * The boxes a new session may go to, best first: head-api's `prefer` order, then the default box,
+ * then any other box the project has a folder on. A box without a folder is never offered.
+ */
 export function projectBoxes(project: LetibotProject): string[] {
-  const boxes = Object.keys(project.folders).sort((a, b) => a.localeCompare(b));
-  const at = boxes.indexOf(project.default_box);
-  if (at > 0) {
-    boxes.splice(at, 1);
-    boxes.unshift(project.default_box);
-  }
-  return boxes;
+  const order = [
+    ...(project.prefer ?? []),
+    project.default_box,
+    ...Object.keys(project.folders).sort(),
+  ];
+  return order.filter(
+    (box, at) => box !== '' && box in project.folders && order.indexOf(box) === at,
+  );
 }
 
-/**
- * The box "Auto" starts on: the project's preferred box, which is its default box when it has a
- * folder there. Until the placement service chooses, this is the first candidate.
- */
+/** The box a new session starts on: the project's first candidate. */
 export function autoBox(project: LetibotProject): string {
   return projectBoxes(project)[0] ?? '';
+}
+
+/** The folder a start names on a box: the path head-api resolved, else the folder as written. */
+export function startFolder(project: LetibotProject, box: string): string {
+  const resolved = (project.boxes ?? []).find((b) => b.box === box)?.path ?? '';
+  return resolved !== '' ? resolved : (project.folders[box] ?? '');
 }
 
 export function togglePin(pinned: readonly string[], name: string): string[] {
@@ -52,10 +59,16 @@ export function projectSessions(sessions: readonly LetibotSession[]): LetibotSes
   );
 }
 
-/** The Claude Code seats of a project: who rows that are not letibot sessions. */
+const localId = (id: string) => (id.includes('/') ? id.slice(id.indexOf('/') + 1) : id);
+
+/** A Claude Code seat, as the rooms list tells one: an external seat or a `cc-` seat id. */
+export const isClaudeSeat = (seat: WhoSeat): boolean =>
+  seat.kind === 'external' || localId(seat.seat_id || seat.id).startsWith('cc-');
+
+/** The Claude Code seats of a project, live ones first. */
 export function claudeSeats(seats: readonly WhoSeat[]): WhoSeat[] {
   return seats
-    .filter((seat) => seat.kind !== 'session' && seat.kind !== 'operator')
+    .filter(isClaudeSeat)
     .sort((a, b) => Number(b.connected) - Number(a.connected) || a.name.localeCompare(b.name));
 }
 

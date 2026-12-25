@@ -49,6 +49,23 @@ const STROPPY = {
   folders: { box1: '~/Projects/stroppy-rust', box2: '/home/alex/Projects/stroppy-rust' },
   keys: ['3f2a9c1b7e44', '9b1c0d2e3f40'],
   default_box: 'box2',
+  prefer: ['box2', 'box1'],
+  boxes: [
+    {
+      box: 'box2',
+      folder: '/home/alex/Projects/stroppy-rust',
+      path: '/home/alex/Projects/stroppy-rust',
+      key: '9b1c0d2e3f40',
+      rank: 0,
+    },
+    {
+      box: 'box1',
+      folder: '~/Projects/stroppy-rust',
+      path: '/home/alex/Projects/stroppy-rust',
+      key: '3f2a9c1b7e44',
+      rank: 1,
+    },
+  ],
   model: 'darwin',
   mode: 'automode',
   engine: 'letibot',
@@ -65,6 +82,7 @@ const STROPPY = {
       kind: 'external',
       connected: true,
       project: '3f2a9c1b7e44',
+      project_name: 'stroppy',
       label: 'stroppy-rust',
       doing: 'reading the sweep results for the warehouse scale run',
       box: 'box1',
@@ -76,32 +94,17 @@ const STROPPY = {
       kind: 'session',
       connected: true,
       project: '3f2a9c1b7e44',
+      project_name: 'stroppy',
       label: 'stroppy-rust',
       doing: 'in turn',
       box: 'box1',
     },
   ],
   rooms: [
-    {
-      room: 'project/3f2a9c1b7e44',
-      members: 3,
-      last_seq: 12,
-      unread: 2,
-      kind: 'project',
-      label: 'stroppy-rust',
-      box: 'box1',
-    },
-    {
-      room: 'project/9b1c0d2e3f40',
-      members: 1,
-      last_seq: 0,
-      unread: 0,
-      kind: 'project',
-      label: 'stroppy-rust',
-      box: 'box2',
-    },
+    { room: 'project/3f2a9c1b7e44', box: 'box1' },
+    { room: 'project/9b1c0d2e3f40', box: 'box2' },
   ],
-  boards: [
+  board: [
     {
       seat: SEAT_CC,
       name: 'cc@box1',
@@ -157,7 +160,7 @@ const PROJECTS = [
     sessions: [],
     seats: [],
     rooms: [],
-    boards: [],
+    board: [],
   },
   {
     name: 'fleet',
@@ -174,7 +177,7 @@ const PROJECTS = [
     sessions: [],
     seats: [],
     rooms: [],
-    boards: [],
+    board: [],
   },
   {
     name: 'scratch-tool-with-a-long-folder-label',
@@ -191,7 +194,7 @@ const PROJECTS = [
     sessions: [],
     seats: [],
     rooms: [],
-    boards: [],
+    board: [],
   },
 ];
 
@@ -323,6 +326,7 @@ test.describe('projects', () => {
       'cc@box1 · reading the sweep results for the warehouse scale run',
     );
     await expect(panel.getByTestId('letibot-project-room')).toHaveCount(2);
+    await expect(panel.getByTestId('letibot-project-room').first()).toHaveText('stroppybox1');
     await expect(panel.getByTestId('letibot-project-board-seat')).toHaveCount(2);
     await expect(panel.getByTestId('letibot-seat-todo-row')).toHaveCount(3);
     await shoot(alex.page, 'projects', 'page', testInfo);
@@ -393,7 +397,7 @@ test.describe('projects', () => {
       .poll(async () => (await (await mock.get('/_mock/head/state')).json()).starts)
       .toEqual([
         {
-          folder: '~/Projects/stroppy-rust',
+          folder: '/home/alex/Projects/stroppy-rust',
           host: 'box1',
           model: 'darwin',
           mode: 'automode',
