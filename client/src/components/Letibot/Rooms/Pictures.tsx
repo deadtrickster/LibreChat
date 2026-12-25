@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { CSSProperties } from 'react';
 import { DialogImage, useInView } from '@librechat/chat/components';
 import type { DialogImageEntry } from '@librechat/chat/components';
-import { Skeleton } from '@librechat/client';
+import { cn, Skeleton } from '@librechat/client';
 import { useLocalize } from '~/hooks';
 import { useMediaSrc } from '~/hooks/useMediaSrc';
 import { letibotRoomBlobUrl } from '~/data-provider/Letibot/rooms';
@@ -24,11 +24,14 @@ function Picture({
   picture,
   onSrc,
   onOpen,
+  single,
 }: {
   endpoint: string;
   picture: LetibotRoomAttachment;
   onSrc: (id: string, src: string) => void;
   onOpen: () => void;
+  /** One picture keeps its shape; several share a grid of squares. */
+  single: boolean;
 }) {
   const localize = useLocalize();
   const [ref, inView] = useInView<HTMLButtonElement>('300px');
@@ -42,32 +45,44 @@ function Picture({
   const name = picture.name || localize('com_ui_letibot_rooms_picture');
   const ratio = picture.w && picture.h ? `${picture.w} / ${picture.h}` : '4 / 3';
   return (
-    <button
-      ref={ref}
-      type="button"
-      data-testid="letibot-room-picture"
-      data-blob={picture.id}
-      onClick={onOpen}
-      disabled={failed}
-      aria-haspopup="dialog"
-      aria-label={localize('com_ui_letibot_rooms_picture_open', { name })}
-      style={{ '--room-picture-ratio': ratio } as CSSProperties}
-      className="border-border-light bg-surface-secondary focus-visible:ring-text-primary relative block aspect-[var(--room-picture-ratio)] h-32 max-w-full min-w-10 shrink-0 overflow-hidden rounded-lg border outline-hidden focus-visible:ring-2"
-    >
-      {!loaded && !failed && <Skeleton className="absolute inset-0" aria-hidden="true" />}
-      {failed ? (
-        <span className="text-text-secondary flex size-full items-center justify-center p-1 text-xs break-all">
-          {localize('com_ui_letibot_rooms_picture_failed')}
-        </span>
-      ) : (
-        <img
-          alt={name}
-          src={src || undefined}
-          onLoad={() => setLoaded(true)}
-          className="relative block size-full object-cover"
-        />
-      )}
-    </button>
+    <figure className="m-0 flex min-w-0 flex-col gap-0.5">
+      <button
+        ref={ref}
+        type="button"
+        data-testid="letibot-room-picture"
+        data-blob={picture.id}
+        onClick={onOpen}
+        disabled={failed}
+        aria-haspopup="dialog"
+        aria-label={localize('com_ui_letibot_rooms_picture_open', { name })}
+        style={single ? ({ '--room-picture-ratio': ratio } as CSSProperties) : undefined}
+        className={cn(
+          'border-border-light bg-surface-secondary focus-visible:ring-text-primary relative block w-full min-w-10 overflow-hidden rounded-xl border outline-hidden focus-visible:ring-2',
+          single ? 'aspect-[var(--room-picture-ratio)] max-h-80' : 'aspect-square',
+        )}
+      >
+        {!loaded && !failed && <Skeleton className="absolute inset-0" aria-hidden="true" />}
+        {failed ? (
+          <span className="text-text-secondary flex size-full items-center justify-center p-1 text-xs break-all">
+            {localize('com_ui_letibot_rooms_picture_failed')}
+          </span>
+        ) : (
+          <img
+            alt={name}
+            src={src || undefined}
+            onLoad={() => setLoaded(true)}
+            className="relative block size-full object-cover"
+          />
+        )}
+      </button>
+      <figcaption
+        data-testid="letibot-room-picture-name"
+        title={name}
+        className="text-text-secondary text-2xs truncate"
+      >
+        {name}
+      </figcaption>
+    </figure>
   );
 }
 
@@ -100,13 +115,20 @@ export default function RoomPictures({
   );
   const active = items[index];
   return (
-    <div data-testid="letibot-room-pictures" className="mt-1 flex flex-wrap gap-1.5">
+    <div
+      data-testid="letibot-room-pictures"
+      className={cn(
+        'mt-1 grid w-full gap-1.5',
+        pictures.length === 1 ? 'max-w-[280px] grid-cols-1' : 'max-w-[320px] grid-cols-2',
+      )}
+    >
       {pictures.map((picture, at) => (
         <Picture
           key={picture.id + at}
           endpoint={endpoint}
           picture={picture}
           onSrc={onSrc}
+          single={pictures.length === 1}
           onOpen={() => {
             setIndex(at);
             setOpen(true);

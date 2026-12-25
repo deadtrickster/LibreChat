@@ -12,6 +12,7 @@ import {
   openLetibotRoomEvents,
   postLetibotRoomMessage,
   readLetibotRoomMessages,
+  fetchLetibotRoomWho,
   readMarksQuery,
   readQueryRefusal,
   roomPathRefusal,
@@ -210,6 +211,29 @@ describe('GET /v1/rooms/{room}/messages', () => {
     }
   });
 
+  it('keeps what a line asks and the refs it names, and adds neither to a plain line', async () => {
+    head(200, {
+      messages: [
+        LINE,
+        {
+          ...LINE,
+          seq: 2,
+          say: 'fyi',
+          refs: [{ kind: 'evidence', id: '24f7b60c0' }, { kind: 3 }, 'todo'],
+        },
+      ],
+      last_seq: 2,
+    });
+    const result = await readLetibotRoomMessages(deps(), request({ room: 'host' }));
+    expect(result.ok && result.messages[0]).toEqual(LINE);
+    expect(result.ok && result.messages[1]).toEqual({
+      ...LINE,
+      seq: 2,
+      say: 'fyi',
+      refs: [{ kind: 'evidence', id: '24f7b60c0' }],
+    });
+  });
+
   it('falls back to the newest row when the answer names no last_seq', async () => {
     head(200, {
       messages: [
@@ -276,6 +300,32 @@ describe('GET /v1/rooms/{room}/messages', () => {
       code: 'not_your_room',
       message: 'that room belongs to another box',
     });
+  });
+});
+
+describe('GET /v1/rooms/who', () => {
+  const SEAT = {
+    name: 'helper@box1',
+    id: 'box1/cc-1',
+    seat_id: 'box1/cc-1',
+    kind: 'external',
+    connected: true,
+    project: '',
+    label: '',
+    doing: '',
+    box: 'box1',
+  };
+
+  it('keeps a seat state and whether it can act, and adds neither when the head sent none', async () => {
+    head(200, {
+      you: 'operator',
+      seats: [SEAT, { ...SEAT, name: 'cook@box2', state: 'rate_limited', can_act: false }],
+    });
+    const result = await fetchLetibotRoomWho(deps(), request());
+    expect(result.ok && result.seats).toEqual([
+      SEAT,
+      { ...SEAT, name: 'cook@box2', state: 'rate_limited', can_act: false },
+    ]);
   });
 });
 

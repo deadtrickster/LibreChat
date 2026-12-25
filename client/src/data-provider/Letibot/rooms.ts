@@ -44,6 +44,9 @@ export type LetibotSeat = LetibotSeatCapability & {
   label: string;
   doing: string;
   box: string;
+  /** What its agent is doing as the coordinator derives it (`rate_limited`, `stopped`, ...). */
+  state?: string | null;
+  can_act?: boolean | null;
 };
 
 export type LetibotRoomWhoResponse = { you: string; seats: LetibotSeat[] };
@@ -66,11 +69,10 @@ export type LetibotRoomMessage = {
   text: string;
   /** The pictures the line carries. Absent on a line with none, and from an older head. */
   attachments?: LetibotRoomAttachment[];
-  /** The rows, asks and evidence the line is about. */
-  refs?: LetibotRoomRef[];
-  reactions?: LetibotReaction[];
-  /** Present when the line is pinned in its room. */
-  pinned?: { by: string; ms: number };
+  /** What the line asks of its readers (`post`, `ask`, `blocker`, ...), from a newer head. */
+  say?: string;
+  /** The rows a line is about, `evidence` among them, from a newer head. */
+  refs?: { kind: string; id: string }[];
 };
 
 /** One thing a line points at: `todo` (`<seat id>#<row>`), `queue`, `ask` or `evidence`. */

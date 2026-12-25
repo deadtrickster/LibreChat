@@ -143,6 +143,11 @@ async function openRoom(panel: Locator, room: string) {
   return panel.locator('[data-testid="letibot-room-messages"]');
 }
 
+/** The author's group a line sits in: its name, avatar and time are the group's. */
+function groupOf(messages: Locator, seq: number) {
+  return messages.locator(`[data-testid="letibot-room-group"]:has([data-seq="${seq}"])`);
+}
+
 function lineOf(messages: Locator, seq: number) {
   return messages.locator(`[data-testid="letibot-room-message"][data-seq="${seq}"]`);
 }
@@ -224,7 +229,8 @@ test('a room shows its lines oldest first, its threads under their root, and the
   await expect(lineOf(messages, 1)).toContainText('the gate is red');
   await expect(lineOf(messages, 4)).toContainText('example.test/build');
   await expect(lineOf(messages, 2)).toHaveAttribute('data-thread', '1');
-  await expect(lineOf(messages, 2)).toHaveCSS('padding-left', '16px');
+  /* A reply quotes its root rather than being indented under it. */
+  await expect(lineOf(messages, 2).getByTestId('letibot-room-reply-to')).toBeVisible();
   /* The root of two replies offers them; the link in a line is a link, and tells the target nothing. */
   await expect(messages.getByTestId('letibot-room-thread')).toHaveText('2 replies');
   const link = lineOf(messages, 4).getByRole('link', { name: 'https://example.test/build' });
@@ -303,7 +309,7 @@ test('the operator says a line and it stands in the room as theirs', async ({
   /* The author is the operator's seat: head-api's own, so nothing named anyone else. */
   await expect(said).toHaveAttribute('data-kind', 'operator');
   /* The reader's own line reads You. */
-  await expect(said.getByTestId('letibot-room-author')).toHaveText('You');
+  await expect(groupOf(messages, 2).getByTestId('letibot-room-author')).toHaveText('You');
   await expect(panel.getByTestId('letibot-room-input')).toHaveValue('');
 
   const posts = await roomCalls(mock, 'POST', HOST_ROOM, typedAt);
@@ -366,7 +372,10 @@ test('a line said while the panel is open arrives without a reload', async ({
   const arrived = lineOf(messages, 2);
   await expect(arrived).toContainText('said while you were watching');
   await expect(arrived).toHaveAttribute('data-kind', 'session');
-  await expect(arrived).toContainText('writer@box2');
+  /* Its group names the author without the box; the handle is the name's tooltip. */
+  const author = groupOf(messages, 2).getByTestId('letibot-room-author');
+  await expect(author).toHaveText('writer');
+  await expect(author).toHaveAttribute('title', /^writer@box2 /);
   await shot(alex.page, testInfo, 'rooms-live-1440x900-light');
 
   /* Back out: the line arrived while this room was on screen, so it was read here. */

@@ -2842,12 +2842,15 @@ def seed_head_rooms(payload):
                     "text": line.get("text") or "",
                     "say": line.get("say") or "post",
                 }
-                # What a line carries beyond the read keys, as head-api adds them: the reactions on
-                # it (by who gave each) and its pin.
-                if isinstance(line.get("reactions"), dict):
-                    row["_reactions"] = {e: list(by) for e, by in line["reactions"].items() if by}
-                if isinstance(line.get("pinned"), dict):
-                    row["_pinned"] = dict(line["pinned"])
+                # A newer head's keys, passed through when the spec names them.
+                for key in ("say", "refs"):
+                    if key in line:
+                        row[key] = line[key]
+                pictures = seed_pictures(line.get("pictures"))
+                if pictures:
+                    row["attachments"] = pictures
+                    refs = "\n".join(f"![{p['name']}](blob:{p['id']})" for p in pictures)
+                    row["text"] = f"{row['text']}\n{refs}".strip()
                 state["lines"].append(row)
                 if line.get("unread", True):
                     state["unread"].add(seq)
@@ -2869,7 +2872,8 @@ def head_seat_row(seat):
         "label": seat.get("label") or "",
         "doing": seat.get("doing") or "",
         "box": box,
-        **seat_capability(seat),
+        "state": seat.get("state"),
+        "can_act": seat.get("can_act"),
     }
 
 

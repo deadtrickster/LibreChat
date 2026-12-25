@@ -62,6 +62,9 @@ export type LetibotRoomSeat = LetibotSeatCapability & {
   label: string;
   doing: string;
   box: string;
+  /** What its agent is doing as the coordinator derives it; a newer head sends it. */
+  state?: string;
+  can_act?: boolean;
 };
 
 /**
@@ -77,22 +80,11 @@ export type LetibotRoomMessage = {
   to: string | null;
   thread: number | null;
   text: string;
-  /** The line's own kind as it was said (`post`, `fyi`, `blocker`, `decision`…); a newer head only. */
+  /** The pictures the line carries, from the coordinator's blob store. Absent on a line with none. */
+  attachments?: LetibotRoomAttachment[];
+  /** What the line asks of its readers and the rows it is about; a newer head sends them. */
   say?: string;
-};
-
-export type LetibotRoomRef = { kind: string; id: string };
-export type LetibotRoomReaction = { emoji: string; count: number; by: string[]; mine: boolean };
-export type LetibotRoomPinMark = { by: string; ms: number };
-
-/** One pinned line, as `GET {baseURL}/rooms/{room}/pins` lists it, newest pin first. */
-export type LetibotRoomPin = {
-  seq: number;
-  by: string;
-  ms: number;
-  author: string;
-  ts: number;
-  text: string;
+  refs?: { kind: string; id: string }[];
 };
 
 /** One picture a room line carries: its sha256 id and what the store knows of it. */
@@ -338,7 +330,8 @@ function parseSeat(value: unknown): LetibotRoomSeat | null {
     label: text('label'),
     doing: text('doing'),
     box: text('box'),
-    ...parseSeatCapability(row),
+    ...(isPresent(row.state) ? { state: row.state as string } : {}),
+    ...(typeof row.can_act === 'boolean' ? { can_act: row.can_act } : {}),
   };
 }
 
@@ -369,9 +362,29 @@ function parseRoomMessage(value: unknown): LetibotRoomMessage | null {
     thread,
     text: isPresent(row.text) ? (row.text as string) : '',
     ...attachmentsOf(row.attachments),
+    ...(isPresent(row.say) ? { say: row.say as string } : {}),
+    ...refsOf(row.refs),
   };
-  if (isPresent(row.say)) {
-    message.say = (row.say as string).trim();
+}
+
+/** The refs a line names, `evidence` among them. Left out when there are none. */
+function refsOf(value: unknown): { refs?: { kind: string; id: string }[] } {
+  if (!Array.isArray(value)) {
+    return {};
+  }
+  const list: { kind: string; id: string }[] = [];
+  for (const item of value) {
+    const r = (typeof item === 'object' && item !== null ? item : {}) as Record<string, unknown>;
+    if (isPresent(r.kind) && isPresent(r.id)) {
+      list.push({ kind: r.kind as string, id: r.id as string });
+    }
+  }
+  return list.length > 0 ? { refs: list } : {};
+}
+
+function parseAttachment(value: unknown): LetibotRoomAttachment | null {
+  if (typeof value !== 'object' || value === null) {
+    return null;
   }
   return message;
 }
