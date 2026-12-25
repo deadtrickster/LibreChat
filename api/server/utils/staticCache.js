@@ -23,6 +23,9 @@ const NEVER_CACHED = new Set([
   'manifest.json',
   'sw.js',
   'sw-heal.js',
+  'sw-offline.js',
+  /** The worker caches it again at each install; a stale copy would keep an old page offline. */
+  'offline.html',
   /** The script the shell loads to register the worker, and the one it reads its own build from. */
   'registerSW.js',
 ]);

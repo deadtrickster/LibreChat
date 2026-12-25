@@ -114,9 +114,11 @@ export const TABS: TabMeta[] = [
     labelKey: 'com_nav_setting_general',
     icon: createElement(GearIcon),
     sections: [
+      /* First: on a phone the opt-in is the setting people come here for, and below the
+         appearance and layout sections it sat out of sight. */
+      { id: 'notifications', labelKey: 'com_ui_settings_section_notifications' },
       { id: 'appearance', labelKey: 'com_ui_settings_section_appearance' },
       { id: 'layout', labelKey: 'com_ui_settings_section_layout' },
-      { id: 'notifications', labelKey: 'com_ui_settings_section_notifications' },
       { id: 'accessibility', labelKey: 'com_ui_settings_section_accessibility' },
       { id: 'admin', labelKey: 'com_ui_settings_section_admin' },
     ],

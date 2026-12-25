@@ -5,6 +5,7 @@ import { CopyButton } from '@librechat/chat/components';
 import type { TStartupConfig } from 'librechat-data-provider';
 import type { ReactNode } from 'react';
 import { clientBuildInfo } from '~/lib/pwa/clientBuild';
+import { androidApp } from '~/lib/androidApp';
 import { useGetStartupConfig } from '~/data-provider';
 import { getAppTitle } from '~/utils/documentTitle';
 import { BRAND_MARK_URL } from '~/utils/brand';
@@ -50,12 +51,78 @@ function Row({ label, value }: { label: string; value: ReactNode }) {
   );
 }
 
+type UpdateState = 'idle' | 'checking' | 'current' | 'available' | 'failed';
+
+/** Inside the Android app the download link leads nowhere: the app says its own version and
+ *  asks itself for an update, which it offers in its banner. */
+function AndroidAppRow({ app }: { app: NonNullable<ReturnType<typeof androidApp>> }) {
+  const localize = useLocalize();
+  const [state, setState] = useState<UpdateState>('idle');
+  const [next, setNext] = useState<string | undefined>();
+  const check = app.checkUpdate;
+
+  const onCheck = useCallback(() => {
+    if (!check) {
+      return;
+    }
+    setState('checking');
+    check().then(
+      (result) => {
+        setNext(result.versionName);
+        setState(result.available ? 'available' : 'current');
+      },
+      () => setState('failed'),
+    );
+  }, [check]);
+
+  const status: Record<Exclude<UpdateState, 'idle' | 'checking'>, string> = {
+    current: localize('com_nav_about_android_current'),
+    available: localize('com_nav_about_android_update_ready', { 0: next ?? '' }),
+    failed: localize('com_nav_about_android_update_failed'),
+  };
+
+  let statusText = check ? '' : localize('com_nav_about_android_updates_auto');
+  if (state !== 'idle' && state !== 'checking') {
+    statusText = status[state];
+  }
+
+  return (
+    <div
+      data-testid="about-android-installed"
+      className="border-border-light mt-4 flex flex-col items-start gap-3 border-t pt-4 sm:flex-row sm:items-center sm:justify-between sm:gap-4"
+    >
+      <div className="min-w-0 flex-1 text-xs">
+        <p className="text-text-primary">
+          {localize('com_nav_about_android_installed', { 0: app.version ?? UNKNOWN_PLACEHOLDER })}
+        </p>
+        <p className="text-text-secondary" role="status" aria-live="polite">
+          {statusText}
+        </p>
+      </div>
+      {check && (
+        <button
+          type="button"
+          data-testid="about-android-check"
+          onClick={onCheck}
+          aria-busy={state === 'checking'}
+          className="border-border-light bg-surface-secondary text-text-primary hover:bg-surface-tertiary inline-flex min-h-10 shrink-0 items-center gap-2 self-start rounded-lg border px-3 py-1.5 text-xs font-medium sm:self-auto"
+        >
+          {localize(
+            state === 'checking' ? 'com_nav_about_android_checking' : 'com_nav_about_android_check',
+          )}
+        </button>
+      )}
+    </div>
+  );
+}
+
 function About() {
   const localize = useLocalize();
   const { data: startupConfig } = useGetStartupConfig();
   const [isCopied, setIsCopied] = useState(false);
   const copyResetTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
+  const app = useMemo(() => androidApp(), []);
   const buildInfo = startupConfig?.buildInfo;
   const version: string = Constants.VERSION;
   /** The bundle answering for itself: a page left on an older build says so here, next to the
@@ -122,7 +189,9 @@ function About() {
         />
       </dl>
 
-      {startupConfig?.androidApp === true && (
+      {app != null && <AndroidAppRow app={app} />}
+
+      {app == null && startupConfig?.androidApp === true && (
         <div className="border-border-light mt-4 flex flex-col items-start gap-3 border-t pt-4 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
           <p className="text-text-secondary min-w-0 flex-1 text-xs">
             {localize('com_nav_about_android_app_description')}

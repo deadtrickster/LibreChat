@@ -1,10 +1,12 @@
 import { useEffect } from 'react';
 import { Button } from '@librechat/client';
-import { useRouteError } from 'react-router-dom';
+import { isRouteErrorResponse, useRouteError } from 'react-router-dom';
 import { onClientLogsStarted, reportBoundaryError } from '~/lib/rum/logs';
 import useStaleAssetRecovery from '~/lib/assets/useRecovery';
 import { isChunkLoadError } from '~/lib/assets/recovery';
 import Updating from '~/components/System/Updating';
+import { getAppTitle } from '~/utils/documentTitle';
+import { BRAND_MARK_URL } from '~/utils/brand';
 import { useLocalize } from '~/hooks';
 import logger from '~/utils/logger';
 
@@ -75,6 +77,31 @@ const getBrowserInfo = async () => {
   };
 };
 
+/** An address that leads nowhere is not a crash: say so, and offer the way back to the chats. */
+function NotFound() {
+  const localize = useLocalize();
+  const base = document.querySelector('base')?.getAttribute('href') ?? '/';
+  return (
+    <main
+      data-testid="route-not-found"
+      className="bg-surface-primary text-text-primary flex min-h-screen flex-col items-center justify-center gap-4 px-6 text-center"
+    >
+      <img src={BRAND_MARK_URL} alt="" className="size-12 object-contain" />
+      <h1 className="text-2xl font-semibold">{localize('com_ui_page_not_found')}</h1>
+      <p className="text-text-secondary max-w-sm text-sm">
+        {localize('com_ui_page_not_found_description', { 0: getAppTitle() })}
+      </p>
+      <a
+        href={`${base.replace(/\/$/, '')}/c/new`}
+        data-testid="route-not-found-home"
+        className="bg-surface-submit text-text-on-status hover:bg-surface-submit-hover inline-flex min-h-10 items-center rounded-lg px-4 py-2 text-sm font-medium"
+      >
+        {localize('com_ui_go_to_chats')}
+      </a>
+    </main>
+  );
+}
+
 export default function RouteErrorBoundary() {
   const localize = useLocalize();
   const routeError = useRouteError();
@@ -140,6 +167,9 @@ export default function RouteErrorBoundary() {
   if (updating) {
     return <Updating />;
   }
+  if (isRouteErrorResponse(routeError) && routeError.status === 404) {
+    return <NotFound />;
+  }
 
   return (
     <div
@@ -163,7 +193,7 @@ export default function RouteErrorBoundary() {
         {(typeof errorDetails.status === 'number' ||
           typeof errorDetails.statusText === 'string') && (
           <div className="border-status-warning-border bg-status-warning-subtle text-text-primary mb-4 rounded-xl border p-4 text-sm">
-            <h3 className="mb-2 font-medium">{localize('com_ui_status_prefix')}:</h3>
+            <h3 className="mb-2 font-medium">{localize('com_ui_status_prefix')}</h3>
             <p className="text-text-primary">
               {typeof errorDetails.status === 'number' && `${errorDetails.status} `}
               {typeof errorDetails.statusText === 'string' && errorDetails.statusText}

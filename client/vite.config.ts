@@ -144,6 +144,11 @@ export default defineConfig(({ command }) => ({
           fileName: 'sw-push.js',
           source: fs.readFileSync(path.resolve(import.meta.dirname, 'sw/push.js'), 'utf8'),
         });
+        this.emitFile({
+          type: 'asset',
+          fileName: 'sw-offline.js',
+          source: fs.readFileSync(path.resolve(import.meta.dirname, 'sw/offline.js'), 'utf8'),
+        });
       },
     },
     themeCacheVersion(),
@@ -185,6 +190,9 @@ export default defineConfig(({ command }) => ({
           'index.html',
           'sw-heal.js',
           'sw-push.js',
+          'sw-offline.js',
+          /** Cached by `sw-offline.js` under its own name, for navigations with no network. */
+          'offline.html',
           'assets/rum.*.js',
           'assets/locale-*.js',
           'assets/query-devtools*.js',
@@ -204,7 +212,7 @@ export default defineConfig(({ command }) => ({
         /** Reloads window clients that cannot answer a ping after activation —
          * pages stuck on a previous build's purged precache (stale index.html)
          * have no working code of their own to recover with. */
-        importScripts: ['sw-heal.js', 'sw-push.js'],
+        importScripts: ['sw-heal.js', 'sw-push.js', 'sw-offline.js'],
         runtimeCaching: [
           {
             urlPattern: ({ url }) => /\/assets\/locale-[^/]+\.js$/.test(url.pathname),
@@ -226,7 +234,15 @@ export default defineConfig(({ command }) => ({
       manifest: {
         name: 'letichat',
         short_name: 'letichat',
+        description: 'letichat - a chat application for AI models and agents, based on LibreChat',
         display: 'standalone',
+        /** An installed app takes shares like the Android shell does: into the composer of a new
+         *  chat, never sent (`useQueryParams` joins the three into the prompt). */
+        share_target: {
+          action: 'c/new',
+          method: 'GET',
+          params: { title: 'share_title', text: 'share_text', url: 'share_url' },
+        },
         background_color: '#000000',
         theme_color: '#171717',
         icons: [
@@ -811,8 +827,8 @@ export function sourcemapExclude(opts?: SourcemapExclude): Plugin {
 /**
  * Production builds set `publicDir: false`, so nothing under public/ reaches dist on its
  * own. This copies what the server actually has to serve: all of public/assets (the PWA
- * icons plus the endpoint, tool and language logos referenced at runtime), robots.txt and the
- * favicon.ico that browsers ask for without reading the page.
+ * icons plus the endpoint, tool and language logos referenced at runtime), robots.txt, the
+ * favicon.ico that browsers ask for without reading the page, and the worker's offline page.
  * The font files live in the component library (`packages/client/src/theme/fonts`) and are
  * emitted as bundle assets through the `@font-face` rules `tokens.css` imports, so only their
  * licence texts are copied, next to them in assets/fonts: the SIL OFL lets a font be
@@ -845,15 +861,9 @@ export function copyPublicAssets(): Plugin {
       await fs.promises.cp(path.join(publicDir, 'drawio'), path.join(outDir, 'drawio'), {
         recursive: true,
       });
-      /* The vendored three-cad-viewer bundle: the CAD card fetches it to inline into the
-       * sandboxed frame's srcdoc, so it has to be served from the same origin as the app. */
-      await fs.promises.cp(path.join(publicDir, 'cad-viewer'), path.join(outDir, 'cad-viewer'), {
-        recursive: true,
-      });
-      await fs.promises.copyFile(
-        path.join(publicDir, 'robots.txt'),
-        path.join(outDir, 'robots.txt'),
-      );
+      for (const name of ['robots.txt', 'favicon.ico', 'offline.html']) {
+        await fs.promises.copyFile(path.join(publicDir, name), path.join(outDir, name));
+      }
       const licences = (await fs.promises.readdir(fontsDir)).filter((name) =>
         name.endsWith('.txt'),
       );

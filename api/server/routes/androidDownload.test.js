@@ -16,6 +16,7 @@ const SHA = crypto.createHash('sha256').update(APK_BYTES).digest('hex');
 function createApp() {
   const app = express();
   app.use('/download/android', androidDownload);
+  app.get('/.well-known/assetlinks.json', androidDownload.assetLinks);
   app.use((req, res) => res.status(200).send('spa'));
   return app;
 }
@@ -38,6 +39,7 @@ beforeEach(() => {
 
 afterEach(() => {
   delete process.env.ANDROID_APK_DIR;
+  delete process.env.DOMAIN_CLIENT;
   fs.rmSync(dir, { recursive: true, force: true });
   fs.rmSync(outside, { recursive: true, force: true });
 });
@@ -114,6 +116,24 @@ describe('/download/android', () => {
     expect(res.text).toContain('href="/download/android/letichat.apk"');
   });
 
+  it('styles the page for both schemes, wraps the hash and links back to the chats', async () => {
+    publish();
+    const res = await request(createApp()).get('/download/android');
+    expect(res.text).toContain('<style>');
+    expect(res.text).toContain('prefers-color-scheme: dark');
+    expect(res.text).toMatch(/code \{[^}]*overflow-wrap: anywhere/);
+    expect(res.text).toContain('href="/c/new"');
+    expect(res.text).toContain('/assets/letichat-mark.svg');
+  });
+
+  it('carries a QR code of its own address', async () => {
+    publish();
+    process.env.DOMAIN_CLIENT = 'https://chat.example.test/';
+    const res = await request(createApp()).get('/download/android');
+    expect(res.text).toMatch(/<svg[^>]*>.*<\/svg>/s);
+    expect(res.text).toContain('QR code of this page');
+  });
+
   it('escapes what version.json says on the page', async () => {
     publish();
     fs.writeFileSync(
@@ -123,6 +143,20 @@ describe('/download/android', () => {
     const res = await request(createApp()).get('/download/android');
     expect(res.text).not.toContain('<script>x');
     expect(res.text).not.toContain('"><img>');
+  });
+
+  it('serves assetlinks.json from beside the APK, and 404 without one', async () => {
+    publish();
+    const app = createApp();
+    expect((await request(app).get('/.well-known/assetlinks.json')).statusCode).toBe(404);
+    const links = [{ relation: ['delegate_permission/common.handle_all_urls'], target: {} }];
+    fs.writeFileSync(path.join(dir, 'assetlinks.json'), JSON.stringify(links));
+    const res = await request(app).get('/.well-known/assetlinks.json');
+    expect(res.statusCode).toBe(200);
+    expect(res.headers['content-type']).toMatch(/^application\/json/);
+    expect(res.body).toEqual(links);
+    delete process.env.ANDROID_APK_DIR;
+    expect((await request(app).get('/.well-known/assetlinks.json')).statusCode).toBe(404);
   });
 
   it('serves no other name, inside the directory or out of it', async () => {

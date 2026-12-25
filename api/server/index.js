@@ -674,7 +674,11 @@ const startServer = async () => {
   app.use('/api/artifacts', routes.artifactsShare);
   app.use('/api/letibot', routes.letibot);
   app.use('/api/push', routes.push);
-  app.use('/api/assistant', routes.assistant);
+  app.use('/download/android', routes.androidDownload);
+  app.get('/download', (req, res, next) =>
+    routes.androidDownload.androidAppAvailable() ? res.redirect(302, '/download/android') : next(),
+  );
+  app.get('/.well-known/assetlinks.json', routes.androidDownload.assetLinks);
   app.use('/api/social/personas/:id/memory', routes.personaMemory);
   app.use('/api/social/personas', routes.personas);
   app.use('/api/social', routes.social);
