@@ -112,8 +112,12 @@ async function openPanel(page: Page, testId: string, label: string) {
       await rail.click();
     }
   } else {
-    await page.getByTestId('header-open-sidebar-button').click();
-    await page.getByTestId('panel-switcher-button').click();
+    /* The drawer stays open across a reload now, over the header's own button. */
+    const switcher = page.getByTestId('panel-switcher-button');
+    if (!(await switcher.isVisible().catch(() => false))) {
+      await page.getByTestId('header-open-sidebar-button').click();
+    }
+    await switcher.click();
     const item = page.locator('[role^="menuitem"]', { hasText: label });
     await expect(item).toBeVisible();
     // Picked even when its panel is already the active one: the pick is what closes the menu.
