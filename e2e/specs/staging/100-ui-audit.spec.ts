@@ -120,15 +120,39 @@ async function shoot(page: Page, name: string) {
   await page.waitForTimeout(1_600);
   await page.screenshot({ path: path.join(SHOTS, `${name}.png`) });
   await recordSmall(page, name);
+  await recordGeometry(page, name);
 }
 
 /**
  * Every visible control under 40 px in either direction, measured in the DOM: the checklist's tap
  * rule is a measurement, and the picture cannot show the box a bare glyph carries. An inline link
- * inside running text is exempt and is left out.
+ * inside running text is exempt and is left out. The closed sidebar's controls are listed too: they
+ * are off-canvas, not on the shot, and are left out when the picture is judged. The box a finger
+ * reaches is the element's own, or the box an absolutely positioned `::before` or `::after` of its
+ * own draws around it (a switch keeps a 40px target that way on a touch screen).
  */
 async function recordSmall(page: Page, name: string) {
   const small = await page.evaluate(() => {
+    const hit = (el: Element) => {
+      const r = el.getBoundingClientRect();
+      let w = r.width;
+      let h = r.height;
+      for (const pseudo of ['::before', '::after'] as const) {
+        const s = getComputedStyle(el, pseudo);
+        if (s.position !== 'absolute' || s.content === 'none' || s.content === 'normal') {
+          continue;
+        }
+        const pw = parseFloat(s.width);
+        const ph = parseFloat(s.height);
+        if (Number.isFinite(pw)) {
+          w = Math.max(w, pw);
+        }
+        if (Number.isFinite(ph)) {
+          h = Math.max(h, ph);
+        }
+      }
+      return { w, h };
+    };
     const out: { tag: string; label: string; w: number; h: number }[] = [];
     const nodes = document.querySelectorAll<HTMLElement>(
       'button, [role="button"], [role="switch"], input, select, a[href]',
@@ -144,7 +168,8 @@ async function recordSmall(page: Page, name: string) {
       if (el.closest('[data-testid="message-body"]') && el.tagName === 'A') {
         continue;
       }
-      if (Math.round(r.width) >= 40 && Math.round(r.height) >= 40) {
+      const { w, h } = hit(el);
+      if (Math.round(w) >= 40 && Math.round(h) >= 40) {
         continue;
       }
       const label =
@@ -154,13 +179,50 @@ async function recordSmall(page: Page, name: string) {
       out.push({
         tag: el.tagName.toLowerCase(),
         label,
-        w: Math.round(r.width),
-        h: Math.round(r.height),
+        w: Math.round(w),
+        h: Math.round(h),
       });
     }
     return out.slice(0, 60);
   });
   fs.writeFileSync(path.join(SHOTS, `small-${name}.json`), JSON.stringify(small));
+}
+
+/**
+ * Where the fixed chrome sits on a shot: the header, its overflow menu's button, the card island
+ * and the message rail, so an overlap is measured from the file and not guessed from the picture.
+ */
+async function recordGeometry(page: Page, name: string) {
+  const rects = await page.evaluate(() => {
+    const pick = (selector: string) =>
+      Array.from(document.querySelectorAll(selector))
+        .map((el) => {
+          const r = el.getBoundingClientRect();
+          return {
+            x: Math.round(r.left),
+            y: Math.round(r.top),
+            w: Math.round(r.width),
+            h: Math.round(r.height),
+          };
+        })
+        .filter((r) => r.w > 0 && r.h > 0);
+    return {
+      header: pick('[data-testid="chat-header"]'),
+      overflowMenu: pick('[data-testid="header-overflow-menu"]'),
+      island: pick('[data-testid="card-island"]'),
+      messageNav: pick('nav[aria-keyshortcuts="Shift+Alt+M"]'),
+    };
+  });
+  fs.writeFileSync(path.join(SHOTS, `geom-${name}.json`), JSON.stringify(rects));
+}
+
+/** The pointer rests where it clicked, lighting a rail item's hover in the shot: park it on the
+ *  composer's corner, where nothing highlights. */
+async function parkPointer(page: Page) {
+  const viewport = page.viewportSize();
+  if (viewport) {
+    await page.mouse.move(viewport.width - 4, viewport.height - 4);
+  }
 }
 
 /** The sidebar on its chat list; a landscape phone folds it to the rail, whose button opens it. */
@@ -213,6 +275,7 @@ async function openSidebar(page: Page) {
     await page.getByText('Chat History', { exact: true }).last().click();
     await page.waitForTimeout(400);
   }
+  await parkPointer(page);
 }
 
 async function openPanel(page: Page, id: string, label: string) {
@@ -241,6 +304,7 @@ async function openPanel(page: Page, id: string, label: string) {
     }
   }
   await page.waitForTimeout(600);
+  await parkPointer(page);
 }
 
 const projectsPanel = (page: Page) => page.getByTestId('letibot-projects-panel');
@@ -475,7 +539,10 @@ for (const [width, height] of VIEWPORTS) {
         for (const { pane, shot, needs, arrange } of STEPS) {
           const missing =
             (needs === 'session' && !sessionChat) || (needs === 'native' && !nativeChat);
-          if (!PANES.has(pane) || missing) {
+          /* The rail is this width's sidebar between md and lg: below it the chat's own button opens
+           * the drawer, above it the sidebar stays, so the pane is the chat shot twice. */
+          const railElsewhere = pane === 'rail' && (width < 768 || width >= 1024);
+          if (!PANES.has(pane) || missing || railElsewhere) {
             continue;
           }
           try {
