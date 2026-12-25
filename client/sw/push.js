@@ -1,6 +1,6 @@
 /* Web Push in the service worker. Loaded by workbox `importScripts` beside heal.js, so this is
  * plain script, not a module: a `push` shows the notification the server encrypted, and a click
- * focuses the tab already on that conversation or opens one.
+ * focuses the tab already on that conversation (telling it which card) or opens one.
  *
  * The server already stays quiet while a reader is looking at the conversation; this second check
  * covers the seconds between sending and delivery, when the tab came back to the front. */
@@ -94,6 +94,30 @@
     });
   }
 
+  /* The card a tap opens rides along, so a tab already on its chat can focus it in place. */
+  function cardData(payload) {
+    var data = { url: payload.url || '/' };
+    if (typeof payload.card === 'string' && payload.card) {
+      data.card = payload.card;
+    }
+    if (payload.target && typeof payload.target === 'object') {
+      data.target = payload.target;
+    }
+    return data;
+  }
+
+  /* A tab already on the chat is told the whole url, query included: its router applies `?card=`
+   * without a reload, which would flash the chat before the card. */
+  function tellOpen(client, url) {
+    if (client && typeof client.postMessage === 'function') {
+      try {
+        client.postMessage({ type: 'letichat-open', url: url });
+      } catch {
+        /* A tab that cannot hear it is still focused. */
+      }
+    }
+  }
+
   function installPushHandlers(scope) {
     scope.addEventListener('push', function (event) {
       var payload = payloadOf(event);
@@ -110,14 +134,9 @@
           return scope.registration.showNotification(title, {
             body: payload.body || '',
             tag: payload.tag || undefined,
-            data: payload.actionData
-              ? { url: payload.url || '/', actionData: payload.actionData }
-              : { url: payload.url || '/' },
-            actions: actions,
-            requireInteraction: payload.requireInteraction === true,
-            renotify: payload.kind === 'reminder' && !!payload.tag,
-            icon: absolute(scope, 'assets/icon-192x192.png'),
-            badge: absolute(scope, 'assets/favicon-32x32.png'),
+            data: cardData(payload),
+            icon: absolute(scope, 'assets/letichat-192.png'),
+            badge: absolute(scope, 'assets/letichat-badge-96.png'),
           });
         })
         .catch(function () {
@@ -152,6 +171,7 @@
             return pathOf(client.url) === wanted;
           });
           if (match) {
+            tellOpen(match, url);
             return match.focus();
           }
           return scope.clients.openWindow(absolute(scope, url));

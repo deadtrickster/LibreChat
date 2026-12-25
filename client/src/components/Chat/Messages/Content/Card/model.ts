@@ -102,6 +102,11 @@ export type CardRequest = {
   kind: CardPayload['kind'];
   title: string;
   body: string;
+  /**
+   * Set by a notification's link: the dock shows nothing else until this card is listed or this
+   * time passes, so a tap never lands on another card first.
+   */
+  patientUntil?: number;
 };
 
 /** Whether a card line's click names this dock card. */

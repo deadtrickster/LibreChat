@@ -202,7 +202,13 @@ describe('/api/letibot/notify card', () => {
       expect(res.body).toEqual({ ok: true, conversationId: CONVO });
     });
     expect(seen).toEqual([
-      { userId: USER, conversationId: CONVO, title: 'Work', reqId: 'seat-ask:q-s-1' },
+      {
+        userId: USER,
+        conversationId: CONVO,
+        title: 'Work',
+        reqId: 'seat-ask:q-s-1',
+        board: { seat: 'sam@box1', seatId: '', row: 'Ship the card dock' },
+      },
     ]);
     expect(saveMessage).not.toHaveBeenCalled();
     expect(await Message.countDocuments({ user: USER })).toBe(0);
