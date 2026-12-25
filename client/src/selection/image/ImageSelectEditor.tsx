@@ -1,6 +1,6 @@
 /**
  * The image selection editor: the picture full size with rect, lasso and wand, add or subtract,
- * and the wand's colour tolerance. One finger draws (the page does not scroll), two fingers pinch
+ * and the wand's range (colour tolerance and edge sensitivity together). One finger draws (the page does not scroll), two fingers pinch
  * and pan, the wheel zooms. Each finished shape updates the selection at once.
  */
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -22,6 +22,7 @@ import useLocalize from '~/hooks/useLocalize';
 import { cn } from '~/utils';
 import { DEFAULT_TOLERANCE, floodFill } from './floodFill';
 import { combine, polygonMask, rectMask } from './mask';
+import { prepareWand, wandPending } from './wandEdges';
 import type { CombineMode, Mask, Point } from './mask';
 import type { Drawn } from './region';
 import type { Pixels } from './data';
@@ -91,6 +92,13 @@ function ImageSelectEditor({
   const slider = useRef<ReturnType<typeof setTimeout> | null>(null);
   const w = pixels?.w ?? 0;
   const h = pixels?.h ?? 0;
+
+  /* The wand's edge map is built off the main thread while the person picks a tool. */
+  useEffect(() => {
+    if (pixels) {
+      void prepareWand(pixels.rgba, pixels.w, pixels.h);
+    }
+  }, [pixels]);
 
   /* The picture fitted to the stage; zoom and pan go on top of that. */
   useEffect(() => {
@@ -186,7 +194,14 @@ function ImageSelectEditor({
       if (!pixels) {
         return null;
       }
+      const started = performance.now();
       const fill = floodFill(pixels.rgba, w, h, at[0], at[1], tol);
+      /* A user-timing entry: the tap's cost shows in a profile and in the staging spec. */
+      try {
+        performance.measure('wand-fill', { start: started });
+      } catch {
+        /* no user timing here */
+      }
       return {
         mask: { w, h, data: fill } as Mask,
         next: combine(base, { w, h, data: fill }, wandMode),
@@ -300,10 +315,18 @@ function ImageSelectEditor({
         finish(polygonMask(w, h, done.points), 'lasso', null, mode);
       }
     } else {
-      const wand = wandAt(done.at, working, mode, tolerance);
-      if (wand) {
-        lastWand.current = { at: done.at, base: working, mode };
-        finish(wand.mask, 'wand', null, mode);
+      const fill = () => {
+        const wand = wandAt(done.at, working, mode, tolerance);
+        if (wand) {
+          lastWand.current = { at: done.at, base: working, mode };
+          finish(wand.mask, 'wand', null, mode);
+        }
+      };
+      const building = wandPending(pixels.rgba);
+      if (building) {
+        void building.then(fill);
+      } else {
+        fill();
       }
     }
   };
