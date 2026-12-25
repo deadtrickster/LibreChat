@@ -25,7 +25,12 @@ jest.mock('librechat-data-provider', () => {
   };
 });
 
-import LetibotSessionChips, { chipDisplay, useLetibotSessionMenu } from '../SessionChips';
+import LetibotSessionChips, {
+  chipDisplay,
+  fitChips,
+  shortModelLabel,
+  useLetibotSessionMenu,
+} from '../SessionChips';
 import { cardRequestAtom } from '~/components/Chat/Messages/Content/Card/state';
 
 /** The session is the conversation's model here; the LLMs are what the chip is about. */
@@ -758,4 +763,62 @@ test('a reload draws the last-known value at once, and the answer updates it in 
     JSON.parse(localStorage.getItem('letibot:last-known:models:letibot:artifacts@box1') ?? '{}')
       .current,
   ).toBe('deepseek-v4.1-flash');
+});
+
+test('shortModelLabel: a provider path names the door, so the chip says the last segment', () => {
+  expect(shortModelLabel('deepseek41/deepseek-v4.1-flash')).toBe('deepseek-v4.1-flash');
+  expect(shortModelLabel('DeepSeek V4.1 Flash')).toBe('DeepSeek V4.1 Flash');
+  expect(shortModelLabel('trailing/')).toBe('trailing/');
+});
+
+test('fitChips: all fit, some fit beside the more button, none fit, or unmeasured shows all', () => {
+  const widths = [150, 100, 110, 120];
+  /* 150+8+100+8+110+8+120 = 504. */
+  expect(fitChips(widths, 504, 8, 36)).toBe(4);
+  /* Two chips and the more button: 150+8+100+8+36 = 302. */
+  expect(fitChips(widths, 302, 8, 36)).toBe(2);
+  expect(fitChips(widths, 301, 8, 36)).toBe(1);
+  expect(fitChips(widths, 100, 8, 36)).toBe(0);
+  expect(fitChips(widths, 0, 8, 36)).toBe(4);
+});
+
+describe('a row too narrow for every chip', () => {
+  const realRect = Element.prototype.getBoundingClientRect;
+  beforeEach(() => {
+    /* jsdom lays nothing out: the row is 300px, each chip 120px and the more button 36px. */
+    Element.prototype.getBoundingClientRect = function (this: Element) {
+      const id = this.getAttribute('data-testid') ?? '';
+      let width = 0;
+      if (id === 'letibot-chip-row') {
+        width = 300;
+      } else if (id === 'letibot-chip-more-measure') {
+        width = 36;
+      } else if (id.endsWith('-measure')) {
+        width = 120;
+      }
+      return { ...realRect.call(this), width } as DOMRect;
+    };
+  });
+  afterEach(() => {
+    Element.prototype.getBoundingClientRect = realRect;
+  });
+
+  test('keeps the chips that fit whole and moves the rest into the more menu', async () => {
+    priorityWord = 'interactive';
+    renderChips();
+    expect(await screen.findByTestId('letibot-model-chip')).toBeInTheDocument();
+    expect(screen.getByTestId('letibot-mode-chip')).toBeInTheDocument();
+    expect(screen.queryByTestId('letibot-drawer-open')).toBeNull();
+    expect(screen.queryByTestId('letibot-priority-chip')).toBeNull();
+
+    fireEvent.click(screen.getByTestId('letibot-chip-more'));
+    expect(await screen.findByRole('menuitem', { name: /^Subagents/ })).toBeInTheDocument();
+    await waitFor(() =>
+      expect(screen.getByRole('menuitemradio', { name: 'Interactive' })).toHaveAttribute(
+        'aria-checked',
+        'true',
+      ),
+    );
+    expect(screen.queryByRole('menuitemradio', { name: /Default/ })).toBeNull();
+  });
 });

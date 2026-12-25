@@ -8,6 +8,7 @@ import {
   Constants,
   PermissionTypes,
   Permissions,
+  LETIBOT_ENDPOINT,
   isForcedTemporaryRetention,
 } from 'librechat-data-provider';
 import { OpenSidebar, PresetsMenu, NewChat, HeaderMenu } from './Menus';
@@ -63,10 +64,9 @@ const SELECTOR_WIDTH = {
   wide: 'max-w-[11rem] @4xl:max-w-[13rem] @5xl:max-w-[16rem] @7xl:max-w-xs',
 } as const;
 
-/** The session chips (drawer, model, mode, priority) share this much of the pane; none may shrink
- *  to a bare chevron. */
-const CHIPS_WIDTH =
-  'max-w-[18rem] @4xl:max-w-[22rem] @5xl:max-w-[28rem] @7xl:max-w-[34rem] [&>button]:min-w-[4rem]';
+/** In a letibot session the chips take the row's spare width, and the title keeps a bounded share:
+ *  what does not fit goes into the chips' more menu instead of every chip cut to a letter. */
+const SESSION_TITLE = 'flex-none max-w-[12rem] @5xl:max-w-[16rem]';
 
 /** Keep one DOM order while sharing the sidebar's scaled drawer breakpoint. */
 function Header({
@@ -101,6 +101,8 @@ function Header({
   /** The context conversation can still be the previous chat for a render, so it counts only
    *  once it is the routed one. Only a code conversation can have a pull request. */
   const { conversation } = useChatContext();
+  const endpoint: string | null | undefined = conversation?.endpoint;
+  const isLetibotSession = endpoint === LETIBOT_ENDPOINT && !!conversation?.model && !readOnly;
   const showPullRequest =
     !isNewChat &&
     parentConversationId == null &&
@@ -181,14 +183,20 @@ function Header({
           </div>
         )}
         {!isNewChat && parentConversationId == null && routeConversationId && (
-          <ConversationTitle conversationId={routeConversationId} />
+          <ConversationTitle
+            conversationId={routeConversationId}
+            className={isLetibotSession && !compact ? SESSION_TITLE : undefined}
+          />
         )}
         {/* What the letibot session actually runs. Its own control, because LibreChat's model
             picker beside it names the session, not the LLM or the mode behind it. */}
         {!readOnly && (
           <div
             data-testid="header-session-chips"
-            className={cn('flex min-w-0 shrink-0 items-center gap-2', !compact && CHIPS_WIDTH)}
+            className={cn(
+              'flex min-w-0 items-center',
+              isLetibotSession && !compact ? 'flex-[1_1_0%]' : 'shrink-0',
+            )}
           >
             <LetibotSessionChips
               endpoint={conversation?.endpoint}

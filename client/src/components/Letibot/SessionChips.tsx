@@ -1,8 +1,17 @@
-import React, { useId, useState } from 'react';
+import React, { useId, useLayoutEffect, useRef, useState } from 'react';
 import * as Ariakit from '@ariakit/react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useAtomValue, useSetAtom } from 'jotai';
-import { AlertTriangle, Check, ChevronDown, Cpu, Users } from 'lucide-react';
+import {
+  AlertTriangle,
+  Check,
+  ChevronDown,
+  Cpu,
+  Gauge,
+  MoreHorizontal,
+  ShieldCheck,
+  Users,
+} from 'lucide-react';
 import {
   Button,
   DropdownPopup,
@@ -534,8 +543,10 @@ const ChipButton = React.forwardRef<
     open: boolean;
     busy: boolean;
     testId: string;
+    /** What the chip is about, so a short value still says which control it is. */
+    icon?: ReactNode;
   } & ButtonProps
->(({ label, display, open, busy, testId, className, ...props }, ref) => (
+>(({ label, display, open, busy, testId, icon, title, className, ...props }, ref) => (
   <Button
     ref={ref}
     {...props}
@@ -544,11 +555,12 @@ const ChipButton = React.forwardRef<
     aria-label={label}
     aria-expanded={open}
     aria-busy={busy || display.kind === 'loading' || undefined}
-    title={display.kind === 'error' ? display.sentence : undefined}
+    title={display.kind === 'error' ? display.sentence : title}
     data-testid={testId}
     data-state={display.kind}
-    className={cn('max-w-44 min-w-0', className)}
+    className={cn('max-w-60 min-w-0 shrink-0', className)}
   >
+    {display.kind !== 'error' && icon}
     {display.kind === 'value' && <span className="truncate">{display.text}</span>}
     {display.kind === 'loading' && (
       <Skeleton aria-hidden="true" className="h-3.5 w-14 shrink-0 rounded" />
@@ -583,7 +595,7 @@ const DrawerButton = React.forwardRef<
     aria-label={label}
     aria-expanded={open}
     data-testid={testId}
-    className={cn('max-w-44 min-w-0', className)}
+    className={cn('max-w-44 min-w-0 shrink-0', className)}
   >
     <Users className="icon-sm shrink-0" aria-hidden="true" />
     <span className="truncate">{value}</span>
@@ -640,6 +652,88 @@ export function drawerChipLabel(
   return { label: `${localize('com_ui_letibot_drawer_open')}: ${value}`, value };
 }
 
+/** The model chip's text: a provider's path prefix (`deepseek41/`) names the door, not the model, so
+ *  the chip says the last segment and the full label goes to the tooltip and the accessible name. */
+export function shortModelLabel(label: string): string {
+  const cut = label.lastIndexOf('/');
+  const tail = cut >= 0 ? label.slice(cut + 1).trim() : label.trim();
+  return tail === '' ? label : tail;
+}
+
+/** The chips in the order they give way: the last one goes into the more menu first. */
+export const CHIP_ORDER = ['model', 'mode', 'drawer', 'priority'] as const;
+export type ChipKey = (typeof CHIP_ORDER)[number];
+
+/**
+ * How many chips, in `CHIP_ORDER`, fit in `available` pixels at their natural widths, leaving room
+ * for the more button whenever one is left out. An unmeasured row (0) shows them all: the first
+ * paint must not hide a control on a guess.
+ */
+export function fitChips(
+  widths: number[],
+  available: number,
+  gap: number,
+  moreWidth: number,
+): number {
+  if (available <= 0 || widths.length === 0) {
+    return widths.length;
+  }
+  const total = widths.reduce((sum, w) => sum + w, 0) + gap * (widths.length - 1);
+  if (total <= available) {
+    return widths.length;
+  }
+  let used = 0;
+  let count = 0;
+  for (const width of widths) {
+    const next = used + (count > 0 ? gap : 0) + width;
+    if (next + gap + moreWidth > available) {
+      break;
+    }
+    used = next;
+    count += 1;
+  }
+  return count;
+}
+
+/** The gap between chips, `gap-2`, in CSS pixels at the default rem. */
+const CHIP_GAP = 8;
+
+/**
+ * Measures the row and an invisible copy of every chip, and says how many chips fit. The copy is
+ * what keeps a chip that went into the more menu measurable: a hidden chip has no width to read.
+ */
+function useChipFit(count: number) {
+  const row = useRef<HTMLDivElement>(null);
+  const ghost = useRef<HTMLDivElement>(null);
+  const [fit, setFit] = useState(count);
+
+  useLayoutEffect(() => {
+    const rowNode = row.current;
+    const ghostNode = ghost.current;
+    if (rowNode == null || ghostNode == null) {
+      return;
+    }
+    const measure = () => {
+      const parts = Array.from(ghostNode.children) as HTMLElement[];
+      const widths = parts.slice(0, count).map((el) => Math.ceil(el.getBoundingClientRect().width));
+      const more = parts[count] ? Math.ceil(parts[count].getBoundingClientRect().width) : 0;
+      const gap = parseFloat(getComputedStyle(rowNode).columnGap) || CHIP_GAP;
+      const next = fitChips(widths, Math.floor(rowNode.getBoundingClientRect().width), gap, more);
+      setFit((prev) => (prev === next ? prev : next));
+    };
+    measure();
+    if (typeof ResizeObserver === 'undefined') {
+      return;
+    }
+    const observer = new ResizeObserver(measure);
+    observer.observe(rowNode);
+    observer.observe(ghostNode);
+    return () => observer.disconnect();
+  }, [count]);
+
+  return { row, ghost, fit };
+}
+
 function SessionChips({
   endpoint,
   model,
@@ -669,16 +763,24 @@ function SessionChips({
   const drawer = useLetibotDrawer(endpoint, model);
   const modeMenuId = useId();
   const priorityMenuId = useId();
-  const [openMenu, setOpenMenu] = useState<'model' | 'mode' | 'priority' | null>(null);
+  const moreMenuId = useId();
+  const [openMenu, setOpenMenu] = useState<'model' | 'mode' | 'priority' | 'more' | null>(null);
+  const [sheetOpen, setSheetOpen] = useState(false);
+  const { row, ghost, fit } = useChipFit(CHIP_ORDER.length);
 
   const modelWord = localize('com_ui_model');
   const modeWord = localize('com_ui_mode');
+  const modelLabel = labelOf(current);
   const modelDisplay = chipDisplay({
-    value: labelOf(current),
+    value: modelLabel,
     state,
     word: modelWord,
     failedSentence: localize('com_ui_letibot_models_failed'),
   });
+  const modelChipDisplay: ChipDisplay =
+    modelDisplay.kind === 'value'
+      ? { kind: 'value', text: shortModelLabel(modelDisplay.text) }
+      : modelDisplay;
   const modeDisplay = chipDisplay({
     value: mode ? letibotModeLabel(mode) : '',
     state: modeState,
@@ -712,90 +814,248 @@ function SessionChips({
   });
   const chip = drawerChipLabel(localize, drawer.count);
 
+  const icons: Record<ChipKey, ReactNode> = {
+    model: <Cpu aria-hidden="true" className="icon-sm me-1.5 shrink-0" />,
+    mode: <ShieldCheck aria-hidden="true" className="icon-sm me-1.5 shrink-0" />,
+    drawer: null,
+    priority: <Gauge aria-hidden="true" className="icon-sm me-1.5 shrink-0" />,
+  };
+  const shown = new Set<ChipKey>(CHIP_ORDER.slice(0, fit));
+
+  /* What the more menu holds: each chip that did not fit, as the rows its own menu has. */
+  const moreItems: MenuItemProps[] = [];
+  const section = (rows: MenuItemProps[]) => {
+    if (moreItems.length > 0) {
+      moreItems.push({ separate: true });
+    }
+    moreItems.push(...rows);
+  };
+  if (!shown.has('model')) {
+    section(
+      sessionMenuItems(controls, () => setSheetOpen(true)).filter(
+        (item) => item.id === 'letibot-model-open',
+      ),
+    );
+  }
+  if (!shown.has('mode')) {
+    section(modes);
+  }
+  if (!shown.has('drawer')) {
+    section([
+      {
+        id: 'letibot-drawer-open',
+        label: chip.value,
+        icon: <Users className="text-text-secondary size-4" aria-hidden="true" />,
+        onClick: () => requestAnimationFrame(() => drawer.openDrawer('subagents')),
+      },
+    ]);
+  }
+  if (!shown.has('priority')) {
+    section(priorities);
+  }
+
+  const moreLabel = localize('com_ui_letibot_session_more');
+  const moreButton = (props: ButtonProps & { testId: string }) => {
+    const { testId, ...rest } = props;
+    return (
+      <Button
+        {...rest}
+        size="icon"
+        variant="header-action"
+        aria-label={moreLabel}
+        title={moreLabel}
+        data-testid={testId}
+        className="shrink-0"
+      >
+        <MoreHorizontal aria-hidden="true" className="icon-sm" />
+      </Button>
+    );
+  };
+
   return (
-    <>
+    <div
+      ref={row}
+      data-testid="letibot-chip-row"
+      data-fit={fit}
+      className="relative flex min-w-0 flex-1 items-center gap-2 overflow-x-clip"
+    >
+      {/* The measuring copy: every chip at its natural width, never seen and never focused. */}
+      <div
+        ref={ghost}
+        aria-hidden="true"
+        data-testid="letibot-chip-measure"
+        className="pointer-events-none invisible absolute start-0 top-0 flex w-max items-center gap-2"
+      >
+        <ChipButton
+          tabIndex={-1}
+          testId="letibot-model-chip-measure"
+          label=""
+          icon={icons.model}
+          display={modelChipDisplay}
+          open={false}
+          busy={false}
+        />
+        <ChipButton
+          tabIndex={-1}
+          testId="letibot-mode-chip-measure"
+          label=""
+          icon={icons.mode}
+          display={modeDisplay}
+          open={false}
+          busy={false}
+        />
+        <DrawerButton
+          tabIndex={-1}
+          testId="letibot-drawer-measure"
+          label=""
+          value={chip.value}
+          open={false}
+        />
+        <ChipButton
+          tabIndex={-1}
+          testId="letibot-priority-chip-measure"
+          label=""
+          icon={icons.priority}
+          display={{ kind: 'value', text: priorityText }}
+          open={false}
+          busy={false}
+        />
+        {moreButton({ tabIndex: -1, testId: 'letibot-chip-more-measure' })}
+      </div>
+      {shown.has('model') && (
+        <ModelPickerPopover
+          open={openMenu === 'model'}
+          onOpenChange={(open) => setOpenMenu(open ? 'model' : null)}
+          trigger={
+            <ChipButton
+              testId="letibot-model-chip"
+              label={modelAria}
+              title={modelDisplay.kind === 'value' ? modelAria : undefined}
+              icon={icons.model}
+              display={modelChipDisplay}
+              open={openMenu === 'model'}
+              busy={state === 'loading' || switching}
+            />
+          }
+          label={modelWord}
+          models={list}
+          current={current}
+          state={state}
+          busy={switching}
+          when={when}
+          onPick={(id) => {
+            setOpenMenu(null);
+            controls.pickModel(id);
+          }}
+          onWhen={controls.setWhen}
+          onRetry={controls.retry}
+          autoFocusSearch={finePointer}
+        />
+      )}
+      {shown.has('mode') && (
+        <DropdownPopup
+          portal
+          menuId={modeMenuId}
+          focusLoop
+          unmountOnHide
+          minWidth="14rem"
+          isOpen={openMenu === 'mode'}
+          setIsOpen={(open) => setOpenMenu(open ? 'mode' : null)}
+          items={modes}
+          trigger={
+            <Ariakit.MenuButton
+              render={
+                <ChipButton
+                  testId="letibot-mode-chip"
+                  label={modeAria}
+                  icon={icons.mode}
+                  display={modeDisplay}
+                  open={openMenu === 'mode'}
+                  busy={settingMode}
+                />
+              }
+            />
+          }
+        />
+      )}
       {/* One entry point for the session drawer: the chip beside the model and mode chips. */}
-      <DrawerButton
-        testId="letibot-drawer-open"
-        label={chip.label}
-        value={chip.value}
-        open={drawer.open}
-        onClick={() => (drawer.open ? drawer.close() : drawer.openDrawer('subagents'))}
-      />
-      <ModelPickerPopover
-        open={openMenu === 'model'}
-        onOpenChange={(open) => setOpenMenu(open ? 'model' : null)}
-        trigger={
-          <ChipButton
-            testId="letibot-model-chip"
-            label={modelAria}
-            display={modelDisplay}
-            open={openMenu === 'model'}
-            busy={state === 'loading' || switching}
-          />
-        }
-        label={modelWord}
-        models={list}
-        current={current}
-        state={state}
-        busy={switching}
-        when={when}
-        onPick={(id) => {
-          setOpenMenu(null);
-          controls.pickModel(id);
-        }}
-        onWhen={controls.setWhen}
-        onRetry={controls.retry}
-        autoFocusSearch={finePointer}
-      />
-      <DropdownPopup
-        portal
-        menuId={modeMenuId}
-        focusLoop
-        unmountOnHide
-        minWidth="14rem"
-        isOpen={openMenu === 'mode'}
-        setIsOpen={(open) => setOpenMenu(open ? 'mode' : null)}
-        items={modes}
-        trigger={
-          <Ariakit.MenuButton
-            render={
-              <ChipButton
-                testId="letibot-mode-chip"
-                label={modeAria}
-                display={modeDisplay}
-                open={openMenu === 'mode'}
-                busy={settingMode}
-              />
-            }
-          />
-        }
-      />
+      {shown.has('drawer') && (
+        <DrawerButton
+          testId="letibot-drawer-open"
+          label={chip.label}
+          value={chip.value}
+          open={drawer.open}
+          onClick={() => (drawer.open ? drawer.close() : drawer.openDrawer('subagents'))}
+        />
+      )}
       {/* Where the session's calls sit in the queue. A chip of its own: the mode says what the
           session may do, this says how soon it does it. */}
-      <DropdownPopup
-        portal
-        menuId={priorityMenuId}
-        focusLoop
-        unmountOnHide
-        minWidth="14rem"
-        isOpen={openMenu === 'priority'}
-        setIsOpen={(open) => setOpenMenu(open ? 'priority' : null)}
-        items={priorities}
-        trigger={
-          <Ariakit.MenuButton
-            render={
-              <ChipButton
-                testId="letibot-priority-chip"
-                label={priorityAria}
-                display={{ kind: 'value', text: priorityText }}
-                open={openMenu === 'priority'}
-                busy={priority.picking}
-              />
-            }
-          />
-        }
-      />
-    </>
+      {shown.has('priority') && (
+        <DropdownPopup
+          portal
+          menuId={priorityMenuId}
+          focusLoop
+          unmountOnHide
+          minWidth="14rem"
+          isOpen={openMenu === 'priority'}
+          setIsOpen={(open) => setOpenMenu(open ? 'priority' : null)}
+          items={priorities}
+          trigger={
+            <Ariakit.MenuButton
+              render={
+                <ChipButton
+                  testId="letibot-priority-chip"
+                  label={priorityAria}
+                  icon={icons.priority}
+                  display={{ kind: 'value', text: priorityText }}
+                  open={openMenu === 'priority'}
+                  busy={priority.picking}
+                />
+              }
+            />
+          }
+        />
+      )}
+      {/* What did not fit goes here whole, rather than every chip cut to a letter or two. */}
+      {moreItems.length > 0 && (
+        <DropdownPopup
+          portal
+          menuId={moreMenuId}
+          focusLoop
+          unmountOnHide
+          minWidth="14rem"
+          isOpen={openMenu === 'more'}
+          setIsOpen={(open) => setOpenMenu(open ? 'more' : null)}
+          items={moreItems}
+          trigger={
+            <Ariakit.MenuButton
+              render={moreButton({
+                testId: 'letibot-chip-more',
+                'aria-expanded': openMenu === 'more',
+              })}
+            />
+          }
+        />
+      )}
+      {!shown.has('model') && (
+        <ModelPickerSheet
+          open={sheetOpen}
+          onClose={() => setSheetOpen(false)}
+          label={modelWord}
+          models={list}
+          current={current}
+          state={state}
+          busy={switching}
+          when={when}
+          onPick={(id) => {
+            setSheetOpen(false);
+            controls.pickModel(id);
+          }}
+          onWhen={controls.setWhen}
+          onRetry={controls.retry}
+          autoFocusSearch={finePointer}
+        />
+      )}
+    </div>
   );
 }
