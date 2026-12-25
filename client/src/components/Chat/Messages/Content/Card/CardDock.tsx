@@ -5,6 +5,7 @@
  * `DockCard`s — and its answer leaves through `onAnswer`, which is the one answer function. Arrows
  * and digits address exactly the card on screen; hiding puts the dock away as a pill, folding keeps
  * it as one line with the count of what waits; a clicked transcript line opens the dock on its card.
+ * A card arrives folded, unless it answers the prompt the person has just sent.
  */
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { RefObject } from 'react';
@@ -12,13 +13,7 @@ import { useAtom } from 'jotai';
 import { ChevronDown, ChevronUp } from 'lucide-react';
 import { cn, disabledInkClasses } from '@librechat/client';
 import { useLocalize } from '~/hooks';
-import {
-  isLetibotCardsCollapsed,
-  isLetibotCardsHidden,
-  forgetLetibotCardsCollapsed,
-  setLetibotCardsCollapsed,
-  setLetibotCardsHidden,
-} from '~/components/Letibot/storage';
+import { isLetibotCardsHidden, setLetibotCardsHidden } from '~/components/Letibot/storage';
 import { CardView } from './CardView';
 import { cardKeyOf, cardTitleOf, isRequestedCard, isSteppedCalls, optionOpensField } from './model';
 import type {
@@ -42,20 +37,34 @@ const HEADER_GAP_PX = 4;
 const MIN_DOCK_HEIGHT_PX = 72;
 /** Between the island's pill and a dock that starts under it. */
 const ISLAND_GAP_PX = 8;
+/** Between an opened sheet and the row it rises from. */
+const SHEET_GAP_PX = 6;
 
-/** A phone, or a phone held sideways: the dock starts folded so the transcript keeps the room. */
-const SHORT_SCREEN = '(max-width: 480px), (max-height: 500px)';
+/** A phone held sideways: an opened card is a sheet over the transcript, not a block in the stack. */
+const SHORT_SCREEN = '(max-height: 500px)';
 
-export function foldsByDefault(): boolean {
+function shortScreenQuery(): MediaQueryList | null {
   try {
-    return window.matchMedia?.(SHORT_SCREEN).matches ?? false;
+    return window.matchMedia?.(SHORT_SCREEN) ?? null;
   } catch {
-    return false;
+    return null;
   }
 }
 
-const startsCollapsed = (conversationId?: string | null): boolean =>
-  conversationId ? isLetibotCardsCollapsed(conversationId, foldsByDefault()) : false;
+export function useShortScreen(): boolean {
+  const [short, setShort] = useState(() => shortScreenQuery()?.matches ?? false);
+  useEffect(() => {
+    const query = shortScreenQuery();
+    if (query == null) {
+      return;
+    }
+    const update = () => setShort(query.matches);
+    update();
+    query.addEventListener?.('change', update);
+    return () => query.removeEventListener?.('change', update);
+  }, []);
+  return short;
+}
 
 /**
  * The height the dock may take: the viewport less the header, the island when cards wait in
@@ -69,6 +78,7 @@ function useDockMaxHeight(
   ref: RefObject<HTMLDivElement | null>,
   shown: boolean,
   islandShown: boolean,
+  sheet: boolean,
 ): number | undefined {
   const [maxHeight, setMaxHeight] = useState<number | undefined>(undefined);
   useLayoutEffect(() => {
@@ -76,17 +86,14 @@ function useDockMaxHeight(
     /* The dock stands on the message column's edges inside its own wrapper: the wrapper is the
        item of the composer's column, and its siblings are the rest of that column. */
     const holder =
-      dock?.parentElement?.dataset.testid === 'letibot-message-column' ? dock.parentElement : dock;
+      dock?.closest<HTMLElement>('[data-testid="letibot-message-column"]') ?? dock ?? null;
     const column = holder?.parentElement;
     const form = column?.parentElement?.parentElement;
     if (!shown || !dock || !holder || !column || !form) {
       return;
     }
     const siblings = () =>
-      [
-        ...Array.from(column.children).filter((el) => el !== holder),
-        ...(holder === dock ? [] : Array.from(holder.children).filter((el) => el !== dock)),
-      ] as HTMLElement[];
+      Array.from(column.children).filter((el) => el !== holder) as HTMLElement[];
     /* A computed margin is `''` where the box model is not laid out (jsdom, a detached node). */
     const px = (value: string): number => {
       const parsed = parseFloat(value);
@@ -98,19 +105,31 @@ function useDockMaxHeight(
     };
     const measure = () => {
       const ownStyle = getComputedStyle(dock);
+      const header = document.querySelector<HTMLElement>('[data-testid="chat-header"]');
+      if (sheet) {
+        /* A sheet rises from its row over the transcript and stops under the header. */
+        const top = header
+          ? header.getBoundingClientRect().bottom + HEADER_GAP_PX
+          : HEADER_CLEAR_PX;
+        const floor = dock.parentElement?.getBoundingClientRect().top ?? window.innerHeight;
+        setMaxHeight(Math.max(Math.round(floor - SHEET_GAP_PX - top), MIN_DOCK_HEIGHT_PX));
+        return;
+      }
       const island = islandShown
         ? document.querySelector<HTMLElement>('[data-testid="card-island"]')
         : null;
       /* A banner above the app moves the header, and the island under it, down the pane: the line
        * the dock starts below is read off the header itself when there is one on screen. */
-      const header = document.querySelector<HTMLElement>('[data-testid="chat-header"]');
       const clear = header
         ? Math.round(header.getBoundingClientRect().bottom) + HEADER_GAP_PX
         : HEADER_CLEAR_PX;
+      /* What shares the dock's wrapper (the notice above it) is the wrapper less the dock. */
+      const besides = holder === dock ? 0 : holder.getBoundingClientRect().height - outer(dock);
       const taken =
         px(getComputedStyle(form).marginBottom) +
         px(ownStyle.marginTop) +
         px(ownStyle.marginBottom) +
+        Math.max(besides, 0) +
         siblings().reduce((sum, el) => sum + outer(el), 0) +
         (island ? island.getBoundingClientRect().height + ISLAND_GAP_PX : 0);
       setMaxHeight(Math.max(Math.round(window.innerHeight - clear - taken), MIN_DOCK_HEIGHT_PX));
@@ -130,7 +149,7 @@ function useDockMaxHeight(
       window.removeEventListener('resize', measure);
       observer?.disconnect();
     };
-  }, [ref, shown, islandShown]);
+  }, [ref, shown, islandShown, sheet]);
   return maxHeight;
 }
 
@@ -221,6 +240,10 @@ export type CardDockProps = {
   onFollow?: () => void;
   /** Whether cards wait in another conversation (the island's height comes out of the dock's). */
   islandShown?: boolean;
+  /** The person has just sent a prompt here: a card that arrives now answers it and opens. */
+  opensOnArrival?: boolean;
+  /** A card opened on arrival: the prompt it answered opens no other. */
+  onOpenedOnArrival?: () => void;
 };
 
 export default function CardDock({
@@ -235,6 +258,8 @@ export default function CardDock({
   onAnswer,
   onFollow,
   islandShown = false,
+  opensOnArrival = false,
+  onOpenedOnArrival,
 }: CardDockProps) {
   const localize = useLocalize();
   const [request, clearRequest] = useAtom(cardRequestAtom);
@@ -243,7 +268,10 @@ export default function CardDock({
     conversationId ? isLetibotCardsHidden(conversationId) : false,
   );
   /* Folded to one line rather than put away: the cards still wait, and the line says so. */
-  const [collapsed, setCollapsed] = useState(() => startsCollapsed(conversationId));
+  const [collapsed, setCollapsed] = useState(true);
+  const short = useShortScreen();
+  /* The cards this visit has listed; null until its first list. */
+  const seenKeys = useRef<Set<string> | null>(null);
   const [error, setError] = useState('');
   const [sending, setSending] = useState(false);
   /* Kept here, above the card, so a fold or a card switch unmounts no decision. */
@@ -280,8 +308,32 @@ export default function CardDock({
     setRemembered(null);
     setUndo('idle');
     setHidden(conversationId ? isLetibotCardsHidden(conversationId) : false);
-    setCollapsed(startsCollapsed(conversationId));
+    setCollapsed(true);
+    seenKeys.current = null;
   }, [conversationId]);
+
+  /* A card arrives folded. The one that answers the prompt just sent opens, on every screen; on a
+   * dock already open, another card waits behind the one being read. */
+  useLayoutEffect(() => {
+    if (loading) {
+      return;
+    }
+    const seen = seenKeys.current;
+    seenKeys.current = new Set(cards.map(cardKeyOf));
+    const fresh = cards.filter((entry) => !(seen?.has(cardKeyOf(entry)) ?? false));
+    if (fresh.length === 0) {
+      return;
+    }
+    if (opensOnArrival) {
+      setSelectedKey(cardKeyOf(fresh[0]));
+      setCollapsed(false);
+      onOpenedOnArrival?.();
+      return;
+    }
+    if (seen == null || seen.size === 0) {
+      setCollapsed(true);
+    }
+  }, [cards, loading, opensOnArrival, onOpenedOnArrival]);
 
   /* A card line clicked in a message: the list is read afresh from its source, then the card is
    * shown. A request outlives its card (answered elsewhere, or raised inside a turn the source has
@@ -317,9 +369,7 @@ export default function CardDock({
     setSelectedKey(cardKeyOf(entry));
     setLetibotCardsHidden(conversationId, false);
     setHidden(false);
-    /* A clicked card line is a request to read that card, so a folded dock opens for it, this
-     * once: the next visit folds again where the screen is short. */
-    forgetLetibotCardsCollapsed(conversationId);
+    /* A clicked card line is a request to read that card, so a folded dock opens for it. */
     setCollapsed(false);
     focusWhenShown.current = true;
     clearRequest(null);
@@ -366,6 +416,7 @@ export default function CardDock({
     dockRef,
     current != null && !hiddenNow && !collapsedNow && !awaitingLink,
     islandShown,
+    short,
   );
 
   useEffect(() => {
@@ -464,7 +515,6 @@ export default function CardDock({
   const hide = () => {
     if (conversationId) {
       setLetibotCardsHidden(conversationId, true);
-      forgetLetibotCardsCollapsed(conversationId);
     }
     setHidden(true);
     setCollapsed(false);
@@ -473,25 +523,18 @@ export default function CardDock({
   const show = () => {
     if (conversationId) {
       setLetibotCardsHidden(conversationId, false);
-      /* The pill was pressed to read the cards, so the dock opens rather than folds. */
-      setLetibotCardsCollapsed(conversationId, false);
     }
+    /* The pill was pressed to read the cards, so the dock opens rather than folds. */
     setHidden(false);
     setCollapsed(false);
   };
 
   /* Folding is a view change only: nothing here answers, forwards or settles a card. */
   const collapse = () => {
-    if (conversationId) {
-      setLetibotCardsCollapsed(conversationId, true);
-    }
     setCollapsed(true);
   };
 
   const expand = () => {
-    if (conversationId) {
-      setLetibotCardsCollapsed(conversationId, false);
-    }
     setCollapsed(false);
     focusWhenShown.current = true;
   };
@@ -696,8 +739,24 @@ export default function CardDock({
             move(dx < 0 ? 1 : -1);
           }
         }}
+        data-sheet={short || undefined}
+        onKeyDownCapture={
+          short
+            ? (event) => {
+                if (event.key === 'Escape') {
+                  event.preventDefault();
+                  collapse();
+                }
+              }
+            : undefined
+        }
         style={maxHeight == null ? undefined : { maxHeight }}
-        className="border-border-medium bg-surface-secondary focus-visible:ring-text-primary mb-2 flex flex-col overflow-hidden rounded-2xl border p-3 shadow-sm outline-hidden focus-visible:ring-2"
+        className={cn(
+          'border-border-medium bg-surface-secondary focus-visible:ring-text-primary flex flex-col overflow-hidden rounded-2xl border p-3 outline-hidden focus-visible:ring-2',
+          /* On a short screen the opened card rises over the transcript from the dock's row, so
+             the composer and the row keep their place and the card keeps its choices and Reply. */
+          short ? 'absolute inset-x-0 bottom-full z-50 mb-1.5 shadow-lg' : 'mb-2 shadow-sm',
+        )}
       >
         <CardView
           placement="pinned"

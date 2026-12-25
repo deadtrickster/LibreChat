@@ -3,8 +3,8 @@
  * head, or a native run's pending ask/approval card. Both render the one `CardDock`, and both
  * answer through the one answer function.
  */
-import { useCallback, useEffect } from 'react';
-import { useAtomValue, useSetAtom } from 'jotai';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { useAtom, useAtomValue, useSetAtom } from 'jotai';
 import { useQueryClient } from '@tanstack/react-query';
 import { pendingApprovalActionFamily } from '@librechat/chat/react';
 import { Constants, LETIBOT_ENDPOINT, QueryKeys, dataService } from 'librechat-data-provider';
@@ -13,12 +13,37 @@ import {
   letibotDockModelAtom,
   letibotIslandDismissedAtom,
   letibotOpenCardsAtom,
+  letibotPromptSentAtom,
 } from '~/components/Letibot/state';
+import type { LetibotPromptSent } from '~/components/Letibot/state';
 import { islandTargetOf } from '~/components/Letibot/CardIsland';
 import { useLetibotCards } from '~/components/Letibot/useLetibotCards';
 import CardDock from '~/components/Chat/Messages/Content/Card/CardDock';
 import { useNativeCards } from '~/components/Chat/Messages/Content/Card/useNativeCards';
 import { useAnswerDecision } from '~/components/Chat/Messages/Content/Card/useAnswerDecision';
+
+/** How long after its turn ends a card still answers the prompt that started it. */
+const REPLY_GRACE_MS = 30_000;
+/** A send from a chat not yet saved counts for the conversation it becomes, this soon. */
+const NEW_CHAT_SEND_MS = 120_000;
+
+/** Whether a card arriving now answers the person's last send in this conversation. */
+export function answersPrompt(
+  sent: LetibotPromptSent | null,
+  conversationId: string | null | undefined,
+  generationActive: boolean,
+  turnEndedAt: number | null,
+  now: number,
+): boolean {
+  if (sent == null || !conversationId) {
+    return false;
+  }
+  const unsaved = sent.conversationId == null || sent.conversationId === Constants.NEW_CONVO;
+  if (unsaved ? now - sent.at > NEW_CHAT_SEND_MS : sent.conversationId !== conversationId) {
+    return false;
+  }
+  return generationActive || now - Math.max(sent.at, turnEndedAt ?? 0) < REPLY_GRACE_MS;
+}
 
 export type CardDockHostProps = {
   conversationId?: string | null;
@@ -47,6 +72,16 @@ export default function CardDockHost({
   const openCards = useAtomValue(letibotOpenCardsAtom);
   const islandDismissed = useAtomValue(letibotIslandDismissedAtom);
   const setDockModel = useSetAtom(letibotDockModelAtom);
+  const [sent, setSent] = useAtom(letibotPromptSentAtom);
+  const [turnEndedAt, setTurnEndedAt] = useState<number | null>(null);
+  const wasGenerating = useRef(generationActive);
+  useEffect(() => {
+    if (wasGenerating.current && !generationActive) {
+      setTurnEndedAt(Date.now());
+    }
+    wasGenerating.current = generationActive;
+  }, [generationActive]);
+  const openedOnArrival = useCallback(() => setSent(null), [setSent]);
   /* The island stays off a dock that already lists the cards it would name. */
   useEffect(() => {
     setDockModel(letibotActive ? (model ?? null) : null);
@@ -106,6 +141,14 @@ export default function CardDockHost({
       onAnswer={answer}
       onFollow={onFollow}
       islandShown={islandShown}
+      opensOnArrival={answersPrompt(
+        sent,
+        conversationId,
+        generationActive,
+        turnEndedAt,
+        Date.now(),
+      )}
+      onOpenedOnArrival={openedOnArrival}
     />
   );
 }

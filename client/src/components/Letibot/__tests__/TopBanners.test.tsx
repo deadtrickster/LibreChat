@@ -8,7 +8,7 @@ import type {
 } from '~/data-provider/Letibot/banners';
 import { parseBanners } from '~/data-provider/Letibot/banners';
 import { announcementText, isLetibotRead, repeatsAnnouncement, topBanners } from '../bannerModel';
-import { letibotAnnouncementsAtom } from '../state';
+import { letibotAnnouncementsAtom, letibotBannersExpandedAtom } from '../state';
 
 const mockEndpoint = jest.fn(() => 'letibot');
 const mockBanners = jest.fn<{ data?: BannersState }, [string]>(() => ({}));
@@ -43,7 +43,7 @@ jest.mock('react-i18next', () => ({
   }),
 }));
 
-import LetibotBanners from '../Banners';
+import LetibotBanners, { LetibotAnnouncePill } from '../Banners';
 
 function announce(over: Partial<LetibotAnnouncement> = {}): LetibotAnnouncement {
   return {
@@ -70,6 +70,7 @@ function renderBanners() {
 }
 
 beforeEach(() => {
+  getDefaultStore().set(letibotBannersExpandedAtom, false);
   getDefaultStore().set(letibotAnnouncementsAtom, []);
   mockEndpoint.mockReturnValue('letibot');
   mockBanners.mockReturnValue({});
@@ -204,5 +205,24 @@ describe('the announcement is said once', () => {
     mockBanners.mockReturnValue({ data: { ...quiet, announcements: [announce()] } });
     renderBanners();
     expect(getDefaultStore().get(letibotAnnouncementsAtom)).toEqual([]);
+  });
+
+  test('the dock row pill names the newest pin and unfolds the banners', () => {
+    getDefaultStore().set(letibotAnnouncementsAtom, [
+      announce({ seq: 1, ms: 1, text: 'older' }),
+      announce({ seq: 2, ms: 2, text: 'newest words' }),
+    ]);
+    render(<LetibotAnnouncePill />);
+    const pill = screen.getByTestId('letibot-announce-pill');
+    expect(pill).toHaveTextContent('newest words');
+    expect(pill).toHaveTextContent('+1');
+    expect(pill).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(pill);
+    expect(getDefaultStore().get(letibotBannersExpandedAtom)).toBe(true);
+  });
+
+  test('no pin, no pill', () => {
+    const { container } = render(<LetibotAnnouncePill />);
+    expect(container).toBeEmptyDOMElement();
   });
 });

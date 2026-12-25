@@ -44,8 +44,9 @@ jest.mock('~/components/Chat/Messages/Content/ApprovalContext', () => {
   };
 });
 
-import CardDockHost from '../CardDockHost';
-import { letibotCardsCollapsedKey, letibotCardsHiddenKey } from '~/components/Letibot/storage';
+import CardDockHost, { answersPrompt } from '../CardDockHost';
+import { letibotCardsHiddenKey } from '~/components/Letibot/storage';
+import { letibotPromptSentAtom } from '~/components/Letibot/state';
 
 const card = (req_id: string, over: Partial<LetibotHeadCard> = {}): LetibotHeadCard => ({
   req_id,
@@ -65,12 +66,20 @@ let cards: LetibotHeadCard[] = [];
 
 type DockProps = React.ComponentProps<typeof CardDockHost>;
 
+/**
+ * The dock as it stands after the person's send in `c-1`: the card that answers it opens. `sent:
+ * false` is a visit with no send, where every card arrives folded.
+ */
 function renderDock(
   props: Partial<DockProps> = {},
   pending?: { conversationId: string; action: Agents.PendingAction },
+  { sent = true }: { sent?: boolean } = {},
 ) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const store = createStore();
+  if (sent) {
+    store.set(letibotPromptSentAtom, { conversationId: 'c-1', at: Date.now() });
+  }
   if (pending != null) {
     store.set(pendingApprovalActionFamily(pending.conversationId), pending.action);
   }
@@ -248,7 +257,7 @@ test('hiding collapses the dock to a pill remembered for this conversation', asy
   expect(localStorage.getItem(letibotCardsHiddenKey('c-1'))).toBeNull();
 });
 
-test('folding keeps the cards as one line and is remembered for the conversation', async () => {
+test('folding keeps the cards as one line; the next visit arrives folded', async () => {
   const first = renderDock();
   await screen.findByTestId('card-dock');
   fireEvent.click(screen.getByTestId('card-collapse'));
@@ -256,15 +265,77 @@ test('folding keeps the cards as one line and is remembered for the conversation
   const folded = screen.getByTestId('card-dock');
   expect(folded).toHaveAttribute('data-collapsed', 'true');
   expect(screen.getByTestId('card-expand')).toHaveTextContent('2 cards');
-  expect(localStorage.getItem(letibotCardsCollapsedKey('c-1'))).toBe('1');
   expect(screen.queryByTestId('card-options')).toBeNull();
   first.unmount();
 
-  renderDock();
+  renderDock({}, undefined, { sent: false });
   expect(await screen.findByTestId('card-expand')).toBeInTheDocument();
   fireEvent.click(screen.getByTestId('card-expand'));
   expect(await screen.findByTestId('card-dock')).not.toHaveAttribute('data-collapsed');
-  expect(localStorage.getItem(letibotCardsCollapsedKey('c-1'))).toBe('0');
+});
+
+describe('a card arrives folded unless it answers the prompt just sent', () => {
+  test('with no send, a waiting card is one line on every screen and a tap opens it', async () => {
+    renderDock({}, undefined, { sent: false });
+    const expand = await screen.findByTestId('card-expand');
+    expect(screen.getByTestId('card-dock')).toHaveAttribute('data-collapsed', 'true');
+    expect(screen.queryByTestId('card-options')).toBeNull();
+    fireEvent.click(expand);
+    expect(await screen.findByTestId('card-dock')).not.toHaveAttribute('data-collapsed');
+    expect(screen.getByTestId('card-dock')).not.toHaveAttribute('data-sheet');
+  });
+
+  test('the card that answers the send opens, once: the send is spent', async () => {
+    const dock = renderDock();
+    expect(await screen.findByTestId('card-dock')).not.toHaveAttribute('data-collapsed');
+    expect(dock.store.get(letibotPromptSentAtom)).toBeNull();
+  });
+
+  test('a send in another conversation opens nothing here', async () => {
+    const dock = renderDock({ conversationId: 'c-2' });
+    expect(await screen.findByTestId('card-expand')).toBeInTheDocument();
+    expect(dock.store.get(letibotPromptSentAtom)).not.toBeNull();
+  });
+
+  test('a card arriving later with no send waits folded, even after the dock was opened', async () => {
+    cards = [card('req-1')];
+    const dock = renderDock({}, undefined, { sent: false });
+    fireEvent.click(await screen.findByTestId('card-expand'));
+    fireEvent.click(await screen.findByTestId('card-choice-1'));
+    await waitFor(() => expect(screen.queryByTestId('card-dock')).toBeNull());
+
+    cards = [card('req-3')];
+    await dock.client.invalidateQueries();
+    const folded = await screen.findByTestId('card-dock');
+    await waitFor(() => expect(folded).toHaveAttribute('data-req-id', 'req-3'));
+    expect(folded).toHaveAttribute('data-collapsed', 'true');
+  });
+
+  test('a card raised by the turn the person started opens when the turn ends', async () => {
+    cards = [];
+    const dock = renderDock({ generationActive: true });
+    await waitFor(() =>
+      expect(mockGet).toHaveBeenCalledWith(expect.stringContaining('/api/letibot/cards?')),
+    );
+    cards = [card('req-late')];
+    dock.update({ generationActive: false });
+    const open = await screen.findByTestId('card-dock');
+    expect(open).toHaveAttribute('data-req-id', 'req-late');
+    expect(open).not.toHaveAttribute('data-collapsed');
+  });
+
+  test('the reply window: the whole turn, then a grace after it ends', () => {
+    const sent = { conversationId: 'c-1', at: 1_000 };
+    expect(answersPrompt(sent, 'c-1', true, null, 10_000_000)).toBe(true);
+    expect(answersPrompt(sent, 'c-1', false, 9_990_000, 10_000_000)).toBe(true);
+    expect(answersPrompt(sent, 'c-1', false, 9_000_000, 10_000_000)).toBe(false);
+    expect(answersPrompt(sent, 'c-2', true, null, 2_000)).toBe(false);
+    expect(answersPrompt(null, 'c-1', true, null, 2_000)).toBe(false);
+    /* A new chat's send counts for the conversation it becomes, for a while. */
+    const unsaved = { conversationId: 'new', at: 1_000 };
+    expect(answersPrompt(unsaved, 'c-9', true, null, 60_000)).toBe(true);
+    expect(answersPrompt(unsaved, 'c-9', true, null, 1_000_000)).toBe(false);
+  });
 });
 
 describe('on a short screen', () => {
@@ -285,24 +356,34 @@ describe('on a short screen', () => {
     window.matchMedia = matchMedia;
   });
 
-  test('the dock starts folded to one line and one tap opens it, for good', async () => {
-    const first = renderDock();
+  test('a tap opens the card as a sheet over the transcript; Escape folds it again', async () => {
+    const first = renderDock({}, undefined, { sent: false });
     const expand = await screen.findByTestId('card-expand');
     expect(screen.getByTestId('card-dock')).toHaveAttribute('data-collapsed', 'true');
     expect(expand).toHaveTextContent('2 cards');
-    expect(screen.queryByTestId('card-options')).toBeNull();
     fireEvent.click(expand);
-    expect(await screen.findByTestId('card-dock')).not.toHaveAttribute('data-collapsed');
+    const sheet = await screen.findByTestId('card-dock');
+    expect(sheet).not.toHaveAttribute('data-collapsed');
+    expect(sheet).toHaveAttribute('data-sheet', 'true');
+    expect(sheet).toHaveClass('absolute', 'bottom-full');
+    expect(screen.getByTestId('card-options')).toBeInTheDocument();
+    fireEvent.keyDown(sheet, { key: 'Escape' });
+    expect(await screen.findByTestId('card-expand')).toBeInTheDocument();
     first.unmount();
 
+    renderDock({}, undefined, { sent: false });
+    expect(await screen.findByTestId('card-expand')).toBeInTheDocument();
+  });
+
+  test('the answer to a send opens as the sheet', async () => {
     renderDock();
-    expect(await screen.findByTestId('card-collapse')).toBeInTheDocument();
-    expect(screen.queryByTestId('card-expand')).toBeNull();
+    const sheet = await screen.findByTestId('card-dock');
+    expect(sheet).toHaveAttribute('data-sheet', 'true');
+    expect(screen.getByTestId('card-collapse')).toBeInTheDocument();
   });
 
   test('another chat starts folded again', async () => {
     const dock = renderDock();
-    fireEvent.click(await screen.findByTestId('card-expand'));
     await screen.findByTestId('card-collapse');
     dock.update({ conversationId: 'c-2' });
     expect(await screen.findByTestId('card-expand')).toBeInTheDocument();
@@ -593,6 +674,8 @@ test('Enter in a value field sends the value and reaches neither the composer no
       </Provider>
     </div>,
   );
+  /* No send stands behind this card: it waits folded, and a tap opens it. */
+  fireEvent.click(await screen.findByTestId('card-expand'));
   const field = await screen.findByTestId('card-value-input');
   fireEvent.change(field, { target: { value: SENTINEL } });
   fireEvent.keyDown(field, { key: 'Enter' });

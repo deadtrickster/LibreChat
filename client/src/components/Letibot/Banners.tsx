@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { useSetAtom } from 'jotai';
+import { useAtom, useAtomValue, useSetAtom } from 'jotai';
 import { Alert, Button, cn } from '@librechat/client';
 import { useQueryClient } from '@tanstack/react-query';
 import { getEndpointField } from 'librechat-data-provider';
@@ -10,7 +10,7 @@ import { SetKeyDialog } from '~/components/Input/SetKeyDialog';
 import { useGetEndpointsQuery } from '~/data-provider';
 import { useLocalize } from '~/hooks';
 import { isLetibotRead, topBanners } from './bannerModel';
-import { letibotAnnouncementsAtom } from './state';
+import { letibotAnnouncementsAtom, letibotBannersExpandedAtom } from './state';
 import type { TopBanner } from './bannerModel';
 import useServerReachable from './useServerReachable';
 
@@ -47,7 +47,7 @@ export default function LetibotBanners({
   const endpoint = useLetibotEndpoint();
   const queryClient = useQueryClient();
   const lastReread = useRef(0);
-  const [expanded, setExpanded] = useState(false);
+  const [expanded, setExpanded] = useAtom(letibotBannersExpandedAtom);
   const setAnnounced = useSetAtom(letibotAnnouncementsAtom);
   const [keyOpen, setKeyOpen] = useState(false);
   const { data: endpointsConfig } = useGetEndpointsQuery();
@@ -93,7 +93,9 @@ export default function LetibotBanners({
   return (
     <div
       ref={box}
+      id="letibot-top-banners"
       data-testid="letibot-top-banners"
+      data-expanded={expanded}
       role="status"
       aria-live="polite"
       className="max-h-[35dvh] overflow-y-auto"
@@ -218,3 +220,32 @@ export default function LetibotBanners({
   );
 }
 
+/**
+ * The pinned announcement as a pill in the chat's dock row, drawn on a short screen only: there the
+ * banner at the top folds away and this pill is the one copy. A tap unfolds the banners again.
+ */
+export function LetibotAnnouncePill() {
+  const announced = useAtomValue(letibotAnnouncementsAtom);
+  const [expanded, setExpanded] = useAtom(letibotBannersExpandedAtom);
+  if (announced.length === 0) {
+    return null;
+  }
+  const newest = announced.reduce((a, b) => (b.ms > a.ms ? b : a));
+  return (
+    <button
+      type="button"
+      data-testid="letibot-announce-pill"
+      aria-expanded={expanded}
+      aria-controls="letibot-top-banners"
+      onClick={() => setExpanded((was) => !was)}
+      title={newest.text}
+      className="border-border-medium bg-surface-secondary hover:bg-surface-tertiary text-text-primary mb-1.5 hidden min-h-10 min-w-0 items-center gap-2 rounded-2xl border px-3 py-1 text-xs shadow-sm [@media(max-height:500px)]:flex md:[@media(pointer:fine)]:min-h-0"
+    >
+      <Megaphone className="text-text-secondary size-4 shrink-0" aria-hidden="true" />
+      <span className="min-w-0 flex-1 truncate text-start">{newest.text}</span>
+      {announced.length > 1 && (
+        <span className="text-text-secondary shrink-0 tabular-nums">+{announced.length - 1}</span>
+      )}
+    </button>
+  );
+}

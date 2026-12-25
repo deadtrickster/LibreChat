@@ -87,6 +87,8 @@ import { useComposerPreferences } from '~/Providers/ComposerPreferencesContext';
 import { useFileExclusionPending, useGetStartupConfig } from '~/data-provider';
 import useDiscardPastedFiles from '~/hooks/Files/useDiscardPastedFiles';
 import LetibotNoticeBanner from '~/components/Letibot/NoticeBanner';
+import { LetibotAnnouncePill } from '~/components/Letibot/Banners';
+import { letibotPromptSentAtom } from '~/components/Letibot/state';
 import useComposerRestore from '~/hooks/Input/useComposerRestore';
 import { useChatSettings } from '~/Providers/ChatSettingsContext';
 import usePastedTextEdit from '~/hooks/Files/usePastedTextEdit';
@@ -786,6 +788,7 @@ const ChatForm = memo(function ChatForm({
     [selection.attached, selection.live, selectionQueryClient, conversationId],
   );
 
+  const setPromptSent = useSetAtom(letibotPromptSentAtom);
   const [offlineHeld, setOfflineHeld] = useState(false);
   const online = useOnline();
   useEffect(() => {
@@ -818,6 +821,9 @@ const ChatForm = memo(function ChatForm({
             if (sent !== false) {
               clearAllDrafts(getPendingDraftId(index));
               setSelectionAttached(false);
+              if (index === 0) {
+                setPromptSent({ conversationId: conversationId ?? null, at: Date.now() });
+              }
             }
             return sent;
           },
@@ -844,6 +850,8 @@ const ChatForm = memo(function ChatForm({
       setProposalEdits,
       withSelection,
       setSelectionAttached,
+      setPromptSent,
+      conversationId,
     ],
   );
 
@@ -895,21 +903,27 @@ const ChatForm = memo(function ChatForm({
           <>
             <AssistantDock conversationId={conversationId} />
             <MessageColumn>
-              <LetibotNoticeBanner
-                conversationId={conversationId}
-                endpoint={conversation?.endpoint}
-                model={conversation?.model}
-              />
+              <OfflineNotice held={offlineHeld} />
             </MessageColumn>
             <MessageColumn>
-              <CardDockHost
-                conversationId={conversationId}
-                endpoint={conversation?.endpoint}
-                model={conversation?.model}
-                agentId={conversation?.agent_id}
-                generationActive={isSubmitting}
-                onFollow={startLetibotFollow}
-              />
+              {/* One column; on a short screen one row, the pinned announcement and the notice
+                  folded beside the card's line, and an opened card a sheet rising from it. */}
+              <div data-testid="letibot-dock-row" className="relative flex min-w-0 flex-col">
+                <LetibotAnnouncePill />
+                <LetibotNoticeBanner
+                  conversationId={conversationId}
+                  endpoint={conversation?.endpoint}
+                  model={conversation?.model}
+                />
+                <CardDockHost
+                  conversationId={conversationId}
+                  endpoint={conversation?.endpoint}
+                  model={conversation?.model}
+                  agentId={conversation?.agent_id}
+                  generationActive={isSubmitting}
+                  onFollow={startLetibotFollow}
+                />
+              </div>
             </MessageColumn>
             <MessageColumn>
               <LetibotStatusBar endpoint={conversation?.endpoint} model={conversation?.model} />
