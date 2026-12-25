@@ -153,6 +153,7 @@ test.describe('projects in the chats list', () => {
 
 for (const [width, height] of [
   [390, 844],
+  [900, 1000],
   [1440, 900],
 ] as const) {
   for (const theme of ['light', 'dark'] as const) {
