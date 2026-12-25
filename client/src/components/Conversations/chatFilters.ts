@@ -15,7 +15,8 @@ export type ChatSort = {
   direction: ChatSortDirection;
 };
 
-export const DEFAULT_CHAT_SORT: ChatSort = { field: 'importance', direction: 'desc' };
+/** Most recent activity first: the chat in use stays on top. Importance stays one choice away. */
+export const DEFAULT_CHAT_SORT: ChatSort = { field: 'updatedAt', direction: 'desc' };
 
 /** Sort fields the list offers, per view. `archivedAt` only means something once the
  *  archive is what is on screen, and the server rejects any field outside this set. */
@@ -67,8 +68,25 @@ export const chatTabAtom = atom<Exclude<ChatTab, 'archived'>>('all');
 /** Bookmark (tag) filter, OR-matched by the server. Session-scoped, like the status. */
 export const chatFilterTagsAtom = atom<string[]>([]);
 
+export const CHAT_SORT_STORAGE_KEY = 'chatListSortV2';
+const LEGACY_CHAT_SORT_STORAGE_KEY = 'chatListSort';
+
+/** The old key also held importance when it was only the default, written back by a view
+ *  switch, so only a field other than importance is read as the user's own choice. */
+export const readLegacyChatSort = (): ChatSort => {
+  try {
+    const legacy = JSON.parse(localStorage.getItem(LEGACY_CHAT_SORT_STORAGE_KEY) ?? 'null');
+    if (legacy?.field && legacy.field !== 'importance') {
+      return sanitizeSort(legacy, 'active');
+    }
+  } catch {
+    /* unreadable: the default */
+  }
+  return DEFAULT_CHAT_SORT;
+};
+
 /** Ordering is a preference rather than a filter, so it is the one part that is kept. */
-const storedChatSortAtom = createStorageAtom<ChatSort>('chatListSort', DEFAULT_CHAT_SORT);
+const storedChatSortAtom = createStorageAtom<ChatSort>(CHAT_SORT_STORAGE_KEY, readLegacyChatSort());
 
 export const chatSortAtom = atom(
   (get) => sanitizeSort(get(storedChatSortAtom), get(chatFilterStatusAtom)),

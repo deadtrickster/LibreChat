@@ -52,13 +52,21 @@ export const inlineFlowchartConfig = {
 /** Breathing room added around an edge label's background, in SVG units. */
 export const EDGE_LABEL_PAD = { x: 8, y: 3 } as const;
 
-/** Mermaid measures an html edge label's box to the glyphs alone, so the text sits against
+/** Mermaid draws a label's backing at half opacity, so a label sitting on its edge reads as
+ *  struck through; the backing is made solid (the html label's own box is already opaque).
+ *  Mermaid measures an html edge label's box to the glyphs alone, so the text sits against
  *  the edge line it names. The SVG label box is measured in mermaid's own code instead and is
  *  widened by `EDGE_LABEL_PAD` in the client's `processMermaidSvg` and in the render page. */
 export const mermaidEdgeLabelCss = `
 .edgeLabel {
   display: inline-block;
   padding: 4px 10px;
+}
+.edgeLabel rect {
+  opacity: 1;
+}
+.labelBkg {
+  background-color: transparent;
 }
 `;
 

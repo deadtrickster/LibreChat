@@ -1,5 +1,6 @@
 const accessPermissions = require('./accessPermissions');
 const artifactsShare = require('./artifactsShare');
+const artifactsGallery = require('./artifactsGallery');
 const letibot = require('./letibot');
 const push = require('./push');
 const assistant = require('./assistant');
@@ -65,6 +66,7 @@ const imageSelection = require('./imageSelection');
 
 module.exports = {
   artifactsShare,
+  artifactsGallery,
   letibot,
   push,
   assistant,

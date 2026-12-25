@@ -85,8 +85,21 @@ type SlideProps = {
 };
 
 /** One slide: its own <img>, mounted ahead of time and decoded before it is shown. */
+/** The stage's height; a slide is the stage's width. */
+const STAGE_HEIGHT = '85vh';
+
+/**
+ * The width that fits an image of this aspect into the stage, scaling a small image up the
+ * way the chat's thumbnail does, so the lightbox never shows it smaller than the message.
+ */
+export const fitWidth = (naturalWidth: number, naturalHeight: number): string | undefined =>
+  naturalWidth > 0 && naturalHeight > 0
+    ? `min(100%, calc(${STAGE_HEIGHT} * ${naturalWidth / naturalHeight}))`
+    : undefined;
+
 function GallerySlide({ entry, current, onReady, alt, zoom, panX, panY }: SlideProps) {
   const imgRef = useRef<HTMLImageElement>(null);
+  const [width, setWidth] = useState<string | undefined>(undefined);
 
   useEffect(() => {
     const img = imgRef.current;
@@ -122,6 +135,7 @@ function GallerySlide({ entry, current, onReady, alt, zoom, panX, panY }: SlideP
       }`}
     >
       <div
+        className="flex max-h-full w-full justify-center"
         style={
           current
             ? {
@@ -137,6 +151,10 @@ function GallerySlide({ entry, current, onReady, alt, zoom, panX, panY }: SlideP
           alt={current ? alt : ''}
           decoding="async"
           className="block max-h-full max-w-full object-contain"
+          style={width ? { width, height: 'auto', maxHeight: 'none' } : undefined}
+          onLoad={(event) =>
+            setWidth(fitWidth(event.currentTarget.naturalWidth, event.currentTarget.naturalHeight))
+          }
           draggable={false}
         />
       </div>
@@ -329,14 +347,15 @@ export default function DialogImage({
       return cached;
     }
     try {
-      const response = await fetch(url, { method: 'HEAD' });
-      const contentLength = response.headers.get('Content-Length');
-
-      if (contentLength) {
-        const bytes = parseInt(contentLength, 10);
-        const result = formatFileSize(bytes);
-        imageSizeCache.set(url, result);
-        return result;
+      /* A data: or blob: URL refuses HEAD; it is already in memory, so GET costs nothing. */
+      if (!/^(data|blob):/.test(url)) {
+        const response = await fetch(url, { method: 'HEAD' }).catch(() => null);
+        const contentLength = response?.ok ? response.headers.get('Content-Length') : null;
+        if (contentLength) {
+          const result = formatFileSize(parseInt(contentLength, 10));
+          imageSizeCache.set(url, result);
+          return result;
+        }
       }
 
       const fullResponse = await fetch(url);
@@ -344,8 +363,8 @@ export default function DialogImage({
       const result = formatFileSize(blob.size);
       imageSizeCache.set(url, result);
       return result;
-    } catch (error) {
-      console.error('Error getting image size:', error);
+    } catch {
+      /* The size is an optional detail; the panel shows the rest without it. */
       return null;
     }
   }, []);
@@ -1133,7 +1152,7 @@ export default function DialogImage({
               ref={containerRef}
               data-testid="dialog-image-surface"
               className={`relative touch-pan-y ${zoom > 1 ? '' : 'overflow-hidden'} ${getCursorClass()}`}
-              style={{ width: getImageMaxWidth(), height: '85vh' }}
+              style={{ width: getImageMaxWidth(), height: STAGE_HEIGHT }}
               onWheel={handleWheel}
               onMouseDown={handleMouseDown}
               onMouseMove={handleMouseMove}
@@ -1210,10 +1229,11 @@ export default function DialogImage({
           {showDetails && (
             <div
               data-side-panel
-              className={cn(
-                'bg-surface-primary border-text-on-media/10 fixed inset-e-0 top-0 z-30 h-full w-80 max-w-full transform border-s shadow-2xl transition-transform duration-300 motion-reduce:transition-none',
-                isPromptOpen ? 'translate-x-0' : 'translate-x-full rtl:-translate-x-full',
-              )}
+              className={`bg-surface-primary border-text-on-media/10 fixed inset-e-0 top-0 z-30 h-full w-80 max-w-full transform border-s shadow-2xl transition-transform duration-300 ${
+                isPromptOpen
+                  ? 'visible translate-x-0'
+                  : 'invisible translate-x-full rtl:-translate-x-full'
+              }`}
               onClick={(e) => e.stopPropagation()}
             >
               <div className="h-full overflow-y-auto p-6">

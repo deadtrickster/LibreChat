@@ -373,26 +373,42 @@ function Bar({
       return <ServersChip key={entry.key} entry={entry} triggerRef={serversTriggerRef} />;
     }
     const menuModes = chipMenuModes(entry.modes);
+    const modeMenu = menuModes.length > 0 ? <ChipModes modes={menuModes} /> : null;
+    const activate = pinnedInactive ? (
+      <IconButton
+        label={localize('com_ui_turn_on_var', { 0: entry.label })}
+        size="xs"
+        className="-mr-1"
+        onClick={entry.onSelect}
+      >
+        {/* Matches the chip's own `tone="surface"` text color: IconButton owns
+            its own color, so the glyph carries it directly rather than
+            inheriting through the button. */}
+        <Plus className="text-text-secondary size-3" aria-hidden="true" />
+      </IconButton>
+    ) : null;
+
     return (
       <Tool
         key={entry.key}
         label={entry.label}
         icon={entry.icon}
-        pressed={entry.active}
-        hint={localize(entry.active ? 'com_ui_tool_turn_off' : 'com_ui_tool_turn_on', {
-          0: entry.label,
-        })}
-        onClick={(event) => {
-          /* Turned off from the keyboard (a click with no pointer count), a tool that is not
-             pinned leaves the bar with focus on it: hand focus to the message field rather
-             than drop it on the page. A pointer or touch keeps focus where it is. */
-          const leaving = event.detail === 0 && entry.active && !entry.pinned;
-          entry.onSelect();
-          if (leaving) {
-            anchorRef.current?.querySelector<HTMLElement>('[data-testid="text-input"]')?.focus();
-          }
-        }}
-        addon={menuModes.length > 0 ? <ChipModes modes={menuModes} /> : undefined}
+        trailing={
+          modeMenu != null || activate != null ? (
+            <span className="flex items-center gap-0.5">
+              {modeMenu}
+              {activate}
+            </span>
+          ) : undefined
+        }
+        onRemove={pinnedInactive ? entry.onUnpin : entry.onSelect}
+        /* A pinned tool's x takes it out of the composer; "Unpin" beside a pinnable chat read
+           as unpinning the chat. */
+        removeLabel={
+          pinnedInactive
+            ? localize('com_ui_remove_from_composer_var', { 0: entry.label })
+            : localize('com_ui_remove_var', { 0: entry.label })
+        }
         data-testid={`composer-active-${entry.itemType}`}
       />
     );

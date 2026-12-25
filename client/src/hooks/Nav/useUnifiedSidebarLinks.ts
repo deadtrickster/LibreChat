@@ -1,7 +1,15 @@
 import { useEffect, useMemo, useRef } from 'react';
 import { useRecoilValue } from 'recoil';
-import { useSetAtom } from 'jotai';
-import { BarChart3, Inbox, MessagesSquare, Drama, Network, Server } from 'lucide-react';
+import {
+  BarChart3,
+  Shapes,
+  ClipboardList,
+  Inbox,
+  MessagesSquare,
+  Drama,
+  Network,
+  Server,
+} from 'lucide-react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useUserKeyQuery, usePersonasEnabledQuery } from 'librechat-data-provider/react-query';
 import { getConfigDefaults, getEndpointField } from 'librechat-data-provider';
@@ -17,6 +25,7 @@ import useLibraryAccess, { LIBRARY_PATH } from '~/components/Exhibit/library/acc
 import ConversationsSection from '~/components/UnifiedSidebar/ConversationsSection';
 import PersonasSidebarPanel from '~/components/Personas/wiring';
 import LetibotSessionsPanel from '~/components/Letibot/Sessions';
+import ArtifactsGalleryPanel from '~/components/ArtifactsGallery/Panel';
 import LetibotRoomsPanel from '~/components/Letibot/Rooms/Panel';
 import LetibotAttentionPanel from '~/components/Letibot/Attention/Panel';
 import LetibotAttentionIcon from '~/components/Letibot/Attention/Icon';
@@ -182,16 +191,17 @@ export default function useUnifiedSidebarLinks() {
 
   const { data: library } = useLibraryEnabledQuery(!!user);
   const links = useMemo(() => {
-    const libraryLink: NavLink = {
-      title: 'com_library_title',
+    /* Artifacts across chats sit next to the chats themselves. */
+    const artifactsLink: NavLink = {
+      title: 'com_ui_artifacts',
       label: '',
-      icon: BookOpen,
-      id: 'library',
-      onClick: () => navigate('/library'),
+      icon: Shapes,
+      id: 'artifacts-gallery',
+      Component: ArtifactsGalleryPanel,
     };
-    const withLibrary = library?.enabled === true ? [...baseLinks, libraryLink] : baseLinks;
+    const withArtifacts = [baseLinks[0], artifactsLink, ...baseLinks.slice(1)];
     if (mindMap?.enabled !== true) {
-      return withLibrary;
+      return withArtifacts;
     }
     const mindMapLink: NavLink = {
       title: 'com_ui_mindmap',
@@ -200,8 +210,8 @@ export default function useUnifiedSidebarLinks() {
       id: 'mindmap',
       onClick: () => navigate('/mindmap'),
     };
-    return [...withLibrary, mindMapLink];
-  }, [baseLinks, mindMap?.enabled, library?.enabled, navigate]);
+    return [...withArtifacts, mindMapLink];
+  }, [baseLinks, mindMap?.enabled, navigate]);
 
   const { data: personas } = usePersonasEnabledQuery({ enabled: !!user });
   const letibotEndpoint = useLetibotEndpoint();

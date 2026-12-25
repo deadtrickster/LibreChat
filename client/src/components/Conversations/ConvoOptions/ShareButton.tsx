@@ -42,7 +42,7 @@ export default function ShareButton({
 }: {
   conversationId: string;
   open: boolean;
-  onOpenChange: React.Dispatch<React.SetStateAction<boolean>>;
+  onOpenChange: (open: boolean) => void;
   triggerRef?: React.RefObject<HTMLButtonElement>;
   children?: React.ReactNode;
   /** Whether the person may make links here; without, the dialog only shares with a project. */

@@ -40,6 +40,7 @@ import { displayFilename } from '~/components/Chat/Messages/Content/Parts/attach
 import { useArtifactsContext, useShareContext, useMutationState } from '~/Providers';
 import { ARTIFACTS_SHEET_MAX_WIDTH } from '~/utils/breakpoints';
 import useArtifacts from '~/hooks/Artifacts/useArtifacts';
+import useArtifactsPaneRoom from '~/hooks/Artifacts/useArtifactsPaneRoom';
 import useScaledMaxWidth from '~/hooks/useScaledMaxWidth';
 import useBackCloses from '~/hooks/useBackCloses';
 import { useGetStartupConfig } from '~/data-provider';
@@ -330,6 +331,9 @@ export default function Artifacts() {
     prefersReducedMotion,
     releaseInlineStyles,
   ]);
+
+  /* The docked pane only: the sheet has its own trap and a window has no sidebar to fold. */
+  useArtifactsPaneRoom(!isMobile && !isUndocked && !isSharedConvo, closeArtifacts);
 
   const toggleUndock = useCallback(() => {
     if (isUndocked) {
@@ -706,12 +710,21 @@ export default function Artifacts() {
           <div
             ref={headerRef}
             className={cn(
-              'border-border-light bg-surface-primary-alt flex h-[3.25rem] shrink-0 items-center justify-between gap-2 border-b p-2',
-              isMobile ? 'justify-center' : 'overflow-hidden',
-              isMobile && !isFullscreen && 'touch-none',
+              'touch-floor border-border-light bg-surface-primary-alt flex h-[3.25rem] shrink-0 items-center justify-between gap-2 border-b p-2 transition-all duration-300 motion-reduce:transition-none',
+              !isMobile && 'overflow-hidden',
             )}
             {...(isMobile && !isFullscreen ? headerHandlers : undefined)}
           >
+            {/* The sheet has no Code/Preview switch up here, so it says what is open. */}
+            {isMobile && (
+              <h2
+                className="text-text-primary min-w-0 truncate ps-2 text-sm font-semibold"
+                data-testid="artifact-sheet-title"
+                title={currentArtifact.title ?? undefined}
+              >
+                {displayFilename(currentArtifact.title) || localize('com_ui_artifacts')}
+              </h2>
+            )}
             {!isMobile && (
               <div className="flex items-center">
                 <Radio
@@ -724,7 +737,13 @@ export default function Artifacts() {
               </div>
             )}
 
-            <div className={cn('flex items-center gap-2', isMobile ? 'min-w-max' : '')}>
+            <div
+              className={cn(
+                'flex items-center gap-2 transition-all duration-500 motion-reduce:transition-none',
+                isMobile ? 'shrink-0' : '',
+                isVisible && !isClosing ? 'translate-x-0 opacity-100' : 'translate-x-2 opacity-0',
+              )}
+            >
               {/* Refresh drives the Sandpack preview client; the Mermaid
                   renderer has no such client and offers its own retry, so the
                   action would spin over an unchanged diagram. */}
@@ -879,13 +898,7 @@ export default function Artifacts() {
           </div>
 
           {isMobile && (
-            <div
-              ref={footerRef}
-              className={cn(
-                'border-border-light bg-surface-primary-alt shrink-0 border-t p-2',
-                isClosing && 'pointer-events-none',
-              )}
-            >
+            <div className="touch-floor border-border-light bg-surface-primary-alt shrink-0 border-t p-2">
               <Radio
                 fullWidth
                 options={tabOptions}

@@ -49,13 +49,66 @@ describe('generated title reply provenance', () => {
           titleConvo: async () => 'Automatic title',
         },
       });
-      expect(history).not.toHaveBeenCalled();
-      const saved = await Conversation.findOne({ conversationId }).lean();
-      expect(saved.title).toBe('Automatic title');
-      expect(saved.lastResponseAt).toEqual(replyAt);
-      expect(saved.updatedAt).toEqual(replyAt);
-    } finally {
-      history.mockRestore();
-    }
+      const create = jest.fn();
+      if (mode === 'assistant fallback') {
+        create.mockRejectedValue(new Error('title service unavailable'));
+      } else {
+        create.mockResolvedValue({ choices: [{ message: { content: 'Automatic title' } }] });
+      }
+      mockInitializeClient.mockResolvedValue({ openai: { chat: { completions: { create } } } });
+      const req = { user: { id: 'title-user' }, body: {}, config: {} };
+      const history = jest.spyOn(Message, 'find');
+      try {
+        if (mode === 'agent') {
+          await addAgentTitle(req, {
+            text: 'Automatic title',
+            response: { conversationId },
+            client: {
+              options: { titleConvo: true },
+              titleConvo: async () => 'Automatic title',
+            },
+          });
+        } else {
+          await addAssistantTitle(req, {
+            text: 'Automatic title',
+            responseText: 'Assistant reply',
+            conversationId,
+          });
+        }
+        expect(history).not.toHaveBeenCalled();
+        const saved = await Conversation.findOne({ conversationId }).lean();
+        expect(saved.title).toBe('Automatic title');
+        expect(saved.lastResponseAt).toEqual(replyAt);
+        expect(saved.updatedAt).toEqual(replyAt);
+      } finally {
+        history.mockRestore();
+      }
+    },
+  );
+
+  it.each([
+    ['the endpoint has model titles off', { titleConvo: false }, async () => 'unused'],
+    ['the title model returns nothing', { titleConvo: true }, async () => undefined],
+  ])('names an agent chat by its first prompt when %s', async (_case, options, titleConvo) => {
+    const conversationId = `fallback-${options.titleConvo}`;
+    await Conversation.create({
+      conversationId,
+      user: 'title-user',
+      endpoint: 'agents',
+      title: 'New Chat',
+    });
+    const req = { user: { id: 'title-user' }, body: {}, config: {} };
+    await addAgentTitle(req, {
+      text: '  What time does the school bus\n come on Monday and on Tuesday too?  ',
+      response: { conversationId },
+      client: { options, titleConvo },
+    });
+    const saved = await Conversation.findOne({ conversationId }).lean();
+    expect(saved.title).toBe('What time does the school bus come on...');
+  });
+
+  it('keeps the default title when the first prompt is empty', () => {
+    expect(addAgentTitle.fallbackTitleFromText('   ')).toBe('');
+    expect(addAgentTitle.fallbackTitleFromText('Short one')).toBe('Short one');
   });
 });

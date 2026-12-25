@@ -337,41 +337,20 @@ export function getProps(type: string): Partial<SandpackProviderProps> {
  * `injectExternalResources` throws "Unable to determine file type". */
 const TAILWIND_CDN = 'https://cdn.tailwindcss.com/3.4.17#tailwind.js';
 
-/** The Play CDN appends its generated `<style>` (preflight included) to the end of
- * `<head>`, so its element resets beat the page's own element rules on source order.
- * Injected after the CDN in static previews, this moves that style in front of the
- * first page stylesheet in `<head>`: utilities still win by specificity, while plain
- * CSS renders as it does standalone. Pages that load the CDN themselves are left alone. */
-const TAILWIND_ORDER_SCRIPT = `(() => {
-  const head = document.head;
-  if (!head || typeof MutationObserver === 'undefined') return;
-  const isSheet = (node) =>
-    (node.tagName === 'STYLE' && node.type !== 'text/tailwindcss') ||
-    (node.tagName === 'LINK' && node.relList.contains('stylesheet'));
-  const isTailwind = (node) =>
-    node.tagName === 'STYLE' &&
-    node.attributes.length === 0 &&
-    node.textContent.includes('! tailwindcss v');
-  const isCdn = (script) => script.src.split('/')[2] === 'cdn.tailwindcss.com';
-  const order = () => {
-    if ([...document.scripts].filter(isCdn).length > 1) return;
-    let first = null;
-    for (const node of head.children) {
-      if (isTailwind(node)) {
-        if (first) head.insertBefore(node, first);
-        return;
-      }
-      if (!first && isSheet(node)) first = node;
-    }
-  };
-  new MutationObserver(order).observe(head, { childList: true });
-})();`;
+/**
+ * Tailwind's preflight strips a form field's border and padding, so a plain `<input>` in an
+ * HTML artifact reads as text. A field that carries no class gets visible browser-like chrome
+ * back; one styled by class is the author's and is left alone.
+ */
+export const FORM_FIELD_CSS = `body :is(input:not([type=checkbox],[type=radio],[type=range],[type=color],[type=hidden],[type=submit],[type=button],[type=reset],[type=image],[type=file]),select,textarea):not([class]){border:1px solid #8a8f98;border-radius:4px;padding:2px 6px;background-color:Field;color:FieldText}`;
 
-/** Same `.js` fragment hint as the CDN URL, so the static template injects a `<script>`. */
-export const TAILWIND_ORDER = `data:text/javascript,${encodeURIComponent(TAILWIND_ORDER_SCRIPT)}#tailwind-order.js`;
+/** A data URL, ending in a `.css` hint for the same file-type check the Tailwind URL needs. */
+export const FORM_FIELD_STYLESHEET = `data:text/css;charset=utf-8,${encodeURIComponent(
+  FORM_FIELD_CSS,
+)}#form-fields.css`;
 
 export const sharedOptions: SandpackProviderProps['options'] = {
-  externalResources: [TAILWIND_CDN],
+  externalResources: [TAILWIND_CDN, FORM_FIELD_STYLESHEET],
 };
 
 const staticOptions: SandpackProviderProps['options'] = {

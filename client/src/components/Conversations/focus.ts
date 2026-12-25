@@ -78,3 +78,39 @@ export const focusFirstRow = (scope: HTMLElement | null): boolean => {
   target?.focus();
   return target != null && document.activeElement === target;
 };
+
+/**
+ * The same chat's row outside the Pinned section, for an unpin that emptied the
+ * section: the chat drops into the Chats list, and focus following it there keeps
+ * the user in the list instead of on New Chat. Polls a short while for the refetch.
+ */
+export const focusRowOutsidePinned = (
+  conversationId: string,
+  fallback: HTMLElement | null,
+  timeoutMs = 1500,
+): void => {
+  const started = Date.now();
+  const tryFocus = () => {
+    const rows = document.querySelectorAll<HTMLElement>('[data-conversation-id]');
+    const row = Array.from(rows).find(
+      (candidate) =>
+        candidate.dataset.conversationId === conversationId &&
+        !candidate.closest('[data-pinned-section]'),
+    );
+    const target = row ? focusableWithin(row) : null;
+    if (target) {
+      target.focus();
+      return;
+    }
+    if (Date.now() - started >= timeoutMs) {
+      fallback?.focus();
+      return;
+    }
+    requestAnimationFrame(tryFocus);
+  };
+  tryFocus();
+};
+
+/** Whether `target` is one of the New Chat controls, the last-resort focus target. */
+export const isNewChatControl = (target: HTMLElement | null): boolean =>
+  target != null && NEW_CHAT_CONTROLS.some((selector) => target.matches(selector));

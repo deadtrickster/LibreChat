@@ -57,11 +57,13 @@ export default function UnpinButton({
           onClick={onClick}
           onKeyDown={onKeyDown}
           className={cn(
-            'text-text-secondary shrink-0',
+            /* A finger needs 40px, as the row's menu button has. */
+            'text-text-secondary shrink-0 any-pointer-coarse:size-10',
             hasHoverPointer &&
               !hasCoarsePointer &&
               !keepVisible &&
-              'pointer-events-none opacity-0 group-focus-within:pointer-events-auto group-focus-within:opacity-100 group-hover:pointer-events-auto group-hover:opacity-100 focus-visible:pointer-events-auto focus-visible:opacity-100',
+              /* Hidden it takes no width, so a pinned title runs to the row's end like any other. */
+              'pointer-events-none max-w-0 overflow-hidden opacity-0 group-focus-within:pointer-events-auto group-focus-within:max-w-none group-focus-within:opacity-100 group-hover:pointer-events-auto group-hover:max-w-none group-hover:opacity-100 focus-visible:pointer-events-auto focus-visible:max-w-none focus-visible:opacity-100',
             className,
           )}
         >

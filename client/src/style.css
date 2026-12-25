@@ -1124,8 +1124,14 @@ html[data-drawer-nav] body {
   --tw-border-opacity: 1;
   border-color: rgb(var(--prose-quote-bar));
   border-inline-start-width: 2px;
-  line-height: 1rem;
+  font-weight: inherit;
   padding-inline-start: 1rem;
+}
+
+/* A quote the model writes already carries its own marks, so the bar alone says "quote". */
+.markdown blockquote p::before,
+.markdown blockquote p::after {
+  content: none;
 }
 
 .markdown table {
@@ -1138,6 +1144,7 @@ html[data-drawer-nav] body {
 
 .markdown th {
   background-color: rgb(var(--table-header-fill));
+  text-align: start;
   border-bottom-width: 1px;
   border-inline-start-width: 1px;
   border-top-width: 1px;
@@ -1242,6 +1249,85 @@ html {
 #__next,
 #root {
   height: 100%;
+}
+
+.markdown {
+  max-width: none;
+}
+.markdown h1,
+.markdown h2 {
+  font-weight: 600;
+}
+.markdown h2 {
+  margin-bottom: 0.4rem;
+  margin-top: 0.8rem;
+}
+.markdown h3 {
+  font-weight: 600;
+}
+.markdown h3,
+.markdown h4 {
+  margin-bottom: 0.3rem;
+  margin-top: 0.6rem;
+}
+.markdown h4 {
+  font-weight: 400;
+}
+.markdown h5 {
+  font-weight: 600;
+}
+.markdown blockquote {
+  --tw-border-opacity: 1;
+  border-color: rgb(var(--prose-quote-bar));
+  border-inline-start-width: 2px;
+  font-weight: inherit;
+  padding-inline-start: 1rem;
+}
+.markdown table {
+  --tw-border-spacing-x: 0px;
+  --tw-border-spacing-y: 0px;
+  border-collapse: separate;
+  border-spacing: var(--tw-border-spacing-x) var(--tw-border-spacing-y);
+  width: 100%;
+  border-color: rgb(var(--border-medium));
+}
+.markdown th {
+  background-color: rgb(var(--table-header-fill));
+  text-align: start;
+  color: rgb(var(--table-header-text));
+  border-bottom-width: 1px;
+  border-inline-start-width: 1px;
+  border-top-width: 1px;
+  border-color: rgb(var(--border-medium));
+  padding: 0.25rem 0.75rem;
+  font-weight: 600;
+}
+.markdown th:first-child {
+  border-start-start-radius: var(--theme-control-radius, 0.75rem);
+}
+.markdown th:last-child {
+  border-inline-end-width: 1px;
+  border-start-end-radius: var(--theme-control-radius, 0.75rem);
+}
+.markdown td {
+  border-bottom-width: 1px;
+  border-inline-start-width: 1px;
+  border-color: rgb(var(--border-medium));
+  padding: 0.25rem 0.75rem;
+}
+.markdown td:last-child {
+  border-inline-end-width: 1px;
+  border-color: rgb(var(--border-medium));
+}
+.markdown tbody tr:last-child td:first-child {
+  border-end-start-radius: var(--theme-control-radius, 0.75rem);
+}
+.markdown tbody tr:last-child td:last-child {
+  border-end-end-radius: var(--theme-control-radius, 0.75rem);
+}
+.markdown a {
+  text-decoration-line: underline;
+  text-underline-offset: 2px;
 }
 .hidden-visibility {
   visibility: hidden;

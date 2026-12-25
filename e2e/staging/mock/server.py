@@ -711,6 +711,22 @@ def mermaid_reply():
     return "Here is the flow:\n\n```mermaid\ngraph TD\n  Start[e2e start] --> Check{ok?}\n  Check -->|yes| Done[e2e done]\n  Check -->|no| Start\n```\n"
 
 
+def artifact_reply():
+    """A model-written HTML artifact with plain form fields, a quote that carries its own marks,
+    and a table, for the artifact card, the pane and the markdown rows."""
+    return (
+        "Short answer: size for the design day.\n\n"
+        '> "A heat pump sized 20% too large short-cycles in shoulder seasons." - field trial\n\n'
+        "| Option | SCOP | Notes |\n|---|---|---|\n"
+        "| 6 kW monobloc | 3.8 | fits most semis |\n| 8 kW monobloc | 3.6 | colder sites |\n\n"
+        ':::artifact{identifier="radiator-calc" type="text/html" title="Radiator upsizing calculator"}\n'
+        "```html\n<main><h1>Radiator output</h1>\n"
+        '<label>Rated output (W) <input id="rated" type="number" value="1200"></label>\n'
+        '<label>Mean water temp (C) <input id="mwt" type="number" value="40"></label>\n'
+        "<p>Output: 365 W</p></main>\n```\n:::\n"
+    )
+
+
 PROPOSAL_COMMIT = "Fix the login redirect\n\nThe callback dropped the return path."
 PROPOSAL_FINAL = re.compile(r"final text:\n(`{3,})text\n(.*?)\n\1", re.S)
 
@@ -1338,12 +1354,8 @@ def reply_plan(body):
     if "e2e-mermaid" in low:
         return None, mermaid_reply(), None
 
-    if "e2e-library" in low:
-        return None, (
-            "[PARTIAL] The students camped out for two weeks [cite:e2ebook.12.p0123456789ab], "
-            "and the tickets went by lottery [cite:e2edoc.-.p89abcdef0123]. The library says nothing "
-            "about the price."
-        ), None
+    if "e2e-artifact" in low:
+        return None, artifact_reply(), None
 
     if "e2e-reason" in low:
         return "Thinking about the e2e request step by step.", "Reasoned answer: 42.", None
