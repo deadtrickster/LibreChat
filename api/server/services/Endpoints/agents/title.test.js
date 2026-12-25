@@ -28,6 +28,9 @@ jest.mock('~/models', () => ({
 
 const addTitle = require('./title');
 
+/** A message with enough in it to be named by the model. */
+const TEXT = 'help me plan a weekend trip to Lisbon';
+
 const flush = () => new Promise((resolve) => setImmediate(resolve));
 
 const makeClient = (title = 'Generated Title') => ({
@@ -52,7 +55,7 @@ describe('agents addTitle', () => {
     const client = makeClient('My Title');
 
     await addTitle(makeReq(), {
-      text: 'hello',
+      text: TEXT,
       client,
       conversationId: 'cid-immediate',
       immediate: true,
@@ -71,11 +74,49 @@ describe('agents addTitle', () => {
     );
   });
 
+  it('names a message with too little in it by its own words, without asking the model', async () => {
+    const client = makeClient('Title Conversation');
+
+    await addTitle(makeReq(), {
+      text: 'hello',
+      client,
+      conversationId: 'cid-low',
+      immediate: true,
+      convoReady: Promise.resolve(),
+    });
+
+    expect(client.titleConvo).not.toHaveBeenCalled();
+    expect(mockSaveConvo).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ conversationId: 'cid-low', title: 'Hello' }),
+      expect.objectContaining({ noUpsert: true }),
+    );
+  });
+
+  it('replaces a title that echoes the instructions with the first words', async () => {
+    const client = makeClient('Title Conversation');
+
+    await addTitle(makeReq(), {
+      text: TEXT,
+      client,
+      conversationId: 'cid-echo',
+      immediate: true,
+      convoReady: Promise.resolve(),
+    });
+
+    expect(client.titleConvo).toHaveBeenCalled();
+    expect(mockSaveConvo).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ conversationId: 'cid-echo', title: 'Help me plan a weekend trip' }),
+      expect.objectContaining({ noUpsert: true }),
+    );
+  });
+
   it('passes immediate:true through to client.titleConvo', async () => {
     const client = makeClient();
 
     await addTitle(makeReq(), {
-      text: 'hello',
+      text: TEXT,
       client,
       conversationId: 'cid',
       immediate: true,
@@ -89,7 +130,7 @@ describe('agents addTitle', () => {
     const client = makeClient('Legacy Title');
 
     await addTitle(makeReq(), {
-      text: 'hi',
+      text: TEXT,
       client,
       response: { conversationId: 'resp-cid' },
     });
@@ -119,7 +160,7 @@ describe('agents addTitle', () => {
       return data;
     });
     const pending = addTitle(makeReq(), {
-      text: 'hello',
+      text: TEXT,
       client,
       conversationId: 'cid-defer',
       immediate: true,
@@ -163,7 +204,7 @@ describe('agents addTitle', () => {
     });
 
     const pending = addTitle(makeReq(), {
-      text: 'hello',
+      text: TEXT,
       client,
       conversationId: 'cid-stream',
       immediate: true,
@@ -199,7 +240,7 @@ describe('agents addTitle', () => {
     };
     const onTitleGenerated = jest.fn();
     await addTitle(req, {
-      text: 'hello',
+      text: TEXT,
       client,
       conversationId: 'cid-filtered',
       immediate: true,
@@ -223,7 +264,7 @@ describe('agents addTitle', () => {
     const client = makeClient();
     client.options.titleConvo = false;
 
-    await addTitle(makeReq(), { text: 'hi', client, conversationId: 'cid', immediate: true });
+    await addTitle(makeReq(), { text: TEXT, client, conversationId: 'cid', immediate: true });
 
     expect(client.titleConvo).not.toHaveBeenCalled();
     expect(mockSaveConvo).not.toHaveBeenCalled();
@@ -234,7 +275,7 @@ describe('agents addTitle', () => {
     const req = makeReq();
     req.body.isTemporary = true;
 
-    await addTitle(req, { text: 'hi', client, conversationId: 'cid', immediate: true });
+    await addTitle(req, { text: TEXT, client, conversationId: 'cid', immediate: true });
 
     expect(client.titleConvo).not.toHaveBeenCalled();
     expect(mockSaveConvo).not.toHaveBeenCalled();
@@ -243,7 +284,7 @@ describe('agents addTitle', () => {
   it('skips generation when neither conversationId nor response is provided', async () => {
     const client = makeClient();
 
-    await addTitle(makeReq(), { text: 'hi', client });
+    await addTitle(makeReq(), { text: TEXT, client });
 
     expect(client.titleConvo).not.toHaveBeenCalled();
     expect(mockCache.set).not.toHaveBeenCalled();
@@ -256,7 +297,7 @@ describe('agents addTitle', () => {
     ac.abort();
 
     await addTitle(makeReq(), {
-      text: 'hi',
+      text: TEXT,
       client,
       conversationId: 'cid',
       immediate: true,
@@ -275,7 +316,7 @@ describe('agents addTitle', () => {
     ac.abort();
 
     await addTitle(makeReq(), {
-      text: 'hi',
+      text: TEXT,
       client,
       conversationId: 'cid',
       immediate: true,
@@ -298,7 +339,7 @@ describe('agents addTitle', () => {
       resolveConvo = resolve;
     });
     const pending = addTitle(makeReq(), {
-      text: 'hi',
+      text: TEXT,
       client,
       conversationId: 'cid',
       immediate: true,
@@ -331,7 +372,7 @@ describe('agents addTitle', () => {
       return data;
     });
     const pending = addTitle(makeReq(), {
-      text: 'hi',
+      text: TEXT,
       client,
       conversationId: 'cid',
       immediate: true,
@@ -365,7 +406,7 @@ describe('agents addTitle', () => {
     const client = makeClient('Metadata Only');
 
     await addTitle(makeReq(), {
-      text: 'hello',
+      text: TEXT,
       client,
       conversationId: 'cid-metadata',
       immediate: true,
@@ -383,7 +424,7 @@ describe('agents addTitle', () => {
     mockGetConvo.mockResolvedValueOnce({ conversationId: 'cid', title: 'Renamed' });
     const onTitleGenerated = jest.fn();
     await addTitle(makeReq(), {
-      text: 'hi',
+      text: TEXT,
       client: makeClient(),
       conversationId: 'cid',
       onTitleGenerated,
@@ -403,7 +444,7 @@ describe('agents addTitle', () => {
     });
     const onTitleGenerated = jest.fn();
     const pending = addTitle(makeReq(), {
-      text: 'hello',
+      text: TEXT,
       client: makeClient('Eager Title'),
       conversationId: 'new-row',
       immediate: true,
@@ -429,7 +470,7 @@ describe('agents addTitle', () => {
       .mockResolvedValueOnce({ conversationId: 'insert-race', title: 'New Chat' });
     const onTitleGenerated = jest.fn();
     await addTitle(makeReq(), {
-      text: 'hello',
+      text: TEXT,
       client: makeClient('Generated title'),
       conversationId: 'insert-race',
       immediate: true,
@@ -451,7 +492,7 @@ describe('agents addTitle', () => {
     const discard = new AbortController();
     mockGetConvo.mockResolvedValueOnce({ conversationId: 'seeded-chat', title: 'New Chat' });
     const pending = addTitle(makeReq(), {
-      text: 'attachment',
+      text: TEXT,
       client: makeClient('Seeded title'),
       conversationId: 'seeded-chat',
       immediate: true,

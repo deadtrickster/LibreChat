@@ -16,7 +16,7 @@ import useLetibotEndpoint from '~/hooks/Letibot/useLetibotEndpoint';
 import useOpenLetibotSession from '~/hooks/Letibot/useOpenLetibotSession';
 import { relativeActivity } from './activity';
 
-/** A session that is not alive has no colour: it is a row waiting to be woken. */
+/** A live session's dot: its state's colour. A session that is not live is an empty ring. */
 const STATE_DOT: Record<LetibotSessionState, string> = {
   running: 'bg-status-info animate-pulse',
   asking: 'bg-status-warning',
@@ -41,6 +41,47 @@ export function sessionBox(session: LetibotSession): string {
   }
   const at = session.model_id.lastIndexOf('@');
   return at > 0 ? session.model_id.slice(at + 1) : '';
+}
+
+/** The folder a session works in, by its last name: `~/src/letibot` reads `letibot`. */
+export function sessionFolder(session: LetibotSession): string {
+  const parts = session.workspace.split(/[\\/]+/).filter(Boolean);
+  return parts[parts.length - 1] ?? '';
+}
+
+/** Past this many sessions the panel offers a filter. */
+export const SESSION_FILTER_AT = 8;
+
+/** Whether a session matches the filter: its title, folder, box, handle or model. */
+export function sessionMatches(session: LetibotSession, query: string): boolean {
+  const needle = query.trim().toLowerCase();
+  if (needle === '') {
+    return true;
+  }
+  return [session.title, sessionFolder(session), sessionBox(session), session.model_id, session.llm]
+    .join('\n')
+    .toLowerCase()
+    .includes(needle);
+}
+
+/**
+ * Sessions grouped by box, the boxes in name order so a group never moves when another box gets
+ * busier, a session with no box last. Inside a group the head's newest-first order stands.
+ */
+export function sessionGroups(sessions: LetibotSession[]): [string, LetibotSession[]][] {
+  const byBox = new Map<string, LetibotSession[]>();
+  for (const session of sessions) {
+    const box = sessionBox(session);
+    const rows = byBox.get(box);
+    if (rows != null) {
+      rows.push(session);
+    } else {
+      byBox.set(box, [session]);
+    }
+  }
+  return [...byBox.entries()].sort(
+    ([a], [b]) => Number(a === '') - Number(b === '') || a.localeCompare(b),
+  );
 }
 
 /** The refusal the panel answers by name; every other one gets the plain sentence. */
@@ -87,7 +128,20 @@ function SessionRow({ endpoint, session }: { endpoint: string; session: LetibotS
 
   /** Only the row that was clicked shows itself as waking. */
   const waking = wake.isLoading && wake.variables?.sessionId === session.id;
-  const title = session.title !== '' ? session.title : session.model_id;
+  const folder = sessionFolder(session);
+  const title =
+    session.title !== '' ? session.title : folder || localize('com_ui_letibot_sessions_untitled');
+  const stateWord = localize(
+    session.live ? STATE_LABEL[session.state] : 'com_ui_letibot_session_asleep',
+  );
+  const detail = [
+    stateWord,
+    folder !== title ? folder : '',
+    session.llm,
+    relativeActivity(session.last_activity_ms, i18n.language),
+  ]
+    .filter(Boolean)
+    .join(' · ');
 
   return (
     <li
@@ -99,22 +153,31 @@ function SessionRow({ endpoint, session }: { endpoint: string; session: LetibotS
       <button
         type="button"
         onClick={run}
+        title={session.model_id}
         className="hover:bg-surface-hover focus-visible:ring-text-primary flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left outline-hidden focus-visible:ring-2"
       >
         <span
           aria-hidden="true"
-          className={cn('size-2 shrink-0 rounded-full', STATE_DOT[session.state])}
+          data-testid="letibot-session-dot"
+          className={cn(
+            'size-2 shrink-0 rounded-full',
+            session.live ? STATE_DOT[session.state] : 'border-border-heavy border',
+          )}
         />
-        <span className="sr-only">{localize(STATE_LABEL[session.state])}</span>
         <span className="min-w-0 flex-1">
           <span className="text-text-primary block truncate text-sm font-medium">{title}</span>
-          <span className="text-text-secondary block truncate text-xs">
-            {session.llm} · {relativeActivity(session.last_activity_ms, i18n.language)}
+          <span
+            data-testid="letibot-session-detail"
+            className="text-text-secondary block truncate text-xs"
+          >
+            {detail}
           </span>
         </span>
         {session.open_cards > 0 && (
           <span
             data-testid="letibot-session-cards"
+            title={localize('com_ui_letibot_sessions_cards', { count: session.open_cards })}
+            aria-label={localize('com_ui_letibot_sessions_cards', { count: session.open_cards })}
             className="bg-status-warning-subtle text-status-warning shrink-0 rounded-full px-1.5 text-xs"
           >
             {session.open_cards}
@@ -166,21 +229,14 @@ export default function LetibotSessionsPanel() {
   const headingId = useId();
   const endpoint = useLetibotEndpoint();
   const { data, isLoading, isError, error } = useLetibotSessionsQuery(endpoint);
+  const [query, setQuery] = useState('');
+  const all = useMemo(() => data?.sessions ?? [], [data]);
+  const filterable = all.length > SESSION_FILTER_AT;
 
-  /** The head lists sessions newest activity first, so a host ranks by its newest row. */
-  const groups = useMemo(() => {
-    const byHost = new Map<string, LetibotSession[]>();
-    for (const session of data?.sessions ?? []) {
-      const box = sessionBox(session);
-      const rows = byHost.get(box);
-      if (rows != null) {
-        rows.push(session);
-      } else {
-        byHost.set(box, [session]);
-      }
-    }
-    return [...byHost.entries()];
-  }, [data]);
+  const groups = useMemo(
+    () => sessionGroups(filterable ? all.filter((s) => sessionMatches(s, query)) : all),
+    [all, filterable, query],
+  );
 
   const refused = isError && letibotErrorCode(error) === 'not_owner';
   let emptyKey: TranslationKeys = 'com_ui_letibot_sessions_empty';
@@ -202,6 +258,19 @@ export default function LetibotSessionsPanel() {
       <p data-testid="letibot-sessions-hint" className="text-text-secondary px-3 pb-2 text-xs">
         {localize('com_ui_letibot_sessions_hint')}
       </p>
+      {filterable && (
+        <div className="px-3 pb-2">
+          <input
+            type="search"
+            data-testid="letibot-sessions-filter"
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            placeholder={localize('com_ui_letibot_sessions_filter')}
+            aria-label={localize('com_ui_letibot_sessions_filter')}
+            className="border-border-medium bg-surface-primary text-text-primary placeholder:text-text-secondary min-h-10 w-full rounded-lg border px-2.5 py-1 text-sm md:min-h-8"
+          />
+        </div>
+      )}
       <PanelContent
         isLoading={isLoading && endpoint !== ''}
         isEmpty={isError || (data?.sessions.length ?? 0) === 0}
@@ -215,6 +284,11 @@ export default function LetibotSessionsPanel() {
         empty={<p className="text-text-secondary px-3 text-sm">{localize(emptyKey)}</p>}
         className="space-y-3 px-1 pb-3"
       >
+        {filterable && groups.length === 0 && (
+          <p data-testid="letibot-sessions-no-match" className="text-text-secondary px-3 text-sm">
+            {localize('com_ui_letibot_sessions_no_match')}
+          </p>
+        )}
         {groups.map(([host, sessions]) => (
           <section key={host} data-testid="letibot-session-group">
             <h3 className="text-text-secondary px-2 pb-1 text-xs font-medium">

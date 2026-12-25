@@ -135,9 +135,10 @@ export async function fetchLetibotSeats(endpoint: string): Promise<LetibotSeatsR
 export async function fetchLetibotSeatTodos(
   endpoint: string,
   seatId: string,
+  all = false,
 ): Promise<LetibotSeatTodosResponse> {
   const response: { seat?: string; rows?: LetibotSeatTodo[] } = await request.get(
-    letibotSeatTodosUrl(endpoint, seatId),
+    letibotSeatTodosUrl(endpoint, seatId, all),
   );
   return { seat: response?.seat ?? seatId, rows: response?.rows ?? [] };
 }
@@ -183,15 +184,18 @@ export function useLetibotSeatsQuery(
   });
 }
 
-/** One seat's board as the `todos` tool shows it. */
+/** One seat's board as the `todos` tool shows it; `all` adds the finished rows. */
 export function useLetibotSeatTodosQuery(
   endpoint: string | null | undefined,
   seatId: string | null,
-  options: { enabled?: boolean } = {},
+  options: { enabled?: boolean; all?: boolean } = {},
 ) {
+  const all = options.all === true;
   return useQuery({
-    queryKey: letibotSeatTodosKey(endpoint ?? '', seatId ?? ''),
-    queryFn: () => fetchLetibotSeatTodos(endpoint as string, seatId as string),
+    queryKey: [...letibotSeatTodosKey(endpoint ?? '', seatId ?? ''), all ? 'all' : 'open'],
+    queryFn: () => fetchLetibotSeatTodos(endpoint as string, seatId as string, all),
+    /* Showing the finished rows keeps the open ones on screen until the longer list lands. */
+    keepPreviousData: true,
     enabled: Boolean(endpoint) && Boolean(seatId) && options.enabled !== false,
     retry: false,
     refetchOnWindowFocus: true,

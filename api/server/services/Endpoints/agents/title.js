@@ -1,4 +1,11 @@
-const { isEnabled, publishConversationTitle, raceWithTimeout } = require('@librechat/api');
+const {
+  isEnabled,
+  firstWordsTitle,
+  raceWithTimeout,
+  guardGeneratedTitle,
+  isLowContentMessage,
+  publishConversationTitle,
+} = require('@librechat/api');
 const { logger } = require('@librechat/data-schemas');
 const { CacheKeys } = require('librechat-data-provider');
 const getLogStores = require('~/cache/getLogStores');
@@ -88,8 +95,13 @@ const addTitle = async (
         signal.addEventListener('abort', () => abortController.abort(), { once: true });
       }
     }
+    /* A message with too little to name is named by its own words: asked anyway, the titler
+     * echoes its instructions. */
+    const ownWords = isLowContentMessage(text) ? firstWordsTitle(text) : '';
     if (!modelTitles) {
       titlePromise = Promise.resolve(null);
+    } else if (ownWords !== ) {
+      titlePromise = Promise.resolve(ownWords);
     } else if (client && typeof client.titleConvo === 'function') {
       titlePromise = raceWithTimeout(
         client
@@ -109,7 +121,7 @@ const addTitle = async (
       return;
     }
 
-    const generatedTitle = await titlePromise;
+    const generatedTitle = guardGeneratedTitle(text, await titlePromise);
     if (!abortController.signal.aborted) {
       abortController.abort();
     }

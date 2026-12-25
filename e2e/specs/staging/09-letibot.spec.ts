@@ -75,7 +75,8 @@ test('letibot endpoint: session model listed, card and tool rows render natively
   // The open card the session raised waits in the dock, and the dock answers it by req_id.
   const dock = page.getByTestId('card-dock');
   await expect(dock).toBeVisible();
-  await expect(page.getByTestId('card-count')).toHaveText('1 of 1');
+  // One card: no counter and no arrows.
+  await expect(page.getByTestId('card-count')).toHaveCount(0);
   await page.getByTestId('card-choice-1').click();
   await expect
     .poll(async () => (await (await mock.get('/_mock/head/state')).json()).answers, {

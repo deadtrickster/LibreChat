@@ -30,10 +30,10 @@ function setup(initial: boolean | null) {
 }
 
 describe('SendOnReleaseSwitch', () => {
-  it('shows the touch default as on until the user chooses', () => {
+  it('is off on a touch screen until the user chooses', () => {
     mockCoarse = true;
     setup(null);
-    expect(screen.getByRole('switch')).toHaveAttribute('aria-checked', 'true');
+    expect(screen.getByRole('switch')).toHaveAttribute('aria-checked', 'false');
   });
 
   it('shows the mouse default as off', () => {
@@ -46,6 +46,6 @@ describe('SendOnReleaseSwitch', () => {
     mockCoarse = true;
     setup(null);
     fireEvent.click(screen.getByRole('switch'));
-    expect(saved).toBe(false);
+    expect(saved).toBe(true);
   });
 });

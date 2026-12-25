@@ -134,7 +134,7 @@ export function cardFromLetibotContract(
 export function cardFromLetibotHeadCard(card: LetibotHeadCard): CardPayload {
   return {
     kind: cardKindOfLetibot(card.kind),
-    variant: card.kind,
+    variant: card.owner === 'board' ? 'board' : card.kind,
     title: letibotHeadCardTitle(card),
     body: card.body,
     because: '',

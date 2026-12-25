@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { ClipboardEvent, DragEvent, FormEvent, KeyboardEvent } from 'react';
 import { ImagePlus, Loader2, X } from 'lucide-react';
 import { cn, disabledInkClasses } from '@librechat/client';
@@ -15,6 +15,9 @@ import {
 import type { LetibotRoomAttachment } from '~/data-provider/Letibot/rooms';
 import { readRoomDraft, roomDraftKey, writeRoomDraft } from './draft';
 import { roomReady } from './pictureModel';
+
+/** How tall the room's box may grow before it scrolls: about eight lines of text. */
+const ROOM_INPUT_MAX_PX = 176;
 
 /** From here the composer counts bytes out loud, so a long line says where it stands. */
 const COUNTER_FROM = MAX_ROOM_TEXT_BYTES / 2;
@@ -64,6 +67,16 @@ export default function RoomComposer({
   const localize = useLocalize();
   const draftKey = roomDraftKey(endpoint, room, thread, to);
   const [text, setText] = useState(() => readRoomDraft(draftKey));
+  /* The box grows with what is typed, up to about eight lines, then scrolls. */
+  const input = useRef<HTMLTextAreaElement | null>(null);
+  useLayoutEffect(() => {
+    const el = input.current;
+    if (el == null) {
+      return;
+    }
+    el.style.height = auto;
+    el.style.height = `${Math.min(el.scrollHeight + 2, ROOM_INPUT_MAX_PX)}px`;
+  }, [text]);
   const [pending, setPending] = useState<Pending[]>([]);
   const [notice, setNotice] = useState<string | null>(null);
   const [dragging, setDragging] = useState(false);
@@ -299,6 +312,7 @@ export default function RoomComposer({
       </label>
       <textarea
         id={`letibot-room-input-${room}`}
+        ref={input}
         data-testid="letibot-room-input"
         rows={2}
         value={text}
@@ -306,7 +320,7 @@ export default function RoomComposer({
         onChange={(event) => setText(event.target.value)}
         onKeyDown={onKeyDown}
         onPaste={onPaste}
-        className="border-border-medium bg-surface-primary text-text-primary focus:border-border-medium placeholder:text-text-secondary w-full resize-none rounded-lg border px-2 py-1.5 text-sm outline-none"
+        className="border-border-medium bg-surface-primary text-text-primary focus:border-border-medium placeholder:text-text-secondary w-full resize-none overflow-y-auto rounded-lg border px-2 py-1.5 text-sm outline-none"
       />
       {tooLong != null && (
         <p

@@ -1,4 +1,5 @@
 import type { LetibotRoom, LetibotRoomMessage, LetibotSeat } from '~/data-provider/Letibot/rooms';
+import type { TranslationKeys } from '~/hooks';
 
 /** A room with no line for this long is quiet: folded away under the active ones, never hidden. */
 export const QUIET_AFTER_S = 7 * 24 * 60 * 60;
@@ -6,6 +7,18 @@ export const QUIET_AFTER_S = 7 * 24 * 60 * 60;
 export const BADGE_CAP = 99;
 /** The author head-api writes for a line the chat said. */
 export const OPERATOR = 'operator';
+
+/** The author's seat, as the row's `kind`, for the name's tooltip. A new word reads as neutral. */
+export const KIND_LABEL: Record<string, TranslationKeys> = {
+  operator: 'com_ui_letibot_rooms_kind_operator',
+  session: 'com_ui_letibot_rooms_kind_session',
+  external: 'com_ui_letibot_rooms_kind_external',
+  harness: 'com_ui_letibot_rooms_kind_harness',
+};
+
+/** Whether a line is the reader's own: said by the chat (`operator`) or by the reader's seat. */
+export const isOwnLine = (author: string, you: string): boolean =>
+  author === OPERATOR || (you !== '' && author === you);
 
 /** The badge text for a count: nothing at 0, the number up to the cap, `99+` above it. */
 export function unreadBadge(count: number): string {
@@ -385,15 +398,17 @@ export function marksQuery(marks: ReadMarks): string {
 }
 
 /**
- * Rooms seen for the first time count from now: their mark is their newest line. Without this a
- * box's whole history would arrive as unread on the first visit.
+ * A room this browser sees for the first time starts where the operator's own seat left it: its
+ * newest line less the head's unread count for the operator. A new browser shows the operator's
+ * unread mail, not a box's whole history and not nothing.
  */
 export function baselineMarks(endpoint: string, rooms: LetibotRoom[]): void {
   const marks = loadMarks(endpoint);
   let changed = false;
   for (const room of rooms) {
     if (marks[room.room] == null) {
-      marks[room.room] = room.last_seq;
+      const unread = Math.min(Math.max(Math.floor(room.unread ?? 0), 0), room.last_seq);
+      marks[room.room] = room.last_seq - unread;
       changed = true;
     }
   }

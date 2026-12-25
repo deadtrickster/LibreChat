@@ -145,6 +145,14 @@ function SeatRow({
                 </span>
               </span>
             ))}
+            {rows.length > 2 && (
+              <span
+                data-testid="letibot-seat-more-rows"
+                className="text-text-secondary block text-xs"
+              >
+                {localize('com_ui_letibot_boards_more', { count: rows.length - 2 })}
+              </span>
+            )}
           </>
         )}
       </button>
