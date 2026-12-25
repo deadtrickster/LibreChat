@@ -3,6 +3,14 @@ import { render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { Provider, createStore } from 'jotai';
 import type { LetibotOpenCards } from 'librechat-data-provider';
+
+/* The navigation's state, which the island reads to stay off a phone's open drawer: a desktop here. */
+jest.mock('recoil', () => ({
+  ...jest.requireActual('recoil'),
+  useRecoilValue: () => false,
+}));
+jest.mock('~/hooks/Nav/useDrawerViewport', () => () => false);
+
 import LetibotCardIsland from '../CardIsland';
 import { letibotOpenCardsAtom } from '../state';
 
