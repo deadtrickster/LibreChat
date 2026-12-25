@@ -39,13 +39,35 @@ export function measureIslandTop(): number | null {
   return Math.round(bottom) + ISLAND_GAP_PX;
 }
 
-function useIslandTop(pathname: string): number | null {
-  const [top, setTop] = useState<number | null>(null);
+/** Where the pill stands: under the header, and between the chat pane's edges rather than the
+ *  window's, so a side panel open beside the chat does not put the pill across its border. */
+type IslandBox = { top: number; left: number; right: number };
+
+export function measureIslandBox(): IslandBox | null {
+  const top = measureIslandTop();
+  const rect = document
+    .querySelector<HTMLElement>('[data-testid="app-pane"]')
+    ?.getBoundingClientRect();
+  if (top == null || !rect) {
+    return null;
+  }
+  return {
+    top,
+    left: Math.max(0, Math.round(rect.left)),
+    right: Math.max(0, Math.round(window.innerWidth - rect.right)),
+  };
+}
+
+const sameBox = (a: IslandBox | null, b: IslandBox | null): boolean =>
+  a === b || (a != null && b != null && a.top === b.top && a.left === b.left && a.right === b.right);
+
+function useIslandBox(pathname: string): IslandBox | null {
+  const [box, setBox] = useState<IslandBox | null>(null);
   useLayoutEffect(() => {
     const pane = document.querySelector<HTMLElement>('[data-testid="app-pane"]');
     const measure = () => {
-      const next = measureIslandTop();
-      setTop((previous) => (previous === next ? previous : next));
+      const next = measureIslandBox();
+      setBox((previous) => (sameBox(previous, next) ? previous : next));
     };
     measure();
     if (!pane) {
@@ -61,7 +83,7 @@ function useIslandTop(pathname: string): number | null {
       window.removeEventListener('resize', measure);
     };
   }, [pathname]);
-  return top;
+  return box;
 }
 
 /** The conversation the route shows, or null on any other page. */
@@ -95,7 +117,7 @@ export default function LetibotCardIsland() {
   const location = useLocation();
   const navigate = useNavigate();
   const [dismissed, setDismissed] = useAtom(letibotIslandDismissedAtom);
-  const top = useIslandTop(location.pathname);
+  const box = useIslandBox(location.pathname);
 
   const target = islandTargetOf(
     conversations,
@@ -115,21 +137,21 @@ export default function LetibotCardIsland() {
   return (
     /* Beneath the chat header at every width and under it in the stack: the header (h-[3.25rem],
        z-20) opens its menus below its box and they stay on top; the transcript and the composer
-       column (z-10) stay under the island. From md the pill is centred on the viewport, as wide as
-       its text. A `top` measured off the pane then replaces the classes' one: a banner above the
+       column (z-10) stay under the island. The pill is centred on the chat pane, as wide as its
+       text, so it covers as little of the transcript as it can. A `top` measured off the pane then replaces the classes' one: a banner above the
        app moves the header down, and the pill has to move with it. */
     <div
       data-testid="card-island"
       data-conversation-id={target.conversationId}
-      style={top == null ? undefined : { top }}
-      className="pointer-events-none fixed inset-x-0 top-[calc(3.5rem+var(--app-banners-h,0px))] z-[15] flex px-3 md:justify-center md:px-4"
+      style={box ?? undefined}
+      className="pointer-events-none fixed inset-x-0 top-[calc(3.5rem+var(--app-banners-h,0px))] z-[15] flex justify-center px-3 md:px-4"
     >
-      <div className="border-border-medium bg-surface-secondary text-text-primary pointer-events-auto flex w-full min-w-0 items-center gap-1.5 rounded-full border py-1.5 ps-3 pe-1.5 text-sm shadow-md md:w-auto">
+      <div className="border-border-medium bg-surface-secondary text-text-primary pointer-events-auto flex w-auto max-w-full min-w-0 items-center gap-1.5 rounded-full border py-1.5 ps-3 pe-1.5 text-sm shadow-md">
         <button
           type="button"
           data-testid="card-island-open"
           onClick={open}
-          className="flex min-h-10 min-w-0 flex-1 items-center gap-2 text-start md:min-h-0 md:flex-initial"
+          className="flex min-h-10 min-w-0 flex-initial items-center gap-2 text-start md:min-h-0"
         >
           <span
             className="bg-status-warning inline-block h-2 w-2 shrink-0 rounded-full"
