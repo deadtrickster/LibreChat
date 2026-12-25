@@ -7,6 +7,7 @@ import {
   projectBoxes,
   seatPresence,
   sortProjects,
+  startFolder,
   togglePin,
 } from '../Projects/model';
 
@@ -25,6 +26,8 @@ const project = (over: Partial<LetibotProject>): LetibotProject => ({
   open_rows: 0,
   last_activity_ms: 0,
   registered: true,
+  boxes: [],
+  prefer: [],
   ...over,
 });
 
@@ -63,16 +66,37 @@ test('the preferred box is the default box when the project has a folder there',
   expect(autoBox(project({}))).toBe('');
 });
 
+test("head-api's prefer order wins, a preferred box without a folder is skipped", () => {
+  const ranked = project({
+    folders: { box1: '~/a', box2: '~/a', box3: '~/a' },
+    prefer: ['box9', 'box3', 'box1'],
+    default_box: 'box3',
+  });
+  expect(projectBoxes(ranked)).toEqual(['box3', 'box1', 'box2']);
+});
+
+test('a start names the resolved path when head-api sent one', () => {
+  const p = project({
+    folders: { box1: '~/a', box2: '~/b' },
+    boxes: [{ box: 'box1', folder: '~/a', path: '/home/alex/a', key: 'k', rank: 0 }],
+  });
+  expect(startFolder(p, 'box1')).toBe('/home/alex/a');
+  expect(startFolder(p, 'box2')).toBe('~/b');
+  expect(startFolder(p, 'box9')).toBe('');
+});
+
 test('seats: presence is name@box · doing, sessions and the operator are not CC seats', () => {
   expect(seatPresence(seat({ name: 'cc@box1', doing: 'reading' }))).toBe('cc@box1 · reading');
   expect(seatPresence(seat({ name: 'cc', doing: '' }))).toBe('cc@box1');
   const list = claudeSeats([
     seat({ name: 'z@box1', connected: false }),
-    seat({ name: 's@box1', kind: 'session' }),
-    seat({ name: 'operator', kind: 'operator' }),
+    seat({ name: 's@box1', kind: 'session', id: 'box1/s-1', seat_id: 'box1/s-1' }),
+    seat({ name: 'operator', kind: 'operator', id: 'operator', seat_id: '' }),
+    seat({ name: 'g@box1', kind: 'session', id: 'box1/s-gatekeeper-1', seat_id: '' }),
+    seat({ name: 'w@box1', kind: 'session', id: 'box1/cc-9', seat_id: '' }),
     seat({ name: 'y@box1' }),
   ]);
-  expect(list.map((s) => s.name)).toEqual(['y@box1', 'z@box1']);
+  expect(list.map((s) => s.name)).toEqual(['w@box1', 'y@box1', 'z@box1']);
 });
 
 test('pickers name a session project/title@box when it has a project', () => {

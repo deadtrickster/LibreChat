@@ -65,6 +65,23 @@ const ROW = {
   open_rows: 2,
   last_activity_ms: Date.now() - 60_000,
   registered: true,
+  boxes: [
+    {
+      box: 'box2',
+      folder: '/home/alex/stroppy-rust',
+      path: '/home/alex/stroppy-rust',
+      key: 'k2',
+      rank: 0,
+    },
+    {
+      box: 'box1',
+      folder: '~/Projects/stroppy-rust',
+      path: '/home/alex/Projects/stroppy-rust',
+      key: 'k1',
+      rank: 1,
+    },
+  ],
+  prefer: ['box2', 'box1'],
 };
 
 const DETAIL: LetibotProjectDetail = {
@@ -248,7 +265,7 @@ test('new session here: the preferred box, only the project boxes, the folder pa
   await waitFor(() => expect(mockOpen).toHaveBeenCalledWith(started));
   expect(mockPost).toHaveBeenCalledWith(expect.stringContaining('/api/letibot/sessions'), {
     endpoint: 'letibot',
-    folder: '~/Projects/stroppy-rust',
+    folder: '/home/alex/Projects/stroppy-rust',
     host: 'box1',
     model: 'darwin',
     mode: 'automode',

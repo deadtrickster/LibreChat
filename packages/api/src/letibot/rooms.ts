@@ -62,6 +62,8 @@ export type LetibotRoomSeat = LetibotSeatCapability & {
   label: string;
   doing: string;
   box: string;
+  /** The project's name (registry or folder label); `project` is the room key. Newer heads only. */
+  project_name?: string;
 };
 
 /**
@@ -345,6 +347,7 @@ export function parseRoomSeat(value: unknown): LetibotRoomSeat | null {
     label: text('label'),
     doing: text('doing'),
     box: text('box'),
+    ...(isPresent(row.project_name) ? { project_name: (row.project_name as string).trim() } : {}),
     ...parseSeatCapability(row),
   };
 }

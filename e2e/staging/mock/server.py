@@ -2485,11 +2485,11 @@ def seed_head_sessions(rows):
 
 # ---------------------------------------------------------------- head-api projects (slice 1)
 # The projects a spec seeded, each as `GET /v1/projects/{name}` answers it: the row, its sessions,
-# seats, rooms and board rows. The list is the same rows with those four lists left out.
+# seats, rooms and `board` rows. The list is the same rows with those four lists left out.
 HEAD_PROJECTS = []
 HEAD_STARTS = []
 HEAD_START_REFUSAL = {}
-PROJECT_LISTS = ("sessions", "seats", "rooms", "boards")
+PROJECT_LISTS = ("sessions", "seats", "rooms", "board", "rooms_error")
 
 
 def head_project_row(project):
@@ -2540,7 +2540,13 @@ def head_start_session(body):
     if not host:
         return 400, {"error": {"code": "unknown_host", "message": "`host` is required"}}
     project = next(
-        (p["name"] for p in HEAD_PROJECTS if folder in (p.get("folders") or {}).values()), ""
+        (
+            p["name"]
+            for p in HEAD_PROJECTS
+            if folder in (p.get("folders") or {}).values()
+            or folder in [b.get("path") for b in p.get("boxes") or []]
+        ),
+        "",
     )
     with SESSIONS_LOCK:
         session_id = f"s-start-{len(HEAD_STARTS)}"

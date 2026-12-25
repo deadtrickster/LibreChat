@@ -63,6 +63,10 @@ const ROW = {
   open_rows: 0,
   last_activity_ms: 0,
   registered: true,
+  boxes: [
+    { box: 'box1', folder: '~/Projects/stroppy-rust', path: '/w/stroppy-rust', key: 'k', rank: 0 },
+  ],
+  prefer: ['box1'],
 };
 const SESSION = {
   id: 's-1',
@@ -153,7 +157,7 @@ describe('GET /api/letibot/projects', () => {
 describe('GET /api/letibot/projects/:name', () => {
   test('reads one project with its lists', async () => {
     await storeKey();
-    headAnswers(200, { ...ROW, sessions: [SESSION], seats: [], rooms: [], boards: [] });
+    headAnswers(200, { ...ROW, sessions: [SESSION], seats: [], rooms: [], board: [] });
     const res = await request(app)
       .get(`/api/letibot/projects/stroppy?endpoint=${ENDPOINT}`)
       .expect(200);

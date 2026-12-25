@@ -71,7 +71,8 @@ function SeatRow({ seat }: { seat: WhoSeat }) {
   );
 }
 
-function RoomRow({ room }: { room: LetibotProjectRoom }) {
+/** One box's room of the project: head-api sends the room and its box; counts when it has them. */
+function RoomRow({ room, project }: { room: LetibotProjectRoom; project: string }) {
   const localize = useLocalize();
   const setRoom = useSetAtom(letibotOpenRoomAtom);
   const setActive = useSetAtom(activePanelAtom);
@@ -80,18 +81,23 @@ function RoomRow({ room }: { room: LetibotProjectRoom }) {
     setRoom({ room: room.room, thread: null, peer: null });
     setActive('letibot-rooms');
   };
+  const name = room.label?.trim() ? roomName(room) : project;
+  const detail = [
+    room.box ?? '',
+    room.members > 0 ? localize('com_ui_letibot_rooms_members', { count: room.members }) : '',
+  ]
+    .filter(Boolean)
+    .join(' · ');
   return (
     <li data-testid="letibot-project-room" data-room={room.room} data-box={room.box ?? ''}>
       <button type="button" onClick={open} className={ROW}>
         <span className="min-w-0 flex-1">
-          <span className="text-text-primary block truncate text-sm font-medium">
-            {roomName(room)}
+          <span className="text-text-primary block truncate text-sm font-medium" title={room.room}>
+            {name}
           </span>
-          <span className="text-text-secondary block truncate text-xs">
-            {[room.box ?? '', localize('com_ui_letibot_rooms_members', { count: room.members })]
-              .filter(Boolean)
-              .join(' · ')}
-          </span>
+          {detail !== '' && (
+            <span className="text-text-secondary block truncate text-xs">{detail}</span>
+          )}
         </span>
         {unread > 0 && (
           <span className="bg-surface-submit shrink-0 rounded-full px-1.5 text-xs text-white tabular-nums">
@@ -206,6 +212,15 @@ export default function ProjectView({
           {project != null && starting && (
             <NewSession endpoint={endpoint} project={project} onDone={() => setStarting(false)} />
           )}
+          {data?.rooms_error != null && (
+            <p
+              data-testid="letibot-project-rooms-error"
+              role="status"
+              className="text-status-warning px-3 pb-2 text-xs break-words"
+            >
+              {localize('com_ui_letibot_projects_rooms_error', { why: data.rooms_error })}
+            </p>
+          )}
           {data != null && (
             <>
               <Section
@@ -232,7 +247,7 @@ export default function ProjectView({
                 empty={null}
               >
                 {data.rooms.map((room) => (
-                  <RoomRow key={`${room.box ?? ''}/${room.room}`} room={room} />
+                  <RoomRow key={`${room.box ?? ''}/${room.room}`} room={room} project={name} />
                 ))}
               </Section>
               <Section

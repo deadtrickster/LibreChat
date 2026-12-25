@@ -44,6 +44,8 @@ export type LetibotSeat = LetibotSeatCapability & {
   label: string;
   doing: string;
   box: string;
+  /** The project's name; `project` is the room key. Newer heads only. */
+  project_name?: string;
 };
 
 export type LetibotRoomWhoResponse = { you: string; seats: LetibotSeat[] };

@@ -39,8 +39,20 @@ export type LetibotProject = {
   last_activity_ms: number;
   /** False for an auto-project: a folder label nobody has named in the registry yet. */
   registered: boolean;
+  /** The project's boxes, best candidate first; `path` is the folder as head-api resolved it. */
+  boxes: LetibotProjectBox[];
+  /** The boxes a new session may go to, best first; empty for an auto-project. */
+  prefer: string[];
   /** Opted in to lake placement: any box may run a session. Absent on heads before it exists. */
   lake?: boolean;
+};
+
+export type LetibotProjectBox = {
+  box: string;
+  folder: string;
+  path: string;
+  key: string;
+  rank: number;
 };
 
 /** The room of one of the project's keys; `box` names the box whose room it is, when sent. */
@@ -60,6 +72,8 @@ export type LetibotProjectDetail = LetibotProject & {
   seats_list: LetibotRoomSeat[];
   rooms: LetibotProjectRoom[];
   boards: LetibotProjectBoard[];
+  /** Why the coordinator could not be read: seats and board rows are then missing, not empty. */
+  rooms_error?: string;
 };
 
 export type LetibotProjectsFailure = { ok: false; status: number; code: string; message: string };
@@ -135,6 +149,23 @@ const count = (value: unknown): number =>
 
 const text = (value: unknown): string => (isPresent(value) ? (value as string).trim() : '');
 
+function parseBoxes(value: unknown): LetibotProjectBox[] {
+  if (!Array.isArray(value)) {
+    return [];
+  }
+  return value
+    .filter((b): b is Record<string, unknown> => typeof b === 'object' && b !== null)
+    .filter((b) => isPresent(b.box))
+    .map((b, index) => ({
+      box: text(b.box),
+      folder: text(b.folder),
+      path: text(b.path) || text(b.folder),
+      key: text(b.key),
+      rank: typeof b.rank === 'number' && Number.isInteger(b.rank) ? b.rank : index,
+    }))
+    .sort((a, b) => a.rank - b.rank);
+}
+
 function parseFolders(value: unknown): Record<string, string> {
   const out: Record<string, string> = {};
   if (typeof value !== 'object' || value === null || Array.isArray(value)) {
@@ -157,9 +188,18 @@ export function parseProject(value: unknown): LetibotProject | null {
     return null;
   }
   const last = row.last_activity_ms;
+  const boxes = parseBoxes(row.boxes);
+  const folders = parseFolders(row.folders);
+  for (const b of boxes) {
+    if (!(b.box in folders) && b.folder !== '') {
+      folders[b.box] = b.folder;
+    }
+  }
   return {
     name: (row.name as string).trim(),
-    folders: parseFolders(row.folders),
+    folders,
+    boxes,
+    prefer: Array.isArray(row.prefer) ? row.prefer.filter(isPresent).map((b) => b.trim()) : [],
     keys: Array.isArray(row.keys) ? row.keys.filter(isPresent).map((key) => key.trim()) : [],
     default_box: text(row.default_box),
     model: text(row.model),
@@ -243,7 +283,9 @@ export function parseProjectDetail(value: unknown): LetibotProjectDetail | null 
     sessions_list: sessions,
     seats_list: seats,
     rooms: list(row.rooms, parseProjectRoom),
-    boards: parseBoards(row.boards),
+    /* head-api names the list `board`; `boards` is kept for the shape the design first wrote. */
+    boards: parseBoards(row.board ?? row.boards),
+    ...(isPresent(row.rooms_error) ? { rooms_error: (row.rooms_error as string).trim() } : {}),
   };
 }
 
