@@ -61,6 +61,7 @@ import {
   WithLetibotExtras,
 } from '~/components/Letibot/ToolExtras';
 import MessageTextSurface from '~/selection/MessageTextSurface';
+import PacedText from './PacedText';
 import CadToolCall from '~/components/Cad/CadToolCall';
 import { cadRenderLocation } from '~/components/Cad/cadToolResult';
 import { QuestionCardPart, isCardPart } from './QuestionCard';
@@ -746,11 +747,15 @@ const renderers: PartRenderers = {
               )}
             />
           ) : (
-            <MessageTextSurface text={text}>
-              <LetibotText isLast={isLast}>
-                <Text text={text} isCreatedByUser={isCreatedByUser} showCursor={showCursor} />
-              </LetibotText>
-            </MessageTextSurface>
+            <PacedText text={text} live={isLast === true && showCursor === true}>
+              {(shown) => (
+                <MessageTextSurface text={shown}>
+                  <LetibotText isLast={isLast}>
+                    <Text text={shown} isCreatedByUser={isCreatedByUser} showCursor={showCursor} />
+                  </LetibotText>
+                </MessageTextSurface>
+              )}
+            </PacedText>
           )}
         </Container>
       );
