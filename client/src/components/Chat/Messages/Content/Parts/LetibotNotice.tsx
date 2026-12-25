@@ -1,9 +1,32 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import type { KeyboardEvent, MouseEvent, ReactNode } from 'react';
 import { Notice, isTranscriptNote } from '@librechat/chat/components';
 import type { NoticeProps } from '@librechat/chat/components';
 import { pathPieces, shortPath, shortenPaths } from './diffHighlight';
 import { useDiffWorkspace } from './DiffWorkspace';
+import { useLetibotProjectsQuery } from '~/data-provider/Letibot/projects';
+import type { LetibotProject } from '~/data-provider/Letibot/projects';
+import useLetibotEndpoint from '~/hooks/Letibot/useLetibotEndpoint';
+
+/** A seat's `(box/cc-<id>)` after its name in a room line: the name already says who. */
+const SEAT_ID = /\s\((?:[\w.-]+\/)?(?:cc|s)-[0-9a-f][0-9a-f-]{5,}[^)]*\)/g;
+
+export function withoutSeatIds(text: string): string {
+  return text.replace(SEAT_ID, '');
+}
+
+/** `#project/<key> · from` as `#<project name> · from`, when a project has that key. */
+export function friendlyRoomLabel(
+  label: string | undefined,
+  projects: readonly Pick<LetibotProject, 'name' | 'keys'>[],
+): string | undefined {
+  const match = label != null ? /^#project\/([^\s·]+)/.exec(label) : null;
+  if (match == null || label == null) {
+    return label;
+  }
+  const project = projects.find((p) => p.name === match[1] || (p.keys ?? []).includes(match[1]));
+  return project ? `#${project.name}${label.slice(match[0].length)}` : label;
+}
 
 /**
  * A path in a note: shortened, the whole path on a tap and in its title. An inline span, so its
@@ -61,18 +84,37 @@ function withCode(text: string, key: number) {
   return <span key={key}>{out}</span>;
 }
 
+/** A note from a project room, named by its project once the project list has answered. */
+function ProjectRoomNotice(props: NoticeProps & { label: string }) {
+  const endpoint = useLetibotEndpoint();
+  const { data } = useLetibotProjectsQuery(endpoint);
+  const label = useMemo(
+    () => friendlyRoomLabel(props.label, data?.projects ?? []),
+    [props.label, data],
+  );
+  return <NoteView {...props} label={label} />;
+}
+
 /**
  * A notice in a chat's history. A harness note names its paths as the diff card headers do,
  * relative to the session's worktree or cut to their parent and name, and a tap shows one whole.
  */
 export default function LetibotNotice(props: NoticeProps) {
-  const workspace = useDiffWorkspace();
   if (!isTranscriptNote(props.kind) || props.placement !== 'inline') {
     return <Notice {...props} />;
   }
-  const short = shortenPaths(props.text, workspace).replace(TICKS, '$1');
-  const renderText = (text: string) =>
-    pathPieces(text).map((piece, i) =>
+  if (props.label != null && props.label.startsWith('#project/')) {
+    return <ProjectRoomNotice {...props} label={props.label} />;
+  }
+  return <NoteView {...props} />;
+}
+
+function NoteView(props: NoticeProps) {
+  const workspace = useDiffWorkspace();
+  const text = withoutSeatIds(props.text);
+  const short = shortenPaths(text, workspace).replace(TICKS, '$1');
+  const renderText = (value: string) =>
+    pathPieces(value).map((piece, i) =>
       piece.path ? (
         <NotePath key={i} path={piece.text} short={shortPath(piece.text, workspace)} />
       ) : (
@@ -82,7 +124,13 @@ export default function LetibotNotice(props: NoticeProps) {
   // Handles and box names keep the letters they were typed with (no Inter `x` alternate).
   return (
     <div className="letibot-ident">
-      <Notice {...props} shortText={short} renderText={renderText} />
+      <Notice
+        {...props}
+        text={text}
+        fullText={props.fullText ?? (text !== props.text ? props.text : undefined)}
+        shortText={short}
+        renderText={renderText}
+      />
     </div>
   );
 }

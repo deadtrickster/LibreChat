@@ -4,6 +4,7 @@ import {
   AlertTriangle,
   Info,
   MessagesSquare,
+  RotateCcw,
   StickyNote,
   X,
   XCircle,
@@ -90,6 +91,7 @@ const NOTE_CHIP: Readonly<Record<string, string>> = {
   monitor: 'com_ui_note_monitor',
   room: 'com_ui_note_room',
   meanwhile: 'com_ui_note_meanwhile',
+  daemon: 'com_ui_note_daemon',
   transcript_note: 'com_ui_note',
 };
 
@@ -104,33 +106,55 @@ const NOTE_ICON: Readonly<Record<string, typeof Info>> = {
   monitor: Activity,
   room: MessagesSquare,
   meanwhile: MessagesSquare,
+  daemon: Info,
   transcript_note: StickyNote,
 };
+
+/** A daemon line's icon by its tag; the tag itself is not drawn, the icon says it. */
+const DAEMON_ICON: Readonly<Record<string, typeof Info>> = {
+  restart: RotateCcw,
+};
+
+export function noteIcon(kind: string, label?: string): typeof Info {
+  if (kind === 'daemon') {
+    return (label && DAEMON_ICON[label]) || Info;
+  }
+  return NOTE_ICON[kind] ?? StickyNote;
+}
+
+/** `alex@box1` as `alex`: the box is in the tooltip, the row has no room for it. */
+export function shortHandle(from: string): string {
+  const at = from.indexOf('@');
+  return at > 0 ? from.slice(0, at) : from;
+}
 
 /** A line longer than this may not fit one row, so it folds behind a disclosure. */
 const NOTE_FOLD_CHARS = 80;
 
-/* The chips and the text wrap as one row: the text keeps at least 8rem beside the chips, or
-   takes the next line whole, so a narrow screen never squeezes it into a column of letters. */
-const ROW = 'flex flex-wrap items-start gap-x-1.5 gap-y-0.5';
-const TEXT = 'min-w-32 flex-1 basis-0 leading-5';
+/* One line: icon, room and sender as plain short words, then the text cut at the edge. A note
+   opens to read whole; folded it never takes a second line. */
+const ROW = 'flex items-start gap-x-1.5';
+const TEXT = 'min-w-0 flex-1 basis-0 leading-5';
 
-const NOTE_CHIP_CLASS =
-  'border-border-medium text-text-secondary text-2xs shrink-0 rounded-full border px-1.5 py-px leading-4';
+const NOTE_CHIP_CLASS = 'text-text-tertiary shrink-0 leading-5';
 
-/** `#host · alex@box1` as two chips, a room and a sender; any other label is one chip. */
-function labelChips(label: string | undefined): { testId: string; text: string }[] {
-  if (!label) {
+/** `#host · alex@box1` as two words, a room and a sender; a daemon line's tag is not drawn. */
+function labelChips(
+  kind: string,
+  label: string | undefined,
+): { testId: string; text: string; title: string }[] {
+  if (!label || kind === 'daemon') {
     return [];
   }
   const cut = label.indexOf(' · ');
   if (label.startsWith('#') && cut > 0) {
+    const from = label.slice(cut + 3);
     return [
-      { testId: 'notice-room', text: label.slice(0, cut) },
-      { testId: 'notice-from', text: label.slice(cut + 3) },
+      { testId: 'notice-room', text: label.slice(0, cut), title: label.slice(0, cut) },
+      { testId: 'notice-from', text: shortHandle(from), title: from },
     ];
   }
-  return [{ testId: 'notice-tag', text: label }];
+  return [{ testId: 'notice-tag', text: label, title: label }];
 }
 
 function TranscriptNote({
@@ -158,7 +182,7 @@ function TranscriptNote({
   const rest = cut < 0 ? '' : text.slice(cut + 1).trim();
   const preview = (shortText ?? text).split('\n')[0].replace(OWN_TAG, '');
   const draw = (value: string): ReactNode => (renderText ? renderText(value) : value);
-  const Icon = NOTE_ICON[kind] ?? StickyNote;
+  const Icon = noteIcon(kind, label);
   const chips = (
     <>
       <Icon
@@ -166,14 +190,15 @@ function TranscriptNote({
         className="mt-[3px] size-3.5 shrink-0"
         data-testid="notice-icon-note"
       />
-      <span className={NOTE_CHIP_CLASS} data-testid="notice-chip">
-        {localize(NOTE_CHIP[kind])}
+      {/* The icon says the kind; the word is for a screen reader. */}
+      <span className="sr-only" data-testid="notice-chip">
+        {kind === 'daemon' && label ? label : localize(NOTE_CHIP[kind])}
       </span>
-      {labelChips(label).map((chip) => (
+      {labelChips(kind, label).map((chip) => (
         <span
           key={chip.testId}
-          className={cn(NOTE_CHIP_CLASS, 'max-w-[45%] min-w-0 shrink truncate')}
-          title={chip.text}
+          className={cn(NOTE_CHIP_CLASS, 'max-w-[30%] min-w-0 truncate')}
+          title={chip.title}
           data-testid={chip.testId}
         >
           {chip.text}
@@ -189,10 +214,11 @@ function TranscriptNote({
     'data-kind': kind,
     'data-note': 'true',
     ...(label ? { 'data-label': label } : {}),
+    ...(kind === 'daemon' && label ? { 'data-tag': label } : {}),
     ...(fullText && fullText !== text ? { title: fullText } : {}),
   };
-  const line = 'not-prose text-text-secondary my-1 w-full min-w-0 text-xs';
-  if (rest === '' && head.length <= NOTE_FOLD_CHARS) {
+  const line = 'not-prose text-text-secondary my-0.5 w-full min-w-0 text-xs';
+  if (rest === '' && head.length <= NOTE_FOLD_CHARS && labelChips(kind, label).length === 0) {
     return (
       <div {...attrs} className={cn(line, ROW, className)}>
         {chips}

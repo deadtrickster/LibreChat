@@ -238,7 +238,7 @@ it('a delivered message shows its first line and opens to the rest', () => {
   expect(screen.getByTestId('notice-body')).toHaveTextContent('> the quoted body');
 });
 
-it('a room note names its room and sender as chips, with an icon, on one line', () => {
+it('a room note names its room and short sender, the kind only to a screen reader, folded to one line', () => {
   render(
     <Notice
       level="info"
@@ -249,11 +249,13 @@ it('a room note names its room and sender as chips, with an icon, on one line', 
     />,
   );
   const note = screen.getByTestId('notice');
-  expect(note.tagName).toBe('DIV');
+  expect(note.tagName).toBe('DETAILS');
   expect(screen.getByTestId('notice-icon-note')).toBeInTheDocument();
   expect(screen.getByTestId('notice-chip')).toHaveTextContent('room');
+  expect(screen.getByTestId('notice-chip')).toHaveClass('sr-only');
   expect(screen.getByTestId('notice-room')).toHaveTextContent('#host');
-  expect(screen.getByTestId('notice-from')).toHaveTextContent('letibot@staging');
+  expect(screen.getByTestId('notice-from')).toHaveTextContent(/^letibot$/);
+  expect(screen.getByTestId('notice-from')).toHaveAttribute('title', 'letibot@staging');
   expect(screen.getByTestId('notice-text')).toHaveTextContent('stack 10 deployed fleet-wide.');
 });
 
@@ -277,4 +279,21 @@ it('a long note folds to one shortened line and opens to its text drawn by the h
   (note as HTMLDetailsElement).open = true;
   fireEvent(note, new Event('toggle'));
   expect(screen.getByTestId('drawn')).toHaveTextContent(String(long.length));
+});
+
+it('a daemon line wears its tag as an icon, not as a word on screen', () => {
+  render(
+    <Notice
+      level="info"
+      text="The daemon restarted (down 1s). Nothing was running."
+      kind="daemon"
+      label="restart"
+      placement="inline"
+    />,
+  );
+  const note = screen.getByTestId('notice');
+  expect(note).toHaveAttribute('data-tag', 'restart');
+  expect(screen.queryByTestId('notice-tag')).toBeNull();
+  expect(screen.getByTestId('notice-chip')).toHaveClass('sr-only');
+  expect(screen.getByTestId('notice-text')).toHaveTextContent('The daemon restarted');
 });
