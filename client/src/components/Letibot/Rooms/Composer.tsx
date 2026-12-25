@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { ClipboardEvent, DragEvent, FormEvent, KeyboardEvent } from 'react';
-import { ImagePlus, Loader2, SendHorizontal, X } from 'lucide-react';
+import { ImagePlus, Loader2, SendHorizontal, Smile, X } from 'lucide-react';
 import { cn, disabledInkClasses } from '@librechat/client';
 import { useLocalize } from '~/hooks';
 import {
@@ -15,7 +15,8 @@ import {
 import type { LetibotRoomAttachment } from '~/data-provider/Letibot/rooms';
 import { readRoomDraft, roomDraftKey, writeRoomDraft } from './draft';
 import { roomReady } from './pictureModel';
-import { emojiSuggestions, shortcodeAtCaret } from './emoji';
+import { emojiSuggestions, insertEmoji, rememberEmoji, shortcodeAtCaret } from './emoji';
+import EmojiPicker from './EmojiPicker';
 import { shortName } from './timeline';
 
 /** How tall the room's box may grow before it scrolls: about eight lines of text. */
@@ -120,6 +121,34 @@ export default function RoomComposer({
       if (el != null) {
         el.focus();
         el.setSelectionRange(at, at);
+      }
+    });
+  };
+
+  const [picking, setPicking] = useState(false);
+  /* Where the draft's selection stood when the picker took the focus. */
+  const selection = useRef<[number, number]>([0, 0]);
+  const openPicker = () => {
+    const el = input.current;
+    selection.current = [el?.selectionStart ?? text.length, el?.selectionEnd ?? text.length];
+    setPicking((was) => !was);
+  };
+  const closePicker = () => {
+    setPicking(false);
+    requestAnimationFrame(() => input.current?.focus());
+  };
+  const pickEmoji = (emoji: string) => {
+    const [start, end] = selection.current;
+    const next = insertEmoji(text, Math.min(start, text.length), Math.min(end, text.length), emoji);
+    rememberEmoji(emoji);
+    setText(next.text);
+    setCaret(next.caret);
+    setPicking(false);
+    requestAnimationFrame(() => {
+      const el = input.current;
+      if (el != null) {
+        el.focus();
+        el.setSelectionRange(next.caret, next.caret);
       }
     });
   };
@@ -418,6 +447,7 @@ export default function RoomComposer({
           ))}
         </ul>
       )}
+      {picking && <EmojiPicker room={room} onPick={pickEmoji} onClose={closePicker} />}
       <label className="sr-only" htmlFor={`letibot-room-input-${room}`}>
         {placeholder}
       </label>
@@ -448,6 +478,18 @@ export default function RoomComposer({
           )}
         >
           <ImagePlus className="size-4" aria-hidden="true" />
+        </button>
+        <button
+          type="button"
+          data-testid="letibot-room-emoji-open"
+          onClick={openPicker}
+          aria-expanded={picking}
+          aria-controls={picking ? `letibot-room-emoji-picker-${room}` : undefined}
+          aria-label={localize('com_ui_letibot_rooms_emoji_open')}
+          title={localize('com_ui_letibot_rooms_emoji_open')}
+          className="text-text-secondary hover:bg-surface-hover hover:text-text-primary focus-visible:ring-text-primary aria-expanded:bg-surface-hover inline-flex size-10 shrink-0 items-center justify-center rounded-full outline-hidden focus-visible:ring-2"
+        >
+          <Smile className="size-4" aria-hidden="true" />
         </button>
         <div className="relative min-w-0 flex-1">
           <textarea

@@ -237,3 +237,64 @@ export function emojiSuggestions(query: string, max = 6): { code: string; emoji:
   }
   return out;
 }
+
+/** Every emoji the map knows, once each, under its first code. */
+export function emojiList(): { code: string; emoji: string }[] {
+  const seen = new Set<string>();
+  const out: { code: string; emoji: string }[] = [];
+  for (const [code, emoji] of Object.entries(EMOJI)) {
+    if (!seen.has(emoji)) {
+      seen.add(emoji);
+      out.push({ code, emoji });
+    }
+  }
+  return out;
+}
+
+const RECENT_KEY = 'letibot-room-emoji-recent';
+const RECENT_MAX = 16;
+
+/** The emoji this browser picked last, newest first. */
+export function recentEmoji(): string[] {
+  try {
+    const raw = JSON.parse(localStorage.getItem(RECENT_KEY) ?? '[]') as unknown;
+    return Array.isArray(raw) ? raw.filter((e): e is string => typeof e === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
+export function rememberEmoji(emoji: string): void {
+  try {
+    const next = [emoji, ...recentEmoji().filter((e) => e !== emoji)].slice(0, RECENT_MAX);
+    localStorage.setItem(RECENT_KEY, JSON.stringify(next));
+  } catch {
+    /* storage refused: the picker still works without recents */
+  }
+}
+
+/** The picker's list: recent first, then the rest; a query filters by code, starts first. */
+export function pickerEmoji(query: string, recent: string[]): { code: string; emoji: string }[] {
+  const all = emojiList();
+  const q = query.trim().toLowerCase().replace(/^:|:$/g, '');
+  if (q !== '') {
+    return emojiSuggestions(q, all.length);
+  }
+  const codeOf = new Map(all.map((e) => [e.emoji, e.code]));
+  const first = recent
+    .filter((e) => codeOf.has(e))
+    .map((e) => ({ code: codeOf.get(e) as string, emoji: e }));
+  const firstSet = new Set(recent);
+  return [...first, ...all.filter((e) => !firstSet.has(e.emoji))];
+}
+
+/** `text` with `emoji` put in at `[start, end)`, and where the caret lands after it. */
+export function insertEmoji(
+  text: string,
+  start: number,
+  end: number,
+  emoji: string,
+): { text: string; caret: number } {
+  const next = `${text.slice(0, start)}${emoji}${text.slice(end)}`;
+  return { text: next, caret: start + emoji.length };
+}
