@@ -34,7 +34,10 @@ const fail = (res, error) => {
       .status(error.status)
       .json({ error: error.message, editor: error.unreachable ? 'unreachable' : 'failed' });
   }
-  if (error instanceof ImageSelection.ImageSelectionError) {
+  if (
+    error instanceof ImageSelection.ImageSelectionError ||
+    error instanceof ImageSelection.SegmentRequestError
+  ) {
     return res.status(error.status).json({ error: error.message });
   }
   logger.error('[image-selection] request failed', error);
@@ -149,6 +152,70 @@ router.post(
     }
   },
 );
+
+/* Taps per person per minute; a tap is one SAM pass on a shared GPU. */
+const SEGMENT_PER_MINUTE = 90;
+const segmentTaps = new Map();
+
+function segmentAllowed(userId, now = Date.now()) {
+  const recent = (segmentTaps.get(userId) ?? []).filter((t) => now - t < 60_000);
+  if (recent.length >= SEGMENT_PER_MINUTE) {
+    segmentTaps.set(userId, recent);
+    return false;
+  }
+  recent.push(now);
+  segmentTaps.set(userId, recent);
+  return true;
+}
+
+/**
+ * The object under click points: `{ points: [{x, y, positive}], image | ref }`. Answers NDJSON,
+ * progress lines then the mask; 404 `{ resend: true }` when the editor no longer has the ref.
+ */
+router.post('/:conversationId/segment', async (req, res) => {
+  let request;
+  try {
+    request = ImageSelection.checkSegmentRequest(req.body);
+  } catch (error) {
+    return fail(res, error);
+  }
+  if (!segmentAllowed(userIdOf(req))) {
+    return res.status(429).json({ error: 'too many taps; wait a moment' });
+  }
+  const aborted = new AbortController();
+  res.on('close', () => aborted.abort());
+  try {
+    const answer = await ImageSelection.segment({
+      user: req.user,
+      request,
+      signal: aborted.signal,
+    });
+    if (answer.status === 404) {
+      return res.status(404).json({ error: 'unknown ref', resend: true });
+    }
+    if (answer.status !== 200) {
+      return res.status(answer.status).json({ error: answer.error, editor: 'failed' });
+    }
+    res.status(200);
+    res.set({
+      'Content-Type': 'application/x-ndjson',
+      'Cache-Control': 'no-store',
+      'X-Accel-Buffering': 'no',
+    });
+    res.flushHeaders?.();
+    for await (const line of answer.events) {
+      res.write(`${JSON.stringify(line)}\n`);
+      res.flush?.();
+    }
+    res.end();
+  } catch (error) {
+    if (res.headersSent) {
+      res.end();
+      return;
+    }
+    fail(res, error);
+  }
+});
 
 /** Accept or reject a model edit offered as a proposal: `{ key }`. */
 const answerProposal = (answer) => async (req, res) => {
