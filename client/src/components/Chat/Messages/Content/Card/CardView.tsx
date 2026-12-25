@@ -57,11 +57,11 @@ function decisionOptionId(decision: CardCallDecision | undefined): string | null
 }
 
 const fieldButton =
-  'border-border-medium bg-surface-primary text-text-primary hover:bg-surface-tertiary min-h-10 rounded-lg border px-2.5 py-1 text-sm md:min-h-0';
+  'border-border-medium bg-surface-primary text-text-primary hover:bg-surface-tertiary min-h-10 rounded-lg border px-2.5 py-1 text-sm md:[@media(pointer:fine)]:min-h-0';
 const primaryButton =
-  'bg-surface-inverted text-text-inverted hover:bg-surface-inverted-hover min-h-10 rounded-lg px-3 py-1 text-sm font-medium md:min-h-0';
+  'bg-surface-inverted text-text-inverted hover:bg-surface-inverted-hover min-h-10 rounded-lg px-3 py-1 text-sm font-medium md:[@media(pointer:fine)]:min-h-0';
 const fieldInput =
-  'border-border-medium bg-surface-primary text-text-primary placeholder:text-text-secondary min-h-10 min-w-0 flex-1 rounded-lg border px-2.5 py-1 text-sm md:min-h-0';
+  'border-border-medium bg-surface-primary text-text-primary placeholder:text-text-secondary min-h-10 min-w-0 flex-1 rounded-lg border px-2.5 py-1 text-sm md:[@media(pointer:fine)]:min-h-0';
 
 const kindInk = (kind: CardPayload['kind']): string =>
   kind === 'question' ? 'text-status-info' : 'text-status-warning';
@@ -125,7 +125,7 @@ export function CardLine({ card, streaming = false, onOpen }: CardLineProps) {
     'data-req-id': card.decision.id || undefined,
     'data-streaming': isStreaming ? 'true' : undefined,
     title: lineTooltipOf(card),
-    className: 'not-prose my-1 flex min-h-10 w-full items-center gap-2 text-sm md:min-h-0',
+    className: 'not-prose my-1 flex min-h-10 w-full items-center gap-2 text-sm md:[@media(pointer:fine)]:min-h-0',
   };
 
   if (settled || isStreaming || !onOpen) {
@@ -205,7 +205,7 @@ function QuestionOptions({
           disabled={busy || option.disabled}
           onClick={() => onToggle(option.number)}
           className={cn(
-            'border-border-medium bg-surface-primary text-text-primary hover:bg-surface-tertiary min-h-10 min-w-10 rounded-lg border px-2.5 py-1 text-sm md:min-h-0 md:min-w-0',
+            'border-border-medium bg-surface-primary text-text-primary hover:bg-surface-tertiary min-h-10 min-w-10 rounded-lg border px-2.5 py-1 text-sm md:[@media(pointer:fine)]:min-h-0 md:[@media(pointer:fine)]:min-w-0',
             disabledInkClasses,
           )}
         >
@@ -600,7 +600,7 @@ function PinnedCard({
               }
             }
           }}
-          className="border-border-medium bg-surface-primary text-text-primary placeholder:text-text-secondary min-h-10 min-w-0 flex-1 rounded-lg border px-2.5 py-1 text-sm md:min-h-0"
+          className="border-border-medium bg-surface-primary text-text-primary placeholder:text-text-secondary min-h-10 min-w-0 flex-1 rounded-lg border px-2.5 py-1 text-sm md:[@media(pointer:fine)]:min-h-0"
         />
         {masked && (
           <button
@@ -626,7 +626,7 @@ function PinnedCard({
           disabled={busy || settled || value === ''}
           onClick={() => resolve({ kind: 'value', value })}
           className={cn(
-            'bg-surface-inverted text-text-inverted hover:bg-surface-inverted-hover min-h-10 rounded-lg px-3 py-1 text-sm font-medium md:min-h-0',
+            'bg-surface-inverted text-text-inverted hover:bg-surface-inverted-hover min-h-10 rounded-lg px-3 py-1 text-sm font-medium md:[@media(pointer:fine)]:min-h-0',
             disabledInkClasses,
           )}
         >
@@ -638,7 +638,7 @@ function PinnedCard({
           disabled={busy || settled}
           onClick={() => resolve({ kind: 'refuse' })}
           className={cn(
-            'border-border-medium bg-surface-primary text-text-primary hover:bg-surface-tertiary min-h-10 rounded-lg border px-2.5 py-1 text-sm md:min-h-0',
+            'border-border-medium bg-surface-primary text-text-primary hover:bg-surface-tertiary min-h-10 rounded-lg border px-2.5 py-1 text-sm md:[@media(pointer:fine)]:min-h-0',
             disabledInkClasses,
           )}
         >
@@ -753,7 +753,7 @@ function PinnedCard({
                 disabled={busy || settled || option.disabled}
                 onClick={() => sendChoice(option)}
                 className={cn(
-                  'border-border-medium bg-surface-primary text-text-primary hover:bg-surface-tertiary min-h-10 min-w-10 rounded-lg border px-2.5 py-1 text-sm md:min-h-0 md:min-w-0',
+                  'border-border-medium bg-surface-primary text-text-primary hover:bg-surface-tertiary min-h-10 min-w-10 rounded-lg border px-2.5 py-1 text-sm md:[@media(pointer:fine)]:min-h-0 md:[@media(pointer:fine)]:min-w-0',
                   disabledInkClasses,
                 )}
               >
@@ -898,7 +898,7 @@ function PinnedCard({
                   : setText(event.target.value)
               }
               onKeyDown={onReplyKeyDown}
-              className="border-border-medium bg-surface-primary text-text-primary placeholder:text-text-secondary min-h-10 min-w-0 flex-1 rounded-lg border px-2.5 py-1 text-sm md:min-h-0"
+              className="border-border-medium bg-surface-primary text-text-primary placeholder:text-text-secondary min-h-10 min-w-0 flex-1 rounded-lg border px-2.5 py-1 text-sm md:[@media(pointer:fine)]:min-h-0"
             />
             {activeQuestion == null && (
               <button
@@ -907,7 +907,7 @@ function PinnedCard({
                 disabled={busy || text.trim() === ''}
                 onClick={sendReply}
                 className={cn(
-                  'border-border-medium bg-surface-primary text-text-primary hover:bg-surface-tertiary min-h-10 rounded-lg border px-2.5 py-1 text-sm md:min-h-0',
+                  'border-border-medium bg-surface-primary text-text-primary hover:bg-surface-tertiary min-h-10 rounded-lg border px-2.5 py-1 text-sm md:[@media(pointer:fine)]:min-h-0',
                   disabledInkClasses,
                 )}
               >
@@ -924,7 +924,7 @@ function PinnedCard({
               disabled={busy}
               onClick={skipBatch}
               className={cn(
-                'border-border-medium bg-surface-primary text-text-primary hover:bg-surface-tertiary min-h-10 rounded-lg border px-2.5 py-1 text-sm md:min-h-0',
+                'border-border-medium bg-surface-primary text-text-primary hover:bg-surface-tertiary min-h-10 rounded-lg border px-2.5 py-1 text-sm md:[@media(pointer:fine)]:min-h-0',
                 disabledInkClasses,
               )}
             >
@@ -937,7 +937,7 @@ function PinnedCard({
                 disabled={busy}
                 onClick={() => setStep(activeIndex - 1)}
                 className={cn(
-                  'border-border-medium bg-surface-primary text-text-primary hover:bg-surface-tertiary min-h-10 rounded-lg border px-2.5 py-1 text-sm md:min-h-0',
+                  'border-border-medium bg-surface-primary text-text-primary hover:bg-surface-tertiary min-h-10 rounded-lg border px-2.5 py-1 text-sm md:[@media(pointer:fine)]:min-h-0',
                   disabledInkClasses,
                 )}
               >
@@ -951,7 +951,7 @@ function PinnedCard({
                 disabled={busy || (batchAnswers[activeQuestion.id] ?? '') === ''}
                 onClick={() => setStep(activeIndex + 1)}
                 className={cn(
-                  'border-border-medium bg-surface-primary text-text-primary hover:bg-surface-tertiary min-h-10 rounded-lg border px-2.5 py-1 text-sm md:min-h-0',
+                  'border-border-medium bg-surface-primary text-text-primary hover:bg-surface-tertiary min-h-10 rounded-lg border px-2.5 py-1 text-sm md:[@media(pointer:fine)]:min-h-0',
                   disabledInkClasses,
                 )}
               >
@@ -964,7 +964,7 @@ function PinnedCard({
                 disabled={busy || !batchReady}
                 onClick={submitBatch}
                 className={cn(
-                  'bg-surface-inverted text-text-inverted hover:bg-surface-inverted-hover min-h-10 rounded-lg px-3 py-1 text-sm font-medium md:min-h-0',
+                  'bg-surface-inverted text-text-inverted hover:bg-surface-inverted-hover min-h-10 rounded-lg px-3 py-1 text-sm font-medium md:[@media(pointer:fine)]:min-h-0',
                   disabledInkClasses,
                 )}
               >

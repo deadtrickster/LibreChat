@@ -157,7 +157,7 @@ function RememberedLine({
           disabled={undo === 'pending'}
           onClick={onUndo}
           className={cn(
-            'text-text-primary hover:bg-surface-tertiary min-h-10 shrink-0 rounded-md px-2 font-medium underline md:min-h-0',
+            'text-text-primary hover:bg-surface-tertiary min-h-10 shrink-0 rounded-md px-2 font-medium underline md:[@media(pointer:fine)]:min-h-0',
             disabledInkClasses,
           )}
         >
@@ -169,7 +169,7 @@ function RememberedLine({
         data-testid="card-remembered-dismiss"
         aria-label={localize('com_ui_dismiss')}
         onClick={onDismiss}
-        className="text-text-secondary hover:text-text-primary inline-flex min-h-10 min-w-10 shrink-0 items-center justify-center rounded-md md:min-h-0 md:min-w-0"
+        className="text-text-secondary hover:text-text-primary inline-flex min-h-10 min-w-10 shrink-0 items-center justify-center rounded-md md:[@media(pointer:fine)]:min-h-0 md:[@media(pointer:fine)]:min-w-0"
       >
         ×
       </button>
@@ -498,7 +498,7 @@ export default function CardDock({
             data-testid="card-expand"
             aria-label={localize('com_ui_card_expand', { cards: pillLabel(cards.length) })}
             onClick={expand}
-            className="border-border-medium bg-surface-secondary hover:bg-surface-tertiary text-text-primary flex min-h-10 w-full min-w-0 items-center gap-2 rounded-2xl border px-3 py-1.5 text-xs shadow-sm md:min-h-0"
+            className="border-border-medium bg-surface-secondary hover:bg-surface-tertiary text-text-primary flex min-h-10 w-full min-w-0 items-center gap-2 rounded-2xl border px-3 py-1.5 text-xs shadow-sm md:[@media(pointer:fine)]:min-h-0"
           >
             <span
               className="bg-status-warning inline-block h-2 w-2 shrink-0 rounded-full"
@@ -526,7 +526,7 @@ export default function CardDock({
           data-testid="card-pill"
           aria-label={localize('com_ui_card_show_cards', { cards: pillLabel(cards.length) })}
           onClick={show}
-          className="border-border-medium bg-surface-secondary text-text-primary hover:bg-surface-tertiary mb-2 inline-flex min-h-10 items-center gap-1.5 self-start rounded-full border px-3 py-1 text-xs font-medium shadow-sm md:min-h-0"
+          className="border-border-medium bg-surface-secondary text-text-primary hover:bg-surface-tertiary mb-2 inline-flex min-h-10 items-center gap-1.5 self-start rounded-full border px-3 py-1 text-xs font-medium shadow-sm md:[@media(pointer:fine)]:min-h-0"
         >
           <span
             className="bg-status-warning inline-block h-2 w-2 rounded-full"
@@ -620,7 +620,7 @@ export default function CardDock({
         data-testid="card-collapse"
         aria-label={localize('com_ui_card_collapse')}
         onClick={collapse}
-        className="text-text-secondary hover:text-text-primary inline-flex min-h-10 min-w-10 items-center justify-center rounded-md md:min-h-0 md:min-w-0"
+        className="text-text-secondary hover:text-text-primary inline-flex min-h-10 min-w-10 items-center justify-center rounded-md md:[@media(pointer:fine)]:min-h-0 md:[@media(pointer:fine)]:min-w-0"
       >
         <ChevronDown className="h-4 w-4" />
       </button>
@@ -629,7 +629,7 @@ export default function CardDock({
         data-testid="card-hide"
         aria-label={localize('com_ui_card_hide')}
         onClick={hide}
-        className="text-text-secondary hover:text-text-primary inline-flex min-h-10 min-w-10 items-center justify-center rounded-md md:min-h-0 md:min-w-0"
+        className="text-text-secondary hover:text-text-primary inline-flex min-h-10 min-w-10 items-center justify-center rounded-md md:[@media(pointer:fine)]:min-h-0 md:[@media(pointer:fine)]:min-w-0"
       >
         ×
       </button>
