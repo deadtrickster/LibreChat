@@ -16,6 +16,12 @@ export class SessionError extends Error {
 /** Default refresh token expiry: 7 days in milliseconds */
 export const DEFAULT_REFRESH_TOKEN_EXPIRY: number = 1000 * 60 * 60 * 24 * 7;
 
+/**
+ * How long a rotated-out refresh token still refreshes. A reload aborts a refresh after the server
+ * rotated but before the browser stored the new cookie; the next refresh then sends the old one.
+ */
+export const REFRESH_ROTATION_GRACE_MS = 10_000;
+
 // Factory function that takes mongoose instance and returns the methods
 export function createSessionMethods(mongoose: typeof import('mongoose')): {
   findSession: (
@@ -135,7 +141,17 @@ export function createSessionMethods(mongoose: typeof import('mongoose')): {
 
       if (params.refreshToken) {
         const tokenHash = await hashToken(params.refreshToken);
-        query.refreshTokenHash = tokenHash;
+        if (options.previousWithinGrace) {
+          query.$or = [
+            { refreshTokenHash: tokenHash },
+            {
+              previousRefreshTokenHash: tokenHash,
+              rotatedAt: { $gt: new Date(Date.now() - REFRESH_ROTATION_GRACE_MS) },
+            },
+          ];
+        } else {
+          query.refreshTokenHash = tokenHash;
+        }
       }
 
       if (params.userId) {
@@ -251,6 +267,35 @@ export function createSessionMethods(mongoose: typeof import('mongoose')): {
   /**
    * Generates a refresh token for a session
    */
+  /**
+   * Replaces a stored session's token, keeping the one it replaced for the grace window. The write
+   * is conditional on the hash it read: a refresh that lost a race rotates from the winner's token,
+   * so whichever response the browser keeps last still refreshes.
+   */
+  async function rotate(session: t.ISession, replaced: string, tokenHash: string): Promise<void> {
+    const Session = mongoose.models.Session;
+    let previous = replaced;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const rotatedAt = new Date();
+      const result = await Session.updateOne(
+        { _id: session._id, refreshTokenHash: previous },
+        { $set: { refreshTokenHash: tokenHash, previousRefreshTokenHash: previous, rotatedAt } },
+      );
+      if (result.matchedCount > 0) {
+        session.set({ refreshTokenHash: tokenHash, previousRefreshTokenHash: previous, rotatedAt });
+        return;
+      }
+      const current = (await Session.findById(session._id)
+        .select('refreshTokenHash')
+        .lean()) as Pick<t.ISession, 'refreshTokenHash'> | null;
+      if (!current) {
+        throw new SessionError('Session no longer exists', 'SESSION_NOT_FOUND');
+      }
+      previous = current.refreshTokenHash;
+    }
+    throw new SessionError('Session kept rotating under this refresh', 'ROTATION_CONFLICT');
+  }
+
   async function generateRefreshToken(session: t.ISession): Promise<string> {
     if (!session || !session.user) {
       throw new SessionError('Invalid session object', 'INVALID_SESSION');
@@ -277,9 +322,14 @@ export function createSessionMethods(mongoose: typeof import('mongoose')): {
         expirationTime: Math.floor((expiresIn - Date.now()) / 1000),
       });
 
-      session.refreshTokenHash = await hashToken(refreshToken);
-      await session.save();
-
+      const tokenHash = await hashToken(refreshToken);
+      const replaced = session.isNew === false ? session.refreshTokenHash : undefined;
+      if (!replaced) {
+        session.refreshTokenHash = tokenHash;
+        await session.save();
+        return refreshToken;
+      }
+      await rotate(session, replaced, tokenHash);
       return refreshToken;
     } catch (error) {
       logger.error('[generateRefreshToken] Error generating refresh token:', error);

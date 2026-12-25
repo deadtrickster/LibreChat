@@ -6,6 +6,13 @@ const sessionSchema: Schema<ISession> = new Schema({
     type: String,
     required: true,
   },
+  /** The token the last rotation replaced: honoured once, for a few seconds, by refresh only. */
+  previousRefreshTokenHash: {
+    type: String,
+  },
+  rotatedAt: {
+    type: Date,
+  },
   expiration: {
     type: Date,
     required: true,

@@ -38,7 +38,7 @@ interface LocalRefreshDependencies {
   getUserById: (userId: string, projection: string) => Promise<RefreshUser | null>;
   findSession: (
     query: { userId: string; refreshToken: string },
-    options: { lean: false },
+    options: { lean: false; previousWithinGrace?: boolean },
   ) => Promise<RefreshSession | null>;
   setAuthTokens: (
     userId: string,
@@ -153,7 +153,11 @@ export function createLocalRefreshHandler(deps: LocalRefreshDependencies) {
         return res.status(200).send({ token, user: sanitizeUserForAuthResponse(user) });
       }
 
-      const session = await deps.findSession({ userId, refreshToken }, { lean: false });
+      /* A reload can abort the refresh whose response carried the rotated cookie. */
+      const session = await deps.findSession(
+        { userId, refreshToken },
+        { lean: false, previousWithinGrace: true },
+      );
       if (session && session.expiration > new Date()) {
         if (requiresEnrollment(user)) {
           await deps.deleteSession({ sessionId: session._id.toString() });
