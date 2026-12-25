@@ -87,23 +87,24 @@ test('letibot endpoint: session model listed, card and tool rows render natively
     ]);
   await expect(dock).toHaveCount(0);
 
-  // The line the answer settled: answered with the choice, and no longer a button. The fence the
-  // server saved says the same (in the message's parts; a saved turn keeps no `text`), so it
-  // survives a reload.
+  // The line the answer settled: answered with the choice, and no longer a button. The read hands
+  // over the card part the answer settled and no fence, so it survives a reload.
   await expect(card).toHaveAttribute('data-settled', 'true');
   await expect(card.getByTestId('card-state')).toHaveAttribute('data-state', 'answered');
   await expect(card.getByTestId('card-state')).toHaveText('answered: postgres');
   await expect(card).not.toHaveRole('button');
-  const saved: { text?: string; content?: { text?: string }[] }[] = await (
-    await alex.api.get(`/api/messages/${id}`)
-  ).json();
-  const texts = saved.flatMap((m) => [
-    m.text ?? '',
-    ...(m.content ?? []).map((part) => part.text ?? ''),
-  ]);
-  const fences = texts.filter((text) => text.includes('```letibot-card'));
-  expect(fences).toHaveLength(1);
-  expect(fences[0]).toContain('"settled":true,"note":"answered in this chat","answer":"postgres"');
+  const savedRes = await alex.api.get(`/api/messages/${id}`);
+  const savedText = await savedRes.text();
+  expect(savedText, 'the read carries no fence').not.toContain('```letibot-');
+  const saved: { content?: { type?: string; card?: { decision?: unknown } }[] }[] =
+    JSON.parse(savedText);
+  const cards = saved.flatMap((m) => (m.content ?? []).filter((part) => part.type === 'card'));
+  expect(cards).toHaveLength(1);
+  expect(cards[0].card?.decision).toMatchObject({
+    status: 'answered',
+    note: 'answered in this chat',
+    answer: 'postgres',
+  });
 
   // A second question is one open line again; the dock is back, and clicking the line opens the
   // dock at that card even from its hidden pill.
