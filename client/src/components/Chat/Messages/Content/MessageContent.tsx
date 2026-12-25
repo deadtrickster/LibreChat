@@ -19,8 +19,7 @@ import { useMessagePartsHost } from '~/Providers/MessagePartsHostContext';
 import useSmoothStreaming from '~/hooks/Messages/useSmoothStreaming';
 import Error from '~/components/Messages/Content/Error';
 import { useLocalize, useOnline } from '~/hooks';
-import LetibotMessage from './LetibotMessage';
-import { letibotReqIdOf } from '~/components/Letibot/legacyCard';
+import { LetibotText } from './LetibotParts';
 import MarkdownLite from './MarkdownLite';
 import EditMessage from './EditMessage';
 import Markdown from './Markdown';
@@ -107,16 +106,9 @@ export const DisplayMessage = ({ text, isCreatedByUser, message, showCursor }: T
   const content = useMemo(() => {
     if (!isCreatedByUser) {
       return (
-        <LetibotMessage
-          text={text}
-          isLetibot={message?.endpoint === 'letibot'}
-          isSubmitting={isSubmitting}
-          isLatestMessage={isLatestMessage}
-          reqId={letibotReqIdOf(message)}
-          renderMarkdown={(segment) => (
-            <Markdown content={segment} isLatestMessage={isLatestMessage} />
-          )}
-        />
+        <LetibotText letibot={message?.endpoint === 'letibot'} isLast={isLatestMessage}>
+          <Markdown content={text} isLatestMessage={isLatestMessage} />
+        </LetibotText>
       );
     }
     return (
@@ -127,7 +119,7 @@ export const DisplayMessage = ({ text, isCreatedByUser, message, showCursor }: T
         }
       />
     );
-  }, [isCreatedByUser, enableUserMsgMarkdown, text, isLatestMessage, isSubmitting, message]);
+  }, [isCreatedByUser, enableUserMsgMarkdown, text, isLatestMessage, message]);
 
   return (
     <Container message={message}>

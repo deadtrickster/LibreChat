@@ -56,6 +56,7 @@ jest.mock('@librechat/chat/components', () => ({
   ToolPreparation: mockPassthrough,
   ToolCall: mockStub('tool-call'),
   AskUserQuestionCall: mockStub('ask-user-question-call'),
+  AttachmentGroup: mockStub('attachment-group'),
 }));
 /** What `Part` drew: the stubbed component's test id, or the text of an inline element. */
 const drawn = (part: TMessageContentParts): string | null => {
@@ -95,6 +96,25 @@ const PART_TYPES: [string, TMessageContentParts, string | null][] = [
     'notice',
   ],
   ['notice without a sentence', asPart({ type: ContentTypes.NOTICE }), null],
+  /** A remote turn's file list and a call's media, mapped from the head's fences by the api. */
+  [
+    'changed files',
+    asPart({
+      type: ContentTypes.CHANGED_FILES,
+      changed_files: [{ path: 'a.ts', added: 1, removed: 0, created: true }],
+    }),
+    'file-changes',
+  ],
+  ['no changed files', asPart({ type: ContentTypes.CHANGED_FILES, changed_files: [] }), null],
+  [
+    'media',
+    asPart({
+      type: ContentTypes.MEDIA,
+      media: [{ file_id: 'm-1', filename: 'a.png', filepath: '/m/a.png', type: 'image/png' }],
+    }),
+    'letibot-tool-media',
+  ],
+  ['no media', asPart({ type: ContentTypes.MEDIA, media: [] }), null],
   [
     'agent update',
     asPart({ type: ContentTypes.AGENT_UPDATE, [ContentTypes.AGENT_UPDATE]: { agentId: 'a' } }),

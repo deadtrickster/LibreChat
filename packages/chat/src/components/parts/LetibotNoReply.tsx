@@ -5,8 +5,9 @@ import type { TMessage } from 'librechat-data-provider';
 const LETIBOT = 'letibot';
 
 /**
- * A letibot turn saved with nothing to read: no parts, no text. A running turn is not silent — the
- * text still has somewhere to arrive — and a failed or truncated turn states itself another way.
+ * A letibot turn saved with nothing to read: no parts but notices, no text. A running turn is not
+ * silent — the text still has somewhere to arrive — and a failed or truncated turn states itself
+ * another way. A notice is not a reply, so a turn that left only one still says it had none.
  */
 export function isSilentLetibotTurn(
   message: TMessage,
@@ -19,7 +20,10 @@ export function isSilentLetibotTurn(
   if (isSubmitting || message.unfinished === true) {
     return false;
   }
-  if ((message.content?.length ?? 0) > 0 || (message.text ?? '').trim().length > 0) {
+  const replied = (message.content ?? []).some(
+    (part) => part != null && (part as { type?: unknown }).type !== 'notice',
+  );
+  if (replied || (message.text ?? '').trim().length > 0) {
     return false;
   }
   return (message.endpoint ?? conversationEndpoint ?? '') === LETIBOT;

@@ -275,6 +275,16 @@ export function updateContent(
  * never overwrites an occupied slot.
  * Returns the input message unchanged when the part is rejected.
  */
+/** Parts that arrive whole in one delta, never in pieces: a later write replaces the slot. */
+function isWholePart(type: string): boolean {
+  return (
+    type === ContentTypes.CARD ||
+    type === ContentTypes.NOTICE ||
+    type === ContentTypes.CHANGED_FILES ||
+    type === ContentTypes.MEDIA
+  );
+}
+
 function writeContent(
   message: TMessage,
   index: number,
@@ -378,6 +388,8 @@ function writeContent(
     };
 
     updatedContent[index] = update;
+  } else if (isWholePart(contentType)) {
+    updatedContent[index] = contentPart as unknown as TMessageContentParts;
   } else if (contentType === ContentTypes.IMAGE_URL && 'image_url' in contentPart) {
     const currentContent = updatedContent[index] as {
       type: ContentTypes.IMAGE_URL;

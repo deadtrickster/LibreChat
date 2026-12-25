@@ -2,15 +2,14 @@ import { lostLetibotReply } from './letibotRecover';
 
 const DEADLINE =
   'The model provider could not complete this request.\n{"type":"upstream_model_error","message":"no turn end before the stream\'s deadline; the session still has the message - this head detached without interrupting it"}';
-const fence = (body: unknown) => ['```letibot-notice', JSON.stringify(body), '```'].join('\n');
-const CONTINUES = fence({
-  version: 1,
-  level: 'info',
-  code: 'turn_continues',
-  text: 'the session is still working; the rest of this turn arrives in the chat',
-  model: '',
-  since_ms: 1800000,
-});
+const CONTINUES = {
+  type: 'notice',
+  notice: {
+    level: 'info',
+    kind: 'turn_continues',
+    text: 'the session is still working; the rest of this turn arrives in the chat',
+  },
+};
 
 describe('lostLetibotReply', () => {
   test('the old deadline error, as an error part or as the message text', () => {
@@ -19,11 +18,18 @@ describe('lostLetibotReply', () => {
   });
 
   test('a turn_continues notice only when nothing followed it', () => {
+    expect(lostLetibotReply({ content: [{ type: 'text', text: 'Working.' }, CONTINUES] })).toBe(
+      'continues',
+    );
     expect(
-      lostLetibotReply({ content: [{ type: 'text', text: `Working.\n\n${CONTINUES}` }] }),
+      lostLetibotReply({
+        content: [{ type: 'text', text: 'Working.' }, CONTINUES, { type: 'text', text: '  ' }],
+      }),
     ).toBe('continues');
     expect(
-      lostLetibotReply({ content: [{ type: 'text', text: `Working.\n\n${CONTINUES}\n\nDone.` }] }),
+      lostLetibotReply({
+        content: [{ type: 'text', text: 'Working.' }, CONTINUES, { type: 'text', text: 'Done.' }],
+      }),
     ).toBeNull();
   });
 

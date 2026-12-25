@@ -21,6 +21,10 @@ export enum ContentTypes {
   CARD = 'card',
   /** What a run says about itself that is not a reply: see `NoticePayload` in `types/content`. */
   NOTICE = 'notice',
+  /** The files a remote turn changed, listed where the list arrived: see `ChangedFile`. */
+  CHANGED_FILES = 'changed_files',
+  /** Media a remote tool produced, as attachments drawn where they arrived. */
+  MEDIA = 'media',
 }
 
 export enum StepTypes {

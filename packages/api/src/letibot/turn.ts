@@ -5,15 +5,24 @@
  * A tool fence becomes an `on_run_step` / `on_run_step_completed` / `on_run_step_closed` triplet
  * for a synthetic tool-calls step, and every prose block around it becomes a `message_creation`
  * step of its own: a part's position in the message is its step index, and nothing splices
- * content mid-stream. Cards, notices and media fences stay in the text until P4-P6 (`fences`).
+ * content mid-stream. A card, a notice, a changed-file list and a call's media each become a part
+ * on a step of their own, so no fence reaches the browser.
  */
 import { ContentTypes, StepEvents, StepTypes, ToolCallTypes } from 'librechat-data-provider';
 import type { Agents, PartMetadata, TMessageContentParts } from 'librechat-data-provider';
-import { createLetibotStreamMapper } from './parts';
+import { createLetibotStreamMapper, joinLetibotMedia } from './parts';
 import type { LetibotMapperEvent, LetibotPart, LetibotToolPart } from './parts';
 
-/** One event of the wire the agent stream already carries, by its `StepEvents` name. */
-export type LetibotWireEvent = { event: string; data: Record<string, unknown> };
+/**
+ * One event of the wire the agent stream already carries, by its `StepEvents` name. `place` is
+ * for the server only: the SDK's aggregator keeps text, thinking and tool calls, so a part of
+ * another type is written into the saved content at its index by the caller.
+ */
+export type LetibotWireEvent = {
+  event: string;
+  data: Record<string, unknown>;
+  place?: { index: number; part: LetibotPart };
+};
 
 /** The metadata a letibot tool part carries beyond what a native run step stamps. */
 const TOOL_META_KEYS = [
@@ -106,7 +115,6 @@ function stepIdFor(runId: string, count: number): string {
 export function createLetibotTurn(options: LetibotTurnOptions): LetibotTurn {
   const mapper = createLetibotStreamMapper({
     backend: 'letibot',
-    fences: 'tools',
     messageId: options.messageId,
     userId: options.userId,
     reqId: options.reqId,
@@ -224,6 +232,20 @@ export function createLetibotTurn(options: LetibotTurnOptions): LetibotTurn {
     ];
   };
 
+  /** A card, notice, file list or media part: a message step of its own, holding only the part. */
+  const partEvents = (part: LetibotPart): LetibotWireEvent[] => {
+    const stepId = stepIdFor(options.runId, ++count);
+    const index = takeIndex();
+    return [
+      messageStepEvent(stepId, index),
+      {
+        event: StepEvents.ON_MESSAGE_DELTA,
+        data: { id: stepId, delta: { content: [part] } },
+        place: { index, part },
+      },
+    ];
+  };
+
   const eventsFor = (events: LetibotMapperEvent[]): LetibotWireEvent[] => {
     const wire: LetibotWireEvent[] = [];
     for (const event of events) {
@@ -239,20 +261,14 @@ export function createLetibotTurn(options: LetibotTurnOptions): LetibotTurn {
         wire.push(textEvent(step.id, event.text));
         continue;
       }
-      if (event.type !== 'part') {
-        // Attachments and the turn's file list arrive with the fence that made them; P6/P7 read
-        // them from there. In tools mode only tool fences are mapped, so neither fires here.
-        continue;
-      }
       const part: LetibotPart = event.part;
       if (part.type === ContentTypes.TOOL_CALL) {
         wire.push(...toolEvents(part));
-        // The tool part closed the prose block: the next text delta opens a step of its own.
-        textStep = null;
-        continue;
+      } else {
+        wire.push(...partEvents(part));
       }
-      // Cards and notices are not mapped in tools mode; a mapper run in `all` mode emits them as
-      // their own part types, which P2's client does not draw yet.
+      // The part closed the prose block: the next text delta opens a step of its own.
+      textStep = null;
     }
     return wire;
   };
@@ -341,7 +357,7 @@ export function finaliseLetibotParts(contentParts: TMessageContentParts[]): TMes
     }
     parts.push(part);
   }
-  return parts;
+  return joinLetibotMedia(parts);
 }
 
 /** The metadata keys a letibot tool part carries, for tests and for any reader that copies them. */

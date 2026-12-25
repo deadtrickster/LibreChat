@@ -52,7 +52,7 @@ import {
   SteerPart,
 } from './Parts';
 import { fileEditsFromPart } from './Parts/FileDiff';
-import LetibotMessage from './LetibotMessage';
+import { LetibotFilesPart, LetibotMediaPart, LetibotNoticePart, LetibotText } from './LetibotParts';
 import SentSelection from '~/selection/SentSelection';
 import { useToolLabelTitles } from '~/Providers/ToolLabelTitlesContext';
 import {
@@ -66,7 +66,6 @@ import { cadRenderLocation } from '~/components/Cad/cadToolResult';
 import { QuestionCardPart, isCardPart } from './QuestionCard';
 import { getCachedPreview, getPartKeyIndex } from '~/utils';
 import BackgroundTaskCall from './Parts/BackgroundTaskCall';
-import LetibotNotice from './Parts/LetibotNotice';
 import { isError } from './ToolOutput/OutputRenderer';
 import { ErrorMessage } from './MessageContent';
 import { ApprovalCardLine, CardPartLine, NativeAskCardLine } from './Card/CardPart';
@@ -678,13 +677,19 @@ const renderers: PartRenderers = {
     ),
     /** The run saying what happened to the turn, in the same line a remote session's notice
      *  wears; a failure of the turn itself is the error level of the same component. */
-    [ContentTypes.NOTICE]: ({ part }) => {
+    [ContentTypes.NOTICE]: ({ part, isSubmitting }) => {
       const notice = part[ContentTypes.NOTICE];
       if (!notice?.text) {
         return null;
       }
-      return <LetibotNotice {...notice} placement="inline" className="my-2" />;
+      return <LetibotNoticePart notice={notice} isSubmitting={isSubmitting} />;
     },
+    [ContentTypes.CHANGED_FILES]: ({ part }) =>
+      Array.isArray(part.changed_files) && part.changed_files.length > 0 ? (
+        <LetibotFilesPart files={part.changed_files} />
+      ) : null,
+    [ContentTypes.MEDIA]: ({ part }) =>
+      Array.isArray(part.media) ? <LetibotMediaPart media={part.media} /> : null,
     [ContentTypes.ERROR]: ({ part }) => (
       <ErrorMessage
         text={
@@ -742,17 +747,9 @@ const renderers: PartRenderers = {
             />
           ) : (
             <MessageTextSurface text={text}>
-              <LetibotMessage
-                text={text}
-                isLatestMessage={isLast}
-                renderMarkdown={(segment, isLastSegment) => (
-                  <Text
-                    text={segment}
-                    isCreatedByUser={isCreatedByUser}
-                    showCursor={showCursor && isLastSegment}
-                  />
-                )}
-              />
+              <LetibotText isLast={isLast}>
+                <Text text={text} isCreatedByUser={isCreatedByUser} showCursor={showCursor} />
+              </LetibotText>
             </MessageTextSurface>
           )}
         </Container>

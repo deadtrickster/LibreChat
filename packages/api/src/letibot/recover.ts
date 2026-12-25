@@ -188,17 +188,22 @@ export async function recoverLetibotReply(
 }
 
 /**
- * The recovered reply as the chat stores and draws it: tool fences become tool_call parts with the
- * mapping a read runs, so the browser never meets a raw fence, before or after a reload.
+ * The recovered reply as the chat stores and draws it: its fences become parts with the mapping a
+ * read runs, so the browser never meets a raw fence, before or after a reload.
  */
 export function recoveredMessage(
   text: string,
-  options: { messageId?: string; userId?: string } = {},
+  options: { messageId?: string; userId?: string; endpoint?: string; model?: string } = {},
 ): { text: string; content: TMessageContentParts[] } {
   const content = [{ type: 'text', text }] as TMessageContentParts[];
   const message = normaliseLetibotMessage(
-    { messageId: options.messageId, text, content },
-    { backend: 'letibot', fences: 'tools', userId: options.userId },
+    { messageId: options.messageId, endpoint: options.endpoint, text, content },
+    {
+      backend: 'letibot',
+      userId: options.userId,
+      endpoint: options.endpoint,
+      model: options.model,
+    },
   );
   return {
     text: message.text ?? text,

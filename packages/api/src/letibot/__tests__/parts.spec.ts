@@ -174,6 +174,10 @@ describe('the head goldens', () => {
           },
         },
         { type: ContentTypes.TEXT, text: 'done-marker' },
+        {
+          type: ContentTypes.CHANGED_FILES,
+          changed_files: [{ path: 'notes.txt', added: 2, removed: 1, created: false }],
+        },
       ],
       changedFiles: [{ path: 'notes.txt', added: 2, removed: 1, created: false }],
       attachments: [],
@@ -204,6 +208,7 @@ describe('the head goldens', () => {
     expect(mapped.parts.map((part) => part.type)).toEqual([
       ContentTypes.TOOL_CALL,
       ContentTypes.TEXT,
+      ContentTypes.CHANGED_FILES,
     ]);
     const call = mapped.parts[0];
     if (call.type !== ContentTypes.TOOL_CALL) {
@@ -491,6 +496,7 @@ describe('cards', () => {
           type: 'card',
           card: {
             kind: 'question',
+            variant: 'question',
             title: 'The session asks a question',
             body: 'which database should the migration target?',
             because: 'the schema depends on it',
@@ -641,6 +647,7 @@ describe('cards', () => {
         type: 'card',
         card: {
           kind: 'question',
+          variant: 'question',
           title: 'The session asks a question',
           body: 'which database',
           because: '',
@@ -736,7 +743,11 @@ describe('media', () => {
   it('maps a media item to an attachment on the call that made it', () => {
     const content = `${fence('tool', readTool)}\n${fallback('> read: shot.png')}\n${fence('media', imageMedia)}\n${fallback('> media: shot.png - image image/png, 8×8, 332 B')}\n`;
     const mapped = mapLetibotContent(content, OPTIONS);
-    expect(mapped.parts.map((part) => part.type)).toEqual([ContentTypes.TOOL_CALL]);
+    expect(mapped.parts.map((part) => part.type)).toEqual([
+      ContentTypes.TOOL_CALL,
+      ContentTypes.MEDIA,
+    ]);
+    expect(mapped.parts[1]).toEqual({ type: ContentTypes.MEDIA, media: mapped.attachments });
     expect(mapped.attachments).toEqual([
       expect.objectContaining({
         file_id: 'm-1',
@@ -874,7 +885,7 @@ describe('notices', () => {
 });
 
 describe('files', () => {
-  it('carries a files fence as the turn’s changed files, not a part', () => {
+  it('carries a files fence as a changed-files part where it arrived', () => {
     const content = `Done.\n${fence('files', {
       version: 1,
       files: [
@@ -883,7 +894,10 @@ describe('files', () => {
       ],
     })}\n${fallback('Files changed: `cube.stl` (+9 -0), `clip.mp4` (+1 -0)')}\n`;
     const mapped = mapLetibotContent(content, OPTIONS);
-    expect(mapped.parts).toEqual([{ type: ContentTypes.TEXT, text: 'Done.' }]);
+    expect(mapped.parts).toEqual([
+      { type: ContentTypes.TEXT, text: 'Done.' },
+      { type: ContentTypes.CHANGED_FILES, changed_files: mapped.changedFiles },
+    ]);
     expect(mapped.changedFiles).toEqual([
       { path: 'cube.stl', added: 9, removed: 0, created: true },
       { path: 'clip.mp4', added: 1, removed: 0, created: true },
@@ -1036,7 +1050,10 @@ describe('the streaming boundary', () => {
   it('reads consecutive fences with nothing between them', () => {
     const content = `${fence('tool', { version: 1, id: 'c1', name: 'read', outcome: 'ok', output: 'x' })}\n${fence('files', { version: 1, files: [{ path: 'a', added: 1, removed: 0, created: true }] })}\n`;
     const mapped = mapLetibotContent(content, OPTIONS);
-    expect(mapped.parts.map((part) => part.type)).toEqual([ContentTypes.TOOL_CALL]);
+    expect(mapped.parts.map((part) => part.type)).toEqual([
+      ContentTypes.TOOL_CALL,
+      ContentTypes.CHANGED_FILES,
+    ]);
     expect(mapped.changedFiles).toHaveLength(1);
   });
 

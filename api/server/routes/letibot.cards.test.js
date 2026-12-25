@@ -10,8 +10,7 @@ const { MongoMemoryServer } = require('mongodb-memory-server');
 
 const { createModels, logger } = require('@librechat/data-schemas');
 createModels(mongoose);
-const { letibotEvents, LETIBOT_CARD_OPENED } = require('@librechat/api');
-const { parseLetibotSegments } = require('librechat-data-provider');
+const { letibotEvents, LETIBOT_CARD_OPENED, normaliseLetibotMessage } = require('@librechat/api');
 
 const USER = new mongoose.Types.ObjectId().toString();
 const ENDPOINT = 'letibot';
@@ -154,10 +153,11 @@ const FENCE_CARD = {
 
 /** A card as a completion streams it into a message: the fence, no req_id anywhere. */
 const fence = (card = FENCE_CARD) => ['```letibot-card', JSON.stringify(card), '```'].join('\n');
-const cardsOf = (text) =>
-  parseLetibotSegments(text)
-    .filter((segment) => segment.type === 'card')
-    .map((segment) => segment.card);
+/** The cards a stored message holds, as a read hands them out: an unsettled fence is still one. */
+const cardsOf = (message) =>
+  (normaliseLetibotMessage(message, { backend: 'letibot' }).content ?? [])
+    .filter((part) => part?.type === 'card')
+    .map((part) => part.card);
 
 const cardsUrl = (query = '') =>
   `/api/letibot/cards?endpoint=${ENDPOINT}&model=${encodeURIComponent(MODEL)}${query}`;
@@ -443,12 +443,15 @@ describe('POST /api/letibot/cards/answer', () => {
       choice: 1,
     });
     const stored = await Message.findOne({ conversationId: CONVO }).lean();
-    expect(cardsOf(stored.text)[0]).toMatchObject({
-      settled: true,
+    // Settled, the message is saved as the parts a read hands out: no fence is left to rewrite.
+    expect(stored.content.map((part) => part.type)).toEqual(['text', 'card']);
+    expect(cardsOf(stored)[0].decision).toMatchObject({
+      status: 'answered',
       note: 'answered in this chat',
       answer: 'sqlite',
     });
-    expect(stored.text).toContain('Reading the notes first.');
+    expect(stored.text).toBe('Reading the notes first.');
+    expect(JSON.stringify(stored)).not.toContain('```letibot-');
     expect(stored.metadata).toEqual({
       letibotResolved: true,
       letibotResolvedNote: 'answered in this chat',
@@ -475,12 +478,12 @@ describe('POST /api/letibot/cards/answer', () => {
     await answer({ req_id: 'req-1', choice: 0, conversation_id: CONVO }).expect(200);
     const stored = await Message.findOne({ messageId: 'm-parts' }).lean();
     expect(stored.text).toBe('');
-    expect(cardsOf(stored.content[0].text)[0]).toMatchObject({
-      settled: true,
+    expect(cardsOf(stored)[0].decision).toMatchObject({
+      status: 'answered',
       note: 'answered in this chat',
       answer: 'postgres',
     });
-    expect(stored.content[0].text).toContain('Reading the notes first.');
+    expect(stored.content[0]).toEqual({ type: 'text', text: 'Reading the notes first.' });
     expect(stored.metadata).toMatchObject({ letibotResolved: true });
     expect(stored.changed).toBeUndefined();
   });
@@ -551,7 +554,17 @@ describe('POST /api/letibot/cards/answer', () => {
       200,
     );
     const stored = await Message.findOne({ messageId: 'm-notified' }).lean();
-    expect(stored.text).toContain('_(answered in this chat)_');
+    // The fence-less card reads as the card part, named by the id the message carries.
+    expect(cardsOf(stored)).toEqual([
+      expect.objectContaining({
+        body: 'which database?',
+        decision: expect.objectContaining({
+          id: 'req-1',
+          status: 'answered',
+          answer: 'use sqlite please',
+        }),
+      }),
+    ]);
     expect(stored.metadata).toMatchObject({
       letibotReqId: 'req-1',
       letibotDecisionId: 'req-1',
@@ -587,12 +600,12 @@ describe('POST /api/letibot/cards/answer', () => {
     });
     await answer({ req_id: 'req-1', choice: 0, conversation_id: CONVO }).expect(200);
     const two = await Message.findOne({ messageId: 'm-two' }).lean();
-    expect(cardsOf(two.text).map((card) => [card.settled, card.answer])).toEqual([
-      [true, 'postgres'],
-      [false, ''],
+    expect(cardsOf(two).map((card) => [card.decision.status, card.decision.answer])).toEqual([
+      ['answered', 'postgres'],
+      ['open', ''],
     ]);
     const elsewhere = await Message.findOne({ messageId: 'm-elsewhere' }).lean();
-    expect(cardsOf(elsewhere.text)[0].settled).toBe(false);
+    expect(cardsOf(elsewhere)[0].decision.status).toBe('open');
   });
 
   test('nothing is settled by text without the card or the conversation to look in', async () => {
@@ -616,7 +629,7 @@ describe('POST /api/letibot/cards/answer', () => {
     await answer({ req_id: 'req-2', choice: 0, conversation_id: CONVO }).expect(200);
     for (const messageId of ['m-no-convo', 'm-no-card']) {
       const stored = await Message.findOne({ messageId }).lean();
-      expect(cardsOf(stored.text)[0].settled).toBe(false);
+      expect(cardsOf(stored)[0].decision.status).toBe('open');
       expect(stored.metadata?.letibotResolved).toBeUndefined();
     }
   });

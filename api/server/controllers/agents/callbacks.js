@@ -464,10 +464,13 @@ function getDefaultHandlers({
    * step and its completion, so the letibot metadata is stamped onto the part afterwards.
    */
   const flushLetibotEvents = async (events, visible) => {
-    for (const eventData of events) {
+    for (const { place, ...eventData } of events) {
       aggregateContent({ event: eventData.event, data: eventData.data });
       if (eventData.event === StepEvents.ON_RUN_STEP_COMPLETED) {
         stampLetibotToolPart(contentParts, eventData.data?.result?.tool_call);
+      }
+      if (place != null && Array.isArray(contentParts)) {
+        contentParts[place.index] = place.part;
       }
       if (visible) {
         await emitForJob(eventData);

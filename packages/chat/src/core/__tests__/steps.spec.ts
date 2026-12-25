@@ -832,6 +832,27 @@ describe('steps', () => {
     });
   });
 
+  describe('parts that arrive whole', () => {
+    it.each([
+      [
+        ContentTypes.CARD,
+        {
+          kind: 'question',
+          title: 'T',
+          body: 'B',
+          decision: { id: 'req-1', status: 'open', answer: '' },
+        },
+      ],
+      [ContentTypes.NOTICE, { level: 'warn', text: 'The provider stalled', kind: 'stall' }],
+      [ContentTypes.CHANGED_FILES, [{ path: 'a.ts', added: 1, removed: 0, created: true }]],
+      [ContentTypes.MEDIA, [{ file_id: 'm-1', filename: 'a.png', toolCallId: 'call_1' }]],
+    ])('keeps a %s part as it arrived, payload and all', (type, payload) => {
+      const part = { type, [type]: payload } as unknown as Agents.MessageContentComplex;
+      const result = updateContent(createResponse(), 0, part);
+      expect(result.content?.[0]).toEqual(part);
+    });
+  });
+
   describe('agent updates', () => {
     it('writes the handoff marker at its index with default group metadata', () => {
       const event: Agents.AgentUpdate = {
