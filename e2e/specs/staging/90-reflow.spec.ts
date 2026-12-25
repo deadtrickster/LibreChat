@@ -3069,8 +3069,14 @@ const FEATURES: Feature[] = [
         .waitFor({ state: 'attached', timeout: 2_000 })
         .then(() => false)
         .catch(() => true);
-      await (folded ? page.getByTestId('header-overflow-menu') : chip).click();
-      if (folded) {
+      /* A wide header that has no room for the chip keeps it in the chips' own More menu. */
+      const more = page.getByTestId('letibot-chip-more').filter({ visible: true });
+      if (!folded) {
+        await chip.click();
+      } else if ((await more.count()) > 0) {
+        await more.first().click();
+      } else {
+        await page.getByTestId('header-overflow-menu').click();
         await page.getByTestId('header-section-priority').click();
       }
       await expect(page.locator('#letibot-priority-background')).toBeVisible();
