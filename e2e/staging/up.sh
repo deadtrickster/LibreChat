@@ -107,6 +107,10 @@ LIMIT_MESSAGE_USER=false
 LIBRARY_URL=http://mock:8000
 LIBRARY_TOKEN=e2e-library
 EOF
+# Extra api settings for one run (e.g. a real segmenter for the smart wand), appended as given.
+if [[ -n "${STAGING_EXTRA_ENV:-}" ]]; then
+	cat "$STAGING_EXTRA_ENV" >>"$STAGING_STATE/env"
+fi
 umask 022
 
 cp "$STAGING_DIR/librechat.staging.yaml" "$STAGING_STATE/librechat.yaml"
