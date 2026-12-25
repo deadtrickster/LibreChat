@@ -145,7 +145,7 @@ export default function LetibotCardIsland() {
       data-testid="card-island"
       data-conversation-id={target.conversationId}
       style={box == null ? undefined : { top: box.top, left: box.left, right: box.right }}
-      className="pointer-events-none fixed inset-x-0 top-[calc(3.5rem+var(--app-banners-h,0px))] z-[15] flex justify-center px-3 md:px-4"
+      className="pointer-events-none fixed inset-x-0 top-[calc(3.5rem+var(--app-banners-h,0px))] z-[15] flex justify-center px-3 max-md:justify-end md:px-4"
     >
       <div className="border-border-medium bg-surface-secondary text-text-primary pointer-events-auto flex w-auto max-w-full min-w-0 items-center gap-1.5 rounded-full border py-1.5 ps-3 pe-1.5 text-sm shadow-md">
         <button
@@ -158,7 +158,12 @@ export default function LetibotCardIsland() {
             className="bg-status-warning inline-block h-2 w-2 shrink-0 rounded-full"
             aria-hidden="true"
           />
-          <span className="min-w-0 truncate">{`${target.count} ${plural} in ${target.title}`}</span>
+          {/* A phone keeps the count and the dot, in the corner: the chat's name would cover the
+              transcript it floats over, and it is in the title and the reader's text. */}
+          <span className="min-w-0 truncate" title={`${target.count} ${plural} in ${target.title}`}>
+            {`${target.count} ${plural}`}
+            <span className="max-md:sr-only">{` in ${target.title}`}</span>
+          </span>
         </button>
         <button
           type="button"
