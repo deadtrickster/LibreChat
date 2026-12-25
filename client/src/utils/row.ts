@@ -25,6 +25,8 @@ export const rowActionClasses = ({
 }: { open?: boolean; visible?: boolean } = {}): string =>
   cn(
     buttonVariants({ variant: 'row-action-reveal', size: 'icon-xs' }),
+    /* A finger needs 40px up to the tablet width too, where the row's 28px box is short of it. */
+    'max-lg:min-h-10 max-lg:min-w-10',
     open && 'bg-surface-active text-text-primary',
     (visible || open) && 'opacity-100 no-touch:opacity-100',
   );

@@ -200,7 +200,7 @@ export default function SettingsDialog({
                   size="icon-xs"
                   onClick={requestClose}
                   aria-label={localize('com_ui_close_settings')}
-                  className="focus:ring-border-xheavy h-auto min-h-10 w-auto min-w-10 p-1 focus:ring-2"
+                  className="focus:ring-border-xheavy h-auto w-auto p-1 focus:ring-2 max-lg:size-10"
                 >
                   <X className="h-5 w-5" aria-hidden="true" />
                 </Button>
