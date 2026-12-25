@@ -4,7 +4,6 @@ import {
   ageWords,
   boardCounts,
   clip,
-  defaultFilter,
   rowIsQuiet,
   rowTimeMs,
   rowWords,
@@ -80,7 +79,7 @@ test('reading order: questions, work in progress, then the newest open rows firs
   ]);
 });
 
-test('each view counts its rows, and the board opens on the questions when there are any', () => {
+test('each view counts its rows, and the text filter reads words and waits', () => {
   const rows = [
     row({ content: 'a', needs: [{ kind: 'operator', content: 'go?' }] }),
     row({ content: 'b', status: 'in_progress' }),
@@ -90,8 +89,6 @@ test('each view counts its rows, and the board opens on the questions when there
   ];
   const counts = boardCounts(rows, NOW);
   expect(counts).toEqual({ for_you: 1, doing: 1, open: 4, mine: 1, quiet: 1, done: 1 });
-  expect(defaultFilter(counts)).toBe('for_you');
-  expect(defaultFilter({ ...counts, for_you: 0 })).toBe('open');
   expect(visibleRows(rows, 'open', 'C', NOW).map((r) => r.content)).toEqual(['c']);
   expect(visibleRows(rows, 'open', 'x', NOW).map((r) => r.content)).toEqual(['e']);
 });

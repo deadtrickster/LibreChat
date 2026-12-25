@@ -19,15 +19,28 @@ import type { LetibotSession } from '~/data-provider/Letibot/sessions';
 import { cn } from '~/utils';
 import BoardRow from './BoardRow';
 import type { BoardLinks } from './BoardRow';
-import {
-  BOARD_FILTERS,
-  ageWords,
-  boardCounts,
-  defaultFilter,
-  rowIsDone,
-  visibleRows,
-} from './rows';
+import { BOARD_FILTERS, ageWords, boardCounts, rowIsDone, visibleRows } from './rows';
 import type { BoardCounts, BoardFilter, WaitTarget } from './rows';
+
+/** The board's counts in words, the zero ones left out: `2 for you · 9 doing · 142 open`. */
+export function countWords(localize: ReturnType<typeof useLocalize>, counts: BoardCounts): string {
+  const parts: string[] = [];
+  if (counts.for_you > 0) {
+    parts.push(localize('com_ui_letibot_board_count_you', { count: counts.for_you }));
+  }
+  if (counts.doing > 0) {
+    parts.push(localize('com_ui_letibot_board_doing_count', { count: counts.doing }));
+  }
+  parts.push(localize('com_ui_letibot_board_count_open', { count: counts.open }));
+  return parts.join(' · ');
+}
+
+/** When the board was written, in the words of its age. */
+export function updatedWords(localize: ReturnType<typeof useLocalize>, ageMs: number): string {
+  return ageMs < 60_000
+    ? localize('com_ui_letibot_board_updated_now')
+    : localize('com_ui_letibot_board_updated', { age: ageWords(ageMs) });
+}
 
 /** A long board draws this many rows, then offers the rest. */
 export const ROWS_PAGE = 60;
@@ -358,7 +371,8 @@ export default function SeatBoard({
     [doneKnown, all.data, open.data],
   );
   const counts = useMemo(() => boardCounts(rows, now), [rows, now]);
-  const filter = chosen ?? defaultFilter(counts);
+  /* Open by default: questions read first in it, and an answered row stays in view. */
+  const filter = chosen ?? 'open';
   const shown = useMemo(() => visibleRows(rows, filter, query, now), [rows, filter, query, now]);
   const wantSessions = rows.some((row) => row.needs.some((need) => need.kind === 'child'));
 
@@ -437,15 +451,11 @@ export default function SeatBoard({
       className="flex min-w-0 flex-col gap-2"
     >
       <p data-testid="letibot-board-counts" className="text-text-secondary text-xs tabular-nums">
-        {localize('com_ui_letibot_board_counts', {
-          open: counts.open,
-          doing: counts.doing,
-          you: counts.for_you,
-        })}
+        {countWords(localize, counts)}
         {updated != null && (
           <span data-testid="letibot-board-updated">
             {' · '}
-            {localize('com_ui_letibot_board_updated', { age: ageWords(now - updated) })}
+            {updatedWords(localize, now - updated)}
           </span>
         )}
       </p>

@@ -20,6 +20,7 @@ import BoardRow from './BoardRow';
 import SeatBoard, {
   BoardElsewhere,
   BoardFilters,
+  countWords,
   useBoardLinks,
   useMinuteClock,
 } from './SeatBoard';
@@ -69,11 +70,7 @@ function SeatHeading({ seat, counts }: { seat: LetibotSeat; counts?: BoardCounts
       )}
       {counts != null && (
         <span className="text-text-secondary text-xs tabular-nums">
-          {localize('com_ui_letibot_board_counts', {
-            open: counts.open,
-            doing: counts.doing,
-            you: counts.for_you,
-          })}
+          {countWords(localize, counts)}
         </span>
       )}
     </span>

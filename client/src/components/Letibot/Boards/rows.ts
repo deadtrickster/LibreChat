@@ -164,10 +164,6 @@ export function visibleRows(
   );
 }
 
-/** The view a board opens on: the operator's questions when there are any. */
-export const defaultFilter = (counts: BoardCounts): BoardFilter =>
-  counts.for_you > 0 ? 'for_you' : 'open';
-
 /** A long id cut to its tail, the part a person tells sessions apart by. */
 export function shortId(id: string): string {
   const bare = id.includes('/') ? id.slice(id.lastIndexOf('/') + 1) : id;

@@ -204,7 +204,7 @@ test.describe('boards v2', () => {
       );
       await roster.click();
       const board = panel(page).getByTestId('letibot-seat-board-rows');
-      await expect(board).toHaveAttribute('data-filter', 'for_you');
+      await expect(board).toHaveAttribute('data-filter', 'open');
       await expect(filter(board, 'for_you')).toContainText('1');
       await expect(filter(board, 'quiet')).toContainText('9');
       await expect(board.getByTestId('letibot-board-counts')).toContainText('1 for you');

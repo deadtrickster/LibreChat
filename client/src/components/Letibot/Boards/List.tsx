@@ -125,12 +125,15 @@ function SeatRow({
         )}
         {rows == null || rows.length === 0 ? null : (
           <>
-            <span
-              data-testid="letibot-seat-row-count"
-              className="text-text-secondary block text-xs tabular-nums"
-            >
-              {localize('com_ui_letibot_boards_rows', { count: rows.length })}
-              {doing > 0 && ` · ${localize('com_ui_letibot_board_doing_count', { count: doing })}`}
+            <span className="text-text-secondary block text-xs tabular-nums">
+              <span data-testid="letibot-seat-row-count">
+                {localize('com_ui_letibot_boards_rows', { count: rows.length })}
+              </span>
+              {doing > 0 && (
+                <span data-testid="letibot-seat-row-doing">
+                  {` · ${localize('com_ui_letibot_board_doing_count', { count: doing })}`}
+                </span>
+              )}
             </span>
             {preview.map((row, index) => (
               <span
