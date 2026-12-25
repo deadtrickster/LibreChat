@@ -1112,6 +1112,73 @@ def cadlive_plan(body, messages, user):
     return None, None, ("selection_edit", args)
 
 
+BLENDER_SCENE = """import bpy
+bpy.ops.object.select_all(action='SELECT')
+bpy.ops.object.delete()
+bpy.ops.mesh.primitive_plane_add(size=6)
+bpy.ops.mesh.primitive_uv_sphere_add(radius=0.5, location=(0, 0, 0.5))
+ball = bpy.context.active_object
+ball.name = 'Ball'
+bpy.ops.object.shade_smooth()
+mat = bpy.data.materials.new('Red')
+mat.use_nodes = True
+mat.node_tree.nodes['Principled BSDF'].inputs['Base Color'].default_value = (0.8, 0.05, 0.05, 1)
+ball.data.materials.append(mat)
+bpy.ops.object.light_add(type='SUN', rotation=(0.8, 0.2, 0.6))
+bpy.ops.object.camera_add(location=(3, -3, 2.2), rotation=(1.1, 0, 0.785))
+bpy.context.scene.camera = bpy.context.active_object
+result = {'objects': sorted(o.name for o in bpy.context.scene.objects)}
+"""
+
+
+def blender_plan(body, messages, user, system):
+    """`e2e-blender`: load the blender skill when the catalog lists it, build a red ball on a
+    floor in the live Blender, render it with EEVEE, export it as a glb, then answer."""
+    # The loaded skill arrives as a user message of its own, so the cue is the newest user
+    # message that carries it, and this turn is everything after that one.
+    cued = [i for i, m in enumerate(messages) if m.get("role") == "user" and "e2e-blender" in text_of(m.get("content")).lower()]
+    if not cued:
+        return None
+    cue = text_of(messages[cued[-1]].get("content")).lower()
+    run = find_tool(body, "execute_blender_code")
+    if not run:
+        # The memory and title calls carry the cue too; they are not this plan's.
+        return None
+    names, results = {}, []
+    for m in messages[cued[-1] + 1 :]:
+        for call in m.get("tool_calls") or []:
+            names[call.get("id")] = (call.get("function") or {}).get("name", "")
+        if m.get("role") == "tool":
+            results.append((names.get(m.get("tool_call_id"), ""), text_of(m.get("content"))))
+    # `e2e-blender-look`: what this chat's own scene holds, to show chats do not share one.
+    if "e2e-blender-look" in cue:
+        if not results:
+            return None, None, (find_tool(body, "get_objects_summary"), {})
+        names = sorted(set(re.findall(r'"name":\s*"([^"]+)"', results[-1][1])))
+        return None, "Blender scene objects: " + ", ".join(names), None
+    done = [name for name, _ in results]
+    last = done[-1] if done else None
+    lists_skill = "Available Skills" in system and re.search(r"^- blender: ", system, re.M) is not None
+    if last is None:
+        if lists_skill and "skill" in tool_names(body):
+            return None, None, ("skill", {"skillName": "blender"})
+        return None, None, (run, {"code": BLENDER_SCENE})
+    text = results[-1][1]
+    if last == "skill":
+        return None, None, (run, {"code": BLENDER_SCENE})
+    if "execute_blender_code" in last:
+        if "Ball" not in text:
+            return None, f"The scene did not build: {text[:300]}", None
+        return None, None, (find_tool(body, "render_image"), {"engine": "eevee", "width": 640, "height": 480, "samples": 16, "name": "red-ball"})
+    if "render_image" in last:
+        return None, None, (find_tool(body, "export_scene"), {"format": "glb", "name": "red-ball"})
+    if "export_scene" in last:
+        if "red-ball.glb" not in text:
+            return None, f"The export failed: {text[:300]}", None
+        return None, "Blender done: a red ball on a floor, rendered with EEVEE; red-ball.glb is attached.", None
+    return None
+
+
 def user_texts(messages):
     return [text_of(m.get("content")) for m in messages or [] if m.get("role") == "user"]
 
@@ -1316,6 +1383,10 @@ def reply_plan(body):
     cadlive = cadlive_plan(body, messages, user)
     if cadlive is not None:
         return cadlive
+
+    blender = blender_plan(body, messages, user, system)
+    if blender is not None:
+        return blender
 
     if after_tool_result(messages):
         return None, "Tool finished: e2e tool result received.", None

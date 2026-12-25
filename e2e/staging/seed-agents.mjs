@@ -52,7 +52,23 @@ for (let i = 0; ; i++) {
   await new Promise((r) => setTimeout(r, 1000));
 }
 
-async function agent(name, description, tools, model = 'mock-chat', provider = 'Mock') {
+// The Blender service lives outside the stack and is configured only when up.sh was given one.
+let blenderTools = [];
+if (process.env.BLENDER_MCP_URL) {
+  for (let i = 0; ; i++) {
+    const keys = JSON.stringify(await call('/api/mcp/tools', { token }).catch(() => ({})));
+    blenderTools = [...new Set(keys.match(/[a-z0-9_]+_mcp_blender/g) ?? [])];
+    if (blenderTools.length) {
+      break;
+    }
+    if (i > 60) {
+      throw new Error('Blender MCP tools never appeared');
+    }
+    await new Promise((r) => setTimeout(r, 1000));
+  }
+}
+
+async function agent(name, description, tools, model = 'mock-chat', provider = 'Mock', extra = {}) {
   const created = await call('/api/agents', {
     token,
     method: 'POST',
@@ -64,6 +80,7 @@ async function agent(name, description, tools, model = 'mock-chat', provider = '
       instructions: `You are ${name}.`,
       model_parameters: {},
       tools,
+      ...extra,
     },
   });
   await call(`/api/permissions/agent/${created._id}`, {
@@ -91,6 +108,27 @@ await agent('CAD designer', 'Designs printable parts with OpenSCAD', [
   'cad_build123d_mcp_cadlive',
   'cad_freecad_mcp_cadlive',
 ]);
+// Public, not a model spec: its probe tools pause for the person's approval.
+await agent('Approval Probe', 'Runs commands once the person approves them', [
+  'approval_probe_mcp_probe',
+  'approval_secret_mcp_probe',
+]);
+// The MCP App proof: one tool, and the View it declares does the stepping.
+await agent('Counter demo', 'Opens the counter app', ['open_counter_mcp_counter']);
+// The games proof: the model authors and opens a match, the App view plays it.
+await agent('Game maker', 'Makes games and puts them on screen', [
+  'game_create_mcp_games',
+  'game_get_mcp_games',
+  'game_test_mcp_games',
+  'game_play_mcp_games',
+]);
+// The Blender tools and the skill catalog, as production's default agents would carry them.
+if (blenderTools.length) {
+  await agent('Blender studio', 'Builds and renders Blender scenes', blenderTools, 'mock-chat', 'Mock', {
+    skills_enabled: true,
+    skills_scope: 'all',
+  });
+}
 // An agent whose provider is out of credit: its model answers 402 on every turn.
 const broke = await agent(
   'Broke Agent',

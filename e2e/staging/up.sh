@@ -112,6 +112,23 @@ cp "$STAGING_DIR/librechat.staging.yaml" "$STAGING_STATE/librechat.yaml"
 # The sandbox URL carries the port this stack is on.
 sed -i "s/__STAGING_PORT__/$STAGING_PORT/g" "$STAGING_STATE/librechat.yaml"
 
+# The Blender service runs outside the stack (it sandboxes a Blender per chat on a box of its
+# own): STAGING_BLENDER_MCP_URL is its /mcp URL and STAGING_BLENDER_MCP_TOKEN_FILE holds its
+# staging token. The token goes file to file into the env file; without both, the server is left out.
+if [[ -n "${STAGING_BLENDER_MCP_URL:-}" && -s "${STAGING_BLENDER_MCP_TOKEN_FILE:-}" ]]; then
+	blender_addr="${STAGING_BLENDER_MCP_URL#*://}"
+	blender_addr="${blender_addr%%/*}"
+	sed -i "s|__BLENDER_MCP_ADDR__|$blender_addr|" "$STAGING_STATE/librechat.yaml"
+	umask 077
+	{
+		printf 'BLENDER_MCP_URL=%s\n' "$STAGING_BLENDER_MCP_URL"
+		printf 'BLENDER_MCP_TOKEN=%s\n' "$(tr -d '[:space:]' <"$STAGING_BLENDER_MCP_TOKEN_FILE")"
+	} >>"$STAGING_STATE/env"
+	umask 022
+else
+	sed -i -e "/__BLENDER_MCP_ADDR__/d" -e "/# blender-begin/,/# blender-end/d" "$STAGING_STATE/librechat.yaml"
+fi
+
 # A fixture APK and its version file for the Android download: random bytes, hashed as the
 # release step hashes the real one.
 head -c 65536 /dev/urandom >"$STAGING_STATE/android/letichat.apk"

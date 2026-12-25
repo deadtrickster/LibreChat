@@ -19,6 +19,16 @@ mcpSettings:
   allowedAddresses:
     - 'mock:8000'
     - 'cadmcp:8080'
+    # The Blender service outside the stack; up.sh writes its address in, or drops this line.
+    - '__BLENDER_MCP_ADDR__'
+  # MCP Apps are off unless the deployment turns them on; spec 42 needs the View renderer.
+  apps: true
+
+# The App View is rendered through a proxy document that must sit on its own origin. Staging runs
+# one container and reaches it as `localhost`, so the proxy is addressed by loopback IP; up.sh
+# writes this file's port in and publishes the same origin as `MCP_SANDBOX_FRAME_ANCESTORS`.
+mcpAppSandbox:
+  url: 'http://127.0.0.1:__STAGING_PORT__/api/mcp/sandbox'
 
 mcpServers:
   # One tool the person approves, so the approval card is measured with no outside service.
@@ -64,6 +74,22 @@ mcpServers:
     # A render may spend 60 s in cad-mcp's sandbox; the MCP client timeout must outlast it.
     timeout: 600000
     requiresOAuth: false
+  # blender-begin: the live Blender service (one scene per chat). up.sh drops this block when
+  # STAGING_BLENDER_MCP_URL is unset.
+  blender:
+    type: streamable-http
+    url: '${BLENDER_MCP_URL}'
+    title: Blender
+    headers:
+      Authorization: 'Bearer ${BLENDER_MCP_TOKEN}'
+      X-User-Id: '{{LIBRECHAT_USER_ID}}'
+    # The scene is the conversation's, so the id comes from the live request.
+    requestHeaders:
+      X-Conversation-Id: '{{LIBRECHAT_BODY_CONVERSATIONID}}'
+    # A Cycles render may run for minutes; the gateway stops a call at four.
+    timeout: 300000
+    requiresOAuth: false
+  # blender-end
 
 memory:
   personalize: true

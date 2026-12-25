@@ -36,6 +36,8 @@ services:
         source: ${STAGING_STATE}/android
         target: /app/android
         read_only: true
+      # Deployment skills, as production mounts its skills directory.
+      - ./skills:/app/skill:ro
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3080/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
       interval: 5s
