@@ -64,14 +64,17 @@ export function floodFill(
   }
   const { lab, edge } = wandAnalysis(rgba, w, h);
   /* Distances in the quantised space: one unit of L is 1/L_SCALE, of a or b 1/AB_SCALE. */
-  const kL = L_WEIGHT / L_SCALE;
   const kA = 1 / AB_SCALE;
-  const d2 = (i: number, L: number, a: number, b: number) => {
+  const distance = (kL: number) => (i: number, L: number, a: number, b: number) => {
     const dl = (lab[i * 3] - L) * kL;
     const da = (lab[i * 3 + 1] - a) * kA;
     const db = (lab[i * 3 + 2] - b) * kA;
     return dl * dl + da * da + db * db;
   };
+  const d2 = distance(L_WEIGHT / L_SCALE);
+  /* Past the crest only the seed's own colour joins: a lighter neighbour the eased lightness
+     would admit is the next object. */
+  const rimD2 = distance(1 / L_SCALE);
   const seedSq = th.seed * th.seed;
   const stepSq = th.step * th.step;
   const farSq = th.far * th.far;
@@ -146,8 +149,8 @@ export function floodFill(
         if (
           j >= 0 &&
           !mask[j] &&
-          (d2(j, s0, s1, s2) <= seedSq ||
-            d2(j, lab[i * 3], lab[i * 3 + 1], lab[i * 3 + 2]) <= stepSq)
+          (rimD2(j, s0, s1, s2) <= seedSq ||
+            rimD2(j, lab[i * 3], lab[i * 3 + 1], lab[i * 3 + 2]) <= stepSq)
         ) {
           mask[j] = 1;
           queue[tail++] = j;
