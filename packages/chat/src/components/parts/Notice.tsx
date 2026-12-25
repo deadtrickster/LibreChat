@@ -176,9 +176,9 @@ export function Notice({
   const content = (
     <>
       <Icon className={cn('size-4 shrink-0', ink)} aria-hidden="true" data-testid="notice-icon" />
-      {/* Pinned, the sentence keeps twelve rem to itself: below that the 40px controls it shares
+      {/* Pinned, the sentence keeps eight rem to itself: below that the 40px controls it shares
           the line with would leave nothing to read, so the row wraps and they take a line. */}
-      <div className={cn('min-w-0', pinned ? 'grow basis-48' : 'flex-1')} data-testid="notice-body">
+      <div className={cn('min-w-0', pinned ? 'grow basis-32' : 'flex-1')} data-testid="notice-body">
         {children ?? (
           /* Pinned, the sentence takes two lines before it is cut: one line cut a provider's name
              and its verb apart. `block` is what lets the clamp cut at all. */
