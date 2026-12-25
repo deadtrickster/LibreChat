@@ -21,6 +21,7 @@ import {
   waitForAnswer,
   strandPrompt,
   testPng,
+  unfoldDock,
 } from './helpers';
 import type { Session, Who } from './helpers';
 import { checkReflow, settleMediaRows, shoot } from './reflow';
@@ -1471,6 +1472,8 @@ type Feature = {
   minWidth?: (page: Page, surfaceWidth: number) => { locator: Locator; px: number; what: string }[];
   /** Also run at the foldable's open size. */
   fold?: boolean;
+  /** Open a dock a short screen starts folded before `arrange`; by default when it is the surface. */
+  unfold?: boolean;
   /** False when the surface is a line of plain text: nothing in it is a Tab stop. */
   focus?: boolean;
 };
@@ -1560,6 +1563,7 @@ const FEATURES: Feature[] = [
     chat: 'line',
     live: true,
     cards: { [DOCK]: THREE_CARDS },
+    unfold: true,
     arrange: async (page) => {
       await page.getByTestId('card-hide').click();
     },
@@ -1579,17 +1583,24 @@ const FEATURES: Feature[] = [
     layers: chatLayers,
   },
   {
-    // Folded, the dock is one line: a count, the card's title and the way back. The title is the
-    // only thing in it that can run out of room.
-    id: 'dock-collapsed',
+    // As the dock first draws: folded to one line on a phone and a landscape phone, open elsewhere.
+    id: 'dock-default',
     chat: 'line',
     live: true,
     cards: { [DOCK]: THREE_CARDS },
+    unfold: false,
     arrange: async (page) => {
-      await page.getByTestId('letibot-card-collapse').click();
-      await expect(page.getByTestId('letibot-card-expand')).toBeVisible();
+      const short = await page.evaluate(
+        () => window.matchMedia('(max-width: 480px), (max-height: 500px)').matches,
+      );
+      await expect(dock(page)).toBeVisible({ timeout: 30_000 });
+      if (short) {
+        await expect(dock(page)).toHaveAttribute('data-collapsed', 'true');
+      } else {
+        await expect(dock(page)).not.toHaveAttribute('data-collapsed', 'true');
+      }
     },
-    surface: (page) => page.getByTestId('letibot-card-dock'),
+    surface: dock,
     layers: chatLayers,
   },
   {
@@ -1683,6 +1694,7 @@ const FEATURES: Feature[] = [
     // the call is remembered across chats, and the resume is answered here, so the pause stays.
     id: 'approval-remembered',
     chat: 'nativeApproval',
+    unfold: true,
     arrange: async (page) => {
       await page.addInitScript(() => {
         const own = Object.getOwnPropertyDescriptor(XMLHttpRequest.prototype, 'responseText');
@@ -3275,6 +3287,9 @@ for (const [width, height] of [...VIEWPORTS, ...FOLD_VIEWPORTS]) {
               seats![feature.chat],
               feature.island ? seats![feature.island] : undefined,
             );
+            if (feature.unfold ?? feature.surface === dock) {
+              await unfoldDock(s.page);
+            }
             if (feature.arrange) {
               await feature.arrange(s.page);
             }
