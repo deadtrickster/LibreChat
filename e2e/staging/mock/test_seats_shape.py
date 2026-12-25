@@ -100,7 +100,11 @@ class SeatsShape(unittest.TestCase):
     def test_the_seat_row_has_the_golden_keys(self):
         _, expected = golden(
             "seats-list.json",
-            {"<session>": "s-head-seats", "<last_activity_ms>": 1766412345000},
+            {
+                "<session>": "s-head-seats",
+                "<last_activity_ms>": 1766412345000,
+                "<updated_ms>": 1766412345000,
+            },
         )
         status, body = call("/head/v1/seats")
         self.assertEqual(status, 200)
@@ -130,7 +134,7 @@ class SeatsShape(unittest.TestCase):
         self.assertEqual(refusal["error"]["code"], "no_board")
 
     def test_the_board_has_the_golden_keys_and_finished_rows_need_all(self):
-        _, expected = golden("seats-todos.json")
+        _, expected = golden("seats-todos.json", {"<updated_ms>": 1766412345000})
         seed(
             seats=[{"id": CC_SEAT, "name": "cc@box2", "kind": "cc-seat", "box": "box2"}],
             boards={
@@ -232,6 +236,15 @@ class SeatsShape(unittest.TestCase):
         self.assertEqual((bad, why["error"]["code"]), (400, "bad_status"))
         missing, why = self.move({"content": "nothing", "status": "pending"})
         self.assertEqual((missing, why["error"]["code"]), (404, "no_row"))
+
+    def test_a_model_row_on_a_claude_code_seat_is_set_aside_and_put_back(self):
+        self.seed_question()
+        status, body = self.move({"content": "deploy", "status": "postponed"})
+        self.assertEqual((status, body["changed"]), (202, True))
+        status, _ = self.move({"content": "deploy", "status": "pending"})
+        self.assertEqual(status, 202)
+        refused, why = self.move({"content": "deploy", "status": "pending"})
+        self.assertEqual((refused, why["error"]["code"]), (403, "not_yours"))
 
     def test_a_dm_thread_is_the_operators_own_in_both_directions(self):
         seed(

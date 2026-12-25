@@ -220,7 +220,7 @@ describe('GET /api/letibot/seats/{id}/todos', () => {
     await storeKey();
     headAnswers(200, { seat: SEAT, rows: [TODO] });
     const res = await request(app).get(todosUrl()).expect(200);
-    expect(res.body).toEqual({ seat: SEAT, rows: [TODO] });
+    expect(res.body).toEqual({ seat: SEAT, rows: [TODO], updated_ms: null });
     expect(calledUrl()).toBe(`${HEAD}/seats/${encodeURIComponent(SEAT)}/todos`);
     expect(calledInit().headers.authorization).toBe(`Bearer ${USER_TOKEN}`);
   });

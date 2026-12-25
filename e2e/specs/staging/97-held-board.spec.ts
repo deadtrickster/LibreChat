@@ -365,7 +365,7 @@ test.describe('held rows and board answers', () => {
         { seat: SEAT, content: 'write the release doc', status: 'completed' },
       ]);
 
-      await page.getByTestId('letibot-seat-show-done').click();
+      await page.locator('[data-testid="letibot-board-filter"][data-filter="done"]').click();
       const reopen = todoRow(page, 'write the release doc').getByTestId('letibot-seat-todo-check');
       await expect(reopen).toHaveAttribute('aria-checked', 'true');
 

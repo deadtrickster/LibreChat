@@ -12,18 +12,20 @@ import {
 } from '~/data-provider/Letibot/rooms';
 import type { LetibotSeat } from '~/data-provider/Letibot/rooms';
 import RoomComposer from './Composer';
-import { AgentBadge, Facepile, RoomAvatar } from './Avatar';
-import { DaySeparator, RoomGroup } from './Lines';
-import { atEnd, dmLines, dmMarkKey, firstUnreadSeq, loadMarks, markRead, OPERATOR } from './model';
+import RoomPictures from './Pictures';
+import RoomText from './Text';
+import { wordsWithoutPictures } from './pictureModel';
 import {
-  buildTimeline,
-  findSeat,
-  isPerson,
-  recentAuthors,
-  seatPresence,
-  shortName,
-} from './timeline';
-import type { Presence } from './timeline';
+  atEnd,
+  dmLines,
+  dmMarkKey,
+  firstUnreadSeq,
+  isOwnLine,
+  KIND_LABEL,
+  loadMarks,
+  markRead,
+  OPERATOR,
+} from './model';
 import type { LetibotOpenRoom } from './state';
 
 function MessageSkeleton() {
@@ -330,16 +332,20 @@ export default function RoomView({
 
   return (
     <>
-      <RoomHeader
-        title={open.thread == null ? (title ?? open.room) : localize('com_ui_letibot_rooms_thread')}
-        headingId={headingId}
-        backLabel={backLabel}
-        onBack={onBack}
-        peer={open.thread == null ? peer : null}
-        seat={peer != null ? findSeat(seats, peer) : undefined}
-        members={members}
-        faces={faces}
-        thread={open.thread != null}
+      <PanelHeader
+        title={open.thread == null ? (title ?? open.room) : `#${open.thread}`}
+        titleId={headingId}
+        action={
+          <button
+            type="button"
+            data-testid="letibot-room-back"
+            onClick={onBack}
+            aria-label={localize(backLabel)}
+            className="text-text-secondary hover:bg-surface-hover hover:text-text-primary focus-visible:ring-text-primary inline-flex min-h-10 min-w-10 items-center justify-center rounded-lg outline-hidden focus-visible:ring-2"
+          >
+            <ArrowLeft className="size-4" aria-hidden="true" />
+          </button>
+        }
       />
       <PanelContent
         ref={scroller}

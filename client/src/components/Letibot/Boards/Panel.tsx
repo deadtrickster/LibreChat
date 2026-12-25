@@ -1,4 +1,6 @@
 import { useCallback, useId } from 'react';
+import { LayoutList } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { useAtom } from 'jotai';
 import { PanelContent, PanelHeader } from '~/components/ui';
@@ -38,6 +40,7 @@ export default function LetibotBoardsPanel() {
   const endpoint = useLetibotEndpoint();
   const [open, setOpen] = useAtom(letibotOpenSeatAtom);
   const queryClient = useQueryClient();
+  const navigate = useNavigate();
   const { data, isLoading, isError, error, refetch } = useLetibotSeatsQuery(endpoint);
 
   const seats = data?.seats ?? [];
@@ -70,7 +73,22 @@ export default function LetibotBoardsPanel() {
     >
       {open == null ? (
         <>
-          <PanelHeader title={localize('com_ui_letibot_boards')} titleId={headingId} />
+          <PanelHeader
+            title={localize('com_ui_letibot_boards')}
+            titleId={headingId}
+            action={
+              <button
+                type="button"
+                data-testid="letibot-boards-page-link"
+                onClick={() => navigate('/boards')}
+                aria-label={localize('com_ui_letibot_board_all_boards')}
+                title={localize('com_ui_letibot_board_all_boards')}
+                className="text-text-secondary hover:bg-surface-hover hover:text-text-primary focus-visible:ring-text-primary inline-flex min-h-10 min-w-10 items-center justify-center rounded-lg outline-hidden focus-visible:ring-2"
+              >
+                <LayoutList className="size-4" aria-hidden="true" />
+              </button>
+            }
+          />
           <PanelContent
             isLoading={isLoading}
             isEmpty={seats.length === 0}
@@ -117,6 +135,9 @@ export default function LetibotBoardsPanel() {
           remote={selected != null && !boardHere(selected)}
           headingId={headingId}
           onBack={() => setOpen(null)}
+          onOpenSeat={(seat) =>
+            setOpen(seats.find((s) => s.id === seat || s.name === seat)?.id ?? seat)
+          }
         />
       )}
     </div>
