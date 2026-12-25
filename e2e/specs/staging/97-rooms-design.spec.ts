@@ -416,9 +416,9 @@ test.describe('rooms design', () => {
     }
   });
 
-  for (const [lang, send, today] of [
-    ['ru', 'Отправить', 'Сегодня'],
-    ['de', 'Senden', 'Heute'],
+  for (const [lang, send, today, hint] of [
+    ['ru', 'Отправить', 'Сегодня', 'Написать helper'],
+    ['de', 'Senden', 'Heute', 'Nachricht an helper'],
   ] as const) {
     test(`the room speaks ${lang}, on a 24-hour clock`, async ({ browser }, testInfo) => {
       const { ctx, page } = await loggedIn(browser, 1440, 900, 'light', lang);
@@ -426,6 +426,21 @@ test.describe('rooms design', () => {
         const panel = await openDm(page);
         await expect(panel.getByTestId('letibot-room-send')).toHaveText(send);
         await expect(panel.getByTestId('letibot-room-day').last()).toHaveText(today);
+        /* The placeholder reads whole in the 300 px panel, not cut by an ellipsis. */
+        const input = panel.getByTestId('letibot-room-input');
+        await expect(input).toHaveAttribute('placeholder', hint);
+        const fits = await input.evaluate((el: HTMLTextAreaElement) => {
+          const style = getComputedStyle(el);
+          const ctx = document.createElement('canvas').getContext('2d');
+          if (ctx == null) {
+            return false;
+          }
+          ctx.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+          const room =
+            el.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+          return ctx.measureText(el.placeholder).width <= room;
+        });
+        expect(fits).toBe(true);
         await expect(
           panel.getByTestId('letibot-room-group').nth(1).locator('time').last(),
         ).toHaveText('22:01');
