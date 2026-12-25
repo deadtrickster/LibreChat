@@ -16,46 +16,21 @@ import SpecIcon from '~/components/Chat/Menus/Endpoints/components/SpecIcon';
 import { createEndpointIcon } from '~/hooks/Endpoint/useEndpoints';
 import { getModelLabel, getSpecAgentAvatarURL } from '~/utils';
 import { Endpoint, SelectedValues } from '~/common';
+import { getSpecAgentAvatarURL } from '~/utils';
+import { projectHandle } from '~/data-provider/Letibot/projects';
 
-type NamedEndpoint = Pick<Endpoint, 'value' | 'agentNames' | 'modelLabels'>;
+/** The letibot endpoint and each session model's project: a search matches `project/title@box`. */
+export type ModelProjects = { endpoint: string; byModel: Record<string, string> };
 
-/**
- * The name to show for a model, or `undefined` when it has none and should
- * render its own id, so each caller keeps its own fallback.
- *
- * Agents carry names from their records. Every other endpoint may
- * declare `modelLabels`, a display-only map from model id to label; the id stays
- * what is selected, stored and sent upstream.
- */
-export function getModelName(
-  endpoint: NamedEndpoint | null,
-  modelId: string | null,
-): string | undefined {
-  if (!endpoint || !modelId) {
-    return undefined;
-  }
-
-  let names = endpoint.modelLabels;
-  if (isAgentsEndpoint(endpoint.value)) {
-    names = endpoint.agentNames;
-  }
-
-  return getModelLabel(names, modelId);
-}
-
-/**
- * The strings a model can be found by. A declared label is additive (labelling
- * a model never makes its id unsearchable), while an agent name
- * replaces the id on screen and so is searched in its place.
- */
-export function modelSearchNames(endpoint: NamedEndpoint, modelId: string): string[] {
-  if (!isAgentsEndpoint(endpoint.value)) {
-    const label = getModelLabel(endpoint.modelLabels, modelId);
-    if (label) {
-      return [label, modelId];
-    }
-  }
-  return [getModelName(endpoint, modelId) ?? modelId];
+/** A model's name as search matches it: its project handle on the letibot endpoint. */
+export function searchableModelName(
+  endpoint: string | undefined,
+  model: string,
+  projects?: ModelProjects,
+): string {
+  return projects != null && endpoint === projects.endpoint
+    ? projectHandle(model, projects.byModel[model])
+    : model;
 }
 
 export function filterItems<
@@ -74,6 +49,7 @@ export function filterItems<
   searchValue: string,
   agentsMap: TAgentsMap | undefined,
   localize?: ReturnType<typeof useLocalize>,
+  projects?: ModelProjects,
 ): T[] | null {
   const searchTermLower = searchValue.trim().toLowerCase();
   if (!searchTermLower) {
@@ -111,7 +87,11 @@ export function filterItems<
 
     if (item.models && item.models.length > 0) {
       return item.models.some((modelId) => {
-        if (modelId.name.toLowerCase().includes(searchTermLower)) {
+        if (
+          searchableModelName(item.value, modelId.name, projects)
+            .toLowerCase()
+            .includes(searchTermLower)
+        ) {
           return true;
         }
 

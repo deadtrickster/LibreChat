@@ -12,7 +12,8 @@ import { useModelSelectorContext } from '../ModelSelectorContext';
 import OverflowTooltip from '~/components/ui/OverflowTooltip';
 import { CustomMenuItem as MenuItem } from '../CustomMenu';
 import VirtualizedModelList from './VirtualizedModelList';
-import { shouldRenderEndpointOption } from '../utils';
+import { searchableModelName, shouldRenderEndpointOption } from '../utils';
+import type { ModelProjects } from '../utils';
 import { ModelSpecItem } from './ModelSpecItem';
 import { useFavorites } from '~/hooks';
 
@@ -37,6 +38,7 @@ function prepareSearchResults(
   results: (TModelSpec | Endpoint)[],
   localize: LocalizeFunction,
   searchValue: string,
+  projects?: ModelProjects,
 ): SearchResult[] {
   const lowerQuery = searchValue.toLowerCase();
   /* An agent offered as a spec is the same agent as its row under My Agents: list it once. */
@@ -71,11 +73,23 @@ function prepareSearchResults(
     );
     const filteredModels = endpointMatches
       ? models
-      : models.filter((model) =>
-          modelSearchNames(endpoint, model.name).some((name) =>
-            name.toLowerCase().includes(lowerQuery),
-          ),
-        );
+      : models.filter((model) => {
+          let modelName = searchableModelName(endpoint.value, model.name, projects);
+          if (
+            isAgentsEndpoint(endpoint.value) &&
+            endpoint.agentNames &&
+            endpoint.agentNames[model.name]
+          ) {
+            modelName = endpoint.agentNames[model.name];
+          } else if (
+            isAssistantsEndpoint(endpoint.value) &&
+            endpoint.assistantNames &&
+            endpoint.assistantNames[model.name]
+          ) {
+            modelName = endpoint.assistantNames[model.name];
+          }
+          return modelName.toLowerCase().includes(lowerQuery);
+        });
 
     if (!filteredModels.length && !showMarketplace) {
       return [];
@@ -172,11 +186,11 @@ interface SearchResultsProps {
 }
 
 export function SearchResults({ results, localize, searchValue }: SearchResultsProps) {
-  const { selectedValues, handleSelectEndpoint } = useModelSelectorContext();
+  const { selectedValues, handleSelectEndpoint, letibotProjects } = useModelSelectorContext();
   const { modelSpec: selectedSpec, endpoint: selectedEndpoint } = selectedValues;
   const preparedResults = useMemo(
-    () => (results ? prepareSearchResults(results, localize, searchValue) : []),
-    [results, localize, searchValue],
+    () => (results ? prepareSearchResults(results, localize, searchValue, letibotProjects) : []),
+    [results, localize, searchValue, letibotProjects],
   );
   const listboxSetSize = preparedResults.reduce(
     (total, result) => total + searchResultOptionCount(result),
