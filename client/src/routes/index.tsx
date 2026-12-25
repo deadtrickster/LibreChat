@@ -59,6 +59,11 @@ const loadLibraryView = () =>
     Component: m.default,
   }));
 
+const loadBoardsPage = () =>
+  importWithRecovery(() => import('~/components/Letibot/Boards/Page')).then((m) => ({
+    Component: m.default,
+  }));
+
 const loadProjectsView = () =>
   importWithRecovery(() => import('~/components/Projects')).then((m) => ({
     Component: m.ProjectsView,
@@ -274,6 +279,10 @@ export const router = createBrowserRouter(
                 {
                   path: 'skills/:skillId/edit',
                   lazy: loadSkillsView,
+                },
+                {
+                  path: 'boards',
+                  lazy: loadBoardsPage,
                 },
                 {
                   path: 'projects',
