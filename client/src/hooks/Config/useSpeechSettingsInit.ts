@@ -66,6 +66,8 @@ export default function useSpeechSettingsInit(isAuthenticated: boolean) {
 
       Object.entries(data).forEach(([key, value]) => {
         if (key === 'sttExternal' || key === 'ttsExternal') return;
+        /* Auto-send stays off until the person turns it on: dictation never sends by itself. */
+        if (key === 'autoSendText') return;
 
         if (localStorage.getItem(key) !== null) return;
 

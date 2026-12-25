@@ -1,5 +1,6 @@
 import {
   firstSentence,
+  plainThoughtText,
   plural,
   toolFamilyOf,
   toolGroupPhrase,
@@ -243,6 +244,30 @@ describe('toolGroupPhrase', () => {
 
   it('says nothing for no calls', () => {
     expect(toolGroupPhrase([])).toBe('');
+  });
+});
+
+describe('plainThoughtText', () => {
+  it('keeps the words of markdown and drops its marks', () => {
+    expect(plainThoughtText('## Plan')).toBe('Plan');
+    expect(plainThoughtText('- read the **request** in full')).toBe('read the request in full');
+    expect(plainThoughtText('1. Check the `table` and the [spec](https://example.test/s).')).toBe(
+      'Check the table and the spec.',
+    );
+    expect(plainThoughtText('> quoted *word* here')).toBe('quoted word here');
+    expect(plainThoughtText('![chart](a.png) shows ~~old~~ data')).toBe('chart shows old data');
+  });
+
+  it('keeps the words of a link the stream has not closed', () => {
+    expect(plainThoughtText('a [link](https://example.')).toBe('a link');
+    expect(plainThoughtText('see [the sp')).toBe('see the sp');
+  });
+
+  it('leaves identifiers with underscores and plain arithmetic alone', () => {
+    expect(plainThoughtText('compare option_a with option_b')).toBe(
+      'compare option_a with option_b',
+    );
+    expect(plainThoughtText('2 * 3 = 6')).toBe('2 * 3 = 6');
   });
 });
 

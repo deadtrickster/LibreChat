@@ -4,7 +4,6 @@ import { ArrowLeft, Loader2, Pin } from 'lucide-react';
 import { cn, Skeleton } from '@librechat/client';
 import { PanelContent, PanelHeader } from '~/components/ui';
 import { useLocalize } from '~/hooks';
-import type { TranslationKeys } from '~/hooks';
 import {
   DM_PAGE,
   ROOM_PAGE,
@@ -15,17 +14,19 @@ import type { LetibotRoomMessage, LetibotRoomRef } from '~/data-provider/Letibot
 import RoomComposer from './Composer';
 import RoomPictures from './Pictures';
 import RoomText from './Text';
-import { dmLines, dmMarkKey } from './model';
-import useReadMarks from './readMarks';
+import { wordsWithoutPictures } from './pictureModel';
+import {
+  atEnd,
+  dmLines,
+  dmMarkKey,
+  firstUnreadSeq,
+  isOwnLine,
+  KIND_LABEL,
+  loadMarks,
+  markRead,
+  OPERATOR,
+} from './model';
 import type { LetibotOpenRoom } from './state';
-
-/** The author's seat, as the row's `kind`. A word the room grows later reads as the neutral one. */
-const KIND_LABEL: Record<string, TranslationKeys> = {
-  operator: 'com_ui_letibot_rooms_kind_operator',
-  session: 'com_ui_letibot_rooms_kind_session',
-  external: 'com_ui_letibot_rooms_kind_external',
-  harness: 'com_ui_letibot_rooms_kind_harness',
-};
 
 /**
  * The room's epoch, in either unit. The room prints seconds; a seat that printed milliseconds is
@@ -70,6 +71,7 @@ function MessageSkeleton() {
 function MessageRow({
   endpoint,
   message,
+  you,
   replies,
   filed,
   onOpenThread,
@@ -79,6 +81,7 @@ function MessageRow({
 }: {
   endpoint: string;
   message: LetibotRoomMessage;
+  you: string;
   replies: number;
   /** The board rows filed from this line, read off its replies. */
   filed: LetibotRoomRef[];
@@ -108,14 +111,13 @@ function MessageRow({
       )}
     >
       <div className="flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5">
+        {/* The seat's kind was a chip on every line; it is the name's tooltip now. */}
         <span
+          data-testid="letibot-room-author"
           className="text-text-primary min-w-0 truncate text-xs font-medium"
-          title={message.author}
+          title={`${message.author} · ${localize(kindKey)}`}
         >
-          {message.author}
-        </span>
-        <span className="bg-surface-tertiary text-text-secondary shrink-0 rounded px-1 text-xs">
-          {localize(kindKey)}
+          {isOwnLine(message.author, you) ? localize('com_ui_letibot_rooms_you') : message.author}
         </span>
         <time className="text-text-secondary shrink-0 text-xs tabular-nums">
           {lineTime(message.ts, i18n.language)}
@@ -366,10 +368,76 @@ export default function RoomView({
         title={open.thread == null ? (title ?? open.room) : `#${open.thread}`}
         titleId={headingId}
         action={
-          <span className="flex shrink-0 items-center gap-0.5">
-            {marks && open.thread == null && (
-              <SearchToggle open={searching} onToggle={() => setSearching((was) => !was)} />
-            )}
+          <button
+            type="button"
+            data-testid="letibot-room-back"
+            onClick={onBack}
+            aria-label={localize(backLabel)}
+            className="text-text-secondary hover:bg-surface-hover hover:text-text-primary focus-visible:ring-text-primary inline-flex min-h-10 min-w-10 items-center justify-center rounded-lg outline-hidden focus-visible:ring-2"
+          >
+            <ArrowLeft className="size-4" aria-hidden="true" />
+          </button>
+        }
+      />
+      <PanelContent
+        ref={scroller}
+        isLoading={isLoading}
+        isEmpty={rows.length === 0}
+        skeleton={
+          <ul aria-hidden="true">
+            {Array.from({ length: 4 }, (_, index) => (
+              <MessageSkeleton key={index} />
+            ))}
+          </ul>
+        }
+        empty={
+          <p data-testid="letibot-room-empty" className="text-text-secondary px-3 py-2 text-xs">
+            {peer != null
+              ? localize('com_ui_letibot_rooms_dm_empty', { seat: peer })
+              : localize('com_ui_letibot_rooms_no_lines')}
+          </p>
+        }
+      >
+        <ul
+          data-testid="letibot-room-messages"
+          data-room={open.room}
+          data-peer={peer ?? ''}
+          className="px-2"
+        >
+          {olderPossible && (
+            <li>
+              <button
+                type="button"
+                data-testid="letibot-room-older"
+                onClick={loadOlder}
+                disabled={isFetching}
+                className="text-text-secondary hover:text-text-primary inline-flex min-h-10 items-center gap-1 rounded-md text-xs font-medium underline"
+              >
+                {isFetching && <Loader2 className="size-3 animate-spin" aria-hidden="true" />}
+                {localize('com_ui_letibot_rooms_load_older')}
+              </button>
+            </li>
+          )}
+          {rows.map((message) => (
+            <MessageRow
+              key={message.seq}
+              endpoint={endpoint}
+              message={message}
+              you={you}
+              replies={repliesByRoot.get(message.seq) ?? 0}
+              onOpenThread={onOpenThread}
+            />
+          ))}
+        </ul>
+        {isError && (
+          <div
+            data-testid="letibot-room-failed"
+            role="status"
+            className="text-status-error flex items-center justify-between gap-2 px-3 py-2 text-xs"
+          >
+            <span className="break-words">
+              {refusal?.message !== '' ? refusal?.message : localize('com_ui_letibot_rooms_failed')}
+            </span>
             <button
               type="button"
               data-testid="letibot-room-back"

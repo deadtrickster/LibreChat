@@ -820,6 +820,8 @@ const CODE_EXTENSION_TO_LANGUAGE: Record<string, string> = {
   hcl: 'hcl',
   patch: 'diff',
   diff: 'diff',
+  // CAD
+  scad: 'openscad',
   // Stylesheets
   css: 'css',
   scss: 'scss',

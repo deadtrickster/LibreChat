@@ -302,7 +302,8 @@ test('the operator says a line and it stands in the room as theirs', async ({
   await expect(said).toContainText('the rooms are in the chat');
   /* The author is the operator's seat: head-api's own, so nothing named anyone else. */
   await expect(said).toHaveAttribute('data-kind', 'operator');
-  await expect(said).toContainText('operator');
+  /* The reader's own line reads You. */
+  await expect(said.getByTestId('letibot-room-author')).toHaveText('You');
   await expect(panel.getByTestId('letibot-room-input')).toHaveValue('');
 
   const posts = await roomCalls(mock, 'POST', HOST_ROOM, typedAt);
