@@ -1763,6 +1763,16 @@ html {
   font-size: var(--markdown-font-size, var(--font-size-base));
 }
 
+/* A long path or URL in prose breaks inside the column instead of pushing past it or leaving a
+ * half-empty line. Code blocks scroll and tables size columns by their words, so both keep the
+ * normal rule: `anywhere` would also shrink a cell's min-content width to one character. */
+.message-content {
+  overflow-wrap: anywhere;
+}
+.message-content :where(pre, table) {
+  overflow-wrap: normal;
+}
+
 .code-analyze-block pre code,
 .code-analyze-block .overflow-y-auto code {
   font-size: calc(0.9 * var(--markdown-font-size, var(--font-size-base)));
