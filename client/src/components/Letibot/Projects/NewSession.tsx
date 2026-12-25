@@ -16,7 +16,7 @@ const START_FAILURE: Record<string, TranslationKeys> = {
 };
 
 const FIELD =
-  'border-border-light bg-surface-primary text-text-primary focus-visible:ring-text-primary w-full min-w-0 rounded-md border px-2 py-1.5 text-sm outline-hidden focus-visible:ring-2';
+  'border-border-light bg-surface-primary text-text-primary focus-visible:ring-text-primary min-h-10 w-full min-w-0 rounded-md border px-2 py-1.5 text-sm outline-hidden focus-visible:ring-2';
 const LABEL = 'text-text-secondary block text-xs font-medium';
 
 /**
