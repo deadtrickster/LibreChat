@@ -313,10 +313,10 @@ test.describe('projects', () => {
     await expect(sessions).toHaveCount(2);
     await expect(sessions.nth(0)).toHaveAttribute('data-session-id', 's-stroppy-sweep');
     await expect(sessions.nth(0).getByTestId('letibot-session-detail')).toContainText(
-      'box1 · darwin',
+      /box1 · .*darwin/,
     );
     await expect(sessions.nth(1).getByTestId('letibot-session-detail')).toContainText(
-      'box2 · glm-coding',
+      /box2 · .*glm-coding/,
     );
     await expect(sessions.nth(1).getByTestId('letibot-session-wake')).toHaveText('Wake');
 

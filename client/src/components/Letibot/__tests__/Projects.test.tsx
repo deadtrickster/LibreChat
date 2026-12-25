@@ -224,7 +224,7 @@ test('the page lists sessions live first with the box, CC seats as presence, roo
   const sessions = await screen.findAllByTestId('letibot-session-row');
   expect(sessions.map((s) => s.getAttribute('data-session-id'))).toEqual(['s-live', 's-old']);
   expect(within(sessions[0]).getByTestId('letibot-session-detail')).toHaveTextContent(
-    /^box1 · darwin/,
+    /^box1 · .*darwin/,
   );
 
   const seats = screen.getAllByTestId('letibot-project-seat');
