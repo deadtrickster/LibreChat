@@ -132,7 +132,8 @@ test('rooms read by name, agents are listed by box, and a dm reaches the seat it
   const names = panel.getByTestId('letibot-room-name');
   await expect(names).toHaveText(['letibot', 'host']);
   const project = panel.locator(`[data-testid="letibot-room-row"][data-room="${PROJECT}"]`);
-  await expect(project).toContainText('a156c9c34c8e');
+  /* The row reads by its name; the project key rides in its tooltip. */
+  await expect(project.locator('[title*="a156c9c34c8e"]').first()).toBeAttached();
   await expect(project).toContainText('75 members');
   /* The head's own count is the operator principal's: a first visit counts from here. */
   await expect(panel.getByTestId('letibot-room-unread')).toHaveCount(0);

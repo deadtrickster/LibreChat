@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { expect, request as pwRequest, test } from '@playwright/test';
-import type { APIRequestContext, Page, TestInfo } from '@playwright/test';
+import type { APIRequestContext, Locator, Page, TestInfo } from '@playwright/test';
 import { MOCK_URL, conversationId, open, openChat, send, waitForAnswer } from './helpers';
 
 /**
@@ -238,19 +238,33 @@ test('the bar reads the cache figure, colours the share, and says nothing it did
   const bar = page.getByTestId('letibot-status-bar');
   const llm = page.getByTestId('letibot-status-llm');
   await expect(llm).toHaveText('deepseek-v4.1-flash');
-  const barLuma = luminance(await bar.evaluate((node) => getComputedStyle(node).backgroundColor));
+  const barLuma = luminance(await shownBackground(bar));
   const textLuma = luminance(await llm.evaluate((node) => getComputedStyle(node).color));
   expect(barLuma).toBeLessThan(0.35);
   expect(textLuma - barLuma).toBeGreaterThan(0.4);
   await shot(page, testInfo, 'status-dark-contrast-1440x900-dark');
 
   await themed(chat, id, 'light');
-  const lightBar = luminance(await bar.evaluate((node) => getComputedStyle(node).backgroundColor));
+  const lightBar = luminance(await shownBackground(bar));
   const lightText = luminance(await llm.evaluate((node) => getComputedStyle(node).color));
   expect(lightBar).toBeGreaterThan(0.55);
   expect(lightBar - lightText).toBeGreaterThan(0.4);
   await shot(page, testInfo, 'status-light-contrast-1440x900-light');
 });
+
+/** The colour behind an element: its own fill, else the nearest ancestor's. The status line is a
+ *  caption on the composer's surface now, with no fill of its own. */
+function shownBackground(locator: Locator): Promise<string> {
+  return locator.evaluate((node) => {
+    for (let el: Element | null = node; el; el = el.parentElement) {
+      const colour = getComputedStyle(el).backgroundColor;
+      if (colour !== 'rgba(0, 0, 0, 0)' && colour !== 'transparent') {
+        return colour;
+      }
+    }
+    return getComputedStyle(document.body).backgroundColor;
+  });
+}
 
 test('a phone holds all of it behind the one overflow menu it already had', async ({
   browser,

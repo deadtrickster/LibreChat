@@ -155,6 +155,8 @@ test('the session header sets the priority word and reads it back from the sessi
 }, testInfo) => {
   const alex = await open(browser, 'alex');
   const { page } = alex;
+  /* All four session chips show on a wide pane; a narrower one moves priority into the More menu. */
+  await page.setViewportSize({ width: 1920, height: 1080 });
   const mock = await pwRequest.newContext({ baseURL: MOCK });
   await mock.post('/_mock/head/reset');
   await letibotKey(alex);
