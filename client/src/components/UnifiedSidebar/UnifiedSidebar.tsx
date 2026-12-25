@@ -1,5 +1,5 @@
 import { useCallback, useState, useEffect, useRef, memo } from 'react';
-import { useAtom } from 'jotai';
+import { useAtom, useAtomValue } from 'jotai';
 import { useRecoilValue } from 'recoil';
 import { useForm } from 'react-hook-form';
 import { ChatProvider } from '@librechat/chat/react';
@@ -11,6 +11,8 @@ import {
   COLLAPSED_WIDTH,
   LABELED_WIDTH,
   EXPANDED_MIN,
+  WIDE_PANEL_MIN,
+  WIDE_PANELS,
   TRANSITION_MS,
   EASING,
   MOBILE_DRAWER_TRANSITION,
@@ -27,6 +29,7 @@ import AgentMarketplaceButton from '~/components/Nav/AgentMarketplaceButton';
 import { MyFilesModal } from '~/components/Chat/Input/Files/MyFilesModal';
 import useUnifiedSidebarLinks from '~/hooks/Nav/useUnifiedSidebarLinks';
 import { ChatFormProvider, ActivePanelProvider, useActivePanel } from '~/Providers';
+import { activePanelAtom } from '~/Providers/ActivePanelContext';
 import useSidebarToggle from '~/hooks/Nav/useSidebarToggle';
 import useSidebarState from '~/hooks/Nav/useSidebarState';
 import usePanelRestore from '~/hooks/Nav/usePanelRestore';
@@ -147,51 +150,13 @@ function UnifiedSidebar({
   }, []);
 
   /** Keep the handle's announced range in the same baseline units as stored widths. */
-  const resizeMax = (viewportWidth * 0.4) / remScale + labelWidth;
-  const resizeMin = Math.min(EXPANDED_MIN + labelWidth, resizeMax);
-  const openWidth = Math.min(Math.max(sidebarWidth + labelWidth, resizeMin), resizeMax);
-  const resizeNow = panelExpanded ? openWidth : railWidth;
-  const renderedWidth = pxToRem(resizeNow);
-  const renderedWidthRef = useRef(renderedWidth);
-  renderedWidthRef.current = renderedWidth;
-  const renderedResizeNowRef = useRef(Math.round(resizeNow));
-  renderedResizeNowRef.current = Math.round(resizeNow);
-  const instantToggle = !isSmallScreen && desktopToggleInstant;
-  const prevPanelExpandedRef = useRef(panelExpanded);
-
-  /** When desktop panel collapses while focus sits inside the panel or on the
-   *  resize separator, hand focus to the rail's expand trigger instead of
-   *  leaving focus stranded inside an inert hidden region. */
-  useEffect(() => {
-    const collapsedFromOpen = !isSmallScreen && prevPanelExpandedRef.current && !panelExpanded;
-    prevPanelExpandedRef.current = panelExpanded;
-    if (collapsedFromOpen) {
-      resizeCleanupRef.current?.();
-      const active = document.activeElement;
-      if (active != null && (navRef.current?.contains(active) || separatorRef.current === active)) {
-        asideRef.current
-          ?.querySelector<HTMLElement>('[data-testid="open-sidebar-button"]')
-          ?.focus();
-      }
-    }
-  }, [panelExpanded, isSmallScreen]);
-
-  /** Clear the single-toggle instant flag on the next frame so subsequent
-   *  pointer toggles keep their subtle opacity reveal. */
-  useEffect(() => {
-    if (isSmallScreen || !desktopToggleInstant) {
-      return;
-    }
-    const frame = requestAnimationFrame(() => {
-      setDesktopToggleInstant(false);
-    });
-    return () => cancelAnimationFrame(frame);
-  }, [isSmallScreen, desktopToggleInstant, setDesktopToggleInstant]);
-
-  useEffect(() => {
-    // A route, preference or viewport change invalidates the drag's starting geometry.
-    resizeCleanupRef.current?.();
-  }, [isSmallScreen, panelExpanded, canResize, labelWidth, resizeMax, resizeNow]);
+  const resizeMax = (viewportWidth * 0.4) / remScale;
+  const activePanel = useAtomValue(activePanelAtom);
+  const panelMin = WIDE_PANELS.includes(activePanel) ? WIDE_PANEL_MIN : EXPANDED_MIN;
+  const resizeMin = Math.min(panelMin, resizeMax);
+  const resizeNow = panelExpanded
+    ? Math.min(Math.max(sidebarWidth, resizeMin), resizeMax)
+    : COLLAPSED_WIDTH;
 
   const handleCollapse = useCallback(
     (afterSlide?: () => void) => {
@@ -537,7 +502,7 @@ function UnifiedSidebar({
           style={{
             width: pxToRem((panelExpanded ? sidebarWidth : COLLAPSED_WIDTH) + railExtra),
             minWidth: panelExpanded
-              ? `calc(min(${pxToRem(EXPANDED_MIN)}, 40%) + ${pxToRem(railExtra)})`
+              ? `calc(min(${pxToRem(panelMin)}, 40%) + ${pxToRem(railExtra)})`
               : pxToRem(COLLAPSED_WIDTH + railExtra),
             maxWidth: panelExpanded
               ? `calc(40% + ${pxToRem(railExtra)})`
