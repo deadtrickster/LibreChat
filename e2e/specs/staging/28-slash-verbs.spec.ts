@@ -2,7 +2,16 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { expect, request as pwRequest, test } from '@playwright/test';
 import type { APIRequestContext, Page, TestInfo } from '@playwright/test';
-import { close, conversationId, expectAlive, open, openChat, send, waitForAnswer } from './helpers';
+import {
+  close,
+  conversationId,
+  expectAlive,
+  open,
+  openChat,
+  send,
+  waitForAnswer,
+  unfoldDock,
+} from './helpers';
 
 /**
  * A session's commands run from the composer's slash control and from the header's overflow menu,
@@ -73,6 +82,7 @@ async function openSession(alex: Awaited<ReturnType<typeof open>>, text: string)
   await waitForAnswer(alex, id, 'One question before I go on');
   const dock = page.getByTestId('card-dock');
   if (await dock.isVisible().catch(() => false)) {
+    await unfoldDock(page);
     await page.getByTestId('card-choice-1').click();
   }
   return id;

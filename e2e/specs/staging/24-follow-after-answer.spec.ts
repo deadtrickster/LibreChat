@@ -11,6 +11,7 @@ import {
   openChat,
   send,
   waitForAnswer,
+  unfoldDock,
 } from './helpers';
 import type { Session } from './helpers';
 
@@ -68,7 +69,7 @@ async function chatHoldingACard(alex: Session, mock: APIRequestContext): Promise
     },
   });
   await openChat(alex, id, true);
-  await expect(alex.page.getByTestId('card-dock')).toBeVisible();
+  await unfoldDock(alex.page);
   return id;
 }
 

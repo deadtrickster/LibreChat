@@ -12,6 +12,7 @@ import {
   openChat,
   send,
   waitForAnswer,
+  unfoldDock,
 } from './helpers';
 
 /**
@@ -149,7 +150,7 @@ async function secretChat(
   await waitForAnswer(session, id, 'One question before I go on');
   await mock.post('/_mock/head/cards', { data: { [SESSION]: cards } });
   await openChat(session, id, true);
-  await expect(session.page.getByTestId('card-dock')).toBeVisible();
+  await unfoldDock(session.page);
   return id;
 }
 
