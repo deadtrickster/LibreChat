@@ -284,7 +284,12 @@ test.beforeAll(async ({ browser }) => {
 
   await reset(mock);
   made.image = await letibotChat(s, 'media image e2e', GOLDENS.image.marker, 'done-marker');
-  made.files = await letibotChat(s, 'media files e2e', GOLDENS.files.marker, 'Files changed');
+  made.files = await letibotChat(
+    s,
+    'media files e2e',
+    GOLDENS.files.marker,
+    '"type":"changed_files"',
+  );
   made.pictures = await letibotChat(
     s,
     'media pictures e2e',
