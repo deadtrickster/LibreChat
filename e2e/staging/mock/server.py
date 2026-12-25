@@ -3229,6 +3229,96 @@ def head_room_say(
     return row
 
 
+def picture_mime(data):
+    """The type of these bytes by magic number, as head-api reads it; None is not a picture."""
+    if data.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "image/png"
+    if data.startswith(b"\xff\xd8\xff"):
+        return "image/jpeg"
+    if data.startswith(b"GIF87a") or data.startswith(b"GIF89a"):
+        return "image/gif"
+    if len(data) >= 12 and data.startswith(b"RIFF") and data[8:12] == b"WEBP":
+        return "image/webp"
+    return None
+
+
+def picture_size(mime, data):
+    """Width and height the store reads out of a PNG's header; other kinds say nothing."""
+    if mime == "image/png" and len(data) >= 24:
+        return struct.unpack(">II", data[16:24])
+    return None, None
+
+
+def room_text_mime(data, name):
+    """Text a room line carries, as head-api reads it: a text name, UTF-8 bytes, no NUL."""
+    if not re.search(r"\.(txt|text|log)$", name or "", re.IGNORECASE) or b"\0" in data:
+        return None
+    try:
+        data.decode("utf-8")
+    except UnicodeDecodeError:
+        return None
+    return "text/plain"
+
+
+def head_room_put_blob(data, name):
+    """Store one picture or text file under the sha256 of its bytes and answer what a line names."""
+    if not data:
+        return 400, {"error": {"code": "empty_body", "message": "an upload needs a body"}}
+    if len(data) > ROOM_MAX_BLOB:
+        return 413, {"error": {"code": "blob_too_large", "message": f"at most {ROOM_MAX_BLOB} bytes"}}
+    mime = picture_mime(data) or room_text_mime(data, name)
+    if mime is None:
+        return 415, {
+            "error": {
+                "code": "bad_mime",
+                "message": "a room line carries pictures (png, jpeg, gif or webp) or text named .txt",
+            }
+        }
+    blob_id = hashlib.sha256(data).hexdigest()
+    w, h = picture_size(mime, data)
+    row = {"id": blob_id, "mime": mime, "name": name or "picture", "bytes": len(data)}
+    if w is not None:
+        row["w"], row["h"] = w, h
+    with ROOMS_LOCK:
+        HEAD_ROOM_BLOBS[blob_id] = (row, data)
+    return 201, row
+
+
+def head_room_attachments(value):
+    """A body's `attachments` as `(row, alt)` pairs from the store, or the room's refusal."""
+    if value is None:
+        return [], None
+    if not isinstance(value, list):
+        return None, (400, {"error": {"code": "invalid_request", "message": "`attachments` is an array of blob ids"}})
+    if len(value) > ROOM_MAX_ATTACHMENTS:
+        return None, (400, {"error": {"code": "invalid_request", "message": "a line carries at most 4 attachments"}})
+    out = []
+    for item in value:
+        blob_id = item if isinstance(item, str) else (item or {}).get("id")
+        alt = (item.get("name") if isinstance(item, dict) else None) or "picture"
+        with ROOMS_LOCK:
+            stored = HEAD_ROOM_BLOBS.get(blob_id)
+        if stored is None:
+            return None, (
+                404,
+                {"error": {"code": "unknown_blob", "message": f"there is no blob `{blob_id}` in this room's store"}},
+            )
+        out.append((stored[0], re.sub(r"[\[\]()\n]", "", alt)))
+    return out, None
+
+
+def seed_pictures(pictures):
+    """Seeded lines name pictures by size and colour; each becomes a real PNG in the store."""
+    rows = []
+    for at, picture in enumerate(pictures or []):
+        w = int(picture.get("w") or 320)
+        h = int(picture.get("h") or 240)
+        name = picture.get("name") or f"picture-{at}.png"
+        _, row = head_room_put_blob(png(w, h, tuple(picture.get("rgb") or colour_for(name))), name)
+        rows.append(row)
+    return rows
+
+
 # The read marks head-api keeps for the key (one key in the mock), and whether this head has them.
 HEAD_READ_MARKS = {}
 HEAD_KEEPS_MARKS = True
