@@ -902,14 +902,21 @@ const ChatForm = memo(function ChatForm({
                 model={conversation?.model}
               />
             </MessageColumn>
-            <CardDockHost
-              conversationId={conversationId}
-              endpoint={conversation?.endpoint}
-              model={conversation?.model}
-              generationActive={isSubmitting}
-              onFollow={startLetibotFollow}
-            />
-            <LetibotStatusBar endpoint={conversation?.endpoint} model={conversation?.model} />
+            {/* On the message column too, so the card lines up with the notice and the bar. */}
+            <MessageColumn>
+              <CardDockHost
+                conversationId={conversationId}
+                endpoint={conversation?.endpoint}
+                model={conversation?.model}
+                agentId={conversation?.agent_id}
+                generationActive={isSubmitting}
+                onFollow={startLetibotFollow}
+              />
+            </MessageColumn>
+            <MessageColumn>
+              <LetibotStatusBar endpoint={conversation?.endpoint} model={conversation?.model} />
+            </MessageColumn>
+            <SelectionBar conversationId={conversationId} />
           </>
         ) : null
       }
