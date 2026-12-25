@@ -263,7 +263,7 @@ export function LetibotAnnouncePill() {
       className="border-border-medium bg-surface-secondary hover:bg-surface-tertiary text-text-primary mb-1.5 hidden min-h-10 min-w-0 items-center gap-2 rounded-2xl border px-3 py-1 text-xs shadow-sm [@media(max-height:500px)]:flex md:[@media(pointer:fine)]:min-h-0"
     >
       <Megaphone className="text-text-secondary size-4 shrink-0" aria-hidden="true" />
-      <span className="min-w-0 flex-1 truncate text-start">
+      <span data-testid="letibot-announce-pill-text" className="min-w-0 flex-1 truncate text-start">
         <Words text={newest.text} />
       </span>
       {announced.length > 1 && (

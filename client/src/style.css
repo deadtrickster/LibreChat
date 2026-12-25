@@ -2175,9 +2175,31 @@ html[data-input-modality='keyboard'] .animate-popover-top-left {
   [data-testid='letibot-dock-row'] [data-testid='notice'] :has(> [data-testid='notice-body']) {
     flex-wrap: nowrap;
   }
-  [data-testid='letibot-dock-row'] [data-testid='notice-body'] > span {
+  [data-testid='letibot-dock-row'] [data-testid='notice-body'] > span:not([data-open]) {
     -webkit-line-clamp: 1;
     line-clamp: 1;
+  }
+  /* The notice is the row's only sentence: it takes the width the pills can spare, and a tap
+     opens it whole on a line of its own. */
+  [data-testid='letibot-dock-row'] {
+    flex-wrap: wrap;
+  }
+  [data-testid='letibot-dock-row'] > [data-testid='notice'] {
+    flex-grow: 2;
+  }
+  [data-testid='letibot-dock-row'] > [data-testid='notice'][data-open] {
+    flex-basis: 100%;
+    order: -1;
+  }
+  @container (max-width: 32rem) {
+    [data-testid='letibot-dock-row'] > [data-testid='letibot-announce-pill'],
+    [data-testid='letibot-dock-row'] > [data-testid='card-dock'][data-collapsed='true'] {
+      flex: 0 0 auto;
+    }
+    [data-testid='letibot-dock-row'] [data-testid='letibot-announce-pill-text'],
+    [data-testid='letibot-dock-row'] [data-testid='card-expand-title'] {
+      display: none;
+    }
   }
 
   /* A chat column too narrow for the draft beside its controls keeps the two rows. */

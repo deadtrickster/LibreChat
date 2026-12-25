@@ -297,3 +297,16 @@ it('a daemon line names its tag as the kind word', () => {
   expect(screen.getByTestId('notice-chip')).toHaveTextContent('restart');
   expect(screen.getByTestId('notice-text')).toHaveTextContent('The daemon restarted');
 });
+
+it('a tap reads a pinned notice whole, a second folds it again', () => {
+  render(<Notice {...STALL} placement="pinned" />);
+  const sentence = screen.getByTitle(STALL.text);
+  expect(sentence).toHaveClass('line-clamp-2');
+  fireEvent.click(sentence);
+  expect(sentence).not.toHaveClass('line-clamp-2');
+  expect(sentence).toHaveAttribute('data-open', 'true');
+  expect(screen.getByTestId('notice')).toHaveAttribute('data-open', 'true');
+  fireEvent.click(sentence);
+  expect(sentence).toHaveClass('line-clamp-2');
+  expect(screen.getByTestId('notice')).not.toHaveAttribute('data-open');
+});

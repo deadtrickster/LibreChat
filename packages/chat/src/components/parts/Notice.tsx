@@ -308,6 +308,7 @@ export function Notice({
   const notice: NoticePayload = { level: known, text, kind, sinceMs, model };
   const pinned = placement === 'pinned';
   const dismissible = onDismiss != null;
+  const [open, setOpen] = useState(false);
 
   const content = (
     <>
@@ -319,8 +320,16 @@ export function Notice({
           /* Pinned, the sentence takes two lines before it is cut: one line cut a provider's name
              and its verb apart. `block` is what lets the clamp cut at all. */
           <span
-            className={cn('text-text-primary block', pinned && 'line-clamp-2 break-words')}
+            className={cn(
+              'text-text-primary block',
+              pinned && 'break-words',
+              pinned && !open && 'line-clamp-2',
+              pinned && 'cursor-pointer',
+            )}
             title={text}
+            data-open={pinned && open ? 'true' : undefined}
+            /* A tap reads a cut sentence whole: a title is no help on a touch screen. */
+            onClick={pinned ? () => setOpen((was) => !was) : undefined}
           >
             {text}
             {pinned && knownSince(sinceMs) && (
@@ -403,6 +412,7 @@ export function Notice({
         }}
         size="compact"
         className={cn('mb-2', className)}
+        data-open={open ? 'true' : undefined}
         {...dataAttrs}
       >
         <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">{content}</div>
