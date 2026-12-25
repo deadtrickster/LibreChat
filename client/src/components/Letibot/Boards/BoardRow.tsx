@@ -389,10 +389,7 @@ export default function BoardRow({
   }
 
   const hasMore =
-    asideAct != null ||
-    detail !== '' ||
-    answered.length > 0 ||
-    chips.some((c) => c.full.length > c.label.length);
+    asideAct != null || detail !== '' || chips.some((c) => c.full.length > c.label.length);
 
   return (
     <li
@@ -478,24 +475,26 @@ export default function BoardRow({
                 title={localize(asideAct.key)}
                 aria-label={`${localize(asideAct.key)}: ${title}`}
                 className={cn(
-                  'text-text-tertiary hover:bg-surface-hover hover:text-text-primary focus-visible:ring-text-primary inline-flex min-h-10 shrink-0 items-center rounded-md px-1.5 text-xs outline-hidden focus-visible:ring-2 md:min-h-6',
+                  'border-border-medium text-text-secondary hover:bg-surface-hover hover:text-text-primary focus-visible:ring-text-primary inline-flex min-h-10 shrink-0 items-center self-start rounded-md border px-2 text-xs outline-hidden focus-visible:ring-2 md:min-h-7',
                   disabledInkClasses,
                 )}
               >
                 {localize(asideAct.key)}
               </button>
             )}
-            {answered.map((need) => (
-              <p
-                key={`answered-${need.content}`}
-                data-testid="letibot-seat-todo-answered"
-                title={need.content}
-              >
-                {localize('com_ui_letibot_boards_answered', { reply: need.reply ?? '' })}
-              </p>
-            ))}
           </div>
         )}
+        {answered.map((need) => (
+          <p
+            key={`answered-${need.content}`}
+            data-testid="letibot-seat-todo-answered"
+            title={need.content}
+            className="text-text-secondary min-w-0 text-xs break-words"
+            dir="auto"
+          >
+            {localize('com_ui_letibot_boards_answered', { reply: need.reply ?? '' })}
+          </p>
+        ))}
         {move.isError && (
           <span
             data-testid="letibot-seat-todo-move-error"

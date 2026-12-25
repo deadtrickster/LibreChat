@@ -386,7 +386,15 @@ export default function SeatBoard({
     setLimit(Number.MAX_SAFE_INTEGER);
     setFlash(target.content);
   };
-  const links = useBoardLinks(endpoint, onOpenSeat, jumpRow, wantSessions);
+  const seatLinks = useBoardLinks(endpoint, onOpenSeat, jumpRow, wantSessions);
+  /* A row wait leads somewhere only while that row is on this board. */
+  const links: BoardLinks = {
+    ...seatLinks,
+    reachable: (target) =>
+      target.type === 'row'
+        ? rows.some((row) => row.content.trim() === target.content.trim())
+        : seatLinks.reachable(target),
+  };
   const refusal = open.isError ? seatRefusal(open.error) : null;
   const updated = open.data?.updated_ms ?? null;
 

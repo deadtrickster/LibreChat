@@ -605,7 +605,6 @@ test('an answered question shows its reply and no form', async () => {
     [],
   );
   await openCcSeat();
-  fireEvent.click(await screen.findByTestId('letibot-board-row-title'));
   expect(await screen.findByTestId('letibot-seat-todo-answered')).toHaveTextContent(
     'Answered: the operator chose "x"',
   );

@@ -212,11 +212,9 @@ test('a seat opens its board and DM thread, and a DM is sent as the operator', a
   const rows = panel.locator('[data-testid="letibot-seat-todo-row"]');
   await expect(rows).toHaveCount(1);
   await expect(rows.first()).toContainText('review the routes');
-  await expect(rows.first().getByTestId('letibot-seat-todo-status')).toHaveText('In progress');
-  await expect(rows.first().getByTestId('letibot-seat-todo-by')).toHaveText('by the model');
-  await expect(rows.first().getByTestId('letibot-seat-todo-needs')).toHaveText(
-    'waiting on: write the golden',
-  );
+  await expect(rows.first().getByTestId('letibot-seat-todo-status')).toHaveText('doing');
+  await expect(rows.first().getByTestId('letibot-seat-todo-by')).toHaveText('model');
+  await expect(rows.first().getByTestId('letibot-board-wait')).toHaveText('write the golden');
   await expect(panel.getByTestId('letibot-seat-board')).not.toContainText('write the doc');
 
   // The operator's DM thread with this seat, oldest first.
@@ -291,7 +289,7 @@ test('a board that moved and a DM the seat says arrive without a reload', async 
   const rows = panel.locator('[data-testid="letibot-seat-todo-row"]');
   await expect(rows).toHaveCount(1);
   await expect(rows.first()).toContainText('second row');
-  await expect(rows.first().getByTestId('letibot-seat-todo-status')).toHaveText('In progress');
+  await expect(rows.first().getByTestId('letibot-seat-todo-status')).toHaveText('doing');
   await shot(alex.page, testInfo, 'boards-live-board-1440x900-light');
 
   // The seat says a DM back: it joins the thread in this panel without a reload.

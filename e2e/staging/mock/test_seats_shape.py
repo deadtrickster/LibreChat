@@ -237,6 +237,15 @@ class SeatsShape(unittest.TestCase):
         missing, why = self.move({"content": "nothing", "status": "pending"})
         self.assertEqual((missing, why["error"]["code"]), (404, "no_row"))
 
+    def test_a_model_row_on_a_claude_code_seat_is_set_aside_and_put_back(self):
+        self.seed_question()
+        status, body = self.move({"content": "deploy", "status": "postponed"})
+        self.assertEqual((status, body["changed"]), (202, True))
+        status, _ = self.move({"content": "deploy", "status": "pending"})
+        self.assertEqual(status, 202)
+        refused, why = self.move({"content": "deploy", "status": "pending"})
+        self.assertEqual((refused, why["error"]["code"]), (403, "not_yours"))
+
     def test_a_dm_thread_is_the_operators_own_in_both_directions(self):
         seed(
             seats=[{"id": CC_SEAT, "name": "cc@box2", "kind": "cc-seat", "box": "box2"}],
