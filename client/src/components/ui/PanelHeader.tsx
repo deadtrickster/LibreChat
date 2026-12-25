@@ -26,6 +26,7 @@ export default function PanelHeader({
   search,
   children,
   className,
+  page = false,
 }: {
   title: string;
   /** Pass the id the surrounding region references, so the two cannot drift. */
@@ -38,11 +39,14 @@ export default function PanelHeader({
   /** Controls that belong to this panel alone, below the search. */
   children?: ReactNode;
   className?: string;
+  /** A page inside the panel (one project, one seat): the switcher names only the panel, so the
+   *  page's own title stays visible in the phone drawer too. */
+  page?: boolean;
 }) {
   const fallbackId = useId();
   /* In the phone drawer the switcher above already names the panel: the heading stays for
      screen readers and the row only holds an action. */
-  const inDrawer = useDrawerViewport();
+  const inDrawer = useDrawerViewport() && !page;
 
   return (
     <div className={cn('shrink-0 space-y-2 px-3 pb-2', className)}>

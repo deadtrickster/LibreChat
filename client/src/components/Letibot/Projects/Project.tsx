@@ -148,6 +148,7 @@ export default function ProjectView({
   return (
     <>
       <PanelHeader
+        page
         title={name}
         titleId={headingId}
         action={
