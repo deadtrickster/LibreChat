@@ -58,9 +58,15 @@ import { useChatContext, useChatFormContext } from '~/Providers';
 import { isHistoryRevalidating } from '~/hooks/Chat/ask/guards';
 import { consumeComposerQuery } from '~/utils/drafts';
 import { SETTINGS_PARAM } from '~/components/Nav/Settings/url';
+import { CARD_LINK_PARAM } from '~/components/Letibot/cardLink';
+import { PANEL_PARAM } from '~/hooks/Nav/usePanelRestore';
 import store from '~/store';
 
 const PROJECT_ID_SEARCH_PARAM = 'projectId';
+
+/** Params other features read and clear themselves: the open settings section, a side panel
+ *  deep link and a tapped card. They are no chat settings, so a URL prompt leaves them be. */
+const PAGE_PARAMS = [SETTINGS_PARAM, PANEL_PARAM, CARD_LINK_PARAM] as const;
 
 /** The installed app's share target (`share_target` in the web manifest) names these. */
 const SHARE_PARAMS = ['share_title', 'share_text', 'share_url'] as const;
@@ -245,10 +251,12 @@ export default function useQueryParams({
     if (projectId) {
       preservedParams.set(PROJECT_ID_SEARCH_PARAM, projectId);
     }
-    /* The open settings section belongs to the dialog, not to the chat: a reload reopens it. */
-    const settingsTab = new URLSearchParams(window.location.search).get(SETTINGS_PARAM);
-    if (settingsTab != null) {
-      preservedParams.set(SETTINGS_PARAM, settingsTab);
+    const current = new URLSearchParams(window.location.search);
+    for (const name of PAGE_PARAMS) {
+      const value = current.get(name);
+      if (value != null) {
+        preservedParams.set(name, value);
+      }
     }
     return preservedParams;
   }, []);
@@ -827,7 +835,7 @@ export default function useQueryParams({
       SHARE_PARAMS.forEach((name) => delete queryParams[name]);
       delete queryParams.submit;
       delete queryParams[PROJECT_ID_SEARCH_PARAM];
-      delete queryParams[SETTINGS_PARAM];
+      PAGE_PARAMS.forEach((name) => delete queryParams[name]);
       const validSettings = processValidSettings(queryParams);
 
       return { decodedPrompt, validSettings, shouldAutoSubmit, requestedMcp };
