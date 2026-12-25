@@ -721,13 +721,13 @@ const ProjectsSection = ({ toggleNav, isAuthenticated }: ProjectsSectionProps) =
           )}
           {/* `section-action` owns the quiet-secondary-until-hovered treatment these
            *  entries share with the section's other controls; only the row shape is
-           *  the caller's. */}
+           *  the caller's. `px-1.5` puts its icon in the head project rows' icon column. */}
           <Button
             type="button"
             variant="section-action"
             size="sm"
             onClick={() => setIsCreateOpen(true)}
-            className="flex w-full justify-start max-md:min-h-10"
+            className="flex w-full justify-start px-1.5 max-md:min-h-10"
           >
             <FolderPlus className="h-4 w-4 shrink-0" aria-hidden="true" />
             <span className="truncate">{localize('com_ui_new_project')}</span>

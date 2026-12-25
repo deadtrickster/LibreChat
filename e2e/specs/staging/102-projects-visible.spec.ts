@@ -126,6 +126,11 @@ test.describe('projects in the chats list', () => {
         /* The chat folders keep their own control beside the head's projects. */
         await expect(newProject(alex.page)).toBeVisible();
         await expect(newChatControl(alex.page)).toBeVisible();
+        /* New project's icon sits in the column of the head projects' icons above it. */
+        const iconLeft = async (row: ReturnType<Page['locator']>) =>
+          (await row.locator('svg').first().boundingBox())?.x ?? -1;
+        const headIcon = await iconLeft(headRows(alex.page).nth(0));
+        expect(Math.abs((await iconLeft(newProject(alex.page))) - headIcon)).toBeLessThanOrEqual(1);
 
         await headRows(alex.page).nth(0).getByRole('button').click();
         const panel = alex.page.getByTestId('letibot-projects-panel');
