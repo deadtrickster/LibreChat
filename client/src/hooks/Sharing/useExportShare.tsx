@@ -3,7 +3,7 @@ import { useRecoilValue } from 'recoil';
 import { Upload, Share2 } from 'lucide-react';
 import { PermissionTypes, Permissions } from 'librechat-data-provider';
 import { useGetSharedLinkQuery } from 'librechat-data-provider/react-query';
-import type { ReactNode } from 'react';
+import type { Dispatch, ReactNode, SetStateAction } from 'react';
 import type * as t from '~/common';
 import ExportModal from '~/components/Nav/ExportConversation/ExportModal';
 import { ShareButton } from '~/components/Conversations/ConvoOptions';
@@ -17,6 +17,8 @@ export type UseExportShareResult = {
   hasSharedLink: boolean;
   /** Rendered by whichever surface owns the menu; both need the same instance. */
   dialogs: ReactNode;
+  /** A dialog of these is open: the menu that opened it steps aside instead of staying behind. */
+  dialogOpen: boolean;
 };
 
 /**
@@ -25,12 +27,29 @@ export type UseExportShareResult = {
  */
 export default function useExportShare({
   isSharedButtonEnabled,
+  onDialogClosed,
 }: {
   isSharedButtonEnabled: boolean;
+  /** The menu that opened a dialog closes with it, rather than coming back. */
+  onDialogClosed?: () => void;
 }): UseExportShareResult {
   const localize = useLocalize();
-  const [showExports, setShowExports] = useState(false);
-  const [showShareDialog, setShowShareDialog] = useState(false);
+  const [showExports, setShowExportsState] = useState(false);
+  const setShowExports: Dispatch<SetStateAction<boolean>> = (next) => {
+    const open = typeof next === 'function' ? next(showExports) : next;
+    setShowExportsState(open);
+    if (!open) {
+      onDialogClosed?.();
+    }
+  };
+  const [showShareDialog, setShowShareDialogState] = useState(false);
+  const setShowShareDialog: Dispatch<SetStateAction<boolean>> = (next) => {
+    const open = typeof next === 'function' ? next(showShareDialog) : next;
+    setShowShareDialogState(open);
+    if (!open) {
+      onDialogClosed?.();
+    }
+  };
 
   const shareButtonRef = useRef<HTMLButtonElement>(null);
   const exportButtonRef = useRef<HTMLButtonElement>(null);
@@ -78,6 +97,7 @@ export default function useExportShare({
     show: exportable,
     items,
     hasSharedLink: Boolean(share?.shareId),
+    dialogOpen: exportable && (showExports || showShareDialog),
     dialogs: exportable ? (
       <>
         <ExportModal

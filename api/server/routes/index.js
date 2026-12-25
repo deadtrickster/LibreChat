@@ -1,5 +1,6 @@
 const accessPermissions = require('./accessPermissions');
 const artifactsShare = require('./artifactsShare');
+const artifactsGallery = require('./artifactsGallery');
 const letibot = require('./letibot');
 const push = require('./push');
 const androidDownload = require('./androidDownload');
@@ -62,6 +63,7 @@ const imageSelection = require('./imageSelection');
 
 module.exports = {
   artifactsShare,
+  artifactsGallery,
   letibot,
   push,
   androidDownload,

@@ -4,6 +4,7 @@ import { useSetAtom } from 'jotai';
 import {
   BarChart3,
   BookOpen,
+  Shapes,
   ClipboardList,
   Inbox,
   MessagesSquare,
@@ -20,6 +21,7 @@ import { useGetEndpointsQuery, useGetStartupConfig, useInsightsAccessQuery } fro
 import ConversationsSection from '~/components/UnifiedSidebar/ConversationsSection';
 import PersonasSidebarPanel from '~/components/Personas/wiring';
 import LetibotSessionsPanel from '~/components/Letibot/Sessions';
+import ArtifactsGalleryPanel from '~/components/ArtifactsGallery/Panel';
 import LetibotRoomsPanel from '~/components/Letibot/Rooms/Panel';
 import LetibotBoardsPanel from '~/components/Letibot/Boards/Panel';
 import { useLetibotRoomsQuery, roomRefusal } from '~/data-provider/Letibot/rooms';
@@ -140,13 +142,22 @@ export default function useUnifiedSidebarLinks() {
   const { data: library } = useLibraryEnabledQuery(!!user);
   const links = useMemo(() => {
     const libraryLink: NavLink = {
-      title: 'com_library_title',
-      label: '',
+      title: com_library_title,
+      label: ,
       icon: BookOpen,
-      id: 'library',
-      onClick: () => navigate('/library'),
+      id: library,
+      onClick: () => navigate(/library),
     };
-    const withLibrary = library?.enabled === true ? [...baseLinks, libraryLink] : baseLinks;
+    /* Artifacts across chats sit next to the chats themselves. */
+    const artifactsLink: NavLink = {
+      title: com_ui_artifacts,
+      label: ,
+      icon: Shapes,
+      id: artifacts-gallery,
+      Component: ArtifactsGalleryPanel,
+    };
+    const withArtifacts = [baseLinks[0], artifactsLink, ...baseLinks.slice(1)];
+    const withLibrary = library?.enabled === true ? [...withArtifacts, libraryLink] : withArtifacts;
     if (mindMap?.enabled !== true) {
       return withLibrary;
     }

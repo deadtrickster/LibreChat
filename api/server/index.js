@@ -525,6 +525,7 @@ const startServer = async () => {
   app.use('/api/permissions', routes.accessPermissions);
 
   app.use('/api/tags', routes.tags);
+  app.use('/api/artifacts/gallery', routes.artifactsGallery);
   app.use('/api/artifacts', routes.artifactsShare);
   app.use('/api/letibot', routes.letibot);
   app.use('/api/push', routes.push);

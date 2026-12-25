@@ -793,7 +793,9 @@ export const MermaidRenderer = memo(function MermaidRenderer({
           hidden={showCode}
           className={cn(
             'bg-surface-primary-alt flex shrink-0 items-center justify-end px-3 pb-3 transition-opacity duration-200',
-            showControls ? 'opacity-100' : 'pointer-events-none opacity-0',
+            /* The pane keeps its zoom bar: on touch nothing hovers, and a hidden bar read as an
+               empty strip under the diagram. */
+            showControls || fillContainer ? 'opacity-100' : 'pointer-events-none opacity-0',
           )}
         >
           <ZoomControls

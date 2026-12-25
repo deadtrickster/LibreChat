@@ -369,7 +369,7 @@ export default function HeaderMenu({
         menuId={menuId}
         focusLoop={true}
         unmountOnHide={true}
-        isOpen={isOpen}
+        isOpen={isOpen && !exportShare.dialogOpen}
         setIsOpen={setIsOpen}
         items={shown}
         trigger={

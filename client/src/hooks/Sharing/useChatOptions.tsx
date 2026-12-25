@@ -33,6 +33,8 @@ export type UseChatOptionsResult = {
   hasSharedLink: boolean;
   /** Rendered by the surface that owns the menu, next to its trigger. */
   dialogs: ReactNode;
+  /** One of the menu's dialogs is open, so the menu hides rather than stays behind it. */
+  dialogOpen: boolean;
 };
 
 type DialogKind = 'rename' | 'delete' | 'invite';
@@ -71,7 +73,7 @@ export default function useChatOptions({
   /** A request outlives the click: the route that matters is the one open when it resolves. */
   const openConvoIdRef = useRef(routeConversationId);
   openConvoIdRef.current = routeConversationId;
-  const exportShare = useExportShare({ isSharedButtonEnabled });
+  const exportShare = useExportShare({ isSharedButtonEnabled, onDialogClosed: closeMenu });
   const socialEnabled = useSocialEnabled();
   const conversation = useRecoilValue(store.conversationByIndex(0));
 
@@ -126,13 +128,17 @@ export default function useChatOptions({
   const showInvite = isDialogOpen('invite');
   /** A close only clears the dialog it belongs to: a delete that settles after another chat
    *  opened its own dialog must not take that one down. */
-  const toggleDialog = (kind: DialogKind) => (open: boolean) =>
+  const toggleDialog = (kind: DialogKind) => (open: boolean) => {
+    if (!open) {
+      closeMenu();
+    }
     setOpenDialog((prev) => {
       if (open) {
         return { kind, id: conversationId };
       }
       return prev?.kind === kind && prev.id === conversationId ? null : prev;
     });
+  };
   const setShowRename = toggleDialog('rename');
   const setShowDelete = toggleDialog('delete');
   const setShowInvite = toggleDialog('invite');
@@ -276,6 +282,7 @@ export default function useChatOptions({
     show: exportShare.show,
     items: readOnly ? exportShare.items : items,
     hasSharedLink: exportShare.hasSharedLink,
+    dialogOpen: exportShare.dialogOpen || showRename || showDelete || showInvite,
     dialogs: exportShare.show ? (
       <>
         {exportShare.dialogs}

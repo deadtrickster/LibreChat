@@ -325,7 +325,7 @@ function Bar({
     const modeMenu = menuModes.length > 0 ? <ChipModes modes={menuModes} /> : null;
     const activate = pinnedInactive ? (
       <IconButton
-        label={localize('com_ui_select_var', { 0: entry.label })}
+        label={localize('com_ui_turn_on_var', { 0: entry.label })}
         size="xs"
         className="-mr-1"
         onClick={entry.onSelect}
@@ -351,9 +351,11 @@ function Bar({
           ) : undefined
         }
         onRemove={pinnedInactive ? entry.onUnpin : entry.onSelect}
+        /* A pinned tool's x takes it out of the composer; "Unpin" beside a pinnable chat read
+           as unpinning the chat. */
         removeLabel={
           pinnedInactive
-            ? localize('com_ui_unpin')
+            ? localize('com_ui_remove_from_composer_var', { 0: entry.label })
             : localize('com_ui_remove_var', { 0: entry.label })
         }
         data-testid={`composer-active-${entry.itemType}`}
