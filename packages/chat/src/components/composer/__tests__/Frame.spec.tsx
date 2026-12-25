@@ -2,7 +2,7 @@
  * @jest-environment jsdom
  */
 import React from 'react';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import type { ComposerFrameProps } from '../Frame';
 import ComposerFrame, { COMPOSER_FOCUS_OWNER_ATTRIBUTE } from '../Frame';
 
@@ -79,6 +79,40 @@ describe('ComposerFrame', () => {
     );
     expect(form).not.toHaveAttribute('dir');
     expect(form).toHaveClass('max-w-full');
+  });
+
+  it('lays out a lost focus at once, or after the release of the press that took it', () => {
+    jest.useFakeTimers();
+    const { rerender } = renderFrame({ focused: true });
+    const surface = screen.getByTestId('composer-surface');
+    expect(surface).toHaveAttribute('data-focused', 'true');
+    const frame = (focused: boolean) => (
+      <ComposerFrame
+        onSubmit={jest.fn()}
+        direction="auto"
+        maximizeChatSpace={false}
+        focused={focused}
+        isTemporary={false}
+        onFocusDraft={jest.fn()}
+      >
+        <span>draft</span>
+      </ComposerFrame>
+    );
+
+    fireEvent.pointerDown(document.body);
+    rerender(frame(false));
+    expect(surface).toHaveAttribute('data-focused', 'true');
+    fireEvent.pointerUp(document.body);
+    act(() => {
+      jest.runAllTimers();
+    });
+    expect(surface).toHaveAttribute('data-focused', 'false');
+
+    rerender(frame(true));
+    expect(surface).toHaveAttribute('data-focused', 'true');
+    rerender(frame(false));
+    expect(surface).toHaveAttribute('data-focused', 'false');
+    jest.useRealTimers();
   });
 
   it('lifts while focused and carries the temporary accent', () => {

@@ -4,6 +4,7 @@ import {
   composerSurfaceShadow,
   composerPlacementTransition,
 } from '@librechat/client';
+import { useEffect, useRef, useState } from 'react';
 import type { FormEventHandler, MouseEvent, ReactNode, RefObject } from 'react';
 
 /** Marks an element inside the composer surface that keeps focus when clicked, so the surface
@@ -61,6 +62,50 @@ export interface ComposerFrameProps {
   children: ReactNode;
 }
 
+/**
+ * The draft's focus as the surface's layout follows it. A short screen lays the unfocused composer
+ * out in one row, so a press that takes the focus away (a tap on the card dock above) would move
+ * what it pressed before the release lands: the layout waits for the release.
+ */
+function useLaidOutFocus(focused: boolean): boolean {
+  const [laidOut, setLaidOut] = useState(focused);
+  const pressed = useRef(false);
+  useEffect(() => {
+    const down = () => {
+      pressed.current = true;
+    };
+    const up = () => {
+      pressed.current = false;
+    };
+    document.addEventListener('pointerdown', down, true);
+    document.addEventListener('pointerup', up, true);
+    document.addEventListener('pointercancel', up, true);
+    return () => {
+      document.removeEventListener('pointerdown', down, true);
+      document.removeEventListener('pointerup', up, true);
+      document.removeEventListener('pointercancel', up, true);
+    };
+  }, []);
+  useEffect(() => {
+    if (focused || !pressed.current) {
+      setLaidOut(focused);
+      return;
+    }
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const release = () => {
+      timer = setTimeout(() => setLaidOut(false), 0);
+    };
+    document.addEventListener('pointerup', release, { once: true });
+    document.addEventListener('pointercancel', release, { once: true });
+    return () => {
+      document.removeEventListener('pointerup', release);
+      document.removeEventListener('pointercancel', release);
+      clearTimeout(timer);
+    };
+  }, [focused]);
+  return laidOut;
+}
+
 /** The composer's layout: the form, the column the queue and context rail stack in, the surface
  *  that holds the draft, and the hints under it. */
 export default function ComposerFrame({
@@ -80,6 +125,7 @@ export default function ComposerFrame({
   hints,
   children,
 }: ComposerFrameProps): React.JSX.Element {
+  const laidOutFocused = useLaidOutFocus(focused);
   const handleSurfaceClick = (event: MouseEvent<HTMLDivElement>) => {
     const owner =
       event.target instanceof Element ? event.target.closest(FOCUS_OWNER_SELECTOR) : null;
@@ -131,7 +177,7 @@ export default function ComposerFrame({
             <div
               ref={surfaceRef}
               data-testid="composer-surface"
-              data-focused={focused}
+              data-focused={laidOutFocused}
               onClick={handleSurfaceClick}
               className={cn(
                 /* Squared off at the bottom below `sm`, where the surface runs to the viewport
