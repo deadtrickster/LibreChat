@@ -107,6 +107,33 @@ describe('edge-aware wand', () => {
     expect(share(mask, w, h, within(TWINS.right))).toBeLessThan(0.04);
   });
 
+  it('takes the sky to its hard edges and no rim from the lighter wall beside it', () => {
+    const w = 400;
+    const h = 260;
+    const tree = [150, 0, 30, 260];
+    const wall = [280, 70, 90, 120];
+    const rgba = new Uint8ClampedArray(w * h * 4);
+    const sky = (x: number, y: number) => y < 120 && !within(tree)(x, y) && !within(wall)(x, y);
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        let c = [70, 150, 60];
+        if (within(tree)(x, y)) {
+          c = [40, 110, 50];
+        } else if (within(wall)(x, y)) {
+          c = [245, 245, 245];
+        } else if (y < 120) {
+          c = [200 + (y % 3), 220 + (x % 4), 250];
+        }
+        rgba.set([c[0], c[1], c[2], 255], (y * w + x) * 4);
+      }
+    }
+    const left = floodFill(rgba, w, h, 60, 40, DEFAULT_TOLERANCE);
+    const right = floodFill(rgba, w, h, 240, 30, DEFAULT_TOLERANCE);
+    const both = left.map((v, i) => v | right[i]);
+    expect(share(both, w, h, sky)).toBe(1);
+    expect(share(both, w, h, (x, y) => !sky(x, y))).toBe(0);
+  });
+
   it('marks object outlines as ridges and flat areas as flat', () => {
     const { w, h } = TWINS;
     const { edge } = analyseWand(twinsPixels(), w, h);
