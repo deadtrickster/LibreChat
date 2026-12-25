@@ -67,8 +67,13 @@ const settle = (page: Page) => page.waitForTimeout(500);
 async function openSidebar(page: Page) {
   const open = page.getByTestId('header-open-sidebar-button').filter({ visible: true });
   const filter = page.getByTestId('chat-filter-menu').filter({ visible: true });
+  /* A landscape phone folds the sidebar to the rail: the rail's own button opens the panel. */
+  const rail = page
+    .getByTestId('nav-rail')
+    .getByTestId('open-sidebar-button')
+    .filter({ visible: true });
   /* A chat page draws its header a moment after the URL settles. */
-  await expect(open.or(filter).first()).toBeVisible();
+  await expect(open.or(filter).or(rail).first()).toBeVisible();
   if (
     await filter
       .first()
@@ -84,6 +89,14 @@ async function openSidebar(page: Page) {
       .catch(() => false)
   ) {
     await open.first().click();
+    await settle(page);
+  } else if (
+    await rail
+      .first()
+      .isVisible()
+      .catch(() => false)
+  ) {
+    await rail.first().click();
     await settle(page);
   }
   if (
