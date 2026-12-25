@@ -280,7 +280,7 @@ export default function RoomComposer({
       onDragLeave={() => setDragging(false)}
       onDrop={onDrop}
       className={cn(
-        'border-border-light relative shrink-0 space-y-1.5 border-t px-2 py-2',
+        'border-border-light @container relative shrink-0 space-y-1.5 border-t px-2 py-2',
         dragging && 'bg-surface-secondary',
       )}
     >
@@ -494,7 +494,8 @@ export default function RoomComposer({
           ) : (
             <SendHorizontal className="size-4" aria-hidden="true" />
           )}
-          <span>
+          {/* A narrow panel keeps the icon: the label would cut the placeholder beside it. */}
+          <span className="sr-only @sm:not-sr-only">
             {localize(
               post.isLoading ? 'com_ui_letibot_rooms_sending' : 'com_ui_letibot_rooms_send',
             )}
