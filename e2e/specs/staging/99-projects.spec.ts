@@ -33,7 +33,7 @@ const SESSIONS = [
     title: 'driver-docs',
     model_id: 'driver-docs@box2',
     llm: 'glm-coding',
-    workspace: '/home/alex/Projects/stroppy-rust',
+    workspace: '/srv/stroppy-rust',
     host: 'box2',
     state: 'stopped',
     live: false,
@@ -46,15 +46,15 @@ const SESSIONS = [
 
 const STROPPY = {
   name: 'stroppy',
-  folders: { box1: '~/Projects/stroppy-rust', box2: '/home/alex/Projects/stroppy-rust' },
+  folders: { box1: '~/Projects/stroppy-rust', box2: '/srv/stroppy-rust' },
   keys: ['3f2a9c1b7e44', '9b1c0d2e3f40'],
   default_box: 'box2',
   prefer: ['box2', 'box1'],
   boxes: [
     {
       box: 'box2',
-      folder: '/home/alex/Projects/stroppy-rust',
-      path: '/home/alex/Projects/stroppy-rust',
+      folder: '/srv/stroppy-rust',
+      path: '/srv/stroppy-rust',
       key: '9b1c0d2e3f40',
       rank: 0,
     },
@@ -378,9 +378,7 @@ test.describe('projects', () => {
     const box = form.getByTestId('letibot-project-new-box');
     await expect(box).toHaveValue('box2');
     await expect(box.locator('option')).toHaveText(['box2', 'box1']);
-    await expect(form.getByTestId('letibot-project-new-folder')).toHaveText(
-      '/home/alex/Projects/stroppy-rust',
-    );
+    await expect(form.getByTestId('letibot-project-new-folder')).toHaveText('/srv/stroppy-rust');
     await expect(form.getByTestId('letibot-project-new-model')).toHaveValue('darwin');
     await expect(form.getByTestId('letibot-project-new-mode')).toHaveValue('automode');
     await expect(form.getByTestId('letibot-project-new-engine')).toHaveText('Engine: letibot');
@@ -388,7 +386,7 @@ test.describe('projects', () => {
 
     await box.selectOption('box1');
     await expect(form.getByTestId('letibot-project-new-folder')).toHaveText(
-      '~/Projects/stroppy-rust',
+      '/home/alex/Projects/stroppy-rust',
     );
     await form.getByTestId('letibot-project-new-prompt').fill('rerun the sweep at 64 warehouses');
     await form.getByTestId('letibot-project-new-start').click();
