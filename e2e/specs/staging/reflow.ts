@@ -177,6 +177,20 @@ function measureInPage(input: Measured): string[] {
   }
   add('layers overlap', overlaps);
 
+  /* A link inside running text is exempt from the size rule (WCAG 2.5.8): an inline anchor
+     whose block also holds words of its own. */
+  const inlineLink = (el: HTMLElement) => {
+    if (el.tagName !== 'A' || getComputedStyle(el).display !== 'inline') {
+      return false;
+    }
+    const block = el.parentElement;
+    if (!block) {
+      return false;
+    }
+    const own = (block.textContent ?? '').replace(el.textContent ?? '', '').trim();
+    return own.length > 0;
+  };
+
   // 4. Tap targets on a phone.
   if (W < PHONE_WIDTH) {
     add(
@@ -189,6 +203,9 @@ function measureInPage(input: Measured): string[] {
           return [];
         }
         if ((el as HTMLButtonElement).disabled || el.getAttribute('aria-disabled') === 'true') {
+          return [];
+        }
+        if (inlineLink(el)) {
           return [];
         }
         const box = shownBox(el);
