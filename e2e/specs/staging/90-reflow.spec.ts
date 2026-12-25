@@ -1032,6 +1032,69 @@ async function arrangeRailLabels(page: Page) {
   await page.mouse.move(page.viewportSize()!.width - 1, page.viewportSize()!.height - 1);
 }
 
+/** Head projects for the chats list's Projects section: one live, one with a long name. */
+const HEAD_PROJECTS = ['stroppy', 'letibot-artifacts-and-the-long-project-name', 'rano'].map(
+  (name, at) => ({
+    name,
+    folders: { box3: `~/Projects/${name}` },
+    keys: [`aa11bb22cc3${at}`],
+    default_box: 'box3',
+    model: '',
+    mode: '',
+    engine: 'letibot',
+    open_cards: 0,
+    open_rows: 0,
+    last_activity_ms: Date.now() - (at + 1) * 3_600_000,
+    registered: true,
+    sessions:
+      at === 0
+        ? [
+            {
+              id: 's-stroppy-sweep',
+              title: 'tpcc-sweep',
+              model_id: 'tpcc-sweep@box3',
+              llm: 'darwin',
+              workspace: '/home/alex/Projects/stroppy',
+              host: 'box3',
+              state: 'running',
+              live: true,
+              remote_control: true,
+              last_activity_ms: Date.now() - 60_000,
+              open_cards: 0,
+              project: name,
+            },
+          ]
+        : [],
+    seats: [],
+    rooms: [],
+    board: [],
+  }),
+);
+
+async function seedHeadProjects(mock: APIRequestContext) {
+  const seeded = await mock.post('/_mock/head/projects', { data: { projects: HEAD_PROJECTS } });
+  expect(seeded.ok(), `seed projects: ${seeded.status()}`).toBeTruthy();
+}
+
+/** The Chats panel with its Projects section: the drawer on a phone, the rail's Chats elsewhere. */
+async function arrangeChatsProjects(page: Page) {
+  await page.evaluate(() => sessionStorage.removeItem('letibot:open-project'));
+  if (isDrawerWidth(page)) {
+    await page.getByTestId('header-open-sidebar-button').click();
+  } else {
+    const chats = page.getByTestId('nav-rail').getByTestId('nav-panel-conversations');
+    if ((await chats.getAttribute('aria-pressed')) !== 'true') {
+      await chats.click();
+    }
+  }
+  const rows = page.getByTestId('sidebar-letibot-project').filter({ visible: true });
+  await expect(rows).toHaveCount(HEAD_PROJECTS.length, { timeout: 15_000 });
+  await page.mouse.move(page.viewportSize()!.width - 1, page.viewportSize()!.height - 1);
+}
+
+const chatsProjectsSurface = (page: Page) =>
+  page.getByTestId('sidebar-projects-section').filter({ visible: true });
+
 /** The coordinator's seats as the Boards panel shows them: two seats, a long row and a long DM. */
 const BOARD_SEAT = 'box2/cc-2e4a9c1b-8f3d-4a11-9b2c-0123456789ab';
 const BOARD_SESSION = 'box2/s-head-seats';
@@ -2381,6 +2444,18 @@ const FEATURES: Feature[] = [
     before: seedRooms,
     arrange: arrangeRailLabels,
     surface: railLabelsSurface,
+  },
+  {
+    // The chats list's Projects section: head projects beside the chat folders, New project
+    // under them.
+    id: 'chats-projects',
+    chat: 'elsewhere',
+    cards: {},
+    before: seedHeadProjects,
+    arrange: arrangeChatsProjects,
+    surface: chatsProjectsSurface,
+    allowEllipsis: (page) => [page.getByTestId('sidebar-letibot-project').locator('span')],
+    fold: true,
   },
   {
     id: 'rooms-list',
