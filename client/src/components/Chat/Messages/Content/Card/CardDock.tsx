@@ -249,8 +249,9 @@ export default function CardDock({
   /* Folded to one line rather than put away: the cards still wait, and the line says so. */
   const [collapsed, setCollapsed] = useState(true);
   const short = useShortScreen();
-  /* The cards this visit has listed; null until its first list. */
+  /* Every card this visit has listed, and how many the last list held; null until the first. */
   const seenKeys = useRef<Set<string> | null>(null);
+  const lastCount = useRef(0);
   const [error, setError] = useState('');
   const [sending, setSending] = useState(false);
   /* Kept here, above the card, so a fold or a card switch unmounts no decision. */
@@ -289,6 +290,7 @@ export default function CardDock({
     setHidden(conversationId ? isLetibotCardsHidden(conversationId) : false);
     setCollapsed(true);
     seenKeys.current = null;
+    lastCount.current = 0;
   }, [conversationId]);
 
   /* A card arrives folded. The one that answers the prompt just sent opens, on every screen; on a
@@ -297,9 +299,13 @@ export default function CardDock({
     if (loading) {
       return;
     }
+    /* A card that leaves a list for a moment and comes back (a run's pause read again) is the
+     * same card, not an arrival. */
     const seen = seenKeys.current;
-    seenKeys.current = new Set(cards.map(cardKeyOf));
+    const wasEmpty = lastCount.current === 0;
     const fresh = cards.filter((entry) => !(seen?.has(cardKeyOf(entry)) ?? false));
+    seenKeys.current = new Set([...(seen ?? []), ...cards.map(cardKeyOf)]);
+    lastCount.current = cards.length;
     if (fresh.length === 0) {
       return;
     }
@@ -309,7 +315,7 @@ export default function CardDock({
       onOpenedOnArrival?.();
       return;
     }
-    if (seen == null || seen.size === 0) {
+    if (seen == null || wasEmpty) {
       setCollapsed(true);
     }
   }, [cards, loading, opensOnArrival, onOpenedOnArrival]);
