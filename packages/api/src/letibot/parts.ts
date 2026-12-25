@@ -162,6 +162,7 @@ const TOOL_TAG = 'tool';
 const FILES_TAG = 'files';
 const MEDIA_TAG = 'media';
 const NOTICE_TAG = 'notice';
+const NOTICE_TAG_FENCE = `letibot-${NOTICE_TAG}`;
 const FENCE_PREFIX = '```letibot-';
 const FENCE_CLOSE = '```';
 const FALLBACK_START = '<!-- letibot:fallback:start -->';
@@ -732,7 +733,29 @@ function fenceOpener(trimmed: string): FenceTag | null {
   return 'unknown';
 }
 
-type Phase = 'prose' | 'fence' | 'post' | 'fallback' | 'legacy_card';
+type Phase = 'prose' | 'fence' | 'post' | 'fallback' | 'legacy_card' | 'note';
+
+/**
+ * A line the harness put in the session's text rather than the model: a monitor finding, a
+ * `[meanwhile]` aside, a relayed room line (`#7471 [host] from seat ...`) with its quote under it.
+ * Read as a note, so it is never drawn as the answer's own prose.
+ */
+const HARNESS_NOTE = /^\[(monitor|meanwhile)\]\s/;
+const ROOM_NOTE = /^#\d+ \[[^\]\s]+\] from \S/;
+
+/** The note kind a prose line opens, or null for prose. */
+function harnessNoteKind(trimmed: string): 'monitor' | 'meanwhile' | 'room' | null {
+  const harness = HARNESS_NOTE.exec(trimmed);
+  if (harness) {
+    return harness[1] as 'monitor' | 'meanwhile';
+  }
+  return ROOM_NOTE.test(trimmed) ? 'room' : null;
+}
+
+/** A line that may still turn out to open a note once its newline arrives. */
+function mayOpenNote(trimmed: string): boolean {
+  return trimmed.startsWith('[') || trimmed.startsWith('#');
+}
 
 /** What may follow a fence: its readable fallback, or the marker-less one an old message carries. */
 type PostContext = {
@@ -752,6 +775,43 @@ function createTransform(options: LetibotMapperOptions) {
   let post: PostContext | null = null;
   let postLines: string[] = [];
   let fallback: { readable: boolean; lines: string[] } | null = null;
+  let note: { kind: string; lines: string[] } | null = null;
+
+  /* The note as the mode draws it: a notice part, or in `tools` mode the notice fence the client's
+     reader already draws as a note, the same one a recovered turn's history row becomes. */
+  const closeNote = (events: LetibotMapperEvent[]) => {
+    const open = note;
+    note = null;
+    phase = 'prose';
+    if (!open) {
+      return;
+    }
+    const body = open.lines.join('\n').trim();
+    if (options.fences === 'tools') {
+      const contract = { version: 1, level: 'info', code: open.kind, text: body, model: '', since_ms: 0 };
+      emitText(events, '```' + NOTICE_TAG_FENCE + '\n' + JSON.stringify(contract) + '\n```\n');
+      return;
+    }
+    events.push({
+      type: 'part',
+      part: noticePart({ version: 1, level: 'info', kind: open.kind, text: body, since_ms: 0, model: '' }),
+    });
+  };
+
+  const noteLine = (line: string, events: LetibotMapperEvent[]) => {
+    const trimmed = line.trim();
+    // A quote under a relayed line is its body; anything else ends the note.
+    if (trimmed.startsWith('>')) {
+      note?.lines.push(trimmed.replace(/^>\s?/, ''));
+      return;
+    }
+    closeNote(events);
+    if (trimmed !== '') {
+      proseLine(line, events);
+    } else {
+      emitText(events, `${line}\n`);
+    }
+  };
 
   const emitText = (events: LetibotMapperEvent[], value: string) => {
     if (value.length > 0) {
@@ -835,6 +895,12 @@ function createTransform(options: LetibotMapperOptions) {
       events.push({ type: 'part', part: stoppedNotice() });
       return;
     }
+    const noteKind = harnessNoteKind(trimmed);
+    if (noteKind !== null) {
+      note = { kind: noteKind, lines: [trimmed] };
+      phase = 'note';
+      return;
+    }
     const tag = fenceOpener(trimmed);
     // A fence this mode leaves alone stays exactly as it arrived, for the reader that draws it.
     if (tag !== null && !(toolsOnly && tag !== 'tool')) {
@@ -905,6 +971,10 @@ function createTransform(options: LetibotMapperOptions) {
       proseLine(line, events);
       return;
     }
+    if (phase === 'note') {
+      noteLine(line, events);
+      return;
+    }
     if (phase === 'fence') {
       if (line.trim() === FENCE_CLOSE) {
         closeFence(events);
@@ -944,6 +1014,9 @@ function createTransform(options: LetibotMapperOptions) {
     if (STOPPED_MARKER.startsWith(trimmed)) {
       return;
     }
+    if (mayOpenNote(trimmed)) {
+      return;
+    }
     emitText(events, pending);
     pending = '';
   };
@@ -973,7 +1046,24 @@ function createTransform(options: LetibotMapperOptions) {
     }
     const rest = pending.endsWith('\r') ? pending.slice(0, -1) : pending;
     pending = '';
+    if (phase === 'note') {
+      if (rest.trim() !== '') {
+        noteLine(rest, events);
+      }
+      if (phase === 'note') {
+        closeNote(events);
+        return;
+      }
+      // The last line ended the note and was prose: it is already emitted.
+      return;
+    }
     if (phase === 'prose') {
+      const noteKind = harnessNoteKind(rest.trim());
+      if (noteKind !== null) {
+        note = { kind: noteKind, lines: [rest.trim()] };
+        closeNote(events);
+        return;
+      }
       if (rest.length === 0) {
         return;
       }

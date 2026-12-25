@@ -1251,3 +1251,59 @@ describe('the tool fence diff', () => {
     ]);
   });
 });
+
+describe('harness notes in the session text', () => {
+  const TEXT = [
+    'Nothing pending.',
+    '',
+    '[monitor] beyond the ask: wrote /tmp/spill/a.js outside the worktree, and 3 more',
+    '',
+    '#7471 [host] from letibot@box1 (external) to all, evidence 535414944, announce',
+    '> "stack 10 deployed fleet-wide, head-api restarted."',
+    '',
+    'Nothing pending.',
+  ].join('\n');
+
+  it('maps each note to a notice part of its kind, the quote under a room line as its body', () => {
+    const result = mapLetibotContent(TEXT, OPTIONS);
+    const notices = result.parts.filter((part) => part.type === ContentTypes.NOTICE);
+    expect(notices.map((part) => (part as { notice: { kind?: string } }).notice.kind)).toEqual([
+      'monitor',
+      'room',
+    ]);
+    const room = notices[1] as { notice: { text: string } };
+    expect(room.notice.text).toBe(
+      '#7471 [host] from letibot@box1 (external) to all, evidence 535414944, announce\n"stack 10 deployed fleet-wide, head-api restarted."',
+    );
+    const prose = result.parts.filter((part) => part.type === ContentTypes.TEXT);
+    expect(prose.map((part) => (part as { text: string }).text)).toEqual([
+      'Nothing pending.',
+      'Nothing pending.',
+    ]);
+  });
+
+  it('in tools mode writes the notice fence the client draws as a note, from any chunk size', () => {
+    for (const size of [1, 7, TEXT.length]) {
+      const mapper = createLetibotStreamMapper({ ...OPTIONS, fences: 'tools' });
+      const events: LetibotMapperEvent[] = [];
+      for (let i = 0; i < TEXT.length; i += size) {
+        events.push(...mapper.push(TEXT.slice(i, i + size)));
+      }
+      events.push(...mapper.finish());
+      const text = foldLetibotEvents(events)
+        .parts.map((part) => (part as { text?: string }).text ?? '')
+        .join('\n');
+      expect(text).toContain('```letibot-notice\n{"version":1,"level":"info","code":"monitor"');
+      expect(text).toContain('"code":"room"');
+      expect(text).not.toMatch(/^\[monitor\]/m);
+      expect(text).not.toMatch(/^#7471/m);
+    }
+  });
+
+  it('leaves a markdown heading and a link line as prose', () => {
+    const result = mapLetibotContent('# Plan\n\n[the spec](https://example.test) says so', OPTIONS);
+    expect(result.parts).toEqual([
+      { type: ContentTypes.TEXT, text: '# Plan\n\n[the spec](https://example.test) says so' },
+    ]);
+  });
+});
