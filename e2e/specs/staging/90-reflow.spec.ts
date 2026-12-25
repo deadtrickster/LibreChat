@@ -3837,7 +3837,7 @@ test.beforeAll(async ({ browser }) => {
     DEFAULT_SEATS[0],
     'media files e2e',
     'e2e-media-files',
-    'Files changed',
+    '"type":"changed_files"',
   );
   made.mediaPictures = await letibotChat(
     s,
