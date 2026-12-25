@@ -266,7 +266,8 @@ export default function MessagesView({
               centered column clear of it gives the column the rail's width at that end. */}
           <div
             ref={contentRef}
-            className="flex flex-col pt-14 pb-9 md:@max-[65.5rem]:pe-[4.75rem]"
+            /* `transcript-top`: under the header, and under the card island's band when shown. */
+            className="transcript-top flex flex-col pb-9 md:@max-[65.5rem]:pe-[4.75rem]"
           >
             {messagesTree === null || messagesTree?.length === 0 ? (
               <div

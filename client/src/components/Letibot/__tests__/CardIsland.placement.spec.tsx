@@ -121,8 +121,8 @@ test('a banner above the app carries the island down under the header, not over 
   try {
     renderIsland();
     const island = await screen.findByTestId('card-island');
-    // The old fixed `top` of 56px left the pill over the header's title at 44..96.
-    expect(island.style.top).toBe('100px');
+    // The band starts where the header ends, at 96; the pill sits 4px into it.
+    expect(island.style.top).toBe('96px');
     // The pill is centred on the pane, not the window: a side panel beside the chat is not crossed.
     expect(island.style.left).toBe('338px');
     expect(island.style.right).toBe(`${window.innerWidth - 844}px`);
@@ -136,8 +136,8 @@ test('a pane without its header yet leaves the island the same 3.5rem down', asy
   try {
     renderIsland();
     const island = await screen.findByTestId('card-island');
-    // No header in the DOM: the stated header height (3.25rem) plus the 4px gap.
-    expect(island.style.top).toBe(`${HEADER_HEIGHT_REM * REM_PX + 4}px`);
+    // No header in the DOM: the band starts at the stated header height (3.25rem).
+    expect(island.style.top).toBe(`${HEADER_HEIGHT_REM * REM_PX}px`);
   } finally {
     clean();
   }

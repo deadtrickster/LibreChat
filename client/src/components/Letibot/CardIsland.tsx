@@ -1,9 +1,10 @@
-import { useLayoutEffect, useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useAtom, useAtomValue } from 'jotai';
 import type { LetibotOpenConversation } from 'librechat-data-provider';
 import { letibotIslandDismissedAtom, letibotOpenCardsAtom } from './state';
 import { setLetibotCardsHidden } from './storage';
+import { cn } from '~/utils';
 
 /** The chat header's height (`h-[3.25rem]`) and the pill's gap under it (`top-[3.5rem]`), in rem. */
 const HEADER_REM = 3.25;
@@ -119,12 +120,33 @@ export default function LetibotCardIsland() {
   const navigate = useNavigate();
   const [dismissed, setDismissed] = useAtom(letibotIslandDismissedAtom);
   const box = useIslandBox(location.pathname);
+  const bandRef = useRef<HTMLDivElement>(null);
 
   const target = islandTargetOf(
     conversations,
     conversationIdFromPath(location.pathname),
     dismissed,
   );
+  const onPane = target != null && box != null;
+
+  /* The transcript starts below the band (`--card-island-h`), so its first lines are never under it. */
+  useLayoutEffect(() => {
+    const band = bandRef.current;
+    const root = document.documentElement;
+    if (!onPane || !band) {
+      root.style.removeProperty('--card-island-h');
+      return undefined;
+    }
+    const publish = () => root.style.setProperty('--card-island-h', `${band.offsetHeight}px`);
+    publish();
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(publish);
+    observer?.observe(band);
+    return () => {
+      observer?.disconnect();
+      root.style.removeProperty('--card-island-h');
+    };
+  }, [onPane]);
+
   if (!target) {
     return null;
   }
@@ -142,10 +164,18 @@ export default function LetibotCardIsland() {
        text, so it covers as little of the transcript as it can. A `top` measured off the pane then replaces the classes' one: a banner above the
        app moves the header down, and the pill has to move with it. */
     <div
+      ref={bandRef}
       data-testid="card-island"
       data-conversation-id={target.conversationId}
-      style={box == null ? undefined : { top: box.top, left: box.left, right: box.right }}
-      className="pointer-events-none fixed inset-x-0 top-[calc(3.5rem+var(--app-banners-h,0px))] z-[15] flex justify-center px-3 max-md:justify-end md:px-4"
+      style={
+        box == null ? undefined : { top: box.top - ISLAND_GAP_PX, left: box.left, right: box.right }
+      }
+      className={cn(
+        'pointer-events-none fixed inset-x-0 top-[calc(3.5rem+var(--app-banners-h,0px))] z-[15] flex justify-center px-3 max-md:justify-end md:px-4',
+        /* On a chat pane the pill sits in a band of the header's ground: the transcript scrolls
+           under the band, not visibly under the pill. */
+        box != null && 'bg-surface-canvas pt-1',
+      )}
     >
       <div className="border-border-medium bg-surface-secondary text-text-primary pointer-events-auto flex w-auto max-w-full min-w-0 items-center gap-1.5 rounded-full border py-1.5 ps-3 pe-1.5 text-sm shadow-md">
         <button

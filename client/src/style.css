@@ -1469,6 +1469,12 @@ html {
 /* Auto-height reveals over a grid (rows 0fr to 1fr) share the resize tween with
  * `Collapse`, `SignIn`, `MCPToolItem` and `McpSection`; pair with
  * `motion-reduce:transition-none`. */
+/* The transcript starts under the chat header (3.5rem) and under the card island's band, whose
+   height the island publishes while it is on a chat pane. */
+@utility transcript-top {
+  padding-top: calc(3.5rem + var(--card-island-h, 0px));
+}
+
 @utility resize-rows {
   transition-property: grid-template-rows;
   transition-duration: var(--resize-dur);
