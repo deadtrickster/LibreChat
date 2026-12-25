@@ -3,7 +3,10 @@ import type { LetibotSeat } from '~/data-provider/Letibot/rooms';
 import { modelProjects, projectHandle } from '~/data-provider/Letibot/projects';
 import {
   autoBox,
+  canSaveAsProject,
   claudeSeats,
+  projectNameFor,
+  startRequest,
   projectBoxes,
   seatPresence,
   sortProjects,
@@ -105,5 +108,40 @@ test('pickers name a session project/title@box when it has a project', () => {
   expect(projectHandle('sweep@box1', undefined)).toBe('sweep@box1');
   expect(modelProjects([{ model_id: 'a@b', project: 'p' }, { model_id: 'c@d' }] as never)).toEqual({
     'a@b': 'p',
+  });
+});
+
+describe('slice 2 starts', () => {
+  const stroppy = project({
+    name: 'stroppy',
+    folders: { box1: '~/s', box2: '/srv/s' },
+    boxes: [{ box: 'box1', folder: '~/s', path: '/home/u/s', key: 'k', rank: 0 }],
+  });
+
+  it('starts a registered project by name, an auto-project by folder, another folder by path', () => {
+    expect(startRequest(stroppy, 'box2', null)).toEqual({ project: 'stroppy', host: 'box2' });
+    expect(startRequest({ ...stroppy, registered: false }, 'box1', null)).toEqual({
+      folder: '/home/u/s',
+      host: 'box1',
+    });
+    expect(startRequest(stroppy, 'box1', { path: '/tmp/x' })).toEqual({
+      folder: '/tmp/x',
+      host: 'box1',
+    });
+  });
+
+  it('names a folder by its last segment, other characters as -', () => {
+    expect(projectNameFor('/home/u/scratch/new.tool/')).toBe('new-tool');
+    expect(projectNameFor('~/Projects/stroppy-rust')).toBe('stroppy-rust');
+    expect(projectNameFor('~/a b  c')).toBe('a-b-c');
+    expect(projectNameFor('/')).toBe('');
+    expect(projectNameFor('x'.repeat(80))).toHaveLength(64);
+  });
+
+  it('offers a save only for a found folder no registered project holds', () => {
+    expect(canSaveAsProject({ ok: true, project: '', registered: false })).toBe(true);
+    expect(canSaveAsProject({ ok: true, project: 'auto-label', registered: false })).toBe(true);
+    expect(canSaveAsProject({ ok: true, project: 'stroppy', registered: true })).toBe(false);
+    expect(canSaveAsProject({ ok: false, project: '', registered: false })).toBe(false);
   });
 });

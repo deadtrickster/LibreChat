@@ -82,3 +82,45 @@ export function seatPresence(seat: WhoSeat): string {
 
 /** The id the Boards panel opens a seat by: the coordinator's seat id, else the who id. */
 export const seatBoardId = (seat: WhoSeat): string => seat.seat_id || seat.id;
+
+/** A registered project's name: a bare TOML key, as head-api's registry writes it. */
+export const PROJECT_NAME = /^[A-Za-z0-9_-]{1,64}$/;
+
+/** The name "save as project" offers for a folder: its last segment, other characters as `-`. */
+export function projectNameFor(path: string): string {
+  const segment =
+    path
+      .replace(/[\\/]+$/, '')
+      .split(/[\\/]/)
+      .pop() ?? '';
+  return segment
+    .replace(/[^A-Za-z0-9_-]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 64);
+}
+
+/**
+ * What a start sends. A registered project is started by name, so head-api picks the folder on the
+ * box; an auto-project is not in the registry and still names its folder. Another folder is the
+ * path head-api resolved when it checked it.
+ */
+export function startRequest(
+  project: LetibotProject,
+  box: string,
+  other: { path: string } | null,
+): { project: string; host: string } | { folder: string; host: string } {
+  if (other != null) {
+    return { folder: other.path, host: box };
+  }
+  if (project.registered) {
+    return { project: project.name, host: box };
+  }
+  return { folder: startFolder(project, box), host: box };
+}
+
+/** "Save as project" is offered for a checked folder no registered project holds yet. */
+export const canSaveAsProject = (check: {
+  ok: boolean;
+  project: string | null;
+  registered: boolean;
+}) => check.ok && (!check.project || !check.registered);
