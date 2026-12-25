@@ -7,7 +7,7 @@ const chunk = (delta: Record<string, unknown>, finish: string | null = null) => 
   id: 'chatcmpl-letibot',
   object: 'chat.completion.chunk',
   created: 1,
-  model: 'letibot-artifacts@lab2x1',
+  model: 'letibot-artifacts@box1',
   choices: [{ index: 0, delta, finish_reason: finish }],
 });
 
@@ -22,7 +22,7 @@ function makeAgent(baseURL: string) {
     maxContextTokens: 4096,
     recursion_limit: 9,
     model_parameters: {
-      model: 'letibot-artifacts@lab2x1',
+      model: 'letibot-artifacts@box1',
       maxTokens: 64,
       streaming: true,
       apiKey: 'test-key',
