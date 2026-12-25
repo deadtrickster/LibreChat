@@ -628,8 +628,8 @@ export async function lengthenChat(s: Session, id: string, turns: number): Promi
 }
 
 /**
- * The card dock opened to its full card: a phone or a landscape phone starts it folded to one
- * line, and one tap on that line opens it.
+ * The card dock opened to its full card: a card arrives folded to one line unless it answers the
+ * person's own send, and one tap on that line opens it.
  */
 export async function unfoldDock(page: Page, timeout = 30_000) {
   const dock = page.getByTestId('card-dock');

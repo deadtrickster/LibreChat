@@ -1667,22 +1667,15 @@ const FEATURES: Feature[] = [
     layers: chatLayers,
   },
   {
-    // As the dock first draws: folded to one line on a phone and a landscape phone, open elsewhere.
+    // As the dock first draws with no send behind it: folded to one line at every size.
     id: 'dock-default',
     chat: 'line',
     live: true,
     cards: { [DOCK]: THREE_CARDS },
     unfold: false,
     arrange: async (page) => {
-      const short = await page.evaluate(
-        () => window.matchMedia('(max-width: 480px), (max-height: 500px)').matches,
-      );
       await expect(dock(page)).toBeVisible({ timeout: 30_000 });
-      if (short) {
-        await expect(dock(page)).toHaveAttribute('data-collapsed', 'true');
-      } else {
-        await expect(dock(page)).not.toHaveAttribute('data-collapsed', 'true');
-      }
+      await expect(dock(page)).toHaveAttribute('data-collapsed', 'true');
     },
     surface: dock,
     layers: chatLayers,
