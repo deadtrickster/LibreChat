@@ -8424,6 +8424,10 @@ export enum ErrorTypes {
    */
   MODEL_STREAM_STALLED = 'model_stream_stalled',
   /**
+   * Provider finished the stream normally but sent no answer: no text and no tool call
+   */
+  MODEL_EMPTY_RESPONSE = 'model_empty_response',
+  /**
    * An agent model provider failed and the run could not recover.
    */
   UPSTREAM_MODEL_ERROR = 'upstream_model_error',

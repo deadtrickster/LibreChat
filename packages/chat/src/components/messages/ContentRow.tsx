@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 import { useLocalize } from '@librechat/client';
-import { isEphemeralAgentId, isRetiredEndpoint } from 'librechat-data-provider';
+import { ContentTypes } from 'librechat-data-provider';
 import type {
   AgentDisplay,
   TMessage,
@@ -10,8 +10,7 @@ import type {
 } from 'librechat-data-provider';
 import type { ComponentProps, ReactNode } from 'react';
 import type { MessageIconData } from '../../react/messages/host';
-import type { WakeupTask } from '../../core/parts/wakeup';
-import type { TAskFunction } from '../../core';
+import type { StreamProgress } from './Elapsed';
 import { getHeaderPrefixForScreenReader, getMessageAriaLabel } from './labels';
 import { ErrorSourceProvider } from '../../react/messages/error';
 import { parseWakeupMessage } from '../../core/parts/wakeup';
@@ -79,61 +78,33 @@ export type ContentRowProps = {
   notice?: ReactNode;
 };
 
-/** A row drawn outside the chat's context cannot resubmit through `ask`. */
-const noAsk: TAskFunction = () => undefined;
-const noSiblings = (): void => undefined;
-const noEndpointsConfig = () => undefined;
-
-/** A subagent's wake-up row, named and drawn as the subagent; only such a row reads the agents. */
-function SubagentWakeupRow(
-  props: Omit<ComponentProps<typeof WakeupRow>, 'agentsMap'> & { task: WakeupTask },
-): ReactNode {
-  const agentsMap = useMessagesHost().useAgentsMap();
-  return <WakeupRow {...props} agentsMap={agentsMap} />;
+/** A letibot session's turn runs long quiet tool loops and says its own stalls in notices. */
+function isRemoteSession(message: TMessage, conversation: TConversation | null): boolean {
+  return ((message.endpoint ?? conversation?.endpoint ?? '') as string) === 'letibot';
 }
 
-/** Whether a response came from the conversation's own selection: the saved agent the selector
- *  shows, or, with no saved agent, the spec or endpoint and model it runs, under the sender that
- *  selection writes. A turn by another agent, from another spec on the same model, a subagent's
- *  read-only thread (whose header has no selector), side-by-side agent columns and an added
- *  conversation (index > 0) all keep their author. A sender missing on either side, as on a
- *  response still streaming, does not tell the authors apart. */
-function isSelectedAuthor({
-  agent,
-  index,
-  message,
-  conversation,
-  selectedSender,
-  hasParallelContent,
-}: Pick<
-  ContentRowProps,
-  'agent' | 'index' | 'message' | 'conversation' | 'selectedSender' | 'hasParallelContent'
->): boolean {
-  if (message.isCreatedByUser === true || conversation == null) {
-    return false;
+/** How much of a streaming reply has arrived, and whether a tool call is still running. */
+export function streamProgress(message: TMessage): StreamProgress {
+  const parts = message.content ?? [];
+  let size = (message.text ?? '').length;
+  for (const part of parts) {
+    if (part == null) {
+      continue;
+    }
+    const value =
+      (part as { text?: unknown; think?: unknown }).text ?? (part as { think?: unknown }).think;
+    const text =
+      typeof value === 'string' ? value : (value as { value?: unknown } | undefined)?.value;
+    size += typeof text === 'string' ? text.length : 1;
   }
-  if (
-    conversation.subagentThread != null ||
-    isRetiredEndpoint(conversation.endpoint) ||
-    isRetiredEndpoint(conversation.endpointType)
-  ) {
-    return false;
-  }
-  if (agent != null) {
-    return agent.id === conversation.agent_id;
-  }
-  /** A spec or endpoint turn runs as an ephemeral agent, whose id the server saves on the
-   *  conversation; only a saved agent is another author. */
-  if (conversation.agent_id != null && !isEphemeralAgentId(conversation.agent_id)) {
-    return false;
-  }
-  return (
-    index === 0 &&
-    !hasParallelContent &&
-    (message.endpoint ?? conversation.endpoint) === conversation.endpoint &&
-    (message.model ?? conversation.model) === conversation.model &&
-    (!message.sender || !selectedSender || message.sender === selectedSender)
-  );
+  const last = parts[parts.length - 1] as
+    | { type?: string; tool_call?: { output?: unknown; progress?: number } }
+    | undefined;
+  const busy =
+    last?.type === ContentTypes.TOOL_CALL &&
+    last.tool_call?.output == null &&
+    (last.tool_call?.progress ?? 0) < 1;
+  return { hasContent: size > 0, size, busy };
 }
 
 /**
@@ -269,7 +240,45 @@ export default function ContentRow({
   }
 
   return (
-    <MessageRow {...rowProps}>
+    <MessageRow
+      message={message}
+      id={message.messageId}
+      icon={author.icon}
+      label={author.label}
+      hoverLabel={getHeaderHoverLabel(
+        hasConfiguredSender,
+        agent?.model,
+        assistant?.model,
+        message.model,
+        conversation?.model,
+      )}
+      authorHidden={authorHidden}
+      timestamp={message.createdAt ?? message.clientTimestamp}
+      ariaLabel={getMessageAriaLabel(message, localize)}
+      headerPrefix={getHeaderPrefixForScreenReader(message, localize)}
+      isCreatedByUser={isCreatedByUser}
+      hasParallelContent={hasParallelContent}
+      fullWidth={fullWidth}
+      isEditing={edit}
+      footer={
+        <MessageFooter
+          index={index}
+          isSubmitting={isSubmitting}
+          isLatestMessage={isLatestMessage}
+          isCreatedByUser={message.isCreatedByUser}
+          isUserSide={isCreatedByUser}
+          siblingIdx={siblingIdx}
+          siblingCount={siblingCount}
+          setSiblingIdx={setSiblingIdx}
+          toolbar={toolbar}
+          progress={
+            isSubmitting && isLatestMessage && !isRemoteSession(message, conversation)
+              ? streamProgress(message)
+              : undefined
+          }
+        />
+      }
+    >
       <AuthorContext.Provider value={author}>
         <ErrorSourceProvider message={message}>
           {body ??

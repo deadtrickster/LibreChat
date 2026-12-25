@@ -106,7 +106,7 @@ async function failedNativeChat(s: Session): Promise<string> {
   const id = conversationId(s.page);
   await expect(
     messageBodies(s.page)
-      .filter({ hasText: /Dead could not be reached/ })
+      .filter({ hasText: /Cannot reach Dead right now/ })
       .first(),
   ).toBeVisible({ timeout: 30_000 });
   return id;
@@ -123,7 +123,7 @@ test('a native failure and a remote failed turn are the same box', async ({
   await failedNativeChat(alex);
   const native = inlineNotices(alex.page).last();
   await expect(native).toHaveAttribute('data-level', 'error');
-  await expect(native).toContainText('Dead could not be reached');
+  await expect(native).toContainText('Cannot reach Dead right now');
   await shoot(alex.page, testInfo, 'shared-notice-native');
 
   const sam = await open(browser, 'sam');

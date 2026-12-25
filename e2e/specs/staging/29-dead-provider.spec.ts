@@ -93,7 +93,7 @@ async function failOnBroke(s: Session, text: string) {
   await pick(s.page, 'Broke', 'broke-402');
   await send(s.page, text);
   await s.page.waitForURL(/\/c\/(?!new)[^/?#]+/, { timeout: 60_000 });
-  await expectMessage(s.page, /Broke is out of balance \(status 402\)/);
+  await expectMessage(s.page, /Broke cannot answer right now: its account has run out of credit/);
   return conversationId(s.page);
 }
 
@@ -160,7 +160,7 @@ test('a turn a dead provider fails offers the fallback, and one row says the cha
   await expect(selector(sam.page)).toContainText(FALLBACK);
   await expect(fallbackRows(sam.page)).toHaveCount(1);
   await expect(button).toHaveCount(0);
-  await expect(messageBodies(sam.page).filter({ hasText: 'is out of balance' })).toHaveCount(1);
+  await expect(messageBodies(sam.page).filter({ hasText: 'has run out of credit' })).toHaveCount(1);
   await expectAlive(sam);
   await close(sam);
 });
@@ -280,7 +280,7 @@ test('a provider that answers again is let back in, by an administrator and on i
   await setBrokeHealthy(false);
   await openChat(sam, id);
   await send(sam.page, 'still out');
-  await expectMessage(sam.page, /Broke is out of balance \(status 402\)/);
+  await expectMessage(sam.page, /Broke cannot answer right now: its account has run out of credit/);
   await expect
     .poll(() => availabilityOf(sam.api, 'Broke'))
     .toMatchObject({ unavailable: true, reason: 'out_of_balance' });

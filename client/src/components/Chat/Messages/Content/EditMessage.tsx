@@ -228,6 +228,10 @@ const EditMessage = ({
     if (filesRemoved) {
       return localize('com_ui_edit_files_removed');
     }
+    /** Save and Rerun differ in what happens to the answer below; say which does what. */
+    if (isUserTurn && canRerun) {
+      return localize('com_ui_edit_save_rerun_hint');
+    }
     if (isDirty) {
       return localize(
         isUserTurn || !canRerun ? 'com_ui_unsaved_changes' : 'com_ui_rerun_discards_changes',

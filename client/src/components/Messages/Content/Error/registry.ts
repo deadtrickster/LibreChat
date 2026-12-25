@@ -29,6 +29,7 @@ export const errorCopy: Record<string, TranslationKeys> = {
   [ErrorTypes.STREAM_EXPIRED]: 'com_error_stream_expired',
   [ErrorTypes.MODEL_STREAM_CLOSED]: 'com_error_model_stream_closed',
   [ErrorTypes.MODEL_STREAM_STALLED]: 'com_error_model_stream_stalled',
+  [ErrorTypes.MODEL_EMPTY_RESPONSE]: 'com_error_model_empty_response',
   [ErrorTypes.COMPACTION_FAILED]: 'com_error_compaction_failed',
   [ErrorTypes.AUTH_FAILED]: 'com_error_auth_failed',
   [ErrorTypes.AUTH_RATE_LIMITED]: 'com_error_auth_rate_limited',

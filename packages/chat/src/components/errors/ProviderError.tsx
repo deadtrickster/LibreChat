@@ -57,7 +57,7 @@ function readProviderError(json: ErrorPayload | undefined): string | undefined {
 /** Renders provider-produced failures with identity-aware copy and readable provider details. */
 export default function ProviderError({ json, message }: ErrorRendererProps): ReactNode {
   const localize = useLocalize();
-  const { provider, model } = useErrorEndpoint(message);
+  const { provider, model, userProvidesCredentials } = useErrorEndpoint(message);
   const errorKey = readString(json, 'code') ?? readString(json, 'type');
 
   if (errorKey === ErrorTypes.REFUSAL) {
@@ -94,12 +94,14 @@ export default function ProviderError({ json, message }: ErrorRendererProps): Re
       [readProviderError(json), readString(json, 'message'), readString(json, 'info')]
         .filter((value): value is string => value != null)
         .join('\n\n') || undefined;
-    return detail == null
-      ? headline
-      : withHeadline(headline, {
-          label: localize('com_error_details_provider'),
-          value: detail,
-        });
+    return (
+      <ErrorWithDetail
+        headline={headline}
+        detail={detail}
+        label={localize('com_error_details_provider')}
+        userProvidesCredentials={userProvidesCredentials}
+      />
+    );
   }
 
   /**
@@ -115,6 +117,7 @@ export default function ProviderError({ json, message }: ErrorRendererProps): Re
         headline={localize(classifiedKey)}
         detail={readString(json, 'info')}
         label={localize('com_error_details_provider')}
+        userProvidesCredentials={userProvidesCredentials}
       />
     );
   }
@@ -131,7 +134,7 @@ export default function ProviderError({ json, message }: ErrorRendererProps): Re
 /** Fallback for provider prose and payloads whose error code has no localized renderer. */
 export function UnclassifiedError({ json, text, message }: UnclassifiedErrorProps): ReactNode {
   const localize = useLocalize();
-  const { provider } = useErrorEndpoint(message);
+  const { provider, userProvidesCredentials } = useErrorEndpoint(message);
   const jsonString = extractJson(text);
   const payloadProse =
     readProviderError(json) ?? readString(json, 'message') ?? readString(json, 'info');
@@ -156,6 +159,7 @@ export function UnclassifiedError({ json, text, message }: UnclassifiedErrorProp
         headline={localize('com_error_attachment_limit')}
         detail={prose}
         label={localize('com_error_details_attachment')}
+        forEveryone
       />
     );
   }
@@ -171,6 +175,7 @@ export function UnclassifiedError({ json, text, message }: UnclassifiedErrorProp
       headline={headline}
       detail={prose}
       label={localize('com_error_details_provider')}
+      userProvidesCredentials={userProvidesCredentials}
     />
   );
 }

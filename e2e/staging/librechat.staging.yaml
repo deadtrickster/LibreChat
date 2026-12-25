@@ -152,6 +152,17 @@ endpoints:
       titleConvo: false
       addParams: { maxRetries: 0 }
       modelDisplayLabel: 'Broke'
+    # A provider that fails in flight: a cut, empty, stalled or silent stream, HTML, too long.
+    - name: 'Flaky'
+      apiKey: 'staging'
+      baseURL: 'http://mock:8000/flaky/v1'
+      models:
+        default:
+          ['flaky-cut', 'flaky-empty', 'flaky-stall', 'flaky-hang', 'flaky-502-html', 'flaky-504', 'flaky-context']
+        fetch: false
+      titleConvo: false
+      addParams: { maxRetries: 0 }
+      modelDisplayLabel: 'Flaky'
     # An endpoint whose server is down: the connection is refused.
     - name: 'Dead'
       apiKey: 'staging'

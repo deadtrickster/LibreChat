@@ -12,8 +12,9 @@ export default function LanguageSTTDropdown() {
   const [languageSTT, setLanguageSTT] = useRecoilState<string>(store.languageSTT);
   const speechToText = useRecoilValue(store.speechToText);
 
+  /** The stored default is '', which the engine reads as "detect it": the list says so. */
   const languageOptions = [
-    { value: AUTO, label: localize('com_nav_language_auto') },
+    { value: '', label: localize('com_nav_lang_auto') },
     { value: 'af', label: 'Afrikaans' },
     { value: 'eu', label: 'Basque' },
     { value: 'bg', label: 'Bulgarian' },
