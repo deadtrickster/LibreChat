@@ -61,11 +61,11 @@ test('at every width the island sits under the chat header, not over it', async 
   expect(topPx(classes, true)).toBeUndefined();
 });
 
-test('the narrow island is one full-width line with an ellipsis, and the desktop pill is as wide as its text', async () => {
+test('the pill is as wide as its text at every width, one line with an ellipsis when that is too wide', async () => {
   renderIsland();
   const island = await screen.findByTestId('card-island');
   const pill = island.firstElementChild as HTMLElement;
-  expect(pill).toHaveClass('w-full', 'md:w-auto');
+  expect(pill).toHaveClass('w-auto', 'max-w-full');
 
   const open = screen.getByTestId('card-island-open');
   expect(open).toHaveClass('min-w-0');
@@ -75,10 +75,10 @@ test('the narrow island is one full-width line with an ellipsis, and the desktop
   expect(screen.getByTestId('card-island-dismiss')).toHaveClass('shrink-0');
 });
 
-test('the wide layout keeps the centred pill of the desktop', async () => {
+test('the pill is centred', async () => {
   renderIsland();
   const island = await screen.findByTestId('card-island');
-  expect(island).toHaveClass('md:justify-center', 'fixed', 'pointer-events-none');
+  expect(island).toHaveClass('justify-center', 'fixed', 'pointer-events-none');
   expect(island.firstElementChild).toHaveClass('pointer-events-auto', 'rounded-full');
 });
 
@@ -123,10 +123,9 @@ test('a banner above the app carries the island down under the header, not over 
     const island = await screen.findByTestId('card-island');
     // The old fixed `top` of 56px left the pill over the header's title at 44..96.
     expect(island.style.top).toBe('100px');
-    // The pill keeps the viewport's centre, as at every width: it spans the window and no more.
-    expect(island).toHaveClass('inset-x-0', 'md:justify-center');
-    expect(island.style.left).toBe('');
-    expect(island.style.right).toBe('');
+    // The pill is centred on the pane, not the window: a side panel beside the chat is not crossed.
+    expect(island.style.left).toBe('338px');
+    expect(island.style.right).toBe(`${window.innerWidth - 844}px`);
   } finally {
     clean();
   }
