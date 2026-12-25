@@ -5,6 +5,8 @@
 import { ContentTypes } from 'librechat-data-provider';
 import { isTranscriptNote } from '@librechat/chat/components';
 import type { NoticePayload, TMessageContentParts } from 'librechat-data-provider';
+import type { LetibotAnnouncement } from '~/data-provider/Letibot/banners';
+import { repeatsAnnouncement } from '~/components/Letibot/bannerModel';
 import { backgroundRuns, textKind } from './background';
 import type { BackgroundItem, BackgroundKind } from './background';
 
@@ -79,4 +81,16 @@ export function runFollows(
     return 'prose';
   }
   return afterNote ? 'note' : undefined;
+}
+
+/** A room line relaying a pinned announcement: the banner at the top is its one copy. */
+export function relaysAnnouncement(
+  part: TMessageContentParts | null | undefined,
+  announced: readonly LetibotAnnouncement[],
+): boolean {
+  if (part?.type !== ContentTypes.NOTICE) {
+    return false;
+  }
+  const notice = part[ContentTypes.NOTICE];
+  return notice?.kind === 'room' && repeatsAnnouncement(notice.text, announced);
 }

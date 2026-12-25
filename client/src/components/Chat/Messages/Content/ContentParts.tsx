@@ -1,6 +1,54 @@
-import { ContentParts as ChatContentParts } from '@librechat/chat/components';
-import type { ContentPartsProps, ContentPartsSlots } from '@librechat/chat/components';
-import { useSubagentAttachmentCallsQueries } from '~/data-provider';
+import { memo, useRef, useMemo, useEffect, useCallback, useContext, Fragment } from 'react';
+import { useAtomValue, useStore } from 'jotai';
+import { Constants, ContentTypes, Tools } from 'librechat-data-provider';
+import { PendingSkillCall, Container } from '@librechat/chat/components';
+import {
+  hasParallelLanes,
+  parallelLaneGroups,
+  hasPendingApprovalInPart,
+  groupActivityPhases,
+  lastCursorContentIdx,
+  getActivityLabelText,
+} from '@librechat/chat';
+import {
+  ReasoningDisclosureContext,
+  reasoningDisclosure,
+  ToolDisclosureContext,
+  ToolDisclosureKeyContext,
+  SoleToolContext,
+  assignNestedAttachments,
+  useLiveSubagentToolCalls,
+  SubagentAttachmentsContext,
+  selectExactlyNestedAttachments,
+  selectUnclaimedAttachments,
+} from '@librechat/chat/react';
+import type {
+  SubagentAttachmentFile,
+  TMessageContentParts,
+  SearchResultData,
+  TAttachment,
+  Agents,
+} from 'librechat-data-provider';
+import type { ReasoningDisclosures, ToolDisclosures, NestedCall } from '@librechat/chat/react';
+import type { ActivityPhaseSegment } from '@librechat/chat';
+import type { ReactNode, ReactElement } from 'react';
+import type { ToolCallGroupExpansionState } from './ToolCallGroup';
+import type { MCPAppResourceOccurrence } from '~/utils/mcpApps';
+import {
+  mapAttachments,
+  getPartKeyIndex,
+  attachmentRenderKey,
+  buildAttachmentsByName,
+  filterAttachmentsForPart,
+  groupSequentialToolCalls,
+} from '~/utils';
+import WorkspaceChanges, { partitionWorkspaceChanges } from './Parts/WorkspaceChanges';
+import { MCPAppSuppressionContext, MCPAppViews } from '~/components/MCPUIResource';
+import { useStoredSubagentHints } from '~/components/Chat/Subagents/attachments';
+import { ParallelContentRenderer, type PartWithIndex } from './ParallelContent';
+import { isPreviewedToolCallPart, PreviewedToolCallPart } from './hydration';
+import { MediaContext, MessageContext, SearchContext } from '~/Providers';
+import MemoryArtifacts, { hasMemoryArtifacts } from './MemoryArtifacts';
 import { useMCPAppsPolicy } from '~/Providers/MCPAppsPolicyContext';
 import { MCPAppViews } from '~/components/MCPUIResource';
 import WorkspaceChanges from './Parts/WorkspaceChanges';
@@ -8,11 +56,18 @@ import EditContentParts from './EditContentParts';
 import Sources from '~/components/Web/Sources';
 import ToolCallGroup from './ToolCallGroup';
 import BackgroundGroup from './BackgroundGroup';
-import { backgroundItems, backgroundPartRuns, isNoteLine, runFollows } from './backgroundParts';
+import {
+  backgroundItems,
+  backgroundPartRuns,
+  isNoteLine,
+  relaysAnnouncement,
+  runFollows,
+} from './backgroundParts';
 import { FileDiffRevealProvider } from './Parts/FileDiff';
 import { SelectionEditEchoes } from '~/selection/SelectionEditEcho';
 import { ImageEditCards } from '~/selection/image/ImageEditCard';
 import { blocksLiveFold } from './live';
+import { letibotAnnouncementsAtom } from '~/components/Letibot/state';
 import Part from './Part';
 
 /** An empty TEXT part — the placeholder some endpoints seed in
@@ -426,6 +481,7 @@ const ContentPartsBody = memo(function ContentPartsBody({
   toolGroupOccurrenceByIndex,
   toolCallStepOwnersById,
 }: ContentPartsProps & { resumeAuthors: ReadonlyMap<number, string | undefined> }) {
+  const announced = useAtomValue(letibotAnnouncementsAtom);
   const { inlineAttachments, workspaceChanges } = useMemo(
     () =>
       workspaceAttachmentsPartitioned
@@ -888,7 +944,14 @@ const ContentPartsBody = memo(function ContentPartsBody({
   const relativeLastContentIdx = lastCursorContentIdx(safeContent);
   const lastContentIdx = relativeLastContentIdx < 0 ? -1 : absoluteIndexAt(relativeLastContentIdx);
 
-  const renderGroups = (groups: ReturnType<typeof groupParts>, lastContentIdx: number) => {
+  const renderGroups = (allGroups: ReturnType<typeof groupParts>, lastContentIdx: number) => {
+    /* A room line relaying the pinned announcement: the banner at the top is its one copy. */
+    const groups =
+      announced.length === 0
+        ? allGroups
+        : allGroups.filter(
+            (group) => group.type !== 'single' || !relaysAnnouncement(group.part.part, announced),
+          );
     let lastProseIndex = -1;
     for (const group of groups) {
       if (group.type === 'single' && group.part.part.type === ContentTypes.TEXT) {

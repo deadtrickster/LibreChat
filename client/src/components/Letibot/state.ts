@@ -1,5 +1,6 @@
 import { atom } from 'jotai';
 import type { LetibotOpenCards } from 'librechat-data-provider';
+import type { LetibotAnnouncement } from '~/data-provider/Letibot/banners';
 
 /**
  * The user's open cards, kept current by `LetibotCardsLayer` (the one query, the event stream, the
@@ -29,6 +30,10 @@ export const letibotNoticeArrivedAtom = atom<LetibotNoticeArrival | null>(null);
 
 /** The sentence the pinned notice shows now, so the status bar under it does not say it twice. */
 export const letibotPinnedNoticeAtom = atom<string>('');
+
+/** The room announcements the top banner shows, so a relayed copy of one is not drawn again. */
+export const letibotAnnouncementsAtom = atom<LetibotAnnouncement[]>([]);
+
 /** The key of one session's mode choice. */
 export const letibotModeKey = (endpoint: string, model: string): string => `${endpoint}/${model}`;
 
