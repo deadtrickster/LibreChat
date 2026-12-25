@@ -371,7 +371,7 @@ test.beforeAll(async ({ browser }) => {
 
   for (const [key, entry] of Object.entries(GOLDENS) as [keyof Seats, Golden][]) {
     await reset(mock);
-    made[key] = await letibotChat(s, `diff ${key} e2e`, entry.marker, '```letibot-files');
+    made[key] = await letibotChat(s, `diff ${key} e2e`, entry.marker, '"type":"changed_files"');
   }
 
   // The default reply carries the mock's tool fence: here one that changed two files, one of them

@@ -160,7 +160,8 @@ test('Stop on a slow letibot turn asks head-api to interrupt it, and the reply e
         .toEqual([expect.objectContaining({ model: SESSION, interrupting: true })]);
       stopped += 1;
       await expect
-        .poll(() => repliesWith(alex, id, '_Stopped._'), { timeout: 30_000 })
+        // The marker is the stopped notice part the read hands over, never the raw line.
+        .poll(() => repliesWith(alex, id, '"kind":"stopped"'), { timeout: 30_000 })
         .toBe(stopped);
       await expect(messageBodies(alex.page).filter({ hasText: 'Stopped' })).toHaveCount(stopped);
       await expect(alex.page.getByTestId('stop-generation-button')).toHaveCount(0);
