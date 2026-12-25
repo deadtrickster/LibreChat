@@ -628,6 +628,29 @@ async function otherFolder(page: Page, folder: string) {
   return form;
 }
 
+/**
+ * A project page names its project at every size, the phone drawer's header carries no brand mark
+ * beside the panel switcher, and on a desktop the panel opens wide enough to read as a page.
+ */
+async function expectProjectsChrome(page: Page, rowId: string, width: number) {
+  const panel = projectsPanel(page);
+  if (rowId !== 'projects-list') {
+    await expect(panel.getByRole('heading', { name: 'stroppy', exact: true })).toBeVisible();
+  }
+  if (width <= 768) {
+    await expect(page.getByTestId('nav-brand-mark').filter({ visible: true })).toHaveCount(0);
+    return;
+  }
+  /* The aside is at least min(560px, 40% of the viewport); the rail takes its 52px of that and the
+     panel's border a few more. Polled: the aside animates its width when the panel opens. */
+  const floor = Math.min(560, width * 0.4) - 52 - 12;
+  await expect
+    .poll(async () => (await panel.boundingBox())?.width ?? 0, {
+      message: `projects panel width at ${width}`,
+    })
+    .toBeGreaterThanOrEqual(floor);
+}
+
 for (const [width, height] of VIEWPORTS) {
   test.describe(`reflow ${width}x${height}`, () => {
     for (const row of ROWS) {
@@ -647,6 +670,7 @@ for (const [width, height] of VIEWPORTS) {
             );
             await alex.page.goto('/c/new');
             await row.arrange(alex.page);
+            await expectProjectsChrome(alex.page, row.id, width);
             await shoot(alex.page, row.id, row.id, testInfo);
             await checkReflow(alex.page, {
               feature: row.id,
