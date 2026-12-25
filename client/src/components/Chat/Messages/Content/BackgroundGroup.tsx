@@ -24,7 +24,15 @@ const KIND_WORD: Readonly<Record<string, string>> = {
  */
 export type { Note as BackgroundNoteProps };
 
-export default function BackgroundGroup({ items }: { items: Item[] }) {
+export default function BackgroundGroup({
+  items,
+  after,
+}: {
+  items: Item[];
+  /** What the run follows. The parts sit in a flex column, where margins do not collapse: the
+   *  gap is kept to what one block of text would show. */
+  after?: 'prose' | 'note';
+}) {
   const localize = useLocalize();
   const [open, setOpen] = useState(false);
   const rows: BackgroundRow<Note>[] = backgroundRows(items);
@@ -37,7 +45,11 @@ export default function BackgroundGroup({ items }: { items: Item[] }) {
 
   return (
     <div
-      className="not-prose text-text-secondary my-1.5 w-full min-w-0 text-xs"
+      className={cn(
+        'not-prose text-text-secondary my-1.5 w-full min-w-0 text-xs',
+        after === 'prose' && 'mt-0',
+        after === 'note' && 'mt-1',
+      )}
       data-testid="background-group"
       data-open={open ? 'true' : 'false'}
     >

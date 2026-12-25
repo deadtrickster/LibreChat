@@ -57,6 +57,8 @@ import { EmptyText, AgentUpdate } from './Parts';
 import ApprovalProvider from './ApprovalContext';
 import Sources from '~/components/Web/Sources';
 import ToolCallGroup from './ToolCallGroup';
+import BackgroundGroup from './BackgroundGroup';
+import { backgroundItems, backgroundPartRuns, isNoteLine, runFollows } from './backgroundParts';
 import { FileDiffRevealProvider } from './Parts/FileDiff';
 import { SelectionEditEchoes } from '~/selection/SelectionEditEcho';
 import { ImageEditCards } from '~/selection/image/ImageEditCard';
@@ -965,7 +967,18 @@ const ContentPartsBody = memo(function ContentPartsBody({
         lastProseIndex = Math.max(lastProseIndex, group.part.idx);
       }
     }
-    return groups.flatMap((group) => {
+    /* Runs of background turns (harness notes and the no-op answers to them) fold into one
+       line; a tool group or a real reply ends a run. */
+    const singles = groups.map((group) => (group.type === 'single' ? group.part.part : null));
+    const runAt = backgroundPartRuns(singles);
+    let skipTo = -1;
+    /* The parts sit in a flex column, where margins add up; a note line after a note line or a
+       folded run takes back what a block of text would have collapsed, as the TUI's lines sit. */
+    let afterNote = false;
+    return groups.flatMap((group, groupIndex) => {
+      if (groupIndex <= skipTo) {
+        return [];
+      }
       const first = group.type === 'single' ? group.part : group.parts[0];
       const firstIdx = first?.idx ?? -1;
       const nodes: ReactElement[] = [];
@@ -976,11 +989,36 @@ const ContentPartsBody = memo(function ContentPartsBody({
       if (attribution != null) {
         nodes.push(attribution);
       }
-      if (group.type === 'single') {
-        const { part, idx } = group.part;
-        nodes.push(renderPart(part, idx, idx === lastContentIdx));
+      const runEnd = runAt.get(groupIndex);
+      if (runEnd != null) {
+        skipTo = runEnd;
+        nodes.push(
+          <BackgroundGroup
+            key={`background-${messageId}-${firstIdx}`}
+            items={backgroundItems(singles.slice(groupIndex, runEnd + 1))}
+            after={runFollows(singles[groupIndex - 1], afterNote)}
+          />,
+        );
+        afterNote = true;
         return nodes;
       }
+      if (group.type === 'single') {
+        const { part, idx } = group.part;
+        const node = renderPart(part, idx, idx === lastContentIdx);
+        const noteLine = isNoteLine(part);
+        nodes.push(
+          noteLine && afterNote ? (
+            <div key={`note-${messageId}-${idx}`} className="-mt-0.5 min-w-0">
+              {node}
+            </div>
+          ) : (
+            node
+          ),
+        );
+        afterNote = noteLine;
+        return nodes;
+      }
+      afterNote = false;
       const { groupId } = group;
       nodes.push(
         <ToolCallGroup
