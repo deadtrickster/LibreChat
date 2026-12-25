@@ -291,7 +291,7 @@ const count = (value: unknown): number => {
   return parsed ?? 0;
 };
 
-function parseRoom(value: unknown): LetibotRoom | null {
+export function parseRoom(value: unknown): LetibotRoom | null {
   if (typeof value !== 'object' || value === null) {
     return null;
   }
@@ -319,7 +319,7 @@ function parseRoom(value: unknown): LetibotRoom | null {
   return room;
 }
 
-function parseSeat(value: unknown): LetibotRoomSeat | null {
+export function parseRoomSeat(value: unknown): LetibotRoomSeat | null {
   if (typeof value !== 'object' || value === null) {
     return null;
   }
@@ -535,7 +535,7 @@ export async function fetchLetibotRoomWho(
   }
   const data = answer.data as { you?: unknown; seats?: unknown } | null;
   const seats = Array.isArray(data?.seats)
-    ? data.seats.map(parseSeat).filter((seat): seat is LetibotRoomSeat => seat !== null)
+    ? data.seats.map(parseRoomSeat).filter((seat): seat is LetibotRoomSeat => seat !== null)
     : [];
   return { ok: true, you: isPresent(data?.you) ? (data?.you as string) : '', seats };
 }

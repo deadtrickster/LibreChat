@@ -307,7 +307,7 @@ function needText(need: Record<string, unknown>): string {
   return '';
 }
 
-function parseTodo(value: unknown): LetibotSeatTodo | null {
+export function parseTodo(value: unknown): LetibotSeatTodo | null {
   if (typeof value !== 'object' || value === null) {
     return null;
   }

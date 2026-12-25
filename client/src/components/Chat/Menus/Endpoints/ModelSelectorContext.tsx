@@ -20,6 +20,8 @@ import { useCatalogReady } from '~/hooks/useCatalogWarmup';
 import useModelSpecs from '~/hooks/Agents/specs';
 import { conversationForSelector } from '~/hooks/Endpoint/useSelectorEffects';
 import { filterItems } from './utils';
+import useLetibotEndpoint from '~/hooks/Letibot/useLetibotEndpoint';
+import { useLetibotModelProjects } from '~/data-provider/Letibot/projects';
 
 type ModelSelectorContextType = {
   // State
@@ -32,8 +34,8 @@ type ModelSelectorContextType = {
   mappedEndpoints: Endpoint[];
   agentsMap: t.TAgentsMap | undefined;
   endpointsConfig: t.TEndpointsConfig;
-  /** Read once here, for the rows whose descriptions say `{{user.name}}`. */
-  viewerName?: string;
+  /** The letibot endpoint and each of its session models' project, for `project/title@box`. */
+  letibotProjects: { endpoint: string; byModel: Record<string, string> };
 
   // Functions
   endpointRequiresUserKey: (endpoint: string) => boolean;
@@ -66,7 +68,13 @@ export function ModelSelectorProvider({ children, startupConfig }: ModelSelector
   const agentsReady = useCatalogReady('agents');
   const agentsMap = useAgentsMapContext();
   const { data: endpointsConfig } = useGetEndpointsQuery();
-  const { endpoint, model, spec, agent_id, getConversation, newConversation, only, onSelectModel } =
+  const letibotEndpoint = useLetibotEndpoint();
+  const { data: letibotByModel } = useLetibotModelProjects(letibotEndpoint);
+  const letibotProjects = useMemo(
+    () => ({ endpoint: letibotEndpoint, byModel: letibotByModel ?? {} }),
+    [letibotEndpoint, letibotByModel],
+  );
+  const { endpoint, model, spec, agent_id, assistant_id, getConversation, newConversation } =
     useModelSelectorChatContext();
   const localize = useLocalize();
   const viewerName = useAuthContext().user?.name;
@@ -294,7 +302,7 @@ export function ModelSelectorProvider({ children, startupConfig }: ModelSelector
       modelSpecs,
       mappedEndpoints,
       endpointsConfig,
-      viewerName,
+      letibotProjects,
       handleSelectSpec,
       handleSelectModel,
       setSelectedValues,
@@ -313,7 +321,7 @@ export function ModelSelectorProvider({ children, startupConfig }: ModelSelector
       modelSpecs,
       mappedEndpoints,
       endpointsConfig,
-      viewerName,
+      letibotProjects,
       handleSelectSpec,
       handleSelectModel,
       setSelectedValues,

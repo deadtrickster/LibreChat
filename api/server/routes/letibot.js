@@ -38,6 +38,9 @@ const {
   fetchLetibotCards,
   fetchLetibotSessions,
   wakeLetibotSession,
+  startLetibotSession,
+  fetchLetibotProjects,
+  fetchLetibotProject,
   answerLetibotCard,
   interruptLetibotSession,
   recoverLetibotReply,
@@ -993,6 +996,28 @@ router.get('/sessions', requireJwtAuth, configMiddleware, async (req, res) => {
 });
 
 /**
+ * Open a new session in a folder on a host. head-api answers 201 with the live row; its refusals
+ * (`unknown_folder`, `unknown_host`, `start_failed`, `not_owner`) pass through by code.
+ */
+router.post('/sessions', requireJwtAuth, configMiddleware, async (req, res) => {
+  const body = req.body ?? {};
+  const result = await startLetibotSession(letibotDeps(), {
+    appConfig: req.config,
+    userId: req.user.id,
+    endpoint: typeof body.endpoint === 'string' ? body.endpoint.trim() : '',
+    folder: body.folder,
+    host: body.host,
+    model: body.model,
+    mode: body.mode,
+    prompt: body.prompt,
+  });
+  if (!result.ok) {
+    return headFailure(res, result);
+  }
+  return res.status(201).json({ session: result.session });
+});
+
+/**
  * Wake one stored session: head-api answers the row it made live. Its 403/404/409 pass through by
  * code (`not_owner`, `not_in_store`, `held_elsewhere`) so the panel can say which one it met.
  */
@@ -1410,6 +1435,24 @@ router.get('/rooms/events', requireJwtAuth, configMiddleware, async (req, res) =
     return codedFailure(res, opened);
   }
   return forwardHeadEvents(req, res, opened.response, abort, 'room stream ended early');
+});
+
+/*
+ * Projects, for an owner's chat only: every project head-api knows and one project with its
+ * sessions, seats, rooms and board rows. `not_owner` and an older head's 404 pass through by code,
+ * and the client hides the area for either.
+ */
+router.get('/projects', requireJwtAuth, configMiddleware, async (req, res) => {
+  const result = await fetchLetibotProjects(letibotDeps(), roomRequest(req));
+  return result.ok ? res.json({ projects: result.projects }) : codedFailure(res, result);
+});
+
+router.get('/projects/:name', requireJwtAuth, configMiddleware, async (req, res) => {
+  const result = await fetchLetibotProject(letibotDeps(), {
+    ...roomRequest(req),
+    name: req.params.name,
+  });
+  return result.ok ? res.json({ project: result.project }) : codedFailure(res, result);
 });
 
 /*

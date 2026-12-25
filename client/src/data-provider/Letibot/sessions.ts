@@ -19,6 +19,8 @@ export type LetibotSession = {
   remote_control: boolean;
   last_activity_ms: number;
   open_cards: number;
+  /** The session's project: a registry name or its folder's label. Newer heads only. */
+  project?: string;
 };
 
 export type LetibotSessionsResponse = { sessions: LetibotSession[] };

@@ -7,6 +7,7 @@ import { MorphIcon, useImageLoad } from '@librechat/client';
 import type { Endpoint } from '~/common';
 import { resolveProviderIcon, resolveFallbackProvider } from '~/hooks/Endpoint/useProviderIcon';
 import { createEndpointIcon } from '~/hooks/Endpoint/useEndpoints';
+import { projectHandle } from '~/data-provider/Letibot/projects';
 import { useModelSelectorContext } from '../ModelSelectorContext';
 import OverflowTooltip from '~/components/ui/OverflowTooltip';
 import { CustomMenuItem as MenuItem } from '../CustomMenu';
@@ -42,7 +43,8 @@ function EndpointModelItemComponent({
   setSize,
 }: EndpointModelItemProps) {
   const localize = useLocalize();
-  const { handleSelectModel, selectedValues, endpointsConfig } = useModelSelectorContext();
+  const { handleSelectModel, selectedValues, endpointsConfig, letibotProjects } =
+    useModelSelectorContext();
   const {
     endpoint: selectedEndpoint,
     model: selectedModel,
@@ -54,7 +56,20 @@ function EndpointModelItemComponent({
   const { ref: itemRef, isActive } = useActiveItem<HTMLDivElement>();
 
   const avatarUrl = endpoint?.modelIcons?.[modelId ?? ''] || null;
-  const modelName = getModelName(endpoint, modelId) ?? modelId;
+
+  // Use custom names if available
+  if (endpoint && modelId && isAgentsEndpoint(endpoint.value) && endpoint.agentNames?.[modelId]) {
+    modelName = endpoint.agentNames[modelId];
+  } else if (
+    endpoint &&
+    modelId &&
+    isAssistantsEndpoint(endpoint.value) &&
+    endpoint.assistantNames?.[modelId]
+  ) {
+    modelName = endpoint.assistantNames[modelId];
+  } else if (modelId && letibotProjects != null && endpoint.value === letibotProjects.endpoint) {
+    modelName = projectHandle(modelId, letibotProjects.byModel[modelId]);
+  }
 
   const handleFavoriteClick = (e: React.MouseEvent) => {
     e.stopPropagation();

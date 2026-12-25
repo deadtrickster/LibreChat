@@ -1,7 +1,17 @@
 import { useEffect, useMemo, useRef } from 'react';
 import { useRecoilValue } from 'recoil';
 import { useSetAtom } from 'jotai';
-import { BarChart3, Inbox, MessagesSquare, Drama, Network, Server } from 'lucide-react';
+import {
+  BarChart3,
+  BookOpen,
+  ClipboardList,
+  FolderKanban,
+  Inbox,
+  MessagesSquare,
+  Drama,
+  Network,
+  Server,
+} from 'lucide-react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useUserKeyQuery, usePersonasEnabledQuery } from 'librechat-data-provider/react-query';
 import { getConfigDefaults, getEndpointField } from 'librechat-data-provider';
@@ -18,6 +28,11 @@ import ConversationsSection from '~/components/UnifiedSidebar/ConversationsSecti
 import PersonasSidebarPanel from '~/components/Personas/wiring';
 import LetibotSessionsPanel from '~/components/Letibot/Sessions';
 import LetibotRoomsPanel from '~/components/Letibot/Rooms/Panel';
+import LetibotBoardsPanel from '~/components/Letibot/Boards/Panel';
+import LetibotProjectsPanel from '~/components/Letibot/Projects/Panel';
+import { useLetibotProjectsQuery } from '~/data-provider/Letibot/projects';
+import { useLetibotRoomsQuery, roomRefusal } from '~/data-provider/Letibot/rooms';
+import { useLetibotSeatsQuery, seatRefusal } from '~/data-provider/Letibot/seats';
 import LetibotAttentionPanel from '~/components/Letibot/Attention/Panel';
 import LetibotAttentionIcon from '~/components/Letibot/Attention/Icon';
 import { useLetibotRoomsQuery, roomRefusal } from '~/data-provider/Letibot/rooms';
@@ -235,6 +250,45 @@ export default function useUnifiedSidebarLinks() {
   }
   const letibotRoomsOffered = letibotEndpoint !== '' && letibotRoomsAnswer.current.offered;
   /**
+   * The seats belong to the owner too, and the latch is the same one the rooms area uses: a key
+   * answered `not_owner` gets no area, any other refusal leaves it in place saying so, and a new
+   * head starts the answer over rather than carrying the last one.
+   */
+  const letibotSeats = useLetibotSeatsQuery(letibotEndpoint, {
+    enabled: letibotEndpoint !== '',
+  });
+  const letibotSeatsAnswer = useRef({ endpoint: '', offered: false });
+  if (letibotSeatsAnswer.current.endpoint !== letibotEndpoint) {
+    letibotSeatsAnswer.current = { endpoint: letibotEndpoint, offered: false };
+  }
+  if (letibotSeats.isSuccess === true) {
+    letibotSeatsAnswer.current.offered = true;
+  } else if (letibotSeats.isError === true) {
+    letibotSeatsAnswer.current.offered = seatRefusal(letibotSeats.error).code !== 'not_owner';
+  }
+  const letibotBoardsOffered = letibotEndpoint !== '' && letibotSeatsAnswer.current.offered;
+  /**
+   * Projects are offered once the head has answered the list: a key that is not the owner's and a
+   * head too old to have projects (404) get no area; another refusal leaves it as it was.
+   */
+  const letibotProjects = useLetibotProjectsQuery(letibotEndpoint, {
+    enabled: letibotEndpoint !== '',
+  });
+  const letibotProjectsAnswer = useRef({ endpoint: '', offered: false });
+  if (letibotProjectsAnswer.current.endpoint !== letibotEndpoint) {
+    letibotProjectsAnswer.current = { endpoint: letibotEndpoint, offered: false };
+  }
+  if (letibotProjects.isSuccess === true) {
+    letibotProjectsAnswer.current.offered = true;
+  } else if (letibotProjects.isError === true) {
+    const status = (letibotProjects.error as { response?: { status?: number } } | null)?.response
+      ?.status;
+    if (status === 404 || seatRefusal(letibotProjects.error).code === 'not_owner') {
+      letibotProjectsAnswer.current.offered = false;
+    }
+  }
+  const letibotProjectsOffered = letibotEndpoint !== '' && letibotProjectsAnswer.current.offered;
+  /**
    * The "waiting on me" list, latched the same way: a key the head answers `not_owner` gets no list,
    * and a head too old to have one (`no_attention`) gets none either.
    */
@@ -286,10 +340,23 @@ export default function useUnifiedSidebarLinks() {
           },
         ]
       : [];
+    /** Before the sessions: a project is what the operator switches between, not a box. */
+    const projectLinks: NavLink[] = letibotProjectsOffered
+      ? [
+          {
+            title: 'com_ui_letibot_projects',
+            label: '',
+            icon: FolderKanban,
+            id: 'letibot-projects',
+            Component: LetibotProjectsPanel,
+          },
+        ]
+      : [];
     const withSessions = [
       ...panelLinks.slice(0, 1),
       ...attentionLinks,
       ...panelLinks.slice(1),
+      ...projectLinks,
       letibotSessionsLink,
     ];
     if (!letibotRoomsOffered) {
@@ -317,8 +384,16 @@ export default function useUnifiedSidebarLinks() {
       id: 'letibot-boards',
       Component: LetibotBoardsPanel,
     };
-    return [...withSessions, letibotRoomsLink];
-  }, [links, personas?.enabled, letibotEndpoint, letibotRoomsOffered, letibotAttentionOffered]);
+    return [...withRooms, letibotBoardsLink];
+  }, [
+    links,
+    personas?.enabled,
+    letibotEndpoint,
+    letibotRoomsOffered,
+    letibotBoardsOffered,
+    letibotAttentionOffered,
+    letibotProjectsOffered,
+  ]);
 }
 
 /** The panel a push opens: `?panel=letibot-attention` selects the list, opens the sidebar, and goes. */
