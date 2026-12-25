@@ -230,8 +230,16 @@ test('notes the harness put in a recovered turn are quiet lines, and its tool fe
         ts: now - 4_000,
         turn_id: turn,
       },
-      { seq: 4, role: 'notice', text: MONITOR, ts: now - 3_000, turn_id: turn },
-      { seq: 5, role: 'notice', text: `${ROOM}\n${QUOTE}`, ts: now - 2_000, turn_id: turn },
+      // `of: null`: an older head-api, which says nothing of what a notice is.
+      { seq: 4, role: 'notice', text: MONITOR, ts: now - 3_000, turn_id: turn, of: null },
+      {
+        seq: 5,
+        role: 'notice',
+        text: `${ROOM}\n${QUOTE}`,
+        ts: now - 2_000,
+        turn_id: turn,
+        of: null,
+      },
       { seq: 6, role: 'assistant', text: 'Standing by.', ts: now - 1_000, turn_id: turn },
     ];
     expect((await mock.post('/_mock/head/history', { data: { [SESSION]: rows } })).ok()).toBe(true);

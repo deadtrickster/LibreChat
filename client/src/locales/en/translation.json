@@ -3363,6 +3363,7 @@
   "com_ui_letibot_boards_unreachable": "Boards on this box are not answering right now.",
   "com_ui_letibot_cached": "Share of the last prompt the provider served from cache",
   "com_ui_letibot_cached_value": "{{percent}}% cached",
+  "com_ui_letibot_compact_info": "The session writes one summary turn over its history, and the summary replaces it in the session's context.",
   "com_ui_letibot_card_position": "{{current}} of {{total}}",
   "com_ui_letibot_child_done": "Done",
   "com_ui_letibot_child_dropped": "{{count}} older rows are no longer kept",

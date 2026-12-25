@@ -1,7 +1,7 @@
 import { useContext, useEffect, useMemo } from 'react';
 import { useSetAtom } from 'jotai';
 import { ChatContext, useMessageContext } from '@librechat/chat/react';
-import { AttachmentGroup, LetibotNoReply, Notice, noticeKey } from '@librechat/chat/components';
+import { AttachmentGroup, LetibotNoReply, noticeKey } from '@librechat/chat/components';
 import {
   LETIBOT_TURN_CONTINUES,
   cardFromLetibotContract,
@@ -15,6 +15,7 @@ import { CardView } from './Card/CardView';
 import { cardRequestAtom } from './Card/state';
 import { legacyCardContract } from '~/components/Letibot/legacyCard';
 import FileChangesSummary from './Parts/FileChangesSummary';
+import LetibotNotice from './Parts/LetibotNotice';
 import type { FileChangeRow } from './Parts/FileChangesSummary';
 import { letibotNoticeArrivedAtom } from '~/components/Letibot/state';
 import LetibotReplyRecovery from '~/components/Letibot/ReplyRecovery';
@@ -172,7 +173,11 @@ export default function LetibotMessage({
         );
       } else if (segment.type === 'notice') {
         content.push(
-          <Notice key={`notice-${index}`} {...noticePayload(segment.notice)} placement="inline" />,
+          <LetibotNotice
+            key={`notice-${index}`}
+            {...noticePayload(segment.notice)}
+            placement="inline"
+          />,
         );
         /* A turn that went on past its stream, with nothing after the notice: the rest is the
            session's, and can be read back. */

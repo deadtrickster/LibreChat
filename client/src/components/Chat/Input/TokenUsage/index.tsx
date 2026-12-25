@@ -15,6 +15,8 @@ import useCompactConversation, { supportsCompaction } from '~/hooks/Chat/useComp
 import { useGetLangfuseSessionLinkQuery, useGetStartupConfig } from '~/data-provider';
 import useTokenUsage from '~/hooks/Chat/useTokenUsage';
 import { contextBreakdownExpandedAtom } from './store';
+import { isLetibotChat } from '~/components/Letibot/Verbs';
+import LetibotTokenUsage from './Letibot';
 import { formatTokens } from '~/utils';
 import { useLocalize } from '~/hooks';
 
@@ -189,6 +191,13 @@ const TokenUsage = memo(function TokenUsage(props: TokenUsageProps) {
    *  indicator and fire the token-config query on first load */
   if (startupConfig == null) {
     return null;
+  }
+  const balanceEnabled = startupConfig.balance?.enabled === true;
+  /* A letibot session keeps its own context: its ring is head-api's, never this chat's estimate. */
+  if (isLetibotChat(props.conversation?.endpoint)) {
+    return startupConfig.interface?.contextUsage === false ? null : (
+      <LetibotTokenUsage conversation={props.conversation} />
+    );
   }
   if (startupConfig.interface?.contextUsage === false) {
     return null;

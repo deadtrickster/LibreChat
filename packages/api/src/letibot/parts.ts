@@ -225,6 +225,7 @@ type NoticeContract = {
   text: string;
   since_ms: number;
   model: string;
+  label?: string;
 };
 type MediaItemContract = {
   id: string;
@@ -474,6 +475,7 @@ function noticeContract(value: unknown): NoticeContract | null {
     text: value.text.trim(),
     since_ms: count(value.since_ms),
     model: text(value.model),
+    ...(text(value.label) ? { label: text(value.label) } : {}),
   };
 }
 
@@ -665,6 +667,7 @@ function noticePart(notice: NoticeContract, receivedAt?: number): LetibotNoticeP
       ...(notice.kind ? { kind: notice.kind } : {}),
       ...(sinceMs != null ? { sinceMs } : {}),
       ...(notice.model ? { model: notice.model } : {}),
+      ...(notice.label ? { label: notice.label } : {}),
     },
   };
 }
