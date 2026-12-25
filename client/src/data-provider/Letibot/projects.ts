@@ -169,6 +169,14 @@ export function projectHandle(modelId: string, project: string | null | undefine
   return name === '' ? modelId : `${name}/${modelId}`;
 }
 
+/** A handle as its session title, project and box dropped: what a phone header has room for. */
+export function sessionTitle(handle: string): string {
+  const slash = handle.lastIndexOf('/');
+  const title = slash >= 0 ? handle.slice(slash + 1) : handle;
+  const at = title.lastIndexOf('@');
+  return at > 0 ? title.slice(0, at) : title;
+}
+
 /** Each session model's project, from the sessions list; empty for a head that sends none. */
 export function modelProjects(sessions: readonly LetibotSession[]): Record<string, string> {
   const out: Record<string, string> = {};
