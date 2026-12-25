@@ -57,7 +57,7 @@ import { useChatSettings } from '~/Providers/ChatSettingsContext';
 import { useChatContext, useChatFormContext } from '~/Providers';
 import { isHistoryRevalidating } from '~/hooks/Chat/ask/guards';
 import { consumeComposerQuery } from '~/utils/drafts';
-import { consumeQueuedPrompt } from './queuedPrompt';
+import { SETTINGS_PARAM } from '~/components/Nav/Settings/url';
 import store from '~/store';
 
 const PROJECT_ID_SEARCH_PARAM = 'projectId';
@@ -245,13 +245,10 @@ export default function useQueryParams({
     if (projectId) {
       preservedParams.set(PROJECT_ID_SEARCH_PARAM, projectId);
     }
-    /* The editor dialog is not a chat setting: consuming the chat's query must not close it. */
-    const current = new URLSearchParams(window.location.search);
-    for (const key of EDITOR_PARAMS) {
-      const value = current.get(key);
-      if (value != null) {
-        preservedParams.set(key, value);
-      }
+    /* The open settings section belongs to the dialog, not to the chat: a reload reopens it. */
+    const settingsTab = new URLSearchParams(window.location.search).get(SETTINGS_PARAM);
+    if (settingsTab != null) {
+      preservedParams.set(SETTINGS_PARAM, settingsTab);
     }
     return preservedParams;
   }, []);
@@ -830,7 +827,7 @@ export default function useQueryParams({
       SHARE_PARAMS.forEach((name) => delete queryParams[name]);
       delete queryParams.submit;
       delete queryParams[PROJECT_ID_SEARCH_PARAM];
-      delete queryParams[MCP_SEARCH_PARAM];
+      delete queryParams[SETTINGS_PARAM];
       const validSettings = processValidSettings(queryParams);
 
       return { decodedPrompt, validSettings, shouldAutoSubmit, requestedMcp };
