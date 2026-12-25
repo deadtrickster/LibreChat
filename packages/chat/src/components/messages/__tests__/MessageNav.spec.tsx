@@ -927,6 +927,42 @@ describe('MessageNav', () => {
       rafSpy.mockRestore();
     });
 
+    it('stops the jump when the reader wheels mid-flight', () => {
+      const messages = [
+        buildMessage({ messageId: 'a', text: 'alpha', isCreatedByUser: true }),
+        buildMessage({ messageId: 'b', text: 'bravo' }),
+        buildMessage({ messageId: 'c', text: 'charlie', isCreatedByUser: true }),
+      ];
+      const { container, scrollable } = renderNav(messages);
+      const steps: Array<(ts: number) => void> = [];
+      const rafSpy = jest
+        .spyOn(window, 'requestAnimationFrame')
+        .mockImplementation((cb: FrameRequestCallback) => {
+          steps.push(cb);
+          return steps.length;
+        });
+
+      const writes: number[] = [];
+      Object.defineProperty(scrollable, 'scrollTop', {
+        get: () => 123,
+        set: (v: number) => writes.push(v),
+        configurable: true,
+      });
+
+      act(() => {
+        fireEvent.click(messageRibs(container)[2] as HTMLElement);
+      });
+      act(() => {
+        fireEvent.wheel(scrollable as HTMLElement, { deltaY: -900 });
+      });
+      for (const step of [...steps]) {
+        step(performance.now() + 1000);
+      }
+
+      expect(writes).toEqual([]);
+      rafSpy.mockRestore();
+    });
+
     it('scrolls the indicator column fully down when the final message is visible', () => {
       const messages = Array.from({ length: 15 }, (_, i) =>
         buildMessage({
