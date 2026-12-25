@@ -110,9 +110,11 @@ export default function LetibotNoticeBanner({
 
   /* The status row's notice is the fence's notice, in the head's own shape; the part shape is what
      the component draws. Its `since_ms` is an age, so the read's own time is what it counts from. */
+  /* A head that sends the notice as bare words (an older status row) has no fence to draw. */
+  const raw = data?.notice as LetibotNotice | string | null | undefined;
   const notice =
-    active && data?.notice
-      ? noticePayload(data.notice as LetibotNotice, dataUpdatedAt || undefined)
+    active && raw != null && typeof raw === 'object' && typeof raw.text === 'string'
+      ? noticePayload(raw, dataUpdatedAt || undefined)
       : null;
   const key = notice ? noticeKey(notice) : '';
 
