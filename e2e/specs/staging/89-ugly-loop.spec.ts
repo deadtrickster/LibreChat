@@ -172,7 +172,7 @@ async function letibotKey(api: APIRequestContext) {
 }
 
 async function login(browser: Browser, viewport: { width: number; height: number }, theme: string) {
-  const context = await browser.newContext({ viewport, hasTouch: viewport.width < 768 });
+  const context = await browser.newContext({ viewport, hasTouch: viewport.width < 1024 });
   await context.addInitScript(
     ({ nav, chosen }) => {
       try {
