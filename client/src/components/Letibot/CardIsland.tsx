@@ -5,6 +5,7 @@ import { useAtom, useAtomValue } from 'jotai';
 import type { LetibotOpenConversation } from 'librechat-data-provider';
 import { letibotDockModelAtom, letibotIslandDismissedAtom, letibotOpenCardsAtom } from './state';
 import { setLetibotCardsHidden } from './storage';
+import { useShortScreen } from './shortScreen';
 import useDrawerViewport from '~/hooks/Nav/useDrawerViewport';
 import { cn } from '~/utils';
 import store from '~/store';
@@ -134,12 +135,15 @@ export default function LetibotCardIsland() {
   const navigate = useNavigate();
   const [dismissed, setDismissed] = useAtom(letibotIslandDismissedAtom);
   const box = useIslandBox(location.pathname);
+  const short = useShortScreen();
   const bandRef = useRef<HTMLDivElement>(null);
 
   const current = conversationIdFromPath(location.pathname);
   const drawerOpen = navOpen === true && isSmallScreen;
+  /* A new chat on a short screen is its composer under the header: the pill would lie on it. */
+  const overComposer = short && current === 'new';
   const target =
-    current == null || drawerOpen
+    current == null || drawerOpen || overComposer
       ? undefined
       : islandTargetOf(conversations, current, dismissed, listedModel);
   const onPane = target != null && box != null;
