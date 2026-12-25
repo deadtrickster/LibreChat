@@ -8,7 +8,10 @@ import type { AppConfig } from '@librechat/data-schemas';
 import type { LetibotHeadDeps } from '../head';
 import {
   MAX_SEAT_PAGE,
+  answerLetibotSeatTodo,
   fetchLetibotSeats,
+  moveLetibotSeatTodo,
+  seatAnswerBody,
   fetchLetibotSeatTodos,
   openLetibotSeatEvents,
   postLetibotSeatMessage,
@@ -197,6 +200,184 @@ describe('GET /v1/seats/{id}/todos', () => {
     const none = await fetchLetibotSeatTodos(deps(), request({ seatId: '' }));
     expect(none).toMatchObject({ ok: false, status: 400, code: 'seat_required' });
     expect(fetchImpl).not.toHaveBeenCalled();
+  });
+});
+
+describe('a board row question and its answer', () => {
+  const QUESTION_ROW = {
+    content: 'deploy',
+    status: 'pending',
+    by: 'model',
+    when: null,
+    needs: [
+      { kind: 'operator', question: 'which database?', options: ['postgres', 'sqlite'] },
+      { kind: 'answered', question: 'which region?', reply: 'the operator wrote: "eu"', ask: null },
+    ],
+  };
+
+  it("keeps an operator wait's options and an answered wait's reply", async () => {
+    head(200, { seat: SEAT, rows: [QUESTION_ROW] });
+    const result = await fetchLetibotSeatTodos(deps(), request({ seatId: SEAT }));
+    expect(result).toMatchObject({
+      ok: true,
+      rows: [
+        {
+          content: 'deploy',
+          needs: [
+            { kind: 'operator', content: 'which database?', options: ['postgres', 'sqlite'] },
+            { kind: 'answered', content: 'which region?', reply: 'the operator wrote: "eu"' },
+          ],
+        },
+      ],
+    });
+  });
+
+  it('shapes exactly one of choice, text or abstain, as head-api takes them', () => {
+    const base = { content: ' deploy ', question: 'which database?' };
+    expect(seatAnswerBody({ ...base, choice: 2 })).toEqual({
+      ok: true,
+      body: { content: 'deploy', question: 'which database?', choice: 2 },
+    });
+    expect(seatAnswerBody({ ...base, choice: 1, note: 'for now' })).toMatchObject({
+      body: { choice: 1, note: 'for now' },
+    });
+    expect(seatAnswerBody({ ...base, text: ' mysql ' })).toMatchObject({ body: { text: 'mysql' } });
+    expect(seatAnswerBody({ ...base, abstain: true })).toMatchObject({ body: { abstain: true } });
+    for (const bad of [
+      base,
+      { ...base, choice: 1, text: 'x' },
+      { ...base, choice: 0 },
+      { ...base, text: 'x', note: 'y' },
+      { ...base, abstain: true, text: 'x' },
+      { content: '', question: 'q', text: 'x' },
+      { content: 'deploy', question: ' ', text: 'x' },
+    ]) {
+      expect(seatAnswerBody(bad)).toMatchObject({
+        ok: false,
+        status: 400,
+        code: 'invalid_request',
+      });
+    }
+  });
+
+  it('answers the row by its own route and keeps the reply that stands', async () => {
+    head(200, {
+      seat: SEAT,
+      content: 'deploy',
+      question: 'which database?',
+      answered: true,
+      already: false,
+      reply: 'the operator chose "sqlite"',
+    });
+    const result = await answerLetibotSeatTodo(
+      deps(),
+      request({ seatId: SEAT, content: 'deploy', question: 'which database?', choice: 2 }),
+    );
+    expect(result).toEqual({
+      ok: true,
+      seat: SEAT,
+      content: 'deploy',
+      question: 'which database?',
+      already: false,
+      reply: 'the operator chose "sqlite"',
+    });
+    expect(calledUrl()).toBe(`${HEAD}/seats/${encodeURIComponent(SEAT)}/todos/answer`);
+    expect(calledInit().method).toBe('POST');
+    expect(JSON.parse(calledInit().body as string)).toEqual({
+      content: 'deploy',
+      question: 'which database?',
+      choice: 2,
+    });
+    expect(sentHeaders().authorization).toBe(`Bearer ${USER_TOKEN}`);
+  });
+
+  it("passes head-api's refusals through with their sentences, and asks nothing for a bad body", async () => {
+    for (const [status, code] of [
+      [409, 'no_question'],
+      [404, 'no_row'],
+      [400, 'invalid_answer'],
+      [409, 'held_elsewhere'],
+    ] as const) {
+      head(status, { error: { code, message: `head says ${code}` } });
+      const result = await answerLetibotSeatTodo(
+        deps(),
+        request({ seatId: SEAT, content: 'deploy', question: 'which database?', text: 'x' }),
+      );
+      expect(result).toEqual({ ok: false, status, code, message: `head says ${code}` });
+    }
+    head(502, { error: { code: 'no_daemon', message: 'no daemon answers' } });
+    const dark = await answerLetibotSeatTodo(
+      deps(),
+      request({ seatId: SEAT, content: 'deploy', question: 'which database?', text: 'x' }),
+    );
+    expect(dark).toEqual({
+      ok: false,
+      status: 502,
+      code: 'no_daemon',
+      message: 'no daemon answers',
+    });
+
+    fetchImpl.mockReset();
+    const empty = await answerLetibotSeatTodo(
+      deps(),
+      request({ seatId: SEAT, content: 'deploy', question: 'which database?' }),
+    );
+    expect(empty).toMatchObject({ ok: false, status: 400, code: 'invalid_request' });
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
+  it("moves the operator's row with PATCH and reads 202 as success", async () => {
+    head(202, {
+      accepted: true,
+      changed: true,
+      seat: SEAT,
+      content: 'write the doc',
+      status: 'completed',
+      by: 'operator',
+    });
+    const result = await moveLetibotSeatTodo(
+      deps(),
+      request({ seatId: SEAT, content: ' write the doc ', status: 'completed' }),
+    );
+    expect(result).toEqual({
+      ok: true,
+      seat: SEAT,
+      content: 'write the doc',
+      status: 'completed',
+      changed: true,
+    });
+    expect(calledUrl()).toBe(`${HEAD}/seats/${encodeURIComponent(SEAT)}/todos`);
+    expect(calledInit().method).toBe('PATCH');
+    expect(JSON.parse(calledInit().body as string)).toEqual({
+      content: 'write the doc',
+      status: 'completed',
+    });
+  });
+
+  it("refuses a bad state before asking, and keeps head-api's not_yours", async () => {
+    const bad = await moveLetibotSeatTodo(
+      deps(),
+      request({ seatId: SEAT, content: 'write the doc', status: 'done' }),
+    );
+    expect(bad).toMatchObject({ ok: false, status: 400, code: 'bad_status' });
+    const none = await moveLetibotSeatTodo(
+      deps(),
+      request({ seatId: SEAT, content: ' ', status: 'pending' }),
+    );
+    expect(none).toMatchObject({ ok: false, status: 400, code: 'no_content' });
+    expect(fetchImpl).not.toHaveBeenCalled();
+
+    head(403, { error: { code: 'not_yours', message: 'that row was written by `model`' } });
+    const theirs = await moveLetibotSeatTodo(
+      deps(),
+      request({ seatId: SEAT, content: 'deploy', status: 'completed' }),
+    );
+    expect(theirs).toEqual({
+      ok: false,
+      status: 403,
+      code: 'not_yours',
+      message: 'that row was written by `model`',
+    });
   });
 });
 

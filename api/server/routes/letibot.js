@@ -73,12 +73,8 @@ const {
   fetchLetibotSeatTodos,
   readLetibotSeatMessages,
   postLetibotSeatMessage,
-  fileLetibotSeatTodo,
-  fetchLetibotRoomPins,
-  pinLetibotRoomLine,
-  reactLetibotRoomLine,
-  searchLetibotRoom,
-  fetchLetibotBanners,
+  answerLetibotSeatTodo,
+  moveLetibotSeatTodo,
   openLetibotSeatEvents,
   splitSseFrames,
   fetchLetibotAttention,
@@ -1454,21 +1450,50 @@ router.get('/seats/:id/todos', requireJwtAuth, configMiddleware, async (req, res
   return result.ok ? res.json({ seat: result.seat, rows: result.rows }) : codedFailure(res, result);
 });
 
-/**
- * File one row on a seat's board as the operator. With `room` and `seq` head-api names the line in
- * the row and answers in that line's thread with a ref to the row, so the two link both ways.
+/*
+ * The operator's acts on one board row: the answer to the question it waits on, and the state of a
+ * row the operator wrote. Only these two routes write a row; a DM or a chat line never does.
  */
-router.post('/seats/:id/todos', requireJwtAuth, configMiddleware, async (req, res) => {
+router.post('/seats/:id/todos/answer', requireJwtAuth, configMiddleware, async (req, res) => {
   const body = req.body ?? {};
-  const result = await fileLetibotSeatTodo(letibotDeps(), {
+  const result = await answerLetibotSeatTodo(letibotDeps(), {
     ...roomRequest(req),
     seatId: req.params.id,
     content: body.content,
-    room: body.room,
-    seq: body.seq,
+    question: body.question,
+    choice: body.choice,
+    note: body.note,
+    text: body.text,
+    abstain: body.abstain,
   });
   return result.ok
-    ? res.status(201).json({ seat: result.seat, content: result.content, line_seq: result.lineSeq })
+    ? res.json({
+        seat: result.seat,
+        content: result.content,
+        question: result.question,
+        answered: true,
+        already: result.already,
+        reply: result.reply,
+      })
+    : codedFailure(res, result);
+});
+
+router.patch('/seats/:id/todos', requireJwtAuth, configMiddleware, async (req, res) => {
+  const body = req.body ?? {};
+  const result = await moveLetibotSeatTodo(letibotDeps(), {
+    ...roomRequest(req),
+    seatId: req.params.id,
+    content: body.content,
+    status: body.status,
+  });
+  return result.ok
+    ? res.status(202).json({
+        accepted: true,
+        changed: result.changed,
+        seat: result.seat,
+        content: result.content,
+        status: result.status,
+      })
     : codedFailure(res, result);
 });
 
