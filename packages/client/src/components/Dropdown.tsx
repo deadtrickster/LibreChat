@@ -129,8 +129,10 @@ const Dropdown: React.FC<DropdownProps> = ({
   /** Inside an `OGDialog`, the first Escape closes the list and the dialog stays open. */
   useHeldEscape(selectProps);
 
+  /** `''` is a value like any other when an option carries it: the speech Language list stores
+   * auto-detect as `''`, and reading that as "nothing chosen" drew a blank trigger. */
   const getOptionObject = (val: string | undefined): Option | undefined => {
-    if (val == null || val === '') {
+    if (val == null) {
       return undefined;
     }
     return options
@@ -140,11 +142,8 @@ const Dropdown: React.FC<DropdownProps> = ({
   };
 
   const getOptionLabel = (currentValue: string | undefined) => {
-    if (currentValue == null || currentValue === '') {
-      return '';
-    }
     const option = getOptionObject(currentValue);
-    return option ? option.label : currentValue;
+    return option ? option.label : (currentValue ?? '');
   };
 
   const matches = useMemo(() => {
