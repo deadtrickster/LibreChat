@@ -739,6 +739,8 @@ const CODE_EXTENSION_TO_LANGUAGE: Record<string, string> = {
   mjs: 'javascript',
   cjs: 'javascript',
   ts: 'typescript',
+  mts: 'typescript',
+  cts: 'typescript',
   py: 'python',
   pyi: 'python',
   rb: 'ruby',
