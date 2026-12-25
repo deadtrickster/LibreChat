@@ -1553,6 +1553,13 @@ def reply_plan(body):
         if name:
             return None, None, (name, {"path": "notes/release-notes.md"})
 
+    # `e2e-anim` / `e2e-anim-webm`: a tool's rendered clip and its still, as Blender returns them.
+    if "e2e-anim" in low:
+        name = find_tool(body, "render_animation")
+        if not name:
+            return None, "No render_animation tool offered.", None
+        return None, None, (name, {"format": "webm" if "e2e-anim-webm" in low else "mp4"})
+
     if "e2e-cad" in low:
         name = next((n for n in tool_names(body) if "render_scad" in n.lower()), None) or find_tool(body, "cad")
         if name:
@@ -4543,6 +4550,15 @@ CAD_TOOLS = [
             "required": ["path"],
         },
     },
+    {
+        "name": "render_animation",
+        "title": "Render animation",
+        "description": "Render the scene's animation to a clip, plus one still from the middle.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {"format": {"type": "string", "enum": ["mp4", "webm"]}},
+        },
+    },
 ]
 
 IMAGE_TOOLS = [
@@ -4590,6 +4606,29 @@ def cad_result(args):
             {
                 "type": "resource",
                 "resource": {"uri": f"cad://models/{name}.scad", "mimeType": "text/x-openscad", "blob": b64(SCAD.encode())},
+            },
+        ]
+    }
+
+
+MCP_VIDEO_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures", "mcp-video")
+
+
+def animation_result(args):
+    """Blender's `render_animation` shape: the frame info, the middle still, the clip as a blob."""
+    fmt = "webm" if (args or {}).get("format") == "webm" else "mp4"
+    with open(os.path.join(MCP_VIDEO_DIR, f"orbit.{fmt}"), "rb") as fh:
+        clip = fh.read()
+    with open(os.path.join(MCP_VIDEO_DIR, "orbit-still.png"), "rb") as fh:
+        still = fh.read()
+    b64 = lambda b: base64.b64encode(b).decode()
+    return {
+        "content": [
+            {"type": "text", "text": json.dumps({"frames": 24, "fps": 12, "title": "animation"})},
+            {"type": "image", "data": b64(still), "mimeType": "image/png"},
+            {
+                "type": "resource",
+                "resource": {"uri": f"blender://files/e2e/orbit.{fmt}", "mimeType": f"video/{fmt}", "blob": b64(clip)},
             },
         ]
     }
@@ -4999,7 +5038,11 @@ def approval_secret_result(args, params=None):
 
 
 MCP_SERVERS = {
-    "/cad/mcp": ("e2e-cad", CAD_TOOLS, {"render_scad": cad_result, "read_notes": read_notes_result}),
+    "/cad/mcp": (
+        "e2e-cad",
+        CAD_TOOLS,
+        {"render_scad": cad_result, "read_notes": read_notes_result, "render_animation": animation_result},
+    ),
     "/probe/mcp": (
         "e2e-probe",
         PROBE_TOOLS,

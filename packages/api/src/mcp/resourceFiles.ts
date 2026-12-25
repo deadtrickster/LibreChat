@@ -4,8 +4,8 @@ import { inferMimeType } from 'librechat-data-provider';
 /**
  * Files an MCP tool returns as embedded resource blobs or `resource_link`s are
  * saved as attachments of the message when their name or media type is a CAD or
- * 3D artifact: the mesh the 3D viewer draws, the editable source beside it, and a
- * Blender scene or its glTF/OBJ/FBX/USD export.
+ * 3D artifact: the mesh the 3D viewer draws, the editable source beside it, a
+ * Blender scene or its glTF/OBJ/FBX/USD export, and a rendered MP4 or WebM clip.
  */
 
 /** Largest file a tool may hand the chat as an attachment (matches the CAD tool's own cap). */
@@ -29,7 +29,11 @@ const PERSISTABLE_EXTENSIONS = new Set([
   'fbx',
   'usdc',
   'usdz',
+  'mp4',
+  'webm',
 ]);
+/** Clip types the shared inference does not know by name. */
+const VIDEO_MIMES: Record<string, string> = { mp4: 'video/mp4', webm: 'video/webm' };
 /** The CAD tool's parameter dump beside an image-derived mesh. */
 const PARAMS_JSON = /-params\.json$/i;
 /** Media types that name a model outright, whatever the file is called. */
@@ -47,6 +51,8 @@ const PERSISTABLE_MIMES = new Set([
   'model/obj',
   'model/vnd.usd',
   'model/vnd.usdz+zip',
+  'video/mp4',
+  'video/webm',
 ]);
 
 /** One file a tool returned, ready to be stored or fetched. */
@@ -91,7 +97,8 @@ export function mcpResourceMimeType(filename: string, declared?: string | null):
   if (mime && mime !== 'application/octet-stream') {
     return mime;
   }
-  return inferMimeType(filename, '') || mime || 'application/octet-stream';
+  const ext = path.extname(filename).slice(1).toLowerCase();
+  return inferMimeType(filename, '') || VIDEO_MIMES[ext] || mime || 'application/octet-stream';
 }
 
 /** Whether a resource file is one the chat keeps as an attachment. */

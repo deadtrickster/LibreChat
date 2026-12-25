@@ -35,6 +35,7 @@ const wanted = [
   'image_upload_mcp_imagegen',
   'image_edit_mcp_imagegen',
   'render_scad_mcp_cad',
+  'render_animation_mcp_cad',
   'approval_probe_mcp_probe',
   'approval_secret_mcp_probe',
   'open_counter_mcp_counter',
@@ -114,6 +115,7 @@ const helper = await agent('Mock Helper', 'Second agent on another model', [], '
 await agent('CAD designer', 'Designs printable parts with OpenSCAD', [
   'render_scad_mcp_cad',
   'read_notes_mcp_cad',
+  'render_animation_mcp_cad',
   'cad_openscad_mcp_cadlive',
   'cad_cadquery_mcp_cadlive',
   'cad_build123d_mcp_cadlive',

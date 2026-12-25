@@ -422,47 +422,136 @@ const MediaFailed = memo(({ attachment }: { attachment: TAttachment }) => {
   );
 });
 
-/** A clip as the browser's own player: the bytes are asked for once the row is on screen, and the
- *  16:9 box waits for them so the row never moves when they land. */
-const VideoAttachment = memo(({ attachment }: { attachment: TAttachment }) => {
-  const host = useMessagePartsHost();
-  const [ref, inView] = useInView<HTMLDivElement>('300px');
-  const [failed, setFailed] = useState(false);
+/** The clip's name, size and a download, under the player. */
+const VideoCaption = memo(({ attachment }: { attachment: TAttachment }) => {
+  const localize = useLocalize();
   const file = attachment as TFile & TAttachmentMetadata;
-  const path = file.filepath ? toAbsoluteFilePath(file.filepath, apiBaseUrl()) : '';
-  const { src, failed: refused } = (host.useMediaSrc ?? identitySrc)(path, inView);
-  if (!path || failed || refused) {
-    return <MediaFailed attachment={attachment} />;
-  }
+  const handleDownload = useFilesHost().useAttachmentDownload({
+    href: file.filepath ?? '',
+    filename: file.filename ?? '',
+    fileId: file.file_id,
+    user: file.user,
+    source: file.source,
+  });
+  const name = displayFilename(file.filename) || localize('com_ui_file');
+  const size = formatAttachmentSize(file.bytes);
   return (
-    <div
-      ref={ref}
-      data-testid="attachment-video"
-      className="border-border-light bg-surface-secondary relative aspect-video w-full max-w-lg min-w-0 overflow-hidden rounded-lg border"
-    >
-      {inView && src ? (
-        <video
-          controls
-          preload="metadata"
-          playsInline
-          src={src}
-          aria-label={file.filename ?? ''}
-          onError={() => setFailed(true)}
-          className="focus-visible:ring-text-primary focus-visible:ring-offset-surface-primary block h-full w-full object-contain focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-hidden"
-        >
-          <track kind="captions" srcLang="en" label={file.filename ?? ''} />
-        </video>
-      ) : (
-        <span
-          className="text-text-secondary pointer-events-none absolute inset-0 flex items-center justify-center"
-          aria-hidden="true"
-        >
-          <Film className="size-8" />
-        </span>
-      )}
+    <div className="text-text-secondary flex w-full min-w-0 items-center gap-1.5 text-xs">
+      <Film className="size-3.5 shrink-0" aria-hidden="true" />
+      <span className="min-w-0 truncate" title={name}>
+        {name}
+      </span>
+      {size && <span className="shrink-0">· {size}</span>}
+      <Button
+        type="button"
+        variant="quiet"
+        size="icon"
+        onClick={handleDownload}
+        aria-label={`${localize('com_ui_download')} ${name}`}
+        className="-my-2 ml-auto size-10 shrink-0"
+      >
+        <Download className="size-4" aria-hidden="true" />
+      </Button>
     </div>
   );
 });
+
+/** A clip as the browser's own player, muted and looping like a rendered animation, with the
+ *  tool's still as its poster. The bytes are asked for once the row is on screen, and the 16:9 box
+ *  waits for them so the row never moves when they land. A clip the browser cannot play keeps its
+ *  still and its download. */
+const VideoAttachment = memo(
+  ({ attachment, poster }: { attachment: TAttachment; poster?: TAttachment }) => {
+    const host = useMessagePartsHost();
+    const [ref, inView] = useInView<HTMLDivElement>('300px');
+    const [failed, setFailed] = useState(false);
+    const useSrc = host.useMediaSrc ?? identitySrc;
+    const posterPath = poster?.filepath ? toAbsoluteFilePath(poster.filepath, apiBaseUrl()) : '';
+    const { src: posterSrc } = useSrc(posterPath, inView && posterPath !== '');
+    const file = attachment as TFile & TAttachmentMetadata;
+    const path = file.filepath ? toAbsoluteFilePath(file.filepath, apiBaseUrl()) : '';
+    const { src, failed: refused } = useSrc(path, inView);
+    if (!path || refused) {
+      return <MediaFailed attachment={attachment} />;
+    }
+    if (failed) {
+      return (
+        <div className="flex w-full max-w-lg min-w-0 flex-col gap-1.5">
+          {posterSrc && (
+            <img
+              src={posterSrc}
+              alt={file.filename ?? ''}
+              data-testid="attachment-video-still"
+              className="border-border-light block w-full rounded-lg border object-contain"
+            />
+          )}
+          <MediaFailed attachment={attachment} />
+          <VideoCaption attachment={attachment} />
+        </div>
+      );
+    }
+    return (
+      <div className="flex w-full max-w-lg min-w-0 flex-col gap-1.5">
+        <div
+          ref={ref}
+          data-testid="attachment-video"
+          className="border-border-light bg-surface-secondary relative aspect-video w-full min-w-0 overflow-hidden rounded-lg border"
+        >
+          {inView && src ? (
+            <video
+              controls
+              preload="metadata"
+              playsInline
+              muted
+              loop
+              src={src}
+              poster={posterSrc || undefined}
+              aria-label={file.filename ?? ''}
+              onError={() => setFailed(true)}
+              className="focus-visible:ring-text-primary focus-visible:ring-offset-surface-primary block h-full w-full object-contain focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-hidden"
+            >
+              <track kind="captions" srcLang="en" label={file.filename ?? ''} />
+            </video>
+          ) : (
+            <span
+              className="text-text-secondary pointer-events-none absolute inset-0 flex items-center justify-center"
+              aria-hidden="true"
+            >
+              <Film className="size-8" />
+            </span>
+          )}
+        </div>
+        <VideoCaption attachment={attachment} />
+      </div>
+    );
+  },
+);
+
+/**
+ * The still a tool returned beside its clip, used as the clip's poster: the one picture of a tool
+ * call that made exactly one clip. That picture is then drawn as the poster, not a second time.
+ */
+function posterFor(videos: TAttachment[], images: TAttachment[]): Map<TAttachment, TAttachment> {
+  const byCall = (list: TAttachment[]) => {
+    const map = new Map<string, TAttachment[]>();
+    for (const item of list) {
+      const id = (item as Partial<TAttachmentMetadata>).toolCallId;
+      if (id) {
+        map.set(id, [...(map.get(id) ?? []), item]);
+      }
+    }
+    return map;
+  };
+  const imagesByCall = byCall(images);
+  const posters = new Map<TAttachment, TAttachment>();
+  for (const [id, clips] of byCall(videos)) {
+    const stills = imagesByCall.get(id);
+    if (clips.length === 1 && stills?.length === 1) {
+      posters.set(clips[0], stills[0]);
+    }
+  }
+  return posters;
+}
 
 /** A sound as the browser's own player, with the name on its bar until the bytes are asked for. */
 const AudioAttachment = memo(({ attachment }: { attachment: TAttachment }) => {
@@ -670,6 +759,9 @@ export function AttachmentGroup({ attachments }: { attachments?: TAttachment[] }
   imageAttachments.sort(bySalience);
   videoAttachments.sort(bySalience);
   audioAttachments.sort(bySalience);
+  const posters = posterFor(videoAttachments, imageAttachments);
+  const posterStills = new Set(posters.values());
+  const shownImages = imageAttachments.filter((image) => !posterStills.has(image));
 
   const downloadableFileAttachments = fileAttachments.filter((attachment) =>
     Boolean(attachment.filepath),
@@ -751,6 +843,7 @@ export function AttachmentGroup({ attachments }: { attachments?: TAttachment[] }
           {videoAttachments.map((attachment, index) => (
             <VideoAttachment
               attachment={attachment}
+              poster={posters.get(attachment)}
               key={renderAttachmentKey('video', attachment, index)}
             />
           ))}
@@ -762,9 +855,9 @@ export function AttachmentGroup({ attachments }: { attachments?: TAttachment[] }
           ))}
         </div>
       )}
-      {imageAttachments.length > 0 && (
+      {shownImages.length > 0 && (
         <div data-testid="attachment-images" className="mb-2 flex flex-wrap items-center">
-          {imageAttachments.map((attachment, index) => (
+          {shownImages.map((attachment, index) => (
             <ImageAttachment
               attachment={attachment}
               key={renderAttachmentKey('image', attachment, index)}
