@@ -12,6 +12,12 @@ import useLocalize from '../useLocalize';
 
 const isExternalSTT = (speechToTextEndpoint: string) => speechToTextEndpoint === 'external';
 
+/** A transcript worth sending: at least two letters or digits. Less is a cough or the engine's
+ *  noise, and it stays in the composer for the person to keep or clear. */
+export function isSendableTranscript(text: string): boolean {
+  return (text.match(/[\p{L}\p{N}]/gu) ?? []).length >= 2;
+}
+
 /** How the in-flight transcription should be spent once recording ends. */
 type StopMode = 'compose' | 'send' | 'cancel';
 
@@ -122,6 +128,11 @@ export default function useDictation({
       if (spentRef.current || !text) {
         return;
       }
+      if (!isSendableTranscript(text)) {
+        spentRef.current = true;
+        setValue('text', text, { shouldValidate: true });
+        return;
+      }
       if (disabledRef.current) {
         /** Retain the transcript for manual send; lifting the hold must not replay this take. */
         spentRef.current = true;
@@ -154,7 +165,7 @@ export default function useDictation({
       reset({ text: '' });
       existingTextRef.current = '';
     },
-    [ask, reset, showToast, localize],
+    [ask, reset, setValue, showToast, localize],
   );
   const onTranscriptionComplete = useCallback(
     (text: string, takeId?: number) => {

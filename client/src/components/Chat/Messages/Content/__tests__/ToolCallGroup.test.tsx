@@ -17,6 +17,7 @@ import { HeaderActionSlotContext } from '../slot';
 import { getDefaultStore } from 'jotai';
 import { toolVerbosityDefaultAtom } from '~/store/toolVerbosity';
 import ToolCallGroup from '../ToolCallGroup';
+import { getAppPartRenderers, setAppPartRenderers } from '../Parts/slots';
 
 const mockMCPServerNames: string[] = [];
 
@@ -317,6 +318,21 @@ const renderGroup = (props: React.ComponentProps<typeof ToolCallGroup>) =>
 
 const mockScheduleMessageContentLayoutReconcile =
   scheduleMessageContentLayoutReconcile as jest.Mock;
+
+/* A thought renders through the app's markdown slot; this suite registers a plain one unless the
+   real renderers are already in. */
+beforeAll(() => {
+  try {
+    getAppPartRenderers();
+  } catch {
+    setAppPartRenderers({
+      renderMarkdown: ({ content }) => <div data-testid="markdown">{content}</div>,
+      renderAgentIcon: () => null,
+      renderImage: () => null,
+      renderFilePreview: () => null,
+    });
+  }
+});
 
 describe('ToolCallGroup folded-in thought', () => {
   const baseProps = {

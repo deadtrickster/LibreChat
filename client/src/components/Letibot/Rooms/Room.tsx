@@ -4,7 +4,6 @@ import { ArrowDown, ArrowLeft, Loader2, Pin } from 'lucide-react';
 import { cn, Skeleton } from '@librechat/client';
 import { PanelContent, PanelHeader } from '~/components/ui';
 import { useLocalize } from '~/hooks';
-import type { TranslationKeys } from '~/hooks';
 import {
   DM_PAGE,
   ROOM_PAGE,
@@ -19,17 +18,9 @@ import { wordsWithoutPictures } from './pictureModel';
 import { LineMenuButton, LineMenuPanel, Reactions, RefChips, filedRows } from './Marks';
 import type { LineMenuState } from './Marks';
 import { PinnedStrip, RoomSearch, SearchToggle } from './RoomTools';
-import { atEnd, dmLines, dmMarkKey, firstUnreadSeq, OPERATOR } from './model';
+import { atEnd, dmLines, dmMarkKey, firstUnreadSeq, isOwnLine, KIND_LABEL, OPERATOR } from './model';
 import useReadMarks from './readMarks';
 import type { LetibotOpenRoom } from './state';
-
-/** The author's seat, as the row's `kind`. A word the room grows later reads as the neutral one. */
-const KIND_LABEL: Record<string, TranslationKeys> = {
-  operator: 'com_ui_letibot_rooms_kind_operator',
-  session: 'com_ui_letibot_rooms_kind_session',
-  external: 'com_ui_letibot_rooms_kind_external',
-  harness: 'com_ui_letibot_rooms_kind_harness',
-};
 
 /**
  * The room's epoch, in either unit. The room prints seconds; a seat that printed milliseconds is
@@ -74,6 +65,7 @@ function MessageSkeleton() {
 function MessageRow({
   endpoint,
   message,
+  you,
   replies,
   filed,
   onOpenThread,
@@ -82,6 +74,7 @@ function MessageRow({
 }: {
   endpoint: string;
   message: LetibotRoomMessage;
+  you: string;
   replies: number;
   /** The board rows filed from this line, read off its replies. */
   filed: LetibotRoomRef[];
@@ -110,14 +103,13 @@ function MessageRow({
       )}
     >
       <div className="flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5">
+        {/* The seat's kind was a chip on every line; it is the name's tooltip now. */}
         <span
+          data-testid="letibot-room-author"
           className="text-text-primary min-w-0 truncate text-xs font-medium"
-          title={message.author}
+          title={`${message.author} · ${localize(kindKey)}`}
         >
-          {message.author}
-        </span>
-        <span className="bg-surface-tertiary text-text-secondary shrink-0 rounded px-1 text-xs">
-          {localize(kindKey)}
+          {isOwnLine(message.author, you) ? localize('com_ui_letibot_rooms_you') : message.author}
         </span>
         <time className="text-text-secondary shrink-0 text-xs tabular-nums">
           {lineTime(message.ts, i18n.language)}
@@ -438,6 +430,7 @@ export default function RoomView({
                   key={message.seq}
                   endpoint={endpoint}
                   message={message}
+                  you={you}
                   replies={repliesByRoot.get(message.seq) ?? 0}
                   filed={marks ? filedRows(message.seq, rows) : []}
                   onOpenThread={onOpenThread}

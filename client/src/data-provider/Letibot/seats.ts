@@ -18,8 +18,46 @@ export type LetibotSeatTodo = {
   /** The condition that makes the row due, or null for an ordinary row. */
   when: unknown;
   /** What the row waits for: another row, a child, a job, the operator, ... */
-  needs: { kind: string; content: string }[];
+  needs: LetibotSeatNeed[];
 };
+
+/** One wait: an `operator` one carries its question's options, an `answered` one the reply. */
+export type LetibotSeatNeed = {
+  kind: string;
+  content: string;
+  options?: string[];
+  reply?: string;
+};
+
+/** The question a row waits on the operator for: its words and the options it offers. */
+export type LetibotSeatQuestion = { question: string; options: string[] };
+
+/** The open questions a row waits on the operator for, in the board's order. */
+export function openQuestions(todo: LetibotSeatTodo): LetibotSeatQuestion[] {
+  return todo.needs
+    .filter((need) => need.kind === 'operator' && need.content !== '')
+    .map((need) => ({ question: need.content, options: need.options ?? [] }));
+}
+
+/** The waits a row shows as `waiting on:` words: a question for the operator is drawn on its own. */
+export function otherWaits(todo: LetibotSeatTodo): LetibotSeatNeed[] {
+  return todo.needs.filter((need) => need.kind !== 'operator' && need.kind !== 'answered');
+}
+
+/** Whether the operator wrote the row: only such a row is moved from here. */
+export const seatTodoIsMine = (todo: LetibotSeatTodo): boolean => todo.by === 'operator';
+
+/** A finished row: done or struck off. */
+export const seatTodoIsDone = (todo: LetibotSeatTodo): boolean =>
+  todo.status === 'completed' || todo.status === 'cancelled';
+
+/** One answer, as `POST …/todos/answer` takes it: a 1-based `choice` or free `text`. */
+export type LetibotSeatAnswer =
+  | { content: string; question: string; choice: number }
+  | { content: string; question: string; text: string };
+
+export type LetibotSeatAnswered = { already: boolean; reply: string };
+export type LetibotSeatMove = { content: string; status: string };
 
 /** One seat the coordinator knows, across every box: a Claude Code seat or a session. */
 export type LetibotSeat = LetibotSeatCapability & {
@@ -105,6 +143,12 @@ export const letibotSeatMessagesUrl = (
 export const letibotSeatTodoPostUrl = (seatId: string) =>
   `${apiBaseUrl()}/api/letibot/seats/${encodeURIComponent(seatId)}/todos`;
 
+export const letibotSeatAnswerUrl = (seatId: string) =>
+  `${apiBaseUrl()}/api/letibot/seats/${encodeURIComponent(seatId)}/todos/answer`;
+
+export const letibotSeatMoveUrl = (seatId: string) =>
+  `${apiBaseUrl()}/api/letibot/seats/${encodeURIComponent(seatId)}/todos`;
+
 export const letibotSeatPostUrl = (seatId: string) =>
   `${apiBaseUrl()}/api/letibot/seats/${encodeURIComponent(seatId)}/messages`;
 
@@ -135,9 +179,10 @@ export async function fetchLetibotSeats(endpoint: string): Promise<LetibotSeatsR
 export async function fetchLetibotSeatTodos(
   endpoint: string,
   seatId: string,
+  all = false,
 ): Promise<LetibotSeatTodosResponse> {
   const response: { seat?: string; rows?: LetibotSeatTodo[] } = await request.get(
-    letibotSeatTodosUrl(endpoint, seatId),
+    letibotSeatTodosUrl(endpoint, seatId, all),
   );
   return { seat: response?.seat ?? seatId, rows: response?.rows ?? [] };
 }
@@ -168,6 +213,29 @@ export async function postLetibotSeatMessage(
   return { seq: typeof response?.seq === 'number' ? response.seq : 0 };
 }
 
+export async function answerLetibotSeatTodo(
+  endpoint: string,
+  seatId: string,
+  answer: LetibotSeatAnswer,
+): Promise<LetibotSeatAnswered> {
+  const response: { already?: boolean; reply?: string } = await request.post(
+    letibotSeatAnswerUrl(seatId),
+    { endpoint, ...answer },
+  );
+  return {
+    already: response?.already === true,
+    reply: typeof response?.reply === 'string' ? response.reply : '',
+  };
+}
+
+export async function moveLetibotSeatTodo(
+  endpoint: string,
+  seatId: string,
+  move: LetibotSeatMove,
+): Promise<void> {
+  await request.patch(letibotSeatMoveUrl(seatId), { endpoint, ...move });
+}
+
 /** Every seat the coordinator knows, with its live state and open board rows. */
 export function useLetibotSeatsQuery(
   endpoint: string | null | undefined,
@@ -183,15 +251,18 @@ export function useLetibotSeatsQuery(
   });
 }
 
-/** One seat's board as the `todos` tool shows it. */
+/** One seat's board as the `todos` tool shows it; `all` adds the finished rows. */
 export function useLetibotSeatTodosQuery(
   endpoint: string | null | undefined,
   seatId: string | null,
-  options: { enabled?: boolean } = {},
+  options: { enabled?: boolean; all?: boolean } = {},
 ) {
+  const all = options.all === true;
   return useQuery({
-    queryKey: letibotSeatTodosKey(endpoint ?? '', seatId ?? ''),
-    queryFn: () => fetchLetibotSeatTodos(endpoint as string, seatId as string),
+    queryKey: [...letibotSeatTodosKey(endpoint ?? '', seatId ?? ''), all ? 'all' : 'open'],
+    queryFn: () => fetchLetibotSeatTodos(endpoint as string, seatId as string, all),
+    /* Showing the finished rows keeps the open ones on screen until the longer list lands. */
+    keepPreviousData: true,
     enabled: Boolean(endpoint) && Boolean(seatId) && options.enabled !== false,
     retry: false,
     refetchOnWindowFocus: true,
@@ -285,4 +356,36 @@ export function seatsForPicker(seats: LetibotSeat[]): LetibotSeat[] {
       }
       return (a.name || a.id).localeCompare(b.name || b.id);
     });
+}
+
+/** After a row's answer or move: the board and the roster's open rows are read again. */
+function useBoardRefresh(endpoint: string | null | undefined, seatId: string | null) {
+  const queryClient = useQueryClient();
+  return () => {
+    queryClient.invalidateQueries({ queryKey: letibotSeatTodosKey(endpoint ?? '', seatId ?? '') });
+    queryClient.invalidateQueries({ queryKey: letibotSeatsKey(endpoint ?? '') });
+  };
+}
+
+/** Answer the question a row waits on. Only the row's own buttons and reply box call this. */
+export function useAnswerLetibotSeatTodo(
+  endpoint: string | null | undefined,
+  seatId: string | null,
+) {
+  const refresh = useBoardRefresh(endpoint, seatId);
+  return useMutation({
+    mutationFn: (answer: LetibotSeatAnswer) =>
+      answerLetibotSeatTodo(endpoint as string, seatId as string, answer),
+    onSuccess: refresh,
+  });
+}
+
+/** Move one of the operator's own rows: `completed` marks it done, `pending` opens it again. */
+export function useMoveLetibotSeatTodo(endpoint: string | null | undefined, seatId: string | null) {
+  const refresh = useBoardRefresh(endpoint, seatId);
+  return useMutation({
+    mutationFn: (move: LetibotSeatMove) =>
+      moveLetibotSeatTodo(endpoint as string, seatId as string, move),
+    onSuccess: refresh,
+  });
 }

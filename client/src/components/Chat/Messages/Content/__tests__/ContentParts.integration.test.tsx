@@ -11,6 +11,7 @@ import useAttachmentHandler from '~/hooks/SSE/useAttachmentHandler';
 import { ParallelColumns } from '../ParallelContent';
 import ContentParts from '../ContentParts';
 import { Text } from '../Parts';
+import { getAppPartRenderers, setAppPartRenderers } from '../Parts/slots';
 
 /** No previewed subagent run here leaves a file in doubt, so no owner is ever asked for. */
 /** The one host member `useAttachments` reads: the SSE atom this spec drives. */
@@ -352,6 +353,21 @@ const renderContentParts = (props: React.ComponentProps<typeof ContentParts>) =>
       <ContentParts {...props} />
     </RecoilRoot>,
   );
+
+/* A thought renders through the app's markdown slot; this suite registers a plain one unless the
+   real renderers are already in. */
+beforeAll(() => {
+  try {
+    getAppPartRenderers();
+  } catch {
+    setAppPartRenderers({
+      renderMarkdown: ({ content }) => <div data-testid="markdown">{content}</div>,
+      renderAgentIcon: () => null,
+      renderImage: () => null,
+      renderFilePreview: () => null,
+    });
+  }
+});
 
 describe('ContentParts integration: adjacent prose identity', () => {
   afterEach(() => {

@@ -637,3 +637,33 @@
     z-index: 1;
   }
 }
+
+/* A thought in markdown keeps the panel's muted ink, and its headings stay at body size: it is
+   working notes, not a second answer. Two classes, so `.prose` and `.markdown h2` give way. */
+.prose.thought-markdown {
+  --tw-prose-body: rgb(var(--text-secondary));
+  --tw-prose-headings: rgb(var(--text-secondary));
+  --tw-prose-bold: rgb(var(--text-secondary));
+  --tw-prose-quotes: rgb(var(--text-secondary));
+  --tw-prose-counters: rgb(var(--text-secondary));
+  --tw-prose-bullets: rgb(var(--text-secondary));
+  --tw-prose-invert-body: rgb(var(--text-secondary));
+  --tw-prose-invert-headings: rgb(var(--text-secondary));
+  --tw-prose-invert-bold: rgb(var(--text-secondary));
+  --tw-prose-invert-quotes: rgb(var(--text-secondary));
+  --tw-prose-invert-counters: rgb(var(--text-secondary));
+  --tw-prose-invert-bullets: rgb(var(--text-secondary));
+  color: rgb(var(--text-secondary));
+}
+
+.markdown.thought-markdown :is(h1, h2, h3, h4, h5, h6) {
+  font-size: inherit;
+  font-weight: 600;
+  margin-top: 0.5rem;
+  margin-bottom: 0.25rem;
+}
+
+.markdown.thought-markdown > :first-child,
+.markdown.thought-markdown > * > :first-child {
+  margin-top: 0;
+}

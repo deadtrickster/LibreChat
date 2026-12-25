@@ -356,6 +356,19 @@ describe('useDictation', () => {
     expect(ask).toHaveBeenCalledWith({ text: 'send this for me' });
   });
 
+  it('never auto-sends an empty or near-empty transcript', async () => {
+    const { result, rerender } = setup({ autoSendText: 0 });
+    act(() => result.current.start());
+    mockIsListening = true;
+    act(() => rerender());
+
+    act(() => result.current.stopToComposer());
+    await settle(rerender);
+    act(() => mockOnTranscriptionComplete('a'));
+
+    expect(ask).not.toHaveBeenCalled();
+  });
+
   it('spends a take once when the setting and the send button both reach it', async () => {
     const { result, rerender } = setup({ autoSendText: 0 });
     act(() => result.current.start());
@@ -611,6 +624,17 @@ describe('useDictation', () => {
       await settle(view.rerender);
 
       expect(ask).toHaveBeenCalledWith({ text: 'what is a black hole' });
+    });
+
+    it('never sends a released take that heard almost nothing', async () => {
+      const view = setup({ sendOnRelease: true });
+      record(view);
+      act(() => mockSetTextCallback(' . '));
+      act(() => view.result.current.finish());
+      await settle(view.rerender);
+
+      expect(ask).not.toHaveBeenCalled();
+      expect(view.currentText()).toBe(' . ');
     });
 
     it('leaves a released take in the composer when send on release is off', async () => {

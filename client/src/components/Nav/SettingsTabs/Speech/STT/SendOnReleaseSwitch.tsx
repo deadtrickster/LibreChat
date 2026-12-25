@@ -1,14 +1,14 @@
 import { useRecoilState } from 'recoil';
 import { Switch, InfoHoverCard, ESide } from '@librechat/client';
-import { resolveSendOnRelease, useCoarsePointer } from '~/hooks/Input/pushToTalk';
+import { resolveSendOnRelease } from '~/hooks/Input/pushToTalk';
 import { useLocalize } from '~/hooks';
 import store from '~/store';
 
-/** Shows the device default until the user picks; a pick is then kept on every device. */
+/** Off until the user picks; a pick is then kept on every device. */
 export default function SendOnReleaseSwitch() {
   const localize = useLocalize();
   const [saved, setSaved] = useRecoilState(store.sendOnRelease);
-  const checked = resolveSendOnRelease(saved, useCoarsePointer());
+  const checked = resolveSendOnRelease(saved);
   const labelId = 'SendOnRelease-label';
 
   return (
