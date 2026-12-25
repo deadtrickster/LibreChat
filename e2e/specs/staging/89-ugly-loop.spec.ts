@@ -259,7 +259,6 @@ async function openPanel(page: Page, rail: string, label: string, panel: string)
 
 let chatId = '';
 
-test.describe.configure({ mode: 'serial' });
 
 test.beforeAll(async ({ browser }) => {
   test.setTimeout(300_000);
