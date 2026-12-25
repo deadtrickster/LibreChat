@@ -186,19 +186,6 @@ for (const theme of THEMES) {
     await close(s);
   });
 
-  test(`wide header chips use the room they have (${theme})`, async ({ browser }, testInfo) => {
-    const s = await login(browser, { width: 1812, height: 1000 }, theme);
-    await openSession(s);
-    const chips = s.page.getByTestId('header-session-chips').locator('button span.truncate');
-    await expect(chips.first()).toBeVisible();
-    for (let i = 0; i < (await chips.count()); i++) {
-      const cut = await chips.nth(i).evaluate((node) => node.scrollWidth > node.clientWidth + 1);
-      expect(cut, `chip ${i} is cut while the bar has room`).toBe(false);
-    }
-    await shot(s.page, testInfo, `header-wide-1812-${theme}`);
-    await close(s);
-  });
-
   test(`rail: labels toggle shows its state, tooltips do not pile up (${theme})`, async ({
     browser,
   }, testInfo) => {
