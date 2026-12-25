@@ -25,6 +25,17 @@ import {
  * message): they are quiet notes with a chip, never prose of the answer, and a tool fence in the
  * history is a tool row the moment the reply is recovered, not after a reload.
  */
+
+/** A run of background turns may be folded to one line: open it when it is. */
+async function openBackground(body: Locator) {
+  const summary = body.getByTestId('background-summary');
+  if (
+    (await summary.count()) > 0 &&
+    (await summary.first().getAttribute('aria-expanded')) !== 'true'
+  ) {
+    await summary.first().click();
+  }
+}
 const MOCK = process.env.E2E_MOCK_URL ?? 'http://localhost:3381';
 const SESSION = 'e2e-session@staging';
 const SHOTS =
@@ -255,6 +266,7 @@ test('notes the harness put in a recovered turn are quiet lines, and its tool fe
     await expect(answer).not.toContainText('"version"');
     await expect(answer.getByTestId('tool-call')).toHaveCount(1);
 
+    await openBackground(answer);
     const notes = answer.locator('[data-testid="notice"][data-note="true"]');
     await expect(notes).toHaveCount(2);
     await expect(notes.nth(0)).toContainText(MONITOR.replace('[monitor] ', ''));
@@ -270,6 +282,7 @@ test('notes the harness put in a recovered turn are quiet lines, and its tool fe
       await page.evaluate((t) => localStorage.setItem('color-theme', t), theme);
       await page.reload();
       const body = messageBodies(page).last();
+      await openBackground(body);
       await expect(body.locator('[data-note="true"]')).toHaveCount(2, { timeout: 30_000 });
       await expect(body.getByTestId('tool-call')).toHaveCount(1);
       await shot(page, testInfo, `notes-1440x900-${theme}`, body);

@@ -1595,6 +1595,69 @@ PROSE_NOTES_REPLY = "\n\n".join([
 ])
 
 
+# `e2e-operator-screen`: the operator's phone screen of 12-25 08:25, a reply full of background
+# turns stored as prose: a daemon restart, a seat joining a project room twice, three monitor
+# notes and three deploy announces, each followed by the model's no-op answer.
+OPERATOR_SPILL = "/home/alex/.cache/letibot/gc/box1.home.example/s-1797541287947235456/tmp/spill"
+OPERATOR_SEAT = "mac-build-with-claude-de"
+OPERATOR_JOIN = (
+    f"#7468 [project/42ce9f1aae08] from {OPERATOR_SEAT}@box2 (external) to all\n"
+    f"> {OPERATOR_SEAT} (box2/cc-e90320f4-b550-4aa0-aa11-1f2e3d4c5b6a) joined the room"
+)
+
+
+def operator_announce(seq, stack, sha):
+    return (
+        f"#{seq} [host] from letibot@box3 (external) to all, evidence {sha}, announce\n"
+        f"> stack {stack} ({sha}) deployed fleet-wide, head-api restarted. Seats: reconnect /mcp."
+    )
+
+
+OPERATOR_SCREEN_REPLY = "\n\n".join([
+    "[restart] The daemon restarted (down 1s). Nothing was running.",
+    OPERATOR_JOIN,
+    OPERATOR_JOIN,
+    "Standing by.",
+    f"[monitor] beyond the ask: wrote {OPERATOR_SPILL}/scroll-check.js outside the worktree",
+    operator_announce(7469, 8, "330853dc9"),
+    "Nothing pending on my side.",
+    f"[monitor] beyond the ask: wrote {OPERATOR_SPILL}/scroll-shots.js outside the worktree",
+    operator_announce(7470, 9, "24f7b60c0"),
+    "Nothing pending.",
+    f"[monitor] beyond the ask: wrote {OPERATOR_SPILL}/touch-image-test.js outside the worktree",
+    operator_announce(7471, 10, "535414944"),
+    "Nothing pending.",
+])
+
+
+def live_rows_lines(model):
+    """`e2e-live-rows`: head-api stack 13's completion stream, a notice and another head's prompt
+    riding it as `event: row` frames between the content chunks. Raw lines for `stream_raw`."""
+    cid = "chatcmpl-" + uuid.uuid4().hex[:12]
+    created = int(time.time())
+
+    def data(delta, finish=None):
+        chunk = {"id": cid, "object": "chat.completion.chunk", "created": created, "model": model,
+                 "choices": [{"index": 0, "delta": delta, "finish_reason": finish}]}
+        return "data: " + json.dumps(chunk)
+
+    now = int(time.time() * 1000)
+    room = {"seq": 9001, "role": "notice", "text": "stack 11 deployed", "ts": now, "turn_id": None,
+            "of": "room", "messages": [{"room": "host", "from": "letibot@box3", "seq": 7472,
+                                        "text": "stack 11 deployed fleet-wide."}]}
+    prompt = {"seq": 9002, "role": "user", "text": "also check the reflow at 320", "ts": now,
+              "turn_id": "t-live-2"}
+    yield data({"role": "assistant", "content": ""})
+    yield data({"content": "Looking at the dock now."})
+    yield "event: row\ndata: " + json.dumps(room)
+    yield "event: row\ndata: " + json.dumps(room)
+    yield "event: row\ndata: " + json.dumps(prompt)
+    yield "event: unknown-kind\ndata: {}"
+    yield data({"content": "\n\nThe dock folds on a phone; the reflow at 320 is green."})
+    yield data({}, "stop")
+    yield "data: [DONE]"
+
+
 def follow_chunks(model, text):
     """`completion-follow-*.sse`: one content delta, then `stop`. `[DONE]` is the writer's."""
     cid = "chatcmpl-" + uuid.uuid4().hex[:12]
@@ -4998,6 +5061,22 @@ class Handler(BaseHTTPRequestHandler):
 
         self.stream_lines(lines(), delay)
 
+    def stream_raw(self, frames, delay=CHUNK_DELAY):
+        """Whole SSE frames as given (an `event:` line and its `data:`), each ended by a blank line."""
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream")
+        self.send_header("Cache-Control", "no-cache")
+        self.send_header("Connection", "close")
+        self.end_headers()
+        time.sleep(FIRST_TOKEN_DELAY)
+        try:
+            for frame in frames:
+                self.wfile.write(f"{frame}\n\n".encode())
+                self.wfile.flush()
+                time.sleep(delay)
+        except (BrokenPipeError, ConnectionResetError):
+            return
+
     def stream_lines(self, lines, delay=CHUNK_DELAY):
         """`data: <line>` per line: a completion the mock built, or a golden's own lines as they are."""
         self.send_response(200)
@@ -5575,6 +5654,12 @@ class Handler(BaseHTTPRequestHandler):
                 # A reply stored before the harness's rows were fences: the notes are its prose.
                 if body.get("stream"):
                     return self.stream(follow_chunks(model, PROSE_NOTES_REPLY))
+            if path.startswith("/head") and "e2e-operator-screen" in last_user_text(body.get("messages")):
+                if body.get("stream"):
+                    return self.stream(follow_chunks(model, OPERATOR_SCREEN_REPLY))
+            if path.startswith("/head") and "e2e-live-rows" in last_user_text(body.get("messages")):
+                if body.get("stream"):
+                    return self.stream_raw(live_rows_lines(model))
             if path.startswith("/head") and "e2e-mixed-turn" in last_user_text(body.get("messages")):
                 if body.get("stream"):
                     record_media(model, mixed_turn_content())
