@@ -191,7 +191,8 @@ test.describe('a tapped card notification', () => {
         await page.context().addInitScript(recorder);
         /* Last viewed: the other chat, as on the phone. */
         await page.goto(`/c/${other}`);
-        await expect(page.getByText(OTHER_OPENER).first()).toBeVisible();
+        /* The prompt, not the sidebar row its words now name: on a phone that row sits in a closed drawer. */
+        await expect(page.getByText(OTHER_OPENER).filter({ visible: true }).first()).toBeVisible();
 
         /* The push lands before head-api lists its card: it is listed a moment later. */
         const listed = setTimeout(() => void seedCards(mock, [OLD, NEW]), 1500);
@@ -265,7 +266,7 @@ test.describe('a tapped card notification', () => {
         }, theme);
         await page.context().addInitScript(recorder);
         await page.goto(`/c/${other}`);
-        await expect(page.getByText(OTHER_OPENER).first()).toBeVisible();
+        await expect(page.getByText(OTHER_OPENER).filter({ visible: true }).first()).toBeVisible();
         const before = await loads(page);
         await resetFrames(page);
 
