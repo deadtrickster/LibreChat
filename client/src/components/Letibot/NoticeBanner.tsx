@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { useAtomValue } from 'jotai';
+import { useAtomValue, useSetAtom } from 'jotai';
 import { useQueryClient } from '@tanstack/react-query';
 import { LETIBOT_ENDPOINT, noticePayload } from 'librechat-data-provider';
 import { Notice, noticeKey, noticeLevel, useNoticeClock } from '@librechat/chat/components';
@@ -7,7 +7,7 @@ import type { LetibotNotice, NoticePayload } from 'librechat-data-provider';
 import type { NoticeAction } from '@librechat/chat/components';
 import { letibotStatusKey, useLetibotStatusQuery } from '~/data-provider/Letibot/session';
 import { useLetibotRetry } from '~/hooks/Letibot/useLetibotRetry';
-import { letibotNoticeArrivedAtom } from './state';
+import { letibotNoticeArrivedAtom, letibotPinnedNoticeAtom } from './state';
 import { useChatContext } from '~/Providers';
 import { mainTextareaId } from '~/common';
 import { useLocalize } from '~/hooks';
@@ -124,7 +124,15 @@ export default function LetibotNoticeBanner({
     return () => clearTimeout(timer);
   }, [notice]);
 
-  if (!notice || dismissed === key || infoHidden === key) {
+  const shown = notice != null && dismissed !== key && infoHidden !== key;
+  const setPinned = useSetAtom(letibotPinnedNoticeAtom);
+  const shownText = shown ? notice.text.trim() : '';
+  useEffect(() => {
+    setPinned(shownText);
+    return () => setPinned('');
+  }, [shownText, setPinned]);
+
+  if (!shown) {
     return null;
   }
   return (

@@ -19,6 +19,9 @@ export type LetibotNoticeArrival = { conversationId: string; at: number };
 
 /** The last notice that arrived in a message, set by its line while the message streams. */
 export const letibotNoticeArrivedAtom = atom<LetibotNoticeArrival | null>(null);
+
+/** The sentence the pinned notice shows now, so the status bar under it does not say it twice. */
+export const letibotPinnedNoticeAtom = atom<string>('');
 /** The key of one session's mode choice. */
 export const letibotModeKey = (endpoint: string, model: string): string => `${endpoint}/${model}`;
 
