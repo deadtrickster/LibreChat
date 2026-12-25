@@ -79,7 +79,9 @@ export default function BackgroundGroup({
         />
       </button>
       {open && (
-        <div className="mt-0.5 flex flex-col ps-5" data-testid="background-rows">
+        /* On a phone the rows end short of the scroll-to-bottom button's column, so it never
+           covers a row's end. */
+        <div className="mt-0.5 flex flex-col ps-5 max-sm:pe-12" data-testid="background-rows">
           {rows.map((row, i) =>
             row.type === 'note' ? (
               <div key={i} className="flex min-w-0 items-start gap-1" data-testid="background-note">
