@@ -32,7 +32,9 @@ const InfoHoverCard = ({
         <button
           ref={triggerRef}
           type="button"
-          className="focus-visible:ring-focus-control inline-flex cursor-help items-center justify-center rounded-sm focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-hidden"
+          className="focus-visible:ring-focus-control inline-flex cursor-help items-center justify-center rounded-sm focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-hidden max-lg:-m-2.5 max-lg:min-h-10 max-lg:min-w-10"
+          /* Up to the tablet width the box is 40px for a finger; the negative margin hands the
+             row back the 10px each side, so the label and the row keep their places. */
           onFocus={() => setIsOpen(true)}
           onBlur={() => setIsOpen(false)}
           aria-label={text}
