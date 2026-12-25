@@ -18,6 +18,8 @@ export default function DecibelSelector() {
           ({localize('com_endpoint_default_with_num', { 0: '-45' })})
         </small>
       </div>
+      {/* The slider's root was 16 px and the field 23 px tall: thin grabs on a phone. Both boxes grow
+       * to 40 up to the tablet width; the track and the thumb keep their size. */}
       <div className="flex items-center justify-between">
         <Slider
           value={[decibelValue ?? -45]}
@@ -26,7 +28,7 @@ export default function DecibelSelector() {
           min={-100}
           max={-30}
           step={1}
-          className="ms-4 flex h-4 w-24"
+          className="ms-4 flex h-4 w-24 max-lg:h-10"
           disabled={!speechToText}
           aria-labelledby="decibel-selector-label"
         />
@@ -39,7 +41,7 @@ export default function DecibelSelector() {
           max={-30}
           aria-labelledby="decibel-selector-label"
           variant="option"
-          className="w-12"
+          className="w-12 max-lg:max-h-none max-lg:[&_.rc-input-number-input]:h-10"
         />
       </div>
     </div>
