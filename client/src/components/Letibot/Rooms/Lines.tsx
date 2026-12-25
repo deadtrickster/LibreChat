@@ -160,7 +160,7 @@ function RoomLine({
           className={cn(
             'markdown prose message-content light text-text-primary max-w-none text-sm break-words',
             own ? 'w-fit' : 'w-full',
-            '[&_li]:my-0.5 [&_ol]:my-1.5 [&_p]:my-1.5 [&_ul]:my-1.5 [&>*:first-child]:mt-0 [&>*:last-child]:mb-0',
+            '[&_li]:my-0.5 [&_li]:ps-0.5 [&_li>p]:my-0 [&_ol]:my-1.5 [&_ol]:ps-5 [&_p]:my-1.5 [&_ul]:my-1.5 [&_ul]:ps-5 [&>*:first-child]:mt-0 [&>*:last-child]:mb-0',
           )}
         >
           <RoomMarkdown text={words} you={[you, 'operator']} />
