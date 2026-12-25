@@ -44,7 +44,7 @@ export type LetibotRecovery =
 
 const squash = (value: string): string => value.replace(/\s+/g, ' ').trim();
 
-function historyItem(value: unknown): LetibotHistoryItem | null {
+export function historyItem(value: unknown): LetibotHistoryItem | null {
   if (typeof value !== 'object' || value === null) {
     return null;
   }

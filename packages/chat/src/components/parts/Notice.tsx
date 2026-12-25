@@ -6,6 +6,7 @@ import {
   MessagesSquare,
   RotateCcw,
   StickyNote,
+  UserRound,
   X,
   XCircle,
 } from 'lucide-react';
@@ -92,6 +93,7 @@ const NOTE_CHIP: Readonly<Record<string, string>> = {
   room: 'com_ui_note_room',
   meanwhile: 'com_ui_note_meanwhile',
   daemon: 'com_ui_note_daemon',
+  prompt: 'com_ui_note_prompt',
   transcript_note: 'com_ui_note',
 };
 
@@ -110,6 +112,7 @@ const NOTE_ICON: Readonly<Record<string, typeof Info>> = {
   room: MessagesSquare,
   meanwhile: MessagesSquare,
   daemon: Info,
+  prompt: UserRound,
   transcript_note: StickyNote,
 };
 
@@ -220,7 +223,11 @@ function TranscriptNote({
     ...(kind === 'daemon' && label ? { 'data-tag': label } : {}),
     ...(fullText && fullText !== text ? { title: fullText } : {}),
   };
-  const line = 'not-prose text-text-secondary my-0.5 w-full min-w-0 text-xs';
+  /* A prompt another head sent is the person's words: primary ink, the size of the prose. */
+  const line = cn(
+    'not-prose my-0.5 w-full min-w-0',
+    kind === 'prompt' ? 'text-text-primary text-sm' : 'text-text-secondary text-xs',
+  );
   if (rest === '' && head.length <= NOTE_FOLD_CHARS && labelChips(kind, label).length === 0) {
     return (
       <div {...attrs} className={cn(line, ROW, className)}>

@@ -13,6 +13,8 @@
 import { logger } from '@librechat/data-schemas';
 import { LETIBOT_TURN_CONTINUES } from 'librechat-data-provider';
 import { splitSseFrames } from './rooms';
+import { historyItem, noteFence } from './recover';
+import { promptFence } from './notes';
 
 /** The most follows one completion may make: a turn that never ends is still bounded. */
 export const MAX_TURN_FOLLOWS = 32;
@@ -67,6 +69,61 @@ function frameData(frame: string): string | null {
     }
   }
   return data.length === 0 ? null : data.join('\n');
+}
+
+/** The `event:` name of one SSE frame, or null for an unnamed (message) frame. */
+function frameEvent(frame: string): string | null {
+  for (const line of frame.split('\n')) {
+    if (line.startsWith('event:')) {
+      return line.slice(6).trim();
+    }
+  }
+  return null;
+}
+
+/**
+ * The fence one `event: row` item becomes: a notice row as its notes, a user row as the prompt
+ * line. Any other role, or a row already written, is nothing.
+ */
+export function rowFence(data: string, seen: Set<number>): string | null {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(data);
+  } catch {
+    return null;
+  }
+  const item = historyItem(raw);
+  if (item == null || seen.has(item.seq)) {
+    return null;
+  }
+  let text = '';
+  try {
+    if (item.role === 'notice') {
+      text = noteFence(item);
+    } else if (item.role === 'user' && item.text.trim() !== '') {
+      text = promptFence(item.text);
+    }
+  } catch {
+    // A row this fork cannot draw is skipped; the turn's own text goes on.
+    return null;
+  }
+  if (text === '') {
+    return null;
+  }
+  seen.add(item.seq);
+  return text;
+}
+
+/** A content delta in the chunk shape the client reads, carrying `text`. */
+function deltaFrame(text: string, like: { id?: unknown; model?: unknown }): string {
+  const chunk = {
+    id: typeof like.id === 'string' ? like.id : 'letibot-row',
+    object: 'chat.completion.chunk',
+    created: Math.floor(Date.now() / 1000),
+    model: typeof like.model === 'string' ? like.model : '',
+    choices: [{ index: 0, delta: { content: text }, finish_reason: null }],
+  };
+  return `data: ${JSON.stringify(chunk)}`;
 }
 
 function isEventStream(response: Response): boolean {
@@ -176,11 +233,26 @@ function continueStream(
       try {
         let current: Response | null = initial;
         let follows = 0;
+        /* Rows the stream already drew, by seq: a follow may carry a row again. */
+        const seenRows = new Set<number>();
+        let written = '';
+        let lastChunk: { id?: unknown; model?: unknown } = {};
         while (current != null) {
           let content = '';
           let heldFinish: string | null = null;
           let sawDone = false;
           for await (const frame of responseFrames(current)) {
+            if (frameEvent(frame) === 'row') {
+              const rowData = frameData(frame);
+              const fenced = rowData == null ? null : rowFence(rowData, seenRows);
+              if (fenced != null) {
+                const lead = written === '' || written.endsWith('\n\n') ? '' : '\n\n';
+                const text = `${lead}${fenced}\n\n`;
+                written += text;
+                write(deltaFrame(text, lastChunk));
+              }
+              continue;
+            }
             const data = frameData(frame);
             if (data == null) {
               if (frame.trim() !== '') {
@@ -202,7 +274,9 @@ function continueStream(
             const choice = chunk?.choices?.[0];
             if (typeof choice?.delta?.content === 'string') {
               content += choice.delta.content;
+              written += choice.delta.content;
             }
+            lastChunk = chunk as { id?: unknown; model?: unknown };
             if (choice != null && choice.finish_reason != null) {
               // Held until the stream is known to be over: an intermediate stop would end the
               // agent's turn before the rest of it arrived.

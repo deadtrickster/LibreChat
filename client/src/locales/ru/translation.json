@@ -1376,5 +1376,6 @@
   "com_ui_letibot_rooms_today": "Сегодня",
   "com_ui_letibot_rooms_yesterday": "Вчера",
   "com_ui_letibot_rooms_you": "Вы",
-  "com_ui_note_daemon": "демон"
+  "com_ui_note_daemon": "демон",
+  "com_ui_note_prompt": "запрос"
 }
