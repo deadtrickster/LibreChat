@@ -378,6 +378,133 @@ describe('media attachments', () => {
     expect(container.querySelector('video')).toBeNull();
   });
 
+  it('plays a tool’s clip inline, muted and looping, with its name, size and a download', () => {
+    const downloads: AttachmentDownloadTarget[] = [];
+    const clicked = jest.fn();
+    const { container } = renderRow(
+      <Attachment
+        attachment={file({
+          file_id: 'clip-1',
+          filename: 'orbit.mp4',
+          type: 'video/mp4',
+          filepath: '/uploads/user-1/orbit.mp4',
+          bytes: 1572864,
+        })}
+      />,
+      {
+        useAttachmentDownload: (target) => {
+          downloads.push(target);
+          return clicked;
+        },
+      },
+    );
+
+    const player = container.querySelector('video') as HTMLVideoElement;
+    expect(player).toHaveAttribute('controls');
+    expect(player).toHaveAttribute('loop');
+    expect(player).toHaveAttribute('playsinline');
+    expect(player.muted).toBe(true);
+    expect(player).not.toHaveAttribute('poster');
+    expect(screen.getByText('· 1.5 MB')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Download orbit.mp4' }));
+    expect(clicked).toHaveBeenCalledTimes(1);
+    expect(downloads[downloads.length - 1]).toMatchObject({
+      href: '/uploads/user-1/orbit.mp4',
+      filename: 'orbit.mp4',
+      fileId: 'clip-1',
+    });
+  });
+
+  it('takes the still the same tool call returned as the clip’s poster, and draws it once', () => {
+    const { container } = renderRow(
+      <AttachmentGroup
+        attachments={[
+          file({
+            file_id: 'still-1',
+            filename: 'still.png',
+            type: 'image/png',
+            filepath: '/images/user-1/still.png',
+            toolCallId: 'call-anim',
+          }),
+          file({
+            file_id: 'clip-1',
+            filename: 'orbit.mp4',
+            type: 'video/mp4',
+            filepath: '/uploads/user-1/orbit.mp4',
+            toolCallId: 'call-anim',
+          }),
+          file({
+            file_id: 'other-1',
+            filename: 'other.png',
+            type: 'image/png',
+            filepath: '/images/user-1/other.png',
+            toolCallId: 'call-other',
+          }),
+        ]}
+      />,
+      undefined,
+      { renderImage: ({ imagePath }) => <div data-testid="host-image">{imagePath}</div> },
+    );
+
+    const player = container.querySelector('video') as HTMLVideoElement;
+    expect(player.getAttribute('poster')).toMatch(/\/images\/user-1\/still\.png$/);
+    const pictures = screen.getAllByTestId('host-image').map((node) => node.textContent);
+    expect(pictures).toEqual(['/images/user-1/other.png']);
+  });
+
+  it('leaves the pictures alone when a tool call returned more than one beside its clip', () => {
+    const { container } = renderRow(
+      <AttachmentGroup
+        attachments={[
+          file({ file_id: 'a', filename: 'a.png', type: 'image/png', filepath: '/images/a.png' }),
+          file({ file_id: 'b', filename: 'b.png', type: 'image/png', filepath: '/images/b.png' }),
+          file({
+            file_id: 'c',
+            filename: 'c.webm',
+            type: 'video/webm',
+            filepath: '/uploads/c.webm',
+          }),
+        ]}
+      />,
+      undefined,
+      { renderImage: () => <div data-testid="host-image" /> },
+    );
+
+    expect(container.querySelector('video')).not.toHaveAttribute('poster');
+    expect(screen.getAllByTestId('host-image')).toHaveLength(2);
+  });
+
+  it('keeps the still and the download of a clip the browser cannot play', () => {
+    const { container } = renderRow(
+      <AttachmentGroup
+        attachments={[
+          file({
+            file_id: 'still-1',
+            filename: 'still.png',
+            type: 'image/png',
+            filepath: '/images/user-1/still.png',
+          }),
+          file({
+            file_id: 'clip-1',
+            filename: 'orbit.mp4',
+            type: 'video/mp4',
+            filepath: '/uploads/user-1/orbit.mp4',
+          }),
+        ]}
+      />,
+      {},
+    );
+
+    fireEvent.error(container.querySelector('video') as HTMLVideoElement);
+
+    expect(container.querySelector('video')).toBeNull();
+    expect(screen.getByTestId('attachment-video-still').getAttribute('src')).toMatch(
+      /\/images\/user-1\/still\.png$/,
+    );
+    expect(screen.getByTestId('attachment-failed')).toHaveTextContent('orbit.mp4 · not shown');
+    expect(screen.getByRole('button', { name: 'Download orbit.mp4' })).toBeInTheDocument();
+  });
+
   it('hands a picture to the host renderer with its path and pixels, and takes an error back', () => {
     const calls: MessagePartsImageProps[] = [];
     render(

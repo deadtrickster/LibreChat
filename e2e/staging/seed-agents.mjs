@@ -35,6 +35,17 @@ const wanted = [
   'image_upload_mcp_imagegen',
   'image_edit_mcp_imagegen',
   'render_scad_mcp_cad',
+  'render_animation_mcp_cad',
+  'approval_probe_mcp_probe',
+  'approval_secret_mcp_probe',
+  'open_counter_mcp_counter',
+  // The games service's model-facing four. `game_move` and `game_state` are marked app-only,
+  // so they are callable from the board's frame and never appear here.
+  'game_create_mcp_games',
+  'game_get_mcp_games',
+  'game_test_mcp_games',
+  'game_play_mcp_games',
+  'read_notes_mcp_cad',
   'cad_openscad_mcp_cadlive',
   'cad_cadquery_mcp_cadlive',
   'cad_build123d_mcp_cadlive',
@@ -103,6 +114,8 @@ const helper = await agent('Mock Helper', 'Second agent on another model', [], '
 // Public but not a model spec, as in production: the menu must still offer it.
 await agent('CAD designer', 'Designs printable parts with OpenSCAD', [
   'render_scad_mcp_cad',
+  'read_notes_mcp_cad',
+  'render_animation_mcp_cad',
   'cad_openscad_mcp_cadlive',
   'cad_cadquery_mcp_cadlive',
   'cad_build123d_mcp_cadlive',

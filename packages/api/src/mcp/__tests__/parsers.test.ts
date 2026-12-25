@@ -2356,7 +2356,11 @@ describe('isRenderableUiResource media types', () => {
           },
           {
             type: 'resource',
-            resource: { uri: 'blender://files/s1/x.zip', mimeType: 'application/zip', blob: stlBlob },
+            resource: {
+              uri: 'blender://files/s1/x.zip',
+              mimeType: 'application/zip',
+              blob: stlBlob,
+            },
           },
         ]),
         'openai',
@@ -2435,6 +2439,55 @@ describe('isRenderableUiResource media types', () => {
       );
 
       expect(artifacts?.resourceFiles).toBeUndefined();
+    });
+
+    it('attaches a rendered clip as a video, by media type or by name', () => {
+      const mp4Blob = Buffer.from('\u0000\u0000\u0000\u0018ftypisom', 'binary').toString('base64');
+      const [content, artifacts] = formatToolContent(
+        result([
+          { type: 'image', data: stlBlob, mimeType: 'image/png' },
+          {
+            type: 'resource',
+            resource: { uri: 'blender://files/s1/orbit.mp4', mimeType: 'video/mp4', blob: mp4Blob },
+          },
+          {
+            type: 'resource',
+            resource: {
+              uri: 'blender://files/s1/orbit.webm',
+              mimeType: 'application/octet-stream',
+              blob: mp4Blob,
+            },
+          },
+        ]),
+        'openai',
+      );
+
+      expect(artifacts?.resourceFiles).toEqual([
+        { filename: 'orbit.mp4', mimeType: 'video/mp4', data: mp4Blob },
+        { filename: 'orbit.webm', mimeType: 'video/webm', data: mp4Blob },
+      ]);
+      expect(content).toContain('[file attached: orbit.mp4]');
+      expect(content).not.toContain(mp4Blob);
+    });
+
+    it('refuses a clip over the size cap like any other file', () => {
+      const oversized = 'A'.repeat(Math.ceil((MAX_MCP_RESOURCE_FILE_BYTES + 3) / 3) * 4);
+      const [content, artifacts] = formatToolContent(
+        result([
+          {
+            type: 'resource',
+            resource: {
+              uri: 'blender://files/s1/long.mp4',
+              mimeType: 'video/mp4',
+              blob: oversized,
+            },
+          },
+        ]),
+        'openai',
+      );
+
+      expect(artifacts?.resourceFiles).toBeUndefined();
+      expect(content).toContain('[file too large to attach: long.mp4');
     });
 
     it('refuses a blob over the size cap and says so instead of attaching it', () => {
