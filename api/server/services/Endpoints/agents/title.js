@@ -86,7 +86,10 @@ const generateTitle = (req, params) =>
       return;
     }
 
-    const generatedTitle = guardGeneratedTitle(text, await titlePromise);
+    /* A title that echoes the titler's instructions is replaced by the message's own words; no title
+     * at all falls through to the first prompt below. */
+    const raw = await titlePromise;
+    const generatedTitle = raw ? guardGeneratedTitle(text, raw) : '';
     if (!abortController.signal.aborted) {
       abortController.abort();
     }

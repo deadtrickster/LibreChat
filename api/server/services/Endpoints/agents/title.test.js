@@ -257,14 +257,18 @@ describe('agents addTitle', () => {
     );
   });
 
-  it('skips generation when the endpoint disables titleConvo', async () => {
+  it('asks no model when the endpoint disables titleConvo, and names the chat by its prompt', async () => {
     const client = makeClient();
     client.options.titleConvo = false;
 
     await addTitle(makeReq(), { text: TEXT, client, conversationId: 'cid', immediate: true });
 
     expect(client.titleConvo).not.toHaveBeenCalled();
-    expect(mockSaveConvo).not.toHaveBeenCalled();
+    expect(mockSaveConvo).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ title: TEXT.length > 40 ? `${TEXT.slice(0, 37)}...` : TEXT }),
+      expect.anything(),
+    );
   });
 
   it('does not discard a healthy title after an arbitrary 45 second window', async () => {
