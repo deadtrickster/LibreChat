@@ -2957,6 +2957,9 @@ HEAD_ROOM_SEAT = "writer@box2"
 # No coordinator at this socket: every room route then answers the room's 503, naming it.
 HEAD_ROOM_SOCKET = "/run/letibot/room.sock"
 HEAD_ROOM_UNREACHABLE = False
+# A room that answers a replayed request id: the post gets an older line's seq and nothing is said,
+# as after a head-api restart reused its frame ids.
+HEAD_ROOM_REPLAY = False
 # A key head-api no longer knows (revoked, rotated): every /head/ route answers its own 401.
 HEAD_KEY_REJECTED = False
 HEAD_KEY_REJECTED_BODY = {
@@ -3587,6 +3590,11 @@ def head_room_post(room, body):
     refusal = head_room_refusal(room)
     if refusal is not None:
         return refusal
+    if HEAD_ROOM_REPLAY:
+        with ROOMS_LOCK:
+            lines = HEAD_ROOMS.get(room, {}).get("lines") or []
+            older = lines[-1]["seq"] if lines else 1
+        return ROOM_POST_STATUS, {"seq": older}
     text = (body or {}).get("text")
     text = text if isinstance(text, str) else ""
     pictures, refused = head_room_attachments((body or {}).get("attachments"))
@@ -5529,7 +5537,7 @@ class Handler(BaseHTTPRequestHandler):
         return None
 
     def do_POST(self):
-        global HEAD_SEAT_UNREACHABLE, HEAD_KEY_REJECTED
+        global HEAD_SEAT_UNREACHABLE, HEAD_KEY_REJECTED, HEAD_ROOM_REPLAY
         path = self.path.split("?")[0]
         body = self.read_body()
         self.record(body if isinstance(body, dict) else {"bytes": len(body)})
@@ -5863,6 +5871,10 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/_mock/head/rooms":
             # The spec seeds the rooms: which exist, who is in them, and what was said where.
             return self.send_json(seed_head_rooms(body))
+        if path == "/_mock/head/rooms/replay":
+            # `{"replay": true}`: every post answers an older line's seq and says nothing.
+            HEAD_ROOM_REPLAY = bool((body or {}).get("replay"))
+            return self.send_json({"replay": HEAD_ROOM_REPLAY})
         if path == "/_mock/head/rooms/mark":
             # A pin or reaction from another seat while the spec watches: state, then `event: mark`.
             status, payload = head_room_mark_from(body)
@@ -6155,6 +6167,7 @@ class Handler(BaseHTTPRequestHandler):
                     inbox.put(None)
                 global HEAD_ROOM_UNREACHABLE, HEAD_ROOM_WHO
                 HEAD_ROOM_UNREACHABLE = False
+                HEAD_ROOM_REPLAY = False
                 HEAD_ROOM_WHO = True
                 HEAD_KEY_REJECTED = False
             with VISIBILITY_LOCK:
