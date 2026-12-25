@@ -3,8 +3,9 @@ import { inferMimeType } from 'librechat-data-provider';
 
 /**
  * Files an MCP tool returns as embedded resource blobs or `resource_link`s are
- * saved as attachments of the message when their name or media type is a CAD
- * artifact: the mesh the 3D viewer draws, and the editable source beside it.
+ * saved as attachments of the message when their name or media type is a CAD or
+ * 3D artifact: the mesh the 3D viewer draws, the editable source beside it, and a
+ * Blender scene or its glTF/OBJ/FBX/USD export.
  */
 
 /** Largest file a tool may hand the chat as an attachment (matches the CAD tool's own cap). */
@@ -13,7 +14,22 @@ export const MAX_MCP_RESOURCE_FILE_BYTES: number = 64 * 1024 * 1024;
 export const MAX_MCP_RESOURCE_FILES: number = 16;
 
 /** Extensions worth keeping as a file even when the media type is generic. */
-const PERSISTABLE_EXTENSIONS = new Set(['stl', '3mf', 'step', 'stp', 'fcstd', 'scad', 'py']);
+const PERSISTABLE_EXTENSIONS = new Set([
+  'stl',
+  '3mf',
+  'step',
+  'stp',
+  'fcstd',
+  'scad',
+  'py',
+  'blend',
+  'glb',
+  'gltf',
+  'obj',
+  'fbx',
+  'usdc',
+  'usdz',
+]);
 /** The CAD tool's parameter dump beside an image-derived mesh. */
 const PARAMS_JSON = /-params\.json$/i;
 /** Media types that name a model outright, whatever the file is called. */
@@ -25,6 +41,12 @@ const PERSISTABLE_MIMES = new Set([
   'application/x-freecad',
   'text/x-openscad',
   'text/x-python',
+  'application/x-blender',
+  'model/gltf-binary',
+  'model/gltf+json',
+  'model/obj',
+  'model/vnd.usd',
+  'model/vnd.usdz+zip',
 ]);
 
 /** One file a tool returned, ready to be stored or fetched. */

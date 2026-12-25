@@ -2274,6 +2274,42 @@ describe('isRenderableUiResource media types', () => {
       expect(content).toContain('[file attached: bracket.scad]');
     });
 
+    it('attaches a Blender scene and its glb export, and leaves a plain zip in the text', () => {
+      const glbBlob = Buffer.from('glTF\u0002\u0000\u0000\u0000', 'binary').toString('base64');
+      const [content, artifacts] = formatToolContent(
+        result([
+          {
+            type: 'resource',
+            resource: {
+              uri: 'blender://files/s1/scene.glb',
+              mimeType: 'model/gltf-binary',
+              blob: glbBlob,
+            },
+          },
+          {
+            type: 'resource',
+            resource: {
+              uri: 'blender://files/s1/scene.blend',
+              mimeType: 'application/x-blender',
+              blob: stlBlob,
+            },
+          },
+          {
+            type: 'resource',
+            resource: { uri: 'blender://files/s1/x.zip', mimeType: 'application/zip', blob: stlBlob },
+          },
+        ]),
+        'openai',
+      );
+
+      expect(artifacts?.resourceFiles).toEqual([
+        { filename: 'scene.glb', mimeType: 'model/gltf-binary', data: glbBlob },
+        { filename: 'scene.blend', mimeType: 'application/x-blender', data: stlBlob },
+      ]);
+      expect(content).toContain('[file attached: scene.glb]');
+      expect(content).not.toContain(glbBlob);
+    });
+
     it('keeps a linked file as a fetchable source when no blob came with it', () => {
       const [content, artifacts] = formatToolContent(
         result([
