@@ -1,7 +1,10 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import zlib from 'zlib';
 import { randomUUID } from 'crypto';
 import { expect, request as pwRequest } from '@playwright/test';
 import type { APIRequestContext, Browser, BrowserContext, Page } from '@playwright/test';
+import { SEED_SEAT } from './head-seeds';
 
 export const PASSWORD = process.env.E2E_PASSWORD ?? 'staging-pass-1';
 export const BASE_URL = process.env.E2E_BASE_URL ?? 'http://localhost:3380';
@@ -215,6 +218,74 @@ export async function send(page: Page, text: string) {
   await input.fill('');
   await input.fill(text);
   await page.getByTestId('send-button').click();
+}
+
+/** The chat a file names, as an earlier spec left it: '' when there is none. */
+export function storedChatId(file: string): string {
+  if (!fs.existsSync(file)) {
+    return '';
+  }
+  try {
+    return (JSON.parse(fs.readFileSync(file, 'utf8')) as { id?: string }).id ?? '';
+  } catch {
+    return '';
+  }
+}
+
+/**
+ * The letibot chat the shot specs judge, built once per report dir and named in `file`: a long
+ * mixed turn (thoughts, reads, edits with diffs, pictures), a recovered turn of harness notes that
+ * `notes()` re-reads, and a live reply carrying notes in its text. Whichever spec runs first builds
+ * it; the mock's head is reset before, so the caller seeds its surroundings after.
+ */
+export async function ensureSessionChat(
+  browser: Browser,
+  mock: APIRequestContext,
+  file: string,
+  notes: () => unknown[],
+): Promise<string> {
+  const stored = storedChatId(file);
+  if (stored) {
+    return stored;
+  }
+  await mock.post('/_mock/head/reset');
+  const { api } = await apiAs('alex');
+  const key = await api.put('/api/keys', {
+    data: { name: 'letibot', value: JSON.stringify({ apiKey: 'e2e-token' }), expiresAt: null },
+  });
+  expect(key.ok(), `store key: ${key.status()}`).toBeTruthy();
+  const s = await open(browser, 'alex', { viewport: { width: 1280, height: 900 } });
+  let chatId = '';
+  try {
+    await s.page.goto(`/c/new?endpoint=letibot&model=${encodeURIComponent(SEED_SEAT)}`);
+    await expect(s.page.getByTestId('text-input')).toBeVisible();
+    await send(s.page, 'e2e-mixed-turn change the port');
+    await s.page.waitForURL(/\/c\/(?!new)[^/?#]+/, { timeout: 60_000 });
+    chatId = conversationId(s.page);
+    await waitForAnswer(s, chatId, 'Done: three files changed.');
+    await send(s.page, 'e2e-old-deadline what is pending');
+    await waitForAnswer(s, chatId, 'no turn end before').catch(() => undefined);
+    await mock.post('/_mock/head/history', { data: { [SEED_SEAT]: notes() } });
+    await mock.post('/_mock/head/status', { data: { [SEED_SEAT]: { state: 'idle' } } });
+    await s.page.goto(`/c/${chatId}`);
+    await expect(
+      s.page.locator('[data-note="true"], [data-testid="background-group"]').first(),
+    ).toBeVisible({ timeout: 30_000 });
+    await mock.post('/_mock/head/history', { data: { [SEED_SEAT]: [] } });
+    /* The notes a live reply carries in its text, as a session relays them. */
+    await send(s.page, 'e2e-live-notes what changed');
+    await waitForAnswer(s, chatId, '114 passed');
+    const titled = await api.post('/api/convos/update', {
+      data: { arg: { conversationId: chatId, title: 'touch image tests' } },
+    });
+    expect(titled.ok(), `title the chat: ${titled.status()}`).toBeTruthy();
+  } finally {
+    await close(s);
+    await api.dispose();
+  }
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, JSON.stringify({ id: chatId }));
+  return chatId;
 }
 
 /** Poll the saved messages of a chat until an answer contains `text` (default: any answer). */

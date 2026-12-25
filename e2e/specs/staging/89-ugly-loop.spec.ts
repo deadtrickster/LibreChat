@@ -3,8 +3,15 @@ import os from 'node:os';
 import path from 'node:path';
 import { expect, request as pwRequest, test } from '@playwright/test';
 import type { APIRequestContext, Browser, Page } from '@playwright/test';
-import { apiAs, conversationId, PASSWORD, send, USERS, viewports, waitForAnswer } from './helpers';
-import { BOARDS_SEED, BOARD_CARD, PINNED_ROOM, ROOM_LINES, SEED_SEAT, SPILL } from './head-seeds';
+import { ensureSessionChat, PASSWORD, USERS, viewports } from './helpers';
+import {
+  BOARDS_SEED,
+  BOARD_CARD,
+  notesHistory,
+  PINNED_ROOM,
+  ROOM_LINES,
+  SEED_SEAT,
+} from './head-seeds';
 
 /**
  * Shots of one letibot session as the operator lives in it, for a judge that reads pictures: a
@@ -35,46 +42,6 @@ const PANEL_VIEWPORTS = new Set(
   (process.env.E2E_PANEL_VIEWPORTS ?? '390x844,900x1000,1440x900').split(','),
 );
 const THEMES = (process.env.E2E_THEMES ?? 'light,dark').split(',') as ('light' | 'dark')[];
-
-const NOTES_HISTORY = () => {
-  const now = Date.now();
-  const turn = 't-ugly#1';
-  const row = (seq: number, role: string, text: string) => ({
-    seq,
-    role,
-    text,
-    ts: now - (20 - seq) * 1_000,
-    turn_id: turn,
-  });
-  return [
-    row(0, 'user', 'e2e-old-deadline what is pending'),
-    row(
-      1,
-      'notice',
-      '#7470 [host] from letibot@box1 (external) to all, evidence 24f7b60c0, announce\n> "stack 9 (24f7b60c0) deployed fleet-wide, head-api restarted. Seats: reconnect /mcp. New: self-hosted outage wait + auto-resume, provider notices lift on recovery."',
-    ),
-    row(2, 'assistant', 'Nothing pending.'),
-    row(
-      3,
-      'notice',
-      `[monitor] beyond the ask: wrote ${SPILL}/touch-image-test.js outside the worktree; added a skip to ${SPILL}/touch-image-area.js; added a skip to ${SPILL}/old-layout-test.js, and 3 more`,
-    ),
-    row(
-      4,
-      'notice',
-      '#7471 [host] from letibot@box1 (external) to all, evidence 535414944, announce\n> "stack 10 (535414944) deployed fleet-wide, head-api restarted. Seats: reconnect /mcp. TUI user-story fixes, head-api `held` + board answer route."',
-    ),
-    row(5, 'notice', '[meanwhile] cc@box2 finished the reflow gate: 114 passed'),
-    row(6, 'assistant', 'Nothing pending.'),
-  ];
-};
-
-async function letibotKey(api: APIRequestContext) {
-  const key = await api.put('/api/keys', {
-    data: { name: 'letibot', value: JSON.stringify({ apiKey: 'e2e-token' }), expiresAt: null },
-  });
-  expect(key.ok(), `store key: ${key.status()}`).toBeTruthy();
-}
 
 async function login(browser: Browser, viewport: { width: number; height: number }, theme: string) {
   const context = await browser.newContext({ viewport, hasTouch: viewport.width < 1024 });
@@ -171,38 +138,7 @@ let chatId = '';
 test.beforeAll(async ({ browser }) => {
   test.setTimeout(300_000);
   const mock = await pwRequest.newContext({ baseURL: MOCK });
-  if (fs.existsSync(CHAT_FILE)) {
-    chatId = (JSON.parse(fs.readFileSync(CHAT_FILE, 'utf8')) as { id: string }).id;
-  } else {
-    await mock.post('/_mock/head/reset');
-    const { api } = await apiAs('alex');
-    await letibotKey(api);
-    const { context, page } = await login(browser, { width: 1280, height: 900 }, 'light');
-    await page.goto(`/c/new?endpoint=letibot&model=${encodeURIComponent(SEAT)}`);
-    await expect(page.getByTestId('text-input')).toBeVisible();
-    await send(page, 'e2e-mixed-turn change the port');
-    await page.waitForURL(/\/c\/(?!new)[^/?#]+/, { timeout: 60_000 });
-    chatId = conversationId(page);
-    const s = { page, api } as unknown as Parameters<typeof waitForAnswer>[0];
-    await waitForAnswer(s, chatId, 'Done: three files changed.');
-    await send(page, 'e2e-old-deadline what is pending');
-    await waitForAnswer(s, chatId, 'no turn end before').catch(() => undefined);
-    await mock.post('/_mock/head/history', { data: { [SEAT]: NOTES_HISTORY() } });
-    await mock.post('/_mock/head/status', { data: { [SEAT]: { state: 'idle' } } });
-    await page.goto(`/c/${chatId}`);
-    await expect(
-      page.locator('[data-note="true"], [data-testid="background-group"]').first(),
-    ).toBeVisible({ timeout: 30_000 });
-    await mock.post('/_mock/head/history', { data: { [SEAT]: [] } });
-    /* The notes a live reply carries in its text, as a session relays them. */
-    await send(page, 'e2e-live-notes what changed');
-    await waitForAnswer(s, chatId, '114 passed');
-    await api.post('/api/convos/update', {
-      data: { arg: { conversationId: chatId, title: 'touch image tests' } },
-    });
-    fs.writeFileSync(CHAT_FILE, JSON.stringify({ id: chatId }));
-    await context.close();
-  }
+  chatId = await ensureSessionChat(browser, mock, CHAT_FILE, notesHistory);
   await seedSurroundings(mock);
   await mock.dispose();
 });

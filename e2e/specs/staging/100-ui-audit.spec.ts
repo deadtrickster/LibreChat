@@ -3,11 +3,22 @@ import os from 'node:os';
 import path from 'node:path';
 import { expect, request as pwRequest, test } from '@playwright/test';
 import type { APIRequestContext, Browser, BrowserContext, Page } from '@playwright/test';
-import { apiAs, close, MOCK_URL, open, PASSWORD, USERS, viewports } from './helpers';
+import {
+  apiAs,
+  close,
+  ensureSessionChat,
+  MOCK_URL,
+  open,
+  PASSWORD,
+  storedChatId,
+  USERS,
+  viewports,
+} from './helpers';
 import type { Session } from './helpers';
 import {
   BOARDS_SEED,
   BOARD_CARD,
+  notesHistory,
   PINNED_ROOM,
   PROJECTS,
   ROOM_LINES,
@@ -31,7 +42,7 @@ const SHOTS =
   path.join(process.env.E2E_REPORT_DIR ?? os.tmpdir(), 'ui-audit-shots');
 const REPORT = process.env.E2E_REPORT_DIR ?? os.tmpdir();
 const CHAT_FILE = path.join(REPORT, 'ui-audit-chat.json');
-/** Spec 89's session chat, when the same run shot it: the one chat with cards, notes and diffs. */
+/** The session chat the shot specs share, named in the report dir: whichever spec runs first builds it. */
 const SESSION_CHAT_FILE = path.join(REPORT, 'ugly-chat.json');
 
 /** Three viewports a round; later rounds rotate the rest of the width matrix through. */
@@ -48,13 +59,6 @@ const PANES = new Set(
   ).split(','),
 );
 const SETTINGS = (process.env.E2E_SETTINGS ?? 'account,chat,general,speech').split(',');
-
-async function letibotKey(api: APIRequestContext) {
-  const key = await api.put('/api/keys', {
-    data: { name: 'letibot', value: JSON.stringify({ apiKey: 'e2e-token' }), expiresAt: null },
-  });
-  expect(key.ok(), `store key: ${key.status()}`).toBeTruthy();
-}
 
 async function seedSurroundings(mock: APIRequestContext) {
   await mock.post('/_mock/head/reset');
@@ -252,17 +256,6 @@ async function openStroppy(page: Page) {
   return projectsPanel(page);
 }
 
-function chatIdFrom(file: string): string {
-  if (!fs.existsSync(file)) {
-    return '';
-  }
-  try {
-    return (JSON.parse(fs.readFileSync(file, 'utf8')) as { id?: string }).id ?? '';
-  } catch {
-    return '';
-  }
-}
-
 /**
  * One shot. `arrange` starts from wherever the page is: most steps begin with a goto, and a step
  * that continues the one before it says so. `needs` names the chat a step cannot run without.
@@ -304,7 +297,6 @@ const STEPS: Step[] = [
     },
     'session',
   ),
-  /* The sidebar as this width keeps it: open, or folded to the rail between md and lg. */
   step('rail', 'chat-rail', openSessionChat, 'session'),
   step('newchat', 'new-chat', async (page) => {
     await page.goto('/c/new');
@@ -429,11 +421,11 @@ const STEPS: Step[] = [
 
 test.beforeAll(async ({ browser }) => {
   test.setTimeout(240_000);
-  nativeChat = chatIdFrom(CHAT_FILE);
-  sessionChat = chatIdFrom(SESSION_CHAT_FILE);
+  nativeChat = storedChatId(CHAT_FILE);
+  const mock = await pwRequest.newContext({ baseURL: MOCK_URL });
+  sessionChat = await ensureSessionChat(browser, mock, SESSION_CHAT_FILE, notesHistory);
   if (!nativeChat) {
     const { api } = await apiAs('alex');
-    await letibotKey(api);
     const s = (await open(browser, 'alex', { viewport: { width: 1280, height: 900 } })) as Session;
     await s.page.goto('/c/new');
     await expect(s.page.getByTestId('text-input')).toBeVisible({ timeout: 30_000 });
@@ -460,8 +452,8 @@ test.beforeAll(async ({ browser }) => {
       .toBe(true);
     fs.writeFileSync(CHAT_FILE, JSON.stringify({ id: nativeChat }));
     await close(s);
+    await api.dispose();
   }
-  const mock = await pwRequest.newContext({ baseURL: MOCK_URL });
   await seedSurroundings(mock);
   await mock.dispose();
 });
