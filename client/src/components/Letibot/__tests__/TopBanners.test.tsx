@@ -133,6 +133,23 @@ describe('LetibotBanners', () => {
     expect(screen.queryByRole('button')).toBeNull();
   });
 
+  test('a code span in an announcement is drawn as code, not with its backticks', () => {
+    mockBanners.mockReturnValue({
+      data: {
+        ...quiet,
+        announcements: [announce({ text: 'TUI fixes, head-api `held` + board answer route' })],
+      },
+    });
+    renderBanners();
+    const line = screen.getByTestId('letibot-banner-text');
+    expect(line.textContent).toBe('TUI fixes, head-api held + board answer route');
+    expect(line.querySelector('code')).toHaveTextContent('held');
+    expect(line).toHaveAttribute(
+      'title',
+      expect.stringMatching(/^TUI fixes, head-api held \+ board answer route\n/),
+    );
+  });
+
   test('more than one announcement shows the newest and a count of the rest', () => {
     mockBanners.mockReturnValue({
       data: {
@@ -219,6 +236,15 @@ describe('the announcement is said once', () => {
     expect(pill).toHaveAttribute('aria-expanded', 'false');
     fireEvent.click(pill);
     expect(getDefaultStore().get(letibotBannersExpandedAtom)).toBe(true);
+  });
+
+  test('the pill draws a code span as code too', () => {
+    getDefaultStore().set(letibotAnnouncementsAtom, [announce({ text: 'head-api `held`' })]);
+    render(<LetibotAnnouncePill />);
+    const pill = screen.getByTestId('letibot-announce-pill');
+    expect(pill.textContent).toBe('head-api held');
+    expect(pill.querySelector('code')).toHaveTextContent('held');
+    expect(pill).toHaveAttribute('title', 'head-api held');
   });
 
   test('no pin, no pill', () => {
