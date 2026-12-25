@@ -1,7 +1,12 @@
 import { useContext, useEffect, useMemo } from 'react';
 import { useSetAtom } from 'jotai';
 import { ChatContext, useMessageContext } from '@librechat/chat/react';
-import { AttachmentGroup, LetibotNoReply, noticeKey } from '@librechat/chat/components';
+import {
+  AttachmentGroup,
+  LetibotNoReply,
+  isTranscriptNote,
+  noticeKey,
+} from '@librechat/chat/components';
 import {
   LETIBOT_TURN_CONTINUES,
   cardFromLetibotContract,
@@ -16,6 +21,10 @@ import { cardRequestAtom } from './Card/state';
 import { legacyCardContract } from '~/components/Letibot/legacyCard';
 import FileChangesSummary from './Parts/FileChangesSummary';
 import LetibotNotice from './Parts/LetibotNotice';
+import BackgroundGroup from './BackgroundGroup';
+import { backgroundRuns, textKind } from './background';
+import type { BackgroundItem, BackgroundKind } from './background';
+import type { BackgroundNoteProps } from './BackgroundGroup';
 import type { FileChangeRow } from './Parts/FileChangesSummary';
 import { letibotNoticeArrivedAtom } from '~/components/Letibot/state';
 import LetibotReplyRecovery from '~/components/Letibot/ReplyRecovery';
@@ -134,9 +143,43 @@ export default function LetibotMessage({
       (last, segment, index) => (segment.type === 'text' ? index : last),
       -1,
     );
+    /* Runs of background turns (notes and the no-op answers to them) fold into one block. */
+    const kinds: BackgroundKind[] = segments.map((segment) => {
+      if (segment.type === 'text') {
+        return textKind(segment.text);
+      }
+      if (segment.type === 'notice') {
+        const notice = noticePayload(segment.notice);
+        return notice.level === 'info' && isTranscriptNote(notice.kind) ? 'note' : 'other';
+      }
+      return 'other';
+    });
+    const runAt = new Map(backgroundRuns(kinds).map((run) => [run.start, run.end]));
+    let skipTo = -1;
     // Consecutive media fences read as one group of attachments, spaced as a native tool's are.
     let mediaRun: { at: number; attachments: TAttachment[] } | null = null;
     segments.forEach((segment, index) => {
+      if (index <= skipTo) {
+        return;
+      }
+      const runEnd = runAt.get(index);
+      if (runEnd != null) {
+        skipTo = runEnd;
+        mediaRun = null;
+        const items = segments
+          .slice(index, runEnd + 1)
+          .flatMap((s): BackgroundItem<BackgroundNoteProps>[] => {
+            if (s.type === 'notice') {
+              return [{ type: 'note', note: noticePayload(s.notice) }];
+            }
+            if (s.type === 'text' && s.text.trim() !== '') {
+              return [{ type: 'reply', text: s.text.trim() }];
+            }
+            return [];
+          });
+        content.push(<BackgroundGroup key={`background-${index}`} items={items} />);
+        return;
+      }
       if (segment.type !== 'media') {
         mediaRun = null;
       }

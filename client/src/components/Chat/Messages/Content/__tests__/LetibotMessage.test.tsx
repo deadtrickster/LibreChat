@@ -1,5 +1,5 @@
 import React from 'react';
-import { render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { ChatContext, MessageContext } from '@librechat/chat/react';
 import type { TAttachment } from 'librechat-data-provider';
 import LetibotMessage from '../LetibotMessage';
@@ -358,5 +358,57 @@ describe('letibot message rendering', () => {
     renderMessage('done-marker\n```letibot-media\n{"version":1,"call_id":"call_1","items":[');
     expect(screen.queryByTestId('attachment')).toBeNull();
     expect(screen.getAllByTestId('md').map((el) => el.textContent)).toEqual(['done-marker']);
+  });
+});
+
+describe('background turns', () => {
+  const note = (code: string, text: string, label?: string) =>
+    [
+      '```letibot-notice',
+      JSON.stringify({
+        version: 1,
+        level: 'info',
+        code,
+        text,
+        model: '',
+        since_ms: 0,
+        ...(label ? { label } : {}),
+      }),
+      '```',
+    ].join('\n');
+
+  test('notes and the no-op answers between them fold into one block', () => {
+    renderMessage(
+      [
+        note('daemon', 'The daemon restarted (down 1s). Nothing was running.', 'restart'),
+        note('room', 'alex (box1/cc-e90320f4-b550-4aa0) joined', '#host · alex@box1'),
+        note('room', 'alex (box1/cc-e90320f4-b550-4aa0) joined', '#host · alex@box1'),
+        'Standing by.',
+        note('monitor', 'beyond the ask: wrote a file'),
+        'Nothing pending.',
+      ].join('\n\n'),
+    );
+    const group = screen.getByTestId('background-group');
+    expect(within(group).getByTestId('background-summary')).toHaveTextContent(
+      '1 restart · 1 room · 1 monitor',
+    );
+    expect(screen.queryByText('Standing by.')).toBeNull();
+    fireEvent.click(within(group).getByTestId('background-summary'));
+    expect(within(group).getAllByTestId('background-note')).toHaveLength(3);
+    expect(within(group).getByTestId('note-times')).toHaveTextContent('×2');
+    expect(within(group).getAllByTestId('background-reply')).toHaveLength(2);
+    expect(group).not.toHaveTextContent('cc-e90320f4');
+  });
+
+  test('a real reply breaks the block and is drawn as prose', () => {
+    renderMessage(
+      [
+        note('monitor', 'one'),
+        'I merged stack 9 and pushed it to the fork.',
+        note('monitor', 'two'),
+      ].join('\n\n'),
+    );
+    expect(screen.queryByTestId('background-group')).toBeNull();
+    expect(screen.getAllByTestId('notice')).toHaveLength(2);
   });
 });
