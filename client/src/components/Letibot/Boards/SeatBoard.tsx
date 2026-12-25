@@ -479,7 +479,7 @@ export default function SeatBoard({
             onChange={(event) => setQuery(event.target.value)}
             placeholder={localize('com_ui_letibot_board_search')}
             aria-label={localize('com_ui_letibot_board_search')}
-            className="text-text-primary placeholder:text-text-tertiary min-w-0 flex-1 bg-transparent text-sm outline-hidden"
+            className="text-text-primary placeholder:text-text-tertiary h-10 min-w-0 flex-1 bg-transparent text-sm outline-hidden md:h-8"
           />
         </label>
       )}
