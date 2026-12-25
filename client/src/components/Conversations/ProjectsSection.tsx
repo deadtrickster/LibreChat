@@ -45,6 +45,9 @@ import ProjectEditDialog from '~/components/Projects/ProjectEditDialog';
 import { useLocalize, useLocalStorage, useNewConvo } from '~/hooks';
 import { clearMessagesCache, cn, rowActionClasses } from '~/utils';
 import { Collapse } from '~/components/ui';
+import LetibotSidebarProjects, {
+  useLetibotSidebarProjects,
+} from '~/components/Letibot/Projects/SidebarRows';
 import Convo from './Convo';
 import store from '~/store';
 
@@ -432,6 +435,8 @@ const ProjectsSection = ({ toggleNav, isAuthenticated }: ProjectsSectionProps) =
   );
 
   const projects = useMemo(() => data?.pages.flatMap((page) => page.projects) ?? [], [data?.pages]);
+  /** The head's projects share this section with the chat folders: one place called Projects. */
+  const headProjects = useLetibotSidebarProjects();
   const hasMore = (data?.pages[data.pages.length - 1]?.nextCursor ?? null) != null;
 
   const openProjects = useCallback(() => {
@@ -440,7 +445,7 @@ const ProjectsSection = ({ toggleNav, isAuthenticated }: ProjectsSectionProps) =
   }, [navigate, toggleNav]);
 
   const renderProjectsBody = () => {
-    if (isLoading && projects.length === 0) {
+    if (isLoading && projects.length === 0 && headProjects.length === 0) {
       return (
         <div className="flex justify-start py-2 ps-2">
           <Spinner tone="secondary" className="h-4 w-4" />
@@ -450,19 +455,26 @@ const ProjectsSection = ({ toggleNav, isAuthenticated }: ProjectsSectionProps) =
 
     if (projects.length === 0) {
       return (
-        /* `section-action` owns the quiet-secondary-until-hovered treatment these
-         *  entries share with the section's other controls; only the row shape is
-         *  the caller's. */
-        <Button
-          type="button"
-          variant="section-action"
-          size="sm"
-          onClick={() => setIsCreateOpen(true)}
-          className="flex w-full justify-start max-md:min-h-10"
-        >
-          <FolderPlus className="h-4 w-4 shrink-0" aria-hidden="true" />
-          <span className="truncate">{localize('com_ui_new_project')}</span>
-        </Button>
+        <>
+          {headProjects.length > 0 && (
+            <ul className="m-0 flex list-none flex-col gap-1 p-0">
+              <LetibotSidebarProjects />
+            </ul>
+          )}
+          {/* `section-action` owns the quiet-secondary-until-hovered treatment these
+           *  entries share with the section's other controls; only the row shape is
+           *  the caller's. */}
+          <Button
+            type="button"
+            variant="section-action"
+            size="sm"
+            onClick={() => setIsCreateOpen(true)}
+            className="flex w-full justify-start max-md:min-h-10"
+          >
+            <FolderPlus className="h-4 w-4 shrink-0" aria-hidden="true" />
+            <span className="truncate">{localize('com_ui_new_project')}</span>
+          </Button>
+        </>
       );
     }
 
@@ -477,6 +489,7 @@ const ProjectsSection = ({ toggleNav, isAuthenticated }: ProjectsSectionProps) =
             isActive={project._id === highlightedProjectId}
           />
         ))}
+        <LetibotSidebarProjects />
         {hasMore && (
           <li className="list-none">
             <Button
@@ -499,7 +512,7 @@ const ProjectsSection = ({ toggleNav, isAuthenticated }: ProjectsSectionProps) =
   }
 
   return (
-    <div className="flex flex-col px-3 pt-3 text-sm">
+    <div data-testid="sidebar-projects-section" className="flex flex-col px-3 pt-3 text-sm">
       <div className="flex h-8 w-full items-center pe-1 max-md:h-10">
         <button
           type="button"

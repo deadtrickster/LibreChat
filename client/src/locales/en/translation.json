@@ -2722,6 +2722,7 @@
   "com_ui_letibot_reply_failed": "The session's history could not be read.",
   "com_ui_letibot_reply": "Reply",
   "com_ui_letibot_projects": "Projects",
+  "com_ui_letibot_projects_all": "All letibot projects",
   "com_ui_letibot_projects_auto": "auto",
   "com_ui_letibot_projects_back": "Back to projects",
   "com_ui_letibot_projects_board": "Board",
