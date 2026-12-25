@@ -125,8 +125,88 @@ def reset():
         JOBS.clear()
 
 
+BASES = [
+    {"base": "kids", "chunks": 3659, "langs": {"en": 1725, "de": 1034, "ru": 900},
+     "description": "Children's stories, fairy tales and poems.", "audience": "family"},
+    {"base": "library", "chunks": 38669, "langs": {"en": 35250, "ru": 3419},
+     "description": "Books: popular science, history, philosophy, fiction.", "audience": "library"},
+    {"base": "stem-wiki", "chunks": 4742445, "langs": {"en": 2833098, "de": 1157271, "ru": 752076},
+     "description": "Science and nature encyclopedia articles.", "audience": "family"},
+]
+BOOKS = [
+    {"id": "e2ebook", "title": "Irrational Choices, a Field Guide", "author": "A. Writer", "base": "library",
+     "category": "behavioural", "audience": "adult", "format": "pdf", "lang": "en", "year": 2008,
+     "chars": 633550, "sections": 0, "licence": "secret-licence-note", "content_notes": None},
+    {"id": "e2efox", "title": "The Fox and the Grapes", "author": "Aesop", "base": "kids",
+     "category": "children", "audience": "kids", "format": "html", "lang": "en", "year": None,
+     "chars": 1200, "sections": 1},
+    {"id": "e2estars", "title": "A Short Walk Through the Stars, with a Title Long Enough to Wrap Twice",
+     "author": "B. Astronomer", "base": "library", "category": "science", "audience": "all-ages",
+     "format": "epub", "lang": "en", "year": 2019, "chars": 410000, "sections": 24},
+] + [
+    {"id": f"e2eshelf{i:02d}", "title": f"Shelf book {i:02d}", "author": "C. Filler", "base": "library",
+     "category": "science", "audience": "all-ages", "format": "pdf", "lang": "en", "year": 2000 + i,
+     "chars": 100000 + i, "sections": 0}
+    for i in range(40)
+]
+HITS = [
+    {"cite_id": "stem-wiki.-.p2346b81d2b63", "title": "Giraffe", "section": "Appearance", "base": "stem-wiki",
+     "url": "https://simple.wikipedia.org/wiki/Giraffe", "lang": "en", "audience": "all-ages",
+     "text": "Giraffe > Appearance\n\nGiraffes have a very long neck and long legs. Fully grown giraffes "
+             "stand 4.3\u20135.7 m tall, with males taller than females.",
+     "score": 0.03, "bm25_rank": 1, "src": "primary"},
+    {"cite_id": "e2ebook.12.p0123456789ab", "title": "Irrational Choices, a Field Guide",
+     "base": "library", "book_id": "e2ebook", "page": 12, "lang": "en", "audience": "adult",
+     "text": PASSAGE + " The tallest tent belonged to the giraffe club.", "score": 0.02},
+    {"cite_id": "e2edoc.-.p89abcdef0123", "title": "Notes on Campouts", "section": "Tickets", "base": "kids",
+     "lang": "en", "audience": "kids", "text": "A giraffe costume won the campout prize.", "score": 0.01},
+]
+
+
+def audience_ok(row, audiences):
+    if not audiences:
+        return True
+    want = set(audiences)
+    if "kids" in want:
+        want.update({"8+", "6+", "4+", "10+", "12+"})
+    return row.get("audience") in want
+
+
+def kb(handler, method, path, body):
+    """The family token's view of /kb_bases, /kb_books and /kb_search, from the rows above."""
+    if path == "/kb_bases":
+        handler.send_json({"version": "1", "bases": BASES})
+    elif path == "/kb_books" and method == "POST":
+        rows = [b for b in BOOKS if audience_ok(b, body.get("audience"))]
+        if body.get("bases"):
+            rows = [b for b in rows if b["base"] in body["bases"]]
+        if body.get("category"):
+            rows = [b for b in rows if b["category"] in body["category"]]
+        q = str(body.get("query") or "").lower()
+        if q:
+            rows = [b for b in rows if q in b["title"].lower() or q in (b.get("author") or "").lower()]
+        off, lim = int(body.get("offset") or 0), int(body.get("limit") or 50)
+        handler.send_json({"version": "1", "total": len(rows), "offset": off, "books": rows[off:off + lim]})
+    elif path == "/kb_search" and method == "POST":
+        q = str(body.get("query") or "").lower()
+        rows = [h for h in HITS if audience_ok(h, body.get("audience"))]
+        if body.get("bases"):
+            rows = [h for h in rows if h["base"] in body["bases"]]
+        words = [w for w in q.split() if len(w) > 2]
+        rows = [h for h in rows if any(w in h["text"].lower() or w in h["title"].lower() for w in words)]
+        handler.send_json({"version": "1", "query": q, "took_ms": 3, "timing": {}, "results": rows})
+    else:
+        handler.send_json({"error": "not found"}, 404)
+
+
 def route(handler, method, path, query, body):
     """True when the request was the library's and has been answered."""
+    if path in ("/kb_bases", "/kb_books", "/kb_search"):
+        if handler.headers.get("Authorization", "") != f"Bearer {TOKEN}":
+            handler.send_json({"error": "unauthorized"}, 401)
+        else:
+            kb(handler, method, path, body or {})
+        return True
     if not path.startswith("/lib/"):
         return False
     if handler.headers.get("Authorization", "") != f"Bearer {TOKEN}":

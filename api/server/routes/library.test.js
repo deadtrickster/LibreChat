@@ -159,3 +159,117 @@ test('the library not answering is 502', async () => {
   };
   await as(request(app).post('/api/library/factcheck')).send({ claim: 'x' }).expect(502);
 });
+
+describe('browse and search', () => {
+  const adult = () => false;
+  afterEach(() => {
+    library.isKid = adult;
+  });
+  beforeEach(() => {
+    library.isKid = adult;
+  });
+
+  test('bases: name, description, size and languages only', async () => {
+    answer(200, {
+      version: '1',
+      bases: [
+        { base: 'bio', chunks: 10, langs: { en: 7, '?': 3 }, description: 'd', audience: 'family' },
+      ],
+    });
+    const r = await as(request(app).get('/api/library/bases')).expect(200);
+    expect(calls[0].url).toBe('http://library.test/kb_bases');
+    expect(r.body).toEqual({
+      bases: [{ base: 'bio', description: 'd', chunks: 10, langs: ['en'] }],
+    });
+  });
+
+  test('books: filters pass, a bad base is dropped, licence and notes stay behind', async () => {
+    answer(200, {
+      total: 1,
+      books: [
+        {
+          id: 'b1',
+          title: 'T',
+          author: 'A',
+          base: 'kids',
+          format: 'epub',
+          chars: 900,
+          licence: 'x',
+          content_notes: 'y',
+        },
+      ],
+    });
+    const r = await as(request(app).get('/api/library/books?query=fox&base=kids&offset=30')).expect(
+      200,
+    );
+    expect(calls[0].url).toBe('http://library.test/kb_books');
+    expect(calls[0].body).toEqual({ limit: 30, offset: 30, query: 'fox', bases: ['kids'] });
+    expect(r.body.books[0]).toEqual({
+      id: 'b1',
+      title: 'T',
+      author: 'A',
+      base: 'kids',
+      format: 'epub',
+      chars: 900,
+    });
+    await as(request(app).get('/api/library/books?base=../x')).expect(200);
+    expect(calls[1].body).toEqual({ limit: 30, offset: 0 });
+  });
+
+  test('a kid gets kids and all-ages only, and so does a failed lookup', async () => {
+    answer(200, { total: 0, books: [] });
+    library.isKid = async () => true;
+    await as(request(app).get('/api/library/books?audience=adult')).expect(200);
+    expect(calls[0].body.audience).toEqual(['kids', 'all-ages']);
+    library.isKid = async () => {
+      throw new Error('mongo away');
+    };
+    answer(200, { results: [] });
+    await as(request(app).post('/api/library/search')).send({ query: 'q' }).expect(200);
+    expect(calls[1].body.audience).toEqual(['kids', 'all-ages']);
+  });
+
+  test('search: excerpts without scores, ranks or timings; bad cites dropped', async () => {
+    answer(200, {
+      took_ms: 5,
+      timing: {},
+      results: [
+        {
+          cite_id: 'stem-wiki.-.p2346b81d2b63',
+          title: 'Giraffe',
+          base: 'stem-wiki',
+          text: 'Tall.',
+          score: 0.1,
+          bm25_rank: 1,
+          url: 'https://x.org/G',
+          src: 'ragflow',
+        },
+        { cite_id: 'not a cite', title: 'X', text: 'y' },
+        {
+          cite_id: 'b1.12.f9',
+          title: 'Book',
+          base: 'library',
+          page: 12,
+          book_id: 'b1',
+          text: 'p',
+          url: 'javascript:1',
+        },
+      ],
+    });
+    const r = await as(request(app).post('/api/library/search'))
+      .send({ query: ' giraffe ', base: 'stem-wiki' })
+      .expect(200);
+    expect(calls[0].body).toEqual({ query: 'giraffe', k: 12, bases: ['stem-wiki'] });
+    expect(r.body.results).toEqual([
+      {
+        cite_id: 'stem-wiki.-.p2346b81d2b63',
+        title: 'Giraffe',
+        base: 'stem-wiki',
+        url: 'https://x.org/G',
+        text: 'Tall.',
+      },
+      { cite_id: 'b1.12.f9', title: 'Book', base: 'library', book_id: 'b1', page: 12, text: 'p' },
+    ]);
+    await as(request(app).post('/api/library/search')).send({}).expect(400);
+  });
+});
