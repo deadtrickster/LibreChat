@@ -22,7 +22,6 @@ import {
   uploadLetibotRoomBlob,
   emojiRefusal,
   fetchLetibotRoomPins,
-  fetchLetibotRoomWho,
   pinLetibotRoomLine,
   reactLetibotRoomLine,
   searchLetibotRoom,

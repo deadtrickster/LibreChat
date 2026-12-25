@@ -62,9 +62,6 @@ export type LetibotRoomSeat = LetibotSeatCapability & {
   label: string;
   doing: string;
   box: string;
-  /** What its agent is doing as the coordinator derives it; a newer head sends it. */
-  state?: string;
-  can_act?: boolean;
   /** The project's name (registry or folder label); `project` is the room key. Newer heads only. */
   project_name?: string;
 };
