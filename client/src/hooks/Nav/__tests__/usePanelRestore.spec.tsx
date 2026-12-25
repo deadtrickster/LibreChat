@@ -3,7 +3,7 @@ import { getDefaultStore } from 'jotai';
 import { render } from '@testing-library/react';
 import '@testing-library/jest-dom/extend-expect';
 import { MemoryRouter, useLocation } from 'react-router-dom';
-import { MessagesSquare, Inbox, BarChart3 } from 'lucide-react';
+import { MessagesSquare, Hash, BarChart3 } from 'lucide-react';
 import type { NavLink } from '~/common';
 import { DEFAULT_PANEL, activePanelAtom } from '~/Providers/ActivePanelContext';
 import usePanelRestore, { DRAWER_OPEN_KEY } from '../usePanelRestore';
@@ -23,7 +23,7 @@ const chats: NavLink = {
 };
 const rooms: NavLink = {
   title: 'com_ui_letibot_rooms',
-  icon: Inbox,
+  icon: Hash,
   id: 'letibot-rooms',
   Component: Panel,
 };
