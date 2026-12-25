@@ -11,9 +11,11 @@ import {
   contentVersionText,
   dataService,
   mermaidHeading,
+  messagePartText,
+  QueryKeys,
   restoreLine,
 } from 'librechat-data-provider';
-import type { SelectionContainer } from 'librechat-data-provider';
+import type { SelectionContainer, TMessage } from 'librechat-data-provider';
 import type { ProcessedMermaidSvg } from '~/utils/diagram/export';
 import {
   annotateMermaidSvg,
@@ -108,6 +110,19 @@ const blockIndex = (id?: string): number => {
   return match ? Number(match[1]) : 0;
 };
 
+const DIAGRAM_FENCE = /```(?:mermaid|drawio|draw\.io)[^\n]*\n([\s\S]*?)```/g;
+
+/**
+ * The diagram's place among its part's diagram fences, read from the stored text: the render
+ * count is off by one when a reply remounts, and then the fence digest the head maps by misses.
+ */
+function blockOfSource(part: string, source: string, fallback: number): number {
+  const body = source.trim();
+  const fences = [...part.matchAll(DIAGRAM_FENCE)].map((fence) => fence[1].trim());
+  const at = fences.indexOf(body);
+  return at >= 0 ? at : fallback;
+}
+
 const Mermaid: React.FC<MermaidProps> = memo((props) => {
   const {
     children,
@@ -122,7 +137,16 @@ const Mermaid: React.FC<MermaidProps> = memo((props) => {
   const location = useLocation();
   const instanceId = useId().replace(/[^a-zA-Z0-9_-]/g, '');
   const { messageId, partIndex, conversationId } = useMessageContext();
-  const block = blockIndex(id);
+  const messageCache = useQueryClient();
+  const block = useMemo(() => {
+    const fallback = blockIndex(id);
+    const message = messageCache
+      .getQueryData<TMessage[]>([QueryKeys.messages, conversationId])
+      ?.find((one) => one.messageId === messageId);
+    return message
+      ? blockOfSource(messagePartText(message, partIndex ?? 0), String(children), fallback)
+      : fallback;
+  }, [messageCache, conversationId, messageId, partIndex, children, id]);
   const versions = useMermaidVersions(conversationId, messageId, partIndex ?? 0, block);
   const current = versions.length + 1;
   const latest = versions[versions.length - 1];
