@@ -19,16 +19,8 @@ export type LetibotSession = {
   remote_control: boolean;
   last_activity_ms: number;
   open_cards: number;
-  /** Another live process holds the session, so a wake would be refused. Absent on an old proxy. */
-  held?: LetibotSessionHold | null;
-};
-
-/** The claim on a held session: the box it names, the holding daemon's folder when known. */
-export type LetibotSessionHold = {
-  box: string;
-  head: string | null;
-  pid: number;
-  since_ms: number;
+  /** The session's project: a registry name or its folder's label. Newer heads only. */
+  project?: string;
 };
 
 export type LetibotSessionsResponse = { sessions: LetibotSession[] };

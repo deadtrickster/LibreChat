@@ -27,16 +27,8 @@ export type LetibotSession = {
   remote_control: boolean;
   last_activity_ms: number;
   open_cards: number;
-  /** Another live process holds the session: a wake would be refused, so none is offered. */
-  held: LetibotSessionHold | null;
-};
-
-/** The claim on a held session: the box it names, the holding daemon's folder when known. */
-export type LetibotSessionHold = {
-  box: string;
-  head: string | null;
-  pid: number;
-  since_ms: number;
+  /** The project the session belongs to: a registry name or its folder's label. Newer heads only. */
+  project?: string;
 };
 
 /** A refusal the route answers as `{ error: { code, message } }` under `status`. */
@@ -50,6 +42,7 @@ export type LetibotSessionsResult =
   | { ok: true; sessions: LetibotSession[] }
   | LetibotSessionsFailure;
 export type LetibotWakeResult = { ok: true; session: LetibotSession } | LetibotSessionsFailure;
+export type LetibotStartResult = LetibotWakeResult;
 
 export interface LetibotSessionsRequest extends LetibotRequest {
   archived?: boolean;
@@ -59,6 +52,21 @@ export interface LetibotWakeRequest extends LetibotRequest {
   sessionId: string;
   model?: string;
 }
+
+/** A start: the folder on that host, and the optional model, mode and first prompt. */
+export interface LetibotStartRequest extends LetibotRequest {
+  folder: unknown;
+  host: unknown;
+  model?: unknown;
+  mode?: unknown;
+  prompt?: unknown;
+}
+
+/** The longest folder path and first prompt a chat sends; head-api has its own limits beyond these. */
+export const MAX_START_FOLDER_LENGTH = 1024;
+export const MAX_START_PROMPT_LENGTH = 32_000;
+/** head-api waits up to 30 s for the row and 30 s more for the daemon to hold it live. */
+export const START_TIMEOUT_MS = 75_000;
 
 const failure = (status: number, code: string, message: string): LetibotSessionsFailure => ({
   ok: false,
@@ -89,27 +97,7 @@ function headFailure(
   return failure(status, code, message);
 }
 
-const wholeNumber = (value: unknown): number =>
-  Number.isInteger(value) && (value as number) >= 0 ? (value as number) : 0;
-
-/** `held` as head-api spells it, or null for no claim, an older head, or a malformed one. */
-export function parseSessionHold(value: unknown): LetibotSessionHold | null {
-  if (typeof value !== 'object' || value === null) {
-    return null;
-  }
-  const hold = value as Record<string, unknown>;
-  if (!present(hold.box)) {
-    return null;
-  }
-  return {
-    box: hold.box.trim(),
-    head: present(hold.head) ? hold.head.trim() : null,
-    pid: wholeNumber(hold.pid),
-    since_ms: wholeNumber(hold.since_ms),
-  };
-}
-
-function parseSession(value: unknown): LetibotSession | null {
+export function parseSession(value: unknown): LetibotSession | null {
   if (typeof value !== 'object' || value === null) {
     return null;
   }
@@ -135,7 +123,7 @@ function parseSession(value: unknown): LetibotSession | null {
       Number.isFinite(row.open_cards) && (row.open_cards as number) > 0
         ? Math.floor(row.open_cards as number)
         : 0,
-    held: parseSessionHold(row.held),
+    ...(present(row.project) ? { project: row.project.trim() } : {}),
   };
 }
 
@@ -218,6 +206,73 @@ export async function wakeLetibotSession(
   if (session === null) {
     logger.warn('[letibot] head-api answered a wake without a session row');
     return failure(502, 'head_error', 'letibot head-api answered a wake without a session');
+  }
+  return { ok: true, session };
+}
+
+/**
+ * Open a new session in a folder on a host (`POST /sessions`), the chain `leticode_start` runs.
+ * head-api answers 201 with the session's row once its daemon holds it live; its 400 codes
+ * (`unknown_folder`, `unknown_host`) and a 502 `start_failed` pass through by code and sentence.
+ */
+export async function startLetibotSession(
+  deps: LetibotDeps,
+  request: LetibotStartRequest,
+): Promise<LetibotStartResult> {
+  const folder = present(request.folder) ? request.folder.trim() : '';
+  const host = present(request.host) ? request.host.trim() : '';
+  if (folder === '' || folder.length > MAX_START_FOLDER_LENGTH) {
+    return failure(400, 'unknown_folder', 'a folder is required');
+  }
+  if (host === '' || host.length > MAX_MODEL_LENGTH) {
+    return failure(400, 'unknown_host', 'a host is required');
+  }
+  const body: Record<string, string> = { folder, host };
+  for (const key of ['model', 'mode', 'prompt'] as const) {
+    const value = request[key];
+    if (value === undefined || value === null || value === '') {
+      continue;
+    }
+    if (typeof value !== 'string') {
+      return failure(400, 'invalid_request', `${key} must be a string`);
+    }
+    if (value.trim() !== '') {
+      body[key] = key === 'prompt' ? value : value.trim();
+    }
+  }
+  if ((body.prompt ?? '').length > MAX_START_PROMPT_LENGTH) {
+    return failure(400, 'invalid_request', 'the first prompt is too long');
+  }
+  if ((body.model ?? '').length > MAX_MODEL_LENGTH || (body.mode ?? '').length > MAX_MODEL_LENGTH) {
+    return failure(400, 'invalid_request', 'model or mode is too long');
+  }
+  const target = await resolveTarget(deps, request);
+  if (!target.ok) {
+    return targetFailure(target);
+  }
+  const answer = await headCall(
+    deps,
+    target.apiKey,
+    `${target.baseURL}/sessions`,
+    { method: 'POST', body },
+    deps.timeoutMs ?? START_TIMEOUT_MS,
+  );
+  if (answer === null) {
+    return failure(502, 'unreachable', 'letibot head-api is unreachable');
+  }
+  if (answer.status !== 200 && answer.status !== 201) {
+    const pass = [400, 401, 403, 404, 409].includes(answer.status);
+    return headFailure(
+      pass ? answer.status : 502,
+      answer.data,
+      answer.status === 502 ? 'start_failed' : 'head_error',
+      'letibot head-api could not start the session',
+    );
+  }
+  const session = parseSession(answer.data);
+  if (session === null) {
+    logger.warn('[letibot] head-api answered a start without a session row');
+    return failure(502, 'head_error', 'letibot head-api answered a start without a session');
   }
   return { ok: true, session };
 }

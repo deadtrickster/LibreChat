@@ -2402,10 +2402,99 @@ def seed_head_sessions(rows):
                 last_activity_ms=given.get("last_activity_ms"),
                 open_cards=given.get("open_cards", 0),
             )
+            if given.get("project"):
+                row["project"] = given["project"]
             if given.get("archived"):
                 row["archived"] = True
             row["held"] = head_hold(given.get("held"), row["host"])
             HEAD_SESSIONS[session_id] = row
+
+
+# ---------------------------------------------------------------- head-api projects (slice 1)
+# The projects a spec seeded, each as `GET /v1/projects/{name}` answers it: the row, its sessions,
+# seats, rooms and `board` rows. The list is the same rows with those four lists left out.
+HEAD_PROJECTS = []
+HEAD_STARTS = []
+HEAD_START_REFUSAL = {}
+PROJECT_LISTS = ("sessions", "seats", "rooms", "board", "rooms_error")
+
+
+def head_project_row(project):
+    """One project as `GET /v1/projects` lists it: its counts, never its lists."""
+    row = {key: value for key, value in project.items() if key not in PROJECT_LISTS}
+    sessions = project.get("sessions") or []
+    row.setdefault("sessions", len(sessions))
+    row.setdefault("live", sum(1 for s in sessions if s.get("live")))
+    row.setdefault("seats", len(project.get("seats") or []))
+    return row
+
+
+def head_project_detail(name):
+    """The project with its lists, its sessions joined with any the spec started since."""
+    for project in HEAD_PROJECTS:
+        if project.get("name") == name:
+            detail = dict(project)
+            with SESSIONS_LOCK:
+                started = [
+                    head_session_row(row)
+                    for row in HEAD_SESSIONS.values()
+                    if row.get("project") == name
+                ]
+            seeded = list(project.get("sessions") or [])
+            ids = {s.get("id") for s in seeded}
+            detail["sessions"] = seeded + [s for s in started if s["id"] not in ids]
+            return 200, detail
+    return 404, {"error": {"code": "no_project", "message": f"no project `{name}`"}}
+
+
+def seed_head_projects(payload):
+    global HEAD_START_REFUSAL
+    HEAD_PROJECTS[:] = [dict(p) for p in (payload or {}).get("projects") or [] if p.get("name")]
+    HEAD_START_REFUSAL = dict((payload or {}).get("start_refusal") or {})
+    return {"projects": [head_project_row(p) for p in HEAD_PROJECTS]}
+
+
+def head_start_session(body):
+    """head-api's start: the new session's live row under 201, or its 400 code."""
+    body = body if isinstance(body, dict) else {}
+    folder = (body.get("folder") or "").strip()
+    host = (body.get("host") or "").strip()
+    HEAD_STARTS.append({key: body.get(key) for key in ("folder", "host", "model", "mode", "prompt")})
+    if HEAD_START_REFUSAL:
+        return HEAD_START_REFUSAL.get("status", 400), {"error": HEAD_START_REFUSAL.get("error")}
+    if not folder:
+        return 400, {"error": {"code": "unknown_folder", "message": "`folder` is required"}}
+    if not host:
+        return 400, {"error": {"code": "unknown_host", "message": "`host` is required"}}
+    project = next(
+        (
+            p["name"]
+            for p in HEAD_PROJECTS
+            if folder in (p.get("folders") or {}).values()
+            or folder in [b.get("path") for b in p.get("boxes") or []]
+        ),
+        "",
+    )
+    with SESSIONS_LOCK:
+        session_id = f"s-start-{len(HEAD_STARTS)}"
+        title = f"{project or 'new'}-{len(HEAD_STARTS)}"
+        row = head_session(
+            session_id,
+            f"{title}@{host}",
+            title=title,
+            llm=body.get("model") or "mock-llm",
+            workspace=folder,
+            host=host,
+            state="idle",
+            live=True,
+            remote_control=True,
+        )
+        if project:
+            row["project"] = project
+        HEAD_SESSIONS[session_id] = row
+        if row["model_id"] not in HEAD_MODELS:
+            HEAD_MODELS.append(row["model_id"])
+        return 201, head_session_row(row)
 
 
 # Edits as head-api writes them on a real box: absolute paths, one in the session's worktree and
@@ -4298,6 +4387,11 @@ class Handler(BaseHTTPRequestHandler):
                 state["session_rows"] = [head_session_row(row) for row in HEAD_SESSIONS.values()]
                 state["wakeups"] = HEAD_WAKEUPS
             state["verbs"] = list(HEAD_VERBS_RUN)
+            state["starts"] = list(HEAD_STARTS)
+            with DRAWERS_LOCK:
+                state["children"] = {model: [head_child_row(c) for c in rows] for model, rows in HEAD_CHILDREN.items()}
+                state["todos"] = {model: list(rows) for model, rows in HEAD_TODOS.items()}
+                state["todo_writes"] = list(HEAD_TODO_WRITES)
             with VISIBILITY_LOCK:
                 state["visibility"] = list(HEAD_VISIBILITY)
             with SEATS_LOCK:
@@ -4393,6 +4487,15 @@ class Handler(BaseHTTPRequestHandler):
                         model, unquote(transcript.group(2)), limit, int(before) if before and before.isdigit() else None
                     )
                     return self.send_json(payload, status)
+        if path == "/head/v1/projects" or path.startswith("/head/v1/projects/"):
+            if not head_token(self):
+                return self.send_json({"error": {"message": "no token"}}, 401)
+            if not head_is_owner(self):
+                return self.send_fixture("sessions-403-not-owner.json")
+            if path == "/head/v1/projects":
+                return self.send_json({"projects": [head_project_row(p) for p in HEAD_PROJECTS]})
+            status, payload = head_project_detail(unquote(path[len("/head/v1/projects/") :]))
+            return self.send_json(payload, status)
         if path in ("/head/v1/sessions", "/head/v1/hosts", "/head/v1/folders"):
             # Owner-only, as head-api is: a valid key that is not an owner line is refused.
             if not head_token(self):
@@ -4736,6 +4839,16 @@ class Handler(BaseHTTPRequestHandler):
                     if "priority" in shape:
                         state["priority"] = shape["priority"]
                 return self.send_json({"sessions": SESSION_RUN})
+        if path == "/head/v1/sessions":
+            if not head_token(self):
+                return self.send_json({"error": {"message": "no token"}}, 401)
+            if not head_is_owner(self):
+                return self.send_fixture("sessions-403-not-owner.json")
+            status, payload = head_start_session(body)
+            return self.send_json(payload, status)
+        if path == "/_mock/head/projects":
+            # The spec seeds the projects, each with its sessions, seats, rooms and board rows.
+            return self.send_json(seed_head_projects(body))
         if path.startswith("/head/v1/sessions/") and path.endswith("/wake"):
             if not head_token(self):
                 return self.send_json({"error": {"message": "no token"}}, 401)
@@ -5042,6 +5155,8 @@ class Handler(BaseHTTPRequestHandler):
                     inbox.put(None)
                 HEAD_SEAT_UNREACHABLE = False
             reset_head_seats()
+            seed_head_projects({})
+            HEAD_STARTS.clear()
             return self.send_json({"ok": True})
         if path.startswith("/push"):
             # A push service only relays: it answers 201 and keeps the encrypted body in the log.

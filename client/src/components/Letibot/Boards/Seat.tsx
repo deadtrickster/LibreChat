@@ -73,27 +73,7 @@ function needWords(need: { kind: string; content: string }): string {
   return need.content !== '' ? need.content : need.kind;
 }
 
-/** A route's refusal in its own words, else ours: the operator reads what head-api said. */
-function refusalWords(error: unknown, fallback: string): string {
-  const message = seatRefusal(error).message;
-  return message !== '' ? message : fallback;
-}
-
-/**
- * One question a row waits on, answered only here: by one of its options or by its own reply box.
- * Text typed anywhere else, the DM composer included, never reaches this route.
- */
-function SeatQuestion({
-  endpoint,
-  seatId,
-  todo,
-  question,
-}: {
-  endpoint: string;
-  seatId: string;
-  todo: LetibotSeatTodo;
-  question: LetibotSeatQuestion;
-}) {
+export function TodoRow({ todo }: { todo: LetibotSeatTodo }) {
   const localize = useLocalize();
   const answer = useAnswerLetibotSeatTodo(endpoint, seatId);
   const [text, setText] = useState('');

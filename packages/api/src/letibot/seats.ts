@@ -345,21 +345,7 @@ function needText(need: Record<string, unknown>): string {
   return '';
 }
 
-function parseNeed(need: Record<string, unknown>): LetibotSeatNeed {
-  const kind = isPresent(need.kind) ? (need.kind as string).trim() : '';
-  const parsed: LetibotSeatNeed = { kind, content: needText(need) };
-  if (kind === 'operator') {
-    parsed.options = Array.isArray(need.options)
-      ? need.options.filter((option): option is string => typeof option === 'string')
-      : [];
-  }
-  if (kind === 'answered' && typeof need.reply === 'string') {
-    parsed.reply = need.reply;
-  }
-  return parsed;
-}
-
-function parseTodo(value: unknown): LetibotSeatTodo | null {
+export function parseTodo(value: unknown): LetibotSeatTodo | null {
   if (typeof value !== 'object' || value === null) {
     return null;
   }

@@ -126,7 +126,16 @@ function SessionRowSkeleton() {
   );
 }
 
-function SessionRow({ endpoint, session }: { endpoint: string; session: LetibotSession }) {
+export function SessionRow({
+  endpoint,
+  session,
+  showBox = false,
+}: {
+  endpoint: string;
+  session: LetibotSession;
+  /** Name the box on the detail line, where the list is not grouped by box. */
+  showBox?: boolean;
+}) {
   const localize = useLocalize();
   const { i18n } = useTranslation();
   const [failure, setFailure] = useState('');
@@ -251,24 +260,50 @@ function SessionRow({ endpoint, session }: { endpoint: string; session: LetibotS
       data-live={session.live}
       data-held={held}
     >
-      {held ? (
-        /* Nothing on this row acts: the session is another process's until it lets go. */
-        <div
-          title={heldTip}
-          className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left"
-        >
-          {body}
-        </div>
-      ) : (
-        <button
-          type="button"
-          onClick={run}
-          title={session.model_id}
-          className="hover:bg-surface-hover focus-visible:ring-text-primary flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left outline-hidden focus-visible:ring-2"
-        >
-          {body}
-        </button>
-      )}
+      <button
+        type="button"
+        onClick={run}
+        className="hover:bg-surface-hover focus-visible:ring-text-primary flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left outline-hidden focus-visible:ring-2"
+      >
+        <span
+          aria-hidden="true"
+          className={cn('size-2 shrink-0 rounded-full', STATE_DOT[session.state])}
+        />
+        <span className="sr-only">{localize(STATE_LABEL[session.state])}</span>
+        <span className="min-w-0 flex-1">
+          <span className="text-text-primary block truncate text-sm font-medium">{title}</span>
+          <span
+            data-testid="letibot-session-detail"
+            className="text-text-secondary block truncate text-xs"
+          >
+            {showBox && sessionBox(session) !== '' ? `${sessionBox(session)} · ` : ''}
+            {session.llm} · {relativeActivity(session.last_activity_ms, i18n.language)}
+          </span>
+        </span>
+        {session.open_cards > 0 && (
+          <span
+            data-testid="letibot-session-cards"
+            className="bg-status-warning-subtle text-status-warning shrink-0 rounded-full px-1.5 text-xs"
+          >
+            {session.open_cards}
+          </span>
+        )}
+        {!session.live && (
+          <span
+            data-testid="letibot-session-wake"
+            className="text-text-secondary shrink-0 text-xs font-medium"
+          >
+            {waking ? (
+              <span className="inline-flex items-center gap-1">
+                <Loader2 className="size-3 animate-spin" aria-hidden="true" />
+                {localize('com_ui_letibot_sessions_waking')}
+              </span>
+            ) : (
+              localize('com_ui_letibot_sessions_wake')
+            )}
+          </span>
+        )}
+      </button>
       {failure !== '' && (
         <div
           data-testid="letibot-session-error"

@@ -44,9 +44,8 @@ export type LetibotSeat = LetibotSeatCapability & {
   label: string;
   doing: string;
   box: string;
-  /** What its agent is doing as the coordinator derives it (`rate_limited`, `stopped`, ...). */
-  state?: string | null;
-  can_act?: boolean | null;
+  /** The project's name; `project` is the room key. Newer heads only. */
+  project_name?: string;
 };
 
 export type LetibotRoomWhoResponse = { you: string; seats: LetibotSeat[] };
