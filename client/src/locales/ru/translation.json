@@ -1474,6 +1474,7 @@
   "com_ui_skip": "Пропустить",
   "com_ui_approve": "Разрешить",
   "com_ui_approve_always": "Разрешать всегда",
+  "com_ui_background_updates": "Фоновых событий: {{0}}",
   "com_ui_reject": "Отклонить",
   "com_ui_respond": "Ответить",
   "com_ui_tool_response_placeholder": "Введите результат, который получит агент",
@@ -1510,5 +1511,6 @@
   "com_ui_letibot_rooms_thread": "Обсуждение",
   "com_ui_letibot_rooms_today": "Сегодня",
   "com_ui_letibot_rooms_yesterday": "Вчера",
-  "com_ui_letibot_rooms_you": "Вы"
+  "com_ui_letibot_rooms_you": "Вы",
+  "com_ui_note_daemon": "демон"
 }

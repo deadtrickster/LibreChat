@@ -5126,5 +5126,7 @@
   "com_assistant_voice_stop": "Stop",
   "com_assistant_voice_timer_chip": "{{0}} min",
   "com_assistant_voice_say_timer": "Say how long, or pick one.",
-  "com_assistant_voice_failed": "That did not work. Try again."
+  "com_assistant_voice_failed": "That did not work. Try again.",
+  "com_ui_background_updates": "{{0}} background updates",
+  "com_ui_note_daemon": "daemon"
 }

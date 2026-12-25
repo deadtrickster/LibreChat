@@ -2711,6 +2711,7 @@
   "com_ui_background_tasks_subagent_poll_guidance": "Das Ergebnis dieses Subagenten wird nicht automatisch übermittelt. Der Agent fragt es später erneut ab.",
   "com_ui_background_tasks_subagent_wakeup_guidance": "Wenn dieser Unteragent fertig ist, fährt der Agent automatisch fort. Du musst den Unteragenten nicht wiederholt abfragen.",
   "com_ui_background_tasks_tool_unavailable": "Dieses Tool ist nicht in den geladenen Nachrichten enthalten. Lade frühere Nachrichten, um es zu finden.",
+  "com_ui_background_updates": "{{0}} Hintergrund-Updates",
   "com_ui_backup_code_verification_required": "Gib deinen Wiederherstellungscode ein, um fortzufahren.",
   "com_ui_balance_credits": "Credits: {{0}}",
   "com_ui_balance_empty": "Guthaben aufgebraucht",
@@ -3964,5 +3965,6 @@
   "com_ui_letibot_rooms_thread": "Thread",
   "com_ui_letibot_rooms_today": "Heute",
   "com_ui_letibot_rooms_yesterday": "Gestern",
-  "com_ui_letibot_rooms_you": "Du"
+  "com_ui_letibot_rooms_you": "Du",
+  "com_ui_note_daemon": "Daemon"
 }
