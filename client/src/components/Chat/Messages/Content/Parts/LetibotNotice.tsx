@@ -1,30 +1,39 @@
 import { useState } from 'react';
-import type { MouseEvent } from 'react';
+import type { KeyboardEvent, MouseEvent } from 'react';
 import { Notice, isTranscriptNote } from '@librechat/chat/components';
 import type { NoticeProps } from '@librechat/chat/components';
 import { pathPieces, shortPath, shortenPaths } from './diffHighlight';
 import { useDiffWorkspace } from './DiffWorkspace';
 
-/** A path in a note: shortened, the whole path on a tap and in its title. */
+/**
+ * A path in a note: shortened, the whole path on a tap and in its title. An inline span, so its
+ * padding makes a phone-sized target without moving the lines around it.
+ */
 function NotePath({ path, short }: { path: string; short: string }) {
   const [whole, setWhole] = useState(false);
-  const toggle = (event: MouseEvent) => {
-    // A path sits in the note's summary when it is open: a tap shows the path, never folds the note.
+  // A path sits in the note's summary when it is open: a tap shows the path, never folds the note.
+  const toggle = (event: MouseEvent | KeyboardEvent) => {
     event.preventDefault();
     event.stopPropagation();
     setWhole((value) => !value);
   };
   return (
-    <button
-      type="button"
+    <span
+      role="button"
+      tabIndex={0}
       title={path}
       aria-expanded={whole}
       onClick={toggle}
+      onKeyDown={(event) => {
+        if (event.key === 'Enter' || event.key === ' ') {
+          toggle(event);
+        }
+      }}
       data-testid="notice-path"
-      className="text-text-primary hover:bg-surface-hover rounded-sm font-mono break-all"
+      className="text-text-primary hover:bg-surface-hover focus-visible:ring-text-primary rounded-sm py-3 font-mono break-all focus-visible:ring-2 focus-visible:outline-hidden"
     >
       {whole ? path : short}
-    </button>
+    </span>
   );
 }
 

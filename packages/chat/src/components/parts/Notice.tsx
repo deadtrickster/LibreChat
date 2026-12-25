@@ -105,6 +105,11 @@ const NOTE_ICON: Readonly<Record<string, typeof Info>> = {
 /** A line longer than this may not fit one row, so it folds behind a disclosure. */
 const NOTE_FOLD_CHARS = 80;
 
+/* The chips and the text wrap as one row: the text keeps at least 8rem beside the chips, or
+   takes the next line whole, so a narrow screen never squeezes it into a column of letters. */
+const ROW = 'flex flex-wrap items-start gap-x-1.5 gap-y-0.5';
+const TEXT = 'min-w-32 flex-1 basis-0 leading-5';
+
 const NOTE_CHIP_CLASS =
   'border-border-medium text-text-secondary text-2xs shrink-0 rounded-full border px-1.5 py-px leading-4';
 
@@ -152,7 +157,7 @@ function TranscriptNote({
     <>
       <Icon
         aria-hidden="true"
-        className="size-3.5 shrink-0 self-center"
+        className="mt-[3px] size-3.5 shrink-0"
         data-testid="notice-icon-note"
       />
       <span className={NOTE_CHIP_CLASS} data-testid="notice-chip">
@@ -161,7 +166,7 @@ function TranscriptNote({
       {labelChips(label).map((chip) => (
         <span
           key={chip.testId}
-          className={cn(NOTE_CHIP_CLASS, 'max-w-[40%] truncate')}
+          className={cn(NOTE_CHIP_CLASS, 'max-w-[45%] min-w-0 shrink truncate')}
           title={chip.text}
           data-testid={chip.testId}
         >
@@ -183,9 +188,9 @@ function TranscriptNote({
   const line = 'not-prose text-text-secondary my-1 w-full min-w-0 text-xs';
   if (rest === '' && head.length <= NOTE_FOLD_CHARS) {
     return (
-      <div {...attrs} className={cn(line, 'flex items-baseline gap-1.5', className)}>
+      <div {...attrs} className={cn(line, ROW, className)}>
         {chips}
-        <span className="min-w-0 break-words" data-testid="notice-text">
+        <span className={cn(TEXT, 'break-words')} data-testid="notice-text">
           {draw(head)}
         </span>
       </div>
@@ -199,15 +204,12 @@ function TranscriptNote({
       onToggle={(event) => setOpen((event.currentTarget as HTMLDetailsElement).open)}
       className={cn(line, 'group/note', className)}
     >
-      <summary className="flex cursor-pointer list-none items-baseline gap-1.5 [&::-webkit-details-marker]:hidden">
+      <summary className={cn(ROW, 'cursor-pointer list-none [&::-webkit-details-marker]:hidden')}>
         {chips}
-        <span
-          className={cn('min-w-0 flex-1', open ? 'break-words' : 'truncate')}
-          data-testid="notice-text"
-        >
+        <span className={cn(TEXT, open ? 'break-words' : 'truncate')} data-testid="notice-text">
           {open ? draw(head) : preview}
         </span>
-        <span aria-hidden="true" className="shrink-0 group-open/note:rotate-90">
+        <span aria-hidden="true" className="shrink-0 leading-5 group-open/note:rotate-90">
           ›
         </span>
       </summary>
