@@ -11,10 +11,10 @@ export default function DecibelSelector() {
 
   return (
     <div className="flex items-center justify-between">
-      <div className="flex items-center justify-between">
+      {/* Wrapping whole: squeezed beside the slider on a phone, the hint broke as `(default.` */}
+      <div className="flex flex-wrap items-center gap-x-2">
         <div id="decibel-selector-label">{localize('com_nav_db_sensitivity')}</div>
-        <div className="w-2" />
-        <small className="high-contrast:opacity-100 opacity-40">
+        <small className="high-contrast:opacity-100 whitespace-nowrap opacity-40">
           ({localize('com_endpoint_default_with_num', { 0: '-45' })})
         </small>
       </div>
