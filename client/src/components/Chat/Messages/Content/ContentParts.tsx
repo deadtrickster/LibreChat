@@ -8,6 +8,7 @@ import EditContentParts from './EditContentParts';
 import Sources from '~/components/Web/Sources';
 import ToolCallGroup from './ToolCallGroup';
 import { SelectionEditEchoes } from '~/selection/SelectionEditEcho';
+import { ImageEditCards } from '~/selection/image/ImageEditCard';
 import { blocksLiveFold } from './live';
 import Part from './Part';
 
@@ -1577,6 +1578,8 @@ const ContentParts = memo(function ContentParts(props: ContentPartsProps) {
           </ToolDisclosureContext.Provider>
         </ReasoningDisclosureContext.Provider>
       </MediaContext.Provider>
+      {/* A picture edit lands on the picture, often far up the chat: the reply shows it too. */}
+      {!props.edit && <ImageEditCards content={props.content} conversationId={conversationId} />}
     </MessageContext.Provider>
   );
 });
