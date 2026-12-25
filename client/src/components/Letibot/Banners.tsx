@@ -154,13 +154,13 @@ export default function LetibotBanners({
               /* A tap unfolds a phone's folded banner, the way More unfolds the others. */
               onClick={() => setExpanded((was) => !was)}
             >
-              {/* On a phone a folded banner is two lines and no byline, so the chat keeps the
+              {/* On a phone a folded banner is two lines and no byline, one line on a short screen, so the chat keeps the
                   screen; the whole line and who pinned it stay in the titles and unfold with More. */}
               <p
                 data-testid="letibot-banner-text"
                 className={cn(
                   'text-text-primary text-sm break-words',
-                  !expanded && 'max-sm:line-clamp-2',
+                  !expanded && 'max-sm:line-clamp-2 [@media(max-height:500px)]:line-clamp-1',
                 )}
                 title={`${a.text}\n${meta}`}
               >
@@ -168,7 +168,10 @@ export default function LetibotBanners({
               </p>
               <p
                 data-testid="letibot-banner-meta"
-                className={cn('text-text-secondary truncate text-xs', !expanded && 'max-sm:hidden')}
+                className={cn(
+                  'text-text-secondary truncate text-xs',
+                  !expanded && 'max-sm:hidden [@media(max-height:500px)]:hidden',
+                )}
                 title={meta}
               >
                 {meta}
