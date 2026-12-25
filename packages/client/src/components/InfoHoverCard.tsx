@@ -122,91 +122,12 @@ const InfoHoverCard = ({
         <button
           ref={triggerRef}
           type="button"
-          disabled={disabled}
-          className={cn(
-            'ring-offset-surface-primary focus-visible:ring-focus-control cursor-help focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-hidden disabled:pointer-events-none disabled:opacity-50',
-            disabledInkClasses,
-            /* The 24px hit area is offset by a negative block margin so the trigger's margin box is
-             * one line tall: a row with a hint measures the same as one without. */
-            children == null
-              ? 'text-text-tertiary hover:bg-surface-hover hover:text-text-primary data-[state=open]:bg-surface-hover data-[state=open]:text-text-primary duration-theme-fast relative my-[calc((1lh_-_1.5rem)/2)] flex size-6 shrink-0 items-center justify-center rounded-md transition-colors motion-reduce:transition-none any-pointer-coarse:after:absolute any-pointer-coarse:after:-inset-1.5'
-              : 'inline-flex items-center justify-center rounded-sm',
-            className,
-          )}
-          onPointerEnter={() => {
-            dismissedWhileFocusedRef.current = false;
-          }}
-          onFocus={() => {
-            dismissedWhileFocusedRef.current = false;
-            if (!disabled) {
-              setOpenState(true);
-            }
-          }}
-          onBlur={(event) => {
-            dismissedWhileFocusedRef.current = false;
-            pointerDownRef.current = null;
-            touchTapRef.current = null;
-            if (!contentRef.current?.contains(event.relatedTarget as Node | null)) {
-              setOpenState(false);
-            }
-          }}
-          onPointerDown={(event) => {
-            dismissedWhileFocusedRef.current = false;
-            if (event.pointerType === 'touch' || event.pointerType === 'pen') {
-              /* Radix HoverCardTrigger calls preventDefault() on touchstart, which suppresses
-               * synthesized click events on real touch browsers; handle taps on pointerup. */
-              touchTapRef.current = {
-                pointerId: event.pointerId,
-                startX: event.clientX,
-                startY: event.clientY,
-                wasOpen: open,
-                handled: false,
-              };
-              pointerDownRef.current = null;
-              return;
-            }
-            touchTapRef.current = null;
-            pointerDownRef.current = { wasOpen: open, pointerType: event.pointerType };
-          }}
-          onPointerUp={(event) => {
-            const tap = touchTapRef.current;
-            if (disabled || !tap || tap.pointerId !== event.pointerId) {
-              return;
-            }
-            const moved = Math.hypot(event.clientX - tap.startX, event.clientY - tap.startY);
-            if (moved < 10) {
-              tap.handled = true;
-              setOpenState(!tap.wasOpen);
-            } else {
-              touchTapRef.current = null;
-            }
-          }}
-          onPointerCancel={() => {
-            pointerDownRef.current = null;
-            touchTapRef.current = null;
-          }}
-          onKeyDown={(event) => {
-            if (event.key === 'Enter' || event.key === ' ') {
-              pointerDownRef.current = null;
-              touchTapRef.current = null;
-            }
-          }}
-          onClick={() => {
-            if (disabled) {
-              return;
-            }
-            dismissedWhileFocusedRef.current = false;
-            if (touchTapRef.current?.handled) {
-              touchTapRef.current = null;
-              return;
-            }
-            touchTapRef.current = null;
-            const down = pointerDownRef.current;
-            pointerDownRef.current = null;
-            setOpenState(down ? true : !open);
-          }}
-          aria-label={accessibleName}
-          aria-describedby={open && hasSeparateDescription ? contentId : undefined}
+          className="focus-visible:ring-focus-control inline-flex cursor-help items-center justify-center rounded-sm focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-hidden max-lg:-m-2.5 max-lg:min-h-10 max-lg:min-w-10"
+          /* Up to the tablet width the box is 40px for a finger; the negative margin hands the
+             row back the 10px each side, so the label and the row keep their places. */
+          onFocus={() => setIsOpen(true)}
+          onBlur={() => setIsOpen(false)}
+          aria-label={text}
         >
           {children ?? <Icon className="h-4 w-4" aria-hidden="true" />}
         </button>
