@@ -182,13 +182,18 @@ function Chip({ chip, links }: { chip: WaitChip; links: BoardLinks }) {
           event.stopPropagation();
           links.open(target);
         }}
-        className={cn(
-          CHIP_BASE,
-          tone,
-          'hover:bg-surface-hover focus-visible:ring-text-primary underline-offset-2 outline-hidden hover:underline focus-visible:ring-2',
-        )}
+        className="group focus-visible:ring-text-primary inline-flex min-h-10 max-w-full min-w-0 items-center rounded-full outline-hidden focus-visible:ring-2 md:min-h-0"
       >
-        {body}
+        {/* The pill stays small; the button around it is a phone's tap target. */}
+        <span
+          className={cn(
+            CHIP_BASE,
+            tone,
+            'group-hover:bg-surface-hover underline-offset-2 group-hover:underline',
+          )}
+        >
+          {body}
+        </span>
       </button>
     );
   }
@@ -414,7 +419,7 @@ export default function BoardRow({
           disabled={!hasMore}
           onClick={() => setUnfolded((was) => !was)}
           className={cn(
-            'text-text-primary focus-visible:ring-text-primary min-w-0 rounded text-start text-sm leading-5 break-words outline-hidden focus-visible:ring-2 disabled:cursor-text',
+            'text-text-primary focus-visible:ring-text-primary min-h-10 min-w-0 rounded text-start text-sm leading-5 break-words outline-hidden focus-visible:ring-2 disabled:cursor-text md:min-h-0',
             !unfolded && 'line-clamp-2',
             finished && 'text-text-secondary line-through',
             row.status === 'postponed' && 'text-text-secondary',

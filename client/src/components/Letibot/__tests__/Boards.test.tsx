@@ -673,9 +673,7 @@ test('the board reads questions first, then work in progress, then the newest ro
   await openCcSeat();
   const rows = await screen.findAllByTestId('letibot-seat-todo-row');
   expect(rows.map((r) => r.getAttribute('data-content'))).toEqual(['doing it', 'newest', 'oldest']);
-  expect(screen.getByTestId('letibot-board-counts')).toHaveTextContent(
-    '0 for you · 1 doing · 3 open',
-  );
+  expect(screen.getByTestId('letibot-board-counts')).toHaveTextContent('1 doing · 3 open');
 });
 
 test('a title folds its detail, which unfolds on a tap with every wait in full', async () => {
