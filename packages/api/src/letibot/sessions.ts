@@ -53,10 +53,14 @@ export interface LetibotWakeRequest extends LetibotRequest {
   model?: string;
 }
 
-/** A start: the folder on that host, and the optional model, mode and first prompt. */
+/**
+ * A start: a folder on a host, or a registered project (host then defaults to its first box), and
+ * the optional model, mode and first prompt.
+ */
 export interface LetibotStartRequest extends LetibotRequest {
-  folder: unknown;
-  host: unknown;
+  folder?: unknown;
+  project?: unknown;
+  host?: unknown;
   model?: unknown;
   mode?: unknown;
   prompt?: unknown;
@@ -67,6 +71,8 @@ export const MAX_START_FOLDER_LENGTH = 1024;
 export const MAX_START_PROMPT_LENGTH = 32_000;
 /** head-api waits up to 30 s for the row and 30 s more for the daemon to hold it live. */
 export const START_TIMEOUT_MS = 75_000;
+/** A registered project's name: a bare TOML key, as head-api's registry writes it. */
+export const PROJECT_NAME: RegExp = /^[A-Za-z0-9_-]{1,64}$/;
 
 const failure = (status: number, code: string, message: string): LetibotSessionsFailure => ({
   ok: false,
@@ -211,7 +217,8 @@ export async function wakeLetibotSession(
 }
 
 /**
- * Open a new session in a folder on a host (`POST /sessions`), the chain `leticode_start` runs.
+ * Open a new session in a folder on a host, or in a registered project (`POST /sessions`), the
+ * chain `leticode_start` runs.
  * head-api answers 201 with the session's row once its daemon holds it live; its 400 codes
  * (`unknown_folder`, `unknown_host`) and a 502 `start_failed` pass through by code and sentence.
  */
@@ -220,14 +227,24 @@ export async function startLetibotSession(
   request: LetibotStartRequest,
 ): Promise<LetibotStartResult> {
   const folder = present(request.folder) ? request.folder.trim() : '';
+  const project = present(request.project) ? request.project.trim() : '';
   const host = present(request.host) ? request.host.trim() : '';
-  if (folder === '' || folder.length > MAX_START_FOLDER_LENGTH) {
+  if (folder !== '' && project !== '') {
+    return failure(400, 'invalid_request', 'a start names a folder or a project, not both');
+  }
+  if (project !== '' && !PROJECT_NAME.test(project)) {
+    return failure(400, 'unknown_project', 'a project name is letters, digits, - and _');
+  }
+  if (project === '' && (folder === '' || folder.length > MAX_START_FOLDER_LENGTH)) {
     return failure(400, 'unknown_folder', 'a folder is required');
   }
-  if (host === '' || host.length > MAX_MODEL_LENGTH) {
+  if ((project === '' && host === '') || host.length > MAX_MODEL_LENGTH) {
     return failure(400, 'unknown_host', 'a host is required');
   }
-  const body: Record<string, string> = { folder, host };
+  const body: Record<string, string> = project !== '' ? { project } : { folder };
+  if (host !== '') {
+    body.host = host;
+  }
   for (const key of ['model', 'mode', 'prompt'] as const) {
     const value = request[key];
     if (value === undefined || value === null || value === '') {

@@ -218,3 +218,83 @@ describe('POST /api/letibot/sessions', () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 });
+
+describe('slice 2: project starts, folder checks and new projects', () => {
+  test('starts a session in a project by name', async () => {
+    await storeKey();
+    headAnswers(201, SESSION);
+    await request(app)
+      .post('/api/letibot/sessions')
+      .send({ endpoint: ENDPOINT, project: 'stroppy', host: 'box1' })
+      .expect(201);
+    expect(JSON.parse(calledInit().body)).toEqual({ project: 'stroppy', host: 'box1' });
+  });
+
+  test("relays head-api's no_folder_on_host", async () => {
+    await storeKey();
+    headAnswers(400, { error: { code: 'no_folder_on_host', message: 'no folder on box9' } });
+    const res = await request(app)
+      .post('/api/letibot/sessions')
+      .send({ endpoint: ENDPOINT, project: 'stroppy', host: 'box9' })
+      .expect(400);
+    expect(res.body.error).toEqual({ code: 'no_folder_on_host', message: 'no folder on box9' });
+  });
+
+  test('checks a folder on a box', async () => {
+    await storeKey();
+    const check = {
+      host: 'box1',
+      box: 'box1',
+      folder: '~/x',
+      path: '/home/alex/x',
+      ok: true,
+      dir: true,
+      git: true,
+      project: 'x',
+      registered: false,
+      why: null,
+    };
+    headAnswers(200, check);
+    const res = await request(app)
+      .post('/api/letibot/folders/check')
+      .send({ endpoint: ENDPOINT, host: 'box1', folder: '~/x' })
+      .expect(200);
+    expect(calledUrl()).toBe(`${HEAD}/folders/check`);
+    expect(calledInit().headers.authorization).toBe(`Bearer ${USER_TOKEN}`);
+    expect(JSON.parse(calledInit().body)).toEqual({ host: 'box1', folder: '~/x' });
+    expect(res.body).toEqual({ check: { ...check, why: '' } });
+  });
+
+  test("relays a check's host_unreachable under 502", async () => {
+    await storeKey();
+    headAnswers(502, { error: { code: 'host_unreachable', message: 'box1 did not answer' } });
+    const res = await request(app)
+      .post('/api/letibot/folders/check')
+      .send({ endpoint: ENDPOINT, host: 'box1', folder: '/x' })
+      .expect(502);
+    expect(res.body.error).toEqual({ code: 'host_unreachable', message: 'box1 did not answer' });
+  });
+
+  test('saves a folder as a project and answers 201 with the project', async () => {
+    await storeKey();
+    headAnswers(201, { ...ROW, name: 'tool', sessions: [], seats: [], rooms: [], board: [] });
+    const res = await request(app)
+      .put('/api/letibot/projects/tool')
+      .send({ endpoint: ENDPOINT, folders: { box1: '/home/alex/tool' } })
+      .expect(201);
+    expect(calledUrl()).toBe(`${HEAD}/projects/tool`);
+    expect(calledInit().method).toBe('PUT');
+    expect(JSON.parse(calledInit().body)).toEqual({ folders: { box1: '/home/alex/tool' } });
+    expect(res.body.project.name).toBe('tool');
+  });
+
+  test("relays head-api's project_exists under 409", async () => {
+    await storeKey();
+    headAnswers(409, { error: { code: 'project_exists', message: 'tool exists' } });
+    const res = await request(app)
+      .put('/api/letibot/projects/tool')
+      .send({ endpoint: ENDPOINT, folders: { box1: '/x' } })
+      .expect(409);
+    expect(res.body.error).toEqual({ code: 'project_exists', message: 'tool exists' });
+  });
+});
