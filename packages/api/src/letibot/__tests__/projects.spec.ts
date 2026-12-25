@@ -94,6 +94,7 @@ const SESSION = {
   remote_control: true,
   last_activity_ms: 5,
   open_cards: 0,
+  held: null,
   project: 'stroppy',
 };
 
