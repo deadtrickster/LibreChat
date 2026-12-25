@@ -1,7 +1,9 @@
 /**
  * The image selection editor: the picture full size with rect, lasso and wand, add or subtract,
  * and the wand's range (colour tolerance and edge sensitivity together). One finger draws (the page does not scroll), two fingers pinch
- * and pan, the wheel zooms. Each finished shape updates the selection at once.
+ * and pan, the wheel zooms. Each finished shape updates the selection at once. The smart wand
+ * shows the local fill at once and swaps in the server's object mask when it lands; shift or
+ * Minus taps are negative points on the same object.
  */
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -12,6 +14,7 @@ import {
   MessageSquarePlus,
   Minus,
   Plus,
+  Sparkles,
   SquareDashed,
   Wand2,
   X,
@@ -24,6 +27,7 @@ import { DEFAULT_TOLERANCE, floodFill } from './floodFill';
 import { combine, polygonMask, rectMask } from './mask';
 import { prepareWand, wandPending } from './wandEdges';
 import type { CombineMode, Mask, Point } from './mask';
+import type { SegmentPoint, Segmenter } from './segment';
 import type { Drawn } from './region';
 import type { Pixels } from './data';
 
@@ -33,6 +37,26 @@ export type ImageTool = 'rect' | 'lasso' | 'wand';
 const TAP_SLOP = 6;
 const MAX_ZOOM = 8;
 const TINT = [37, 99, 235, 115] as const;
+/** With no progress line by then, the smart answer is dropped and the local fill kept. */
+const SMART_SLOW_MS = 8000;
+const SMART_KEY = 'imageWandSmart';
+
+type Note = { tone: 'busy' | 'warn'; text: string } | null;
+
+interface SmartObject {
+  /** The selection before this object, which the object is added to. */
+  base: Mask | null;
+  points: SegmentPoint[];
+  mask: Mask | null;
+}
+
+const readSmart = () => {
+  try {
+    return localStorage.getItem(SMART_KEY) !== '0';
+  } catch {
+    return true;
+  }
+};
 
 type Drawing =
   | { kind: 'rect'; a: Point; b: Point }
@@ -57,6 +81,8 @@ export interface ImageSelectEditorProps {
   onCommit: (mask: Mask | null, how: RegionHow, drawn: Drawn) => void;
   onAttach: () => void;
   onClose: () => void;
+  /** The server's object segmenter; without it the wand is local only. */
+  segmenter?: Segmenter | null;
 }
 
 const toolButton = cn(
@@ -74,6 +100,7 @@ function ImageSelectEditor({
   onCommit,
   onAttach,
   onClose,
+  segmenter = null,
 }: ImageSelectEditorProps) {
   const localize = useLocalize();
   const [tool, setTool] = useState<ImageTool>('lasso');
@@ -90,6 +117,11 @@ function ImageSelectEditor({
   const pinch = useRef<Pinch | null>(null);
   const lastWand = useRef<{ at: Point; base: Mask | null; mode: CombineMode } | null>(null);
   const slider = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [smart, setSmart] = useState(readSmart);
+  const [note, setNote] = useState<Note>(null);
+  const smartObject = useRef<SmartObject | null>(null);
+  const smartRun = useRef<{ seq: number; abort: AbortController } | null>(null);
+  const smartOn = smart && segmenter != null;
   const w = pixels?.w ?? 0;
   const h = pixels?.h ?? 0;
 
@@ -162,8 +194,80 @@ function ImageSelectEditor({
       if (slider.current) {
         clearTimeout(slider.current);
       }
+      smartRun.current?.abort.abort();
     },
     [],
+  );
+
+  const dropSmart = useCallback(() => {
+    smartRun.current?.abort.abort();
+    smartRun.current = null;
+    smartObject.current = null;
+    setNote(null);
+  }, []);
+
+  /* The server's mask for the object's points replaces the local fill when it lands. */
+  const runSmart = useCallback(
+    (object: SmartObject) => {
+      if (!segmenter) {
+        return;
+      }
+      smartRun.current?.abort.abort();
+      const seq = (smartRun.current?.seq ?? 0) + 1;
+      const abort = new AbortController();
+      smartRun.current = { seq, abort };
+      const current = () => smartRun.current?.seq === seq && smartObject.current === object;
+      let progressed = false;
+      let slow = false;
+      const started = performance.now();
+      setNote({ tone: 'busy', text: localize('com_ui_image_smart_working') });
+      const timer = setTimeout(() => {
+        if (!progressed) {
+          slow = true;
+          abort.abort();
+        }
+      }, SMART_SLOW_MS);
+      segmenter(
+        object.points,
+        (text) => {
+          progressed = true;
+          if (current()) {
+            setNote({ tone: 'busy', text });
+          }
+        },
+        abort.signal,
+      )
+        .then((answer) => {
+          if (!current()) {
+            return;
+          }
+          try {
+            performance.measure('wand-smart', { start: started });
+          } catch {
+            /* no user timing here */
+          }
+          if (!answer.mask.data.some((v) => v === 1)) {
+            setNote({ tone: 'warn', text: localize('com_ui_image_smart_nothing') });
+            return;
+          }
+          object.mask = answer.mask;
+          const next = combine(object.base, answer.mask, 'add');
+          setWorking(next);
+          onCommit(next, 'wand', null);
+          setNote(null);
+        })
+        .catch(() => {
+          if (!current() || (abort.signal.aborted && !slow)) {
+            return;
+          }
+          setNote({
+            tone: 'warn',
+            text: localize(slow ? 'com_ui_image_smart_slow' : 'com_ui_image_smart_unavailable'),
+          });
+        })
+        .finally(() => clearTimeout(timer));
+    },
+    [segmenter, localize, onCommit],
   );
 
   const toImage = useCallback(
@@ -295,6 +399,10 @@ function ImageSelectEditor({
     if (!done || !pixels) {
       return;
     }
+    if (done.kind !== 'tap') {
+      /* A drawn shape changes the selection under the smart object; its answer would undo it. */
+      dropSmart();
+    }
     if (done.kind === 'rect') {
       const x0 = Math.max(0, Math.min(done.a[0], done.b[0]));
       const y0 = Math.max(0, Math.min(done.a[1], done.b[1]));
@@ -315,11 +423,34 @@ function ImageSelectEditor({
         finish(polygonMask(w, h, done.points), 'lasso', null, mode);
       }
     } else {
+      const negative = smartOn && (event.shiftKey || mode === 'subtract');
+      const tapMode: CombineMode = negative ? 'subtract' : mode;
       const fill = () => {
-        const wand = wandAt(done.at, working, mode, tolerance);
-        if (wand) {
-          lastWand.current = { at: done.at, base: working, mode };
-          finish(wand.mask, 'wand', null, mode);
+        const wand = wandAt(done.at, working, tapMode, tolerance);
+        if (!wand) {
+          return;
+        }
+        lastWand.current = { at: done.at, base: working, mode: tapMode };
+        finish(wand.mask, 'wand', null, tapMode);
+        if (!smartOn) {
+          return;
+        }
+        const point: SegmentPoint = { x: done.at[0], y: done.at[1], positive: !negative };
+        const object = smartObject.current;
+        const at = Math.floor(done.at[1]) * w + Math.floor(done.at[0]);
+        if (negative) {
+          if (!object) {
+            setNote(null);
+            return;
+          }
+          object.points = [...object.points, point];
+          runSmart(object);
+        } else if (object?.mask?.data[at] === 1) {
+          object.points = [...object.points, point];
+          runSmart(object);
+        } else {
+          smartObject.current = { base: working, points: [point], mask: null };
+          runSmart(smartObject.current);
         }
       };
       const building = wandPending(pixels.rgba);
@@ -346,6 +477,7 @@ function ImageSelectEditor({
   /* The slider re-runs the last wand tap at the new tolerance: lower it when the sky spills. */
   const onTolerance = (value: number) => {
     setTolerance(value);
+    dropSmart();
     const last = lastWand.current;
     if (!last) {
       return;
@@ -363,6 +495,7 @@ function ImageSelectEditor({
   };
 
   const clear = () => {
+    dropSmart();
     lastWand.current = null;
     setWorking(null);
     onCommit(null, tool, null);
@@ -455,6 +588,29 @@ function ImageSelectEditor({
             <Minus className="h-4 w-4" aria-hidden="true" />
           </button>
         </div>
+        {tool === 'wand' && segmenter && (
+          <button
+            type="button"
+            aria-pressed={smart}
+            aria-label={localize('com_ui_image_wand_smart_hint')}
+            title={localize('com_ui_image_wand_smart_hint')}
+            data-testid="image-wand-smart"
+            className={cn(toolButton, smart && pressed)}
+            onClick={() => {
+              const next = !smart;
+              setSmart(next);
+              dropSmart();
+              try {
+                localStorage.setItem(SMART_KEY, next ? '1' : '0');
+              } catch {
+                /* the choice lasts this visit */
+              }
+            }}
+          >
+            <Sparkles className="h-4 w-4" aria-hidden="true" />
+            <span>{localize('com_ui_image_wand_smart')}</span>
+          </button>
+        )}
         {tool === 'wand' && (
           <label className="text-text-secondary flex min-w-[9rem] flex-1 items-center gap-2 text-sm sm:max-w-[16rem]">
             <span className="shrink-0">{localize('com_ui_image_tolerance')}</span>
@@ -557,6 +713,27 @@ function ImageSelectEditor({
             >
               {preview}
             </svg>
+          </div>
+        )}
+        {note && (
+          <div
+            role="status"
+            aria-live="polite"
+            data-testid="image-smart-note"
+            data-tone={note.tone}
+            className={cn(
+              'pointer-events-none absolute bottom-3 left-1/2 flex w-max max-w-[calc(100%-1.5rem)] -translate-x-1/2 items-start gap-2 rounded-2xl border px-3 py-1.5 text-sm shadow-md',
+              note.tone === 'warn'
+                ? 'border-border-medium bg-surface-secondary text-text-primary'
+                : 'border-border-light bg-surface-primary text-text-secondary',
+            )}
+          >
+            {note.tone === 'busy' ? (
+              <Sparkles className="mt-0.5 h-4 w-4 shrink-0 animate-pulse" aria-hidden="true" />
+            ) : (
+              <Wand2 className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+            )}
+            <span className="min-w-0 break-words">{note.text}</span>
           </div>
         )}
       </div>

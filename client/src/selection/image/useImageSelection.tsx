@@ -54,6 +54,7 @@ import type { Drawn, Region } from './region';
 import { circleMask, combine } from './mask';
 import type { Mask } from './mask';
 import ImageSelectEditor from './ImageSelectEditor';
+import { createSegmenter } from './segment';
 import ImageEditDialog from './edit/ImageEditDialog';
 import { rasterPng } from './edit/encode';
 import { summarize } from './edit/ops';
@@ -170,6 +171,11 @@ export function useImageSelection({
     enabled && (editorOpen || editOpen || wantPixels || live.length > 0 || tapSelects),
   );
   const storeBase = useStoreBase();
+  /* One segmenter per picture, so its upload and ref are reused across taps. */
+  const segmenter = useMemo(
+    () => (convo && pixels ? createSegmenter(convo, pixels) : null),
+    [convo, pixels],
+  );
   /* The newest model edit still waiting for the person's answer. */
   const proposal = useMemo(
     () => [...(history?.proposals ?? [])].reverse().find((one) => one.state === 'proposed') ?? null,
@@ -775,6 +781,7 @@ export function useImageSelection({
           document.querySelector<HTMLTextAreaElement>('[data-testid="text-input"]')?.focus();
         }}
         onClose={() => setEditorOpen(false)}
+        segmenter={segmenter}
       />
     ) : null;
   const editor =
