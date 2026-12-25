@@ -54,6 +54,9 @@ import { ProjectIcon } from '~/components/Projects/icon';
 import { getSessionPrincipal } from '~/utils/session';
 import { withBasePath } from '~/utils/redirect';
 import { Collapse } from '~/components/ui';
+import LetibotSidebarProjects, {
+  useLetibotSidebarProjects,
+} from '~/components/Letibot/Projects/SidebarRows';
 import Convo from './Convo';
 import store from '~/store';
 
@@ -622,47 +625,10 @@ const ProjectsSection = ({ toggleNav, isAuthenticated }: ProjectsSectionProps) =
     { enabled: isAuthenticated, staleTime: 30000, cacheTime: 300000 },
   );
 
-  const projects = useMemo(() => listedProjects(data), [data]);
-
-  /** Bounds rendered sidebar rows even when a large payload or multi-page cache lands,
-   *  while keeping the active project visible if it is in the loaded list. Shared projects get
-   *  rows of their own, or a person with enough projects would never see one. */
-  const visibleProjects = useMemo(() => {
-    const own = projects.filter((project) => !isSharedProject(project));
-    const head = [
-      ...own.slice(0, SIDEBAR_PROJECTS_LIMIT),
-      ...projects.filter(isSharedProject).slice(0, SIDEBAR_PROJECTS_LIMIT),
-    ];
-    if (
-      highlightedProjectId == null ||
-      head.some((project) => project._id === highlightedProjectId)
-    ) {
-      return head;
-    }
-    const activeProject = projects.find((project) => project._id === highlightedProjectId);
-    return activeProject ? [...head, activeProject] : head;
-  }, [highlightedProjectId, projects]);
-
-  const hasNextServerPage = (data?.pages[data.pages.length - 1]?.nextCursor ?? null) != null;
-  const hasMore = projects.length > visibleProjects.length || hasNextServerPage;
-
-  const sessionPrincipal = isAuthenticated ? getSessionPrincipal() : undefined;
-  const cachedHint = useMemo(() => readProjectsHint(sessionPrincipal), [sessionPrincipal]);
-
-  useEffect(() => {
-    if (!isAuthenticated || isLoading || isError || data == null) {
-      return;
-    }
-    writeProjectsHint(sessionPrincipal, visibleProjects.length, hasMore);
-  }, [
-    data,
-    hasMore,
-    isAuthenticated,
-    isError,
-    isLoading,
-    sessionPrincipal,
-    visibleProjects.length,
-  ]);
+  const projects = useMemo(() => data?.pages.flatMap((page) => page.projects) ?? [], [data?.pages]);
+  /** The head's projects share this section with the chat folders: one place called Projects. */
+  const headProjects = useLetibotSidebarProjects();
+  const hasMore = (data?.pages[data.pages.length - 1]?.nextCursor ?? null) != null;
 
   const openProjects = useCallback(() => {
     askBeforeLeaving(() => {
@@ -711,24 +677,7 @@ const ProjectsSection = ({ toggleNav, isAuthenticated }: ProjectsSectionProps) =
   );
 
   const renderProjectsBody = () => {
-    if (isLoading && projects.length === 0) {
-      if (cachedHint != null && cachedHint.count > 0) {
-        return (
-          <div data-testid="projects-section-loading" role="status" aria-busy="true">
-            <span className="sr-only">{localize('com_ui_loading')}</span>
-            <ul className="m-0 flex list-none flex-col gap-1 p-0" aria-hidden="true">
-              {Array.from({ length: cachedHint.count }, (_, index) => (
-                <ProjectRowSkeleton key={index} />
-              ))}
-              {cachedHint.hasMore ? (
-                <li className="h-theme-button-xs flex w-full list-none items-center px-1.5">
-                  <Skeleton className="h-3 w-20" />
-                </li>
-              ) : null}
-            </ul>
-          </div>
-        );
-      }
+    if (isLoading && projects.length === 0 && headProjects.length === 0) {
       return (
         <div role="status" aria-label={localize('com_ui_loading')}>
           <EmptyState icon={Spinner} title={localize('com_ui_loading')} />
@@ -764,19 +713,26 @@ const ProjectsSection = ({ toggleNav, isAuthenticated }: ProjectsSectionProps) =
 
     if (projects.length === 0) {
       return (
-        /* `section-action` owns the quiet-secondary-until-hovered treatment these
-         *  entries share with the section's other controls; only the row shape is
-         *  the caller's. */
-        <Button
-          type="button"
-          variant="section-action"
-          size="sm"
-          onClick={() => setIsCreateOpen(true)}
-          className="flex w-full justify-start max-md:min-h-10"
-        >
-          <FolderPlus className="h-4 w-4 shrink-0" aria-hidden="true" />
-          <span className="truncate">{localize('com_ui_new_project')}</span>
-        </Button>
+        <>
+          {headProjects.length > 0 && (
+            <ul className="m-0 flex list-none flex-col gap-1 p-0">
+              <LetibotSidebarProjects />
+            </ul>
+          )}
+          {/* `section-action` owns the quiet-secondary-until-hovered treatment these
+           *  entries share with the section's other controls; only the row shape is
+           *  the caller's. */}
+          <Button
+            type="button"
+            variant="section-action"
+            size="sm"
+            onClick={() => setIsCreateOpen(true)}
+            className="flex w-full justify-start max-md:min-h-10"
+          >
+            <FolderPlus className="h-4 w-4 shrink-0" aria-hidden="true" />
+            <span className="truncate">{localize('com_ui_new_project')}</span>
+          </Button>
+        </>
       );
     }
 
@@ -793,6 +749,7 @@ const ProjectsSection = ({ toggleNav, isAuthenticated }: ProjectsSectionProps) =
             onDelete={openDeleteDialog}
           />
         ))}
+        <LetibotSidebarProjects />
         {hasMore && (
           <li className="list-none">
             <Button
@@ -815,7 +772,7 @@ const ProjectsSection = ({ toggleNav, isAuthenticated }: ProjectsSectionProps) =
   }
 
   return (
-    <div className="flex flex-col px-3 pt-3 text-sm">
+    <div data-testid="sidebar-projects-section" className="flex flex-col px-3 pt-3 text-sm">
       <div className="flex h-8 w-full items-center pe-1 max-md:h-10">
         <button
           ref={sectionToggleRef}
