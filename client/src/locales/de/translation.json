@@ -3966,5 +3966,6 @@
   "com_ui_letibot_rooms_today": "Heute",
   "com_ui_letibot_rooms_yesterday": "Gestern",
   "com_ui_letibot_rooms_you": "Du",
-  "com_ui_note_daemon": "Daemon"
+  "com_ui_note_daemon": "Daemon",
+  "com_ui_note_prompt": "Prompt"
 }

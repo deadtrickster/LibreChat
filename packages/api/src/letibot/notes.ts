@@ -21,6 +21,8 @@ export type LetibotNoteFacts = {
 export const LETIBOT_NOTE_CODE = 'transcript_note';
 /** The `code` of a line the daemon wrote about itself (`[restart] ...`); its tag is the label. */
 export const LETIBOT_DAEMON_CODE = 'daemon';
+/** The `code` of a prompt row the live stream carries from another head. */
+export const LETIBOT_PROMPT_CODE = 'prompt';
 const NOTE_KINDS = new Set(['monitor', 'room', 'meanwhile']);
 
 /** The `[tag] ` prefixes harnessd opens its own session lines with, besides monitor and meanwhile. */
@@ -64,6 +66,11 @@ function fence(code: string, text: string, label?: string): string {
     contract.label = label;
   }
   return '```letibot-notice\n' + JSON.stringify(contract) + '\n```';
+}
+
+/** A prompt another head sent the session, drawn as a line of the chat, never as the reply. */
+export function promptFence(text: string): string {
+  return fence(LETIBOT_PROMPT_CODE, text.trim());
 }
 
 /** `#host · alex@box1`: the room, then who said it when the room names a sender. */

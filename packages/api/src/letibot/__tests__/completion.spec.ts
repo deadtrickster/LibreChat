@@ -224,3 +224,56 @@ describe('withLetibotTurnContinues', () => {
     expect(inner).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('the live stream row event', () => {
+  function raw(frames: string[]): Response {
+    const encoder = new TextEncoder();
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        for (const frame of frames) {
+          controller.enqueue(encoder.encode(`${frame}\n\n`));
+        }
+        controller.close();
+      },
+    });
+    return new Response(body, { status: 200, headers: { 'content-type': 'text/event-stream' } });
+  }
+  const row = (item: Record<string, unknown>) => `event: row\ndata: ${JSON.stringify(item)}`;
+
+  it('draws a notice row as its note and a user row as the prompt line, once each by seq', async () => {
+    const monitor = {
+      seq: 7,
+      role: 'notice',
+      text: '[monitor] build green',
+      ts: 1,
+      turn_id: null,
+      of: 'monitor',
+    };
+    const inner = jest.fn(() =>
+      Promise.resolve(
+        raw([
+          `data: ${chunk({ content: 'Working on it.' })}`,
+          row(monitor),
+          row(monitor),
+          row({ seq: 8, role: 'user', text: 'and the docs too', ts: 2, turn_id: 't2' }),
+          row({ seq: 9, role: 'assistant', text: 'ignored', ts: 3, turn_id: 't2' }),
+          'event: something-new\ndata: {}',
+          `data: ${chunk({ content: 'Done.' })}`,
+          `data: ${chunk({}, 'stop')}`,
+          'data: [DONE]',
+        ]),
+      ),
+    );
+    const wrapped = withLetibotTurnContinues(inner as unknown as typeof fetch);
+    const response = await wrapped(URL_, init);
+    const text = contents(framesOf(await response.text()));
+    expect(text.match(/\\"code\\":\\"monitor\\"|"code":"monitor"/g)).toHaveLength(1);
+    expect(text).toContain('build green');
+    expect(text).not.toContain('[monitor]');
+    expect(text).toContain('"code":"prompt"');
+    expect(text).toContain('and the docs too');
+    expect(text).not.toContain('ignored');
+    expect(text.startsWith('Working on it.\n\n```letibot-notice\n')).toBe(true);
+    expect(text.endsWith('```\n\nDone.')).toBe(true);
+  });
+});

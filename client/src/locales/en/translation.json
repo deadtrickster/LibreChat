@@ -5128,5 +5128,6 @@
   "com_assistant_voice_say_timer": "Say how long, or pick one.",
   "com_assistant_voice_failed": "That did not work. Try again.",
   "com_ui_background_updates": "{{0}} background updates",
-  "com_ui_note_daemon": "daemon"
+  "com_ui_note_daemon": "daemon",
+  "com_ui_note_prompt": "prompt"
 }

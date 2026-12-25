@@ -150,7 +150,10 @@ export default function LetibotMessage({
       }
       if (segment.type === 'notice') {
         const notice = noticePayload(segment.notice);
-        return notice.level === 'info' && isTranscriptNote(notice.kind) ? 'note' : 'other';
+        /* A prompt another head sent is the person's, never background. */
+        return notice.level === 'info' && notice.kind !== 'prompt' && isTranscriptNote(notice.kind)
+          ? 'note'
+          : 'other';
       }
       return 'other';
     });
