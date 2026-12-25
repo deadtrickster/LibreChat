@@ -12,7 +12,7 @@ import type { LetibotHeadAnswer, LetibotHeadDeps, LetibotRefusal } from './targe
 import type { LetibotSession } from './sessions';
 import type { LetibotRoom, LetibotRoomSeat } from './rooms';
 import type { LetibotSeatTodo } from './seats';
-import { parseSession } from './sessions';
+import { PROJECT_NAME, parseSession } from './sessions';
 import { parseRoom, parseRoomSeat } from './rooms';
 import { parseTodo } from './seats';
 import {
@@ -340,6 +340,181 @@ export async function fetchLetibotProject(
   const project = parseProjectDetail(answer.data);
   if (project === null) {
     return failure(502, 'head_failed', 'head-api answered a project without its row');
+  }
+  return { ok: true, project };
+}
+
+/** What head-api found at a folder on a box, as `POST /v1/folders/check` answers. */
+export type LetibotFolderCheck = {
+  host: string;
+  /** The registry's name for the box; `local` resolves to head-api's own box. */
+  box: string;
+  folder: string;
+  /** Absolute on that box; empty when it could not be resolved. */
+  path: string;
+  ok: boolean;
+  dir: boolean;
+  git: boolean;
+  /** The project the path is in, registered or an auto label; empty for none. */
+  project: string;
+  registered: boolean;
+  /** Why the folder cannot hold a session; empty when it can. */
+  why: string;
+};
+
+export type LetibotFolderCheckResult =
+  | { ok: true; check: LetibotFolderCheck }
+  | LetibotProjectsFailure;
+
+export interface LetibotFolderCheckRequest extends LetibotProjectsRequest {
+  host: unknown;
+  folder: unknown;
+}
+
+/** A new registry row: the folder per box and the optional defaults. */
+export interface LetibotProjectSaveRequest extends LetibotProjectsRequest {
+  name: unknown;
+  folders: unknown;
+  prefer?: unknown;
+  model?: unknown;
+  mode?: unknown;
+  engine?: unknown;
+}
+
+/** The longest box name or folder path a chat sends. */
+const MAX_BOX_LENGTH = 200;
+const MAX_FOLDER_LENGTH = 1024;
+
+/** Codes head-api answers for these calls, passed through under their own status. */
+const PASS_STATUS = new Set([400, 401, 403, 404, 409, 500, 502]);
+
+function writeFailure(status: number, data: unknown): LetibotProjectsFailure {
+  const named = headFailure(status, data);
+  return PASS_STATUS.has(status) ? { ...named, status } : named;
+}
+
+async function projectsWrite(
+  deps: LetibotHeadDeps,
+  request: LetibotProjectsRequest,
+  path: string,
+  init: { method: string; body: unknown },
+  expect: number,
+): Promise<LetibotHeadAnswer | LetibotProjectsFailure> {
+  const target = await resolveTarget(deps, request);
+  if (!target.ok) {
+    return targetFailure(target);
+  }
+  const answer = await headCall(deps, target.apiKey, `${target.baseURL}${path}`, init);
+  if (answer === null) {
+    return failure(502, 'head_unreachable', 'letibot head-api is unreachable');
+  }
+  if (answer.status !== expect && answer.status !== 200) {
+    return writeFailure(answer.status, answer.data);
+  }
+  return answer;
+}
+
+export function parseFolderCheck(value: unknown): LetibotFolderCheck | null {
+  if (typeof value !== 'object' || value === null) {
+    return null;
+  }
+  const row = value as Record<string, unknown>;
+  if (typeof row.ok !== 'boolean') {
+    return null;
+  }
+  return {
+    host: text(row.host),
+    box: text(row.box) || text(row.host),
+    folder: text(row.folder),
+    path: text(row.path),
+    ok: row.ok,
+    dir: row.dir === true,
+    git: row.git === true,
+    project: text(row.project),
+    registered: row.registered === true,
+    why: text(row.why),
+  };
+}
+
+/** Asks the box whether a folder exists there, is a git work tree, and which project holds it. */
+export async function checkLetibotFolder(
+  deps: LetibotHeadDeps,
+  request: LetibotFolderCheckRequest,
+): Promise<LetibotFolderCheckResult> {
+  const host = text(request.host);
+  const folder = text(request.folder);
+  if (host === '' || host.length > MAX_BOX_LENGTH) {
+    return failure(400, 'invalid_request', 'a box is required');
+  }
+  if (folder === '' || folder.length > MAX_FOLDER_LENGTH) {
+    return failure(400, 'invalid_request', 'a folder is required');
+  }
+  const answer = await projectsWrite(
+    deps,
+    request,
+    '/folders/check',
+    { method: 'POST', body: { host, folder } },
+    200,
+  );
+  if ('ok' in answer) {
+    return answer;
+  }
+  const check = parseFolderCheck(answer.data);
+  if (check === null) {
+    return failure(502, 'head_failed', 'head-api answered a folder check without its result');
+  }
+  return { ok: true, check };
+}
+
+/** Writes a new registry row and answers the project as `GET /v1/projects/{name}` reads it. */
+export async function saveLetibotProject(
+  deps: LetibotHeadDeps,
+  request: LetibotProjectSaveRequest,
+): Promise<LetibotProjectResult> {
+  const name = text(request.name);
+  if (!PROJECT_NAME.test(name)) {
+    return failure(400, 'invalid_project', 'a project name is letters, digits, - and _');
+  }
+  const folders = parseFolders(request.folders);
+  const boxes = Object.keys(folders);
+  if (
+    boxes.length === 0 ||
+    boxes.some((box) => box.length > MAX_BOX_LENGTH || folders[box].length > MAX_FOLDER_LENGTH)
+  ) {
+    return failure(400, 'invalid_project', 'a project needs a folder on at least one box');
+  }
+  const body: Record<string, unknown> = { folders };
+  if (request.prefer !== undefined && request.prefer !== null) {
+    if (!Array.isArray(request.prefer) || !request.prefer.every(isPresent)) {
+      return failure(400, 'invalid_project', 'prefer is a list of boxes');
+    }
+    body.prefer = request.prefer.map((box: string) => box.trim());
+  }
+  for (const key of ['model', 'mode', 'engine'] as const) {
+    const value = request[key];
+    if (value === undefined || value === null || value === '') {
+      continue;
+    }
+    if (typeof value !== 'string' || value.length > MAX_BOX_LENGTH) {
+      return failure(400, 'invalid_project', `${key} must be a short string`);
+    }
+    if (value.trim() !== '') {
+      body[key] = value.trim();
+    }
+  }
+  const answer = await projectsWrite(
+    deps,
+    request,
+    `/projects/${encodeURIComponent(name)}`,
+    { method: 'PUT', body },
+    201,
+  );
+  if ('ok' in answer) {
+    return answer;
+  }
+  const project = parseProjectDetail(answer.data);
+  if (project === null) {
+    return failure(502, 'head_failed', 'head-api answered a saved project without its row');
   }
   return { ok: true, project };
 }

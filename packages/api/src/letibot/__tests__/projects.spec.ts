@@ -6,10 +6,12 @@
 import type { AppConfig } from '@librechat/data-schemas';
 import type { LetibotHeadDeps } from '../head';
 import {
+  checkLetibotFolder,
   fetchLetibotProject,
   fetchLetibotProjects,
   parseProject,
   projectNameRefusal,
+  saveLetibotProject,
 } from '../projects';
 import { fetchLetibotSessions, startLetibotSession } from '../sessions';
 
@@ -322,6 +324,194 @@ describe('POST /v1/sessions', () => {
       status: 502,
       error: { code: 'start_failed', message: 'no daemon' },
     });
+  });
+});
+
+describe('POST /v1/sessions with a project', () => {
+  it('sends the project and the host when given, and no folder', async () => {
+    head(201, SESSION);
+    const result = await startLetibotSession(
+      deps(),
+      request({ project: ' stroppy ', host: 'box1', mode: 'automode' }),
+    );
+    expect(result).toEqual({ ok: true, session: SESSION });
+    expect(JSON.parse(calledInit().body as string)).toEqual({
+      project: 'stroppy',
+      host: 'box1',
+      mode: 'automode',
+    });
+  });
+
+  it('leaves the host to head-api when none is given', async () => {
+    head(201, SESSION);
+    await startLetibotSession(deps(), request({ project: 'stroppy' }));
+    expect(JSON.parse(calledInit().body as string)).toEqual({ project: 'stroppy' });
+  });
+
+  it('refuses a folder and a project together, and a name the registry cannot hold', async () => {
+    expect(
+      await startLetibotSession(deps(), request({ project: 'p', folder: '/w', host: 'b' })),
+    ).toMatchObject({ status: 400, error: { code: 'invalid_request' } });
+    expect(await startLetibotSession(deps(), request({ project: 'a.b' }))).toMatchObject({
+      status: 400,
+      error: { code: 'unknown_project' },
+    });
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['unknown_project', 'no registered project `nope`'],
+    ['no_folder_on_host', 'stroppy has no folder on box9'],
+    ['unknown_folder', '`/srv/gone` is not a folder on `box1`'],
+  ])('passes %s through with its sentence', async (code, message) => {
+    head(400, { error: { code, message } });
+    expect(await startLetibotSession(deps(), request({ project: 'stroppy', host: 'b' }))).toEqual({
+      ok: false,
+      status: 400,
+      error: { code, message },
+    });
+  });
+});
+
+const CHECK = {
+  host: 'box1',
+  box: 'box1',
+  folder: '~/scratch/tool',
+  path: '/home/alex/scratch/tool',
+  ok: true,
+  dir: true,
+  git: false,
+  project: null,
+  registered: false,
+  why: null,
+};
+
+describe('POST /v1/folders/check', () => {
+  it('asks with the host and folder and keeps the answer, nulls as empty', async () => {
+    head(200, CHECK);
+    const result = await checkLetibotFolder(
+      deps(),
+      request({ host: ' box1 ', folder: ' ~/scratch/tool ' }),
+    );
+    expect(calledUrl()).toBe(`${HEAD}/folders/check`);
+    expect(calledInit().method).toBe('POST');
+    expect((calledInit().headers as Record<string, string>).authorization).toBe(
+      `Bearer ${USER_TOKEN}`,
+    );
+    expect(JSON.parse(calledInit().body as string)).toEqual({
+      host: 'box1',
+      folder: '~/scratch/tool',
+    });
+    expect(result).toEqual({
+      ok: true,
+      check: { ...CHECK, project: '', why: '' },
+    });
+  });
+
+  it('takes the host as the box when an older head sends no box', async () => {
+    const { box: _box, ...old } = CHECK;
+    head(200, { ...old, ok: false, why: 'no such directory' });
+    const result = await checkLetibotFolder(deps(), request({ host: 'box1', folder: '/x' }));
+    expect(result.ok && result.check).toMatchObject({
+      box: 'box1',
+      ok: false,
+      why: 'no such directory',
+    });
+  });
+
+  it('refuses a missing host or folder before asking', async () => {
+    expect(await checkLetibotFolder(deps(), request({ host: '', folder: '/x' }))).toMatchObject({
+      status: 400,
+      code: 'invalid_request',
+    });
+    expect(await checkLetibotFolder(deps(), request({ host: 'b', folder: ' ' }))).toMatchObject({
+      status: 400,
+      code: 'invalid_request',
+    });
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [400, 'invalid_request'],
+    [400, 'unknown_host'],
+    [502, 'host_unreachable'],
+    [403, 'not_owner'],
+  ])('passes %i %s through', async (status, code) => {
+    head(status, { error: { code, message: 'why' } });
+    expect(await checkLetibotFolder(deps(), request({ host: 'b', folder: '/x' }))).toEqual({
+      ok: false,
+      status,
+      code,
+      message: 'why',
+    });
+  });
+
+  it('answers 502 when the head answers no result', async () => {
+    head(200, { nothing: true });
+    expect(await checkLetibotFolder(deps(), request({ host: 'b', folder: '/x' }))).toMatchObject({
+      status: 502,
+      code: 'head_failed',
+    });
+  });
+});
+
+describe('PUT /v1/projects/{name}', () => {
+  const DETAIL = { ...ROW, name: 'tool', sessions: [], seats: [], rooms: [], board: [] };
+
+  it('writes the folders and the given defaults, and answers the project as GET reads it', async () => {
+    head(201, DETAIL);
+    const result = await saveLetibotProject(
+      deps(),
+      request({
+        name: 'tool',
+        folders: { box1: '/home/alex/scratch/tool' },
+        prefer: ['box1'],
+        model: 'darwin',
+        mode: '',
+      }),
+    );
+    expect(calledUrl()).toBe(`${HEAD}/projects/tool`);
+    expect(calledInit().method).toBe('PUT');
+    expect(JSON.parse(calledInit().body as string)).toEqual({
+      folders: { box1: '/home/alex/scratch/tool' },
+      prefer: ['box1'],
+      model: 'darwin',
+    });
+    expect(result.ok && result.project).toMatchObject({
+      name: 'tool',
+      registered: true,
+      sessions_list: [],
+      sessions: 0,
+    });
+  });
+
+  it('refuses a name the registry cannot hold and empty folders before asking', async () => {
+    for (const name of ['a.b', 'a/b', '', 'x'.repeat(65)]) {
+      expect(
+        await saveLetibotProject(deps(), request({ name, folders: { b: '/x' } })),
+      ).toMatchObject({ status: 400, code: 'invalid_project' });
+    }
+    expect(await saveLetibotProject(deps(), request({ name: 'ok', folders: {} }))).toMatchObject({
+      status: 400,
+      code: 'invalid_project',
+    });
+    expect(
+      await saveLetibotProject(deps(), request({ name: 'ok', folders: { b: '/x' }, prefer: 'b' })),
+    ).toMatchObject({ status: 400, code: 'invalid_project' });
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [400, 'invalid_project'],
+    [409, 'project_exists'],
+    [400, 'unknown_folder'],
+    [502, 'host_unreachable'],
+    [500, 'registry_unwritable'],
+  ])('passes %i %s through', async (status, code) => {
+    head(status, { error: { code, message: 'the sentence' } });
+    expect(
+      await saveLetibotProject(deps(), request({ name: 'tool', folders: { b: '/x' } })),
+    ).toEqual({ ok: false, status, code, message: 'the sentence' });
   });
 });
 
