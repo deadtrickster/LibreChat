@@ -134,8 +134,8 @@ export function shortHandle(from: string): string {
   return at > 0 ? from.slice(0, at) : from;
 }
 
-/** A line longer than this may not fit one row, so it folds behind a disclosure. */
-const NOTE_FOLD_CHARS = 80;
+/** A line longer than this may not fit one phone row, so it folds behind a disclosure. */
+const NOTE_FOLD_CHARS = 40;
 
 /* One line: icon, room and sender as plain short words, then the text cut at the edge. A note
    opens to read whole; folded it never takes a second line. */
@@ -244,7 +244,8 @@ function TranscriptNote({
     return (
       <div {...attrs} className={cn(line, ROW, className)}>
         {chips}
-        <span className={cn(TEXT, 'break-words')} data-testid="notice-text">
+        {/* One line like the TUI's; the whole sentence is its title. */}
+        <span className={cn(TEXT, 'truncate')} title={head} data-testid="notice-text">
           {draw(head)}
         </span>
       </div>
