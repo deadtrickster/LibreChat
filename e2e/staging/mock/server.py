@@ -2800,6 +2800,12 @@ def seed_head_projects(payload):
     global HEAD_START_REFUSAL
     HEAD_PROJECTS[:] = [dict(p) for p in (payload or {}).get("projects") or [] if p.get("name")]
     HEAD_START_REFUSAL = dict((payload or {}).get("start_refusal") or {})
+    HEAD_DIRS.clear()
+    for d in (payload or {}).get("dirs") or []:
+        HEAD_DIRS[(d["box"], head_resolve(d["path"]))] = {"git": bool(d.get("git"))}
+    HEAD_UNREACHABLE_BOXES.clear()
+    HEAD_UNREACHABLE_BOXES.update((payload or {}).get("unreachable") or [])
+    HEAD_SAVES.clear()
     return {"projects": [head_project_row(p) for p in HEAD_PROJECTS]}
 
 
@@ -2807,15 +2813,30 @@ def head_start_session(body):
     """head-api's start: the new session's live row under 201, or its 400 code."""
     body = body if isinstance(body, dict) else {}
     folder = (body.get("folder") or "").strip()
+    project_name = (body.get("project") or "").strip()
     host = (body.get("host") or "").strip()
-    HEAD_STARTS.append({key: body.get(key) for key in ("folder", "host", "model", "mode", "prompt")})
+    HEAD_STARTS.append(
+        {key: body.get(key) for key in ("project", "folder", "host", "model", "mode", "prompt") if key in body}
+    )
     if HEAD_START_REFUSAL:
         return HEAD_START_REFUSAL.get("status", 400), {"error": HEAD_START_REFUSAL.get("error")}
+    if folder and project_name:
+        return 400, {"error": {"code": "invalid_request", "message": "give `folder` or `project`, not both"}}
+    if project_name:
+        row = next((p for p in HEAD_PROJECTS if p.get("name") == project_name and p.get("registered")), None)
+        if row is None:
+            return 400, {"error": {"code": "unknown_project", "message": f"no registered project `{project_name}`"}}
+        boxes = head_project_boxes(row)
+        host = host or (boxes[0]["box"] if boxes else "")
+        match = next((b for b in boxes if b["box"] == host), None)
+        if match is None:
+            return 400, {"error": {"code": "no_folder_on_host", "message": f"{project_name} has no folder on {host}"}}
+        folder = match["path"]
     if not folder:
         return 400, {"error": {"code": "unknown_folder", "message": "`folder` is required"}}
     if not host:
         return 400, {"error": {"code": "unknown_host", "message": "`host` is required"}}
-    project = next(
+    project = project_name or next(
         (
             p["name"]
             for p in HEAD_PROJECTS
@@ -2824,6 +2845,8 @@ def head_start_session(body):
         ),
         "",
     )
+    if not project and (host, head_resolve(folder)) not in HEAD_DIRS:
+        return 400, {"error": {"code": "unknown_folder", "message": f"`{folder}` is not a folder on `{host}`"}}
     with SESSIONS_LOCK:
         session_id = f"s-start-{len(HEAD_STARTS)}"
         title = f"{project or 'new'}-{len(HEAD_STARTS)}"
@@ -2844,6 +2867,123 @@ def head_start_session(body):
         if row["model_id"] not in HEAD_MODELS:
             HEAD_MODELS.append(row["model_id"])
         return 201, head_session_row(row)
+
+
+# Folders a spec put on its boxes for `POST /v1/folders/check`: (box, absolute path) -> {"git": bool}.
+HEAD_DIRS = {}
+HEAD_UNREACHABLE_BOXES = set()
+HEAD_SAVES = []
+HEAD_HOME = "/home/alex"
+PROJECT_NAME_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
+
+
+def head_resolve(folder):
+    """A folder as head-api resolves it on a box: `~` is the home, anything else is absolute."""
+    folder = (folder or "").strip()
+    if folder == "~" or folder.startswith("~/"):
+        folder = HEAD_HOME + folder[1:]
+    return folder.rstrip("/") or "/"
+
+
+def head_project_boxes(project):
+    """The project's boxes best first, each with its resolved path."""
+    boxes = list(project.get("boxes") or [])
+    if not boxes:
+        prefer = project.get("prefer") or []
+        folders = project.get("folders") or {}
+        order = prefer + sorted(b for b in folders if b not in prefer)
+        boxes = [
+            {"box": b, "folder": folders[b], "path": head_resolve(folders[b]), "key": "", "rank": i}
+            for i, b in enumerate(order)
+            if b in folders
+        ]
+    return sorted(boxes, key=lambda b: b.get("rank", 0))
+
+
+def head_known_boxes():
+    boxes = {box for box, _ in HEAD_DIRS} | set(HEAD_UNREACHABLE_BOXES)
+    for project in HEAD_PROJECTS:
+        boxes |= set((project.get("folders") or {}).keys())
+    return boxes
+
+
+def head_check_folder(body):
+    """head-api's folder check: where the path is on the box and which project holds it."""
+    body = body if isinstance(body, dict) else {}
+    host = (body.get("host") or "").strip()
+    folder = (body.get("folder") or "").strip()
+    if not host or not folder:
+        return 400, {"error": {"code": "invalid_request", "message": "`host` and `folder` are required"}}
+    if not (folder.startswith("/") or folder == "~" or folder.startswith("~/")):
+        return 400, {"error": {"code": "invalid_request", "message": "`folder` must be absolute or under ~"}}
+    if host not in head_known_boxes():
+        return 400, {"error": {"code": "unknown_host", "message": f"no box `{host}`"}}
+    if host in HEAD_UNREACHABLE_BOXES:
+        return 502, {"error": {"code": "host_unreachable", "message": f"{host} did not answer"}}
+    path = head_resolve(folder)
+    found = HEAD_DIRS.get((host, path))
+    project, registered = None, False
+    for row in HEAD_PROJECTS:
+        for b in head_project_boxes(row):
+            if b["box"] == host and (path == b["path"] or path.startswith(b["path"] + "/")):
+                project, registered = row["name"], bool(row.get("registered"))
+    if found is None and project is not None:
+        found = {"git": True}
+    return 200, {
+        "host": host,
+        "box": host,
+        "folder": folder,
+        "path": path,
+        "ok": found is not None,
+        "dir": found is not None,
+        "git": bool(found and found.get("git")),
+        "project": project,
+        "registered": registered,
+        "why": None if found is not None else f"`{path}` is not a folder on `{host}`",
+    }
+
+
+def head_save_project(name, body):
+    """head-api's `PUT /v1/projects/{name}`: a new registry row, answered as the project's page."""
+    body = body if isinstance(body, dict) else {}
+    folders = body.get("folders") if isinstance(body.get("folders"), dict) else {}
+    prefer = body.get("prefer") or []
+    if not PROJECT_NAME_RE.match(name or "") or not folders or any(b not in folders for b in prefer):
+        return 400, {"error": {"code": "invalid_project", "message": "a name of [A-Za-z0-9_-] and a folder"}}
+    if any(p.get("name") == name for p in HEAD_PROJECTS):
+        return 409, {"error": {"code": "project_exists", "message": f"project `{name}` exists"}}
+    for box, folder in folders.items():
+        if box in HEAD_UNREACHABLE_BOXES:
+            return 502, {"error": {"code": "host_unreachable", "message": f"{box} did not answer"}}
+        if (box, head_resolve(folder)) not in HEAD_DIRS:
+            return 400, {"error": {"code": "unknown_folder", "message": f"`{folder}` is not a folder on `{box}`"}}
+    order = list(prefer) + sorted(b for b in folders if b not in prefer)
+    HEAD_PROJECTS.append(
+        {
+            "name": name,
+            "folders": dict(folders),
+            "keys": [],
+            "default_box": order[0],
+            "prefer": order,
+            "boxes": [
+                {"box": b, "folder": folders[b], "path": head_resolve(folders[b]), "key": "", "rank": i}
+                for i, b in enumerate(order)
+            ],
+            "model": body.get("model") or "",
+            "mode": body.get("mode") or "",
+            "engine": body.get("engine") or "letibot",
+            "open_cards": 0,
+            "open_rows": 0,
+            "last_activity_ms": int(time.time() * 1000),
+            "registered": True,
+            "sessions": [],
+            "seats": [],
+            "rooms": [],
+            "board": [],
+        }
+    )
+    HEAD_SAVES.append({"name": name, **body})
+    return 201, head_project_detail(name)[1]
 
 
 # Edits as head-api writes them on a real box: absolute paths, one in the session's worktree and
@@ -5369,6 +5509,7 @@ class Handler(BaseHTTPRequestHandler):
                 state["wakeups"] = HEAD_WAKEUPS
             state["verbs"] = list(HEAD_VERBS_RUN)
             state["starts"] = list(HEAD_STARTS)
+            state["project_saves"] = list(HEAD_SAVES)
             with DRAWERS_LOCK:
                 state["children"] = {model: [head_child_row(c) for c in rows] for model, rows in HEAD_CHILDREN.items()}
                 state["todos"] = {model: list(rows) for model, rows in HEAD_TODOS.items()}
@@ -5538,6 +5679,14 @@ class Handler(BaseHTTPRequestHandler):
     def do_PUT(self):
         body = self.read_body()
         self.record(body if isinstance(body, dict) else {"bytes": len(body)})
+        path = self.path.split("?")[0]
+        if path.startswith("/head/v1/projects/"):
+            if not head_token(self):
+                return self.send_json({"error": {"message": "no token"}}, 401)
+            if not head_is_owner(self):
+                return self.send_fixture("sessions-403-not-owner.json")
+            status, payload = head_save_project(unquote(path[len("/head/v1/projects/") :]), body)
+            return self.send_json(payload, status)
         if not self.selection_write(lambda model: write_selection(model, body)):
             self.send_json({"error": "not found"}, 404)
 
@@ -5912,6 +6061,13 @@ class Handler(BaseHTTPRequestHandler):
             if not head_is_owner(self):
                 return self.send_fixture("sessions-403-not-owner.json")
             status, payload = head_start_session(body)
+            return self.send_json(payload, status)
+        if path == "/head/v1/folders/check":
+            if not head_token(self):
+                return self.send_json({"error": {"message": "no token"}}, 401)
+            if not head_is_owner(self):
+                return self.send_fixture("sessions-403-not-owner.json")
+            status, payload = head_check_folder(body)
             return self.send_json(payload, status)
         if path == "/_mock/head/projects":
             # The spec seeds the projects, each with its sessions, seats, rooms and board rows.
