@@ -15,6 +15,15 @@ export type LetibotCardOpenedEvent = {
   title: string;
   /** head-api's id for the card; null when the sender named no `req_id`. */
   reqId: string | null;
+  /** Set for a board question relayed onto the session: the asking seat, not the session, asks. */
+  board?: LetibotBoardAsker;
+};
+
+/** Who asks a board question: the seat's printed handle `name@box`, its raw id and its row. */
+export type LetibotBoardAsker = {
+  seat: string;
+  seatId: string;
+  row: string;
 };
 
 export type LetibotCardResolvedEvent = {

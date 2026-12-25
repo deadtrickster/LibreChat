@@ -83,7 +83,15 @@ export interface NotifyInput {
   requireInteraction?: boolean;
   /** Ignores "looking at this chat": a reminder rings even when its chat is open. */
   ring?: boolean;
+  /** The card a tap opens, by head-api's id; the url carries it too, as `?card=`. */
+  card?: string;
+  /** Where the card was raised: a session's own, or a seat's board question relayed onto it. */
+  target?: PushTarget;
 }
+
+export type PushTarget =
+  | { kind: 'session'; conversationId: string }
+  | { kind: 'board'; conversationId: string; seat: string; seatId?: string };
 
 export interface NotifyResult {
   sent: number;
@@ -139,6 +147,10 @@ const MAX_TTL_SECONDS = 24 * 3600;
 const MAX_ACTIONS = 2;
 const CARD_TITLE = 'letibot';
 const CARD_BODY = 'The session asks a question';
+const BOARD_BODY = 'A board question waits';
+const SEAT_FALLBACK = 'a seat';
+/** The query a card's url names it by; the client focuses that card on arrival. */
+export const CARD_LINK_PARAM = 'card';
 
 function cleanText(value: unknown, limit: number): string {
   /* Control characters (newlines, tabs, C0/C1) become one space each: a lock screen shows one line. */
@@ -155,18 +167,40 @@ export interface CardOpenedEvent {
   title?: string | null;
   /** head-api's id for the card; null when the sender named none. */
   reqId?: string | null;
+  /** A board question relayed onto the session: the seat that asks it. */
+  board?: { seat?: string | null; seatId?: string | null; row?: string | null } | null;
 }
 
-/** What an opened card becomes on a lock screen: one card is one notification, and it opens its chat. */
+/** The chat a card lives in, with the card named so the tap opens on it. */
+export function cardLink(conversationId: string, reqId?: string | null): string {
+  const base = `/c/${conversationId}`;
+  return reqId ? `${base}?${CARD_LINK_PARAM}=${encodeURIComponent(reqId)}` : base;
+}
+
+/**
+ * What an opened card becomes on a lock screen: one card is one notification, and it opens its chat
+ * on that card. A board question names its seat: the session it was relayed onto did not ask it.
+ */
 export function cardOpenedNotification(event: CardOpenedEvent): NotifyInput {
+  const reqId = event.reqId || null;
+  const conversationId = event.conversationId;
+  const board = event.board ?? null;
+  const seat = board ? cleanText(board.seat, TITLE_LIMIT) || SEAT_FALLBACK : '';
+  const seatId = board ? cleanText(board.seatId, TITLE_LIMIT) : '';
   return {
     kind: 'card',
-    title: cleanText(event.title, TITLE_LIMIT) || CARD_TITLE,
-    body: CARD_BODY,
-    url: `/c/${event.conversationId}`,
+    title: board
+      ? cleanText(`Question from ${seat}`, TITLE_LIMIT)
+      : cleanText(event.title, TITLE_LIMIT) || CARD_TITLE,
+    body: board ? cleanText(board.row, BODY_LIMIT) || BOARD_BODY : CARD_BODY,
+    url: cardLink(conversationId, reqId),
     /* A card without an id is named by its chat, so its notifications replace each other there. */
-    tag: `card:${event.reqId || event.conversationId}`,
-    conversationId: event.conversationId,
+    tag: `card:${reqId || conversationId}`,
+    conversationId,
+    ...(reqId ? { card: reqId } : {}),
+    target: board
+      ? { kind: 'board', conversationId, seat, ...(seatId ? { seatId } : {}) }
+      : { kind: 'session', conversationId },
   };
 }
 
@@ -373,6 +407,8 @@ export function createPushService(options: PushServiceOptions): PushService {
             }),
           ...(input.actionData && { actionData: input.actionData }),
           ...(input.requireInteraction && { requireInteraction: true }),
+          ...(input.card && { card: input.card }),
+          ...(input.target && { target: input.target }),
         }),
         'utf8',
       );

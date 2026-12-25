@@ -560,22 +560,55 @@ describe('createPushService — reminders', () => {
 });
 
 describe('cardOpenedNotification', () => {
-  it('is one card notification, named by the chat and opening it', () => {
+  it('is one card notification, named by the chat and opening it on that card', () => {
     expect(
       cardOpenedNotification({ conversationId: 'c-1', title: 'Family', reqId: 'req-1' }),
     ).toEqual({
       kind: 'card',
       title: 'Family',
       body: 'The session asks a question',
-      url: '/c/c-1',
+      url: '/c/c-1?card=req-1',
       tag: 'card:req-1',
       conversationId: 'c-1',
+      card: 'req-1',
+      target: { kind: 'session', conversationId: 'c-1' },
     });
   });
 
   it('names the card by its chat when the sender gave no id, and the chat when it has no title', () => {
     const unnamed = cardOpenedNotification({ conversationId: 'c-1', title: '', reqId: null });
 
-    expect(unnamed).toMatchObject({ title: 'letibot', tag: 'card:c-1' });
+    expect(unnamed).toMatchObject({ title: 'letibot', tag: 'card:c-1', url: '/c/c-1' });
+    expect(unnamed.card).toBeUndefined();
+  });
+
+  it('names a board question by its seat, never by the session it was relayed onto', () => {
+    const board = cardOpenedNotification({
+      conversationId: 'c-1',
+      title: 'artifacts',
+      reqId: 'seat-ask:box/cc-1:2',
+      board: { seat: 'sam@box', seatId: 'box/cc-1', row: 'Which box takes the GPU?' },
+    });
+
+    expect(board).toMatchObject({
+      title: 'Question from sam@box',
+      body: 'Which box takes the GPU?',
+      url: '/c/c-1?card=seat-ask%3Abox%2Fcc-1%3A2',
+      card: 'seat-ask:box/cc-1:2',
+      target: { kind: 'board', conversationId: 'c-1', seat: 'sam@box', seatId: 'box/cc-1' },
+    });
+    expect(board.title).not.toContain('artifacts');
+  });
+
+  it('names an unnamed seat generically and keeps a default body', () => {
+    const board = cardOpenedNotification({
+      conversationId: 'c-1',
+      title: 'artifacts',
+      reqId: 'relay-ask:x:1',
+      board: { seat: '', seatId: '', row: '' },
+    });
+
+    expect(board).toMatchObject({ title: 'Question from a seat', body: 'A board question waits' });
+    expect(board.target).toEqual({ kind: 'board', conversationId: 'c-1', seat: 'a seat' });
   });
 });
