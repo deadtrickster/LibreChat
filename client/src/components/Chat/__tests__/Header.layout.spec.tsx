@@ -156,8 +156,28 @@ describe('header at a narrow pane', () => {
     expect(screen.getByTestId('add-to-chat').parentElement).toHaveClass('flex');
     expect(screen.getByTestId('export-menu').parentElement).toHaveClass('flex');
     expect(screen.queryByTestId('header-menu')).not.toBeInTheDocument();
-    const chips = screen.getByTestId('header-session-chips');
-    expect(chips).toHaveClass('shrink-0', '[&>button]:min-w-[4rem]');
+    /* Not a letibot session: no chips to give room to, and the title keeps the spare width. */
+    expect(screen.getByTestId('header-session-chips')).toHaveClass('shrink-0');
+    expect(screen.getByTestId('header-conversation-title')).toHaveClass('flex-1');
+  });
+
+  it("gives a letibot session's chips the spare width on a wide pane and bounds the title", () => {
+    mockHeaderWidth.current = 900;
+    mockConversation.current = {
+      ...mockConversation.current,
+      endpoint: 'letibot',
+      model: 'artifacts@box1',
+    };
+    try {
+      renderHeader();
+      expect(screen.getByTestId('header-session-chips')).toHaveClass('flex-[1_1_0%]');
+      const title = screen.getByTestId('header-conversation-title');
+      expect(title).toHaveClass('flex-none', 'max-w-[12rem]');
+      expect(title).not.toHaveClass('flex-1');
+    } finally {
+      delete mockConversation.current?.endpoint;
+      delete mockConversation.current?.model;
+    }
   });
 
   it('keeps the wide arrangement before the pane has been measured', () => {

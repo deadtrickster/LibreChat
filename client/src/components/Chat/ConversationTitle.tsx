@@ -1,6 +1,7 @@
 import { LETIBOT_ENDPOINT } from 'librechat-data-provider';
 import { useGetConvoIdQuery } from '~/data-provider';
 import { useChatContext } from '~/Providers';
+import { cn } from '~/utils';
 
 /** The title a conversation is stored with until one is given. */
 const UNTITLED = 'New Chat';
@@ -30,7 +31,14 @@ export function titleRepeatsSession(
  * The open chat's title in the header. The point query re-renders on rename, while the
  * chat context carries the title for a conversation the cache has not loaded yet.
  */
-export default function ConversationTitle({ conversationId }: { conversationId: string }) {
+export default function ConversationTitle({
+  conversationId,
+  className,
+}: {
+  conversationId: string;
+  /** Replaces the default share of the row: a letibot session gives the spare width to its chips. */
+  className?: string;
+}) {
   const { conversation } = useChatContext();
   const { data: cached } = useGetConvoIdQuery(conversationId, { enabled: false });
   const open = conversation?.conversationId === conversationId ? conversation : undefined;
@@ -56,7 +64,10 @@ export default function ConversationTitle({ conversationId }: { conversationId: 
     <span
       data-testid="header-conversation-title"
       title={title}
-      className="letibot-ident text-text-primary min-w-0 flex-1 truncate pe-2 text-sm font-medium"
+      className={cn(
+        'letibot-ident text-text-primary min-w-0 truncate pe-2 text-sm font-medium',
+        className ?? 'flex-1',
+      )}
     >
       {title}
     </span>

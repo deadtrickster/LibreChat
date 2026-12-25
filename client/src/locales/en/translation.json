@@ -3408,6 +3408,7 @@
   "com_ui_letibot_session_asking": "Waiting for an answer",
   "com_ui_letibot_session_controls": "Model, mode and priority",
   "com_ui_letibot_session_idle": "Idle",
+  "com_ui_letibot_session_more": "More session controls",
   "com_ui_letibot_session_running": "Running",
   "com_ui_letibot_session_stopped": "Stopped",
   "com_ui_letibot_sessions": "letibot sessions",
