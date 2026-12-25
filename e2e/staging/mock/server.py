@@ -22,7 +22,9 @@ e2e-game           the model's half of a games turn against the real games servi
                     from a template, then `game_play` with the board size and the fleet as lobby
                     options; the board itself is the App view's to play on
 /home/mcp          MCP server with a fan read and a fan write, for role-gated servers
-/_mock/imagegen    take the image editor down or up, read the masked edits it was asked for
+/_mock/imagegen    take the image editor down or up, read the masked edits it was asked for;
+                   `segment` sets how /imagegen/segment answers (ok, slow, stall, down)
+/imagegen/segment  click-to-segment: NDJSON progress lines, then an ellipse mask round the points
 /_mock/web         the arguments of every web_search the assistant sent, safe search included
 /_log              the last requests, for debugging a spec
 
@@ -550,6 +552,20 @@ def png(width=96, height=64, rgb=(40, 120, 220)):
     return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header) + chunk(b"IDAT", raw) + chunk(b"IEND", b"")
 
 
+def jpeg_size(data):
+    """(w, h) from a JPEG's start-of-frame marker, or None."""
+    i = 2
+    while i + 9 < len(data):
+        if data[i] != 0xFF:
+            return None
+        marker, length = data[i + 1], struct.unpack(">H", data[i + 2:i + 4])[0]
+        if marker in (0xC0, 0xC1, 0xC2):
+            h, w = struct.unpack(">HH", data[i + 5:i + 9])
+            return w, h
+        i += 2 + length
+    return None
+
+
 def png_pixels(width, height, pixel):
     """An RGB PNG whose pixel (x, y) is pixel(x, y)."""
     rows = []
@@ -591,7 +607,7 @@ def street_pixel(x, y):
 STREET_PNG = png_pixels(*STREET_SIZE, street_pixel)
 # What the mock editor answers every masked edit with: a fixed magenta picture of its own size.
 BICYCLE_PNG = png(64, 64, (230, 20, 200))
-IMAGEGEN = {"down": False, "uploads": 0, "edits": []}
+IMAGEGEN = {"down": False, "uploads": 0, "edits": [], "segment": "ok", "segments": [], "refs": {}}
 IMAGEGEN_LOCK = threading.Lock()
 
 
@@ -5232,6 +5248,64 @@ class Handler(BaseHTTPRequestHandler):
         with LOG_LOCK:
             LOG.append(entry)
 
+    def segment(self, body):
+        """The image editor's click-to-segment: an ellipse round the positive points, cut by
+        circles round the negative ones, at a quarter of the sent picture's size."""
+        mode = IMAGEGEN["segment"]
+        if mode == "down" or IMAGEGEN["down"]:
+            return self.send_json({"error": "segmenter down"}, 503)
+        points = body.get("points") or []
+        if body.get("image"):
+            raw = base64.b64decode(body["image"])
+            ref = "seg-" + hashlib.sha256(raw).hexdigest()[:20]
+            IMAGEGEN["refs"][ref] = jpeg_size(raw) or (1024, 1024)
+        else:
+            ref = body.get("ref")
+            if ref not in IMAGEGEN["refs"]:
+                return self.send_json({"error": "unknown ref; send the image"}, 404)
+        w, h = IMAGEGEN["refs"][ref]
+        with IMAGEGEN_LOCK:
+            IMAGEGEN["segments"].append({"points": points, "image": bool(body.get("image")), "w": w, "h": h})
+        self.send_response(200)
+        self.send_header("Content-Type", "application/x-ndjson")
+        self.send_header("Transfer-Encoding", "chunked")
+        self.end_headers()
+
+        def line(obj):
+            data = (json.dumps(obj) + "\n").encode()
+            self.wfile.write(f"{len(data):x}\r\n".encode() + data + b"\r\n")
+            self.wfile.flush()
+
+        if mode == "stall":
+            time.sleep(12)
+        elif mode == "slow":
+            line({"progress": "freeing the GPU: unloading the image models so the segmenter fits"})
+            time.sleep(1.5)
+            line({"progress": "loading the segmenter on the GPU"})
+            time.sleep(1.5)
+        else:
+            time.sleep(0.3)
+        mw, mh = max(1, w // 4), max(1, h // 4)
+        pos = [(p["x"] / 4, p["y"] / 4) for p in points if p.get("positive", True)]
+        neg = [(p["x"] / 4, p["y"] / 4) for p in points if not p.get("positive", True)]
+        cx = sum(x for x, _ in pos) / max(1, len(pos))
+        cy = sum(y for _, y in pos) / max(1, len(pos))
+        rx, ry, rn = mw * 0.12, mh * 0.15, mw * 0.06
+
+        def inside(x, y):
+            if ((x - cx) / rx) ** 2 + ((y - cy) / ry) ** 2 > 1:
+                return False
+            return all((x - nx) ** 2 + (y - ny) ** 2 > rn * rn for nx, ny in neg)
+
+        mask = png_pixels(mw, mh, lambda x, y: (255, 255, 255) if inside(x, y) else (0, 0, 0))
+        line({"ok": True, "ref": ref, "w": w, "h": h, "bbox": [int(4 * (cx - rx)), int(4 * (cy - ry)),
+              int(8 * rx), int(8 * ry)], "area_pct": round(100 * 3.1416 * 0.12 * 0.15, 2),
+              "mask_png": base64.b64encode(mask).decode(), "ms": 300, "cold": mode == "slow",
+              "gpu": "mock", "backend": "mock"})
+        self.wfile.write(b"0\r\n\r\n")
+        self.wfile.flush()
+        return None
+
     def send_json(self, obj, status=200, headers=None):
         data = json.dumps(obj).encode()
         self.send_response(status)
@@ -6023,7 +6097,11 @@ class Handler(BaseHTTPRequestHandler):
                     IMAGEGEN["down"] = bool(body.get("down"))
                 if isinstance(body, dict) and body.get("reset"):
                     IMAGEGEN["edits"] = []
-                state = {"down": IMAGEGEN["down"], "uploads": IMAGEGEN["uploads"], "edits": list(IMAGEGEN["edits"])}
+                    IMAGEGEN["segments"] = []
+                if isinstance(body, dict) and body.get("segment") in ("ok", "slow", "stall", "down"):
+                    IMAGEGEN["segment"] = body["segment"]
+                state = {"down": IMAGEGEN["down"], "uploads": IMAGEGEN["uploads"], "edits": list(IMAGEGEN["edits"]),
+                         "segment": IMAGEGEN["segment"], "segments": list(IMAGEGEN["segments"])}
             return self.send_json(state)
         if path == "/_mock/broke":
             BROKE_HEALTHY = bool((body or {}).get("healthy"))
@@ -6520,6 +6598,8 @@ class Handler(BaseHTTPRequestHandler):
             if said:
                 return self.send_json({"text": said.group(1).decode("utf-8", "replace").strip()})
             return self.send_json({"text": "hello from the e2e microphone"})
+        if path == "/imagegen/segment":
+            return self.segment(body if isinstance(body, dict) else {})
         if path == "/imagegen/mcp" and IMAGEGEN["down"]:
             # The editor is down: every call to it fails as an unreachable server's would.
             msgs = body if isinstance(body, list) else [body]
