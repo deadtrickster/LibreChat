@@ -15,7 +15,11 @@ import { cn } from '~/utils';
 const LANG_MAP: Record<string, string> = {
   py: 'python',
   js: 'javascript',
+  mjs: 'javascript',
+  cjs: 'javascript',
   ts: 'typescript',
+  mts: 'typescript',
+  cts: 'typescript',
   tsx: 'typescript',
   jsx: 'javascript',
   rs: 'rust',

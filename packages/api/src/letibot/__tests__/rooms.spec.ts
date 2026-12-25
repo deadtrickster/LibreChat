@@ -64,6 +64,26 @@ function head(status: number, body: unknown) {
   );
 }
 
+/** A post head-api answers with `seq`, then the read-back that confirms it: the room holds `line`. */
+function said(seq: number, text: string, line: Record<string, unknown> = {}) {
+  fetchImpl
+    .mockImplementationOnce(() =>
+      Promise.resolve({ status: 201, json: () => Promise.resolve({ seq }) }),
+    )
+    .mockImplementationOnce(() =>
+      Promise.resolve({
+        status: 200,
+        json: () =>
+          Promise.resolve({
+            messages: [
+              { seq, ts: 1, author: 'operator', kind: 'operator', to: null, thread: null, text, ...line },
+            ],
+            last_seq: seq,
+          }),
+      }),
+    );
+}
+
 const calledUrl = (call = 0) => fetchImpl.mock.calls[call][0] as string;
 const calledInit = (call = 0) => fetchImpl.mock.calls[call][1] as RequestInit;
 const sentHeaders = (call = 0) => calledInit(call).headers as Record<string, string>;
@@ -333,7 +353,7 @@ describe('GET /v1/rooms/who', () => {
 
 describe('POST /v1/rooms/{room}/messages', () => {
   it('says the line as the operator and answers the seq the room gave it', async () => {
-    head(201, { seq: 2 });
+    said(2, 'the gate is green');
     const result = await postLetibotRoomMessage(
       deps(),
       request({ room: 'host', text: 'the gate is green' }),
@@ -347,7 +367,7 @@ describe('POST /v1/rooms/{room}/messages', () => {
   });
 
   it('sends the seat, thread and kind a post names, and only those', async () => {
-    head(201, { seq: 3 });
+    said(3, 'look');
     await postLetibotRoomMessage(
       deps(),
       request({ room: 'host', text: 'look', to: 'alex@box1', thread: 12, kind: 'fyi' }),
@@ -382,6 +402,36 @@ describe('POST /v1/rooms/{room}/messages', () => {
       postLetibotRoomMessage(deps(), request({ room: 'host', text: '' })),
     ).resolves.toMatchObject({ ok: false, status: 400, code: 'text_required' });
     expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
+  it('reads the line back from the dm room when the post names a seat', async () => {
+    said(3, 'look');
+    await expect(
+      postLetibotRoomMessage(deps(), request({ room: 'dm', text: 'look', to: 'alex@box1' })),
+    ).resolves.toEqual({ ok: true, seq: 3 });
+    expect(calledUrl(1)).toBe(`${HEAD}/rooms/dm/messages?since=2`);
+    expect(calledInit(1).method).toBe('GET');
+  });
+
+  it('a seq the room answers for another line is a failure, not a sent line', async () => {
+    // A request id replayed after a head-api restart: the room answers an older line's seq.
+    said(7646, 'an earlier line');
+    await expect(
+      postLetibotRoomMessage(deps(), request({ room: 'dm', text: 'mjs files', to: 'alex@box1' })),
+    ).resolves.toMatchObject({ ok: false, status: 502, code: 'room_unconfirmed' });
+  });
+
+  it('a seq the room cannot be read back for is not a confirmed line', async () => {
+    fetchImpl
+      .mockImplementationOnce(() =>
+        Promise.resolve({ status: 201, json: () => Promise.resolve({ seq: 4 }) }),
+      )
+      .mockImplementationOnce(() =>
+        Promise.resolve({ status: 200, json: () => Promise.resolve({ messages: [], last_seq: 3 }) }),
+      );
+    await expect(
+      postLetibotRoomMessage(deps(), request({ room: 'host', text: 'x' })),
+    ).resolves.toMatchObject({ ok: false, status: 502, code: 'room_unconfirmed' });
   });
 
   it('a 201 that names no seq is not an accepted line', async () => {
@@ -436,12 +486,12 @@ describe('room pictures', () => {
   });
 
   it('a picture alone is a line, and a read keeps only well-formed pictures', async () => {
-    head(201, { seq: 9 });
-    const said = await postLetibotRoomMessage(
+    said(9, `![picture](blob:${ID})`);
+    const posted = await postLetibotRoomMessage(
       deps(),
       request({ room: 'host', text: '', attachments: [ID] }),
     );
-    expect(said).toEqual({ ok: true, seq: 9 });
+    expect(posted).toEqual({ ok: true, seq: 9 });
     expect(JSON.parse(calledInit().body as string)).toEqual({
       text: '',
       attachments: [{ id: ID }],

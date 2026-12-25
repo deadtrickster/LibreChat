@@ -791,7 +791,58 @@ export async function postLetibotRoomMessage(
     logger.warn('[letibot] head-api accepted a room line without a seq');
     return failure(502, 'head_error', 'letibot head-api accepted the line without a seq');
   }
+  const unconfirmed = await confirmRoomLine(deps, target, {
+    room: isPresent(request.to) ? DM_ROOM : roomPath(request.room),
+    seq,
+    text: text.trim(),
+    attachments: attachments.list.map((a) => a.id),
+  });
+  if (unconfirmed !== null) {
+    return unconfirmed;
+  }
   return { ok: true, seq };
+}
+
+/** The dm room: a line with a `to` is stored there whatever room it was said from. */
+const DM_ROOM = 'dm';
+
+/**
+ * A seq is success only once the room holds that seq as the operator's line with these words.
+ * A replayed request id answers an older seq for a line never written: that is a failure.
+ */
+async function confirmRoomLine(
+  deps: LetibotHeadDeps,
+  target: { baseURL: string; apiKey: string },
+  sent: { room: string; seq: number; text: string; attachments: string[] },
+): Promise<LetibotRoomsFailure | null> {
+  const answer: LetibotHeadAnswer | null = await headCall(
+    deps,
+    target.apiKey,
+    messagesUrl(target.baseURL, sent.room, { since: Math.max(0, sent.seq - 1) }),
+    { method: 'GET' },
+  );
+  if (answer === null || answer.status !== 200) {
+    return failure(
+      502,
+      'room_unconfirmed',
+      `the room answered #${sent.seq} but could not be read back: the line may not have been said`,
+    );
+  }
+  const line = parseRoomMessages(answer.data).messages.find((m) => m.seq === sent.seq);
+  const same =
+    line != null &&
+    line.author === 'operator' &&
+    line.text.trim().startsWith(sent.text) &&
+    sent.attachments.every((id) => line.text.includes(id));
+  if (!same) {
+    logger.warn(`[letibot] room answered #${sent.seq} for a line it does not hold`);
+    return failure(
+      502,
+      'room_unconfirmed',
+      `the room answered #${sent.seq}, which is not this line: it was not said`,
+    );
+  }
+  return null;
 }
 
 /**
