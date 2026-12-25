@@ -159,8 +159,9 @@ async function expectHeaderAndIsland(
     // One line: a 40px target and the pill's padding; a second line would be taller still.
     expect(pill!.height).toBeLessThan(64);
   } else {
-    // From md the pill is centred, as wide as its text.
-    expect(Math.abs(pill!.x + pill!.width / 2 - viewport.width / 2)).toBeLessThan(2);
+    // From md the pill is centred on the chat pane, beside an open sidebar, as wide as its text.
+    const pane = (await page.getByTestId('app-pane').boundingBox())!;
+    expect(Math.abs(pill!.x + pill!.width / 2 - (pane.x + pane.width / 2))).toBeLessThan(2);
   }
 
   const top = Math.min(header!.y, bar!.y, pill!.y);
