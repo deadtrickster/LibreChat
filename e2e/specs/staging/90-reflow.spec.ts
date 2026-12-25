@@ -1994,7 +1994,7 @@ const FEATURES: Feature[] = [
     surface: (page) =>
       page
         .getByTestId('letibot-message')
-        .filter({ has: page.locator('[data-note="true"]') })
+        .filter({ has: page.locator('[data-note="true"], [data-testid="background-group"]') })
         .last(),
     layers: chatLayers,
   },
@@ -2007,6 +2007,11 @@ const FEATURES: Feature[] = [
     before: seedWorkspace,
     fold: true,
     arrange: async (page) => {
+      // A run of background turns is folded: open it, then the note.
+      const summary = page.getByTestId('background-summary').last();
+      if ((await summary.count()) > 0 && (await summary.getAttribute('aria-expanded')) !== 'true') {
+        await summary.click();
+      }
       const monitor = page.locator('[data-note="true"][data-kind="monitor"]').last();
       await monitor.locator('summary').click();
       await monitor.getByTestId('notice-path').first().click();
@@ -3254,7 +3259,9 @@ test.beforeAll(async ({ browser }) => {
   await mock.post('/_mock/head/history', { data: { [DEFAULT_SEATS[0]]: NOTES_HISTORY() } });
   await mock.post('/_mock/head/status', { data: { [DEFAULT_SEATS[0]]: { state: 'idle' } } });
   await openChat(s, made.notes);
-  await expect(s.page.locator('[data-note="true"]').first()).toBeVisible({ timeout: 30_000 });
+  await expect(
+    s.page.locator('[data-note="true"], [data-testid="background-group"]').first(),
+  ).toBeVisible({ timeout: 30_000 });
   await mock.post('/_mock/head/history', { data: { [DEFAULT_SEATS[0]]: [] } });
 
   await seed(mock, {});

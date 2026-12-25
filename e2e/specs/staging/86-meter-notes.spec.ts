@@ -44,6 +44,15 @@ async function shot(page: Page, testInfo: TestInfo, name: string, target?: Locat
   }
 }
 
+/** A run of background turns is one folded line: open it to read its notes. */
+async function openBackground(body: Locator) {
+  const summary = body.getByTestId('background-summary');
+  await expect(summary).toHaveCount(1, { timeout: 30_000 });
+  if ((await summary.getAttribute('aria-expanded')) !== 'true') {
+    await summary.click();
+  }
+}
+
 async function letibotKey(api: APIRequestContext) {
   const key = await api.put('/api/keys', {
     data: { name: 'letibot', value: JSON.stringify({ apiKey: 'e2e-token' }), expiresAt: null },
@@ -180,6 +189,7 @@ test('room deliveries and monitor notes are labelled muted lines in a recovered 
     await recovery.getByRole('button', { name: 'Load the reply' }).click();
 
     const check = async (body: Locator) => {
+      await openBackground(body);
       const notes = body.locator('[data-testid="notice"][data-note="true"]');
       await expect(notes).toHaveCount(4, { timeout: 30_000 });
       const monitor = notes.nth(0);
@@ -190,9 +200,9 @@ test('room deliveries and monitor notes are labelled muted lines in a recovered 
       await expect(monitor).not.toContainText('[monitor]');
       await expect(monitor).not.toContainText('/home/alex/.cache');
       const chips = [
-        ['#host', 'letibot@staging'],
-        ['#project/abc', 'sam@staging'],
-        ['#dm', 'kid@staging'],
+        ['#host', 'letibot'],
+        ['#project/abc', 'sam'],
+        ['#dm', 'kid'],
       ];
       for (const [i, [roomName, from]] of chips.entries()) {
         const room = notes.nth(i + 1);
@@ -255,18 +265,20 @@ test('a reply stored with the notes as prose reads as notes after a reload', asy
     await waitForAnswer(alex, id, 'Nothing pending.');
     await page.goto(`/c/${id}`);
     const body = messageBodies(page).last();
+    await openBackground(body);
     const notes = body.locator('[data-note="true"]');
     await expect(notes).toHaveCount(2, { timeout: 30_000 });
     await expect(notes.nth(0).getByTestId('notice-chip')).toHaveText('monitor');
     await expect(notes.nth(0)).toContainText('wrote …/spill/touch-image-test.js');
     await expect(notes.nth(1).getByTestId('notice-room')).toHaveText('#host');
-    await expect(notes.nth(1).getByTestId('notice-from')).toHaveText('letibot@staging');
+    await expect(notes.nth(1).getByTestId('notice-from')).toHaveText('letibot');
     await expect(body).not.toContainText('#7471 [host]');
     await expect(body).not.toContainText('[monitor]');
     await expect(body).toContainText('Nothing pending.');
     for (const theme of ['light', 'dark'] as const) {
       await page.evaluate((t) => localStorage.setItem('color-theme', t), theme);
       await page.reload();
+      await openBackground(messageBodies(page).last());
       await expect(messageBodies(page).last().locator('[data-note="true"]')).toHaveCount(2, {
         timeout: 30_000,
       });

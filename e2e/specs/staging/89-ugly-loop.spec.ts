@@ -307,7 +307,9 @@ test.beforeAll(async ({ browser }) => {
     await mock.post('/_mock/head/history', { data: { [SEAT]: NOTES_HISTORY() } });
     await mock.post('/_mock/head/status', { data: { [SEAT]: { state: 'idle' } } });
     await page.goto(`/c/${chatId}`);
-    await expect(page.locator('[data-note="true"]').first()).toBeVisible({ timeout: 30_000 });
+    await expect(
+      page.locator('[data-note="true"], [data-testid="background-group"]').first(),
+    ).toBeVisible({ timeout: 30_000 });
     await mock.post('/_mock/head/history', { data: { [SEAT]: [] } });
     /* The notes a live reply carries in its text, as a session relays them. */
     await send(page, 'e2e-live-notes what changed');
@@ -331,7 +333,9 @@ for (const [width, height] of VIEWPORTS) {
       try {
         await page.goto(`/c/${chatId}`);
         await expect(page.getByTestId('message-body').first()).toBeVisible({ timeout: 30_000 });
-        await expect(page.locator('[data-note="true"]').first()).toBeAttached({ timeout: 30_000 });
+        await expect(
+          page.locator('[data-note="true"], [data-testid="background-group"]').first(),
+        ).toBeAttached({ timeout: 30_000 });
         await page.waitForTimeout(1_500);
         await shoot(page, `chat-end-${tag}`);
         await recordHitBoxes(page, tag);
