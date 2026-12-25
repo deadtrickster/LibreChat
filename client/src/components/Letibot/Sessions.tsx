@@ -21,7 +21,7 @@ const STATE_DOT: Record<LetibotSessionState, string> = {
   running: 'bg-status-info animate-pulse',
   asking: 'bg-status-warning',
   idle: 'bg-status-success',
-  stopped: 'bg-border-light',
+  stopped: 'bg-transparent ring-1 ring-text-tertiary',
 };
 
 const STATE_LABEL: Record<LetibotSessionState, TranslationKeys> = {

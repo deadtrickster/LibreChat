@@ -23,7 +23,7 @@ type ProgressVariant = 'default' | 'warning' | 'error';
 const stateDot: Record<LetibotSessionState, string> = {
   running: 'bg-status-success',
   asking: 'bg-status-warning',
-  idle: 'bg-border-light',
+  idle: 'bg-text-tertiary',
   /* No daemon stands behind a stored session: the dot is a ring, not a filled point. */
   stopped: 'bg-transparent ring-border-medium ring-1',
 };

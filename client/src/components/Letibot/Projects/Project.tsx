@@ -206,7 +206,7 @@ export default function ProjectView({
                 type="button"
                 data-testid="letibot-project-new"
                 onClick={() => setStarting(true)}
-                className="text-text-primary hover:bg-surface-hover border-border-light focus-visible:ring-text-primary inline-flex min-h-10 w-full items-center justify-center gap-1 rounded-lg border px-3 text-sm font-medium outline-hidden focus-visible:ring-2"
+                className="text-text-primary hover:bg-surface-hover border-border-medium focus-visible:ring-text-primary inline-flex min-h-10 w-full items-center justify-center gap-1 rounded-lg border px-3 text-sm font-medium outline-hidden focus-visible:ring-2"
               >
                 <Plus className="size-4" aria-hidden="true" />
                 {localize('com_ui_letibot_projects_new_session')}

@@ -38,7 +38,7 @@ function Count({
       className={cn(
         'shrink-0 rounded-full px-1.5 text-xs tabular-nums',
         warn
-          ? 'bg-status-warning-subtle text-status-warning'
+          ? 'bg-status-warning-subtle text-text-primary'
           : 'bg-surface-secondary text-text-secondary',
       )}
     >
@@ -80,7 +80,7 @@ function ProjectRow({
           aria-hidden="true"
           className={cn(
             'size-2 shrink-0 rounded-full',
-            project.live > 0 ? 'bg-status-success' : 'bg-border-light',
+            project.live > 0 ? 'bg-status-success' : 'bg-text-tertiary',
           )}
         />
         <span className="min-w-0 flex-1">
