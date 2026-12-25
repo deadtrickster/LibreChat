@@ -36,6 +36,7 @@
 .tool-status-text {
   font-size: calc(0.9 * var(--markdown-font-size, var(--font-size-base, 1rem)));
   line-height: calc(1.25 * 0.9 * var(--markdown-font-size, var(--font-size-base, 1rem)));
+  font-weight: 400;
 }
 
 /* Thinking and tool rows are secondary to the answer, as in the TUI: muted ink. In the base layer,
@@ -44,6 +45,12 @@
   .tool-status-text {
     color: rgb(var(--text-secondary));
   }
+}
+
+/* At regular weight too: a medium label outweighed the answer's regular prose beside it. Unlayered,
+   so it holds over the `font-medium` the labels inside a row still carry. */
+.tool-status-text :where(*) {
+  font-weight: 400;
 }
 
 /* Half of the sweep: the band travels two label widths, one period of its mask. */
