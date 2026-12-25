@@ -402,8 +402,12 @@ test.describe('rooms design', () => {
       const log: { method: string; path: string; body?: { text?: string } }[] = await (
         await mock.get('/_log')
       ).json();
+      /* The line itself, not the read mark the open room posts beside it. */
       const posted = log.filter(
-        (row) => row.method === 'POST' && row.path.startsWith(`/head/v1/rooms/`),
+        (row) =>
+          row.method === 'POST' &&
+          row.path.startsWith(`/head/v1/rooms/`) &&
+          row.path.endsWith('/messages'),
       );
       expect(posted[posted.length - 1]?.body?.text).toBe('done :tada:');
       await mock.dispose();
