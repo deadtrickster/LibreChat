@@ -60,6 +60,7 @@ export function LetibotNoticePart({
   isSubmitting: boolean;
 }) {
   const message = useMessageContext();
+  const letibot = useIsLetibotChat();
   const announce = useSetAtom(letibotNoticeArrivedAtom);
   const key = noticeKey(notice);
   const conversationId = message.conversationId;
@@ -70,7 +71,8 @@ export function LetibotNoticePart({
   }, [isSubmitting, key, conversationId, announce]);
   return (
     <>
-      <LetibotNotice {...notice} placement="inline" className="my-2" />
+      {/* A session's notes keep the TUI's tight line spacing; a native run notice its gap. */}
+      <LetibotNotice {...notice} placement="inline" className={letibot ? undefined : 'my-2'} />
       {!isSubmitting && notice.kind === LETIBOT_TURN_CONTINUES && <LetibotReplyRecovery />}
     </>
   );

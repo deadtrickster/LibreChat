@@ -1,0 +1,89 @@
+import React from 'react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
+import { ChatContext, MessageContext } from '@librechat/chat/react';
+import { ContentTypes } from 'librechat-data-provider';
+import type { TMessageContentParts } from 'librechat-data-provider';
+import BackgroundGroup from '../BackgroundGroup';
+import {
+  backgroundItems,
+  backgroundPartRuns,
+  isNoteLine,
+  partBackgroundKind,
+} from '../backgroundParts';
+
+const note = (kind: string, text: string, label?: string) =>
+  ({
+    type: ContentTypes.NOTICE,
+    notice: { level: 'info', kind, text, ...(label ? { label } : {}) },
+  }) as unknown as TMessageContentParts;
+
+const words = (text: string) => ({ type: ContentTypes.TEXT, text }) as TMessageContentParts;
+
+function drawGroup(parts: TMessageContentParts[]) {
+  return render(
+    <ChatContext.Provider
+      value={{ ask: jest.fn(), conversation: { endpoint: 'letibot' } } as never}
+    >
+      <MessageContext.Provider
+        value={{ messageId: 'm-1', conversationId: 'c-1', isExpanded: false } as never}
+      >
+        <BackgroundGroup items={backgroundItems(parts)} />
+      </MessageContext.Provider>
+    </ChatContext.Provider>,
+  );
+}
+
+describe('background runs over parts', () => {
+  const run = [
+    note('daemon', 'The daemon restarted (down 1s). Nothing was running.', 'restart'),
+    note('room', 'alex (box1/cc-e90320f4-b550-4aa0) joined', '#host · alex@box1'),
+    note('room', 'alex (box1/cc-e90320f4-b550-4aa0) joined', '#host · alex@box1'),
+    words('Standing by.'),
+    note('monitor', 'beyond the ask: wrote a file'),
+    words('Nothing pending.'),
+  ];
+
+  test('notes and the no-op answers between them are one run', () => {
+    expect([...backgroundPartRuns(run).entries()]).toEqual([[0, 5]]);
+  });
+
+  test('a real reply, a tool group or a prompt ends a run', () => {
+    expect(partBackgroundKind(words('I merged stack 9 and pushed it to the fork.'))).toBe('other');
+    expect(partBackgroundKind(note('prompt', 'run the gate'))).toBe('other');
+    expect(
+      partBackgroundKind({
+        type: ContentTypes.NOTICE,
+        notice: { level: 'warn', kind: 'room', text: 'x' },
+      } as unknown as TMessageContentParts),
+    ).toBe('other');
+    expect(backgroundPartRuns([note('monitor', 'one'), null, note('monitor', 'two')]).size).toBe(0);
+  });
+
+  test('the folded run counts its kinds and opens to rows, identical notes once', () => {
+    drawGroup(run);
+    const group = screen.getByTestId('background-group');
+    expect(within(group).getByTestId('background-summary')).toHaveTextContent(
+      '1 restart · 1 room · 1 monitor',
+    );
+    expect(screen.queryByText('Standing by.')).toBeNull();
+    fireEvent.click(within(group).getByTestId('background-summary'));
+    expect(within(group).getAllByTestId('background-note')).toHaveLength(3);
+    expect(within(group).getByTestId('note-times')).toHaveTextContent('×2');
+    expect(within(group).getAllByTestId('background-reply')).toHaveLength(2);
+    expect(group).not.toHaveTextContent('cc-e90320f4');
+  });
+});
+
+describe('note lines', () => {
+  test('an info note of a TUI kind is a line, a prompt too; a warning or a run notice is not', () => {
+    expect(isNoteLine(note('room', 'hi'))).toBe(true);
+    expect(isNoteLine(note('prompt', 'run the gate'))).toBe(true);
+    expect(isNoteLine(words('hi'))).toBe(false);
+    expect(
+      isNoteLine({
+        type: ContentTypes.NOTICE,
+        notice: { level: 'warn', kind: 'stall', text: 'x' },
+      } as unknown as TMessageContentParts),
+    ).toBe(false);
+  });
+});
