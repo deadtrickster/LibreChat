@@ -190,12 +190,7 @@ function RoomLine({
       )}
     >
       {(marks || message.pinned != null) && (
-        <span
-          className={cn(
-            'absolute top-0 flex items-center',
-            own ? 'start-0' : 'end-0',
-          )}
-        >
+        <span className={cn('absolute top-0 flex items-center', own ? 'start-0' : 'end-0')}>
           {message.pinned != null && (
             <span
               data-testid="letibot-room-pinned-mark"

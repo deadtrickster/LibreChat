@@ -788,13 +788,27 @@ function createTransform(options: LetibotMapperOptions) {
     }
     const body = open.lines.join('\n').trim();
     if (options.fences === 'tools') {
-      const contract = { version: 1, level: 'info', code: open.kind, text: body, model: '', since_ms: 0 };
+      const contract = {
+        version: 1,
+        level: 'info',
+        code: open.kind,
+        text: body,
+        model: '',
+        since_ms: 0,
+      };
       emitText(events, '```' + NOTICE_TAG_FENCE + '\n' + JSON.stringify(contract) + '\n```\n');
       return;
     }
     events.push({
       type: 'part',
-      part: noticePart({ version: 1, level: 'info', kind: open.kind, text: body, since_ms: 0, model: '' }),
+      part: noticePart({
+        version: 1,
+        level: 'info',
+        kind: open.kind,
+        text: body,
+        since_ms: 0,
+        model: '',
+      }),
     });
   };
 

@@ -16,7 +16,7 @@ import RoomComposer from './Composer';
 import { AgentBadge, Facepile, RoomAvatar } from './Avatar';
 import { DaySeparator, RoomGroup } from './Lines';
 import { PinnedStrip, RoomSearch, SearchToggle } from './RoomTools';
-import { atEnd, dmLines, dmMarkKey, firstUnreadSeq, isOwnLine, KIND_LABEL, OPERATOR } from './model';
+import { atEnd, dmLines, dmMarkKey, firstUnreadSeq, OPERATOR } from './model';
 import useReadMarks from './readMarks';
 import {
   buildTimeline,
