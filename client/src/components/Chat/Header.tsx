@@ -31,7 +31,6 @@ import ExportAndShareMenu from './ExportAndShareMenu';
 import ToolVerbosityButton from './ToolVerbosity';
 import SubagentThreadLink from './SubagentThreadLink';
 import ConversationTitle from './ConversationTitle';
-import BrandMark from '~/components/UnifiedSidebar/BrandMark';
 import { PullRequestChip } from './PullRequest';
 import BookmarkMenu from './Menus/BookmarkMenu';
 import { useChatContext } from '~/Providers';
@@ -67,10 +66,11 @@ export const NARROW_HEADER_WIDTH = 380;
  * with the title; in the wide one the chips and the two action buttons share the width with it.
  */
 const SELECTOR_WIDTH = {
-  /* On a phone the picker keeps room for its first word and the title gives way first: a chip cut
-   * to its first letter named no model at all. */
-  compact:
-    'shrink-0 max-w-[7rem] @sm:max-w-[7.5rem] @md:max-w-[8rem] @lg:max-w-[10rem] @xl:max-w-[12rem]',
+  /* On a phone the picker keeps room for a whole model name and the title gives way first: a
+   * chip cut to its first word named no model at all. */
+  compact: 'shrink-0 max-w-[55%] @xl:max-w-[16rem]',
+  /* A new chat has no title beside it: the picker takes the row. */
+  compactNew: 'min-w-0 flex-1',
   wide: 'max-w-[11rem] @4xl:max-w-[13rem] @5xl:max-w-[16rem] @7xl:max-w-xs',
 } as const;
 
@@ -172,6 +172,11 @@ function Header({
   /** The drawer covers the header on mobile; keep its controls out of the tab order. */
   const hiddenBehindNav = navVisible === true && isSmallScreen && 'hidden';
 
+  let selectorWidth: string = SELECTOR_WIDTH.wide;
+  if (compact) {
+    selectorWidth = isNewChat ? SELECTOR_WIDTH.compactNew : SELECTOR_WIDTH.compact;
+  }
+
   return (
     /* Opacity matters more than the fade it replaces: the transcript scrolls under this bar, and
        at tablet widths the message column runs right under the controls on the end side, so a
@@ -185,8 +190,6 @@ function Header({
     >
       <div className={cn('flex-shrink-0 items-center gap-2', isSmallScreen ? 'flex' : 'hidden')}>
         <OpenSidebar testId="header-open-sidebar-button" />
-        {/* The mark on a phone's new chat, where the bar has room: an open chat's title needs it. */}
-        {isNewChat && <BrandMark className="size-7" testId="header-brand-mark" />}
       </div>
 
       <div
@@ -200,10 +203,7 @@ function Header({
           <SubagentThreadLink threadId={parentConversationId} labelClassName="hidden lg:inline" />
         )}
         {!readOnly && (
-          <div
-            data-testid="header-model-selector"
-            className={cn('min-w-0', compact ? SELECTOR_WIDTH.compact : SELECTOR_WIDTH.wide)}
-          >
+          <div data-testid="header-model-selector" className={cn('min-w-0', selectorWidth)}>
             <ModelSelector startupConfig={startupConfig} />
           </div>
         )}
