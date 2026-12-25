@@ -187,7 +187,7 @@ export default function BoardsPage() {
     <div
       data-testid="letibot-boards-page"
       data-live={live}
-      className="bg-surface-primary-alt text-text-primary flex h-full w-full min-w-0 flex-col"
+      className="letibot-ident bg-surface-primary-alt text-text-primary flex h-full w-full min-w-0 flex-col"
     >
       <header className="z-20 flex min-h-14 w-full shrink-0 items-center gap-2 px-3 py-2 md:px-6">
         {isSmallScreen && <OpenSidebar />}
