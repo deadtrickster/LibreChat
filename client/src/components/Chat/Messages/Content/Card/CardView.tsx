@@ -664,7 +664,8 @@ function PinnedCard({
           {marker}
         </p>
       )}
-      <div className="flex items-center gap-2">
+      {/* The actions wrap under the title where the row leaves the title less than 6rem. */}
+      <div className="flex flex-wrap items-center gap-2">
         <span
           className={cn('inline-flex shrink-0', kindInk(card.kind))}
           aria-hidden="true"
@@ -675,7 +676,7 @@ function PinnedCard({
         <h3
           data-testid="card-title"
           className={cn(
-            'text-text-primary min-w-0 flex-1 text-sm font-semibold',
+            'text-text-primary min-w-24 flex-1 text-sm font-semibold',
             isAsk && 'break-words whitespace-pre-wrap',
             !isAsk &&
               (card.variant === 'board' || (marker != null && marker.length > 0)
