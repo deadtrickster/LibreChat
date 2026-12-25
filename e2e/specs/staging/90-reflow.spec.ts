@@ -2096,9 +2096,10 @@ const FEATURES: Feature[] = [
       page.getByTestId('notice-from'),
       page.getByTestId('notice-text'),
     ],
+    // The notes are notice parts of the turn, beside its prose: the turn's body is the surface.
     surface: (page) =>
       page
-        .getByTestId('letibot-message')
+        .getByTestId('message-body')
         .filter({ has: page.locator('[data-note="true"], [data-testid="background-group"]') })
         .last(),
     layers: chatLayers,
