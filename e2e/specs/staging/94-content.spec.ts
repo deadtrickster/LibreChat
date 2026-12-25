@@ -74,6 +74,17 @@ async function openSidebar(page: Page) {
     .filter({ visible: true });
   /* A chat page draws its header a moment after the URL settles. */
   await expect(open.or(filter).or(rail).first()).toBeVisible();
+  /* The folded panel keeps its rows laid out under the rail, so the filter alone does not say open. */
+  if (
+    await rail
+      .first()
+      .isVisible()
+      .catch(() => false)
+  ) {
+    await rail.first().click();
+    await expect(page.getByTestId('nav-rail').getByTestId('close-sidebar-button')).toBeVisible();
+    await settle(page);
+  }
   if (
     await filter
       .first()
@@ -89,14 +100,6 @@ async function openSidebar(page: Page) {
       .catch(() => false)
   ) {
     await open.first().click();
-    await settle(page);
-  } else if (
-    await rail
-      .first()
-      .isVisible()
-      .catch(() => false)
-  ) {
-    await rail.first().click();
     await settle(page);
   }
   if (
