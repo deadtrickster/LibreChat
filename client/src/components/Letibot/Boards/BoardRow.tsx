@@ -347,7 +347,7 @@ export function SeatQuestion({
 
 /**
  * One board row: its mark, its title, and one line of chips (state, waits, author). The detail
- * after ` — ` and every wait in full unfold on a tap. A question for the operator is always open,
+ * after the TUI's separator and every wait in full unfold on a tap. A question for the operator is always open,
  * with its options, because it is the reason the operator came.
  */
 export default function BoardRow({

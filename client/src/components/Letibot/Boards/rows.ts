@@ -8,11 +8,11 @@ export type BoardFilter = (typeof BOARD_FILTERS)[number];
 export const QUIET_AFTER_MS = 24 * 60 * 60 * 1000;
 
 /** The TUI's separator between a row's title and its detail. */
-const DETAIL_SEPARATOR = ' — ';
+const DETAIL_SEPARATOR = ' \u2014 ';
 
 export type RowWords = { title: string; detail: string };
 
-/** A row's title and the detail after ` — `; a row without one is all title. */
+/** A row's title and the detail after the separator; a row without one is all title. */
 export function rowWords(content: string): RowWords {
   const at = content.indexOf(DETAIL_SEPARATOR);
   if (at <= 0) {

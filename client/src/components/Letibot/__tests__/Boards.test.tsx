@@ -681,7 +681,7 @@ test('a title folds its detail, which unfolds on a tap with every wait in full',
     [seat()],
     [
       todo({
-        content: 'Land the stack — rebase on main, gate, then hand to the queue',
+        content: 'Land the stack \u2014 rebase on main, gate, then hand to the queue',
         needs: [{ kind: 'external', content: 'cc@dead reports', since_ms: Date.now() - 3_600_000 }],
       }),
     ],
@@ -791,7 +791,7 @@ test('the roster previews the newest work, not the oldest rows', async () => {
         open_rows: [
           todo({ content: 'old stale row', status: 'pending' }),
           todo({ content: 'middle row', status: 'pending' }),
-          todo({ content: 'today — with a detail', status: 'pending' }),
+          todo({ content: 'today \u2014 with a detail', status: 'pending' }),
         ],
       }),
     ],

@@ -22,7 +22,7 @@ function row(over: Partial<LetibotSeatTodo> = {}): LetibotSeatTodo {
 }
 
 test('a row splits at the TUI separator into a title and a detail', () => {
-  expect(rowWords('Ship it — after the gate, with notes')).toEqual({
+  expect(rowWords('Ship it \u2014 after the gate, with notes')).toEqual({
     title: 'Ship it',
     detail: 'after the gate, with notes',
   });
@@ -100,9 +100,11 @@ test('a wait becomes a chip that says what it is and where it leads', () => {
       NOW,
     ),
   ).toMatchObject({ label: 's-…3190', target: { type: 'session', id: 's-1798018507693923190' } });
-  expect(waitChip({ kind: 'row', content: 'Land the stack — then deploy' }, NOW)).toMatchObject({
+  expect(
+    waitChip({ kind: 'row', content: 'Land the stack \u2014 then deploy' }, NOW),
+  ).toMatchObject({
     label: 'Land the stack',
-    target: { type: 'row', content: 'Land the stack — then deploy' },
+    target: { type: 'row', content: 'Land the stack \u2014 then deploy' },
   });
   expect(
     waitChip({ kind: 'todo', content: 'write the golden', seat: 'cc@box2' }, NOW),

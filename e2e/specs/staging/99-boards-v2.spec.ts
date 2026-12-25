@@ -43,7 +43,7 @@ function coordinatorBoard(now: number) {
   for (let i = 0; i < 14; i += 1) {
     rows.push(
       row(
-        `R${700 + i} follow-up from the December wave — parked behind the stack, waiting on a go`,
+        `R${700 + i} follow-up from the December wave \u2014 parked behind the stack, waiting on a go`,
         i % 3 === 0 ? 'in_progress' : 'pending',
         'model',
         [{ kind: 'external', what: `operator go on R${700 + i}`, since_ms: now - (9 + i) * DAY }],
@@ -52,19 +52,27 @@ function coordinatorBoard(now: number) {
   }
   rows.push(
     row(
-      'Land the projects stack — server slice first, then the letichat page',
+      'Land the projects stack \u2014 server slice first, then the letichat page',
       'pending',
       'model',
-      [{ kind: 'row', content: 'Projects slice 1 server — GET /v1/projects and the registry' }],
+      [
+        {
+          kind: 'row',
+          content: 'Projects slice 1 server \u2014 GET /v1/projects and the registry',
+        },
+      ],
     ),
-    row('Projects slice 1 server — GET /v1/projects and the registry', 'in_progress', 'model', [
-      { kind: 'child', id: 's-1798152602739446051' },
-    ]),
+    row(
+      'Projects slice 1 server \u2014 GET /v1/projects and the registry',
+      'in_progress',
+      'model',
+      [{ kind: 'child', id: 's-1798152602739446051' }],
+    ),
     row('Merge the boards branch after its gate', 'pending', 'model', [
       { kind: 'queue', id: 'm-4211' },
       { kind: 'todo', seat: 'cc@box2', content: 'review the boards design' },
     ]),
-    row('Trainer placement — the operator picks the box', 'pending', 'model', [
+    row('Trainer placement \u2014 the operator picks the box', 'pending', 'model', [
       { kind: 'operator', question: QUESTION, options: ['first GPU', 'second box with watchdog'] },
     ]),
     row('check the reflow shots before the rc', 'pending', 'operator'),
@@ -98,7 +106,7 @@ function seeded(now: number) {
       [COORD]: coordinatorBoard(now),
       [OTHER]: [
         row('review the boards design', 'in_progress'),
-        row('answer the reflow question — 320 px wide', 'pending', 'model', [
+        row('answer the reflow question \u2014 320 px wide', 'pending', 'model', [
           { kind: 'operator', question: 'Fold the chips on a phone?', options: ['Fold', 'Wrap'] },
         ]),
       ],
