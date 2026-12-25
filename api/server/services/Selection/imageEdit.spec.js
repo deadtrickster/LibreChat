@@ -105,8 +105,11 @@ test('a replace goes to the image apply as the person and lands as the next vers
   expect(result).toEqual({
     ok: true,
     target: KEY,
+    type: 'image',
+    picture: 'image:file-street',
     from: 1,
     version: 2,
+    note: 'v2 is shown to the person under this reply, beside v1',
     changed: [ref.path],
     also_changed: [],
     selection: [ref.path],
@@ -167,10 +170,12 @@ test('propose, or a chat that asks first, offers the edit and leaves the picture
   expect(result).toEqual({
     ok: true,
     target: KEY,
+    type: 'image',
+    picture: 'image:file-street',
     from: 1,
     proposal: 'p1',
     state: 'proposed',
-    note: 'offered to the person as proposal p1; the picture stays at v1 until they accept it',
+    note: 'offered to the person as proposal p1, shown under this reply; the picture stays at v1 until they accept it',
   });
   expect(mockSelections.get(`${USER}:${CONVO}`).entries[0].ref.version).toBe(1);
 
