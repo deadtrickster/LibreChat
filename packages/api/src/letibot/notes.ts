@@ -19,7 +19,34 @@ export type LetibotNoteFacts = {
 
 /** The `code` a note without a kind of its own carries. */
 export const LETIBOT_NOTE_CODE = 'transcript_note';
+/** The `code` of a line the daemon wrote about itself (`[restart] ...`); its tag is the label. */
+export const LETIBOT_DAEMON_CODE = 'daemon';
 const NOTE_KINDS = new Set(['monitor', 'room', 'meanwhile']);
+
+/** The `[tag] ` prefixes harnessd opens its own session lines with, besides monitor and meanwhile. */
+export const DAEMON_TAGS: ReadonlySet<string> = new Set([
+  'restart',
+  'shadow',
+  'gate',
+  'usage',
+  'reseat',
+  'parent',
+  'nudge',
+  'fallback',
+  'provider',
+  'outage',
+  'interrupted',
+  'limit',
+  'workspace',
+]);
+
+const DAEMON_HEAD = /^\[([a-z]+)\] \S/;
+
+/** The daemon tag a line opens with, or null for anything else. */
+export function daemonTag(line: string): string | null {
+  const head = DAEMON_HEAD.exec(line);
+  return head != null && DAEMON_TAGS.has(head[1]) ? head[1] : null;
+}
 
 type NoteContract = {
   version: 1;
@@ -97,6 +124,9 @@ export function noteFences(text: string, facts: LetibotNoteFacts = {}): string[]
   if (NOTE_KINDS.has(of)) {
     return [fence(of, untagged(body, of))];
   }
+  if (DAEMON_TAGS.has(of)) {
+    return [fence(LETIBOT_DAEMON_CODE, untagged(body, of), of)];
+  }
   if (of === 'other') {
     return [fence(LETIBOT_NOTE_CODE, body)];
   }
@@ -128,7 +158,12 @@ function roomParagraph(paragraph: string): string | null {
  * as note fences. Null when it has none, so a reply the model wrote is never touched.
  */
 export function proseNotes(text: string): string | null {
-  if (!text.includes('[monitor] ') && !text.includes('[meanwhile] ') && !/^#\d+ \[/m.test(text)) {
+  if (
+    !text.includes('[monitor] ') &&
+    !text.includes('[meanwhile] ') &&
+    !/^#\d+ \[/m.test(text) &&
+    !/^\[[a-z]+\] /m.test(text)
+  ) {
     return null;
   }
   let rooms = 0;
@@ -144,6 +179,11 @@ export function proseNotes(text: string): string | null {
     if (MONITOR_HEAD.test(trimmed)) {
       changed = true;
       return fence('monitor', untagged(trimmed, 'monitor'));
+    }
+    const tag = daemonTag(trimmed);
+    if (tag != null) {
+      changed = true;
+      return fence(LETIBOT_DAEMON_CODE, untagged(trimmed, tag), tag);
     }
     return paragraph;
   });

@@ -59,7 +59,7 @@ describe('noteFences: a stack-11 notice item', () => {
     expect(JSON.parse(monitor.split('\n')[1]).label).toBeUndefined();
     const [restart] = noteFences('[restart] The daemon restarted (down 3s).', { of: 'restart' });
     expect(JSON.parse(restart.split('\n')[1])).toMatchObject({
-      code: 'transcript_note',
+      code: 'daemon',
       label: 'restart',
       text: 'The daemon restarted (down 3s).',
     });
@@ -135,5 +135,29 @@ describe('proseNotes: a reply stored before the notes were fences', () => {
     ]) {
       expect(normaliseLetibotMessage(other, { backend: 'letibot', fences: 'tools' })).toBe(other);
     }
+  });
+});
+
+describe('daemon lines', () => {
+  test('a stored [restart] paragraph becomes a daemon note tagged restart', () => {
+    const lifted =
+      proseNotes(
+        '[restart] The daemon restarted (down 1s). Nothing was running.\n\nNothing pending.',
+      ) ?? '';
+    expect(lifted).toContain('"code":"daemon"');
+    expect(lifted).toContain('"label":"restart"');
+    expect(lifted).toContain('The daemon restarted (down 1s).');
+    expect(lifted).not.toContain('[restart]');
+    expect(lifted.endsWith('Nothing pending.')).toBe(true);
+  });
+
+  test('an unknown bracket word stays prose', () => {
+    expect(proseNotes('[x] done\n\nmore')).toBeNull();
+  });
+
+  test('a head-api notice row of a daemon kind is a daemon note', () => {
+    const [fence] = noteFences('[restart] back after 2s', { of: 'restart' });
+    expect(fence).toContain('"code":"daemon"');
+    expect(fence).toContain('"label":"restart"');
   });
 });
