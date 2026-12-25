@@ -26,7 +26,18 @@ export type LetibotSeatTodo = {
   /** The condition that makes the row due, or null for an ordinary row. */
   when: unknown;
   /** What the row waits for: another row, a child, a job, a monitor, the operator, ... */
-  needs: { kind: string; content: string }[];
+  needs: LetibotSeatNeed[];
+};
+
+/**
+ * One wait in display words. An `operator` wait keeps the question's `options` and an `answered`
+ * one its `reply`, so the board can answer the question by the act on that row.
+ */
+export type LetibotSeatNeed = {
+  kind: string;
+  content: string;
+  options?: string[];
+  reply?: string;
 };
 
 /** The states the coordinator derives for a seat; a word it grows later is passed on as is. */
@@ -117,6 +128,22 @@ export interface LetibotSeatTodoFileRequest extends LetibotSeatsRequest {
 
 /** The longest row a chat files; head-api keeps the row's words as its key. */
 export const MAX_ROW_LENGTH = 1000;
+/** head-api's answer to `POST …/todos/answer`: the reply that stands, and whether it already did. */
+export type LetibotSeatAnswerResult =
+  | {
+      ok: true;
+      seat: string;
+      content: string;
+      question: string;
+      already: boolean;
+      reply: string;
+    }
+  | LetibotSeatsFailure;
+
+/** head-api's answer to `PATCH …/todos`: accepted, and whether the row's state changed. */
+export type LetibotSeatMoveResult =
+  | { ok: true; seat: string; content: string; status: string; changed: boolean }
+  | LetibotSeatsFailure;
 
 /** The opened live stream: head-api's own SSE response, still streaming. */
 export type LetibotSeatStreamResult = { ok: true; response: Response } | LetibotSeatsFailure;
@@ -145,6 +172,23 @@ export interface LetibotSeatMessagesRequest extends LetibotSeatsRequest {
 export interface LetibotSeatPostRequest extends LetibotSeatsRequest {
   seatId: string;
   text: string;
+}
+
+/** One answer to the question a row waits on: exactly one of `choice`, `text` or `abstain`. */
+export interface LetibotSeatAnswerRequest extends LetibotSeatsRequest {
+  seatId: string;
+  content: unknown;
+  question: unknown;
+  choice?: unknown;
+  note?: unknown;
+  text?: unknown;
+  abstain?: unknown;
+}
+
+export interface LetibotSeatMoveRequest extends LetibotSeatsRequest {
+  seatId: string;
+  content: unknown;
+  status: unknown;
 }
 
 export interface LetibotSeatEventsRequest extends LetibotSeatsRequest {
@@ -178,6 +222,15 @@ const CODE_BY_STATUS: Record<number, string> = {
 
 /** The statuses the seats routes keep: head-api's own refusals, never a generic 500. */
 const PASSTHROUGH_STATUS = new Set([400, 401, 403, 404, 409, 503]);
+
+/** The five states a board row keeps, as head-api's `PATCH …/todos` takes them. */
+export const SEAT_TODO_STATUSES = [
+  'pending',
+  'in_progress',
+  'completed',
+  'postponed',
+  'cancelled',
+] as const;
 
 function failureSentence(status: number, error: unknown, message: unknown): string {
   if (isPresent(message)) {
@@ -307,6 +360,20 @@ function needText(need: Record<string, unknown>): string {
   return '';
 }
 
+function parseNeed(need: Record<string, unknown>): LetibotSeatNeed {
+  const kind = isPresent(need.kind) ? (need.kind as string).trim() : '';
+  const parsed: LetibotSeatNeed = { kind, content: needText(need) };
+  if (kind === 'operator') {
+    parsed.options = Array.isArray(need.options)
+      ? need.options.filter((option): option is string => typeof option === 'string')
+      : [];
+  }
+  if (kind === 'answered' && typeof need.reply === 'string') {
+    parsed.reply = need.reply;
+  }
+  return parsed;
+}
+
 function parseTodo(value: unknown): LetibotSeatTodo | null {
   if (typeof value !== 'object' || value === null) {
     return null;
@@ -320,10 +387,7 @@ function parseTodo(value: unknown): LetibotSeatTodo | null {
         .filter(
           (need): need is Record<string, unknown> => typeof need === 'object' && need !== null,
         )
-        .map((need) => ({
-          kind: isPresent(need.kind) ? (need.kind as string).trim() : '',
-          content: needText(need),
-        }))
+        .map(parseNeed)
     : [];
   return {
     content: (row.content as string).trim(),
@@ -547,6 +611,158 @@ export async function postLetibotSeatMessage(
     return failure(502, 'head_error', 'letibot head-api accepted the line without a seq');
   }
   return { ok: true, seq };
+}
+
+/**
+ * The body `POST …/todos/answer` carries, or the refusal naming what is wrong with it. One of
+ * `choice` (1-based, with an optional `note`), `text` or `abstain`: which half a person meant is
+ * not ours to guess, so two together are refused here as head-api refuses them.
+ */
+export function seatAnswerBody(
+  request: Pick<
+    LetibotSeatAnswerRequest,
+    'content' | 'question' | 'choice' | 'note' | 'text' | 'abstain'
+  >,
+): { ok: true; body: Record<string, unknown> } | LetibotSeatsFailure {
+  if (!isPresent(request.content)) {
+    return failure(400, 'invalid_request', "`content` is required: the row's exact words");
+  }
+  if (!isPresent(request.question)) {
+    return failure(400, 'invalid_request', '`question` is required: the question the row waits on');
+  }
+  const body: Record<string, unknown> = {
+    content: (request.content as string).trim(),
+    question: (request.question as string).trim(),
+  };
+  const text = isPresent(request.text) ? (request.text as string).trim() : '';
+  const note = isPresent(request.note) ? (request.note as string).trim() : '';
+  const hasChoice = request.choice !== undefined && request.choice !== null;
+  const abstain = request.abstain === true;
+  if ([hasChoice, text !== '', abstain].filter(Boolean).length !== 1) {
+    return failure(
+      400,
+      'invalid_request',
+      '`choice`, `text` or `abstain` is required, exactly one of them',
+    );
+  }
+  if (hasChoice) {
+    const choice = wholeNumber(request.choice);
+    if (choice === null || choice < 1) {
+      return failure(
+        400,
+        'invalid_request',
+        "`choice` is a number from 1: the option's place in the question's list",
+      );
+    }
+    body.choice = choice;
+    if (note !== '') {
+      body.note = note;
+    }
+  } else if (note !== '') {
+    return failure(400, 'invalid_request', '`note` qualifies a `choice`');
+  } else if (text !== '') {
+    body.text = text;
+  } else {
+    body.abstain = true;
+  }
+  return { ok: true, body };
+}
+
+/**
+ * The operator's answer to the question a row on the seat's board waits on: the explicit act on
+ * that row, never a chat line. head-api answers `already: true` with the reply that stands when the
+ * question was answered before, and its `no_row`, `no_question`, `invalid_answer` and
+ * `held_elsewhere` refusals pass through with their sentences.
+ */
+export async function answerLetibotSeatTodo(
+  deps: LetibotHeadDeps,
+  request: LetibotSeatAnswerRequest,
+): Promise<LetibotSeatAnswerResult> {
+  const refusal = seatPathRefusal(request.seatId);
+  if (refusal !== null) {
+    return refusal;
+  }
+  const shaped = seatAnswerBody(request);
+  if (!shaped.ok) {
+    return shaped;
+  }
+  const target = await resolveTarget(deps, request);
+  if (!target.ok) {
+    return targetFailure(target);
+  }
+  const answer: LetibotHeadAnswer | null = await headCall(
+    deps,
+    target.apiKey,
+    `${seatStem(target.baseURL, request.seatId)}/todos/answer`,
+    { method: 'POST', body: shaped.body },
+  );
+  if (answer === null) {
+    return failure(502, 'head_unreachable', 'letibot head-api is unreachable');
+  }
+  if (answer.status !== 200) {
+    return headFailure(answer.status, answer.data);
+  }
+  const data = (answer.data ?? {}) as Record<string, unknown>;
+  return {
+    ok: true,
+    seat: isPresent(data.seat) ? (data.seat as string).trim() : request.seatId.trim(),
+    content: isPresent(data.content) ? (data.content as string) : (shaped.body.content as string),
+    question: isPresent(data.question)
+      ? (data.question as string)
+      : (shaped.body.question as string),
+    already: data.already === true,
+    reply: typeof data.reply === 'string' ? data.reply : '',
+  };
+}
+
+/**
+ * Move one of the operator's own rows: `completed` marks it done, `pending` opens it again. A row
+ * the model wrote is head-api's `403 not_yours`; the write is queued, so `202` is success.
+ */
+export async function moveLetibotSeatTodo(
+  deps: LetibotHeadDeps,
+  request: LetibotSeatMoveRequest,
+): Promise<LetibotSeatMoveResult> {
+  const refusal = seatPathRefusal(request.seatId);
+  if (refusal !== null) {
+    return refusal;
+  }
+  if (!isPresent(request.content)) {
+    return failure(400, 'no_content', 'the body names no `content`: a row is its words');
+  }
+  const status = isPresent(request.status) ? (request.status as string).trim() : '';
+  if (!(SEAT_TODO_STATUSES as readonly string[]).includes(status)) {
+    return failure(
+      400,
+      'bad_status',
+      `\`${status}\` is not a state the board keeps: ${SEAT_TODO_STATUSES.join(', ')}`,
+    );
+  }
+  const target = await resolveTarget(deps, request);
+  if (!target.ok) {
+    return targetFailure(target);
+  }
+  const content = (request.content as string).trim();
+  const answer: LetibotHeadAnswer | null = await headCall(
+    deps,
+    target.apiKey,
+    `${seatStem(target.baseURL, request.seatId)}/todos`,
+    { method: 'PATCH', body: { content, status } },
+  );
+  if (answer === null) {
+    return failure(502, 'head_unreachable', 'letibot head-api is unreachable');
+  }
+  if (answer.status !== 202 && answer.status !== 200) {
+    return headFailure(answer.status, answer.data);
+  }
+  const data = (answer.data ?? {}) as Record<string, unknown>;
+  return {
+    ok: true,
+    seat: isPresent(data.seat) ? (data.seat as string).trim() : request.seatId.trim(),
+    content: isPresent(data.content) ? (data.content as string) : content,
+    status: isPresent(data.status) ? (data.status as string) : status,
+    changed: data.changed !== false,
+  };
 }
 
 /**

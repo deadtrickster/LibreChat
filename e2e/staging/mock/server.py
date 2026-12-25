@@ -134,7 +134,9 @@ HEAD_HOSTS = ["local", "box1", "box2"]
 HEAD_FOLDER_LIMIT = 20
 HEAD_SESSION_STATES = ("running", "asking", "idle", "stopped")
 # Seeded fields that steer the routes; they are not part of head-api's row.
-HEAD_SESSION_CONTROL = ("archived", "held")
+HEAD_SESSION_CONTROL = ("archived",)
+# The holder a spec's `held: true` stands for: another daemon on the row's box, an hour ago.
+HEAD_HELD_PID = 4242
 # Every verb line the mock ran, so a spec can tell a picked verb from a typed prompt.
 HEAD_VERBS_RUN = []
 # Every visibility report a chat sent, oldest first: which session a person had in sight, and when.
@@ -2461,6 +2463,7 @@ def head_session(
     remote_control=False,
     last_activity_ms=None,
     open_cards=0,
+    held=None,
 ):
     """One session row, with head-api's keys in head-api's own order."""
     return {
@@ -2479,7 +2482,26 @@ def head_session(
             else int(time.time() * 1000)
         ),
         "open_cards": int(open_cards),
+        "held": dict(held) if isinstance(held, dict) else None,
     }
+
+
+def head_hold(given, host):
+    """A seeded `held` as head-api spells it: `true` is a holder on the row's box with its folder
+    known; an object keeps what the spec named and fills the rest the same way."""
+    if not given:
+        return None
+    hold = {
+        "box": host if host and host != "local" else "box1",
+        "head": HEAD_WORKSPACE,
+        "pid": HEAD_HELD_PID,
+        "since_ms": int(time.time() * 1000) - 3_600_000,
+    }
+    if isinstance(given, dict):
+        for key in ("box", "head", "pid", "since_ms"):
+            if key in given:
+                hold[key] = given[key]
+    return hold
 
 
 def head_session_row(row):
@@ -2563,8 +2585,7 @@ def seed_head_sessions(rows):
             )
             if given.get("archived"):
                 row["archived"] = True
-            if given.get("held"):
-                row["held"] = True
+            row["held"] = head_hold(given.get("held"), row["host"])
             HEAD_SESSIONS[session_id] = row
 
 
@@ -3453,12 +3474,17 @@ HEAD_SEATS = []
 HEAD_SEAT_BOARDS = {}
 HEAD_SEAT_MESSAGES = {}
 HEAD_SEAT_NEXT_SEQ = {}
+# Every answer and move the seat board routes took, so a spec can tell an act from typed text.
+HEAD_SEAT_ANSWERS = []
+HEAD_SEAT_MOVES = []
 SEAT_SUBSCRIBERS = []
 HEAD_SEAT_UNREACHABLE = False
 SEAT_KEEPALIVE_S = 15.0
 SEAT_CC = "box2/cc-2e4a9c1b-8f3d-4a11-9b2c-0123456789ab"
 SEAT_SESSION = "box2/s-head-seats"
 HEAD_SEAT_PATH = re.compile(r"^/head/v1/seats/(.+)/(todos|messages)$")
+HEAD_SEAT_ANSWER_PATH = re.compile(r"^/head/v1/seats/(.+)/todos/answer$")
+SEAT_TODO_STATES = ("pending", "in_progress", "completed", "postponed", "cancelled")
 
 
 def seat_todo(content, status="pending", by="model", needs=None):
@@ -3490,6 +3516,8 @@ def head_seat_default():
 
 def reset_head_seats():
     with SEATS_LOCK:
+        HEAD_SEAT_ANSWERS.clear()
+        HEAD_SEAT_MOVES.clear()
         HEAD_SEATS[:] = head_seat_default()
         HEAD_SEAT_BOARDS.clear()
         HEAD_SEAT_BOARDS[SEAT_CC] = [seat_todo("review the routes", "pending", "operator")]
@@ -3684,6 +3712,198 @@ def head_seat_board_set(seat_id, rows, fan=True):
     return 200, {"seat": seat["id"], "rows": [dict(r) for r in rows]}
 
 
+def seat_answer_of(body):
+    """head-api's `answer_of`: (content, question, answer) or the 400 it refuses the body with."""
+    bad = lambda why: seat_error(400, "invalid_request", why)
+    if not isinstance(body, dict):
+        return None, bad(
+            'the body must be a JSON object, e.g. {"content":"deploy","question":"which '
+            'database?","choice":1}'
+        )
+    content = (body.get("content") or "").strip() if isinstance(body.get("content"), str) else ""
+    if not content:
+        return None, bad("`content` is required: the row's exact words")
+    question = (body.get("question") or "").strip() if isinstance(body.get("question"), str) else ""
+    if not question:
+        return None, bad(
+            "`question` is required: the question the row waits on, as its `needs` spell it"
+        )
+    choice = body.get("choice")
+    if choice is not None:
+        if isinstance(choice, bool) or not isinstance(choice, int) or choice < 1:
+            return None, bad("`choice` is a number from 1: the option's place in the question's list")
+        choice -= 1
+    text = body.get("text").strip() if isinstance(body.get("text"), str) else ""
+    note = body.get("note").strip() if isinstance(body.get("note"), str) else ""
+    abstain = body.get("abstain") is True
+    if abstain:
+        if choice is not None or text or note:
+            return None, bad("`abstain` stands alone: it carries no `choice`, `note` or `text`")
+        return (content, question, {"abstain": True}), None
+    if choice is not None:
+        if text:
+            return None, bad("send `choice` or `text`, not both")
+        return (content, question, {"choice": choice, "note": note}), None
+    if text:
+        if note:
+            return None, bad(
+                "`note` qualifies a `choice`: send a choice with a note, or text on its own"
+            )
+        return (content, question, {"text": text}), None
+    return None, bad("`choice`, `text` or `abstain` is required: the answer itself")
+
+
+def seat_reply_words(options, answer):
+    """`operator_ask::reply_words`: the words the row keeps and the model is told."""
+    if answer.get("abstain"):
+        return "the operator abstained \u2014 they will not decide this one"
+    if "choice" in answer:
+        chosen = options[answer["choice"]]
+        if answer.get("note"):
+            return f'the operator chose "{chosen}" (note: {answer["note"]})'
+        return f'the operator chose "{chosen}"'
+    return f'the operator wrote: "{answer["text"]}"'
+
+
+def head_seat_answer(seat_id, body):
+    """`POST /v1/seats/{id}/todos/answer`: the act on a row that answers its question, settled on
+    the board as head-api's `settle_rows` does, and the board said as `event: board`."""
+    parsed, refusal = seat_answer_of(body)
+    if refusal is not None:
+        return refusal
+    content, question, answer = parsed
+    seat = seat_find(seat_id)
+    if seat is None:
+        return seat_no_seat(seat_id)
+    with SEATS_LOCK:
+        rows = HEAD_SEAT_BOARDS.get(seat["id"])
+        if rows is None:
+            return seat_error(
+                404,
+                "no_board",
+                f"the board of `{seat_id}` is on `{seat['box']}`; this store holds none for it",
+            )
+        row = next((r for r in rows if r["content"].strip() == content), None)
+        if row is None:
+            return seat_error(
+                404,
+                "no_row",
+                "the board holds no row with those exact words: `GET \u2026/todos` lists the ones "
+                f"it does (`{content}`)",
+            )
+        needs = row.setdefault("needs", [])
+        for need in needs:
+            if need.get("kind") == "answered" and (need.get("question") or "").strip() == question:
+                return 200, {
+                    "seat": seat["id"],
+                    "content": content,
+                    "question": question,
+                    "answered": True,
+                    "already": True,
+                    "reply": need.get("reply") or "",
+                }
+        index = next(
+            (
+                i
+                for i, need in enumerate(needs)
+                if need.get("kind") == "operator"
+                and (need.get("question") or "").strip() == question
+            ),
+            None,
+        )
+        if index is None:
+            return seat_error(
+                409,
+                "no_question",
+                f"`{content}` is not waiting on that question any more - the model may have worked "
+                f"it out and taken the wait off, or asked a different one (`{question}`)",
+            )
+        options = needs[index].get("options") or []
+        if "choice" in answer and answer["choice"] >= len(options):
+            return seat_error(
+                400,
+                "invalid_answer",
+                f"the answer chose option {answer['choice']} and {len(options)} option(s) were "
+                "offered; the question is still open",
+            )
+        reply = seat_reply_words(options, answer)
+        needs[index] = {"kind": "answered", "question": question, "reply": reply, "ask": None}
+        HEAD_SEAT_ANSWERS.append({"seat": seat["id"], "content": content, "question": question, "reply": reply})
+        open_rows = [dict(r) for r in rows if seat_is_open(r)]
+    seat_fan("board", {"seat": seat["id"], "rows": open_rows})
+    return 200, {
+        "seat": seat["id"],
+        "content": content,
+        "question": question,
+        "answered": True,
+        "already": False,
+        "reply": reply,
+    }
+
+
+def head_seat_move(seat_id, body):
+    """`PATCH /v1/seats/{id}/todos`: the state of one of the operator's own rows. 202, because
+    head-api queues the write and `GET …/todos` is where it is read back."""
+    body = body if isinstance(body, dict) else {}
+    raw = body.get("content")
+    if not isinstance(raw, str):
+        return seat_error(400, "no_content", "the body names no `content`: a row is its words")
+    content = raw.strip()
+    if not content:
+        return seat_error(400, "no_content", "`content` is empty: a row of no words is no row")
+    status = body.get("status")
+    if status is None:
+        status = "pending"
+    if not isinstance(status, str) or status.strip() not in SEAT_TODO_STATES:
+        return seat_error(
+            400,
+            "bad_status",
+            f"`{status}` is not a state the board keeps: pending, in_progress, completed, "
+            "postponed, cancelled",
+        )
+    status = status.strip()
+    seat = seat_find(seat_id)
+    if seat is None:
+        return seat_no_seat(seat_id)
+    with SEATS_LOCK:
+        rows = HEAD_SEAT_BOARDS.get(seat["id"])
+        if rows is None:
+            return seat_error(
+                404,
+                "no_board",
+                f"the board of `{seat_id}` is on `{seat['box']}`; this store holds none for it",
+            )
+        row = next((r for r in rows if r["content"].strip() == content), None)
+        if row is None:
+            return seat_error(
+                404,
+                "no_row",
+                "the board holds no row with those exact words: `GET \u2026/todos` lists the ones "
+                f"it does (`{content}`)",
+            )
+        if row.get("by") != "operator":
+            return seat_error(
+                403,
+                "not_yours",
+                f"that row was written by `{row.get('by') or 'model'}`: only a row "
+                '`by: "operator"` is moved from here',
+            )
+        changed = row.get("status") != status
+        row["status"] = status
+        HEAD_SEAT_MOVES.append({"seat": seat["id"], "content": content, "status": status})
+        open_rows = [dict(r) for r in rows if seat_is_open(r)]
+    if changed:
+        seat_fan("board", {"seat": seat["id"], "rows": open_rows})
+    return 202, {
+        "accepted": True,
+        "changed": changed,
+        "seat": seat["id"],
+        "content": content,
+        "status": status,
+        "by": "operator",
+    }
+
+
 def seed_head_seats(payload):
     """The spec seeds the roster, each local board and each DM thread, as head-api holds them."""
     global HEAD_SEAT_UNREACHABLE
@@ -3693,6 +3913,8 @@ def seed_head_seats(payload):
         HEAD_SEAT_BOARDS.clear()
         HEAD_SEAT_MESSAGES.clear()
         HEAD_SEAT_NEXT_SEQ.clear()
+        HEAD_SEAT_ANSWERS.clear()
+        HEAD_SEAT_MOVES.clear()
         HEAD_SEAT_UNREACHABLE = bool(payload.get("unreachable"))
         for entry in payload.get("seats") or []:
             seat_id = entry.get("id")
@@ -4838,6 +5060,9 @@ class Handler(BaseHTTPRequestHandler):
                 state["todo_writes"] = list(HEAD_TODO_WRITES)
             with VISIBILITY_LOCK:
                 state["visibility"] = list(HEAD_VISIBILITY)
+            with SEATS_LOCK:
+                state["seat_answers"] = list(HEAD_SEAT_ANSWERS)
+                state["seat_moves"] = list(HEAD_SEAT_MOVES)
             return self.send_json(state)
         if path == "/v1/models":
             ids = ["mock-chat", "mock-chat-2", "mock-text", "mock-title"]
@@ -5432,7 +5657,24 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json(ROOM_UNREACHABLE, 503)
             status, payload = head_seat_file(unquote(seat_path.group(1)), body)
             return self.send_json(payload, status)
+        answer_path = HEAD_SEAT_ANSWER_PATH.match(path)
         seat_path = HEAD_SEAT_PATH.match(path)
+        if answer_path is not None or (
+            seat_path is not None and seat_path.group(2) == "todos" and self.command == "PATCH"
+        ):
+            if not head_token(self):
+                return self.send_json({"error": {"message": "no token"}}, 401)
+            if not head_is_owner(self):
+                return self.send_fixture("sessions-403-not-owner.json")
+            if HEAD_SEAT_UNREACHABLE:
+                return self.send_json(ROOM_UNREACHABLE, 503)
+            if answer_path is not None:
+                if self.command != "POST":
+                    return self.send_json({"error": {"message": "wrong method"}}, 405)
+                status, payload = head_seat_answer(unquote(answer_path.group(1)), body)
+            else:
+                status, payload = head_seat_move(unquote(seat_path.group(1)), body)
+            return self.send_json(payload, status)
         if seat_path is not None and seat_path.group(2) == "messages":
             if not head_token(self):
                 return self.send_json({"error": {"message": "no token"}}, 401)
@@ -5458,8 +5700,11 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json(seed_head_seats(body))
         if path == "/_mock/head/seat-board":
             # A board that moved while the spec watches: stored, and said as `event: board`.
+            # `fan: false` moves the board behind an open page's back, as a slow stream would.
             status, payload = head_seat_board_set(
-                (body or {}).get("seat") or "", (body or {}).get("rows") or []
+                (body or {}).get("seat") or "",
+                (body or {}).get("rows") or [],
+                fan=(body or {}).get("fan", True) is not False,
             )
             return self.send_json(payload, status)
         if path == "/_mock/head/seat-message":

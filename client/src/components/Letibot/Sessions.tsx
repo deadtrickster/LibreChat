@@ -1,6 +1,6 @@
 import { useId, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Loader2 } from 'lucide-react';
+import { Loader2, Lock } from 'lucide-react';
 import { Skeleton } from '@librechat/client';
 import { PanelContent, PanelHeader } from '~/components/ui';
 import { useLocalize } from '~/hooks';
@@ -48,6 +48,28 @@ export function sessionFolder(session: LetibotSession): string {
   const parts = session.workspace.split(/[\\/]+/).filter(Boolean);
   return parts[parts.length - 1] ?? '';
 }
+
+/**
+ * Where a held session is held, for the row's tooltip: the holding daemon's folder when head-api
+ * knows it, else the holder's pid. Empty for a session nobody else holds.
+ */
+export function heldTooltip(
+  session: LetibotSession,
+  localize: ReturnType<typeof useLocalize>,
+): string {
+  const hold = session.held;
+  if (hold == null) {
+    return '';
+  }
+  if (hold.head != null && hold.head !== '') {
+    return localize('com_ui_letibot_sessions_held_head', { head: hold.head, pid: hold.pid });
+  }
+  return localize('com_ui_letibot_sessions_held_pid', { pid: hold.pid });
+}
+
+/** A held row is neither live nor wakeable: another process owns it. */
+export const isHeldElsewhere = (session: LetibotSession): boolean =>
+  !session.live && session.held != null;
 
 /** Past this many sessions the panel offers a filter. */
 export const SESSION_FILTER_AT = 8;
@@ -110,10 +132,14 @@ function SessionRow({ endpoint, session }: { endpoint: string; session: LetibotS
   const [failure, setFailure] = useState('');
   const wake = useWakeLetibotSessionMutation(endpoint);
   const openSession = useOpenLetibotSession(endpoint);
+  const held = isHeldElsewhere(session);
 
   const run = () => {
     if (session.live) {
       void openSession(session);
+      return;
+    }
+    if (held) {
       return;
     }
     setFailure('');
@@ -131,9 +157,13 @@ function SessionRow({ endpoint, session }: { endpoint: string; session: LetibotS
   const folder = sessionFolder(session);
   const title =
     session.title !== '' ? session.title : folder || localize('com_ui_letibot_sessions_untitled');
-  const stateWord = localize(
-    session.live ? STATE_LABEL[session.state] : 'com_ui_letibot_session_asleep',
-  );
+  /* A held row names its holder in its own badge, so the detail line does not repeat a state. */
+  let stateWord = localize('com_ui_letibot_session_asleep');
+  if (session.live) {
+    stateWord = localize(STATE_LABEL[session.state]);
+  } else if (held) {
+    stateWord = '';
+  }
   const detail = [
     stateWord,
     folder !== title ? folder : '',
@@ -142,6 +172,76 @@ function SessionRow({ endpoint, session }: { endpoint: string; session: LetibotS
   ]
     .filter(Boolean)
     .join(' · ');
+  const heldWords = held
+    ? localize('com_ui_letibot_sessions_held_on', { box: session.held?.box ?? '' })
+    : '';
+  const heldTip = heldTooltip(session, localize);
+
+  let dot = 'border-border-heavy border';
+  if (session.live) {
+    dot = STATE_DOT[session.state];
+  }
+
+  const body = (
+    <>
+      {held ? (
+        <Lock
+          aria-hidden="true"
+          data-testid="letibot-session-held-icon"
+          className="text-text-secondary size-3 shrink-0"
+        />
+      ) : (
+        <span
+          aria-hidden="true"
+          data-testid="letibot-session-dot"
+          className={cn('size-2 shrink-0 rounded-full', dot)}
+        />
+      )}
+      <span className="min-w-0 flex-1">
+        <span className="text-text-primary block truncate text-sm font-medium">{title}</span>
+        <span
+          data-testid="letibot-session-detail"
+          className="text-text-secondary block truncate text-xs"
+        >
+          {detail}
+        </span>
+      </span>
+      {session.open_cards > 0 && (
+        <span
+          data-testid="letibot-session-cards"
+          title={localize('com_ui_letibot_sessions_cards', { count: session.open_cards })}
+          aria-label={localize('com_ui_letibot_sessions_cards', { count: session.open_cards })}
+          className="bg-status-warning-subtle text-status-warning shrink-0 rounded-full px-1.5 text-xs"
+        >
+          {session.open_cards}
+        </span>
+      )}
+      {held && (
+        <span
+          data-testid="letibot-session-held"
+          title={heldTip}
+          className="text-text-secondary max-w-[45%] shrink-0 truncate text-xs font-medium"
+        >
+          {heldWords}
+        </span>
+      )}
+      {!session.live && !held && (
+        <span
+          data-testid="letibot-session-wake"
+          className="text-text-secondary shrink-0 text-xs font-medium"
+        >
+          {waking ? (
+            <span className="inline-flex items-center gap-1">
+              <Loader2 className="size-3 animate-spin" aria-hidden="true" />
+              {localize('com_ui_letibot_sessions_waking')}
+            </span>
+          ) : (
+            localize('com_ui_letibot_sessions_wake')
+          )}
+        </span>
+      )}
+    </>
+  );
 
   return (
     <li
@@ -149,56 +249,26 @@ function SessionRow({ endpoint, session }: { endpoint: string; session: LetibotS
       data-session-id={session.id}
       data-state={session.state}
       data-live={session.live}
+      data-held={held}
     >
-      <button
-        type="button"
-        onClick={run}
-        title={session.model_id}
-        className="hover:bg-surface-hover focus-visible:ring-text-primary flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left outline-hidden focus-visible:ring-2"
-      >
-        <span
-          aria-hidden="true"
-          data-testid="letibot-session-dot"
-          className={cn(
-            'size-2 shrink-0 rounded-full',
-            session.live ? STATE_DOT[session.state] : 'border-border-heavy border',
-          )}
-        />
-        <span className="min-w-0 flex-1">
-          <span className="text-text-primary block truncate text-sm font-medium">{title}</span>
-          <span
-            data-testid="letibot-session-detail"
-            className="text-text-secondary block truncate text-xs"
-          >
-            {detail}
-          </span>
-        </span>
-        {session.open_cards > 0 && (
-          <span
-            data-testid="letibot-session-cards"
-            title={localize('com_ui_letibot_sessions_cards', { count: session.open_cards })}
-            aria-label={localize('com_ui_letibot_sessions_cards', { count: session.open_cards })}
-            className="bg-status-warning-subtle text-status-warning shrink-0 rounded-full px-1.5 text-xs"
-          >
-            {session.open_cards}
-          </span>
-        )}
-        {!session.live && (
-          <span
-            data-testid="letibot-session-wake"
-            className="text-text-secondary shrink-0 text-xs font-medium"
-          >
-            {waking ? (
-              <span className="inline-flex items-center gap-1">
-                <Loader2 className="size-3 animate-spin" aria-hidden="true" />
-                {localize('com_ui_letibot_sessions_waking')}
-              </span>
-            ) : (
-              localize('com_ui_letibot_sessions_wake')
-            )}
-          </span>
-        )}
-      </button>
+      {held ? (
+        /* Nothing on this row acts: the session is another process's until it lets go. */
+        <div
+          title={heldTip}
+          className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left"
+        >
+          {body}
+        </div>
+      ) : (
+        <button
+          type="button"
+          onClick={run}
+          title={session.model_id}
+          className="hover:bg-surface-hover focus-visible:ring-text-primary flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left outline-hidden focus-visible:ring-2"
+        >
+          {body}
+        </button>
+      )}
       {failure !== '' && (
         <div
           data-testid="letibot-session-error"
