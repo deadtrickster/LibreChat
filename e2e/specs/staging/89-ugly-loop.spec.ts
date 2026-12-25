@@ -345,8 +345,7 @@ for (const [width, height] of VIEWPORTS) {
           await shoot(page, `boards-seat-${tag}`);
           /* The board's own page, as the panel's expand opens it. */
           await page.goto(`/boards?seat=${encodeURIComponent('box1/cc-1')}`);
-          await page.waitForLoadState('networkidle').catch(() => undefined);
-          await page.waitForTimeout(1_000);
+          await page.waitForTimeout(2_500);
           await shoot(page, `boards-page-${tag}`);
         }
       } finally {
