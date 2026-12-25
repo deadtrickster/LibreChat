@@ -1288,10 +1288,23 @@ describe('harness notes in the session text', () => {
       'monitor',
       'room',
     ]);
-    const room = notices[1] as { notice: { text: string } };
-    expect(room.notice.text).toBe(
-      '#7471 [host] from letibot@box1 (external) to all, evidence 535414944, announce\n"stack 10 deployed fleet-wide, head-api restarted."',
-    );
+    // Labelled by room and sender, as the stored reply is lifted on read.
+    expect(notices[1]).toEqual({
+      type: ContentTypes.NOTICE,
+      notice: {
+        level: 'info',
+        kind: 'room',
+        text: '"stack 10 deployed fleet-wide, head-api restarted."',
+        label: '#host · letibot@box1',
+      },
+    });
+    for (const size of [1, 7]) {
+      const deltas: string[] = [];
+      for (let i = 0; i < TEXT.length; i += size) {
+        deltas.push(TEXT.slice(i, i + size));
+      }
+      expect(streamParts(deltas)).toEqual(result);
+    }
     const prose = result.parts.filter((part) => part.type === ContentTypes.TEXT);
     expect(prose.map((part) => (part as { text: string }).text)).toEqual([
       'Nothing pending.',

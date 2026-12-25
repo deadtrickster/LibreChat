@@ -168,6 +168,8 @@ const FILES_TAG = 'files';
 const MEDIA_TAG = 'media';
 const NOTICE_TAG = 'notice';
 const NOTICE_TAG_FENCE = `letibot-${NOTICE_TAG}`;
+/** One fence the note lifter writes: the notice's JSON on one line. */
+const LIFTED_NOTICE = /^```letibot-notice\n(.+)\n```$/;
 const FENCE_PREFIX = '```letibot-';
 const FENCE_CLOSE = '```';
 const FALLBACK_START = '<!-- letibot:fallback:start -->';
@@ -809,14 +811,26 @@ function createTransform(options: LetibotMapperOptions) {
       return;
     }
     const body = open.lines.join('\n').trim();
-    if (options.fences === 'tools') {
-      /* The stored-reply lifter labels a room line with its room and sender; the live line gets
-         the same fence, so a live reply and its reread draw one note. */
-      const lifted = proseNotes(open.raw.join('\n'));
-      if (lifted != null && lifted.startsWith('```')) {
+    /* The stored-reply lifter labels a room line with its room and sender; the live line is
+       lifted the same way, so a live reply and its reread draw one note. */
+    const lifted = proseNotes(open.raw.join('\n'));
+    if (lifted != null && lifted.startsWith('```')) {
+      if (options.fences === 'tools') {
         emitText(events, `${lifted}\n`);
         return;
       }
+      for (const piece of lifted.split('\n\n')) {
+        const json = LIFTED_NOTICE.exec(piece.trim())?.[1];
+        const notice = json != null ? noticeContract(parseJson(json)) : null;
+        if (notice) {
+          events.push({ type: 'part', part: noticePart(notice) });
+        } else if (piece.trim() !== '') {
+          emitText(events, `${piece}\n`);
+        }
+      }
+      return;
+    }
+    if (options.fences === 'tools') {
       const contract = {
         version: 1,
         level: 'info',
