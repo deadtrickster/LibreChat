@@ -14,8 +14,7 @@ import { apiAs, conversationId, PASSWORD, send, USERS, waitForAnswer } from './h
 const MOCK = process.env.E2E_MOCK_URL ?? 'http://localhost:3381';
 const SEAT = 'e2e-session@staging';
 const SHOTS =
-  process.env.E2E_SHOTS_DIR ??
-  path.join(process.env.E2E_REPORT_DIR ?? os.tmpdir(), 'ugly-shots');
+  process.env.E2E_SHOTS_DIR ?? path.join(process.env.E2E_REPORT_DIR ?? os.tmpdir(), 'ugly-shots');
 const CHAT_FILE = path.join(process.env.E2E_REPORT_DIR ?? os.tmpdir(), 'ugly-chat.json');
 
 const VIEWPORTS: [number, number][] = [
@@ -144,7 +143,13 @@ const BOARDS_SEED = {
         when: null,
         needs: [{ kind: 'operator', content: '' }],
       },
-      { content: 'push ik/rc-34d once green', status: 'pending', by: 'operator', when: null, needs: [] },
+      {
+        content: 'push ik/rc-34d once green',
+        status: 'pending',
+        by: 'operator',
+        when: null,
+        needs: [],
+      },
     ],
     'box1/s-artifacts': [
       { content: 'touch image tests', status: 'in_progress', by: 'model', when: null, needs: [] },
@@ -246,7 +251,12 @@ async function openPanel(page: Page, rail: string, label: string, panel: string)
     .then(() => true)
     .catch(() => false);
   if (mounted && (await button.isVisible().catch(() => false))) {
-    if (!(await page.getByTestId(panel).isVisible().catch(() => false))) {
+    if (
+      !(await page
+        .getByTestId(panel)
+        .isVisible()
+        .catch(() => false))
+    ) {
       await button.click();
     }
   } else {
@@ -257,8 +267,23 @@ async function openPanel(page: Page, rail: string, label: string, panel: string)
   await expect(page.getByTestId(panel)).toBeVisible({ timeout: 15_000 });
 }
 
-let chatId = '';
+/** The composer chips' controls as laid out: a picture shows the glyph, not the hit box. */
+async function recordHitBoxes(page: Page, tag: string) {
+  const boxes = await page.locator('[data-testid^="composer-active-"] button').evaluateAll((els) =>
+    els.map((el) => {
+      const r = el.getBoundingClientRect();
+      return {
+        label: el.getAttribute('aria-label') ?? '',
+        width: Math.round(r.width),
+        height: Math.round(r.height),
+      };
+    }),
+  );
+  fs.mkdirSync(SHOTS, { recursive: true });
+  fs.writeFileSync(path.join(SHOTS, `hits-${tag}.json`), JSON.stringify(boxes));
+}
 
+let chatId = '';
 
 test.beforeAll(async ({ browser }) => {
   test.setTimeout(300_000);
@@ -309,6 +334,7 @@ for (const [width, height] of VIEWPORTS) {
         await expect(page.locator('[data-note="true"]').first()).toBeAttached({ timeout: 30_000 });
         await page.waitForTimeout(1_500);
         await shoot(page, `chat-end-${tag}`);
+        await recordHitBoxes(page, tag);
         await page.evaluate(() => {
           const body = document.querySelector('[data-testid="message-body"]');
           let el: HTMLElement | null = body as HTMLElement | null;
@@ -337,9 +363,8 @@ for (const [width, height] of VIEWPORTS) {
           await openPanel(page, 'nav-panel-letibot-boards', 'Boards', 'letibot-boards-panel');
           await expect(page.getByTestId('letibot-seat-row').first()).toBeVisible();
           const seat = page.locator('[data-testid="letibot-seat-row"][data-seat="box1/cc-1"]');
-          await ((await seat.count()) > 0
-            ? seat.first()
-            : page.getByTestId('letibot-seat-row').first()
+          await (
+            (await seat.count()) > 0 ? seat.first() : page.getByTestId('letibot-seat-row').first()
           ).click();
           await shoot(page, `boards-seat-${tag}`);
           /* The board's own page, as the panel's expand opens it. */
