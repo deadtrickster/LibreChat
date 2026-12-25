@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useAtom, useAtomValue } from 'jotai';
 import type { LetibotOpenConversation } from 'librechat-data-provider';
-import { letibotIslandDismissedAtom, letibotOpenCardsAtom } from './state';
+import { letibotDockModelAtom, letibotIslandDismissedAtom, letibotOpenCardsAtom } from './state';
 import { setLetibotCardsHidden } from './storage';
 import { cn } from '~/utils';
 
@@ -98,35 +98,40 @@ export function conversationIdFromPath(pathname: string): string | null {
 const signatureOf = (conversation: LetibotOpenConversation): string =>
   `${conversation.conversationId}:${conversation.req_ids.join(',')}`;
 
-/** The conversation the island points at while `current` is on screen, or undefined: no island. */
+/** The conversation the island points at while `current` is on screen, or undefined: no island.
+ *  A conversation whose cards the dock on screen already lists is no target: the dock shows every
+ *  card of its session model, so the pill would name a card that is on screen below it. */
 export function islandTargetOf(
   conversations: LetibotOpenConversation[],
   current: string | null | undefined,
   dismissed: string[],
+  listedModel?: string | null,
 ): LetibotOpenConversation | undefined {
   return conversations.find(
     (conversation) =>
-      conversation.conversationId !== current && !dismissed.includes(signatureOf(conversation)),
+      conversation.conversationId !== current &&
+      conversation.model !== listedModel &&
+      !dismissed.includes(signatureOf(conversation)),
   );
 }
 
 /**
- * A small pill when cards wait in a conversation other than the one on screen. Clicking opens
- * that conversation with its dock shown; dismissing holds until a new card arrives there.
+ * A small pill when cards wait in a conversation other than the one on screen and its dock does
+ * not list them. Clicking opens that conversation with its dock shown; dismissing holds until a new
+ * card arrives there. Only on a chat: over another page it covered the page's first line.
  */
 export default function LetibotCardIsland() {
   const { conversations } = useAtomValue(letibotOpenCardsAtom);
+  const listedModel = useAtomValue(letibotDockModelAtom);
   const location = useLocation();
   const navigate = useNavigate();
   const [dismissed, setDismissed] = useAtom(letibotIslandDismissedAtom);
   const box = useIslandBox(location.pathname);
   const bandRef = useRef<HTMLDivElement>(null);
 
-  const target = islandTargetOf(
-    conversations,
-    conversationIdFromPath(location.pathname),
-    dismissed,
-  );
+  const current = conversationIdFromPath(location.pathname);
+  const target =
+    current == null ? undefined : islandTargetOf(conversations, current, dismissed, listedModel);
   const onPane = target != null && box != null;
 
   /* The transcript starts below the band (`--card-island-h`), so its first lines are never under it. */
