@@ -1,4 +1,4 @@
-import { parseLetibotModels } from '../models';
+import { parseLetibotModels, parseLetibotProgress, parseLetibotStatus } from '../models';
 
 describe('parseLetibotModels', () => {
   test('a retired door is dropped, a door that is down is kept and marked', () => {
@@ -75,5 +75,37 @@ describe('parseLetibotModels', () => {
         available: false,
       },
     ]);
+  });
+});
+
+describe('parseLetibotProgress', () => {
+  it('is null for a head-api that sends none, or a phase it cannot draw', () => {
+    expect(parseLetibotProgress(undefined)).toBeNull();
+    expect(parseLetibotProgress({ phase: 'dreaming' })).toBeNull();
+    expect(parseLetibotStatus({ state: 'running' }).progress).toBeNull();
+  });
+
+  it('keeps a prefill and caps processed at the total', () => {
+    expect(
+      parseLetibotProgress({
+        phase: 'prefill',
+        since_ms: 5,
+        prefill: { total: 100, cache: 10, processed: 140, time_ms: 900, estimated: true },
+      }),
+    ).toEqual({
+      phase: 'prefill',
+      since_ms: 5,
+      ahead: null,
+      prefill: { total: 100, cache: 10, processed: 100, time_ms: 900, estimated: true },
+      tool: null,
+    });
+  });
+
+  it('reads a queue place and a running tool, label falling back to the name', () => {
+    expect(parseLetibotProgress({ phase: 'queued', ahead: 2 })?.ahead).toBe(2);
+    expect(parseLetibotProgress({ phase: 'tool', tool: { name: 'bash' } })?.tool).toEqual({
+      name: 'bash',
+      label: 'bash',
+    });
   });
 });

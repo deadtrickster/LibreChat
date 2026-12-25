@@ -12,6 +12,8 @@ import type {
   LetibotModelOption,
   LetibotModelWhen,
   LetibotPriority,
+  LetibotProgress,
+  LetibotProgressPhase,
   LetibotSessionState,
   LetibotStatusResponse,
 } from 'librechat-data-provider';
@@ -234,6 +236,46 @@ export function parseLetibotStatus(data: unknown): LetibotStatusResponse {
     ctx: ctxRow,
     turn_id: present(row.turn_id) ? row.turn_id.trim() : null,
     priority: parseLetibotPriority(row.priority),
+    progress: parseLetibotProgress(row.progress),
+  };
+}
+
+const PROGRESS_PHASES: readonly LetibotProgressPhase[] = [
+  'queued',
+  'seat',
+  'prefill',
+  'thinking',
+  'tool',
+  'writing',
+];
+
+/** The `progress` row, or null for a head-api that sends none or a phase this fork cannot draw. */
+export function parseLetibotProgress(value: unknown): LetibotProgress | null {
+  const row = rowOf(value);
+  const phase = PROGRESS_PHASES.find((word) => word === row.phase);
+  if (phase == null) {
+    return null;
+  }
+  const prefillRow = row.prefill == null ? null : rowOf(row.prefill);
+  const total = prefillRow ? count(prefillRow.total) : undefined;
+  const prefill =
+    prefillRow != null && total != null && total > 0
+      ? {
+          total,
+          cache: count(prefillRow.cache) ?? 0,
+          processed: Math.min(count(prefillRow.processed) ?? 0, total),
+          time_ms: count(prefillRow.time_ms) ?? 0,
+          estimated: prefillRow.estimated === true,
+        }
+      : null;
+  const toolRow = row.tool == null ? null : rowOf(row.tool);
+  const toolName = toolRow ? text(toolRow.name) : '';
+  return {
+    phase,
+    since_ms: count(row.since_ms) ?? null,
+    ahead: count(row.ahead) ?? null,
+    prefill,
+    tool: toolName !== '' ? { name: toolName, label: text(toolRow?.label) || toolName } : null,
   };
 }
 
