@@ -290,7 +290,7 @@ test('notes the harness put in a recovered turn are quiet lines, and its tool fe
       await expect(body.locator('[data-note="true"]')).toHaveCount(2, { timeout: 30_000 });
       await expect(body.getByTestId('tool-call')).toHaveCount(1);
       await shot(page, testInfo, `notes-1440x900-${theme}`, body);
-      await body.locator('[data-note="true"] summary').click();
+      await body.locator('[data-note="true"] summary').last().click();
       await expect(body.getByTestId('notice-body')).toContainText(QUOTE);
       await shot(page, testInfo, `notes-open-1440x900-${theme}`, body);
     }
