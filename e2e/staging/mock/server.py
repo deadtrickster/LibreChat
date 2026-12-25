@@ -1676,6 +1676,36 @@ def mixed_turn_chunks(model):
     yield wrap({}, "stop")
 
 
+# A live reply with the harness's notes written into its text (`e2e-live-notes`), as a session
+# relays them: a monitor finding full of paths, a relayed room line with its quote, an aside.
+LIVE_NOTES_SPILL = "/home/alex/.cache/letibot/gc/box1.home.example/s-1797541287947235456/tmp/spill"
+LIVE_NOTES_TEXT = (
+    "Nothing pending.\n\n"
+    f"[monitor] beyond the ask: wrote {LIVE_NOTES_SPILL}/touch-image-test.js outside the worktree; "
+    f"added a skip to {LIVE_NOTES_SPILL}/touch-image-area.js; added a skip to "
+    f"{LIVE_NOTES_SPILL}/old-layout-test.js, and 3 more\n\n"
+    "#7471 [host] from letibot@box1 (external) to all, evidence 535414944, announce\n"
+    "> \u201cstack 10 (535414944) deployed fleet-wide, head-api restarted. Seats: reconnect /mcp. "
+    "TUI user-story fixes, head-api `held` + board answer route.\u201d\n\n"
+    "[meanwhile] cc@box2 finished the reflow gate: 114 passed\n\n"
+    "Nothing pending.\n"
+)
+
+
+def live_notes_chunks(model):
+    cid = "chatcmpl-" + uuid.uuid4().hex[:12]
+    created = int(time.time())
+
+    def wrap(delta, finish=None):
+        return {"id": cid, "object": "chat.completion.chunk", "created": created, "model": model,
+                "choices": [{"index": 0, "delta": delta, "finish_reason": finish}]}
+
+    yield wrap({"role": "assistant", "content": ""})
+    for piece in chunk_text(LIVE_NOTES_TEXT):
+        yield wrap({"content": piece})
+    yield wrap({}, "stop")
+
+
 # ---------------------------------------------------------------- failing models
 
 # What a provider in trouble answers, by HTTP status. `/broke/v1` serves a model named
@@ -4642,6 +4672,9 @@ class Handler(BaseHTTPRequestHandler):
                 if body.get("stream"):
                     record_media(model, mixed_turn_content())
                     return self.stream(mixed_turn_chunks(model))
+            if path.startswith("/head") and "e2e-live-notes" in last_user_text(body.get("messages")):
+                if body.get("stream"):
+                    return self.stream(live_notes_chunks(model))
             if path.startswith("/head") and "e2e-web-run" in last_user_text(body.get("messages")):
                 if body.get("stream"):
                     return self.stream(web_run_chunks(model))
