@@ -13,6 +13,21 @@ import { resolveProviderIcon } from '~/hooks/Endpoint/useProviderIcon';
 import { createEndpointIcon } from '~/hooks/Endpoint/useEndpoints';
 import { Endpoint, SelectedValues } from '~/common';
 import { getSpecAgentAvatarURL } from '~/utils';
+import { projectHandle } from '~/data-provider/Letibot/projects';
+
+/** The letibot endpoint and each session model's project: a search matches `project/title@box`. */
+export type ModelProjects = { endpoint: string; byModel: Record<string, string> };
+
+/** A model's name as search matches it: its project handle on the letibot endpoint. */
+export function searchableModelName(
+  endpoint: string | undefined,
+  model: string,
+  projects?: ModelProjects,
+): string {
+  return projects != null && endpoint === projects.endpoint
+    ? projectHandle(model, projects.byModel[model])
+    : model;
+}
 
 export function filterItems<
   T extends {
@@ -30,6 +45,7 @@ export function filterItems<
   agentsMap: TAgentsMap | undefined,
   assistantsMap: TAssistantsMap | undefined,
   localize?: ReturnType<typeof useLocalize>,
+  projects?: ModelProjects,
 ): T[] | null {
   const searchTermLower = searchValue.trim().toLowerCase();
   if (!searchTermLower) {
@@ -58,7 +74,11 @@ export function filterItems<
 
     if (item.models && item.models.length > 0) {
       return item.models.some((modelId) => {
-        if (modelId.name.toLowerCase().includes(searchTermLower)) {
+        if (
+          searchableModelName(item.value, modelId.name, projects)
+            .toLowerCase()
+            .includes(searchTermLower)
+        ) {
           return true;
         }
 
