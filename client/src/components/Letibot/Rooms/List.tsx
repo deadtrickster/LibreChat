@@ -120,7 +120,7 @@ function SeatRow({
   const localize = useLocalize();
   /* A seat that cannot act says why on its second line; one that can says what it is doing. */
   const chip = capabilityChip(seat, Date.now());
-  const sentence = chip?.tone === warn ? capabilitySentence(seat) : ;
+  const sentence = chip?.tone === 'warn' ? capabilitySentence(seat) : '';
   const seen = seatDetail(seat);
   /* A seat named by its session title has nothing more to say under it. */
   const detail = sentence || (seen === title ? '' : seen);

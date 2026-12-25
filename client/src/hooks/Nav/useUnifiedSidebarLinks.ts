@@ -142,18 +142,18 @@ export default function useUnifiedSidebarLinks() {
   const { data: library } = useLibraryEnabledQuery(!!user);
   const links = useMemo(() => {
     const libraryLink: NavLink = {
-      title: com_library_title,
-      label: ,
+      title: 'com_library_title',
+      label: '',
       icon: BookOpen,
-      id: library,
-      onClick: () => navigate(/library),
+      id: 'library',
+      onClick: () => navigate('/library'),
     };
     /* Artifacts across chats sit next to the chats themselves. */
     const artifactsLink: NavLink = {
-      title: com_ui_artifacts,
-      label: ,
+      title: 'com_ui_artifacts',
+      label: '',
       icon: Shapes,
-      id: artifacts-gallery,
+      id: 'artifacts-gallery',
       Component: ArtifactsGalleryPanel,
     };
     const withArtifacts = [baseLinks[0], artifactsLink, ...baseLinks.slice(1)];

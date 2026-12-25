@@ -100,7 +100,7 @@ const addTitle = async (
     const ownWords = isLowContentMessage(text) ? firstWordsTitle(text) : '';
     if (!modelTitles) {
       titlePromise = Promise.resolve(null);
-    } else if (ownWords !== ) {
+    } else if (ownWords !== '') {
       titlePromise = Promise.resolve(ownWords);
     } else if (client && typeof client.titleConvo === 'function') {
       titlePromise = raceWithTimeout(
