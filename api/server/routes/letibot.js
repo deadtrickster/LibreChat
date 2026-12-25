@@ -41,6 +41,8 @@ const {
   startLetibotSession,
   fetchLetibotProjects,
   fetchLetibotProject,
+  checkLetibotFolder,
+  saveLetibotProject,
   answerLetibotCard,
   interruptLetibotSession,
   recoverLetibotReply,
@@ -1065,8 +1067,9 @@ router.get('/sessions', requireJwtAuth, configMiddleware, async (req, res) => {
 });
 
 /**
- * Open a new session in a folder on a host. head-api answers 201 with the live row; its refusals
- * (`unknown_folder`, `unknown_host`, `start_failed`, `not_owner`) pass through by code.
+ * Open a new session in a folder on a host, or in a registered project. head-api answers 201 with
+ * the live row; its refusals (`unknown_project`, `no_folder_on_host`, `unknown_folder`,
+ * `unknown_host`, `start_failed`, `not_owner`) pass through by code.
  */
 router.post('/sessions', requireJwtAuth, configMiddleware, async (req, res) => {
   const body = req.body ?? {};
@@ -1075,6 +1078,7 @@ router.post('/sessions', requireJwtAuth, configMiddleware, async (req, res) => {
     userId: req.user.id,
     endpoint: typeof body.endpoint === 'string' ? body.endpoint.trim() : '',
     folder: body.folder,
+    project: body.project,
     host: body.host,
     model: body.model,
     mode: body.mode,
@@ -1594,6 +1598,34 @@ router.get('/projects/:name', requireJwtAuth, configMiddleware, async (req, res)
     name: req.params.name,
   });
   return result.ok ? res.json({ project: result.project }) : codedFailure(res, result);
+});
+
+/*
+ * Owner-only like the reads above: whether a folder exists on a box (and which project holds it),
+ * and a new registry row. head-api's codes pass through under their own status.
+ */
+router.post('/folders/check', requireJwtAuth, configMiddleware, async (req, res) => {
+  const body = req.body ?? {};
+  const result = await checkLetibotFolder(letibotDeps(), {
+    ...roomRequest(req),
+    host: body.host,
+    folder: body.folder,
+  });
+  return result.ok ? res.json({ check: result.check }) : codedFailure(res, result);
+});
+
+router.put('/projects/:name', requireJwtAuth, configMiddleware, async (req, res) => {
+  const body = req.body ?? {};
+  const result = await saveLetibotProject(letibotDeps(), {
+    ...roomRequest(req),
+    name: req.params.name,
+    folders: body.folders,
+    prefer: body.prefer,
+    model: body.model,
+    mode: body.mode,
+    engine: body.engine,
+  });
+  return result.ok ? res.status(201).json({ project: result.project }) : codedFailure(res, result);
 });
 
 /*
