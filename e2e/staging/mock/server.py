@@ -1602,7 +1602,7 @@ OPERATOR_SPILL = "/home/alex/.cache/letibot/gc/box1.home.example/s-1797541287947
 OPERATOR_SEAT = "mac-build-with-claude-de"
 OPERATOR_JOIN = (
     f"#7468 [project/42ce9f1aae08] from {OPERATOR_SEAT}@box2 (external) to all\n"
-    f"> {OPERATOR_SEAT} (box2/cc-e90320f4-b550-4aa0-aa11-1f2e3d4c5b6a) joined the room"
+    f"> {OPERATOR_SEAT} (box2/cc-e90320f4-b550-4aa0-aa11-1c2673df88e8) (letibot, idle) joined the room"
 )
 
 
@@ -1614,6 +1614,11 @@ def operator_announce(seq, stack, sha):
 
 
 OPERATOR_SCREEN_REPLY = "\n\n".join([
+    "**Branch**",
+    "- `ik/touch-scroll` tip `9e31cec0bd4bc5aed7d2a38a622499736b3df687`, cut from `ik/ux-polish` "
+    "c8b90e9 so it carries `ik/text-edit`, header hide, UX commits, and this fix.\n"
+    "- Go tests/vet green; added gesture regression test; updated `docs/viewer.md` and "
+    "`scripts/smoke-viewer.mjs`.",
     "[restart] The daemon restarted (down 1s). Nothing was running.",
     OPERATOR_JOIN,
     OPERATOR_JOIN,

@@ -194,7 +194,7 @@ test('room deliveries and monitor notes are labelled muted lines in a recovered 
       await expect(notes).toHaveCount(4, { timeout: 30_000 });
       const monitor = notes.nth(0);
       await expect(monitor.getByTestId('notice-chip')).toHaveText('monitor');
-      await expect(monitor.getByTestId('notice-icon-note')).toBeVisible();
+      await expect(monitor.getByTestId('notice-chip')).toBeVisible();
       await expect(monitor).toContainText('wrote …/spill/touch-image-test.js outside the worktree');
       await expect(monitor).toContainText('…/spill/old-layout-test.js, and 3 more');
       await expect(monitor).not.toContainText('[monitor]');

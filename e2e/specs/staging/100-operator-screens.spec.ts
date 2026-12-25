@@ -28,6 +28,8 @@ const VIEWPORTS = [
   { width: 900, height: 1000 },
 ] as const;
 const THEMES = ['light', 'dark'] as const;
+/* The operator's Mac screen of the same chat. */
+const DESKTOP = { width: 2560, height: 1600 } as const;
 
 async function shot(page: Page, testInfo: TestInfo, name: string) {
   await page.screenshot({ path: testInfo.outputPath(`${name}.png`) });
@@ -107,7 +109,7 @@ test('a reply of background turns folds to one line and opens to tight rows', as
     await page.waitForURL(/\/c\/(?!new)[^/?#]+/, { timeout: 60_000 });
     const id = conversationId(page);
     await waitForAnswer(alex, id, 'Nothing pending.');
-    for (const viewport of VIEWPORTS) {
+    for (const viewport of [...VIEWPORTS, DESKTOP]) {
       await page.setViewportSize(viewport);
       for (const theme of THEMES) {
         await page.goto(`/c/${id}`);
@@ -121,6 +123,8 @@ test('a reply of background turns folds to one line and opens to tight rows', as
         await expect(summary).toContainText('monitor');
         await expect(body).not.toContainText('Standing by.');
         await expect(body).not.toContainText('[restart]');
+        // The real answer before the run stays prose; the run after it is one line.
+        await expect(body).toContainText('Go tests/vet green');
         const vp = `${viewport.width}x${viewport.height}`;
         await shot(page, testInfo, `operator-chat-folded-${vp}-${theme}`);
         await summary.click();
@@ -129,7 +133,9 @@ test('a reply of background turns folds to one line and opens to tight rows', as
         await expect(group).not.toContainText('cc-e90320f4');
         await expect(group.getByTestId('notice-room').first()).toHaveText('#letibot');
         // A join line names its sender itself; the announces carry theirs as a short handle.
-        await expect(group).toContainText('mac-build-with-claude-de joined the room');
+        await expect(group).toContainText(
+          'mac-build-with-claude-de (letibot, idle) joined the room',
+        );
         await expect(group.getByTestId('notice-from').first()).toHaveText('letibot');
         await expect(group.getByTestId('background-reply')).toHaveCount(4);
         await shot(page, testInfo, `operator-chat-open-${vp}-${theme}`);

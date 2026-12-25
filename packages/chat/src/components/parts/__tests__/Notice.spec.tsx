@@ -238,7 +238,7 @@ it('a delivered message shows its first line and opens to the rest', () => {
   expect(screen.getByTestId('notice-body')).toHaveTextContent('> the quoted body');
 });
 
-it('a room note names its room and short sender, the kind only to a screen reader, folded to one line', () => {
+it('a room note names its room and short sender, the kind as a word, no pill, folded to one line', () => {
   render(
     <Notice
       level="info"
@@ -250,9 +250,9 @@ it('a room note names its room and short sender, the kind only to a screen reade
   );
   const note = screen.getByTestId('notice');
   expect(note.tagName).toBe('DETAILS');
-  expect(screen.getByTestId('notice-icon-note')).toBeInTheDocument();
+  expect(screen.queryByTestId('notice-icon-note')).toBeNull();
   expect(screen.getByTestId('notice-chip')).toHaveTextContent('room');
-  expect(screen.getByTestId('notice-chip')).toHaveClass('sr-only');
+  expect(screen.getByTestId('notice-chip')).toBeVisible();
   expect(screen.getByTestId('notice-room')).toHaveTextContent('#host');
   expect(screen.getByTestId('notice-from')).toHaveTextContent(/^letibot$/);
   expect(screen.getByTestId('notice-from')).toHaveAttribute('title', 'letibot@staging');
@@ -281,7 +281,7 @@ it('a long note folds to one shortened line and opens to its text drawn by the h
   expect(screen.getByTestId('drawn')).toHaveTextContent(String(long.length));
 });
 
-it('a daemon line wears its tag as an icon, not as a word on screen', () => {
+it('a daemon line names its tag as the kind word', () => {
   render(
     <Notice
       level="info"
@@ -294,6 +294,6 @@ it('a daemon line wears its tag as an icon, not as a word on screen', () => {
   const note = screen.getByTestId('notice');
   expect(note).toHaveAttribute('data-tag', 'restart');
   expect(screen.queryByTestId('notice-tag')).toBeNull();
-  expect(screen.getByTestId('notice-chip')).toHaveClass('sr-only');
+  expect(screen.getByTestId('notice-chip')).toHaveTextContent('restart');
   expect(screen.getByTestId('notice-text')).toHaveTextContent('The daemon restarted');
 });

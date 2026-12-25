@@ -199,6 +199,7 @@
   --color-series-1: rgb(var(--series-1));
   --color-series-2: rgb(var(--series-2));
   --color-series-3: rgb(var(--series-3));
+  --color-note-kind: rgb(var(--note-kind));
   --color-series-4: rgb(var(--series-4));
   --color-series-5: rgb(var(--series-5));
   --color-series-6: rgb(var(--series-6));
