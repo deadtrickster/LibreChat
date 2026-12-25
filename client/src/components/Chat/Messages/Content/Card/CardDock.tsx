@@ -145,7 +145,7 @@ function RememberedLine({
       data-testid="card-remembered"
       data-scope={notice.scope}
       data-undo={undo}
-      className="border-border-medium bg-surface-secondary text-text-primary mx-4 mb-2 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 rounded-2xl border px-3 py-1.5 text-xs shadow-sm"
+      className="border-border-medium bg-surface-secondary text-text-primary mb-2 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 rounded-2xl border px-3 py-1.5 text-xs shadow-sm"
     >
       <span data-testid="card-remembered-text" className="min-w-0 flex-1 break-words">
         {text}
@@ -491,7 +491,7 @@ export default function CardDock({
           data-testid="card-dock"
           data-collapsed="true"
           data-count={cards.length}
-          className="mx-4 mb-2"
+          className="mb-2"
         >
           <button
             type="button"
@@ -526,7 +526,7 @@ export default function CardDock({
           data-testid="card-pill"
           aria-label={localize('com_ui_card_show_cards', { cards: pillLabel(cards.length) })}
           onClick={show}
-          className="border-border-medium bg-surface-secondary text-text-primary hover:bg-surface-tertiary mx-4 mb-2 inline-flex min-h-10 items-center gap-1.5 self-start rounded-full border px-3 py-1 text-xs font-medium shadow-sm md:min-h-0"
+          className="border-border-medium bg-surface-secondary text-text-primary hover:bg-surface-tertiary mb-2 inline-flex min-h-10 items-center gap-1.5 self-start rounded-full border px-3 py-1 text-xs font-medium shadow-sm md:min-h-0"
         >
           <span
             className="bg-status-warning inline-block h-2 w-2 rounded-full"
@@ -669,7 +669,7 @@ export default function CardDock({
           }
         }}
         style={maxHeight == null ? undefined : { maxHeight }}
-        className="border-border-medium bg-surface-secondary focus-visible:ring-text-primary mx-4 mb-2 flex flex-col overflow-hidden rounded-2xl border p-3 shadow-sm outline-hidden focus-visible:ring-2"
+        className="border-border-medium bg-surface-secondary focus-visible:ring-text-primary mb-2 flex flex-col overflow-hidden rounded-2xl border p-3 shadow-sm outline-hidden focus-visible:ring-2"
       >
         <CardView
           placement="pinned"
