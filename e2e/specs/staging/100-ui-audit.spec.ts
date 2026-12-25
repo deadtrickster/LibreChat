@@ -308,15 +308,30 @@ async function openPanel(page: Page, id: string, label: string) {
 }
 
 const projectsPanel = (page: Page) => page.getByTestId('letibot-projects-panel');
+const projectSessions = (page: Page) => page.getByTestId('letibot-project-sessions');
 
 async function openStroppy(page: Page) {
-  await openPanel(page, 'letibot-projects', 'Projects');
-  await page
-    .locator('[data-testid="letibot-project-row"][data-project="stroppy"]')
-    .getByRole('button')
-    .first()
-    .click();
-  await expect(projectsPanel(page).getByTestId('letibot-project-sessions')).toBeVisible();
+  /* openPanel toggles: with the list up from the step before, it closed the panel and the row's
+   * click waited 15 s for nothing (the `projects-page` step, at every width). */
+  if (
+    !(await projectsPanel(page)
+      .isVisible()
+      .catch(() => false))
+  ) {
+    await openPanel(page, 'letibot-projects', 'Projects');
+  }
+  if (
+    !(await projectSessions(page)
+      .isVisible()
+      .catch(() => false))
+  ) {
+    await page
+      .locator('[data-testid="letibot-project-row"][data-project="stroppy"]')
+      .getByRole('button')
+      .first()
+      .click();
+  }
+  await expect(projectSessions(page)).toBeVisible();
   return projectsPanel(page);
 }
 
