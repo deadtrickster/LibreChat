@@ -76,6 +76,9 @@ const NOTE_CHIP: Readonly<Record<string, string>> = {
   transcript_note: 'com_ui_note',
 };
 
+/** The tag a harness line opens with, which its chip already says. */
+const OWN_TAG = /^\[(?:monitor|meanwhile)\]\s*/;
+
 /** Past this many characters a one-line note folds to two lines. */
 const LONG_NOTE_CHARS = 160;
 
@@ -94,7 +97,8 @@ function TranscriptNote({
 }) {
   const localize = useLocalize();
   const cut = text.indexOf('\n');
-  const head = cut < 0 ? text : text.slice(0, cut);
+  /* The chip names the kind, so the `[monitor]` tag the line opened with is not said twice. */
+  const head = (cut < 0 ? text : text.slice(0, cut)).replace(OWN_TAG, '');
   const rest = cut < 0 ? '' : text.slice(cut + 1).trim();
   const chip = (
     <span

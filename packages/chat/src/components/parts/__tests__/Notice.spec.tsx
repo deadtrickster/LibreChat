@@ -212,7 +212,9 @@ describe('a note the harness put in the session', () => {
     expect(note).toHaveAttribute('role', 'note');
     expect(note).toHaveAttribute('data-kind', kind);
     expect(screen.getByTestId('notice-chip')).toHaveTextContent(chip);
-    expect(note).toHaveTextContent(MONITOR);
+    // The chip says the kind, so the line's own `[monitor]` tag is not repeated.
+    expect(note).toHaveTextContent(MONITOR.replace('[monitor] ', ''));
+    expect(note).not.toHaveTextContent('[monitor]');
     expect(screen.queryByTestId('notice-icon')).toBeNull();
   });
 

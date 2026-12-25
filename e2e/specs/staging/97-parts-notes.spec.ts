@@ -249,7 +249,7 @@ test('notes the harness put in a recovered turn are quiet lines, and its tool fe
 
     const notes = answer.locator('[data-testid="notice"][data-note="true"]');
     await expect(notes).toHaveCount(2);
-    await expect(notes.nth(0)).toContainText(MONITOR);
+    await expect(notes.nth(0)).toContainText(MONITOR.replace('[monitor] ', ''));
     await expect(notes.nth(0).getByTestId('notice-chip')).toHaveText('note');
     await expect(notes.nth(1).locator('summary')).toContainText(
       '#7448 [host] from letibot@staging',
