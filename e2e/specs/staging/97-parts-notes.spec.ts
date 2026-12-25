@@ -261,6 +261,9 @@ test('notes the harness put in a recovered turn are quiet lines, and its tool fe
     // The button, not a reload: the answer it brings back is drawn at once, fences mapped.
     await recovery.getByRole('button', { name: 'Load the reply' }).click();
     const answer = messageBodies(page).last();
+    // The notes and the no-op reply after them are one folded run: open it to read them.
+    await expect(answer.getByTestId('background-summary')).toBeVisible({ timeout: 30_000 });
+    await openBackground(answer);
     await expect(answer).toContainText('Standing by.', { timeout: 30_000 });
     await expect(answer).not.toContainText('```letibot');
     await expect(answer).not.toContainText('"version"');
@@ -282,6 +285,7 @@ test('notes the harness put in a recovered turn are quiet lines, and its tool fe
       await page.evaluate((t) => localStorage.setItem('color-theme', t), theme);
       await page.reload();
       const body = messageBodies(page).last();
+      await expect(body.getByTestId('background-summary')).toBeVisible({ timeout: 30_000 });
       await openBackground(body);
       await expect(body.locator('[data-note="true"]')).toHaveCount(2, { timeout: 30_000 });
       await expect(body.getByTestId('tool-call')).toHaveCount(1);
