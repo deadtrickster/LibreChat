@@ -1502,7 +1502,11 @@ async function readSessionControls(page: Page, named: string) {
     'aria-label',
     'Session',
   );
-  await expect(selector, 'it shows the session handle').toContainText(TOOL);
+  /* A phone header names the session by its title; the box stays in the tooltip. */
+  const phone = (page.viewportSize()?.width ?? 1024) < 768;
+  await expect(selector, 'it shows the session handle').toContainText(
+    phone ? TOOL.split('@')[0] : TOOL,
+  );
   await expect(title, 'a renamed chat keeps its own title').toHaveText('tool payload e2e');
 
   const modelChip = page.getByTestId('letibot-model-chip');
