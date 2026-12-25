@@ -1,7 +1,7 @@
 /**
  * What the mock's head-api holds during a shot round: a waiting board card, a provider notice,
  * room lines with a pinned announcement, seats and their boards, sessions and projects. Spec 89
- * shoots them in one letibot session; spec 100 shoots them as the panels around it.
+ * shoots them in one letibot session; spec 104 shoots them as the panels around it.
  */
 export const SEED_SEAT = 'e2e-session@staging';
 
