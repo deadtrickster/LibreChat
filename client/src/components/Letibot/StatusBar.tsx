@@ -1,3 +1,4 @@
+import { useAtomValue } from 'jotai';
 import { Progress, cn } from '@librechat/client';
 import {
   LETIBOT_ENDPOINT,
@@ -10,6 +11,7 @@ import type { TranslationKeys } from '~/hooks';
 import { useLetibotStatusQuery } from '~/data-provider/Letibot/session';
 import useDrawerViewport from '~/hooks/Nav/useDrawerViewport';
 import { useLocalize } from '~/hooks';
+import { letibotPinnedNoticeAtom } from './state';
 
 /** The share of the window at which the bar turns amber, then red. The last few percent is where a
  *  turn stops fitting, so the colour warns about the next message rather than the last one. */
@@ -65,6 +67,7 @@ export default function LetibotStatusBar({
   const enabled = active && endpoint === LETIBOT_ENDPOINT && model != null && model !== '';
   const status = useLetibotStatusQuery(endpoint ?? '', model ?? '', enabled);
   const data = status.data;
+  const pinned = useAtomValue(letibotPinnedNoticeAtom);
 
   if (!enabled || data == null) {
     return null;
@@ -94,7 +97,9 @@ export default function LetibotStatusBar({
       context = `${used} / ${total} ${localize('com_ui_letibot_ctx')}`;
     }
   }
-  const notice = letibotNoticeLine(data.notice);
+  /* The pinned notice above already says it; the bar repeats a notice only once that one is gone. */
+  const line = letibotNoticeLine(data.notice);
+  const notice = line === pinned ? '' : line;
 
   return (
     <div
