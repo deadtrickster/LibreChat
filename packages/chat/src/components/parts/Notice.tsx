@@ -1,4 +1,13 @@
-import { AlertTriangle, Info, X, XCircle } from 'lucide-react';
+import { useState } from 'react';
+import {
+  Activity,
+  AlertTriangle,
+  Info,
+  MessagesSquare,
+  StickyNote,
+  X,
+  XCircle,
+} from 'lucide-react';
 import { Alert, Button, cn, useLocalize } from '@librechat/client';
 import type { NoticeLevel, NoticePayload } from 'librechat-data-provider';
 import type { ReactElement, ReactNode } from 'react';
@@ -42,6 +51,10 @@ export type NoticeProps = {
   label?: string;
   /** The note's text as written, for its tooltip, when `text` is a shortened copy of it. */
   fullText?: string;
+  /** A harness note's folded one-line preview, when the host shortens it (long paths). */
+  shortText?: string;
+  /** How a harness note's open text is drawn, when the host has richer pieces (tappable paths). */
+  renderText?: (text: string) => ReactNode;
   /** What "now" is, so a host with a clock can keep a relative time true without remounting. */
   now?: number;
   placement: NoticePlacement;
@@ -82,36 +95,81 @@ export function isTranscriptNote(kind?: string): boolean {
   return kind != null && Object.prototype.hasOwnProperty.call(NOTE_CHIP, kind);
 }
 
+const NOTE_ICON: Readonly<Record<string, typeof Info>> = {
+  monitor: Activity,
+  room: MessagesSquare,
+  meanwhile: MessagesSquare,
+  transcript_note: StickyNote,
+};
+
+/** A line longer than this may not fit one row, so it folds behind a disclosure. */
+const NOTE_FOLD_CHARS = 80;
+
+const NOTE_CHIP_CLASS =
+  'border-border-medium text-text-secondary text-2xs shrink-0 rounded-full border px-1.5 py-px leading-4';
+
+/** `#host · alex@box1` as two chips, a room and a sender; any other label is one chip. */
+function labelChips(label: string | undefined): { testId: string; text: string }[] {
+  if (!label) {
+    return [];
+  }
+  const cut = label.indexOf(' · ');
+  if (label.startsWith('#') && cut > 0) {
+    return [
+      { testId: 'notice-room', text: label.slice(0, cut) },
+      { testId: 'notice-from', text: label.slice(cut + 3) },
+    ];
+  }
+  return [{ testId: 'notice-tag', text: label }];
+}
+
 function TranscriptNote({
   kind,
   text,
   label,
   fullText,
+  shortText,
+  renderText,
   className,
 }: {
   kind: string;
   text: string;
   label?: string;
   fullText?: string;
+  shortText?: string;
+  renderText?: (text: string) => ReactNode;
   className: string;
 }) {
   const localize = useLocalize();
+  const [open, setOpen] = useState(false);
   const cut = text.indexOf('\n');
   const head = cut < 0 ? text : text.slice(0, cut);
   const rest = cut < 0 ? '' : text.slice(cut + 1).trim();
-  const chip = (
-    <span
-      className="border-border-medium text-text-secondary text-2xs shrink-0 rounded-full border px-1.5 py-px leading-4"
-      data-testid="notice-chip"
-    >
-      {localize(NOTE_CHIP[kind])}
-    </span>
+  const preview = (shortText ?? text).split('\n')[0];
+  const draw = (value: string): ReactNode => (renderText ? renderText(value) : value);
+  const Icon = NOTE_ICON[kind] ?? StickyNote;
+  const chips = (
+    <>
+      <Icon
+        aria-hidden="true"
+        className="size-3.5 shrink-0 self-center"
+        data-testid="notice-icon-note"
+      />
+      <span className={NOTE_CHIP_CLASS} data-testid="notice-chip">
+        {localize(NOTE_CHIP[kind])}
+      </span>
+      {labelChips(label).map((chip) => (
+        <span
+          key={chip.testId}
+          className={cn(NOTE_CHIP_CLASS, 'max-w-[40%] truncate')}
+          title={chip.text}
+          data-testid={chip.testId}
+        >
+          {chip.text}
+        </span>
+      ))}
+    </>
   );
-  const source = label ? (
-    <span className="max-w-[45%] min-w-0 font-medium break-words" data-testid="notice-label">
-      {label}
-    </span>
-  ) : null;
   const attrs = {
     role: 'note',
     'data-testid': 'notice',
@@ -119,35 +177,48 @@ function TranscriptNote({
     'data-placement': 'inline',
     'data-kind': kind,
     'data-note': 'true',
+    ...(label ? { 'data-label': label } : {}),
     ...(fullText && fullText !== text ? { title: fullText } : {}),
   };
   const line = 'not-prose text-text-secondary my-1 w-full min-w-0 text-xs';
-  // A delivered message keeps one line; its body opens on demand, so a digest stays compact.
-  if (rest === '') {
+  if (rest === '' && head.length <= NOTE_FOLD_CHARS) {
     return (
-      <div {...attrs} className={cn(line, 'flex items-baseline gap-2', className)}>
-        {chip}
-        {source}
-        <span className="min-w-0 break-words">{head}</span>
+      <div {...attrs} className={cn(line, 'flex items-baseline gap-1.5', className)}>
+        {chips}
+        <span className="min-w-0 break-words" data-testid="notice-text">
+          {draw(head)}
+        </span>
       </div>
     );
   }
+  // Folded, the note is one line; open, it reads whole, its paths shortened until tapped.
   return (
-    <details {...attrs} className={cn(line, 'group/note', className)}>
-      <summary className="flex cursor-pointer list-none items-baseline gap-2 [&::-webkit-details-marker]:hidden">
-        {chip}
-        {source}
-        <span className="min-w-0 flex-1 break-words">{head}</span>
+    <details
+      {...attrs}
+      open={open}
+      onToggle={(event) => setOpen((event.currentTarget as HTMLDetailsElement).open)}
+      className={cn(line, 'group/note', className)}
+    >
+      <summary className="flex cursor-pointer list-none items-baseline gap-1.5 [&::-webkit-details-marker]:hidden">
+        {chips}
+        <span
+          className={cn('min-w-0 flex-1', open ? 'break-words' : 'truncate')}
+          data-testid="notice-text"
+        >
+          {open ? draw(head) : preview}
+        </span>
         <span aria-hidden="true" className="shrink-0 group-open/note:rotate-90">
           ›
         </span>
       </summary>
-      <div
-        className="border-border-light ms-2 mt-1 border-s ps-2 break-words whitespace-pre-wrap"
-        data-testid="notice-body"
-      >
-        {rest}
-      </div>
+      {rest !== '' && (
+        <div
+          className="border-border-light ms-2 mt-1 border-s ps-2 break-words whitespace-pre-wrap"
+          data-testid="notice-body"
+        >
+          {draw(rest)}
+        </div>
+      )}
     </details>
   );
 }
@@ -160,6 +231,8 @@ export function Notice({
   model,
   label,
   fullText,
+  shortText,
+  renderText,
   now = Date.now(),
   placement,
   actions = [],
@@ -272,6 +345,8 @@ export function Notice({
         text={text}
         label={label}
         fullText={fullText}
+        shortText={shortText}
+        renderText={renderText}
         className={className}
       />
     );

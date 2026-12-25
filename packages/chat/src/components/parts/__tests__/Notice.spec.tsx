@@ -236,7 +236,7 @@ it('a delivered message shows its first line and opens to the rest', () => {
   expect(screen.getByTestId('notice-body')).toHaveTextContent('> the quoted body');
 });
 
-it('a room note says where it came from beside its chip, and its body stays one line', () => {
+it('a room note names its room and sender as chips, with an icon, on one line', () => {
   render(
     <Notice
       level="info"
@@ -248,24 +248,31 @@ it('a room note says where it came from beside its chip, and its body stays one 
   );
   const note = screen.getByTestId('notice');
   expect(note.tagName).toBe('DIV');
+  expect(screen.getByTestId('notice-icon-note')).toBeInTheDocument();
   expect(screen.getByTestId('notice-chip')).toHaveTextContent('room');
-  expect(screen.getByTestId('notice-label')).toHaveTextContent('#host · letibot@staging');
-  expect(note).toHaveTextContent('room#host · letibot@stagingstack 10 deployed fleet-wide.');
+  expect(screen.getByTestId('notice-room')).toHaveTextContent('#host');
+  expect(screen.getByTestId('notice-from')).toHaveTextContent('letibot@staging');
+  expect(screen.getByTestId('notice-text')).toHaveTextContent('stack 10 deployed fleet-wide.');
 });
 
-it('a shortened note keeps its text as written in the tooltip', () => {
+it('a long note folds to one shortened line and opens to its text drawn by the host', () => {
+  const long = `beyond the ask: wrote /home/alex/.cache/letibot/gc/box1/s-1/tmp/spill/a.js; added a skip to /home/alex/.cache/letibot/gc/box1/s-1/tmp/spill/b.js`;
   render(
     <Notice
       level="info"
-      text="wrote spill/x.js"
-      fullText="wrote /home/alex/.cache/spill/x.js"
+      text={long}
+      shortText="beyond the ask: wrote …/spill/a.js; added a skip to …/spill/b.js"
+      renderText={(t) => <span data-testid="drawn">{t.length}</span>}
       kind="monitor"
       placement="inline"
     />,
   );
-  expect(screen.getByTestId('notice')).toHaveAttribute(
-    'title',
-    'wrote /home/alex/.cache/spill/x.js',
-  );
-  expect(screen.queryByTestId('notice-label')).toBeNull();
+  const note = screen.getByTestId('notice');
+  expect(note.tagName).toBe('DETAILS');
+  expect(screen.getByTestId('notice-text')).toHaveTextContent('…/spill/a.js');
+  expect(screen.queryByTestId('notice-tag')).toBeNull();
+  fireEvent.click(note.querySelector('summary') as HTMLElement);
+  (note as HTMLDetailsElement).open = true;
+  fireEvent(note, new Event('toggle'));
+  expect(screen.getByTestId('drawn')).toHaveTextContent(String(long.length));
 });
