@@ -95,14 +95,27 @@ async function openAbout(page: Page) {
   await expect(page.getByTestId('about-brand')).toBeVisible();
 }
 
-/** The rail on a wide screen; below the drawer breakpoint the drawer's header carries the mark. */
+/** The rail on a wide screen carries the mark. The phone drawer's header does not: its switcher
+ *  names the panel, and one mark per phone screen is the chat header's. */
 async function openRail(page: Page) {
   const drawer = page.getByTestId('header-open-sidebar-button');
-  if (await drawer.isVisible()) {
+  const inDrawer = await drawer.isVisible();
+  if (inDrawer) {
     await drawer.click();
+    await expect(page.getByTestId('close-sidebar-button')).toBeVisible();
   }
-  await expect(page.getByTestId('nav-brand-mark').filter({ visible: true })).toHaveCount(1);
+  await expect(page.getByTestId('nav-brand-mark').filter({ visible: true })).toHaveCount(
+    inDrawer ? 0 : 1,
+  );
 }
+
+/** The rail's top, or the drawer's header where the drawer replaces the rail. */
+const railTop = (page: Page) =>
+  page
+    .getByTestId('nav-brand-mark')
+    .filter({ visible: true })
+    .locator('..')
+    .or(page.getByTestId('close-sidebar-button').locator('..'));
 
 type Row = {
   id: string;
@@ -138,8 +151,9 @@ const ROWS: Row[] = [
   {
     id: 'brand-rail-top',
     arrange: openRail,
-    surface: (page) => page.getByTestId('nav-brand-mark').filter({ visible: true }).locator('..'),
-    marks: (page) => [page.getByTestId('nav-brand-mark').filter({ visible: true })],
+    surface: railTop,
+    marks: (page, width) =>
+      width > 768 ? [page.getByTestId('nav-brand-mark').filter({ visible: true })] : [],
   },
   {
     id: 'brand-about',

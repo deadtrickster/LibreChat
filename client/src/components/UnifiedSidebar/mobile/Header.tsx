@@ -5,7 +5,6 @@ import { CLOSE_SIDEBAR_ID } from '~/components/Chat/Menus/OpenSidebar';
 import { useShortcutAriaKey } from '~/hooks/useKeyboardShortcuts';
 import { lazyWithRecovery } from '~/lib/assets/lazy';
 import { useLocalize } from '~/hooks';
-import BrandMark from '../BrandMark';
 import Switcher from './Switcher';
 import NewChat from './NewChat';
 
@@ -75,7 +74,6 @@ function Header({
       >
         <Sidebar className="icon-md rtl:-scale-x-100" aria-hidden="true" />
       </Button>
-      <BrandMark className="size-7" />
       <Switcher
         links={links}
         onLeaveInsights={onLeaveInsights}
