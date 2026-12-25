@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useCallback } from 'react';
 import { Skeleton, TooltipAnchor, useMediaQuery } from '@librechat/client';
 import { useQueryClient } from '@tanstack/react-query';
+import { useParams } from 'react-router-dom';
 import {
   LETIBOT_ENDPOINT,
   QueryKeys,
@@ -130,6 +131,9 @@ function ModelSelectorContent() {
   /* A phone header has room for the session title only: the project and box stay in the tooltip
      and the menu. */
   const narrow = useMediaQuery('(max-width: 767px)');
+  const { conversationId: routeId } = useParams();
+  /* A new chat's landing already shows the model's mark; a phone header has one already. */
+  const hideIcon = narrow || routeId == null || routeId === 'new';
   const fullValue = displayValue;
   if (narrow && letibotProjects != null && selectedEndpoint === letibotProjects.endpoint) {
     displayValue = sessionTitle(displayValue);
@@ -147,8 +151,8 @@ function ModelSelectorContent() {
           aria-label={selectorLabel}
           aria-busy={loading || undefined}
         >
-          {/* A phone header has one mark already; the chip's width goes to the model's name. */}
-          {!narrow && selectedIcon && React.isValidElement(selectedIcon) && (
+          {/* One mark per screen: the chip's width goes to the model's name. */}
+          {!hideIcon && selectedIcon && React.isValidElement(selectedIcon) && (
             <div className="flex shrink-0 items-center justify-center overflow-hidden">
               {selectedIcon}
             </div>
