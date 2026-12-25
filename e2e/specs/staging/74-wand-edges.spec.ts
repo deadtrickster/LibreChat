@@ -37,6 +37,7 @@ const TAPS: Record<string, [number, number]> = {
 
 const VIEWPORTS = [
   { name: '390x844', width: 390, height: 844, phone: true },
+  { name: '900x1000', width: 900, height: 1000, phone: false },
   { name: '1440x900', width: 1440, height: 900, phone: false },
 ];
 const THEMES = ['light', 'dark'] as const;
