@@ -768,7 +768,8 @@ const ChatForm = memo(function ChatForm({
       /* Primary composer owns the selection popup so split-view doesn't double it. */
       quote={index === 0 && quotesEnabled && <QuoteButton conversationId={conversationId} />}
       /* A letibot session's latest notice and its waiting cards sit pinned above the prompt, stacked,
-         with the session's own state and context directly above the composer. */
+         with the session's own state and context directly above the composer. All of them keep the
+         message column's edges, so the stack reads as one column rather than bars of three widths. */
       dock={
         index === 0 ? (
           <>
@@ -780,14 +781,16 @@ const ChatForm = memo(function ChatForm({
                 model={conversation?.model}
               />
             </MessageColumn>
-            <CardDockHost
-              conversationId={conversationId}
-              endpoint={conversation?.endpoint}
-              model={conversation?.model}
-              agentId={conversation?.agent_id}
-              generationActive={isSubmitting}
-              onFollow={startLetibotFollow}
-            />
+            <MessageColumn>
+              <CardDockHost
+                conversationId={conversationId}
+                endpoint={conversation?.endpoint}
+                model={conversation?.model}
+                agentId={conversation?.agent_id}
+                generationActive={isSubmitting}
+                onFollow={startLetibotFollow}
+              />
+            </MessageColumn>
             <MessageColumn>
               <LetibotStatusBar endpoint={conversation?.endpoint} model={conversation?.model} />
             </MessageColumn>
