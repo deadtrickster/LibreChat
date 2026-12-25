@@ -147,7 +147,8 @@ function ModelSelectorContent() {
           aria-label={selectorLabel}
           aria-busy={loading || undefined}
         >
-          {selectedIcon && React.isValidElement(selectedIcon) && (
+          {/* A phone header has one mark already; the chip's width goes to the model's name. */}
+          {!narrow && selectedIcon && React.isValidElement(selectedIcon) && (
             <div className="flex shrink-0 items-center justify-center overflow-hidden">
               {selectedIcon}
             </div>

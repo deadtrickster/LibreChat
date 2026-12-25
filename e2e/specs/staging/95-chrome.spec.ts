@@ -232,7 +232,8 @@ for (const theme of THEMES) {
     browser,
   }, testInfo) => {
     const s = await login(browser, { width: 390, height: 844 }, theme);
-    await expect(s.page.getByTestId('header-brand-mark')).toBeVisible();
+    // One mark per screen: the phone header carries none, the sidebar button leads home.
+    await expect(s.page.getByTestId('header-brand-mark')).toHaveCount(0);
     await s.page.getByTestId('header-open-sidebar-button').click();
     await s.page.getByTestId('panel-switcher-button').click();
     await s.page.locator('[role^="menuitem"]', { hasText: 'Sessions' }).click();

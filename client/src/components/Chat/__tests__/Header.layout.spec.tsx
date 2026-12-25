@@ -146,7 +146,7 @@ describe('header at a narrow pane', () => {
   it('keeps the model picker readable on a phone and gives the title two lines', () => {
     mockHeaderWidth.current = 375;
     renderHeader();
-    expect(screen.getByTestId('header-model-selector')).toHaveClass('shrink-0', 'max-w-[7rem]');
+    expect(screen.getByTestId('header-model-selector')).toHaveClass('shrink-0', 'max-w-[55%]');
     const title = screen.getByTestId('header-conversation-title');
     expect(title).toHaveClass('min-w-0', 'flex-1', 'line-clamp-2', 'min-w-[4.5rem]');
     expect(title).not.toHaveClass('truncate');
