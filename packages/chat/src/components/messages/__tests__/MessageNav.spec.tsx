@@ -2609,6 +2609,37 @@ it('classifies a DOM-only System row separately from assistant navigation', () =
   expect(buildFallbackEntry(node, 'system')).toMatchObject({ isSystem: true });
 });
 
+describe('MessageNav under the header', () => {
+  const three = () => [
+    buildMessage({ messageId: 'a', text: 'alpha', isCreatedByUser: true }),
+    buildMessage({ messageId: 'b', text: 'bravo' }),
+    buildMessage({ messageId: 'c', text: 'charlie', isCreatedByUser: true }),
+  ];
+  const withAreaHeight = (height: number) =>
+    jest.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(height);
+
+  it('keeps to the band under the header rather than centring on the whole transcript', () => {
+    const area = withAreaHeight(600);
+    const { container } = renderNav(three());
+    const nav = container.querySelector('nav') as HTMLElement;
+    expect(nav).not.toHaveAttribute('data-cramped');
+    expect(nav.className).toContain('top-[calc(3.5rem+var(--card-island-h,0px))]');
+    expect(nav.className).toContain('my-auto');
+    expect(nav.className).not.toContain('top-1/2');
+    expect(nav.className).toContain('md:flex');
+    area.mockRestore();
+  });
+
+  it('is not drawn where the band is shorter than its two ends', () => {
+    const area = withAreaHeight(100);
+    const { container } = renderNav(three());
+    const nav = container.querySelector('nav') as HTMLElement;
+    expect(nav).toHaveAttribute('data-cramped', 'true');
+    expect(nav.className).not.toContain('md:flex');
+    area.mockRestore();
+  });
+});
+
 describe('MessageNav thread resize', () => {
   type ResizeRecord = { contentRect: { width: number; height: number } };
   type Watch = { callback: (records: ResizeRecord[]) => void; targets: Set<Element> };
