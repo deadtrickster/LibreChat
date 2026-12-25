@@ -3135,7 +3135,9 @@ const FEATURES: Feature[] = [
     before: seedAnnouncements,
     arrange: async (page) => {
       await expect(page.locator('[data-banner="announce"]')).toHaveCount(1);
-      await page.getByTestId('letibot-banner-more').click();
+      /* A short screen folds the announcements into the dock's row: its pill unfolds them. */
+      const short = await page.evaluate(() => window.matchMedia('(max-height: 500px)').matches);
+      await page.getByTestId(short ? 'letibot-announce-pill' : 'letibot-banner-more').click();
       await expect(page.locator('[data-banner="announce"]')).toHaveCount(3);
       await fromTop(page);
     },
@@ -3268,6 +3270,7 @@ const FEATURES: Feature[] = [
         sinceMs: 0,
       }),
     arrange: async (page) => {
+      const short = await page.evaluate(() => window.matchMedia('(max-height: 500px)').matches);
       const stored = page.locator('[data-testid="notice"][data-placement="inline"]').last();
       await expect(stored).toBeVisible();
       await expect(pinnedNotice(page)).toBeVisible();
@@ -3286,15 +3289,14 @@ const FEATURES: Feature[] = [
         .poll(
           async () => {
             const [a, b, c] = await edges();
-            return (
-              a != null &&
-              b != null &&
-              c != null &&
-              Math.abs(a[0] - b[0]) <= 1 &&
-              Math.abs(a[0] - c[0]) <= 1 &&
-              Math.abs(a[1] - b[1]) <= 1 &&
-              Math.abs(a[1] - c[1]) <= 1
-            );
+            if (a == null || b == null || c == null) {
+              return false;
+            }
+            /* On a short screen the pinned notice is one item of the dock's row, inside the edges. */
+            const notice = short
+              ? b[0] >= a[0] - 1 && b[1] <= a[1] + 1
+              : Math.abs(a[0] - b[0]) <= 1 && Math.abs(a[1] - b[1]) <= 1;
+            return notice && Math.abs(a[0] - c[0]) <= 1 && Math.abs(a[1] - c[1]) <= 1;
           },
           {
             message: `the three boxes share the message column's edges: ${JSON.stringify(await edges())}`,
