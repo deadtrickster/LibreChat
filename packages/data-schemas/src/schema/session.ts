@@ -6,16 +6,12 @@ const sessionSchema: Schema<ISession> = new Schema({
     type: String,
     required: true,
   },
-  /** The tokens the latest rotations replaced, oldest first, which `findSession` can match briefly. */
-  previousRefreshTokens: {
-    type: [
-      {
-        _id: false,
-        hash: { type: String, required: true },
-        rotatedAt: { type: Date, required: true },
-      },
-    ],
-    default: undefined,
+  /** The token the last rotation replaced: honoured once, for a few seconds, by refresh only. */
+  previousRefreshTokenHash: {
+    type: String,
+  },
+  rotatedAt: {
+    type: Date,
   },
   expiration: {
     type: Date,
