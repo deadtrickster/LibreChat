@@ -131,3 +131,27 @@ describe('getDisplayValue', () => {
     ).toBe('CAD designer');
   });
 });
+
+describe('letibot project handles in search', () => {
+  const letibot: Endpoint = {
+    value: 'letibot',
+    label: 'letibot',
+    hasModels: true,
+    icon: null,
+    models: [{ name: 'sweep@box1' }, { name: 'notes@box2' }],
+  };
+  const projects = { endpoint: 'letibot', byModel: { 'sweep@box1': 'stroppy' } };
+
+  it('finds a session model by its project name', () => {
+    expect(filterItems([letibot], 'stroppy/', undefined, undefined, localize, projects)).toEqual([
+      letibot,
+    ]);
+    expect(filterItems([letibot], 'stroppy/', undefined, undefined, localize)).toEqual([]);
+  });
+
+  it('still finds a model by its own id', () => {
+    expect(filterItems([letibot], 'notes@box2', undefined, undefined, localize, projects)).toEqual([
+      letibot,
+    ]);
+  });
+});
