@@ -3308,13 +3308,18 @@ def head_room_attachments(value):
 
 
 def seed_pictures(pictures):
-    """Seeded lines name pictures by size and colour; each becomes a real PNG in the store."""
+    """Seeded lines name pictures by size and colour, each a real PNG in the store; an entry with
+    `text` is a text file under its name."""
     rows = []
     for at, picture in enumerate(pictures or []):
         w = int(picture.get("w") or 320)
         h = int(picture.get("h") or 240)
         name = picture.get("name") or f"picture-{at}.png"
-        _, row = head_room_put_blob(png(w, h, tuple(picture.get("rgb") or colour_for(name))), name)
+        if isinstance(picture.get("text"), str):
+            # A text file a line carries (a page the browser extension sent), stored as uploaded.
+            _, row = head_room_put_blob(picture["text"].encode(), name)
+        else:
+            _, row = head_room_put_blob(png(w, h, tuple(picture.get("rgb") or colour_for(name))), name)
         rows.append(row)
     return rows
 

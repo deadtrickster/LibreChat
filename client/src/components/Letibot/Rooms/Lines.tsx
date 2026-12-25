@@ -7,6 +7,9 @@ import { useLocalize } from '~/hooks';
 import type { LetibotRoomMessage } from '~/data-provider/Letibot/rooms';
 import RoomMarkdown from './Markdown';
 import RoomPictures from './Pictures';
+import RoomFiles from './Files';
+import { LineMenuButton, LineMenuPanel, Reactions, RefChips, filedRows } from './Marks';
+import type { LineMenuState } from './Marks';
 import { AgentBadge, RoomAvatar } from './Avatar';
 import { wordsWithoutPictures } from './pictureModel';
 import { isOwnLine, KIND_LABEL } from './model';
@@ -75,8 +78,11 @@ function RoomLine({
   const [details, setDetails] = useState(false);
   const press = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pressed = useRef(false);
-  const pictures = message.attachments ?? [];
-  const words = wordsWithoutPictures(message.text, pictures);
+  const attachments = message.attachments ?? [];
+  // A picture is drawn; any other file (a text page, a log) is a chip with its name and size.
+  const pictures = attachments.filter((a) => a.mime == null || a.mime.startsWith('image/'));
+  const files = attachments.filter((a) => a.mime != null && !a.mime.startsWith('image/'));
+  const words = wordsWithoutPictures(message.text, attachments);
   const exact = exactTime(message.ts, i18n.language);
   const kindKey = KIND_LABEL[message.kind] ?? 'com_ui_letibot_rooms_kind_external';
   const evidence = (message.refs ?? []).filter((ref) => ref.kind === 'evidence');
@@ -217,6 +223,27 @@ function RoomLine({
         <div className={cn('min-w-0', own ? 'flex max-w-[85%] justify-end' : 'max-w-full')}>
           <RoomPictures endpoint={endpoint} pictures={pictures} />
         </div>
+      )}
+      {files.length > 0 && (
+        <div className={cn('min-w-0', own ? 'flex max-w-[85%] justify-end' : 'max-w-full')}>
+          <RoomFiles endpoint={endpoint} files={files} />
+        </div>
+      )}
+      <RefChips refs={message.refs ?? []} />
+      <RefChips
+        refs={filed}
+        lead={localize('com_ui_letibot_rooms_filed')}
+        testId="letibot-room-filed"
+      />
+      <Reactions message={message} endpoint={endpoint} room={room} />
+      {marks && (
+        <LineMenuPanel
+          message={message}
+          endpoint={endpoint}
+          room={room}
+          state={menu}
+          setState={setMenu}
+        />
       )}
       {replies > 0 && (
         <button
