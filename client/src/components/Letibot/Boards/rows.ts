@@ -70,11 +70,16 @@ export function rowTimeMs(row: LetibotSeatTodo): number | null {
 }
 
 /**
- * An open row nobody is on: not in progress, not asking the operator, and the newest thing it
+ * An open row nobody is on: not in progress, not set aside, not asking the operator, and the newest thing it
  * waits on is older than a day. A row with no dated wait is never called quiet.
  */
 export function rowIsQuiet(row: LetibotSeatTodo, now: number): boolean {
-  if (rowIsDone(row) || row.status === 'in_progress' || rowWaitsOnYou(row)) {
+  if (
+    rowIsDone(row) ||
+    row.status === 'in_progress' ||
+    row.status === 'postponed' ||
+    rowWaitsOnYou(row)
+  ) {
     return false;
   }
   const at = rowTimeMs(row);

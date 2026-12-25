@@ -3840,7 +3840,12 @@ def head_seat_move(seat_id, body):
                 "the board holds no row with those exact words: `GET \u2026/todos` lists the ones "
                 f"it does (`{content}`)",
             )
-        if row.get("by") != "operator":
+        # head-api's one door on a model's row, on a Claude Code seat: set it aside, or put it back.
+        aside = seat.get("kind") == "cc-seat" and (
+            (status == "postponed" and row.get("status") not in ("completed", "cancelled"))
+            or (status == "pending" and row.get("status") == "postponed")
+        )
+        if row.get("by") != "operator" and not aside:
             return seat_error(
                 403,
                 "not_yours",
