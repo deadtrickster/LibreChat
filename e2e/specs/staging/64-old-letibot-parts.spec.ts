@@ -1,5 +1,13 @@
 import { expect, test } from '@playwright/test';
-import { close, inlineNotices, messageBodies, open, openChat } from './helpers';
+import {
+  OLD_LETIBOT,
+  close,
+  inlineNotices,
+  messageBodies,
+  open,
+  openChat,
+  primeOldLetibotMedia,
+} from './helpers';
 
 /**
  * An old letibot chat read through the api: `seed-old-letibot.sh` stores every fence the head
@@ -75,6 +83,68 @@ test('an old letibot chat reads as parts: cards, a notice, the file list and a s
     }
     expect(shown).toContain('Before the deploy.');
     expect(shown).not.toContain('Reply with an option number');
+    expect(s.errors, 'no page errors').toEqual([]);
+  } finally {
+    await close(s);
+  }
+});
+
+test('an old chat with notes stored as prose reads them as labelled notice parts, folded', async ({
+  browser,
+}) => {
+  await primeOldLetibotMedia();
+  const s = await open(browser, 'alex');
+  try {
+    const raw = await s.api.get(`/api/messages/${OLD_LETIBOT.notes}`);
+    expect(raw.ok(), `notes chat read: ${raw.status()}`).toBeTruthy();
+    const body = await raw.text();
+    expect(body).not.toContain('```letibot-');
+    expect(body, 'a seat id never reaches the label').not.toContain('(box1/cc-');
+    type Part = {
+      type: string;
+      text?: string;
+      notice?: { kind?: string; label?: string; text?: string };
+      media?: Array<{ filepath?: string }>;
+    };
+    const replies = (JSON.parse(body) as Array<{ isCreatedByUser?: boolean; content?: Part[] }>)
+      .filter((m) => m.isCreatedByUser === false)
+      .map((m) => m.content ?? []);
+    expect(replies.map((parts) => parts.map((part) => part.type))).toEqual([
+      ['text', 'changed_files', 'card'],
+      ['notice', 'notice', 'text', 'notice', 'text'],
+      ['text', 'media'],
+    ]);
+    const notices = replies[1].filter((part) => part.type === 'notice').map((p) => p.notice);
+    expect(notices).toEqual([
+      expect.objectContaining({ kind: 'daemon', label: 'restart' }),
+      expect.objectContaining({
+        kind: 'room',
+        label: '#host · alex@box1',
+        text: '"stack 10 deployed, head-api restarted."',
+      }),
+      expect.objectContaining({ kind: 'monitor' }),
+    ]);
+    expect(replies[2][1].media?.[0]?.filepath).toContain('/media/');
+
+    await openChat(s, OLD_LETIBOT.notes);
+    const page = s.page;
+    const group = page.getByTestId('background-group');
+    await expect(group).toHaveCount(1);
+    await expect(group.getByTestId('background-summary')).toContainText(
+      '1 restart · 1 room · 1 monitor',
+    );
+    await expect(page.getByText('Standing by.')).toHaveCount(0);
+    await group.getByTestId('background-summary').click();
+    await expect(group.getByTestId('background-note')).toHaveCount(3);
+    await expect(group.getByTestId('background-reply')).toHaveCount(2);
+    await expect(group.locator('[data-note="true"][data-kind="room"]')).toBeVisible();
+    await expect(page.getByTestId('file-changes')).toBeVisible();
+    await expect(page.getByTestId('card')).toHaveCount(1);
+    const picture = page.getByTestId('letibot-tool-media').locator('img').first();
+    await expect(picture).toBeVisible();
+    await expect
+      .poll(() => picture.evaluate((img) => (img as HTMLImageElement).naturalWidth))
+      .toBeGreaterThan(0);
     expect(s.errors, 'no page errors').toEqual([]);
   } finally {
     await close(s);
