@@ -273,7 +273,7 @@ describe('Error — reader-facing provider and fallback copy', () => {
     [ErrorTypes.MODEL_NOT_FOUND, 'com_error_model_not_found'],
   ])('keeps the gateway explanation a classified %s carries as its detail', (type, key) => {
     const info = 'You reached your assigned budget. Ask for more at the service desk.';
-    renderError({ type, info });
+    renderError({ type, info }, undefined, { role: SystemRoles.ADMIN });
 
     expect(screen.getByText(catalog[key])).toBeInTheDocument();
     expect(screen.getByText(info)).toBeInTheDocument();
@@ -283,7 +283,7 @@ describe('Error — reader-facing provider and fallback copy', () => {
   it('keeps provider text for a LangChain code without localized copy, minus the URL', () => {
     const raw =
       'An error occurred while processing the request: could not parse output\n\nTroubleshooting URL: https://docs.langchain.com/oss/javascript/langchain/errors/OUTPUT_PARSING_FAILURE/\n';
-    renderError(raw);
+    renderError(raw, undefined, { role: SystemRoles.ADMIN });
 
     expect(screen.getByText(/could not parse output/)).toBeInTheDocument();
     expect(screen.queryByText(/langchain\.com/i)).not.toBeInTheDocument();
@@ -341,7 +341,6 @@ describe('Error — reader-facing provider and fallback copy', () => {
     expect(
       screen.getByText(localized('com_error_invalid_request_error', 'OpenAI')),
     ).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: catalog.com_error_details_provider }));
     expect(screen.getByText(detail)).toBeInTheDocument();
   });
 
@@ -350,6 +349,7 @@ describe('Error — reader-facing provider and fallback copy', () => {
     renderError(
       { type: 'error', error: { type: 'invalid_request_error', message: 'prompt is too long' } },
       { endpoint: EModelEndpoint.anthropic, model: 'claude-sonnet-4-5' } as TMessage,
+      { role: SystemRoles.ADMIN },
     );
 
     expect(
@@ -369,10 +369,11 @@ describe('Error — reader-facing provider and fallback copy', () => {
       error: { type: 'invalid_request_error', message: reason },
       request_id: 'req_011',
     });
-    renderError(`An error occurred while processing the request: 400 ${body}`, {
-      endpoint: EModelEndpoint.anthropic,
-      model: 'claude-sonnet-4-5',
-    } as TMessage);
+    renderError(
+      `An error occurred while processing the request: 400 ${body}`,
+      { endpoint: EModelEndpoint.anthropic, model: 'claude-sonnet-4-5' } as TMessage,
+      { role: SystemRoles.ADMIN },
+    );
 
     expect(
       screen.getByText(localized('com_error_provider_failed', 'Anthropic')),
@@ -1376,5 +1377,79 @@ describe('Error — agent handoffs within a row', () => {
 
     expect(screen.getByText(catalog.com_error_no_user_key_generic)).toBeInTheDocument();
     expect(document.body.textContent).not.toContain('Google');
+  });
+});
+
+describe('Error — plain words for every reader', () => {
+  const kidRow = { endpoint: 'Flaky', model: 'flaky-504' } as TMessage;
+
+  it('gives a reader who is not an administrator the sentence alone, with no status or body', () => {
+    renderError(
+      {
+        type: ErrorTypes.UPSTREAM_MODEL_ERROR,
+        status: 504,
+        reason: 'provider_down',
+        message: '504 context deadline exceeded',
+      },
+      kidRow,
+      { role: SystemRoles.USER },
+    );
+    expect(screen.getByText(localized('com_error_upstream_down', 'Flaky'))).toBeInTheDocument();
+    expect(document.body.textContent).not.toMatch(/504|deadline/);
+  });
+
+  it('shows an administrator the status and the provider text, never the HTML', () => {
+    const html =
+      '502 <html><head><title>502 Bad Gateway</title></head><body><center><h1>502 Bad Gateway</h1></center><hr><center>nginx</center></body></html>';
+    renderError(
+      {
+        type: ErrorTypes.UPSTREAM_MODEL_ERROR,
+        status: 502,
+        reason: 'provider_down',
+        message: html,
+      },
+      kidRow,
+      { role: SystemRoles.ADMIN },
+    );
+    expect(screen.getByText(localized('com_error_upstream_down', 'Flaky'))).toBeInTheDocument();
+    expect(screen.getByText('502 Bad Gateway')).toBeInTheDocument();
+    expect(document.body.textContent).not.toMatch(/<html|<center|nginx/);
+  });
+
+  it('gives an administrator the bare status when the provider said nothing', () => {
+    renderError({ type: ErrorTypes.UPSTREAM_MODEL_ERROR, status: 504 }, kidRow, {
+      role: SystemRoles.ADMIN,
+    });
+    expect(screen.getByText(localized('com_error_details_status', '504'))).toBeInTheDocument();
+  });
+
+  it('tells a chat over the context window to start a new chat', () => {
+    renderError(
+      { type: ErrorTypes.UPSTREAM_MODEL_ERROR, status: 400, reason: 'context_too_long' },
+      kidRow,
+      { role: SystemRoles.USER },
+    );
+    expect(screen.getByText(catalog.com_error_context_too_long)).toBeInTheDocument();
+  });
+
+  it('reads a context overflow from the provider words of an older row', () => {
+    renderError(
+      {
+        type: ErrorTypes.UPSTREAM_MODEL_ERROR,
+        status: 400,
+        message: "This model's maximum context length is 8192 tokens.",
+      },
+      kidRow,
+    );
+    expect(screen.getByText(catalog.com_error_context_too_long)).toBeInTheDocument();
+  });
+
+  it('localizes an empty completion and a cut stream in plain words', () => {
+    const { unmount } = renderError({ type: ErrorTypes.MODEL_EMPTY_RESPONSE });
+    expect(screen.getByText(catalog.com_error_model_empty_response)).toBeInTheDocument();
+    unmount();
+    renderError({ type: ErrorTypes.MODEL_STREAM_CLOSED });
+    expect(document.body.textContent).toBe(catalog.com_error_model_stream_closed);
+    expect(document.body.textContent).not.toMatch(/reasoning/);
   });
 });

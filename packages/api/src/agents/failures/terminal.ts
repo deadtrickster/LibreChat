@@ -4,7 +4,11 @@ import type { FiltersConfig, MessageFilterPiiConfig } from 'librechat-data-provi
 import type { SafeErrorMetadata } from '../../utils/errors';
 import type { ModelErrorTrackerCallback } from './tracker';
 import type { LangChainErrorOptions } from '../errors';
+import type { ModelCallEnd, ModelStreamEnd } from '../errors';
 import {
+  readModelCallEnd,
+  judgeModelStreamEnd,
+  modelStreamEndError,
   resolveLangChainError,
   getModelStreamFailure,
   resolveModelStreamError,
@@ -27,7 +31,8 @@ export type UpstreamFailureReason =
   | 'invalid_key'
   | 'busy'
   | 'provider_down'
-  | 'unreachable';
+  | 'unreachable'
+  | 'context_too_long';
 
 /** LangChain's own word for an unreachable provider, and the socket codes a refusal travels as. */
 const CONNECTION_CODES: ReadonlySet<string> = new Set([
@@ -40,6 +45,9 @@ const CONNECTION_CODES: ReadonlySet<string> = new Set([
   'ENETUNREACH',
 ]);
 const CONNECTION_MESSAGE = /^\s*connection error\b/i;
+/** How OpenAI-compatible servers (OpenAI, vLLM, llama.cpp, gateways) word a prompt over the window. */
+const CONTEXT_MESSAGE =
+  /context[_ ]length[_ ]exceeded|maximum context length|context window|exceeds? the (?:available )?context|too many tokens|prompt is too long|input is too long|reduce the length of the messages/i;
 const MAX_CAUSE_DEPTH = 8;
 
 /** An SDK error's accessors may throw or answer with objects, so each is read on its own. */
@@ -58,6 +66,24 @@ function readCause(error: object): unknown {
   } catch {
     return undefined;
   }
+}
+
+/** A rejection that says the prompt does not fit the model's context window. */
+function isContextOverflow(error: unknown): boolean {
+  let current = error;
+  for (let depth = 0; depth < MAX_CAUSE_DEPTH && current != null; depth++) {
+    if (typeof current !== 'object') {
+      return typeof current === 'string' && CONTEXT_MESSAGE.test(current);
+    }
+    for (const key of ['code', 'message', 'type']) {
+      const value = readOwn(current, key);
+      if (value != null && CONTEXT_MESSAGE.test(value)) {
+        return true;
+      }
+    }
+    current = readCause(current);
+  }
+  return false;
 }
 
 /** A request that never reached the provider: a refused, reset or unresolvable connection. */
@@ -90,6 +116,10 @@ export function getUpstreamFailureReason(
   error: unknown,
   status?: number,
 ): UpstreamFailureReason | undefined {
+  /* A gateway may drop the status and keep only the provider's words. */
+  if ((status == null || status === 400 || status === 413) && isContextOverflow(error)) {
+    return 'context_too_long';
+  }
   if (status === 402) {
     return 'out_of_balance';
   }
@@ -128,9 +158,19 @@ export interface TerminalRunErrorLogger {
 }
 
 export interface TerminalRunErrorObserver {
-  readonly modelCallback: ModelErrorTrackerCallback;
+  readonly modelCallback: ModelErrorTrackerCallback & {
+    readonly handleLLMEnd: (output: unknown) => void;
+  };
   readonly log: (error: unknown, signal?: AbortSignal) => void;
   readonly getUserFacingError: (error: unknown, fallback: () => string) => string;
+  /**
+   * The error a run that resolved normally still earned: a stream cut without a finish reason,
+   * or an answer with nothing in it. Undefined when the last model call ended well.
+   */
+  readonly getStreamEndError: (options: {
+    provider?: string;
+    turnHasAnswer: boolean;
+  }) => { kind: ModelStreamEnd; text: string } | undefined;
 }
 
 /** A run cancellation requires host-owned abort state plus its own reason or an abort shape. */
@@ -189,8 +229,18 @@ export function createTerminalRunErrorObserver({
   genericMessage?: string;
 }): TerminalRunErrorObserver {
   const modelErrorTracker = createModelErrorTracker();
+  let lastModelEnd: ModelCallEnd | undefined;
   return Object.freeze({
-    modelCallback: modelErrorTracker.callback,
+    modelCallback: Object.freeze({
+      ...modelErrorTracker.callback,
+      handleLLMEnd(output: unknown) {
+        lastModelEnd = readModelCallEnd(output) ?? lastModelEnd;
+      },
+    }),
+    getStreamEndError(options: { provider?: string; turnHasAnswer: boolean }) {
+      const kind = judgeModelStreamEnd(lastModelEnd, options);
+      return kind == null ? undefined : { kind, text: modelStreamEndError(kind) };
+    },
     getUserFacingError(error: unknown, fallback: () => string) {
       const upstreamModelError = modelErrorTracker.getUpstreamModelError(error);
       if (upstreamModelError == null) {

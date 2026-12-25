@@ -3150,6 +3150,12 @@ const ResumableAgentController = async (req, res, next, initializeClient, addTit
             ...(stepLimitReached && {
               finish_reason: Constants.TOOL_CALL_LIMIT_FINISH_REASON,
             }),
+            /** The same mark the abort route writes, so a stopped turn reads as stopped
+             *  whichever of the two saves lands last. */
+            ...(terminalWasAborted &&
+              !stepLimitReached && {
+                finish_reason: 'incomplete',
+              }),
           },
           {
             context: responseIsUnfinished
@@ -3277,6 +3283,7 @@ const ResumableAgentController = async (req, res, next, initializeClient, addTit
               ...(stepLimitReached && {
                 finish_reason: Constants.TOOL_CALL_LIMIT_FINISH_REASON,
               }),
+              ...(terminalWasAborted && !stepLimitReached && { finish_reason: 'incomplete' }),
             },
             ...(pendingSteers.length > 0 && { pendingSteers }),
             ...(promotedSteers.length > 0 && { promotedSteers }),

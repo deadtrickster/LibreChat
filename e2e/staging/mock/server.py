@@ -2,6 +2,7 @@
 
 /v1/...            OpenAI-compatible chat (streaming, reasoning and tool-call deltas), speech
 /broke/v1/...      a provider in trouble: each model answers with one HTTP error
+/flaky/v1/...      a provider that fails mid-flight: cut, empty, stalled, silent, HTML or too long
 /head/v1/...       a letibot head-api: session models with letibot-card / letibot-tool /
                     letibot-notice fences, /sessions/{model}/interrupt and /status, the whole of
                     one tool call at /sessions/{model}/tool/{call_id}, the media a call made at
@@ -1839,6 +1840,48 @@ def provider_failure(model):
     # A rate limit comes with Retry-After, as real providers send it.
     headers = {"Retry-After": "1"} if status == 429 else None
     return status, {"error": dict(error)}, headers
+
+
+# A provider that fails in flight, one model per way: `flaky-cut` drops a close-delimited stream
+# after nine words, `flaky-empty` finishes with nothing, `flaky-stall` stops after nine words,
+# `flaky-hang` never sends its headers, `flaky-502-html` is a proxy's HTML page, `flaky-504` a bare
+# deadline line, `flaky-context` a prompt over the window.
+FLAKY_MODELS = [
+    "flaky-cut",
+    "flaky-empty",
+    "flaky-stall",
+    "flaky-hang",
+    "flaky-502-html",
+    "flaky-504",
+    "flaky-context",
+]
+FLAKY_WORDS = "Here is a plan for the Saturday picnic: pack "
+FLAKY_HOLD_S = float(os.environ.get("MOCK_FLAKY_HOLD_S", "120"))
+FLAKY_502 = (
+    "<html><head><title>502 Bad Gateway</title></head><body><center><h1>502 Bad Gateway</h1>"
+    "</center><hr><center>nginx</center></body></html>"
+)
+FLAKY_CONTEXT = {
+    "error": {
+        "message": "This model's maximum context length is 8192 tokens. However, your messages"
+        " resulted in 9120 tokens. Please reduce the length of the messages.",
+        "type": "invalid_request_error",
+        "param": "messages",
+        "code": "context_length_exceeded",
+    }
+}
+
+
+def flaky_chunk(model, delta, finish=None):
+    return json.dumps(
+        {
+            "id": "chatcmpl-flaky",
+            "object": "chat.completion.chunk",
+            "created": int(time.time()),
+            "model": model,
+            "choices": [{"index": 0, "delta": delta, "finish_reason": finish}],
+        }
+    )
 
 
 def completion_json(model, reasoning, text, tool_call):
@@ -4485,6 +4528,62 @@ class Handler(BaseHTTPRequestHandler):
             pass
         self.close_connection = True
 
+    def flaky(self, body):
+        """One failure per `flaky-*` model; see FLAKY_MODELS."""
+        model = body.get("model") or ""
+        if model == "flaky-502-html":
+            data = FLAKY_502.encode()
+            self.send_response(502)
+            self.send_header("Content-Type", "text/html")
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+            return None
+        if model == "flaky-504":
+            data = b"context deadline exceeded"
+            self.send_response(504)
+            self.send_header("Content-Type", "text/plain")
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+            return None
+        if model == "flaky-context":
+            return self.send_json(FLAKY_CONTEXT, 400)
+        if model == "flaky-hang":
+            # Headers never come; the request is held until the client gives up.
+            time.sleep(FLAKY_HOLD_S)
+            self.close_connection = True
+            return None
+        if model not in FLAKY_MODELS:
+            return self.send_json({"error": {"message": f"no model {model}", "type": "invalid_request_error"}}, 404)
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream")
+        self.send_header("Cache-Control", "no-cache")
+        self.send_header("Connection", "close")
+        self.end_headers()
+        try:
+            self.wfile.write(f"data: {flaky_chunk(model, {'role': 'assistant', 'content': ''})}\n\n".encode())
+            if model == "flaky-empty":
+                self.wfile.write(f"data: {flaky_chunk(model, {}, 'stop')}\n\ndata: [DONE]\n\n".encode())
+                self.wfile.flush()
+                return None
+            for word in text_pieces(FLAKY_WORDS):
+                self.wfile.write(f"data: {flaky_chunk(model, {'content': word})}\n\n".encode())
+                self.wfile.flush()
+                time.sleep(CHUNK_DELAY)
+            if model == "flaky-stall":
+                # Nothing more until the client stops the turn; a tick a second notices it gone.
+                deadline = time.time() + FLAKY_HOLD_S
+                while time.time() < deadline:
+                    time.sleep(1)
+                    self.wfile.write(b": \n\n")
+                    self.wfile.flush()
+            # `flaky-cut`: the socket closes with no finish reason and no [DONE].
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+        self.close_connection = True
+        return None
+
     def rooms_route(self, path, query):
         """The box's rooms as its operator's seat reads them. `dm` is not listed and is read by name,
         and a room this box cannot reach is answered with the room's own 503, never left out of a
@@ -4699,6 +4798,10 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/v1/models":
             ids = ["mock-chat", "mock-chat-2", "mock-text", "mock-title"]
             return self.send_json({"object": "list", "data": [{"id": i, "object": "model", "owned_by": "e2e"} for i in ids]})
+        if path == "/flaky/v1/models":
+            return self.send_json(
+                {"object": "list", "data": [{"id": i, "object": "model", "owned_by": "flaky"} for i in FLAKY_MODELS]}
+            )
         if path == "/broke/v1/models":
             return self.send_json(
                 {"object": "list", "data": [{"id": i, "object": "model", "owned_by": "broke"} for i in BROKE_MODELS]}
@@ -5034,6 +5137,8 @@ class Handler(BaseHTTPRequestHandler):
                     with STATUS_LOCK:
                         HEAD_STREAMS.pop(model, None)
             return self.send_json(completion_json(model, *plan))
+        if path == "/flaky/v1/chat/completions":
+            return self.flaky(body or {})
         if path == "/broke/v1/chat/completions":
             global BROKE_HEALTHY
             if BROKE_HEALTHY:

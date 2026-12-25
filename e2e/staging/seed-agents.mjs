@@ -128,7 +128,7 @@ const broke = await agent(
 console.log(`modelSpecs:
   enforce: false
   prioritize: true
-  addedEndpoints: ["agents", "Mock", "Broke", "Dead"]
+  addedEndpoints: ["agents", "Mock", "Broke", "Dead", "Flaky"]
   list:
     - name: "mock-assistant"
       default: true

@@ -193,7 +193,9 @@ describe('HoverButtons edit affordance', () => {
     expect(container.querySelector(`#edit-${errorMessage.messageId}`)).toBeNull();
   });
 
-  it('disables copy when the response serializes to nothing', () => {
+  /** A failed reply with nothing to copy offers no grey Copy, no rating and no rerun: its error
+   *  card carries the one labelled "Try again". */
+  it('offers no copy, rating or rerun on a failed reply with nothing to copy', () => {
     const errorPartMessage = {
       ...userMessage,
       messageId: 'assistant-error-part',
@@ -210,7 +212,13 @@ describe('HoverButtons edit affordance', () => {
       latestMessageId: errorPartMessage.messageId,
     });
 
-    expect(screen.getByTestId('copy-response-button')).toBeDisabled();
+    expect(screen.queryByTestId('copy-response-button')).toBeNull();
+    expect(screen.queryByTestId('regenerate-generation-button')).toBeNull();
+    expect(
+      screen.queryByRole('button', {
+        name: /good response|bad response|love this|needs improvement/i,
+      }),
+    ).toBeNull();
   });
 
   it('never inspects a response that is still streaming', () => {
@@ -322,8 +330,10 @@ describe('HoverButtons edit affordance', () => {
       thread: [userMessage, summarizedLeaf, compactionMessage],
     });
 
-    /** The row itself is intact — only the rerun shapes are withheld. */
-    expect(screen.getByTestId('copy-response-button')).not.toBeNull();
+    /** The row itself is intact — only the rerun shapes are withheld. A failed row has nothing to
+     *  copy, so it offers no copy either. */
+    const failed = content.some((part) => part?.type === ContentTypes.ERROR);
+    expect(screen.queryByTestId('copy-response-button') == null).toBe(failed);
     expect(container.querySelector(`#edit-${compactionMessage.messageId}`)).toBeNull();
     expect(screen.queryByTestId('regenerate-generation-button')).toBeNull();
     expect(screen.queryByTestId('continue-generation-button')).toBeNull();
@@ -522,7 +532,7 @@ describe('HoverButtons edit affordance', () => {
 
   /** A response whose parts the editor cannot show a field for still opens the
    *  editor when there is a user turn behind it: its Rerun is the point. */
-  it('keeps the editor on an uneditable response that still has a user turn behind it', () => {
+  it('keeps the editor on a failed response, whose rerun is its card\'s "Try again"', () => {
     const toolOnlyReply = {
       ...userMessage,
       messageId: 'assistant-1',
@@ -541,7 +551,7 @@ describe('HoverButtons edit affordance', () => {
     });
 
     expect(container.querySelector(`#edit-${toolOnlyReply.messageId}`)).not.toBeNull();
-    expect(screen.getByTestId('regenerate-generation-button')).toBeEnabled();
+    expect(screen.queryByTestId('regenerate-generation-button')).toBeNull();
   });
 
   /** A row rendered outside the messages view cannot resolve its parent. Withholding

@@ -224,6 +224,20 @@ const {
   nativeCardTitle,
   pendingCardOfAction,
 } = require('@librechat/api');
+
+/** Whether a turn's parts hold anything a reader got as an answer: text or a tool call. */
+function turnHasAnswer(parts) {
+  return (parts ?? []).some((part) => {
+    if (part?.type === ContentTypes.TOOL_CALL) {
+      return true;
+    }
+    if (part?.type !== ContentTypes.TEXT) {
+      return false;
+    }
+    const text = typeof part.text === 'string' ? part.text : part.text?.value;
+    return typeof text === 'string' && text.trim() !== '';
+  });
+}
 const {
   Run,
   Callback,
@@ -5289,6 +5303,33 @@ class AgentClient extends BaseClient {
 
       this.options.startupTelemetry?.mark('run_input_prepared');
       await runAgents(initialMessages);
+
+      /* A clean resolve is not a clean answer: a close-delimited stream that drops ends without a
+       * finish reason, and a provider can finish with nothing in it. Either is a failure. A
+       * letibot session ends a stream early on purpose and says so in its own notices. */
+      if (
+        !this.letibot &&
+        !abortController.signal.aborted &&
+        !this.run?.getInterrupt?.()?.payload
+      ) {
+        const streamEnd = terminalRunError.getStreamEndError({
+          provider: this.options.agent?.provider,
+          turnHasAnswer: turnHasAnswer(this.contentParts),
+        });
+        if (streamEnd != null) {
+          logger.warn(
+            '[api/server/controllers/agents/client.js #sendCompletion] Model stream end',
+            {
+              conversationId: this.conversationId,
+              kind: streamEnd.kind,
+            },
+          );
+          this.contentParts.push({
+            type: ContentTypes.ERROR,
+            [ContentTypes.ERROR]: streamEnd.text,
+          });
+        }
+      }
 
       /**
        * Surface a completed `skill` tool_call content part per *manually*-

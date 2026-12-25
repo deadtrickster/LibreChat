@@ -4,6 +4,7 @@ import { ChevronRight } from 'lucide-react';
 import { useExpandCollapse } from '@librechat/chat/components';
 import {
   Constants,
+  SystemRoles,
   alternateName,
   getEndpointField,
   isAgentsEndpoint,
@@ -24,6 +25,7 @@ import { useGetEndpointsQuery, useGetStartupConfig } from '~/data-provider';
 import { supportsCompaction } from '~/hooks/Chat/useCompactConversation';
 import { useAgentsMapContext } from '~/Providers/AgentsMapContext';
 import { ChatContext } from '~/Providers/ChatContext';
+import { AuthContext } from '~/hooks/AuthContext';
 import { useLocalize } from '~/hooks';
 import { cn } from '~/utils';
 
@@ -300,34 +302,74 @@ export function ErrorDetails({ label, children }: { label: string; children: Rea
   );
 }
 
+/**
+ * Whether this reader sees a failure's technical side (status, the provider's own words): an
+ * administrator, or a reader who keeps the credentials the failure is about. Everyone else gets
+ * the plain sentence only.
+ */
+export function useShowErrorDetails(userProvidesCredentials?: boolean): boolean {
+  const user = useContext(AuthContext)?.user;
+  return user?.role === SystemRoles.ADMIN || userProvidesCredentials === true;
+}
+
+const HTML_BODY = /<\s*(?:!doctype|html|head|body|title)\b/i;
+
+/** A provider body as words: an HTML error page is reduced to its title, or its text. */
+export function readableDetail(detail: string): string {
+  if (!HTML_BODY.test(detail)) {
+    return detail.trim();
+  }
+  const title = /<title[^>]*>([^<]*)<\/title>/i.exec(detail)?.[1]?.trim();
+  if (title) {
+    return title;
+  }
+  return detail
+    .replace(/<(script|style)[^>]*>[\s\S]*?<\/\1>/gi, ' ')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 /** Past a sentence's worth of text, or across lines, a detail is a body to open rather than read. */
 const INLINE_DETAIL_LENGTH = 240;
 
 /**
- * A headline plus the failure's own words, the way every provider-produced error reads: what is
- * known first, the reported text second. A single sentence stays in place, where a reader gets it
- * without acting; a body of text collapses under `label`.
+ * A headline plus the failure's own words. The headline is all most readers get; readers
+ * `useShowErrorDetails` allows also see the provider's text (or the bare status), a sentence in
+ * place and a body collapsed under `label`. HTML never renders as markup.
  */
 export function ErrorWithDetail({
   headline,
   detail,
   label,
+  status,
+  userProvidesCredentials,
+  forEveryone = false,
 }: {
   headline: string;
   detail?: string;
   label: string;
+  status?: number;
+  userProvidesCredentials?: boolean;
+  /** The detail is this app's own words (a limit it enforces), not the provider's. */
+  forEveryone?: boolean;
 }) {
-  if (detail == null) {
+  const localize = useLocalize();
+  const showDetails = useShowErrorDetails(userProvidesCredentials) || forEveryone;
+  const words =
+    (detail != null ? readableDetail(detail) : '') ||
+    (status != null ? localize('com_error_details_status', { 0: status }) : '');
+  if (!showDetails || words === '') {
     return <>{headline}</>;
   }
 
   return (
     <ErrorBody>
       <div>{headline}</div>
-      {detail.length <= INLINE_DETAIL_LENGTH && !/[\r\n]/.test(detail) ? (
-        <div className="text-text-secondary">{detail}</div>
+      {words.length <= INLINE_DETAIL_LENGTH && !/[\r\n]/.test(words) ? (
+        <div className="text-text-secondary">{words}</div>
       ) : (
-        <ErrorDetails label={label}>{detail}</ErrorDetails>
+        <ErrorDetails label={label}>{words}</ErrorDetails>
       )}
     </ErrorBody>
   );
@@ -357,7 +399,7 @@ export function ErrorAction({
       type="button"
       size="sm"
       variant={variant}
-      className="rounded-md"
+      className="rounded-md max-md:min-h-10"
       onClick={onClick}
       disabled={disabled}
     >

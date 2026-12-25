@@ -5119,6 +5119,8 @@ class GenerationJobManagerClass {
               unfinished: true,
               error: false,
               isCreatedByUser: false,
+              /* The mark the abort route persists, so the live row reads as stopped too. */
+              ...(jobData.compact !== true && { finish_reason: 'incomplete' }),
               ...(userSubmittedPaths.length > 0 && { userSubmittedPaths }),
               ...(userSubmittedMessageFieldPaths.length > 0 && {
                 userSubmittedMessageFieldPaths,

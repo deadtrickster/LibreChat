@@ -1,6 +1,11 @@
 import React, { useState, useMemo, useCallback, useContext, memo } from 'react';
 import { Copy, Check, RotateCcw } from 'lucide';
-import { getSpeechText, findMessageById, isUserInitiatedCompaction } from 'librechat-data-provider';
+import {
+  ContentTypes,
+  getSpeechText,
+  findMessageById,
+  isUserInitiatedCompaction,
+} from 'librechat-data-provider';
 import {
   Button,
   EditIcon,
@@ -137,6 +142,11 @@ function getToolbarIcons(): ToolbarIcons {
   return toolbarIcons;
 }
 
+/** Whether a reply holds an error part: how an agent turn records its failure. */
+export function hasErrorPart(message: TMessage): boolean {
+  return (message.content ?? []).some((part) => part?.type === ContentTypes.ERROR);
+}
+
 const HoverButtons = ({
   index,
   isEditing,
@@ -241,7 +251,10 @@ const HoverButtons = ({
     return null;
   }
 
-  const { isCreatedByUser, error } = message;
+  const { isCreatedByUser } = message;
+  /** An agent turn fails as an error part rather than an error row; both are a failed reply,
+   *  whose card carries its own "Try again", so it offers no rating, rerun or fork. */
+  const error = message.error === true || hasErrorPart(message);
   const isSubagentThreadReadOnly = conversation.subagentThread != null;
   /** A prompt re-runs in place: the same user message gets a new answer, so no copy of it is
    *  saved. A chat's event row is nobody's prompt and never offers it. */
@@ -280,8 +293,8 @@ const HoverButtons = ({
         />
       )}
 
-      {/* Copy Button */}
-      {!isActiveStreamingMessage && (
+      {/* Copy Button: a failed reply with nothing to copy offers none rather than a grey one. */}
+      {!isActiveStreamingMessage && !(error && !canCopy) && (
         <HoverButton
           onClick={handleCopy}
           title={
@@ -329,7 +342,7 @@ const HoverButtons = ({
           starts and ends; unmounting and remounting a button on each of them is a layout of the
           whole thread at exactly the two moments the reader is waiting on. The reply being
           written is the one row that offers nothing at all, so it mounts none. */}
-      {!isSubagentThreadReadOnly && regenerateOffered && !isActiveStreamingMessage && (
+      {!isSubagentThreadReadOnly && regenerateOffered && !isActiveStreamingMessage && !error && (
         <HoverButton
           onClick={regenerate}
           title={localize('com_ui_regenerate')}
