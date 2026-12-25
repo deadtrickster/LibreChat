@@ -3,14 +3,21 @@ import { useToastContext } from '@librechat/client';
 import { isFocusedChatPane } from '@librechat/chat';
 import type { MicError } from './useSpeechToTextExternal';
 import type { TAskFunction } from '~/common';
-import useGetAudioSettings from './useGetAudioSettings';
 import { useChatFormContext } from '~/Providers';
 import { MAX_TAKE_SECONDS } from './pushToTalk';
 import useSpeechToText from './useSpeechToText';
 import { globalAudioId } from '~/common';
 import useLocalize from '../useLocalize';
 
-const isExternalSTT = (speechToTextEndpoint: string) => speechToTextEndpoint === 'external';
+/** A take added to the draft it was spoken into: one space between, never a replacement. */
+export function appendDictation(existing: string, text: string): string {
+  const draft = existing.replace(/\s+$/, '');
+  if (draft === '') {
+    return text;
+  }
+  const take = text.replace(/^\s+/, '');
+  return take === '' ? draft : `${draft} ${take}`;
+}
 
 /** A transcript worth sending: at least two letters or digits. Less is a cough or the engine's
  *  noise, and it stays in the composer for the person to keep or clear. */
@@ -94,7 +101,6 @@ export default function useDictation({
   const { setValue, reset, getValues } = methods;
   const localize = useLocalize();
   const { showToast } = useToastContext();
-  const { speechToTextEndpoint } = useGetAudioSettings();
   /** The Auto Send Text setting, which submits a plain recording once its
    * transcript settles. A stop that was never asked to send still honours it. */
   const autoSendEnabled = autoSendText > -1;
@@ -187,11 +193,8 @@ export default function useDictation({
         return;
       }
 
-      /** For external STT, append existing text to the transcription */
-      const finalText =
-        isExternalSTT(speechToTextEndpoint) && existingTextRef.current
-          ? `${existingTextRef.current} ${text}`
-          : text;
+      /** Dictation into a draft appends to it, whatever engine heard it. */
+      const finalText = appendDictation(existingTextRef.current, text);
 
       if (mode === 'compose' && !autoSendEnabled) {
         if (finalText) {
@@ -203,7 +206,7 @@ export default function useDictation({
 
       submit(finalText);
     },
-    [autoSendEnabled, reset, setValue, submit, speechToTextEndpoint],
+    [autoSendEnabled, reset, setValue, submit],
   );
 
   const setText = useCallback(
@@ -217,7 +220,7 @@ export default function useDictation({
       if (text) {
         heardRef.current = true;
       }
-      setValue('text', existingTextRef.current ? `${existingTextRef.current} ${text}` : text, {
+      setValue('text', appendDictation(existingTextRef.current, text), {
         shouldValidate: true,
       });
     },
