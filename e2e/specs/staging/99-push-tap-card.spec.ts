@@ -44,7 +44,8 @@ function recorder() {
   w.__loads = Number(sessionStorage.getItem('pushtap-loads') ?? '0') + 1;
   sessionStorage.setItem('pushtap-loads', String(w.__loads));
   const note = () => {
-    const text = document.body?.textContent ?? '';
+    /* The chat pane only: the sidebar lists both chats by their first prompt. */
+    const text = document.querySelector('main')?.textContent ?? '';
     let chat = '';
     if (text.includes('push tap target chat')) {
       chat = 'target';

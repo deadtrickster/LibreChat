@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { expect, request as pwRequest, test } from '@playwright/test';
 import type { APIRequestContext, Page, TestInfo } from '@playwright/test';
-import { conversationId, open, openChat, send, waitForAnswer } from './helpers';
+import { conversationId, open, openChat, send, waitForAnswer, unfoldDock } from './helpers';
 
 /**
  * What a letibot chat runs: the header names the LLM behind the session and the mode it works in,
@@ -135,7 +135,7 @@ test('the header chips and the status bar tell the truth about a letibot session
     .poll(() => sessionCalls(mock, 'mode'), { message: 'the mode change reached head-api' })
     .toHaveLength(1);
   const dock = page.getByTestId('card-dock');
-  await expect(dock).toBeVisible();
+  await unfoldDock(page);
   await expect(dock).toHaveAttribute('data-req-id', CONSENT);
   await shot(page, testInfo, 'mode-consent-1440x900-light');
   expect(await answersOf(mock)).toEqual([]);

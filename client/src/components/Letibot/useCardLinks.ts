@@ -5,6 +5,7 @@
  * another card first, and the parameter leaves the address bar.
  */
 import { useEffect, useLayoutEffect } from 'react';
+import { flushSync } from 'react-dom';
 import { useSetAtom } from 'jotai';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { cardRequestAtom } from '~/components/Chat/Messages/Content/Card/state';
@@ -64,7 +65,9 @@ export default function useCardLinks(): void {
       }
       const request = cardRequestFromUrl(path, Date.now());
       if (request != null) {
-        setRequest(request);
+        /* Committed before the route moves: the chat being left drops its dock in this task, so
+         * no frame paints its card under the new address. */
+        flushSync(() => setRequest(request));
       }
       const target = withoutCardParam(path);
       const here = `${window.location.pathname}${window.location.search}${window.location.hash}`;

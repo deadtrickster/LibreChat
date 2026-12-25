@@ -264,7 +264,49 @@ test('folding keeps the cards as one line and is remembered for the conversation
   expect(await screen.findByTestId('card-expand')).toBeInTheDocument();
   fireEvent.click(screen.getByTestId('card-expand'));
   expect(await screen.findByTestId('card-dock')).not.toHaveAttribute('data-collapsed');
-  expect(localStorage.getItem(letibotCardsCollapsedKey('c-1'))).toBeNull();
+  expect(localStorage.getItem(letibotCardsCollapsedKey('c-1'))).toBe('0');
+});
+
+describe('on a short screen', () => {
+  const matchMedia = window.matchMedia;
+  beforeEach(() => {
+    window.matchMedia = ((query: string) => ({
+      matches: true,
+      media: query,
+      onchange: null,
+      addListener: jest.fn(),
+      removeListener: jest.fn(),
+      addEventListener: jest.fn(),
+      removeEventListener: jest.fn(),
+      dispatchEvent: jest.fn(),
+    })) as unknown as typeof window.matchMedia;
+  });
+  afterEach(() => {
+    window.matchMedia = matchMedia;
+  });
+
+  test('the dock starts folded to one line and one tap opens it, for good', async () => {
+    const first = renderDock();
+    const expand = await screen.findByTestId('card-expand');
+    expect(screen.getByTestId('card-dock')).toHaveAttribute('data-collapsed', 'true');
+    expect(expand).toHaveTextContent('2 cards');
+    expect(screen.queryByTestId('card-options')).toBeNull();
+    fireEvent.click(expand);
+    expect(await screen.findByTestId('card-dock')).not.toHaveAttribute('data-collapsed');
+    first.unmount();
+
+    renderDock();
+    expect(await screen.findByTestId('card-collapse')).toBeInTheDocument();
+    expect(screen.queryByTestId('card-expand')).toBeNull();
+  });
+
+  test('another chat starts folded again', async () => {
+    const dock = renderDock();
+    fireEvent.click(await screen.findByTestId('card-expand'));
+    await screen.findByTestId('card-collapse');
+    dock.update({ conversationId: 'c-2' });
+    expect(await screen.findByTestId('card-expand')).toBeInTheDocument();
+  });
 });
 
 test('a conversation on another endpoint shows no dock and asks for nothing', async () => {
