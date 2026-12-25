@@ -874,7 +874,7 @@ const ChatFilterMenu = () => {
             /** Matches the Projects heading's actions — it sits beside a section heading too. */
             className={cn(
               buttonVariants({ variant: 'section-action', size: 'icon-xs' }),
-              'relative shrink-0 max-md:size-10',
+              'relative shrink-0 max-lg:size-10',
               (isOpen || totalCount > 0) && 'bg-surface-active-alt text-text-primary',
             )}
           >

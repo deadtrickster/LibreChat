@@ -422,6 +422,8 @@ const chevronButtonClasses = (): string =>
     'group-hover/nav:hover:text-text-primary',
     'group-hover/nav:disabled:opacity-30 group-focus-within/nav:disabled:opacity-30',
     'focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-border-xheavy',
+    /* A finger needs a 40px box up to the tablet width; the glyph keeps its size. */
+    'max-lg:inline-flex max-lg:min-h-10 max-lg:min-w-10 max-lg:items-center max-lg:justify-center',
     disabledInkClasses,
   );
 

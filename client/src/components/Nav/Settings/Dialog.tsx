@@ -116,7 +116,7 @@ export default function SettingsDialog({ open, onOpenChange }: TDialogProps) {
                   size="icon"
                   onClick={() => onOpenChange(false)}
                   aria-label={localize('com_ui_close_settings')}
-                  className="focus:ring-border-xheavy h-auto w-auto p-1 focus:ring-2 max-md:size-10"
+                  className="focus:ring-border-xheavy h-auto w-auto p-1 focus:ring-2 max-lg:size-10"
                 >
                   <X className="h-5 w-5" aria-hidden="true" />
                 </Button>
