@@ -3411,6 +3411,8 @@ def room_int(query, name):
 SEATS_LOCK = threading.Lock()
 HEAD_SEATS = []
 HEAD_SEAT_BOARDS = {}
+# When each board was last written, as head-api's `updated_ms` says it (Claude Code seats only).
+HEAD_SEAT_UPDATED = {}
 HEAD_SEAT_MESSAGES = {}
 HEAD_SEAT_NEXT_SEQ = {}
 # Every answer and move the seat board routes took, so a spec can tell an act from typed text.
@@ -3461,6 +3463,8 @@ def reset_head_seats():
         HEAD_SEAT_BOARDS.clear()
         HEAD_SEAT_BOARDS[SEAT_CC] = [seat_todo("review the routes", "pending", "operator")]
         HEAD_SEAT_BOARDS[SEAT_SESSION] = [seat_todo("ship the seats list", "in_progress", "model")]
+        HEAD_SEAT_UPDATED.clear()
+        HEAD_SEAT_UPDATED[SEAT_CC] = int(time.time() * 1000)
         HEAD_SEAT_MESSAGES.clear()
         HEAD_SEAT_MESSAGES[SEAT_CC] = []
         HEAD_SEAT_MESSAGES[SEAT_SESSION] = []
@@ -3503,6 +3507,8 @@ def seat_row_view(seat):
         "open_rows": open_rows,
         "last_activity_ms": seat.get("last_activity_ms"),
     }
+    if open_rows is not None and seat_board_updated(seat) is not None:
+        row["updated_ms"] = seat_board_updated(seat)
     if seat.get("subagent"):
         row["subagent"] = True
     row.update(seat_capability(seat))
@@ -3540,7 +3546,11 @@ def head_seat_todos(seat_id, all_rows=False):
             f"the board of `{seat_id}` is on `{seat['box']}`; this store holds none for it",
         )
     chosen = rows if all_rows else [r for r in rows if seat_is_open(r)]
-    return 200, {"seat": seat["id"], "rows": [dict(r) for r in chosen]}
+    return 200, {
+        "seat": seat["id"],
+        "rows": [dict(r) for r in chosen],
+        "updated_ms": seat_board_updated(seat),
+    }
 
 
 def head_seat_read(seat_id, since=0, last=None):
@@ -3555,8 +3565,17 @@ def head_seat_read(seat_id, since=0, last=None):
     return 200, {"messages": rows, "last_seq": next_seq - 1}
 
 
+def seat_board_updated(seat):
+    """head-api's `updated_ms`: a Claude Code seat's board write time; None for a session."""
+    if seat.get("kind") != "cc-seat":
+        return None
+    return HEAD_SEAT_UPDATED.get(seat["id"])
+
+
 def seat_fan(event_type, row):
     with SEATS_LOCK:
+        if event_type == "board" and row.get("seat"):
+            HEAD_SEAT_UPDATED[row["seat"]] = int(time.time() * 1000)
         subscribers = list(SEAT_SUBSCRIBERS)
     for item in subscribers:
         item.put((event_type, dict(row)))
@@ -3645,6 +3664,7 @@ def head_seat_board_set(seat_id, rows, fan=True):
         return seat_no_seat(seat_id)
     with SEATS_LOCK:
         HEAD_SEAT_BOARDS[seat["id"]] = [dict(r) for r in rows]
+        HEAD_SEAT_UPDATED[seat["id"]] = int(time.time() * 1000)
     if fan:
         open_rows = [dict(r) for r in rows if seat_is_open(r)]
         seat_fan("board", {"seat": seat["id"], "rows": open_rows})
@@ -3876,8 +3896,12 @@ def seed_head_seats(payload):
             HEAD_SEATS.append(seat)
             HEAD_SEAT_MESSAGES[seat_id] = []
             HEAD_SEAT_NEXT_SEQ[seat_id] = 1
+        HEAD_SEAT_UPDATED.clear()
+        written = {s.get("id"): s.get("updated_ms") for s in payload.get("seats") or []}
         for seat_id, rows in (payload.get("boards") or {}).items():
             HEAD_SEAT_BOARDS[seat_id] = [dict(r) for r in rows]
+            at = written.get(seat_id)
+            HEAD_SEAT_UPDATED[seat_id] = at if isinstance(at, int) else int(time.time() * 1000)
         for seat_id, rows in (payload.get("messages") or {}).items():
             for row in rows:
                 seq = HEAD_SEAT_NEXT_SEQ.get(seat_id, 1)

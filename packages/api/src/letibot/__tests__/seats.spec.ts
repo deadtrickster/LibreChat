@@ -165,8 +165,40 @@ describe('GET /v1/seats/{id}/todos', () => {
   it('names the seat percent-encoded and keeps its waits and author', async () => {
     head(200, { seat: SEAT, rows: [TODO] });
     const result = await fetchLetibotSeatTodos(deps(), request({ seatId: SEAT }));
-    expect(result).toEqual({ ok: true, seat: SEAT, rows: [TODO] });
+    expect(result).toEqual({ ok: true, seat: SEAT, rows: [TODO], updatedMs: null });
     expect(calledUrl()).toBe(`${HEAD}/seats/${encodeURIComponent(SEAT)}/todos`);
+  });
+
+  it("keeps each wait's own target and age, and when the board was written", async () => {
+    head(200, {
+      seat: SEAT,
+      updated_ms: 1798150000000,
+      rows: [
+        {
+          content: 'land the stack',
+          status: 'pending',
+          by: 'model',
+          when: null,
+          needs: [
+            { kind: 'child', id: 's-1798018507693923190' },
+            { kind: 'queue', id: 'm-4211' },
+            { kind: 'job', handle: 'gate' },
+            { kind: 'todo', seat: 'cc@box2', content: 'write the golden' },
+            { kind: 'external', what: 'the operator go', since_ms: 1798052098218 },
+          ],
+        },
+      ],
+    });
+    const result = await fetchLetibotSeatTodos(deps(), request({ seatId: SEAT }));
+    expect(result).toMatchObject({ ok: true, updatedMs: 1798150000000 });
+    const needs = result.ok ? result.rows[0].needs : [];
+    expect(needs).toEqual([
+      { kind: 'child', content: 's-1798018507693923190', ref: 's-1798018507693923190' },
+      { kind: 'queue', content: 'm-4211', ref: 'm-4211' },
+      { kind: 'job', content: 'gate', ref: 'gate' },
+      { kind: 'todo', content: 'write the golden', seat: 'cc@box2' },
+      { kind: 'external', content: 'the operator go', since_ms: 1798052098218 },
+    ]);
   });
 
   it('asks for the finished rows only when all is named', async () => {

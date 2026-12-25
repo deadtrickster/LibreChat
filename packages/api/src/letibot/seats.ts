@@ -38,6 +38,12 @@ export type LetibotSeatNeed = {
   content: string;
   options?: string[];
   reply?: string;
+  /** What the wait points at, so a client can link it: a session id, a queue row, a job, a seat. */
+  ref?: string;
+  /** A `todo` wait's other seat; its `content` is that seat's row. */
+  seat?: string;
+  /** When an `external` wait began. */
+  since_ms?: number;
 };
 
 /** The states the coordinator derives for a seat; a word it grows later is passed on as is. */
@@ -85,6 +91,10 @@ export type LetibotSeat = LetibotSeatCapability & {
   last_activity_ms: number | null;
   /** True on a subagent session, which `?all=1` adds. */
   subagent?: boolean;
+  /** When the board was last written; absent from an older head. */
+  updated_ms?: number;
+  /** The project the seat belongs to; absent from an older head. */
+  project?: string;
 };
 
 /** One line of the operator's DM thread with a seat: the same seven keys a room line carries. */
@@ -104,7 +114,7 @@ export type LetibotSeatsFailure = { ok: false; status: number; code: string; mes
 export type LetibotSeatsResult = { ok: true; seats: LetibotSeat[] } | LetibotSeatsFailure;
 
 export type LetibotSeatTodosResult =
-  | { ok: true; seat: string; rows: LetibotSeatTodo[] }
+  | { ok: true; seat: string; rows: LetibotSeatTodo[]; updatedMs: number | null }
   | LetibotSeatsFailure;
 
 export type LetibotSeatMessagesResult =
@@ -371,6 +381,20 @@ function parseNeed(need: Record<string, unknown>): LetibotSeatNeed {
   if (kind === 'answered' && typeof need.reply === 'string') {
     parsed.reply = need.reply;
   }
+  for (const key of ['id', 'handle', 'name', 'ask']) {
+    const value = need[key];
+    if (isPresent(value) || (typeof value === 'number' && Number.isFinite(value))) {
+      parsed.ref = String(value).trim();
+      break;
+    }
+  }
+  if (kind === 'todo' && isPresent(need.seat)) {
+    parsed.seat = (need.seat as string).trim();
+  }
+  const since = wholeNumber(need.since_ms);
+  if (since !== null) {
+    parsed.since_ms = since;
+  }
   return parsed;
 }
 
@@ -424,6 +448,10 @@ function parseSeat(value: unknown): LetibotSeat | null {
     open_rows: Array.isArray(row.open_rows) ? parseTodos(row.open_rows) : null,
     last_activity_ms: last,
     ...(row.subagent === true ? { subagent: true } : {}),
+    ...(wholeNumber(row.updated_ms) !== null
+      ? { updated_ms: wholeNumber(row.updated_ms) as number }
+      : {}),
+    ...(isPresent(row.project) ? { project: (row.project as string).trim() } : {}),
     ...parseSeatCapability(row),
   };
 }
@@ -527,11 +555,12 @@ export async function fetchLetibotSeatTodos(
   if (answer.status !== 200) {
     return headFailure(answer.status, answer.data);
   }
-  const data = (answer.data ?? {}) as { seat?: unknown; rows?: unknown };
+  const data = (answer.data ?? {}) as { seat?: unknown; rows?: unknown; updated_ms?: unknown };
   return {
     ok: true,
     seat: isPresent(data.seat) ? (data.seat as string).trim() : request.seatId.trim(),
     rows: parseTodos(data.rows),
+    updatedMs: wholeNumber(data.updated_ms),
   };
 }
 
