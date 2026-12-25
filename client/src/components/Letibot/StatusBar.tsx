@@ -47,6 +47,7 @@ export function letibotNoticeLine(notice: unknown): string {
  * place the user sees the run without opening the session: a turn that starts while the window is
  * nearly full is a turn that loses the top of the conversation.
  *
+ * A caption line, not a third bar: the card pill above it and the composer below are the boxes.
  * Every piece names its own colour token. The bar sits in the composer's dock, which is not a text
  * context the header's ink reaches, so a span that inherits one reads as dark ink on a dark bar.
  */
@@ -101,7 +102,7 @@ export default function LetibotStatusBar({
       role="status"
       data-testid="letibot-status-bar"
       aria-label={`${data.llm}: ${localize(stateLabel[data.state])}`}
-      className="letibot-ident border-border-medium bg-surface-secondary text-text-primary mb-2 flex items-center gap-2 rounded-xl border px-4 py-1.5 text-xs"
+      className="letibot-ident text-text-primary mb-1 flex min-w-0 items-center gap-2 px-3 py-0.5 text-xs"
     >
       <span
         aria-hidden="true"

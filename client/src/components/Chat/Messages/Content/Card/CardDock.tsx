@@ -56,12 +56,20 @@ function useDockMaxHeight(
   const [maxHeight, setMaxHeight] = useState<number | undefined>(undefined);
   useLayoutEffect(() => {
     const dock = ref.current;
-    const column = dock?.parentElement;
+    /* The dock stands on the message column's edges inside its own wrapper: the wrapper is the
+       item of the composer's column, and its siblings are the rest of that column. */
+    const holder =
+      dock?.parentElement?.dataset.testid === 'letibot-message-column' ? dock.parentElement : dock;
+    const column = holder?.parentElement;
     const form = column?.parentElement?.parentElement;
-    if (!shown || !dock || !column || !form) {
+    if (!shown || !dock || !holder || !column || !form) {
       return;
     }
-    const siblings = () => Array.from(column.children).filter((el) => el !== dock) as HTMLElement[];
+    const siblings = () =>
+      [
+        ...Array.from(column.children).filter((el) => el !== holder),
+        ...(holder === dock ? [] : Array.from(holder.children).filter((el) => el !== dock)),
+      ] as HTMLElement[];
     /* A computed margin is `''` where the box model is not laid out (jsdom, a detached node). */
     const px = (value: string): number => {
       const parsed = parseFloat(value);
@@ -143,7 +151,7 @@ function RememberedLine({
       data-testid="card-remembered"
       data-scope={notice.scope}
       data-undo={undo}
-      className="border-border-medium bg-surface-secondary text-text-primary mx-4 mb-2 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 rounded-2xl border px-3 py-1.5 text-xs shadow-sm"
+      className="border-border-medium bg-surface-secondary text-text-primary mb-2 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 rounded-2xl border px-3 py-1.5 text-xs shadow-sm"
     >
       <span data-testid="card-remembered-text" className="min-w-0 flex-1 break-words">
         {text}
@@ -448,14 +456,14 @@ export default function CardDock({
           data-testid="card-dock"
           data-collapsed="true"
           data-count={cards.length}
-          className="mx-4 mb-2"
+          className="mb-1.5"
         >
           <button
             type="button"
             data-testid="card-expand"
             aria-label={`Expand ${pillLabel(cards.length)}`}
             onClick={expand}
-            className="border-border-medium bg-surface-secondary hover:bg-surface-tertiary text-text-primary flex min-h-10 w-full min-w-0 items-center gap-2 rounded-2xl border px-3 py-1.5 text-xs shadow-sm md:min-h-0"
+            className="border-border-medium bg-surface-secondary hover:bg-surface-tertiary text-text-primary flex min-h-10 w-full min-w-0 items-center gap-2 rounded-2xl border px-3 py-1 text-xs shadow-sm md:min-h-0"
           >
             <span
               className="bg-status-warning inline-block h-2 w-2 shrink-0 rounded-full"
@@ -483,7 +491,7 @@ export default function CardDock({
           data-testid="card-pill"
           aria-label={`Show ${pillLabel(cards.length)}`}
           onClick={show}
-          className="border-border-medium bg-surface-secondary text-text-primary hover:bg-surface-tertiary mx-4 mb-2 inline-flex min-h-10 items-center gap-1.5 self-start rounded-full border px-3 py-1 text-xs font-medium shadow-sm md:min-h-0"
+          className="border-border-medium bg-surface-secondary text-text-primary hover:bg-surface-tertiary mb-2 inline-flex min-h-10 items-center gap-1.5 self-start rounded-full border px-3 py-1 text-xs font-medium shadow-sm md:min-h-0"
         >
           <span
             className="bg-status-warning inline-block h-2 w-2 rounded-full"
@@ -621,7 +629,7 @@ export default function CardDock({
           }
         }}
         style={maxHeight == null ? undefined : { maxHeight }}
-        className="border-border-medium bg-surface-secondary focus-visible:ring-text-primary mx-4 mb-2 flex flex-col overflow-hidden rounded-2xl border p-3 shadow-sm outline-hidden focus-visible:ring-2"
+        className="border-border-medium bg-surface-secondary focus-visible:ring-text-primary mb-2 flex flex-col overflow-hidden rounded-2xl border p-3 shadow-sm outline-hidden focus-visible:ring-2"
       >
         <CardView
           placement="pinned"

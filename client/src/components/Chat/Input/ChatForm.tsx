@@ -873,25 +873,34 @@ const ChatForm = memo(function ChatForm({
       onFocusDraft={focusTextArea}
       /* Primary composer owns the selection popup so split-view doesn't double it. */
       quote={index === 0 && quotesEnabled && <QuoteButton conversationId={conversationId} />}
-      /* Waiting cards of a letibot session sit pinned above the prompt, one at a time, with the
-         session's own state and context directly above the composer. */
+      /* A letibot session's latest notice and its waiting cards sit pinned above the prompt, stacked,
+         with the session's own state and context directly above the composer. All of them keep the
+         message column's edges, so the stack reads as one column rather than bars of three widths. */
       dock={
         index === 0 ? (
           <>
             <AssistantDock conversationId={conversationId} />
-            <LetibotNoticeBanner
-              conversationId={conversationId}
-              endpoint={conversation?.endpoint}
-              model={conversation?.model}
-            />
-            <LetibotCardDock
-              conversationId={conversationId}
-              endpoint={conversation?.endpoint}
-              model={conversation?.model}
-              generationActive={isSubmitting}
-              onFollow={startLetibotFollow}
-            />
-            <LetibotStatusBar endpoint={conversation?.endpoint} model={conversation?.model} />
+            <MessageColumn>
+              <LetibotNoticeBanner
+                conversationId={conversationId}
+                endpoint={conversation?.endpoint}
+                model={conversation?.model}
+              />
+            </MessageColumn>
+            <MessageColumn>
+              <CardDockHost
+                conversationId={conversationId}
+                endpoint={conversation?.endpoint}
+                model={conversation?.model}
+                agentId={conversation?.agent_id}
+                generationActive={isSubmitting}
+                onFollow={startLetibotFollow}
+              />
+            </MessageColumn>
+            <MessageColumn>
+              <LetibotStatusBar endpoint={conversation?.endpoint} model={conversation?.model} />
+            </MessageColumn>
+            <SelectionBar conversationId={conversationId} />
           </>
         ) : null
       }
