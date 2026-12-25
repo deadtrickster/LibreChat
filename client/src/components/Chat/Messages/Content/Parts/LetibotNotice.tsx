@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import type { KeyboardEvent, MouseEvent } from 'react';
+import type { KeyboardEvent, MouseEvent, ReactNode } from 'react';
 import { Notice, isTranscriptNote } from '@librechat/chat/components';
 import type { NoticeProps } from '@librechat/chat/components';
 import { pathPieces, shortPath, shortenPaths } from './diffHighlight';
@@ -37,6 +37,30 @@ function NotePath({ path, short }: { path: string; short: string }) {
   );
 }
 
+const TICKS = /`([^`\n]+)`/g;
+
+/** Words between backticks as code, the backticks themselves not shown. */
+function withCode(text: string, key: number) {
+  const out: ReactNode[] = [];
+  let at = 0;
+  for (const match of text.matchAll(TICKS)) {
+    const start = match.index ?? 0;
+    if (start > at) {
+      out.push(text.slice(at, start));
+    }
+    out.push(
+      <code key={`${key}-${start}`} className="font-mono">
+        {match[1]}
+      </code>,
+    );
+    at = start + match[0].length;
+  }
+  if (at < text.length) {
+    out.push(text.slice(at));
+  }
+  return <span key={key}>{out}</span>;
+}
+
 /**
  * A notice in a chat's history. A harness note names its paths as the diff card headers do,
  * relative to the session's worktree or cut to their parent and name, and a tap shows one whole.
@@ -46,13 +70,13 @@ export default function LetibotNotice(props: NoticeProps) {
   if (!isTranscriptNote(props.kind) || props.placement !== 'inline') {
     return <Notice {...props} />;
   }
-  const short = shortenPaths(props.text, workspace);
+  const short = shortenPaths(props.text, workspace).replace(TICKS, '$1');
   const renderText = (text: string) =>
     pathPieces(text).map((piece, i) =>
       piece.path ? (
         <NotePath key={i} path={piece.text} short={shortPath(piece.text, workspace)} />
       ) : (
-        <span key={i}>{piece.text}</span>
+        withCode(piece.text, i)
       ),
     );
   // Handles and box names keep the letters they were typed with (no Inter `x` alternate).
