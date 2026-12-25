@@ -2,7 +2,13 @@ import React from 'react';
 import { lowlight } from 'lowlight';
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import FileDiff from '../FileDiff';
-import { displayPath, highlightHunks, shortenPaths, splitHastLines } from '../diffHighlight';
+import {
+  displayPath,
+  highlightHunks,
+  pathPieces,
+  shortenPaths,
+  splitHastLines,
+} from '../diffHighlight';
 import type { HastNode } from '../diffHighlight';
 
 jest.mock('../DiffWorkspace', () => ({
@@ -139,12 +145,19 @@ describe('shortenPaths', () => {
         `beyond the ask: wrote ${root}/web/app.js; wrote /home/alex/.cache/gc/s-1/tmp/spill/scroll-check.js outside the worktree.`,
         root,
       ),
-    ).toBe('beyond the ask: wrote web/app.js; wrote spill/scroll-check.js outside the worktree.');
+    ).toBe('beyond the ask: wrote web/app.js; wrote …/spill/scroll-check.js outside the worktree.');
   });
 
-  it('leaves the text alone without a worktree, and a bare root or a word alone', () => {
-    const text = 'wrote /home/alex/.cache/x.js';
-    expect(shortenPaths(text, undefined)).toBe(text);
-    expect(shortenPaths('see /tmp and and/or', root)).toBe('see /tmp and and/or');
+  it('shortens a long path without a worktree too, and leaves a short one or a word alone', () => {
+    expect(shortenPaths('wrote /home/alex/.cache/x.js.', undefined)).toBe('wrote …/.cache/x.js.');
+    expect(shortenPaths('see /tmp/a.js and and/or', root)).toBe('see /tmp/a.js and and/or');
+  });
+
+  it('cuts a sentence into prose and paths', () => {
+    expect(pathPieces('wrote /a/b/c.js; done')).toEqual([
+      { text: 'wrote ', path: false },
+      { text: '/a/b/c.js', path: true },
+      { text: '; done', path: false },
+    ]);
   });
 });
