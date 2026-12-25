@@ -112,10 +112,20 @@ async function openPanel(page: Page, testId: string, label: string) {
       await rail.click();
     }
   } else {
-    /* The drawer stays open across a reload now, over the header's own button. */
+    /* The drawer stays open across a reload now, over the header's own button, and may already
+     * show the panel: wait for the page to settle on one of the three before acting. */
     const switcher = page.getByTestId('panel-switcher-button');
+    const header = page.getByTestId('header-open-sidebar-button');
+    const shown = (l: typeof panel) => l.isVisible().catch(() => false);
+    await expect
+      .poll(async () => (await shown(panel)) || (await shown(switcher)) || (await shown(header)))
+      .toBe(true);
+    await page.waitForTimeout(500);
+    if (await panel.isVisible().catch(() => false)) {
+      return panel;
+    }
     if (!(await switcher.isVisible().catch(() => false))) {
-      await page.getByTestId('header-open-sidebar-button').click();
+      await header.click();
     }
     await switcher.click();
     const item = page.locator('[role^="menuitem"]', { hasText: label });
