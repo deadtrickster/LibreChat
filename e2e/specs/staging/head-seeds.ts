@@ -5,6 +5,43 @@
  */
 export const SEED_SEAT = 'e2e-session@staging';
 
+/**
+ * The recovered turn's rows as head-api re-reads them: harness notes and the model's no-op replies
+ * to them, one room line relayed whole.
+ */
+export const notesHistory = () => {
+  const now = Date.now();
+  const turn = 't-ugly#1';
+  const row = (seq: number, role: string, text: string) => ({
+    seq,
+    role,
+    text,
+    ts: now - (20 - seq) * 1_000,
+    turn_id: turn,
+  });
+  return [
+    row(0, 'user', 'e2e-old-deadline what is pending'),
+    row(
+      1,
+      'notice',
+      '#7470 [host] from letibot@box1 (external) to all, evidence 24f7b60c0, announce\n> "stack 9 (24f7b60c0) deployed fleet-wide, head-api restarted. Seats: reconnect /mcp. New: self-hosted outage wait + auto-resume, provider notices lift on recovery."',
+    ),
+    row(2, 'assistant', 'Nothing pending.'),
+    row(
+      3,
+      'notice',
+      `[monitor] beyond the ask: wrote ${SPILL}/touch-image-test.js outside the worktree; added a skip to ${SPILL}/touch-image-area.js; added a skip to ${SPILL}/old-layout-test.js, and 3 more`,
+    ),
+    row(
+      4,
+      'notice',
+      '#7471 [host] from letibot@box1 (external) to all, evidence 535414944, announce\n> "stack 10 (535414944) deployed fleet-wide, head-api restarted. Seats: reconnect /mcp. TUI user-story fixes, head-api `held` + board answer route."',
+    ),
+    row(5, 'notice', '[meanwhile] cc@box2 finished the reflow gate: 114 passed'),
+    row(6, 'assistant', 'Nothing pending.'),
+  ];
+};
+
 /** A real session's spill path: long enough to try the column edge of a note or a room line. */
 export const SPILL =
   '/home/alex/.cache/letibot/gc/box1.home.example/s-1797541287947235456/tmp/spill';
