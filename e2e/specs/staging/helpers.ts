@@ -84,6 +84,20 @@ export async function letibotKeyFor(api: APIRequestContext) {
   expect(key.ok(), `store key: ${key.status()}`).toBeTruthy();
 }
 
+/** `390x844,1280x720` as viewports; undefined when `list` is empty or absent. */
+export function viewports(list: string | undefined): [number, number][] | undefined {
+  if (!list?.trim()) {
+    return undefined;
+  }
+  return list.split(',').map((cell) => {
+    const [width, height] = cell.trim().toLowerCase().split('x').map(Number);
+    if (!(width > 0 && height > 0)) {
+      throw new Error(`not a viewport: ${cell}`);
+    }
+    return [width, height];
+  });
+}
+
 /** The mock's provider in trouble (the Broke endpoint): healed, its models answer like the healthy one's. */
 export async function setBrokeHealthy(healthy: boolean) {
   const mock = await pwRequest.newContext({ baseURL: MOCK_URL });

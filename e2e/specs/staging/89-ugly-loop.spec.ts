@@ -3,7 +3,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { expect, request as pwRequest, test } from '@playwright/test';
 import type { APIRequestContext, Browser, Page } from '@playwright/test';
-import { apiAs, conversationId, PASSWORD, send, USERS, waitForAnswer } from './helpers';
+import { apiAs, conversationId, PASSWORD, send, USERS, viewports, waitForAnswer } from './helpers';
+import { BOARDS_SEED, BOARD_CARD, PINNED_ROOM, ROOM_LINES, SEED_SEAT, SPILL } from './head-seeds';
 
 /**
  * Shots of one letibot session as the operator lives in it, for a judge that reads pictures: a
@@ -12,12 +13,13 @@ import { apiAs, conversationId, PASSWORD, send, USERS, waitForAnswer } from './h
  * Nothing here asserts the look; the shots are the output.
  */
 const MOCK = process.env.E2E_MOCK_URL ?? 'http://localhost:3381';
-const SEAT = 'e2e-session@staging';
+const SEAT = SEED_SEAT;
 const SHOTS =
   process.env.E2E_SHOTS_DIR ?? path.join(process.env.E2E_REPORT_DIR ?? os.tmpdir(), 'ugly-shots');
 const CHAT_FILE = path.join(process.env.E2E_REPORT_DIR ?? os.tmpdir(), 'ugly-chat.json');
 
-const VIEWPORTS: [number, number][] = [
+/** E2E_VIEWPORTS narrows a run to a slice of the audit matrix; unset, every width is shot. */
+const VIEWPORTS: [number, number][] = viewports(process.env.E2E_VIEWPORTS) ?? [
   [320, 640],
   [375, 667],
   [390, 844],
@@ -28,11 +30,11 @@ const VIEWPORTS: [number, number][] = [
   [1440, 900],
   [1920, 1080],
 ];
-/** Panels are shot at a phone, the tablet and a desktop. */
-const PANEL_VIEWPORTS = new Set(['390x844', '900x1000', '1440x900']);
-const THEMES = ['light', 'dark'] as const;
-
-const SPILL = '/home/alex/.cache/letibot/gc/box1.home.example/s-1797541287947235456/tmp/spill';
+/** Panels are shot at a phone, the tablet and a desktop, or wherever E2E_PANEL_VIEWPORTS says. */
+const PANEL_VIEWPORTS = new Set(
+  (process.env.E2E_PANEL_VIEWPORTS ?? '390x844,900x1000,1440x900').split(','),
+);
+const THEMES = (process.env.E2E_THEMES ?? 'light,dark').split(',') as ('light' | 'dark')[];
 
 const NOTES_HISTORY = () => {
   const now = Date.now();
@@ -65,108 +67,6 @@ const NOTES_HISTORY = () => {
     row(5, 'notice', '[meanwhile] cc@box2 finished the reflow gate: 114 passed'),
     row(6, 'assistant', 'Nothing pending.'),
   ];
-};
-
-const BOARD_CARD = {
-  req_id: 'req-ugly-board',
-  title: 'Board question from letibot@box1',
-  body: 'Which box should run the next staging gate: box2 or box3?',
-  choices: ['box2', 'box3'],
-};
-
-const ROOM_LINES: { author: string; kind: string; text: string; to?: string; say?: string }[] = [
-  {
-    author: 'letibot@box1',
-    kind: 'external',
-    say: 'announce',
-    text: 'stack 10 (535414944) deployed fleet-wide, head-api restarted. Seats: reconnect /mcp.',
-  },
-  {
-    author: 'cc@box2',
-    kind: 'external',
-    text: 'gating rc-34d on box2 - specs 96, 97, 98 and the reflow rows, declared.',
-  },
-  { author: 'operator', kind: 'operator', text: 'still ugly. fix the header chips first' },
-  {
-    author: 'letibot-artifacts@box1',
-    kind: 'session',
-    to: 'operator',
-    text: `wrote ${SPILL}/touch-image-test.js outside the worktree; it is a scratch file and goes away with the session`,
-  },
-  {
-    author: 'cc@box2',
-    kind: 'external',
-    say: 'blocker',
-    text: 'blocked: box2 disk at 96%, the gate cannot unpack the image',
-  },
-  { author: 'operator', kind: 'operator', text: 'cleaned /build, go on' },
-  {
-    author: 'cc@box2',
-    kind: 'external',
-    text: '**green**: 1276 passed. Branch `ik/rc-34d` at `4f7edbd433`, see https://example.test/report/rc-34d/index.html',
-  },
-];
-
-const BOARDS_SEED = {
-  seats: [
-    {
-      id: 'box1/cc-1',
-      name: 'letibot@box1',
-      kind: 'cc-seat',
-      box: 'box1',
-      live: true,
-      who: 'letibot@box1 · coordinating rc-34d',
-    },
-    {
-      id: 'box1/s-artifacts',
-      name: 'letibot-artifacts@box1',
-      kind: 'session',
-      box: 'box1',
-      live: true,
-      who: 'letibot-artifacts@box1 · touch image tests',
-    },
-    { id: 'box2/cc-3', name: 'cc@box2', kind: 'cc-seat', box: 'box2', live: true },
-  ],
-  boards: {
-    'box1/cc-1': [
-      {
-        content: 'gate rc-34d on box2: specs and the reflow suite',
-        status: 'in_progress',
-        by: 'model',
-        when: null,
-        needs: [],
-      },
-      {
-        content: 'which box runs the next staging gate',
-        status: 'pending',
-        by: 'model',
-        when: null,
-        needs: [{ kind: 'operator', content: '' }],
-      },
-      {
-        content: 'push ik/rc-34d once green',
-        status: 'pending',
-        by: 'operator',
-        when: null,
-        needs: [],
-      },
-    ],
-    'box1/s-artifacts': [
-      { content: 'touch image tests', status: 'in_progress', by: 'model', when: null, needs: [] },
-    ],
-    'box2/cc-3': [],
-  },
-  messages: {
-    'box1/cc-1': [
-      { author: 'operator', kind: 'operator', to: 'letibot@box1', text: 'status of rc-34d?' },
-      {
-        author: 'letibot@box1',
-        kind: 'external',
-        to: 'operator',
-        text: 'merging boards-v2, then the gate on box2. 3 rows open.',
-      },
-    ],
-  },
 };
 
 async function letibotKey(api: APIRequestContext) {
@@ -214,24 +114,7 @@ async function seedSurroundings(mock: APIRequestContext) {
     },
   });
   /* A pinned announcement, as the coordinator pins one after a deploy: the banner over the app. */
-  await mock.post('/_mock/head/rooms', {
-    data: {
-      rooms: [
-        {
-          room: 'host',
-          members: 6,
-          lines: [
-            {
-              text: 'stack 10 (535414944) deployed fleet-wide, head-api restarted. Seats: reconnect /mcp.',
-              author: 'letibot@box1',
-              say: 'announce',
-              pinned: { by: 'operator', ms: Date.now() - 60_000 },
-            },
-          ],
-        },
-      ],
-    },
-  });
+  await mock.post('/_mock/head/rooms', { data: { rooms: [PINNED_ROOM] } });
   for (const line of ROOM_LINES) {
     await mock.post('/_mock/head/rooms/say', { data: { room: 'host', ...line } });
   }
