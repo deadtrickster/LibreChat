@@ -370,7 +370,7 @@ function Bar({
   };
 
   return (
-    <div ref={rootRef} className={barClass}>
+    <div ref={rootRef} className={barClass} data-composer-bar="">
       {/* Full-width rows, so the chips run right across the composer including
           the corner the `+` sits in. Labelled the same as the row below: one
           set of tools that happens to need two rows to fit.

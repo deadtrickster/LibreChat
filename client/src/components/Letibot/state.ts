@@ -34,6 +34,13 @@ export const letibotPinnedNoticeAtom = atom<string>('');
 /** The room announcements the top banner shows, so a relayed copy of one is not drawn again. */
 export const letibotAnnouncementsAtom = atom<LetibotAnnouncement[]>([]);
 
+/** Every announcement unfolded at the top. On a short screen they fold into the dock's row. */
+export const letibotBannersExpandedAtom = atom<boolean>(false);
+
+/** The person's last send from a composer: the card that answers it may open on arrival. */
+export type LetibotPromptSent = { conversationId: string | null; at: number };
+
+export const letibotPromptSentAtom = atom<LetibotPromptSent | null>(null);
 /** The key of one session's mode choice. */
 export const letibotModeKey = (endpoint: string, model: string): string => `${endpoint}/${model}`;
 

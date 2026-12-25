@@ -130,6 +130,7 @@ export default function ComposerFrame({
             <div
               ref={surfaceRef}
               data-testid="composer-surface"
+              data-focused={focused}
               onClick={handleSurfaceClick}
               className={cn(
                 /* Squared off at the bottom below `sm`, where the surface runs to the viewport

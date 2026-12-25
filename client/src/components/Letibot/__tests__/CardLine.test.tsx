@@ -107,6 +107,8 @@ beforeEach(() => {
 
 test('clicking an open line opens the dock at the card it names, wherever the dock was', async () => {
   renderChat();
+  /* No send stands behind these cards: the dock waits folded until it is opened. */
+  fireEvent.click(await screen.findByTestId('card-expand'));
   const dock = await screen.findByTestId('card-dock');
   expect(dock).toHaveAttribute('data-req-id', 'req-1');
 
@@ -130,8 +132,8 @@ test('a line whose card the dock does not hold leaves the dock where it is', asy
 
 test('a hidden dock is unhidden for the card the line names', async () => {
   renderChat();
-  await screen.findByTestId('card-dock');
-  fireEvent.click(screen.getByTestId('card-hide'));
+  fireEvent.click(await screen.findByTestId('card-expand'));
+  fireEvent.click(await screen.findByTestId('card-hide'));
   expect(screen.queryByTestId('card-dock')).toBeNull();
   expect(screen.getByTestId('card-pill')).toHaveTextContent('2 cards');
   expect(localStorage.getItem(letibotCardsHiddenKey('c-1'))).toBe('1');

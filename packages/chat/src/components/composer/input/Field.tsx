@@ -55,7 +55,7 @@ export default function ComposerField({
   };
 
   return (
-    <div className="flex">
+    <div className="flex" data-composer-field="">
       <div className={cn('relative flex-1', compact && 'mask-b-from-60% mask-b-to-90%')}>
         <TextareaAutosize
           {...rest}
