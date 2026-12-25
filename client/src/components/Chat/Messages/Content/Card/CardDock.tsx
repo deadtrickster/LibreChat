@@ -561,7 +561,11 @@ export default function CardDock({
               aria-hidden="true"
             />
             <span className="font-medium whitespace-nowrap">{pillLabel(cards.length)}</span>
-            <span className="text-text-secondary min-w-0 flex-1 truncate" title={title}>
+            <span
+              data-testid="card-expand-title"
+              className="text-text-secondary min-w-0 flex-1 truncate"
+              title={title}
+            >
               {title}
             </span>
             <span className="text-text-secondary shrink-0" aria-hidden="true">
