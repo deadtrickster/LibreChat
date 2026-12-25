@@ -77,16 +77,23 @@ export function modeRow(options: {
     onClick: () => onPick(entry.mode),
     render: (props) => (
       <button type="button" {...props} data-testid={`letibot-mode-${entry.mode}`}>
+        {/* The tick leads, as on the priority and tool detail rows, and the description wraps in
+            full: it is what a person agrees to, so it is never cut. */}
+        <Check
+          aria-hidden="true"
+          className={cn('size-4 shrink-0 self-start', current ? 'text-text-primary' : 'opacity-0')}
+        />
         <span className="flex min-w-0 flex-1 flex-col gap-0.5 text-start">
           <span className="truncate">{label}</span>
           {about !== '' && (
-            <span className="text-text-secondary line-clamp-2 text-xs leading-snug">{about}</span>
+            <span
+              data-testid={`letibot-mode-${entry.mode}-about`}
+              className="text-text-secondary text-xs leading-snug break-words whitespace-normal"
+            >
+              {about}
+            </span>
           )}
         </span>
-        <Check
-          aria-hidden="true"
-          className={cn('size-4 shrink-0', current ? 'text-text-primary' : 'opacity-0')}
-        />
       </button>
     ),
   };
@@ -370,28 +377,48 @@ export function sessionMenuItems(
   controls: LetibotSessionControls,
   openPicker: () => void,
 ): MenuItemProps[] {
+  return [sessionModelRow(controls, openPicker), { separate: true }, ...sessionModeRows(controls)];
+}
+
+/** The same rows by kind, for a menu that groups them: the phone overflow opens modes and
+ *  priorities as sections of their own rather than listing every row at the top. */
+export type LetibotSessionMenuGroups = {
+  drawer: MenuItemProps;
+  model: MenuItemProps;
+  modes: MenuItemProps[];
+  modeValue: string;
+  priorities: MenuItemProps[];
+  priorityValue: string;
+};
+
+/** One row that names the model and opens the picker: the list itself would be a long scroll. */
+export function sessionModelRow(
+  controls: LetibotSessionControls,
+  openPicker: () => void,
+): MenuItemProps {
   const { localize } = controls;
   const value =
     controls.state === 'error'
       ? localize('com_ui_letibot_models_failed')
       : controls.labelOf(controls.current) || localize('com_ui_loading');
-  /* One row that opens the picker: the list itself would make the overflow a long scroll. */
-  const models: MenuItemProps[] = [
-    {
-      id: 'letibot-model-open',
-      ariaLabel: `${localize('com_ui_model')}: ${value}`,
-      onClick: () => requestAnimationFrame(openPicker),
-      render: (props) => (
-        <button type="button" {...props} data-testid="letibot-model-open">
-          <Cpu aria-hidden="true" className="text-text-secondary size-4 shrink-0" />
-          <span className="min-w-0 flex-1 truncate text-start">
-            {localize('com_ui_model')}: {value}
-          </span>
-        </button>
-      ),
-    },
-  ];
-  const modes = modeMenuItems({
+  return {
+    id: 'letibot-model-open',
+    label: `${localize('com_ui_model')}: ${value}`,
+    ariaLabel: `${localize('com_ui_model')}: ${value}`,
+    onClick: () => requestAnimationFrame(openPicker),
+    render: (props) => (
+      <button type="button" {...props} data-testid="letibot-model-open">
+        <Cpu aria-hidden="true" className="text-text-secondary size-4 shrink-0" />
+        <span className="min-w-0 flex-1 text-start break-words">
+          {localize('com_ui_model')}: {value}
+        </span>
+      </button>
+    ),
+  };
+}
+
+export function sessionModeRows(controls: LetibotSessionControls): MenuItemProps[] {
+  return modeMenuItems({
     modes: controls.modeList,
     current: controls.mode,
     busy: controls.settingMode,
@@ -401,7 +428,6 @@ export function sessionMenuItems(
         ? { localize: controls.localize, onRetry: controls.retryModes }
         : undefined,
   });
-  return [...models, { separate: true }, ...modes];
 }
 
 /**
@@ -419,7 +445,12 @@ export function useLetibotSessionMenu({
   model?: string | null;
   conversationId?: string | null;
   isSubmitting?: boolean;
-}): { show: boolean; items: MenuItemProps[]; picker: ReactNode } {
+}): {
+  show: boolean;
+  items: MenuItemProps[];
+  groups: LetibotSessionMenuGroups | null;
+  picker: ReactNode;
+} {
   const isSession = endpoint === LETIBOT_ENDPOINT && model != null && model !== '';
   const [pickerOpen, setPickerOpen] = useState(false);
   const finePointer = useFinePointer();
@@ -437,7 +468,7 @@ export function useLetibotSessionMenu({
   });
   const drawer = useLetibotDrawer(endpoint, model);
   if (!isSession) {
-    return { show: false, items: [], picker: null };
+    return { show: false, items: [], groups: null, picker: null };
   }
   const priorities = priorityMenuItems({
     current: priority.set,
@@ -456,15 +487,24 @@ export function useLetibotSessionMenu({
       requestAnimationFrame(() => drawer.openDrawer('subagents'));
     },
   };
+  const openPicker = () => setPickerOpen(true);
   return {
     show: true,
     items: [
       drawerItem,
       { separate: true },
-      ...sessionMenuItems(controls, () => setPickerOpen(true)),
+      ...sessionMenuItems(controls, openPicker),
       { separate: true },
       ...priorities,
     ],
+    groups: {
+      drawer: drawerItem,
+      model: sessionModelRow(controls, openPicker),
+      modes: sessionModeRows(controls),
+      modeValue: controls.mode ? letibotModeLabel(controls.mode) : '',
+      priorities,
+      priorityValue: priorityLabel(controls.localize, priority.set),
+    },
     picker: (
       <ModelPickerSheet
         open={pickerOpen}
@@ -547,7 +587,7 @@ const ChipButton = React.forwardRef<
     title={display.kind === 'error' ? display.sentence : undefined}
     data-testid={testId}
     data-state={display.kind}
-    className={cn('max-w-44 min-w-0', className)}
+    className={cn('max-w-64 min-w-0', className)}
   >
     {display.kind === 'value' && <span className="truncate">{display.text}</span>}
     {display.kind === 'loading' && (
@@ -583,7 +623,7 @@ const DrawerButton = React.forwardRef<
     aria-label={label}
     aria-expanded={open}
     data-testid={testId}
-    className={cn('max-w-44 min-w-0', className)}
+    className={cn('max-w-64 min-w-0', className)}
   >
     <Users className="icon-sm shrink-0" aria-hidden="true" />
     <span className="truncate">{value}</span>

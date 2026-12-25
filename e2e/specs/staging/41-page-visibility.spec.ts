@@ -207,6 +207,8 @@ test('the session header sets the priority word and reads it back from the sessi
   await openChat(alex, id, true);
   await expect(chip).toHaveCount(0);
   await page.getByTestId('header-overflow-menu').click();
+  await expect(page.getByTestId('header-section-priority')).toContainText('Interactive');
+  await page.getByTestId('header-section-priority').click();
   const row = page.getByRole('menuitemradio', { name: 'Background' });
   await expect(row).toBeVisible();
   await expect(page.getByRole('menuitemradio', { name: 'Interactive' })).toHaveAttribute(

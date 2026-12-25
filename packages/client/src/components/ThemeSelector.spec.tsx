@@ -140,6 +140,16 @@ describe('ThemeSelector scheme toggle', () => {
 /** The auth routes render this selector alone, so contrast has to be reachable
  *  from it — the scheme toggle preserves a contrast choice but never makes one. */
 describe('ThemeSelector contrast toggle', () => {
+  it('says in words what each of the two auth controls is', () => {
+    renderAuthControls('light');
+    expect(screen.getByRole('button', { name: 'com_ui_toggle_theme' })).toHaveTextContent(
+      'com_nav_theme',
+    );
+    expect(screen.getByRole('button', { name: 'com_ui_toggle_high_contrast' })).toHaveTextContent(
+      'com_ui_contrast',
+    );
+  });
+
   it('turns contrast on for the scheme currently rendered', () => {
     const { setTheme } = renderAuthControls('dark');
     const toggle = screen.getByRole('button', { name: 'com_ui_toggle_high_contrast' });

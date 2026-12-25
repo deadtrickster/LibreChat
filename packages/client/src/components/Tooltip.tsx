@@ -111,7 +111,8 @@ const TooltipPopup = memo(function TooltipPopup({
               style={resolvedZIndex != null ? { zIndex: resolvedZIndex } : undefined}
               initial={{ opacity: 0, x, y }}
               animate={{ opacity: 1, x: 0, y: 0 }}
-              exit={{ opacity: 0, x, y }}
+              /* Leaving is quick: tabbing down the rail otherwise left a stack of fading labels. */
+              exit={{ opacity: 0, x, y, transition: { duration: 0.05 } }}
             />
           }
         >

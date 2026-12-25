@@ -1,5 +1,6 @@
 import { useId } from 'react';
 import type { ReactNode } from 'react';
+import useDrawerViewport from '~/hooks/Nav/useDrawerViewport';
 import { cn } from '~/utils';
 
 /**
@@ -32,11 +33,22 @@ export default function PanelHeader({
   className?: string;
 }) {
   const fallbackId = useId();
+  /* In the phone drawer the switcher above already names the panel: the heading stays for
+     screen readers and the row only holds an action. */
+  const inDrawer = useDrawerViewport();
 
   return (
     <div className={cn('shrink-0 space-y-2 px-3 pb-2', className)}>
-      <div className="flex h-9 items-center justify-between gap-2">
-        <h2 id={titleId ?? fallbackId} className="text-text-primary truncate text-sm font-medium">
+      <div
+        className={cn(
+          'flex items-center justify-between gap-2',
+          inDrawer && action == null ? 'h-0' : 'h-9',
+        )}
+      >
+        <h2
+          id={titleId ?? fallbackId}
+          className={cn('text-text-primary truncate text-sm font-medium', inDrawer && 'sr-only')}
+        >
           {title}
         </h2>
         {action}

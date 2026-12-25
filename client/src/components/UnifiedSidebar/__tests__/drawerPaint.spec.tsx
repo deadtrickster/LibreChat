@@ -54,6 +54,7 @@ jest.mock('@librechat/chat/react', () => ({
 jest.mock('~/Providers', () => ({
   ChatFormProvider: ({ children }: { children: ReactNode }) => <>{children}</>,
   ActivePanelProvider: ({ children }: { children: ReactNode }) => <>{children}</>,
+  useActivePanel: () => ({ active: 'conversations', setActive: jest.fn() }),
 }));
 
 jest.mock('~/components/SidePanel/Nav', () => ({

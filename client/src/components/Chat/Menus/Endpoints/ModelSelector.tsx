@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useCallback } from 'react';
-import { TooltipAnchor } from '@librechat/client';
+import { Skeleton, TooltipAnchor } from '@librechat/client';
 import { useQueryClient } from '@tanstack/react-query';
 import {
   LETIBOT_ENDPOINT,
@@ -16,13 +16,14 @@ import {
 } from './components';
 import { ModelSelectorProvider, useModelSelectorContext } from './ModelSelectorContext';
 import { useShortcutAriaKey, useShortcutHint } from '~/hooks/useKeyboardShortcuts';
-import { ModelSelectorChatProvider } from './ModelSelectorChatContext';
+import { ModelSelectorChatProvider, useModelSelectorChatContext } from './ModelSelectorChatContext';
 import { getSelectedIcon, getDisplayValue } from './utils';
 import { activateCatalog } from '~/hooks/useCatalogWarmup';
 import { refreshEndpointModels } from '~/data-provider';
 import { CustomMenu as Menu } from './CustomMenu';
 import { isModelSelectorShown } from './shown';
 import DialogManager from './DialogManager';
+import LetibotSessionItems from './components/LetibotSessionItems';
 import { useLocalize } from '~/hooks';
 
 function activateSelectorCatalogs(open: boolean) {
@@ -112,6 +113,10 @@ function ModelSelectorContent() {
   /** The placeholder is the session's own word on a letibot chat: "Session", not "Select a model". */
   const displayValue =
     selectedDisplayValue === localize('com_ui_select_model') ? selectorLabel : selectedDisplayValue;
+  /* Before the chat's conversation is set the picker has nothing to name yet: a placeholder bar,
+     not a "Select a model" that turns into the model a moment later. */
+  const { endpoint: chatEndpoint } = useModelSelectorChatContext();
+  const loading = chatEndpoint == null && !selectedValues.endpoint && !selectedValues.modelSpec;
 
   const trigger = (
     <TooltipAnchor
@@ -123,13 +128,22 @@ function ModelSelectorContent() {
           aria-keyshortcuts={modelSelectorAriaKey}
           className="letibot-ident border-border-light bg-presentation text-text-primary hover:bg-surface-active-alt rounded-theme-control flex h-9 max-w-full items-center gap-2 border px-3 py-2 text-sm max-md:h-10"
           aria-label={selectorLabel}
+          aria-busy={loading || undefined}
         >
           {selectedIcon && React.isValidElement(selectedIcon) && (
             <div className="flex shrink-0 items-center justify-center overflow-hidden">
               {selectedIcon}
             </div>
           )}
-          <span className="truncate text-start">{displayValue}</span>
+          {loading ? (
+            <Skeleton
+              data-testid="model-selector-loading"
+              aria-hidden="true"
+              className="h-3.5 w-20 shrink-0 rounded"
+            />
+          ) : (
+            <span className="truncate text-start">{displayValue}</span>
+          )}
         </button>
       }
     />
@@ -160,6 +174,9 @@ function ModelSelectorContent() {
         comboboxLabel={localize('com_endpoint_search_models')}
         trigger={trigger}
       >
+        {selectedEndpoint === LETIBOT_ENDPOINT && selectedValues.model ? (
+          <LetibotSessionItems session={displayValue} />
+        ) : null}
         {searchResults ? (
           renderSearchResults(searchResults, localize, searchValue)
         ) : (

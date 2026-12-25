@@ -57,7 +57,7 @@ async function openDeleteTrigger(page: Page): Promise<Locator> {
   const controlPanel = page.getByRole('button', { name: 'Control Panel' });
   if (await controlPanel.isVisible()) {
     await controlPanel.click();
-    await page.getByRole('menuitemcheckbox', { name: 'Assistant Builder' }).click();
+    await page.getByRole('menuitemradio', { name: 'Assistant Builder' }).click();
   } else {
     await page.getByRole('button', { name: 'Assistant Builder' }).first().click();
   }

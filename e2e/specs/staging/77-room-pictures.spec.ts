@@ -89,7 +89,7 @@ async function openRooms(page: Page) {
   if (phone) {
     await page.getByTestId('header-open-sidebar-button').click();
     await page.getByTestId('panel-switcher-button').click();
-    const item = page.locator('[role^="menuitem"]', { hasText: 'letibot rooms' });
+    const item = page.locator('[role^="menuitem"]', { hasText: 'Rooms' });
     await expect(item).toBeVisible();
     if (!(await panel.isVisible().catch(() => false))) {
       await item.click();
@@ -330,12 +330,12 @@ test('a long room opens on its newest line, then on the first unread, and holds 
   ).toBeLessThan(40);
   await shot(page, testInfo, 'room-long-newest-390x844-light');
 
-  /* Twelve lines while away, more than a screen: the room opens on the first, at the top. */
+  /* Sixteen lines while away, more than a screen: the room opens on the first, at the top. */
   await panel.getByTestId('letibot-room-back').click();
-  for (let n = 1; n <= 12; n++) {
+  for (let n = 1; n <= 16; n++) {
     await mock.post('/_mock/head/rooms/say', { data: { room: 'host', text: `missed ${n}` } });
   }
-  await expect(host.getByTestId('letibot-room-unread')).toHaveText('12');
+  await expect(host.getByTestId('letibot-room-unread')).toHaveText('16');
   await host.click();
   const missed = rows.filter({ hasText: /missed 1$/ });
   await expect(missed).toBeInViewport();

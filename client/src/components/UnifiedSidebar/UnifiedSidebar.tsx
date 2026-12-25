@@ -23,7 +23,7 @@ import { MobileHeader, MobileBottomBar, MobileShortcutTargets } from './mobile';
 import AgentMarketplaceButton from '~/components/Nav/AgentMarketplaceButton';
 import { MyFilesModal } from '~/components/Chat/Input/Files/MyFilesModal';
 import useUnifiedSidebarLinks from '~/hooks/Nav/useUnifiedSidebarLinks';
-import { ChatFormProvider, ActivePanelProvider } from '~/Providers';
+import { ChatFormProvider, ActivePanelProvider, useActivePanel } from '~/Providers';
 import useSidebarToggle from '~/hooks/Nav/useSidebarToggle';
 import useSidebarState from '~/hooks/Nav/useSidebarState';
 import usePanelRestore from '~/hooks/Nav/usePanelRestore';
@@ -52,6 +52,22 @@ function SidebarChatProvider({ children }: { children: ReactNode }) {
     <ChatFormProvider {...sidebarFormMethods}>
       <ChatProvider index={0}>{children}</ChatProvider>
     </ChatFormProvider>
+  );
+}
+
+/**
+ * The marketplace row above the drawer's panel. It is a destination for chats with agents, so the
+ * letibot panels (sessions, rooms, boards), which have nothing to do with it, do not carry it.
+ */
+function DrawerMarketplaceRow({ onNavigate }: { onNavigate: () => void }) {
+  const { active } = useActivePanel();
+  if (active.startsWith('letibot-')) {
+    return null;
+  }
+  return (
+    <div className="shrink-0 px-3 pt-2 empty:hidden">
+      <AgentMarketplaceButton layout="row" onNavigate={onNavigate} />
+    </div>
   );
 }
 
@@ -282,9 +298,7 @@ function UnifiedSidebar({
               destination like the panels themselves, not a row of whichever
               list happens to be showing, so it stays put while they change and
               does not scroll away with the chats. */}
-          <div className="shrink-0 px-3 pt-2 empty:hidden">
-            <AgentMarketplaceButton layout="row" onNavigate={handleCollapse} />
-          </div>
+          <DrawerMarketplaceRow onNavigate={handleCollapse} />
           <nav id="chat-history-nav" className="bg-surface-sidebar min-h-0 flex-1 overflow-hidden">
             <SidePanelNav links={links} />
           </nav>

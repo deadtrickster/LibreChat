@@ -171,6 +171,7 @@ test('the header overflow runs the same verb a phone can reach', async ({ browse
 
   const completionsBefore = await headCompletions(mock);
   await page.getByTestId('header-overflow-menu').click();
+  await page.getByTestId('header-section-commands').click();
   await page.getByRole('menuitem', { name: '/compact' }).click();
   await expect(page.getByTestId('letibot-verb-run')).toBeVisible();
   await shot(page, testInfo, 'verbs-header-390x844-light');

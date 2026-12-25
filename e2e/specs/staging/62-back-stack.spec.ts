@@ -78,7 +78,7 @@ test('back on a phone closes what is open, then walks only the screens the perso
 
     // A panel switch in the drawer is not a screen, and Back closes the drawer in place.
     await openDrawer(page);
-    await switchPanel(page, 'letibot sessions');
+    await switchPanel(page, 'Sessions');
     await expect(page.getByTestId('letibot-sessions-panel')).toBeVisible();
     await switchPanel(page, 'Chat History');
     expect(await depth(page)).toBe(start);

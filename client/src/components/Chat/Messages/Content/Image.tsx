@@ -236,7 +236,7 @@ const ImageView = ({
           className={cn(
             'border-border-light text-text-secondary-alt relative mt-1 w-full max-w-lg cursor-pointer overflow-hidden rounded-lg border shadow-md transition-shadow',
             /* An outline, not a ring: the ring's shadow merged into the card's own and did not show. */
-            'focus-visible:outline-focus-subtle focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2',
+            'focus-visible:outline-text-primary focus:outline-hidden focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-solid',
             className,
           )}
           style={heightStyle}

@@ -76,7 +76,7 @@ export default function AgentMarketplaceButton({
         {isRow && (
           <span className="text-text-primary min-w-0 truncate text-sm font-medium">{label}</span>
         )}
-        {!isRow && labelled && <RailText text={label} />}
+        {!isRow && labelled && <RailText text={localize('com_nav_rail_marketplace')} />}
       </Link>
     </Button>
   );

@@ -63,7 +63,9 @@ jest.mock('../shown', () => ({
 
 jest.mock('../ModelSelectorChatContext', () => ({
   ModelSelectorChatProvider: ({ children }: { children: React.ReactNode }) => <>{children}</>,
+  useModelSelectorChatContext: () => ({ endpoint: 'openAI' }),
 }));
+jest.mock('../components/LetibotSessionItems', () => () => null);
 
 jest.mock('../ModelSelectorContext', () => ({
   ModelSelectorProvider: ({ children }: { children: React.ReactNode }) => <>{children}</>,

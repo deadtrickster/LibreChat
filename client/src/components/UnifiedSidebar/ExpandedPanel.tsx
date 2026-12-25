@@ -279,7 +279,12 @@ function ExpandedPanel({
         ))}
       </div>
 
-      <div className="mt-auto flex flex-col items-center gap-2">
+      {/* Held at the foot of the scrolling rail, so the account and the labels switch stay in
+          reach on a short screen; the entries scroll away under its top edge. */}
+      <div
+        data-testid="rail-foot"
+        className="bg-surface-sidebar border-border-inset sticky -bottom-2 mt-auto flex flex-col items-center gap-2 self-stretch border-t pt-2 pb-2"
+      >
         <LabelsToggle labelled={labelled} onToggle={() => setLabelled(!labelled)} />
         <Suspense fallback={<Skeleton className="h-9 w-9 rounded-lg" />}>
           <AccountSettings collapsed />
