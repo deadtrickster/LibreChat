@@ -1610,6 +1610,8 @@ const FEATURES: Feature[] = [
     arrange: async (page) => {
       await page.getByTestId('token-usage').click();
       await expect(page.getByTestId('letibot-compact')).toBeVisible({ timeout: 15_000 });
+      // The card fades in: the shot waits for it to stand opaque.
+      await page.waitForTimeout(600);
     },
     surface: (page) => page.getByTestId('token-usage-card'),
     layers: (page) => [header(page), island(page), dock(page)],
