@@ -132,7 +132,7 @@ const ProjectRowSkeleton = () => (
 /** `cn` is what resolves the base utilities this variant overrides. */
 const iconButtonClassName = cn(
   buttonVariants({ variant: 'section-action', size: 'icon-xs' }),
-  'shrink-0 max-lg:size-10 no-touch:opacity-0 no-touch:group-hover/section:opacity-100 no-touch:group-focus-within/section:opacity-100',
+  'shrink-0 max-lg:size-10',
 );
 
 const noop = () => {};
@@ -864,7 +864,7 @@ const ProjectsSection = ({ toggleNav, isAuthenticated }: ProjectsSectionProps) =
           <span
             aria-hidden="true"
             className={cn(
-              'no-touch:opacity-0 no-touch:group-hover/section:opacity-100 no-touch:group-focus-within/section:opacity-100 flex shrink-0',
+              'flex shrink-0',
               isExpanded ? '' : '-rotate-90 rtl:rotate-90',
             )}
           >

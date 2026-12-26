@@ -68,16 +68,16 @@ const renderMenu = () => {
 };
 
 describe('ChatFilterMenu trigger at rest', () => {
-  it('stays visible while a filter narrows the list, and hides again without one', () => {
+  it('stays visible with or without a filter', () => {
     const { store } = renderMenu();
     const trigger = screen.getByTestId('chat-filter-menu');
-    expect(trigger).toHaveClass('no-touch:opacity-0');
+    expect(trigger).not.toHaveClass('no-touch:opacity-0');
 
     act(() => store.set(chatFilterTagsAtom, ['work']));
     expect(trigger).not.toHaveClass('no-touch:opacity-0');
 
     act(() => store.set(chatFilterTagsAtom, []));
-    expect(trigger).toHaveClass('no-touch:opacity-0');
+    expect(trigger).not.toHaveClass('no-touch:opacity-0');
   });
 });
 
