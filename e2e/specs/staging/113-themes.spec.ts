@@ -311,7 +311,10 @@ test.describe('look shots', () => {
             await unfoldDock(s.page);
             await noSidewaysScroll(s.page, 'chat');
             await shot(s.page, look, `chat-card-${tag}`);
-            for (const selector of ['[data-testid="card-dock"]', '[data-testid="chat-header"]']) {
+            for (const selector of [
+              '[data-testid="card-dock"] >> text=Which database',
+              '[data-testid="chat-header"] >> text=A look at the card',
+            ]) {
               expect(await inkContrast(s.page, selector), selector).toBeGreaterThanOrEqual(4.5);
             }
 

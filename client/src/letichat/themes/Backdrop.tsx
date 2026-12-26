@@ -22,8 +22,8 @@ export function useDocumentThemeName(): string | null {
 }
 
 /**
- * The welcome screen's pictures for a letichat look, in the column's top corners where no text
- * sits. Any other theme that asks for this backdrop keeps the plain surface it had.
+ * The welcome screen's pictures for a letichat look, beside the gap between the greeting and
+ * the composer, where no text sits. Any other theme that asks for this backdrop keeps the plain surface it had.
  */
 export default function LetichatBackdrop() {
   const look = themeByDefinitionName(useDocumentThemeName());
@@ -42,14 +42,14 @@ export default function LetichatBackdrop() {
         src={dataUri(main)}
         alt=""
         draggable={false}
-        className="absolute end-4 top-[4.5rem] h-auto w-[clamp(4.5rem,14vw,9rem)] drop-shadow-sm dark:opacity-85"
+        className="absolute end-4 top-[44%] h-auto w-[clamp(4.5rem,14vw,9rem)] drop-shadow-sm dark:opacity-85"
       />
       {side && (
         <img
           src={dataUri(side)}
           alt=""
           draggable={false}
-          className="absolute start-4 top-[5.5rem] h-auto w-[clamp(2.5rem,7vw,4.5rem)] -rotate-12 drop-shadow-sm dark:opacity-85"
+          className="absolute start-4 top-[50%] h-auto w-[clamp(2.5rem,7vw,4.5rem)] -rotate-12 drop-shadow-sm dark:opacity-85"
         />
       )}
     </div>
