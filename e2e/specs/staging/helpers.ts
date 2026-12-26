@@ -294,8 +294,9 @@ export async function waitForAnswer(s: Session, id: string, text = '', timeout =
   await expect
     .poll(
       async () => {
-        const res = await s.api.get(`/api/messages/${id}`);
-        const list = res.ok() ? await res.json() : [];
+        // A reused keep-alive socket can be closed under the poll; the next round asks again.
+        const res = await s.api.get(`/api/messages/${id}`).catch(() => null);
+        const list = res?.ok() ? await res.json() : [];
         return (
           Array.isArray(list) &&
           list.some(
