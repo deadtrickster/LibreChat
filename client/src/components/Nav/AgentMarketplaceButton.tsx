@@ -1,7 +1,10 @@
-import { Link } from 'react-router-dom';
-import { LayoutGrid } from 'lucide-react';
-import { Button, TooltipAnchor } from '@librechat/client';
+import { useAtomValue } from 'jotai';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { Button, SectionIcons, TooltipAnchor } from '@librechat/client';
 import { RailText, useLongPressLabel } from '~/components/UnifiedSidebar/RailLabel';
+import { MARKETPLACE_PATH, isPagePath } from '~/components/Workspace/paths';
+import { leaveGuardAtom } from '~/components/Workspace/Page/guard';
+import SidebarIcon from '~/components/UnifiedSidebar/icons/Icon';
 import useDirection, { inlineSide } from '~/hooks/Nav/useDirection';
 import { useLocalize, useShowMarketplace } from '~/hooks';
 import { cn } from '~/utils';
@@ -20,7 +23,7 @@ interface AgentMarketplaceButtonProps {
    * where someone already looks for somewhere to go.
    * `labels` uses the compact text row for desktop navigation.
    */
-  layout?: 'icon' | 'row';
+  layout?: 'icon' | 'row' | 'labels';
   /** The rail's label row: the icon's word under it. */
   labelled?: boolean;
 }
@@ -35,6 +38,11 @@ export default function AgentMarketplaceButton({
 }: AgentMarketplaceButtonProps) {
   const localize = useLocalize();
   const showAgentMarketplace = useShowMarketplace();
+  const guard = useAtomValue(leaveGuardAtom);
+  const navigate = useNavigate();
+  const { pathname } = useLocation();
+  /** Any marketplace page (browse, a listing, the review queue) is this destination. */
+  const current = isPagePath(pathname, MARKETPLACE_PATH);
   const label = localize('com_agents_marketplace');
   const { handlers, peek } = useLongPressLabel(label, inlineSide(useDirection(), 'end'));
 
@@ -42,7 +50,7 @@ export default function AgentMarketplaceButton({
     return null;
   }
 
-  const isRow = layout === 'row';
+  const isRow = layout !== 'icon';
   const railSize = labelled ? 'rail-labelled' : 'rail';
 
   /** Composed through the shared button so the focus ring, hover fill and theme
@@ -50,7 +58,6 @@ export default function AgentMarketplaceButton({
    *  version of this had no focus ring at all. `asChild` keeps it a router Link,
    *  so modifier- and middle-clicks still open the marketplace in a new tab, and
    *  those stay on the current page and so must not dismiss. */
-  const label = localize('com_agents_marketplace');
   const go = () => {
     navigate(MARKETPLACE_PATH);
     onNavigate?.();
@@ -65,27 +72,22 @@ export default function AgentMarketplaceButton({
           {label}
         </span>
       )}
+      {layout === 'icon' && labelled && <RailText text={localize('com_nav_rail_marketplace')} />}
     </>
   );
   const shared = {
     variant: 'nav',
-    size: layout === 'labels' ? 'nav-row' : layout,
-    className: cn('shrink-0', isRow ? 'w-full justify-start' : 'h-9 w-9'),
+    size: layout === 'labels' ? 'nav-row' : layout === 'row' ? 'row' : railSize,
+    className: cn(
+      'shrink-0',
+      isRow ? 'w-full justify-start' : 'select-none [-webkit-touch-callout:none]',
+    ),
   } as const;
 
   /** A router Link on every page, so modifier- and middle-clicks still open a new tab; on a
    *  marketplace page it is the current destination (`aria-current`) and leads back to browse. */
   const button = (
-    <Button
-      asChild
-      variant="nav"
-      size={isRow ? 'row' : railSize}
-      className={cn(
-        'shrink-0',
-        isRow && 'w-full justify-start',
-        !isRow && 'select-none [-webkit-touch-callout:none]',
-      )}
-    >
+    <Button asChild {...shared}>
       <Link
         to={MARKETPLACE_PATH}
         aria-current={current ? 'page' : undefined}
@@ -105,11 +107,7 @@ export default function AgentMarketplaceButton({
           onNavigate?.();
         }}
       >
-        <LayoutGrid className="text-text-primary h-5 w-5 shrink-0" aria-hidden="true" />
-        {isRow && (
-          <span className="text-text-primary min-w-0 truncate text-sm font-medium">{label}</span>
-        )}
-        {!isRow && labelled && <RailText text={localize('com_nav_rail_marketplace')} />}
+        {content}
       </Link>
     </Button>
   );
@@ -120,7 +118,12 @@ export default function AgentMarketplaceButton({
 
   return (
     <>
-      <TooltipAnchor side={side} description={label} render={button} />
+      <TooltipAnchor
+        side={side}
+        description={label}
+        enabled={layout !== 'labels'}
+        render={button}
+      />
       {peek}
     </>
   );

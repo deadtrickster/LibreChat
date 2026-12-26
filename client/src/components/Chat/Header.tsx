@@ -2,6 +2,7 @@ import { memo, useMemo, useRef, useState, useEffect } from 'react';
 import { useRecoilValue } from 'recoil';
 import { useParams } from 'react-router-dom';
 import { useRemScale } from '@librechat/client';
+import { handoffId } from 'librechat-data-provider';
 import { useIsSubmitting } from '@librechat/chat/react';
 import { hasConcreteConversationId } from '@librechat/chat';
 import {
@@ -19,8 +20,6 @@ import useDrawerViewport from '~/hooks/Nav/useDrawerViewport';
 import useElementWidth from '~/hooks/Generic/useElementWidth';
 import MembersStrip from '~/components/Social/MembersStrip';
 import ModelSelector from './Menus/Endpoints/ModelSelector';
-import ConversationTitle from './ConversationTitle';
-import LetibotSessionChips from '~/components/Letibot/SessionChips';
 import { useLetibotVisibilityPing } from '~/components/Letibot/visibility';
 import { BackgroundTasksButton } from './BackgroundTasks';
 import { useSocialEnabled } from '~/data-provider/Social';
@@ -30,6 +29,9 @@ import { useGetStartupConfig } from '~/data-provider';
 import ExportAndShareMenu from './ExportAndShareMenu';
 import ToolVerbosityButton from './ToolVerbosity';
 import SubagentThreadLink from './SubagentThreadLink';
+import { useAuthContext } from '~/hooks/AuthContext';
+import { useHandoffAction } from './Handoff/action';
+import { OpenInSlack, SlackChip } from './Slack';
 import ConversationTitle from './ConversationTitle';
 import { PullRequestChip } from './PullRequest';
 import BookmarkMenu from './Menus/BookmarkMenu';
@@ -113,7 +115,21 @@ function Header({
   const isNewChat = routeConversationId == null || routeConversationId === Constants.NEW_CONVO;
   /** The context conversation can still be the previous chat for a render, so it counts only
    *  once it is the routed one. Only a code conversation can have a pull request. */
-  const { conversation } = useChatContext();
+  const { conversation, getMessages, latestMessageId } = useChatContext();
+  const acknowledgedId = conversation?.conversationId;
+  // The first reply can finish before the router adopts its acknowledged conversation.
+  // Keep the same Session mounted while the visible /new cache still belongs to that chat.
+  const firstReplyConversationId =
+    isNewChat &&
+    latestMessageId != null &&
+    hasConcreteConversationId(acknowledgedId) &&
+    getMessages()?.some(
+      (message) =>
+        message.messageId === latestMessageId && message.conversationId === acknowledgedId,
+    )
+      ? acknowledgedId
+      : undefined;
+  const sessionConversationId = isNewChat ? firstReplyConversationId : routeConversationId;
   const endpoint: string | null | undefined = conversation?.endpoint;
   const isLetibotSession = endpoint === LETIBOT_ENDPOINT && !!conversation?.model && !readOnly;
   const showPullRequest =
@@ -121,6 +137,31 @@ function Header({
     parentConversationId == null &&
     conversation?.conversationId === routeConversationId &&
     isCodeConversation(conversation);
+
+  const { user } = useAuthContext();
+  const canHandoff = useHasAccess({
+    permissionType: PermissionTypes.AGENTS,
+    permission: Permissions.USE,
+  });
+  const handoff = useHandoffAction(
+    startupConfig?.sessionHandoff === true &&
+      !startupConfig.modelSpecs?.enforce &&
+      canHandoff === true &&
+      !readOnly &&
+      parentConversationId == null &&
+      acknowledgedId === routeConversationId &&
+      typeof routeConversationId === 'string' &&
+      handoffId.safeParse(routeConversationId).success &&
+      user?.id != null &&
+      conversation?.user === user.id
+      ? {
+          user: user.id,
+          conversation: routeConversationId,
+          anchor: isSubmitting ? undefined : latestMessageId,
+          getMessages,
+        }
+      : undefined,
+  );
 
   /* Whether a person has this chat in sight. The header is mounted for the one chat this tab shows,
    * which is the only chat this page may report for. */
@@ -210,6 +251,7 @@ function Header({
         {!isNewChat && parentConversationId == null && routeConversationId && (
           <ConversationTitle
             conversationId={routeConversationId}
+            twoLines={compact}
             className={isLetibotSession && !compact ? SESSION_TITLE : undefined}
           />
         )}
@@ -219,7 +261,7 @@ function Header({
           <div
             data-testid="header-session-chips"
             className={cn(
-              'flex min-w-0 items-center',
+              'flex min-w-0 items-center gap-2',
               isLetibotSession && !compact ? 'flex-[1_1_0%]' : 'shrink-0',
             )}
           >
@@ -240,7 +282,7 @@ function Header({
             <BookmarkMenu />
           </div>
         )}
-        {(hasAccessToMultiConvo === true || socialEnabled) && (
+        {!readOnly && (hasAccessToMultiConvo === true || socialEnabled) && (
           <div className={cn('items-center empty:hidden', compact ? 'hidden' : 'flex')}>
             <AddMultiConvo />
           </div>
@@ -250,10 +292,11 @@ function Header({
         {!compact && showPullRequest && (
           <PullRequestChip key={`pr-${routeConversationId}`} conversationId={routeConversationId} />
         )}
-        {!isSmallScreen && slack && <SlackChip channel={slack} />}
+        {!compact && slack && <SlackChip channel={slack} />}
       </div>
 
       <div className={cn('flex shrink-0 items-center gap-2', hiddenBehindNav)}>
+        {slack && <OpenInSlack channel={slack} compact={compact} />}
         {!isNewChat && parentConversationId == null && routeConversationId && (
           <MembersStrip
             key={`members-${routeConversationId}`}
@@ -262,7 +305,18 @@ function Header({
         )}
         {showTemporaryChat && <TemporaryChatIndicator />}
         {!isNewChat && <NewChat className={compact && !narrow ? undefined : 'hidden'} />}
-        {!isNewChat && parentConversationId == null && (
+        {sessionRail && sessionConversationId != null && parentConversationId == null && (
+          <Session
+            key={sessionConversationId}
+            conversationId={sessionConversationId}
+            latestMessageId={latestMessageId}
+            agentId={conversation?.agent_id}
+            isSubmitting={isSubmitting}
+            autoOpen={interfaceConfig.sessionRailAutoOpen !== false}
+            files={!readOnly}
+          />
+        )}
+        {startupConfig != null && !sessionRail && !isNewChat && parentConversationId == null && (
           <BackgroundTasksButton
             key={routeConversationId}
             conversationId={routeConversationId}
@@ -273,7 +327,7 @@ function Header({
             so resizing does not discard dialogs opened from the overflow menu. */}
         {(compact || hasShownCompactMenu) && (
           <HeaderMenu
-            handoffItem={isSmallScreen ? handoff?.item : undefined}
+            handoffItem={compact ? handoff?.item : undefined}
             startupConfig={startupConfig}
             trace={trace}
             readOnly={readOnly}
@@ -290,7 +344,7 @@ function Header({
           {trace.show && <TraceButton onClick={trace.open} />}
           {!isNewChat && <ToolVerbosityButton conversationId={routeConversationId} />}
           <ExportAndShareMenu
-            handoffItem={!isSmallScreen ? handoff?.item : undefined}
+            handoffItem={!compact ? handoff?.item : undefined}
             isSharedButtonEnabled={startupConfig?.sharedLinksEnabled ?? false}
             readOnly={readOnly}
           />

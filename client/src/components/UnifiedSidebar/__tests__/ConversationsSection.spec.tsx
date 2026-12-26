@@ -661,6 +661,129 @@ describe('ConversationsSection shared scroll surface', () => {
   });
 });
 
+describe('ConversationsSection desktop search and projects loading stability', () => {
+  it('holds the desktop scroll pane behind a loading status until searchEnabled settles, then mounts without shifting', async () => {
+    const queryClient = createQueryClient();
+    let resolveSearch!: (enabled: boolean) => void;
+    const searchPromise = queryClient.fetchQuery(
+      [QueryKeys.searchEnabled],
+      () =>
+        new Promise<boolean>((resolve) => {
+          resolveSearch = resolve;
+        }),
+    );
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <RecoilRoot
+          initializeState={({ set }) => {
+            set(store.search, {
+              query: '',
+              debouncedQuery: '',
+              enabled: null,
+              isTyping: false,
+              isSearching: false,
+            });
+          }}
+        >
+          <BrowserRouter>
+            <DndProvider backend={HTML5Backend}>
+              <ConversationsSection />
+            </DndProvider>
+          </BrowserRouter>
+        </RecoilRoot>
+      </QueryClientProvider>,
+    );
+
+    expect(screen.getByTestId('convo-section-loading')).toHaveAttribute('aria-busy', 'true');
+    expect(screen.queryByTestId('searchbar-stub')).not.toBeInTheDocument();
+
+    resolveSearch(true);
+    await searchPromise;
+
+    await waitFor(() => {
+      expect(screen.queryByTestId('convo-section-loading')).not.toBeInTheDocument();
+      expect(screen.getByTestId('searchbar-stub')).toBeInTheDocument();
+    });
+  });
+
+  it('omits SearchBar cleanly when searchEnabled resolves false', async () => {
+    const queryClient = createQueryClient();
+    queryClient.setQueryData([QueryKeys.searchEnabled], false);
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <RecoilRoot
+          initializeState={({ set }) => {
+            set(store.search, {
+              query: '',
+              debouncedQuery: '',
+              enabled: null,
+              isTyping: false,
+              isSearching: false,
+            });
+          }}
+        >
+          <BrowserRouter>
+            <DndProvider backend={HTML5Backend}>
+              <ConversationsSection />
+            </DndProvider>
+          </BrowserRouter>
+        </RecoilRoot>
+      </QueryClientProvider>,
+    );
+
+    await settleRenders();
+    expect(screen.queryByTestId('convo-section-loading')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('searchbar-stub')).not.toBeInTheDocument();
+  });
+
+  it('forwards isProjectsPending while initial projects are loading', async () => {
+    mockConversationsRender.mockClear();
+    mockUseProjectsInfiniteQuery.mockReturnValue({
+      data: undefined,
+      isLoading: true,
+      isFetching: true,
+      isSuccess: false,
+    });
+
+    try {
+      renderSection();
+      await settleRenders();
+      const lastCall = mockConversationsRender.mock.calls.at(-1)?.[0] as
+        | { isProjectsPending?: boolean }
+        | undefined;
+      expect(lastCall?.isProjectsPending).toBe(true);
+    } finally {
+      mockUseProjectsInfiniteQuery.mockReset();
+    }
+  });
+
+  it('does not treat a disabled projects query as pending when role loading failed or permissions are absent', async () => {
+    mockConversationsRender.mockClear();
+    const prevAccess = mockProjectsAccess.current;
+    mockProjectsAccess.current = { loaded: false, canUse: false, canCreate: false };
+    mockUseProjectsInfiniteQuery.mockReturnValue({
+      data: undefined,
+      isLoading: true,
+      isFetching: false,
+      isSuccess: false,
+    });
+
+    try {
+      renderSection();
+      await settleRenders();
+      const lastCall = mockConversationsRender.mock.calls.at(-1)?.[0] as
+        | { isProjectsPending?: boolean }
+        | undefined;
+      expect(lastCall?.isProjectsPending).toBe(false);
+    } finally {
+      mockProjectsAccess.current = prevAccess;
+      mockUseProjectsInfiniteQuery.mockReset();
+    }
+  });
+});
+
 jest.mock('~/data-provider/Social', () => ({
   __esModule: true,
   useSocialEnabled: () => true,

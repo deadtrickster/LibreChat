@@ -388,8 +388,10 @@ export default function Presentation({
       drawer.open &&
       drawer.applies &&
       sidePanelLayout &&
+      exhibitElement == null &&
       artifactsElement == null &&
-      subagentElement == null ? (
+      subagentElement == null &&
+      sideChatElement == null ? (
         <SessionDrawerPanel
           endpoint={drawerEndpoint ?? ''}
           model={drawerModel ?? ''}
@@ -400,14 +402,21 @@ export default function Presentation({
       drawer.open,
       drawer.applies,
       sidePanelLayout,
+      exhibitElement,
       artifactsElement,
       subagentElement,
+      sideChatElement,
       drawerEndpoint,
       drawerModel,
       closeDrawer,
     ],
   );
-  const panelElement = (isUndocked ? null : artifactsElement) ?? subagentElement ?? drawerElement;
+  const panelElement =
+    exhibitElement ??
+    (isUndocked ? null : artifactsElement) ??
+    subagentElement ??
+    sideChatElement ??
+    drawerElement;
 
   return (
     <DragDropWrapper className="bg-surface-canvas relative flex w-full grow overflow-hidden">

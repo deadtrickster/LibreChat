@@ -1001,7 +1001,13 @@ const ChatFilterMenu = ({
             data-testid="chat-filter-menu"
             /** Matches the Projects heading's actions — it sits beside a section heading too. */
             className={cn(
-              buttonVariants({ variant: 'section-action', size: 'icon-xs' }),
+              field
+                ? buttonVariants({ variant: 'outline-toggle', size: 'icon' })
+                : buttonVariants({ variant: 'section-action', size: 'icon-xs' }),
+              /** Active filters stay marked at rest, or the shortened list has no explanation. */
+              !field &&
+                totalCount === 0 &&
+                'no-touch:opacity-0 no-touch:group-hover/section:opacity-100 no-touch:group-focus-within/section:opacity-100 no-touch:aria-expanded:opacity-100',
               'relative shrink-0 max-lg:size-10',
               (isOpen || totalCount > 0) && 'bg-surface-active-alt text-text-primary',
             )}

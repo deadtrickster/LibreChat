@@ -3,7 +3,6 @@ import { useToastContext } from '@librechat/client';
 import { isFocusedChatPane } from '@librechat/chat';
 import type { MicError } from './useSpeechToTextExternal';
 import type { TAskFunction } from '~/common';
-import { useChatFormContext } from '~/Providers';
 import { MAX_TAKE_SECONDS } from './pushToTalk';
 import useSpeechToText from './useSpeechToText';
 import { globalAudioId } from '~/common';
@@ -228,7 +227,8 @@ export default function useDictation({
         return;
       }
 
-      /** Dictation into a draft appends to it, whatever engine heard it. */
+      /* Both engines report only the dictated words, not the draft before them: a take is
+         appended to the draft it was spoken into. */
       const finalText = appendDictation(existingTextRef.current, text);
 
       if (mode === 'compose' && !autoSendEnabled) {
@@ -268,14 +268,21 @@ export default function useDictation({
       setSettling(false);
     }
   }, []);
-  const { isListening, isLoading, startRecording, stopRecording, abortRecording, micError } =
-    useSpeechToText(
-      setText,
-      onTranscriptionComplete,
-      onTranscriptionSettled,
-      autoSendText,
-      sttPrompt,
-    );
+  const {
+    isListening,
+    isLoading,
+    startRecording,
+    stopRecording,
+    abortRecording,
+    unavailable,
+    micError,
+  } = useSpeechToText(
+    setText,
+    onTranscriptionComplete,
+    onTranscriptionSettled,
+    autoSendText,
+    sttPrompt,
+  );
 
   const active = isListening === true;
   /* With Auto-transcribe on, the browser's recognizer listens on after a sent take, and would

@@ -77,7 +77,10 @@ export default function ProviderKeyRow({
           onOpenChange={setDialogOpen}
           endpoint={endpoint}
           endpointType={endpointType}
-          userProvideURL={getEndpointField(endpointsConfig, endpoint, 'userProvideURL')}
+          archiveLabel={archive ? label : undefined}
+          userProvideURL={
+            archive?.userProvideURL ?? getEndpointField(endpointsConfig, endpoint, 'userProvideURL')
+          }
           letibotPairing={getEndpointField(endpointsConfig, endpoint, 'letibotPairing')}
           userProvideAccessKeyId={getEndpointField(
             endpointsConfig,

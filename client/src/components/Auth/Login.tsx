@@ -1,5 +1,4 @@
-import { useEffect, useState } from 'react';
-import { OpenIDIcon, useToastContext } from '@librechat/client';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { ErrorTypes, apiBaseUrl, registerPage } from 'librechat-data-provider';
 import { useOutletContext, useSearchParams, useLocation } from 'react-router-dom';
 import {
@@ -235,6 +234,11 @@ function Login() {
           error={error}
         />
       )}
+      <SocialLoginRender
+        startupConfig={startupConfig}
+        hasForm={startupConfig?.emailLoginEnabled}
+        showPasskey
+      />
       <p className="my-4 text-center">
         <a
           href={deviceLoginPage()}
@@ -249,7 +253,7 @@ function Login() {
           {localize('com_auth_no_account')}{' '}
           <a
             href={registerPage()}
-            className="text-accent-primary hover:text-accent-primary-hover hover:decoration-accent-primary-hover focus:text-accent-primary-hover focus:decoration-accent-primary-hover inline-flex p-1 text-sm font-medium underline decoration-transparent transition-all duration-200 max-md:min-h-10 max-md:items-center"
+            className={`${linkClassName} inline-flex max-md:min-h-10 max-md:items-center`}
           >
             {localize('com_auth_sign_up')}
           </a>

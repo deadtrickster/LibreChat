@@ -24,6 +24,7 @@ import {
 
 const TAILWIND_CDN = 'https://cdn.tailwindcss.com/3.4.17#tailwind.js';
 const RESOURCES = [TAILWIND_CDN, FORM_FIELD_STYLESHEET];
+const STATIC_RESOURCES = [TAILWIND_CDN, TAILWIND_ORDER, FORM_FIELD_STYLESHEET];
 
 describe('Babel versions for react-ts previews', () => {
   /* The hosted bundler resolves its own floating Babel range to the newest
@@ -122,7 +123,8 @@ describe('SVG artifact template mapping (#16087)', () => {
 describe('buildSandpackOptions', () => {
   it('includes externalResources with .js fragment hint for static template', () => {
     const options = buildSandpackOptions('static');
-    expect(options?.externalResources).toEqual(RESOURCES);
+    expect(options?.externalResources).toEqual(STATIC_RESOURCES);
+    expect(TAILWIND_ORDER).toMatch(/^data:text\/javascript,[^#]*#tailwind-order\.js$/);
   });
 
   it('gives an unclassed form field its chrome back, through a stylesheet sandpack accepts', () => {
@@ -147,7 +149,7 @@ describe('buildSandpackOptions', () => {
     >[1];
     const options = buildSandpackOptions('static', config);
     expect(options?.bundlerURL).toBe('https://static.example.com');
-    expect(options?.externalResources).toEqual(RESOURCES);
+    expect(options?.externalResources).toEqual(STATIC_RESOURCES);
   });
 
   it('uses bundlerURL when template is react-ts and config is provided', () => {
@@ -164,13 +166,20 @@ describe('buildSandpackOptions', () => {
     expect(options?.bundlerURL).toBeUndefined();
   });
 
-  it.each(['static', 'react-ts'] as const)(
-    'treats an empty bundler URL as unset for the %s template',
-    (template) => {
-      const options = buildSandpackOptions(template, { bundlerURL: '', staticBundlerURL: '' });
-      expect(options?.bundlerURL).toBeUndefined();
-      expect(options?.externalResources).toEqual(RESOURCES);
-    },
+  it.each([
+    ['static', STATIC_RESOURCES],
+    ['react-ts', RESOURCES],
+  ] as const)('treats an empty bundler URL as unset for the %s template', (template, resources) => {
+    const options = buildSandpackOptions(template, { bundlerURL: '', staticBundlerURL: '' });
+    expect(options?.bundlerURL).toBeUndefined();
+    expect(options?.externalResources).toEqual(resources);
+  });
+});
+
+describe('Tailwind style order in static previews (#16841)', () => {
+  const prefix = 'data:text/javascript,';
+  const script = decodeURIComponent(
+    TAILWIND_ORDER.slice(prefix.length, TAILWIND_ORDER.lastIndexOf('#')),
   );
 
   /** Mirrors the Play CDN: an attribute-less `<style>` appended to the end of `<head>`. */

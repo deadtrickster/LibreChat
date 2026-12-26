@@ -13,7 +13,6 @@ import MarketplaceAdminSettings from './MarketplaceAdminSettings';
 import { marketplacePath } from '~/components/Workspace/paths';
 import OpenSidebar from '~/components/Chat/Menus/OpenSidebar';
 import useDrawerViewport from '~/hooks/Nav/useDrawerViewport';
-import { DEFAULT_APP_TITLE } from '~/utils/documentTitle';
 import { SidePanelGroup } from '~/components/SidePanel';
 import { getAppTitle } from '~/utils/documentTitle';
 import MineFilterToggle from './MineFilterToggle';
@@ -41,7 +40,8 @@ const AgentMarketplace: React.FC<AgentMarketplaceProps> = ({ className = '' }) =
   }, [searchParams]);
   const mine: 0 | 1 = searchParams.get('mine') === '1' ? 1 : 0;
 
-  useDocumentTitle(`${localize('com_agents_marketplace')} | ${getAppTitle()}`);
+  const { data: config } = useGetStartupConfig();
+  useDocumentTitle(`${localize('com_agents_marketplace')} | ${config?.appTitle || getAppTitle()}`);
   useGetEndpointsQuery();
   const categoriesQuery = useGetAgentCategoriesQuery({
     staleTime: 1000 * 60 * 15,
@@ -145,11 +145,15 @@ const AgentMarketplace: React.FC<AgentMarketplaceProps> = ({ className = '' }) =
             {localize('com_agents_marketplace')}
           </h1>
           <div className="border-border-light shrink-0 border-b">
-            <div className="flex items-center gap-2 p-3">
+            <div className="flex flex-wrap items-center gap-2 p-3">
               {isSmallScreen && (
                 <OpenSidebar className="touch:size-10 size-9 shrink-0 rounded-lg" />
               )}
-              <SearchBar value={searchQuery} onSearch={handleSearch} className="min-w-0 flex-1" />
+              <SearchBar
+                value={searchQuery}
+                onSearch={handleSearch}
+                className="min-w-[min(100%,10rem)] flex-1"
+              />
               <MarketplaceAdminSettings />
             </div>
             <div className="flex flex-wrap items-center gap-x-3 gap-y-2 px-3 pb-3">

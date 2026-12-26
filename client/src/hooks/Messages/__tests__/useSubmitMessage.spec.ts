@@ -35,19 +35,12 @@ let mockMembers: unknown[] | undefined;
 let mockContacts: unknown[] | undefined;
 let mockSocialEnabled = true;
 
-jest.mock('librechat-data-provider', () => {
-  const actual = jest.requireActual('librechat-data-provider');
-  return {
-    Constants: actual.Constants,
-    QueryKeys: actual.QueryKeys,
-    addressedBot: actual.addressedBot,
-    addressedPersona: actual.addressedPersona,
-    resolveMentions: actual.resolveMentions,
-    postPersonaMessage: (...args: unknown[]) => mockPostPersonaMessage(...args),
-    postConversationMessage: (...args: unknown[]) => mockPostConversationMessage(...args),
-    replaceSpecialVars: jest.fn(({ text }) => text),
-  };
-});
+jest.mock('librechat-data-provider', () => ({
+  ...jest.requireActual('librechat-data-provider'),
+  postPersonaMessage: (...args: unknown[]) => mockPostPersonaMessage(...args),
+  postConversationMessage: (...args: unknown[]) => mockPostConversationMessage(...args),
+  replaceSpecialVars: jest.fn(({ text }) => text),
+}));
 
 jest.mock('librechat-data-provider/react-query', () => ({
   usePersonasEnabledQuery: () => ({ data: { enabled: true } }),

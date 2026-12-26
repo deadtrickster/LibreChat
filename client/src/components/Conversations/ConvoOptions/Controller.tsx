@@ -84,7 +84,7 @@ function ConvoMenuController({
   const announceDelete = useTrashUndo();
   const deleteMutation = useDeleteConversationMutation({
     onSuccess: (data) => {
-      if (currentConvoId === conversationId || currentConvoId === 'new') {
+      if (getOpenConversationId() === conversationId) {
         newConversation();
         navigate('/c/new', { replace: true });
       }

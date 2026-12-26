@@ -5,7 +5,7 @@ import {
   cardLineText,
   stripOpaqueReasoning,
 } from 'librechat-data-provider';
-import type { TMessage, TMessageContentParts } from 'librechat-data-provider';
+import type { StoredContentPart, TMessage, TMessageContentParts } from 'librechat-data-provider';
 import type { LocalizeFunction } from '~/common';
 
 export type ExportFormat = 'text' | 'md';
@@ -42,6 +42,7 @@ export const handledExportContentTypes = [
   ContentTypes.STEER,
   ContentTypes.ACTIVITY_LABEL,
   ContentTypes.ERROR,
+  ContentTypes.CARD,
   ContentTypes.NOTICE,
   ContentTypes.CHANGED_FILES,
   ContentTypes.MEDIA,

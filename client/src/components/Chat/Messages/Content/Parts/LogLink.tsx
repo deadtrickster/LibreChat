@@ -1,5 +1,5 @@
 import React from 'react';
-import { FileSources, apiBaseUrl, sharedFileDownload } from 'librechat-data-provider';
+import { FileSources, apiBaseUrl, sharedFileDownload, resolveAppUrl } from 'librechat-data-provider';
 import {
   getDownloadFilename,
   isHttpDownloadTarget,

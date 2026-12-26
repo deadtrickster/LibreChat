@@ -2,15 +2,10 @@ import { Suspense, useMemo, Fragment } from 'react';
 import { DelayedRender } from '@librechat/client';
 import { withoutQuietGuide } from '@librechat/chat';
 import { ContentTypes } from 'librechat-data-provider';
-import { MessagePartIndex } from '@librechat/chat/react';
+import { ContentFilterNotice, isContentFilteredMessage } from '@librechat/chat/components';
+import { MessageContext, MessagePartIndex, useMessageContext } from '@librechat/chat/react';
 import { LetibotNoReply, isSilentLetibotTurn } from '@librechat/chat/components';
-import type {
-  Agents,
-  TMessage,
-  TAttachment,
-  SearchResultData,
-  TMessageContentParts,
-} from 'librechat-data-provider';
+import type { Agents, TMessage, TAttachment, SearchResultData } from 'librechat-data-provider';
 import type { ReactNode, ReactElement } from 'react';
 import { cn, mapAttachments, buildAttachmentsByName, buildFilesByName } from '~/utils';
 import { ErrorSourceProvider } from '~/components/Messages/Content/Error/source';
@@ -72,63 +67,72 @@ const SearchContent = ({
     let activeAgentId: string | undefined;
     return (
       <ErrorSourceProvider message={message}>
-        <SearchContext.Provider value={{ searchResults }}>
-          {parts.map((part: TMessageContentParts, idx: number) => {
-            const toolCallId =
-              (part?.[ContentTypes.TOOL_CALL] as Agents.ToolCall | undefined)?.id ?? '';
-            const partAttachments = attachmentMap[toolCallId];
-            const resumesAfterSteer =
-              authorHeader != null &&
-              idx > 0 &&
-              parts[idx - 1].type === ContentTypes.STEER &&
-              part.type !== ContentTypes.STEER;
-            const resumeAgentId = resumesAfterSteer ? activeAgentId : undefined;
-            if (part.type === ContentTypes.AGENT_UPDATE) {
-              activeAgentId = part[ContentTypes.AGENT_UPDATE]?.agentId || undefined;
-            }
-            const partElement: ReactElement = (
-              <Part
-                key={`display-${messageId}-${idx}`}
-                showCursor={false}
-                isSubmitting={false}
-                isCreatedByUser={message.isCreatedByUser}
-                attachments={partAttachments}
-                part={part}
-              />
-            );
-            /** An error part resolves the agent a handoff made active from its own position,
-             *  which it reads from the message context; persisted content is compacted, so `idx` is
-             *  that position in `message.content`. */
-            const rendered: ReactElement =
-              part.type === ContentTypes.ERROR ? (
-                <MessagePartIndex key={`display-${messageId}-${idx}`} index={idx}>
-                  {partElement}
-                </MessagePartIndex>
-              ) : (
-                partElement
-              );
-            if (!resumesAfterSteer) {
-              return rendered;
-            }
-            return (
-              <Fragment key={`display-${messageId}-${idx}`}>
-                {resumeAgentId != null ? (
-                  <AgentUpdate currentAgentId={resumeAgentId} />
-                ) : (
-                  authorHeader
-                )}
-                {rendered}
-              </Fragment>
-            );
-          })}
-          {message.unfinished === true && message.metadata?.personaId == null && (
-            <Suspense>
-              <DelayedRender delay={250}>
-                <UnfinishedMessage message={message} key={`unfinished-${messageId}`} />
-              </DelayedRender>
-            </Suspense>
-          )}
-        </SearchContext.Provider>
+        <MessageContext.Provider value={scopedMessageContext}>
+          <MediaContext.Provider value={media}>
+            <SearchContext.Provider value={{ searchResults }}>
+              {parts.map(({ part, index }, idx) => {
+                const toolCallId =
+                  part.type === ContentTypes.TOOL_CALL
+                    ? ((part.tool_call as Agents.ToolCall | undefined)?.id ?? '')
+                    : '';
+                const partAttachments = attachmentMap[toolCallId];
+                const resumesAfterSteer =
+                  authorHeader != null &&
+                  idx > 0 &&
+                  parts[idx - 1].part.type === ContentTypes.STEER &&
+                  part.type !== ContentTypes.STEER;
+                const resumeAgentId = resumesAfterSteer ? activeAgentId : undefined;
+                if (part.type === ContentTypes.AGENT_UPDATE) {
+                  activeAgentId = part[ContentTypes.AGENT_UPDATE]?.agentId || undefined;
+                }
+                const partElement: ReactElement = (
+                  <Part
+                    key={`display-${messageId}-${idx}`}
+                    showCursor={false}
+                    isSubmitting={false}
+                    isCreatedByUser={message.isCreatedByUser}
+                    attachments={partAttachments}
+                    part={part}
+                  />
+                );
+                /** An error part resolves the agent a handoff made active from its own position,
+                 *  which it reads from the message context. `index` is that position in
+                 *  `message.content`; `idx` only counts what is shown. */
+                const rendered: ReactElement =
+                  part.type === ContentTypes.ERROR ? (
+                    <MessagePartIndex key={`display-${messageId}-${idx}`} index={index}>
+                      {partElement}
+                    </MessagePartIndex>
+                  ) : (
+                    partElement
+                  );
+                if (!resumesAfterSteer) {
+                  return rendered;
+                }
+                return (
+                  <Fragment key={`display-${messageId}-${idx}`}>
+                    {resumeAgentId != null ? (
+                      <AgentUpdate currentAgentId={resumeAgentId} />
+                    ) : (
+                      authorHeader
+                    )}
+                    {rendered}
+                  </Fragment>
+                );
+              })}
+              {message.unfinished === true && message.metadata?.personaId == null && (
+                <Suspense>
+                  <DelayedRender delay={250}>
+                    <UnfinishedMessage message={message} key={`unfinished-${messageId}`} />
+                  </DelayedRender>
+                </Suspense>
+              )}
+              {message.unfinished !== true && isContentFilteredMessage(message) && (
+                <ContentFilterNotice message={message} />
+              )}
+            </SearchContext.Provider>
+          </MediaContext.Provider>
+        </MessageContext.Provider>
       </ErrorSourceProvider>
     );
   }

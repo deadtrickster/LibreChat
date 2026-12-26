@@ -358,29 +358,14 @@ function Conversation({
     isShiftHeld: isActiveConvo && !isGenerating ? isShiftHeld : false,
   };
 
-  /* The slot takes its width from the row's hover, not from its content. The
-   * overflow menu mounts a tick after the pointer arrives (see `ConvoActions`),
-   * and a content-sized slot grew at that moment, pulling the unpin badge a
-   * button's width leftwards out from under the pointer: the badge's fill,
-   * already fading in, handed off to whichever control had slid into its place.
-   * Reserving the width up front leaves every control where it was drawn. */
-  let actionVisibilityClassName =
-    'pointer-events-none w-0 scale-x-0 opacity-0 group-focus-within:pointer-events-auto group-focus-within:scale-x-100 group-focus-within:opacity-100 group-hover:pointer-events-auto group-hover:scale-x-100 group-hover:opacity-100';
-  let actionWidthClassName = isSmallScreen
-    ? 'group-focus-within:w-10 group-hover:w-10'
-    : 'group-focus-within:w-7 group-hover:w-7';
-  if (isGenerating) {
-    actionVisibilityClassName = 'pointer-events-auto scale-x-100 opacity-100';
-    actionWidthClassName = isSmallScreen ? 'w-10' : 'w-7';
-  } else if (isPopoverActive || isActiveConvo || isSmallScreen) {
-    /** Touch has no hover, so a reveal-on-hover menu is unreachable there. */
-    actionVisibilityClassName = 'pointer-events-auto scale-x-100 opacity-100';
-    /** Shift over the active row swaps the menu for archive and delete. */
-    if (!isPopoverActive && isActiveConvo && isShiftHeld) {
-      actionWidthClassName = 'w-[3.75rem]';
-    } else {
-      actionWidthClassName = isSmallScreen ? 'w-10' : 'w-7';
-    }
+  /* Reserve the trailing action slot width at rest so hovering or focusing a row
+   * reveals controls via compositor opacity without shifting the title, unpin
+   * badge, or pull-request mark. Where any pointer is coarse, keep the slot
+   * visible and tappable without waiting for hover. */
+  const shiftWide = !isPopoverActive && isActiveConvo && isShiftHeld && !isGenerating;
+  let actionWidthClassName = isSmallScreen ? 'w-10' : 'w-7';
+  if (shiftWide) {
+    actionWidthClassName = 'w-[3.75rem]';
   }
   const alwaysVisibleAction = isGenerating || isPopoverActive || isActiveConvo || isSmallScreen;
   const actionTransitionClassName = workspace
@@ -584,10 +569,14 @@ function Conversation({
           )}
         </ConvoLink>
       )}
+      {workspace && leading}
       <LetibotCardBadge conversationId={conversationId} />
       <SharedMarker conversationId={conversationId} />
-      {isSharedBadgeVisible && (
-        <Link2 className="icon-sm text-text-secondary me-1 shrink-0" aria-hidden="true" />
+      {!workspace && sharedBadge}
+      {!workspace && conversation.channel && (
+        <span className="me-1 flex shrink-0 items-center">
+          <SlackMark channel={conversation.channel} labelId={slackLabelId} />
+        </span>
       )}
       {conversation.pinned === true && !workspace && (
         <UnpinButton {...unpinProps} className="me-1" />

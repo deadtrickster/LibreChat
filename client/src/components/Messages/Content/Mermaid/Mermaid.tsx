@@ -12,6 +12,7 @@ import { RefreshCw } from 'lucide-react';
 import { useLocation } from 'react-router-dom';
 import { NAV_CLEARANCE } from '@librechat/chat/components';
 import { useRecoilValue, useSetRecoilState } from 'recoil';
+import { Button, Spinner, ThemeContext } from '@librechat/client';
 import { useSetAtom } from 'jotai';
 import { useQueryClient } from '@tanstack/react-query';
 import { pendingProposalEditsByConvoId } from '@librechat/chat/react';
@@ -26,6 +27,7 @@ import {
 } from 'librechat-data-provider';
 import type { SelectionContainer, TMessage } from 'librechat-data-provider';
 import type { ProcessedMermaidSvg } from '~/utils/diagram/export';
+import { isStrictlyNewer } from '~/components/Chat/Messages/Content/Parts/claim';
 import {
   annotateMermaidSvg,
   makeMermaidDoc,
@@ -190,7 +192,7 @@ const Mermaid: React.FC<MermaidProps> = memo((props) => {
         ...artifactProp,
         type: artifactProp.type ?? MERMAID_ARTIFACT_TYPE,
         title: artifactProp.title ?? defaultTitle,
-        content: currentText,
+        content: artifactProp.content ?? currentText,
         messageId: artifactProp.messageId ?? messageId,
       };
     }
@@ -604,7 +606,7 @@ export const MermaidRenderer = memo(function MermaidRenderer({
           )}
           <div
             className={cn(
-              'relative w-full overflow-hidden rounded-lg border transition-all duration-200',
+              'relative w-full overflow-hidden rounded-lg border transition-colors duration-200 motion-reduce:transition-none',
               fillContainer && 'flex h-full flex-col rounded-xl',
               showControls ? 'border-border-light' : 'border-transparent',
             )}
@@ -646,8 +648,10 @@ export const MermaidRenderer = memo(function MermaidRenderer({
               tabIndex={0}
               aria-label={localize('com_ui_mermaid_diagram')}
               className={cn(
-                'relative overflow-hidden rounded-md p-4 transition-colors duration-200',
+                'relative overflow-hidden rounded-md p-4 transition-colors duration-200 motion-reduce:transition-none',
+                'focus-visible:ring-text-primary focus-visible:ring-2 focus-visible:outline-hidden',
                 fillContainer && 'min-h-0 flex-1 rounded-lg',
+                fillContainer || zoom > 1 ? 'touch-none' : 'touch-pan-y',
                 'bg-surface-primary-alt',
                 isPanning ? 'cursor-grabbing' : 'cursor-grab',
               )}
@@ -684,7 +688,7 @@ export const MermaidRenderer = memo(function MermaidRenderer({
             <div
               hidden={showCode}
               className={cn(
-                'bg-surface-primary-alt flex shrink-0 items-center justify-end px-3 pb-3 transition-opacity duration-200',
+                'bg-surface-primary-alt flex shrink-0 items-center justify-end px-3 pb-3 transition-opacity duration-200 motion-reduce:transition-none print:hidden',
                 showControls ? 'opacity-100' : 'pointer-events-none opacity-0',
               )}
             >
@@ -798,7 +802,7 @@ export const MermaidRenderer = memo(function MermaidRenderer({
       )}
       <div
         className={cn(
-          'border-border-light relative w-full overflow-hidden rounded-lg border transition-all duration-200',
+          'border-border-light relative w-full overflow-hidden rounded-lg border transition-colors duration-200 motion-reduce:transition-none print:break-inside-avoid',
           fillContainer && 'flex h-full flex-col rounded-xl',
         )}
         {...hoverHandlers}
@@ -837,8 +841,10 @@ export const MermaidRenderer = memo(function MermaidRenderer({
           tabIndex={0}
           aria-label={localize('com_ui_mermaid_diagram')}
           className={cn(
-            'relative overflow-hidden p-4 transition-colors duration-200',
+            'relative overflow-hidden p-4 transition-colors duration-200 motion-reduce:transition-none',
+            'focus-visible:ring-text-primary focus-visible:ring-2 focus-visible:outline-hidden',
             fillContainer && 'min-h-0 flex-1 rounded-lg',
+            fillContainer || zoom > 1 ? 'touch-none' : 'touch-pan-y',
             'bg-surface-primary-alt',
             selectMode && 'cursor-default',
             !selectMode && (isPanning ? 'cursor-grabbing' : 'cursor-grab'),
@@ -869,7 +875,7 @@ export const MermaidRenderer = memo(function MermaidRenderer({
                 aria-label={localize('com_ui_mermaid_diagram')}
                 data-testid="mermaid-inline-svg"
                 data-select-mode={selectMode ? 'true' : undefined}
-                className="mermaid-selectable select-none"
+                className={cn('mermaid-selectable select-none', paper)}
                 style={diagramStyle}
                 dangerouslySetInnerHTML={{ __html: processedSvg ?? '' }}
                 {...surface.handlers}
@@ -878,7 +884,7 @@ export const MermaidRenderer = memo(function MermaidRenderer({
               <img
                 src={blobUrl}
                 alt={localize('com_ui_mermaid_diagram')}
-                className="select-none"
+                className={cn('select-none', paper)}
                 style={diagramStyle}
                 draggable={false}
               />
@@ -888,7 +894,7 @@ export const MermaidRenderer = memo(function MermaidRenderer({
         <div
           hidden={showCode}
           className={cn(
-            'bg-surface-primary-alt flex shrink-0 items-center justify-end px-3 pb-3 transition-opacity duration-200',
+            'bg-surface-primary-alt flex shrink-0 items-center justify-end px-3 pb-3 transition-opacity duration-200 motion-reduce:transition-none print:hidden',
             /* The pane keeps its zoom bar: on touch nothing hovers, and a hidden bar read as an
                empty strip under the diagram. */
             showControls || fillContainer ? 'opacity-100' : 'pointer-events-none opacity-0',

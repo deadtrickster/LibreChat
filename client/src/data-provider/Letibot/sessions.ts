@@ -21,6 +21,16 @@ export type LetibotSession = {
   open_cards: number;
   /** The session's project: a registry name or its folder's label. Newer heads only. */
   project?: string;
+  /** Another live process holds the session, so a wake would be refused. Absent on an old proxy. */
+  held?: LetibotSessionHold | null;
+};
+
+/** The claim on a held session: the box it names, the holding daemon's folder when known. */
+export type LetibotSessionHold = {
+  box: string;
+  head: string | null;
+  pid: number;
+  since_ms: number;
 };
 
 export type LetibotSessionsResponse = { sessions: LetibotSession[] };

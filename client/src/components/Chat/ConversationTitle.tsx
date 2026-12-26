@@ -33,9 +33,12 @@ export function titleRepeatsSession(
  */
 export default function ConversationTitle({
   conversationId,
+  twoLines = false,
   className,
 }: {
   conversationId: string;
+  /** A phone's bar has room for two short lines, not one long one. */
+  twoLines?: boolean;
   /** Replaces the default share of the row: a letibot session gives the spare width to its chips. */
   className?: string;
 }) {
@@ -65,8 +68,11 @@ export default function ConversationTitle({
       data-testid="header-conversation-title"
       title={title}
       className={cn(
-        'letibot-ident text-text-primary min-w-0 truncate pe-2 text-sm font-medium',
+        'letibot-ident text-text-primary min-w-0 pe-2 text-sm font-medium',
         className ?? 'flex-1',
+        twoLines
+          ? 'line-clamp-2 min-w-[4.5rem] leading-tight break-words'
+          : 'min-w-[7.5rem] truncate',
       )}
     >
       {title}

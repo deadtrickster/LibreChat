@@ -35,6 +35,9 @@ export const baseFlowchartConfig = {
   useMaxWidth: true,
   padding: 15,
   wrappingWidth: 200,
+  /** Mermaid's default 0/0 draws the cluster title on the cluster's own top border.
+   *  Symmetric: the label lands `top` inside the border, the box grows by `bottom`. */
+  subGraphTitleMargin: { top: 12, bottom: 12 },
 };
 
 /** Artifact renderer injects SVG directly into the DOM where foreignObject works. */
@@ -102,6 +105,7 @@ export const mermaidInitializeConfig = (
     flowchart?: Record<string, unknown>;
     maxTextSize?: number;
     maxEdges?: number;
+    themeCSS?: string;
     [key: string]: unknown;
   };
   const flowchart = mode === 'artifact' ? artifactFlowchartConfig : inlineFlowchartConfig;
@@ -110,6 +114,7 @@ export const mermaidInitializeConfig = (
     theme: customTheme || mermaidThemeName(theme),
     ...overrides,
     flowchart: { ...flowchart, ...ov.flowchart, htmlLabels: mode === 'artifact' },
+    themeCSS: ov.themeCSS ?? mermaidEdgeLabelCss,
     ...(themeVariables ? { theme: 'base', themeVariables } : {}),
     securityLevel: 'strict',
     maxTextSize: ov.maxTextSize ?? MERMAID_LIMITS.maxTextSize,

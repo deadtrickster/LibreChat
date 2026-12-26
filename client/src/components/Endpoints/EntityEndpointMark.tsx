@@ -1,4 +1,3 @@
-import { Sparkles } from '@librechat/client';
 import { EModelEndpoint } from 'librechat-data-provider';
 import LetichatMark from '~/components/Brand/LetichatMark';
 

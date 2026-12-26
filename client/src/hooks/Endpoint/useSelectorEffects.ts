@@ -29,6 +29,8 @@ export default function useSelectorEffects({
   conversation,
   setSelectedValues,
 }: {
+  index?: number;
+  agentsMap?: t.TAgentsMap | undefined;
   conversation: SelectorConversation | null;
   setSelectedValues: React.Dispatch<React.SetStateAction<SelectedValues>>;
 }) {

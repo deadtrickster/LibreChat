@@ -1,10 +1,10 @@
 import { useRef, useState } from 'react';
 import type { MouseEvent, PointerEvent } from 'react';
 import { useTranslation } from 'react-i18next';
-import { CornerDownRight } from 'lucide-react';
+import { CornerDownRight, Pin } from 'lucide-react';
 import { cn } from '@librechat/client';
 import { useLocalize } from '~/hooks';
-import type { LetibotRoomMessage } from '~/data-provider/Letibot/rooms';
+import type { LetibotRoomMessage, LetibotRoomRef } from '~/data-provider/Letibot/rooms';
 import RoomMarkdown from './Markdown';
 import RoomPictures from './Pictures';
 import RoomFiles from './Files';
@@ -56,10 +56,16 @@ type LineProps = {
   onOpenThread: (seq: number) => void;
   /** The hover time in the avatar gutter, on every line of someone else's group but the first. */
   gutterTime: boolean;
+  room: string;
+  /** Pins, reactions and filing: a room's lines have them, a dm conversation's do not. */
+  marks: boolean;
+  /** The board rows filed from this line, read off its replies. */
+  filed: LetibotRoomRef[];
 };
 
 /** Clicks on these act on their own, never on the line's details. */
-const INTERACTIVE = 'a, button, input, textarea, img, pre, code, [role="button"]';
+const INTERACTIVE =
+  'a, button, input, textarea, select, label, form, img, pre, code, [role="button"]';
 
 function RoomLine({
   endpoint,
@@ -72,10 +78,14 @@ function RoomLine({
   replies,
   onOpenThread,
   gutterTime,
+  room,
+  marks,
+  filed,
 }: LineProps) {
   const localize = useLocalize();
   const { i18n } = useTranslation();
   const [details, setDetails] = useState(false);
+  const [menu, setMenu] = useState<LineMenuState>('none');
   const press = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pressed = useRef(false);
   const attachments = message.attachments ?? [];
@@ -170,13 +180,18 @@ function RoomLine({
       data-kind={message.kind}
       data-thread={message.thread ?? ''}
       data-own={own || undefined}
+      data-pinned={message.pinned != null ? 'true' : undefined}
       title={exact}
       onClick={toggle}
       onPointerDown={startPress}
       onPointerUp={cancelPress}
       onPointerLeave={cancelPress}
       onPointerCancel={cancelPress}
-      className={cn('group/line relative min-w-0', own && 'flex w-full flex-col items-end')}
+      className={cn(
+        'group/line data-[flash=true]:bg-surface-tertiary relative min-w-0 rounded-md transition-colors',
+        own && 'flex w-full flex-col items-end',
+        marks && !own && 'pe-10 md:pe-8',
+      )}
     >
       {(marks || message.pinned != null) && (
         <span className={cn('absolute top-0 flex items-center', own ? 'start-0' : 'end-0')}>
@@ -291,6 +306,9 @@ export function RoomGroup({
   dm,
   inThread,
   roots,
+  rows,
+  room,
+  marks,
   repliesByRoot,
   onOpenThread,
 }: {
@@ -300,6 +318,10 @@ export function RoomGroup({
   dm: boolean;
   inThread: boolean;
   roots: Map<number, LetibotRoomMessage>;
+  /** Every loaded line, for the rows filed from a line. */
+  rows: LetibotRoomMessage[];
+  room: string;
+  marks: boolean;
   repliesByRoot: Map<number, number>;
   onOpenThread: (seq: number) => void;
 }) {
@@ -321,6 +343,9 @@ export function RoomGroup({
       replies={inThread ? 0 : (repliesByRoot.get(message.seq) ?? 0)}
       onOpenThread={onOpenThread}
       gutterTime={!group.own && index > 0}
+      room={room}
+      marks={marks}
+      filed={marks ? filedRows(message.seq, rows) : []}
     />
   ));
 

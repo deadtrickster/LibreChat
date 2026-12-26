@@ -1,7 +1,9 @@
 import { useContext } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ErrorTypes, ViolationTypes, findMessageById } from 'librechat-data-provider';
-import type { ErrorPayload } from './parts';
+import { readNumber, readString } from '@librechat/chat';
+import type { ErrorPayload } from '@librechat/chat';
+import { ErrorAction, ErrorActions, upstreamReason } from '@librechat/chat/components';
 import {
   useMessagesIsSubmitting,
   useIsMessagesViewReadOnly,
@@ -15,8 +17,6 @@ import { ChatContext } from '~/Providers/ChatContext';
 import { useLocalize, useNewConvo } from '~/hooks';
 import { extractJson, isJson } from '~/utils/json';
 import { deadReasonOf, isOnFallback } from './fallback';
-import { ErrorAction, ErrorActions, readNumber, readString } from './parts';
-import { upstreamReason } from './ModelError';
 
 /** What a failure's card offers as buttons. */
 export type ErrorFixes = { retry: boolean; switchModel: boolean; newChat: boolean };

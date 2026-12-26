@@ -20,7 +20,7 @@ import {
   optionOpensField,
   stateChipOf,
 } from './model';
-import type { CardCallDecision, CardResolution } from './model';
+import type { CardCallDecision, CardCallDraft, CardResolution } from './model';
 import { AdviceBlock, AdviceChip } from './Advice';
 
 /** The edited arguments when they parse as a plain object, the only shape the resume route takes. */
@@ -734,6 +734,9 @@ function PinnedCard({
           <p data-testid="card-target" className="text-text-secondary mt-1 font-mono text-xs">
             {target}
           </p>
+        )}
+        {activeCall == null && activeQuestion == null && card.advice != null && (
+          <AdviceBlock advice={card.advice} />
         )}
         {isValue && valueInput}
         {(!isValue || activeCall != null) && activeQuestion == null && options.length > 0 && (

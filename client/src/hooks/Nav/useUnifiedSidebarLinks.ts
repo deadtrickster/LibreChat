@@ -1,13 +1,13 @@
 import { useEffect, useMemo, useRef } from 'react';
+import { useAtomValue, useSetAtom } from 'jotai';
+import { Shapes } from 'lucide-react';
 import { useRecoilValue } from 'recoil';
-import { useSetAtom } from 'jotai';
+import { SectionIcons } from '@librechat/client';
 import {
-  BarChart3,
   BookOpen,
   ClipboardList,
   FolderKanban,
   Hash,
-  MessagesSquare,
   Drama,
   Network,
   Server,
@@ -25,6 +25,10 @@ import {
 import { useGetEndpointsQuery, useGetStartupConfig, useInsightsAccessQuery } from '~/data-provider';
 import useLibraryAccess, { LIBRARY_PATH } from '~/components/Exhibit/library/access';
 import ConversationsSection from '~/components/UnifiedSidebar/ConversationsSection';
+import { insightsAvailable } from '~/components/Insights/available';
+import { leaveGuardAtom } from '~/components/Workspace/Page/guard';
+import { toPanelLinks, toWorkspaceLinks } from './workspaceLinks';
+import { useAuthContext, useProjectsAccess } from '~/hooks';
 import PersonasSidebarPanel from '~/components/Personas/wiring';
 import LetibotSessionsPanel from '~/components/Letibot/Sessions';
 import ArtifactsGalleryPanel from '~/components/ArtifactsGallery/Panel';
@@ -36,16 +40,15 @@ import { useLetibotRoomsQuery, roomRefusal } from '~/data-provider/Letibot/rooms
 import { useLetibotSeatsQuery, seatRefusal } from '~/data-provider/Letibot/seats';
 import LetibotAttentionPanel from '~/components/Letibot/Attention/Panel';
 import LetibotAttentionIcon from '~/components/Letibot/Attention/Icon';
-import { useLetibotRoomsQuery, roomRefusal } from '~/data-provider/Letibot/rooms';
 import { useLetibotAttentionQuery } from '~/data-provider/Letibot/attention';
 import { activePanelAtom } from '~/Providers/ActivePanelContext';
 import useSidebarToggle from '~/hooks/Nav/useSidebarToggle';
 import useLetibotEndpoint from '~/hooks/Letibot/useLetibotEndpoint';
 import useSideNavLinks from '~/hooks/Nav/useSideNavLinks';
+import { ProjectIcon } from '~/components/Projects/icon';
+import { lazyWithRecovery } from '~/lib/assets/lazy';
 import { useMindMapEnabledQuery } from '~/data-provider/MindMap/queries';
 import { useLibraryEnabledQuery } from '~/components/Library/api';
-import { getRoutePanelLinks } from './routePanels';
-import { useAuthContext } from '~/hooks';
 import store from '~/store';
 
 const WorkspaceChats = lazyWithRecovery(() => import('~/components/Workspace/Chats'));
@@ -120,11 +123,6 @@ export default function useUnifiedSidebarLinks() {
     includeHidePanel: false,
     workspace: presentation === 'workspace',
   });
-  const sideNavLinks = useMemo(
-    () => getRoutePanelLinks(location.pathname, allSideNavLinks),
-    [location.pathname, allSideNavLinks],
-  );
-
   const baseLinks = useMemo(() => {
     const conversationLink: NavLink = {
       title: 'com_ui_chats',
@@ -214,8 +212,9 @@ export default function useUnifiedSidebarLinks() {
       Component: ArtifactsGalleryPanel,
     };
     const withArtifacts = [baseLinks[0], artifactsLink, ...baseLinks.slice(1)];
+    const withLibrary = library?.enabled === true ? [...withArtifacts, libraryLink] : withArtifacts;
     if (mindMap?.enabled !== true) {
-      return withArtifacts;
+      return withLibrary;
     }
     const mindMapLink: NavLink = {
       title: 'com_ui_mindmap',
@@ -224,8 +223,8 @@ export default function useUnifiedSidebarLinks() {
       id: 'mindmap',
       onClick: () => navigate('/mindmap'),
     };
-    return [...withArtifacts, mindMapLink];
-  }, [baseLinks, mindMap?.enabled, navigate]);
+    return [...withLibrary, mindMapLink];
+  }, [baseLinks, mindMap?.enabled, library?.enabled, navigate]);
 
   const { data: personas } = usePersonasEnabledQuery({ enabled: !!user });
   const letibotEndpoint = useLetibotEndpoint();
@@ -368,7 +367,7 @@ export default function useUnifiedSidebarLinks() {
       ...projectLinks,
       letibotSessionsLink,
     ];
-    if (!letibotRoomsOffered) {
+    if (!letibotRoomsOffered && !letibotBoardsOffered) {
       return withSessions;
     }
     const withRooms = letibotRoomsOffered
@@ -403,10 +402,26 @@ export default function useUnifiedSidebarLinks() {
     letibotAttentionOffered,
     letibotProjectsOffered,
   ]);
-  return useMemo(
+  const menuLinks = useMemo(
     () => all.map((link) => (MENU_PANELS.has(link.id) ? { ...link, inMenu: true } : link)),
     [all],
   );
+  return useMemo(() => {
+    if (presentation !== 'workspace') {
+      return toPanelLinks(menuLinks, guard);
+    }
+    return toWorkspaceLinks(menuLinks, {
+      guard,
+      pathname: location.pathname,
+      search: location.search,
+      navigate,
+      section: (link) => ({
+        ...link,
+        title: workspaceTitles[link.id] ?? link.title,
+        Component: link.id === 'agents' ? WorkspaceAgents : link.Component,
+      }),
+    });
+  }, [guard, menuLinks, presentation, location.pathname, location.search, navigate]);
 }
 
 /** Builder and library panels the account menu opens, so the rail keeps the daily ones. */

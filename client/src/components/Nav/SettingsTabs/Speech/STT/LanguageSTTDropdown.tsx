@@ -14,7 +14,7 @@ export default function LanguageSTTDropdown() {
 
   /** The stored default is '', which the engine reads as "detect it": the list says so. */
   const languageOptions = [
-    { value: '', label: localize('com_nav_lang_auto') },
+    { value: AUTO, label: localize('com_nav_language_auto') },
     { value: 'af', label: 'Afrikaans' },
     { value: 'eu', label: 'Basque' },
     { value: 'bg', label: 'Bulgarian' },

@@ -54,6 +54,10 @@ const QUERY_DEVTOOLS_CHUNK_MODULES = [
   'node_modules/is-what',
 ];
 
+/** Click UI and the packages only it uses. */
+const CLICK_UI_PACKAGES =
+  /node_modules[\\/](?:@clickhouse[\\/]click-ui|@h6s[\\/]calendar|@radix-ui[\\/]react-(?:avatar|context-menu|dropdown-menu|menu|tooltip)|react-sortablejs|sortablejs|react-syntax-highlighter|refractor|react-virtualized-auto-sizer)[\\/]/;
+
 /**
  * The identity of the build this bundle is, baked into it: the image's BUILD_COMMIT when the
  * Dockerfile passes one, else the checkout's HEAD for a local build. Settings → About reads it,
@@ -859,6 +863,11 @@ export function copyPublicAssets(): Plugin {
        * the diagram card frames them at /drawio/, so they have to be served from
        * the same origin as the app. */
       await fs.promises.cp(path.join(publicDir, 'drawio'), path.join(outDir, 'drawio'), {
+        recursive: true,
+      });
+      /* The vendored three-cad-viewer bundle: the CAD card fetches it to inline into the
+       * sandboxed frame's srcdoc, so it has to be served from the same origin as the app. */
+      await fs.promises.cp(path.join(publicDir, 'cad-viewer'), path.join(outDir, 'cad-viewer'), {
         recursive: true,
       });
       for (const name of ['robots.txt', 'favicon.ico', 'offline.html']) {

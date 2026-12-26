@@ -554,7 +554,7 @@ export default function CardDock({
             data-testid="card-expand"
             aria-label={localize('com_ui_card_expand', { cards: pillLabel(cards.length) })}
             onClick={expand}
-            className="border-border-medium bg-surface-secondary hover:bg-surface-tertiary text-text-primary flex min-h-10 w-full min-w-0 items-center gap-2 rounded-2xl border px-3 py-1 text-xs shadow-sm md:min-h-0"
+            className="border-border-medium bg-surface-secondary hover:bg-surface-tertiary text-text-primary flex min-h-10 w-full min-w-0 items-center gap-2 rounded-2xl border px-3 py-1 text-xs shadow-sm md:[@media(pointer:fine)]:min-h-0"
           >
             <span
               className="bg-status-warning inline-block h-2 w-2 shrink-0 rounded-full"
@@ -586,7 +586,7 @@ export default function CardDock({
           data-testid="card-pill"
           aria-label={localize('com_ui_card_show_cards', { cards: pillLabel(cards.length) })}
           onClick={show}
-          className="border-border-medium bg-surface-secondary text-text-primary hover:bg-surface-tertiary mb-2 inline-flex min-h-10 items-center gap-1.5 self-start rounded-full border px-3 py-1 text-xs font-medium shadow-sm md:min-h-0"
+          className="border-border-medium bg-surface-secondary text-text-primary hover:bg-surface-tertiary mb-2 inline-flex min-h-10 items-center gap-1.5 self-start rounded-full border px-3 py-1 text-xs font-medium shadow-sm md:[@media(pointer:fine)]:min-h-0"
         >
           <span
             className="bg-status-warning inline-block h-2 w-2 rounded-full"

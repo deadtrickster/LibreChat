@@ -1,5 +1,5 @@
 import { memo, useMemo, useState } from 'react';
-import { Plus, X } from 'lucide-react';
+import { Hand, Plus, X } from 'lucide-react';
 import { useQueryClient } from '@tanstack/react-query';
 import {
   QueryKeys,
@@ -82,6 +82,10 @@ function SelectionBar({ conversationId }: { conversationId?: string | null }) {
   if (groups.length === 0) {
     return null;
   }
+
+  const pictures = groups.some((group) =>
+    group.entries.some((entry) => entry.ref.type === 'image'),
+  );
 
   /** The entries a split or replaced element turned into, as the new version names them. */
   const partsOf = (group: EntryGroup): SelectionEntry[] => {
@@ -182,6 +186,22 @@ function SelectionBar({ conversationId }: { conversationId?: string | null }) {
                 title={text}
               >
                 {text}
+              </span>
+            )}
+            {edited && (
+              <span
+                className="text-text-secondary shrink-0 ps-1"
+                data-testid="selection-chip-edited"
+              >
+                {localize('com_ui_selection_edited')}
+              </span>
+            )}
+            {live && selection.textOnly && (
+              <span
+                className="text-text-secondary shrink-0 py-1 ps-1 whitespace-nowrap"
+                data-testid="selection-chip-text-only"
+              >
+                {localize('com_ui_selection_text_only')}
               </span>
             )}
             {replaced && parts.length > 0 && (

@@ -53,17 +53,23 @@ import {
   useAppAgentBuilderAccess,
 } from '~/components/Messages/Content/Error/host';
 import { getToolCallAttachments } from '~/components/Chat/Messages/Content/toolCallAttachment';
+import { useMCPIconMap, useMCPServerNames, useMCPTitleMap } from '~/hooks/MCP';
+import useOffer, { useIsPanelFree } from '~/components/Exhibit/useOffer';
+import { useToolCallPartQuery } from '~/data-provider/Messages/queries';
+import { useAppToolArtifactClaim } from '~/components/Artifacts/state';
 import { useMediaSrc } from '~/hooks/useMediaSrc';
-import ProgressText from '~/components/Chat/Messages/Content/ProgressText';
-import ToolCallInfo from '~/components/Chat/Messages/Content/ToolCallInfo';
 import useSmoothStreaming from '~/hooks/Messages/useSmoothStreaming';
 import { ptcTraceByToolCallId, ptcTraceKey } from '~/hooks/SSE/ptc';
 import useTranscriptAgent from '~/hooks/Agents/useTranscriptAgent';
 import { sandboxStartingByToolCallId } from '~/hooks/SSE/sandbox';
-import { useMCPIconMap, useMCPServerNames } from '~/hooks/MCP';
+import { useFileDownload } from '~/data-provider/Files/queries';
+import useLoadedSkill from '~/hooks/Skills/useLoadedSkill';
+import useBalanceDisplay from '~/hooks/useBalanceDisplay';
 import { useToolLabelTitles } from '~/Providers/ToolLabelTitlesContext';
 import { chatDirectionAtom } from '~/store/chatDirection';
 import { showThinkingAtom } from '~/store/showThinking';
+import useSkillUndo from '~/hooks/Skills/useSkillUndo';
+import { reportBoundaryError } from '~/lib/rum/logs';
 import { useToolVerbosityOf } from '~/store/toolVerbosity';
 import { fontSizeAtom } from '~/store/fontSize';
 import { logger, openInNewTab } from '~/utils';
@@ -205,16 +211,9 @@ function useAppToolCallChrome(): ToolCallChrome {
       bindActionOAuth,
       openUrl: openInNewTab,
       logError: logToolCallError,
-      renderProgress: (props) => <ProgressText {...props} />,
-      renderInfo: (props) => (
-        <ToolCallInfo input={props.input} output={props.output} name={props.name} />
-      ),
-      renderIcon: ({ name, iconUrl, isAnimating }) => (
-        <ToolIcon type={getToolIconType(name)} iconUrl={iconUrl} isAnimating={isAnimating} />
-      ),
       renderAttachments: (attachments) => getToolCallAttachments()(attachments),
     }),
-    [localize, mcpServerNames, labelTitles, mcpIconMap],
+    [localize, mcpServerNames, labelTitles, mcpIconMap, mcpTitleMap],
   );
 }
 

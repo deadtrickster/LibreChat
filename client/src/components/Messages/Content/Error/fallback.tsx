@@ -9,13 +9,13 @@ import {
   useOptionalMessagesConversation,
 } from '~/Providers/MessagesViewContext';
 import { useSwitchToFallbackMutation } from '~/data-provider/Social';
-import { readObject, readNumber, readString } from './parts';
-import type { ErrorPayload } from './parts';
+import { readObject, readNumber, readString } from '@librechat/chat';
+import type { ErrorPayload } from '@librechat/chat';
 import { useGetStartupConfig } from '~/data-provider';
 import { ChatContext } from '~/Providers/ChatContext';
 import { useLocalize } from '~/hooks';
 import { extractJson, isJson } from '~/utils/json';
-import { ErrorAction, ErrorActions } from './parts';
+import { ErrorAction, ErrorActions } from '@librechat/chat/components';
 
 /** The two failures that mean the provider itself is out, rather than this request being wrong. */
 export type DeadReason = 'out_of_balance' | 'invalid_key';

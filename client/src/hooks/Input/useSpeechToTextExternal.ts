@@ -5,7 +5,9 @@ import { useToastContext } from '@librechat/client';
 import { isSilent, END_SILENCE_MS, START_SILENCE_MS } from './silence';
 import { claimMicrophone, releaseMicrophone } from './microphone';
 import { useSpeechToTextMutation } from '~/data-provider';
+import { decibelValueAtom } from '~/store/speech';
 import useLocalize from '../useLocalize';
+import { logger } from '~/utils';
 import store from '~/store';
 
 /** Why the microphone could not be opened, as far as the browser says. */
@@ -140,6 +142,29 @@ const useSpeechToTextExternal = (
     }
   };
 
+  /**
+   * Ends everything a take holds open apart from the recorder: the microphone, the
+   * silence monitor's frame loop and its audio graph. The one place they are let go,
+   * for a stop, an abort, a failed start and an unmount alike, so none of them can
+   * leave behind a piece the others remember. Safe to call more than once.
+   */
+  const releaseCapture = useCallback(() => {
+    releaseMicrophone(self);
+    audioStream.current?.getTracks().forEach((track) => track.stop());
+    audioStream.current = null;
+
+    if (animationFrameIdRef.current !== null) {
+      window.cancelAnimationFrame(animationFrameIdRef.current);
+      animationFrameIdRef.current = null;
+    }
+
+    const context = audioContextRef.current;
+    audioContextRef.current = null;
+    if (context != null && context.state !== 'closed') {
+      void context.close().catch(() => undefined);
+    }
+  }, [self]);
+
   /** Browsers hide `mediaDevices` outside a secure context, so a plain-http page never asks. */
   const getMicrophonePermission = async (): Promise<MicError | null> => {
     if (typeof navigator === 'undefined' || navigator.mediaDevices?.getUserMedia == null) {
@@ -152,10 +177,6 @@ const useSpeechToTextExternal = (
         audio: true,
         video: false,
       });
-      if (!isMountedRef.current) {
-        streamData?.getTracks().forEach((track) => track.stop());
-        return null;
-      }
       audioStream.current = streamData ?? null;
       return null;
     } catch (error) {
@@ -169,6 +190,11 @@ const useSpeechToTextExternal = (
     formData.append('audio', audioBlob, `audio.${getFileExtension(audioBlob.type)}`);
     if (languageSTT) {
       formData.append('language', languageSTT);
+    }
+    /** Whisper spells the names it is given: the chat's personas and its bot. */
+    const prompt = getPromptRef.current?.();
+    if (prompt) {
+      formData.append('prompt', prompt);
     }
     processAudio(formData, {
       onSuccess: (data) => {
@@ -221,17 +247,6 @@ const useSpeechToTextExternal = (
     if (audioChunksRef.current.length > 0) {
       const audioBlob = new Blob(audioChunksRef.current, { type: audioMimeTypeRef.current });
       audioChunksRef.current = [];
-
-      const formData = new FormData();
-      formData.append('audio', audioBlob, `audio.${fileExtension}`);
-      if (languageSTT) {
-        formData.append('language', languageSTT);
-      }
-      /** Whisper spells the names it is given: the chat's personas and its bot. */
-      const prompt = getPromptRef.current?.();
-      if (prompt) {
-        formData.append('prompt', prompt);
-      }
       setIsRequestBeingMade(true);
       cleanup();
 
@@ -350,7 +365,15 @@ const useSpeechToTextExternal = (
 
     let permissionError: MicError | null = null;
     if (!audioStream.current) {
+      startingRef.current = true;
       permissionError = await getMicrophonePermission();
+      startingRef.current = false;
+      /* Abandoned while the browser was asking: the composer left, or the take
+         was dropped. The capture it granted has no owner to release it. */
+      if (!isMountedRef.current || !wantedRef.current) {
+        releaseCapture();
+        return;
+      }
     }
 
     if (audioStream.current) {
@@ -384,19 +407,13 @@ const useSpeechToTextExternal = (
         logger.error('Failed to start recording:', error);
         showToast({ message: localize('com_ui_speech_recording_start_error'), status: 'error' });
       }
-    } else if (isMountedRef.current) {
-      const kind = permissionError ?? 'denied';
-      setMicError(kind);
-      showToast({ message: localize(MIC_ERROR_MESSAGES[kind]), status: 'error', duration: 8000 });
-    }
-  };
-
-  /** Releases the silence monitor's audio graph; safe to call more than once. */
-  const closeAudioContext = () => {
-    const context = audioContextRef.current;
-    audioContextRef.current = null;
-    if (context != null && context.state !== 'closed') {
-      void context.close().catch(() => undefined);
+    } else {
+      releaseMicrophone(self);
+      if (isMountedRef.current) {
+        const kind = permissionError ?? 'denied';
+        setMicError(kind);
+        showToast({ message: localize(MIC_ERROR_MESSAGES[kind]), status: 'error', duration: 8000 });
+      }
     }
   };
 
@@ -484,7 +501,8 @@ const useSpeechToTextExternal = (
     externalStopRecording,
     externalAbortRecording,
     externalStartRecording,
-    isLoading: isProcessing,
+    /* Also covers the read of a recording before it is uploaded. */
+    isLoading: isProcessing || isRequestBeingMade,
     micError,
   };
 };

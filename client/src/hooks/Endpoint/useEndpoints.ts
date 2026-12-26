@@ -1,5 +1,6 @@
 import React, { useMemo, useCallback } from 'react';
-import { Sparkles, ProviderIcon } from '@librechat/client';
+import { ProviderIcon } from '@librechat/client';
+import { getProviderName, isUserProvidedEndpointConfig } from '@librechat/chat';
 import {
   Permissions,
   EModelEndpoint,
@@ -11,8 +12,10 @@ import type { TEndpointsConfig, TStartupConfig, ProviderId, Agent } from 'librec
 import type { AgentCatalogQueryResult } from '~/data-provider/Agents/queries';
 import type { ProviderIconResolution } from './useProviderIcon';
 import type { Endpoint } from '~/common';
+import { ResolvedProviderIcon } from '~/components/Endpoints/ResolvedProviderIcon';
+import { resolveProviderIcon, resolveFallbackProvider } from './useProviderIcon';
 import LetichatMark from '~/components/Brand/LetichatMark';
-import { useModelCatalog, useGetEndpointsQuery, useListAssistantsQuery } from '~/data-provider';
+import { useModelCatalog, useGetEndpointsQuery } from '~/data-provider';
 import { useHasAccess, useShowMarketplace } from '~/hooks';
 import useLocalize from '~/hooks/useLocalize';
 import { mapEndpoints } from '~/utils';
@@ -124,6 +127,8 @@ export const useEndpoints = ({
         query?.isLoading ??
         (ep === EModelEndpoint.agents ? agents == null : modelsQuery.data[ep] === undefined);
       const isUnavailable = query?.isError ?? false;
+      const isBlocked = getEndpointField(endpointsConfig, ep, 'addressBlocked') === true;
+      const modelLabels = getEndpointField(endpointsConfig, ep, 'modelLabels');
       /** Only the server's own mark that a provider stopped answering, not a failed model list. */
       const availability = endpointsConfig?.[ep]?.availability;
       const hasModels =
@@ -147,6 +152,7 @@ export const useEndpoints = ({
         hasModels,
         isLoading,
         isUnavailable,
+        ...(isBlocked && { isBlocked }),
         ...(availability?.unavailable === true ? { availability } : {}),
         onRetry: query
           ? () => {

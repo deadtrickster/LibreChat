@@ -224,13 +224,55 @@ describe('useChatOptions', () => {
     expect(labels(result.current.items)).toEqual([
       'share',
       'export',
-      'com_ui_rename',
-      'com_ui_pin',
-      'com_ui_change_project',
-      'com_ui_duplicate',
-      'com_social_invite_people',
-      'com_ui_archive',
-      'com_ui_delete',
+      'Conversation info',
+      'Rename',
+      'Pin',
+      'Change project',
+      'Duplicate',
+      'Invite people',
+      'Archive',
+      'Delete',
+    ]);
+  });
+
+  it('places Playground mode in the first group right after Conversation info', () => {
+    mockClient.current!.setQueryData(startupConfigKey(false), {
+      interface: interfaceSchema.parse({
+        contextUsage: true,
+        contextCost: false,
+        playground: true,
+      }),
+    });
+    mockClient.current!.setQueryData([QueryKeys.playground, 'convo-1'], {
+      revision: null,
+      covered: [],
+    });
+
+    const { result } = setup();
+    const visible = result.current.items
+      .filter((item) => item.show !== false)
+      .map((item) => (item.separate === true ? '---' : item.label));
+
+    expect(visible).toEqual([
+      'share',
+      'export',
+      'Conversation info',
+      'Playground mode',
+      '---',
+      'Rename',
+      'Pin',
+      'Change project',
+      'Duplicate',
+      'Invite people',
+      '---',
+      'Archive',
+      'Delete',
+    ]);
+    expect(find(result.current.items, 'Playground mode').className).toBeUndefined();
+    expect(labels(setup(true).result.current.items)).toEqual([
+      'share',
+      'export',
+      'Conversation info',
     ]);
   });
 
@@ -256,7 +298,7 @@ describe('useChatOptions', () => {
   it('keeps the dialog-opening items open and anchored so their dialogs can restore focus', () => {
     const { result } = setup();
 
-    for (const label of ['com_ui_rename', 'com_ui_delete', 'com_social_invite_people']) {
+    for (const label of ['Conversation info', 'Rename', 'Delete', 'Invite people']) {
       const item = find(result.current.items, label);
       expect(item.hideOnClick).toBe(false);
       expect(item.ref).toBeDefined();
@@ -779,10 +821,11 @@ describe('useChatOptions', () => {
     expect(labels(result.current.items)).toEqual([
       'share',
       'export',
-      'com_ui_rename',
-      'com_ui_duplicate',
-      'com_social_invite_people',
-      'com_ui_delete',
+      'Conversation info',
+      'Rename',
+      'Duplicate',
+      'Invite people',
+      'Delete',
     ]);
   });
 

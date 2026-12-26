@@ -29,9 +29,11 @@ export type UseExportShareResult = {
  */
 export default function useExportShare({
   isSharedButtonEnabled,
+  isMenuOpen = false,
   onDialogClosed,
 }: {
   isSharedButtonEnabled: boolean;
+  isMenuOpen?: boolean;
   /** The menu that opened a dialog closes with it, rather than coming back. */
   onDialogClosed?: () => void;
 }): UseExportShareResult {

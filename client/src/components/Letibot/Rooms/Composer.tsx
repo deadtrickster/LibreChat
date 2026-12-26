@@ -68,7 +68,8 @@ export default function RoomComposer({
   to?: string | null;
 }) {
   const localize = useLocalize();
-  const [text, setText] = useState('');
+  const draftKey = roomDraftKey(endpoint, room, thread, to);
+  const [text, setText] = useState(() => readRoomDraft(draftKey));
   /* Where the caret is, so a `:code` being typed can be offered as its emoji. */
   const [caret, setCaret] = useState(0);
   const [pick, setPick] = useState(0);

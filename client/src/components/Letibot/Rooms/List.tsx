@@ -6,8 +6,18 @@ import { useLocalize } from '~/hooks';
 import type { LetibotRoom, LetibotSeat } from '~/data-provider/Letibot/rooms';
 import { capabilityChip, capabilitySentence } from '~/data-provider/Letibot/capability';
 import SeatCapability from '../SeatCapability';
-import type { DmThread, SeatGroup } from './model';
-import { roomKey, roomName, roomUnread, seatDetail, unreadBadge } from './model';
+import type { DmThread, SeatSections } from './model';
+import {
+  digestNumber,
+  gatekeeperProject,
+  infraKind,
+  roomKey,
+  roomName,
+  roomUnread,
+  seatBox,
+  seatDetail,
+  unreadBadge,
+} from './model';
 
 /** Stands in for the rows on their way: the shape of a row, without its words. */
 export function RoomListSkeleton() {
@@ -108,9 +118,12 @@ function SeatRow({
   onMessage?: (seat: string) => void;
 }) {
   const localize = useLocalize();
+  /* A seat that cannot act says why on its second line; one that can says what it is doing. */
+  const chip = capabilityChip(seat, Date.now());
+  const sentence = chip?.tone === 'warn' ? capabilitySentence(seat) : '';
   const seen = seatDetail(seat);
   /* A seat named by its session title has nothing more to say under it. */
-  const detail = seen === title ? '' : seen;
+  const detail = sentence || (seen === title ? '' : seen);
   return (
     <li
       data-testid="letibot-seat-row"

@@ -41,7 +41,7 @@ jest.mock('librechat-data-provider', () => ({
   Permissions: { USE: 'use' },
 }));
 jest.mock('~/data-provider', () => ({
-  useGetStartupConfig: () => ({ data: undefined }),
+  useGetStartupConfig: () => ({ data: mockStartupConfig.current }),
   useGetConvoIdQuery: () => ({ data: undefined }),
 }));
 jest.mock('~/data-provider/Social', () => ({ useSocialEnabled: () => false }));
@@ -92,6 +92,7 @@ jest.mock('../ToolVerbosity', () => () => null);
 jest.mock('../SubagentThreadLink', () => () => null);
 jest.mock('../Menus/BookmarkMenu', () => () => null);
 jest.mock('../AddMultiConvo', () => () => null);
+jest.mock('../Slack', () => ({ SlackChip: () => null, OpenInSlack: () => null }));
 jest.mock('~/components/Social/MembersStrip', () => () => null);
 jest.mock('~/components/Letibot/SessionChips', () => () => null);
 

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import * as Tabs from '@radix-ui/react-tabs';
 import { X, ChevronLeft } from 'lucide-react';
 import { SettingsTabValues } from 'librechat-data-provider';
@@ -63,9 +63,40 @@ export default function SettingsDialog({
     const tab = readSettingsTab();
     return TABS.find((t) => t.id === tab)?.id ?? null;
   });
-  const [activeTab, setActiveTab] = useState<SettingsTab>(linkedTab ?? SettingsTabValues.GENERAL);
+  const [activeTab, setActiveTab] = useState<SettingsTab>(
+    initialTab ?? linkedTab ?? SettingsTabValues.GENERAL,
+  );
   const [query, setQuery] = useState('');
-  const [mobileDetail, setMobileDetail] = useState(!isSmallScreen || linkedTab != null);
+  const [mobileDetail, setMobileDetail] = useState(
+    initialTab != null || linkedTab != null || !isSmallScreen,
+  );
+  const [wasOpen, setWasOpen] = useState(open);
+  const [scrollKey, setScrollKey] = useState(0);
+  const hasOpenedRef = useRef(open);
+  const panelRef = useRef<HTMLDivElement>(null);
+  const [show, dialogRef] = useSettledShow(open);
+
+  if (open) {
+    hasOpenedRef.current = true;
+  }
+
+  /** Reset tab/search state synchronously when reopened mid-exit without flickering while closing. */
+  if (open !== wasOpen) {
+    setWasOpen(open);
+    if (open) {
+      setActiveTab(initialTab ?? SettingsTabValues.GENERAL);
+      setQuery('');
+      setMobileDetail(initialTab != null || !isSmallScreen);
+      setScrollKey((count) => count + 1);
+    }
+  }
+
+  /** If Settings closed before the lazy dialog chunk finished loading, release the mount cleanly. */
+  useEffect(() => {
+    if (!open && !hasOpenedRef.current) {
+      onAfterLeave?.();
+    }
+  }, [open, onAfterLeave]);
 
   const searching = query.trim().length > 0;
   const inDetail = isSmallScreen && mobileDetail && !searching;
@@ -167,7 +198,22 @@ export default function SettingsDialog({
         >
           <div className="fixed inset-0 flex w-screen items-center justify-center p-4 data-[leave]:pointer-events-none motion-reduce:transition-none">
             <DialogPanel
+              ref={panelRef}
               data-testid="settings-dialog"
+              onKeyDown={(event) => {
+                /** Handle Escape inside the panel before document listeners (e.g. mobile drawer) see it. */
+                if (
+                  event.key === 'Escape' &&
+                  !event.defaultPrevented &&
+                  open &&
+                  event.target instanceof Node &&
+                  event.currentTarget.contains(event.target) &&
+                  !hasNestedOverlay(event.currentTarget)
+                ) {
+                  event.preventDefault();
+                  requestClose();
+                }
+              }}
               className={cn(
                 DIALOG_FRAME_CLASSES,
                 'flex max-h-[85vh] w-full flex-col overflow-hidden',
@@ -184,7 +230,7 @@ export default function SettingsDialog({
                     variant="ghost"
                     size="sm"
                     onClick={() => setMobileDetail(false)}
-                    className="text-text-primary hover:bg-surface-hover focus:ring-border-xheavy -ms-1 flex min-h-10 items-center gap-1 rounded-lg p-1 transition-colors focus:ring-2 focus:outline-hidden"
+                    className="-ms-3 min-h-10"
                     aria-label={localize('com_ui_back')}
                   >
                     <ChevronLeft className="h-5 w-5 rtl:-scale-x-100" aria-hidden="true" />
@@ -200,7 +246,7 @@ export default function SettingsDialog({
                   size="icon-xs"
                   onClick={requestClose}
                   aria-label={localize('com_ui_close_settings')}
-                  className="focus:ring-border-xheavy h-auto w-auto p-1 focus:ring-2 max-lg:size-10"
+                  className="max-lg:size-10"
                 >
                   <X className="h-5 w-5" aria-hidden="true" />
                 </Button>

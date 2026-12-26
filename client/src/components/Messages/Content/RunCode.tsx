@@ -20,11 +20,10 @@ const stateIcons: Record<RunState, IconNode> = {
   error: X,
 };
 
-/** A code bar's buttons on a phone: a 40px tap box around the same 18px icon, pulled back into
- *  the bar's height so the bar does not grow. The bar drops its gap there to keep the spacing. */
-export const CODE_BAR_TAP = 'max-md:-my-[5px] max-md:size-10';
+/** The code bar's phone tap box lives with the bar in packages/chat; kept here for old importers. */
+export { CODE_BAR_TAP } from '@librechat/chat/components';
 
-const RunCode: React.FC<CodeBarProps & { iconOnly?: boolean; className?: string }> = React.memo(
+const RunCode: React.FC<RunCodeProps & { className?: string }> = React.memo(
   ({ lang, codeRef, blockIndex, iconOnly = false, className }) => {
     const localize = useLocalize();
     const { showToast } = useToastContext();

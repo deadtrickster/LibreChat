@@ -57,6 +57,7 @@ import { useChatSettings } from '~/Providers/ChatSettingsContext';
 import { useChatContext, useChatFormContext } from '~/Providers';
 import { isHistoryRevalidating } from '~/hooks/Chat/ask/guards';
 import { consumeComposerQuery } from '~/utils/drafts';
+import { consumeQueuedPrompt } from './queuedPrompt';
 import { SETTINGS_PARAM } from '~/components/Nav/Settings/url';
 import { CARD_LINK_PARAM } from '~/components/Letibot/cardLink';
 import { PANEL_PARAM } from '~/hooks/Nav/usePanelRestore';
@@ -251,7 +252,14 @@ export default function useQueryParams({
     if (projectId) {
       preservedParams.set(PROJECT_ID_SEARCH_PARAM, projectId);
     }
+    /* The editor dialog is not a chat setting: consuming the chat's query must not close it. */
     const current = new URLSearchParams(window.location.search);
+    for (const key of EDITOR_PARAMS) {
+      const value = current.get(key);
+      if (value != null) {
+        preservedParams.set(key, value);
+      }
+    }
     for (const name of PAGE_PARAMS) {
       const value = current.get(name);
       if (value != null) {
@@ -369,8 +377,9 @@ export default function useQueryParams({
       searchParams.get('prompt') ||
       searchParams.get('q') ||
       sharedPrompt((name) => searchParams.get(name));
-    if (identityChanged && prompt) {
-      /** Project rewrites retain this identity; a new prompt URL starts a separate request. */
+    const hasMcp = searchParams.has(MCP_SEARCH_PARAM);
+    if (identityChanged && (prompt || hasMcp)) {
+      /** Project rewrites retain this identity; a new prompt or MCP URL starts a separate request. */
       if (settingsTimeoutRef.current) {
         clearTimeout(settingsTimeoutRef.current);
         settingsTimeoutRef.current = null;
@@ -835,6 +844,7 @@ export default function useQueryParams({
       SHARE_PARAMS.forEach((name) => delete queryParams[name]);
       delete queryParams.submit;
       delete queryParams[PROJECT_ID_SEARCH_PARAM];
+      delete queryParams[MCP_SEARCH_PARAM];
       PAGE_PARAMS.forEach((name) => delete queryParams[name]);
       const validSettings = processValidSettings(queryParams);
 
@@ -879,14 +889,16 @@ export default function useQueryParams({
         promptTextRef.current = decodedPrompt;
         onBeforePrompt?.();
         methods.setValue('text', decodedPrompt, { shouldValidate: true });
-        const box = textAreaRef.current;
-        box.focus();
-        box.setSelectionRange(decodedPrompt.length, decodedPrompt.length);
-        /* A long share starts with its subject or link: show that, not the last lines. The
-           caret stays at the end, so typing still adds to it and scrolls there. */
-        requestAnimationFrame(() => {
-          box.scrollTop = 0;
-        });
+        if (!hasOpenPopup()) {
+          const box = textAreaRef.current;
+          box.focus();
+          box.setSelectionRange(decodedPrompt.length, decodedPrompt.length);
+          /* A long share starts with its subject or link: show that, not the last lines. The
+             caret stays at the end, so typing still adds to it and scrolls there. */
+          requestAnimationFrame(() => {
+            box.scrollTop = 0;
+          });
+        }
       }
 
       const startupConfig = queryClient.getQueryData<TStartupConfig>(startupConfigKey(true));

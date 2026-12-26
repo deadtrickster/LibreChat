@@ -260,7 +260,7 @@ describe('ChatForm Stop for a letibot session', () => {
     renderComposer();
 
     const banner = await screen.findByTestId('notice');
-    const dock = await screen.findByTestId('letibot-card-dock');
+    const dock = await screen.findByTestId('card-dock');
     const surface = screen.getByTestId('composer-surface');
     const follows = (after: Element, before: Element) =>
       Boolean(after.compareDocumentPosition(before) & Node.DOCUMENT_POSITION_FOLLOWING);

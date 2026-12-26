@@ -23,6 +23,7 @@ import {
 import type { TUserKeyExpiry } from 'librechat-data-provider';
 import type { TDialogProps } from '~/common';
 import { useUserKey, useLocalize, useClockFormat } from '~/hooks';
+import { required, getKeyStatus } from './utils';
 import { useGetStartupConfig } from '~/data-provider';
 import { NotificationSeverity } from '~/common';
 import InputWithLabel from './InputWithLabel';
@@ -187,12 +188,12 @@ const SetKeyDialog = ({
 }) => {
   const methods = useForm<KeyForm>({ defaultValues });
 
-  const [userKey, setUserKey] = useState('');
+  const formId = useId();
   const { data: startupConfig } = useGetStartupConfig();
   /** Null until the user picks one, so the deployment default set in librechat.yaml applies. */
   const [pickedLabel, setPickedLabel] = useState<string | null>(null);
   const expiresAtLabel = pickedLabel ?? expiryLabelFor(startupConfig?.interface?.userKeyExpiry);
-  const { getExpiry, saveUserKey } = useUserKey(endpoint);
+  const { savedExpiry, saveUserKey, isSaving } = useUserKey(endpoint);
   const { showToast } = useToastContext();
   const localize = useLocalize();
 
@@ -329,18 +330,50 @@ const SetKeyDialog = ({
             sizeClasses="w-[min(11.5625rem,90vw)]"
             portal={false}
           />
-          <FormProvider {...methods}>
-            <EndpointComponent
-              userKey={userKey}
-              endpoint={endpoint}
-              setUserKey={setUserKey}
-              userProvideURL={userProvideURL}
-              userProvideAccessKeyId={userProvideAccessKeyId}
-              userProvideSecretAccessKey={userProvideSecretAccessKey}
-              userProvideSessionToken={userProvideSessionToken}
-              userProvideBearerToken={userProvideBearerToken}
-            />
-          </FormProvider>
+          {archiveLabel ? (
+            <>
+              <Controller
+                name="apiKey"
+                control={methods.control}
+                rules={{ validate: required(requiredMessage('com_ui_api_key')) }}
+                render={({ field, fieldState }) => (
+                  <InputWithLabel
+                    {...field}
+                    id="apiKey"
+                    label={localize('com_ui_api_key')}
+                    secret
+                    error={fieldState.error?.message}
+                  />
+                )}
+              />
+              {userProvideURL && (
+                <Controller
+                  name="baseURL"
+                  control={methods.control}
+                  rules={{ validate: required(requiredMessage('com_ui_archive_base_url')) }}
+                  render={({ field, fieldState }) => (
+                    <InputWithLabel
+                      {...field}
+                      id="baseURL"
+                      label={localize('com_ui_archive_base_url')}
+                      error={fieldState.error?.message}
+                    />
+                  )}
+                />
+              )}
+            </>
+          ) : (
+            <FormProvider {...methods}>
+              <EndpointComponent
+                endpoint={endpoint}
+                userProvideURL={userProvideURL}
+                userProvideAccessKeyId={userProvideAccessKeyId}
+                userProvideSecretAccessKey={userProvideSecretAccessKey}
+                userProvideSessionToken={userProvideSessionToken}
+                userProvideBearerToken={userProvideBearerToken}
+              />
+            </FormProvider>
+          )}
           {letibotPairing === true && <LetibotPair endpoint={String(endpoint)} />}
           <HelpText endpoint={endpoint} />
         </form>

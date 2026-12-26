@@ -104,19 +104,25 @@ export const CustomMenu = React.forwardRef<HTMLDivElement, CustomMenuProps>(func
           popoverClass,
         )}
       >
-        <SearchableContext.Provider value={searchable}>
-          {searchable ? (
-            <>
-              <div className="sticky top-0 z-10 bg-inherit p-1">
-                <div className="relative">
-                  <Ariakit.Combobox
-                    autoSelect
-                    aria-label={comboboxLabel}
-                    render={combobox}
-                    className={cn(
-                      'peer flex h-10 w-full items-center justify-center rounded-lg border-none bg-transparent px-2 text-base',
-                      'sm:h-8 sm:text-sm',
-                      'focus-visible:ring-focus-control focus:ring-0 focus:outline-hidden focus-visible:ring-2',
+        <PopoverClassContext.Provider value={popoverClass}>
+          <SearchableContext.Provider value={searchable}>
+            {searchable ? (
+              <>
+                <div className="sticky top-0 z-10 bg-inherit p-1">
+                  <div className="relative">
+                    <Ariakit.Combobox
+                      autoSelect
+                      render={combobox}
+                      className={cn(
+                        'peer flex h-10 w-full items-center justify-center rounded-lg border-none bg-transparent px-2 text-base',
+                        'sm:h-8 sm:text-sm',
+                        'focus-visible:ring-focus-control focus:ring-0 focus:outline-hidden focus-visible:ring-2',
+                      )}
+                    />
+                    {comboboxLabel && (
+                      <Ariakit.ComboboxLabel className="text-text-secondary peer-[:not(:placeholder-shown)]:bg-surface-menu dir-rtl:origin-top-right duration-theme-fast dir-rtl:peer-[:not(:placeholder-shown)]:translate-x-1 pointer-events-none absolute inset-s-2.5 top-2.5 origin-top-left text-sm transition-transform ease-out peer-[:not(:placeholder-shown)]:-translate-x-1 peer-[:not(:placeholder-shown)]:-translate-y-4 peer-[:not(:placeholder-shown)]:scale-[0.857] motion-reduce:transition-none sm:top-1.5 sm:peer-[:not(:placeholder-shown)]:-translate-y-3">
+                        {comboboxLabel}
+                      </Ariakit.ComboboxLabel>
                     )}
                   </div>
                 </div>

@@ -153,6 +153,9 @@ export const letibotSeatMessagesUrl = (
   return `${apiBaseUrl()}/api/letibot/seats/${encodeURIComponent(seatId)}/messages?${params.toString()}`;
 };
 
+export const letibotSeatTodoPostUrl = (seatId: string) =>
+  `${apiBaseUrl()}/api/letibot/seats/${encodeURIComponent(seatId)}/todos`;
+
 export const letibotSeatAnswerUrl = (seatId: string) =>
   `${apiBaseUrl()}/api/letibot/seats/${encodeURIComponent(seatId)}/todos/answer`;
 
@@ -311,6 +314,64 @@ export function usePostLetibotSeatMessage(
       });
     },
   });
+}
+
+/** A row filed onto a seat's board: the words as filed, and the room line that says so. */
+export type LetibotSeatTodoFiled = { seat: string; content: string; line_seq: number | null };
+
+/** A row filed from a room line: `room` and `seq` link the row to the line, both ways. */
+export type LetibotSeatTodoFiling = { content: string; room?: string; seq?: number };
+
+export async function postLetibotSeatTodo(
+  endpoint: string,
+  seatId: string,
+  filing: LetibotSeatTodoFiling,
+): Promise<LetibotSeatTodoFiled> {
+  const body: Record<string, unknown> = { endpoint, content: filing.content };
+  if (filing.room != null && filing.seq != null) {
+    body.room = filing.room;
+    body.seq = filing.seq;
+  }
+  const response: { seat?: string; content?: string; line_seq?: number | null } =
+    await request.post(letibotSeatTodoPostUrl(seatId), body);
+  return {
+    seat: response?.seat ?? seatId,
+    content: response?.content ?? filing.content,
+    line_seq: typeof response?.line_seq === 'number' ? response.line_seq : null,
+  };
+}
+
+/**
+ * File one row on a seat's board as the operator. The board, the roster's open rows and the room
+ * the line was filed from all move, so all three are read again.
+ */
+export function useFileLetibotSeatTodo(endpoint: string | null | undefined) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ seatId, filing }: { seatId: string; filing: LetibotSeatTodoFiling }) =>
+      postLetibotSeatTodo(endpoint as string, seatId, filing),
+    onSuccess: (_filed, { seatId, filing }) => {
+      queryClient.invalidateQueries({ queryKey: letibotSeatTodosKey(endpoint ?? '', seatId) });
+      queryClient.invalidateQueries({ queryKey: letibotSeatsKey(endpoint ?? '') });
+      if (filing.room != null) {
+        queryClient.invalidateQueries({
+          queryKey: ['letibotRoomMessages', endpoint, filing.room],
+        });
+      }
+    },
+  });
+}
+
+/** Live seats first, then by name: the picker offers the seats that can take a row now on top. */
+export function seatsForPicker(seats: LetibotSeat[]): LetibotSeat[] {
+  return [...seats]
+    .filter((seat) => seat.subagent !== true)
+    .sort((a, b) => {
+      if (a.live !== b.live) {
+        return a.live ? -1 : 1;
+      }
+      return (a.name || a.id).localeCompare(b.name || b.id);
+    });
 }
 
 /** After a row's answer or move: the board and the roster's open rows are read again. */

@@ -17,6 +17,7 @@ import {
   DecibelSelector,
   SendOnReleaseSwitch,
 } from '../SettingsTabs/Speech/STT';
+import { EngineSTTSetting, EngineTTSSetting, SpeechInputPresetSetting } from './SpeechControls';
 import {
   unseenTabBadgeAtom,
   replyNotificationsAtom,
@@ -24,15 +25,16 @@ import {
   unlockReplyNotificationSound,
   requestReplyNotificationPermission,
 } from '~/hooks';
-import DisplayUsernameMessages from '../SettingsTabs/Account/DisplayUsernameMessages';
-import ConversationModeSwitch from '../SettingsTabs/Speech/ConversationModeSwitch';
 import EnableTwoFactorItem from '../SettingsTabs/Account/TwoFactorAuthentication';
 import NotificationPosition from '../SettingsTabs/General/NotificationPosition';
 import ClockFormatSelector from '../SettingsTabs/General/ClockFormatSelector';
 import ImportConversations from '../SettingsTabs/Data/ImportConversations';
 import AnalyticsConsentToggle from '../SettingsTabs/Data/AnalyticsConsent';
 import WeekStartSelector from '../SettingsTabs/General/WeekStartSelector';
+import SavedMemories from '~/components/SidePanel/Memories/SavedMemories';
+import { autoScrollAtom, followResponseAtom } from '~/store/autoScroll';
 import PushNotifications from '../SettingsTabs/General/PushNotifications';
+import FamilySettings from '~/components/Assistant/FamilySettings';
 import LetibotSignalSchedules from '~/components/Letibot/Attention/Schedules';
 import { ArchiveAllChats } from '../SettingsTabs/Data/ArchiveAllChats';
 import { toggleControl, ThemeSetting, LangSetting } from './controls';
@@ -65,7 +67,6 @@ import AdminPanel from '../SettingsTabs/General/AdminPanel';
 import SharedLinks from '../SettingsTabs/Data/SharedLinks';
 import ImageResize from '../SettingsTabs/Chat/ImageResize';
 import QuietChatArchiveDays from './QuietChatArchiveDays';
-import Workspaces from '~/components/Channels/Workspaces';
 import Passkeys from '../SettingsTabs/Account/Passkeys';
 import { showThinkingAtom } from '~/store/showThinking';
 import ProviderKeys from '../SettingsTabs/ProviderKeys';
@@ -708,12 +709,29 @@ export const registry: SettingEntry[] = [
     Component: AutoSendTextSelector,
   },
   {
+    id: 'speechInputPreset',
+    tab: SPEECH,
+    section: 'stt',
+    labelKey: 'com_nav_speech_input_preset',
+    keywords: ['conversation', 'voice', 'speech', 'input', 'preset'],
+    Component: SpeechInputPresetSetting,
+  },
+  {
+    id: 'handsFreeConversation',
+    tab: SPEECH,
+    section: 'stt',
+    labelKey: 'com_nav_hands_free',
+    keywords: ['conversation mode', 'voice', 'microphone'],
+    Component: HandsFreeSwitch,
+  },
+  {
     id: 'sendOnRelease',
     tab: SPEECH,
     section: 'stt',
     labelKey: 'com_nav_send_on_release',
     Component: SendOnReleaseSwitch,
   },
+
   // Speech · Text-to-speech
   {
     id: 'textToSpeech',
@@ -837,6 +855,14 @@ export const registry: SettingEntry[] = [
     labelKey: 'com_ui_settings_label_manage_files',
     keywords: ['file', 'files', 'upload', 'uploads', 'storage', 'attachments'],
     Component: ManageFiles,
+  },
+  {
+    id: 'archivedChats',
+    tab: DATA,
+    section: 'data',
+    labelKey: 'com_nav_archived_chats',
+    keywords: ['archive', 'archived', 'unarchive', 'restore', 'history', 'chats'],
+    Component: ArchivedChats,
   },
   {
     id: 'trash',

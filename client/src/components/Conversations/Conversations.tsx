@@ -1,5 +1,6 @@
 import { useMemo, memo, type FC, useCallback, useEffect, useRef } from 'react';
 import { useDrop } from 'react-dnd';
+import { useAtomValue } from 'jotai';
 import { useRecoilValue } from 'recoil';
 import { List, CellMeasurer, CellMeasurerCache } from 'react-virtualized';
 import { Shimmer, Spinner, EmptyState, useRemScale, buttonVariants } from '@librechat/client';
@@ -131,7 +132,7 @@ const ChatsHeader: FC<ChatsHeaderProps> = memo(({ isExpanded, onToggle, trailing
   return (
     <div
       className={cn(
-        'flex h-8 w-full items-center pr-1 max-md:h-10',
+        'flex h-8 w-full items-center pe-1 max-md:h-10',
         highlight && 'bg-surface-nav-selected rounded-lg',
       )}
     >
@@ -687,7 +688,7 @@ const Conversations: FC<ConversationsProps> = ({
         overscanRowCount={10}
         aria-readonly={false}
         className="outline-hidden"
-        aria-label="Conversations"
+        aria-label={localize('com_ui_chats')}
         tabIndex={-1}
         containerRole="rowgroup"
       />

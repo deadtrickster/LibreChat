@@ -120,26 +120,13 @@ const ArtifactButton = memo(function ArtifactButton({
     }
   }, [archiveEntry, artifact, canOpen, register, registered, setArchive]);
 
-    setCurrentArtifactId(artifact.id);
-    setVisible(true);
-
-    if (artifacts?.[artifact.id] == null) {
-      setArtifacts(visibleArtifacts);
-    }
-  };
-
-  /* Model-authored artifacts have no file behind them — the panel's own
-   * `DownloadArtifact` serializes the (possibly edited) content, which
-   * needs the editor context this row doesn't sit in. */
-  return (
-    <ArtifactRow
-      title={artifact.title ?? ''}
-      kind={artifactRowKind(artifact)}
-      isSelected={isSelected}
-      onOpen={handleOpen}
-      artifactId={artifact.id}
-      variant="card"
-    />
+  /**
+   * When this card first saw its artifact complete: during which of the main pane's runs, and
+   * whether the archive already had it, as it does for a card remounted after the reader saw it.
+   * Read before the effects above have archived it in the same commit.
+   */
+  const sighting = useRef<{ id: string; run: number; known: boolean; opened: boolean } | null>(
+    null,
   );
   useEffect(() => {
     if (artifact == null || sighting.current?.id === artifact.id) {

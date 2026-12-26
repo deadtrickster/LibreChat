@@ -150,7 +150,7 @@ function TokenUsageIndicator({
             aria-valuemax={hasMax ? view.maxTokens : undefined}
             aria-valuenow={view.usedTokens}
             aria-label={localize('com_ui_context_usage')}
-            className="flex items-center justify-center gap-1"
+            className="flex shrink-0 items-center justify-center gap-1"
           >
             <Gauge percent={view.percent} indeterminate={hasContext && !hasMax} />
             {/* The number beside the ring: a bare ring read as a spinner. */}
@@ -192,7 +192,6 @@ const TokenUsage = memo(function TokenUsage(props: TokenUsageProps) {
   if (startupConfig == null) {
     return null;
   }
-  const balanceEnabled = startupConfig.balance?.enabled === true;
   /* A letibot session keeps its own context: its ring is head-api's, never this chat's estimate. */
   if (isLetibotChat(props.conversation?.endpoint)) {
     return startupConfig.interface?.contextUsage === false ? null : (

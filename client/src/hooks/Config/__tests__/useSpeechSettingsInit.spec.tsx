@@ -195,6 +195,23 @@ describe('useSpeechSettingsInit', () => {
     expect(localStorage.getItem('engineTTS')).toBe(JSON.stringify('external'));
   });
 
+  it.each([
+    [null, '-70'],
+    ['-60', '-60'],
+  ])('keeps a saved silence threshold of %s over the server default', (saved, stored) => {
+    if (saved !== null) {
+      localStorage.setItem('decibelValue', saved);
+    }
+    mockUseGetCustomConfigSpeechQuery.mockReturnValue({
+      data: { decibelValue: -70 },
+      isFetched: true,
+    });
+
+    renderHook(() => useSpeechSettingsHarness(), { wrapper });
+
+    expect(localStorage.getItem('decibelValue')).toBe(stored);
+  });
+
   it('never seeds auto-send from the server configuration', async () => {
     mockUseGetCustomConfigSpeechQuery.mockReturnValue({
       data: { sttExternal: true, ttsExternal: true, autoSendText: 3 },

@@ -1,9 +1,9 @@
-import { memo, useRef } from 'react';
+import { memo, useRef, useState } from 'react';
 import { useSetAtom } from 'jotai';
 import { useSetRecoilState } from 'recoil';
 import * as Menu from '@ariakit/react/menu';
 import { useNavigate } from 'react-router-dom';
-import { GearIcon, Avatar } from '@librechat/client';
+import { GearIcon, Avatar, TooltipAnchor, useMenuEscape } from '@librechat/client';
 import {
   ChevronRight,
   CircleHelp,
@@ -16,14 +16,14 @@ import {
   Trash2,
   Users,
 } from 'lucide-react';
-import { ArchivedChatsModal } from '~/components/Nav/SettingsTabs/General/ArchivedChatsModal';
 import { TrashModal } from '~/components/Nav/SettingsTabs/Data/TrashModal';
 import { filesDialogTriggerAtom, showFilesDialogAtom } from '~/store/filesDialog';
 import { useGetStartupConfig, useSocialEnabled } from '~/data-provider';
 import useDirection, { inlineSide } from '~/hooks/Nav/useDirection';
+import SidebarIcon from '~/components/UnifiedSidebar/icons/Icon';
 import { useAuthContext } from '~/hooks/AuthContext';
 import { openInNewTab, policyUrls } from '~/utils';
-import { settingsOpenAtom } from './Settings';
+import { openSettingsAtom } from './Settings';
 import type { NavLink } from '~/common';
 import { useLocalize } from '~/hooks';
 import store from '~/store';
@@ -124,7 +124,6 @@ function AccountSettings({
   const setShowFiles = useSetAtom(showFilesDialogAtom);
   const setFilesDialogTrigger = useSetAtom(filesDialogTriggerAtom);
   const setShowShortcutsDialog = useSetRecoilState(store.showShortcutsDialog);
-  const [showArchived, setShowArchived] = useState(false);
   const [showTrash, setShowTrash] = useState(false);
   const socialEnabled = useSocialEnabled();
   const navigate = useNavigate();
@@ -140,15 +139,36 @@ function AccountSettings({
   const handleEscape = useMenuEscape(menu);
 
   return (
-    <Menu.MenuProvider placement={collapsed ? `${railSide}-end` : undefined}>
-      <Menu.MenuButton
-        ref={accountSettingsButtonRef}
-        aria-label={localize('com_nav_account_settings')}
-        data-testid="nav-user"
-        className={
-          collapsed
-            ? 'hover:bg-surface-nav-hover aria-[expanded=true]:bg-surface-nav-selected flex h-9 w-9 items-center justify-center rounded-lg transition-colors max-lg:size-10 pointer-coarse:size-10'
-            : 'hover:bg-surface-nav-hover aria-[expanded=true]:bg-surface-nav-selected flex h-auto w-full items-center gap-2 rounded-xl p-2 text-sm transition-all duration-200 ease-in-out'
+    <Menu.MenuProvider store={menu}>
+      <TooltipAnchor
+        description={localize('com_nav_account_settings')}
+        side="right"
+        /* Expanded, the button draws the account name itself. */
+        enabled={collapsed}
+        render={
+          <Menu.MenuButton
+            ref={accountSettingsButtonRef}
+            aria-label={localize('com_nav_account_settings')}
+            data-testid="nav-user"
+            data-icon-motion="avatar"
+            className={`hover:bg-surface-nav-hover aria-[expanded=true]:bg-surface-nav-selected duration-theme-fast relative flex h-9 w-9 items-center rounded-lg ps-1 transition-colors ease-out motion-reduce:transition-none${collapsed ? ' max-lg:size-10 pointer-coarse:size-10' : ''}`}
+          >
+            <div className="size-7 shrink-0">
+              <div className="relative flex">
+                <Avatar user={user} size={28} />
+              </div>
+            </div>
+            {/* Always mounted: the rail fades and slides the name with its other labels. */}
+            <span
+              data-sidebar-navigation-label=""
+              data-sidebar-label-fill=""
+              aria-hidden={collapsed}
+              dir="auto"
+              className="text-text-primary text-sm ltr:text-left rtl:text-right"
+            >
+              <span className="block truncate">{accountName}</span>
+            </span>
+          </Menu.MenuButton>
         }
       />
       <Menu.Menu
@@ -163,99 +183,101 @@ function AccountSettings({
           translate: collapsed ? `${railSide === 'right' ? 4 : -4}px 0` : '0 -4px',
         }}
       >
-        <div className="text-text-secondary ms-3 me-2 py-2 text-sm" role="note">
-          {user?.email ?? localize('com_nav_user')}
-        </div>
-        <Menu.MenuSeparator className="bg-surface-hover -mx-1 my-1 h-px border-0" />
-        <HelpSubmenu
-          helpAndFaqURL={startupConfig?.helpAndFaqURL}
-          termsOfServiceURL={termsOfServiceUrl}
-          privacyPolicyURL={privacyPolicyUrl}
-          onShowShortcuts={() => setShowShortcutsDialog(true)}
-        />
-        <Menu.MenuItem onClick={() => setShowArchived(true)} className="select-item text-sm">
-          <Archive className="icon-md" aria-hidden="true" />
-          {localize('com_nav_archived_chats')}
-        </Menu.MenuItem>
-        <Menu.MenuItem
-          onClick={() => setShowTrash(true)}
-          className="select-item text-sm"
-          data-testid="nav-trash"
-        >
-          <Trash2 className="icon-md" aria-hidden="true" />
-          {localize('com_nav_trash')}
-        </Menu.MenuItem>
-
-        <Menu.MenuItem
-          onClick={() => {
-            /** The menu is gone by the time the dialog captures focus, so the
-             *  account button has to be named here or focus returns to the
-             *  document body when the dialog closes. */
-            setFilesDialogTrigger(accountSettingsButtonRef);
-            setShowFiles(true);
-          }}
-          className="select-item text-sm"
-          data-testid="nav-files"
-        >
-          <Files className="icon-md" aria-hidden="true" />
-          {localize('com_nav_my_files')}
-        </Menu.MenuItem>
-        {socialEnabled && (
+        {/* A menu may only hold items and groups of them, so the email names the group. */}
+        <Menu.MenuGroup className="flex min-w-0 shrink-0 flex-col">
+          <TooltipAnchor
+            description={accountEmail}
+            side="top"
+            focusable={false}
+            render={
+              <Menu.MenuGroupLabel
+                dir={trimmedEmail ? 'ltr' : undefined}
+                className="text-text-secondary ms-3 me-2 min-w-0 cursor-default truncate py-2 text-sm rtl:text-right"
+              >
+                {accountEmail}
+              </Menu.MenuGroupLabel>
+            }
+          />
+          <Menu.MenuSeparator className="bg-surface-hover -mx-1 my-1 h-px border-0" />
+          <HelpSubmenu
+            helpAndFaqURL={startupConfig?.helpAndFaqURL}
+            termsOfServiceURL={termsOfServiceUrl}
+            privacyPolicyURL={privacyPolicyUrl}
+            onShowShortcuts={() => setShowShortcutsDialog(true)}
+          />
           <Menu.MenuItem
-            onClick={() => navigate('/contacts')}
+            onClick={() => setShowTrash(true)}
             className="select-item text-sm"
-            data-testid="nav-contacts"
+            data-testid="nav-trash"
           >
-            <Users className="icon-md" aria-hidden="true" />
-            {localize('com_social_contacts')}
+            <Trash2 className="icon-md" aria-hidden="true" />
+            {localize('com_nav_trash')}
           </Menu.MenuItem>
-        )}
-        {onOpenPanel != null && panels.length > 0 && (
-          <>
-            <Menu.MenuSeparator className="bg-surface-hover -mx-1 my-1 h-px border-0" />
-            {panels.map((panel) => {
-              const Icon = panel.icon;
-              return (
-                <Menu.MenuItem
-                  key={panel.id}
-                  onClick={() => onOpenPanel(panel.id)}
-                  disabled={panel.disabled}
-                  className="select-item text-sm"
-                  data-testid={`nav-menu-panel-${panel.id}`}
-                >
-                  <Icon className="icon-md" aria-hidden="true" />
-                  {localize(panel.title)}
-                </Menu.MenuItem>
-              );
-            })}
-            <Menu.MenuSeparator className="bg-surface-hover -mx-1 my-1 h-px border-0" />
-          </>
-        )}
-        <Menu.MenuItem
-          onClick={() => setShowSettings(true)}
-          className="select-item text-sm"
-          data-testid="nav-settings"
-        >
-          <GearIcon className="icon-md" aria-hidden="true" />
-          {localize('com_nav_settings')}
-        </Menu.MenuItem>
-        <Menu.MenuSeparator className="bg-surface-hover -mx-1 my-1 h-px border-0" />
-        <Menu.MenuItem onClick={() => logout()} className="select-item text-sm">
-          <LogOut className="icon-md" aria-hidden="true" />
-          {localize('com_nav_log_out')}
-        </Menu.MenuItem>
+
+          <Menu.MenuItem
+            onClick={() => {
+              /** The menu is gone by the time the dialog captures focus, so the
+               *  account button has to be named here or focus returns to the
+               *  document body when the dialog closes. */
+              setFilesDialogTrigger(accountSettingsButtonRef);
+              setShowFiles(true);
+            }}
+            className="select-item text-sm"
+            data-testid="nav-files"
+          >
+            <Files className="icon-md" aria-hidden="true" />
+            {localize('com_nav_my_files')}
+          </Menu.MenuItem>
+          {socialEnabled && (
+            <Menu.MenuItem
+              onClick={() => navigate('/contacts')}
+              className="select-item text-sm"
+              data-testid="nav-contacts"
+            >
+              <Users className="icon-md" aria-hidden="true" />
+              {localize('com_social_contacts')}
+            </Menu.MenuItem>
+          )}
+          {onOpenPanel != null && panels.length > 0 && (
+            <>
+              <Menu.MenuSeparator className="bg-surface-hover -mx-1 my-1 h-px border-0" />
+              {panels.map((panel) => {
+                const Icon = panel.icon;
+                return (
+                  <Menu.MenuItem
+                    key={panel.id}
+                    onClick={() => onOpenPanel(panel.id)}
+                    disabled={panel.disabled}
+                    className="select-item text-sm"
+                    data-testid={`nav-menu-panel-${panel.id}`}
+                  >
+                    <Icon className="icon-md" aria-hidden="true" />
+                    {localize(panel.title)}
+                  </Menu.MenuItem>
+                );
+              })}
+              <Menu.MenuSeparator className="bg-surface-hover -mx-1 my-1 h-px border-0" />
+            </>
+          )}
+          <Menu.MenuItem
+            onClick={() => openSettings({ trigger: accountSettingsButtonRef.current })}
+            className="select-item text-sm"
+            data-testid="nav-settings"
+          >
+            <GearIcon className="icon-md" aria-hidden="true" />
+            {localize('com_nav_settings')}
+          </Menu.MenuItem>
+          <Menu.MenuSeparator className="bg-surface-hover -mx-1 my-1 h-px border-0" />
+          <Menu.MenuItem onClick={() => logout()} className="select-item text-sm">
+            <LogOut className="icon-md" aria-hidden="true" />
+            {localize('com_nav_log_out')}
+          </Menu.MenuItem>
+        </Menu.MenuGroup>
       </Menu.Menu>
       {showTrash && (
         <TrashModal
           open={showTrash}
           onOpenChange={setShowTrash}
-          triggerRef={accountSettingsButtonRef}
-        />
-      )}
-      {showArchived && (
-        <ArchivedChatsModal
-          open={showArchived}
-          onOpenChange={setShowArchived}
           triggerRef={accountSettingsButtonRef}
         />
       )}

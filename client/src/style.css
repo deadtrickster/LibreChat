@@ -322,564 +322,6 @@ html.high-contrast.dark .btn-neutral:hover {
   }
 }
 
-/* Show the message time when the row is hovered. Hidden only where hover
-   exists and no pointer is coarse: `(hover: hover)` alone is true on a 2-in-1,
-   whose trackpad hovers while its touchscreen cannot, and the coarse check
-   alone matches pointerless and print contexts, where nothing reveals it.
-
-   Keyboard focus reveals it too, but only `:focus-visible`: a pointer that
-   clicks a tool card or an expand toggle inside the row leaves focus sitting
-   there, and plain `:focus-within` would pin the time open long after the
-   pointer moved away.
-
-   The condition matches the row itself as well as its descendants, because
-   `MessageNav` focuses the row through `tabindex="-1"` and `:has()` never
-   matches its own subject. Text-entry controls are excluded, because they
-   match `:focus-visible` on a plain mouse click. See `revealOnRowHoverClasses`
-   in `components/Chat/Messages/styles.ts` for the full reasoning. */
-@media (hover: hover) {
-  @media not all and (any-pointer: coarse) {
-    .message-render .message-timestamp {
-      opacity: 0;
-    }
-
-    .message-render:hover .message-timestamp,
-    .message-render:focus-visible .message-timestamp,
-    .message-render:has(:focus-visible:not(:is(input, textarea, [contenteditable])))
-      .message-timestamp {
-      opacity: 1;
-    }
-
-    /* A shared chat's event row says when it happened in sight, not on hover: it has no body
-       to hover for. */
-    .message-render .message-timestamp[data-always-visible] {
-      opacity: 1;
-    }
-  }
-}
-
-/* Scroll-to-bottom: fade and rise on the same path. No scale. */
-/* Inertness during the transition is owned by the button's `interactive` prop,
-   not by these classes: the wrapper is already inert, and a descendant that
-   opts back into pointer events stays hit-testable however its parent paints. */
-.scroll-animation-enter {
-  opacity: 0;
-  transform: translateY(8px);
-}
-
-.scroll-animation-enter-active {
-  opacity: 1;
-  transform: translateY(0);
-  transition:
-    opacity var(--resize-dur) var(--resize-ease),
-    transform var(--resize-dur) var(--resize-ease);
-}
-
-.scroll-animation-enter-done {
-  opacity: 1;
-  transform: translateY(0);
-}
-
-.scroll-animation-exit {
-  opacity: 1;
-  transform: translateY(0);
-}
-
-.scroll-animation-exit-active {
-  opacity: 0;
-  transform: translateY(8px);
-  transition:
-    opacity 180ms cubic-bezier(0.4, 0, 1, 1),
-    transform 180ms cubic-bezier(0.4, 0, 1, 1);
-}
-
-.scroll-animation-exit-done {
-  display: none;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .scroll-animation-enter,
-  .scroll-animation-exit,
-  .scroll-animation-exit-active {
-    transform: none;
-  }
-
-  .scroll-animation-enter-active,
-  .scroll-animation-exit-active {
-    transition: opacity 150ms ease;
-  }
-}
-
-.prose {
-  color: var(--tw-prose-body);
-  max-width: 65ch;
-  font-size: var(--markdown-font-size, var(--font-size-base));
-  line-height: calc(
-    1.375rem * var(--markdown-font-size, var(--font-size-base)) / var(--font-size-base)
-  );
-}
-
-.prose :where([class~='lead']):not(:where([class~='not-prose'] *)) {
-  color: var(--tw-prose-lead);
-  font-size: 1.25em;
-  line-height: 1.3;
-  margin-bottom: 1.2em;
-  margin-top: 1.2em;
-}
-.prose :where(a):not(:where([class~='not-prose'] *)) {
-  color: var(--tw-prose-links);
-  font-weight: 500;
-  text-decoration: underline;
-}
-.prose :where(strong):not(:where([class~='not-prose'] *)) {
-  color: var(--tw-prose-bold);
-  font-weight: 600;
-}
-.prose :where(a strong):not(:where([class~='not-prose'] *)) {
-  color: inherit;
-}
-.prose :where(blockquote strong):not(:where([class~='not-prose'] *)) {
-  color: inherit;
-}
-.prose :where(thead th strong):not(:where([class~='not-prose'] *)) {
-  color: inherit;
-}
-.prose :where(ul > li):not(:where([class~='not-prose'] *))::marker {
-  color: var(--tw-prose-bullets);
-}
-.prose :where(hr):not(:where([class~='not-prose'] *)) {
-  border-color: var(--tw-prose-hr);
-  border-top-width: 1px;
-  margin-bottom: 0.8em;
-  margin-top: 0.8em;
-}
-.prose :where(blockquote):not(:where([class~='not-prose'] *)) {
-  border-inline-start-color: var(--tw-prose-quote-borders);
-  border-inline-start-width: 0.25rem;
-  color: var(--tw-prose-quotes);
-  font-style: italic;
-  font-style: normal;
-  font-weight: 500;
-  margin-bottom: 1.6em;
-  margin-top: 1.6em;
-  padding-inline-start: 1em;
-  quotes: '\201C' '\201D' '\2018' '\2019';
-}
-.prose :where(blockquote p:first-of-type):not(:where([class~='not-prose'] *)):before {
-  content: open-quote;
-}
-.prose :where(blockquote p:last-of-type):not(:where([class~='not-prose'] *)):after {
-  content: close-quote;
-}
-.prose :where(h1):not(:where([class~='not-prose'] *)) {
-  color: var(--tw-prose-headings);
-  font-size: 2.25em;
-  font-weight: 800;
-  line-height: 1;
-  margin-bottom: 0.4em;
-  margin-top: 0.6em;
-}
-.prose :where(h1 strong):not(:where([class~='not-prose'] *)) {
-  color: inherit;
-  font-weight: 900;
-}
-.prose :where(h2):not(:where([class~='not-prose'] *)) {
-  color: var(--tw-prose-headings);
-  font-size: 1.5em;
-  font-weight: 700;
-  line-height: 1.1;
-  margin-bottom: 0.4em;
-  margin-top: 0.8em;
-}
-.prose :where(h2 strong):not(:where([class~='not-prose'] *)) {
-  color: inherit;
-  font-weight: 800;
-}
-.prose :where(h3):not(:where([class~='not-prose'] *)) {
-  color: var(--tw-prose-headings);
-  font-size: 1.25em;
-  font-weight: 600;
-  line-height: 1.3;
-  margin-bottom: 0.3em;
-  margin-top: 0.6em;
-}
-.prose :where(h3 strong):not(:where([class~='not-prose'] *)) {
-  color: inherit;
-  font-weight: 700;
-}
-.prose :where(h4):not(:where([class~='not-prose'] *)) {
-  color: var(--tw-prose-headings);
-  font-weight: 600;
-  line-height: 1.2;
-  margin-bottom: 0.3em;
-  margin-top: 0.5em;
-}
-.prose :where(h4 strong):not(:where([class~='not-prose'] *)) {
-  color: inherit;
-  font-weight: 700;
-}
-.prose :where(img):not(:where([class~='not-prose'] *)) {
-  margin-bottom: 2em;
-  margin-top: 2em;
-}
-.prose :where(figure > *):not(:where([class~='not-prose'] *)) {
-  margin-bottom: 0;
-  margin-top: 0;
-}
-.prose :where(figcaption):not(:where([class~='not-prose'] *)) {
-  color: var(--tw-prose-captions);
-  font-size: 0.875em;
-  line-height: 1.2;
-  margin-top: 0.8571429em;
-}
-.prose :where(code):not(:where([class~='not-prose'] *)) {
-  color: var(--tw-prose-code);
-  font-size: 0.875em;
-  font-weight: var(--theme-inline-code-weight, 600);
-  background-color: rgb(var(--surface-code-inline));
-  padding: 0.125rem 0.25rem;
-  border-radius: 0.35rem;
-}
-.prose :where(code):not(:where([class~='not-prose'] *, pre *)) {
-  direction: ltr;
-  unicode-bidi: isolate;
-}
-.katex,
-.katex-display {
-  direction: ltr;
-}
-.prose :where(a code):not(:where([class~='not-prose'] *)) {
-  color: inherit;
-}
-.prose :where(h1 code):not(:where([class~='not-prose'] *)) {
-  color: inherit;
-}
-.prose :where(h2 code):not(:where([class~='not-prose'] *)) {
-  color: inherit;
-  font-size: 0.875em;
-}
-.prose :where(h3 code):not(:where([class~='not-prose'] *)) {
-  color: inherit;
-  font-size: 0.9em;
-}
-.prose :where(h4 code):not(:where([class~='not-prose'] *)) {
-  color: inherit;
-}
-.prose :where(blockquote code):not(:where([class~='not-prose'] *)) {
-  color: inherit;
-}
-.prose :where(thead th code):not(:where([class~='not-prose'] *)) {
-  color: inherit;
-}
-.prose :where(pre):not(:where([class~='not-prose'] *)) {
-  background-color: transparent;
-  border-radius: 0.75rem;
-  color: currentColor;
-  font-size: 0.875em;
-  font-weight: 400;
-  line-height: 1.4;
-  margin: 0;
-  overflow-x: auto;
-  padding: 0;
-}
-.prose :where(pre code):not(:where([class~='not-prose'] *)) {
-  background-color: transparent;
-  border-radius: 0;
-  border-width: 0;
-  color: inherit;
-  font-family: inherit;
-  font-size: inherit;
-  font-weight: inherit;
-  line-height: inherit;
-  padding: 0;
-}
-.prose :where(pre code):not(:where([class~='not-prose'] *)):before {
-  content: none;
-}
-.prose :where(pre code):not(:where([class~='not-prose'] *)):after {
-  content: none;
-}
-.prose :where(table):not(:where([class~='not-prose'] *)) {
-  font-size: 0.875em;
-  line-height: 1.4;
-  margin-bottom: 2em;
-  margin-top: 2em;
-  table-layout: auto;
-  text-align: start;
-  width: 100%;
-}
-.prose :where(thead):not(:where([class~='not-prose'] *)) {
-  border-bottom-color: var(--tw-prose-th-borders);
-  border-bottom-width: 1px;
-}
-.prose :where(thead th):not(:where([class~='not-prose'] *)) {
-  color: var(--tw-prose-headings);
-  font-weight: 600;
-  padding-bottom: 0.5714286em;
-  padding-inline-start: 0.5714286em;
-  padding-inline-end: 0.5714286em;
-  vertical-align: bottom;
-}
-.prose :where(tbody tr):not(:where([class~='not-prose'] *)) {
-  border-bottom-color: var(--tw-prose-td-borders);
-  border-bottom-width: 1px;
-}
-.prose :where(tbody tr:last-child):not(:where([class~='not-prose'] *)) {
-  border-bottom-width: 0;
-}
-.prose :where(tbody td):not(:where([class~='not-prose'] *)) {
-  vertical-align: baseline;
-}
-.prose :where(tfoot):not(:where([class~='not-prose'] *)) {
-  border-top-color: var(--tw-prose-th-borders);
-  border-top-width: 1px;
-}
-.prose :where(tfoot td):not(:where([class~='not-prose'] *)) {
-  vertical-align: top;
-}
-/* Prose colours read the theme roles, so a theme definition repaints message
- * content. Each variable takes the role that reproduces the default palette
- * (body is `text-secondary`, #424242 in light). Links read `link-prose`, which is
- * `link` in light and `text-primary` in dark, where the default set renders them white. */
-.prose {
-  --tw-prose-body: rgb(var(--text-secondary));
-  --tw-prose-headings: rgb(var(--text-primary));
-  --tw-prose-lead: rgb(var(--text-secondary));
-  --tw-prose-links: rgb(var(--link-prose));
-  --tw-prose-bold: rgb(var(--text-primary));
-  --tw-prose-counters: rgb(var(--text-tertiary));
-  --tw-prose-bullets: rgb(var(--prose-bullet));
-  --tw-prose-hr: rgb(var(--border-medium));
-  --tw-prose-quotes: rgb(var(--text-primary));
-  --tw-prose-quote-borders: rgb(var(--border-light));
-  --tw-prose-captions: rgb(var(--text-tertiary));
-  --tw-prose-code: rgb(var(--text-primary));
-  --tw-prose-pre-code: rgb(var(--text-primary));
-  --tw-prose-pre-bg: rgb(var(--surface-code));
-  --tw-prose-th-borders: rgb(var(--border-medium));
-  --tw-prose-td-borders: rgb(var(--border-light));
-  --tw-prose-invert-body: rgb(var(--text-secondary));
-  --tw-prose-invert-headings: rgb(var(--text-primary));
-  --tw-prose-invert-lead: rgb(var(--text-tertiary));
-  --tw-prose-invert-links: rgb(var(--link-prose));
-  --tw-prose-invert-bold: rgb(var(--text-primary));
-  --tw-prose-invert-counters: rgb(var(--text-tertiary));
-  --tw-prose-invert-bullets: rgb(var(--prose-bullet));
-  --tw-prose-invert-hr: rgb(var(--border-medium));
-  --tw-prose-invert-quotes: rgb(var(--text-primary));
-  --tw-prose-invert-quote-borders: rgb(var(--border-medium));
-  --tw-prose-invert-captions: rgb(var(--text-tertiary));
-  --tw-prose-invert-code: rgb(var(--text-primary));
-  --tw-prose-invert-pre-code: rgb(var(--text-primary));
-  --tw-prose-invert-pre-bg: rgb(var(--surface-code));
-  --tw-prose-invert-th-borders: rgb(var(--border-medium));
-  --tw-prose-invert-td-borders: rgb(var(--border-medium));
-  font-size: 1rem;
-  line-height: 1.4;
-}
-.prose :where(p):not(:where([class~='not-prose'] *)) {
-  margin-bottom: 1.25em;
-  margin-top: 1.25em;
-}
-.prose :where(video):not(:where([class~='not-prose'] *)) {
-  margin-bottom: 2em;
-  margin-top: 2em;
-}
-.prose :where(figure):not(:where([class~='not-prose'] *)) {
-  margin-bottom: 2em;
-  margin-top: 2em;
-}
-.prose :where(li):not(:where([class~='not-prose'] *)) {
-  margin-bottom: 0.5em;
-  margin-top: 0.5em;
-}
-.prose :where(ul > li):not(:where([class~='not-prose'] *)) {
-  padding-inline-start: 0.375em;
-}
-.prose :where(.prose > ul > li p):not(:where([class~='not-prose'] *)) {
-  margin-bottom: 0.75em;
-  margin-top: 0.75em;
-}
-.prose :where(.prose > ul > li > :first-child):not(:where([class~='not-prose'] *)) {
-  margin-top: 0;
-}
-.prose :where(.prose > ul > li > :last-child):not(:where([class~='not-prose'] *)) {
-  margin-bottom: 1.25em;
-}
-.prose :where(hr + *):not(:where([class~='not-prose'] *)) {
-  margin-top: 0;
-}
-.prose :where(h2 + *):not(:where([class~='not-prose'] *)) {
-  margin-top: 0;
-}
-.prose :where(h3 + *):not(:where([class~='not-prose'] *)) {
-  margin-top: 0;
-}
-.prose :where(h4 + *):not(:where([class~='not-prose'] *)) {
-  margin-top: 0;
-}
-/* Ensure symmetrical spacing around hr */
-.prose :where(* + hr):not(:where([class~='not-prose'] *)) {
-  margin-top: 0.8em;
-}
-.prose :where(hr + h1, hr + h2, hr + h3, hr + h4):not(:where([class~='not-prose'] *)) {
-  margin-top: 0.4em;
-}
-.prose :where(thead th:first-child):not(:where([class~='not-prose'] *)) {
-  padding-inline-start: 0;
-}
-.prose :where(thead th:last-child):not(:where([class~='not-prose'] *)) {
-  padding-inline-end: 0;
-}
-.prose :where(tbody td, tfoot td):not(:where([class~='not-prose'] *)) {
-  padding: 0.5714286em;
-}
-.prose :where(tbody td:first-child, tfoot td:first-child):not(:where([class~='not-prose'] *)) {
-  padding-inline-start: 0;
-}
-.prose :where(tbody td:last-child, tfoot td:last-child):not(:where([class~='not-prose'] *)) {
-  padding-inline-end: 0;
-}
-.prose :where(.prose > :first-child):not(:where([class~='not-prose'] *)) {
-  margin-top: 0;
-}
-.prose :where(.prose > :last-child):not(:where([class~='not-prose'] *)) {
-  margin-bottom: 0;
-}
-.prose-sm :where(.prose > ul > li p):not(:where([class~='not-prose'] *)) {
-  margin-bottom: 0.5714286em;
-  margin-top: 0.5714286em;
-}
-.prose-sm :where(.prose > ul > li > :first-child):not(:where([class~='not-prose'] *)) {
-  margin-top: 1.1428571em;
-}
-.prose-sm :where(.prose > ul > li > :last-child):not(:where([class~='not-prose'] *)) {
-  margin-bottom: 1.1428571em;
-}
-.prose-sm :where(.prose > :first-child):not(:where([class~='not-prose'] *)) {
-  margin-top: 0;
-}
-.prose-sm :where(.prose > :last-child):not(:where([class~='not-prose'] *)) {
-  margin-bottom: 0;
-}
-.prose :where(ul > li):has(input[type='checkbox']):not(:where([class~='not-prose'] *)) {
-  margin-bottom: 0;
-  margin-top: 0;
-}
-.prose :where(ul > li):has(input[type='checkbox']) p:not(:where([class~='not-prose'] *)) {
-  margin-bottom: 0;
-  margin-top: 0;
-}
-
-/* `code`, `kbd`, `samp` and `pre` take their font from Tailwind's preflight, which
-   reads `--font-mono`, mapped to `--theme-mono-font-family` above. Do not restate it here:
-   this file used to, with `!important`, which silently beat every `font-mono` class
-   in the app and pinned code to faces the repository does not ship. */
-code.language-text,
-code.language-txt,
-code.language-plaintext,
-code.language-markdown,
-code.language-md {
-  white-space: pre-wrap !important;
-}
-code.hljs,
-code[class*='language-'],
-pre[class*='language-'] {
-  direction: ltr;
-  unicode-bidi: isolate;
-  word-wrap: normal;
-  background: none;
-  color: rgb(var(--syntax-text));
-  -webkit-hyphens: none;
-  hyphens: none;
-  font-size: 0.85rem;
-  line-height: 1.5;
-  tab-size: 4;
-  text-align: left;
-  white-space: pre;
-  word-break: normal;
-  word-spacing: normal;
-}
-pre[class*='language-'] {
-  border-radius: 0.3em;
-  overflow: auto;
-}
-:not(pre) > code.hljs,
-:not(pre) > code[class*='language-'] {
-  border-radius: 0.3em;
-  padding: 0.1em;
-  white-space: normal;
-}
-.hljs-comment {
-  color: rgb(var(--syntax-comment));
-}
-.hljs-meta {
-  color: rgb(var(--syntax-meta));
-}
-.hljs-built_in,
-.hljs-class .hljs-title {
-  color: rgb(var(--syntax-builtin));
-}
-.hljs-doctag,
-.hljs-formula,
-.hljs-keyword,
-.hljs-literal {
-  color: rgb(var(--syntax-keyword));
-}
-.hljs-addition,
-.hljs-attribute,
-.hljs-meta-string,
-.hljs-regexp,
-.hljs-string {
-  color: rgb(var(--syntax-string));
-}
-.hljs-attr,
-.hljs-number,
-.hljs-selector-attr,
-.hljs-selector-class,
-.hljs-selector-pseudo,
-.hljs-template-variable,
-.hljs-type,
-.hljs-variable {
-  color: rgb(var(--syntax-attr));
-}
-.hljs-bullet,
-.hljs-link,
-.hljs-selector-id,
-.hljs-symbol,
-.hljs-title {
-  color: rgb(var(--syntax-title));
-}
-
-/* A diff line sits on a green or red tint; in dark mode the attr, title, keyword and comment
-   tokens fall under 4.5:1 there, so the diff card lifts them. */
-.dark .file-diff-code .hljs-attr,
-.dark .file-diff-code .hljs-number,
-.dark .file-diff-code .hljs-selector-attr,
-.dark .file-diff-code .hljs-selector-class,
-.dark .file-diff-code .hljs-selector-pseudo,
-.dark .file-diff-code .hljs-template-variable,
-.dark .file-diff-code .hljs-type,
-.dark .file-diff-code .hljs-variable {
-  color: rgb(240 98 146);
-}
-.dark .file-diff-code .hljs-bullet,
-.dark .file-diff-code .hljs-link,
-.dark .file-diff-code .hljs-selector-id,
-.dark .file-diff-code .hljs-symbol,
-.dark .file-diff-code .hljs-title {
-  color: rgb(255 107 107);
-}
-.dark .file-diff-code .hljs-doctag,
-.dark .file-diff-code .hljs-formula,
-.dark .file-diff-code .hljs-keyword,
-.dark .file-diff-code .hljs-literal {
-  color: rgb(86 170 230);
-}
-.dark .file-diff-code .hljs-comment {
-  color: rgb(160 160 160);
-}
-
 /* Tailwind 3 gave every button a pointer cursor and Tailwind 4 leaves the
  * platform default, so this shim is what keeps the affordance. It belongs in
  * `base`: unlayered it would outrank every utility in the sheet, and
@@ -1079,148 +521,6 @@ html[data-drawer-nav] body {
   height: 100%;
 }
 
-.markdown {
-  max-width: none;
-  font-size: var(--markdown-font-size, var(--font-size-base));
-  line-height: calc(
-    1.375rem * var(--markdown-font-size, var(--font-size-base)) / var(--font-size-base)
-  );
-}
-
-.markdown h1 {
-  font-size: calc(var(--markdown-font-size) * 1.75);
-}
-.markdown h2 {
-  font-size: calc(var(--markdown-font-size) * 1.5);
-}
-
-.markdown h2 {
-  margin-bottom: 0.4rem;
-  margin-top: 0.8rem;
-}
-
-.markdown h3 {
-  font-weight: 600;
-  font-size: calc(var(--markdown-font-size) * 1.25);
-}
-
-.markdown h3,
-.markdown h4 {
-  margin-bottom: 0.3rem;
-  margin-top: 0.6rem;
-}
-
-.markdown h4 {
-  font-weight: 400;
-  font-size: calc(var(--markdown-font-size) * 1.1);
-}
-
-.markdown h5 {
-  font-weight: 600;
-  font-size: var(--markdown-font-size);
-}
-
-.markdown blockquote {
-  --tw-border-opacity: 1;
-  border-color: rgb(var(--prose-quote-bar));
-  border-inline-start-width: 2px;
-  font-weight: inherit;
-  padding-inline-start: 1rem;
-}
-
-/* A quote the model writes already carries its own marks, so the bar alone says "quote". */
-.markdown blockquote p::before,
-.markdown blockquote p::after {
-  content: none;
-}
-
-.markdown table {
-  --tw-border-spacing-x: 0px;
-  --tw-border-spacing-y: 0px;
-  border-collapse: separate;
-  border-spacing: var(--tw-border-spacing-x) var(--tw-border-spacing-y);
-  width: 100%;
-}
-
-.markdown th {
-  background-color: rgb(var(--table-header-fill));
-  text-align: start;
-  border-bottom-width: 1px;
-  border-inline-start-width: 1px;
-  border-top-width: 1px;
-  padding: 0.25rem 0.75rem;
-}
-
-.markdown th:first-child {
-  border-start-start-radius: 0.375rem;
-}
-
-.markdown th:last-child {
-  border-inline-end-width: 1px;
-  border-color: rgb(var(--border-medium));
-  border-start-end-radius: 0.375rem;
-}
-
-.markdown td {
-  border-bottom-width: 1px;
-  border-inline-start-width: 1px;
-  padding: 0.25rem 0.75rem;
-}
-
-.markdown td:last-child {
-  border-inline-end-width: 1px;
-}
-
-.markdown tbody tr:last-child td:first-child {
-  border-end-start-radius: 0.375rem;
-}
-
-.markdown tbody tr:last-child td:last-child {
-  border-end-end-radius: 0.375rem;
-}
-
-/* The column rules take the inset share of the border-medium edge, so a theme that draws no inset
- * border keeps the row rules and the outer frame only. Every side edge takes the inset share and
- * the frame, the first cell's start edge and the last cell's end edge, is put back whole in
- * logical terms, so a table laid out right-to-left, even under a left-to-right page, keeps the
- * edge that is visually outermost with no selector on direction. The selectors outrank the cell
- * rules above, which restate the edge in one declaration, and leave high contrast to its own. */
-html:not(.high-contrast) .markdown :is(th, td) {
-  border-inline-start-color: rgb(
-    var(--border-medium) / calc(var(--border-medium-alpha, 1) * var(--theme-border-inset-alpha, 1))
-  );
-  border-inline-end-color: rgb(
-    var(--border-medium) / calc(var(--border-medium-alpha, 1) * var(--theme-border-inset-alpha, 1))
-  );
-}
-
-html:not(.high-contrast) .markdown :is(th, td):first-child {
-  border-inline-start-color: rgb(var(--border-medium) / var(--border-medium-alpha, 1));
-}
-
-html:not(.high-contrast) .markdown :is(th, td):last-child {
-  border-inline-end-color: rgb(var(--border-medium) / var(--border-medium-alpha, 1));
-}
-
-.markdown a {
-  text-decoration-line: underline;
-  text-underline-offset: 2px;
-}
-
-/* A markdown document can sit in a `.not-prose` scope (a tool panel's document output), where the
- * typography rules below stop. The `.markdown` rules above still size its headings, lists and
- * tables; an inline code chip was a `.prose` rule alone, so the pane asks for it by its own class. */
-.markdown-pane :where(code):not(pre code) {
-  color: var(--tw-prose-code);
-  font-size: 0.875em;
-  font-weight: var(--theme-inline-code-weight, 600);
-  background-color: rgb(var(--surface-code-inline));
-  padding: 0.125rem 0.25rem;
-  border-radius: 0.35rem;
-  direction: ltr;
-  unicode-bidi: isolate;
-}
-
 .group:hover .group-hover\:visible {
   visibility: visible;
 }
@@ -1249,85 +549,6 @@ html {
 #__next,
 #root {
   height: 100%;
-}
-
-.markdown {
-  max-width: none;
-}
-.markdown h1,
-.markdown h2 {
-  font-weight: 600;
-}
-.markdown h2 {
-  margin-bottom: 0.4rem;
-  margin-top: 0.8rem;
-}
-.markdown h3 {
-  font-weight: 600;
-}
-.markdown h3,
-.markdown h4 {
-  margin-bottom: 0.3rem;
-  margin-top: 0.6rem;
-}
-.markdown h4 {
-  font-weight: 400;
-}
-.markdown h5 {
-  font-weight: 600;
-}
-.markdown blockquote {
-  --tw-border-opacity: 1;
-  border-color: rgb(var(--prose-quote-bar));
-  border-inline-start-width: 2px;
-  font-weight: inherit;
-  padding-inline-start: 1rem;
-}
-.markdown table {
-  --tw-border-spacing-x: 0px;
-  --tw-border-spacing-y: 0px;
-  border-collapse: separate;
-  border-spacing: var(--tw-border-spacing-x) var(--tw-border-spacing-y);
-  width: 100%;
-  border-color: rgb(var(--border-medium));
-}
-.markdown th {
-  background-color: rgb(var(--table-header-fill));
-  text-align: start;
-  color: rgb(var(--table-header-text));
-  border-bottom-width: 1px;
-  border-inline-start-width: 1px;
-  border-top-width: 1px;
-  border-color: rgb(var(--border-medium));
-  padding: 0.25rem 0.75rem;
-  font-weight: 600;
-}
-.markdown th:first-child {
-  border-start-start-radius: var(--theme-control-radius, 0.75rem);
-}
-.markdown th:last-child {
-  border-inline-end-width: 1px;
-  border-start-end-radius: var(--theme-control-radius, 0.75rem);
-}
-.markdown td {
-  border-bottom-width: 1px;
-  border-inline-start-width: 1px;
-  border-color: rgb(var(--border-medium));
-  padding: 0.25rem 0.75rem;
-}
-.markdown td:last-child {
-  border-inline-end-width: 1px;
-  border-color: rgb(var(--border-medium));
-}
-.markdown tbody tr:last-child td:first-child {
-  border-end-start-radius: var(--theme-control-radius, 0.75rem);
-}
-.markdown tbody tr:last-child td:last-child {
-  border-end-end-radius: var(--theme-control-radius, 0.75rem);
-}
-.markdown a {
-  text-decoration-line: underline;
-  text-underline-offset: 2px;
 }
 .hidden-visibility {
   visibility: hidden;
@@ -1479,281 +700,6 @@ html {
   transition-property: grid-template-rows;
   transition-duration: var(--resize-dur);
   transition-timing-function: var(--resize-ease);
-}
-
-.assistant-item {
-  position: relative;
-}
-
-.assistant-item:after {
-  --tw-shadow: inset 0 0 0 1px rgb(var(--black) / 0.25);
-  --tw-shadow-colored: inset 0 0 0 1px var(--tw-shadow-color);
-  border-radius: 9999px;
-  bottom: 0;
-  content: '';
-  left: 0;
-  position: absolute;
-  right: 0;
-  top: 0;
-  box-shadow:
-    0 0 transparent,
-    0 0 transparent,
-    var(--tw-shadow);
-  box-shadow:
-    var(--tw-ring-offset-shadow, 0 0 transparent), var(--tw-ring-shadow, 0 0 transparent),
-    var(--tw-shadow);
-}
-
-.dark .assistant-item:after {
-  --tw-shadow: inset 0 0 0 1px rgb(var(--black) / 0.25);
-  --tw-shadow-colored: inset 0 0 0 0 1px var(--tw-shadow-color);
-}
-
-/* Ordered Listing */
-.prose :where(ol[type='A']):not(:where([class~='not-prose'] *)) {
-  list-style-type: upper-alpha;
-}
-.prose :where(ol[type='a']):not(:where([class~='not-prose'] *)) {
-  list-style-type: lower-alpha;
-}
-.prose :where(ol[type='A s']):not(:where([class~='not-prose'] *)) {
-  list-style-type: upper-alpha;
-}
-.prose :where(ol[type='a s']):not(:where([class~='not-prose'] *)) {
-  list-style-type: lower-alpha;
-}
-.prose :where(ol[type='I']):not(:where([class~='not-prose'] *)) {
-  list-style-type: upper-roman;
-}
-.prose :where(ol[type='i']):not(:where([class~='not-prose'] *)) {
-  list-style-type: lower-roman;
-}
-.prose :where(ol[type='I s']):not(:where([class~='not-prose'] *)) {
-  list-style-type: upper-roman;
-}
-.prose :where(ol[type='i s']):not(:where([class~='not-prose'] *)) {
-  list-style-type: lower-roman;
-}
-.prose :where(ol[type='1']):not(:where([class~='not-prose'] *)) {
-  list-style-type: decimal;
-}
-.prose :where(.prose > ol > li > :first-child):not(:where([class~='not-prose'] *)) {
-  margin-top: 0;
-}
-.prose :where(.prose > ol > li > :last-child):not(:where([class~='not-prose'] *)) {
-  margin-bottom: 1.25em;
-}
-.prose :where(ul ul, ul ol, ol ul, ol ol):not(:where([class~='not-prose'] *)) {
-  margin-bottom: 0.75em;
-  margin-top: 0.75em;
-}
-.prose-sm :where(.prose > ol > li > :first-child):not(:where([class~='not-prose'] *)) {
-  margin-top: 1.1428571em;
-}
-.prose-sm :where(.prose > ol > li > :last-child):not(:where([class~='not-prose'] *)) {
-  margin-bottom: 1.1428571em;
-}
-
-/* Base styles for lists */
-.prose ol,
-.prose ul,
-.markdown ol,
-.markdown ul {
-  list-style-position: outside;
-  margin-top: 1em;
-  margin-bottom: 1em;
-  padding-inline-start: 1em;
-}
-
-.prose li,
-.markdown li {
-  margin-bottom: 0.5em;
-  margin-top: 0.5em;
-}
-
-/* Ordered lists */
-.prose ol,
-.markdown ol {
-  list-style-type: decimal;
-}
-
-.prose ol > li,
-.markdown ol > li {
-  position: relative;
-  padding-inline-start: 0.375em;
-}
-
-.prose ol > li::marker,
-.markdown ol > li::marker {
-  color: var(--tw-prose-counters);
-  font-weight: 400;
-}
-
-/* Nested ordered lists */
-.prose ol ol,
-.markdown ol ol {
-  list-style-type: lower-alpha;
-}
-
-.prose ol ol ol,
-.markdown ol ol ol {
-  list-style-type: lower-roman;
-}
-
-/* Unordered lists */
-.prose ul,
-.markdown ul {
-  list-style-type: disc;
-}
-
-.prose ul > li,
-.markdown ul > li {
-  padding-inline-start: 0.375em;
-}
-
-.prose ul > li::marker,
-.markdown ul > li::marker {
-  color: var(--tw-prose-bullets);
-}
-
-/* Nested unordered lists */
-.prose ul ul,
-.markdown ul ul {
-  list-style-type: disc;
-}
-
-.prose ul ul > li::marker,
-.markdown ul ul > li::marker {
-  color: var(--tw-prose-bullets);
-  font-size: 0.8em;
-}
-
-.prose ul ul ul,
-.markdown ul ul ul {
-  list-style-type: square;
-}
-
-.prose ul ul ul > li::marker,
-.markdown ul ul ul > li::marker {
-  color: var(--tw-prose-bullets);
-  font-size: 0.7em;
-}
-
-/* Nested lists */
-.prose ol ol,
-.prose ul ul,
-.prose ul ol,
-.prose ol ul,
-.markdown ol ol,
-.markdown ul ul,
-.markdown ul ol,
-.markdown ol ul {
-  margin-top: 0.75em;
-  margin-bottom: 0.75em;
-}
-
-.prose > ul > li > *:last-child,
-.prose > ol > li > *:last-child,
-.markdown > ul > li > *:last-child,
-.markdown > ol > li > *:last-child {
-  margin-bottom: 1.25em;
-}
-
-/* Ensure proper marker color */
-.prose li::marker,
-.markdown li::marker {
-  color: currentColor;
-}
-
-/* Keyframes */
-
-@keyframes rotateAdjustAndBack {
-  0% {
-    transform: rotate(-33deg) scale(1);
-  }
-  5% {
-    transform: rotate(67deg) scale(1);
-  }
-  6%,
-  20% {
-    transform: rotate(57deg) scale(1);
-  }
-  22% {
-    transform: rotate(65deg) scale(1);
-  }
-  26%,
-  40% {
-    transform: rotate(-33deg) scale(1);
-  }
-  42% {
-    transform: rotate(-40deg) scale(1);
-  }
-  45%,
-  75% {
-    transform: rotate(30deg) scale(0.7);
-  }
-  77%,
-  85% {
-    transform: rotate(57deg) scale(1);
-  }
-  87% {
-    transform: rotate(65deg) scale(1);
-  }
-  90%,
-  100% {
-    transform: rotate(-33deg) scale(1);
-  }
-}
-
-.rotate-adjust-and-back {
-  animation: rotateAdjustAndBack 10s ease-in-out infinite;
-  transform-origin: 50% 50%;
-}
-
-/* `.message-content` is also published in @librechat/client (theme/parts.css) for other hosts.
- * That stylesheet loads before this one, so `.prose` and `.markdown` above would win; keeping the
- * rule here at its original place preserves the app's message line height and width. */
-.message-content,
-.message-editor-text {
-  font-size: var(--markdown-font-size, var(--font-size-base));
-  line-height: 1.6;
-  /* `.prose` sets max-width: 65ch; fill the chat-form column instead. */
-  max-width: none;
-}
-
-.message-content pre code {
-  font-size: calc(0.9 * var(--markdown-font-size, var(--font-size-base)));
-}
-
-/* iOS zooms into a focused field under 16px and the installed PWA never zooms back out. */
-@media (any-pointer: coarse) {
-  .message-editor-text {
-    font-size: max(16px, var(--markdown-font-size, var(--font-size-base)));
-  }
-}
-
-.message-content pre {
-  font-size: var(--markdown-font-size, var(--font-size-base));
-}
-
-/* A long path or URL in prose breaks inside the column instead of pushing past it or leaving a
- * half-empty line. Code blocks scroll and tables size columns by their words, so both keep the
- * normal rule: `anywhere` would also shrink a cell's min-content width to one character. */
-.message-content {
-  overflow-wrap: anywhere;
-}
-.message-content :where(pre, table) {
-  overflow-wrap: normal;
-}
-
-.code-analyze-block pre code,
-.code-analyze-block .overflow-y-auto code {
-  font-size: calc(0.9 * var(--markdown-font-size, var(--font-size-base)));
-}
-
-.code-analyze-block pre,
-.code-analyze-block .overflow-y-auto {
-  font-size: var(--markdown-font-size, var(--font-size-base));
 }
 
 .tooltip {
@@ -2114,6 +1060,73 @@ html[data-input-modality='keyboard'] .animate-popover-top-left {
   direction: inherit !important;
 }
 
+/* Narrow explicit transition utility for floating form labels (`translate`, `scale`, `color`),
+ * not covered by shared preset tokens. Pair with `motion-reduce:transition-none`. */
+@utility transition-float-label {
+  transition-property: translate, scale, color;
+  transition-timing-function: var(--tw-ease, var(--default-transition-timing-function));
+  transition-duration: var(--tw-duration, var(--default-transition-duration));
+}
+
+/* Printing (Ctrl/Cmd+P, "Save as PDF"). The thread sits inside fixed-height scroll boxes, which
+   reach paper as the one screenful they show, so on paper the page is the thread alone in normal
+   flow. `data-print-thread` marks it, and a page without one prints as it always has.
+
+   Hand-written because no utility reaches every ancestor of an element and everything beside them.
+   In the base layer because `!important` in an earlier layer outranks the utilities it undoes. */
+@layer base {
+  @media print {
+    /* The sidebar, the header, the composer, the side panels and any dialog. */
+    :has([data-print-thread]) > :not([data-print-thread], :has([data-print-thread])) {
+      display: none !important;
+    }
+
+    :has([data-print-thread]) {
+      position: static !important;
+      display: block !important;
+      width: auto !important;
+      max-width: none !important;
+      height: auto !important;
+      min-height: 0 !important;
+      max-height: none !important;
+      margin: 0 !important;
+      padding: 0 !important;
+      overflow: visible !important;
+      transform: none !important;
+    }
+
+    /* A theme or a row changing as the print starts must not be caught part way. */
+    :has([data-print-thread]),
+    [data-print-thread] * {
+      animation-duration: 0s !important;
+      animation-delay: 0s !important;
+      transition: none !important;
+    }
+
+    [data-print-thread] {
+      -webkit-print-color-adjust: exact;
+      print-color-adjust: exact;
+    }
+
+    [data-print-thread] pre {
+      max-height: none !important;
+      overflow: visible !important;
+    }
+
+    /* Anywhere, in cells too: a table wider than the page loses its last columns. */
+    [data-print-thread] :is(pre, pre code, th, td) {
+      white-space: pre-wrap !important;
+      overflow-wrap: anywhere !important;
+    }
+
+    [data-print-thread] img {
+      max-width: 100%;
+      object-fit: contain;
+      break-inside: avoid;
+    }
+  }
+}
+
 /* Selection as context: the inline mermaid drawing and its selected elements. */
 .mermaid-selectable > svg {
   width: 100%;
@@ -2141,6 +1154,81 @@ html[data-input-modality='keyboard'] .animate-popover-top-left {
 .dark .mermaid-selectable g[data-sel-on] :is(rect, polygon, circle, ellipse, path),
 .dark .mermaid-selectable :is(path, line, rect)[data-sel-on] {
   stroke: #60a5fa !important;
+}
+
+/* Inter's contextual alternates draw the x in `box2x1` as a multiplication sign. Handles, box
+   names and session ids keep the letter they were typed with. */
+.letibot-ident {
+  font-feature-settings: 'calt' 0;
+}
+
+/* Sign-in by code on a TV: sizes follow the screen's short side, so the code stays readable
+ * across a room on 720p and 1080p alike and still fits a phone. */
+.device-login {
+  padding: 4vmin;
+}
+.device-login-main {
+  gap: 4vmin;
+}
+.device-login-text {
+  gap: 2.5vmin;
+}
+.device-login-title {
+  font-size: clamp(1.5rem, 5vmin, 3.5rem);
+}
+.device-login-step {
+  font-size: clamp(1rem, 3vmin, 2rem);
+}
+.device-login-code {
+  font-size: clamp(2.25rem, 11vmin, 8rem);
+  letter-spacing: 0.08em;
+}
+.device-login-status {
+  font-size: clamp(0.95rem, 2.6vmin, 1.75rem);
+}
+.device-login-actions {
+  gap: 2vmin;
+}
+.device-login-action {
+  padding: 1.2vmin 3vmin;
+  font-size: clamp(1rem, 2.6vmin, 1.75rem);
+}
+.device-login-action:focus-visible {
+  outline: max(3px, 0.5vmin) solid currentColor;
+  outline-offset: max(3px, 0.6vmin);
+}
+.device-login-qr-figure {
+  gap: 1.5vmin;
+}
+.device-login-qr {
+  width: clamp(150px, 42vmin, 460px);
+  padding: 1.5vmin;
+}
+.device-login-qr svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.device-login-caption {
+  font-size: clamp(0.9rem, 2.4vmin, 1.5rem);
+}
+/* An element the newest edit changed, outlined for a moment. */
+@keyframes sel-echo {
+  from {
+    filter: drop-shadow(0 0 6px rgb(234 88 12 / 0.95));
+  }
+  to {
+    filter: none;
+  }
+}
+.mermaid-selectable [data-sel-echo] {
+  animation: sel-echo 2.4s ease-out;
+}
+@media (prefers-reduced-motion: reduce) {
+  .mermaid-selectable [data-sel-echo] {
+    animation: none;
+    outline: 2px dashed rgb(234 88 12);
+  }
 }
 /* A text span added to the prompt, painted without touching the DOM the selection lives in. */
 ::highlight(sel-text) {

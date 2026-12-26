@@ -84,6 +84,7 @@ function SeatRow({
       data-seat={seat.id}
       data-live={seat.live}
       data-kind={seat.kind}
+      data-for-you={operatorRows(seat)}
       data-can-act={seat.can_act == null ? undefined : String(seat.can_act)}
     >
       <button

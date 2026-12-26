@@ -43,7 +43,7 @@ jest.mock('@librechat/chat/dist/components/errors/ErrorText.cjs', () => {
 });
 
 /**
- * The failed row carries its own way out — a fallback switch, which reads the startup config
+ * The failed row carries its own way out - a fallback switch, which reads the startup config
  * through react-query. This spec is about which row a payload routes to, and the search view
  * mounts no query client under it.
  */
@@ -57,10 +57,21 @@ jest.mock('@librechat/client', () => ({
   useLocalize: () => (key: string) => key,
 }));
 
-jest.mock('../MarkdownLite', () => ({
-  __esModule: true,
-  default: ({ content }: { content: string }) => <div data-testid="markdown-lite">{content}</div>,
-}));
+jest.mock('../MarkdownLite', () => {
+  const { useMediaContext } = jest.requireActual('~/Providers/MediaContext');
+  function MockMarkdownLite({ content }: { content: string }) {
+    const { filesByName } = useMediaContext();
+    return (
+      <div data-testid="markdown-lite" data-files={[...(filesByName?.keys() ?? [])].join(',')}>
+        {content}
+      </div>
+    );
+  }
+  return {
+    __esModule: true,
+    default: MockMarkdownLite,
+  };
+});
 
 const message = (overrides: Partial<TMessage> = {}): TMessage =>
   ({ messageId: 'm', text: 'hi', ...overrides }) as TMessage;

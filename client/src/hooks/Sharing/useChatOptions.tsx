@@ -4,7 +4,18 @@ import { useRecoilValue } from 'recoil';
 import { useToastContext } from '@librechat/client';
 import { useQueryClient } from '@tanstack/react-query';
 import { useNavigate, useParams } from 'react-router-dom';
-import { Pen, Pin, Trash, Archive, CopyPlus, ArchiveRestore, UserPlus } from 'lucide-react';
+import { Constants, isRetiredEndpoint } from 'librechat-data-provider';
+import {
+  Pen,
+  Pin,
+  Info,
+  Trash,
+  Archive,
+  CopyPlus,
+  UserPlus,
+  FlaskConical,
+  ArchiveRestore,
+} from 'lucide-react';
 import type { TConversation } from 'librechat-data-provider';
 import type { ReactNode } from 'react';
 import type * as t from '~/common';
@@ -20,9 +31,10 @@ import { useLocalize, useNavigateToConvo, useNewConvo, useProjectsAccess } from 
 import { findConvoInAllQueries, isTemporaryConversation, hasRealTitle } from '~/utils';
 import useOpenConversationId from '~/hooks/Conversations/useOpenConversationId';
 import DeleteButton from '~/components/Conversations/ConvoOptions/DeleteButton';
+import { usePlayground } from '~/components/Chat/Playground/usePlayground';
+import { runPlaygroundAction } from '~/components/Chat/Playground/state';
 import { useSocialEnabled } from '~/data-provider/Social';
 import InviteDialog from '~/components/Social/InviteDialog';
-import { useLocalize, useNavigateToConvo, useNewConvo } from '~/hooks';
 import { useChatSettings } from '~/Providers/ChatSettingsContext';
 import useProjectMenuItem from '~/hooks/Chat/useProjectMenuItem';
 import { useChatContext, useLiveAnnouncer } from '~/Providers';
@@ -43,7 +55,7 @@ export type UseChatOptionsResult = {
   dialogOpen: boolean;
 };
 
-type DialogKind = 'rename' | 'delete' | 'invite';
+type DialogKind = 'rename' | 'delete' | 'info' | 'invite';
 
 const iconClass = 'size-4 text-text-secondary';
 const noop = () => {};
@@ -78,10 +90,13 @@ export default function useChatOptions({
   const { data: startupConfig } = useGetStartupConfig();
   const { data: activeJobs } = useActiveJobs();
   const { conversationId: routeConversationId } = useParams();
-  /** A request outlives the click: the route that matters is the one open when it resolves. */
-  const openConvoIdRef = useRef(routeConversationId);
-  openConvoIdRef.current = routeConversationId;
-  const exportShare = useExportShare({ isSharedButtonEnabled, onDialogClosed: closeMenu });
+  /** A request outlives the click: the chat that matters is the one open when it resolves. */
+  const getOpenConversationId = useOpenConversationId();
+  const exportShare = useExportShare({
+    isSharedButtonEnabled,
+    isMenuOpen,
+    onDialogClosed: closeMenu,
+  });
   const socialEnabled = useSocialEnabled();
   const conversation = useRecoilValue(store.conversationByIndex(0));
 
@@ -116,6 +131,14 @@ export default function useChatOptions({
 
   const renameRef = useRef<HTMLButtonElement>(null);
   const deleteRef = useRef<HTMLButtonElement>(null);
+  const infoRef = useRef<HTMLButtonElement>(null);
+  const canShowInfo =
+    current != null &&
+    conversationId !== '' &&
+    conversationId !== Constants.NEW_CONVO &&
+    conversationId !== Constants.PENDING_CONVO &&
+    conversationId !== Constants.SEARCH &&
+    conversationId === routeConversationId;
   const inviteRef = useRef<HTMLButtonElement>(null);
   /** ChatView stays mounted across a route change, so a dialog is tied to the chat it was opened
    *  for rather than to whichever chat is open when it renders. */
@@ -141,6 +164,7 @@ export default function useChatOptions({
     (routeConversationId == null || routeConversationId === conversationId);
   const showRename = isDialogOpen('rename');
   const showDelete = isDialogOpen('delete');
+  const showInfo = canShowInfo && isDialogOpen('info');
   const showInvite = isDialogOpen('invite');
   /** A close only clears the dialog it belongs to: a delete that settles after another chat
    *  opened its own dialog must not take that one down. */
@@ -157,6 +181,7 @@ export default function useChatOptions({
   };
   const setShowRename = toggleDialog('rename');
   const setShowDelete = toggleDialog('delete');
+  const setShowInfo = toggleDialog('info');
   const setShowInvite = toggleDialog('invite');
 
   const pinMutation = usePinConversationMutation();
@@ -341,7 +366,7 @@ export default function useChatOptions({
     show: exportShare.show,
     items: readOnly ? sharedItems : items,
     hasSharedLink: exportShare.hasSharedLink,
-    dialogOpen: exportShare.dialogOpen || showRename || showDelete || showInvite,
+    dialogOpen: exportShare.dialogOpen || showRename || showDelete || showInfo || showInvite,
     dialogs: exportShare.show ? (
       <>
         {exportShare.dialogs}

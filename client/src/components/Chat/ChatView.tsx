@@ -14,14 +14,20 @@ import {
   ComposerRestoreProvider,
   pendingApprovalActionFamily,
 } from '@librechat/chat/react';
-import type { TChatProject, TConversation, TMessage } from 'librechat-data-provider';
+import type { TChatProject, TConversation, TSubmission } from 'librechat-data-provider';
+import type { Control } from 'react-hook-form';
 import type { ChatFormValues } from '~/common';
 import { AddedChatContext, ChatFormProvider, useChatContext, useFileMapContext } from '~/Providers';
 import { AgentsMapContext, useAgentsMapContext } from '~/Providers/AgentsMapContext';
+import { ComposerPreferencesContext } from '~/Providers/ComposerPreferencesContext';
 import useSharedConversationSettings from '~/hooks/Collab/useSharedSettings';
 import Footer, { useLandingFooter, useConfiguredFooter } from './Footer';
-import { MediaGalleryProvider } from '~/Providers/MediaGalleryContext';
+import { FIXED_RUN_PARAM } from '~/components/Automations/fixed/route';
 import { DiffWorkspaceProvider } from './Messages/Content/Parts/DiffWorkspace';
+import { MediaGalleryProvider } from '~/Providers/MediaGalleryContext';
+import { ConversationFilesProvider } from '~/Providers/MediaContext';
+import useHandsFreeSetting from '~/hooks/Input/useHandsFreeSetting';
+import FixedRunReview from '~/components/Automations/fixed/Review';
 import { useChatSettings } from '~/Providers/ChatSettingsContext';
 import ApprovalProvider from './Messages/Content/ApprovalContext';
 import { preloadMessages, renderMessages } from './Messages/load';
@@ -29,6 +35,8 @@ import ConversationStarters from './Input/ConversationStarters';
 import ProjectBadge from '~/components/Projects/ProjectBadge';
 import { OwnerTextProvider } from './Messages/PrivateText';
 import { TargetContext } from '~/Providers/TargetContext';
+import PlaygroundHost from './Playground/Host';
+import { branchMemory } from '~/utils/branch';
 import CollabLive from './Collab/CollabLive';
 import useTarget from '~/hooks/Chat/target';
 import { useAddedResponse } from '~/hooks';
@@ -83,6 +91,10 @@ type ChatViewScreenProps = Required<Pick<ChatViewProps, 'index' | 'routePending'
     landingFooter: ReturnType<typeof useLandingFooter>;
     configuredFooter: ReturnType<typeof useConfiguredFooter>;
     submission: TSubmission | null;
+    /** The pane's conversation, for the session's diff workspace and the shared-chat layer. */
+    conversation: TConversation | null;
+    setConversation: ReturnType<typeof useChatContext>['setConversation'];
+    control: Control<ChatFormValues>;
   };
 
 /**
@@ -104,6 +116,9 @@ function ChatViewScreen({
   landingFooter,
   configuredFooter,
   submission,
+  conversation,
+  setConversation,
+  control,
 }: ChatViewScreenProps) {
   const { messages, isLoading, isFetching } = useChatSessionMessages(conversationId, index);
   useBranchRecall({
@@ -115,6 +130,7 @@ function ChatViewScreen({
     memory: branchMemory,
   });
   return (
+    <MediaGalleryProvider messages={messages}>
     <ChatScreen
       index={index}
       conversationId={conversationId}
@@ -140,7 +156,11 @@ function ChatViewScreen({
               greeting and the composer together and goes with them on the first message. It
               paints nothing unless the theme asks and the build registers one. */}
           {isLanding && <WelcomeBackdrop />}
-          <ConversationFilesProvider messages={messages}>{column}</ConversationFilesProvider>
+          <ConversationFilesProvider messages={messages}>
+            <DiffWorkspaceProvider endpoint={conversation?.endpoint} model={conversation?.model}>
+              {column}
+            </DiffWorkspaceProvider>
+          </ConversationFilesProvider>
         </OwnerTextProvider>
       )}
       starters={<ConversationStarters />}
@@ -148,6 +168,15 @@ function ChatViewScreen({
         /* Typing a first message is the cue that the list is next. */
         <div className="contents" onFocusCapture={warmMessages}>
           {!isLanding && <Watching conversationId={conversationId} isSubmitting={isSubmitting} />}
+          <CollabLive
+            conversationId={conversation?.conversationId}
+            shared={!!conversation?.collabOwner}
+            endpoint={conversation?.endpoint}
+            control={control}
+            onSettings={(fields) =>
+              setConversation((prev) => (prev ? ({ ...prev, ...fields } as TConversation) : prev))
+            }
+          />
           <ChatForm
             index={index}
             routePending={routePending}
@@ -167,6 +196,7 @@ function ChatViewScreen({
         <Lia bandRef={bandRef} landing={landing} submission={submission} />
       )}
     />
+    </MediaGalleryProvider>
   );
 }
 
@@ -290,88 +320,24 @@ function ChatViewPane({
                     <ComposerPreferencesContext.Provider value={composerPreferences}>
                       <Presentation routePending={routePending}>
                         <TraceSurface conversationId={conversationId}>
-                          <MediaGalleryProvider messages={messages}>
-                            <ChatScreen
-                              index={index}
-                              conversationId={conversationId}
-                              messages={messages}
-                              fileMap={fileMap}
-                              isLoading={isLoading}
-                              project={project}
-                              landingFooter={landingFooter}
-                              configuredFooter={configuredFooter}
-                              renderHeader={({ parentConversationId, readOnly }) => (
-                                <Header
-                                  parentConversationId={parentConversationId}
-                                  readOnly={readOnly}
-                                />
-                              )}
-                              renderBadge={(projectId) => <ProjectBadge projectId={projectId} />}
-                              renderMessages={renderMessages}
-                              landing={<Landing centerFormOnLanding={centerFormOnLanding} />}
-                              renderColumn={(column, { isLanding }) => (
-                                <OwnerTextProvider
-                                  messages={messages}
-                                  conversationId={conversationId}
-                                  isSubmitting={chat.isSubmitting}
-                                >
-                                  {/* The welcome screen only, behind its column: a theme's
-                                backdrop covers the greeting and the composer together and
-                                goes with them on the first message. It paints nothing unless
-                                the theme asks and the build registers one. */}
-                                  {isLanding && <WelcomeBackdrop />}
-                                  <DiffWorkspaceProvider
-                                    endpoint={chat.conversation?.endpoint}
-                                    model={chat.conversation?.model}
-                                  >
-                                    {column}
-                                  </DiffWorkspaceProvider>
-                                </OwnerTextProvider>
-                              )}
-                              starters={<ConversationStarters />}
-                              renderComposer={({
-                                isLanding,
-                                footerBelow,
-                                project,
-                                placeholder,
-                              }) => (
-                                /* Typing a first message is the cue that the list is next. */
-                                <div className="contents" onFocusCapture={warmMessages}>
-                                  <CollabLive
-                                    conversationId={chat.conversation?.conversationId}
-                                    shared={!!chat.conversation?.collabOwner}
-                                    endpoint={chat.conversation?.endpoint}
-                                    control={methods.control}
-                                    onSettings={(fields) =>
-                                      chat.setConversation((prev) =>
-                                        prev ? ({ ...prev, ...fields } as TConversation) : prev,
-                                      )
-                                    }
-                                  />
-                                  <ChatForm
-                                    index={index}
-                                    routePending={routePending}
-                                    placeholder={placeholder}
-                                    project={project}
-                                    isLandingPage={isLanding}
-                                    enterToSend={enterToSend}
-                                    autoSendText={autoSendText}
-                                    speechSettingsInitialized={speechSettingsInitialized}
-                                    footerBelow={footerBelow}
-                                    centerFormOnLanding={centerFormOnLanding}
-                                  />
-                                </div>
-                              )}
-                              renderFooter={renderFooter}
-                              renderMascot={(bandRef, landing) => (
-                                <Lia
-                                  bandRef={bandRef}
-                                  landing={landing}
-                                  submission={rootSubmission}
-                                />
-                              )}
-                            />
-                          </MediaGalleryProvider>
+                          <ChatViewScreen
+                            index={index}
+                            project={project}
+                            routePending={routePending}
+                            conversationId={conversationId}
+                            fileMap={fileMap}
+                            isSubmitting={chat.isSubmitting}
+                            enterToSend={enterToSend}
+                            autoSendText={autoSendText}
+                            speechSettingsInitialized={speechSettingsInitialized}
+                            centerFormOnLanding={centerFormOnLanding}
+                            landingFooter={landingFooter}
+                            configuredFooter={configuredFooter}
+                            submission={rootSubmission}
+                            conversation={chat.conversation}
+                            setConversation={chat.setConversation}
+                            control={methods.control}
+                          />
                         </TraceSurface>
                       </Presentation>
                     </ComposerPreferencesContext.Provider>

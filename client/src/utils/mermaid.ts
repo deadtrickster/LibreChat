@@ -8,12 +8,13 @@ import {
   inlineFlowchartConfig,
   mermaidBackground,
   mermaidCss,
+  mermaidEdgeLabelCss,
   mermaidThemeName,
 } from '~/utils/mermaidConfig';
 
 /** The flowchart layouts live in `mermaidConfig.ts`, the module the mermaid-render service
  *  imports too; re-exported here so every existing import of `~/utils/mermaid` keeps its door. */
-export { artifactFlowchartConfig, inlineFlowchartConfig };
+export { artifactFlowchartConfig, inlineFlowchartConfig, mermaidEdgeLabelCss };
 
 interface MermaidButtonStyles {
   bg: string;

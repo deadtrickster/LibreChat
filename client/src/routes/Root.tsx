@@ -1,8 +1,6 @@
 import { useState, useEffect, useRef, useCallback, startTransition } from 'react';
 import { useAtomValue } from 'jotai';
 import { useRecoilValue } from 'recoil';
-import { Outlet } from 'react-router-dom';
-import { useAtomValue } from 'jotai';
 import { useMediaQuery } from '@librechat/client';
 import { Navigate, Outlet, useLocation } from 'react-router-dom';
 import {
@@ -73,6 +71,7 @@ import { useHealthCheck } from '~/data-provider';
 import SkipLink from '~/components/Nav/SkipLink';
 import Settings from '~/components/Nav/Settings';
 import { Banner } from '~/components/Banners';
+import LibraryViewerHost from '~/components/Library/LibraryViewer';
 import LetibotBanners from '~/components/Letibot/Banners';
 import ChatRecord from './Record';
 import store from '~/store';
@@ -114,15 +113,23 @@ function KeyboardShortcutsProvider() {
 function RootLayout() {
   const location = useLocation();
   const [showTerms, setShowTerms] = useState(false);
-  const [bannerHeight, setBannerHeight] = useState(0);
-  const [letibotBannerHeight, setLetibotBannerHeight] = useState(0);
+  const bannersRef = useRef<HTMLDivElement>(null);
   /* Fixed layers that sit under the header (the card island) move down by the banners above it. */
   useEffect(() => {
-    document.documentElement.style.setProperty(
-      '--app-banners-h',
-      `${bannerHeight + letibotBannerHeight}px`,
-    );
-  }, [bannerHeight, letibotBannerHeight]);
+    const node = bannersRef.current;
+    if (node == null) {
+      return;
+    }
+    const write = () =>
+      document.documentElement.style.setProperty('--app-banners-h', `${node.offsetHeight}px`);
+    write();
+    if (typeof ResizeObserver === 'undefined') {
+      return;
+    }
+    const observer = new ResizeObserver(write);
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, []);
   /** Shared with the drawer so the two agree on the breakpoint-transition frame. */
   const {
     isSmallScreen,
@@ -248,15 +255,38 @@ function RootLayout() {
     <CodeHighlightThrottleContext.Provider value={highlightThrottleMs}>
       <SetConvoProvider>
         <FileMapContext.Provider value={fileMap}>
-          <AssistantsMapContext.Provider value={assistantsMap}>
-            <AgentsMapContext.Provider value={agentsMap}>
-              <PromptGroupsProvider>
-                <Banner onHeightChange={setBannerHeight} />
-                <LetibotBanners onHeightChange={setLetibotBannerHeight} />
+          <AgentsMapContext.Provider value={agentsMap}>
+            <PromptGroupsProvider>
+              {/* The open drawer makes the pane inert, so there is nothing to skip to. */}
+              {!paneInert && <SkipLink paneRef={paneRef} />}
+              <div className="flex h-dvh flex-col">
+                {/* Measured as one block: fixed layers under the header (the card island) move
+                    down by the banners above it. */}
+                <div ref={bannersRef} className="shrink-0">
+                  <Banner />
+                  <LetibotBanners />
+                </div>
                 <div
-                  className="flex"
-                  style={{ height: `calc(100dvh - ${bannerHeight + letibotBannerHeight}px)` }}
+                  className="relative z-0 flex min-h-0 w-full flex-1 overflow-hidden"
+                  /** Drawer width also defines the uncovered dismiss strip. */
+                  style={
+                    {
+                      [MOBILE_DRAWER_WIDTH_VAR]: drawerStrip
+                        ? MOBILE_DRAWER_STRIP_WIDTH
+                        : MOBILE_DRAWER_FULL_WIDTH,
+                    } as React.CSSProperties
+                  }
                 >
+                  {/* The drawer stops being painted once it is closed and
+                      settled, so it needs the same travel window the scrim and
+                      the pane's `inert` read. */}
+                  <UnifiedSidebar
+                    isSliding={isSliding}
+                    switchToHistory={newChatSwitchToHistory}
+                    showLabels={effectiveShowLabels}
+                    presentation={effectivePresentation}
+                    configSettled={sidebarConfigSettled}
+                  />
                   <div
                     ref={paneRef}
                     id="main-content"
@@ -283,26 +313,11 @@ function RootLayout() {
                         <Navigate to={`/workspace/${location.pathname.split('/')[1]}`} replace />
                       ) : (
                         <Outlet />
-                      </MCPAppsPolicyProvider>
-                    </div>
-                    {/* After the app pane, so the Tab key reaches the cited page from the chat. */}
-                    <LibraryViewerHost />
-                    {/* Without the strip the scrim exists only for the travel:
-                      through a close that began while the strip was still on
-                      (disabling it unmounts the scrim at once, but the drawer
-                      needs the whole transition to widen), and through an open
-                      the deferred flip has not committed yet. Once expanded
-                      lands, a full-width drawer covers it, so keeping it
-                      mounted would only expose a duplicate dismiss control. */}
-                    {isSmallScreen && (drawerStrip || (isSliding && !sidebarExpanded)) && (
-                      <MobileDrawerScrim
-                        expanded={sidebarExpanded}
-                        isSliding={isSliding}
-                        prefersReducedMotion={prefersReducedMotion}
-                        onClick={onScrimClick}
-                      />
-                    )}
+                      )}
+                    </MCPAppsPolicyProvider>
                   </div>
+                  {/* After the app pane, so the Tab key reaches the cited page from the chat. */}
+                  <LibraryViewerHost />
                   {/* Without the strip the scrim exists only for the travel:
                     through a close that began while the strip was still on
                     (disabling it unmounts the scrim at once, but the drawer
@@ -319,28 +334,32 @@ function RootLayout() {
                     />
                   )}
                 </div>
-              </PromptGroupsProvider>
-              <Settings />
-              <KeyboardShortcutsProvider />
-              <ReplyNotifications />
-              <PushPresence />
-              <MessagesRetention />
-              <AnalyticsConsent
-                gtmId={config?.analyticsGtmId}
-                consentRequired={config?.interface?.analyticsConsent !== false}
-              />
-            </AgentsMapContext.Provider>
-            {config?.interface?.termsOfService?.modalAcceptance === true && (
-              <TermsAndConditionsModal
-                open={showTerms}
-                onOpenChange={setShowTerms}
-                onAccept={handleAcceptTerms}
-                onDecline={handleDeclineTerms}
-                title={config.interface.termsOfService.modalTitle}
-                modalContent={config.interface.termsOfService.modalContent}
-              />
-            )}
-          </AssistantsMapContext.Provider>
+              </div>
+            </PromptGroupsProvider>
+            <Settings />
+            <ImportMonitor />
+            {effectivePresentation !== 'workspace' && <EditorHost />}
+            <KeyboardShortcutsProvider />
+            <LeaveHistoryHost />
+            <ReplyNotifications />
+            <LetibotCardsLayer />
+            <PushPresence />
+            <MessagesRetention />
+            <AnalyticsConsent
+              gtmId={config?.analyticsGtmId}
+              consentRequired={config?.interface?.analyticsConsent !== false}
+            />
+          </AgentsMapContext.Provider>
+          {config?.interface?.termsOfService?.modalAcceptance === true && (
+            <TermsAndConditionsModal
+              open={showTerms}
+              onOpenChange={setShowTerms}
+              onAccept={handleAcceptTerms}
+              onDecline={handleDeclineTerms}
+              title={config.interface.termsOfService.modalTitle}
+              modalContent={config.interface.termsOfService.modalContent}
+            />
+          )}
         </FileMapContext.Provider>
       </SetConvoProvider>
     </CodeHighlightThrottleContext.Provider>
@@ -357,9 +376,11 @@ export default function Root() {
           <ChatHostProvider host={appChatHost}>
             <StreamHostProvider host={appStreamHost}>
               <ComposerHostProvider host={appComposerHost}>
-                <SocialProvider>
-                  <RootLayout />
-                </SocialProvider>
+                <DraftUndoContext.Provider value={capture}>
+                  <SocialProvider>
+                    <RootLayout />
+                  </SocialProvider>
+                </DraftUndoContext.Provider>
               </ComposerHostProvider>
             </StreamHostProvider>
           </ChatHostProvider>

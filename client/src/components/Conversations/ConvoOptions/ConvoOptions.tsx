@@ -2,12 +2,14 @@ import { useState, useId, useRef, memo, useMemo, useCallback } from 'react';
 import { useAtomValue } from 'jotai';
 import * as Ariakit from '@ariakit/react';
 import { DropdownPopup, Spinner } from '@librechat/client';
+import { sideChatAvailableAtom } from '@librechat/chat/react';
 import { PermissionTypes, Permissions } from 'librechat-data-provider';
 import {
   Ellipsis,
   Archive,
   ArchiveRestore,
   Mail,
+  PanelRight,
   Pen,
   Pin,
   Share2,
@@ -16,7 +18,6 @@ import {
 } from 'lucide-react';
 import type { MouseEvent } from 'react';
 import type { ConvoMenuHandlers, ConvoMenuLoading } from './Controller';
-import useDrawerViewport from '~/hooks/Nav/useDrawerViewport';
 import InviteDialog from '~/components/Social/InviteDialog';
 import { useSocialEnabled } from '~/data-provider/Social';
 import { cn, rowActionClasses } from '~/utils';

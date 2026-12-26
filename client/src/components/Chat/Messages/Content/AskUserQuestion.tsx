@@ -1,21 +1,13 @@
-import { AskUserQuestion as Question } from '@librechat/chat/components';
-import type { ComponentProps } from 'react';
-import { useApprovalContext, useResumeSubmit } from './ApprovalContext';
+import { PausedQuestion } from '@librechat/chat/components';
+import type { PausedQuestionProps } from '@librechat/chat/components';
+import { useChatApprovalHost } from './ApprovalContext';
 
-type QuestionProps = ComponentProps<typeof Question>;
-
-/** The app's ask card: answered on the card itself, with the draft the approval host keeps. */
+/** The ask card for views outside a message, such as a response review: the chat package's card
+ *  with this app's resume host. Composer text is always a prompt, so the card is answered on the
+ *  card alone. */
 export default function AskUserQuestion(
   props: Omit<PausedQuestionProps, 'answerMode' | 'resumeHost'>,
 ) {
-  const { getAskAnswerDraft, setAskAnswerDraft } = useApprovalContext();
-  const { submitAskAnswer } = useResumeSubmit();
-  return (
-    <Question
-      {...props}
-      submitAskAnswer={submitAskAnswer}
-      getAskAnswerDraft={getAskAnswerDraft}
-      setAskAnswerDraft={setAskAnswerDraft}
-    />
-  );
+  const resumeHost = useChatApprovalHost();
+  return <PausedQuestion {...props} resumeHost={resumeHost} />;
 }

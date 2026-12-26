@@ -1,6 +1,8 @@
 import { QueryKeys, apiBaseUrl, request } from 'librechat-data-provider';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type {
+  LetibotInterruptPayload,
+  LetibotInterruptResponse,
   LetibotModeResponse,
   LetibotModesResponse,
   LetibotModelSwitchResponse,

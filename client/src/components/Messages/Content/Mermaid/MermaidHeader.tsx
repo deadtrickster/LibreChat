@@ -2,7 +2,6 @@ import React, { memo, useState, useCallback, useRef, useEffect } from 'react';
 import { Eye, Code2 } from 'lucide';
 import copy from 'copy-to-clipboard';
 import { Expand, MousePointerClick } from 'lucide-react';
-import { CopyButton } from '@librechat/chat/components';
 import { MorphIcon, TooltipAnchor } from '@librechat/client';
 import { CopyButton, NAV_CLEARANCE } from '@librechat/chat/components';
 import type { MermaidDimensions } from '~/utils/diagram/export';
@@ -153,7 +152,7 @@ const MermaidHeader: React.FC<MermaidHeaderProps> = memo(
             isCopied={isCopied}
             iconOnly
             onClick={handleCopy}
-            className={touchTarget}
+            className="touch:size-10"
           />
         </div>
       </div>

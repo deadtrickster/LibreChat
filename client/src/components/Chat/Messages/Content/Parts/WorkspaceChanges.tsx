@@ -12,31 +12,8 @@ import { cn } from '~/utils';
 
 export { partitionWorkspaceChanges } from '@librechat/chat';
 
-export function partitionWorkspaceChanges(attachments?: TAttachment[]): {
-  inlineAttachments: TAttachment[];
-  workspaceChanges: StatefulWorkspaceAttachment[];
-} {
-  const inlineAttachments: TAttachment[] = [];
-  const changesByFile = new Map<string, StatefulWorkspaceAttachment>();
-
-  for (const attachment of attachments ?? []) {
-    const change = attachment.workspaceChange;
-    if (change?.profile !== 'stateful' || !attachment.filepath) {
-      inlineAttachments.push(attachment);
-      continue;
-    }
-
-    const file = attachment as Partial<TFile> & { agentId?: string };
-    const key = file.file_id ?? `${file.agentId ?? ''}:${change.path}`;
-    changesByFile.delete(key);
-    changesByFile.set(key, attachment as StatefulWorkspaceAttachment);
-  }
-
-  return { inlineAttachments, workspaceChanges: Array.from(changesByFile.values()) };
-}
-
 const WorkspaceChangeDownload = memo(
-  ({ attachment }: { attachment: StatefulWorkspaceAttachment }) => {
+  ({ attachment }: { attachment: WorkspaceChangeAttachment }) => {
     const localize = useLocalize();
     const file = attachment as TFile;
     const path = attachment.workspaceChange.path;

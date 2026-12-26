@@ -103,6 +103,9 @@
     if (payload.target && typeof payload.target === 'object') {
       data.target = payload.target;
     }
+    if (payload.actionData) {
+      data.actionData = payload.actionData;
+    }
     return data;
   }
 
@@ -135,6 +138,9 @@
             body: payload.body || '',
             tag: payload.tag || undefined,
             data: cardData(payload),
+            actions: actions,
+            requireInteraction: payload.requireInteraction === true,
+            renotify: payload.kind === 'reminder' && !!payload.tag,
             icon: absolute(scope, 'assets/letichat-192.png'),
             badge: absolute(scope, 'assets/letichat-badge-96.png'),
           });

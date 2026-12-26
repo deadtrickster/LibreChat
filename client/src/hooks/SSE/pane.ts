@@ -11,6 +11,7 @@ import {
   showStopButtonByIndex,
   submissionByIndex,
   runEndByIndex,
+  settleDetachedRun,
   turnRefusalFamily,
   isDetachedRunManual,
   clearSupersededRunMarkers,

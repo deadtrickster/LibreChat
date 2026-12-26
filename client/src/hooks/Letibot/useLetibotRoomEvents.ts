@@ -28,7 +28,7 @@ const COALESCE_MS = 500;
 
 /**
  * Follows the box's rooms while `enabled`, and calls `onEvent` once per burst with the events of
- * that burst, oldest first.
+ * that burst, oldest first. `onMark` takes each readable pin or reaction change at once, in place.
  *
  * The caller is the Rooms panel, and that is the whole point: the coordinator marks what it pushes
  * to a seat as seen, so a follower that ran all the time would mark lines the operator never looked
@@ -41,6 +41,7 @@ export default function useLetibotRoomEvents(
   endpoint: string,
   enabled: boolean,
   onEvent: (events: LetibotRoomEvent[]) => void,
+  onMark?: (mark: LetibotRoomMark) => void,
 ) {
   const { token } = useAuthContext();
   const tokenRef = useRef(token);
@@ -85,7 +86,16 @@ export default function useLetibotRoomEvents(
       };
       source.addEventListener('message', burst('message'));
       /* A pin or a reaction changed on a line. */
-      source.addEventListener('mark', burst('mark'));
+      const markBurst = burst('mark');
+      source.addEventListener('mark', (e: MessageEvent) => {
+        const mark = parseRoomMark(e.data);
+        if (mark == null || markRef.current == null) {
+          markBurst(e);
+          return;
+        }
+        retryMs = RETRY_MIN_MS;
+        markRef.current(mark);
+      });
       source.addEventListener('error', async (e: MessageEvent & { responseCode?: number }) => {
         source?.close();
         if (stopped || e.responseCode === 404) {

@@ -1647,6 +1647,18 @@ describe('preparation labels across rendered tool cards', () => {
     }
   });
 
+  it('presents a subagent whose args are streaming as still being briefed', () => {
+    const part = toPart({
+      name: Constants.SUBAGENT,
+      args: '{"intent":"Checking a record","description":"unfinished',
+    });
+    const { container } = mount([part], undefined, false);
+    expect(
+      screen.getByRole('button', { name: 'Checking a record, Writing the brief…' }),
+    ).toBeInTheDocument();
+    expect(container.textContent).not.toMatch(/Working|Running/);
+  });
+
   it.each([
     ['lookup', 'Checking a record…'],
     [Tools.web_search, 'Searching the web…'],

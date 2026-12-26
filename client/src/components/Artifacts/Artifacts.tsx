@@ -6,18 +6,17 @@ import { Maximize2, Minimize2 } from 'lucide';
 import { CopyButton } from '@librechat/chat/components';
 import { apiBaseUrl, request } from 'librechat-data-provider';
 import { useSetRecoilState, useResetRecoilState } from 'recoil';
-import { Code, PanelRight, PictureInPicture2, Play, RefreshCw, X } from 'lucide-react';
+import { Code, PanelRight, PictureInPicture2, Play, RefreshCw, Share2, X } from 'lucide-react';
 import {
-  Code,
-  Maximize2,
-  Minimize2,
-  PanelRight,
-  PictureInPicture2,
-  Play,
-  RefreshCw,
-  Share2,
-  X,
-} from 'lucide-react';
+  DIALOG_FRAME_CLASSES,
+  DIALOG_SCRIM_CLASS,
+  Radio,
+  Button,
+  Spinner,
+  MorphIcon,
+  useMediaQuery,
+  useToastContext,
+} from '@librechat/client';
 import type { SandpackPreviewRef } from '@codesandbox/sandpack-react';
 import type { CSSProperties } from 'react';
 import type { ProcessedMermaidSvg } from '~/utils/diagram/export';
@@ -524,46 +523,6 @@ export default function Artifacts() {
     }
   }, [currentArtifact, conversationId, isUndocked, latestMessageId, showToast]);
 
-  const handleDragStart = (e: React.PointerEvent) => {
-    setIsDragging(true);
-    dragStartY.current = e.clientY;
-    dragStartHeight.current = height;
-    (e.target as HTMLElement).setPointerCapture(e.pointerId);
-  };
-
-  const handleDragMove = (e: React.PointerEvent) => {
-    if (!isDragging) {
-      return;
-    }
-
-    const deltaY = dragStartY.current - e.clientY;
-    const viewportHeight = window.innerHeight;
-    const deltaPercentage = (deltaY / viewportHeight) * 100;
-    const newHeight = Math.max(10, Math.min(100, dragStartHeight.current + deltaPercentage));
-
-    setHeight(newHeight);
-  };
-
-  const handleDragEnd = (e: React.PointerEvent) => {
-    if (!isDragging) {
-      return;
-    }
-
-    setIsDragging(false);
-    (e.target as HTMLElement).releasePointerCapture(e.pointerId);
-
-    // Snap to positions based on final height
-    if (height < 30) {
-      closeArtifacts();
-    } else if (height > 95) {
-      setHeight(100);
-    } else if (height < 60) {
-      setHeight(50);
-    } else {
-      setHeight(90);
-    }
-  };
-
   const handleDragKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
     if (isClosing) {
       return;
@@ -710,8 +669,9 @@ export default function Artifacts() {
           <div
             ref={headerRef}
             className={cn(
-              'touch-floor border-border-light bg-surface-primary-alt flex h-[3.25rem] shrink-0 items-center justify-between gap-2 border-b p-2 transition-all duration-300 motion-reduce:transition-none',
+              'touch-floor border-border-light bg-surface-primary-alt flex h-[3.25rem] shrink-0 items-center justify-between gap-2 border-b p-2',
               !isMobile && 'overflow-hidden',
+              isMobile && !isFullscreen && 'touch-none',
             )}
             {...(isMobile && !isFullscreen ? headerHandlers : undefined)}
           >
@@ -737,13 +697,7 @@ export default function Artifacts() {
               </div>
             )}
 
-            <div
-              className={cn(
-                'flex items-center gap-2 transition-all duration-500 motion-reduce:transition-none',
-                isMobile ? 'shrink-0' : '',
-                isVisible && !isClosing ? 'translate-x-0 opacity-100' : 'translate-x-2 opacity-0',
-              )}
-            >
+            <div className={cn('flex items-center gap-2', isMobile ? 'shrink-0' : '')}>
               {/* Refresh drives the Sandpack preview client; the Mermaid
                   renderer has no such client and offers its own retry, so the
                   action would spin over an unchanged diagram. */}
@@ -898,7 +852,13 @@ export default function Artifacts() {
           </div>
 
           {isMobile && (
-            <div className="touch-floor border-border-light bg-surface-primary-alt shrink-0 border-t p-2">
+            <div
+              ref={footerRef}
+              className={cn(
+                'touch-floor border-border-light bg-surface-primary-alt shrink-0 border-t p-2',
+                isClosing && 'pointer-events-none',
+              )}
+            >
               <Radio
                 fullWidth
                 options={tabOptions}

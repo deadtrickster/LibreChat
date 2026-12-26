@@ -30,15 +30,16 @@ import { MyFilesModal } from '~/components/Chat/Input/Files/MyFilesModal';
 import useUnifiedSidebarLinks from '~/hooks/Nav/useUnifiedSidebarLinks';
 import { ChatFormProvider, ActivePanelProvider, useActivePanel } from '~/Providers';
 import { activePanelAtom } from '~/Providers/ActivePanelContext';
-import useSidebarToggle from '~/hooks/Nav/useSidebarToggle';
+import SidebarIcon from '~/components/UnifiedSidebar/icons/Icon';
+import { createResizeMeasure, resizeTarget } from './resize';
 import useSidebarState from '~/hooks/Nav/useSidebarState';
 import usePanelRestore from '~/hooks/Nav/usePanelRestore';
 import SidePanelNav from '~/components/SidePanel/Nav';
-import { createResizeMeasure } from './resize';
-import { RAIL_LABELLED_WIDTH } from './RailLabel';
 import { useLocalize } from '~/hooks';
 import Sidebar from './Sidebar';
 import { cn } from '~/utils';
+import './navigation.css';
+import { INSIGHTS_PATH, MARKETPLACE_PATH, isPagePath } from '~/components/Workspace/paths';
 import store from '~/store';
 
 function getInitialWidth(): number {
@@ -72,7 +73,7 @@ function DrawerMarketplaceRow({ onNavigate }: { onNavigate: () => void }) {
     return null;
   }
   return (
-    <div className="shrink-0 px-3 pt-2 empty:hidden">
+    <div data-icon-motion-scope="sidebar" className="shrink-0 px-3 pt-2 empty:hidden">
       <AgentMarketplaceButton layout="row" onNavigate={onNavigate} />
     </div>
   );
@@ -133,13 +134,20 @@ function UnifiedSidebar({
 
   const links = useUnifiedSidebarLinks();
   usePanelRestore(links, isSmallScreen, expanded);
-  const isInsightsRoute = location.pathname.startsWith('/insights');
-  const panelExpanded = expanded && !isInsightsRoute;
-  /** The label row widens the rail; the panel beside it keeps the width it was given. */
-  const railLabels = useRecoilValue(store.railLabels);
-  const railExtra = railLabels ? RAIL_LABELLED_WIDTH - COLLAPSED_WIDTH : 0;
-  const railExtraRef = useRef(railExtra);
-  railExtraRef.current = railExtra;
+  const isInsightsRoute = isPagePath(location.pathname, INSIGHTS_PATH);
+  const isWorkspacePath = isWorkspaceRoute(location.pathname);
+  const workspaceActiveId =
+    presentation === 'workspace' ? workspacePanel(location.pathname) : undefined;
+  const routeActiveId = isInsightsRoute ? 'insights' : workspaceActiveId;
+  /** Like Insights, the marketplace is a full page with its own rail entry: the panel folds away
+   *  while it is open, and a panel entry leads back to the chat. */
+  const isMarketplaceRoute = isPagePath(location.pathname, MARKETPLACE_PATH);
+  const canResize =
+    !isInsightsRoute && !isMarketplaceRoute && !isWorkspacePath && presentation !== 'workspace';
+  const panelExpanded = expanded && canResize;
+  const railWidth = showLabels ? LABELED_WIDTH : COLLAPSED_WIDTH;
+  /** Stored widths describe the compact layout, so switching labels preserves panel space. */
+  const labelWidth = railWidth - COLLAPSED_WIDTH;
 
   /** The aside's max width is a viewport percentage, so the announced range has to track
    *  the viewport rather than a render-time snapshot of it. */
@@ -150,13 +158,54 @@ function UnifiedSidebar({
   }, []);
 
   /** Keep the handle's announced range in the same baseline units as stored widths. */
-  const resizeMax = (viewportWidth * 0.4) / remScale;
+  const resizeMax = (viewportWidth * 0.4) / remScale + labelWidth;
+  /** A wide panel (boards, rooms) opens no narrower than it can draw its columns. */
   const activePanel = useAtomValue(activePanelAtom);
   const panelMin = WIDE_PANELS.includes(activePanel) ? WIDE_PANEL_MIN : EXPANDED_MIN;
-  const resizeMin = Math.min(panelMin, resizeMax);
-  const resizeNow = panelExpanded
-    ? Math.min(Math.max(sidebarWidth, resizeMin), resizeMax)
-    : COLLAPSED_WIDTH;
+  const resizeMin = Math.min(panelMin + labelWidth, resizeMax);
+  const openWidth = Math.min(Math.max(sidebarWidth + labelWidth, resizeMin), resizeMax);
+  const resizeNow = panelExpanded ? openWidth : railWidth;
+  const renderedWidth = pxToRem(resizeNow);
+  const renderedWidthRef = useRef(renderedWidth);
+  renderedWidthRef.current = renderedWidth;
+  const renderedResizeNowRef = useRef(Math.round(resizeNow));
+  renderedResizeNowRef.current = Math.round(resizeNow);
+  const instantToggle = !isSmallScreen && desktopToggleInstant;
+  const prevPanelExpandedRef = useRef(panelExpanded);
+
+  /** When desktop panel collapses while focus sits inside the panel or on the
+   *  resize separator, hand focus to the rail's expand trigger instead of
+   *  leaving focus stranded inside an inert hidden region. */
+  useEffect(() => {
+    const collapsedFromOpen = !isSmallScreen && prevPanelExpandedRef.current && !panelExpanded;
+    prevPanelExpandedRef.current = panelExpanded;
+    if (collapsedFromOpen) {
+      resizeCleanupRef.current?.();
+      const active = document.activeElement;
+      if (active != null && (navRef.current?.contains(active) || separatorRef.current === active)) {
+        asideRef.current
+          ?.querySelector<HTMLElement>('[data-testid="open-sidebar-button"]')
+          ?.focus();
+      }
+    }
+  }, [panelExpanded, isSmallScreen]);
+
+  /** Clear the single-toggle instant flag on the next frame so subsequent
+   *  pointer toggles keep their subtle opacity reveal. */
+  useEffect(() => {
+    if (isSmallScreen || !desktopToggleInstant) {
+      return;
+    }
+    const frame = requestAnimationFrame(() => {
+      setDesktopToggleInstant(false);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [isSmallScreen, desktopToggleInstant, setDesktopToggleInstant]);
+
+  useEffect(() => {
+    // A route, preference or viewport change invalidates the drag's starting geometry.
+    resizeCleanupRef.current?.();
+  }, [isSmallScreen, panelExpanded, canResize, labelWidth, resizeMax, resizeNow]);
 
   const handleCollapse = useCallback(
     (afterSlide?: () => void) => {
@@ -249,9 +298,10 @@ function UnifiedSidebar({
         rafId = requestAnimationFrame(() => {
           rafScheduled = false;
           rafId = null;
-          const panel = measure(e.clientX) / remScale - railExtraRef.current;
-          const next = Math.max(minWidth, Math.min(panel, maxWidth));
-          setSidebarWidth(next);
+          if (pendingClientX != null) {
+            applyWidth(pendingClientX);
+            pendingClientX = null;
+          }
         });
       };
 
@@ -498,19 +548,20 @@ function UnifiedSidebar({
     <SidebarChatProvider>
       <ActivePanelProvider>
         <aside
-          className="relative flex h-full shrink-0 overflow-hidden"
-          style={{
-            width: pxToRem((panelExpanded ? sidebarWidth : COLLAPSED_WIDTH) + railExtra),
-            minWidth: panelExpanded
-              ? `calc(min(${pxToRem(panelMin)}, 40%) + ${pxToRem(railExtra)})`
-              : pxToRem(COLLAPSED_WIDTH + railExtra),
-            maxWidth: panelExpanded
-              ? `calc(40% + ${pxToRem(railExtra)})`
-              : pxToRem(COLLAPSED_WIDTH + railExtra),
-            transition: isResizing
-              ? 'none'
-              : `width ${TRANSITION_MS}ms ${EASING}, min-width ${TRANSITION_MS}ms ${EASING}, max-width ${TRANSITION_MS}ms ${EASING}`,
-          }}
+          ref={asideRef}
+          data-sidebar-shell=""
+          data-sidebar-transition={
+            prefersReducedMotion || !allowLayoutTransition || instantToggle ? 'none' : undefined
+          }
+          className="relative flex h-full shrink-0"
+          style={
+            {
+              width: renderedWidth,
+              '--sidebar-panel-width': pxToRem(openWidth - railWidth),
+              '--sidebar-navigation-duration': `${TRANSITION_MS}ms`,
+              '--sidebar-navigation-easing': EASING,
+            } as CSSProperties
+          }
           aria-label={localize('com_nav_control_panel')}
         >
           <Sidebar

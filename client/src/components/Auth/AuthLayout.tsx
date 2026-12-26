@@ -6,15 +6,35 @@ import type { ReactNode } from 'react';
 import AuthStatus, { AuthHeadContext, AuthTitle } from './Status';
 import { ErrorMessage } from '~/components/Auth/ErrorMessage';
 import { hasPublishedPolicies } from '~/utils/policies';
-import { BRAND_MARK_URL } from '~/utils/brand';
 import { TranslationKeys, useLocalize } from '~/hooks';
-import SocialLoginRender from './SocialLoginRender';
-import { BlinkAnimation } from './BlinkAnimation';
-import { cn, DEFAULT_APP_TITLE } from '~/utils';
+import Logo from '~/components/Brand/Logo';
 import LegalConsent from './LegalConsent';
 import { Banner } from '../Banners';
 import AuthShell from './Shell';
 import Footer from './Footer';
+
+/** Rem height each screen settles at with the default theme and no providers, passkeys or policy
+ *  links, logo and heading included. The card is placed from a settled height and the viewport,
+ *  never from its live one: `justify-center` moves it whenever that height changes (the form
+ *  mounting once `/api/config` resolves, an error mounting below it), which shifted the heading by
+ *  up to 260px. This table places it until the config has loaded. Screens match in order, and
+ *  sign-in, which the two-factor code screen matches, is the default. */
+const SETTLED: ReadonlyArray<readonly [string, number]> = [
+  ['2fa/setup', 16.25],
+  ['register', 42],
+  ['forgot-password', 21],
+  ['reset-password', 23.25],
+];
+const DEFAULT_REM = 27;
+/** Screens that render without the startup config, so a config that fails to load leaves them up
+ *  instead of replacing them with the retry screen. */
+const STANDALONE = ['2fa', 'reset-password'];
+/** What the table cannot know (provider and passkey buttons, a consent sentence, a deployment
+ *  without the email form) is in the card the loaded config renders, so that card is measured once,
+ *  as it mounts, and placed from its own height. A card within this many rem of its table keeps the
+ *  table: that is how far a screen drifts with the viewport width, and moving the heading for it
+ *  would only make it twitch when the config lands. */
+const NOISE_REM = 2.5;
 
 function AuthLayout({
   children,
@@ -98,33 +118,15 @@ function AuthLayout({
     return null;
   };
 
-  return (
-    <div className="bg-surface-primary relative flex min-h-screen flex-col">
-      <Banner />
-      <BlinkAnimation active={isFetching}>
-        <div className="mt-6 flex h-10 w-full items-center justify-center gap-2.5">
-          <img
-            src={BRAND_MARK_URL}
-            data-testid="auth-brand-mark"
-            className="h-10 w-10 object-contain"
-            alt={localize('com_ui_logo', { 0: startupConfig?.appTitle ?? DEFAULT_APP_TITLE })}
-          />
-          <span aria-hidden="true" className="text-text-primary text-2xl font-semibold">
-            {startupConfig?.appTitle ?? DEFAULT_APP_TITLE}
-          </span>
-        </div>
-      </BlinkAnimation>
-      <DisplayError />
-      <div className="absolute inset-s-0 bottom-0 md:m-4">
-        <ThemeSelector />
-      </div>
-
-      <main className="flex grow items-center justify-center">
-        <div
-          className={cn(
-            'bg-surface-primary overflow-hidden px-6 py-4 sm:rounded-lg',
-            isTwoFactorSetup ? 'w-11/12 max-w-lg' : 'w-authPageWidth sm:max-w-md',
-          )}
+  const renderCard = () => {
+    /** Only a screen that needs a config it does not have is replaced: a background refetch that
+     *  fails keeps the form, and whatever the user typed, on screen. */
+    if (blocked) {
+      return (
+        <AuthStatus
+          icon={CloudOff}
+          title={localize('com_auth_error_server_unreachable')}
+          description={localize('com_auth_try_again_moment')}
         >
           {onRetry && (
             <Button

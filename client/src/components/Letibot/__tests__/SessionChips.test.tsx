@@ -1,7 +1,13 @@
 import React from 'react';
 import { Provider, useAtomValue } from 'jotai';
 import { ToastContext } from '@librechat/client';
-import type { LetibotModelsResponse, LetibotStatusResponse } from 'librechat-data-provider';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import type {
+  LetibotModesResponse,
+  LetibotModelsResponse,
+  LetibotStatusResponse,
+} from 'librechat-data-provider';
 
 const mockGet = jest.fn();
 const mockPost = jest.fn();
@@ -55,14 +61,34 @@ function CardRequestProbe() {
   return <div data-testid="card-request">{request?.reqId ?? 'none'}</div>;
 }
 
+/**
+ * The phone has no chips of its own: the header's single overflow asks this hook for the rows. The
+ * probe prints the row ids so the composition is checked without a second menu implementation.
+ */
+function SessionMenuProbe(props: Parameters<typeof useLetibotSessionMenu>[0]) {
+  const menu = useLetibotSessionMenu(props);
+  return (
+    <div data-testid="session-menu">
+      {menu.show
+        ? menu.items.map((item, index) => (
+            <span key={index} data-testid="session-menu-row">
+              {item.id ?? (item.separate === true ? 'separate' : 'heading')}
+            </span>
+          ))
+        : 'nothing'}
+    </div>
+  );
+}
+
 /** What the session's status read answers, apart from the priority row. */
 const STATUS_ROW: LetibotStatusResponse = {
   model: 'artifacts@box1',
   llm: 'deepseek-v4.1-flash',
   state: 'idle',
   notice: null,
-  context_tokens: 1000,
-  context_window: 200000,
+  mode: '',
+  ctx: { resident: 1000, window: 200000, cached_pct: 0 },
+  turn_id: null,
   priority: { set: 'auto', effective: null },
 };
 
@@ -126,12 +152,20 @@ const menuRows = () =>
 
 beforeEach(() => {
   localStorage.clear();
+  modesCurrent = 'default';
+  modelRefusal = null;
   priorityWord = 'auto';
   reportsPriority = true;
   verbAnswer = { verb: 'priority', ok: true, text: 'priority: background' };
   mockGet.mockImplementation((url: string) => {
     if (url.includes('/api/letibot/models')) {
       return Promise.resolve(models());
+    }
+    if (url.includes('/api/letibot/modes')) {
+      return Promise.resolve({ current: modesCurrent, modes: MODE_ROWS });
+    }
+    if (url.includes('/api/letibot/children')) {
+      return Promise.resolve({ children: [] });
     }
     if (url.includes('/api/letibot/status')) {
       const row: LetibotStatusResponse = { ...STATUS_ROW };
@@ -194,12 +228,20 @@ test('the model chip names the LLM the session runs, not the session', async () 
 });
 
 test('the chip says it is loading until the list arrives', async () => {
-  let settle: (value: LetibotModelsResponse) => void = () => {};
+  /* Only the model list is held back; the modes and children answers arrive, so the header has
+     one reason to wait. */
+  const settle: { models?: (value: LetibotModelsResponse) => void } = {};
   mockGet.mockImplementation((url: string) => {
+    if (url.includes('/api/letibot/modes')) {
+      return Promise.resolve({ current: modesCurrent, modes: MODE_ROWS });
+    }
     if (url.includes('/api/letibot/status')) {
       return Promise.resolve({ ...STATUS_ROW, priority: priorityRowOf(priorityWord) });
     }
-    return new Promise((resolve) => (settle = resolve));
+    if (url.includes('/api/letibot/children')) {
+      return Promise.resolve({ children: [] });
+    }
+    return new Promise<LetibotModelsResponse>((resolve) => (settle.models = resolve));
   });
   renderChips();
   /* A quiet placeholder, not a word that is replaced a moment later. */
@@ -536,11 +578,11 @@ test('a model list that could not be read says so and retries', async () => {
   await waitFor(() => expect(mockGet.mock.calls.length).toBeGreaterThan(before));
 });
 
-test('a phone collapses the chips into one session menu, priority included', async () => {
+test('a phone draws no chips of its own', async () => {
   renderChips({ isSmallScreen: true });
   await waitFor(() => expect(screen.queryByTestId('letibot-model-chip')).toBeNull());
   expect(screen.queryByTestId('letibot-mode-chip')).toBeNull();
-  expect(screen.queryByTestId('letibot-priority-chip')).toBeNull();
+});
 
 test('the header overflow gets one model row that opens the picker, then the permission points', async () => {
   renderSessionMenu();

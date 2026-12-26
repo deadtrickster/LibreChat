@@ -114,7 +114,7 @@ describe('TokenUsage gauge', () => {
     expect(screen.getByTestId('token-usage-value')).toHaveTextContent('42%');
   });
 
-  it('keeps the expanded breakdown choice across remounts', async () => {
+  it('keeps the totals disclosure choice across remounts', async () => {
     localStorage.clear();
     mockTokenUsage.mockReturnValue({ usedTokens: 83200, maxTokens: 200000, percent: 41.6 });
     const tree = () => (

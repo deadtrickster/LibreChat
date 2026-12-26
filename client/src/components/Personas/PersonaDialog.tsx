@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { isAgentsEndpoint, isAssistantsEndpoint } from 'librechat-data-provider';
+import { isAgentsEndpoint } from 'librechat-data-provider';
 import { Button, Input, Label, OGDialog, OGDialogTemplate, Spinner } from '@librechat/client';
 import {
   useCreatePersonaMutation,
@@ -83,6 +83,8 @@ export default function PersonaDialog({ open, onOpenChange, persona, onSaved }: 
   const [model, setModel] = useState('');
   const [agentId, setAgentId] = useState('');
   const [instructions, setInstructions] = useState('');
+  const [fastEndpoint, setFastEndpoint] = useState('');
+  const [fastModel, setFastModel] = useState('');
   const [voices, setVoices] = useState<TPersonaVoices>({});
   const [error, setError] = useState('');
   const { data: voiceNames = [] } = useVoicesQuery();
@@ -100,6 +102,8 @@ export default function PersonaDialog({ open, onOpenChange, persona, onSaved }: 
     setModel(persona?.model ?? '');
     setAgentId(persona?.agentId ?? '');
     setInstructions(persona?.instructions ?? '');
+    setFastEndpoint(persona?.fast?.endpoint ?? '');
+    setFastModel(persona?.fast?.model ?? '');
     setVoices(persona?.voices ?? {});
     setError('');
   }, [open, persona]);
@@ -107,7 +111,7 @@ export default function PersonaDialog({ open, onOpenChange, persona, onSaved }: 
   const endpoints = useMemo(
     () =>
       Object.keys(endpointsConfig ?? {}).filter(
-        (key) => !isAgentsEndpoint(key) && !isAssistantsEndpoint(key) && endpointsConfig?.[key],
+        (key) => !isAgentsEndpoint(key) && endpointsConfig?.[key],
       ),
     [endpointsConfig],
   );
@@ -147,6 +151,14 @@ export default function PersonaDialog({ open, onOpenChange, persona, onSaved }: 
       aliases: aliasList.length > 0 ? aliasList : [effectiveHandle],
       avatar: avatar.trim() || null,
       instructions,
+      fast:
+        fastEndpoint && fastModel
+          ? {
+              endpoint: fastEndpoint,
+              model: fastModel,
+              endpointType: endpointsConfig?.[fastEndpoint]?.type ?? null,
+            }
+          : null,
       ...(hasVoices || persona?.voices ? { voices: hasVoices ? chosen : null } : {}),
       ...(mode === 'agent'
         ? { agentId }

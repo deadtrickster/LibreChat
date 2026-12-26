@@ -77,25 +77,22 @@ export default function AutoSendTextSelector() {
               min={0}
               max={60}
               step={1}
-              className="ms-4 flex h-4 w-24 max-lg:h-10"
-              disabled={!speechToText || !isEnabled}
+              disabled={!speechToText}
               aria-labelledby="auto-send-delay-label"
             />
-            <div className="w-2" />
-            {/* The slider's root was 16 px and the field 23 px tall, as the decibel row's were: both boxes grow
-             * to 40 up to the tablet width; the track and the thumb keep their size. */}
-            <InputNumber
-              value={`${delayValue} s`}
-              disabled={!speechToText || !isEnabled}
-              onChange={handleInputChange}
-              min={0}
-              max={60}
-              aria-labelledby="auto-send-delay-label"
-              variant="option"
-              className="w-12 max-lg:max-h-none max-lg:[&_.rc-input-number-input]:h-10"
-            />
-          </div>
-        </div>
+          }
+        >
+          <InputNumber
+            value={`${delayValue} s`}
+            disabled={!speechToText}
+            onChange={handleInputChange}
+            min={0}
+            max={60}
+            aria-labelledby="auto-send-delay-label"
+            variant="option"
+            className="w-12"
+          />
+        </Row>
       )}
     </>
   );

@@ -18,6 +18,9 @@ import {
 } from '~/data-provider/Letibot/rooms';
 import useLetibotEndpoint from '~/hooks/Letibot/useLetibotEndpoint';
 import useLetibotRoomEvents from '~/hooks/Letibot/useLetibotRoomEvents';
+import type { LetibotRoomEvent } from '~/hooks/Letibot/useLetibotRoomEvents';
+import type { LetibotRoomMessagesResponse } from '~/data-provider/Letibot/rooms';
+import { planRoomEvents, withMark, withPushedLines } from './events';
 import useBackCloses from '~/hooks/useBackCloses';
 import {
   arrangeRooms,
@@ -137,7 +140,12 @@ export default function LetibotRoomsPanel() {
     [queryClient, endpoint],
   );
 
-  useLetibotRoomEvents(endpoint, true, onRoomEvents);
+  const mark = useCallback(
+    (event: LetibotRoomMark) => applyRoomMark(queryClient, endpoint, event),
+    [queryClient, endpoint],
+  );
+
+  useLetibotRoomEvents(endpoint, true, onRoomEvents, mark);
 
   const closeTo = (level: number) => {
     if (open == null) {

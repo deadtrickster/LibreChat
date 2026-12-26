@@ -21,21 +21,17 @@ export default function CreatePromptButton() {
   }
 
   return (
-    <CreatePromptDialog open={isDialogOpen} onOpenChange={setIsDialogOpen}>
-      <OGDialogTrigger asChild>
-        <TooltipAnchor
-          description={localize('com_ui_create_prompt')}
-          side="bottom"
-          render={
-            <Button
-              variant="ghost"
-              size="icon"
-              className="touch:size-10 size-8 shrink-0"
-              aria-label={localize('com_ui_create_prompt')}
-              onClick={() => setIsDialogOpen(true)}
-            >
-              <Plus className="size-4" aria-hidden="true" />
-            </Button>
+    <TooltipAnchor
+      description={localize('com_ui_create_prompt')}
+      side="bottom"
+      render={
+        <Button
+          variant="ghost"
+          size="icon"
+          className="touch:size-10 size-8 shrink-0"
+          aria-label={localize('com_ui_create_prompt')}
+          onClick={() =>
+            navigate(promptHref(workspace, NEW_PROMPT, search), { replace: !workspace })
           }
         >
           <Plus className="size-4" aria-hidden="true" />

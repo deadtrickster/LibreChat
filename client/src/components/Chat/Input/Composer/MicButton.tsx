@@ -54,7 +54,10 @@ function MicButton({ dictation, disabled }: MicButtonProps) {
   const localize = useLocalize();
   const { active, transcribing, micError } = dictation;
   const dictating = active || transcribing;
-  const isDisabled = transcribing || (!dictating && (disabled || dictation.startDisabled));
+  /* Speech input whose service is not there (a browser without it, an STT endpoint down). */
+  const unavailable = dictating ? null : (dictation.unavailable ?? null);
+  const isDisabled =
+    transcribing || (!dictating && (disabled || dictation.startDisabled || unavailable != null));
 
   /* Refs, because the pointer handlers run between renders of a take. */
   const activeRef = useRef(active);
@@ -114,6 +117,9 @@ function MicButton({ dictation, disabled }: MicButtonProps) {
     label = hint = localize('com_ui_stop');
   } else if (micError != null) {
     label = hint = localize('com_ui_mic_unavailable');
+  } else if (unavailable != null) {
+    label = `${label}: ${unavailable}`;
+    hint = unavailable;
   }
 
   let icon = <Mic className="size-5 pointer-coarse:size-6" aria-hidden="true" />;

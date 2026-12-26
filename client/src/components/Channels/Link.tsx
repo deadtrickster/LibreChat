@@ -25,9 +25,9 @@ import type {
   ChannelConsentView,
 } from 'librechat-data-provider';
 import type { TranslationKeys } from '~/hooks';
+import { discordAuthorizeURL, withBasePath } from '~/utils/redirect';
 import { DEFAULT_APP_TITLE } from '~/utils/documentTitle';
-import { withBasePath } from '~/utils/redirect';
-import { BRAND_MARK_URL } from '~/utils/brand';
+import Logo from '~/components/Brand/Logo';
 import { useLocalize } from '~/hooks';
 import { cn } from '~/utils';
 
@@ -305,7 +305,7 @@ function OwnedLink({
     >
       <div className="w-full max-w-lg">
         <div className="mb-6 flex items-center justify-center gap-2.5">
-          <img src={BRAND_MARK_URL} alt="" className="size-7 object-contain" />
+          <Logo className="size-7" alt="" />
           <span className="text-lg font-semibold">{appTitle}</span>
         </div>
         <section className="border-border-light bg-surface-secondary overflow-hidden rounded-2xl border shadow-sm">

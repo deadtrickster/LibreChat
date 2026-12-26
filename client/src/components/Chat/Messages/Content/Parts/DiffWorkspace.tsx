@@ -1,4 +1,3 @@
-import { createContext, useContext } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { LETIBOT_ENDPOINT, normalizeEndpointName } from 'librechat-data-provider';
 import type { ReactNode } from 'react';
@@ -8,10 +7,10 @@ import type { LetibotSessionsResponse } from '~/data-provider/Letibot/sessions';
 /** Card headers re-read the shared session list at most this often, however many cards mount. */
 const WORKSPACE_STALE_MS = 5 * 60_000;
 
-export const DiffWorkspaceContext = createContext<string | undefined>(undefined);
+import { DiffWorkspaceContext, useDiffWorkspace } from '@librechat/chat/components';
 
-/** The worktree a chat's diff card paths are shown relative to; undefined shows them whole. */
-export const useDiffWorkspace = (): string | undefined => useContext(DiffWorkspaceContext);
+/* One context with the package's diff card, so a provider here reaches it. */
+export { DiffWorkspaceContext, useDiffWorkspace };
 
 function SessionWorkspace({
   endpoint,

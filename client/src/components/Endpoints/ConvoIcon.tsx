@@ -1,6 +1,9 @@
-import React, { useMemo } from 'react';
-import { Sparkles, AssistantIcon, ProviderIcon } from '@librechat/client';
+import { useMemo } from 'react';
+import { isAgentsEndpoint } from 'librechat-data-provider';
+import { ProviderIcon, useImageLoad } from '@librechat/client';
 import type * as t from 'librechat-data-provider';
+import { ResolvedProviderIcon } from '~/components/Endpoints/ResolvedProviderIcon';
+import { useProviderIcon, resolveFallbackProvider } from '~/hooks/Endpoint';
 import LetichatMark from '~/components/Brand/LetichatMark';
 import ConvoIconURL from '~/components/Endpoints/ConvoIconURL';
 import { cn, getIconEndpoint } from '~/utils';
@@ -24,23 +27,7 @@ function AgentAvatar({
 }) {
   const { src, showImage, imgRef, onLoad, onError } = useImageLoad(agentName ? avatar : null);
 
-  return <LetichatMark className={cn(agentName === '' ? 'icon-2xl' : '', className)} size={size} />;
-}
-
-function AssistantAvatar({
-  avatar,
-  assistantName,
-  className,
-  context,
-  size,
-}: {
-  avatar: string;
-  assistantName: string;
-  className: string;
-  context?: 'message' | 'nav' | 'landing' | 'menu-item';
-  size?: number;
-}) {
-  if (assistantName && avatar) {
+  if (agentName && showImage && src != null) {
     return (
       <img
         key={src}
@@ -63,12 +50,12 @@ function AssistantAvatar({
         aria-label={agentName}
         className="inline-flex h-full w-full items-center justify-center"
       >
-        <Feather className={className} size={size} aria-hidden="true" />
+        <LetichatMark className={className} size={size} aria-hidden="true" />
       </span>
     );
   }
 
-  return <Feather className={cn('icon-2xl', className)} size={size} aria-hidden="true" />;
+  return <LetichatMark className={cn('icon-2xl', className)} size={size} aria-hidden="true" />;
 }
 
 export default function ConvoIcon({

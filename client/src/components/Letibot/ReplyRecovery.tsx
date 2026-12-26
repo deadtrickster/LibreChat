@@ -7,7 +7,7 @@ import {
   useOptionalMessagesOperations,
   useOptionalMessagesConversation,
 } from '~/Providers/MessagesViewContext';
-import { ErrorAction, ErrorActions } from '~/components/Messages/Content/Error/parts';
+import { ErrorAction, ErrorActions } from '@librechat/chat/components';
 import { recoverLetibotReply } from '~/data-provider/Letibot/recover';
 import { useMessageContext } from '~/Providers/MessageContext';
 import { ChatContext } from '~/Providers/ChatContext';

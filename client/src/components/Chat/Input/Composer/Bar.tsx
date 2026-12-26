@@ -1,9 +1,9 @@
 import React, { memo, useRef, useMemo, useState, useCallback } from 'react';
 import * as Ariakit from '@ariakit/react';
-import { useElementSize } from '@librechat/chat/react';
-import { ComposerChip as Chip } from '@librechat/chat/components';
-import { Plus, Check, ChevronDown } from 'lucide-react';
-import { IconButton, TooltipAnchor, SendIcon } from '@librechat/client';
+import { Check, ChevronDown } from 'lucide-react';
+import { ComposerTool as Tool } from '@librechat/chat/components';
+import { useElementSize, useElementSizeSelect } from '@librechat/chat/react';
+import { IconButton, TooltipAnchor, SendIcon, useMenuEscape } from '@librechat/client';
 import type { TConversation, EModelEndpoint, EndpointFileConfig } from 'librechat-data-provider';
 import type { PaletteEntry, PaletteMode } from '~/hooks/Input/usePaletteEntries';
 import type { Dictation } from '~/hooks/Input/useDictation';
@@ -373,46 +373,26 @@ function Bar({
       return <ServersChip key={entry.key} entry={entry} triggerRef={serversTriggerRef} />;
     }
     const menuModes = chipMenuModes(entry.modes);
-    const modeMenu = menuModes.length > 0 ? <ChipModes modes={menuModes} /> : null;
-    const activate = pinnedInactive ? (
-      <IconButton
-        label={localize('com_ui_select_var', { 0: entry.label })}
-        size="xs"
-        /* A touch screen needs a 44px target. It grows toward the label only, since the remove
-           button sits flush on the other side; the padding keeps the glyph where it was
-           and the negative margins give the chip back the room, so nothing moves. */
-        className="touch:-my-2.5 touch:-ms-5 touch:size-11 touch:ps-5 -mr-1"
-        onClick={entry.onSelect}
-      >
-        {/* Matches the chip's own `tone="surface"` text color: IconButton owns
-            its own color, so the glyph carries it directly rather than
-            inheriting through the button. */}
-        <Plus className="text-text-secondary size-3" aria-hidden="true" />
-      </IconButton>
-    ) : null;
-
     return (
       <Tool
         key={entry.key}
         label={entry.label}
         icon={entry.icon}
-        trailing={
-          modeMenu != null || activate != null ? (
-            <span className="flex items-center gap-0.5">
-              {modeMenu}
-              {activate}
-            </span>
-          ) : undefined
-        }
-        onRemove={pinnedInactive ? entry.onUnpin : entry.onSelect}
-        removeLabel={
-          pinnedInactive
-            ? localize('com_ui_unpin')
-            : localize('com_ui_remove_var', { 0: entry.label })
-        }
-        /* The same 44px on a touch screen, grown past the chip's end into the row's free space
-           rather than toward the select button flush beside it. */
-        removeClassName="touch:-me-6 touch:-my-2.5 touch:pe-5 touch:size-11"
+        pressed={entry.active}
+        hint={localize(entry.active ? 'com_ui_tool_turn_off' : 'com_ui_tool_turn_on', {
+          0: entry.label,
+        })}
+        onClick={(event) => {
+          /* Turned off from the keyboard (a click with no pointer count), a tool that is not
+             pinned leaves the bar with focus on it: hand focus to the message field rather
+             than drop it on the page. A pointer or touch keeps focus where it is. */
+          const leaving = event.detail === 0 && entry.active && !entry.pinned;
+          entry.onSelect();
+          if (leaving) {
+            anchorRef.current?.querySelector<HTMLElement>('[data-testid="text-input"]')?.focus();
+          }
+        }}
+        addon={menuModes.length > 0 ? <ChipModes modes={menuModes} /> : undefined}
         data-testid={`composer-active-${entry.itemType}`}
       />
     );
@@ -435,10 +415,12 @@ function Bar({
           above.length > 0 && !dictating ? 'grid-rows-[1fr]' : 'grid-rows-[0fr]',
         )}
       >
-        {/* On a phone a chip's controls are 44px and stand 5px above its top edge. The clip
-            starts 5px higher so a finger reaches them, and the list pads that back out, so
-            the chip and the row under it stay where they were. */}
-        <div className="overflow-hidden max-md:-mt-[5px]">
+        <div
+          className={cn(
+            'duration-theme-normal overflow-hidden transition-opacity ease-out motion-reduce:transition-none',
+            above.length > 0 && !dictating ? 'opacity-100' : 'opacity-0',
+          )}
+        >
           {/* Travels down as the row above closes over it, so the chips read as
               moving out of the way rather than being wiped from the bottom up. */}
           <div
@@ -446,8 +428,7 @@ function Bar({
             aria-label={localize('com_ui_composer_tools')}
             className={cn(
               rowClass,
-              'pb-1.5 transition-transform duration-200 ease-out',
-              'max-md:pt-[5px]',
+              'duration-theme-normal pb-1.5 transition-transform ease-out motion-reduce:transition-none',
               dictating ? 'translate-y-3' : 'translate-y-0',
             )}
           >

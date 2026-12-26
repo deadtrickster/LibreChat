@@ -16,8 +16,47 @@ import SpecIcon from '~/components/Chat/Menus/Endpoints/components/SpecIcon';
 import { createEndpointIcon } from '~/hooks/Endpoint/useEndpoints';
 import { getModelLabel, getSpecAgentAvatarURL } from '~/utils';
 import { Endpoint, SelectedValues } from '~/common';
-import { getSpecAgentAvatarURL } from '~/utils';
 import { projectHandle } from '~/data-provider/Letibot/projects';
+type NamedEndpoint = Pick<Endpoint, 'value' | 'agentNames' | 'modelLabels'>;
+
+/**
+ * The name to show for a model, or `undefined` when it has none and should
+ * render its own id, so each caller keeps its own fallback.
+ *
+ * Agents carry names from their records. Every other endpoint may
+ * declare `modelLabels`, a display-only map from model id to label; the id stays
+ * what is selected, stored and sent upstream.
+ */
+export function getModelName(
+  endpoint: NamedEndpoint | null,
+  modelId: string | null,
+): string | undefined {
+  if (!endpoint || !modelId) {
+    return undefined;
+  }
+
+  let names = endpoint.modelLabels;
+  if (isAgentsEndpoint(endpoint.value)) {
+    names = endpoint.agentNames;
+  }
+
+  return getModelLabel(names, modelId);
+}
+
+/**
+ * The strings a model can be found by. A declared label is additive (labelling
+ * a model never makes its id unsearchable), while an agent name
+ * replaces the id on screen and so is searched in its place.
+ */
+export function modelSearchNames(endpoint: NamedEndpoint, modelId: string): string[] {
+  if (!isAgentsEndpoint(endpoint.value)) {
+    const label = getModelLabel(endpoint.modelLabels, modelId);
+    if (label) {
+      return [label, modelId];
+    }
+  }
+  return [getModelName(endpoint, modelId) ?? modelId];
+}
 
 /** The letibot endpoint and each session model's project: a search matches `project/title@box`. */
 export type ModelProjects = { endpoint: string; byModel: Record<string, string> };
@@ -31,6 +70,7 @@ export function searchableModelName(
   return projects != null && endpoint === projects.endpoint
     ? projectHandle(model, projects.byModel[model])
     : model;
+}
 }
 
 export function filterItems<
@@ -260,7 +300,7 @@ export const getDisplayValue = ({
   const spec =
     selectedValues.modelSpec && modelSpecs.find((s) => s.name === selectedValues.modelSpec);
   if (spec) {
-    return spec.label || spec.name;
+    return resolveLocalizedString(spec.label, lang, spec.name) || spec.name;
   }
 
   /** The label follows the conversation: a model names itself while the selector's list has
@@ -271,27 +311,14 @@ export const getDisplayValue = ({
       ? mappedEndpoints.find((e) => e.value === selectedValues.endpoint)
       : undefined;
 
-    if (
-      endpoint != null &&
-      isAgentsEndpoint(endpoint.value) &&
-      endpoint.agentNames &&
-      endpoint.agentNames[selectedValues.model]
-    ) {
-      return endpoint.agentNames[selectedValues.model];
+    const name = endpoint != null ? getModelName(endpoint, selectedValues.model) : undefined;
+    if (name != null) {
+      return name;
     }
     /* A URL's agent_id reaches the selector before the endpoint list carries the agents
      * group (or when model specs hide it): the resolved agent still names itself. */
     if (isAgentsEndpoint(selectedValues.endpoint) && agentsMap) {
       return agentsMap[selectedValues.model]?.name || selectedValues.model;
-    }
-
-    if (
-      endpoint != null &&
-      isAssistantsEndpoint(endpoint.value) &&
-      endpoint.assistantNames &&
-      endpoint.assistantNames[selectedValues.model]
-    ) {
-      return endpoint.assistantNames[selectedValues.model];
     }
 
     return selectedValues.model;

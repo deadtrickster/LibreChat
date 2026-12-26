@@ -1,5 +1,10 @@
 import { useId } from 'react';
 import type { ReactNode } from 'react';
+import {
+  WorkspaceActions,
+  WorkspaceSearch,
+  useWorkspace,
+} from '~/components/Workspace/presentation';
 import useDrawerViewport from '~/hooks/Nav/useDrawerViewport';
 import { cn } from '~/utils';
 
@@ -44,9 +49,43 @@ export default function PanelHeader({
   page?: boolean;
 }) {
   const fallbackId = useId();
+  const workspace = useWorkspace();
   /* In the phone drawer the switcher above already names the panel: the heading stays for
      screen readers and the row only holds an action. */
   const inDrawer = useDrawerViewport() && !page;
+
+  if (workspace) {
+    return (
+      <>
+        {/* The page's h1 is the header bar's; this only names the region. Kept outside
+          the controls wrapper so a panel without controls adds no gap above its list. */}
+        <span id={titleId ?? fallbackId} className="sr-only">
+          {title}
+        </span>
+        <WorkspaceActions>
+          {admin}
+          {action}
+        </WorkspaceActions>
+        {search && (
+          <WorkspaceSearch>
+            <div className="min-w-0 flex-1">{search}</div>
+          </WorkspaceSearch>
+        )}
+        {Boolean(children) && (
+          <div className={cn('shrink-0 space-y-4 pb-5', className)}>{children}</div>
+        )}
+      </>
+    );
+  }
+
+  const heading = (
+    <h2
+      id={titleId ?? fallbackId}
+      className={cn('text-text-primary truncate text-sm font-medium', inDrawer && 'sr-only')}
+    >
+      {title}
+    </h2>
+  );
 
   return (
     <div className={cn('shrink-0 space-y-2 px-3 pb-2', className)}>
@@ -56,12 +95,7 @@ export default function PanelHeader({
           inDrawer && action == null ? 'h-0' : 'h-9',
         )}
       >
-        <h2
-          id={titleId ?? fallbackId}
-          className={cn('text-text-primary truncate text-sm font-medium', inDrawer && 'sr-only')}
-        >
-          {title}
-        </h2>
+        {heading}
         {action}
       </div>
       {search && <div>{search}</div>}

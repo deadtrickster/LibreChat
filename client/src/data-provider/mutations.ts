@@ -30,6 +30,7 @@ import { isTemporaryConversation } from '~/utils/conversation';
 import { markTitleGenerationProcessed } from './SSE/queries';
 import { mergeDraftApproval } from '~/utils/draftApproval';
 import { useConversationTagsQuery } from './queries';
+import { refreshFileLists } from '~/utils/files';
 import { TRASH_QUERY_KEY } from './Trash';
 
 export const useUpdateConversationMutation = (

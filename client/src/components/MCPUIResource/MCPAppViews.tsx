@@ -9,6 +9,7 @@ import React, {
   useState,
 } from 'react';
 import { Button } from '@librechat/client';
+import { AppSuppressionContext } from '@librechat/chat/react';
 import { getToolDisplayLabel } from '@librechat/chat';
 import type { TAttachment, UIResource } from 'librechat-data-provider';
 import type { MCPAppResourceOccurrence } from '~/utils/mcpApps';

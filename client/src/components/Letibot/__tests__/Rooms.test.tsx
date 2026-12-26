@@ -591,6 +591,66 @@ test('an older head without a seat list keeps the rooms and drops the people', a
   expect(screen.queryByTestId('letibot-agents')).toBeNull();
 });
 
+test('a pushed line that names its room is filed into the open room without reading the room again', async () => {
+  answer([room()], [line({ seq: 1 })]);
+  renderPanel();
+  fireEvent.click(await screen.findByRole('button', { name: new RegExp(ROOM) }));
+  await screen.findAllByTestId('letibot-room-message');
+
+  const reads = () =>
+    mockGet.mock.calls.filter(([url]) => String(url).includes(`/rooms/${ROOM}/messages`)).length;
+  const before = reads();
+  const onEvent = mockRoomEvents.mock.calls[mockRoomEvents.mock.calls.length - 1]?.[2] as (
+    events: unknown[],
+  ) => void;
+  onEvent([
+    { event: 'message', data: { ...line({ seq: 2, text: 'pushed in' }), room: ROOM } },
+    { event: 'message', data: { ...line({ seq: 3, text: 'not this room' }), room: 'project/x' } },
+  ]);
+
+  expect(await screen.findByText('pushed in')).toBeInTheDocument();
+  expect(screen.queryByText('not this room')).toBeNull();
+  expect(screen.getAllByTestId('letibot-room-message')).toHaveLength(2);
+  expect(reads()).toBe(before);
+});
+
+test('the head keeps the marks: the list counts from them, a view acks, old browser marks move over once', async () => {
+  const now = Math.floor(Date.now() / 1000);
+  localStorage.setItem('letibot-rooms-read:letibot', JSON.stringify({ host: 41, 'dm:': 2 }));
+  answer(
+    [room({ last_seq: 300, last_ts: now, unread: 500, unread_since_read: 3, read_seq: 297 })],
+    [line({ seq: 300 })],
+    { marks: { host: 297 } },
+  );
+  mockPost.mockImplementation((_url: string, body: { marks?: Record<string, number> }) =>
+    Promise.resolve({ marks: { host: 297, ...(body?.marks ?? {}) } }),
+  );
+  renderPanel();
+
+  const row = await screen.findByTestId('letibot-room-row');
+  expect(within(row).getByTestId('letibot-room-unread')).toHaveTextContent('3');
+  /* The head counts from what it keeps, so the list asks with no marks of this browser's. */
+  await waitFor(() => expect(mockGet).toHaveBeenCalledWith(letibotRoomsUrl('letibot')));
+  /* This browser's marks are sent once; the head keeps the later of each. */
+  await waitFor(() =>
+    expect(mockPost).toHaveBeenCalledWith(expect.stringContaining('/api/letibot/rooms/read'), {
+      endpoint: 'letibot',
+      marks: { host: 41, 'dm:': 2 },
+    }),
+  );
+  expect(localStorage.getItem('letibot-rooms-read-migrated:letibot')).toBe('1');
+
+  mockPost.mockClear();
+  fireEvent.click(within(row).getByRole('button'));
+  await screen.findAllByTestId('letibot-room-message');
+  await waitFor(() =>
+    expect(mockPost).toHaveBeenCalledWith(expect.stringContaining('/api/letibot/rooms/read'), {
+      endpoint: 'letibot',
+      marks: { host: 300 },
+    }),
+  );
+});
+
 test('a session seat whose handle is its id reads by its title, else as untitled on its box', async () => {
   answer([room()], [], {
     who: {
@@ -618,4 +678,114 @@ test('the operator reads their own lines as You', async () => {
   fireEvent.click(await screen.findByRole('button', { name: new RegExp(ROOM) }));
   const author = await screen.findByTestId('letibot-room-author');
   expect(author).toHaveTextContent(/^You$/);
+});
+
+test('a line is markdown with emoji and mentions, and a click shows its details', async () => {
+  answer(
+    [room()],
+    [
+      line({
+        seq: 3,
+        text: 'steps:\n\n1. build\n2. `gate`\n\nthanks @operator :heart:',
+        say: 'ask',
+        refs: [{ kind: 'evidence', id: '24f7b60c0' }],
+      }),
+    ],
+    { who: { you: 'operator', seats: [] } },
+  );
+  renderPanel();
+  fireEvent.click(await screen.findByRole('button', { name: new RegExp(ROOM) }));
+
+  const text = await screen.findByTestId('letibot-room-text');
+  expect(text.querySelectorAll('ol li')).toHaveLength(2);
+  expect(text.querySelector('code')).toHaveTextContent('gate');
+  expect(text).toHaveTextContent('❤️');
+  expect(text).not.toHaveTextContent(':heart:');
+  const mention = text.querySelector('[data-mention="operator"]');
+  expect(mention).toHaveAttribute('data-me', 'true');
+
+  expect(screen.queryByTestId('letibot-room-details')).toBeNull();
+  fireEvent.click(text.querySelector('li') as HTMLElement);
+  const details = screen.getByTestId('letibot-room-details');
+  expect(details).toHaveTextContent('#3');
+  expect(details).toHaveTextContent('ask');
+  expect(details).toHaveTextContent('evidence 24f7b60c0');
+});
+
+test('a dm names its peer with presence and never says who a line is to', async () => {
+  answer([room()], [], {
+    who: {
+      you: 'operator',
+      seats: [seat({ name: 'letibot@box1', state: 'rate_limited', can_act: false })],
+    },
+    dms: [
+      line({ seq: 4, author: 'letibot@box1', to: 'operator', text: 'on it' }),
+      line({ seq: 5, author: 'operator', kind: 'operator', to: 'letibot@box1', text: 'thanks' }),
+    ],
+  });
+  getDefaultStore().set(letibotOpenRoomAtom, { room: 'dm', thread: null, peer: 'letibot@box1' });
+  renderPanel();
+
+  const header = await screen.findByTestId('letibot-room-header');
+  /* Presence arrives with `who`, after the header is drawn. */
+  await waitFor(() => expect(header).toHaveAttribute('data-presence', 'held'));
+  expect(header).toHaveTextContent('letibot');
+  expect(header).toHaveTextContent('held');
+  expect(within(header).getByTestId('letibot-room-agent-badge')).toBeInTheDocument();
+  await screen.findAllByTestId('letibot-room-message');
+  expect(screen.queryByTestId('letibot-room-to')).toBeNull();
+  const groups = screen.getAllByTestId('letibot-room-group');
+  expect(groups.map((g) => g.getAttribute('data-own'))).toEqual([null, 'true']);
+  expect(screen.getByTestId('letibot-room-input')).toHaveAttribute(
+    'placeholder',
+    'Message letibot',
+  );
+});
+
+test('a group room shows members, a facepile, day separators and a reply quote', async () => {
+  const day1 = new Date(2026, 11, 22, 11, 4).getTime() / 1000;
+  const day2 = new Date(2026, 11, 23, 22, 1).getTime() / 1000;
+  answer(
+    [room({ members: 5 })],
+    [
+      line({ seq: 1, ts: day1, author: 'alex', kind: 'operator', text: 'who is cooking' }),
+      line({ seq: 2, ts: day2, author: 'sam', kind: 'operator', text: 'me', thread: 1 }),
+      line({ seq: 3, ts: day2 + 30, author: 'helper@box1', to: 'alex', text: 'for alex' }),
+    ],
+    { who: { you: 'operator', seats: [] } },
+  );
+  renderPanel();
+  fireEvent.click(await screen.findByRole('button', { name: new RegExp(ROOM) }));
+
+  await screen.findAllByTestId('letibot-room-message');
+  expect(screen.getByTestId('letibot-room-header-detail')).toHaveTextContent('5 members');
+  expect(
+    within(screen.getByTestId('letibot-room-facepile')).getAllByTestId('letibot-room-avatar'),
+  ).toHaveLength(3);
+  expect(screen.getAllByTestId('letibot-room-day').map((d) => d.getAttribute('data-day'))).toEqual([
+    '2026-12-22',
+    '2026-12-23',
+  ]);
+  expect(screen.getByTestId('letibot-room-reply-to')).toHaveTextContent('alex: who is cooking');
+  expect(screen.getByTestId('letibot-room-to')).toHaveTextContent('to alex');
+  /* People carry no badge; the agent does. */
+  expect(screen.getAllByTestId('letibot-room-agent-badge')).toHaveLength(1);
+  const times = screen
+    .getAllByTestId('letibot-room-group')
+    .map((g) => g.querySelector('time')?.textContent);
+  expect(times).toEqual(['11:04', '22:01', '22:01']);
+});
+
+test('typing a shortcode offers its emoji and Enter takes it', async () => {
+  answer([room()], [], { who: { you: 'operator', seats: [] } });
+  renderPanel();
+  fireEvent.click(await screen.findByRole('button', { name: new RegExp(ROOM) }));
+  const input = await screen.findByTestId('letibot-room-input');
+  fireEvent.change(input, { target: { value: 'love :hea', selectionStart: 9 } });
+  const options = await screen.findAllByTestId('letibot-room-emoji-option');
+  expect(options[0]).toHaveAttribute('data-code', 'heart');
+  fireEvent.keyDown(input, { key: 'Enter' });
+  expect(input).toHaveValue('love ❤️ ');
+  expect(screen.queryByTestId('letibot-room-emoji')).toBeNull();
+  expect(mockPost).not.toHaveBeenCalled();
 });

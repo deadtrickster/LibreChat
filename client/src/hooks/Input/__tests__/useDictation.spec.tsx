@@ -351,6 +351,17 @@ describe('useDictation', () => {
     expect(ask).toHaveBeenCalledWith({ text: 'send this for me' });
   });
 
+  it('sends the typed draft along with the transcript under Auto Send Text', () => {
+    const { result, currentText } = setup({ autoSendText: 0, draft: 'Summarize this:' });
+    act(() => result.current.start());
+
+    act(() => mockSetTextCallback('the quarterly report'));
+    act(() => mockOnTranscriptionComplete('the quarterly report'));
+
+    expect(ask).toHaveBeenCalledWith({ text: 'Summarize this: the quarterly report' });
+    expect(currentText()).toBe('');
+  });
+
   it('never auto-sends an empty or near-empty transcript', async () => {
     const { result, rerender } = setup({ autoSendText: 0 });
     act(() => result.current.start());

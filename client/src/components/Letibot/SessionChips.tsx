@@ -20,8 +20,6 @@ import {
   disclosureChevronVariants,
   useToastContext,
 } from '@librechat/client';
-import type { ButtonProps } from '@librechat/client';
-import { Check, ChevronDown, Ellipsis, Users } from 'lucide-react';
 import {
   LETIBOT_ENDPOINT,
   LETIBOT_MODES,
@@ -39,7 +37,9 @@ import type { ReactNode } from 'react';
 import type { MenuItemProps } from '~/common';
 import type { TranslationKeys } from '~/hooks';
 import {
+  letibotRefusal,
   letibotStatusKey,
+  useLetibotModesQuery,
   useLetibotModelsQuery,
   useLetibotStatusQuery,
   useSetLetibotModeMutation,
@@ -51,8 +51,6 @@ import {
   verbCommandLine,
   verbRefusal,
 } from '~/data-provider/Letibot/verbs';
-import type { MenuItemProps } from '~/common';
-import { useLocalize } from '~/hooks';
 import { useLetibotDrawer } from './drawerState';
 import { cardRequestAtom } from '~/components/Chat/Messages/Content/Card/state';
 import { letibotModeAtom, letibotModeKey } from './state';
@@ -155,9 +153,8 @@ export const priorityLabel = (localize: Localize, word: LetibotPrioritySet): str
 
 /**
  * The three words a person can set this session's place in the queue to. `auto` is the daemon's own
- * rule — front of the queue while a head reports a person looking — and the other two override it.
- * The tick sits on the word the session reads back, never on the word just clicked: the session's
- * answer is what is true, and a pick the daemon refused would otherwise keep its tick.
+ * rule, and the other two override it. The tick sits on the word the session reads back, never on
+ * the word just clicked, so a pick the daemon refused does not keep its tick.
  */
 export function priorityMenuItems(options: {
   current: LetibotPrioritySet;
@@ -178,15 +175,22 @@ export function priorityMenuItems(options: {
 }
 
 /**
- * The session's place in the queue, read from the same status read the status bar uses, and the one
- * way to change it: the `/priority` verb. Nothing is remembered locally — the status read is the
- * word's only source, so a session set from another head shows the same word here.
+ * The session's place in the queue, read from the status read the status bar uses, and changed
+ * only through the `/priority` verb. Nothing is kept locally, so a word set from another head shows.
  */
-function useLetibotPriority({ endpoint, model }: { endpoint: string; model: string }) {
+function useLetibotPriority({
+  endpoint,
+  model,
+  enabled = true,
+}: {
+  endpoint: string;
+  model: string;
+  enabled?: boolean;
+}) {
   const localize = useLocalize();
   const { showToast } = useToastContext();
   const queryClient = useQueryClient();
-  const status = useLetibotStatusQuery(endpoint, model);
+  const status = useLetibotStatusQuery(endpoint, model, enabled);
   const runVerb = useRunLetibotVerbMutation();
   const priority = status.data?.priority ?? LETIBOT_PRIORITY_AUTO;
 
@@ -226,7 +230,7 @@ function useLetibotPriority({ endpoint, model }: { endpoint: string; model: stri
   return { set: priority.set, effective: priority.effective, picking: runVerb.isLoading, pick };
 }
 
-function useSessionControls({
+export function useSessionControls({
   endpoint,
   model,
   conversationId,
@@ -466,6 +470,12 @@ export function useLetibotSessionMenu({
     isSubmitting,
     enabled: isSession,
   });
+  const priority = useLetibotPriority({
+    endpoint: endpoint ?? '',
+    model: model ?? '',
+    enabled: isSession,
+  });
+  const drawer = useLetibotDrawer(endpoint, model);
   if (!isSession) {
     return { show: false, items: [], groups: null, picker: null };
   }
@@ -776,6 +786,19 @@ function SessionChips({
   isSubmitting: boolean;
 }) {
   const controls = useSessionControls({ endpoint, model, conversationId, isSubmitting });
+  const {
+    localize,
+    state,
+    modeState,
+    current,
+    labelOf,
+    mode,
+    modeList,
+    when,
+    switching,
+    settingMode,
+    list,
+  } = controls;
   const priority = useLetibotPriority({ endpoint, model });
   const drawer = useLetibotDrawer(endpoint, model);
   const modeMenuId = useId();
@@ -806,6 +829,14 @@ function SessionChips({
   });
   const modelAria = chipAria(localize, modelWord, modelDisplay);
   const modeAria = chipAria(localize, modeWord, modeDisplay);
+  /* Under `auto` the daemon decides per request from who is looking, so the chip carries the label
+     alone rather than claiming `Auto` was set. */
+  const priorityWord = priority.set === 'auto' ? null : priorityLabel(localize, priority.set);
+  const priorityText = priorityWord ?? localize('com_ui_letibot_priority');
+  const priorityAria =
+    priorityWord == null
+      ? localize('com_ui_letibot_priority')
+      : `${localize('com_ui_letibot_priority')}: ${priorityWord}`;
 
   const finePointer = useFinePointer();
   const modes = modeMenuItems({
@@ -814,6 +845,12 @@ function SessionChips({
     busy: settingMode,
     onPick: controls.pickMode,
     failed: modeDisplay.kind === 'error' ? { localize, onRetry: controls.retryModes } : undefined,
+  });
+  const priorities = priorityMenuItems({
+    current: priority.set,
+    busy: priority.picking,
+    localize,
+    onPick: priority.pick,
   });
   const chip = drawerChipLabel(localize, drawer.count);
 

@@ -107,7 +107,7 @@ function ConvoActions({
       variant="ghost"
       aria-label={localize('com_nav_convo_menu_options')}
       data-testid="convo-options-trigger"
-      className="size-9 max-lg:size-10"
+      className={isSmallScreen ? 'size-9 max-lg:size-10' : 'size-7 max-lg:size-10'}
       onClick={(event) => {
         event.stopPropagation();
         handleOpenChange(true);

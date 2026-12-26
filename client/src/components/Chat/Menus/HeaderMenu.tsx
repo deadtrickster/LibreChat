@@ -74,6 +74,7 @@ export default function HeaderMenu({
   className,
   readOnly = false,
   pullRequestConversationId,
+  handoffItem,
   endpoint,
   model,
   conversationId,
@@ -249,6 +250,7 @@ export default function HeaderMenu({
     pushGroup(pullRequest.item);
   }
 
+  if (handoffItem) pushGroup(handoffItem);
   /* What the chat runs and how: one row each, the choices one tap further in. */
   const chatGroup: t.MenuItemProps[] = [];
   if (session.show && session.groups != null) {

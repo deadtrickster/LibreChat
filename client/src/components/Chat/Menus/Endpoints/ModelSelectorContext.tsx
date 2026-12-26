@@ -19,7 +19,6 @@ import useSelectMention from '~/hooks/Input/useSelectMention';
 import { useCatalogReady } from '~/hooks/useCatalogWarmup';
 import useModelSpecs from '~/hooks/Agents/specs';
 import { conversationForSelector } from '~/hooks/Endpoint/useSelectorEffects';
-import { filterItems } from './utils';
 import useLetibotEndpoint from '~/hooks/Letibot/useLetibotEndpoint';
 import { useLetibotModelProjects } from '~/data-provider/Letibot/projects';
 
@@ -34,6 +33,8 @@ type ModelSelectorContextType = {
   mappedEndpoints: Endpoint[];
   agentsMap: t.TAgentsMap | undefined;
   endpointsConfig: t.TEndpointsConfig;
+  /** Read once here, for the rows whose descriptions say `{{user.name}}`. */
+  viewerName?: string;
   /** The letibot endpoint and each of its session models' project, for `project/title@box`. */
   letibotProjects: { endpoint: string; byModel: Record<string, string> };
 
@@ -74,7 +75,7 @@ export function ModelSelectorProvider({ children, startupConfig }: ModelSelector
     () => ({ endpoint: letibotEndpoint, byModel: letibotByModel ?? {} }),
     [letibotEndpoint, letibotByModel],
   );
-  const { endpoint, model, spec, agent_id, assistant_id, getConversation, newConversation } =
+  const { endpoint, model, spec, agent_id, getConversation, newConversation, only, onSelectModel } =
     useModelSelectorChatContext();
   const localize = useLocalize();
   const viewerName = useAuthContext().user?.name;
@@ -171,7 +172,8 @@ export function ModelSelectorProvider({ children, startupConfig }: ModelSelector
     };
   });
   useSelectorEffects({
-    conversation: conversationForSelector({ endpoint, model, spec, agent_id, assistant_id }),
+    agentsMap,
+    conversation: conversationForSelector({ endpoint, model, spec, agent_id }),
     setSelectedValues,
   });
 
@@ -186,23 +188,8 @@ export function ModelSelectorProvider({ children, startupConfig }: ModelSelector
       return null;
     }
     const allItems = [...modelSpecs, ...mappedEndpoints];
-    return filterItems(
-      allItems,
-      searchValue,
-      agentsMap,
-      assistantsMap || {},
-      localize,
-      letibotProjects,
-    );
-  }, [
-    searchValue,
-    modelSpecs,
-    mappedEndpoints,
-    agentsMap,
-    assistantsMap,
-    localize,
-    letibotProjects,
-  ]);
+    return filterItems(allItems, searchValue, agentsMap, localize, letibotProjects);
+  }, [searchValue, modelSpecs, mappedEndpoints, agentsMap, localize, letibotProjects]);
 
   const setDebouncedSearchValue = useMemo(
     () =>
@@ -259,6 +246,12 @@ export function ModelSelectorProvider({ children, startupConfig }: ModelSelector
       if (refuseUnavailable(endpoint)) {
         return;
       }
+      /** A host that needs a model cannot take an endpoint on its own. */
+      if (onSelectModel) {
+        return;
+      }
+        return;
+      }
       if (!endpoint.hasModels) {
         if (endpoint.value) {
           onSelectEndpoint?.(endpoint.value);
@@ -270,7 +263,7 @@ export function ModelSelectorProvider({ children, startupConfig }: ModelSelector
         });
       }
     },
-    [onSelectEndpoint, refuseUnavailable],
+    [onSelectEndpoint, onSelectModel, refuseUnavailable],
   );
 
   const handleSelectModel = useCallback(
@@ -278,7 +271,9 @@ export function ModelSelectorProvider({ children, startupConfig }: ModelSelector
       if (refuseUnavailable(endpoint)) {
         return;
       }
-      if (isAgentsEndpoint(endpoint.value)) {
+      if (onSelectModel) {
+        onSelectModel(endpoint.value, model);
+      } else if (isAgentsEndpoint(endpoint.value)) {
         onSelectEndpoint?.(endpoint.value, {
           agent_id: model,
           model: agentsMap?.[model]?.model ?? '',
@@ -299,10 +294,10 @@ export function ModelSelectorProvider({ children, startupConfig }: ModelSelector
     [
       agentsMap,
       announcePolite,
-      assistantsMap,
       getModelDisplayName,
       localize,
       onSelectEndpoint,
+      onSelectModel,
       refuseUnavailable,
     ],
   );
@@ -317,6 +312,7 @@ export function ModelSelectorProvider({ children, startupConfig }: ModelSelector
       modelSpecs,
       mappedEndpoints,
       endpointsConfig,
+      viewerName,
       letibotProjects,
       handleSelectSpec,
       handleSelectModel,
@@ -336,6 +332,7 @@ export function ModelSelectorProvider({ children, startupConfig }: ModelSelector
       modelSpecs,
       mappedEndpoints,
       endpointsConfig,
+      viewerName,
       letibotProjects,
       handleSelectSpec,
       handleSelectModel,

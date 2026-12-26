@@ -30,10 +30,16 @@ jest.mock('@librechat/client', () => ({
   useToastContext: () => ({ showToast: mockShowToast }),
 }));
 
-jest.mock('../../useLocalize', () => ({
-  __esModule: true,
-  default: () => (key: string) => key,
-}));
+type Toast = { message: string; status: string };
+type Key = keyof typeof translationEn;
+
+const toastsShown = (): Toast[] => mockShowToast.mock.calls.map(([toast]: [Toast]) => toast);
+
+/** What a reader sees for `key`: the German text when that catalog has it, otherwise the
+ *  English text i18next falls back to, so this stays right once a translation lands. */
+const textOf = (key: Key, lang: 'en' | 'de' = 'en'): string =>
+  (lang === 'de' ? (translationDe as Partial<Record<Key, string>>)[key] : undefined) ??
+  translationEn[key];
 
 type RecorderListener = (event: BlobEvent) => void;
 
@@ -147,9 +153,11 @@ let frameId = 0;
 
 function setup({
   autoSendText = -1,
+  decibelValue = -45,
   languageSTT = '',
   prompt,
-}: { autoSendText?: number; languageSTT?: string; prompt?: string } = {}) {
+}: { autoSendText?: number; decibelValue?: number; languageSTT?: string; prompt?: string } = {}) {
+  localStorage.setItem('decibelValue', JSON.stringify(decibelValue));
   const setText = jest.fn();
   const onTranscriptionComplete = jest.fn();
   const onTranscriptionSettled = jest.fn();
@@ -524,7 +532,7 @@ describe('useSpeechToTextExternal', () => {
 
     expect(result.current.isListening).toBe(false);
     expect(toastsShown()).toEqual([
-      { message: textOf('com_ui_microphone_unavailable'), status: 'error' },
+      { message: textOf('com_ui_mic_denied'), status: 'error', duration: 8000 },
     ]);
   });
 
@@ -698,9 +706,8 @@ describe('useSpeechToTextExternal', () => {
 
     act(() => mockProcessAudio.mock.calls[0]?.[1]?.onError?.(new Error('Request failed')));
 
-    expect(translationDe).toHaveProperty('com_ui_microphone_unavailable');
     expect(toastsShown()).toEqual([
-      { message: textOf('com_ui_microphone_unavailable', 'de'), status: 'error' },
+      { message: textOf('com_ui_mic_denied', 'de'), status: 'error', duration: 8000 },
       { message: textOf('com_ui_speech_transcription_failed', 'de'), status: 'error' },
     ]);
   });
@@ -903,7 +910,7 @@ describe('useSpeechToTextExternal', () => {
     expect(result.current.micError).toBe(kind);
     expect(FakeMediaRecorder.instances).toHaveLength(0);
     expect(mockShowToast).toHaveBeenCalledWith(
-      expect.objectContaining({ message, status: 'error' }),
+      expect.objectContaining({ message: textOf(message as Key), status: 'error' }),
     );
   });
 
@@ -917,7 +924,7 @@ describe('useSpeechToTextExternal', () => {
 
     expect(result.current.micError).toBe('insecure');
     expect(mockShowToast).toHaveBeenCalledWith(
-      expect.objectContaining({ message: 'com_ui_mic_insecure' }),
+      expect.objectContaining({ message: textOf('com_ui_mic_insecure') }),
     );
   });
 

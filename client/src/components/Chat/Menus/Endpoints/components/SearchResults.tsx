@@ -2,17 +2,16 @@ import React, { Fragment, useCallback, useMemo } from 'react';
 import { EmptyState } from '@librechat/client';
 import { VisuallyHidden } from '@ariakit/react';
 import { SearchX, CheckCircle2 } from 'lucide-react';
-import { isAgentsEndpoint, resolveLocalizedString } from 'librechat-data-provider';
+import { isAgentsEndpoint } from 'librechat-data-provider';
 import type { TModelSpec } from 'librechat-data-provider';
 import type { Endpoint, LocalizeFunction } from '~/common';
 import { EndpointModelItem, VIRTUALIZE_THRESHOLD } from './EndpointModelItem';
 import MarketplaceItem, { marketplaceSearchMatches } from './Marketplace';
 import { modelSearchNames, shouldRenderEndpointOption } from '../utils';
 import { useModelSelectorContext } from '../ModelSelectorContext';
-import OverflowTooltip from '~/components/ui/OverflowTooltip';
 import { CustomMenuItem as MenuItem } from '../CustomMenu';
 import VirtualizedModelList from './VirtualizedModelList';
-import { searchableModelName, shouldRenderEndpointOption } from '../utils';
+import { searchableModelName } from '../utils';
 import type { ModelProjects } from '../utils';
 import { ModelSpecItem } from './ModelSpecItem';
 import { useFavorites } from '~/hooks';
@@ -73,23 +72,12 @@ function prepareSearchResults(
     );
     const filteredModels = endpointMatches
       ? models
-      : models.filter((model) => {
-          let modelName = searchableModelName(endpoint.value, model.name, projects);
-          if (
-            isAgentsEndpoint(endpoint.value) &&
-            endpoint.agentNames &&
-            endpoint.agentNames[model.name]
-          ) {
-            modelName = endpoint.agentNames[model.name];
-          } else if (
-            isAssistantsEndpoint(endpoint.value) &&
-            endpoint.assistantNames &&
-            endpoint.assistantNames[model.name]
-          ) {
-            modelName = endpoint.assistantNames[model.name];
-          }
-          return modelName.toLowerCase().includes(lowerQuery);
-        });
+      : models.filter((model) =>
+          [
+            searchableModelName(endpoint.value, model.name, projects),
+            ...modelSearchNames(endpoint, model.name),
+          ].some((name) => name.toLowerCase().includes(lowerQuery)),
+        );
 
     if (!filteredModels.length && !showMarketplace) {
       return [];
@@ -228,11 +216,6 @@ export function SearchResults({ results, localize, searchValue }: SearchResultsP
         if (result.kind === 'spec') {
           /* The same row as the unsearched list, pin included. */
           const { spec } = result;
-          const label = resolveLocalizedString(spec.label, lang, spec.name) || spec.name;
-          const description =
-            spec.description != null
-              ? resolveLocalizedString(spec.description, lang, '') || undefined
-              : undefined;
           return (
             <ModelSpecItem
               key={spec.name}

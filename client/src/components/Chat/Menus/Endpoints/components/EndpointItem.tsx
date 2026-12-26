@@ -295,15 +295,11 @@ export function EndpointItem({ endpoint, endpointIndex }: EndpointItemProps) {
     [endpointRequiresUserKey, endpoint.value],
   );
 
-  const isAssistantsNotLoaded =
-    isAssistantsEndpoint(endpoint.value) && endpoint.models === undefined;
-
   const isEndpointSelected = !selectedSpec && selectedEndpoint === endpoint.value;
 
   /** A provider that refused its own API takes no new chat: the row states why and does nothing. */
   const unavailable =
     endpoint.availability?.unavailable === true ? endpoint.availability.reason : undefined;
-
   const renderIconLabel = () => (
     <div className="flex min-w-0 items-center gap-2">
       {endpoint.icon && (
@@ -311,7 +307,9 @@ export function EndpointItem({ endpoint, endpointIndex }: EndpointItemProps) {
           {endpoint.icon}
         </div>
       )}
-      <span className="truncate text-start">{endpoint.label}</span>
+      <span dir="auto" className="min-w-0 truncate">
+        {endpoint.label}
+      </span>
       {unavailable != null && (
         <span className="text-text-secondary truncate text-xs">
           {localize(UNAVAILABLE_COPY[unavailable])}
@@ -324,11 +322,26 @@ export function EndpointItem({ endpoint, endpointIndex }: EndpointItemProps) {
     return null;
   }
 
+  if (endpoint.isBlocked) {
+    return (
+      <MenuItem
+        id={`endpoint-${endpoint.value}-menu`}
+        hideOnClick={false}
+        aria-disabled
+        className="flex w-full flex-col items-start justify-center gap-0.5 py-2 text-sm aria-disabled:opacity-100"
+      >
+        {renderIconLabel()}
+        <span className="text-text-secondary text-xs">
+          {localize('com_error_endpoint_address_blocked')}
+        </span>
+      </MenuItem>
+    );
+  }
+
   if (endpoint.hasModels && unavailable == null) {
-    const placeholder =
-      isAgentsEndpoint(endpoint.value) || isAssistantsEndpoint(endpoint.value)
-        ? localize('com_endpoint_search_var', { 0: endpoint.label })
-        : localize('com_endpoint_search_endpoint_models', { 0: endpoint.label });
+    const placeholder = isAgentsEndpoint(endpoint.value)
+      ? localize('com_endpoint_search_var', { 0: endpoint.label })
+      : localize('com_endpoint_search_endpoint_models', { 0: endpoint.label });
     return (
       <Menu
         id={`endpoint-${endpoint.value}-menu`}

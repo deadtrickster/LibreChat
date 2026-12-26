@@ -54,12 +54,6 @@ export default function useDragHelpers() {
         return;
       }
 
-      /** Assistants do not use the upload-option flow */
-      if (isAssistantsRef.current) {
-        routeFilesRef.current(files);
-        return;
-      }
-
       /* Unified mode decides the destination from the file itself, so a drop must not
        * present the chooser the attach button no longer shows. Offering it here would let
        * the same file be delivered differently depending on how it was added. */

@@ -1,4 +1,5 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
+import { useSetAtom, useAtomValue } from 'jotai';
 import { useQueryClient } from '@tanstack/react-query';
 import { useClearConversationsMutation } from 'librechat-data-provider/react-query';
 import {
@@ -12,15 +13,20 @@ import {
   useToastContext,
 } from '@librechat/client';
 import type { TDeleteConversationResponse } from 'librechat-data-provider';
+import { playgroundSession, runPlaygroundAction } from '~/components/Chat/Playground/state';
 import { invalidateConversationLists, useConversationTrashQuery } from '~/data-provider/Trash';
+import { clearAllConversationStorage, refreshFileLists } from '~/utils';
+import TrashFiles from '~/components/Conversations/TrashFiles';
 import useTrashUndo from '~/hooks/Conversations/useTrashUndo';
-import { clearAllConversationStorage } from '~/utils';
 import { useLocalize, useNewConvo } from '~/hooks';
 import Row from '~/components/Nav/Settings/Row';
 
 export const ClearChats = () => {
   const localize = useLocalize();
   const queryClient = useQueryClient();
+  const { showToast } = useToastContext();
+  const run = useSetAtom(runPlaygroundAction);
+  const saving = useAtomValue(playgroundSession)?.saving;
   const [open, setOpen] = useState(false);
   const [trashFiles, setTrashFiles] = useState(false);
   const confirmRef = useRef<HTMLButtonElement>(null);
@@ -29,25 +35,37 @@ export const ClearChats = () => {
   const { newConversation } = useNewConvo();
   const announceDelete = useTrashUndo();
   const clearConvosMutation = useClearConversationsMutation();
+  const isPending = Boolean(saving) || clearConvosMutation.isLoading;
   /* Read only while the dialog is open, to word it for the trash or for an immediate delete. */
   const { data: trash } = useConversationTrashQuery(open);
   const retentionDays = trash?.retentionDays ?? 0;
 
-  const clearConvos = () => {
-    clearConvosMutation.mutate(
-      {},
-      {
-        onSuccess: (data) => {
-          const response = data as TDeleteConversationResponse | undefined;
-          if (response?.trashed !== true) {
-            clearAllConversationStorage();
-          }
-          newConversation();
-          invalidateConversationLists(queryClient);
-          announceDelete(response);
-        },
-      },
-    );
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!open) {
+      restoreFocusRef.current = false;
+      return;
+    }
+    if (!isPending && restoreFocusRef.current) {
+      restoreFocusRef.current = false;
+      confirmRef.current?.focus();
+    }
+  }, [isPending, open]);
+
+  const handleOpenChange = (nextOpen: boolean) => {
+    if (!nextOpen && isPending) {
+      return;
+    }
+    if (nextOpen) {
+      setTrashFiles(false);
+    }
+    setOpen(nextOpen);
   };
 
   const clearConvos = () => {
@@ -58,11 +76,16 @@ export const ClearChats = () => {
     const deferred = run(() =>
       clearConvosMutation.mutate(trashFiles ? { trashFiles } : {}, {
         onSuccess: (data) => {
-          clearAllConversationStorage();
+          const response = data as TDeleteConversationResponse | undefined;
+          if (response?.trashed !== true) {
+            clearAllConversationStorage();
+          }
           if (trashFiles) {
             refreshFileLists(queryClient, data?.filesPending);
           }
           newConversation();
+          invalidateConversationLists(queryClient);
+          announceDelete(response);
           if (mountedRef.current) {
             setOpen(false);
           }
@@ -98,21 +121,13 @@ export const ClearChats = () => {
         <OGDialogTemplate
           showCloseButton={false}
           title={localize('com_nav_confirm_clear')}
-          className="max-w-[28.125rem]"
-          main={
-            <Label className="break-words">
-              {retentionDays > 0
-                ? localize('com_nav_clear_conversation_trash_message', {
-                    0: String(retentionDays),
-                  })
-                : localize('com_nav_clear_conversation_confirm_message')}
-            </Label>
-          }
-          selection={{
-            selectHandler: clearConvos,
-            selectClasses:
-              'bg-surface-destructive text-text-on-status transition-all duration-200 hover:bg-surface-destructive-hover',
-            selectText: clearConvosMutation.isLoading ? <Spinner /> : localize('com_ui_delete'),
+          className="max-w-[28.125rem] grid-cols-1"
+          footerClassName="sm:flex-wrap"
+          cancelDisabled={isPending}
+          onEscapeKeyDown={(event) => {
+            if (isPending) {
+              event.preventDefault();
+            }
           }}
           onInteractOutside={(event) => {
             if (isPending) {
@@ -122,7 +137,11 @@ export const ClearChats = () => {
           main={
             <div className="flex flex-col gap-4">
               <Label className="break-words">
-                {localize('com_nav_clear_conversation_confirm_message')}
+                {retentionDays > 0
+                  ? localize('com_nav_clear_conversation_trash_message', {
+                      0: String(retentionDays),
+                    })
+                  : localize('com_nav_clear_conversation_confirm_message')}
               </Label>
               <TrashFiles
                 label={localize('com_ui_delete_chats_files')}

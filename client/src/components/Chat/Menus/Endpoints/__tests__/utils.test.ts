@@ -1,7 +1,14 @@
 import type { Agent, TModelSpec } from 'librechat-data-provider';
 import type { useLocalize } from '~/hooks';
 import type { Endpoint } from '~/common';
-import { filterItems, getDisplayValue } from '../utils';
+import {
+  filterItems,
+  filterModels,
+  getModelName,
+  getDisplayValue,
+  modelSearchNames,
+  filterSelectorAgents,
+} from '../utils';
 
 const localize = ((key: string) => key) as ReturnType<typeof useLocalize>;
 
@@ -38,13 +45,7 @@ describe('model selector utilities', () => {
       return key;
     }) as ReturnType<typeof useLocalize>;
 
-    const results = filterItems(
-      [agentsEndpoint],
-      'tienda',
-      undefined,
-      undefined,
-      localizeWithMarketplace,
-    );
+    const results = filterItems([agentsEndpoint], 'tienda', undefined, localizeWithMarketplace);
     expect(results).toEqual([agentsEndpoint]);
   });
 
@@ -355,14 +356,14 @@ describe('letibot project handles in search', () => {
   const projects = { endpoint: 'letibot', byModel: { 'sweep@box1': 'stroppy' } };
 
   it('finds a session model by its project name', () => {
-    expect(filterItems([letibot], 'stroppy/', undefined, undefined, localize, projects)).toEqual([
+    expect(filterItems([letibot], 'stroppy/', undefined, localize, projects)).toEqual([
       letibot,
     ]);
-    expect(filterItems([letibot], 'stroppy/', undefined, undefined, localize)).toEqual([]);
+    expect(filterItems([letibot], 'stroppy/', undefined, localize)).toEqual([]);
   });
 
   it('still finds a model by its own id', () => {
-    expect(filterItems([letibot], 'notes@box2', undefined, undefined, localize, projects)).toEqual([
+    expect(filterItems([letibot], 'notes@box2', undefined, localize, projects)).toEqual([
       letibot,
     ]);
   });

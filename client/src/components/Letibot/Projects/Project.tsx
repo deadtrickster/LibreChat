@@ -12,7 +12,11 @@ import { useLetibotProjectQuery } from '~/data-provider/Letibot/projects';
 import type { LetibotProject, LetibotProjectRoom } from '~/data-provider/Letibot/projects';
 import type { LetibotSeat as WhoSeat } from '~/data-provider/Letibot/rooms';
 import { SessionRow } from '../Sessions';
-import { TodoRow } from '../Boards/Seat';
+import BoardRow from '../Boards/BoardRow';
+import type { BoardLinks } from '../Boards/BoardRow';
+
+/* The project page draws a board's rows read-only for links: a chip there leads nowhere. */
+const NO_LINKS: BoardLinks = { open: () => undefined, reachable: () => false };
 import { useOpenBoard } from '../Rooms/Marks';
 import { letibotOpenRoomAtom } from '../Rooms/state';
 import { roomName, roomUnread, unreadBadge } from '../Rooms/model';
@@ -267,11 +271,13 @@ export default function ProjectView({
                     </p>
                     <ul>
                       {board.rows.map((todo, index) => (
-                        <TodoRow
+                        <BoardRow
                           key={`${todo.content}-${index}`}
                           endpoint={endpoint}
                           seatId={board.seat}
-                          todo={todo}
+                          row={todo}
+                          now={Date.now()}
+                          links={NO_LINKS}
                         />
                       ))}
                     </ul>

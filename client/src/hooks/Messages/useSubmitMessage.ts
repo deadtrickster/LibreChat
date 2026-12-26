@@ -26,9 +26,10 @@ import type { TMessage, TReasoningOverride } from 'librechat-data-provider';
 import { useChatContext, useChatFormContext, useAddedChatContext } from '~/Providers';
 import { refusedTurn } from '~/hooks/Messages/turnRefusal';
 import { useGetLatestMessage } from '~/hooks/Messages/useLatestMessage';
+import { notifyDraftSubmission } from '~/utils/drafts';
 import { repliesModeOf } from '~/hooks/Collab/settings';
 import { useAuthContext } from '~/hooks/AuthContext';
-import { mainTextareaId } from '~/common';
+import { composerTextareaId } from '~/common';
 import { talk as talkToAssistant } from '~/data-provider/Assistant';
 import useAssistantChat from '~/components/Assistant/useAssistantChat';
 import store from '~/store';
@@ -338,6 +339,7 @@ export default function useSubmitMessage() {
       ask,
       user,
       files,
+      index,
       methods,
       members,
       contacts,

@@ -23,6 +23,8 @@ import LoginLayout from './Layouts/Login';
 import dashboardRoutes from './Dashboard';
 import WithRum from '~/lib/rum/WithRum';
 import ShareEntry from './ShareEntry';
+import Moved from './Moved';
+import Home from './Home';
 
 const AuthLayout = () => (
   <AuthContextProvider>
@@ -94,6 +96,26 @@ const loadResponseReview = () =>
     Component: m.default,
   }));
 
+/** Where a provider returns after an install; nothing of it is needed until someone connects. */
+const loadEventsConnect = () =>
+  importWithRecovery(() => import('./EventsConnect')).then((m) => ({ Component: m.default }));
+
+/** Everything that runs an agent unattended: schedules and event subscriptions together. */
+const loadAutomations = () =>
+  importWithRecovery(() => import('./Automations')).then((m) => ({ Component: m.default }));
+const loadEventsRedirect = () =>
+  importWithRecovery(() => import('./Automations')).then((m) => ({
+    Component: m.EventsRedirect,
+  }));
+
+const loadArtifact = () =>
+  importWithRecovery(() => import('./Artifact')).then((m) => ({ Component: m.default }));
+
+const loadLibrary = () =>
+  importWithRecovery(() => import('~/components/Exhibit/library/Gate')).then((m) => ({
+    Component: m.default,
+  }));
+
 const loadContacts = () =>
   importWithRecovery(() => import('~/components/Social/ContactsView')).then((m) => ({
     Component: m.default,
@@ -110,8 +132,27 @@ const loadRoot = () =>
 const loadChatRoute = () =>
   importWithRecovery(() => import('./ChatRoute')).then((m) => ({ Component: m.default }));
 
+/** Chooses between Marketplace v2 and the v1 page by the startup flag, so every
+ *  `/workspace/marketplace` address has one owner. */
 const loadMarketplace = () =>
   importWithRecovery(() => import('./MarketplaceV2')).then((m) => ({ Component: m.default }));
+
+/** Sign-in by code: the TV's page and the phone's confirm page, outside the signed-in shell. */
+const loadDeviceLogin = () =>
+  importWithRecovery(() => import('~/components/Auth/DeviceLogin')).then((m) => ({
+    Component: m.DeviceLoginScreen,
+  }));
+
+const loadActivate = () =>
+  importWithRecovery(() => import('~/components/Auth/DeviceLogin')).then((m) => ({
+    Component: m.ActivateScreen,
+  }));
+
+/** The quick voice sheet the Android app opens over other apps; no sidebar, no chat shell. */
+const loadVoiceSheet = () =>
+  importWithRecovery(() => import('~/components/Assistant/VoiceSheet')).then((m) => ({
+    Component: m.default,
+  }));
 
 /** The living-room TV screen: its own sign-in by code, so it sits outside `AuthLayout`. */
 const loadTv = () =>
@@ -163,6 +204,33 @@ export const router = createBrowserRouter(
     {
       path: 'channels/link',
       element: <ChannelLinkRoute />,
+      errorElement: <RouteErrorBoundary />,
+    },
+    {
+      path: 'channels/link/result',
+      lazy: () =>
+        importWithRecovery(() => import('./ChannelLinkResult')).then((m) => ({
+          Component: m.default,
+        })),
+      errorElement: <RouteErrorBoundary />,
+    },
+    {
+      /** A public link of an artifact. Outside sign-in, like a shared chat. */
+      path: 'share/artifact/:linkId',
+      lazy: () =>
+        importWithRecovery(() => import('~/components/Exhibit/public/Page')).then((m) => ({
+          Component: m.default,
+        })),
+      errorElement: <RouteErrorBoundary />,
+    },
+    {
+      path: 'device-login',
+      lazy: loadDeviceLogin,
+      errorElement: <RouteErrorBoundary />,
+    },
+    {
+      path: 'activate',
+      lazy: loadActivate,
       errorElement: <RouteErrorBoundary />,
     },
     {

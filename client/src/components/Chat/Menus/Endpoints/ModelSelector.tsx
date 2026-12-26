@@ -1,13 +1,8 @@
-import React, { useEffect, useMemo, useCallback } from 'react';
-import { Skeleton, TooltipAnchor, useMediaQuery } from '@librechat/client';
-import { useQueryClient } from '@tanstack/react-query';
+import React, { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useParams } from 'react-router-dom';
-import {
-  LETIBOT_ENDPOINT,
-  QueryKeys,
-  isAgentsEndpoint,
-  isAssistantsEndpoint,
-} from 'librechat-data-provider';
+import { useIsFetching, useQueryClient } from '@tanstack/react-query';
+import { Skeleton, TooltipAnchor, useMediaQuery } from '@librechat/client';
+import { Constants, LETIBOT_ENDPOINT, QueryKeys, isAgentsEndpoint } from 'librechat-data-provider';
 import type { ModelSelectorProps } from '~/common';
 import {
   renderModelSpecs,
@@ -15,13 +10,15 @@ import {
   renderSearchResults,
   renderCustomGroups,
 } from './components';
-import { projectHandle, sessionTitle } from '~/data-provider/Letibot/projects';
+import { ModelSelectorChatProvider, useModelSelectorChatContext } from './ModelSelectorChatContext';
+import { isModelSelectorResolving, readTriggerWidth, writeTriggerWidth } from './bounds';
 import { ModelSelectorProvider, useModelSelectorContext } from './ModelSelectorContext';
 import { useShortcutAriaKey, useShortcutHint } from '~/hooks/useKeyboardShortcuts';
-import { ModelSelectorChatProvider, useModelSelectorChatContext } from './ModelSelectorChatContext';
+import { useGetEndpointsQuery, useGetStartupConfig, refreshEndpointModels } from '~/data-provider';
+import { projectHandle, sessionTitle } from '~/data-provider/Letibot/projects';
 import { getSelectedIcon, getDisplayValue } from './utils';
 import { activateCatalog } from '~/hooks/useCatalogWarmup';
-import { refreshEndpointModels } from '~/data-provider';
+import { useLocale } from '~/Providers/LocaleContext';
 import { CustomMenu as Menu } from './CustomMenu';
 import { isModelSelectorShown } from './shown';
 import DialogManager from './DialogManager';
@@ -57,6 +54,7 @@ export function ModelSelectorContent({
   resolving?: boolean;
 } = {}) {
   const localize = useLocalize();
+  const lang = useLocale();
   const queryClient = useQueryClient();
   const modelSelectorAriaKey = useShortcutAriaKey('openModelSelector');
   const buttonRef = useRef<HTMLButtonElement>(null);
@@ -99,11 +97,7 @@ export function ModelSelectorContent({
    * or removed upstream), so opening the selector or returning to the window asks again.
    */
   const refreshModels = useCallback(() => {
-    if (
-      !selectedEndpoint ||
-      isAgentsEndpoint(selectedEndpoint) ||
-      isAssistantsEndpoint(selectedEndpoint)
-    ) {
+    if (!selectedEndpoint || isAgentsEndpoint(selectedEndpoint)) {
       return;
     }
     void refreshEndpointModels(queryClient, selectedEndpoint);
@@ -141,6 +135,10 @@ export function ModelSelectorContent({
   /** The placeholder is the session's own word on a letibot chat: "Session", not "Select a model". */
   let displayValue =
     selectedDisplayValue === localize('com_ui_select_model') ? selectorLabel : selectedDisplayValue;
+  /* Before the chat's conversation is set the picker has nothing to name yet: a placeholder bar,
+     not a "Select a model" that turns into the model a moment later. */
+  const { endpoint: chatEndpoint } = useModelSelectorChatContext();
+  const loading = chatEndpoint == null && !selectedValues.endpoint && !selectedValues.modelSpec;
   if (
     letibotProjects != null &&
     selectedValues.model &&
@@ -154,47 +152,100 @@ export function ModelSelectorContent({
   const narrow = useMediaQuery('(max-width: 767px)');
   const { conversationId: routeId } = useParams();
   /* A new chat's landing already shows the model's mark; a phone header has one already. */
-  const hideIcon = narrow || routeId == null || routeId === 'new';
+  const hideIcon = !field && (narrow || routeId == null || routeId === 'new');
   const fullValue = displayValue;
-  if (narrow && letibotProjects != null && selectedEndpoint === letibotProjects.endpoint) {
+  if (
+    !field &&
+    narrow &&
+    letibotProjects != null &&
+    selectedEndpoint === letibotProjects.endpoint
+  ) {
     displayValue = sessionTitle(displayValue);
   }
 
-  const trigger = (
-    <TooltipAnchor
-      aria-label={selectorLabel}
-      description={modelSelectorHint}
-      render={
-        <button
-          data-testid="model-selector-button"
-          aria-keyshortcuts={modelSelectorAriaKey}
-          className="letibot-ident border-border-light bg-presentation text-text-primary hover:bg-surface-active-alt rounded-theme-control flex h-9 max-w-full items-center gap-2 border px-3 py-2 text-sm max-lg:h-10"
-          aria-label={selectorLabel}
-          aria-busy={loading || undefined}
-        >
+  const showSkeleton = !field && (resolving || loading);
+  const hasSelection = Boolean(selectedValues.endpoint || selectedValues.modelSpec);
+
+  useLayoutEffect(() => {
+    if (field || resolving || !hasSelection) {
+      return;
+    }
+    const width = buttonRef.current?.getBoundingClientRect().width;
+    if (width != null && width > 0) {
+      writeTriggerWidth(width);
+      setCachedWidth(readTriggerWidth());
+    }
+  }, [field, resolving, hasSelection, displayValue, selectedIcon]);
+
+  /** The open popover takes its name from the trigger, which it finds by id. */
+  const triggerId = useId();
+  /** Label first, then the value shown in the trigger, so it reads "Model, gpt-4o". */
+  const valueId = field ? `${field.id}-value` : undefined;
+  const labelledBy = field?.labelledBy ? `${field.labelledBy} ${valueId}` : undefined;
+  /** Starts with the text on the button, so it can be found by voice and says what is active. */
+  const label =
+    showSkeleton || !displayValue || displayValue === selectorLabel
+      ? selectorLabel
+      : `${fullValue}, ${selectorLabel}`;
+  const button = (
+    <button
+      ref={buttonRef}
+      id={field?.id ?? triggerId}
+      type={field ? 'button' : undefined}
+      data-testid={field ? 'model-field-button' : 'model-selector-button'}
+      aria-busy={showSkeleton || undefined}
+      aria-keyshortcuts={field ? undefined : modelSelectorAriaKey}
+      aria-describedby={field?.describedBy}
+      className={cn(
+        'border-border-light bg-presentation text-text-primary hover:bg-surface-active-alt rounded-theme-control flex h-9 w-full max-w-full items-center gap-2 border px-3 py-2 text-sm',
+        !field && 'letibot-ident justify-start max-lg:h-10',
+      )}
+      aria-labelledby={labelledBy}
+      aria-label={labelledBy ? undefined : label}
+    >
+      {showSkeleton ? (
+        <>
+          <Skeleton
+            aria-hidden="true"
+            data-testid="model-selector-skeleton"
+            className="size-5 shrink-0 rounded-full"
+          />
+          <Skeleton
+            aria-hidden="true"
+            data-testid="model-selector-loading"
+            className="h-4 w-11 min-w-0 flex-1 rounded-sm"
+          />
+          <span className="sr-only">{selectorLabel}</span>
+        </>
+      ) : (
+        <>
           {/* One mark per screen: the chip's width goes to the model's name. */}
           {!hideIcon && selectedIcon && React.isValidElement(selectedIcon) && (
-            <div className="flex shrink-0 items-center justify-center overflow-hidden">
+            <div
+              aria-hidden="true"
+              className="flex size-5 shrink-0 items-center justify-center overflow-hidden"
+            >
               {selectedIcon}
             </div>
           )}
-          {loading ? (
-            <Skeleton
-              data-testid="model-selector-loading"
-              aria-hidden="true"
-              className="h-3.5 w-20 shrink-0 rounded"
-            />
-          ) : (
-            <span
-              className="truncate text-start"
-              title={fullValue !== displayValue ? fullValue : undefined}
-            >
-              {displayValue}
-            </span>
-          )}
-        </button>
-      }
-    />
+          <span
+            id={valueId}
+            dir="auto"
+            className="min-w-0 truncate text-start"
+            title={fullValue !== displayValue ? fullValue : undefined}
+          >
+            {displayValue}
+          </span>
+        </>
+      )}
+    </button>
+  );
+  /** A form field is named by the label beside it, so a hint over it would only repeat
+   *  that label; the chat header has no label and keeps the hint and its shortcut. */
+  const trigger = field ? (
+    button
+  ) : (
+    <TooltipAnchor aria-label={label} description={modelSelectorHint} render={button} />
   );
 
   return (
@@ -207,6 +258,8 @@ export function ModelSelectorContent({
       )}
     >
       <Menu
+        className="justify-start"
+        popoverClassName={field?.popoverClassName}
         onOpenChange={(open) => {
           activateSelectorCatalogs(open);
           if (open) {
