@@ -78,12 +78,7 @@ export function fallbackTitleFromText(text: unknown): string {
  * own words. The title policy (filters) is already applied.
  */
 export async function generateAgentTitle(
-  deps: {
-    logger: Logger;
-    env?: TitleEnvironment;
-    /** Name an untitled chat by its first prompt (the chat); off, a caller keeps its own. */
-    firstPromptFallback?: boolean;
-  },
+  deps: { logger: Logger; env?: TitleEnvironment },
   req: TitleRequest,
   { text, client, immediate = false, signal }: TitleGeneration,
 ): Promise<string | undefined> {
@@ -106,13 +101,12 @@ export async function generateAgentTitle(
     candidate
       ? (resolveConversationTitle({ filters: req.config?.filters, candidate }) ?? undefined)
       : undefined;
-  const fallbacks = deps.firstPromptFallback !== false;
   if (client.options?.titleConvo === false) {
-    return fallbacks ? policy(fallbackTitleFromText(text)) : undefined;
+    return policy(fallbackTitleFromText(text));
   }
   /* A message with too little to name is named by its own words: asked anyway, the titler
    * echoes its instructions. */
-  const ownWords = fallbacks && isLowContentMessage(text) ? firstWordsTitle(text) : '';
+  const ownWords = isLowContentMessage(text) ? firstWordsTitle(text) : '';
   if (ownWords !== '') {
     return policy(ownWords);
   }
@@ -133,8 +127,7 @@ export async function generateAgentTitle(
     /* A title that echoes the titler's instructions is replaced by the message's own words; no
      * title at all falls back to the first prompt. */
     const candidate =
-      (generated ? guardGeneratedTitle(text, generated) : '') ||
-      (fallbacks ? fallbackTitleFromText(text) : '');
+      (generated ? guardGeneratedTitle(text, generated) : '') || fallbackTitleFromText(text);
     if (!candidate) {
       deps.logger.debug('[generateTitle] No title generated');
       return undefined;
@@ -142,7 +135,7 @@ export async function generateAgentTitle(
     return policy(candidate);
   } catch (error) {
     deps.logger.error('[generateTitle] Title call failed', getSafeErrorMetadata(error));
-    return signal?.aborted || !fallbacks ? undefined : policy(fallbackTitleFromText(text));
+    return signal?.aborted ? undefined : policy(fallbackTitleFromText(text));
   } finally {
     signal?.removeEventListener('abort', abort);
     abort();

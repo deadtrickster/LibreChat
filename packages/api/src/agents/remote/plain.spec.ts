@@ -1680,6 +1680,8 @@ describe('the files that a stored Responses run made', () => {
 
 describe('the title of a conversation that a Responses run starts', () => {
   const NAMED = 'A Friendly Greeting';
+  /** Enough words for the title model to be asked; a greeting is named by its own words. */
+  const PROMPT = 'Say hello to the whole team';
   const titled = (settings: object = {}, timeouts?: object) =>
     ({
       endpoints: {
@@ -1741,7 +1743,7 @@ describe('the title of a conversation that a Responses run starts', () => {
   async function ask(config: AppConfig, payload: object = {}) {
     const { body } = await request(createApp(config))
       .post('/responses')
-      .send({ model: 'agent_plain', input: 'Hi there', store: true, ...payload })
+      .send({ model: 'agent_plain', input: PROMPT, store: true, ...payload })
       .expect(200);
     await settled;
     await Promise.all(attempts);
@@ -1782,22 +1784,35 @@ describe('the title of a conversation that a Responses run starts', () => {
     expect(next.title).toBe('My own name');
   });
 
-  it('is the name of the agent when titles are off', async () => {
-    expect((await ask(titled({ titleConvo: false }))).title).toBe('Plain');
-    expect(shown).toEqual([]);
+  it('is the first prompt when titles are off, with no title model call', async () => {
+    const before = asked.length;
+    expect((await ask(titled({ titleConvo: false }))).title).toBe(PROMPT);
+    expect(asked.slice(before).map(({ name }) => name)).not.toContain(TITLE_MODEL);
     expect(await charges()).toEqual([]);
   });
 
-  it.each(['refuse', 'hang'] as const)(
-    'is the name of the agent when the title model fails (%s)',
-    async (kind) => {
-      naming = kind;
-      const answer = await ask(titled({}, { titleMs: 300 }));
-      expect(answer.body.status).toBe('completed');
-      expect(shown).toEqual(['New Chat']);
-      expect(answer.title).toBe('Plain');
-    },
-  );
+  it('is the words of a greeting, with no title model call', async () => {
+    const before = asked.length;
+    expect((await ask(titled(), { input: 'Hi there' })).title).toBe('Hi there');
+    expect(asked.slice(before).map(({ name }) => name)).not.toContain(TITLE_MODEL);
+    expect(await charges()).toEqual([]);
+  });
+
+  it('is the first prompt when the title model refuses', async () => {
+    naming = 'refuse';
+    const answer = await ask(titled({}, { titleMs: 300 }));
+    expect(answer.body.status).toBe('completed');
+    expect(shown).toEqual(['New Chat']);
+    expect(answer.title).toBe(PROMPT);
+  });
+
+  it('is the name of the agent when the title model misses its deadline', async () => {
+    naming = 'hang';
+    const answer = await ask(titled({}, { titleMs: 300 }));
+    expect(answer.body.status).toBe('completed');
+    expect(shown).toEqual(['New Chat']);
+    expect(answer.title).toBe('Plain');
+  });
 
   it('is not generated for a response that is not stored', async () => {
     const before = await mongoose.models.Conversation.countDocuments({});

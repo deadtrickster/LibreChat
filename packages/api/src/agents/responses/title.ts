@@ -80,18 +80,22 @@ export function prepareResponseTitle(
   const text = firstUserText(messages);
   const request = req as TitleRequest;
   if (!userId || !text || isTemporaryTurn(req)) return;
+  /* As in the chat: an endpoint with titles off, or with no title model, names the conversation
+   * by its first prompt rather than leaving the agent's name. */
+  if (!allowsAgentTitle(request, env, true)) return;
+  let titleConvo = true;
   try {
-    const { config } = resolveTitleSource(agent.endpoint ?? '', req.config);
-    if (!allowsAgentTitle(request, env, config.titleConvo)) return;
+    titleConvo = resolveTitleSource(agent.endpoint ?? '', req.config).config.titleConvo !== false;
   } catch (error) {
     logger.warn('[Responses API] No title model for the agent', getSafeErrorMetadata(error));
-    return;
+    titleConvo = false;
   }
 
   const createClient = (
     run: Pick<Run<IState>, 'generateTitle'>,
     response: Response,
   ): TitleClient => ({
+    options: { titleConvo },
     titleConvo: async ({ abortController }) => {
       const remote = resolveA2ATitle({ agent, req }, text);
       if (remote) return remote.title;
@@ -127,8 +131,7 @@ export function prepareResponseTitle(
       if (started) return;
       started = true;
       const generate = async (signal: AbortSignal) =>
-        /* An API run keeps its own fallback, the agent's name. */
-        (await generateAgentTitle({ logger, env, firstPromptFallback: false }, request, {
+        (await generateAgentTitle({ logger, env }, request, {
           text,
           signal,
           client: createClient(run, response),

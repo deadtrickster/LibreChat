@@ -226,7 +226,7 @@ describe('a custom endpoint', () => {
     expect(JSON.stringify(config.endpoints)).not.toContain('GATEWAY_KEY');
   });
 
-  it('leaves the turn its stored memories, and the chat without a title', async () => {
+  it('leaves the turn its stored memories, and names the chat by its first prompt', async () => {
     const { config } = await serve([layer(stored())]);
     const initialize = () => initializeCustom(params(config, 'Gateway', 'llama3'));
     const getFormattedMemories = jest
@@ -243,15 +243,11 @@ describe('a custom endpoint', () => {
     });
     await expect(
       generateAgentTitle(
-        {
-          logger: { ...logger, debug: jest.fn(), error } as never,
-          env: {},
-          firstPromptFallback: false,
-        },
+        { logger: { ...logger, debug: jest.fn(), error } as never, env: {} },
         { user: { id: 'user-1' }, body: {}, config } as never,
-        { text: 'hi', client: { titleConvo } as never },
+        { text: 'Plan the garden beds for spring', client: { titleConvo } as never },
       ),
-    ).resolves.toBeUndefined();
+    ).resolves.toBe('Plan the garden beds for spring');
     expect(titleConvo).toHaveBeenCalledTimes(1);
     expect(error).toHaveBeenCalledTimes(1);
     expect(requests).toEqual([]);
