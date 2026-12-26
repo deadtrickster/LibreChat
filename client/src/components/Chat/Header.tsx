@@ -201,8 +201,9 @@ function Header({
   });
 
   /** The session rail replaces the popover unless the deployment turned it off. Until the
-   *  config answers, neither is drawn, so a deployment without the rail never shows its control. */
-  const sessionRail = startupConfig != null && interfaceConfig.sessionRail !== false;
+   *  config answers, neither is drawn. A letibot chat keeps its own session drawer chip instead. */
+  const sessionRail =
+    startupConfig != null && interfaceConfig.sessionRail !== false && endpoint !== LETIBOT_ENDPOINT;
 
   /** The Slack thread this chat came from; the context can still hold the previous chat. */
   const slack =

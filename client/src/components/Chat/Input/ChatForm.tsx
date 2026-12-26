@@ -96,6 +96,7 @@ import useHandsFree from '~/hooks/Input/useHandsFree';
 import { lazyWithRecovery } from '~/lib/assets/lazy';
 import PlaygroundChip from '../Playground/Bar';
 import LetibotStatusBar from '~/components/Letibot/StatusBar';
+import { isLetibotChat } from '~/components/Letibot/Verbs';
 import MessageColumn from '~/components/Letibot/MessageColumn';
 import OfflineNotice from './OfflineNotice';
 import { useLetibotFollow } from '~/hooks/Letibot/useLetibotFollow';
@@ -452,7 +453,8 @@ const ChatForm = memo(function ChatForm({
     !isNewConversation &&
     (conversationId === routeId ||
       ((routeId == null || routeId === Constants.NEW_CONVO) && conversationId === slot?.id)) &&
-    startupConfig?.interface?.sessionRail !== false;
+    startupConfig?.interface?.sessionRail !== false &&
+    !isLetibotChat(conversation?.endpoint);
   const composerWorkspace = !workspaceInSession && codeWorkspace.visible;
   const WorkspaceLayer = slot?.sheet ? DialogLayer : Fragment;
 
