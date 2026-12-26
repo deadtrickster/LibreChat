@@ -16,7 +16,7 @@ jest.mock('../useSidebarToggle', () => ({
 
 const Panel = () => null;
 const chats: NavLink = {
-  title: 'com_ui_chat_history',
+  title: 'com_ui_chats',
   icon: MessagesSquare,
   id: DEFAULT_PANEL,
   Component: Panel,

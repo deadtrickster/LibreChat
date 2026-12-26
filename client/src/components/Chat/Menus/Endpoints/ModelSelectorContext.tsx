@@ -173,7 +173,12 @@ export function ModelSelectorProvider({ children, startupConfig }: ModelSelector
   });
   useSelectorEffects({
     agentsMap,
-    conversation: conversationForSelector({ endpoint, model, spec, agent_id }),
+    conversation: conversationForSelector({
+      endpoint: endpoint as t.EModelEndpoint | null | undefined,
+      model,
+      spec,
+      agent_id,
+    }),
     setSelectedValues,
   });
 
@@ -233,7 +238,7 @@ export function ModelSelectorProvider({ children, startupConfig }: ModelSelector
         return false;
       }
       announcePolite({
-        message: localize('com_endpoint_unavailable_pick_other', { 0: endpoint.label }),
+        message: localize('com_endpoint_unavailable_pick_another', { 0: endpoint.label }),
         isStatus: true,
       });
       return true;
@@ -248,8 +253,6 @@ export function ModelSelectorProvider({ children, startupConfig }: ModelSelector
       }
       /** A host that needs a model cannot take an endpoint on its own. */
       if (onSelectModel) {
-        return;
-      }
         return;
       }
       if (!endpoint.hasModels) {

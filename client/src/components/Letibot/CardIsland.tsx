@@ -127,7 +127,8 @@ export function islandTargetOf(
  * card waits.
  */
 export default function LetibotCardIsland() {
-  const { conversations } = useAtomValue(letibotOpenCardsAtom);
+  /* A malformed answer reads as no open cards rather than a crash of the whole shell. */
+  const conversations = useAtomValue(letibotOpenCardsAtom).conversations ?? [];
   const listedModel = useAtomValue(letibotDockModelAtom);
   const navOpen = useRecoilValue(store.sidebarExpanded);
   const isSmallScreen = useDrawerViewport();

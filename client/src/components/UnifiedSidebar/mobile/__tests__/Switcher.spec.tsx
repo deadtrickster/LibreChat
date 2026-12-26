@@ -56,7 +56,7 @@ const renderSwitcher = () =>
 
 const choosePrompts = async () => {
   fireEvent.click(screen.getByTestId('panel-switcher-button'));
-  fireEvent.click(await screen.findByRole('menuitemcheckbox', { name: 'com_ui_prompts' }));
+  fireEvent.click(await screen.findByRole('menuitemradio', { name: 'com_ui_prompts' }));
   await screen.findByRole('dialog');
 };
 

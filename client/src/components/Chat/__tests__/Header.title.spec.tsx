@@ -23,6 +23,8 @@ jest.mock('~/hooks', () => ({ useHasAccess: () => false }));
 jest.mock('~/Providers', () => ({
   useChatContext: () => ({ conversation: mockConversation.current }),
 }));
+jest.mock('../Handoff/action', () => ({ useHandoffAction: () => undefined }));
+jest.mock('~/hooks/AuthContext', () => ({ useAuthContext: () => ({ user: undefined }) }));
 jest.mock('~/hooks/Nav/useDrawerViewport', () => () => mockSmallScreen.current);
 jest.mock('~/store', () => ({
   __esModule: true,

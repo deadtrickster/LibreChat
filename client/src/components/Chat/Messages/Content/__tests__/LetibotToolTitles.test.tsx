@@ -24,6 +24,7 @@ jest.mock('~/hooks', () => ({
 /** The catalog is empty here: no servers, no advertised titles. */
 jest.mock('~/hooks/MCP', () => ({
   useMCPIconMap: () => new Map(),
+  useMCPTitleMap: () => new Map(),
   useMCPAppFrame: jest.requireActual('~/hooks/MCP/useMCPAppFrame').useMCPAppFrame,
   useMCPServerNames: () => [],
 }));

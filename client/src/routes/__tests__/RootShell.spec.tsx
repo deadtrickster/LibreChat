@@ -390,7 +390,9 @@ describe('Root shell integration (real UnifiedSidebar and Banner)', () => {
 
     const banner = await screen.findByTestId('site-banner');
     const appPane = screen.getByTestId('app-pane');
-    const shell = banner.parentElement;
+    /* The banners share one measured wrapper (it sets --app-banners-h) inside the shell. */
+    const shell = banner.parentElement?.parentElement;
+    expect(banner.parentElement).toHaveClass('shrink-0');
     expect(shell).toHaveClass('flex', 'h-dvh', 'flex-col');
     expect(appPane.parentElement).toHaveClass('min-h-0', 'flex-1', 'overflow-hidden');
     expect(screen.getByRole('link', { name: 'Status details' })).toBeInTheDocument();

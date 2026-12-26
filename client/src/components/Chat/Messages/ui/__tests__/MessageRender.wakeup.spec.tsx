@@ -55,6 +55,11 @@ jest.mock('@librechat/chat/dist/components/messages/MessageBody.cjs', () => ({
   ...jest.requireActual('@librechat/chat/dist/components/messages/MessageBody.cjs'),
   renderMessageBody: () => <div data-testid="message-content" />,
 }));
+/* The app host draws message bodies through letibot's MessageContent. */
+jest.mock('~/components/Chat/Messages/Content/MessageContent', () => ({
+  __esModule: true,
+  default: () => <div data-testid="message-content" />,
+}));
 jest.mock('@librechat/chat/components', () => ({
   ...jest.requireActual('@librechat/chat/components'),
   HoverButtons: () => null,

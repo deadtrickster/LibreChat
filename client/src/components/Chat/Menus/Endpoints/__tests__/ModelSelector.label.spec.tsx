@@ -25,6 +25,9 @@ jest.mock('~/hooks/useCatalogWarmup', () => ({
 jest.mock('~/data-provider', () => ({
   refreshEndpointModels: jest.requireActual('~/data-provider/Endpoints/refreshModels')
     .refreshEndpointModels,
+  /* Settled queries: the selector waits on neither. */
+  useGetStartupConfig: () => ({ data: undefined, isLoading: mockStartupLoading, failureCount: 0 }),
+  useGetEndpointsQuery: () => ({ data: undefined, isLoading: false, failureCount: 0 }),
 }));
 
 jest.mock('../components', () => ({
@@ -74,6 +77,7 @@ jest.mock('../ModelSelectorContext', () => ({
 }));
 
 const mockSelectedValues = { endpoint: '', model: 'notes@host', modelSpec: '' };
+let mockStartupLoading = false;
 
 function renderSelector() {
   const queryClient = new QueryClient({
@@ -92,19 +96,24 @@ describe('ModelSelector label', () => {
     mockSelectedValues.endpoint = '';
     mockSelectedValues.model = 'notes@host';
     mockChat.endpoint = 'openAI';
+    mockStartupLoading = false;
   });
 
-  it('draws a placeholder bar, not "Select a model", before the chat has a conversation', () => {
+  it('draws a placeholder bar, not "Select a model", while the startup config loads', () => {
     mockChat.endpoint = null;
     mockSelectedValues.model = '';
+    mockStartupLoading = true;
     renderSelector();
     const button = screen.getByTestId('model-selector-button');
     expect(screen.getByTestId('model-selector-loading')).toBeInTheDocument();
-    expect(button).not.toHaveTextContent('com_ui_select_model');
+    /* The skeleton keeps the label for screen readers only. */
+    expect(button.querySelector('.sr-only')).toHaveTextContent('com_ui_select_model');
+    expect(button.textContent).toBe('com_ui_select_model');
     expect(button).toHaveAttribute('aria-busy', 'true');
   });
 
   it('names the conversation model while the selector list has neither its endpoint nor its model', () => {
+    mockSelectedValues.endpoint = 'openAI';
     renderSelector();
     expect(screen.getByTestId('model-selector-button')).toHaveTextContent('notes@host');
   });
@@ -116,12 +125,14 @@ describe('ModelSelector label', () => {
   });
 
   it("names a letibot chat's picker Session, and the seat it picks", () => {
+    mockChat.endpoint = 'letibot';
     mockSelectedValues.endpoint = 'letibot';
     mockSelectedValues.model = 'artifacts@box1';
     renderSelector();
     const button = screen.getByTestId('model-selector-button');
     expect(button).toHaveTextContent('artifacts@box1');
-    expect(button).toHaveAttribute('aria-label', 'com_ui_letibot_session');
+    /* The trigger's name carries its value before the picker's word. */
+    expect(button).toHaveAttribute('aria-label', 'artifacts@box1, com_ui_letibot_session');
   });
 
   it('says Session, not Select a model, while a letibot chat has no seat yet', () => {

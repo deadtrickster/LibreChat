@@ -90,8 +90,10 @@ jest.mock('../VirtualizedModelList', () => {
 /* The spec row is the unsearched list's own component; its pin is tested there. */
 jest.mock('../ModelSpecItem', () => {
   const React = jest.requireActual<typeof import('react')>('react');
+  const { resolveLocalizedString } = jest.requireActual('librechat-data-provider');
+  const { useLocale } = jest.requireActual('~/Providers/LocaleContext');
   return {
-    ModelSpecItem: ({
+    ModelSpecItem: function ModelSpecItem({
       spec,
       posInSet,
       setSize,
@@ -99,8 +101,9 @@ jest.mock('../ModelSpecItem', () => {
       spec: TModelSpec;
       posInSet?: number;
       setSize?: number;
-    }) =>
-      React.createElement(
+    }) {
+      const lang = useLocale();
+      return React.createElement(
         'div',
         {
           role: 'menuitem',
@@ -108,8 +111,12 @@ jest.mock('../ModelSpecItem', () => {
           'aria-posinset': posInSet,
           'aria-setsize': setSize,
         },
-        spec.label,
-      ),
+        resolveLocalizedString(spec.label, lang, spec.name),
+        spec.description != null
+          ? React.createElement('span', null, resolveLocalizedString(spec.description, lang, ''))
+          : null,
+      );
+    },
   };
 });
 

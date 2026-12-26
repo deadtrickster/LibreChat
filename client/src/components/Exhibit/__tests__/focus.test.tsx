@@ -6,6 +6,23 @@ import { OGDialog, OGDialogContent, OGDialogTitle, SecretInput } from '@librecha
 import type { ReactNode } from 'react';
 import { useAway } from '../focus';
 
+/* Headless UI closes a dialog whose panel an observer reports at zero size; the app-wide stub
+   reports every node, so these specs use one that reports nothing. */
+const visibleObserver = window.IntersectionObserver;
+beforeAll(() => {
+  window.IntersectionObserver = class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+    takeRecords() {
+      return [];
+    }
+  } as unknown as typeof IntersectionObserver;
+});
+afterAll(() => {
+  window.IntersectionObserver = visibleObserver;
+});
+
 function Artifact() {
   return useAway() ? <div /> : <iframe title="Artifact" tabIndex={0} />;
 }

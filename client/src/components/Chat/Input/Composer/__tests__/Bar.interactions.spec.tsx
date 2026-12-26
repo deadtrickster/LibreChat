@@ -107,6 +107,8 @@ describe('Bar tool chip order', () => {
     hold: jest.fn(),
     abandon: jest.fn(),
     spokenTurns: 0,
+    finish: jest.fn(),
+    micError: null,
   };
 
   let offsetWidthDescriptor: PropertyDescriptor | undefined;

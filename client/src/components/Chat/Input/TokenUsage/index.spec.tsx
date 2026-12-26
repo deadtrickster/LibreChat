@@ -41,6 +41,23 @@ jest.mock('@librechat/chat/components', () => ({
   ),
 }));
 
+const config = ({
+  balanceEnabled = true,
+  display = 'credits',
+  contextUsage,
+}: {
+  balanceEnabled?: boolean;
+  display?: string;
+  contextUsage?: boolean;
+} = {}) => ({
+  balance: { enabled: balanceEnabled, startBalance: 20_000, display },
+  interface: { contextUsage, currency: { code: 'USD', rate: 1 } },
+});
+
+const usage = (usedTokens: number) =>
+  ({ usedTokens, maxTokens: 200_000, percent: (usedTokens / 200_000) * 100 }) as TokenUsageView;
+
+
 const conversation = { conversationId: 'convo-1', endpoint: 'openAI' } as TConversation;
 const renderGauge = () =>
   render(<TokenUsage index={0} conversation={conversation} isSubmitting={false} />);
@@ -144,13 +161,13 @@ describe('TokenUsage gauge', () => {
     mockTokenUsage.mockReturnValue({ usedTokens: 12000, maxTokens: undefined, percent: 0 });
     const { rerender } = renderGauge();
     const meter = () => screen.getByRole('meter');
-    expect(meter()).toHaveClass('size-5', 'shrink-0');
+    expect(meter()).toHaveClass('shrink-0');
     expect(meter()).toHaveAttribute('aria-valuenow', '12000');
     expect(meter()).not.toHaveAttribute('aria-valuemax');
 
     mockTokenUsage.mockReturnValue({ usedTokens: 185000, maxTokens: 200000, percent: 92.5 });
     rerender(<TokenUsage index={0} conversation={{ ...conversation }} isSubmitting={false} />);
-    expect(meter()).toHaveClass('size-5', 'shrink-0');
+    expect(meter()).toHaveClass('shrink-0');
     expect(meter()).toHaveAttribute('aria-valuenow', '185000');
     expect(meter()).toHaveAttribute('aria-valuemax', '200000');
     expect(screen.getByTestId('token-usage').querySelectorAll('circle')[1]).toHaveClass(

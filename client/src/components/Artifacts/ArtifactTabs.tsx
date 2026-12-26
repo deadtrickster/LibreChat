@@ -31,7 +31,7 @@ interface ArtifactTabsProps {
  * code tab where the panel's own editor save writes it back into the message.
  */
 function DrawioArtifactTabs({ artifact, isSharedConvo }: Omit<ArtifactTabsProps, 'previewRef'>) {
-  const editedCode = useArtifactCode(artifact.id);
+  const editedCode = useArtifactCode(artifact);
   const monacoRef = useRef<editor.IStandaloneCodeEditor | null>(null);
   const content = editedCode ?? artifact.content ?? '';
   const isReadOnly = isSharedConvo === true || artifact.index == null;
@@ -76,7 +76,7 @@ const MAX_CONTAINER_ID = 200;
  */
 function TextArtifactTabs({ artifact, isSharedConvo }: Omit<ArtifactTabsProps, 'previewRef'>) {
   const localize = useLocalize();
-  const editedCode = useArtifactCode(artifact.id);
+  const editedCode = useArtifactCode(artifact);
   const monacoRef = useRef<editor.IStandaloneCodeEditor | null>(null);
   const { conversationId } = useArtifactsContext();
   const content = editedCode ?? artifact.content ?? '';

@@ -127,6 +127,6 @@ describe('MessageRender: a shared chat’s model-switch row', () => {
     expect(screen.getByTestId('message-body')).toHaveClass('bg-surface-user-message');
     expect(screen.getByTestId('message-content')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'com_ui_edit' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'com_ui_fork_open_menu' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'com_ui_more_options' })).toBeInTheDocument();
   });
 });

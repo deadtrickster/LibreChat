@@ -3,7 +3,7 @@ import { useDrop } from 'react-dnd';
 import { useAtomValue } from 'jotai';
 import { useRecoilValue } from 'recoil';
 import { List, CellMeasurer, CellMeasurerCache } from 'react-virtualized';
-import { Shimmer, Spinner, EmptyState, useRemScale, buttonVariants } from '@librechat/client';
+import { Shimmer, Spinner, EmptyState, useRemScale, buttonVariants, Button } from '@librechat/client';
 import { Archive, ChevronDown, MessageSquareDashed, MessageSquareOff, SearchX } from 'lucide-react';
 import type { TConversation } from 'librechat-data-provider';
 import type { LucideIcon } from 'lucide-react';

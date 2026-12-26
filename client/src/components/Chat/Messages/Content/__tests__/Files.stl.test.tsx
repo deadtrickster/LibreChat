@@ -9,7 +9,7 @@ import {
   renderAttachmentArtifact,
 } from '../Parts/attachmentHost';
 import { setAppPartRenderers } from '../Parts/slots';
-import Files from '../Files';
+import { MessageFiles as Files } from '@librechat/chat/components';
 
 jest.mock('~/Providers', () => ({
   useFileMapContext: () => ({}),
@@ -51,7 +51,7 @@ describe('Files renders an uploaded STL as the 3D viewer card', () => {
     render(
       <FilesHostProvider host={filesHost}>
         <Files
-          message={message([
+          files={message([
             {
               file_id: 'stl-upload',
               filename: 'bracket.stl',
@@ -66,7 +66,7 @@ describe('Files renders an uploaded STL as the 3D viewer card', () => {
               filepath: '/uploads/notes.txt',
               bytes: 20,
             },
-          ])}
+          ]).files}
         />
       </FilesHostProvider>,
     );

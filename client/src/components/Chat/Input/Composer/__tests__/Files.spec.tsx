@@ -81,6 +81,16 @@ describe('FileGrid', () => {
   });
 
   it('retries the next catalog page and appends its files (@scenario:more)', async () => {
+    /* The shared stub reports every row on screen, which would page in before the click. */
+    const visible = window.IntersectionObserver;
+    window.IntersectionObserver = class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+      takeRecords() {
+        return [];
+      }
+    } as unknown as typeof IntersectionObserver;
     const get = jest
       .spyOn(axios, 'get')
       .mockResolvedValueOnce({
@@ -106,6 +116,7 @@ describe('FileGrid', () => {
       expect(get.mock.calls[0][0]).toMatch(/\/api\/files\/catalog$/);
     } finally {
       get.mockRestore();
+      window.IntersectionObserver = visible;
     }
   });
 

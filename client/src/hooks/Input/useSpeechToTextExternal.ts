@@ -80,7 +80,6 @@ const useSpeechToTextExternal = (
 ) => {
   const localize = useLocalize();
   const { showToast } = useToastContext();
-  const localize = useLocalize();
   const audioStream = useRef<MediaStream | null>(null);
   const animationFrameIdRef = useRef<number | null>(null);
   const audioContextRef = useRef<AudioContext | null>(null);

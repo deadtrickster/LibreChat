@@ -14,7 +14,7 @@ export default function AssistantRow({
   const navigate = useNavigate();
   const { pathname } = useLocation();
   const { me } = useAssistantChat();
-  if (!me) {
+  if (!me?.profile) {
     return null;
   }
   const { conversationId, name } = me.profile;

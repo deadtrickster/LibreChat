@@ -91,9 +91,12 @@ describe('a failed MCP call', () => {
       />,
     );
 
-    const row = screen.getByRole('button', { name: /search_handbook/ });
+    /* The row names the tool by its title (our phrase table), not its raw MCP name. */
+    const row = screen.getByRole('button', { name: /Search Handbook/ });
     expect(row.textContent?.match(/failed/gi)).toHaveLength(1);
-    expect(screen.getByText('Failed: search_handbook')).toBeInTheDocument();
+    expect(
+      screen.getByText("Couldn't use Search Handbook - Down for maintenance", { selector: '[aria-live]' }),
+    ).toBeInTheDocument();
   });
 });
 

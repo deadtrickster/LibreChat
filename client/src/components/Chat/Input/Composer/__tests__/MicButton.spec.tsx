@@ -23,6 +23,12 @@ function dictation(overrides: Partial<Dictation> = {}): Dictation {
     stopToComposer: jest.fn(),
     stopAndSend: jest.fn(),
     finish: jest.fn(),
+    unattended: false,
+    unavailable: null,
+    listen: jest.fn(() => true),
+    hold: jest.fn(),
+    abandon: jest.fn(),
+    spokenTurns: 0,
     ...overrides,
   };
 }

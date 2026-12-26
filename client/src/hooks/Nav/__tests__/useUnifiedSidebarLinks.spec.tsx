@@ -1,3 +1,4 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { renderHook, act } from '@testing-library/react';
 import { MemoryRouter, useLocation } from 'react-router-dom';
 import type { ReactNode } from 'react';
@@ -15,6 +16,7 @@ jest.mock('recoil', () => ({
 }));
 jest.mock('librechat-data-provider/react-query', () => ({
   useUserKeyQuery: () => ({ data: { expiresAt: undefined } }),
+  usePersonasEnabledQuery: () => ({ data: undefined }),
 }));
 let mockAccessStatus: number | null = null;
 jest.mock('~/data-provider', () => ({
@@ -64,8 +66,12 @@ jest.mock('~/components/UnifiedSidebar/ConversationsSection', () => ({
 jest.mock('~/lib/assets/lazy', () => ({ lazyWithRecovery: () => () => null }));
 
 function render(path = '/c/new') {
+  /* Our panels read queries; an idle client keeps them off the network. */
+  const queries = new QueryClient({ defaultOptions: { queries: { enabled: false, retry: false } } });
   const wrapper = ({ children }: { children: ReactNode }) => (
-    <MemoryRouter initialEntries={[path]}>{children}</MemoryRouter>
+    <QueryClientProvider client={queries}>
+      <MemoryRouter initialEntries={[path]}>{children}</MemoryRouter>
+    </QueryClientProvider>
   );
   return renderHook(() => ({ links: useUnifiedSidebarLinks(), location: useLocation() }), {
     wrapper,
@@ -83,7 +89,8 @@ describe('Artifacts sidebar link', () => {
     mockCanUseLibrary = true;
     mockPresentation = kind;
     const { result } = render();
-    const link = result.current.links[2];
+    /* Our artifacts gallery sits beside Chats, so links are found by id. */
+    const link = result.current.links.find((entry) => entry.id === 'artifacts')!;
     expect(link).toMatchObject({ id: 'artifacts', title: 'com_ui_exhibits' });
     expect(link.Component).toBeUndefined();
     act(() => link.onClick?.());
@@ -106,11 +113,12 @@ describe('Projects sidebar link', () => {
     const { result } = render();
     expect(result.current.links.map((link) => link.id)).toEqual([
       'conversations',
+      'artifacts-gallery',
       'projects',
       'agents',
     ]);
-    expect(result.current.links[1].Component).toBeDefined();
-    act(() => result.current.links[1].onClick?.());
+    expect(result.current.links.find((entry) => entry.id === 'projects')!.Component).toBeDefined();
+    act(() => result.current.links.find((entry) => entry.id === 'projects')!.onClick?.());
     expect(result.current.location.pathname).toBe('/c/new');
   });
 
@@ -119,24 +127,25 @@ describe('Projects sidebar link', () => {
     const { result } = render();
     expect(result.current.links.map((link) => link.id)).toEqual([
       'conversations',
+      'artifacts-gallery',
       'projects',
       'agents',
     ]);
-    act(() => result.current.links[1].onClick?.());
+    act(() => result.current.links.find((entry) => entry.id === 'projects')!.onClick?.());
     expect(result.current.location.pathname).toBe('/workspace/projects');
   });
 
   it('returns from a project to the list', () => {
     mockPresentation = 'workspace';
     const { result } = render('/workspace/projects/abc');
-    act(() => result.current.links[1].onClick?.());
+    act(() => result.current.links.find((entry) => entry.id === 'projects')!.onClick?.());
     expect(result.current.location.pathname).toBe('/workspace/projects');
   });
 
   it('is hidden for a role without Chat Projects access', () => {
     mockCanUse = false;
     const { result } = render();
-    expect(result.current.links.map((link) => link.id)).toEqual(['conversations', 'agents']);
+    expect(result.current.links.map((link) => link.id)).toEqual(['conversations', 'artifacts-gallery', 'agents']);
   });
 });
 
