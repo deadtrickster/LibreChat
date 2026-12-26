@@ -183,9 +183,9 @@ async function close(s: Signed) {
   await s.api.dispose();
 }
 
-test.describe.configure({ mode: 'serial' });
-
 test.describe('role defaults and the picker', () => {
+  test.describe.configure({ mode: 'serial' });
+
   test('an adult keeps the stock look, a KID account starts on Bananas', async ({ browser }) => {
     const alex = await signIn(browser, 'alex', 1440, 900, 'light');
     const pip = await signIn(browser, 'pip', 1440, 900, 'light');
