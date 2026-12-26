@@ -106,7 +106,7 @@ export async function signalTick(input: {
   const signal = async (
     kind: SignalKind,
     notice: Omit<SignalNotice, 'kind'>,
-    options: { blocker?: boolean; at?: number } = {},
+    options: { blocker?: boolean; at?: number; room?: string; author?: string } = {},
   ) => {
     if (!primed) {
       return;
@@ -123,6 +123,7 @@ export async function signalTick(input: {
         body: notice.body,
         at: options.at ?? nowMs,
         id: notice.tag,
+        ...(options.room != null ? { room: options.room, author: options.author } : {}),
       });
     }
   };
@@ -191,11 +192,15 @@ export async function signalTick(input: {
       }
       const fresh = lines.filter((m) => m.seq > mark);
       for (const s of roomSignals(room, fresh)) {
-        await signal(s.kind, {
-          title: room === DM_ROOM ? `${s.author} wrote to you` : `${s.author} in ${room}`,
-          body: s.text,
-          tag: `room:${room}:${s.seq}`,
-        });
+        await signal(
+          s.kind,
+          {
+            title: room === DM_ROOM ? `${s.author} wrote to you` : `${s.author} in ${room}`,
+            body: s.text,
+            tag: `room:${room}:${s.seq}`,
+          },
+          { room, author: s.author },
+        );
       }
       state.decisions.push(...roomDecisions(room, fresh));
       state.rooms[room] = fresh.reduce((max, m) => Math.max(max, m.seq), mark);

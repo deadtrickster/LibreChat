@@ -13,6 +13,7 @@ import {
 } from './target';
 import type { LetibotRoomsFailure, LetibotRoomsRequest } from './rooms';
 import { roomsHeadFailure, roomsTargetFailure } from './rooms';
+import { uniqueAttention } from './signals';
 
 /** The kinds head-api lists. A kind this build does not know is kept and drawn plainly. */
 export const ATTENTION_KINDS = ['card', 'blocker', 'board', 'external', 'notice'] as const;
@@ -146,11 +147,13 @@ export async function fetchLetibotAttention(
     return roomsHeadFailure(answer.status, answer.data);
   }
   const data = (answer.data ?? {}) as Record<string, unknown>;
-  const items = Array.isArray(data.items)
-    ? data.items
-        .map(parseAttentionItem)
-        .filter((item): item is LetibotAttentionItem => item !== null)
-    : [];
+  const items = uniqueAttention(
+    Array.isArray(data.items)
+      ? data.items
+          .map(parseAttentionItem)
+          .filter((item): item is LetibotAttentionItem => item !== null)
+      : [],
+  );
   items.sort((a, b) => a.since_ms - b.since_ms || a.id.localeCompare(b.id));
   return {
     ok: true,

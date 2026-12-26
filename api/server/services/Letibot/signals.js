@@ -47,6 +47,8 @@ const digestSchema = new mongoose.Schema(
     text: { type: String, default: '' },
     plain: { type: String, default: '' },
     counts: { type: mongoose.Schema.Types.Mixed, default: {} },
+    /** Waiting, failed, finished, decisions, the rest and room counts, for the card to draw. */
+    sections: { type: mongoose.Schema.Types.Mixed, default: null },
     dismissed: { type: Boolean, default: false },
   },
   { collection: 'letibot_digests', timestamps: true },
@@ -93,6 +95,7 @@ function digestRow(row) {
     title: row.title,
     text: row.text,
     counts: row.counts ?? {},
+    sections: row.sections ?? null,
     created: new Date(row.createdAt ?? Date.now()).getTime(),
   };
 }
@@ -239,6 +242,14 @@ async function runWatch(
     text: phrased ?? result.digest.text,
     plain: result.digest.text,
     counts: result.digest.counts,
+    sections: {
+      waiting: result.digest.waiting,
+      failed: result.digest.failed,
+      done: result.digest.done,
+      decisions: result.digest.decisions,
+      also: result.digest.also,
+      messages: result.digest.messages,
+    },
   });
   await push(userId, {
     kind: 'digest',

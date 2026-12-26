@@ -301,6 +301,162 @@ test('the schedule is saved per kind, and a digest sent now is pinned with what 
   await mock.dispose();
 });
 
+/** A seat question with a long row, listed by an older head both as its card and as its board row. */
+const WALL_SEAT_ID = 'staging/cc-0d1e2f3a';
+const WALL_QUESTION =
+  'Stack 11 landed long ago. Type a dummy word into a secret card this morning, or move the probe to tonight?';
+const WALL_ROW =
+  'Secret-card e2e probe \u2014 after stack 11: an allow-all top-level session runs the probe, the operator types one fresh dummy word, then compare the sha prefix before marking it done';
+
+test('the morning digest has each question once, question first, repeats counted, DMs as a count, answered from the card', async ({
+  browser,
+}, testInfo) => {
+  test.setTimeout(240_000);
+  const alex = await open(browser, 'alex');
+  const mock = await pwRequest.newContext({ baseURL: MOCK });
+  await mock.post('/_mock/head/reset');
+  await mock.post('/_mock/head/cards', {
+    data: {
+      [SEAT]: [
+        {
+          req_id: `seat-ask:${WALL_SEAT_ID}:1`,
+          title: 'Board question from letibot@staging',
+          body: WALL_QUESTION,
+          choices: ['this morning', 'tonight'],
+          owner: 'board',
+          seat: 'letibot@staging',
+          seat_id: WALL_SEAT_ID,
+          board_row: 'Secret-card e2e probe',
+          created_ms: Date.now() - 6 * 3_600_000,
+        },
+      ],
+    },
+  });
+  await mock.post('/_mock/head/attention', {
+    data: {
+      items: [
+        {
+          kind: 'board',
+          id: `board:${WALL_SEAT_ID}:1`,
+          since_ms: 0,
+          title: WALL_ROW,
+          body: WALL_QUESTION,
+          answer: 'seat',
+          seat: 'letibot@staging',
+          seat_id: WALL_SEAT_ID,
+          options: ['this morning', 'tonight'],
+        },
+        BLOCKER,
+      ],
+    },
+  });
+  const art = (state: string) =>
+    mock.post('/_mock/head/sessions', {
+      data: {
+        sessions: [
+          {
+            id: 's-art',
+            model_id: 'letibot-artifacts',
+            title: 'letibot-artifacts',
+            state,
+            live: true,
+            remote_control: true,
+          },
+        ],
+      },
+    });
+  await art('running');
+  await letibotKey(alex);
+  await alex.api.post('/api/letibot/signals/prefs', {
+    data: {
+      endpoint: 'letibot',
+      prefs: { kinds: { done: 'digest', mention: 'digest' }, quiet: { on: false } },
+    },
+  });
+  /* Reading the list puts the head under the watcher; each step waits two of its passes. */
+  await alex.api.get('/api/letibot/attention?endpoint=letibot');
+  const reads = async () => {
+    const log = await (await mock.get('/_log')).json();
+    return log.filter((row: { path: string }) => row.path === '/head/v1/sessions').length;
+  };
+  const passes = async () => {
+    for (let i = 0; i < 2; i++) {
+      const n = await reads();
+      await expect.poll(reads, { timeout: 30_000 }).toBeGreaterThan(n);
+    }
+  };
+  await passes();
+  for (let turn = 0; turn < 4; turn++) {
+    await art('idle');
+    await passes();
+    await art('running');
+    await passes();
+  }
+  for (let n = 0; n < 33; n++) {
+    await mock.post('/_mock/head/rooms/say', {
+      data: {
+        room: 'dm',
+        to: 'operator',
+        author: 'letibot@staging',
+        text: `Reply ${n}: a long direct message the DM pane already shows in full, every word of it.`,
+      },
+    });
+  }
+  await passes();
+  const sent = await alex.api.post('/api/letibot/digest/now', { data: { endpoint: 'letibot' } });
+  expect(sent.ok(), `digest: ${sent.status()}`).toBeTruthy();
+
+  await alex.page.reload();
+  const panel = await openAttention(alex.page);
+  const digest = panel.getByTestId('letibot-attention-digest');
+  const waiting = digest.getByTestId('letibot-digest-waiting');
+  await expect(waiting).toHaveCount(2);
+  await expect(digest).not.toContainText('Board question from');
+  await expect(waiting.nth(0)).toContainText(WALL_QUESTION);
+  await expect(waiting.nth(0).getByTestId('letibot-attention-choice')).toHaveCount(2);
+  await expect(digest.getByTestId('letibot-digest-done')).toContainText(
+    'letibot-artifacts finished',
+  );
+  await expect(digest.getByTestId('letibot-digest-times')).toHaveText('x4');
+  await expect(digest.getByTestId('letibot-digest-dms')).toContainText('33 direct messages');
+  await expect(digest).not.toContainText('a long direct message');
+  /* Nothing the digest already answers is listed again under it. */
+  await expect(panel.getByTestId('letibot-attention-item')).toHaveCount(0);
+  await shot(alex.page, testInfo, 'digest-1440x900-light');
+  await waiting.nth(0).locator('summary').click();
+  await expect(waiting.nth(0)).toContainText('compare the sha prefix');
+  await shot(alex.page, testInfo, 'digest-row-open-1440x900-light');
+
+  for (const theme of ['dark', 'light', 'dark'] as const) {
+    if (theme === 'light') {
+      await alex.page.setViewportSize({ width: 390, height: 844 });
+    }
+    await alex.page.evaluate((chosen) => localStorage.setItem('color-theme', chosen), theme);
+    await alex.page.reload();
+    const again = await openAttention(alex.page);
+    await expect(again.getByTestId('letibot-digest-waiting')).toHaveCount(2);
+    const size = alex.page.viewportSize();
+    await shot(alex.page, testInfo, `digest-${size?.width}x${size?.height}-${theme}`);
+  }
+
+  /* The card's choice, pressed in the digest, goes to the session that holds it. */
+  await alex.page
+    .getByTestId('letibot-digest-waiting')
+    .nth(0)
+    .getByTestId('letibot-attention-choice')
+    .first()
+    .click();
+  await expect
+    .poll(async () => {
+      const state = await (await mock.get('/_mock/head/state')).json();
+      return (state.answers ?? []).map((a: { req_id?: string }) => a.req_id);
+    })
+    .toContain(`seat-ask:${WALL_SEAT_ID}:1`);
+
+  await close(alex);
+  await mock.dispose();
+});
+
 test('a room read on one device is read on the other: the head keeps the marks', async ({
   browser,
 }) => {

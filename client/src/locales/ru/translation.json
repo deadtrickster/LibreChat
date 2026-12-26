@@ -1634,6 +1634,5 @@
   "com_ui_letibot_sessions_held_on": "Занята на {{box}}",
   "com_ui_letibot_sessions_held_head": "Занята головой в {{head}} (pid {{pid}})",
   "com_ui_letibot_sessions_held_pid": "Занята процессом {{pid}}",
-  "com_ui_letibot_attention_board_hint": "Пока не поднята карточкой. Отвечают на доске места.",
   "com_ui_letibot_attention_kind_board": "Доска"
 }

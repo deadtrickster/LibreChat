@@ -2,6 +2,8 @@
  * Where each signal goes and what the morning digest says, from data and a clock alone, and one
  * watcher pass against a head given as plain functions.
  */
+import fs from 'node:fs';
+import path from 'node:path';
 import type { LetibotAttentionItem } from '../attention';
 import type { LetibotRoomMessage } from '../rooms';
 import {
@@ -15,9 +17,12 @@ import {
   roomSignals,
   routeSignal,
   sessionChanges,
+  uniqueAttention,
 } from '../signals';
 import type { SignalHead, SignalNotice, SignalState } from '../signalTick';
 import { EMPTY_SIGNAL_STATE, signalTick } from '../signalTick';
+
+const FIXTURES = path.join(__dirname, 'fixtures');
 
 /** 2026-12-24 at a given UTC hour and minute. */
 const at = (hour: number, minute = 0) => Date.UTC(2026, 11, 24, hour, minute);
@@ -136,11 +141,39 @@ describe('the digest', () => {
       decisions: [{ room: 'host', seq: 4, author: 'a@box', text: 'ship it', ts: 1 }],
     });
     expect(digest.title).toBe('Morning digest: 1 waiting, 1 failed, 1 finished, 1 decided');
-    expect(digest.text).toContain('**Waiting on you (1)**\n- Pick the port - which port? (6h)');
+    expect(digest.text).toContain('**Waiting on you (1)**\n- which port? (6h)');
     expect(digest.text).toContain('- gate stopped - stopped while working');
     expect(digest.text).toContain('- a@box in host: ship it');
     expect(digest.text).toContain('**Also (1)**');
     expect(digest.counts).toEqual({ waiting: 1, done: 1, failed: 1, decisions: 1, other: 1 });
+  });
+
+  it('matches the golden: one item per question, repeats counted, DMs as a count', () => {
+    const input = JSON.parse(fs.readFileSync(path.join(FIXTURES, 'digest-wall.json'), 'utf8'));
+    const digest = buildDigest(input);
+    const golden = path.join(FIXTURES, 'digest-wall.golden.json');
+    if (process.env.UPDATE_GOLDEN === '1') {
+      fs.writeFileSync(golden, `${JSON.stringify(digest, null, 1)}\n`);
+    }
+    expect(digest).toEqual(JSON.parse(fs.readFileSync(golden, 'utf8')));
+    const questions = digest.waiting.map((w) => w.question);
+    expect(new Set(questions).size).toBe(questions.length);
+    expect(digest.text).not.toContain('Board question from');
+    expect(digest.text).not.toContain('a long direct message');
+  });
+
+  it('keeps the card of a question its board row also lists, wherever the card comes', () => {
+    const board = item({ id: 'board:s:1', seat_id: 's', title: 'Long row — detail', body: 'q?' });
+    const card = item({
+      kind: 'card',
+      id: 'card:seat-ask:s:1',
+      body: 'q?',
+      card: { seat_id: 's', board_row: 'Long row' },
+    });
+    expect(uniqueAttention([board, card]).map((i) => i.id)).toEqual(['card:seat-ask:s:1']);
+    expect(uniqueAttention([card, board]).map((i) => i.id)).toEqual(['card:seat-ask:s:1']);
+    const other = item({ id: 'board:t:1', seat_id: 't', body: 'q?' });
+    expect(uniqueAttention([board, other])).toHaveLength(2);
   });
 
   it('says so when nothing happened', () => {

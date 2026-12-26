@@ -275,6 +275,9 @@ export type DigestEntry = {
   body: string;
   at: number;
   id?: string;
+  /** For a room signal: the room and who said it. */
+  room?: string;
+  author?: string;
 };
 
 export type DigestInput = {
@@ -287,17 +290,54 @@ export type DigestInput = {
   decisions: DigestDecision[];
 };
 
-export type Digest = {
+/** One question waiting on the operator: the question first, then who asks. */
+export type DigestWaiting = {
+  /** The attention item's id, so a client can draw that item's own answer buttons. */
+  id: string;
+  kind: string;
+  question: string;
+  source: string;
+  /** The board row or session the question belongs to, shown only on expand. */
+  context: string;
+  since_ms: number;
+  options: string[];
+};
+
+/** One line of a section; `count` is how many signals it stands for. */
+export type DigestLine = { text: string; count: number; detail: string };
+
+/** Room lines to the operator, as counts: the rooms and DM panes already hold the words. */
+export type DigestMessages = {
+  dm: number;
+  peers: string[];
+  rooms: Array<{ room: string; count: number }>;
+};
+
+export type DigestSections = {
+  waiting: DigestWaiting[];
+  failed: DigestLine[];
+  done: DigestLine[];
+  decisions: DigestLine[];
+  also: DigestLine[];
+  messages: DigestMessages;
+};
+
+export type Digest = DigestSections & {
   title: string;
   text: string;
   counts: { waiting: number; done: number; failed: number; decisions: number; other: number };
 };
 
 const LINE_CAP = 160;
+const DM_ROOM = 'dm';
+
+function flat(value: string): string {
+  return value.replace(/\s+/g, ' ').trim();
+}
 
 function oneLine(value: string): string {
-  const flat = value.replace(/\s+/g, ' ').trim();
-  return flat.length > LINE_CAP ? `${flat.slice(0, LINE_CAP - 1)}…` : flat;
+  const line = flat(value);
+  return line.length > LINE_CAP ? `${line.slice(0, LINE_CAP - 1)}…` : line;
 }
 
 function age(nowMs: number, sinceMs: number): string {
@@ -312,12 +352,198 @@ function age(nowMs: number, sinceMs: number): string {
   return hours < 48 ? ` (${hours}h)` : ` (${Math.floor(hours / 24)}d)`;
 }
 
-/** The digest as markdown, from data alone: waiting, failed, finished, decisions, the rest. */
+const str = (value: unknown): string => (typeof value === 'string' ? value : '');
+
+/** Who asks, short: the seat, the session or the room line's author. */
+function sourceOf(item: LetibotAttentionItem): string {
+  switch (item.kind) {
+    case 'card':
+      return str(item.card?.seat) || item.from || item.model || '';
+    case 'blocker':
+      return [item.author, item.room].filter(Boolean).join(' in ');
+    case 'board':
+    case 'external':
+      return item.seat || item.seat_id || '';
+    case 'notice':
+      return flat(item.title) || item.model || '';
+    default:
+      return item.from || item.model || item.seat || '';
+  }
+}
+
+/** The row a board question sits on; a session's own card and a blocker have none worth showing. */
+function contextOf(item: LetibotAttentionItem): string {
+  if (item.kind === 'card') {
+    return flat(str(item.card?.board_row));
+  }
+  if (item.kind === 'board' || item.kind === 'external') {
+    return flat(item.title);
+  }
+  return '';
+}
+
+function optionsOf(item: LetibotAttentionItem): string[] {
+  if (item.kind === 'card' && Array.isArray(item.card?.choices)) {
+    return (item.card?.choices as unknown[])
+      .map((c) =>
+        typeof c === 'object' && c !== null ? str((c as { label?: unknown }).label) : str(c),
+      )
+      .filter((label) => label !== '');
+  }
+  return item.options ?? [];
+}
+
+/** A board question and the card it was relayed as are one question: same seat, same words. */
+function questionKey(item: LetibotAttentionItem): string {
+  const seat = str(item.card?.seat_id) || item.seat_id || sourceOf(item);
+  return `${seat}\u0000${flat(item.body || item.title).toLowerCase()}`;
+}
+
+/**
+ * Each question once. A card beats its board row: the card carries the answer buttons. An older
+ * head lists both when the row's words differ from the card's shortened title.
+ */
+export function uniqueAttention(items: LetibotAttentionItem[]): LetibotAttentionItem[] {
+  const out: LetibotAttentionItem[] = [];
+  const at = new Map<string, number>();
+  for (const item of items) {
+    if (item.kind !== 'card' && item.kind !== 'board') {
+      out.push(item);
+      continue;
+    }
+    const key = questionKey(item);
+    const seen = at.get(key);
+    if (seen == null) {
+      at.set(key, out.length);
+      out.push(item);
+    } else if (out[seen].kind !== 'card' && item.kind === 'card') {
+      out[seen] = item;
+    }
+  }
+  return out;
+}
+
+function waitingOf(items: LetibotAttentionItem[]): DigestWaiting[] {
+  return uniqueAttention(items).map((item) => ({
+    id: item.id,
+    kind: item.kind,
+    question: flat(item.body) || flat(item.title) || item.kind,
+    source: sourceOf(item),
+    context: contextOf(item),
+    since_ms: item.since_ms,
+    options: optionsOf(item),
+  }));
+}
+
+/** Entries that say the same thing about the same thing, as one line with a count. */
+function grouped(entries: DigestEntry[], quiet: string[] = []): DigestLine[] {
+  const out: DigestLine[] = [];
+  const at = new Map<string, number>();
+  for (const e of entries) {
+    const key = e.id || e.title;
+    const body = quiet.includes(flat(e.body)) ? '' : oneLine(e.body);
+    const seen = at.get(key);
+    if (seen != null) {
+      out[seen].count += 1;
+      out[seen].detail = body || out[seen].detail;
+      continue;
+    }
+    at.set(key, out.length);
+    out.push({ text: oneLine(e.title), count: 1, detail: body });
+  }
+  return out;
+}
+
+/** The room an entry came from: its own field, else its tag `room:<room>:<seq>`. */
+function roomOf(e: DigestEntry): string {
+  if (e.room) {
+    return e.room;
+  }
+  const match = /^room:(.+):\d+$/.exec(e.id ?? '');
+  return match ? match[1] : '';
+}
+
+function authorOf(e: DigestEntry): string {
+  return e.author || e.title.replace(/ (wrote to you|in .+)$/, '');
+}
+
+function messagesOf(entries: DigestEntry[]): DigestMessages {
+  const peers: string[] = [];
+  const rooms = new Map<string, number>();
+  let dm = 0;
+  for (const e of entries) {
+    const room = roomOf(e);
+    if (room === DM_ROOM) {
+      dm += 1;
+      const peer = authorOf(e);
+      if (peer !== '' && !peers.includes(peer)) {
+        peers.push(peer);
+      }
+    } else {
+      rooms.set(room, (rooms.get(room) ?? 0) + 1);
+    }
+  }
+  return { dm, peers, rooms: [...rooms].map(([room, count]) => ({ room, count })) };
+}
+
+/** The sections, from data alone: each question once, repeats counted, room lines as counts. */
+export function digestSections(input: DigestInput): DigestSections {
+  const { entries, decisions } = input;
+  const waiting = waitingOf(input.waiting);
+  const asked = new Set(
+    input.waiting.flatMap((item) => {
+      const reqId = str(item.card?.req_id);
+      return [`attention:${item.id}`, ...(reqId !== '' ? [`card:${reqId}`] : [])];
+    }),
+  );
+  const isRoom = (e: DigestEntry) =>
+    (e.kind === 'mention' || e.kind === 'reminder') && roomOf(e) !== '';
+  return {
+    waiting,
+    failed: grouped(
+      entries.filter((e) => e.kind === 'failed'),
+      ['The session stopped while working.'],
+    ),
+    done: grouped(
+      entries.filter((e) => e.kind === 'done'),
+      ['The turn ended.'],
+    ),
+    decisions: [...decisions]
+      .sort((a, b) => a.seq - b.seq)
+      .map((d) => ({ text: oneLine(`${d.author} in ${d.room}: ${d.text}`), count: 1, detail: '' })),
+    also: grouped(
+      entries.filter(
+        (e) => e.kind !== 'done' && e.kind !== 'failed' && !isRoom(e) && !asked.has(e.id ?? ''),
+      ),
+    ),
+    messages: messagesOf(entries.filter(isRoom)),
+  };
+}
+
+const times = (count: number) => (count > 1 ? ` x${count}` : '');
+
+function lineText(line: DigestLine): string {
+  return `${line.text}${times(line.count)}${line.detail ? ` - ${line.detail}` : ''}`;
+}
+
+/** The room counts as lines: what the DM pane and the rooms hold, never their words. */
+function messageLines(m: DigestMessages): string[] {
+  const out: string[] = [];
+  if (m.dm > 0) {
+    const from = m.peers.length > 0 ? ` from ${m.peers.join(', ')}` : '';
+    out.push(`${m.dm} direct message${m.dm === 1 ? '' : 's'}${from}, in the DM pane`);
+  }
+  for (const { room, count } of m.rooms) {
+    out.push(`${count} mention${count === 1 ? '' : 's'} in ${room}`);
+  }
+  return out;
+}
+
+/** The digest as markdown and as sections: waiting, failed, finished, decisions, the rest. */
 export function buildDigest(input: DigestInput): Digest {
-  const { nowMs, waiting, entries, decisions } = input;
-  const done = entries.filter((e) => e.kind === 'done');
-  const failed = entries.filter((e) => e.kind === 'failed');
-  const other = entries.filter((e) => e.kind !== 'done' && e.kind !== 'failed');
+  const { nowMs } = input;
+  const sections = digestSections(input);
+  const { waiting, failed, done, decisions, also, messages } = sections;
   const lines: string[] = [];
   const section = (heading: string, rows: string[]) => {
     if (rows.length === 0) {
@@ -327,29 +553,13 @@ export function buildDigest(input: DigestInput): Digest {
   };
   section(
     `Waiting on you (${waiting.length})`,
-    waiting.map(
-      (item) =>
-        `${oneLine(item.title || item.kind)}${item.body ? ` - ${oneLine(item.body)}` : ''}${age(nowMs, item.since_ms)}`,
-    ),
+    waiting.map((w) => `${w.question}${w.source ? ` - ${w.source}` : ''}${age(nowMs, w.since_ms)}`),
   );
-  section(
-    `Failed (${failed.length})`,
-    failed.map((e) => oneLine(`${e.title}${e.body ? ` - ${e.body}` : ''}`)),
-  );
-  section(
-    `Finished (${done.length})`,
-    done.map((e) => oneLine(e.title)),
-  );
-  section(
-    `Decisions (${decisions.length})`,
-    [...decisions]
-      .sort((a, b) => a.seq - b.seq)
-      .map((d) => oneLine(`${d.author} in ${d.room}: ${d.text}`)),
-  );
-  section(
-    `Also (${other.length})`,
-    other.map((e) => oneLine(`${e.title}${e.body ? ` - ${e.body}` : ''}`)),
-  );
+  section(`Failed (${failed.length})`, failed.map(lineText));
+  section(`Finished (${done.length})`, done.map(lineText));
+  section(`Decisions (${decisions.length})`, decisions.map(lineText));
+  const other = [...also.map(lineText), ...messageLines(messages)];
+  section(`Also (${other.length})`, other);
   if (lines.length === 0) {
     lines.push('Nothing waited, finished or was decided since the last digest.');
   }
@@ -367,6 +577,7 @@ export function buildDigest(input: DigestInput): Digest {
     counts.decisions > 0 ? `${counts.decisions} decided` : '',
   ].filter(Boolean);
   return {
+    ...sections,
     title: head.length > 0 ? `Morning digest: ${head.join(', ')}` : 'Morning digest: all quiet',
     text: lines.join('\n').trim(),
     counts,
