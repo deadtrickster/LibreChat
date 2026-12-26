@@ -101,7 +101,7 @@ export default function ThemePicker() {
         aria-describedby="letichat-look-description"
         data-testid="letichat-look-picker"
         onKeyDown={onKeyDown}
-        className="grid grid-cols-1 gap-2 min-[360px]:grid-cols-2 sm:grid-cols-3"
+        className="grid grid-cols-[repeat(auto-fill,minmax(10.5rem,1fr))] gap-2"
       >
         {options.map(({ choice, label, look }) => {
           const checked = choice === selected;
@@ -126,7 +126,7 @@ export default function ThemePicker() {
               )}
             >
               <Swatch look={choice === 'auto' ? themeById(look.id) : look} />
-              <span className="min-w-0 break-words">{label}</span>
+              <span className="min-w-0">{label}</span>
             </button>
           );
         })}
