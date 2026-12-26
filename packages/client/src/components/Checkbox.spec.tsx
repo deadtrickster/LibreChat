@@ -10,6 +10,12 @@ describe('Checkbox', () => {
     expect(box).toHaveClass('rounded-full');
     expect(box).not.toHaveClass('rounded-theme-checkbox');
   });
+
+  it('keeps the touch target a finger needs', () => {
+    render(<Checkbox aria-label="Probe" />);
+
+    expect(screen.getByRole('checkbox', { name: 'Probe' })).toHaveClass('checkbox-touch-target');
+  });
 });
 
 describe('Checkbox fade variant', () => {
