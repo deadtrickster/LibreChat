@@ -257,7 +257,7 @@ const CategoryTabs: React.FC<CategoryTabsProps> = ({
           type="button"
           variant="ghost"
           size="icon-xs"
-          className="shrink-0"
+          className="touch:size-10 shrink-0"
           aria-label={localize(scrollState.rtl ? 'com_ui_scroll_right' : 'com_ui_scroll_left')}
           onClick={() => scrollTabs('start')}
         >
@@ -288,7 +288,7 @@ const CategoryTabs: React.FC<CategoryTabsProps> = ({
               onClick={() => onChange(category.value)}
               onKeyDown={(e) => handleKeyDown(e, category.value)}
               className={cn(
-                'focus-visible:ring-text-primary touch:h-10 inline-flex h-8 min-w-0 cursor-pointer items-center justify-center rounded-full border px-2.5 text-xs font-medium whitespace-nowrap select-none focus-visible:ring-2 focus-visible:outline-hidden focus-visible:ring-inset',
+                'focus-visible:ring-text-primary touch:h-10 touch:min-w-10 inline-flex h-8 min-w-0 cursor-pointer items-center justify-center rounded-full border px-2.5 text-xs font-medium whitespace-nowrap select-none focus-visible:ring-2 focus-visible:outline-hidden focus-visible:ring-inset',
                 isSmallScreen ? 'max-w-[min(12rem,100%)] shrink-0' : 'max-w-[min(16rem,100%)]',
                 activeTab === category.value
                   ? 'border-border-chrome-heavy bg-surface-active-alt text-text-primary'
@@ -317,7 +317,7 @@ const CategoryTabs: React.FC<CategoryTabsProps> = ({
           type="button"
           variant="ghost"
           size="icon-xs"
-          className="shrink-0"
+          className="touch:size-10 shrink-0"
           aria-label={localize(scrollState.rtl ? 'com_ui_scroll_left' : 'com_ui_scroll_right')}
           onClick={() => scrollTabs('end')}
         >
