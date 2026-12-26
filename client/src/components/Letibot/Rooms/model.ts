@@ -20,6 +20,27 @@ export const KIND_LABEL: Record<string, TranslationKeys> = {
 export const isOwnLine = (author: string, you: string): boolean =>
   author === OPERATOR || (you !== '' && author === you);
 
+/** What an ask or blocker line asks of the reader: its kind, and whether it is the reader's to answer. */
+export type LineNeed = { kind: 'ask' | 'blocker'; you: boolean };
+
+/**
+ * An ask addressed to the reader, or a blocker (which flags the operator) not of their own, is
+ * theirs to answer. Any other ask or blocker is only marked as one.
+ */
+export function lineNeed(
+  message: Pick<LetibotRoomMessage, 'say' | 'to'>,
+  you: string,
+  own: boolean,
+): LineNeed | null {
+  if (message.say !== 'ask' && message.say !== 'blocker') {
+    return null;
+  }
+  const to = message.to ?? '';
+  const toReader = to !== '' && isOwnLine(to, you);
+  const toAnswer = !own && (toReader || (message.say === 'blocker' && to === ''));
+  return { kind: message.say, you: toAnswer };
+}
+
 /** The badge text for a count: nothing at 0, the number up to the cap, `99+` above it. */
 export function unreadBadge(count: number): string {
   if (!Number.isFinite(count) || count <= 0) {

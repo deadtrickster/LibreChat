@@ -8,6 +8,7 @@ import {
   gatekeeperProject,
   infraKind,
   firstUnreadSeq,
+  lineNeed,
   loadMarks,
   markRead,
   marksQuery,
@@ -220,4 +221,34 @@ test('a room opens on the first line from someone else after the mark, else on i
   expect(firstUnreadSeq(rows, null)).toBeNull();
   expect(atEnd({ scrollHeight: 1000, scrollTop: 790, clientHeight: 200 })).toBe(true);
   expect(atEnd({ scrollHeight: 1000, scrollTop: 0, clientHeight: 200 })).toBe(false);
+});
+
+describe('lineNeed', () => {
+  it('marks an ask to the reader as theirs and any other ask as a question only', () => {
+    expect(lineNeed({ say: 'ask', to: 'operator' }, 'lab/cc-1', false)).toEqual({
+      kind: 'ask',
+      you: true,
+    });
+    expect(lineNeed({ say: 'ask', to: 'lab/cc-1' }, 'lab/cc-1', false)).toEqual({
+      kind: 'ask',
+      you: true,
+    });
+    expect(lineNeed({ say: 'ask', to: 'builder@box' }, 'lab/cc-1', false)).toEqual({
+      kind: 'ask',
+      you: false,
+    });
+  });
+
+  it('a blocker to nobody flags the reader; their own lines and plain posts ask nothing', () => {
+    expect(lineNeed({ say: 'blocker', to: null }, 'lab/cc-1', false)).toEqual({
+      kind: 'blocker',
+      you: true,
+    });
+    expect(lineNeed({ say: 'blocker', to: null }, 'lab/cc-1', true)).toEqual({
+      kind: 'blocker',
+      you: false,
+    });
+    expect(lineNeed({ say: 'post', to: 'operator' }, 'lab/cc-1', false)).toBeNull();
+    expect(lineNeed({ to: 'operator' }, 'lab/cc-1', false)).toBeNull();
+  });
 });

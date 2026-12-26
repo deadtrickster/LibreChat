@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react';
 import type { MouseEvent, PointerEvent } from 'react';
 import { useTranslation } from 'react-i18next';
-import { CornerDownRight, Pin } from 'lucide-react';
+import { CircleAlert, CircleHelp, CornerDownRight, Pin, Reply } from 'lucide-react';
 import { cn } from '@librechat/client';
 import { useLocalize } from '~/hooks';
 import type { LetibotRoomMessage, LetibotRoomRef } from '~/data-provider/Letibot/rooms';
@@ -12,7 +12,7 @@ import { LineMenuButton, LineMenuPanel, Reactions, RefChips, filedRows } from '.
 import type { LineMenuState } from './Marks';
 import { AgentBadge, RoomAvatar } from './Avatar';
 import { wordsWithoutPictures } from './pictureModel';
-import { isOwnLine, KIND_LABEL } from './model';
+import { isOwnLine, KIND_LABEL, lineNeed } from './model';
 import { dayDate, dayWord, exactTime, isPerson, shortName, snippet, timeLabel } from './timeline';
 import type { TimelineDay, TimelineGroup } from './timeline';
 
@@ -100,6 +100,8 @@ function RoomLine({
   const toOther =
     !dm && message.to != null && message.to !== '' && !isOwnLine(message.to, you) && !own;
   const reply = message.thread != null && !inThread;
+  /* An ask or a blocker is marked as one; one the reader is to answer says so and offers Answer. */
+  const need = lineNeed(message, you, own);
 
   const toggle = (event: MouseEvent<HTMLDivElement>) => {
     if (pressed.current) {
@@ -132,8 +134,43 @@ function RoomLine({
     }, LONG_PRESS_MS);
   };
 
+  const badge = need != null && (
+    <span
+      data-testid="letibot-room-need"
+      data-need={need.kind}
+      data-you={need.you || undefined}
+      className="mb-0.5 flex flex-wrap items-center gap-1.5 text-xs"
+    >
+      <span
+        className={cn(
+          'inline-flex items-center gap-1 rounded-full border px-1.5 py-px font-medium',
+          need.kind === 'blocker'
+            ? 'border-border-destructive text-text-destructive'
+            : 'border-border-medium text-text-primary',
+        )}
+      >
+        {need.kind === 'blocker' ? (
+          <CircleAlert className="size-3" aria-hidden="true" />
+        ) : (
+          <CircleHelp className="size-3" aria-hidden="true" />
+        )}
+        {localize(
+          need.kind === 'blocker'
+            ? 'com_ui_letibot_rooms_need_blocker'
+            : 'com_ui_letibot_rooms_need_question',
+        )}
+      </span>
+      {need.you && (
+        <span className="bg-surface-submit rounded-full px-1.5 py-px font-medium text-white">
+          {localize('com_ui_letibot_rooms_need_you')}
+        </span>
+      )}
+    </span>
+  );
+
   const body = (
     <>
+      {badge}
       {reply && (
         <button
           type="button"
@@ -178,6 +215,7 @@ function RoomLine({
       data-testid="letibot-room-message"
       data-seq={message.seq}
       data-kind={message.kind}
+      data-say={message.say || undefined}
       data-thread={message.thread ?? ''}
       data-own={own || undefined}
       data-pinned={message.pinned != null ? 'true' : undefined}
@@ -259,6 +297,17 @@ function RoomLine({
           state={menu}
           setState={setMenu}
         />
+      )}
+      {need?.you && !inThread && !dm && replies === 0 && (
+        <button
+          type="button"
+          data-testid="letibot-room-answer"
+          onClick={() => onOpenThread(message.seq)}
+          className="border-border-medium text-text-primary hover:bg-surface-hover focus-visible:ring-text-primary mt-1 inline-flex min-h-10 items-center gap-1.5 self-start rounded-lg border px-3 text-xs font-medium outline-hidden focus-visible:ring-2"
+        >
+          <Reply className="size-3.5" aria-hidden="true" />
+          {localize('com_ui_letibot_rooms_answer')}
+        </button>
       )}
       {replies > 0 && (
         <button
