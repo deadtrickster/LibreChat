@@ -102,8 +102,12 @@ const Chip: React.ForwardRefExoticComponent<ChipProps & React.RefAttributes<HTML
           <IconButton
             label={removeLabel}
             size="xs"
-            shape={shape === 'theme' ? 'theme' : 'round'}
-            className={cn('hover:bg-surface-hover/50 -me-1 text-current', removeClassName)}
+            shape={shape === 'theme' ? 'control-inset' : 'round'}
+            className={cn(
+              'hover:bg-surface-hover/50 text-current',
+              shape === 'theme' ? '-me-1.5' : '-me-1',
+              removeClassName,
+            )}
             onClick={(event) => {
               event.stopPropagation();
               onRemove(event);

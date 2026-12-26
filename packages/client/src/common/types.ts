@@ -6,7 +6,9 @@ export type TShowToast = {
   showIcon?: boolean;
   /** Milliseconds on screen. `Infinity` or 0 keeps the toast until it is closed. */
   duration?: number;
-  status?: 'error' | 'success' | 'warning' | 'info';
+  status?: 'error' | 'success' | 'warning' | 'info' | 'loading';
+  /** Names the toast, so a later call with the same id updates it in place. */
+  id?: string;
   /** One button on the toast, such as Undo; pressing it runs `onClick` and closes the toast. */
   action?: TToastAction;
 };

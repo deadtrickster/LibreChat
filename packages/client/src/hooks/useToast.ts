@@ -72,9 +72,7 @@ function dismiss(toasts: Toasts, call: number): Toasts {
 }
 
 export default function useToast(showDelay = 100): {
-  toast: ToastState;
-  onOpenChange: (open: boolean, id: number) => void;
-  showToast: ({ message, severity, showIcon, duration, status, action }: TShowToast) => void;
+  showToast: (options: TShowToast) => (() => void) | undefined;
 } {
   const setToasts = useSetAtom(toastsAtom);
   const requested = useRef(new Set<number>());
@@ -84,16 +82,21 @@ export default function useToast(showDelay = 100): {
     return () => mine.forEach(cancel);
   }, []);
 
-  const showToast = ({
-    message,
-    severity = NotificationSeverity.SUCCESS,
-    showIcon = true,
-    duration = 3000, // default duration for the toast to be visible
-    status,
-    action,
-  }: TShowToast): void => {
-    const closeAfter = Number.isFinite(duration) && duration > 0 ? duration : Infinity;
-    const nextSeverity = (status as NotificationSeverity) ?? severity;
+  const showToast = useCallback(
+    ({
+      id,
+      message,
+      status,
+      severity = NotificationSeverity.SUCCESS,
+      showIcon = true,
+      duration,
+      action,
+    }: TShowToast): (() => void) => {
+      const nextSeverity = (status as NotificationSeverity) ?? severity;
+      const wanted =
+        duration ?? (nextSeverity === NotificationSeverity.LOADING ? Infinity : DEFAULT_DURATION);
+      const call = ++calls;
+      const owner = { call, id, duration: wanted > 0 ? wanted : Infinity };
 
       if (id != null) {
         waiting.forEach((request, earlier) => request.id === id && cancel(earlier));
@@ -104,7 +107,7 @@ export default function useToast(showDelay = 100): {
         requested.current.delete(call);
         const shown = ++arrivals;
         setToasts((toasts) =>
-          present(toasts, owner, { shown, message, showIcon, severity: nextSeverity }),
+          present(toasts, owner, { shown, message, showIcon, severity: nextSeverity, action }),
         );
       }, showDelay);
       waiting.set(call, { id, timer });
@@ -114,18 +117,10 @@ export default function useToast(showDelay = 100): {
         if (!cancel(call)) {
           setToasts((toasts) => dismiss(toasts, call));
         }
-        return {
-          open: true,
-          message,
-          severity: nextSeverity,
-          showIcon,
-          duration: closeAfter,
-          id: prevToast.id + 1,
-          action,
-        };
-      });
-    }, showDelay);
-  };
+      };
+    },
+    [setToasts, showDelay],
+  );
 
   return { showToast };
 }

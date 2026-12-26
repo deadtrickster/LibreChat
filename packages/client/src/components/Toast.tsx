@@ -21,9 +21,8 @@ const BORDER = 2;
 /** Outlasts the closing animations in `client/src/style.css`. */
 const EXIT_MS = 400;
 /**
- * Shared by the app shell and undocked artifacts window so toast viewport
- * positioning stays in sync between both hosts. It starts below the 3.25rem chat
- * header, so a toast never covers the model chip or the menu it may point at.
+ * A dialog that closes with the toast returns focus at the end of its exit, and a screen reader
+ * drops what it is saying when focus moves. The message waits for that.
  */
 const ANNOUNCE_DELAY_MS = 250;
 /** How long a message stays in the live region, long enough to be picked up. */
@@ -66,7 +65,7 @@ export const ToastViewport: React.ForwardRefExoticComponent<
   <RadixToast.Viewport
     ref={ref}
     className={cn(
-      'pointer-events-none fixed inset-x-0 top-[3.25rem] z-[1000] mx-auto my-2 flex max-w-[560px] flex-col items-stretch justify-start',
+      'pointer-events-none fixed inset-x-4 top-[3.25rem] z-[1000] mx-auto max-w-sm outline-hidden',
       className,
     )}
     {...props}
@@ -199,6 +198,16 @@ function ToastBody({
       >
         {toast.message}
       </RadixToast.Description>
+      {toast.action && (
+        <RadixToast.Action
+          altText={toast.action.label}
+          onClick={toast.action.onClick}
+          data-testid="toast-action"
+          className="border-border-medium hover:bg-surface-hover focus-visible:ring-text-primary -my-1 inline-flex min-h-[40px] shrink-0 items-center justify-center rounded-md border px-3 text-sm font-medium transition-colors focus-visible:ring-2 focus-visible:outline-hidden motion-reduce:transition-none"
+        >
+          {toast.action.label}
+        </RadixToast.Action>
+      )}
       {persistent && (
         <RadixToast.Close
           aria-label={localize('com_ui_close')}
@@ -300,54 +309,8 @@ function ToastCard({
       data-hidden={hidden}
       style={style}
     >
-      <div className="w-full p-1 text-center md:w-auto md:text-justify">
-        <div
-          className={`alert-root text-text-on-status border-border-light pointer-events-auto inline-flex flex-row gap-2 rounded-md border px-3 py-2 font-bold ${
-            severityClassName[toast.severity]
-          }`}
-        >
-          {toast.showIcon && (
-            <div className="mt-1 shrink-0 grow-0">
-              <svg
-                stroke="currentColor"
-                fill="none"
-                strokeWidth="2"
-                viewBox="0 0 24 24"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                className="icon-sm"
-                height="1em"
-                width="1em"
-                xmlns="http://www.w3.org/2000/svg"
-              >
-                <polygon points="7.86 2 16.14 2 22 7.86 22 16.14 16.14 22 7.86 22 2 16.14 2 7.86 7.86 2" />
-                <line x1="12" y1="8" x2="12" y2="12" />
-                <line x1="12" y1="16" x2="12.01" y2="16" />
-              </svg>
-            </div>
-          )}
-          <RadixToast.Description className="flex-1 justify-center gap-2">
-            <div className="text-start whitespace-pre-wrap">{toast.message}</div>
-          </RadixToast.Description>
-          {toast.action && (
-            <RadixToast.Action
-              altText={toast.action.label}
-              onClick={toast.action.onClick}
-              data-testid="toast-action"
-              className="ms-2 inline-flex min-h-[40px] shrink-0 grow-0 items-center justify-center self-center rounded-md border border-current px-3 text-sm font-bold underline-offset-2 hover:underline focus-visible:ring-2 focus-visible:ring-current focus-visible:outline-hidden"
-            >
-              {toast.action.label}
-            </RadixToast.Action>
-          )}
-          {persistent && (
-            <RadixToast.Close
-              aria-label={localize('com_ui_close')}
-              className="ms-2 inline-flex shrink-0 grow-0 items-center justify-center self-center rounded-sm opacity-80 transition-opacity hover:opacity-100 focus-visible:ring-2 focus-visible:ring-current focus-visible:outline-hidden"
-            >
-              <X className="h-4 w-4" strokeWidth={3} />
-            </RadixToast.Close>
-          )}
-        </div>
+      <div className="alert-root border-border-medium bg-surface-popover text-text-primary rounded-theme-popover overflow-hidden border">
+        <ToastBody toast={toast} onMeasure={onMeasure} />
       </div>
     </RadixToast.Root>
   );

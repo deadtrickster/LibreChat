@@ -84,3 +84,32 @@ pre[class*='language-'] {
 .hljs-title {
   color: rgb(var(--syntax-title));
 }
+
+/* A diff line sits on a green or red tint; in dark mode the attr, title, keyword and comment
+   tokens fall under 4.5:1 there, so the diff card lifts them. */
+.dark .file-diff-code .hljs-attr,
+.dark .file-diff-code .hljs-number,
+.dark .file-diff-code .hljs-selector-attr,
+.dark .file-diff-code .hljs-selector-class,
+.dark .file-diff-code .hljs-selector-pseudo,
+.dark .file-diff-code .hljs-template-variable,
+.dark .file-diff-code .hljs-type,
+.dark .file-diff-code .hljs-variable {
+  color: rgb(240 98 146);
+}
+.dark .file-diff-code .hljs-bullet,
+.dark .file-diff-code .hljs-link,
+.dark .file-diff-code .hljs-selector-id,
+.dark .file-diff-code .hljs-symbol,
+.dark .file-diff-code .hljs-title {
+  color: rgb(255 107 107);
+}
+.dark .file-diff-code .hljs-doctag,
+.dark .file-diff-code .hljs-formula,
+.dark .file-diff-code .hljs-keyword,
+.dark .file-diff-code .hljs-literal {
+  color: rgb(86 170 230);
+}
+.dark .file-diff-code .hljs-comment {
+  color: rgb(160 160 160);
+}

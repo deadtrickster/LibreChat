@@ -292,34 +292,25 @@ const TooltipPopup = memo(function TooltipPopup({
   const currentSide = currentPlacement.split('-')[0];
 
   return (
-    <AnimatePresence>
-      {mounted === true && (
-        <Ariakit.Tooltip
-          gutter={4}
-          alwaysVisible
-          portalElement={portalElement}
-          className="tooltip"
-          render={
-            <motion.div
-              style={resolvedZIndex != null ? { zIndex: resolvedZIndex } : undefined}
-              initial={{ opacity: 0, x, y }}
-              animate={{ opacity: 1, x: 0, y: 0 }}
-              /* Leaving is quick: tabbing down the rail otherwise left a stack of fading labels. */
-              exit={{ opacity: 0, x, y, transition: { duration: 0.05 } }}
-            />
-          }
-        >
-          <Ariakit.TooltipArrow />
-          {enableHTML ? (
-            <div
-              dangerouslySetInnerHTML={{
-                __html: sanitizedHTML,
-              }}
-            />
-          ) : (
-            description
-          )}
-        </Ariakit.Tooltip>
+    <Ariakit.Tooltip
+      store={store}
+      gutter={4}
+      unmountOnHide
+      updatePosition={place}
+      portalElement={portalElement}
+      className="tooltip"
+      data-side={currentSide}
+      style={resolvedZIndex != null ? { zIndex: resolvedZIndex } : undefined}
+    >
+      <Ariakit.TooltipArrow />
+      {enableHTML ? (
+        <div
+          dangerouslySetInnerHTML={{
+            __html: sanitizedHTML,
+          }}
+        />
+      ) : (
+        description
       )}
     </Ariakit.Tooltip>
   );

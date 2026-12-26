@@ -89,6 +89,7 @@ type ButtonVariantOptions =
         | 'row'
         | 'nav-row'
         | 'tile'
+        | 'stack'
         | 'rail'
         | 'rail-labelled'
         | null
@@ -247,7 +248,7 @@ const buttonVariantRecipe = cva(
          * Linux hints Inter SemiBold's `t` at this size to a wide advance ("Project s").
          */
         'section-header':
-          'justify-start gap-1 rounded-lg px-1 py-2 text-xs font-medium text-text-secondary [text-rendering:geometricPrecision] focus-visible:ring-inset focus-visible:ring-offset-0',
+          'justify-start gap-1 rounded-lg px-1 py-2 text-sm font-medium text-text-secondary [text-rendering:geometricPrecision] focus-visible:ring-inset focus-visible:ring-offset-0',
         /**
          * A quiet icon action sitting beside a section heading in the sidebar.
          * Unlike `row-action`, it recedes until hovered so the heading stays
@@ -430,6 +431,9 @@ const buttonVariantRecipe = cva(
           'min-h-theme-target min-w-theme-target h-theme-control gap-theme-control-gap px-theme-control-x',
         /** The padding of a list row that is itself the click target. */
         row: 'h-auto gap-3 px-3.5 py-3',
+        /** A compact labeled navigation row, with room for translated names to wrap. */
+        'nav-row':
+          'h-auto min-h-theme-button justify-start gap-3 whitespace-normal px-2 py-2 text-start font-normal',
         /** The sidebar rail's icon square; 40px where the pointer is a finger. */
         rail: 'size-9 rounded-lg pointer-coarse:size-10',
         /** The sidebar rail's entry with its word under the icon. */

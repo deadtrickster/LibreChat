@@ -22,8 +22,10 @@ export type ToastState = {
   showIcon: boolean;
   /** Milliseconds until the toast closes itself, or `Infinity` to require a dismissal. */
   duration: number;
-  /** Increments per shown toast, so each one gets its own close deadline. */
-  id: number;
+  /** The latest call that showed, repeated or updated this toast. The newest is in front. */
+  shown: number;
+  /** Calls that still want it on screen. A dismissal from one leaves it up for the others. */
+  owners: readonly ToastOwner[];
   action?: { label: string; onClick: () => void };
 };
 
