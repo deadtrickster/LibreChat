@@ -6,7 +6,6 @@ import { SectionIcons } from '@librechat/client';
 import {
   BookOpen,
   ClipboardList,
-  FolderKanban,
   Hash,
   Drama,
   Network,
@@ -354,7 +353,7 @@ export default function useUnifiedSidebarLinks() {
           {
             title: 'com_ui_letibot_projects',
             label: '',
-            icon: FolderKanban,
+            icon: ProjectIcon,
             id: 'letibot-projects',
             Component: LetibotProjectsPanel,
           },
@@ -403,7 +402,10 @@ export default function useUnifiedSidebarLinks() {
     letibotProjectsOffered,
   ]);
   const menuLinks = useMemo(
-    () => all.map((link) => (MENU_PANELS.has(link.id) ? { ...link, inMenu: true } : link)),
+    () =>
+      all
+        .filter((link) => !HIDDEN_ENTRIES.has(link.id))
+        .map((link) => (MENU_PANELS.has(link.id) ? { ...link, inMenu: true } : link)),
     [all],
   );
   return useMemo(() => {
@@ -432,6 +434,10 @@ export const MENU_PANELS = new Set<string>([
   'mcp-builder',
   'personas',
 ]);
+
+/** Entries with a letibot counterpart in the rail: `letibot-projects` for `projects`. Their pages
+ *  stay routable. */
+export const HIDDEN_ENTRIES = new Set<string>(['projects']);
 
 /** The panel a push opens: `?panel=letibot-attention` selects the list, opens the sidebar, and goes. */
 export const ATTENTION_PANEL_PARAM = 'letibot-attention';

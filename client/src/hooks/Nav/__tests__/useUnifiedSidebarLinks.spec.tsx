@@ -109,44 +109,18 @@ describe('Projects sidebar link', () => {
     mockPresentation = 'panel';
   });
 
-  it('sits next to Chats and opens the projects list as a side panel', () => {
-    const { result } = render();
-    expect(result.current.links.map((link) => link.id)).toEqual([
-      'conversations',
-      'artifacts-gallery',
-      'projects',
-      'agents',
-    ]);
-    expect(result.current.links.find((entry) => entry.id === 'projects')!.Component).toBeDefined();
-    act(() => result.current.links.find((entry) => entry.id === 'projects')!.onClick?.());
-    expect(result.current.location.pathname).toBe('/c/new');
-  });
-
-  it('opens the projects list as a page with workspace presentation', () => {
-    mockPresentation = 'workspace';
-    const { result } = render();
-    expect(result.current.links.map((link) => link.id)).toEqual([
-      'conversations',
-      'artifacts-gallery',
-      'projects',
-      'agents',
-    ]);
-    act(() => result.current.links.find((entry) => entry.id === 'projects')!.onClick?.());
-    expect(result.current.location.pathname).toBe('/workspace/projects');
-  });
-
-  it('returns from a project to the list', () => {
-    mockPresentation = 'workspace';
-    const { result } = render('/workspace/projects/abc');
-    act(() => result.current.links.find((entry) => entry.id === 'projects')!.onClick?.());
-    expect(result.current.location.pathname).toBe('/workspace/projects');
-  });
-
-  it('is hidden for a role without Chat Projects access', () => {
-    mockCanUse = false;
-    const { result } = render();
-    expect(result.current.links.map((link) => link.id)).toEqual(['conversations', 'artifacts-gallery', 'agents']);
-  });
+  it.each(['panel', 'workspace'] as const)(
+    'leaves the chat projects page out of the %s rail',
+    (kind) => {
+      mockPresentation = kind;
+      const { result } = render();
+      expect(result.current.links.map((link) => link.id)).toEqual([
+        'conversations',
+        'artifacts-gallery',
+        'agents',
+      ]);
+    },
+  );
 });
 
 describe('Insights sidebar link', () => {
