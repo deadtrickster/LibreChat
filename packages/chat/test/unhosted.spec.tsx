@@ -106,7 +106,7 @@ async function drawn(): Promise<Record<string, unknown>> {
 const TRANSCRIPT = {
   answer: 'STRONG',
   reasoning: true,
-  tool: expect.stringContaining('Ran lookup_records'),
+  tool: expect.stringContaining('Used Lookup Records'),
   file: true,
   code: true,
   source: true,

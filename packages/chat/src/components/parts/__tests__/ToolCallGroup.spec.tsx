@@ -52,6 +52,7 @@ jest.mock('lucide-react', () => ({
   TriangleAlert: () => <span>{'warning'}</span>,
   CircleX: () => <span>{'failed'}</span>,
   CircleMinus: () => <span>{'collapse'}</span>,
+  Wrench: () => <span>{'tools'}</span>,
 }));
 
 const mockSubmittedAskAnswers = new Map<string, string>();
@@ -64,7 +65,16 @@ jest.mock('../../../core/parts/questions', () => ({
 
 jest.mock('../../../core/parts/toolLabels', () => ({
   ...jest.requireActual('../../../core/parts/toolLabels'),
-  getToolDisplayLabel: (name: string, _localize: unknown, knownServerNames?: readonly string[]) => {
+  getToolDisplayLabel: (
+    name: string,
+    _localize: unknown,
+    knownServerNames?: readonly string[],
+    _titles?: unknown,
+    ownLabel?: string,
+  ) => {
+    if (ownLabel?.trim()) {
+      return ownLabel.trim();
+    }
     const configuredServer = knownServerNames?.find((server) => name.endsWith(`_mcp_${server}`));
     if (configuredServer) {
       return configuredServer;
@@ -255,7 +265,7 @@ describe('ToolCallGroup folded-in thought', () => {
 
   it('settles the thought at the tail of a body the run has moved past', () => {
     renderGroup({ ...baseProps, isLast: false });
-    expect(screen.getByRole('button', { name: 'Thoughts' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^Thoughts: / })).toBeInTheDocument();
     expect(screen.queryByTestId('streaming-thought-peek')).not.toBeInTheDocument();
   });
 });
@@ -947,12 +957,10 @@ describe('ToolCallGroup image hoisting', () => {
       ],
     });
 
-    expect(screen.getByText('· Code')).toBeInTheDocument();
+    expect(screen.getAllByText('Ran 2 commands')[0]).toBeInTheDocument();
     expect(screen.queryByText(/Code, bash_tool/)).not.toBeInTheDocument();
-    expect(screen.getByTestId('stacked-icons')).toHaveAttribute(
-      'data-tool-names',
-      'bash_tool,bash_tool',
-    );
+    /* A run its sentence names wears the wrench (ours), not the stacked tool icons. */
+    expect(screen.queryByTestId('stacked-icons')).not.toBeInTheDocument();
   });
 
   it('preserves a configured MCP server boundary in a single-tool label', () => {
@@ -983,11 +991,8 @@ describe('ToolCallGroup image hoisting', () => {
       lastContentIdx: searchParts.length - 1,
     });
 
-    expect(
-      screen.getByRole('button', { name: 'Searched the web, 9 searches' }),
-    ).toBeInTheDocument();
-    expect(screen.getByText('Searched the web')).toBeInTheDocument();
-    expect(screen.getByText('· 9 searches')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Searched the web 9 times' })).toBeInTheDocument();
+    expect(screen.getAllByText('Searched the web 9 times')[0]).toBeInTheDocument();
   });
 
   it('uses the active tense while a web-search group is running', () => {
@@ -1017,7 +1022,7 @@ describe('ToolCallGroup image hoisting', () => {
     });
 
     expect(
-      screen.getByRole('button', { name: 'Searched web and files, 3 searches' }),
+      screen.getByRole('button', { name: 'Searched the web once and read 2 files' }),
     ).toBeInTheDocument();
     expect(screen.queryByText(/web_search|file_search|retrieval/)).not.toBeInTheDocument();
   });
@@ -1393,7 +1398,7 @@ describe('ToolCallGroup image hoisting', () => {
 
     expect(
       screen.getByRole('button', {
-        name: 'Ran 3 actions, Create File, Edit File · 1/3 failed',
+        name: 'Wrote 2 files and edited 1 file, 1/3 failed',
       }),
     ).toBeInTheDocument();
   });
@@ -1570,14 +1575,14 @@ describe('ToolCallGroup image hoisting', () => {
       })),
     };
     const { rerender } = renderGroup(props);
-    expect(screen.getByRole('button', { name: /· 1\/2 failed$/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /, 1\/2 failed$/ })).toBeInTheDocument();
 
     rerender(
       <Host>
         <ToolCallGroup {...props} groupAttachments={[...groupAttachments].reverse()} />
       </Host>,
     );
-    expect(screen.getByRole('button', { name: /· 1\/2 failed$/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /, 1\/2 failed$/ })).toBeInTheDocument();
   });
 
   it('honors a terminal failed run step whose output reads as benign', () => {
@@ -1605,9 +1610,7 @@ describe('ToolCallGroup image hoisting', () => {
     /** The run closed this step as failed, so the group must read it as
      *  settled (past tense while still submitting) and count it as a
      *  failure even though the empty output never parses as an error. */
-    expect(
-      screen.getByRole('button', { name: 'Ran 2 actions, Create File · 1/2 failed' }),
-    ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Wrote 2 files, 1/2 failed' })).toBeInTheDocument();
   });
 
   it('names a cancelled action in the header before collapsing', () => {
@@ -1634,9 +1637,7 @@ describe('ToolCallGroup image hoisting', () => {
     /** A stopped action is settled but not successful, and the group collapses
      *  over the only other notice, so the header must carry it and must not
      *  count it as a failure. */
-    expect(
-      screen.getByRole('button', { name: 'Ran 2 actions, Create File · 1 cancelled' }),
-    ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Wrote 2 files, 1 cancelled' })).toBeInTheDocument();
   });
 
   it('counts a persisted ordinary background cancellation as cancelled', () => {
@@ -1669,7 +1670,7 @@ describe('ToolCallGroup image hoisting', () => {
       lastContentIdx: 1,
     });
 
-    expect(screen.getByRole('button', { name: /· 1 cancelled$/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /, 1 cancelled$/ })).toBeInTheDocument();
   });
 
   it('labels a homogeneous ask_user_question group as its own category', () => {
@@ -1837,7 +1838,7 @@ describe('ToolCallGroup failure fast path', () => {
   it('opens the group and asks its rows to open from the pill beside a standalone header', () => {
     const onReveal = jest.fn();
     renderGroup(props(onReveal));
-    const header = screen.getByRole('button', { name: /· 1\/2 failed$/ });
+    const header = screen.getByRole('button', { name: /, 1\/2 failed$/ });
     expect(header).toHaveAttribute('aria-expanded', 'false');
 
     fireEvent.click(screen.getByRole('button', { name: 'Show 1 failed call out of 2 calls' }));
@@ -1905,14 +1906,14 @@ describe('ToolCallGroup failure fast path', () => {
 
   it('shows the failure count once, on the pill, when it stands alone', () => {
     renderGroup(props(jest.fn()));
-    const header = screen.getByRole('button', { name: /· 1\/2 failed$/ });
+    const header = screen.getByRole('button', { name: /, 1\/2 failed$/ });
     expect(header).not.toHaveTextContent('1/2 failed');
     expect(screen.getByTestId('failed-reveal-pill')).toHaveTextContent('1 failed');
   });
 
   it('hides the redundant failure count inside a phase', () => {
     renderGroup({ ...props(jest.fn()), withinActivityPhase: true });
-    expect(screen.getByRole('button', { name: /· 1\/2 failed$/ })).not.toHaveTextContent(
+    expect(screen.getByRole('button', { name: /, 1\/2 failed$/ })).not.toHaveTextContent(
       '1/2 failed',
     );
   });
@@ -1946,7 +1947,7 @@ describe('ToolCallGroup failure fast path', () => {
         </FailedRevealContext.Provider>
       </Host>,
     );
-    const header = screen.getByRole('button', { name: /· 1\/2 failed$/ });
+    const header = screen.getByRole('button', { name: /, 1\/2 failed$/ });
     expect(header).toHaveAttribute('aria-expanded', 'false');
     rerender(
       <Host>
@@ -1960,7 +1961,7 @@ describe('ToolCallGroup failure fast path', () => {
 
   it('keeps an open header in its resting colour over railed rows', () => {
     renderGroup(props(jest.fn()));
-    const header = screen.getByRole('button', { name: /· 1\/2 failed$/ });
+    const header = screen.getByRole('button', { name: /, 1\/2 failed$/ });
     expect(header).not.toHaveClass('text-text-primary');
     fireEvent.click(header);
     expect(header).not.toHaveClass('text-text-primary');
@@ -1969,7 +1970,7 @@ describe('ToolCallGroup failure fast path', () => {
 
   it('collapses from its rail, showing the knob on its header while the rail is hovered', () => {
     renderGroup(props(jest.fn()));
-    const header = screen.getByRole('button', { name: /· 1\/2 failed$/ });
+    const header = screen.getByRole('button', { name: /, 1\/2 failed$/ });
     fireEvent.click(header);
     const rail = screen.getByTestId('fold-rail');
     expect(rail).toHaveAttribute('tabindex', '-1');

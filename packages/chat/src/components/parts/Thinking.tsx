@@ -100,7 +100,7 @@ export const ThoughtMarkdown: FC<{ text: string }> = memo(({ text }) => {
         fontSize,
       )}
     >
-      {renderMarkdown({ content: text, variant: 'full', isLatestMessage: false })}
+      {renderMarkdown?.({ content: text, variant: 'full', isLatestMessage: false }) ?? text}
     </div>
   );
 });

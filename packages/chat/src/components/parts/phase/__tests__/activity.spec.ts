@@ -172,11 +172,12 @@ describe('getLiveActivity reasoning preview', () => {
     expect(preview(`${plan} Write`)).toBe('Compare the ordering.');
   });
 
+  /* A list item ends its sentence at its line end; its ordinal is never the sentence. */
   it('does not end a sentence at the ordinal of an unpunctuated item', () => {
     expect(preview('Weighing it all. Steps:\n1. Check the refs\n2. Compare\n3. Read')).toBe(
-      'Weighing it all.',
+      'Compare',
     );
-    expect(preview('1. Check the refs\n2. Compare')).toBe('com_ui_thinking');
+    expect(preview('1. Check the refs\n2. Compare')).toBe('Check the refs');
   });
 
   it('drops block markers and keeps the block above out of the sentence', () => {

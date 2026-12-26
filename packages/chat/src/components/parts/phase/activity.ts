@@ -239,6 +239,23 @@ const BLOCK_MARKER = /^(?:[-*+•]|\d{1,3}\)|#{1,6})\s+/;
  *  as `5.` ends at a sentence mark too, and alone it says nothing. */
 const LETTER = /\p{L}/u;
 
+const BLOCK_LINE = /^[ \t]*(?:#{1,6}[ \t]|>|[-*+][ \t]|\d+[.)][ \t])/;
+
+/** A wrapped line inside prose reads on; a line break ends a sentence only at a heading, a list
+ *  item, a quote or a blank line. */
+function joinSoftBreaks(text: string): string {
+  const lines = text.split('\n');
+  let out = lines[0];
+  for (let i = 1; i < lines.length; i++) {
+    const prev = lines[i - 1];
+    const line = lines[i];
+    const hard =
+      prev.trim() === '' || line.trim() === '' || BLOCK_LINE.test(prev) || BLOCK_LINE.test(line);
+    out += (hard ? '\n' : ' ') + line;
+  }
+  return out;
+}
+
 /**
  * The last COMPLETE sentence of a thought: the one that ends at the newest
  * sentence mark, never the one still being written. A line that grew word by
@@ -261,11 +278,13 @@ function lastReasoningSentence(reasoning: string): string | undefined {
    * Markdown is read as words next, so a list number is no sentence mark; a line that ends (a
    * heading, a list item) ends its sentence. */
   const tail = plainThoughtText(
-    withoutMarkers(
-      reasoning
-        .slice(-REASONING_TAIL_CHARS)
-        .replace(/^\s*<think>\s*/, '')
-        .replace(/\s*<\/think>\s*$/, ''),
+    joinSoftBreaks(
+      withoutMarkers(
+        reasoning
+          .slice(-REASONING_TAIL_CHARS)
+          .replace(/^\s*<think>\s*/, '')
+          .replace(/\s*<\/think>\s*$/, ''),
+      ),
     ),
   ).trimEnd();
   if (!tail) {

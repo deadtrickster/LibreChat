@@ -117,6 +117,9 @@ export default function ToolApproval({
     storage: 'com_ui_tool_approval_storage_unavailable',
     background: 'com_ui_tool_approval_background_unavailable',
   };
+  const conversationId = useContext(ChatContext)?.conversation?.conversationId;
+  const composerPresents = useComposerPresentsApproval(conversationId, actionId);
+  const deferToComposer = surface === 'thread' && composerPresents;
   const canAllowAlways = approval.allow_always === true && allowedDecisions.includes('approve');
   const {
     registerToolCall,

@@ -4,6 +4,7 @@ import type { ReactNode, ReactElement, ComponentType } from 'react';
 import type { Agents } from 'librechat-data-provider';
 import type { ApprovalPreview } from '../../core/parts/approval';
 import { approvalDescriptionKey } from '../../core/parts/approval';
+import { getToolDisplayLabel } from '../../core/parts/toolLabels';
 import ToolIcon, { getToolIconType } from '../parts/ToolIcon';
 import { parseUnifiedDiff } from '../parts/DiffView';
 import { useApprovalContext } from './context';
@@ -38,7 +39,8 @@ function previewTitle(preview: ApprovalPreview, localize: ApprovalReviewCopy): s
       ? localize('com_ui_review_edit_file', { 0: preview.target })
       : localize('com_ui_review_edit_file_generic');
   }
-  return preview.toolName;
+  /* Our tools read by their display label; the raw id stays on the title attribute. */
+  return getToolDisplayLabel(preview.toolName, (key) => localize(key));
 }
 
 /** What a recorded decision puts in the card's mark, in place of the tool's own icon. */
@@ -150,7 +152,13 @@ export default function ApprovalCard({
           decision={getDecision(actionId, toolCallId)?.decision}
         />
         <div className="flex min-h-8 min-w-0 flex-1 flex-col justify-center gap-0.5">
-          <h3 id={titleId} className="text-text-primary text-sm font-medium wrap-anywhere">
+          <h3
+            id={titleId}
+            title={
+              preview.kind === 'generic' && preview.skill == null ? preview.toolName : undefined
+            }
+            className="text-text-primary text-sm font-medium wrap-anywhere"
+          >
             {index != null && (
               <span className="text-text-secondary font-normal tabular-nums">{`${index + 1}. `}</span>
             )}

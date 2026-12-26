@@ -315,8 +315,7 @@ export default function ToolCall({
   }, [_args, logError]) as string | undefined;
 
   const hasInfo = useMemo(
-    () =>
-      infoBody != null || (args?.length ?? 0) > 0 || (output?.length ?? 0) > 0 || note != null,
+    () => infoBody != null || (args?.length ?? 0) > 0 || (output?.length ?? 0) > 0 || note != null,
     [infoBody, args, output, note],
   );
   /** The preference opens a card once it has output; a sole call opens on
@@ -566,7 +565,7 @@ export default function ToolCall({
                 ? localize('com_ui_requires_auth')
                 : undefined
             }
-            finishedText={finishedText}
+            finishedText={getFinishedText()}
             subtitle={subtitle}
             durationMs={runStepDurationMs}
             toolPreparationDurationMs={toolPreparationDurationMs}

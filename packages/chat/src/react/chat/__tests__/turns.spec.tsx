@@ -282,7 +282,13 @@ describe('useTurns', () => {
     expect(chat.written).toHaveLength(0);
   });
 
-  it.each<[TurnRefusalCode, Parameters<typeof setup>[0], Parameters<typeof setup>[1]]>([
+  it.each<
+    [
+      TurnRefusalCode,
+      Parameters<typeof setup>[0],
+      Parameters<ReturnType<typeof setup>['turns']['ask']>[1],
+    ]
+  >([
     ['busy', { isSubmitting: true }, undefined],
     [
       'uploading',
@@ -293,11 +299,7 @@ describe('useTurns', () => {
       },
       undefined,
     ],
-    [
-      'not_ready',
-      { services: createTurnServices({ canSubmit: () => false }) },
-      undefined,
-    ],
+    ['not_ready', { services: createTurnServices({ canSubmit: () => false }) }, undefined],
     [
       'code_workspace',
       {

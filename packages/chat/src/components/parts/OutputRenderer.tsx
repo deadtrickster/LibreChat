@@ -16,7 +16,7 @@ import CopyButton from './CopyButton';
 
 /** The markdown renderer carries KaTeX, highlight.js and mermaid, and the build keeps it off the
  *  boot path: a tool panel loads it the first time a document is actually drawn. */
-const Markdown = lazy(() => import('../Markdown'));
+const Markdown = lazy(() => import('../markdown/Markdown'));
 
 export interface OutputSegment {
   text: string;

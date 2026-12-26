@@ -250,10 +250,11 @@ describe('ChatPanel with renderResource', () => {
       fireEvent.click(
         await within(row('reply-2')).findByRole('button', { name: 'com_ui_running_var' }),
       );
-      await waitFor(() => expect(row('reply-2')).toHaveTextContent('com_ui_web_searching'));
+      await waitFor(() => expect(row('reply-2')).toHaveTextContent('Searching the web'));
 
       await attach(source);
-      await waitFor(() => expect(row('reply-2')).toHaveTextContent('com_ui_web_search_processing'));
+      /* The running sentence stays (ours); what it found shows as the sources' favicons. */
+      await waitFor(() => expect(row('reply-2').innerHTML).toContain('reports.example'));
     });
 
     it('shows a file beside the call that wrote it', async () => {

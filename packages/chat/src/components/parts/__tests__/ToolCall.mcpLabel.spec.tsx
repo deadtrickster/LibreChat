@@ -8,7 +8,6 @@ import type { ToolCallChrome } from '../../../react/host';
 import { createMessagePartsHost } from '../../../__fixtures__/partsHost';
 import { translate } from '../../../__fixtures__/toolCallLocale';
 import { MessagePartsHostProvider } from '../../../react/host';
-import ProgressText from '../ProgressText';
 import ToolCall from '../ToolCall';
 
 jest.mock('@librechat/client', () => {
@@ -29,10 +28,6 @@ const chrome: ToolCallChrome = {
   bindActionOAuth: jest.fn().mockResolvedValue({ success: true }),
   openUrl: jest.fn(),
   logError: jest.fn(),
-  renderProgress: (props) => <ProgressText {...props} />,
-  renderInfo: () => null,
-  renderIcon: () => null,
-  renderAttachments: () => null,
 };
 
 function Host({ children }: { children: React.ReactNode }): React.ReactElement {

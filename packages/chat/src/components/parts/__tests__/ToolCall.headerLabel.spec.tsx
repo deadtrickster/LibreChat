@@ -9,6 +9,19 @@ import { translate } from '../../../__fixtures__/toolCallLocale';
 import { MessagePartsHostProvider } from '../../../react/host';
 import ToolCall from '../ToolCall';
 
+/* Hoisted with the mock below; the row hands its texts to the progress line. */
+function mockProgress(props: Record<string, unknown>): React.ReactElement {
+  return <ProgressStub {...(props as Parameters<typeof ProgressStub>[0])} />;
+}
+jest.mock('../ToolCallInfo', () => ({
+  __esModule: true,
+  default: () => <div data-testid="tool-call-info" />,
+}));
+jest.mock('../ProgressText', () => ({
+  __esModule: true,
+  default: (props: Record<string, unknown>) => mockProgress(props),
+}));
+
 jest.mock('@librechat/client', () => {
   const { translate: localize } = jest.requireActual(
     '../../../__fixtures__/toolCallLocale',
@@ -40,10 +53,6 @@ const chrome = {
   bindActionOAuth: jest.fn(),
   openUrl: jest.fn(),
   logError: jest.fn(),
-  renderProgress: (props) => <ProgressStub {...props} />,
-  renderInfo: () => <div data-testid="tool-call-info" />,
-  renderIcon: () => null,
-  renderAttachments: () => null,
 } as unknown as ToolCallChrome;
 
 function renderRow(props: Record<string, unknown>) {
@@ -59,6 +68,7 @@ function renderRow(props: Record<string, unknown>) {
         isSubmitting={false}
         name="notes"
         runStepStatus="completed"
+        args=""
         {...props}
       />
     </MessagePartsHostProvider>,

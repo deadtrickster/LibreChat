@@ -72,9 +72,11 @@ export const pendingProposalEditsByConvoId: Family<PendingProposalEdit[]> = atom
 );
 
 /** One line under the composer per pane: the next send or a change of text clears it. */
-export const turnRefusalFamily: Family<TurnRefusal | null> = atomFamily((_index: string | number) =>
-  atom<TurnRefusal | null>(null),
-);
+export const turnRefusalFamily: Family<
+  TurnRefusal | null,
+  PrimitiveAtom<TurnRefusal | null>,
+  string | number
+> = atomFamily((_index: string | number) => atom<TurnRefusal | null>(null));
 
 /** Release every staged reasoning selection except the `keep` keys. A selection
  * survives navigation by design, so members of conversations no longer on

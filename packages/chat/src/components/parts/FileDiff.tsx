@@ -275,7 +275,11 @@ const NoReveal: DiffReveal = {
 const DiffRevealContext = React.createContext<DiffReveal>(NoReveal);
 
 /** One message's diff cards, by path, so its files-changed rows can jump to them. */
-export function FileDiffRevealProvider({ children }: { children: React.ReactNode }) {
+export function FileDiffRevealProvider({
+  children,
+}: {
+  children: React.ReactNode;
+}): React.JSX.Element {
   const entries = useRef(new Map<string, DiffEntry[]>());
   const [paths, setPaths] = useState<ReadonlySet<string>>(() => new Set());
   // A new Set for the same keys re-renders every card, and a re-rendered card registers again,
@@ -404,7 +408,7 @@ export default function FileDiff({
    *  `false` so one click does two jobs.
    */
   defaultOpen?: boolean;
-}) {
+}): React.JSX.Element {
   const localize = useLocalize();
   // Only `register`, which never changes identity: the context value does, and an effect that
   // depended on it would register, re-render and register again.

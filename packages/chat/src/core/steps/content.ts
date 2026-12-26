@@ -410,7 +410,7 @@ function writeContent(
 
     updatedContent[index] = update;
   } else if (isWholePart(contentType)) {
-    updatedContent[index] = contentPart as unknown as TMessageContentParts;
+    updatedContent[index] = contentPart as unknown as StoredContentPart;
   } else if (contentType === ContentTypes.IMAGE_URL && 'image_url' in contentPart) {
     const currentContent = updatedContent[index] as {
       type: ContentTypes.IMAGE_URL;

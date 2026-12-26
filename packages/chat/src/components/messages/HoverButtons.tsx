@@ -1,15 +1,10 @@
 import React, { useState, useMemo, useCallback, useContext, memo } from 'react';
 import { Copy, Check, Trash2, RotateCcw } from 'lucide';
 import {
-  getSpeechText,
-  findMessageById,
-  isUserInitiatedCompaction,
-  isRetiredEndpoint,
-} from 'librechat-data-provider';
-import {
   ContentTypes,
   getSpeechText,
   findMessageById,
+  isRetiredEndpoint,
   isUserInitiatedCompaction,
 } from 'librechat-data-provider';
 import {
@@ -158,14 +153,7 @@ export const HoverButton: NamedExoticComponent<HoverButtonProps> = memo(
 HoverButton.displayName = 'HoverButton';
 
 type ToolbarIcons = Record<
-  | 'copy'
-  | 'copied'
-  | 'edit'
-  | 'regenerate'
-  | 'regenerating'
-  | 'resend'
-  | 'continue'
-  | 'delete',
+  'copy' | 'copied' | 'edit' | 'regenerate' | 'regenerating' | 'resend' | 'continue' | 'delete',
   ReactNode
 >;
 

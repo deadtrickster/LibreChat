@@ -20,6 +20,7 @@ function Host({ children }: { children: React.ReactNode }): React.ReactElement {
     useToolCallChrome: () => ({
       localize,
       mcpServerNames: ['y'],
+      labelTitles: {},
       mcpIconUrl: () => undefined,
       bindMCPOAuth: jest.fn(),
       bindActionOAuth: jest.fn(),
@@ -58,7 +59,7 @@ describe('RemoteStep', () => {
     'names the remote tool %s as it is, and says whose it is',
     (tool) => {
       const { container } = show({ tool }, { output: 'found' });
-      expect(container).toHaveTextContent(`Ran ${tool}`);
+      expect(container).toHaveTextContent(`Used ${tool}`);
       expect(container).toHaveTextContent('from agents.example.com');
     },
   );
@@ -84,7 +85,7 @@ describe('RemoteStep', () => {
 
   it('takes an empty result for a result', () => {
     const { container } = show({ input: 'x' }, { output: '' });
-    expect(container).toHaveTextContent('Ran look');
+    expect(container).toHaveTextContent('Used look');
     open();
     expect(container).not.toHaveTextContent('No result reported');
   });
@@ -103,7 +104,9 @@ describe('RemoteStep', () => {
     const { container } = show({}, { output });
     const row = screen.getByTestId('tool-call');
     expect(row).toHaveTextContent('from agents.example.com');
-    expect(row).not.toHaveTextContent('sign in first');
+    /* A failed call says why in its own row (ours): the first line, not the whole body. */
+    expect(row).toHaveTextContent('sign in first');
+    expect(row).not.toHaveTextContent('Please fix your mistakes');
     open();
     expect(container).toHaveTextContent(output.replace(/\s+/g, ' '));
   });
@@ -129,13 +132,13 @@ describe('RemoteStep', () => {
       { output: undefined, progress: 0.1, runStepStatus: undefined },
       true,
     );
-    expect(container).toHaveTextContent('Running look');
+    expect(container).toHaveTextContent('Using look');
     expect(container).not.toHaveTextContent('No result reported');
   });
 
   it('has a name of ours without one, and no host on a shared page', () => {
     const { container } = show({ tool: '', host: undefined }, { output: 'found' });
-    expect(container).toHaveTextContent('Ran Agent Step');
+    expect(container).toHaveTextContent('Used Agent Step');
     expect(container).not.toHaveTextContent('from');
   });
 
