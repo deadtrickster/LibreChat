@@ -49,7 +49,12 @@ const FloatingCodeBar: React.NamedExoticComponent<FloatingCodeBarProps> = React.
             {allowExecution === true &&
               renderRun?.({ lang, codeRef, blockIndex, iconOnly: true, className: CODE_BAR_TAP })}
             {error !== true && onWrap && (
-              <WrapButton isWrapped={isWrapped} tabIndex={isVisible ? 0 : -1} onClick={onWrap} />
+              <WrapButton
+                isWrapped={isWrapped}
+                tabIndex={isVisible ? 0 : -1}
+                onClick={onWrap}
+                className={CODE_BAR_TAP}
+              />
             )}
             {error !== true && (
               <DownloadButton

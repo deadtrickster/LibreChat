@@ -75,7 +75,9 @@ const CodeBar: React.NamedExoticComponent<CodeBarProps> = React.memo(
             {allowExecution === true && renderRun?.({ lang, codeRef, blockIndex, className: CODE_BAR_TAP })}
             {error !== true && (
               <>
-                {onWrap && <WrapButton isWrapped={isWrapped} onClick={onWrap} />}
+                {onWrap && (
+                  <WrapButton isWrapped={isWrapped} onClick={onWrap} className={CODE_BAR_TAP} />
+                )}
                 <DownloadButton
                   isDownloaded={isDownloaded}
                   iconOnly

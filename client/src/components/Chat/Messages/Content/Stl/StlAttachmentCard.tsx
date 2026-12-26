@@ -101,7 +101,8 @@ export default function StlAttachmentCard({
         <span className="min-w-32 flex-1 truncate text-sm font-medium" title={visibleFilename}>
           {visibleFilename}
         </span>
-        <span className="flex shrink-0 items-center gap-x-2">
+        {/* No gaps on a phone: the 40px controls carry their own space around the icons. */}
+        <span className="flex shrink-0 items-center gap-x-2 max-md:gap-x-0">
           {dimensions != null && (
             <span
               data-testid="stl-dimensions"
