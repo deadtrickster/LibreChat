@@ -911,7 +911,11 @@ export interface ConversationMethods extends ReturnType<typeof createChatPublica
       allowEmpty?: boolean;
     },
   ): Promise<DeleteResult & { messages: DeleteResult; conversationIds: string[] }>;
-  archiveAllConvos(user: string): Promise<{ archivedCount: number }>;
+  /** Applies the request's retention mode to each chat it archives, as archiving one chat does. */
+  archiveAllConvos(
+    user: string,
+    interfaceConfig?: AppConfig['interfaceConfig'],
+  ): Promise<{ archivedCount: number }>;
   trashConvos(
     user: string,
     selection: { conversationIds: string[] } | { all: true },
@@ -1051,10 +1055,10 @@ export function createConversationMethods(
   }
 
   /** Trashed chats are kept for restore but leave every list, search and count. */
-  function getVisibleConversationRetentionFilter(): FilterQuery<IConversation> {
+  function getVisibleConversationRetentionFilter(): QueryFilter<IConversation> {
     return {
       $and: [buildRetentionVisibilityFilter<IConversation>(), { trashedAt: null }],
-    } as FilterQuery<IConversation>;
+    } as QueryFilter<IConversation>;
   }
 
   /** Child threads are durable execution records, not user-navigable conversations. */
@@ -2736,81 +2740,6 @@ export function createConversationMethods(
     }
   }
 
-  async function stampForcedRetention(
-    { userId, interfaceConfig }: { userId: string; interfaceConfig?: AppConfig['interfaceConfig'] },
-    { conversationId, messageIds = [] }: { conversationId: string; messageIds?: string[] },
-  ): Promise<void> {
-    if (!userId || !isForcedTemporaryRetention(interfaceConfig?.retentionMode)) {
-      return;
-    }
-
-    const Conversation = mongoose.models.Conversation as Model<IConversation>;
-    const stored = await Conversation.findOne({ conversationId, user: userId })
-      .select({ _id: 1, isTemporary: 1, expiredAt: 1, tags: 1, tenantId: 1 })
-      .lean<{
-        _id: Types.ObjectId;
-        isTemporary?: boolean;
-        expiredAt?: Date | null;
-        tags?: string[];
-        tenantId?: string;
-      } | null>();
-    if (!stored) {
-      return;
-    }
-
-    let expiredAt = stored.expiredAt ?? null;
-    if (expiredAt == null) {
-      try {
-        expiredAt = createTempChatExpirationDate(interfaceConfig);
-      } catch (err) {
-        logger.error('[stampForcedRetention] Error creating temporary chat expiration date:', err);
-        expiredAt = createFallbackRetentionDate();
-      }
-    }
-
-    await retainResponses({ userId, tenantId: stored.tenantId }, conversationId, expiredAt);
-    let stampedDeadline = stored.expiredAt != null;
-    if (stored.isTemporary !== true) {
-      /**
-       * Conditional on the transition, so concurrent stamps release the bookmark counts once;
-       * the released tags are cleared with it so a later delete cannot release them again.
-       */
-      const converted = await Conversation.updateOne(
-        { _id: stored._id, isTemporary: { $ne: true } },
-        { $set: { isTemporary: true, expiredAt, tags: [] } },
-        { timestamps: false },
-      );
-      stampedDeadline ||= converted.modifiedCount > 0;
-      if (converted.modifiedCount > 0 && stored.tags?.length) {
-        await decrementTagCounts(mongoose, userId, stored.tags);
-      }
-    } else if (stored.expiredAt == null) {
-      const stamped = await Conversation.updateOne(
-        { _id: stored._id, expiredAt: null },
-        { $set: { expiredAt } },
-        { timestamps: false },
-      );
-      stampedDeadline = stamped.modifiedCount > 0;
-    }
-
-    if (messageIds.length === 0) {
-      return;
-    }
-    if (!stampedDeadline) {
-      /** A concurrent stamp set the conversation's deadline first; its messages share that one. */
-      const current = await Conversation.findOne({ _id: stored._id })
-        .select({ expiredAt: 1 })
-        .lean<{ expiredAt?: Date | null } | null>();
-      expiredAt = current?.expiredAt ?? expiredAt;
-    }
-    const Message = mongoose.models.Message as Model<IMessage>;
-    await Message.updateMany(
-      { user: userId, conversationId, messageId: { $in: messageIds } },
-      { $set: { isTemporary: true, expiredAt } },
-      { timestamps: false },
-    );
-  }
-
   type AppendedImportanceIncrements = {
     userTurnCount: number;
     totalCharCount: number;
@@ -2841,7 +2770,6 @@ export function createConversationMethods(
       { userTurnCount: 0, totalCharCount: 0, attachmentCount: 0 },
     );
   }
-
   /**
    * Saves a conversation to the database.
    */
@@ -2932,6 +2860,28 @@ export function createConversationMethods(
       delete update.codeEnvironmentMode;
       delete update.codeWorkspaces;
       stripActorCheckpointFields(update);
+      stripFields(update, [
+        'retentionAligned',
+        'retentionTags',
+        'retentionDeadline',
+        'fixedScheduleHold',
+        'fixedScheduleClaim',
+      ]);
+      delete update.messages;
+      const historyScope = { conversationId, user: userId };
+      const readMembership = () =>
+        Conversation.findOne(historyScope)
+          .select({ _id: 1, chatMembershipRevision: 1 })
+          .session(deps?.saveSession ?? null)
+          .lean<Pick<IConversation, '_id' | 'chatMembershipRevision'>>();
+      // Only full rebuilds take a versioned snapshot. Explicit native appends
+      // and metadata-only writes never read the parent or the messages here.
+      const readHistory = async (parent: Awaited<ReturnType<typeof readMembership>>) => ({
+        parent,
+        messages: await getMessages(historyScope, '_id'),
+      });
+      const replacingConversationId = newConversationId && newConversationId !== conversationId;
+      let history: Awaited<ReturnType<typeof readHistory>> | undefined;
       const importanceIncrements = await getAppendedImportanceIncrements(appendMessageIds);
       if (importanceIncrements != null) {
         const stored = await Conversation.findOne({ conversationId, user: userId })
@@ -4661,32 +4611,6 @@ export function createConversationMethods(
   }
 
   /**
-   * Conversations with a file on any of this user's messages. A message holds files in
-   * three places: uploads on `files`, tool and assistant output on `attachments` (a stored
-   * file, or a download-only one the client renders by its `filepath`), and content parts
-   * in every shape replay reads (a steer's `files`, a provider-native `file` or
-   * `image_file`, or a bare `file_id`).
-   */
-  async function getMessageFileConversationIds(user: string): Promise<string[] | null> {
-    const Message = mongoose.models.Message as Model<IMessage> | undefined;
-    if (!Message) {
-      return null;
-    }
-    return Message.find({
-      user,
-      $or: [
-        { 'files.0': { $exists: true } },
-        { 'attachments.file_id': { $type: 'string' } },
-        { 'attachments.filepath': { $type: 'string', $gt: '' } },
-        { 'content.files.0': { $exists: true } },
-        { 'content.file.file_id': { $type: 'string' } },
-        { 'content.image_file.file_id': { $type: 'string' } },
-        { 'content.file_id': { $type: 'string' } },
-      ],
-    }).distinct('conversationId');
-  }
-
-  /**
    * The conversations this user is actively sharing.
    *
    * Shared state is not a field on the conversation: it is a live link that can expire,
@@ -4746,7 +4670,7 @@ export function createConversationMethods(
           ],
         },
       ],
-    } as FilterQuery<IConversation>)
+    } as QueryFilter<IConversation>)
       .select(
         'conversationId userTurnCount totalCharCount attachmentCount pinned tags files updatedAt',
       )
@@ -4865,7 +4789,7 @@ export function createConversationMethods(
     const cutoff = new Date(now.getTime() - quietDays * 24 * 60 * 60_000);
     /* A shared chat is curated, and its links outlive this sweep; keep it in the list. */
     const sharedIds = (await getSharedConversationIds(user)) ?? [];
-    const filter: FilterQuery<IConversation> = {
+    const filter: QueryFilter<IConversation> = {
       user,
       $and: [
         { $or: [{ isArchived: false }, { isArchived: { $exists: false } }] },
@@ -4878,7 +4802,7 @@ export function createConversationMethods(
         { updatedAt: { $lt: cutoff } },
         ...(sharedIds.length > 0 ? [{ conversationId: { $nin: sharedIds } }] : []),
       ],
-    } as FilterQuery<IConversation>;
+    } as QueryFilter<IConversation>;
     const result = await Conversation.updateMany(
       filter,
       { $set: { isArchived: true, archivedAt: now } },
@@ -5096,7 +5020,9 @@ export function createConversationMethods(
         const decoded = JSON.parse(Buffer.from(cursor, 'base64').toString());
         const { primary, secondary, id } = decoded;
         if (
-          (primary != null && typeof primary !== 'string') ||
+          (primary != null &&
+            typeof primary !== 'string' &&
+            !(sortsByRank && typeof primary === 'number')) ||
           (primary == null && !sortFieldIsNullable) ||
           typeof secondary !== 'string' ||
           (id !== undefined && (typeof id !== 'string' || !isValidObjectIdString(id)))
@@ -5104,11 +5030,16 @@ export function createConversationMethods(
           throw new TypeError('Invalid conversation cursor fields');
         }
         const secondaryValue = new Date(secondary);
-        const primaryValue =
-          primary == null || finalSortBy === 'title' ? primary : new Date(primary);
+        let primaryValue: string | number | Date | null = primary;
+        if (primary != null && sortsByRank) {
+          primaryValue = Number(primary);
+        } else if (primary != null && finalSortBy !== 'title') {
+          primaryValue = new Date(primary);
+        }
         if (
           !Number.isFinite(secondaryValue.getTime()) ||
-          (primaryValue instanceof Date && !Number.isFinite(primaryValue.getTime()))
+          (primaryValue instanceof Date && !Number.isFinite(primaryValue.getTime())) ||
+          (typeof primaryValue === 'number' && !Number.isFinite(primaryValue))
         ) {
           throw new TypeError('Invalid conversation cursor date');
         }
@@ -5144,15 +5075,6 @@ export function createConversationMethods(
             clauses.push({ [finalSortBy]: { $ne: null } });
           }
         } else {
-          let primaryValue: string | number | Date = primary;
-          if (sortsByRank) {
-            primaryValue = Number(primary);
-          } else if (finalSortBy !== 'title') {
-            primaryValue = new Date(primary);
-          }
-          if (sortsByRank && !Number.isFinite(primaryValue as number)) {
-            throw new Error('Invalid rank cursor');
-          }
           clauses.push({ [finalSortBy]: { [op]: primaryValue } });
           if (!sortsBySecondary) {
             clauses.push({
@@ -5210,16 +5132,93 @@ export function createConversationMethods(
       }
       sortObj._id = sortOrder;
 
-      const convos = await Conversation.find(query)
-        /* `isArchived` rides along so a row can offer archive or restore from its own state:
-           the sidebar lists archived and unarchived chats in the same session, and the
-           active list also carries the unarchived pins beside them. */
-        .select(
-          'conversationId endpoint title titleSetByUser titleRevision createdAt updatedAt archivedAt isArchived user model agent_id assistant_id spec iconURL chatProjectId pinned lastResponseAt lastResponseMessageId lastResponseIsManual isMarkedUnread lastSeenAt codeEnvironmentMode codeWorkspaces collabOwner userTurnCount totalCharCount attachmentCount importanceScore importanceRank importanceScoredAt',
-        )
-        .sort(sortObj)
-        .limit(pageSize + 1)
-        .lean<IConversation[]>();
+      const fields =
+        'conversationId endpoint title expiredAt retentionDeadline titleSetByUser titleRevision createdAt updatedAt archivedAt isArchived user model agent_id spec iconURL chatProjectId pinned lastResponseAt lastResponseMessageId lastResponseIsManual isMarkedUnread lastSeenAt codeEnvironmentMode codeWorkspaces channel collabOwner userTurnCount totalCharCount attachmentCount importanceScore importanceRank importanceScoredAt';
+      let convos: IConversation[];
+      if (sharedOnly || hasFiles) {
+        // DocumentDB 5.0 cannot correlate a lookup. Stream the sorted candidates and
+        // intersect bounded batches, keeping the tenant in each foreign match.
+        type Candidate = IConversation & { attached: boolean };
+        const candidates = Conversation.aggregate<Candidate>([
+          { $match: query },
+          { $sort: sortObj },
+          {
+            $project: {
+              ...Object.fromEntries(fields.split(' ').map((field) => [field, 1])),
+              tenantId: 1,
+              attached: {
+                $cond: [{ $isArray: '$files' }, { $gt: [{ $size: '$files' }, 0] }, false],
+              },
+            },
+          },
+        ]).cursor({ batchSize: MAX_CONVO_PAGE_SIZE });
+        const key = (row: Pick<IConversation, 'conversationId' | 'tenantId'>) =>
+          JSON.stringify([row.conversationId, row.tenantId ?? null]);
+        const matching = async (
+          model: Model<IMessage> | Model<ISharedLink>,
+          identities: { conversationId: string; tenantId: string | null }[],
+          filter: Record<string, unknown>,
+        ) => {
+          const pipeline = [
+            { $match: { user, $and: [{ $or: identities }, filter] } },
+            { $group: { _id: { conversationId: '$conversationId', tenantId: '$tenantId' } } },
+          ];
+          const rows = await model.aggregate<{
+            _id: Pick<IConversation, 'conversationId' | 'tenantId'>;
+          }>(pipeline);
+          return new Set(rows.map((row) => key(row._id)));
+        };
+        const active = activeExpirationFilter();
+        const Message = mongoose.models.Message as Model<IMessage> | undefined;
+        convos = [];
+        try {
+          while (convos.length <= pageSize) {
+            const batch: Candidate[] = [];
+            while (batch.length < MAX_CONVO_PAGE_SIZE) {
+              const row = await candidates.next();
+              if (!row) break;
+              batch.push(row);
+            }
+            if (!batch.length) break;
+            const identities = batch.map(({ conversationId, tenantId }) => ({
+              conversationId,
+              tenantId: tenantId ?? null,
+            }));
+            const [shares, messages] = await Promise.all([
+              sharedOnly ? matching(SharedLink, identities, active) : null,
+              hasFiles && Message
+                ? matching(Message, identities, {
+                    $or: [
+                      { 'files.0': { $exists: true } },
+                      { 'attachments.file_id': { $type: 'string' } },
+                      { 'attachments.filepath': { $type: 'string', $gt: '' } },
+                      { 'content.files.0': { $exists: true } },
+                      { 'content.file.file_id': { $type: 'string' } },
+                      { 'content.image_file.file_id': { $type: 'string' } },
+                      { 'content.file_id': { $type: 'string' } },
+                    ],
+                  })
+                : null,
+            ]);
+            for (const { attached, tenantId, ...row } of batch) {
+              const id = key({ conversationId: row.conversationId, tenantId });
+              if ((!shares || shares.has(id)) && (!hasFiles || attached || messages?.has(id))) {
+                convos.push(row as IConversation);
+                if (convos.length > pageSize) break;
+              }
+            }
+            if (batch.length < MAX_CONVO_PAGE_SIZE) break;
+          }
+        } finally {
+          await candidates.close();
+        }
+      } else {
+        convos = await Conversation.find(query)
+          .select(fields)
+          .sort(sortObj)
+          .limit(pageSize + 1)
+          .lean<IConversation[]>();
+      }
 
       let nextCursor: string | null = null;
       if (convos.length > pageSize) {
@@ -6066,7 +6065,7 @@ export function createConversationMethods(
   }
 
   /** Owner rows only: a collab seat is left, not trashed, and child threads follow their root. */
-  function trashableFilter(user: string): FilterQuery<IConversation> {
+  function trashableFilter(user: string): QueryFilter<IConversation> {
     return {
       $and: [
         { user },
@@ -6074,7 +6073,7 @@ export function createConversationMethods(
         getHumanConversationFilter(),
         { $or: [{ collabOwner: null }, { collabOwner: user }] },
       ],
-    } as FilterQuery<IConversation>;
+    } as QueryFilter<IConversation>;
   }
 
   async function refreshProjectsOf(user: string, conversationIds: string[]) {
@@ -6098,7 +6097,7 @@ export function createConversationMethods(
     options: { exclude?: string[]; now?: Date } = {},
   ) {
     const Conversation = mongoose.models.Conversation as Model<IConversation>;
-    const filters: FilterQuery<IConversation>[] = [trashableFilter(user)];
+    const filters: QueryFilter<IConversation>[] = [trashableFilter(user)];
     if ('conversationIds' in selection) {
       if (selection.conversationIds.length === 0) {
         return { trashedCount: 0, conversationIds: [] };
@@ -6108,7 +6107,7 @@ export function createConversationMethods(
     if (options.exclude?.length) {
       filters.push({ conversationId: { $nin: options.exclude } });
     }
-    const filter = { $and: filters } as FilterQuery<IConversation>;
+    const filter = { $and: filters } as QueryFilter<IConversation>;
     const ids = (await Conversation.distinct('conversationId', filter)) as string[];
     if (ids.length === 0) {
       return { trashedCount: 0, conversationIds: [] };
@@ -6131,7 +6130,7 @@ export function createConversationMethods(
       user,
       conversationId: { $in: conversationIds },
       trashedAt: { $ne: null },
-    } as FilterQuery<IConversation>;
+    } as QueryFilter<IConversation>;
     const ids = (await Conversation.distinct('conversationId', filter)) as string[];
     if (ids.length === 0) {
       return { restoredCount: 0, conversationIds: [] };
@@ -6149,7 +6148,7 @@ export function createConversationMethods(
     const Conversation = mongoose.models.Conversation as Model<IConversation>;
     return Conversation.find({
       $and: [{ user, trashedAt: { $ne: null } }, getHumanConversationFilter()],
-    } as FilterQuery<IConversation>)
+    } as QueryFilter<IConversation>)
       .select('conversationId title endpoint model trashedAt updatedAt createdAt -_id')
       .sort({ trashedAt: -1 })
       .limit(limit)
@@ -6158,7 +6157,7 @@ export function createConversationMethods(
 
   async function getTrashedConvoIds(user: string, conversationIds?: string[]) {
     const Conversation = mongoose.models.Conversation as Model<IConversation>;
-    const filter: FilterQuery<IConversation> = { user, trashedAt: { $ne: null } };
+    const filter: QueryFilter<IConversation> = { user, trashedAt: { $ne: null } };
     if (conversationIds != null) {
       filter.conversationId = { $in: conversationIds };
     }

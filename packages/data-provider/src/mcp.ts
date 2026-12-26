@@ -352,6 +352,21 @@ const BaseOptionsSchema = z.object({
    */
   chatMenu: z.boolean().optional(),
   /**
+   * Optional filtering of the tools this server exposes to the model, used to
+   * reduce context-window consumption from large tool sets. `include` (allowlist)
+   * is applied first, then `exclude` (blocklist). Each entry is an exact tool
+   * name or a `{ regex: "..." }` pattern. Omitting this exposes all tools.
+   */
+  toolFilter: ToolFilterSchema.optional(),
+  /**
+   * When `true`, omits top-level `""` (empty-string) tool arguments whose keys
+   * are provably optional in the tool's input schema before invoking the server.
+   * Helps with models that pad unused optional fields with `""` when the server
+   * rejects empty values. Defaults to `false` (pass-through) to preserve servers
+   * where `""` is a meaningful optional value.
+   */
+  omitEmptyOptionalArgs: z.boolean().optional(),
+  /**
    * Roles that may use the server; unset, every role may. A role left out does not see the
    * server in tool lists, the picker or agents, and its calls to the server are refused.
    */

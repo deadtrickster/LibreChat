@@ -1,6 +1,7 @@
 import {
   LETIBOT_MODES,
   formatLetibotBytes,
+  formatLetibotChipBytes,
   formatLetibotTokens,
   letibotCachedPct,
   letibotCtxShare,

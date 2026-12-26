@@ -16,6 +16,10 @@ export enum ContentTypes {
   ACTIVITY_LABEL = 'activity_label',
   STEER = 'steer',
   ERROR = 'error',
+  /** An actionable card: a question, a permission request, or a value request. One shape for a
+   *  native ask/approval and a remote session's card, and for its placements (transcript line,
+   *  pinned dock). */
+  CARD = 'card',
   /** What a run says about itself that is not a reply: see `NoticePayload` in `types/content`. */
   NOTICE = 'notice',
   /** The files a remote turn changed, listed where the list arrived: see `ChangedFile`. */

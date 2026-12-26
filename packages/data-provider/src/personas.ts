@@ -21,6 +21,8 @@ export type TPersona = {
   endpointType?: string | null;
   model: string | null;
   agentId: string | null;
+  /** Model for replies when the persona is addressed directly; null uses its own */
+  fast?: TPersonaFastModel | null;
   voices?: TPersonaVoices | null;
   /** Only returned to the owner */
   instructions?: string;

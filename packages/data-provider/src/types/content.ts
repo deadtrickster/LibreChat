@@ -310,8 +310,66 @@ export type SteerContentPart = {
   quotes?: string[];
 };
 
-/** How a notice states itself. `error` is the top level and the darkest skin. */
-export type NoticeLevel = 'info' | 'warn' | 'error';
+/** What a card asks for: a clarification, permission for a tool, or a value kept nowhere. */
+export type CardKind = 'question' | 'permission' | 'value';
+
+/** One selectable answer on a card: numbered, labelled, and either enabled or spent. */
+export type CardChoice = {
+  /** The 1-based number the card shows and accepts as a digit key. */
+  number: number;
+  label: string;
+  /** The opaque value sent back for this choice (native option value; remote option id when the
+   *  head named one). Null when the choice is answered by its number alone. */
+  optionId: string | null;
+  /** Remote option kind (e.g. `allow_always`), `decision` for a native approval's decision, or
+   *  `choice`. */
+  kind: string;
+  disabled: boolean;
+  /** On an `allow_always` choice: the rule it writes. The card lets the person edit it first. */
+  rule?: string;
+};
+
+/** One paused tool call of a native approval: what it runs and what may be decided on it. */
+export type CardCall = {
+  /** The tool call id the resume route names this call's decision by. */
+  id: string;
+  title: string;
+  body: string;
+  target: string;
+  /** The call's arguments as pretty JSON: what the argument editor starts from. */
+  args: string;
+  options: CardChoice[];
+  /** The call takes a typed response instead of running (`respond`). */
+  reply: boolean;
+  /** The call needs a value only the person has; it is typed in a field, never kept. */
+  value?: { masked: boolean };
+};
+
+/** How a card stands: still arriving, waiting for an answer, or settled history. */
+export type CardDecisionStatus = 'streaming' | 'open' | 'answered';
+
+export type CardDecision = {
+  /** The id an answer names the card by: a remote `req_id` or a native `actionId`; '' unknown. */
+  id: string;
+  status: CardDecisionStatus;
+  /** What settled it: the chosen label or the free reply. Never a value card's value. */
+  answer: string;
+  /** How/where it settled, when the source said (e.g. answered in a terminal head). */
+  note?: string;
+};
+
+/** One question of a native ask batch: the answer key, its prompt, and its own options. */
+export type CardQuestion = {
+  /** The answer key the resume route names this question by. */
+  id: string;
+  header: string;
+  body: string;
+  because: string;
+  options: CardChoice[];
+  multiSelect: boolean;
+  /** The free-form answer's own placeholder, when the model gave one (e.g. `Other`). */
+  otherLabel?: string;
+};
 
 /** The guard's verdict on a permission card: what it would do, who said it, and why. */
 export type CardAdvice = {
@@ -326,6 +384,54 @@ export type CardAdvice = {
   unsure: string | null;
   latencyMs: number;
 };
+
+/**
+ * One actionable card, whatever raised it. A remote card fence and a native `ask_user_question`
+ * or tool approval all normalize into this, so one component draws the transcript's line and the
+ * pinned dock's body, one keyboard drives it, and one function sends its answer.
+ */
+export type CardPayload = {
+  kind: CardKind;
+  title: string;
+  body: string;
+  /** Why the card asks (a reason line), when the source has one. */
+  because: string;
+  /** What the card is about (a target path or tool), shown apart from the body. */
+  target: string;
+  options: CardChoice[];
+  optionsNote: string;
+  /** The free-form answer's own placeholder, when the source gave a catch-all option for it. */
+  otherLabel?: string;
+  /** The card offers a free-text reply field. */
+  reply: boolean;
+  /** The reply is the card's own answer rather than an addition (remote free_text). */
+  freeText: boolean;
+  /** A value card hides what is typed unless the source said not to. */
+  masked: boolean;
+  /** The source's own flavour word (e.g. `sudo`, `secret`, `text`, `tool_approval`); display only. */
+  variant?: string;
+  decision: CardDecision;
+  /**
+   * A native ask batch carries every question; a card with one question (or a remote card)
+   * leaves it out and the top-level fields are the question.
+   */
+  questions?: CardQuestion[];
+  /**
+   * A native approval carries every paused call; one call fills the card's own fields too, and a
+   * batch of several is decided call by call.
+   */
+  calls?: CardCall[];
+  /** The guard's verdict, on a remote permission card that carries one. */
+  advice?: CardAdvice;
+};
+
+export type CardContentPart = {
+  type: ContentTypes.CARD;
+  card: CardPayload;
+} & ContentMetadata;
+
+/** How a notice states itself. `error` is the top level and the darkest skin. */
+export type NoticeLevel = 'info' | 'warn' | 'error';
 
 /**
  * One notice: something a run says about itself instead of replying. Both chat kinds carry it - a

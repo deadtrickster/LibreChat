@@ -31,7 +31,6 @@ import type { SettingDefinition } from './generate';
 import type { TMinimalFeedback } from './feedback';
 import type { ContentTypes } from './types/runs';
 import type { ProviderId } from './providers';
-import type { Agent } from './types/agents';
 import type { LetibotTurn } from './letibot';
 
 export * from './schemas';
@@ -516,6 +515,8 @@ export type TDeleteConversationResponse = {
     acknowledged: boolean;
     deletedCount: number;
   };
+  /** The files asked to move to Trash are still moving. */
+  filesPending?: boolean;
   conversationIds?: string[];
   /** Set when the chats went to the trash rather than being deleted. */
   trashed?: boolean;
@@ -850,6 +851,8 @@ export type TEndpointAvailability = {
 
 export type TConfig = {
   responsesApiRouting?: ResponsesApiRouting;
+  /** Whether enabling `web_search` without an explicit `useResponsesApi` setting switches this custom endpoint to the Responses API. */
+  webSearchResponsesApi?: boolean;
   /** Set only while the provider has refused its own API; see `TEndpointAvailability`. */
   availability?: TEndpointAvailability;
   /** Azure model name -> the `reasoning_effort` values its deployment declares. */

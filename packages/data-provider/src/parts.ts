@@ -264,6 +264,7 @@ const dataPartTypes = {
   [ContentTypes.ACTIVITY_LABEL]: 'data-activity-label',
   [ContentTypes.STEER]: 'data-steer',
   [ContentTypes.ERROR]: 'data-error',
+  [ContentTypes.CARD]: 'data-card',
   [ContentTypes.NOTICE]: 'data-notice',
   [ContentTypes.CHANGED_FILES]: 'data-changed-files',
   [ContentTypes.MEDIA]: 'data-tool-media',
@@ -275,6 +276,7 @@ const contentTypesByDataPart: Record<DataPartType, keyof typeof dataPartTypes> =
   'data-activity-label': ContentTypes.ACTIVITY_LABEL,
   'data-steer': ContentTypes.STEER,
   'data-error': ContentTypes.ERROR,
+  'data-card': ContentTypes.CARD,
   'data-notice': ContentTypes.NOTICE,
   'data-changed-files': ContentTypes.CHANGED_FILES,
   'data-tool-media': ContentTypes.MEDIA,
@@ -645,6 +647,7 @@ export function toUIPart(
     case ContentTypes.ACTIVITY_LABEL:
     case ContentTypes.STEER:
     case ContentTypes.ERROR:
+    case ContentTypes.CARD:
     case ContentTypes.NOTICE:
     case ContentTypes.CHANGED_FILES:
     case ContentTypes.MEDIA:

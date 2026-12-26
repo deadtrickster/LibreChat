@@ -1124,6 +1124,100 @@ describe('oauthToolCatalog', () => {
   });
 });
 
+describe('toolFilter', () => {
+  const withFilter = (toolFilter: unknown) =>
+    MCPOptionsSchema.safeParse({
+      type: 'streamable-http',
+      url: 'https://mcp-server.com/http',
+      toolFilter,
+    });
+
+  it('accepts string and regex include/exclude entries', () => {
+    const result = withFilter({
+      include: ['search', { regex: '.*Jira.*' }],
+      exclude: ['lookupJiraAccountId'],
+    });
+    expect(result.success).toBe(true);
+  });
+
+  it('accepts a config with no toolFilter', () => {
+    const result = MCPOptionsSchema.safeParse({
+      type: 'streamable-http',
+      url: 'https://mcp-server.com/http',
+    });
+    expect(result.success).toBe(true);
+  });
+
+  it('rejects an invalid regex pattern at parse time', () => {
+    const result = withFilter({ include: [{ regex: '[' }] });
+    expect(result.success).toBe(false);
+    if (!result.success) {
+      expect(result.error.issues[0].message).toBe('Invalid regular expression pattern');
+    }
+  });
+
+  it('rejects empty exact tool names and empty regex patterns', () => {
+    expect(withFilter({ include: [''] }).success).toBe(false);
+    expect(withFilter({ exclude: [{ regex: '' }] }).success).toBe(false);
+  });
+
+  it('rejects unknown keys on toolFilter and regex pattern objects', () => {
+    expect(withFilter({ includes: ['search'] }).success).toBe(false);
+    expect(withFilter({ include: [{ regex: '.*Jira.*', extra: true }] }).success).toBe(false);
+  });
+
+  it('is omitted from the user-managed server schema', () => {
+    const parsed = MCPServerUserInputSchema.parse({
+      type: 'streamable-http',
+      url: 'https://mcp-server.com/http',
+      toolFilter: { include: ['search'] },
+    });
+    expect(parsed).not.toHaveProperty('toolFilter');
+  });
+});
+
+describe('omitEmptyOptionalArgs', () => {
+  const withOption = (omitEmptyOptionalArgs: unknown) =>
+    MCPOptionsSchema.safeParse({
+      type: 'streamable-http',
+      url: 'https://mcp-server.com/http',
+      omitEmptyOptionalArgs,
+    });
+
+  it('defaults to undefined (off) and accepts boolean values', () => {
+    const omitted = MCPOptionsSchema.parse({
+      type: 'streamable-http',
+      url: 'https://mcp-server.com/http',
+    });
+    expect(omitted.omitEmptyOptionalArgs).not.toBe(true);
+
+    const enabled = withOption(true);
+    expect(enabled.success).toBe(true);
+    if (enabled.success) {
+      expect(enabled.data.omitEmptyOptionalArgs).toBe(true);
+    }
+
+    const disabled = withOption(false);
+    expect(disabled.success).toBe(true);
+    if (disabled.success) {
+      expect(disabled.data.omitEmptyOptionalArgs).toBe(false);
+    }
+  });
+
+  it('rejects non-boolean values', () => {
+    expect(withOption('true').success).toBe(false);
+  });
+
+  it('is omitted from the user-managed server schema', () => {
+    const parsed = MCPServerUserInputSchema.parse({
+      type: 'streamable-http',
+      url: 'https://mcp-server.com/http',
+      omitEmptyOptionalArgs: true,
+    });
+    expect(parsed).not.toHaveProperty('omitEmptyOptionalArgs');
+  });
+});
+
 describe('MCP server roles', () => {
   it('accepts a roles list on a configured server', () => {
     const parsed = MCPOptionsSchema.parse({

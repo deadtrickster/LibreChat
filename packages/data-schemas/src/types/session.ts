@@ -11,8 +11,7 @@ export type AuthMethod = 'local' | 'ldap' | 'saml' | 'openid' | 'social' | 'pass
 
 export interface ISession extends Document {
   refreshTokenHash: string;
-  previousRefreshTokenHash?: string;
-  rotatedAt?: Date;
+  previousRefreshTokens?: ReplacedRefreshToken[];
   expiration: Date;
   user: Types.ObjectId;
   tenantId?: string;
@@ -41,10 +40,10 @@ export interface SessionSearchParams {
 export interface SessionQueryOptions {
   lean?: boolean;
   /**
-   * Also match the token the last rotation replaced, within `REFRESH_ROTATION_GRACE_MS`. Only for
-   * a refresh: a reload can abort the request whose response carried the new cookie.
+   * Also match a refresh token that a rotation replaced at most this many milliseconds ago. Tabs
+   * share one refresh cookie, so a refresh can carry a token another tab's refresh just replaced.
    */
-  previousWithinGrace?: boolean;
+  graceMs?: number;
 }
 
 export interface DeleteSessionParams {

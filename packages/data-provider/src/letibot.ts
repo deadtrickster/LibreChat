@@ -212,6 +212,15 @@ export type LetibotHeadCard = {
   choices: { index: number; label: string; kind?: string; rule?: string }[];
   free_reply: boolean;
   created_ms: number;
+  /** Whether the answer field hides what is typed. A secret is masked unless head-api says not. */
+  masked?: boolean;
+  /** Whose card it is: this session's own, or a board question relayed onto it. */
+  owner?: 'session' | 'board';
+  /** The asking seat's handle (`name@box`), or a raw seat id head-api still sends. */
+  seat?: string;
+  seat_id?: string;
+  /** The asking seat's board row title, on a board card. */
+  board_row?: string;
   /** A board card's answer goes back to the seat that asked, so it never offers the rung. */
   allow_always_hidden?: boolean;
   /** The guard's verdict on a permission, when one was given. */
@@ -468,8 +477,12 @@ export type LetibotStatusResponse = {
   state: LetibotSessionState;
   /** Whatever head-api is currently saying about the session, or null. */
   notice: unknown;
-  context_tokens: number | null;
-  context_window: number | null;
+  /** The session's last measurement: what is resident, the window, and what came from cache. */
+  ctx: LetibotContext;
+  /** The point the session stands at, in the daemon's own words; '' when head-api said nothing. */
+  mode: string;
+  /** The running turn's id, null while the session is idle. */
+  turn_id: string | null;
   /** What the session is set to and scheduled as, or null when its head-api does not report it. */
   priority: LetibotPriority | null;
   /** What the running turn waits on right now, or null when head-api does not report it. */
@@ -835,4 +848,18 @@ export function formatLetibotBytes(bytes: number | null | undefined): string {
   }
   const mib = kib / 1024;
   return `${mib < 10 ? Math.floor(mib * 10) / 10 : Math.floor(mib)} MiB`;
+}
+
+/** A size in words, a thousand to the kilobyte like the token chip: `812 B`, `12 KB`, `1.2 MB`. */
+export function formatLetibotChipBytes(bytes: number | null | undefined): string {
+  if (bytes == null || !Number.isFinite(bytes) || bytes < 0) {
+    return '';
+  }
+  if (bytes < 1000) {
+    return `${Math.round(bytes)} B`;
+  }
+  const scale = bytes < 1_000_000 ? 1000 : 1_000_000;
+  const value = bytes / scale;
+  const shown = value >= 10 ? Math.round(value) : Math.round(value * 10) / 10;
+  return `${shown} ${scale === 1000 ? 'KB' : 'MB'}`;
 }

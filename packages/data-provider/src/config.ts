@@ -1193,57 +1193,6 @@ export const bedrockEndpointSchema = baseEndpointSchema.merge(
   }),
 );
 
-const modelItemSchema = z.union([
-  z.string(),
-  z.object({
-    name: z.string(),
-    description: z.string().optional(),
-  }),
-]);
-
-export const assistantEndpointSchema = baseEndpointSchema.merge(
-  z.object({
-    /* assistants specific */
-    disableBuilder: z.boolean().optional(),
-    pollIntervalMs: z.number().optional(),
-    timeoutMs: z.number().optional(),
-    version: z.union([z.string(), z.number()]).default(2),
-    supportedIds: z.array(z.string()).min(1).optional(),
-    excludedIds: z.array(z.string()).min(1).optional(),
-    privateAssistants: z.boolean().optional(),
-    retrievalModels: z.array(z.string()).min(1).optional().default(defaultRetrievalModels),
-    capabilities: z
-      .array(z.nativeEnum(Capabilities))
-      .optional()
-      .default([
-        Capabilities.code_interpreter,
-        Capabilities.image_vision,
-        Capabilities.retrieval,
-        Capabilities.actions,
-        Capabilities.tools,
-      ]),
-    /* general */
-    apiKey: z.string().optional(),
-    /** Masked preview of the API key, stored at write time so admin
-     * reads can show which key is configured without returning the secret.
-     * Shared by both `endpoints.assistants` and `endpoints.azureAssistants`,
-     * which both use this schema. */
-    apiKeyPreview: z.string().optional(),
-    models: z
-      .object({
-        default: z.array(modelItemSchema).min(1),
-        fetch: z.boolean().optional(),
-        /** Fetch the list fresh: no model-query cache read or write for this endpoint. */
-        fetchNoCache: z.boolean().optional(),
-        userIdQuery: z.boolean().optional(),
-      })
-      .optional(),
-    headers: z.record(z.string(), z.string()).optional(),
-  }),
-);
-
-export type TAssistantEndpoint = z.infer<typeof assistantEndpointSchema>;
-
 export const defaultAgentCapabilities = [
   // Commented as requires latest Code Interpreter API
   // AgentCapabilities.programmatic_tools,
@@ -3906,6 +3855,17 @@ export const endpointSchema = baseEndpointSchema.merge(
       default: z.array(modelItemSchema).min(1),
       fetch: z.boolean().optional(),
       /**
+       * Timeout in milliseconds when fetching models from this endpoint.
+       * Defaults to 5000 ms (max 300000 ms).
+       */
+      fetchTimeoutMs: z.number().int().positive().max(MAX_MODEL_FETCH_TIMEOUT_MS).optional(),
+      /**
+       * Serves `default ∩ fetched` instead of replacing `default` with the
+       * fetched list, so endpoints sharing one gateway can each present their
+       * own slice of its catalog. Requires `fetch`.
+       */
+      filter: z.boolean().optional(),
+      /**
        * Fetch this endpoint's list fresh instead of serving the cached one: no cache read or
        * write on the model queries, and validation reloads once when a model is missing. For
        * lists that change while the app runs (models exposed, renamed or removed upstream).
@@ -3985,6 +3945,8 @@ export const endpointSchema = baseEndpointSchema.merge(
       .strict()
       .optional(),
     directEndpoint: z.boolean().optional(),
+    /** Marks all models on this custom endpoint as cost-free (zero prompt, completion, and cache rates). */
+    freeOfCharge: z.boolean().optional(),
     /**
      * Link this endpoint to a letibot `head-api` by device code instead of pasting a key:
      * the API-key dialog offers `/login chat <code>`, and the spoken approval lands the key
@@ -4310,6 +4272,8 @@ const sttOpenaiSchema = z.object({
   apiKey: z.string(),
   apiKeyPreview: apiKeyPreviewSchema,
   model: z.string(),
+  language: z.string().regex(STT_LANGUAGE_LOCALE_REGEX).optional(),
+  extraParams: sttOpenaiExtraParamsSchema.optional(),
   /** Whisper initial prompt, e.g. names the recognizer should spell a certain way. */
   prompt: z.string().optional(),
 });
@@ -4875,6 +4839,42 @@ export const isAllDataRetention = (mode?: RetentionMode | null): boolean =>
 export const isForcedTemporaryRetention = (mode?: RetentionMode | null): boolean =>
   mode === RetentionMode.EPHEMERAL;
 
+/** Longest agent category value; the card category of a marketplace listing has the same limit. */
+export const AGENT_CATEGORY_MAX_LENGTH = 64;
+
+/** Values an agent category cannot take, whatever their case: the marketplace's own tabs and
+ * routes, and path segments a browser resolves away. */
+const RESERVED_AGENT_CATEGORIES = new Set(['all', 'promoted', 'review', 'v2', '.', '..']);
+
+export const isReservedAgentCategory = (value: string): boolean =>
+  RESERVED_AGENT_CATEGORIES.has(value.trim().toLowerCase());
+
+/** Agent categories set in the config, resolved on each request and never written to the database. */
+export const agentCategoriesSchema = z.object({
+  /** `false` hides the built-in categories, except `general` and those still in use. Default: true. */
+  enableDefaultCategories: z.boolean().optional(),
+  list: z
+    .array(
+      z.object({
+        value: z
+          .string()
+          .trim()
+          .min(1)
+          .max(AGENT_CATEGORY_MAX_LENGTH)
+          .refine((value) => !isReservedAgentCategory(value), {
+            message: 'This category value is reserved',
+          }),
+        /** Literal text, or a `com_` translation key. Default: the value as typed. */
+        label: z.string().trim().max(64).optional(),
+        description: z.string().trim().max(256).optional(),
+      }),
+    )
+    .max(100)
+    .optional(),
+});
+
+export type TAgentCategoriesConfig = z.infer<typeof agentCategoriesSchema>;
+
 /** Expiry choices of the "Set API key" dialog, named by `interface.userKeyExpiry`. */
 export const userKeyExpiryValues = ['never', '30m', '2h', '12h', '1d', '7d', '30d'] as const;
 export const userKeyExpirySchema = z.enum(userKeyExpiryValues);
@@ -4913,6 +4913,10 @@ export const interfaceSchema = z
      *  than the agent, model spec or model the header's model selector already shows
      *  (`whenDifferent`), which drops the avatar and name row from that author's responses. */
     messageAuthor: z.enum(['always', 'whenDifferent']).optional(),
+    /** Shows the endpoint or agent icon on each row of the sidebar chat history. Set to
+     *  false for a deployment where every chat uses the same one and the icon only adds noise. A
+     *  running or unread status still shows on the row. */
+    conversationIcons: z.boolean().optional(),
     /** What the "Set API key" dialog offers by default: `never` (the default), or `30m`, `2h`,
      *  `12h`, `1d`, `7d`, `30d`. The dropdown stays, so a user may still pick a shorter one. */
     userKeyExpiry: userKeyExpirySchema.default(DEFAULT_USER_KEY_EXPIRY),
@@ -5352,6 +5356,7 @@ export const interfaceSchema = z
     landingHeading: 'entity',
     landingFooter: true,
     messageAuthor: 'always',
+    conversationIcons: true,
     userKeyExpiry: DEFAULT_USER_KEY_EXPIRY,
     remoteAgents: {
       use: false,
@@ -5781,6 +5786,7 @@ export type TStartupConfig = {
   /** Manual context compaction, gated by the same `summarization.enabled`
    *  switch that governs the automatic detour. */
   compactionEnabled?: boolean;
+  queuedCompactionEnabled?: boolean;
   /** The model a chat is offered to move to when the provider it ran is out, resolved from
    *  `letibot.fallbackModelSpec`. Absent when the deployment names none — which is what keeps the
    *  offer out of the chat entirely. */

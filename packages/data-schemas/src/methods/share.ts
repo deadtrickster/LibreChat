@@ -1382,8 +1382,12 @@ export function createShareMethods(mongoose: typeof import('mongoose')): {
   async function findActiveSharedLink(shareId: string): Promise<SharedLinkAccessRecord | null> {
     const SharedLink = mongoose.models.SharedLink as Model<t.ISharedLink>;
     const record = accessRecord(
-      await SharedLink.findOne({ shareId, ...activeExpirationFilter<t.ISharedLink>() })
-        .select('_id conversationId user shareId tenantId expiredAt isPublic')
+      await SharedLink.findOne({
+        shareId,
+        projectId: null,
+        ...activeExpirationFilter<t.ISharedLink>(),
+      })
+        .select('_id conversationId user shareId tenantId expiredAt isPublic artifacts')
         .lean(),
     );
     return (await isShareConversationTrashed(record)) ? null : record;

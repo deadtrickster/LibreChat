@@ -1375,7 +1375,7 @@ export type TMessage = z.input<typeof tMessageSchema> & {
   children?: TMessage[];
   /** Set on human messages of shared conversations. */
   author?: TMessageAuthor;
-  content?: TMessageContentParts[];
+  content?: StoredContentPart[];
   files?: Partial<TFile>[];
   depth?: number;
   siblingIndex?: number;
@@ -1551,8 +1551,6 @@ export const tConversationSchema = z.object({
   url_context: z.boolean().optional(),
   /* disable streaming */
   disableStreaming: z.boolean().optional(),
-  /* assistant */
-  assistant_id: z.string().nullable().optional(),
   /* agents */
   agent_id: z.string().nullable().optional(),
   /** Durable parent/child navigation for a subagent thread. */

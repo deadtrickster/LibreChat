@@ -53,6 +53,7 @@ export enum QueryKeys {
   usageSections = 'usageSections',
   insights = 'insights',
   insightsAccess = 'insightsAccess',
+  insightsConversations = 'insightsConversations',
   letibotCards = 'letibotCards',
   letibotOpenCards = 'letibotOpenCards',
   letibotModels = 'letibotModels',
@@ -65,8 +66,6 @@ export enum QueryKeys {
   letibotChildren = 'letibotChildren',
   letibotChildTranscript = 'letibotChildTranscript',
   letibotTodos = 'letibotTodos',
-  assistants = 'assistants',
-  assistant = 'assistant',
   agents = 'agents',
   agent = 'agent',
   agentChannels = 'agentChannels',
@@ -379,6 +378,8 @@ export enum MutationKeys {
   /** Artifact code save, keyed so the editor pane can see a save started by
    *  another instance of itself — the pane is remounted when it changes hosts. */
   editArtifact = 'editArtifact',
+  deleteMessage = 'deleteMessage',
+  changePlayground = 'changePlayground',
   saveDrawio = 'saveDrawio',
   convoPin = 'convoPin',
   archiveAllConversations = 'archiveAllConversations',

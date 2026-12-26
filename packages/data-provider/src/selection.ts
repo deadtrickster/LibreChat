@@ -88,6 +88,8 @@ export interface SelectionEntry {
   label: string;
   /** The content moved on and the element is gone: shown struck out, never sent as current. */
   stale?: boolean;
+  /** An edit changed what the element covers; it is still current (an image region). */
+  edited?: boolean;
   /** How the newest edit moved this element: split, replaced, moved, gone. */
   fate?: SelectionFate;
 }
@@ -97,6 +99,8 @@ export interface TSelection {
   v: 1;
   rev: number;
   entries: SelectionEntry[];
+  /** The model's picture edits arrive as proposals to answer. */
+  askEdits?: boolean;
   /** The letibot session cannot read it on its own: it goes with the message as words only. */
   textOnly?: boolean;
 }
@@ -161,6 +165,7 @@ export const elementRefSchema = z
     version: z.number().int().min(0),
     path: z.string().min(1).max(SELECTION_LIMITS.path),
     selector: selectorSchema.optional(),
+    position: textPosition.optional(),
   })
   .superRefine((ref, ctx) => {
     const cad = 'cad' in ref.container;
@@ -188,6 +193,7 @@ export const selectionEntrySchema = z.object({
   noun: z.string().max(20).optional(),
   label: z.string().max(SELECTION_LIMITS.label),
   stale: z.boolean().optional(),
+  edited: z.boolean().optional(),
   fate: selectionFateSchema.optional(),
 });
 
