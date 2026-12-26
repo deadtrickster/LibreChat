@@ -14,11 +14,17 @@
  * LIBRARY_URL and LIBRARY_TOKEN (or a file named by LIBRARY_TOKEN_FILE) name the service; the
  * token never reaches the browser. Without them every route answers 503 and the client hides the
  * library.
+ *
+ * Which bases an account reaches is decided here by its role (`letibot.library.bases` in
+ * librechat.yaml), whatever the browser sends; see `allowedBases`.
  */
 const fs = require('fs');
+const crypto = require('crypto');
 const express = require('express');
 const { logger } = require('@librechat/data-schemas');
+const { RoleCapability, roleCan } = require('librechat-data-provider');
 const requireJwtAuth = require('~/server/middleware/requireJwtAuth');
+const configMiddleware = require('~/server/middleware/config/app');
 
 const MAX_FILE = 60 * 1024 * 1024;
 const VERDICTS = ['SUPPORTED', 'CONTRADICTED', 'PARTIAL', 'NOT COVERED'];
@@ -45,6 +51,60 @@ const config = () => ({
 });
 
 const DISABLED = { ok: false, code: 'library_disabled', error: 'The library is not configured' };
+const NOT_OFFERED = { ok: false, code: 'library_not_offered', error: 'Not available' };
+const SHARE_OFF = { ok: false, code: 'library_share_off', error: 'Sharing is not available' };
+
+function librarySection(req) {
+  const appConfig = req.config;
+  return (appConfig?.letibot ?? appConfig?.config?.letibot)?.library ?? {};
+}
+
+/**
+ * The bases the caller's role may search and read: `null` is every base, `[]` none. A role the
+ * config names gets its list (`'*'` is every base); any other role gets every base only with the
+ * `libraryAllBases` capability, so an empty or unknown list never opens an adult base.
+ */
+function allowedBases(req) {
+  const role = req.user?.role;
+  const listed = role != null ? librarySection(req).bases?.[role] : undefined;
+  if (Array.isArray(listed)) {
+    const names = listed
+      .filter((b) => typeof b === 'string' && b.trim() !== '')
+      .map((b) => b.trim());
+    return names.includes('*') ? null : names;
+  }
+  return roleCan(role, RoleCapability.libraryAllBases) ? null : [];
+}
+
+/**
+ * The bases a call may send upstream: the asked ones cut to the role's list, or the whole list
+ * when none survive, since unset bases upstream means every base. `undefined` for every base.
+ */
+function withinAllowed(req, asked) {
+  const allowed = allowedBases(req);
+  if (allowed === null) {
+    return asked;
+  }
+  const kept = (asked ?? []).filter((b) => allowed.includes(b));
+  return kept.length > 0 ? kept : allowed.slice(0, 20);
+}
+
+/** Where a restricted role's shares go: its own quarantine base, or nowhere (sharing off). */
+function shareBase(req) {
+  const role = req.user?.role;
+  const named = role != null ? librarySection(req).shareBase?.[role] : undefined;
+  return typeof named === 'string' && named.trim() !== '' ? named.trim() : '';
+}
+
+/** Page images are fetched by URL, so a restricted caller's URL carries proof /page allowed it. */
+const PAGE_KEY = crypto.randomBytes(32);
+const pageSig = (user, book, page) =>
+  crypto
+    .createHmac('sha256', PAGE_KEY)
+    .update(`${user}\n${book}\n${page}`)
+    .digest('base64url')
+    .slice(0, 32);
+const userOf = (req) => String(req.user?.id ?? req.user?._id ?? '');
 
 /** One call to the library service; `fetchImpl` is swapped in tests. */
 async function call(path, { method = 'GET', body, raw = false } = {}) {
@@ -91,15 +151,28 @@ const relay = (name, fn) => async (req, res) => {
 const str = (v, max) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
 const CITE = /^[A-Za-z0-9_-]+\.(\d+|-)\.[a-z][A-Za-z0-9_.\-/]*$/;
 
-router.get('/status', requireJwtAuth, (req, res) => {
+router.get('/status', requireJwtAuth, configMiddleware, (req, res) => {
   const { url, token } = config();
-  res.json({ enabled: Boolean(url && token) });
+  const bases = allowedBases(req);
+  const enabled = Boolean(url && token) && (bases === null || bases.length > 0);
+  res.json({ enabled, share: enabled && (bases === null || shareBase(req) !== '') });
 });
+
+/** A restricted role with no base at all has no library. */
+const offered = (req, res, next) => {
+  const bases = allowedBases(req);
+  if (bases !== null && bases.length === 0) {
+    return res.status(403).json(NOT_OFFERED);
+  }
+  next();
+};
 
 router.post(
   '/page',
   requireJwtAuth,
+  configMiddleware,
   enabled,
+  offered,
   relay('page', async (req) => {
     const cite = str(req.body?.cite, 200);
     if (!CITE.test(cite)) {
@@ -109,20 +182,34 @@ router.post(
       method: 'POST',
       body: { cite, q: str(req.body?.q, 500) },
     });
+    const bases = allowedBases(req);
+    /* A page with no base or outside the list reads exactly like a cite that names nothing. */
+    if (out.status === 200 && bases !== null && !bases.includes(out.data?.base)) {
+      return { status: 404, data: { error: 'no such cite' } };
+    }
     if (out.status === 200 && out.data?.image && out.data.book_id && out.data.page) {
-      const q = new URLSearchParams({ book: out.data.book_id, page: String(out.data.page) });
+      const book = String(out.data.book_id);
+      const page = String(out.data.page);
+      const q = new URLSearchParams({ book, page, sig: pageSig(userOf(req), book, page) });
       out.data.image_url = `/api/library/pageimg?${q}`;
     }
     return out;
   }),
 );
 
-router.get('/pageimg', requireJwtAuth, enabled, async (req, res) => {
+router.get('/pageimg', requireJwtAuth, configMiddleware, enabled, offered, async (req, res) => {
   const book = str(req.query.book, 64);
   const page = Number.parseInt(String(req.query.page ?? ''), 10);
   const dpi = Number.parseInt(String(req.query.dpi ?? '110'), 10);
   if (!/^[A-Za-z0-9_.-]+$/.test(book) || !(page > 0) || !(dpi > 0)) {
     return res.status(400).json({ error: 'book and page are required' });
+  }
+  if (allowedBases(req) !== null) {
+    const want = Buffer.from(pageSig(userOf(req), book, String(page)));
+    const got = Buffer.from(str(req.query.sig, 64));
+    if (got.length !== want.length || !crypto.timingSafeEqual(got, want)) {
+      return res.status(404).json({ error: 'no page image' });
+    }
   }
   try {
     const q = new URLSearchParams({ book, page: String(page), dpi: String(Math.min(dpi, 200)) });
@@ -142,7 +229,9 @@ router.get('/pageimg', requireJwtAuth, enabled, async (req, res) => {
 router.post(
   '/factcheck',
   requireJwtAuth,
+  configMiddleware,
   enabled,
+  offered,
   relay('factcheck', async (req) => {
     const claim = str(req.body?.claim, 2000);
     if (!claim) {
@@ -152,6 +241,7 @@ router.post(
     if (Array.isArray(req.body?.bases)) {
       body.bases = req.body.bases.filter((b) => typeof b === 'string').slice(0, 20);
     }
+    body.bases = withinAllowed(req, body.bases);
     const out = await call('/lib/factcheck', { method: 'POST', body });
     if (out.status === 200 && !VERDICTS.includes(out.data?.verdict)) {
       return { status: 502, data: { error: 'the library gave no verdict' } };
@@ -160,21 +250,36 @@ router.post(
   }),
 );
 
-/** A retried share keeps its client_id, so it is the same job; ids are per account. */
+/**
+ * A retried share keeps its client_id, so it is the same job; ids are per account. A restricted
+ * role's share names its quarantine base and audience, kept off the shared set agents search.
+ */
 const ingestBody = (req, extra) => {
   const cid = str(req.body?.client_id ?? req.query.client_id, 100);
-  const user = String(req.user?.id ?? req.user?._id ?? '');
+  const user = userOf(req);
+  const quarantine = allowedBases(req) !== null ? shareBase(req) : '';
   return {
     client_id: cid ? `${user}:${cid}` : undefined,
     title: str(req.body?.title ?? req.query.title, 300) || undefined,
+    ...(quarantine ? { base: quarantine, audience: 'quarantine' } : {}),
     ...extra,
   };
+};
+
+/** A restricted role shares only when the config names its quarantine base. */
+const shareAllowed = (req, res, next) => {
+  if (allowedBases(req) !== null && shareBase(req) === '') {
+    return res.status(403).json(SHARE_OFF);
+  }
+  next();
 };
 
 router.post(
   '/ingest',
   requireJwtAuth,
+  configMiddleware,
   enabled,
+  shareAllowed,
   relay('ingest', async (req) => {
     const url = str(req.body?.url, 4000);
     const text = str(req.body?.text, 2_000_000);
@@ -191,7 +296,9 @@ router.post(
 router.post(
   '/ingest/file',
   requireJwtAuth,
+  configMiddleware,
   enabled,
+  shareAllowed,
   express.raw({ type: () => true, limit: MAX_FILE }),
   relay('ingest file', async (req) => {
     const filename = str(req.query.filename, 200);
@@ -244,13 +351,18 @@ const text = (v, max) => (typeof v === 'string' ? v.slice(0, max) : undefined);
 router.get(
   '/bases',
   requireJwtAuth,
+  configMiddleware,
   enabled,
-  relay('bases', async () => {
+  offered,
+  relay('bases', async (req) => {
     const out = await call('/kb_bases');
     if (out.status !== 200) {
       return out;
     }
-    const bases = (Array.isArray(out.data?.bases) ? out.data.bases : []).map((b) => ({
+    const allowed = allowedBases(req);
+    const listed = Array.isArray(out.data?.bases) ? out.data.bases : [];
+    const visible = allowed === null ? listed : listed.filter((b) => allowed.includes(b?.base));
+    const bases = visible.map((b) => ({
       base: text(b.base, 64),
       description: text(b.description, 300) ?? '',
       chunks: num(b.chunks) ?? 0,
@@ -266,7 +378,9 @@ const PAGE = 30;
 router.get(
   '/books',
   requireJwtAuth,
+  configMiddleware,
   enabled,
+  offered,
   relay('books', async (req) => {
     const body = {
       limit: PAGE,
@@ -284,6 +398,7 @@ router.get(
     if (category && BASE.test(category)) {
       body.category = [category];
     }
+    body.bases = withinAllowed(req, body.bases);
     const audience = await audienceFor(req.user);
     if (audience) {
       body.audience = audience;
@@ -316,7 +431,9 @@ router.get(
 router.post(
   '/search',
   requireJwtAuth,
+  configMiddleware,
   enabled,
+  offered,
   relay('search', async (req) => {
     const query = str(req.body?.query, 500);
     if (!query) {
@@ -327,6 +444,7 @@ router.post(
     if (base && BASE.test(base)) {
       body.bases = [base];
     }
+    body.bases = withinAllowed(req, body.bases);
     const audience = await audienceFor(req.user);
     if (audience) {
       body.audience = audience;
@@ -354,5 +472,6 @@ router.post(
     return { status: 200, data: { query, results } };
   }),
 );
+router.allowedBases = allowedBases;
 
 module.exports = router;

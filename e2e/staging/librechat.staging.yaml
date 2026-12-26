@@ -141,6 +141,15 @@ memory:
 # model spec's name. Unset, the error says what happened and offers nothing.
 letibot:
   fallbackModelSpec: 'Mock::mock-chat-2'
+  # Library bases by role, on top of the kids/all-ages audience: the mock's adult book is in
+  # library, its passage doc in kids.
+  library:
+    bases:
+      USER: ['kids', 'stem-wiki']
+      KID: ['kids', 'stem-wiki']
+    shareBase:
+      USER: 'kid-shares'
+      KID: 'kid-shares'
 
 endpoints:
   allowedAddresses:

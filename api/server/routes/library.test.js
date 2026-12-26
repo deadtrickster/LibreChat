@@ -11,7 +11,14 @@ jest.mock('~/server/middleware/requireJwtAuth', () => (req, res, next) => {
   if (!id) {
     return res.status(401).json({ message: 'Unauthorized' });
   }
-  req.user = { id, _id: id };
+  req.user = { id, _id: id, role: req.headers['x-test-role'] ?? 'ADMIN' };
+  next();
+});
+
+/** The mockYaml as the config middleware would hand it over; each test may set its own. */
+let mockYaml = {};
+jest.mock('~/server/middleware/config/app', () => (req, res, next) => {
+  req.config = { config: mockYaml };
   next();
 });
 
@@ -37,6 +44,7 @@ const as = (r) => r.set('x-test-user', 'alex');
 
 beforeEach(() => {
   calls.length = 0;
+  mockYaml = {};
   process.env.LIBRARY_URL = 'http://library.test/';
   process.env.LIBRARY_TOKEN = 'secret-token';
 });
@@ -49,7 +57,7 @@ test('unconfigured is 503 and status says so', async () => {
   delete process.env.LIBRARY_TOKEN;
   await as(request(app).post('/api/library/factcheck')).send({ claim: 'x' }).expect(503);
   const s = await as(request(app).get('/api/library/status')).expect(200);
-  expect(s.body).toEqual({ enabled: false });
+  expect(s.body).toEqual({ enabled: false, share: false });
 });
 
 test('a token file stands in for the variable, and a missing one leaves the library off', async () => {
@@ -61,7 +69,7 @@ test('a token file stands in for the variable, and a missing one leaves the libr
   process.env.LIBRARY_TOKEN_FILE = path.join(dir, 'token');
   try {
     let s = await as(request(app).get('/api/library/status')).expect(200);
-    expect(s.body).toEqual({ enabled: false });
+    expect(s.body).toEqual({ enabled: false, share: false });
     fs.writeFileSync(process.env.LIBRARY_TOKEN_FILE, 'file-token\n');
     answer(200, { verdict: 'SUPPORTED', excerpts: [] });
     await as(request(app).post('/api/library/factcheck')).send({ claim: 'x' }).expect(200);
@@ -80,7 +88,7 @@ test('page: bearer goes upstream, image url added, token never in the answer', a
   expect(calls[0].url).toBe('http://library.test/lib/page');
   expect(calls[0].init.headers.Authorization).toBe('Bearer secret-token');
   expect(calls[0].body).toEqual({ cite: 'ba53.-.pc38e8f7144e9', q: 'own' });
-  expect(r.body.image_url).toBe('/api/library/pageimg?book=ba53&page=115');
+  expect(r.body.image_url).toMatch(/^\/api\/library\/pageimg\?book=ba53&page=115&sig=[\w-]{32}$/);
   expect(JSON.stringify(r.body)).not.toContain('secret-token');
 });
 
@@ -271,5 +279,135 @@ describe('browse and search', () => {
       { cite_id: 'b1.12.f9', title: 'Book', base: 'library', book_id: 'b1', page: 12, text: 'p' },
     ]);
     await as(request(app).post('/api/library/search')).send({}).expect(400);
+  });
+});
+
+describe('audience by role', () => {
+  const kid = (r) => r.set('x-test-user', 'kid1').set('x-test-role', 'KID');
+  const user = (r) => r.set('x-test-user', 'sam').set('x-test-role', 'USER');
+  const kidYaml = {
+    letibot: {
+      library: { bases: { KID: ['bio', 'kids'], USER: [] }, shareBase: { KID: 'kid-shares' } },
+    },
+  };
+
+  test('no config: the admin keeps every base, a kid and a plain user get no library', async () => {
+    const admin = await as(request(app).get('/api/library/status')).expect(200);
+    expect(admin.body).toEqual({ enabled: true, share: true });
+    for (const who of [kid, user]) {
+      const s = await who(request(app).get('/api/library/status')).expect(200);
+      expect(s.body).toEqual({ enabled: false, share: false });
+      await who(request(app).post('/api/library/factcheck')).send({ claim: 'x' }).expect(403);
+      await who(request(app).post('/api/library/page')).send({ cite: 'b.1.pabc' }).expect(403);
+      await who(request(app).get('/api/library/pageimg?book=b&page=1')).expect(403);
+    }
+    expect(calls).toHaveLength(0);
+  });
+
+  test('an empty list is no bases, an unknown role is no bases', async () => {
+    mockYaml = kidYaml;
+    await user(request(app).post('/api/library/factcheck')).send({ claim: 'x' }).expect(403);
+    await request(app)
+      .post('/api/library/factcheck')
+      .set('x-test-user', 'p')
+      .set('x-test-role', 'PIP')
+      .send({ claim: 'x' })
+      .expect(403);
+    expect(calls).toHaveLength(0);
+  });
+
+  test("factcheck: a kid's bases are cut to the list, and none sent means the whole list", async () => {
+    mockYaml = kidYaml;
+    answer(200, { verdict: 'SUPPORTED', evidence: [], passages: [] });
+    await kid(request(app).post('/api/library/factcheck'))
+      .send({ claim: 'x', bases: ['keep-books', 'bio', 'library'] })
+      .expect(200);
+    expect(calls[0].body.bases).toEqual(['bio']);
+    await kid(request(app).post('/api/library/factcheck'))
+      .send({ claim: 'x', bases: ['keep-books'] })
+      .expect(200);
+    expect(calls[1].body.bases).toEqual(['bio', 'kids']);
+    await kid(request(app).post('/api/library/factcheck')).send({ claim: 'x' }).expect(200);
+    expect(calls[2].body.bases).toEqual(['bio', 'kids']);
+  });
+
+  test("page: a page outside the kid's bases reads as no such cite", async () => {
+    mockYaml = kidYaml;
+    answer(200, { base: 'keep-books', book_id: 'hx', page: 3, image: true, text: 'adult' });
+    const r = await kid(request(app).post('/api/library/page'))
+      .send({ cite: 'hx.3.pabc' })
+      .expect(404);
+    expect(JSON.stringify(r.body)).not.toContain('adult');
+    answer(200, { book_id: 'nb', page: 3, text: 'no base' });
+    await kid(request(app).post('/api/library/page')).send({ cite: 'nb.3.pabc' }).expect(404);
+    answer(200, { base: 'bio', book_id: 'cell', page: 7, image: true, text: 'cells' });
+    const ok = await kid(request(app).post('/api/library/page'))
+      .send({ cite: 'cell.7.pabc' })
+      .expect(200);
+    expect(ok.body.text).toBe('cells');
+    expect(ok.body.image_url).toContain('sig=');
+  });
+
+  test('pageimg: a kid needs the signed URL its own /page answer gave', async () => {
+    mockYaml = kidYaml;
+    answer(200, { base: 'bio', book_id: 'cell', page: 7, image: true, text: 'cells' });
+    const page = await kid(request(app).post('/api/library/page'))
+      .send({ cite: 'cell.7.pabc' })
+      .expect(200);
+    answer(200, null, Buffer.from('PNGDATA'));
+    await kid(request(app).get(page.body.image_url)).expect(200);
+    await kid(request(app).get('/api/library/pageimg?book=hx&page=3')).expect(404);
+    await kid(request(app).get(page.body.image_url.replace('page=7', 'page=8'))).expect(404);
+    const other = request(app).get(page.body.image_url).set('x-test-user', 'kid2');
+    await other.set('x-test-role', 'KID').expect(404);
+    expect(calls).toHaveLength(2);
+    await as(request(app).get('/api/library/pageimg?book=hx&page=3')).expect(200);
+  });
+
+  test('ingest: a kid shares into its quarantine base, without one sharing is off', async () => {
+    mockYaml = kidYaml;
+    answer(200, { job: 'j0123456789abcde', status: 'queued' });
+    const s = await kid(request(app).get('/api/library/status')).expect(200);
+    expect(s.body).toEqual({ enabled: true, share: true });
+    await kid(request(app).post('/api/library/ingest')).send({ text: 'my note' }).expect(200);
+    expect(calls[0].body).toEqual({ text: 'my note', base: 'kid-shares', audience: 'quarantine' });
+    mockYaml = { letibot: { library: { bases: { KID: ['bio'] } } } };
+    const off = await kid(request(app).get('/api/library/status')).expect(200);
+    expect(off.body).toEqual({ enabled: true, share: false });
+    await kid(request(app).post('/api/library/ingest')).send({ text: 'x' }).expect(403);
+    await kid(request(app).post('/api/library/ingest/file?filename=a.txt'))
+      .set('Content-Type', 'text/plain')
+      .send(Buffer.from('x'))
+      .expect(403);
+    expect(calls).toHaveLength(1);
+  });
+
+  test('bases, books and search keep to the role list, on top of the kid audience', async () => {
+    mockYaml = kidYaml;
+    library.isKid = () => true;
+    answer(200, { bases: [{ base: 'bio' }, { base: 'keep-books' }, { base: 'kids' }] });
+    const b = await kid(request(app).get('/api/library/bases')).expect(200);
+    expect(b.body.bases.map((x) => x.base)).toEqual(['bio', 'kids']);
+    answer(200, { total: 0, books: [] });
+    await kid(request(app).get('/api/library/books?base=keep-books')).expect(200);
+    expect(calls[1].body.bases).toEqual(['bio', 'kids']);
+    expect(calls[1].body.audience).toEqual(['kids', 'all-ages']);
+    answer(200, { results: [] });
+    await kid(request(app).post('/api/library/search'))
+      .send({ query: 'x', base: 'kids' })
+      .expect(200);
+    expect(calls[2].body.bases).toEqual(['kids']);
+    await user(request(app).get('/api/library/bases')).expect(403);
+    library.isKid = () => false;
+  });
+
+  test("'*' gives a role every base, and the admin's shares stay unmarked", async () => {
+    mockYaml = { letibot: { library: { bases: { USER: ['*'] } } } };
+    answer(200, { verdict: 'SUPPORTED', evidence: [], passages: [] });
+    await user(request(app).post('/api/library/factcheck')).send({ claim: 'x' }).expect(200);
+    expect(calls[0].body).toEqual({ claim: 'x' });
+    answer(200, { job: 'j0123456789abcde', status: 'queued' });
+    await as(request(app).post('/api/library/ingest')).send({ text: 'n' }).expect(200);
+    expect(calls[1].body).toEqual({ text: 'n' });
   });
 });

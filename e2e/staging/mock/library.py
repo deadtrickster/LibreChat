@@ -63,11 +63,11 @@ def page(cite):
     base = {"cite_id": cite, "highlights": [[start, start + len(PASSAGE)]], "terms": [], "boxes": [],
             "text": TEXT, "passage": PASSAGE, "url": None}
     if cite.startswith("e2ebook."):
-        return dict(base, kind="pdf", book_id="e2ebook", title="Irrational Choices, a Field Guide",
+        return dict(base, kind="pdf", book_id="e2ebook", base="library", title="Irrational Choices, a Field Guide",
                     author="A. Writer", page=12, pages=240, image=True, boxes=boxes(),
                     aspect=round(PAGE_H / PAGE_W, 4))
     if cite.startswith("e2edoc."):
-        return dict(base, kind="passage", book_id="e2edoc", title="Notes on Campouts", section="Tickets",
+        return dict(base, kind="passage", book_id="e2edoc", base="kids", title="Notes on Campouts", section="Tickets",
                     page=None, pages=None, image=False)
     return None
 

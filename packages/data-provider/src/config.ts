@@ -5193,6 +5193,16 @@ export const configSchema = z.object({
       /** A model spec name, or `Endpoint::model`, that a chat whose provider died is offered to
        *  switch to. Unset means the chat offers no switch. */
       fallbackModelSpec: z.string().trim().min(1).optional(),
+      /** Library audience by role. A role not named here reaches no base unless it is ADMIN. */
+      library: z
+        .object({
+          /** Role -> base names; `'*'` is every base, an empty list none. */
+          bases: z.record(z.string(), z.array(z.string().trim().min(1))).optional(),
+          /** Role -> the quarantine base its shares go to; unset turns sharing off for it. */
+          shareBase: z.record(z.string(), z.string().trim().min(1)).optional(),
+        })
+        .strict()
+        .optional(),
     })
     .strict()
     .optional(),

@@ -302,7 +302,8 @@ test.describe('library', () => {
       await s.page.goto('/library');
       await expect(s.page.locator('[data-book="e2efox"]')).toBeVisible();
       await expect(s.page.locator('[data-book="e2ebook"]')).toHaveCount(0);
-      await expect(s.page.getByTestId('library-books-count')).toHaveText('30 of 42');
+      // The role's bases are kids and stem-wiki: all-ages books in library stay out too.
+      await expect(s.page.locator('[data-book="e2estars"]')).toHaveCount(0);
       await s.page.getByTestId('library-search').fill('giraffe');
       await s.page.getByTestId('library-search').press('Enter');
       await expect(s.page.getByTestId('library-hit')).toHaveCount(2);
