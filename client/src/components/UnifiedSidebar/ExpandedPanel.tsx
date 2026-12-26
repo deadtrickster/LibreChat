@@ -414,7 +414,7 @@ function ExpandedPanel({
       data-sidebar-transition={animateLayout ? undefined : 'none'}
       className={cn(
         'border-border-light bg-surface-sidebar flex h-full shrink-0 flex-col gap-2 border-e px-2 pb-2',
-        !showLabels && !wordsUnder && 'pointer-coarse:px-1.5',
+        !showLabels && !wordsUnder && 'pointer-coarse:px-1',
       )}
       style={
         {
@@ -457,7 +457,7 @@ function ExpandedPanel({
             className={cn(
               'hide-scrollbar -mx-2 -my-1.5 flex min-h-0 flex-1 scroll-py-1.5 flex-col gap-1 overflow-x-hidden overflow-y-auto px-2 py-1.5',
               !showLabels && 'items-center',
-              !showLabels && !wordsUnder && 'pointer-coarse:-mx-1.5 pointer-coarse:px-1.5',
+              !showLabels && !wordsUnder && 'pointer-coarse:-mx-1 pointer-coarse:px-1',
             )}
           >
             <AgentMarketplaceButton

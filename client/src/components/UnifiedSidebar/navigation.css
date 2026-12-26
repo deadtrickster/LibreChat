@@ -76,6 +76,25 @@
   padding-block: 0;
 }
 
+/* The rail keeps its own entries: a word under the icon, and a 40px square under a finger. */
+[data-sidebar-labels][data-labelled] [data-testid^='nav-panel-'],
+[data-sidebar-labels][data-labelled] [data-testid='new-chat-button'],
+[data-sidebar-labels][data-labelled] [data-testid='nav-agents-marketplace-button'] {
+  justify-content: center;
+  height: auto;
+  min-height: 3rem;
+  padding: 0.375rem 0.25rem;
+}
+
+@media (pointer: coarse) {
+  [data-sidebar-labels='false']:not([data-labelled]) [data-testid^='nav-panel-'],
+  [data-sidebar-labels='false']:not([data-labelled]) [data-testid='new-chat-button'],
+  [data-sidebar-labels='false']:not([data-labelled]) [data-testid='nav-agents-marketplace-button'] {
+    height: 2.5rem;
+    min-height: 2.5rem;
+  }
+}
+
 /* The usage card and the collapsed ring share one slot. The card holds its labeled
  * width and is clipped by the rail, so its text never reflows while the width animates;
  * the slot grows to the card with the rail and both faces fade like the labels. */
