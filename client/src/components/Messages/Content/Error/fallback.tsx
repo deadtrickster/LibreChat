@@ -136,11 +136,19 @@ export default function FallbackSwitchActions({ text }: { text: string }) {
       });
       if (data.message != null && conversationId != null) {
         const message = data.message as TMessage;
-        queryClient.setQueryData<TMessage[]>([QueryKeys.messages, conversationId], (messages) =>
-          messages == null
-            ? messages
-            : [...messages.filter((row) => row.messageId !== message.messageId), message],
-        );
+        const add = (messages: TMessage[]) => [
+          ...messages.filter((row) => row.messageId !== message.messageId),
+          message,
+        ];
+        /* A chat begun on /c/new is still read under that key: the pane writes every key it reads. */
+        const shown = chat?.getMessages();
+        if (chat != null && shown != null) {
+          chat.setMessages(add(shown));
+        } else {
+          queryClient.setQueryData<TMessage[]>([QueryKeys.messages, conversationId], (messages) =>
+            messages == null ? messages : add(messages),
+          );
+        }
       }
     },
     onError: () => {
