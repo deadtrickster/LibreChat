@@ -2,7 +2,16 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { expect, request as pwRequest, test } from '@playwright/test';
 import type { APIRequestContext, Page } from '@playwright/test';
-import { close, conversationId, expectAlive, open, openChat, send, waitForAnswer } from './helpers';
+import {
+  close,
+  conversationId,
+  expectAlive,
+  open,
+  openChat,
+  send,
+  unfoldDock,
+  waitForAnswer,
+} from './helpers';
 
 const MOCK = process.env.E2E_MOCK_URL ?? 'http://localhost:3381';
 const SESSION = 'artifacts@staging';
@@ -145,7 +154,8 @@ test('the dock lists the session cards, answers one by req_id and keeps the othe
   await openChat(alex, id, true);
 
   const dock = page.getByTestId('card-dock');
-  await expect(dock).toBeVisible();
+  // Cards that do not answer the person's own send arrive folded to one line.
+  await unfoldDock(page);
   await expect(page.getByTestId('card-count')).toHaveText('1 of 3');
   await shot(page, 'dock-1-of-3');
 
@@ -237,7 +247,7 @@ test('the badge, the tab title and the island follow cards waiting elsewhere', a
 
   const row = page.locator(`[data-conversation-id="${waitingId}"]`);
   await expect(row.getByTestId('card-badge')).toHaveText('3');
-  await expect(page.getByTestId('card-dock')).toBeVisible();
+  await unfoldDock(page);
   await page.getByTestId('card-hide').click();
   await expect(page.getByTestId('card-pill')).toBeVisible();
   await shot(page, 'badge-tab-title');
@@ -252,7 +262,7 @@ test('the badge, the tab title and the island follow cards waiting elsewhere', a
   await shot(page, 'island');
   await page.getByTestId('card-island-open').click();
   await page.waitForURL(new RegExp(`/c/${waitingId}`));
-  await expect(page.getByTestId('card-dock')).toBeVisible();
+  await unfoldDock(page);
   await expect(page.getByTestId('card-count')).toHaveText('1 of 3');
 
   // Dismissed, the island stays away until another card arrives there.

@@ -10,6 +10,7 @@ import {
   open,
   openChat,
   send,
+  unfoldDock,
 } from './helpers';
 
 const SESSION = 'e2e-session@staging';
@@ -32,12 +33,13 @@ test('letibot endpoint: session model listed, card and tool rows render natively
   expect(models.letibot, 'models for letibot').toContain(SESSION);
 
   await page.goto(`/c/new?endpoint=letibot&model=${encodeURIComponent(SESSION)}`);
-  /* On a letibot chat the selector picks the session and says so: "Session", not "Select a model".
-     The role query is not used: "Session" also names the sidebar's "letibot sessions" button. */
+  /* On a letibot chat the selector picks the session and says so: "Session", not "Select a model",
+     after the value it shows. The role query is not used: "Session" also names the sidebar's
+     "letibot sessions" button. */
   const selector = page.getByTestId('model-selector-button');
   await expect(selector, 'the selector is the session picker').toHaveAttribute(
     'aria-label',
-    'Session',
+    /(^|, )Session$/,
   );
   await expect(selector, 'it shows the session it runs').toContainText(/letibot|e2e-session/);
 
@@ -130,7 +132,8 @@ test('letibot endpoint: session model listed, card and tool rows render natively
   await expect(lines).toHaveCount(2);
   await expect(lines.last()).toHaveAttribute('data-settled', 'false');
   await expect(lines.last().getByTestId('card-state')).toHaveAttribute('data-state', 'open');
-  await expect(dock).toBeVisible();
+  // Opened from the list rather than right after a send, the card arrives folded.
+  await unfoldDock(page);
   await page.getByTestId('card-hide').click();
   await expect(page.getByTestId('card-pill')).toBeVisible();
   await lines.last().click();
