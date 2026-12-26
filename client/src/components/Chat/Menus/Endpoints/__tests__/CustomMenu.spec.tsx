@@ -1,7 +1,13 @@
 import React from 'react';
 import userEvent from '@testing-library/user-event';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import * as Ariakit from '@ariakit/react';
 import { CustomMenu, CustomMenuItem } from '../CustomMenu';
+
+jest.mock('@ariakit/react', () => {
+  const actual = jest.requireActual('@ariakit/react');
+  return { ...actual, useMenuStore: jest.fn(actual.useMenuStore) };
+});
 
 jest.mock('~/utils', () => ({ cn: (...values: unknown[]) => values.filter(Boolean).join(' ') }));
 
@@ -150,4 +156,22 @@ it('keeps the menu open when a greyed row is clicked, and closes on a healthy on
 
   fireEvent.click(screen.getByRole('option', { name: 'Mock' }));
   await waitFor(() => expect(screen.queryByRole('menu')).not.toBeInTheDocument());
+});
+
+/** A searchable root list once borrowed the combobox placement; it must ask for its own,
+ *  or it opens beside the trigger instead of below it. */
+it('drops the searchable root list below its trigger and opens submenus toward the end', async () => {
+  const useMenuStore = Ariakit.useMenuStore as jest.Mock;
+  useMenuStore.mockClear();
+  render(
+    <CustomMenu trigger={<button>{labels.trigger}</button>} onSearch={() => undefined}>
+      <CustomMenu label="Provider">
+        <CustomMenuItem>{labels.model}</CustomMenuItem>
+      </CustomMenu>
+    </CustomMenu>,
+  );
+  await userEvent.click(screen.getByRole('button', { name: 'Choices' }));
+  await screen.findByRole('combobox');
+  const placements = new Set(useMenuStore.mock.calls.map(([props]) => props.placement));
+  expect(placements).toEqual(new Set(['bottom-start', 'right']));
 });

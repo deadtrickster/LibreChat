@@ -49,12 +49,13 @@ export const CustomMenu = React.forwardRef<HTMLDivElement, CustomMenuProps>(func
   const popoverClass = popoverClassName ?? inheritedPopoverClass;
   const searchable = searchValue != null || !!onSearch || !!combobox;
   /** Submenus open toward the inline end, away from the sidebar, in either direction;
-   *  Ariakit also derives the open/close arrow keys from this physical side. */
+   *  Ariakit also derives the open/close arrow keys from this physical side. The root list
+   *  drops below its trigger; a combobox no longer lends the menu its placement. */
   const direction = useDirection();
 
   const menuStore = Ariakit.useMenuStore({
     showTimeout: 100,
-    placement: inlineSide(direction, parent ? 'end' : 'start'),
+    placement: parent ? inlineSide(direction, 'end') : 'bottom-start',
     defaultOpen: defaultOpen,
     setOpen: onOpenChange,
   });
