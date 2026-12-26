@@ -10,13 +10,10 @@ import { logger } from '@librechat/data-schemas';
 import { parseLetibotAdvice } from 'librechat-data-provider';
 import type { LetibotAdvice } from 'librechat-data-provider';
 import type { AppConfig } from '@librechat/data-schemas';
-import type { LetibotHeadDeps, LetibotRefusal } from './target';
-import {
-  isPresent as present,
-  letibotHeadCall as headCall,
-  MAX_MODEL_LENGTH,
-  resolveLetibotTarget as resolveTarget,
-} from './target';
+import type { LetibotHeadDeps, LetibotHeadFailure, LetibotHeadRequest } from './head';
+import { headCall, headError, present, resolveHeadTarget } from './head';
+
+export { isLetibotEndpoint } from './head';
 
 /** One card head-api holds open for a session, as `GET {baseURL}/cards` answers it. */
 export type LetibotCard = {
@@ -29,6 +26,15 @@ export type LetibotCard = {
   choices: { index: number; label: string; kind?: string; rule?: string }[];
   free_reply: boolean;
   created_ms: number;
+  /** Whether the answer field hides what is typed; a secret is masked unless head-api says not. */
+  masked?: boolean;
+  /** Whose card it is: the session's own, or a board question relayed onto it. */
+  owner?: 'session' | 'board';
+  /** The asking seat's handle (`name@box`), or a raw seat id head-api still sends. */
+  seat?: string;
+  seat_id?: string;
+  /** The asking seat's board row title, on a board card. */
+  board_row?: string;
   /** A board card's answer goes back to the seat that asked, so it never offers the rung. */
   allow_always_hidden?: boolean;
   /** The guard's verdict on a permission, when one was given. */
@@ -36,7 +42,7 @@ export type LetibotCard = {
 };
 
 /** A refusal the route answers as `{ error }` under `status`. */
-export type LetibotCardFailure = LetibotRefusal;
+export type LetibotCardFailure = LetibotHeadFailure;
 
 export type LetibotCardsResult = { ok: true; cards: LetibotCard[] } | LetibotCardFailure;
 /** On success, the card as head-api listed it just before the answer; null when it could not be read.
@@ -45,6 +51,8 @@ export type LetibotCardsResult = { ok: true; cards: LetibotCard[] } | LetibotCar
 export type LetibotAnswerResult =
   | { ok: true; card: LetibotCard | null; follow: boolean }
   | LetibotCardFailure;
+/** Whether head-api took the value or the refusal. Nothing else comes back: never what was sent. */
+export type LetibotSecretResult = { ok: true; accepted: boolean } | LetibotCardFailure;
 
 /** One conversation's open cards, as the sidebar badge and the island read them. */
 export type LetibotOpenConversation = {
@@ -65,9 +73,7 @@ export type LetibotConversationRow = {
   model: string;
 };
 
-export type LetibotCardsDeps = LetibotHeadDeps;
-
-export interface LetibotCardsRequest extends LetibotRequest {
+export interface LetibotCardsRequest extends LetibotHeadRequest {
   model: string;
 }
 
@@ -91,19 +97,9 @@ export interface LetibotSecretRequest extends LetibotCardsRequest {
 
 /** How long the look at the card list may take before the answer goes on without it. */
 const ANSWER_PEEK_MS = 2_000;
-
-/** head-api's `{"error":"stale"}` or `{"error":{"message":"…"}}`, or our own wording. */
-export function headError(data: unknown, fallback: string): string {
-  if (typeof data !== 'object' || data === null) {
-    return fallback;
-  }
-  const error = (data as { error?: unknown }).error;
-  if (present(error)) {
-    return error.trim();
-  }
-  const message = (error as { message?: unknown } | null)?.message;
-  return present(message) ? message.trim() : fallback;
-}
+const MAX_MODEL_LENGTH = 512;
+/** A value is a password, not a document: a longer one is a mistake or an attack. */
+const MAX_VALUE_LENGTH = 4096;
 
 /** head-api's card kinds. Anything else reads as a question, as an older sender's did. */
 const CARD_KINDS: readonly string[] = ['question', 'permission', 'sudo', 'secret', 'text'];
@@ -144,6 +140,11 @@ function parseCard(value: unknown): LetibotCard | null {
     choices,
     free_reply: card.free_reply !== false,
     created_ms: Number.isFinite(card.created_ms) ? (card.created_ms as number) : 0,
+    ...(typeof card.masked === 'boolean' ? { masked: card.masked } : {}),
+    ...(card.owner === 'board' || card.owner === 'session' ? { owner: card.owner } : {}),
+    ...(present(card.seat) ? { seat: card.seat } : {}),
+    ...(present(card.seat_id) ? { seat_id: card.seat_id } : {}),
+    ...(present(card.board_row) ? { board_row: card.board_row } : {}),
     ...(card.allow_always_hidden === true ? { allow_always_hidden: true } : {}),
     ...adviceField(card.advice),
   };
@@ -231,7 +232,7 @@ export async function answerLetibotCard(
   if (hasPattern && !hasChoice) {
     return { ok: false, status: 400, error: 'pattern_not_allowed' };
   }
-  const target = await resolveTarget(deps, request);
+  const target = await resolveHeadTarget(deps, request);
   if (!target.ok) {
     return target;
   }
@@ -295,7 +296,7 @@ export async function answerLetibotCard(
  * either: one request carries the value, and no other request may.
  */
 export async function submitLetibotCardSecret(
-  deps: LetibotCardsDeps,
+  deps: LetibotHeadDeps,
   request: LetibotSecretRequest,
 ): Promise<LetibotSecretResult> {
   const { model, reqId, value, refuse } = request;
@@ -315,7 +316,7 @@ export async function submitLetibotCardSecret(
   if (!hasValue && refuse !== true) {
     return { ok: false, status: 400, error: 'value or refuse is required' };
   }
-  const target = await resolveTarget(deps, request);
+  const target = await resolveHeadTarget(deps, request);
   if (!target.ok) {
     return target;
   }
@@ -327,7 +328,7 @@ export async function submitLetibotCardSecret(
     target.apiKey,
     `${target.baseURL}/cards/secret`,
     { method: 'POST', body },
-    deps.timeoutMs ?? DEFAULT_TIMEOUT_MS,
+    undefined,
     'the secret request could not be made',
   );
   if (answer === null) {

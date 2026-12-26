@@ -12,6 +12,11 @@ const {
   GenerationJobManager,
   getSafeErrorMetadata,
   validateChatMessageIds,
+  rejectClientOrigin,
+  admitAssistantRequest,
+  createOpenIDTokenRefresh,
+  createQueuedSessionMiddleware,
+  createKeyRunResume,
   approvalValueGuard,
 } = require('@librechat/api');
 const { PermissionTypes, Permissions, PermissionBits } = require('librechat-data-provider');
@@ -32,8 +37,15 @@ const guardCollabTurn = require('~/server/middleware/validate/collabTurn');
 const AgentController = require('~/server/controllers/agents/request');
 const ResumeController = require('~/server/controllers/agents/resume');
 const addTitle = require('~/server/services/Endpoints/agents/title');
+const balance = require('~/server/services/Agents/balance');
 const { selectionTurn } = require('~/server/services/Selection/turn');
-const { getFiles, getRoleByName } = require('~/models');
+const {
+  getFiles,
+  getRoleByName,
+  getAgentWithVersionCount,
+  getFixedScheduleJob,
+  getQueuedOpenIDSession,
+} = require('~/models');
 
 const router = express.Router();
 
@@ -59,8 +71,10 @@ const restoreResumeContext = createChatResumeContext({
     logger.warn('[agents/chat] Failed to restore resume context', getSafeErrorMetadata(error)),
 });
 
+router.use(rejectClientOrigin);
 /* A value typed into an approval card leaves the body before any middleware reads it. */
 router.use(approvalValueGuard);
+router.use(admitAssistantRequest);
 router.use(validateChatMessageIds);
 router.use(restoreResumeContext);
 router.use(
@@ -78,9 +92,24 @@ router.use(checkAgentAccess);
 router.use(checkAgentResourceAccess);
 router.use(validateChatConvoAccess);
 router.use(guardSubagentThreadTurn);
+router.use(
+  createQueuedSessionMiddleware({
+    getKey: () => process.env.CREDS_KEY,
+    getQueuedOpenIDSession,
+    createOpenIDSessionTokenProvider,
+  }),
+);
+router.use(backgroundSignIn.attach);
 router.use(guardCollabTurn);
 router.use(buildEndpointOption);
 router.use(selectionTurn);
+router.use(
+  createOpenIDTokenRefresh({
+    getAccessibleMCPServers,
+    createOpenIDSessionTokenProvider,
+    getAgent: getAgentWithVersionCount,
+  }),
+);
 
 const controller = async (req, res, next) => {
   await AgentController(req, res, next, initializeClient, addTitle.generateTitle);

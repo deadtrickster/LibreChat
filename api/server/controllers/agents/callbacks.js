@@ -476,6 +476,7 @@ function getDefaultHandlers({
     collectedUsage,
     collectedThoughtSignatures,
     emitTokenUsage,
+    truncationSink,
   );
   const handlers = {
     [StepEvents.ON_TOOL_CALLS_DISPATCHED]: toolTiming.dispatch,
@@ -1091,6 +1092,21 @@ function createToolEndCallback({
       );
     }
 
+    enqueueMCPFileArtifacts({
+      artifact: output.artifact,
+      metadata,
+      toolCallId: output.tool_call_id,
+      getOwnership: () => getAttachmentOwnership(metadata),
+      artifactPromises,
+      queueGeneratedFile,
+      emit: createMCPStreamAttachmentEmitter({
+        res,
+        streamId,
+        jobCreatedAt,
+        isStreamWritable,
+        writeAttachment,
+      }),
+    });
     if (output.artifact.resourceFiles?.length) {
       for (const resource of output.artifact.resourceFiles) {
         artifactPromises.push(
@@ -1496,6 +1512,23 @@ function createResponsesToolEndCallback({
       );
     }
 
+    enqueueMCPFileArtifacts({
+      artifact: output.artifact,
+      metadata,
+      toolCallId: output.tool_call_id,
+      getOwnership: () => getAttachmentOwnership(metadata),
+      artifactPromises,
+      queueGeneratedFile,
+      emit: createMCPResponsesAttachmentEmitter({
+        res,
+        tracker,
+        metadata,
+        toolCallId: output.tool_call_id,
+        isStreamWritable,
+        buildResponsesAttachment: toAttachmentData,
+        writeResponsesAttachment,
+      }),
+    });
     if (output.artifact.resourceFiles?.length) {
       for (const resource of output.artifact.resourceFiles) {
         artifactPromises.push(
@@ -1511,7 +1544,7 @@ function createResponsesToolEndCallback({
               writeResponsesAttachment(
                 res,
                 tracker,
-                buildResponsesAttachment(fileMetadata, output.tool_call_id),
+                toAttachmentData(fileMetadata, output.tool_call_id),
                 metadata,
               );
             }

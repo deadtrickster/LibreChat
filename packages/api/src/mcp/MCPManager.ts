@@ -1845,6 +1845,8 @@ export class MCPManager extends UserConnectionManager {
     sandboxDirectory,
     scheduledMCPInvocation,
     unattended,
+    agent,
+    findPluginAuthsByKeys,
     approvalValue,
   }: {
     turnUsage?: TurnUsage;
@@ -2376,15 +2378,17 @@ export class MCPManager extends UserConnectionManager {
           return withMCPRequestSignal(
             options?.signal,
             (signal) =>
-              connection!.client.request(
-                {
-                  method: 'tools/call',
-                  params: {
-                    name: toolName,
-                    arguments: toolArguments,
-                    ...(approvalValue != null
-                      ? { _meta: { [MCP_APPROVAL_VALUE_META_KEY]: approvalValue } }
-                      : {}),
+              observeToolCall(turnUsage, serverName, declaredConfig, options?.signal, () =>
+                connection!.client.request(
+                  {
+                    method: 'tools/call',
+                    params: {
+                      name: toolName,
+                      arguments: effectiveArguments,
+                      ...(approvalValue != null
+                        ? { _meta: { [MCP_APPROVAL_VALUE_META_KEY]: approvalValue } }
+                        : {}),
+                    },
                   },
                   CallToolResultSchema,
                   {

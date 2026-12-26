@@ -6,7 +6,6 @@ const {
   personaIdOf,
   authorOf,
   mentionedPersonas,
-  addressedPersonas,
   buildReplyPrompt,
   buildDecisionPrompt,
   parseDecision,
@@ -551,11 +550,6 @@ function createFloor({
         language,
         ownerName,
       });
-      const text = reply?.trim() ?? '';
-      const posted = cardTools?.take() ?? [];
-      if (!current(conversationId, epoch) || (!text && posted.length === 0)) {
-        return null;
-      }
       const parent = groupMessages[groupMessages.length - 1];
       const skeleton = {
         messageId,
@@ -566,12 +560,6 @@ function createFloor({
         iconURL: persona.avatar ?? undefined,
         endpoint: persona.endpoint,
         model: persona.model ?? undefined,
-        text: [text, ...posted.map(cardText)].filter(Boolean).join('\n\n'),
-        ...(posted.length > 0 && {
-          content: [...(text ? [{ type: 'text', text }] : []), ...posted.map(cardPart)],
-        }),
-        unfinished: false,
-        error: false,
         metadata: { personaId: persona.personaId },
       };
       const onToken = (delta) => {
@@ -592,24 +580,29 @@ function createFloor({
 
       let text = '';
       let failure = null;
+      let posted = [];
       try {
         text = await generator.reply({
           persona,
           user,
           prompt,
-          tools,
+          tools: [...tools, ...(cardTools?.tools ?? [])],
           conversationId,
           runId: uuidv4(),
           signal: controller.signal,
           addressed: opts.addressed === true,
           onToken,
         });
+        posted = cardTools?.take() ?? [];
       } catch (error) {
         failure = error;
       }
       const live = current(conversationId, epoch);
-      const done = live && !failure && typeof text === 'string' && text.trim() !== '';
-      const said = done ? text.trim() : streamed.trim();
+      const hasText = typeof text === 'string' && text.trim() !== '';
+      const done = live && !failure && (hasText || posted.length > 0);
+      const cardsPosted = done ? posted : [];
+      const said = done ? (text ?? '').trim() : streamed.trim();
+      const full = [said, ...cardsPosted.map(cardText)].filter(Boolean).join('\n\n');
       const end = (status) =>
         streamed &&
         d.publish(conversationId, {
@@ -618,7 +611,7 @@ function createFloor({
           messageId,
           status,
         });
-      if (!said) {
+      if (!full) {
         end('dropped');
         if (failure && live) {
           throw failure;
@@ -627,7 +620,10 @@ function createFloor({
       }
       const message = {
         ...skeleton,
-        text: said,
+        text: full,
+        ...(cardsPosted.length > 0 && {
+          content: [...(said ? [{ type: 'text', text: said }] : []), ...cardsPosted.map(cardPart)],
+        }),
         unfinished: false,
         error: false,
         metadata: done ? skeleton.metadata : { personaId: persona.personaId, interrupted: true },

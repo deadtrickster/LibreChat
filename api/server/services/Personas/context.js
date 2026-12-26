@@ -124,10 +124,17 @@ function mentionedPersonas(text, personas) {
   );
 }
 
-/** Personas a message is addressed to without a mention, e.g. the poster of an answered card. */
-function addressedPersonas(message, personas) {
-  const id = message?.metadata?.addressedPersonaId;
-  return id ? personas.filter((p) => p.personaId === id) : [];
+const LANGUAGES = { ru: 'Russian', en: 'English', de: 'German' };
+
+const LANGUAGE_RULE =
+  'You speak Russian, English and German. Answer in the language the person addressed you in.';
+
+/** The rule for the three languages, plus which one the last human message used. */
+function languageHint(language) {
+  const name = LANGUAGES[language];
+  return name
+    ? `${LANGUAGE_RULE} The last message is in ${name}. Answer in ${name}.`
+    : LANGUAGE_RULE;
 }
 
 function transcript(persona, groupMessages, opts, ownerName) {
@@ -220,7 +227,6 @@ module.exports = {
   authorOf,
   formatHomeHistory,
   mentionedPersonas,
-  addressedPersonas,
   buildReplyPrompt,
   buildDecisionPrompt,
   parseDecision,

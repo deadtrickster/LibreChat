@@ -7,7 +7,6 @@ import {
 import type { TModelsConfig } from 'librechat-data-provider';
 import type { AppConfig } from '@librechat/data-schemas';
 import type { Response } from 'express';
-import type { CatalogDiscoveryOptions } from '~/endpoints/models';
 import type { GetAppConfigOptions } from '~/app/service';
 import type { LoadConfigModelsOptions } from './models';
 import type { EndpointsConfigDeps } from './endpoints';
@@ -86,7 +85,7 @@ export function createModelsService(deps: ModelsServiceDeps): {
     endpoint: string,
     options?: LoadConfigModelsOptions,
   ): Promise<TModelsConfig> {
-    const configured = options
+    const configured = options?.strictDiscovery || options?.refresh
       ? await deps.loadConfigModels(req, endpoint, options)
       : await deps.loadConfigModels(req, endpoint);
     if (Object.prototype.hasOwnProperty.call(configured, endpoint)) {
@@ -109,7 +108,8 @@ export function createModelsService(deps: ModelsServiceDeps): {
     endpoint: string,
     options?: LoadConfigModelsOptions,
   ): Promise<TModelsConfig> {
-    let entries = requestEntries.get(req);
+    const cache = options?.strictDiscovery ? strictRequestEntries : requestEntries;
+    let entries = cache.get(req);
     if (entries == null) {
       entries = new Map();
       cache.set(req, entries);

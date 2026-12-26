@@ -6,6 +6,7 @@ jest.mock('nanoid', () => ({
 }));
 
 jest.mock('@librechat/api', () => ({
+  getReplacer: jest.requireActual('@librechat/api').getReplacer,
   createLetibotTurn: (...args) => jest.requireActual('@librechat/api').createLetibotTurn(...args),
   stampLetibotToolPart: (...args) =>
     jest.requireActual('@librechat/api').stampLetibotToolPart(...args),

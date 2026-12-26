@@ -2960,7 +2960,7 @@ describe('refreshController – LibreChat path', () => {
         userId: 'local-user-id',
         refreshToken: expect.any(String),
       },
-      { lean: false, previousWithinGrace: true },
+      { lean: false, graceMs: 60_000 },
     );
     expect(generateRefreshToken).not.toHaveBeenCalled();
     expect(deleteSession).toHaveBeenCalledWith({ sessionId: 'session-id' });

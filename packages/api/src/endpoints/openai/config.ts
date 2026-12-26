@@ -22,7 +22,6 @@ import { mergeHeaders, setLiteralHeader } from '~/utils/headers';
 import { rememberOpenAITransport } from './transportIdentity';
 import { transformToOpenAIConfig } from './transform';
 import { createFetch } from '~/utils/generators';
-import { mergeHeaders } from '~/utils/headers';
 import { backgroundPriorityHeaders } from '~/endpoints/priority';
 import {
   isStableHistoryEnabled,

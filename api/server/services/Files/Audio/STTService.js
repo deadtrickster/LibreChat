@@ -57,34 +57,6 @@ const MIME_TO_EXTENSION_MAP = {
 };
 
 /**
- * Validates and extracts ISO-639-1 language code from a locale string.
- * @param {string} language - The language/locale string (e.g., "en-US", "en", "zh-CN")
- * @returns {string|null} The ISO-639-1 language code (e.g., "en") or null if invalid
- */
-function getValidatedLanguageCode(language) {
-  try {
-    if (!language) {
-      return null;
-    }
-
-    const normalizedLanguage = language.toLowerCase();
-    const isValidLocaleCode = /^[a-z]{2}(-[a-z]{2})?$/.test(normalizedLanguage);
-
-    if (isValidLocaleCode) {
-      return normalizedLanguage.split('-')[0];
-    }
-
-    logger.warn(
-      '[STT] Invalid language format. Expected ISO-639-1 locale code like "en-US" or "en". Skipping language parameter.',
-    );
-    return null;
-  } catch (error) {
-    logger.error('[STT] Error validating language code:', getSafeErrorMetadata(error));
-    return null;
-  }
-}
-
-/**
  * Whisper's initial prompt for one take: the deployment's configured prompt, plus the names
  * the request sent (the chat's personas and its bot).
  */
@@ -223,34 +195,17 @@ class STTService {
    * @param {Object} audioFile - The audio file object (unused in OpenAI provider).
    * @param {string} language - The language code for the transcription.
    * @param {IUser} [user] - The requesting user, for resolving config header placeholders.
+   * @param {string} [prompt] - Names to spell for this take.
    * @returns {Array} An array containing the URL, data, and headers for the request.
    */
-  openAIProvider(sttSchema, audioReadStream, audioFile, language, prompt) {
-    const url = sttSchema?.url || 'https://api.openai.com/v1/audio/transcriptions';
-    const apiKey = resolveConfigSecret(sttSchema.apiKey) || '';
-
-    const data = {
-      file: audioReadStream,
-      model: sttSchema.model,
-    };
-
-    const validLanguage = getValidatedLanguageCode(language);
-    if (validLanguage) {
-      data.language = validLanguage;
-    }
+  openAIProvider(sttSchema, audioReadStream, audioFile, language, user, prompt) {
+    const request = prepareOpenAISTTRequest(sttSchema, audioReadStream, language, user);
     /* Whisper's initial prompt: spells names (a persona's, the bot's) the way the deployment wants. */
     const initialPrompt = sttPrompt(sttSchema, prompt);
     if (initialPrompt) {
-      data.prompt = initialPrompt;
+      request[1].prompt = initialPrompt;
     }
-
-    const headers = {
-      'Content-Type': 'multipart/form-data',
-      ...(apiKey && { Authorization: `Bearer ${apiKey}` }),
-    };
-    [headers].forEach(this.removeUndefined);
-
-    return [url, data, headers];
+    return request;
   }
 
   /**
@@ -259,10 +214,12 @@ class STTService {
    * @param {Buffer} audioBuffer - The audio data to be transcribed.
    * @param {Object} audioFile - The audio file object containing originalname, mimetype, and size.
    * @param {string} language - The language code for the transcription.
+   * @param {IUser} [_user] - Unused: Azure takes no header placeholders.
+   * @param {string} [prompt] - Names to spell for this take.
    * @returns {Array} An array containing the URL, data, and headers for the request.
    * @throws {Error} If the audio file size exceeds 25MB or the audio file format is not accepted.
    */
-  azureOpenAIProvider(sttSchema, audioBuffer, audioFile, language, prompt) {
+  azureOpenAIProvider(sttSchema, audioBuffer, audioFile, language, _user, prompt) {
     const url = `${genAzureEndpoint({
       azureOpenAIApiInstanceName: extractEnvVariable(sttSchema?.instanceName),
       azureOpenAIApiDeploymentName: extractEnvVariable(sttSchema?.deploymentName),
@@ -320,8 +277,9 @@ class STTService {
    * @param {Buffer} requestData.audioBuffer - The audio data to be transcribed.
    * @param {Object} requestData.audioFile - The audio file object containing originalname, mimetype, and size.
    * @param {string} requestData.language - The language code for the transcription.
+   * @param {IUser} [requestData.user] - The requesting user, for resolving config header placeholders.
    * @param {string} [requestData.prompt] - Names to spell for this take (overrides the config).
-   * @param {string[]} [allowedAddresses] - Section-level SSRF exemption list of host:port pairs.
+   * @param {SpeechTransport} [transport] - How the request is routed, from `getSpeechTransport`.
    * @param {import('axios').AxiosRequestConfig} [requestOptions] - Timeout and abort options for the request.
    * @returns {Promise<string>} A promise that resolves to the transcribed text.
    * @throws {Error} If the provider is invalid, the response status is not 200, or the response data is missing.
@@ -329,8 +287,8 @@ class STTService {
   async sttRequest(
     provider,
     sttSchema,
-    { audioBuffer, audioFile, language, prompt },
-    allowedAddresses,
+    { audioBuffer, audioFile, language, user, prompt },
+    transport,
     requestOptions,
   ) {
     const strategy = this.providerStrategies[provider];
@@ -349,6 +307,7 @@ class STTService {
       audioReadStream,
       audioFile,
       language,
+      user,
       prompt,
     );
 
@@ -418,8 +377,8 @@ class STTService {
         text = await this.sttRequest(
           provider,
           sttSchema,
-          { audioBuffer, audioFile, language, prompt },
-          allowedAddresses,
+          { audioBuffer, audioFile, language, user: req.user, prompt },
+          transport,
           configuredRequestBudget(req.config, 'speechMs'),
         );
       } catch (error) {

@@ -121,6 +121,7 @@ export * from './references';
 export * from './resources';
 export * from './responses';
 export * from './skills';
+export * from './specs';
 export * from './stableHistory';
 export * from './toggles';
 export * from './ephemeral';

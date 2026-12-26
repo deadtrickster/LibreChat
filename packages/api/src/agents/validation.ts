@@ -462,13 +462,7 @@ export interface ValidateAgentModelParams {
    * defaults, so the model check would refuse the model the user can reach once they add the key.
    */
   getUserKeyError?: (endpoint: string) => Promise<EndpointUserKeyError | null>;
-  logViolation: (
-    req: LooseRequest,
-    res: Response,
-    type: string,
-    errorMessage: Record<string, unknown>,
-    score?: number | string,
-  ) => Promise<void>;
+  reportViolation?: ReportViolation;
 }
 
 interface ValidateAgentModelResult {
@@ -515,7 +509,29 @@ function runsOnA2A({
 export async function validateAgentModel(
   params: ValidateAgentModelParams,
 ): Promise<ValidateAgentModelResult> {
-  const { req, res, agent, getEndpointModels, getUserKeyError, logViolation } = params;
+  const { config, agent, getEndpointModels, getUserKeyError, reportViolation } = params;
+  if (runsOnA2A(params)) return { isValid: true };
+  return checkAgentModel(agent, getEndpointModels, {
+    config,
+    getUserKeyError,
+    onMismatch: async () => {
+      const { ILLEGAL_MODEL_REQ_SCORE: score = 1 } = process.env ?? {};
+      const type = ViolationTypes.ILLEGAL_MODEL_REQUEST;
+      await reportViolation?.(type, { type, model: agent.model, endpoint: agent.provider }, score);
+    },
+  });
+}
+
+async function checkAgentModel(
+  agent: Agent,
+  getEndpointModels: ValidateAgentModelParams['getEndpointModels'],
+  options: {
+    config?: AppConfig | null;
+    getUserKeyError?: ValidateAgentModelParams['getUserKeyError'];
+    onMismatch?: () => Promise<void>;
+  } = {},
+): Promise<ValidateAgentModelResult> {
+  const { getUserKeyError } = options;
   const { model, provider: endpoint } = agent;
 
   if (!model) {
@@ -567,6 +583,22 @@ export async function validateAgentModel(
     return { isValid: true };
   }
 
+  /** A filter-managed endpoint serving no models is unavailable, not being asked for an illegal
+   *  model: a violation would penalize the owner of a stored agent naming an endpoint that no
+   *  longer serves it. */
+  if (isEndpointWithheld(options.config, catalogKey, availableModels)) {
+    return {
+      isValid: false,
+      error: {
+        message: `{ "type": "${ErrorTypes.ENDPOINT_MODELS_NOT_LOADED}", "info": "${endpoint}" }`,
+      },
+    };
+  }
+
+  if (await isEndpointBlocked(options.config, catalogKey)) {
+    return { isValid: false, error: { message: createBlockedAddressError().message } };
+  }
+
   /**
    * The catalog may have been cached before the provider listed this model (a model
    * exposed or renamed while the app runs). Ask the provider once more before refusing.
@@ -577,18 +609,6 @@ export async function validateAgentModel(
     if (isListed(refreshedModels)) {
       return { isValid: true };
     }
-  }
-
-  const { ILLEGAL_MODEL_REQ_SCORE: score = 1 } = process.env ?? {};
-  const type = ViolationTypes.ILLEGAL_MODEL_REQUEST;
-  const errorMessage = {
-    type,
-    model,
-    endpoint,
-  };
-
-  if (await isEndpointBlocked(options.config, catalogKey)) {
-    return { isValid: false, error: { message: createBlockedAddressError().message } };
   }
 
   await options.onMismatch?.();

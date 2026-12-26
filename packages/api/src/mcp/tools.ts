@@ -14,9 +14,13 @@ import type { Tool } from '@modelcontextprotocol/sdk/types.js';
 import type { ToolFilter } from 'librechat-data-provider';
 import type { LCAvailableTools, LCFunctionTool, ParsedServerConfig } from './types';
 import type { MCPClientCapabilityProfile } from './capabilities';
-import { canUseAppConnection, isToolAllowed, requiresEphemeralUserConnection } from './utils';
 import { assertToolApprovalExecution, withToolApprovalTransport } from '~/tools/approval';
-import { canUseAppConnection, mcpToolDisplayTitle, requiresEphemeralUserConnection } from './utils';
+import {
+  isToolAllowed,
+  canUseAppConnection,
+  mcpToolDisplayTitle,
+  requiresEphemeralUserConnection,
+} from './utils';
 import { normalizeJsonSchema, resolveJsonSchemaRefs } from './zod';
 import { STANDARD_MCP_CAPABILITY_PROFILE } from './capabilities';
 import { getMCPToolCatalogGeneration } from './toolsChanged';
@@ -157,6 +161,7 @@ export interface MCPToolCacheService {
 export function formatMCPServerTools(
   serverName: string,
   tools: MCPToolInput[],
+  toolFilter?: ToolFilter,
   toolTitles?: Readonly<Record<string, string>>,
 ): LCAvailableTools {
   const serverTools: LCAvailableTools = {};
@@ -343,8 +348,12 @@ export function createMCPToolCacheService(deps: MCPToolCacheDeps): MCPToolCacheS
       }
       const resolvedConfig = await resolveCacheConfig(userId, serverName, serverConfig);
       /** Cache keys are model-facing and must match runtime tool instance names. */
-      const serverTools = formatMCPServerTools(serverName, tools, resolvedConfig?.toolTitles);
-
+      const serverTools = formatMCPServerTools(
+        serverName,
+        tools,
+        resolvedConfig?.toolFilter,
+        resolvedConfig?.toolTitles,
+      );
       const configGeneration = resolvedConfig
         ? getMCPToolCatalogGeneration(resolvedConfig, capabilityProfile)
         : undefined;

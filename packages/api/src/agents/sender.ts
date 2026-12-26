@@ -4,7 +4,7 @@ import {
   isEphemeralAgentId,
   isLetibotEndpoint,
 } from 'librechat-data-provider';
-import type { Agent, TEndpointOption } from 'librechat-data-provider';
+import type { Agent, LocalizedStringInput, TEndpointOption } from 'librechat-data-provider';
 
 /**
  * Resolves the display name persisted as `message.sender` for a response.

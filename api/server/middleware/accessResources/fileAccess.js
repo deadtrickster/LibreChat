@@ -41,24 +41,22 @@ const fileAccess = async (req, res, next) => {
       });
     }
 
-    const fileTenantId = getTenantId(file.tenantId);
-    const userTenantId = getTenantId(req.user?.tenantId);
-    // Tenant-scoped files are restricted to their tenant. Legacy files without
-    // tenantId remain governed by owner/agent ACLs for non-tenant migrations.
-    if (fileTenantId && fileTenantId !== userTenantId) {
-      logger.warn(
-        `[fileAccess] User ${userId} denied cross-tenant access to file ${fileId} (route ${req.originalUrl})`,
-      );
-      return denyFileAccess(res);
-    }
-
-    if (file.user && file.user.toString() === userId) {
+    const canRead = await canReadFile(
+      { id: userId, role: userRole, tenantId: req.user?.tenantId },
+      file,
+      { getAgents, getResourcePermissionsMap },
+    );
+    if (canRead) {
       req.fileAccess = { file };
       return next();
     }
 
+    /** Shared conversations never cross a tenant: canReadFile refused those for the reason above. */
+    const fileTenantId = file.tenantId?.toString();
+    const sameTenant = !fileTenantId || fileTenantId === req.user?.tenantId?.toString();
+
     /** A file uploaded into a shared conversation is readable by its participants. */
-    if (file.conversationId && Collab.enabled()) {
+    if (sameTenant && file.conversationId && Collab.enabled()) {
       const access = await Collab.resolveAccess(file.conversationId, userId);
       const authorIds = [...Collab.getAuthorIds(access.ownerConvo), userId];
       if (access.role != null && access.shared && authorIds.includes(String(file.user))) {
@@ -69,7 +67,7 @@ const fileAccess = async (req, res, next) => {
 
     /** Generated images and chat uploads carry no conversation id: the message they are
      * attached to in a shared conversation is the claim on them, for every participant. */
-    if (Collab.enabled()) {
+    if (sameTenant && Collab.enabled()) {
       const filepath = typeof file.filepath === 'string' ? file.filepath : undefined;
       const shared = await Collab.sharedFileAccess({
         userId,
@@ -81,16 +79,6 @@ const fileAccess = async (req, res, next) => {
         req.fileAccess = { file };
         return next();
       }
-    }
-
-    /** Agent-based access (file inherits agent permissions) */
-    const hasAgentAccess = await hasAgentBasedFileAccess(
-      { userId, role: userRole, fileId, fileOwner: file.user },
-      { getAgents, getResourcePermissionsMap },
-    );
-    if (canRead) {
-      req.fileAccess = { file };
-      return next();
     }
 
     logger.warn(

@@ -171,7 +171,6 @@ import { resolveAttachedWorkspaceReadFileLines } from '~/code/workspace';
 import { workspaceLifecycleDefinitions } from '~/code/worktree-tools';
 import { isValidInstructionsPromptLink } from './instructions/linked';
 import { PARTIAL_RESOLVED_CONVERSATION } from './conversationSymbols';
-import { registerMemoryTools, memoryToolUsageGuard } from './memory';
 import {
   resolvePromptTime,
   isStableHistoryEnabled,
@@ -207,6 +206,7 @@ import { shouldGuideSkill } from '~/skills/learning';
 import { applyTurnDelivery } from './files/delivery';
 import { markProjectFile } from '~/files/rag/owner';
 import { generateArtifactsPrompt } from '~/prompts';
+import { resolveVision } from '~/endpoints/vision';
 import { proposalGuidance } from './proposals';
 import { getAgentInferencePolicy } from './input';
 import { resolveA2ATools } from './a2a/context';
@@ -1751,18 +1751,23 @@ export async function initializeAgent(
   );
   const finalModelOptions = pinAgentModel(modelOptions, agent.model);
 
-  const options: InitializeResultBase = await getOptions({
-    runtime: {
-      appConfig,
-      user,
-      requestBody: runtime.requestBody,
-    },
-    endpoint: provider,
-    model_parameters: finalModelOptions,
-    inferenceParameters: inference.customParameters,
-    db,
-    background: params.background,
-  });
+  /** A remote agent calls no model of ours, so a missing key for one must not stop it. */
+  const options: InitializeResultBase =
+    a2aTools != null
+      ? { llmConfig: { model: agent.model ?? undefined } }
+      : await getOptions({
+          runtime: {
+            appConfig,
+            user,
+            requestBody: runtime.requestBody,
+          },
+          endpoint: provider,
+          model_parameters: finalModelOptions,
+          inferenceParameters: inference.customParameters,
+          db,
+          signal: params.signal,
+          background: params.background,
+        });
 
   const llmConfig = options.llmConfig as Record<string, unknown>;
   const webSearchDenied =
@@ -2990,11 +2995,13 @@ export async function initializeAgent(
     const resolvedInstructions = replaceSpecialVars({
       text: agent.instructions,
       user: user ? (user as unknown as TUser) : null,
-      now: resolvePromptTime({
-        stableHistory: isStableHistoryEnabled(customEndpointConfig?.customParams),
-        turnStartedAt: runtime.turnStartedAt,
-        conversationCreatedAt: runtime.conversationCreatedAt,
-      }),
+      now: isStableHistoryEnabled(customEndpointConfig?.customParams)
+        ? resolvePromptTime({
+            stableHistory: true,
+            turnStartedAt: runtime.turnStartedAt,
+            conversationCreatedAt: runtime.conversationCreatedAt,
+          })
+        : getPromptTime(runtime.appConfig, runtime),
       timezone: runtime.requestBody.timezone,
     });
     if (hasTemporalSpecialVars(agent.instructions)) {

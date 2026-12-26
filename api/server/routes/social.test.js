@@ -183,6 +183,7 @@ describeArango('/api/social with the graph', () => {
     ]);
 
     await as(B).post('/api/social/conversations/convo-1/leave').expect(200);
+    expect(Collab.seatRemoved).toHaveBeenLastCalledWith('convo-1', B);
     await as(B).get('/api/social/conversations/convo-1/members').expect(403);
   });
 
@@ -197,6 +198,7 @@ describeArango('/api/social with the graph', () => {
       .post('/api/social/conversations/convo-1/members', { groupId: body.groupId })
       .expect(200);
     expect(added.body.added.sort()).toEqual([B, C].sort());
+    expect(Collab.seatAdded).toHaveBeenLastCalledWith('convo-1', A, expect.arrayContaining([B, C]));
   });
 
   test('the owner of an unshared conversation sees only themselves', async () => {

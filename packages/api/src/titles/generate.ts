@@ -10,6 +10,7 @@ import { publishConversationTitle } from '~/conversations/title';
 import { resolveConversationTitle } from '~/protection/title';
 import { getOutboundTimeoutMs } from '~/utils/timeouts';
 import { getSafeErrorMetadata } from '~/utils/errors';
+import { firstWordsTitle, guardGeneratedTitle, isLowContentMessage } from '~/utils/titleFallback';
 import { isEnabled } from '~/utils/common';
 
 /** The agent client's title call: from the user's text alone (`immediate`), or with the reply. */
@@ -60,10 +61,21 @@ type Logger = {
   error: (message: string, metadata: ReturnType<typeof getSafeErrorMetadata>) => void;
 };
 
+/** A chat with no model title is named by its first prompt, so untitled chats do not pile up
+ *  as identical "New Chat" rows. */
+export function fallbackTitleFromText(text: unknown): string {
+  const line = typeof text === 'string' ? text.replace(/\s+/g, ' ').trim() : '';
+  if (!line) {
+    return '';
+  }
+  return line.length > 40 ? `${line.substring(0, 37)}...` : line;
+}
+
 /**
  * Generates an Agent conversation's title without saving it, or returns `undefined` when titles
- * are off (`TITLE_CONVO`, the endpoint's `titleConvo`, output protection), the conversation is
- * temporary, or the model produced nothing. The title policy (filters) is already applied.
+ * are off (`TITLE_CONVO`, output protection) or the conversation is temporary. An endpoint with
+ * `titleConvo: false`, a low-content message or a failed model call is named by the message's
+ * own words. The title policy (filters) is already applied.
  */
 export async function generateAgentTitle(
   deps: { logger: Logger; env?: TitleEnvironment },
@@ -79,11 +91,24 @@ export async function generateAgentTitle(
       }) ?? undefined
     );
   }
-  if (
-    typeof client?.titleConvo !== 'function' ||
-    !allowsAgentTitle(req, deps.env, client.options?.titleConvo)
-  ) {
+  /* The endpoint's `titleConvo: false` turns off the model call only: such a chat is still
+   * named by its first prompt. Temporary chats, `TITLE_CONVO` and output protection rule out any
+   * title. */
+  if (typeof client?.titleConvo !== 'function' || !allowsAgentTitle(req, deps.env, true)) {
     return undefined;
+  }
+  const policy = (candidate: string) =>
+    candidate
+      ? (resolveConversationTitle({ filters: req.config?.filters, candidate }) ?? undefined)
+      : undefined;
+  if (client.options?.titleConvo === false) {
+    return policy(fallbackTitleFromText(text));
+  }
+  /* A message with too little to name is named by its own words: asked anyway, the titler
+   * echoes its instructions. */
+  const ownWords = isLowContentMessage(text) ? firstWordsTitle(text) : '';
+  if (ownWords !== '') {
+    return policy(ownWords);
   }
 
   const abortController = new AbortController();
@@ -95,16 +120,22 @@ export async function generateAgentTitle(
   }
   try {
     const generated = await client.titleConvo({ text, abortController, immediate });
-    if (!generated) {
+    /* A stopped turn or a missed deadline surfaces no title at all, not even the fallback. */
+    if (signal?.aborted) {
+      return undefined;
+    }
+    /* A title that echoes the titler's instructions is replaced by the message's own words; no
+     * title at all falls back to the first prompt. */
+    const candidate =
+      (generated ? guardGeneratedTitle(text, generated) : '') || fallbackTitleFromText(text);
+    if (!candidate) {
       deps.logger.debug('[generateTitle] No title generated');
       return undefined;
     }
-    return (
-      resolveConversationTitle({ filters: req.config?.filters, candidate: generated }) ?? undefined
-    );
+    return policy(candidate);
   } catch (error) {
     deps.logger.error('[generateTitle] Title call failed', getSafeErrorMetadata(error));
-    return undefined;
+    return signal?.aborted ? undefined : policy(fallbackTitleFromText(text));
   } finally {
     signal?.removeEventListener('abort', abort);
     abort();

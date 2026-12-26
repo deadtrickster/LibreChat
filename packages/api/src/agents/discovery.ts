@@ -284,7 +284,7 @@ export async function initializeLoadedAgent(
       agent,
       getEndpointModels: params.getEndpointModels,
       getUserKeyError: params.getUserKeyError,
-      logViolation: deps.logViolation,
+      reportViolation: deps.reportViolation,
     }),
     params.signal,
   );

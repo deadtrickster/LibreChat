@@ -187,13 +187,6 @@ import {
   resolveRecursionLimit,
 } from '~/agents/config';
 import {
-  extractDefaultParams,
-  getOpenAILLMConfig,
-  isNativeCyberRequest,
-  resolveReasoningParams,
-} from '~/endpoints/openai/llm';
-import { isLetibotFollowRequest, withLetibotFollowKwargs } from '~/letibot/follow';
-import {
   isSteeringSupported,
   isSteerPreemptSupported,
   isSteerTerminalContinuationSupported,
@@ -241,6 +234,7 @@ import { interruptToolHandler, supportsRunInterruption } from '~/agents/steering
 import { ARTIFACT_WRITE_TOOL_NAMES, INSPECT_ARTIFACT } from '~/exhibit/tools/names';
 import { formatRunDateContext, hasConversationDateContext } from './contextUpdates';
 import { getLLMConfig as getAnthropicLLMConfig } from '~/endpoints/anthropic/llm';
+import { assembleSystemPrompt, sdkCachesConversationBlock } from './systemParts';
 import { backgroundPriorityHeaders, backgroundPriorityConfiguration } from '~/endpoints/priority';
 import { hasModelBoundContentProtection } from '../middleware/modelBoundContent';
 import { reportSubagentResolutionFailure } from '~/agents/failures/subagent';
@@ -262,6 +256,8 @@ import { getReasoningReplayTarget } from './reasoningReplay';
 import { usesVertexAI } from '~/endpoints/anthropic/vertex';
 import { getPluginHookSource } from '~/agents/hooks/source';
 import { getOpenAIConfig } from '~/endpoints/openai/config';
+import { isLetibotFollowRequest, withLetibotFollowKwargs } from '~/letibot/follow';
+import { createMCPSignInToolTracker } from './hitl/signin';
 import { isGlmModel } from '~/endpoints/openai/glm';
 import { createStepBudgetHook } from '~/agents/stepBudget';
 import { buildHITLRunWiring } from '~/agents/hitl/runtime';
@@ -1327,6 +1323,7 @@ function resolveOpenAISummarization(
         agent: headerContext.agent,
       }),
       transportTimeouts: resolveModelTransportTimeouts(appConfig?.endpoints?.agents),
+      promptCacheRetention: getPromptCacheRetention(appConfig, EModelEndpoint.openAI),
       background: true,
     },
     EModelEndpoint.openAI,
@@ -1726,6 +1723,10 @@ function resolveAzureSummarization(
         source?.model ?? model,
       ).reasoningEfforts,
       transportTimeouts: resolveModelTransportTimeouts(appConfig?.endpoints?.agents),
+      /** A self-summary keeps the value already resolved on the agent's options. */
+      promptCacheRetention: source
+        ? undefined
+        : getPromptCacheRetention(appConfig, EModelEndpoint.azureOpenAI),
       background: true,
     },
     EModelEndpoint.azureOpenAI,
@@ -2121,6 +2122,8 @@ function resolveSummarizationProvider(
         modelOptions: {},
         proxy: process.env.PROXY ?? undefined,
         reverseProxyUrl: baseURL,
+        storedEndpoint,
+        allowedAddresses,
         headers: mergeHeaders(resolvedHeaders, backgroundPriorityHeaders(baseURL)),
         addParams: customEndpointConfig.addParams,
         dropParams: customEndpointConfig.dropParams,
@@ -2730,6 +2733,92 @@ function shapeSummarizationConfig(
     parameters = { ...parameters, modelKwargs: kwargs };
   }
 
+  // Same-provider summaries can inherit the agent's kwargs while changing model or transport.
+  if (
+    effectiveKwargs?.prompt_cache_options != null &&
+    (agentEndpoint !== EModelEndpoint.openAI ||
+      targetsAzure ||
+      clientOverrides != null ||
+      (parameters?.useResponsesApi ?? inheritedParameters?.useResponsesApi) !== true ||
+      !supportsCacheLifetime(
+        model,
+        transportOverrides.baseURL ?? summarizationTransportOverrides(inheritedParameters).baseURL,
+      ))
+  ) {
+    const kwargs = isPlainObject(parameters?.modelKwargs)
+      ? parameters.modelKwargs
+      : effectiveKwargs;
+    parameters = { ...parameters, modelKwargs: { ...kwargs, prompt_cache_options: undefined } };
+  }
+
+  /**
+   * A summarization request on a different model inherits the agent's `prompt_cache_key`,
+   * which names a prefix that model never sees. The agent's own model keeps it: the SDK's
+   * cache-hit compaction resends the agent's system prompt and tools, so the key still routes
+   * to the machine holding that prefix.
+   */
+  const agentParameters = agent?.model_parameters as
+    | {
+        promptCacheKeyEnabled?: boolean;
+        promptCacheKey?: string;
+        modelKwargs?: Record<string, unknown>;
+      }
+    | undefined;
+  /**
+   * The target's own request kwargs, from both layers that can carry one.
+   */
+  const targetKwargs = isPlainObject(clientOverrides?.modelKwargs)
+    ? clientOverrides.modelKwargs
+    : undefined;
+  const ownKwargs =
+    targetKwargs != null || isPlainObject(userParameters?.modelKwargs)
+      ? { ...targetKwargs, ...(userParameters?.modelKwargs as Record<string, unknown> | undefined) }
+      : undefined;
+  if (
+    provider === fallbackProvider &&
+    model !== fallbackModel &&
+    parameters?.promptCacheKey == null
+  ) {
+    /**
+     * Whether `createRun` is going to synthesize one or an administrator
+     * already pinned it: either way the value names the agent's stable prefix,
+     * which this request does not send.
+     */
+    if (
+      agentParameters?.promptCacheKeyEnabled === true ||
+      agentParameters?.promptCacheKey != null
+    ) {
+      parameters = { ...parameters, promptCacheKey: undefined };
+    }
+    /**
+     * And the wire spelling of it, which an administrator can pin through `addParams`: the
+     * agent's request kwargs are inherited whole, so that key arrives on a request that does not
+     * send the prefix it names.
+     */
+    if (inheritedKwargs?.prompt_cache_key != null && ownKwargs?.prompt_cache_key == null) {
+      parameters = {
+        ...parameters,
+        modelKwargs: {
+          ...(isPlainObject(parameters?.modelKwargs) ? parameters.modelKwargs : {}),
+          prompt_cache_key: undefined,
+        },
+      };
+    }
+  }
+
+  /** The SDK inherits the agent's limit, which only a summary on another client replaces. */
+  const summaryEndpoint = ownTarget != null ? rawProvider : (source ?? rawProvider);
+  if (isNonEmptyString(summaryEndpoint)) {
+    const limit = resolveToolNameMaxLength({ appConfig, endpoint: summaryEndpoint });
+    const inherited = resolveToolNameMaxLength({
+      appConfig,
+      endpoint: agentEndpoint ?? fallbackProvider,
+    });
+    if (limit !== inherited) {
+      parameters = { toolNameMaxLength: limit, ...parameters };
+    }
+  }
+
   /**
    * A summary is background work. When the summarizer runs on the agent's own provider and
    * nothing resolved an endpoint for it (`clientOverrides` is absent) — the self-summarize
@@ -2776,6 +2865,15 @@ function shapeSummarizationConfig(
     }
   }
 
+  const guardedParameters = storedTransport
+    ? guardSummarizationOptions({
+        provider,
+        options: parameters,
+        parameters: userParameters,
+        inherited: inheritedParameters,
+        allowedAddresses: appConfig?.endpoints?.allowedAddresses,
+      })
+    : parameters;
   return {
     enabled:
       !targetUnavailable &&
@@ -3739,12 +3837,20 @@ export async function createRun({
   subagentUsageSink,
   subagentTasks,
   runFiles,
+  watch,
+  sessionReads,
+  sessionSpend,
+  sessionSend,
+  sessionStart,
+  sessionSendApproval,
   hostGraphTools,
   steering,
   activityLabel,
   activityPhase,
   eventActorCheckpointing = false,
   hitlCapable = false,
+  approvalCard = false,
+  pauseGap,
   askUserQuestionDefaultOn = true,
   resolvedToolApprovalHooks,
   skillLearning,
@@ -3874,6 +3980,13 @@ export async function createRun({
   subagentTasks?: SubagentTaskConfig;
   /** Run-scoped file authorization and child context, supplied by the host. */
   runFiles?: RunFileSession;
+  /** The `watch` and `unwatch` tools for the agent whose conversation this run continues. */
+  watch?: { agentId: string; tools: GenericTool[] };
+  sessionReads?: SessionTools;
+  sessionSpend?: SessionSpendFetch;
+  sessionSend?: SessionSend;
+  sessionStart?: SessionSend;
+  sessionSendApproval?: Parameters<SessionSend['forRun']>[0];
   /** Host tools bound to each top-level agent, executed in the graph (the selection tools). */
   hostGraphTools?: GenericTool[];
   /**
@@ -3972,6 +4085,13 @@ export async function createRun({
   RunConfig,
   'tokenCounter' | 'customHandlers' | 'indexTokenCountMap' | 'initialSessions'
 >): Promise<Run<IState>> {
+  if (sessionSpend) hitlCapable = false;
+  agents = agents.map((agent) => ({
+    ...agent,
+    subagents: resolveSubagents(agent.subagents, appConfig?.endpoints?.agents?.capabilities),
+  }));
+  const stableContext = isStableContextEnabled(appConfig);
+  let runDate: string | undefined;
   /** A follow-on turn belongs to the session, not to a prompt: the marker goes on the model
    *  kwargs so the endpoint streams the turn the answered card unblocked. Copied agents, so a
    *  follow never marks the stored agent. */
@@ -4622,6 +4742,10 @@ export async function createRun({
     const offersAsk =
       hitlCapable && !isSubagent && !askToolAdminDisabled && (askUserQuestionDefaultOn || asked);
     if (offersAsk || asked) {
+      /** The turn context's plan: a tool it switched off stays bound and refuses calls. */
+      const planned = (toolDefinitions as PlanToolDefinition[]).find(
+        (def) => def.name === ASK_USER_QUESTION_TOOL_NAME,
+      );
       tools = tools?.filter(
         (tool) => (tool as { name?: string } | undefined)?.name !== ASK_USER_QUESTION_TOOL_NAME,
       );
@@ -4630,7 +4754,7 @@ export async function createRun({
         toolRegistry = new Map(toolRegistry);
         toolRegistry.delete(ASK_USER_QUESTION_TOOL_NAME);
       }
-      if (offersAsk) {
+      if (offersAsk && planned?.defer_loading !== true) {
         graphTools = [
           createAskUserQuestionTool(toolInputValidationErrors) as unknown as GenericTool,
         ];
@@ -4729,6 +4853,34 @@ export async function createRun({
     } as AgentInputs;
     if (runFilesActive && runFiles != null && (isSubagent || agent.subagents?.enabled === true)) {
       graphTools = [...(graphTools ?? []), ...createRunFileTools(runFiles, agent.id, signal)];
+    }
+    // Following a pull request continues this conversation, so only its own agent is offered it.
+    if (watch != null && !isSubagent && agent.id === watch.agentId) {
+      graphTools = [...(graphTools ?? []), ...watch.tools];
+    }
+    if (
+      appConfig?.endpoints?.agents?.sessionReads === true &&
+      sessionReads != null &&
+      !isSubagent &&
+      agent === agents[0] &&
+      sessionReads.agentId === agent.id &&
+      !summarizeOnly &&
+      !isTemporary &&
+      !granted &&
+      grantExecution == null &&
+      !eventActorCheckpointing &&
+      registration == null &&
+      !sessionReads.tools.some(
+        ({ name }) =>
+          toolRegistry?.has(name) ||
+          toolDefinitions.some((def) => def.name === name) ||
+          tools?.some((tool) => tool?.name === name),
+      )
+    ) {
+      graphTools = [...(graphTools ?? []), ...sessionReads.tools];
+    }
+    if (!isSubagent && agent === root && sessionTools.length > 0) {
+      graphTools = [...(graphTools ?? []), ...sessionTools.map(({ tool }) => tool)];
     }
     if (!isSubagent && hostGraphTools != null && hostGraphTools.length > 0) {
       graphTools = [...(graphTools ?? []), ...hostGraphTools];
@@ -5083,13 +5235,6 @@ export async function createRun({
       (agent) =>
         agent != null && (askUserQuestionDefaultOn ? true : agentRequestsAskUserQuestion(agent)),
     );
-  if (hitl || asksUserQuestions || eventActorCheckpointing) {
-    const checkpointer = await getAgentCheckpointer(
-      agentsEndpointConfig?.checkpointer,
-      conversationId ?? requestBody?.conversationId,
-    );
-    graphConfig.compileOptions = { ...graphConfig.compileOptions, checkpointer };
-  }
 
   /**
    * The run's hook registry: tool policy hooks (when approval is enabled)

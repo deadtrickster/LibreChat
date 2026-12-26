@@ -220,12 +220,12 @@ export interface PreparedChatRun
   ) => Promise<PrimeInvokedSkillsResult>;
 }
 
-/** The label the deployment shows for an endpoint's models, built-in or custom. */
-function readModelLabel(
+/** The deployment's config for an endpoint, built-in or custom. */
+function readEndpointConfig(
   endpoint: string,
   appConfig: AppConfig,
   getCustomConfig: ChatRunDeps['getCustomEndpointConfig'],
-): string | undefined {
+): object | undefined {
   const configs = new Map<string, unknown>(Object.entries(appConfig.endpoints ?? {}));
   let config = configs.get(endpoint);
   if (!isAgentsEndpoint(endpoint) && !config) {
@@ -235,10 +235,23 @@ function readModelLabel(
       logger.error('[prepareChatRun] Error getting custom endpoint config', err);
     }
   }
-  if (config == null || typeof config !== 'object' || !('modelDisplayLabel' in config)) {
+  return config != null && typeof config === 'object' ? config : undefined;
+}
+
+/** The label the deployment shows for an endpoint's models, built-in or custom. */
+function readModelLabel(config: object | undefined): string | undefined {
+  if (config == null || !('modelDisplayLabel' in config)) {
     return undefined;
   }
   return typeof config.modelDisplayLabel === 'string' ? config.modelDisplayLabel : undefined;
+}
+
+/** The endpoint config's `letibotPairing`: a letibot session endpoint paired under another name. */
+function readLetibotPairing(config: object | undefined): boolean | undefined {
+  if (config == null || !('letibotPairing' in config)) {
+    return undefined;
+  }
+  return config.letibotPairing === true ? true : undefined;
 }
 
 /**
@@ -626,19 +639,21 @@ export async function prepareChatRun(run: ChatRun, deps: ChatRunDeps): Promise<P
   const agents = [primaryConfig, ...agentConfigs.values()];
   const agentContextAttachmentsByAgentId = buildAgentContextAttachmentsByAgentId(agents);
 
+  const primaryEndpointConfig = readEndpointConfig(
+    primaryConfig.endpoint ?? '',
+    appConfig,
+    deps.getCustomEndpointConfig,
+  );
   const sender = resolveSender({
     agent: primaryConfig,
     specLabel: selectedModelSpec?.label,
     endpointOption: {
       ...endpointOption,
       model: endpointOption.model_parameters.model,
-      modelDisplayLabel: readModelLabel(
-        primaryConfig.endpoint ?? '',
-        appConfig,
-        deps.getCustomEndpointConfig,
-      ),
+      modelDisplayLabel: readModelLabel(primaryEndpointConfig),
       modelLabel: endpointOption.model_parameters.modelLabel,
     },
+    letibotPairing: readLetibotPairing(primaryEndpointConfig),
   });
 
   /** History priming uses the user's full ACL-accessible skill set (not

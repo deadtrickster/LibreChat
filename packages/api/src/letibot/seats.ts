@@ -123,6 +123,21 @@ export type LetibotSeatMessagesResult =
 
 export type LetibotSeatPostResult = { ok: true; seq: number } | LetibotSeatsFailure;
 
+/** A row filed on a seat's board: the words as filed, and the room line that links back to it. */
+export type LetibotSeatTodoFiledResult =
+  | { ok: true; seat: string; content: string; lineSeq: number | null }
+  | LetibotSeatsFailure;
+
+export interface LetibotSeatTodoFileRequest extends LetibotSeatsRequest {
+  seatId: string;
+  content: unknown;
+  /** The room line the row is filed from; both or neither. */
+  room?: unknown;
+  seq?: unknown;
+}
+
+/** The longest row a chat files; head-api keeps the row's words as its key. */
+export const MAX_ROW_LENGTH = 1000;
 /** head-api's answer to `POST …/todos/answer`: the reply that stands, and whether it already did. */
 export type LetibotSeatAnswerResult =
   | {
@@ -383,7 +398,7 @@ function parseNeed(need: Record<string, unknown>): LetibotSeatNeed {
   return parsed;
 }
 
-function parseTodo(value: unknown): LetibotSeatTodo | null {
+export function parseTodo(value: unknown): LetibotSeatTodo | null {
   if (typeof value !== 'object' || value === null) {
     return null;
   }

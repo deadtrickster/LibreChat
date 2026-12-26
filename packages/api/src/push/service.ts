@@ -13,7 +13,14 @@ import { vapidAuthorization } from './vapid';
  */
 
 /** `signal` and `digest` are letibot's: their own schedule decides them, not these switches. */
-export type PushKind = 'card' | 'mention' | 'shared_chat' | 'test' | 'signal' | 'digest';
+export type PushKind =
+  | 'card'
+  | 'mention'
+  | 'shared_chat'
+  | 'reminder'
+  | 'test'
+  | 'signal'
+  | 'digest';
 
 export interface PushPrefs {
   cards: boolean;
@@ -67,6 +74,15 @@ export interface NotifyInput {
   tag?: string;
   /** Set for a notification about a conversation: a reader looking at it is not interrupted. */
   conversationId?: string | null;
+  /** How long a push service holds it for an offline device; default one hour. */
+  ttlSeconds?: number;
+  /** Notification buttons; the worker posts the action with `actionData` and needs no session. */
+  actions?: Array<{ action: string; title: string }>;
+  actionData?: Record<string, string>;
+  /** Stays on screen until acted on. */
+  requireInteraction?: boolean;
+  /** Ignores "looking at this chat": a reminder rings even when its chat is open. */
+  ring?: boolean;
   /** The card a tap opens, by head-api's id; the url carries it too, as `?card=`. */
   card?: string;
   /** Where the card was raised: a session's own, or a seat's board question relayed onto it. */
@@ -115,7 +131,7 @@ export interface PushServiceOptions {
   logger?: { warn: (...args: unknown[]) => void };
 }
 
-const DEFAULT_PREFS: PushPrefs = { cards: true, mentions: true, sharedChat: true };
+const DEFAULT_PREFS: PushPrefs = { cards: true, mentions: true, sharedChat: true, reminders: true };
 const PREF_KEY: Partial<Record<PushKind, keyof PushPrefs>> = {
   card: 'cards',
   mention: 'mentions',
@@ -382,6 +398,15 @@ export function createPushService(options: PushServiceOptions): PushService {
           body: cleanText(input.body, BODY_LIMIT),
           ...(input.url && { url: input.url }),
           ...(input.tag && { tag: input.tag }),
+          ...(Array.isArray(input.actions) &&
+            input.actions.length > 0 && {
+              actions: input.actions.slice(0, MAX_ACTIONS).map((a) => ({
+                action: cleanText(a.action, 32),
+                title: cleanText(a.title, 40),
+              })),
+            }),
+          ...(input.actionData && { actionData: input.actionData }),
+          ...(input.requireInteraction && { requireInteraction: true }),
           ...(input.card && { card: input.card }),
           ...(input.target && { target: input.target }),
         }),
@@ -393,6 +418,10 @@ export function createPushService(options: PushServiceOptions): PushService {
       }
 
       const urgency = input.kind === 'shared_chat' || input.kind === 'digest' ? 'normal' : 'high';
+      const ttl = Math.max(
+        0,
+        Math.min(MAX_TTL_SECONDS, Math.round(input.ttlSeconds ?? TTL_SECONDS)),
+      );
       const results = await Promise.all(
         subscriptions.map(async (subscription) => {
           let body: Buffer;

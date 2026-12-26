@@ -62,6 +62,7 @@ export * from './mcp/authorizationRetry';
 export * from './mcp/session';
 export * from './mcp/optional';
 export * from './mcp/request';
+export * from './mcp/admission';
 export * from './mcp/resourceFiles';
 export * from './mcp/agent';
 export * from './mcp/arguments';

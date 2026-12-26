@@ -74,6 +74,7 @@ const { storage, importFileFilter } = require('~/server/routes/files/multer');
 const requireJwtAuth = require('~/server/middleware/requireJwtAuth');
 const { importConversations } = require('~/server/utils/import');
 const { getAppConfig, getEndpointsConfig } = require('~/server/services/Config');
+const { getEndpointModelsConfig } = require('~/server/controllers/ModelController');
 const { resolveFallbackModel } = require('~/server/services/Endpoints/fallback');
 const subagentThreadTaskStore = require('~/server/services/Endpoints/agents/subagentThreadStore');
 const { titleTasks, titleStreamHandler } = require('~/server/services/Endpoints/agents/titles');
@@ -88,17 +89,6 @@ const db = require('~/models');
 const imports = require('./imports');
 const router = express.Router();
 
-/** The pinned Assistant chat outlives deletes; it is cleared from its own menu. */
-async function isAssistantChat(userId, conversationId) {
-  try {
-    return await require('~/server/services/Assistant/profile').isAssistantChat(
-      userId,
-      conversationId,
-    );
-  } catch {
-    return false;
-  }
-}
 const archiveAllHandler = createArchiveAllHandler({ archiveAllConvos: db.archiveAllConvos });
 const archiveHandler = createArchiveHandler({
   saveConvo: db.saveConvo,
@@ -270,6 +260,29 @@ const conversationPullRequestsHandler = createConversationPullRequestsHandler({
   userToken: pullRequestUserToken,
 });
 router.use(requireJwtAuth);
+
+/**
+ * The caller's document for a conversation. A member's seat is created on first open and
+ * dropped once they are no longer a member; it shows the owner's title unless renamed.
+ */
+async function getConvoForViewer(userId, conversationId) {
+  const stored = await db.getConvoForDisplay(userId, conversationId);
+  if (!Collab.enabled() || (stored != null && !Collab.isSeat(stored))) {
+    return stored;
+  }
+  const access = await Collab.resolveAccess(conversationId, userId);
+  if (access.role !== 'member') {
+    if (stored != null) {
+      await Collab.dropSeat(conversationId, userId);
+    }
+    return null;
+  }
+  const seat = stored ?? (await Collab.ensureSeat(access, userId));
+  if (seat == null || seat.titleSetByUser) {
+    return seat;
+  }
+  return { ...seat, title: access.ownerConvo.title ?? seat.title };
+}
 
 const listConversationsHandler = createListConversationsHandler({
   getConvosByCursor: db.getConvosByCursor,
@@ -549,7 +562,16 @@ router.post('/:conversationId/fallback-switch', configMiddleware, async (req, re
 
 router.get(
   '/:conversationId',
-  createGetConversationHandler({ getConvo: getConvoForViewer, jobs: GenerationJobManager, logger }),
+  createGetConversationHandler({
+    getConvo: getConvoForViewer,
+    jobs: GenerationJobManager,
+    logger,
+    resolveTarget: createSavedSpecTargetResolver({
+      getAppConfig,
+      getEndpointsConfig,
+      getEndpointModelsConfig,
+    }),
+  }),
 );
 
 router.get('/:conversationId/title/stream', titleStreamHandler);
@@ -742,12 +764,25 @@ async function deleteOwnerConversationPersistence(userId, filter, tenantId, chec
   return { ...result, conversationIds: targets };
 }
 
+/** Plain deletion for callers without a request: chat files are not moved to the files Trash. */
+const plainChatFiles = {
+  deleteConvos: (...args) => db.deleteConvos(...args),
+  settle: async (result) => result,
+};
+
 /**
  * Destroys one owner conversation with everything upstream delete removes: running children,
- * checkpoints, messages, tool calls, shared links, a shared chat's membership, and the files
- * and selection that belong to it alone. Trash purge and "delete forever" use it too.
+ * checkpoints, messages, tool calls, shared links, a pending title, a shared chat's membership,
+ * and the files and selection that belong to it alone. Trash purge and "delete forever" use it
+ * too.
  */
-async function destroyConversation({ userId, tenantId, checkpointer, conversationId }) {
+async function destroyConversation({
+  userId,
+  tenantId,
+  checkpointer,
+  conversationId,
+  files = plainChatFiles,
+}) {
   const sharedByOwner =
     Collab.enabled() && (await db.getConvo(userId, conversationId))?.collabOwner === userId;
   const filter = { conversationId };
@@ -765,7 +800,7 @@ async function destroyConversation({ userId, tenantId, checkpointer, conversatio
     tenantId,
   );
   await subagentThreadTaskStore.cancelPlan(cancellationPlan);
-  const dbResponse = await db.deleteConvos(userId, filter, {
+  const dbResponse = await files.deleteConvos(userId, filter, {
     allowEmpty: true,
     beforeDelete: async (conversationIds) => {
       await checkpointDeletion.remember(conversationIds);
@@ -773,6 +808,10 @@ async function destroyConversation({ userId, tenantId, checkpointer, conversatio
       await checkpointDeletion.remember(conversationIds);
     },
   });
+  /** A late title can never recreate the row; this stops the attempt and its listeners. */
+  await titleTasks
+    .cancel({ userId, tenantId, conversationId })
+    .catch((error) => logger.warn('[DELETE /convos] Failed to cancel pending title', error));
   let deletedConversationIds = [
     ...new Set([
       ...(dbResponse.conversationIds ?? [conversationId]),
@@ -798,6 +837,7 @@ async function destroyConversation({ userId, tenantId, checkpointer, conversatio
         .map((lease) => lease.taskId),
       tenantId,
       checkpointDeletion,
+      files,
     );
   }
   deletedConversationIds = [
@@ -812,7 +852,7 @@ async function destroyConversation({ userId, tenantId, checkpointer, conversatio
   if (sharedByOwner && deletedConversationIds.includes(conversationId)) {
     await Collab.dissolve(conversationId, userId);
   }
-  return dbResponse;
+  return files.settle(dbResponse);
 }
 
 const requestTenantId = (req) =>
@@ -833,7 +873,7 @@ router.delete('/', configMiddleware, async (req, res) => {
     });
   }
 
-  if (conversationId && (await isAssistantChat(req.user.id, conversationId))) {
+  if (conversationId && (await Trash.isUndeletable(req.user.id, conversationId))) {
     return res.status(409).json({ error: 'The Assistant chat can be cleared, not deleted' });
   }
 
@@ -843,13 +883,10 @@ router.delete('/', configMiddleware, async (req, res) => {
     return res.status(200).send('No conversationId provided');
   }
 
-  const remoteThread =
-    typeof endpoint !== 'undefined' &&
-    Object.prototype.propertyIsEnumerable.call(assistantClients, endpoint);
-
   try {
     const tenantId = requestTenantId(req);
     const checkpointer = req.config?.endpoints?.[EModelEndpoint.agents]?.checkpointer;
+    const files = openChatFiles(req, db);
     if (filter.conversationId && Collab.enabled()) {
       const stored = await db.getConvo(req.user.id, filter.conversationId);
       if (Collab.isSeat(stored)) {
@@ -862,9 +899,7 @@ router.delete('/', configMiddleware, async (req, res) => {
         });
       }
     }
-    /* A chat whose history lives on a provider thread cannot be restored from local rows,
-     * so it is deleted at once, as before the trash. */
-    if (filter.conversationId && Trash.enabled() && !remoteThread) {
+    if (filter.conversationId && Trash.enabled()) {
       const trashed = await db.trashConvos(req.user.id, {
         conversationIds: [filter.conversationId],
       });
@@ -874,16 +909,6 @@ router.delete('/', configMiddleware, async (req, res) => {
         conversationIds: trashed.conversationIds,
         trashed: true,
       });
-    }
-    if (remoteThread) {
-      /** @type {{ openai: OpenAI }} */
-      const { openai } = await assistantClients[endpoint].initializeClient({ req, res });
-      try {
-        const response = await openai.beta.threads.delete(thread_id);
-        logger.debug('Deleted OpenAI thread:', response);
-      } catch (error) {
-        logger.error('Error deleting OpenAI thread:', error);
-      }
     }
     if (!filter.conversationId) {
       /** An empty filter deletes every conversation this owner has, so it runs behind
@@ -903,6 +928,7 @@ router.delete('/', configMiddleware, async (req, res) => {
       tenantId,
       checkpointer,
       conversationId: filter.conversationId,
+      files,
     });
     res.status(201).json(dbResponse);
   } catch (error) {
@@ -915,6 +941,7 @@ router.delete('/all', configMiddleware, async (req, res) => {
   try {
     const tenantId = requestTenantId(req);
     const checkpointer = req.config?.endpoints?.[EModelEndpoint.agents]?.checkpointer;
+    const files = openChatFiles(req, db);
     if (Collab.enabled()) {
       await Collab.leaveAll(req.user.id);
     }

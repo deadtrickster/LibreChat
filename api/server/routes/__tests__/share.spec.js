@@ -78,6 +78,14 @@ const mockCreateShareContentPreflight = jest.fn((filters, options = {}) => {
 });
 
 jest.mock('@librechat/api', () => ({
+  ...jest.requireActual('../../../../packages/api/src/shared-links/publication'),
+  withConversationHistory: (_db, _user, _conversation, action) => action(async () => {}),
+  createSharedFileResolver: jest.requireActual('../../../../packages/api/src/shared-links/files')
+    .createSharedFileResolver,
+  createFileResponder: jest.requireActual('../../../../packages/api/src/files/serve')
+    .createFileResponder,
+  createBaseConfigMiddleware: () => (_req, _res, next) => next(),
+  createSlotLimiter: () => (_req, _res, next) => next(),
   normaliseLetibotMessages: jest.requireActual('../../../../packages/api/src/letibot/read.ts')
     .normaliseLetibotMessages,
   prepareResultToolCallPreviews: (...args) => mockPrepareResultToolCallPreviews(...args),

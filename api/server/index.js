@@ -407,6 +407,14 @@ const startServer = async () => {
     additionalSkills: getDeploymentPluginSkills(),
   });
   initializeGitHubSkillSync(appConfig);
+  const skillDeletionSweep = startSkillDeletionSweep(appConfig.skillDeletion);
+  registerShutdownTask('skill deletion sweep', skillDeletionSweep.stop, { phase: 'pre-drain' });
+  const artifactSweep = startArtifactSweep(appConfig);
+  registerShutdownTask('artifact sweep', artifactSweep.stop, { phase: 'pre-drain' });
+  const marketplaceJobs = startMarketplaceJobs(appConfig.config);
+  registerShutdownTask('marketplace jobs', marketplaceJobs.stop, { phase: 'pre-drain' });
+  const expiredFileSweep = startExpiredFileSweep({ appConfig, loadAppConfig: getAppConfig });
+  registerShutdownTask('file sweeps', expiredFileSweep.stop, { phase: 'pre-drain' });
   startSkillDeletionSweep(appConfig.skillDeletion);
   startExpiredFileSweep({ appConfig, loadAppConfig: getAppConfig });
   startTrashPurge({
@@ -603,6 +611,7 @@ const startServer = async () => {
    * The reverse proxy / auth gateway sets `X-Tenant-Id` header for multi-tenant deployments. */
   app.use('/oauth', preAuthTenantMiddleware, routes.oauth);
   /* API Endpoints */
+  app.use('/api', attachAuditPolicy);
   app.use('/api/auth/device', preAuthTenantMiddleware, routes.deviceLogin);
   app.use('/api/auth', preAuthTenantMiddleware, routes.auth);
   app.use('/api/insights', routes.insights);
@@ -676,6 +685,8 @@ const startServer = async () => {
   app.use('/api/letibot', routes.letibot);
   app.use('/api/push', routes.push);
   app.use('/download/android', routes.androidDownload);
+  app.use('/api/library', routes.library);
+  app.use('/api/assistant', routes.assistant);
   app.get('/download', (req, res, next) =>
     routes.androidDownload.androidAppAvailable() ? res.redirect(302, '/download/android') : next(),
   );

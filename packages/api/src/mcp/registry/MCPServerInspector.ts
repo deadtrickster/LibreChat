@@ -10,6 +10,7 @@ import {
   hasRuntimeUrlPlaceholders,
   toCatalogConnectionConfig,
   isUserSourced,
+  isToolAllowed,
   mcpToolDisplayTitle,
 } from '~/mcp/utils';
 import { findMCPRefusal, getAddressRule, extractMCPServerDomain } from '~/auth/domain';

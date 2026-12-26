@@ -1,6 +1,6 @@
 /**
- * letibot cards, sessions and rooms: notifications, the card dock, stopping a turn, the owner's
- * room list and the box's room stream, and device-code pairing.
+ * letibot cards, sessions and rooms: notifications, the card dock, stopping a turn, the media a
+ * tool row shows, the owner's room list and the box's room stream, and device-code pairing.
  *
  * `/notify` is `letibot-mcp head-api` posting here when an exposed session raises a permission or
  * question card and no LibreChat completion request is attached, and once more when that card is
@@ -49,6 +49,7 @@ const {
   recoveredMessage,
   submitLetibotCardSecret,
   fetchLetibotModels,
+  fetchLetibotModes,
   switchLetibotModel,
   setLetibotMode,
   fetchLetibotStatus,
@@ -79,6 +80,12 @@ const {
   fetchLetibotSeatTodos,
   readLetibotSeatMessages,
   postLetibotSeatMessage,
+  fileLetibotSeatTodo,
+  fetchLetibotRoomPins,
+  pinLetibotRoomLine,
+  reactLetibotRoomLine,
+  searchLetibotRoom,
+  fetchLetibotBanners,
   answerLetibotSeatTodo,
   moveLetibotSeatTodo,
   openLetibotSeatEvents,
@@ -108,7 +115,11 @@ const {
   getUserById,
   saveConvo,
   saveMessage,
+  getMessages,
+  updateMessage,
 } = require('~/models');
+const Collab = require('~/server/services/Collab');
+const CadMcp = require('~/server/services/CadMcp');
 const signals = require('~/server/services/Letibot/signals');
 const { getAppConfig } = require('~/server/services/Config');
 
@@ -458,11 +469,6 @@ function headFailure(res, result) {
   return res.status(result.status).json(body);
 }
 
-/** A sessions refusal carries head-api's stable code beside its message. */
-function sessionsFailure(res, result) {
-  return res.status(result.status).json({ error: result.error });
-}
-
 const ANSWERED_HERE = 'answered in this chat';
 
 /** The answer as the card's message line shows it: the chosen option's label, or the free reply. */
@@ -639,7 +645,7 @@ router.post('/cards/answer', requireJwtAuth, configMiddleware, async (req, res) 
 router.post('/cards/secret', requireJwtAuth, configMiddleware, async (req, res) => {
   const body = req.body ?? {};
   const endpoint = typeof body.endpoint === 'string' ? body.endpoint.trim() : '';
-  const result = await submitLetibotCardSecret(cardsDeps(), {
+  const result = await submitLetibotCardSecret(letibotDeps(), {
     appConfig: req.config,
     userId: req.user.id,
     endpoint,
@@ -649,7 +655,7 @@ router.post('/cards/secret', requireJwtAuth, configMiddleware, async (req, res) 
     refuse: body.refuse === true,
   });
   if (!result.ok) {
-    return cardsFailure(res, result);
+    return headFailure(res, result);
   }
   return res.json(result.accepted ? { accepted: true } : { refused: true });
 });
@@ -774,6 +780,58 @@ router.post('/mode', requireJwtAuth, configMiddleware, async (req, res) => {
 router.get('/status', requireJwtAuth, configMiddleware, async (req, res) => {
   const result = await fetchLetibotStatus(letibotDeps(), sessionRequest(req));
   return sessionAnswer(res, result, (ok) => ok.status);
+});
+
+/**
+ * A signal that fires when the browser goes away before the bytes are done, so head-api's read
+ * ends with the request it served.
+ */
+function abortedWhen(res) {
+  const controller = new AbortController();
+  res.on('close', () => {
+    if (!res.writableFinished) {
+      controller.abort();
+    }
+  });
+  return controller.signal;
+}
+
+/**
+ * The bytes of one media item: the picture, model, video or file a tool row shows. The browser
+ * never holds head-api's key, so it asks here, and head-api's answer streams through under the
+ * item's own content type and uncached. A refusal stays head-api's own: its status, its code and
+ * its sentence.
+ */
+router.get('/media/:id', requireJwtAuth, configMiddleware, async (req, res) => {
+  const result = await fetchLetibotMedia(letibotDeps(), {
+    ...sessionRequest(req),
+    mediaId: typeof req.params.id === 'string' ? req.params.id : '',
+    signal: abortedWhen(res),
+  });
+  if (!result.ok) {
+    if (res.destroyed || res.writableEnded) {
+      return undefined;
+    }
+    // A refusal is as uncached as the bytes: the item may arrive or leave at any time.
+    res.setHeader('Cache-Control', 'no-store');
+    return res
+      .status(result.status)
+      .json({ error: { code: result.code, message: result.message } });
+  }
+  if (res.destroyed || res.writableEnded) {
+    return undefined;
+  }
+  res.status(200);
+  res.setHeader('Content-Type', result.contentType);
+  if (result.contentLength !== null) {
+    res.setHeader('Content-Length', String(result.contentLength));
+  }
+  res.setHeader('Cache-Control', 'no-store');
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Content-Disposition', 'inline');
+  // A browser that leaves mid-stream closes this end too; that is not a failure to log.
+  await pipeline(Readable.fromWeb(result.body), res).catch(() => undefined);
+  return undefined;
 });
 
 /**
@@ -973,7 +1031,7 @@ router.get('/sessions', requireJwtAuth, configMiddleware, async (req, res) => {
     archived,
   });
   if (!result.ok) {
-    return sessionsFailure(res, result);
+    return headFailure(res, result);
   }
   return res.json({ sessions: result.sessions });
 });
@@ -1017,7 +1075,7 @@ router.post('/sessions/:id/wake', requireJwtAuth, configMiddleware, async (req, 
     model: typeof body.model === 'string' ? body.model : '',
   });
   if (!result.ok) {
-    return sessionsFailure(res, result);
+    return headFailure(res, result);
   }
   return res.json({ session: result.session });
 });
@@ -1044,7 +1102,8 @@ router.get('/sessions/:id/conversation', requireJwtAuth, async (req, res) => {
 
 const EVENTS_PING_MS = 25_000;
 
-/** A refusal the route answers as `{ error: { code, message } }`: head-api's own, or ours under the same shape. */
+/** A refusal the route answers as `{ error: { code, message } }`: head-api's own, or ours under the
+ *  same shape. */
 function codedFailure(res, result) {
   return res.status(result.status).json({ error: { code: result.code, message: result.message } });
 }
@@ -1601,6 +1660,24 @@ router.get('/seats/:id/todos', requireJwtAuth, configMiddleware, async (req, res
     : codedFailure(res, result);
 });
 
+/**
+ * File one row on a seat's board as the operator. With `room` and `seq` head-api names the line in
+ * the row and answers in that line's thread with a ref to the row, so the two link both ways.
+ */
+router.post('/seats/:id/todos', requireJwtAuth, configMiddleware, async (req, res) => {
+  const body = req.body ?? {};
+  const result = await fileLetibotSeatTodo(letibotDeps(), {
+    ...roomRequest(req),
+    seatId: req.params.id,
+    content: body.content,
+    room: body.room,
+    seq: body.seq,
+  });
+  return result.ok
+    ? res.status(201).json({ seat: result.seat, content: result.content, line_seq: result.lineSeq })
+    : codedFailure(res, result);
+});
+
 /*
  * The operator's acts on one board row: the answer to the question it waits on, and the state of a
  * row the operator wrote. Only these two routes write a row; a DM or a chat line never does.
@@ -1745,7 +1822,7 @@ router.post('/phrase', requireJwtAuth, async (req, res) => {
 router.get('/children', requireJwtAuth, configMiddleware, async (req, res) => {
   const result = await fetchLetibotChildren(letibotDeps(), sessionRequest(req));
   if (!result.ok) {
-    return verbFailure(res, result);
+    return codedFailure(res, result);
   }
   return res.json({ children: result.children });
 });
@@ -1773,7 +1850,7 @@ router.get('/children/:child/transcript', requireJwtAuth, configMiddleware, asyn
     before: number(req.query.before),
   });
   if (!result.ok) {
-    return verbFailure(res, result);
+    return codedFailure(res, result);
   }
   const rows = Array.isArray(result.page.rows)
     ? result.page.rows.map(transcriptRow)
@@ -1785,7 +1862,7 @@ router.get('/children/:child/transcript', requireJwtAuth, configMiddleware, asyn
 router.get('/todos', requireJwtAuth, configMiddleware, async (req, res) => {
   const result = await fetchLetibotTodos(letibotDeps(), sessionRequest(req));
   if (!result.ok) {
-    return verbFailure(res, result);
+    return codedFailure(res, result);
   }
   return res.json({ todos: result.todos });
 });
@@ -1800,7 +1877,7 @@ const todoRequest = (req) => ({
 router.post('/todos', requireJwtAuth, configMiddleware, async (req, res) => {
   const result = await addLetibotTodo(letibotDeps(), todoRequest(req));
   if (!result.ok) {
-    return verbFailure(res, result);
+    return codedFailure(res, result);
   }
   return res.status(202).json(result.written);
 });
@@ -1809,7 +1886,7 @@ router.post('/todos', requireJwtAuth, configMiddleware, async (req, res) => {
 router.patch('/todos', requireJwtAuth, configMiddleware, async (req, res) => {
   const result = await moveLetibotTodo(letibotDeps(), todoRequest(req));
   if (!result.ok) {
-    return verbFailure(res, result);
+    return codedFailure(res, result);
   }
   return res.status(202).json(result.written);
 });

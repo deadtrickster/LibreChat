@@ -23,7 +23,11 @@ const Collab = require('~/server/services/Collab');
 const { letibotRequest } = require('~/server/services/Selection/letibot');
 const { storeOf } = require('~/server/services/Selection/store');
 const { readContentMessage } = require('~/server/services/Selection/content');
-const { restoreVersion, SelectionEditError } = require('~/server/services/Selection/edit');
+const {
+  restoreVersion,
+  saveContentVersion,
+  SelectionEditError,
+} = require('~/server/services/Selection/edit');
 const { getUserKeyValues } = require('~/models');
 
 const router = express.Router({ mergeParams: true });
@@ -186,12 +190,17 @@ router.post(
 /** The person's own edit of a fence: `{ target, base_version, text }` becomes the next version. */
 router.post(
   '/:conversationId/save',
-  handle((req) =>
-    saveContentVersion(userIdOf(req), req.params.conversationId, {
-      target: req.body?.target,
-      base_version: req.body?.base_version,
-      text: req.body?.text,
-    }),
+  handle((req, target) =>
+    saveContentVersion(
+      userIdOf(req),
+      req.params.conversationId,
+      {
+        target: req.body?.target,
+        base_version: req.body?.base_version,
+        text: req.body?.text,
+      },
+      storeOf(userIdOf(req), req.params.conversationId, target),
+    ),
   ),
 );
 

@@ -6886,6 +6886,60 @@ describe('AgentClient - titleConvo', () => {
       expect(client.options.attachments).toEqual([requestFile]);
     });
 
+    it.each([
+      ['plain', false, false, [0, 0]],
+      ['MCP', true, true, [1, 1]],
+      ['late MCP', false, true, [0, 1]],
+    ])('resolves the config once on demand for %s', async (_name, initial, late, counts) => {
+      if (!initial) {
+        mockAgent.tools = [];
+      }
+      const config = { server3: { serverInstructions: 'Config override' } };
+      const resolve = jest.fn(async () => config);
+      if (late) {
+        resolveConfigServers.mockImplementationOnce((req) => resolve(req, getTenantId()));
+      }
+      const connections = new Map();
+      const children = ['child-a', 'child-b'].map((id) => ({
+        id,
+        instructions: 'Child instructions',
+        requestScopedConnections: connections,
+        toolDefinitions: late
+          ? [{ name: `search${Constants.mcp_delimiter}alias`, serverName: 'server3' }]
+          : [],
+      }));
+      const descriptors = children.map((agent) => ({
+        id: agent.id,
+        resolve: jest.fn().mockResolvedValue(agent),
+      }));
+      mockAgent.lazySubagentConfigs = descriptors;
+      await tenantStorage.run({ tenantId: 'request-tenant' }, () =>
+        client.buildMessages(
+          [{ messageId: 'msg', parentMessageId: null, text: 'Hello', isCreatedByUser: true }],
+          null,
+          {},
+        ),
+      );
+      const before = resolveConfigServers.mock.calls.length;
+      await tenantStorage.run({ tenantId: 'runtime-tenant' }, () =>
+        Promise.all(descriptors.map((descriptor) => descriptor.resolve({}))),
+      );
+      const after = resolveConfigServers.mock.calls.length;
+      expect([before, after]).toEqual(counts);
+      if (!late) {
+        expect(mockFormatInstructions).not.toHaveBeenCalled();
+        return;
+      }
+      expect(resolve).toHaveBeenCalledWith(mockReq, 'request-tenant');
+      for (const agent of children) {
+        expect(mockFormatInstructions).toHaveBeenCalledWith(['server3'], config, mockReq.user, {
+          agentId: agent.id,
+          requestScopedConnections: connections,
+        });
+        expect(agent.instructions).toContain('Test MCP instructions here');
+      }
+    });
+
     /** A shared chat's model-switch row is for the people in the chat, never for the model. */
     it('leaves a shared chat’s event row out of the model’s context', async () => {
       const line = 'Alex switched the model: Model A → Model B';
@@ -11642,6 +11696,30 @@ describe('AgentClient - titleConvo', () => {
         }),
         expect.any(Object),
       );
+    });
+
+    it('still reads stored memories when the memory endpoint is refused, and passes other failures on', async () => {
+      const { ErrorTypes } = require('librechat-data-provider');
+      mockCheckAccess.mockResolvedValue(true);
+      mockCreateMemoryProcessor.mockClear();
+      mockGetFormattedMemories.mockResolvedValue({
+        withKeys: '',
+        withoutKeys: 'tea: yes',
+        totalTokens: 3,
+      });
+      client = new AgentClient(mockOptions);
+      client.conversationId = 'convo-123';
+      client.responseMessageId = 'response-123';
+
+      mockInitializeAgent.mockRejectedValueOnce(
+        new Error(JSON.stringify({ type: ErrorTypes.ENDPOINT_ADDRESS_BLOCKED })),
+      );
+      await expect(client.useMemory()).resolves.toMatchObject({ withoutKeys: 'tea: yes' });
+      expect(mockCreateMemoryProcessor).not.toHaveBeenCalled();
+      expect(client.processMemory).toBeUndefined();
+
+      mockInitializeAgent.mockRejectedValueOnce(new Error('other'));
+      await expect(client.useMemory()).rejects.toThrow('other');
     });
 
     it('initializes the memory agent as background work', async () => {

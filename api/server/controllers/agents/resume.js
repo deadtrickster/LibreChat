@@ -10,6 +10,12 @@ const {
 } = require('librechat-data-provider');
 const {
   checkAccess,
+  resumedPersistence,
+  isResumedUserStop,
+  refreshResumedSignal,
+  createHandoffResumeObserver,
+  handoffResumeFence,
+  createHandoffStoreLoader,
   holdApprovalValues,
   unexpectedApprovalValues,
   GenerationJobManager,
@@ -71,6 +77,7 @@ const {
   applyTurnMemoryPolicy,
   readMemoryReader,
   applyForcedTemporaryRequest,
+  applyResumeRetention,
   persistForcedTemporaryMetadata,
   emitLetibotCardResolved,
   announceReply,
@@ -2004,10 +2011,45 @@ const ResumeAgentController = async (req, res, next, initializeClient, addTitle)
           userId,
           conversationId,
         },
-        pluginHookSource: getPluginHookSource(),
-        request: req,
-        addConvoToolApprovalAllows,
-      });
+        {
+          setConvoCodeApprovalMode,
+          recordRunCodeApprovalMode: (mode) =>
+            GenerationJobManager.updateMetadata(
+              streamId,
+              { codeApprovalMode: mode },
+              job.createdAt,
+            ),
+          onPersistenceError: (error) =>
+            logger.warn(
+              '[ResumeAgentController] Could not save code approval mode',
+              getSafeErrorMetadata(error),
+            ),
+        },
+      );
+
+      await execution.save(() =>
+        recordToolApprovalAllows({
+          userId,
+          conversationId,
+          policy: resolveAgentBuilderAllowAlwaysPolicy(
+            req.config?.endpoints?.[EModelEndpoint.agents],
+          ),
+          pendingAction,
+          resolutions: req.body.decisions,
+          agents: reachableAgents,
+          hookContext: {
+            userId,
+            conversationId,
+            tenantId: resolveRequestTenantId(req),
+            appConfig: req.config,
+          },
+          pluginHookSource: getPluginHookSource(),
+          asksEveryUse: asksEveryUse(req),
+          request: req,
+          addConvoToolApprovalAllows,
+        }),
+      );
+      execution.assertClaim();
       /* The approved calls take their typed values once, out of their arguments. */
       holdApprovalValues(userId, req);
       if (eventActorResumePromise == null) {

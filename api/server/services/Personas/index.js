@@ -205,6 +205,7 @@ function toPersona(doc) {
     endpointType: doc.endpointType ?? null,
     model: doc.model ?? null,
     agentId: doc.agentId ?? null,
+    fast: doc.fast ?? null,
     voices: doc.voices ?? null,
     instructions: doc.instructions ?? '',
     assistant: doc.assistant === true,

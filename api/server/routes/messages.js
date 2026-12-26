@@ -99,6 +99,40 @@ const storedMessageMutationMiddleware = [
 ];
 
 router.use(requireJwtAuth);
+const playground = {
+  resolveAuthor: createPlaygroundAuthor({
+    checkAccess,
+    getRoleByName: db.getRoleByName,
+    getEndpointsConfig,
+    getModelsConfig: (...args) =>
+      require('~/server/controllers/ModelController').getModelsConfig(...args),
+    getAgentWithVersionCount: db.getAgentWithVersionCount,
+    checkPermission: (...args) =>
+      require('~/server/services/PermissionService').checkPermission(...args),
+  }),
+  retentionStore,
+  lease: db,
+  getPlayground: db.getPlayground,
+  changePlayground: db.changePlayground,
+  jobs: GenerationJobManager,
+  logger,
+};
+router.get(
+  '/playground/:conversationId',
+  configMiddleware,
+  requirePlayground,
+  validateMessageReq,
+  playgroundHandler(false, playground),
+);
+router.post(
+  '/playground/:conversationId',
+  configMiddleware,
+  requirePlayground,
+  validateMessageReq,
+  rejectToolCallPreviewWrites,
+  filterStoredMessageContent,
+  playgroundHandler(true, playground),
+);
 
 const SHARED_ACCESS_REVOKED = Symbol('sharedAccessRevoked');
 const SHARED_MESSAGE_SELECT = CLIENT_MESSAGE_SELECT.split(' ')
@@ -163,7 +197,8 @@ async function readSharedMessages(req, conversationId) {
     Collab.sharedHistoryFilter({ conversationId }, authorIds),
     SHARED_MESSAGE_SELECT,
   );
-  return Collab.attachAuthors(messages);
+  /* Other authors' rows leave through the same public projection as the owner's own. */
+  return (await Collab.attachAuthors(messages)).map((message) => stripPrivateMessageFields(message));
 }
 /** Both message reads answer persona messages under the persona's current name. */
 router.post(
@@ -174,6 +209,11 @@ router.post(
   }),
 );
 
+const rejectConversationWrite = createConversationWriteGuard({
+  getConvo: db.getConvo,
+  store: subagentThreadTaskStore,
+});
+
 /**
  * Every stored message the client reads leaves through here: an old letibot reply that still
  * carries its fences in `text` becomes parts first, with the mapping the live stream runs.
@@ -183,31 +223,6 @@ function forClient(req, messages) {
   return Array.isArray(messages)
     ? normaliseLetibotMessages(messages, options)
     : normaliseLetibotMessage(messages, options);
-}
-
-async function rejectSubagentThreadWrite(req, res, conversationId) {
-  const blocked = await isSubagentThreadWriteBlocked(
-    {
-      getConvo: async (...args) => {
-        const conversation = await db.getConvo(...args);
-        req.resolvedConversation = conversation;
-        return conversation;
-      },
-      store: subagentThreadTaskStore,
-    },
-    {
-      userId: req.user.id,
-      conversationId,
-      ...(typeof req.user.tenantId === 'string' && req.user.tenantId !== ''
-        ? { tenantId: req.user.tenantId }
-        : {}),
-    },
-  );
-  if (!blocked) {
-    return false;
-  }
-  res.status(409).json({ error: CHILD_THREAD_READ_ONLY_ERROR });
-  return true;
 }
 
 router.get('/', async (req, res) => {
@@ -276,7 +291,10 @@ router.get('/', async (req, res) => {
       }
       const messages = messageResult.value;
       response = {
-        messages: forClient(req, await previewToolCalls(messages?.length ? [messages[0]] : [])),
+        messages: sanitizeAzureMessages(
+          forClient(req, await previewToolCalls(messages?.length ? [messages[0]] : [])),
+          getAzureResponseEndpoint(process.env),
+        ),
         nextCursor: null,
       };
     } else if (conversationId) {
@@ -286,7 +304,10 @@ router.get('/', async (req, res) => {
       }
       response = {
         ...messageResult.value,
-        messages: forClient(req, await previewToolCalls(messageResult.value.messages)),
+        messages: sanitizeAzureMessages(
+          forClient(req, await previewToolCalls(messageResult.value.messages)),
+          getAzureResponseEndpoint(process.env),
+        ),
       };
     } else if (search) {
       const limit = await pageSizeRead;
@@ -295,59 +316,12 @@ router.get('/', async (req, res) => {
         res,
         search,
         limit,
-        () => searchCurrentMessages(db, { user, search, cursor, limit }),
+        async () => {
+          const found = await searchCurrentMessages(db, { user, search, cursor, limit });
+          return { ...found, messages: forClient(req, found.messages) };
+        },
         getAzureResponseEndpoint(process.env),
       );
-
-      const messages = searchResults.hits || [];
-
-      const result = await db.getConvosQueried(req.user.id, messages, cursor, pageSize);
-
-      const messageIds = [];
-      const cleanedMessages = [];
-      for (let i = 0; i < messages.length; i++) {
-        let message = messages[i];
-        if (result.convoMap[message.conversationId]) {
-          messageIds.push(message.messageId);
-          cleanedMessages.push(message);
-        }
-      }
-
-      const dbMessages = await db.getMessages(
-        {
-          user,
-          messageId: { $in: messageIds },
-        },
-        CLIENT_MESSAGE_SELECT,
-      );
-
-      const dbMessageMap = {};
-      for (const dbMessage of dbMessages) {
-        dbMessageMap[dbMessage.messageId] = dbMessage;
-      }
-
-      const activeMessages = [];
-      for (const message of cleanedMessages) {
-        const convo = result.convoMap[message.conversationId];
-        const dbMessage = dbMessageMap[message.messageId];
-        /** Search may hydrate server-private fields; only a public projection leaves. */
-        const publicHit = normaliseLetibotMessage(stripPrivateMessageFields(message), {
-          backend: 'letibot',
-          userId: req.user?.id,
-        });
-
-        activeMessages.push({
-          ...publicHit,
-          title: convo.title,
-          conversationId: message.conversationId,
-          model: convo.model,
-          isCreatedByUser: dbMessage?.isCreatedByUser,
-          endpoint: dbMessage?.endpoint,
-          iconURL: dbMessage?.iconURL,
-        });
-      }
-
-      response = { messages: activeMessages, nextCursor: null };
     } else {
       response = { messages: [], nextCursor: null };
     }
@@ -591,7 +565,7 @@ router.post('/drawio/:conversationId/:messageId', messageMutationMiddleware, asy
     if (!message) {
       return res.status(404).json({ error: 'Message not found' });
     }
-    if (await rejectSubagentThreadWrite(req, res, message.conversationId)) {
+    if (await rejectConversationWrite(req, res, message.conversationId)) {
       return;
     }
 
@@ -695,7 +669,7 @@ router.post('/proposal/:conversationId/:messageId', messageMutationMiddleware, a
     if (!message) {
       return res.status(404).json({ error: 'Message not found' });
     }
-    if (await rejectSubagentThreadWrite(req, res, message.conversationId)) {
+    if (await rejectConversationWrite(req, res, message.conversationId)) {
       return;
     }
     if (!messageHasProposal(message, id)) {
@@ -781,7 +755,14 @@ router.get('/:conversationId', prepareMessageRequestValidation, async (req, res)
       await validation.promise.catch(() => undefined);
       await messagesPromise;
       const named = await withCurrentPersonaNames(conversationId, sharedMessages);
-      return res.status(200).json(forClient(req, await previewToolCalls(named)));
+      return res
+        .status(200)
+        .json(
+          sanitizeAzureMessages(
+            forClient(req, await previewToolCalls(named)),
+            getAzureResponseEndpoint(process.env),
+          ),
+        );
     }
 
     const validationResult = await validation.promise;
@@ -796,7 +777,14 @@ router.get('/:conversationId', prepareMessageRequestValidation, async (req, res)
 
     const messages = messagesResult?.messages ?? [];
     const named = await withCurrentPersonaNames(conversationId, messages);
-    res.status(200).json(forClient(req, await previewToolCalls(named)));
+    res
+      .status(200)
+      .json(
+        sanitizeAzureMessages(
+          forClient(req, await previewToolCalls(named)),
+          getAzureResponseEndpoint(process.env),
+        ),
+      );
   } catch (error) {
     return sendHistoryReadError(res, error, logger);
   }
@@ -860,7 +848,9 @@ router.get('/:conversationId/:messageId', validateMessageReq, async (req, res) =
     if (!message) {
       return res.status(404).json({ error: 'Message not found' });
     }
-    res.status(200).json(forClient(req, message));
+    res
+      .status(200)
+      .json(sanitizeAzureMessages(forClient(req, message), getAzureResponseEndpoint(process.env)));
   } catch (error) {
     return sendHistoryReadError(res, error, logger);
   }

@@ -77,8 +77,7 @@ const {
   EVENT_ACTOR_DETACHED_COMPLETION_TYPE,
   findAgentEventAppliedAction,
   createAgentEventActionRecorder,
-  isHITLEnabled,
-  agentRequestsAskUserQuestion,
+  canEventActorPause,
   isAskUserQuestionAdminDisabled,
   resolveAgentTurnExecutionPlan,
   logAgentMemorySnapshot,
@@ -138,6 +137,7 @@ const {
 } = require('~/server/services/MCPRequestContext');
 const { logViolation } = require('~/cache');
 const { recordScheduleOutcome, isScheduleLive } = require('~/server/services/Schedules');
+const settleTriggeredRun = require('~/server/services/Events/settle');
 /** The run sees only the MCP runtime's body, never the chat request: a letibot follow-on turn,
  *  which the request marks, carries its marker on that body or the endpoint is asked for a prompt. */
 const withFollowMarker = (body, req) =>
@@ -1832,10 +1832,23 @@ async function continueRequest({
   updateChatTurnState(req, { projection: getAgentEventTriggerProjection(agentEventDelivery) });
 
   try {
-    assertChatProjectInstructions({
-      context: await chatProjectContextPromise,
-      filters: req.config?.filters,
-    });
+    const [context, anchor] = await Promise.all([
+      chatProjectContextPromise,
+      conversationAnchorPromise,
+    ]);
+    assertChatProjectInstructions({ context, filters: req.config?.filters });
+    ({ parent: parentMessageId, epoch: appendEpoch } = await prepareForegroundAppend({
+      req,
+      userId,
+      conversationId,
+      parent: parentMessageId,
+      isNewConvo,
+      isRecoveredSteerRequest,
+      maxTurns: req.config?.endpoints?.agents?.backgroundTasks?.completionAppendMaxTurns,
+      getMessages,
+      getEpoch: () => GenerationJobManager.getGenerationEpoch(streamId),
+      getJob: () => GenerationJobManager.getJob(streamId),
+    }));
     const mcpRequestBody = withFollowMarker(
       createMCPRuntimeRequestBody({
         messageId: preallocatedResponseMessageId,
@@ -2346,12 +2359,14 @@ async function continueRequest({
       }),
       ...(mcpRequestBody.letibot !== undefined && { letibot: mcpRequestBody.letibot }),
     };
-    if (JSON.stringify(normalizedMCPRequestBody) !== JSON.stringify(mcpRequestBody)) {
-      await GenerationJobManager.updateMetadata(
-        streamId,
-        { mcpRequestBody: normalizedMCPRequestBody },
-        jobCreatedAt,
-      );
+    const initializedMetadata = getInitializedAgentJobMetadata(
+      req,
+      mcpRequestBody,
+      normalizedMCPRequestBody,
+      [client?.options?.agent, ...(client?.agentConfigs?.values() ?? [])],
+    );
+    if (initializedMetadata) {
+      await GenerationJobManager.updateMetadata(streamId, initializedMetadata, jobCreatedAt);
     }
     if (
       typeof client?.options?.agent?.id === 'string' &&
@@ -2424,11 +2439,10 @@ async function continueRequest({
      * trigger has nobody to answer, so there only an agent that declares ask may pause. */
     const askDefaultOn = scheduleId == null && req._isAgentTrigger !== true;
     const eventActorMayPause =
-      isHITLEnabled(agentsConfig?.toolApproval) ||
-      (!isAskUserQuestionAdminDisabled(req.config) &&
-        (askDefaultOn
-          ? eventActorAgents.length > 0
-          : eventActorAgents.some(agentRequestsAskUserQuestion)));
+      canEventActorPause(req, eventActorAgents) ||
+      (askDefaultOn &&
+        !isAskUserQuestionAdminDisabled(req.config) &&
+        eventActorAgents.length > 0);
     const turnExecutionPlan = resolveAgentTurnExecutionPlan({
       conversationId,
       parentMessageId,

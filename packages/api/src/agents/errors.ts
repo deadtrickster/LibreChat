@@ -264,6 +264,11 @@ export function resolveModelStreamError(error: unknown): string | undefined {
     : `${MODEL_STREAM_FALLBACK[failure]}\n${JSON.stringify({ type: MODEL_STREAM_ERROR_TYPES[failure] })}`;
 }
 
+/** Faults of the JavaScript runtime, which no provider SDK uses to report a rejection. */
+const RUNTIME_FAULTS = [TypeError, RangeError, ReferenceError];
+/** Fetch reports its own transport failures as a `TypeError` too. */
+const TRANSPORT_MESSAGES = new Set(['fetch failed', 'terminated']);
+
 /** How the last model call of a run ended, as its `handleLLMEnd` reported it. */
 export interface ModelCallEnd {
   finishReason?: string;

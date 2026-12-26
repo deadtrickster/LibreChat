@@ -266,6 +266,15 @@ const {
   hasEntityEmbeddings,
   restoreGoogleThoughtSignatures,
   getGoogleHistoryFormatOptions,
+  excludeAssistantPrefix,
+  settleAssistantPrefix,
+  assistantFailureNotice,
+  createRunLoop,
+  processAssistantStream,
+  isTriggered,
+  readEventBinding,
+  readChatTurnState,
+  isConcurrencyExempt,
   emitLetibotCardOpened,
   nativeCardTitle,
   pendingCardOfAction,
@@ -2187,14 +2196,13 @@ class AgentClient extends BaseClient {
       this.contextMeta = undefined;
       this.compactionSemanticIndexSnapshot = undefined;
     }
-    /** Always pass mapMethod; getMessagesForConversation applies it only to messages with addedConvo flag */
     const orderedMessages = this.constructor
       .getMessagesForConversation({
         messages,
         parentMessageId,
         summary: this.shouldSummarize,
-        mapMethod: createMultiAgentMapper(this.options.agent, this.agentConfigs),
-        mapCondition: (message) => message.addedConvo === true,
+        omit: excludeAssistantPrefix,
+        ...createHistoryRowMapping(createMultiAgentMapper(this.options.agent, this.agentConfigs)),
       })
       /* A shared chat's event row ("Alex switched the model: A → B") is shown in the chat
          but is neither something the model said nor something anybody asked it. */
@@ -2463,33 +2471,51 @@ class AgentClient extends BaseClient {
     const tokenCountMap = {};
     let promptTokenTotal = 0;
     const encoding = this.getEncoding();
-    /**
-     * Rebuilds the memory-side copy of one source row: the same formatting and
-     * per-message merges as the prompt copy, minus the fileContext prepend.
-     * Only materialized when something actually consumes it — the canonical
-     * recount of a fileContext row, or the memory payload once any row proves
-     * to carry fileContext — instead of unconditionally formatting every row
-     * twice per turn.
-     */
-    const buildMemoryFormattedMessage = (message) => {
-      const memoryFormattedMessage = formatMessage({
-        message: withCardText(message),
-        userName: this.options?.name,
-        assistantName: this.options?.modelLabel,
-      });
-      const sourceMessageId = message.messageId ?? message.id;
-      if (typeof sourceMessageId === 'string' && sourceMessageId.length > 0) {
-        memoryFormattedMessage.messageId = sourceMessageId;
-      }
-      if (Array.isArray(message.quotes) && message.quotes.length > 0) {
-        prependQuotes(memoryFormattedMessage, message.quotes);
-      }
-      const turnFiles = this.message_file_map?.[message.messageId] ?? message.files;
-      applyAttachmentOnlyText(memoryFormattedMessage, turnFiles);
-      return memoryFormattedMessage;
-    };
-    /** Memory copies built for canonical recounts, reused by the memory payload pass. */
-    const memoryFormattedMessages = [];
+    const turnContextPromise = resolveTurnContext(
+      {
+        req: this.options.req,
+        agent: this.options.agent,
+        agents: this.agentConfigs?.values(),
+        messages: orderedMessages,
+        opts,
+        reusedUserMessage: this.reusedUserMessage,
+        memories: sharedMemoryPromise,
+        resolveMCPConfig,
+        readers: {
+          getMCPManager,
+          getMCPRegistry: getMCPServersRegistry,
+        },
+        conversationId: this.conversationId,
+        continuation: this.eventActorContinuation,
+        deferCurrent: this.contextHandlers != null,
+        maxContextTokens: this.maxContextTokens,
+        db,
+      },
+      this,
+    );
+    const history = createHistoryPrompt({
+      req: this.options.req,
+      messages: orderedMessages,
+      agents: agentsById.values(),
+      encoding,
+      countTokens: countFormattedMessageTokens,
+      userName: this.options?.name,
+      assistantName: this.options?.modelLabel,
+      isVisionModel: this.isVisionModel,
+      prepareRow: withCardText,
+      decorate: (formattedMessage, message) => {
+        if (collabAuthors != null && message.isCreatedByUser) {
+          const author = collabAuthors.get(String(message.user ?? turnUserId));
+          prependAuthor(formattedMessage, author?.name);
+        } else if (collabAuthors != null && message.metadata?.personaId != null) {
+          prependAuthor(formattedMessage, message.sender);
+        }
+        /** A letibot reply's card, notice, file list and media parts reach the model as text. */
+        if (this.letibot) {
+          letibotPromptParts(formattedMessage);
+        }
+      },
+    });
 
     const turnUserId = this.user ?? this.options.req?.user?.id;
     const collabAuthors = this.options.req?.collab
@@ -2499,105 +2525,12 @@ class AgentClient extends BaseClient {
       : null;
 
     const formattedMessages = orderedMessages.map((message, i) => {
-      const formattedMessage = formatMessage({
-        message: withCardText(message),
-        userName: this.options?.name,
-        assistantName: this.options?.modelLabel,
-      });
-      const sourceMessageId = message.messageId ?? message.id;
-      if (typeof sourceMessageId === 'string' && sourceMessageId.length > 0) {
-        formattedMessage.messageId = sourceMessageId;
-      }
-
-      /**
-       * Bind file context to the message it belongs to. Historical attachments
-       * are resent inline, so the current turn's text attachment must be inline
-       * too instead of living only in the dynamic system tail.
-       */
-      if (message.fileContext) {
-        /** Historical file context is deliberately not added to the run-wide
-         * preflight set. The provider callback selects its owner-resolved file
-         * only when this source row survives SDK pruning. Current-turn files
-         * were already added and inspected from `this.options.attachments`. */
-        hasFileContext = true;
-        prependFileContext(formattedMessage, message.fileContext);
-      }
-
-      /**
-       * Durably re-merge quoted excerpts into every user turn that carries them
-       * (current and historical) so the model receives the referenced context on
-       * every prompt and the token count matches what was persisted. Applied to
-       * the memory copy too so the canonical per-message count includes them.
-       */
-      if (Array.isArray(message.quotes) && message.quotes.length > 0) {
-        prependQuotes(formattedMessage, message.quotes);
-      }
-      if (collabAuthors != null && message.isCreatedByUser) {
-        const author = collabAuthors.get(String(message.user ?? turnUserId));
-        prependAuthor(formattedMessage, author?.name);
-      } else if (collabAuthors != null && message.metadata?.personaId != null) {
-        prependAuthor(formattedMessage, message.sender);
-      }
-
-      /**
-       * An attachment-only turn whose files reach the model out-of-band (file
-       * search, code environment) leaves nothing in the content itself, and
-       * providers such as Anthropic reject an empty user message outright.
-       * Applied after the context and quote merges so a turn that already
-       * gained inline content keeps it. The current turn is not carrying
-       * `files` yet (BaseClient assigns them after this returns), so the
-       * resolved attachments come from `message_file_map`.
-       */
-      const turnFiles = this.message_file_map?.[message.messageId] ?? message.files;
-      applyAttachmentOnlyText(formattedMessage, turnFiles);
-
-      /**
-       * A summarize round that errored or was cut off never reaches the model:
-       * the formatter would take its partial text as the history boundary and
-       * drop everything older. Dropped from the prompt copy here, ahead of the
-       * counts, so the per-index count, the prompt total admission checks, and
-       * the steer-media adjustments below all describe what is actually sent.
-       * The stored message keeps the part — the renderer labels it — so a
-       * canonical recount reads an unstripped surface instead.
-       */
-      const droppedPromptSummary = dropUnusableSummaryParts(formattedMessage);
-      /** A letibot reply's card, notice, file list and media parts reach the model as text. */
-      if (this.letibot) {
-        letibotPromptParts(formattedMessage);
-      }
-
-      const dbTokenCount = Number(orderedMessages[i].tokenCount);
-      const hasDbTokenCount = Number.isFinite(dbTokenCount) && dbTokenCount > 0;
-      /**
-       * Force a recount when the message carries quotes: a plain text-only
-       * "Save" edit recomputes `tokenCount` from `text` alone while leaving
-       * `message.quotes` persisted, so the stored count would undercount the
-       * quote block this turn prepends. Recounting from the quote-merged memory
-       * copy keeps context accounting accurate (and self-heals stale counts).
-       */
-      const needsCanonicalTokenCount =
-        !hasDbTokenCount ||
-        (this.isVisionModel && (message.image_urls || message.files)) ||
-        (Array.isArray(message.quotes) && message.quotes.length > 0);
-
-      let canonicalTokenCount = hasDbTokenCount ? dbTokenCount : 0;
-      if (needsCanonicalTokenCount) {
-        /** Without fileContext the memory copy is content-identical to the
-         *  prompt copy, so the prompt copy is the counting surface; with it (or
-         *  with a dropped summary), the canonical count must be taken from the
-         *  message as stored. */
-        let countSurface = formattedMessage;
-        if (message.fileContext || droppedPromptSummary) {
-          memoryFormattedMessages[i] = buildMemoryFormattedMessage(message);
-          countSurface = memoryFormattedMessages[i];
-        }
-        canonicalTokenCount = countFormattedMessageTokens(countSurface, encoding);
-      }
-
-      const promptMessageTokenCount =
-        message.fileContext || droppedPromptSummary
-          ? countFormattedMessageTokens(formattedMessage, encoding)
-          : canonicalTokenCount;
+      const {
+        message: formattedMessage,
+        stored,
+        prompt,
+        recounted,
+      } = history.format(message, i, this.message_file_map?.[message.messageId] ?? message.files);
 
       /* If message has files, calculate image token cost */
       if (this.message_file_map && this.message_file_map[message.messageId]) {
@@ -3898,7 +3831,9 @@ class AgentClient extends BaseClient {
             markToolApprovalAllowAlways(
               markNativeCodeToolApprovalRequests(interrupt.payload, reachableAgents),
               {
-                policy: appConfig?.endpoints?.[EModelEndpoint.agents]?.toolApproval,
+                policy: resolveAgentBuilderAllowAlwaysPolicy(
+                  appConfig?.endpoints?.[EModelEndpoint.agents],
+                ),
                 agents: reachableAgents,
                 aliases: getRunMCPToolAliases(run),
                 storedTools: resolveRunToolApprovalAllows(
@@ -3913,6 +3848,7 @@ class AgentClient extends BaseClient {
                   appConfig,
                 },
                 pluginHookSource: getPluginHookSource(),
+                asksEveryUse: asksEveryUse(this.options.req),
               },
             ),
             toolApprovalPolicy,
@@ -4518,11 +4454,21 @@ class AgentClient extends BaseClient {
         const activityHandlers =
           activityPhase?.handlers(offsetHandlers) ??
           (activityLabel ? createAssistantPhaseStampingHandlers(offsetHandlers) : offsetHandlers);
-        const createRunPromise = createRun({
+        const loopPromise = createRunLoop({
           hostGraphTools: createSelectionTools(this.options.req),
-          scheduledMCPExecution: getScheduleMCPExecution(getMCPRequestContext(this.options.req)),
-          recordScheduledMCPDenial: createScheduledMCPPolicyRecorder(
-            getScheduleMCPExecution(getMCPRequestContext(this.options.req)),
+          agentUsage: this.options.agentUsage,
+          sessionSpend,
+          onSkillPrimed: this.options.onSkillPrimed,
+          sdkModelHost: this.options.req?.app?.locals?.sdkModelHost,
+          sdkFiles: this.options.sdkFiles,
+          ...createA2ARunOptions(this.options, {
+            rows: this.branchRows,
+            contextMeta: this.contextMeta,
+            onContext: () => void this.publishRunContextMeta({ live: true }),
+          }),
+          grantExecution: runGrant,
+          recordGrantDenial: createScheduledMCPPolicyRecorder(
+            scheduleExecution(getMCPRequestContext(this.options.req)),
             {
               streamId,
               jobCreatedAt: this.jobCreatedAt,
@@ -4548,7 +4494,10 @@ class AgentClient extends BaseClient {
           // persists the pending action; the /resume route rebuilds + continues the run), so it
           // opts into the tool-approval wiring. Non-resumable callers (OpenAI-compat, Responses)
           // leave this off so an approval-gated tool can't pause where there's no resume path.
-          hitlCapable: true,
+          // So does a scheduled run on a deployment that could not hold its pause.
+          hitlCapable: pause.capable,
+          approvalCard: showsApprovalCard(this.options.req),
+          pauseGap: pause.missing,
           askUserQuestionDefaultOn: askUserQuestionDefaultOn(this.options?.req),
           toolApprovalStorage: db,
           resolvedToolApprovalHooks,
@@ -4811,73 +4760,55 @@ class AgentClient extends BaseClient {
         );
         throw err;
       }
-      if (isAgentAttachmentLimitError(err) || isAttachmentObjectNotFoundError(err)) {
-        logger.warn(
-          '[api/server/controllers/agents/client.js #sendCompletion] Attachment rejected',
-          {
-            conversationId: this.conversationId,
-            ...getSafeErrorMetadata(err),
-          },
-        );
-        BaseClient.prototype.getModelBoundUserMessagePersistence.call(this)?.cancel();
-        this.options.attachments = [];
-        this.modelBoundCurrentFiles = [];
-        this.contentParts.push({
-          type: ContentTypes.ERROR,
-          [ContentTypes.ERROR]: err.message,
-        });
-      } else if (isAgentRunCancellation(err, abortController.signal)) {
-        logger.debug(
-          '[api/server/controllers/agents/client.js #sendCompletion] Operation aborted by user',
-          { conversationId: this.conversationId, ...getSafeErrorMetadata(err) },
-        );
-      } else if (isStepLimitError(err)) {
-        /**
-         * The graph ran out of supersteps. Everything already streamed is real work,
-         * so this terminates the turn as incomplete rather than failed: no ERROR part,
-         * and `request.js` persists the row `unfinished` with the tool-call-limit
-         * finish reason so the UI can offer to continue. Mirrors the abort contract:
-         * a turn that stopped early is not a turn that broke.
-         */
-        this.stepLimitReached = true;
-        logger.warn(
-          '[api/server/controllers/agents/client.js #sendCompletion] Tool call limit reached; ending the turn as incomplete',
-          {
-            conversationId: this.conversationId,
-            recursionLimit: resolveRecursionLimit(
-              this.options.req.config?.endpoints?.[EModelEndpoint.agents],
-              this.options.agent,
-            ),
-          },
-        );
-      } else {
-        terminalRunError.log(err, abortController.signal);
-        /* The provider itself may be out: this is what greys the endpoint in the picker until a
-         * probe says otherwise. A rate limit or a bad minute is not marked. */
-        noteTurnError({
-          endpoint: pickerEndpointOf(this),
-          model: this.model,
-          error: err,
-        });
-        const videoError = resolveGoogleVideoError({
-          error: err,
-          provider: this.options.agent?.provider,
-          hasYouTubeVideo: this.injectedYouTubeVideo,
-        });
-        this.contentParts.push({
-          type: ContentTypes.ERROR,
-          [ContentTypes.ERROR]:
-            videoError ??
-            terminalRunError.getUserFacingError(err, () =>
-              getUserFacingRequestError(
-                'An error occurred while processing the request',
-                err,
-                this.options.req.config,
+      handleSessionRunFailure(this.contentParts, err, () => {
+        if (isAgentAttachmentLimitError(err) || isAttachmentObjectNotFoundError(err)) {
+          logger.warn(
+            '[api/server/controllers/agents/client.js #sendCompletion] Attachment rejected',
+            {
+              conversationId: this.conversationId,
+              ...getSafeErrorMetadata(err),
+            },
+          );
+          BaseClient.prototype.getModelBoundUserMessagePersistence.call(this)?.cancel();
+          this.options.attachments = [];
+          this.modelBoundCurrentFiles = [];
+          this.contentParts.push({
+            type: ContentTypes.ERROR,
+            [ContentTypes.ERROR]: assistantFailureNotice(appConfig) ?? err.message,
+          });
+        } else if (isAgentRunCancellation(err, abortController.signal)) {
+          logger.debug(
+            '[api/server/controllers/agents/client.js #sendCompletion] Operation aborted by user',
+            { conversationId: this.conversationId, ...getSafeErrorMetadata(err) },
+          );
+        } else if (isStepLimitError(err)) {
+          /**
+           * The graph ran out of supersteps. Everything already streamed is real work,
+           * so this terminates the turn as incomplete rather than failed: no ERROR part,
+           * and `request.js` persists the row `unfinished` with the tool-call-limit
+           * finish reason so the UI can offer to continue. Mirrors the abort contract:
+           * a turn that stopped early is not a turn that broke.
+           */
+          this.stepLimitReached = true;
+          logger.warn(
+            '[api/server/controllers/agents/client.js #sendCompletion] Tool call limit reached; ending the turn as incomplete',
+            {
+              conversationId: this.conversationId,
+              recursionLimit: resolveRecursionLimit(
+                this.options.req.config?.endpoints?.[EModelEndpoint.agents],
+                this.options.agent,
               ),
             },
           );
         } else {
           terminalRunError.log(err, abortController.signal);
+          /* The provider itself may be out: this is what greys the endpoint in the picker until a
+           * probe says otherwise. A rate limit or a bad minute is not marked. */
+          noteTurnError({
+            endpoint: pickerEndpointOf(this),
+            model: this.model,
+            error: err,
+          });
           const protection = settleAssistantPrefix(run, err, this.metadata);
           this.metadata = protection.fields;
           const videoError = resolveGoogleVideoError({
@@ -5341,8 +5272,13 @@ class AgentClient extends BaseClient {
       const activityHandlers =
         activityPhase?.handlers(offsetHandlers) ??
         (activityLabel ? createAssistantPhaseStampingHandlers(offsetHandlers) : offsetHandlers);
-      run = await createRun({
+      const loop = await createRunLoop({
         hostGraphTools: createSelectionTools(this.options.req),
+        sdkModelHost: this.options.req?.app?.locals?.sdkModelHost,
+        sdkFiles: this.options.sdkFiles,
+        ...createA2ARunOptions(this.options, {
+          onContext: () => void this.publishRunContextMeta({ live: true }),
+        }),
         sdkResumeState: { content: seedContent, steps: runSteps },
         grantExecution: grantExecution(getMCPRequestContext(this.options.req)),
         recordGrantDenial: createScheduledMCPPolicyRecorder(
@@ -5369,6 +5305,7 @@ class AgentClient extends BaseClient {
         // The resumed run can pause AGAIN (another tool, a follow-up question), and this
         // controller owns that lifecycle, so it must keep the HITL wiring on the rebuilt run.
         hitlCapable: true,
+        approvalCard: showsApprovalCard(this.options.req),
         askUserQuestionDefaultOn: askUserQuestionDefaultOn(this.options?.req),
         toolApprovalStorage: db,
         reviewedToolApprovals,
@@ -5706,144 +5643,16 @@ class AgentClient extends BaseClient {
       return;
     }
 
-    const appConfig = req.config;
-    let endpoint = agent.endpoint;
-
-    /** @type {import('@librechat/agents').ClientOptions} */
-    let clientOptions = {
-      model: agent.model || agent.model_parameters.model,
-    };
-
-    let titleProviderConfig = getProviderConfig({ provider: endpoint, appConfig });
-
-    const titleConfig = resolveTitleConfig({
-      appConfig,
-      endpoint,
-      customEndpointConfig: titleProviderConfig.customEndpointConfig,
-    });
-
-    if (titleConfig.titleConvo === false) {
-      logger.debug(
-        `[api/server/controllers/agents/client.js #titleConvo] Title generation disabled for endpoint "${endpoint}"`,
-      );
-      return;
-    }
-
-    if (titleConfig.titleEndpoint && titleConfig.titleEndpoint !== endpoint) {
-      try {
-        titleProviderConfig = getProviderConfig({
-          provider: titleConfig.titleEndpoint,
-          appConfig,
-        });
-        endpoint = titleConfig.titleEndpoint;
-      } catch (error) {
-        logger.warn(
-          `[api/server/controllers/agents/client.js #titleConvo] Error getting title endpoint config for "${titleConfig.titleEndpoint}", falling back to default`,
-          getSafeErrorMetadata(error),
-        );
-        // Fall back to original provider config
-        endpoint = agent.endpoint;
-        titleProviderConfig = getProviderConfig({ provider: endpoint, appConfig });
-      }
-    }
-
-    if (titleConfig.titleModel && titleConfig.titleModel !== Constants.CURRENT_MODEL) {
-      clientOptions.model = titleConfig.titleModel;
-    }
-
-    const options = await titleProviderConfig.getOptions({
-      req,
-      endpoint,
-      model_parameters: clientOptions,
-      db: {
-        getUserKey: db.getUserKey,
-        getUserKeyValues: db.getUserKeyValues,
-      },
-      /** Nobody waits on a title: a self-hosted title model takes this call last. */
-      background: true,
-    });
-
-    let provider = options.provider ?? titleProviderConfig.overrideProvider ?? agent.provider;
-    if (
-      endpoint === EModelEndpoint.azureOpenAI &&
-      options.llmConfig?.azureOpenAIApiInstanceName == null
-    ) {
-      provider = Providers.OPENAI;
-    } else if (
-      endpoint === EModelEndpoint.azureOpenAI &&
-      options.llmConfig?.azureOpenAIApiInstanceName != null &&
-      provider !== Providers.AZURE
-    ) {
-      provider = Providers.AZURE;
-    }
-
-    /** @type {import('@librechat/agents').ClientOptions} */
-    clientOptions = { ...options.llmConfig };
-    if (options.configOptions) {
-      clientOptions.configuration = options.configOptions;
-    }
-
-    if (clientOptions.maxTokens != null) {
-      delete clientOptions.maxTokens;
-    }
-    if (clientOptions?.modelKwargs?.max_completion_tokens != null) {
-      delete clientOptions.modelKwargs.max_completion_tokens;
-    }
-    if (clientOptions?.modelKwargs?.max_output_tokens != null) {
-      delete clientOptions.modelKwargs.max_output_tokens;
-    }
-
-    /** `omitTitleOptions` drops the Anthropic `clientOptions` carrier (thinking,
-     *  streaming, etc.), which would also drop its `defaultHeaders` — preserve the
-     *  original `clientOptions` object so gateway/reverse-proxy metadata still
-     *  reaches title requests (the proxy may require it for auth/routing). Restore
-     *  the SAME object reference, not a copy: the Vertex `createClient` closure from
-     *  `getLLMConfig` closes over this object, so `resolveConfigHeaders` must mutate
-     *  the very object the client is built from. */
-    const anthropicClientOptions = clientOptions?.clientOptions;
-
-    clientOptions = Object.assign(
-      Object.fromEntries(
-        Object.entries(clientOptions).filter(([key]) => !omitTitleOptions.has(key)),
-      ),
-    );
-
-    if (anthropicClientOptions?.defaultHeaders != null && clientOptions.clientOptions == null) {
-      clientOptions.clientOptions = anthropicClientOptions;
-    }
-
-    if (
-      provider === Providers.GOOGLE &&
-      (titleConfig.titleMethod === TitleMethod.FUNCTIONS ||
-        titleConfig.titleMethod === TitleMethod.STRUCTURED)
-    ) {
-      clientOptions.json = true;
-    }
-
-    /** Resolve request-based headers across provider-specific header locations:
-     *  OpenAI `configuration.defaultHeaders`, Anthropic `clientOptions.defaultHeaders`
-     *  (preserved above), and Google `customHeaders`. Uses the `req` captured at
-     *  entry — `disposeClient` nulls `this.options.req` and can race this async
-     *  title flow, which would blank the user context mid-generation.
-     */
-    resolveConfigHeaders({
-      llmConfig: clientOptions,
-      user: createSafeUser(req?.user),
-      tenantId: resolveRequestTenantId(req ?? {}),
-      body: {
-        messageId: this.responseMessageId,
-        conversationId: this.conversationId,
-        parentMessageId: this.parentMessageId,
-      },
-      agent: createSafeAgent(this.options.agent),
-    });
-
-    try {
-      await requirePrivateTextAdmission(req, abortController.signal);
-      const titleResult = await this.run.generateTitle({
-        provider,
-        clientOptions,
-        inputText: text,
+    /** Reads the turn at entry: `disposeClient` clears these fields and can race the title. */
+    return generateRunTitle(
+      { db, recordUsage: (charge) => this.recordCollectedUsage(charge) },
+      {
+        req,
+        agent,
+        text,
+        run: this.run,
+        userId: this.user,
+        signal: abortController.signal,
         contentParts: immediate ? [] : this.contentParts,
         ids: {
           messageId: this.responseMessageId,

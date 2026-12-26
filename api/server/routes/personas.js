@@ -16,27 +16,29 @@ async function markShared(conversationId, ownerId) {
   }
 }
 
-/** Card answers read the shared history, save as the answering person and go out live. */
-function defaultCardStore() {
-  const db = () => require('~/models');
-  const collab = () => require('~/server/services/Collab');
-  return {
-    getMessages: (conversationId) => db().getMessages({ conversationId }),
-    saveMessage: (userId, message) =>
-      db().saveMessage({ userId }, message, { context: 'Personas.cards.answer' }),
-    publish: (conversationId, event) => collab().publish(conversationId, event),
-  };
-}
+const ID_PATTERN = /^[\w-]{1,64}$/;
+const TEXT_MAX = 20000;
 
 function createPersonasRouter({
   service,
   floor,
   isEnabled = Personas.isEnabled,
   canRead,
+  live,
+  messages,
   cardStore,
 } = {}) {
   const router = express.Router();
-  const cardsStore = () => cardStore ?? defaultCardStore();
+  const collab = () => live ?? require('~/server/services/Collab');
+  const db = () => messages ?? require('~/models');
+  /** Card answers read the shared history, save as the answering person and go out live. */
+  const cardsStore = () =>
+    cardStore ?? {
+      getMessages: (conversationId) => db().getMessages({ conversationId }),
+      saveMessage: (userId, message) =>
+        db().saveMessage({ userId }, message, { context: 'Personas.cards.answer' }),
+      publish: (conversationId, event) => collab().publish(conversationId, event),
+    };
   const svc = () => service ?? Personas.getService();
   const getFloor = () => floor ?? require('~/server/services/Personas/runtime').getFloor();
 

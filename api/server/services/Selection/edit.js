@@ -14,8 +14,9 @@ const {
 const Collab = require('~/server/services/Collab');
 const db = require('~/models');
 const CadMcp = require('../CadMcp');
-const Selection = require('./index');
+const Image = require('./image');
 const { loadDoc } = require('./content');
+const { readSelection, writeSelection } = require('./store');
 const { cadEntities } = require('librechat-data-provider');
 
 /** Where this turn's selection lives; a caller that names none edits this server's own store. */
@@ -280,15 +281,7 @@ async function applySelectionEdit(turn, input) {
     };
     version = await storeVersion(turn.userId, loaded, record);
   }
-  const selection = await reanchorSelection(
-    turn.userId,
-    turn.conversationId,
-    key,
-    loaded,
-    version,
-    result.text,
-    result,
-  );
+  const selection = await reanchorSelection(turn, key, loaded, version, result.text, result);
   /* Later edits in the same turn build on this one. */
   turn.entries = selection.entries.filter((entry) => !entry.stale);
   return {
@@ -311,14 +304,11 @@ async function applySelectionEdit(turn, input) {
  * The person's Restore (or Undo of an edit): version `version` copied forward as the newest,
  * so nothing is lost. Returns the new version number.
  */
-async function restoreVersion(userId, conversationId, { target, version }) {
-  const cad = /^cad:c:(.+)$/.exec(String(target ?? ''));
-  if (cad) {
-    return restoreCad(userId, conversationId, cad[1], version);
-  }
-  const match = /^mermaid:m:([^:]+):(\d+):(\d+)$/.exec(String(target ?? ''));
+/** A mermaid or svg fence's target and the content it names, loaded. */
+async function loadFence(userId, conversationId, target, verb) {
+  const match = /^(mermaid|svg):m:([^:]+):(\d+):(\d+)$/.exec(String(target ?? ''));
   if (!match) {
-    throw new SelectionEditError('restore takes a mermaid or a cad target');
+    throw new SelectionEditError(`${verb} takes a mermaid or svg target`);
   }
   const ref = {
     type: match[1],
@@ -333,7 +323,18 @@ async function restoreVersion(userId, conversationId, { target, version }) {
   return { ref, loaded };
 }
 
-async function restoreVersion(userId, conversationId, { target, version }) {
+/** A person's write outside a turn: the chat's own store unless the route named the session's. */
+const personTurn = (userId, conversationId, store) => ({
+  userId,
+  conversationId,
+  store: store ?? { kind: 'local', userId, conversationId },
+});
+
+async function restoreVersion(userId, conversationId, { target, version }, store) {
+  const cad = /^cad:c:(.+)$/.exec(String(target ?? ''));
+  if (cad) {
+    return restoreCad(personTurn(userId, conversationId, store), cad[1], version);
+  }
   const { ref, loaded } = await loadFence(userId, conversationId, target, 'restore');
   const { doc } = loaded;
   if (!Number.isInteger(version) || version < 1 || version >= doc.version) {
@@ -350,7 +351,7 @@ async function restoreVersion(userId, conversationId, { target, version }) {
   };
   const next = await storeVersion(userId, loaded, record);
   await reanchorSelection(
-    { userId, conversationId, store: store ?? { kind: 'local', userId, conversationId } },
+    personTurn(userId, conversationId, store),
     contentKey(ref),
     loaded,
     next,
@@ -359,8 +360,47 @@ async function restoreVersion(userId, conversationId, { target, version }) {
   return { target, version: next, restoredFrom: version };
 }
 
+/**
+ * The person's own edit of a fence (the svg editor's Save) as the next version, only on top of
+ * the version they edited: a model edit that landed meanwhile is never overwritten.
+ */
+async function saveContentVersion(userId, conversationId, { target, base_version, text }, store) {
+  const { ref, loaded } = await loadFence(userId, conversationId, target, 'save');
+  const { doc } = loaded;
+  if (base_version !== doc.version) {
+    throw new SelectionEditError(`${target} is at v${doc.version}, not v${base_version}`, 409);
+  }
+  if (typeof text !== 'string' || text.trim() === '' || text.length > 200_000) {
+    throw new SelectionEditError('text is required');
+  }
+  if (ref.type === 'svg') {
+    /* The same check a model edit gets: the saved source must still be an SVG. */
+    try {
+      loaded.type.apply(doc, [{ op: 'replace', text }], []);
+    } catch (error) {
+      throw new SelectionEditError(`the edit did not apply: ${error.message}`);
+    }
+  }
+  const record = {
+    text,
+    by: 'person',
+    at: new Date().toISOString(),
+    from: doc.version,
+    changed: ['*'],
+  };
+  const next = await storeVersion(userId, loaded, record);
+  await reanchorSelection(
+    personTurn(userId, conversationId, store),
+    contentKey(ref),
+    loaded,
+    next,
+    text,
+  );
+  return { target, version: next };
+}
+
 /** CAD's Restore: cad_revert copies an older version forward as a new one, paths kept when they exist. */
-async function restoreCad(userId, conversationId, modelId, version) {
+async function restoreCad(turn, modelId, version) {
   const history = await CadMcp.cadHistory(modelId);
   const current = CadMcp.versionNumber(history?.latest ?? null);
   if (!Number.isInteger(version) || version < 1 || version >= current) {
@@ -388,4 +428,4 @@ async function restoreCad(userId, conversationId, modelId, version) {
   return { target: `cad:c:${modelId}`, version: next, restoredFrom: version };
 }
 
-module.exports = { applySelectionEdit, restoreVersion, SelectionEditError };
+module.exports = { applySelectionEdit, restoreVersion, saveContentVersion, SelectionEditError };

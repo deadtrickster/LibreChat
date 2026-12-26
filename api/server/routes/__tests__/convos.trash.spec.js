@@ -35,8 +35,6 @@ jest.mock('~/server/utils/import', () => require(MOCKS).importUtils());
 jest.mock('~/cache/getLogStores', () => require(MOCKS).logStores());
 jest.mock('~/server/routes/files/multer', () => require(MOCKS).multerSetup());
 jest.mock('multer', () => require(MOCKS).multerLib());
-jest.mock('~/server/services/Endpoints/azureAssistants', () => require(MOCKS).assistantEndpoint());
-jest.mock('~/server/services/Endpoints/assistants', () => require(MOCKS).assistantEndpoint());
 jest.mock('~/server/services/Endpoints/agents/subagentThreadStore', () =>
   require(MOCKS).subagentThreadStore(),
 );
@@ -130,20 +128,6 @@ describe('chat trash routes', () => {
       expect.objectContaining({ allowEmpty: true }),
     );
     expect(deleteConvoSharedLinksWithCleanup).toHaveBeenCalledWith('user-1', 'c1');
-  });
-
-  it('deletes a provider-thread chat at once, since local rows cannot restore it', async () => {
-    const threads = { delete: jest.fn().mockResolvedValue({ deleted: true }) };
-    require('~/server/services/Endpoints/assistants').initializeClient.mockResolvedValue({
-      openai: { beta: { threads } },
-    });
-    const res = await request(app)
-      .delete('/api/convos')
-      .send({ arg: { conversationId: 'c1', endpoint: 'assistants', thread_id: 't1' } });
-    expect(res.status).toBe(201);
-    expect(db.trashConvos).not.toHaveBeenCalled();
-    expect(threads.delete).toHaveBeenCalledWith('t1');
-    expect(db.deleteConvos).toHaveBeenCalled();
   });
 
   it('refuses to delete or trash the pinned Assistant chat', async () => {

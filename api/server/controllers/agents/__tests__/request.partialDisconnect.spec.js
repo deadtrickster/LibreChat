@@ -51,6 +51,28 @@ jest.mock('@librechat/data-schemas', () => ({
 }));
 
 jest.mock('@librechat/api', () => ({
+  bindViolationReporter: jest.requireActual('@librechat/api').bindViolationReporter,
+  classifyTurnFailure: jest.requireActual('@librechat/api').classifyTurnFailure,
+  isTriggered: jest.requireActual('@librechat/api').isTriggered,
+  readTurnKind: jest.requireActual('@librechat/api').readTurnKind,
+  isManualFire: jest.requireActual('@librechat/api').isManualFire,
+  readEventBinding: jest.requireActual('@librechat/api').readEventBinding,
+  readChatTurnState: jest.requireActual('@librechat/api').readChatTurnState,
+  updateChatTurnState: jest.requireActual('@librechat/api').updateChatTurnState,
+  isConcurrencyExempt: jest.requireActual('@librechat/api').isConcurrencyExempt,
+  createScheduleDispatch: jest.requireActual('@librechat/api').createScheduleDispatch,
+  createFixedOccurrenceWriter: jest.requireActual('@librechat/api').createFixedOccurrenceWriter,
+  admitFixedOccurrence: jest.requireActual('@librechat/api').admitFixedOccurrence,
+  bindFixedOccurrence: jest.requireActual('@librechat/api').bindFixedOccurrence,
+  canSettleScheduleInitialization:
+    jest.requireActual('@librechat/api').canSettleScheduleInitialization,
+  assistantBatchJob: (...args) => jest.requireActual('@librechat/api').assistantBatchJob(...args),
+  partialAssistantFields: (...args) =>
+    jest.requireActual('@librechat/api').partialAssistantFields(...args),
+  projectsAccessFor: () => async () => true,
+  requestProjectReader: (...args) =>
+    jest.requireActual('@librechat/api').requestProjectReader(...args),
+  toEphemeralRun: (...args) => jest.requireActual('@librechat/api').toEphemeralRun(...args),
   isLetibotFollowRequest: (...args) =>
     jest.requireActual('@librechat/api').isLetibotFollowRequest(...args),
   getTrustedNewConversationId: (...args) =>

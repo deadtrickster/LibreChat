@@ -76,7 +76,23 @@ async function clearSelection(userId, conversationId) {
   return putSelection(userId, conversationId, { entries: [] });
 }
 
+/** The chat's selection settings: `askEdits` only. The rev does not move; entries are untouched. */
+async function putSettings(userId, conversationId, body) {
+  if (typeof body?.askEdits !== 'boolean') {
+    throw new SelectionError('askEdits must be true or false');
+  }
+  const row = await model()
+    .findOneAndUpdate(
+      { user: String(userId), conversationId: String(conversationId) },
+      { $set: { askEdits: body.askEdits } },
+      { upsert: true, new: true },
+    )
+    .lean();
+  return shape(row);
+}
+
 module.exports = {
+  putSettings,
   getSelection,
   putSelection,
   checkWrite,

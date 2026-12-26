@@ -114,6 +114,18 @@ const checkConvoAccess = async (req, res, next, select) => {
   }
 };
 
+const validateConvoAccess = (req, res, next) =>
+  checkConvoAccess(req, res, next, '-messages +sessionStarted');
+
+/** Chat ingress: the turn context anchor is read with the conversation, not in a read of its own. */
+const validateChatConvoAccess = (req, res, next) =>
+  checkConvoAccess(
+    req,
+    res,
+    next,
+    withContextAnchorSelect(req.config, '-messages +sessionStarted'),
+  );
+
 /**
  * Shared conversations: the owner proceeds with their own document, a member with their seat.
  * Neither is cached, so removing a member cuts access on the next request.
@@ -170,7 +182,7 @@ async function validateSharedConvoAccess(req, res, next, conversationId, userId)
   if (getLogStores(ViolationTypes.CONVO_ACCESS)) {
     await logViolation(req, res, ViolationTypes.CONVO_ACCESS, errorMessage, score);
   }
-  return await denyRequest(req, res, errorMessage);
+  return await denyRequest(req, res, errorMessage, false);
 }
 
 /** Drops the cached access marker so the next request sees the conversation as shared. */
@@ -184,4 +196,5 @@ async function forgetConvoAccess(userId, conversationId) {
 }
 
 module.exports = validateConvoAccess;
+module.exports.validateChatConvoAccess = validateChatConvoAccess;
 module.exports.forgetConvoAccess = forgetConvoAccess;

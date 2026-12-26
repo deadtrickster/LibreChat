@@ -9168,6 +9168,1199 @@ describe('snapshot destination admission invariants', () => {
   });
 });
 
+describe("initializeAgent: under a schedule's grant", () => {
+  const selected = [
+    'query_mcp_warehouse',
+    'export_mcp_warehouse',
+    'purge_mcp_archive',
+    Tools.web_search,
+    Tools.execute_code,
+  ];
+  async function initialize(attach: boolean) {
+    const { agent, req, res, loadTools, db } = createMocks();
+    agent.id = 'root';
+    agent.tools = [...selected];
+    loadTools.mockResolvedValue({ toolDefinitions: [] });
+    if (attach) {
+      // The agents select `query` and `export` on the warehouse; the owner allowed `query`.
+      // Of the agent's other tools the owner allowed web search and left code execution out.
+      const fixture = await executionFixture('invoke', readTool, undefined, {
+        offered: ['export'],
+        tools: [Tools.execute_code, Tools.web_search],
+        allowTools: [Tools.web_search],
+      });
+      await fixture.factory.attach(getMCPRequestContext(req, res)!, fixture.identity, 'invoke');
+    }
+    await initializeAgent(
+      {
+        req,
+        res,
+        agent,
+        loadTools,
+        endpointOption: { endpoint: EModelEndpoint.agents },
+        allowedProviders: new Set([agent.provider]),
+        isInitialAgent: true,
+      },
+      db,
+    );
+    return loadTools.mock.calls.map(([call]) => call.tools as string[]);
+  }
+
+  it('loads only the tools the owner allowed, MCP or not, and nothing from a server left out', async () => {
+    const [tools, ...retries] = await initialize(true);
+    expect(retries).toEqual([]);
+    expect(tools).toContain('query_mcp_warehouse');
+    expect(tools).toContain(Tools.web_search);
+    expect(tools).not.toContain(Tools.execute_code);
+    expect(tools).not.toContain('export_mcp_warehouse');
+    // The loader is never asked about the archive server, so it is never connected to.
+    expect(tools).not.toContain('purge_mcp_archive');
+  });
+
+  it.each([false, true])(
+    'holds a run no request started to its grant, with its own runtime=%s',
+    async (withRuntime) => {
+      const { agent, loadTools, db } = createMocks();
+      agent.id = 'root';
+      agent.tools = [...selected];
+      loadTools.mockResolvedValue({ toolDefinitions: [] });
+      const scope = createTurnScope({ user, config, body: {} });
+      const context = getMCPRequestContext(scope, undefined, { cleanupOnResponse: false });
+      const fixture = await executionFixture('invoke', readTool, undefined, {
+        offered: ['export'],
+      });
+      await fixture.factory.attach(context!, fixture.identity, 'invoke');
+
+      await initializeAgent(
+        {
+          req: scope,
+          ...(withRuntime && { runtime: createRequestAgentExecutionContext(scope) }),
+          agent,
+          loadTools,
+          endpointOption: { endpoint: EModelEndpoint.agents },
+          allowedProviders: new Set([agent.provider]),
+          isInitialAgent: true,
+        },
+        db,
+      );
+
+      const { tools } = loadTools.mock.calls[0][0];
+      expect(tools).toContain('query_mcp_warehouse');
+      expect(tools).not.toContain('export_mcp_warehouse');
+      expect(tools).not.toContain('purge_mcp_archive');
+    },
+  );
+
+  it('sets up code execution and memory for the model only where the owner allowed them', async () => {
+    const defined = async (allowTools: string[]) => {
+      const { agent, req, res, loadTools, db } = createMocks();
+      agent.id = 'root';
+      agent.tools = ['query_mcp_warehouse', Tools.execute_code, Tools.memory];
+      loadTools.mockResolvedValue({ toolDefinitions: [] });
+      const fixture = await executionFixture('invoke', readTool, undefined, {
+        tools: [Tools.execute_code, Tools.memory],
+        allowTools,
+      });
+      await fixture.factory.attach(getMCPRequestContext(req, res)!, fixture.identity, 'invoke');
+      const result = await initializeAgent(
+        {
+          req,
+          res,
+          agent,
+          loadTools,
+          endpointOption: { endpoint: EModelEndpoint.agents },
+          allowedProviders: new Set([agent.provider]),
+          isInitialAgent: true,
+          codeEnvAvailable: true,
+          memoryAvailable: true,
+        },
+        db,
+      );
+      return (result.toolDefinitions ?? []).map((tool) => tool.name);
+    };
+    // The markers on the agent's tool list set these up, not the loader: left out, they must
+    // not be read there either, or the model is shown a tool that is then refused.
+    const all = await defined([Tools.execute_code, Tools.memory]);
+    expect(all).toEqual(expect.arrayContaining(['bash_tool', 'set_memory', 'delete_memory']));
+    const none = await defined([]);
+    expect(none).not.toContain('bash_tool');
+    expect(none).not.toContain('set_memory');
+    expect(none).not.toContain('delete_memory');
+  });
+
+  it('gives the agent its skills only where the owner allowed them', async () => {
+    const { Types } = await import('mongoose');
+    const run = async (allowTools?: string[]) => {
+      const { agent, req, res, loadTools, db } = createMocks();
+      agent.id = 'root';
+      agent.tools = ['query_mcp_warehouse'];
+      loadTools.mockResolvedValue({ toolDefinitions: [] });
+      if (allowTools) {
+        const fixture = await executionFixture('invoke', readTool, undefined, {
+          tools: [AgentCapabilities.skills],
+          allowTools,
+        });
+        await fixture.factory.attach(getMCPRequestContext(req, res)!, fixture.identity, 'invoke');
+      }
+      const listSkillsByAccess = jest.fn(async () => ({
+        skills: [],
+        has_more: false,
+        after: null,
+      }));
+      const result = await initializeAgent(
+        {
+          req,
+          res,
+          agent,
+          loadTools,
+          endpointOption: { endpoint: EModelEndpoint.agents },
+          allowedProviders: new Set([agent.provider]),
+          isInitialAgent: true,
+          accessibleSkillIds: [new Types.ObjectId()],
+        },
+        { ...db, listSkillsByAccess },
+      );
+      return {
+        catalog: listSkillsByAccess.mock.calls.length > 0,
+        names: (result.toolDefinitions ?? []).map((tool) => tool.name),
+      };
+    };
+    // One item stands for every skill: allowed, the agent's catalog is read as in chat.
+    expect((await run([AgentCapabilities.skills])).catalog).toBe(true);
+    // Left out, nothing of it reaches the model: no catalog, no tool to be refused.
+    const left = await run([]);
+    expect(left.catalog).toBe(false);
+    expect(left.names).not.toContain('read_file');
+    expect(left.names).not.toContain('skill');
+    // A request with no grant is untouched.
+    expect((await run()).catalog).toBe(true);
+  });
+
+  it('tells the model about the servers it goes without until their owner signs in', async () => {
+    const { agent, req, res, loadTools, db } = createMocks();
+    agent.id = 'root';
+    agent.tools = [...selected];
+    loadTools.mockResolvedValue({ toolDefinitions: [] });
+    const fixture = await executionFixture('invoke', readTool);
+    const servers = ['warehouse', 'archive'];
+    await fixture.factory.attach(
+      getMCPRequestContext(req, res)!,
+      fixture.identity,
+      'invoke',
+      false,
+      { without: { skip: servers, servers, signIn: servers } },
+    );
+    const result = await initializeAgent(
+      {
+        req,
+        res,
+        agent,
+        loadTools,
+        endpointOption: { endpoint: EModelEndpoint.agents },
+        allowedProviders: new Set([agent.provider]),
+        isInitialAgent: true,
+      },
+      db,
+    );
+    const asked = loadTools.mock.calls.flatMap(([call]) => call.tools as string[]);
+    expect(asked.filter((name) => name.includes('_mcp_'))).toEqual([]);
+    /** The owner allowed nothing on the archive server, so the model is not told of it. */
+    const names = (result.toolDefinitions ?? []).map((tool) => tool.name);
+    expect(names.filter((name) => name.includes('_mcp_'))).toEqual(['sign_in_mcp_warehouse']);
+  });
+
+  it('loads everything the agent selects for a request with no grant', async () => {
+    const [tools] = await initialize(false);
+    expect(tools).toEqual(expect.arrayContaining(selected));
+  });
+});
+
+describe('initializeAgent — files the conversation leaves out', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockExtractLibreChatParams.mockReset();
+    mockGetThreadData.mockReset();
+  });
+
+  /** `resendFiles` opens the block that reads the conversation's and the thread's files. */
+  const setup = (...args: Parameters<typeof createMocks>) => {
+    const mocks = createMocks(...args);
+    mockExtractLibreChatParams.mockReturnValue({
+      resendFiles: true,
+      maxContextTokens: undefined,
+      modelOptions: { model: 'test-model' },
+    });
+    return mocks;
+  };
+
+  const kept = { file_id: 'kept-file', filename: 'kept.txt' } as IMongoFile;
+  const left = { file_id: 'left-out-file', filename: 'left.txt' } as IMongoFile;
+  const byId = new Map([
+    [kept.file_id, kept],
+    [left.file_id, left],
+  ]);
+  const lookup = () =>
+    jest
+      .fn()
+      .mockImplementation(async (filter: { file_id: { $in: string[] } }) =>
+        filter.file_id.$in.map((id) => byId.get(id)).filter((entry) => entry != null),
+      );
+  const passThroughRuntimeFilter = () => {
+    const { filterFilesByEndpointRuntimeConfig } = jest.requireMock('~/files') as {
+      filterFilesByEndpointRuntimeConfig: jest.Mock;
+    };
+    filterFilesByEndpointRuntimeConfig.mockImplementation(
+      (_req: ServerRequest, { files }: { files: IMongoFile[] }) => files,
+    );
+  };
+
+  it('asks for no tool file the conversation leaves out, and names the list to the caller', async () => {
+    const { agent, req, res, loadTools, db } = setup();
+    agent.tools = [EToolResources.file_search];
+    passThroughRuntimeFilter();
+    (db.getConvoFiles as jest.Mock).mockResolvedValueOnce([kept.file_id, left.file_id]);
+    const getToolFilesByIds = jest
+      .fn()
+      .mockImplementation(async (ids: string[]) =>
+        ids.map((id) => byId.get(id)).filter((entry) => entry != null),
+      );
+    const getConvoExcludedFiles = jest.fn().mockResolvedValue([left.file_id]);
+
+    const result = await initializeAgent(
+      {
+        req,
+        res,
+        agent,
+        loadTools,
+        conversationId: 'conversation-1',
+        endpointOption: { endpoint: EModelEndpoint.agents },
+        allowedProviders: new Set([Providers.OPENAI]),
+        isInitialAgent: true,
+      },
+      { ...db, getToolFilesByIds, getFiles: lookup(), getConvoExcludedFiles },
+    );
+
+    expect(getConvoExcludedFiles).toHaveBeenCalledWith('conversation-1', 'user-1');
+    expect(getToolFilesByIds).toHaveBeenCalledWith(
+      [kept.file_id],
+      new Set([EToolResources.file_search]),
+      { userId: 'user-1', tenantId: undefined },
+    );
+    expect(result.excludedFiles).toEqual([left.file_id]);
+  });
+
+  it('does not send a left-out file the request names again', async () => {
+    const { primeResources } = jest.requireMock('../resources') as { primeResources: jest.Mock };
+    const { agent, req, res, loadTools, db } = setup();
+    passThroughRuntimeFilter();
+    const getFiles = lookup();
+
+    await initializeAgent(
+      {
+        req,
+        res,
+        agent,
+        loadTools,
+        requestFiles: [kept, left],
+        conversationId: 'conversation-1',
+        endpointOption: { endpoint: EModelEndpoint.agents },
+        allowedProviders: new Set([Providers.OPENAI]),
+        isInitialAgent: true,
+      },
+      { ...db, getFiles, getConvoExcludedFiles: jest.fn().mockResolvedValue([left.file_id]) },
+    );
+
+    expect(getFiles).toHaveBeenCalledWith(
+      { file_id: { $in: [kept.file_id] }, user: 'user-1' },
+      {},
+      {},
+    );
+    await expect(primeResources.mock.calls[0][0].attachments).resolves.toEqual([kept]);
+  });
+
+  it('leaves the file out of the thread walk that primes code files', async () => {
+    const { agent, req, res, loadTools, db } = setup({ provider: Providers.OPENAI });
+    agent.tools = ['execute_code'];
+    mockGetThreadData.mockReturnValue({
+      messageIds: ['message-2', 'message-1'],
+      fileIds: [kept.file_id, left.file_id],
+    });
+    const getCodeGeneratedFiles = jest.fn().mockResolvedValue([]);
+    const getUserCodeFiles = jest.fn().mockResolvedValue([]);
+
+    await initializeAgent(
+      {
+        req,
+        res,
+        agent,
+        loadTools,
+        endpointOption: { endpoint: EModelEndpoint.agents },
+        conversationId: 'conversation-1',
+        parentMessageId: 'message-2',
+        allowedProviders: new Set([Providers.OPENAI]),
+        isInitialAgent: true,
+        codeEnvAvailable: true,
+      },
+      {
+        ...db,
+        getMessages: jest
+          .fn()
+          .mockResolvedValue([{ messageId: 'message-2', parentMessageId: 'message-1', files: [] }]),
+        getCodeGeneratedFiles,
+        getUserCodeFiles,
+        getConvoExcludedFiles: jest.fn().mockResolvedValue([left.file_id]),
+      },
+    );
+
+    expect(getCodeGeneratedFiles).toHaveBeenCalledWith('conversation-1', [kept.file_id], {
+      userId: 'user-1',
+      tenantId: undefined,
+    });
+    expect(getUserCodeFiles).toHaveBeenCalledWith([kept.file_id], {
+      userId: 'user-1',
+      tenantId: undefined,
+    });
+  });
+
+  it('takes the list from the conversation the request already loaded, without a query', async () => {
+    const { agent, req, res, loadTools, db } = setup();
+    agent.tools = [EToolResources.file_search];
+    passThroughRuntimeFilter();
+    Object.assign(req, {
+      resolvedConversation: {
+        conversationId: 'conversation-1',
+        files: [kept.file_id, left.file_id],
+        excludedFiles: [left.file_id],
+      },
+    });
+    const getToolFilesByIds = jest.fn().mockResolvedValue([kept]);
+    const getConvoExcludedFiles = jest.fn().mockResolvedValue([]);
+
+    const result = await initializeAgent(
+      {
+        req,
+        res,
+        agent,
+        loadTools,
+        conversationId: 'conversation-1',
+        endpointOption: { endpoint: EModelEndpoint.agents },
+        allowedProviders: new Set([Providers.OPENAI]),
+        isInitialAgent: true,
+      },
+      { ...db, getToolFilesByIds, getFiles: lookup(), getConvoExcludedFiles },
+    );
+
+    expect(getConvoExcludedFiles).not.toHaveBeenCalled();
+    expect(db.getConvoFiles).not.toHaveBeenCalled();
+    expect(getToolFilesByIds.mock.calls[0][0]).toEqual([kept.file_id]);
+    expect(result.excludedFiles).toEqual([left.file_id]);
+  });
+
+  it('changes nothing for a conversation that leaves no file out', async () => {
+    const { agent, req, res, loadTools, db } = setup();
+    agent.tools = [EToolResources.file_search];
+    passThroughRuntimeFilter();
+    (db.getConvoFiles as jest.Mock).mockResolvedValueOnce([kept.file_id, left.file_id]);
+    const getToolFilesByIds = jest.fn().mockResolvedValue([kept, left]);
+
+    const result = await initializeAgent(
+      {
+        req,
+        res,
+        agent,
+        loadTools,
+        conversationId: 'conversation-1',
+        endpointOption: { endpoint: EModelEndpoint.agents },
+        allowedProviders: new Set([Providers.OPENAI]),
+        isInitialAgent: true,
+      },
+      { ...db, getToolFilesByIds, getFiles: lookup() },
+    );
+
+    expect(getToolFilesByIds.mock.calls[0][0]).toEqual([kept.file_id, left.file_id]);
+    expect(result).not.toHaveProperty('excludedFiles');
+  });
+});
+
+describe('initializeAgent: image input declarations', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+  });
+
+  const initializeOn = async (
+    customEndpointConfig: Record<string, unknown>,
+    modelSpec?: TModelSpec,
+    textOnly?: boolean,
+  ) => {
+    const { agent, req, res, loadTools, db } = createMocks({
+      provider: 'LiteLLM',
+      overrideProvider: Providers.OPENAI,
+      model: 'qwen3',
+    });
+    agent.text_only = textOnly;
+    mockGetProviderConfig.mockReturnValue({
+      getOptions: jest.fn().mockResolvedValue({ llmConfig: { model: 'qwen3' } }),
+      overrideProvider: Providers.OPENAI,
+      customEndpointConfig,
+    });
+    return initializeAgent(
+      {
+        req,
+        res,
+        agent,
+        loadTools,
+        endpointOption: { endpoint: EModelEndpoint.agents },
+        modelSpec,
+        allowedProviders: new Set([Providers.OPENAI, 'LiteLLM']),
+        isInitialAgent: true,
+      },
+      db,
+    );
+  };
+
+  it("declares the agent's model text-only from its entry in the custom endpoint", async () => {
+    const result = await initializeOn({
+      name: 'LiteLLM',
+      models: { default: ['gpt-4o', { name: 'qwen3', vision: false }] },
+    });
+
+    expect(result.vision).toBe(false);
+  });
+
+  it('lets the model spec the agent runs under outrank its endpoint', async () => {
+    const result = await initializeOn(
+      { name: 'LiteLLM', vision: false, models: { default: ['qwen3'] } },
+      {
+        name: 'qwen',
+        label: 'Qwen',
+        vision: true,
+        preset: { endpoint: 'LiteLLM', model: 'qwen3' },
+      } as TModelSpec,
+    );
+
+    expect(result.vision).toBe(true);
+  });
+
+  it("lets the agent's own text-only switch outrank its spec and endpoint", async () => {
+    const result = await initializeOn(
+      { name: 'LiteLLM', vision: true, models: { default: ['qwen3'] } },
+      {
+        name: 'qwen',
+        label: 'Qwen',
+        vision: true,
+        preset: { endpoint: 'LiteLLM', model: 'qwen3' },
+      } as TModelSpec,
+      true,
+    );
+
+    expect(result.vision).toBe(false);
+  });
+
+  it('declares nothing when the configuration says nothing', async () => {
+    const result = await initializeOn({ name: 'LiteLLM', models: { default: ['qwen3'] } });
+
+    expect(result).not.toHaveProperty('vision');
+  });
+});
+
+describe('initializeAgent: conversation image fallback for image-edit tools', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockExtractLibreChatParams.mockReset();
+    mockGetThreadData.mockReset();
+  });
+
+  const setup = () => {
+    const mocks = createMocks();
+    mockExtractLibreChatParams.mockReturnValue({
+      resendFiles: false,
+      maxContextTokens: undefined,
+      modelOptions: { model: 'test-model' },
+    });
+    const { filterFilesByEndpointRuntimeConfig } = jest.requireMock('~/files') as {
+      filterFilesByEndpointRuntimeConfig: jest.Mock;
+    };
+    filterFilesByEndpointRuntimeConfig.mockImplementation(
+      (_appConfig: unknown, { files }: { files: IMongoFile[] }) => files ?? [],
+    );
+    return mocks;
+  };
+
+  const makeImage = (file_id: string, filename = `${file_id}.png`): IMongoFile =>
+    ({
+      file_id,
+      filename,
+      filepath: `/uploads/${filename}`,
+      type: 'image/png',
+      bytes: 1024,
+      width: 640,
+      height: 480,
+      user: 'user-1',
+    }) as unknown as IMongoFile;
+
+  const lastPrimedArg = (primeResources: jest.Mock) =>
+    primeResources.mock.calls[primeResources.mock.calls.length - 1]?.[0];
+
+  it('primes active-branch uploaded and generated images for image_edit_oai in a single hydration query', async () => {
+    const realUtils = jest.requireActual('~/utils') as typeof import('~/utils');
+    mockGetThreadData.mockImplementationOnce(realUtils.getThreadData);
+
+    const { primeResources } = jest.requireMock('../resources') as { primeResources: jest.Mock };
+    const { agent, req, res, loadTools, db } = setup();
+    agent.tools = ['image_edit_oai'];
+
+    const uploaded = makeImage('img-upload');
+    const generated = makeImage('img-generated');
+    const sibling = makeImage('img-sibling');
+    const excluded = makeImage('img-excluded');
+    const doc = {
+      file_id: 'doc-1',
+      filename: 'notes.pdf',
+      type: 'application/pdf',
+      bytes: 512,
+      user: 'user-1',
+    } as unknown as IMongoFile;
+
+    const allFiles = new Map<string, IMongoFile>(
+      [uploaded, generated, sibling, excluded, doc].map((file) => [file.file_id, file]),
+    );
+    const getFiles = jest
+      .fn()
+      .mockImplementation(async (filter: { file_id: { $in: string[] } }) =>
+        filter.file_id.$in.map((id) => allFiles.get(id)).filter((file) => file != null),
+      );
+    const getMessages = jest.fn().mockResolvedValue([
+      {
+        messageId: 'm1',
+        parentMessageId: Constants.NO_PARENT,
+        files: [
+          { file_id: uploaded.file_id },
+          { file_id: excluded.file_id },
+          { file_id: doc.file_id },
+        ],
+      },
+      {
+        messageId: 'm2',
+        parentMessageId: 'm1',
+        attachments: [{ file_id: generated.file_id }],
+      },
+      {
+        messageId: 'm-sibling',
+        parentMessageId: 'm1',
+        files: [{ file_id: sibling.file_id }],
+      },
+    ]);
+    const getConvoExcludedFiles = jest.fn().mockResolvedValue([excluded.file_id]);
+
+    await initializeAgent(
+      {
+        req,
+        res,
+        agent,
+        loadTools,
+        conversationId: 'conv-1',
+        parentMessageId: 'm2',
+        endpointOption: { endpoint: EModelEndpoint.agents },
+        allowedProviders: new Set([Providers.OPENAI]),
+        isInitialAgent: true,
+      },
+      { ...db, getFiles, getMessages, getConvoExcludedFiles },
+    );
+
+    expect(getMessages).toHaveBeenCalledWith(
+      { conversationId: 'conv-1', user: 'user-1' },
+      'messageId parentMessageId files attachments',
+    );
+    expect(getFiles).toHaveBeenCalledTimes(1);
+    const primedArg = lastPrimedArg(primeResources);
+    expect(primedArg.conversationImageFiles.map((f: IMongoFile) => f.file_id)).toEqual([
+      generated.file_id,
+      uploaded.file_id,
+    ]);
+  });
+
+  it('does not prime conversation images on a root turn, for an isolated run, or without an image-edit tool', async () => {
+    const { primeResources } = jest.requireMock('../resources') as { primeResources: jest.Mock };
+    const uploaded = makeImage('img-upload');
+
+    // Root turn
+    {
+      const { agent, req, res, loadTools, db } = setup();
+      agent.tools = ['image_edit_oai'];
+      (db.getConvoFiles as jest.Mock).mockResolvedValueOnce([uploaded.file_id]);
+      const getMessages = jest.fn().mockResolvedValue([]);
+
+      await initializeAgent(
+        {
+          req,
+          res,
+          agent,
+          loadTools,
+          conversationId: 'conv-1',
+          parentMessageId: String(Constants.NO_PARENT),
+          endpointOption: { endpoint: EModelEndpoint.agents },
+          allowedProviders: new Set([Providers.OPENAI]),
+          isInitialAgent: true,
+        },
+        { ...db, getMessages },
+      );
+
+      expect(getMessages).not.toHaveBeenCalled();
+      expect(lastPrimedArg(primeResources).conversationImageFiles).toBeUndefined();
+    }
+
+    // Isolated run with authorizedRunFiles
+    {
+      const { agent, req, res, loadTools, db } = setup();
+      agent.tools = ['image_edit_oai'];
+      const getMessages = jest.fn().mockResolvedValue([]);
+
+      await initializeAgent(
+        {
+          req,
+          res,
+          agent,
+          loadTools,
+          conversationId: 'conv-1',
+          parentMessageId: 'm2',
+          authorizedRunFiles: [],
+          endpointOption: { endpoint: EModelEndpoint.agents },
+          allowedProviders: new Set([Providers.OPENAI]),
+          isInitialAgent: true,
+        },
+        { ...db, getMessages },
+      );
+
+      expect(getMessages).not.toHaveBeenCalled();
+      expect(lastPrimedArg(primeResources).conversationImageFiles).toBeUndefined();
+    }
+
+    // Agent without any image-edit tool
+    {
+      const { agent, req, res, loadTools, db } = setup();
+      agent.tools = ['calculator'];
+      const getMessages = jest.fn().mockResolvedValue([]);
+
+      await initializeAgent(
+        {
+          req,
+          res,
+          agent,
+          loadTools,
+          conversationId: 'conv-1',
+          parentMessageId: 'm2',
+          endpointOption: { endpoint: EModelEndpoint.agents },
+          allowedProviders: new Set([Providers.OPENAI]),
+          isInitialAgent: true,
+        },
+        { ...db, getMessages },
+      );
+
+      expect(getMessages).not.toHaveBeenCalled();
+      expect(lastPrimedArg(primeResources).conversationImageFiles).toBeUndefined();
+    }
+  });
+
+  it('skips conversation image fallback when the current request already attaches an image', async () => {
+    const realUtils = jest.requireActual('~/utils') as typeof import('~/utils');
+    mockGetThreadData.mockImplementationOnce(realUtils.getThreadData);
+
+    const { primeResources } = jest.requireMock('../resources') as { primeResources: jest.Mock };
+    const { agent, req, res, loadTools, db } = setup();
+    agent.tools = ['image_edit_oai'];
+
+    const prior = makeImage('img-prior');
+    const current = makeImage('img-current');
+    const allFiles = new Map([
+      [prior.file_id, prior],
+      [current.file_id, current],
+    ]);
+    const getFiles = jest
+      .fn()
+      .mockImplementation(async (filter: { file_id: { $in: string[] } }) =>
+        filter.file_id.$in.map((id) => allFiles.get(id)).filter((file) => file != null),
+      );
+    const getMessages = jest.fn().mockResolvedValue([
+      {
+        messageId: 'm1',
+        parentMessageId: Constants.NO_PARENT,
+        files: [{ file_id: prior.file_id }],
+      },
+    ]);
+
+    await initializeAgent(
+      {
+        req,
+        res,
+        agent,
+        loadTools,
+        conversationId: 'conv-1',
+        parentMessageId: 'm1',
+        requestFiles: [current],
+        endpointOption: { endpoint: EModelEndpoint.agents },
+        allowedProviders: new Set([Providers.OPENAI]),
+        isInitialAgent: true,
+      },
+      { ...db, getFiles, getMessages },
+    );
+
+    expect(getMessages).not.toHaveBeenCalled();
+    expect(lastPrimedArg(primeResources).conversationImageFiles).toBeUndefined();
+  });
+
+  it('drops conversation images rejected by endpoint file config or content policy without failing the turn', async () => {
+    const { primeResources } = jest.requireMock('../resources') as { primeResources: jest.Mock };
+    const { agent, req, res, loadTools, db } = setup();
+    agent.tools = ['gemini_image_gen'];
+    req.config = {
+      ...req.config,
+      filters: {
+        files: {
+          pii: {
+            starterPatterns: [],
+            customPatterns: [
+              {
+                id: 'secret',
+                label: 'secret value',
+                regex: 'SECRET-[A-Z]+',
+              },
+            ],
+          },
+        },
+      },
+    } as typeof req.config;
+
+    const blocked = makeImage('img-secret', 'SECRET-DIAGRAM.png');
+    const allowed = makeImage('img-ok', 'ok.png');
+    (db.getConvoFiles as jest.Mock).mockResolvedValueOnce([blocked.file_id, allowed.file_id]);
+    const byId = new Map([
+      [blocked.file_id, blocked],
+      [allowed.file_id, allowed],
+    ]);
+    const getFiles = jest
+      .fn()
+      .mockImplementation(async (filter: { file_id: { $in: string[] } }) =>
+        filter.file_id.$in.map((id) => byId.get(id)).filter((file) => file != null),
+      );
+
+    await initializeAgent(
+      {
+        req,
+        res,
+        agent,
+        loadTools,
+        conversationId: 'conv-1',
+        endpointOption: { endpoint: EModelEndpoint.agents },
+        allowedProviders: new Set([Providers.OPENAI]),
+        isInitialAgent: true,
+      },
+      { ...db, getFiles },
+    );
+
+    const primedArg = lastPrimedArg(primeResources);
+    const screened = primedArg.screenConversationImageFiles(
+      primedArg.conversationImageFiles,
+    ) as IMongoFile[];
+    expect(screened.map((f) => f.file_id)).toEqual([allowed.file_id]);
+  });
+
+  it('shares the totalSizeLimit budget across persistent files, fallback conversation images, and project files', async () => {
+    const { primeResources } = jest.requireMock('../resources') as { primeResources: jest.Mock };
+    const { filterFilesByEndpointRuntimeConfig } = jest.requireMock('~/files') as {
+      filterFilesByEndpointRuntimeConfig: jest.Mock;
+    };
+    const { agent, req, res, loadTools, db } = setup();
+    agent.tools = ['image_edit_oai', EToolResources.file_search];
+    req.config = {
+      ...req.config,
+      endpoints: {
+        agents: {
+          capabilities: [AgentCapabilities.file_search],
+        },
+      },
+    } as typeof req.config;
+    const projectFile: ProjectFileRecord = {
+      _id: '507f1f77bcf86cd799439012',
+      file_id: 'project-doc',
+      filename: 'proj.txt',
+      filepath: '/uploads/proj.txt',
+      object: 'file',
+      type: 'text/plain',
+      bytes: 4096,
+      usage: 0,
+      user: 'user-1',
+      embedded: true,
+      context: FileContext.message_attachment,
+      expiredAt: undefined,
+      createdAt: new Date('2020-01-01'),
+      updatedAt: new Date('2020-01-01'),
+    };
+    req.chatProjectContext = {
+      projectId: 'project-1',
+      contextRevision: 1,
+      instructions: '',
+      files: [{ file_id: projectFile.file_id, user: projectFile.user }],
+      resources: [toCanonicalProjectResource(projectFile)],
+    } as unknown as ServerRequest['chatProjectContext'];
+
+    const persistentDoc = {
+      file_id: 'persistent-doc',
+      filename: 'guide.pdf',
+      type: 'application/pdf',
+      bytes: 8000,
+      user: 'user-1',
+    } as unknown as IMongoFile;
+    const convImage = {
+      ...makeImage('img-conv', 'conv.png'),
+      bytes: 5000,
+    } as unknown as IMongoFile;
+
+    (db.getConvoFiles as jest.Mock).mockResolvedValueOnce([convImage.file_id]);
+    const getFiles = jest.fn().mockResolvedValue([convImage]);
+    const getProjectFiles = jest.fn().mockResolvedValue([projectFile]);
+
+    primeResources.mockImplementationOnce(
+      async (args: {
+        screenPersistentFiles?: (files: unknown[]) => unknown[];
+        screenConversationImageFiles?: (files: unknown[]) => unknown[];
+        conversationImageFiles?: unknown[];
+      }) => {
+        args.screenPersistentFiles?.([persistentDoc]);
+        args.screenConversationImageFiles?.(args.conversationImageFiles ?? []);
+        return { attachments: [], tool_resources: {} };
+      },
+    );
+
+    await initializeAgent(
+      {
+        req,
+        res,
+        agent,
+        loadTools,
+        conversationId: 'conv-1',
+        endpointOption: { endpoint: EModelEndpoint.agents },
+        allowedProviders: new Set([Providers.OPENAI]),
+        isInitialAgent: true,
+        fileSearchAvailable: true,
+        useChatProjectContext: true,
+      },
+      { ...db, getFiles, getProjectFiles },
+    );
+
+    const calls = filterFilesByEndpointRuntimeConfig.mock.calls.map(
+      (call: unknown[]) => call[1] as { files: Array<{ file_id: string }>; consumedBytes?: number },
+    );
+    const convCall = calls.find((c) => c.files.some((f) => f.file_id === convImage.file_id));
+    const projectCall = calls.find((c) => c.files.some((f) => f.file_id === projectFile.file_id));
+    expect(convCall?.consumedBytes).toBe(8000);
+    expect(projectCall?.consumedBytes).toBe(13000);
+  });
+});
+
+describe('initializeAgent — inline memory on temporary turns', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+  });
+
+  type Turn = {
+    isTemporary?: boolean;
+    retentionMode?: RetentionMode;
+    runtimeOnly?: boolean;
+    memory_access?: MemoryAccess;
+  };
+
+  async function inlineMemory({ isTemporary, retentionMode, runtimeOnly, memory_access }: Turn) {
+    const { agent, req, res, loadTools, db } = createMocks();
+    agent.tools = [Tools.memory];
+    agent.memory_access = memory_access;
+    loadTools.mockResolvedValue({ toolDefinitions: [] });
+    const appConfig = (retentionMode ? { interfaceConfig: { retentionMode } } : {}) as AppConfig;
+    const body = { isTemporary } as RequestBody;
+    Object.assign(req, { body, config: appConfig });
+    const context = runtimeOnly
+      ? { runtime: { user: req.user, appConfig, requestBody: body, turnStartedAt: Date.now() } }
+      : { req, res };
+    const result = await initializeAgent(
+      {
+        ...context,
+        agent,
+        loadTools,
+        endpointOption: { endpoint: EModelEndpoint.agents },
+        allowedProviders: new Set([agent.provider]),
+        isInitialAgent: true,
+        memoryAvailable: true,
+      },
+      db,
+    );
+    const names = (result.toolDefinitions ?? []).map((tool) => tool.name);
+    return {
+      tools: names.filter((name) => name === 'set_memory' || name === 'delete_memory'),
+      registered: result.memoryToolsRegistered,
+    };
+  }
+
+  it.each([
+    ['a normal turn', { isTemporary: false }],
+    ['a normal turn without a request', { runtimeOnly: true }],
+  ])('registers set_memory and delete_memory for %s', async (_name, turn) => {
+    await expect(inlineMemory(turn)).resolves.toEqual({
+      tools: ['set_memory', 'delete_memory'],
+      registered: true,
+    });
+  });
+
+  it.each([
+    ['an agent that uses no memories', { memory_access: MemoryAccess.none }],
+    ['a temporary chat', { isTemporary: true }],
+    ['forced ephemeral retention', { retentionMode: RetentionMode.EPHEMERAL }],
+    [
+      'forced ephemeral retention without a request',
+      { retentionMode: RetentionMode.EPHEMERAL, runtimeOnly: true },
+    ],
+  ])('registers no memory tool for %s', async (_name, turn) => {
+    await expect(inlineMemory(turn)).resolves.toEqual({ tools: [], registered: false });
+  });
+});
+
+describe('initializeAgent — artifact_tools marker', () => {
+  const V1_PROMPT = 'Artifact guidance';
+
+  async function initialize(
+    artifactToolsEnabled: boolean,
+    options: {
+      v1?: boolean;
+      create?: boolean;
+      isRoleDown?: boolean;
+      tool_options?: Agent['tool_options'];
+    } = {},
+  ) {
+    const { generateArtifactsPrompt } = jest.requireMock('~/prompts') as {
+      generateArtifactsPrompt: jest.Mock;
+    };
+    generateArtifactsPrompt.mockReturnValueOnce(V1_PROMPT);
+    const { agent, req, res, loadTools, db } = createMocks();
+    req.user = { id: 'user-1', role: 'USER' } as never;
+    db.getRoleByName = jest.fn().mockResolvedValue({
+      permissions: { ARTIFACTS: { USE: true, CREATE: options.create ?? true } },
+    });
+    if (options.isRoleDown) {
+      db.getRoleByName = jest.fn().mockRejectedValue(new Error('down'));
+    }
+    agent.tools = [AgentCapabilities.artifact_tools];
+    agent.tool_options = options.tool_options;
+    if (options.v1 !== false) {
+      agent.artifacts = 'enabled' as never;
+    }
+    loadTools.mockResolvedValue({
+      tools: [],
+      toolContextMap: {},
+      toolRegistry: new Map(),
+      toolDefinitions: [],
+      hasDeferredTools: false,
+      deferredToolsEnabled: true,
+      artifactToolsEnabled,
+    });
+    const result = await initializeAgent(
+      {
+        req,
+        res,
+        agent,
+        loadTools,
+        endpointOption: { endpoint: EModelEndpoint.agents },
+        allowedProviders: new Set([Providers.OPENAI]),
+        isInitialAgent: true,
+      },
+      db,
+    );
+    generateArtifactsPrompt.mockReset();
+    return {
+      tools: new Map((result.toolDefinitions ?? []).map((def) => [def.name, def])),
+      prompt: result.additional_instructions ?? '',
+    };
+  }
+
+  it('adds the tools in place of the v1 prompt', async () => {
+    const { tools, prompt } = await initialize(true);
+    expect([...tools.keys()]).toEqual([
+      'create_artifact',
+      'update_artifact',
+      'read_artifact',
+      'list_artifacts',
+      'inspect_artifact',
+      'artifact_guide',
+    ]);
+    expect(prompt).not.toContain(V1_PROMPT);
+  });
+
+  it('leaves v1 as it was where the tools are not available', async () => {
+    const { tools, prompt } = await initialize(false);
+    expect(tools.size).toBe(0);
+    expect(prompt).toContain(V1_PROMPT);
+  });
+
+  it.each([
+    { v1: true, v2: false, available: true, gets: 'the v1 prompt' },
+    { v1: true, v2: false, available: false, gets: 'the v1 prompt' },
+    { v1: false, v2: true, available: true, gets: 'the tools' },
+    { v1: false, v2: true, available: false, gets: 'neither' },
+    { v1: true, v2: true, available: true, gets: 'the tools' },
+    { v1: true, v2: true, available: false, gets: 'the v1 prompt' },
+  ])('gives $gets with v1 $v1, v2 $v2, v2 available $available', async (agent) => {
+    const { artifactToolsEnabled } = resolveMarkerTools({
+      tools: agent.v2 ? [AgentCapabilities.artifact_tools] : [],
+      config: {
+        exhibits: exhibitsConfigSchema.parse({
+          enabled: agent.available,
+          origin: { url: 'https://artifacts.example.com' },
+        }),
+      },
+      checkCapability: () => true,
+      canUseTool: () => true,
+      filter: () => true,
+    });
+    const { tools, prompt } = await initialize(artifactToolsEnabled, agent);
+    expect(tools.has('create_artifact')).toBe(agent.gets === 'the tools');
+    expect(prompt.includes(V1_PROMPT)).toBe(agent.gets === 'the v1 prompt');
+  });
+
+  it('keeps v1 when the role cannot be read and no tool is added', async () => {
+    const { tools, prompt } = await initialize(true, { isRoleDown: true });
+    expect(tools.size).toBe(0);
+    expect(prompt).toContain(V1_PROMPT);
+  });
+
+  it('offers no create_artifact to a role that may not create', async () => {
+    const { tools } = await initialize(true, { create: false });
+    expect(tools.has('create_artifact')).toBe(false);
+    expect(tools.has('update_artifact')).toBe(true);
+  });
+
+  it('applies the options of the marker, but never opens the tools to code', async () => {
+    const options = { defer_loading: true, allowed_callers: ['code_execution' as const] };
+    const { tools } = await initialize(true, { tool_options: { artifact_tools: options } });
+    expect(tools.get('update_artifact')).toMatchObject({
+      defer_loading: true,
+      allowed_callers: ['direct'],
+    });
+  });
+});
+
+describe('initializeAgent skill authoring on temporary turns', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+  });
+
+  type Turn = { isTemporary?: boolean; retentionMode?: RetentionMode };
+
+  async function skillTools({ isTemporary, retentionMode }: Turn) {
+    const { agent, req, res, loadTools, db } = createMocks();
+    agent.tools = [];
+    const { Types } = await import('mongoose');
+    const skillId = new Types.ObjectId();
+    const author = { toString: () => req.user?.id } as unknown as import('mongoose').Types.ObjectId;
+    const appConfig = (retentionMode ? { interfaceConfig: { retentionMode } } : {}) as AppConfig;
+    Object.assign(req, { body: { isTemporary } as RequestBody, config: appConfig });
+    const result = await initializeAgent(
+      {
+        req,
+        res,
+        agent,
+        loadTools,
+        endpointOption: { endpoint: EModelEndpoint.agents },
+        allowedProviders: new Set([Providers.OPENAI]),
+        isInitialAgent: true,
+        codeEnvAvailable: false,
+        accessibleSkillIds: [skillId],
+        skillAuthoringAvailable: true,
+      },
+      {
+        ...db,
+        listSkillsByAccess: jest.fn().mockResolvedValue({
+          skills: [{ _id: skillId, name: 'notes', description: 'Take notes.', author }],
+          has_more: false,
+          after: null,
+        }),
+      },
+    );
+    const names = (result.toolDefinitions ?? []).map((tool) => tool.name);
+    return {
+      readable: names.includes('skill') && names.includes('read_file'),
+      writers: names.filter((name) => name === 'create_file' || name === 'edit_file'),
+      available: result.skillAuthoringAvailable,
+    };
+  }
+
+  it.each([
+    ['a normal turn', { isTemporary: false }, true],
+    ['a temporary chat', { isTemporary: true }, false],
+    ['forced ephemeral retention', { retentionMode: RetentionMode.EPHEMERAL }, false],
+  ])('offers skill authoring only outside temporary turns: %s', async (_name, turn, offered) => {
+    await expect(skillTools(turn)).resolves.toEqual({
+      readable: true,
+      writers: offered ? ['create_file', 'edit_file'] : [],
+      available: offered,
+    });
+  });
+});
+
+describe('initializeAgent Google baseURL propagation', () => {
+  const originalEnv = process.env;
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    process.env = { ...originalEnv };
+    process.env.GOOGLE_KEY = 'test-google-key';
+    delete process.env.GOOGLE_REVERSE_PROXY;
+  });
+
+  afterAll(() => {
+    process.env = originalEnv;
+  });
+
+  it.each<[string, string, EModelEndpoint]>([
+    ['chat', String(Constants.EPHEMERAL_AGENT_ID), EModelEndpoint.google],
+    ['agents', 'agent_google_1', EModelEndpoint.agents],
+  ])(
+    'propagates endpoints.google.baseURL to the built Google client on the %s path',
+    async (_label, agentId, endpoint) => {
+      const configuredBaseURL = 'https://google-gateway.example.test';
+      const { agent, req, res, loadTools, db } = createMocks({
+        provider: Providers.GOOGLE,
+        model: 'gemini-2.5-flash',
+      });
+      agent.id = agentId;
+      req.config = {
+        endpoints: {
+          [EModelEndpoint.google]: { baseURL: configuredBaseURL },
+        },
+      } as AppConfig;
+      mockGetProviderConfig.mockImplementationOnce(
+        jest.requireActual<typeof import('~/endpoints')>('~/endpoints').getProviderConfig,
+      );
+
+      const initialized = await initializeAgent(
+        {
+          req,
+          res,
+          agent,
+          loadTools,
+          endpointOption: { endpoint },
+          allowedProviders: new Set([Providers.GOOGLE]),
+          isInitialAgent: true,
+        },
+        db,
+      );
+
+      expect(initialized.model_parameters).toHaveProperty('baseUrl', configuredBaseURL);
+      const client = initializeModel({
+        provider: Providers.GOOGLE,
+        clientOptions: initialized.model_parameters as GoogleClientOptions,
+      }) as { transport?: { options?: { baseUrl?: string } } };
+      expect(client.transport?.options?.baseUrl).toBe(configuredBaseURL);
+    },
+  );
+});
+
 describe('initializeAgent — background calls', () => {
   beforeEach(() => {
     jest.clearAllMocks();

@@ -72,8 +72,8 @@ const {
   resolveUseResponsesApi,
 } = require('librechat-data-provider');
 const { getStrategyFunctions } = require('~/server/services/Files/strategies');
+const runBalance = require('~/server/services/Agents/balance');
 const { sharedHistoryFilter } = require('~/server/services/Collab');
-const { logViolation } = require('~/cache');
 const db = require('~/models');
 
 const mergeUserSubmittedPaths = (...pathLists) => [
@@ -1289,6 +1289,8 @@ class BaseClient {
       conversationId,
       parentMessageId,
       request: req,
+      reusedUserMessage,
+      turnContext: isStableContextEnabled(req?.config),
     });
     /** A client that reads beyond the walk below (which stops at a checkpoint
      *  summary) receives every row of the branch here, back to its root; the rest keep nothing. */

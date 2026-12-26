@@ -3,6 +3,7 @@ const { logger, getTenantId } = require('@librechat/data-schemas');
 const { Providers, Constants: AgentConstants } = require('@librechat/agents');
 const {
   sendEvent,
+  resolveMCPConnectionStatus,
   takeApprovalValue,
   createMCPToolApprovalMetadata,
   PENDING_STALE_MS,
@@ -13,12 +14,9 @@ const {
   stripServerNamePrefix,
   stripServerNamePrefixes,
   buildServerNameAliases,
-  findShadowedServerNames,
-  getAssistantToolDefinitions: loadAssistantToolDefinitions,
   getFileStream,
   collectAttachmentRefs,
   resolveAttachmentRefsInToolArguments,
-  toProviderToolDefinition,
   resolveMCPServerContext,
   normalizeJsonSchema,
   GenerationJobManager,

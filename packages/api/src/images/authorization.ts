@@ -630,7 +630,13 @@ export function createImageAuthorizationMiddleware(
         }
         /* Every participant of a shared conversation sees the images its messages carry,
          * whichever participant's turn generated or uploaded them. */
-        if (viewerId && viewer && viewer.tenantId === owner.tenantId && deps.canReadSharedFile) {
+        if (
+          !allowed &&
+          viewerId &&
+          viewer &&
+          viewer.tenantId === owner.tenantId &&
+          deps.canReadSharedFile
+        ) {
           const shared = await deps.canReadSharedFile({
             viewerId,
             ownerId: imagePath.ownerId,
@@ -638,10 +644,9 @@ export function createImageAuthorizationMiddleware(
             canonicalPath: imagePath.canonicalPath,
           });
           if (shared) {
-            return true;
+            allowed = true;
           }
         }
-        return false;
       };
       if (blob == null) {
         await (owner.tenantId

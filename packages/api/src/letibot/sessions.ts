@@ -29,6 +29,16 @@ export type LetibotSession = {
   open_cards: number;
   /** The project the session belongs to: a registry name or its folder's label. Newer heads only. */
   project?: string;
+  /** Another live process holds the session: a wake would be refused, so none is offered. */
+  held: LetibotSessionHold | null;
+};
+
+/** The claim on a held session: the box it names, the holding daemon's folder when known. */
+export type LetibotSessionHold = {
+  box: string;
+  head: string | null;
+  pid: number;
+  since_ms: number;
 };
 
 /** A refusal the route answers as `{ error: { code, message } }` under `status`. */
@@ -103,6 +113,26 @@ function headFailure(
   return failure(status, code, message);
 }
 
+const wholeNumber = (value: unknown): number =>
+  Number.isInteger(value) && (value as number) >= 0 ? (value as number) : 0;
+
+/** `held` as head-api spells it, or null for no claim, an older head, or a malformed one. */
+export function parseSessionHold(value: unknown): LetibotSessionHold | null {
+  if (typeof value !== 'object' || value === null) {
+    return null;
+  }
+  const hold = value as Record<string, unknown>;
+  if (!present(hold.box)) {
+    return null;
+  }
+  return {
+    box: hold.box.trim(),
+    head: present(hold.head) ? hold.head.trim() : null,
+    pid: wholeNumber(hold.pid),
+    since_ms: wholeNumber(hold.since_ms),
+  };
+}
+
 export function parseSession(value: unknown): LetibotSession | null {
   if (typeof value !== 'object' || value === null) {
     return null;
@@ -129,6 +159,7 @@ export function parseSession(value: unknown): LetibotSession | null {
       Number.isFinite(row.open_cards) && (row.open_cards as number) > 0
         ? Math.floor(row.open_cards as number)
         : 0,
+    held: parseSessionHold(row.held),
     ...(present(row.project) ? { project: row.project.trim() } : {}),
   };
 }

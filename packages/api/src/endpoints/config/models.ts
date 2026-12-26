@@ -96,7 +96,7 @@ export interface LoadConfigModelsDeps {
   fetchModels?: (params: FetchModelsParams) => Promise<string[]>;
 }
 
-export interface LoadConfigModelsOptions {
+export interface LoadConfigModelsOptions extends CatalogDiscoveryOptions {
   /** Reload the provider's list instead of reading or writing the model-query cache. */
   refresh?: boolean;
 }

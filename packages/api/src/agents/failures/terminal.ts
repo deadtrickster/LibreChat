@@ -12,6 +12,9 @@ import type { ModelErrorTrackerCallback } from './tracker';
 import type { LangChainErrorOptions } from '../errors';
 import type { ModelCallEnd, ModelStreamEnd } from '../errors';
 import {
+  getStackFrames,
+  isInternalModelFault,
+  getInternalModelFault,
   readModelCallEnd,
   judgeModelStreamEnd,
   modelStreamEndError,
@@ -205,7 +208,9 @@ export interface TerminalRunErrorObserver {
   readonly modelCallback: ModelErrorTrackerCallback & {
     readonly handleLLMEnd: (output: unknown) => void;
   };
-  readonly log: (error: unknown, signal?: AbortSignal) => void;
+  /** The error a model call of this run failed with, if it is what `error` comes from. */
+  readonly getUpstreamModelError: (error: unknown) => object | null;
+  readonly log: (error: unknown, signal?: AbortSignal, details?: TerminalRunErrorDetails) => void;
   readonly getUserFacingError: (error: unknown, fallback: () => string) => string;
   /**
    * The error a run that resolved normally still earned: a stream cut without a finish reason,
@@ -310,6 +315,7 @@ export function createTerminalRunErrorObserver({
         lastModelEnd = readModelCallEnd(output) ?? lastModelEnd;
       },
     }),
+    getUpstreamModelError: modelErrorTracker.getUpstreamModelError,
     getStreamEndError(options: { provider?: string; turnHasAnswer: boolean }) {
       const kind = judgeModelStreamEnd(lastModelEnd, options);
       return kind == null ? undefined : { kind, text: modelStreamEndError(kind) };
@@ -356,9 +362,12 @@ export function createTerminalRunErrorObserver({
         getUpstreamFailureReason(upstreamModelError, status) ??
         getUpstreamFailureReason(error, status) ??
         (providerMessage != null && isConnectionError(providerMessage) ? 'unreachable' : undefined);
+      /** `internal` lets the client tell our own fault from a refusal it cannot explain, so it
+       *  does not suggest leaving the conversation's files out of a failure they did not cause. */
       return `${UPSTREAM_MODEL_ERROR_FALLBACK}\n${JSON.stringify({
         type: ErrorTypes.UPSTREAM_MODEL_ERROR,
         ...(status != null ? { status } : {}),
+        ...(isInternalModelFault(upstreamModelError, status) ? { internal: true } : {}),
         ...(reason != null ? { reason } : {}),
         ...(providerMessage != null ? { message: providerMessage } : {}),
       })}`;

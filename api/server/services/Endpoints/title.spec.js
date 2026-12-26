@@ -49,42 +49,15 @@ describe('generated title reply provenance', () => {
           titleConvo: async () => 'Automatic title',
         },
       });
-      const create = jest.fn();
-      if (mode === 'assistant fallback') {
-        create.mockRejectedValue(new Error('title service unavailable'));
-      } else {
-        create.mockResolvedValue({ choices: [{ message: { content: 'Automatic title' } }] });
-      }
-      mockInitializeClient.mockResolvedValue({ openai: { chat: { completions: { create } } } });
-      const req = { user: { id: 'title-user' }, body: {}, config: {} };
-      const history = jest.spyOn(Message, 'find');
-      try {
-        if (mode === 'agent') {
-          await addAgentTitle(req, {
-            text: 'Automatic title',
-            response: { conversationId },
-            client: {
-              options: { titleConvo: true },
-              titleConvo: async () => 'Automatic title',
-            },
-          });
-        } else {
-          await addAssistantTitle(req, {
-            text: 'Automatic title',
-            responseText: 'Assistant reply',
-            conversationId,
-          });
-        }
-        expect(history).not.toHaveBeenCalled();
-        const saved = await Conversation.findOne({ conversationId }).lean();
-        expect(saved.title).toBe('Automatic title');
-        expect(saved.lastResponseAt).toEqual(replyAt);
-        expect(saved.updatedAt).toEqual(replyAt);
-      } finally {
-        history.mockRestore();
-      }
-    },
-  );
+      expect(history).not.toHaveBeenCalled();
+      const saved = await Conversation.findOne({ conversationId }).lean();
+      expect(saved.title).toBe('Automatic title');
+      expect(saved.lastResponseAt).toEqual(replyAt);
+      expect(saved.updatedAt).toEqual(replyAt);
+    } finally {
+      history.mockRestore();
+    }
+  });
 
   it.each([
     ['the endpoint has model titles off', { titleConvo: false }, async () => 'unused'],
@@ -100,7 +73,7 @@ describe('generated title reply provenance', () => {
     const req = { user: { id: 'title-user' }, body: {}, config: {} };
     await addAgentTitle(req, {
       text: '  What time does the school bus\n come on Monday and on Tuesday too?  ',
-      response: { conversationId },
+      conversationId,
       client: { options, titleConvo },
     });
     const saved = await Conversation.findOne({ conversationId }).lean();

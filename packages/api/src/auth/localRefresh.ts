@@ -64,7 +64,7 @@ interface LocalRefreshDependencies {
   isBanned?: (userId: string) => Promise<boolean>;
   findSession: (
     query: { userId: string; refreshToken: string },
-    options: { lean: false; previousWithinGrace?: boolean },
+    options: { lean: false; graceMs: number },
   ) => Promise<RefreshSession | null>;
   /** Rotates a found session; rejects with `REFRESH_TOKEN_ROTATED` if another refresh did first. */
   generateRefreshToken: (session: RefreshSession) => Promise<string>;
@@ -238,11 +238,7 @@ export function createLocalRefreshHandler(deps: LocalRefreshDependencies) {
           .send({ token, user: sanitizeUserForAuthResponse(user, deps.endpoint) });
       }
 
-      /* A reload can abort the refresh whose response carried the rotated cookie. */
-      const session = await deps.findSession(
-        { userId, refreshToken },
-        { lean: false, previousWithinGrace: true },
-      );
+      const session = await findSession(userId, refreshToken);
       if (session && session.expiration > new Date()) {
         if (requiresEnrollment(user)) {
           const config = await readTwoFactorConfig(deps.getAppConfig);

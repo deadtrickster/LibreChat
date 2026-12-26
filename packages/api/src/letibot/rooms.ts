@@ -81,9 +81,27 @@ export type LetibotRoomMessage = {
   text: string;
   /** The pictures the line carries, from the coordinator's blob store. Absent on a line with none. */
   attachments?: LetibotRoomAttachment[];
-  /** What the line asks of its readers and the rows it is about; a newer head sends them. */
+  /** The rows, asks and evidence the line is about; head-api leaves out the room's own kinds. */
+  refs?: LetibotRoomRef[];
+  reactions?: LetibotRoomReaction[];
+  /** Present when the line is pinned. */
+  pinned?: LetibotRoomPinMark;
+  /** The line's own kind as it was said (`post`, `fyi`, `blocker`, `decision`…); a newer head only. */
   say?: string;
-  refs?: { kind: string; id: string }[];
+};
+
+export type LetibotRoomRef = { kind: string; id: string };
+export type LetibotRoomReaction = { emoji: string; count: number; by: string[]; mine: boolean };
+export type LetibotRoomPinMark = { by: string; ms: number };
+
+/** One pinned line, as `GET {baseURL}/rooms/{room}/pins` lists it, newest pin first. */
+export type LetibotRoomPin = {
+  seq: number;
+  by: string;
+  ms: number;
+  author: string;
+  ts: number;
+  text: string;
 };
 
 /** One picture a room line carries: its sha256 id and what the store knows of it. */
@@ -364,6 +382,75 @@ function parseRoomMessage(value: unknown): LetibotRoomMessage | null {
     ...(isPresent(row.say) ? { say: row.say as string } : {}),
     ...refsOf(row.refs),
   };
+  const refs = parseRefs(row.refs);
+  if (refs.length > 0) {
+    message.refs = refs;
+  }
+  const reactions = parseReactions(row.reactions);
+  if (reactions.length > 0) {
+    message.reactions = reactions;
+  }
+  const pinned = row.pinned as { by?: unknown; ms?: unknown } | null | undefined;
+  if (typeof pinned === 'object' && pinned !== null) {
+    message.pinned = {
+      by: isPresent(pinned.by) ? (pinned.by as string).trim() : '',
+      ms: count(pinned.ms),
+    };
+  }
+  if (isPresent(row.say)) {
+    message.say = (row.say as string).trim();
+  }
+  return message;
+}
+
+function parseRefs(value: unknown): LetibotRoomRef[] {
+  if (!Array.isArray(value)) {
+    return [];
+  }
+  return value
+    .filter((ref): ref is Record<string, unknown> => typeof ref === 'object' && ref !== null)
+    .filter((ref) => isPresent(ref.kind) && isPresent(ref.id))
+    .map((ref) => ({ kind: (ref.kind as string).trim(), id: (ref.id as string).trim() }));
+}
+
+function parseReactions(value: unknown): LetibotRoomReaction[] {
+  if (!Array.isArray(value)) {
+    return [];
+  }
+  return value
+    .filter((r): r is Record<string, unknown> => typeof r === 'object' && r !== null)
+    .filter((r) => isPresent(r.emoji))
+    .map((r) => {
+      const by = Array.isArray(r.by)
+        ? r.by.filter((who): who is string => typeof who === 'string')
+        : [];
+      return {
+        emoji: (r.emoji as string).trim(),
+        count: wholeNumber(r.count) ?? by.length,
+        by,
+        mine: r.mine === true,
+      };
+    })
+    .filter((r) => r.count > 0);
+}
+
+function parsePin(value: unknown): LetibotRoomPin | null {
+  if (typeof value !== 'object' || value === null) {
+    return null;
+  }
+  const row = value as Record<string, unknown>;
+  const seq = wholeNumber(row.seq);
+  if (seq === null) {
+    return null;
+  }
+  return {
+    seq,
+    by: isPresent(row.by) ? (row.by as string).trim() : '',
+    ms: count(row.ms),
+    author: isPresent(row.author) ? (row.author as string) : '',
+    ts: count(row.ts),
+    text: typeof row.text === 'string' ? row.text : '',
+  };
 }
 
 /** The refs a line names, `evidence` among them. Left out when there are none. */
@@ -385,7 +472,63 @@ function parseAttachment(value: unknown): LetibotRoomAttachment | null {
   if (typeof value !== 'object' || value === null) {
     return null;
   }
-  return message;
+  const a = value as Record<string, unknown>;
+  if (!isRoomBlobId(a.id) || !isPresent(a.mime)) {
+    return null;
+  }
+  const out: LetibotRoomAttachment = {
+    id: a.id,
+    mime: a.mime as string,
+    name: typeof a.name === 'string' ? a.name : '',
+    bytes: count(a.bytes),
+  };
+  const w = wholeNumber(a.w);
+  const h = wholeNumber(a.h);
+  if (w !== null && h !== null) {
+    out.w = w;
+    out.h = h;
+  }
+  return out;
+}
+
+/** The key is left out when there is nothing to carry, so a plain line keeps its seven keys. */
+function attachmentsOf(value: unknown): { attachments?: LetibotRoomAttachment[] } {
+  if (!Array.isArray(value)) {
+    return {};
+  }
+  const list = value.map(parseAttachment).filter((a): a is LetibotRoomAttachment => a !== null);
+  return list.length > 0 ? { attachments: list } : {};
+}
+
+/** The body's `attachments` as head-api takes them, or the refusal for a shape it would refuse. */
+export function roomAttachments(
+  value: unknown,
+): { ok: true; list: { id: string; name?: string }[] } | LetibotRoomsFailure {
+  if (value == null) {
+    return { ok: true, list: [] };
+  }
+  if (!Array.isArray(value)) {
+    return failure(400, 'invalid_attachments', 'attachments is an array of blob ids');
+  }
+  if (value.length > MAX_ROOM_ATTACHMENTS) {
+    return failure(
+      400,
+      'invalid_attachments',
+      `a line carries at most ${MAX_ROOM_ATTACHMENTS} attachments`,
+    );
+  }
+  const list: { id: string; name?: string }[] = [];
+  for (const item of value) {
+    const id = typeof item === 'string' ? item : (item as { id?: unknown } | null)?.id;
+    if (!isRoomBlobId(id)) {
+      return failure(400, 'invalid_attachments', 'an attachment is a blob id from an upload');
+    }
+    const name = (item as { name?: unknown } | null)?.name;
+    list.push(
+      typeof name === 'string' && name.trim() !== '' ? { id, name: name.slice(0, 200) } : { id },
+    );
+  }
+  return { ok: true, list };
 }
 
 /** The lines head-api answered, oldest first as it sends them; a row without a `seq` is not a row. */

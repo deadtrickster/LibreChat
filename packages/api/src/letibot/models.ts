@@ -212,7 +212,11 @@ export function parseLetibotPriority(value: unknown): LetibotPriority {
   return { set, effective: set === 'auto' ? null : effective };
 }
 
-/** A status row with its gaps filled: no state is idle, and what is missing is null. */
+/**
+ * A status row with its gaps filled: no state is idle, and a session that has measured nothing
+ * reads as zeros. `ctx` is head-api's row; an older answer with the flat `context_tokens` and
+ * `context_window` pair fills the same shape, so the bar draws either way.
+ */
 export function parseLetibotStatus(data: unknown): LetibotStatusResponse {
   const row = rowOf(data);
   const ctx = rowOf(row.ctx);
@@ -229,8 +233,8 @@ export function parseLetibotStatus(data: unknown): LetibotStatusResponse {
     state: isState(row.state) ? row.state : 'idle',
     mode: text(row.mode),
     notice: row.notice ?? null,
-    context_tokens: count(row.context_tokens),
-    context_window: count(row.context_window),
+    ctx: ctxRow,
+    turn_id: present(row.turn_id) ? row.turn_id.trim() : null,
     priority: parseLetibotPriority(row.priority),
     progress: parseLetibotProgress(row.progress),
   };
@@ -272,6 +276,26 @@ export function parseLetibotProgress(value: unknown): LetibotProgress | null {
     ahead: count(row.ahead) ?? null,
     prefill,
     tool: toolName !== '' ? { name: toolName, label: text(toolRow?.label) || toolName } : null,
+  };
+}
+
+/** A mode row without a name is not a mode; its `about` may be missing, and reads as nothing. */
+export function parseLetibotModes(data: unknown): {
+  modes: LetibotModeOption[];
+  current: string;
+} {
+  const row = rowOf(data);
+  const list = Array.isArray(row.modes) ? row.modes : [];
+  return {
+    current: text(row.current),
+    modes: list.flatMap((value) => {
+      const entry = rowOf(value);
+      const mode = text(entry.mode);
+      if (mode === '') {
+        return [];
+      }
+      return [{ mode, about: text(entry.about) }];
+    }),
   };
 }
 

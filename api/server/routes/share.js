@@ -29,6 +29,10 @@ const {
   recordShareLinkRejection,
   traceIdForMessage,
   prepareResultToolCallPreviews,
+  createBaseConfigMiddleware,
+  createSlotLimiter,
+  limiterCache,
+  removePorts,
   normaliseLetibotMessages,
 } = require('@librechat/api');
 const {
@@ -53,7 +57,8 @@ const {
   backfillSharedLinkFiles,
   getMessages,
   getRoleByName,
-} = require('~/models');
+} = db;
+const { slotHandlers, chatArtifacts, chatArtifactHandlers } = require('~/server/services/Exhibits');
 const Collab = require('~/server/services/Collab');
 const { getStrategyFunctions } = require('~/server/services/Files/strategies');
 const { cleanFileName, getContentDisposition } = require('~/server/utils/files');
