@@ -53,6 +53,7 @@ export default function More({
                     type="button"
                     variant="row-action-reveal"
                     size="icon-xs"
+                    className="touch:size-10"
                     data-open={open || undefined}
                   />
                 ) : (
@@ -99,6 +100,7 @@ export function Actions({ items, row = false }: { items: MenuItemProps[]; row?: 
           type="button"
           variant={row ? 'row-action-reveal' : 'ghost'}
           size={row ? 'icon-xs' : 'icon-button-sm'}
+          className={row ? 'touch:size-10' : undefined}
           aria-label={item.label}
           disabled={item.disabled}
           onClick={item.onClick as React.MouseEventHandler<HTMLButtonElement> | undefined}
