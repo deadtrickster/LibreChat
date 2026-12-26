@@ -14,9 +14,9 @@ import {
 } from './helpers';
 
 /**
- * The operator's phone screens, recreated: a letibot chat whose reply is a run of background
- * turns (a daemon restart, a seat joining twice, monitor notes and deploy announces, each with a
- * no-op answer) folds to one line; head-api's live `event: row` frames draw as notes and a prompt
+ * The operator's phone screens, recreated: a letibot chat whose reply carries background turns
+ * (a daemon restart, a seat joining twice, monitor notes and deploy announces, each with a no-op
+ * answer) folds each run of notes to one line and keeps the answers; head-api's live `event: row` frames draw as notes and a prompt
  * line; a new native chat shows one mark and a readable model chip.
  */
 const MOCK = process.env.E2E_MOCK_URL ?? 'http://localhost:3381';
@@ -96,7 +96,7 @@ async function setTheme(page: Page, theme: (typeof THEMES)[number]) {
 
 test.describe.configure({ mode: 'serial' });
 
-test('a reply of background turns folds to one line and opens to tight rows', async ({
+test('the notes of a reply fold run by run, and the model answers between them stay prose', async ({
   browser,
 }, testInfo) => {
   test.setTimeout(300_000);
@@ -117,29 +117,32 @@ test('a reply of background turns folds to one line and opens to tight rows', as
         await page.goto(`/c/${id}`);
         await setTheme(page, theme);
         const body = messageBodies(page).last();
-        const group = body.getByTestId('background-group');
-        await expect(group).toHaveCount(1, { timeout: 30_000 });
-        const summary = group.getByTestId('background-summary');
-        await expect(summary).toContainText('restart');
-        await expect(summary).toContainText('room');
-        await expect(summary).toContainText('monitor');
-        await expect(body).not.toContainText('Standing by.');
+        // Each run of notes is one line; the model's answers between them stay prose.
+        const groups = body.getByTestId('background-group');
+        await expect(groups).toHaveCount(4, { timeout: 30_000 });
+        const first = groups.first();
+        await expect(first.getByTestId('background-summary')).toContainText('restart');
+        await expect(first.getByTestId('background-summary')).toContainText('room');
+        await expect(groups.nth(1).getByTestId('background-summary')).toContainText('monitor');
+        await expect(body).toContainText('Standing by.');
+        await expect(body).toContainText('Nothing pending on my side.');
+        await expect(body.getByTestId('background-reply')).toHaveCount(0);
         await expect(body).not.toContainText('[restart]');
-        // The real answer before the run stays prose; the run after it is one line.
         await expect(body).toContainText('Go tests/vet green');
         const vp = `${viewport.width}x${viewport.height}`;
         await shot(page, testInfo, `operator-chat-folded-${vp}-${theme}`);
-        await summary.click();
-        await expect(group.getByTestId('background-rows')).toBeVisible();
-        await expect(group.getByTestId('note-times')).toHaveText('×2');
-        await expect(group).not.toContainText('cc-e90320f4');
-        await expect(group.getByTestId('notice-room').first()).toHaveText('#letibot');
+        for (let i = 0; i < 4; i++) {
+          await groups.nth(i).getByTestId('background-summary').click();
+        }
+        await expect(first.getByTestId('background-rows')).toBeVisible();
+        await expect(first.getByTestId('note-times')).toHaveText('×2');
+        await expect(body).not.toContainText('cc-e90320f4');
+        await expect(first.getByTestId('notice-room').first()).toHaveText('#letibot');
         // A join line names its sender itself; the announces carry theirs as a short handle.
-        await expect(group).toContainText(
+        await expect(first).toContainText(
           'mac-build-with-claude-de (letibot, idle) joined the room',
         );
-        await expect(group.getByTestId('notice-from').first()).toHaveText('letibot');
-        await expect(group.getByTestId('background-reply')).toHaveCount(4);
+        await expect(groups.nth(1).getByTestId('notice-from').first()).toHaveText('letibot');
         await shot(page, testInfo, `operator-chat-open-${vp}-${theme}`);
       }
     }

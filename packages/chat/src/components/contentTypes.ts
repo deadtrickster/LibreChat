@@ -43,7 +43,7 @@ export type ContentFolding = {
   hides?: (part: StoredContentPart) => boolean;
   /** Runs of rows that fold into one, first index to last, over the message's rows: a part,
    *  or `null` where a group of tool calls stands. */
-  runs?: (parts: ReadonlyArray<StoredContentPart | null>) => Map<number, number>;
+  runs?: (parts: ReadonlyArray<StoredContentPart | null>, wakeTurn?: boolean) => Map<number, number>;
   /** Draws one folded run. `previous` is the row before it, `afterNote` whether that row was a
    *  note line or a folded run. */
   renderRun?: (props: {
@@ -157,6 +157,8 @@ export type ContentPartsProps = {
    *  decides: false when the reader asked for tools expanded by default, and
    *  for a surface that IS the detail view of a run — a subagent's activity
    *  panel — where one row would hide what the panel was opened to watch. */
+  /** A letibot wake turn: the session answered a delivery, so the whole reply may fold. */
+  wakeTurn?: boolean;
   foldLiveActivity?: boolean;
   /** Internal recursion guard for nested phase segments. */
   nestedActivityPhase?: boolean;

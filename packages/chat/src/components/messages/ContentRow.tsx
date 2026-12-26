@@ -346,6 +346,9 @@ export default function ContentRow({
                   messageId: message.messageId,
                   manualSkills: message.manualSkills,
                   foldLiveActivity: !autoExpandTools,
+                  wakeTurn:
+                    (message.metadata as { letibotWake?: unknown } | undefined)?.letibotWake ===
+                    true,
                   conversationId: conversation?.conversationId ?? message.conversationId ?? null,
                   content: message.content,
                 }))}

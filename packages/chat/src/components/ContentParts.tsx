@@ -385,6 +385,7 @@ const ContentPartsBody = memo(function ContentPartsBody({
   showThinking,
   isLatestMessage,
   createdAt,
+  wakeTurn,
   foldLiveActivity = true,
   nestedActivityPhase = false,
   continuation = false,
@@ -988,7 +989,7 @@ const ContentPartsBody = memo(function ContentPartsBody({
     }
     /* Runs the host folds into one row; a tool group or a real reply ends a run. */
     const singles = groups.map((group) => (group.type === 'single' ? group.part.part : null));
-    const runAt = folding?.runs != null ? folding.runs(singles) : NO_RUNS;
+    const runAt = folding?.runs != null ? folding.runs(singles, wakeTurn === true) : NO_RUNS;
     let skipTo = -1;
     /* Margins add up in the flex column: a note line after a note line or a folded run takes
        back what a block of text would have collapsed. */

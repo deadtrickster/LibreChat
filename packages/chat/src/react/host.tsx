@@ -104,6 +104,8 @@ export type ContentPartsSlotProps = {
   renderOwnerId?: string;
   createdAt?: string | null;
   foldLiveActivity?: boolean;
+  /** A letibot wake turn: the session answered a delivery, so the whole reply may fold. */
+  wakeTurn?: boolean;
 };
 
 /** Draws a message's content parts for a host; `contentPartsRenderer(slots)` builds one. */

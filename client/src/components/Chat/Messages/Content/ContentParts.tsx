@@ -37,7 +37,8 @@ function useLetibotFolding(): Folding {
         announced.length === 0
           ? undefined
           : (part) => relaysAnnouncement(part as TMessageContentParts, announced),
-      runs: (parts) => backgroundPartRuns(parts as Array<TMessageContentParts | null>),
+      runs: (parts, wakeTurn) =>
+        backgroundPartRuns(parts as Array<TMessageContentParts | null>, wakeTurn === true),
       isNoteLine: (part) => isNoteLine(part as TMessageContentParts),
       renderRun: ({ parts, previous, afterNote }) => (
         <BackgroundGroup
