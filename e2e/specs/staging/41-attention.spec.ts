@@ -375,14 +375,17 @@ test('the morning digest has each question once, question first, repeats counted
   });
   /* Reading the list puts the head under the watcher; each step waits two of its passes. */
   await alex.api.get('/api/letibot/attention?endpoint=letibot');
-  const reads = async () => {
+  /* The mock keeps its last 200 requests, so a pass is told by its time, not by a count. */
+  const lastRead = async () => {
     const log = await (await mock.get('/_log')).json();
-    return log.filter((row: { path: string }) => row.path === '/head/v1/sessions').length;
+    return log
+      .filter((row: { path: string }) => row.path === '/head/v1/sessions')
+      .reduce((max: number, row: { t: number }) => Math.max(max, row.t), 0);
   };
   const passes = async () => {
     for (let i = 0; i < 2; i++) {
-      const n = await reads();
-      await expect.poll(reads, { timeout: 30_000 }).toBeGreaterThan(n);
+      const since = Date.now() / 1000;
+      await expect.poll(lastRead, { timeout: 30_000 }).toBeGreaterThan(since);
     }
   };
   await passes();
