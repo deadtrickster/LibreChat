@@ -75,6 +75,13 @@ jest.mock('@librechat/client', () => ({
 }));
 
 jest.mock('~/components/Projects/ProjectDeleteDialog', () => () => null);
+jest.mock('~/components/Projects/ProjectCreateDialog', () => () => null);
+
+const mockCanCreate = { current: true };
+jest.mock('~/hooks/Roles/useProjectsAccess', () => ({
+  __esModule: true,
+  default: () => ({ loaded: true, canUse: true, canCreate: mockCanCreate.current }),
+}));
 
 jest.mock('../Convo', () => ({
   __esModule: true,
@@ -346,14 +353,27 @@ describe('projects others share', () => {
   });
 });
 
-it('offers All projects without a separate create shortcut when the list is empty', () => {
+it('offers New project and All projects when the list is empty', () => {
   mockListed.current = [];
+  try {
+    renderSection();
+    expect(screen.getByRole('button', { name: 'com_ui_new_project' })).toBeEnabled();
+    expect(screen.queryByText('com_ui_no_projects')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'com_ui_all_projects' })).toBeEnabled();
+  } finally {
+    mockListed.current = mockProjects;
+  }
+});
+
+it('says there are no projects to a role that cannot create one', () => {
+  mockListed.current = [];
+  mockCanCreate.current = false;
   try {
     renderSection();
     expect(screen.getByText('com_ui_no_projects')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'com_ui_new_project' })).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'com_ui_all_projects' })).toBeEnabled();
   } finally {
     mockListed.current = mockProjects;
+    mockCanCreate.current = true;
   }
 });

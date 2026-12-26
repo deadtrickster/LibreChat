@@ -14,7 +14,7 @@ import { useRecoilValue } from 'recoil';
 import * as Ariakit from '@ariakit/react';
 import { useQueryClient } from '@tanstack/react-query';
 import { Constants, QueryKeys } from 'librechat-data-provider';
-import { ChevronDown, Ellipsis, Pencil, Trash2, Users } from 'lucide-react';
+import { ChevronDown, Ellipsis, FolderPlus, Pencil, Trash2, Users } from 'lucide-react';
 import { useNavigate, useLocation, useSearchParams } from 'react-router-dom';
 import {
   Button,
@@ -46,9 +46,11 @@ import { formatSharedBy, getProjectErrorStatus } from '~/components/Projects/for
 import { isSharedProject, listedProjects } from '~/data-provider/Projects/lists';
 import ProjectSettingsDialog from '~/components/Projects/ProjectSettingsDialog';
 import ProjectDeleteDialog from '~/components/Projects/ProjectDeleteDialog';
+import ProjectCreateDialog from '~/components/Projects/ProjectCreateDialog';
 import { runPlaygroundAction } from '~/components/Chat/Playground/state';
 import { useAskBeforeLeaving } from '~/components/Workspace/Page/guard';
 import { useLocalize, useLocalStorage, useNewConvo } from '~/hooks';
+import useProjectsAccess from '~/hooks/Roles/useProjectsAccess';
 import { clearMessagesCache, cn, rowActionClasses } from '~/utils';
 import { ProjectIcon } from '~/components/Projects/icon';
 import { getSessionPrincipal } from '~/utils/session';
@@ -610,6 +612,8 @@ const ProjectsSection = ({ toggleNav, isAuthenticated }: ProjectsSectionProps) =
   const location = useLocation();
   const [isExpanded, setIsExpanded] = useLocalStorage('projectsSectionExpanded', true);
   const [dialog, setDialog] = useState<SidebarProjectDialog | null>(null);
+  const [isCreateOpen, setIsCreateOpen] = useState(false);
+  const { canCreate } = useProjectsAccess();
   const dialogRef = useRef<SidebarProjectDialog | null>(null);
   dialogRef.current = dialog;
   const sectionToggleRef = useRef<HTMLButtonElement>(null);
@@ -775,14 +779,37 @@ const ProjectsSection = ({ toggleNav, isAuthenticated }: ProjectsSectionProps) =
     }
 
     if (projects.length === 0) {
-      if (headProjects.length > 0) {
-        return (
-          <ul className="m-0 flex list-none flex-col gap-1 p-0">
-            <LetibotSidebarProjects />
-          </ul>
-        );
+      if (!canCreate) {
+        if (headProjects.length > 0) {
+          return (
+            <ul className="m-0 flex list-none flex-col gap-1 p-0">
+              <LetibotSidebarProjects />
+            </ul>
+          );
+        }
+        return <EmptyState icon={ProjectIcon} title={localize('com_ui_no_projects')} />;
       }
-      return <EmptyState icon={ProjectIcon} title={localize('com_ui_no_projects')} />;
+      return (
+        <>
+          {headProjects.length > 0 && (
+            <ul className="m-0 flex list-none flex-col gap-1 p-0">
+              <LetibotSidebarProjects />
+            </ul>
+          )}
+          {/* `px-1.5` puts its icon in the head project rows' icon column. */}
+          <Button
+            type="button"
+            variant="section-action"
+            size="sm"
+            data-testid="sidebar-new-project"
+            onClick={() => setIsCreateOpen(true)}
+            className="flex w-full justify-start px-1.5 max-md:min-h-10"
+          >
+            <FolderPlus className="h-4 w-4 shrink-0" aria-hidden="true" />
+            <span className="truncate">{localize('com_ui_new_project')}</span>
+          </Button>
+        </>
+      );
     }
 
     return (
@@ -815,7 +842,6 @@ const ProjectsSection = ({ toggleNav, isAuthenticated }: ProjectsSectionProps) =
       </ul>
     );
   };
-
 
   if (!isAuthenticated) {
     return null;
@@ -864,6 +890,17 @@ const ProjectsSection = ({ toggleNav, isAuthenticated }: ProjectsSectionProps) =
         {/* No scroll pane of its own: the sidebar scrolls as one surface. */}
         <div className="pt-0.5">{renderProjectsBody()}</div>
       </Collapse>
+
+      <ProjectCreateDialog
+        open={isCreateOpen}
+        onOpenChange={setIsCreateOpen}
+        onCreated={(project) => {
+          askBeforeLeaving(() => {
+            navigate(projectPath(project._id));
+            toggleNav();
+          });
+        }}
+      />
 
       {dialog?.kind === 'edit' && activeDialogProject != null && (
         <ProjectSettingsDialog

@@ -18,6 +18,8 @@ jest.mock('../dnd', () => ({
   useEffectiveProjectId: () => () => null,
 }));
 
+jest.mock('~/components/Projects/ProjectCreateDialog', () => () => null);
+
 jest.mock('~/hooks/Roles/useProjectsAccess', () => ({
   __esModule: true,
   default: () => ({ loaded: true, canUse: true, canCreate: true }),

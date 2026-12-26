@@ -2839,7 +2839,8 @@ const FEATURES: Feature[] = [
     focus: (page) => !isDrawerWidth(page),
   },
   {
-    // The chats list's Projects section: head projects beside the chat folders.
+    // The chats list's Projects section: head projects beside the chat folders, New project
+    // under them.
     id: 'chats-projects',
     chat: 'elsewhere',
     cards: {},
