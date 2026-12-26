@@ -1075,7 +1075,11 @@ async function openAttentionPanel(page: Page) {
   // The switcher fades out after a pick; the shot waits until it has left.
   await expect(page.locator('[role="menu"][data-leave]')).toHaveCount(0);
   await expect(panel).toBeVisible();
-  await expect(panel.getByTestId('letibot-attention-item').first()).toBeVisible();
+  // A pinned digest holds the items it covers, so the list under it may be empty.
+  const entry = panel
+    .getByTestId('letibot-attention-item')
+    .or(panel.getByTestId('letibot-digest-waiting'));
+  await expect(entry.first()).toBeVisible();
 }
 
 const signalSchedules = (page: Page) => page.getByTestId('letibot-signal-schedules');
