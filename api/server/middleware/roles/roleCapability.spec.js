@@ -22,15 +22,26 @@ describe('requireRoleCapability', () => {
 });
 
 describe('the ADULT role', () => {
-  it.each([RoleCapability.contacts, RoleCapability.projects])('keeps %s', (capability) => {
+  const kept = [
+    RoleCapability.contacts,
+    RoleCapability.projects,
+    RoleCapability.technicalDetails,
+    RoleCapability.importChats,
+    RoleCapability.archiveAllChats,
+    RoleCapability.deleteAllChats,
+    RoleCapability.deleteAccount,
+    RoleCapability.twoFactor,
+    RoleCapability.providerKeys,
+  ];
+
+  it.each(kept)('keeps %s', (capability) => {
     expect(run('ADULT', capability).next).toHaveBeenCalled();
   });
 
-  it.each(
-    Object.values(RoleCapability).filter(
-      (c) => c !== RoleCapability.contacts && c !== RoleCapability.projects,
-    ),
-  )('is refused %s', (capability) => {
-    expect(run('ADULT', capability).next).not.toHaveBeenCalled();
-  });
+  it.each(Object.values(RoleCapability).filter((c) => !kept.includes(c)))(
+    'is refused %s',
+    (capability) => {
+      expect(run('ADULT', capability).next).not.toHaveBeenCalled();
+    },
+  );
 });

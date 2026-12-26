@@ -155,7 +155,7 @@ async function loggedIn(
   );
   const page = await ctx.newPage();
   await page.goto('/login');
-  await page.getByLabel(/Email|почт|E-Mail/i).fill(USERS.kid.email);
+  await page.getByLabel(/Email|почт|E-Mail/i).fill(USERS.alex.email);
   await page.getByLabel(/Password|Пароль|Passwort/i).fill(PASSWORD);
   await page.getByTestId('login-button').click();
   await page.waitForURL(/\/c\//, { timeout: 30_000 });
@@ -225,7 +225,7 @@ const ROWS: Row[] = [
 ];
 
 test.beforeAll(async () => {
-  const { api } = await apiAs('kid');
+  const { api } = await apiAs('alex');
   await letibotKey(api);
   await api.dispose();
 });

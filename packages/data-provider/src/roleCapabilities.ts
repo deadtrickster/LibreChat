@@ -41,12 +41,22 @@ const NONE = new Set<RoleCapability>();
 
 /**
  * Role -> capabilities. A role missing here (USER, KID, any custom role) gets none of them, so a
- * new role starts as safe as a child's account. ADULT is a grown-up who is not the operator:
- * contacts and projects, none of the operator's tools.
+ * new role starts as safe as a child's account. ADULT is a grown-up who is not the operator: an
+ * adult's own account, contacts and projects, the full chat view, none of the operator's tools.
  */
 export const ROLE_CAPABILITIES: Readonly<Record<string, ReadonlySet<RoleCapability>>> = {
   [SystemRoles.ADMIN]: ALL,
-  ADULT: new Set([RoleCapability.contacts, RoleCapability.projects]),
+  ADULT: new Set([
+    RoleCapability.contacts,
+    RoleCapability.projects,
+    RoleCapability.technicalDetails,
+    RoleCapability.importChats,
+    RoleCapability.archiveAllChats,
+    RoleCapability.deleteAllChats,
+    RoleCapability.deleteAccount,
+    RoleCapability.twoFactor,
+    RoleCapability.providerKeys,
+  ]),
 };
 
 export function roleCapabilities(role?: string | null): ReadonlySet<RoleCapability> {

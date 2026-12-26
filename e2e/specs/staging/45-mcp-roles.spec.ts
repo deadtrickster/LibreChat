@@ -14,6 +14,17 @@ async function adminApi(): Promise<APIRequestContext> {
   return (await apiAs('alex')).api;
 }
 
+/** Connects the adult to `home` as the panel's connect would, then waits for its tools. */
+async function connectHome(api: APIRequestContext) {
+  const res = await api.post('/api/mcp/home/reinitialize');
+  expect(res.ok(), `connect home: ${res.status()}`).toBeTruthy();
+  await expect
+    .poll(async () => JSON.stringify(await (await api.get('/api/mcp/tools')).json()), {
+      timeout: 30_000,
+    })
+    .toMatch(HOME_TOOL);
+}
+
 async function listed(api: APIRequestContext): Promise<{ servers: string; tools: string }> {
   const servers = await api.get('/api/mcp/servers');
   expect(servers.ok(), `mcp servers: ${servers.status()}`).toBeTruthy();
@@ -91,6 +102,7 @@ test.describe('a role-gated MCP server', () => {
     const sam = await open(browser, 'sam');
     const kid = await open(browser, 'kid');
     try {
+      await connectHome(sam.api);
       const adult = await listed(sam.api);
       expect(adult.servers).toContain('"home"');
       expect(adult.tools).toMatch(HOME_TOOL);
@@ -127,6 +139,7 @@ test.describe('a role-gated MCP server', () => {
   test('answers an adult, with the role and user headers', async ({ browser }) => {
     const sam = await open(browser, 'sam');
     try {
+      await connectHome(sam.api);
       const tool = JSON.stringify(await (await sam.api.get('/api/mcp/tools')).json()).match(
         HOME_TOOL,
       )?.[1];
