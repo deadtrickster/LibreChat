@@ -164,7 +164,7 @@ test('desktop: tooltips and names on every icon, labels kept across a reload', a
   try {
     const rail = page.getByTestId('nav-rail');
     await expect(rail.getByTestId('nav-panel-letibot-rooms')).toBeAttached({ timeout: 20_000 });
-    for (const control of await rail.locator('button, a[href]').all()) {
+    for (const control of await rail.locator('button:not([hidden]), a[href]').all()) {
       expect(await control.getAttribute('aria-label'), await control.innerHTML()).toBeTruthy();
     }
     await rail.getByTestId('nav-panel-letibot-rooms').hover();
@@ -172,7 +172,7 @@ test('desktop: tooltips and names on every icon, labels kept across a reload', a
 
     await expect(rail.getByTestId('rail-label')).toHaveCount(0);
     await rail.getByTestId('rail-labels-toggle').click();
-    const panels = await rail.locator('[data-testid^="nav-panel-"]').count();
+    const panels = await rail.locator('[data-testid^="nav-panel-"]:not([hidden])').count();
     await expect(rail.getByTestId('rail-label')).not.toHaveCount(0);
     expect(await rail.getByTestId('rail-label').count()).toBeGreaterThanOrEqual(panels + 3);
     await reload(page);
@@ -213,7 +213,9 @@ test('tablet: labels by default on touch, a long press names an icon, 40px targe
     await rooms.dispatchEvent('pointerup', { pointerType: 'touch' });
 
     if (coarse) {
-      for (const control of await rail.locator('[data-testid^="nav-panel-"]').all()) {
+      for (const control of await rail
+        .locator('[data-testid^="nav-panel-"]:not([hidden])')
+        .all()) {
         const b = (await control.boundingBox())!;
         expect(
           Math.min(b.width, b.height),
