@@ -30,6 +30,7 @@ import { OwnerTextProvider } from './Messages/PrivateText';
 import { TargetContext } from '~/Providers/TargetContext';
 import CollabLive from './Collab/CollabLive';
 import useTarget from '~/hooks/Chat/target';
+import { useLetibotWakeTurns } from '~/hooks/Letibot/useLetibotWakeTurns';
 import { useAddedResponse } from '~/hooks';
 import Presentation from './Presentation';
 import WelcomeBackdrop from './Backdrop';
@@ -117,6 +118,11 @@ function ChatViewPane({
   const fileMap = useFileMapContext();
   const chat = useChatContext();
   const target = useTarget(chat.conversation, chat.setConversation);
+  useLetibotWakeTurns(
+    chat.conversation?.conversationId,
+    chat.conversation?.endpoint,
+    !!chat.isSubmitting,
+  );
   useSharedConversationSettings(chat.conversation);
   const agentsMap = useAgentsMapContext();
   const assistantsMap = useAssistantsMapContext();

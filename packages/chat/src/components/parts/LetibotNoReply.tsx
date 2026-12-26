@@ -20,6 +20,10 @@ export function isSilentLetibotTurn(
   if (isSubmitting || message.unfinished === true) {
     return false;
   }
+  /* A wake turn that holds only its delivery: the session has not answered it, not ended silent. */
+  if (message.metadata?.letibotWake === true) {
+    return false;
+  }
   const replied = (message.content ?? []).some(
     (part) => part != null && (part as { type?: unknown }).type !== 'notice',
   );

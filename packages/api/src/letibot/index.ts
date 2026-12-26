@@ -19,6 +19,7 @@ export * from './phrases';
 export * from './turn';
 export * from './read';
 export * from './recover';
+export * from './wakes';
 export * from './selection';
 export * from './banners';
 export * from './readMarks';
