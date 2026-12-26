@@ -18,9 +18,10 @@ import {
 import type { Session } from './helpers';
 
 /**
- * The notice one component draws, measured on the two kinds of chat. A native provider failure and a
- * remote session's `turn_failed` notice are read by the same eyes, so they are compared as the
- * browser resolves them — the box's attributes and its computed ink — rather than as JSX.
+ * The notice one component draws, measured on the two kinds of chat. A letibot reply that failed
+ * and a remote session's `turn_failed` notice are read by the same eyes, so they are compared as the
+ * browser resolves them, the box's attributes and its computed ink, rather than as JSX. A native
+ * provider failure is the package's error card instead: the column's width, with the error icon.
  */
 
 const MOCK = process.env.E2E_MOCK_URL ?? 'http://localhost:3381';
@@ -112,7 +113,10 @@ async function failedNativeChat(s: Session): Promise<string> {
   return id;
 }
 
-test('a native failure and a remote failed turn are the same box', async ({
+/** head-api's old deadline error: a letibot turn whose stored ending is an error row. */
+const DEADLINE = "no turn end before the stream's deadline";
+
+test('a letibot reply failure and a remote failed turn are the same box', async ({
   browser,
 }, testInfo) => {
   test.setTimeout(180_000);
@@ -120,11 +124,15 @@ test('a native failure and a remote failed turn are the same box', async ({
   await mock.post('/_mock/head/reset');
 
   const alex = await open(browser, 'alex');
-  await failedNativeChat(alex);
-  const native = inlineNotices(alex.page).last();
-  await expect(native).toHaveAttribute('data-level', 'error');
-  await expect(native).toContainText('Cannot reach Dead right now');
-  await shoot(alex.page, testInfo, 'shared-notice-native');
+  await letibotKey(alex);
+  await alex.page.goto(letibotUrl);
+  await expect(alex.page.getByTestId('text-input')).toBeVisible();
+  await send(alex.page, 'e2e-old-deadline measure the header');
+  await alex.page.waitForURL(/\/c\/(?!new)[^/?#]+/, { timeout: 60_000 });
+  const reply = inlineNotices(alex.page).filter({ hasText: DEADLINE }).last();
+  await expect(reply).toBeVisible({ timeout: 60_000 });
+  await expect(reply).toHaveAttribute('data-level', 'error');
+  await shoot(alex.page, testInfo, 'shared-notice-letibot-row');
 
   const sam = await open(browser, 'sam');
   await letibotKey(sam);
@@ -139,7 +147,7 @@ test('a native failure and a remote failed turn are the same box', async ({
   await shoot(sam.page, testInfo, 'shared-notice-remote');
 
   // Two writers, one box: the same element, the same roles, the same ink.
-  expect(await box(remote)).toEqual(await box(native));
+  expect(await box(remote)).toEqual(await box(reply));
 
   // Neither page carries the fork's own notice ids.
   for (const s of [alex, sam]) {
@@ -150,6 +158,33 @@ test('a native failure and a remote failed turn are the same box', async ({
   await expectAlive(sam);
   await close(alex, sam);
   await mock.dispose();
+});
+
+test('a native failure is the error card at the column width, with its icon', async ({
+  browser,
+}, testInfo) => {
+  test.setTimeout(180_000);
+  const alex = await open(browser, 'alex');
+  await failedNativeChat(alex);
+
+  const body = messageBodies(alex.page)
+    .filter({ hasText: /Cannot reach Dead right now/ })
+    .last();
+  const card = body.getByRole('alert').filter({ hasText: /Cannot reach Dead right now/ });
+  await expect(card).toBeVisible();
+  await expect(card.getByTestId('error-icon')).toBeVisible();
+  await expect(body.locator('[data-testid="notice"]')).toHaveCount(0);
+  await shoot(alex.page, testInfo, 'shared-notice-native');
+
+  // The card takes the message column, not the width of its words.
+  const widths = await card.evaluate((node) => {
+    const column = node.closest('[data-message-text]') as HTMLElement;
+    return { card: node.getBoundingClientRect().width, column: column.clientWidth };
+  });
+  expect(widths.card).toBeGreaterThanOrEqual(widths.column - 1);
+
+  await expectAlive(alex);
+  await close(alex);
 });
 
 test('the notice is drawn in both placements on one page, and its fence never shows', async ({
