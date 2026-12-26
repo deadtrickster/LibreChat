@@ -15,6 +15,7 @@ export default function PlaybackRate() {
       id="playback-rate-label"
       label={localize('com_nav_playback_rate')}
       info={localize('com_nav_info_slider_default', { 0: '1' })}
+      /* A finger gets a 40px box up to the tablet width; the track and thumb keep their size. */
       slider={
         <Slider
           value={[value]}
@@ -25,6 +26,7 @@ export default function PlaybackRate() {
           step={0.1}
           disabled={!textToSpeech}
           aria-labelledby="playback-rate-label"
+          className="max-lg:h-10"
         />
       }
     >
@@ -41,7 +43,7 @@ export default function PlaybackRate() {
         max={2}
         aria-labelledby="playback-rate-label"
         variant="option"
-        className="w-12"
+        className="w-12 max-lg:max-h-none max-lg:[&_.rc-input-number-input]:h-10"
       />
     </Row>
   );

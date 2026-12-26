@@ -66,6 +66,7 @@ export default function AutoSendTextSelector() {
           id="auto-send-delay-label"
           label={localize('com_nav_setting_delay')}
           info={localize('com_nav_info_slider_default', { 0: '3 s' })}
+          /* A finger gets a 40px box up to the tablet width; the track and thumb keep their size. */
           slider={
             <Slider
               value={[delayValue]}
@@ -79,6 +80,7 @@ export default function AutoSendTextSelector() {
               step={1}
               disabled={!speechToText}
               aria-labelledby="auto-send-delay-label"
+              className="max-lg:h-10"
             />
           }
         >
@@ -90,7 +92,7 @@ export default function AutoSendTextSelector() {
             max={60}
             aria-labelledby="auto-send-delay-label"
             variant="option"
-            className="w-12"
+            className="w-12 max-lg:max-h-none max-lg:[&_.rc-input-number-input]:h-10"
           />
         </Row>
       )}

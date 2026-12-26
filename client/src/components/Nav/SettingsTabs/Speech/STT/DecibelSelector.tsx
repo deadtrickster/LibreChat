@@ -17,6 +17,7 @@ export default function DecibelSelector() {
       id="decibel-selector-label"
       label={localize('com_nav_db_sensitivity')}
       info={localize('com_nav_info_slider_default', { 0: '-45 dB' })}
+      /* A finger gets a 40px box up to the tablet width; the track and thumb keep their size. */
       slider={
         <Slider
           value={[value]}
@@ -27,6 +28,7 @@ export default function DecibelSelector() {
           step={1}
           disabled={!speechToText}
           aria-labelledby="decibel-selector-label"
+          className="max-lg:h-10"
         />
       }
     >
@@ -43,7 +45,7 @@ export default function DecibelSelector() {
         max={-30}
         aria-labelledby="decibel-selector-label"
         variant="option"
-        className="w-12"
+        className="w-12 max-lg:max-h-none max-lg:[&_.rc-input-number-input]:h-10"
       />
     </Row>
   );
