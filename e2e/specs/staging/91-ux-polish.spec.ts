@@ -596,6 +596,12 @@ test.describe('fixes', () => {
       await expect(page.getByText('Default agent with image generation')).toBeHidden();
       const bottom = await box(composer(page));
       expect(bottom.y + bottom.height).toBeLessThanOrEqual(390);
+      /* The composer starts below the floating header, its draft field beside the bar. */
+      const top = await box(header(page));
+      expect(bottom.y).toBeGreaterThanOrEqual(top.y + top.height);
+      const field = await box(page.getByTestId('text-input'));
+      expect(field.width).toBeGreaterThan(200);
+      expect(field.y).toBeGreaterThanOrEqual(top.y + top.height);
     } finally {
       await ctx.close();
     }

@@ -175,13 +175,14 @@ export default function Landing({ centerFormOnLanding }: { centerFormOnLanding: 
   /** The space above the greeting never gets smaller than the header, which floats over it. The
    *  pane's own trailing spacer balances this one, so with room to spare the greeting and the
    *  composer sit centred. Over the centred composer the greeting overhangs its box by half its
-   *  height, which the space above has to hold too. */
+   *  height, which the space above has to hold too. On a phone on its side the greeting is
+   *  hidden, so the space only has to clear the header. */
   return (
     <>
       {centerFormOnLanding && (
         <div
           aria-hidden="true"
-          className="hidden shrink-0 grow basis-0 sm:block [@media(max-height:500px)]:hidden"
+          className="hidden shrink-0 grow basis-0 sm:block [@media(max-height:500px)]:min-h-[3.25rem]!"
           style={{ minHeight: `calc(3.25rem + ${contentHeight / 2}px)` }}
         />
       )}

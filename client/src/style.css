@@ -1299,13 +1299,16 @@ html[data-input-modality='keyboard'] .animate-popover-top-left {
     [data-testid='composer-surface'][data-focused='false'] > * {
       flex: 1 0 100%;
     }
+    /* Field and bar lead the row, so the status line between them wraps below the pair. */
     [data-testid='composer-surface'][data-focused='false'] > [data-composer-field] {
       flex: 1 1 0%;
       min-width: 0;
+      order: -1;
     }
     [data-testid='composer-surface'][data-focused='false'] > [data-composer-bar] {
       flex: 0 0 auto;
       padding-bottom: 0;
+      order: -1;
     }
     [data-testid='composer-surface'][data-focused='false'] > [data-composer-bar] > :first-child,
     [data-testid='composer-surface'][data-focused='false'] > [data-composer-bar] [role='list'] {
