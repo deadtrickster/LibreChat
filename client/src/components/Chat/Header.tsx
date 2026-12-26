@@ -70,7 +70,7 @@ export const NARROW_HEADER_WIDTH = 380;
 const SELECTOR_WIDTH = {
   /* On a phone the picker keeps room for a whole model name and the title gives way first: a
    * chip cut to its first word named no model at all. */
-  compact: 'shrink-0 max-w-[55%] @xl:max-w-[16rem]',
+  compact: 'shrink-0 min-w-[6.25rem] max-w-[55%] @xl:max-w-[16rem]',
   /* A new chat has no title beside it: the picker takes the row. */
   compactNew: 'min-w-0 flex-1',
   wide: 'max-w-[11rem] @4xl:max-w-[13rem] @5xl:max-w-[16rem] @7xl:max-w-xs',
@@ -314,6 +314,7 @@ function Header({
             isSubmitting={isSubmitting}
             autoOpen={interfaceConfig.sessionRailAutoOpen !== false}
             files={!readOnly}
+            hideWhenIdle={compact}
           />
         )}
         {startupConfig != null && !sessionRail && !isNewChat && parentConversationId == null && (

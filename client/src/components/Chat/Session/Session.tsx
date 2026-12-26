@@ -41,6 +41,7 @@ function Session({
   latestMessageId,
   autoOpen = true,
   files: listFiles = true,
+  hideWhenIdle = false,
 }: {
   conversationId: string;
   agentId?: string | null;
@@ -52,6 +53,9 @@ function Session({
    * historical conversations may carry attachments only in saved messages.
    */
   files?: boolean;
+  /** A phone header leaves the control out while the session holds nothing, so the model chip
+   *  keeps its room; it comes back with the first task. */
+  hideWhenIdle?: boolean;
 }) {
   const localize = useLocalize();
   const slot = useAtomValue(sessionRailSlot);
@@ -136,6 +140,12 @@ function Session({
       ...(failedCount > 0 ? [localize('com_ui_session_label_failed', { 0: failedCount })] : []),
       ...(incomplete ? [localize('com_ui_background_tasks_incomplete')] : []),
     ].join('; ') || title;
+
+  const idle =
+    !open && view.rows.length === 0 && !view.loadFailed && !incomplete && !summoned;
+  if (hideWhenIdle && idle) {
+    return null;
+  }
 
   return (
     <>
