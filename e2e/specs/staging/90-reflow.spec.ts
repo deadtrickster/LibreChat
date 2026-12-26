@@ -2680,6 +2680,50 @@ const FEATURES: Feature[] = [
     layers: (page) => [...chatLayers(page), pinnedNotice(page)],
   },
   {
+    /* A long transcript at its end over a pinned notice: the last turn sits on the stack, with no
+     * blank band between them. Short screens fold the notice into the dock's row. */
+    id: 'notice-pinned-transcript-end',
+    chat: 'navLong',
+    live: true,
+    cards: {},
+    before: (mock) =>
+      seedNotice(mock, {
+        level: 'info',
+        kind: 'provider',
+        text: 'The provider is back: the outage wait ended and the session resumed',
+        sinceMs: 60_000,
+      }),
+    arrange: async (page) => {
+      await expect(pinnedNotice(page)).toBeVisible();
+      const { width, height } = page.viewportSize() ?? { width: 0, height: 0 };
+      if (width < 768 || height <= 500) {
+        return;
+      }
+      const gap = () =>
+        page.evaluate(() => {
+          const end = document.getElementById('messages-end');
+          const scroller = end?.closest('.scrollbar-gutter-stable');
+          const notice = document.querySelector('[data-testid="notice"][data-placement="pinned"]');
+          if (!end || !scroller || !notice) {
+            return null;
+          }
+          const atEnd = scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop <= 1;
+          const band = notice.getBoundingClientRect().top - end.getBoundingClientRect().top;
+          return atEnd ? Math.round(band) : null;
+        });
+      await expect
+        .poll(gap, { message: 'the transcript ends on the stack, scrolled to its end' })
+        .not.toBeNull();
+      const band = (await gap()) ?? -1;
+      expect(band, 'band between the transcript end and the pinned notice').toBeGreaterThanOrEqual(
+        0,
+      );
+      expect(band, 'band between the transcript end and the pinned notice').toBeLessThanOrEqual(8);
+    },
+    surface: pinnedNotice,
+    layers: (page) => [...chatLayers(page), pinnedNotice(page)],
+  },
+  {
     id: 'notice-pinned-error',
     fold: true,
     chat: 'silentTurn',
