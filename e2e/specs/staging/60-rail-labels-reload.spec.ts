@@ -71,14 +71,15 @@ async function shot(page: Page, name: string) {
   }
 }
 
-/** The panels the rail offers once the head has answered (rooms arrive after it does). */
+/** The panels the rail offers once the head has answered (rooms arrive after it does). A panel
+ *  the account menu opens keeps only a hidden shortcut target in the rail. */
 async function railPanels(page: Page): Promise<string[]> {
   await expect(page.getByTestId('nav-panel-letibot-rooms').first()).toBeAttached({
     timeout: 20_000,
   });
   const ids = await page
     .getByTestId('nav-rail')
-    .locator('[data-testid^="nav-panel-"]')
+    .locator('[data-testid^="nav-panel-"]:not([hidden])')
     .evaluateAll((els) =>
       els.map((el) => el.getAttribute('data-testid')!.slice('nav-panel-'.length)),
     );
