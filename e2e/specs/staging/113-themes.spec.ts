@@ -299,7 +299,8 @@ test.describe('look shots', () => {
 
             await s.page.goto('/c/new');
             await expect(s.page.getByTestId('text-input')).toBeVisible();
-            await expect(s.page.getByTestId('letichat-backdrop')).toHaveCount(height > 480 ? 1 : 0);
+            const backdrop = s.page.getByTestId('letichat-backdrop');
+            await (height > 480 ? expect(backdrop).toBeVisible() : expect(backdrop).toBeHidden());
             await noSidewaysScroll(s.page, 'welcome');
             await shot(s.page, look, `welcome-${tag}`);
             expect(await inkContrast(s.page, '[data-testid="text-input"]')).toBeGreaterThanOrEqual(
