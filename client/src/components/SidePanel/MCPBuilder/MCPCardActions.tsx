@@ -94,6 +94,7 @@ export default function MCPCardActions({
                 type="button"
                 variant="row-action"
                 size="icon-xs"
+                className="touch:size-10"
                 aria-label={localize('com_ui_edit')}
                 ref={editButtonRef}
                 onClick={onEditClick}
@@ -114,7 +115,7 @@ export default function MCPCardActions({
                 type="button"
                 variant="row-action"
                 size="icon-xs"
-                className="group/cancel"
+                className="group/cancel touch:size-10"
                 aria-label={localize('com_ui_cancel')}
                 onClick={onCancel}
               >
@@ -204,6 +205,7 @@ export default function MCPCardActions({
                   ref={item.ref}
                   variant="ghost"
                   size="icon-xs"
+                  className="touch:size-10"
                   aria-label={item.label}
                   onClick={item.onClick}
                 >
