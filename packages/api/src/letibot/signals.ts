@@ -399,6 +399,15 @@ function questionKey(item: LetibotAttentionItem): string {
   return `${seat}\u0000${flat(item.body || item.title).toLowerCase()}`;
 }
 
+/** The card, carrying its board twin's full row where the card has only the shortened title. */
+function withRow(card: LetibotAttentionItem, board: LetibotAttentionItem): LetibotAttentionItem {
+  const row = flat(board.title);
+  if (row.length <= flat(str(card.card?.board_row)).length) {
+    return card;
+  }
+  return { ...card, card: { ...(card.card ?? {}), board_row: row } };
+}
+
 /**
  * Each question once. A card beats its board row: the card carries the answer buttons. An older
  * head lists both when the row's words differ from the card's shortened title.
@@ -417,7 +426,9 @@ export function uniqueAttention(items: LetibotAttentionItem[]): LetibotAttention
       at.set(key, out.length);
       out.push(item);
     } else if (out[seen].kind !== 'card' && item.kind === 'card') {
-      out[seen] = item;
+      out[seen] = withRow(item, out[seen]);
+    } else if (out[seen].kind === 'card' && item.kind === 'board') {
+      out[seen] = withRow(out[seen], item);
     }
   }
   return out;
