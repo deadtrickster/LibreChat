@@ -105,6 +105,8 @@ describe('GET /api/agents/v1/files/:file_id/content', () => {
     mongoServer = await MongoMemoryServer.create();
     await mongoose.connect(mongoServer.getUri());
     createModels(mongoose);
+    /** Builds every index up front, so a slow build cannot time out the first request's gate. */
+    await Promise.all(Object.values(mongoose.models).map((model) => model.init()));
     db = require('~/models');
     await db.seedDefaultRoles();
     await allowRemoteAgents();

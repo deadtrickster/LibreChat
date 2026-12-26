@@ -69,12 +69,14 @@ describe('artifact grants', () => {
     mongo = await MongoMemoryServer.create();
     await mongoose.connect(mongo.getUri());
     createModels(mongoose);
+    /** Builds every index up front, so a slow build cannot time out the first request's gate. */
+    await Promise.all(Object.values(mongoose.models).map((model) => model.init()));
     await db.initializeRoles();
     await db.seedDefaultRoles();
     app = express();
     app.use(express.json());
     app.use('/api/permissions', require('./accessPermissions'));
-  });
+  }, 120000);
 
   afterAll(async () => {
     await mongoose.disconnect();
