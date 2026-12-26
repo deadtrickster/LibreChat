@@ -177,7 +177,8 @@ export async function expectAlive(s: Session) {
   await expect(s.page.getByText('Something went wrong', { exact: false })).toHaveCount(0);
 }
 
-/** Make Alex and the other user accepted contacts, through the API; idempotent. */
+/** Make Alex and the other user accepted contacts, through the API; idempotent. A child's side is
+ *  answered by its guardian. */
 export async function befriend(a: Session, b: Session, relation = 'family') {
   const contacts = await (await a.api.get('/api/social/contacts')).json();
   if (Array.isArray(contacts) && contacts.some((c: { userId: string }) => c.userId === b.userId)) {
@@ -196,6 +197,28 @@ export async function befriend(a: Session, b: Session, relation = 'family') {
       data: { accept: true },
     });
     expect(ok.ok()).toBeTruthy();
+    return;
+  }
+  /* A child's role does not answer requests: they reach its guardian, Alex, who answers for it. */
+  const { api: guardian, userId: alexId } = await apiAs('alex');
+  try {
+    const set = await guardian.put(`/api/assistant/family/${b.userId}/guardianship`, {
+      data: { guardians: [alexId], ageBand: 'child8' },
+    });
+    expect(set.ok(), `guardianship ${set.status()}`).toBeTruthy();
+    const listed = await (await guardian.get('/api/social/contacts/requests')).json();
+    const forKid = (listed.incoming ?? []).find(
+      (r: { from: { userId: string }; forKid?: string }) =>
+        r.forKid === b.userId && r.from.userId === a.userId,
+    );
+    if (forKid) {
+      const ok = await guardian.post(`/api/social/contacts/requests/${forKid.requestId}`, {
+        data: { accept: true, forKid: b.userId },
+      });
+      expect(ok.ok()).toBeTruthy();
+    }
+  } finally {
+    await guardian.dispose();
   }
 }
 

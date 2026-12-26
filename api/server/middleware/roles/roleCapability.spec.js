@@ -20,3 +20,17 @@ describe('requireRoleCapability', () => {
     expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ code: 'not_offered' }));
   });
 });
+
+describe('the ADULT role', () => {
+  it.each([RoleCapability.contacts, RoleCapability.projects])('keeps %s', (capability) => {
+    expect(run('ADULT', capability).next).toHaveBeenCalled();
+  });
+
+  it.each(
+    Object.values(RoleCapability).filter(
+      (c) => c !== RoleCapability.contacts && c !== RoleCapability.projects,
+    ),
+  )('is refused %s', (capability) => {
+    expect(run('ADULT', capability).next).not.toHaveBeenCalled();
+  });
+});

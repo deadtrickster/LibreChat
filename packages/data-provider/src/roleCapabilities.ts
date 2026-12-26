@@ -41,10 +41,12 @@ const NONE = new Set<RoleCapability>();
 
 /**
  * Role -> capabilities. A role missing here (USER, KID, any custom role) gets none of them, so a
- * new role starts as safe as a child's account.
+ * new role starts as safe as a child's account. ADULT is a grown-up who is not the operator:
+ * contacts and projects, none of the operator's tools.
  */
 export const ROLE_CAPABILITIES: Readonly<Record<string, ReadonlySet<RoleCapability>>> = {
   [SystemRoles.ADMIN]: ALL,
+  ADULT: new Set([RoleCapability.contacts, RoleCapability.projects]),
 };
 
 export function roleCapabilities(role?: string | null): ReadonlySet<RoleCapability> {

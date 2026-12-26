@@ -126,29 +126,30 @@ test('a native failure and a remote failed turn are the same box', async ({
   await expect(native).toContainText('Cannot reach Dead right now');
   await shoot(alex.page, testInfo, 'shared-notice-native');
 
-  const sam = await open(browser, 'sam');
-  await letibotKey(sam);
-  await startChat(sam, 'e2e-turn-failed: try the provider', {
+  /* A second session of the operator's: letibot chats are the operator's alone. */
+  const second = await open(browser, 'alex');
+  await letibotKey(second);
+  await startChat(second, 'e2e-turn-failed: try the provider', {
     url: letibotUrl,
     until: 'The turn failed before any text came back',
   });
-  const remote = inlineNotices(sam.page).last();
+  const remote = inlineNotices(second.page).last();
   await expect(remote).toHaveAttribute('data-level', 'error');
   await expect(remote).toHaveAttribute('data-kind', 'turn_failed');
   await expect(remote).toContainText('The turn failed: the provider refused the request');
-  await shoot(sam.page, testInfo, 'shared-notice-remote');
+  await shoot(second.page, testInfo, 'shared-notice-remote');
 
   // Two writers, one box: the same element, the same roles, the same ink.
   expect(await box(remote)).toEqual(await box(native));
 
   // Neither page carries the fork's own notice ids.
-  for (const s of [alex, sam]) {
+  for (const s of [alex, second]) {
     await expect(s.page.locator('[data-testid^="letibot-notice"]')).toHaveCount(0);
   }
 
   await expectAlive(alex);
-  await expectAlive(sam);
-  await close(alex, sam);
+  await expectAlive(second);
+  await close(alex, second);
   await mock.dispose();
 });
 
@@ -159,20 +160,20 @@ test('the notice is drawn in both placements on one page, and its fence never sh
   const mock = await pwRequest.newContext({ baseURL: MOCK });
   await mock.post('/_mock/head/reset');
 
-  const sam = await open(browser, 'sam');
-  await letibotKey(sam);
-  await startChat(sam, 'only a notice e2e-notice-only', { url: letibotUrl, until: '' });
+  const second = await open(browser, 'alex');
+  await letibotKey(second);
+  await startChat(second, 'only a notice e2e-notice-only', { url: letibotUrl, until: '' });
 
   // Where it arrived: one line in the turn. Where it still stands: the banner over the composer.
-  const inline = inlineNotices(sam.page).last();
-  const pinned = pinnedNotice(sam.page);
+  const inline = inlineNotices(second.page).last();
+  const pinned = pinnedNotice(second.page);
   await expect(inline).toHaveAttribute('data-kind', 'context');
   await expect(pinned).toHaveCount(1);
   await expect(pinned).toHaveAttribute('data-level', 'warn');
   await expect(pinned).toHaveAttribute('role', 'status');
   await expect(pinned).toHaveAttribute('aria-live', 'polite');
-  await expect(sam.page.locator('[data-testid="notice"]')).toHaveCount(2);
-  await shoot(sam.page, testInfo, 'shared-notice-placements');
+  await expect(second.page.locator('[data-testid="notice"]')).toHaveCount(2);
+  await shoot(second.page, testInfo, 'shared-notice-placements');
 
   // The two placements differ in what they say about themselves and agree on the sentence.
   const inlineBox = await box(inline);
@@ -180,19 +181,19 @@ test('the notice is drawn in both placements on one page, and its fence never sh
   expect(inlineBox.placement).toBe('inline');
   expect(pinnedBox.placement).toBe('pinned');
   expect(pinnedBox.level).toBe(inlineBox.level);
-  for (const one of await inlineNotices(sam.page).all()) {
+  for (const one of await inlineNotices(second.page).all()) {
     await expect(one).toContainText('The context window is nearly full.');
   }
   await expect(pinned).toContainText('The context window is nearly full.');
 
   // The fence is the wire format, not prose: nothing of it reaches the reader.
   for (const forbidden of ['letibot-notice', '"version"', '"since_ms"']) {
-    await expect(messageBodies(sam.page).filter({ hasText: forbidden })).toHaveCount(0);
+    await expect(messageBodies(second.page).filter({ hasText: forbidden })).toHaveCount(0);
   }
-  await expect(sam.page.locator('[data-testid^="letibot-notice"]')).toHaveCount(0);
+  await expect(second.page.locator('[data-testid^="letibot-notice"]')).toHaveCount(0);
 
-  await expectAlive(sam);
-  await close(sam);
+  await expectAlive(second);
+  await close(second);
   await mock.dispose();
 });
 
@@ -209,9 +210,9 @@ test('a pinned sentence longer than the banner is cut, and the cut leaves its co
   const mock = await pwRequest.newContext({ baseURL: MOCK });
   await mock.post('/_mock/head/reset');
 
-  const sam = await open(browser, 'sam');
-  await letibotKey(sam);
-  await startChat(sam, 'a notice too long e2e-resumed', {
+  const second = await open(browser, 'alex');
+  await letibotKey(second);
+  await startChat(second, 'a notice too long e2e-resumed', {
     url: letibotUrl,
     until: 'Back under the limit',
   });
@@ -230,10 +231,10 @@ test('a pinned sentence longer than the banner is cut, and the cut leaves its co
       },
     },
   });
-  await sam.page.setViewportSize({ width: 390, height: 844 });
-  await sam.page.reload();
+  await second.page.setViewportSize({ width: 390, height: 844 });
+  await second.page.reload();
 
-  const banner = pinnedNotice(sam.page);
+  const banner = pinnedNotice(second.page);
   await expect(banner).toBeVisible();
   await expect(banner).toHaveAttribute('data-level', 'error');
   const sentence = banner.getByTestId('notice-body').locator('span').first();
@@ -241,7 +242,7 @@ test('a pinned sentence longer than the banner is cut, and the cut leaves its co
   const dismiss = banner.getByTestId('notice-action-dismiss');
   await expect(retry).toBeVisible();
   await expect(dismiss).toBeVisible();
-  await shoot(sam.page, testInfo, 'shared-notice-pinned-cut-390');
+  await shoot(second.page, testInfo, 'shared-notice-pinned-cut-390');
 
   // The sentence wraps to two lines and is cut by its own box after them rather than running
   // past it, and it keeps a real width.
@@ -289,7 +290,7 @@ test('a pinned sentence longer than the banner is cut, and the cut leaves its co
     );
   }
 
-  await expectAlive(sam);
-  await close(sam);
+  await expectAlive(second);
+  await close(second);
   await mock.dispose();
 });

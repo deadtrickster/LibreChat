@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Seed a running staging stack: users Alex (admin), Sam, Kid and Pip (role KID), public agents,
-# model specs.
+# Seed a running staging stack: users Alex (admin), Sam (role ADULT), Kid and Pip (role KID),
+# public agents, model specs.
 set -euo pipefail
 
 # shellcheck source=e2e/staging/lib.sh
@@ -28,14 +28,18 @@ create_user pip@e2e.test Pip pip
 
 docker exec "$MONGO" mongosh --quiet LibreChat --eval \
 	'db.users.updateOne({email: "alex@e2e.test"}, {$set: {role: "ADMIN"}}).modifiedCount' >/dev/null
-# A child's role: the user role's permissions under another name.
+# A child's role and an adult's: the user role's permissions under other names. The role table
+# decides what each may do beyond them.
 docker exec "$MONGO" mongosh --quiet LibreChat --eval '
-	const user = db.roles.findOne({name: "USER"});
-	if (user && !db.roles.findOne({name: "KID"})) {
-		delete user._id;
-		db.roles.insertOne(Object.assign(user, {name: "KID"}));
+	for (const name of ["KID", "ADULT"]) {
+		const user = db.roles.findOne({name: "USER"});
+		if (user && !db.roles.findOne({name})) {
+			delete user._id;
+			db.roles.insertOne(Object.assign(user, {name}));
+		}
 	}
-	db.users.updateOne({email: "pip@e2e.test"}, {$set: {role: "KID"}});' >/dev/null
+	db.users.updateOne({email: "pip@e2e.test"}, {$set: {role: "KID"}});
+	db.users.updateOne({email: "sam@e2e.test"}, {$set: {role: "ADULT"}});' >/dev/null
 
 # A letibot chat stored the way rc-31 stored it, for the read path that maps old fences.
 "$STAGING_DIR/seed-old-letibot.sh"

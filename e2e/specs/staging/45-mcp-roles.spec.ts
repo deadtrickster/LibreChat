@@ -5,38 +5,13 @@ import { MOCK_URL, apiAs, close, open, startChat } from './helpers';
 /**
  * A server whose `roles` leaves a role out (`home`: ADMIN and ADULT) is absent for that role from
  * every list the client builds on, and the server refuses it a call the client was never offered.
- * Sam is ADULT for this spec and USER again after it; Kid stays USER.
+ * Sam is seeded ADULT; Kid stays USER. A server that names no roles is the admin's alone.
  */
 
 const HOME_TOOL = /"(fan_status_mcp_home)"/;
 
 async function adminApi(): Promise<APIRequestContext> {
   return (await apiAs('alex')).api;
-}
-
-async function joinRole(admin: APIRequestContext, role: string, userId: string) {
-  const res = await admin.post(`/api/admin/roles/${role}/members`, { data: { userId } });
-  expect(res.ok(), `add ${userId} to ${role}: ${res.status()} ${await res.text()}`).toBeTruthy();
-}
-
-/** Leaving a custom role puts the user back in USER. */
-async function leaveRole(admin: APIRequestContext, role: string, userId: string) {
-  const res = await admin.delete(`/api/admin/roles/${role}/members/${userId}`);
-  expect(res.ok(), `remove ${userId} from ${role}: ${res.status()}`).toBeTruthy();
-}
-
-/** ADULT with USER's permissions, so the role differs from USER only by the servers it sees. */
-async function ensureAdultRole(admin: APIRequestContext) {
-  if ((await admin.get('/api/admin/roles/ADULT')).ok()) {
-    return;
-  }
-  const user = await admin.get('/api/admin/roles/USER');
-  expect(user.ok(), `read USER: ${user.status()}`).toBeTruthy();
-  const { role } = (await user.json()) as { role: { permissions: object } };
-  const res = await admin.post('/api/admin/roles', {
-    data: { name: 'ADULT', description: 'Adults', permissions: role.permissions },
-  });
-  expect(res.ok(), `create ADULT: ${res.status()} ${await res.text()}`).toBeTruthy();
 }
 
 async function listed(api: APIRequestContext): Promise<{ servers: string; tools: string }> {
@@ -98,17 +73,17 @@ test.describe('a role-gated MCP server', () => {
   let admin: APIRequestContext;
   let samId: string;
 
+  /* The seed makes Sam ADULT, a copy of USER's permissions under its own name. */
   test.beforeAll(async () => {
     admin = await adminApi();
-    await ensureAdultRole(admin);
     const sam = await apiAs('sam');
     samId = sam.userId;
+    const me = await (await sam.api.get('/api/user')).json();
+    expect(me.role, 'Sam is seeded ADULT').toBe('ADULT');
     await sam.api.dispose();
-    await joinRole(admin, 'ADULT', samId);
   });
 
   test.afterAll(async () => {
-    await leaveRole(admin, 'ADULT', samId);
     await admin.dispose();
   });
 
@@ -119,22 +94,31 @@ test.describe('a role-gated MCP server', () => {
       const adult = await listed(sam.api);
       expect(adult.servers).toContain('"home"');
       expect(adult.tools).toMatch(HOME_TOOL);
+      /* A server that names no roles is the admin's alone, for an adult as for a kid. */
+      expect(adult.servers).not.toContain('"cad"');
 
       const child = await listed(kid.api);
-      expect(child.servers).toContain('"cad"');
+      expect(child.servers).not.toContain('"cad"');
       expect(child.servers).not.toContain('"home"');
       expect(child.tools).not.toMatch(/_mcp_home/);
 
-      const adultPanel = await panelServers(sam.page);
-      expect(
-        adultPanel.some((n) => n.startsWith('Home')),
-        adultPanel.join(' | '),
-      ).toBe(true);
-      const kidPanel = await panelServers(kid.page);
-      expect(
-        kidPanel.some((n) => n.startsWith('Home')),
-        kidPanel.join(' | '),
-      ).toBe(false);
+      const admin2 = await listed(admin);
+      expect(admin2.servers).toContain('"cad"');
+
+      /* The MCP panel is the admin's: neither role is offered it. */
+      for (const page of [sam.page, kid.page]) {
+        await expect(page.getByRole('button', { name: 'MCP Settings' })).toHaveCount(0);
+      }
+      const adminSession = await open(browser, 'alex');
+      try {
+        const adminPanel = await panelServers(adminSession.page);
+        expect(
+          adminPanel.some((n) => n.startsWith('Home')),
+          adminPanel.join(' | '),
+        ).toBe(true);
+      } finally {
+        await close(adminSession);
+      }
     } finally {
       await close(sam, kid);
     }
