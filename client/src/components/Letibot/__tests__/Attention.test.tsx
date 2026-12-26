@@ -218,6 +218,92 @@ test('the morning digest is pinned on top until it is unpinned', async () => {
   );
 });
 
+test('the digest shows each question once with its own buttons, repeats counted, DMs as a count', async () => {
+  const board = item({
+    kind: 'board',
+    id: 'board:cc:1',
+    title: 'Pick the port — the staging arango needs one before the gate',
+    body: 'which port for staging?',
+    answer: 'seat',
+    seat: 'cc@box',
+    seat_id: 'box/cc-1',
+    options: ['8531', '8529'],
+  });
+  answer([CARD, board, item()], {
+    id: 'd2',
+    title: 'Morning digest: 2 waiting, 1 finished',
+    text: '(plain)',
+    created: NOW,
+    sections: {
+      waiting: [
+        {
+          id: 'card:q-7',
+          kind: 'card',
+          question: 'write out.txt',
+          source: 'fix',
+          context: '',
+          since_ms: NOW - 60_000,
+          options: [],
+        },
+        {
+          id: 'board:cc:1',
+          kind: 'board',
+          question: 'which port for staging?',
+          source: 'cc@box',
+          context: 'Pick the port — the staging arango needs one before the gate',
+          since_ms: 0,
+          options: ['8531', '8529'],
+        },
+        {
+          id: 'card:gone',
+          kind: 'card',
+          question: 'settled overnight?',
+          source: 'fix',
+          context: '',
+          since_ms: 0,
+          options: [],
+        },
+      ],
+      failed: [],
+      done: [{ text: 'letibot-artifacts finished', count: 4, detail: '' }],
+      decisions: [],
+      also: [],
+      messages: { dm: 33, peers: ['letibot@box'], rooms: [{ room: 'host', count: 2 }] },
+    },
+  });
+  mockPost.mockResolvedValue({ answered: true });
+  renderPanel();
+  const digest = await screen.findByTestId('letibot-attention-digest');
+  const rows = await within(digest).findAllByTestId('letibot-digest-waiting');
+  expect(rows).toHaveLength(3);
+  expect(rows[0]).toHaveTextContent('write out.txt');
+  expect(within(rows[0]).getAllByTestId('letibot-attention-choice')).toHaveLength(2);
+  expect(rows[2]).toHaveAttribute('data-live', 'false');
+  expect(within(rows[2]).getByTestId('letibot-digest-settled')).toBeInTheDocument();
+  expect(within(digest).getByTestId('letibot-digest-done')).toHaveTextContent(
+    'letibot-artifacts finishedx4',
+  );
+  expect(within(digest).getByTestId('letibot-digest-dms')).toHaveTextContent(
+    '33 direct messages from letibot@box',
+  );
+  expect(digest).toHaveTextContent('2 mentions in host');
+  /* Only what the digest does not already show is listed under it. */
+  const listed = screen.getAllByTestId('letibot-attention-item');
+  expect(listed.map((row) => row.getAttribute('data-id'))).toEqual(['blocker:host:9']);
+
+  fireEvent.click(within(rows[1]).getAllByTestId('letibot-attention-choice')[1]);
+  await waitFor(() =>
+    expect(mockPost).toHaveBeenCalledWith(
+      expect.stringContaining('/api/letibot/seats/box%2Fcc-1/todos/answer'),
+      expect.objectContaining({
+        content: 'Pick the port — the staging arango needs one before the gate',
+        question: 'which port for staging?',
+        choice: 2,
+      }),
+    ),
+  );
+});
+
 test('an older head says it has no list', async () => {
   mockGet.mockRejectedValue({
     response: { status: 404, data: { error: { code: 'no_attention', message: 'no list' } } },

@@ -26,12 +26,36 @@ export type LetibotAttentionItem = {
   card?: Record<string, unknown>;
 };
 
+/** One question the digest kept: the question first, who asks, and the row it sits on. */
+export type LetibotDigestWaiting = {
+  id: string;
+  kind: string;
+  question: string;
+  source: string;
+  context: string;
+  since_ms: number;
+  options: string[];
+};
+
+export type LetibotDigestLine = { text: string; count: number; detail: string };
+
+export type LetibotDigestSections = {
+  waiting: LetibotDigestWaiting[];
+  failed: LetibotDigestLine[];
+  done: LetibotDigestLine[];
+  decisions: LetibotDigestLine[];
+  also: LetibotDigestLine[];
+  messages: { dm: number; peers: string[]; rooms: Array<{ room: string; count: number }> };
+};
+
 export type LetibotDigest = {
   id: string;
   title: string;
   text: string;
   created: number;
   counts?: Record<string, number>;
+  /** Absent on a digest written before sections were kept: the card then draws `text`. */
+  sections?: LetibotDigestSections | null;
 };
 
 export type LetibotAttentionResponse = {

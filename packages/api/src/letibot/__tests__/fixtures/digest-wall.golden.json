@@ -1,0 +1,113 @@
+{
+ "waiting": [
+  {
+   "id": "card:seat-ask:box1/cc-2e4a9c1b-8f3d-4a11-9b2c-0123456789ab:0",
+   "kind": "card",
+   "question": "Stack 11 landed long ago; needs the operator awake to type a dummy word into a secret card (morning).",
+   "source": "letibot@box1",
+   "context": "Secret-card e2e probe",
+   "since_ms": 1798678400000,
+   "options": []
+  },
+  {
+   "id": "card:seat-ask:box1/cc-2e4a9c1b-8f3d-4a11-9b2c-0123456789ab:1",
+   "kind": "card",
+   "question": "Operator chose 'install, dry run first'; forge A already installed and running; forge B seeded (dry run 01:3x, 9 backlog items marked seen). Append forge B to the schedule now, or wait for a second dry run?",
+   "source": "letibot@box1",
+   "context": "Review intake schedules (forge A + forge B)",
+   "since_ms": 1798678400000,
+   "options": [
+    "append now",
+    "second dry run"
+   ]
+  },
+  {
+   "id": "card:seat-ask:box1/cc-2e4a9c1b-8f3d-4a11-9b2c-0123456789ab:2",
+   "kind": "card",
+   "question": "After the security fix deploys, non-owner accounts reach no session unless their token line lists `sessions=...`. Does any non-owner account need a session today?",
+   "source": "letibot@box1",
+   "context": "Morning question for the operator (security M1): after deploy, a NON-owner head-api token reaches no",
+   "since_ms": 1798678400000,
+   "options": [
+    "no",
+    "yes, list them"
+   ]
+  },
+  {
+   "id": "card:seat-ask:box1/cc-2e4a9c1b-8f3d-4a11-9b2c-0123456789ab:3",
+   "kind": "card",
+   "question": "-34d leftovers (US-37..93, voice US-46/109, phone story): still wanted after -34e..-34j, or archive?",
+   "source": "letibot@box1",
+   "context": "-34d later: rooms/boards/sessions leftovers US-37 38 40 41 42 63 64 83-91 93 (after -34c assembled);",
+   "since_ms": 1798674800000,
+   "options": [
+    "still wanted",
+    "archive"
+   ]
+  },
+  {
+   "id": "blocker:host:7",
+   "kind": "blocker",
+   "question": "Which port does the staging arango listen on?",
+   "source": "db-fuzz@box2 in host",
+   "context": "",
+   "since_ms": 1798692800000,
+   "options": []
+  }
+ ],
+ "failed": [
+  {
+   "text": "fuzz stopped",
+   "count": 1,
+   "detail": ""
+  }
+ ],
+ "done": [
+  {
+   "text": "letibot-artifacts finished",
+   "count": 4,
+   "detail": ""
+  },
+  {
+   "text": "gate finished",
+   "count": 1,
+   "detail": ""
+  }
+ ],
+ "decisions": [
+  {
+   "text": "cc@main in host: ship the rooms fix as a hotfix rc",
+   "count": 1,
+   "detail": ""
+  }
+ ],
+ "also": [
+  {
+   "text": "letibot-artifacts",
+   "count": 2,
+   "detail": "the model server for deepseek41 at 127.0.0.1:8090 is not answering; waiting for it to come back, for up to 1h00m before giving up on this turn."
+  }
+ ],
+ "messages": {
+  "dm": 33,
+  "peers": [
+   "cc@mac",
+   "letibot@box1"
+  ],
+  "rooms": [
+   {
+    "room": "host",
+    "count": 2
+   }
+  ]
+ },
+ "title": "Morning digest: 5 waiting, 1 failed, 2 finished, 1 decided",
+ "text": "**Waiting on you (5)**\n- Stack 11 landed long ago; needs the operator awake to type a dummy word into a secret card (morning). - letibot@box1 (6h)\n- Operator chose 'install, dry run first'; forge A already installed and running; forge B seeded (dry run 01:3x, 9 backlog items marked seen). Append forge B to the schedule now, or wait for a second dry run? - letibot@box1 (6h)\n- After the security fix deploys, non-owner accounts reach no session unless their token line lists `sessions=...`. Does any non-owner account need a session today? - letibot@box1 (6h)\n- -34d leftovers (US-37..93, voice US-46/109, phone story): still wanted after -34e..-34j, or archive? - letibot@box1 (7h)\n- Which port does the staging arango listen on? - db-fuzz@box2 in host (2h)\n\n**Failed (1)**\n- fuzz stopped\n\n**Finished (2)**\n- letibot-artifacts finished x4\n- gate finished\n\n**Decisions (1)**\n- cc@main in host: ship the rooms fix as a hotfix rc\n\n**Also (3)**\n- letibot-artifacts x2 - the model server for deepseek41 at 127.0.0.1:8090 is not answering; waiting for it to come back, for up to 1h00m before giving up on this turn.\n- 33 direct messages from cc@mac, letibot@box1, in the DM pane\n- 2 mentions in host",
+ "counts": {
+  "waiting": 5,
+  "done": 2,
+  "failed": 1,
+  "decisions": 1,
+  "other": 3
+ }
+}
