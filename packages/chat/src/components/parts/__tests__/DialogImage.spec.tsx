@@ -430,3 +430,32 @@ describe('DialogImage scroll lock, pan/zoom, details, and error fallback', () =>
     expect(outerClose).not.toHaveBeenCalled();
   });
 });
+
+describe('DialogImage surface', () => {
+  it('draws the media scrim and no dialog frame when asked', () => {
+    render(
+      <DialogImage
+        isOpen
+        onOpenChange={jest.fn()}
+        src="/media.png"
+        downloadImage={jest.fn()}
+        surface="media"
+      />,
+    );
+
+    const dialog = screen.getByRole('dialog');
+    expect(dialog.className).not.toContain('bg-surface-dialog');
+    const overlay = document.querySelector('.bg-surface-media-overlay\\/90');
+    expect(overlay).not.toBeNull();
+    expect(overlay?.className).not.toContain('bg-scrim');
+    expect(screen.getByRole('button', { name: 'Close' }).className).toContain('text-text-on-media');
+  });
+
+  it('keeps the dialog frame by default', () => {
+    render(
+      <DialogImage isOpen onOpenChange={jest.fn()} src="/media.png" downloadImage={jest.fn()} />,
+    );
+
+    expect(screen.getByRole('dialog').className).toContain('bg-surface-dialog');
+  });
+});
