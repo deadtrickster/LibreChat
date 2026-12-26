@@ -77,6 +77,8 @@ const {
   resolveSpecUserToggle,
   resolveSpecSkillsEnabled,
   resolveAllowedStatefulCodeEnvironments,
+  roleCan,
+  RoleCapability,
 } = require('librechat-data-provider');
 const {
   createToolEndCallback,
@@ -1972,6 +1974,10 @@ const initializeClientWithProvider = async ({
     name: primaryConfig.endpoint,
     letibotPairing: endpointConfig?.letibotPairing,
   });
+  /* The picker never offers it to such a role; a hand-made request is refused the same way. */
+  if (letibot && !roleCan(req.user?.role, RoleCapability.letibot)) {
+    throw new Error('This model is not available for this account');
+  }
 
   /** History priming uses the user's full ACL-accessible skill set (not
    *  per-agent scoped) because prior turns may reference skills no longer

@@ -94,7 +94,7 @@ beforeEach(async () => {
   mockNotify.mockReset();
   mockNotify.mockResolvedValue({ sent: 1, removed: 0, failed: 0 });
   global.fetch = fetchMock;
-  mockUser = { id: USER, username: 'alex_q', name: 'Alex', role: 'USER' };
+  mockUser = { id: USER, username: 'alex_q', name: 'Alex', role: 'ADMIN' };
   mockAppConfig = {
     endpoints: {
       custom: [{ name: ENDPOINT, apiKey: 'server', baseURL: HEAD, models: { default: ['x'] } }],

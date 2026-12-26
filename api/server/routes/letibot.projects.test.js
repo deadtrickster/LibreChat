@@ -114,7 +114,7 @@ beforeEach(async () => {
     username: 'alex_q',
     name: 'Alex',
     email: 'alex@example.com',
-    role: 'USER',
+    role: 'ADMIN',
   };
   mockAppConfig = {
     endpoints: {

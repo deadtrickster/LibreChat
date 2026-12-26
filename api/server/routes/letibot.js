@@ -101,6 +101,8 @@ const {
   LETIBOT_CARD_RESOLVED,
 } = require('@librechat/api');
 const {
+  roleCan,
+  RoleCapability,
   extractEnvVariable,
   cardFromLetibotHeadCard,
   isCardContentPart,
@@ -108,7 +110,22 @@ const {
 } = require('librechat-data-provider');
 const { logger } = require('@librechat/data-schemas');
 const requireJwtAuth = require('~/server/middleware/requireJwtAuth');
-const configMiddleware = require('~/server/middleware/config/app');
+const appConfigMiddleware = require('~/server/middleware/config/app');
+
+/**
+ * Every head-facing route is the operator's: a role without the letibot capability is refused
+ * before any head call, whatever key the account holds.
+ */
+function requireLetibotRole(req, res, next) {
+  if (req.user == null) {
+    return res.status(401).end();
+  }
+  if (roleCan(req.user.role, RoleCapability.letibot)) {
+    return next();
+  }
+  return res.status(403).json({ error: { code: 'not_offered', message: 'Not available' } });
+}
+const configMiddleware = [requireLetibotRole, appConfigMiddleware];
 const {
   updateUserKey,
   getUserKeyValues,
@@ -664,8 +681,9 @@ router.post('/cards/secret', requireJwtAuth, configMiddleware, async (req, res) 
  * Open cards across every conversation this user owns, for the sidebar badge and island: a
  * letibot session's open cards from head-api, and a native chat's paused ask or approval.
  */
-router.get('/cards/open', requireJwtAuth, configMiddleware, async (req, res) => {
-  const names = letibotEndpoints(req.config);
+/* Open to every role: a native chat's paused ask or approval is the person's own. */
+router.get('/cards/open', requireJwtAuth, appConfigMiddleware, async (req, res) => {
+  const names = roleCan(req.user?.role, RoleCapability.letibot) ? letibotEndpoints(req.config) : [];
   const summary =
     names.length === 0
       ? { total: 0, conversations: [] }
@@ -1084,7 +1102,7 @@ router.post('/sessions/:id/wake', requireJwtAuth, configMiddleware, async (req, 
  * The user's own chat with one session, newest first, or null when there is none yet. A read only:
  * the panel opens this chat, and starts a new one when there is none.
  */
-router.get('/sessions/:id/conversation', requireJwtAuth, async (req, res) => {
+router.get('/sessions/:id/conversation', requireJwtAuth, requireLetibotRole, async (req, res) => {
   const endpoint = typeof req.query.endpoint === 'string' ? req.query.endpoint.trim() : '';
   const model = typeof req.query.model === 'string' ? req.query.model.trim() : '';
   const sessionId = typeof req.params.id === 'string' ? req.params.id.trim() : '';

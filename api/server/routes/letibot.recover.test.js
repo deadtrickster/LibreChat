@@ -83,7 +83,13 @@ beforeEach(async () => {
   await mongoose.connection.dropDatabase();
   fetchMock.mockReset();
   global.fetch = fetchMock;
-  mockUser = { id: USER, username: 'alex_q', name: 'Alex', email: 'alex@example.com' };
+  mockUser = {
+    role: 'ADMIN',
+    id: USER,
+    username: 'alex_q',
+    name: 'Alex',
+    email: 'alex@example.com',
+  };
   mockAppConfig = {
     endpoints: {
       custom: [{ name: ENDPOINT, apiKey: 'server', baseURL: HEAD, models: { default: ['x'] } }],

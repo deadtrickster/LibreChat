@@ -92,7 +92,7 @@ beforeEach(async () => {
     username: 'alex_q',
     name: 'Alex',
     email: 'alex@example.com',
-    role: 'USER',
+    role: 'ADMIN',
   };
   mockWriteFormat = undefined;
   mockAppConfig = {
@@ -173,7 +173,7 @@ describe('/api/letibot/pair/start', () => {
   });
 
   test('sanitizes the account hint to the characters head-api accepts', async () => {
-    mockUser = { id: USER, username: 'al/ex 😀@home', name: 'Alex' };
+    mockUser = { role: 'ADMIN', id: USER, username: 'al/ex 😀@home', name: 'Alex' };
     await started();
     expect(calledBody(0).account_hint).toBe('alex@home');
   });
@@ -319,7 +319,7 @@ describe('/api/letibot/pair/poll', () => {
 
   test('a pairId of another user, or none at all, is 404', async () => {
     const { pairId } = await started();
-    mockUser = { id: new mongoose.Types.ObjectId().toString(), username: 'mallory' };
+    mockUser = { role: 'ADMIN', id: new mongoose.Types.ObjectId().toString(), username: 'mallory' };
     const other = await poll(pairId).expect(404);
     expect(other.body.error).toMatch(/unknown pairing/);
     await poll(undefined).expect(404);

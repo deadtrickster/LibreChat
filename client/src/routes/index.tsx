@@ -13,6 +13,8 @@ import { AuthContextProvider } from '~/hooks/AuthContext';
 import { ToolLabelTitlesProvider } from '~/Providers/ToolLabelTitlesContext';
 import { ToolPhraseProvider } from '~/Providers/ToolPhraseContext';
 import { importWithRecovery } from '~/lib/assets/lazy';
+import { RoleCapability } from 'librechat-data-provider';
+import RoleRoute from '~/components/Roles/RoleRoute';
 import RouteErrorBoundary from './RouteErrorBoundary';
 import ChannelLinkRoute from './ChannelLinkRoute';
 import StartupLayout from './Layouts/Startup';
@@ -261,8 +263,13 @@ export const router = createBrowserRouter(
                   lazy: loadInsightsView,
                 },
                 {
-                  path: 'mindmap',
-                  lazy: loadMindMapView,
+                  element: <RoleRoute capability={RoleCapability.mindMap} />,
+                  children: [
+                    {
+                      path: 'mindmap',
+                      lazy: loadMindMapView,
+                    },
+                  ],
                 },
                 {
                   path: 'library',
@@ -281,8 +288,13 @@ export const router = createBrowserRouter(
                   lazy: loadSkillsView,
                 },
                 {
-                  path: 'boards',
-                  lazy: loadBoardsPage,
+                  element: <RoleRoute capability={RoleCapability.letibot} />,
+                  children: [
+                    {
+                      path: 'boards',
+                      lazy: loadBoardsPage,
+                    },
+                  ],
                 },
                 {
                   path: 'projects',

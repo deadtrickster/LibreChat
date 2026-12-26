@@ -144,3 +144,36 @@ describe('an administrator asking for the models', () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 });
+
+describe('the letibot endpoint by role', () => {
+  const withLetibot = {
+    ...endpointsConfig,
+    letibot: { baseURL: 'http://head/v1', userProvide: true, models: [] },
+    Paired: { baseURL: 'http://head2/v1', letibotPairing: true, models: [] },
+  };
+
+  it.each(['USER', 'KID'])('is not offered to %s, whatever key it holds', async (role) => {
+    getEndpointsConfig.mockResolvedValue(withLetibot);
+    const res = await request(app)
+      .get('/api/endpoints')
+      .set('x-test-user', 'kid')
+      .set('x-test-role', role)
+      .expect(200);
+    expect(Object.keys(JSON.parse(res.text)).sort()).toEqual(['Broke', 'Healthy']);
+  });
+
+  it('stays in the admin picker', async () => {
+    getEndpointsConfig.mockResolvedValue(withLetibot);
+    const res = await request(app)
+      .get('/api/endpoints')
+      .set('x-test-user', 'alex')
+      .set('x-test-role', 'ADMIN')
+      .expect(200);
+    expect(Object.keys(JSON.parse(res.text)).sort()).toEqual([
+      'Broke',
+      'Healthy',
+      'Paired',
+      'letibot',
+    ]);
+  });
+});

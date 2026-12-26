@@ -30,7 +30,7 @@ function load() {
 }
 
 beforeEach(() => {
-  mockUser = { id: 'user-1' };
+  mockUser = { role: 'ADMIN', id: 'user-1' };
   fetchMock.mockReset();
   global.fetch = fetchMock;
   delete process.env.LETIBOT_PHRASE_MODEL_URL;
