@@ -108,6 +108,9 @@ ANDROID_APK_DIR=/app/android
 CAD_MCP_URL=http://cadmcp:8080
 CAD_MCP_TOKEN=staging-cad
 LIBRARY_URL=http://mock:8000
+# letichat looks: other specs hold USER accounts to the admin stock look, so here only role KID
+# gets a kid look by role. The family-rule default is unit-tested.
+LETICHAT_ROLE_THEMES=USER=default,KID=bananas
 LIBRARY_TOKEN=e2e-library
 EOF
 # Extra api settings for one run (e.g. a real segmenter for the smart wand), appended as given.
