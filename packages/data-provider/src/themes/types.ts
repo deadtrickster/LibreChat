@@ -249,6 +249,8 @@ export interface IThemeRGB {
   'rgb-series-6'?: string;
   'rgb-series-7'?: string;
   'rgb-series-8'?: string;
+  /** The kind and sender of a note in a reply, a light accent beside its muted text. */
+  'rgb-note-kind'?: string;
   /**
    * The prompt category icons, one role per series slot they were drawn in. Each follows its
    * `rgb-series-N` when a theme omits it, so a theme can quiet the icons without moving the
@@ -450,6 +452,7 @@ export interface IThemeVariables {
   '--series-6': string;
   '--series-7': string;
   '--series-8': string;
+  '--note-kind': string;
   '--category-icon-1': string;
   '--category-icon-2': string;
   '--category-icon-4': string;
@@ -624,6 +627,7 @@ export interface IThemeColors {
   'table-header-text'?: string;
   'table-header-fill'?: string;
   'series-8'?: string;
+  'note-kind'?: string;
   'category-icon-1'?: string;
   'category-icon-2'?: string;
   'category-icon-4'?: string;

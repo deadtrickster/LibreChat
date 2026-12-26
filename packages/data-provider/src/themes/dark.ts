@@ -204,6 +204,7 @@ export const darkTheme: IThemeRGB = {
   'rgb-series-6': '171 104 254', // #ab68fe (violet)
   'rgb-series-7': '80 167 49', // #50a731 (green)
   'rgb-series-8': '120 130 190', // #8082be (indigo)
+  'rgb-note-kind': '134 197 202', // #86c5ca
   'rgb-category-icon-1': '9 140 238', // #098cee (matching series-1)
   'rgb-category-icon-2': '217 87 35', // #d95723 (matching series-2)
   'rgb-category-icon-4': '200 133 12', // #c8850c (matching series-4)

@@ -387,6 +387,8 @@ const STYLESHEET_ROLE_REASON =
   'Click UI has no scrollbar, secondary button fill or toast edge; the theme keeps the stock role';
 const STATUS_REASON =
   "The stock status hues, kept in step with the default theme so success, info, warning and error read as normal feedback colors instead of Click UI's neon tints";
+const NOTE_KIND_REASON =
+  'Click UI has no accent for a note in a reply; the theme keeps the stock role';
 const STROKE_INK_REASON =
   'Click UI avatars draw no edge ink of their own; the theme keeps the stock ring tint';
 
@@ -397,6 +399,7 @@ const STYLESHEET_ROLES: Partial<Record<keyof IThemeRGB, string>> = {
   'rgb-button-neutral-hover': STYLESHEET_ROLE_REASON,
   'rgb-toast-edge': STYLESHEET_ROLE_REASON,
   'rgb-stroke-ink': STROKE_INK_REASON,
+  'rgb-note-kind': NOTE_KIND_REASON,
 };
 
 const unsourcedColors: Record<ThemeMode, Partial<Record<keyof IThemeRGB, string>>> = {

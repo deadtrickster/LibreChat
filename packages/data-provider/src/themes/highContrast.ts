@@ -227,6 +227,7 @@ export const highContrastLightTheme: IThemeRGB = {
   'rgb-series-6': '77 26 153', // #4d1a99
   'rgb-series-7': '15 92 15', // #0f5c0f
   'rgb-series-8': '0 0 0', // #000000 (neutral text stop)
+  'rgb-note-kind': '0 82 79', // #00524f
   'rgb-category-icon-1': '11 79 160', // #0b4fa0 (matching series-1)
   'rgb-category-icon-2': '143 59 0', // #8f3b00 (matching series-2)
   'rgb-category-icon-4': '92 74 0', // #5c4a00 (matching series-4)
@@ -445,6 +446,7 @@ export const highContrastDarkTheme: IThemeRGB = {
   'rgb-series-6': '200 163 255', // #c8a3ff
   'rgb-series-7': '140 230 140', // #8ce68c
   'rgb-series-8': '255 255 255', // #ffffff (neutral text stop)
+  'rgb-note-kind': '92 230 219', // #5ce6db
   'rgb-category-icon-1': '107 184 255', // #6bb8ff (matching series-1)
   'rgb-category-icon-2': '255 179 102', // #ffb366 (matching series-2)
   'rgb-category-icon-4': '255 224 102', // #ffe066 (matching series-4)

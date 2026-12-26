@@ -172,6 +172,7 @@ export const themeColorTokens = Object.freeze([
   'rgb-series-6',
   'rgb-series-7',
   'rgb-series-8',
+  'rgb-note-kind',
   'rgb-category-icon-1',
   'rgb-category-icon-2',
   'rgb-category-icon-4',
