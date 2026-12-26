@@ -28,6 +28,7 @@ import {
   reconcileThemeCache,
 } from './themeCache';
 import { getThemeFromEnv } from '~/utils/getThemeFromEnv';
+import { useLetichatDecor, useLetichatTheme } from '~/letichat/themes';
 import { useGetStartupConfig } from '~/data-provider';
 import { bundledThemes } from './bootVersion';
 import store from '~/store';
@@ -263,6 +264,11 @@ export default function DeploymentTheme({ children }: { children: React.ReactNod
       });
   const configTheme = decision.theme;
   const themeDefinition = useMemo(() => resolveDeploymentTheme(configTheme), [configTheme]);
+  /** letichat: the user's look, or their role's, outranks interface.theme; a route override both. */
+  const look = useLetichatTheme(override ? undefined : owner);
+  const appliedLook = override ? undefined : look;
+  useLetichatDecor(appliedLook);
+  const appliedDefinition = appliedLook?.definition ?? themeDefinition;
 
   /** Storage is an external system, so the cache follows the decision after the commit. */
   const cacheAction = decision.cache;
@@ -289,14 +295,14 @@ export default function DeploymentTheme({ children }: { children: React.ReactNod
    */
   const deploymentThemeApplied = useRef(false);
   const [persistenceReleased, setPersistenceReleased] = useState(false);
-  if (themeDefinition) {
+  if (appliedDefinition) {
     deploymentThemeApplied.current = true;
   }
-  const withdrawn = !themeDefinition && deploymentThemeApplied.current;
+  const withdrawn = !appliedDefinition && deploymentThemeApplied.current;
   useEffect(() => {
     setPersistenceReleased(withdrawn);
   }, [withdrawn]);
-  const persistenceOff = Boolean(themeDefinition) || (withdrawn && !persistenceReleased);
+  const persistenceOff = Boolean(appliedDefinition) || (withdrawn && !persistenceReleased);
 
   /**
    * Clearing the prop would leave the provider on the LibreChat palette, so a
@@ -310,7 +316,7 @@ export default function DeploymentTheme({ children }: { children: React.ReactNod
 
   const props: Omit<ComponentProps<typeof ThemeProvider>, 'children'> = {
     ...(envTheme && { initialTheme: 'system', themeRGB: envTheme }),
-    ...(themeDefinition && { themeDefinition }),
+    ...(appliedDefinition && { themeDefinition: appliedDefinition }),
     ...(storedTheme && 'definition' in storedTheme && { themeDefinition: storedTheme.definition }),
     ...(storedTheme &&
       'legacyColors' in storedTheme && {

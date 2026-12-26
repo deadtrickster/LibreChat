@@ -1,0 +1,17 @@
+/*
+ * The header's lower edge for a letichat look. The header is upstream markup with no slot for
+ * decoration and no token can draw a pattern, so this one rule paints it from the outside.
+ * It sits in the header's bottom padding, under no text.
+ */
+html[data-theme^='letichat-'] [data-testid='chat-header']::after {
+  content: '';
+  position: absolute;
+  inset-inline: 0;
+  bottom: 0;
+  height: 6px;
+  background-image: var(--letichat-strip, none);
+  background-repeat: repeat-x;
+  background-size: auto 6px;
+  opacity: 0.85;
+  pointer-events: none;
+}

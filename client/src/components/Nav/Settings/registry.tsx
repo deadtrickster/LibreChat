@@ -76,6 +76,7 @@ import About from '../SettingsTabs/About/About';
 import ApiKeys from '../SettingsTabs/ApiKeys';
 import ChatsPageSize from './ChatsPageSize';
 import MemoryToggle from './MemoryToggle';
+import { ThemePicker } from '~/letichat/themes';
 import { TTSEndpoints } from '~/common';
 import store from '~/store';
 
@@ -98,6 +99,14 @@ export const registry: SettingEntry[] = [
       'accessibility',
     ],
     Component: ThemeSetting,
+  },
+  {
+    id: 'letichatLook',
+    tab: GENERAL,
+    section: 'appearance',
+    labelKey: 'com_nav_letichat_look',
+    keywords: ['theme', 'look', 'colours', 'colors', 'kids', 'bananas', 'dinos', 'race cars'],
+    Component: ThemePicker,
   },
   {
     id: 'language',
