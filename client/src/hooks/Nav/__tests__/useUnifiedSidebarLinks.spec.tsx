@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { renderHook, act } from '@testing-library/react';
+import { renderHook } from '@testing-library/react';
 import { MemoryRouter, useLocation } from 'react-router-dom';
 import type { ReactNode } from 'react';
 import useUnifiedSidebarLinks from '../useUnifiedSidebarLinks';
@@ -84,23 +84,17 @@ describe('Artifacts sidebar link', () => {
     mockPresentation = 'panel';
   });
 
-  it.each(['panel', 'workspace'] as const)('opens the library as a page from the %s', (kind) => {
-    mockCanUse = true;
-    mockCanUseLibrary = true;
-    mockPresentation = kind;
-    const { result } = render();
-    /* Our artifacts gallery sits beside Chats, so links are found by id. */
-    const link = result.current.links.find((entry) => entry.id === 'artifacts')!;
-    expect(link).toMatchObject({ id: 'artifacts', title: 'com_ui_exhibits' });
-    expect(link.Component).toBeUndefined();
-    act(() => link.onClick?.());
-    expect(result.current.location.pathname).toBe('/workspace/artifacts');
-  });
-
-  it('is not there without access', () => {
-    const { result } = render();
-    expect(result.current.links.map(({ id }) => id)).not.toContain('artifacts');
-  });
+  it.each(['panel', 'workspace'] as const)(
+    'is the artifacts gallery alone in the %s, without the library page entry',
+    (kind) => {
+      mockCanUse = true;
+      mockCanUseLibrary = true;
+      mockPresentation = kind;
+      const ids = render().result.current.links.map(({ id }) => id);
+      expect(ids).toContain('artifacts-gallery');
+      expect(ids).not.toContain('artifacts');
+    },
+  );
 });
 
 describe('Projects sidebar link', () => {

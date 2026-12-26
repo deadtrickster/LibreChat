@@ -435,9 +435,9 @@ export const MENU_PANELS = new Set<string>([
   'personas',
 ]);
 
-/** Entries with a letibot counterpart in the rail: `letibot-projects` for `projects`. Their pages
- *  stay routable. */
-export const HIDDEN_ENTRIES = new Set<string>(['projects']);
+/** Entries with a letibot counterpart in the rail: `letibot-projects` for `projects`, the
+ *  artifacts gallery for the `artifacts` library page. Their pages stay routable. */
+export const HIDDEN_ENTRIES = new Set<string>(['projects', 'artifacts']);
 
 /** The panel a push opens: `?panel=letibot-attention` selects the list, opens the sidebar, and goes. */
 export const ATTENTION_PANEL_PARAM = 'letibot-attention';
