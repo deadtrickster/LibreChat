@@ -5,7 +5,7 @@
    "kind": "card",
    "question": "Stack 11 landed long ago; needs the operator awake to type a dummy word into a secret card (morning).",
    "source": "letibot@box1",
-   "context": "Secret-card e2e probe",
+   "context": "Secret-card e2e probe — after stack 11: an allow-all top-level session runs the secret probe, the operator types one fresh dummy word, compare the sha prefix. Only then mark it done.",
    "since_ms": 1798678400000,
    "options": []
   },
@@ -14,7 +14,7 @@
    "kind": "card",
    "question": "Operator chose 'install, dry run first'; forge A already installed and running; forge B seeded (dry run 01:3x, 9 backlog items marked seen). Append forge B to the schedule now, or wait for a second dry run?",
    "source": "letibot@box1",
-   "context": "Review intake schedules (forge A + forge B)",
+   "context": "Review intake schedules (forge A + forge B) — install after the VM work lands and the operator OKs; forge B's first run would queue 5 PRs + 3 issues (backlog cap)",
    "since_ms": 1798678400000,
    "options": [
     "append now",
@@ -26,7 +26,7 @@
    "kind": "card",
    "question": "After the security fix deploys, non-owner accounts reach no session unless their token line lists `sessions=...`. Does any non-owner account need a session today?",
    "source": "letibot@box1",
-   "context": "Morning question for the operator (security M1): after deploy, a NON-owner head-api token reaches no",
+   "context": "Morning question for the operator (security M1): after deploy, a NON-owner head-api token reaches no session unless its line lists sessions",
    "since_ms": 1798678400000,
    "options": [
     "no",
@@ -38,7 +38,7 @@
    "kind": "card",
    "question": "-34d leftovers (US-37..93, voice US-46/109, phone story): still wanted after -34e..-34j, or archive?",
    "source": "letibot@box1",
-   "context": "-34d later: rooms/boards/sessions leftovers US-37 38 40 41 42 63 64 83-91 93 (after -34c assembled);",
+   "context": "-34d later: rooms/boards/sessions leftovers US-37 38 40 41 42 63 64 83-91 93 (after -34c assembled); voice US-46 109 with assistant branch; rerun the phone story",
    "since_ms": 1798674800000,
    "options": [
     "still wanted",
