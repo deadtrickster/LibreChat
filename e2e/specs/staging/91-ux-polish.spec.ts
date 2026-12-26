@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import type { Browser, BrowserContext, Locator, Page } from '@playwright/test';
-import { apiAs, close, openMenuPanel, PASSWORD, startChat, USERS } from './helpers';
+import { apiAs, close, openMenuPanel, PASSWORD, pickerRow, startChat, USERS } from './helpers';
 import type { Session } from './helpers';
 import { checkReflow, shoot } from './reflow';
 
@@ -201,12 +201,22 @@ async function myFilesWithRows(page: Page) {
   await expect(page.getByRole('dialog').getByText('design-notes.txt')).toBeVisible();
 }
 
+/** Archived chats open from the Data section of the settings. */
+const archived = (page: Page) => page.getByRole('dialog', { name: 'Archived chats' });
+
 async function archivedDialog(page: Page) {
-  await accountMenu(page);
-  await page.getByRole('menuitem', { name: 'Archived chats' }).click();
-  const dialog = page.getByRole('dialog');
+  await page.goto('/c/new?settings=data');
+  await page.getByRole('button', { name: 'Archived chats' }).click();
+  const dialog = archived(page);
   await expect(dialog).toBeVisible();
   await expect(dialog.getByRole('button', { name: 'Name', exact: true })).toBeVisible();
+  await settle(page);
+}
+
+/** Saved memories live in the settings' Memories section. */
+async function memoriesSettings(page: Page) {
+  await page.goto('/c/new?settings=memories');
+  await expect(page.getByRole('button', { name: 'Create Memory' })).toBeVisible();
   await settle(page);
 }
 
@@ -326,10 +336,10 @@ const ROWS: Row[] = [
     id: 'model-menu',
     arrange: async (page) => {
       await page.getByTestId('model-selector-button').click();
-      await expect(page.getByRole('option').first()).toBeVisible();
+      await expect(pickerRow(page).first()).toBeVisible();
       await settle(page);
     },
-    surface: (p) => p.getByRole('menu').or(p.getByRole('listbox')).first(),
+    surface: (p) => p.getByRole('tree').or(p.getByRole('listbox')).first(),
     allowEllipsis: (p) => [p.getByText('selected', { exact: true })],
     focus: false,
   },
@@ -398,8 +408,9 @@ const ROWS: Row[] = [
   },
   {
     id: 'panel-memories',
-    arrange: (page) => openPanel(page, 'memories', 'Memories'),
-    surface: (p) => p.getByRole('region', { name: 'Memories' }),
+    arrange: memoriesSettings,
+    surface: (p) => p.getByTestId('settings-dialog'),
+    focus: false,
   },
   {
     id: 'panel-bookmarks',
@@ -408,7 +419,7 @@ const ROWS: Row[] = [
   },
   {
     id: 'panel-mcp',
-    arrange: (page) => openPanel(page, 'mcp-builder', 'MCP Settings'),
+    arrange: (page) => openPanel(page, 'mcp-builder', 'MCP Servers'),
     surface: (p) => p.getByRole('region', { name: 'MCP Servers' }),
   },
   {
@@ -432,7 +443,7 @@ const ROWS: Row[] = [
   {
     id: 'archived-chats',
     arrange: archivedDialog,
-    surface: (p) => p.getByRole('dialog'),
+    surface: archived,
     focus: false,
   },
   {
@@ -667,7 +678,7 @@ test.describe('fixes, round two', () => {
         await page.keyboard.press('Escape');
         await page.goto('/c/new');
         await page.getByTestId('model-selector-button').click();
-        const option = page.getByRole('option').first();
+        const option = pickerRow(page).first();
         await expect(option).toBeVisible();
         await settle(page);
         if (touch) {
@@ -708,13 +719,14 @@ test.describe('fixes, round two', () => {
     try {
       for (const [id, label, name] of [
         ['prompts', 'Prompts', 'Create Prompt'],
-        ['memories', 'Memories', 'Create Memory'],
         ['bookmarks', 'Bookmarks', 'New Bookmark'],
       ]) {
         await page.goto('/c/new');
         await openPanel(page, id, label);
         await atLeast40(page.getByRole('button', { name }).first(), name);
       }
+      await memoriesSettings(page);
+      await atLeast40(page.getByRole('button', { name: 'Create Memory' }), 'Create Memory');
     } finally {
       await ctx.close();
     }
@@ -893,28 +905,52 @@ test.describe('fixes, round three', () => {
   const tall40 = async (l: Locator, name: string) => {
     expect((await box(l)).height, `${name} height`).toBeGreaterThanOrEqual(40);
   };
+  /** A compact switch takes taps on an invisible ::before layer around its track. */
+  const hitBox = async (l: Locator) => {
+    const b = await box(l);
+    const layer = await l.evaluate((el) => {
+      const s = getComputedStyle(el, '::before');
+      return s.content === 'none' || s.position !== 'absolute'
+        ? { width: 0, height: 0 }
+        : { width: parseFloat(s.width) || 0, height: parseFloat(s.height) || 0 };
+    });
+    return { width: Math.max(b.width, layer.width), height: Math.max(b.height, layer.height) };
+  };
 
   test('side panel filters and toggles are 40px on a phone and compact with a mouse', async ({
     browser,
   }) => {
-    const panels = [
+    const panels: {
+      id: string;
+      label: string;
+      input: string;
+      toggle?: (page: Page) => Locator;
+      admin: boolean;
+      open?: (page: Page) => Promise<void>;
+    }[] = [
       {
         id: 'prompts',
         label: 'Prompts',
         input: '#prompts-filter',
-        toggle: 'Send prompts on select',
+        toggle: (p) => p.getByRole('switch', { name: 'Auto-send' }),
         admin: true,
       },
       {
         id: 'memories',
         label: 'Memories',
         input: '#memory-search',
-        toggle: 'Use memory',
         admin: true,
+        open: memoriesSettings,
       },
       { id: 'bookmarks', label: 'Bookmarks', input: '#bookmarks-filter', admin: false },
-      { id: 'mcp-builder', label: 'MCP Settings', input: '#mcp-filter', admin: true },
-      { id: 'skills', label: 'Skills', input: '#skills-filter', toggle: 'My Skills', admin: true },
+      { id: 'mcp-builder', label: 'MCP Servers', input: '#mcp-filter', admin: true },
+      {
+        id: 'skills',
+        label: 'Skills',
+        input: '#skills-filter',
+        toggle: (p) => p.getByRole('button', { name: 'My Skills' }),
+        admin: true,
+      },
     ];
     for (const [width, height, touch] of [
       [390, 844, true],
@@ -923,8 +959,12 @@ test.describe('fixes, round three', () => {
       const { ctx, page } = await loggedIn(browser, width, height, 'light');
       try {
         for (const panel of panels) {
-          await page.goto('/c/new');
-          await openPanel(page, panel.id, panel.label);
+          if (panel.open) {
+            await panel.open(page);
+          } else {
+            await page.goto('/c/new');
+            await openPanel(page, panel.id, panel.label);
+          }
           const input = page.locator(panel.input);
           await expect(input).toBeVisible();
           const inputBox = await box(input);
@@ -934,18 +974,13 @@ test.describe('fixes, round three', () => {
             expect(inputBox.height, `${panel.label} filter with a mouse`).toBeLessThan(40);
           }
           if (panel.toggle) {
-            const toggle = page
-              .getByRole('button', { name: panel.toggle })
-              .filter({ visible: true })
-              .first();
+            const toggle = panel.toggle(page).filter({ visible: true }).first();
             await expect(toggle).toBeVisible();
-            const toggleBox = await box(toggle);
+            const toggleBox = await hitBox(toggle);
             if (touch) {
-              expect(toggleBox.height, `${panel.label} ${panel.toggle}`).toBeGreaterThanOrEqual(40);
+              expect(toggleBox.height, `${panel.label} toggle`).toBeGreaterThanOrEqual(40);
             } else {
-              expect(toggleBox.height, `${panel.label} ${panel.toggle} with a mouse`).toBeLessThan(
-                40,
-              );
+              expect(toggleBox.height, `${panel.label} toggle with a mouse`).toBeLessThan(40);
             }
           }
           if (panel.id === 'prompts') {
@@ -1082,9 +1117,7 @@ test.describe('fixes, round three', () => {
       const { ctx, page } = await loggedIn(browser, width, height, 'light');
       try {
         await archivedDialog(page);
-        const nameHeader = page
-          .getByRole('dialog')
-          .getByRole('button', { name: 'Name', exact: true });
+        const nameHeader = archived(page).getByRole('button', { name: 'Name', exact: true });
         if (touch) {
           await atLeast40(nameHeader, 'archived Name header');
         } else {
