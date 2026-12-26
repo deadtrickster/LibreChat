@@ -1,5 +1,6 @@
 import { createElement } from 'react';
 import { atom } from 'jotai';
+import { RecoilRoot } from 'recoil';
 import { MemoryRouter } from 'react-router-dom';
 import { fireEvent, render } from '@testing-library/react';
 import type { ReactNode } from 'react';
@@ -75,9 +76,13 @@ jest.mock('../Sidebar', () => ({
 const mountOpenDrawer = () =>
   render(
     createElement(
-      MemoryRouter,
+      RecoilRoot,
       null,
-      createElement(UnifiedSidebar, { isSliding: false, switchToHistory: true }),
+      createElement(
+        MemoryRouter,
+        null,
+        createElement(UnifiedSidebar, { isSliding: false, switchToHistory: true }),
+      ),
     ),
   );
 

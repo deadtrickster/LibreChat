@@ -121,7 +121,7 @@ async function showSidebar(page: Page, target: Locator) {
   const sidebar = page.getByRole('complementary', { name: 'Control Panel' });
   const box = await sidebar.boundingBox();
   if (box != null && box.width < 120) {
-    await sidebar.getByTestId('nav-panel-conversations').click();
+    await page.getByTestId('nav-rail').getByTestId('nav-panel-conversations').click();
     await expect.poll(async () => (await sidebar.boundingBox())?.width ?? 0).toBeGreaterThan(120);
   }
 }

@@ -1139,11 +1139,11 @@ const isDrawerWidth = (page: Page) => (page.viewportSize()?.width ?? 1280) <= 76
 const railLabelsSurface = (page: Page) =>
   isDrawerWidth(page)
     ? page.locator('[role="menu"]').filter({ has: page.locator('[id="nav-panel-conversations"]') })
-    : page.getByRole('complementary', { name: 'Control Panel' });
+    : page.getByTestId('nav-rail');
 
-/** Labels on; on a phone, the switcher's menu open in the drawer. */
+/** Labels on, as a touch screen starts; on a phone, the switcher's menu open in the drawer. */
 async function arrangeRailLabels(page: Page) {
-  await page.evaluate(() => localStorage.setItem('sidebarLabels', JSON.stringify('labels')));
+  await page.evaluate(() => localStorage.setItem('railLabels', 'true'));
   await page.reload();
   await expect(page.getByTestId('text-input')).toBeVisible({ timeout: 30_000 });
   if (isDrawerWidth(page)) {
@@ -1157,8 +1157,8 @@ async function arrangeRailLabels(page: Page) {
     await page.waitForTimeout(400);
     return;
   }
-  const rail = page.getByRole('complementary', { name: 'Control Panel' });
-  await expect(rail.locator('[data-sidebar-labels="true"]')).toBeVisible();
+  const rail = page.getByTestId('nav-rail');
+  await expect(rail).toHaveAttribute('data-labelled', '');
   await expect(rail.getByTestId('nav-panel-letibot-rooms')).toBeVisible({ timeout: 15_000 });
   await page.mouse.move(page.viewportSize()!.width - 1, page.viewportSize()!.height - 1);
 }
@@ -1219,7 +1219,7 @@ async function arrangeChatsProjects(page: Page) {
     /* A short landscape screen starts with the panel folded behind the chat while Chats stays
        the pressed panel, so the sidebar's width decides, not aria-pressed. */
     const sidebar = page.getByRole('complementary', { name: 'Control Panel' });
-    const chats = sidebar.getByTestId('nav-panel-conversations');
+    const chats = page.getByTestId('nav-rail').getByTestId('nav-panel-conversations');
     await expect(page.getByTestId('sidebar-letibot-project').first()).toBeAttached({
       timeout: 15_000,
     });
@@ -2827,7 +2827,7 @@ const FEATURES: Feature[] = [
     ],
   },
   {
-    // The rail with a word beside every icon where the rail is drawn; below the drawer breakpoint
+    // The rail with a word under every icon where the rail is drawn; below the drawer breakpoint
     // the same names are the panel switcher's entries.
     id: 'rail-labels',
     chat: 'elsewhere',

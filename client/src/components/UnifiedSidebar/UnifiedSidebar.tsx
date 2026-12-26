@@ -32,6 +32,7 @@ import { ChatFormProvider, ActivePanelProvider, useActivePanel } from '~/Provide
 import { activePanelAtom } from '~/Providers/ActivePanelContext';
 import SidebarIcon from '~/components/UnifiedSidebar/icons/Icon';
 import { createResizeMeasure, resizeTarget } from './resize';
+import { RAIL_LABELLED_WIDTH } from './RailLabel';
 import useSidebarState from '~/hooks/Nav/useSidebarState';
 import usePanelRestore from '~/hooks/Nav/usePanelRestore';
 import SidePanelNav from '~/components/SidePanel/Nav';
@@ -145,7 +146,13 @@ function UnifiedSidebar({
   const canResize =
     !isInsightsRoute && !isMarketplaceRoute && !isWorkspacePath && presentation !== 'workspace';
   const panelExpanded = expanded && canResize;
-  const railWidth = showLabels ? LABELED_WIDTH : COLLAPSED_WIDTH;
+  /** Our words under the icons widen the icon rail; upstream's labels beside them win. */
+  const railLabels = useRecoilValue(store.railLabels);
+  const railWidth = showLabels
+    ? LABELED_WIDTH
+    : railLabels
+      ? RAIL_LABELLED_WIDTH
+      : COLLAPSED_WIDTH;
   /** Stored widths describe the compact layout, so switching labels preserves panel space. */
   const labelWidth = railWidth - COLLAPSED_WIDTH;
 

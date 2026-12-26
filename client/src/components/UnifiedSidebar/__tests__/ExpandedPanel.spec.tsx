@@ -589,3 +589,93 @@ describe('ExpandedPanel', () => {
     });
   });
 });
+
+describe('ExpandedPanel: our icon rail additions', () => {
+  beforeAll(() => {
+    if (typeof window.PointerEvent === 'undefined') {
+      class TestPointerEvent extends MouseEvent {
+        pointerType: string;
+        constructor(type: string, init: PointerEventInit = {}) {
+          super(type, init);
+          this.pointerType = init.pointerType ?? '';
+        }
+      }
+      Object.defineProperty(window, 'PointerEvent', { configurable: true, value: TestPointerEvent });
+    }
+  });
+  beforeEach(() => {
+    jest.clearAllMocks();
+    localStorage.clear();
+    harness = createBalanceTestHarness({ jotaiStore: getDefaultStore() });
+  });
+  afterEach(() => {
+    cleanup();
+    harness.client.clear();
+    jest.useRealTimers();
+  });
+
+  it('is the nav-rail', () => {
+    renderPanel();
+    expect(screen.getByTestId('nav-rail')).toHaveAttribute('data-sidebar-labels', 'false');
+  });
+
+  it('puts a word under every icon once the labels toggle is on', () => {
+    renderPanel();
+    expect(screen.queryAllByTestId('rail-label')).toHaveLength(0);
+    const toggle = screen.getByTestId('rail-labels-toggle');
+    expect(toggle).toHaveAttribute('aria-pressed', 'false');
+    fireEvent.click(toggle);
+    expect(screen.getByTestId('nav-rail')).toHaveAttribute('data-labelled');
+    const words = screen.getAllByTestId('rail-label').map((el) => el.textContent);
+    expect(words).toEqual(
+      expect.arrayContaining(['com_ui_new_chat', 'com_ui_chats', 'com_ui_prompts']),
+    );
+    expect(screen.getByRole('button', { name: 'com_ui_prompts' })).toBeInTheDocument();
+  });
+
+  it('has no words under icons or toggle beside upstream labels', () => {
+    localStorage.setItem('railLabels', 'true');
+    renderPanel({ showLabels: true });
+    expect(screen.queryByTestId('rail-labels-toggle')).toBeNull();
+    expect(screen.queryAllByTestId('rail-label')).toHaveLength(0);
+    expect(screen.getByTestId('nav-rail')).not.toHaveAttribute('data-labelled');
+  });
+
+  it('names an icon on a long press and does not open its panel', () => {
+    jest.useFakeTimers();
+    renderPanel();
+    const prompts = screen.getByRole('button', { name: 'com_ui_prompts' });
+    fireEvent.pointerDown(prompts, { pointerType: 'touch', clientX: 10, clientY: 10 });
+    act(() => {
+      jest.advanceTimersByTime(LONG_PRESS_MS + 10);
+    });
+    expect(screen.getByTestId('rail-label-peek')).toHaveTextContent('com_ui_prompts');
+    fireEvent.pointerUp(prompts, { pointerType: 'touch' });
+    fireEvent.click(prompts);
+    expect(getDefaultStore().get(activePanelAtom)).toBe(DEFAULT_PANEL);
+  });
+
+  it('treats a short tap as a tap', () => {
+    jest.useFakeTimers();
+    renderPanel();
+    const prompts = screen.getByRole('button', { name: 'com_ui_prompts' });
+    fireEvent.pointerDown(prompts, { pointerType: 'touch', clientX: 10, clientY: 10 });
+    act(() => {
+      jest.advanceTimersByTime(100);
+    });
+    fireEvent.pointerUp(prompts, { pointerType: 'touch' });
+    fireEvent.click(prompts);
+    expect(screen.queryByTestId('rail-label-peek')).toBeNull();
+    expect(getDefaultStore().get(activePanelAtom)).toBe('prompts');
+  });
+
+  it('fades the entries above the foot while the list holds more below', () => {
+    const spies = [
+      jest.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(900),
+      jest.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(500),
+    ];
+    renderPanel();
+    expect(screen.getByTestId('rail-foot')).toHaveAttribute('data-more', 'true');
+    spies.forEach((spy) => spy.mockRestore());
+  });
+});

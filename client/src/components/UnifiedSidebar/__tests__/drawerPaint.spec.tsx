@@ -4,6 +4,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { render, fireEvent, act } from '@testing-library/react';
 import type { PointerEvent as ReactPointerEvent, ReactNode, RefObject } from 'react';
 import { COLLAPSED_WIDTH, DRAWER_UNPAINTED, LABELED_WIDTH, MOBILE_DRAWER_ID } from '../constants';
+import { RAIL_LABELLED_WIDTH } from '../RailLabel';
 import UnifiedSidebar from '../UnifiedSidebar';
 
 /**
@@ -162,9 +163,11 @@ describe('desktop navigation labels sizing', () => {
   it('adds label space without overwriting the stored panel width', () => {
     localStorage.setItem('side:width', '380');
     const sidebar = (showLabels: boolean) => (
-      <MemoryRouter>
+      <RecoilRoot>
+        <MemoryRouter>
         <UnifiedSidebar switchToHistory showLabels={showLabels} />
       </MemoryRouter>
+        </RecoilRoot>
     );
     const { container, rerender } = render(sidebar(false));
     const aside = container.querySelector('aside');
@@ -186,9 +189,11 @@ describe('desktop navigation labels sizing', () => {
   it('keeps labels available when the content panel is collapsed', () => {
     mockSidebarState.expanded = false;
     const { container } = render(
-      <MemoryRouter>
+      <RecoilRoot>
+        <MemoryRouter>
         <UnifiedSidebar switchToHistory showLabels />
-      </MemoryRouter>,
+      </MemoryRouter>
+        </RecoilRoot>,
     );
     expect(container.querySelector('aside')).toHaveStyle({ width: '14rem' });
     expect(mockDesktopSidebar).toHaveBeenLastCalledWith(
@@ -203,9 +208,11 @@ describe('desktop navigation labels sizing', () => {
   it('does not change the mobile drawer when labels are enabled', () => {
     mockSidebarState.isSmallScreen = true;
     const { container } = render(
-      <MemoryRouter>
+      <RecoilRoot>
+        <MemoryRouter>
         <UnifiedSidebar switchToHistory showLabels />
-      </MemoryRouter>,
+      </MemoryRouter>
+        </RecoilRoot>,
     );
     expect(container.querySelector('aside')).toBeNull();
     expect(document.getElementById(MOBILE_DRAWER_ID)).toBeInTheDocument();
@@ -237,9 +244,11 @@ describe('desktop imperative drag resize, instant keyboard toggle, and focus han
 
   it('updates aside width and aria-valuenow imperatively during drag and commits once on pointerup', () => {
     const { container, getByRole } = render(
-      <MemoryRouter>
+      <RecoilRoot>
+        <MemoryRouter>
         <UnifiedSidebar switchToHistory />
-      </MemoryRouter>,
+      </MemoryRouter>
+        </RecoilRoot>,
     );
     const aside = container.querySelector('aside') as HTMLElement;
     const separator = getByRole('separator', { name: 'Resize sidebar' });
@@ -282,9 +291,11 @@ describe('desktop imperative drag resize, instant keyboard toggle, and focus han
 
   it('reverts draft width and cleans up userSelect on pointercancel or window blur', () => {
     const { container, getByRole } = render(
-      <MemoryRouter>
+      <RecoilRoot>
+        <MemoryRouter>
         <UnifiedSidebar switchToHistory />
-      </MemoryRouter>,
+      </MemoryRouter>
+        </RecoilRoot>,
     );
     const aside = container.querySelector('aside') as HTMLElement;
     const separator = getByRole('separator', { name: 'Resize sidebar' });
@@ -325,9 +336,11 @@ describe('desktop imperative drag resize, instant keyboard toggle, and focus han
 
   it('preserves the collapsed rail width when the sidebar collapses mid-drag', () => {
     const { container, getByRole, rerender } = render(
-      <MemoryRouter>
+      <RecoilRoot>
+        <MemoryRouter>
         <UnifiedSidebar switchToHistory isSliding={false} />
-      </MemoryRouter>,
+      </MemoryRouter>
+        </RecoilRoot>,
     );
     const aside = container.querySelector('aside') as HTMLElement;
     const separator = getByRole('separator', { name: 'Resize sidebar' });
@@ -347,9 +360,11 @@ describe('desktop imperative drag resize, instant keyboard toggle, and focus han
     // Collapsing mid-drag cancels the resize and keeps the collapsed rail width (52px = 3.25rem)
     mockSidebarState.expanded = false;
     rerender(
-      <MemoryRouter>
+      <RecoilRoot>
+        <MemoryRouter>
         <UnifiedSidebar switchToHistory isSliding={true} />
-      </MemoryRouter>,
+      </MemoryRouter>
+        </RecoilRoot>,
     );
 
     expect(document.body.style.userSelect).toBe('');
@@ -366,9 +381,11 @@ describe('desktop imperative drag resize, instant keyboard toggle, and focus han
     });
     getDefaultStore().set(mockDesktopToggleInstantAtom, true);
     const { container, rerender, getByTestId } = render(
-      <MemoryRouter>
+      <RecoilRoot>
+        <MemoryRouter>
         <UnifiedSidebar switchToHistory />
-      </MemoryRouter>,
+      </MemoryRouter>
+        </RecoilRoot>,
     );
     const aside = container.querySelector('aside') as HTMLElement;
     expect(aside.getAttribute('data-sidebar-transition')).toBe('none');
@@ -386,18 +403,22 @@ describe('desktop imperative drag resize, instant keyboard toggle, and focus han
 
     mockSidebarState.expanded = false;
     rerender(
-      <MemoryRouter>
+      <RecoilRoot>
+        <MemoryRouter>
         <UnifiedSidebar switchToHistory isSliding={true} />
-      </MemoryRouter>,
+      </MemoryRouter>
+        </RecoilRoot>,
     );
     expect(document.activeElement).toBe(getByTestId('open-sidebar-button'));
 
     // Focus outside aside (e.g. composer) is NOT stolen on collapse
     mockSidebarState.expanded = true;
     rerender(
-      <MemoryRouter>
+      <RecoilRoot>
+        <MemoryRouter>
         <UnifiedSidebar switchToHistory isSliding={false} />
-      </MemoryRouter>,
+      </MemoryRouter>
+        </RecoilRoot>,
     );
     const externalInput = document.createElement('textarea');
     document.body.append(externalInput);
@@ -405,11 +426,46 @@ describe('desktop imperative drag resize, instant keyboard toggle, and focus han
 
     mockSidebarState.expanded = false;
     rerender(
-      <MemoryRouter>
+      <RecoilRoot>
+        <MemoryRouter>
         <UnifiedSidebar switchToHistory isSliding={true} />
-      </MemoryRouter>,
+      </MemoryRouter>
+        </RecoilRoot>,
     );
     expect(document.activeElement).toBe(externalInput);
     externalInput.remove();
+  });
+});
+
+describe('desktop rail with words under the icons', () => {
+  beforeEach(() => {
+    localStorage.clear();
+    mockSidebarState.isSmallScreen = false;
+    mockSidebarState.expanded = false;
+    mockDesktopSidebar.mockClear();
+  });
+
+  afterEach(() => {
+    mockSidebarState.isSmallScreen = true;
+    mockSidebarState.expanded = false;
+  });
+
+  const sidebar = (showLabels: boolean) => (
+    <RecoilRoot>
+      <MemoryRouter>
+        <UnifiedSidebar switchToHistory showLabels={showLabels} />
+      </MemoryRouter>
+    </RecoilRoot>
+  );
+
+  it('widens the icon rail for the words, and yields to labels beside the icons', () => {
+    localStorage.setItem('railLabels', 'true');
+    const under = render(sidebar(false));
+    expect(under.container.querySelector('aside')).toHaveStyle({
+      width: `${RAIL_LABELLED_WIDTH / 16}rem`,
+    });
+    under.unmount();
+    const { container } = render(sidebar(true));
+    expect(container.querySelector('aside')).toHaveStyle({ width: '14rem' });
   });
 });
