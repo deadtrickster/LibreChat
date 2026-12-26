@@ -213,8 +213,21 @@ function measureInPage(input: Measured): string[] {
         if (el.closest('[inert]') != null) {
           return [];
         }
-        const box = shownBox(el);
-        if (!box || (box.width >= TAP_TARGET && box.height >= TAP_TARGET)) {
+        const laid = shownBox(el);
+        if (!laid) {
+          return [];
+        }
+        // A compact control may take taps on an invisible ::before layer around it (the switch).
+        const layer = getComputedStyle(el, '::before');
+        const hit =
+          layer.content !== 'none' && layer.position === 'absolute'
+            ? { width: parseFloat(layer.width) || 0, height: parseFloat(layer.height) || 0 }
+            : { width: 0, height: 0 };
+        const box = {
+          width: Math.max(laid.width, hit.width),
+          height: Math.max(laid.height, hit.height),
+        };
+        if (box.width >= TAP_TARGET && box.height >= TAP_TARGET) {
           return [];
         }
         const short = `${Math.round(Math.max(0, TAP_TARGET - box.width))}x${Math.round(Math.max(0, TAP_TARGET - box.height))}`;
