@@ -3,10 +3,11 @@
  */
 import React, { useContext } from 'react';
 import { createPortal } from 'react-dom';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { Tools, Constants, ContentTypes, ToolCallTypes } from 'librechat-data-provider';
 import type { StoredContentPart, TAttachment, TMessageContentParts } from 'librechat-data-provider';
 import type { ToolCallGroupProps } from '../ToolCallGroup';
+import type { ToolVerbosity } from '../../../core/parts/verbosity';
 import {
   LoneGroupContext,
   SoleToolContext,
@@ -52,7 +53,15 @@ jest.mock('lucide-react', () => ({
   TriangleAlert: () => <span>{'warning'}</span>,
   CircleX: () => <span>{'failed'}</span>,
   CircleMinus: () => <span>{'collapse'}</span>,
-  Wrench: () => <span>{'tools'}</span>,
+  Wrench: () => <span data-testid="wrench-icon">{'tools'}</span>,
+}));
+
+jest.mock('../FileDiff', () => ({
+  ...jest.requireActual('../FileDiff'),
+  __esModule: true,
+  default: ({ edit }: { edit: { path: string } }) => (
+    <div data-testid="file-diff" data-file-path={edit.path} />
+  ),
 }));
 
 const mockSubmittedAskAnswers = new Map<string, string>();
@@ -125,11 +134,18 @@ function ToolCallGroup(props: Omit<ToolCallGroupProps, 'renderAppViews'>): React
 }
 
 /** The settings and catalog the LibreChat app starts with: smoothing on, tools collapsed. */
-function Host({ children }: { children: React.ReactNode }): React.ReactElement {
+function Host({
+  children,
+  verbosity = 'native',
+}: {
+  children: React.ReactNode;
+  verbosity?: ToolVerbosity;
+}): React.ReactElement {
   return (
     <MessagePartsHostProvider
       host={createMessagePartsHost({
         useSmoothStreaming: () => true,
+        useToolVerbosity: () => verbosity,
         useToolCallChrome: () => ({ ...emptyToolCallChrome(), mcpServerNames: mockMCPServerNames }),
       })}
     >
@@ -265,7 +281,10 @@ describe('ToolCallGroup folded-in thought', () => {
 
   it('settles the thought at the tail of a body the run has moved past', () => {
     renderGroup({ ...baseProps, isLast: false });
-    expect(screen.getByRole('button', { name: /^Thoughts: / })).toBeInTheDocument();
+    /* Settled, the thought reads by its first sentence; its name stays for a screen reader. */
+    expect(
+      screen.getByRole('button', { name: /^Thoughts: Weighing the result/ }),
+    ).toBeInTheDocument();
     expect(screen.queryByTestId('streaming-thought-peek')).not.toBeInTheDocument();
   });
 });
@@ -959,7 +978,8 @@ describe('ToolCallGroup image hoisting', () => {
 
     expect(screen.getAllByText('Ran 2 commands')[0]).toBeInTheDocument();
     expect(screen.queryByText(/Code, bash_tool/)).not.toBeInTheDocument();
-    /* A run its sentence names wears the wrench (ours), not the stacked tool icons. */
+    /* A run its sentence names wears the wrench, not the stacked tool icons. */
+    expect(screen.getByTestId('wrench-icon')).toBeInTheDocument();
     expect(screen.queryByTestId('stacked-icons')).not.toBeInTheDocument();
   });
 
@@ -993,6 +1013,119 @@ describe('ToolCallGroup image hoisting', () => {
 
     expect(screen.getByRole('button', { name: 'Searched the web 9 times' })).toBeInTheDocument();
     expect(screen.getAllByText('Searched the web 9 times')[0]).toBeInTheDocument();
+  });
+
+  it('opens a settled run at the detailed level and folds it again at native', () => {
+    const props = {
+      ...baseProps,
+      parts: [
+        { part: makePart('w1', 'result', 'web_search'), idx: 0 },
+        { part: makePart('w2', 'result', 'web_search'), idx: 1 },
+      ],
+      lastContentIdx: 1,
+    };
+    const { rerender } = render(
+      <Host verbosity="detailed">
+        <ToolCallGroup {...props} />
+      </Host>,
+    );
+    const header = screen.getByRole('button', { name: 'Searched the web 2 times' });
+    expect(header).toHaveAttribute('aria-expanded', 'true');
+    act(() => {
+      rerender(
+        <Host verbosity="native">
+          <ToolCallGroup {...props} />
+        </Host>,
+      );
+    });
+    expect(header).toHaveAttribute('aria-expanded', 'false');
+  });
+
+  it('shows a folded run’s diffs under its sentence and leaves them to the rows once open', () => {
+    const edit = (id: string, path: string) =>
+      completed({
+        type: ContentTypes.TOOL_CALL,
+        [ContentTypes.TOOL_CALL]: {
+          id,
+          name: 'edit_file',
+          args: '{}',
+          output: `Edited ${path}`,
+          edits: [
+            {
+              path,
+              added: 1,
+              removed: 1,
+              hunks: [
+                {
+                  oldStart: 1,
+                  oldLines: 1,
+                  newStart: 1,
+                  newLines: 1,
+                  lines: [
+                    { op: 'del', old: 1, new: null, text: 'old' },
+                    { op: 'add', old: null, new: 1, text: 'new' },
+                  ],
+                },
+              ],
+            },
+          ],
+        },
+      } as unknown as TMessageContentParts);
+    renderGroup({
+      ...baseProps,
+      parts: [
+        { part: completed(makePart('r1', 'notes', 'read_file')), idx: 0 },
+        { part: edit('e1', 'src/a.ts'), idx: 1 },
+        { part: edit('e2', 'src/b.ts'), idx: 2 },
+      ],
+      lastContentIdx: 2,
+    });
+    const header = screen.getAllByRole('button')[0];
+    expect(header).toHaveAttribute('aria-expanded', 'false');
+    const folded = screen.getByTestId('tool-group-diffs');
+    expect(screen.getByTestId('tool-call-group-panel')).not.toContainElement(folded);
+    expect(
+      Array.from(folded.querySelectorAll('[data-testid="file-diff"]')).map((card) =>
+        card.getAttribute('data-file-path'),
+      ),
+    ).toEqual(['src/a.ts', 'src/b.ts']);
+    fireEvent.click(header);
+    expect(header).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.queryByTestId('tool-group-diffs')).not.toBeInTheDocument();
+  });
+
+  it('draws no folded diffs for a run without edits', () => {
+    renderGroup({
+      ...baseProps,
+      parts: [
+        { part: completed(makePart('w1', 'result', 'web_search')), idx: 0 },
+        { part: completed(makePart('w2', 'result', 'web_search')), idx: 1 },
+      ],
+      lastContentIdx: 1,
+    });
+    expect(screen.queryByTestId('tool-group-diffs')).not.toBeInTheDocument();
+  });
+
+  it('names the group’s actions in one sentence, never by an id', () => {
+    const named = (id: string, name: string, label: string) =>
+      ({
+        type: ContentTypes.TOOL_CALL,
+        [ContentTypes.TOOL_CALL]: { id, name, label, args: '{}', output: 'done' },
+      }) as unknown as TMessageContentParts;
+    renderGroup({
+      ...baseProps,
+      parts: [
+        { part: named('a', 'bash_tool', 'Delete the cache'), idx: 0 },
+        { part: named('b', 'read_file', 'Read notes.txt'), idx: 1 },
+      ],
+      lastContentIdx: 1,
+    });
+    /* Each call's own words are on its row, not on the group's line. */
+    expect(
+      screen.getByRole('button', { name: 'Ran 1 command and read 1 file' }),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/Delete the cache/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/bash_tool|read_file/)).not.toBeInTheDocument();
   });
 
   it('uses the active tense while a web-search group is running', () => {
@@ -1575,14 +1708,14 @@ describe('ToolCallGroup image hoisting', () => {
       })),
     };
     const { rerender } = renderGroup(props);
-    expect(screen.getByRole('button', { name: /, 1\/2 failed$/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Ran 2 commands, 1/2 failed' })).toBeInTheDocument();
 
     rerender(
       <Host>
         <ToolCallGroup {...props} groupAttachments={[...groupAttachments].reverse()} />
       </Host>,
     );
-    expect(screen.getByRole('button', { name: /, 1\/2 failed$/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Ran 2 commands, 1/2 failed' })).toBeInTheDocument();
   });
 
   it('honors a terminal failed run step whose output reads as benign', () => {
@@ -1670,7 +1803,9 @@ describe('ToolCallGroup image hoisting', () => {
       lastContentIdx: 1,
     });
 
-    expect(screen.getByRole('button', { name: /, 1 cancelled$/ })).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: 'Wrote 1 file and ran 1 command, 1 cancelled' }),
+    ).toBeInTheDocument();
   });
 
   it('labels a homogeneous ask_user_question group as its own category', () => {
