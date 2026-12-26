@@ -209,6 +209,10 @@ function measureInPage(input: Measured): string[] {
         if (inlineLink(el)) {
           return [];
         }
+        // A closed collapse keeps its rows laid out but inert: nobody can tap them.
+        if (el.closest('[inert]') != null) {
+          return [];
+        }
         const box = shownBox(el);
         if (!box || (box.width >= TAP_TARGET && box.height >= TAP_TARGET)) {
           return [];
