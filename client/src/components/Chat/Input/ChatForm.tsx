@@ -394,6 +394,7 @@ const ChatForm = memo(function ChatForm({
   const {
     isPreparing: isPreparingFromUrl,
     settingsError: urlSettingsError,
+    settingsPending: urlSettingsPending,
     clearSettingsError,
   } = useQueryParams({
     routed,
@@ -634,9 +635,11 @@ const ChatForm = memo(function ChatForm({
   const dictationAsk = useCallback<TAskFunction>(
     (props) => {
       if (playground) return;
+      /* Kept in the composer until the link's settings apply, like a typed send. */
+      if (urlSettingsPending) return false;
       return submitMessage({ text: props.text });
     },
-    [submitMessage, playground],
+    [submitMessage, playground, urlSettingsPending],
   );
   const sendOnRelease = useSendOnRelease();
   /** Main chat's replies are the only ones read aloud, so only its composer has one to wait for. */
@@ -701,7 +704,12 @@ const ChatForm = memo(function ChatForm({
         hasInlinePaste={hasInlinePaste}
         hasReplies={hasReplies}
         sendDisabled={
-          draftBlocked || filesBusy || !target.ready || routePending || !codeWorkspace.canSubmit
+          draftBlocked ||
+          filesBusy ||
+          !target.ready ||
+          routePending ||
+          urlSettingsPending ||
+          !codeWorkspace.canSubmit
         }
         duringRunDisabled={filesBusy || isPreparingFromUrl}
         showStopButton={showStopButton}
@@ -727,6 +735,7 @@ const ChatForm = memo(function ChatForm({
       draftBlocked,
       target.ready,
       routePending,
+      urlSettingsPending,
       codeWorkspace.canSubmit,
       showStopButton,
       setShowStopButton,
@@ -792,7 +801,8 @@ const ChatForm = memo(function ChatForm({
   }, [online]);
   const submitComposerText = useCallback(
     (data: { text: string }): false | void => {
-      if (playground || !target.ready || routePending) {
+      /* A link's endpoint or agent not applied yet would send this with the default model. */
+      if (playground || !target.ready || routePending || urlSettingsPending) {
         return false;
       }
       /* Offline is certain when the browser says so: the message stays in the composer rather
@@ -837,6 +847,7 @@ const ChatForm = memo(function ChatForm({
       index,
       target.ready,
       routePending,
+      urlSettingsPending,
       proposalEdits,
       setProposalEdits,
       withSelection,

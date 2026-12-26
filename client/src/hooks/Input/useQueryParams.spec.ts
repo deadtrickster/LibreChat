@@ -1218,6 +1218,42 @@ describe('useQueryParams', () => {
     expect(options).toEqual(expect.objectContaining({ replace: true }));
   });
 
+  describe('a link that names chat settings', () => {
+    it('holds a manual send until the conversation carries the linked agent', () => {
+      const hook = mountQuery({ agent_id: 'agent_test' });
+      expect(hook.mockNewConversation).toHaveBeenCalled();
+      expect(hook.result.current.settingsPending).toBe(true);
+
+      hook.updateConversation({ endpoint: EModelEndpoint.agents, agent_id: 'agent_test' });
+      hook.rerender();
+      expect(hook.result.current.settingsPending).toBe(false);
+    });
+
+    it('holds while startup config is still loading', () => {
+      const hook = mountQuery({ endpoint: EModelEndpoint.openAI, model: 'gpt-4o-mini' }, null);
+      act(() => jest.advanceTimersByTime(1000));
+      expect(hook.mockNewConversation).not.toHaveBeenCalled();
+      expect(hook.result.current.settingsPending).toBe(true);
+    });
+
+    it('releases the hold when the settings never land', () => {
+      const hook = mountQuery({ agent_id: 'agent_test' });
+      expect(hook.result.current.settingsPending).toBe(true);
+      act(() => jest.advanceTimersByTime(3000));
+      expect(hook.result.current.settingsPending).toBe(false);
+    });
+
+    it('never holds a link without settings', () => {
+      const hook = mountQuery({ q: 'hi' });
+      expect(hook.result.current.settingsPending).toBe(false);
+    });
+
+    it('never holds the composer the route does not address', () => {
+      const hook = mountQuery({ agent_id: 'agent_test' }, undefined, { routed: false });
+      expect(hook.result.current.settingsPending).toBe(false);
+    });
+  });
+
   describe('selected-target startup readiness', () => {
     it('keeps URL auto-submit pending until the target is ready, then sends exactly once', () => {
       const submitMessage = jest.fn();

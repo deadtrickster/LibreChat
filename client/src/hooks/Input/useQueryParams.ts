@@ -83,6 +83,23 @@ export function sharedPrompt(get: (name: string) => string | null | undefined): 
     .join('\n');
 }
 
+/** The chat settings a query names (endpoint, agent, model...), without its prompt, share, MCP
+ *  and page params. */
+function querySettings(searchParams: URLSearchParams) {
+  const queryParams: Record<string, string> = {};
+  searchParams.forEach((value, key) => {
+    queryParams[key] = value;
+  });
+  delete queryParams.prompt;
+  delete queryParams.q;
+  SHARE_PARAMS.forEach((name) => delete queryParams[name]);
+  delete queryParams.submit;
+  delete queryParams[PROJECT_ID_SEARCH_PARAM];
+  delete queryParams[MCP_SEARCH_PARAM];
+  PAGE_PARAMS.forEach((name) => delete queryParams[name]);
+  return processValidSettings(queryParams);
+}
+
 /** What the history observer reports while a submission waits for the history to settle. */
 const HISTORY_SETTLING_PROPS: Array<'status' | 'fetchStatus' | 'dataUpdatedAt'> = [
   'status',
@@ -147,6 +164,11 @@ export default function useQueryParams({
   const [awaitingHistory, setAwaitingHistory] = useState(false);
   const requestIdRef = useRef(0);
   const [submissionStatus, setSubmissionStatus] = useState<'idle' | 'preparing' | 'failed'>('idle');
+  /** Whether this request's query has been read and its chat settings reached the conversation.
+   *  Until then a send would go with the default model, not the one the link names. */
+  const [settingsSettled, setSettingsSettled] = useState(false);
+  const awaitingSettingsRef = useRef(false);
+  const settingsHoldTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const routePendingRef = useRef(routePending);
   routePendingRef.current = routePending;
@@ -354,7 +376,17 @@ export default function useQueryParams({
     return state?.data == null || isHistoryRevalidating(queryClient, conversationId);
   }, [queryClient]);
 
+  const settleSettings = useCallback(() => {
+    awaitingSettingsRef.current = false;
+    if (settingsHoldTimerRef.current) {
+      clearTimeout(settingsHoldTimerRef.current);
+      settingsHoldTimerRef.current = null;
+    }
+    setSettingsSettled(true);
+  }, []);
+
   const cancelRequest = useCallback(() => {
+    settleSettings();
     requestIdRef.current += 1;
     cancelledRef.current = true;
     processedRef.current = true;
@@ -368,7 +400,7 @@ export default function useQueryParams({
       settingsTimeoutRef.current = null;
     }
     setSubmissionStatus('idle');
-  }, []);
+  }, [settleSettings]);
 
   useEffect(() => {
     const identityChanged = previousRequestIdentityRef.current !== requestIdentity;
@@ -401,6 +433,8 @@ export default function useQueryParams({
       originRouteRef.current = routeRef.current;
       cancelledRef.current = false;
       setSubmissionStatus('idle');
+      awaitingSettingsRef.current = false;
+      setSettingsSettled(false);
     }
     if (
       ((!submissionHandledRef.current || validatingRef.current || pendingMcpRef.current != null) &&
@@ -839,14 +873,7 @@ export default function useQueryParams({
         queryParams.prompt || queryParams.q || sharedPrompt((name) => queryParams[name]);
       const shouldAutoSubmit = queryParams.submit?.toLowerCase() === 'true';
       const requestedMcp = parseMcpQueryParam(searchParams);
-      delete queryParams.prompt;
-      delete queryParams.q;
-      SHARE_PARAMS.forEach((name) => delete queryParams[name]);
-      delete queryParams.submit;
-      delete queryParams[PROJECT_ID_SEARCH_PARAM];
-      delete queryParams[MCP_SEARCH_PARAM];
-      PAGE_PARAMS.forEach((name) => delete queryParams[name]);
-      const validSettings = processValidSettings(queryParams);
+      const validSettings = querySettings(searchParams);
 
       return { decodedPrompt, validSettings, shouldAutoSubmit, requestedMcp };
     };
@@ -861,6 +888,7 @@ export default function useQueryParams({
         clearInterval(intervalId);
         if (attemptsRef.current >= maxAttempts) {
           console.warn('Max attempts reached, failed to process parameters');
+          settleSettings();
         }
         return;
       }
@@ -949,6 +977,15 @@ export default function useQueryParams({
 
       originConversationRef.current = conversationRef.current?.conversationId;
       const settingsAccepted = !hasSettings || newQueryConvo(validSettings) === true;
+      if (!settingsAccepted || areConversationSettingsApplied()) {
+        settleSettings();
+      } else {
+        /* The new conversation lands on a later render; the effect below releases the hold then,
+           and the timer does if it never matches. */
+        awaitingSettingsRef.current = true;
+        if (settingsHoldTimerRef.current) clearTimeout(settingsHoldTimerRef.current);
+        settingsHoldTimerRef.current = setTimeout(settleSettings, MAX_SETTINGS_WAIT_MS);
+      }
       if (settingsAccepted && pendingMcpRef.current != null) {
         applyPendingMcp();
       }
@@ -1001,10 +1038,18 @@ export default function useQueryParams({
     armMcpTimeout,
     applyPendingMcp,
     areSettingsApplied,
+    areConversationSettingsApplied,
+    settleSettings,
     restoreUrlPrompt,
     ownsRequest,
     cancelRequest,
   ]);
+
+  useEffect(() => {
+    if (awaitingSettingsRef.current && areConversationSettingsApplied()) {
+      settleSettings();
+    }
+  }, [conversation, areConversationSettingsApplied, settleSettings]);
 
   /** Declared ahead of the retry below, so that effect already sees the release it reacts to. */
   useEffect(() => {
@@ -1083,6 +1128,9 @@ export default function useQueryParams({
       if (settingsTimeoutRef.current) {
         clearTimeout(settingsTimeoutRef.current);
       }
+      if (settingsHoldTimerRef.current) {
+        clearTimeout(settingsHoldTimerRef.current);
+      }
     };
   }, []);
 
@@ -1095,10 +1143,16 @@ export default function useQueryParams({
   }, [urlAgent, queryClient, agentsMap]);
 
   const clearSettingsError = useCallback(() => setSubmissionStatus('idle'), []);
+  const routeNamesSettings = useMemo(
+    () => routed && Object.keys(querySettings(searchParams)).length > 0,
+    [routed, searchParams],
+  );
 
   return {
     clearSettingsError,
     isPreparing: submissionStatus === 'preparing' && ownsRequest(),
     settingsError: submissionStatus === 'failed' && ownsComposer(),
+    /** The link names chat settings the conversation does not carry yet: hold a manual send. */
+    settingsPending: routeNamesSettings && !settingsSettled,
   };
 }

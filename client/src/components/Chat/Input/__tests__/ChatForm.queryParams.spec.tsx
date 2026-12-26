@@ -1185,6 +1185,37 @@ describe('ChatForm URL submission', () => {
     expect(ask).not.toHaveBeenCalled();
   });
 
+  it('holds a typed send until the linked agent is applied, then sends it with that agent', async () => {
+    newConversation.mockClear();
+    mountComposer(initialConversation, { query: 'agent_id=agent_test' });
+    const input = screen.getByTestId('text-input');
+    await act(async () => {
+      fireEvent.change(input, { target: { value: 'typed early' } });
+    });
+    expect(screen.getByTestId('send-button')).toBeDisabled();
+    await act(async () => {
+      fireEvent.submit(input.closest('form') as HTMLFormElement);
+    });
+    expect(ask).not.toHaveBeenCalled();
+    expect(input).toHaveValue('typed early');
+
+    await act(async () => jest.advanceTimersByTime(100));
+    expect(newConversation).toHaveBeenCalledWith(
+      expect.objectContaining({
+        preset: expect.objectContaining({ endpoint: 'agents', agent_id: 'agent_test' }),
+      }),
+    );
+    expect(screen.getByTestId('send-button')).toBeEnabled();
+    await act(async () => {
+      fireEvent.submit(input.closest('form') as HTMLFormElement);
+    });
+    expect(ask).toHaveBeenCalledTimes(1);
+    expect(ask).toHaveBeenCalledWith(
+      expect.objectContaining({ text: 'typed early' }),
+      expect.anything(),
+    );
+  });
+
   it('sends the visible prompt once when the requested agent reaches the conversation', async () => {
     const view = mountComposer();
     await act(async () => jest.advanceTimersByTime(100));
