@@ -28,6 +28,12 @@ const {
 const { MongoMemoryServer } = require('mongodb-memory-server');
 
 // Only mock the dependencies that are not database-related
+/* The child-role contact filter has its own test (ownerContact.role.test.js); these cover the
+   contacts themselves, so the filter is left out by passing no user. */
+jest.mock('~/server/services/Agents/ownerContact', () => {
+  const actual = jest.requireActual('~/server/services/Agents/ownerContact');
+  return { ...actual, attachOwnerContacts: (agents) => actual.attachOwnerContacts(agents) };
+});
 jest.mock('~/server/services/Config', () => ({
   getCachedTools: jest.fn().mockResolvedValue({
     web_search: true,

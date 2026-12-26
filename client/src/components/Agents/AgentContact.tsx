@@ -1,12 +1,11 @@
 import { UserRound } from 'lucide-react';
 import { RoleCapability } from 'librechat-data-provider';
 import type t from 'librechat-data-provider';
-import { useAssistantMeQuery } from '~/data-provider/Assistant';
 import { useLocalize, useRoleCan } from '~/hooks';
 import { cn } from '~/utils';
 
 type AgentContactProps = {
-  agent?: (Pick<t.Agent, 'support_contact' | 'owner_contact'> & { author?: string | null }) | null;
+  agent?: Pick<t.Agent, 'support_contact' | 'owner_contact'> | null;
   className?: string;
   compact?: boolean;
 };
@@ -36,21 +35,12 @@ export default function AgentContact({
   className = '',
   compact = false,
 }: AgentContactProps) {
-  /* A child sees an agent's contact only when that person is its guardian. */
+  /* The server leaves a child only its guardian's contact; with none there is no row at all. */
   const unrestricted = useRoleCan(RoleCapability.contacts);
-  if (!unrestricted) {
-    return <GuardianContact agent={agent} className={className} compact={compact} />;
-  }
-  return <ContactRow agent={agent} className={className} compact={compact} />;
-}
-
-function GuardianContact(props: AgentContactProps) {
-  const guardians = useAssistantMeQuery().data?.family?.guardians ?? [];
-  const author = props.agent?.author;
-  if (author == null || !guardians.includes(String(author))) {
+  if (!unrestricted && !resolveAgentContact(agent)) {
     return null;
   }
-  return <ContactRow {...props} />;
+  return <ContactRow agent={agent} className={className} compact={compact} />;
 }
 
 function ContactRow({ agent, className = '', compact = false }: AgentContactProps) {

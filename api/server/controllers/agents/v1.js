@@ -1002,7 +1002,7 @@ const getAgentHandler = async (req, res, expandProperties = false) => {
     });
     agent.isPublic = isPublic;
 
-    await attachOwnerContacts([agent]);
+    await attachOwnerContacts([agent], req.user);
 
     if (agent.author !== author) {
       delete agent.author;
@@ -1926,7 +1926,7 @@ const getListAgentsHandler = async (req, res) => {
     const publicSet = new Set(publiclyAccessibleIds.map((oid) => oid.toString()));
     /** Null for EDIT-scoped requests, where every matched agent is editable by definition. */
     const editableSet = editableIds ? new Set(editableIds) : null;
-    const agentsWithContacts = await attachOwnerContacts(agents);
+    const agentsWithContacts = await attachOwnerContacts(agents, req.user);
 
     data.data = agentsWithContacts.map((agent) => {
       if (accessibleSkillSet) {

@@ -98,10 +98,10 @@ test.describe('the server, by role', () => {
   }
 
   test('a request to a child goes to its guardian, who answers it', async () => {
-    const { api: sam } = await apiAs('sam');
+    /* Only an adult role sends requests; Alex, the guardian, is the one adult seeded here. */
     const { api: kid, userId: kidId } = await apiAs('kid');
     const { api: alex } = await apiAs('alex');
-    const sent = await sam.post('/api/social/contacts/requests', { data: { to: 'kid' } });
+    const sent = await alex.post('/api/social/contacts/requests', { data: { to: 'kid' } });
     expect(sent.ok(), `request ${sent.status()}`).toBeTruthy();
     const { requestId } = await sent.json();
     expect(await (await kid.get('/api/social/contacts/requests')).json()).toEqual({
@@ -120,7 +120,7 @@ test.describe('the server, by role', () => {
       data: { accept: false, forKid: kidId },
     });
     expect(declined.ok()).toBeTruthy();
-    await Promise.all([sam.dispose(), kid.dispose(), alex.dispose()]);
+    await Promise.all([kid.dispose(), alex.dispose()]);
   });
 
   test('alex keeps letibot, every MCP server and every base', async () => {

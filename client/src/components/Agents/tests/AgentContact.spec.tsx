@@ -15,29 +15,20 @@ jest.mock('~/hooks', () => ({
 }));
 
 let mockUnrestricted = true;
-jest.mock('~/data-provider/Assistant', () => ({
-  useAssistantMeQuery: () => ({ data: { family: { guardians: ['guardian-1'] } } }),
-}));
-
-jest.mock('~/utils', () => ({
-  cn: (...classes: string[]) => classes.filter(Boolean).join(' '),
-}));
 
 describe('AgentContact', () => {
   afterEach(() => {
     mockUnrestricted = true;
   });
 
-  it("shows a child the contact only when it is the child's guardian", () => {
+  it('shows a child no row at all when the server left no contact', () => {
     mockUnrestricted = false;
-    const owner = { name: 'Alex' };
-    const { rerender } = render(
-      <AgentContact agent={{ owner_contact: owner, author: 'guardian-1' }} />,
-    );
-    expect(screen.getByText('Alex')).toBeInTheDocument();
-    rerender(<AgentContact agent={{ owner_contact: owner, author: 'someone-else' }} />);
-    expect(screen.queryByText('Alex')).not.toBeInTheDocument();
+    render(<AgentContact agent={{ support_contact: {}, owner_contact: undefined }} />);
+    expect(screen.queryByText('No contact available')).not.toBeInTheDocument();
     expect(screen.queryByText('Contact:')).not.toBeInTheDocument();
+    mockUnrestricted = false;
+    render(<AgentContact agent={{ owner_contact: { name: 'Alex' } }} />);
+    expect(screen.getByText('Alex')).toBeInTheDocument();
   });
 
   it('uses support contact before owner contact', () => {

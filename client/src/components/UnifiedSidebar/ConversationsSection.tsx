@@ -77,7 +77,9 @@ const ConversationsSection = memo(() => {
   /** Only a loaded, empty project list proves the account has nothing yet. While the
    *  projects are loading or failed to load, an empty Chats list claims no more than
    *  that nothing sits outside a project. */
-  const hasProjects = !projectsLoaded || (projectsData?.pages[0]?.projects?.length ?? 0) > 0;
+  /* A role without projects has none: its chats all list under Chats. */
+  const hasProjects =
+    projectsOffered && (!projectsLoaded || (projectsData?.pages[0]?.projects?.length ?? 0) > 0);
   /** By default each project chat shows only under its project. Turning the preference on
    *  lists it under Chats too, badged with its folder, for users who look for recent work
    *  there first. Search and the archived view stay whole either way: both are places the user
@@ -88,6 +90,7 @@ const ConversationsSection = memo(() => {
     !showProjectChats &&
     !isArchivedView &&
     !search.debouncedQuery &&
+    projectsOffered &&
     !(projectsFailed && projectsData == null);
 
   const {
