@@ -83,8 +83,8 @@ export default function StlAttachmentCard({
       className="border-border-light bg-surface-secondary my-2 flex w-full max-w-2xl flex-col overflow-hidden rounded-lg border"
     >
       {/* The row wraps rather than clips: a phone's card is narrower than the name, the
-          millimetres and the three 40px controls together. The readout and the controls move as
-          one group, so the name keeps its own line and nothing is cut off. */}
+          millimetres and the three 40px controls together. The name keeps its own line, and the
+          group wraps its last control when even the readout and controls do not fit. */}
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1 px-3 py-2">
         {thumbnail ? (
           <img
@@ -101,7 +101,7 @@ export default function StlAttachmentCard({
         <span className="min-w-32 flex-1 truncate text-sm font-medium" title={visibleFilename}>
           {visibleFilename}
         </span>
-        <span className="flex shrink-0 items-center gap-x-2">
+        <span className="flex max-w-full flex-wrap items-center gap-x-2 gap-y-1">
           {dimensions != null && (
             <span
               data-testid="stl-dimensions"
