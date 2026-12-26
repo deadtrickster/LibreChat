@@ -83,6 +83,11 @@ jest.mock('./DownloadArtifact', () => ({
   default: () => <div data-testid="download-artifact" />,
 }));
 
+jest.mock('~/hooks/Artifacts/useArtifactDownload', () => ({
+  __esModule: true,
+  default: () => ({ isDownloaded: false, handleDownload: jest.fn(async () => true) }),
+}));
+
 jest.mock('./Mermaid/Export', () => ({
   __esModule: true,
   default: () => <div data-testid="mermaid-export" />,
@@ -325,6 +330,38 @@ describe('Artifacts panel accessibility', () => {
     );
     await screen.findByRole('dialog', { name: 'Diagram' });
     expect(screen.getByTestId('artifact-sheet-title')).toHaveTextContent('Diagram');
+  });
+
+  it('folds the secondary actions of a phone sheet into one menu, so the title has room', async () => {
+    mockIsMobile = true;
+    mockUseArtifacts.mockReturnValue({
+      activeTab: 'preview',
+      setActiveTab: jest.fn(),
+      currentIndex: 1,
+      currentArtifact: {
+        id: 'html-2',
+        type: 'text/html',
+        title: 'Radiator upsizing calculator',
+        content: '<h1>hi</h1>',
+        lastUpdateTime: 2,
+      },
+      orderedArtifactIds: ['html-1', 'html-2'],
+      setCurrentArtifactId: jest.fn(),
+    });
+    render(
+      <RecoilRoot>
+        <Artifacts />
+      </RecoilRoot>,
+    );
+    await screen.findByRole('dialog', { name: 'Radiator upsizing calculator' });
+    expect(screen.queryByRole('button', { name: 'com_ui_refresh' })).toBeNull();
+    expect(screen.queryByTestId('download-artifact')).toBeNull();
+    expect(screen.getByRole('button', { name: 'com_ui_close' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'com_ui_more_options' }));
+    for (const name of ['com_ui_refresh', 'com_ui_copy', 'com_ui_download_artifact']) {
+      expect(await screen.findByRole('menuitem', { name })).toBeInTheDocument();
+    }
+    expect(screen.getAllByRole('menuitemradio', { name: 'com_ui_version_var' })).toHaveLength(2);
   });
 
   it('closes the docked pane on Escape', async () => {

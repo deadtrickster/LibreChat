@@ -39,6 +39,7 @@ import { useGetStartupConfig } from '~/data-provider';
 import { useFocusTrap, useLocalize } from '~/hooks';
 import DownloadArtifact from './DownloadArtifact';
 import ArtifactVersion from './ArtifactVersion';
+import ArtifactMoreMenu, { ARTIFACT_HEADER_FOLD_PX } from './ArtifactMoreMenu';
 import MermaidExport from './Mermaid/Export';
 import ArtifactTabs from './ArtifactTabs';
 import { cn, logger } from '~/utils';
@@ -66,6 +67,8 @@ export default function Artifacts() {
    * about it, and a bottom sheet — backdrop, drag handle, no dock action — is
    * not what a window wants to be. */
   const isMobile = useScaledMaxWidth(ARTIFACTS_SHEET_MAX_WIDTH) && !isUndocked;
+  /* A phone-width sheet keeps its title readable: the secondary actions go into one menu. */
+  const foldHeader = useScaledMaxWidth(ARTIFACT_HEADER_FOLD_PX) && isMobile;
   const prefersReducedMotion = useMediaQuery('(prefers-reduced-motion: reduce)');
   const previewRef = useRef<SandpackPreviewRef>();
   const artifactContainerRef = useRef<HTMLDivElement>(null);
@@ -366,7 +369,11 @@ export default function Artifacts() {
     }
     setIsCopied(true);
     setTimeout(() => setIsCopied(false), 3000);
-  }, [currentArtifact?.content, isUndocked, localize, showToast]);
+    /* The folded header has no copy icon to turn into a check. */
+    if (foldHeader) {
+      showToast({ status: 'success', message: localize('com_ui_copied_to_clipboard') });
+    }
+  }, [currentArtifact?.content, foldHeader, isUndocked, localize, showToast]);
 
   const handleShareArtifact = useCallback(async () => {
     const content = currentArtifact?.content ?? '';
@@ -630,95 +637,139 @@ export default function Artifacts() {
                 isVisible && !isClosing ? 'translate-x-0 opacity-100' : 'translate-x-2 opacity-0',
               )}
             >
-              {/* Refresh drives the Sandpack preview client; the Mermaid
-                  renderer has no such client and offers its own retry, so the
-                  action would spin over an unchanged diagram. */}
-              {displayedTab === 'preview' && !isMermaidArtifact && (
-                <Button
-                  size="icon"
-                  variant="ghost"
-                  className="h-9 w-9"
-                  onClick={handleRefresh}
-                  disabled={isRefreshing}
-                  aria-label={localize('com_ui_refresh')}
-                >
-                  {isRefreshing ? (
-                    <Spinner className="m-auto size-4" />
-                  ) : (
-                    <RefreshCw
-                      className="size-4 transition-transform duration-200 motion-reduce:transition-none"
-                      aria-hidden="true"
+              {foldHeader ? (
+                <>
+                  {isMermaidArtifact && (
+                    <MermaidExport
+                      artifact={currentArtifact}
+                      exportData={mermaidExportData}
+                      portalElement={overlayPortal}
                     />
                   )}
-                </Button>
-              )}
-              {(displayedTab === 'preview' || isFullscreen) && fullscreenEnabled && (
-                <Button
-                  size="icon"
-                  variant="ghost"
-                  className="h-9 w-9"
-                  onClick={handleFullscreen}
-                  aria-label={localize(
-                    isFullscreen ? 'com_ui_exit_full_screen' : 'com_ui_enter_full_screen',
-                  )}
-                >
-                  {isFullscreen ? (
-                    <Minimize2 className="size-4" aria-hidden="true" />
-                  ) : (
-                    <Maximize2 className="size-4" aria-hidden="true" />
-                  )}
-                </Button>
-              )}
-              {displayedTab !== 'preview' && isMutating && (
-                <RefreshCw className="text-text-secondary size-4 animate-spin" />
-              )}
-              {orderedArtifactIds.length > 1 && (
-                <ArtifactVersion
-                  currentIndex={currentIndex}
-                  totalVersions={orderedArtifactIds.length}
-                  portalElement={overlayPortal}
-                  onVersionChange={(index) => {
-                    const target = orderedArtifactIds[index];
-                    if (target) {
-                      setCurrentArtifactId(target);
+                  <ArtifactMoreMenu
+                    artifact={currentArtifact}
+                    portalElement={overlayPortal}
+                    onRefresh={
+                      displayedTab === 'preview' && !isMermaidArtifact ? handleRefresh : undefined
                     }
-                  }}
-                />
-              )}
-              <CopyButton
-                isCopied={isCopied}
-                iconOnly
-                portalElement={overlayPortal}
-                onClick={handleCopyArtifact}
-              />
-              {canShare && (
-                <Button
-                  size="icon"
-                  variant="ghost"
-                  className="h-9 w-9"
-                  onClick={handleShareArtifact}
-                  disabled={isSharing}
-                  aria-label="Share artifact"
-                  title="Share artifact"
-                >
-                  {isSharing ? (
-                    <Spinner className="m-auto size-4" />
-                  ) : (
-                    <Share2 className="size-4" aria-hidden="true" />
-                  )}
-                </Button>
-              )}
-              {/* Mermaid diagrams route every download through the export
-                  menu — SVG, PNG and the source — so the generic button does
-                  not sit beside it offering a fourth, unlabelled option. */}
-              {isMermaidArtifact ? (
-                <MermaidExport
-                  artifact={currentArtifact}
-                  exportData={mermaidExportData}
-                  portalElement={overlayPortal}
-                />
+                    onFullscreen={
+                      (displayedTab === 'preview' || isFullscreen) && fullscreenEnabled
+                        ? () => void handleFullscreen()
+                        : undefined
+                    }
+                    isFullscreen={isFullscreen}
+                    versions={
+                      orderedArtifactIds.length > 1
+                        ? {
+                            current: currentIndex,
+                            total: orderedArtifactIds.length,
+                            onChange: (index) => {
+                              const target = orderedArtifactIds[index];
+                              if (target) {
+                                setCurrentArtifactId(target);
+                              }
+                            },
+                          }
+                        : undefined
+                    }
+                    onCopy={() => void handleCopyArtifact()}
+                    onShare={canShare ? () => void handleShareArtifact() : undefined}
+                    download={!isMermaidArtifact}
+                  />
+                </>
               ) : (
-                <DownloadArtifact artifact={currentArtifact} />
+                <>
+                  {/* Refresh drives the Sandpack preview client; the Mermaid
+                    renderer has no such client and offers its own retry, so the
+                    action would spin over an unchanged diagram. */}
+                  {displayedTab === 'preview' && !isMermaidArtifact && (
+                    <Button
+                      size="icon"
+                      variant="ghost"
+                      className="h-9 w-9"
+                      onClick={handleRefresh}
+                      disabled={isRefreshing}
+                      aria-label={localize('com_ui_refresh')}
+                    >
+                      {isRefreshing ? (
+                        <Spinner className="m-auto size-4" />
+                      ) : (
+                        <RefreshCw
+                          className="size-4 transition-transform duration-200 motion-reduce:transition-none"
+                          aria-hidden="true"
+                        />
+                      )}
+                    </Button>
+                  )}
+                  {(displayedTab === 'preview' || isFullscreen) && fullscreenEnabled && (
+                    <Button
+                      size="icon"
+                      variant="ghost"
+                      className="h-9 w-9"
+                      onClick={handleFullscreen}
+                      aria-label={localize(
+                        isFullscreen ? 'com_ui_exit_full_screen' : 'com_ui_enter_full_screen',
+                      )}
+                    >
+                      {isFullscreen ? (
+                        <Minimize2 className="size-4" aria-hidden="true" />
+                      ) : (
+                        <Maximize2 className="size-4" aria-hidden="true" />
+                      )}
+                    </Button>
+                  )}
+                  {displayedTab !== 'preview' && isMutating && (
+                    <RefreshCw className="text-text-secondary size-4 animate-spin" />
+                  )}
+                  {orderedArtifactIds.length > 1 && (
+                    <ArtifactVersion
+                      currentIndex={currentIndex}
+                      totalVersions={orderedArtifactIds.length}
+                      portalElement={overlayPortal}
+                      onVersionChange={(index) => {
+                        const target = orderedArtifactIds[index];
+                        if (target) {
+                          setCurrentArtifactId(target);
+                        }
+                      }}
+                    />
+                  )}
+                  <CopyButton
+                    isCopied={isCopied}
+                    iconOnly
+                    portalElement={overlayPortal}
+                    onClick={handleCopyArtifact}
+                  />
+                  {canShare && (
+                    <Button
+                      size="icon"
+                      variant="ghost"
+                      className="h-9 w-9"
+                      onClick={handleShareArtifact}
+                      disabled={isSharing}
+                      aria-label="Share artifact"
+                      title="Share artifact"
+                    >
+                      {isSharing ? (
+                        <Spinner className="m-auto size-4" />
+                      ) : (
+                        <Share2 className="size-4" aria-hidden="true" />
+                      )}
+                    </Button>
+                  )}
+                  {/* Mermaid diagrams route every download through the export
+                    menu — SVG, PNG and the source — so the generic button does
+                    not sit beside it offering a fourth, unlabelled option. */}
+                  {isMermaidArtifact ? (
+                    <MermaidExport
+                      artifact={currentArtifact}
+                      exportData={mermaidExportData}
+                      portalElement={overlayPortal}
+                    />
+                  ) : (
+                    <DownloadArtifact artifact={currentArtifact} />
+                  )}
+                </>
               )}
               {/* A capability that turns off while the pane is out there must
                   not take away the only way back, so an undocked pane always

@@ -55,9 +55,13 @@ const setFullscreenElement = (element: Element | null) => {
   });
 };
 
-const setMobileViewport = (isMobile: boolean) => {
+/** A mobile viewport is a tablet-wide sheet: under the sheet's width, over the folded header's. */
+const setMobileViewport = (isMobile: boolean, width = 768) => {
   window.matchMedia = jest.fn().mockImplementation((query: string) => ({
-    matches: isMobile && query.includes('max-width'),
+    matches:
+      isMobile &&
+      query.includes('max-width') &&
+      width <= Number(/max-width:\s*([\d.]+)px/.exec(query)?.[1] ?? Infinity),
     media: query,
     onchange: null,
     addListener: jest.fn(),
