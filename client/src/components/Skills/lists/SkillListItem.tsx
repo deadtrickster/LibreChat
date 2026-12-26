@@ -314,7 +314,7 @@ function SkillListItem({
         <button
           type="button"
           onClick={handleSkillClick}
-          className="focus-visible:ring-text-primary flex min-w-0 flex-1 cursor-pointer items-center gap-3 rounded-lg py-1.5 ps-3 text-start outline-hidden focus-visible:ring-2 focus-visible:ring-inset"
+          className="focus-visible:ring-text-primary touch:min-h-10 flex min-w-0 flex-1 cursor-pointer items-center gap-3 rounded-lg py-1.5 ps-3 text-start outline-hidden focus-visible:ring-2 focus-visible:ring-inset"
           aria-current={isActive ? 'true' : undefined}
         >
           <span className="flex size-6 shrink-0 items-center justify-center">
