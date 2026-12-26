@@ -764,7 +764,6 @@ const NOTES_HISTORY = () => {
   });
   return [
     row(0, 'user', 'e2e-old-deadline read the notes'),
-    row(1, 'assistant', 'Nothing pending on my side.'),
     row(
       2,
       'notice',

@@ -26,7 +26,6 @@ export const notesHistory = () => {
       'notice',
       '#7470 [host] from letibot@box1 (external) to all, evidence 24f7b60c0, announce\n> "stack 9 (24f7b60c0) deployed fleet-wide, head-api restarted. Seats: reconnect /mcp. New: self-hosted outage wait + auto-resume, provider notices lift on recovery."',
     ),
-    row(2, 'assistant', 'Nothing pending.'),
     row(
       3,
       'notice',

@@ -172,7 +172,6 @@ test('room deliveries and monitor notes are labelled muted lines in a recovered 
     // No `of` in the seeded rows: the mock answers them as head-api stack 11 does.
     const rows = [
       row(0, 'user', PROMPT),
-      row(1, 'assistant', 'Nothing pending.'),
       row(2, 'notice', OP_MONITOR),
       row(3, 'notice', OP_ROOM),
       row(

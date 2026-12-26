@@ -2,8 +2,14 @@ import { findPromptRow, noteFence, recoveredMessage, turnReplyText } from '../re
 import type { LetibotHistoryItem } from '../recover';
 
 const AT = 1_800_000_000_000;
-const row = (seq: number, role: string, text: string, turn: string | null, ts = AT + seq * 1000) =>
-  ({ seq, role, text, ts, turn_id: turn }) as LetibotHistoryItem;
+const row = (
+  seq: number,
+  role: string,
+  text: string,
+  turn: string | null,
+  ts = AT + seq * 1000,
+  of?: string,
+) => ({ seq, role, text, ts, turn_id: turn, ...(of ? { of } : {}) }) as LetibotHistoryItem;
 
 describe('findPromptRow', () => {
   const items = [
@@ -38,6 +44,66 @@ describe('turnReplyText', () => {
   });
 });
 
+describe('a wake turn is not the prompt turn', () => {
+  const tail = (turn: (seq: number) => string, wake: boolean) =>
+    [
+      row(10, 'user', 'touch scroll', 't#10'),
+      row(11, 'tool', '```letibot-tool\n{}\n```', 't#10'),
+      row(12, 'assistant', 'Touch scroll report.', 't#10'),
+      row(13, 'notice', '[monitor] beyond the ask: wrote x.js', 't#10', undefined, 'monitor'),
+      row(14, 'notice', '[restart] daemon restarted', turn(14), undefined, 'restart'),
+      row(
+        15,
+        'notice',
+        '[meanwhile] 2 room messages while you worked',
+        turn(14),
+        undefined,
+        'meanwhile',
+      ),
+      row(16, 'assistant', 'Standing by.', turn(14)),
+      row(17, 'notice', '#7305 [host] from a@b (s) to all\n> stack 8', turn(17), undefined, 'room'),
+      row(18, 'assistant', 'Nothing pending.', turn(17)),
+    ].map((item) =>
+      wake && (item.seq === 14 || item.seq === 17) ? { ...item, wake: true as const } : item,
+    );
+
+  test('a head that marks wakes: the reply ends at the next turn id', () => {
+    const text = turnReplyText(
+      tail((seq) => `t#${seq}`, true),
+      't#10',
+      10,
+    );
+    expect(text).toContain('Touch scroll report.');
+    expect(text).toContain('beyond the ask');
+    expect(text).not.toContain('Standing by.');
+    expect(text).not.toContain('restarted');
+  });
+
+  test('an older head gives wakes the prompt turn id: a delivery after the answer ends it', () => {
+    const text = turnReplyText(
+      tail(() => 't#10', false),
+      't#10',
+      10,
+    );
+    expect(text).toContain('Touch scroll report.');
+    expect(text).toContain('beyond the ask');
+    expect(text).not.toContain('restarted');
+    expect(text).not.toContain('Standing by.');
+    expect(text).not.toContain('Nothing pending.');
+  });
+
+  test('an older head: a delivery inside a running turn stays in it', () => {
+    const items = [
+      row(1, 'user', 'measure', 't#1'),
+      row(2, 'assistant', 'Reading.', 't#1'),
+      row(3, 'tool', '```letibot-tool\n{}\n```', 't#1'),
+      row(4, 'notice', '#41 [host] from a@b (s) to all\n> gate green', 't#1'),
+      row(5, 'assistant', 'Done.', 't#1'),
+    ];
+    expect(turnReplyText(items, 't#1', 1).split('\n\n')).toHaveLength(4);
+  });
+});
+
 describe('notes the harness put in the session', () => {
   const MONITOR = '[monitor] beyond the ask: wrote /tmp/x.js outside the worktree';
   const ROOM = '#7448 [host] from letibot@staging (external) to all, announce';
@@ -45,15 +111,15 @@ describe('notes the harness put in the session', () => {
   test('a notice row is a notice fence, never prose of the answer', () => {
     const items = [
       row(1, 'user', 'measure', 't#1'),
-      row(2, 'assistant', 'Nothing pending on my side.', 't#1'),
-      row(3, 'notice', MONITOR, 't#1'),
-      row(4, 'notice', ROOM, 't#1'),
+      row(2, 'notice', MONITOR, 't#1'),
+      row(3, 'notice', ROOM, 't#1'),
+      row(4, 'assistant', 'Measured: 52px.', 't#1'),
     ];
     const text = turnReplyText(items, 't#1', 1);
     const blocks = text.split('\n\n');
-    expect(blocks[0]).toBe('Nothing pending on my side.');
-    expect(blocks[1].startsWith('```letibot-notice\n')).toBe(true);
-    expect(JSON.parse(blocks[1].split('\n')[1])).toEqual({
+    expect(blocks[2]).toBe('Measured: 52px.');
+    expect(blocks[0].startsWith('```letibot-notice\n')).toBe(true);
+    expect(JSON.parse(blocks[0].split('\n')[1])).toEqual({
       version: 1,
       level: 'info',
       code: 'transcript_note',
@@ -61,7 +127,7 @@ describe('notes the harness put in the session', () => {
       model: '',
       since_ms: 0,
     });
-    expect(JSON.parse(blocks[2].split('\n')[1]).text).toBe(ROOM);
+    expect(JSON.parse(blocks[1].split('\n')[1]).text).toBe(ROOM);
   });
 
   test("head-api's kind is the note's code when it names one this fork knows", () => {
