@@ -220,6 +220,16 @@ async function memoriesSettings(page: Page) {
   await settle(page);
 }
 
+/** The saved memories block without the settings chrome: the toolbar's parent holds the list. */
+const savedMemories = (page: Page) =>
+  page
+    .getByTestId('settings-dialog')
+    .locator('div')
+    .filter({ has: page.locator('#memory-search') })
+    .filter({ has: page.getByRole('button', { name: 'Create Memory' }) })
+    .last()
+    .locator('xpath=..');
+
 async function promptsFilterMenu(page: Page) {
   await openPanel(page, 'prompts', 'Prompts');
   await page.locator('[aria-label="Filter Prompts"]').click();
@@ -409,7 +419,7 @@ const ROWS: Row[] = [
   {
     id: 'panel-memories',
     arrange: memoriesSettings,
-    surface: (p) => p.getByTestId('settings-dialog'),
+    surface: savedMemories,
     focus: false,
   },
   {
