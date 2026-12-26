@@ -231,8 +231,13 @@ function ImageSelectEditor({
         object.points,
         (text) => {
           progressed = true;
+          /* The segmenter's own progress words are for its log; the person reads ours. */
           if (current()) {
-            setNote({ tone: 'busy', text });
+            const warming = /load|warm|start/i.test(text);
+            setNote({
+              tone: 'busy',
+              text: localize(warming ? 'com_ui_image_smart_warming' : 'com_ui_image_smart_working'),
+            });
           }
         },
         abort.signal,

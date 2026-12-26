@@ -111,7 +111,8 @@ it('shows the local fill at once, then the object mask in its place', async () =
   expect(calls[0].points).toEqual([{ x: carTap[0], y: carTap[1], positive: true }]);
   expect(screen.getByTestId('image-smart-note')).toHaveTextContent('com_ui_image_smart_working');
   act(() => calls[0].progress('loading the segmenter on GPU'));
-  expect(screen.getByTestId('image-smart-note')).toHaveTextContent('loading the segmenter on GPU');
+  expect(screen.getByTestId('image-smart-note')).toHaveTextContent('com_ui_image_smart_warming');
+  expect(screen.getByTestId('image-smart-note')).not.toHaveTextContent('GPU');
   await act(async () => calls[0].resolve(answer(CAR_AND_SHADOW)));
   expect(onCommit).toHaveBeenCalledTimes(2);
   expect(onCommit.mock.calls[1][1]).toBe('wand');

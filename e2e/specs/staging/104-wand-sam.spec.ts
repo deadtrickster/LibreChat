@@ -242,12 +242,13 @@ for (const viewport of VIEWPORTS) {
       }
 
       if (!REAL) {
-        /* The segmenter makes room on the GPU first: its progress shows, then the object. */
+        /* The segmenter makes room on the GPU first: the note says smart select is starting. */
         await imagegen({ segment: 'slow' });
         await tap(page.getByTestId('image-select-clear'));
         const count = await smartCount(page);
         await tap(label, onScreen(BACK));
-        await expect(note).toContainText('freeing the GPU', { timeout: 10_000 });
+        await expect(note).toContainText('Starting smart select', { timeout: 10_000 });
+        await expect(note).not.toContainText('GPU');
         await expect(note).toHaveAttribute('data-tone', 'busy');
         await shot(page, `sam-progress-${tag}`);
         await expect.poll(() => smartCount(page), { timeout: 20_000 }).toBeGreaterThan(count);

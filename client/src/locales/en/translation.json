@@ -2470,6 +2470,7 @@
   "com_ui_image_smart_nothing": "Smart select found nothing there - kept the quick wand",
   "com_ui_image_smart_slow": "Smart select is slow - kept the quick wand",
   "com_ui_image_smart_unavailable": "Smart select is unavailable - kept the quick wand",
+  "com_ui_image_smart_warming": "Starting smart select…",
   "com_ui_image_smart_working": "Finding the object…",
   "com_ui_image_wand_smart": "Smart",
   "com_ui_image_wand_smart_hint": "Smart wand: finds the whole object. Shift-tap or Minus marks a part to leave out",
