@@ -655,7 +655,10 @@ export function useImageSelection({
     >
       <span className="ps-1 font-medium">{localize('com_ui_image_proposal')}</span>
       {proposal.instruction && (
-        <span className="text-text-secondary min-w-0 flex-1 truncate" title={proposal.instruction}>
+        <span
+          className="text-text-secondary line-clamp-2 min-w-32 flex-1 break-words"
+          title={proposal.instruction}
+        >
           {proposal.instruction}
         </span>
       )}
