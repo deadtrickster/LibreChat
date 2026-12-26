@@ -1,5 +1,6 @@
 import { test, expect, request as pwRequest } from '@playwright/test';
 import type { APIRequestContext, Browser, Page } from '@playwright/test';
+import { pickerRow } from './helpers';
 
 /**
  * An agent created the way ~/librechat/.mkcadagent.py creates one — straight through the REST
@@ -107,10 +108,10 @@ async function ensureAgent(
 /** Open the model menu and read the options of the Agents group; null when the group is gone. */
 async function agentsGroupOptions(page: Page): Promise<string[] | null> {
   await page.getByTestId('model-selector-button').first().click();
-  const menu = page.getByRole('listbox').or(page.getByRole('menu')).first();
+  const menu = page.getByRole('tree').or(page.getByRole('listbox')).or(page.getByRole('menu')).first();
   await expect(menu).toBeVisible({ timeout: 15_000 });
 
-  const group = page.getByRole('option', { name: /^(My Agents|Agents)\b/ }).first();
+  const group = pickerRow(page, /^(My Agents|Agents)\b/).first();
   if ((await group.count()) === 0) {
     await page.screenshot({ path: test.info().outputPath('model-menu-no-agents-group.png') });
     await page.keyboard.press('Escape');
@@ -206,7 +207,7 @@ test('the agents created through the API show in the marketplace beside the spec
   await expect(alex.page.getByTestId('text-input')).toBeVisible();
   await alex.page.getByTestId('model-selector-button').first().click();
   await expect(
-    alex.page.getByRole('option', { name: new RegExp(DEFAULT_SPEC) }).first(),
+    pickerRow(alex.page, new RegExp(DEFAULT_SPEC)).first(),
   ).toBeVisible({ timeout: 15_000 });
   await alex.api.dispose();
   await alex.page.context().close();

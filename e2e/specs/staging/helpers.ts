@@ -3,7 +3,7 @@ import path from 'node:path';
 import zlib from 'zlib';
 import { randomUUID } from 'crypto';
 import { expect, request as pwRequest } from '@playwright/test';
-import type { APIRequestContext, Browser, BrowserContext, Page } from '@playwright/test';
+import type { APIRequestContext, Browser, BrowserContext, Locator, Page } from '@playwright/test';
 import { SEED_SEAT } from './head-seeds';
 
 export const PASSWORD = process.env.E2E_PASSWORD ?? 'staging-pass-1';
@@ -652,6 +652,11 @@ export async function unfoldDock(page: Page, timeout = 30_000) {
     await expect(dock).not.toHaveAttribute('data-collapsed', 'true');
   }
 }
+
+/** A model picker row. Its root list is a tree, since a row can open a submenu; a submenu and the
+ *  search results are listboxes of options. */
+export const pickerRow = (scope: Page | Locator, name?: string | RegExp) =>
+  scope.getByRole('treeitem', { name }).or(scope.getByRole('option', { name }));
 
 /** Open a sidebar panel the account menu holds (personas, prompts, skills, builders). */
 export async function openMenuPanel(page: Page, id: string) {

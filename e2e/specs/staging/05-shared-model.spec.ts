@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import type { Session } from './helpers';
-import { befriend, close, expectAlive, open, openChat, startChat } from './helpers';
+import { befriend, close, expectAlive, open, openChat, pickerRow, startChat } from './helpers';
 
 const selector = (page: Page) => page.getByRole('button', { name: 'Select a model' }).first();
 const systemLine = (page: Page) =>
@@ -22,10 +22,7 @@ async function inviteSamInOpenChat(alex: Session) {
 async function switchAndFollow(alex: Session, sam: Session) {
   await expect(selector(sam.page)).toContainText('Mock Assistant');
   await selector(alex.page).click();
-  await alex.page
-    .getByRole('dialog', { name: 'Select a model' })
-    .getByRole('option', { name: /Mock Helper/ })
-    .click();
+  await pickerRow(alex.page.getByRole('dialog', { name: 'Select a model' }), /Mock Helper/).click();
   await expect(selector(alex.page)).toContainText('Mock Helper');
 
   await expect(selector(sam.page), "Sam's selector follows").toContainText('Mock Helper', {

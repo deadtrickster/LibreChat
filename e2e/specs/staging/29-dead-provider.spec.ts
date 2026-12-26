@@ -12,6 +12,7 @@ import {
   messageBodies,
   open,
   openChat,
+  pickerRow,
   send,
   setBrokeHealthy,
   waitForAnswer,
@@ -41,11 +42,8 @@ const SHOTS_DIR = process.env.E2E_SHOTS_DIR ?? '';
  */
 async function pick(page: Page, endpoint: string, model: string) {
   await openPicker(page);
-  await page
-    .getByRole('option', { name: listed(endpoint) })
-    .last()
-    .click();
-  const modelOption = page.getByRole('option', { name: listed(model) }).last();
+  await pickerRow(page, listed(endpoint)).last().click();
+  const modelOption = pickerRow(page, listed(model)).last();
   await expect(modelOption).toBeVisible({ timeout: 10_000 });
   await modelOption.click();
 }
@@ -57,7 +55,7 @@ async function openPicker(page: Page) {
 
 /** The greyed row's accessible name carries its reason after the endpoint's name. */
 const brokeRow = (page: Page) =>
-  page.getByRole('option', { name: /^Broke( out of balance| key refused)?(\s*selected)?$/ }).last();
+  pickerRow(page, /^Broke( out of balance| key refused)?(\s*selected)?$/).last();
 
 /** What the route the picker reads says about `endpoint`: nothing while it is selectable. */
 async function availabilityOf(api: APIRequestContext, endpoint: string) {
@@ -189,7 +187,7 @@ test('the picker greys a dead provider and takes no new chats on it', async ({
   await expect(brokeRow(sam.page)).toContainText('out of balance');
   await expect(brokeRow(sam.page)).not.toContainText('key refused');
   // A healthy provider's row carries neither.
-  await expect(sam.page.getByRole('option', { name: listed('Mock') }).last()).not.toHaveAttribute(
+  await expect(pickerRow(sam.page, listed('Mock')).last()).not.toHaveAttribute(
     'aria-disabled',
     'true',
   );
@@ -200,17 +198,15 @@ test('the picker greys a dead provider and takes no new chats on it', async ({
   // resized the page, which closes the picker, so it is opened again first.
   await openPicker(sam.page);
   await brokeRow(sam.page).click({ force: true });
-  await expect(sam.page.getByRole('option', { name: listed('broke-401') })).toHaveCount(0);
+  await expect(pickerRow(sam.page, listed('broke-401'))).toHaveCount(0);
   await expect(brokeRow(sam.page)).toHaveAttribute('aria-disabled', 'true');
   await expect(selector(sam.page)).toContainText('broke-402');
 
   // Move the chat to a healthy provider, then try the dead one again: the selection stays.
-  await sam.page
-    .getByRole('option', { name: listed('Mock') })
+  await pickerRow(sam.page, listed('Mock'))
     .last()
     .click();
-  await sam.page
-    .getByRole('option', { name: listed('mock-chat') })
+  await pickerRow(sam.page, listed('mock-chat'))
     .last()
     .click();
   await expect(selector(sam.page)).toContainText('mock-chat');
@@ -222,7 +218,7 @@ test('the picker greys a dead provider and takes no new chats on it', async ({
 
   // A provider that was only busy stays selectable: a bad minute is not a dead provider.
   await openPicker(sam.page);
-  await expect(sam.page.getByRole('option', { name: listed('Dead') }).last()).not.toHaveAttribute(
+  await expect(pickerRow(sam.page, listed('Dead')).last()).not.toHaveAttribute(
     'aria-disabled',
     'true',
   );
@@ -269,7 +265,7 @@ test('a provider that answers again is let back in, by an administrator and on i
   await expect(brokeRow(sam.page)).not.toHaveAttribute('aria-disabled', 'true');
   await expect(brokeRow(sam.page)).not.toContainText('out of balance');
   await brokeRow(sam.page).click();
-  await expect(sam.page.getByRole('option', { name: listed('broke-401') })).toBeVisible({
+  await expect(pickerRow(sam.page, listed('broke-401'))).toBeVisible({
     timeout: 10_000,
   });
   await sam.page.keyboard.press('Escape');

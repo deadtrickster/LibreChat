@@ -11,6 +11,7 @@ import {
   messageBodies,
   newChat,
   open,
+  pickerRow,
   pinnedNotice,
   send,
   startChat,
@@ -95,11 +96,10 @@ async function failedNativeChat(s: Session): Promise<string> {
   await makeBrokeSelectable();
   await s.page.getByRole('button', { name: 'Select a model' }).first().click();
   await s.page.getByRole('dialog', { name: 'Select a model' }).waitFor();
-  await s.page
-    .getByRole('option', { name: /^Dead(\s*selected)?$/ })
+  await pickerRow(s.page, /^Dead(\s*selected)?$/)
     .last()
     .click();
-  const model = s.page.getByRole('option', { name: /^dead-chat(\s*selected)?$/ }).last();
+  const model = pickerRow(s.page, /^dead-chat(\s*selected)?$/).last();
   await expect(model).toBeVisible({ timeout: 10_000 });
   await model.click();
   await send(s.page, 'summarise the notes');

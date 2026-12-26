@@ -8,6 +8,7 @@ import {
   messageBodies,
   open,
   openChat,
+  pickerRow,
   sharedChat,
 } from './helpers';
 
@@ -76,11 +77,8 @@ async function pick(page: Page, { endpoint, model }: Failure) {
   const listed = (name: string) => new RegExp(`^${name}(\\s*selected)?$`);
   await selector(page).click();
   await page.getByRole('dialog', { name: 'Select a model' }).waitFor();
-  await page
-    .getByRole('option', { name: listed(endpoint) })
-    .last()
-    .click();
-  const modelOption = page.getByRole('option', { name: listed(model) }).last();
+  await pickerRow(page, listed(endpoint)).last().click();
+  const modelOption = pickerRow(page, listed(model)).last();
   await expect(modelOption).toBeVisible({ timeout: 10_000 });
   await modelOption.click();
 }

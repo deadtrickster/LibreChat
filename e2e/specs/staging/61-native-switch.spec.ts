@@ -2,16 +2,17 @@ import { expect, test } from '@playwright/test';
 import type { APIRequestContext, Browser, Page, TestInfo } from '@playwright/test';
 import type { Session } from './helpers';
 import {
-  PASSWORD,
-  USERS,
   apiAs,
   close,
   expectAlive,
   open,
   openChat,
+  PASSWORD,
+  pickerRow,
   sharedChat,
   startChat,
   typeText,
+  USERS,
 } from './helpers';
 import { checkReflow, shoot } from './reflow';
 
@@ -43,10 +44,7 @@ async function rows(api: APIRequestContext, id: string): Promise<Row[]> {
 
 async function switchTo(s: Session, model: RegExp) {
   await selector(s.page).click();
-  await s.page
-    .getByRole('dialog', { name: 'Select a model' })
-    .getByRole('option', { name: model })
-    .click();
+  await pickerRow(s.page.getByRole('dialog', { name: 'Select a model' }), model).click();
 }
 
 /** The prompt's own toolbar: hovered first, since a desktop toolbar shows on hover. */
