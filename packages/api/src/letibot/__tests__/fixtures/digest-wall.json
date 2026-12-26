@@ -1,0 +1,576 @@
+{
+ "sinceMs": 1798613600000,
+ "nowMs": 1798700000000,
+ "waiting": [
+  {
+   "kind": "board",
+   "id": "board:box1/cc-2e4a9c1b-8f3d-4a11-9b2c-0123456789ab:0",
+   "since_ms": 0,
+   "title": "Secret-card e2e probe \u2014 after stack 11: an allow-all top-level session runs the secret probe, the operator types one fresh dummy word, compare the sha prefix. Only then mark it done.",
+   "body": "Stack 11 landed long ago; needs the operator awake to type a dummy word into a secret card (morning).",
+   "answer": "seat",
+   "seat": "letibot@box1",
+   "seat_id": "box1/cc-2e4a9c1b-8f3d-4a11-9b2c-0123456789ab",
+   "options": []
+  },
+  {
+   "kind": "card",
+   "id": "card:seat-ask:box1/cc-2e4a9c1b-8f3d-4a11-9b2c-0123456789ab:0",
+   "since_ms": 1798678400000,
+   "title": "Board question from letibot@box1",
+   "body": "Stack 11 landed long ago; needs the operator awake to type a dummy word into a secret card (morning).",
+   "answer": "card",
+   "session": "s-main",
+   "model": "main@box1",
+   "from": "letibot@box1",
+   "card": {
+    "req_id": "seat-ask:box1/cc-2e4a9c1b-8f3d-4a11-9b2c-0123456789ab:0",
+    "kind": "question",
+    "title": "Board question from letibot@box1",
+    "body": "Stack 11 landed long ago; needs the operator awake to type a dummy word into a secret card (morning).",
+    "choices": [],
+    "free_reply": true,
+    "owner": "board",
+    "seat": "letibot@box1",
+    "seat_id": "box1/cc-2e4a9c1b-8f3d-4a11-9b2c-0123456789ab",
+    "board_row": "Secret-card e2e probe"
+   }
+  },
+  {
+   "kind": "board",
+   "id": "board:box1/cc-2e4a9c1b-8f3d-4a11-9b2c-0123456789ab:1",
+   "since_ms": 0,
+   "title": "Review intake schedules (forge A + forge B) \u2014 install after the VM work lands and the operator OKs; forge B's first run would queue 5 PRs + 3 issues (backlog cap)",
+   "body": "Operator chose 'install, dry run first'; forge A already installed and running; forge B seeded (dry run 01:3x, 9 backlog items marked seen). Append forge B to the schedule now, or wait for a second dry run?",
+   "answer": "seat",
+   "seat": "letibot@box1",
+   "seat_id": "box1/cc-2e4a9c1b-8f3d-4a11-9b2c-0123456789ab",
+   "options": [
+    "append now",
+    "second dry run"
+   ]
+  },
+  {
+   "kind": "card",
+   "id": "card:seat-ask:box1/cc-2e4a9c1b-8f3d-4a11-9b2c-0123456789ab:1",
+   "since_ms": 1798678400000,
+   "title": "Board question from letibot@box1",
+   "body": "Operator chose 'install, dry run first'; forge A already installed and running; forge B seeded (dry run 01:3x, 9 backlog items marked seen). Append forge B to the schedule now, or wait for a second dry run?",
+   "answer": "card",
+   "session": "s-main",
+   "model": "main@box1",
+   "from": "letibot@box1",
+   "card": {
+    "req_id": "seat-ask:box1/cc-2e4a9c1b-8f3d-4a11-9b2c-0123456789ab:1",
+    "kind": "question",
+    "title": "Board question from letibot@box1",
+    "body": "Operator chose 'install, dry run first'; forge A already installed and running; forge B seeded (dry run 01:3x, 9 backlog items marked seen). Append forge B to the schedule now, or wait for a second dry run?",
+    "choices": [
+     {
+      "index": 1,
+      "label": "append now"
+     },
+     {
+      "index": 2,
+      "label": "second dry run"
+     }
+    ],
+    "free_reply": true,
+    "owner": "board",
+    "seat": "letibot@box1",
+    "seat_id": "box1/cc-2e4a9c1b-8f3d-4a11-9b2c-0123456789ab",
+    "board_row": "Review intake schedules (forge A + forge B)"
+   }
+  },
+  {
+   "kind": "board",
+   "id": "board:box1/cc-2e4a9c1b-8f3d-4a11-9b2c-0123456789ab:2",
+   "since_ms": 0,
+   "title": "Morning question for the operator (security M1): after deploy, a NON-owner head-api token reaches no session unless its line lists sessions",
+   "body": "After the security fix deploys, non-owner accounts reach no session unless their token line lists `sessions=...`. Does any non-owner account need a session today?",
+   "answer": "seat",
+   "seat": "letibot@box1",
+   "seat_id": "box1/cc-2e4a9c1b-8f3d-4a11-9b2c-0123456789ab",
+   "options": [
+    "no",
+    "yes, list them"
+   ]
+  },
+  {
+   "kind": "card",
+   "id": "card:seat-ask:box1/cc-2e4a9c1b-8f3d-4a11-9b2c-0123456789ab:2",
+   "since_ms": 1798678400000,
+   "title": "Board question from letibot@box1",
+   "body": "After the security fix deploys, non-owner accounts reach no session unless their token line lists `sessions=...`. Does any non-owner account need a session today?",
+   "answer": "card",
+   "session": "s-main",
+   "model": "main@box1",
+   "from": "letibot@box1",
+   "card": {
+    "req_id": "seat-ask:box1/cc-2e4a9c1b-8f3d-4a11-9b2c-0123456789ab:2",
+    "kind": "question",
+    "title": "Board question from letibot@box1",
+    "body": "After the security fix deploys, non-owner accounts reach no session unless their token line lists `sessions=...`. Does any non-owner account need a session today?",
+    "choices": [
+     {
+      "index": 1,
+      "label": "no"
+     },
+     {
+      "index": 2,
+      "label": "yes, list them"
+     }
+    ],
+    "free_reply": true,
+    "owner": "board",
+    "seat": "letibot@box1",
+    "seat_id": "box1/cc-2e4a9c1b-8f3d-4a11-9b2c-0123456789ab",
+    "board_row": "Morning question for the operator (security M1): after deploy, a NON-owner head-api token reaches no"
+   }
+  },
+  {
+   "kind": "board",
+   "id": "board:box1/cc-2e4a9c1b-8f3d-4a11-9b2c-0123456789ab:3",
+   "since_ms": 0,
+   "title": "-34d later: rooms/boards/sessions leftovers US-37 38 40 41 42 63 64 83-91 93 (after -34c assembled); voice US-46 109 with assistant branch; rerun the phone story",
+   "body": "-34d leftovers (US-37..93, voice US-46/109, phone story): still wanted after -34e..-34j, or archive?",
+   "answer": "seat",
+   "seat": "letibot@box1",
+   "seat_id": "box1/cc-2e4a9c1b-8f3d-4a11-9b2c-0123456789ab",
+   "options": [
+    "still wanted",
+    "archive"
+   ]
+  },
+  {
+   "kind": "card",
+   "id": "card:seat-ask:box1/cc-2e4a9c1b-8f3d-4a11-9b2c-0123456789ab:3",
+   "since_ms": 1798674800000,
+   "title": "Board question from letibot@box1",
+   "body": "-34d leftovers (US-37..93, voice US-46/109, phone story): still wanted after -34e..-34j, or archive?",
+   "answer": "card",
+   "session": "s-main",
+   "model": "main@box1",
+   "from": "letibot@box1",
+   "card": {
+    "req_id": "seat-ask:box1/cc-2e4a9c1b-8f3d-4a11-9b2c-0123456789ab:3",
+    "kind": "question",
+    "title": "Board question from letibot@box1",
+    "body": "-34d leftovers (US-37..93, voice US-46/109, phone story): still wanted after -34e..-34j, or archive?",
+    "choices": [
+     {
+      "index": 1,
+      "label": "still wanted"
+     },
+     {
+      "index": 2,
+      "label": "archive"
+     }
+    ],
+    "free_reply": true,
+    "owner": "board",
+    "seat": "letibot@box1",
+    "seat_id": "box1/cc-2e4a9c1b-8f3d-4a11-9b2c-0123456789ab",
+    "board_row": "-34d later: rooms/boards/sessions leftovers US-37 38 40 41 42 63 64 83-91 93 (after -34c assembled);"
+   }
+  },
+  {
+   "kind": "blocker",
+   "id": "blocker:host:7",
+   "since_ms": 1798692800000,
+   "title": "db-fuzz@box2 is blocked",
+   "body": "Which port does the staging arango listen on?",
+   "answer": "room",
+   "room": "host",
+   "author": "db-fuzz@box2",
+   "seq": 7
+  }
+ ],
+ "entries": [
+  {
+   "kind": "done",
+   "title": "letibot-artifacts finished",
+   "body": "The turn ended.",
+   "at": 1798667600000,
+   "id": "session:s-art"
+  },
+  {
+   "kind": "done",
+   "title": "letibot-artifacts finished",
+   "body": "The turn ended.",
+   "at": 1798671200000,
+   "id": "session:s-art"
+  },
+  {
+   "kind": "done",
+   "title": "letibot-artifacts finished",
+   "body": "The turn ended.",
+   "at": 1798674800000,
+   "id": "session:s-art"
+  },
+  {
+   "kind": "done",
+   "title": "letibot-artifacts finished",
+   "body": "The turn ended.",
+   "at": 1798678400000,
+   "id": "session:s-art"
+  },
+  {
+   "kind": "done",
+   "title": "gate finished",
+   "body": "The turn ended.",
+   "at": 1798682000000,
+   "id": "session:s-gate"
+  },
+  {
+   "kind": "failed",
+   "title": "fuzz stopped",
+   "body": "The session stopped while working.",
+   "at": 1798685600000,
+   "id": "session:s-fuzz"
+  },
+  {
+   "kind": "notice",
+   "title": "letibot-artifacts",
+   "body": "the model server for deepseek41 at 127.0.0.1:8090 is not answering; waiting for it to come back, for up to 1h00m before giving up on this turn.",
+   "at": 1798671200000,
+   "id": "attention:notice:s-art:unreachable"
+  },
+  {
+   "kind": "notice",
+   "title": "letibot-artifacts",
+   "body": "the model server for deepseek41 at 127.0.0.1:8090 is not answering; waiting for it to come back, for up to 1h00m before giving up on this turn.",
+   "at": 1798674800000,
+   "id": "attention:notice:s-art:unreachable"
+  },
+  {
+   "kind": "ask",
+   "title": "Board question from letibot@box1",
+   "body": "letibot@box1: -34d leftovers ...",
+   "at": 1798674800000,
+   "id": "card:seat-ask:box1/cc-2e4a9c1b-8f3d-4a11-9b2c-0123456789ab:3"
+  },
+  {
+   "kind": "mention",
+   "title": "cc@mac wrote to you",
+   "body": "Reply number 0: a long direct message that the DM pane already shows in full. a long direct message that the DM pane already shows in full. a long direct message that the DM pane already shows in full. ",
+   "at": 1798671200000,
+   "id": "room:dm:100",
+   "room": "dm",
+   "author": "cc@mac"
+  },
+  {
+   "kind": "mention",
+   "title": "letibot@box1 wrote to you",
+   "body": "Reply number 1: a long direct message that the DM pane already shows in full. a long direct message that the DM pane already shows in full. a long direct message that the DM pane already shows in full. ",
+   "at": 1798671260000,
+   "id": "room:dm:101",
+   "room": "dm",
+   "author": "letibot@box1"
+  },
+  {
+   "kind": "mention",
+   "title": "letibot@box1 wrote to you",
+   "body": "Reply number 2: a long direct message that the DM pane already shows in full. a long direct message that the DM pane already shows in full. a long direct message that the DM pane already shows in full. ",
+   "at": 1798671320000,
+   "id": "room:dm:102",
+   "room": "dm",
+   "author": "letibot@box1"
+  },
+  {
+   "kind": "mention",
+   "title": "letibot@box1 wrote to you",
+   "body": "Reply number 3: a long direct message that the DM pane already shows in full. a long direct message that the DM pane already shows in full. a long direct message that the DM pane already shows in full. ",
+   "at": 1798671380000,
+   "id": "room:dm:103",
+   "room": "dm",
+   "author": "letibot@box1"
+  },
+  {
+   "kind": "mention",
+   "title": "letibot@box1 wrote to you",
+   "body": "Reply number 4: a long direct message that the DM pane already shows in full. a long direct message that the DM pane already shows in full. a long direct message that the DM pane already shows in full. ",
+   "at": 1798671440000,
+   "id": "room:dm:104",
+   "room": "dm",
+   "author": "letibot@box1"
+  },
+  {
+   "kind": "mention",
+   "title": "letibot@box1 wrote to you",
+   "body": "Reply number 5: a long direct message that the DM pane already shows in full. a long direct message that the DM pane already shows in full. a long direct message that the DM pane already shows in full. ",
+   "at": 1798671500000,
+   "id": "room:dm:105",
+   "room": "dm",
+   "author": "letibot@box1"
+  },
+  {
+   "kind": "mention",
+   "title": "letibot@box1 wrote to you",
+   "body": "Reply number 6: a long direct message that the DM pane already shows in full. a long direct message that the DM pane already shows in full. a long direct message that the DM pane already shows in full. ",
+   "at": 1798671560000,
+   "id": "room:dm:106",
+   "room": "dm",
+   "author": "letibot@box1"
+  },
+  {
+   "kind": "mention",
+   "title": "letibot@box1 wrote to you",
+   "body": "Reply number 7: a long direct message that the DM pane already shows in full. a long direct message that the DM pane already shows in full. a long direct message that the DM pane already shows in full. ",
+   "at": 1798671620000,
+   "id": "room:dm:107",
+   "room": "dm",
+   "author": "letibot@box1"
+  },
+  {
+   "kind": "mention",
+   "title": "letibot@box1 wrote to you",
+   "body": "Reply number 8: a long direct message that the DM pane already shows in full. a long direct message that the DM pane already shows in full. a long direct message that the DM pane already shows in full. ",
+   "at": 1798671680000,
+   "id": "room:dm:108",
+   "room": "dm",
+   "author": "letibot@box1"
+  },
+  {
+   "kind": "mention",
+   "title": "letibot@box1 wrote to you",
+   "body": "Reply number 9: a long direct message that the DM pane already shows in full. a long direct message that the DM pane already shows in full. a long direct message that the DM pane already shows in full. ",
+   "at": 1798671740000,
+   "id": "room:dm:109",
+   "room": "dm",
+   "author": "letibot@box1"
+  },
+  {
+   "kind": "mention",
+   "title": "letibot@box1 wrote to you",
+   "body": "Reply number 10: a long direct message that the DM pane already shows in full. a long direct message that the DM pane already shows in full. a long direct message that the DM pane already shows in full. ",
+   "at": 1798671800000,
+   "id": "room:dm:110",
+   "room": "dm",
+   "author": "letibot@box1"
+  },
+  {
+   "kind": "mention",
+   "title": "cc@mac wrote to you",
+   "body": "Reply number 11: a long direct message that the DM pane already shows in full. a long direct message that the DM pane already shows in full. a long direct message that the DM pane already shows in full. ",
+   "at": 1798671860000,
+   "id": "room:dm:111",
+   "room": "dm",
+   "author": "cc@mac"
+  },
+  {
+   "kind": "mention",
+   "title": "letibot@box1 wrote to you",
+   "body": "Reply number 12: a long direct message that the DM pane already shows in full. a long direct message that the DM pane already shows in full. a long direct message that the DM pane already shows in full. ",
+   "at": 1798671920000,
+   "id": "room:dm:112",
+   "room": "dm",
+   "author": "letibot@box1"
+  },
+  {
+   "kind": "mention",
+   "title": "letibot@box1 wrote to you",
+   "body": "Reply number 13: a long direct message that the DM pane already shows in full. a long direct message that the DM pane already shows in full. a long direct message that the DM pane already shows in full. ",
+   "at": 1798671980000,
+   "id": "room:dm:113",
+   "room": "dm",
+   "author": "letibot@box1"
+  },
+  {
+   "kind": "mention",
+   "title": "letibot@box1 wrote to you",
+   "body": "Reply number 14: a long direct message that the DM pane already shows in full. a long direct message that the DM pane already shows in full. a long direct message that the DM pane already shows in full. ",
+   "at": 1798672040000,
+   "id": "room:dm:114",
+   "room": "dm",
+   "author": "letibot@box1"
+  },
+  {
+   "kind": "mention",
+   "title": "letibot@box1 wrote to you",
+   "body": "Reply number 15: a long direct message that the DM pane already shows in full. a long direct message that the DM pane already shows in full. a long direct message that the DM pane already shows in full. ",
+   "at": 1798672100000,
+   "id": "room:dm:115",
+   "room": "dm",
+   "author": "letibot@box1"
+  },
+  {
+   "kind": "mention",
+   "title": "letibot@box1 wrote to you",
+   "body": "Reply number 16: a long direct message that the DM pane already shows in full. a long direct message that the DM pane already shows in full. a long direct message that the DM pane already shows in full. ",
+   "at": 1798672160000,
+   "id": "room:dm:116",
+   "room": "dm",
+   "author": "letibot@box1"
+  },
+  {
+   "kind": "mention",
+   "title": "letibot@box1 wrote to you",
+   "body": "Reply number 17: a long direct message that the DM pane already shows in full. a long direct message that the DM pane already shows in full. a long direct message that the DM pane already shows in full. ",
+   "at": 1798672220000,
+   "id": "room:dm:117",
+   "room": "dm",
+   "author": "letibot@box1"
+  },
+  {
+   "kind": "mention",
+   "title": "letibot@box1 wrote to you",
+   "body": "Reply number 18: a long direct message that the DM pane already shows in full. a long direct message that the DM pane already shows in full. a long direct message that the DM pane already shows in full. ",
+   "at": 1798672280000,
+   "id": "room:dm:118",
+   "room": "dm",
+   "author": "letibot@box1"
+  },
+  {
+   "kind": "mention",
+   "title": "letibot@box1 wrote to you",
+   "body": "Reply number 19: a long direct message that the DM pane already shows in full. a long direct message that the DM pane already shows in full. a long direct message that the DM pane already shows in full. ",
+   "at": 1798672340000,
+   "id": "room:dm:119",
+   "room": "dm",
+   "author": "letibot@box1"
+  },
+  {
+   "kind": "mention",
+   "title": "letibot@box1 wrote to you",
+   "body": "Reply number 20: a long direct message that the DM pane already shows in full. a long direct message that the DM pane already shows in full. a long direct message that the DM pane already shows in full. ",
+   "at": 1798672400000,
+   "id": "room:dm:120",
+   "room": "dm",
+   "author": "letibot@box1"
+  },
+  {
+   "kind": "mention",
+   "title": "letibot@box1 wrote to you",
+   "body": "Reply number 21: a long direct message that the DM pane already shows in full. a long direct message that the DM pane already shows in full. a long direct message that the DM pane already shows in full. ",
+   "at": 1798672460000,
+   "id": "room:dm:121",
+   "room": "dm",
+   "author": "letibot@box1"
+  },
+  {
+   "kind": "mention",
+   "title": "cc@mac wrote to you",
+   "body": "Reply number 22: a long direct message that the DM pane already shows in full. a long direct message that the DM pane already shows in full. a long direct message that the DM pane already shows in full. ",
+   "at": 1798672520000,
+   "id": "room:dm:122",
+   "room": "dm",
+   "author": "cc@mac"
+  },
+  {
+   "kind": "mention",
+   "title": "letibot@box1 wrote to you",
+   "body": "Reply number 23: a long direct message that the DM pane already shows in full. a long direct message that the DM pane already shows in full. a long direct message that the DM pane already shows in full. ",
+   "at": 1798672580000,
+   "id": "room:dm:123",
+   "room": "dm",
+   "author": "letibot@box1"
+  },
+  {
+   "kind": "mention",
+   "title": "letibot@box1 wrote to you",
+   "body": "Reply number 24: a long direct message that the DM pane already shows in full. a long direct message that the DM pane already shows in full. a long direct message that the DM pane already shows in full. ",
+   "at": 1798672640000,
+   "id": "room:dm:124",
+   "room": "dm",
+   "author": "letibot@box1"
+  },
+  {
+   "kind": "mention",
+   "title": "letibot@box1 wrote to you",
+   "body": "Reply number 25: a long direct message that the DM pane already shows in full. a long direct message that the DM pane already shows in full. a long direct message that the DM pane already shows in full. ",
+   "at": 1798672700000,
+   "id": "room:dm:125",
+   "room": "dm",
+   "author": "letibot@box1"
+  },
+  {
+   "kind": "mention",
+   "title": "letibot@box1 wrote to you",
+   "body": "Reply number 26: a long direct message that the DM pane already shows in full. a long direct message that the DM pane already shows in full. a long direct message that the DM pane already shows in full. ",
+   "at": 1798672760000,
+   "id": "room:dm:126",
+   "room": "dm",
+   "author": "letibot@box1"
+  },
+  {
+   "kind": "mention",
+   "title": "letibot@box1 wrote to you",
+   "body": "Reply number 27: a long direct message that the DM pane already shows in full. a long direct message that the DM pane already shows in full. a long direct message that the DM pane already shows in full. ",
+   "at": 1798672820000,
+   "id": "room:dm:127",
+   "room": "dm",
+   "author": "letibot@box1"
+  },
+  {
+   "kind": "mention",
+   "title": "letibot@box1 wrote to you",
+   "body": "Reply number 28: a long direct message that the DM pane already shows in full. a long direct message that the DM pane already shows in full. a long direct message that the DM pane already shows in full. ",
+   "at": 1798672880000,
+   "id": "room:dm:128",
+   "room": "dm",
+   "author": "letibot@box1"
+  },
+  {
+   "kind": "mention",
+   "title": "letibot@box1 wrote to you",
+   "body": "Reply number 29: a long direct message that the DM pane already shows in full. a long direct message that the DM pane already shows in full. a long direct message that the DM pane already shows in full. ",
+   "at": 1798672940000,
+   "id": "room:dm:129",
+   "room": "dm",
+   "author": "letibot@box1"
+  },
+  {
+   "kind": "mention",
+   "title": "letibot@box1 wrote to you",
+   "body": "Reply number 30: a long direct message that the DM pane already shows in full. a long direct message that the DM pane already shows in full. a long direct message that the DM pane already shows in full. ",
+   "at": 1798673000000,
+   "id": "room:dm:130",
+   "room": "dm",
+   "author": "letibot@box1"
+  },
+  {
+   "kind": "mention",
+   "title": "letibot@box1 wrote to you",
+   "body": "Reply number 31: a long direct message that the DM pane already shows in full. a long direct message that the DM pane already shows in full. a long direct message that the DM pane already shows in full. ",
+   "at": 1798673060000,
+   "id": "room:dm:131",
+   "room": "dm",
+   "author": "letibot@box1"
+  },
+  {
+   "kind": "mention",
+   "title": "letibot@box1 wrote to you",
+   "body": "Reply number 32: a long direct message that the DM pane already shows in full. a long direct message that the DM pane already shows in full. a long direct message that the DM pane already shows in full. ",
+   "at": 1798673120000,
+   "id": "room:dm:132",
+   "room": "dm",
+   "author": "letibot@box1"
+  },
+  {
+   "kind": "mention",
+   "title": "a@box in host",
+   "body": "@operator look at the gate",
+   "at": 1798689200000,
+   "id": "room:host:40"
+  },
+  {
+   "kind": "mention",
+   "title": "a@box in host",
+   "body": "@operator and this",
+   "at": 1798689200000,
+   "id": "room:host:41",
+   "room": "host",
+   "author": "a@box"
+  }
+ ],
+ "decisions": [
+  {
+   "room": "host",
+   "seq": 12,
+   "author": "cc@main",
+   "text": "ship the rooms fix as a hotfix rc",
+   "ts": 1798682000000
+  }
+ ]
+}

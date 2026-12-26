@@ -4068,6 +4068,5 @@
   "com_ui_letibot_sessions_held_on": "Belegt auf {{box}}",
   "com_ui_letibot_sessions_held_head": "Belegt vom Head in {{head}} (PID {{pid}})",
   "com_ui_letibot_sessions_held_pid": "Belegt von Prozess {{pid}}",
-  "com_ui_letibot_attention_board_hint": "Noch nicht als Karte gezeigt. Beantwortet wird es auf dem Board des Platzes.",
   "com_ui_letibot_attention_kind_board": "Board"
 }
