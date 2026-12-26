@@ -360,4 +360,26 @@ describe('createChatSearchParams', () => {
       expect(result instanceof URLSearchParams).toBe(true);
     });
   });
+
+  describe('system prompts', () => {
+    const prompt = 'You are the personal assistant of one person in a family';
+
+    it("never puts a conversation's promptPrefix in the address", () => {
+      const result = createChatSearchParams({
+        endpoint: 'Mock',
+        model: 'mock-chat',
+        promptPrefix: prompt,
+        temperature: 0.5,
+      } as unknown as TConversation);
+      expect(result.get('promptPrefix')).toBeNull();
+      expect(result.toString()).not.toContain('personal');
+      expect(result.get('model')).toBe('mock-chat');
+      expect(result.get('temperature')).toBe('0.5');
+    });
+
+    it('never puts it in from a plain record either', () => {
+      const result = createChatSearchParams({ promptPrefix: prompt, spec: 'kids' });
+      expect(result.toString()).toBe('spec=kids');
+    });
+  });
 });

@@ -60,7 +60,14 @@ export function processValidSettings(queryParams: Record<string, string>) {
   return validSettings;
 }
 
-const allowedParams = Object.keys(tQueryParamsSchema.shape);
+/**
+ * A system prompt never goes into an address: a copied or shared link would carry it, and an
+ * assistant's prompt may name the family. The URL still reads one, for links made by hand.
+ */
+const NEVER_SERIALIZED = new Set(['promptPrefix']);
+const allowedParams = Object.keys(tQueryParamsSchema.shape).filter(
+  (key) => !NEVER_SERIALIZED.has(key),
+);
 export default function createChatSearchParams(
   input: TConversation | TPreset | Record<string, string> | null,
 ): URLSearchParams {
