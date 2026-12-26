@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import copy from 'copy-to-clipboard';
-import { Download } from 'lucide-react';
+import { Download, ExternalLink } from 'lucide-react';
 import { CopyButton } from '@librechat/chat/components';
 import {
   Button,
@@ -93,6 +93,10 @@ export function getDisplayType(
   const ext = fileName ? getFileExtension(fileName) : '';
   return ext ? ext.toUpperCase() : localize('com_ui_file');
 }
+
+/** A header link: small on a mouse, 40px tall under a finger. */
+const HEADER_ACTION =
+  'text-text-secondary hover:text-text-primary focus-visible:ring-focus-subtle inline-flex shrink-0 items-center gap-1 text-xs transition-colors focus-visible:ring-2 focus-visible:outline-hidden pointer-coarse:min-h-10';
 
 export default function FilePreviewDialog({
   open,
@@ -261,6 +265,9 @@ export default function FilePreviewDialog({
     metaParts.push(localize('com_file_pages', { pages: sortedPages.join(', ') }));
   }
 
+  /* A browser without a PDF viewer (Chrome on Android, headless) draws an empty frame. */
+  const inlinePdf = typeof navigator === 'undefined' || navigator.pdfViewerEnabled !== false;
+
   return (
     <OGDialog open={open} onOpenChange={onOpenChange} triggerRef={triggerRef}>
       <OGDialogContent
@@ -269,7 +276,7 @@ export default function FilePreviewDialog({
       >
         <div className="shrink-0 px-6 pe-12 pt-6">
           <OGDialogTitle className="truncate text-base">{fileName}</OGDialogTitle>
-          <div className="mt-0.5 flex items-center gap-3">
+          <div className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-1">
             <OGDialogDescription className="min-w-0 truncate">
               {metaParts.join(' · ')}
             </OGDialogDescription>
@@ -277,12 +284,24 @@ export default function FilePreviewDialog({
               <button
                 type="button"
                 onClick={handleDownload}
-                className="text-text-secondary hover:text-text-primary focus-visible:ring-focus-subtle inline-flex shrink-0 items-center gap-1 text-xs transition-colors focus-visible:ring-2 focus-visible:outline-hidden"
+                className={HEADER_ACTION}
                 aria-label={`${localize('com_ui_download')} ${fileName}`}
               >
                 <Download className="size-3" aria-hidden="true" />
                 {localize('com_ui_download')}
               </button>
+            )}
+            {fileBlobUrl && !showExtractedText && (
+              <a
+                href={fileBlobUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className={HEADER_ACTION}
+                data-testid="file-preview-open"
+              >
+                <ExternalLink className="size-3" aria-hidden="true" />
+                {localize('com_ui_open_in_new_tab')}
+              </a>
             )}
           </div>
         </div>
@@ -311,7 +330,26 @@ export default function FilePreviewDialog({
               )}
             </div>
           )}
-          {fileBlobUrl && !showExtractedText && (
+          {fileBlobUrl && !showExtractedText && !inlinePdf && (
+            <div
+              className="bg-surface-secondary flex h-32 flex-col items-center justify-center gap-2 rounded-lg p-4 text-center"
+              data-testid="file-preview-no-viewer"
+            >
+              <span className="text-text-secondary text-sm">
+                {localize('com_ui_pdf_no_inline_viewer')}
+              </span>
+              <a
+                href={fileBlobUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="border-border-medium text-text-primary hover:bg-surface-hover inline-flex min-h-10 items-center gap-1.5 rounded-lg border px-3 text-sm"
+              >
+                <ExternalLink className="size-4" aria-hidden="true" />
+                {localize('com_ui_open_in_new_tab')}
+              </a>
+            </div>
+          )}
+          {fileBlobUrl && !showExtractedText && inlinePdf && (
             <iframe
               src={fileBlobUrl}
               title={`${localize('com_ui_preview')}: ${fileName}`}
