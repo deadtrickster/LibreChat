@@ -24,7 +24,7 @@ const FloatingCodeBar: React.FC<FloatingCodeBarProps> = React.memo(
     return (
       <div
         className={cn(
-          'text-text-secondary absolute inset-e-2 bottom-2 flex items-center gap-2 font-sans text-xs transition-opacity duration-150 max-md:gap-0',
+          'text-text-secondary absolute inset-e-2 bottom-2 flex items-center gap-2 font-sans text-xs transition-opacity duration-150 max-md:gap-0 pointer-coarse:gap-0',
           isVisible ? 'opacity-100' : 'pointer-events-none opacity-0',
         )}
       >
