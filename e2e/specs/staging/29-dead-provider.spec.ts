@@ -203,12 +203,8 @@ test('the picker greys a dead provider and takes no new chats on it', async ({
   await expect(selector(sam.page)).toContainText('broke-402');
 
   // Move the chat to a healthy provider, then try the dead one again: the selection stays.
-  await pickerRow(sam.page, listed('Mock'))
-    .last()
-    .click();
-  await pickerRow(sam.page, listed('mock-chat'))
-    .last()
-    .click();
+  await pickerRow(sam.page, listed('Mock')).last().click();
+  await pickerRow(sam.page, listed('mock-chat')).last().click();
   await expect(selector(sam.page)).toContainText('mock-chat');
   await openPicker(sam.page);
   // Forced for the same reason as above: the greyed row is disabled to assistive technology.

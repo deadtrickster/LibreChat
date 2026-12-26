@@ -84,7 +84,9 @@ async function ensureAgent(
   };
   const list = await api.get('/api/agents?limit=100');
   expect(list.ok(), `list agents: ${list.status()}`).toBeTruthy();
-  const existing = (await list.json()) as { data: Array<{ id: string; name: string; _id: string }> };
+  const existing = (await list.json()) as {
+    data: Array<{ id: string; name: string; _id: string }>;
+  };
   const found = existing.data.find((agent) => agent.name === AGENT_NAME);
   const res = found
     ? await api.patch(`/api/agents/${found.id}`, { data: body })
@@ -108,7 +110,11 @@ async function ensureAgent(
 /** Open the model menu and read the options of the Agents group; null when the group is gone. */
 async function agentsGroupOptions(page: Page): Promise<string[] | null> {
   await page.getByTestId('model-selector-button').first().click();
-  const menu = page.getByRole('tree').or(page.getByRole('listbox')).or(page.getByRole('menu')).first();
+  const menu = page
+    .getByRole('tree')
+    .or(page.getByRole('listbox'))
+    .or(page.getByRole('menu'))
+    .first();
   await expect(menu).toBeVisible({ timeout: 15_000 });
 
   const group = pickerRow(page, /^(My Agents|Agents)\b/).first();
@@ -196,9 +202,9 @@ test('the agents created through the API show in the marketplace beside the spec
 }) => {
   const alex = await open(browser, AUTHOR);
   await alex.page.goto('/agents/all');
-  await expect(
-    alex.page.getByRole('heading', { name: AGENT_NAME, exact: true }),
-  ).toBeVisible({ timeout: 20_000 });
+  await expect(alex.page.getByRole('heading', { name: AGENT_NAME, exact: true })).toBeVisible({
+    timeout: 20_000,
+  });
   await expect(alex.page.getByRole('heading', { name: SEEDED_AGENT, exact: true })).toBeVisible();
   await alex.page.screenshot({ path: test.info().outputPath('marketplace.png'), fullPage: true });
 
@@ -206,9 +212,9 @@ test('the agents created through the API show in the marketplace beside the spec
   await alex.page.goto('/c/new');
   await expect(alex.page.getByTestId('text-input')).toBeVisible();
   await alex.page.getByTestId('model-selector-button').first().click();
-  await expect(
-    pickerRow(alex.page, new RegExp(DEFAULT_SPEC)).first(),
-  ).toBeVisible({ timeout: 15_000 });
+  await expect(pickerRow(alex.page, new RegExp(DEFAULT_SPEC)).first()).toBeVisible({
+    timeout: 15_000,
+  });
   await alex.api.dispose();
   await alex.page.context().close();
 });

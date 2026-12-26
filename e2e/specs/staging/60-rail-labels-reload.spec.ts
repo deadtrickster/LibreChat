@@ -213,9 +213,7 @@ test('tablet: labels by default on touch, a long press names an icon, 40px targe
     await rooms.dispatchEvent('pointerup', { pointerType: 'touch' });
 
     if (coarse) {
-      for (const control of await rail
-        .locator('[data-testid^="nav-panel-"]:not([hidden])')
-        .all()) {
+      for (const control of await rail.locator('[data-testid^="nav-panel-"]:not([hidden])').all()) {
         const b = (await control.boundingBox())!;
         expect(
           Math.min(b.width, b.height),
