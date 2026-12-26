@@ -154,6 +154,22 @@ const Icon: NamedExoticComponent<IconProps> = memo((props: IconProps): ReactNode
   const avatarSrc = useAvatar(user);
   const localize = useLocalize();
 
+  /** A shared conversation's prompt by another member wears that member's avatar. */
+  const { author } = props;
+  if (isCreatedByUser && author != null && author.id !== user?.id) {
+    return (
+      <UserAvatar
+        size={size}
+        avatarSrc=""
+        username={author.name}
+        userId={author.id}
+        avatar={author.avatar ?? ''}
+        hasUser={user != null}
+        alt={localize('com_ui_avatar')}
+        className={props.className}
+      />
+    );
+  }
   if (isCreatedByUser) {
     const username = user?.name?.trim() || user?.username?.trim() || localize('com_nav_user');
     return (

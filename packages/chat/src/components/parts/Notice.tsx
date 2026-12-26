@@ -100,9 +100,6 @@ const NOTE_CHIP: Readonly<Record<string, string>> = {
 /** The tag a harness line opens with, which its chip already says. */
 const OWN_TAG = /^\[(?:monitor|meanwhile)\]\s*/;
 
-/** Past this many characters a one-line note folds to two lines. */
-const LONG_NOTE_CHARS = 160;
-
 export function isTranscriptNote(kind?: string): boolean {
   return kind != null && Object.prototype.hasOwnProperty.call(NOTE_CHIP, kind);
 }
@@ -188,7 +185,7 @@ function TranscriptNote({
   /* The chip names the kind, so the `[monitor]` tag the line opened with is not said twice. */
   const head = (cut < 0 ? text : text.slice(0, cut)).replace(OWN_TAG, '');
   const rest = cut < 0 ? '' : text.slice(cut + 1).trim();
-  const preview = (shortText ?? text).split('\n')[0];
+  const preview = (shortText ?? text).split('\n')[0].replace(OWN_TAG, '');
   const draw = (value: string): ReactNode => (renderText ? renderText(value) : value);
   /* A line that opens with its sender's name ("alex joined") says who already. */
   const chipsShown = labelChips(kind, label)
@@ -275,7 +272,7 @@ function TranscriptNote({
       </summary>
       {rest !== '' && (
         <div
-          className="border-border-light ms-2 mt-1 border-s ps-2 break-words whitespace-pre-wrap"
+          className="border-border-light ms-2 mt-1 border-s ps-2 [overflow-wrap:anywhere] whitespace-pre-wrap"
           data-testid="notice-body"
         >
           {draw(rest)}

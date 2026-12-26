@@ -4,17 +4,13 @@ import {
   ViolationTypes,
   isCodeWorkspaceSelectionErrorReason,
 } from 'librechat-data-provider';
-import type { ErrorRendererProps, ErrorPayload } from './parts';
-import type { TranslationKeys } from '~/hooks';
-import {
-  ErrorWithDetail,
-  getProviderName,
-  readNumber,
-  readString,
-  useErrorEndpoint,
-} from './parts';
-import { codeWorkspaceErrorKeys } from '~/utils/errors';
-import { useLocalize } from '~/hooks';
+import type { ReactNode } from 'react';
+import type { TranslationKeys } from '@librechat/client';
+import type { ErrorPayload } from '../../core/errors';
+import type { ErrorRendererProps } from './parts';
+import { readNumber, readString, getProviderName, codeWorkspaceErrorKeys } from '../../core/errors';
+import { useErrorEndpoint } from '../../react/errors';
+import { ErrorWithDetail } from './parts';
 
 /**
  * What an upstream failure means to the person who reads it: the server's own class (`reason`),

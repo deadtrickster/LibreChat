@@ -210,6 +210,10 @@ export default function ToolCall({
   );
 
   const displayFunctionName = useMemo(() => {
+    /** A remote agent's step and a client tool name themselves; the parse above kept that name. */
+    if (title != null || clientToolCall) {
+      return function_name;
+    }
     /** What the fence said the call was doing, when it said anything: it names the call where
      *  the id only names the tool. The catalog's own title for the tool outranks it once the
      *  title arrives, so both orders end at the same words the tool calls itself. */
@@ -237,6 +241,8 @@ export default function ToolCall({
       .find((w) => w !== '');
     return fallback ?? localize('com_ui_tool_call_time');
   }, [
+    title,
+    clientToolCall,
     label,
     name,
     function_name,
@@ -309,8 +315,9 @@ export default function ToolCall({
   }, [_args, logError]) as string | undefined;
 
   const hasInfo = useMemo(
-    () => infoBody != null || (args?.length ?? 0) > 0 || (output?.length ?? 0) > 0,
-    [infoBody, args, output],
+    () =>
+      infoBody != null || (args?.length ?? 0) > 0 || (output?.length ?? 0) > 0 || note != null,
+    [infoBody, args, output, note],
   );
   /** The preference opens a card once it has output; a sole call opens on
    *  its arguments too, so a call that returned nothing still shows them. */
@@ -369,7 +376,7 @@ export default function ToolCall({
   );
   /** A generated title can replace even a named MCP or action row. */
   const generatedLabel = useContext(GeneratedToolLabelContext);
-  const streamedIntent = useToolCallIntent(_args);
+  const streamedIntent = useToolCallIntent(title == null ? _args : undefined);
   /** The host's label wins outright: `intent` is a regex over the argument buffer, and a row whose
    *  host already named the call has no reason to depend on that parse to keep its label. */
   const intent = headerLabel?.trim() ? headerLabel.trim() : streamedIntent;
@@ -477,8 +484,9 @@ export default function ToolCall({
   }, [mountBody, onExpand, setShowInfo, showInfo]);
 
   /** A failed call's reason rides the phrase itself (`Couldn't read x - 403`), so the row keeps
-   *  no separate subtitle, and no server name either: the row says what happened. */
-  const subtitle = undefined;
+   *  no separate subtitle, and no server name either: the row says what happened. A remote
+   *  agent's step keeps the subtitle it sent. */
+  const subtitle = title != null ? ownSubtitle : undefined;
 
   /** Model-authored live label, streamed as the first args key (injected by
    *  the `tool_intents` capability); persists as the settled label.
@@ -493,10 +501,10 @@ export default function ToolCall({
   const askable = modelWords == null && phase === 'completed' && toolFamilyOf(name) === 'unknown';
   const phraseAsk = useMemo(
     () =>
-      askable && name !== ''
+      askable && name !== '' && title == null
         ? { name, argKeys: phraseArgKeys(_args), target: target?.trim() ?? '' }
         : null,
-    [askable, name, _args, target],
+    [askable, name, _args, target, title],
   );
   const askedPhrase = useToolModelPhrase(phraseAsk);
   const modelPhrase = modelWords != null ? { done: modelWords, running: modelWords } : askedPhrase;
@@ -514,7 +522,17 @@ export default function ToolCall({
       modelPhrase,
     });
   const inProgressText = phrase(true);
-  const getFinishedText = () => phrase(false);
+  const getFinishedText = () => {
+    /** A client tool hands the call to the reader's app: it was requested, not run. */
+    if (phase === 'delegated') {
+      return localize('com_ui_client_tool_requested', { 0: displayFunctionName });
+    }
+    /** Nothing says that it ran: a remote agent can report a call that still waits for approval. */
+    if (title != null && output == null && phase === 'completed') {
+      return title;
+    }
+    return phrase(false);
+  };
 
   /* A call the stream has barely named yet is not drawn; a part that carries its own rawName or
      target already names it, so the row is drawn from those alone. */
@@ -591,9 +609,23 @@ export default function ToolCall({
                     bytes={bytes}
                     payloadRef={payloadRef}
                   />
+                ) : Info ? (
+                  <Info
+                    name={name}
+                    args={args ?? ''}
+                    output={output}
+                    functionName={function_name}
+                    domain={domain || undefined}
+                  />
                 ) : (
-                  renderInfo({ input: args ?? '', output, name })
+                  <ToolCallInfo
+                    input={args ?? ''}
+                    output={output}
+                    name={title != null ? undefined : name}
+                    variant={title != null ? 'data' : 'default'}
+                  />
                 ))}
+              {note && <p className="text-text-secondary px-3 pb-3 text-xs">{note}</p>}
             </div>
           )}
         </div>

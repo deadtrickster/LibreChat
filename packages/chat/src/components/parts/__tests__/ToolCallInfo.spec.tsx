@@ -8,23 +8,7 @@ import ToolCallInfo from '../ToolCallInfo';
 
 beforeAll(initEnglish);
 
-jest.mock('~/hooks/MCP', () => ({ useMCPServerNames: () => [] }));
-
-jest.mock('~/Providers/ToolLabelTitlesContext', () => ({ useToolLabelTitles: () => ({}) }));
-
-jest.mock('@librechat/chat/components', () => ({
-  ...jest.requireActual('@librechat/chat/components'),
-  useExpandCollapse: (isExpanded: boolean) => ({
-    style: {
-      display: 'grid',
-      gridTemplateRows: isExpanded ? '1fr' : '0fr',
-      opacity: isExpanded ? 1 : 0,
-    },
-    ref: { current: null },
-  }),
-}));
-
-jest.mock('../ToolOutput/OutputRenderer', () => ({
+jest.mock('../OutputRenderer', () => ({
   __esModule: true,
   default: ({ text, format }: { text: string; format?: string }) => (
     <div data-testid="output-renderer" data-format={format}>

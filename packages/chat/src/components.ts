@@ -12,7 +12,10 @@ export {
   ErrorActions,
   ErrorDetails,
   ErrorWithDetail,
+  useShowErrorDetails,
+  readableDetail,
 } from './components/errors/parts';
+export { upstreamReason } from './components/errors/ModelError';
 export { ContentParts } from './components/ContentParts';
 export { contentPartsRenderer } from './components/contentRenderer';
 export type {
@@ -256,9 +259,44 @@ export type { DiffLine, ParsedDiff, TextEditPreview } from './components/parts/D
 export { default as Container } from './components/parts/Container';
 export { default as MemoryInfo } from './components/parts/MemoryInfo';
 export { default as DialogImage } from './components/parts/DialogImage';
-export type { DialogImageEntry } from './components/parts/DialogImage';
+export { default as Image } from './components/parts/Image';
+export { default as CodeAnalyze } from './components/parts/CodeAnalyze';
+export { default as ImageGen } from './components/parts/ImageGen';
+export type { ImageGenProps } from './components/parts/ImageGen';
+export type { CodeAnalyzeProps } from './components/parts/CodeAnalyze';
+export { default as CodeBlock } from './components/parts/CodeBlock';
+export { default as CodeBar, CODE_BAR_TAP } from './components/parts/CodeBar';
+export { default as DownloadButton } from './components/parts/DownloadButton';
+export { default as useCopyCode } from './components/parts/useCopyCode';
+export { default as useDownloadCode } from './components/parts/useDownloadCode';
+export type { CodeBlockProps } from './components/parts/CodeBlock';
+export type { CodeBarProps, RunCodeProps } from './components/parts/CodeBar';
+export { markdownElements, markdownPreviewElements } from './components/markdown/elements';
+export { sandboxUrlTransform } from './components/markdown/url';
+export { default as MarkdownBlocks } from './components/markdown/Blocks';
+export { default as MarkdownLite } from './components/markdown/Lite';
+export { default as MarkdownErrorBoundary } from './components/markdown/Boundary';
+export { default as Markdown } from './components/markdown/Markdown';
+export {
+  BASE_REMARK,
+  MATH_REMARK,
+  rehypeList,
+  replyRemark,
+  remarkSupersub,
+} from './components/markdown/plugins';
+export type { MarkdownProps } from './components/markdown/Markdown';
+export type { MarkdownBlocksProps } from './components/markdown/Blocks';
+export type { MarkdownLiteProps } from './components/markdown/Lite';
+export type { MarkdownErrorBoundaryProps } from './components/markdown/Boundary';
+export type { ImageProps } from './components/parts/Image';
 export { default as PendingSkillCall } from './components/parts/PendingSkillCall';
 export { default as ToolCallLimitNotice } from './components/parts/ToolCallLimitNotice';
+export {
+  default as ContentFilterNotice,
+  isContentFilteredMessage,
+  isContentFilterFinishReason,
+} from './components/parts/ContentFilterNotice';
+export type { DialogImageEntry } from './components/parts/DialogImage';
 export { Notice, isTranscriptNote, noteIcon, shortHandle } from './components/parts/Notice';
 export type { NoticeAction, NoticePlacement, NoticeProps } from './components/parts/Notice';
 export {
@@ -269,6 +307,33 @@ export {
   useNoticeClock,
 } from './components/parts/notice';
 export { default as LetibotNoReply, isSilentLetibotTurn } from './components/parts/LetibotNoReply';
+export {
+  default as FileDiff,
+  COLLAPSED_LINES,
+  editCounts,
+  fileDiffFromContract,
+  fileDiffHunkFrom,
+  fileEditFrom,
+  fileEditsFromParsed,
+  fileEditsFromPart,
+  FileDiffRevealProvider,
+  gitDiffText,
+  hunkHeader,
+  splitPath,
+  useFileDiffReveal,
+} from './components/parts/FileDiff';
+export type { FileDiffEdit, FileDiffHunk, FileDiffLine } from './components/parts/FileDiff';
+export {
+  displayPath,
+  highlightHunks,
+  pathPieces,
+  shortenPaths,
+  shortPath,
+  splitHastLines,
+  useDiffHighlight,
+} from './components/parts/diffHighlight';
+export type { HastNode } from './components/parts/diffHighlight';
+export { DiffWorkspaceContext, useDiffWorkspace } from './components/parts/DiffWorkspace';
 export { default as ToolCall } from './components/parts/ToolCall';
 export type { ToolCallProps } from './components/parts/ToolCall';
 export {
@@ -491,6 +556,17 @@ export type {
   ToolApprovalDecisionDraft,
   ToolApprovalSubmitOptions,
 } from './components/approval/context';
+export { default as ToolApproval } from './components/approval/ToolApproval';
+export { default as ApprovalCard } from './components/approval/Card';
+export { default as DiffBand } from './components/parts/DiffBand';
+export type { ApprovalCardProps } from './components/approval/Card';
+export { PendingToolApprovalButton, PendingToolApprovalPanel } from './components/approval/Review';
+export type {
+  ApprovalRequestRenderProps,
+  ApprovalReviewCopy,
+  PendingToolApprovalButtonProps,
+  PendingToolApprovalPanelProps,
+} from './components/approval/Review';
 
 /** Reasoning, thinking and web search parts, with the source and viewport helpers they share. */
 export {

@@ -148,7 +148,7 @@ const ContentRender: NamedExoticComponent<ContentRenderProps> = memo(function Co
     return null;
   }
 
-  /** Two message-level outcomes ride the row's notice slot rather than `ContentParts`, which also
+  /** Message-level outcomes ride the row's notice slot rather than `ContentParts`, which also
    *  serves surfaces that have no message row behind them: a turn that ran out of agent steps, and
    *  a letibot turn saved with no parts at all, where nothing a part could render exists. */
   let notice: ReactNode;
@@ -164,6 +164,17 @@ const ContentRender: NamedExoticComponent<ContentRenderProps> = memo(function Co
     notice = <LetibotNoReply />;
   } else if (msg.isCreatedByUser === true && !edit) {
     notice = host.renderUnanswered?.({ message: msg });
+  }
+  const showReset = !msg.isCreatedByUser && hasPromptCacheReset(msg);
+  const showFiltered = msg.content != null && !isSubmitting && isContentFilteredMessage(msg);
+  if (showReset || showFiltered) {
+    notice = (
+      <>
+        {showReset && <PromptCacheResetNotice message={msg} />}
+        {notice}
+        {showFiltered && <ContentFilterNotice message={msg} />}
+      </>
+    );
   }
 
   return (

@@ -2,6 +2,7 @@
  * @jest-environment jsdom
  */
 import { render, screen, fireEvent, act } from '@testing-library/react';
+import { initEnglish } from '../../../__fixtures__/i18n';
 import StopButton from '../StopButton';
 
 beforeAll(initEnglish);
@@ -71,7 +72,7 @@ describe('StopButton', () => {
 
     const button = screen.getByTestId('stop-generation-button');
     expect(button).toHaveAttribute('aria-busy', 'true');
-    expect(button).toHaveAttribute('aria-label', 'com_ui_stopping');
+    expect(button).toHaveAttribute('aria-label', 'Stopping');
     expect(button).toHaveAttribute('data-stopping', 'true');
     expect(button.querySelector('.spinner')).not.toBeNull();
     expect(setShowStopButton).not.toHaveBeenCalled();
@@ -86,7 +87,7 @@ describe('StopButton', () => {
     expect(setShowStopButton).toHaveBeenCalledWith(false);
     expect(screen.getByTestId('stop-generation-button')).toHaveAttribute(
       'aria-label',
-      'com_nav_stop_generating',
+      'Stop generating',
     );
     expect(screen.getByTestId('stop-generation-button').querySelector('.spinner')).toBeNull();
   });

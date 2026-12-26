@@ -1,14 +1,13 @@
 import { useTranslation } from 'react-i18next';
-import { getServerDisplayName, getToolDisplayLabel, parseToolName } from '@librechat/chat';
-import { useFollowScroll } from '@librechat/chat/react';
+import { cn, useLocalize } from '@librechat/client';
 import { isReportableRunStepDuration } from 'librechat-data-provider';
-import type { TranslationKeys } from '~/hooks';
-import type { PtcTraceEntry } from '~/common';
-import { useMessagePartsHost } from '~/Providers/MessagePartsHostContext';
-import { useToolLabelTitles } from '~/Providers/ToolLabelTitlesContext';
-import { cn, getRunStepDurationLabels } from '~/utils';
-import { useMCPServerNames } from '~/hooks/MCP';
-import { useLocalize } from '~/hooks';
+import type { TranslationKeys } from '@librechat/client';
+import type { PtcTraceEntry } from '../../core/ptc';
+import { getRunStepDurationLabels } from '../messages/duration';
+import useFollowScroll from '../../react/parts/useFollowScroll';
+import { getServerDisplayName, getToolDisplayLabel, parseToolName } from '../../core/parts/toolLabels';
+import { useMessagePartsHost } from '../../react/host';
+import useServerIcons from '../../react/parts/icons';
 
 /** Terminal-style status column: one glyph wide for every state, so the
  *  tool names stay aligned as calls settle. */
@@ -37,8 +36,8 @@ const STATUS_LABEL_KEYS: Record<PtcTraceEntry['status'], TranslationKeys> = {
 function PtcTraceLine({ entry }: { entry: PtcTraceEntry }): React.JSX.Element {
   const localize = useLocalize();
   const { i18n } = useTranslation();
-  const mcpServerNames = useMCPServerNames();
-  const labelTitles = useToolLabelTitles();
+  const { names: mcpServerNames } = useServerIcons();
+  const { labelTitles } = useMessagePartsHost().useToolCallChrome();
   const parsed = parseToolName(entry.name, mcpServerNames);
   const label = getToolDisplayLabel(entry.name, localize, mcpServerNames, labelTitles);
   const running = entry.status === 'running';

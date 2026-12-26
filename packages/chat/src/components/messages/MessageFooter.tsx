@@ -1,6 +1,7 @@
 import { cn } from '@librechat/client';
 import type { ReactNode } from 'react';
 import { revealOnRowHoverClasses, messageFooterClasses } from './styles';
+import { useRowReached } from '../../react/messages/offscreen';
 import type { StreamProgress } from './Elapsed';
 import Elapsed, { shouldShowElapsed } from './Elapsed';
 import SiblingSwitch from './SiblingSwitch';

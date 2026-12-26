@@ -1,8 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { useStore, useSetAtom } from 'jotai';
 import { useQueryClient } from '@tanstack/react-query';
-import { Constants, EModelEndpoint, isAssistantsEndpoint } from 'librechat-data-provider';
-import type { TMessage } from 'librechat-data-provider';
+import { Constants, EModelEndpoint, isRetiredEndpoint } from 'librechat-data-provider';
 import type { TAskFunction, TRegenerateFunction, TurnRefusalCode } from '../../core';
 import type { ChatTurnsParams, TurnServices } from './host';
 import {
@@ -125,7 +124,17 @@ export function useTurns(
       overrideQueuedMessageOrigin,
     } = {},
   ) => {
-    text = text.trim();
+    /** A compaction sends no text: it replays the branch, like a regenerate, with the response
+     *  placeholder parented onto the leaf. */
+    const regenerateShaped = isRegenerate || compact;
+    const replaysTurn = regenerateShaped || isContinued || isEdited || isFollow;
+    const takeQuotes = !replaysTurn && overrideQuotes == null;
+    const repliesAtom = pendingRepliesByConvoId(
+      conversationId ?? immutableConversation?.conversationId ?? Constants.NEW_CONVO,
+    );
+    /** Only a send from the composer spends them: an edited or repeated one names its own files. */
+    const replies = takeQuotes && overrideFiles == null ? store.get(repliesAtom) : [];
+    text = mergeReplies(text.trim(), replies);
     /** The next send takes the last refusal's line away; a refusal below puts a new one there. */
     setTurnRefusal(null);
     /**
@@ -157,7 +166,11 @@ export function useTurns(
 
     /** The builder resolves `promptPrefix` on its copy; the pane's conversation stays as is. */
     const conversation = immutableConversation == null ? null : { ...immutableConversation };
-    if (services.canSubmit?.(conversation) === false) {
+    if (
+      isRetiredEndpoint(conversation?.endpoint) ||
+      isRetiredEndpoint(conversation?.endpointType) ||
+      services.canSubmit?.(conversation) === false
+    ) {
       return refuse('not_ready');
     }
     const codeDecision = resolveTurnCode(services.readCodeInputs(), conversation);
@@ -215,31 +228,19 @@ export function useTurns(
 
     const convoKey = conversationId ?? Constants.NEW_CONVO;
     const endpointsConfig = services.getEndpointsConfig();
-    /**
-     * Manual skills: an explicit `overrideManualSkills` wins (regenerate and resubmit replay the
-     * original user message's picks); a regenerate, continue or edit without one sends none and
-     * leaves the compose-time queue alone; a fresh submit drains the queue into the message.
-     */
-    const replaysTurn = regenerateShaped || isContinued || isEdited || isFollow;
-    const manualSkills =
-      overrideManualSkills ?? (replaysTurn ? [] : drain(pendingManualSkillsByConvoId, convoKey));
-    /**
-     * Quoted excerpts resolve like manual skills, but are skipped entirely for Assistants
-     * endpoints: those bypass the server's quote merge, so the quote UI is hidden there and a
-     * selection queued on another endpoint must not ride along. The queue is left untouched so
-     * it survives a switch back.
-     */
-    let quotes: string[] = [];
-    if (!isAssistantsEndpoint(endpoint)) {
-      quotes = overrideQuotes ?? (replaysTurn ? [] : drain(pendingQuotesByConvoId, convoKey));
-    }
-    let reasoningOverride = overrideReasoning ?? undefined;
-    const reasoningStateKey = getReasoningStateKey(conversationId, index);
-    const drainedReasoning = overrideReasoning === undefined && !replaysTurn;
-    if (drainedReasoning) {
-      reasoningOverride = drainPendingReasoning(reasoningStateKey);
-    }
-    const stagedReasoning = reasoningOverride;
+    // Read the staged context now; only consume it once the whole send is accepted.
+    const skillsAtom = pendingManualSkillsByConvoId(convoKey);
+    const quotesAtom = pendingQuotesByConvoId(convoKey);
+    const takeSkills = !replaysTurn && overrideManualSkills == null;
+    const manualSkills = overrideManualSkills ?? (takeSkills ? store.get(skillsAtom) : []);
+    const quotes = overrideQuotes ?? (takeQuotes ? store.get(quotesAtom) : []);
+    const reasoningAtom = pendingReasoningOverrideFamily(
+      getReasoningStateKey(conversationId, index),
+    );
+    const takeReasoning = overrideReasoning === undefined && !replaysTurn;
+    const stagedReasoning = takeReasoning ? store.get(reasoningAtom) : undefined;
+    let reasoningOverride = overrideReasoning ?? stagedReasoning;
+    let keepReasoning = false;
     if (reasoningOverride != null) {
       const resolved = resolveSubmittedReasoning({
         queryClient,
@@ -349,16 +350,12 @@ export function useTurns(
       initialResponse.messageId,
     );
 
-    if (turn.regenerateShaped) {
-      setMessages([...submissionMessages, initialResponse]);
-      if (initialResponse.parentMessageId != null) {
-        store.set(siblingIdxFamily(siblingKey(initialResponse.parentMessageId)), 0);
-      }
-    } else if (turn.isFollow) {
-      /** A follow-on turn adds only the assistant message: the answered card's turn continues. */
-      setMessages([...submissionMessages, initialResponse]);
-    } else {
-      setMessages([...submissionMessages, currentMsg, initialResponse]);
+    setMessages(shownTurnMessages(turn));
+    if (!turn.regenerateShaped && !turn.isFollow && !isContinued) {
+      store.set(sentMessageFamily(index), currentMsg.messageId);
+    }
+    if (turn.regenerateShaped && initialResponse.parentMessageId != null) {
+      store.set(siblingIdxFamily(siblingKey(initialResponse.parentMessageId)), 0);
     }
 
     /** Carries the submitted choice through the first saved-chat event instead of re-deriving

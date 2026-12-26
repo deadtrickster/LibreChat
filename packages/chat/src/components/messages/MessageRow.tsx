@@ -2,6 +2,7 @@ import { Zap } from 'lucide-react';
 import { cn } from '@librechat/client';
 import { ContentTypes } from 'librechat-data-provider';
 import type { TMessage } from 'librechat-data-provider';
+import { useMemo } from 'react';
 import type { ReactNode, ReactElement } from 'react';
 import {
   useOffscreenRow,
@@ -15,6 +16,7 @@ import { getMessageRowWidthClass } from './width';
 import { NAV_CLEARANCE } from '../parts/rows';
 import HeaderLabel from './HeaderLabel';
 import MessageFiles from './Files';
+import { MessageContext, useMessageContext } from '../../react/message';
 
 type MessageRowProps = {
   id?: string;
@@ -115,6 +117,18 @@ export default function MessageRow({
   outlined = false,
 }: MessageRowProps): ReactElement {
   const { renderFiles } = useMessagesHost();
+  /** The row's files render outside the body's message context; a picture selection needs the
+   *  message they belong to. */
+  const outer = useMessageContext();
+  const filesContext = useMemo(
+    () => ({
+      ...outer,
+      isExpanded: outer.isExpanded ?? false,
+      messageId: outer.messageId ?? message?.messageId ?? '',
+      conversationId: outer.conversationId ?? message?.conversationId,
+    }),
+    [outer, message?.messageId, message?.conversationId],
+  );
   const renderPlaygroundGap = usePlaygroundGap();
   const { rowRef, reach } = useOffscreenRow(useWidenedRow());
   // Same column as ChatForm: max-width plus `sm:px-2`, so the body lines
@@ -157,63 +171,30 @@ export default function MessageRow({
           className,
         )}
       >
-        {isSystem && (
-          <h2 className="text-text-secondary mb-1 flex min-w-0 items-center gap-1.5 pe-1.5 text-xs font-medium select-none">
-            <Zap size={12} className="shrink-0" aria-hidden="true" />
-            <span className="min-w-0">{systemLabel}</span>
-            {systemTime ? (
-              <MessageTimestamp value={timestamp} className="ms-auto shrink-0" alwaysVisible />
-            ) : (
-              <span className="sr-only">
-                <MessageTimestamp value={timestamp} />
-              </span>
-            )}
-          </h2>
-        )}
-        {!hasParallelContent && !isSystem && isCreatedByUser && !showAuthor && (
-          <h2 className="sr-only">
-            {headerPrefix}
-            {label}
-            <MessageTimestamp value={timestamp} />
-          </h2>
-        )}
-        {!hasParallelContent && !isSystem && !isCreatedByUser && authorHidden && (
-          <h2 className="sr-only">
-            {headerPrefix}
-            <HeaderLabel label={label} hoverLabel={hoverLabel} />
-            <MessageTimestamp value={timestamp} />
-          </h2>
-        )}
-        {!hasParallelContent &&
-          !isSystem &&
-          (!isCreatedByUser || showAuthor) &&
-          !authorHidden &&
-          renderAuthorHeader({
-            icon,
-            label,
-            hoverLabel,
-            headerPrefix,
-            timestamp,
-            align: isCreatedByUser ? 'end' : 'start',
-          })}
-
-        <div className={cn('flex w-full flex-col gap-1', isUserSide && 'items-end')}>
-          {hasFiles && message != null && (
-            <div
-              data-testid="message-attachments"
-              className="flex max-w-full flex-col items-end gap-3 pb-2"
-            >
-              {renderFiles(message)}
-            </div>
+        <div
+          data-system-turn={isSystem || undefined}
+          className={cn(
+            'relative flex min-w-0 flex-col',
+            isUserSide && 'user-turn',
+            !isUserSide && !isSystem && 'agent-turn',
+            (hasParallelContent || isEditing) && 'w-full',
+            !hasParallelContent &&
+              isUserSide &&
+              cn('ms-auto items-end', !isEditing && 'w-fit max-w-[90%] sm:max-w-[85%]'),
+            !hasParallelContent && !isUserSide && !isEditing && 'flex-1',
           )}
         >
           {isSystem && (
-            <h2 className="text-text-secondary mb-1 flex items-center gap-1.5 pe-1.5 text-xs font-medium select-none">
-              <Zap size={12} aria-hidden="true" />
-              {systemLabel}
-              <span className="sr-only">
-                <MessageTimestamp value={timestamp} />
-              </span>
+            <h2 className="text-text-secondary mb-1 flex min-w-0 items-center gap-1.5 pe-1.5 text-xs font-medium select-none">
+              <Zap size={12} className="shrink-0" aria-hidden="true" />
+              <span className="min-w-0">{systemLabel}</span>
+              {systemTime ? (
+                <MessageTimestamp value={timestamp} className="ms-auto shrink-0" alwaysVisible />
+              ) : (
+                <span className="sr-only">
+                  <MessageTimestamp value={timestamp} />
+                </span>
+              )}
             </h2>
           )}
           {!hasParallelContent && !isSystem && isCreatedByUser && !showAuthor && (
@@ -249,7 +230,13 @@ export default function MessageRow({
                 data-testid="message-attachments"
                 className={cn('flex max-w-full flex-col items-end gap-3 pb-2', NAV_CLEARANCE.pad)}
               >
-                {renderFiles ? renderFiles(message) : <MessageFiles files={message.files} />}
+                {renderFiles ? (
+                  renderFiles(message)
+                ) : (
+                  <MessageContext.Provider value={filesContext}>
+                    <MessageFiles files={message.files} />
+                  </MessageContext.Provider>
+                )}
               </div>
             )}
             {hasBody && (

@@ -36,7 +36,8 @@ import { isError } from './output';
  */
 export interface ToolMeta {
   name: string;
-  /** The remote agent's name for its own step. Every other call is labeled by `name`. */
+  /** The remote agent's name for its own step, else the call's own words
+   *  (`PartMetadata.label`), so a summary names it as its row does. */
   label?: string;
   iconName: string;
   hasOutput: boolean;
@@ -49,8 +50,6 @@ export interface ToolMeta {
    *  WORK is still going is a separate fact — the cards say "Running in
    *  background" until a status marker or harvested files arrive. */
   background?: 'running' | 'finished';
-  /** The call's own words (`PartMetadata.label`), so a summary names it as its row does. */
-  label?: string;
 }
 
 function isPreparingTool(
@@ -206,7 +205,9 @@ export function getToolMeta(
     return {
       name,
       iconName,
-      ...(ownLabel ? { label: ownLabel } : {}),
+      ...((label || ownLabel) && { label: label || ownLabel }),
+      ...(name === A2A_STEP_TOOL &&
+        isUnreported({ output: tc.output, runStepStatus }) && { unreported: true }),
       ...(backgroundHandle != null && {
         background: backgroundSettled ? ('finished' as const) : ('running' as const),
       }),

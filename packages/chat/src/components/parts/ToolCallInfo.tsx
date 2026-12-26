@@ -4,6 +4,9 @@ import { cn, useLocalize } from '@librechat/client';
 import type { CSSProperties } from 'react';
 import type { OutputVariant } from '../../core/parts/output';
 import { hasToolParams } from '../../core/parts/params';
+import { getToolDisplayLabel } from '../../core/parts/toolLabels';
+import { toolOutputFormat } from '../../core/parts/output';
+import { useMessagePartsHost } from '../../react/host';
 import useExpandCollapse from './useExpandCollapse';
 import OutputRenderer from './OutputRenderer';
 
@@ -94,24 +97,53 @@ function InputRenderer({ input }: { input: string }) {
   }
 }
 
+/**
+ * The call's readable label heads the panel; the raw tool id stays beside it in small muted
+ * monospace, because a reader debugging a call needs the id the server was actually asked for.
+ */
+function ToolCallDetailHeader({ name }: { name: string }) {
+  const { localize, mcpServerNames, labelTitles } = useMessagePartsHost().useToolCallChrome();
+  const label = useMemo(
+    () => getToolDisplayLabel(name, localize, mcpServerNames, labelTitles),
+    [name, localize, mcpServerNames, labelTitles],
+  );
+  return (
+    <div
+      className="mb-2 flex flex-wrap items-baseline gap-x-2 gap-y-0.5"
+      data-testid="tool-call-detail-header"
+    >
+      <span className="text-text-primary text-sm font-medium">{label}</span>
+      {label !== name && (
+        <code className="text-text-tertiary font-mono text-xs break-all">{name}</code>
+      )}
+    </div>
+  );
+}
+
 export default function ToolCallInfo({
   input,
   output,
   variant,
+  name,
 }: {
   input: string;
   output?: string | null;
   variant?: OutputVariant;
+  /** The raw tool id, named in the panel's header beside the readable label. */
+  name?: string;
 }): React.JSX.Element {
   const localize = useLocalize();
   const [showParams, setShowParams] = useState(false);
   const { style: paramsExpandStyle, ref: paramsExpandRef } = useExpandCollapse(showParams);
 
   const hasParams = useMemo(() => hasToolParams(input), [input]);
+  /** What the call read decides how its output reads; the bytes are never guessed at. */
+  const format = useMemo(() => toolOutputFormat({ name, input }), [name, input]);
 
   return (
     <div className="w-full p-3">
-      {output && <OutputRenderer text={output} variant={variant} />}
+      {name && <ToolCallDetailHeader name={name} />}
+      {output && <OutputRenderer text={output} variant={variant} format={format} />}
       {output && hasParams && <div className="border-border-inset my-2 border-t" />}
       {hasParams && (
         <>

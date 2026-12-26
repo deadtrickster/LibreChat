@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { PanelLeftOpen, PanelLeftClose } from 'lucide';
 import * as DialogPrimitive from '@radix-ui/react-dialog';
-import { X, ChevronLeft, ChevronRight, ArrowDownToLine, RotateCcw } from 'lucide-react';
+import { X, ChevronLeft, ChevronRight, ArrowDownToLine, RotateCcw, ImageOff } from 'lucide-react';
 import {
   cn,
   Button,
@@ -49,6 +49,26 @@ const getQualityStyles = (quality: string): string => {
   return 'bg-status-neutral-subtle text-status-neutral';
 };
 
+const formatTransform = (x: number, y: number, scale: number): string =>
+  `translate3d(${Math.round(x * 100) / 100}px, ${Math.round(y * 100) / 100}px, 0) scale(${Math.round(scale * 1000) / 1000})`;
+
+interface DragOrigin {
+  pointerId: number;
+  clientX: number;
+  clientY: number;
+  startPanX: number;
+  startPanY: number;
+}
+
+interface PinchState {
+  startDistance: number;
+  startZoom: number;
+  startPanX: number;
+  startPanY: number;
+  startMidX: number;
+  startMidY: number;
+}
+
 /** One image in the lightbox. Without `items` the dialog opens the single `src`. */
 export type DialogImageEntry = {
   src: string;
@@ -73,18 +93,6 @@ const SWIPE_THRESHOLD_PX = 40;
 const END_RESISTANCE = 0.35;
 /** One of the three slides of the track, as a share of the track's own width. */
 const SLIDE_SHARE_PCT = 100 / 3;
-
-type SlideProps = {
-  entry: DialogImageEntry;
-  current: boolean;
-  onReady: (src: string) => void;
-  alt: string;
-  zoom: number;
-  panX: number;
-  panY: number;
-};
-
-/** One slide: its own <img>, mounted ahead of time and decoded before it is shown. */
 /** The stage's height; a slide is the stage's width. */
 const STAGE_HEIGHT = '85vh';
 
@@ -97,12 +105,52 @@ export const fitWidth = (naturalWidth: number, naturalHeight: number): string | 
     ? `min(100%, calc(${STAGE_HEIGHT} * ${naturalWidth / naturalHeight}))`
     : undefined;
 
-function GallerySlide({ entry, current, onReady, alt, zoom, panX, panY }: SlideProps) {
-  const imgRef = useRef<HTMLImageElement>(null);
+type SlideProps = {
+  entry: DialogImageEntry;
+  current: boolean;
+  onReady: (src: string) => void;
+  onError: (src: string) => void;
+  alt: string;
+  zoomed: boolean;
+  /** One of the gallery's three slides, a third of the track; otherwise the whole stage. */
+  inTrack: boolean;
+  /** The current slide is the pan layer: zoom and pan are written to it and its image directly. */
+  panLayerRef?: React.Ref<HTMLDivElement>;
+  imageRef?: React.Ref<HTMLImageElement>;
+  panLayerClassName?: string;
+  panLayerTransform?: string;
+};
+
+/** One slide: its own <img>, mounted ahead of time and decoded before it is shown. */
+function GallerySlide({
+  entry,
+  current,
+  onReady,
+  onError,
+  alt,
+  zoomed,
+  inTrack,
+  panLayerRef,
+  imageRef,
+  panLayerClassName,
+  panLayerTransform,
+}: SlideProps) {
+  const ownRef = useRef<HTMLImageElement | null>(null);
   const [width, setWidth] = useState<string | undefined>(undefined);
+  const setImage = useCallback(
+    (node: HTMLImageElement | null) => {
+      ownRef.current = node;
+      if (typeof imageRef === 'function') {
+        imageRef(node);
+      } else if (imageRef != null) {
+        (imageRef as React.MutableRefObject<HTMLImageElement | null>).current = node;
+      }
+    },
+    [imageRef],
+  );
 
   useEffect(() => {
-    const img = imgRef.current;
+    const img = ownRef.current;
     if (!img || typeof img.decode !== 'function') {
       onReady(entry.src);
       return;
@@ -126,38 +174,34 @@ function GallerySlide({ entry, current, onReady, alt, zoom, panX, panY }: SlideP
 
   return (
     <div
+      ref={current ? panLayerRef : undefined}
       data-testid="dialog-image-slide"
       data-current={current ? 'true' : 'false'}
       data-src={entry.src}
       aria-hidden={!current}
-      className={`flex h-full w-1/3 shrink-0 items-center justify-center ${
-        !current && zoom > 1 ? 'hidden' : ''
-      }`}
+      className={cn(
+        'flex h-full items-center justify-center',
+        inTrack ? 'w-1/3 shrink-0' : 'w-full',
+        !current && zoomed && 'invisible',
+        current && panLayerClassName,
+      )}
+      style={
+        current ? { transform: panLayerTransform, transformOrigin: 'center center' } : undefined
+      }
     >
-      <div
-        className="flex max-h-full w-full justify-center"
-        style={
-          current
-            ? {
-                transform: `translate(${panX}px, ${panY}px) scale(${zoom})`,
-                transformOrigin: 'center center',
-              }
-            : undefined
-        }
-      >
-        <img
-          ref={imgRef}
+      <img
+          ref={setImage}
           src={entry.src}
           alt={current ? alt : ''}
           decoding="async"
+          onError={() => onError(entry.src)}
           className="block max-h-full max-w-full object-contain"
           style={width ? { width, height: 'auto', maxHeight: 'none' } : undefined}
           onLoad={(event) =>
             setWidth(fitWidth(event.currentTarget.naturalWidth, event.currentTarget.naturalHeight))
           }
-          draggable={false}
-        />
-      </div>
+        draggable={false}
+      />
     </div>
   );
 }
@@ -203,45 +247,23 @@ export default function DialogImage({
   const [imageSize, setImageSize] = useState<string | null>(null);
   const [failedSrc, setFailedSrc] = useState<string | null>(null);
 
-  const entries = useMemo<DialogImageEntry[]>(() => {
-    if (items != null && items.length > 0) {
-      return items;
-    }
-    return src ? [{ src, alt: title, download: downloadImage, args }] : [];
-  }, [items, src, title, downloadImage, args]);
-  const [currentIndex, setCurrentIndex] = useState(index);
-  const activeIndex =
-    entries.length === 0 ? 0 : Math.min(Math.max(currentIndex, 0), entries.length - 1);
-  const active = entries[activeIndex];
-  const activeSrc = active?.src ?? src;
-  const activeArgs = active?.args ?? args;
-  const activeDownload = active?.download ?? downloadImage;
-  const showDownload = active?.download !== null;
-  const activeAction = active?.action;
-  const isGallery = entries.length > 1;
-  const touchStart = useRef<{ x: number; y: number } | null>(null);
-  const dragRef = useRef<number | null>(null);
-
-  const reducedMotion = useMediaQuery('(prefers-reduced-motion: reduce)');
-
-  /** Which sources have finished decoding, so a move onto them cannot show a blank frame. */
-  const readyRef = useRef<Set<string>>(new Set());
-  const entriesRef = useRef(entries);
-  entriesRef.current = entries;
-  const pendingMoveRef = useRef<{ index: number; dragPx: number } | null>(null);
-
-  // Track position: 0 is centred on the current slide, px is the drag or the move in flight.
-  const [shiftPx, setShiftPx] = useState(0);
-  const [sliding, setSliding] = useState(false);
-  const frameRef = useRef<number | null>(null);
-
-  // Zoom and pan state
-  const [zoom, setZoom] = useState(1);
-  const [panX, setPanX] = useState(0);
-  const [panY, setPanY] = useState(0);
+  // Authoritative zoom/pan refs drive imperative rAF updates without per-move React re-renders.
+  const [zoom, setZoom] = useState(MIN_ZOOM);
   const [isDragging, setIsDragging] = useState(false);
 
-  const containerRef = useRef<HTMLDivElement>(null);
+  const zoomRef = useRef(MIN_ZOOM);
+  const panRef = useRef({ x: 0, y: 0 });
+  const pendingTransformRef = useRef<{ x: number; y: number; scale: number } | null>(null);
+  const rafRef = useRef<number | null>(null);
+  const dragRef = useRef<DragOrigin | null>(null);
+  const pinchRef = useRef<PinchState | null>(null);
+  const activePointersRef = useRef<Map<number, { x: number; y: number }>>(new Map());
+  const didDragRef = useRef(false);
+
+  const [containerEl, setContainerEl] = useState<HTMLDivElement | null>(null);
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const panLayerRef = useRef<HTMLDivElement>(null);
+  const imageRef = useRef<HTMLImageElement>(null);
   const closeButtonRef = useRef<HTMLButtonElement>(null);
 
   const setContainerNode = useCallback((node: HTMLDivElement | null) => {
@@ -261,7 +283,40 @@ export default function DialogImage({
   detailsBesideRef.current = detailsBeside;
   remScaleRef.current = remScale;
 
-  const hasError = Boolean(src && failedSrc === src);
+  const entries = useMemo<DialogImageEntry[]>(() => {
+    if (items != null && items.length > 0) {
+      return items;
+    }
+    return src ? [{ src, alt: title, download: downloadImage, args }] : [];
+  }, [items, src, title, downloadImage, args]);
+  const [currentIndex, setCurrentIndex] = useState(index);
+  const activeIndex =
+    entries.length === 0 ? 0 : Math.min(Math.max(currentIndex, 0), entries.length - 1);
+  const active = entries[activeIndex];
+  const activeSrc = active?.src ?? src;
+  const activeArgs = active?.args ?? args;
+  const activeDownload = active?.download ?? downloadImage;
+  const showDownload = active?.download !== null;
+  const activeAction = active?.action;
+  const isGallery = entries.length > 1;
+  const touchStart = useRef<{ x: number; y: number } | null>(null);
+  const swipeRef = useRef<number | null>(null);
+  const reducedMotion = useMediaQuery('(prefers-reduced-motion: reduce)');
+
+  /** Which sources have finished decoding, so a move onto them cannot show a blank frame. */
+  const readyRef = useRef<Set<string>>(new Set());
+  const entriesRef = useRef(entries);
+  entriesRef.current = entries;
+  const pendingMoveRef = useRef<{ index: number; dragPx: number } | null>(null);
+
+  // Track position: 0 is centred on the current slide, px is the swipe or the move in flight.
+  const [shiftPx, setShiftPx] = useState(0);
+  const [sliding, setSliding] = useState(false);
+  const slideFrameRef = useRef<number | null>(null);
+
+  const hasError = Boolean(activeSrc && failedSrc === activeSrc);
+  const hasErrorRef = useRef(hasError);
+  hasErrorRef.current = hasError;
 
   const clampPan = useCallback((x: number, y: number, scale: number) => {
     if (scale <= MIN_ZOOM) {
@@ -381,9 +436,9 @@ export default function DialogImage({
   }, [commitZoomAndPan]);
 
   const stopSlide = useCallback(() => {
-    if (frameRef.current != null) {
-      cancelAnimationFrame(frameRef.current);
-      frameRef.current = null;
+    if (slideFrameRef.current != null) {
+      cancelAnimationFrame(slideFrameRef.current);
+      slideFrameRef.current = null;
     }
   }, []);
 
@@ -419,9 +474,9 @@ export default function DialogImage({
          eases back: the frame before the move stays on screen, the neighbour arrives decoded. */
       setSliding(false);
       setShiftPx(dragPx + dir * stage);
-      frameRef.current = requestAnimationFrame(() => {
-        frameRef.current = requestAnimationFrame(() => {
-          frameRef.current = null;
+      slideFrameRef.current = requestAnimationFrame(() => {
+        slideFrameRef.current = requestAnimationFrame(() => {
+          slideFrameRef.current = null;
           setSliding(true);
           setShiftPx(0);
         });
@@ -438,7 +493,8 @@ export default function DialogImage({
       if (next < 0 || next >= entriesRef.current.length) {
         return;
       }
-      if (isReady(entriesRef.current[next].src)) {
+      /* An image that failed draws no slides, so nothing would report the next one decoded. */
+      if (hasErrorRef.current || isReady(entriesRef.current[next].src)) {
         pendingMoveRef.current = null;
         slideTo(next, dragPx);
         return;
@@ -462,6 +518,15 @@ export default function DialogImage({
     }
   }, []);
 
+  /** A slide that cannot load counts as ready, so a move onto it shows its error at once. */
+  const handleSlideError = useCallback(
+    (source: string) => {
+      setFailedSrc((prev) => (source === activeSrc ? source : prev));
+      handleReady(source);
+    },
+    [activeSrc, handleReady],
+  );
+
   const goTo = useCallback(
     (next: number) => {
       if (next < 0 || next >= entries.length) {
@@ -474,25 +539,26 @@ export default function DialogImage({
   const goPrev = useCallback(() => goTo(activeIndex - 1), [goTo, activeIndex]);
   const goNext = useCallback(() => goTo(activeIndex + 1), [goTo, activeIndex]);
 
+  /* A one-finger swipe pages the gallery; two fingers pinch (pointer handlers below). */
   const handleTouchStart = useCallback(
     (e: React.TouchEvent<HTMLDivElement>) => {
-      if (zoom > 1 || e.touches.length !== 1) {
+      if (zoomRef.current > MIN_ZOOM || e.touches.length !== 1) {
         touchStart.current = null;
         return;
       }
       stopSlide();
-      dragRef.current = null;
+      swipeRef.current = null;
       setSliding(false);
       setShiftPx(0);
       touchStart.current = { x: e.touches[0].clientX, y: e.touches[0].clientY };
     },
-    [zoom, stopSlide],
+    [stopSlide],
   );
 
   const handleTouchMove = useCallback(
     (e: React.TouchEvent<HTMLDivElement>) => {
       const start = touchStart.current;
-      if (!start || zoom > 1 || !isGallery || e.touches.length !== 1) {
+      if (!start || zoomRef.current > MIN_ZOOM || !isGallery || e.touches.length !== 1) {
         return;
       }
       const deltaX = e.touches[0].clientX - start.x;
@@ -502,21 +568,21 @@ export default function DialogImage({
       }
       const pastStart = deltaX > 0 && activeIndex === 0;
       const pastEnd = deltaX < 0 && activeIndex === entries.length - 1;
-      dragRef.current = deltaX;
+      swipeRef.current = deltaX;
       setSliding(false);
       setShiftPx(pastStart || pastEnd ? deltaX * END_RESISTANCE : deltaX);
     },
-    [zoom, isGallery, activeIndex, entries.length],
+    [isGallery, activeIndex, entries.length],
   );
 
   const handleTouchEnd = useCallback(
     (e: React.TouchEvent<HTMLDivElement>) => {
       const start = touchStart.current;
-      const dragged = dragRef.current;
+      const dragged = swipeRef.current;
       touchStart.current = null;
-      dragRef.current = null;
+      swipeRef.current = null;
       const touch = e.changedTouches[0];
-      if (!start || !touch || zoom > 1 || !isGallery) {
+      if (!start || !touch || zoomRef.current > MIN_ZOOM || !isGallery) {
         setShiftPx(0);
         return;
       }
@@ -526,13 +592,14 @@ export default function DialogImage({
         setShiftPx(0);
         return;
       }
+      didDragRef.current = true;
       if (deltaX < 0) {
         requestMove(activeIndex + 1, deltaX);
       } else {
         requestMove(activeIndex - 1, deltaX);
       }
     },
-    [zoom, isGallery, activeIndex, requestMove],
+    [isGallery, activeIndex, requestMove],
   );
 
   const getCursorClass = (): string => {
@@ -853,18 +920,11 @@ export default function DialogImage({
 
   useEffect(() => stopSlide, [stopSlide]);
 
+  /* Arrow keys page the gallery while nothing is zoomed; zoomed, they pan (`handleKeyDown`). */
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen || !isGallery) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        if (zoom > 1) {
-          resetZoom();
-        } else {
-          onOpenChange(false);
-        }
-        return;
-      }
-      if (!isGallery || zoom > 1) {
+      if (zoomRef.current > MIN_ZOOM || e.metaKey || e.ctrlKey || e.altKey) {
         return;
       }
       if (e.key === 'ArrowRight') {
@@ -875,52 +935,28 @@ export default function DialogImage({
     };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
-  }, [resetZoom, onOpenChange, isOpen, zoom, isGallery, goNext, goPrev]);
+  }, [isOpen, isGallery, goNext, goPrev]);
 
   useEffect(() => {
-    if (!isOpen || !activeSrc) return;
-    let cancelled = false;
-    setImageSize(null);
-    resetZoom();
-    getImageSize(activeSrc).then((size) => {
-      if (!cancelled) {
-        setImageSize(size);
-      }
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [isOpen, activeSrc, getImageSize, resetZoom]);
-
-  /** The three slides of the track: the previous, the current and the next image. */
-  const slides = useMemo(() => {
-    const visible: DialogImageEntry[] = [];
-    for (let i = activeIndex - 1; i <= activeIndex + 1; i++) {
-      if (i >= 0 && i < entries.length) {
-        visible.push(entries[i]);
-      }
+    if (isOpen && activeSrc) {
+      let cancelled = false;
+      setFailedSrc(null);
+      setImageSize(null);
+      getImageSize(activeSrc).then((size) => {
+        if (!cancelled) {
+          setImageSize(size);
+        }
+      });
+      resetZoom();
+      return () => {
+        cancelled = true;
+      };
     }
-    return visible;
-  }, [entries, activeIndex]);
-  const currentSlot = Math.max(
-    slides.findIndex((entry) => entry.src === activeSrc),
-    0,
-  );
-  const trackTransform = `translateX(calc(${(-currentSlot * SLIDE_SHARE_PCT).toFixed(4)}% + ${shiftPx}px))`;
-  const trackTransition = sliding
-    ? 'transition-transform duration-200 ease-out'
-    : 'transition-none';
-
-  /** A tap on the stage around the image still closes, as it did when the image sized its own box. */
-  const handleSurfaceClick = useCallback(
-    (e: React.MouseEvent<HTMLDivElement>) => {
-      if (zoom > 1 || (e.target as HTMLElement).closest('img')) {
-        return;
-      }
-      onOpenChange(false);
-    },
-    [zoom, onOpenChange],
-  );
+    if (!isOpen) {
+      finishInteraction(null);
+    }
+    return undefined;
+  }, [isOpen, activeSrc, getImageSize, resetZoom, finishInteraction]);
 
   useEffect(() => {
     if (!isOpen) {
@@ -963,11 +999,64 @@ export default function DialogImage({
   const imageDetailsLabel = isPromptOpen
     ? localize('com_ui_hide_image_details')
     : localize('com_ui_show_image_details');
-  const accessibleTitle = title || localize('com_ui_preview');
+  const accessibleTitle = active?.alt || title || localize('com_ui_preview');
   const unavailableText = localize('com_ui_image_unavailable');
 
   // Reserve the side panel's width (w-80 = 20rem) only when it sits beside the image
   const getImageMaxWidth = () => (detailsBeside ? 'calc(90vw - 20rem)' : '90vw');
+
+  /** The three slides of the track: the previous, the current and the next image. */
+  const slides = useMemo(() => {
+    const visible: DialogImageEntry[] = [];
+    for (let i = activeIndex - 1; i <= activeIndex + 1; i++) {
+      if (i >= 0 && i < entries.length) {
+        visible.push(entries[i]);
+      }
+    }
+    return visible;
+  }, [entries, activeIndex]);
+  const currentSlot = Math.max(
+    slides.findIndex((entry) => entry.src === activeSrc),
+    0,
+  );
+  const trackTransform = `translateX(calc(${(-currentSlot * SLIDE_SHARE_PCT).toFixed(4)}% + ${shiftPx}px))`;
+  const trackTransition = sliding
+    ? 'transition-transform duration-200 ease-out motion-reduce:transition-none'
+    : 'transition-none';
+
+  const renderSlide = (entry: DialogImageEntry, inTrack: boolean) => (
+    <GallerySlide
+      key={entry.src}
+      entry={entry}
+      current={entry.src === activeSrc}
+      onReady={handleReady}
+      onError={handleSlideError}
+      alt={accessibleTitle}
+      zoomed={zoom > MIN_ZOOM}
+      inTrack={inTrack}
+      panLayerRef={panLayerRef}
+      imageRef={entry.src === activeSrc ? imageRef : undefined}
+      panLayerClassName={cn(
+        !isDragging && 'transition-transform duration-100 ease-out motion-reduce:transition-none',
+      )}
+      panLayerTransform={formatTransform(panRef.current.x, panRef.current.y, zoom)}
+    />
+  );
+
+  /** A tap on the stage around the image still closes, as it did when the image sized its own box. */
+  const handleSurfaceClick = useCallback(
+    (e: React.MouseEvent<HTMLDivElement>) => {
+      if (didDragRef.current) {
+        didDragRef.current = false;
+        return;
+      }
+      if (zoomRef.current > MIN_ZOOM || (e.target as HTMLElement).closest('img')) {
+        return;
+      }
+      onOpenChange(false);
+    },
+    [onOpenChange],
+  );
 
   return (
     <Dialog open={isOpen} onOpenChange={onOpenChange}>
@@ -996,11 +1085,7 @@ export default function DialogImage({
           onPointerDownOutside={(e) => e.preventDefault()}
           onClick={handleBackgroundClick}
         >
-          {(active?.alt ?? title) != null && (
-            <DialogPrimitive.Title className="sr-only">
-              {active?.alt ?? title}
-            </DialogPrimitive.Title>
-          )}
+          <DialogPrimitive.Title className="sr-only">{accessibleTitle}</DialogPrimitive.Title>
           {/* Close button - top left */}
           <div className="absolute inset-s-4 top-4 z-20">
             <TooltipAnchor
@@ -1029,11 +1114,11 @@ export default function DialogImage({
             )}
           >
             {activeAction && (
-              <Button onClick={() => activeAction.onClick()} variant="media" size="sm">
+              <Button onClick={() => activeAction.onClick()} variant="floating" size="sm">
                 {activeAction.label}
               </Button>
             )}
-            {zoom > 1 && (
+            {zoom > MIN_ZOOM && (
               <TooltipAnchor
                 zIndex={TOOLTIP_Z_INDEX}
                 description={localize('com_ui_reset_zoom')}
@@ -1057,7 +1142,7 @@ export default function DialogImage({
                 render={
                   <Button
                     onClick={() => activeDownload()}
-                    variant="media"
+                    variant="floating"
                     size="bare"
                     className="h-10 w-10"
                     aria-label={localize('com_ui_download')}
@@ -1100,7 +1185,7 @@ export default function DialogImage({
                     <Button
                       onClick={goPrev}
                       disabled={activeIndex === 0}
-                      variant="media"
+                      variant="floating"
                       size="bare"
                       className="h-10 w-10"
                       aria-label={localize('com_ui_prev')}
@@ -1111,7 +1196,10 @@ export default function DialogImage({
                 />
               </div>
               <div
-                className={`absolute top-1/2 z-20 -translate-y-1/2 transition-all duration-300 ${detailsBeside ? 'inset-e-[21rem]' : 'inset-e-4'}`}
+                className={cn(
+                  'absolute top-1/2 z-20 -translate-y-1/2 transition-all duration-300 motion-reduce:transition-none',
+                  detailsBeside ? 'inset-e-[21rem]' : 'inset-e-4',
+                )}
               >
                 <TooltipAnchor
                   zIndex={TOOLTIP_Z_INDEX}
@@ -1120,7 +1208,7 @@ export default function DialogImage({
                     <Button
                       onClick={goNext}
                       disabled={activeIndex === entries.length - 1}
-                      variant="media"
+                      variant="floating"
                       size="bare"
                       className="h-10 w-10"
                       aria-label={localize('com_ui_next')}
@@ -1140,7 +1228,7 @@ export default function DialogImage({
             </>
           )}
 
-          {/* Image container - centered */}
+          {/* Image container - centered (translate half panel width 10rem on compositor) */}
           <div
             className={cn(
               'transition-transform duration-300 motion-reduce:transition-none',
@@ -1148,79 +1236,51 @@ export default function DialogImage({
             )}
             onClick={(e) => e.stopPropagation()}
           >
-            <div
-              ref={containerRef}
-              data-testid="dialog-image-surface"
-              className={`relative touch-pan-y ${zoom > 1 ? '' : 'overflow-hidden'} ${getCursorClass()}`}
-              style={{ width: getImageMaxWidth(), height: STAGE_HEIGHT }}
-              onWheel={handleWheel}
-              onMouseDown={handleMouseDown}
-              onMouseMove={handleMouseMove}
-              onMouseUp={handleMouseUp}
-              onMouseLeave={handleMouseUp}
-              onDoubleClick={handleDoubleClick}
-              onClick={handleSurfaceClick}
-              onTouchStart={handleTouchStart}
-              onTouchMove={handleTouchMove}
-              onTouchEnd={handleTouchEnd}
-            >
+            {hasError ? (
               <div
-                data-testid="media-gallery-track"
-                className={`flex h-full w-[300%] items-center ${trackTransition}`}
-                style={{ transform: trackTransform }}
+                role="img"
+                aria-label={title ? `${title} — ${unavailableText}` : unavailableText}
+                data-testid="dialog-image-error"
+                className="border-border-light bg-surface-secondary text-text-secondary flex max-w-sm flex-col items-center gap-2 rounded-xl border px-6 py-5 text-center text-sm shadow-lg"
               >
-                {slides.map((entry) => (
-                  <GallerySlide
-                    key={entry.src}
-                    entry={entry}
-                    current={entry.src === activeSrc}
-                    onReady={handleReady}
-                    alt={active?.alt ?? title ?? 'Image'}
-                    zoom={zoom}
-                    panX={panX}
-                    panY={panY}
-                  />
-                ))}
+                <ImageOff className="size-8" aria-hidden="true" />
+                {title && (
+                  <span className="text-text-primary max-w-full truncate font-medium">{title}</span>
+                )}
+                <span>{unavailableText}</span>
               </div>
             ) : (
               <div
                 ref={setContainerNode}
-                className={cn('relative touch-none select-none', getCursorClass())}
+                data-testid="dialog-image-surface"
+                className={cn(
+                  'relative touch-none select-none',
+                  zoom <= MIN_ZOOM && 'overflow-hidden',
+                  getCursorClass(),
+                )}
+                style={{ width: getImageMaxWidth(), height: STAGE_HEIGHT }}
                 onPointerDown={handlePointerDown}
                 onPointerMove={handlePointerMove}
                 onPointerUp={handlePointerEnd}
                 onPointerCancel={handlePointerEnd}
                 onLostPointerCapture={handlePointerEnd}
                 onDoubleClick={handleDoubleClick}
+                onClick={handleSurfaceClick}
+                onTouchStart={handleTouchStart}
+                onTouchMove={handleTouchMove}
+                onTouchEnd={handleTouchEnd}
               >
-                <div
-                  ref={panLayerRef}
-                  className={cn(
-                    !isDragging &&
-                      'transition-transform duration-100 ease-out motion-reduce:transition-none',
-                  )}
-                  style={{
-                    transform: formatTransform(panRef.current.x, panRef.current.y, zoom),
-                    transformOrigin: 'center center',
-                  }}
-                >
-                  <img
-                    ref={imageRef}
-                    src={src}
-                    alt={accessibleTitle}
-                    decoding="async"
-                    onError={() => {
-                      if (src) {
-                        setFailedSrc(src);
-                      }
-                    }}
-                    className="block max-h-[85vh] object-contain"
-                    style={{
-                      maxWidth: getImageMaxWidth(),
-                    }}
-                    draggable={false}
-                  />
-                </div>
+                {isGallery ? (
+                  <div
+                    data-testid="media-gallery-track"
+                    className={cn('flex h-full w-[300%] items-center', trackTransition)}
+                    style={{ transform: trackTransform }}
+                  >
+                    {slides.map((entry) => renderSlide(entry, true))}
+                  </div>
+                ) : (
+                  slides.map((entry) => renderSlide(entry, false))
+                )}
               </div>
             )}
           </div>
@@ -1229,11 +1289,12 @@ export default function DialogImage({
           {showDetails && (
             <div
               data-side-panel
-              className={`bg-surface-primary border-text-on-media/10 fixed inset-e-0 top-0 z-30 h-full w-80 max-w-full transform border-s shadow-2xl transition-transform duration-300 ${
+              className={cn(
+                'bg-surface-primary border-text-on-media/10 fixed inset-e-0 top-0 z-30 h-full w-80 max-w-full transform border-s shadow-2xl transition-transform duration-300 motion-reduce:transition-none',
                 isPromptOpen
                   ? 'visible translate-x-0'
-                  : 'invisible translate-x-full rtl:-translate-x-full'
-              }`}
+                  : 'invisible translate-x-full rtl:-translate-x-full',
+              )}
               onClick={(e) => e.stopPropagation()}
             >
               <div className="h-full overflow-y-auto p-6">

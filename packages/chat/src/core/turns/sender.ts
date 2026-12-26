@@ -4,7 +4,12 @@ import {
   isAgentsEndpoint,
   isLetibotEndpoint,
 } from 'librechat-data-provider';
-import type { TModelSpec, TEndpointOption, TEndpointsConfig } from 'librechat-data-provider';
+import type {
+  TModelSpec,
+  TEndpointOption,
+  TEndpointsConfig,
+  LocalizedLocaleInput,
+} from 'librechat-data-provider';
 
 /**
  * The response sender label for an endpoint option, mirroring the server's resolution

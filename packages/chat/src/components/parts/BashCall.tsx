@@ -1,27 +1,6 @@
 import { useMemo, useRef, useState, useCallback, useEffect } from 'react';
 import copy from 'copy-to-clipboard';
-import { Button } from '@librechat/client';
-import {
-  PANE_COPY_REVEAL,
-  TOOL_ROW_CLASSES,
-  BareStatus,
-  CopyButton,
-  LangIcon,
-} from '@librechat/chat/components';
-import {
-  toolPanelSpacingClassName,
-  useToolContentPending,
-  useFollowScroll,
-  useToolCallIntent,
-} from '@librechat/chat/react';
-import {
-  parseBackgroundHandle,
-  splitBackgroundAttachments,
-  parseJsonField,
-  areToolCallArgsComplete,
-  parseCommandOutput,
-  toolRowPhrase,
-} from '@librechat/chat';
+import { cn, Button, useLocalize } from '@librechat/client';
 import type { TAttachment, PartMetadata } from 'librechat-data-provider';
 import type { CSSProperties } from 'react';
 import { toolPanelSpacingClassName, useToolContentPending } from '../../react/parts/disclosure';
@@ -32,6 +11,7 @@ import useFollowScroll from '../../react/parts/useFollowScroll';
 import { parseCommandOutput } from '../../core/parts/command';
 import CommandTime, { useCommandClock } from './CommandTime';
 import { useToolCallIntent } from '../../react/parts/intent';
+import { toolRowPhrase } from '../../core/parts/toolPhrases';
 import { useMessagePartsHost } from '../../react/host';
 import useToolCallState from './useToolCallState';
 import useLazyHighlight from './useLazyHighlight';
@@ -88,7 +68,7 @@ export default function BashCall({
   label?: string;
   /** The command the head reported (`PartMetadata.target`), when the arguments carry none. */
   target?: string;
-}) {
+}): React.JSX.Element {
   const localize = useLocalize();
   const [showTimeoutDetails, setShowTimeoutDetails] = useState(false);
   const command = useMemo(
@@ -305,7 +285,7 @@ export default function BashCall({
                     {/* With no row of its own, the time rides the command's line,
                     just inside the copy control. */}
                     {showPaneTime && (
-                      <span className="absolute end-9 top-2 z-[1]">
+                      <span className={cn('absolute end-9 top-2 z-[1]', NAV_CLEARANCE.edge)}>
                         <CommandTime phase={phase} ms={commandMs} />
                       </span>
                     )}
@@ -318,13 +298,14 @@ export default function BashCall({
                       className={cn(
                         'bg-surface-code absolute inset-e-2 top-2 z-[1]',
                         PANE_COPY_REVEAL,
+                        NAV_CLEARANCE.edge,
                       )}
                       label={localize('com_ui_copy_code')}
                     />
                     <div
                       ref={commandPaneRef}
                       onScroll={onCommandPaneScroll}
-                      className="max-h-[18.75rem] overflow-auto"
+                      className={cn('max-h-[18.75rem] overflow-auto', NAV_CLEARANCE.edge)}
                     >
                       <pre
                         dir="ltr"

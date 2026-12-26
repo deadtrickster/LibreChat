@@ -136,6 +136,19 @@ export type ChatSubmissionContract = {
 export type ChatAbortContract = {
   /** Aborts the in-flight generation for this pane's conversation. AI SDK: `stop`. */
   stopGenerating: () => Promise<void>;
+  /**
+   * Whether a stop is taken whenever a reply is on its way. A pane's stream session can only
+   * stop a generation once its start has named it, so its composer waits for that; a chat that
+   * stops through a core `Chat` finds the generation itself and needs no such wait. Absent for
+   * the former.
+   */
+  stopsUnnamed?: boolean;
+  /**
+   * Whether the chat runs what the composer does to a run in flight: it publishes the generation
+   * a steer addresses and each run's end, and sends what was queued behind it. Main chat's pane
+   * does by being the pane with the stream session; another chat says so here.
+   */
+  steers?: boolean;
   /** Button handler around `stopGenerating`. A host that must stop a remote session before
    *  the abort returns a promise that settles once the abort is asked for; the Stop button waits
    *  on it. */

@@ -1,58 +1,40 @@
 import { useState, useRef, useMemo, useEffect, useContext, useCallback } from 'react';
-import { Tools, Constants, ContentTypes } from 'librechat-data-provider';
+import { cn, useLocalize } from '@librechat/client';
 import { ListChecks, MessageCircleQuestion, TriangleAlert, Users, Wrench } from 'lucide-react';
+import { Tools, Constants, ContentTypes, resolveDisplayToolCall } from 'librechat-data-provider';
+import type { TAttachment, StoredContentPart } from 'librechat-data-provider';
+import type { CSSProperties } from 'react';
+import type { ToolMeta } from '../../core/parts/outcome';
+import type { PartWithIndex } from '../../core/content';
 import {
   LoneGroupContext,
   SoleToolContext,
   DisclosureReportContext,
   GeneratedToolLabelContext,
-  useHostToolVerbosity,
-} from '@librechat/chat/react';
-import {
-  hasPendingApprovalInPart,
-  ASK_USER_QUESTION,
-  getSubmittedAskAnswer,
-  getToolDisplayLabel,
-  parseToolName,
-  getOutcomeStatus,
-  summarizeSpan,
-  getBatchActivityLabelPart,
-  getActivityLabelText,
-  toolFamilyOf,
-  toolGroupPhrase,
-  groupOpensAt,
-} from '@librechat/chat';
-import {
-  FOLD_RAIL_CLASSES,
-  ROW_GLYPH_SLOT,
-  FoldRail,
-  useFoldPath,
-  useRailHover,
-  revealFoldHeader,
-  FoldHeaderContext,
-  FailedRevealContext,
-  useFailedReveal,
-  useFailedRevealTrigger,
-  ToolAuthWarning,
-  ToolAuthWarningContext,
-  useExpandCollapse,
-  ToolGroupHeader,
-  ToolGroupBody,
-} from '@librechat/chat/components';
-import type { TAttachment, TMessageContentParts } from 'librechat-data-provider';
-import type { ToolMeta } from '@librechat/chat';
-import type { PartWithIndex } from './ParallelContent';
-import { useLocalize, scheduleMessageContentLayoutReconcile } from '~/hooks';
-import { useMessagePartsHost } from '~/Providers/MessagePartsHostContext';
-import { useToolLabelTitles } from '~/Providers/ToolLabelTitlesContext';
-import { useMCPIconMap, useMCPServerNames } from '~/hooks/MCP';
-import { MCPAppViews } from '~/components/MCPUIResource';
-import { cn, hasPendingAuthInPart } from '~/utils';
+} from '../../react/parts/disclosure';
+import { toolFamilyOf, toolGroupPhrase } from '../../core/parts/toolPhrases';
+import { groupOpensAt } from '../../core/parts/verbosity';
+import { useFoldPath, FoldRail, useRailHover, revealFoldHeader, FoldHeaderContext } from './rail';
+import { getBatchActivityLabelPart, getActivityLabelText } from '../../core/parts/activityLabels';
+import { scheduleMessageContentLayoutReconcile } from '../../react/messages/messageLayout';
+import { FailedRevealContext, useFailedReveal, useFailedRevealTrigger } from './reveal';
+import { hasPendingApprovalInPart, hasPendingAuthInPart } from '../../core/pending';
+import { getToolDisplayLabel, parseToolName } from '../../core/parts/toolLabels';
+import { getOutcomeStatus, summarizeSpan } from '../../core/parts/outcome';
+import { getSubmittedAskAnswer } from '../../core/parts/questions';
+import { ToolAuthWarning, ToolAuthWarningContext } from './auth';
+import { FOLD_RAIL_CLASSES, ROW_GLYPH_SLOT } from './rows';
+import { mapAttachments } from '../../core/attachments';
+import { useHostToolVerbosity, useMessagePartsHost } from '../../react/host';
+import useServerIcons from '../../react/parts/icons';
+import useExpandCollapse from './useExpandCollapse';
+import { ASK_USER_QUESTION } from '../../core/ask';
+import StackedToolIcons from './StackedToolIcons';
 import { HeaderActionSlotContext } from './slot';
 import { AttachmentGroup } from './Attachment';
 import { getSourceDomains } from './sources';
-import { AttachmentGroup } from './Parts';
-import FileDiff, { fileEditsFromPart } from './Parts/FileDiff';
+import FileDiff, { fileEditsFromPart } from './FileDiff';
+import ToolGroupHeader from './group/Header';
 import SearchVerticals from './verticals';
 import ToolGroupBody from './group/Body';
 import { useFoldParts } from './fold';
@@ -124,9 +106,8 @@ export default function ToolCallGroup({
    *  and `raw` also opens the thoughts the rows sit between. */
   const verbosity = useHostToolVerbosity(host);
   const showThoughts = showThinking || verbosity === 'raw';
-  const mcpIconMap = useMCPIconMap();
-  const mcpServerNames = useMCPServerNames();
-  const labelTitles = useToolLabelTitles();
+  const { names: mcpServerNames, icons: mcpIconMap } = useServerIcons();
+  const { labelTitles } = host.useToolCallChrome();
   const rootRef = useRef<HTMLDivElement | null>(null);
   useFoldParts(rootRef, parts);
   const headerRef = useRef<HTMLDivElement | null>(null);
@@ -376,6 +357,7 @@ export default function ToolCallGroup({
       localize,
       mcpServerNames,
       labelTitles,
+      toolMetadata[0]?.label,
     );
     return raw ? raw.charAt(0).toUpperCase() + raw.slice(1) : '';
   }, [toolMetadata, localize, mcpServerNames, labelTitles]);

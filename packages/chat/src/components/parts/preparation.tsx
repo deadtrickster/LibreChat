@@ -31,7 +31,9 @@ export function ToolPreparation({
   /** Generic integration cards own their configured MCP/action name parsing. */
   const usesIntegrationName =
     name.includes(Constants.mcp_delimiter) || name.includes(actionDelimiter);
-  if (isSubmitting && !usesIntegrationName && isToolCallPreparing(call)) {
+  /** An artifact is written in the arguments, so its card names it while they arrive. */
+  const namesItself = usesIntegrationName || isArtifactWriter(name);
+  if (isSubmitting && !namesItself && isToolCallPreparing(call)) {
     const label = getToolDisplayLabel(name, localize, undefined, titles);
     text = label
       ? localize('com_ui_tool_preparing', { 0: label })

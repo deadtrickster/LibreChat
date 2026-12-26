@@ -12,7 +12,7 @@ import {
   ThoughtMarkdown,
   useInViewport,
 } from './Thinking';
-import { toolPanelSpacingClassName, useReasoningDisclosure } from '../../react/parts/disclosure';
+import { toolPanelSpacingClassName, useReasoningExpansion } from '../../react/parts/disclosure';
 import { plainThoughtText } from '../../core/parts/toolPhrases';
 import useLazyCollapseBody from '../../react/parts/useLazyCollapseBody';
 import { useMessagePartsHost } from '../../react/host';
@@ -324,9 +324,7 @@ export const ReasoningCompact: NamedExoticComponent<ReasoningCompactProps> = mem
   }: ReasoningCompactProps) => {
     const contentId = useId();
     const localize = useLocalize();
-    const [expansionOverride, setIsExpanded] = useAtom(useReasoningDisclosure(partKeyIndex));
-    const [defaultExpanded] = useState(showThinking);
-    const isExpanded = expansionOverride ?? defaultExpanded;
+    const [isExpanded, setIsExpanded] = useReasoningExpansion(partKeyIndex, showThinking);
     const [isBarVisible, setIsBarVisible] = useState(false);
     const [isCopied, setIsCopied] = useState(false);
     const containerRef = useRef<HTMLDivElement>(null);

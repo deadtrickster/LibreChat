@@ -1,10 +1,7 @@
 import { useRef, useState, useMemo, lazy, Suspense, useCallback, useLayoutEffect } from 'react';
 import copy from 'copy-to-clipboard';
+import { cn, Button, useLocalize } from '@librechat/client';
 import { Code2, Eye } from 'lucide-react';
-import { Button } from '@librechat/client';
-import { useToolContentPending } from '@librechat/chat/react';
-import { PANE_COPY_REVEAL, CopyButton } from '@librechat/chat/components';
-import { isError, extractText, isStructuredText, hasRenderableOutput } from '@librechat/chat';
 import type { UIEvent } from 'react';
 import type { OutputVariant } from '../../core/parts/output';
 import {
@@ -49,7 +46,7 @@ export default function OutputRenderer({
   variant = 'default',
   segments,
   format = 'plain',
-}: OutputRendererProps) {
+}: OutputRendererProps): React.JSX.Element | null {
   const localize = useLocalize();
   const terminal = variant === 'terminal';
   const extracted = useMemo(() => extractText(text, variant), [text, variant]);

@@ -22,6 +22,8 @@ export function arePropsEqual(prev: MessageIconProps, next: MessageIconProps): b
     [prev.iconData?.iconURL, next.iconData?.iconURL],
     [prev.iconData?.modelLabel, next.iconData?.modelLabel],
     [prev.iconData?.isCreatedByUser, next.iconData?.isCreatedByUser],
+    [prev.iconData?.author?.id, next.iconData?.author?.id],
+    [prev.iconData?.author?.avatar, next.iconData?.author?.avatar],
     [prev.agent?.name, next.agent?.name],
     [prev.agent?.avatar?.filepath, next.agent?.avatar?.filepath],
   ];
@@ -66,6 +68,7 @@ function MessageIconBody({ iconData, agent }: MessageIconProps): ReactNode {
   return (
     <Icon
       isCreatedByUser={iconData?.isCreatedByUser ?? false}
+      author={iconData?.isCreatedByUser === true ? iconData.author : undefined}
       endpoint={endpoint}
       iconURL={agentAvatar || endpointIconURL}
       endpointsConfig={endpointsConfig}

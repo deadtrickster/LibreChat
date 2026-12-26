@@ -16,7 +16,21 @@ import type {
 import type { Dispatch, ElementType, ReactNode, RefObject, SetStateAction } from 'react';
 import type { UseQueryOptions, QueryObserverResult } from '@tanstack/react-query';
 import type { TShowToast } from '@librechat/client';
-import type { ToolCallPhase } from '../core/parts/toolCallPhase';
+import type { PluggableList } from 'unified';
+import type { ArtifactWriting, LibraryArtifact, SavedArtifacts } from '../core/parts/exhibit';
+import type { ErrorEnvironment, ErrorSource } from '../core/errors';
+import type { CurrencyConfig } from '../core/usage/format';
+import type { ApprovalResumeHost } from './approval';
+import type { AskCardMode } from './parts/ask';
+import type { PtcTrace } from '../core/ptc';
+import {
+  liveAppliedSteerIdsAtom,
+  liveAppliedSteerFamily,
+  escalatingSteerFamily,
+} from './steer/atoms';
+import { ptcTraceByToolCallId, ptcTraceKey } from './stream/ptc';
+import { sandboxStartingByToolCallId } from './stream/sandbox';
+import { useMessageContext } from './message';
 import type { ToolLabelTitles } from '../core/parts/toolLabels';
 import type { ToolVerbosity } from '../core/parts/verbosity';
 
@@ -121,43 +135,7 @@ export type SkillUndo = {
 /** Strings a tool call card asks the host to resolve. Values fill `{0}`-style placeholders. */
 export type ToolCallLocalize = (key: string, values?: Record<string, string | number>) => string;
 
-/** What the app's progress row draws for one tool call. */
-export type ToolCallProgressProps = {
-  phase: ToolCallPhase;
-  onClick: () => void;
-  inProgressText: string;
-  authText?: string;
-  finishedText: string;
-  subtitle?: string;
-  durationMs?: number;
-  toolPreparationDurationMs?: number;
-  toolExecutionDurationMs?: number;
-  phaseStartAt?: number;
-  phaseStepId?: string;
-  icon: ReactNode;
-  hasInput: boolean;
-  isExpanded: boolean;
-};
-
-/** What the app's parameter and output panel draws for one tool call. */
-export type ToolCallInfoProps = {
-  input: string;
-  output?: string | null;
-  /** The raw tool id, named in the panel's header beside the readable label. */
-  name?: string;
-};
-
-/** What the app's tool icon draws for one tool call. `name` is the raw tool id. */
-export type ToolCallIconProps = {
-  name: string;
-  iconUrl?: string;
-  isAnimating: boolean;
-};
-
-/**
- * App services and renderers for a generic tool call card. The progress row, parameter panel,
- * icon and attachment stack stay in the app because other cards still share them.
- */
+/** App services for a generic tool call card, and its one renderer. */
 export type ToolCallChrome = {
   localize: ToolCallLocalize;
   /** Configured MCP server names in the normalized form tool keys use. */
@@ -242,10 +220,21 @@ export type MessagePartsImageProps = {
   className?: string;
   width?: number;
   height?: number;
+  /** The bytes could not be read: the caller says so in the item's place instead of a broken frame. */
+  onError?: () => void;
   /** The stored file behind the picture, when it has one. */
   fileId?: string;
 };
 
+/** A link to a file the run produced, which a markdown `/mnt/data/...` reference resolved to. */
+export type MessagePartsFileLinkProps = {
+  href: string;
+  filename: string;
+  file_id?: string;
+  user?: string;
+  source?: string;
+  children: ReactNode;
+};
 /** A source the browser can load: empty while the bytes are on their way, `failed` when refused. */
 export type MessagePartsMediaSrc = { src: string; failed: boolean };
 
@@ -285,6 +274,8 @@ export type SetKeyDialogProps = {
   endpoint: string;
   endpointType?: EModelEndpoint;
   userProvideURL?: boolean | null;
+  /** A letibot endpoint pairs its key from a code instead of pasting one. */
+  letibotPairing?: boolean | null;
   userProvideAccessKeyId?: boolean;
   userProvideSecretAccessKey?: boolean;
   userProvideSessionToken?: boolean;
@@ -354,8 +345,9 @@ export interface MessagePartsHost {
    * Absent, the part shows the text as it is.
    */
   renderStreamingText?: (text: string) => ReactNode;
-  /** Renders an attached image with the app's image viewer. */
-  renderImage: (props: MessagePartsImageProps) => ReactNode;
+  /** Renders an attached image, for a host with a viewer of its own. Without it a part draws the
+   *  package's `Image`. */
+  renderImage?: (props: MessagePartsImageProps) => ReactNode;
   /**
    * A URL the browser can load for an attachment's bytes. A path the app must read with its own
    * credentials comes back as an object URL once those bytes arrive; anything the browser may load
@@ -674,7 +666,7 @@ export function useHostToolVerbosity(host: MessagePartsHost): ToolVerbosity {
   return host.useToolVerbosity?.() ?? 'native';
 }
 
-/** The host of the nearest provider, or the registered default. */
+/** The host of the nearest provider, else the registered default, else the package's own. */
 export function useMessagePartsHost(): MessagePartsHost {
   return useContext(MessagePartsHostContext) ?? defaultHost;
 }

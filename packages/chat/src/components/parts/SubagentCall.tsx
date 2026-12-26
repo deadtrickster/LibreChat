@@ -34,8 +34,9 @@ import { readSubagentArgs } from '../../react/subagents/prompt';
 import { PartsPreviewContext } from '../../react/parts/preview';
 import { FailedRevealContext, useFailedReveal } from './reveal';
 import { useToolCallIntent } from '../../react/parts/intent';
-import { getToolDisplayLabel, parseToolName } from '../../core/parts/toolLabels';
-import type { ToolLabelTitles } from '../../core/parts/toolLabels';
+import { useMessagesHost } from '../../react/messages/host';
+import { useBranchTailSelect } from '../../react/latest';
+import { useMessageContext } from '../../react/message';
 import { useToolPreparation } from './preparation';
 import { isError } from '../../core/parts/output';
 import { NestedContentContext } from '../nested';
@@ -68,21 +69,6 @@ export interface SubagentCallProps {
   hideAttachments?: boolean;
 }
 
-/** App subscriptions arrive as values; render callbacks contain no card behavior. */
-export type SubagentCallContext = Pick<
-  ToolCallChrome,
-  'localize' | 'mcpServerNames' | 'renderAttachments'
-> &
-  Pick<MessagePartsHost, 'renderAgentIcon'> & {
-    message: Pick<MessagePartMessage, 'messageId' | 'conversationId' | 'partIndex'>;
-    isSharedConvo?: boolean;
-    shareId?: string;
-    agentsMap?: Record<string, Agent | undefined>;
-    /** Advertised MCP titles. Absent, a tool still gets the built-in label map. */
-    labelTitles?: ToolLabelTitles;
-  };
-
-const TICKER_MAX_LINES = 3;
 /** Trailing-edge refresh window for the live preview once the ticker has
  *  enough text to fill the row. Keeps long streaming lines from repainting
  *  every token while still letting the collapsed subagent UI feel responsive. */
@@ -200,16 +186,14 @@ export default function SubagentCall({
   contentPreview,
   subagentIdentity,
   hideAttachments = false,
-  message,
-  isSharedConvo,
-  shareId,
-  localize,
-  mcpServerNames,
-  labelTitles,
-  agentsMap,
-  renderAgentIcon,
-  renderAttachments,
-}: SubagentCallProps & SubagentCallContext): ReactNode {
+}: SubagentCallProps): ReactNode {
+  const message = useMessageContext();
+  const host = useMessagePartsHost();
+  const { renderAgentIcon } = host;
+  const { isSharedConvo, shareId } = host.useShare();
+  const { localize, renderAttachments } = host.useToolCallChrome();
+  /** By id, as the message row resolves its own author; an outside host without agents has none. */
+  const agentsMap = useMessagesHost().useAgentsMap();
   const parentMessageId = message.messageId?.trim() ?? '';
   const partIndex = message.partIndex ?? 0;
   const progress = useSubagentProgress(subagentProgressKey(parentMessageId, toolCallId, partIndex));
@@ -550,17 +534,21 @@ export default function SubagentCall({
               {pendingText != null && titleSweeps && pendingText}
             </div>
           ) : null}
-          {displayedTickerLines.map((line, i) => (
-            <TickerLineView
-              key={`${i}-${tickerLineKey(line)}`}
-              line={line}
-              localize={localize}
-              mcpServerNames={mcpServerNames}
-              labelTitles={labelTitles}
-            />
-          ))}
-        </ul>
-      </Button>
+        </Button>
+        {showPreview ? (
+          <SubagentPreview
+            key={preview.index}
+            part={preview.part}
+            messageId={`${parentMessageId}:${toolCallId}:${partIndex}:preview`}
+          />
+        ) : null}
+        {!showPreview && canOpenDurablePanel && backgroundHandle != null ? (
+          <DetachedPreview
+            threadId={backgroundHandle.subagent_thread_id}
+            taskId={backgroundHandle.background_task_id}
+          />
+        ) : null}
+      </div>
 
       {!hideAttachments &&
         attachments != null &&
@@ -604,77 +592,11 @@ function useDetachedStatus(threadId: string, taskId: string) {
     if (child == null) {
       discover(threadId);
     }
-  }
-  const a = args as { subagent_type?: string } | undefined;
-  return a?.subagent_type ?? 'agent';
-}
-
-/** Stable key for a ticker line. Helps React reuse the DOM node across
- *  in-place updates to the same live `writing` / `reasoning` line, and
- *  gives tool-call lines a stable identity by tool name. */
-function tickerLineKey(line: SubagentTickerLine): string {
-  switch (line.kind) {
-    case 'writing':
-    case 'reasoning':
-      return line.kind;
-    case 'using_tool':
-      return `using:${line.toolNames.join(',')}`;
-    case 'tool_complete':
-      return `done:${line.toolName}`;
-    case 'error':
-      return `error:${line.message ?? ''}`;
-  }
-}
-
-/** Inline code-style tool-name badge. Matches the monospace styling of
- *  the ticker itself but with a subtle background so the tool identifier
- *  reads as a "code" token rather than plain prose. The id the call came in
- *  under is the tooltip, never the visible text. */
-function ToolNameBadge({ name, id }: { name: string; id?: string }): ReactNode {
+  }, [child, discover, threadId]);
   return (
-    <code
-      title={id ?? name}
-      className="bg-surface-tertiary text-text-primary shrink-0 rounded px-1"
-    >
-      {name}
-    </code>
+    child?.tasks.find((task) => task.taskId === taskId)?.status ??
+    (child?.latestTaskId === taskId ? child.status : undefined)
   );
-}
-
-/** Render a single tool id as a compact JSX fragment: MCP tools split into
- *  `<server> · <label>`, and every tool carries the label the chat's tool row
- *  gives it rather than the id the model called it by. */
-function ToolIdentifier({
-  rawName,
-  localize,
-  mcpServerNames,
-  labelTitles,
-}: {
-  rawName: string;
-  localize: (key: string) => string;
-  mcpServerNames?: readonly string[];
-  labelTitles?: ToolLabelTitles;
-}): ReactNode {
-  const parsed = parseToolName(rawName, mcpServerNames);
-  const label = getToolDisplayLabel(
-    rawName,
-    localize as Parameters<typeof getToolDisplayLabel>[1],
-    mcpServerNames,
-    labelTitles,
-  );
-  if (parsed.mcpServer) {
-    return (
-      <span className="inline-flex min-w-0 shrink items-baseline gap-1">
-        <span className="truncate">{parsed.mcpServer}</span>
-        <span className="text-text-tertiary shrink-0">{'\u00b7'}</span>
-        <ToolNameBadge name={label} id={rawName} />
-      </span>
-    );
-  }
-  if (parsed.friendlyKey) {
-    return <span title={rawName}>{label}</span>;
-  }
-  return <ToolNameBadge name={label} id={rawName} />;
 }
 
 /**
@@ -710,70 +632,64 @@ function DetachedPreview({ threadId, taskId }: { threadId: string; taskId: strin
   );
 }
 
-function TickerLineView({
-  line,
-  localize,
-  mcpServerNames,
-  labelTitles,
-}: { line: SubagentTickerLine } & Pick<
-  SubagentCallContext,
-  'localize' | 'mcpServerNames' | 'labelTitles'
->): ReactNode {
-  if (line.kind === 'writing') {
-    return (
-      <li className="text-text-primary flex w-full items-baseline overflow-hidden">
-        <TailText text={line.body} />
-      </li>
-    );
-  }
-  if (line.kind === 'reasoning') {
-    return (
-      <li className="text-text-primary flex w-full items-baseline gap-1 overflow-hidden">
-        <span className="shrink-0">{`${localize('com_ui_subagent_ticker_reasoning')}:`}</span>
-        <TailText text={line.body} />
-      </li>
-    );
-  }
-  if (line.kind === 'using_tool') {
-    const prefix = localize('com_ui_subagent_ticker_using');
-    return (
-      <li className="flex w-full items-baseline gap-1 overflow-hidden whitespace-nowrap">
-        <span className="shrink-0">{prefix}</span>
-        <span className="flex min-w-0 flex-1 items-baseline gap-1 overflow-hidden">
-          {line.toolNames.map((name, i) => (
-            <span key={`${i}-${name}`} className="flex min-w-0 items-baseline gap-1">
-              {i > 0 && <span className="text-text-tertiary shrink-0">{','}</span>}
-              <ToolIdentifier
-                rawName={name}
-                localize={localize}
-                mcpServerNames={mcpServerNames}
-                labelTitles={labelTitles}
-              />
-            </span>
-          ))}
-          {line.argsSnippet && (
-            <span className="text-text-tertiary min-w-0 truncate">{`(${line.argsSnippet})`}</span>
-          )}
-        </span>
-      </li>
-    );
-  }
-  if (line.kind === 'tool_complete') {
-    return (
-      <li className="flex w-full items-baseline gap-1 overflow-hidden whitespace-nowrap">
-        <ToolIdentifier
-          rawName={line.toolName}
-          localize={localize}
-          mcpServerNames={mcpServerNames}
-          labelTitles={labelTitles}
-        />
-        <span className="text-text-tertiary shrink-0">{'\u2192'}</span>
-        <TailText text={line.outputSnippet ?? localize('com_ui_subagent_ticker_tool_done')} />
-      </li>
-    );
-  }
-  /* error */
-  const errorPrefix = localize('com_ui_subagent_ticker_error');
+type PreviewRow = { part: StoredContentPart; index: number };
+
+/**
+ * A child's row at the pace the card redraws it. Short text passes straight through, so the
+ * first tokens appear at once; once the live text is long enough to fill the row it refreshes on
+ * the throttle, wherever the row comes from, instead of on every token.
+ */
+function useThrottledRow(row: PreviewRow | undefined, running: boolean): PreviewRow | undefined {
+  const throttled = useMemo(() => {
+    if (!running || row == null) return false;
+    const { part } = row;
+    let text: unknown = '';
+    if (part.type === ContentTypes.TEXT) text = part.text;
+    else if (part.type === ContentTypes.THINK) text = part.think;
+    return typeof text === 'string' && text.length >= PREVIEW_PASSTHROUGH_CHARS;
+  }, [running, row]);
+  return useTickerThrottle(row, SUBAGENT_TICKER_THROTTLE_MS, throttled);
+}
+
+const PREVIEW_ROW_HEIGHT = 'h-8';
+/** No request to reveal a failure reaches a picture, and it claims no focus. */
+const NO_REVEAL = { tick: 0, claimFocus: null };
+/** A tool artifact is always some other row's: a picture never draws it and never takes it. */
+const PICTURE_CLAIM: [string | null, Dispatch<SetStateAction<string | null>>] = [
+  'subagent-preview',
+  () => undefined,
+];
+const useNoClaim = (): [string | null, Dispatch<SetStateAction<string | null>>] => PICTURE_CLAIM;
+/**
+ * The line above the row dissolves at the top edge instead of being cut through. A mask stencil,
+ * not paint: only its alpha is read, so it is not a theme color.
+ */
+const PREVIEW_FADE =
+  '[mask-image:linear-gradient(to_bottom,transparent,rgb(var(--black)/1)_0.625rem)]';
+/** Room under the header for the row, kept by the card only while a row is drawn over it. */
+const PREVIEW_ROOM = '[&:has([data-subagent-preview])>button]:pb-11';
+/** `inert` as an attribute: React 18's types do not know it. */
+const INERT: Record<string, string> = { inert: '' };
+
+/**
+ * The row the child is on right now, drawn by the renderer the thread itself uses and shown one
+ * row at a time: the same tool row, reasoning row or text a reader sees after opening the child,
+ * held to the card's last line. It is a picture of that row, not a control: it sits over the
+ * card instead of inside its button, takes no pointer or focus, and is hidden from assistive
+ * technology, which reads the card's label.
+ */
+function SubagentPreview({
+  part,
+  messageId,
+}: {
+  part: StoredContentPart;
+  messageId: string;
+}): ReactNode {
+  const host = useMessagePartsHost();
+  const nested = useContext(NestedContentContext);
+  const draw = host.renderContentParts ?? nested;
+  const content = useMemo(() => [part], [part]);
+  const pictureHost = useMemo(() => ({ ...host, useToolArtifactClaim: useNoClaim }), [host]);
   return (
     <div
       {...INERT}

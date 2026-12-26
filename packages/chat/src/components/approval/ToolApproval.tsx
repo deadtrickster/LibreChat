@@ -1,7 +1,18 @@
-import { useId, useEffect, useMemo } from 'react';
-import { Button, TextareaAutosize } from '@librechat/client';
-import { useOptionalChatSurface } from '@librechat/chat/react';
-import { X, Check, Pencil, CheckCheck, MessageSquare, TriangleAlert } from 'lucide-react';
+import { useId, useContext, useEffect, useMemo } from 'react';
+import { cn, Button, useLocalize, TextareaAutosize } from '@librechat/client';
+import {
+  X,
+  Check,
+  Pencil,
+  CheckCheck,
+  MessageSquare,
+  ShieldQuestion,
+  TriangleAlert,
+} from 'lucide-react';
+import type { ComponentType, KeyboardEvent, ReactNode } from 'react';
+import type { TranslationKeys } from '@librechat/client';
+import type { Agents } from 'librechat-data-provider';
+import type { ApprovalResumeHost } from '../../react/approval';
 import {
   bindingHash,
   bindingsMatch,
@@ -9,18 +20,15 @@ import {
   NO_HOST_BINDINGS,
   isReboundSubmitChord,
   resolveComposerKeyDown,
-  bindingFromEvent,
-  bindingsMatch,
-  bindingHash,
-  boundApprovalLabel,
-} from '@librechat/chat';
-import type { Agents } from 'librechat-data-provider';
-import type { KeyboardEvent } from 'react';
-import type { TranslationKeys } from '~/hooks';
-import { useApprovalContext, useResumeSubmit } from './ApprovalContext';
-import { cn, forceResize, insertTextAtCursor, logger } from '~/utils';
-import { NO_HOST_BINDINGS } from '~/hooks/Input/useComposerBindings';
-import { useLocalize } from '~/hooks';
+} from '../../core/shortcuts';
+import { approvalDescriptionKey, boundApprovalLabel } from '../../core/parts/approval';
+import { useOptionalChatSurface } from '../../react/subagents/surface';
+import { forceResize, insertTextAtCursor } from '../../core/textarea';
+import { useComposerPresentsApproval } from '../../react/approval';
+import { useApprovalContext, useResumeSubmit } from './context';
+import { getSubmitFailure } from '../../react/parts/ask';
+import { ChatContext } from '../../react/chat/context';
+import AutoHeight from '../parts/AutoHeight';
 
 /**
  * The resume route rejects an `edit` whose `editedArguments` isn't a plain object
@@ -78,11 +86,21 @@ export default function ToolApproval({
   approval,
   toolCallId,
   args,
+  surface = 'thread',
+  framed = surface === 'composer',
+  resumeHost = null,
 }: {
   approval: NonNullable<Agents.ToolCall['approval']>;
   toolCallId: string;
   args: string | Record<string, unknown> | undefined;
-}) {
+  /** The composer panel owns one batch submit; thread cards keep the lead button. */
+  surface?: 'thread' | 'composer';
+  /** A host card (`ApprovalCard`) frames the call and says its description, so this draws the
+   *  decision alone. The composer panel always frames it. */
+  framed?: boolean;
+  /** How this view resumes the run. A transport or an `ApprovalResumeHostProvider` above wins. */
+  resumeHost?: ApprovalResumeHost | null;
+}): ReactNode {
   const localize = useLocalize();
   const invalidJsonId = useId();
   const allowAlwaysHintId = useId();
@@ -336,6 +354,22 @@ export default function ToolApproval({
     return null;
   }
 
+  if (deferToComposer) {
+    return (
+      <div
+        className="border-border-light bg-surface-primary-alt rounded-theme-surface my-2 flex w-full flex-col gap-2 border p-3"
+        data-testid="tool-approval"
+        data-tool-call-id={toolCallId}
+      >
+        {descriptionNode}
+        <p className="text-text-secondary flex items-center gap-1.5 text-xs">
+          <ShieldQuestion className="size-4 shrink-0" aria-hidden="true" />
+          {localize('com_ui_approval_review_in_composer')}
+        </p>
+      </div>
+    );
+  }
+
   return (
     <div
       className={cn(
@@ -346,60 +380,12 @@ export default function ToolApproval({
       data-testid="tool-approval"
       data-tool-call-id={toolCallId}
     >
-      {descriptionNode}
-      {rememberUnavailable && (
-        <p className="text-text-warning text-xs" role="status">
-          {localize(unavailableLabels[rememberUnavailable])}
-        </p>
-      )}
-      {rememberScope && (
-        <p className="text-text-secondary text-xs">
-          {localize(
-            rememberScope === 'chat'
-              ? 'com_ui_tool_approval_remember_chat'
-              : 'com_ui_tool_approval_remember_always',
-          )}
-        </p>
-      )}
-      <div className="flex flex-wrap gap-2">
-        {allowedDecisions.map((decision) => {
-          const Icon = DECISION_ICON[decision];
-          const pressed = active === decision && (decision !== 'approve' || !allowAlways);
-          return (
-            <Button
-              key={decision}
-              size="sm"
-              variant={pressed ? 'default' : 'outline'}
-              disabled={locked}
-              aria-pressed={pressed}
-              onClick={() =>
-                updateDecisionDraft({ active: pressed ? null : decision, allowAlways: false })
-              }
-              className="inline-flex items-center gap-1.5 max-md:min-h-10"
-            >
-              <Icon className="h-4 w-4" aria-hidden="true" />
-              {localize(DECISION_LABEL[decision])}
-            </Button>
-          );
-        })}
-        {canAllowAlways && (
-          <Button
-            size="sm"
-            variant={allowAlways ? 'default' : 'outline'}
-            className="max-md:min-h-10"
-            disabled={locked}
-            aria-pressed={allowAlways}
-            aria-describedby={allowAlwaysHintId}
-            onClick={() =>
-              updateDecisionDraft({
-                active: allowAlways ? null : 'approve',
-                allowAlways: !allowAlways,
-              })
-            }
-          >
-            <CheckCheck className="h-4 w-4" aria-hidden="true" />
-            {localize('com_ui_approve_always')}
-          </Button>
+      <div className="flex flex-col gap-2">
+        {descriptionNode}
+        {rememberUnavailable && (
+          <p className="text-text-warning text-xs" role="status">
+            {localize(unavailableLabels[rememberUnavailable])}
+          </p>
         )}
         {rememberScope && (
           <p className="text-text-secondary text-xs">
@@ -419,6 +405,7 @@ export default function ToolApproval({
                 key={decision}
                 size="compact"
                 variant={toggle}
+                className="max-md:min-h-10"
                 disabled={locked}
                 aria-pressed={pressed}
                 aria-describedby={available ? undefined : unavailableId}
@@ -435,6 +422,7 @@ export default function ToolApproval({
             <Button
               size="compact"
               variant={toggle}
+              className="max-md:min-h-10"
               disabled={locked}
               aria-pressed={allowAlways}
               aria-describedby={allowAlwaysHintId}
@@ -525,36 +513,8 @@ export default function ToolApproval({
         </p>
       )}
 
-      {active === 'respond' && (
-        <TextareaAutosize
-          value={responseText}
-          disabled={locked}
-          onChange={(e) => updateDecisionDraft({ responseText: e.target.value })}
-          onKeyDown={handleTextKeyDown}
-          minRows={2}
-          maxRows={12}
-          placeholder={localize('com_ui_tool_response_placeholder')}
-          className={cn(fieldClasses, 'text-sm')}
-          aria-label={localize('com_ui_respond')}
-        />
-      )}
-
-      {active === 'reject' && (
-        <TextareaAutosize
-          value={reason}
-          disabled={locked}
-          onChange={(e) => updateDecisionDraft({ reason: e.target.value })}
-          onKeyDown={handleTextKeyDown}
-          minRows={1}
-          maxRows={6}
-          placeholder={localize('com_ui_reject_reason_placeholder')}
-          className={cn(fieldClasses, 'text-sm')}
-          aria-label={localize('com_ui_reject')}
-        />
-      )}
-
-      {isLead && (
-        <div className="mt-1 flex items-center gap-3">
+      {available && !composer && isLead && (
+        <div className="mt-3 flex items-center gap-3">
           <Button
             size="compact"
             variant="submit"

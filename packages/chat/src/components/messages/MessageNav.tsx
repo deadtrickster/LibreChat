@@ -1886,7 +1886,7 @@ function MessageNav({
       className={cn(
         /* Centred in the band under the header (and the island's band) and over the transcript's
            foot, never above it: on a short screen the rail shrinks its ribs, not its top. */
-        'group/nav absolute inset-e-2 top-[calc(3.5rem+var(--card-island-h,0px))] bottom-4 z-40 my-auto h-fit',
+        'group/nav pointer-events-none absolute inset-e-2 top-[calc(3.5rem+var(--card-island-h,0px))] bottom-4 z-40 my-auto h-fit',
         'max-h-[min(24rem,calc(100%-4.5rem-var(--card-island-h,0px)))] flex-col items-end gap-1.5 px-1.5 py-2',
         cramped ? 'hidden' : 'hidden md:flex',
       )}

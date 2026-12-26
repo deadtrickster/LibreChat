@@ -2,7 +2,8 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState } 
 import { atom, useAtom } from 'jotai';
 import type { StoredContentPart } from 'librechat-data-provider';
 import type { PrimitiveAtom } from 'jotai';
-import type { Context } from 'react';
+import type { Context, SetStateAction } from 'react';
+import type { ToolContentQuery } from '../host';
 import { useHostToolVerbosity, useMessagePartsHost } from '../host';
 import { rowOpensAt } from '../../core/parts/verbosity';
 
@@ -164,7 +165,17 @@ export function useToolExpansion(
   const expanded = override ?? ((autoExpand || openByDefault) && canExpand);
   // An open-by-default card holds what it shows; the stored part is read once the reader acts.
   useToolContentRequest(requestContent && expanded && (override != null || !openByDefault));
-  return [expanded, setOverride] as const;
+  const setExpanded = useCallback(
+    (update: SetStateAction<boolean | undefined>) => {
+      const open = typeof update === 'function' ? update(override) : update;
+      setOverride(open);
+      if (open != null) {
+        report?.({ kind: 'tool', open, key });
+      }
+    },
+    [override, setOverride, report, key],
+  );
+  return [expanded, setExpanded] as const;
 }
 
 export type { ToolContentQuery };

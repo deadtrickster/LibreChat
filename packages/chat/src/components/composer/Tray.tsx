@@ -1,6 +1,6 @@
-import { memo, useCallback, useEffect, useRef } from 'react';
-import { useLocalize } from '@librechat/client';
-import { PencilLine, TextQuote, WandSparkles } from 'lucide-react';
+import { memo, useCallback, useEffect, useRef, useState } from 'react';
+import { PencilLine, TextQuote } from 'lucide-react';
+import { cn, SectionIcons, useLocalize, useMediaQuery } from '@librechat/client';
 import type { Dispatch, MemoExoticComponent, SetStateAction } from 'react';
 import type { FileMapSetter } from '../../react/files';
 import type { ComposerItem } from '../../react/items';
@@ -10,7 +10,7 @@ import Chip from './bar/Chip';
 
 const KIND_ICON = {
   quote: TextQuote,
-  skill: WandSparkles,
+  skill: SectionIcons.skills,
   proposal: PencilLine,
 } as const;
 
@@ -44,7 +44,7 @@ function ItemChip({
   const localize = useLocalize();
   const chipRef = useRef<HTMLButtonElement>(null);
   const { edit, reply } = item;
-  const Icon = item.kind === 'skill' ? SectionIcons.skills : TextQuote;
+  const Icon = KIND_ICON[item.kind];
 
   return (
     <Chip

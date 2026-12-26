@@ -41,6 +41,12 @@
       .message-timestamp {
       opacity: 1;
     }
+
+    /* A shared chat's event row says when it happened in sight, not on hover: it has no body
+       to hover for. */
+    .message-render .message-timestamp[data-always-visible] {
+      opacity: 1;
+    }
   }
 }
 

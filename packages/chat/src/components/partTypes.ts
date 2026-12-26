@@ -1,5 +1,6 @@
 import type { ContentTypes, StoredContentPart, TAttachment } from 'librechat-data-provider';
 import type { ComponentType, ReactNode } from 'react';
+import type { FileDiffEdit } from './parts/FileDiff';
 
 /** A content part of one type. */
 export type ContentPart<T extends ContentTypes = ContentTypes> = Extract<
@@ -41,6 +42,10 @@ export type ToolRenderProps = PartRenderProps<ToolCallPart> & {
   info?: ToolInfo;
   /** Finds that body where no name in `toolInfo` did, from `PartRenderers.matchToolInfo`. */
   matchInfo?: ToolInfoMatcher;
+  /** The host's body for this call's expanded card, from `PartRenderers.toolInfoBody`. */
+  infoBody?: ReactNode;
+  /** The lines a file-writing call changed, from `PartRenderers.fileEdits`. */
+  edits?: FileDiffEdit[];
 };
 
 /** What a tool card's expanded body draws: the call's arguments and its result. */
@@ -103,6 +108,10 @@ export type PartRenderers = {
   matchToolInfo?: ToolInfoMatcher;
   /** Wraps every agent tool call's card, for state shared by all of them. */
   wrapTool?: (card: ReactNode, props: ToolRenderProps) => ReactNode;
+  /** The host's own body for a call's expanded card, such as a remote session's payload. */
+  toolInfoBody?: (toolCall: AgentToolCall) => ReactNode;
+  /** The lines a file-writing call changed, where the host can read them from the call. */
+  fileEdits?: (toolCall: AgentToolCall) => FileDiffEdit[] | undefined;
 };
 
 export type PartProps = Omit<PartRenderProps, 'part' | 'partIndex'> & {

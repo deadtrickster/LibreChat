@@ -1,13 +1,12 @@
 import { useMemo } from 'react';
 import { FileText } from 'lucide-react';
-import { parseJsonField, toolRowPhrase } from '@librechat/chat';
-import { TOOL_ROW_CLASSES, BareStatus } from '@librechat/chat/components';
-import { toolPanelSpacingClassName, useToolCallIntent } from '@librechat/chat/react';
+import { cn, useLocalize } from '@librechat/client';
 import type { TAttachment, PartMetadata } from 'librechat-data-provider';
 import type { CSSProperties } from 'react';
 import { toolPanelSpacingClassName } from '../../react/parts/disclosure';
 import { parseJsonField } from '../../core/parts/parseJsonField';
 import { useToolCallIntent } from '../../react/parts/intent';
+import { toolRowPhrase } from '../../core/parts/toolPhrases';
 import CodeWindowHeader from './CodeWindowHeader';
 import useToolCallState from './useToolCallState';
 import useLazyHighlight from './useLazyHighlight';
@@ -103,7 +102,7 @@ export default function ReadFileCall({
   label?: string;
   /** The file the call read (`PartMetadata.target`), when the arguments do not name it. */
   target?: string;
-}) {
+}): React.JSX.Element {
   const localize = useLocalize();
   const filePath = useMemo(
     () => parseJsonField(args, 'path') || parseJsonField(args, 'file_path') || target?.trim() || '',

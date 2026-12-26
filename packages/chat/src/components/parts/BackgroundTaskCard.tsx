@@ -11,7 +11,11 @@ import {
   findAgentAuthorMessage,
 } from '../../react/subagents/author';
 import { findSubagentDispatch, findSubagentTaskDispatch } from '../../core/subagents/dispatch';
-import { parseToolName, getToolDisplayLabel } from '../../core/parts/toolLabels';
+import {
+  parseToolName,
+  getToolDisplayLabel,
+  getServerDisplayName,
+} from '../../core/parts/toolLabels';
 import { backgroundTaskMessageKey, backgroundTaskNoteKey } from './guidance';
 import { formatBackgroundCodeOutput } from '../../core/parts/background';
 import { useSubagentTaskPanel } from '../../react/subagents/task';
@@ -223,7 +227,9 @@ export default function BackgroundTaskCard({
   mcpServerNames?: readonly string[];
 }): React.JSX.Element {
   const localize = useLocalize();
-  const { conversationId } = useMessagePartsHost().useMessage();
+  const partsHost = useMessagePartsHost();
+  const { conversationId } = partsHost.useMessage();
+  const { labelTitles } = partsHost.useToolCallChrome();
   const isSubagent = task.toolName === 'subagent';
   const durableTask = useMemo(
     () =>
@@ -244,11 +250,9 @@ export default function BackgroundTaskCard({
   } = useSubagentTaskPanel(durableTask, conversationId);
   const parsedName = parseToolName(task.toolName, mcpServerNames);
   const serverName = parsedName.mcpServer;
-  let title = getToolDisplayLabel(task.toolName, localize, mcpServerNames);
-  if (serverName) {
-    title = parsedName.toolName;
-  }
-  const subtitle = task.subagentType || serverName;
+  const title = getToolDisplayLabel(task.toolName, localize, mcpServerNames, labelTitles);
+  const subtitle =
+    task.subagentType || (serverName ? getServerDisplayName(serverName, labelTitles) : undefined);
   const iconUrl = serverName ? mcpIconMap?.get(serverName) : undefined;
   const iconType = getToolIconType(task.toolName);
   const isCode = iconType === 'bash_tool' || iconType === 'execute_code';

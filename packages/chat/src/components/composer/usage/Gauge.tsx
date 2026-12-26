@@ -35,13 +35,24 @@ function getStrokeClass(percent: number, indeterminate: boolean, tone?: GaugeTon
   return 'stroke-text-secondary';
 }
 
+/**
+ * The share is drawn in whole percents, the figure its label announces. A live run moves the
+ * figure by a fraction of a percent several times a second, and each new dash starts a
+ * transition the browser runs on the main thread: drawing every fraction repaints at the
+ * display's rate for as long as the reply streams. Any usage at all still draws its first
+ * percent, so a gauge is never empty with tokens in it.
+ */
+function drawnPercent(percent: number): number {
+  return percent > 0 ? Math.max(1, Math.round(percent)) : 0;
+}
+
 /** The used share is drawn as a wedge inside the track: a thin arc on a ring reads as a loading
  *  spinner, and a nearly empty context then looked like a turn still running. */
 const PIE_RADIUS = RADIUS / 2 - 0.5;
 const PIE_CIRCUMFERENCE = 2 * Math.PI * PIE_RADIUS;
 
 export default function Gauge({ percent, indeterminate, tone }: GaugeProps): React.JSX.Element {
-  const share = Math.min(Math.max(percent, 0), 100) / 100;
+  const share = Math.min(drawnPercent(percent), 100) / 100;
 
   return (
     <svg
@@ -70,11 +81,9 @@ export default function Gauge({ percent, indeterminate, tone }: GaugeProps): Rea
           fill="transparent"
           strokeWidth={PIE_RADIUS * 2}
           strokeDasharray={`${share * PIE_CIRCUMFERENCE} ${PIE_CIRCUMFERENCE}`}
-          className={cn(
-            'transition-all duration-300',
-            getStrokeClass(percent, indeterminate, tone),
-          )}
+          className={getStrokeClass(percent, indeterminate, tone)}
           data-testid="gauge-share"
+          data-usage-gauge-fill
         />
       )}
     </svg>

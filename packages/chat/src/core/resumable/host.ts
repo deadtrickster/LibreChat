@@ -19,7 +19,7 @@ import type {
 } from 'librechat-data-provider';
 import type { GenerationProtocolVersion } from '../protocol';
 import type { TurnRefusal } from '../turns/types';
-import type { RunEnd } from '../steer/types';
+import type { DetachedRun, RunEnd } from '../steer/types';
 import type { StepEvent } from '../reducer';
 import type { ResumableRun } from './run';
 

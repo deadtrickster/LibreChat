@@ -1,5 +1,11 @@
 import React, { useState, useMemo, useCallback, useContext, memo } from 'react';
-import { Copy, Check, RotateCcw } from 'lucide';
+import { Copy, Check, Trash2, RotateCcw } from 'lucide';
+import {
+  getSpeechText,
+  findMessageById,
+  isUserInitiatedCompaction,
+  isRetiredEndpoint,
+} from 'librechat-data-provider';
 import {
   ContentTypes,
   getSpeechText,
@@ -152,9 +158,20 @@ export const HoverButton: NamedExoticComponent<HoverButtonProps> = memo(
 HoverButton.displayName = 'HoverButton';
 
 type ToolbarIcons = Record<
-  'copy' | 'copied' | 'edit' | 'regenerate' | 'resend' | 'continue',
+  | 'copy'
+  | 'copied'
+  | 'edit'
+  | 'regenerate'
+  | 'regenerating'
+  | 'resend'
+  | 'continue'
+  | 'delete',
   ReactNode
 >;
+
+/** The least time Regenerate stays turned and disabled after a click, so a fast start cannot be
+ *  sent twice and the turn always completes. */
+const REGENERATE_HOLD = 1000;
 
 let toolbarIcons: ToolbarIcons | undefined;
 
@@ -172,6 +189,12 @@ function getToolbarIcons(): ToolbarIcons {
     copied: <MorphIcon icon={Check} size="1.1875rem" />,
     edit: <EditIcon size="19" />,
     regenerate: <RegenerateIcon size="19" />,
+    /** One full turn: `animate-spin` turns once a second, the length of the hold. */
+    regenerating: (
+      <span className="flex animate-spin motion-reduce:animate-none">
+        <RegenerateIcon size="19" />
+      </span>
+    ),
     resend: <MorphIcon icon={RotateCcw} size="1.1875rem" />,
     continue: <ContinueIcon className="size-4.75" />,
   };
@@ -183,7 +206,48 @@ export function hasErrorPart(message: TMessage): boolean {
   return (message.content ?? []).some((part) => part?.type === ContentTypes.ERROR);
 }
 
-const HoverButtons = ({
+/** What the toolbar takes from the pane's chat contract, beside what its row passes it. */
+export type MessageToolbarProps = THoverButtons & { isSubmitting: boolean; readOnly: boolean };
+
+const UsageMenu = memo(function UsageMenu(props: MessageUsageProps) {
+  const [open, setOpen] = useState(false);
+  return (
+    <Options isLast={props.isLast} menuOpen={open} setMenuOpen={setOpen}>
+      <MessageUsageSlot {...props} />
+    </Options>
+  );
+}, isSameUsage);
+
+const AvailableUsageMenu = memo(function AvailableUsageMenu(props: MessageUsageProps) {
+  const { renderMessageUsage } = useMessagesHost();
+  return renderMessageUsage?.({ ...props, children: <UsageMenu {...props} /> }) ?? null;
+}, isSameUsage);
+
+function ForkAvailable({ menu, fallback }: { menu: ReactNode; fallback: ReactNode }) {
+  const fork = useMessagesHost().useForkConversation();
+  return fork ? menu : fallback;
+}
+
+function OptionalMenu({
+  canFork,
+  forkMenu,
+  message,
+  conversationId,
+  isLast,
+}: {
+  canFork: boolean;
+  forkMenu: ReactNode;
+  message: TMessage;
+  conversationId?: string;
+  isLast: boolean;
+}) {
+  const usage = !message.isCreatedByUser && (
+    <AvailableUsageMenu message={message} conversationId={conversationId} isLast={isLast} />
+  );
+  return canFork ? <ForkAvailable menu={forkMenu} fallback={usage} /> : usage;
+}
+
+const Toolbar: NamedExoticComponent<MessageToolbarProps> = memo(function Toolbar({
   index,
   isEditing,
   enterEdit,
@@ -339,16 +403,17 @@ const HoverButtons = ({
    *  whose card carries its own "Try again", so it offers no rating, rerun or fork. */
   const error = message.error === true || hasErrorPart(message);
   const isSubagentThreadReadOnly = conversation.subagentThread != null;
+  let deleteReason: string | undefined;
+  if (isSubagentThreadReadOnly || conversation.messageDeletionLocked)
+    deleteReason = localize('com_ui_delete_message_agent_thread');
+  else if (covered) deleteReason = localize('com_ui_delete_message_compacted');
+  const threadReadOnly = isSubagentThreadReadOnly || readOnly || retired;
   /** A prompt re-runs in place: the same user message gets a new answer, so no copy of it is
    *  saved. A chat's event row is nobody's prompt and never offers it. */
   const isEventRow =
     (message.metadata as { collabSystem?: unknown } | undefined)?.collabSystem != null;
   const resendOffered =
-    isCreatedByUser === true &&
-    !isEventRow &&
-    !isEditing &&
-    !isSubagentThreadReadOnly &&
-    !hideEditButton;
+    isCreatedByUser === true && !isEventRow && !isEditing && !threadReadOnly && !hideEditButton;
   const icons = getToolbarIcons();
   const canFork =
     !retired &&
@@ -449,7 +514,7 @@ const HoverButtons = ({
       )}
 
       {/* Copy Button: a failed reply with nothing to copy offers none rather than a grey one. */}
-      {!isActiveStreamingMessage && !(error && !canCopy) && (
+      {!isActiveStreamingMessage && !withheld.has('copy') && !(error && !canCopy) && (
         <HoverButton
           onClick={handleCopy}
           title={
@@ -497,21 +562,27 @@ const HoverButtons = ({
           starts and ends; unmounting and remounting a button on each of them is a layout of the
           whole thread at exactly the two moments the reader is waiting on. The reply being
           written is the one row that offers nothing at all, so it mounts none. */}
-      {!isSubagentThreadReadOnly && regenerateOffered && !isActiveStreamingMessage && !error && (
-        <HoverButton
-          onClick={regenerate}
-          title={localize('com_ui_regenerate')}
-          icon={icons.regenerate}
-          isLast={isLast}
-          concealed={!regenerateEnabled}
-          dataTestId={isLast ? 'regenerate-generation-button' : undefined}
-        />
-      )}
+      {!renderPlaygroundGap &&
+        !threadReadOnly &&
+        regenerateOffered &&
+        !isActiveStreamingMessage &&
+        !error &&
+        !withheld.has('regenerate') && (
+          <HoverButton
+            onClick={onRegenerate}
+            title={localize('com_ui_regenerate')}
+            icon={regenerating ? icons.regenerating : icons.regenerate}
+            disabledReason={regenerating ? localize('com_ui_regenerating') : undefined}
+            isLast={isLast}
+            concealed={!regenerateEnabled}
+            dataTestId={isLast ? 'regenerate-generation-button' : undefined}
+          />
+        )}
 
       {/* Resend: concealed, not unmounted, while a run is in flight, for the reason above. */}
-      {resendOffered && (
+      {!renderPlaygroundGap && resendOffered && !withheld.has('regenerate') && (
         <HoverButton
-          onClick={regenerate}
+          onClick={onRegenerate}
           title={localize('com_ui_resend_prompt')}
           icon={icons.resend}
           isLast={isLast}

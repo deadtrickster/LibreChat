@@ -16,6 +16,7 @@ export {
 } from './react/message';
 export {
   useMessagePartsHost,
+  createMessagePartsHost,
   useHostToolVerbosity,
   MessagePartsHostProvider,
   setDefaultMessagePartsHost,
@@ -39,6 +40,7 @@ export type {
   MessagePartMessage,
   MessagePartsMarkdownProps,
   MessagePartsImageProps,
+  MessagePartsFileLinkProps,
   MessagePartsMediaSrc,
   MessagePartsFilePreviewProps,
   MarkdownCodeBlockProps,
@@ -98,6 +100,7 @@ export { ComposerRestoreProvider, useComposerRestoreHost } from './react/steer/r
 export type { RestoreToComposer, RewakeDrain, ComposerRestoreHost } from './react/steer/restore';
 export {
   getReasoningStateKey,
+  replyDraftsByConvoId,
   pendingProposalEditsByConvoId,
   pendingQuotesByConvoId,
   pendingRepliesByConvoId,

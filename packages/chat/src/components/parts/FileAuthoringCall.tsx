@@ -1,27 +1,20 @@
 import { useMemo } from 'react';
 import { cn, useLocalize } from '@librechat/client';
 import { FilePenLine, FilePlus2 } from 'lucide-react';
-import { parseJsonField, parseJsonFieldOccurrences, toolRowPhrase } from '@librechat/chat';
-import {
-  toolPanelSpacingClassName,
-  useFollowScroll,
-  useToolCallIntent,
-} from '@librechat/chat/react';
-import {
-  DiffView,
-  BareStatus,
-  diffPreviewText,
-  TOOL_ROW_CLASSES,
-  parseUnifiedDiff,
-  buildEditPreviewDiff,
-} from '@librechat/chat/components';
-import type { TAttachment, PartMetadata } from 'librechat-data-provider';
-import type { TextEditPreview } from '@librechat/chat/components';
-import FileDiff, { fileEditsFromParsed } from './FileDiff';
-import { displayPath } from './diffHighlight';
-import { useDiffWorkspace } from './DiffWorkspace';
+import type { TAttachment, PartMetadata, TSkillLearningStamp } from 'librechat-data-provider';
+import type { CSSProperties } from 'react';
+import type { TextEditPreview } from './DiffView';
 import type { FileDiffEdit } from './FileDiff';
-import ProgressText from '~/components/Chat/Messages/Content/ProgressText';
+import DiffView, { diffPreviewText, parseUnifiedDiff, buildEditPreviewDiff } from './DiffView';
+import { parseJsonField, parseJsonFieldOccurrences } from '../../core/parts/parseJsonField';
+import { toolRowPhrase } from '../../core/parts/toolPhrases';
+import { toolPanelSpacingClassName } from '../../react/parts/disclosure';
+import useFollowScroll from '../../react/parts/useFollowScroll';
+import { useToolCallIntent } from '../../react/parts/intent';
+import FileDiff, { fileEditsFromParsed } from './FileDiff';
+import { useDiffWorkspace } from './DiffWorkspace';
+import { displayPath } from './diffHighlight';
+import CodeWindowHeader from './CodeWindowHeader';
 import useToolCallState from './useToolCallState';
 import useLazyHighlight from './useLazyHighlight';
 import { AttachmentGroup } from './Attachment';
@@ -149,7 +142,7 @@ export default function FileAuthoringCall({
   label?: string;
   /** The file the call wrote (`PartMetadata.target`), when the arguments do not name it. */
   target?: string;
-}) {
+}): React.JSX.Element {
   const localize = useLocalize();
   const isCreate = toolName === 'create_file';
   /** `create_file` can overwrite an existing file (sandbox `overwrite: true`,
@@ -277,16 +270,21 @@ export default function FileAuthoringCall({
       args: shownPath !== filePath ? { path: shownPath } : args,
       output,
       target: shownPath,
-      label,
-      displayTitle: own || localize(finishedKey, { 0: fileName }),
+      label: isSuggested ? undefined : label,
+      displayTitle: (isSuggested ? '' : own) || localize(finishedKey, { 0: fileName }),
       outcome: phase === 'failed' ? 'failed' : runStepStatus,
       running,
       cancelled: phase === 'cancelled',
       edits: phraseEdits,
-      modelPhrase: intent ?? undefined,
+      /** The agent's own words say what it set out to do, so they must not stand for a change
+       *  that was only suggested. */
+      modelPhrase: isSuggested ? undefined : (intent ?? undefined),
     });
 
-  const finishedText = phrase(false);
+  const finishedText =
+    isSuggested && phase !== 'cancelled'
+      ? localize(finishedKey, { 0: fileName })
+      : phrase(false);
 
   return (
     <>

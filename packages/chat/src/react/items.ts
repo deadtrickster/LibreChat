@@ -1,10 +1,12 @@
 import { useMemo, useCallback } from 'react';
-import { useAtom } from 'jotai';
+import { useAtom, useSetAtom } from 'jotai';
 import {
+  pendingQuotesByConvoId,
+  pendingRepliesByConvoId,
   pendingManualSkillsByConvoId,
   pendingProposalEditsByConvoId,
-  pendingQuotesByConvoId,
 } from './composer';
+import { replyTargetByConvoId } from './replies';
 
 export type ComposerItemKind = 'quote' | 'skill' | 'proposal';
 
@@ -51,6 +53,21 @@ export default function useComposerItems(
   const removeQuoteAt = useCallback(
     (index: number) => setQuotes((prev) => prev.filter((_, i) => i !== index)),
     [setQuotes],
+  );
+  const removeReply = useCallback(
+    (quote: string) => setReplies((prev) => prev.filter((entry) => entry.quote !== quote)),
+    [setReplies],
+  );
+  const editReply = useCallback(
+    (quote: string, chip: HTMLElement) =>
+      setTarget({
+        quote,
+        dictate: false,
+        touch: false,
+        origin: chip,
+        measure: () => (chip.isConnected ? chip.getBoundingClientRect() : null),
+      }),
+    [setTarget],
   );
   const removeProposal = useCallback(
     (key: string) => setProposals((prev) => prev.filter((edit) => edit.key !== key)),
@@ -116,5 +133,17 @@ export default function useComposerItems(
     }
 
     return items;
-  }, [quotes, skills, proposals, includeQuotes, removeQuoteAt, removeSkill, removeProposal]);
+  }, [
+    quotes,
+    replies,
+    skills,
+    proposals,
+    canReply,
+    includeQuotes,
+    editReply,
+    removeQuoteAt,
+    removeReply,
+    removeSkill,
+    removeProposal,
+  ]);
 }

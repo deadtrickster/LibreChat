@@ -7,7 +7,6 @@ import {
   isAgentsEndpoint,
   parseCompactConvo,
   replaceSpecialVars,
-  isAssistantsEndpoint,
   LETIBOT_FOLLOW_TURN,
 } from 'librechat-data-provider';
 import type {
@@ -120,9 +119,11 @@ export const shownTurnMessages = ({
   currentMsg,
   initialResponse,
   regenerateShaped,
+  isFollow,
   submissionMessages,
 }: BuiltTurn): TMessage[] =>
-  regenerateShaped
+  /** A follow-on turn adds only the assistant message: the answered card's turn continues. */
+  regenerateShaped || isFollow
     ? [...submissionMessages, initialResponse]
     : [...submissionMessages, currentMsg, initialResponse];
 

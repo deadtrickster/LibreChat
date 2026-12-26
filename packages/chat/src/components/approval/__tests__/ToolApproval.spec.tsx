@@ -2,37 +2,30 @@
  * @jest-environment jsdom
  */
 import React from 'react';
-import { RecoilRoot } from 'recoil';
-import { Provider, createStore } from 'jotai';
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { ChatSurfaceProvider, activeGenerationCreatedAtByConvoId } from '@librechat/chat/react';
-import type { ShortcutBinding } from '@librechat/chat';
+import { Provider, createStore, useAtomValue } from 'jotai';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import {
+  SCHEDULE_APPROVAL_REASON,
+  HOOK_FAILURE_APPROVAL_REASON,
+  SUBSCRIPTION_APPROVAL_REASON,
+} from 'librechat-data-provider';
 import type { Agents } from 'librechat-data-provider';
-import ApprovalProvider, { ResumeSubmitContext, useApprovalContext } from '../ApprovalContext';
-import { ChatContext } from '~/Providers/ChatContext';
+import type { ApprovalResumeHost } from '../../../react/approval';
+import type { ShortcutBinding } from '../../../core/shortcuts';
+import {
+  approvalPanelOpenFamily,
+  pendingApprovalActionFamily,
+  ApprovalResumeHostProvider,
+} from '../../../react/approval';
+import ApprovalProvider, { ResumeSubmitContext, useApprovalContext } from '../context';
+import { activeGenerationCreatedAtByConvoId } from '../../../react/steer/atoms';
+import { createMessagePartsHost } from '../../../__fixtures__/partsHost';
+import { ChatSurfaceProvider } from '../../../react/subagents/provider';
+import { MessagePartsHostProvider } from '../../../react/host';
+import { ChatContext } from '../../../react/chat/context';
+import { initEnglish } from '../../../__fixtures__/i18n';
+import { HostedToolApproval } from '../hosted';
 import ToolApproval from '../ToolApproval';
-
-jest.mock('~/hooks', () => ({
-  useLocalize: () => (key: string, values?: Record<string | number, string | number>) => {
-    if (key === 'com_ui_submit_decisions') {
-      return `Submit ${values?.[0]} decisions`;
-    }
-    const map: Record<string, string> = {
-      com_ui_approve: 'Approve',
-      com_ui_approve_always: 'Always allow',
-      com_ui_approve_always_hint: 'Runs without asking for this conversation',
-      com_ui_reject: 'Reject',
-      com_ui_edit: 'Edit',
-      com_ui_respond: 'Respond',
-      com_ui_submit: 'Submit',
-      com_ui_submitting: 'Submitting',
-      com_ui_invalid_json: 'Invalid JSON',
-      com_ui_reject_reason_placeholder: 'Reason',
-      com_ui_tool_response_placeholder: 'Response',
-    };
-    return map[key] ?? key;
-  },
-}));
 
 const mockMutate = jest.fn();
 const mockInsertTextAtCursor = jest.fn();
@@ -394,6 +387,104 @@ describe('ToolApproval', () => {
 
     expect(screen.getByRole('button', { name: 'Approve' })).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getByRole('button', { name: 'Submit' })).toBeEnabled();
+  });
+
+  describe('while the composer review panel presents the pending action', () => {
+    const conversationId = 'convo-1';
+    const pendingAction: Agents.PendingAction = {
+      actionId: 'action-1',
+      streamId: 'stream-1',
+      conversationId,
+      createdAt: 1000,
+      payload: {
+        type: 'tool_approval',
+        action_requests: [{ name: 'probe', tool_call_id: 'call-1', arguments: { a: 1 } }],
+        review_configs: [
+          {
+            action_name: 'probe',
+            tool_call_id: 'call-1',
+            allowed_decisions: ['approve', 'reject'],
+          },
+        ],
+      },
+    };
+
+    const renderWithComposer = (open: boolean, extra?: React.ReactNode) => {
+      const store = createStore();
+      store.set(pendingApprovalActionFamily(conversationId), pendingAction);
+      store.set(approvalPanelOpenFamily(conversationId), open);
+      render(
+        <Provider store={store}>
+          <ChatContext.Provider value={{ conversation: { conversationId } } as never}>
+            <ApprovalProvider pendingAction={pendingAction}>
+              <ResumeHost>
+                <div data-testid="thread">
+                  <ToolApproval approval={approval()} toolCallId="call-1" args={{ a: 1 }} />
+                </div>
+                <div data-testid="composer">
+                  <ToolApproval
+                    approval={approval()}
+                    toolCallId="call-1"
+                    args={{ a: 1 }}
+                    surface="composer"
+                  />
+                </div>
+                {extra}
+              </ResumeHost>
+            </ApprovalProvider>
+          </ChatContext.Provider>
+        </Provider>,
+      );
+      return store;
+    };
+
+    test('the thread card is a record with no decisions or Submit while the panel is open', () => {
+      renderWithComposer(true);
+      const thread = screen.getByTestId('thread');
+
+      expect(thread).toHaveTextContent('Review this request in the panel above the message box.');
+      expect(thread.querySelectorAll('button')).toHaveLength(0);
+      expect(screen.queryByRole('button', { name: 'Submit' })).not.toBeInTheDocument();
+      expect(screen.getAllByRole('button', { name: 'Approve' })).toHaveLength(1);
+    });
+
+    test('collapsing the panel hands the decisions and Submit back to the thread card', () => {
+      const store = renderWithComposer(true);
+
+      act(() => store.set(approvalPanelOpenFamily(conversationId), false));
+
+      const thread = screen.getByTestId('thread');
+      expect(thread).not.toHaveTextContent(
+        'Review this request in the panel above the message box.',
+      );
+      fireEvent.click(within(thread).getByRole('button', { name: 'Approve' }));
+      expect(within(thread).getByRole('button', { name: 'Submit' })).toBeEnabled();
+      expect(
+        within(screen.getByTestId('composer')).queryByRole('button', { name: 'Submit' }),
+      ).not.toBeInTheDocument();
+    });
+
+    test('a thread card for a different action keeps its controls', () => {
+      renderWithComposer(
+        true,
+        <div data-testid="other-action">
+          <ToolApproval
+            approval={{ actionId: 'action-2', allowed_decisions: ['approve'] }}
+            toolCallId="call-9"
+            args={{}}
+          />
+        </div>,
+      );
+
+      const other = screen.getByTestId('other-action');
+      expect(other).not.toHaveTextContent(
+        'Review this request in the panel above the message box.',
+      );
+      expect(within(other).getByRole('button', { name: 'Approve' })).toBeInTheDocument();
+      expect(screen.getByTestId('thread')).toHaveTextContent(
+        'Review this request in the panel above the message box.',
+      );
+    });
   });
 
   describe('submitting from a decision field', () => {

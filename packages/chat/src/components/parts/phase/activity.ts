@@ -1,5 +1,3 @@
-import { firstErrorLine, plainThoughtText } from '@librechat/chat';
-import { boundIntentLabel, getToolCallIntent } from '@librechat/chat/react';
 import {
   Constants,
   ContentTypes,
@@ -14,28 +12,20 @@ import type { SpanOutcome, SpanSummary } from '../../../core/parts/outcome';
 import type { ToolFriendlyNameKey } from '../../../core/parts/toolLabels';
 import type { ArtifactLineKey } from '../../../core/parts/exhibit';
 import {
-  hasPendingApprovalInPart,
-  ASK_USER_QUESTION,
-  getSubmittedAskAnswer,
-  getToolDisplayLabel,
-  getToolIconName,
-  getToolMeta,
-  summarizeSpan,
   getBatchActivityLabelPart,
   getActivityLabelText,
-} from '@librechat/chat';
-import type {
-  Agents,
-  TAttachment,
-  PartMetadata,
-  TMessageContentParts,
-} from 'librechat-data-provider';
-import type { SpanOutcome, SpanSummary, ToolLabelTitles } from '@librechat/chat';
-import type { TOptions } from 'i18next';
-import type { TranslationKeys } from '~/hooks';
-import { hasPendingAuthInPart } from '~/utils/groupToolCalls';
-
-export { firstErrorLine };
+} from '../../../core/parts/activityLabels';
+import { getToolIconName, getToolMeta, summarizeSpan } from '../../../core/parts/outcome';
+import { withoutArrivingMarkers, withoutMarkers } from '../../../core/markdown/markers';
+import { hasPendingApprovalInPart, hasPendingAuthInPart } from '../../../core/pending';
+import { getToolDisplayLabel, parseToolName } from '../../../core/parts/toolLabels';
+import { boundIntentLabel, getToolCallIntent } from '../../../react/parts/intent';
+import { artifactLine, isArtifactWriter } from '../../../core/parts/exhibit';
+import { getSubmittedAskAnswer } from '../../../core/parts/questions';
+import { firstErrorLine } from '../../../core/parts/output';
+import { ASK_USER_QUESTION } from '../../../core/ask';
+import { plainThoughtText } from '../../../core/parts/toolPhrases';
+import type { ToolLabelTitles } from '../../../core/parts/toolLabels';
 
 /** How often a live fold's header may repaint. A streamed intent moves the
  *  newest line on nearly every delta; the header is a glanceable status, not a
@@ -267,22 +257,26 @@ const LETTER = /\p{L}/u;
  * or a resumed snapshot can move them without starting a new thought.
  */
 function lastReasoningSentence(reasoning: string): string | undefined {
-  /* Markdown is read as words first, so a list number is no sentence mark; a line that ends
-   * (a heading, a list item) ends its sentence. */
+  /* Anchors sit right after the mark they cite, so they are removed before the marks are read.
+   * Markdown is read as words next, so a list number is no sentence mark; a line that ends (a
+   * heading, a list item) ends its sentence. */
   const tail = plainThoughtText(
-    reasoning
-      .slice(-REASONING_TAIL_CHARS)
-      .replace(/^\s*<think>\s*/, '')
-      .replace(/\s*<\/think>\s*$/, ''),
+    withoutMarkers(
+      reasoning
+        .slice(-REASONING_TAIL_CHARS)
+        .replace(/^\s*<think>\s*/, '')
+        .replace(/\s*<\/think>\s*$/, ''),
+    ),
   ).trimEnd();
   if (!tail) {
     return undefined;
   }
   /** A Latin mark closes a sentence only when followed by space or the end
-   *  of the text, so "3.5" and "v2.1" stay whole; CJK marks need no space. */
+   *  of the text, so "3.5" and "v2.1" stay whole; CJK marks need no space; a line break ends a
+   *  sentence. The next sentence starts where the space after a mark ends. */
   const boundary = /[.!?](?:\s+|$)|[。！？]\s*|\n+/g;
-  let start = 0;
-  let complete: string | undefined;
+  const marks: number[] = [];
+  const starts: number[] = [0];
   for (let match = boundary.exec(tail); match != null; match = boundary.exec(tail)) {
     marks.push(match.index);
     starts.push(match.index + match[0].length);

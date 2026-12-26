@@ -1,6 +1,15 @@
-import { memo, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import {
+  memo,
+  useCallback,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { Tools, apiBaseUrl } from 'librechat-data-provider';
-import { Button, useLocalize, useRemScale } from '@librechat/client';
+import { Button, useLocalize, useMediaQuery, useRemScale } from '@librechat/client';
 import {
   Loader2,
   AlertCircle,
@@ -28,12 +37,15 @@ import {
 import { ARTIFACT_ROW_NAV_SPACING, NAV_CLEARANCE, ROW_GLYPH_SLOT, TOOL_ROW_CLASSES } from './rows';
 import { renderImage as defaultRenderImage } from '../renderers';
 import FileContainer from '../composer/files/FileContainer';
+import { attachmentFileKey } from '../../core/attachments';
 import type { MessagePartsMediaSrc } from '../../react/host';
 import { useMessagePartsHost } from '../../react/host';
 import { toAbsoluteFilePath } from '../../core/media';
 import useExpandCollapse from './useExpandCollapse';
 import { getFileType } from '../composer/files/kinds';
 import { useFilesHost } from '../../react/files';
+import { useVisibleAttachments } from './media';
+import { classes } from './classes';
 import { useInView } from './useInView';
 
 const PLACEHOLDER_ROW_CLASS = `${TOOL_ROW_CLASSES} ${ARTIFACT_ROW_NAV_SPACING} text-text-secondary text-sm`;
@@ -665,8 +677,8 @@ const AudioAttachment = memo(({ attachment }: { attachment: TAttachment }) => {
 });
 
 const ImageAttachment = memo(({ attachment }: { attachment: TAttachment }) => {
-  const [isLoaded, setIsLoaded] = useState(false);
-  const renderImage = useMessagePartsHost().renderImage;
+  const [failed, setFailed] = useState(false);
+  const { renderImage = defaultRenderImage } = useMessagePartsHost();
   const {
     width,
     height,
@@ -674,12 +686,7 @@ const ImageAttachment = memo(({ attachment }: { attachment: TAttachment }) => {
     file_id: fileId,
   } = attachment as TFile & TAttachmentMetadata;
 
-  useEffect(() => {
-    setIsLoaded(false);
-    setFailed(false);
-    const timer = setTimeout(() => setIsLoaded(true), 100);
-    return () => clearTimeout(timer);
-  }, [attachment]);
+  useEffect(() => setFailed(false), [attachment]);
 
   if (failed) {
     return <MediaFailed attachment={attachment} />;
@@ -688,19 +695,14 @@ const ImageAttachment = memo(({ attachment }: { attachment: TAttachment }) => {
   return (
     /* A picture takes the column's width up to the viewer's cap, as a picture in a message does;
      *  left to its own content a small one collapses to a sliver inside the bucket's flex row. */
-    <div
-      className={
-        isLoaded
-          ? 'attachment-settle w-full max-w-lg min-w-0 scale-100 subpixel-antialiased opacity-100 transition-all duration-500 ease-out'
-          : 'attachment-settle w-full max-w-lg min-w-0 scale-[0.98] subpixel-antialiased opacity-0 transition-all duration-500 ease-out'
-      }
-    >
+    <div className="w-full max-w-lg min-w-0">
       {renderImage({
         altText: attachment.filename ?? '',
         imagePath: filepath ?? '',
         width,
         height,
         className: 'mb-4',
+        onError: () => setFailed(true),
         ...(fileId ? { fileId } : {}),
       })}
     </div>

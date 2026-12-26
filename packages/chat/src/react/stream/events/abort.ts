@@ -2,12 +2,11 @@ import { useCallback } from 'react';
 import { Constants, QueryKeys } from 'librechat-data-provider';
 import type { TMessage, EventSubmission } from 'librechat-data-provider';
 import type { EventHandlerContext } from './context';
+import type { TResData } from '../../../core';
 import {
   resolveErrorTurn,
-  createErrorMessage,
   mergeErrorMessages,
   keepArrivedMessages,
-  keepLocalCodeApprovalMode,
   resolveSettledErrorReadState,
 } from '../../../core';
 
@@ -75,122 +74,5 @@ export default function useAbortHandlers(ctx: EventHandlerContext): AbortHandler
     ],
   );
 
-  const abortConversation = useCallback(
-    async (conversationId = '', submission: EventSubmission, messages?: TMessage[]) => {
-      const runAbortKey = `${conversationId}:${messages?.[messages.length - 1]?.messageId ?? ''}`;
-      const { endpoint: _endpoint, endpointType } =
-        (submission.conversation as TConversation | null) ?? {};
-      const endpoint = endpointType ?? _endpoint;
-      if (
-        !isAssistantsEndpoint(endpoint) &&
-        messages?.[messages.length - 1] != null &&
-        messages[messages.length - 2] != null
-      ) {
-        let requestMessage = messages[messages.length - 2];
-        const _responseMessage = messages[messages.length - 1];
-        if (requestMessage.messageId !== _responseMessage.parentMessageId) {
-          // the request message is the parent of response, which we search for backwards
-          for (let i = messages.length - 3; i >= 0; i--) {
-            if (messages[i].messageId === _responseMessage.parentMessageId) {
-              requestMessage = messages[i];
-              break;
-            }
-          }
-        }
-        /** Sanitize content array to remove undefined parts from interrupted streaming */
-        const responseMessage = {
-          ..._responseMessage,
-          content: _responseMessage.content?.filter((part) => part != null),
-          /* Stopped by the reader: marked the way the server marks it. */
-          finish_reason: _responseMessage.finish_reason ?? 'incomplete',
-        };
-        try {
-          finalHandler(
-            {
-              conversation: {
-                conversationId,
-              },
-              requestMessage,
-              responseMessage,
-            },
-            submission,
-          );
-        } catch (error) {
-          console.error('Error in finalHandler during abort:', error);
-          setShowStopButton(false);
-          setIsSubmitting(false);
-          setSubmissionStart(null);
-        }
-        return;
-      } else if (!isAssistantsEndpoint(endpoint)) {
-        const convoId = conversationId || `_${v4()}`;
-        logger.log('conversation', 'Aborted conversation with minimal messages, ID: ' + convoId);
-        recoverConversation(convoId, submission);
-        setIsSubmitting(false);
-        return;
-      }
-
-      try {
-        const response = await transport.abortRun({
-          endpoint: endpoint ?? '',
-          abortKey: runAbortKey,
-        });
-
-        // Check if the response is JSON
-        const contentType = response.headers.get('content-type');
-        if (contentType != null && contentType.includes('application/json')) {
-          const data = await response.json();
-          if (response.status === 404) {
-            setIsSubmitting(false);
-            return;
-          }
-          if (data.final === true) {
-            finalHandler(data, submission);
-          } else {
-            cancelHandler(data, submission);
-          }
-        } else if (response.status === 204 || response.status === 200) {
-          setIsSubmitting(false);
-        } else {
-          throw new Error(
-            'Unexpected response from server; Status: ' +
-              response.status +
-              ' ' +
-              response.statusText,
-          );
-        }
-      } catch (error) {
-        const errorResponse = createErrorMessage({
-          getMessages,
-          submission,
-          error,
-        });
-        /** A compaction has no user row: its `userMessage` slot names the leaf
-         *  the turn hangs off, which `messages` already holds. Writing it here
-         *  would duplicate that id as an empty, self-parented user message,
-         *  a phantom root the thread then folds into. */
-        setMessages(
-          submission.compact === true
-            ? [...submission.messages, errorResponse]
-            : [...submission.messages, submission.userMessage, errorResponse],
-        );
-        recoverConversation(conversationId || errorResponse.conversationId || v4(), submission);
-        setIsSubmitting(false);
-      }
-    },
-    [
-      logger,
-      transport,
-      getMessages,
-      setMessages,
-      finalHandler,
-      cancelHandler,
-      setIsSubmitting,
-      setShowStopButton,
-      setSubmissionStart,
-      recoverConversation,
-    ],
-  );
-
-  return { cancelHandler, errorHandler, abortConversation };
+  return { errorHandler };
 }

@@ -461,6 +461,8 @@ export type ToolApprovalSubmitOptions = {
  * outside this provider can still resume). A provider host wins when one is present.
  */
 export function useResumeSubmit(host: ApprovalResumeHost | null = null): {
+  /** Whether this view has any way to resume the run: a resume transport or a resume host. */
+  available: boolean;
   /** Whether the submission started; false when there is nothing to send or no live run. */
   submitToolApproval: (actionId: string, opts?: ToolApprovalSubmitOptions) => boolean;
   submitAskAnswer: (
@@ -495,6 +497,16 @@ export function useResumeSubmit(host: ApprovalResumeHost | null = null): {
         onSuccess: () => {
           setStatus(actionId, 'submitted');
           if (fields) {
+            if (resumeHost?.readFields()?.conversationId === fields.conversationId) {
+              const thread = resumeHost.readMessages();
+              /* A typed value is no approval mark: the card that sent it settles it. */
+              const marks = decisions.filter(
+                (decision): decision is Agents.ToolApprovalResolution =>
+                  decision.decision !== 'value',
+              );
+              const next = thread && markApproval(thread.messages, actionId, marks);
+              if (next) thread.setMessages(next);
+            }
             const pendingAtom = pendingApprovalActionFamily(fields.conversationId);
             if (jotaiStore.get(pendingAtom)?.actionId === actionId) {
               jotaiStore.set(pendingAtom, null);
@@ -503,9 +515,9 @@ export function useResumeSubmit(host: ApprovalResumeHost | null = null): {
           opts?.onSuccess?.();
         },
         onError: (error: unknown) => {
-          const expired = isExpiredError(error);
-          if (!expired) endToolSubmission(actionId);
-          setStatus(actionId, expired ? 'expired' : 'error');
+          const failed = getFailedStatus(error);
+          if (failed !== 'expired') endToolSubmission(actionId);
+          setStatus(actionId, failed);
           opts?.onError?.(error);
         },
       };
@@ -573,7 +585,7 @@ export function useResumeSubmit(host: ApprovalResumeHost | null = null): {
           opts?.onSuccess?.();
         },
         onError: (error: unknown) => {
-          setAskStatus(actionId, isExpiredError(error) ? 'expired' : 'error');
+          setAskStatus(actionId, getFailedStatus(error));
           opts?.onError?.(error);
         },
       };
