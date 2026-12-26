@@ -258,6 +258,7 @@ describe('toAbsoluteFilePath', () => {
     ['a project-shared chat file', '/api/projects/proj-1/chats/chat-1/files/file-1'],
     ['an artifact file', '/api/artifacts/art-1/versions/1/files/chart.png'],
     ['a skill file', '/api/skills/abc/files/img.png'],
+    ['a letibot tool picture', '/api/letibot/media/m-1?endpoint=letibot&model=s-1'],
     ['an uploaded image', '/images/user/pic.png'],
   ])('prefixes the API base onto %s', (_label, path) => {
     // Without this every generated chart 404s against the origin root on a

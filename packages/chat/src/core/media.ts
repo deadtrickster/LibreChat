@@ -6,8 +6,10 @@ import { addResources } from './apps';
 /** Sources the browser already resolves on its own. */
 const ABSOLUTE_SOURCE_PATTERN = /^(?:[a-z][a-z\d+\-.]*:|\/\/)/i;
 
-/** Other `/api/` paths can belong to a different app, but still name an explicit address. */
-const FILE_PATH_PATTERN = /^\/(?:images|api\/(?:files|share|skills|projects|artifacts))\//i;
+/** Other `/api/` paths can belong to a different app, but still name an explicit address.
+ *  `letibot/media` is the route a letibot tool's picture or clip streams from. */
+const FILE_PATH_PATTERN =
+  /^\/(?:images|api\/(?:files|share|skills|projects|artifacts|letibot\/media))\//i;
 const ADDRESSED_PATH_PATTERN = /^\/(?:images|api)\//i;
 
 /** Root-relative paths this app serves itself, read by hosts that resolve a source the same way. */
