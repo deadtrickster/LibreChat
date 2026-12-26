@@ -93,8 +93,8 @@ describe('app host registration', () => {
     );
 
     expect(screen.getByTestId('parent-name')).toHaveTextContent('Parent agent');
-    /** Neither author has an avatar, so each draws the agents glyph. */
-    expect(container.querySelectorAll('svg.lucide-feather')).toHaveLength(2);
+    /** Neither author has an avatar, so each draws the letichat mark. */
+    expect(container.querySelectorAll('[data-testid="letichat-mark"]')).toHaveLength(2);
   });
 
   describe('subagent transcripts', () => {
