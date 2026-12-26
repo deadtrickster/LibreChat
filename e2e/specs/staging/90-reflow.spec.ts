@@ -13,6 +13,7 @@ import {
   openChat,
   openToolGroups,
   PASSWORD,
+  queryApplied,
   pinnedNotice,
   send,
   sharedChat,
@@ -1215,16 +1216,16 @@ async function arrangeChatsProjects(page: Page) {
   if (isDrawerWidth(page)) {
     await page.getByTestId('header-open-sidebar-button').click();
   } else {
-    /* A short landscape screen starts with the panel folded to a sliver while Chats stays
-       the pressed panel, so a head project row's width decides, not aria-pressed. */
-    const chats = page
-      .getByRole('complementary', { name: 'Control Panel' })
-      .getByTestId('nav-panel-conversations');
-    const firstRow = page.getByTestId('sidebar-letibot-project').first();
-    await expect(firstRow).toBeAttached({ timeout: 15_000 });
+    /* A short landscape screen starts with the panel folded behind the chat while Chats stays
+       the pressed panel, so the sidebar's width decides, not aria-pressed. */
+    const sidebar = page.getByRole('complementary', { name: 'Control Panel' });
+    const chats = sidebar.getByTestId('nav-panel-conversations');
+    await expect(page.getByTestId('sidebar-letibot-project').first()).toBeAttached({
+      timeout: 15_000,
+    });
     await expect(async () => {
-      const box = await firstRow.boundingBox();
-      if (!box || box.width < 100) {
+      const box = await sidebar.boundingBox();
+      if (!box || box.width < 120) {
         await chats.click();
       }
       await expect(
@@ -1577,9 +1578,10 @@ async function readFailedChips(page: Page) {
 async function readSessionControls(page: Page, named: string) {
   const selector = page.getByTestId('model-selector-button');
   const title = page.getByTestId('header-conversation-title');
+  /* The selector is named by its current value, then its role. */
   await expect(selector, 'the native selector is the session picker').toHaveAttribute(
     'aria-label',
-    'Session',
+    /(^|, )Session$/,
   );
   /* A phone header names the session by its title; the box stays in the tooltip. */
   const phone = (page.viewportSize()?.width ?? 1024) < 768;
@@ -1697,7 +1699,7 @@ type Feature = {
   /** Open a dock a short screen starts folded before `arrange`; by default when it is the surface. */
   unfold?: boolean;
   /** False when the surface is a line of plain text: nothing in it is a Tab stop. */
-  focus?: boolean;
+  focus?: boolean | ((page: Page) => boolean | Promise<boolean>);
 };
 
 const FEATURES: Feature[] = [
@@ -2789,6 +2791,8 @@ const FEATURES: Feature[] = [
     before: seedRooms,
     arrange: arrangeRailLabels,
     surface: railLabelsSurface,
+    // Below the drawer breakpoint the surface is a menu, walked with the arrow keys, not Tab.
+    focus: (page) => !isDrawerWidth(page),
   },
   {
     // The chats list's Projects section: head projects beside the chat folders.
@@ -3240,6 +3244,8 @@ const FEATURES: Feature[] = [
     surface: (page) =>
       page.locator('[role="menu"]').filter({ has: page.locator('#letibot-priority-background') }),
     layers: chatLayers,
+    // A menu is walked with the arrow keys, not Tab.
+    focus: false,
   },
 
   {
@@ -3283,7 +3289,8 @@ const FEATURES: Feature[] = [
       }),
     arrange: async (page) => {
       const short = await page.evaluate(() => window.matchMedia('(max-height: 500px)').matches);
-      const stored = page.locator('[data-testid="notice"][data-placement="inline"]').last();
+      /* The stored failure is the reply's error card. */
+      const stored = page.locator('[data-testid="message-body"] [role="alert"]').last();
       await expect(stored).toBeVisible();
       await expect(pinnedNotice(page)).toBeVisible();
       const bar = page.getByTestId('letibot-status-bar');
@@ -3306,12 +3313,13 @@ const FEATURES: Feature[] = [
             }
             /* On a short screen the pinned notice is one item of the dock's row, inside the edges. */
             const notice = short
-              ? b[0] >= a[0] - 1 && b[1] <= a[1] + 1
-              : Math.abs(a[0] - b[0]) <= 1 && Math.abs(a[1] - b[1]) <= 1;
-            return notice && Math.abs(a[0] - c[0]) <= 1 && Math.abs(a[1] - c[1]) <= 1;
+              ? b[0] >= c[0] - 1 && b[1] <= c[1] + 1
+              : Math.abs(c[0] - b[0]) <= 1 && Math.abs(c[1] - b[1]) <= 1;
+            /* The error card starts at the column's edge and may stop short of its end. */
+            return notice && Math.abs(a[0] - c[0]) <= 1 && a[1] <= c[1] + 1;
           },
           {
-            message: `the three boxes share the message column's edges: ${JSON.stringify(await edges())}`,
+            message: `the three boxes keep to the message column's edges: ${JSON.stringify(await edges())}`,
           },
         )
         .toBe(true);
@@ -3354,6 +3362,8 @@ const FEATURES: Feature[] = [
         .or(page.getByRole('menu').filter({ hasText: 'The model list could not be read' }))
         .first(),
     layers: chatLayers,
+    // The open menu is walked with the arrow keys, not Tab; the chip itself is a Tab stop.
+    focus: async (page) => (await page.getByRole('menu').count()) === 0,
   },
   {
     /* A turn that has said nothing yet: the line under the reply names the wait, here the model
@@ -3387,6 +3397,7 @@ const FEATURES: Feature[] = [
     arrange: async (page) => {
       await page.goto(`/c/new?endpoint=letibot&model=${encodeURIComponent(TOOL)}`);
       await expect(page.getByTestId('text-input')).toBeVisible();
+      await queryApplied(page);
       await send(page, 'e2e-wait-first-90 reflow wait line');
       await expect(page.getByTestId('stream-wait-line')).toHaveAttribute('data-phase', 'prefill', {
         timeout: 20_000,
@@ -3577,6 +3588,7 @@ async function letibotChat(
 ): Promise<string> {
   await session.page.goto(`/c/new?endpoint=letibot&model=${encodeURIComponent(model)}`);
   await expect(session.page.getByTestId('text-input')).toBeVisible();
+  await queryApplied(session.page);
   await send(session.page, opener);
   await session.page.waitForURL(/\/c\/(?!new)[^/?#]+/, { timeout: 60_000 });
   const id = conversationId(session.page);
@@ -3599,6 +3611,7 @@ const letibotKey = async (api: APIRequestContext) => {
 async function nativePause(s: Session, agent: string, prompt: string): Promise<string> {
   await s.page.goto(`/c/new?agent_id=${agent}`);
   await expect(s.page.getByTestId('text-input')).toBeVisible();
+  await queryApplied(s.page);
   await send(s.page, prompt);
   await s.page.waitForURL(/\/c\/(?!new)[^/?#]+/, { timeout: 60_000 });
   await expect(dock(s.page)).toBeVisible({ timeout: 60_000 });
@@ -4016,7 +4029,8 @@ for (const [width, height] of [...VIEWPORTS, ...FOLD_VIEWPORTS]) {
               allowScroll: feature.allowScroll?.(s.page),
               allowEllipsis: feature.allowEllipsis?.(s.page),
               minWidth: feature.minWidth,
-              focus: feature.focus,
+              focus:
+                typeof feature.focus === 'function' ? await feature.focus(s.page) : feature.focus,
             });
           } finally {
             await close(s);

@@ -275,7 +275,7 @@ const ROWS: Row[] = [
   {
     id: 'auth-register-login',
     anonymous: '/register',
-    surface: (p) => p.getByRole('link', { name: 'Login' }).locator('xpath=..'),
+    surface: (p) => p.getByRole('link', { name: 'Sign in' }).locator('xpath=..'),
   },
   {
     id: 'auth-forgot',

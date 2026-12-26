@@ -114,6 +114,15 @@ async function showSidebar(page: Page, target: Locator) {
   const drawer = page.getByTestId('header-open-sidebar-button');
   if (!(await target.isVisible()) && (await drawer.isVisible())) {
     await drawer.click();
+    return;
+  }
+  /* A short landscape screen starts with the panel folded behind the chat, the rail alone
+     showing: the rail's Chats opens it. */
+  const sidebar = page.getByRole('complementary', { name: 'Control Panel' });
+  const box = await sidebar.boundingBox();
+  if (box != null && box.width < 120) {
+    await sidebar.getByTestId('nav-panel-conversations').click();
+    await expect.poll(async () => (await sidebar.boundingBox())?.width ?? 0).toBeGreaterThan(120);
   }
 }
 

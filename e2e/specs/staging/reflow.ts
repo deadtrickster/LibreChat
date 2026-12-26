@@ -342,18 +342,26 @@ async function focusRingFailures(page: Page, surface: ElementHandle<El>): Promis
     return ['focus ring: the surface holds nothing the Tab key stops at'];
   }
   let reached = false;
-  for (let press = 1; press <= 3 && !reached; press++) {
+  const visited: string[] = [];
+  /* The transcript's message navigation can sit between the last message and a dock: up to four
+     stops the walk above does not count, as they are not laid out when it runs. */
+  for (let press = 1; press <= 5 && !reached; press++) {
     await page.keyboard.press('Tab');
-    reached = await page.evaluate((s: El) => {
+    const step = await page.evaluate((s: El) => {
       const el = s as HTMLElement;
-      return (
-        document.activeElement !== null &&
-        (document.activeElement === el || el.contains(document.activeElement))
-      );
+      const at = document.activeElement;
+      const name = at
+        ? `${at.tagName.toLowerCase()}${at.getAttribute('data-testid') ? `[${at.getAttribute('data-testid')}]` : ''} "${(at.getAttribute('aria-label') ?? at.textContent ?? '').trim().slice(0, 40)}"`
+        : 'nothing';
+      return { reached: at !== null && (at === el || el.contains(at)), name };
     }, surface);
+    reached = step.reached;
+    visited.push(step.name);
   }
   if (!reached) {
-    return ['focus ring: the Tab key does not reach the surface from the stop before it'];
+    return [
+      `focus ring: the Tab key does not reach the surface from the stop before it (${where}; went to ${visited.join(' > ')})`,
+    ];
   }
   // The same element read focused and unfocused: a ring is a shadow focus adds. A control that
   // transitions its shadow (the image viewer's button does) wears the unfocused one until the

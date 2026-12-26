@@ -259,6 +259,7 @@ export async function ensureSessionChat(
   try {
     await s.page.goto(`/c/new?endpoint=letibot&model=${encodeURIComponent(SEED_SEAT)}`);
     await expect(s.page.getByTestId('text-input')).toBeVisible();
+    await queryApplied(s.page);
     await send(s.page, 'e2e-mixed-turn change the port');
     await s.page.waitForURL(/\/c\/(?!new)[^/?#]+/, { timeout: 60_000 });
     chatId = conversationId(s.page);
@@ -316,6 +317,15 @@ export async function waitForAnswer(s: Session, id: string, text = '', timeout =
 }
 
 /**
+ * Waits until the new chat took the endpoint, model or agent the address asked for: the app drops
+ * those parameters from the address once applied, and a prompt sent before that goes to the
+ * default model.
+ */
+export async function queryApplied(page: Page) {
+  await expect(page).not.toHaveURL(/[?&](endpoint|model|agent_id|spec)=/, { timeout: 15_000 });
+}
+
+/**
  * Start a chat with one message, wait for its answer in the database, then open the chat fresh.
  * The live rendering of a turn is checked by 00-first-turn; other specs start past it.
  */
@@ -326,6 +336,7 @@ export async function startChat(
 ): Promise<string> {
   await s.page.goto(options.url ?? '/c/new');
   await expect(s.page.getByTestId('text-input')).toBeVisible();
+  await queryApplied(s.page);
   await send(s.page, text);
   await s.page.waitForURL(/\/c\/(?!new)[^/?#]+/, { timeout: 60_000 });
   const id = conversationId(s.page);

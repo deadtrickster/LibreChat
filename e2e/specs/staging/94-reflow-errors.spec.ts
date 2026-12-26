@@ -54,8 +54,8 @@ async function openAt(
   return { who, context, page, api, userId, errors };
 }
 
-const card = (page: Page) =>
-  page.locator('[data-testid="message-body"] [data-testid="notice"]').last();
+/** The reply's error card: the transcript's alert box, with its words and its buttons. */
+const card = (page: Page) => page.locator('[data-testid="message-body"] [role="alert"]').last();
 
 test.beforeAll(async ({ browser }) => {
   test.setTimeout(240_000);
