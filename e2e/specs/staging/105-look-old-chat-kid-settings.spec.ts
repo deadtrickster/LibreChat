@@ -76,7 +76,7 @@ for (const viewport of VIEWPORTS) {
       await group.scrollIntoViewIfNeeded();
       await shot(page, `old-chat-folded-${tag}`);
       await group.getByTestId('background-summary').click();
-      await expect(group.getByTestId('background-note')).toHaveCount(3);
+      await expect(group.getByTestId('background-note')).toHaveCount(2);
       await group.scrollIntoViewIfNeeded();
       await shot(page, `old-chat-open-${tag}`);
       await page.getByTestId('file-changes').scrollIntoViewIfNeeded();

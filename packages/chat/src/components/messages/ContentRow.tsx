@@ -210,6 +210,7 @@ export default function ContentRow({
               messageId: message.messageId,
               manualSkills: message.manualSkills,
               foldLiveActivity: !autoExpandTools,
+              wakeTurn: message.metadata?.letibotWake === true,
               conversationId: conversation?.conversationId ?? null,
               content: message.content ?? [],
             })}

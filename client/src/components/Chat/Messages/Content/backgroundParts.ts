@@ -51,9 +51,10 @@ export function partBackgroundKind(part: TMessageContentParts | undefined): Back
 /** The runs to fold, keyed by first index, over parts that are null where a group stands. */
 export function backgroundPartRuns(
   parts: readonly (TMessageContentParts | null | undefined)[],
+  wakeTurn = false,
 ): Map<number, number> {
   const kinds = parts.map((part) => (part == null ? 'other' : partBackgroundKind(part)));
-  return new Map(backgroundRuns(kinds).map((run) => [run.start, run.end]));
+  return new Map(backgroundRuns(kinds, wakeTurn).map((run) => [run.start, run.end]));
 }
 
 export function backgroundItems(

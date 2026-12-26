@@ -411,6 +411,8 @@ type ContentPartsProps = {
    */
   authorHeader?: ReactNode;
   conversationId?: string | null;
+  /** A letibot wake turn: the session answered a delivery, so the whole reply may fold. */
+  wakeTurn?: boolean;
   attachments?: TAttachment[];
   searchResults?: { [key: string]: SearchResultData };
   isCreatedByUser: boolean;
@@ -490,6 +492,7 @@ const ContentPartsBody = memo(function ContentPartsBody({
   showThinking,
   isLatestMessage,
   createdAt,
+  wakeTurn,
   foldLiveActivity = true,
   nestedActivityPhase = false,
   continuation = false,
@@ -983,10 +986,10 @@ const ContentPartsBody = memo(function ContentPartsBody({
         lastProseIndex = Math.max(lastProseIndex, group.part.idx);
       }
     }
-    /* Runs of background turns (harness notes and the no-op answers to them) fold into one
-       line; a tool group or a real reply ends a run. */
+    /* Runs of harness notes fold into one line; the model's words or a tool group end a run,
+       except in a wake turn, which folds whole. */
     const singles = groups.map((group) => (group.type === 'single' ? group.part.part : null));
-    const runAt = backgroundPartRuns(singles);
+    const runAt = backgroundPartRuns(singles, wakeTurn === true);
     let skipTo = -1;
     /* The parts sit in a flex column, where margins add up; a note line after a note line or a
        folded run takes back what a block of text would have collapsed, as the TUI's lines sit. */

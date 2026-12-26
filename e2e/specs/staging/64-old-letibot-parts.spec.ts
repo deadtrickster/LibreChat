@@ -90,7 +90,7 @@ test('an old letibot chat reads as parts: cards, a notice, the file list and a s
   }
 });
 
-test('an old chat with notes stored as prose reads them as labelled notice parts, folded', async ({
+test('an old chat with notes stored as prose reads them as labelled notice parts', async ({
   browser,
 }) => {
   await primeOldLetibotMedia();
@@ -133,13 +133,13 @@ test('an old chat with notes stored as prose reads them as labelled notice parts
     const page = s.page;
     const group = page.getByTestId('background-group');
     await expect(group).toHaveCount(1);
-    await expect(group.getByTestId('background-summary')).toContainText(
-      '1 restart · 1 room · 1 monitor',
-    );
-    await expect(page.getByText('Standing by.')).toHaveCount(0);
+    await expect(group.getByTestId('background-summary')).toContainText('1 restart · 1 room');
+    // The model's answers are its words, never folded in with the notes.
+    await expect(page.getByText('Standing by.')).toHaveCount(1);
+    await expect(page.getByText('Nothing pending.')).toHaveCount(1);
     await group.getByTestId('background-summary').click();
-    await expect(group.getByTestId('background-note')).toHaveCount(3);
-    await expect(group.getByTestId('background-reply')).toHaveCount(2);
+    await expect(group.getByTestId('background-note')).toHaveCount(2);
+    await expect(group.getByTestId('background-reply')).toHaveCount(0);
     await expect(group.locator('[data-note="true"][data-kind="room"]')).toBeVisible();
     await expect(page.getByTestId('file-changes')).toBeVisible();
     await expect(page.getByTestId('card')).toHaveCount(1);

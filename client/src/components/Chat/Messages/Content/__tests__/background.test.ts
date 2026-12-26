@@ -1,26 +1,37 @@
 import type { BackgroundNote } from '../background';
-import { backgroundRows, backgroundRuns, isNoopReply, noteCounts, textKind } from '../background';
+import { backgroundRows, backgroundRuns, noteCounts, textKind } from '../background';
 
 describe('background runs', () => {
-  test('no-op answers are short filler, anything else is a reply', () => {
-    expect(isNoopReply('Nothing pending.')).toBe(true);
-    expect(isNoopReply('Standing by.')).toBe(true);
-    expect(isNoopReply('Nothing pending on my side.')).toBe(true);
-    expect(isNoopReply('Merged stack 9 and pushed it.')).toBe(false);
-    expect(isNoopReply('Standing by.\n\nAlso, I fixed the test.')).toBe(false);
+  test('text is the model reply whatever it says; only an empty part is blank', () => {
+    expect(textKind('Nothing pending.')).toBe('reply');
+    expect(textKind('Standing by.')).toBe('reply');
+    expect(textKind('Merged stack 9 and pushed it.')).toBe('reply');
     expect(textKind('  \n')).toBe('blank');
   });
 
-  test('a run opens on a note and takes notes, no-ops and blanks', () => {
-    expect(
-      backgroundRuns(['note', 'blank', 'note', 'reply', 'note', 'reply', 'other', 'note']),
-    ).toEqual([{ start: 0, end: 5 }]);
+  test('a run is notes and blanks; a reply ends it and is never folded', () => {
+    expect(backgroundRuns(['note', 'blank', 'note', 'reply', 'note', 'note', 'other'])).toEqual([
+      { start: 0, end: 2 },
+      { start: 4, end: 5 },
+    ]);
+    expect(backgroundRuns(['note', 'reply', 'note', 'reply'])).toEqual([]);
   });
 
   test('a lone note is not folded, and a reply before any note is left alone', () => {
     expect(backgroundRuns(['reply', 'note', 'other'])).toEqual([]);
     expect(backgroundRuns(['note', 'blank'])).toEqual([]);
-    expect(backgroundRuns(['note', 'reply'])).toEqual([{ start: 0, end: 1 }]);
+    expect(backgroundRuns(['note', 'reply'])).toEqual([]);
+  });
+
+  test('a wake turn folds whole, replies and notes, unless it holds anything else', () => {
+    expect(backgroundRuns(['note', 'reply', 'note', 'blank'], true)).toEqual([
+      { start: 0, end: 2 },
+    ]);
+    expect(backgroundRuns(['note', 'reply', 'other', 'note', 'note'], true)).toEqual([
+      { start: 3, end: 4 },
+    ]);
+    expect(backgroundRuns(['reply'], true)).toEqual([]);
+    expect(backgroundRuns(['reply', 'reply'], true)).toEqual([]);
   });
 
   test('identical consecutive notes are one row with a count; counts by kind and daemon tag', () => {
