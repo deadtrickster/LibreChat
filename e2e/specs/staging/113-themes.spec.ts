@@ -290,10 +290,13 @@ test.describe('look shots', () => {
           test.setTimeout(150_000);
           const mock = await pwRequest.newContext({ baseURL: MOCK });
           await seedCard(mock);
+          /* Picked before sign-in, so the first page after login is already the look. A reload
+             right after login can race the app's own token refresh. */
+          const before = await apiAs('alex');
+          await setLook(before.api, look);
+          await before.api.dispose();
           const s = await signIn(browser, 'alex', width, height, mode);
           try {
-            await setLook(s.api, look);
-            await s.page.reload();
             await expect.poll(() => dataTheme(s.page)).toBe(`letichat-${look}`);
             const phone = width < 768;
 
