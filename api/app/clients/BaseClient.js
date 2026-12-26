@@ -1268,8 +1268,9 @@ class BaseClient {
   async loadHistory(conversationId, parentMessageId = null, reusedUserMessage) {
     logger.debug('[BaseClient] Loading history:', { conversationId, parentMessageId });
 
-    /** No message has the root sentinel as its id, so the chain walk from it is empty. */
-    if (parentMessageId === Constants.NO_PARENT) {
+    /** No message has the root sentinel as its id, so the chain walk from it is empty; a reused
+     *  root row is still read for its timestamp. */
+    if (parentMessageId === Constants.NO_PARENT && reusedUserMessage == null) {
       return [];
     }
 

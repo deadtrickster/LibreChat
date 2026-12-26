@@ -2759,6 +2759,7 @@ export function createConversationMethods(
     }
     const appended = await Message.find({ _id: { $in: appendMessageIds } })
       .select('isCreatedByUser text content files')
+      .session(deps?.saveSession ?? null)
       .lean<Array<Pick<IMessage, 'isCreatedByUser' | 'text' | 'content' | 'files'>>>();
     return appended.reduce<AppendedImportanceIncrements>(
       (increments, message) => ({

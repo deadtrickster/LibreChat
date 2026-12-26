@@ -3065,7 +3065,11 @@ export async function initializeAgent(
       contributeContext(agent, ContextPartKeys.artifacts, artifactsPromptResult);
     }
   }
-  appendAdditionalInstructions(agent, proposalGuidance(isInitialAgent));
+  /* Proposal fences are drawn by the chat; an API run (no request) gets none. */
+  const proposalText = proposalGuidance(isInitialAgent && params.req != null);
+  if (proposalText) {
+    contributeContext(agent, ContextPartKeys.proposals, proposalText);
+  }
 
   let skillCount = 0;
   /**

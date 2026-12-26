@@ -7,6 +7,14 @@ const { generationJobManager, resetCheckpointRows } = require(MOCKS);
 
 const priorRetention = process.env.TRASH_RETENTION_DAYS;
 
+jest.mock('~/server/services/Integrations', () => ({ service: null }));
+jest.mock('../imports', () => ({
+  status: jest.fn(),
+  upload: jest.fn(),
+  inspect: jest.fn(),
+  update: jest.fn(),
+}));
+jest.mock('~/server/services/Endpoints/agents/titles', () => require('~/test/helpers/titleTasks'));
 jest.mock('@librechat/agents', () => require(MOCKS).agents());
 jest.mock('@librechat/api', () =>
   require(MOCKS).api({

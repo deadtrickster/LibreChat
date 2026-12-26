@@ -3851,7 +3851,8 @@ export async function createRun({
   hitlCapable = false,
   approvalCard = false,
   pauseGap,
-  askUserQuestionDefaultOn = true,
+  /* Chat passes it per turn; API and remote runs offer only a declared ask tool. */
+  askUserQuestionDefaultOn = false,
   resolvedToolApprovalHooks,
   skillLearning,
   toolApprovalStorage,

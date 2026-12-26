@@ -243,7 +243,11 @@ describe('a custom endpoint', () => {
     });
     await expect(
       generateAgentTitle(
-        { logger: { ...logger, debug: jest.fn(), error } as never, env: {} },
+        {
+          logger: { ...logger, debug: jest.fn(), error } as never,
+          env: {},
+          firstPromptFallback: false,
+        },
         { user: { id: 'user-1' }, body: {}, config } as never,
         { text: 'hi', client: { titleConvo } as never },
       ),

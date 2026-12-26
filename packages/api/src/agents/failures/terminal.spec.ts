@@ -498,13 +498,14 @@ describe('terminal agent-run error logging', () => {
     [
       'a runtime fault with a status',
       Object.assign(parserFault(), { status: 500 }),
-      { status: 500 },
+      /* The fork names why the provider failed, for the plain-words error card. */
+      { status: 500, reason: 'provider_down' },
     ],
     ['a bare terminated TypeError', new TypeError('terminated'), {}],
     [
       'a connect failure coded in its cause',
       new TypeError('connect failed', { cause: { code: 'ECONNREFUSED' } }),
-      {},
+      { reason: 'unreachable' },
     ],
     [
       'an AWS SDK rejection without a status',

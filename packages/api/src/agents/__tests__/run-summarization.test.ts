@@ -8368,6 +8368,8 @@ describe('ask_user_question run wiring', () => {
       appConfig: plainAppConfig,
       streaming: true,
       streamUsage: true,
+      /* What the chat passes for a person's own turn. */
+      askUserQuestionDefaultOn: true,
       ...extra,
     });
     const createMock = Run.create as jest.Mock;

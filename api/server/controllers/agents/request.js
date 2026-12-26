@@ -122,6 +122,7 @@ const {
   createFixedOccurrenceWriter,
   toEphemeralRun,
   isTriggered,
+  readScheduled,
   readTurnKind,
   isManualFire,
   readEventBinding,
@@ -2437,12 +2438,10 @@ async function continueRequest({
     ].filter(Boolean);
     /* Ask is offered by default only on a person's own turn: a scheduled fire or an agent
      * trigger has nobody to answer, so there only an agent that declares ask may pause. */
-    const askDefaultOn = scheduleId == null && req._isAgentTrigger !== true;
+    const askDefaultOn = scheduleId == null && !isTriggered(req) && readScheduled(req) !== true;
     const eventActorMayPause =
       canEventActorPause(req, eventActorAgents) ||
-      (askDefaultOn &&
-        !isAskUserQuestionAdminDisabled(req.config) &&
-        eventActorAgents.length > 0);
+      (askDefaultOn && !isAskUserQuestionAdminDisabled(req.config) && eventActorAgents.length > 0);
     const turnExecutionPlan = resolveAgentTurnExecutionPlan({
       conversationId,
       parentMessageId,

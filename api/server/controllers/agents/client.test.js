@@ -3944,6 +3944,8 @@ describe('AgentClient - startup telemetry', () => {
           config: {
             endpoints: { [EModelEndpoint.agents]: {} },
             messageFilter: { pii: { enabled: true } },
+            /* The fork offers ask by default, which checkpoints the run; not what these cover. */
+            filteredTools: ['ask_user_question'],
           },
           ...asTurn({ streamId: 'conversation-output-budget' }),
         },
@@ -4037,7 +4039,11 @@ describe('AgentClient - startup telemetry', () => {
         req: {
           user: { id: 'user-123' },
           body: {},
-          config: { endpoints: { [EModelEndpoint.agents]: {} } },
+          /* The fork offers ask by default, which checkpoints the run; not what this covers. */
+          config: {
+            endpoints: { [EModelEndpoint.agents]: {} },
+            filteredTools: ['ask_user_question'],
+          },
           ...asTurn({ streamId: 'conversation-tool-truncated' }),
         },
         res: {},
@@ -8129,6 +8135,14 @@ describe('AgentClient - titleConvo', () => {
         const { messages, summary } = formatAgentMessages(prompt);
         expect(summary?.text).toBe(compacted ? 'Earlier context.' : undefined);
 
+        /* The fork names each attached image for tools ahead of the text; provenance is the rest. */
+        const withoutImageRefs = (label) =>
+          label?.startsWith('Attached image(s).')
+            ? label
+                .split('\n')
+                .filter((line, index) => index > 0 && !line.startsWith('- '))
+                .join('\n')
+            : label;
         const fetch = jest.fn(async (url, init) => {
           expect(new URL(url).pathname).toBe('/v1/responses');
           const { input } = JSON.parse(init.body);
@@ -8141,7 +8155,7 @@ describe('AgentClient - titleConvo', () => {
               .filter(({ type }) => type === 'input_image')
               .map(({ image_url }) => ({
                 id: new URL(image_url).pathname.slice(1, -4),
-                text: labels[0],
+                text: withoutImageRefs(labels[0]),
               }));
           });
           expect(placement).toEqual(
@@ -14404,6 +14418,8 @@ describe('background priority marking', () => {
       endpoints: {
         all: { titleConvo: true, titleEndpoint: customEndpoint.name, titleModel: 'qwen-title' },
         custom: [customEndpoint],
+        /* A self-hosted endpoint is a private address, allowed by name and port. */
+        allowedAddresses: ['10.0.0.7:8080'],
       },
     };
   }

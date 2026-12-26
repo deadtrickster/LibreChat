@@ -709,7 +709,6 @@ describe('validateImageRequest middleware', () => {
         ...(id === ownerId ? { avatar: null } : {}),
       }));
       getAgent.mockResolvedValue(null);
-      getAssistant.mockResolvedValue(null);
       Collab.sharedFileAccess.mockResolvedValue(null);
     });
 

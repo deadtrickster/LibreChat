@@ -1316,7 +1316,10 @@ describe('initializeCustom – background priority flag', () => {
   });
 
   it('passes background: true to the OpenAI client config for a background call', async () => {
-    const params = { ...createParams({ baseURL: 'http://10.0.0.7:8090/v1' }), background: true };
+    const params = {
+      ...createParams({ baseURL: 'https://gateway.example.com/v1' }),
+      background: true,
+    };
 
     await initializeCustom(params);
 
@@ -1324,7 +1327,7 @@ describe('initializeCustom – background priority flag', () => {
   });
 
   it('leaves an interactive call unmarked', async () => {
-    const params = createParams({ baseURL: 'http://10.0.0.7:8090/v1' });
+    const params = createParams({ baseURL: 'https://gateway.example.com/v1' });
 
     await initializeCustom(params);
 
@@ -1339,7 +1342,7 @@ describe('initializeCustom – the fences a letibot completion asks for', () => 
 
   it('asks for the fences this fork reads on an endpoint named letibot', async () => {
     const params = createParams({
-      baseURL: 'http://mock:8000/head/v1',
+      baseURL: 'https://head.example.com/v1',
       endpointConfig: { name: 'letibot', addParams: { temperature: 0.2 } },
     });
 
@@ -1353,7 +1356,7 @@ describe('initializeCustom – the fences a letibot completion asks for', () => 
 
   it('asks for them on a paired endpoint too, whatever it is named', async () => {
     const params = createParams({
-      baseURL: 'http://mock:8000/head/v1',
+      baseURL: 'https://head.example.com/v1',
       endpointConfig: { name: 'head', letibotPairing: true },
     });
 

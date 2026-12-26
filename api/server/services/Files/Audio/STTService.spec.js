@@ -733,6 +733,7 @@ describe('STT OpenAI-compatible request', () => {
       Buffer.from('audio'),
       {},
       '',
+      undefined,
       'Darwin, Дарвин, Vega, Вега, Bot, Бот',
     );
     expect(data.prompt).toBe('Vega. Darwin, Дарвин, Vega, Вега, Bot, Бот');
@@ -745,6 +746,7 @@ describe('STT OpenAI-compatible request', () => {
       Buffer.from('audio'),
       {},
       '',
+      undefined,
       'Bot, Бот',
     );
     expect(data.prompt).toBe('Bot, Бот');

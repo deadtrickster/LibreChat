@@ -445,6 +445,8 @@ export interface IConversation extends Document {
   collabOwner?: string;
   /** Shared chat setting: who the AI answers (`mentions` or `always`). */
   collabReplies?: 'mentions' | 'always';
+  /** The letibot session this chat follows after auto-title renamed its model id. */
+  letibotSessionId?: string;
   /** Members ever admitted to a shared conversation, on the owner's document. */
   collabAuthors?: string[];
   /** Number of user messages in the conversation, kept up to date on message save. */

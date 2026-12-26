@@ -882,35 +882,33 @@ describe('validateAgentModel', () => {
   });
 
   it('reloads the endpoint catalog once on a miss and accepts a model listed upstream now', async () => {
+    const reportViolation = jest.fn().mockResolvedValue(undefined);
     const getEndpointModels = jest
       .fn()
       .mockResolvedValueOnce({ Custom: ['session-old@box-a'] })
       .mockResolvedValueOnce({ Custom: ['session-new@box-a'] });
 
     const result = await validateAgentModel({
-      req: request,
-      res: response,
       agent: { provider: 'Custom', model: 'session-new@box-a' } as Agent,
       getEndpointModels,
-      logViolation,
+      reportViolation,
     });
 
     expect(result).toEqual({ isValid: true });
     expect(getEndpointModels).toHaveBeenCalledTimes(2);
     expect(getEndpointModels).toHaveBeenNthCalledWith(1, 'Custom');
     expect(getEndpointModels).toHaveBeenNthCalledWith(2, 'Custom', { refresh: true });
-    expect(logViolation).not.toHaveBeenCalled();
+    expect(reportViolation).not.toHaveBeenCalled();
   });
 
   it('refreshes only once and rejects a model the reloaded catalog still lacks', async () => {
+    const reportViolation = jest.fn().mockResolvedValue(undefined);
     const getEndpointModels = jest.fn(async () => ({ Custom: ['session-old@box-a'] }));
 
     const result = await validateAgentModel({
-      req: request,
-      res: response,
       agent: { provider: 'Custom', model: 'session-gone@box-a' } as Agent,
       getEndpointModels,
-      logViolation,
+      reportViolation,
     });
 
     expect(result).toEqual({
@@ -920,7 +918,7 @@ describe('validateAgentModel', () => {
       },
     });
     expect(getEndpointModels).toHaveBeenCalledTimes(2);
-    expect(logViolation).toHaveBeenCalledTimes(1);
+    expect(reportViolation).toHaveBeenCalledTimes(1);
   });
 
   it('propagates a failure to load models instead of treating it as an empty catalog', async () => {

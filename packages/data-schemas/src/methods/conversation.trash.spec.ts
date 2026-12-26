@@ -193,7 +193,7 @@ describe('shared links to trashed chats', () => {
     expect(await shares.findActiveSharedLink(shareId)).toBeNull();
     expect(await shares.getSharedMessages(shareId)).toBeNull();
     const file = await shares.getSharedLinkFile(shareId, 'any');
-    expect(file).toEqual({ file: null, hasSnapshots: true, optedOut: false });
+    expect(file).toEqual({ file: null, hasSnapshots: true, optedOut: false, owner: null });
 
     await methods.restoreConvos(user, [conversationId]);
     expect(await shares.findActiveSharedLink(shareId)).not.toBeNull();
