@@ -1,0 +1,4 @@
+{
+  "choices": ["auto", "default", "bananas", "dinos", "race-cars"],
+  "kidDefault": "bananas"
+}

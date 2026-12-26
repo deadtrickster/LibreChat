@@ -207,6 +207,11 @@ const userSchema: Schema<IUser> = new Schema<IUser>(
             message: 'quietChatArchiveDays must be an integer between 0 and 365',
           },
         },
+        /** letichat look; the list is api/server/routes/letichat/themeIds.json without `auto`. */
+        theme: {
+          type: String,
+          enum: ['default', 'bananas', 'dinos', 'race-cars', null],
+        },
       },
       default: {},
     },

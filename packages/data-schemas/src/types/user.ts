@@ -81,6 +81,8 @@ export interface IUser extends Document {
     statefulCodeEnvironment?: StatefulCodeEnvironment;
     /** Archive single-question chats untouched for this many days; 0 or absent never. */
     quietChatArchiveDays?: number;
+    /** letichat look id; absent or null follows the role default. */
+    theme?: string | null;
   };
   favorites?: TUserFavorite[];
   /** Display order for the sidebar's Pinned section: favorite and pinned-chat
