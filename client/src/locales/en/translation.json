@@ -2394,6 +2394,7 @@
   "com_ui_image_edit_crop": "Crop",
   "com_ui_image_edit_crop_hint": "Drag a box to keep",
   "com_ui_image_edit_discard": "Discard",
+  "com_ui_image_edit_discard_draft_info": "What this tool has not applied yet will be lost.",
   "com_ui_image_edit_discard_info": "The changes since the last save will be lost.",
   "com_ui_image_edit_discard_keep": "Keep editing",
   "com_ui_image_edit_discard_title": "Discard your edits?",

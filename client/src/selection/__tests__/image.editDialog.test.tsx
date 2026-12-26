@@ -182,3 +182,29 @@ test('Escape or Close with unsaved edits asks first; Keep editing stays, Discard
   fireEvent.click(screen.getByTestId('image-edit-discard-confirm'));
   expect(onClose).toHaveBeenCalledTimes(1);
 });
+
+test('another tool with an unapplied adjust asks first; Discard switches, Keep editing stays', () => {
+  const { onClose } = setup();
+  fireEvent.click(screen.getByTestId('image-edit-tool-adjust'));
+  fireEvent.change(screen.getByTestId('image-edit-brightness'), { target: { value: '40' } });
+  fireEvent.click(screen.getByTestId('image-edit-tool-pen'));
+  expect(screen.getByTestId('image-edit-discard')).toHaveTextContent(
+    'com_ui_image_edit_discard_draft_info',
+  );
+  fireEvent.click(screen.getByTestId('image-edit-discard-keep'));
+  expect(screen.getByTestId('image-edit-tool-adjust')).toHaveAttribute('aria-pressed', 'true');
+  expect(screen.getByTestId('image-edit-brightness')).toHaveValue('40');
+  fireEvent.click(screen.getByTestId('image-edit-tool-pen'));
+  fireEvent.click(screen.getByTestId('image-edit-discard-confirm'));
+  expect(screen.getByTestId('image-edit-tool-pen')).toHaveAttribute('aria-pressed', 'true');
+  expect(screen.queryByTestId('image-edit-discard')).toBeNull();
+  expect(onClose).not.toHaveBeenCalled();
+});
+
+test('a tool switch with nothing pending does not ask', () => {
+  setup();
+  fireEvent.click(screen.getByTestId('image-edit-tool-adjust'));
+  fireEvent.click(screen.getByTestId('image-edit-tool-pen'));
+  expect(screen.queryByTestId('image-edit-discard')).toBeNull();
+  expect(screen.getByTestId('image-edit-tool-pen')).toHaveAttribute('aria-pressed', 'true');
+});

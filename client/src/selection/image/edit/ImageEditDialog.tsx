@@ -259,15 +259,18 @@ function ImageEditDialog({
     }
   }, [rendered]);
 
-  /* Work that Close would lose: applied ops, or an adjust, recolour, crop or text not yet applied. */
-  const unsaved =
-    ops.length > 0 ||
+  /* An adjust, recolour, crop or text not yet applied: another tool drops it. */
+  const draft =
     adjustDraft.brightness !== 0 ||
     adjustDraft.contrast !== 0 ||
     recolouring != null ||
     cropBox != null ||
     textDraft.value.trim() !== '';
+  /* Work that Close would lose: applied ops, or a draft. */
+  const unsaved = ops.length > 0 || draft;
   const [confirming, setConfirming] = useState(false);
+  /* Set while the question is about switching to this tool rather than closing. */
+  const [pendingTool, setPendingTool] = useState<EditTool | null>(null);
   const keepRef = useRef<HTMLButtonElement>(null);
   const requestClose = useCallback(() => {
     if (unsaved && !saving) {
@@ -278,7 +281,11 @@ function ImageEditDialog({
   }, [unsaved, saving, onClose]);
   /* Escape answers the question first (keep editing), then asks it. */
   const escapeRef = useRef(requestClose);
-  escapeRef.current = confirming ? () => setConfirming(false) : requestClose;
+  const keepEditing = () => {
+    setConfirming(false);
+    setPendingTool(null);
+  };
+  escapeRef.current = confirming ? keepEditing : requestClose;
   useEffect(() => {
     if (confirming) {
       keepRef.current?.focus();
@@ -329,12 +336,21 @@ function ImageEditDialog({
     }
   };
 
-  const pickTool = (next: EditTool) => {
+  const switchTool = (next: EditTool) => {
     setTool(next);
     setCropBox(null);
     setRecolouring(null);
     setAdjustDraft({ brightness: 0, contrast: 0 });
     setTextDraft((d) => ({ ...d, at: null }));
+  };
+  /* Another tool drops the current one's unapplied draft, so it asks first, as Close does. */
+  const pickTool = (next: EditTool) => {
+    if (next !== tool && draft && !saving) {
+      setPendingTool(next);
+      setConfirming(true);
+      return;
+    }
+    switchTool(next);
   };
 
   const wandAt = useCallback(
@@ -1139,7 +1155,11 @@ function ImageEditDialog({
               {localize('com_ui_image_edit_discard_title')}
             </p>
             <p className="text-text-secondary mt-1 text-sm">
-              {localize('com_ui_image_edit_discard_info')}
+              {localize(
+                pendingTool != null
+                  ? 'com_ui_image_edit_discard_draft_info'
+                  : 'com_ui_image_edit_discard_info',
+              )}
             </p>
             <div className="mt-4 flex flex-wrap justify-end gap-2">
               <button
@@ -1147,7 +1167,7 @@ function ImageEditDialog({
                 type="button"
                 className={cn(button, 'min-h-10')}
                 data-testid="image-edit-discard-keep"
-                onClick={() => setConfirming(false)}
+                onClick={keepEditing}
               >
                 {localize('com_ui_image_edit_discard_keep')}
               </button>
@@ -1158,7 +1178,14 @@ function ImageEditDialog({
                   'bg-surface-destructive hover:bg-surface-destructive-hover min-h-10 border-transparent text-white',
                 )}
                 data-testid="image-edit-discard-confirm"
-                onClick={onClose}
+                onClick={() => {
+                  if (pendingTool == null) {
+                    onClose();
+                    return;
+                  }
+                  switchTool(pendingTool);
+                  keepEditing();
+                }}
               >
                 {localize('com_ui_image_edit_discard')}
               </button>
