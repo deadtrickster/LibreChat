@@ -53,11 +53,17 @@ describe('settings registry', () => {
       'archiveAllChats',
       'clearChats',
       'referenceSavedMemories',
+      'atCommand',
+      'slashCommand',
+      'duringRunDefaultAction',
+      'toolDetailDefault',
+      'steadyStreaming',
+      'modularChat',
       'revokeKeys',
       'twoFactor',
       'deleteAccount',
     ];
-    const admin = { ...settingsContext, hasMemoryOptOut: true };
+    const admin = { ...settingsContext, hasMemoryOptOut: true, hasPrompts: true };
     const kid = { ...admin, can: () => false };
     for (const id of gated) {
       const entry = registry.find((e) => e.id === id);

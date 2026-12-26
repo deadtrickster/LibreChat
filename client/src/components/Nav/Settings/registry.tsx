@@ -82,6 +82,8 @@ import store from '~/store';
 const { GENERAL, CHAT, SPEECH, DATA, ACCOUNT, ABOUT } = SettingsTabValues;
 
 export const registry: SettingEntry[] = [
+  /* Chat tab: a role without technical details keeps sending, drafts, uploads, reading and
+     scrolling; the run, streaming, command and model-switching knobs are the operator's. */
   // General · Appearance
   {
     id: 'theme',
@@ -341,6 +343,7 @@ export const registry: SettingEntry[] = [
   },
   {
     id: 'duringRunDefaultAction',
+    capability: RoleCapability.technicalDetails,
     tab: CHAT,
     section: 'sending',
     labelKey: 'com_nav_during_run_action',
@@ -382,6 +385,7 @@ export const registry: SettingEntry[] = [
   },
   {
     id: 'saveBadgesState',
+    capability: RoleCapability.technicalDetails,
     tab: CHAT,
     section: 'sending',
     labelKey: 'com_nav_save_badges_state',
@@ -395,6 +399,7 @@ export const registry: SettingEntry[] = [
   // Chat · Commands
   {
     id: 'atCommand',
+    capability: RoleCapability.technicalDetails,
     tab: CHAT,
     section: 'commands',
     labelKey: 'com_nav_at_command_description',
@@ -406,6 +411,7 @@ export const registry: SettingEntry[] = [
   },
   {
     id: 'plusCommand',
+    capability: RoleCapability.technicalDetails,
     tab: CHAT,
     section: 'commands',
     labelKey: 'com_nav_plus_command_description',
@@ -418,6 +424,7 @@ export const registry: SettingEntry[] = [
   },
   {
     id: 'slashCommand',
+    capability: RoleCapability.prompts,
     tab: CHAT,
     section: 'commands',
     labelKey: 'com_nav_slash_command_description',
@@ -463,6 +470,7 @@ export const registry: SettingEntry[] = [
   },
   {
     id: 'latexParsing',
+    capability: RoleCapability.technicalDetails,
     tab: CHAT,
     section: 'messages',
     labelKey: 'com_nav_latex_parsing',
@@ -475,6 +483,7 @@ export const registry: SettingEntry[] = [
   },
   {
     id: 'showThinking',
+    capability: RoleCapability.technicalDetails,
     tab: CHAT,
     section: 'messages',
     labelKey: 'com_nav_show_thinking',
@@ -486,6 +495,7 @@ export const registry: SettingEntry[] = [
   },
   {
     id: 'smoothStreaming',
+    capability: RoleCapability.technicalDetails,
     tab: CHAT,
     section: 'messages',
     labelKey: 'com_nav_smooth_streaming',
@@ -499,6 +509,7 @@ export const registry: SettingEntry[] = [
   },
   {
     id: 'steadyStreaming',
+    capability: RoleCapability.technicalDetails,
     tab: CHAT,
     section: 'messages',
     labelKey: 'com_nav_steady_streaming',
@@ -525,6 +536,7 @@ export const registry: SettingEntry[] = [
   },
   {
     id: 'toolDetailDefault',
+    capability: RoleCapability.technicalDetails,
     tab: CHAT,
     section: 'messages',
     labelKey: 'com_nav_tool_detail_default',
@@ -533,6 +545,7 @@ export const registry: SettingEntry[] = [
   },
   {
     id: 'autoExpandTools',
+    capability: RoleCapability.technicalDetails,
     tab: CHAT,
     section: 'messages',
     labelKey: 'com_nav_auto_expand_tools',
@@ -567,6 +580,7 @@ export const registry: SettingEntry[] = [
   },
   {
     id: 'modularChat',
+    capability: RoleCapability.technicalDetails,
     tab: CHAT,
     section: 'conversations',
     labelKey: 'com_nav_modular_chat',
@@ -590,6 +604,7 @@ export const registry: SettingEntry[] = [
   },
   {
     id: 'forkSettings',
+    capability: RoleCapability.technicalDetails,
     tab: CHAT,
     section: 'conversations',
     labelKey: 'com_ui_fork_default',
@@ -598,6 +613,7 @@ export const registry: SettingEntry[] = [
   },
   {
     id: 'chatsPageSize',
+    capability: RoleCapability.technicalDetails,
     tab: CHAT,
     section: 'conversations',
     labelKey: 'com_nav_chats_per_page',
@@ -606,6 +622,7 @@ export const registry: SettingEntry[] = [
   },
   {
     id: 'quietChatArchiveDays',
+    capability: RoleCapability.technicalDetails,
     tab: CHAT,
     section: 'conversations',
     labelKey: 'com_nav_quiet_chat_archive',
@@ -615,6 +632,7 @@ export const registry: SettingEntry[] = [
   // Chat · Prompts
   {
     id: 'advancedPrompts',
+    capability: RoleCapability.prompts,
     tab: CHAT,
     section: 'prompts',
     labelKey: 'com_nav_advanced_prompts',
@@ -623,6 +641,7 @@ export const registry: SettingEntry[] = [
   },
   {
     id: 'alwaysMakeProd',
+    capability: RoleCapability.prompts,
     tab: CHAT,
     section: 'prompts',
     labelKey: 'com_nav_always_make_prod',
@@ -634,6 +653,7 @@ export const registry: SettingEntry[] = [
   },
   {
     id: 'autoSendPrompts',
+    capability: RoleCapability.prompts,
     tab: CHAT,
     section: 'prompts',
     labelKey: 'com_nav_auto_send_prompts',

@@ -194,6 +194,7 @@ test.describe('the page, by role', () => {
         ['account', ['Delete account', 'Two-Factor']],
         ['about', ['Commit', 'Branch', 'Copy diagnostics']],
         ['general', ['letibot cards', 'letibot signals']],
+        ['chat', ['Toggle command', 'While generating', 'Tool detail', 'Steady streaming']],
       ] as const) {
         await page.goto(`/c/new?settings=${tab}`);
         const dialog = page.getByTestId('settings-dialog');
