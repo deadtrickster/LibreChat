@@ -81,6 +81,8 @@ export default function AgentMarketplaceButton({
     className: cn(
       'shrink-0',
       isRow ? 'w-full justify-start' : 'select-none [-webkit-touch-callout:none]',
+      /** The rail's sizes, the same as the sidebar's own rail buttons. */
+      layout === 'icon' && (labelled ? 'min-h-12 w-16' : 'size-9 pointer-coarse:size-10'),
     ),
   } as const;
 

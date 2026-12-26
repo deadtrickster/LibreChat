@@ -434,10 +434,10 @@ const buttonVariantRecipe = cva(
         /** A compact labeled navigation row, with room for translated names to wrap. */
         'nav-row':
           'h-auto min-h-theme-button justify-start gap-3 whitespace-normal px-2 py-2 text-start font-normal',
-        /** The sidebar rail's icon square; 40px where the pointer is a finger. */
-        rail: 'size-9 rounded-lg pointer-coarse:size-10',
-        /** The sidebar rail's entry with its word under the icon. */
-        'rail-labelled': 'h-auto min-h-12 w-16 flex-col gap-0.5 rounded-lg px-1 py-1.5',
+        /** The sidebar rail's icon square; the rail sets its size. */
+        rail: 'rounded-lg',
+        /** The sidebar rail's entry with its word under the icon; the rail sets its size. */
+        'rail-labelled': 'h-auto flex-col gap-0.5 rounded-lg px-1 py-1.5',
         /** The padding of a tile that reserves a corner for an overflow menu. */
         tile: 'h-auto gap-0 p-4 pe-12',
         /** Content stacked in rows inside the button, as a card's figure, bar and caption. */

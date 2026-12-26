@@ -37,7 +37,7 @@ const AccountSettings = lazyWithRecovery(() => import('~/components/Nav/AccountS
 /** The icon rail's button: a 40px target on a touch screen, or a word under the icon. */
 const railButton = (wordsUnder: boolean) =>
   wordsUnder
-    ? 'shrink-0 select-none [-webkit-touch-callout:none]'
+    ? 'min-h-12 w-16 shrink-0 select-none [-webkit-touch-callout:none]'
     : 'h-9 w-9 shrink-0 select-none [-webkit-touch-callout:none] pointer-coarse:size-10';
 
 /** Whether a scroller holds more below what it shows, read on scroll and on any resize. */
