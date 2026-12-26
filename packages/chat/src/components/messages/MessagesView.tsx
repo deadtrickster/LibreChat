@@ -267,7 +267,7 @@ export default function MessagesView({
           <div
             ref={contentRef}
             /* `transcript-top`: under the header, and under the card island's band when shown. */
-            className="transcript-top flex flex-col pb-9 md:@max-[65.5rem]:pe-[4.75rem]"
+            className="transcript-top flex flex-col pb-2 md:@max-[65.5rem]:pe-[4.75rem]"
           >
             {messagesTree === null || messagesTree?.length === 0 ? (
               <div
