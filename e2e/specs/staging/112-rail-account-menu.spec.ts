@@ -73,14 +73,14 @@ for (const who of ['alex', 'kid'] as const) {
       const menu = await page
         .locator('[data-testid^="nav-menu-panel-"]')
         .evaluateAll((all) => all.map((el) => el.getAttribute('data-testid') ?? ''));
+      // A link mounts once its config query answers; the menu, opened later, may list it first.
+      const wanted = menu.map((item) => item.replace('nav-menu-', 'nav-'));
+      await expect.poll(() => panelIds(page)).toEqual(expect.arrayContaining(wanted));
       if (REPORT !== '') {
         fs.writeFileSync(
           path.join(REPORT, `panels-${who}.json`),
-          JSON.stringify({ ids, rail, menu }, null, 2),
+          JSON.stringify({ ids: await panelIds(page), first: ids, rail, menu }, null, 2),
         );
-      }
-      for (const item of menu) {
-        expect(ids).toContain(item.replace('nav-menu-', 'nav-'));
       }
     } finally {
       await context.close();
