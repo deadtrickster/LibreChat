@@ -10,13 +10,14 @@ import type { SettingsContextValue } from './types';
 import { useGetStartupConfig, usePullRequestConnectionStatus } from '~/data-provider';
 import { useAssistantMeQuery } from '~/data-provider/Assistant';
 import useProviderKeys from '../SettingsTabs/ProviderKeys/useProviderKeys';
-import { useHasAccess, useAuthContext, useGetAgentsConfig } from '~/hooks';
+import { useHasAccess, useAuthContext, useGetAgentsConfig, useRoleCapabilities } from '~/hooks';
 import usePersonalizationAccess from '~/hooks/usePersonalizationAccess';
 import { hasAnalyticsGtmId } from '~/store/analytics';
 import store from '~/store';
 
 export function useSettingsContext(): SettingsContextValue {
   const { user } = useAuthContext();
+  const can = useRoleCapabilities();
   const { data: startupConfig } = useGetStartupConfig();
   const { agentsConfig } = useGetAgentsConfig();
   const pullRequestConnection = usePullRequestConnectionStatus();
@@ -111,6 +112,7 @@ export function useSettingsContext(): SettingsContextValue {
       webPushEnabled,
       analyticsConfigured,
       assistantEnabled,
+      can,
     }),
     [
       balanceEnabled,
@@ -141,6 +143,7 @@ export function useSettingsContext(): SettingsContextValue {
       webPushEnabled,
       analyticsConfigured,
       assistantEnabled,
+      can,
     ],
   );
 }

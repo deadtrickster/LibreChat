@@ -251,12 +251,34 @@ export const router = createBrowserRouter(
                   element: <Navigate to="/c/new" replace={true} />,
                 },
                 {
-                  path: 'prompts/:promptId',
-                  lazy: loadInlinePromptsView,
+                  element: <RoleRoute capability={RoleCapability.prompts} />,
+                  children: [
+                    {
+                      path: 'prompts/:promptId',
+                      lazy: loadInlinePromptsView,
+                    },
+                  ],
                 },
                 {
-                  path: 'skills',
-                  lazy: loadSkillsView,
+                  element: <RoleRoute capability={RoleCapability.skills} />,
+                  children: [
+                    {
+                      path: 'skills',
+                      lazy: loadSkillsView,
+                    },
+                    {
+                      path: 'skills/new',
+                      lazy: loadSkillsView,
+                    },
+                    {
+                      path: 'skills/:skillId',
+                      lazy: loadSkillsView,
+                    },
+                    {
+                      path: 'skills/:skillId/edit',
+                      lazy: loadSkillsView,
+                    },
+                  ],
                 },
                 {
                   path: 'insights',
@@ -274,18 +296,6 @@ export const router = createBrowserRouter(
                 {
                   path: 'library',
                   lazy: loadLibraryView,
-                },
-                {
-                  path: 'skills/new',
-                  lazy: loadSkillsView,
-                },
-                {
-                  path: 'skills/:skillId',
-                  lazy: loadSkillsView,
-                },
-                {
-                  path: 'skills/:skillId/edit',
-                  lazy: loadSkillsView,
                 },
                 {
                   element: <RoleRoute capability={RoleCapability.letibot} />,

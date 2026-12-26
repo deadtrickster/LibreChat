@@ -90,7 +90,7 @@ describe('Convos Routes', () => {
 
     /** Mock authenticated user */
     app.use((req, res, next) => {
-      req.user = { id: 'test-user-123', role: 'USER' };
+      req.user = { id: 'test-user-123', role: 'ADMIN' };
       const tenantId = req.get('x-test-tenant');
       if (tenantId) {
         req.user.tenantId = tenantId;
@@ -269,7 +269,7 @@ describe('Convos Routes', () => {
       expect(importConversations).toHaveBeenCalledWith({
         filepath: '/tmp/test-file.json',
         requestUserId: 'test-user-123',
-        userRole: 'USER',
+        userRole: 'ADMIN',
         interfaceConfig: undefined,
         filters: {
           messages: {
@@ -822,7 +822,7 @@ describe('Convos Routes', () => {
       const app2 = express();
       app2.use(express.json());
       app2.use((req, res, next) => {
-        req.user = { id: 'test-user-456' };
+        req.user = { id: 'test-user-456', role: 'ADMIN' };
         next();
       });
       app2.use('/api/convos', require('../convos'));

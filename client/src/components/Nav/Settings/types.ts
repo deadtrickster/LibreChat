@@ -1,6 +1,7 @@
 import { createElement } from 'react';
 import { MessageSquare, Info } from 'lucide-react';
 import { SettingsTabValues } from 'librechat-data-provider';
+import type { RoleCapability } from 'librechat-data-provider';
 import { GearIcon, DataIcon, UserIcon, SpeechIcon } from '@librechat/client';
 import type { ComponentType, ReactNode } from 'react';
 import type { TranslationKeys } from '~/hooks';
@@ -71,6 +72,8 @@ export interface SettingsContextValue {
   analyticsConfigured: boolean;
   /** The server runs the personal assistant, so family and assistant settings apply. */
   assistantEnabled?: boolean;
+  /** The account's role capabilities; an entry naming one shows only when it holds. */
+  can: (capability: RoleCapability) => boolean;
 }
 
 export interface SettingEntry {
@@ -81,6 +84,16 @@ export interface SettingEntry {
   keywords?: string[];
   Component: ComponentType;
   show?: (ctx: SettingsContextValue) => boolean;
+  /** The role capability the entry needs; see `ROLE_CAPABILITIES`. */
+  capability?: RoleCapability;
+}
+
+/** Whether an entry shows: its role capability first, then its own condition. */
+export function entryVisible(entry: SettingEntry, ctx: SettingsContextValue): boolean {
+  if (entry.capability != null && !ctx.can(entry.capability)) {
+    return false;
+  }
+  return !entry.show || entry.show(ctx);
 }
 
 export interface SectionMeta {

@@ -1,10 +1,15 @@
 const express = require('express');
+const { RoleCapability } = require('librechat-data-provider');
+const { requireRoleCapability } = require('~/server/middleware/roles/roleCapability');
 const { updateUserKey, deleteUserKey, getUserKeyExpiry } = require('~/models');
 const { configMiddleware, requireJwtAuth } = require('~/server/middleware');
 
 const router = express.Router();
 
-router.put('/', requireJwtAuth, configMiddleware, async (req, res) => {
+/* Provider keys, the letibot head key among them, are not a child's to store or revoke. */
+const manageKeys = requireRoleCapability(RoleCapability.providerKeys);
+
+router.put('/', requireJwtAuth, manageKeys, configMiddleware, async (req, res) => {
   if (req.body == null || typeof req.body !== 'object') {
     return res.status(400).send({ error: 'Invalid request body.' });
   }
@@ -19,13 +24,13 @@ router.put('/', requireJwtAuth, configMiddleware, async (req, res) => {
   res.status(201).send();
 });
 
-router.delete('/:name', requireJwtAuth, async (req, res) => {
+router.delete('/:name', requireJwtAuth, manageKeys, async (req, res) => {
   const { name } = req.params;
   await deleteUserKey({ userId: req.user.id, name });
   res.status(204).send();
 });
 
-router.delete('/', requireJwtAuth, async (req, res) => {
+router.delete('/', requireJwtAuth, manageKeys, async (req, res) => {
   const { all } = req.query;
 
   if (all !== 'true') {

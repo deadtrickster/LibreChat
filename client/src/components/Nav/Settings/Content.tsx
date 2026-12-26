@@ -1,5 +1,6 @@
 import { useMemo } from 'react';
 import type { SettingsContextValue, SettingsTab, SettingEntry } from './types';
+import { entryVisible } from './types';
 import { filterSettings } from './search';
 import { useLocalize } from '~/hooks';
 import { registry } from './registry';
@@ -13,7 +14,7 @@ interface ContentProps {
 }
 
 function visible(entry: SettingEntry, ctx: SettingsContextValue): boolean {
-  return !entry.show || entry.show(ctx);
+  return entryVisible(entry, ctx);
 }
 
 export default function Content({ activeTab, query, ctx }: ContentProps) {

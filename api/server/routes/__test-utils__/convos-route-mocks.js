@@ -268,6 +268,8 @@ module.exports = {
     conversationListConfigSchema:
       jest.requireActual('librechat-data-provider').conversationListConfigSchema,
     CacheKeys: { GEN_TITLE: 'GEN_TITLE' },
+    RoleCapability: jest.requireActual('librechat-data-provider').RoleCapability,
+    roleCan: jest.requireActual('librechat-data-provider').roleCan,
     EModelEndpoint: {
       azureAssistants: 'azureAssistants',
       assistants: 'assistants',

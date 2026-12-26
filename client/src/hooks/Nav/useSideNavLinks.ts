@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import {
   Permissions,
+  RoleCapability,
   EModelEndpoint,
   PermissionTypes,
   isParamEndpoint,
@@ -25,6 +26,7 @@ import {
   useMCPServerManager,
   useGetAgentsConfig,
   useHasAccess,
+  useRoleCapabilities,
 } from '~/hooks';
 import { PromptsAccordion } from '~/components/Prompts';
 import { SkillsAccordion } from '~/components/Skills';
@@ -105,6 +107,8 @@ export default function useSideNavLinks({
     permission: Permissions.USE,
   });
   const { availableMCPServers } = useMCPServerManager();
+  /* The role table decides first; a role permission can only narrow it further. */
+  const can = useRoleCapabilities();
 
   const { agentsConfig } = useGetAgentsConfig({ endpointsConfig });
   const { skillsEnabled } = useAgentCapabilities(agentsConfig?.capabilities);
@@ -116,6 +120,7 @@ export default function useSideNavLinks({
       endpointsConfig?.[EModelEndpoint.agents] &&
       hasAccessToAgents &&
       hasAccessToCreateAgents &&
+      can(RoleCapability.agentBuilder) &&
       endpointsConfig[EModelEndpoint.agents].disableBuilder !== true
     ) {
       links.push({
@@ -146,7 +151,7 @@ export default function useSideNavLinks({
       });
     }
 
-    if (hasAccessToSkills && skillsEnabled) {
+    if (hasAccessToSkills && skillsEnabled && can(RoleCapability.skills)) {
       links.push({
         title: 'com_ui_skills',
         label: '',
@@ -176,7 +181,7 @@ export default function useSideNavLinks({
       });
     }
 
-    if (hasAccessToPrompts) {
+    if (hasAccessToPrompts && can(RoleCapability.prompts)) {
       links.push({
         title: 'com_ui_prompts',
         label: '',
@@ -186,7 +191,7 @@ export default function useSideNavLinks({
       });
     }
 
-    if (hasAccessToMemories && hasAccessToReadMemories) {
+    if (hasAccessToMemories && hasAccessToReadMemories && can(RoleCapability.memories)) {
       links.push({
         title: 'com_ui_memories',
         label: '',
@@ -196,7 +201,7 @@ export default function useSideNavLinks({
       });
     }
 
-    if (hasAccessToBookmarks) {
+    if (hasAccessToBookmarks && can(RoleCapability.bookmarks)) {
       links.push({
         title: 'com_sidepanel_conversation_tags',
         label: '',
@@ -222,8 +227,9 @@ export default function useSideNavLinks({
     }
 
     if (
-      (hasAccessToUseMCPSettings && availableMCPServers && availableMCPServers.length > 0) ||
-      hasAccessToCreateMCP
+      can(RoleCapability.mcpServers) &&
+      ((hasAccessToUseMCPSettings && availableMCPServers && availableMCPServers.length > 0) ||
+        hasAccessToCreateMCP)
     ) {
       links.push({
         title: 'com_nav_setting_mcp',
@@ -266,6 +272,7 @@ export default function useSideNavLinks({
     hasAccessToCreateMCP,
     includeHidePanel,
     hidePanel,
+    can,
   ]);
 
   return Links;

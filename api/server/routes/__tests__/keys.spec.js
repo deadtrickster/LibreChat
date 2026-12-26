@@ -30,7 +30,7 @@ describe('Keys Routes', () => {
     app.use(express.json());
 
     app.use((req, res, next) => {
-      req.user = { id: 'test-user-123' };
+      req.user = { id: 'test-user-123', role: 'ADMIN' };
       next();
     });
 
@@ -189,5 +189,24 @@ describe('Keys Routes', () => {
         name: 'openAI',
       });
     });
+  });
+});
+
+describe('Keys Routes for a child role', () => {
+  const app = express();
+  app.use(express.json());
+  app.use((req, _res, next) => {
+    req.user = { id: 'kid-1', role: 'KID' };
+    next();
+  });
+  app.use('/api/keys', require('../keys'));
+
+  it.each([
+    ['put', '/api/keys'],
+    ['delete', '/api/keys/letibot'],
+    ['delete', '/api/keys?all=true'],
+  ])('%s %s is refused, the letibot key included', async (method, url) => {
+    const response = await request(app)[method](url).send({ name: 'letibot', value: 'k' });
+    expect(response.status).toBe(403);
   });
 });

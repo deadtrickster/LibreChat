@@ -1,4 +1,4 @@
-import { SettingsTabValues } from 'librechat-data-provider';
+import { RoleCapability, SettingsTabValues } from 'librechat-data-provider';
 import type { SettingEntry } from './types';
 import {
   TextToSpeechSwitch,
@@ -242,6 +242,7 @@ export const registry: SettingEntry[] = [
   },
   {
     id: 'letibotSignals',
+    capability: RoleCapability.letibotSignals,
     tab: GENERAL,
     section: 'notifications',
     labelKey: 'com_nav_letibot_signals',
@@ -794,6 +795,7 @@ export const registry: SettingEntry[] = [
   // Data controls · Your data
   {
     id: 'importConversations',
+    capability: RoleCapability.importChats,
     tab: DATA,
     section: 'data',
     labelKey: 'com_ui_settings_label_import',
@@ -824,6 +826,7 @@ export const registry: SettingEntry[] = [
   },
   {
     id: 'archiveAllChats',
+    capability: RoleCapability.archiveAllChats,
     tab: DATA,
     section: 'data',
     labelKey: 'com_ui_settings_label_archive_all_chats',
@@ -842,6 +845,7 @@ export const registry: SettingEntry[] = [
   // Data controls · API keys
   {
     id: 'providerApiKeys',
+    capability: RoleCapability.providerKeys,
     tab: DATA,
     section: 'apiKeys',
     labelKey: 'com_ui_settings_label_provider_api_keys',
@@ -851,6 +855,7 @@ export const registry: SettingEntry[] = [
   },
   {
     id: 'agentApiKeys',
+    capability: RoleCapability.providerKeys,
     tab: DATA,
     section: 'apiKeys',
     labelKey: 'com_ui_settings_label_agent_api_keys',
@@ -859,6 +864,7 @@ export const registry: SettingEntry[] = [
   },
   {
     id: 'revokeKeys',
+    capability: RoleCapability.providerKeys,
     tab: DATA,
     section: 'apiKeys',
     labelKey: 'com_ui_settings_label_revoke_keys',
@@ -920,6 +926,7 @@ export const registry: SettingEntry[] = [
   // Account · Security
   {
     id: 'twoFactor',
+    capability: RoleCapability.twoFactor,
     tab: ACCOUNT,
     section: 'security',
     labelKey: 'com_ui_settings_label_2fa',
@@ -928,6 +935,7 @@ export const registry: SettingEntry[] = [
   },
   {
     id: 'backupCodes',
+    capability: RoleCapability.twoFactor,
     tab: ACCOUNT,
     section: 'security',
     labelKey: 'com_ui_settings_label_backup_codes',
@@ -989,6 +997,7 @@ export const registry: SettingEntry[] = [
   // Account · Danger zone
   {
     id: 'deleteAccount',
+    capability: RoleCapability.deleteAccount,
     tab: ACCOUNT,
     section: 'danger',
     labelKey: 'com_ui_settings_label_delete_account',

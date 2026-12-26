@@ -49,7 +49,8 @@ const {
   withToolCallPreviews,
 } = require('@librechat/api');
 const { logger } = require('@librechat/data-schemas');
-const { CacheKeys, EModelEndpoint } = require('librechat-data-provider');
+const { CacheKeys, EModelEndpoint, RoleCapability } = require('librechat-data-provider');
+const { requireRoleCapability } = require('~/server/middleware/roles/roleCapability');
 const {
   createImportLimiters,
   validateConvoAccess,
@@ -932,7 +933,11 @@ router.post('/archive', configMiddleware, validateConvoAccess, archiveHandler);
  * @route POST /archive/all
  * @returns {object} 200 - The number of conversations archived.
  */
-router.post('/archive/all', archiveAllHandler);
+router.post(
+  '/archive/all',
+  requireRoleCapability(RoleCapability.archiveAllChats),
+  archiveAllHandler,
+);
 
 router.post('/pin', validateConvoAccess, async (req, res) => {
   const { conversationId, pinned } = req.body?.arg ?? {};
@@ -1011,6 +1016,7 @@ function handleUpload(req, res, next) {
  */
 router.post(
   '/import',
+  requireRoleCapability(RoleCapability.importChats),
   importIpLimiter,
   importUserLimiter,
   configMiddleware,

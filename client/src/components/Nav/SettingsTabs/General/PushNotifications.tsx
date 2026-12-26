@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Button, Switch } from '@librechat/client';
+import { RoleCapability } from 'librechat-data-provider';
 import type { TPushPrefs } from 'librechat-data-provider';
 import type { TranslationKeys } from '~/hooks';
 import {
@@ -18,7 +19,7 @@ import {
   pushSupport,
 } from '~/lib/push';
 import { androidApp } from '~/lib/androidApp';
-import { useLocalize } from '~/hooks';
+import { useLocalize, useRoleCan } from '~/hooks';
 
 /**
  * Settings > Notifications: web push for this device and the kinds a person wants to hear about.
@@ -62,6 +63,9 @@ export default function PushNotifications() {
   const unsubscribeMutation = useUnsubscribePushMutation();
   const testMutation = useTestPushMutation();
   const prefsMutation = useSetPushPrefsMutation();
+  /* letibot cards are the operator's; a child keeps mentions and shared chats. */
+  const letibotSignals = useRoleCan(RoleCapability.letibotSignals);
+  const kinds = letibotSignals ? KINDS : KINDS.filter(({ key }) => key !== 'cards');
   const [device, setDevice] = useState<DeviceState>('checking');
   const [endpoint, setEndpoint] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -208,7 +212,7 @@ export default function PushNotifications() {
 
       {renderDevice()}
 
-      {KINDS.map(({ key, labelKey, descriptionKey }) => (
+      {kinds.map(({ key, labelKey, descriptionKey }) => (
         <div key={key} className="flex items-center justify-between gap-4">
           <div>
             <div id={`push-kind-${key}-label`} className="text-text-primary text-sm">

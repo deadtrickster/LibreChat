@@ -15,7 +15,12 @@ import {
 } from 'lucide-react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useUserKeyQuery, usePersonasEnabledQuery } from 'librechat-data-provider/react-query';
-import { EModelEndpoint, getConfigDefaults, getEndpointField } from 'librechat-data-provider';
+import {
+  EModelEndpoint,
+  RoleCapability,
+  getConfigDefaults,
+  getEndpointField,
+} from 'librechat-data-provider';
 import type { TEndpointsConfig } from 'librechat-data-provider';
 import type { NavLink } from '~/common';
 import { useGetEndpointsQuery, useGetStartupConfig, useInsightsAccessQuery } from '~/data-provider';
@@ -39,7 +44,7 @@ import useSideNavLinks from '~/hooks/Nav/useSideNavLinks';
 import { useMindMapEnabledQuery } from '~/data-provider/MindMap/queries';
 import { useLibraryEnabledQuery } from '~/components/Library/api';
 import { getRoutePanelLinks } from './routePanels';
-import { useAuthContext } from '~/hooks';
+import { useAuthContext, useRoleCapabilities } from '~/hooks';
 import store from '~/store';
 
 const defaultInterface = getConfigDefaults().interface;
@@ -67,7 +72,9 @@ export default function useUnifiedSidebarLinks() {
     },
   );
 
-  const { data: mindMap } = useMindMapEnabledQuery(!!user);
+  const can = useRoleCapabilities();
+  const { data: mindMap } = useMindMapEnabledQuery(!!user && can(RoleCapability.mindMap));
+  const mindMapOffered = mindMap?.enabled === true && can(RoleCapability.mindMap);
 
   const endpointType = useMemo(
     () => getEndpointField(endpointsConfig, endpoint, 'type'),
@@ -161,7 +168,7 @@ export default function useUnifiedSidebarLinks() {
     };
     const withArtifacts = [baseLinks[0], artifactsLink, ...baseLinks.slice(1)];
     const withLibrary = library?.enabled === true ? [...withArtifacts, libraryLink] : withArtifacts;
-    if (mindMap?.enabled !== true) {
+    if (!mindMapOffered) {
       return withLibrary;
     }
     const mindMapLink: NavLink = {
@@ -172,9 +179,12 @@ export default function useUnifiedSidebarLinks() {
       onClick: () => navigate('/mindmap'),
     };
     return [...withLibrary, mindMapLink];
-  }, [baseLinks, mindMap?.enabled, library?.enabled, navigate]);
+  }, [baseLinks, mindMapOffered, library?.enabled, navigate]);
 
-  const { data: personas } = usePersonasEnabledQuery({ enabled: !!user });
+  const { data: personas } = usePersonasEnabledQuery({
+    enabled: !!user && can(RoleCapability.personas),
+  });
+  const personasOffered = personas?.enabled === true && can(RoleCapability.personas);
   const letibotEndpoint = useLetibotEndpoint();
   /**
    * The box's rooms belong to its owner and to nobody else, and the only thing that says which one
@@ -271,8 +281,7 @@ export default function useUnifiedSidebarLinks() {
       id: 'personas',
       Component: PersonasSidebarPanel,
     };
-    const panelLinks =
-      personas?.enabled === true ? [links[0], personasLink, ...links.slice(1)] : links;
+    const panelLinks = personasOffered ? [links[0], personasLink, ...links.slice(1)] : links;
     if (letibotEndpoint === '') {
       return panelLinks;
     }
@@ -343,7 +352,7 @@ export default function useUnifiedSidebarLinks() {
     return [...withRooms, letibotBoardsLink];
   }, [
     links,
-    personas?.enabled,
+    personasOffered,
     letibotEndpoint,
     letibotRoomsOffered,
     letibotBoardsOffered,

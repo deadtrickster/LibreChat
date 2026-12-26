@@ -1,4 +1,5 @@
 import type { SettingEntry, SettingsContextValue } from './types';
+import { entryVisible } from './types';
 
 export function normalize(value: string): string {
   return value.normalize('NFD').replace(/[̀-ͯ]/g, '').trim().toLowerCase();
@@ -31,7 +32,7 @@ export function filterSettings(
 ): SearchResult[] {
   const results: SearchResult[] = [];
   for (const entry of entries) {
-    if (entry.show && !entry.show(ctx)) {
+    if (!entryVisible(entry, ctx)) {
       continue;
     }
     const label = localize(entry.labelKey);

@@ -3,7 +3,7 @@ import { SettingsTabValues, isTwoFactorPolicyProvider } from 'librechat-data-pro
 import type { SettingsContextValue } from '../types';
 import en from '~/locales/en/translation.json';
 import { registry } from '../registry';
-import { TABS } from '../types';
+import { TABS, entryVisible } from '../types';
 
 const validTabSections = new Map(TABS.map((t) => [t.id, new Set(t.sections.map((s) => s.id))]));
 
@@ -34,6 +34,7 @@ const settingsContext: SettingsContextValue = {
   replyNotificationSoundAllowed: true,
   webPushEnabled: false,
   analyticsConfigured: false,
+  can: () => true,
 };
 
 const policyProviders = ['local', 'ldap', null, undefined];
@@ -45,6 +46,24 @@ const contextForProvider = (provider: string | null | undefined): SettingsContex
 });
 
 describe('settings registry', () => {
+  it("hides a child's account controls by role, and keeps them for a role that holds them", () => {
+    const gated = [
+      'letibotSignals',
+      'importConversations',
+      'archiveAllChats',
+      'revokeKeys',
+      'twoFactor',
+      'deleteAccount',
+    ];
+    const kid = { ...settingsContext, can: () => false };
+    for (const id of gated) {
+      const entry = registry.find((e) => e.id === id);
+      expect(entry?.capability).toBeDefined();
+      expect(entryVisible(entry!, kid)).toBe(false);
+      expect(entryVisible(entry!, settingsContext)).toBe(true);
+    }
+  });
+
   it('has unique ids', () => {
     const ids = registry.map((e) => e.id);
     expect(new Set(ids).size).toBe(ids.length);

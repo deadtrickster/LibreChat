@@ -115,7 +115,7 @@ jest.mock('~/server/middleware', () => {
     validatePasswordReset: pass,
     requireJwtAuth: (req, res, next) => {
       if (!req.headers['x-user']) return res.sendStatus(401);
-      req.user = { id: req.headers['x-user'], tenantId: req.headers['x-tenant'] };
+      req.user = { id: req.headers['x-user'], tenantId: req.headers['x-tenant'], role: 'ADMIN' };
       next();
     },
   };

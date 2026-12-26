@@ -1,4 +1,6 @@
 const express = require('express');
+const { RoleCapability } = require('librechat-data-provider');
+const { requireRoleCapability } = require('~/server/middleware/roles/roleCapability');
 const {
   createUserPreferencesHandler,
   preAuthTenantMiddleware,
@@ -43,7 +45,14 @@ router.patch('/preferences', requireJwtAuth, configMiddleware, updateUserPrefere
 router.get('/terms', requireJwtAuth, getTermsStatusController);
 router.post('/terms/accept', requireJwtAuth, acceptTermsController);
 router.post('/plugins', requireJwtAuth, updateUserPluginsController);
-router.delete('/delete', requireJwtAuth, canDeleteAccount, configMiddleware, deleteUserController);
+router.delete(
+  '/delete',
+  requireJwtAuth,
+  requireRoleCapability(RoleCapability.deleteAccount),
+  canDeleteAccount,
+  configMiddleware,
+  deleteUserController,
+);
 router.post(
   '/email/change',
   requireJwtAuth,

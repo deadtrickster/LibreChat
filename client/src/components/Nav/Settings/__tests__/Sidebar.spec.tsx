@@ -32,6 +32,7 @@ const ctx: SettingsContextValue = {
   replyNotificationSoundAllowed: true,
   webPushEnabled: false,
   analyticsConfigured: false,
+  can: () => true,
 };
 
 function setup(extra: Partial<SettingsContextValue> = {}, query = '') {

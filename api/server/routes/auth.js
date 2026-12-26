@@ -1,4 +1,6 @@
 const express = require('express');
+const { RoleCapability } = require('librechat-data-provider');
+const { requireRoleCapability } = require('~/server/middleware/roles/roleCapability');
 const {
   limiterCache,
   requirePreAuthTenantContext,
@@ -122,7 +124,15 @@ router.post(
   resetPasswordController,
 );
 
-router.post('/2fa/enable', middleware.requireJwtAuth, twoFactorManagementLimiter, enable2FA);
+/* 2FA on a child's account is the guardian's; login-time enrollment below stays open. */
+const manage2FA = requireRoleCapability(RoleCapability.twoFactor);
+router.post(
+  '/2fa/enable',
+  middleware.requireJwtAuth,
+  manage2FA,
+  twoFactorManagementLimiter,
+  enable2FA,
+);
 router.post('/2fa/verify', middleware.requireJwtAuth, twoFactorManagementLimiter, verify2FA);
 router.post(
   '/2fa/setup',
@@ -182,10 +192,17 @@ router.post(
   middleware.checkBan,
   verify2FAWithTempToken,
 );
-router.post('/2fa/confirm', middleware.requireJwtAuth, twoFactorManagementLimiter, confirm2FA);
+router.post(
+  '/2fa/confirm',
+  middleware.requireJwtAuth,
+  manage2FA,
+  twoFactorManagementLimiter,
+  confirm2FA,
+);
 router.post(
   '/2fa/disable',
   middleware.requireJwtAuth,
+  manage2FA,
   twoFactorManagementLimiter,
   blockTwoFactorDisableWhenRequired,
   disable2FA,
@@ -193,6 +210,7 @@ router.post(
 router.post(
   '/2fa/backup/regenerate',
   middleware.requireJwtAuth,
+  manage2FA,
   twoFactorManagementLimiter,
   regenerateBackupCodes,
 );
