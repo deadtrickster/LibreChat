@@ -77,6 +77,7 @@ function renderActions({
   withChat = true,
   queryClient: provided,
   chatConversation = {},
+  paneKeys = ['convo'],
 }: {
   text?: string;
   readOnly?: boolean;
@@ -85,6 +86,8 @@ function renderActions({
   queryClient?: QueryClient;
   /** What the live chat runs now, as its own state holds it. */
   chatConversation?: Partial<TConversation>;
+  /** The cache keys the pane reads, the first one when asked without a key. */
+  paneKeys?: string[];
 } = {}) {
   const queryClient =
     provided ?? new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -128,6 +131,12 @@ function renderActions({
             {
               conversation: chatState,
               setConversation: mockSetConversation,
+              getMessages: () =>
+                queryClient.getQueryData<TMessage[]>([QueryKeys.messages, paneKeys[0]]),
+              setMessages: (messages: TMessage[]) =>
+                paneKeys.forEach((key) =>
+                  queryClient.setQueryData<TMessage[]>([QueryKeys.messages, key], messages),
+                ),
             } as unknown as ChatContract
           }
         >
@@ -238,6 +247,23 @@ describe('FallbackSwitchActions', () => {
     expect(mockSetConversation).toHaveBeenCalled();
     const rows = queryClient.getQueryData<TMessage[]>([QueryKeys.messages, 'convo']);
     expect(rows?.map((row) => row.messageId)).toEqual(['switch-1']);
+  });
+
+  it('shows the row in a chat still read under the new-chat key', () => {
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    queryClient.setQueryData<TMessage[]>([QueryKeys.messages, 'new'], []);
+    renderActions({ queryClient, paneKeys: ['new', 'convo'] });
+
+    mockMutationOptions.onSuccess?.({
+      selection: { endpoint: 'openAI', endpointType: null, model: 'gpt-4o', spec: null },
+      message: { messageId: 'switch-1', conversationId: 'convo', text: 'Broke is out' },
+      unchanged: false,
+    });
+
+    for (const key of ['new', 'convo']) {
+      const rows = queryClient.getQueryData<TMessage[]>([QueryKeys.messages, key]);
+      expect(rows?.map((row) => row.messageId)).toEqual(['switch-1']);
+    }
   });
 
   /** The server nulls them; the chat's own copy must agree before the next message is built. */
