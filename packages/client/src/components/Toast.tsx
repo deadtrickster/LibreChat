@@ -82,7 +82,7 @@ export function Toast(): JSX.Element {
               altText={toast.action.label}
               onClick={toast.action.onClick}
               data-testid="toast-action"
-              className="ms-2 inline-flex min-h-[40px] shrink-0 grow-0 items-center justify-center self-center rounded-md border border-current px-3 text-sm font-bold underline-offset-2 hover:underline focus-visible:ring-2 focus-visible:ring-current focus-visible:outline-hidden"
+              className="ms-2 inline-flex min-h-[40px] shrink-0 grow-0 items-center justify-center self-center rounded-md border border-current px-3 text-sm font-bold underline-offset-2 hover:underline focus-visible:ring-2 focus-visible:ring-current focus-visible:outline-hidden pointer-coarse:min-h-11"
             >
               {toast.action.label}
             </RadixToast.Action>
