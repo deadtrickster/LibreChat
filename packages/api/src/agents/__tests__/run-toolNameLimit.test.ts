@@ -88,6 +88,8 @@ async function chat(endpoints: Record<string, unknown>, called?: string) {
     appConfig: { endpoints } as unknown as AppConfig,
     signal: new AbortController().signal,
     hitlCapable: true,
+    /* Only the MCP tool's name is under test, not the default ask tool. */
+    askUserQuestionDefaultOn: false,
     streaming: true,
     streamUsage: false,
     customHandlers: {

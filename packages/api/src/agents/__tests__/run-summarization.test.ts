@@ -8368,8 +8368,6 @@ describe('ask_user_question run wiring', () => {
       appConfig: plainAppConfig,
       streaming: true,
       streamUsage: true,
-      /* What the chat passes for a person's own turn. */
-      askUserQuestionDefaultOn: true,
       ...extra,
     });
     const createMock = Run.create as jest.Mock;
@@ -8407,6 +8405,25 @@ describe('ask_user_question run wiring', () => {
     // event-dispatched surfaces, where interrupt() cannot pause the run.
     expect((agent.graphTools as Array<{ name: string }>).map((t) => t.name)).toEqual([ASK]);
     expect((agent.tools as Array<{ name: string }>).map((t) => t.name)).not.toContain(ASK);
+  });
+
+  it('offers the ask tool to an agent that does not declare it when the caller says nothing (API runs)', async () => {
+    const config = await runAndGetConfig(makeAgent({ tools: [{ name: 'other_tool' }] }), {
+      hitlCapable: true,
+    });
+    expect(getCheckpointer(config)).toBeDefined();
+    expect((firstAgent(config).graphTools as Array<{ name: string }>).map((t) => t.name)).toEqual([
+      ASK,
+    ]);
+  });
+
+  it('offers no ask tool to an undeclaring agent when the caller turns the default off', async () => {
+    const config = await runAndGetConfig(makeAgent({ tools: [{ name: 'other_tool' }] }), {
+      hitlCapable: true,
+      askUserQuestionDefaultOn: false,
+    });
+    expect(getCheckpointer(config)).toBeUndefined();
+    expect(firstAgent(config).graphTools).toBeUndefined();
   });
 
   it('detects the tool via toolRegistry / toolDefinitions too', async () => {

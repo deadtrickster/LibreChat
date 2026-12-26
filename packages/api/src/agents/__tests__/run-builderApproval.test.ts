@@ -102,6 +102,8 @@ describe.each(WRITE_TOOLS)('createRun with the Agent Builder %s tool', (writeToo
           agents: { builder: builder ? builderConfig : undefined, toolApproval },
         },
       },
+      /* The builder tools pause on their own; the default ask tool would attach a checkpointer. */
+      askUserQuestionDefaultOn: false,
       ...rest,
     } as never);
     const config = captured();

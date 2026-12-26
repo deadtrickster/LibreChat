@@ -3851,8 +3851,9 @@ export async function createRun({
   hitlCapable = false,
   approvalCard = false,
   pauseGap,
-  /* Chat passes it per turn; API and remote runs offer only a declared ask tool. */
-  askUserQuestionDefaultOn = false,
+  /* On by default so API runs (Responses) ask like the chat; scheduled and triggered chat
+   * turns pass false. `hitlCapable` still gates it. */
+  askUserQuestionDefaultOn = true,
   resolvedToolApprovalHooks,
   skillLearning,
   toolApprovalStorage,
