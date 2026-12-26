@@ -146,6 +146,7 @@ export default function RoomPictures({
           items={items}
           index={index}
           onIndexChange={setIndex}
+          surface="media"
         />
       )}
     </div>

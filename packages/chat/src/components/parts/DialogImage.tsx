@@ -218,6 +218,7 @@ export default function DialogImage({
   items,
   index = 0,
   onIndexChange,
+  surface = 'frame',
 }: {
   isOpen: boolean;
   onOpenChange: (open: boolean) => void;
@@ -240,9 +241,13 @@ export default function DialogImage({
   index?: number;
   /** Called after the gallery moves. */
   onIndexChange?: (index: number) => void;
+  /** `media` draws the dark see-through scrim with bare controls instead of the dialog frame. */
+  surface?: 'frame' | 'media';
 }): React.ReactElement | null {
   const localize = useLocalize();
   const portals = usePortalContainer();
+  const media = surface === 'media';
+  const controlVariant = media ? 'media' : 'floating';
   const [isPromptOpen, setIsPromptOpen] = useState(false);
   const [imageSize, setImageSize] = useState<string | null>(null);
   const [failedSrc, setFailedSrc] = useState<string | null>(null);
@@ -1062,14 +1067,18 @@ export default function DialogImage({
     <Dialog open={isOpen} onOpenChange={onOpenChange}>
       <DialogPrimitive.Portal container={portals}>
         <DialogPrimitive.Overlay
-          className={cn(DIALOG_OVERLAY_CLASSES, 'z-[250]')}
+          className={cn(
+            DIALOG_OVERLAY_CLASSES,
+            media && 'bg-surface-media-overlay/90',
+            'z-[250]',
+          )}
           onClick={handleBackgroundClick}
         />
         <DialogPrimitive.Content
           ref={dialogContentRef}
           aria-describedby={undefined}
           className={cn(
-            DIALOG_FRAME_CLASSES,
+            !media && DIALOG_FRAME_CLASSES,
             'motion-safe:data-[state=closed]:fade-out-0 motion-safe:data-[state=open]:fade-in-0 motion-safe:data-[state=open]:animate-in motion-safe:data-[state=closed]:animate-out fixed inset-0 z-[250] flex items-center justify-center outline-hidden data-[state=closed]:pointer-events-none! motion-safe:ease-(--resize-ease) motion-safe:data-[state=closed]:duration-150 motion-safe:data-[state=open]:duration-200 motion-reduce:animate-none',
           )}
           onOpenAutoFocus={(e) => {
@@ -1095,7 +1104,7 @@ export default function DialogImage({
                 <Button
                   ref={closeButtonRef}
                   onClick={() => onOpenChange(false)}
-                  variant="floating"
+                  variant={controlVariant}
                   size="bare"
                   className="h-10 w-10"
                   aria-label={localize('com_ui_close')}
@@ -1114,7 +1123,7 @@ export default function DialogImage({
             )}
           >
             {activeAction && (
-              <Button onClick={() => activeAction.onClick()} variant="floating" size="sm">
+              <Button onClick={() => activeAction.onClick()} variant={controlVariant} size="sm">
                 {activeAction.label}
               </Button>
             )}
@@ -1125,7 +1134,7 @@ export default function DialogImage({
                 render={
                   <Button
                     onClick={resetZoom}
-                    variant="floating"
+                    variant={controlVariant}
                     size="bare"
                     className="h-10 w-10"
                     aria-label={localize('com_ui_reset_zoom')}
@@ -1142,7 +1151,7 @@ export default function DialogImage({
                 render={
                   <Button
                     onClick={() => activeDownload()}
-                    variant="floating"
+                    variant={controlVariant}
                     size="bare"
                     className="h-10 w-10"
                     aria-label={localize('com_ui_download')}
@@ -1159,7 +1168,7 @@ export default function DialogImage({
                 render={
                   <Button
                     onClick={() => setIsPromptOpen(!isPromptOpen)}
-                    variant="floating"
+                    variant={controlVariant}
                     size="bare"
                     className="h-10 w-10"
                     aria-label={imageDetailsLabel}
@@ -1185,7 +1194,7 @@ export default function DialogImage({
                     <Button
                       onClick={goPrev}
                       disabled={activeIndex === 0}
-                      variant="floating"
+                      variant={controlVariant}
                       size="bare"
                       className="h-10 w-10"
                       aria-label={localize('com_ui_prev')}
@@ -1208,7 +1217,7 @@ export default function DialogImage({
                     <Button
                       onClick={goNext}
                       disabled={activeIndex === entries.length - 1}
-                      variant="floating"
+                      variant={controlVariant}
                       size="bare"
                       className="h-10 w-10"
                       aria-label={localize('com_ui_next')}
