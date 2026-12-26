@@ -292,7 +292,7 @@ const ROWS: Row[] = [
   {
     id: 'auth-forgot',
     anonymous: '/forgot-password',
-    surface: (p) => p.getByRole('link', { name: 'Back to Login' }).first(),
+    surface: (p) => p.getByRole('link', { name: 'Back to sign in' }).first(),
   },
   {
     id: 'settings-close',
@@ -552,8 +552,8 @@ test.describe('fixes', () => {
     try {
       for (const [path, name] of [
         ['/login', 'Sign up'],
-        ['/register', 'Login'],
-        ['/forgot-password', 'Back to Login'],
+        ['/register', 'Sign in'],
+        ['/forgot-password', 'Back to sign in'],
       ]) {
         await page.goto(path);
         const link = await box(page.getByRole('link', { name }).first());

@@ -42,12 +42,12 @@ export function StatusMark({
   );
 }
 
-/** A text link of the auth screens, such as "Back to sign in". */
+/** A text link of the auth screens, such as "Back to sign in". A phone gets a 40px target. */
 export function AuthLink({ href, children }: { href: string; children: ReactNode }) {
   return (
     <a
       href={href}
-      className="text-accent-primary hover:text-accent-primary-hover text-sm font-medium underline decoration-transparent underline-offset-2 transition-colors hover:decoration-current focus-visible:decoration-current"
+      className="text-accent-primary hover:text-accent-primary-hover text-sm font-medium underline decoration-transparent underline-offset-2 transition-colors hover:decoration-current focus-visible:decoration-current max-md:inline-flex max-md:min-h-10 max-md:items-center"
     >
       {children}
     </a>
