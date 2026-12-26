@@ -532,3 +532,22 @@ it('still shows the expired notice when an action expires while host policy is p
   expect(screen.getByRole('status')).toHaveTextContent(translation.com_ui_approval_expired);
   expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
 });
+
+/** The card title is a chat surface: the id the call carried is its tooltip. */
+it.each(['brave_web_search', 'brave_web_search_mcp_brave-search'])(
+  'titles a pending %s by its label, never by its raw id',
+  (name) => {
+    const review = tools();
+    const payload = review.pendingAction?.payload;
+    if (!payload || payload.type !== 'tool_approval') throw new Error('missing fixture');
+    payload.action_requests = [{ name, arguments: { query: 'letibot' }, tool_call_id: 'call-1' }];
+    payload.review_configs = [
+      { action_name: name, tool_call_id: 'call-1', allowed_decisions: ['approve', 'reject'] },
+    ];
+    mount(review);
+    const heading = screen.getByRole('heading', { level: 3 });
+    expect(heading).toHaveTextContent('Web Search');
+    expect(heading).not.toHaveTextContent(name);
+    expect(heading).toHaveAttribute('title', name);
+  },
+);
