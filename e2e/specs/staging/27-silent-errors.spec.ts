@@ -50,8 +50,8 @@ const FAILURES: Failure[] = [
   {
     endpoint: 'Broke',
     model: 'broke-429',
-    // LangChain classifies a 429 itself.
-    copy: /The model is busy right now/,
+    // LangChain classifies a 429 itself; a spending limit is not promised to clear by waiting.
+    copy: /The model hit a rate or spending limit/,
     marker: '"type":"model_rate_limit"',
   },
   {
