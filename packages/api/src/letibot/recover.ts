@@ -11,7 +11,7 @@ import type { LetibotCardsRequest } from './cards';
 import { headCall, headError, present, resolveHeadTarget } from './head';
 import { sessionModel } from './models';
 import { normaliseLetibotMessage } from './read';
-import { noteFences, roomMessages } from './notes';
+import { daemonTag, noteFences, roomMessages } from './notes';
 import type { LetibotNoteMessage } from './notes';
 import type { TMessageContentParts } from 'librechat-data-provider';
 
@@ -26,6 +26,8 @@ export type LetibotHistoryItem = {
   of?: string;
   /** The room messages a `notice` row carries, each its own line in the chat. */
   messages?: LetibotNoteMessage[];
+  /** The row opened a wake turn: the session answered a delivery, not the chat's prompt. */
+  wake?: true;
 };
 
 /** The rows one turn's reply is drawn from; a user row is another turn, never this one's reply. */
@@ -60,6 +62,7 @@ export function historyItem(value: unknown): LetibotHistoryItem | null {
     turn_id: present(row.turn_id) ? row.turn_id : null,
     ...(present(row.of) ? { of: row.of } : {}),
     ...(Array.isArray(row.messages) ? { messages: roomMessages(row.messages) } : {}),
+    ...(row.wake === true ? { wake: true as const } : {}),
   };
 }
 
@@ -105,18 +108,71 @@ export function findPromptRow(
   return best;
 }
 
-/** The turn's reply as the live stream would have sent it: its rows' markdown, in order. */
+/** Notice kinds an agent's or a peer's row becomes; a monitor note is the session's own. */
+const DELIVERY_OF = new Set([
+  'room',
+  'meanwhile',
+  'restart',
+  'reseat',
+  'peer',
+  'parent',
+  'session',
+]);
+const DELIVERY_HEAD = /^(?:\[meanwhile\] |#\d+ \[[^\]\s]+\] from )/;
+
+/** A notice row that was handed to the session: it can open a wake turn, a monitor note cannot. */
+function isDelivery(item: LetibotHistoryItem): boolean {
+  if (item.of != null) {
+    return DELIVERY_OF.has(item.of);
+  }
+  const text = item.text.trimStart();
+  const tag = daemonTag(text);
+  return tag === 'restart' || tag === 'reseat' || DELIVERY_HEAD.test(text);
+}
+
+/**
+ * The turn's reply as the live stream would have sent it: its rows' markdown, in order. It ends
+ * at the first row of another turn. A head-api that marks no wake gives a wake turn its prompt's
+ * id, so there a delivery after a finished answer ends the turn as well, as head-api now reads it.
+ */
 export function turnReplyText(
   items: readonly LetibotHistoryItem[],
   turnId: string,
   promptSeq: number,
 ): string {
-  return items
-    .filter((item) => item.seq > promptSeq && item.turn_id === turnId && REPLY_ROLES.has(item.role))
-    .sort((a, b) => a.seq - b.seq)
+  const legacy = !items.some((item) => item.wake === true);
+  let answered = false;
+  const rows: LetibotHistoryItem[] = [];
+  for (const item of [...items].sort((a, b) => a.seq - b.seq)) {
+    if (item.seq <= promptSeq) {
+      continue;
+    }
+    if (item.turn_id !== turnId || item.wake === true || item.role === 'user') {
+      break;
+    }
+    if (item.role === 'notice' && isDelivery(item)) {
+      if (legacy && answered) {
+        break;
+      }
+      answered = false;
+    } else if (item.role === 'assistant') {
+      answered = true;
+    } else if (item.role !== 'notice') {
+      answered = false;
+    }
+    if (REPLY_ROLES.has(item.role)) {
+      rows.push(item);
+    }
+  }
+  return rows
     .map((item) => (item.role === 'notice' ? noteFence(item) : item.text.trim()))
     .filter((text) => text !== '')
     .join('\n\n');
+}
+
+/** Whether a row opens a turn: the operator's prompt, or a delivery head-api marked a wake. */
+export function opensTurn(item: LetibotHistoryItem): boolean {
+  return (item.role === 'user' && item.turn_id != null) || item.wake === true;
 }
 
 /**
@@ -173,10 +229,8 @@ export async function recoverLetibotReply(
     return { ok: true, state: 'missing' };
   }
   const turnId = prompt.turn_id;
-  const newestPrompt = items
-    .filter((item) => item.role === 'user' && item.turn_id != null)
-    .reduce((top, item) => Math.max(top, item.seq), -1);
-  if (newestPrompt === prompt.seq) {
+  const newestTurn = items.filter(opensTurn).reduce((top, item) => Math.max(top, item.seq), -1);
+  if (newestTurn === prompt.seq) {
     const status = await headCall(deps, target.apiKey, `${base}/status`, { method: 'GET' });
     const state = (status?.data as { state?: unknown } | null)?.state;
     if (status?.status === 200 && state === 'running') {
