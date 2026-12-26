@@ -66,7 +66,7 @@ function FileChip({ endpoint, file }: { endpoint: string; file: LetibotRoomAttac
         data-mime={file.mime}
         onClick={() => void activate()}
         aria-label={localize(
-          isText ? 'com_ui_letibot_rooms_file_open' : 'com_ui_letibot_rooms_file_download',
+          isText ? 'com_ui_letibot_rooms_filechip_open' : 'com_ui_letibot_rooms_file_download',
           { name },
         )}
         className="border-border-light bg-surface-secondary hover:bg-surface-hover focus-visible:ring-text-primary touch:min-h-10 flex max-w-full min-w-0 items-center gap-2 rounded-xl border px-2.5 py-1.5 text-start outline-hidden focus-visible:ring-2"
@@ -83,7 +83,7 @@ function FileChip({ endpoint, file }: { endpoint: string; file: LetibotRoomAttac
           className="text-text-secondary shrink-0 text-xs"
           data-testid="letibot-room-filechip-size"
         >
-          {failed ? localize('com_ui_letibot_rooms_file_failed') : formatFileSize(file.bytes)}
+          {failed ? localize('com_ui_letibot_rooms_filechip_failed') : formatFileSize(file.bytes)}
         </span>
       </button>
       {isText && (

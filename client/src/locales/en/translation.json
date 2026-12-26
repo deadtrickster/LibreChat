@@ -3817,6 +3817,8 @@
   "com_ui_letibot_rooms_file": "file",
   "com_ui_letibot_rooms_file_open": "Add to a board",
   "com_ui_letibot_rooms_file_download": "Download {{name}}",
+  "com_ui_letibot_rooms_filechip_open": "Open {{name}}",
+  "com_ui_letibot_rooms_filechip_failed": "could not be read",
   "com_ui_letibot_rooms_file_failed": "The row was not filed.",
   "com_ui_letibot_rooms_picture": "picture",
   "com_ui_letibot_rooms_picture_failed": "The picture could not be read.",

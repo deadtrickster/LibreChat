@@ -19,7 +19,7 @@ describe('room files', () => {
     expect(chip).toHaveAttribute('data-mime', 'text/plain');
     expect(screen.getByTestId('letibot-room-filechip-name')).toHaveTextContent('page.txt');
     expect(screen.getByTestId('letibot-room-filechip-size')).toHaveTextContent('2.0 KB');
-    expect(chip).toHaveAccessibleName('com_ui_letibot_rooms_file_open:page.txt');
+    expect(chip).toHaveAccessibleName('com_ui_letibot_rooms_filechip_open:page.txt');
     expect(document.querySelector('img')).toBeNull();
   });
 
