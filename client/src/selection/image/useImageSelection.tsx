@@ -92,7 +92,7 @@ function readable(src: string): boolean {
 export const tapRadius = (w: number, h: number) => Math.max(8, Math.round(0.08 * Math.min(w, h)));
 
 const iconButton = cn(
-  'inline-flex items-center justify-center rounded-md p-1 text-text-secondary hover:bg-surface-hover hover:text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring-primary disabled:opacity-40 max-md:min-h-10 max-md:min-w-10',
+  'inline-flex items-center justify-center rounded-md p-1 text-text-secondary hover:bg-surface-hover hover:text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring-primary disabled:opacity-40 max-md:min-h-10 max-md:min-w-10 pointer-coarse:min-h-10 pointer-coarse:min-w-10',
   disabledInkClasses,
 );
 
@@ -589,7 +589,7 @@ export function useImageSelection({
       className={cn(
         'bg-surface-primary/90 text-text-primary border-border-light inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-xs shadow-sm',
         'opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100',
-        'focus-visible:outline-focus-subtle focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 max-md:min-h-10',
+        'focus-visible:outline-focus-subtle focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 max-md:min-h-10 pointer-coarse:min-h-10',
         (editorOpen || live.length > 0) && 'opacity-100',
       )}
       aria-label={localize('com_ui_image_select')}
@@ -610,7 +610,7 @@ export function useImageSelection({
       className={cn(
         'bg-surface-primary/90 text-text-primary border-border-light inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-xs shadow-sm',
         'opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100',
-        'focus-visible:outline-focus-subtle focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 max-md:min-h-10',
+        'focus-visible:outline-focus-subtle focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 max-md:min-h-10 pointer-coarse:min-h-10',
         editOpen && 'opacity-100',
       )}
       aria-label={localize('com_ui_image_edit_open')}

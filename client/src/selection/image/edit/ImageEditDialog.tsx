@@ -110,11 +110,11 @@ export interface ImageEditDialogProps {
 }
 
 const button = cn(
-  'inline-flex shrink-0 items-center justify-center gap-1.5 rounded-lg border border-border-light px-2.5 py-1.5 text-sm text-text-primary transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring-primary max-md:min-h-10 max-md:min-w-10 disabled:opacity-40',
+  'inline-flex shrink-0 items-center justify-center gap-1.5 rounded-lg border border-border-light px-2.5 py-1.5 text-sm text-text-primary transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring-primary max-md:min-h-10 max-md:min-w-10 pointer-coarse:min-h-10 pointer-coarse:min-w-10 disabled:opacity-40',
   disabledInkClasses,
 );
 const toolButton = cn(
-  'flex shrink-0 flex-col items-center justify-center gap-0.5 rounded-lg px-1.5 py-1 text-text-primary transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring-primary min-h-11 min-w-12 md:flex-row md:gap-1.5 md:px-2.5 md:min-h-9',
+  'flex shrink-0 flex-col items-center justify-center gap-0.5 rounded-lg px-1.5 py-1 text-text-primary transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring-primary min-h-11 min-w-12 md:flex-row md:gap-1.5 md:px-2.5 md:pointer-fine:min-h-9',
 );
 const pressed = 'bg-surface-active ring-1 ring-border-heavy';
 
@@ -672,7 +672,7 @@ function ImageEditDialog({
           aria-pressed={colour === swatch}
           data-testid={`image-edit-swatch-${swatch.slice(1)}`}
           className={cn(
-            'border-border-heavy focus-visible:ring-ring-primary size-8 shrink-0 rounded-full border bg-(--swatch) focus-visible:ring-2 focus-visible:outline-none max-md:size-10',
+            'border-border-heavy focus-visible:ring-ring-primary size-8 shrink-0 rounded-full border bg-(--swatch) focus-visible:ring-2 focus-visible:outline-none max-md:size-10 pointer-coarse:size-10',
             colour === swatch &&
               'ring-text-primary ring-offset-surface-primary ring-2 ring-offset-1',
           )}
@@ -680,7 +680,7 @@ function ImageEditDialog({
           onClick={() => setColour(swatch)}
         />
       ))}
-      <label className="border-border-heavy relative inline-flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-full border max-md:size-10">
+      <label className="border-border-heavy relative inline-flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-full border max-md:size-10 pointer-coarse:size-10">
         <span className="sr-only">{localize('com_ui_image_edit_colour_custom')}</span>
         <input
           type="color"
@@ -794,7 +794,7 @@ function ImageEditDialog({
           max={MAX_SIDE}
           value={size[side]}
           data-testid={`image-edit-size-${side}`}
-          className="border-border-light bg-surface-primary text-text-primary h-10 w-20 rounded-md border px-2 md:h-8"
+          className="border-border-light bg-surface-primary text-text-primary h-10 w-20 rounded-md border px-2 md:pointer-fine:h-8"
           onChange={(event) => setSide(side, event.target.value)}
         />
       </label>
@@ -803,7 +803,7 @@ function ImageEditDialog({
       <>
         {field('w', localize('com_ui_image_edit_width_px'))}
         {field('h', localize('com_ui_image_edit_height_px'))}
-        <label className="text-text-secondary flex min-h-10 shrink-0 items-center gap-1.5 text-sm md:min-h-0">
+        <label className="text-text-secondary flex min-h-10 shrink-0 items-center gap-1.5 text-sm md:pointer-fine:min-h-0">
           <input
             type="checkbox"
             className="size-4"
@@ -943,7 +943,7 @@ function ImageEditDialog({
           }
           aria-label={localize('com_ui_image_edit_text')}
           data-testid="image-edit-text-input"
-          className="border-border-light bg-surface-primary text-text-primary h-10 w-48 shrink-0 rounded-md border px-2 text-sm md:h-8"
+          className="border-border-light bg-surface-primary text-text-primary h-10 w-48 shrink-0 rounded-md border px-2 text-sm md:pointer-fine:h-8"
           onChange={(event) => setTextDraft((d) => ({ ...d, value: event.target.value }))}
           onKeyDown={(event) => {
             if (event.key === 'Enter') {

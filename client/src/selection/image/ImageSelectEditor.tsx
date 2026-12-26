@@ -86,7 +86,7 @@ export interface ImageSelectEditorProps {
 }
 
 const toolButton = cn(
-  'inline-flex items-center justify-center gap-1.5 rounded-lg border border-border-light px-2.5 py-1.5 text-sm text-text-primary transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring-primary max-md:min-h-10 max-md:min-w-10 disabled:opacity-40',
+  'inline-flex items-center justify-center gap-1.5 rounded-lg border border-border-light px-2.5 py-1.5 text-sm text-text-primary transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring-primary max-md:min-h-10 max-md:min-w-10 pointer-coarse:min-h-10 pointer-coarse:min-w-10 disabled:opacity-40',
   disabledInkClasses,
 );
 const pressed = 'bg-surface-active border-border-heavy';

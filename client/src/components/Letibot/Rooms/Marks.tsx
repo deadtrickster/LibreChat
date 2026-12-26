@@ -180,7 +180,7 @@ export function Reactions({
             react.mutate({ seq: message.seq, emoji: reaction.emoji, on: !reaction.mine })
           }
           className={cn(
-            'inline-flex min-h-10 min-w-10 items-center justify-center gap-1 rounded-full border px-2 text-xs tabular-nums md:min-h-8',
+            'inline-flex min-h-10 min-w-10 items-center justify-center gap-1 rounded-full border px-2 text-xs tabular-nums md:pointer-fine:min-h-8',
             reaction.mine
               ? 'border-text-primary bg-surface-tertiary text-text-primary'
               : 'border-border-light text-text-secondary hover:bg-surface-hover',
@@ -307,7 +307,7 @@ export function LineMenuButton({
       aria-expanded={state !== 'none'}
       aria-label={localize('com_ui_letibot_rooms_line_menu')}
       onClick={onToggle}
-      className="text-text-secondary hover:bg-surface-hover hover:text-text-primary focus-visible:ring-text-primary inline-flex min-h-10 min-w-10 shrink-0 items-center justify-center rounded-lg outline-hidden focus-visible:ring-2 md:min-h-8 md:min-w-8"
+      className="text-text-secondary hover:bg-surface-hover hover:text-text-primary focus-visible:ring-text-primary inline-flex min-h-10 min-w-10 shrink-0 items-center justify-center rounded-lg outline-hidden focus-visible:ring-2 md:pointer-fine:min-h-8 md:pointer-fine:min-w-8"
     >
       <MoreHorizontal className="size-4" aria-hidden="true" />
     </button>

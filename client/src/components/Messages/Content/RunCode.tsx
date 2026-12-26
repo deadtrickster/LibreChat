@@ -22,7 +22,8 @@ const stateIcons: Record<RunState, IconNode> = {
 
 /** A code bar's buttons on a phone: a 40px tap box around the same 18px icon, pulled back into
  *  the bar's height so the bar does not grow. The bar drops its gap there to keep the spacing. */
-export const CODE_BAR_TAP = 'max-md:-my-[5px] max-md:size-10';
+export const CODE_BAR_TAP =
+  'max-md:-my-[5px] max-md:size-10 pointer-coarse:-my-[5px] pointer-coarse:size-10';
 
 const RunCode: React.FC<CodeBarProps & { iconOnly?: boolean; className?: string }> = React.memo(
   ({ lang, codeRef, blockIndex, iconOnly = false, className }) => {

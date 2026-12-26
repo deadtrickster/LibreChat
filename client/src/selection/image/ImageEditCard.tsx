@@ -48,7 +48,7 @@ export function parseImageEditReport(output: unknown, args?: unknown): ImageEdit
 }
 
 const toggle =
-  'rounded-md px-2 py-1 text-xs text-text-secondary hover:bg-surface-hover hover:text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring-primary max-md:min-h-10';
+  'rounded-md px-2 py-1 text-xs text-text-secondary hover:bg-surface-hover hover:text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring-primary max-md:min-h-10 pointer-coarse:min-h-10';
 
 /**
  * The model's picture edit in its own reply: the new version (or the proposal) with the version

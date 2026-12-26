@@ -23,7 +23,7 @@ const CodeBar: React.FC<CodeBarProps> = React.memo(
         {plugin === true ? (
           <InfoIcon className="text-text-secondary ms-auto flex h-4 w-4 gap-2" />
         ) : (
-          <div className="flex items-center justify-center gap-2 max-md:gap-0">
+          <div className="flex items-center justify-center gap-2 max-md:gap-0 pointer-coarse:gap-0">
             {allowExecution === true && (
               <RunCode
                 lang={lang}
