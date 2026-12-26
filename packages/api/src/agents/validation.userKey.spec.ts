@@ -77,16 +77,14 @@ const getUserKeyError = (endpoint: string) =>
     getUserKeyValues,
     getUserKeyExpiry,
   });
-const logViolation = jest.fn();
+const reportViolation = jest.fn();
 
 function validate(agent: { provider: string; model: string }, withKeyCheck = true) {
   return validateAgentModel({
-    req,
-    res: {} as never,
     agent: agent as never,
     getEndpointModels,
     ...(withKeyCheck && { getUserKeyError }),
-    logViolation,
+    reportViolation,
   });
 }
 
@@ -117,6 +115,10 @@ beforeAll(async () => {
   for (const endpoint of appConfig.endpoints![EModelEndpoint.custom]!) {
     endpoint.baseURL = baseURL;
   }
+  /* The provider is a local server: private addresses must be allowed by name and port. */
+  (appConfig.endpoints as { allowedAddresses?: string[] }).allowedAddresses = [
+    `127.0.0.1:${(server.address() as AddressInfo).port}`,
+  ];
 });
 
 afterAll(async () => {
@@ -127,7 +129,7 @@ beforeEach(() => {
   stored.clear();
   expiries.clear();
   authorizations.length = 0;
-  logViolation.mockReset();
+  reportViolation.mockReset();
   getUserKeyValues.mockClear();
   getUserKeyExpiry.mockClear();
 });
@@ -140,7 +142,7 @@ describe('validateAgentModel — a user_provided custom endpoint', () => {
 
     expect(result).toEqual({ isValid: true });
     expect(authorizations).toContain(`Bearer ${UPSTREAM_TOKEN}`);
-    expect(logViolation).not.toHaveBeenCalled();
+    expect(reportViolation).not.toHaveBeenCalled();
   });
 
   it('refuses with the missing-key error, and fetches nothing, when the user stored no key', async () => {
@@ -152,7 +154,7 @@ describe('validateAgentModel — a user_provided custom endpoint', () => {
       endpoint: ENDPOINT,
     });
     expect(authorizations).toEqual([]);
-    expect(logViolation).not.toHaveBeenCalled();
+    expect(reportViolation).not.toHaveBeenCalled();
   });
 
   it('refuses with the expired-key error when the stored key passed its expiry', async () => {
@@ -204,7 +206,7 @@ describe('validateAgentModel — a user_provided custom endpoint', () => {
     expect(result.isValid).toBe(false);
     expect(JSON.parse(result.error!.message)).toMatchObject({ type: 'illegal_model_request' });
     expect(authorizations).toEqual([]);
-    expect(logViolation).toHaveBeenCalledTimes(1);
+    expect(reportViolation).toHaveBeenCalledTimes(1);
   });
 
   it('leaves an admin-key endpoint validating its configured model without a user key', async () => {

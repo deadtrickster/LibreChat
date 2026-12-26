@@ -5,6 +5,8 @@ module.exports = {
   transform: {
     '\\.[cm]?[jt]sx?$': swcTransformer,
   },
+  /* jsdom (the svg spec) loads parse5 8, which ships ESM only. */
+  transformIgnorePatterns: ['/node_modules/(?!(parse5|entities)/)'],
   collectCoverageFrom: ['src/**/*.{js,jsx,ts,tsx}', '!<rootDir>/node_modules/'],
   coveragePathIgnorePatterns: ['/node_modules/', '/dist/'],
   coverageReporters: ['text', 'cobertura'],

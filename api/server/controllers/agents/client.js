@@ -272,6 +272,7 @@ const {
   createRunLoop,
   processAssistantStream,
   isTriggered,
+  readScheduled,
   readEventBinding,
   readChatTurnState,
   isConcurrencyExempt,
@@ -386,7 +387,7 @@ const captureRunContextMeta = (client) =>
 /** Ask rides along by default only on a person's own turn: a scheduled fire or an agent trigger
  *  has nobody to answer, so there only an agent that declares ask gets it. */
 function askUserQuestionDefaultOn(req) {
-  return req?._isScheduledFire !== true && req?._isAgentTrigger !== true;
+  return req != null && !isTriggered(req) && readScheduled(req) !== true;
 }
 
 class AgentClient extends BaseClient {

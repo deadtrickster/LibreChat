@@ -330,6 +330,7 @@ describe('GET /api/letibot/status', () => {
     ctx: { resident: 41234, window: 262144, cached_pct: 92 },
     turn_id: 't-1',
     priority: { set: 'auto', effective: null },
+    progress: null,
   };
 
   test('reads the session status with the requesting user key', async () => {
@@ -354,6 +355,7 @@ describe('GET /api/letibot/status', () => {
       ctx: { resident: 0, window: 0, cached_pct: 0 },
       turn_id: null,
       priority: { set: 'auto', effective: null },
+      progress: null,
     });
   });
 

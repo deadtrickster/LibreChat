@@ -1360,7 +1360,11 @@ export function createShareMethods(mongoose: typeof import('mongoose')): {
     if (!share?.conversationId || share.user == null) {
       return false;
     }
-    const Conversation = mongoose.models.Conversation as Model<t.IConversation>;
+    const Conversation = mongoose.models.Conversation as Model<t.IConversation> | undefined;
+    /* Without a conversation store nothing can be trashed. */
+    if (Conversation == null) {
+      return false;
+    }
     const hit = await Conversation.exists({
       conversationId: share.conversationId,
       user: String(share.user),
@@ -2283,7 +2287,7 @@ export function createShareMethods(mongoose: typeof import('mongoose')): {
     }
     if (await isShareConversationTrashed(share)) {
       /* Reported as snapshotted so the caller does not backfill a trashed chat's files. */
-      return { file: null, hasSnapshots: true, optedOut: false };
+      return { file: null, hasSnapshots: true, optedOut: false, owner: null };
     }
 
     const hasSnapshots = share.fileSnapshots !== undefined;

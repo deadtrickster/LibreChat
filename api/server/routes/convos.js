@@ -782,11 +782,15 @@ async function destroyConversation({
   checkpointer,
   conversationId,
   files = plainChatFiles,
+  trashFiles = false,
 }) {
   const sharedByOwner =
     Collab.enabled() && (await db.getConvo(userId, conversationId))?.collabOwner === userId;
   const filter = { conversationId };
-  await Trash.releaseRemnants(userId, [conversationId]);
+  /* Files the person asked to keep restorable go to the file trash instead of expiring. */
+  if (!trashFiles) {
+    await Trash.releaseRemnants(userId, [conversationId]);
+  }
   const checkpointDeletion = await openCheckpointDeletion(
     userId,
     tenantId,
@@ -929,6 +933,7 @@ router.delete('/', configMiddleware, async (req, res) => {
       checkpointer,
       conversationId: filter.conversationId,
       files,
+      trashFiles: req.body?.arg?.trashFiles === true,
     });
     res.status(201).json(dbResponse);
   } catch (error) {

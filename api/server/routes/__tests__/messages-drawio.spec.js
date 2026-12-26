@@ -32,7 +32,9 @@ jest.mock('@librechat/api', () => ({
 }));
 
 jest.mock('~/server/services/Config', () => ({ getAppConfig: jest.fn() }));
-jest.mock('~/server/services/Endpoints/agents/subagentThreadStore', () => ({}));
+jest.mock('~/server/services/Endpoints/agents/subagentThreadStore', () => ({
+  isThreadActiveForOwner: jest.fn().mockReturnValue(false),
+}));
 
 jest.mock('@librechat/data-schemas', () => ({
   ...jest.requireActual('@librechat/data-schemas'),
@@ -40,6 +42,7 @@ jest.mock('@librechat/data-schemas', () => ({
 }));
 
 jest.mock('~/models', () => ({
+  getConvo: jest.fn().mockResolvedValue(null),
   saveConvo: jest.fn(),
   saveMessage: jest.fn(),
   getMessages: jest.fn(),

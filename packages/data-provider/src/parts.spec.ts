@@ -132,7 +132,7 @@ const samples: Record<ContentTypes, MappableContentPart> = {
         user: 'u-1',
         messageId: 'msg-1',
         toolCallId: 'call-1',
-      } as TAttachment,
+      } as unknown as TAttachment,
     ],
   },
 };

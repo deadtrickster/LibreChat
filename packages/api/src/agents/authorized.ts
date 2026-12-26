@@ -89,7 +89,7 @@ function enforcedAgent(req: AccessRequest, endpoint: string): string | undefined
     return;
   }
   const result = resolveModelSpecForEndpoint({ modelSpecs, spec, endpoint });
-  return 'modelSpec' in result ? result.modelSpec.preset.agent_id : undefined;
+  return 'modelSpec' in result ? (result.modelSpec.preset.agent_id ?? undefined) : undefined;
 }
 
 /** Authorize both resources before handing the ACL-resolved primary agent to the builder. */

@@ -73,6 +73,7 @@ const STATUS = {
   notice: STALL,
   ctx: { resident: 12000, window: 200000, cached_pct: 42 },
   priority: { set: 'auto', effective: null },
+  progress: null,
 };
 
 const interrupt = (body) => request(app).post('/api/letibot/interrupt').send(body);

@@ -145,6 +145,8 @@ jest.mock('librechat-data-provider', () => {
     ToolCallTypes: actual.ToolCallTypes,
     Constants: actual.Constants,
     normalizeServerName: actual.normalizeServerName,
+    normalizeEndpointName: actual.normalizeEndpointName,
+    LETIBOT_ENDPOINT: actual.LETIBOT_ENDPOINT,
     PermissionTypes: {
       SHARED_LINKS: 'SHARED_LINKS',
     },

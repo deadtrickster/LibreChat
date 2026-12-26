@@ -127,7 +127,8 @@ export function prepareResponseTitle(
       if (started) return;
       started = true;
       const generate = async (signal: AbortSignal) =>
-        (await generateAgentTitle({ logger, env }, request, {
+        /* An API run keeps its own fallback, the agent's name. */
+        (await generateAgentTitle({ logger, env, firstPromptFallback: false }, request, {
           text,
           signal,
           client: createClient(run, response),

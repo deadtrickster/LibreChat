@@ -36,6 +36,7 @@ describe('formatMCPServerTools titles', () => {
     const catalog = formatMCPServerTools(
       'home',
       [{ name: 'fan_status' }, { name: 'fan_set', title: 'fan_set' }, { name: 'fan_off' }],
+      undefined,
       { fan_status: 'Read the fan', fan_set: 'Set the fan speed' },
     );
     const titles = Object.fromEntries(

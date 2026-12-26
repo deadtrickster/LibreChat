@@ -45,6 +45,8 @@ export const ContextPartKeys = {
   /** The agent's instructions when they hold temporal variables and `stableContext` is off. */
   temporal: 'temporal',
   artifacts: 'artifacts',
+  /** How to answer with an edit proposal (letibot fork), initial agent only. */
+  proposals: 'proposals',
   skills: 'skills',
   rag: 'rag',
   memory: 'memory',
@@ -78,6 +80,7 @@ const CONTEXT_PARTS: PartSpec[] = [
   { key: ContextPartKeys.memoryGuard, kind: 'static', stage: 'init' },
   { key: ContextPartKeys.temporal, kind: 'turn', stage: 'init' },
   { key: ContextPartKeys.artifacts, kind: 'static', stage: 'init' },
+  { key: ContextPartKeys.proposals, kind: 'static', stage: 'init' },
   { key: ContextPartKeys.skills, kind: 'static', stage: 'init' },
   /** Retrieved for the text of the current message. */
   { key: ContextPartKeys.rag, kind: 'turn', stage: 'request' },

@@ -229,8 +229,10 @@ describe('a fenced chat turn', () => {
      * reused, this turn took 50 calls against 17 unfenced. */
     const total = (counts: Record<string, number>) =>
       Object.values(counts).reduce((sum, count) => sum + count, 0);
-    expect(total(unfenced)).toBe(17);
-    expect(total(calls)).toBe(22);
+    /* Plus four for the importance counters: each appending save reads the new messages and
+     * the stored counters. */
+    expect(total(unfenced)).toBe(21);
+    expect(total(calls)).toBe(26);
     const stored = await conversations().findOne({ conversationId });
     expect(stored?.messages).toHaveLength(6);
     expect(stored?.expiredAt ?? null).toBeNull();

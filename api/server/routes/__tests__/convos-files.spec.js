@@ -6,6 +6,8 @@ const { MongoMemoryServer } = require('mongodb-memory-server');
 const { createModels } = require('@librechat/data-schemas');
 const { FileContext, FileSources } = require('librechat-data-provider');
 
+/* The chat trash (the fork) keeps a deleted chat and its files; these cases cover deletion. */
+process.env.TRASH_RETENTION_DAYS = '0';
 jest.mock('~/server/services/Integrations', () => ({ service: null }));
 jest.mock('~/server/services/Config', () => ({
   getAppConfig: jest.fn(),

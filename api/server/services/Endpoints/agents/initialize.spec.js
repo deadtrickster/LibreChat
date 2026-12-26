@@ -283,6 +283,8 @@ describe('initializeClient — processAgent ACL gate', () => {
         agent: expect.objectContaining({ id: PRIMARY_ID }),
         role: 'USER',
         getEndpointModels: expect.any(Function),
+        /* The fork checks a user_provided endpoint's key before refusing its model. */
+        getUserKeyError: expect.any(Function),
         reportViolation,
       });
     });
