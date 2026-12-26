@@ -58,8 +58,8 @@ function Tool({
             aria-haspopup={haspopup}
             data-split={addon != null ? '' : undefined}
             onClick={onClick}
-            /* A phone gets a 40px tap target. */
-            className="min-w-0 max-md:min-h-10"
+            /* A finger gets a 40px tap target: a phone, a tablet, a phone on its side. */
+            className="touch:min-h-10 min-w-0"
           >
             {icon != null && (
               <span className="relative flex shrink-0 items-center" aria-hidden="true">
