@@ -4,7 +4,7 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { EModelEndpoint, ErrorTypes, ViolationTypes } from 'librechat-data-provider';
 import type { Agent, TEndpointsConfig, TMessage } from 'librechat-data-provider';
-import type { MessagePartsHost, SetKeyDialogProps } from '../../../react/host';
+import type { ErrorFrameProps, MessagePartsHost, SetKeyDialogProps } from '../../../react/host';
 import type { ErrorEnvironment } from '../../../core/errors';
 import { getStreamStartFailureText } from '../../../core/resumable/errors';
 import { createMessagePartsHost } from '../../../__fixtures__/partsHost';
@@ -175,6 +175,36 @@ describe('an error with the host members', () => {
     expect(screen.getByRole('alert')).toContainElement(screen.getByRole('button'));
     expect(renderErrorActions).toHaveBeenCalledWith({ text: failure, messageId: 'reply-1' });
   });
+
+  it('draws a failure of an endpoint the host claims in the host’s frame', () => {
+    const failure = text({ type: ErrorTypes.MODERATION });
+    const renderErrorFrame = jest.fn(({ endpoint, children, className }: ErrorFrameProps) =>
+      endpoint === 'remote' ? (
+        <section data-testid="host-frame" className={className}>
+          {children}
+        </section>
+      ) : undefined,
+    );
+    const host = {
+      renderErrorFrame,
+      renderErrorActions: () => <button type="button">Retry without files</button>,
+    };
+    const remote = { ...row, endpoint: 'remote' } as TMessage;
+    const view = draw(<ErrorMessage text={failure} message={remote} className="my-2" />, host);
+
+    const frame = screen.getByTestId('host-frame');
+    expect(frame).toHaveClass('my-2');
+    expect(frame).toContainElement(screen.getByRole('button'));
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(renderErrorFrame).toHaveBeenCalledWith(
+      expect.objectContaining({ text: failure, endpoint: 'remote' }),
+    );
+    view.unmount();
+
+    draw(<ErrorMessage text={failure} message={row} />, host);
+    expect(screen.queryByTestId('host-frame')).not.toBeInTheDocument();
+    expect(screen.getByRole('alert')).toContainElement(screen.getByRole('button'));
+  });
 });
 
 describe('error text', () => {
@@ -342,6 +372,15 @@ describe('error text', () => {
     const alert = screen.getByRole('alert');
     expect(alert).toHaveClass('max-w-full', 'min-w-0', 'wrap-anywhere');
     expect(alert).toHaveTextContent(longUrl);
+  });
+
+  it('fills the message column and marks the failure with the error icon', () => {
+    draw(<ErrorMessage text={text({ type: ErrorTypes.MODERATION })} message={row} />);
+
+    const alert = screen.getByRole('alert');
+    expect(alert).toHaveClass('w-full');
+    expect(alert.firstElementChild).toBe(screen.getByTestId('error-icon'));
+    expect(screen.getByTestId('error-icon')).toHaveClass('text-status-error');
   });
 
   it('allows long action button labels to wrap instead of overflowing narrow error boxes', () => {

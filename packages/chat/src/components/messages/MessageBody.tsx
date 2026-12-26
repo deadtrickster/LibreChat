@@ -6,7 +6,7 @@ import type { TMessage } from 'librechat-data-provider';
 import type { MessageBodySlotProps } from '../../react/messages/host';
 import ContentFilterNotice, { isContentFilteredMessage } from '../parts/ContentFilterNotice';
 import { renderMarkdown as defaultRenderMarkdown } from '../renderers';
-import ErrorMessage, { ErrorBox } from '../errors/ErrorMessage';
+import ErrorMessage, { ErrorFrame } from '../errors/ErrorMessage';
 import ToolCallLimitNotice from '../parts/ToolCallLimitNotice';
 import { useMessagesHost } from '../../react/messages/host';
 import { useMessagePartsHost } from '../../react/host';
@@ -98,13 +98,13 @@ export function UnfinishedMessage({ message }: { message: TMessage }): ReactNode
   }
 
   /**
-   * Copy this package authored, not a persisted failure: it goes straight into the error box.
+   * Copy this package authored, not a persisted failure: it goes straight into the error frame.
    * Routing it through the error card would have the unclassified-text path treat the sentence as
    * provider prose and headline it with "<provider> could not complete this request".
    */
   return (
     <Container message={message}>
-      <ErrorBox>{localize('com_ui_response_incomplete')}</ErrorBox>
+      <ErrorFrame text={localize('com_ui_response_incomplete')} endpoint={message.endpoint} />
     </Container>
   );
 }

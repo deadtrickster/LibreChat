@@ -1,7 +1,7 @@
 import { useCallback, useContext, useMemo } from 'react';
 import { useAtomValue, useSetAtom } from 'jotai';
 import { useToastContext } from '@librechat/client';
-import { AnimatedText } from '@librechat/chat/components';
+import { AnimatedText, Notice } from '@librechat/chat/components';
 import { dataService, normalizeServerName } from 'librechat-data-provider';
 import { setDefaultMessagePartsHost, pendingSteersByConvoId } from '@librechat/chat/react';
 import { useRecoilCallback, useRecoilValue, useResetRecoilState, useSetRecoilState } from 'recoil';
@@ -287,6 +287,9 @@ export const appMessagePartsHost: MessagePartsHost = {
   useBalanceDisplay,
   renderSetKeyDialog: (props) => getAppErrorSlots()?.renderSetKeyDialog(props) ?? null,
   renderErrorActions: (props) => getAppErrorSlots()?.renderErrorActions(props) ?? null,
+  /* A letibot session's failure is one of its notices, so it wears the session notice. */
+  renderErrorFrame: ({ endpoint, ...props }) =>
+    endpoint === 'letibot' ? <Notice level="error" placement="inline" {...props} /> : undefined,
   useApprovalResumeHost: () => getAppApprovalHooks().useApprovalResumeHost(),
   useAskAnswerMode: (conversationId) => getAppApprovalHooks().useAskAnswerMode(conversationId),
 };

@@ -52,6 +52,7 @@ export type {
   ToolCallLocalize,
   SetKeyDialogProps,
   ErrorActionsProps,
+  ErrorFrameProps,
   AgentBuilderAccess,
   MessagePartsBalanceDisplay,
 } from './react/host';

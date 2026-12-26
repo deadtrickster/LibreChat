@@ -290,6 +290,17 @@ export type ErrorActionsProps = {
   messageId?: string;
 };
 
+/** A failed turn's box as the host draws it, around the package's own error text and actions. */
+export type ErrorFrameProps = {
+  /** The failed turn's text as persisted, or the sentence the package wrote for it. */
+  text: string;
+  /** The failed turn's endpoint, when known. */
+  endpoint?: string | null;
+  /** The classified error and its actions; absent when `text` is the whole statement. */
+  children?: ReactNode;
+  className?: string;
+};
+
 /** The host's panel for artifacts of the library, as the rows that open it drive it. */
 export type ExhibitPanel = {
   /** What is on display, if anything: one version of one artifact. */
@@ -506,6 +517,11 @@ export interface MessagePartsHost {
    * without its files, inside the error's box under its text. Without it the error stands alone.
    */
   renderErrorActions?: (props: ErrorActionsProps) => ReactNode;
+  /**
+   * Draws the box a failed turn is stated in, for endpoints whose failures the host states with
+   * its own component. `undefined` leaves the package's `ErrorBox`.
+   */
+  renderErrorFrame?: (props: ErrorFrameProps) => ReactNode | undefined;
 }
 
 const noop = (): void => undefined;

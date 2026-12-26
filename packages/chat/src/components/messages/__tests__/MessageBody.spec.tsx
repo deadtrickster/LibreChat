@@ -290,6 +290,20 @@ describe('UnfinishedMessage', () => {
     );
   });
 
+  it('states the incomplete warning in the host’s frame for an endpoint it claims', () => {
+    draw(<UnfinishedMessage message={message({ finish_reason: 'length', endpoint: 'remote' })} />, {
+      renderErrorFrame: ({ endpoint, text, children }) =>
+        endpoint === 'remote' ? (
+          <section data-testid="host-frame">{children ?? text}</section>
+        ) : undefined,
+    });
+
+    expect(screen.getByTestId('host-frame')).toHaveTextContent(
+      'This response stopped before it finished. Regenerate it or send a new message.',
+    );
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
   it('shows the content-filter notice on a filtered plain-text reply', () => {
     draw(
       <MessageBody

@@ -1,9 +1,11 @@
 import { Suspense } from 'react';
+import { XCircle } from 'lucide-react';
 import { cn, Alert, DelayedRender, useLocalize } from '@librechat/client';
 import type { TMessage } from 'librechat-data-provider';
 import type { ReactNode } from 'react';
 import { useMessagePartsHost } from '../../react/host';
 import { useOnline } from '../../react/errors';
+import { useErrorSource } from '../../react/messages/error';
 import Container from '../parts/Container';
 import EmptyText from '../EmptyText';
 import ErrorText from './ErrorText';
@@ -18,7 +20,10 @@ const LoadingFallback = () => (
   </div>
 );
 
-/** The box an error is stated in: an assertive live region on the error surface. */
+/**
+ * The box an error is stated in: an assertive live region on the error surface. It takes the
+ * message column's width, and the icon marks it as a failure, not a quoted reply.
+ */
 export function ErrorBox({
   children,
   className = '',
@@ -31,13 +36,41 @@ export function ErrorBox({
       role="alert"
       aria-live="assertive"
       className={cn(
-        'border-status-error-border bg-status-error-subtle text-text-secondary max-w-full min-w-0 rounded-xl border p-3 text-sm wrap-anywhere',
+        'border-status-error-border bg-status-error-subtle text-text-secondary flex w-full max-w-full min-w-0 items-start gap-2 rounded-xl border p-3 text-sm wrap-anywhere',
         className,
       )}
     >
-      {children}
+      <XCircle
+        className="text-status-error mt-0.5 size-4 shrink-0"
+        aria-hidden="true"
+        data-testid="error-icon"
+      />
+      <div className="min-w-0 flex-1">{children}</div>
     </div>
   );
+}
+
+/**
+ * The box a failed turn is stated in: `ErrorBox`, unless the host draws failures of this endpoint
+ * with its own component. Without children `text` is the whole statement.
+ */
+export function ErrorFrame({
+  text,
+  endpoint,
+  children,
+  className = '',
+}: {
+  text: string;
+  endpoint?: string | null;
+  children?: ReactNode;
+  className?: string;
+}): ReactNode {
+  const { renderErrorFrame } = useMessagePartsHost();
+  const hosted = renderErrorFrame?.({ text, endpoint, children, className });
+  if (hosted !== undefined) {
+    return hosted;
+  }
+  return <ErrorBox className={className}>{children ?? text}</ErrorBox>;
 }
 
 function ConnectionError({ message }: { message?: TMessage }): ReactNode {
@@ -79,16 +112,18 @@ export default function ErrorMessage({
   className?: string;
 }): ReactNode {
   const { renderErrorActions } = useMessagePartsHost();
+  const source = useErrorSource();
+  const endpoint = message?.endpoint ?? source?.endpoint;
   if (text === ERROR_CONNECTION_TEXT) {
     return <ConnectionError message={message} />;
   }
 
   return (
     <Container message={message}>
-      <ErrorBox className={className}>
+      <ErrorFrame text={text} endpoint={endpoint} className={className}>
         <ErrorText text={text} message={message} />
         {renderErrorActions?.({ text, messageId: message?.messageId })}
-      </ErrorBox>
+      </ErrorFrame>
     </Container>
   );
 }
