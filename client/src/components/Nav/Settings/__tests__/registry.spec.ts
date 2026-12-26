@@ -63,6 +63,7 @@ describe('settings registry', () => {
       'voice',
       'decibelValue',
       'cacheTTS',
+      'deleteCache',
       'revokeKeys',
       'twoFactor',
       'deleteAccount',

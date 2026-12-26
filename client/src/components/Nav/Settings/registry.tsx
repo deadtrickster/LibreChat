@@ -911,6 +911,7 @@ export const registry: SettingEntry[] = [
   // Data controls · Danger zone
   {
     id: 'deleteCache',
+    capability: RoleCapability.technicalDetails,
     tab: DATA,
     section: 'danger',
     labelKey: 'com_ui_settings_label_delete_cache',

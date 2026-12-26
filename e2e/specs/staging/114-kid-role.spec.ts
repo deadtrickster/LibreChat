@@ -190,7 +190,7 @@ test.describe('the page, by role', () => {
       for (const [tab, gone] of [
         [
           'data',
-          ['Import', 'Archive all', 'Provider API keys', 'Delete all chats', 'saved memories'],
+          ['Import', 'Archive all', 'Provider API keys', 'Delete all chats', 'saved memories', 'TTS cache'],
         ],
         ['account', ['Delete account', 'Two-Factor']],
         ['about', ['Commit', 'Branch', 'Copy diagnostics']],
