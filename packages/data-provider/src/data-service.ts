@@ -2317,8 +2317,12 @@ export const requestContact = (
 ): Promise<so.TSocialContactRequestResponse> =>
   request.post(endpoints.socialContactRequests(), body);
 
-export const respondContactRequest = (requestId: string, accept: boolean): Promise<so.TSocialOk> =>
-  request.post(endpoints.socialContactRequest(requestId), { accept });
+export const respondContactRequest = (
+  requestId: string,
+  accept: boolean,
+  forKid?: string,
+): Promise<so.TSocialOk> =>
+  request.post(endpoints.socialContactRequest(requestId), forKid ? { accept, forKid } : { accept });
 
 export const removeContact = (userId: string): Promise<so.TSocialOk> =>
   request.delete(endpoints.socialContact(userId));

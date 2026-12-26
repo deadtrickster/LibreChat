@@ -23,6 +23,7 @@ jest.mock('@librechat/client', () => ({
 }));
 
 jest.mock('~/hooks', () => ({
+  useRoleCan: () => true,
   useFavorites: () => ({
     isFavoriteAgent: () => mockIsFavorite,
     toggleFavoriteAgent: mockToggleFavoriteAgent,

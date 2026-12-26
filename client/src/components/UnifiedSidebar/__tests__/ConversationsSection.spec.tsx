@@ -86,6 +86,7 @@ jest.mock('~/hooks', () => ({
   __esModule: true,
   useLocalize: () => (key: string) => key,
   useHasAccess: () => true,
+  useRoleCan: () => true,
   useAuthContext: () => ({ isAuthenticated: true }),
   useLocalStorage: () => [true, mockSetChatsExpanded],
   useNavScrolling: () => ({ moveToTop: mockMoveToTop }),

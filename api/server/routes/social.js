@@ -6,7 +6,12 @@ const express = require('express');
 const { v4: uuidv4 } = require('uuid');
 const { logger } = require('@librechat/data-schemas');
 const { buildMessageFiles } = require('@librechat/api');
-const { addressedPersona, resolveMentions } = require('librechat-data-provider');
+const {
+  roleCan,
+  RoleCapability,
+  addressedPersona,
+  resolveMentions,
+} = require('librechat-data-provider');
 const { requireJwtAuth } = require('~/server/middleware');
 const { getConvo, getFiles, getMessages, saveMessage } = require('~/models');
 const Social = require('~/server/services/Social');
@@ -84,13 +89,34 @@ router.get(
   '/contacts',
   handle((_req, me) => Social.listContacts(me)),
 );
+const family = () => require('~/server/services/Assistant/family');
+const canContact = (req) => roleCan(req.user?.role, RoleCapability.contacts);
+const notOffered = () => new Social.SocialError(403, 'Not available for this account');
+
+/**
+ * A child's role neither sends nor answers contact requests: what reaches it is listed to its
+ * guardians instead, each row naming the child (`forKid`), and a guardian answers for it.
+ */
 router.get(
   '/contacts/requests',
-  handle((_req, me) => Social.listRequests(me)),
+  handle(async (req, me) => {
+    if (!canContact(req)) {
+      return { incoming: [], outgoing: [] };
+    }
+    const own = await Social.listRequests(me);
+    for (const kidId of await family().kidsOf(me)) {
+      const { incoming } = await Social.listRequests(kidId);
+      own.incoming.push(...incoming.map((row) => ({ ...row, forKid: String(kidId) })));
+    }
+    return own;
+  }),
 );
 router.post(
   '/contacts/requests',
   handle((req, me) => {
+    if (!canContact(req)) {
+      throw notOffered();
+    }
     const { to, relation } = req.body ?? {};
     if (typeof to !== 'string' || !to.trim()) {
       throw badRequest('to is required');
@@ -103,6 +129,17 @@ router.post(
   handle(async (req, me) => {
     if (typeof req.body?.accept !== 'boolean') {
       throw badRequest('accept must be a boolean');
+    }
+    const forKid = req.body?.forKid;
+    if (typeof forKid === 'string' && forKid !== '') {
+      if (!canContact(req) || !(await family().isGuardianOf(me, forKid))) {
+        throw notOffered();
+      }
+      await Social.respondContact(req.params.id, forKid, req.body.accept);
+      return;
+    }
+    if (!canContact(req)) {
+      throw notOffered();
     }
     await Social.respondContact(req.params.id, me, req.body.accept);
   }),

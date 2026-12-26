@@ -11,6 +11,7 @@ jest.mock('~/utils', () => ({
 }));
 
 jest.mock('~/hooks', () => ({
+  useRoleCan: () => true,
   useLocalize: () => (key: string) => {
     const labels: Record<string, string> = {
       com_ui_agent: 'Agent',

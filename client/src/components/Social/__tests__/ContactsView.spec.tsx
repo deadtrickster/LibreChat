@@ -11,6 +11,10 @@ jest.mock('~/hooks', () => ({
   useLocalize: () => (key: string, values?: Record<string, string>) =>
     values ? `${key}:${Object.values(values).join(',')}` : key,
   useAuthContext: () => ({ user: { id: 'me' } }),
+  useRoleCan: () => true,
+}));
+jest.mock('~/data-provider/Assistant', () => ({
+  useAssistantMeQuery: () => ({ data: undefined }),
 }));
 jest.mock('~/hooks/Nav/useDrawerViewport', () => ({ __esModule: true, default: () => false }));
 jest.mock('~/components/Chat/Menus/OpenSidebar', () => ({ __esModule: true, default: () => null }));

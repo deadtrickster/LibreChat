@@ -50,6 +50,7 @@ const mockLocalize = jest.fn((key: string, options?: { count?: number; category?
 let mockHasAccess = true;
 
 jest.mock('~/hooks', () => ({
+  useRoleCan: () => true,
   useLocalize: () => mockLocalize,
   useDocumentTitle: jest.fn(),
   useHasAccess: jest.fn(() => mockHasAccess),

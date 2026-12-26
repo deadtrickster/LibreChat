@@ -13,13 +13,20 @@ jest.mock('~/models', () => {
   };
 });
 
+/* Guardianship lives in Mongo; here Alice guards Carol, the only child. */
+let mockKids = {};
+jest.mock('~/server/services/Assistant/family', () => ({
+  kidsOf: async (id) => mockKids[String(id)] ?? [],
+  isGuardianOf: async (g, k) => (mockKids[String(g)] ?? []).includes(String(k)),
+}));
+
 jest.mock('~/server/middleware', () => ({
   requireJwtAuth: (req, res, next) => {
     const id = req.headers['x-test-user'];
     if (!id) {
       return res.status(401).json({ message: 'Unauthorized' });
     }
-    req.user = { id, _id: id };
+    req.user = { id, _id: id, role: req.headers['x-test-role'] ?? 'ADMIN' };
     next();
   },
 }));
@@ -128,6 +135,38 @@ describeArango('/api/social with the graph', () => {
       .post(`/api/social/contacts/requests/${sent.body.requestId}`, { accept: true })
       .expect(200);
   }
+
+  test("a child's role neither sends nor answers; its guardian answers for it", async () => {
+    mockKids = { [String(A)]: [String(C)] };
+    const kid = (url, body) =>
+      request(app).post(url).set('x-test-user', C).set('x-test-role', 'KID').send(body);
+    await kid('/api/social/contacts/requests', { to: 'bob' }).expect(403);
+    const sent = await as(B).post('/api/social/contacts/requests', { to: 'carol' }).expect(200);
+    const seen = await request(app)
+      .get('/api/social/contacts/requests')
+      .set('x-test-user', C)
+      .set('x-test-role', 'KID')
+      .expect(200);
+    expect(seen.body).toEqual({ incoming: [], outgoing: [] });
+    await kid(`/api/social/contacts/requests/${sent.body.requestId}`, { accept: true }).expect(403);
+    const guardian = await as(A).get('/api/social/contacts/requests').expect(200);
+    expect(guardian.body.incoming).toEqual([
+      expect.objectContaining({ requestId: sent.body.requestId, forKid: String(C) }),
+    ]);
+    await as(B)
+      .post(`/api/social/contacts/requests/${sent.body.requestId}`, {
+        accept: true,
+        forKid: String(C),
+      })
+      .expect(403);
+    await as(A)
+      .post(`/api/social/contacts/requests/${sent.body.requestId}`, {
+        accept: true,
+        forKid: String(C),
+      })
+      .expect(200);
+    mockKids = {};
+  });
 
   test('contacts and requests round trip', async () => {
     const { body } = await as(A).get('/api/social/enabled').expect(200);

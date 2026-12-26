@@ -64,6 +64,10 @@ test.describe('the server, by role', () => {
       expect(memories.status()).toBe(403);
       expect((await api.post('/api/auth/2fa/enable', { data: {} })).status()).toBe(403);
       expect((await api.delete('/api/user/delete')).status()).toBe(403);
+      expect((await api.get('/api/projects')).status()).toBe(403);
+      expect((await api.get('/api/prompts/groups')).status()).toBe(403);
+      const ask = await api.post('/api/social/contacts/requests', { data: { to: 'sam' } });
+      expect(ask.status()).toBe(403);
       await api.dispose();
     });
 
@@ -92,6 +96,32 @@ test.describe('the server, by role', () => {
       await api.dispose();
     });
   }
+
+  test('a request to a child goes to its guardian, who answers it', async () => {
+    const { api: sam } = await apiAs('sam');
+    const { api: kid, userId: kidId } = await apiAs('kid');
+    const { api: alex } = await apiAs('alex');
+    const sent = await sam.post('/api/social/contacts/requests', { data: { to: 'kid' } });
+    expect(sent.ok(), `request ${sent.status()}`).toBeTruthy();
+    const { requestId } = await sent.json();
+    expect(await (await kid.get('/api/social/contacts/requests')).json()).toEqual({
+      incoming: [],
+      outgoing: [],
+    });
+    const answer = { data: { accept: false } };
+    expect((await kid.post(`/api/social/contacts/requests/${requestId}`, answer)).status()).toBe(
+      403,
+    );
+    const listed = await (await alex.get('/api/social/contacts/requests')).json();
+    expect(listed.incoming).toEqual(
+      expect.arrayContaining([expect.objectContaining({ requestId, forKid: kidId })]),
+    );
+    const declined = await alex.post(`/api/social/contacts/requests/${requestId}`, {
+      data: { accept: false, forKid: kidId },
+    });
+    expect(declined.ok()).toBeTruthy();
+    await Promise.all([sam.dispose(), kid.dispose(), alex.dispose()]);
+  });
 
   test('alex keeps letibot, every MCP server and every base', async () => {
     const { api } = await apiAs('alex');
@@ -190,7 +220,14 @@ test.describe('the page, by role', () => {
       for (const [tab, gone] of [
         [
           'data',
-          ['Import', 'Archive all', 'Provider API keys', 'Delete all chats', 'saved memories', 'TTS cache'],
+          [
+            'Import',
+            'Archive all',
+            'Provider API keys',
+            'Delete all chats',
+            'saved memories',
+            'TTS cache',
+          ],
         ],
         ['account', ['Delete account', 'Two-Factor']],
         ['about', ['Commit', 'Branch', 'Copy diagnostics']],
@@ -206,10 +243,17 @@ test.describe('the page, by role', () => {
           expect(text, `${tab}: ${word}`).not.toContain(word);
         }
       }
-      for (const path of ['/boards', '/mindmap', '/skills']) {
+      for (const path of ['/boards', '/mindmap', '/skills', '/projects']) {
         await page.goto(path);
         await page.waitForURL(/\/c\/new/, { timeout: 15_000 });
       }
+      await expect(page.getByText('New project')).toHaveCount(0);
+      /* The seeded agents are Alex's: Kid's guardian is Alex, Pip has none. */
+      const contact = page.getByText('Contact:', { exact: false });
+      await expect(contact).toHaveCount(who === 'kid' ? 1 : 0);
+      await page.goto('/contacts');
+      await expect(page.getByText('Add contact')).toHaveCount(0);
+      await expect(page.getByText('Requests')).toHaveCount(0);
       expect(errors).toEqual([]);
       await context.close();
     });

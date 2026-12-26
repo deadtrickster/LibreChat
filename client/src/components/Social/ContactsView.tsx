@@ -21,7 +21,9 @@ import OpenSidebar from '~/components/Chat/Menus/OpenSidebar';
 import useDrawerViewport from '~/hooks/Nav/useDrawerViewport';
 import { RELATIONS, partyName, relationKey } from './utils';
 import MemberAvatar from './MemberAvatar';
-import { useLocalize } from '~/hooks';
+import { RoleCapability } from 'librechat-data-provider';
+import { useAssistantMeQuery } from '~/data-provider/Assistant';
+import { useLocalize, useRoleCan } from '~/hooks';
 
 const selectClass =
   'h-theme-button border-border-light bg-surface-primary text-text-primary rounded-lg border px-2 text-sm';
@@ -57,6 +59,8 @@ function Requests() {
   const localize = useLocalize();
   const { data } = useContactRequestsQuery();
   const respond = useRespondContactRequestMutation();
+  const kids = useAssistantMeQuery().data?.family?.kids ?? [];
+  const kidName = (id?: string) => kids.find((k) => k.userId === id)?.name ?? '';
   const incoming = data?.incoming ?? [];
   const outgoing = data?.outgoing ?? [];
 
@@ -72,6 +76,11 @@ function Requests() {
             <li key={req.requestId} className="flex flex-wrap items-center gap-2 py-1">
               <MemberAvatar name={name} />
               <span className="min-w-0 flex-1 truncate text-sm">{name}</span>
+              {req.forKid ? (
+                <span className="text-text-secondary text-xs" data-testid="contact-request-for-kid">
+                  {localize('com_social_for_kid', { name: kidName(req.forKid) })}
+                </span>
+              ) : null}
               <span className="text-text-secondary text-xs">
                 {localize(relationKey(req.relation))}
               </span>
@@ -79,7 +88,9 @@ function Requests() {
                 size="compact"
                 aria-label={localize('com_social_accept', { name })}
                 disabled={respond.isLoading}
-                onClick={() => respond.mutate({ requestId: req.requestId, accept: true })}
+                onClick={() =>
+                  respond.mutate({ requestId: req.requestId, accept: true, forKid: req.forKid })
+                }
               >
                 {localize('com_social_accept_short')}
               </Button>
@@ -88,7 +99,9 @@ function Requests() {
                 variant="outline"
                 aria-label={localize('com_social_decline', { name })}
                 disabled={respond.isLoading}
-                onClick={() => respond.mutate({ requestId: req.requestId, accept: false })}
+                onClick={() =>
+                  respond.mutate({ requestId: req.requestId, accept: false, forKid: req.forKid })
+                }
               >
                 {localize('com_social_decline_short')}
               </Button>
@@ -332,13 +345,15 @@ function Groups({ contacts }: { contacts: TSocialContact[] }) {
 
 function ContactsContent() {
   const { data: contacts = [], isLoading } = useContactsQuery();
+  /* A child neither sends nor answers requests: its guardian sees the ones that reach it. */
+  const contactsOffered = useRoleCan(RoleCapability.contacts);
   if (isLoading) {
     return <Spinner className="m-auto" />;
   }
   return (
     <>
-      <Requests />
-      <AddContact />
+      {contactsOffered && <Requests />}
+      {contactsOffered && <AddContact />}
       <ContactList contacts={contacts} />
       <Groups contacts={contacts} />
     </>

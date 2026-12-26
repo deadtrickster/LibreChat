@@ -19,6 +19,10 @@ export enum RoleCapability {
   personas = 'personas',
   mindMap = 'mindMap',
   bookmarks = 'bookmarks',
+  /** Chat projects: the sidebar section, /projects and /api/projects. */
+  projects = 'projects',
+  /** Sending and answering contact requests; a child's incoming ones go to its guardian. */
+  contacts = 'contacts',
   deleteAccount = 'deleteAccount',
   providerKeys = 'providerKeys',
   importChats = 'importChats',

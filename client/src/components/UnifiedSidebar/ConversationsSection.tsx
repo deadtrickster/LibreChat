@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState, useMemo, memo, useRef } from 'react';
 import { useAtomValue } from 'jotai';
 import { useRecoilValue } from 'recoil';
 import type { InfiniteQueryObserverResult } from '@tanstack/react-query';
+import { RoleCapability } from 'librechat-data-provider';
 import type { ConversationListResponse } from 'librechat-data-provider';
 import type { List } from 'react-virtualized';
 import {
@@ -23,6 +24,7 @@ import {
   useLocalStorage,
   useNavScrolling,
   useScrollFade,
+  useRoleCan,
 } from '~/hooks';
 import { chatFacetParamsAtom, useFreshLocalDay } from '~/components/Conversations/facets';
 import ProjectsSection from '~/components/Conversations/ProjectsSection';
@@ -60,6 +62,7 @@ const ConversationsSection = memo(() => {
   /** Keeps the date facets' midnight anchor advancing while the list is mounted. */
   useFreshLocalDay();
   const search = useRecoilValue(store.search);
+  const projectsOffered = useRoleCan(RoleCapability.projects);
   /** The same projects ProjectsSection reads, so an empty Chats list can tell "every
    *  chat lives under a project" from "this account has nothing yet". Shared key, so
    *  this costs no second request. */
@@ -69,7 +72,7 @@ const ConversationsSection = memo(() => {
     isError: projectsFailed,
   } = useProjectsInfiniteQuery(
     { sortBy: 'lastConversationAt', sortDirection: 'desc', limit: 25 },
-    { enabled: isAuthenticated, staleTime: 30000, cacheTime: 300000 },
+    { enabled: isAuthenticated && projectsOffered, staleTime: 30000, cacheTime: 300000 },
   );
   /** Only a loaded, empty project list proves the account has nothing yet. While the
    *  projects are loading or failed to load, an empty Chats list claims no more than
@@ -253,7 +256,7 @@ const ConversationsSection = memo(() => {
             <div ref={setScrollContent} className="flex min-h-full flex-col">
               {!search.query && <NewChatRow toggleNav={toggleNav} />}
               {!search.query && <AssistantRow toggleNav={toggleNav} />}
-              {!search.query && (
+              {!search.query && projectsOffered && (
                 <ProjectsSection toggleNav={toggleNav} isAuthenticated={isAuthenticated} />
               )}
               {!search.query && (

@@ -11,6 +11,12 @@ jest.mock('~/hooks', () => ({
     };
     return translations[key] || key;
   },
+  useRoleCan: () => mockUnrestricted,
+}));
+
+let mockUnrestricted = true;
+jest.mock('~/data-provider/Assistant', () => ({
+  useAssistantMeQuery: () => ({ data: { family: { guardians: ['guardian-1'] } } }),
 }));
 
 jest.mock('~/utils', () => ({
@@ -18,6 +24,22 @@ jest.mock('~/utils', () => ({
 }));
 
 describe('AgentContact', () => {
+  afterEach(() => {
+    mockUnrestricted = true;
+  });
+
+  it("shows a child the contact only when it is the child's guardian", () => {
+    mockUnrestricted = false;
+    const owner = { name: 'Alex' };
+    const { rerender } = render(
+      <AgentContact agent={{ owner_contact: owner, author: 'guardian-1' }} />,
+    );
+    expect(screen.getByText('Alex')).toBeInTheDocument();
+    rerender(<AgentContact agent={{ owner_contact: owner, author: 'someone-else' }} />);
+    expect(screen.queryByText('Alex')).not.toBeInTheDocument();
+    expect(screen.queryByText('Contact:')).not.toBeInTheDocument();
+  });
+
   it('uses support contact before owner contact', () => {
     render(
       <AgentContact

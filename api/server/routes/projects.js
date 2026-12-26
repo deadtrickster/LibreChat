@@ -1,6 +1,8 @@
 const express = require('express');
 const { createProjectHandlers } = require('@librechat/api');
+const { RoleCapability } = require('librechat-data-provider');
 const { configMiddleware, requireJwtAuth } = require('~/server/middleware');
+const { requireRoleCapability } = require('~/server/middleware/roles/roleCapability');
 const db = require('~/models');
 
 const router = express.Router();
@@ -17,6 +19,7 @@ const handlers = createProjectHandlers({
   getAvailableProjectFiles: db.getAvailableProjectFiles,
 });
 router.use(requireJwtAuth);
+router.use(requireRoleCapability(RoleCapability.projects));
 router.get('/', handlers.listProjects);
 router.post('/', configMiddleware, handlers.createProject);
 router.put('/conversations/:conversationId', handlers.assignConversationToProject);

@@ -17,6 +17,7 @@ jest.mock('@react-spring/web', () => ({
 }));
 
 jest.mock('librechat-data-provider', () => ({
+  RoleCapability: jest.requireActual('librechat-data-provider').RoleCapability,
   EModelEndpoint: {
     azureOpenAI: 'azureOpenAI',
     openAI: 'openAI',
@@ -42,6 +43,7 @@ jest.mock('~/data-provider', () => ({
 }));
 
 jest.mock('~/hooks', () => ({
+  useRoleCan: () => true,
   useAuthContext: () => ({ user: undefined }),
   useGreeting: () => 'Welcome',
   useLocalize: () => (key: string) => {

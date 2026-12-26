@@ -307,12 +307,17 @@ export const router = createBrowserRouter(
                   ],
                 },
                 {
-                  path: 'projects',
-                  lazy: loadProjectsView,
-                },
-                {
-                  path: 'projects/:projectId',
-                  lazy: loadProjectWorkspace,
+                  element: <RoleRoute capability={RoleCapability.projects} />,
+                  children: [
+                    {
+                      path: 'projects',
+                      lazy: loadProjectsView,
+                    },
+                    {
+                      path: 'projects/:projectId',
+                      lazy: loadProjectWorkspace,
+                    },
+                  ],
                 },
                 {
                   path: 'contacts',

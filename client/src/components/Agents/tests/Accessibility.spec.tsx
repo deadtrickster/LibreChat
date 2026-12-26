@@ -89,6 +89,7 @@ jest.mock('~/hooks/useLocalize', () => ({
 
 // Mock hooks
 jest.mock('~/hooks', () => ({
+  useRoleCan: () => true,
   useLocalize: () => mockLocalize,
   useDebounce: jest.fn(),
   useAgentCategories: jest.fn(),

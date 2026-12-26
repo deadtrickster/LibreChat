@@ -61,6 +61,8 @@ export type TSocialIncomingRequest = {
   from: TSocialUser;
   relation: TSocialRelation;
   createdAt: string;
+  /** Set when the request is to the guardian's child: the guardian answers it for the child. */
+  forKid?: string;
 };
 
 export type TSocialOutgoingRequest = {

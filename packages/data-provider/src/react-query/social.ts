@@ -87,8 +87,10 @@ export const useRequestContactMutation = () =>
 export const useRespondContactRequestMutation = () =>
   useSocialMutation(
     MutationKeys.socialRespondContactRequest,
-    (vars: { requestId: string; accept: boolean }) =>
-      dataService.respondContactRequest(vars.requestId, vars.accept),
+    (vars: { requestId: string; accept: boolean; forKid?: string }) =>
+      vars.forKid
+        ? dataService.respondContactRequest(vars.requestId, vars.accept, vars.forKid)
+        : dataService.respondContactRequest(vars.requestId, vars.accept),
     () => [[QueryKeys.socialContactRequests], [QueryKeys.socialContacts]],
   );
 
