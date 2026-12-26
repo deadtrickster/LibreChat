@@ -90,7 +90,8 @@ LONG_TURN_LOCK = threading.Lock()
 # turn id and the event an interrupt sets), and every interrupt it took.
 HEAD_NOTICES = {}
 HEAD_STREAMS = {}
-# Per session model: the rows `GET /sessions/{model}/history` pages through, oldest first.
+# Per session model: the rows `GET /sessions/{model}/history` pages through, oldest first. Rows
+# with a `kind` are record rows, served through head-api's turn reading (`record_items`).
 HEAD_HISTORY = {}
 HEAD_INTERRUPTS = []
 # How long an interrupt waits before it is answered; a spec sets it to catch the Stop button busy.
@@ -2673,6 +2674,62 @@ def history_item(row):
         if messages:
             item["messages"] = messages
     return item
+
+
+# The daemon's restart and reseat tags: after one, whatever the session is handed is a new turn.
+RESUME_TAGS = ("[restart] ", "[reseat] ")
+
+
+def record_items(rows, transcript="s-mock#t0"):
+    """Record rows as head-api's history serves them, with its turn reading (`Turns`, head_api.rs).
+
+    A record row is `{seq, kind, text, ts}`, `speaker` on a user row (`operator` or `agent`) and
+    `calls` on an assistant row. An agent's row is a notice; reasoning and a calls-only assistant
+    row are not served. The operator's prompt opens a turn; an agent's row after a finished answer
+    (text, no calls) or a restart or reseat row opens a wake turn, and only its item has `wake`.
+    """
+    items, turn, boundary = [], None, "start"
+    for row in sorted(rows, key=lambda r: r["seq"]):
+        kind, text = row.get("kind"), row.get("text", "")
+        woke = False
+        role = None
+        if kind == "user":
+            role = "notice" if row.get("speaker") == "agent" else "user"
+        elif kind == "assistant" and text.strip():
+            role = "assistant"
+        elif kind == "notice":
+            role = "notice"
+        if kind == "user" and role == "user":
+            turn, boundary = f"{transcript}#{row['seq']}", "mid"
+        elif kind == "user" and boundary in ("answer", "resumed"):
+            turn, woke = f"{transcript}#{row['seq']}", True
+            boundary = "resumed" if text.lstrip().startswith(RESUME_TAGS) else "mid"
+        elif kind == "assistant":
+            boundary = "answer" if int(row.get("calls") or 0) == 0 else "mid"
+        elif kind in ("user", "tool_result"):
+            boundary = "mid"
+        if role is None:
+            continue
+        item = {"seq": row["seq"], "role": role, "text": text, "ts": row.get("ts", 0), "turn_id": turn}
+        if woke:
+            item["wake"] = True
+        items.append(history_item(item))
+    return items
+
+
+def history_page(rows, limit, before):
+    """One page of `GET …/history`: seeded items page by position, record rows by seq."""
+    if not any("kind" in r for r in rows):
+        end = min(before, len(rows)) if before is not None else len(rows)
+        start = max(0, end - limit)
+        items = [history_item(r) for r in rows[start:end]]
+        return {"items": items, "before": start if start > 0 else None, "total": len(rows)}
+    ordered = sorted(rows, key=lambda r: r["seq"])
+    page = [r for r in ordered if before is None or r["seq"] < before][-limit:]
+    seqs = {r["seq"] for r in page}
+    items = [i for i in record_items(ordered) if i["seq"] in seqs]
+    first = page[0]["seq"] if page else 0
+    return {"items": items, "before": first if first > 0 else None, "total": len(rows)}
 
 
 def head_status(model):
@@ -5878,11 +5935,7 @@ class Handler(BaseHTTPRequestHandler):
                 query = parse_qs(urlparse(self.path).query)
                 limit = int((query.get("limit") or ["50"])[0])
                 before = query.get("before")
-                end = min(int(before[0]), len(items)) if before else len(items)
-                start = max(0, end - limit)
-                return self.send_json(
-                    {"items": [history_item(r) for r in items[start:end]], "before": start if start > 0 else None, "total": len(items)}
-                )
+                return self.send_json(history_page(items, limit, int(before[0]) if before else None))
             if tail == "modes":
                 with SESSION_LOCK:
                     current = session_run(model)["mode"] or HEAD_MODE_DEFAULT
