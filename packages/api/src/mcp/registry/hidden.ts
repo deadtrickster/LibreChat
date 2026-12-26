@@ -1,4 +1,4 @@
-import { isMCPServerAllowedForRole, isProcessMCPServerConfig } from 'librechat-data-provider';
+import { isMCPServerRoleGated, isProcessMCPServerConfig } from 'librechat-data-provider';
 import { logger, runAsSystem, scopedCacheKey } from '@librechat/data-schemas';
 import type * as t from '~/mcp/types';
 import { getSafeErrorMetadata } from '~/utils/errors';
@@ -32,8 +32,8 @@ export function getHideableServerNames(
 }
 
 /**
- * Servers a role can hide: those whose `roles` leaves some role out, process-backed ones
- * included, since a role is not a profile the merge could ignore.
+ * Servers a role can hide: every configured one, process-backed ones included, since an unlisted
+ * server is withheld from restricted roles and a role is not a profile the merge could ignore.
  */
 function withRoleGatedServerNames(
   hideable: ReadonlySet<string>,
@@ -41,7 +41,7 @@ function withRoleGatedServerNames(
 ): ReadonlySet<string> {
   const gated = Object.entries(configs ?? {}).filter(
     ([name, config]) =>
-      !hideable.has(name) && !isPluginSourced(config) && !isMCPServerAllowedForRole(config, null),
+      !hideable.has(name) && !isPluginSourced(config) && isMCPServerRoleGated(config),
   );
   return gated.length > 0 ? new Set([...hideable, ...gated.map(([name]) => name)]) : hideable;
 }

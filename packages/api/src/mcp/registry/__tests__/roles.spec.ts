@@ -178,9 +178,21 @@ afterAll(async () => {
 
 describe('a server with roles', () => {
   it('is listed for the roles it names and for no other', async () => {
-    expect(await catalogFor(adultId, 'ADULT')).toEqual(['cad', 'home']);
+    expect(await catalogFor(adultId, 'ADULT')).toEqual(['home']);
     expect(await catalogFor(adminId, 'ADMIN')).toEqual(['cad', 'home', 'shell']);
-    expect(await catalogFor(kidId, 'USER')).toEqual(['cad']);
+    expect(await catalogFor(kidId, 'USER')).toEqual([]);
+  });
+
+  it("that names no roles is the admin's alone", async () => {
+    await expect(
+      registry.getServerConfig('cad', kidId, undefined, 'USER'),
+    ).resolves.toBeUndefined();
+    await expect(
+      registry.getServerConfig('cad', adultId, undefined, 'ADULT'),
+    ).resolves.toBeUndefined();
+    await expect(registry.getServerConfig('cad', adminId, undefined, 'ADMIN')).resolves.toEqual(
+      expect.objectContaining({ url: 'http://cad.example.com/mcp' }),
+    );
   });
 
   it('gates a process-backed server, which a profile cannot hide', async () => {
@@ -217,12 +229,12 @@ describe('a server with roles', () => {
     await expect(registry.getServerConfig('home', adultId)).resolves.toEqual(
       expect.objectContaining({ url: HOME_URL }),
     );
-    expect(Object.keys(await registry.getAllServerConfigs(kidId)).sort()).toEqual(['cad']);
+    expect(Object.keys(await registry.getAllServerConfigs(kidId)).sort()).toEqual([]);
   });
 
   it('is withheld from instructions read on behalf of a left-out role', async () => {
     const hidden = await registry.getUserHiddenServerNames({ id: kidId, role: 'USER' });
-    expect([...hidden].sort()).toEqual(['home', 'sealed', 'shell']);
+    expect([...hidden].sort()).toEqual(['cad', 'home', 'sealed', 'shell']);
   });
 
   it('with an empty list is hidden from every role', async () => {
@@ -239,7 +251,7 @@ describe('a server with roles', () => {
 
   it('follows a role profile that rewrites its roles', async () => {
     await patchRole('USER', 'mcpServers.home.roles', ['ADMIN', 'ADULT', 'USER']);
-    expect(await catalogFor(kidId, 'USER')).toEqual(['cad', 'home']);
-    expect(await catalogFor(adultId, 'ADULT')).toEqual(['cad', 'home']);
+    expect(await catalogFor(kidId, 'USER')).toEqual(['home']);
+    expect(await catalogFor(adultId, 'ADULT')).toEqual(['home']);
   });
 });

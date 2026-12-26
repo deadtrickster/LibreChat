@@ -87,12 +87,12 @@ describe('MCPServersRegistry — librechat.yaml servers hidden per principal', (
       expect([...registry.getHiddenServerNames({ docs, local: stdio })]).toEqual(['remote']);
     });
 
-    it('never hides process-backed or Agent Plugins servers', () => {
-      expect([...registry.getHiddenServerNames({})]).toEqual(['remote', 'docs']);
+    it('never hides Agent Plugins servers; process-backed ones are hidden by role', () => {
+      expect([...registry.getHiddenServerNames({})]).toEqual(['remote', 'docs', 'local']);
     });
 
     it('hides every hideable server when the resolved config has no mcpConfig', () => {
-      expect([...registry.getHiddenServerNames(undefined)]).toEqual(['remote', 'docs']);
+      expect([...registry.getHiddenServerNames(undefined)]).toEqual(['remote', 'docs', 'local']);
     });
 
     it('hides nothing before the librechat.yaml snapshot is recorded', () => {
@@ -145,9 +145,6 @@ describe('MCPServersRegistry — librechat.yaml servers hidden per principal', (
     });
 
     it('skips the principal resolution for a name no principal can hide', async () => {
-      await expect(registry.getServerConfig('local', 'u-hidden')).resolves.toEqual(
-        expect.objectContaining({ command: 'node' }),
-      );
       await expect(registry.getServerConfig('plugged', 'u-hidden')).resolves.toBeDefined();
       expect(resolver).not.toHaveBeenCalled();
     });
@@ -238,6 +235,7 @@ describe('MCPServersRegistry — librechat.yaml servers hidden per principal', (
       expect([...(await registry.resolveHiddenServerNames({ userId: 'u-visible' }))]).toEqual([
         'remote',
         'docs',
+        'local',
       ]);
       expect(warn).toHaveBeenCalledWith(
         expect.stringContaining('withholding hideable librechat.yaml servers'),
@@ -330,7 +328,9 @@ describe('MCPServersRegistry — librechat.yaml servers hidden per principal', (
         registry.isHiddenFromPrincipal('remote', { ...config, source: 'user' }, { id: 'u-hidden' }),
       ).resolves.toBe(false);
       await expect(
-        registry.isHiddenFromPrincipal('local', stdio as t.ParsedServerConfig, { id: 'u-hidden' }),
+        registry.isHiddenFromPrincipal('plugged', plugin as t.ParsedServerConfig, {
+          id: 'u-hidden',
+        }),
       ).resolves.toBe(false);
       expect(resolver).not.toHaveBeenCalled();
     });
@@ -395,7 +395,7 @@ describe('HiddenServers', () => {
     now = 1_000_000;
     jest.spyOn(Date, 'now').mockImplementation(() => now);
     readKept = jest.fn(
-      async (_principal: t.MCPPrincipal): Promise<string[] | undefined> => ['docs'],
+      async (_principal: t.MCPPrincipal): Promise<string[] | undefined> => ['docs', 'local'],
     );
     hidden = new HiddenServers(TTL, readKept);
     hidden.setYamlServers(YAML);
@@ -405,9 +405,9 @@ describe('HiddenServers', () => {
     jest.restoreAllMocks();
   });
 
-  it('treats every librechat.yaml server but stdio and Agent Plugins ones as hideable', () => {
-    expect([...hidden.getHideable()]).toEqual(['remote', 'docs']);
-    expect(hidden.isHideable('local')).toBe(false);
+  it('treats every librechat.yaml server but Agent Plugins ones as hideable', () => {
+    expect([...hidden.getHideable()]).toEqual(['remote', 'docs', 'local']);
+    expect(hidden.isHideable('local')).toBe(true);
     expect(hidden.isHideable('plugged')).toBe(false);
   });
 
@@ -420,7 +420,7 @@ describe('HiddenServers', () => {
     expect(readKept).toHaveBeenCalledTimes(1);
 
     now += 1;
-    readKept.mockResolvedValueOnce(['remote', 'docs']);
+    readKept.mockResolvedValueOnce(['remote', 'docs', 'local']);
     expect((await hidden.forPrincipal(principal)).size).toBe(0);
     expect(readKept).toHaveBeenCalledTimes(2);
   });
@@ -439,8 +439,8 @@ describe('HiddenServers', () => {
     readKept.mockRejectedValueOnce(new Error('principal read failed'));
     const principal = { userId: 'u1', role: 'USER' };
 
-    expect([...(await hidden.forPrincipal(principal))]).toEqual(['remote', 'docs']);
-    expect([...(await hidden.forPrincipal(principal))]).toEqual(['remote', 'docs']);
+    expect([...(await hidden.forPrincipal(principal))]).toEqual(['remote', 'docs', 'local']);
+    expect([...(await hidden.forPrincipal(principal))]).toEqual(['remote', 'docs', 'local']);
     expect(readKept).toHaveBeenCalledTimes(1);
 
     now += TTL;
@@ -454,9 +454,9 @@ describe('HiddenServers', () => {
 
     const inFlight = hidden.forPrincipal(principal);
     hidden.clear();
-    readKept.mockResolvedValueOnce(['remote', 'docs']);
+    readKept.mockResolvedValueOnce(['remote', 'docs', 'local']);
     const fresh = hidden.forPrincipal(principal);
-    stale.resolve(['docs']);
+    stale.resolve(['docs', 'local']);
 
     expect([...(await inFlight)]).toEqual(['remote']);
     expect((await fresh).size).toBe(0);
@@ -484,7 +484,7 @@ describe('HiddenServers', () => {
 
   it('hides nothing and reads nothing without hideable servers or a reader', async () => {
     const empty = new HiddenServers(TTL, readKept);
-    empty.setYamlServers({ local: stdio });
+    empty.setYamlServers({ plugged: plugin });
     const unread = new HiddenServers(TTL);
     unread.setYamlServers(YAML);
 

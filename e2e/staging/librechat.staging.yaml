@@ -32,6 +32,7 @@ mcpSettings:
 mcpAppSandbox:
   url: 'http://127.0.0.1:__STAGING_PORT__/api/mcp/sandbox'
 
+# A server without `roles` is the admin's alone; USER and KID see only the ones naming them.
 mcpServers:
   # Two tools the person approves; `approval_secret` also needs a value typed on the card.
   probe:
@@ -44,6 +45,7 @@ mcpServers:
     requiresOAuth: false
   imagegen:
     type: streamable-http
+    roles: ['ADMIN', 'USER', 'KID']
     url: http://mock:8000/imagegen/mcp
     headers:
       Authorization: 'Bearer staging'
@@ -69,6 +71,7 @@ mcpServers:
     requiresOAuth: false
   counter:
     type: streamable-http
+    roles: ['ADMIN', 'USER', 'KID']
     url: http://mock:8000/counter/mcp
     title: Counter
     headers:
@@ -80,6 +83,7 @@ mcpServers:
   # person who asked for it — without it every game in the deployment is one user's.
   games:
     type: streamable-http
+    roles: ['ADMIN', 'USER', 'KID']
     url: http://games:9077/mcp
     title: Games
     headers:

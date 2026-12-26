@@ -32,9 +32,8 @@ export function createMCPPolicyResolver(
     });
     const sandbox = appConfig?.mcpAppSandbox;
     const servers = Object.entries(appConfig?.mcpConfig ?? {});
-    const role = servers.some(([, config]) => !isMCPServerAllowedForRole(config, null))
-      ? await mcpRole()
-      : undefined;
+    /* Unlisted servers are withheld from restricted roles too, so the role is always read. */
+    const role = servers.length > 0 ? await mcpRole() : undefined;
     return {
       serverNames: servers
         .filter(([, config]) => isMCPServerAllowedForRole(config, role))

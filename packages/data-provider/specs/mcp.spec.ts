@@ -1023,7 +1023,11 @@ describe('MCP server roles', () => {
   });
 
   it.each([
-    ['no roles list', {}, 'USER', true],
+    ['no roles list for a restricted role', {}, 'USER', false],
+    ['no roles list for the kid role', {}, 'KID', false],
+    ['no roles list for the admin', {}, 'ADMIN', true],
+    ['no roles list for an unknown principal', {}, undefined, true],
+    ['a listed kid role', { roles: ['ADMIN', 'KID'] }, 'KID', true],
     ['a listed role', { roles: ['ADMIN', 'ADULT'] }, 'ADULT', true],
     ['an unlisted role', { roles: ['ADMIN', 'ADULT'] }, 'USER', false],
     ['an unknown role', { roles: ['ADMIN'] }, undefined, false],

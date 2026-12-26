@@ -277,7 +277,7 @@ describe('a group profile hides a librechat.yaml MCP server', () => {
     const unresolvable = 'not-an-object-id';
 
     expect([...(await registry.resolveHiddenServerNames({ userId: unresolvable }))].sort()).toEqual(
-      ['docs', 'github'],
+      ['docs', 'github', 'local'],
     );
   });
 });

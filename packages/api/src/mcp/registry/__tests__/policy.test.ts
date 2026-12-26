@@ -71,11 +71,14 @@ describe('createMCPPolicyResolver', () => {
     it('keeps a role-gated server only for the roles it names', async () => {
       const resolve = createMCPPolicyResolver(withRoles());
 
-      await expect(resolve({ userId: 'u1', role: 'ADULT' })).resolves.toEqual(
+      await expect(resolve({ userId: 'u0', role: 'ADMIN' })).resolves.toEqual(
         expect.objectContaining({ serverNames: ['home', 'cad'] }),
       );
+      await expect(resolve({ userId: 'u1', role: 'ADULT' })).resolves.toEqual(
+        expect.objectContaining({ serverNames: ['home'] }),
+      );
       await expect(resolve({ userId: 'u2', role: 'USER' })).resolves.toEqual(
-        expect.objectContaining({ serverNames: ['cad'] }),
+        expect.objectContaining({ serverNames: [] }),
       );
     });
 
@@ -84,7 +87,7 @@ describe('createMCPPolicyResolver', () => {
       const resolve = createMCPPolicyResolver(withRoles(), findUserRole);
 
       await expect(resolve({ userId: 'u1' })).resolves.toEqual(
-        expect.objectContaining({ serverNames: ['home', 'cad'] }),
+        expect.objectContaining({ serverNames: ['home'] }),
       );
       expect(findUserRole).toHaveBeenCalledWith('u1');
     });
@@ -100,16 +103,19 @@ describe('createMCPPolicyResolver', () => {
       );
     });
 
-    it('looks no role up when no server is role-gated', async () => {
-      const findUserRole = jest.fn();
+    it('withholds servers that name no roles from a restricted role', async () => {
+      const findUserRole = jest.fn().mockResolvedValue('KID');
       const resolve = createMCPPolicyResolver(
-        jest.fn().mockResolvedValue({ mcpConfig: { cad: {} } } as unknown as AppConfig),
+        jest.fn().mockResolvedValue({
+          mcpConfig: { cad: {}, games: { roles: ['ADMIN', 'KID'] } },
+        } as unknown as AppConfig),
         findUserRole,
       );
 
-      await resolve({ userId: 'u1' });
-
-      expect(findUserRole).not.toHaveBeenCalled();
+      await expect(resolve({ userId: 'u1' })).resolves.toEqual(
+        expect.objectContaining({ serverNames: ['games'] }),
+      );
+      expect(findUserRole).toHaveBeenCalledWith('u1');
     });
 
     it('propagates a failed role lookup so the registry can fail closed', async () => {

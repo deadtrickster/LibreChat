@@ -7,7 +7,9 @@ const {
   PermissionBits,
   PermissionTypes,
   resolveMCPAppsPolicy,
+  RoleCapability,
 } = require('librechat-data-provider');
+const { requireRoleCapability } = require('~/server/middleware/roles/roleCapability');
 const {
   getBasePath,
   getSafeErrorMetadata,
@@ -115,11 +117,15 @@ const checkMCPUsePermissions = generateCheckAccess({
   getRoleByName: db.getRoleByName,
 });
 
-const checkMCPCreate = generateCheckAccess({
-  permissionType: PermissionTypes.MCP_SERVERS,
-  permissions: [Permissions.USE, Permissions.CREATE],
-  getRoleByName: db.getRoleByName,
-});
+/* Only a role with the mcpServers capability adds servers: a child's role sees what it is granted. */
+const checkMCPCreate = [
+  requireRoleCapability(RoleCapability.mcpServers),
+  generateCheckAccess({
+    permissionType: PermissionTypes.MCP_SERVERS,
+    permissions: [Permissions.USE, Permissions.CREATE],
+    getRoleByName: db.getRoleByName,
+  }),
+];
 
 /**
  * Get all MCP tools available to the user

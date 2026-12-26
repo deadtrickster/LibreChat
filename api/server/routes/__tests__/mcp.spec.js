@@ -4505,6 +4505,11 @@ describe('MCP Routes', () => {
   });
 
   describe('POST /servers', () => {
+    /* Adding, editing and deleting servers is the admin's role. */
+    beforeEach(() => {
+      currentUser = { id: 'test-user-id', role: 'ADMIN' };
+    });
+
     const { MCPConnection } = require('@librechat/api');
 
     it('should create MCP server with valid SSE config', async () => {
@@ -4794,7 +4799,7 @@ describe('MCP Routes', () => {
       const db = require('~/models');
 
       beforeEach(() => {
-        currentUser = { id: 'test-user-id', role: 'USER' };
+        currentUser = { id: 'test-user-id', role: 'ADMIN' };
         mockRegistryInstance.addServer.mockResolvedValue({
           serverName: 'obo-server',
           config: oboConfig,
@@ -5089,6 +5094,11 @@ describe('MCP Routes', () => {
   });
 
   describe('PATCH /servers/:serverName', () => {
+    /* Adding, editing and deleting servers is the admin's role. */
+    beforeEach(() => {
+      currentUser = { id: 'test-user-id', role: 'ADMIN' };
+    });
+
     it('should update server with valid config', async () => {
       const updatedConfig = {
         type: 'sse',
@@ -5369,6 +5379,11 @@ describe('MCP Routes', () => {
   });
 
   describe('DELETE /servers/:serverName', () => {
+    /* Adding, editing and deleting servers is the admin's role. */
+    beforeEach(() => {
+      currentUser = { id: 'test-user-id', role: 'ADMIN' };
+    });
+
     it('should delete server successfully', async () => {
       mockRegistryInstance.removeServer.mockResolvedValue(undefined);
 
@@ -5440,6 +5455,19 @@ describe('MCP Routes', () => {
 
       expect(response.status).toBe(500);
       expect(response.body).toEqual({ message: 'Deletion failed' });
+    });
+  });
+
+  describe('a child role', () => {
+    it.each(['USER', 'KID'])('%s cannot add a server', async (role) => {
+      currentUser = { id: 'kid-id', role };
+      const response = await request(app)
+        .post('/api/mcp/servers')
+        .send({
+          config: { type: 'streamable-http', url: 'https://x.example.com/mcp', title: 'X' },
+        });
+      expect(response.status).toBe(403);
+      expect(mockRegistryInstance.addServer).not.toHaveBeenCalled();
     });
   });
 });

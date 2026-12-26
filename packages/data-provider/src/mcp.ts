@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { TokenExchangeMethodEnum } from './types/agents';
 import { extractEnvVariable } from './utils';
+import { RoleCapability, roleCan } from './roleCapabilities';
 
 /**
  * Upper bound on a stored MCP `iconPath` (URL or data URI). Enforced by
@@ -422,16 +423,25 @@ export function isProcessMCPServerConfig(value: unknown): boolean {
   return Object.keys(config).some(isProcessMCPServerField);
 }
 
-/** Whether a server config's `roles` admits `role`. A config without `roles` admits every role. */
+/**
+ * Whether a server config's `roles` admits `role`. A config without `roles` admits only roles with
+ * the `mcpServers` capability, so a child's role sees a server only when its config names it.
+ * `role` null asks whether the config names roles at all (unknown principals keep the old answer).
+ */
 export function isMCPServerAllowedForRole(config: unknown, role?: string | null): boolean {
   if (config == null || typeof config !== 'object' || Array.isArray(config)) {
-    return true;
+    return role == null || roleCan(role, RoleCapability.mcpServers);
   }
   const roles = (config as { roles?: unknown }).roles;
   if (!Array.isArray(roles)) {
-    return true;
+    return role == null || roleCan(role, RoleCapability.mcpServers);
   }
   return role != null && roles.includes(role);
+}
+
+/** Every configured server is gated by role now: unlisted ones are withheld from restricted roles. */
+export function isMCPServerRoleGated(config: unknown): boolean {
+  return config != null && typeof config === 'object' && !Array.isArray(config);
 }
 
 export function hasProcessMCPServerConfig(value: unknown): boolean {

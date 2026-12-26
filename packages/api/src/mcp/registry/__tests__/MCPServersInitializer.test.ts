@@ -538,9 +538,13 @@ describe('MCPServersInitializer', () => {
     it('records which servers a principal can hide before inspecting them', async () => {
       await MCPServersInitializer.initialize(testConfigs);
 
+      /* Process-backed servers too: an unlisted one is withheld from restricted roles. */
       expect([...registry.getHiddenServerNames({})].sort()).toEqual([
+        'disabled_server',
+        'file_tools_server',
         'oauth_server',
         'remote_no_oauth_server',
+        'search_tools_server',
       ]);
     });
 
@@ -554,7 +558,12 @@ describe('MCPServersInitializer', () => {
 
       expect(mockInspect).not.toHaveBeenCalled();
       expect(follower.getHiddenServerNames({ oauth_server: testConfigs.oauth_server })).toEqual(
-        new Set(['remote_no_oauth_server']),
+        new Set([
+          'disabled_server',
+          'file_tools_server',
+          'remote_no_oauth_server',
+          'search_tools_server',
+        ]),
       );
     });
   });
