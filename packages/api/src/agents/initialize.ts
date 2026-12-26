@@ -3065,8 +3065,7 @@ export async function initializeAgent(
       contributeContext(agent, ContextPartKeys.artifacts, artifactsPromptResult);
     }
   }
-  /* Proposal fences are drawn by the chat; an API run (no request) gets none. */
-  const proposalText = proposalGuidance(isInitialAgent && params.req != null);
+  const proposalText = proposalGuidance(isInitialAgent);
   if (proposalText) {
     contributeContext(agent, ContextPartKeys.proposals, proposalText);
   }

@@ -2831,6 +2831,41 @@ describe('initializeAgent — stable and dynamic instruction fields', () => {
 
     expect(result.additional_instructions).toBe('Existing dynamic\n\nArtifact guidance');
   });
+
+  it.each([true, false])(
+    'gives proposal guidance to the initial agent of a request-free run (initial: %s)',
+    async (isInitialAgent) => {
+      const { proposalGuidance } = jest.requireMock('../proposals') as {
+        proposalGuidance: jest.Mock;
+      };
+      const actual = jest.requireActual('../proposals') as typeof import('../proposals');
+      proposalGuidance.mockImplementation(actual.proposalGuidance);
+      const { agent, req, loadTools, db } = createMocks();
+
+      try {
+        const result = await initializeAgent(
+          {
+            runtime: createRequestAgentExecutionContext(req),
+            agent,
+            loadTools,
+            endpointOption: { endpoint: EModelEndpoint.agents },
+            allowedProviders: new Set([Providers.OPENAI]),
+            isInitialAgent,
+          },
+          db,
+        );
+
+        expect(proposalGuidance).toHaveBeenCalledWith(isInitialAgent);
+        if (isInitialAgent) {
+          expect(result.additional_instructions).toContain(actual.PROPOSAL_GUIDANCE);
+        } else {
+          expect(result.additional_instructions ?? '').not.toContain('proposal fence');
+        }
+      } finally {
+        proposalGuidance.mockImplementation(() => null);
+      }
+    },
+  );
 });
 
 describe('initializeAgent — attachment scoping', () => {

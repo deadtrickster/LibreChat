@@ -29,6 +29,7 @@ import { createChatCompletionOutput } from '../openai/output';
 import { createCodeApiUploadRegistry } from '~/utils/code';
 import { createRemoteAgentExecutor } from './executor';
 import { createTitleService } from '~/titles/service';
+import { PROPOSAL_GUIDANCE } from '../proposals';
 import { createAgentRunEnvelope } from '../envelope';
 import { createRemoteAgentPorts } from './express';
 import { GenerationJobManager } from '~/stream';
@@ -667,12 +668,16 @@ describe('a streamed Responses run that fails', () => {
   });
 });
 
+/** A system prompt without the proposal guidance the fork gives every agent a person talks to. */
+const withoutProposals = (text: unknown) =>
+  typeof text === 'string' ? text.replace(`\n\n${PROPOSAL_GUIDANCE}`, '') : text;
+
 describe('what a Responses caller asks of the model', () => {
   const ask = (payload: object, model = 'agent_plain') =>
     request(createApp())
       .post('/responses')
       .send({ model, input: 'Hi', store: false, ...payload });
-  const system = () => asked.map(({ messages }) => messages[0].content);
+  const system = () => asked.map(({ messages }) => withoutProposals(messages[0].content));
   /** What the owner of the agent allows, until the end of the test. */
   const close = (switches: object) =>
     mongoose.models.Agent.updateOne({ id: 'agent_plain' }, { $set: switches });
@@ -697,6 +702,13 @@ describe('what a Responses caller asks of the model', () => {
       }),
     ),
   );
+
+  it('gives the agent the proposal guidance of the chat', async () => {
+    await ask({}).expect(200);
+    expect(asked.map(({ messages }) => messages[0].content)).toEqual([
+      `Answer briefly.\n\n${PROPOSAL_GUIDANCE}`,
+    ]);
+  });
 
   it.each([false, true])(
     'adds its instructions to those of the agent (stream: %s)',
@@ -806,7 +818,7 @@ describe('what a Responses caller asks of the model', () => {
       const { body } = await ask({ instructions: 'Answer in French.', input }).expect(200);
       expect(body.instructions).toBeNull();
       const [{ messages }] = asked;
-      expect(messages[0].content).toBe('Answer briefly.');
+      expect(withoutProposals(messages[0].content)).toBe('Answer briefly.');
       expect(roles(messages)).not.toContain('developer');
       expect(roles(messages).lastIndexOf('system')).toBe(0);
       expect(JSON.stringify(messages.slice(1))).toMatch(/Use capitals.*Hi.*Use rhymes.*Go/);
@@ -1836,7 +1848,7 @@ describe('a stored conversation that has outgrown the window', () => {
       await settled;
       return asked
         .slice(before)
-        .map(({ messages }) => messages.map(({ content }) => text(content)));
+        .map(({ messages }) => messages.map(({ content }) => withoutProposals(text(content))));
     };
     return { ask, reply: () => mongoose.models.Message.findOne({ messageId: previous }) };
   }
