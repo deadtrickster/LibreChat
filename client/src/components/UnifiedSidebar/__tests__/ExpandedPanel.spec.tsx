@@ -600,7 +600,10 @@ describe('ExpandedPanel: our icon rail additions', () => {
           this.pointerType = init.pointerType ?? '';
         }
       }
-      Object.defineProperty(window, 'PointerEvent', { configurable: true, value: TestPointerEvent });
+      Object.defineProperty(window, 'PointerEvent', {
+        configurable: true,
+        value: TestPointerEvent,
+      });
     }
   });
   beforeEach(() => {
@@ -677,5 +680,59 @@ describe('ExpandedPanel: our icon rail additions', () => {
     renderPanel();
     expect(screen.getByTestId('rail-foot')).toHaveAttribute('data-more', 'true');
     spies.forEach((spy) => spy.mockRestore());
+  });
+
+  it('draws no fade when every entry is in view', () => {
+    const spies = [
+      jest.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(500),
+      jest.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(500),
+    ];
+    renderPanel();
+    expect(screen.getByTestId('rail-foot')).not.toHaveAttribute('data-more');
+    spies.forEach((spy) => spy.mockRestore());
+  });
+
+  it.each([false, true])('names every rail control for assistive tech, words under %s', (on) => {
+    localStorage.setItem('railLabels', String(on));
+    renderPanel();
+    const controls = within(screen.getByTestId('nav-rail')).getAllByRole('button');
+    expect(controls.length).toBeGreaterThan(2);
+    for (const control of controls) {
+      expect(control).toHaveAccessibleName();
+    }
+    expect(screen.getByTestId('new-chat-button')).toHaveAccessibleName('com_ui_new_chat');
+  });
+
+  it('gives a touch screen a 40px target in the icon-only rail', () => {
+    renderPanel();
+    expect(screen.getByRole('button', { name: 'com_ui_prompts' })).toHaveClass(
+      'pointer-coarse:size-10',
+    );
+  });
+
+  it('puts the name away at the next touch anywhere', () => {
+    jest.useFakeTimers();
+    renderPanel();
+    const prompts = screen.getByRole('button', { name: 'com_ui_prompts' });
+    fireEvent.pointerDown(prompts, { pointerType: 'touch', clientX: 10, clientY: 10 });
+    act(() => {
+      jest.advanceTimersByTime(LONG_PRESS_MS + 10);
+    });
+    fireEvent.pointerUp(prompts, { pointerType: 'touch' });
+    expect(screen.getByTestId('rail-label-peek')).toBeInTheDocument();
+    fireEvent.pointerDown(document.body, { pointerType: 'touch' });
+    expect(screen.queryByTestId('rail-label-peek')).toBeNull();
+  });
+
+  it('cancels the long press when the finger scrolls the rail', () => {
+    jest.useFakeTimers();
+    renderPanel();
+    const prompts = screen.getByRole('button', { name: 'com_ui_prompts' });
+    fireEvent.pointerDown(prompts, { pointerType: 'touch', clientX: 10, clientY: 10 });
+    fireEvent.pointerMove(prompts, { pointerType: 'touch', clientX: 10, clientY: 40 });
+    act(() => {
+      jest.advanceTimersByTime(LONG_PRESS_MS + 10);
+    });
+    expect(screen.queryByTestId('rail-label-peek')).toBeNull();
   });
 });
