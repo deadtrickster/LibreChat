@@ -264,8 +264,10 @@ const dialogClose = (page: Page) =>
 const mermaidTools = (page: Page) =>
   page.getByRole('button', { name: 'Show Code' }).first().locator('xpath=..');
 
-const searchField = (page: Page) =>
-  page.getByTestId('nav-search-input').filter({ visible: true }).first();
+/** A collapsed sidebar keeps its chat list mounted but inert, its field included. */
+const searchFields = (page: Page) =>
+  page.locator('[data-testid="nav-search-input"]:not([inert] *)').filter({ visible: true });
+const searchField = (page: Page) => searchFields(page).first();
 
 /** Production answers this from its search index; staging has none, so the specs say yes. */
 async function searchEnabled(page: Page) {
@@ -893,7 +895,7 @@ test.describe('fixes, round two', () => {
         ).toBeVisible();
         const b = await box(field);
         expect(b.x + b.width).toBeLessThanOrEqual(width);
-        await expect(page.getByTestId('nav-search-input').filter({ visible: true })).toHaveCount(1);
+        await expect(searchFields(page)).toHaveCount(1);
       } finally {
         await ctx.close();
       }
@@ -954,13 +956,7 @@ test.describe('fixes, round three', () => {
       },
       { id: 'bookmarks', label: 'Bookmarks', input: '#bookmarks-filter', admin: false },
       { id: 'mcp-builder', label: 'MCP Servers', input: '#mcp-filter', admin: true },
-      {
-        id: 'skills',
-        label: 'Skills',
-        input: '#skills-filter',
-        toggle: (p) => p.getByRole('button', { name: 'My Skills' }),
-        admin: true,
-      },
+      { id: 'skills', label: 'Skills', input: '#skills-filter', admin: true },
     ];
     for (const [width, height, touch] of [
       [390, 844, true],
@@ -1214,7 +1210,7 @@ test.describe('fixes, round three', () => {
         await expect(page).toHaveURL(/[?&]q=quarterly(?:&|$)/);
         await expect(page).toHaveURL(/[?&]keep=1(?:&|$)/);
         await searchOtherPanel(page);
-        await expect(page.getByTestId('nav-search-input').filter({ visible: true })).toHaveCount(1);
+        await expect(searchFields(page)).toHaveCount(1);
       } finally {
         await ctx.close();
       }
