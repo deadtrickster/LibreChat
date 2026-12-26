@@ -47,6 +47,7 @@ const {
   interruptLetibotSession,
   recoverLetibotReply,
   recoveredMessage,
+  readLetibotWakeTurns,
   submitLetibotCardSecret,
   fetchLetibotModels,
   fetchLetibotModes,
@@ -1014,6 +1015,109 @@ router.post('/recover', requireJwtAuth, configMiddleware, async (req, res) => {
   } catch (error) {
     logger.error('[letibot] recovering a reply failed', error);
     return res.status(500).json({ error: 'could not recover the reply' });
+  }
+});
+
+/** A wake turn's message id: one per chat and turn, so a repeated read stores nothing twice. */
+function wakeMessageId(conversationId, turnId) {
+  const hex = crypto.createHash('sha256').update(`${conversationId}\n${turnId}`).digest('hex');
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-5${hex.slice(13, 16)}-a${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
+}
+
+/**
+ * The session's wake turns since the chat's record ends, each saved as its own reply after the
+ * newest message: the session answered a delivery with no stream open, so nothing else brings
+ * them. The record ends at the last wake stored (`metadata.letibotSeq`), else at the newest prompt.
+ */
+router.post('/wakes', requireJwtAuth, configMiddleware, async (req, res) => {
+  const body = req.body ?? {};
+  const conversationId = typeof body.conversationId === 'string' ? body.conversationId.trim() : '';
+  if (!present(conversationId)) {
+    return res.status(400).json({ error: 'conversationId is required' });
+  }
+  const userId = req.user.id;
+  try {
+    const convo = await mongoose.models.Conversation.findOne({ user: userId, conversationId })
+      .select({ endpoint: 1, model: 1 })
+      .lean();
+    if (!convo || !present(convo.endpoint) || !present(convo.model)) {
+      return res.status(404).json({ error: 'no such conversation' });
+    }
+    const recent = await mongoose.models.Message.find({ user: userId, conversationId })
+      .sort({ createdAt: -1 })
+      .limit(50)
+      .select({ messageId: 1, isCreatedByUser: 1, text: 1, createdAt: 1, metadata: 1, sender: 1 })
+      .lean();
+    const newest = recent[0];
+    if (!newest) {
+      return res.json({ messages: [] });
+    }
+    const anchor = {};
+    const storedSeq = newest.metadata?.letibotSeq;
+    if (newest.metadata?.letibotWake === true && Number.isFinite(storedSeq)) {
+      anchor.afterSeq = storedSeq;
+    } else {
+      const prompt = recent.find((message) => message.isCreatedByUser);
+      const createdAt = prompt ? Date.parse(prompt.createdAt) : NaN;
+      if (prompt && typeof prompt.text === 'string') {
+        anchor.prompt = {
+          text: prompt.text,
+          ...(Number.isFinite(createdAt) ? { createdAt } : {}),
+        };
+      }
+      const since = Date.parse(newest.createdAt);
+      if (Number.isFinite(since)) {
+        anchor.since = since;
+      }
+    }
+    const result = await readLetibotWakeTurns(letibotDeps(), {
+      appConfig: req.config,
+      userId,
+      endpoint: convo.endpoint,
+      model: convo.model,
+      ...anchor,
+    });
+    if (!result.ok) {
+      return headFailure(res, result);
+    }
+    const sender = recent.find((message) => !message.isCreatedByUser)?.sender ?? convo.model;
+    const saved = [];
+    let parentMessageId = newest.messageId;
+    for (const turn of result.turns) {
+      const messageId = wakeMessageId(conversationId, turn.turnId);
+      const reply = recoveredMessage(turn.text, {
+        messageId,
+        userId,
+        endpoint: convo.endpoint,
+        model: convo.model,
+      });
+      const message = await saveMessage(
+        { userId },
+        {
+          messageId,
+          conversationId,
+          parentMessageId,
+          isCreatedByUser: false,
+          sender,
+          endpoint: convo.endpoint,
+          model: convo.model,
+          text: reply.text,
+          content: reply.content,
+          unfinished: false,
+          error: false,
+          metadata: { letibotWake: true, letibotTurnId: turn.turnId, letibotSeq: turn.lastSeq },
+        },
+        { context: 'letibot.wakes', insertOnly: true },
+      );
+      if (message) {
+        saved.push(message);
+        parentMessageId = message.messageId;
+      }
+    }
+    return res.json({ messages: saved });
+  } catch (error) {
+    logger.error('[letibot] reading wake turns failed', error);
+    return res.status(500).json({ error: 'could not read the wake turns' });
   }
 });
 
