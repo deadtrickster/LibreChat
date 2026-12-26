@@ -79,6 +79,7 @@ jest.mock('~/hooks', () => ({
   useLocalize: () => (key: string, options?: Record<string, string | number>) =>
     options ? `${key}:${options['0'] ?? options.count}` : key,
   useAuthContext: () => ({ user: { id: 'user-1' } }),
+  useRoleCan: () => true,
   useToolFavorites: () => ({ favoriteKeys: new Set<string>(), toggle: jest.fn() }),
 }));
 

@@ -129,6 +129,7 @@ export default function MessagesView({
   } = useChatContext();
   const conversationId = conversation?.conversationId;
   const autoScroll = host.useAutoScroll();
+  const landAtAnswerStart = host.useOpenAnswersAtStart?.() ?? false;
   const {
     contentRef,
     scrollableRef,
@@ -143,6 +144,7 @@ export default function MessagesView({
     abortScroll,
     setAbortScroll,
     autoScroll,
+    landAtAnswerStart,
   });
 
   useScrollbarGutter(scrollableRef);

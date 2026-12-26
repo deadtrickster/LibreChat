@@ -1,7 +1,8 @@
 import React, { memo } from 'react';
 import { CheckCircle2, XCircle, CircleDashed, HelpCircle } from 'lucide-react';
 import type { Verdict } from './remarkLibrary';
-import { useLocalize } from '~/hooks';
+import { RoleCapability } from 'librechat-data-provider';
+import { useLocalize, useRoleCan } from '~/hooks';
 import { cn } from '~/utils';
 
 const LOOK: Record<Verdict, { cls: string; Icon: typeof CheckCircle2; key: string }> = {
@@ -35,6 +36,7 @@ const VerdictBadge = memo(function VerdictBadge({
   children?: React.ReactNode;
 }) {
   const localize = useLocalize();
+  const small = useRoleCan(RoleCapability.technicalDetails) ? 'text-xs' : 'text-sm';
   const look = LOOK[(verdict ?? '') as Verdict];
   if (!look) {
     return null;
@@ -45,7 +47,8 @@ const VerdictBadge = memo(function VerdictBadge({
       data-testid="library-verdict"
       data-verdict={verdict}
       className={cn(
-        'me-1.5 inline-flex items-center gap-1 rounded-md border px-2 py-0.5 align-baseline text-xs font-semibold tracking-wide whitespace-nowrap',
+        'me-1.5 inline-flex items-center gap-1 rounded-md border px-2 py-0.5 align-baseline font-semibold tracking-wide whitespace-nowrap',
+        small,
         look.cls,
       )}
     >

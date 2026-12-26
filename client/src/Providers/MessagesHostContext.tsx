@@ -18,6 +18,7 @@ import type {
   ForkConversation,
   MessageAudioProps,
 } from '@librechat/chat/react';
+import { RoleCapability } from 'librechat-data-provider';
 import type { Assistant, TMessage } from 'librechat-data-provider';
 import {
   hasCopyableText,
@@ -44,6 +45,7 @@ import { useScreenshot } from '~/hooks/ScreenshotContext';
 import { useAgentsMapContext } from './AgentsMapContext';
 import useClockFormat from '~/hooks/useClockFormat';
 import { autoScrollAtom } from '~/store/autoScroll';
+import useRoleCan from '~/hooks/Roles/useRoleCan';
 import store from '~/store';
 
 function useAppForkPreferences(): ForkPreferences {
@@ -155,6 +157,8 @@ export const appMessagesHost: MessagesHost = {
   renderMessageAudio: (props) => <AppMessageAudio {...props} />,
   useScreenshotTarget: () => useScreenshot().screenshotTargetRef,
   useAutoScroll: () => useAtomValue(autoScrollAtom),
+  /* A child reads the end of a long answer first otherwise; the operator keeps landing at the end. */
+  useOpenAnswersAtStart: () => !useRoleCan(RoleCapability.technicalDetails),
   useSeenSource: useConversationSeenSource,
   renderMessageIcon: (props) => <MessageIcon {...props} />,
   useMaximizeChatSpace: () => useRecoilValue(store.maximizeChatSpace),

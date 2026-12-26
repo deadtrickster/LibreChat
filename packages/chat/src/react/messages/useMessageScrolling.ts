@@ -17,6 +17,8 @@ export type MessageScrollingInput = {
   setAbortScroll: Dispatch<SetStateAction<boolean>>;
   /** Whether opening a conversation lands the reader on its newest message. */
   autoScroll: boolean;
+  /** Land on the START of a last answer taller than the screen, so it is read from the top. */
+  landAtAnswerStart?: boolean;
 };
 
 /** The scroll machinery of the message list. */
@@ -64,6 +66,7 @@ export default function useMessageScrolling({
   abortScroll,
   setAbortScroll,
   autoScroll,
+  landAtAnswerStart = false,
 }: MessageScrollingInput): MessageScrolling {
   const scrollableRef = useRef<HTMLDivElement | null>(null);
   const contentRef = useRef<HTMLDivElement | null>(null);
@@ -528,7 +531,29 @@ export default function useMessageScrolling({
 
     landedConversationRef.current = conversationId;
     scrollToBottom();
-  }, [autoScroll, conversationId, messagesTree, scrollToBottom]);
+    if (!landAtAnswerStart) {
+      return;
+    }
+    /* Two frames: the jump to the end has painted and the last row has its real height. */
+    let frame = requestAnimationFrame(() => {
+      frame = requestAnimationFrame(() => {
+        const scrollEl = scrollableRef.current;
+        const rows = contentRef.current?.querySelectorAll<HTMLElement>('.message-render');
+        const last = rows?.[rows.length - 1];
+        if (!scrollEl || !last || last.querySelector(':scope > .agent-turn') == null) {
+          return;
+        }
+        if (last.offsetHeight <= scrollEl.clientHeight) {
+          return;
+        }
+        const offset = last.getBoundingClientRect().top - scrollEl.getBoundingClientRect().top;
+        isStuckRef.current = false;
+        scrollEl.scrollTop = Math.max(0, scrollEl.scrollTop + offset - 8);
+        lastScrollTopRef.current = scrollEl.scrollTop;
+      });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [autoScroll, conversationId, messagesTree, scrollToBottom, landAtAnswerStart]);
 
   return {
     contentRef,

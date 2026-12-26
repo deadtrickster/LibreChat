@@ -7,6 +7,7 @@ import { absoluteUri, clock, pollToken, requestCode } from './deviceLogin';
 import type { DeviceCode } from './deviceLogin';
 import { statusOf } from './api';
 import type { Reminder, TvUser } from './api';
+import { showsTechnicalDetails } from './roles';
 import { ago, isRinging, plainParagraphs, sortReminders, when } from './format';
 import type { RecentTopic } from './format';
 import type { Voice } from './useVoice';
@@ -484,12 +485,15 @@ export function Recent({
   topics,
   loading,
   onPick,
+  onBack,
 }: {
   s: Strings;
   now: number;
   topics: RecentTopic[];
   loading: boolean;
   onPick: (t: RecentTopic) => void;
+  /** Offered on a child's TV: an empty list still has something to focus. */
+  onBack?: () => void;
 }) {
   return (
     <main className="tv-screen tv-list-screen" aria-labelledby="tv-title">
@@ -499,6 +503,13 @@ export function Recent({
       <div className="tv-list" data-testid="tv-recent">
         {loading ? <p className="tv-dim tv-text">{s.loading}</p> : null}
         {!loading && !topics.length ? <p className="tv-dim tv-text">{s.recentEmpty}</p> : null}
+        {!loading && !topics.length && onBack ? (
+          <div className="tv-row">
+            <button type="button" className="tv-btn" data-nav="" data-tv-id="back" onClick={onBack}>
+              {s.back}
+            </button>
+          </div>
+        ) : null}
         {topics.map((t) => (
           <button
             key={t.id}
@@ -619,11 +630,45 @@ export function Account({
   s,
   user,
   onSignOut,
+  onBack,
 }: {
   s: Strings;
   user: TvUser | null;
   onSignOut: () => void;
+  onBack: () => void;
 }) {
+  /* A child's TV: Back is focused first, signing out asks once, and no server address shows. */
+  const kid = user != null && !showsTechnicalDetails(user.role);
+  const [asking, setAsking] = useState(false);
+  if (kid && asking) {
+    return (
+      <main className="tv-screen tv-list-screen" aria-labelledby="tv-title">
+        <h1 id="tv-title" className="tv-h1">
+          {s.signOutAsk}
+        </h1>
+        <div className="tv-row">
+          <button
+            type="button"
+            className="tv-btn"
+            data-nav=""
+            data-tv-id="back"
+            onClick={() => setAsking(false)}
+          >
+            {s.back}
+          </button>
+          <button
+            type="button"
+            className="tv-btn"
+            data-nav=""
+            data-tv-id="sign-out-yes"
+            onClick={onSignOut}
+          >
+            {s.signOut}
+          </button>
+        </div>
+      </main>
+    );
+  }
   return (
     <main className="tv-screen tv-list-screen" aria-labelledby="tv-title">
       <h1 id="tv-title" className="tv-h1">
@@ -631,15 +676,24 @@ export function Account({
       </h1>
       <p className="tv-label">{s.signedInAs}</p>
       <p className="tv-big">{user ? user.name || user.id : ''}</p>
-      <p className="tv-label">{s.server}</p>
-      <p className="tv-big">{window.location.host}</p>
+      {kid ? null : (
+        <>
+          <p className="tv-label">{s.server}</p>
+          <p className="tv-big">{window.location.host}</p>
+        </>
+      )}
       <div className="tv-row">
+        {kid ? (
+          <button type="button" className="tv-btn" data-nav="" data-tv-id="back" onClick={onBack}>
+            {s.back}
+          </button>
+        ) : null}
         <button
           type="button"
           className="tv-btn"
           data-nav=""
           data-tv-id="sign-out"
-          onClick={onSignOut}
+          onClick={kid ? () => setAsking(true) : onSignOut}
         >
           {s.signOut}
         </button>

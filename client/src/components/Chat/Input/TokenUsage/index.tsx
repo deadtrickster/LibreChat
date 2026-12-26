@@ -1,7 +1,7 @@
 import { memo } from 'react';
 import { Spinner } from '@librechat/client';
 import { useAtom, useAtomValue } from 'jotai';
-import { Constants } from 'librechat-data-provider';
+import { Constants, RoleCapability } from 'librechat-data-provider';
 import {
   CompactAction,
   ContextBreakdown as Breakdown,
@@ -20,7 +20,7 @@ import { contextBreakdownExpandedAtom } from './store';
 import { isLetibotChat } from '~/components/Letibot/Verbs';
 import LetibotTokenUsage from './Letibot';
 import { formatTokens } from '~/utils';
-import { useLocalize } from '~/hooks';
+import { useLocalize, useRoleCan } from '~/hooks';
 
 interface TokenUsageProps {
   index: number;
@@ -239,10 +239,12 @@ function BalanceIndicator({ conversationId }: { conversationId: string }) {
 /** Config gate kept outside the indicator so disabled deployments mount nothing */
 const TokenUsage = memo(function TokenUsage(props: TokenUsageProps) {
   const { data: startupConfig } = useGetStartupConfig();
+  /* A child reads a ring with a number as a battery or a score; the meter is not offered. */
+  const technical = useRoleCan(RoleCapability.technicalDetails);
   /** Wait for config before mounting: until it loads `contextUsage === false`
    *  reads as undefined, so a disabled deployment would briefly mount the
    *  indicator and fire the token-config query on first load */
-  if (startupConfig == null) {
+  if (startupConfig == null || !technical) {
     return null;
   }
   const balanceEnabled = startupConfig.balance?.enabled === true;

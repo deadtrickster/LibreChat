@@ -13,12 +13,14 @@ import {
 } from 'lucide-react';
 import { useSearchParams } from 'react-router-dom';
 import { Button } from '@librechat/client';
+import { RoleCapability } from 'librechat-data-provider';
 import type { FactCheck, LibraryBase, LibraryBook, LibraryHit } from './api';
 import type { QueuedShare } from './shareQueue';
 import {
   factCheck,
   useLibraryBasesQuery,
   useLibraryBooksQuery,
+  useLibraryEnabledQuery,
   useLibrarySearchQuery,
 } from './api';
 import { canRetry, enqueueShare, removeShare, retryShare, useShareQueue } from './shareQueue';
@@ -26,7 +28,7 @@ import { excerpt, pagesOf } from './excerpt';
 import { libraryViewer } from './store';
 import OpenSidebar from '~/components/Chat/Menus/OpenSidebar';
 import useDrawerViewport from '~/hooks/Nav/useDrawerViewport';
-import { useDocumentTitle, useLocalize } from '~/hooks';
+import { useDocumentTitle, useLocalize, useRoleCan } from '~/hooks';
 import VerdictBadge from './VerdictBadge';
 import CiteChip from './CiteChip';
 import { cn } from '~/utils';
@@ -594,9 +596,14 @@ export default function LibraryView() {
   const localize = useLocalize();
   useDocumentTitle(`${localize('com_library_title')} | LibreChat`);
   const isSmallScreen = useDrawerViewport();
+  /* A child's account reads nothing under 14px; the operator keeps the denser page. */
+  const technical = useRoleCan(RoleCapability.technicalDetails);
+  /* A role whose shares have no quarantine base gets no shares tab. */
+  const sharing = useLibraryEnabledQuery().data?.share !== false;
+  const tabs = sharing ? TABS : TABS.filter((t) => t.id !== 'shares');
   const [params] = useSearchParams();
   const shared = params.get('url') ?? params.get('text') ?? '';
-  const [tab, setTab] = useState<Tab>(shared ? 'shares' : 'books');
+  const [tab, setTab] = useState<Tab>(shared && sharing ? 'shares' : 'books');
   const [draft, setDraft] = useState('');
   const [query, setQuery] = useState('');
   const [base, setBase] = useState('');
@@ -611,7 +618,13 @@ export default function LibraryView() {
   };
 
   return (
-    <div className="bg-surface-primary-alt text-text-primary flex h-full w-full min-w-0 flex-col">
+    <div
+      data-testid="library-view"
+      className={cn(
+        'bg-surface-primary-alt text-text-primary flex h-full w-full min-w-0 flex-col',
+        !technical && '[&_.text-xs]:text-sm',
+      )}
+    >
       <header className="z-20 flex min-h-14 w-full shrink-0 items-center gap-2 px-3 py-2 md:px-6">
         {isSmallScreen && <OpenSidebar />}
         <h1 className="text-base font-semibold">{localize('com_library_title')}</h1>
@@ -666,7 +679,7 @@ export default function LibraryView() {
                 aria-label={localize('com_library_title')}
                 className="bg-surface-secondary flex gap-1 rounded-lg p-1"
               >
-                {TABS.map((t) => (
+                {tabs.map((t) => (
                   <button
                     key={t.id}
                     type="button"
@@ -707,7 +720,9 @@ export default function LibraryView() {
                     onSearchIn={() => searchRef.current?.focus()}
                   />
                 ) : null}
-                {tab === 'shares' ? <SharesPanel initialUrl={shared} shares={shares} /> : null}
+                {tab === 'shares' && sharing ? (
+                  <SharesPanel initialUrl={shared} shares={shares} />
+                ) : null}
                 {tab === 'tools' ? <FactCheckCard /> : null}
               </div>
             </>

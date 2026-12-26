@@ -7,6 +7,12 @@ import { TokenCredits, AutoRefill } from '~/components/Nav/Settings/BillingContr
 import { contextBreakdownExpandedAtom } from './store';
 import TokenUsage from './index';
 
+jest.mock('~/hooks/Roles/useRoleCan', () => ({
+  __esModule: true,
+  default: () => true,
+  useRoleCapabilities: () => () => true,
+}));
+
 const mockStartupConfig = jest.fn();
 const mockBalance = jest.fn();
 const mockTokenUsage = jest.fn();

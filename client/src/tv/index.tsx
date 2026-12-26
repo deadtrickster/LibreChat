@@ -10,6 +10,7 @@ import { DIRS, focusFirst, move } from './spatialNav';
 import useVoice from './useVoice';
 import type { TopicEvent } from './useVoice';
 import { Account, Home, Notice, Recent, Reminders, Ringing, SignIn } from './screens';
+import { showsTechnicalDetails } from './roles';
 import type { ContextChoice } from './screens';
 import './tv.css';
 
@@ -437,6 +438,9 @@ export default function TvApp() {
         now={now}
         topics={topics}
         loading={topicsLoading}
+        onBack={
+          session.user != null && !showsTechnicalDetails(session.user.role) ? goHome : undefined
+        }
         onPick={(t) => {
           setChoice({ mode: 'continue', by: 'tap', id: t.id, label: t.label });
           voice.show(t.turn);
@@ -465,7 +469,7 @@ export default function TvApp() {
       />
     );
   } else if (screen === 'account') {
-    body = <Account s={s} user={session.user} onSignOut={signOut} />;
+    body = <Account s={s} user={session.user} onSignOut={signOut} onBack={goHome} />;
   } else {
     body = (
       <Home

@@ -53,8 +53,11 @@ export type ShareJob = {
 
 const base = () => `${apiBaseUrl()}/api/library`;
 
-export const useLibraryEnabledQuery = (enabled = true): QueryObserverResult<{ enabled: boolean }> =>
-  useQuery<{ enabled: boolean }>(['libraryEnabled'], () => request.get(`${base()}/status`), {
+/** `share` false: this account's role may read the library but not share into it. */
+export type LibraryStatus = { enabled: boolean; share?: boolean };
+
+export const useLibraryEnabledQuery = (enabled = true): QueryObserverResult<LibraryStatus> =>
+  useQuery<LibraryStatus>(['libraryEnabled'], () => request.get(`${base()}/status`), {
     enabled,
     retry: false,
     staleTime: 5 * 60_000,

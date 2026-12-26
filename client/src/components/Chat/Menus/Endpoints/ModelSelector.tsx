@@ -5,6 +5,7 @@ import { useParams } from 'react-router-dom';
 import {
   LETIBOT_ENDPOINT,
   QueryKeys,
+  RoleCapability,
   isAgentsEndpoint,
   isAssistantsEndpoint,
 } from 'librechat-data-provider';
@@ -26,7 +27,7 @@ import { CustomMenu as Menu } from './CustomMenu';
 import { isModelSelectorShown } from './shown';
 import DialogManager from './DialogManager';
 import LetibotSessionItems from './components/LetibotSessionItems';
-import { useLocalize } from '~/hooks';
+import { useLocalize, useRoleCan } from '~/hooks';
 
 function activateSelectorCatalogs(open: boolean) {
   if (!open) return;
@@ -37,6 +38,7 @@ function activateSelectorCatalogs(open: boolean) {
 
 function ModelSelectorContent() {
   const localize = useLocalize();
+  const technical = useRoleCan(RoleCapability.technicalDetails);
   const queryClient = useQueryClient();
   const modelSelectorAriaKey = useShortcutAriaKey('openModelSelector');
 
@@ -134,6 +136,15 @@ function ModelSelectorContent() {
   const { conversationId: routeId } = useParams();
   /* A new chat's landing already shows the model's mark; a phone header has one already. */
   const hideIcon = narrow || routeId == null || routeId === 'new';
+  /* A raw model id means nothing to a child: a role without technical details sees a plain word. */
+  if (
+    !technical &&
+    selectedValues.model &&
+    displayValue === selectedValues.model &&
+    !isAgentsEndpoint(selectedEndpoint)
+  ) {
+    displayValue = localize('com_ui_kid_model_label');
+  }
   const fullValue = displayValue;
   if (narrow && letibotProjects != null && selectedEndpoint === letibotProjects.endpoint) {
     displayValue = sessionTitle(displayValue);

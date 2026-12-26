@@ -188,6 +188,8 @@ export interface ComposerPaletteProps {
   entries: readonly PaletteEntryView[];
   /** The composer box the popover anchors to, so it matches its width. */
   anchorRef: React.RefObject<HTMLElement | null>;
+  /** Plain words and no keyboard hints, for an account that is not shown technical details. */
+  plainLanguage?: boolean;
 }
 
 /**
@@ -224,8 +226,12 @@ function Palette({
   canAttach,
   entries,
   anchorRef,
+  plainLanguage = false,
 }: ComposerPaletteProps): React.JSX.Element {
   const localize = useLocalize();
+  const searchLabel = plainLanguage
+    ? 'com_ui_composer_palette_search_plain'
+    : 'com_ui_composer_palette_search';
   const { renderPaletteList, usePaletteSources } = useComposerHost();
   /* Ariakit owns the open state rather than a controlled `open`/`setOpen` pair:
      with the controlled form, hide-on-interact-outside fired on mousedown and
@@ -1378,8 +1384,8 @@ function Palette({
                     : undefined
                 }
                 aria-describedby={helpId}
-                aria-label={localize('com_ui_composer_palette_search')}
-                placeholder={localize('com_ui_composer_palette_search')}
+                aria-label={localize(searchLabel)}
+                placeholder={localize(searchLabel)}
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 onKeyDown={handleKeyDown}
@@ -1387,7 +1393,7 @@ function Palette({
                 className="text-text-primary placeholder:text-text-secondary focus-visible:ring-focus-control w-full rounded-md border-0 bg-transparent text-sm shadow-none ring-0 focus:border-0 focus:ring-0 focus:outline-hidden focus-visible:ring-2 focus-visible:outline-hidden"
               />
               <span id={helpId} className="sr-only">
-                {favoritesEnabled
+                {favoritesEnabled && !plainLanguage
                   ? localize('com_ui_composer_palette_help', { 0: FAVORITE_MODIFIER })
                   : localize('com_ui_composer_palette_help_basic')}
               </span>

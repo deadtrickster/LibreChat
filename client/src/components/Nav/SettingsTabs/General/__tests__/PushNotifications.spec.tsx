@@ -38,6 +38,7 @@ jest.mock('~/data-provider', () => ({
 
 jest.mock('~/hooks', () => ({
   useLocalize: () => (key: string) => key,
+  useRoleCan: () => true,
 }));
 
 jest.mock('@librechat/client', () => ({

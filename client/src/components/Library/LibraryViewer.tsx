@@ -5,7 +5,8 @@ import { useLibraryPageImage, useLibraryPageQuery } from './api';
 import type { LibraryPage } from './api';
 import { libraryViewer, useLibraryViewer } from './store';
 import { markedText } from './marks';
-import { useLocalize } from '~/hooks';
+import { RoleCapability } from 'librechat-data-provider';
+import { useLocalize, useRoleCan } from '~/hooks';
 
 /**
  * The cited page beside the chat: the PDF page with the passage boxed, or the passage in its
@@ -21,6 +22,7 @@ export default function LibraryViewerHost() {
 
 function LibraryViewer({ cite, q }: { cite: string; q?: string }) {
   const localize = useLocalize();
+  const small = useRoleCan(RoleCapability.technicalDetails) ? 'text-xs' : 'text-sm';
   const closeRef = useRef<HTMLButtonElement>(null);
   const firstBoxRef = useRef<HTMLDivElement>(null);
   const page = useLibraryPageQuery(cite, q);
@@ -80,7 +82,7 @@ function LibraryViewer({ cite, q }: { cite: string; q?: string }) {
           <div className="truncate text-sm font-semibold" title={d?.title}>
             {d?.title ?? localize('com_library_viewer')}
           </div>
-          <div className="text-text-secondary truncate text-xs">
+          <div className={`text-text-secondary truncate ${small}`}>
             {[d?.author, where].filter(Boolean).join(' · ')}
           </div>
         </div>

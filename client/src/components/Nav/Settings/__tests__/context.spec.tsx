@@ -14,6 +14,7 @@ jest.mock('~/hooks', () => ({
   useAuthContext: () => ({ user: mockUser }),
   useHasAccess: () => false,
   useGetAgentsConfig: () => ({ agentsConfig: undefined }),
+  useRoleCapabilities: () => () => true,
 }));
 
 jest.mock('~/hooks/usePersonalizationAccess', () => () => ({

@@ -11,6 +11,7 @@ jest.mock('@librechat/client', () => ({
 
 jest.mock('~/hooks', () => ({
   useLocalize: () => (key: string) => key,
+  useRoleCan: () => true,
 }));
 
 jest.mock('~/hooks/useKeyboardShortcuts', () => ({

@@ -11,6 +11,7 @@ import {
 import {
   Providers,
   Permissions,
+  RoleCapability,
   PermissionTypes,
   EToolResources,
   EModelEndpoint,
@@ -31,6 +32,7 @@ import type { SharePointFile } from '~/data-provider/Files/sharepoint';
 import type { ExtendedFile, FileSetter } from '~/common';
 import {
   useHasAccess,
+  useRoleCan,
   useAgentToolPermissions,
   useAgentCapabilities,
   useGetAgentsConfig,
@@ -134,6 +136,7 @@ export default function useAttachItems({
   setFilesLoading,
 }: UseAttachItemsParams): UseAttachItems {
   const localize = useLocalize();
+  const technical = useRoleCan(RoleCapability.technicalDetails);
   const inputRef = useRef<HTMLInputElement>(null);
   /* The local picker reads this at event time, where a ref is the only thing
      fast enough: the change event can arrive before React has committed. The
@@ -232,7 +235,7 @@ export default function useAttachItems({
           id: `${prefix}:unified`,
           label:
             prefix === 'local'
-              ? localize('com_files_upload_local_machine')
+              ? localize(technical ? 'com_files_upload_local_machine' : 'com_files_upload_plain')
               : localize('com_files_upload_sharepoint'),
           primary: true,
           icon:
@@ -411,6 +414,7 @@ export default function useAttachItems({
     sharePointEnabled,
     codeAllowedByAgent,
     fileSearchAllowedByAgent,
+    technical,
   ]);
 
   const onFileChange = useCallback(

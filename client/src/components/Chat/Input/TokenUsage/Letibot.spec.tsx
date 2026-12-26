@@ -38,6 +38,12 @@ jest.mock('~/hooks/Chat/useCompactConversation', () => ({
 
 import TokenUsage from './index';
 
+jest.mock('~/hooks/Roles/useRoleCan', () => ({
+  __esModule: true,
+  default: () => true,
+  useRoleCapabilities: () => () => true,
+}));
+
 const MODEL = 'artifacts@box1';
 
 const status = (over: Partial<LetibotStatusResponse> = {}): LetibotStatusResponse => ({

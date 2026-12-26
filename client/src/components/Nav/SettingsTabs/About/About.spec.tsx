@@ -16,8 +16,10 @@ jest.mock('~/data-provider', () => ({
   useGetStartupConfig: () => mockUseGetStartupConfig(),
 }));
 
+let mockTechnical = true;
 jest.mock('~/hooks', () => ({
   useLocalize: () => (key: string) => key,
+  useRoleCan: () => mockTechnical,
 }));
 
 const mockClientBuild = {
@@ -45,6 +47,7 @@ const populatedBuildInfo: NonNullable<TStartupConfig['buildInfo']> = {
 };
 
 beforeEach(() => {
+  mockTechnical = true;
   mockCopy.mockReset();
   mockCopy.mockReturnValue(true);
   mockUseGetStartupConfig.mockReturnValue({ data: { buildInfo: populatedBuildInfo } });
@@ -55,6 +58,15 @@ beforeEach(() => {
 });
 
 describe('About', () => {
+  it('shows a role without technical details the version only: no build, no diagnostics', () => {
+    mockTechnical = false;
+    render(<About />);
+    expect(screen.getByText(Constants.VERSION as string)).toBeInTheDocument();
+    expect(screen.queryByText('abcdef1')).toBeNull();
+    expect(screen.queryByText('dev')).toBeNull();
+    expect(screen.queryByText('com_nav_about_diagnostics_copy')).toBeNull();
+  });
+
   describe('rendering', () => {
     it('renders version, commit (short), branch, and build date when buildInfo is populated', () => {
       render(<About />);

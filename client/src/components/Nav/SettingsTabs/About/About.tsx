@@ -1,6 +1,6 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import copy from 'copy-to-clipboard';
-import { Constants } from 'librechat-data-provider';
+import { Constants, RoleCapability } from 'librechat-data-provider';
 import { CopyButton } from '@librechat/chat/components';
 import type { TStartupConfig } from 'librechat-data-provider';
 import type { ReactNode } from 'react';
@@ -9,7 +9,7 @@ import { androidApp } from '~/lib/androidApp';
 import { useGetStartupConfig } from '~/data-provider';
 import { getAppTitle } from '~/utils/documentTitle';
 import { BRAND_MARK_URL } from '~/utils/brand';
-import { useLocalize } from '~/hooks';
+import { useLocalize, useRoleCan } from '~/hooks';
 
 const UNKNOWN_PLACEHOLDER = '—';
 
@@ -123,6 +123,8 @@ function About() {
   const copyResetTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const app = useMemo(() => androidApp(), []);
+  /* Build hashes, branches and diagnostics are for whoever maintains the deployment. */
+  const technical = useRoleCan(RoleCapability.technicalDetails);
   const buildInfo = startupConfig?.buildInfo;
   const version: string = Constants.VERSION;
   /** The bundle answering for itself: a page left on an older build says so here, next to the
@@ -164,29 +166,35 @@ function About() {
       </div>
       <dl className="divide-border-light flex flex-col divide-y">
         <Row label={localize('com_nav_about_version')} value={version} />
-        <Row
-          label={localize('com_nav_about_commit')}
-          value={buildInfo?.commitShort ?? UNKNOWN_PLACEHOLDER}
-        />
-        <Row
-          label={localize('com_nav_about_branch')}
-          value={buildInfo?.branch ?? UNKNOWN_PLACEHOLDER}
-        />
-        <Row
-          label={localize('com_nav_about_build_date')}
-          value={formatBuildDate(buildInfo?.buildDate)}
-        />
-        <Row
-          label={localize('com_nav_about_client_commit')}
-          value={
-            <span className="inline-flex items-center gap-2">
-              <span>{clientBuildInfo.commitShort ?? UNKNOWN_PLACEHOLDER}</span>
-              {clientBehindServer && (
-                <span className="text-text-warning">{localize('com_nav_about_client_stale')}</span>
-              )}
-            </span>
-          }
-        />
+        {technical && (
+          <>
+            <Row
+              label={localize('com_nav_about_commit')}
+              value={buildInfo?.commitShort ?? UNKNOWN_PLACEHOLDER}
+            />
+            <Row
+              label={localize('com_nav_about_branch')}
+              value={buildInfo?.branch ?? UNKNOWN_PLACEHOLDER}
+            />
+            <Row
+              label={localize('com_nav_about_build_date')}
+              value={formatBuildDate(buildInfo?.buildDate)}
+            />
+            <Row
+              label={localize('com_nav_about_client_commit')}
+              value={
+                <span className="inline-flex items-center gap-2">
+                  <span>{clientBuildInfo.commitShort ?? UNKNOWN_PLACEHOLDER}</span>
+                  {clientBehindServer && (
+                    <span className="text-text-warning">
+                      {localize('com_nav_about_client_stale')}
+                    </span>
+                  )}
+                </span>
+              }
+            />
+          </>
+        )}
       </dl>
 
       {app != null && <AndroidAppRow app={app} />}
@@ -207,20 +215,22 @@ function About() {
         </div>
       )}
 
-      <div className="border-border-light mt-4 flex flex-col items-start gap-3 border-t pt-4 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
-        <p className="text-text-secondary min-w-0 flex-1 text-xs">
-          {localize('com_nav_about_diagnostics_description')}
-        </p>
-        <CopyButton
-          isCopied={isCopied}
-          onClick={handleCopy}
-          label={localize('com_nav_about_diagnostics_copy')}
-          className="border-border-light bg-surface-secondary text-text-primary hover:bg-surface-tertiary ms-0 min-h-10 shrink-0 gap-2 self-start rounded-lg border px-3 py-1.5 text-xs font-medium sm:self-auto"
-        />
-        <span className="sr-only" role="status" aria-live="polite" aria-atomic="true">
-          {isCopied ? localize('com_ui_copied') : ''}
-        </span>
-      </div>
+      {technical && (
+        <div className="border-border-light mt-4 flex flex-col items-start gap-3 border-t pt-4 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
+          <p className="text-text-secondary min-w-0 flex-1 text-xs">
+            {localize('com_nav_about_diagnostics_description')}
+          </p>
+          <CopyButton
+            isCopied={isCopied}
+            onClick={handleCopy}
+            label={localize('com_nav_about_diagnostics_copy')}
+            className="border-border-light bg-surface-secondary text-text-primary hover:bg-surface-tertiary ms-0 min-h-10 shrink-0 gap-2 self-start rounded-lg border px-3 py-1.5 text-xs font-medium sm:self-auto"
+          />
+          <span className="sr-only" role="status" aria-live="polite" aria-atomic="true">
+            {isCopied ? localize('com_ui_copied') : ''}
+          </span>
+        </div>
+      )}
 
       <a
         className="text-text-secondary mt-4 inline-flex items-center text-xs underline max-md:min-h-10"
