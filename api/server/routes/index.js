@@ -11,7 +11,6 @@ const assistant = require('./assistant');
 const social = require('./social');
 const personaMemory = require('./personaMemory');
 const personas = require('./personas');
-const assistants = require('./assistants');
 const categories = require('./categories');
 const adminAuth = require('./admin/auth');
 const adminConfig = require('./admin/config');
