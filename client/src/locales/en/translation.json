@@ -2393,6 +2393,7 @@
   "com_ui_image_edit_contrast": "Contrast",
   "com_ui_image_edit_crop": "Crop",
   "com_ui_image_edit_crop_hint": "Drag a box to keep",
+  "com_ui_image_edit_editor_down": "The picture editor is offline. Nothing was changed.",
   "com_ui_image_edit_eraser": "Eraser",
   "com_ui_image_edit_flip_h": "Flip sideways",
   "com_ui_image_edit_flip_v": "Flip upside down",

@@ -894,6 +894,8 @@ def selection_edits(cue, block):
                     {"op": "replace", "path": path, "text": f"{a}{head}Gateway: {said}\nGateway{head}{b}: {said}"}
                 )
         return edits
+    if cue == "sel-e2e-red" and any(p.startswith("region/") for p in paths):
+        return [{"op": "replace", "path": p, "text": "make it red"} for p in paths if p.startswith("region/")]
     style = {"font-size": "24px"} if cue == "sel-e2e-bigger" else {"fill": "#f66", "font-weight": "bold"}
     edits = [{"op": "restyle", "path": p, "style": style} for p in paths if p.startswith("node/")]
     if cue == "sel-e2e-also":
@@ -910,7 +912,12 @@ def selection_plan(body, messages, user):
     results = tool_results(messages)
     edited = [text for name, text in results if name == "selection_edit"]
     if edited:
-        result = json.loads(edited[-1])
+        try:
+            result = json.loads(edited[-1])
+        except ValueError:
+            # The tool layer answers a refused call in prose; the reply says so instead of the
+            # mock failing the whole turn as an unreachable model.
+            return None, f"The edit did not apply: {edited[-1].splitlines()[0][:200]}", None
         if not result.get("ok"):
             return None, f"The edit did not apply: {result.get('error')}", None
         if result.get("proposal"):

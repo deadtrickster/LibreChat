@@ -368,7 +368,7 @@ test('S4: the image editor is down; the selection stays and the picture offers R
 
   await openChat(alex, id);
   await expect(page.getByTestId('image-edit-failed')).toContainText(
-    'the image editor is unreachable',
+    'The picture editor is offline. Nothing was changed.',
     { timeout: 30_000 },
   );
   await expect(page.getByTestId('selection-chip')).toHaveText(/^region \d+% - /);

@@ -759,10 +759,14 @@ export function useImageSelection({
             className="text-text-warning flex min-w-0 items-center gap-1"
             data-testid="image-edit-failed"
           >
-            <span className="min-w-0 truncate">{failed.error}</span>
+            <span className="line-clamp-2 min-w-0" title={failed.error}>
+              {failed.unreachable
+                ? localize('com_ui_image_edit_editor_down')
+                : localize('com_ui_image_edit_result_failed', { 0: failed.error })}
+            </span>
             <button
               type="button"
-              className={cn(iconButton, 'text-text-primary gap-1 px-2')}
+              className={cn(iconButton, 'text-text-primary shrink-0 gap-1 px-2')}
               disabled={retrying}
               data-testid="image-edit-retry"
               onClick={retry}
