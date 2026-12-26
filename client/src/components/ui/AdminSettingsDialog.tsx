@@ -342,7 +342,7 @@ const AdminSettingsDialog: React.FC<AdminSettingsDialogProps> = ({
         <Button
           variant="ghost"
           size="icon-button-sm"
-          className="shrink-0"
+          className="touch:size-10 shrink-0"
           aria-label={localize('com_ui_admin_settings')}
         >
           <ShieldEllipsis className="size-4" aria-hidden="true" />
