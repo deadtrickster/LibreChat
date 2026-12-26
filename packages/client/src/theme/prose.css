@@ -490,8 +490,8 @@ html.high-contrast .markdown td:last-child:not(:where([class~='not-prose'] *)) {
 }
 
 /* A quote the model writes already carries its own marks, so the bar alone says "quote". */
-.markdown blockquote p::before,
-.markdown blockquote p::after {
+.markdown blockquote p:not(:where([class~='not-prose'] *))::before,
+.markdown blockquote p:not(:where([class~='not-prose'] *))::after {
   content: none;
 }
 
@@ -854,7 +854,7 @@ html:not(.high-contrast) .markdown :is(th, td):last-child:not(:where([class~='no
 .message-content {
   overflow-wrap: anywhere;
 }
-.message-content :where(pre, table) {
+.message-content :where(pre, table):not(:where([class~='not-prose'] *)) {
   overflow-wrap: normal;
 }
 
