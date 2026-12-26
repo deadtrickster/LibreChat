@@ -108,13 +108,15 @@ async function openRail(page: Page) {
   await expect(page.getByTestId('nav-brand-mark').filter({ visible: true })).toHaveCount(0);
 }
 
-/** The rail's top, or the drawer's header where the drawer replaces the rail. */
+/** The rail's top, or the drawer's header where the drawer replaces the rail. The rail's
+ *  toggle reads open while its panel is shut, as a phone held sideways starts. */
 const railTop = (page: Page) =>
   page
     .getByTestId('nav-brand-mark')
     .filter({ visible: true })
     .locator('..')
-    .or(page.getByTestId('close-sidebar-button').locator('..'));
+    .or(page.getByTestId('close-sidebar-button').locator('..'))
+    .or(page.getByTestId('open-sidebar-button').filter({ visible: true }).locator('..'));
 
 type Row = {
   id: string;
