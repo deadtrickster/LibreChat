@@ -2451,25 +2451,45 @@ html[data-input-modality='keyboard']
     }
   }
 
-  /* A chat column too narrow for the draft beside its controls keeps the two rows. */
+  /* A chat column too narrow for the draft beside its controls keeps the two rows, and so does a
+     composer holding a staged proposal answer: laid out on one row it covered the short screen. */
   @container (min-width: 32rem) {
-    [data-testid='composer-surface'][data-focused='false'] {
+    [data-testid='composer-surface'][data-focused='false']:not(
+        :has([data-testid='composer-chip-proposal'])
+      ) {
       flex-flow: row wrap;
       align-items: center;
     }
-    [data-testid='composer-surface'][data-focused='false'] > * {
+    [data-testid='composer-surface'][data-focused='false']:not(
+        :has([data-testid='composer-chip-proposal'])
+      )
+      > * {
       flex: 1 0 100%;
     }
-    [data-testid='composer-surface'][data-focused='false'] > [data-composer-field] {
+    [data-testid='composer-surface'][data-focused='false']:not(
+        :has([data-testid='composer-chip-proposal'])
+      )
+      > [data-composer-field] {
       flex: 1 1 0%;
       min-width: 0;
     }
-    [data-testid='composer-surface'][data-focused='false'] > [data-composer-bar] {
+    [data-testid='composer-surface'][data-focused='false']:not(
+        :has([data-testid='composer-chip-proposal'])
+      )
+      > [data-composer-bar] {
       flex: 0 0 auto;
       padding-bottom: 0;
     }
-    [data-testid='composer-surface'][data-focused='false'] > [data-composer-bar] > :first-child,
-    [data-testid='composer-surface'][data-focused='false'] > [data-composer-bar] [role='list'] {
+    [data-testid='composer-surface'][data-focused='false']:not(
+        :has([data-testid='composer-chip-proposal'])
+      )
+      > [data-composer-bar]
+      > :first-child,
+    [data-testid='composer-surface'][data-focused='false']:not(
+        :has([data-testid='composer-chip-proposal'])
+      )
+      > [data-composer-bar]
+      [role='list'] {
       display: none;
     }
   }
