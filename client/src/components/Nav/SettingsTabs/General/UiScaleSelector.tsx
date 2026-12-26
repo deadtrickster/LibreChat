@@ -81,7 +81,7 @@ export default function UiScaleSelector() {
         <Button
           variant="outline"
           size="icon"
-          className="size-9"
+          className="size-9 pointer-coarse:size-11"
           onClick={() => step(nextDown)}
           disabled={nextDown == null}
           aria-label={localize('com_nav_ui_scale_decrease')}
@@ -98,7 +98,7 @@ export default function UiScaleSelector() {
         <Button
           variant="outline"
           size="icon"
-          className="size-9"
+          className="size-9 pointer-coarse:size-11"
           onClick={() => step(nextUp)}
           disabled={nextUp == null}
           aria-label={localize('com_nav_ui_scale_increase')}

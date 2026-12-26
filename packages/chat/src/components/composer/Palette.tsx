@@ -44,6 +44,8 @@ const HEADER_ACTION_HEIGHT = 32;
 /** Rows a capped section shows before the rest move behind "Show all". */
 const SECTION_LIMIT = 5;
 const ROW_HEIGHT = 34;
+/** A coarse pointer gets a finger-sized row; a mouse keeps the dense list. */
+const ROW_HEIGHT_COARSE = 44;
 const ROW_HEIGHT_DESC = 46;
 /* Kept short enough that the popup clears the space below the composer, so it
    opens downward instead of Ariakit flipping it up over the thread. */
@@ -147,7 +149,7 @@ function formatFileDate(file: TFile): string {
   });
 }
 
-function rowHeight(row: PaletteRow): number {
+function rowHeight(row: PaletteRow, coarse = false): number {
   if (row.type === 'header') {
     return row.showAll != null ? HEADER_ACTION_HEIGHT : HEADER_HEIGHT;
   }
@@ -157,7 +159,7 @@ function rowHeight(row: PaletteRow): number {
   if (row.type === 'file') {
     return ROW_HEIGHT_DESC;
   }
-  return ROW_HEIGHT;
+  return coarse ? ROW_HEIGHT_COARSE : ROW_HEIGHT;
 }
 
 export interface ComposerPaletteProps {
@@ -240,6 +242,7 @@ function Palette({
   /* Above the composer on a phone, where the composer sits at the bottom of the
      screen; the lift below exists only to make room for the downward popup. */
   const opensUp = useMediaQuery('(max-width: 767px)');
+  const coarse = useMediaQuery('(pointer: coarse)');
   const popover = Ariakit.usePopoverStore({ placement: opensUp ? 'top-start' : 'bottom-start' });
   const open = popover.useState('open');
   useEffect(() => {
@@ -571,10 +574,10 @@ function Palette({
     let height = 0;
     for (const row of rows) {
       tops.set(row.key, height);
-      height += rowHeight(row);
+      height += rowHeight(row, coarse);
     }
     return { tops, height };
-  }, [rows]);
+  }, [rows, coarse]);
 
   /** The row set itself, ignoring anything that changes inside a row. */
   const signature = useMemo(() => rows.map((row) => row.key).join(KEY_SEP), [rows]);
@@ -701,8 +704,8 @@ function Palette({
   /* Stable across renders: the list compares this by identity and throws away
      its whole style cache whenever it changes. */
   const measureRow = useCallback(
-    ({ index: row }: { index: number }) => rowHeight(rows[row]),
-    [rows],
+    ({ index: row }: { index: number }) => rowHeight(rows[row], coarse),
+    [rows, coarse],
   );
 
   /* Cleared on unmount rather than on close: the popup stays up through its
@@ -1365,7 +1368,7 @@ function Palette({
                 event.stopPropagation();
                 inputRef.current?.focus();
               }}
-              className="border-border-light flex cursor-text items-center gap-2 border-b px-3 py-2"
+              className="border-border-light flex cursor-text items-center gap-2 border-b px-3 py-2 pointer-coarse:py-0"
             >
               <Search className="text-text-secondary h-4 w-4 shrink-0" aria-hidden="true" />
               <input
@@ -1390,7 +1393,7 @@ function Palette({
                 onChange={(e) => setSearch(e.target.value)}
                 onKeyDown={handleKeyDown}
                 data-testid="composer-palette-search"
-                className="text-text-primary placeholder:text-text-secondary focus-visible:ring-focus-control w-full rounded-md border-0 bg-transparent text-sm shadow-none ring-0 focus:border-0 focus:ring-0 focus:outline-hidden focus-visible:ring-2 focus-visible:outline-hidden"
+                className="text-text-primary placeholder:text-text-secondary focus-visible:ring-focus-control w-full rounded-md border-0 bg-transparent text-sm shadow-none ring-0 focus:border-0 focus:ring-0 focus:outline-hidden focus-visible:ring-2 focus-visible:outline-hidden pointer-coarse:min-h-11"
               />
               <span id={helpId} className="sr-only">
                 {favoritesEnabled && !plainLanguage
@@ -1452,7 +1455,11 @@ function Palette({
                 >
                   <div role="rowgroup">
                     {rows.map((row, index) =>
-                      rowRenderer({ index, key: row.key, style: { height: rowHeight(row) } }),
+                      rowRenderer({
+                        index,
+                        key: row.key,
+                        style: { height: rowHeight(row, coarse) },
+                      }),
                     )}
                   </div>
                 </div>

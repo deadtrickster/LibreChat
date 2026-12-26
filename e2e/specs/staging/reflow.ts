@@ -210,12 +210,25 @@ function measureInPage(input: Measured): string[] {
           return [];
         }
         const box = shownBox(el);
-        if (!box || (box.width >= TAP_TARGET && box.height >= TAP_TARGET)) {
+        /* A control may draw small and take taps on a larger invisible ::before layer (the
+           switch does on a touch screen); the target is the larger of the two. */
+        const layer = getComputedStyle(el, '::before');
+        const hit =
+          box &&
+          layer.content !== 'none' &&
+          layer.position === 'absolute' &&
+          layer.pointerEvents !== 'none'
+            ? {
+                width: Math.max(box.width, parseFloat(layer.width) || 0),
+                height: Math.max(box.height, parseFloat(layer.height) || 0),
+              }
+            : box;
+        if (!hit || (hit.width >= TAP_TARGET && hit.height >= TAP_TARGET)) {
           return [];
         }
-        const short = `${Math.round(Math.max(0, TAP_TARGET - box.width))}x${Math.round(Math.max(0, TAP_TARGET - box.height))}`;
+        const short = `${Math.round(Math.max(0, TAP_TARGET - hit.width))}x${Math.round(Math.max(0, TAP_TARGET - hit.height))}`;
         return [
-          `${describe(el)} is ${Math.round(box.width)}x${Math.round(box.height)} (${short} short)`,
+          `${describe(el)} is ${Math.round(hit.width)}x${Math.round(hit.height)} (${short} short)`,
         ];
       }),
     );
