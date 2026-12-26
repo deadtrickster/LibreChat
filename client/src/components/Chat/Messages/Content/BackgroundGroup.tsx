@@ -19,8 +19,8 @@ const KIND_WORD: Readonly<Record<string, string>> = {
 };
 
 /**
- * A run of background turns as one block: folded, one line with the kinds it holds and how many;
- * open, the notes and the model's no-op answers as tight rows, identical notes once with a count.
+ * A run of background turns as one block: folded, one line with the kinds it holds and how many,
+ * the model's replies counted too; open, its rows, identical notes once with a count.
  */
 export type { Note as BackgroundNoteProps };
 
@@ -40,8 +40,12 @@ export default function BackgroundGroup({
   const counts = noteCounts(notes);
   const icons = [...new Map(notes.map((n) => [noteIcon(n.kind ?? '', n.label), n])).keys()];
   const word = (w: string) => (KIND_WORD[w] ? localize(KIND_WORD[w] as never) : w);
-  const summary = counts.map(([w, n]) => `${n} ${word(w)}`).join(' · ');
-  const total = localize('com_ui_background_updates', { 0: String(notes.length) });
+  const replies = rows.filter((row) => row.type === 'reply').length;
+  const summary = [
+    ...counts.map(([w, n]) => `${n} ${word(w)}`),
+    ...(replies > 0 ? [localize('com_ui_background_replies' as never, { count: replies })] : []),
+  ].join(' · ');
+  const total = localize('com_ui_background_updates' as never, { count: notes.length });
 
   return (
     <div
@@ -98,8 +102,7 @@ export default function BackgroundGroup({
               /* The model's own words: plain and brighter than the notes, as the TUI draws them. */
               <div
                 key={i}
-                className="text-text-primary min-w-0 truncate text-sm leading-6"
-                title={row.text}
+                className="text-text-primary min-w-0 text-sm leading-6 break-words whitespace-pre-wrap"
                 data-testid="background-reply"
               >
                 {row.text}

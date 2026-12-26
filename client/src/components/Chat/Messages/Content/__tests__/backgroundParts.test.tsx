@@ -44,12 +44,18 @@ describe('background runs over parts', () => {
     words('Nothing pending.'),
   ];
 
-  test('notes and the no-op answers between them are one run', () => {
-    expect([...backgroundPartRuns(run).entries()]).toEqual([[0, 5]]);
+  test('notes fold; the model words between them end the run and stay drawn', () => {
+    expect([...backgroundPartRuns(run).entries()]).toEqual([[0, 2]]);
   });
 
-  test('a real reply, a tool group or a prompt ends a run', () => {
-    expect(partBackgroundKind(words('I merged stack 9 and pushed it to the fork.'))).toBe('other');
+  test('a wake turn folds whole, its replies with its notes', () => {
+    expect([...backgroundPartRuns(run, true).entries()]).toEqual([[0, 5]]);
+    expect([...backgroundPartRuns([...run, null], true).entries()]).toEqual([[0, 2]]);
+  });
+
+  test('model words, a tool group or a prompt end a run', () => {
+    expect(partBackgroundKind(words('Nothing pending.'))).toBe('reply');
+    expect(partBackgroundKind(words('I merged stack 9 and pushed it to the fork.'))).toBe('reply');
     expect(partBackgroundKind(note('prompt', 'run the gate'))).toBe('other');
     expect(
       partBackgroundKind({
@@ -60,11 +66,11 @@ describe('background runs over parts', () => {
     expect(backgroundPartRuns([note('monitor', 'one'), null, note('monitor', 'two')]).size).toBe(0);
   });
 
-  test('the folded run counts its kinds and opens to rows, identical notes once', () => {
+  test('the folded run counts its kinds and its replies, and opens to rows', () => {
     drawGroup(run);
     const group = screen.getByTestId('background-group');
     expect(within(group).getByTestId('background-summary')).toHaveTextContent(
-      '1 restart · 1 room · 1 monitor',
+      '1 restart · 1 room · 1 monitor · 2 replies',
     );
     expect(screen.queryByText('Standing by.')).toBeNull();
     fireEvent.click(within(group).getByTestId('background-summary'));
@@ -72,6 +78,13 @@ describe('background runs over parts', () => {
     expect(within(group).getByTestId('note-times')).toHaveTextContent('×2');
     expect(within(group).getAllByTestId('background-reply')).toHaveLength(2);
     expect(group).not.toHaveTextContent('cc-e90320f4');
+  });
+
+  test('notes alone say no reply count', () => {
+    drawGroup([note('monitor', 'one'), note('room', 'two', '#host')]);
+    const summary = screen.getByTestId('background-summary');
+    expect(summary).toHaveTextContent('1 monitor · 1 room');
+    expect(summary).not.toHaveTextContent('repl');
   });
 });
 
