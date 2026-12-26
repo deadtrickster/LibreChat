@@ -81,7 +81,7 @@ async function signIn(browser: Browser, who: Who, width: number, height: number,
 type Signed = Awaited<ReturnType<typeof signIn>>;
 
 const dataTheme = (page: Page) =>
-  page.evaluate(() => document.documentElement.getAttribute('data-theme'));
+  page.evaluate(() => document.documentElement.getAttribute('data-theme') ?? '');
 
 async function setLook(api: APIRequestContext, choice: string) {
   const res = await api.put('/api/letichat/themes', { data: { choice } });
