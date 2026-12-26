@@ -68,11 +68,17 @@ function ImageEditCard({
   const history = picture ? data?.[picture] : undefined;
   const base = history?.versions.find((one) => one.version === (report as { from?: number }).from);
   let after: { sha: string; w: number; h: number } | undefined;
+  const proposal =
+    report.kind === 'proposed'
+      ? history?.proposals?.find((one) => one.id === report.proposal)
+      : undefined;
   if (report.kind === 'edited') {
     after = history?.versions.find((one) => one.version === report.version);
-  } else if (report.kind === 'proposed') {
-    after = history?.proposals?.find((one) => one.id === report.proposal);
+  } else {
+    after = proposal;
   }
+  /* The proposal's answer, once given; the card no longer asks for it then. */
+  const decided = proposal?.state === 'proposed' ? undefined : proposal?.state;
   const shown = before ? base : after;
   /* A stored v1 has the original's pixels too, so both sides load the same way. */
   const src = useStoredImage(conversationId, shown?.sha);
@@ -90,16 +96,26 @@ function ImageEditCard({
       </div>
     );
   }
-  const title =
-    report.kind === 'edited'
-      ? localize('com_ui_image_edit_result', { 0: report.from, 1: report.version })
-      : localize('com_ui_image_edit_result_proposed', { 0: report.from });
+  let title: string;
+  if (report.kind === 'edited') {
+    title = localize('com_ui_image_edit_result', { 0: report.from, 1: report.version });
+  } else if (decided === 'accepted') {
+    title = localize('com_ui_image_edit_result_accepted', {
+      0: report.from,
+      1: proposal?.version ?? report.from + 1,
+    });
+  } else if (decided === 'rejected') {
+    title = localize('com_ui_image_edit_result_rejected', { 0: report.from });
+  } else {
+    title = localize('com_ui_image_edit_result_proposed', { 0: report.from });
+  }
   const w = shown?.w ?? after?.w ?? 4;
   const h = shown?.h ?? after?.h ?? 3;
   return (
     <figure
       data-testid="selection-edit-picture"
       data-kind={report.kind}
+      data-state={decided}
       data-version={report.kind === 'edited' ? report.version : undefined}
       className="border-border-light bg-surface-secondary my-2 w-full max-w-md overflow-hidden rounded-xl border"
     >
@@ -135,7 +151,7 @@ function ImageEditCard({
           />
         )}
       </div>
-      {report.kind === 'proposed' && (
+      {report.kind === 'proposed' && proposal != null && decided == null && (
         <figcaption className="text-text-secondary px-3 py-1.5 text-xs">
           {localize('com_ui_image_edit_result_review')}
         </figcaption>

@@ -351,14 +351,23 @@ export function useImageSelection({
     }
   }, []);
 
-  /** Tells the model what the person did, with their next message or at once (`send`). */
+  /**
+   * Tells the model what the person did, with their next message or at once (`send`). An answer
+   * to a proposal is keyed by it, so staging it again replaces the first rather than adding one.
+   */
   const stage = useCallback(
-    (edit: OperatorEdit, send: boolean) => {
+    (edit: OperatorEdit, send: boolean, label?: string) => {
       const text = buildOperatorEdit(edit);
-      setPending((prev) => [
-        ...prev,
-        { key: `${key}:${Date.now()}:${prev.length}`, label: text.split('\n')[0], text, send },
-      ]);
+      setPending((prev) => {
+        const id =
+          edit.kind === 'proposal'
+            ? `${key}:proposal:${edit.id}:${edit.action}`
+            : `${key}:${Date.now()}:${prev.length}`;
+        return [
+          ...prev.filter((one) => one.key !== id),
+          { key: id, label: label ?? text.split('\n')[0], text, send },
+        ];
+      });
     },
     [key, setPending],
   );
@@ -410,12 +419,19 @@ export function useImageSelection({
     [convo, key, pixels, editVersion, editing, storeBase, queryClient, stage, name],
   );
 
-  /** Accept makes the proposal the next version and asks the model to go on; Reject waits. */
+  /* Proposals answered from this picture: a second tap or event on the same one does nothing. */
+  const answered = useRef(new Set<string>());
+
+  /**
+   * Accept makes the proposal the next version, Reject leaves the picture as it is. Either way the
+   * model hears it with the person's next message; nothing is posted in their name.
+   */
   const answer = useCallback(
     async (accept: boolean) => {
-      if (!convo || !key || !proposal) {
+      if (!convo || !key || !proposal || answered.current.has(proposal.id)) {
         return;
       }
+      answered.current.add(proposal.id);
       setAnswering(true);
       try {
         if (accept) {
@@ -430,7 +446,8 @@ export function useImageSelection({
               to: result.version.version,
               text: '',
             },
-            true,
+            false,
+            localize('com_ui_image_proposal_accepted_chip', { 0: result.version.version }),
           );
         } else {
           await rejectImageProposal(convo, key, proposal.id);
@@ -445,11 +462,13 @@ export function useImageSelection({
               text: '',
             },
             false,
+            localize('com_ui_image_proposal_rejected_chip'),
           );
         }
         setViewed(null);
         setShowBefore(false);
       } catch {
+        answered.current.delete(proposal.id);
         showToast({ message: localize('com_ui_image_proposal_failed'), status: 'error' });
       } finally {
         setAnswering(false);

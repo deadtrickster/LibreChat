@@ -112,7 +112,24 @@ test.beforeEach(async () => {
   await imagegen({ down: false, reset: true });
 });
 
-test('a proposed edit: Before and After, then Accept makes v2 and tells the model', async ({
+/** User turns the mock model received that contain `marker`. */
+async function promptCount(marker: string): Promise<number> {
+  const mock = await pwRequest.newContext({ baseURL: MOCK_URL });
+  try {
+    const log: Logged[] = await (await mock.get('/_log')).json();
+    return log
+      .filter((entry) => entry.method === 'POST' && entry.path.endsWith('/chat/completions'))
+      .map((entry) => {
+        const users = (entry.body?.messages ?? []).filter((m) => m.role === 'user');
+        return textOf(users[users.length - 1]?.content);
+      })
+      .filter((text) => text.includes(marker) && !text.startsWith('# Current Chat')).length;
+  } finally {
+    await mock.dispose();
+  }
+}
+
+test('a proposed edit: Before and After, then Accept makes v2 and tells the model next turn', async ({
   browser,
 }, testInfo) => {
   const alex = await open(browser, 'alex', { viewport: { width: 1280, height: 860 } });
@@ -128,17 +145,52 @@ test('a proposed edit: Before and After, then Accept makes v2 and tells the mode
   await page.getByTestId('image-proposal-after').click();
   await expect(page.getByTestId('image-proposal-overlay')).toBeVisible();
 
+  /* The mock's log spans the run, so counts are taken against what it held before. */
+  const sentBefore = await promptCount('accepted proposal p1');
   await page.getByTestId('image-proposal-accept').click();
   await expect(page.getByTestId('image-version-label')).toHaveText('v2 of 2', { timeout: 30_000 });
   await expect(page.getByTestId('image-proposal')).toHaveCount(0);
   const h = await history(alex, id);
   expect(h.versions[1]).toMatchObject({ version: 2, proposal: 'p1' });
   expect(h.proposals?.[0].state).toBe('accepted');
+  /* Nothing is posted in the person's name: the answer rides with their next message. */
+  await expect(page.getByTestId('selection-edit-picture')).toHaveAttribute(
+    'data-state',
+    'accepted',
+  );
+  await expect(page.getByText('Accept or reject it on the picture above.')).toHaveCount(0);
+  await page.waitForTimeout(2_000);
+  expect(await promptCount('accepted proposal p1')).toBe(sentBefore);
+  await typeAndSend(page, 'looks good e2e-after-accept');
   await expect
-    .poll(() => receivedPrompt('accepted proposal p1'), { timeout: 30_000 })
-    .toContain('accepted proposal p1 (image) as v2');
+    .poll(() => receivedPrompt('e2e-after-accept'), { timeout: 30_000 })
+    .toContain('looks good e2e-after-accept\n\naccepted proposal p1 (image) as v2');
+  expect(await promptCount('accepted proposal p1')).toBe(sentBefore + 1);
   await close(alex);
 });
+
+for (const viewport of [
+  { width: 768, height: 1024 },
+  { width: 844, height: 390 },
+]) {
+  test(`one tap on Accept answers once on a ${viewport.width}x${viewport.height} touch screen`, async ({
+    browser,
+  }) => {
+    const alex = await open(browser, 'alex', { viewport, hasTouch: true });
+    const { page } = alex;
+    const id = await proposed(alex, 'sel-e2e-propose');
+    await page.getByTestId('image-proposal').scrollIntoViewIfNeeded();
+    const sentBefore = await promptCount('accepted proposal p1');
+    await page.getByTestId('image-proposal-accept').tap();
+    await expect(page.getByTestId('image-proposal')).toHaveCount(0, { timeout: 30_000 });
+    await page.waitForTimeout(2_000);
+    const h = await history(alex, id);
+    expect(h.versions.map((v) => v.version)).toEqual([1, 2]);
+    expect(await promptCount('accepted proposal p1')).toBe(sentBefore);
+    await expect(page.getByTestId('composer-chip-proposal')).toHaveCount(1);
+    await close(alex);
+  });
+}
 
 test('a chat that asks first: Reject keeps v1 and rides with the next message', async ({
   browser,

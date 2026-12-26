@@ -751,17 +751,24 @@ const ChatForm = memo(function ChatForm({
     ],
   );
 
+  /* Edits this composer already sent at once. The send itself can re-render and run the effect
+     below again before the sent edit leaves the list; that run must not send it a second time. */
+  const autoSent = useRef(new Set<string>());
+
   /** Done on a proposal sends it at once when nothing is typed or staged; otherwise the edit stays
    *  a chip and goes with the person's next send, as one message. */
   useEffect(() => {
-    if (!proposalEdits.some((edit) => edit.send)) {
+    const due = proposalEdits.filter((edit) => edit.send && !autoSent.current.has(edit.key));
+    if (due.length === 0) {
       return;
     }
     const typed = (methods.getValues('text') ?? '').trim() !== '';
     const staged = files.size > 0 || composerItems.some((item) => item.kind !== 'proposal');
+    due.forEach((edit) => autoSent.current.add(edit.key));
     const sent =
       !typed && !staged && !isPreparingFromUrl ? submitComposerText({ text: '' }) : false;
     if (sent === false) {
+      due.forEach((edit) => autoSent.current.delete(edit.key));
       setProposalEdits((prev) => prev.map((edit) => (edit.send ? { ...edit, send: false } : edit)));
     }
   }, [
